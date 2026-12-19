@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use crate::theme::{SpaceStep, TypeScale as _, radius, space};
+use crate::theme::{FOCUS_WIDTH, SpaceStep, TypeScale as _, radius, space};
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, AppContext as _, Context, Entity, FocusHandle, Focusable as _, FontWeight,
@@ -617,7 +617,9 @@ pub(super) fn tab(
             .track_focus(&focus)
             .tab_stop(true)
             .key_context("PanelHeader")
-            .focus_visible(|tab| tab.border_1().border_color(cx.theme().ring))
+            .border(px(FOCUS_WIDTH))
+            .border_color(cx.theme().transparent)
+            .focus_visible(|tab| tab.border_color(cx.theme().ring))
             .on_action(
                 cx.listener(move |this, _: &ActivatePanelHeader, window, cx| {
                     select(this, window, cx);

@@ -2,7 +2,7 @@
 use std::cell::Cell;
 use std::time::Duration;
 
-use gpui::{Animation, App, Font, Hsla, Styled, ease_in_out, px, rgb};
+use gpui::{Animation, App, Font, Hsla, Styled, px, rgb};
 use kg_domain::Color;
 use kg_kit::component::ActiveTheme as _;
 
@@ -14,9 +14,7 @@ const REM_BASE: f32 = 16.;
 /// The busy mark takes its angle from the window's shared clock, so a row rebuilt in the middle of
 /// a turn keeps that turn instead of starting again at the top.
 pub(crate) fn spin() -> Animation {
-    Animation::new(Duration::from_secs_f64(0.8))
-        .repeat_synced()
-        .with_easing(ease_in_out)
+    Animation::new(Duration::from_secs_f64(0.8)).repeat_synced()
 }
 
 // The phase each drawn working seal reported, 0 at the top of its turn, so a test can watch it turn.

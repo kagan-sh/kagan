@@ -72,6 +72,13 @@ impl Tone {
         use kg_kit::component::Sizable as _;
         let color = self.color(cx);
         match self.shape() {
+            Shape::Spinner if cx.reduce_motion() => div()
+                .child(
+                    Icon::new(IconName::Loader)
+                        .xsmall()
+                        .text_color(cx.theme().foreground),
+                )
+                .into_any_element(),
             Shape::Spinner => div()
                 .child(
                     Icon::new(IconName::Loader)
@@ -207,12 +214,12 @@ pub(super) fn config(file: &ThemeFile, mode: ThemeMode, families: &Families) -> 
         ($color:expr => $($field:ident),+ $(,)?) => { $(colors.$field = hex($color);)+ };
     }
     project!(p.bg => background, list, table);
-    project!(p.surface => muted, sidebar, popover, tab, tab_active, tab_bar, title_bar,
+    project!(p.surface => muted, sidebar, tab, tab_active, tab_bar, title_bar,
         status_bar, accordion, group_box, description_list_label, list_head, table_head,
         table_foot, scrollbar, tab_bar_segmented);
     project!(p.raised => secondary, secondary_hover, accent, list_active, list_active_border,
         list_even, sidebar_accent, button, button_hover, table_active,
-        table_active_border, table_even, table_hover, skeleton);
+        table_active_border, table_even, table_hover, skeleton, popover);
     project!(p.selection() => selection);
     project!(p.ink => foreground, secondary_foreground, accent_foreground, sidebar_foreground,
         sidebar_accent_foreground, popover_foreground, tab_active_foreground,
@@ -253,7 +260,7 @@ pub(super) fn config(file: &ThemeFile, mode: ThemeMode, families: &Families) -> 
     config.mono_font_family = Some(families.mono.clone());
     config.radius = Some(usize::from(file.look.radius.radius));
     config.radius_lg = Some(usize::from(file.look.radius.radius));
-    config.shadow = Some(false);
+    config.shadow = Some(true);
     config.highlight = Some(highlight);
     config.colors = colors;
     config

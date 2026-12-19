@@ -205,7 +205,10 @@ impl Page {
                 labeled_row(
                     name,
                     design::FORM_LABEL,
-                    div().w(px(value)).h_control(cx).bg(cx.theme().secondary),
+                    div()
+                        .w(px(value))
+                        .h_control(cx)
+                        .bg(cx.theme().muted_foreground),
                     Some(format!("{value} px")),
                     cx,
                 ),
@@ -389,7 +392,7 @@ impl Page {
                             .absolute()
                             .inset_0()
                             .rounded(px(radius(cx)))
-                            .border_1()
+                            .border(px(crate::theme::FOCUS_WIDTH))
                             .border_color(cx.theme().ring),
                     )
                     .into_any_element()

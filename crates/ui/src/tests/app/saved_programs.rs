@@ -72,12 +72,14 @@ fn a_saved_program_is_listed_by_name_and_picking_it_starts_its_line(cx: &mut Tes
     save(cx, "Fast aider", "aider --fast");
     start_in_plain_folder(cx, window, data.path());
     // The label also says ", selected" when the row is the selected one, so only the name is checked.
-    assert!(label(cx, window, &row_id("Fast aider")).starts_with("Fast aider"));
-    click(cx, window, &row_id("Fast aider"));
+    open_programs(cx, window);
+    assert!(label(cx, window, "program-option-saved-Fast aider").starts_with("Fast aider"));
+    click(cx, window, "program-option-saved-Fast aider");
     assert!(
         shown(cx, &kagan).is_none(),
         "a click selects the saved card and starts nothing"
     );
+    wait_until(cx, |cx| shows(cx, window, &row_id("Fast aider")));
     assert_eq!(
         label(cx, window, &row_id("Fast aider")),
         "Fast aider, selected"

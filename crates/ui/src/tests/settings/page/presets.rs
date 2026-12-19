@@ -8,7 +8,10 @@ use serde_json::{Value, json};
 
 use super::{aria_label, pane_width, saved};
 use crate::kagan::Kagan;
-use crate::tests::kagan::{bounds_of, click, open, open_settings, shows, value_of, wait_until};
+use crate::tests::kagan::{
+    bounds_of, click, open, open_settings, selected_of, shows, value_of, wait_until,
+};
+use crate::tests::plugin::panels::disabled_of;
 use crate::theme::{Density, ThemeState};
 
 fn write_layout_files(data: &Path) {
@@ -140,6 +143,50 @@ fn choosing_a_layout_preset_applies_widths_visibility_density_and_slots(cx: &mut
     wait_until(cx, |cx| {
         shows(cx, window, "activity-strip") && shows(cx, window, "activity-log")
     });
+}
+
+#[gpui::test]
+fn the_builtin_preset_is_checked_and_reset_is_off_until_another_is_chosen(cx: &mut TestAppContext) {
+    let (_kagan, window, data) = open(cx);
+    write_layout_files(data.path());
+    open_settings(cx, window);
+    click(cx, window, "settings-section-appearance");
+    assert_eq!(disabled_of(cx, window, "layout-reset"), Some(true));
+    click(cx, window, "layout-preset");
+    assert_eq!(
+        selected_of(cx, window, "layout-preset-builtin"),
+        Some(true),
+        "Built-in is checked while no preset file is chosen"
+    );
+    click(cx, window, "layout-preset-focus");
+    assert_eq!(preset_label(cx, window).as_deref(), Some("Focus"));
+    assert_eq!(
+        disabled_of(cx, window, "layout-reset"),
+        Some(false),
+        "Reset turns on once another preset is chosen"
+    );
+    click(cx, window, "layout-preset");
+    click(cx, window, "layout-preset-builtin");
+    assert_eq!(preset_label(cx, window).as_deref(), Some("Built-in"));
+    assert_eq!(disabled_of(cx, window, "layout-reset"), Some(true));
+    cx.simulate_keystrokes(window, "escape");
+    cx.run_until_parked();
+}
+
+#[gpui::test]
+fn the_layouts_folder_door_makes_and_opens_the_folder(cx: &mut TestAppContext) {
+    let (_kagan, window, data) = open(cx);
+    let path = data.path().join("layouts");
+    open_settings(cx, window);
+    click(cx, window, "settings-section-appearance");
+    assert!(shows(cx, window, "layout-folder"));
+    click(cx, window, "layout-folder");
+    assert!(path.is_dir());
+    let url = cx.opened_url().unwrap_or_default();
+    assert!(
+        url.starts_with("file://") && url.ends_with("/layouts"),
+        "{url}"
+    );
 }
 
 #[gpui::test]

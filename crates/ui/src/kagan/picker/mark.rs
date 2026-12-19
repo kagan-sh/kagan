@@ -17,11 +17,12 @@ pub(crate) fn program_mark(
     program: &Program,
     color: Hsla,
     size: f32,
-    scope: &str,
+    scope: Option<&str>,
     cx: &App,
 ) -> AnyElement {
     let label = program.label.clone();
     let key = program_key(program);
+    let prefix = scope.unwrap_or_default();
     let frame = div()
         .flex_shrink_0()
         .size(px(size))
@@ -30,7 +31,7 @@ pub(crate) fn program_mark(
         .justify_center();
     if program.source == ProgramSource::Shell {
         return frame
-            .id(format!("program-icon-{scope}{key}"))
+            .id(format!("program-icon-{prefix}{key}"))
             .ui_container()
             .child(Icon::new(IconName::SquareTerminal).text_color(color))
             .into_any_element();
@@ -40,7 +41,7 @@ pub(crate) fn program_mark(
         agent_path(&program.command).filter(|_| program.source != ProgramSource::Saved)
     {
         return frame
-            .id(format!("program-icon-{scope}{key}"))
+            .id(format!("program-icon-{prefix}{key}"))
             .ui_container()
             .child(svg().path(path).size(px(size)).text_color(color))
             .into_any_element();
@@ -51,7 +52,7 @@ pub(crate) fn program_mark(
             kg_core::Workspace::try_global(cx).and_then(|w| w.read(cx).saved_icon(icon_path))
     {
         return frame
-            .id(format!("program-icon-{scope}{key}"))
+            .id(format!("program-icon-{prefix}{key}"))
             .ui_container()
             .child(
                 Icon::default()
@@ -65,16 +66,20 @@ pub(crate) fn program_mark(
         .chars()
         .next()
         .map_or_default(|letter| letter.to_uppercase().to_string());
-    frame
-        .id(format!("program-mark-{scope}{key}"))
+    let frame = frame
+        .id(format!("program-mark-{prefix}{key}"))
         .ui_container()
-        .rounded(px(crate::theme::radius(cx)))
-        .bg(cx.theme().border)
         .type_body(cx)
         .font_weight(gpui::FontWeight::SEMIBOLD)
-        .text_color(cx.theme().foreground)
-        .child(letter)
-        .into_any_element()
+        .text_color(cx.theme().foreground);
+    let frame = if scope.is_none() {
+        frame
+    } else {
+        frame
+            .rounded(px(crate::theme::radius(cx)))
+            .bg(cx.theme().border)
+    };
+    frame.child(letter).into_any_element()
 }
 
 fn agent_path(command: &str) -> Option<&'static str> {

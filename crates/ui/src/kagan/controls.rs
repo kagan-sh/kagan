@@ -147,6 +147,7 @@ pub(super) fn menu_item_with_keys(
     key: MenuKey,
     height: f32,
     gap: f32,
+    selected: Option<bool>,
 ) -> impl IntoElement {
     let id = id.into();
     let empty = key.is_empty();
@@ -157,25 +158,44 @@ pub(super) fn menu_item_with_keys(
         .text_color(key.color)
         .flex_shrink_0()
         .child(key.text);
+    let check = selected.map(|on| {
+        div()
+            .w(px(fixed::MARK_SLOT))
+            .flex()
+            .flex_shrink_0()
+            .justify_center()
+            .when(on, |slot| {
+                slot.child(kg_kit::component::Icon::new(kg_kit::icons::IconName::Check).xsmall())
+            })
+    });
     control(
         id.clone(),
         Facts {
             role: Role::MenuItem,
+            selected,
             ..Facts::button(label)
         },
         h_flex()
             .w_full()
             .h(px(height))
             .items_center()
-            .justify_between()
             .gap(px(gap))
             .child(
-                div()
-                    .id(ElementId::Name(format!("{id}-label").into()))
-                    .ui_container()
+                h_flex()
+                    .flex_1()
                     .min_w_0()
-                    .text_ellipsis()
-                    .child(label),
+                    .items_center()
+                    .gap(px(fixed::GAP_ICON))
+                    .children(check)
+                    .child(
+                        div()
+                            .id(ElementId::Name(format!("{id}-label").into()))
+                            .ui_container()
+                            .flex_1()
+                            .min_w_0()
+                            .text_ellipsis()
+                            .child(label),
+                    ),
             )
             .when(!empty, |row| row.child(key_row)),
     )
@@ -224,6 +244,19 @@ fn choice(
     focus: &FocusHandle,
     menu: impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static,
 ) -> AnyElement {
+    let content = h_flex()
+        .min_w_0()
+        .items_center()
+        .gap(px(fixed::GAP_ICON))
+        .child(
+            div()
+                .min_w_0()
+                .overflow_hidden()
+                .text_ellipsis()
+                .whitespace_nowrap()
+                .child(shown.clone()),
+        )
+        .child(kg_kit::component::Icon::new(kg_kit::icons::IconName::ChevronDown).xsmall());
     control(
         id.to_owned(),
         Facts {
@@ -234,6 +267,7 @@ fn choice(
         design::Button::secondary(format!("button-{id}"), shown)
             .height(design::Height::Form)
             .focus(focus)
+            .content(content)
             .menu(menu),
     )
     .into_any_element()

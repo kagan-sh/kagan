@@ -65,12 +65,10 @@ impl Kagan {
         let note = |text: String, cx: &App| {
             h_flex()
                 .w_full()
-                .justify_center()
                 .child(
                     div()
                         .id("folder")
                         .min_w_0()
-                        .text_center()
                         .ui_container()
                         .aria_label(text.clone())
                         .type_caption(cx)

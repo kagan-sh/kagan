@@ -12,8 +12,8 @@ use super::{
     try_op,
 };
 use crate::tests::kagan::{
-    bounds_of, click, hover_to, label, open, open_settings, open_with_plugins_then, present,
-    selected_of, setup, shows, value_of, wait_until,
+    bounds_of, click, draw_frame, focused_of, hover_to, label, open, open_settings,
+    open_with_plugins_then, present, selected_of, setup, shows, value_of, wait_until,
 };
 use crate::theme::ThemeState;
 
@@ -255,10 +255,40 @@ fn appearance_shows_a_missing_theme_and_keeps_its_id(cx: &mut TestAppContext) {
     click(cx, window, "settings-section-appearance");
     assert_eq!(
         aria_label(cx, window, "theme-error").as_deref(),
-        Some("Theme ocean is missing. Using Kagan until it returns.")
+        Some("Theme ocean is missing. Using Night Engraving until it returns.")
     );
     assert_eq!(get_theme(cx).theme, "ocean");
     assert_eq!(selected_of(cx, window, "theme-fjord"), Some(false));
+    assert_eq!(
+        selected_of(cx, window, "theme-night"),
+        Some(true),
+        "the fallback theme card is the active one"
+    );
+}
+
+#[gpui::test]
+fn a_broken_configured_theme_is_named_before_other_broken_themes(cx: &mut TestAppContext) {
+    let data = setup(cx);
+    let path = data.path().join("themes");
+    std::fs::create_dir_all(&path).unwrap();
+    std::fs::write(path.join("alpha.json"), "{").unwrap();
+    std::fs::write(path.join("worn.json"), "{").unwrap();
+    set_theme(cx, "worn");
+    let task = cx.update(crate::kagan::open);
+    let _kagan = cx.foreground_executor().block_test(task).unwrap();
+    cx.run_until_parked();
+    let window = cx.update(|cx| cx.windows()[0]);
+    wait_for_theme(cx, "alpha", false);
+    wait_for_theme(cx, "worn", false);
+    wait_until(cx, |cx| {
+        cx.update(|cx| ThemeState::global(cx).read(cx).settings.theme == "worn")
+    });
+    open_settings(cx, window);
+    click(cx, window, "settings-section-appearance");
+    assert_eq!(
+        aria_label(cx, window, "theme-broken-notice").as_deref(),
+        Some("worn could not be read.")
+    );
 }
 
 #[gpui::test]
@@ -538,6 +568,34 @@ fn density_scales_the_look_and_is_saved(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn a_theme_card_rings_only_for_the_keyboard(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    open_settings(cx, window);
+    click(cx, window, "settings-section-appearance");
+    click(cx, window, "theme-night");
+    draw_frame(cx, window);
+    assert_eq!(
+        focused_of(cx, window, "theme-night"),
+        Some(true),
+        "the pointer focused the chosen card"
+    );
+    assert!(
+        !shows(cx, window, "theme-ring-night"),
+        "pointer focus drew a ring around the card"
+    );
+    cx.simulate_keystrokes(window, "tab");
+    cx.run_until_parked();
+    cx.simulate_keystrokes(window, "shift-tab");
+    cx.run_until_parked();
+    draw_frame(cx, window);
+    assert_eq!(focused_of(cx, window, "theme-night"), Some(true));
+    assert!(
+        shows(cx, window, "theme-ring-night"),
+        "keyboard focus drew no ring around the card"
+    );
+}
+
+#[gpui::test]
 fn a_previewed_theme_is_put_back_when_it_ends(cx: &mut TestAppContext) {
     let (_kagan, _window, _data) = open(cx);
     cx.run_until_parked();
@@ -666,6 +724,13 @@ fn a_hovered_card_previews_until_the_pointer_leaves(cx: &mut TestAppContext) {
     let on_card = center_of(cx, window, "theme-ember");
     hover_to(cx, window, on_card);
     cx.run_until_parked();
+    assert_eq!(
+        painted_bg(cx),
+        saved,
+        "hover previews only after the pointer rests"
+    );
+    cx.executor().advance_clock(Duration::from_millis(130));
+    cx.run_until_parked();
     let shown = painted_bg(cx);
     assert_ne!(shown, saved, "hover did not preview");
     cx.executor().advance_clock(Duration::from_millis(600));
@@ -674,6 +739,18 @@ fn a_hovered_card_previews_until_the_pointer_leaves(cx: &mut TestAppContext) {
     hover_to(cx, window, point(px(2.), px(2.)));
     cx.run_until_parked();
     assert_eq!(painted_bg(cx), saved, "leaving the card did not restore");
+    hover_to(cx, window, on_card);
+    cx.run_until_parked();
+    cx.executor().advance_clock(Duration::from_millis(60));
+    hover_to(cx, window, point(px(2.), px(2.)));
+    cx.run_until_parked();
+    cx.executor().advance_clock(Duration::from_millis(130));
+    cx.run_until_parked();
+    assert_eq!(
+        painted_bg(cx),
+        saved,
+        "leaving before the hover intent cancels the preview"
+    );
 }
 
 #[gpui::test]

@@ -535,7 +535,11 @@ impl Kagan {
         card.with_animation(
             ElementId::NamedInteger("toast-in".into(), id),
             Animation::new(SETTLE).with_easing(ease_in_out),
-            |card, delta| card.mt(px(4. * (1. - delta))),
+            |card, delta| {
+                card.relative()
+                    .top(px(4. * (1. - delta)))
+                    .opacity(delta.max(f32::MIN_POSITIVE))
+            },
         )
         .into_any_element()
     }

@@ -1,4 +1,5 @@
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use gpui::SharedString;
 use gpui::{
@@ -17,6 +18,9 @@ use kg_core::{Workspace, WorkspaceEvent};
 use super::colors::{Families, apply};
 use super::palette::{builtins, default_theme, palette, reserved};
 use crate::theme::token_color;
+
+const HOVER_INTENT: Duration = Duration::from_millis(120);
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Source {
     Builtin,
@@ -48,13 +52,15 @@ pub(crate) struct ThemeState {
     // The card's id and theme while a card previews; the saved theme is `applied`.
     preview: Option<(String, ThemeFile)>,
     focus_preview: bool,
+    hover: Option<String>,
+    hover_task: Option<Task<()>>,
     pub(crate) palette: Palette,
     pub(crate) error: Option<String>,
     dir: PathBuf,
     user: Vec<CatalogEntry>,
     plugins: Vec<CatalogEntry>,
     applied: ThemeFile,
-    applied_id: Option<String>,
+    pub(crate) applied_id: Option<String>,
     builtins: Vec<CatalogEntry>,
     system: ThemeMode,
     pub(crate) mode: ThemeMode,
@@ -168,6 +174,8 @@ impl ThemeState {
             font_prefs: FontPrefs::default(),
             preview: None,
             focus_preview: false,
+            hover: None,
+            hover_task: None,
             settings,
             palette,
             error: None,
@@ -330,32 +338,24 @@ impl ThemeState {
             .iter()
             .find(|entry| &entry.id == id)
             .map(|entry| &entry.file);
+        let went_away = held && chosen.is_none();
+        let fallback = default_theme();
         // A file that breaks keeps its last good colors; a theme that goes away leaves the default.
-        let (file, applied_id, error, broken) = match chosen {
-            Some(Ok(file)) => (file.clone(), Some(id.clone()), None, None),
-            Some(Err(problem)) if held => (
-                self.applied.clone(),
-                Some(id.clone()),
-                None,
-                Some(problem.clone()),
-            ),
-            Some(Err(problem)) => (default_theme(), None, None, Some(problem.clone())),
+        let (file, applied_id, error) = match chosen {
+            Some(Ok(file)) => (file.clone(), Some(id.clone()), None),
+            Some(Err(_)) if held => (self.applied.clone(), Some(id.clone()), None),
+            Some(Err(_)) => (fallback.clone(), Some(DEFAULT_THEME.into()), None),
             None => (
-                default_theme(),
-                None,
+                fallback.clone(),
+                Some(DEFAULT_THEME.into()),
                 Some(format!(
-                    "Theme {id} is missing. Using Kagan until it returns."
+                    "Theme {id} is missing. Using {} until it returns.",
+                    fallback.name
                 )),
-                None,
             ),
         };
-        let notice = match &broken {
-            _ if held && applied_id.is_none() => Some(format!(
-                "Theme {id} went away, so the window uses {}.",
-                file.name
-            )),
-            _ => None,
-        };
+        let notice =
+            went_away.then(|| format!("Theme {id} went away, so the window uses {}.", file.name));
         if self.catalog == catalog
             && self.settings == settings
             && self.applied == file
@@ -423,7 +423,23 @@ impl ThemeState {
         self.paint(cx);
     }
 
+    pub(crate) fn hover_preview(&mut self, id: &str, cx: &mut Context<Self>) {
+        let id = id.to_owned();
+        self.hover = Some(id.clone());
+        self.hover_task = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(HOVER_INTENT).await;
+            _ = this.update(cx, |state, cx| {
+                if state.hover.as_deref() == Some(id.as_str()) {
+                    state.hover = None;
+                    state.preview(&id, cx);
+                }
+            });
+        }));
+    }
+
     pub(crate) fn end_preview(&mut self, cx: &mut Context<Self>) {
+        self.hover = None;
+        self.hover_task = None;
         if self.preview.take().is_some() {
             self.paint(cx);
         }
@@ -431,6 +447,8 @@ impl ThemeState {
 
     // A click keeps the previewed theme on screen; the save that follows makes it the saved one.
     pub(crate) fn commit_preview(&mut self, cx: &mut Context<Self>) {
+        self.hover = None;
+        self.hover_task = None;
         if let Some((id, file)) = self.preview.take() {
             self.applied = file;
             self.applied_id = Some(id);
@@ -441,7 +459,11 @@ impl ThemeState {
     // A card with keyboard focus previews its theme; losing focus puts the saved one back.
     pub(crate) fn follow_focus(&mut self, focused: Option<&str>, cx: &mut Context<Self>) {
         match focused {
-            Some(id) => self.preview(id, cx),
+            Some(id) => {
+                self.hover = None;
+                self.hover_task = None;
+                self.preview(id, cx);
+            }
             None if self.focus_preview => self.end_preview(cx),
             None => {}
         }

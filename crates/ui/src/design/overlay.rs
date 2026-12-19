@@ -25,6 +25,7 @@ pub(crate) fn card(id: &'static str, cx: &App) -> gpui::Stateful<gpui::Div> {
         .rounded(px(radius(cx)))
         .border_1()
         .border_color(cx.theme().border)
+        .shadow(super::popover::elevation(cx))
 }
 
 /// The window wash and the centred card that make an overlay read as a layer over the window.
@@ -91,7 +92,7 @@ pub(crate) fn footer(trailing: Option<AnyElement>, fade: Fade, cx: &App) -> AnyE
             div()
                 .type_caption(cx)
                 .text_color(cx.theme().muted_foreground)
-                .child("Escape closes"),
+                .child("↑↓ navigate · ↵ open · Esc closes"),
         );
     row.children(trailing).into_any_element()
 }

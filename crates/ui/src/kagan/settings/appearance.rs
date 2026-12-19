@@ -48,9 +48,13 @@ pub(super) struct CardLook {
 
 pub(super) fn theme_cards(window: &mut Window, cx: &mut App) -> AnyElement {
     let state = ThemeState::global(cx).read(cx);
-    let (error, in_use, mode) = (
+    let (error, configured, in_use, mode) = (
         state.error.clone(),
         state.settings.theme.clone(),
+        state
+            .applied_id
+            .clone()
+            .unwrap_or_else(|| DEFAULT_THEME.to_owned()),
         state.mode,
     );
     let catalog = state.catalog.clone();
@@ -88,7 +92,7 @@ pub(super) fn theme_cards(window: &mut Window, cx: &mut App) -> AnyElement {
                 cards.push(theme_card(card, mode, look, window, cx));
             }
             Err(problem) => {
-                let selected = entry.id == in_use;
+                let selected = entry.id == configured;
                 if broken.is_none() || (selected && !broken_in_use) {
                     broken = Some((entry.clone(), problem.clone()));
                     broken_in_use = selected;
@@ -324,7 +328,7 @@ pub(super) fn theme_card(
         cx,
     ))
     .on_click(move |_, _, cx| save_theme(clicked.clone(), cx));
-    let focused = focus.is_focused(window);
+    let focused = focus.is_focused(window) && window.last_input_was_keyboard();
     let hover_id = id.clone();
     div()
         .id(ElementId::Name(format!("theme-{id}").into()))
@@ -334,7 +338,7 @@ pub(super) fn theme_card(
         .on_hover(move |hovered, _, cx| {
             ThemeState::global(cx).update(cx, |state, cx| {
                 if *hovered {
-                    state.preview(&hover_id, cx);
+                    state.hover_preview(&hover_id, cx);
                 } else {
                     state.end_preview(cx);
                 }
@@ -355,6 +359,8 @@ pub(super) fn theme_card(
         .children(focused.then(|| {
             let ring = FOCUS_WIDTH;
             div()
+                .id(ElementId::Name(format!("theme-ring-{id}").into()))
+                .ui_container()
                 .absolute()
                 .inset(px(-ring))
                 .border(px(ring))

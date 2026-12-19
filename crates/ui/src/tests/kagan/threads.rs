@@ -761,6 +761,18 @@ fn the_thread_menu_reports_its_move_and_notification_rows(cx: &mut TestAppContex
         assert!(shows(cx, window, row), "{row} is missing from the menu");
     }
     assert_eq!(label(cx, window, "thread-menu-move"), "Move to project…");
+    assert_eq!(selected_of(cx, window, "thread-notify-default"), Some(true));
+    for row in [
+        "thread-notify-all",
+        "thread-notify-asks",
+        "thread-notify-muted",
+    ] {
+        assert_eq!(
+            selected_of(cx, window, row),
+            Some(false),
+            "{row} is checked"
+        );
+    }
 }
 
 // The archive question states the thread's title, and a terminal thread's screen goes with it.

@@ -10,7 +10,7 @@ use kg_domain::{ProjectId, Thread, ThreadId};
 use kg_kit::component::ActiveTheme as _;
 use kg_kit::component::{Icon, IconName, Sizable as _, h_flex, v_flex};
 
-use crate::theme::{SpaceStep, TypeScale as _, control_height, row_height, space};
+use crate::theme::{FOCUS_WIDTH, SpaceStep, TypeScale as _, control_height, row_height, space};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 
@@ -66,6 +66,7 @@ pub(in crate::kagan) fn list(
                 .text_color(cx.theme().sidebar_foreground)
                 .pt(px(space(SpaceStep::Sm, cx)))
                 .px(px(space(SpaceStep::Md, cx)))
+                .pb(px(space(SpaceStep::Sm, cx)))
                 .child(top_row(sidebar, window, cx))
                 .children(shell.banner)
                 .child(
@@ -303,8 +304,8 @@ fn add_project_row(
     let face = h_flex()
         .id("add-project-row")
         .w_full()
-        .h(px(row_height(cx)))
-        .px(px(space(SpaceStep::Sm, cx)))
+        .h_full()
+        .px(px(space(SpaceStep::Sm, cx) - FOCUS_WIDTH))
         .gap(px(space(SpaceStep::Sm, cx)))
         .items_center()
         .rounded(px(crate::theme::radius(cx)))
@@ -323,10 +324,13 @@ fn add_project_row(
         .id("add-project")
         .flex_shrink_0()
         .w_full()
+        .h(px(row_height(cx)))
         .key_context("SidebarRow")
         .track_focus(&focus)
         .rounded(px(crate::theme::radius(cx)))
-        .focus_visible(|row| row.border_1().border_color(cx.theme().ring))
+        .border(px(FOCUS_WIDTH))
+        .border_color(cx.theme().transparent)
+        .focus_visible(|row| row.border_color(cx.theme().ring))
         .ui_observe_as(Facts {
             focus: Some(focus),
             ..Facts::button("Add project")

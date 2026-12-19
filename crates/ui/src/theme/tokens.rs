@@ -96,7 +96,7 @@ pub(crate) mod fixed {
     /// A program's seal in the new-thread form: the circle, the mark inside it, and its cell.
     pub(crate) const PROGRAM_SEAL: f32 = 48.;
     pub(crate) const PROGRAM_MARK: f32 = 20.;
-    pub(crate) const PROGRAM_CELL: f32 = 72.;
+    pub(crate) const PROGRAM_CELL: f32 = 84.;
     pub(crate) const PROGRAM_CELL_HEIGHT: f32 = 72.;
     /// The searchable card the opener shows, and a row's circle, mark and trailing detail.
     pub(crate) const PROGRAM_MENU: f32 = 300.;

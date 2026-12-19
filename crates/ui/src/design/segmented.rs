@@ -4,7 +4,7 @@ use gpui::{
     AnyElement, App, ClickEvent, ElementId, FontWeight, InteractiveElement as _, IntoElement,
     ParentElement as _, SharedString, Styled as _, Window, div, px,
 };
-use kg_kit::component::button::{Button, ButtonVariants as _};
+use kg_kit::component::button::{Button, ButtonCustomVariant, ButtonVariants as _};
 use kg_kit::component::{ActiveTheme as _, Disableable as _, Icon, Sizable as _, h_flex};
 
 use super::choice::ChoiceExt as _;
@@ -250,15 +250,22 @@ fn segment(id: impl Into<ElementId>, selected: bool, cx: &App) -> Button {
     let button = Button::new(id)
         .small()
         .h_full()
-        .rounded(cx.theme().radius / 2.)
+        .rounded((cx.theme().radius - px(FRAME_INSET)).max(px(2.)))
         .text_color(if selected {
             cx.theme().foreground
         } else {
             cx.theme().muted_foreground
         });
     if selected {
+        let (fill, edge) = super::choice::colors(cx);
         button
-            .with_variant(kg_kit::component::button::ButtonVariant::Secondary)
+            .custom(
+                ButtonCustomVariant::new(cx)
+                    .color(edge)
+                    .foreground(cx.theme().foreground)
+                    .hover(fill)
+                    .active(fill),
+            )
             .font_weight(FontWeight::SEMIBOLD)
             .chosen(cx)
     } else {

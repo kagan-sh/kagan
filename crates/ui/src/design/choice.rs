@@ -17,9 +17,17 @@ const CHECK: f32 = 16.;
 /// element that fills, never on a wrapper whose padding would carry the fill outward.
 pub(crate) trait ChoiceExt: Styled + Sized {
     fn chosen(self, cx: &App) -> Self {
-        self.bg(cx.theme().secondary)
-            .border_1()
-            .border_color(cx.theme().border)
+        let (fill, edge) = colors(cx);
+        self.bg(fill).border_1().border_color(edge)
+    }
+}
+
+pub(in crate::design) fn colors(cx: &App) -> (gpui::Hsla, gpui::Hsla) {
+    let theme = cx.theme();
+    if theme.mode.is_dark() {
+        (theme.secondary, theme.border)
+    } else {
+        (theme.background, theme.muted_foreground)
     }
 }
 

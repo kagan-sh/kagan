@@ -140,7 +140,7 @@ impl RenderOnce for ProgramSeal {
                                     cx.theme().muted_foreground
                                 },
                                 PROGRAM_MARK,
-                                "",
+                                None,
                                 cx,
                             )),
                     )

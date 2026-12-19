@@ -3,7 +3,10 @@ use kg_core::Workspace;
 use kg_domain::{Op, OpResult, UiOp};
 use kg_kit::component::ActiveTheme as _;
 
-use crate::tests::kagan::{focused_name, focused_of, hint_of, label, open_empty, shows, value_of};
+use crate::tests::kagan::{
+    focused_name, focused_of, hint_of, label, open, open_empty, run_shell, shows, value_of,
+    wait_until,
+};
 use crate::ui_registry;
 
 fn bounds(cx: &mut TestAppContext, window: AnyWindowHandle, id: &str) -> Option<Bounds<Pixels>> {
@@ -228,19 +231,56 @@ fn the_gallery_draws_the_overlay_and_popover_at_their_own_widths(cx: &mut TestAp
 #[gpui::test]
 fn a_rows_title_keeps_its_width_in_every_gallery_state(cx: &mut TestAppContext) {
     let (window, _data) = open_design(cx);
-    let mut width = |state: &str| {
+    let title_state = |cx: &mut TestAppContext, state: &str| {
         let title =
             bounds(cx, window, &format!("design-row-{state}-title")).expect("the row's title");
-        f32::from(title.size.width)
+        (f32::from(title.size.width), title.origin.x)
     };
-    let rest = width("rest");
+    let (rest, rest_x) = title_state(cx, "rest");
     // The action keeps its room in every state, so no state moves or re-cuts the title.
     for state in ["hover", "focused", "long", "selected"] {
+        let (width, x) = title_state(cx, state);
         assert!(
-            (width(state) - rest).abs() < 0.5,
+            (width - rest).abs() < 0.5,
             "the {state} title changed width"
         );
+        assert!(
+            f32::from(x - rest_x).abs() < 0.5,
+            "the {state} title moved from {rest_x} to {x}"
+        );
     }
+}
+
+#[gpui::test]
+fn a_live_rows_title_keeps_its_place_when_the_keyboard_reaches_it(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let id = run_shell(cx);
+    let row = format!("thread-{}", id.0);
+    let title = format!("{row}-title");
+    wait_until(cx, |cx| shows(cx, window, &row));
+    assert_eq!(
+        focused_of(cx, window, &row),
+        Some(false),
+        "the row starts at rest"
+    );
+    let rest = bounds(cx, window, &title).expect("the row's title");
+    crate::tests::sidebar::layout::focus_row(cx, window, &row);
+    assert_eq!(
+        focused_of(cx, window, &row),
+        Some(true),
+        "the keyboard reached the row"
+    );
+    let focused = bounds(cx, window, &title).expect("the row's title");
+    assert!(
+        (f32::from(focused.size.width) - f32::from(rest.size.width)).abs() < 0.5,
+        "focusing the row changed the title's width"
+    );
+    assert!(
+        f32::from(focused.origin.x - rest.origin.x).abs() < 0.5,
+        "focusing the row moved the title from {} to {}",
+        rest.origin.x,
+        focused.origin.x
+    );
 }
 
 #[gpui::test]
