@@ -55,6 +55,7 @@ impl Presence {
             started_at: now,
             reversing_factor: 1.0,
             duration: self.transition.duration,
+            #[cfg(any(test, feature = "test-support"))]
             frame_scheduled: false,
         });
         let snapshot = *state.read(cx);
@@ -156,6 +157,7 @@ struct PresenceState {
     started_at: super::Instant,
     reversing_factor: f32,
     duration: Duration,
+    #[cfg(any(test, feature = "test-support"))]
     frame_scheduled: bool,
 }
 
