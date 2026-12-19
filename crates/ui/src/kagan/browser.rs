@@ -1,21 +1,11 @@
 use super::Kagan;
-use crate::theme::{SpaceScale as _, SpaceStep, TypeScale as _, space};
-use crate::ui_observe::UiObserveExt as _;
-use crate::ui_registry::Facts;
 use gpui::FocusHandle;
 #[cfg(target_os = "linux")]
 use gpui::Task;
-use gpui::prelude::FluentBuilder as _;
-use gpui::{
-    AnyElement, App, AppContext as _, Context, Entity, Focusable as _, InteractiveElement as _,
-    IntoElement, ParentElement as _, Role, Styled as _, Subscription, Window, div, px,
-};
+use gpui::{App, AppContext as _, Context, Entity, Focusable as _, Subscription, Window};
 use kg_domain::ThreadId;
-use kg_kit::component::ActiveTheme as _;
-use kg_kit::component::h_flex;
 use kg_kit::component::input::{InputEvent, InputState};
 use kg_kit::component::menu::PopupMenu;
-use kg_kit::component::v_flex;
 #[cfg(target_os = "linux")]
 use std::time::Duration;
 use std::time::Instant;
@@ -23,8 +13,12 @@ use std::time::Instant;
 use crate::web_page::WebPage;
 
 mod page;
+mod strip;
+mod tab;
+mod tabs_ops;
+mod view;
 
-pub(super) use page::BrowserPage;
+use tab::{BrowserTab, BrowserTabs};
 
 pub(crate) mod act;
 pub(crate) mod agent;
@@ -35,21 +29,18 @@ pub(super) struct Agent {
     pub(super) thread: ThreadId,
     pub(super) url: String,
     pub(super) used: Instant,
+    pub(super) tab: u32,
 }
 
 pub(super) struct Browser {
     address: Entity<InputState>,
-    page: BrowserPage,
+    tabs: BrowserTabs,
     // Whether the page was last told to show. Tests read it, since they build no native page.
     #[cfg(test)]
     pub(super) shown: bool,
     pub(super) agent: Option<Agent>,
     driven_focus: FocusHandle,
-    follow: u64,
-    // Asking a Linux page for its address again, held so closing the tab stops it.
-    #[cfg(target_os = "linux")]
-    asks: Option<Task<()>>,
-    note: Option<String>,
+    pub(super) follow: u64,
     pub(super) menu: Option<(Entity<PopupMenu>, Subscription)>,
     _enter: Subscription,
 }
@@ -64,50 +55,94 @@ impl Browser {
         });
         Self {
             address,
-            page: BrowserPage::Closed,
+            tabs: BrowserTabs::default(),
             #[cfg(test)]
             shown: false,
             agent: None,
             driven_focus: cx.focus_handle().tab_stop(true),
             follow: 0,
-            #[cfg(target_os = "linux")]
-            asks: None,
-            note: None,
             menu: None,
             _enter: enter,
         }
     }
 
     fn open(&mut self, url: &url::Url, window: &mut Window, cx: &mut Context<Kagan>) {
-        match self.page_for(url, window, cx) {
-            Ok(page) => self.page.open(page),
-            Err(error) => self.note = Some(error),
+        let id = self.tabs.active_id();
+        if let Some(tab) = self.tabs.find_mut(id) {
+            url.as_str().clone_into(&mut tab.url);
+            tab.note = None;
+            tab.passkey_blocked = false;
+        }
+        match self.page_for(id, url, window, cx) {
+            Ok(page) => {
+                if let Some(tab) = self.tabs.find_mut(id) {
+                    tab.page.open(page);
+                }
+            }
+            Err(error) => {
+                if let Some(tab) = self.tabs.find_mut(id) {
+                    tab.note = Some(error);
+                }
+            }
         }
     }
 
     pub(super) fn page_for(
         &mut self,
+        tab_id: u32,
         url: &url::Url,
         window: &mut Window,
         cx: &mut Context<Kagan>,
     ) -> Result<Entity<WebPage>, String> {
-        if let Some(page) = self.page.entity() {
+        let Some(index) = self.tabs.index_of(tab_id) else {
+            return Err(format!("tab {tab_id} does not exist"));
+        };
+        let existing = self.tabs.tabs()[index].page.entity_cloned();
+        if let Some(page) = existing {
             page.update(cx, |page, cx| page.load_url(url.as_str(), cx));
-            return Ok(page.clone());
+            let tab = &mut self.tabs.tabs_mut()[index];
+            url.as_str().clone_into(&mut tab.url);
+            tab.passkey_blocked = false;
+            return Ok(page);
         }
         let url = url.as_str().to_owned();
         #[cfg(target_os = "linux")]
         let again = url.clone();
+        let initial = url.clone();
         let page = crate::web_page::open_browser(window, cx, move |builder| {
             builder
-                .with_url(&url)
+                .with_url(&initial)
                 .with_navigation_handler(|target| may_navigate(&target))
         })?;
+        Self::watch_page(&page, cx);
         #[cfg(target_os = "linux")]
         {
-            self.asks = Some(Self::load_when_idle(page.clone(), again, window, cx));
+            let asks = Self::load_when_idle(page.clone(), again, window, cx);
+            self.tabs.tabs_mut()[index].asks = Some(asks);
         }
+        let tab = &mut self.tabs.tabs_mut()[index];
+        tab.url = url;
+        tab.passkey_blocked = false;
         Ok(page)
+    }
+
+    fn watch_page(page: &Entity<WebPage>, cx: &mut Context<Kagan>) {
+        let events = page.read(cx).events();
+        let page = page.downgrade();
+        cx.spawn(async move |this, cx| {
+            while let Ok(event) = events.recv().await {
+                let Some(page) = page.upgrade() else {
+                    break;
+                };
+                if this
+                    .update(cx, |this, cx| this.apply_page_event(&page, event, cx))
+                    .is_err()
+                {
+                    break;
+                }
+            }
+        })
+        .detach();
     }
 
     // 100 asks, 100 ms apart: the 10 s an agent's own load wait is given.
@@ -157,57 +192,70 @@ impl Browser {
         self.agent.as_ref().map(|agent| &agent.thread)
     }
 
+    pub(super) fn displayed_tab_id(&self) -> u32 {
+        self.agent
+            .as_ref()
+            .map(|agent| agent.tab)
+            .filter(|id| self.tabs.index_of(*id).is_some())
+            .unwrap_or_else(|| self.tabs.active_id())
+    }
+
+    fn displayed_tab(&self) -> &BrowserTab {
+        let id = self.displayed_tab_id();
+        self.tabs.find(id).unwrap_or_else(|| self.tabs.active())
+    }
+
+    pub(super) fn displayed_page(&self) -> Option<&Entity<WebPage>> {
+        self.displayed_tab().page.entity()
+    }
+
+    pub(super) fn displayed_page_cloned(&self) -> Option<Entity<WebPage>> {
+        self.displayed_tab().page.entity_cloned()
+    }
+
     fn sync_page(&mut self, shown: bool, cx: &mut App) {
         #[cfg(test)]
         {
             self.shown = shown;
         }
-        let Some(page) = self.page.entity() else {
-            return;
-        };
-        if page.read(cx).visible(cx) != shown {
-            page.update(cx, |page, cx| {
-                if shown {
-                    page.show(cx);
-                } else {
-                    page.hide(cx);
-                }
-            });
+        let visible = self.displayed_tab_id();
+        for tab in self.tabs.tabs_mut() {
+            let want = shown && tab.id == visible;
+            let Some(page) = tab.page.entity() else {
+                continue;
+            };
+            if page.read(cx).visible(cx) != want {
+                page.update(cx, |page, cx| {
+                    if want {
+                        page.show(cx);
+                    } else {
+                        page.hide(cx);
+                    }
+                });
+            }
         }
     }
 
     // Closing the tab ends the drive. The thread's page goes with it.
     pub(super) fn close(&mut self, window: &mut Window, cx: &mut App) {
-        {
-            self.sync_page(false, cx);
-            self.page.close();
-            self.agent = None;
-            self.follow = self.follow.wrapping_add(1);
-            #[cfg(target_os = "linux")]
-            {
-                self.asks = None;
-            }
-        }
+        self.sync_page(false, cx);
+        self.tabs.reset();
+        self.agent = None;
+        self.follow = self.follow.wrapping_add(1);
         self.clear_state(window, cx);
     }
 
     pub(super) fn leave_thread(&mut self, window: &mut Window, cx: &mut App) {
-        {
-            self.sync_page(false, cx);
-            self.follow = self.follow.wrapping_add(1);
-            if self.agent.is_none() {
-                self.page.close();
-            }
-            #[cfg(target_os = "linux")]
-            {
-                self.asks = None;
-            }
+        self.sync_page(false, cx);
+        self.follow = self.follow.wrapping_add(1);
+        if self.agent.is_none() {
+            self.tabs.reset();
         }
         self.clear_state(window, cx);
     }
 
     fn clear_state(&mut self, window: &mut Window, cx: &mut App) {
-        self.note = None;
+        self.tabs.active_mut().note = None;
         self.menu = None;
         self.address.update(cx, |address, cx| {
             address.set_value(String::new(), window, cx);
@@ -250,8 +298,6 @@ pub(super) fn page_url(typed: &str) -> Option<url::Url> {
         .ok()
         .filter(|url| is_web(url.as_str()))
 }
-
-const HINT: &str = "Type an address and press Enter.";
 
 // What the Linux load retry does on one tick.
 #[cfg(any(test, target_os = "linux"))]
@@ -330,163 +376,6 @@ impl Kagan {
         cx.notify();
     }
 
-    pub(super) fn render_browser(&self, cx: &mut Context<Self>) -> AnyElement {
-        if let Some(owner) = self.held_elsewhere(cx) {
-            return self.render_held(&owner, cx);
-        }
-        if self.browser.agent.is_some() {
-            return self.render_driven(cx);
-        }
-        let note = self.browser.note.clone().map(|note| {
-            div()
-                .id("browser-note")
-                .ui_observe_as(Facts {
-                    role: Role::Label,
-                    ..Facts::button(note.clone())
-                })
-                .type_caption(cx)
-                .text_color(cx.theme().danger)
-                .child(note)
-        });
-        let page = self.browser.page.entity_cloned();
-        v_flex()
-            .id("browser")
-            .ui_container()
-            .size_full()
-            .gap_sm(cx)
-            .p(px(space(SpaceStep::Sm, cx)))
-            .child(self.address_row(cx))
-            .children(note)
-            .child(match page {
-                Some(page) => div().flex_1().min_h_0().child(page).into_any_element(),
-                None => crate::design::Empty::new(
-                    "browser-hint",
-                    "No page open.",
-                    HINT,
-                    kg_kit::icons::IconName::Globe,
-                )
-                .into_any_element(),
-            })
-            .into_any_element()
-    }
-
-    fn render_held(&self, owner: &ThreadId, cx: &mut Context<Self>) -> AnyElement {
-        let thread = self
-            .record(owner, cx)
-            .map_or_else(|| owner.to_string(), |thread| thread.title.clone());
-        let text =
-            format!("Thread {thread} is driving the browser. Stop its agent there to use it here.");
-        v_flex()
-            .id("browser")
-            .ui_container()
-            .size_full()
-            .p(px(space(SpaceStep::Sm, cx)))
-            .child(
-                div()
-                    .id("browser-held")
-                    .ui_observe_as(Facts {
-                        role: Role::Label,
-                        ..Facts::button(text.clone())
-                    })
-                    .type_caption(cx)
-                    .text_color(cx.theme().muted_foreground)
-                    .child(text),
-            )
-            .into_any_element()
-    }
-
-    fn render_driven(&self, cx: &mut Context<Self>) -> AnyElement {
-        let Some(agent) = &self.browser.agent else {
-            return div().into_any_element();
-        };
-        let thread = self
-            .record(&agent.thread, cx)
-            .map_or_else(|| agent.thread.to_string(), |thread| thread.title.clone());
-        let url = self.live_url(cx);
-        let row = v_flex()
-            .id("browser-driven")
-            .flex_none()
-            .gap(px(space(SpaceStep::Xs, cx)))
-            .px(px(space(SpaceStep::Sm, cx)))
-            .pt(px(space(SpaceStep::Sm, cx)))
-            .track_focus(&self.browser.driven_focus)
-            .tab_stop(true)
-            // The thread takes the width it has, so its name is not cut short.
-            .child(
-                h_flex()
-                    .items_center()
-                    .gap(px(space(SpaceStep::Xs, cx)))
-                    .child(self.browser_nav(cx))
-                    .child(
-                        div()
-                            .id("browser-driven-thread")
-                            .ui_container()
-                            .flex_1()
-                            .min_w_0()
-                            .truncate()
-                            .type_caption(cx)
-                            .text_color(cx.theme().muted_foreground)
-                            .child(format!("Driven by {thread}")),
-                    )
-                    .child(self.clear_button(cx))
-                    .child(self.external_button(cx)),
-            )
-            // The address keeps a line of its own under the name, with the one control that gives
-            // the page back at its end: the words it needs fit here and not beside the name.
-            .child(
-                h_flex()
-                    .items_center()
-                    .gap(px(space(SpaceStep::Xs, cx)))
-                    .child(
-                        div()
-                            .id("browser-driven-url")
-                            .ui_container()
-                            .flex_1()
-                            .min_w_0()
-                            .truncate()
-                            .type_caption(cx)
-                            .text_color(cx.theme().muted_foreground)
-                            .child(url.clone()),
-                    )
-                    .when(secure(&url), |line| line.child(Self::secure_mark(cx)))
-                    .child(
-                        div().flex_none().child(
-                            crate::design::Button::secondary("browser-take-back", "Take back page")
-                                .tooltip("Take the page back from this thread")
-                                .on_click(
-                                    cx.listener(|this, _, window, cx| this.stop_agent(window, cx)),
-                                ),
-                        ),
-                    ),
-            );
-        let page = self.browser.page.entity_cloned();
-        v_flex()
-            .id("browser")
-            .ui_container()
-            .size_full()
-            .min_h_0()
-            .child(row)
-            .child(
-                div()
-                    .flex_1()
-                    .min_h_0()
-                    .px(px(space(SpaceStep::Sm, cx)))
-                    .pb(px(space(SpaceStep::Sm, cx)))
-                    .child(
-                        div()
-                            .id("browser-page")
-                            .size_full()
-                            .children(page)
-                            .ui_observe_as(Facts {
-                                role: Role::Unknown,
-                                ..Facts::button("Browser page")
-                            }),
-                    )
-                    .into_any_element(),
-            )
-            .into_any_element()
-    }
-
     // A terminal link opened in the Browser tab. A link that is not a web address, or a page that
     // cannot open, goes to the system browser. Other schemes are ignored.
     pub(crate) fn open_link(&mut self, link: &str, window: &mut Window, cx: &mut Context<Self>) {
@@ -501,32 +390,49 @@ impl Kagan {
         }
         #[cfg(test)]
         TAB_OPENS.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-        let Ok(page) = self.browser.page_for(&url, window, cx) else {
+        let id = self.browser.tabs.active_id();
+        let Ok(page) = self.browser.page_for(id, &url, window, cx) else {
             cx.open_url(link);
             return;
         };
-        self.browser.page.open(page.clone());
+        if let Some(tab) = self.browser.tabs.find_mut(id) {
+            tab.page.open(page.clone());
+            url.as_str().clone_into(&mut tab.url);
+            tab.note = None;
+            tab.passkey_blocked = false;
+        }
         self.open_browser(window, cx);
         self.follow_address(page, cx);
         cx.notify();
     }
+
     fn open_address(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let typed = self.browser.address.read(cx).value().to_string();
         match page_url(&typed) {
             Some(url) => {
-                self.browser.note = None;
-                if let Some(page) = self.browser.page.entity_cloned() {
+                let id = self.browser.tabs.active_id();
+                let page = self.browser.tabs.find(id).and_then(BrowserTab::page_cloned);
+                if let Some(tab) = self.browser.tabs.find_mut(id) {
+                    tab.note = None;
+                    tab.passkey_blocked = false;
+                }
+                if let Some(page) = &page {
                     page.read(cx).arm();
                 }
                 self.browser.open(&url, window, cx);
-                if self.browser.note.is_none()
-                    && let Some(page) = self.browser.page.entity_cloned()
+                if self
+                    .browser
+                    .tabs
+                    .find(id)
+                    .is_some_and(|tab| tab.note.is_none())
+                    && let Some(page) = self.browser.tabs.find(id).and_then(BrowserTab::page_cloned)
                 {
                     self.follow_address(page, cx);
                 }
             }
             None => {
-                self.browser.note = Some("Type a web address, such as example.com.".into());
+                self.browser.tabs.active_mut().note =
+                    Some("Type a web address, such as example.com.".into());
             }
         }
         cx.notify();

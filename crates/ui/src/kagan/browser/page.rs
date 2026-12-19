@@ -21,20 +21,12 @@ impl BrowserPage {
         self.entity().cloned()
     }
 
-    pub(super) fn is_closed(&self) -> bool {
-        matches!(self, Self::Closed)
-    }
-
     pub(super) fn is_open(&self, page: &Entity<WebPage>) -> bool {
         matches!(self, Self::Open(open) if open == page)
     }
 
     pub(super) fn open(&mut self, page: Entity<WebPage>) {
         *self = Self::Open(page);
-    }
-
-    pub(super) fn close(&mut self) {
-        *self = Self::Closed;
     }
 
     #[cfg(not(target_os = "linux"))]

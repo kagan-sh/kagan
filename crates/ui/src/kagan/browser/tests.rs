@@ -92,3 +92,49 @@ fn other_navigations_are_blocked() {
         assert!(!may_navigate(url), "{url}");
     }
 }
+
+mod tabs {
+    use super::super::tab::BrowserTabs;
+
+    #[test]
+    fn browser_tabs_create_hostnames_switch_and_close_into_neighbors() {
+        let mut tabs = BrowserTabs::default();
+        let one = tabs.active_id();
+        assert_eq!(tabs.tabs().len(), 1);
+        assert_eq!(tabs.active().label(), "New tab");
+
+        tabs.active_mut().url = "https://alpha.example/login".into();
+        assert_eq!(tabs.active().label(), "alpha.example");
+        let two = tabs.push_new();
+        tabs.active_mut().url = "http://localhost:3000/x".into();
+        assert_eq!(tabs.active().label(), "localhost:3000");
+        let three = tabs.push_new();
+        assert_eq!(tabs.active_id(), three);
+
+        assert!(tabs.select(two));
+        assert_eq!(tabs.active_id(), two);
+        assert!(tabs.close(two));
+        assert_eq!(tabs.active_id(), three);
+        assert_eq!(tabs.tabs().len(), 2);
+
+        assert!(tabs.close(one));
+        assert_eq!(tabs.active_id(), three);
+        assert_eq!(tabs.tabs().len(), 1);
+
+        assert!(tabs.close(three));
+        assert_eq!(tabs.tabs().len(), 1);
+        assert_ne!(tabs.active_id(), one);
+        assert_eq!(tabs.active().label(), "New tab");
+    }
+
+    #[test]
+    fn closing_an_inactive_tab_keeps_the_active_tab() {
+        let mut tabs = BrowserTabs::default();
+        let one = tabs.active_id();
+        let two = tabs.push_new();
+        assert!(tabs.close(one));
+        assert_eq!(tabs.active_id(), two);
+        assert_eq!(tabs.tabs().len(), 1);
+        assert!(!tabs.close(99));
+    }
+}

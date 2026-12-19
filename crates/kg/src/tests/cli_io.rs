@@ -354,6 +354,7 @@ fn browser_fill_reads_a_file_or_stdin_and_sends_the_text() {
             text: text.map(str::to_owned),
             file,
             thread_id: thread_id.clone(),
+            tab: None,
         })
     };
     let dir = tempfile::tempdir().unwrap();

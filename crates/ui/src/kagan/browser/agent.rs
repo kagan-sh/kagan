@@ -6,6 +6,9 @@ use kg_domain::{BrowserOp, BrowserView, OpError, OpResult, ThreadId};
 
 use super::Agent;
 use super::snapshot::{INFO, SNAPSHOT, parse_info, parse_snapshot};
+use super::tab::BrowserTab;
+
+mod tabs;
 use crate::kagan::Kagan;
 use crate::web_page::WebPage;
 
@@ -22,13 +25,25 @@ pub(crate) async fn run(op: BrowserOp, cx: &mut AsyncApp) -> Result<OpResult, Op
         return Err(OpError::Failed(NEEDS_WINDOW.into()));
     };
     match op {
-        BrowserOp::Open { url, thread_id } => open(&kagan, handle, &thread_id, &url, cx).await,
-        BrowserOp::Status { thread_id } => status(&kagan, handle, &thread_id, cx).await,
-        BrowserOp::Snapshot { thread_id } => snapshot(&kagan, handle, &thread_id, cx).await,
-        BrowserOp::Goto { url, thread_id } => goto(&kagan, handle, &thread_id, &url, cx).await,
-        BrowserOp::Back { thread_id } => history(&kagan, handle, &thread_id, true, cx),
-        BrowserOp::Forward { thread_id } => history(&kagan, handle, &thread_id, false, cx),
-        BrowserOp::Reload { thread_id } => reload(&kagan, handle, &thread_id, cx).await,
+        BrowserOp::Open {
+            url,
+            tab,
+            thread_id,
+        } => open(&kagan, handle, &thread_id, tab, &url, cx).await,
+        BrowserOp::Status { tab, thread_id } => status(&kagan, handle, &thread_id, tab, cx).await,
+        BrowserOp::Snapshot { tab, thread_id } => {
+            snapshot(&kagan, handle, &thread_id, tab, cx).await
+        }
+        BrowserOp::Goto {
+            url,
+            tab,
+            thread_id,
+        } => goto(&kagan, handle, &thread_id, tab, &url, cx).await,
+        BrowserOp::Back { tab, thread_id } => history(&kagan, handle, &thread_id, tab, true, cx),
+        BrowserOp::Forward { tab, thread_id } => {
+            history(&kagan, handle, &thread_id, tab, false, cx)
+        }
+        BrowserOp::Reload { tab, thread_id } => reload(&kagan, handle, &thread_id, tab, cx).await,
         op @ (BrowserOp::Click { .. }
         | BrowserOp::Fill { .. }
         | BrowserOp::Type { .. }
@@ -36,9 +51,19 @@ pub(crate) async fn run(op: BrowserOp, cx: &mut AsyncApp) -> Result<OpResult, Op
         | BrowserOp::Select { .. }
         | BrowserOp::Scroll { .. }) => act(&kagan, handle, op, cx).await,
         BrowserOp::Screenshot {
-            path, thread_id, ..
-        } => screenshot(&kagan, handle, &thread_id, path, cx).await,
+            path,
+            tab,
+            thread_id,
+        } => screenshot(&kagan, handle, &thread_id, tab, path, cx).await,
         BrowserOp::Close { thread_id } => close(&kagan, handle, &thread_id, cx),
+        BrowserOp::Tabs { thread_id } => tabs::list(&kagan, handle, &thread_id, cx),
+        BrowserOp::TabNew { url, thread_id } => {
+            tabs::new(&kagan, handle, &thread_id, url.as_deref(), cx).await
+        }
+        BrowserOp::TabSelect { tab, thread_id } => {
+            tabs::select(&kagan, handle, &thread_id, tab, cx)
+        }
+        BrowserOp::TabClose { tab, thread_id } => tabs::close(&kagan, handle, &thread_id, tab, cx),
     }
 }
 
@@ -50,12 +75,13 @@ async fn open(
     kagan: &Entity<Kagan>,
     handle: AnyWindowHandle,
     thread_id: &ThreadId,
+    tab: Option<u32>,
     typed: &str,
     cx: &mut AsyncApp,
 ) -> Result<OpResult, OpError> {
     let url = typed_url(typed)?;
     let page = on_window(kagan, handle, cx, |kagan, window, cx| {
-        kagan.begin_open(thread_id, &url, Instant::now(), window, cx)
+        kagan.begin_open(thread_id, tab, &url, Instant::now(), window, cx)
     })??;
     wait_for_load(kagan, handle, &page, cx).await;
     Ok(OpResult::Browser(
@@ -67,9 +93,10 @@ async fn status(
     kagan: &Entity<Kagan>,
     handle: AnyWindowHandle,
     thread_id: &ThreadId,
+    tab: Option<u32>,
     cx: &mut AsyncApp,
 ) -> Result<OpResult, OpError> {
-    let page = require_page(kagan, handle, thread_id, cx)?;
+    let page = require_page(kagan, handle, thread_id, tab, cx)?;
     Ok(OpResult::Browser(
         info_view(kagan, handle, thread_id, &page, cx).await?,
     ))
@@ -79,10 +106,11 @@ fn require_page(
     kagan: &Entity<Kagan>,
     handle: AnyWindowHandle,
     thread_id: &ThreadId,
+    tab: Option<u32>,
     cx: &mut AsyncApp,
 ) -> Result<Entity<WebPage>, OpError> {
     on_window(kagan, handle, cx, |kagan, window, cx| {
-        kagan.require(thread_id, Instant::now(), window, cx)
+        kagan.require(thread_id, tab, Instant::now(), window, cx)
     })?
 }
 
@@ -104,9 +132,10 @@ async fn snapshot(
     kagan: &Entity<Kagan>,
     handle: AnyWindowHandle,
     thread_id: &ThreadId,
+    tab: Option<u32>,
     cx: &mut AsyncApp,
 ) -> Result<OpResult, OpError> {
-    let page = require_page(kagan, handle, thread_id, cx)?;
+    let page = require_page(kagan, handle, thread_id, tab, cx)?;
     let text = super::chrome::evaluate(&page, SNAPSHOT, handle, WAIT, cx).await?;
     let snapshot = parse_snapshot(&text)?;
     on_window(kagan, handle, cx, |kagan, _, cx| {
@@ -120,15 +149,17 @@ async fn goto(
     kagan: &Entity<Kagan>,
     handle: AnyWindowHandle,
     thread_id: &ThreadId,
+    tab: Option<u32>,
     typed: &str,
     cx: &mut AsyncApp,
 ) -> Result<OpResult, OpError> {
     let url = typed_url(typed)?;
-    let page = require_page(kagan, handle, thread_id, cx)?;
+    let page = require_page(kagan, handle, thread_id, tab, cx)?;
     let url = url.as_str().to_owned();
     on_window(kagan, handle, cx, |kagan, _, cx| {
         page.read(cx).arm();
         page.update(cx, |page, cx| page.load_url(&url, cx));
+        kagan.clear_page_state(&page);
         kagan.follow_address(page.clone(), cx);
     })?;
     wait_for_load(kagan, handle, &page, cx).await;
@@ -140,10 +171,11 @@ fn history(
     kagan: &Entity<Kagan>,
     handle: AnyWindowHandle,
     thread_id: &ThreadId,
+    tab: Option<u32>,
     back: bool,
     cx: &mut AsyncApp,
 ) -> Result<OpResult, OpError> {
-    let page = require_page(kagan, handle, thread_id, cx)?;
+    let page = require_page(kagan, handle, thread_id, tab, cx)?;
     on_window(kagan, handle, cx, |kagan, _, cx| {
         page.read(cx).arm();
         let moved = if back {
@@ -152,6 +184,7 @@ fn history(
             page.update(cx, |page, cx| page.forward(cx))
         };
         if moved.is_ok() {
+            kagan.clear_page_state(&page);
             kagan.follow_address(page.clone(), cx);
         }
         moved.map_err(OpError::Failed)
@@ -163,13 +196,15 @@ async fn reload(
     kagan: &Entity<Kagan>,
     handle: AnyWindowHandle,
     thread_id: &ThreadId,
+    tab: Option<u32>,
     cx: &mut AsyncApp,
 ) -> Result<OpResult, OpError> {
-    let page = require_page(kagan, handle, thread_id, cx)?;
+    let page = require_page(kagan, handle, thread_id, tab, cx)?;
     on_window(kagan, handle, cx, |kagan, _, cx| {
         page.read(cx).arm();
         let moved = page.read(cx).reload(cx).map_err(OpError::Failed);
         if moved.is_ok() {
+            kagan.clear_page_state(&page);
             kagan.follow_address(page.clone(), cx);
         }
         moved
@@ -189,6 +224,7 @@ async fn screenshot(
     kagan: &Entity<Kagan>,
     handle: AnyWindowHandle,
     thread_id: &ThreadId,
+    tab: Option<u32>,
     path: Option<PathBuf>,
     cx: &mut AsyncApp,
 ) -> Result<OpResult, OpError> {
@@ -197,7 +233,7 @@ async fn screenshot(
     })
     .map_err(|_| OpError::NotFound(ENDED.into()))?;
     let target = on_window(kagan, handle, cx, |kagan, window, cx| {
-        kagan.capture_target(thread_id, Instant::now(), window, cx)
+        kagan.capture_target(thread_id, tab, Instant::now(), window, cx)
     })??;
     let image = match target {
         CaptureTarget::View(view) => cx
@@ -260,7 +296,7 @@ fn close(
     cx: &mut AsyncApp,
 ) -> Result<OpResult, OpError> {
     on_window(kagan, handle, cx, |kagan, window, cx| {
-        kagan.require(thread_id, Instant::now(), window, cx)?;
+        kagan.require(thread_id, None, Instant::now(), window, cx)?;
         kagan.end_agent(window, cx);
         kagan.sync_browser(cx);
         cx.notify();
@@ -275,7 +311,7 @@ async fn act(
     op: BrowserOp,
     cx: &mut AsyncApp,
 ) -> Result<OpResult, OpError> {
-    let page = require_page(kagan, handle, op.thread(), cx)?;
+    let page = require_page(kagan, handle, op.thread(), op.tab(), cx)?;
     let action = op
         .action()
         .ok_or_else(|| OpError::Invalid("this browser verb does not act on the page".into()))?;
@@ -358,28 +394,49 @@ impl Kagan {
         Ok(())
     }
 
+    fn target_tab(&self, tab: Option<u32>) -> Result<u32, OpError> {
+        let id = tab.unwrap_or_else(|| self.browser.tabs.active_id());
+        if self.browser.tabs.index_of(id).is_none() {
+            return Err(OpError::NotFound(format!("tab {id} does not exist")));
+        }
+        Ok(id)
+    }
+
     fn require(
         &mut self,
         thread_id: &ThreadId,
+        tab: Option<u32>,
         now: Instant,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Result<Entity<WebPage>, OpError> {
         self.check_driver(thread_id, now, window, cx)?;
-        self.browser
-            .page
-            .entity_cloned()
-            .ok_or_else(|| OpError::NotFound(ENDED.into()))
+        let id = self.target_tab(tab)?;
+        let page = self
+            .browser
+            .tabs
+            .find(id)
+            .and_then(BrowserTab::page_cloned)
+            .ok_or_else(|| OpError::NotFound(ENDED.into()))?;
+        if let Some(agent) = &mut self.browser.agent {
+            agent.tab = id;
+        }
+        Ok(page)
     }
 
     fn capture_target(
         &mut self,
         thread_id: &ThreadId,
+        tab: Option<u32>,
         now: Instant,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Result<CaptureTarget, OpError> {
         self.check_driver(thread_id, now, window, cx)?;
+        let id = self.target_tab(tab)?;
+        if let Some(agent) = &mut self.browser.agent {
+            agent.tab = id;
+        }
         #[cfg(test)]
         if let Some(image) = tests::take_fake_page_capture(thread_id) {
             if let Some(agent) = &mut self.browser.agent {
@@ -389,8 +446,9 @@ impl Kagan {
         }
         let page = self
             .browser
-            .page
-            .entity_cloned()
+            .tabs
+            .find(id)
+            .and_then(BrowserTab::page_cloned)
             .ok_or_else(|| OpError::NotFound(ENDED.into()))?;
         self.touch(&page, cx)?;
         Ok(CaptureTarget::View(page.read(cx).view().clone()))
@@ -399,6 +457,7 @@ impl Kagan {
     fn begin_open(
         &mut self,
         thread_id: &ThreadId,
+        tab: Option<u32>,
         url: &url::Url,
         now: Instant,
         window: &mut Window,
@@ -425,53 +484,75 @@ impl Kagan {
                 return Err(OpError::NotFound(IDLE_ENDED.into()));
             }
         }
-        let page = if let Some(agent) = &mut self.browser.agent {
-            let Some(page) = self.browser.page.entity_cloned() else {
-                return Err(OpError::NotFound(ENDED.into()));
+        let id = self.target_tab(tab)?;
+        let Some(index) = self.browser.tabs.index_of(id) else {
+            return Err(OpError::NotFound(ENDED.into()));
+        };
+        let page = if self.browser.agent.is_some() {
+            let existing = self.browser.tabs.tabs()[index].page.entity_cloned();
+            let page = if let Some(page) = existing {
+                page.read(cx).arm();
+                page.update(cx, |page, cx| page.load_url(url.as_str(), cx));
+                page
+            } else {
+                let page = self
+                    .browser
+                    .page_for(id, url, window, cx)
+                    .map_err(OpError::Failed)?;
+                self.browser.tabs.tabs_mut()[index].page.open(page.clone());
+                page
             };
-            page.read(cx).arm();
-            page.update(cx, |page, cx| page.load_url(url.as_str(), cx));
-            agent.used = now;
-            url.as_str().clone_into(&mut agent.url);
+            let tab = &mut self.browser.tabs.tabs_mut()[index];
+            url.as_str().clone_into(&mut tab.url);
+            tab.note = None;
+            tab.passkey_blocked = false;
+            if let Some(agent) = &mut self.browser.agent {
+                agent.used = now;
+                agent.tab = id;
+                url.as_str().clone_into(&mut agent.url);
+            }
             page
         } else {
             // Linux keeps this WebKitGTK view: replacing it destroys an X11 window GTK still owns. A failed open leaves the person's page where it was.
             self.browser.follow = self.browser.follow.wrapping_add(1);
             #[cfg(target_os = "linux")]
-            if let Some(page) = self.browser.page.entity() {
+            if let Some(page) = self.browser.tabs.tabs()[index].page.entity() {
                 page.read(cx).arm();
             }
             #[cfg(not(target_os = "linux"))]
             self.browser.sync_page(false, cx);
             #[cfg(not(target_os = "linux"))]
-            let previous = self.browser.page.take();
+            let previous = self.browser.tabs.tabs_mut()[index].page.take();
             #[cfg(target_os = "linux")]
             let previous = None;
-            let page = match self.browser.page_for(url, window, cx) {
+            let page = match self.browser.page_for(id, url, window, cx) {
                 Ok(page) => page,
                 Err(error) => {
-                    self.browser.page.restore(previous);
+                    self.browser.tabs.tabs_mut()[index].page.restore(previous);
                     return Err(OpError::Failed(error));
                 }
             };
             #[cfg(target_os = "windows")]
             if let Err(error) = page.read(cx).quiet_dialogs(cx) {
-                self.browser.page.restore(previous);
+                self.browser.tabs.tabs_mut()[index].page.restore(previous);
                 return Err(OpError::Failed(error));
             }
-            self.browser.page.open(page.clone());
+            {
+                let tab = &mut self.browser.tabs.tabs_mut()[index];
+                tab.page.open(page.clone());
+                url.as_str().clone_into(&mut tab.url);
+                tab.note = None;
+                tab.passkey_blocked = false;
+            }
             self.browser.agent = Some(Agent {
                 thread: thread_id.clone(),
                 url: url.as_str().to_owned(),
                 used: now,
+                tab: id,
             });
             page
         };
-        if self.shown_thread(cx).as_ref() == Some(thread_id) {
-            self.tabs.browser = true;
-            self.select_right_tab(crate::kagan::right::Tab::Browser, cx);
-            self.show_right_quiet(window, cx);
-        }
+        self.show_browser_for(thread_id, window, cx);
         self.follow_address(page.clone(), cx);
         self.sync_browser(cx);
         cx.notify();
@@ -491,16 +572,22 @@ impl Kagan {
         if !owns(&agent.thread, thread_id) {
             return Err(OpError::Invalid(self.owner_refusal(&agent.thread, cx)));
         }
-        if !self.browser.page.is_open(page) {
+        let Some(tab_id) = self.browser.tabs.tab_id_for_page(page) else {
             return Err(OpError::NotFound(ENDED.into()));
-        }
+        };
         let thread = self
             .record(thread_id, cx)
             .map_or_else(|| thread_id.to_string(), |thread| thread.title.clone());
-        let shown = self.browser_drawn(cx);
+        let shown = self.browser_drawn(cx) && self.browser.displayed_tab_id() == tab_id;
         if let Some(agent) = &mut self.browser.agent {
             agent.url.clone_from(&url);
             agent.used = Instant::now();
+            agent.tab = tab_id;
+        }
+        if !url.is_empty()
+            && let Some(tab) = self.browser.tabs.find_mut(tab_id)
+        {
+            tab.url.clone_from(&url);
         }
         Ok(BrowserView {
             thread_id: thread_id.clone(),
@@ -512,24 +599,60 @@ impl Kagan {
     }
 
     fn touch(&mut self, page: &Entity<WebPage>, cx: &App) -> Result<(), OpError> {
+        let Some(tab_id) = self.browser.tabs.tab_id_for_page(page) else {
+            return Err(OpError::NotFound(ENDED.into()));
+        };
         let Some(agent) = &mut self.browser.agent else {
             return Err(OpError::NotFound(ENDED.into()));
         };
-        if !self.browser.page.is_open(page) {
-            return Err(OpError::NotFound(ENDED.into()));
-        }
-        agent.url = page.read(cx).url(cx);
+        let url = page.read(cx).url(cx);
+        agent.url.clone_from(&url);
         agent.used = Instant::now();
+        agent.tab = tab_id;
+        if !url.is_empty()
+            && let Some(tab) = self.browser.tabs.find_mut(tab_id)
+        {
+            tab.url = url;
+        }
         Ok(())
+    }
+
+    fn clear_page_state(&mut self, page: &Entity<WebPage>) {
+        if let Some(index) = self.browser.tabs.index_of_page(page) {
+            let tab = &mut self.browser.tabs.tabs_mut()[index];
+            tab.passkey_blocked = false;
+            tab.note = None;
+        }
     }
 
     pub(super) fn end_agent(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(agent) = self.browser.agent.take() else {
             return;
         };
+        self.browser.tabs.select(agent.tab);
+        let url = self
+            .browser
+            .tabs
+            .find(agent.tab)
+            .map(|tab| tab.url.clone())
+            .filter(|url| !url.is_empty())
+            .unwrap_or(agent.url);
         self.browser.address.update(cx, |address, cx| {
-            address.set_value(agent.url, window, cx);
+            address.set_value(url, window, cx);
         });
+    }
+
+    pub(super) fn show_browser_for(
+        &mut self,
+        thread_id: &ThreadId,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.shown_thread(cx).as_ref() == Some(thread_id) {
+            self.tabs.browser = true;
+            self.select_right_tab(crate::kagan::right::Tab::Browser, cx);
+            self.show_right_quiet(window, cx);
+        }
     }
 
     fn owner_refusal(&self, owner: &ThreadId, cx: &App) -> String {

@@ -5,7 +5,8 @@ use gpui::{AnyWindowHandle, AppContext as _, Bounds, Entity, Pixels, TestAppCont
 
 use crate::kagan::Kagan;
 use crate::tests::kagan::{
-    click, label, open, open_panel_menu, run_shell, show_panels, shows, wait_until,
+    click, label, open, open_panel_menu, present, run_shell, show_panels, shows, wait_until,
+    with_sh,
 };
 
 fn driven_browser(cx: &mut TestAppContext, window: AnyWindowHandle, kagan: &Entity<Kagan>) {
@@ -269,4 +270,74 @@ fn the_browser_fills_the_drawer_edge_to_edge(cx: &mut TestAppContext) {
         side.origin.y + side.size.height,
         "the page ends at the drawer's bottom"
     );
+}
+
+fn open_empty_browser(cx: &mut TestAppContext) -> (Entity<Kagan>, AnyWindowHandle) {
+    let (kagan, window, _data) = open(cx);
+    with_sh(cx);
+    let id = run_shell(cx);
+    click(cx, window, &format!("thread-{}", id.0));
+    show_panels(cx, window);
+    open_panel_menu(cx, window);
+    click(cx, window, "right-add-browser");
+    (kagan, window)
+}
+
+fn draw(cx: &mut TestAppContext, window: AnyWindowHandle) {
+    cx.update_window(window, |_, window, cx| {
+        crate::ui_dispatch::render_frame(window, cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+}
+
+#[gpui::test]
+fn a_blocked_passkey_banner_continues_in_the_system_browser(cx: &mut TestAppContext) {
+    let (kagan, window) = open_empty_browser(cx);
+    cx.simulate_input(window, "https://example.com/login");
+    cx.run_until_parked();
+    cx.update(|cx| kagan.update(cx, Kagan::block_browser_passkey_for_test));
+    draw(cx, window);
+    assert!(shows(cx, window, "browser-passkey"));
+    assert!(shows(cx, window, "browser-passkey-text"));
+    assert_eq!(
+        label(cx, window, "browser-passkey-continue"),
+        "Continue in System Browser"
+    );
+    click(cx, window, "browser-passkey-continue");
+    assert_eq!(
+        cx.opened_url().as_deref(),
+        Some("https://example.com/login")
+    );
+    assert!(
+        cx.update(|cx| kagan.read(cx).browser_passkey_blocked_for_test()),
+        "opening the system browser leaves the banner for the person to dismiss"
+    );
+}
+
+#[gpui::test]
+fn a_passkey_banner_clears_on_dismiss_and_navigation(cx: &mut TestAppContext) {
+    let (kagan, window) = open_empty_browser(cx);
+    cx.update(|cx| kagan.update(cx, Kagan::block_browser_passkey_for_test));
+    draw(cx, window);
+    assert!(shows(cx, window, "browser-passkey"));
+    click(cx, window, "browser-passkey-dismiss");
+    assert!(!present(cx, window, "browser-passkey"));
+    assert!(!cx.update(|cx| kagan.read(cx).browser_passkey_blocked_for_test()));
+
+    cx.update(|cx| kagan.update(cx, Kagan::block_browser_passkey_for_test));
+    draw(cx, window);
+    assert!(shows(cx, window, "browser-passkey"));
+    cx.update_window(window, |_, window, cx| {
+        kagan.update(cx, |kagan, cx| {
+            kagan.focus_browser_address_for_test(window, cx);
+        });
+    })
+    .unwrap();
+    cx.simulate_input(window, "https://example.com/next");
+    cx.simulate_keystrokes(window, "enter");
+    cx.run_until_parked();
+    draw(cx, window);
+    assert!(!present(cx, window, "browser-passkey"));
+    assert!(!cx.update(|cx| kagan.read(cx).browser_passkey_blocked_for_test()));
 }

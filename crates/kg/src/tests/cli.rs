@@ -1109,18 +1109,21 @@ fn cli_browser_verbs_parse_and_take_the_thread_from_the_environment() {
         Op::Browser(kg_domain::BrowserOp::Open {
             url: "example.com".into(),
             thread_id: id.clone(),
+            tab: None,
         })
     );
     assert_eq!(
         parse(&["browser", "status"]),
         Op::Browser(kg_domain::BrowserOp::Status {
-            thread_id: id.clone()
+            thread_id: id.clone(),
+            tab: None,
         })
     );
     assert_eq!(
         parse(&["browser", "snapshot"]),
         Op::Browser(kg_domain::BrowserOp::Snapshot {
-            thread_id: id.clone()
+            thread_id: id.clone(),
+            tab: None,
         })
     );
     assert_eq!(
@@ -1128,6 +1131,7 @@ fn cli_browser_verbs_parse_and_take_the_thread_from_the_environment() {
         Op::Browser(kg_domain::BrowserOp::Goto {
             url: "https://example.org".into(),
             thread_id: id.clone(),
+            tab: None,
         })
     );
     assert_eq!(
@@ -1135,6 +1139,7 @@ fn cli_browser_verbs_parse_and_take_the_thread_from_the_environment() {
         Op::Browser(kg_domain::BrowserOp::Screenshot {
             path: None,
             thread_id: id.clone(),
+            tab: None,
         })
     );
     assert_eq!(
@@ -1142,6 +1147,7 @@ fn cli_browser_verbs_parse_and_take_the_thread_from_the_environment() {
         Op::Browser(kg_domain::BrowserOp::Screenshot {
             path: Some(PathBuf::from("shot.png")),
             thread_id: id.clone(),
+            tab: None,
         })
     );
     for (verb, want) in [
@@ -1149,18 +1155,21 @@ fn cli_browser_verbs_parse_and_take_the_thread_from_the_environment() {
             "back",
             kg_domain::BrowserOp::Back {
                 thread_id: id.clone(),
+                tab: None,
             },
         ),
         (
             "forward",
             kg_domain::BrowserOp::Forward {
                 thread_id: id.clone(),
+                tab: None,
             },
         ),
         (
             "reload",
             kg_domain::BrowserOp::Reload {
                 thread_id: id.clone(),
+                tab: None,
             },
         ),
         (
@@ -1184,6 +1193,7 @@ fn cli_browser_acting_verbs_parse_and_take_the_thread_from_the_environment() {
         Op::Browser(kg_domain::BrowserOp::Click {
             ref_id: 2,
             thread_id: id.clone(),
+            tab: None,
         })
     );
     assert_eq!(
@@ -1193,6 +1203,7 @@ fn cli_browser_acting_verbs_parse_and_take_the_thread_from_the_environment() {
             text: Some("ada@example.com".into()),
             file: None,
             thread_id: id.clone(),
+            tab: None,
         })
     );
     assert_eq!(
@@ -1202,6 +1213,7 @@ fn cli_browser_acting_verbs_parse_and_take_the_thread_from_the_environment() {
             text: None,
             file: Some(PathBuf::from("-")),
             thread_id: id.clone(),
+            tab: None,
         })
     );
     assert_eq!(
@@ -1209,6 +1221,7 @@ fn cli_browser_acting_verbs_parse_and_take_the_thread_from_the_environment() {
         Op::Browser(kg_domain::BrowserOp::Type {
             text: "hello".into(),
             thread_id: id.clone(),
+            tab: None,
         })
     );
     assert_eq!(
@@ -1216,6 +1229,7 @@ fn cli_browser_acting_verbs_parse_and_take_the_thread_from_the_environment() {
         Op::Browser(kg_domain::BrowserOp::Press {
             key: "enter".into(),
             thread_id: id.clone(),
+            tab: None,
         })
     );
     assert_eq!(
@@ -1224,6 +1238,7 @@ fn cli_browser_acting_verbs_parse_and_take_the_thread_from_the_environment() {
             ref_id: 4,
             option: "Blue".into(),
             thread_id: id.clone(),
+            tab: None,
         })
     );
     assert_eq!(
@@ -1231,6 +1246,7 @@ fn cli_browser_acting_verbs_parse_and_take_the_thread_from_the_environment() {
         Op::Browser(kg_domain::BrowserOp::Scroll {
             dy: -200.0,
             thread_id: id.clone(),
+            tab: None,
         })
     );
 }
@@ -1477,5 +1493,76 @@ fn an_unknown_word_says_it_is_not_a_command() {
     assert_eq!(
         text,
         "kg nosuch needs a command after it, or is not a kg command. Run kg --help."
+    );
+}
+
+#[test]
+fn cli_browser_tabs_target_and_manage_tabs_beside_the_default_active_tab() {
+    let thread = std::ffi::OsStr::new("thr_browser");
+    let _env = set_env("KG_THREAD_ID", thread);
+    let id = ThreadId("thr_browser".into());
+    assert_eq!(
+        parse(&["browser", "tabs"]),
+        Op::Browser(kg_domain::BrowserOp::Tabs {
+            thread_id: id.clone(),
+        })
+    );
+    assert_eq!(
+        parse(&["browser", "tab-new"]),
+        Op::Browser(kg_domain::BrowserOp::TabNew {
+            url: None,
+            thread_id: id.clone(),
+        })
+    );
+    assert_eq!(
+        parse(&["browser", "tab-new", "--url", "example.com"]),
+        Op::Browser(kg_domain::BrowserOp::TabNew {
+            url: Some("example.com".into()),
+            thread_id: id.clone(),
+        })
+    );
+    assert_eq!(
+        parse(&["browser", "tab-select", "2"]),
+        Op::Browser(kg_domain::BrowserOp::TabSelect {
+            tab: 2,
+            thread_id: id.clone(),
+        })
+    );
+    assert_eq!(
+        parse(&["browser", "tab-close"]),
+        Op::Browser(kg_domain::BrowserOp::TabClose {
+            tab: None,
+            thread_id: id.clone(),
+        })
+    );
+    assert_eq!(
+        parse(&["browser", "tab-close", "--tab", "2"]),
+        Op::Browser(kg_domain::BrowserOp::TabClose {
+            tab: Some(2),
+            thread_id: id.clone(),
+        })
+    );
+    assert_eq!(
+        parse(&["browser", "goto", "https://example.org", "--tab", "2"]),
+        Op::Browser(kg_domain::BrowserOp::Goto {
+            url: "https://example.org".into(),
+            tab: Some(2),
+            thread_id: id.clone(),
+        })
+    );
+    assert_eq!(
+        parse(&["browser", "click", "2", "--tab", "3"]),
+        Op::Browser(kg_domain::BrowserOp::Click {
+            ref_id: 2,
+            tab: Some(3),
+            thread_id: id.clone(),
+        })
+    );
+    assert_eq!(
+        parse(&["browser", "snapshot", "--tab", "1"]),
+        Op::Browser(kg_domain::BrowserOp::Snapshot {
+            tab: Some(1),
+            thread_id: id.clone(),
+        })
     );
 }

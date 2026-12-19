@@ -2371,6 +2371,7 @@ async fn a_browser_command_needs_a_window(cx: &mut TestAppContext) {
     let _fixture = Fixture::new(cx).await;
     let status = Op::Browser(kg_domain::BrowserOp::Status {
         thread_id: ThreadId("thr_browser".into()),
+        tab: None,
     });
     assert!(!crate::dispatch::serialized(&status));
     assert!(matches!(

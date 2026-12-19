@@ -54,8 +54,8 @@ pub use notify::{NotifyLevel, NotifyReason, ThreadNotify};
 pub use op::SOCKET_PATH_MAX;
 pub use op::{
     Appearance, Automation, AutomationOp, AutomationRun, AutomationTime, BranchList,
-    BrowserControl, BrowserOp, BrowserSnapshot, BrowserView, Clock, CommandGroup, ConfigOp,
-    DEFAULT_THEME, DiagnosticsOp, DiffOp, DiffQuery, DiffScope, DropSide, EVENTS_PAGE,
+    BrowserControl, BrowserOp, BrowserSnapshot, BrowserTabView, BrowserView, Clock, CommandGroup,
+    ConfigOp, DEFAULT_THEME, DiagnosticsOp, DiffOp, DiffQuery, DiffScope, DropSide, EVENTS_PAGE,
     EVENTS_PAGE_MAX, EnvOp, EnvironmentOp, EnvironmentSpec, ExtraTerminal, FAILED_RUNS_LIMIT,
     FIXED_KEYS, FOLDER_IN_USE, FixedKey, GuideChapter, INSTRUCTIONS_MAX, INTERVAL_MAX, IndexOp,
     InstructionsOp, KEYMAP_VERSION, KeyContext, KeyPlatform, Keymap, KeymapAction, KeymapOp,

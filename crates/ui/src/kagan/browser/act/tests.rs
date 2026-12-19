@@ -139,29 +139,35 @@ fn one_page_action_serves_the_browser_and_a_surface() {
         BrowserOp::Click {
             ref_id: 2,
             thread_id: thread.clone(),
+            tab: None,
         },
         BrowserOp::Fill {
             ref_id: 3,
             text: Some("hello".into()),
             file: None,
             thread_id: thread.clone(),
+            tab: None,
         },
         BrowserOp::Type {
             text: "there".into(),
             thread_id: thread.clone(),
+            tab: None,
         },
         BrowserOp::Press {
             key: "enter".into(),
             thread_id: thread.clone(),
+            tab: None,
         },
         BrowserOp::Select {
             ref_id: 4,
             option: "Red".into(),
             thread_id: thread.clone(),
+            tab: None,
         },
         BrowserOp::Scroll {
             dy: -240.0,
             thread_id: thread.clone(),
+            tab: None,
         },
     ];
     let surface = [

@@ -835,19 +835,19 @@ A plugin surface is a left tool, a center page, or a right tab its manifest decl
 
 ## Browser
 
-`kg browser` gives the thread named by `KG_THREAD_ID` the Browser tab's one page. One browser session exists per window, owned by that thread; another thread is refused and the message names the owner. `click`, `fill`, `type`, `press`, `select` and `scroll` act on that page through fixed host scripts. `screenshot` captures only the page's own pixels to a PNG and prints its saved path. On Windows the agent page has WebView2's default script dialogs off, and on Linux every page dismisses script dialogs, so a page's `alert`, `confirm` or `prompt` cannot stall a command; macOS shows no script dialogs. The page is private, as the person's is: only http and https, no camera or microphone, no new windows, no downloads. The first command after 30 idle minutes ends the browser session and fails with `the browser session ended after 30 idle minutes`, and the page stays as the person's. Take back page, `close`, closing the tab, closing the window, or quitting ends it; the page then belongs to the person again. Showing another thread hides the page but does not end the browser session, and the Browser tab comes back with the thread. A Linux window that is not on X11 fails with `The browser needs an X11 window. On Wayland, start kagan where DISPLAY is set (XWayland) without GDK_BACKEND=wayland (e.g. GDK_BACKEND=x11).` A Wayland-native window is the `GDK_BACKEND=wayland` choice on a HiDPI session: crisp scaling with no page. A plugin with the browser area calls the same page verbs through `kagan/browser` and names the thread on each call.
+`kg browser` gives the thread named by `KG_THREAD_ID` the Browser tab's active tab. The Browser panel keeps multiple tabs in a compact strip inside its chrome: each tab shows a hostname or `New tab`, marks the active tab, and has a close button beside the `+` new-tab button. Switching tabs swaps the visible page and syncs the address field, navigation controls, and that tab's note and passkey banner. Closing the active tab selects its next neighbor, or the previous one when it was last; closing the last tab resets the panel to one fresh empty tab. One browser session exists per window, owned by that thread; another thread is refused and the message names the owner. Every page verb targets the active tab unless `--tab <id>` names another; `tabs`, `tab-new [--url <URL>]`, `tab-select <id>` and `tab-close [--tab <id>]` list and manage tabs. `click`, `fill`, `type`, `press`, `select` and `scroll` act on that page through fixed host scripts. `screenshot` captures only the page's own pixels to a PNG and prints its saved path. On Windows the agent page has WebView2's default script dialogs off, and on Linux every page dismisses script dialogs, so a page's `alert`, `confirm` or `prompt` cannot stall a command; macOS shows no script dialogs. The page is private, as the person's is: only http and https, no camera or microphone, no new windows, no downloads. The page carries a startup script that wraps `navigator.credentials.get` and `navigator.credentials.create` when given a `publicKey` option and reports a synchronous throw or rejected promise to the host over the page IPC channel, without intercepting a successful native ceremony. On a report that tab shows a dismissible banner, `Passkeys may not work here. Continue in your system browser.`, with `Continue in System Browser`, which opens the tab's current URL through Open in external browser, and Dismiss; navigation or Dismiss clears it. Native WebAuthn stays as the platform webview provides it: the Windows page keeps its persistent `browser-profile` userDataFolder and macOS keeps WKWebView's default website data store, so passkeys and logins survive restarts. The first command after 30 idle minutes ends the browser session and fails with `the browser session ended after 30 idle minutes`, and the page stays as the person's. Take back page, `close`, closing the tab, closing the window, or quitting ends it; the page then belongs to the person again. Showing another thread hides the page but does not end the browser session, and the Browser tab comes back with the thread. A Linux window that is not on X11 fails with `The browser needs an X11 window. On Wayland, start kagan where DISPLAY is set (XWayland) without GDK_BACKEND=wayland (e.g. GDK_BACKEND=x11).` A Wayland-native window is the `GDK_BACKEND=wayland` choice on a HiDPI session: crisp scaling with no page. A plugin with the browser area calls the same page verbs through `kagan/browser` and names the thread on each call.
 
 ### `Open`
 
 - **Allowed when**: the caller owns the browser session, or no browser session exists.
-- **Changes**: takes the Browser's one page and loads the URL. macOS and Windows drop the person's page; Linux loads the new address in the same native page. A bare name gets https, a local host gets http, and anything that is not http or https is refused. It shows the tab, opens the right sidebar, and selects it only when the caller is the thread on screen, and it never takes the keyboard. Another thread's browser session is left alone.
+- **Changes**: takes the target tab, `--tab <id>` or the active tab by default, and loads the URL. macOS and Windows drop the person's page in that tab; Linux loads the new address in the same native page. A bare name gets https, a local host gets http, and anything that is not http or https is refused. It shows the tab, opens the right sidebar, and selects it only when the caller is the thread on screen, and it never takes the keyboard. Another thread's browser session is left alone.
 - **Shows**: the driven page: thread id, thread title, url, title, and whether the tab is drawn.
 - **Refused when**: an empty or non-web address — `type a web address, such as example.com` — `invalid` [op/]. Another thread's browser session — `thread <title> is driving the browser; close it with kg browser close` — `invalid`. No window — `browser control needs a kagan window` — `failed`. A Linux window that is not on X11 — `The browser needs an X11 window. On Wayland, start kagan where DISPLAY is set (XWayland) without GDK_BACKEND=wayland (e.g. GDK_BACKEND=x11).` — `failed`.
 
 ### `Status`
 
 - **Allowed when**: this thread owns the browser session.
-- **Shows**: the same fields as `Open`, read from the page.
+- **Shows**: the same fields as `Open`, read from the target tab's page.
 - **Refused when**: no browser session — `no browser session; run kg browser open <url> first` — `not-found`. Another thread's browser session — `invalid`, with its title. A page that does not answer within 10 seconds — `failed`.
 
 ### `Snapshot`
@@ -921,9 +921,36 @@ A plugin surface is a left tool, a center page, or a right tab its manifest decl
 ### `Close`
 
 - **Allowed when**: this thread owns the browser session.
-- **Changes**: ends control and leaves the page as the person's, with its last address in the address field. The browser session is gone at once, so the next command is `not-found`.
+- **Changes**: ends control and leaves the tabs as the person's, with the active tab's address in the address field. The browser session is gone at once, so the next command is `not-found`.
 - **Shows**: done.
 - **Refused when**: no browser session — `no browser session; run kg browser open <url> first` — `not-found`. Another thread's browser session — `invalid`.
+
+### `Tabs`
+
+- **Allowed when**: this thread owns the browser session.
+- **Shows**: every tab in the Browser panel, each with its id, whether it is active, its url and its hostname title (`New tab` while empty).
+- **Refused when**: no browser session, another thread's browser session, or no window — as `Status`.
+
+### `TabNew`
+
+- **Allowed when**: this thread owns the browser session.
+- **Changes**: opens a new empty Browser tab and selects it. With `--url <URL>`, it loads the URL under the same address rule as `Open` and waits for it; a failed open removes the new tab and leaves the active tab as it was. The new tab opens the Browser panel when the caller is the thread on screen.
+- **Shows**: done.
+- **Refused when**: an empty URL — `type a web address, such as example.com` — `invalid`. No browser session, another thread's browser session, or no window — as `Status`.
+
+### `TabSelect`
+
+- **Allowed when**: this thread owns the browser session.
+- **Changes**: selects the tab with this id as the active tab.
+- **Shows**: done.
+- **Refused when**: no tab with that id — `tab <id> does not exist` — `not-found`. No browser session, another thread's browser session, or no window — as `Status`.
+
+### `TabClose`
+
+- **Allowed when**: this thread owns the browser session.
+- **Changes**: closes the tab named by `--tab <id>`, or the active tab when it is omitted. Closing the active tab selects its next neighbor, or the previous one when it was last; closing the last tab resets the panel to one fresh empty tab.
+- **Shows**: done.
+- **Refused when**: no tab with that id — `tab <id> does not exist` — `not-found`. No browser session, another thread's browser session, or no window — as `Status`.
 
 ## Theme
 
