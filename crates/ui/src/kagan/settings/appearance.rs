@@ -1,15 +1,15 @@
 use crate::design::{self, FOCUS_WIDTH, SpaceScale as _, geometry::forms};
 use crate::theme::TypeScale as _;
 
-use gpui_kit::component::ThemeMode;
-use gpui_kit::component::{ActiveTheme as _, h_flex, v_flex};
-use gpui_kit::prelude::FluentBuilder as _;
-use gpui_kit::{
+use gpui::prelude::FluentBuilder as _;
+use gpui::{
     AnyElement, App, ElementId, FocusHandle, Hsla, InteractiveElement as _, IntoElement,
     ParentElement as _, Pixels, Role, SharedString, StatefulInteractiveElement as _, Styled as _,
     Window, div, px,
 };
 use kg_domain::{Appearance, DEFAULT_THEME, Op, PreferenceOp, ThemeFile, ThemeOp};
+use kg_kit::component::ThemeMode;
+use kg_kit::component::{ActiveTheme as _, h_flex, v_flex};
 use serde_json::json;
 
 use super::row::{Group, Row, group, row, save};
@@ -48,9 +48,13 @@ pub(super) struct CardLook {
 
 pub(super) fn theme_cards(window: &mut Window, cx: &mut App) -> AnyElement {
     let state = ThemeState::global(cx).read(cx);
-    let (error, in_use, mode) = (
+    let (error, configured, in_use, mode) = (
         state.error.clone(),
         state.settings.theme.clone(),
+        state
+            .applied_id
+            .clone()
+            .unwrap_or_else(|| DEFAULT_THEME.to_owned()),
         state.mode,
     );
     let catalog = state.catalog.clone();
@@ -88,7 +92,7 @@ pub(super) fn theme_cards(window: &mut Window, cx: &mut App) -> AnyElement {
                 cards.push(theme_card(card, mode, look, window, cx));
             }
             Err(problem) => {
-                let selected = entry.id == in_use;
+                let selected = entry.id == configured;
                 if broken.is_none() || (selected && !broken_in_use) {
                     broken = Some((entry.clone(), problem.clone()));
                     broken_in_use = selected;
@@ -166,7 +170,7 @@ fn broken_notice(
         .ui_container()
         .aria_label(title.clone())
         .tooltip(move |window, cx| {
-            gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(window, cx)
+            kg_kit::component::tooltip::Tooltip::new(tip.clone()).build(window, cx)
         })
         .w_full()
         .items_center()
@@ -245,7 +249,7 @@ fn tile_text(id: &str, name: SharedString, source: String, muted: Hsla, cx: &App
                 .text_ellipsis()
                 .type_caption(cx)
                 .tooltip(move |window, cx| {
-                    gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(window, cx)
+                    kg_kit::component::tooltip::Tooltip::new(tip.clone()).build(window, cx)
                 })
                 .child(name),
         )
@@ -258,6 +262,17 @@ fn tile_text(id: &str, name: SharedString, source: String, muted: Hsla, cx: &App
                 .child(source),
         )
         .into_any_element()
+}
+
+fn card_frame<T: gpui::Styled>(card: T, look: CardLook, cx: &App) -> T {
+    card.w_full()
+        .h(px(forms::THEME_CARD_HEIGHT))
+        .px(px(space(SpaceStep::Sm, cx)))
+        .py(px(space(SpaceStep::Sm, cx)))
+        .gap(px(space(SpaceStep::Xs, cx)))
+        .rounded(look.radius)
+        .border_1()
+        .border_color(look.line)
 }
 
 pub(super) fn theme_card(
@@ -285,40 +300,35 @@ pub(super) fn theme_card(
     } else {
         format!("{} theme", file.name)
     };
-    let card = v_flex()
-        .id(ElementId::Name(format!("theme-card-{id}").into()))
-        .w_full()
-        .h(px(forms::THEME_CARD_HEIGHT))
-        .px(px(space(SpaceStep::Sm, cx)))
-        .py(px(space(SpaceStep::Sm, cx)))
-        .gap(px(space(SpaceStep::Xs, cx)))
-        .rounded(look.radius)
-        .border_1()
-        .border_color(look.line)
-        .when(selected, |card| card.chosen(cx))
-        .cursor_pointer()
-        .child(
-            h_flex()
-                .justify_between()
-                .items_center()
-                .child(
-                    h_flex()
-                        .gap(px(space(SpaceStep::Xs, cx)))
-                        .children(swatches(file, mode).map(|color| swatch(color, look.line))),
-                )
-                .child(crate::design::choice::slot(selected.then(|| {
-                    crate::design::choice::check(format!("theme-check-{id}"), cx)
-                }))),
-        )
-        .child(tile_text(
-            &id,
-            file.name.clone().into(),
-            source,
-            look.muted,
-            cx,
-        ))
-        .on_click(move |_, _, cx| save_theme(clicked.clone(), cx));
-    let focused = focus.is_focused(window);
+    let card = card_frame(
+        v_flex().id(ElementId::Name(format!("theme-card-{id}").into())),
+        look,
+        cx,
+    )
+    .when(selected, |card| card.chosen(cx))
+    .cursor_pointer()
+    .child(
+        h_flex()
+            .justify_between()
+            .items_center()
+            .child(
+                h_flex()
+                    .gap(px(space(SpaceStep::Xs, cx)))
+                    .children(swatches(file, mode).map(|color| swatch(color, look.line))),
+            )
+            .child(crate::design::choice::slot(selected.then(|| {
+                crate::design::choice::check(format!("theme-check-{id}"), cx)
+            }))),
+    )
+    .child(tile_text(
+        &id,
+        file.name.clone().into(),
+        source,
+        look.muted,
+        cx,
+    ))
+    .on_click(move |_, _, cx| save_theme(clicked.clone(), cx));
+    let focused = focus.is_focused(window) && window.last_input_was_keyboard();
     let hover_id = id.clone();
     div()
         .id(ElementId::Name(format!("theme-{id}").into()))
@@ -328,7 +338,7 @@ pub(super) fn theme_card(
         .on_hover(move |hovered, _, cx| {
             ThemeState::global(cx).update(cx, |state, cx| {
                 if *hovered {
-                    state.preview(&hover_id, cx);
+                    state.hover_preview(&hover_id, cx);
                 } else {
                     state.end_preview(cx);
                 }
@@ -349,6 +359,8 @@ pub(super) fn theme_card(
         .children(focused.then(|| {
             let ring = FOCUS_WIDTH;
             div()
+                .id(ElementId::Name(format!("theme-ring-{id}").into()))
+                .ui_container()
                 .absolute()
                 .inset(px(-ring))
                 .border(px(ring))
@@ -370,19 +382,11 @@ pub(super) fn broken_card(id: &str, problem: &str, look: CardLook, cx: &App) -> 
             ..Facts::button(label.clone())
         })
         .tooltip(move |window, cx| {
-            gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(window, cx)
+            kg_kit::component::tooltip::Tooltip::new(tip.clone()).build(window, cx)
         })
         .aria_label(label)
         .child(
-            v_flex()
-                .w_full()
-                .h(px(forms::THEME_CARD_HEIGHT))
-                .px(px(space(SpaceStep::Sm, cx)))
-                .py(px(space(SpaceStep::Sm, cx)))
-                .gap(px(space(SpaceStep::Xs, cx)))
-                .rounded(look.radius)
-                .border_1()
-                .border_color(look.line)
+            card_frame(v_flex(), look, cx)
                 .child(div().type_body(cx).child(id.to_owned()))
                 .child(
                     div()

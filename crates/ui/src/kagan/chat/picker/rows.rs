@@ -1,12 +1,12 @@
-use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::tooltip::Tooltip;
-use gpui_kit::component::{Icon, Sizable as _, h_flex};
-use gpui_kit::prelude::FluentBuilder as _;
-use gpui_kit::{
+use gpui::prelude::FluentBuilder as _;
+use gpui::{
     AnyElement, App, Context, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _,
     Role, SharedString, StatefulInteractiveElement as _, Styled as _, WeakEntity, div, px,
     uniform_list,
 };
+use kg_kit::component::ActiveTheme as _;
+use kg_kit::component::tooltip::Tooltip;
+use kg_kit::component::{Icon, Sizable as _, h_flex};
 
 use super::super::{ChatView, option_menu};
 use super::{Choice, Kind, Line, Picker, Trigger};
@@ -113,7 +113,7 @@ fn note(text: &'static str, cx: &App) -> AnyElement {
 
 fn header(group: &'static str, cx: &App) -> AnyElement {
     div()
-        .id(gpui_kit::ElementId::Name(
+        .id(gpui::ElementId::Name(
             format!("chat-picker-group-{}", group.to_lowercase()).into(),
         ))
         .ui_observe_as(Facts::label(group.to_owned(), group.to_owned()))
@@ -148,7 +148,7 @@ fn row(
     let observed = choice.label.clone();
     let name = choice.label.clone();
     div()
-        .id(gpui_kit::ElementId::Name(
+        .id(gpui::ElementId::Name(
             format!("chat-{prefix}-row-{}", choice.key).into(),
         ))
         .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
@@ -169,7 +169,7 @@ fn row(
         .child(Icon::new(icon).xsmall().text_color(muted))
         .child(
             div()
-                .id(gpui_kit::ElementId::Name(
+                .id(gpui::ElementId::Name(
                     format!("chat-{prefix}-name-{}", choice.key).into(),
                 ))
                 .ui_observe_as(Facts::label(name.clone(), name))
@@ -199,7 +199,7 @@ fn row(
         )
         .children(choice.hint.clone().map(|hint| {
             div()
-                .id(gpui_kit::ElementId::Name(
+                .id(gpui::ElementId::Name(
                     format!("chat-{prefix}-hint-{}", choice.key).into(),
                 ))
                 .ui_observe_as(Facts::label(hint.clone(), hint.clone()))
@@ -227,7 +227,7 @@ fn row(
 
 fn kind_badge(kind: Kind, key: &str, text: &'static str, selected: bool, cx: &App) -> AnyElement {
     h_flex()
-        .id(gpui_kit::ElementId::Name(
+        .id(gpui::ElementId::Name(
             format!("chat-{}-badge-{key}", kind.spec().2).into(),
         ))
         .ui_observe_as(Facts::label(text.to_owned(), text.to_owned()))

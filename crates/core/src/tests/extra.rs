@@ -1,9 +1,9 @@
 use std::time::{Duration, Instant};
 
-use gpui_kit::TestAppContext;
+use gpui::TestAppContext;
 use kg_domain::*;
 
-use super::{Fixture, op, started, thread, wait_for_status};
+use super::{Fixture, archive, op, started, thread, wait_for_status};
 use crate::Workspace;
 
 async fn shell_fixture(cx: &mut TestAppContext) -> Fixture {
@@ -82,7 +82,7 @@ async fn until(cx: &mut TestAppContext, mut done: impl AsyncFnMut(&mut TestAppCo
     }
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn an_extra_terminal_runs_a_shell_in_the_threads_folder(cx: &mut TestAppContext) {
     let fixture = shell_fixture(cx).await;
     let (id, _reap) = started(&fixture, "/bin/sh", cx).await;
@@ -119,7 +119,7 @@ async fn an_extra_terminal_runs_a_shell_in_the_threads_folder(cx: &mut TestAppCo
     }));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn live_containments_names_each_terminal_and_what_ends_it(cx: &mut TestAppContext) {
     let fixture = shell_fixture(cx).await;
     let (id, _reap) = started(&fixture, "/bin/sh", cx).await;
@@ -138,7 +138,7 @@ async fn live_containments_names_each_terminal_and_what_ends_it(cx: &mut TestApp
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn numbers_are_not_reused_and_close_ends_one(cx: &mut TestAppContext) {
     let fixture = shell_fixture(cx).await;
     let (id, _reap) = started(&fixture, "/bin/sh", cx).await;
@@ -191,7 +191,7 @@ async fn numbers_are_not_reused_and_close_ends_one(cx: &mut TestAppContext) {
     ));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_shell_that_exits_closes_its_tab_and_leaves_the_thread_alone(cx: &mut TestAppContext) {
     let fixture = shell_fixture(cx).await;
     let (id, _reap) = started(&fixture, "/bin/sh", cx).await;
@@ -205,14 +205,12 @@ async fn a_shell_that_exits_closes_its_tab_and_leaves_the_thread_alone(cx: &mut 
     assert_eq!(after.latest_attention_at, before.latest_attention_at);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn archiving_ends_extra_terminals_and_refuses_new_ones(cx: &mut TestAppContext) {
     let fixture = shell_fixture(cx).await;
     let (id, _reap) = started(&fixture, "/bin/sh", cx).await;
     open(&id, cx).await;
-    op(Op::Thread(ThreadOp::Archive { id: id.clone() }), cx)
-        .await
-        .unwrap();
+    archive(&id, cx).await;
     assert_eq!(
         numbers(&id, cx).await,
         vec![1],
@@ -228,7 +226,7 @@ async fn archiving_ends_extra_terminals_and_refuses_new_ones(cx: &mut TestAppCon
     ));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn quitting_ends_extra_terminals(cx: &mut TestAppContext) {
     let fixture = shell_fixture(cx).await;
     let (id, _reap) = started(&fixture, "/bin/sh", cx).await;
@@ -249,7 +247,7 @@ async fn links(id: &ThreadId, cx: &mut TestAppContext) -> Vec<String> {
     }
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn links_lists_what_every_terminal_printed_newest_last(cx: &mut TestAppContext) {
     let fixture = shell_fixture(cx).await;
     let (id, _reap) = started(&fixture, "/bin/sh", cx).await;
@@ -275,23 +273,21 @@ async fn links_lists_what_every_terminal_printed_newest_last(cx: &mut TestAppCon
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn archive_ends_extra_terminals_of_a_program_that_already_stopped(cx: &mut TestAppContext) {
     let fixture = shell_fixture(cx).await;
     let (id, _reap) = started(&fixture, "/bin/sh", cx).await;
     type_into(&id, None, "exit 0\n", cx).await;
     wait_for_status(&id, ThreadStatus::Idle, cx).await;
     open(&id, cx).await;
-    op(Op::Thread(ThreadOp::Archive { id: id.clone() }), cx)
-        .await
-        .unwrap();
+    archive(&id, cx).await;
     cx.executor().advance_clock(Duration::from_secs(12));
     cx.run_until_parked();
     until(cx, async |cx| numbers(&id, cx).await.is_empty()).await;
     assert_eq!(thread(&id, cx).await.status, ThreadStatus::Idle);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn extra_terminals_are_capped_at_max_extra_terminals(cx: &mut TestAppContext) {
     let fixture = shell_fixture(cx).await;
     let (id, _reap) = started(&fixture, "/bin/sh", cx).await;
@@ -309,4 +305,62 @@ async fn extra_terminals_are_capped_at_max_extra_terminals(cx: &mut TestAppConte
         matches!(refused, OpError::Invalid(ref message) if message.contains("extra terminals open")),
         "{refused:?}"
     );
+}
+
+#[cfg(unix)]
+struct Detached(std::path::PathBuf);
+
+#[cfg(unix)]
+impl Drop for Detached {
+    fn drop(&mut self) {
+        if let Ok(text) = std::fs::read_to_string(&self.0)
+            && let Ok(pid) = text.trim().parse::<u32>()
+        {
+            let _ = std::process::Command::new("kill")
+                .args(["-9", &pid.to_string()])
+                .stderr(std::process::Stdio::null())
+                .status();
+        }
+    }
+}
+
+#[cfg(unix)]
+#[gpui::test]
+async fn an_extra_program_that_exits_while_the_pty_stays_open_closes_its_tab(
+    cx: &mut TestAppContext,
+) {
+    use std::os::unix::fs::PermissionsExt as _;
+    let fixture = shell_fixture(cx).await;
+    let (id, _reap) = started(&fixture, "/bin/sh", cx).await;
+    let number = open(&id, cx).await;
+    let (release, gate) = std::sync::mpsc::channel();
+    cx.update(|cx| {
+        let workspace = Workspace::global(cx);
+        let workspace = workspace.read(cx);
+        let terminal =
+            crate::thread::extra::find(workspace, &id, number).expect("the extra terminal is open");
+        terminal.hold_eof(gate);
+    });
+    let marker = fixture.dir.path().join("detached");
+    let script = fixture.dir.path().join("hold.sh");
+    std::fs::write(
+        &script,
+        format!(
+            "#!/bin/sh\nperl -MPOSIX=setsid -e 'my $pid = fork(); exit 0 if $pid; POSIX::setsid(); open my $file, q(>), $ARGV[0]; print $file $$; close $file; sleep 30' '{}' &\nwhile [ ! -f '{}' ]; do sleep 0.02; done\nexit 0\n",
+            marker.display(),
+            marker.display()
+        ),
+    )
+    .unwrap();
+    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let _detached = Detached(marker);
+    type_into(
+        &id,
+        Some(number),
+        &format!("exec {}\n", script.display()),
+        cx,
+    )
+    .await;
+    until(cx, async |cx| numbers(&id, cx).await.is_empty()).await;
+    release.send(()).unwrap();
 }

@@ -1,6 +1,17 @@
-use gpui_kit::{App, SystemNotification};
+use gpui::{App, SystemNotification};
 use kg_core::{Workspace, WorkspaceEvent};
 use kg_domain::{NotifyLevel, NotifyReason, Op, OpResult, PreferenceOp, ThreadId, ThreadNotify};
+
+#[cfg(all(test, unix))]
+thread_local! {
+    static NOTICE_DECISIONS: std::cell::RefCell<std::collections::BTreeMap<ThreadId, usize>> =
+        const { std::cell::RefCell::new(std::collections::BTreeMap::new()) };
+}
+
+#[cfg(all(test, unix))]
+pub(crate) fn notice_decisions(id: &ThreadId) -> usize {
+    NOTICE_DECISIONS.with(|decisions| decisions.borrow().get(id).copied().unwrap_or(0))
+}
 
 pub(super) fn init(cx: &mut App) {
     cx.set_app_identity("kagan.kg", "Kagan");
@@ -66,7 +77,7 @@ async fn post(
     title: String,
     level: ThreadNotify,
     reason: NotifyReason,
-    cx: &mut gpui_kit::AsyncApp,
+    cx: &mut gpui::AsyncApp,
 ) {
     let task = cx.update(|cx| {
         Workspace::dispatch(
@@ -80,18 +91,21 @@ async fn post(
         Ok(OpResult::Setting(value)) => serde_json::from_value(value).unwrap_or_default(),
         _ => NotifyLevel::default(),
     };
-    if !level.posts(global, reason) {
-        return;
-    }
-    cx.update(|cx| {
-        if super::shows(&id, cx) {
-            return;
-        }
-        cx.show_system_notification(SystemNotification {
-            tag: tag(&id).into(),
-            title: title.into(),
-            body: String::new().into(),
-            actions: Vec::new(),
+    if level.posts(global, reason) {
+        cx.update(|cx| {
+            if super::shows(&id, cx) {
+                return;
+            }
+            cx.show_system_notification(SystemNotification {
+                tag: tag(&id).into(),
+                title: title.into(),
+                body: String::new().into(),
+                actions: Vec::new(),
+            });
         });
+    }
+    #[cfg(all(test, unix))]
+    NOTICE_DECISIONS.with(|decisions| {
+        *decisions.borrow_mut().entry(id).or_insert(0) += 1;
     });
 }

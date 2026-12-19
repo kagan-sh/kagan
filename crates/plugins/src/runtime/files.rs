@@ -3,19 +3,19 @@ use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 use std::time::UNIX_EPOCH;
 
+use crate::module::{HostArguments, HostError, HostModule, HostValue};
 use cap_std::ambient_authority;
 use cap_std::fs::Dir;
-use gpui_kit::AppContext as _;
-use gpui_shell::{HostArguments, HostError, HostModule, HostValue};
 use serde_json::json;
 
-use crate::area::{to_host, with_app};
+use crate::area::{spawn, to_host};
+use crate::runtime::error_kind::UNLOADED;
 
 const MAX_BYTES: u64 = 1024 * 1024;
 const MAX_LIST_ENTRIES: usize = 10_000;
 const MAX_LIST_NAME_BYTES: usize = 1024 * 1024;
 
-pub(crate) const DECLARATIONS: &str = "export function read(path: string, options: { offset: number; maxBytes: number }): Promise<{ text: string; next: number; size: number }>;\nexport function list(dir: string): Promise<{ path: string; size: number; modifiedMs: number }[]>;";
+const DECLARATIONS: &str = "export function read(path: string, options: { offset: number; maxBytes: number }): Promise<{ text: string; next: number; size: number }>;\nexport function list(dir: string): Promise<{ path: string; size: number; modifiedMs: number }[]>;\nexport function watch(path: string): Promise<void>;\nexport function unwatch(path: string): void;\nexport function changed(): Promise<string[]>;";
 
 #[derive(Debug, thiserror::Error)]
 pub(crate) enum Error {
@@ -42,6 +42,14 @@ pub(crate) enum Error {
     ListLimit,
     #[error("{0}")]
     IoMessage(std::io::Error),
+    #[error("{} is not a file", .0.display())]
+    NotAFile(PathBuf),
+    #[error("the folder of {} is missing", .0.display())]
+    NoFolder(PathBuf),
+    #[error("a plugin may watch at most 16 files")]
+    TooManyWatches,
+    #[error("changed() is already waiting")]
+    AlreadyWaiting,
 }
 
 impl From<std::io::Error> for Error {
@@ -52,8 +60,10 @@ impl From<std::io::Error> for Error {
 
 pub(crate) fn module(
     roots: Option<&[PathBuf]>,
+    watch: Option<(&kg_watch::Watcher, &crate::runtime::watch::Watches)>,
     id: &kg_domain::PluginId,
     secrets: &crate::secret::Store,
+    data: &Path,
 ) -> HostModule {
     let module = HostModule::new("kagan/files").declarations(DECLARATIONS);
     let Some(roots) = roots else {
@@ -64,30 +74,76 @@ pub(crate) fn module(
     let held = Arc::new(open_roots(roots, |error| {
         secrets.note(&id, crate::log::Level::Error, &error.to_string());
     }));
+    let read_roots = Arc::clone(&held);
     let list_roots = Arc::clone(&held);
-    module
+    let module = module
         .async_function("read", move |arguments| {
             let path = arguments.string(0)?.to_owned();
             let (offset, max_bytes) = range(arguments)?;
-            let roots = Arc::clone(&held);
-            spawn(move || read_at(&roots, Path::new(&path), offset, max_bytes))
+            let roots = Arc::clone(&read_roots);
+            let task = spawn(move || read_at(&roots, Path::new(&path), offset, max_bytes))?;
+            Ok(async move {
+                task.await
+                    .map(to_host)
+                    .map_err(|error| HostError::new(error.to_string()))
+            })
         })
         .async_function("list", move |arguments| {
             let path = arguments.string(0)?.to_owned();
             let roots = Arc::clone(&list_roots);
-            spawn(move || list_dir(&roots, Path::new(&path)))
-        })
-}
-
-fn spawn(
-    work: impl FnOnce() -> Result<serde_json::Value, Error> + Send + 'static,
-) -> Result<impl std::future::Future<Output = Result<HostValue, HostError>> + Send, HostError> {
-    let read = with_app(|cx| cx.background_spawn(async move { work() }))?;
-    Ok(async move {
-        read.await
-            .map(to_host)
-            .map_err(|error| HostError::new(error.to_string()))
-    })
+            let task = spawn(move || list_dir(&roots, Path::new(&path)))?;
+            Ok(async move {
+                task.await
+                    .map(to_host)
+                    .map_err(|error| HostError::new(error.to_string()))
+            })
+        });
+    match watch {
+        Some((source, registry)) => {
+            let watch_roots = Arc::clone(&held);
+            let watch_source = source.clone();
+            let watch_registry = registry.clone();
+            let watch_data = data.to_path_buf();
+            let module = module.async_function("watch", move |arguments| {
+                let path = arguments.string(0)?.to_owned();
+                let roots = Arc::clone(&watch_roots);
+                let source = watch_source.clone();
+                let registry = watch_registry.clone();
+                let data = watch_data.clone();
+                let task = spawn(move || -> Result<_, Error> {
+                    registry.watch(&source, &roots, &data, &path)?;
+                    Ok(serde_json::Value::Null)
+                })?;
+                Ok(async move {
+                    task.await
+                        .map(to_host)
+                        .map_err(|error| HostError::new(error.to_string()))
+                })
+            });
+            let unwatch_source = source.clone();
+            let unwatch_registry = registry.clone();
+            let module = module.function("unwatch", move |arguments| {
+                let path = arguments.string(0)?;
+                unwatch_registry.unwatch(&unwatch_source, path);
+                Ok(HostValue::Null)
+            });
+            let changed_registry = registry.clone();
+            module.async_function("changed", move |_| {
+                let receiver = changed_registry
+                    .changed()
+                    .map_err(|error| HostError::new(error.to_string()))?;
+                Ok(async move {
+                    let paths = receiver
+                        .recv()
+                        .await
+                        .map_err(|_| HostError::new(UNLOADED))?
+                        .map_err(HostError::new)?;
+                    Ok(to_host(serde_json::json!(paths)))
+                })
+            })
+        }
+        None => module,
+    }
 }
 
 fn range(arguments: &HostArguments) -> Result<(u64, u64), HostError> {
@@ -147,7 +203,7 @@ fn read_opened(
         return Ok(json!({ "text": "", "next": offset.min(size), "size": size }));
     }
     file.seek(std::io::SeekFrom::Start(offset)).map_err(at)?;
-    let len = usize::try_from(max_bytes).map_err(|_| Error::MaxBytes)?;
+    let len = usize::try_from(max_bytes.min(size - offset)).map_err(|_| Error::MaxBytes)?;
     let mut bytes = vec![0; len];
     let read = file.read(&mut bytes).map_err(at)?;
     bytes.truncate(read);
@@ -203,18 +259,18 @@ fn list_dir(roots: &[Root], path: &Path) -> Result<serde_json::Value, Error> {
     Ok(serde_json::Value::Array(rows))
 }
 
-struct Root {
-    dir: Dir,
-    path: PathBuf,
+pub(crate) struct Root {
+    pub(crate) dir: Dir,
+    pub(crate) path: PathBuf,
 }
 
-struct Opened<'a> {
-    dir: &'a Dir,
-    relative: PathBuf,
-    absolute: PathBuf,
+pub(crate) struct Opened<'a> {
+    pub(crate) dir: &'a Dir,
+    pub(crate) relative: PathBuf,
+    pub(crate) absolute: PathBuf,
 }
 
-fn open_roots(roots: &[PathBuf], mut fail: impl FnMut(&Error)) -> Vec<Root> {
+pub(crate) fn open_roots(roots: &[PathBuf], mut fail: impl FnMut(&Error)) -> Vec<Root> {
     let mut opened = Vec::new();
     for root in roots {
         match hold(root) {
@@ -226,7 +282,7 @@ fn open_roots(roots: &[PathBuf], mut fail: impl FnMut(&Error)) -> Vec<Root> {
 }
 
 // The handle is the grant. A later swap of `root` cannot redirect reads.
-fn hold(root: &Path) -> Result<Root, Error> {
+pub(crate) fn hold(root: &Path) -> Result<Root, Error> {
     let path = dunce::canonicalize(root)?;
     let marked = directory_key(&path)?;
     let dir = open_grant(&path)?;
@@ -237,7 +293,7 @@ fn hold(root: &Path) -> Result<Root, Error> {
     Ok(Root { dir, path })
 }
 
-fn accept<'a>(roots: &'a [Root], path: &Path) -> Result<Opened<'a>, Error> {
+pub(crate) fn accept<'a>(roots: &'a [Root], path: &Path) -> Result<Opened<'a>, Error> {
     for root in roots {
         let Some((relative, absolute)) = relative_inside(&root.path, path) else {
             continue;
@@ -251,7 +307,7 @@ fn accept<'a>(roots: &'a [Root], path: &Path) -> Result<Opened<'a>, Error> {
     Err(Error::NotGranted(path.to_path_buf()))
 }
 
-fn relative_inside(root: &Path, path: &Path) -> Option<(PathBuf, PathBuf)> {
+pub(crate) fn relative_inside(root: &Path, path: &Path) -> Option<(PathBuf, PathBuf)> {
     let resolved = normalize(&resolved_path(path)?);
     let relative = resolved.strip_prefix(root).ok()?.to_path_buf();
     if relative
@@ -328,6 +384,20 @@ fn held_key(dir: &Dir) -> std::io::Result<(u32, u64)> {
     file_key(&std::fs::File::from(owned))
 }
 
+#[cfg(unix)]
+pub(crate) fn root_file(dir: &Dir) -> std::io::Result<std::fs::File> {
+    use std::os::fd::{AsFd as _, OwnedFd};
+    let owned: OwnedFd = dir.as_fd().try_clone_to_owned()?;
+    Ok(std::fs::File::from(owned))
+}
+
+#[cfg(windows)]
+pub(crate) fn root_file(dir: &Dir) -> std::io::Result<std::fs::File> {
+    use std::os::windows::io::{AsHandle, OwnedHandle};
+    let owned: OwnedHandle = dir.as_handle().try_clone_to_owned()?;
+    Ok(std::fs::File::from(owned))
+}
+
 #[cfg(windows)]
 fn file_key(file: &std::fs::File) -> std::io::Result<(u32, u64)> {
     use std::os::windows::io::AsRawHandle;
@@ -388,13 +458,13 @@ mod tests {
     use std::path::Path;
 
     #[cfg(unix)]
-    use super::Error;
+    use super::Error as FileError;
     #[cfg(unix)]
     use super::{accept, read_at, read_opened};
     use super::{hold, list_dir, open_roots};
 
     #[cfg(unix)]
-    fn unread(result: &Result<serde_json::Value, Error>, secret: &str) {
+    fn unread(result: &Result<serde_json::Value, FileError>, secret: &str) {
         match result {
             Ok(value) => assert!(!value.to_string().contains(secret), "{value}"),
             Err(error) => assert!(!error.to_string().contains(secret), "{error}"),

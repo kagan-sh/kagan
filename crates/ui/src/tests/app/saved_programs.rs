@@ -1,4 +1,4 @@
-use gpui_kit::{AnyWindowHandle, AppContext as _, TestAppContext};
+use gpui::{AnyWindowHandle, AppContext as _, TestAppContext};
 use kg_core::Workspace;
 use kg_domain::{Op, OpResult, Program, ProgramOp, ProgramSource};
 
@@ -6,7 +6,7 @@ use kg_domain::{Op, OpResult, Program, ProgramOp, ProgramSource};
 use super::picker::fixture_programs;
 use super::picker::{open_programs, start_in_plain_folder};
 use crate::tests::kagan::{
-    choice_focused, chord, click, label, open, press_key, shows, value_of, wait_until,
+    approve_next, choice_focused, chord, click, label, open, press_key, shows, value_of, wait_until,
 };
 #[cfg(unix)]
 use crate::tests::kagan::{shown, thread_record};
@@ -46,22 +46,6 @@ fn pinned(cx: &mut TestAppContext, name: &str) -> bool {
         .any(|program| program.label == name && program.pinned)
 }
 
-// Deleting a saved program asks the person first, so the test answers the question.
-fn approve_delete(cx: &mut TestAppContext) {
-    let id = cx
-        .read(|cx| {
-            Workspace::global(cx)
-                .read(cx)
-                .approvals()
-                .next()
-                .map(|a| a.id.clone())
-        })
-        .expect("the delete is waiting for the person");
-    let answer = cx.update(|cx| Workspace::answer_standalone(id, "approve".into(), cx));
-    cx.foreground_executor().block_test(answer).unwrap();
-    cx.run_until_parked();
-}
-
 fn row_id(name: &str) -> String {
     format!("program-saved-{name}")
 }
@@ -81,19 +65,21 @@ fn search(cx: &mut TestAppContext, window: AnyWindowHandle, text: &str) {
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 fn a_saved_program_is_listed_by_name_and_picking_it_starts_its_line(cx: &mut TestAppContext) {
     let (kagan, window, data) = open(cx);
     fixture_programs(cx, data.path(), &["aider"]);
     save(cx, "Fast aider", "aider --fast");
     start_in_plain_folder(cx, window, data.path());
     // The label also says ", selected" when the row is the selected one, so only the name is checked.
-    assert!(label(cx, window, &row_id("Fast aider")).starts_with("Fast aider"));
-    click(cx, window, &row_id("Fast aider"));
+    open_programs(cx, window);
+    assert!(label(cx, window, "program-option-saved-Fast aider").starts_with("Fast aider"));
+    click(cx, window, "program-option-saved-Fast aider");
     assert!(
         shown(cx, &kagan).is_none(),
         "a click selects the saved card and starts nothing"
     );
+    wait_until(cx, |cx| shows(cx, window, &row_id("Fast aider")));
     assert_eq!(
         label(cx, window, &row_id("Fast aider")),
         "Fast aider, selected"
@@ -104,7 +90,7 @@ fn a_saved_program_is_listed_by_name_and_picking_it_starts_its_line(cx: &mut Tes
     assert_eq!(thread_record(cx, &started).provider, "aider --fast");
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_custom_command_saved_under_a_name_is_listed_and_the_form_closes(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
     start_in_plain_folder(cx, window, data.path());
@@ -127,7 +113,7 @@ fn a_custom_command_saved_under_a_name_is_listed_and_the_form_closes(cx: &mut Te
 }
 
 // Two names that share one line get their own rows, ids and buttons.
-#[gpui_kit::test]
+#[gpui::test]
 fn two_names_sharing_a_line_each_pin_rename_and_delete_their_own_row(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
     save(cx, "Alpha", "codex --shared");
@@ -155,14 +141,14 @@ fn two_names_sharing_a_line_each_pin_rename_and_delete_their_own_row(cx: &mut Te
 
     open_card_menu(cx, window, "saved-Zulu");
     click(cx, window, "program-delete-saved-Zulu");
-    approve_delete(cx);
+    approve_next(cx);
     wait_until(cx, |cx| {
         saved(cx).iter().all(|program| program.label != "Zulu")
     });
     assert_eq!(saved(cx).len(), 1);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_save_without_a_program_points_at_the_program_field(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
     start_in_plain_folder(cx, window, data.path());
@@ -181,7 +167,7 @@ fn a_save_without_a_program_points_at_the_program_field(cx: &mut TestAppContext)
     assert!(saved(cx).is_empty());
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_refused_save_says_why_and_the_notice_clears_when_the_name_changes(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
     start_in_plain_folder(cx, window, data.path());
@@ -201,7 +187,7 @@ fn a_refused_save_says_why_and_the_notice_clears_when_the_name_changes(cx: &mut 
     assert!(saved(cx).is_empty());
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_save_chord_saves_the_custom_command_under_its_name(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
     start_in_plain_folder(cx, window, data.path());
@@ -217,7 +203,7 @@ fn the_save_chord_saves_the_custom_command_under_its_name(cx: &mut TestAppContex
     });
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_pin_chord_pins_the_selected_saved_program_only(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
     save(cx, "Zulu", "codex --zulu");
@@ -229,7 +215,7 @@ fn the_pin_chord_pins_the_selected_saved_program_only(cx: &mut TestAppContext) {
     assert!(!pinned(cx, "Alpha"));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_pin_chord_does_nothing_on_a_program_that_is_not_saved(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
     save(cx, "Zulu", "codex --zulu");
@@ -240,7 +226,7 @@ fn the_pin_chord_does_nothing_on_a_program_that_is_not_saved(cx: &mut TestAppCon
     assert!(!pinned(cx, "Zulu"));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_rename_chord_renames_the_selected_saved_program(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
     save(cx, "Zulu", "codex --zulu");
@@ -255,18 +241,18 @@ fn the_rename_chord_renames_the_selected_saved_program(cx: &mut TestAppContext) 
     });
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_delete_chord_deletes_the_selected_saved_program(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
     save(cx, "Zulu", "codex --zulu");
     start_in_plain_folder(cx, window, data.path());
     search(cx, window, "Zulu");
     cx.simulate_keystrokes(window, &chord("DeleteSavedProgram"));
-    approve_delete(cx);
+    approve_next(cx);
     wait_until(cx, |cx| saved(cx).is_empty());
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn enter_in_the_rename_box_renames_once_and_leaves_no_error(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
     save(cx, "Second", "codex --second");
@@ -291,15 +277,12 @@ fn enter_in_the_rename_box_renames_once_and_leaves_no_error(cx: &mut TestAppCont
     assert!(!shows(cx, window, "custom-name"), "the rename box closes");
 }
 
-#[gpui_kit::test]
-fn pinning_keeps_the_selected_row_in_place(cx: &mut TestAppContext) {
-    let (kagan, window, data) = open(cx);
-    save(cx, "Alpha", "codex --alpha");
-    save(cx, "Mid", "codex --mid");
-    save(cx, "Zulu", "codex --zulu");
-    start_in_plain_folder(cx, window, data.path());
-    search(cx, window, "codex");
-    focus_grid(cx, window, &kagan);
+fn select_zulu(
+    cx: &mut TestAppContext,
+    window: AnyWindowHandle,
+    kagan: &gpui::Entity<crate::kagan::Kagan>,
+) {
+    focus_grid(cx, window, kagan);
     for _ in 0..10 {
         if label(cx, window, &row_id("Zulu")).contains("selected") {
             break;
@@ -307,6 +290,17 @@ fn pinning_keeps_the_selected_row_in_place(cx: &mut TestAppContext) {
         cx.simulate_keystrokes(window, "right");
     }
     assert!(label(cx, window, &row_id("Zulu")).contains("selected"));
+}
+
+#[gpui::test]
+fn pinning_keeps_the_selected_row_in_place(cx: &mut TestAppContext) {
+    let (kagan, window, data) = open(cx);
+    save(cx, "Alpha", "codex --alpha");
+    save(cx, "Mid", "codex --mid");
+    save(cx, "Zulu", "codex --zulu");
+    start_in_plain_folder(cx, window, data.path());
+    search(cx, window, "codex");
+    select_zulu(cx, window, &kagan);
 
     open_card_menu(cx, window, "saved-Alpha");
     click(cx, window, "program-pin-saved-Alpha");
@@ -318,7 +312,7 @@ fn pinning_keeps_the_selected_row_in_place(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_reopened_picker_starts_with_an_empty_search(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
     save(cx, "Zulu", "codex --zulu");
@@ -342,7 +336,7 @@ fn a_reopened_picker_starts_with_an_empty_search(cx: &mut TestAppContext) {
 fn focus_grid(
     cx: &mut TestAppContext,
     window: AnyWindowHandle,
-    kagan: &gpui_kit::Entity<crate::kagan::Kagan>,
+    kagan: &gpui::Entity<crate::kagan::Kagan>,
 ) {
     let picker = cx.update(|cx| kagan.read(cx).picker_entity());
     cx.update_window(window, |_, window, cx| {
@@ -351,21 +345,14 @@ fn focus_grid(
     .unwrap();
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_saved_row_shows_its_menu_only_while_it_is_selected(cx: &mut TestAppContext) {
     let (kagan, window, data) = open(cx);
     save(cx, "Alpha", "codex --alpha");
     save(cx, "Zulu", "codex --zulu");
     start_in_plain_folder(cx, window, data.path());
     search(cx, window, "codex");
-    focus_grid(cx, window, &kagan);
-    for _ in 0..10 {
-        if label(cx, window, &row_id("Zulu")).contains("selected") {
-            break;
-        }
-        cx.simulate_keystrokes(window, "right");
-    }
-    assert!(label(cx, window, &row_id("Zulu")).contains("selected"));
+    select_zulu(cx, window, &kagan);
     assert!(
         shows(cx, window, "program-actions-saved-Zulu"),
         "the selected row shows its menu"
@@ -384,7 +371,7 @@ fn a_saved_row_shows_its_menu_only_while_it_is_selected(cx: &mut TestAppContext)
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 fn a_saved_seals_menu_never_sits_on_its_ring(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
     save(cx, "Zulu", "codex --zulu");
@@ -421,7 +408,7 @@ fn a_saved_seals_menu_never_sits_on_its_ring(cx: &mut TestAppContext) {
 #[cfg(unix)]
 fn bounds(cx: &mut TestAppContext, window: AnyWindowHandle, id: &str) -> (f32, f32, f32, f32) {
     cx.update_window(window, |_, window, _| {
-        let element = crate::ui_registry::find(window, &gpui_kit::ElementId::Name(id.into()))
+        let element = crate::ui_registry::find(window, &gpui::ElementId::Name(id.into()))
             .unwrap_or_else(|| panic!("{id} is drawn"));
         let bounds = element.bounds;
         (
@@ -435,7 +422,7 @@ fn bounds(cx: &mut TestAppContext, window: AnyWindowHandle, id: &str) -> (f32, f
 }
 
 // The selected card's menu is a Tab stop, so the keyboard reaches Pin, Rename and Delete.
-#[gpui_kit::test]
+#[gpui::test]
 fn the_keyboard_opens_a_saved_cards_menu(cx: &mut TestAppContext) {
     let (kagan, window, data) = open(cx);
     save(cx, "Zulu", "codex --zulu");
@@ -464,7 +451,7 @@ fn the_keyboard_opens_a_saved_cards_menu(cx: &mut TestAppContext) {
     wait_until(cx, |cx| pinned(cx, "Zulu"));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_saved_program_has_a_letter_mark_like_a_built_in_one(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
     save(cx, "Alpha", "codex --alpha");
@@ -476,7 +463,7 @@ fn a_saved_program_has_a_letter_mark_like_a_built_in_one(cx: &mut TestAppContext
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_saved_acp_program_defaults_to_chat_and_shows_its_icon(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
     let icons = data.path().join("icons");
@@ -552,11 +539,11 @@ fn inside_list(cx: &mut TestAppContext, window: AnyWindowHandle, row: &str) -> b
     cx.update_window(window, |_, window, _| {
         let within = crate::ui_registry::find(
             window,
-            &gpui_kit::ElementId::Name("program-list".to_owned().into()),
+            &gpui::ElementId::Name("program-list".to_owned().into()),
         )
         .expect("the program list");
         let element =
-            crate::ui_registry::find(window, &gpui_kit::ElementId::Name(row.to_owned().into()))
+            crate::ui_registry::find(window, &gpui::ElementId::Name(row.to_owned().into()))
                 .expect("the row");
         element.bounds.top() >= within.bounds.top()
             && element.bounds.bottom() <= within.bounds.bottom()
@@ -567,7 +554,7 @@ fn inside_list(cx: &mut TestAppContext, window: AnyWindowHandle, row: &str) -> b
 // A long list scrolls. Pinning the picked row with the keyboard moves it to the top and reloads the
 // list, and the row stays selected and on screen.
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 fn pinning_the_picked_row_keeps_it_selected_and_on_screen(cx: &mut TestAppContext) {
     let (kagan, window, data) = open(cx);
     // An installed agent is the default, so a reload that picks the default would show it.

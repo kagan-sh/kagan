@@ -4,12 +4,12 @@
   "version": "0.1.0",
   "kagan": ">=__VERSION__",
   "entry": "main.js",
-  "instructions": "A starter plugin: a hello tool under the threads. A panel may also be a center page or a right tab. Bottom is refused. A hello command writes to its log; a person binds its key in Settings, Keyboard.",
+  "instructions": "A starter plugin: a hello panel placed left under the threads and a hello command. A panel may also be a center page or a right tab; bottom is refused. The hello command writes to the plugin log; a person binds its key in Settings → Keyboard.",
   "powers": {},
   "commands": [{ "id": "hello", "title": "Say hello" }],
   "ui": {
     "panels": [
-      { "id": "hello", "title": "Hello", "view": "HelloPanel", "placement": "left" }
+      { "id": "hello", "title": "Hello", "web": "ui/index.html", "placement": "left" }
     ]
   },
   "tools": [],

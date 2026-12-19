@@ -1,23 +1,17 @@
-use gpui_kit::{ElementId, TestAppContext};
+use gpui::{ElementId, TestAppContext};
 use kg_core::Workspace;
-use kg_domain::{Op, OpError, OpResult, UiOp};
+use kg_domain::{OpError, OpResult, UiOp};
 
 use super::activity::{TIMER_ITEM, install_timer_status};
-use crate::tests::kagan::{host_then, open, shows, wait_until};
+use crate::tests::kagan::{host_then, open, shows, ui, wait_until};
 
-fn ui(cx: &mut TestAppContext, op: UiOp) -> Result<OpResult, OpError> {
-    let task = cx.update(|cx| Workspace::dispatch(Op::Ui(op), cx));
-    cx.foreground_executor().block_test(task)
-}
-
-#[gpui_kit::test]
-fn a_plugin_window_opened_before_the_main_window_is_not_window_zero(cx: &mut TestAppContext) {
+#[gpui::test]
+fn starting_plugins_opens_no_window_before_the_main_window(cx: &mut TestAppContext) {
     let _data = host_then(cx, install_timer_status);
     cx.run_until_parked();
-    assert_eq!(
-        cx.update(|cx| cx.windows().len()),
-        1,
-        "the plugin's hidden window opens before kagan's"
+    assert!(
+        cx.update(|cx| cx.windows()).is_empty(),
+        "starting a plugin opens no window"
     );
     let task = cx.update(crate::kagan::open);
     let kagan = cx.foreground_executor().block_test(task).unwrap();
@@ -50,7 +44,7 @@ fn a_plugin_window_opened_before_the_main_window_is_not_window_zero(cx: &mut Tes
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_key_name_the_driver_does_not_know_is_refused(cx: &mut TestAppContext) {
     let (_kagan, _window, _data) = open(cx);
     let refused = ui(

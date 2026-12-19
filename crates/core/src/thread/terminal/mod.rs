@@ -1,8 +1,10 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use gpui_kit::{App, AppContext, AsyncApp, Entity, WeakEntity};
-use kg_domain::{EventKind, OpError, OpResult, SelectMode, ThreadId, ThreadOp, ThreadStatus};
+use gpui::{App, AppContext, AsyncApp, Entity, WeakEntity};
+use kg_domain::{
+    EventKind, MessageOrigin, OpError, OpResult, SelectMode, ThreadId, ThreadOp, ThreadStatus,
+};
 use kg_terminal::{Finished, Launch, Terminal, View};
 
 use crate::host::database::Result;
@@ -20,18 +22,32 @@ mod exit;
 mod screen;
 mod turn;
 
+pub(super) fn wake_sender(
+    this: &WeakEntity<Workspace>,
+    cx: &mut AsyncApp,
+) -> Option<async_channel::Sender<()>> {
+    this.read_with(cx, |workspace, _| workspace.watch.tx.clone())
+        .ok()
+}
+
+pub(crate) fn wake_on(view: &View, wake: async_channel::Sender<()>) {
+    view.on_wake(move || {
+        let _ = wake.try_send(());
+    });
+}
+
 pub(crate) use exit::{exit_end, exited, request_stop, start_again};
-pub(crate) use screen::follow_terminals;
 #[cfg(test)]
 pub(crate) use screen::remember;
+pub(crate) use screen::{Watch, follow_terminals};
 pub(crate) use turn::{begin_run, done, hook as turn_hook, waiting};
 
 #[cfg(test)]
 pub(super) use turn::{Spin, busy, follow};
 
+pub(crate) const EXIT_RECHECK: Duration = Duration::from_millis(50);
 pub(super) const COLS: u16 = 80;
 pub(super) const ROWS: u16 = 24;
-const TICK: Duration = Duration::from_millis(33);
 
 pub(crate) async fn start(
     this: &WeakEntity<Workspace>,
@@ -103,8 +119,13 @@ async fn spawn(
         cwd: Some(folder.clone()),
         env,
     };
-    Terminal::spawn(launch, cols, rows)
-        .map_err(|error| OpError::Failed(start_failure(&program.path, &folder, &error)))
+    let wake = wake_sender(this, cx);
+    let terminal = Terminal::spawn(launch, cols, rows)
+        .map_err(|error| OpError::Failed(start_failure(&program.path, &folder, &error)))?;
+    if let Some(wake) = wake {
+        wake_on(terminal.view(), wake);
+    }
+    Ok(terminal)
 }
 
 fn start_failure(program: &Path, folder: &Path, error: &std::io::Error) -> String {
@@ -208,6 +229,7 @@ pub(crate) async fn send(
     this: &WeakEntity<Workspace>,
     id: ThreadId,
     text: &str,
+    origin: Option<MessageOrigin>,
     cx: &mut AsyncApp,
 ) -> Result<OpResult> {
     let typed = submit(this, &id, text, cx).await?;
@@ -223,6 +245,7 @@ pub(crate) async fn send(
             role: kg_domain::Role::User,
             text: typed,
             message_id: None,
+            origin,
             attachments: Vec::new(),
         }],
         cx,
@@ -289,7 +312,7 @@ pub(crate) fn run(
 pub(crate) struct Run {
     pub(crate) shown: Option<Shown>,
     pub(crate) acp: Option<crate::thread::acp::Acp>,
-    pub(crate) acp_task: Option<gpui_kit::Task<()>>,
+    pub(crate) acp_task: Option<gpui::Task<()>>,
     pub(crate) extras: Extras,
     pub(crate) size: Option<(u16, u16)>,
     pub(crate) started_seq: Option<u64>,
@@ -505,16 +528,21 @@ impl Workspace {
 
     /// A terminal's screen as cells, for a window in this process: the program's, or an extra one by number.
     #[must_use]
-    pub fn grid(&self, id: &ThreadId, terminal: Option<u32>) -> Option<kg_terminal::Grid> {
+    pub fn grid(
+        &self,
+        id: &ThreadId,
+        terminal: Option<u32>,
+    ) -> Option<std::sync::Arc<kg_terminal::Grid>> {
         if let Some(number) = terminal {
-            return super::extra::find(self, id, number).map(|terminal| terminal.view().grid());
+            return super::extra::find(self, id, number).map(|terminal| terminal.view().grid_arc());
         }
-        self.shown(id).map(|shown| shown.view().grid())
+        self.shown(id).map(|shown| shown.view().grid_arc())
     }
 }
 
 pub(crate) fn kill(workspace: &mut Workspace, id: &ThreadId) {
     workspace.runs.remove(id);
+    workspace.touch();
 }
 
 #[cfg(test)]

@@ -1,4 +1,4 @@
-use kg_domain::PageAction;
+use kg_domain::{DropSide, PageAction};
 
 // A file input is refused before any event, because it would open the person's chooser.
 pub(super) const FILE_REFUSAL: &str = "a page cannot choose a file; the person uploads it";
@@ -23,6 +23,7 @@ const HEAD: &str = r#"(() => {
       const setter = proto && Object.getOwnPropertyDescriptor(proto, "value");
       if (setter && setter.set) setter.set.call(element, value); else element.value = value;
     };
+    const file = (element) => element.tagName === "INPUT" && (element.getAttribute("type") || "").toLowerCase() === "file";
 "#;
 
 const TAIL: &str = r#"
@@ -39,11 +40,11 @@ const TEXT_TAIL: &str = r#"
 })()"#;
 
 fn finish(body: &str) -> String {
-    format!("{HEAD}{body}{TAIL}")
+    format!("{HEAD}{body}{TAIL}").replace("__FILE__", &quoted(FILE_REFUSAL))
 }
 
 fn finish_text(body: &str) -> String {
-    format!("{HEAD}{body}{TEXT_TAIL}")
+    format!("{HEAD}{body}{TEXT_TAIL}").replace("__FILE__", &quoted(FILE_REFUSAL))
 }
 
 // Embeds the text in the script as a JSON string, so a quote or newline cannot end it.
@@ -67,7 +68,7 @@ pub(super) fn click(ref_id: u32) -> String {
     const ref = __REF__;
     const element = refs[ref - 1];
     if (!element || !element.isConnected) return missing(ref);
-    if (element.tagName === "INPUT" && (element.getAttribute("type") || "").toLowerCase() === "file") return refuse(__FILE__);
+    if (file(element)) return refuse(__FILE__);
     element.focus({ preventScroll: true });
     const options = { bubbles: true, cancelable: true, composed: true };
     send(element, "pointerdown", options);
@@ -77,8 +78,52 @@ pub(super) fn click(ref_id: u32) -> String {
     element.dispatchEvent(new MouseEvent("click", options));
     return ok();
 "#
-    .replace("__REF__", &ref_id.to_string())
-    .replace("__FILE__", &quoted(FILE_REFUSAL));
+    .replace("__REF__", &ref_id.to_string());
+    finish(&body)
+}
+
+pub(crate) fn drag(from_ref: u32, to_ref: u32, side: DropSide) -> String {
+    let share = side.fraction().to_string();
+    let body = r#"
+    const from = __FROM__;
+    const to = __TO__;
+    const source = refs[from - 1];
+    const target = refs[to - 1];
+    if (!source || !source.isConnected) return missing(from);
+    if (!target || !target.isConnected) return missing(to);
+    if (file(source)) return refuse(__FILE__);
+    const a = source.getBoundingClientRect();
+    const b = target.getBoundingClientRect();
+    const start = { x: a.left + a.width / 2, y: a.top + a.height / 2 };
+    const end = { x: b.left + b.width / 2, y: b.top + b.height * __SHARE__ };
+    const init = (x, y, buttons) => ({ bubbles: true, cancelable: true, composed: true, clientX: x, clientY: y, screenX: x, screenY: y, button: 0, buttons: buttons, pointerId: 1, pointerType: "mouse", isPrimary: true });
+    const pointer = (element, type, x, y, buttons) => send(element, type, init(x, y, buttons));
+    const mouse = (element, type, x, y, buttons) => element.dispatchEvent(new MouseEvent(type, init(x, y, buttons)));
+    pointer(source, "pointerdown", start.x, start.y, 1);
+    mouse(source, "mousedown", start.x, start.y, 1);
+    for (const fraction of [0.25, 0.5, 0.75, 1]) {
+      const x = start.x + (end.x - start.x) * fraction;
+      const y = start.y + (end.y - start.y) * fraction;
+      const element = fraction === 1 ? target : document.elementFromPoint(x, y) || target;
+      pointer(element, "pointermove", x, y, 1);
+      mouse(element, "mousemove", x, y, 1);
+    }
+    if (source.draggable) {
+      const transfer = typeof DataTransfer === "function" ? new DataTransfer() : null;
+      const dragged = (type, x, y) => new DragEvent(type, { bubbles: true, cancelable: true, composed: true, clientX: x, clientY: y, screenX: x, screenY: y, dataTransfer: transfer });
+      source.dispatchEvent(dragged("dragstart", start.x, start.y));
+      target.dispatchEvent(dragged("dragenter", end.x, end.y));
+      target.dispatchEvent(dragged("dragover", end.x, end.y));
+      target.dispatchEvent(dragged("drop", end.x, end.y));
+      source.dispatchEvent(dragged("dragend", end.x, end.y));
+    }
+    pointer(target, "pointerup", end.x, end.y, 0);
+    mouse(target, "mouseup", end.x, end.y, 0);
+    return ok();
+"#
+    .replace("__FROM__", &from_ref.to_string())
+    .replace("__TO__", &to_ref.to_string())
+    .replace("__SHARE__", &share);
     finish(&body)
 }
 
@@ -87,7 +132,7 @@ pub(super) fn fill(ref_id: u32, text: &str) -> String {
     const ref = __REF__;
     const element = refs[ref - 1];
     if (!element || !element.isConnected) return missing(ref);
-    if (element.tagName === "INPUT" && (element.getAttribute("type") || "").toLowerCase() === "file") return refuse(__FILE__);
+    if (file(element)) return refuse(__FILE__);
     element.focus({ preventScroll: true });
     if (element.isContentEditable) {
       document.execCommand("insertText", false, __TEXT__);
@@ -98,7 +143,6 @@ pub(super) fn fill(ref_id: u32, text: &str) -> String {
     return ok();
 "#
     .replace("__REF__", &ref_id.to_string())
-    .replace("__FILE__", &quoted(FILE_REFUSAL))
     .replace("__TEXT__", &quoted(text));
     finish_text(&body)
 }

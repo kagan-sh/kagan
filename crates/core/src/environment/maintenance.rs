@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use gpui_kit::{AsyncApp, WeakEntity};
+use gpui::{AsyncApp, WeakEntity};
 use kg_domain::{
     Environment, EnvironmentId, EnvironmentProvider as Provider, EnvironmentStatus, EventKind,
     NoticeSeverity, OpError, ProjectId,
@@ -74,6 +74,7 @@ pub(crate) async fn sweep(
                     if run.release() {
                         cx.emit(crate::WorkspaceEvent::Changed);
                     }
+                    workspace.touch();
                 }
                 if let Some(thread) = workspace.threads.get(&record.id)
                     && thread.read(cx).running()
@@ -276,35 +277,31 @@ pub(crate) async fn remove_folder(
         }
     };
     let base = environment.base_branch.clone();
-    let (outcome, notices) = cx
-        .background_executor()
-        .spawn(async move {
-            let mut notices = Vec::new();
-            let outcome = match provider {
-                Provider::Personal if path.exists() => {
-                    personal::remove(&path).map_err(OpError::from)
+    let (outcome, notices) = crate::blocking::off_thread(move || {
+        let mut notices = Vec::new();
+        let outcome = match provider {
+            Provider::Personal if path.exists() => personal::remove(&path).map_err(OpError::from),
+            Provider::Worktree if path.exists() => {
+                // A teardown failure still attempts removal, and never with --force.
+                if let Ok(found) =
+                    script::teardown(&path, base.as_deref(), consent.as_ref(), &variables)
+                {
+                    notices = found;
                 }
-                Provider::Worktree if path.exists() => {
-                    // A teardown failure still attempts removal, and never with --force.
-                    if let Ok(found) =
-                        script::teardown(&path, base.as_deref(), consent.as_ref(), &variables)
-                    {
-                        notices = found;
+                if registered(&project, &path) {
+                    match git(&project, &["worktree", "remove"], Some(&path), None) {
+                        Err(error) if stale(&error) => forgotten(&project, &path, &mut notices),
+                        outcome => outcome,
                     }
-                    if registered(&project, &path) {
-                        match git(&project, &["worktree", "remove"], Some(&path), None) {
-                            Err(error) if stale(&error) => forgotten(&project, &path, &mut notices),
-                            outcome => outcome,
-                        }
-                    } else {
-                        forgotten(&project, &path, &mut notices)
-                    }
+                } else {
+                    forgotten(&project, &path, &mut notices)
                 }
-                Provider::Project | Provider::Personal | Provider::Worktree => Ok(()),
-            };
-            (outcome, notices)
-        })
-        .await;
+            }
+            Provider::Project | Provider::Personal | Provider::Worktree => Ok(()),
+        };
+        (outcome, notices)
+    })
+    .await;
     if !notices.is_empty() {
         tell_removal(this, &environment_id, notices, cx).await;
     }
@@ -395,7 +392,7 @@ async fn tell_removal(
         })
         .collect();
     if let Err(error) = Workspace::events(this, thread, kinds, cx).await {
-        eprintln!("kg: could not record the removal notice: {error}");
+        crate::log::error(format_args!("could not record the removal notice: {error}"));
     }
 }
 

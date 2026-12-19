@@ -1,18 +1,19 @@
-use gpui_kit::assets::IconName;
-use gpui_kit::base::SelectableText;
-use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::menu::{ContextMenuExt as _, PopupMenu, PopupMenuItem};
-use gpui_kit::component::tooltip::Tooltip;
-use gpui_kit::component::{Icon, Sizable as _, h_flex, v_flex};
-use gpui_kit::prelude::FluentBuilder as _;
-use gpui_kit::{
+use gpui::prelude::FluentBuilder as _;
+use gpui::{
     AnyElement, App, ClipboardItem, ElementId, FocusHandle, InteractiveElement as _, IntoElement,
     ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, WeakEntity,
     Window, div, px, relative,
 };
 use kg_domain::{Attachment, MentionOf, Role, ThreadId, Timestamp};
+use kg_kit::base::SelectableText;
+use kg_kit::component::ActiveTheme as _;
+use kg_kit::component::menu::{ContextMenuExt as _, PopupMenu, PopupMenuItem};
+use kg_kit::component::tooltip::Tooltip;
+use kg_kit::component::{Icon, Sizable as _, h_flex, v_flex};
+use kg_kit::icons::IconName;
 
 use super::ChatView;
+use super::attach::Staged;
 use super::{composer, work};
 use crate::design::geometry::chat::FILE_CHIP_MAX;
 use crate::design::{IconButton, SpaceStep, prose, space};
@@ -29,7 +30,7 @@ pub(super) struct Said<'a> {
     pub(super) id: u64,
     pub(super) role: Role,
     pub(super) text: &'a str,
-    pub(super) attachments: &'a [Attachment],
+    pub(super) staged: &'a [Staged],
     pub(super) at: Timestamp,
     pub(super) who: &'a str,
     pub(super) thread: &'a ThreadId,
@@ -82,7 +83,7 @@ impl Menu {
         let copied = self.text.clone();
         let menu = menu.item(
             PopupMenuItem::element(move |_, _| {
-                menu_item_with_keys(copy_id.clone(), "Copy", copy_key.clone(), height, gap)
+                menu_item_with_keys(copy_id.clone(), "Copy", copy_key.clone(), height, gap, None)
             })
             .on_click(move |_, _, cx| {
                 cx.write_to_clipboard(ClipboardItem::new_string(copied.clone()));
@@ -95,7 +96,14 @@ impl Menu {
             let key = MenuKey::new(&bound_strokes(&EditMessage, cx), cx);
             menu.item(
                 PopupMenuItem::element(move |_, _| {
-                    menu_item_with_keys(id.clone(), "Edit and rerun…", key.clone(), height, gap)
+                    menu_item_with_keys(
+                        id.clone(),
+                        "Edit and rerun…",
+                        key.clone(),
+                        height,
+                        gap,
+                        None,
+                    )
                 })
                 .on_click(move |_, window, cx| {
                     _ = chat.update(cx, |this, cx| this.start_sent_here(seq, window, cx));
@@ -117,6 +125,7 @@ impl Menu {
                         key.clone(),
                         height,
                         gap,
+                        None,
                     )
                 })
                 .on_click(move |_, window, cx| {
@@ -141,7 +150,7 @@ pub(super) fn message_view(
         id,
         role,
         text,
-        attachments,
+        staged,
         at,
         who,
         ending,
@@ -152,21 +161,17 @@ pub(super) fn message_view(
     let focused = focus.is_focused(window);
     let copied = text.to_owned();
     let wording = words(said, available, cx);
-    let files = file_chips(id, text, attachments, said.kagan, window, cx);
-    let cards = super::attach::sent(
-        &attachments
-            .iter()
-            .filter(|attachment| match attachment {
-                Attachment::Image { .. } => true,
-                // A file the person attached is a card; a file the prompt named is a chip.
-                Attachment::File { uri, .. } => !uri.starts_with("file://"),
-                Attachment::Mention { .. } => false,
-            })
-            .cloned()
-            .map(super::attach::Staged::new)
-            .collect::<Vec<_>>(),
-        cx,
-    );
+    let files = file_chips(id, text, staged, said.kagan, window, cx);
+    let cards: Vec<&Staged> = staged
+        .iter()
+        .filter(|item| match &item.attachment {
+            Attachment::Image { .. } => true,
+            // A file the person attached is a card; a file the prompt named is a chip.
+            Attachment::File { uri, .. } => !uri.starts_with("file://"),
+            Attachment::Mention { .. } => false,
+        })
+        .collect();
+    let cards = super::attach::sent(&cards, cx);
     let hover = Hover {
         at,
         text: text.to_owned(),
@@ -182,7 +187,7 @@ pub(super) fn message_view(
         v_flex()
             .gap(px(space(SpaceStep::Xs, cx)))
             .children(cards)
-            .when_some(wording, gpui_kit::ParentElement::child)
+            .when_some(wording, gpui::ParentElement::child)
             .children(files)
             .child(hover)
             .when(ending == prose::Ending::Block, |column| {
@@ -199,7 +204,7 @@ pub(super) fn message_view(
         .track_focus(&focus)
         .tab_stop(true)
         // Enter or Space on a message the keyboard is on copies it, as its chip's Copy does.
-        .on_key_down(move |event: &gpui_kit::KeyDownEvent, _, cx| {
+        .on_key_down(move |event: &gpui::KeyDownEvent, _, cx| {
             if matches!(event.keystroke.key.as_str(), "enter" | "space") {
                 cx.write_to_clipboard(ClipboardItem::new_string(copied.clone()));
             }
@@ -325,7 +330,7 @@ fn bubble(
                 .gap(px(space(SpaceStep::Sm, cx)))
                 .items_start()
                 .children(cards)
-                .when_some(wording, gpui_kit::ParentElement::child)
+                .when_some(wording, gpui::ParentElement::child)
                 .children(files),
         )
         .ui_container();
@@ -422,7 +427,7 @@ fn hover_actions(id: u64, hover: Hover, cx: &mut App) -> AnyElement {
             Facts::button("Edit and rerun"),
             IconButton::new(
                 format!("chat-edit-{id}-button"),
-                gpui_kit::assets::IconName::Pencil,
+                kg_kit::icons::IconName::Pencil,
                 "Edit and rerun",
             )
             .tooltip("Edit and rerun…")
@@ -440,7 +445,7 @@ fn hover_actions(id: u64, hover: Hover, cx: &mut App) -> AnyElement {
             Facts::button("Continue in a new thread"),
             IconButton::new(
                 format!("chat-fork-{id}-button"),
-                gpui_kit::assets::IconName::GitBranch,
+                kg_kit::icons::IconName::GitBranch,
                 "Continue in a new thread",
             )
             .tooltip("Continue in a new thread")
@@ -450,8 +455,8 @@ fn hover_actions(id: u64, hover: Hover, cx: &mut App) -> AnyElement {
             }),
         )
     });
-    chip.when(!focused, gpui_kit::Styled::invisible)
-        .group_hover("chat-message", gpui_kit::Styled::visible)
+    chip.when(!focused, gpui::Styled::invisible)
+        .group_hover("chat-message", gpui::Styled::visible)
         .child(
             div()
                 .type_caption(cx)
@@ -465,7 +470,7 @@ fn hover_actions(id: u64, hover: Hover, cx: &mut App) -> AnyElement {
             Facts::button("Copy"),
             IconButton::new(
                 format!("chat-copy-{id}-button"),
-                gpui_kit::assets::IconName::Copy,
+                kg_kit::icons::IconName::Copy,
                 "Copy",
             )
             .tooltip("Copy the message")
@@ -481,7 +486,7 @@ fn hover_actions(id: u64, hover: Hover, cx: &mut App) -> AnyElement {
 }
 
 // The pill's left edge dissolves into the words under it, so a full line does not end on a cut.
-fn fade(id: u64, surface: gpui_kit::Hsla, cx: &App) -> AnyElement {
+fn fade(id: u64, surface: gpui::Hsla, cx: &App) -> AnyElement {
     let width = px(space(SpaceStep::Lg, cx));
     div()
         .id(format!("chat-copy-fade-{id}"))
@@ -491,10 +496,10 @@ fn fade(id: u64, surface: gpui_kit::Hsla, cx: &App) -> AnyElement {
         .top_0()
         .bottom_0()
         .w(width)
-        .bg(gpui_kit::linear_gradient(
+        .bg(gpui::linear_gradient(
             90.,
-            gpui_kit::linear_color_stop(surface.opacity(0.), 0.),
-            gpui_kit::linear_color_stop(surface, 1.),
+            gpui::linear_color_stop(surface.opacity(0.), 0.),
+            gpui::linear_color_stop(surface, 1.),
         ))
         .into_any_element()
 }
@@ -504,14 +509,15 @@ fn fade(id: u64, surface: gpui_kit::Hsla, cx: &App) -> AnyElement {
 pub(super) fn file_chips(
     id: u64,
     text: &str,
-    attachments: &[Attachment],
+    staged: &[Staged],
     kagan: &WeakEntity<crate::kagan::Kagan>,
     window: &mut Window,
     cx: &mut App,
 ) -> Option<AnyElement> {
+    let attachments = || staged.iter().map(|item| &item.attachment);
     let mut seen: Vec<ThreadId> = Vec::new();
     let mut refs: Vec<(ThreadId, String)> = Vec::new();
-    for attachment in attachments {
+    for attachment in attachments() {
         if let Attachment::Mention {
             of: MentionOf::Thread,
             name,
@@ -537,8 +543,7 @@ pub(super) fn file_chips(
             refs.push((tid, String::new()));
         }
     }
-    let mut files: Vec<AnyElement> = attachments
-        .iter()
+    let mut files: Vec<AnyElement> = attachments()
         .enumerate()
         .filter_map(|(index, attachment)| match attachment {
             Attachment::File { name, uri, .. } if uri.starts_with("file://") => {
@@ -571,6 +576,32 @@ pub(super) fn file_chips(
     })
 }
 
+fn thread_chip_style(chip: gpui::Stateful<gpui::Div>, cx: &App) -> gpui::Stateful<gpui::Div> {
+    chip.h(px(crate::theme::control_height(cx)))
+        .px(px(space(SpaceStep::Sm, cx)))
+        .gap(px(space(SpaceStep::Xs, cx)))
+        .rounded(px(crate::theme::radius(cx)))
+        .bg(cx.theme().background)
+}
+
+fn thread_chip_contents(name: SharedString, cx: &App) -> [AnyElement; 2] {
+    let muted = cx.theme().muted_foreground;
+    [
+        Icon::new(IconName::MessagesSquare)
+            .xsmall()
+            .text_color(muted)
+            .into_any_element(),
+        div()
+            .min_w_0()
+            .overflow_hidden()
+            .text_ellipsis()
+            .whitespace_nowrap()
+            .type_caption(cx)
+            .child(name)
+            .into_any_element(),
+    ]
+}
+
 fn thread_pill(
     msg: u64,
     index: usize,
@@ -587,37 +618,22 @@ fn thread_pill(
         } else {
             fallback.to_owned()
         };
-        return div()
-            .id(ElementId::Name(
-                format!("chat-thread-ref-{msg}-{index}").into(),
-            ))
-            .tooltip(move |window, cx| Tooltip::new("Thread deleted".to_owned()).build(window, cx))
-            .ui_observe_as(Facts::label("Deleted thread".to_owned(), name.clone()))
-            .flex()
-            .items_center()
-            .gap(px(space(SpaceStep::Xs, cx)))
-            .min_w_0()
-            .max_w(px(FILE_CHIP_MAX))
-            .px(px(space(SpaceStep::Sm, cx)))
-            .h(px(crate::theme::control_height(cx)))
-            .rounded(px(crate::theme::radius(cx)))
-            .bg(cx.theme().background)
-            .text_color(cx.theme().muted_foreground)
-            .child(
-                Icon::new(IconName::MessagesSquare)
-                    .xsmall()
-                    .text_color(cx.theme().muted_foreground),
-            )
-            .child(
-                div()
-                    .min_w_0()
-                    .overflow_hidden()
-                    .text_ellipsis()
-                    .whitespace_nowrap()
-                    .type_caption(cx)
-                    .child(name),
-            )
-            .into_any_element();
+        return thread_chip_style(
+            div()
+                .id(ElementId::Name(
+                    format!("chat-thread-ref-{msg}-{index}").into(),
+                ))
+                .flex()
+                .items_center(),
+            cx,
+        )
+        .min_w_0()
+        .max_w(px(FILE_CHIP_MAX))
+        .text_color(cx.theme().muted_foreground)
+        .tooltip(move |window, cx| Tooltip::new("Thread deleted".to_owned()).build(window, cx))
+        .ui_observe_as(Facts::label("Deleted thread".to_owned(), name.clone()))
+        .children(thread_chip_contents(name.into(), cx))
+        .into_any_element();
     };
     let tip = if archived {
         format!("{title} (archived) · Open thread")
@@ -627,13 +643,13 @@ fn thread_pill(
     let focus = crate::kagan::tab_stop(window, cx, format!("chat-thread-ref-{msg}-{index}-focus"));
     let target = tid.clone();
     let go = kagan.clone();
-    let open = move |_: &gpui_kit::ClickEvent, window: &mut Window, cx: &mut App| {
+    let open = move |_: &gpui::ClickEvent, window: &mut Window, cx: &mut App| {
         let target = target.clone();
         _ = go.update(cx, |kagan, cx| kagan.select(target, window, cx));
     };
     let key_target = tid.clone();
     let key_go = kagan.clone();
-    let key_open = move |event: &gpui_kit::KeyDownEvent, window: &mut Window, cx: &mut App| {
+    let key_open = move |event: &gpui::KeyDownEvent, window: &mut Window, cx: &mut App| {
         if matches!(event.keystroke.key.as_str(), "enter" | "space") {
             let target = key_target.clone();
             _ = key_go.update(cx, |kagan, cx| kagan.select(target, window, cx));
@@ -641,34 +657,19 @@ fn thread_pill(
         }
     };
     let label = format!("Thread {title}");
-    let chip = composer::interactive_chip(
-        ElementId::Name(format!("chat-thread-ref-{msg}-{index}-chip").into()),
-        &focus,
+    let chip = thread_chip_style(
+        composer::interactive_chip(
+            ElementId::Name(format!("chat-thread-ref-{msg}-{index}-chip").into()),
+            &focus,
+            cx,
+        ),
         cx,
     )
-    .h(px(crate::theme::control_height(cx)))
-    .px(px(space(SpaceStep::Sm, cx)))
-    .gap(px(space(SpaceStep::Xs, cx)))
-    .rounded(px(crate::theme::radius(cx)))
-    .bg(cx.theme().background)
     .hover(|row| row.bg(cx.theme().list_hover))
     .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
     .on_click(open)
     .on_key_down(key_open)
-    .child(
-        Icon::new(IconName::MessagesSquare)
-            .xsmall()
-            .text_color(cx.theme().muted_foreground),
-    )
-    .child(
-        div()
-            .min_w_0()
-            .overflow_hidden()
-            .text_ellipsis()
-            .whitespace_nowrap()
-            .type_caption(cx)
-            .child(title.clone()),
-    );
+    .children(thread_chip_contents(title.clone().into(), cx));
     crate::kagan::controls::control(
         ElementId::Name(format!("chat-thread-ref-{msg}-{index}").into()),
         Facts {
@@ -719,7 +720,7 @@ pub(super) fn notice_view(id: u64, text: &str, cx: &mut App) -> AnyElement {
         .text_color(quiet_ink(cx))
         .child(
             SelectableText::new(
-                gpui_kit::ElementId::Name(format!("chat-notice-text-{id}").into()),
+                gpui::ElementId::Name(format!("chat-notice-text-{id}").into()),
                 text.to_owned(),
             )
             .document_order(super::order(id, 0, 0)),

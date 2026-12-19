@@ -1,4 +1,4 @@
-use gpui_kit::{App, Context, Pixels, Window, px};
+use gpui::{App, Context, Pixels, Window, px};
 
 use crate::design::fixed::PAGE_INSET;
 use crate::kagan::{Kagan, right};
@@ -9,9 +9,13 @@ use super::{
 
 impl Kagan {
     pub(in crate::kagan) fn load_layout(cx: &mut Context<Self>) {
+        super::presets::init(cx);
         let left_open = read::<bool>(&key(kg_domain::prefs::LEFT_SIDEBAR), cx);
         let left_width = read::<Pixels>(&key(kg_domain::prefs::LEFT_WIDTH), cx);
         let right_width = read::<Pixels>(&key(kg_domain::prefs::RIGHT_WIDTH), cx);
+        let right_default_open = read::<bool>(kg_domain::prefs::DRAWER_DEFAULT_OPEN, cx);
+        let compact_rows = read::<bool>(kg_domain::prefs::SIDEBAR_COMPACT_ROWS, cx);
+        let activity_visible = read::<bool>(kg_domain::prefs::ACTIVITY_STRIP_VISIBLE, cx);
         let review_wrap = read::<bool>(&key(kg_domain::prefs::REVIEW_WRAP), cx);
         let review_split = read::<bool>(&key(kg_domain::prefs::REVIEW_SPLIT), cx);
         cx.spawn(async move |this, cx| {
@@ -26,6 +30,17 @@ impl Kagan {
                     saved_or(right_width.await, defaults.right_width),
                     right::WIDTH_RANGE,
                 ),
+                preset: super::PresetLayout {
+                    right_default_open: saved_or(
+                        right_default_open.await,
+                        defaults.preset.right_default_open,
+                    ),
+                    compact_rows: saved_or(compact_rows.await, defaults.preset.compact_rows),
+                    activity_visible: saved_or(
+                        activity_visible.await,
+                        defaults.preset.activity_visible,
+                    ),
+                },
                 review: super::ReviewLayout {
                     wrap: saved_or(review_wrap.await, false),
                     split: saved_or(review_split.await, false),
@@ -43,6 +58,11 @@ impl Kagan {
         }
         self.layout = next;
         self.supersede_surface();
+        super::presets::set_compact_rows(next.preset.compact_rows, cx);
+        self.right.default_open = next.preset.right_default_open;
+        if next.preset.right_default_open != was.preset.right_default_open {
+            self.right.open = next.preset.right_default_open;
+        }
         let held = self.panes;
         let list_held = self.sidebar.read(cx).holds_focus(window, cx);
         let right_width = self.right_fit() + px(PAGE_INSET);
@@ -220,7 +240,7 @@ impl Kagan {
     }
 
     fn needs_preferred(&self, cx: &App) -> bool {
-        if !self.panes.left {
+        if !self.panes.left || self.full_screen() {
             return false;
         }
         let want = self.layout.left_width;

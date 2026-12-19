@@ -1,14 +1,14 @@
-use gpui_kit::assets::IconName;
-use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::popover::Popover;
-use gpui_kit::component::tooltip::Tooltip;
-use gpui_kit::component::{Icon, Sizable as _, h_flex};
-use gpui_kit::{
-    Anchor, AnyElement, Context, Focusable as _, InteractiveElement as _, IntoElement,
+use gpui::{
+    Anchor, AnyElement, App, Context, Focusable as _, InteractiveElement as _, IntoElement,
     ParentElement as _, StatefulInteractiveElement as _, Styled as _, Window, div, px,
 };
 use kg_core::Workspace;
 use kg_domain::ProjectId;
+use kg_kit::component::ActiveTheme as _;
+use kg_kit::component::popover::Popover;
+use kg_kit::component::tooltip::Tooltip;
+use kg_kit::component::{Icon, Sizable as _, h_flex};
+use kg_kit::icons::IconName;
 
 use super::ChatView;
 use super::composer::interactive_chip;
@@ -60,6 +60,29 @@ pub(super) fn chip(
     Some(open_chip(view, &name, &tip, icon, label, window, cx))
 }
 
+fn chip_contents(icon: IconName, name: &str, cx: &App) -> [AnyElement; 3] {
+    let muted = cx.theme().muted_foreground;
+    [
+        Icon::new(icon)
+            .xsmall()
+            .text_color(muted)
+            .into_any_element(),
+        div()
+            .min_w_0()
+            .max_w(px(geo::PROJECT_CHIP_MAX))
+            .overflow_hidden()
+            .text_ellipsis()
+            .whitespace_nowrap()
+            .type_caption(cx)
+            .child(name.to_owned())
+            .into_any_element(),
+        Icon::new(IconName::ChevronDown)
+            .xsmall()
+            .text_color(muted)
+            .into_any_element(),
+    ]
+}
+
 fn archived_chip(
     name: &str,
     tip: &str,
@@ -75,26 +98,7 @@ fn archived_chip(
         .gap(px(space(SpaceStep::Xs, cx)))
         .rounded(px(crate::theme::radius(cx)))
         .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
-        .child(
-            Icon::new(icon)
-                .xsmall()
-                .text_color(cx.theme().muted_foreground),
-        )
-        .child(
-            div()
-                .min_w_0()
-                .max_w(px(geo::PROJECT_CHIP_MAX))
-                .overflow_hidden()
-                .text_ellipsis()
-                .whitespace_nowrap()
-                .type_caption(cx)
-                .child(name.to_owned()),
-        )
-        .child(
-            Icon::new(IconName::ChevronDown)
-                .xsmall()
-                .text_color(cx.theme().muted_foreground),
-        );
+        .children(chip_contents(icon, name, cx));
     reported(
         "chat-project",
         Facts {
@@ -119,7 +123,6 @@ fn open_chip(
         return div().into_any_element();
     };
     let tip = tip.to_owned();
-    let name = name.to_owned();
     let button = interactive_chip("chat-project-chip-button", &focus, cx)
         .h(px(crate::theme::control_height(cx)))
         .px(px(space(SpaceStep::Sm, cx)))
@@ -128,34 +131,13 @@ fn open_chip(
         .hover(|chip| chip.bg(cx.theme().list_hover))
         .cursor_pointer()
         .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
-        .on_key_down(
-            cx.listener(|this, event: &gpui_kit::KeyDownEvent, window, cx| {
-                if matches!(event.keystroke.key.as_str(), "enter" | "space") {
-                    this.toggle_project(window, cx);
-                    cx.stop_propagation();
-                }
-            }),
-        )
-        .child(
-            Icon::new(icon)
-                .xsmall()
-                .text_color(cx.theme().muted_foreground),
-        )
-        .child(
-            div()
-                .min_w_0()
-                .max_w(px(geo::PROJECT_CHIP_MAX))
-                .overflow_hidden()
-                .text_ellipsis()
-                .whitespace_nowrap()
-                .type_caption(cx)
-                .child(name),
-        )
-        .child(
-            Icon::new(IconName::ChevronDown)
-                .xsmall()
-                .text_color(cx.theme().muted_foreground),
-        );
+        .on_key_down(cx.listener(|this, event: &gpui::KeyDownEvent, window, cx| {
+            if matches!(event.keystroke.key.as_str(), "enter" | "space") {
+                this.toggle_project(window, cx);
+                cx.stop_propagation();
+            }
+        }))
+        .children(chip_contents(icon, name, cx));
     let opened = cx.weak_entity();
     let closed = cx.weak_entity();
     let escaped = cx.weak_entity();
@@ -169,7 +151,7 @@ fn open_chip(
             ..Facts::button(label)
         },
         div()
-            .capture_key_down(move |event: &gpui_kit::KeyDownEvent, window, cx| {
+            .capture_key_down(move |event: &gpui::KeyDownEvent, window, cx| {
                 if open && event.keystroke.key == "escape" {
                     _ = escaped.update(cx, |this, cx| this.close_project_to_chip(window, cx));
                     cx.stop_propagation();
@@ -208,7 +190,7 @@ fn open_chip(
 
 fn card(
     picker: &project_picker::ProjectPicker,
-    weak: &gpui_kit::WeakEntity<ChatView>,
+    weak: &gpui::WeakEntity<ChatView>,
     window: &mut Window,
     cx: &mut Context<ChatView>,
 ) -> AnyElement {
@@ -230,7 +212,7 @@ fn card(
     .ui_container()
     .gap(px(crate::theme::space(crate::theme::SpaceStep::Sm, cx)))
     .capture_key_down(
-        cx.listener(move |this, event: &gpui_kit::KeyDownEvent, window, cx| {
+        cx.listener(move |this, event: &gpui::KeyDownEvent, window, cx| {
             use crate::kagan::search::CardAction;
             match CardAction::from_key(event.keystroke.key.as_str()) {
                 Some(CardAction::Step(delta)) => this.project_step(delta, cx),
@@ -250,7 +232,7 @@ fn card(
 
 fn rows(
     picker: &project_picker::ProjectPicker,
-    weak: &gpui_kit::WeakEntity<ChatView>,
+    weak: &gpui::WeakEntity<ChatView>,
     cx: &mut Context<ChatView>,
 ) -> AnyElement {
     let cursor = picker.card.search.cursor;
@@ -316,8 +298,8 @@ impl ChatView {
         }
         self.popover = None;
         let picker = project_picker::ProjectPicker::new(projects, current, window, cx, {
-            move |this: &mut Self, event: &gpui_kit::component::input::InputEvent, window, cx| {
-                use gpui_kit::component::input::InputEvent as E;
+            move |this: &mut Self, event: &kg_kit::component::input::InputEvent, window, cx| {
+                use kg_kit::component::input::InputEvent as E;
                 match event {
                     E::Change => this.project_search(cx),
                     E::PressEnter { .. } => this.project_pick(window, cx),

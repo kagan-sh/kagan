@@ -1,11 +1,11 @@
-use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::menu::{DropdownMenu as _, PopupMenu};
-use gpui_kit::component::{h_flex, v_flex};
-use gpui_kit::{
+use gpui::{
     AnyElement, Context, ElementId, Focusable as _, FontWeight, InteractiveElement as _,
     IntoElement, ParentElement as _, SharedString, Styled as _, Window, div, px,
 };
 use kg_domain::{Link, Project};
+use kg_kit::component::ActiveTheme as _;
+use kg_kit::component::menu::{DropdownMenu as _, PopupMenu};
+use kg_kit::component::{h_flex, v_flex};
 
 use super::Page;
 use super::list::Pick;
@@ -98,7 +98,7 @@ fn summary(
         .into_any_element()
 }
 
-fn threads(cx: &gpui_kit::App) -> Vec<kg_domain::Thread> {
+fn threads(cx: &gpui::App) -> Vec<kg_domain::Thread> {
     kg_core::Workspace::global(cx).read(cx).sidebar(cx).threads
 }
 
@@ -296,9 +296,8 @@ pub(super) fn door(
     let keyed = run.clone();
     div()
         .on_key_down(
-            cx.listener(move |this, event: &gpui_kit::KeyDownEvent, window, cx| {
-                let stroke = &event.keystroke;
-                if stroke.modifiers.modified() || (stroke.key != "enter" && stroke.key != "space") {
+            cx.listener(move |this, event: &gpui::KeyDownEvent, window, cx| {
+                if !crate::design::activation_key(&event.keystroke) {
                     return;
                 }
                 window.prevent_default();
@@ -334,7 +333,7 @@ fn prompt(open: &Open, window: &Window, cx: &mut Context<Page>) -> AnyElement {
     let text = div()
         .id("automation-text")
         .ui_observe_as(Facts {
-            role: gpui_kit::Role::TextInput,
+            role: gpui::Role::TextInput,
             focus: Some(state.focus_handle(cx)),
             value: Some(SharedString::from(state.read(cx).value().to_string())),
             ..Facts::button("The text it sends")

@@ -1,7 +1,7 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use gpui_kit::TestAppContext;
+use gpui::TestAppContext;
 use kg_core::Workspace;
 use kg_domain::{ConfigOp, DiagnosticsOp, Op, OpError, OpResult, PluginId, PluginOp, ThreadId};
 use serde_json::{Value, json};
@@ -14,17 +14,15 @@ use keyring_core::CredentialStore;
 const SECRET: &str = "lin_api_7f3c9d1e";
 
 const READS_SECRET: &str = r#"
-import { View } from "gpui-kit";
 import { next, reply, fail } from "kagan/jobs";
 import { settings, log, toast } from "kagan/host";
 const reversed = (text) => text && [...text].reverse().join("");
-export default class Plugin extends View {
-  init(_props, cx) {
-    cx.spawn(async () => {
+    (async () => {
       for (;;) {
         const job = await next();
         const token = settings().token;
         log("info", `calling Linear with ${token}`);
+        console.log(`console Linear with ${token}`);
         if (job.name === "broken") {
           fail(job.id, `401 for Bearer ${token}`);
         } else if (job.name === "peek") {
@@ -34,14 +32,8 @@ export default class Plugin extends View {
           reply(job.id, { text: JSON.stringify([token, reversed(token)]) });
         }
       }
-    });
-  }
-  render() { return "secret"; }
-}
-export class Side extends View {
-  init() { throw new Error(`401 for Bearer ${settings().token}`); }
-  render() { return "side"; }
-}
+    })();
+
 "#;
 
 fn secret_plugin() -> TempDir {
@@ -49,8 +41,6 @@ fn secret_plugin() -> TempDir {
     let path = plugin.path().join(crate::manifest::FILE);
     let mut value: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
     value["settings"]["token"] = json!({ "type": "secret", "title": "Linear API key" });
-    value["ui"]["panels"] =
-        json!([{ "id": "side", "title": "Side", "view": "Side", "placement": "left" }]);
     std::fs::write(&path, value.to_string()).unwrap();
     plugin
 }
@@ -116,7 +106,7 @@ fn holding(dir: &Path, needle: &str, skip: &Path) -> Vec<std::path::PathBuf> {
     found
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_secret_reaches_its_plugin_and_no_one_else(cx: &mut TestAppContext) {
     let plugin = secret_plugin();
     open(cx, &[installed(plugin.path())]);
@@ -134,6 +124,15 @@ fn a_secret_reaches_its_plugin_and_no_one_else(cx: &mut TestAppContext) {
     assert_eq!(token(cx, Some(thread())), json!("set"));
     assert_eq!(plugin_reads(cx), (json!("[secret]"), Some(SECRET.into())));
 
+    let log_file = data_dir(cx).join("plugins").join(ID).join("logs.jsonl");
+    for _ in 0..200 {
+        cx.run_until_parked();
+        let text = std::fs::read_to_string(&log_file).unwrap_or_default();
+        if text.contains("console Linear with [secret]") {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
     let Ok(OpResult::Logs { text, .. }) = run(
         cx,
         Op::Plugin(PluginOp::Logs {
@@ -145,6 +144,7 @@ fn a_secret_reaches_its_plugin_and_no_one_else(cx: &mut TestAppContext) {
         panic!("logs")
     };
     assert!(text.contains("calling Linear with [secret]"), "{text}");
+    assert!(text.contains("console Linear with [secret]"), "{text}");
     let Ok(OpResult::Diagnostics { path }) =
         run(cx, Op::Diagnostics(DiagnosticsOp::Export { path: None }))
     else {
@@ -198,7 +198,7 @@ fn a_secret_reaches_its_plugin_and_no_one_else(cx: &mut TestAppContext) {
     assert!(error.contains("not a secret"), "{error}");
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_secret_is_read_again_on_enable_and_goes_with_its_plugin(cx: &mut TestAppContext) {
     let plugin = secret_plugin();
     open(cx, &[installed(plugin.path())]);
@@ -235,11 +235,7 @@ fn a_secret_is_read_again_on_enable_and_goes_with_its_plugin(cx: &mut TestAppCon
     assert!(!file.exists());
 }
 
-fn plugin_text(cx: &mut TestAppContext, op: PluginOp) -> String {
-    serde_json::to_string(&run(cx, Op::Plugin(op)).unwrap()).unwrap()
-}
-
-#[gpui_kit::test]
+#[gpui::test]
 fn an_error_holding_a_secret_shows_it_hidden_to_every_caller(cx: &mut TestAppContext) {
     let plugin = secret_plugin();
     open(cx, &[installed(plugin.path())]);
@@ -250,39 +246,6 @@ fn an_error_holding_a_secret_shows_it_hidden_to_every_caller(cx: &mut TestAppCon
     };
     assert!(is_error);
     assert_eq!(text, "401 for Bearer [secret]");
-
-    let window = cx.add_window(|_, _| gpui_kit::EmptyView);
-    let handle = cx.update(|cx| {
-        window
-            .update(cx, |_, window, _cx| window.window_handle())
-            .unwrap()
-    });
-    let task = cx.update(|cx| {
-        crate::PluginHost::global(cx).update(cx, |host, cx| {
-            host.mount_named_view(&PluginId(ID.into()), "Side", handle, cx)
-        })
-    });
-    let mounted = cx.foreground_executor().block_test(task);
-    let Err(crate::MountError::Failed(error)) = mounted else {
-        panic!("{mounted:?}")
-    };
-    assert!(error.contains("401 for Bearer [secret]"), "{error}");
-    cx.run_until_parked();
-
-    let listed = plugin_text(cx, PluginOp::List);
-    assert!(listed.contains("401 for Bearer [secret]"), "{listed}");
-    let logs = plugin_text(
-        cx,
-        PluginOp::Logs {
-            id: PluginId(ID.into()),
-            follow: false,
-            after: None,
-        },
-    );
-    assert!(logs.contains("401 for Bearer [secret]"), "{logs}");
-    for shown in [error, listed, logs] {
-        assert!(!shown.contains(SECRET), "{shown}");
-    }
 }
 
 fn use_mock_keychain(cx: &mut TestAppContext) -> Arc<CredentialStore> {
@@ -321,7 +284,7 @@ fn remove(cx: &mut TestAppContext) -> OpResult {
     cx.foreground_executor().block_test(removing).unwrap()
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_keychain_secret_goes_with_its_plugin_even_when_its_folder_is_gone(cx: &mut TestAppContext) {
     let plugin = secret_plugin();
     open(cx, &[installed(plugin.path())]);
@@ -339,6 +302,15 @@ fn a_keychain_secret_goes_with_its_plugin_even_when_its_folder_is_gone(cx: &mut 
     disable_and_enable(cx);
     assert_eq!(plugin_reads(cx).1.as_deref(), Some(SECRET));
 
+    // A loaded plugin holds its grant folder open; Windows refuses removal until it is unloaded.
+    #[cfg(windows)]
+    run(
+        cx,
+        Op::Plugin(PluginOp::Disable {
+            id: PluginId(ID.into()),
+        }),
+    )
+    .unwrap();
     std::fs::remove_dir_all(plugin.path()).unwrap();
     assert_eq!(remove(cx), OpResult::Done);
     assert!(matches!(
@@ -347,7 +319,7 @@ fn a_keychain_secret_goes_with_its_plugin_even_when_its_folder_is_gone(cx: &mut 
     ));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn an_update_that_drops_a_secret_forgets_it(cx: &mut TestAppContext) {
     let plugin = secret_plugin();
     open(cx, &[installed(plugin.path())]);
@@ -365,7 +337,7 @@ fn an_update_that_drops_a_secret_forgets_it(cx: &mut TestAppContext) {
     ));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_keychain_that_refuses_does_not_block_a_removal(cx: &mut TestAppContext) {
     let plugin = secret_plugin();
     open(cx, &[installed(plugin.path())]);
@@ -414,6 +386,56 @@ fn a_secret_that_starts_another_is_hidden_whole() {
 }
 
 #[test]
+fn log_hides_url_tokens_while_redact_keeps_non_secret_queries() {
+    let data = tempfile::tempdir().unwrap();
+    let store = Store::new(None, data.path().to_owned());
+    let id = PluginId(ID.into());
+    store.set(&id, "a", "lin_api_secret").unwrap();
+    assert_eq!(
+        store.redact(
+            &id,
+            "https://example.test/search?q=kagan&key=lin_api_secret"
+        ),
+        "https://example.test/search?q=kagan&key=[secret]"
+    );
+    store
+        .log(
+            &id,
+            crate::Level::Info,
+            "open http://127.0.0.1:47321?tkn=abc123 and http://127.0.0.1:47321#tkn=xyz",
+        )
+        .unwrap();
+    let written = std::fs::read_to_string(kg_core::plugin_log_file(data.path(), &id)).unwrap();
+    assert!(!written.contains("abc123"), "{written}");
+    assert!(!written.contains("xyz"), "{written}");
+    assert!(written.contains("?tkn=***"), "{written}");
+    assert!(written.contains("#tkn=***"), "{written}");
+}
+
+#[test]
+fn a_credential_in_a_git_error_is_hidden_and_the_host_stays() {
+    let text = "fatal: unable to access 'https://user:secret@git.example.test/x.git/': 401";
+    let shown = crate::source::redact(text);
+    assert!(!shown.contains("secret"), "{shown}");
+    assert!(!shown.contains("user:"), "{shown}");
+    assert!(shown.contains("***@git.example.test/x.git/"), "{shown}");
+    assert_eq!(crate::source::redact("no link here"), "no link here");
+}
+
+#[test]
+fn url_query_and_fragment_values_are_hidden() {
+    let text = "Web UI at http://127.0.0.1:47321?tkn=abc123, http://127.0.0.1:47321#tkn=secret and https://example.test/a?x=1&token=secret#a=1&top";
+    assert_eq!(
+        crate::source::redact(text),
+        "Web UI at http://127.0.0.1:47321?tkn=***, http://127.0.0.1:47321#tkn=*** and https://example.test/a?x=***&token=***#a=***&top"
+    );
+    assert_eq!(
+        crate::source::redact("https://example.test/a#top"),
+        "https://example.test/a#top"
+    );
+}
+
+#[test]
 fn a_secret_key_fits_the_keychain() {
     let plugin = secret_plugin();
     let path = plugin.path().join(crate::manifest::FILE);
@@ -424,7 +446,7 @@ fn a_secret_key_fits_the_keychain() {
     assert!(error.to_string().contains("at most 64 bytes"), "{error}");
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_toast_holding_a_secret_shows_it_hidden(cx: &mut TestAppContext) {
     let plugin = secret_plugin();
     open(cx, &[installed(plugin.path())]);
@@ -470,7 +492,7 @@ impl keyring_core::api::CredentialStoreApi for Unreachable {
     }
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_keychain_out_of_reach_keeps_the_names_of_the_secrets_it_holds(cx: &mut TestAppContext) {
     let plugin = secret_plugin();
     open(cx, &[installed(plugin.path())]);

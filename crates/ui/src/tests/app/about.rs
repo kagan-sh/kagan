@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use gpui_kit::{AnyWindowHandle, AppContext as _, Role, TestAppContext, px};
+use gpui::{AnyWindowHandle, AppContext as _, Role, TestAppContext, px};
 
 use crate::about::{DOCS, LICENSE, NOTICES_ONLINE, REPO, notices, version};
 use crate::kagan::menus::{About, Close};
@@ -33,7 +33,7 @@ fn the_version_has_the_commit_only_when_the_build_knew_it() {
     assert_eq!(version(None), crate_version);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn about_opens_its_own_window_with_the_name_version_and_footer(cx: &mut TestAppContext) {
     let (_kagan, main, _data) = open(cx);
     let about = open_about(cx, main);
@@ -54,7 +54,7 @@ fn about_opens_its_own_window_with_the_name_version_and_footer(cx: &mut TestAppC
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_footer_fits_inside_the_about_window(cx: &mut TestAppContext) {
     let (_kagan, main, _data) = open(cx);
     let about = open_about(cx, main);
@@ -71,7 +71,7 @@ fn the_footer_fits_inside_the_about_window(cx: &mut TestAppContext) {
 }
 
 // The window takes the height its card paints plus the 24-point pad, so nothing is ever cut.
-#[gpui_kit::test]
+#[gpui::test]
 fn the_window_takes_the_height_its_footer_needs(cx: &mut TestAppContext) {
     let (_kagan, main, _data) = open(cx);
     let about = open_about(cx, main);
@@ -90,7 +90,7 @@ fn the_window_takes_the_height_its_footer_needs(cx: &mut TestAppContext) {
 
 // The type check allows 48 points, and a taller card must grow the window rather than be cut,
 // on both sides: the links row is wider than 360 at that size.
-#[gpui_kit::test]
+#[gpui::test]
 fn the_card_fits_at_the_largest_type_the_theme_allows(cx: &mut TestAppContext) {
     let (_kagan, main, _data) = open(cx);
     cx.update(|cx| {
@@ -155,7 +155,7 @@ fn the_build_can_install_its_own_suggested_plugins() {
     }
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_second_about_focuses_the_open_one(cx: &mut TestAppContext) {
     let (_kagan, main, _data) = open(cx);
     let about = open_about(cx, main);
@@ -169,7 +169,7 @@ fn a_second_about_focuses_the_open_one(cx: &mut TestAppContext) {
 
 // Dropping the first show's task cannot cancel the in-flight open: the driver is detached, so
 // the second waiter still resolves and About is never wedged in `Opening`.
-#[gpui_kit::test]
+#[gpui::test]
 fn dropping_the_first_about_show_does_not_wedge_about(cx: &mut TestAppContext) {
     let (_kagan, main, _data) = open(cx);
     let first = cx.update(crate::about::show);
@@ -183,7 +183,7 @@ fn dropping_the_first_about_show_does_not_wedge_about(cx: &mut TestAppContext) {
     assert!(cx.update(|cx| crate::about::shown(cx)).is_some());
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn copy_diagnostics_copies_the_build_and_says_copied_for_a_moment(cx: &mut TestAppContext) {
     let (_kagan, main, _data) = open(cx);
     let about = open_about(cx, main);
@@ -204,7 +204,7 @@ fn copy_diagnostics_copies_the_build_and_says_copied_for_a_moment(cx: &mut TestA
     assert_eq!(label(cx, about, "about-copy"), "Copy diagnostics");
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn escape_closes_about_and_leaves_the_main_window(cx: &mut TestAppContext) {
     let (_kagan, main, _data) = open(cx);
     let about = open_about(cx, main);
@@ -215,7 +215,7 @@ fn escape_closes_about_and_leaves_the_main_window(cx: &mut TestAppContext) {
     assert_eq!(open_windows(cx), [main]);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn close_closes_about_and_leaves_the_main_window(cx: &mut TestAppContext) {
     let (_kagan, main, _data) = open(cx);
     let about = open_about(cx, main);
@@ -227,7 +227,7 @@ fn close_closes_about_and_leaves_the_main_window(cx: &mut TestAppContext) {
     assert_eq!(open_windows(cx), [main]);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_click_outside_closes_about(cx: &mut TestAppContext) {
     let (_kagan, main, _data) = open(cx);
     let about = open_about(cx, main);
@@ -242,7 +242,7 @@ fn a_click_outside_closes_about(cx: &mut TestAppContext) {
     assert_eq!(open_windows(cx), [main]);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn each_link_opens_its_target(cx: &mut TestAppContext) {
     let (_kagan, main, _data) = open(cx);
     let about = open_about(cx, main);
@@ -279,7 +279,7 @@ fn acknowledgements_open_the_bundled_notices() {
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn tab_reaches_copy_diagnostics_and_each_link_and_enter_uses_it(cx: &mut TestAppContext) {
     let (_kagan, main, _data) = open(cx);
     let about = open_about(cx, main);
@@ -299,7 +299,7 @@ fn tab_reaches_copy_diagnostics_and_each_link_and_enter_uses_it(cx: &mut TestApp
     }
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_start_failure_shows_its_message_with_quit(cx: &mut TestAppContext) {
     let message =
         "/data/kagan.sqlite3 was made by a pre-release build of kagan and cannot be opened.";

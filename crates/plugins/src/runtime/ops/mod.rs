@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use gpui_kit::{AsyncApp, Entity};
+use gpui::{AsyncApp, Entity};
 use kg_core::{Requester, Workspace};
 use kg_domain::{
     Op, OpError, OpResult, Plugin, PluginId, PluginOp, PreferenceOp, ProjectId, ProjectOp, Slot,
@@ -48,16 +48,7 @@ pub(crate) async fn run(
         PluginOp::Check { path } => check(host, path, cx).await,
         PluginOp::Share { path } => share(host, path, cx).await,
         PluginOp::Types { path } => types(host, path, cx).await,
-        PluginOp::List => Ok(OpResult::Plugins(host.read_with(cx, |host, _| {
-            host.records
-                .values()
-                .map(|record| Plugin {
-                    error: host.failure(&record.id),
-                    source: crate::index::shown(&record.source),
-                    ..record.clone()
-                })
-                .collect()
-        }))),
+        PluginOp::List => Ok(OpResult::Plugins(host.read_with(cx, |host, _| list(host)))),
         PluginOp::Remove { id, thread_id } => remove(host, id, thread_id, requester, cx).await,
         PluginOp::Reload { id, thread_id } => {
             reload_enabled(host, id, thread_id, requester, cx).await
@@ -131,6 +122,27 @@ pub(crate) async fn run(
     }
 }
 
+fn list(host: &PluginHost) -> Vec<Plugin> {
+    let tool_notes = host.tool_notes();
+    host.records
+        .values()
+        .map(|record| {
+            let outdated = host.outdated.contains_key(&record.id);
+            Plugin {
+                error: host
+                    .outdated
+                    .get(&record.id)
+                    .cloned()
+                    .or_else(|| host.failure(&record.id)),
+                note: host.row_note(&record.id, &tool_notes),
+                state: outdated.then(|| "outdated".to_owned()),
+                source: crate::index::shown(&record.source),
+                ..record.clone()
+            }
+        })
+        .collect()
+}
+
 // A plugin fills a slot only when a person picks it: a request from a terminal or an agent asks.
 async fn use_slot(
     slot: Slot,
@@ -159,7 +171,7 @@ async fn use_slot(
                 requester,
                 question,
                 None,
-                options("Approve", false),
+                options("Approve", kg_core::ConfirmRole::Primary),
                 cx,
             )
             .await?;
@@ -283,6 +295,7 @@ async fn start(
         });
     }
     if started.is_ok() {
+        host.update(cx, |host, _| host.clear_runtime_failure(&record.id));
         crate::host::load_status(host, &record.id, cx).await;
     }
     started

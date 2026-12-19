@@ -1,18 +1,49 @@
-use gpui_kit::{AsyncApp, Context, WeakEntity};
-use kg_domain::{EventKind, ThreadId};
+use std::time::Duration;
+
+use gpui::{AsyncApp, Context, WeakEntity};
+use kg_domain::{EventKind, ThreadId, TurnOutcome};
 use kg_terminal::Finished;
 
 use crate::workspace::Request;
 use crate::{Workspace, WorkspaceEvent};
 
+use super::EXIT_RECHECK;
+use super::Run;
+use super::Shown;
 use super::turn::{Spin, ended_turn, follow, screen_hash, waiting};
-use super::{Shown, TICK};
+
+const STREAM_TICK: Duration = Duration::from_millis(33);
+const DEADLINE_SLACK: Duration = Duration::from_millis(1);
+
+pub(crate) struct Watch {
+    pub(crate) tx: async_channel::Sender<()>,
+    pub(crate) rx: async_channel::Receiver<()>,
+    #[cfg(any(test, feature = "test"))]
+    pub(crate) ticks: usize,
+}
+
+impl Watch {
+    pub(crate) fn new() -> Self {
+        let (tx, rx) = async_channel::bounded(1);
+        Self {
+            tx,
+            rx,
+            #[cfg(any(test, feature = "test"))]
+            ticks: 0,
+        }
+    }
+
+    pub(crate) fn wake(&self) {
+        let _ = self.tx.try_send(());
+    }
+}
 
 pub(super) async fn persist(
     this: &WeakEntity<Workspace>,
     keep: Vec<(ThreadId, u64, Finished)>,
     cx: &mut AsyncApp,
-) {
+) -> bool {
+    let mut failed = false;
     for (id, seq, finished) in keep {
         crate::workspace::hold(this, crate::workspace::Hold::Screen, cx).await;
         let snapshot = cx
@@ -20,6 +51,7 @@ pub(super) async fn persist(
             .spawn(async move { finished.snapshot() })
             .await;
         let Ok(database) = this.update(cx, |workspace, _| workspace.database.clone()) else {
+            failed = true;
             break;
         };
         let loss = crate::end::Loss::from_kept(snapshot.screen_kept, snapshot.history_dropped);
@@ -38,14 +70,22 @@ pub(super) async fn persist(
                 let _ = this.update(cx, |workspace, cx| {
                     remember(workspace, &id, seq, loss, cx);
                     mark_saved(workspace, &id, seq);
+                    workspace.touch();
                 });
             }
             Ok(false) => {
-                let _ = this.update(cx, |workspace, _| mark_saved(workspace, &id, seq));
+                let _ = this.update(cx, |workspace, _| {
+                    mark_saved(workspace, &id, seq);
+                    workspace.touch();
+                });
             }
-            Err(error) => eprintln!("kg: could not keep the screen: {error}"),
+            Err(error) => {
+                failed = true;
+                crate::log::error(format_args!("could not keep the screen: {error}"));
+            }
         }
     }
+    failed
 }
 
 fn mark_saved(workspace: &mut Workspace, id: &ThreadId, seq: u64) {
@@ -72,109 +112,221 @@ pub(crate) fn remember(
     run.loss = loss;
     cx.emit(WorkspaceEvent::Changed);
 }
-fn watch(cx: &mut Context<Workspace>) {
-    cx.spawn(async move |this, cx| {
-        loop {
-            cx.background_executor().timer(TICK).await;
-            let Ok((ended, waited, started, keep, idle)) = this.update(cx, |workspace, cx| {
-                let mut ended = Vec::new();
-                let mut waited = Vec::new();
-                let mut started = Vec::new();
-                let mut keep = Vec::new();
-                let mut following = false;
-                let now = cx.background_executor().now();
-                for (id, run) in &workspace.runs {
-                    let Some(shown) = &run.shown else {
-                        continue;
-                    };
-                    let terminal = match shown {
-                        Shown::Running(terminal) => terminal,
-                        Shown::Ended(finished) => {
-                            let (changed, follows) = finished.poll();
-                            if changed {
-                                cx.emit(WorkspaceEvent::Screen(id.clone(), None));
-                            }
-                            following |= follows;
-                            // `settled` is set only after the reader is joined and the last hold released.
-                            if finished.settled()
-                                && let Some(seq) = run.unsaved()
-                            {
-                                following = true;
-                                keep.push((id.clone(), seq, finished.clone()));
-                            }
-                            continue;
-                        }
-                    };
-                    following = true;
-                    let changed = terminal.view().take_changed();
+type EndedRun = (ThreadId, kg_terminal::Exit);
+type WaitedRun = (ThreadId, Option<(TurnOutcome, Option<String>)>);
+
+#[derive(Default)]
+struct Pass {
+    started: Vec<ThreadId>,
+    waited: Vec<WaitedRun>,
+    keep: Vec<(ThreadId, u64, Finished)>,
+    ended: Vec<EndedRun>,
+    following: bool,
+    emitted: bool,
+    next: Option<std::time::Instant>,
+}
+
+impl Pass {
+    fn wake_at(&mut self, at: std::time::Instant) {
+        self.next = Some(self.next.map_or(at, |current| current.min(at)));
+    }
+
+    fn run(
+        &mut self,
+        workspace: &Workspace,
+        id: &ThreadId,
+        run: &Run,
+        now: std::time::Instant,
+        announce: bool,
+        cx: &mut Context<Workspace>,
+    ) {
+        let Some(shown) = &run.shown else {
+            return;
+        };
+        let terminal = match shown {
+            Shown::Running(terminal) => terminal,
+            Shown::Ended(finished) => {
+                let follows = if announce {
+                    let (changed, follows) = finished.poll();
                     if changed {
                         cx.emit(WorkspaceEvent::Screen(id.clone(), None));
+                        self.emitted = true;
                     }
-                    if let Some(thread) = workspace.threads.get(id) {
-                        match follow(
-                            thread,
-                            terminal.title().as_deref(),
-                            changed,
-                            || screen_hash(&terminal.view().grid()),
-                            now,
-                            cx,
-                        ) {
-                            Some(Spin::Opened) => {
-                                cx.emit(WorkspaceEvent::Changed);
-                                started.push(id.clone());
-                            }
-                            Some(Spin::Resumed) => cx.emit(WorkspaceEvent::Changed),
-                            Some(Spin::Closed) => {
-                                waited.push((id.clone(), ended_turn(workspace, id)));
-                            }
-                            None => {}
-                        }
-                    }
-                    if let Some(exit) = terminal.exit()
-                        && !run.exiting
-                    {
-                        ended.push((id.clone(), exit));
-                    }
+                    follows
+                } else {
+                    !finished.settled()
+                };
+                self.following |= follows;
+                // `settled` is set only after the reader is joined and the last hold released.
+                if finished.settled()
+                    && let Some(seq) = run.unsaved()
+                {
+                    self.following = true;
+                    self.keep.push((id.clone(), seq, finished.clone()));
                 }
-                for (id, _) in &ended {
-                    workspace.run_mut(id).exiting = true;
+                return;
+            }
+        };
+        self.following = true;
+        let changed = if announce {
+            let changed = terminal.view().take_changed();
+            if changed {
+                cx.emit(WorkspaceEvent::Screen(id.clone(), None));
+                self.emitted = true;
+            }
+            changed
+        } else {
+            false
+        };
+        if let Some(thread) = workspace.threads.get(id) {
+            match follow(
+                thread,
+                terminal.title().as_deref(),
+                changed,
+                || screen_hash(&terminal.view().grid()),
+                now,
+                cx,
+            ) {
+                Some(Spin::Opened) => {
+                    cx.emit(WorkspaceEvent::Changed);
+                    self.started.push(id.clone());
                 }
-                following |= crate::thread::extra::poll(workspace, cx);
-                workspace.watching = following;
-                (ended, waited, started, keep, !workspace.watching)
+                Some(Spin::Resumed) => cx.emit(WorkspaceEvent::Changed),
+                Some(Spin::Closed) => {
+                    self.waited.push((id.clone(), ended_turn(workspace, id)));
+                }
+                None => {}
+            }
+            if let Some(at) = thread.read(cx).turn.deadline() {
+                self.wake_at(at);
+            }
+        }
+        if !run.exiting {
+            if let Some(exit) = terminal.exit() {
+                self.ended.push((id.clone(), exit));
+            } else if terminal.exited() {
+                self.wake_at(now + EXIT_RECHECK);
+            }
+        }
+    }
+}
+
+fn watch_pass(
+    workspace: &mut Workspace,
+    last_screen: &mut Option<std::time::Instant>,
+    cx: &mut Context<Workspace>,
+) -> (Pass, Option<std::time::Instant>) {
+    #[cfg(any(test, feature = "test"))]
+    {
+        workspace.watch.ticks += 1;
+    }
+    let now = cx.background_executor().now();
+    let announce = last_screen.is_none_or(|at| now.saturating_duration_since(at) >= STREAM_TICK);
+    let mut pass = Pass::default();
+    for (id, run) in &workspace.runs {
+        pass.run(workspace, id, run, now, announce, cx);
+    }
+    for (id, _) in &pass.ended {
+        workspace.run_mut(id).exiting = true;
+    }
+    let (extra, extra_changed, recheck) = crate::thread::extra::poll(workspace, cx, announce, now);
+    pass.following |= extra;
+    pass.emitted |= extra_changed;
+    if let Some(at) = recheck {
+        pass.wake_at(at);
+    }
+    let hold = if pass.emitted {
+        *last_screen = Some(now);
+        None
+    } else if !announce {
+        last_screen.map(|at| at + STREAM_TICK)
+    } else {
+        None
+    };
+    workspace.watching = pass.following;
+    (pass, hold)
+}
+
+async fn settle(this: &WeakEntity<Workspace>, pass: Pass, cx: &mut AsyncApp) -> bool {
+    let Pass {
+        started,
+        waited,
+        keep,
+        ended,
+        ..
+    } = pass;
+    for id in started {
+        if let Err(error) = Workspace::events(this, id, vec![EventKind::TurnStarted], cx).await {
+            crate::log::error(format_args!(
+                "could not record that a turn started: {error}"
+            ));
+        }
+    }
+    for (id, turn) in waited {
+        if let Err(error) = waiting(this, id, turn, cx).await {
+            crate::log::error(format_args!(
+                "could not record that a thread is waiting: {error}"
+            ));
+        }
+    }
+    let failed = persist(this, keep, cx).await;
+    for (thread_id, exit) in ended {
+        let submitted = this.update(cx, |workspace, _| {
+            workspace.submit(Request::Exited { thread_id, exit })
+        });
+        if let Ok(submitted) = submitted
+            && let Err(error) = submitted.await
+        {
+            crate::log::error(format_args!(
+                "could not record how a program ended: {error}"
+            ));
+        }
+    }
+    failed
+}
+
+fn watch(wake: async_channel::Receiver<()>, cx: &mut Context<Workspace>) {
+    cx.spawn(async move |this, cx| {
+        let mut last_screen: Option<std::time::Instant> = None;
+        loop {
+            let Ok((pass, hold_until, idle)) = this.update(cx, |workspace, cx| {
+                let (pass, hold) = watch_pass(workspace, &mut last_screen, cx);
+                let idle = !workspace.watching;
+                (pass, hold, idle)
             }) else {
                 break;
             };
-            for id in started {
-                if let Err(error) =
-                    Workspace::events(&this, id, vec![EventKind::TurnStarted], cx).await
-                {
-                    eprintln!("kg: could not record that a turn started: {error}");
-                }
-            }
-            for (id, turn) in waited {
-                if let Err(error) = waiting(&this, id, turn, cx).await {
-                    eprintln!("kg: could not record that a thread is waiting: {error}");
-                }
-            }
-            persist(&this, keep, cx).await;
-            for (thread_id, exit) in ended {
-                let submitted = this.update(cx, |workspace, _| {
-                    workspace.submit(Request::Exited { thread_id, exit })
-                });
-                if let Ok(submitted) = submitted
-                    && let Err(error) = submitted.await
-                {
-                    eprintln!("kg: could not record how a program ended: {error}");
-                }
-            }
+            let worked = !pass.started.is_empty()
+                || !pass.waited.is_empty()
+                || !pass.keep.is_empty()
+                || !pass.ended.is_empty();
+            let deadline = pass.next;
+            let retry = settle(&this, pass, cx).await;
             if idle {
+                break;
+            }
+            if worked && !retry {
+                continue;
+            }
+            let retry_at = retry.then(|| cx.background_executor().now() + STREAM_TICK);
+            let wait_at = [deadline, hold_until, retry_at].into_iter().flatten().min();
+            if let Some(at) = wait_at {
+                let now = cx.background_executor().now();
+                let delay = at.saturating_duration_since(now) + DEADLINE_SLACK;
+                if !delay.is_zero() {
+                    let timer = cx.background_executor().timer(delay);
+                    let receive = wake.recv();
+                    futures::pin_mut!(timer, receive);
+                    let _ = futures::future::select(receive, timer).await;
+                }
+            } else if wake.recv().await.is_err() {
                 break;
             }
         }
     })
     .detach();
 }
+
 pub(super) fn keep_screen(workspace: &mut Workspace, id: &ThreadId, cx: &mut Context<Workspace>) {
     let run = workspace.run_mut(id);
     if let Some(Shown::Running(terminal)) = run.shown.take() {
@@ -185,8 +337,11 @@ pub(super) fn keep_screen(workspace: &mut Workspace, id: &ThreadId, cx: &mut Con
 }
 
 pub(crate) fn follow_terminals(workspace: &mut Workspace, cx: &mut Context<Workspace>) {
-    if !workspace.watching {
+    if workspace.watching {
+        workspace.watch.wake();
+    } else {
         workspace.watching = true;
-        watch(cx);
+        let wake = workspace.watch.rx.clone();
+        watch(wake, cx);
     }
 }

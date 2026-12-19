@@ -56,6 +56,36 @@ fn call(
     )
 }
 
+fn completed_tool(seq: u64, output: &str) -> Event {
+    event(
+        seq,
+        EventKind::Tool(ToolCall {
+            id: "t1".into(),
+            name: None,
+            kind: None,
+            title: None,
+            status: Some(ToolStatus::Completed),
+            input: None,
+            output: Some(output.into()),
+            diff: Vec::new(),
+            locations: Vec::new(),
+            approval: None,
+        }),
+    )
+}
+
+fn failed_tool_turn(transcript: &mut Transcript) {
+    transcript.absorb(&event(1, EventKind::TurnStarted));
+    transcript.absorb(&call(2, "t1", ToolKind::Execute, ToolStatus::Failed, None));
+    transcript.absorb(&event(
+        3,
+        EventKind::TurnEnded {
+            outcome: TurnOutcome::Failed,
+            error: None,
+        },
+    ));
+}
+
 #[test]
 fn three_finished_reads_fold_into_one_bundle_and_an_edit_does_not() {
     let mut transcript = Transcript::default();
@@ -259,21 +289,7 @@ fn a_diff_is_counted_once_as_it_arrives() {
         panic!("the edit");
     };
     assert_eq!(tool.counts, (1, 1));
-    transcript.absorb(&event(
-        2,
-        EventKind::Tool(ToolCall {
-            id: "t1".into(),
-            name: None,
-            kind: None,
-            title: None,
-            status: Some(ToolStatus::Completed),
-            input: None,
-            output: Some("done".into()),
-            diff: Vec::new(),
-            locations: Vec::new(),
-            approval: None,
-        }),
-    ));
+    transcript.absorb(&completed_tool(2, "done"));
     let RowKind::Work(tool) = &transcript.rows[0].kind else {
         panic!("the edit");
     };
@@ -284,21 +300,7 @@ fn a_diff_is_counted_once_as_it_arrives() {
 fn a_read_row_counts_the_output_it_received() {
     let mut transcript = Transcript::default();
     transcript.absorb(&call(1, "t1", ToolKind::Read, ToolStatus::InProgress, None));
-    transcript.absorb(&event(
-        2,
-        EventKind::Tool(ToolCall {
-            id: "t1".into(),
-            name: None,
-            kind: None,
-            title: None,
-            status: Some(ToolStatus::Completed),
-            input: None,
-            output: Some("```console\none\ntwo\nthree\n```".into()),
-            diff: Vec::new(),
-            locations: Vec::new(),
-            approval: None,
-        }),
-    ));
+    transcript.absorb(&completed_tool(2, "```console\none\ntwo\nthree\n```"));
     let RowKind::Work(tool) = &transcript.rows[0].kind else {
         panic!("the read");
     };
@@ -319,21 +321,7 @@ fn a_commands_output_leaves_the_line_count_unset() {
         ToolStatus::InProgress,
         None,
     ));
-    transcript.absorb(&event(
-        2,
-        EventKind::Tool(ToolCall {
-            id: "t1".into(),
-            name: None,
-            kind: None,
-            title: None,
-            status: Some(ToolStatus::Completed),
-            input: None,
-            output: Some("one\ntwo\nthree".into()),
-            diff: Vec::new(),
-            locations: Vec::new(),
-            approval: None,
-        }),
-    ));
+    transcript.absorb(&completed_tool(2, "one\ntwo\nthree"));
     let RowKind::Work(tool) = &transcript.rows[0].kind else {
         panic!("the command");
     };
@@ -412,21 +400,7 @@ fn a_diff_body_keeps_the_lines_it_shows_and_says_when_more_wait() {
             approval: None,
         }),
     ));
-    transcript.absorb(&event(
-        2,
-        EventKind::Tool(ToolCall {
-            id: "t1".into(),
-            name: None,
-            kind: None,
-            title: None,
-            status: Some(ToolStatus::Completed),
-            input: None,
-            output: Some("done".into()),
-            diff: Vec::new(),
-            locations: Vec::new(),
-            approval: None,
-        }),
-    ));
+    transcript.absorb(&completed_tool(2, "done"));
     let RowKind::Work(tool) = &transcript.rows[0].kind else {
         panic!("the edit");
     };
@@ -493,15 +467,7 @@ fn a_short_diff_body_says_it_is_whole() {
 #[test]
 fn a_failure_that_ends_the_turn_stays_open() {
     let mut transcript = Transcript::default();
-    transcript.absorb(&event(1, EventKind::TurnStarted));
-    transcript.absorb(&call(2, "t1", ToolKind::Execute, ToolStatus::Failed, None));
-    transcript.absorb(&event(
-        3,
-        EventKind::TurnEnded {
-            outcome: TurnOutcome::Failed,
-            error: None,
-        },
-    ));
+    failed_tool_turn(&mut transcript);
     transcript.absorb(&event(
         4,
         EventKind::Notice {
@@ -535,15 +501,7 @@ fn an_answer_is_one_quiet_line_with_the_question_and_the_answer() {
 #[test]
 fn a_failed_turn_stays_open_while_it_is_the_last_row() {
     let mut transcript = Transcript::default();
-    transcript.absorb(&event(1, EventKind::TurnStarted));
-    transcript.absorb(&call(2, "t1", ToolKind::Execute, ToolStatus::Failed, None));
-    transcript.absorb(&event(
-        3,
-        EventKind::TurnEnded {
-            outcome: TurnOutcome::Failed,
-            error: None,
-        },
-    ));
+    failed_tool_turn(&mut transcript);
     transcript.absorb(&event(4, EventKind::TurnStarted));
     assert!(transcript.auto_open(0, false), "the failure stays in view");
     let key = transcript.rows[0].key();
@@ -554,15 +512,7 @@ fn a_failed_turn_stays_open_while_it_is_the_last_row() {
 #[test]
 fn a_new_turn_clears_the_outcome_the_last_one_ended_with() {
     let mut transcript = Transcript::default();
-    transcript.absorb(&event(1, EventKind::TurnStarted));
-    transcript.absorb(&call(2, "t1", ToolKind::Execute, ToolStatus::Failed, None));
-    transcript.absorb(&event(
-        3,
-        EventKind::TurnEnded {
-            outcome: TurnOutcome::Failed,
-            error: None,
-        },
-    ));
+    failed_tool_turn(&mut transcript);
     assert_eq!(transcript.last_outcome, Some(TurnOutcome::Failed));
     transcript.absorb(&event(4, EventKind::TurnStarted));
     assert_eq!(transcript.last_outcome, None, "the new turn starts clean");
@@ -768,8 +718,12 @@ fn a_running_step_in_a_closed_group_still_counts() {
     transcript.absorb(&tool(2, ToolKind::Execute, ToolStatus::InProgress));
     transcript.absorb(&said(3, Role::Agent, "one moment"));
     assert!(
-        transcript.ticking(),
+        transcript.ticking(true),
         "the step is still running, though a message closed its group"
+    );
+    assert!(
+        !transcript.ticking(false),
+        "a thread that is not busy has no running step to count"
     );
 }
 
@@ -840,6 +794,7 @@ fn interleaved(seqs: impl Iterator<Item = u64>) -> Vec<Event> {
                     role: Role::Agent,
                     text: (*text).into(),
                     message_id: Some((*id).into()),
+                    origin: None,
                     attachments: Vec::new(),
                 }
             };
@@ -919,6 +874,7 @@ fn a_message_and_a_thought_never_join_under_one_id() {
             role: Role::Agent,
             text: "the answer".into(),
             message_id: Some("msg_one".into()),
+            origin: None,
             attachments: Vec::new(),
         };
         let chunks = if thought_first {
@@ -1218,15 +1174,7 @@ fn a_new_turn_starts_collapsed() {
 #[test]
 fn a_person_collapsing_an_open_row_keeps_it_closed() {
     let mut transcript = Transcript::default();
-    transcript.absorb(&event(1, EventKind::TurnStarted));
-    transcript.absorb(&call(2, "t1", ToolKind::Execute, ToolStatus::Failed, None));
-    transcript.absorb(&event(
-        3,
-        EventKind::TurnEnded {
-            outcome: TurnOutcome::Failed,
-            error: None,
-        },
-    ));
+    failed_tool_turn(&mut transcript);
     assert!(transcript.is_open(0, false));
     let key = transcript.rows[0].key();
     assert_eq!(transcript.toggle(key, false), Some(0));
@@ -1357,6 +1305,7 @@ fn said(seq: u64, role: Role, text: &str) -> Event {
             role,
             text: text.into(),
             message_id: None,
+            origin: None,
             attachments: Vec::new(),
         },
     )
@@ -1379,6 +1328,7 @@ fn said_as(seq: u64, id: &str, text: &str) -> Event {
             role: Role::Agent,
             text: text.into(),
             message_id: Some(id.into()),
+            origin: None,
             attachments: Vec::new(),
         },
     )
@@ -1666,11 +1616,15 @@ fn a_mark_with_no_words_is_named_by_its_attachment() {
         size: 33,
     };
     assert_eq!(
-        messages::first_line("\n", &[file("trace.log")]).as_ref(),
+        messages::first_line("\n", &[Staged::new(file("trace.log"))]).as_ref(),
         "trace.log"
     );
     assert_eq!(
-        messages::first_line("", &[file("a.log"), file("b.log")]).as_ref(),
+        messages::first_line(
+            "",
+            &[Staged::new(file("a.log")), Staged::new(file("b.log"))]
+        )
+        .as_ref(),
         "2 files"
     );
 }
@@ -1799,6 +1753,100 @@ fn live_settling_keeps_only_the_newest_rows() {
     );
     assert!(transcript.settling(2, now));
     assert!(transcript.settling(last, now));
+}
+
+#[test]
+fn a_diff_counts_added_and_deleted_lines_with_myers() {
+    let change = |old: Option<&str>, new: &str| ToolDiff {
+        path: "a.ts".into(),
+        old: old.map(str::to_owned),
+        new: new.into(),
+    };
+    let (empty_counts, empty_body) = diff::of(&[]);
+    assert_eq!(empty_counts, (0, 0));
+    assert!(empty_body.is_none());
+    let ((added, deleted), body) = diff::of(&[change(None, "a\nb\n")]);
+    assert_eq!((added, deleted), (2, 0));
+    assert!(
+        body.expect("body").files[0]
+            .lines
+            .iter()
+            .any(|line| line == "+a"),
+        "added lines are shown"
+    );
+    let ((added, deleted), _) = diff::of(&[change(Some("a\nb\nc"), "a\nx\nc")]);
+    assert_eq!((added, deleted), (1, 1));
+    let ((added, deleted), _) = diff::of(&[change(Some("a\r\nb"), "a\r\nc\r\n")]);
+    assert_eq!((added, deleted), (1, 1));
+    let ((added, deleted), _) = diff::of(&[change(Some("a\nb\nc\nd\ne\n"), "a\nc\nd\nx\ne\n")]);
+    assert_eq!((added, deleted), (1, 1));
+}
+
+#[test]
+fn sparse_edits_above_the_myers_cap_keep_their_counts_and_hunks() {
+    use std::fmt::Write as _;
+    let mut old = String::new();
+    let mut new = String::new();
+    for line in 1..=5000 {
+        writeln!(old, "line {line}").unwrap();
+        if line % 8 == 0 {
+            writeln!(new, "changed {line}").unwrap();
+        } else {
+            writeln!(new, "line {line}").unwrap();
+        }
+    }
+    let ((added, deleted), body) = diff::of(&[ToolDiff {
+        path: "sparse.ts".into(),
+        old: Some(old),
+        new,
+    }]);
+    assert_eq!((added, deleted), (625, 625));
+    let lines = &body.expect("body").files[0].lines;
+    assert!(lines.iter().any(|line| line == "-line 8"), "{lines:?}");
+    assert!(lines.iter().any(|line| line == "+changed 8"), "{lines:?}");
+    assert!(
+        !lines.iter().any(|line| line == "-line 1"),
+        "unchanged lines must not be deleted: {lines:?}"
+    );
+}
+
+#[test]
+fn a_huge_diff_falls_back_without_allocating_a_quadratic_trace() {
+    let old = "a\n".repeat(120_000);
+    let new = "b\n".repeat(120_000);
+    let ((added, deleted), body) = diff::of(&[ToolDiff {
+        path: "big.ts".into(),
+        old: Some(old),
+        new,
+    }]);
+    assert_eq!((added, deleted), (120_000, 120_000));
+    let body = body.expect("body");
+    assert_eq!(body.files[0].lines.len(), 120);
+    assert!(body.more);
+}
+
+#[test]
+fn a_diff_body_keeps_hunks_apart_with_context() {
+    use std::fmt::Write as _;
+    let mut old = String::new();
+    for line in 1..=20 {
+        writeln!(old, "line {line}").unwrap();
+    }
+    let new = old
+        .replace("line 2\n", "changed 2\n")
+        .replace("line 19\n", "changed 19\n");
+    let (_, body) = diff::of(&[ToolDiff {
+        path: "a.ts".into(),
+        old: Some(old),
+        new,
+    }]);
+    let body = body.expect("body");
+    let hunks = body.files[0]
+        .lines
+        .iter()
+        .filter(|line| line.starts_with("@@"))
+        .count();
+    assert_eq!(hunks, 2);
 }
 
 #[test]

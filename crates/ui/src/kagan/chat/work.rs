@@ -1,14 +1,14 @@
 use std::path::Path;
 use std::rc::Rc;
 
-use gpui_kit::assets::IconName;
-use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::{Icon, Sizable as _};
-use gpui_kit::{
+use gpui::{
     AnyElement, App, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _,
     SharedString, Styled as _, WeakEntity, Window, div, px,
 };
 use kg_domain::{Role, Timestamp, TurnOutcome, WorkKind};
+use kg_kit::component::ActiveTheme as _;
+use kg_kit::component::{Icon, Sizable as _};
+use kg_kit::icons::IconName;
 
 use crate::design::geometry::chat::LIVE_PREVIEW_INDENT;
 use crate::design::{SpaceStep, space};
@@ -26,8 +26,8 @@ pub(super) use row::{chevron, disclosure};
 
 use row::{Face, Fold, body_indent, face, state_of};
 
-pub(super) fn named(part: &'static str, id: impl std::fmt::Display) -> gpui_kit::ElementId {
-    gpui_kit::ElementId::Name(format!("chat-{part}-{id}").into())
+pub(super) fn named(part: &'static str, id: impl std::fmt::Display) -> gpui::ElementId {
+    gpui::ElementId::Name(format!("chat-{part}-{id}").into())
 }
 
 #[derive(Clone, Copy)]
@@ -52,7 +52,7 @@ pub(super) fn row_element(
     cx: &mut App,
 ) -> AnyElement {
     let now = weak
-        .read_with(cx, ChatView::running)
+        .read_with(cx, ChatView::busy)
         .unwrap_or(false)
         .then(|| kg_core::Workspace::global(cx).read(cx).clock_now(cx));
     let at = cx.background_executor().now();
@@ -71,7 +71,7 @@ pub(super) fn row_element(
         RowKind::Message {
             role,
             text,
-            attachments,
+            staged,
             at,
             ending,
             ..
@@ -109,7 +109,7 @@ pub(super) fn row_element(
                     id: row.id,
                     role: *role,
                     text,
-                    attachments,
+                    staged,
                     at: *at,
                     who: if *role == Role::User { "You" } else { &who },
                     thread: &thread,
@@ -218,11 +218,9 @@ fn live_preview(row: u64, tool: &ToolRow, cx: &mut App) -> Option<AnyElement> {
     let text = lines.join("\n");
     Some(
         div()
-            .id(gpui_kit::ElementId::Name(
-                format!("chat-preview-{row}").into(),
-            ))
+            .id(gpui::ElementId::Name(format!("chat-preview-{row}").into()))
             .ui_observe_as(Facts {
-                role: gpui_kit::Role::Label,
+                role: gpui::Role::Label,
                 value: Some(text.clone().into()),
                 ..Facts::button("Preview")
             })
@@ -429,13 +427,13 @@ pub(super) fn turn_row(
         members,
     } = turn;
     let folder = weak.read_with(cx, ChatView::folder).ok().flatten();
-    // The group works only while its thread can still answer: a turn whose thread stopped before
-    // its own end event, because kagan quit, is over and reads `stopped`. A group the turn's
-    // message rows follow is still its turn's, so the thread's own state settles it.
-    let running = matches!(state, GroupState::Open)
-        && weak.read_with(cx, ChatView::running).unwrap_or_default();
+    // The group works only while its thread is busy: a turn whose thread stopped before its own
+    // end event, because kagan quit, is over and reads `stopped`. A group the turn's message rows
+    // follow is still its turn's, so the thread's own state settles it.
+    let busy =
+        matches!(state, GroupState::Open) && weak.read_with(cx, ChatView::busy).unwrap_or_default();
     let state = match state {
-        GroupState::Open if !running => GroupState::Ended(TurnOutcome::Interrupted),
+        GroupState::Open if !busy => GroupState::Ended(TurnOutcome::Interrupted),
         state => *state,
     };
     let live = state == GroupState::Open;

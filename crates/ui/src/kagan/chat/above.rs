@@ -1,17 +1,17 @@
 use std::collections::BTreeSet;
 use std::rc::Rc;
 
-use gpui_kit::assets::IconName;
-use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::tooltip::Tooltip;
-use gpui_kit::component::{Icon, Sizable as _, h_flex, v_flex};
-use gpui_kit::{
+use gpui::{
     AnyElement, App, Context, ElementId, InteractiveElement as _, IntoElement, ParentElement as _,
-    Role, SharedString, StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, div, px,
+    Render, Role, SharedString, StatefulInteractiveElement as _, Styled as _, WeakEntity, Window,
+    div, px,
 };
-use kg_domain::PlanStatus;
+use kg_domain::{PlanEntry, PlanStatus, ThreadId};
+use kg_kit::component::ActiveTheme as _;
+use kg_kit::component::tooltip::Tooltip;
+use kg_kit::component::{Icon, Sizable as _, h_flex, v_flex};
+use kg_kit::icons::IconName;
 
-use super::ChatView;
 use super::body;
 use super::kind;
 use super::work;
@@ -20,72 +20,112 @@ use crate::theme::{Tone, TypeScale as _, control_height};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 
-#[derive(Default)]
 pub(super) struct Cards {
-    pub(super) open: BTreeSet<&'static str>,
+    open: BTreeSet<&'static str>,
+    children: Vec<(ThreadId, SharedString)>,
+    plan: Option<(u64, Vec<PlanEntry>)>,
+    kagan: WeakEntity<crate::kagan::Kagan>,
 }
 
-pub(super) fn stack(
-    view: &ChatView,
-    window: &mut Window,
-    cx: &mut Context<ChatView>,
-) -> Vec<AnyElement> {
-    let mut cards = Vec::new();
-    if !view.children.is_empty() {
-        let open = view.cards.open.contains("chat-card-children");
-        let body = open.then(|| children_body(view, window, cx));
-        cards.push(
-            card(
-                Head {
-                    id: "chat-card-children",
-                    icon: IconName::Users,
-                    name: "Active child threads",
-                    detail: view.children.len().to_string().into(),
-                    open,
-                },
-                body,
-                window,
-                cx,
-            )
-            .into_any_element(),
-        );
+impl Cards {
+    pub(super) fn new(kagan: WeakEntity<crate::kagan::Kagan>) -> Self {
+        Self {
+            open: BTreeSet::new(),
+            children: Vec::new(),
+            plan: None,
+            kagan,
+        }
     }
-    if let Some((id, entries)) = view.transcript.plan() {
-        let done = entries
-            .iter()
-            .filter(|entry| entry.status == PlanStatus::Completed)
-            .count();
-        let detail = format!("{done} of {} done", entries.len());
-        let open = view.cards.open.contains("chat-card-plan");
-        let body = open.then(|| {
-            div()
-                .id("chat-card-plan-body")
-                .px(px(space(SpaceStep::Sm, cx)))
-                .pb(px(space(SpaceStep::Sm, cx)))
-                .ui_container()
-                .child(body::plan_body(id, entries, cx))
-                .into_any_element()
-        });
-        cards.push(
-            card(
-                Head {
-                    id: "chat-card-plan",
-                    icon: IconName::ListChecks,
-                    name: "Plan",
-                    detail: detail.into(),
-                    open,
-                },
-                body,
-                window,
-                cx,
-            )
-            .into_any_element(),
-        );
+
+    pub(super) fn has_cards(&self) -> bool {
+        !self.children.is_empty() || self.plan.is_some()
     }
-    cards
+
+    pub(super) fn set_children(
+        &mut self,
+        children: Vec<(ThreadId, SharedString)>,
+        cx: &mut Context<Self>,
+    ) {
+        if self.children != children {
+            self.children = children;
+            cx.notify();
+        }
+    }
+
+    pub(super) fn set_plan(&mut self, plan: Option<(u64, Vec<PlanEntry>)>, cx: &mut Context<Self>) {
+        if self.plan != plan {
+            self.plan = plan;
+            cx.notify();
+        }
+    }
+
+    fn stack(&self, window: &mut Window, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let mut cards = Vec::new();
+        if !self.children.is_empty() {
+            let open = self.open.contains("chat-card-children");
+            let body = open.then(|| children_body(self, window, cx));
+            cards.push(
+                card(
+                    Head {
+                        id: "chat-card-children",
+                        icon: IconName::Users,
+                        name: "Active child threads",
+                        detail: self.children.len().to_string().into(),
+                        open,
+                    },
+                    body,
+                    window,
+                    cx,
+                )
+                .into_any_element(),
+            );
+        }
+        if let Some((id, entries)) = &self.plan {
+            let done = entries
+                .iter()
+                .filter(|entry| entry.status == PlanStatus::Completed)
+                .count();
+            let detail = format!("{done} of {} done", entries.len());
+            let open = self.open.contains("chat-card-plan");
+            let body = open.then(|| {
+                div()
+                    .id("chat-card-plan-body")
+                    .px(px(space(SpaceStep::Sm, cx)))
+                    .pb(px(space(SpaceStep::Sm, cx)))
+                    .ui_container()
+                    .child(body::plan_body(*id, entries, cx))
+                    .into_any_element()
+            });
+            cards.push(
+                card(
+                    Head {
+                        id: "chat-card-plan",
+                        icon: IconName::ListChecks,
+                        name: "Plan",
+                        detail: detail.into(),
+                        open,
+                    },
+                    body,
+                    window,
+                    cx,
+                )
+                .into_any_element(),
+            );
+        }
+        cards
+    }
 }
 
-fn children_body(view: &ChatView, window: &mut Window, cx: &mut Context<ChatView>) -> AnyElement {
+impl Render for Cards {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        v_flex()
+            .w_full()
+            .gap(px(space(SpaceStep::Sm, cx)))
+            .children(self.stack(window, cx))
+    }
+}
+
+fn children_body(view: &Cards, window: &mut Window, cx: &mut Context<Cards>) -> AnyElement {
     let kagan = view.kagan.clone();
     let rows: Vec<AnyElement> = view
         .children
@@ -149,8 +189,8 @@ fn card(
     head: Head,
     body: Option<AnyElement>,
     window: &mut Window,
-    cx: &mut Context<ChatView>,
-) -> gpui_kit::Div {
+    cx: &mut Context<Cards>,
+) -> gpui::Div {
     let id = ElementId::Name(head.id.into());
     let focus = crate::kagan::tab_stop(window, cx, ElementId::Name(head.id.into()));
     let muted = cx.theme().muted_foreground;
@@ -186,7 +226,7 @@ fn card(
                 .px(px(space(SpaceStep::Sm, cx)))
                 .items_center()
                 .border_1()
-                .border_color(gpui_kit::transparent_black())
+                .border_color(gpui::transparent_black())
                 .text_color(if head.open {
                     cx.theme().foreground
                 } else {
@@ -212,10 +252,10 @@ fn card(
         }))
 }
 
-fn flip(view: &WeakEntity<ChatView>, id: &'static str, cx: &mut App) {
-    _ = view.update(cx, |view, cx| {
-        if !view.cards.open.remove(id) {
-            view.cards.open.insert(id);
+fn flip(cards: &WeakEntity<Cards>, id: &'static str, cx: &mut App) {
+    _ = cards.update(cx, |cards, cx| {
+        if !cards.open.remove(id) {
+            cards.open.insert(id);
         }
         cx.notify();
     });

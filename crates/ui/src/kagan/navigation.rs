@@ -1,4 +1,4 @@
-use gpui_kit::{App, Context, Focusable as _, Window, actions};
+use gpui::{App, Context, Focusable as _, Window, actions};
 use kg_domain::WindowOp;
 
 use super::screen::Center;
@@ -119,7 +119,7 @@ impl Kagan {
         }
     }
 
-    fn focus_left(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn focus_left(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if !self.panes.left {
             self.show_left(window, cx);
             self.focus_row_on_paint = self.sidebar_target(cx);

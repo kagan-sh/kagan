@@ -1,7 +1,7 @@
 use super::chord;
 use std::path::Path;
 
-use gpui_kit::{AnyWindowHandle, AppContext as _, ElementId, Entity, TestAppContext};
+use gpui::{AnyWindowHandle, AppContext as _, ElementId, Entity, TestAppContext};
 use kg_core::Workspace;
 use kg_domain::{
     EnvironmentOp, EnvironmentProvider, EnvironmentStatus, Op, OpResult, ProjectId, ThreadId,
@@ -15,8 +15,15 @@ use super::{
     scroll_form_to_end, shell, shows, thread_record, wait_until,
 };
 
-#[gpui_kit::test]
-fn a_second_start_while_the_first_is_preparing_makes_no_second_thread(cx: &mut TestAppContext) {
+pub(in crate::tests) fn open_plain_folder_form(
+    cx: &mut TestAppContext,
+) -> (
+    gpui::Entity<Kagan>,
+    AnyWindowHandle,
+    tempfile::TempDir,
+    ProjectId,
+    std::path::PathBuf,
+) {
     let (kagan, window, data) = open(cx);
     let folder = data.path().join("plain");
     std::fs::create_dir(&folder).unwrap();
@@ -25,23 +32,46 @@ fn a_second_start_while_the_first_is_preparing_makes_no_second_thread(cx: &mut T
     wait_until(cx, |cx| {
         label(cx, window, "folder").contains("No git commit to start a worktree from")
     });
+    (kagan, window, data, project.id, folder)
+}
+
+pub(in crate::tests) fn choose_project_folder(
+    cx: &mut TestAppContext,
+    window: AnyWindowHandle,
+    project: &ProjectId,
+) {
+    click(cx, window, &format!("project-new-{}", project.0));
+    open_fold(cx, window);
+    wait_until(cx, |cx| shows(cx, window, "folder-project"));
+    click(cx, window, "folder-project");
+    scroll_form_to_end(cx, window);
+    click(cx, window, "branch-from");
+    scroll_form_to_end(cx, window);
+    wait_until(cx, |cx| shows(cx, window, "branch-checkout"));
+}
+
+pub(in crate::tests) fn start_worktree_thread(
+    cx: &mut TestAppContext,
+    window: AnyWindowHandle,
+    kagan: &gpui::Entity<Kagan>,
+    project: &ProjectId,
+) -> ThreadId {
+    click(cx, window, &format!("project-new-{}", project.0));
+    open_fold(cx, window);
+    wait_until(cx, |cx| shows(cx, window, "folder-worktree"));
+    set_program(cx, window, kagan, shell());
+    click(cx, window, "start");
+    wait_until(cx, |cx| shown(cx, kagan).is_some());
+    shown(cx, kagan).unwrap()
+}
+
+#[gpui::test]
+fn a_second_start_while_the_first_is_preparing_makes_no_second_thread(cx: &mut TestAppContext) {
+    let (kagan, window, _data, project, _folder) = open_plain_folder_form(cx);
     set_program(cx, window, &kagan, shell());
     cx.simulate_keystrokes(window, "enter enter");
     wait_until(cx, |cx| shown(cx, &kagan).is_some());
-    let listed = cx.update(|cx| {
-        Workspace::dispatch(
-            Op::Thread(ThreadOp::List {
-                project_id: Some(project.id.clone()),
-                archived: None,
-                limit: None,
-                before: None,
-            }),
-            cx,
-        )
-    });
-    let OpResult::Threads(threads) = cx.foreground_executor().block_test(listed).unwrap() else {
-        panic!("threads");
-    };
+    let threads = threads_in(cx, &project);
     assert_eq!(threads.len(), 1);
 }
 
@@ -76,8 +106,9 @@ pub(in crate::tests) fn environment_of(
     }
 }
 
-#[gpui_kit::test]
-fn a_failed_branch_read_shows_its_error_and_starts_nothing(cx: &mut TestAppContext) {
+fn failed_branch_project(
+    cx: &mut TestAppContext,
+) -> (Entity<Kagan>, AnyWindowHandle, tempfile::TempDir, ProjectId) {
     let (kagan, window, data) = open(cx);
     let (repo, project) = committed_repo(cx, data.path());
     std::fs::remove_dir_all(&repo).unwrap();
@@ -85,6 +116,12 @@ fn a_failed_branch_read_shows_its_error_and_starts_nothing(cx: &mut TestAppConte
     wait_until(cx, |cx| {
         label(cx, window, "folder").contains("read the git branches")
     });
+    (kagan, window, data, project.id)
+}
+
+#[gpui::test]
+fn a_failed_branch_read_shows_its_error_and_starts_nothing(cx: &mut TestAppContext) {
+    let (kagan, window, _data, project) = failed_branch_project(cx);
     assert!(shows(cx, window, "folder-retry"));
     assert!(!shows(cx, window, "folder-worktree"));
     // An ACP program still offers `Run as` while the branch read has failed: the door belongs to
@@ -99,10 +136,10 @@ fn a_failed_branch_read_shows_its_error_and_starts_nothing(cx: &mut TestAppConte
     })
     .unwrap();
     cx.run_until_parked();
-    assert!(threads_in(cx, &project.id).is_empty());
+    assert!(threads_in(cx, &project).is_empty());
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_worktree_starts_from_the_branch_on_screen_after_a_switch(cx: &mut TestAppContext) {
     let (kagan, window, data) = open(cx);
     let (repo, project) = committed_repo(cx, data.path());
@@ -121,7 +158,7 @@ fn a_worktree_starts_from_the_branch_on_screen_after_a_switch(cx: &mut TestAppCo
     assert_eq!(head_commit(&environment.path), pinned);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn closing_the_window_before_a_worktree_is_prepared_still_finishes_it(cx: &mut TestAppContext) {
     let (kagan, window, data) = open(cx);
     let (_repo, project) = committed_repo(cx, data.path());
@@ -157,7 +194,7 @@ fn closing_the_window_before_a_worktree_is_prepared_still_finishes_it(cx: &mut T
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_detached_head_offers_a_worktree_from_its_commit(cx: &mut TestAppContext) {
     let (kagan, window, data) = open(cx);
     let (repo, project) = committed_repo(cx, data.path());
@@ -166,27 +203,15 @@ fn a_detached_head_offers_a_worktree_from_its_commit(cx: &mut TestAppContext) {
     // No local branch is left: the worktree must start from the commit HEAD points at.
     git(&repo, &["branch", "-D", &branch]);
     let head = head_commit(&repo);
-    click(cx, window, &format!("project-new-{}", project.id.0));
-    open_fold(cx, window);
-    wait_until(cx, |cx| shows(cx, window, "folder-worktree"));
-    set_program(cx, window, &kagan, shell());
-    click(cx, window, "start");
-    wait_until(cx, |cx| shown(cx, &kagan).is_some());
-    let started = shown(cx, &kagan).unwrap();
+    let started = start_worktree_thread(cx, window, &kagan, &project.id);
     let environment = environment_of(cx, &started);
     assert_eq!(environment.provider, EnvironmentProvider::Worktree);
     assert_eq!(environment.base_branch.as_deref(), Some(head.as_str()));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn retry_recovers_a_failed_branch_read_through_its_action(cx: &mut TestAppContext) {
-    let (kagan, window, data) = open(cx);
-    let (repo, project) = committed_repo(cx, data.path());
-    std::fs::remove_dir_all(&repo).unwrap();
-    click(cx, window, &format!("project-new-{}", project.id.0));
-    wait_until(cx, |cx| {
-        label(cx, window, "folder").contains("read the git branches")
-    });
+    let (kagan, window, data, _project) = failed_branch_project(cx);
     init_repo(data.path());
     cx.simulate_keystrokes(window, &chord("RetryBranches"));
     open_fold(cx, window);
@@ -211,7 +236,7 @@ pub(in crate::tests) fn head_commit(repo: &Path) -> String {
     String::from_utf8(output.stdout).unwrap().trim().to_owned()
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_folder_actions_pick_the_folder_from_the_keyboard(cx: &mut TestAppContext) {
     let (kagan, window, data) = open(cx);
     let (_repo, project) = committed_repo(cx, data.path());
@@ -231,7 +256,7 @@ fn the_folder_actions_pick_the_folder_from_the_keyboard(cx: &mut TestAppContext)
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_worktree_can_start_from_another_local_branch(cx: &mut TestAppContext) {
     let (kagan, window, data) = open(cx);
     let (repo, project) = committed_repo(cx, data.path());
@@ -275,19 +300,12 @@ fn a_worktree_can_start_from_another_local_branch(cx: &mut TestAppContext) {
     assert_eq!(head_commit(&repo), base_commit);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_project_folder_can_check_out_another_local_branch(cx: &mut TestAppContext) {
     let (kagan, window, data) = open(cx);
     let (repo, project) = committed_repo(cx, data.path());
     let (_base, _base_commit, topic) = other_branch(&repo);
-    click(cx, window, &format!("project-new-{}", project.id.0));
-    open_fold(cx, window);
-    wait_until(cx, |cx| shows(cx, window, "folder-project"));
-    click(cx, window, "folder-project");
-    scroll_form_to_end(cx, window);
-    click(cx, window, "branch-from");
-    scroll_form_to_end(cx, window);
-    wait_until(cx, |cx| shows(cx, window, "branch-checkout"));
+    choose_project_folder(cx, window, &project.id);
     click(cx, window, "branch-checkout");
     scroll_form_to_end(cx, window);
     wait_until(cx, |cx| shows(cx, window, "branch-pick-topic"));
@@ -306,7 +324,7 @@ fn the_project_folder_can_check_out_another_local_branch(cx: &mut TestAppContext
     assert_eq!(head_commit(&repo), topic);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_dirty_project_folder_stays_on_its_branch(cx: &mut TestAppContext) {
     let (kagan, window, data) = open(cx);
     let (repo, project) = committed_repo(cx, data.path());
@@ -351,7 +369,7 @@ fn other_branch(repo: &Path) -> (String, String, String) {
     (base, base_commit, topic)
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn escape_closes_the_branch_menu_before_the_start_screen(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
     let (repo, project) = committed_repo(cx, data.path());

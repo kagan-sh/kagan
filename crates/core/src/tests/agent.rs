@@ -1,7 +1,7 @@
 #[cfg(unix)]
 use std::path::{Path, PathBuf};
 
-use gpui_kit::TestAppContext;
+use gpui::TestAppContext;
 use kg_domain::*;
 #[cfg(unix)]
 use serde_json::json;
@@ -11,12 +11,15 @@ use crate::Workspace;
 
 use super::{Fixture, op};
 #[cfg(unix)]
-use super::{claude_line, fake_agent, install_plugin, ran};
+use super::{
+    answer_approve, archive, events, expect_project, expect_thread, first_approval, git_in, run_in,
+    screen_with, started, stop_and_wait, thread, type_in, wait_for_status,
+};
 #[cfg(unix)]
-use super::{events, screen_with, started, thread, type_in, wait_for_status};
+use super::{claude_line, fake_agent, install_plugin, ran};
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 async fn thread_programs_receive_a_utf8_locale(cx: &mut TestAppContext) {
     if let Ok(case) = std::env::var("KAGAN_LOCALE_TEST") {
         let fixture = Fixture::new(cx).await;
@@ -130,16 +133,13 @@ fn has_pair(args: &[String], left: &str, right: &str) -> bool {
 async fn other_project(fixture: &Fixture, cx: &mut TestAppContext) -> (ProjectId, PathBuf) {
     let checkout = fixture.dir.path().join("checkout");
     std::fs::create_dir_all(&checkout).unwrap();
-    let OpResult::Project(project) = op(
+    let project = expect_project(
         Op::Project(ProjectOp::Add {
             path: checkout.clone(),
         }),
         cx,
     )
-    .await
-    .unwrap() else {
-        panic!("project")
-    };
+    .await;
     (project.id, dunce::canonicalize(&checkout).unwrap())
 }
 
@@ -149,34 +149,30 @@ async fn started_on(
     program: &str,
     cx: &mut TestAppContext,
 ) -> (ThreadId, super::Reap) {
-    let OpResult::Thread(started) = op(
-        Op::Thread(ThreadOp::Run(Box::new(Run {
-            link: kg_domain::Link::Terminal,
-            project_id: project.clone(),
-            program: program.into(),
-            title: None,
-            environment: EnvironmentSpec::ProjectDefault,
-            visibility: None,
-            parent_thread_id: None,
-            quiet: false,
-            lifecycle_owner_thread_id: None,
-            options: Vec::new(),
-            prompt: None,
-            prompt_file: None,
-            metadata: None,
-        }))),
+    let started = expect_thread(
+        Op::Thread(ThreadOp::Run(Box::new(run_in(project.clone(), program)))),
         cx,
     )
-    .await
-    .unwrap() else {
-        panic!("thread")
-    };
-    let pid = super::pid_of(&started.id, cx).expect("the host started the program");
-    (started.id, super::Reap(pid))
+    .await;
+    let reap = super::Reap::of(&started.id, cx);
+    (started.id, reap)
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+fn instruct(id: &ThreadId, cx: &mut TestAppContext) -> Option<String> {
+    cx.update(|cx| {
+        Workspace::global(cx)
+            .read(cx)
+            .thread(id)
+            .expect("thread")
+            .read(cx)
+            .instruct
+            .clone()
+    })
+}
+
+#[cfg(unix)]
+#[gpui::test]
 async fn a_claude_thread_gets_kagan_flags_env_and_skills(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     install_plugin(fixture.dir.path(), true);
@@ -225,7 +221,7 @@ async fn a_claude_thread_gets_kagan_flags_env_and_skills(cx: &mut TestAppContext
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_thread_scrubs_stale_kagan_variables(cx: &mut TestAppContext) {
     let _stale = StaleEnv::with_stale(&[
         ("KG_ENVIRONMENT_ID", "stale"),
@@ -280,7 +276,7 @@ impl Drop for StaleEnv {
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_claude_thread_reads_the_note_once_and_a_codex_thread_reads_it_in_the_server(
     cx: &mut TestAppContext,
 ) {
@@ -330,7 +326,7 @@ async fn a_claude_thread_reads_the_note_once_and_a_codex_thread_reads_it_in_the_
 // An agent cuts a long server-instructions text, so kagan puts the skills first: a person's rules
 // file or a plugin's prose that runs long must not hide a skill's name.
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 async fn the_server_instructions_name_every_skill_before_the_cut(cx: &mut TestAppContext) {
     const CAP: usize = 2000;
     let fixture = Fixture::new(cx).await;
@@ -381,7 +377,7 @@ async fn the_server_instructions_name_every_skill_before_the_cut(cx: &mut TestAp
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 async fn instructions_join_the_note_and_stop_at_the_cap(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let (project, checkout) = other_project(&fixture, cx).await;
@@ -433,7 +429,7 @@ async fn instructions_join_the_note_and_stop_at_the_cap(cx: &mut TestAppContext)
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 async fn instructions_op_sets_gets_and_clears_each_file(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let (project, checkout) = other_project(&fixture, cx).await;
@@ -481,7 +477,7 @@ async fn instructions_op_sets_gets_and_clears_each_file(cx: &mut TestAppContext)
     assert_eq!(text(op(get(None), cx).await), "be brief");
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn instructions_write_refuses_text_that_changed_since_it_was_read(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let file = fixture.dir.path().join("instructions.md");
@@ -508,7 +504,7 @@ async fn instructions_write_refuses_text_that_changed_since_it_was_read(cx: &mut
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 async fn the_next_claude_thread_drops_a_deleted_file_and_a_disabled_plugin(
     cx: &mut TestAppContext,
 ) {
@@ -539,7 +535,7 @@ async fn the_next_claude_thread_drops_a_deleted_file_and_a_disabled_plugin(
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_subcommand_line_gets_no_kagan_flags(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let run = fixture.dir.path().join("daemon");
@@ -556,7 +552,7 @@ async fn a_subcommand_line_gets_no_kagan_flags(cx: &mut TestAppContext) {
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_broken_agent_folder_starts_the_program_without_plugin_flags(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     std::fs::write(fixture.dir.path().join("agent"), "not a folder").unwrap();
@@ -577,17 +573,10 @@ async fn a_broken_agent_folder_starts_the_program_without_plugin_flags(cx: &mut 
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_codex_thread_gets_the_server_and_note_as_overrides(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
-    assert!(
-        std::process::Command::new("git")
-            .args(["init"])
-            .current_dir(fixture.dir.path())
-            .status()
-            .unwrap()
-            .success()
-    );
+    git_in(fixture.dir.path(), &["init"]);
     let run = fixture.dir.path().join("codex");
     let program = fake_agent(&run, "codex");
     let (id, _reap) = started(&fixture, &format!("{} --person-arg", program.display()), cx).await;
@@ -623,7 +612,7 @@ async fn a_codex_thread_gets_the_server_and_note_as_overrides(cx: &mut TestAppCo
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_non_agent_start_clears_prior_instruct(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let run = fixture.dir.path().join("claude-then-clear");
@@ -649,28 +638,17 @@ async fn a_non_agent_start_clears_prior_instruct(cx: &mut TestAppContext) {
     )
     .await
     .unwrap();
-    op(Op::Thread(ThreadOp::Stop { id: id.clone() }), cx)
-        .await
-        .unwrap();
-    wait_for_status(&id, ThreadStatus::Idle, cx).await;
+    stop_and_wait(&id, cx).await;
     op(Op::Thread(ThreadOp::StartAgain { id: id.clone() }), cx)
         .await
         .unwrap();
     wait_for_status(&id, ThreadStatus::Active, cx).await;
-    let instruct = cx.update(|cx| {
-        Workspace::global(cx)
-            .read(cx)
-            .thread(&id)
-            .expect("thread")
-            .read(cx)
-            .instruct
-            .clone()
-    });
+    let instruct = instruct(&id, cx);
     assert_eq!(instruct, None);
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 async fn agent_integration_off_leaves_the_person_line_alone(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     op(
@@ -692,7 +670,7 @@ async fn agent_integration_off_leaves_the_person_line_alone(cx: &mut TestAppCont
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_codex_resume_line_keeps_the_kagan_server(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let run = fixture.dir.path().join("resume");
@@ -717,7 +695,7 @@ async fn a_codex_resume_line_keeps_the_kagan_server(cx: &mut TestAppContext) {
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 async fn archive_and_delete_remove_the_thread_agent_files(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let agent = fixture.dir.path().join("agent");
@@ -725,14 +703,7 @@ async fn archive_and_delete_remove_the_thread_agent_files(cx: &mut TestAppContex
         started(&fixture, &claude_line(&fixture.dir.path().join("a")), cx).await;
     ran(&fixture.dir.path().join("a"));
     assert!(agent.join("threads").join(&archived.0).exists());
-    op(
-        Op::Thread(ThreadOp::Archive {
-            id: archived.clone(),
-        }),
-        cx,
-    )
-    .await
-    .unwrap();
+    archive(&archived, cx).await;
     assert!(!agent.join("threads").join(&archived.0).exists());
 
     let (deleted, _reap) = started(&fixture, &claude_line(&fixture.dir.path().join("b")), cx).await;
@@ -748,18 +719,8 @@ async fn archive_and_delete_remove_the_thread_agent_files(cx: &mut TestAppContex
         )
     });
     cx.run_until_parked();
-    let approval = cx.read(|cx| {
-        Workspace::global(cx)
-            .read(cx)
-            .approvals()
-            .next()
-            .unwrap()
-            .id
-            .clone()
-    });
-    cx.update(|cx| Workspace::answer_standalone(approval, "approve".into(), cx))
-        .await
-        .unwrap();
+    let approval = first_approval(cx);
+    answer_approve(approval, cx).await;
     deleting.await.unwrap();
     assert!(!agent.join("threads").join(&deleted.0).exists());
 }
@@ -781,19 +742,12 @@ fn write_skill_as(root: &Path, folder: &str, name: &str, body: &str) {
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 async fn codex_and_kimi_share_workspace_links_without_touching_person_entries(
     cx: &mut TestAppContext,
 ) {
     let fixture = Fixture::new(cx).await;
-    assert!(
-        std::process::Command::new("git")
-            .args(["init"])
-            .current_dir(fixture.dir.path())
-            .status()
-            .unwrap()
-            .success()
-    );
+    git_in(fixture.dir.path(), &["init"]);
     write_skill(
         &fixture.dir.path().join("skills"),
         "user-skill",
@@ -855,7 +809,7 @@ async fn codex_and_kimi_share_workspace_links_without_touching_person_entries(
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 async fn opencode_gets_the_composed_skills_in_its_own_folder(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     write_skill(
@@ -883,7 +837,7 @@ async fn opencode_gets_the_composed_skills_in_its_own_folder(cx: &mut TestAppCon
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 async fn pi_gets_the_composed_skill_root_as_an_explicit_option(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     write_skill(
@@ -922,7 +876,7 @@ async fn pi_gets_the_composed_skill_root_as_an_explicit_option(cx: &mut TestAppC
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_new_program_subcommand_line_gets_no_skill_integration(cx: &mut TestAppContext) {
     for (name, line) in [
         ("pi", "config"),
@@ -943,17 +897,10 @@ async fn a_new_program_subcommand_line_gets_no_skill_integration(cx: &mut TestAp
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 async fn start_again_refreshes_workspace_links_and_removes_stale_ones(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
-    assert!(
-        std::process::Command::new("git")
-            .args(["init"])
-            .current_dir(fixture.dir.path())
-            .status()
-            .unwrap()
-            .success()
-    );
+    git_in(fixture.dir.path(), &["init"]);
     write_skill(&fixture.dir.path().join("skills"), "first", "first body");
     let run = fixture.dir.path().join("codex-restart");
     let program = fake_agent(&run, "codex");
@@ -961,10 +908,7 @@ async fn start_again_refreshes_workspace_links_and_removes_stale_ones(cx: &mut T
     ran(&run);
     let root = dunce::canonicalize(fixture.dir.path()).unwrap();
     assert!(root.join(".agents/skills/first/SKILL.md").exists());
-    op(Op::Thread(ThreadOp::Stop { id: id.clone() }), cx)
-        .await
-        .unwrap();
-    wait_for_status(&id, ThreadStatus::Idle, cx).await;
+    stop_and_wait(&id, cx).await;
     std::fs::remove_dir_all(fixture.dir.path().join("skills/first")).unwrap();
     write_skill(&fixture.dir.path().join("skills"), "second", "second body");
     std::fs::remove_file(run.join("out/env")).unwrap();
@@ -980,7 +924,7 @@ async fn start_again_refreshes_workspace_links_and_removes_stale_ones(cx: &mut T
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 async fn kagan_user_and_project_skills_join_the_native_tree_with_decision_24(
     cx: &mut TestAppContext,
 ) {
@@ -1011,7 +955,7 @@ async fn kagan_user_and_project_skills_join_the_native_tree_with_decision_24(
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_second_project_keeps_the_first_catalog_and_its_links(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     write_skill(
@@ -1036,40 +980,23 @@ async fn a_second_project_keeps_the_first_catalog_and_its_links(cx: &mut TestApp
         "---\nname: second-skill\ndescription: second-skill skill.\n---\n\nsecond body\n",
     )
     .unwrap();
-    let OpResult::Project(second) = op(
+    let second = expect_project(
         Op::Project(ProjectOp::Add {
             path: second_dir.clone(),
         }),
         cx,
     )
-    .await
-    .unwrap() else {
-        panic!("project");
-    };
+    .await;
     let second_run = second_dir.join("codex-second");
     let second_program = fake_agent(&second_run, "codex");
-    let OpResult::Thread(second_thread) = op(
-        Op::Thread(ThreadOp::Run(Box::new(Run {
-            link: kg_domain::Link::Terminal,
-            project_id: second.id.clone(),
-            program: second_program.display().to_string(),
-            title: None,
-            environment: EnvironmentSpec::ProjectDefault,
-            visibility: None,
-            parent_thread_id: None,
-            quiet: false,
-            lifecycle_owner_thread_id: None,
-            options: Vec::new(),
-            prompt: None,
-            prompt_file: None,
-            metadata: None,
-        }))),
+    let second_thread = expect_thread(
+        Op::Thread(ThreadOp::Run(Box::new(run_in(
+            second.id.clone(),
+            second_program.display().to_string(),
+        )))),
         cx,
     )
-    .await
-    .unwrap() else {
-        panic!("thread");
-    };
+    .await;
     ran(&second_run);
     assert!(
         second_dir
@@ -1085,7 +1012,7 @@ async fn a_second_project_keeps_the_first_catalog_and_its_links(cx: &mut TestApp
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_failed_skill_link_warns_but_starts_the_program(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     std::fs::write(fixture.dir.path().join(".agents"), "not a folder").unwrap();
@@ -1110,7 +1037,7 @@ async fn a_failed_skill_link_warns_but_starts_the_program(cx: &mut TestAppContex
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 async fn kimi_uses_skills_dir_without_a_git_root(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     write_skill(
@@ -1132,7 +1059,7 @@ async fn kimi_uses_skills_dir_without_a_git_root(cx: &mut TestAppContext) {
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 async fn kimi_reads_skills_from_the_folder_its_workspace_names(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let home = fixture.dir.path().join("kimi-home");
@@ -1148,7 +1075,7 @@ async fn kimi_reads_skills_from_the_folder_its_workspace_names(cx: &mut TestAppC
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn instructions_get_reads_at_most_a_megabyte(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     std::fs::write(
@@ -1166,7 +1093,7 @@ async fn instructions_get_reads_at_most_a_megabyte(cx: &mut TestAppContext) {
     assert!(text.len() > INSTRUCTIONS_MAX, "{}", text.len());
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn instructions_get_refuses_a_file_that_is_not_utf8(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     std::fs::write(
@@ -1179,7 +1106,7 @@ async fn instructions_get_refuses_a_file_that_is_not_utf8(cx: &mut TestAppContex
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 async fn instructions_set_does_not_recreate_a_missing_project_folder(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let (project, checkout) = other_project(&fixture, cx).await;
@@ -1199,7 +1126,7 @@ async fn instructions_set_does_not_recreate_a_missing_project_folder(cx: &mut Te
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_plugin_persona_and_its_tools_reach_the_thread(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     fixture.workspace.update(cx, |workspace, _| {
@@ -1209,6 +1136,9 @@ async fn a_plugin_persona_and_its_tools_reach_the_thread(cx: &mut TestAppContext
                     Ok(OpResult::Output(Some("PLUGIN_PERSONA".into())))
                 }
                 crate::PluginRequest::Commands => Ok(OpResult::PluginCommands(Vec::new())),
+                crate::PluginRequest::SafeModeActive => {
+                    Ok(OpResult::Setting(serde_json::Value::Bool(false)))
+                }
                 crate::PluginRequest::Tools { .. } => Ok(OpResult::Tools {
                     instructions: None,
                     tools: vec![
@@ -1226,21 +1156,13 @@ async fn a_plugin_persona_and_its_tools_reach_the_thread(cx: &mut TestAppContext
                 }),
                 _ => Err(OpError::Failed("unexpected plugin request".into())),
             };
-            gpui_kit::Task::ready(result)
+            gpui::Task::ready(result)
         }));
     });
     let run = fixture.dir.path().join("persona-run");
     let program = fake_agent(&run, "claude");
     let (id, _reap) = started(&fixture, program.to_str().unwrap(), cx).await;
-    let instruct = cx.update(|cx| {
-        Workspace::global(cx)
-            .read(cx)
-            .thread(&id)
-            .expect("thread")
-            .read(cx)
-            .instruct
-            .clone()
-    });
+    let instruct = instruct(&id, cx);
     assert_eq!(instruct.as_deref(), Some("PLUGIN_PERSONA"));
     let OpResult::Tools { tools, .. } = op(Op::Thread(ThreadOp::Tools { id: id.clone() }), cx)
         .await
@@ -1261,7 +1183,7 @@ async fn a_plugin_persona_and_its_tools_reach_the_thread(cx: &mut TestAppContext
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_claude_launch_gets_a_settings_file_with_its_turn_hooks(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let run = fixture.dir.path().join("hooked");
@@ -1287,7 +1209,7 @@ async fn a_claude_launch_gets_a_settings_file_with_its_turn_hooks(cx: &mut TestA
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_claude_line_with_its_own_settings_gets_no_turn_hooks(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let run = fixture.dir.path().join("own-settings");

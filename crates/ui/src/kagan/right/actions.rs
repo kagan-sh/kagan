@@ -1,14 +1,13 @@
-use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
-use gpui_kit::prelude::FluentBuilder as _;
-use gpui_kit::{App, Context, DismissEvent, ElementId, Focusable as _, Role, Window};
+use gpui::prelude::FluentBuilder as _;
+use gpui::{App, Context, DismissEvent, ElementId, Focusable as _, Window};
 use kg_core::Workspace;
 use kg_domain::{Op, SurfaceOp};
+use kg_kit::component::menu::{PopupMenu, PopupMenuItem};
 
 use super::tabs::NewTerminal;
 use super::{BUILT_IN, Fill, Tab, ToggleDetails};
 use crate::kagan::Kagan;
-use crate::kagan::controls::control;
-use crate::ui_registry::Facts;
+use crate::kagan::controls::menu_item;
 impl Kagan {
     pub(in crate::kagan) fn thread_visible(&self, cx: &App) -> bool {
         self.shown_thread(cx).is_some() && !self.shows_archived() && self.screen.page().is_none()
@@ -50,9 +49,9 @@ impl Kagan {
             || self.can_open_terminal(cx)
     }
 
-    pub(in crate::kagan) fn door_focus(&self, cx: &App) -> gpui_kit::FocusHandle {
+    pub(in crate::kagan) fn door_focus(&self, cx: &App) -> gpui::FocusHandle {
         if self.right_panel_door(cx) {
-            self.right.overflow_focus.clone()
+            self.right.add_focus.clone()
         } else {
             self.right.toggle_focus.clone()
         }
@@ -81,19 +80,11 @@ impl Kagan {
                  title: &'static str,
                  add: fn(&mut Kagan, &mut Window, &mut Context<Kagan>)| {
                     let kagan = kagan.clone();
-                    PopupMenuItem::element(move |_, _| {
-                        control(
-                            id,
-                            Facts {
-                                role: Role::MenuItem,
-                                ..Facts::button(title)
-                            },
-                            title,
-                        )
-                    })
-                    .on_click(move |_, window, cx| {
-                        _ = kagan.update(cx, |this, cx| add(this, window, cx));
-                    })
+                    PopupMenuItem::element(move |_, _| menu_item(id, title)).on_click(
+                        move |_, window, cx| {
+                            _ = kagan.update(cx, |this, cx| add(this, window, cx));
+                        },
+                    )
                 };
             let menu = menu
                 .when(browser, |menu| {
@@ -112,14 +103,7 @@ impl Kagan {
                 let item_id = format!("right-add-{}-{id}", plugin.0);
                 menu.item(
                     PopupMenuItem::element(move |_, _| {
-                        control(
-                            ElementId::Name(item_id.clone().into()),
-                            Facts {
-                                role: Role::MenuItem,
-                                ..Facts::button(title.clone())
-                            },
-                            title.clone(),
-                        )
+                        menu_item(ElementId::Name(item_id.clone().into()), title.clone())
                     })
                     .on_click(move |_, _, cx| {
                         Workspace::dispatch(
@@ -145,8 +129,6 @@ impl Kagan {
 }
 
 impl Kagan {
-    // Every tab the row draws, in its order, with the name it goes by. The `+N` menu reads this,
-    // so a tab that the strip cannot fit keeps its whole label.
     pub(in crate::kagan) fn right_tab_titles(&self, cx: &App) -> Vec<(Tab, String)> {
         let mut tabs = Vec::new();
         for (tab, title) in BUILT_IN {
@@ -180,54 +162,23 @@ impl Kagan {
             return;
         }
         let tabs = self.right_tab_titles(cx);
-        let panel = self.closed_right_panels().next().is_some()
-            || self.can_open_browser(cx)
-            || self.can_open_terminal(cx);
-        if tabs.is_empty() && !panel {
+        if tabs.is_empty() {
             return;
         }
         let kagan = cx.entity().downgrade();
         let menu = PopupMenu::build(window, cx, move |menu, _, _| {
-            let menu = tabs.into_iter().fold(menu, |menu, (tab, title)| {
+            tabs.into_iter().fold(menu, |menu, (tab, title)| {
                 let id = format!("right-tab-all-{}", tab.id());
                 let kagan = kagan.clone();
                 menu.item(
                     PopupMenuItem::element(move |_, _| {
-                        control(
-                            ElementId::Name(id.clone().into()),
-                            Facts {
-                                role: Role::MenuItem,
-                                ..Facts::button(title.clone())
-                            },
-                            title.clone(),
-                        )
+                        menu_item(ElementId::Name(id.clone().into()), title.clone())
                     })
                     .on_click(move |_, window, cx| {
                         let tab = tab.clone();
                         _ = kagan.update(cx, |this, cx| {
                             this.select_right_tab(tab, cx);
                             this.focus_right_tab(window, cx);
-                        });
-                    }),
-                )
-            });
-            let open = kagan.clone();
-            menu.when(panel, |menu| {
-                menu.item(
-                    PopupMenuItem::element(|_, _| {
-                        control(
-                            "right-tab-add",
-                            Facts {
-                                role: Role::MenuItem,
-                                ..Facts::button("Open a panel…")
-                            },
-                            "Open a panel…",
-                        )
-                    })
-                    .on_click(move |_, window, cx| {
-                        _ = open.update(cx, |this, cx| {
-                            this.right.overflow_menu = None;
-                            this.open_right_menu(window, cx);
                         });
                     }),
                 )

@@ -3,17 +3,15 @@ use super::{
     FindInDiff, Kagan, NextChange, NextFile, PrevChange, PrevFile, Review, ToggleSplit, ToggleWrap,
 };
 
-use crate::design::{IconButton, SpaceScale as _, SpaceStep, fixed, space};
+use crate::design::{Checkbox, IconButton, SpaceScale as _, fixed};
 use crate::ui_registry::Facts;
-use gpui_kit::assets::IconName;
-use gpui_kit::component::checkbox::Checkbox;
-use gpui_kit::component::kbd::Kbd;
-use gpui_kit::component::menu::PopupMenuItem;
-use gpui_kit::component::{ActiveTheme as _, Disableable as _, h_flex};
-use gpui_kit::{
+use gpui::{
     Action, AnyElement, App, ClickEvent, Context, ElementId, FocusHandle, IntoElement, Keystroke,
-    ParentElement as _, Role, Styled as _, Window, div, px,
+    ParentElement as _, Styled as _, Window, div, px,
 };
+use kg_kit::component::menu::PopupMenuItem;
+use kg_kit::component::{ActiveTheme as _, h_flex};
+use kg_kit::icons::IconName;
 
 impl Kagan {
     pub(super) fn review_actions(&self, review: &Review, cx: &mut Context<Self>) -> AnyElement {
@@ -167,20 +165,7 @@ fn more_item(
     run: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
 ) -> PopupMenuItem {
     let item = PopupMenuItem::element(move |_, cx| {
-        control(
-            ElementId::Name(id.into()),
-            Facts {
-                role: Role::MenuItem,
-                ..Facts::button(label)
-            },
-            h_flex()
-                .w_full()
-                .min_w_0()
-                .justify_between()
-                .gap(px(space(SpaceStep::Md, cx)))
-                .child(label)
-                .children(keys.iter().cloned().map(Kbd::new)),
-        )
+        crate::kagan::controls::menu_item_kbd(ElementId::Name(id.into()), label, keys.clone(), cx)
     })
     .on_click(move |event, window, cx| run(event, window, cx));
     match checked {

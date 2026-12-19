@@ -55,8 +55,6 @@ pub(crate) enum Error {
     BlankId(String),
     #[error("panel {0} uses a view, so store belongs on WebView.store(true)")]
     StoreOnView(String),
-    #[error("panel {0} is a web panel, so it cannot replace a host slot")]
-    WebReplaces(String),
     #[error("panel {0} needs a view or a web page, and not both")]
     Body(String),
     #[error("web {0:?} must be an .html file inside the plugin")]
@@ -73,6 +71,8 @@ pub struct StatusContribution {
     /// One of this plugin's commands, run when the person clicks the line. It must be `always`.
     #[serde(default)]
     pub command: Option<String>,
+    #[serde(default)]
+    pub icon: Option<String>,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -88,6 +88,8 @@ pub struct PanelContribution {
     /// The HTML file this panel shows, when its body is a web page.
     #[serde(default)]
     pub web: Option<String>,
+    #[serde(default)]
+    pub icon: Option<String>,
     /// Whether the page keeps cookies and storage under this plugin's data folder.
     #[serde(default)]
     pub store: bool,
@@ -221,12 +223,7 @@ fn check_body(panel: &PanelContribution) -> Result<(), Error> {
             }
             check_view(view)
         }
-        (None, Some(web)) => {
-            if panel.replaces.is_some() {
-                return Err(Error::WebReplaces(panel.id.clone()));
-            }
-            check_web(web)
-        }
+        (None, Some(web)) => check_web(web),
         _ => Err(Error::Body(panel.id.clone())),
     }
 }

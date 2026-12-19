@@ -10,9 +10,7 @@ mod store;
 mod when;
 mod words;
 
-use gpui_kit::component::scroll::{Scrollbar, ScrollbarMode};
-use gpui_kit::component::{ActiveTheme as _, WindowExt as _, v_flex};
-use gpui_kit::{
+use gpui::{
     AnyElement, AppContext as _, Context, FocusHandle, Focusable as _, InteractiveElement as _,
     IntoElement, KeyBinding, ParentElement as _, Render, SharedString,
     StatefulInteractiveElement as _, Styled as _, Subscription, Task, Window, actions, div, px,
@@ -21,6 +19,8 @@ use kg_core::{Workspace, WorkspaceEvent};
 use kg_domain::{
     Automation, AutomationId, AutomationOp, EnvironmentId, Link, Op, OpResult, Project, ProjectId,
 };
+use kg_kit::component::scroll::{Scrollbar, ScrollbarMode};
+use kg_kit::component::{ActiveTheme as _, WindowExt as _, v_flex};
 
 use super::Kagan;
 use super::screen::{Center, FocusReturn};
@@ -74,7 +74,7 @@ impl Open {
         &self,
         programs: &[String],
         runs_opens: &[FocusHandle],
-        cx: &gpui_kit::App,
+        cx: &gpui::App,
     ) -> Vec<FocusHandle> {
         let edit = &self.edit;
         let program = edit.program.read(cx).value().trim().to_owned();
@@ -147,17 +147,17 @@ pub(in crate::kagan) struct Page {
     pub(super) empty_focus: FocusHandle,
     // The `Open` button of each run listed under `All runs`, so the page's ring holds them.
     pub(super) runs_opens: Vec<FocusHandle>,
-    pub(super) scroll: gpui_kit::ScrollHandle,
+    pub(super) scroll: gpui::ScrollHandle,
     load: Option<Task<()>>,
     change: Option<Task<()>>,
-    kagan: gpui_kit::WeakEntity<Kagan>,
+    kagan: gpui::WeakEntity<Kagan>,
     _watch: Subscription,
 }
 
 impl Page {
     pub(in crate::kagan) fn new(
         seed: Option<Seed>,
-        kagan: gpui_kit::WeakEntity<Kagan>,
+        kagan: gpui::WeakEntity<Kagan>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -174,7 +174,7 @@ impl Page {
             new_focus: cx.focus_handle().tab_stop(true),
             empty_focus: cx.focus_handle().tab_stop(true),
             runs_opens: Vec::new(),
-            scroll: gpui_kit::ScrollHandle::new(),
+            scroll: gpui::ScrollHandle::new(),
             load: None,
             change: None,
             kagan,
@@ -191,7 +191,7 @@ impl Page {
         page
     }
 
-    pub(in crate::kagan) fn focus(&self, cx: &gpui_kit::App) -> FocusHandle {
+    pub(in crate::kagan) fn focus(&self, cx: &gpui::App) -> FocusHandle {
         if let Some(open) = &self.open {
             return match open.automation {
                 Some(_) => open.edit.name.read(cx).focus_handle(cx),
@@ -243,6 +243,10 @@ impl Page {
             window,
             cx,
         );
+        self.start_new(edit, window, cx);
+    }
+
+    fn start_new(&mut self, edit: Draft, window: &mut Window, cx: &mut Context<Self>) {
         self.open = Some(Open {
             automation: None,
             edit,
@@ -265,15 +269,23 @@ impl Page {
             return;
         };
         let edit = Draft::new(&project, &self.programs, window, cx);
-        self.open = Some(Open {
-            automation: None,
-            edit,
-            runs: false,
-        });
-        self.note = None;
-        self.scroll_to_top();
-        self.focus_first_bracket(window, cx);
-        cx.notify();
+        self.start_new(edit, window, cx);
+    }
+
+    fn rebuild(
+        &self,
+        automation: &Automation,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<(Draft, FocusHandle)> {
+        let project = self
+            .projects
+            .iter()
+            .find(|project| project.id == automation.project_id)
+            .cloned()?;
+        let edit = Draft::from(&project, automation, window, cx);
+        let focus = edit.name.read(cx).focus_handle(cx);
+        Some((edit, focus))
     }
 
     pub(super) fn open_one(
@@ -283,16 +295,9 @@ impl Page {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(project) = self
-            .projects
-            .iter()
-            .find(|project| project.id == automation.project_id)
-            .cloned()
-        else {
+        let Some((edit, focus)) = self.rebuild(&automation, window, cx) else {
             return;
         };
-        let edit = Draft::from(&project, &automation, window, cx);
-        let focus = edit.name.read(cx).focus_handle(cx);
         self.open = Some(Open {
             automation: Some(automation),
             edit,
@@ -317,16 +322,9 @@ impl Page {
             self.back(window, cx);
             return;
         };
-        let Some(project) = self
-            .projects
-            .iter()
-            .find(|project| project.id == automation.project_id)
-            .cloned()
-        else {
+        let Some((edit, focus)) = self.rebuild(&automation, window, cx) else {
             return;
         };
-        let edit = Draft::from(&project, &automation, window, cx);
-        let focus = edit.name.read(cx).focus_handle(cx);
         if let Some(open) = &mut self.open {
             open.automation = Some(automation);
             open.edit = edit;
@@ -467,7 +465,7 @@ impl Page {
     }
 
     fn scroll_to_top(&self) {
-        self.scroll.set_offset(gpui_kit::point(px(0.), px(0.)));
+        self.scroll.set_offset(gpui::point(px(0.), px(0.)));
     }
 
     fn close(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -485,7 +483,7 @@ impl Page {
     }
 }
 
-fn projects(cx: &gpui_kit::App) -> Vec<Project> {
+fn projects(cx: &gpui::App) -> Vec<Project> {
     Workspace::global(cx).read(cx).sidebar(cx).projects
 }
 
@@ -535,7 +533,7 @@ impl Page {
                 crate::kagan::tab_stop(
                     window,
                     cx,
-                    gpui_kit::ElementId::Name(format!("automation-open-focus-{thread}").into()),
+                    gpui::ElementId::Name(format!("automation-open-focus-{thread}").into()),
                 )
             })
             .collect();

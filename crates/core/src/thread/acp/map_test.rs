@@ -1,4 +1,4 @@
-use agent_client_protocol::v1::schema::{
+use super::super::wire::{
     Diff, SessionConfigBoolean, SessionConfigOptionCategory, SessionConfigSelectOption, SessionMode,
 };
 

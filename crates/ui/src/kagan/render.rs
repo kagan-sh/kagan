@@ -2,7 +2,7 @@ use super::{
     AddProject, CONTEXT, ChatView, CloseActivityLog, DismissLeftOverlay, DismissRightOverlay,
     Kagan, NewTheme, OpenThemes, Shown, commands, controls, settings, web_panel,
 };
-use super::{archived, layout, overlays, right, screen, surface};
+use super::{archived, layout, right, screen, surface};
 use crate::theme::{SpaceStep, TypeScale as _, space};
 
 use crate::design::IconButton;
@@ -10,22 +10,22 @@ use crate::design::fixed::PAGE_INSET;
 use crate::kagan::toast::Anchor;
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
-use gpui_kit::assets::IconName;
-use gpui_kit::base::{ResizeHandleContext, ResizeHandleState};
-use gpui_kit::base::{TextSelection, TextSelectionLayer};
-use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::h_flex;
-use gpui_kit::component::resizable::{
-    ResizablePanel, h_resizable, resizable_panel, resize_handle_appearance,
-};
-use gpui_kit::component::v_flex;
-use gpui_kit::prelude::FluentBuilder as _;
-use gpui_kit::{
+use gpui::prelude::FluentBuilder as _;
+use gpui::{
     AnyElement, App, Context, InteractiveElement as _, IntoElement, KeyDownEvent, MouseButton,
     MouseUpEvent, ParentElement as _, Render, StatefulInteractiveElement as _, Styled as _,
     WeakEntity, Window, div, px,
 };
 use kg_domain::{AutomationOp, Op, ThemeOp};
+use kg_kit::base::{ResizeHandleContext, ResizeHandleState};
+use kg_kit::base::{TextSelection, TextSelectionLayer};
+use kg_kit::component::ActiveTheme as _;
+use kg_kit::component::h_flex;
+use kg_kit::component::resizable::{
+    ResizablePanel, h_resizable, resizable_panel, resize_handle_appearance,
+};
+use kg_kit::component::v_flex;
+use kg_kit::icons::IconName;
 
 impl Kagan {
     // The sidebar lists its rows while building the columns, so the row's handle is there now.
@@ -53,13 +53,12 @@ impl Kagan {
         let Some(key) = self.focus_card_on_paint.take() else {
             return;
         };
-        let focus = super::tab_stop(window, cx, gpui_kit::ElementId::Name(key.into()));
+        let focus = super::tab_stop(window, cx, gpui::ElementId::Name(key.into()));
         window.focus(&focus, cx);
     }
 
     fn sync_views(&mut self, cx: &mut Context<Self>) {
         super::chat::prototype::sync(cx);
-        crate::components::sync_pages(&self.shown_plugin_views(cx), cx);
         web_panel::sync(self, cx);
     }
 
@@ -80,7 +79,7 @@ impl Kagan {
     // A keyboard copy of the window's words says the same word a release does.
     fn copy_window_selection(
         &mut self,
-        _: &gpui_kit::component::input::Copy,
+        _: &kg_kit::component::input::Copy,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -122,7 +121,7 @@ impl Kagan {
         let Some(text) = copied_words(text) else {
             return;
         };
-        cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(text));
+        cx.write_to_clipboard(gpui::ClipboardItem::new_string(text));
         // The copy takes the highlight with the words. The gated path has no window, only its id.
         TextSelection::clear_for_window(self.window.window_id(), cx);
         // A chat's box lets its own highlight go where the copy ended; the word is the window's.
@@ -140,58 +139,6 @@ pub(super) fn copied_words(text: String) -> Option<String> {
     (!text.trim().is_empty()).then_some(text)
 }
 
-impl Kagan {
-    pub(super) fn shown_plugin_views(&self, cx: &App) -> Vec<gpui_kit::EntityId> {
-        let mut ids = Vec::new();
-        let full = self.right.fill == right::Fill::Window && self.panes.right;
-        if self.right_drawn()
-            && let Some(right::Tab::Plugin(tab)) = right::selected_tab(self, cx)
-            && let Some(view) = self
-                .right
-                .slots
-                .iter()
-                .find(|slot| slot.id == tab)
-                .and_then(|slot| slot.view.as_ref())
-        {
-            ids.push(view.entity_id());
-        }
-        let left = !full
-            && (self.panes.left || (self.screen.drawn(screen::Side::Left) && !self.in_settings()));
-        if left && let Some(view) = self.slots.tool.as_ref().and_then(|slot| slot.view.as_ref()) {
-            ids.push(view.entity_id());
-        }
-        if left && let Some(view) = self.slots.replaced.mounted_view(kg_domain::Slot::Threads) {
-            ids.push(view.entity_id());
-        }
-        if !full {
-            match self.screen.current() {
-                screen::Center::Page(page) => {
-                    if let Some(view) = page.view.as_ref() {
-                        ids.push(view.entity_id());
-                    }
-                }
-                screen::Center::Review(_) => {
-                    if let Some(view) = self.slots.replaced.mounted_view(kg_domain::Slot::Review) {
-                        ids.push(view.entity_id());
-                    }
-                }
-                screen::Center::Settings => {
-                    for (_, view) in self.slots.settings_views.values() {
-                        ids.push(view.entity_id());
-                    }
-                }
-                screen::Center::Work(_)
-                | screen::Center::Archived(_)
-                | screen::Center::Skills(..)
-                | screen::Center::Project(..)
-                | screen::Center::Automations(..)
-                | screen::Center::Design(..) => {}
-            }
-        }
-        ids
-    }
-}
-
 impl Render for Kagan {
     #[expect(
         clippy::too_many_lines,
@@ -207,7 +154,7 @@ impl Render for Kagan {
         self.fit_picker_columns(cx);
         self.sync_browser(cx);
         self.sync_views(cx);
-        let columns = if self.right.fill == right::Fill::Window && self.panes.right {
+        let columns = if self.full_screen() {
             div()
                 .id("right-full-column")
                 .size_full()
@@ -216,6 +163,7 @@ impl Render for Kagan {
         } else {
             self.columns(main, window, cx)
         };
+        web_panel::make_room(cx);
         // The list built its rows above, so its row handles are this frame's.
         self.focus_first_row(window, cx);
         v_flex()
@@ -398,7 +346,7 @@ impl Kagan {
                 if handle.state() == ResizeHandleState::Idle {
                     // The kit falls back to its own line when a renderer declines, so an empty
                     // element is how the seam stays unpainted at rest.
-                    Some(gpui_kit::div().into_any_element())
+                    Some(gpui::div().into_any_element())
                 } else {
                     appearance(handle, window, cx)
                 }
@@ -501,7 +449,6 @@ impl Kagan {
                     .map(|(_, text)| Self::prompt_notice_element(&text, cx)),
             )
             .child(main)
-            .children(overlays::render(self, cx))
             .children(toasts)
             .into_any_element();
         resizable_panel()

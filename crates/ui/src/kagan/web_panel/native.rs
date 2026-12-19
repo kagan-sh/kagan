@@ -1,50 +1,163 @@
-use gpui_kit::{AnyElement, App, Entity, Window};
-use kg_domain::PluginId;
-use kg_plugins::{PluginHost, SCHEME};
+use gpui::{AnyElement, App, Entity, Window};
+use kg_domain::{PluginId, Slot as HostSlot};
+use kg_plugins::PluginHost;
 
 use super::{page_watch, sentence};
 use crate::kagan::surface::Slot;
-use crate::kagan::{Kagan, right, screen};
-use crate::web::{self, BRIDGE};
-use crate::web_page::{SyncAction, WebViewPool, reveal_view, sync_global_visibility};
+use crate::kagan::{Kagan, Shown as CenterShown, right, screen};
+use crate::web;
+use crate::web_page::{SyncAction, WebViewPool, sync_global_visibility};
+
+pub(super) mod ipc;
+mod page;
+
+use ipc::{BusyReplies, PageIpc, PageSignal};
+use page::{close_page, page_live, place};
 
 pub(super) type Pages = WebViewPool<String, SlotMeta>;
 pub(super) type SlotHeld = crate::web_page::Held<String, SlotMeta>;
+
+const NOT_LOADED_NOTE: &str =
+    "This plugin is not loaded. Enable or reload it in Settings → Plugins.";
 
 pub(super) struct SlotMeta {
     pub(super) plugin: PluginId,
     pub(super) panel: String,
     pub(super) file: String,
     pub(super) generation: u64,
+    pub(super) seen: u64,
     pub(super) theme: web::ThemeCss,
-    pub(super) _drain: gpui_kit::Task<()>,
-    pub(super) ipc: async_channel::Sender<String>,
+    pub(super) _drain: gpui::Task<()>,
+    pub(super) focus: Option<gpui::Subscription>,
+    pub(super) ipc: async_channel::Sender<PageIpc>,
+    pub(super) replies: BusyReplies,
+    pub(super) signals: PageSignal,
     pub(super) life: std::sync::Arc<()>,
     pub(super) shown: Option<bool>,
+    pub(super) keyboard_focused: std::cell::Cell<bool>,
 }
 
-struct Shown {
-    note: Option<String>,
-    page: Option<Entity<gpui_webview::WebView>>,
-}
-
-struct Built {
-    view: Entity<gpui_webview::WebView>,
-    theme: web::ThemeCss,
-    drain: gpui_kit::Task<()>,
-    ipc: async_channel::Sender<String>,
-    life: std::sync::Arc<()>,
-    note: Option<String>,
+pub(super) fn next_seen() -> u64 {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
 }
 
 pub(super) fn body(slot: &Slot, file: &str, window: &mut Window, cx: &mut App) -> AnyElement {
     let shown = place(slot, file, window, cx);
+    if shown.loading {
+        return super::loading(&slot.id, cx);
+    }
+    let has_page = shown.page.is_some();
+    #[cfg(test)]
+    let has_page = has_page || super::tests::fake_known(&slot.plugin, &slot.contribution);
+    if has_page {
+        bind_keyboard(slot, window, cx);
+    }
     panel_body(
         &slot.id,
         shown.note.as_deref(),
-        shown.page.map(gpui_kit::IntoElement::into_any_element),
+        shown.page.map(gpui::IntoElement::into_any_element),
         cx,
     )
+}
+
+fn bind_keyboard(slot: &Slot, window: &mut Window, cx: &mut App) {
+    let _ = slot.focus.clone().tab_stop(true);
+    let Some(index) = find(cx, &slot.id) else {
+        return;
+    };
+    let plugin = cx.default_global::<Pages>().pages[index]
+        .meta
+        .plugin
+        .clone();
+    let panel = cx.default_global::<Pages>().pages[index].meta.panel.clone();
+    if cx.default_global::<Pages>().pages[index]
+        .meta
+        .focus
+        .is_none()
+    {
+        let focus_plugin = plugin.clone();
+        let focus_panel = panel.clone();
+        let subscription = window.on_focus_in(&slot.focus, cx, move |_window, cx| {
+            focus_page(&focus_plugin, &focus_panel, cx);
+        });
+        cx.default_global::<Pages>().pages[index].meta.focus = Some(subscription);
+    }
+    let focused = slot.focus.contains_focused(window, cx);
+    let was = cx.default_global::<Pages>().pages[index]
+        .meta
+        .keyboard_focused
+        .get();
+    if focused && !was {
+        cx.default_global::<Pages>().pages[index]
+            .meta
+            .keyboard_focused
+            .set(true);
+        focus_page(&plugin, &panel, cx);
+    } else if !focused && was {
+        cx.default_global::<Pages>().pages[index]
+            .meta
+            .keyboard_focused
+            .set(false);
+        release_page(&plugin, &panel, cx);
+    }
+}
+
+fn panel_view(plugin: &PluginId, panel: &str, cx: &App) -> Option<Entity<kg_webview::WebView>> {
+    cx.try_global::<Pages>()?
+        .pages
+        .iter()
+        .find(|page| page.meta.plugin == *plugin && page.meta.panel == panel)?
+        .state
+        .view_cloned()
+}
+
+fn focus_page(plugin: &PluginId, panel: &str, cx: &mut App) {
+    #[cfg(test)]
+    if super::tests::fake_known(plugin, panel) {
+        super::tests::record_focus(plugin, panel);
+        return;
+    }
+    let Some(view) = panel_view(plugin, panel, cx) else {
+        return;
+    };
+    if let Err(error) = view.read(cx).focus() {
+        kg_core::log::error(format_args!(
+            "a web panel could not take keyboard focus: {error}"
+        ));
+    }
+}
+
+pub(super) fn page_holds_keyboard(
+    kagan: &Kagan,
+    plugin: &PluginId,
+    panel: &str,
+    window: &Window,
+    cx: &App,
+) -> bool {
+    kagan
+        .slots
+        .tool
+        .iter()
+        .chain(kagan.screen.page())
+        .chain(kagan.right.slots.iter())
+        .chain(kagan.slots.replaced.mounted.values())
+        .any(|slot| {
+            slot.plugin == *plugin
+                && slot.contribution == panel
+                && slot.focus.contains_focused(window, cx)
+        })
+}
+
+pub(super) fn release_page(plugin: &PluginId, panel: &str, cx: &App) {
+    #[cfg(test)]
+    if super::tests::fake_known(plugin, panel) {
+        super::tests::record_blur(plugin, panel);
+        return;
+    }
+    if let Some(view) = panel_view(plugin, panel, cx) {
+        view.read(cx).release_keyboard();
+    }
 }
 
 // A warning alone fills the panel. Over a page it takes its own height; the page gets the rest.
@@ -65,35 +178,86 @@ pub(crate) fn deliver(
     message: &str,
     cx: &mut App,
 ) -> Result<(), String> {
-    let Some(script) = web::page_event(message) else {
-        return Err("a page message must be JSON".into());
-    };
-    let Some((view, shown)) = cx.try_global::<Pages>().and_then(|pages| {
+    let script = web::page_event(message).ok_or("a page message must be JSON")?;
+    evaluate(plugin, panel, &script, cx)
+}
+
+pub(crate) fn reply(
+    plugin: &PluginId,
+    panel: &str,
+    id: &str,
+    reply: &std::result::Result<serde_json::Value, String>,
+    cx: &mut App,
+) -> Result<(), String> {
+    let script = web::page_reply(id, reply).ok_or("a page reply must be JSON")?;
+    evaluate(plugin, panel, &script, cx)
+}
+
+pub(super) fn evaluate(
+    plugin: &PluginId,
+    panel: &str,
+    script: &str,
+    cx: &mut App,
+) -> Result<(), String> {
+    let Some(held) = cx.try_global::<Pages>().and_then(|pages| {
         pages
             .pages
             .iter()
             .find(|page| page.meta.plugin == *plugin && page.meta.panel == panel)
-            .map(|page| {
-                let shown = page.meta.shown.unwrap_or_else(|| {
-                    page.view
-                        .as_ref()
-                        .is_some_and(|view| view.read(cx).visible())
-                });
-                (page.view.clone(), shown)
-            })
     }) else {
         return Err("the web panel is not on screen".into());
     };
-    if !shown {
-        return Err("the web panel is not on screen".into());
+    #[cfg(test)]
+    if super::tests::fake_known(plugin, panel) {
+        let url = super::tests::fake_url(plugin, panel);
+        if !super::drive::own_origin(plugin, &url) {
+            kg_core::log::error(format_args!(
+                "a web panel message was dropped: the page is not the plugin's own"
+            ));
+            return Ok(());
+        }
+        super::tests::record_script(plugin, panel, script);
+        return Ok(());
     }
-    let Some(view) = view else {
+    let Some(view) = held.state.view_cloned() else {
         return Err("the page could not take the message: it is not open".into());
     };
+    let url = view.read(cx).url();
+    if !super::drive::own_origin(plugin, &url) {
+        kg_core::log::error(format_args!(
+            "a web panel message for {plugin} {panel} was dropped: the page is not the plugin's own"
+        ));
+        return Ok(());
+    }
     view.update(cx, |view, _| {
-        view.evaluate_script(&script)
+        view.evaluate_script(script)
             .map_err(|error| format!("the page could not take the message: {error}"))
     })
+}
+
+pub(crate) fn load(
+    plugin: &PluginId,
+    panel: &str,
+    url: Option<&str>,
+    cx: &mut App,
+) -> Result<(), String> {
+    let Some((file, view)) = cx.try_global::<Pages>().and_then(|pages| {
+        pages
+            .pages
+            .iter()
+            .find(|page| page.meta.plugin == *plugin && page.meta.panel == panel)
+            .map(|page| (page.meta.file.clone(), page.state.view_cloned()))
+    }) else {
+        return Err("the web panel is not open".into());
+    };
+    let Some(view) = view else {
+        return Err("the page could not load the address: it is not open".into());
+    };
+    let grants =
+        PluginHost::try_global(cx).map_or_default(|host| host.read(cx).fetch_hosts(plugin));
+    let target = web::panel_target(&plugin.0, &file, &grants, url)?;
+    view.update(cx, |view, _| view.load_url(&target));
+    Ok(())
 }
 
 pub(crate) fn clear(cx: &mut App) {
@@ -104,11 +268,12 @@ pub(crate) fn clear(cx: &mut App) {
 
 // The page a surface command drives, found by the plugin and panel id it names. The page is
 // driven even when it is not drawn: a preview's window is never on screen.
-pub(crate) fn page(
+#[cfg(all(test, target_os = "macos"))]
+pub(super) fn page(
     plugin: &PluginId,
     panel: &str,
     cx: &App,
-) -> Result<Entity<gpui_webview::WebView>, kg_domain::OpError> {
+) -> Result<Entity<kg_webview::WebView>, kg_domain::OpError> {
     use kg_domain::OpError;
     let held = cx
         .try_global::<Pages>()
@@ -121,11 +286,11 @@ pub(crate) fn page(
         .ok_or_else(|| {
             OpError::NotFound("the web panel is not open; open it with kg surface open".into())
         })?;
-    held.view.clone().ok_or_else(|| {
+    held.state.view_cloned().ok_or_else(|| {
         OpError::Failed(
-            held.note
-                .clone()
-                .unwrap_or_else(|| "the web panel has no page".into()),
+            held.state
+                .note()
+                .map_or_else(|| "the web panel has no page".into(), str::to_owned),
         )
     })
 }
@@ -166,271 +331,81 @@ pub(crate) fn forget(slot: &str, cx: &mut App) {
 }
 
 pub(crate) fn sync(kagan: &Kagan, cx: &mut App) {
-    if !cx.has_global::<Pages>() {
+    if cx
+        .try_global::<Pages>()
+        .is_none_or(|pages| pages.pages.is_empty())
+    {
         return;
     }
     page_watch::drop_stale(cx);
     let open = listed(kagan, cx);
-    let css = web::theme_css(cx);
     sync_global_visibility::<String, SlotMeta>(cx, |page| {
         match open.iter().find(|(id, _)| id == &page.key) {
-            Some((_, drawn)) => SyncAction::Keep { visible: *drawn },
+            Some((_, drawn)) => {
+                if *drawn && page.meta.shown != Some(true) {
+                    page.meta.seen = next_seen();
+                }
+                page.meta.shown = Some(*drawn);
+                SyncAction::Keep { visible: *drawn }
+            }
             None => SyncAction::Evict,
         }
     });
-    let updates: Vec<_> = cx
-        .default_global::<Pages>()
-        .pages
-        .iter()
-        .enumerate()
-        .filter(|(_, page)| open.iter().any(|(id, drawn)| *drawn && id == &page.key))
-        .map(|(index, _)| index)
-        .collect();
-    for index in updates {
-        refresh_theme_with(cx, index, &css);
-    }
 }
 
 // Pushes the live Workbench theme to every open page, even when the window is not drawing.
 pub(crate) fn repaint(cx: &mut App) {
-    if cx.has_global::<Pages>() {
-        let css = web::theme_css(cx);
-        let views: Vec<_> = cx
-            .default_global::<Pages>()
-            .pages
-            .iter()
-            .enumerate()
-            .filter_map(|(index, page)| page.view.clone().map(|view| (index, view)))
-            .collect();
-        for (index, view) in views {
-            if cx.default_global::<Pages>().pages[index].meta.theme.get() == css {
-                continue;
-            }
-            cx.default_global::<Pages>().pages[index]
-                .meta
-                .theme
-                .set(css.clone());
-            paint_theme(&view, cx);
+    if cx
+        .try_global::<Pages>()
+        .is_none_or(|pages| pages.pages.is_empty())
+    {
+        return;
+    }
+    let css = web::theme_css(cx);
+    let views: Vec<_> = cx
+        .default_global::<Pages>()
+        .pages
+        .iter()
+        .enumerate()
+        .filter_map(|(index, page)| page.state.view_cloned().map(|view| (index, view)))
+        .collect();
+    for (index, view) in views {
+        if cx.default_global::<Pages>().pages[index].meta.theme.get() == css {
+            continue;
         }
+        cx.default_global::<Pages>().pages[index]
+            .meta
+            .theme
+            .set(css.clone());
+        paint_theme(&view, cx);
     }
 }
 
-fn place(slot: &Slot, file: &str, window: &mut Window, cx: &mut App) -> Shown {
-    let Some(host) = PluginHost::try_global(cx) else {
-        return noted("the plugin is not loaded");
-    };
-    let (root, grants, generation) = {
-        let host = host.read(cx);
-        let Some(root) = host.plugin_root(&slot.plugin) else {
-            return noted("the plugin is not loaded");
-        };
-        (
-            root,
-            host.fetch_hosts(&slot.plugin),
-            host.generation(&slot.plugin).unwrap_or(0),
-        )
-    };
-    open_page(slot, file, &root, &grants, generation, window, cx)
-}
-
-fn noted(reason: &str) -> Shown {
-    Shown {
-        note: Some(reason.to_owned()),
-        page: None,
+pub(crate) fn make_room(cx: &mut App) {
+    let limit = crate::web_page::MAX_LIVE_PAGES;
+    let over = cx
+        .try_global::<Pages>()
+        .is_some_and(|pages| pages.pages.iter().filter(|page| page_live(page)).count() > limit);
+    if !over {
+        return;
     }
-}
-
-fn open_page(
-    slot: &Slot,
-    file: &str,
-    root: &std::path::Path,
-    grants: &[kg_plugins::ViewGrant],
-    generation: u64,
-    window: &mut Window,
-    cx: &mut App,
-) -> Shown {
-    if let Some(index) = find(cx, &slot.id) {
-        let same = {
-            let held = &cx.default_global::<Pages>().pages[index];
-            held.meta.generation == generation && held.meta.file == file
-        };
-        if same {
-            refresh_theme(cx, index);
-            let view = cx.default_global::<Pages>().pages[index].view.clone();
-            if let Some(view) = &view {
-                reveal_view(view, cx);
-            }
-            let note = cx.default_global::<Pages>().pages[index].note.clone();
-            return Shown { note, page: view };
-        }
-        crate::web_page::conceal_global_at::<String, SlotMeta>(cx, index);
-        cx.default_global::<Pages>().pages.remove(index);
+    let mut pages = std::mem::take(cx.default_global::<Pages>());
+    let removed = pages.evict_oldest(
+        limit,
+        |page| page.meta.seen,
+        page_live,
+        |page| page_live(page) && page.meta.shown == Some(false),
+        cx,
+    );
+    for page in removed {
+        close_page(page);
     }
-    match build(slot, file, root, grants, generation, window, cx) {
-        Ok(built) => {
-            let view = built.view.clone();
-            let note = built.note.clone();
-            cx.default_global::<Pages>().save(
-                None,
-                SlotHeld {
-                    key: slot.id.clone(),
-                    view: Some(built.view),
-                    note: note.clone(),
-                    meta: SlotMeta {
-                        plugin: slot.plugin.clone(),
-                        panel: slot.contribution.clone(),
-                        file: file.to_owned(),
-                        generation,
-                        theme: built.theme,
-                        _drain: built.drain,
-                        ipc: built.ipc,
-                        life: built.life,
-                        shown: None,
-                    },
-                },
-            );
-            Shown {
-                note,
-                page: Some(view),
-            }
-        }
-        Err(message) => {
-            let (ipc, disconnected) = async_channel::bounded(1);
-            drop(disconnected);
-            cx.default_global::<Pages>().save(
-                None,
-                SlotHeld {
-                    key: slot.id.clone(),
-                    view: None,
-                    note: Some(message.clone()),
-                    meta: SlotMeta {
-                        plugin: slot.plugin.clone(),
-                        panel: slot.contribution.clone(),
-                        file: file.to_owned(),
-                        generation,
-                        theme: web::ThemeCss::new(String::new()),
-                        _drain: gpui_kit::Task::ready(()),
-                        ipc,
-                        life: std::sync::Arc::new(()),
-                        shown: None,
-                    },
-                },
-            );
-            noted(&message)
-        }
-    }
-}
-
-fn build(
-    slot: &Slot,
-    file: &str,
-    root: &std::path::Path,
-    grants: &[kg_plugins::ViewGrant],
-    generation: u64,
-    window: &mut Window,
-    cx: &mut App,
-) -> Result<Built, String> {
-    let theme = web::ThemeCss::new(web::theme_css(cx));
-    let served_theme = theme.clone();
-    let root = root.to_path_buf();
-    let plugin_id = slot.plugin.0.clone();
-    let grants = grants.to_vec();
-    let url = web::page_url(&plugin_id, file)?;
-    let life = std::sync::Arc::new(());
-    let alive = std::sync::Arc::downgrade(&life);
-    let (sender, receiver) = async_channel::bounded::<String>(32);
-    let ipc = sender.clone();
-    let plugin = slot.plugin.clone();
-    let panel = slot.contribution.clone();
-    let navigation = plugin_id.clone();
-    let ipc_plugin = plugin_id.clone();
-    let protocol_plugin = plugin_id.clone();
-    #[cfg(target_os = "macos")]
-    let (store, store_note) = store_for(slot, cx)?;
-    // Windows deletes its profile when the page closes, and Linux has no durable store.
-    #[cfg(not(target_os = "macos"))]
-    let (store, store_note) = (None, None);
-    let view = crate::web_page::open_view(window, cx, move |builder| {
-        crate::web_page::with_store(builder, store)
-            .with_url(&url)
-            .with_navigation_handler(move |target| web::allows_navigation(&navigation, &target))
-            .with_file_dialog(false)
-            .with_drag_drop_handler(|_| true)
-            .with_initialization_script(BRIDGE)
-            .with_ipc_handler(move |request: wry::http::Request<String>| {
-                if !web::allows_navigation(&ipc_plugin, &request.uri().to_string()) {
-                    return;
-                }
-                let body = request.into_body();
-                if body.len() <= kg_plugins::MESSAGE_CAP {
-                    if let Err(error) = sender.try_send(body) {
-                        eprintln!("kg: the page message was not delivered: {error}");
-                    }
-                } else {
-                    eprintln!(
-                        "kg: the page sent {} bytes; the cap is {}",
-                        body.len(),
-                        kg_plugins::MESSAGE_CAP
-                    );
-                }
-            })
-            .with_custom_protocol(SCHEME.to_owned(), move |_id, request| {
-                let css = served_theme.get();
-                let served = web::serve(
-                    &root,
-                    &protocol_plugin,
-                    request.method().as_str(),
-                    &request.uri().to_string(),
-                    &grants,
-                    &css,
-                );
-                http_response(served)
-            })
-    })?;
-    let drain = page_watch::watch(receiver, plugin, panel, generation, alive, cx);
-    Ok(Built {
-        view,
-        theme,
-        drain,
-        ipc,
-        life,
-        note: store_note,
-    })
-}
-
-// Only macOS has a durable store (a `WKWebsiteDataStore`). Elsewhere "store": true stays private.
-#[cfg(target_os = "macos")]
-fn store_for(slot: &Slot, cx: &App) -> Result<(Option<[u8; 16]>, Option<String>), String> {
-    let wants_store = PluginHost::global(cx)
-        .read(cx)
-        .web_store(&slot.plugin, &slot.contribution);
-    if !wants_store {
-        return Ok((None, None));
-    }
-    if crate::web_page::macos_major() < 14 {
-        return Ok((None, Some(crate::web_page::STORE_NEEDS_MACOS.to_owned())));
-    }
-    let data = PluginHost::global(cx).read(cx).plugin_data(&slot.plugin);
-    let store =
-        kg_plugins::keep_store(&data, &slot.contribution).map_err(|error| error.to_string())?;
-    Ok((Some(store), None))
-}
-
-fn http_response(
-    served: crate::web::Served,
-) -> wry::http::Response<std::borrow::Cow<'static, [u8]>> {
-    wry::http::Response::builder()
-        .status(served.status)
-        .header(wry::http::header::CONTENT_TYPE, served.mime)
-        .header(wry::http::header::CONTENT_SECURITY_POLICY, served.csp)
-        .header(wry::http::header::CACHE_CONTROL, "no-store")
-        .body(std::borrow::Cow::Owned(served.body))
-        .unwrap_or_else(|_| wry::http::Response::new(std::borrow::Cow::Owned(Vec::new())))
+    *cx.default_global::<Pages>() = pages;
 }
 
 fn listed(kagan: &Kagan, cx: &App) -> Vec<(String, bool)> {
     let mut open = Vec::new();
-    let full = kagan.right.fill == right::Fill::Window && kagan.panes.right;
+    let full = kagan.full_screen();
     let tab = right::selected_tab(kagan, cx);
     let right_on = kagan.right_drawn();
     for slot in &kagan.right.slots {
@@ -448,45 +423,66 @@ fn listed(kagan: &Kagan, cx: &App) -> Vec<(String, bool)> {
     {
         open.push((slot.id.clone(), left));
     }
-    if let Some(page) = kagan.screen.committed_page()
+    if let Some(page) = kagan.screen.page()
         && page.web.is_some()
     {
-        let drawn = !full && kagan.screen.page().is_some_and(|shown| shown.id == page.id);
-        open.push((page.id.clone(), drawn));
+        open.push((page.id.clone(), !full));
+    }
+    for (slot, drawn) in [
+        (HostSlot::Threads, left),
+        (
+            HostSlot::Review,
+            !full && matches!(kagan.screen.current(), screen::Center::Review(_)),
+        ),
+        (
+            HostSlot::Chat,
+            !full
+                && matches!(
+                    kagan.screen.current(),
+                    screen::Center::Work(CenterShown::Chat(_))
+                ),
+        ),
+    ] {
+        if let Some(mounted) = kagan.slots.replaced.mounted.get(&slot)
+            && mounted.web.is_some()
+        {
+            open.push((mounted.id.clone(), drawn));
+        }
     }
     open
 }
 
-fn refresh_theme(cx: &mut App, index: usize) {
-    let css = web::theme_css(cx);
-    refresh_theme_with(cx, index, &css);
+pub(super) fn failure(slot: &str, cx: &App) -> Option<String> {
+    let pages = cx.try_global::<Pages>()?;
+    let held = pages.pages.iter().find(|page| page.key == slot)?;
+    if held.state.view().is_some() {
+        return None;
+    }
+    held.state.note().map(str::to_owned)
 }
 
-fn refresh_theme_with(cx: &mut App, index: usize, css: &str) {
-    if cx.default_global::<Pages>().pages[index].meta.theme.get() == css {
-        return;
-    }
-    cx.default_global::<Pages>().pages[index]
-        .meta
-        .theme
-        .set(css.to_owned());
-    if let Some(view) = cx.default_global::<Pages>().pages[index].view.clone() {
-        paint_theme(&view, cx);
-    }
-}
-
-fn paint_theme(view: &Entity<gpui_webview::WebView>, cx: &mut App) {
+fn paint_theme(view: &Entity<kg_webview::WebView>, cx: &mut App) {
     let native = match crate::theme::ThemeState::global(cx).read(cx).mode {
-        gpui_kit::component::ThemeMode::Light => wry::Theme::Light,
-        gpui_kit::component::ThemeMode::Dark => wry::Theme::Dark,
+        kg_kit::component::ThemeMode::Light => kg_webview::Theme::Light,
+        kg_kit::component::ThemeMode::Dark => kg_webview::Theme::Dark,
     };
+    let background = crate::web_page::page_background(cx);
     let script = web::theme_refresh(cx);
     view.update(cx, |view, _| {
         if let Err(error) = view.set_theme(native) {
-            eprintln!("kg: a web panel could not take the theme: {error}");
+            kg_core::log::error(format_args!(
+                "a web panel could not take the theme: {error}"
+            ));
+        }
+        if let Err(error) = view.set_background_color(background) {
+            kg_core::log::error(format_args!(
+                "a web panel could not take the background color: {error}"
+            ));
         }
         if let Err(error) = view.evaluate_script(&script) {
-            eprintln!("kg: a web panel could not refresh its colors: {error}");
+            kg_core::log::error(format_args!(
+                "a web panel could not refresh its colors: {error}"
+            ));
         }
     });
 }
@@ -498,7 +494,7 @@ pub(super) fn find(cx: &App, slot: &str) -> Option<usize> {
         .position(|page| page.key == slot)
 }
 
-#[cfg(all(test, target_os = "macos"))]
+#[cfg(test)]
 pub(super) fn save(cx: &mut App, slot: SlotHeld) {
     cx.default_global::<Pages>().save(None, slot);
 }

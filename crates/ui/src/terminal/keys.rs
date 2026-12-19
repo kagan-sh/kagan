@@ -1,4 +1,4 @@
-use gpui_kit::{Keystroke, Modifiers};
+use gpui::{Keystroke, Modifiers};
 use kg_domain::KeyPlatform;
 
 pub(crate) fn bytes(keystroke: &Keystroke, app_cursor: bool) -> Option<String> {

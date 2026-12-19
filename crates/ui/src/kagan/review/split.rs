@@ -1,12 +1,12 @@
 use std::ops::Range;
 
-use gpui_kit::component::{ActiveTheme as _, h_flex, v_flex};
-use gpui_kit::{
+use gpui::{
     AnyElement, App, Context, IntoElement, ParentElement as _, Pixels, Styled as _, div, px,
 };
 use kg_domain::{DiffLine, DiffSide};
+use kg_kit::component::{ActiveTheme as _, h_flex, v_flex};
 
-use super::lines::{fold_key, gutter, line_fade, line_key, line_width, owns_comment, row_height};
+use super::lines::{gutter, line_fade, line_key, line_width, owns_comment, row_height};
 use super::rows::{ReviewRow, SplitRow, split_rows};
 use crate::design::geometry::review;
 use crate::kagan::Kagan;
@@ -102,26 +102,18 @@ impl Kagan {
         let ReviewRow::Fold { lines } = &rows[index] else {
             return div().into_any_element();
         };
-        match fold_key(lines) {
-            Some(key)
-                if !self
-                    .screen
-                    .review()
-                    .is_some_and(|review| review.expanded.contains(&key)) =>
-            {
-                Self::review_fold_closed(key, lines, cx)
-            }
-            _ => {
-                let column = px(self.review_body_width() / 2.);
-                v_flex()
-                    .w_full()
-                    .children(
-                        lines
-                            .iter()
-                            .map(|line| self.split_fold_line(line, index, column, cx)),
-                    )
-                    .into_any_element()
-            }
+        if let Some(key) = self.collapsed_fold(lines) {
+            Self::review_fold_closed(key, lines, cx)
+        } else {
+            let column = px(self.review_body_width() / 2.);
+            v_flex()
+                .w_full()
+                .children(
+                    lines
+                        .iter()
+                        .map(|line| self.split_fold_line(line, index, column, cx)),
+                )
+                .into_any_element()
         }
     }
 

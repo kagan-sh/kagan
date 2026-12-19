@@ -60,9 +60,32 @@ pub enum UiOp {
         #[arg(long, default_value_t = 0)]
         window: u32,
     },
+    #[command(about = "Set a web page control's text")]
+    Fill {
+        element_id: String,
+        text: String,
+        #[arg(long, default_value_t = 0)]
+        window: u32,
+    },
     /// Send text to the focused control
     Type {
         text: String,
+        #[arg(long, default_value_t = 0)]
+        window: u32,
+    },
+    #[command(
+        about = "Press enter, escape, tab, a letter, or an arrow in the web page the ref names"
+    )]
+    Press {
+        element_id: String,
+        key: String,
+        #[arg(long, default_value_t = 0)]
+        window: u32,
+    },
+    #[command(about = "Choose a web page select control's option")]
+    Select {
+        element_id: String,
+        option: String,
         #[arg(long, default_value_t = 0)]
         window: u32,
     },
@@ -135,4 +158,15 @@ pub enum DropSide {
     #[default]
     Middle,
     Bottom,
+}
+
+impl DropSide {
+    #[must_use]
+    pub fn fraction(self) -> f32 {
+        match self {
+            Self::Top => 0.125,
+            Self::Middle => 0.5,
+            Self::Bottom => 0.875,
+        }
+    }
 }

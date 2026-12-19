@@ -1,41 +1,27 @@
 ---
 name: kg-plugin-authoring
-description: "Build, check, preview, install, or fix a kagan plugin (panel, command, agent tool, or skill) with kg plugin. The person approves powers."
+description: "Build, check, preview, install, or fix a kagan web plugin with kg plugin. The person approves powers."
 ---
 
 # Authoring kagan Plugins (`kg plugin`)
 
-You are running inside the **kagan desktop IDE**. The running app is the contract: run `kg plugin types <path>` after upgrading kagan or before calling any new host function/component.
+You are in the **kagan desktop IDE**. Run `kg plugin types <path>` after upgrades or new host calls; rely on `kagan.d.ts` and `kagan-page.d.ts`. The person approves powers in the window, not `kg ui`.
 
-## Prefer kagan plugin workflow (DO / DON'T)
+## Workflow
 
-| Need | DO (use kagan) | DON'T |
-| --- | --- | --- |
-| Start a new plugin | `kg plugin new <name>` | Do not hand-craft manifest boilerplate manually |
-| Draw clickable UI controls | Use `KgButton`, `KgInput`, `KgTextarea` from `gpui-component` with stable ids | NEVER use plain `Button` (`kg ui` cannot click it and `kg plugin check` warns) |
-| Validate before installing | `kg plugin check <path>` | Do not skip check and install broken manifests |
-| Test a plugin live | `kg plugin preview start <path>` + `KG_DATA_DIR=... KG_SOCKET=... kg ui ...` | Do not test by driving the person's main kagan window |
-| Approve plugin powers | Let the person approve in the kagan window | NEVER answer approvals or click Approve with `kg ui` |
+1. `kg plugin new <name>` writes `kagan.json`, `main.js`, `kagan.d.ts`, `kagan-page.d.ts`, `ui/index.html`, `ui/app.js` (id `dev.kagan.<name>`, demo command and left panel `hello`).
+2. Edit `kagan.json`: required `id` (reverse-DNS), `name`, `version`, `kagan` (`">=0.27.0"`), `entry` (`"main.js"`); add powers, settings, commands (including `"kind": "toggle"` with `setCommandState`/`setCommandTitle`, `"header": true`, `"menu": true`), SVG `icon` paths (`.svg`, <= 64 KiB), tools, cli, events, schedules, exports, themes, `ui`. Never declare `"view"`, `ui.overlay`, string `ui.settings` or `gpui-*`.
+3. Edit `main.js` and `ui/` pages. Validate with `kg plugin check <path>`. Preview with `kg plugin preview start <path>` (add `--interactive-approvals` for approval UI): approve once, prefix `kg ui`, read `kg plugin logs <id>`, and run `kg thread run` with its printed `KG_DATA_DIR`/`KG_SOCKET`. Saves reload live; grown powers need restart, and stop with the printed `stop it:` line. Install with `kg plugin install <path>`; share with `kg plugin share <path>` after pushing.
+4. Read references as needed: `references/manifest.md` for manifest, icons, status, `header`/`menu`; `references/host-and-jobs.md` for jobs, modules, host calls and provenance; `references/ui-controls.md` for panels, theme, page bridge; `references/check.md` for check diagnostics; `references/chat.md` for chat slots; `references/share.md` for publishing.
 
-## Read only the relevant reference
+## Runtime rules (kg-script)
 
-- `references/manifest.md` — all optional `kagan.json` fields (contributions, settings, powers, events, schedules, calls).
-- `references/host-and-jobs.md` — starter job loop, job kinds, and host calls.
-- `references/ui-controls.md` — fields, web pages, and drag and drop.
-- `references/chat.md` — replacing the ACP chat slot (`kagan/chat`) and adding prompt buttons.
-- `references/check.md` — what `kg plugin check` refuses vs skips.
-- `references/share.md` — plugin index entry, team index, and teammate install.
+- **Entry:** ES module; default export ignored. Top-level code runs on load (5 s sync budget); use top-level `await` with `next()`/`reply()`/`fail()` from `kagan/jobs`; 50 ms per slice (timers clamp 4/10 ms), 64 MiB memory, 1 MiB stack. Heavy work: `process.run` or `powers.sidecar`.
+- **Modules:** `path`, `os`, `process` (`env` empty, `platform`, `arch`, `dataDir`), `crypto`, `console`, timers, `queueMicrotask`, `TextEncoder`/`TextDecoder`, `URL`/`URLSearchParams`, `fetch`, `localStorage`. Refused: `node:*`, `buffer`, `zlib`, `net`, `url`, `websocket`; no `Buffer`.
+- **fetch:** `powers.fetch` entries only (HTTPS 443 or loopback `http://127.0.0.1:<port>`); other IP literals refused; no proxy; redirects re-authorized; 8 MiB cap; 30 s.
+- **fs/promises:** `readFile`, `writeFile`, `mkdir`, `readdir`, `stat`, `unlink`, `rename`, `exists`; relative paths resolve in the data folder; reads stay in read roots (64 MiB), writes only in the data folder (8 MiB), symlink escapes refused. **localStorage** is sync JSON there (1 MiB). Never poll: use `kagan/files` `watch`.
+- **Pages:** HTML in the plugin folder on `kagan-plugin://<id>/`; CSP blocks frames/forms; no powers. `window.kagan.post`/`request` sends `page` jobs `{ panelId, message }`; plugin uses `kagan/panel` `post`/`load` and page `kagan` event. Use the `.kagan-*` classes in `references/ui-controls.md`.
+- **`kg ui` on pages:** titled document; refs `<panel-node-id>/<n>`; snapshot reads any window; page verbs and `kg surface` mutators need `kg plugin preview`; `panel.load` is snapshot-only. Approvals stay native; `kg ui` cannot answer.
+- **Outdated & floor:** declare `"kagan": ">=0.27.0"`. A floor before 0.27.0, `"view"`, `ui.overlay` or string `ui.settings` is outdated: never loaded; `kg plugin list --json` says `outdated`; `kg plugin check` refuses it. A `gpui-*` import fails load with `Made for kagan's old plugin UI. Update it to a version for kagan 0.27.0 or later.` Recover a crashing plugin with `--safe-mode` (or `plugin-safe-mode`) and read `kg plugin logs <id>`.
 
-## Build order
-
-1. **Scaffold:** `kg plugin new <name>` writes `kagan.json`, `main.js`, `jsconfig.json`, `kagan.d.ts` (id `dev.kagan.<name>`, keyless command `hello`—bind via `kg keymap set <id>:hello <key>`; `"header": true` + `"when": "thread"` puts the command at the top of the thread actions menu).
-2. **Manifest (`kagan.json`):** required fields are `id` (reverse-DNS), `name`, `version`, `kagan` (`">=0.1.0"`), and `entry` (`"main.js"`).
-3. **Views & jobs (`main.js`):** default export is a View whose `init` starts the job loop; named exports match manifest views.
-4. **Controls:** use `KgButton` from `gpui-component` with stable ids for every clickable control.
-5. **Chat slot:** a `center` panel with `"replaces": "chat"`, `"follows": "thread"`, and `"areas": ["chat"]` draws ACP transcripts with `kagan/chat`; `"prompt": true` places a command before Send.
-6. **Check:** `kg plugin check <path>` validates manifest, entry, contributions, host exports, and component schemas. Fix every error first.
-7. **Preview:** `kg plugin preview start <path>` starts an isolated kagan and waits for the person to approve once. Prefix every QA command with the `KG_DATA_DIR` and `KG_SOCKET` it prints (`kg ui snapshot`, `kg ui click <id>`, `kg plugin logs <id>`). Saves reload live (errors go to `watch.log`; added powers fail with `powers grew`, so restart preview). Inside preview, `kg thread run` takes `--project-id personal --environment personal`. Stop with `kg plugin preview stop <id>` (no env vars).
-8. **Install:** `kg plugin install <path>` (without preview env vars); the person approves again.
-9. **Share:** commit, push, then run `kg plugin share <path>`.
-
-Rely only on APIs in `kagan.d.ts`; unavailable host areas fail explicitly. A chat plugin draws; the host handles input and approvals.
+Keep secrets in the script; render untrusted text with `textContent`. Host calls include `openNewThread({ projectId? })`; sends carry host-stamped `origin`.

@@ -1,13 +1,13 @@
 use std::collections::BTreeMap;
 
-use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::v_flex;
-use gpui_kit::prelude::FluentBuilder as _;
-use gpui_kit::{
+use gpui::prelude::FluentBuilder as _;
+use gpui::{
     Action, AnyElement, App, Context, InteractiveElement as _, IntoElement, KeyBinding,
     ParentElement as _, Styled as _, Window, actions, div, px,
 };
 use kg_domain::{PluginId, ThreadId};
+use kg_kit::component::ActiveTheme as _;
+use kg_kit::component::v_flex;
 
 use super::Kagan;
 use super::surface;
@@ -22,29 +22,31 @@ pub(super) const WIDTH_RANGE: (f32, f32) = kg_domain::prefs::RIGHT_WIDTH_RANGE;
 pub(super) struct Sidebar {
     pub(super) slots: Vec<super::surface::Slot>,
     pub(super) tab: Option<Tab>,
-    // Whether the column is drawn for the shown thread. A thread starts closed, and the toggle
-    // opens it for that thread alone.
+    // Whether the column is drawn for the shown thread. A thread starts at `default_open`, and the
+    // toggle opens or closes it for that thread alone.
     pub(super) open: bool,
+    pub(super) default_open: bool,
     pub(super) worktrees: BTreeMap<String, std::path::PathBuf>,
     // The thread the live record belongs to, and the records of the threads left behind.
     thread: Option<ThreadId>,
     parked: BTreeMap<Option<ThreadId>, Panel>,
     pub(super) menu: Option<(
-        gpui_kit::Entity<gpui_kit::component::menu::PopupMenu>,
-        gpui_kit::Subscription,
+        gpui::Entity<kg_kit::component::menu::PopupMenu>,
+        gpui::Subscription,
     )>,
-    pub(super) scroll: gpui_kit::ScrollHandle,
+    pub(super) scroll: gpui::ScrollHandle,
     pub(super) fill: Fill,
     pub(super) panels: Vec<super::surface::Declared>,
-    pub(super) toggle_focus: gpui_kit::FocusHandle,
+    pub(super) toggle_focus: gpui::FocusHandle,
     pub(super) overflow_menu: Option<(
-        gpui_kit::Entity<gpui_kit::component::menu::PopupMenu>,
-        gpui_kit::Subscription,
+        gpui::Entity<kg_kit::component::menu::PopupMenu>,
+        gpui::Subscription,
     )>,
-    pub(super) overflow_focus: gpui_kit::FocusHandle,
+    pub(super) overflow_focus: gpui::FocusHandle,
+    pub(super) add_focus: gpui::FocusHandle,
     // The whole panel, for the section keys, and the tab headers the keyboard can land on.
-    pub(super) panel_focus: gpui_kit::FocusHandle,
-    pub(super) headers: std::collections::BTreeMap<String, gpui_kit::FocusHandle>,
+    pub(super) panel_focus: gpui::FocusHandle,
+    pub(super) headers: std::collections::BTreeMap<String, gpui::FocusHandle>,
 }
 
 // One thread's right panel. Only its descriptors are kept while another thread is shown: the
@@ -69,27 +71,29 @@ pub(super) fn header_focus(id: &str) -> String {
 }
 
 impl Sidebar {
-    pub(super) fn new(cx: &mut gpui_kit::App) -> Self {
+    pub(super) fn new(cx: &mut gpui::App) -> Self {
         Self {
             slots: Vec::new(),
             tab: None,
             open: false,
+            default_open: false,
             worktrees: BTreeMap::new(),
             thread: None,
             parked: BTreeMap::new(),
             menu: None,
-            scroll: gpui_kit::ScrollHandle::default(),
+            scroll: gpui::ScrollHandle::default(),
             fill: Fill::Column,
             panels: Vec::new(),
             toggle_focus: cx.focus_handle().tab_stop(true),
             overflow_menu: None,
             overflow_focus: cx.focus_handle().tab_stop(true),
+            add_focus: cx.focus_handle().tab_stop(true),
             panel_focus: cx.focus_handle(),
             headers: std::collections::BTreeMap::new(),
         }
     }
 
-    pub(super) fn tab_focus(&self, tab: &Tab) -> Option<&gpui_kit::FocusHandle> {
+    pub(super) fn tab_focus(&self, tab: &Tab) -> Option<&gpui::FocusHandle> {
         self.headers.get(tab.id().as_ref())
     }
 
@@ -194,7 +198,7 @@ pub(super) fn render(
     v_flex()
         .size_full()
         .ui_observe_as(crate::ui_registry::Facts {
-            role: gpui_kit::Role::Group,
+            role: gpui::Role::Group,
             focus: Some(kagan.right.panel_focus.clone()),
             ..crate::ui_registry::Facts::button("Panels")
         })
@@ -228,6 +232,16 @@ pub(super) fn selected_tab(kagan: &Kagan, cx: &App) -> Option<Tab> {
 }
 
 impl Kagan {
+    pub(in crate::kagan) fn right_pane_width(&self, cx: &App) -> f32 {
+        if self.full_screen() {
+            f32::from(self.viewport) - crate::design::geometry::shell::RAIL_WIDTH
+        } else if self.screen.drawn(super::screen::Side::Right) && !self.panes.right {
+            crate::design::geometry::shell::RIGHT_DEFAULT_WIDTH
+        } else {
+            self.drawer_width(cx)
+        }
+    }
+
     // Parks the panel of the thread being left and brings back the one belonging to the thread
     // now shown, mounting its plugin tabs again for that thread. The host names the next thread
     // after the leaving views are gone and before the next ones mount, so a view that reads
@@ -262,7 +276,10 @@ impl Kagan {
             .right
             .parked
             .remove(&self.right.thread)
-            .unwrap_or_default();
+            .unwrap_or_else(|| Panel {
+                open: self.right.default_open,
+                ..Panel::default()
+            });
         self.right.open = next.open;
         self.right.tab = next.tab;
         self.right.worktrees = next.worktrees;

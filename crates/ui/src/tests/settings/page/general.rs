@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use gpui_kit::{AppContext as _, ElementId, TestAppContext};
+use gpui::{AppContext as _, ElementId, TestAppContext};
 use kg_core::Workspace;
 use kg_domain::{Color, Op, OpResult, PluginId, PluginOp};
 use serde_json::json;
@@ -12,6 +12,7 @@ use crate::tests::kagan::{
     click, focused_of, open, open_settings, open_with_plugins_then, present, role_of, run_shell,
     selected_of, shows, value_of,
 };
+use crate::tests::settings::open_plugin_section;
 
 const PREFS: &str = "dev.test.prefs";
 
@@ -32,6 +33,12 @@ pub(in crate::tests) fn try_op(
 pub(in crate::tests) const THEMES: &str = "dev.test.themes";
 
 pub(in crate::tests) fn install_theme_plugin(data: &Path) {
+    let themes = data.join("themes-plugin/themes");
+    std::fs::create_dir_all(&themes).unwrap();
+    let midnight = TIDE
+        .replace("Tide", "Midnight")
+        .replace("#f2f2f2", "#101010");
+    std::fs::write(themes.join("midnight.json"), midnight).unwrap();
     write_plugin(
         data,
         "themes-plugin",
@@ -39,22 +46,16 @@ pub(in crate::tests) fn install_theme_plugin(data: &Path) {
             "id": THEMES,
             "name": "Themes",
             "version": "1.0.0",
-            "kagan": ">=0.1.0",
+            "kagan": ">=0.27.0",
             "entry": "main.js",
             "powers": {},
             "themes": [{"id": "midnight", "file": "themes/midnight.json"}]
         }),
         "// @ts-check\nexport default class Plugin {}\n",
     );
-    let themes = data.join("themes-plugin/themes");
-    std::fs::create_dir(&themes).unwrap();
-    let midnight = TIDE
-        .replace("Tide", "Midnight")
-        .replace("#f2f2f2", "#101010");
-    std::fs::write(themes.join("midnight.json"), midnight).unwrap();
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn general_agent_note_is_one_line(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     open_settings(cx, window);
@@ -63,7 +64,7 @@ fn general_agent_note_is_one_line(cx: &mut TestAppContext) {
     assert_eq!(note, "Off keeps kagan’s tools out of the agents it starts.");
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn close_leaves_settings_and_enter_on_the_page_does_not(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     let id = run_shell(cx);
@@ -79,12 +80,11 @@ fn close_leaves_settings_and_enter_on_the_page_does_not(cx: &mut TestAppContext)
     assert_eq!(cx.update(|cx| kagan.read(cx).shown_thread(cx)), Some(id));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_text_draft_waits_for_enter_and_revert_puts_the_saved_value_back(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins_then(cx, install_plugins);
     cx.run_until_parked();
-    open_settings(cx, window);
-    click(cx, window, "settings-section-plugin-dev.test.prefs");
+    open_plugin_section(cx, window, PREFS);
     let field = format!("plugin-text-{PREFS}/label");
     click(cx, window, &field);
     cx.simulate_input(window, "!");
@@ -113,12 +113,11 @@ fn a_text_draft_waits_for_enter_and_revert_puts_the_saved_value_back(cx: &mut Te
     assert_eq!(plugin_config(cx, "label"), json!("hi!"));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_newer_draft_survives_the_reply(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins_then(cx, install_plugins);
     cx.run_until_parked();
-    open_settings(cx, window);
-    click(cx, window, "settings-section-plugin-dev.test.prefs");
+    open_plugin_section(cx, window, PREFS);
     let field = format!("plugin-text-{PREFS}/label");
     click(cx, window, &field);
     cx.simulate_input(window, "!");
@@ -132,12 +131,11 @@ fn a_newer_draft_survives_the_reply(cx: &mut TestAppContext) {
     assert_eq!(focused_of(cx, window, &field), Some(false));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_failed_text_save_keeps_the_draft_until_revert(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins_then(cx, install_plugins);
     cx.run_until_parked();
-    open_settings(cx, window);
-    click(cx, window, "settings-section-plugin-dev.test.prefs");
+    open_plugin_section(cx, window, PREFS);
     let field = format!("plugin-text-{PREFS}/label");
     click(cx, window, &field);
     cx.simulate_input(window, "!");
@@ -166,12 +164,11 @@ fn a_failed_text_save_keeps_the_draft_until_revert(cx: &mut TestAppContext) {
     assert_eq!(value_of(cx, window, &field), Some("hi".into()));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_failed_switch_keeps_the_saved_value_and_shows_the_error(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins_then(cx, install_plugins);
     cx.run_until_parked();
-    open_settings(cx, window);
-    click(cx, window, "settings-section-plugin-dev.test.prefs");
+    open_plugin_section(cx, window, PREFS);
     cx.update_window(window, |_, window, cx| {
         crate::ui_dispatch::click(
             window,
@@ -219,7 +216,7 @@ fn saved_preference(cx: &mut TestAppContext, key: &str) -> serde_json::Value {
     }
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_archive_age_limit_is_off_until_the_person_turns_it_on(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     open_settings(cx, window);
@@ -294,7 +291,7 @@ fn the_archive_age_limit_is_off_until_the_person_turns_it_on(cx: &mut TestAppCon
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_branch_prefix_saves_on_enter_and_a_bad_one_is_not_saved(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     open_settings(cx, window);
@@ -316,7 +313,7 @@ fn the_branch_prefix_saves_on_enter_and_a_bad_one_is_not_saved(cx: &mut TestAppC
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_switch_reports_the_keyboard_and_toggles_from_it(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     open_settings(cx, window);
@@ -333,18 +330,15 @@ fn a_switch_reports_the_keyboard_and_toggles_from_it(cx: &mut TestAppContext) {
     assert_eq!(saved(cx, "agent-integration"), json!(false));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_notifications_choice_is_one_segmented_control(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     open_settings(cx, window);
     click(cx, window, "settings-section-general");
-    assert_eq!(
-        role_of(cx, window, "notify"),
-        Some(gpui_kit::Role::RadioGroup)
-    );
+    assert_eq!(role_of(cx, window, "notify"), Some(gpui::Role::RadioGroup));
     assert_eq!(
         role_of(cx, window, "notify-off"),
-        Some(gpui_kit::Role::RadioButton)
+        Some(gpui::Role::RadioButton)
     );
     assert_eq!(selected_of(cx, window, "notify-all"), Some(true));
     click(cx, window, "notify-off");

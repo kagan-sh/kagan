@@ -9,8 +9,7 @@ use super::stream::Outgoing;
 use crate::Grid;
 use crate::screen::{Edit, SelectMode};
 
-/// The kept text as lines, oldest first, with the grid's row count and how many of the last rows
-/// are on the screen.
+/// The kept text as lines, oldest first, with the grid's row count and how many of the last rows are on screen.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Kept {
     pub lines: Vec<KeptLine>,
@@ -67,11 +66,7 @@ impl View {
     /// and selection stay with the window.
     #[must_use]
     pub fn grid_arc(&self) -> Arc<Grid> {
-        let mut grid = self.shared.grid_arc();
-        if self.replies.is_none() && grid.mouse.is_some() {
-            Arc::make_mut(&mut grid).mouse = None;
-        }
-        grid
+        self.shared.grid_arc(self.replies.is_none())
     }
 
     #[must_use]
@@ -95,6 +90,11 @@ impl View {
         text
     }
 
+    /// Calls `wake` on the thread that changes the screen, title or exit, so `wake` must not block.
+    pub fn on_wake(&self, wake: impl Fn() + Send + Sync + 'static) {
+        self.shared.on_wake(wake);
+    }
+
     /// Whether the screen changed since the last call. For a running program, a hold on the screen
     /// that ran out ends here.
     #[must_use]
@@ -103,6 +103,12 @@ impl View {
             self.settle(replies);
         }
         self.shared.changed.swap(false, Ordering::AcqRel)
+    }
+
+    #[cfg(any(test, feature = "test"))]
+    #[must_use]
+    pub fn pending_change(&self) -> bool {
+        self.shared.changed.load(Ordering::Acquire)
     }
 
     /// Moves the view back into history by `lines`, or forward when negative.

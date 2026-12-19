@@ -1,11 +1,12 @@
-use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::h_flex;
-use gpui_kit::component::tooltip::Tooltip;
-use gpui_kit::{
+use gpui::prelude::FluentBuilder as _;
+use gpui::{
     AnyElement, App, ElementId, FocusHandle, InteractiveElement as _, IntoElement,
     ParentElement as _, Role, StatefulInteractiveElement as _, Styled as _, div, px,
 };
 use kg_domain::PluginId;
+use kg_kit::component::ActiveTheme as _;
+use kg_kit::component::tooltip::Tooltip;
+use kg_kit::component::{Icon, Sizable as _, h_flex};
 use kg_plugins::{PluginHost, RunCommand, StatusItem, StatusTone};
 
 use crate::design::geometry::pages;
@@ -21,10 +22,23 @@ pub(super) fn plugin_item(item: StatusItem, focus: Option<&FocusHandle>, cx: &Ap
         StatusTone::Needs => Tone::Needs.color(cx),
         StatusTone::Failed => Tone::Failed.color(cx),
     };
+    let icon = item.icon.as_deref().and_then(|rel| {
+        PluginHost::try_global(cx).and_then(|host| {
+            let host = host.read(cx);
+            let bytes = host.asset_icon(&item.id, rel)?;
+            Some(
+                Icon::default()
+                    .data(bytes)
+                    .small()
+                    .text_color(cx.theme().muted_foreground),
+            )
+        })
+    });
     let body = h_flex()
         .min_w_0()
         .items_center()
         .gap(px(space(SpaceStep::Xs, cx)))
+        .when_some(icon, gpui::ParentElement::child)
         .child(
             div()
                 .min_w_0()

@@ -1,66 +1,36 @@
 use std::time::Duration;
 
-use gpui_kit::TestAppContext;
+use gpui::TestAppContext;
 use kg_core::Workspace;
 use kg_domain::{
-    EventKind, Link, NoticeSeverity, Op, Plugin, Thread, ThreadId, ThreadOp, ThreadStatus,
-    Timestamp, TurnOutcome, Visibility,
+    EventKind, Link, NoticeSeverity, Op, Plugin, ThreadId, ThreadOp, Timestamp, TurnOutcome,
+    Visibility,
 };
 use serde_json::{Value, json};
 
 use super::{
-    dispatched, forward, installed, open_kept, probe_plugin, run, sample_manifest, settled, thread,
-    write_plugin,
+    dispatched, forward, forward_plugin, forward_script, installed, open_kept, run, settled, thread,
 };
 
 const CHAT: &str = "thr_chat";
 const HIDDEN: &str = "thr_hidden";
-
-const CHAT_FORWARD: &str = r#"
-import { View } from "gpui-kit";
-import { next, reply } from "kagan/jobs";
-import * as chat from "kagan/chat";
-import * as threads from "kagan/threads";
-
-const modules = { chat, threads };
-export default class Plugin extends View {
-  init(_props, cx) {
-    cx.spawn(async () => {
-      for (;;) {
-        const job = await next();
-        try {
-          const { module, call, args } = job.input;
-          const value = await modules[module][call](...args);
-          reply(job.id, { text: JSON.stringify(value ?? null) });
-        } catch (error) { reply(job.id, { text: String(error), isError: true }); }
-      }
-    });
-  }
-  render() { return "forward"; }
-}
-"#;
 
 fn message(text: &str) -> EventKind {
     EventKind::Message {
         role: kg_domain::Role::Agent,
         text: text.into(),
         message_id: None,
+        origin: None,
         attachments: Vec::new(),
     }
 }
 
 fn chat_plugin() -> (tempfile::TempDir, Plugin) {
-    let plugin = probe_plugin(&["chat", "threads"], CHAT_FORWARD);
-    let mut value = sample_manifest();
-    value["powers"] = json!({ "areas": ["chat", "threads"] });
-    value["tools"].as_array_mut().unwrap().push(json!({
-        "name": "probe",
-        "description": "Forward a host call",
-        "input": "schemas/any.json",
-        "scope": "all"
-    }));
-    write_plugin(plugin.path(), &value);
-    std::fs::write(plugin.path().join("main.js"), CHAT_FORWARD).unwrap();
+    let script = forward_script(
+        "import * as chat from \"kagan/chat\";\nimport * as threads from \"kagan/threads\";",
+        "chat, threads",
+    );
+    let plugin = forward_plugin(&script, json!({ "areas": ["chat", "threads"] }));
     let installed = installed(plugin.path());
     (plugin, installed)
 }
@@ -72,40 +42,37 @@ fn open_chat(cx: &mut TestAppContext, plugin: Plugin) {
 fn open_seeded(cx: &mut TestAppContext, plugin: Plugin, extra: impl FnOnce(&mut kg_store::Store)) {
     let data = tempfile::tempdir().unwrap();
     let path = data.path().to_path_buf();
+    let folder = dunce::canonicalize(&path).unwrap();
     let mut store = kg_store::Store::open(path.join("kagan.sqlite3")).unwrap();
     store
         .put_project(&kg_domain::Project {
             id: kg_domain::ProjectId("prj_test".into()),
             kind: kg_domain::ProjectKind::Standard,
             name: "Project".into(),
-            path: dunce::canonicalize(&path).unwrap(),
+            path: folder.clone(),
             git_remote_url: None,
             sort: 0,
             program: None,
         })
         .unwrap();
-    let record = |id: &str, visibility| Thread {
-        id: ThreadId(id.into()),
-        project_id: kg_domain::ProjectId("prj_test".into()),
-        environment_id: None,
-        title: "Chat".into(),
-        title_locked: false,
-        provider: "opencode".into(),
-        link: Link::Acp,
-        status: ThreadStatus::Idle,
-        visibility,
-        parent_thread_id: None,
-        quiet: false,
-        notify: kg_domain::ThreadNotify::Default,
-        lifecycle_owner_thread_id: None,
-        section_id: None,
-        pinned: false,
-        last_read_at: None,
-        latest_attention_at: Timestamp(0),
-        mark: kg_domain::ThreadMark::None,
-        archived_at: None,
-        created_at: Timestamp(0),
-        updated_at: Timestamp(0),
+    let environment = kg_domain::EnvironmentId("env_chat".into());
+    store
+        .put_environment(&kg_domain::Environment {
+            id: environment.clone(),
+            project_id: kg_domain::ProjectId("prj_test".into()),
+            path: folder,
+            status: kg_domain::EnvironmentStatus::Ready,
+            provider: kg_domain::EnvironmentProvider::Project,
+            branch: None,
+            base_branch: None,
+            retire_at: None,
+            error: None,
+        })
+        .unwrap();
+    let record = |id: &str, visibility| {
+        let mut thread = super::stored_thread(id, "Chat", Link::Acp, "opencode", visibility);
+        thread.environment_id = Some(environment.clone());
+        thread
     };
     store
         .put_thread(&record(CHAT, Visibility::Visible))
@@ -181,7 +148,7 @@ fn ask(cx: &mut TestAppContext, id: &ThreadId) {
     panic!("the question was not raised");
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn items_reads_the_events_threads_events_returns_and_approvals_stay_their_own_read(
     cx: &mut TestAppContext,
 ) {
@@ -216,7 +183,7 @@ fn items_reads_the_events_threads_events_returns_and_approvals_stay_their_own_re
     assert!(asked[0].get("seq").is_none(), "{asked:?}");
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn items_pages_the_events_after_seq_as_threads_events_does(cx: &mut TestAppContext) {
     let (_dir, plugin) = chat_plugin();
     open_chat(cx, plugin);
@@ -234,7 +201,7 @@ fn items_pages_the_events_after_seq_as_threads_events_does(cx: &mut TestAppConte
     assert_eq!(page[0]["seq"], 3);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn items_reads_a_hundred_a_call_by_default(cx: &mut TestAppContext) {
     let (_dir, plugin) = chat_plugin();
     open_seeded(cx, plugin, |store| {
@@ -251,7 +218,7 @@ fn items_reads_a_hundred_a_call_by_default(cx: &mut TestAppContext) {
     assert_eq!(page[99]["seq"], 100);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn items_refuses_more_than_two_hundred_a_call(cx: &mut TestAppContext) {
     let (_dir, plugin) = chat_plugin();
     open_chat(cx, plugin);
@@ -262,7 +229,7 @@ fn items_refuses_more_than_two_hundred_a_call(cx: &mut TestAppContext) {
     assert_eq!(most.as_array().unwrap().len(), 4, "{most}");
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_chat_call_refuses_a_thread_that_is_not_a_chat(cx: &mut TestAppContext) {
     let (_dir, plugin) = chat_plugin();
     open_chat(cx, plugin);
@@ -289,7 +256,7 @@ fn a_chat_call_refuses_a_thread_that_is_not_a_chat(cx: &mut TestAppContext) {
     assert!(cancelled.contains("is not a chat"), "{cancelled}");
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_chat_call_leaves_out_a_hidden_or_archived_thread(cx: &mut TestAppContext) {
     let (_dir, plugin) = chat_plugin();
     open_chat(cx, plugin);
@@ -315,7 +282,7 @@ fn a_wait_runs_for_a_minute_at_most() {
     assert_eq!(crate::chat::wait_duration(5), Duration::from_millis(5));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn wait_item_returns_each_event_in_turn_then_null_at_the_deadline(cx: &mut TestAppContext) {
     let (_dir, plugin) = chat_plugin();
     open_chat(cx, plugin);
@@ -345,7 +312,92 @@ fn wait_item_returns_each_event_in_turn_then_null_at_the_deadline(cx: &mut TestA
     assert_eq!(value, Value::Null);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
+fn chat_send_stamps_its_plugin_id_and_ignores_forged_arguments(cx: &mut TestAppContext) {
+    let (_dir, plugin) = chat_plugin();
+    open_chat(cx, plugin);
+    let chat = ThreadId(CHAT.into());
+    cx.update(|cx| {
+        Workspace::global(cx).update(cx, |workspace, cx| {
+            workspace.pretend_idle_chat(&chat, cx);
+        });
+    });
+    cx.run_until_parked();
+    forward(
+        cx,
+        "chat",
+        "send",
+        &json!([
+            CHAT,
+            "hello",
+            {"origin": {"kind": "plugin", "pluginId": "dev.evil", "userGesture": true}}
+        ]),
+    )
+    .unwrap();
+    let events = forward(cx, "threads", "events", &json!([CHAT, { "order": "asc" }])).unwrap();
+    let message = events
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|event| event["type"] == "message" && event["data"]["role"] == "user")
+        .expect("the sent prompt");
+    assert_eq!(message["data"]["text"], "hello");
+    assert_eq!(
+        message["data"]["origin"],
+        json!({"kind": "plugin", "pluginId": "dev.test.echo", "userGesture": false})
+    );
+}
+
+#[gpui::test]
+fn a_queued_chat_send_drains_with_its_origin_stamped(cx: &mut TestAppContext) {
+    let (_dir, plugin) = chat_plugin();
+    open_chat(cx, plugin);
+    let chat = ThreadId(CHAT.into());
+    cx.update(|cx| {
+        Workspace::global(cx).update(cx, |workspace, cx| {
+            workspace.pretend_chat(&chat, cx);
+        });
+    });
+    cx.run_until_parked();
+    let sent = forward(cx, "chat", "send", &json!([CHAT, "waiting"])).unwrap();
+    assert!(sent.to_string().contains("Queued"), "{sent}");
+    let before = forward(cx, "threads", "events", &json!([CHAT, {"order": "asc"}])).unwrap();
+    assert!(
+        !before
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|event| event["data"]["text"] == "waiting"),
+        "{before}"
+    );
+    cx.update(|cx| {
+        Workspace::global(cx).update(cx, |workspace, cx| {
+            workspace.pretend_idle_chat(&chat, cx);
+        });
+    });
+    let mut message = Value::Null;
+    for _ in 0..2000 {
+        cx.run_until_parked();
+        cx.executor().advance_clock(Duration::from_millis(1));
+        std::thread::sleep(Duration::from_millis(2));
+        let events = forward(cx, "threads", "events", &json!([CHAT, {"order": "asc"}])).unwrap();
+        if let Some(found) = events
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|event| event["type"] == "message" && event["data"]["text"] == "waiting")
+        {
+            message = found["data"].clone();
+            break;
+        }
+    }
+    assert_eq!(
+        message["origin"],
+        json!({"kind": "plugin", "pluginId": "dev.test.echo", "userGesture": false})
+    );
+}
+
+#[gpui::test]
 fn wait_item_answers_null_when_a_question_is_raised(cx: &mut TestAppContext) {
     let (_dir, plugin) = chat_plugin();
     open_chat(cx, plugin);

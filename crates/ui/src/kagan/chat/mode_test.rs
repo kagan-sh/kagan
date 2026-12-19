@@ -1,6 +1,7 @@
 use kg_domain::MODE_CATEGORY;
 
 use super::*;
+use crate::tests::kagan::option_values;
 
 fn two(option_id: &str, name: &str, current: &str, values: &[(&str, &str)]) -> ThreadOption {
     ThreadOption {
@@ -9,14 +10,7 @@ fn two(option_id: &str, name: &str, current: &str, values: &[(&str, &str)]) -> T
         category: None,
         description: None,
         value: current.into(),
-        values: values
-            .iter()
-            .map(|(value, name)| ThreadOptionValue {
-                value: (*value).into(),
-                name: (*name).into(),
-                description: Some(format!("{name} does its own thing")),
-            })
-            .collect(),
+        values: option_values(values, |_, name| Some(format!("{name} does its own thing"))),
     }
 }
 

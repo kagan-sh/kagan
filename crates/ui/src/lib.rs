@@ -1,8 +1,7 @@
-//! The Kagan window: theme, components, terminal, review, settings, and plugin surfaces.
+//! The Kagan window: theme, terminal, review, settings, and plugin surfaces.
 
 mod about;
 mod brand;
-mod components;
 mod design;
 mod failed;
 mod kagan;
@@ -20,13 +19,13 @@ mod ui_registry;
 mod web;
 mod web_page;
 
-use gpui_kit::{App, Task};
+use gpui::{App, AppContext as _, Task};
 
 pub use brand::{Assets, prepare_window};
 pub use presentation::{Presentation, set_presentation};
 
 /// Sets up the Workbench theme. Call once, after `kg_core::Workspace::open`
-/// and `gpui_kit::init`, before the first [`open_window`].
+/// and `kg_kit::init`, before the first [`open_window`].
 pub fn init(cx: &mut App) {
     theme::load_fonts(cx);
     let themes = kg_core::Workspace::global(cx)
@@ -35,9 +34,9 @@ pub fn init(cx: &mut App) {
         .join("themes");
     theme::init_in(themes, cx);
     // A popover binds space to confirm, which would swallow it while typing in a list's search.
-    cx.bind_keys([gpui_kit::KeyBinding::new(
+    cx.bind_keys([gpui::KeyBinding::new(
         "space",
-        gpui_kit::NoAction,
+        gpui::NoAction,
         Some("List > Input"),
     )]);
     kagan::install_keys(cx);
@@ -59,7 +58,7 @@ pub fn init(cx: &mut App) {
         };
         cx.spawn(async move |_| {
             if let Err(error) = task.await {
-                eprintln!("kg: {error}");
+                kg_core::log::error(format_args!("{error}"));
             }
         })
         .detach();
@@ -67,6 +66,30 @@ pub fn init(cx: &mut App) {
     .detach();
     kagan::watch_waiting(cx);
     ui_driver::install(cx);
+}
+
+pub(crate) fn open_root_window<V: gpui::Render>(
+    options: gpui::WindowOptions,
+    cx: &mut App,
+    build: impl FnOnce(&mut gpui::Window, &mut App) -> gpui::Entity<V> + 'static,
+) -> Task<gpui::Result<(gpui::AnyWindowHandle, gpui::Entity<V>)>> {
+    let slot = std::rc::Rc::new(std::cell::RefCell::new(None));
+    let window = cx.open_window(options, {
+        let slot = slot.clone();
+        move |window, cx| {
+            let view = build(window, cx);
+            *slot.borrow_mut() = Some(view.clone());
+            cx.new(|cx| kg_kit::base::Root::new(view, window, cx))
+        }
+    });
+    cx.spawn(async move |_| {
+        let window = window.await?;
+        let view = slot
+            .borrow_mut()
+            .take()
+            .ok_or_else(|| std::io::Error::other("open_root_window built no view"))?;
+        Ok((window.into(), view))
+    })
 }
 
 /// Installs plugin command bindings. Call once `kg_plugins::init` has made the host global, so
@@ -85,7 +108,7 @@ pub fn plugins_ready(cx: &mut App) {
 /// # Errors
 ///
 /// When the platform cannot open a window.
-pub fn open_window(cx: &mut App) -> Task<gpui_kit::Result<()>> {
+pub fn open_window(cx: &mut App) -> Task<gpui::Result<()>> {
     kagan::show(cx)
 }
 
@@ -100,17 +123,7 @@ pub(crate) fn show_preview(thread: Option<kg_domain::ThreadId>, path: String, cx
 /// # Errors
 ///
 /// When the platform cannot open a window.
-pub fn show_start_failure(message: String, cx: &mut App) -> Task<gpui_kit::Result<()>> {
-    gpui_kit::init(cx);
+pub fn show_start_failure(message: String, cx: &mut App) -> Task<gpui::Result<()>> {
+    kg_kit::init(cx);
     failed::show(message.into(), cx)
-}
-
-/// Registers kagan’s native components in the host catalog.
-///
-/// # Errors
-/// When the catalog already contains a kagan component name.
-pub fn register_components(
-    registry: &mut gpui_shell::ComponentRegistry,
-) -> Result<(), gpui_shell::RegistryError> {
-    components::register(registry)
 }

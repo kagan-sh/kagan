@@ -1,7 +1,7 @@
 use std::path::Path;
 use std::time::Duration;
 
-use gpui_kit::{App, Task};
+use gpui::{App, Task};
 use kg_domain::{Op, OpError};
 
 use crate::host::database::Result;
@@ -16,6 +16,7 @@ impl Workspace {
         self.ui = Some(dispatch);
     }
     pub(crate) fn end_programs(&mut self) {
+        self.touch();
         for run in self.runs.values_mut() {
             run.extras = crate::thread::Extras::default();
             run.shown = None;

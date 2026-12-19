@@ -7,14 +7,14 @@ pub(super) enum OverlayFocus {
     Panel,
 }
 
-use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::{h_flex, v_flex};
-use gpui_kit::{
+use gpui::{
     AnyElement, App, Context, ElementId, InteractiveElement as _, IntoElement, ParentElement as _,
     StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, div, px,
 };
 use kg_core::{Approval, Workspace};
 use kg_domain::{InteractionOption, PendingInteraction, PendingInteractionId, ThreadId, Timestamp};
+use kg_kit::component::ActiveTheme as _;
+use kg_kit::component::{h_flex, v_flex};
 
 use super::changes::line;
 use super::screen::Side;
@@ -268,8 +268,10 @@ impl Kagan {
 
     // A question's chat draws the card in the composer, so that card is the one place to answer it.
     fn drawn_in_a_chat(&self, asked: &PendingInteraction, cx: &App) -> bool {
-        let center = match self.screen.shown() {
-            Shown::Chat(view) => Some(view.read(cx).thread().clone()),
+        let center = match self.screen.current() {
+            crate::kagan::screen::Center::Work(Shown::Chat(view)) => {
+                Some(view.read(cx).thread().clone())
+            }
             _ => None,
         };
         crate::kagan::chat::shown_threads(center.as_ref(), cx).contains(&asked.thread_id)

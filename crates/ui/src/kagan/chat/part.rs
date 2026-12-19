@@ -13,6 +13,7 @@ mod diff;
 mod messages;
 mod rows;
 
+use super::attach::Staged;
 use super::kind;
 use crate::design::prose;
 use diff::DiffBody;
@@ -51,7 +52,7 @@ pub(super) enum RowKind {
         role: Role,
         text: String,
         message_id: Option<String>,
-        attachments: Vec<Attachment>,
+        staged: Vec<Staged>,
         at: Timestamp,
         // What the text's last block is, taken when it arrives: reading it in a frame would parse
         // the whole message again on every frame.
@@ -110,6 +111,7 @@ pub(super) struct ToolRow {
     // The diff its body shows, taken when the diff arrives: diffing the file in a frame would read
     // it whole on every frame.
     pub(super) diff_body: Option<DiffBody>,
+    pub(super) mcp_items: Option<usize>,
     pub(super) from: Timestamp,
     pub(super) to: Timestamp,
 }
@@ -129,6 +131,7 @@ impl ToolRow {
             counts,
             lines: kind::lines(&call),
             diff_body,
+            mcp_items: kind::mcp_items(&call),
             call,
             from: at,
             to: at,
@@ -304,22 +307,10 @@ impl Transcript {
                 message_id,
                 attachments,
                 ..
-            } => self.chunk(
-                *role,
-                text,
-                message_id.clone(),
-                attachments.clone(),
-                event,
-                false,
-            ),
-            EventKind::Thought { text, message_id } => self.chunk(
-                Role::Agent,
-                text,
-                message_id.clone(),
-                Vec::new(),
-                event,
-                true,
-            ),
+            } => self.chunk(*role, text, message_id.clone(), attachments, event, false),
+            EventKind::Thought { text, message_id } => {
+                self.chunk(Role::Agent, text, message_id.clone(), &[], event, true)
+            }
             EventKind::Tool(call) => {
                 let delta = ToolRow::new(call.clone(), event.at);
                 self.tool(event.seq, delta)
@@ -509,7 +500,7 @@ impl Transcript {
         role: Role,
         text: &str,
         message_id: Option<String>,
-        attachments: Vec<Attachment>,
+        attachments: &[Attachment],
         event: &Event,
         thought: bool,
     ) -> Fold {
@@ -568,14 +559,14 @@ impl Transcript {
                 match &mut row.kind {
                     RowKind::Message {
                         text: joined,
-                        attachments: kept,
+                        staged: kept,
                         ending,
                         ..
                     } => {
                         joined.push_str(text);
                         *ending = prose::ending(joined);
                         if !attachments.is_empty() {
-                            kept.clone_from(&attachments);
+                            kept.clone_from(&staged(attachments));
                         }
                     }
                     RowKind::Thought(seen) => {
@@ -610,7 +601,7 @@ impl Transcript {
                 role,
                 text: text.to_owned(),
                 message_id: message_id.clone(),
-                attachments,
+                staged: staged(attachments),
                 at: event.at,
                 ending,
             }
@@ -823,9 +814,8 @@ impl Transcript {
     // Whether a row shows a time that is still counting: a running step or the group of a turn
     // that is still open, wherever it sits, because a message can close a group while a step in
     // it still runs. A waiting step has no time yet and a finished one keeps the time it took, so
-    // neither counts. The view says whether the thread can still answer, because a group or a
-    // step a stopped thread left open is over.
-    pub(super) fn ticking(&self) -> bool {
+    // neither counts. A thread that is not busy left every open group or step over.
+    pub(super) fn ticking(&self, live: bool) -> bool {
         fn counts(row: &Row) -> bool {
             match &row.kind {
                 RowKind::Work(tool) => tool.stage() == ToolStage::Running,
@@ -836,7 +826,7 @@ impl Transcript {
                 _ => false,
             }
         }
-        self.rows.iter().any(|row| counts(row))
+        live && self.rows.iter().any(|row| counts(row))
     }
 
     pub(super) fn auto_open(&self, index: usize, answering: bool) -> bool {
@@ -912,6 +902,10 @@ impl Transcript {
     }
 }
 
+fn staged(attachments: &[Attachment]) -> Vec<Staged> {
+    attachments.iter().cloned().map(Staged::new).collect()
+}
+
 // A run of looking work is one row, whether it sits in the transcript or in a turn's group.
 fn bundle(rows: &mut Vec<Rc<Row>>, index: usize) -> usize {
     let first = if index > 0 && joins(rows, index - 1) {
@@ -980,6 +974,7 @@ fn merge(seen: &mut ToolRow, delta: ToolRow) {
     } = delta;
     // The line count follows the kind and the output, so only a delta that changes one retakes it.
     let recount = call.output.is_some() || call.kind.is_some();
+    let mcp = recount || call.name.is_some();
     if !call.diff.is_empty() {
         seen.counts = counts;
         seen.diff_body = diff_body;
@@ -987,6 +982,9 @@ fn merge(seen: &mut ToolRow, delta: ToolRow) {
     seen.call.merge(call);
     if recount {
         seen.lines = kind::lines(&seen.call);
+    }
+    if mcp {
+        seen.mcp_items = kind::mcp_items(&seen.call);
     }
     seen.to = to;
 }

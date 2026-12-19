@@ -1,7 +1,7 @@
 use std::path::Path;
 
-use gpui_kit::{AnyWindowHandle, AppContext as _, ElementId, TestAppContext};
-use kg_domain::{Link, ProjectId, Thread, ThreadId, ThreadStatus, Timestamp, Visibility};
+use gpui::{AnyWindowHandle, AppContext as _, ElementId, TestAppContext};
+use kg_domain::{Link, Thread, ThreadId, ThreadStatus, Timestamp};
 
 use crate::tests::kagan::{focused_of, host_then, open, present, role_of, run_shell, shows};
 use crate::tests::sidebar::layout::focus_row;
@@ -11,29 +11,16 @@ const MANY: usize = 300;
 
 fn thread(index: usize) -> Thread {
     let at = i64::try_from(index).expect("a small count");
-    Thread {
-        id: ThreadId(format!("thr_many_{index:03}")),
-        project_id: ProjectId("prj_kagan".into()),
-        environment_id: None,
-        title: format!("Many {index:03}"),
-        title_locked: false,
-        provider: "sh".into(),
-        link: Link::Terminal,
-        status: ThreadStatus::Idle,
-        visibility: Visibility::Visible,
-        parent_thread_id: None,
-        quiet: false,
-        notify: kg_domain::ThreadNotify::Default,
-        lifecycle_owner_thread_id: None,
-        section_id: None,
-        pinned: false,
-        last_read_at: None,
-        latest_attention_at: Timestamp(0),
-        mark: kg_domain::ThreadMark::None,
-        archived_at: None,
-        created_at: Timestamp(at),
-        updated_at: Timestamp(at),
-    }
+    let mut thread = crate::tests::kagan::acp_thread(
+        ThreadId(format!("thr_many_{index:03}")),
+        &format!("Many {index:03}"),
+        ThreadStatus::Idle,
+    );
+    thread.provider = "sh".into();
+    thread.link = Link::Terminal;
+    thread.created_at = Timestamp(at);
+    thread.updated_at = Timestamp(at);
+    thread
 }
 
 fn seed_many(dir: &Path, count: usize) {
@@ -71,7 +58,7 @@ fn path(cx: &mut TestAppContext, window: AnyWindowHandle, name: &str) -> Vec<Str
         .collect()
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_long_list_draws_only_the_rows_the_window_shows(cx: &mut TestAppContext) {
     let _data = host_then(cx, |dir| seed_many(dir, MANY));
     let task = cx.update(crate::kagan::open);
@@ -121,18 +108,18 @@ fn a_long_list_draws_only_the_rows_the_window_shows(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_threads_are_a_list_and_the_foot_has_its_own_toolbar(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let id = run_shell(cx);
     assert!(present(cx, window, &format!("thread-{id}")));
     assert_eq!(
         role_of(cx, window, "sidebar-threads"),
-        Some(gpui_kit::Role::List)
+        Some(gpui::Role::List)
     );
     assert_eq!(
         role_of(cx, window, "sidebar-nav-landmark"),
-        Some(gpui_kit::Role::Toolbar)
+        Some(gpui::Role::Toolbar)
     );
     let nav = path(cx, window, "automations-door");
     assert!(

@@ -1,11 +1,14 @@
 mod chat;
-mod drag;
+mod fixture;
+mod pages;
 pub(super) mod panels;
 mod replace;
 mod surfaces;
 mod theme;
-mod thread_chat;
 
+pub(in crate::tests) use fixture::{
+    command_plugin_source, insert_plugin, install_plugin, plugin, write_plugin, write_plugin_files,
+};
 #[cfg(unix)]
 pub(in crate::tests) use surfaces::plugin_agent;
 pub(in crate::tests) use surfaces::run;

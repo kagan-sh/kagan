@@ -5,11 +5,11 @@ use super::{
 };
 use std::collections::{BTreeMap, BTreeSet};
 
-use gpui_kit::component::input::{InputEvent, InputState};
-use gpui_kit::component::resizable::{ResizablePanelEvent, ResizableState};
-use gpui_kit::{AnyElement, AppContext as _, Context, Entity, Subscription, Task, Window};
+use gpui::{AnyElement, AppContext as _, Context, Entity, Subscription, Task, Window};
 use kg_core::{Updater, Workspace, WorkspaceEvent};
 use kg_domain::ProjectId;
+use kg_kit::component::input::{InputEvent, InputState};
+use kg_kit::component::resizable::{ResizablePanelEvent, ResizableState};
 
 impl Kagan {
     pub(super) fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
@@ -19,8 +19,8 @@ impl Kagan {
         let prefs = settings::state(cx);
         let archived = cx.new(|cx| archived::Page::new(window, cx));
         let sidebar = cx.new(|cx| sidebar::Sidebar::new(workspace.read(cx).sidebar(cx), cx));
-        // A chord's first key draws in the activity strip, so a render is needed before and after.
-        let pending_weak = cx.entity().downgrade();
+        // A chord's first key draws in the activity strip; redraw when pending input changes.
+        let mut last_pending: Vec<gpui::Keystroke> = Vec::new();
         let mut subscriptions = Vec::from(listen(&workspace, &picker, &columns, window, cx));
         subscriptions.extend(settings::watch(&prefs, cx));
         subscriptions.extend(watch_sidebar(&sidebar, window, cx));
@@ -34,8 +34,14 @@ impl Kagan {
             Self::theme_paint(cx),
             Self::theme_notice(cx),
             activity::watch(cx),
-            cx.intercept_keystrokes(move |_, _, cx| {
-                _ = pending_weak.update(cx, |_, cx| cx.notify());
+            cx.observe_pending_input(window, move |_, window, cx| {
+                let pending = window
+                    .pending_input_keystrokes()
+                    .map_or_else(Vec::new, <[gpui::Keystroke]>::to_vec);
+                if pending != last_pending {
+                    last_pending = pending;
+                    cx.notify();
+                }
             }),
             cx.on_release(release_window),
         ]);
@@ -63,8 +69,8 @@ impl Kagan {
             announced: BTreeSet::new(),
             typed_watch: None,
             changes: Changes::new(),
-            details: details::Details::default(),
-            tabs: tabs::Tabs::default(),
+            details: cx.new(|_| details::Details::default()),
+            tabs: tabs::Tabs::new(None),
             review_drafts: review::Drafts::default(),
             plugins: Plugins::new(window, cx),
             right: right::Sidebar::new(cx),
@@ -181,7 +187,7 @@ impl Kagan {
     }
 
     pub(super) fn refresh(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.start.busy = start::FolderUse::of(self.compute_busy(cx));
+        self.refresh_busy(cx);
         let approvals = Workspace::global(cx).read(cx).approvals().count();
         if self.in_settings() && approvals > self.settings.approvals {
             self.settings.scroll.scroll_to_top_of_item(0);
@@ -265,8 +271,9 @@ fn listen(
                     this.load_settings(cx);
                 }
                 WorkspaceEvent::Event { event, .. } => {
-                    this.saw_turn(event, cx);
-                    this.refresh(window, cx);
+                    if this.saw_turn(event, cx) {
+                        cx.notify();
+                    }
                 }
                 WorkspaceEvent::Waiting(id) => {
                     this.saw_needs(id, cx);
@@ -276,6 +283,12 @@ fn listen(
                 WorkspaceEvent::AutomationPaused(name, reason) => {
                     this.activity
                         .automation_paused(name, reason, super::activity::now());
+                }
+                WorkspaceEvent::Screen(id, _) => {
+                    if this.shown_thread(cx).as_ref() == Some(id) {
+                        this.refresh_local_link(cx);
+                        this.refresh_closed_changes(cx);
+                    }
                 }
                 WorkspaceEvent::Open
                 | WorkspaceEvent::Settings
@@ -288,8 +301,7 @@ fn listen(
                 | WorkspaceEvent::Window(_)
                 | WorkspaceEvent::Notice(..)
                 | WorkspaceEvent::NotifyTest
-                | WorkspaceEvent::Queue(..)
-                | WorkspaceEvent::Screen(..) => {}
+                | WorkspaceEvent::Queue(..) => {}
             },
         ),
         cx.subscribe_in(picker, window, |this, _, _: &picker::Start, window, cx| {

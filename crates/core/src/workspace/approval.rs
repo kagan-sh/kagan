@@ -1,6 +1,6 @@
 use async_channel::{Receiver, Sender};
 use futures::future::{Either, select};
-use gpui_kit::{App, Context, Task};
+use gpui::{App, Context, Task};
 use kg_domain::{ApprovalDetail, InteractionOption, OpError, OpResult, PendingInteractionId};
 
 use crate::workspace::{Request, Waiting, WaitingKind};

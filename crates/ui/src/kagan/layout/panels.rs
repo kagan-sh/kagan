@@ -1,4 +1,4 @@
-use gpui_kit::{Context, Window, px};
+use gpui::{Context, Window, px};
 
 use crate::design::fixed::PAGE_INSET;
 use crate::kagan::Kagan;
@@ -30,6 +30,17 @@ impl Kagan {
         }
         self.hide_browser(cx);
         let (left_width, right_width) = (self.layout.left_width, self.right_fit() + px(PAGE_INSET));
+        let seed_left = if !held.left && !held.right && want.left && want.right {
+            let container = f32::from(self.columns.read(cx).container_size());
+            let total = f32::from(left_width) + f32::from(right_width);
+            if container > total + 1. {
+                px(f32::from(left_width) * container / (container - f32::from(right_width)))
+            } else {
+                left_width
+            }
+        } else {
+            left_width
+        };
         self.columns.update(cx, |state, cx| {
             if held.right && !want.right && state.sizes().len() > held.drawer() {
                 state.remove_panel(held.drawer(), cx);
@@ -38,7 +49,7 @@ impl Kagan {
                 state.remove_panel(0, cx);
             }
             if want.left && !held.left {
-                state.insert_panel(Some(left_width), Some(0), cx);
+                state.insert_panel(Some(seed_left), Some(0), cx);
             }
             if want.right && !held.right {
                 state.insert_panel(Some(right_width), None, cx);

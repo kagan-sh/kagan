@@ -25,8 +25,30 @@ pub fn links(text: &str) -> Vec<Range<usize>> {
     found
 }
 
+const HTTP: &str = "http://";
+const HTTPS: &str = "https://";
+const MAILTO: &str = "mailto:";
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LinkScheme {
+    Blocked,
+    Web,
+    Mail,
+}
+
+#[must_use]
+pub fn link_scheme(uri: &str) -> LinkScheme {
+    if uri.starts_with(HTTP) || uri.starts_with(HTTPS) {
+        LinkScheme::Web
+    } else if uri.starts_with(MAILTO) {
+        LinkScheme::Mail
+    } else {
+        LinkScheme::Blocked
+    }
+}
+
 fn scheme(text: &str) -> Option<usize> {
-    [text.find("http://"), text.find("https://")]
+    [text.find(HTTP), text.find(HTTPS)]
         .into_iter()
         .flatten()
         .min()
@@ -54,13 +76,9 @@ fn trimmed(link: &str) -> usize {
     end
 }
 
-fn web(uri: &str) -> bool {
-    uri.starts_with("http://") || uri.starts_with("https://")
-}
-
 impl Grid {
-    /// The http or https link under a cell: the program's own hyperlink there, or a link in the
-    /// text, followed across rows the terminal wrapped.
+    /// The link under a cell: the program's own http, https or mailto hyperlink there, or an http
+    /// or https link in the text, followed across rows the terminal wrapped.
     #[must_use]
     pub fn link_at(&self, line: usize, column: usize) -> Option<String> {
         if let Some((_, _, uri)) = self
@@ -68,7 +86,7 @@ impl Grid {
             .iter()
             .find(|(row, columns, _)| *row == line && columns.contains(&column))
         {
-            return web(uri).then(|| uri.clone());
+            return (link_scheme(uri) != LinkScheme::Blocked).then(|| uri.clone());
         }
         let wraps = |row: usize| self.wrapped.get(row).copied().unwrap_or(false);
         let mut row = line;

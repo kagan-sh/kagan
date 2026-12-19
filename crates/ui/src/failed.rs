@@ -1,16 +1,16 @@
-use gpui_kit::component::{ActiveTheme as _, v_flex};
-use gpui_kit::{
+use gpui::{
     App, AppContext as _, Bounds, Context, InteractiveElement as _, IntoElement,
     ParentElement as _, Render, Role, SharedString, Styled as _, Subscription, Task,
     TitlebarOptions, Window, WindowBounds, WindowOptions, div, px, size,
 };
+use kg_kit::component::{ActiveTheme as _, v_flex};
 
 use crate::theme::{SpaceStep, TypeScale as _, space};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 
-pub(crate) fn show(message: SharedString, cx: &mut App) -> Task<gpui_kit::Result<()>> {
-    let opening = gpui_kit::open_window(options(cx), cx, |_, cx| {
+pub(crate) fn show(message: SharedString, cx: &mut App) -> Task<gpui::Result<()>> {
+    let opening = crate::open_root_window(options(cx), cx, |_, cx| {
         cx.new(|cx| StartFailed {
             message,
             _quit: cx.on_release(|_, cx| cx.quit()),

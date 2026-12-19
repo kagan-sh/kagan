@@ -1,7 +1,7 @@
-use std::io::Read as _;
 use std::time::Duration;
 
 use kg_domain::UsageStatus;
+use url::Url;
 
 use super::error;
 
@@ -12,10 +12,15 @@ pub(super) enum Refused {
     Busy(UsageStatus),
 }
 
+#[cfg(test)]
 pub(super) fn allowed(url: &str, host: &str) -> bool {
-    let Ok(url) = reqwest::Url::parse(url) else {
+    let Ok(url) = Url::parse(url) else {
         return false;
     };
+    allowed_url(&url, host)
+}
+
+fn allowed_url(url: &Url, host: &str) -> bool {
     match url.scheme() {
         "https" => url.host_str() == Some(host),
         "http" => {
@@ -34,44 +39,82 @@ pub(super) fn get(
     headers: &[(&str, &str)],
     timeout: Duration,
 ) -> Result<Vec<u8>, Refused> {
-    if !allowed(url, host) {
+    let Ok(parsed) = Url::parse(url) else {
+        return Err(Refused::Status(error(
+            "Usage is only sent to the provider.",
+        )));
+    };
+    if !allowed_url(&parsed, host) {
         return Err(Refused::Status(error(
             "Usage is only sent to the provider.",
         )));
     }
-    let client = reqwest::blocking::Client::builder()
-        .redirect(reqwest::redirect::Policy::none())
-        .timeout(timeout)
-        .user_agent(concat!("kagan/", env!("CARGO_PKG_VERSION")))
-        .build()
-        .map_err(|_| Refused::Status(error("Could not start the usage request.")))?;
-    let mut request = client.get(url).bearer_auth(token);
-    for (name, value) in headers {
-        request = request.header(*name, *value);
-    }
-    let response = request
-        .send()
-        .map_err(|_| Refused::Status(error(&format!("Could not reach {provider}."))))?;
-    let status = response.status();
-    if status == reqwest::StatusCode::UNAUTHORIZED {
+    let bearer = format!("Bearer {token}");
+    let mut all = Vec::with_capacity(headers.len() + 1);
+    all.push(("Authorization", bearer.as_str()));
+    all.extend_from_slice(headers);
+    let response = crate::http::get(
+        &parsed,
+        &crate::http::Request {
+            headers: &all,
+            method: "GET",
+            body: &[],
+            timeout,
+            connect_timeout: timeout,
+            stall_timeout: None,
+            limit: LIMIT,
+            redirects: crate::http::Redirects::None,
+            cancel: None,
+            proxy: crate::http::Proxy::System,
+            resolve: None,
+        },
+    )
+    .map_err(|failure| match failure {
+        crate::http::HttpError::TooBig(_) => {
+            Refused::Status(error(&format!("{provider}'s reply is too large.")))
+        }
+        crate::http::HttpError::Body(_) => {
+            Refused::Status(error(&format!("{provider}'s reply stopped early.")))
+        }
+        _ => Refused::Status(error(&format!("Could not reach {provider}."))),
+    })?;
+    let status = response.status;
+    if status == 401 {
         return Err(Refused::Status(UsageStatus::Expired));
     }
-    if status == reqwest::StatusCode::TOO_MANY_REQUESTS || status.is_server_error() {
+    if status == 429 || (500..600).contains(&status) {
         return Err(Refused::Busy(error(&format!(
-            "{provider} answered {}.",
-            status.as_u16()
+            "{provider} answered {status}."
         ))));
     }
-    if !status.is_success() {
+    if !(200..300).contains(&status) {
         return Err(Refused::Status(error(&format!(
-            "{provider} answered {}.",
-            status.as_u16()
+            "{provider} answered {status}."
         ))));
     }
-    let mut body = Vec::new();
-    response
-        .take(LIMIT)
-        .read_to_end(&mut body)
-        .map_err(|_| Refused::Status(error(&format!("{provider}'s reply stopped early."))))?;
-    Ok(body)
+    Ok(response.body)
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn usage_requests_use_the_system_proxy() {
+        let dir = tempfile::tempdir().unwrap();
+        let program = crate::http::fake_curl(dir.path(), "reply_body='{}'").unwrap();
+        let reply = crate::http::with_test_curl(&program, || {
+            get(
+                "Codex",
+                "https://api.openai.com/usage",
+                "api.openai.com",
+                "token",
+                &[],
+                Duration::from_secs(1),
+            )
+        });
+        assert!(reply.is_ok(), "usage request failed");
+        let args = std::fs::read_to_string(dir.path().join("args.txt")).unwrap();
+        assert!(!args.lines().any(|arg| arg == "--noproxy"), "{args}");
+    }
 }

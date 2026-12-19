@@ -1,17 +1,17 @@
-use gpui_kit::assets::IconName;
-use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::menu::{ContextMenuExt as _, PopupMenu, PopupMenuItem};
-use gpui_kit::component::scroll::ScrollableElement as _;
-use gpui_kit::component::tooltip::Tooltip;
-use gpui_kit::component::{Icon, h_flex, v_flex};
-use gpui_kit::prelude::FluentBuilder as _;
-use gpui_kit::{
+use gpui::prelude::FluentBuilder as _;
+use gpui::{
     AnyElement, App, AppContext as _, Context, DismissEvent, ElementId, Entity, FocusHandle,
     Focusable as _, InteractiveElement as _, IntoElement, KeyDownEvent, ParentElement as _, Render,
     Role, ScrollHandle, SharedString, StatefulInteractiveElement as _, Styled as _, Subscription,
     WeakEntity, Window, div, px,
 };
 use kg_domain::{PluginId, RailAction};
+use kg_kit::component::ActiveTheme as _;
+use kg_kit::component::menu::{ContextMenuExt as _, PopupMenu, PopupMenuItem};
+use kg_kit::component::scroll::ScrollableElement as _;
+use kg_kit::component::tooltip::Tooltip;
+use kg_kit::component::{Icon, h_flex, v_flex};
+use kg_kit::icons::IconName;
 
 use super::{Event, Sidebar, surface_event};
 use crate::design::{self, TypeScale as _};
@@ -420,7 +420,7 @@ fn plugin_doors(sidebar: &Sidebar, cx: &App) -> Vec<Door> {
             Door {
                 id: id.clone().into(),
                 title: item.title.clone().into(),
-                mark: plugin_mark(&item.plugin, &item.title, cx),
+                mark: plugin_mark(&item.plugin, &item.id, &item.title, cx),
                 kind: Some(kind),
                 opens: Opens::Surface {
                     open: OpenSurface {

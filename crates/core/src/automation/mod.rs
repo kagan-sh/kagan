@@ -2,7 +2,7 @@ mod time;
 
 use std::time::Duration;
 
-use gpui_kit::{AsyncApp, Context, Task, WeakEntity};
+use gpui::{AsyncApp, Context, Task, WeakEntity};
 use jiff::tz::TimeZone;
 use kg_domain::{
     Automation, AutomationId, AutomationOp, AutomationTime, Clock, EnvironmentSpec,
@@ -179,11 +179,7 @@ async fn open(
     cx: &mut AsyncApp,
 ) -> Result<OpResult> {
     if let Some(project_id) = &project_id {
-        let lookup = project_id.clone();
-        database
-            .call(move |store| store.project(&lookup))
-            .await?
-            .ok_or_else(|| missing("project", project_id))?;
+        database.project(project_id).await?;
     }
     this.update(cx, |_, cx| {
         cx.emit(crate::WorkspaceEvent::Automations(project_id));
@@ -229,6 +225,14 @@ async fn approve_risky(
     .await
 }
 
+async fn load(database: &Database, id: &AutomationId) -> Result<Automation> {
+    let lookup = id.clone();
+    database
+        .call(move |store| store.automation(&lookup))
+        .await?
+        .ok_or_else(|| missing("automation", id))
+}
+
 async fn delete(
     database: &Database,
     id: AutomationId,
@@ -236,11 +240,7 @@ async fn delete(
     requester: Option<Requester>,
     cx: &mut AsyncApp,
 ) -> Result<OpResult> {
-    let lookup = id.clone();
-    let automation = database
-        .call(move |store| store.automation(&lookup))
-        .await?
-        .ok_or_else(|| missing("automation", &id))?;
+    let automation = load(database, &id).await?;
     if !confirmed || requester.is_some() {
         crate::workspace::approve(
             None,
@@ -266,12 +266,9 @@ async fn add(
     requester: Option<Requester>,
     cx: &mut AsyncApp,
 ) -> Result<OpResult> {
-    let lookup = project_id.clone();
-    database
-        .call(move |store| store.project(&lookup))
-        .await?
-        .ok_or_else(|| missing("project", &project_id))?;
-    link_valid(new.link, &new.program, &new.options).map_err(OpError::Invalid)?;
+    database.project(&project_id).await?;
+    link_valid(new.link, &new.program, &new.options)
+        .map_err(|error| OpError::Invalid(error.to_string()))?;
     approve_risky(requester, new.name.trim(), &new.options, cx).await?;
     let now = time(this, cx)?;
     let when = time_of(
@@ -313,11 +310,7 @@ async fn update(
     requester: Option<Requester>,
     cx: &mut AsyncApp,
 ) -> Result<OpResult> {
-    let lookup = id.clone();
-    let mut automation = database
-        .call(move |store| store.automation(&lookup))
-        .await?
-        .ok_or_else(|| missing("automation", &id))?;
+    let mut automation = load(database, &id).await?;
     let named_time = change.names_a_time();
     let replaces_options = change.options.is_some();
     let touches_run = change.text.is_some()
@@ -357,7 +350,7 @@ async fn update(
         automation.time = when;
     }
     link_valid(automation.link, &automation.program, &automation.options)
-        .map_err(OpError::Invalid)?;
+        .map_err(|error| OpError::Invalid(error.to_string()))?;
     if touches_run {
         approve_risky(requester, &automation.name, &automation.options, cx).await?;
     }
@@ -374,11 +367,7 @@ async fn run_now(
     id: AutomationId,
     cx: &mut AsyncApp,
 ) -> Result<OpResult> {
-    let lookup = id.clone();
-    let automation = database
-        .call(move |store| store.automation(&lookup))
-        .await?
-        .ok_or_else(|| missing("automation", &id))?;
+    let automation = load(database, &id).await?;
     if running(this, &automation, cx).unwrap_or(false) {
         return Err(OpError::Invalid(
             "the automation's last run is still going".into(),
@@ -394,11 +383,7 @@ async fn run_now(
     let this = this.clone();
     cx.spawn(async move |cx| fire(&this, &saved, &firing, RunKind::Manual, cx).await)
         .detach();
-    let loaded = id.clone();
-    let automation = database
-        .call(move |store| store.automation(&loaded))
-        .await?
-        .ok_or_else(|| missing("automation", &id))?;
+    let automation = load(database, &id).await?;
     Ok(OpResult::Automation(automation))
 }
 
@@ -429,11 +414,7 @@ async fn set_paused(
     database
         .call(move |store| store.set_automation_paused(&lookup, paused, at))
         .await?;
-    let loaded = id.clone();
-    let automation = database
-        .call(move |store| store.automation(&loaded))
-        .await?
-        .ok_or_else(|| missing("automation", &id))?;
+    let automation = load(database, &id).await?;
     Ok(OpResult::Automation(automation))
 }
 
@@ -445,7 +426,7 @@ async fn tick(this: &WeakEntity<Workspace>, cx: &mut AsyncApp) -> Option<()> {
     let due = match database.call(move |store| store.due_automations(now)).await {
         Ok(due) => due,
         Err(error) => {
-            eprintln!("kg: could not read the automations: {error}");
+            crate::log::error(format_args!("could not read the automations: {error}"));
             return Some(());
         }
     };
@@ -541,8 +522,8 @@ async fn fire(
     let Some(workspace) = this.upgrade() else {
         return;
     };
-    let started =
-        cx.update(|app| crate::thread::run_with_options(&workspace, Box::new(run), None, app));
+    let started = cx
+        .update(|app| crate::thread::run_with_options(&workspace, Box::new(run), None, None, app));
     let result = started.await;
     let named = match &result {
         Ok(OpResult::Thread(record)) => Some(record.id.clone()),
@@ -570,14 +551,14 @@ async fn fire(
             text: Some(automation.body.clone()),
             file: None,
         };
-        report(dispatch_thread(this, database.clone(), op, None, cx).await);
+        report(dispatch_thread(this, database.clone(), op, None, None, cx).await);
     }
     report(remember(this, database, automation, &thread, kind, cx).await);
 }
 
 fn report<T>(result: Result<T>) {
     if let Err(error) = result {
-        eprintln!("kg: an automation could not finish: {error}");
+        crate::log::error(format_args!("an automation could not finish: {error}"));
     }
 }
 

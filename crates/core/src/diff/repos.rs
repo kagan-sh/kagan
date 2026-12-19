@@ -57,15 +57,14 @@ impl Discoveries {
         let stamp = std::fs::metadata(folder)
             .and_then(|meta| meta.modified())
             .ok();
-        let mut entries = self
-            .entries
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        if let Some(entry) = entries.get(folder)
-            && entry.stamp == stamp
-            && entry.checked.elapsed() < DISCOVERY_TTL
         {
-            return entry.discovery.clone();
+            let entries = kg_process::lock(&self.entries);
+            if let Some(entry) = entries.get(folder)
+                && entry.stamp == stamp
+                && entry.checked.elapsed() < DISCOVERY_TTL
+            {
+                return entry.discovery.clone();
+            }
         }
         let found = repositories(folder);
         let self_repo = found.len() == 1 && found[0].path == folder;
@@ -85,6 +84,7 @@ impl Discoveries {
         #[cfg(test)]
         self.loads
             .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let mut entries = kg_process::lock(&self.entries);
         if entries.len() >= MAX_DISCOVERIES && !entries.contains_key(folder) {
             entries.clear();
         }
@@ -100,18 +100,12 @@ impl Discoveries {
     }
 
     pub(crate) fn invalidate(&self, folder: &Path) {
-        self.entries
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .remove(folder);
+        kg_process::lock(&self.entries).remove(folder);
     }
 
     #[cfg(test)]
     pub(crate) fn len(&self) -> usize {
-        self.entries
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .len()
+        kg_process::lock(&self.entries).len()
     }
 
     #[cfg(test)]
@@ -121,10 +115,7 @@ impl Discoveries {
 
     #[cfg(test)]
     pub(crate) fn expire(&self) {
-        let mut entries = self
-            .entries
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut entries = kg_process::lock(&self.entries);
         let past = DISCOVERY_TTL + Duration::from_secs(1);
         for entry in entries.values_mut() {
             entry.checked = Instant::now()

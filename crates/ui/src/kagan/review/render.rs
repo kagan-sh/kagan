@@ -2,14 +2,14 @@ use crate::design::{IconButton, SpaceStep, fixed, space};
 use crate::kagan::dispatch;
 use crate::theme::TypeScale as _;
 
-use gpui_kit::component::input::{Copy, Input, SelectAll};
-use gpui_kit::component::{ActiveTheme as _, Sizable as _, h_flex, v_flex};
-use gpui_kit::prelude::FluentBuilder as _;
-use gpui_kit::{
+use gpui::prelude::FluentBuilder as _;
+use gpui::{
     AnyElement, Context, InteractiveElement as _, IntoElement, ParentElement as _, Role,
     StatefulInteractiveElement as _, Styled as _, Window, div, px,
 };
 use kg_domain::Op;
+use kg_kit::component::input::{Copy, Input, SelectAll};
+use kg_kit::component::{ActiveTheme as _, Sizable as _, h_flex, v_flex};
 
 use super::{
     AddComment, CONTEXT, CloseReview, ExtendNextLine, ExtendPrevLine, FindInDiff, NextChange,
@@ -99,6 +99,7 @@ impl Kagan {
             .child(self.review_summary(window, cx))
             .child(match replaced {
                 Some(body) => h_flex()
+                    .items_stretch()
                     .flex_1()
                     .min_h_0()
                     .child(Self::review_keys(review, body)),
@@ -192,7 +193,7 @@ impl Kagan {
                         .border_color(cx.theme().border)
                         .child(
                             Input::new(&review.search)
-                                .text_size(gpui_kit::px(crate::theme::type_body(cx)))
+                                .text_size(gpui::px(crate::theme::type_body(cx)))
                                 .small(),
                         ),
                 )
@@ -230,7 +231,7 @@ impl Kagan {
             Facts::button(label),
             IconButton::new(
                 "button-review-toggle-files",
-                gpui_kit::assets::IconName::PanelRight,
+                kg_kit::icons::IconName::PanelRight,
                 label,
             )
             .on_click(cx.listener(|this, _, window, cx| {
@@ -264,8 +265,10 @@ impl Kagan {
         }
         let side_by_side = self.review_side_by_side(cx);
         let rows: Vec<AnyElement> = if side_by_side {
-            super::rows::split_rows(&review.rows)
-                .into_iter()
+            review
+                .split
+                .iter()
+                .copied()
                 .map(|row| self.review_split_row(&review.rows, row, cx))
                 .collect()
         } else {
@@ -287,11 +290,11 @@ impl Kagan {
                     .size_full()
                     .when(
                         self.layout.review.wrap || side_by_side,
-                        gpui_kit::StatefulInteractiveElement::overflow_y_scroll,
+                        gpui::StatefulInteractiveElement::overflow_y_scroll,
                     )
                     .when(
                         !self.layout.review.wrap && !side_by_side,
-                        gpui_kit::StatefulInteractiveElement::overflow_scroll,
+                        gpui::StatefulInteractiveElement::overflow_scroll,
                     )
                     .track_scroll(&review.scroll)
                     .children(rows),

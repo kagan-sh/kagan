@@ -1,4 +1,4 @@
-use gpui_kit::{AsyncApp, WeakEntity};
+use gpui::{AsyncApp, WeakEntity};
 use kg_domain::{OpError, OpResult, SavedPrompt, SavedPromptId, SavedPromptOp};
 
 use crate::Workspace;
@@ -93,7 +93,7 @@ pub(crate) async fn run(
                 .call(move |store| store.saved_prompt(&lookup))
                 .await?
                 .ok_or_else(|| missing("saved prompt", &id))?;
-            crate::thread::type_text(this, &thread_id, &prompt.body, cx).await
+            crate::thread::type_text(this, &thread_id, &prompt.body, None, cx).await
         }
     }
 }

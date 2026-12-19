@@ -2,7 +2,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
-use gpui_kit::{AppContext as _, AsyncApp};
+use gpui::{AppContext as _, AsyncApp};
 use kg_domain::{
     DiffFile, DiffFileView, DiffList, DiffOp, DiffQuery, DiffStatus, OpError, OpResult,
     RepoChanges, RepoNote,
@@ -15,12 +15,15 @@ mod patch;
 mod repos;
 mod snapshot;
 #[cfg(test)]
+mod test_support;
+#[cfg(test)]
 mod tests;
 
 pub(crate) use repos::Discovery as RepoDiscovery;
 pub(crate) use snapshot::resolve_base;
 
 use git::{git, git_text};
+pub(crate) use patch::parse_commits;
 use patch::{commits, diff_file, diff_list};
 use snapshot::{DiffError, Snapshot, ends, snapshot_key};
 
@@ -108,10 +111,7 @@ fn cached<T>(
     right: &str,
     f: impl FnOnce(&mut Entry) -> T,
 ) -> T {
-    let mut guard = cache
-        .inner
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let mut guard = kg_process::lock(&cache.inner);
     if guard.entries.len() >= MAX_ENTRIES && !guard.entries.contains_key(key) {
         guard.entries.clear();
         guard.bytes = 0;

@@ -1,7 +1,7 @@
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
-use gpui_kit::{AsyncApp, WeakEntity};
+use gpui::{AsyncApp, WeakEntity};
 use kg_domain::{
     EventKind, Link, MAX_THREAD_HIERARCHY_DEPTH, NoticeSeverity, OpError, OpResult, Run, ThreadId,
     ThreadStatus, program_label,
@@ -12,12 +12,12 @@ use super::clean_title;
 use crate::Workspace;
 use crate::host::database::{Database, Result};
 use crate::host::program::locate;
-use crate::workspace::{Request, RunOutcome, closed, id, missing, time};
+use crate::workspace::{Request, RunOutcome, closed, id, time};
 
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
 pub(crate) enum ResolveError {
     #[error("{0}")]
-    Line(kg_domain::SplitProgramError),
+    Line(#[from] kg_domain::SplitProgramError),
     #[error("{0} has no ACP command")]
     NoCommand(String),
     #[error("program {0} was not found")]
@@ -55,7 +55,7 @@ pub(crate) fn resolve_program(
     environment: Option<&crate::host::program::ProgramEnvironment>,
     home: Option<&Path>,
 ) -> std::result::Result<ResolvedProgram, ResolveError> {
-    let (name, args) = kg_domain::split_program(line).map_err(ResolveError::Line)?;
+    let (name, args) = kg_domain::split_program(line)?;
     let found = locate(
         Path::new(&name),
         crate::host::program::search_path(environment).as_deref(),
@@ -80,7 +80,7 @@ pub(crate) fn resolve_acp(
     if direct_acp {
         return resolve_program(line, environment, home);
     }
-    let (name, person_args) = kg_domain::split_program(line).map_err(ResolveError::Line)?;
+    let (name, person_args) = kg_domain::split_program(line)?;
     let (program, args) =
         kg_domain::acp_command(line).ok_or_else(|| ResolveError::NoCommand(name.clone()))?;
     let own = Path::new(&name).file_stem() == Path::new(program).file_stem();
@@ -280,11 +280,7 @@ pub(crate) async fn prepare(
         .map_err(|error| OpError::Invalid(error.to_string()))?;
     }
     let program = run.program.clone();
-    let project_id = run.project_id.clone();
-    let project = database
-        .call(move |store| store.project(&project_id))
-        .await?
-        .ok_or_else(|| missing("project", &run.project_id))?;
+    let project = database.project(&run.project_id).await?;
     let thread_id = ThreadId(id("thr"));
     let title_locked = run.title.is_some();
     let title = if let Some(title) = run.title.as_deref() {

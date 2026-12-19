@@ -1,13 +1,13 @@
-use gpui_kit::assets::IconName;
-use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::popover::Popover;
-use gpui_kit::component::{Icon, Sizable as _, h_flex, v_flex};
-use gpui_kit::{
+use gpui::{
     Anchor, AnyElement, Context, FocusHandle, InteractiveElement as _, IntoElement,
     ParentElement as _, Role, SharedString, Styled as _, div, px,
 };
 use kg_core::Updater;
 use kg_domain::UpdateState;
+use kg_kit::component::ActiveTheme as _;
+use kg_kit::component::popover::Popover;
+use kg_kit::component::{Icon, Sizable as _, h_flex, v_flex};
+use kg_kit::icons::IconName;
 use kg_plugins::StatusItem;
 
 use super::plugins::{more_part, plugin_item};
@@ -28,7 +28,7 @@ impl Kagan {
         plugins: Vec<StatusItem>,
         hidden: &[String],
         open: bool,
-        pending: &[gpui_kit::Keystroke],
+        pending: &[gpui::Keystroke],
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         let update_focus = self.activity.focus_of(Part::Update);

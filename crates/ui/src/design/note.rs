@@ -1,11 +1,11 @@
 //! The one line under a composer, and what its tone means.
 
-use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::tooltip::Tooltip;
-use gpui_kit::{
+use gpui::{
     AnyElement, App, ElementId, Hsla, InteractiveElement as _, IntoElement, ParentElement as _,
     SharedString, StatefulInteractiveElement as _, Styled as _, div, px,
 };
+use kg_kit::component::ActiveTheme as _;
+use kg_kit::component::tooltip::Tooltip;
 
 use super::{SpaceStep, TypeScale as _, space};
 

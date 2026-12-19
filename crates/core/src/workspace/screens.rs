@@ -1,4 +1,4 @@
-use gpui_kit::{App, AppContext as _, AsyncApp, Task, WeakEntity};
+use gpui::{App, AppContext as _, AsyncApp, Task, WeakEntity};
 use kg_domain::ThreadId;
 use kg_store::ScreenRow;
 
@@ -63,7 +63,7 @@ impl Workspace {
 pub(super) fn remember(workspace: &mut Workspace, screens: Vec<ScreenRow>) -> Vec<ScreenRow> {
     let mut unshown = Vec::new();
     for screen in screens {
-        let run = workspace.run_mut(&screen.thread_id);
+        let run = workspace.runs.entry(screen.thread_id.clone()).or_default();
         run.started_seq = Some(screen.started_seq);
         run.saved = true;
         run.loss = crate::end::Loss::from_kept(screen.screen_kept, screen.history_dropped);
@@ -103,10 +103,10 @@ pub(super) async fn restore_unshown(
                     let finished =
                         kg_terminal::Finished::restore(screen.cols, screen.rows, &replay);
                     if finished.is_none() {
-                        eprintln!(
-                            "kg: saved screen for {} was outside the bound and was not restored",
+                        crate::log::error(format_args!(
+                            "saved screen for {} was outside the bound and was not restored",
                             screen.thread_id
-                        );
+                        ));
                     }
                     Some((screen.thread_id, screen.started_seq, finished?))
                 })

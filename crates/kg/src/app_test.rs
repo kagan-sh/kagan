@@ -61,20 +61,6 @@ fn gdk_wayland_names_only_wayland_first() {
     assert!(!gdk_names_wayland(Some(OsStr::new("*"))));
 }
 
-#[test]
-fn catalog_includes_gpui_component_and_kagan() {
-    let catalog = super::component_catalog().unwrap();
-    let names: Vec<_> = catalog
-        .descriptors()
-        .map(gpui_shell::ComponentDescriptor::name)
-        .collect();
-    for name in ["Spinner", "ThreadTitle", "ThreadStatus", "Markdown"] {
-        assert!(names.contains(&name), "{name} missing from {names:?}");
-    }
-    assert!(catalog.initializer().is_some());
-    assert!(catalog.window_opener().is_some());
-}
-
 #[cfg(unix)]
 #[test]
 fn a_linked_data_folder_is_refused() {
@@ -85,17 +71,21 @@ fn a_linked_data_folder_is_refused() {
     std::fs::create_dir(&real).unwrap();
     let link = dir.path().join("link");
     std::os::unix::fs::symlink(&real, &link).unwrap();
-    let error = super::private_data_folder(&link).unwrap_err();
+    let error = kg_core::private_data_folder(&link).unwrap_err();
     assert!(
         error.to_string().contains("is a link, not a folder"),
         "{error}"
+    );
+    assert!(
+        error.to_string().starts_with("the folder ") && !error.to_string().contains("data folder"),
+        "the error names the folder that failed, not the data folder: {error}"
     );
     assert!(!real.join("kagan.lock").exists());
 
     let owned = dir.path().join("owned");
     std::fs::create_dir(&owned).unwrap();
     std::fs::set_permissions(&owned, std::fs::Permissions::from_mode(0o755)).unwrap();
-    super::private_data_folder(&owned).unwrap();
+    kg_core::private_data_folder(&owned).unwrap();
     assert_eq!(
         std::fs::symlink_metadata(&owned)
             .unwrap()
@@ -104,4 +94,19 @@ fn a_linked_data_folder_is_refused() {
             & 0o777,
         0o700
     );
+}
+
+#[cfg(unix)]
+#[test]
+fn sigterm_delivers_quit_notification_via_self_pipe() {
+    let (sender, receiver) = async_channel::bounded(1);
+    crate::signal::install(move || {
+        let _ = sender.try_send(());
+    })
+    .unwrap();
+    // SAFETY: `SIGTERM` is handled by the handler installed above in this isolated test process.
+    assert_eq!(unsafe { libc::raise(libc::SIGTERM) }, 0);
+    receiver
+        .recv_blocking()
+        .expect("signal handler notified receiver");
 }

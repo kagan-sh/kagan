@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-use crate::Attachment;
+use crate::{Attachment, MessageOrigin};
 
 /// One message a chat thread holds until its reply ends.
 ///
@@ -15,4 +15,6 @@ pub struct QueuedMessage {
     /// The files the message carries, kept with it across an edit and a restart.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub attachments: Vec<Attachment>,
+    #[serde(skip)]
+    pub origin: Option<MessageOrigin>,
 }

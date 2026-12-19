@@ -2,10 +2,10 @@ use super::chord;
 use crate::kagan::review_read;
 
 #[cfg(unix)]
-use gpui_kit::px;
-use gpui_kit::{AppContext as _, TestAppContext};
+use gpui::px;
+use gpui::{AppContext as _, TestAppContext};
 #[cfg(unix)]
-use gpui_kit::{InputEvent as _, Modifiers, point};
+use gpui::{InputEvent as _, Modifiers, point};
 use kg_core::Workspace;
 use kg_domain::Op;
 
@@ -13,9 +13,9 @@ use crate::kagan::changes::POLL;
 
 #[cfg(unix)]
 use super::send;
-use super::{click, open, repo_thread, row_top, show_panels, shows, wait_until};
+use super::{click, open, reopen, repo_thread, row_top, show_panels, shows, wait_until};
 
-#[gpui_kit::test]
+#[gpui::test]
 fn wrap_lines_fits_the_review_and_survives_reopening(cx: &mut TestAppContext) {
     let (kagan, window, data) = open(cx);
     let (thread, repo) = repo_thread(cx, window, data.path());
@@ -47,11 +47,7 @@ fn wrap_lines_fits_the_review_and_survives_reopening(cx: &mut TestAppContext) {
     assert!(row_top(cx, window, "review-comment-input") < row_top(cx, window, "comment-New-3"));
     cx.update_window(window, |_, window, _| window.remove_window())
         .unwrap();
-    cx.run_until_parked();
-    let task = cx.update(crate::kagan::open);
-    let reopened = cx.foreground_executor().block_test(task).unwrap();
-    cx.run_until_parked();
-    let window = cx.update(|cx| cx.windows()[0]);
+    let (reopened, window) = reopen(cx);
     click(cx, window, &format!("thread-{}", thread.0));
     show_panels(cx, window);
     wait_until(cx, |cx| shows(cx, window, "change-notes.txt"));
@@ -72,7 +68,7 @@ fn wrap_lines_fits_the_review_and_survives_reopening(cx: &mut TestAppContext) {
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 fn comments_on_long_lines_stay_in_the_review(cx: &mut TestAppContext) {
     let (kagan, window, data) = open(cx);
     let (_thread, repo) = repo_thread(cx, window, data.path());
@@ -112,12 +108,12 @@ fn comments_on_long_lines_stay_in_the_review(cx: &mut TestAppContext) {
     send(
         cx,
         window,
-        gpui_kit::ScrollEvent {
+        gpui::ScrollEvent {
             position: point(px(left + 100.), px(160.)),
-            delta: gpui_kit::ScrollDelta::Pixels(point(px(-300.), px(0.))),
+            delta: gpui::ScrollDelta::Pixels(point(px(-300.), px(0.))),
             modifiers: Modifiers::default(),
-            touch_phase: gpui_kit::TouchPhase::Moved,
-            source: gpui_kit::ScrollSource::Pointer,
+            touch_phase: gpui::TouchPhase::Moved,
+            source: gpui::ScrollSource::Pointer,
         }
         .to_platform_input(),
     );

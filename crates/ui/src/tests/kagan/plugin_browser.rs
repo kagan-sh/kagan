@@ -3,16 +3,17 @@
 
 use std::path::Path;
 
-use gpui_kit::AppContext as _;
-use gpui_kit::TestAppContext;
+use gpui::AppContext as _;
+use gpui::TestAppContext;
 use kg_core::Workspace;
-use kg_domain::{Op, OpError, OpResult, Plugin, PluginId, ThreadOp};
+use kg_domain::{Op, OpError, OpResult, ThreadOp};
 use serde_json::json;
 
 use crate::tests::kagan::{
     click, open_panel_menu, open_with_plugins_then, present, run_shell, show_panels, shows,
-    wait_until_reporting,
+    wait_until_reporting, with_sh,
 };
+use crate::tests::plugin::{insert_plugin, plugin};
 
 const DRIVE: &str = "dev.test.drive";
 
@@ -23,7 +24,7 @@ fn install_drive(data: &Path) {
         "id": DRIVE,
         "name": "Drive",
         "version": "1.0.0",
-        "kagan": ">=0.1.0",
+        "kagan": ">=0.27.0",
         "entry": "main.js",
         "instructions": "Open the Browser tab.",
         "powers": { "areas": ["browser"] },
@@ -37,12 +38,9 @@ fn install_drive(data: &Path) {
     std::fs::write(root.join("kagan.json"), manifest.to_string()).unwrap();
     std::fs::write(
         root.join("main.js"),
-        r#"import { View } from "gpui-kit";
-import { next, reply } from "kagan/jobs";
+        r#"import { next, reply } from "kagan/jobs";
 import * as browser from "kagan/browser";
-export default class Plugin extends View {
-  init(_props, cx) {
-    cx.spawn(async () => {
+    (async () => {
       for (;;) {
         const job = await next();
         try {
@@ -56,35 +54,28 @@ export default class Plugin extends View {
           reply(job.id, { text: String(error), isError: true });
         }
       }
-    });
-  }
-  render() { return "drive"; }
-}
+    })();
+
 "#,
     )
     .unwrap();
     std::fs::create_dir(root.join("schemas")).unwrap();
     std::fs::write(root.join("schemas/any.json"), r#"{"type":"object"}"#).unwrap();
-    let store = kg_store::Store::open(data.join("kagan.sqlite3")).unwrap();
-    store
-        .insert_plugin(&Plugin {
-            id: PluginId(DRIVE.into()),
-            source: root.display().to_string(),
+    insert_plugin(
+        data,
+        &plugin(
+            DRIVE,
             root,
-            commit: None,
-            enabled: true,
-            approved: json!({
+            json!({
                 "powers": { "areas": ["browser"] },
                 "downloads": {},
                 "folders": {}
             }),
-            skills: Vec::new(),
-            error: None,
-        })
-        .unwrap();
+        ),
+    );
 }
 
-fn browser_labels(cx: &mut TestAppContext, window: gpui_kit::AnyWindowHandle) -> Vec<String> {
+fn browser_labels(cx: &mut TestAppContext, window: gpui::AnyWindowHandle) -> Vec<String> {
     cx.update_window(window, |_, window, cx| {
         crate::ui_dispatch::render_frame(window, cx);
         crate::ui_dispatch::snapshot(window, 0)
@@ -95,18 +86,6 @@ fn browser_labels(cx: &mut TestAppContext, window: gpui_kit::AnyWindowHandle) ->
             .collect()
     })
     .unwrap()
-}
-
-fn with_sh(cx: &mut TestAppContext) {
-    let path = std::env::var_os("PATH").unwrap_or_default();
-    cx.update(|cx| {
-        Workspace::global(cx).update(cx, |workspace, _| {
-            workspace.use_program_environment(
-                std::path::Path::new(&path),
-                std::path::Path::new("/bin/sh"),
-            );
-        });
-    });
 }
 
 #[track_caller]
@@ -130,7 +109,7 @@ fn answer(cx: &mut TestAppContext, op: Op) -> Result<OpResult, OpError> {
     answered.expect("the browser call answered")
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_plugin_with_the_browser_area_adds_no_panel_and_reaches_the_session(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins_then(cx, install_drive);
     with_sh(cx);
@@ -147,7 +126,7 @@ fn a_plugin_with_the_browser_area_adds_no_panel_and_reaches_the_session(cx: &mut
             "the plus menu should list one Browser: {labels:?}"
         );
     }
-    cx.dispatch_action(window, gpui_kit::base::actions::Cancel);
+    cx.dispatch_action(window, kg_kit::base::actions::Cancel);
     cx.run_until_parked();
 
     // A test window has no native page, so this verb is answered by the tab rather than by a page.

@@ -3,9 +3,9 @@
 use std::io::Read as _;
 use std::path::{Component, Path, PathBuf};
 
+use crate::module::{HostError, HostModule, HostValue};
 use cap_std::ambient_authority;
 use cap_std::fs::Dir;
-use gpui_shell::{HostError, HostModule, HostValue};
 use kg_domain::{OpError, PluginId};
 use serde_json::Value;
 
@@ -21,10 +21,13 @@ pub const SCHEME: &str = "kagan-plugin";
 
 const RESERVED: &str = "__kagan";
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, PartialEq, Eq, thiserror::Error)]
 pub enum PageFileError {
+    #[error("the page file is not in the plugin folder")]
     Missing,
+    #[error("the page path leaves the plugin folder")]
     Refused,
+    #[error("the page file is over the 8 MiB limit")]
     TooBig,
 }
 
@@ -36,18 +39,6 @@ pub(crate) enum Error {
         source: PageFileError,
     },
 }
-
-impl std::fmt::Display for PageFileError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::Missing => f.write_str("the page file is not in the plugin folder"),
-            Self::Refused => f.write_str("the page path leaves the plugin folder"),
-            Self::TooBig => f.write_str("the page file is over the 8 MiB limit"),
-        }
-    }
-}
-
-impl std::error::Error for PageFileError {}
 
 /// Reads one file inside `root`. A `..` part, an absolute path, or a symlink is refused.
 ///
@@ -88,19 +79,41 @@ pub fn parse_message(raw: &str) -> Result<Value, OpError> {
     serde_json::from_str(raw).map_err(|_| OpError::Invalid("a page message must be JSON".into()))
 }
 
+pub(crate) fn checked_reply(reply: Result<Value, String>) -> Result<Value, String> {
+    let too_big =
+        |bytes: usize| format!("a page reply is {bytes} bytes, over the {MESSAGE_CAP}-byte limit");
+    match reply {
+        Ok(value) => match serde_json::to_string(&value) {
+            Ok(text) if text.len() > MESSAGE_CAP => Err(too_big(text.len())),
+            Ok(_) => Ok(value),
+            Err(_) => Err("a page reply must be JSON".into()),
+        },
+        Err(message) if message.len() > MESSAGE_CAP => Err(too_big(message.len())),
+        Err(message) => Err(message),
+    }
+}
+
 pub(crate) fn module(plugin: &PluginId) -> HostModule {
     let owner = plugin.clone();
+    let loader = plugin.clone();
     HostModule::new("kagan/panel")
         .declarations(
             "/** Sends one JSON value to this panel's page. At most 1 MiB. The page hears it as a `kagan` event. */\n\
-             export function post(panelId: string, message: unknown): Promise<void>;",
+             export function post(panelId: string, message: unknown): Promise<void>;\n\
+             /** Shows an http or https address in this panel's page, or its own HTML for null. */\n\
+             export function load(panelId: string, url: string | null): Promise<void>;",
         )
         .async_function("post", move |arguments| {
             let panel = arguments.string(0)?.to_owned();
             let message = from_host(arguments.get(1).unwrap_or(&HostValue::Null));
             let text = serde_json::to_string(&message)
                 .map_err(|_| HostError::new("a page message must be JSON"))?;
-            parse_message(&text).map_err(|error| HostError::new(error.to_string()))?;
+            if text.len() > MESSAGE_CAP {
+                return Err(HostError::new(format!(
+                    "a page message is {} bytes, over the {MESSAGE_CAP}-byte limit",
+                    text.len()
+                )));
+            }
             let (reply, replied) = async_channel::bounded(1);
             let plugin = owner.clone();
             ui_host::app(|ui, cx| {
@@ -109,6 +122,28 @@ pub(crate) fn module(plugin: &PluginId) -> HostModule {
                         plugin,
                         panel,
                         message: text,
+                        reply,
+                    });
+                });
+                Ok(())
+            })?;
+            Ok(ui_host::accepted(replied))
+        })
+        .async_function("load", move |arguments| {
+            let panel = arguments.string(0)?.to_owned();
+            let url = match arguments.get(1) {
+                None | Some(HostValue::Null) => None,
+                Some(HostValue::Str(url)) => Some(url.clone()),
+                Some(_) => return Err(HostError::new("panel.load expects a URL string or null")),
+            };
+            let (reply, replied) = async_channel::bounded(1);
+            let plugin = loader.clone();
+            ui_host::app(|ui, cx| {
+                ui.update(cx, |_, cx| {
+                    cx.emit(HostUiEvent::LoadPage {
+                        plugin,
+                        panel,
+                        url,
                         reply,
                     });
                 });

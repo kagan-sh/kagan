@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 
-use gpui_kit::{AppContext as _, AsyncApp};
+use gpui::{AppContext as _, AsyncApp};
 use kg_domain::{OpResult, ThreadId};
 
 use crate::host::database::{Database, Result};

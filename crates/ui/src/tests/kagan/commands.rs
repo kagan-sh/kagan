@@ -4,15 +4,16 @@ use crate::tests::kagan::open_settings;
 use kg_core::Workspace;
 use std::path::Path;
 
-use gpui_kit::{TestAppContext, px, size};
-use kg_domain::{KeymapOp, Op, OpError, OpResult, Plugin, PluginId, PluginOp, ProjectId};
+use gpui::{TestAppContext, px, size};
+use kg_domain::{KeymapOp, Op, OpError, OpResult, PluginId, PluginOp, ProjectId};
 
 use super::{
     add_project, click, grid_text, install_navigator, open_surface, open_with_plugins_then,
     plugin_log, pressed, run_op, run_shell, shows, wait_for_screen, wait_until,
 };
+use crate::tests::plugin::{command_plugin_source, insert_plugin, plugin};
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_plugin_key_command_opens_a_thread_and_a_panel_and_runs(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open_with_plugins_then(cx, install_navigator);
     cx.simulate_window_resize(window, size(px(1400.), px(900.)));
@@ -38,7 +39,7 @@ fn a_plugin_key_command_opens_a_thread_and_a_panel_and_runs(cx: &mut TestAppCont
     assert!(plugin_log(cx, "dev.kagan.navigator").contains("show ran"));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_plugin_command_gets_the_answer_when_its_panel_is_missing(cx: &mut TestAppContext) {
     let (_kagan, _window, _data) = open_with_plugins_then(cx, install_navigator);
     cx.run_until_parked();
@@ -55,34 +56,6 @@ fn a_plugin_command_gets_the_answer_when_its_panel_is_missing(cx: &mut TestAppCo
     );
 }
 
-pub(in crate::tests) const PASTER_SOURCE: &str = r#"import { View } from "gpui-kit";
-import { fail, next, reply } from "kagan/jobs";
-import { log, pasteIntoThread } from "kagan/host";
-export default class Plugin extends View {
-  init(_props, cx) {
-    cx.spawn(async () => {
-      for (;;) {
-        const job = await next();
-        handle(job).then(
-          (value) => reply(job.id, value),
-          (error) => fail(job.id, String(error)),
-        );
-      }
-    });
-  }
-  render() { return ""; }
-}
-async function handle(job) {
-  if (job.kind !== "command") throw new Error(`Unknown job ${job.kind}`);
-  if (job.command === "paste") {
-    await pasteIntoThread(job.threadId, "pasted-from-plugin");
-    log("info", "paste ran");
-    return null;
-  }
-  throw new Error(`Unknown command ${job.command}`);
-}
-"#;
-
 pub(in crate::tests) fn install_paster(data: &Path) {
     let root = data.join("plugins").join("paster");
     std::fs::create_dir_all(&root).unwrap();
@@ -90,7 +63,7 @@ pub(in crate::tests) fn install_paster(data: &Path) {
         "id": "dev.kagan.paster",
         "name": "Paster",
         "version": "1.0.0",
-        "kagan": ">=0.1.0",
+        "kagan": ">=0.27.0",
         "entry": "main.js",
         "instructions": "Pastes into a thread.",
         "powers": { "areas": ["threads"] },
@@ -99,25 +72,31 @@ pub(in crate::tests) fn install_paster(data: &Path) {
         ]
     });
     std::fs::write(root.join("kagan.json"), manifest.to_string()).unwrap();
-    std::fs::write(root.join("main.js"), PASTER_SOURCE).unwrap();
-    let store = kg_store::Store::open(data.join("kagan.sqlite3")).unwrap();
-    store
-        .insert_plugin(&Plugin {
-            id: PluginId("dev.kagan.paster".into()),
-            source: root.display().to_string(),
-            root: dunce::canonicalize(root).unwrap(),
-            commit: None,
-            enabled: true,
-            approved: serde_json::json!({
+    let source = command_plugin_source(
+        "import { log, pasteIntoThread } from \"kagan/host\";\n",
+        "",
+        r#"  if (job.command === "paste") {
+    await pasteIntoThread(job.threadId, "pasted-from-plugin");
+    log("info", "paste ran");
+    return null;
+  }
+  throw new Error(`Unknown command ${job.command}`);
+"#,
+    );
+    std::fs::write(root.join("main.js"), source).unwrap();
+    insert_plugin(
+        data,
+        &plugin(
+            "dev.kagan.paster",
+            dunce::canonicalize(root).unwrap(),
+            serde_json::json!({
                 "powers": { "areas": ["threads"] }, "folders": {}
             }),
-            skills: Vec::new(),
-            error: None,
-        })
-        .unwrap();
+        ),
+    );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn paste_into_thread_puts_text_in_the_program(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open_with_plugins_then(cx, install_paster);
     let id = run_shell(cx);
@@ -157,7 +136,7 @@ pub(in crate::tests) fn run_navigator(cx: &mut TestAppContext, command: &str) {
     cx.run_until_parked();
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_plugin_key_that_a_window_shortcut_takes_is_not_bound(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open_with_plugins_then(cx, install_navigator);
     cx.run_until_parked();
@@ -183,44 +162,35 @@ fn a_plugin_key_that_a_window_shortcut_takes_is_not_bound(cx: &mut TestAppContex
 
 /// Windows reads a run-time key through the keyboard layout, unlike the window's own keys.
 #[cfg(windows)]
-#[gpui_kit::test]
+#[gpui::test]
 fn on_windows_a_plugin_key_that_bigger_takes_is_not_bound(cx: &mut TestAppContext) {
-    let plugin = "dev.kagan.grow";
+    let plugin_id = "dev.kagan.grow";
     let (_kagan, _window, _data) = open_with_plugins_then(cx, |data| {
         let root = data.join("grow");
         std::fs::create_dir_all(&root).unwrap();
         let manifest = serde_json::json!({
-            "id": plugin, "name": "Grow", "version": "1.0.0", "kagan": ">=0.1.0",
+            "id": plugin_id, "name": "Grow", "version": "1.0.0", "kagan": ">=0.27.0",
             "entry": "main.js", "instructions": "Clashes with Bigger.", "powers": {},
             "commands": [{ "id": "grow", "title": "Grow", "key": chord("Bigger"), "when": "always" }]
         });
         std::fs::write(root.join("kagan.json"), manifest.to_string()).unwrap();
-        std::fs::write(
-            root.join("main.js"),
-            "import { View } from \"gpui-kit\";\nexport default class Plugin extends View { render() { return \"\"; } }\n",
-        )
-        .unwrap();
-        kg_store::Store::open(data.join("kagan.sqlite3"))
-            .unwrap()
-            .insert_plugin(&Plugin {
-                id: PluginId(plugin.into()),
-                source: root.display().to_string(),
+        std::fs::write(root.join("main.js"), "// @ts-check\n").unwrap();
+        insert_plugin(
+            data,
+            &plugin(
+                plugin_id,
                 root,
-                commit: None,
-                enabled: true,
-                approved: serde_json::json!({"powers": {}, "downloads": {}, "folders": {}}),
-                skills: Vec::new(),
-                error: None,
-            })
-            .unwrap();
+                serde_json::json!({"powers": {}, "downloads": {}, "folders": {}}),
+            ),
+        );
     });
     cx.run_until_parked();
-    let log = plugin_log(cx, plugin);
+    let log = plugin_log(cx, plugin_id);
     assert!(log.contains("command grow is not bound to"), "{log}");
     assert!(log.contains("takes that key"), "{log}");
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn plugin_keys_follow_a_reload_and_a_changed_window_shortcut(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open_with_plugins_then(cx, install_navigator);
     cx.run_until_parked();
@@ -265,7 +235,7 @@ fn plugin_keys_follow_a_reload_and_a_changed_window_shortcut(cx: &mut TestAppCon
     wait_until(cx, |cx| plugin_log(cx, NAVIGATOR).contains("clash ran"));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_plugin_panel_opens_from_a_closed_sidebar_without_any_key(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open_with_plugins_then(cx, install_navigator);
     cx.run_until_parked();
@@ -283,7 +253,7 @@ fn a_plugin_panel_opens_from_a_closed_sidebar_without_any_key(cx: &mut TestAppCo
     assert!(plugin_log(cx, NAVIGATOR).contains("panel ran"));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_plugin_panel_leaves_settings_and_is_on_screen_when_its_call_returns(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins_then(cx, install_navigator);
     cx.run_until_parked();
@@ -299,7 +269,7 @@ fn a_plugin_panel_leaves_settings_and_is_on_screen_when_its_call_returns(cx: &mu
     assert!(plugin_log(cx, NAVIGATOR).contains("panel ran"));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_project_key_is_off_while_settings_covers_the_window(cx: &mut TestAppContext) {
     let (kagan, window, data) = open_with_plugins_then(cx, install_navigator);
     cx.run_until_parked();
@@ -331,7 +301,7 @@ fn the_project_key_is_off_while_settings_covers_the_window(cx: &mut TestAppConte
     wait_until(cx, |cx| runs(cx) == 2);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_plugin_sequence_that_starts_with_a_window_shortcut_is_not_bound(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open_with_plugins_then(cx, install_navigator);
     cx.run_until_parked();
@@ -348,7 +318,7 @@ fn a_plugin_sequence_that_starts_with_a_window_shortcut_is_not_bound(cx: &mut Te
     assert!(!plugin_log(cx, NAVIGATOR).contains("chord ran"));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_saved_shortcut_cannot_take_the_start_of_a_plugin_sequence(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open_with_plugins_then(cx, install_navigator);
     cx.run_until_parked();
@@ -383,7 +353,7 @@ fn a_saved_shortcut_cannot_take_the_start_of_a_plugin_sequence(cx: &mut TestAppC
     assert!(plugin_log(cx, NAVIGATOR).contains("prefixed ran"));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_saved_plugin_key_is_refused_where_the_window_refuses_it(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins_then(cx, install_navigator);
     cx.run_until_parked();

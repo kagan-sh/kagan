@@ -1,14 +1,14 @@
-use gpui_kit::TestAppContext;
+use gpui::TestAppContext;
 use kg_domain::*;
 
 #[cfg(unix)]
 use super::script;
 use super::{
-    Fixture, assert_diagnostics_keeps_secrets_out, idle_thread, op, plant_secret_plugins,
-    wait_for_status, wait_saved,
+    Fixture, assert_diagnostics_keeps_secrets_out, expect_thread, idle_thread, op,
+    plant_secret_plugins, wait_for_status, wait_saved,
 };
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn diagnostics_writes_a_new_file_without_the_screen(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     #[cfg(windows)]
@@ -19,9 +19,7 @@ async fn diagnostics_writes_a_new_file_without_the_screen(cx: &mut TestAppContex
     };
     #[cfg(unix)]
     let line = script(fixture.dir.path(), "quiet", "printf 'SECRET-MARKER\\n'");
-    let OpResult::Thread(started) = op(fixture.run(&line), cx).await.unwrap() else {
-        panic!("thread")
-    };
+    let started = expect_thread(fixture.run(&line), cx).await;
     wait_for_status(&started.id, ThreadStatus::Idle, cx).await;
     wait_saved(fixture.dir.path(), &started.id, cx);
     let OpResult::Diagnostics { path } =
@@ -59,7 +57,7 @@ async fn diagnostics_writes_a_new_file_without_the_screen(cx: &mut TestAppContex
     drop(fixture);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn diagnostics_omits_secrets_and_names_bad_geometry(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let project = fixture.project.clone();

@@ -1,19 +1,19 @@
+use crate::design::Kbd;
 use crate::design::{self, SpaceScale as _, fixed};
 use crate::theme::{SpaceStep, TypeScale as _, space};
-use gpui_kit::Role;
-use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::input::Input;
-use gpui_kit::component::kbd::Kbd;
-use gpui_kit::component::scroll::{Scrollbar, ScrollbarMode};
-use gpui_kit::component::{FocusableExt as _, Icon, Sizable as _, h_flex, v_flex};
-use gpui_kit::prelude::FluentBuilder as _;
-use gpui_kit::{
+use gpui::Role;
+use gpui::prelude::FluentBuilder as _;
+use gpui::{
     AnyElement, App, AppContext as _, Context, Focusable as _, Half as _, InteractiveElement as _,
     IntoElement, ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _,
     Window, div, px, relative,
 };
 use kg_core::Workspace;
 use kg_domain::{Op, OpResult, ProjectId, ProjectKind, ProjectOp};
+use kg_kit::component::ActiveTheme as _;
+use kg_kit::component::input::Input;
+use kg_kit::component::scroll::{Scrollbar, ScrollbarMode};
+use kg_kit::component::{FocusableExt as _, Icon, Sizable as _, h_flex, v_flex};
 use std::path::PathBuf;
 
 use super::{CONTROLS_CONTEXT, LeaveStart, START_CONTEXT, StartThread, project_kind};
@@ -336,7 +336,7 @@ impl Kagan {
                     .flex()
                     .items_center()
                     .child(if enter {
-                        Icon::new(gpui_kit::assets::IconName::CornerDownLeft)
+                        Icon::new(kg_kit::icons::IconName::CornerDownLeft)
                             .with_size(px(fixed::KIND_COLUMN))
                             .into_any_element()
                     } else {
@@ -407,6 +407,8 @@ fn cancel_control(window: &mut Window, cx: &mut Context<Kagan>) -> AnyElement {
                 .flex_shrink_0()
                 .text_color(cx.theme().muted_foreground)
                 .bg(cx.theme().tokens.muted)
+                .border_1()
+                .border_color(cx.theme().border)
                 .child("esc")
         }));
     design::Button::quiet("start-cancel", "Cancel")

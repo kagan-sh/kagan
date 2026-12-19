@@ -1,83 +1,55 @@
 use std::path::Path;
 
-use gpui_kit::{AnyWindowHandle, AppContext as _, ElementId, TestAppContext, px, size};
+use gpui::{AnyWindowHandle, AppContext as _, ElementId, TestAppContext, px, size};
 use kg_core::Workspace;
-use kg_domain::{
-    InteractionOption, Op, OpError, OpResult, Plugin, PluginId, PluginOp, SurfaceOp,
-    UI_PERSON_ONLY, UiOp,
-};
+use kg_domain::{Op, OpError, OpResult, PluginId, PluginOp, SurfaceOp, UI_PERSON_ONLY, UiOp};
 use kg_plugins::PluginHost;
 use serde_json::json;
 
 use crate::tests::kagan::{
-    PAGE, PAGE_FRAME, click, install_page, open, open_manage_plugins, open_settings,
-    open_with_plugins_then, present, press_key, shows, value_of, wait_until,
+    PAGE, PAGE_FRAME, approval_answer, approvals_waiting, ask_delete_plugin, click,
+    install_navigator, install_page, open, open_manage_plugins, open_preview_with_plugins_then,
+    open_settings, open_with_plugins_then, present, press_key, shows, ui, value_of, wait_until,
 };
+use crate::tests::plugin::install_plugin;
+use crate::tests::plugin::surfaces::{manifest, web_panel_shown, write_plugin};
 
 const BROKEN: &str = "panel-dev.test.broken-hello";
+const WEB_SOURCE: &str = "// @ts-check\n";
+const BROKEN_SOURCE: &str = "// @ts-check\nthrow new Error(\"boom in load\");\n";
 
-const HELLO: &str = "// @ts-check
-import { View, div } from \"gpui-kit\";
-import { KgButton } from \"gpui-component\";
-export default class Plugin extends View {}
-export class HelloPanel extends View {
-  init() { this.count = 0; }
-  render() {
-    return div().child(
-      new KgButton(\"count\")
-        .label(`Count ${this.count}`)
-        .on_click((_event, cx) => { this.count++; cx.notify(); }),
-    );
-  }
+/// Whether `kg ui` reports an element as disabled.
+pub(crate) fn disabled_of(
+    cx: &mut TestAppContext,
+    window: AnyWindowHandle,
+    name: &str,
+) -> Option<bool> {
+    cx.update_window(window, |_, window, _| {
+        crate::ui_registry::find(window, &ElementId::Name(name.to_owned().into()))
+            .and_then(|element| element.disabled)
+    })
+    .unwrap()
 }
-";
 
-const BROKEN_HELLO: &str = "// @ts-check
-import { View, div } from \"gpui-kit\";
-export default class Plugin extends View {}
-export class HelloPanel extends View {
-  render() {
-    throw new Error(\"boom in render\");
-  }
-}
-";
-
-fn install_panel(data: &Path, folder: &str, id: &str, entry: &str) {
+fn install_hello(data: &Path, folder: &str, id: &str, entry: &str) {
     let root = data.join(folder);
-    std::fs::create_dir(&root).unwrap();
-    let manifest = json!({
-        "id": id,
-        "name": folder,
-        "version": "1.0.0",
-        "kagan": ">=0.1.0",
-        "entry": "main.js",
-        "instructions": "A test panel.",
-        "powers": {},
-        "ui": {"panels": [{"id": "hello", "title": "Hello", "view": "HelloPanel", "placement": "left"}]}
-    });
-    std::fs::write(root.join("kagan.json"), manifest.to_string()).unwrap();
-    std::fs::write(root.join("main.js"), entry).unwrap();
-    let store = kg_store::Store::open(data.join("kagan.sqlite3")).unwrap();
-    store
-        .insert_plugin(&Plugin {
-            id: PluginId(id.into()),
-            source: root.display().to_string(),
-            root,
-            commit: None,
-            enabled: true,
-            approved: json!({"powers": {}, "downloads": {}, "folders": {}}),
-            skills: Vec::new(),
-            error: None,
-        })
-        .unwrap();
+    std::fs::create_dir_all(root.join("ui")).unwrap();
+    std::fs::write(root.join("ui/index.html"), "<p>hello</p>").unwrap();
+    let manifest = manifest(
+        id,
+        folder,
+        json!([{"id": "hello", "title": "Hello", "web": "ui/index.html", "placement": "left"}]),
+        false,
+    );
+    write_plugin(data, folder, &manifest, entry);
 }
 
 fn install_frame(data: &Path) {
-    install_panel(data, "frame", "dev.test.frame", HELLO);
+    install_hello(data, "frame", "dev.test.frame", WEB_SOURCE);
 }
 
 fn install_broken(data: &Path) {
-    install_panel(data, "broken", "dev.test.broken", BROKEN_HELLO);
+    install_hello(data, "broken", "dev.test.broken", BROKEN_SOURCE);
 }
 
 fn open_tool(cx: &mut TestAppContext, plugin: &str) {
@@ -130,24 +102,53 @@ fn height_of(cx: &mut TestAppContext, window: AnyWindowHandle, name: &str) -> f3
     .unwrap()
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_plugin_panel_sits_below_the_threads_and_its_button_works(cx: &mut TestAppContext) {
-    let (_kagan, window, _data) = open_with_plugins_then(cx, install_frame);
+    let (_kagan, window, _data) = open_preview_with_plugins_then(cx, install_frame);
     cx.run_until_parked();
     open_tool(cx, "dev.test.frame");
-    wait_until(cx, |cx| shows(cx, window, "count"));
-
+    wait_until(cx, |cx| {
+        web_panel_shown(cx, window, "dev.test.frame", "hello")
+    });
     let height = height_of(cx, window, "plugin-tool-body");
     assert!(height > 200., "the panel is {height} points tall");
-    click(cx, window, "count");
-    cx.run_until_parked();
+    let column = bounds_of(cx, window, "plugin-tool-body").expect("the tool column");
+    let body = bounds_of(cx, window, "panel-dev.test.frame-hello-body").expect("the web tool body");
     assert!(
-        shows(cx, window, "count"),
-        "the button is still on screen after a click"
+        body[2] > column[2] - 48. && body[3] > column[3] - 48.,
+        "the web tool body {body:?} does not fill its sidebar column {column:?}"
+    );
+    let plugin = PluginId("dev.test.frame".into());
+    let slot = "panel-dev.test.frame-hello";
+    let page = crate::kagan::web_panel::fake_page("dev.test.frame", "hello");
+    page.controls(vec![crate::kagan::web_panel::FakeControl::new(
+        "button", "Count 0",
+    )]);
+    cx.update(|cx| crate::kagan::testing_page(&plugin, "hello", "ui/index.html", slot, true, cx));
+    cx.update_window(window, |_, window, cx| {
+        crate::ui_dispatch::render_frame(window, cx);
+    })
+    .unwrap();
+    let node = crate::kagan::web_panel::node_id(slot);
+    assert_eq!(
+        run_op(
+            cx,
+            Op::Ui(UiOp::Click {
+                element_id: format!("{node}/1"),
+                within: None,
+                window: 0,
+            }),
+        ),
+        OpResult::Done
+    );
+    assert_eq!(page.clicked(), vec![1]);
+    assert!(
+        web_panel_shown(cx, window, "dev.test.frame", "hello"),
+        "the panel is still on screen after a click"
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_panel_that_fails_to_draw_says_so_and_its_failure_reaches_status_and_the_log(
     cx: &mut TestAppContext,
 ) {
@@ -161,9 +162,8 @@ fn a_panel_that_fails_to_draw_says_so_and_its_failure_reaches_status_and_the_log
         assert!(shows(cx, window, &format!("{BROKEN}-{action}")), "{action}");
     }
 
-    // The watchdog samples every half second and writes the failure once.
     wait_until(cx, |cx| {
-        plugin_log(cx, "dev.test.broken").contains("boom in render")
+        plugin_log(cx, "dev.test.broken").contains("boom in load")
     });
     let status = run_op(
         cx,
@@ -179,7 +179,7 @@ fn a_panel_that_fails_to_draw_says_so_and_its_failure_reaches_status_and_the_log
     assert!(
         warnings
             .iter()
-            .any(|warning| warning.contains("boom in render")),
+            .any(|warning| warning.contains("boom in load")),
         "{warnings:?}"
     );
 
@@ -189,7 +189,7 @@ fn a_panel_that_fails_to_draw_says_so_and_its_failure_reaches_status_and_the_log
     assert!(shows(cx, window, &format!("{BROKEN}-details")));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn manage_plugins_opens_the_installed_page(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins_then(cx, install_frame);
     cx.run_until_parked();
@@ -216,19 +216,6 @@ fn bounds_of(cx: &mut TestAppContext, window: AnyWindowHandle, name: &str) -> Op
     .unwrap()
 }
 
-/// Whether `kg ui` reports an element as disabled.
-pub(crate) fn disabled_of(
-    cx: &mut TestAppContext,
-    window: AnyWindowHandle,
-    name: &str,
-) -> Option<bool> {
-    cx.update_window(window, |_, window, _| {
-        crate::ui_registry::find(window, &ElementId::Name(name.to_owned().into()))
-            .and_then(|element| element.disabled)
-    })
-    .unwrap()
-}
-
 /// Whether `inner` lies inside `outer`, edge to edge.
 fn inside(inner: [f32; 4], outer: [f32; 4]) -> bool {
     inner[0] >= outer[0]
@@ -237,7 +224,7 @@ fn inside(inner: [f32; 4], outer: [f32; 4]) -> bool {
         && inner[1] + inner[3] <= outer[1] + outer[3] + 0.5
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_page_button_sits_inside_its_page(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins_then(cx, install_page);
     cx.run_until_parked();
@@ -251,19 +238,20 @@ fn a_page_button_sits_inside_its_page(cx: &mut TestAppContext) {
         )
     });
     cx.foreground_executor().block_test(task).unwrap();
-    wait_until(cx, |cx| shows(cx, window, "page-button"));
+    wait_until(cx, |cx| web_panel_shown(cx, window, PAGE, "page"));
 
     let frame = bounds_of(cx, window, "surface-page").expect("the page is drawn");
-    let button = bounds_of(cx, window, "page-button").expect("the button is drawn");
-    assert!(button[2] > 0. && button[3] > 0.);
+    let body =
+        bounds_of(cx, window, &format!("panel-{PAGE}-page-body")).expect("the page body is drawn");
+    assert!(body[2] > 0. && body[3] > 0.);
     assert!(
-        inside(button, frame),
-        "button {button:?} is outside the page {frame:?}"
+        inside(body, frame),
+        "page body {body:?} is outside the page {frame:?}"
     );
     assert!(!shows(cx, window, PAGE_FRAME));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn every_recovery_control_stays_inside_the_narrowest_sidebar(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins_then(cx, install_broken);
     cx.run_until_parked();
@@ -286,15 +274,14 @@ fn every_recovery_control_stays_inside_the_narrowest_sidebar(cx: &mut TestAppCon
     }
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_error_cards_logs_button_shows_that_plugins_log(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins_then(cx, install_broken);
     cx.run_until_parked();
     open_tool(cx, "dev.test.broken");
     wait_until(cx, |cx| shows(cx, window, &format!("{BROKEN}-logs")));
-    // The watchdog writes the render failure to the log within a second.
     wait_until(cx, |cx| {
-        plugin_log(cx, "dev.test.broken").contains("boom in render")
+        plugin_log(cx, "dev.test.broken").contains("boom in load")
     });
 
     click(cx, window, &format!("{BROKEN}-logs"));
@@ -302,43 +289,16 @@ fn the_error_cards_logs_button_shows_that_plugins_log(cx: &mut TestAppContext) {
     assert!(shows(cx, window, "settings-group-installed"));
     wait_until(cx, |cx| {
         value_of(cx, window, "plugin-log-dev.test.broken")
-            .is_some_and(|text| text.contains("boom in render"))
+            .is_some_and(|text| text.contains("boom in load"))
     });
 }
 
-fn approvals_waiting(cx: &mut TestAppContext) -> usize {
-    cx.update(|cx| Workspace::global(cx).read(cx).approvals().count())
-}
-
-fn ui(cx: &mut TestAppContext, op: UiOp) -> Result<OpResult, OpError> {
-    let task = cx.update(|cx| Workspace::dispatch(Op::Ui(op), cx));
-    cx.foreground_executor().block_test(task)
-}
-
-#[gpui_kit::test]
+#[gpui::test]
 fn space_answers_an_approval_as_a_person_and_synthetic_space_is_refused(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
-    let options = vec![InteractionOption {
-        id: "yes".into(),
-        label: "Yes".into(),
-        description: None,
-        role: None,
-    }];
-    let asked = cx.update(|cx| {
-        Workspace::ask_for_person(None, None, "Delete the plugin?".into(), options, cx)
-    });
+    let asked = ask_delete_plugin(cx);
     cx.run_until_parked();
-    let name = cx.update(|cx| {
-        let id = Workspace::global(cx)
-            .read(cx)
-            .approvals()
-            .next()
-            .expect("approval waiting")
-            .id
-            .0
-            .clone();
-        format!("answer-{id}-yes")
-    });
+    let name = approval_answer(cx);
 
     // kg ui input is not a person: Space on the focused answer is refused.
     let mut refused = false;
@@ -377,7 +337,7 @@ fn focused_of_name(cx: &mut TestAppContext, window: AnyWindowHandle, name: &str)
     .unwrap()
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_install_form_is_disabled_while_an_install_runs_and_follows_the_host(
     cx: &mut TestAppContext,
 ) {
@@ -389,27 +349,18 @@ fn the_install_form_is_disabled_while_an_install_runs_and_follows_the_host(
         folder.join("kagan.json"),
         json!({
             "id": "dev.test.waiting", "name": "Waiting", "version": "1.0.0",
-            "kagan": ">=0.1.0", "entry": "main.js", "instructions": "Waits.", "powers": {"clipboard": {"write": true}}
+            "kagan": ">=0.27.0", "entry": "main.js", "instructions": "Waits.", "powers": {"clipboard": {"write": true}}
         })
         .to_string(),
     )
     .unwrap();
-    std::fs::write(folder.join("main.js"), "export default class Plugin {}\n").unwrap();
+    std::fs::write(folder.join("main.js"), WEB_SOURCE).unwrap();
     open_settings(cx, window);
     click(cx, window, "settings-section-installed");
     click(cx, window, "plugin-install-open");
     cx.run_until_parked();
 
-    let install = cx.update(|cx| {
-        Workspace::dispatch(
-            Op::Plugin(PluginOp::Install {
-                source: folder.display().to_string(),
-                plugin: None,
-                thread_id: None,
-            }),
-            cx,
-        )
-    });
+    let install = install_plugin(cx, &folder.display().to_string());
     wait_until(cx, |cx| approvals_waiting(cx) == 1);
     assert!(!shows(cx, window, "plugin-install"));
     assert!(!shows(cx, window, "plugin-source"));
@@ -434,19 +385,7 @@ fn the_install_form_is_disabled_while_an_install_runs_and_follows_the_host(
     assert_eq!(disabled_of(cx, window, "plugin-source"), Some(false));
 }
 
-#[gpui_kit::test]
-fn a_focused_plugin_row_answers_its_keys_through_its_actions(cx: &mut TestAppContext) {
-    let (_kagan, window, _data) = open_with_plugins_then(cx, install_broken);
-    cx.run_until_parked();
-    open_tool(cx, "dev.test.broken");
-    // The watchdog writes the render failure to the log within a second.
-    wait_until(cx, |cx| {
-        plugin_log(cx, "dev.test.broken").contains("boom in render")
-    });
-    open_settings(cx, window);
-    click(cx, window, "settings-section-installed");
-
-    let row = "plugin-row-dev.test.broken";
+fn focus_plugin_row(cx: &mut TestAppContext, window: AnyWindowHandle, row: &str) {
     let mut focused = false;
     for _ in 0..100 {
         cx.simulate_keystrokes(window, "tab");
@@ -457,6 +396,19 @@ fn a_focused_plugin_row_answers_its_keys_through_its_actions(cx: &mut TestAppCon
         }
     }
     assert!(focused, "the plugin row takes focus");
+}
+
+#[gpui::test]
+fn a_focused_plugin_row_answers_its_keys_through_its_actions(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open_with_plugins_then(cx, install_broken);
+    cx.run_until_parked();
+    open_tool(cx, "dev.test.broken");
+    wait_until(cx, |cx| {
+        plugin_log(cx, "dev.test.broken").contains("boom in load")
+    });
+    open_settings(cx, window);
+    click(cx, window, "settings-section-installed");
+    focus_plugin_row(cx, window, "plugin-row-dev.test.broken");
 
     // Enter is TogglePluginDetails for the row; L is ShowPluginLogs.
     cx.simulate_keystrokes(window, "enter");
@@ -469,7 +421,7 @@ fn a_focused_plugin_row_answers_its_keys_through_its_actions(cx: &mut TestAppCon
     cx.run_until_parked();
     wait_until(cx, |cx| {
         value_of(cx, window, "plugin-log-dev.test.broken")
-            .is_some_and(|text| text.contains("boom in render"))
+            .is_some_and(|text| text.contains("boom in load"))
     });
 }
 
@@ -487,7 +439,7 @@ fn set_preference(cx: &mut TestAppContext, key: &str, value: serde_json::Value) 
     cx.run_until_parked();
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_panel_saved_as_collapsed_by_an_older_kagan_still_shows_its_body(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins_then(cx, |data| {
         let store = kg_store::Store::open(data.join("kagan.sqlite3")).unwrap();
@@ -504,16 +456,19 @@ fn a_panel_saved_as_collapsed_by_an_older_kagan_still_shows_its_body(cx: &mut Te
 }
 
 const NAVIGATOR_PANEL: &str = "panel-dev.kagan.navigator-notes";
-#[gpui_kit::test]
+#[gpui::test]
 fn a_panel_a_plugin_opens_stays_open_when_a_preference_changes(cx: &mut TestAppContext) {
-    use crate::tests::kagan::{install_navigator, run_navigator};
     let (_kagan, window, _data) = open_with_plugins_then(cx, install_navigator);
     cx.run_until_parked();
-    run_navigator(cx, "panel");
+    crate::tests::kagan::run_navigator(cx, "panel");
     wait_until(cx, |cx| shows(cx, window, "plugin-tool-body"));
+    wait_until(cx, |cx| {
+        web_panel_shown(cx, window, "dev.kagan.navigator", "notes")
+    });
     set_preference(cx, "main.left-width", json!(300.));
     cx.run_until_parked();
     assert!(shows(cx, window, "plugin-tool-body"));
+    assert!(web_panel_shown(cx, window, "dev.kagan.navigator", "notes"));
     assert!(!shows(cx, window, NAVIGATOR_PANEL));
 }
 
@@ -553,7 +508,7 @@ fn focus_past_the_card(cx: &mut TestAppContext, window: AnyWindowHandle, steps: 
     }
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn space_on_the_card_is_the_row_key_that_disables_the_plugin(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins_then(cx, install_broken);
     cx.run_until_parked();
@@ -565,7 +520,7 @@ fn space_on_the_card_is_the_row_key_that_disables_the_plugin(cx: &mut TestAppCon
     wait_until(cx, |cx| !plugin_enabled(cx, "dev.test.broken"));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn enter_and_space_on_a_tab_select_it(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let id = crate::tests::kagan::run_shell(cx);
@@ -604,14 +559,14 @@ fn enter_and_space_on_a_tab_select_it(cx: &mut TestAppContext) {
     }
     assert!(!shows(cx, window, "changes-body"));
 }
-#[gpui_kit::test]
+#[gpui::test]
 fn enter_on_reload_reloads_the_plugin(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins_then(cx, install_broken);
     cx.run_until_parked();
     open_tool(cx, "dev.test.broken");
     wait_until(cx, |cx| shows(cx, window, &format!("{BROKEN}-failed")));
     wait_until(cx, |cx| {
-        plugin_log(cx, "dev.test.broken").contains("boom in render")
+        plugin_log(cx, "dev.test.broken").contains("boom in load")
     });
 
     focus_past_the_card(cx, window, 1);
@@ -622,14 +577,14 @@ fn enter_on_reload_reloads_the_plugin(cx: &mut TestAppContext) {
     assert!(plugin_enabled(cx, "dev.test.broken"));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn enter_on_logs_shows_the_plugins_log(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins_then(cx, install_broken);
     cx.run_until_parked();
     open_tool(cx, "dev.test.broken");
     wait_until(cx, |cx| shows(cx, window, &format!("{BROKEN}-failed")));
     wait_until(cx, |cx| {
-        plugin_log(cx, "dev.test.broken").contains("boom in render")
+        plugin_log(cx, "dev.test.broken").contains("boom in load")
     });
 
     focus_past_the_card(cx, window, 2);
@@ -640,12 +595,12 @@ fn enter_on_logs_shows_the_plugins_log(cx: &mut TestAppContext) {
     );
     wait_until(cx, |cx| {
         value_of(cx, window, "plugin-log-dev.test.broken")
-            .is_some_and(|text| text.contains("boom in render"))
+            .is_some_and(|text| text.contains("boom in load"))
     });
     assert!(plugin_enabled(cx, "dev.test.broken"));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn enter_and_space_on_details_show_and_hide_the_error(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins_then(cx, install_broken);
     cx.run_until_parked();
@@ -657,14 +612,14 @@ fn enter_and_space_on_details_show_and_hide_the_error(cx: &mut TestAppContext) {
     assert!(!shows(cx, window, &error));
     press_key(cx, window, "enter");
     wait_until(cx, |cx| {
-        value_of(cx, window, &error).is_some_and(|text| text.contains("boom in render"))
+        value_of(cx, window, &error).is_some_and(|text| text.contains("boom in load"))
     });
     press_key(cx, window, "space");
     assert!(!shows(cx, window, &error), "Space did not hide the error");
     assert!(plugin_enabled(cx, "dev.test.broken"));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn enter_on_disable_turns_the_plugin_off(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins_then(cx, install_broken);
     cx.run_until_parked();
@@ -676,25 +631,14 @@ fn enter_on_disable_turns_the_plugin_off(cx: &mut TestAppContext) {
     wait_until(cx, |cx| !plugin_enabled(cx, "dev.test.broken"));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn x_on_a_plugin_row_asks_before_removing_it(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins_then(cx, install_broken);
     cx.run_until_parked();
     open_tool(cx, "dev.test.broken");
     open_settings(cx, window);
     click(cx, window, "settings-section-installed");
-
-    let row = "plugin-row-dev.test.broken";
-    let mut focused = false;
-    for _ in 0..100 {
-        cx.simulate_keystrokes(window, "tab");
-        cx.run_until_parked();
-        if focused_of_name(cx, window, row) {
-            focused = true;
-            break;
-        }
-    }
-    assert!(focused, "the plugin row takes focus");
+    focus_plugin_row(cx, window, "plugin-row-dev.test.broken");
     assert_eq!(approvals_waiting(cx), 0);
 
     cx.simulate_keystrokes(window, "x");
@@ -703,25 +647,25 @@ fn x_on_a_plugin_row_asks_before_removing_it(cx: &mut TestAppContext) {
 }
 
 // The host's log is one JSON object per line. A person reads a time, a level and the message.
-#[gpui_kit::test]
+#[gpui::test]
 fn the_plugin_log_reads_as_time_level_and_message(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins_then(cx, install_broken);
     cx.run_until_parked();
     open_tool(cx, "dev.test.broken");
     wait_until(cx, |cx| {
-        plugin_log(cx, "dev.test.broken").contains("boom in render")
+        plugin_log(cx, "dev.test.broken").contains("boom in load")
     });
     click(cx, window, &format!("{BROKEN}-logs"));
     cx.run_until_parked();
     wait_until(cx, |cx| {
         value_of(cx, window, "plugin-log-dev.test.broken")
-            .is_some_and(|text| text.contains("boom in render"))
+            .is_some_and(|text| text.contains("boom in load"))
     });
     let shown = value_of(cx, window, "plugin-log-dev.test.broken").expect("the log");
     let raw = plugin_log(cx, "dev.test.broken");
     let line = raw
         .lines()
-        .find(|line| line.contains("boom in render"))
+        .find(|line| line.contains("boom in load"))
         .expect("the failure's line");
     let record: serde_json::Value = serde_json::from_str(line).expect("a log record");
     let at = record["at"].as_i64().expect("milliseconds");
@@ -733,7 +677,7 @@ fn the_plugin_log_reads_as_time_level_and_message(cx: &mut TestAppContext) {
         .to_string();
     let entry = shown
         .lines()
-        .find(|line| line.contains("boom in render"))
+        .find(|line| line.contains("boom in load"))
         .expect("the failure's line, formatted");
     assert!(
         entry.starts_with(&format!("{clock} {level} ")),

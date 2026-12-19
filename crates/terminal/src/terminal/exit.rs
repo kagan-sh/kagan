@@ -55,8 +55,7 @@ impl super::Terminal {
 
     /// Asks the program and everything it started to end. Its screen is final once `exit` returns `Some`.
     pub fn stop(&self) {
-        // Unix does not use `child.kill()`: portable-pty reaps the child after its SIGHUP, and then the
-        // exit could never be read. The leader and its tree are killed by pid, and reaped later.
+        // Unix reads exit from the unreaped child and reaps it in ending; kill the pid and tree here.
         #[cfg(unix)]
         {
             kg_process::kill_leader(self.process_id);
@@ -86,7 +85,7 @@ impl super::Terminal {
         use windows_sys::Win32::System::Threading::{
             GetExitCodeProcess, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, WaitForSingleObject,
         };
-        // portable-pty keeps the child's handle open until the terminal ends, so the pid
+        // The child handle stays open until the terminal ends, so the pid
         // cannot be reused while this runs.
         // SAFETY: the handle is opened here and closed on every path below; the out pointer is valid for the call.
         unsafe {
@@ -112,5 +111,39 @@ impl super::Terminal {
     pub fn exited(&self) -> bool {
         // ConPTY keeps the output open after the program exits, so ask the process too.
         self.observe().is_some() || self.ended.load(Ordering::Acquire)
+    }
+}
+
+#[cfg(unix)]
+pub(super) fn wait_exit(raw: u32) {
+    let Some(pid) = kg_process::pid_of(raw) else {
+        return;
+    };
+    loop {
+        match rustix::process::waitid(
+            rustix::process::WaitId::Pid(pid),
+            rustix::process::WaitIdOptions::EXITED | rustix::process::WaitIdOptions::NOWAIT,
+        ) {
+            Err(rustix::io::Errno::INTR) => {}
+            Ok(_) | Err(_) => return,
+        }
+    }
+}
+
+#[cfg(windows)]
+pub(super) fn wait_exit(raw: u32) {
+    use windows_sys::Win32::Foundation::CloseHandle;
+    use windows_sys::Win32::Storage::FileSystem::SYNCHRONIZE;
+    use windows_sys::Win32::System::Threading::{
+        INFINITE, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, WaitForSingleObject,
+    };
+    // SAFETY: the handle is opened here and closed on every path; waiting on it does not read process memory.
+    unsafe {
+        let handle = OpenProcess(SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, 0, raw);
+        if handle.is_null() {
+            return;
+        }
+        WaitForSingleObject(handle, INFINITE);
+        CloseHandle(handle);
     }
 }

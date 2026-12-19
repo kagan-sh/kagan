@@ -1,14 +1,8 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use base64::Engine as _;
-use gpui_kit::assets::IconName;
-use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::popover::Popover;
-use gpui_kit::component::tooltip::Tooltip;
-use gpui_kit::component::{Icon, Sizable as _, h_flex, v_flex};
-use gpui_kit::prelude::FluentBuilder as _;
-use gpui_kit::{
+use gpui::prelude::FluentBuilder as _;
+use gpui::{
     Anchor, AnyElement, App, AppContext as _, ClipboardEntry, Context, ElementId, ExternalPaths,
     FocusHandle, Focusable as _, Image, ImageFormat, ImageSource, InteractiveElement as _,
     IntoElement, KeyDownEvent, ParentElement as _, PathPromptOptions, Role, SharedString,
@@ -16,6 +10,11 @@ use gpui_kit::{
     px, relative,
 };
 use kg_domain::{ATTACHMENT_LIMIT, ATTACHMENT_MAX_BYTES, Attachment};
+use kg_kit::component::ActiveTheme as _;
+use kg_kit::component::popover::Popover;
+use kg_kit::component::tooltip::Tooltip;
+use kg_kit::component::{Icon, Sizable as _, h_flex, v_flex};
+use kg_kit::icons::IconName;
 
 use super::composer::{Shown, interactive_chip};
 use super::{ChatView, ComposerMenu, PickComposerRow};
@@ -38,23 +37,33 @@ pub(super) struct Staged {
 
 impl Staged {
     pub(super) fn new(attachment: Attachment) -> Self {
+        let format = image_format(&attachment);
         let (image, size) = match &attachment {
-            Attachment::Image { data, .. } => {
-                match base64::engine::general_purpose::STANDARD.decode(data) {
-                    Ok(bytes) => (
-                        image_format(&attachment)
-                            .map(|format| Arc::new(Image::from_bytes(format, bytes.clone()))),
-                        bytes.len() as u64,
-                    ),
-                    Err(_) => (None, data.len() as u64 * 3 / 4),
+            Attachment::Image { data, .. } => match kg_domain::base64::decode(data) {
+                Ok(bytes) => {
+                    let size = bytes.len() as u64;
+                    (
+                        format.map(|format| Arc::new(Image::from_bytes(format, bytes))),
+                        size,
+                    )
                 }
-            }
+                Err(_) => (None, data.len() as u64 * 3 / 4),
+            },
             Attachment::File { size, .. } => (None, *size),
             Attachment::Mention { .. } => (None, 0),
         };
         Self {
             attachment,
             image,
+            size,
+        }
+    }
+
+    pub(super) fn with_image(attachment: Attachment, image: Arc<Image>) -> Self {
+        let size = image.bytes.len() as u64;
+        Self {
+            attachment,
+            image: Some(image),
             size,
         }
     }
@@ -347,7 +356,7 @@ fn file_height(cx: &App) -> f32 {
     control_height(cx) + space(SpaceStep::Lg, cx)
 }
 
-type Card = crate::ui_registry::Observed<gpui_kit::Stateful<gpui_kit::Div>>;
+type Card = crate::ui_registry::Observed<gpui::Stateful<gpui::Div>>;
 
 fn card_body(
     staged: &Staged,
@@ -368,15 +377,7 @@ fn card_body(
     file_card(name, &size, id, tip, open, facts, cx)
 }
 
-fn image_card(
-    image: &Arc<Image>,
-    id: &str,
-    tip: &str,
-    open: Option<String>,
-    facts: Facts,
-    cx: &App,
-) -> Card {
-    let tip = tip.to_owned();
+fn tile(id: &str, cx: &App) -> gpui::Stateful<gpui::Div> {
     div()
         .id(ElementId::Name(id.into()))
         .relative()
@@ -386,17 +387,35 @@ fn image_card(
         .overflow_hidden()
         .border_1()
         .border_color(cx.theme().border)
-        .when_some(open, |card, path| {
-            card.cursor_pointer()
-                .on_click(move |_, window, cx| preview_file(path.clone(), window, cx))
-        })
-        .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
-        .ui_observe_as(facts)
-        .child(
-            img(ImageSource::Image(image.clone()))
-                .size_full()
-                .object_fit(gpui_kit::ObjectFit::Cover),
-        )
+}
+
+fn with_preview(
+    card: gpui::Stateful<gpui::Div>,
+    tip: String,
+    open: Option<String>,
+    facts: Facts,
+) -> Card {
+    card.when_some(open, |card, path| {
+        card.cursor_pointer()
+            .on_click(move |_, window, cx| preview_file(path.clone(), window, cx))
+    })
+    .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
+    .ui_observe_as(facts)
+}
+
+fn image_card(
+    image: &Arc<Image>,
+    id: &str,
+    tip: &str,
+    open: Option<String>,
+    facts: Facts,
+    cx: &App,
+) -> Card {
+    with_preview(tile(id, cx), tip.to_owned(), open, facts).child(
+        img(ImageSource::Image(image.clone()))
+            .size_full()
+            .object_fit(gpui::ObjectFit::Cover),
+    )
 }
 
 // Kagan has no video decoder, so a video gets the tile place with a play mark and its name and
@@ -410,67 +429,56 @@ fn video_card(
     facts: Facts,
     cx: &App,
 ) -> Card {
-    let tip = tip.to_owned();
-    div()
-        .id(ElementId::Name(id.into()))
-        .relative()
-        .w(px(tile_width(cx)))
-        .h(px(tile_height(cx)))
-        .rounded(cx.theme().radius)
-        .overflow_hidden()
-        .border_1()
-        .border_color(cx.theme().border)
-        .bg(cx.theme().secondary)
-        .when_some(open, |card, path| {
-            card.cursor_pointer()
-                .on_click(move |_, window, cx| preview_file(path.clone(), window, cx))
-        })
-        .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
-        .ui_observe_as(facts)
-        .child(
-            v_flex()
-                .size_full()
-                .child(
-                    v_flex()
-                        .flex_1()
-                        .min_h_0()
-                        .items_center()
-                        .justify_center()
-                        .child(
-                            div()
-                                .id(ElementId::Name(format!("{id}-play").into()))
-                                .ui_container()
-                                .child(
-                                    Icon::new(IconName::Play)
-                                        .small()
-                                        .text_color(cx.theme().muted_foreground),
-                                ),
-                        ),
-                )
-                .child(
-                    div()
-                        .id(ElementId::Name(format!("{id}-name").into()))
-                        .ui_container()
-                        .w_full()
-                        .px(px(space(SpaceStep::Xs, cx)))
-                        .bg(cx.theme().background)
-                        .line_height(relative(1.2))
-                        .child(
-                            div()
-                                .min_w_0()
-                                .type_caption(cx)
-                                .text_color(cx.theme().foreground)
-                                .text_ellipsis()
-                                .child(name.to_owned()),
-                        )
-                        .child(
-                            div()
-                                .type_caption(cx)
-                                .text_color(cx.theme().muted_foreground)
-                                .child(size.to_owned()),
-                        ),
-                ),
-        )
+    with_preview(
+        tile(id, cx).bg(cx.theme().secondary),
+        tip.to_owned(),
+        open,
+        facts,
+    )
+    .child(
+        v_flex()
+            .size_full()
+            .child(
+                v_flex()
+                    .flex_1()
+                    .min_h_0()
+                    .items_center()
+                    .justify_center()
+                    .child(
+                        div()
+                            .id(ElementId::Name(format!("{id}-play").into()))
+                            .ui_container()
+                            .child(
+                                Icon::new(IconName::Play)
+                                    .small()
+                                    .text_color(cx.theme().muted_foreground),
+                            ),
+                    ),
+            )
+            .child(
+                div()
+                    .id(ElementId::Name(format!("{id}-name").into()))
+                    .ui_container()
+                    .w_full()
+                    .px(px(space(SpaceStep::Xs, cx)))
+                    .bg(cx.theme().background)
+                    .line_height(relative(1.2))
+                    .child(
+                        div()
+                            .min_w_0()
+                            .type_caption(cx)
+                            .text_color(cx.theme().foreground)
+                            .text_ellipsis()
+                            .child(name.to_owned()),
+                    )
+                    .child(
+                        div()
+                            .type_caption(cx)
+                            .text_color(cx.theme().muted_foreground)
+                            .child(size.to_owned()),
+                    ),
+            ),
+    )
 }
 
 fn file_card(
@@ -482,8 +490,7 @@ fn file_card(
     facts: Facts,
     cx: &App,
 ) -> Card {
-    let tip = tip.to_owned();
-    h_flex()
+    let card = h_flex()
         .id(ElementId::Name(id.into()))
         .relative()
         .h(px(file_height(cx)))
@@ -497,13 +504,8 @@ fn file_card(
         .rounded(cx.theme().radius)
         .border_1()
         .border_color(cx.theme().border)
-        .bg(cx.theme().secondary)
-        .when_some(open, |card, path| {
-            card.cursor_pointer()
-                .on_click(move |_, window, cx| preview_file(path.clone(), window, cx))
-        })
-        .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
-        .ui_observe_as(facts)
+        .bg(cx.theme().secondary);
+    with_preview(card, tip.to_owned(), open, facts)
         .child(
             Icon::new(IconName::File)
                 .small()
@@ -531,7 +533,7 @@ fn file_card(
         )
 }
 
-pub(super) fn sent(attachments: &[Staged], cx: &mut App) -> Option<AnyElement> {
+pub(super) fn sent(attachments: &[&Staged], cx: &mut App) -> Option<AnyElement> {
     if attachments.is_empty() {
         return None;
     }
@@ -592,26 +594,53 @@ impl ChatView {
         _window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let mut added = false;
-        let mut refused = None;
-        for path in paths {
-            if self.attachments.len() >= ATTACHMENT_LIMIT {
-                refused = Some(format!("A message carries up to {ATTACHMENT_LIMIT} files."));
-                break;
+        let remaining = ATTACHMENT_LIMIT.saturating_sub(self.attachments.len());
+        if remaining == 0 {
+            self.notice = Some(ComposerNote::needs(format!(
+                "A message carries up to {ATTACHMENT_LIMIT} files."
+            )));
+            cx.notify();
+            return;
+        }
+        self.notice = None;
+        cx.notify();
+        let read = cx.background_spawn(async move {
+            let mut staged = Vec::new();
+            let mut refused = None;
+            for path in paths {
+                if staged.len() == remaining {
+                    refused = Some(format!("A message carries up to {ATTACHMENT_LIMIT} files."));
+                    break;
+                }
+                match stage(&path) {
+                    Ok(item) => staged.push(item),
+                    Err(reason) => refused = Some(reason),
+                }
             }
-            match stage(&path) {
-                Ok(staged) => {
-                    self.attachments.push(staged);
+            (staged, refused)
+        });
+        cx.spawn(async move |this, cx| {
+            let (staged, refused) = read.await;
+            _ = this.update(cx, |this, cx| {
+                let mut added = false;
+                let mut refused = refused;
+                for item in staged {
+                    if this.attachments.len() >= ATTACHMENT_LIMIT {
+                        refused =
+                            Some(format!("A message carries up to {ATTACHMENT_LIMIT} files."));
+                        break;
+                    }
+                    this.attachments.push(item);
                     added = true;
                 }
-                Err(reason) => refused = Some(reason),
-            }
-        }
-        self.notice = refused.map(ComposerNote::needs);
-        if added {
-            self.keep_draft(cx);
-        }
-        cx.notify();
+                this.notice = refused.map(ComposerNote::needs);
+                if added {
+                    this.keep_draft(cx);
+                }
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
     pub(super) fn attach_image(&mut self, image: &Image, cx: &mut Context<Self>) {
@@ -647,10 +676,11 @@ impl ChatView {
         let attachment = Attachment::Image {
             name: format!("Pasted image.{extension}"),
             mime_type: mime.into(),
-            data: base64::engine::general_purpose::STANDARD.encode(&image.bytes),
+            data: kg_domain::base64::encode(&image.bytes),
             uri: None,
         };
-        self.attachments.push(Staged::new(attachment));
+        self.attachments
+            .push(Staged::with_image(attachment, Arc::new(image.clone())));
         self.notice = None;
         self.keep_draft(cx);
         cx.notify();
@@ -756,23 +786,30 @@ fn stage(path: &Path) -> Result<Staged, String> {
             ATTACHMENT_MAX_BYTES >> 20
         ));
     }
-    let bytes =
-        std::fs::read(&path).map_err(|error| format!("{name} could not be read: {error}"))?;
-    let attachment = match image_kind(&path) {
-        Some(format) => Attachment::Image {
-            name,
-            mime_type: mime_of(format).into(),
-            data: base64::engine::general_purpose::STANDARD.encode(&bytes),
-            uri: None,
-        },
-        None => Attachment::File {
+    let staged = match image_kind(&path) {
+        Some(format) => {
+            let bytes = std::fs::read(&path)
+                .map_err(|error| format!("{name} could not be read: {error}"))?;
+            let data = kg_domain::base64::encode(&bytes);
+            let image = Arc::new(Image::from_bytes(format, bytes));
+            Staged::with_image(
+                Attachment::Image {
+                    name,
+                    mime_type: mime_of(format).into(),
+                    data,
+                    uri: None,
+                },
+                image,
+            )
+        }
+        None => Staged::new(Attachment::File {
             name,
             uri: path.display().to_string(),
             mime_type: Some(mime_of_path(&path).into()),
             size: metadata.len(),
-        },
+        }),
     };
-    Ok(Staged::new(attachment))
+    Ok(staged)
 }
 
 fn image_kind(path: &Path) -> Option<ImageFormat> {

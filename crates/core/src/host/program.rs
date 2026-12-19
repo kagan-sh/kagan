@@ -2,7 +2,7 @@ use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use gpui_kit::{AsyncApp, WeakEntity};
+use gpui::{AsyncApp, WeakEntity};
 
 use crate::Workspace;
 use kg_domain::{
@@ -35,14 +35,7 @@ pub(crate) async fn list(
         )));
     }
     let project_program = match project_id {
-        Some(id) => {
-            let lookup = id.clone();
-            let project = database
-                .call(move |store| store.project(&lookup))
-                .await?
-                .ok_or_else(|| crate::workspace::missing("project", &id))?;
-            project.program
-        }
+        Some(id) => database.project(&id).await?.program,
         None => None,
     };
     let saved = database.call(|store| store.saved_programs()).await?;
@@ -220,16 +213,15 @@ pub(crate) fn locate(
 /// Reads each known agent's `--version`, once per app run: the probes run at the same time, so
 /// one slow agent no longer adds up to the picker's whole wait, and a later open is instant.
 pub(crate) fn versions(list: &mut ProgramList) {
-    let mut cached = versions_cache()
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
-    let missing: Vec<PathBuf> = list
-        .programs
-        .iter()
-        .filter(|program| program.source == ProgramSource::Known)
-        .filter_map(|program| program.path.clone())
-        .filter(|path| !cached.contains_key(path))
-        .collect();
+    let missing: Vec<PathBuf> = {
+        let cached = kg_process::lock(versions_cache());
+        list.programs
+            .iter()
+            .filter(|program| program.source == ProgramSource::Known)
+            .filter_map(|program| program.path.clone())
+            .filter(|path| !cached.contains_key(path))
+            .collect()
+    };
     let probed: Vec<(PathBuf, Option<String>)> = std::thread::scope(|scope| {
         let probes: Vec<_> = missing
             .iter()
@@ -240,6 +232,7 @@ pub(crate) fn versions(list: &mut ProgramList) {
             .filter_map(|probe| probe.join().ok())
             .collect()
     });
+    let mut cached = kg_process::lock(versions_cache());
     cached.extend(probed);
     for program in &mut list.programs {
         if program.source == ProgramSource::Known

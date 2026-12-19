@@ -2,25 +2,29 @@ use crate::kagan::{Kagan, screen_read};
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use gpui_kit::Entity;
-use gpui_kit::component::WindowExt as _;
-use gpui_kit::component::input::{Copy, Cut, Paste, Redo, SelectAll, Undo};
-use gpui_kit::{
+use gpui::Entity;
+use gpui::{
     AnyWindowHandle, AppContext as _, ClipboardItem, OsAction, OwnedMenu, OwnedMenuItem,
     TestAppContext,
 };
 use kg_core::{Workspace, WorkspaceEvent};
 use kg_domain::{Op, SelectMode, ThreadOp, WindowOp};
+use kg_kit::component::WindowExt as _;
+use kg_kit::component::input::{Copy, Cut, Paste, Redo, SelectAll, Undo};
 
 use crate::kagan::menus::{About, Close, Docs, Hide, HideOthers, Minimize, Quit, ShowAll, Zoom};
 
 use super::activity::install_timer_status;
+#[cfg(unix)]
+use crate::tests::kagan::run_program;
 use crate::tests::kagan::{
     chord, click, focused_of, grid_text, open, open_with_plugins_then, run_shell, shows,
-    wait_for_output, wait_for_screen, wait_until,
+    terminal_focused, wait_for_output, wait_for_screen, wait_until,
 };
+#[cfg(unix)]
+use crate::tests::plugin::{insert_plugin, plugin, write_plugin_files};
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_menu_bar_lists_the_standard_commands(cx: &mut TestAppContext) {
     let (_kagan, _window, _data) = open(cx);
     let menus = cx.update(|cx| cx.get_menus()).expect("menus");
@@ -131,14 +135,14 @@ fn assert_help_menu(menu: &OwnedMenu) {
     assert!(is_action::<Docs>(item(menu, "kagan Docs")));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_help_menu_opens_the_docs(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     cx.dispatch_action(window, Docs);
     assert_eq!(cx.opened_url().as_deref(), Some(crate::about::DOCS));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn command_keys_reach_the_window_while_the_terminal_is_focused(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     let seen = record(cx);
@@ -181,7 +185,7 @@ fn command_keys_reach_the_window_while_the_terminal_is_focused(cx: &mut TestAppC
 }
 
 #[cfg(target_os = "macos")]
-#[gpui_kit::test]
+#[gpui::test]
 fn command_w_closes_the_window_and_leaves_the_workspace(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     let seen = record(cx);
@@ -195,7 +199,7 @@ fn command_w_closes_the_window_and_leaves_the_workspace(cx: &mut TestAppContext)
     assert!(cx.update(|cx| cx.windows().is_empty()));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn command_comma_and_quit_work_outside_the_terminal(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let seen = record(cx);
@@ -206,12 +210,15 @@ fn command_comma_and_quit_work_outside_the_terminal(cx: &mut TestAppContext) {
     let before = crate::kagan::quit::quit_requests();
     cx.simulate_keystrokes(window, quit_chord());
     cx.run_until_parked();
-    assert!(!dialog(cx, window), "nothing running still asked");
+    assert!(
+        cx.update(|cx| cx.windows().is_empty()),
+        "nothing running still asked"
+    );
     assert_eq!(crate::kagan::quit::quit_requests(), before + 1);
     assert!(seen.borrow().is_empty());
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn closing_the_last_window_quits_except_on_macos(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let before = crate::kagan::quit::quit_requests();
@@ -220,7 +227,7 @@ fn closing_the_last_window_quits_except_on_macos(cx: &mut TestAppContext) {
 }
 
 // The title-bar close button and Alt+F4 remove the window without the Close action.
-#[gpui_kit::test]
+#[gpui::test]
 fn removing_the_last_window_quits_except_on_macos(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let before = crate::kagan::quit::quit_requests();
@@ -241,21 +248,17 @@ fn assert_last_close_quits(cx: &mut TestAppContext, before: usize) {
     }
 }
 
-// A plugin's window stays open when kagan's main window closes, and that close still ends kagan
-// off macOS. The list check fails on a quit that counts every window.
-#[gpui_kit::test]
-fn closing_the_last_kagan_window_quits_with_a_plugin_window_open(cx: &mut TestAppContext) {
+// Starting and loading a plugin opens no window, and closing kagan's last window still ends it
+// off macOS.
+#[gpui::test]
+fn closing_the_last_kagan_window_quits_with_a_plugin_loaded(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins_then(cx, install_timer_status);
     let before = crate::kagan::quit::quit_requests();
     cx.update_window(window, |_, window, _| window.remove_window())
         .expect("the window is open");
     cx.run_until_parked();
     assert!(cx.update(|cx| crate::kagan::kagan_windows(cx).is_empty()));
-    assert_eq!(
-        cx.update(|cx| cx.windows().len()),
-        1,
-        "the plugin's window is open"
-    );
+    assert!(cx.update(|cx| cx.windows().is_empty()));
     if cfg!(target_os = "macos") {
         cx.run_until_parked();
         assert_eq!(crate::kagan::quit::quit_requests(), before);
@@ -265,7 +268,7 @@ fn closing_the_last_kagan_window_quits_with_a_plugin_window_open(cx: &mut TestAp
     }
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn quit_is_the_focused_default_of_the_question(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     run_shell(cx);
@@ -276,13 +279,13 @@ fn quit_is_the_focused_default_of_the_question(cx: &mut TestAppContext) {
     assert!(shows(cx, window, "quit-cancel"));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn quit_asks_only_when_a_program_is_running(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let before = crate::kagan::quit::quit_requests();
     cx.simulate_keystrokes(window, quit_chord());
     cx.run_until_parked();
-    assert!(!dialog(cx, window));
+    assert!(cx.update(|cx| cx.windows().is_empty()));
     assert_eq!(crate::kagan::quit::quit_requests(), before + 1);
 
     let (_kagan, _first, _data) = open(cx);
@@ -297,14 +300,14 @@ fn quit_asks_only_when_a_program_is_running(cx: &mut TestAppContext) {
     assert!(!cx.update(|cx| cx.windows().is_empty()));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn cancel_keeps_the_running_program(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let id = run_shell(cx);
     let before = crate::kagan::quit::quit_requests();
     cx.simulate_keystrokes(window, quit_chord());
     cx.run_until_parked();
-    cx.dispatch_action(window, gpui_kit::base::actions::Cancel);
+    cx.dispatch_action(window, kg_kit::base::actions::Cancel);
     cx.run_until_parked();
     assert!(!dialog(cx, window));
     assert!(pid(cx, &id).is_some());
@@ -312,7 +315,7 @@ fn cancel_keeps_the_running_program(cx: &mut TestAppContext) {
     assert_eq!(crate::kagan::quit::quit_requests(), before);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn confirming_quit_ends_the_program(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let id = run_shell(cx);
@@ -325,14 +328,14 @@ fn confirming_quit_ends_the_program(cx: &mut TestAppContext) {
     cx.simulate_keystrokes(window, "enter");
     cx.simulate_keystrokes(window, quit_chord());
     cx.run_until_parked();
-    assert!(!dialog(cx, window));
     wait_until(cx, |_| crate::kagan::quit::quit_requests() > before);
+    assert!(cx.update(|cx| cx.windows().is_empty()));
     assert!(pid(cx, &id).is_none());
-    assert!(gone(program), "{program} survived quit");
+    wait_gone(cx, program);
     assert_eq!(crate::kagan::quit::quit_requests(), before + 1);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn quit_finishes_when_the_screen_save_never_completes(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
     let id = run_shell(cx);
@@ -343,23 +346,10 @@ fn quit_finishes_when_the_screen_save_never_completes(cx: &mut TestAppContext) {
     let before = crate::kagan::quit::quit_requests();
     cx.simulate_keystrokes(window, quit_chord());
     cx.run_until_parked();
-    cx.dispatch_action(
-        window,
-        gpui_kit::base::actions::Confirm { secondary: false },
-    );
+    cx.dispatch_action(window, kg_kit::base::actions::Confirm { secondary: false });
     cx.simulate_keystrokes(window, quit_chord());
     cx.run_until_parked();
-    let started = std::time::Instant::now();
-    while pid(cx, &id).is_some() {
-        assert!(
-            started.elapsed() < std::time::Duration::from_secs(8),
-            "the shell did not end"
-        );
-        cx.executor()
-            .advance_clock(std::time::Duration::from_millis(50));
-        cx.run_until_parked();
-        std::thread::sleep(std::time::Duration::from_millis(20));
-    }
+    wait_until(cx, |cx| pid(cx, &id).is_none());
     cx.executor()
         .advance_clock(std::time::Duration::from_secs(4));
     cx.run_until_parked();
@@ -378,7 +368,7 @@ fn quit_finishes_when_the_screen_save_never_completes(cx: &mut TestAppContext) {
 
 #[cfg(target_os = "macos")]
 // Reopening in this process after the last window closes is macOS only: elsewhere that close quits kagan.
-#[gpui_kit::test]
+#[gpui::test]
 fn closing_the_window_during_the_question_asks_again(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let id = run_shell(cx);
@@ -404,7 +394,7 @@ fn closing_the_window_during_the_question_asks_again(cx: &mut TestAppContext) {
 }
 
 #[cfg(not(target_os = "macos"))]
-#[gpui_kit::test]
+#[gpui::test]
 fn closing_the_window_during_the_question_quits(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     run_shell(cx);
@@ -419,24 +409,128 @@ fn closing_the_window_during_the_question_quits(cx: &mut TestAppContext) {
     assert_eq!(crate::kagan::quit::quit_requests(), before + 1);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_socket_quit_does_not_ask(cx: &mut TestAppContext) {
-    let (_kagan, window, _data) = open(cx);
+    let (_kagan, _window, _data) = open(cx);
     let id = run_shell(cx);
+    let program = pid(cx, &id).expect("the shell started");
     let before = crate::kagan::quit::quit_requests();
     cx.update(|cx| Workspace::dispatch(Op::Window(WindowOp::Quit), cx).detach());
     cx.run_until_parked();
-    assert!(!dialog(cx, window), "kg window quit opened a dialog");
     assert_eq!(crate::kagan::quit::quit_requests(), before + 1);
-    assert!(
-        pid(cx, &id).is_some(),
-        "kg window quit ended the program itself"
-    );
+    assert!(cx.update(|cx| cx.windows().is_empty()));
+    assert!(pid(cx, &id).is_none());
+    wait_gone(cx, program);
+}
+
+#[cfg(unix)]
+fn write_tree_script(path: &std::path::Path, folder: &std::path::Path) {
+    use std::os::unix::fs::PermissionsExt as _;
+    std::fs::write(
+        path,
+        format!(
+            "#!/bin/sh\nsleep 1000 &\necho $$ > '{}/parent.pid'\necho $! > '{}/child.pid'\nsleep 1000\n",
+            folder.display(),
+            folder.display()
+        ),
+    )
+    .unwrap();
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
+}
+
+#[cfg(unix)]
+fn wait_pid(cx: &mut TestAppContext, path: &std::path::Path) -> u32 {
+    wait_until(cx, |_| {
+        std::fs::read_to_string(path)
+            .ok()
+            .and_then(|text| text.trim().parse::<u32>().ok())
+            .is_some()
+    });
+    std::fs::read_to_string(path)
+        .unwrap()
+        .trim()
+        .parse()
+        .unwrap()
+}
+
+#[cfg(unix)]
+#[gpui::test]
+fn a_sidecar_tree_and_a_terminal_tree_end_on_socket_quit(cx: &mut TestAppContext) {
+    const ID: &str = "dev.test.quit-tree";
+    let port = std::net::TcpListener::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port();
+    let (_kagan, _window, data) = open_with_plugins_then(cx, |data| {
+        let root = data.join("quit-tree");
+        write_plugin_files(
+            &root,
+            &serde_json::json!({
+                "id": ID,
+                "name": "Quit tree",
+                "version": "1.0.0",
+                "kagan": ">=0.27.0",
+                "entry": "main.js",
+                "instructions": "Runs a sidecar process tree.",
+                "powers": {
+                    "fetch": [{ "host": format!("http://127.0.0.1:{port}"), "methods": ["GET"] }],
+                    "sidecar": [{ "program": "tree.sh", "ports": [port] }]
+                },
+                "ui": { "panels": [] }
+            }),
+            &format!(
+                "import * as sidecar from \"kagan/sidecar\";\nawait sidecar.start(\"tree.sh\", [], {{ port: {port} }});\n"
+            ),
+        );
+        let folder = data.join("plugins").join(ID).join("data");
+        std::fs::create_dir_all(&folder).unwrap();
+        write_tree_script(&folder.join("tree.sh"), &folder);
+        insert_plugin(
+            data,
+            &plugin(
+                ID,
+                root,
+                serde_json::json!({
+                    "powers": {
+                        "fetch": [{ "host": format!("http://127.0.0.1:{port}"), "methods": ["GET"] }],
+                        "sidecar": [{ "program": "tree.sh", "ports": [port] }]
+                    }
+                }),
+            ),
+        );
+    });
+    let load = cx.update(|cx| {
+        kg_plugins::PluginHost::global(cx).update(cx, |host, cx| {
+            host.load_plugin(&kg_domain::PluginId(ID.into()), cx)
+        })
+    });
+    cx.foreground_executor().block_test(load).unwrap();
+    let sidecar_data = data.path().join("plugins").join(ID).join("data");
+    let sidecar_parent = wait_pid(cx, &sidecar_data.join("parent.pid"));
+    let sidecar_child = wait_pid(cx, &sidecar_data.join("child.pid"));
+    let terminal_folder = data.path().join("terminal");
+    std::fs::create_dir_all(&terminal_folder).unwrap();
+    let terminal_script = terminal_folder.join("tree.sh");
+    write_tree_script(&terminal_script, &terminal_folder);
+    run_program(cx, &terminal_script.display().to_string());
+    let terminal_parent = wait_pid(cx, &terminal_folder.join("parent.pid"));
+    let terminal_child = wait_pid(cx, &terminal_folder.join("child.pid"));
+    assert!(alive(sidecar_parent));
+    assert!(alive(sidecar_child));
+    assert!(alive(terminal_parent));
+    assert!(alive(terminal_child));
+    cx.update(|cx| Workspace::dispatch(Op::Window(WindowOp::Quit), cx).detach());
+    cx.run_until_parked();
+    wait_gone(cx, sidecar_parent);
+    wait_gone(cx, sidecar_child);
+    wait_gone(cx, terminal_parent);
+    wait_gone(cx, terminal_child);
 }
 
 #[cfg(target_os = "macos")]
 // Reopening in this process after the last window closes is macOS only: elsewhere that close quits kagan.
-#[gpui_kit::test]
+#[gpui::test]
 fn closing_the_window_and_reopening_shows_it_again(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     cx.simulate_keystrokes(window, "cmd-w");
@@ -466,7 +560,7 @@ fn last_row_with(
     })
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_edit_menu_copy_and_paste_reach_the_terminal(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     let id = run_shell(cx);
@@ -534,21 +628,10 @@ fn record(cx: &mut TestAppContext) -> Rc<RefCell<Vec<WindowOp>>> {
     seen
 }
 
-fn terminal_focused(
-    cx: &mut TestAppContext,
-    window: AnyWindowHandle,
-    kagan: &gpui_kit::Entity<crate::kagan::Kagan>,
-) -> bool {
-    cx.update_window(window, |_, window, cx| {
-        screen_read::terminal_focused(kagan.read(cx), window, cx)
-    })
-    .unwrap()
-}
-
 fn platform_key(
     cx: &mut TestAppContext,
     window: AnyWindowHandle,
-    action: &dyn gpui_kit::Action,
+    action: &dyn gpui::Action,
     key: &str,
     alt: bool,
 ) -> bool {
@@ -566,11 +649,7 @@ fn platform_key(
     .unwrap()
 }
 
-fn unbound(
-    cx: &mut TestAppContext,
-    window: AnyWindowHandle,
-    action: &dyn gpui_kit::Action,
-) -> bool {
+fn unbound(cx: &mut TestAppContext, window: AnyWindowHandle, action: &dyn gpui::Action) -> bool {
     cx.update_window(window, |_, window, _| {
         window.bindings_for_action(action).is_empty()
     })
@@ -608,7 +687,7 @@ fn os(item: &OwnedMenuItem) -> Option<OsAction> {
     }
 }
 
-fn is_action<T: gpui_kit::Action>(item: &OwnedMenuItem) -> bool {
+fn is_action<T: gpui::Action>(item: &OwnedMenuItem) -> bool {
     match item {
         OwnedMenuItem::Action { action, .. } => action.as_any().is::<T>(),
         _ => false,
@@ -624,15 +703,8 @@ fn pid(cx: &mut TestAppContext, id: &kg_domain::ThreadId) -> Option<u32> {
     cx.update(|cx| Workspace::global(cx).read(cx).terminal_process_id(id))
 }
 
-fn gone(pid: u32) -> bool {
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
-    while alive(pid) {
-        if std::time::Instant::now() > deadline {
-            return false;
-        }
-        std::thread::sleep(std::time::Duration::from_millis(20));
-    }
-    true
+fn wait_gone(cx: &mut TestAppContext, pid: u32) {
+    wait_until(cx, |_| !alive(pid));
 }
 
 fn alive(pid: u32) -> bool {

@@ -27,7 +27,8 @@ pub(crate) mod menus;
 mod navigation;
 mod needs;
 mod notify;
-mod overlays;
+#[cfg(all(test, unix))]
+pub(crate) use notify::notice_decisions;
 pub(crate) mod parent;
 pub(crate) mod picker;
 mod place;
@@ -51,6 +52,7 @@ mod skills;
 mod start;
 mod surface;
 mod tabs;
+mod throttle;
 mod update;
 mod usage;
 mod variables;
@@ -74,6 +76,7 @@ use toast::Toast;
 
 pub(crate) use keys::bind;
 pub(crate) use keys::install_keys;
+pub(crate) use keys::page_host_key;
 pub(crate) use surface::Commit as SurfaceCommit;
 pub(crate) use surface::paint_then_settle;
 pub(crate) use surface::warm_surface;
@@ -91,19 +94,37 @@ use std::collections::{BTreeMap, BTreeSet};
 use crate::terminal::TerminalView;
 
 use chat::ChatView;
-use gpui_kit::component::resizable::ResizableState;
-use gpui_kit::{
+use gpui::{
     AnyWindowHandle, App, ElementId, Entity, FocusHandle, SharedString, Subscription, Task, Window,
     actions,
 };
+use kg_kit::component::resizable::ResizableState;
 
-use kg_domain::{PendingInteractionId, ProjectId, Thread, ThreadId};
+use kg_domain::{EnvironmentSpec, Link, PendingInteractionId, ProjectId, Run, Thread, ThreadId};
 
 pub(crate) const TITLE: &str = "Kagan";
 pub(super) use crate::design::geometry::shell::MIN_HEIGHT;
 pub(crate) const CONTEXT: &str = kg_plugins::keys::WINDOW_CONTEXT;
 
 pub(crate) use controls::text_width;
+
+pub(super) fn personal_terminal_run(program: String, title: String) -> Run {
+    Run {
+        link: Link::Terminal,
+        project_id: ProjectId::personal(),
+        program,
+        title: Some(title),
+        environment: EnvironmentSpec::Personal,
+        visibility: None,
+        parent_thread_id: None,
+        quiet: false,
+        lifecycle_owner_thread_id: None,
+        options: Vec::new(),
+        prompt: None,
+        prompt_file: None,
+        metadata: None,
+    }
+}
 
 pub(crate) fn tab_stop(
     window: &mut Window,
@@ -211,13 +232,13 @@ pub(crate) struct Kagan {
     announced: BTreeSet<PendingInteractionId>,
     typed_watch: Option<Subscription>,
     changes: Changes,
-    details: details::Details,
+    details: Entity<details::Details>,
     tabs: tabs::Tabs,
     review_drafts: review::Drafts,
     plugins: Plugins,
     right: right::Sidebar,
     layout: Layout,
-    viewport: gpui_kit::Pixels,
+    viewport: gpui::Pixels,
     prefs: Entity<settings::Prefs>,
     panes: layout::Panes,
     left_overlay_focus: FocusHandle,

@@ -6,6 +6,7 @@ mod diagnostics;
 mod diff;
 mod env;
 mod environment;
+mod frontmatter;
 mod guide;
 mod index;
 mod instructions;
@@ -19,6 +20,8 @@ mod saved_prompt;
 mod section;
 mod settings;
 mod skill;
+#[cfg(test)]
+mod skill_test;
 mod surface;
 mod terminal;
 mod theme;
@@ -41,10 +44,12 @@ use crate::{
 
 pub use automation::{
     Automation, AutomationOp, AutomationRun, AutomationTime, Clock, FAILED_RUNS_LIMIT,
-    INTERVAL_MAX, RunKind, link_valid,
+    INTERVAL_MAX, LinkError, RunKind, link_valid,
 };
-pub use browser::{BrowserControl, BrowserOp, BrowserSnapshot, BrowserView, PageAction};
-pub use check::check;
+pub use browser::{
+    BrowserControl, BrowserOp, BrowserSnapshot, BrowserTabView, BrowserView, PageAction,
+};
+pub use check::{CheckError, check};
 pub use config::ConfigOp;
 pub use diagnostics::DiagnosticsOp;
 pub use diff::{DiffOp, DiffQuery, DiffScope};
@@ -158,7 +163,7 @@ pub enum Op {
     /// Keyboard shortcuts: built-in ones and plugin commands
     #[command(subcommand)]
     Keymap(KeymapOp),
-    /// Read or save a preference: confirm-archive, agent-integration, allow-native-subagents, default-acp-mode, notify, plugin-status, update-check, usage-limits, branch-prefix, font-ui, font-terminal, terminal-copy-on-select, terminal-links-browser, density, setup-guide, sidebar-order, sidebar-hide-empty-projects, sidebar-unread-first, delete-archived, delete-archived-days, terminal-font-size, review-viewed, rail-hidden, slot.threads, slot.review and slot.chat (set from the window or with kg plugin use), or one window's `<window>.left-sidebar`, `<window>.left-width`, `<window>.right-width`, `<window>.review-wrap` and `<window>.review-split`, where `<window>` is a window id such as main
+    /// Read or save a preference: confirm-archive, agent-integration, allow-native-subagents, default-acp-mode, notify, plugin-status, plugin-safe-mode, update-check, usage-limits, branch-prefix, font-ui, font-terminal, terminal-copy-on-select, terminal-links-browser, density, setup-guide, sidebar-order, sidebar-hide-empty-projects, sidebar-unread-first, sidebar-compact-rows, drawer-default-open, activity-strip-visible, delete-archived, delete-archived-days, terminal-font-size, review-viewed, rail-hidden, slot.threads, slot.review and slot.chat (set from the window or with kg plugin use), or one window's `<window>.left-sidebar`, `<window>.left-width`, `<window>.right-width`, `<window>.review-wrap` and `<window>.review-split`, where `<window>` is a window id such as main
     #[command(subcommand)]
     Preference(PreferenceOp),
     /// Agent rules: the global rules, or one project's, that a thread's program is told
@@ -305,6 +310,7 @@ pub enum OpResult {
     Theme(ThemeSettings),
     Ui(UiSnapshot),
     Browser(BrowserView),
+    BrowserTabs(Vec<BrowserTabView>),
     BrowserSnapshot(BrowserSnapshot),
     /// The controls and text a web panel's page showed a surface snapshot.
     SurfaceSnapshot(BrowserSnapshot),

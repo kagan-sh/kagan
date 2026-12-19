@@ -1,17 +1,31 @@
 use std::path::Path;
-use std::time::Duration;
 
-use gpui_kit::TestAppContext;
-use kg_core::Workspace;
-use kg_domain::{ConfigOp, Op, OpResult, PluginId, PluginOp, ThreadOp};
+use gpui::TestAppContext;
+use kg_domain::{Op, OpResult, PluginId, PluginOp, ThreadOp};
 use serde_json::{Value, json};
 
 use super::{
-    ID, Sweep, Unlink, answer, files_plugin, home, installed, open, open_kept, plugin_dir,
-    plugin_op, point_at, refused_read, run, sample_manifest, slice, thread, unique, write_plugin,
+    ID, Sweep, Unlink, answer, config_set, files_plugin, home, installed, open, open_kept,
+    plugin_dir, plugin_op, point_at, refused_read, run, sample_manifest, slice, thread, unique,
+    write_plugin,
 };
 
-#[gpui_kit::test]
+fn data_in_home() -> (tempfile::TempDir, String) {
+    let data = tempfile::Builder::new()
+        .prefix(".ms89-")
+        .tempdir_in(home())
+        .unwrap();
+    let name = data
+        .path()
+        .file_name()
+        .unwrap()
+        .to_str()
+        .unwrap()
+        .to_owned();
+    (data, name)
+}
+
+#[gpui::test]
 fn a_folder_that_becomes_text_loses_its_read_root(cx: &mut TestAppContext) {
     let plugin = plugin_dir();
     let folders = ["approved", "typed", "default"].map(|name| {
@@ -29,40 +43,20 @@ fn a_folder_that_becomes_text_loses_its_read_root(cx: &mut TestAppContext) {
     // test clock, which would fire the tool timeout first.
     let peek = |cx: &mut TestAppContext, folder: &str| {
         let input = json!({ "path": Path::new(folder).join("secret.txt") });
-        let task = cx.update(|cx| {
-            Workspace::dispatch(
-                Op::Thread(ThreadOp::CallTool {
-                    id: thread(),
-                    name: "peek".into(),
-                    input,
-                }),
-                cx,
-            )
-        });
-        let (sender, reply) = async_channel::bounded(1);
-        cx.foreground_executor()
-            .spawn(async move { sender.send(task.await).await })
-            .detach();
-        for _ in 0..2000 {
-            cx.run_until_parked();
-            if let Ok(result) = reply.try_recv() {
-                return result.unwrap();
-            }
-            std::thread::sleep(Duration::from_millis(5));
-        }
-        panic!("peek did not answer")
-    };
-    let config = |value: String, thread_id| PluginOp::Config {
-        id: PluginId(ID.into()),
-        op: ConfigOp::Set {
-            key: "notes".into(),
-            value: Some(json!(value)),
-        },
-        thread_id,
+        super::await_op(
+            cx,
+            "peek",
+            Op::Thread(ThreadOp::CallTool {
+                id: thread(),
+                name: "peek".into(),
+                input,
+            }),
+        )
+        .unwrap()
     };
     open(cx, &[installed(plugin.path())]);
 
-    let setting = plugin_op(cx, config(path(0), Some(thread())));
+    let setting = plugin_op(cx, config_set("notes", json!(path(0)), Some(thread())));
     answer(cx, "approve");
     cx.foreground_executor().block_test(setting).unwrap();
     assert_eq!(
@@ -79,7 +73,7 @@ fn a_folder_that_becomes_text_loses_its_read_root(cx: &mut TestAppContext) {
     let id = || PluginId(ID.into());
     run(cx, Op::Plugin(PluginOp::Disable { id: id() })).unwrap();
     run(cx, Op::Plugin(PluginOp::Enable { id: id() })).unwrap();
-    run(cx, Op::Plugin(config(path(1), None))).unwrap();
+    run(cx, Op::Plugin(config_set("notes", json!(path(1)), None))).unwrap();
     for folder in [path(0), path(1), path(2)] {
         let OpResult::ToolReply { is_error, .. } = peek(cx, &folder) else {
             panic!("tool reply")
@@ -88,7 +82,7 @@ fn a_folder_that_becomes_text_loses_its_read_root(cx: &mut TestAppContext) {
     }
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_declared_folder_is_readable_in_ranges_and_a_sibling_is_not(cx: &mut TestAppContext) {
     let name = unique("read");
     let root = home().join(&name);
@@ -140,19 +134,9 @@ fn a_declared_folder_is_readable_in_ranges_and_a_sibling_is_not(cx: &mut TestApp
     assert!(text.contains("not a granted folder"), "{text}");
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn declaring_the_data_dir_a_folder_inside_it_or_ssh_is_refused(cx: &mut TestAppContext) {
-    let data = tempfile::Builder::new()
-        .prefix(".ms89-")
-        .tempdir_in(home())
-        .unwrap();
-    let name = data
-        .path()
-        .file_name()
-        .unwrap()
-        .to_str()
-        .unwrap()
-        .to_owned();
+    let (data, name) = data_in_home();
     std::fs::create_dir_all(data.path().join("notes")).unwrap();
     let shown = dunce::canonicalize(data.path()).unwrap();
     let path = data.path().to_path_buf();
@@ -185,7 +169,7 @@ fn declaring_the_data_dir_a_folder_inside_it_or_ssh_is_refused(cx: &mut TestAppC
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_declared_folder_that_contains_a_data_dir_outside_home_is_refused(cx: &mut TestAppContext) {
     let parent = tempfile::tempdir().unwrap();
     let data = parent.path().join("data");
@@ -207,19 +191,9 @@ fn a_declared_folder_that_contains_a_data_dir_outside_home_is_refused(cx: &mut T
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn check_refuses_a_read_of_the_data_dir(cx: &mut TestAppContext) {
-    let data = tempfile::Builder::new()
-        .prefix(".ms89-")
-        .tempdir_in(home())
-        .unwrap();
-    let name = data
-        .path()
-        .file_name()
-        .unwrap()
-        .to_str()
-        .unwrap()
-        .to_owned();
+    let (data, name) = data_in_home();
     let shown = dunce::canonicalize(data.path()).unwrap();
     let path = data.path().to_path_buf();
     open_kept(cx, &path, data, &[]);

@@ -1,7 +1,8 @@
 use std::time::Duration;
 
-use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::{AppContext as _, TestAppContext};
+#[cfg(unix)]
+use crate::tests::kagan::use_fake_providers;
+use gpui::{AppContext as _, TestAppContext};
 use kg_core::Workspace;
 #[cfg(unix)]
 use kg_domain::KNOWN_PROGRAMS;
@@ -9,6 +10,7 @@ use kg_domain::{
     Automation, AutomationOp, AutomationTime, EnvironmentSpec, Link, Op, OpResult, OptionChoice,
     ProjectBranch, ProjectId, ProjectOp, program_label,
 };
+use kg_kit::component::ActiveTheme as _;
 
 use crate::tests::kagan::{
     bounds_of, chord, click, focused_name, focused_of, hover_to, label, open, present, press,
@@ -97,7 +99,65 @@ fn add_chat(project: &ProjectId, name: &str, options: Vec<OptionChoice>) -> Op {
     op
 }
 
-fn replace_into(cx: &mut TestAppContext, window: gpui_kit::AnyWindowHandle, id: &str, text: &str) {
+fn set_program(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        Workspace::dispatch(
+            Op::Project(ProjectOp::SetProgram {
+                id: ProjectId("prj_kagan".into()),
+                program: Some(program().into()),
+            }),
+            cx,
+        )
+    })
+    .detach();
+    cx.run_until_parked();
+}
+
+fn add_morning(cx: &mut TestAppContext) {
+    cx.update(|cx| Workspace::dispatch(add(&ProjectId("prj_kagan".into()), "Morning", 60), cx))
+        .detach();
+    cx.run_until_parked();
+}
+
+fn open_morning_page(
+    cx: &mut TestAppContext,
+) -> (
+    gpui::AnyWindowHandle,
+    tempfile::TempDir,
+    kg_domain::AutomationId,
+) {
+    let (_kagan, window, data) = open(cx);
+    cx.run_until_parked();
+    add_morning(cx);
+    open_page(cx, None);
+    let id = rows(cx)[0].id.clone();
+    (window, data, id)
+}
+
+fn open_chat_automation(
+    cx: &mut TestAppContext,
+) -> (gpui::AnyWindowHandle, Automation, tempfile::TempDir) {
+    let (_kagan, window, data) = open(cx);
+    cx.run_until_parked();
+    let options = vec![OptionChoice {
+        id: "model".into(),
+        value: "opus".into(),
+    }];
+    cx.update(|cx| {
+        Workspace::dispatch(
+            add_chat(&ProjectId("prj_kagan".into()), "Morning", options),
+            cx,
+        )
+    })
+    .detach();
+    cx.run_until_parked();
+    let saved = rows(cx).remove(0);
+    open_page(cx, None);
+    click(cx, window, &format!("automation-{}", saved.id));
+    (window, saved, data)
+}
+
+fn replace_into(cx: &mut TestAppContext, window: gpui::AnyWindowHandle, id: &str, text: &str) {
     click(cx, window, id);
     cx.simulate_keystrokes(window, "secondary-a");
     cx.simulate_input(window, text);
@@ -130,7 +190,7 @@ fn open_page(cx: &mut TestAppContext, project: Option<ProjectId>) {
 
 // Draws a frame, so a control focused by Tab is painted before the next key reaches it (a
 // person's Tab and Enter always land in different frames).
-fn redraw(cx: &mut TestAppContext, window: gpui_kit::AnyWindowHandle) {
+fn redraw(cx: &mut TestAppContext, window: gpui::AnyWindowHandle) {
     cx.update_window(window, |_, window, cx| {
         crate::ui_dispatch::render_frame(window, cx);
     })
@@ -140,12 +200,7 @@ fn redraw(cx: &mut TestAppContext, window: gpui_kit::AnyWindowHandle) {
 
 // Picks a daily time the way a person does: the hour menu, then the minute menu. A new automation
 // starts on Every day at a time, so the repeat is only chosen when the time is not daily already.
-fn pick_clock(
-    cx: &mut TestAppContext,
-    window: gpui_kit::AnyWindowHandle,
-    hour: &str,
-    minute: &str,
-) {
+fn pick_clock(cx: &mut TestAppContext, window: gpui::AnyWindowHandle, hour: &str, minute: &str) {
     click(cx, window, "automation-hour");
     click(cx, window, &format!("automation-hour-{hour}"));
     click(cx, window, "automation-minute");
@@ -153,14 +208,14 @@ fn pick_clock(
     cx.run_until_parked();
 }
 
-fn type_into(cx: &mut TestAppContext, window: gpui_kit::AnyWindowHandle, id: &str, text: &str) {
+fn type_into(cx: &mut TestAppContext, window: gpui::AnyWindowHandle, id: &str, text: &str) {
     click(cx, window, id);
     cx.simulate_input(window, text);
     cx.run_until_parked();
 }
 
 // The first page: every automation as one sentence, its seal, its constellation and its switch.
-#[gpui_kit::test]
+#[gpui::test]
 fn the_page_lists_three_automations_as_one_sentence_each(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     cx.run_until_parked();
@@ -204,21 +259,11 @@ fn the_page_lists_three_automations_as_one_sentence_each(cx: &mut TestAppContext
 }
 
 // The sentence: its time bracket, its program and its folder are all quiet controls.
-#[gpui_kit::test]
+#[gpui::test]
 fn one_automation_opens_its_sentence_and_saves_from_it(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     cx.run_until_parked();
-    cx.update(|cx| {
-        Workspace::dispatch(
-            Op::Project(ProjectOp::SetProgram {
-                id: ProjectId("prj_kagan".into()),
-                program: Some(program().into()),
-            }),
-            cx,
-        )
-    })
-    .detach();
-    cx.run_until_parked();
+    set_program(cx);
     open_page(cx, None);
     click(cx, window, "automation-new");
     assert!(present(cx, window, "automation-hour"), "the time opens");
@@ -256,21 +301,11 @@ fn one_automation_opens_its_sentence_and_saves_from_it(cx: &mut TestAppContext) 
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn an_empty_sentence_says_what_it_is_missing_and_hides_save(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     cx.run_until_parked();
-    cx.update(|cx| {
-        Workspace::dispatch(
-            Op::Project(ProjectOp::SetProgram {
-                id: ProjectId("prj_kagan".into()),
-                program: Some(program().into()),
-            }),
-            cx,
-        )
-    })
-    .detach();
-    cx.run_until_parked();
+    set_program(cx);
     open_page(cx, Some(ProjectId("prj_kagan".into())));
     assert!(
         !present(cx, window, "automation-save"),
@@ -293,7 +328,7 @@ fn an_empty_sentence_says_what_it_is_missing_and_hides_save(cx: &mut TestAppCont
     assert!(rows(cx).is_empty());
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn escape_unwinds_one_automation_then_the_page(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     cx.run_until_parked();
@@ -316,20 +351,9 @@ fn escape_unwinds_one_automation_then_the_page(cx: &mut TestAppContext) {
     assert!(!present(cx, window, "automations-close"), "the page closes");
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn run_now_records_a_run_and_its_timeline_opens_that_thread(cx: &mut TestAppContext) {
-    let (kagan, window, _data) = open(cx);
-    cx.run_until_parked();
-    cx.update(|cx| {
-        Workspace::dispatch(
-            add_program(&ProjectId("prj_kagan".into()), "Morning", shell(), 60),
-            cx,
-        )
-    })
-    .detach();
-    cx.run_until_parked();
-    open_page(cx, None);
-    let id = rows(cx)[0].id.clone();
+    let (kagan, window, _data, id) = open_program_automation(cx);
     click(cx, window, &format!("automation-menu-{id}"));
     click(cx, window, "automation-run");
     wait_until(cx, |cx| !rows(cx)[0].runs.is_empty());
@@ -345,10 +369,15 @@ fn run_now_records_a_run_and_its_timeline_opens_that_thread(cx: &mut TestAppCont
     });
 }
 
-// The drawn Open of a listed run is a stop of the page's ring too, so Tab never skips it.
-#[gpui_kit::test]
-fn tab_on_a_listed_run_reaches_its_open(cx: &mut TestAppContext) {
-    let (_kagan, window, _data) = open(cx);
+fn open_program_automation(
+    cx: &mut TestAppContext,
+) -> (
+    gpui::Entity<crate::kagan::Kagan>,
+    gpui::AnyWindowHandle,
+    tempfile::TempDir,
+    kg_domain::AutomationId,
+) {
+    let (kagan, window, data) = open(cx);
     cx.run_until_parked();
     cx.update(|cx| {
         Workspace::dispatch(
@@ -360,6 +389,30 @@ fn tab_on_a_listed_run_reaches_its_open(cx: &mut TestAppContext) {
     cx.run_until_parked();
     open_page(cx, None);
     let id = rows(cx)[0].id.clone();
+    (kagan, window, data, id)
+}
+
+fn open_nightly_page(
+    cx: &mut TestAppContext,
+) -> (
+    gpui::AnyWindowHandle,
+    tempfile::TempDir,
+    kg_domain::AutomationId,
+) {
+    let (_kagan, window, data) = open(cx);
+    cx.run_until_parked();
+    cx.update(|cx| Workspace::dispatch(add(&ProjectId("prj_kagan".into()), "Nightly", 60), cx))
+        .detach();
+    cx.run_until_parked();
+    open_page(cx, None);
+    let id = rows(cx)[0].id.clone();
+    (window, data, id)
+}
+
+// The drawn Open of a listed run is a stop of the page's ring too, so Tab never skips it.
+#[gpui::test]
+fn tab_on_a_listed_run_reaches_its_open(cx: &mut TestAppContext) {
+    let (_kagan, window, _data, id) = open_program_automation(cx);
     click(cx, window, &format!("automation-menu-{id}"));
     click(cx, window, "automation-run");
     wait_until(cx, |cx| !rows(cx)[0].runs.is_empty());
@@ -381,7 +434,7 @@ fn tab_on_a_listed_run_reaches_its_open(cx: &mut TestAppContext) {
     assert!(reached, "Tab never reached the listed run's Open");
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_thread_menu_starts_a_new_automation_from_that_threads_setup(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let id = run_shell(cx);
@@ -401,13 +454,10 @@ fn the_thread_menu_starts_a_new_automation_from_that_threads_setup(cx: &mut Test
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_page_and_its_sentence_fit_the_narrowest_window(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
-    cx.simulate_window_resize(
-        window,
-        gpui_kit::size(gpui_kit::px(528.), gpui_kit::px(720.)),
-    );
+    cx.simulate_window_resize(window, gpui::size(gpui::px(528.), gpui::px(720.)));
     cx.run_until_parked();
     open_page(cx, Some(ProjectId("prj_kagan".into())));
     for id in [
@@ -424,7 +474,7 @@ fn the_page_and_its_sentence_fit_the_narrowest_window(cx: &mut TestAppContext) {
         }
         let bounds = bounds_of(cx, window, id);
         assert!(
-            bounds.right() <= gpui_kit::px(528.5),
+            bounds.right() <= gpui::px(528.5),
             "{id} leaves the window at 528: {bounds:?}"
         );
     }
@@ -435,12 +485,12 @@ fn the_page_and_its_sentence_fit_the_narrowest_window(cx: &mut TestAppContext) {
     let id = rows(cx)[0].id.clone();
     let bounds = bounds_of(cx, window, &format!("automation-{id}"));
     assert!(
-        bounds.right() <= gpui_kit::px(528.5),
+        bounds.right() <= gpui::px(528.5),
         "the row leaves the window at 528: {bounds:?}"
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_shortcut_opens_the_page_and_the_sidebar_door_does_too(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     cx.run_until_parked();
@@ -464,7 +514,7 @@ fn the_shortcut_opens_the_page_and_the_sidebar_door_does_too(cx: &mut TestAppCon
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_page_starts_on_close_and_a_new_sentence_on_its_first_bracket(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     cx.run_until_parked();
@@ -489,7 +539,7 @@ fn the_page_starts_on_close_and_a_new_sentence_on_its_first_bracket(cx: &mut Tes
     assert_eq!(focused_of(cx, window, "automations-close"), Some(true));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn an_edit_that_leaves_the_time_alone_keeps_a_one_time_instant(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     cx.run_until_parked();
@@ -520,7 +570,7 @@ fn an_edit_that_leaves_the_time_alone_keeps_a_one_time_instant(cx: &mut TestAppC
     assert_eq!(after.next_at, before.next_at, "the next run does not move");
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn an_edit_hides_the_project_and_keeps_the_stored_folder(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     cx.run_until_parked();
@@ -554,26 +604,10 @@ fn an_edit_hides_the_project_and_keeps_the_stored_folder(cx: &mut TestAppContext
     assert_eq!(rows(cx)[0].environment, kept);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn switching_a_chat_automation_to_a_shell_drops_its_options(cx: &mut TestAppContext) {
-    let (_kagan, window, _data) = open(cx);
-    cx.run_until_parked();
-    let options = vec![OptionChoice {
-        id: "model".into(),
-        value: "opus".into(),
-    }];
-    cx.update(|cx| {
-        Workspace::dispatch(
-            add_chat(&ProjectId("prj_kagan".into()), "Morning", options),
-            cx,
-        )
-    })
-    .detach();
-    cx.run_until_parked();
-    let saved = rows(cx).remove(0);
+    let (window, saved, _data) = open_chat_automation(cx);
     assert_eq!(saved.options.len(), 1, "the chat automation took options");
-    open_page(cx, None);
-    click(cx, window, &format!("automation-{}", saved.id));
     click(cx, window, "automation-program");
     click(cx, window, "automation-program-custom");
     replace_into(cx, window, "automation-program", program());
@@ -592,7 +626,7 @@ fn switching_a_chat_automation_to_a_shell_drops_its_options(cx: &mut TestAppCont
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_start_that_failed_says_why_in_the_rows_last_run(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     cx.run_until_parked();
@@ -630,7 +664,7 @@ fn add_program(project: &ProjectId, name: &str, program: &str, every: u16) -> Op
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 fn three_failed_runs_say_so_in_the_rows_last_run(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     cx.run_until_parked();
@@ -663,7 +697,7 @@ fn three_failed_runs_say_so_in_the_rows_last_run(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_project_bracket_names_each_folder_when_projects_share_a_name(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
     cx.run_until_parked();
@@ -712,13 +746,10 @@ fn the_project_bracket_names_each_folder_when_projects_share_a_name(cx: &mut Tes
 
 // The window cannot be resized offscreen without OS input, so this holds the review's 1120×720
 // state in the test context: every part of the sentence a Tab reaches is in view.
-#[gpui_kit::test]
+#[gpui::test]
 fn tabbing_through_the_sentence_keeps_each_bracket_in_view(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
-    cx.simulate_window_resize(
-        window,
-        gpui_kit::size(gpui_kit::px(1120.), gpui_kit::px(720.)),
-    );
+    cx.simulate_window_resize(window, gpui::size(gpui::px(1120.), gpui::px(720.)));
     cx.run_until_parked();
     let project = add_project(cx, &data.path().join("site"));
     cx.run_until_parked();
@@ -753,21 +784,11 @@ fn tabbing_through_the_sentence_keeps_each_bracket_in_view(cx: &mut TestAppConte
     }
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_time_not_picked_yet_keeps_save_away(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     cx.run_until_parked();
-    cx.update(|cx| {
-        Workspace::dispatch(
-            Op::Project(ProjectOp::SetProgram {
-                id: ProjectId("prj_kagan".into()),
-                program: Some(program().into()),
-            }),
-            cx,
-        )
-    })
-    .detach();
-    cx.run_until_parked();
+    set_program(cx);
     open_page(cx, Some(ProjectId("prj_kagan".into())));
     type_into(cx, window, "automation-name", "Morning");
     type_into(cx, window, "automation-text", "ping");
@@ -780,7 +801,7 @@ fn a_time_not_picked_yet_keeps_save_away(cx: &mut TestAppContext) {
     assert!(rows(cx).is_empty());
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn an_empty_page_offers_one_door_to_a_new_automation(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     cx.run_until_parked();
@@ -797,7 +818,7 @@ fn an_empty_page_offers_one_door_to_a_new_automation(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn twelve_automations_scroll_under_the_page(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     cx.run_until_parked();
@@ -821,13 +842,10 @@ fn twelve_automations_scroll_under_the_page(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_long_name_keeps_the_constellation_at_the_rows_end(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
-    cx.simulate_window_resize(
-        window,
-        gpui_kit::size(gpui_kit::px(1120.), gpui_kit::px(720.)),
-    );
+    cx.simulate_window_resize(window, gpui::size(gpui::px(1120.), gpui::px(720.)));
     cx.run_until_parked();
     let long = "A weekly report that reads every message the agent has not yet learned from, and says what changed";
     cx.update(|cx| Workspace::dispatch(add(&ProjectId("prj_kagan".into()), long, 60), cx))
@@ -838,21 +856,15 @@ fn a_long_name_keeps_the_constellation_at_the_rows_end(cx: &mut TestAppContext) 
     let row = bounds_of(cx, window, &format!("automation-{id}"));
     let marks = bounds_of(cx, window, &format!("automation-last-{id}"));
     assert!(
-        marks.origin.x > row.origin.x && marks.right() <= row.right() + gpui_kit::px(0.5),
+        marks.origin.x > row.origin.x && marks.right() <= row.right() + gpui::px(0.5),
         "the constellation stays inside the row's end: {row:?} {marks:?}"
     );
     assert_eq!(label(cx, window, &format!("automation-{id}")), long);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_row_is_one_tab_stop_and_enter_opens_it(cx: &mut TestAppContext) {
-    let (_kagan, window, _data) = open(cx);
-    cx.run_until_parked();
-    cx.update(|cx| Workspace::dispatch(add(&ProjectId("prj_kagan".into()), "Morning", 60), cx))
-        .detach();
-    cx.run_until_parked();
-    open_page(cx, None);
-    let id = rows(cx)[0].id.clone();
+    let (window, _data, id) = open_morning_page(cx);
     let row = format!("automation-{id}");
     let toggle = format!("automation-pause-{id}");
     let menu = format!("automation-menu-{id}");
@@ -880,15 +892,9 @@ fn a_row_is_one_tab_stop_and_enter_opens_it(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_saved_automation_keeps_the_keyboard_and_escape_goes_back(cx: &mut TestAppContext) {
-    let (_kagan, window, _data) = open(cx);
-    cx.run_until_parked();
-    cx.update(|cx| Workspace::dispatch(add(&ProjectId("prj_kagan".into()), "Morning", 60), cx))
-        .detach();
-    cx.run_until_parked();
-    open_page(cx, None);
-    let id = rows(cx)[0].id.clone();
+    let (window, _data, id) = open_morning_page(cx);
     click(cx, window, &format!("automation-{id}"));
     assert_eq!(
         focused_of(cx, window, "automation-name"),
@@ -905,20 +911,14 @@ fn a_saved_automation_keeps_the_keyboard_and_escape_goes_back(cx: &mut TestAppCo
 }
 
 // B1: the page has one left spine: the crumb, the title and the sentence start at one x.
-#[gpui_kit::test]
+#[gpui::test]
 fn the_title_starts_on_the_pages_spine(cx: &mut TestAppContext) {
-    let (_kagan, window, _data) = open(cx);
-    cx.run_until_parked();
-    cx.update(|cx| Workspace::dispatch(add(&ProjectId("prj_kagan".into()), "Morning", 60), cx))
-        .detach();
-    cx.run_until_parked();
-    open_page(cx, None);
-    let id = rows(cx)[0].id.clone();
+    let (window, _data, id) = open_morning_page(cx);
     click(cx, window, &format!("automation-{id}"));
     let back = bounds_of(cx, window, "automation-back");
     let title = bounds_of(cx, window, "automation-name");
     let bracket = bounds_of(cx, window, "automation-when-kind");
-    let pad = cx.update(|cx| gpui_kit::px(crate::theme::space(crate::theme::SpaceStep::Sm, cx)));
+    let pad = cx.update(|cx| gpui::px(crate::theme::space(crate::theme::SpaceStep::Sm, cx)));
     assert_eq!(
         title.origin.x, back.origin.x,
         "the title starts on the crumb's x"
@@ -931,24 +931,14 @@ fn the_title_starts_on_the_pages_spine(cx: &mut TestAppContext) {
 }
 
 // B2: a missing word is the sentence's calm hint, not a failure; the options field says its own.
-#[gpui_kit::test]
+#[gpui::test]
 fn an_unfinished_sentence_whispers_and_an_op_failure_is_the_only_red_line(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     cx.run_until_parked();
-    cx.update(|cx| {
-        Workspace::dispatch(
-            Op::Project(ProjectOp::SetProgram {
-                id: ProjectId("prj_kagan".into()),
-                program: Some(program().into()),
-            }),
-            cx,
-        )
-    })
-    .detach();
-    cx.run_until_parked();
+    set_program(cx);
     open_page(cx, Some(ProjectId("prj_kagan".into())));
     let missing = bounds_of(cx, window, "automation-missing");
-    assert!(missing.size.height > gpui_kit::px(0.));
+    assert!(missing.size.height > gpui::px(0.));
     assert!(
         !present(cx, window, "automation-note"),
         "no op has failed, so no red line is drawn"
@@ -967,21 +957,15 @@ fn an_unfinished_sentence_whispers_and_an_op_failure_is_the_only_red_line(cx: &m
 }
 
 // B3: the engraved text starts under its label, on the page's spine.
-#[gpui_kit::test]
+#[gpui::test]
 fn the_engraved_text_starts_under_its_label(cx: &mut TestAppContext) {
-    let (_kagan, window, _data) = open(cx);
-    cx.run_until_parked();
-    cx.update(|cx| Workspace::dispatch(add(&ProjectId("prj_kagan".into()), "Morning", 60), cx))
-        .detach();
-    cx.run_until_parked();
-    open_page(cx, None);
-    let id = rows(cx)[0].id.clone();
+    let (window, _data, id) = open_morning_page(cx);
     click(cx, window, &format!("automation-{id}"));
     let name = bounds_of(cx, window, "automation-name");
     let label = bounds_of(cx, window, "automation-prompt-field-label");
     let editor = bounds_of(cx, window, "automation-text-editor");
-    let inset = gpui_kit::component::Size::Small.input_px();
-    let pad = cx.update(|cx| gpui_kit::px(crate::theme::space(crate::theme::SpaceStep::Sm, cx)));
+    let inset = kg_kit::component::Size::Small.input_px();
+    let pad = cx.update(|cx| gpui::px(crate::theme::space(crate::theme::SpaceStep::Sm, cx)));
     assert_eq!(
         label.origin.x, name.origin.x,
         "the block's label sits on the page's spine"
@@ -992,21 +976,15 @@ fn the_engraved_text_starts_under_its_label(cx: &mut TestAppContext) {
         "the text's first ink sits inset inside the field's rounded border"
     );
     assert!(
-        bounds_of(cx, window, "automation-text").size.height > gpui_kit::px(0.),
+        bounds_of(cx, window, "automation-text").size.height > gpui::px(0.),
         "the block is drawn"
     );
 }
 
 // B3: a focus ring is a colour on the line the page already draws, never a box that moves it.
-#[gpui_kit::test]
+#[gpui::test]
 fn focus_moves_nothing(cx: &mut TestAppContext) {
-    let (_kagan, window, _data) = open(cx);
-    cx.run_until_parked();
-    cx.update(|cx| Workspace::dispatch(add(&ProjectId("prj_kagan".into()), "Morning", 60), cx))
-        .detach();
-    cx.run_until_parked();
-    open_page(cx, None);
-    let id = rows(cx)[0].id.clone();
+    let (window, _data, id) = open_morning_page(cx);
     click(cx, window, &format!("automation-{id}"));
     let name = bounds_of(cx, window, "automation-name");
     let text = bounds_of(cx, window, "automation-text");
@@ -1037,15 +1015,9 @@ fn focus_moves_nothing(cx: &mut TestAppContext) {
 }
 
 // B4: All runs reads as a door, is a Tab stop, and Enter opens the list.
-#[gpui_kit::test]
+#[gpui::test]
 fn all_runs_is_a_door_the_keyboard_opens(cx: &mut TestAppContext) {
-    let (_kagan, window, _data) = open(cx);
-    cx.run_until_parked();
-    cx.update(|cx| Workspace::dispatch(add(&ProjectId("prj_kagan".into()), "Morning", 60), cx))
-        .detach();
-    cx.run_until_parked();
-    open_page(cx, None);
-    let id = rows(cx)[0].id.clone();
+    let (window, _data, id) = open_morning_page(cx);
     click(cx, window, &format!("automation-{id}"));
     assert!(present(cx, window, "automation-all-runs"));
     // The name is where the page opens; Tab walks to All runs and Enter opens it.
@@ -1072,21 +1044,11 @@ fn all_runs_is_a_door_the_keyboard_opens(cx: &mut TestAppContext) {
 }
 
 // B5: a new automation is saved from the keyboard alone: Tab to Save, Enter.
-#[gpui_kit::test]
+#[gpui::test]
 fn a_new_automation_saves_with_no_pointer(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     cx.run_until_parked();
-    cx.update(|cx| {
-        Workspace::dispatch(
-            Op::Project(ProjectOp::SetProgram {
-                id: ProjectId("prj_kagan".into()),
-                program: Some(program().into()),
-            }),
-            cx,
-        )
-    })
-    .detach();
-    cx.run_until_parked();
+    set_program(cx);
     open_page(cx, Some(ProjectId("prj_kagan".into())));
     type_into(cx, window, "automation-name", "Morning");
     pick_clock(cx, window, "09", "00");
@@ -1113,15 +1075,9 @@ fn a_new_automation_saves_with_no_pointer(cx: &mut TestAppContext) {
 }
 
 // B6: the row's controls stay drawn while the keyboard is anywhere in the row.
-#[gpui_kit::test]
+#[gpui::test]
 fn a_rows_switch_stays_shown_and_space_pauses_it(cx: &mut TestAppContext) {
-    let (_kagan, window, _data) = open(cx);
-    cx.run_until_parked();
-    cx.update(|cx| Workspace::dispatch(add(&ProjectId("prj_kagan".into()), "Morning", 60), cx))
-        .detach();
-    cx.run_until_parked();
-    open_page(cx, None);
-    let id = rows(cx)[0].id.clone();
+    let (window, _data, id) = open_morning_page(cx);
     cx.simulate_keystrokes(window, "tab");
     cx.run_until_parked();
     redraw(cx, window);
@@ -1150,34 +1106,16 @@ fn a_rows_switch_stays_shown_and_space_pauses_it(cx: &mut TestAppContext) {
 }
 
 // B7: a click on the switch is the switch's click, not the row's.
-#[gpui_kit::test]
+#[gpui::test]
 fn a_click_on_the_switch_does_not_open_the_automation(cx: &mut TestAppContext) {
-    let (_kagan, window, _data) = open(cx);
-    cx.run_until_parked();
-    cx.update(|cx| Workspace::dispatch(add(&ProjectId("prj_kagan".into()), "Morning", 60), cx))
-        .detach();
-    cx.run_until_parked();
-    open_page(cx, None);
-    let id = rows(cx)[0].id.clone();
+    let (window, _data, id) = open_morning_page(cx);
     // Hover the row first, as a person would, so its switch is drawn under the pointer.
     let row = bounds_of(cx, window, &format!("automation-{id}"));
     hover_to(cx, window, row.center());
 
     let switch = bounds_of(cx, window, &format!("automation-pause-{id}"));
-    press(
-        cx,
-        window,
-        switch.center(),
-        1,
-        gpui_kit::Modifiers::default(),
-    );
-    release(
-        cx,
-        window,
-        switch.center(),
-        1,
-        gpui_kit::Modifiers::default(),
-    );
+    press(cx, window, switch.center(), 1, gpui::Modifiers::default());
+    release(cx, window, switch.center(), 1, gpui::Modifiers::default());
     cx.run_until_parked();
     assert!(
         !present(cx, window, "automation-when-kind"),
@@ -1187,15 +1125,9 @@ fn a_click_on_the_switch_does_not_open_the_automation(cx: &mut TestAppContext) {
 }
 
 // B8: an edit put back the way it was takes Save away.
-#[gpui_kit::test]
+#[gpui::test]
 fn an_edit_that_is_undone_keeps_save_away(cx: &mut TestAppContext) {
-    let (_kagan, window, _data) = open(cx);
-    cx.run_until_parked();
-    cx.update(|cx| Workspace::dispatch(add(&ProjectId("prj_kagan".into()), "Morning", 60), cx))
-        .detach();
-    cx.run_until_parked();
-    open_page(cx, None);
-    let id = rows(cx)[0].id.clone();
+    let (window, _data, id) = open_morning_page(cx);
     click(cx, window, &format!("automation-{id}"));
     type_into(cx, window, "automation-name", "q");
     assert!(
@@ -1216,7 +1148,7 @@ fn an_edit_that_is_undone_keeps_save_away(cx: &mut TestAppContext) {
 }
 
 // B9: picking the kind or link a draft already has changes nothing.
-#[gpui_kit::test]
+#[gpui::test]
 fn picking_the_current_kind_or_link_keeps_the_value(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     cx.run_until_parked();
@@ -1238,13 +1170,10 @@ fn picking_the_current_kind_or_link_keeps_the_value(cx: &mut TestAppContext) {
 }
 
 // B10: the row is the decision's 44 points, and a long sentence is cut with its whole in the tip.
-#[gpui_kit::test]
+#[gpui::test]
 fn the_row_is_forty_four_points_and_its_long_sentence_keeps_a_tooltip(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
-    cx.simulate_window_resize(
-        window,
-        gpui_kit::size(gpui_kit::px(1120.), gpui_kit::px(720.)),
-    );
+    cx.simulate_window_resize(window, gpui::size(gpui::px(1120.), gpui::px(720.)));
     cx.run_until_parked();
     let long = "Reads every message the agent has not yet learned from, finds the lessons, and says what changed";
     cx.update(|cx| Workspace::dispatch(add(&ProjectId("prj_kagan".into()), long, 60), cx))
@@ -1253,7 +1182,7 @@ fn the_row_is_forty_four_points_and_its_long_sentence_keeps_a_tooltip(cx: &mut T
     open_page(cx, None);
     let id = rows(cx)[0].id.clone();
     let row = bounds_of(cx, window, &format!("automation-{id}"));
-    assert_eq!(row.size.height, gpui_kit::px(44.), "the row is 44 points");
+    assert_eq!(row.size.height, gpui::px(44.), "the row is 44 points");
     let said = value_of(cx, window, &format!("automation-sentence-{id}")).unwrap_or_default();
     assert!(said.len() > 20, "the row still reports the whole sentence");
 }
@@ -1261,24 +1190,11 @@ fn the_row_is_forty_four_points_and_its_long_sentence_keeps_a_tooltip(cx: &mut T
 // F3: a new sentence opened before the program list loads takes the first installed program once
 // it does, instead of reading `Pick a program` on a machine that has one.
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 fn a_new_sentence_takes_the_first_installed_program_when_the_list_lands(cx: &mut TestAppContext) {
-    use std::os::unix::fs::PermissionsExt as _;
     let (_kagan, window, data) = open(cx);
     cx.run_until_parked();
-    let bin = data.path().join("programs");
-    std::fs::create_dir_all(&bin).unwrap();
-    for name in ["claude", "fixture-shell"] {
-        let path = bin.join(name);
-        std::fs::write(&path, "#!/bin/sh\nexit 0\n").unwrap();
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
-    }
-    let shell = bin.join("fixture-shell");
-    cx.update(|cx| {
-        Workspace::global(cx).update(cx, |workspace, _| {
-            workspace.use_program_environment(&bin, &shell);
-        });
-    });
+    use_fake_providers(cx, data.path(), &["claude"]);
     open_page(cx, Some(ProjectId("prj_kagan".into())));
     wait_until(cx, |cx| {
         value_of(cx, window, "automation-program").as_deref() == Some("claude")
@@ -1292,24 +1208,11 @@ fn a_new_sentence_takes_the_first_installed_program_when_the_list_lands(cx: &mut
 
 // B2: the `…` back to the installed programs is on the page's Tab path, and Enter opens it.
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 fn the_program_pick_is_a_tab_stop_that_enter_opens(cx: &mut TestAppContext) {
-    use std::os::unix::fs::PermissionsExt as _;
     let (_kagan, window, data) = open(cx);
     cx.run_until_parked();
-    let bin = data.path().join("programs");
-    std::fs::create_dir_all(&bin).unwrap();
-    for name in ["claude", "fixture-shell"] {
-        let path = bin.join(name);
-        std::fs::write(&path, "#!/bin/sh\nexit 0\n").unwrap();
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
-    }
-    let shell = bin.join("fixture-shell");
-    cx.update(|cx| {
-        Workspace::global(cx).update(cx, |workspace, _| {
-            workspace.use_program_environment(&bin, &shell);
-        });
-    });
+    use_fake_providers(cx, data.path(), &["claude"]);
     open_page(cx, Some(ProjectId("prj_kagan".into())));
     wait_until(cx, |cx| {
         value_of(cx, window, "automation-program").as_deref() == Some("claude")
@@ -1341,7 +1244,7 @@ fn the_program_pick_is_a_tab_stop_that_enter_opens(cx: &mut TestAppContext) {
 // C79: the program menu keeps Custom command… above the fold, even when the installed programs
 // alone fill it.
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 fn the_program_menu_keeps_custom_command_above_the_fold(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
     cx.run_until_parked();
@@ -1370,7 +1273,7 @@ fn the_program_menu_keeps_custom_command_above_the_fold(cx: &mut TestAppContext)
 // C79: the menu opens scrolled to its checked row, so a program in force that is not first must
 // lead too, or Custom command…, last under the old order, opens off the view.
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 fn the_program_menu_keeps_custom_command_above_the_fold_under_a_checked_program_not_first(
     cx: &mut TestAppContext,
 ) {
@@ -1407,7 +1310,7 @@ fn the_program_menu_keeps_custom_command_above_the_fold_under_a_checked_program_
 }
 
 // C80: a saved automation with no run yet still writes the next run in words under its line.
-#[gpui_kit::test]
+#[gpui::test]
 fn a_new_automation_writes_the_next_run_under_its_timeline(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     cx.update(|cx| Workspace::dispatch(add(&ProjectId("prj_kagan".into()), "First", 60), cx))
@@ -1432,7 +1335,7 @@ fn a_new_automation_writes_the_next_run_under_its_timeline(cx: &mut TestAppConte
 }
 
 // F5: the value field is the brackets' one control height.
-#[gpui_kit::test]
+#[gpui::test]
 fn the_sentence_controls_share_one_height(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     cx.run_until_parked();
@@ -1446,28 +1349,12 @@ fn the_sentence_controls_share_one_height(cx: &mut TestAppContext) {
 }
 
 // F1: a chat's options field and its link sit on the one 24-point control height.
-#[gpui_kit::test]
+#[gpui::test]
 fn the_chat_options_and_link_share_one_height(cx: &mut TestAppContext) {
-    let (_kagan, window, _data) = open(cx);
-    cx.run_until_parked();
-    let options = vec![OptionChoice {
-        id: "model".into(),
-        value: "opus".into(),
-    }];
-    cx.update(|cx| {
-        Workspace::dispatch(
-            add_chat(&ProjectId("prj_kagan".into()), "Morning", options),
-            cx,
-        )
-    })
-    .detach();
-    cx.run_until_parked();
-    let id = rows(cx)[0].id.clone();
-    open_page(cx, None);
-    click(cx, window, &format!("automation-{id}"));
+    let (window, _saved, _data) = open_chat_automation(cx);
     let options = bounds_of(cx, window, "automation-options");
     let link = bounds_of(cx, window, "automation-link");
-    let control = cx.update(|cx| gpui_kit::px(crate::theme::control_height(cx)));
+    let control = cx.update(|cx| gpui::px(crate::theme::control_height(cx)));
     assert_eq!(
         options.size.height, link.size.height,
         "the two share a height"
@@ -1480,25 +1367,9 @@ fn the_chat_options_and_link_share_one_height(cx: &mut TestAppContext) {
 }
 
 // B2: the options field says its own parse word under itself; the sentence keeps to its own.
-#[gpui_kit::test]
+#[gpui::test]
 fn the_options_field_says_its_own_word_under_itself(cx: &mut TestAppContext) {
-    let (_kagan, window, _data) = open(cx);
-    cx.run_until_parked();
-    let options = vec![OptionChoice {
-        id: "model".into(),
-        value: "opus".into(),
-    }];
-    cx.update(|cx| {
-        Workspace::dispatch(
-            add_chat(&ProjectId("prj_kagan".into()), "Morning", options),
-            cx,
-        )
-    })
-    .detach();
-    cx.run_until_parked();
-    let id = rows(cx)[0].id.clone();
-    open_page(cx, None);
-    click(cx, window, &format!("automation-{id}"));
+    let (window, _saved, _data) = open_chat_automation(cx);
     replace_into(cx, window, "automation-options", "not-a-pair");
     cx.run_until_parked();
     let note = value_of(cx, window, "automation-options-field-note").unwrap_or_default();
@@ -1515,13 +1386,10 @@ fn the_options_field_says_its_own_word_under_itself(cx: &mut TestAppContext) {
 }
 
 // F6: a long sentence takes one line and keeps the whole of itself as its value and tooltip.
-#[gpui_kit::test]
+#[gpui::test]
 fn a_long_sentence_keeps_one_line_and_the_whole_sentence(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
-    cx.simulate_window_resize(
-        window,
-        gpui_kit::size(gpui_kit::px(1120.), gpui_kit::px(720.)),
-    );
+    cx.simulate_window_resize(window, gpui::size(gpui::px(1120.), gpui::px(720.)));
     cx.run_until_parked();
     let mut op = add(&ProjectId("prj_kagan".into()), "Long", 60);
     if let Op::Automation(AutomationOp::Add { program, .. }) = &mut op {
@@ -1538,14 +1406,14 @@ fn a_long_sentence_keeps_one_line_and_the_whole_sentence(cx: &mut TestAppContext
     );
     let line = bounds_of(cx, window, &format!("automation-sentence-{id}"));
     assert!(
-        line.size.height <= gpui_kit::px(18.),
+        line.size.height <= gpui::px(18.),
         "the sentence takes one line: {line:?}"
     );
 }
 
 // C21: the page's Close and its own action sit on the title's line, not on the title and subtitle
 // together, as every page built from PageHeader does.
-#[gpui_kit::test]
+#[gpui::test]
 fn the_header_action_and_close_sit_on_the_title_line(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     cx.run_until_parked();
@@ -1564,7 +1432,7 @@ fn the_header_action_and_close_sit_on_the_title_line(cx: &mut TestAppContext) {
 
 // C31: the empty page keeps Tab too: Close, the header's action and the empty state's own action
 // ring, and nothing behind the page takes the keyboard.
-#[gpui_kit::test]
+#[gpui::test]
 fn tab_on_an_empty_page_reaches_its_action_and_close(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     cx.run_until_parked();
@@ -1598,15 +1466,9 @@ fn tab_on_an_empty_page_reaches_its_action_and_close(cx: &mut TestAppContext) {
 // C31: Tab rings inside the page and wraps through Close; the list behind it never takes the
 // keyboard, so Enter can never switch a thread under the page. The header's action is a stop, so
 // a control the page draws is never skipped.
-#[gpui_kit::test]
+#[gpui::test]
 fn tab_wraps_inside_the_page_and_reaches_close(cx: &mut TestAppContext) {
-    let (_kagan, window, _data) = open(cx);
-    cx.run_until_parked();
-    cx.update(|cx| Workspace::dispatch(add(&ProjectId("prj_kagan".into()), "Morning", 60), cx))
-        .detach();
-    cx.run_until_parked();
-    open_page(cx, None);
-    let id = rows(cx)[0].id.clone();
+    let (window, _data, id) = open_morning_page(cx);
     let stops = [
         "automations-close".to_owned(),
         "automation-new".to_owned(),
@@ -1647,15 +1509,9 @@ fn tab_wraps_inside_the_page_and_reaches_close(cx: &mut TestAppContext) {
 
 // C31: one automation's page draws its switch and menu on the title line, so its ring holds them
 // too; a control the page draws is never skipped by Tab.
-#[gpui_kit::test]
+#[gpui::test]
 fn tab_on_an_open_automation_reaches_its_switch_and_menu(cx: &mut TestAppContext) {
-    let (_kagan, window, _data) = open(cx);
-    cx.run_until_parked();
-    cx.update(|cx| Workspace::dispatch(add(&ProjectId("prj_kagan".into()), "Morning", 60), cx))
-        .detach();
-    cx.run_until_parked();
-    open_page(cx, None);
-    let id = rows(cx)[0].id.clone();
+    let (window, _data, id) = open_morning_page(cx);
     click(cx, window, &format!("automation-{id}"));
     let stops = [
         format!("automation-menu-{id}"),
@@ -1686,15 +1542,9 @@ fn tab_on_an_open_automation_reaches_its_switch_and_menu(cx: &mut TestAppContext
 
 // The person's rule: focus is visible. The switch is a stop of the page's ring, so the frame that
 // holds the keyboard draws the ring, the way the row's `…` beside it does.
-#[gpui_kit::test]
+#[gpui::test]
 fn a_focused_switch_draws_the_ring(cx: &mut TestAppContext) {
-    let (_kagan, window, _data) = open(cx);
-    cx.run_until_parked();
-    cx.update(|cx| Workspace::dispatch(add(&ProjectId("prj_kagan".into()), "Morning", 60), cx))
-        .detach();
-    cx.run_until_parked();
-    open_page(cx, None);
-    let id = rows(cx)[0].id.clone();
+    let (window, _data, id) = open_morning_page(cx);
     let switch = format!("automation-pause-{id}");
     let ring = cx.update(|cx| cx.theme().ring);
     redraw(cx, window);
@@ -1721,13 +1571,10 @@ fn a_focused_switch_draws_the_ring(cx: &mut TestAppContext) {
 
 // C31: one Shift+Tab from Close lands on the last row's `…` below the fold, and the page scrolls
 // the control the keyboard reached fully into view.
-#[gpui_kit::test]
+#[gpui::test]
 fn shift_tab_from_close_brings_the_last_row_into_view(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
-    cx.simulate_window_resize(
-        window,
-        gpui_kit::size(gpui_kit::px(1120.), gpui_kit::px(720.)),
-    );
+    cx.simulate_window_resize(window, gpui::size(gpui::px(1120.), gpui::px(720.)));
     cx.run_until_parked();
     for index in 0..12 {
         cx.update(|cx| {
@@ -1759,21 +1606,12 @@ fn shift_tab_from_close_brings_the_last_row_into_view(cx: &mut TestAppContext) {
 }
 
 // A: the form is one 640-point column, centred in the page at every width.
-#[gpui_kit::test]
+#[gpui::test]
 fn the_form_is_a_640_point_column_centred_at_every_width(cx: &mut TestAppContext) {
-    let (_kagan, window, _data) = open(cx);
-    cx.run_until_parked();
-    cx.update(|cx| Workspace::dispatch(add(&ProjectId("prj_kagan".into()), "Morning", 60), cx))
-        .detach();
-    cx.run_until_parked();
-    open_page(cx, None);
-    let id = rows(cx)[0].id.clone();
+    let (window, _data, id) = open_morning_page(cx);
     click(cx, window, &format!("automation-{id}"));
     for (width, height) in [(1120., 720.), (1440., 900.), (2560., 1440.)] {
-        cx.simulate_window_resize(
-            window,
-            gpui_kit::size(gpui_kit::px(width), gpui_kit::px(height)),
-        );
+        cx.simulate_window_resize(window, gpui::size(gpui::px(width), gpui::px(height)));
         cx.run_until_parked();
         redraw(cx, window);
         let column = bounds_of(cx, window, "automation-page");
@@ -1794,7 +1632,7 @@ fn the_form_is_a_640_point_column_centred_at_every_width(cx: &mut TestAppContext
 
 // The form's keyboard ring, from its name to its commit: When, Agent, Folder, Options, Prompt,
 // then Cancel and Save. Each stop is a control's own tab stop, so the list names what it may be.
-#[gpui_kit::test]
+#[gpui::test]
 fn the_form_ring_walks_when_agent_folder_options_prompt_then_the_foot(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     cx.run_until_parked();
@@ -1854,21 +1692,11 @@ fn the_form_ring_walks_when_agent_folder_options_prompt_then_the_foot(cx: &mut T
 
 // The time takes no free text: a day is an hour menu and a minute menu, and an interval is a
 // menu of spans. Only a cron expression keeps a text field, because an expression is text.
-#[gpui_kit::test]
+#[gpui::test]
 fn the_time_is_picked_from_menus_and_takes_no_free_text(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     cx.run_until_parked();
-    cx.update(|cx| {
-        Workspace::dispatch(
-            Op::Project(ProjectOp::SetProgram {
-                id: ProjectId("prj_kagan".into()),
-                program: Some(program().into()),
-            }),
-            cx,
-        )
-    })
-    .detach();
-    cx.run_until_parked();
+    set_program(cx);
     open_page(cx, None);
     click(cx, window, "automation-new");
     assert!(
@@ -1895,13 +1723,11 @@ fn the_time_is_picked_from_menus_and_takes_no_free_text(cx: &mut TestAppContext)
 }
 
 // The list's controls are drawn at rest: a row's switch and its menu show without a hover.
-#[gpui_kit::test]
+#[gpui::test]
 fn a_rows_switch_and_menu_are_drawn_at_rest(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     cx.run_until_parked();
-    cx.update(|cx| Workspace::dispatch(add(&ProjectId("prj_kagan".into()), "Morning", 60), cx))
-        .detach();
-    cx.run_until_parked();
+    add_morning(cx);
     open_page(cx, None);
     redraw(cx, window);
     let id = rows(cx)[0].id.clone();
@@ -1918,7 +1744,7 @@ fn a_rows_switch_and_menu_are_drawn_at_rest(cx: &mut TestAppContext) {
 }
 
 // The cron reader says a clock every day or every weekday, and keeps any other cron as written.
-#[gpui_kit::test]
+#[gpui::test]
 fn the_cron_reader_says_weekday_clocks_and_keeps_other_cron_as_written(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     cx.run_until_parked();
@@ -1960,13 +1786,10 @@ fn the_cron_reader_says_weekday_clocks_and_keeps_other_cron_as_written(cx: &mut 
 }
 
 // The empty page's one message sits in the centre of the page, not on its left edge.
-#[gpui_kit::test]
+#[gpui::test]
 fn the_empty_page_is_centred_at_a_wide_window(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
-    cx.simulate_window_resize(
-        window,
-        gpui_kit::size(gpui_kit::px(1440.), gpui_kit::px(900.)),
-    );
+    cx.simulate_window_resize(window, gpui::size(gpui::px(1440.), gpui::px(900.)));
     cx.run_until_parked();
     open_page(cx, None);
     redraw(cx, window);
@@ -1982,21 +1805,11 @@ fn the_empty_page_is_centred_at_a_wide_window(cx: &mut TestAppContext) {
 
 // The foot's actions stay at the column's right edge whether or not a word is missing, so Create
 // does not jump to the left once the sentence is complete.
-#[gpui_kit::test]
+#[gpui::test]
 fn create_stays_at_the_column_edge_once_the_sentence_is_complete(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     cx.run_until_parked();
-    cx.update(|cx| {
-        Workspace::dispatch(
-            Op::Project(ProjectOp::SetProgram {
-                id: ProjectId("prj_kagan".into()),
-                program: Some(program().into()),
-            }),
-            cx,
-        )
-    })
-    .detach();
-    cx.run_until_parked();
+    set_program(cx);
     open_page(cx, Some(ProjectId("prj_kagan".into())));
     type_into(cx, window, "automation-name", "Morning");
     type_into(cx, window, "automation-text", "ping");
@@ -2013,21 +1826,11 @@ fn create_stays_at_the_column_edge_once_the_sentence_is_complete(cx: &mut TestAp
 
 // An hour picked alone leaves the minute unpicked and Create away until the minute is picked too,
 // so the default minute is never shown as a value the person chose.
-#[gpui_kit::test]
+#[gpui::test]
 fn picking_only_the_hour_leaves_the_minute_unpicked(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     cx.run_until_parked();
-    cx.update(|cx| {
-        Workspace::dispatch(
-            Op::Project(ProjectOp::SetProgram {
-                id: ProjectId("prj_kagan".into()),
-                program: Some(program().into()),
-            }),
-            cx,
-        )
-    })
-    .detach();
-    cx.run_until_parked();
+    set_program(cx);
     open_page(cx, Some(ProjectId("prj_kagan".into())));
     type_into(cx, window, "automation-name", "Morning");
     type_into(cx, window, "automation-text", "ping");
@@ -2060,35 +1863,19 @@ fn picking_only_the_hour_leaves_the_minute_unpicked(cx: &mut TestAppContext) {
 }
 
 // The clock's two triggers name themselves in plain words, not by their element ids.
-#[gpui_kit::test]
+#[gpui::test]
 fn the_hour_and_minute_triggers_read_as_hour_and_minute(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     cx.run_until_parked();
-    cx.update(|cx| {
-        Workspace::dispatch(
-            Op::Project(ProjectOp::SetProgram {
-                id: ProjectId("prj_kagan".into()),
-                program: Some(program().into()),
-            }),
-            cx,
-        )
-    })
-    .detach();
-    cx.run_until_parked();
+    set_program(cx);
     open_page(cx, Some(ProjectId("prj_kagan".into())));
     assert_eq!(label(cx, window, "automation-hour"), "Hour");
     assert_eq!(label(cx, window, "automation-minute"), "Minute");
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn delete_cancel_keeps_automation_without_questions_drawer(cx: &mut TestAppContext) {
-    let (_kagan, window, _data) = open(cx);
-    cx.run_until_parked();
-    cx.update(|cx| Workspace::dispatch(add(&ProjectId("prj_kagan".into()), "Nightly", 60), cx))
-        .detach();
-    cx.run_until_parked();
-    open_page(cx, None);
-    let id = rows(cx)[0].id.clone();
+    let (window, _data, id) = open_nightly_page(cx);
 
     click(cx, window, &format!("automation-menu-{id}"));
     click(cx, window, "automation-delete");
@@ -2104,15 +1891,9 @@ fn delete_cancel_keeps_automation_without_questions_drawer(cx: &mut TestAppConte
     assert!(!shows(cx, window, "right-overlay-panel"));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn delete_confirm_removes_automation_without_questions_drawer(cx: &mut TestAppContext) {
-    let (_kagan, window, _data) = open(cx);
-    cx.run_until_parked();
-    cx.update(|cx| Workspace::dispatch(add(&ProjectId("prj_kagan".into()), "Nightly", 60), cx))
-        .detach();
-    cx.run_until_parked();
-    open_page(cx, None);
-    let id = rows(cx)[0].id.clone();
+    let (window, _data, id) = open_nightly_page(cx);
 
     click(cx, window, &format!("automation-menu-{id}"));
     click(cx, window, "automation-delete");

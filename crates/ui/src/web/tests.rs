@@ -1,9 +1,129 @@
-use super::{allows_navigation, csp, mime, page_event, page_url, refresh, serve, stylesheet};
+use super::{
+    BRIDGE, MARKS, PageMessage, REFUSED_HOST, REFUSED_SCHEME, allowed, allows_navigation, csp,
+    decode_page_message, mime, page_event, page_reply, page_url, panel_allows, panel_target,
+    percent_decode, percent_encode_non_alphanumeric, refresh, serve, stylesheet,
+};
 use crate::theme::Families;
 #[cfg(target_os = "macos")]
 use crate::web_page::durable_store;
+use kg_plugins::{ViewGrant, ViewScheme};
 
 const PLUGIN: &str = "dev.kagan.page";
+
+fn granted(scheme: ViewScheme, host: &str, port: u16) -> ViewGrant {
+    ViewGrant {
+        scheme,
+        host: host.to_owned(),
+        port,
+    }
+}
+
+#[test]
+fn a_web_view_only_opens_an_allowed_host() {
+    let remote = [granted(ViewScheme::Https, "example.com", 443)];
+    let loopback = [granted(ViewScheme::Http, "127.0.0.1", 8080)];
+    let open = |url| allowed(url, &remote);
+    assert!(allowed("http://127.0.0.1:1/a", &[]).is_err());
+    assert!(allowed("https://localhost/a", &[]).is_err());
+    assert!(allowed("http://127.0.0.1:8080/a", &loopback).is_ok());
+    assert!(allowed("http://127.0.0.1:8081/a", &loopback).is_err());
+    assert!(allowed("https://127.0.0.1:8080/a", &loopback).is_err());
+    assert!(open("https://example.com/a").is_ok());
+    assert!(open("https://EXAMPLE.com/a").is_ok());
+    assert!(open("https://example.com:443/a").is_ok());
+    assert!(
+        allowed(
+            "http://127.0.0.1/a",
+            &[granted(ViewScheme::Http, "127.0.0.1", 80)]
+        )
+        .is_ok()
+    );
+    assert!(open("http://example.com/a").is_err());
+    assert!(open("https://example.com:8443/a").is_err());
+    assert_eq!(
+        allowed("https://example.com/", &[]).unwrap_err(),
+        REFUSED_HOST
+    );
+    assert_eq!(open("file:///etc/passwd").unwrap_err(), REFUSED_SCHEME);
+    assert_eq!(
+        open("http://127.0.0.1.example.com/").unwrap_err(),
+        REFUSED_HOST
+    );
+    assert!(open("javascript:alert(1)").is_err());
+    assert!(open("about:blank").is_err());
+    assert!(open("http:///missing").is_err());
+}
+
+#[test]
+fn a_panel_loads_an_allowed_loopback_address() {
+    let grants = [granted(ViewScheme::Http, "127.0.0.1", 8080)];
+    let target = panel_target(
+        PLUGIN,
+        "ui/index.html",
+        &grants,
+        Some("http://127.0.0.1:8080/app"),
+    )
+    .unwrap();
+    assert_eq!(target, "http://127.0.0.1:8080/app");
+}
+
+#[test]
+fn a_panel_loads_an_allowed_fetch_host() {
+    let grants = [granted(ViewScheme::Https, "files.example", 443)];
+    let target = panel_target(
+        PLUGIN,
+        "ui/index.html",
+        &grants,
+        Some("https://files.example/draw"),
+    )
+    .unwrap();
+    assert_eq!(target, "https://files.example/draw");
+}
+
+#[test]
+fn a_panel_refuses_another_host() {
+    let grants = [granted(ViewScheme::Https, "files.example", 443)];
+    assert_eq!(
+        panel_target(
+            PLUGIN,
+            "ui/index.html",
+            &grants,
+            Some("https://example.com/"),
+        )
+        .unwrap_err(),
+        REFUSED_HOST
+    );
+    assert_eq!(
+        panel_target(PLUGIN, "ui/index.html", &grants, Some("file:///etc/passwd")).unwrap_err(),
+        REFUSED_SCHEME
+    );
+}
+
+#[test]
+fn a_panel_refuses_navigation_away() {
+    let grants = [granted(ViewScheme::Https, "files.example", 443)];
+    assert!(panel_allows(PLUGIN, &grants, "https://files.example/next"));
+    assert!(panel_allows(
+        PLUGIN,
+        &grants,
+        "kagan-plugin://dev.kagan.page/ui/index.html"
+    ));
+    assert!(!panel_allows(PLUGIN, &grants, "https://example.com/"));
+    assert!(!panel_allows(
+        PLUGIN,
+        &grants,
+        "https://files.example.evil.com/"
+    ));
+}
+
+#[test]
+fn a_panel_returns_to_its_html_on_null() {
+    let grants = [granted(ViewScheme::Https, "files.example", 443)];
+    assert_eq!(
+        panel_target(PLUGIN, "ui/index.html", &grants, None).unwrap(),
+        page_url(PLUGIN, "ui/index.html").unwrap()
+    );
+}
 
 #[test]
 fn the_stylesheet_and_the_refresh_script_share_every_token() {
@@ -340,12 +460,263 @@ fn a_symlink_out_is_not_served() {
     assert!(!String::from_utf8_lossy(&served.body).contains("secret-outside"));
 }
 
+const BRIDGE_HARNESS: &str = r#"
+var __sent = [];
+var __listeners = {};
+var __timers = [];
+var window = globalThis;
+window.ipc = { postMessage: function(s) { __sent.push(s); } };
+window.location = { href: "kagan-plugin://dev.kagan.page/ui/index.html" };
+window.addEventListener = function(type, fn) {
+  (__listeners[type] = __listeners[type] || []).push(fn);
+};
+function setTimeout(fn) { __timers.push(fn); return __timers.length; }
+window.setTimeout = setTimeout;
+var document = {
+  getElementById: function() { return null; },
+  createElement: function() { return {}; },
+  head: { insertBefore: function() {} },
+  documentElement: {}
+};
+window.document = document;
+function TextEncoder() {}
+TextEncoder.prototype.encode = function(s) { return { length: s.length }; };
+window.TextEncoder = TextEncoder;
+function URL(path, base) {
+  this.href = String(base).replace(/[^/]*$/, "") + String(path).replace(/^\//, "");
+}
+window.URL = URL;
+"#;
+
+fn run_js(source: &str) -> String {
+    let runtime = rquickjs::Runtime::new().expect("a JS runtime");
+    let context = rquickjs::Context::full(&runtime).expect("a JS context");
+    context
+        .with(|ctx| ctx.eval::<String, _>(source))
+        .expect("the script ran")
+}
+
+fn run_bridge(body: &str) -> String {
+    let source = format!("{BRIDGE_HARNESS}\n{BRIDGE}\n(function(){{{body}}})()");
+    run_js(&source)
+}
+
 #[test]
-fn a_page_event_is_json() {
-    let script = page_event(r#"{"from":"plugin"}"#).unwrap();
-    assert!(script.contains("JSON.parse"));
-    assert!(script.contains(r#"{\"from\":\"plugin\"}"#));
-    assert!(page_event("\u{2028}").is_some());
+fn a_page_event_round_trips_its_json_value() {
+    for payload in [
+        r#"{"from":"plugin"}"#,
+        r#""line\u2028break""#,
+        r#""quote \"slash \\""#,
+    ] {
+        let script = page_event(payload).unwrap();
+        let source = format!(
+            "var __detail; var window={{dispatchEvent:function(e){{__detail=e.detail;}}}}; function CustomEvent(type, init){{this.type=type;this.detail=init.detail;}} {script}; JSON.stringify(__detail)"
+        );
+        let expected: serde_json::Value = serde_json::from_str(payload).unwrap();
+        let got: serde_json::Value = serde_json::from_str(&run_js(&source)).unwrap();
+        assert_eq!(got, expected);
+    }
+}
+
+#[test]
+fn the_bridge_posts_and_checks_its_limits() {
+    let ok = run_bridge(
+        r#"
+        kagan.post({ a: 1 });
+        if (__sent.length !== 1) throw new Error("post was not sent");
+        if (__sent[0] !== '["post",{"a":1}]') throw new Error("post shape: " + __sent[0]);
+        var circular = {}; circular.self = circular;
+        var nonJson = null;
+        try { kagan.post(circular); } catch (e) { nonJson = e; }
+        if (!(nonJson instanceof TypeError)) throw new Error("non-JSON post did not throw TypeError");
+        var over = null;
+        try { kagan.post("x".repeat(1048577)); } catch (e) { over = e; }
+        if (!(over instanceof TypeError)) throw new Error("over-cap post did not throw TypeError");
+        var request = null;
+        try { kagan.request("x".repeat(1048577)); } catch (e) { request = e; }
+        if (request) throw new Error("request threw synchronously instead of rejecting");
+        return "ok";
+        "#,
+    );
+    assert_eq!(ok, "ok");
+}
+
+#[test]
+fn the_escape_listener_waits_for_the_key_dispatch_and_respects_prevented() {
+    let ok = run_bridge(
+        r#"
+        var listener = __listeners.keydown && __listeners.keydown[0];
+        if (!listener) throw new Error("no keydown listener");
+        listener({ key: "Escape", defaultPrevented: false });
+        if (__sent.length !== 0) throw new Error("escape posted before the key dispatch finished");
+        if (__timers.length !== 1) throw new Error("escape did not defer");
+        __timers.shift()();
+        if (__sent.pop() !== '["escape"]') throw new Error("escape was not posted");
+        listener({ key: "Escape", defaultPrevented: true });
+        __timers.shift()();
+        if (__sent.length !== 0) throw new Error("a prevented Escape was posted");
+        listener({ key: "a", defaultPrevented: false });
+        if (__timers.length !== 0) throw new Error("another key deferred an escape");
+        return "ok";
+        "#,
+    );
+    assert_eq!(ok, "ok");
+}
+
+#[test]
+fn the_tab_listener_hands_off_at_the_page_edge() {
+    let ok = run_bridge(
+        r#"
+        function item(disabled) {
+          return {
+            disabled: !!disabled,
+            type: "text",
+            getAttribute: function() { return null; }
+          };
+        }
+        var items = [];
+        document.querySelectorAll = function() { return items; };
+        window.getComputedStyle = function() {
+          return { visibility: "visible", display: "block" };
+        };
+        var tab = __listeners.keydown && __listeners.keydown[__listeners.keydown.length - 1];
+        if (!tab) throw new Error("no keydown listener");
+        function press(shift, prevented) {
+          var event = {
+            key: "Tab",
+            shiftKey: shift,
+            altKey: false,
+            ctrlKey: false,
+            metaKey: false,
+            defaultPrevented: !!prevented,
+            prevented: false,
+            preventDefault: function() { this.prevented = true; }
+          };
+          tab(event);
+          return event;
+        }
+        var event = press(false, false);
+        if (!event.prevented || __sent.pop() !== '["tab","next"]')
+          throw new Error("Tab did not leave a page with no controls");
+        event = press(true, false);
+        if (!event.prevented || __sent.pop() !== '["tab","prev"]')
+          throw new Error("Shift+Tab did not leave a page with no controls");
+        var one = item(false), two = item(false);
+        items = [one, two];
+        document.activeElement = one;
+        event = press(false, false);
+        if (event.prevented || __sent.length !== 0)
+          throw new Error("Tab left the page before the last control");
+        event = press(true, false);
+        if (!event.prevented || __sent.pop() !== '["tab","prev"]')
+          throw new Error("Shift+Tab did not leave the page at the first control");
+        document.activeElement = two;
+        event = press(false, false);
+        if (!event.prevented || __sent.pop() !== '["tab","next"]')
+          throw new Error("Tab did not leave the page at the last control");
+        event = press(true, false);
+        if (event.prevented || __sent.length !== 0)
+          throw new Error("Shift+Tab left the page before the first control");
+        document.activeElement = one;
+        event = press(true, true);
+        if (event.prevented || __sent.length !== 0)
+          throw new Error("a prevented Tab was handed off");
+        return "ok";
+        "#,
+    );
+    assert_eq!(ok, "ok");
+}
+
+#[test]
+fn a_page_message_decodes_escape() {
+    assert!(matches!(
+        decode_page_message(r#"["escape"]"#),
+        Some(PageMessage::Escape)
+    ));
+    assert!(decode_page_message(r#"["escape",1]"#).is_none());
+}
+
+#[test]
+fn a_page_message_decodes_tab_edges() {
+    assert!(matches!(
+        decode_page_message(r#"["tab","next"]"#),
+        Some(PageMessage::TabNext)
+    ));
+    assert!(matches!(
+        decode_page_message(r#"["tab","prev"]"#),
+        Some(PageMessage::TabPrev)
+    ));
+    assert!(decode_page_message(r#"["tab","sideways"]"#).is_none());
+    assert!(decode_page_message(r#"["tab",1]"#).is_none());
+}
+
+#[test]
+fn a_page_message_decodes_post_and_request() {
+    let Some(PageMessage::Post(post)) = decode_page_message(r#"["post",{"from":"page"}]"#) else {
+        panic!("a post decodes");
+    };
+    assert_eq!(post, r#"{"from":"page"}"#);
+    let Some(PageMessage::Request { id, message }) =
+        decode_page_message(r#"["request","7",{"ask":true}]"#)
+    else {
+        panic!("a request decodes");
+    };
+    assert_eq!(id, "7");
+    assert_eq!(message, r#"{"ask":true}"#);
+    assert!(decode_page_message(r#"{"from":"page"}"#).is_none());
+    assert!(decode_page_message(r#"["request","",{"ask":true}]"#).is_none());
+    assert!(decode_page_message(r#"["request","7"]"#).is_none());
+    assert!(decode_page_message(r#"["other",1]"#).is_none());
+}
+
+#[test]
+fn a_page_reply_is_json_in_a_script() {
+    let ok = page_reply("7", &Ok(serde_json::json!({"ok": true}))).unwrap();
+    assert!(ok.starts_with("window.__kagan_reply(JSON.parse("));
+    assert!(ok.contains("true,JSON.parse("));
+    assert!(ok.contains(r#"{\"ok\":true}"#));
+    let failed = page_reply("\");alert(1)//", &Err("failed\nline".into())).unwrap();
+    assert!(failed.contains("false,JSON.parse("));
+    assert!(failed.contains(r#"\");"#));
+    assert!(!failed.contains('\n'));
+    assert!(page_reply("7", &Ok(serde_json::Value::String("\u{2028}".into()))).is_some());
+}
+
+#[test]
+fn the_bundled_marks_are_served() {
+    let root = tempfile::tempdir().unwrap();
+    for (name, bytes) in MARKS {
+        let served = serve(
+            root.path(),
+            PLUGIN,
+            "GET",
+            &format!("kagan-plugin://{PLUGIN}/__kagan/marks/{name}"),
+            &[],
+            "",
+        );
+        assert_eq!(served.status, 200, "{name}");
+        assert_eq!(served.mime, "image/svg+xml");
+        assert_eq!(served.body, *bytes, "{name}");
+        assert!(served.csp.contains("img-src 'self' data:"));
+    }
+    let missing = serve(
+        root.path(),
+        PLUGIN,
+        "GET",
+        &format!("kagan-plugin://{PLUGIN}/__kagan/marks/missing.svg"),
+        &[],
+        "",
+    );
+    assert_eq!(missing.status, 404);
+    let traversal = serve(
+        root.path(),
+        PLUGIN,
+        "GET",
+        &format!("kagan-plugin://{PLUGIN}/__kagan/marks/../theme.css"),
+        &[],
+        "",
+    );
+    assert_eq!(traversal.status, 403);
 }
 
 #[test]
@@ -375,7 +746,7 @@ fn page_paths_round_trip_through_the_url() {
 
     let traversal = format!(
         "kagan-plugin://{PLUGIN}/{}",
-        percent_encoding::utf8_percent_encode("../secret.html", percent_encoding::NON_ALPHANUMERIC)
+        percent_encode_non_alphanumeric("../secret.html")
     );
     assert_eq!(
         serve(root.path(), PLUGIN, "GET", &traversal, &[], "").status,
@@ -474,26 +845,6 @@ fn every_theme_token_reaches_the_page() {
 }
 
 #[test]
-fn the_page_gets_the_base_layer() {
-    let css = stylesheet(&[], "light");
-    for rule in [
-        "body{",
-        "font-family:var(--font-ui)",
-        "font-size:var(--text-body)",
-        ":focus-visible{outline:2px solid var(--focus)",
-        ".kagan-button{",
-        ".kagan-button.primary{",
-        ".kagan-card{",
-        ".kagan-row{display:flex;align-items:center;gap:var(--space-sm);min-height:var(--row);padding:var(--space-xs) 0;",
-        ".kagan-field{",
-        ".kagan-chip{",
-        ".kagan-empty{",
-    ] {
-        assert!(css.contains(rule), "{rule} missing from {css}");
-    }
-}
-
-#[test]
 fn the_example_panel_uses_the_theme() {
     let css = include_str!("../../../../examples/plugins/web-panel/ui/app.css");
     assert!(!css.contains("px"), "app.css keeps a px literal: {css}");
@@ -564,4 +915,17 @@ fn a_long_chip_stays_inside_the_row() {
     ] {
         assert!(chip.contains(want), ".kagan-chip lacks {want}: {chip}");
     }
+}
+
+#[test]
+fn percent_encoding_round_trips_and_refuses_bad_input() {
+    assert_eq!(
+        percent_encode_non_alphanumeric("../a b?c/é"),
+        "%2E%2E%2Fa%20b%3Fc%2F%C3%A9"
+    );
+    assert_eq!(percent_decode("%2e%2E%2fa%20b"), Some("../a b".into()));
+    assert_eq!(percent_decode("plain"), Some("plain".into()));
+    assert_eq!(percent_decode("%zz"), None);
+    assert_eq!(percent_decode("%2"), None);
+    assert_eq!(percent_decode("%ff"), None);
 }

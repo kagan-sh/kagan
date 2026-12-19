@@ -1,19 +1,38 @@
 use std::{io, ptr};
 
-use interprocess::os::windows::security_descriptor::SecurityDescriptor;
-use widestring::{U16CStr, U16CString};
 use windows_sys::Win32::{
     Foundation::{CloseHandle, HANDLE, HANDLE_FLAG_INHERIT, LocalFree, SetHandleInformation},
     Security::{
-        Authorization::ConvertSidToStringSidW, GetTokenInformation, TOKEN_QUERY, TOKEN_USER,
-        TokenUser,
+        Authorization::{
+            ConvertSidToStringSidW, ConvertStringSecurityDescriptorToSecurityDescriptorW,
+            SDDL_REVISION_1,
+        },
+        GetTokenInformation, PSECURITY_DESCRIPTOR, TOKEN_QUERY, TOKEN_USER, TokenUser,
     },
     System::Threading::{GetCurrentProcess, OpenProcessToken},
 };
 
+#[derive(Debug)]
+pub(crate) struct SecurityDescriptor(PSECURITY_DESCRIPTOR);
+
+// SAFETY: the descriptor is an immutable allocation from Win32, freed only on drop.
+unsafe impl Send for SecurityDescriptor {}
+
+impl SecurityDescriptor {
+    pub(crate) fn as_ptr(&self) -> PSECURITY_DESCRIPTOR {
+        self.0
+    }
+}
+
+impl Drop for SecurityDescriptor {
+    fn drop(&mut self) {
+        // SAFETY: `self.0` came from ConvertStringSecurityDescriptorToSecurityDescriptorW and is freed once here.
+        unsafe { LocalFree(self.0) };
+    }
+}
+
 /// Clears the inherit flag on this process's std handles, so a child started next does not hold
-/// the caller's pipes open. Rust's `Command` always passes handles on, so the child would
-/// otherwise keep a caller's stdout pipe open until the child exits.
+/// the caller's pipes open even when Rust's `Command` passes handles on.
 pub(crate) fn stop_inheriting_std_handles() {
     use std::os::windows::io::AsRawHandle;
 
@@ -23,43 +42,80 @@ pub(crate) fn stop_inheriting_std_handles() {
         io::stderr().as_raw_handle(),
     ];
     for handle in handles {
-        // SAFETY: a std handle is owned by the process; clearing its inherit flag changes nothing
-        // else. A handle that is not there (no console) makes the call fail, and that is fine.
+        // SAFETY: a std handle belongs to the process; clearing its inherit flag changes nothing else.
         unsafe { SetHandleInformation(handle, HANDLE_FLAG_INHERIT, 0) };
     }
 }
 
 pub(crate) fn current_user_only() -> io::Result<SecurityDescriptor> {
-    let sddl = U16CString::from_str(format!("D:P(A;;GA;;;{})", current_user_sid()?))
-        .map_err(io::Error::other)?;
-    SecurityDescriptor::deserialize(&sddl)
+    let sddl: Vec<u16> = format!("D:P(A;;GA;;;{})", current_user_sid()?)
+        .encode_utf16()
+        .chain([0])
+        .collect();
+    let mut sd: PSECURITY_DESCRIPTOR = ptr::null_mut();
+    // SAFETY: sddl is NUL-terminated; sd is written on success.
+    if unsafe {
+        ConvertStringSecurityDescriptorToSecurityDescriptorW(
+            sddl.as_ptr(),
+            SDDL_REVISION_1,
+            &raw mut sd,
+            ptr::null_mut(),
+        )
+    } == 0
+    {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(SecurityDescriptor(sd))
 }
 
-fn current_user_sid() -> io::Result<String> {
+pub(crate) fn current_user_sid() -> io::Result<String> {
     let mut token: HANDLE = ptr::null_mut();
     // SAFETY: the pseudo handle from GetCurrentProcess needs no closing; `token` is written on success.
     if unsafe { OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &raw mut token) } == 0 {
         return Err(io::Error::last_os_error());
     }
+    token_sid(token)
+}
+
+pub(crate) fn process_user_sid(process: HANDLE) -> io::Result<String> {
+    let mut token: HANDLE = ptr::null_mut();
+    // SAFETY: `process` is an open handle; `token` is written on success.
+    if unsafe { OpenProcessToken(process, TOKEN_QUERY, &raw mut token) } == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    token_sid(token)
+}
+
+fn token_sid(token: HANDLE) -> io::Result<String> {
+    let sid = token_user_sid(token);
+    // SAFETY: `token` is an open handle owned here.
+    unsafe { CloseHandle(token) };
+    sid
+}
+
+fn token_user_sid(token: HANDLE) -> io::Result<String> {
     let mut len = 0u32;
-    // SAFETY: a null buffer of length 0 only asks for the needed length.
-    unsafe { GetTokenInformation(token, TokenUser, ptr::null_mut(), 0, &raw mut len) };
-    // u64 cells keep the buffer aligned for TOKEN_USER.
-    let mut buffer = vec![0u64; (len as usize).div_ceil(8)];
-    // SAFETY: `buffer` holds at least `len` bytes.
-    let filled = unsafe {
-        GetTokenInformation(
+    // SAFETY: a null buffer only asks the needed length; then `buffer` holds at least `len` bytes.
+    let (filled, buffer) = unsafe {
+        GetTokenInformation(token, TokenUser, ptr::null_mut(), 0, &raw mut len);
+        let mut buffer = vec![0u64; (len as usize).div_ceil(8)];
+        let filled = GetTokenInformation(
             token,
             TokenUser,
             buffer.as_mut_ptr().cast(),
             len,
             &raw mut len,
-        )
+        );
+        (filled, buffer)
     };
-    // SAFETY: `token` is an open handle owned here.
-    unsafe { CloseHandle(token) };
     if filled == 0 {
         return Err(io::Error::last_os_error());
+    }
+    if (len as usize) < std::mem::size_of::<TOKEN_USER>() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "token user buffer is smaller than TOKEN_USER",
+        ));
     }
     // SAFETY: GetTokenInformation filled `buffer` with a TOKEN_USER whose SID lives in `buffer`.
     let sid = unsafe { (*buffer.as_ptr().cast::<TOKEN_USER>()).User.Sid };
@@ -70,7 +126,11 @@ fn current_user_sid() -> io::Result<String> {
     }
     // SAFETY: `text` is a NUL-terminated string from ConvertSidToStringSidW, freed with LocalFree.
     let sid = unsafe {
-        let sid = U16CStr::from_ptr_str(text).to_string_lossy();
+        let mut len = 0;
+        while *text.add(len) != 0 {
+            len += 1;
+        }
+        let sid = String::from_utf16_lossy(std::slice::from_raw_parts(text, len));
         LocalFree(text.cast());
         sid
     };

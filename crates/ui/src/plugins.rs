@@ -1,4 +1,4 @@
-use gpui_kit::{App, AppContext as _, Context, Entity, Global, KeyBinding, Subscription};
+use gpui::{App, AppContext as _, Context, Entity, Global, KeyBinding, Subscription};
 use kg_domain::{PluginId, conflict};
 use kg_plugins::keys::{sequence, window_keys};
 use kg_plugins::{CommandWhen, PluginHost, RunCommand};
@@ -39,8 +39,7 @@ pub(crate) fn init(cx: &mut App) {
         return;
     };
     host.update(cx, |host, _| {
-        host.set_drop_pages(std::rc::Rc::new(|plugin, stores, cx| {
-            crate::components::drop_stores(stores, cx);
+        host.set_drop_pages(std::rc::Rc::new(|plugin, _stores, cx| {
             crate::kagan::drop_web_panel(plugin, cx);
         }));
     });

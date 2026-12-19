@@ -1,13 +1,16 @@
-use gpui_kit::{
-    AnyElement, App, Context, InteractiveElement as _, IntoElement, ParentElement as _,
+use gpui::{
+    AnyElement, App, BoxShadow, Context, InteractiveElement as _, IntoElement, ParentElement as _,
     StatefulInteractiveElement as _, Styled, Window, div, px,
 };
+
+use kg_kit::component::ActiveTheme as _;
 
 use crate::kagan::screen::{Activation, Side};
 use crate::kagan::{Kagan, Shown, ToggleRightSidebar, right};
 use crate::ui_observe::UiObserveExt as _;
 
 use crate::design::fixed::PAGE_INSET;
+use crate::design::{SpaceStep, space};
 
 // Where a page's waiting drawer is drawn: in the drawer's own column beside the page, which already
 // lost that width, or over the page's right edge, which must then keep clear of it.
@@ -112,6 +115,9 @@ impl Kagan {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
+        if self.full_screen() {
+            return None;
+        }
         let layer = match self.drawer_placement(cx) {
             None => return None,
             Some(Placement::Beside) => div()
@@ -141,6 +147,10 @@ impl Kagan {
                     .left(px(left));
                 // The start form keeps composing under a waiting question, so its controls stay live:
                 // there is no scrim over it, and Escape or the toggle still closes the drawer.
+                let scrim = cx
+                    .theme()
+                    .background
+                    .opacity(crate::design::alpha::DRAWER_SCRIM);
                 let layer = match self.screen.shown() {
                     Shown::Start(_) => layer,
                     _ => layer.child(
@@ -150,9 +160,16 @@ impl Kagan {
                             .absolute()
                             .inset_0()
                             .occlude()
+                            .bg(scrim)
                             .on_click(dismiss),
                     ),
                 };
+                let shadow = BoxShadow::new(
+                    px(-space(SpaceStep::Sm, cx)),
+                    px(0.),
+                    crate::design::drawer_shadow(cx),
+                )
+                .blur_radius(px(space(SpaceStep::Xl, cx)));
                 layer
                     .child(
                         div()
@@ -165,6 +182,7 @@ impl Kagan {
                             .bottom_0()
                             .w(px(crate::design::geometry::shell::RIGHT_DEFAULT_WIDTH))
                             .occlude()
+                            .shadow(vec![shadow])
                             .child(right::render(self, window, cx)),
                     )
                     .into_any_element()
@@ -174,7 +192,7 @@ impl Kagan {
             match self.overlay_focus(cx) {
                 crate::kagan::needs::OverlayFocus::Answer(key) => {
                     let answer =
-                        crate::kagan::tab_stop(window, cx, gpui_kit::ElementId::Name(key.into()));
+                        crate::kagan::tab_stop(window, cx, gpui::ElementId::Name(key.into()));
                     window.focus(&answer, cx);
                 }
                 crate::kagan::needs::OverlayFocus::Panel => self.focus_right_panel(window, cx),
@@ -185,6 +203,10 @@ impl Kagan {
 
     pub(in crate::kagan) fn center_drawn(&self) -> bool {
         self.right.fill != right::Fill::Window
+    }
+
+    pub(in crate::kagan) fn full_screen(&self) -> bool {
+        self.right.fill == right::Fill::Window && self.right_drawn()
     }
 
     pub(in crate::kagan) fn right_drawn(&self) -> bool {

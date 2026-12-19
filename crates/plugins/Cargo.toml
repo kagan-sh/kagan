@@ -7,20 +7,22 @@ publish.workspace = true
 
 [dependencies]
 kg-process.workspace = true
+kg-script.workspace = true
+kg-watch.workspace = true
 kg-core.workspace = true
 kg-domain.workspace = true
 async-channel.workspace = true
 cap-std = "=4.0.3"
 dunce.workspace = true
 futures.workspace = true
-gpui-kit.workspace = true
-gpui-shell.workspace = true
+gpui-fast.workspace = true
+kg-kit.workspace = true
 indexmap = { version = "=2.14.2", features = ["serde"] }
 keyring-core.workspace = true
-semver.workspace = true
 rusqlite = { workspace = true, features = ["hooks"] }
 serde.workspace = true
 serde_json.workspace = true
+sha2.workspace = true
 thiserror.workspace = true
 tempfile.workspace = true
 uuid.workspace = true
@@ -30,7 +32,7 @@ url.workspace = true
 
 [target.'cfg(target_os = "macos")'.dependencies]
 apple-native-keyring-store = { version = "=1.0.3", features = ["keychain"] }
-wry.workspace = true
+kg-webview.workspace = true
 objc2-foundation = { workspace = true, features = ["NSProcessInfo"] }
 
 [target.'cfg(windows)'.dependencies]
@@ -44,7 +46,8 @@ zbus-secret-service-keyring-store = { version = "=1.0.1", features = ["rt-async-
 test = []
 
 [dev-dependencies]
-gpui-kit = { workspace = true, features = ["test-support"] }
+gpui-fast = { workspace = true, features = ["test-support"] }
+kg-kit = { workspace = true, features = ["test-support"] }
 kg-core = { workspace = true, features = ["test"] }
 kg-store.workspace = true
 

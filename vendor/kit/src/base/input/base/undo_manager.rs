@@ -1,0 +1,426 @@
+use std::time::Duration;
+use std::time::Instant;
+
+use crate::base::input::change::Change;
+
+use super::cursor::CursorSelection;
+
+const MAX_UNDO_TRANSACTIONS: usize = 1000;
+const MAX_CHANGES_PER_TRANSACTION: usize = 1000;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum EditIntent {
+    Typing,
+    Backspace,
+    DeleteForward,
+    Atomic,
+}
+
+#[derive(Debug)]
+struct UndoTransaction {
+    intent: EditIntent,
+    changes: Vec<Change>,
+    /// How many changes the most recently appended batch contributed. A batch
+    /// is one logical edit with one change per cursor. Only a following batch
+    /// of the same length can coalesce into this transaction.
+    last_batch_len: usize,
+    /// How many changes were recorded into this transaction. A run of
+    /// single-cursor keystrokes is merged into one change, so this, not
+    /// `changes.len()`, decides when the transaction is full.
+    recorded_changes: usize,
+    /// The cursors as they stood before this transaction, restored on undo.
+    selections_before: Option<Vec<CursorSelection>>,
+    /// The cursors as they stood after it, restored on redo.
+    selections_after: Option<Vec<CursorSelection>>,
+}
+
+/// A batch of changes being collected between `begin_transaction` and the
+/// matching `commit_transaction`.
+#[derive(Debug)]
+struct PendingTransaction {
+    intent: EditIntent,
+    changes: Vec<Change>,
+    selections_before: Option<Vec<CursorSelection>>,
+    selections_after: Option<Vec<CursorSelection>>,
+}
+
+/// One transaction handed back to be replayed, with the cursors to restore
+/// once the changes have been applied.
+pub(crate) struct Replay {
+    pub(super) changes: Vec<Change>,
+    pub(super) selections: Option<Vec<CursorSelection>>,
+}
+
+/// Coordinates undo and redo as explicit editing transactions.
+///
+/// Each edit first creates a transaction. Compatible adjacent transactions
+/// may then coalesce until an explicit boundary is encountered. Callers that
+/// perform one logical edit through several changes (IME composition, and any
+/// multi-cursor edit) bracket those changes with `begin_transaction` and
+/// `commit_transaction`. The bracket nests, so an outer caller can group
+/// several already-bracketed edits into one undo entry.
+#[derive(Debug)]
+pub(crate) struct UndoManager {
+    undo_transactions: Vec<UndoTransaction>,
+    redo_transactions: Vec<UndoTransaction>,
+    enabled: bool,
+    ignoring: bool,
+    transaction_depth: usize,
+    pending: Option<PendingTransaction>,
+    pending_intent: Option<EditIntent>,
+    coalescing_boundary: bool,
+    last_changed_at: Option<Instant>,
+    group_interval: Option<Duration>,
+}
+
+impl UndoManager {
+    pub(super) fn new() -> Self {
+        Self {
+            undo_transactions: Vec::new(),
+            redo_transactions: Vec::new(),
+            enabled: true,
+            ignoring: false,
+            transaction_depth: 0,
+            pending: None,
+            pending_intent: None,
+            coalescing_boundary: false,
+            last_changed_at: None,
+            group_interval: None,
+        }
+    }
+
+    pub(super) fn set_group_interval(&mut self, interval: Duration) {
+        self.group_interval = Some(interval);
+    }
+
+    /// The intent requested for the next recorded change, taken by the edit
+    /// that records it.
+    pub(super) fn take_pending_intent(&mut self) -> Option<EditIntent> {
+        self.pending_intent.take()
+    }
+
+    /// Request the intent to record the next change with.
+    pub(super) fn set_pending_intent(&mut self, intent: EditIntent) {
+        self.pending_intent = Some(intent);
+    }
+
+    pub(super) fn record_transaction(&mut self, change: Change, intent: EditIntent) -> bool {
+        if self.is_ignoring() {
+            return false;
+        }
+        if change.old_range == change.new_range && change.old_text == change.new_text {
+            self.break_transaction_coalescing();
+            return false;
+        }
+
+        match self.pending.as_mut() {
+            Some(pending) => pending.changes.push(change),
+            None => self.push_batch(vec![change], intent),
+        }
+        true
+    }
+
+    /// Open a transaction whose changes commit as one atomic undo entry.
+    pub(super) fn begin_transaction(&mut self) {
+        self.begin_transaction_with(EditIntent::Atomic);
+    }
+
+    /// Open a transaction that commits with `intent`, so a following batch of
+    /// the same intent and shape can coalesce into it. Multi-cursor typing uses
+    /// this to group a burst of keystrokes the way single-cursor typing does.
+    ///
+    /// Only the outermost bracket decides the intent. A nested
+    /// `begin_transaction` merely keeps the batch open.
+    pub(super) fn begin_transaction_with(&mut self, intent: EditIntent) {
+        self.transaction_depth += 1;
+        if self.transaction_depth == 1 {
+            self.pending = Some(PendingTransaction {
+                intent,
+                changes: Vec::new(),
+                selections_before: None,
+                selections_after: None,
+            });
+        }
+    }
+
+    pub(super) fn commit_transaction(&mut self) {
+        if self.transaction_depth == 0 {
+            return;
+        }
+
+        self.transaction_depth -= 1;
+        if self.transaction_depth > 0 {
+            return;
+        }
+
+        let Some(pending) = self.pending.take() else {
+            return;
+        };
+        // A composition that ends where it started (typed then canceled) leaves
+        // the document untouched and must not become an undo entry.
+        if pending.changes.is_empty() || is_noop_batch(&pending.changes) {
+            return;
+        }
+        self.push_batch(pending.changes, pending.intent);
+        if let Some(before) = pending.selections_before {
+            self.record_selections_before(before);
+        }
+        if let Some(after) = pending.selections_after {
+            self.record_selections_after(after);
+        }
+        // These snapshots were recorded with the edits. Commit them even when
+        // replay has just enabled ignoring to flush an open IME transaction.
+    }
+
+    /// Push one logical edit, which is one or more changes in application
+    /// order, onto the undo stack.
+    fn push_batch(&mut self, changes: Vec<Change>, intent: EditIntent) {
+        if changes.is_empty() {
+            return;
+        }
+
+        self.redo_transactions.clear();
+        let group_interval_elapsed = self.group_interval.is_some_and(|interval| {
+            self.last_changed_at
+                .is_some_and(|last_changed_at| last_changed_at.elapsed() > interval)
+        });
+        let can_coalesce = !self.coalescing_boundary
+            && !group_interval_elapsed
+            && intent != EditIntent::Atomic
+            && self.undo_transactions.last().is_some_and(|previous| {
+                previous.intent == intent
+                    && previous.last_batch_len == changes.len()
+                    && previous.recorded_changes + changes.len() <= MAX_CHANGES_PER_TRANSACTION
+                    && is_adjacent_batch(intent, previous.trailing_batch(), &changes)
+            });
+        self.last_changed_at = Some(Instant::now());
+
+        if can_coalesce {
+            let previous = self
+                .undo_transactions
+                .last_mut()
+                .expect("coalescing requires a previous transaction");
+            previous.last_batch_len = changes.len();
+            previous.recorded_changes += changes.len();
+            // Adjacent single-cursor keystrokes form one contiguous insertion.
+            // Keep it as one change so undo and redo replay it as a single
+            // edit rather than once per keystroke.
+            if intent == EditIntent::Typing
+                && let [change] = changes.as_slice()
+                && let Some(last) = previous.changes.last_mut()
+            {
+                last.new_text
+                    .truncate(change.old_range.start - last.new_range.start);
+                last.new_text.push_str(&change.new_text);
+                last.new_range.end = change.new_range.end;
+                return;
+            }
+            previous.changes.extend(changes);
+            return;
+        }
+
+        if self.undo_transactions.len() >= MAX_UNDO_TRANSACTIONS {
+            self.undo_transactions.remove(0);
+        }
+        self.undo_transactions.push(UndoTransaction {
+            intent,
+            last_batch_len: changes.len(),
+            recorded_changes: changes.len(),
+            changes,
+            selections_before: None,
+            selections_after: None,
+        });
+        self.coalescing_boundary = intent == EditIntent::Atomic;
+    }
+
+    /// Record the cursors around the transaction being built, or around the
+    /// most recent one when no bracket is open.
+    ///
+    /// A transaction keeps the cursors it was entered with, so a coalescing
+    /// burst of keystrokes still undoes to where the burst began.
+    pub(super) fn record_selections(
+        &mut self,
+        before: Vec<CursorSelection>,
+        after: Vec<CursorSelection>,
+    ) {
+        if self.is_ignoring() {
+            return;
+        }
+        self.record_selections_before(before);
+        self.record_selections_after(after);
+    }
+
+    fn record_selections_before(&mut self, before: Vec<CursorSelection>) {
+        if let Some(pending) = self.pending.as_mut() {
+            pending.selections_before.get_or_insert(before);
+        } else if let Some(transaction) = self.undo_transactions.last_mut() {
+            transaction.selections_before.get_or_insert(before);
+        }
+    }
+
+    fn record_selections_after(&mut self, after: Vec<CursorSelection>) {
+        if let Some(pending) = self.pending.as_mut() {
+            pending.selections_after = Some(after);
+        } else if let Some(transaction) = self.undo_transactions.last_mut() {
+            transaction.selections_after = Some(after);
+        }
+    }
+
+    pub(super) fn has_open_transaction(&self) -> bool {
+        self.transaction_depth > 0
+    }
+
+    pub(super) fn break_transaction_coalescing(&mut self) {
+        // While a batch is open the boundary applies to that batch, so never
+        // close a bracket the caller still owns.
+        if self.transaction_depth == 0 {
+            self.commit_all_transactions();
+        }
+        self.coalescing_boundary = true;
+    }
+
+    /// Close every open bracket, committing whatever they collected.
+    fn commit_all_transactions(&mut self) {
+        if self.transaction_depth == 0 {
+            return;
+        }
+        self.transaction_depth = 1;
+        self.commit_transaction();
+    }
+
+    pub(super) fn is_ignoring(&self) -> bool {
+        self.ignoring || !self.enabled
+    }
+
+    /// Disabling history discards both stacks and any open transaction.
+    pub(super) fn set_enabled(&mut self, enabled: bool) {
+        self.enabled = enabled;
+        if !enabled {
+            self.clear();
+        }
+    }
+
+    pub(super) fn set_ignoring(&mut self, ignoring: bool) {
+        self.ignoring = ignoring;
+        if ignoring {
+            self.commit_all_transactions();
+        }
+    }
+
+    pub(super) fn clear(&mut self) {
+        self.undo_transactions.clear();
+        self.redo_transactions.clear();
+        self.transaction_depth = 0;
+        self.pending = None;
+        self.pending_intent = None;
+        self.coalescing_boundary = false;
+        self.last_changed_at = None;
+    }
+
+    pub(super) fn undo(&mut self) -> Option<Replay> {
+        self.commit_all_transactions();
+        let transaction = self.undo_transactions.pop()?;
+        let replay = Replay {
+            changes: transaction.changes.iter().rev().cloned().collect(),
+            selections: transaction.selections_before.clone(),
+        };
+        self.redo_transactions.push(transaction);
+        self.coalescing_boundary = true;
+        self.last_changed_at = None;
+        Some(replay)
+    }
+
+    pub(super) fn redo(&mut self) -> Option<Replay> {
+        self.commit_all_transactions();
+        let transaction = self.redo_transactions.pop()?;
+        let replay = Replay {
+            changes: transaction.changes.clone(),
+            selections: transaction.selections_after.clone(),
+        };
+        self.undo_transactions.push(transaction);
+        self.coalescing_boundary = true;
+        self.last_changed_at = None;
+        Some(replay)
+    }
+}
+
+impl UndoTransaction {
+    /// The changes contributed by the most recent batch, which are the ones a
+    /// following batch has to be adjacent to.
+    fn trailing_batch(&self) -> &[Change] {
+        &self.changes[self.changes.len() - self.last_batch_len..]
+    }
+}
+
+/// True when a chain of changes that each rewrite the region the previous one
+/// produced leaves the document exactly as it was found.
+///
+/// Changes that do not form such a chain (multi-cursor batches, for one) always
+/// report `false`, so this only ever collapses the single-region case.
+fn is_noop_batch(changes: &[Change]) -> bool {
+    let Some(first) = changes.first() else {
+        return true;
+    };
+
+    let mut last = first;
+    for change in &changes[1..] {
+        if last.new_range.start != change.old_range.start
+            || last.new_range.end != change.old_range.end
+        {
+            return false;
+        }
+        last = change;
+    }
+
+    first.old_range.start == last.new_range.start
+        && first.old_range.end == last.new_range.end
+        && first.old_text == last.new_text
+}
+
+/// True when every change in `current` continues the change at the same
+/// position in `previous`, so the two batches are one editing gesture.
+///
+/// A batch applies from the highest offset down, so each of its changes is
+/// still to be shifted by the ones that follow it before the next batch, made
+/// against the settled document, can line up with it.
+fn is_adjacent_batch(intent: EditIntent, previous: &[Change], current: &[Change]) -> bool {
+    if previous.len() != current.len() {
+        return false;
+    }
+
+    let mut shifts = vec![0isize; previous.len()];
+    let mut shift = 0isize;
+    for (index, change) in previous.iter().enumerate().rev() {
+        shifts[index] = shift;
+        shift += change.new_text.len() as isize - change.old_text.len() as isize;
+    }
+
+    previous
+        .iter()
+        .zip(current)
+        .zip(shifts)
+        .all(|((previous, current), shift)| is_adjacent(intent, &previous.shifted(shift), current))
+}
+
+fn is_adjacent(intent: EditIntent, previous: &Change, current: &Change) -> bool {
+    match intent {
+        EditIntent::Typing => {
+            previous.old_range.is_empty()
+                && !previous.new_text.contains(['\n', '\r'])
+                && !current.new_text.contains(['\n', '\r'])
+                && previous.new_range.start <= current.old_range.start
+                && previous.new_range.end == current.old_range.end
+        }
+        EditIntent::Backspace => {
+            previous.new_text.is_empty()
+                && current.new_text.is_empty()
+                && current.old_range.end == previous.old_range.start
+        }
+        EditIntent::DeleteForward => {
+            previous.new_text.is_empty()
+                && current.new_text.is_empty()
+                && current.old_range.start == previous.old_range.start
+        }
+        EditIntent::Atomic => false,
+    }
+}

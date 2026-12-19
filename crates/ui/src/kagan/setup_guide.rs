@@ -1,5 +1,4 @@
-use gpui_kit::component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex, v_flex};
-use gpui_kit::{
+use gpui::{
     AnyElement, App, Context, InteractiveElement as _, IntoElement, ParentElement as _,
     StatefulInteractiveElement as _, Styled as _, div,
 };
@@ -7,6 +6,7 @@ use kg_core::Workspace;
 use kg_domain::{
     Op, OpResult, PreferenceOp, ProgramOp, ProjectId, ProjectKind, SettingsOp, ThreadId,
 };
+use kg_kit::component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex, v_flex};
 use kg_plugins::PluginHost;
 use serde_json::json;
 
@@ -198,12 +198,12 @@ pub(super) fn panel(kagan: &Kagan, cx: &mut Context<Kagan>) -> Option<AnyElement
             .id("setup-guide")
             .ui_container()
             .w_full()
-            .max_w(gpui_kit::px(crate::design::geometry::forms::GUIDE_WIDTH))
-            .p(gpui_kit::px(crate::design::space(
+            .max_w(gpui::px(crate::design::geometry::forms::GUIDE_WIDTH))
+            .p(gpui::px(crate::design::space(
                 crate::design::SpaceStep::Lg,
                 cx,
             )))
-            .gap(gpui_kit::px(crate::design::space(
+            .gap(gpui::px(crate::design::space(
                 crate::design::SpaceStep::Md,
                 cx,
             )))
@@ -217,7 +217,7 @@ pub(super) fn panel(kagan: &Kagan, cx: &mut Context<Kagan>) -> Option<AnyElement
                         v_flex()
                             .child(
                                 div()
-                                    .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+                                    .font_weight(gpui::FontWeight::SEMIBOLD)
                                     .child("Set up kagan"),
                             )
                             .child(
@@ -264,9 +264,7 @@ fn step(
             .into_any_element()
     } else {
         div()
-            .w(gpui_kit::px(
-                crate::design::geometry::forms::GUIDE_STEP_NUMBER,
-            ))
+            .w(gpui::px(crate::design::geometry::forms::GUIDE_STEP_NUMBER))
             .type_caption(cx)
             .text_color(muted)
             .child(format!("{}", index + 1))
@@ -329,16 +327,14 @@ fn step(
         );
     }
     h_flex()
-        .gap(gpui_kit::px(crate::design::space(
+        .gap(gpui::px(crate::design::space(
             crate::design::SpaceStep::Md,
             cx,
         )))
         .items_center()
         .child(
             div()
-                .w(gpui_kit::px(
-                    crate::design::geometry::forms::GUIDE_STEP_SLOT,
-                ))
+                .w(gpui::px(crate::design::geometry::forms::GUIDE_STEP_SLOT))
                 .flex()
                 .justify_center()
                 .child(mark),

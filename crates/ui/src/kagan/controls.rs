@@ -1,28 +1,30 @@
-use gpui_kit::base::actions::{Cancel, Confirm};
-use gpui_kit::component::dialog::DialogFooter;
-use gpui_kit::component::h_flex;
-use gpui_kit::component::kbd::Kbd;
-use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
-use gpui_kit::component::tooltip::Tooltip;
-use gpui_kit::component::{ActiveTheme as _, Sizable as _};
-use gpui_kit::prelude::FluentBuilder as _;
-use gpui_kit::{
-    Action, AnyElement, App, Bounds, ClickEvent, Context, Element, ElementId, Entity, FocusHandle,
-    Font, GlobalElementId, Hsla, InspectorElementId, InteractiveElement, IntoElement, Keystroke,
-    LayoutId, ParentElement as _, Pixels, Point, Position, Role, SharedString, Size,
-    StatefulInteractiveElement as _, Style, Styled as _, TextRun, Window, deferred, div, point, px,
+use std::path::PathBuf;
+
+use crate::design::Kbd;
+use gpui::prelude::FluentBuilder as _;
+use gpui::{
+    Action, Anchor, AnyElement, App, Bounds, ClickEvent, Context, Edges, Element, ElementId,
+    Entity, FocusHandle, Font, GlobalElementId, Hsla, InspectorElementId, InteractiveElement,
+    IntoElement, Keystroke, LayoutId, ParentElement as _, Pixels, Point, Position, Role,
+    SharedString, Size, StatefulInteractiveElement as _, Style, Styled as _, TextRun, Window,
+    anchored, deferred, div, point, px,
 };
 use kg_domain::{PluginId, Program, ProgramSource};
+use kg_kit::base::actions::{Cancel, Confirm};
+use kg_kit::component::h_flex;
+use kg_kit::component::menu::{PopupMenu, PopupMenuItem};
+use kg_kit::component::tooltip::Tooltip;
+use kg_kit::component::{ActiveTheme as _, Sizable as _};
 
 use super::Kagan;
-use crate::design::{self, SpaceScale as _, control_height, geometry::forms};
+use crate::design::{self, SpaceScale as _, SpaceStep, control_height, geometry::forms, space};
 use crate::theme::{TypeScale as _, fixed};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 
 pub(super) fn state_mark(
     id: String,
-    icon: gpui_kit::assets::IconName,
+    icon: kg_kit::icons::IconName,
     label: &'static str,
     cx: &App,
 ) -> AnyElement {
@@ -37,16 +39,59 @@ pub(super) fn state_mark(
         .aria_label(label)
         .tooltip(move |window, cx| Tooltip::new(label).build(window, cx))
         .text_color(cx.theme().muted_foreground)
-        .child(gpui_kit::component::Icon::new(icon).small())
+        .child(kg_kit::component::Icon::new(icon).small())
         .into_any_element()
 }
 
-pub(super) fn menu_item(id: &'static str, label: &'static str) -> impl IntoElement {
+pub(super) fn anchored_card(card: impl IntoElement + 'static, cx: &App) -> AnyElement {
+    div()
+        .absolute()
+        .bottom_0()
+        .right_0()
+        .w_0()
+        .h_0()
+        .child(deferred(
+            anchored()
+                .anchor(Anchor::TopRight)
+                .snap_to_window_with_margin(Edges::all(px(space(SpaceStep::Sm, cx))))
+                .child(card),
+        ))
+        .into_any_element()
+}
+
+pub(super) fn action_row(
+    lead: impl IntoElement,
+    actions: impl IntoIterator<Item = AnyElement>,
+    cx: &App,
+) -> impl IntoElement {
+    h_flex()
+        .w_full()
+        .items_center()
+        .gap(px(space(SpaceStep::Sm, cx)))
+        .child(div().flex_1().min_w_0().child(lead))
+        .children(actions)
+}
+
+pub(super) async fn picked_path<F, E1, E2>(picked: F) -> Option<PathBuf>
+where
+    F: std::future::Future<Output = Result<Result<Option<Vec<PathBuf>>, E2>, E1>>,
+{
+    let Ok(Ok(Some(paths))) = picked.await else {
+        return None;
+    };
+    paths.into_iter().next()
+}
+
+pub(super) fn menu_item(
+    id: impl Into<ElementId>,
+    label: impl Into<SharedString>,
+) -> impl IntoElement {
+    let label = label.into();
     control(
         id,
         Facts {
             role: Role::MenuItem,
-            ..Facts::button(label)
+            ..Facts::button(label.clone())
         },
         label,
     )
@@ -73,12 +118,35 @@ impl MenuKey {
     }
 }
 
+pub(super) fn menu_item_kbd(
+    id: ElementId,
+    label: &'static str,
+    keys: Vec<Keystroke>,
+    cx: &App,
+) -> impl IntoElement + use<> {
+    control(
+        id,
+        Facts {
+            role: Role::MenuItem,
+            ..Facts::button(label)
+        },
+        h_flex()
+            .w_full()
+            .min_w_0()
+            .justify_between()
+            .gap(px(space(SpaceStep::Md, cx)))
+            .child(label)
+            .children(keys.into_iter().map(Kbd::new)),
+    )
+}
+
 pub(super) fn menu_item_with_keys(
     id: impl Into<String> + Clone,
     label: &'static str,
     key: MenuKey,
     height: f32,
     gap: f32,
+    selected: Option<bool>,
 ) -> impl IntoElement {
     let id = id.into();
     let empty = key.is_empty();
@@ -89,25 +157,44 @@ pub(super) fn menu_item_with_keys(
         .text_color(key.color)
         .flex_shrink_0()
         .child(key.text);
+    let check = selected.map(|on| {
+        div()
+            .w(px(fixed::MARK_SLOT))
+            .flex()
+            .flex_shrink_0()
+            .justify_center()
+            .when(on, |slot| {
+                slot.child(kg_kit::component::Icon::new(kg_kit::icons::IconName::Check).xsmall())
+            })
+    });
     control(
         id.clone(),
         Facts {
             role: Role::MenuItem,
+            selected,
             ..Facts::button(label)
         },
         h_flex()
             .w_full()
             .h(px(height))
             .items_center()
-            .justify_between()
             .gap(px(gap))
             .child(
-                div()
-                    .id(ElementId::Name(format!("{id}-label").into()))
-                    .ui_container()
+                h_flex()
+                    .flex_1()
                     .min_w_0()
-                    .text_ellipsis()
-                    .child(label),
+                    .items_center()
+                    .gap(px(fixed::GAP_ICON))
+                    .children(check)
+                    .child(
+                        div()
+                            .id(ElementId::Name(format!("{id}-label").into()))
+                            .ui_container()
+                            .flex_1()
+                            .min_w_0()
+                            .text_ellipsis()
+                            .child(label),
+                    ),
             )
             .when(!empty, |row| row.child(key_row)),
     )
@@ -147,15 +234,6 @@ pub(super) fn choice_trigger(
     shown: String,
     menu: impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static,
 ) -> AnyElement {
-    choice(id, shown, focus, menu)
-}
-
-fn choice(
-    id: &str,
-    shown: String,
-    focus: &FocusHandle,
-    menu: impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static,
-) -> AnyElement {
     control(
         id.to_owned(),
         Facts {
@@ -163,29 +241,73 @@ fn choice(
             value: Some(shown.clone().into()),
             ..Facts::button(shown.clone())
         },
-        design::Button::secondary(format!("button-{id}"), shown)
-            .height(design::Height::Form)
-            .focus(focus)
-            .menu(menu),
+        choice_button(id, shown, focus, design::Height::Form, menu),
     )
     .into_any_element()
 }
 
+pub(super) fn choice_button(
+    id: &str,
+    shown: String,
+    focus: &FocusHandle,
+    height: design::Height,
+    menu: impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static,
+) -> design::Button {
+    choice_button_at(id, shown, focus, height, menu)
+}
+
+pub(super) fn choice_button_above(
+    id: &str,
+    shown: String,
+    focus: &FocusHandle,
+    height: design::Height,
+    menu: impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static,
+) -> design::Button {
+    choice_button_at(id, shown, focus, height, menu).menu_above()
+}
+
+fn choice_button_at(
+    id: &str,
+    shown: String,
+    focus: &FocusHandle,
+    height: design::Height,
+    menu: impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static,
+) -> design::Button {
+    let content = h_flex()
+        .min_w_0()
+        .items_center()
+        .gap(px(fixed::GAP_ICON))
+        .child(
+            div()
+                .min_w_0()
+                .overflow_hidden()
+                .text_ellipsis()
+                .whitespace_nowrap()
+                .child(shown.clone()),
+        )
+        .child(kg_kit::component::Icon::new(kg_kit::icons::IconName::ChevronDown).xsmall());
+    design::Button::secondary(format!("button-{id}"), shown)
+        .height(height)
+        .focus(focus)
+        .content(content)
+        .menu(menu)
+}
+
 pub(super) fn control(
-    id: impl Into<gpui_kit::ElementId>,
+    id: impl Into<gpui::ElementId>,
     facts: Facts,
     child: impl IntoElement,
-) -> impl gpui_kit::Styled + IntoElement {
+) -> impl gpui::Styled + IntoElement {
     div().id(id).ui_observe_as(facts).child(child)
 }
 
 // A named control whose button tracks its own focus handle, so the wrapper reports the focus
 // without adding a focusable node of its own, and blocks the window's drag area behind it.
 pub(super) fn reported(
-    id: impl Into<gpui_kit::ElementId>,
+    id: impl Into<gpui::ElementId>,
     facts: Facts,
     child: impl IntoElement,
-) -> impl gpui_kit::Styled + IntoElement {
+) -> impl gpui::Styled + IntoElement {
     div().id(id).occlude().ui_report_as(facts).child(child)
 }
 
@@ -500,7 +622,7 @@ pub(crate) fn text_width(
     text: &str,
     family: &SharedString,
     size: f32,
-    weight: gpui_kit::FontWeight,
+    weight: gpui::FontWeight,
     window: &mut Window,
 ) -> f32 {
     let run = TextRun {
@@ -532,7 +654,7 @@ pub(super) fn confirm_footer(
     fill: Hsla,
     foreground: Hsla,
     cx: &App,
-) -> DialogFooter {
+) -> impl IntoElement {
     let confirm = div()
         .id(ElementId::Name(format!("{prefix}-confirm").into()))
         .ui_observe_as(Facts {
@@ -569,5 +691,9 @@ pub(super) fn confirm_footer(
             window.dispatch_action(Box::new(Cancel), cx);
         },
     );
-    DialogFooter::new().child(cancel).child(confirm)
+    h_flex()
+        .justify_end()
+        .gap_sm(cx)
+        .child(cancel)
+        .child(confirm)
 }

@@ -1,6 +1,6 @@
 #[cfg(test)]
 pub(crate) mod tests;
-use gpui_kit::{App, Context, Entity, WeakFocusHandle, Window};
+use gpui::{App, Context, Entity, WeakFocusHandle, Window};
 
 use super::settings;
 use super::{
@@ -279,6 +279,12 @@ impl Kagan {
     ) {
         if self.screen.drawn(side) {
             self.screen.draw = None;
+            if side == Side::Right
+                && !self.panes.right
+                && self.right.fill == super::right::Fill::Window
+            {
+                self.right.fill = super::right::Fill::Column;
+            }
             self.hide_browser(cx);
             self.return_focus(
                 match side {
@@ -366,7 +372,11 @@ impl Kagan {
             self.dismiss_overlay(Side::Right, window, cx);
         }
         self.screen.open(center);
+        if !self.has_right_content(cx) {
+            self.dismiss_overlay(Side::Right, window, cx);
+        }
         self.hide_browser(cx);
+        self.sync_panels(cx);
         self.read_shown(cx);
     }
 

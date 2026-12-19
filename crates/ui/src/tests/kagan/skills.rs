@@ -1,4 +1,4 @@
-use gpui_kit::{AnyWindowHandle, AppContext as _, Entity, TestAppContext, px, size};
+use gpui::{AnyWindowHandle, AppContext as _, Entity, TestAppContext, px, size};
 use kg_core::Workspace;
 
 use crate::kagan::Kagan;
@@ -43,7 +43,7 @@ fn tab_to(cx: &mut TestAppContext, window: AnyWindowHandle, control: &str) {
     panic!("Tab never reached {control}");
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_skills_page_opens_on_its_search(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     show_skills(cx, &kagan, window);
@@ -52,7 +52,7 @@ fn the_skills_page_opens_on_its_search(cx: &mut TestAppContext) {
 
 // Escape with nothing open leaves the page, as Automations and Settings do, and the keyboard goes
 // back to the control the page opened from.
-#[gpui_kit::test]
+#[gpui::test]
 fn escape_on_the_skill_list_leaves_the_page_and_gives_the_keyboard_back(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     let opener = focused_name(cx, window);
@@ -76,7 +76,7 @@ fn escape_on_the_skill_list_leaves_the_page_and_gives_the_keyboard_back(cx: &mut
 
 // Opening a skill puts the keyboard on the page's first control, and Tab reports each of its own
 // controls in turn, so no stop on the page is unnamed.
-#[gpui_kit::test]
+#[gpui::test]
 fn a_skill_page_lands_on_its_back_link_and_reports_each_control(cx: &mut TestAppContext) {
     let (kagan, window, data) = open(cx);
     // Fork needs a project, and a disabled button takes no Tab stop.
@@ -100,7 +100,7 @@ fn a_skill_page_lands_on_its_back_link_and_reports_each_control(cx: &mut TestApp
 
 // The back link is a control as tall as the page's others and its ring keeps four points of air on
 // each side of the word, so it reads as a control rather than a line of glyphs.
-#[gpui_kit::test]
+#[gpui::test]
 fn the_skills_back_link_rings_four_points_clear_of_its_word(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     show_skills(cx, &kagan, window);
@@ -126,7 +126,7 @@ fn the_skills_back_link_rings_four_points_clear_of_its_word(cx: &mut TestAppCont
 
 // The back link's word starts on the page's spine, the line the title and every row share; only
 // its ring reaches back into the page's inset.
-#[gpui_kit::test]
+#[gpui::test]
 fn the_skills_back_word_starts_on_the_pages_spine(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     show_skills(cx, &kagan, window);
@@ -136,7 +136,7 @@ fn the_skills_back_word_starts_on_the_pages_spine(cx: &mut TestAppContext) {
     let word = bounds_of(cx, window, "skills-back-word");
     let title = bounds_of(cx, window, "skills-detail-title");
     assert!(
-        (word.origin.x - title.origin.x).abs() < gpui_kit::px(0.5),
+        (word.origin.x - title.origin.x).abs() < gpui::px(0.5),
         "the back link starts at {} and the title at {}",
         word.origin.x.as_f32(),
         title.origin.x.as_f32()
@@ -144,7 +144,7 @@ fn the_skills_back_word_starts_on_the_pages_spine(cx: &mut TestAppContext) {
 }
 
 // A read-only skill has no Edit or Delete, so its own control after the back link is Fork.
-#[gpui_kit::test]
+#[gpui::test]
 fn a_read_only_skill_page_tabs_from_its_back_link_to_fork(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     click(cx, window, "project-prj_kagan");
@@ -165,7 +165,7 @@ fn a_read_only_skill_page_tabs_from_its_back_link_to_fork(cx: &mut TestAppContex
 
 // A page's subtitle is one line that ends in an ellipsis rather than growing the header, even
 // when the window is narrower than the sentence.
-#[gpui_kit::test]
+#[gpui::test]
 fn a_long_page_subtitle_keeps_one_line(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     show_skills(cx, &kagan, window);
@@ -180,7 +180,7 @@ fn a_long_page_subtitle_keeps_one_line(cx: &mut TestAppContext) {
 }
 
 // A skill's description is cut to its one caption line, and the whole of it is the row's tooltip.
-#[gpui_kit::test]
+#[gpui::test]
 fn a_skill_rows_long_description_is_whole_in_its_tooltip(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     show_skills(cx, &kagan, window);
@@ -206,7 +206,7 @@ fn a_skill_rows_long_description_is_whole_in_its_tooltip(cx: &mut TestAppContext
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_skills_shortcut_opens_the_page(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     cx.simulate_keystrokes(window, &chord("OpenSkills"));
@@ -214,7 +214,7 @@ fn the_skills_shortcut_opens_the_page(cx: &mut TestAppContext) {
     assert!(shows(cx, window, "skill-row-kg-cli"));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_built_in_skill_opens_read_only(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     show_skills(cx, &kagan, window);
@@ -225,7 +225,7 @@ fn a_built_in_skill_opens_read_only(cx: &mut TestAppContext) {
     assert!(!shows(cx, window, "skills-delete"));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_user_skill_can_be_deleted_after_confirming(cx: &mut TestAppContext) {
     let (kagan, window, data) = open(cx);
     write_user_skill(data.path(), "mine");
@@ -246,7 +246,7 @@ fn a_user_skill_can_be_deleted_after_confirming(cx: &mut TestAppContext) {
 
 // The question replaces the actions row, so the keyboard follows it: it lands on the safe answer,
 // Escape cancels the question before the page, and Cancel hands the keyboard back to Delete.
-#[gpui_kit::test]
+#[gpui::test]
 fn the_delete_question_lands_on_cancel_and_hands_the_keyboard_back(cx: &mut TestAppContext) {
     let (kagan, window, data) = open(cx);
     write_user_skill(data.path(), "mine");
@@ -288,7 +288,7 @@ fn the_delete_question_lands_on_cancel_and_hands_the_keyboard_back(cx: &mut Test
 }
 
 // Cancel under the editor closes it and leaves the keyboard on the back link, as Save does.
-#[gpui_kit::test]
+#[gpui::test]
 fn cancelling_an_edit_returns_the_keyboard_to_the_back_link(cx: &mut TestAppContext) {
     let (kagan, window, data) = open(cx);
     write_user_skill(data.path(), "mine");
@@ -312,7 +312,7 @@ fn cancelling_an_edit_returns_the_keyboard_to_the_back_link(cx: &mut TestAppCont
 
 // A delete that fails closes the question and keeps the keyboard on the Delete it came from.
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 fn a_delete_that_fails_keeps_the_keyboard_on_delete(cx: &mut TestAppContext) {
     use std::os::unix::fs::PermissionsExt as _;
 
@@ -343,7 +343,7 @@ fn a_delete_that_fails_keeps_the_keyboard_on_delete(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn fork_opens_the_new_thread_screen_with_the_prompt_line(cx: &mut TestAppContext) {
     let (kagan, window, data) = open(cx);
     click(cx, window, "project-prj_kagan");
@@ -360,7 +360,7 @@ fn fork_opens_the_new_thread_screen_with_the_prompt_line(cx: &mut TestAppContext
     assert!(shows(cx, window, "start-fork-note"));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn saving_an_edit_shows_the_new_description(cx: &mut TestAppContext) {
     let (kagan, window, data) = open(cx);
     write_user_skill(data.path(), "mine");
@@ -387,7 +387,7 @@ fn saving_an_edit_shows_the_new_description(cx: &mut TestAppContext) {
     assert!(!shows(cx, window, "skills-save"));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_blank_skill_is_in_the_list_after_going_back(cx: &mut TestAppContext) {
     let (kagan, window, data) = open(cx);
     show_skills(cx, &kagan, window);
@@ -405,7 +405,7 @@ fn a_blank_skill_is_in_the_list_after_going_back(cx: &mut TestAppContext) {
     assert!(shows(cx, window, "skill-row-fresh-one"));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_skill_row_opens_from_the_keyboard_and_escape_goes_back(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     show_skills(cx, &kagan, window);
@@ -457,7 +457,7 @@ fn start_with_program(
     click(cx, window, "start");
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_forked_thread_gets_the_prompt_typed_in(cx: &mut TestAppContext) {
     let (kagan, window, data) = open(cx);
     fork_to_start(cx, &kagan, window, data.path());
@@ -467,7 +467,7 @@ fn a_forked_thread_gets_the_prompt_typed_in(cx: &mut TestAppContext) {
     });
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_fork_types_nothing_when_its_thread_does_not_start(cx: &mut TestAppContext) {
     let (kagan, window, data) = open(cx);
     fork_to_start(cx, &kagan, window, data.path());
@@ -477,7 +477,7 @@ fn a_fork_types_nothing_when_its_thread_does_not_start(cx: &mut TestAppContext) 
     assert!(!shows(cx, window, "prompt-notice"));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn asking_for_the_open_page_again_keeps_its_place(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     show_skills(cx, &kagan, window);
@@ -487,7 +487,7 @@ fn asking_for_the_open_page_again_keeps_its_place(cx: &mut TestAppContext) {
     assert!(shows(cx, window, "skills-read-only"));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_filter_menu_narrows_the_list_to_one_source(cx: &mut TestAppContext) {
     let (kagan, window, data) = open(cx);
     write_user_skill(data.path(), "mine");
@@ -514,7 +514,7 @@ fn first_row_by_tab(cx: &mut TestAppContext, window: AnyWindowHandle) -> Option<
     None
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_default_sort_lists_by_name(cx: &mut TestAppContext) {
     let (kagan, window, data) = open(cx);
     write_user_skill(data.path(), "mine");
@@ -522,7 +522,7 @@ fn the_default_sort_lists_by_name(cx: &mut TestAppContext) {
     assert_eq!(first_row_by_tab(cx, window), Some("kg-cli"));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_sort_menu_reverses_the_order(cx: &mut TestAppContext) {
     let (kagan, window, data) = open(cx);
     write_user_skill(data.path(), "mine");
@@ -534,7 +534,7 @@ fn the_sort_menu_reverses_the_order(cx: &mut TestAppContext) {
     assert_eq!(first_row_by_tab(cx, window), Some("mine"));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_new_skill_starts_from_the_template_picked_in_the_menu(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     show_skills(cx, &kagan, window);
@@ -570,7 +570,7 @@ fn first_row_among(
     None
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn project_first_keeps_names_in_order_inside_each_source(cx: &mut TestAppContext) {
     let (kagan, window, data) = open(cx);
     write_user_skill(data.path(), "beta-skill");
@@ -586,7 +586,7 @@ fn project_first_keeps_names_in_order_inside_each_source(cx: &mut TestAppContext
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn yours_with_no_skills_says_so_and_points_at_new_skill(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     show_skills(cx, &kagan, window);
@@ -608,7 +608,7 @@ fn yours_with_no_skills_says_so_and_points_at_new_skill(cx: &mut TestAppContext)
     });
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_sidebar_marks_the_room_that_is_open(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     show_skills(cx, &kagan, window);
@@ -619,7 +619,7 @@ fn the_sidebar_marks_the_room_that_is_open(cx: &mut TestAppContext) {
     assert_eq!(value_of(cx, window, "automations-door"), None);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_name_error_clears_once_the_person_types_again(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     show_skills(cx, &kagan, window);
@@ -635,7 +635,7 @@ fn a_name_error_clears_once_the_person_types_again(cx: &mut TestAppContext) {
     wait_until(cx, |cx| !shows(cx, window, "skills-notice"));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn save_in_project_says_why_it_is_unavailable_without_a_project(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     show_skills(cx, &kagan, window);
@@ -643,7 +643,7 @@ fn save_in_project_says_why_it_is_unavailable_without_a_project(cx: &mut TestApp
     wait_until(cx, |cx| shows(cx, window, "skills-scope-reason"));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_start_op_opens_the_new_skill_box(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     run(cx, Op::Skill(SkillOp::Start)).unwrap();
@@ -651,7 +651,7 @@ fn the_start_op_opens_the_new_skill_box(cx: &mut TestAppContext) {
     assert_eq!(focused_of(cx, window, "skills-ask"), Some(true));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn build_skill_without_a_description_says_what_to_type(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     show_skills(cx, &kagan, window);
@@ -663,7 +663,7 @@ fn build_skill_without_a_description_says_what_to_type(cx: &mut TestAppContext) 
     });
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn tab_across_the_new_skill_row_never_leaves_nothing_focused(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     run(cx, Op::Skill(SkillOp::Start)).unwrap();
@@ -678,7 +678,7 @@ fn tab_across_the_new_skill_row_never_leaves_nothing_focused(cx: &mut TestAppCon
     }
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn escape_from_the_new_skill_box_returns_to_its_search(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     show_skills(cx, &kagan, window);
@@ -689,7 +689,7 @@ fn escape_from_the_new_skill_box_returns_to_its_search(cx: &mut TestAppContext) 
     assert_eq!(focused_of(cx, window, "skills-search"), Some(true));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn escape_in_a_skill_detail_closes_it_after_the_new_skill_box_was_open(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     show_skills(cx, &kagan, window);
@@ -703,7 +703,7 @@ fn escape_in_a_skill_detail_closes_it_after_the_new_skill_box_was_open(cx: &mut 
     assert_eq!(focused_of(cx, window, "skills-ask"), Some(true));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn enter_in_the_blank_row_creates_the_skill(cx: &mut TestAppContext) {
     let (kagan, window, data) = open(cx);
     show_skills(cx, &kagan, window);
@@ -717,7 +717,7 @@ fn enter_in_the_blank_row_creates_the_skill(cx: &mut TestAppContext) {
     assert!(data.path().join("skills/enter-made/SKILL.md").exists());
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_second_create_submit_while_the_first_is_in_flight_is_ignored(cx: &mut TestAppContext) {
     let (kagan, window, data) = open(cx);
     show_skills(cx, &kagan, window);
@@ -735,7 +735,7 @@ fn a_second_create_submit_while_the_first_is_in_flight_is_ignored(cx: &mut TestA
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 fn enter_in_the_ask_row_builds_the_skill(cx: &mut TestAppContext) {
     let (kagan, window, data) = open(cx);
     plugin_agent(
@@ -753,7 +753,7 @@ fn enter_in_the_ask_row_builds_the_skill(cx: &mut TestAppContext) {
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 fn build_skill_starts_a_personal_thread_with_the_creator_skill(cx: &mut TestAppContext) {
     let (kagan, window, data) = open(cx);
     plugin_agent(
@@ -785,7 +785,7 @@ fn build_skill_starts_a_personal_thread_with_the_creator_skill(cx: &mut TestAppC
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 fn build_skill_saves_in_the_project_when_the_person_picks_it(cx: &mut TestAppContext) {
     let (kagan, window, data) = open(cx);
     plugin_agent(cx, data.path(), "printf 'Ready> '\nread line\nsleep 30");
@@ -805,7 +805,7 @@ fn build_skill_saves_in_the_project_when_the_person_picks_it(cx: &mut TestAppCon
     assert!(grid_text(cx, &kagan).contains("--project"));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_header_close_leaves_the_skills_page(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     show_skills(cx, &kagan, window);
@@ -815,7 +815,7 @@ fn the_header_close_leaves_the_skills_page(cx: &mut TestAppContext) {
     assert!(!present(cx, window, "skills-title"), "Close did not leave");
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_header_close_leaves_the_skills_page_from_the_keyboard(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     show_skills(cx, &kagan, window);
@@ -834,7 +834,7 @@ fn the_header_close_leaves_the_skills_page_from_the_keyboard(cx: &mut TestAppCon
 
 // C18: the new-skill box is the one inline form: its fields sit in the form, and its actions end
 // that form at the right edge.
-#[gpui_kit::test]
+#[gpui::test]
 fn the_new_skill_box_is_one_inline_form(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     show_skills(cx, &kagan, window);
@@ -860,7 +860,7 @@ fn the_new_skill_box_is_one_inline_form(cx: &mut TestAppContext) {
 }
 
 // C18: the source is said once, by the filter, with what each one holds; a row says its name.
-#[gpui_kit::test]
+#[gpui::test]
 fn the_filter_names_each_source_with_its_count(cx: &mut TestAppContext) {
     let (kagan, window, data) = open(cx);
     write_user_skill(data.path(), "mine");
@@ -874,7 +874,7 @@ fn the_filter_names_each_source_with_its_count(cx: &mut TestAppContext) {
 
 // Pages #4: Save closes the editor at once, so the frame before the reloaded skill arrives already
 // hands the keyboard to the back link rather than leaving the page with no owner.
-#[gpui_kit::test]
+#[gpui::test]
 fn saving_an_edit_lands_on_the_back_link_at_once(cx: &mut TestAppContext) {
     let (kagan, window, data) = open(cx);
     write_user_skill(data.path(), "mine");
@@ -884,7 +884,7 @@ fn saving_an_edit_lands_on_the_back_link_at_once(cx: &mut TestAppContext) {
     click(cx, window, "skills-edit");
     wait_until(cx, |cx| shows(cx, window, "skills-save"));
     cx.update_window(window, |_, window, cx| {
-        let save = gpui_kit::ElementId::Name("skills-save".into());
+        let save = gpui::ElementId::Name("skills-save".into());
         crate::ui_dispatch::click(window, &save, cx).unwrap();
     })
     .unwrap();

@@ -42,12 +42,11 @@ const TYPES: [&str; 23] = [
     "rewound",
 ];
 
-#[test]
-fn run_op() {
-    let op = Op::Thread(ThreadOp::Run(Box::new(crate::Run {
-        link: crate::Link::Terminal,
-        project_id: crate::ProjectId("proj".into()),
-        program: "claude".into(),
+fn run_request(link: crate::Link, program: &str) -> crate::Run {
+    crate::Run {
+        link,
+        project_id: crate::ProjectId("project".into()),
+        program: program.into(),
         title: None,
         environment: EnvironmentSpec::Worktree {
             base_branch: None,
@@ -61,6 +60,48 @@ fn run_op() {
         prompt: None,
         prompt_file: None,
         metadata: None,
+    }
+}
+
+fn automation_add(project_id: crate::ProjectId, name: &str, body: &str) -> Op {
+    Op::Automation(crate::AutomationOp::Add {
+        name: name.into(),
+        body: body.into(),
+        project_id,
+        program: "claude".into(),
+        link: crate::Link::Terminal,
+        every: Some(5),
+        daily: None,
+        weekdays: None,
+        cron: None,
+        in_minutes: None,
+        environment: crate::EnvironmentSpec::ProjectDefault,
+        options: Vec::new(),
+    })
+}
+
+fn default_off_macos_keys(mut check: impl FnMut(&str, crate::KeyPlatform, &str, &str)) {
+    use crate::{FIXED_KEYS, KeyPlatform, SHORTCUTS, default_chord};
+    for platform in [KeyPlatform::Windows, KeyPlatform::Linux] {
+        let built_in = SHORTCUTS
+            .iter()
+            .filter_map(|shortcut| Some((shortcut.name, default_chord(shortcut.name, platform)?)));
+        let fixed = FIXED_KEYS
+            .iter()
+            .map(|key| (key.name, key.chord(platform).to_owned()));
+        for (name, chord) in built_in.chain(fixed) {
+            for key in chord.split_whitespace() {
+                check(name, platform, &chord, key);
+            }
+        }
+    }
+}
+
+#[test]
+fn run_op() {
+    let op = Op::Thread(ThreadOp::Run(Box::new(crate::Run {
+        project_id: crate::ProjectId("proj".into()),
+        ..run_request(crate::Link::Terminal, "claude")
     })));
     let wire = serde_json::to_value(&op).unwrap();
     assert_eq!(wire["thread"]["run"]["program"], "claude");
@@ -865,6 +906,7 @@ fn event_type_names_match_the_wire_tag() {
             role: Role::Agent,
             text: String::new(),
             message_id: None,
+            origin: None,
             attachments: Vec::new(),
         },
         EventKind::Thought {
@@ -1150,75 +1192,42 @@ fn key_of(chord: &str) -> &str {
 
 #[test]
 fn no_default_off_macos_needs_three_modifiers() {
-    use crate::{FIXED_KEYS, KeyPlatform, SHORTCUTS, default_chord};
-    for platform in [KeyPlatform::Windows, KeyPlatform::Linux] {
-        let built_in = SHORTCUTS
-            .iter()
-            .filter_map(|shortcut| Some((shortcut.name, default_chord(shortcut.name, platform)?)));
-        let fixed = FIXED_KEYS
-            .iter()
-            .map(|key| (key.name, key.chord(platform).to_owned()));
-        for (name, chord) in built_in.chain(fixed) {
-            for key in chord.split_whitespace() {
-                let modifiers = modifiers_of(key);
-                assert!(
-                    !(modifiers.contains(&"ctrl")
-                        && modifiers.contains(&"shift")
-                        && modifiers.contains(&"alt")),
-                    "{name} needs three modifiers on {platform:?}: {chord}"
-                );
-            }
-        }
-    }
+    default_off_macos_keys(|name, platform, chord, key| {
+        let modifiers = modifiers_of(key);
+        assert!(
+            !(modifiers.contains(&"ctrl")
+                && modifiers.contains(&"shift")
+                && modifiers.contains(&"alt")),
+            "{name} needs three modifiers on {platform:?}: {chord}"
+        );
+    });
 }
 
 #[test]
 fn no_default_off_macos_is_a_windows_or_super_chord() {
-    use crate::{FIXED_KEYS, KeyPlatform, SHORTCUTS, default_chord};
-    for platform in [KeyPlatform::Windows, KeyPlatform::Linux] {
-        let built_in = SHORTCUTS
-            .iter()
-            .filter_map(|shortcut| Some((shortcut.name, default_chord(shortcut.name, platform)?)));
-        let fixed = FIXED_KEYS
-            .iter()
-            .map(|key| (key.name, key.chord(platform).to_owned()));
-        for (name, chord) in built_in.chain(fixed) {
-            for key in chord.split_whitespace() {
-                assert!(
-                    !modifiers_of(key).contains(&"cmd"),
-                    "{name} is a platform key on {platform:?}: {chord}"
-                );
-            }
-        }
-    }
+    default_off_macos_keys(|name, platform, chord, key| {
+        assert!(
+            !modifiers_of(key).contains(&"cmd"),
+            "{name} is a platform key on {platform:?}: {chord}"
+        );
+    });
 }
 
 #[test]
 fn no_default_off_macos_needs_layout_dependent_punctuation() {
-    use crate::{FIXED_KEYS, KeyPlatform, SHORTCUTS, default_chord};
-    for platform in [KeyPlatform::Windows, KeyPlatform::Linux] {
-        let built_in = SHORTCUTS
-            .iter()
-            .filter_map(|shortcut| Some((shortcut.name, default_chord(shortcut.name, platform)?)));
-        let fixed = FIXED_KEYS
-            .iter()
-            .map(|key| (key.name, key.chord(platform).to_owned()));
-        for (name, chord) in built_in.chain(fixed) {
-            for key in chord.split_whitespace() {
-                let key = key_of(key);
-                assert!(
-                    !matches!(key, "[" | "]" | "="),
-                    "{name} needs a layout key on {platform:?}: {chord}"
-                );
-                // The right sidebar keeps the backslash: it is macOS's own chord, and the F6 /
-                // section keys reach the panel where a layout needs AltGr to type it.
-                assert!(
-                    key != "\\" || name == "ToggleRightSidebar",
-                    "{name} takes the backslash on {platform:?}: {chord}"
-                );
-            }
-        }
-    }
+    default_off_macos_keys(|name, platform, chord, key| {
+        let key = key_of(key);
+        assert!(
+            !matches!(key, "[" | "]" | "="),
+            "{name} needs a layout key on {platform:?}: {chord}"
+        );
+        // The right sidebar keeps the backslash: it is macOS's own chord, and the F6 /
+        // section keys reach the panel where a layout needs AltGr to type it.
+        assert!(
+            key != "\\" || name == "ToggleRightSidebar",
+            "{name} takes the backslash on {platform:?}: {chord}"
+        );
+    });
 }
 
 #[test]
@@ -1404,24 +1413,10 @@ fn a_stop_rejects_a_thread_id_with_a_space_and_a_run_has_none() {
         crate::check(&stop),
         Err("thread id must be a plain identifier".into())
     );
-    let run = Op::Thread(ThreadOp::Run(Box::new(crate::Run {
-        link: crate::Link::Terminal,
-        project_id: crate::ProjectId("project".into()),
-        program: "sh".into(),
-        title: None,
-        environment: EnvironmentSpec::Worktree {
-            base_branch: None,
-            branch: None,
-        },
-        visibility: None,
-        parent_thread_id: None,
-        quiet: false,
-        lifecycle_owner_thread_id: None,
-        options: Vec::new(),
-        prompt: None,
-        prompt_file: None,
-        metadata: None,
-    })));
+    let run = Op::Thread(ThreadOp::Run(Box::new(run_request(
+        crate::Link::Terminal,
+        "sh",
+    ))));
     assert_eq!(crate::check(&run), Ok(()));
 }
 
@@ -1429,26 +1424,14 @@ fn a_stop_rejects_a_thread_id_with_a_space_and_a_run_has_none() {
 fn a_run_prompt_reaches_only_a_chat_thread() {
     let run = |link: crate::Link, prompt: Option<&str>, file: Option<&str>| {
         Op::Thread(ThreadOp::Run(Box::new(crate::Run {
-            link,
-            project_id: crate::ProjectId("project".into()),
             program: if link == crate::Link::Acp {
                 "opencode".into()
             } else {
                 "sh".into()
             },
-            title: None,
-            environment: EnvironmentSpec::Worktree {
-                base_branch: None,
-                branch: None,
-            },
-            visibility: None,
-            parent_thread_id: None,
-            quiet: false,
-            lifecycle_owner_thread_id: None,
-            options: Vec::new(),
             prompt: prompt.map(Into::into),
             prompt_file: file.map(Into::into),
-            metadata: None,
+            ..run_request(link, "")
         })))
     };
     assert_eq!(crate::check(&run(crate::Link::Acp, None, None)), Ok(()));
@@ -1478,7 +1461,7 @@ fn a_run_prompt_reaches_only_a_chat_thread() {
             Some(&"x".repeat(crate::TEXT_MAX + 1)),
             None
         )),
-        Err(format!("text is over {} MiB", crate::TEXT_MAX >> 20))
+        Err(format!("text is over {} MiB", crate::TEXT_MAX >> 20).into())
     );
 }
 
@@ -1486,26 +1469,13 @@ fn a_run_prompt_reaches_only_a_chat_thread() {
 fn a_run_names_each_of_its_own_options_once_and_only_on_a_chat_thread() {
     let run = |link: crate::Link, options: Vec<crate::OptionChoice>| {
         Op::Thread(ThreadOp::Run(Box::new(crate::Run {
-            link,
-            project_id: crate::ProjectId("project".into()),
             program: if link == crate::Link::Acp {
                 "opencode".into()
             } else {
                 "sh".into()
             },
-            title: None,
-            environment: EnvironmentSpec::Worktree {
-                base_branch: None,
-                branch: None,
-            },
-            visibility: None,
-            parent_thread_id: None,
-            quiet: false,
-            lifecycle_owner_thread_id: None,
             options,
-            prompt: None,
-            prompt_file: None,
-            metadata: None,
+            ..run_request(link, "")
         })))
     };
     let choice = |id: &str, value: &str| crate::OptionChoice {
@@ -1542,24 +1512,10 @@ fn a_run_names_each_of_its_own_options_once_and_only_on_a_chat_thread() {
 #[test]
 fn an_acp_run_accepts_any_program_and_core_resolves_it() {
     let acp = |program: &str| {
-        Op::Thread(ThreadOp::Run(Box::new(crate::Run {
-            link: crate::Link::Acp,
-            project_id: crate::ProjectId("project".into()),
-            program: program.into(),
-            title: None,
-            environment: EnvironmentSpec::Worktree {
-                base_branch: None,
-                branch: None,
-            },
-            visibility: None,
-            parent_thread_id: None,
-            quiet: false,
-            lifecycle_owner_thread_id: None,
-            options: Vec::new(),
-            prompt: None,
-            prompt_file: None,
-            metadata: None,
-        })))
+        Op::Thread(ThreadOp::Run(Box::new(run_request(
+            crate::Link::Acp,
+            program,
+        ))))
     };
     assert_eq!(crate::check(&acp("opencode")), Ok(()));
     assert_eq!(crate::check(&acp("/opt/bin/opencode --model fast")), Ok(()));
@@ -1621,19 +1577,9 @@ fn a_thread_and_a_run_carry_their_link_on_the_wire() {
         thread
     );
     let run = crate::Run {
-        link: crate::Link::Acp,
         project_id: crate::ProjectId("proj".into()),
-        program: "opencode".into(),
-        title: None,
         environment: EnvironmentSpec::Personal,
-        visibility: None,
-        parent_thread_id: None,
-        quiet: false,
-        lifecycle_owner_thread_id: None,
-        options: Vec::new(),
-        prompt: None,
-        prompt_file: None,
-        metadata: None,
+        ..run_request(crate::Link::Acp, "opencode")
     };
     round_trip(
         &run,
@@ -1702,7 +1648,7 @@ fn an_attachment_at_the_cap_rides_and_one_past_it_is_refused() {
         size: crate::ATTACHMENT_MAX_BYTES + 1,
     };
     assert!(
-        files(over).is_err_and(|error| error.contains("big.bin")),
+        files(over).is_err_and(|error| error.to_string().contains("big.bin")),
         "the over-cap file is named"
     );
 }
@@ -1727,7 +1673,8 @@ fn a_message_takes_ten_files_and_refuses_an_eleventh() {
     };
     assert_eq!(files(crate::ATTACHMENT_LIMIT), Ok(()));
     assert!(
-        files(crate::ATTACHMENT_LIMIT + 1).is_err_and(|error| error.contains("at most 10 files")),
+        files(crate::ATTACHMENT_LIMIT + 1)
+            .is_err_and(|error| error.to_string().contains("at most 10 files")),
         "the eleventh file is refused"
     );
 }
@@ -1765,7 +1712,7 @@ fn a_steer_names_its_text_or_a_waiting_message_and_nothing_else() {
         }],
     }));
     assert!(
-        with_files.is_err_and(|error| error.contains("files ride new text")),
+        with_files.is_err_and(|error| error.to_string().contains("files ride new text")),
         "files with a waiting message are refused rather than dropped"
     );
     assert_eq!(
@@ -1774,7 +1721,7 @@ fn a_steer_names_its_text_or_a_waiting_message_and_nothing_else() {
     );
     assert_eq!(
         steer(Some("x".repeat(crate::TEXT_MAX + 1)), None),
-        Err(format!("text is over {} MiB", crate::TEXT_MAX >> 20))
+        Err(format!("text is over {} MiB", crate::TEXT_MAX >> 20).into())
     );
     let edit = |text: String| {
         crate::check(&Op::Thread(ThreadOp::EditQueued {
@@ -1868,7 +1815,7 @@ fn a_surface_page_verb_names_its_panel_and_checks_its_text() {
             ref_id: 1,
             text: "x".repeat(crate::TEXT_MAX + 1),
         })),
-        Err(format!("text is over {} MiB", crate::TEXT_MAX >> 20))
+        Err(format!("text is over {} MiB", crate::TEXT_MAX >> 20).into())
     );
     assert_eq!(
         crate::check(&Op::Surface(SurfaceOp::Press {
@@ -1895,6 +1842,7 @@ fn a_browser_op_needs_a_plain_thread_and_a_web_address() {
         crate::check(&Op::Browser(BrowserOp::Open {
             url: url.into(),
             thread_id: ThreadId("thr_1".into()),
+            tab: None,
         }))
     };
     assert_eq!(
@@ -1906,12 +1854,14 @@ fn a_browser_op_needs_a_plain_thread_and_a_web_address() {
         crate::check(&Op::Browser(BrowserOp::Goto {
             url: "example.com".into(),
             thread_id: ThreadId("not plain".into()),
+            tab: None,
         })),
         Err("thread id must be a plain identifier".into())
     );
     assert_eq!(
         crate::check(&Op::Browser(BrowserOp::Snapshot {
             thread_id: ThreadId("thr_1".into()),
+            tab: None,
         })),
         Ok(())
     );
@@ -1925,6 +1875,7 @@ fn browser_acting_ops_are_checked_and_named_on_the_wire() {
         crate::check(&Op::Browser(BrowserOp::Type {
             text: String::new(),
             thread_id: thread_id(),
+            tab: None,
         })),
         Err("text must not be empty".into())
     );
@@ -1932,6 +1883,7 @@ fn browser_acting_ops_are_checked_and_named_on_the_wire() {
         crate::check(&Op::Browser(BrowserOp::Type {
             text: "x".repeat(1024 * 1024 + 1),
             thread_id: thread_id(),
+            tab: None,
         })),
         Err("text is over 1 MiB".into())
     );
@@ -1941,6 +1893,7 @@ fn browser_acting_ops_are_checked_and_named_on_the_wire() {
             text: Some("x".into()),
             file: Some("a".into()),
             thread_id: thread_id(),
+            tab: None,
         })),
         Err("pass the text or --file, not both".into())
     );
@@ -1950,6 +1903,7 @@ fn browser_acting_ops_are_checked_and_named_on_the_wire() {
             text: None,
             file: None,
             thread_id: thread_id(),
+            tab: None,
         })),
         Err("pass the text or --file".into())
     );
@@ -1959,6 +1913,7 @@ fn browser_acting_ops_are_checked_and_named_on_the_wire() {
             text: Some("x".repeat(1024 * 1024 + 1)),
             file: None,
             thread_id: thread_id(),
+            tab: None,
         })),
         Err("text is over 1 MiB".into())
     );
@@ -1968,6 +1923,7 @@ fn browser_acting_ops_are_checked_and_named_on_the_wire() {
             text: Some("ada@example.com".into()),
             file: None,
             thread_id: thread_id(),
+            tab: None,
         })),
         Ok(())
     );
@@ -1975,6 +1931,7 @@ fn browser_acting_ops_are_checked_and_named_on_the_wire() {
         crate::check(&Op::Browser(BrowserOp::Press {
             key: " ".into(),
             thread_id: thread_id(),
+            tab: None,
         })),
         Err("key must not be empty".into())
     );
@@ -1982,6 +1939,7 @@ fn browser_acting_ops_are_checked_and_named_on_the_wire() {
         crate::check(&Op::Browser(BrowserOp::Scroll {
             dy: f32::NAN,
             thread_id: thread_id(),
+            tab: None,
         })),
         Err("scroll must be a number".into())
     );
@@ -1989,6 +1947,7 @@ fn browser_acting_ops_are_checked_and_named_on_the_wire() {
         crate::check(&Op::Browser(BrowserOp::Scroll {
             dy: f32::INFINITY,
             thread_id: thread_id(),
+            tab: None,
         })),
         Err("scroll must be a number".into())
     );
@@ -1996,6 +1955,7 @@ fn browser_acting_ops_are_checked_and_named_on_the_wire() {
         crate::check(&Op::Browser(BrowserOp::Click {
             ref_id: 2,
             thread_id: thread_id(),
+            tab: None,
         })),
         Ok(())
     );
@@ -2004,6 +1964,7 @@ fn browser_acting_ops_are_checked_and_named_on_the_wire() {
         text: Some("ada".into()),
         file: None,
         thread_id: thread_id(),
+        tab: None,
     }))
     .unwrap();
     assert_eq!(fill["browser"]["fill"]["ref"], 2);
@@ -2018,12 +1979,14 @@ fn browser_input_at_the_edges_is_accepted() {
         Op::Browser(BrowserOp::Press {
             key: key.into(),
             thread_id: thread_id(),
+            tab: None,
         })
     };
     assert_eq!(
         crate::check(&Op::Browser(BrowserOp::Type {
             text: "x".repeat(1024 * 1024),
             thread_id: thread_id(),
+            tab: None,
         })),
         Ok(())
     );
@@ -2031,6 +1994,7 @@ fn browser_input_at_the_edges_is_accepted() {
         crate::check(&Op::Browser(BrowserOp::Type {
             text: "a".into(),
             thread_id: thread_id(),
+            tab: None,
         })),
         Ok(())
     );
@@ -2039,6 +2003,7 @@ fn browser_input_at_the_edges_is_accepted() {
         crate::check(&Op::Browser(BrowserOp::Scroll {
             dy: 120.0,
             thread_id: thread_id(),
+            tab: None,
         })),
         Ok(())
     );
@@ -2128,12 +2093,30 @@ fn event_kind_fields_are_camel_case_on_the_wire() {
         role: crate::Role::Agent,
         text: "hi".into(),
         message_id: Some("turn-1".into()),
+        origin: None,
         attachments: Vec::new(),
     };
     let wire = serde_json::to_value(&kind).unwrap();
     assert_eq!(wire["data"]["messageId"], "turn-1");
     assert!(wire["data"].get("message_id").is_none());
+    assert!(wire["data"].get("origin").is_none());
     assert_eq!(serde_json::from_value::<EventKind>(wire).unwrap(), kind);
+    let plugin = EventKind::Message {
+        role: crate::Role::User,
+        text: "hi".into(),
+        message_id: None,
+        origin: Some(crate::MessageOrigin::Plugin {
+            plugin_id: PluginId("dev.test.panel".into()),
+            user_gesture: false,
+        }),
+        attachments: Vec::new(),
+    };
+    let wire = serde_json::to_value(&plugin).unwrap();
+    assert_eq!(
+        wire["data"]["origin"],
+        json!({"kind": "plugin", "pluginId": "dev.test.panel", "userGesture": false})
+    );
+    assert_eq!(serde_json::from_value::<EventKind>(wire).unwrap(), plugin);
     let rewound = serde_json::to_value(EventKind::Rewound { before_seq: 7 }).unwrap();
     assert_eq!(rewound["data"]["beforeSeq"], 7);
 }
@@ -2229,7 +2212,7 @@ fn a_resize_outside_the_terminal_limits_is_refused() {
             terminal: None,
         })
     };
-    let refused: Result<(), String> =
+    let refused: Result<(), crate::CheckError> =
         Err("terminal size must be 2 to 1000 columns and 1 to 500 rows".into());
     for (cols, rows) in [
         (0, 24),
@@ -2257,12 +2240,16 @@ fn search_refusals_name_their_limits() {
         }))
     };
     assert_eq!(
-        search("x".repeat(SEARCH_TEXT_MAX + 1), None).unwrap_err(),
+        search("x".repeat(SEARCH_TEXT_MAX + 1), None)
+            .unwrap_err()
+            .to_string(),
         format!("search text is longer than {SEARCH_TEXT_MAX} characters")
     );
     assert!(search("x".repeat(SEARCH_TEXT_MAX), None).is_ok());
     assert_eq!(
-        search("x".into(), Some(SEARCH_LIMIT + 1)).unwrap_err(),
+        search("x".into(), Some(SEARCH_LIMIT + 1))
+            .unwrap_err()
+            .to_string(),
         format!("--limit must be from 1 to {SEARCH_LIMIT}")
     );
     assert!(search("x".into(), Some(SEARCH_LIMIT)).is_ok());
@@ -2327,20 +2314,11 @@ fn rules_refuse_a_control_character_but_keep_line_breaks_and_tabs() {
 #[test]
 fn an_automation_name_with_a_control_character_says_so() {
     let add = |name: &str| {
-        crate::check(&Op::Automation(crate::AutomationOp::Add {
-            name: name.into(),
-            body: "text".into(),
-            project_id: crate::ProjectId("prj_1".into()),
-            program: "claude".into(),
-            link: crate::Link::Terminal,
-            every: Some(5),
-            daily: None,
-            weekdays: None,
-            cron: None,
-            in_minutes: None,
-            environment: crate::EnvironmentSpec::ProjectDefault,
-            options: Vec::new(),
-        }))
+        crate::check(&automation_add(
+            crate::ProjectId("prj_1".into()),
+            name,
+            "text",
+        ))
     };
     assert_eq!(add("nightly"), Ok(()));
     assert_eq!(
@@ -2351,7 +2329,7 @@ fn an_automation_name_with_a_control_character_says_so() {
 
 #[test]
 fn bidi_overrides_are_refused_in_names_like_control_characters() {
-    use crate::{AutomationOp, ProjectId, SavedPromptOp, SectionId, SectionOp};
+    use crate::{ProjectId, SavedPromptOp, SectionId, SectionOp};
     for mark in ['\u{202A}', '\u{202E}', '\u{2066}', '\u{2069}'] {
         let reversed = format!("live {mark}evil");
         assert!(crate::saved_name(&reversed).is_err(), "{mark:?}");
@@ -2366,21 +2344,7 @@ fn bidi_overrides_are_refused_in_names_like_control_characters() {
             "{mark:?}"
         );
         assert!(
-            crate::check(&Op::Automation(AutomationOp::Add {
-                name: reversed.clone(),
-                body: "body".into(),
-                project_id: ProjectId::personal(),
-                program: "claude".into(),
-                link: crate::Link::Terminal,
-                every: Some(5),
-                daily: None,
-                weekdays: None,
-                cron: None,
-                in_minutes: None,
-                environment: crate::EnvironmentSpec::ProjectDefault,
-                options: Vec::new(),
-            }))
-            .is_err(),
+            crate::check(&automation_add(ProjectId::personal(), &reversed, "body")).is_err(),
             "{mark:?}"
         );
         assert!(
@@ -2600,6 +2564,134 @@ fn edit_sent_and_continue_round_trip() {
     );
 }
 
+fn indicator_thread() -> Thread {
+    Thread {
+        id: ThreadId("thr_1".into()),
+        project_id: crate::ProjectId("prj_1".into()),
+        environment_id: None,
+        title: "Thread".into(),
+        title_locked: false,
+        provider: "sh".into(),
+        link: crate::Link::Terminal,
+        status: ThreadStatus::Idle,
+        visibility: Visibility::Visible,
+        parent_thread_id: None,
+        quiet: false,
+        notify: crate::ThreadNotify::Default,
+        lifecycle_owner_thread_id: None,
+        section_id: None,
+        pinned: false,
+        last_read_at: Some(Timestamp(1)),
+        latest_attention_at: Timestamp(1),
+        mark: crate::ThreadMark::None,
+        archived_at: None,
+        created_at: Timestamp(0),
+        updated_at: Timestamp(0),
+    }
+}
+
+#[test]
+fn thread_indicator_precedence_matches_the_built_in_sidebar() {
+    let mut base = indicator_thread();
+    let cases = [
+        (
+            (true, true, true),
+            ThreadStatus::Error,
+            crate::ThreadMark::Done,
+            None,
+            crate::ThreadIndicator::Needs,
+        ),
+        (
+            (true, false, false),
+            ThreadStatus::Error,
+            crate::ThreadMark::None,
+            None,
+            crate::ThreadIndicator::Failed,
+        ),
+        (
+            (true, false, false),
+            ThreadStatus::Active,
+            crate::ThreadMark::None,
+            None,
+            crate::ThreadIndicator::Working,
+        ),
+        (
+            (false, true, false),
+            ThreadStatus::Idle,
+            crate::ThreadMark::Done,
+            Some(1),
+            crate::ThreadIndicator::Ended,
+        ),
+        (
+            (false, false, false),
+            ThreadStatus::Idle,
+            crate::ThreadMark::Done,
+            Some(1),
+            crate::ThreadIndicator::Unread,
+        ),
+        (
+            (false, false, false),
+            ThreadStatus::Idle,
+            crate::ThreadMark::None,
+            None,
+            crate::ThreadIndicator::Unread,
+        ),
+        (
+            (false, false, false),
+            ThreadStatus::Stopping,
+            crate::ThreadMark::None,
+            Some(1),
+            crate::ThreadIndicator::Working,
+        ),
+        (
+            (true, false, false),
+            ThreadStatus::Starting,
+            crate::ThreadMark::None,
+            Some(1),
+            crate::ThreadIndicator::Working,
+        ),
+        (
+            (false, false, false),
+            ThreadStatus::Active,
+            crate::ThreadMark::None,
+            Some(1),
+            crate::ThreadIndicator::Idle,
+        ),
+        (
+            (false, false, false),
+            ThreadStatus::Idle,
+            crate::ThreadMark::None,
+            Some(1),
+            crate::ThreadIndicator::Idle,
+        ),
+    ];
+    for ((busy, ended, asked), status, mark, read, expected) in cases {
+        base.status = status;
+        base.mark = mark;
+        base.last_read_at = read.map(Timestamp);
+        base.latest_attention_at = Timestamp(1);
+        assert_eq!(
+            crate::ThreadIndicator::of(&base, crate::ThreadActivity { busy, ended, asked }),
+            expected
+        );
+    }
+}
+
+#[test]
+fn thread_indicator_labels_match_the_built_in_sidebar() {
+    let labels = [
+        (crate::ThreadIndicator::Needs, "needs you"),
+        (crate::ThreadIndicator::Failed, "failed"),
+        (crate::ThreadIndicator::Working, "busy"),
+        (crate::ThreadIndicator::Ended, "ended"),
+        (crate::ThreadIndicator::Unread, "done"),
+        (crate::ThreadIndicator::Idle, "idle"),
+    ];
+    for (indicator, label) in labels {
+        assert_eq!(indicator.label(), label);
+    }
+}
+
 #[test]
 fn a_continue_title_is_plain_text_and_an_edit_is_bounded() {
     let titled = |title: Option<&str>| {
@@ -2617,7 +2709,8 @@ fn a_continue_title_is_plain_text_and_an_edit_is_bounded() {
         Err(format!(
             "a thread title is longer than {} characters",
             crate::TITLE_MAX
-        ))
+        )
+        .into())
     );
     let edited = |text: &str| {
         crate::check(&Op::Thread(ThreadOp::EditSent {
@@ -2633,4 +2726,18 @@ fn a_continue_title_is_plain_text_and_an_edit_is_bounded() {
     );
     assert_eq!(edited("again"), Ok(()));
     assert!(edited(&"x".repeat(crate::TEXT_MAX + 1)).is_err());
+}
+
+#[cfg(unix)]
+#[test]
+fn an_unreadable_icon_file_is_reported_as_unreadable() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("icon.svg");
+    std::fs::write(&path, "<svg/>").unwrap();
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o000)).unwrap();
+    let loaded = crate::svg::load(&path);
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
+    assert_eq!(loaded, Err(crate::svg::Error::Unreadable));
 }

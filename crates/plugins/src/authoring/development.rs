@@ -3,11 +3,9 @@ use std::fmt::Write as _;
 use std::io::{Read as _, Seek as _};
 use std::path::{Path, PathBuf};
 
-use kg_domain::{OpError, OpResult, PluginId};
-use serde_json::Value;
+use kg_domain::{OpError, OpResult};
 use tree_sitter::Node;
 
-use super::script::shown;
 use crate::{Result, discover};
 
 fn folder_error(path: &Path, error: std::io::Error) -> OpError {
@@ -23,11 +21,7 @@ fn folder_error(path: &Path, error: std::io::Error) -> OpError {
     }
 }
 
-pub(crate) fn new(
-    name: &str,
-    dir: Option<PathBuf>,
-    components: &gpui_shell::FrozenComponentRegistry,
-) -> Result<OpResult> {
+pub(crate) fn new(name: &str, dir: Option<PathBuf>) -> Result<OpResult> {
     if name.is_empty()
         || !name.split('-').all(|part| {
             !part.is_empty()
@@ -57,42 +51,42 @@ pub(crate) fn new(
         root.join("jsconfig.json"),
         include_str!("../../assets/starter/jsconfig.json"),
     )?;
-    let mut files = types(&root, components)?;
+    std::fs::create_dir(root.join("ui"))?;
+    std::fs::write(
+        root.join("ui/index.html"),
+        include_str!("../../assets/starter/ui/index.html"),
+    )?;
+    std::fs::write(
+        root.join("ui/app.js"),
+        include_str!("../../assets/starter/ui/app.js"),
+    )?;
+    std::fs::write(
+        root.join("README.md"),
+        include_str!("../../assets/starter/README.md").replace("__NAME__", name),
+    )?;
+    let mut files = types(&root)?;
     files.extend([
         root.join("kagan.json"),
         root.join("main.js"),
         root.join("jsconfig.json"),
+        root.join("README.md"),
+        root.join("ui/index.html"),
+        root.join("ui/app.js"),
     ]);
     Ok(OpResult::Files(files))
 }
 
-/// Writes the declarations a plugin type-checks against. They come from the app's whole catalog,
-/// so a component kagan adds is declared too.
-pub(crate) fn types(
-    root: &Path,
-    components: &gpui_shell::FrozenComponentRegistry,
-) -> Result<Vec<PathBuf>> {
+/// Writes the `kagan/*` declarations a plugin type-checks against.
+pub(crate) fn types(root: &Path) -> Result<Vec<PathBuf>> {
     if !root.is_dir() {
         return Err(OpError::Invalid(format!(
             "{} is not a folder",
             root.display()
         )));
     }
-    let mut files = gpui_shell::write_type_declarations_with_components(root, components)?;
-    let jobs = crate::jobs::Jobs::new();
-    let modules = crate::area::modules(
-        &PluginId("dev.kagan.types".into()),
-        crate::area::Values {
-            settings: std::rc::Rc::default(),
-            secrets: crate::secret::Store::new(None, root.to_path_buf()),
-            status: None,
-        },
-        &jobs,
-        None,
-        root,
-    );
+    let mut files = Vec::new();
     let mut declarations = String::new();
-    for (_, module) in modules {
+    for module in super::type_modules(root) {
         let body = module
             .declared()
             .ok_or_else(|| OpError::Failed(format!("{} has no declarations", module.name())))?;
@@ -103,55 +97,46 @@ pub(crate) fn types(
         )
         .map_err(|error| OpError::Failed(error.to_string()))?;
     }
+    declarations.push_str(include_str!("../../assets/standard.d.ts"));
     let path = root.join("kagan.d.ts");
     std::fs::write(&path, declarations)?;
     files.push(path);
+    let page = root.join("kagan-page.d.ts");
+    std::fs::write(&page, include_str!("../../assets/page.d.ts"))?;
+    files.push(page);
     Ok(files)
 }
 
 /// Checks a plugin's declarations and returns the problems that do not stop it from loading.
-pub(crate) fn check(
-    root: &Path,
-    data_dir: &Path,
-    components: &gpui_shell::FrozenComponentRegistry,
-) -> Result<Vec<String>> {
+pub(crate) fn check(root: &Path, data_dir: &Path) -> Result<Vec<String>> {
     let discovered = discover(root, data_dir)?;
-    let manifest: Value = serde_json::from_str(&std::fs::read_to_string(root.join("kagan.json"))?)?;
+    let outdated = discovered.manifest.outdated_reasons();
+    if !outdated.is_empty() {
+        return Err(OpError::Invalid(outdated.join("\n")));
+    }
     let source = std::fs::read_to_string(root.join(&discovered.manifest.entry))?;
-    let exports = exports(&source).map_err(|error| match error {
+    exports(&source).map_err(|error| match error {
         OpError::Invalid(message) => {
             OpError::Invalid(format!("{}: {message}", discovered.manifest.entry))
         }
         other => other,
     })?;
-    if !exports.contains("default") {
-        return Err(OpError::Invalid(
-            "entry must default-export a View class".into(),
-        ));
-    }
-    let mut declared = Vec::new();
-    contributions(&manifest["ui"], &mut declared);
-    for name in declared {
-        if !exports.contains(&name) {
-            return Err(OpError::Invalid(format!(
-                "declared view {name} is not exported by {}",
-                discovered.manifest.entry
-            )));
-        }
-    }
-    super::script::check(root, components)?;
-    plain_buttons(root)
-}
-
-// A plain `Button` is not one `kg ui` can find or click. `KgButton` takes the same calls and can.
-fn plain_buttons(root: &Path) -> Result<Vec<String>> {
+    super::script::check(root)?;
     let mut warnings = Vec::new();
-    for script in plugin_scripts(root)? {
-        let source = std::fs::read_to_string(&script)?;
-        if constructs_button(&source) {
-            let shown = shown(root, &script);
+    for panel in &discovered.manifest.ui.panels {
+        let Some(web) = panel.web.as_deref() else {
+            continue;
+        };
+        let html = crate::page::read_plugin_file(root, web).unwrap_or_default();
+        let html = String::from_utf8_lossy(&html).to_ascii_lowercase();
+        if html.contains("<iframe") {
             warnings.push(format!(
-                "{shown} uses Button, which kg ui cannot find or click; use KgButton"
+                "{web} contains an <iframe>; kagan's page policy blocks frames"
+            ));
+        }
+        if html.contains("<form") {
+            warnings.push(format!(
+                "{web} contains a <form>; kagan's page policy blocks forms"
             ));
         }
     }
@@ -190,80 +175,6 @@ pub(crate) fn plugin_scripts(root: &Path) -> Result<Vec<PathBuf>> {
     Ok(scripts)
 }
 
-// Spacing, comments and strings do not matter: the syntax tree decides. A script that does not
-// parse is left to the load to report.
-fn constructs_button(source: &str) -> bool {
-    script_has(source, |node| {
-        node.kind() == "new_expression"
-            && node
-                .child_by_field_name("constructor")
-                .is_some_and(|constructor| {
-                    constructor.kind() == "identifier"
-                        && &source[constructor.byte_range()] == "Button"
-                })
-    })
-}
-
-pub(crate) fn calls_webview_store(root: &Path) -> bool {
-    plugin_scripts(root).is_ok_and(|scripts| {
-        scripts
-            .iter()
-            .any(|path| std::fs::read_to_string(path).is_ok_and(|source| calls_store_true(&source)))
-    })
-}
-
-// True when the chain starts at `new WebView(...)`, optionally followed by more calls such as `.url(...)`.
-fn is_webview_chain(node: tree_sitter::Node, source: &str) -> bool {
-    let mut node = node;
-    loop {
-        match node.kind() {
-            "call_expression" => {
-                let Some(function) = node.child_by_field_name("function") else {
-                    return false;
-                };
-                if function.kind() != "member_expression" {
-                    return false;
-                }
-                let Some(object) = function.child_by_field_name("object") else {
-                    return false;
-                };
-                node = object;
-            }
-            "new_expression" => {
-                return node
-                    .child_by_field_name("constructor")
-                    .is_some_and(|constructor| &source[constructor.byte_range()] == "WebView");
-            }
-            _ => return false,
-        }
-    }
-}
-
-fn calls_store_true(source: &str) -> bool {
-    script_has(source, |node| {
-        node.kind() == "call_expression"
-            && node
-                .child_by_field_name("function")
-                .is_some_and(|function| {
-                    function.kind() == "member_expression"
-                        && function
-                            .child_by_field_name("property")
-                            .is_some_and(|property| &source[property.byte_range()] == "store")
-                        && function
-                            .child_by_field_name("object")
-                            .is_some_and(|object| is_webview_chain(object, source))
-                })
-            && node
-                .child_by_field_name("arguments")
-                .is_some_and(|arguments| {
-                    let mut cursor = arguments.walk();
-                    arguments
-                        .named_children(&mut cursor)
-                        .any(|argument| &source[argument.byte_range()] == "true")
-                })
-    })
-}
-
 pub(crate) fn javascript_parser()
 -> std::result::Result<tree_sitter::Parser, tree_sitter::LanguageError> {
     let mut parser = tree_sitter::Parser::new();
@@ -281,38 +192,6 @@ fn walk(node: Node<'_>, mut visit: impl FnMut(Node<'_>) -> bool) -> bool {
         nodes.extend(node.children(&mut cursor));
     }
     false
-}
-
-fn script_has(source: &str, hit: impl FnMut(Node<'_>) -> bool) -> bool {
-    let Ok(mut parser) = javascript_parser() else {
-        return false;
-    };
-    let Some(tree) = parser.parse(source, None) else {
-        return false;
-    };
-    walk(tree.root_node(), hit)
-}
-
-fn contributions(value: &Value, declared: &mut Vec<String>) {
-    match value {
-        Value::Object(fields) => {
-            for (key, value) in fields {
-                if matches!(key.as_str(), "view" | "overlay" | "settings") {
-                    if let Some(name) = value.as_str() {
-                        declared.push(name.into());
-                    }
-                } else {
-                    contributions(value, declared);
-                }
-            }
-        }
-        Value::Array(values) => {
-            for value in values {
-                contributions(value, declared);
-            }
-        }
-        Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_) => {}
-    }
 }
 
 fn exports(source: &str) -> Result<BTreeSet<String>> {

@@ -1,19 +1,18 @@
-use gpui_kit::assets::IconName;
-use gpui_kit::component::{ActiveTheme as _, h_flex};
-use gpui_kit::prelude::FluentBuilder as _;
-use gpui_kit::{
+use gpui::prelude::FluentBuilder as _;
+use gpui::{
     AnyElement, App, Context, ElementId, FontWeight, InteractiveElement as _, IntoElement,
     ParentElement as _, Role, StatefulInteractiveElement as _, Styled as _, Window, div, px,
 };
 use kg_core::Workspace;
 use kg_domain::{Op, SurfaceOp};
+use kg_kit::component::{ActiveTheme as _, h_flex};
+use kg_kit::icons::IconName;
 
 use crate::theme::{SpaceStep, TypeScale as _, fixed, space};
 
 use super::tabs::{self, CloseTab};
 use super::{ActivatePanelHeader, BUILT_IN, Fill, Tab, ToggleFill, plugin_body};
 use crate::kagan::controls::{menu_popup, text_width};
-use crate::kagan::screen;
 use crate::kagan::surface::{Slot, body_id, fills};
 use crate::kagan::{Kagan, tab_stop};
 use crate::ui_observe::UiObserveExt as _;
@@ -28,7 +27,7 @@ pub(super) fn tab_body(
     let body = match tab {
         Tab::Questions => Some(kagan.render_needs(window, cx).into_any_element()),
         Tab::Changes => Some(kagan.render_changes(window, cx).into_any_element()),
-        Tab::Details => Some(kagan.render_details(cx)),
+        Tab::Details => Some(kagan.details.clone().into_any_element()),
         Tab::Browser => return Some(kagan.render_browser(cx)),
         Tab::Terminal(number) => {
             let view = kagan.tabs.view(*number)?.clone();
@@ -54,12 +53,12 @@ pub(super) fn tab_body(
             .id(ElementId::Name(body_id(&slot.id).into()))
             .ui_container()
             .size_full()
-            .when(!page, gpui_kit::Styled::p_3)
-            .when(page, gpui_kit::Styled::overflow_hidden)
+            .when(!page, gpui::Styled::p_3)
+            .when(page, gpui::Styled::overflow_hidden)
             // A web page is native and takes the mouse the window never sees, so it starts 8 points
             // inside the drawer, clear of the seam's divider band.
             .when(slot.web.is_some(), |body| {
-                body.pl(gpui_kit::px(crate::design::fixed::PAGE_INSET))
+                body.pl(gpui::px(crate::design::fixed::PAGE_INSET))
             })
             .track_focus(&slot.focus)
             .child(plugin_body(slot, true, window, cx))
@@ -101,20 +100,20 @@ pub(super) fn tab_bar(
             tabs.push((tab, drawn, width));
         }
     }
-    // A tab that does not fit goes whole into the `+N` gate; the row never shows half a label.
+    // A tab that does not fit goes whole into the `+N` overflow; the row never shows half a label.
     let widths: Vec<f32> = tabs.iter().map(|(_, _, width)| *width).collect();
     let chosen = selected.and_then(|selected| tabs.iter().position(|(tab, _, _)| tab == selected));
     // A waiting Questions tab is always drawn, whatever the person chose.
     let waiting = tabs.iter().position(|(tab, _, _)| *tab == Tab::Questions);
-    // The gate is there whenever a panel can open, so the `+` has a home even when every tab fits.
     let door = kagan.right_panel_door(cx);
-    let mut drawn = run(&widths, room(kagan, window, cx, door), chosen, waiting, cx);
+    let full = kagan.right_drawn();
+    let mut drawn = run(&widths, room(kagan, cx, door, false, full), chosen, waiting);
     let mut hidden = tabs.len() - drawn.len();
-    if hidden > 0 && !door {
-        drawn = run(&widths, room(kagan, window, cx, true), chosen, waiting, cx);
+    if hidden > 0 {
+        drawn = run(&widths, room(kagan, cx, door, true, full), chosen, waiting);
         hidden = tabs.len() - drawn.len();
     }
-    let gate = hidden > 0 || door;
+    let gap = px(fixed::GAP_TIGHT);
     h_flex()
         .id("right-tab-bar")
         .ui_container()
@@ -123,7 +122,7 @@ pub(super) fn tab_bar(
         .min_w_0()
         .items_center()
         .h(px(fixed::BAR_HEIGHT))
-        .gap(px(space(SpaceStep::Xs, cx)))
+        .gap(gap)
         .pl(px(space(SpaceStep::Sm, cx) + leading_inset(kagan)))
         .pr(px(right_pad(kagan, cx)))
         .border_b_1()
@@ -136,7 +135,7 @@ pub(super) fn tab_bar(
                 .min_w_0()
                 .flex_1()
                 .overflow_hidden()
-                .gap(px(space(SpaceStep::Xs, cx)))
+                .gap(gap)
                 .children(
                     tabs.into_iter()
                         .enumerate()
@@ -144,10 +143,11 @@ pub(super) fn tab_bar(
                         .map(|(_, (_, tab, _))| tab),
                 ),
         )
-        .when(gate, |bar| bar.child(overflow_button(hidden, kagan, cx)))
-        .when(kagan.panes.right, |bar| {
-            bar.child(full_button(kagan, window, cx))
+        .when(hidden > 0, |bar| {
+            bar.child(overflow_button(hidden, kagan, cx))
         })
+        .when(door, |bar| bar.child(add_button(kagan, cx)))
+        .when(full, |bar| bar.child(full_button(kagan, window, cx)))
         .into_any_element()
 }
 
@@ -207,32 +207,33 @@ fn tab_room(pane: f32, buttons: &[f32], gap: f32, sides: f32) -> f32 {
 }
 
 // The room the tabs have, taken from the width the panel is drawn at, for the buttons beside them.
-fn room(kagan: &Kagan, window: &mut Window, cx: &App, door: bool) -> f32 {
-    let drawn = kagan.panes.right;
-    let pane = if kagan.screen.drawn(screen::Side::Right) && !kagan.panes.right {
-        crate::design::geometry::shell::RIGHT_DEFAULT_WIDTH
-    } else if drawn && kagan.right.fill == Fill::Window {
-        f32::from(window.viewport_size().width) - crate::design::geometry::shell::RAIL_WIDTH
-    } else {
-        kagan.drawer_width(cx)
-    };
-    let buttons: &[f32] = match (door, drawn) {
-        (true, true) => &[fixed::BAR_GATE, fixed::BAR_DOOR],
-        (true, false) => &[fixed::BAR_GATE],
-        (false, true) => &[fixed::BAR_DOOR],
-        (false, false) => &[],
-    };
+fn room(kagan: &Kagan, cx: &App, door: bool, overflow: bool, full: bool) -> f32 {
+    let pane = kagan.right_pane_width(cx);
+    let mut buttons = [0.; 3];
+    let mut count = 0;
+    if overflow {
+        buttons[count] = fixed::BAR_GATE;
+        count += 1;
+    }
+    if door {
+        buttons[count] = fixed::BAR_DOOR;
+        count += 1;
+    }
+    if full {
+        buttons[count] = fixed::BAR_DOOR;
+        count += 1;
+    }
     tab_room(
         pane,
-        buttons,
-        space(SpaceStep::Xs, cx),
+        &buttons[..count],
+        fixed::GAP_TIGHT,
         space(SpaceStep::Sm, cx) + right_pad(kagan, cx) + leading_inset(kagan),
     )
 }
 
 fn right_pad(kagan: &Kagan, cx: &App) -> f32 {
     let sm = space(SpaceStep::Sm, cx);
-    if kagan.panes.right && kagan.right.fill == Fill::Window {
+    if kagan.full_screen() {
         crate::design::fixed::PAGE_INSET + space(SpaceStep::Md, cx) + fixed::ICON_SLOT + sm
     } else {
         sm
@@ -241,7 +242,7 @@ fn right_pad(kagan: &Kagan, cx: &App) -> f32 {
 
 // In Full screen the drawer takes the window's top-left, where macOS draws its window buttons.
 fn leading_inset(kagan: &Kagan) -> f32 {
-    if cfg!(target_os = "macos") && kagan.panes.right && kagan.right.fill == Fill::Window {
+    if cfg!(target_os = "macos") && kagan.full_screen() {
         fixed::TRAFFIC_LIGHT_INSET
     } else {
         0.
@@ -250,14 +251,8 @@ fn leading_inset(kagan: &Kagan) -> f32 {
 
 // The whole tabs the row draws, in order: the waiting Questions tab and the chosen tab always,
 // then every other tab that still fits. What is left over becomes the `+N` gate.
-fn run(
-    widths: &[f32],
-    room: f32,
-    chosen: Option<usize>,
-    waiting: Option<usize>,
-    cx: &App,
-) -> Vec<usize> {
-    let gap = space(SpaceStep::Xs, cx);
+fn run(widths: &[f32], room: f32, chosen: Option<usize>, waiting: Option<usize>) -> Vec<usize> {
+    let gap = fixed::GAP_TIGHT;
     let mut kept: Vec<usize> = waiting.into_iter().collect();
     if let Some(chosen) = chosen
         && !kept.contains(&chosen)
@@ -357,14 +352,8 @@ fn plugin_tab(slot: &Slot, selected: Option<&Tab>, cx: &mut Context<Kagan>) -> A
 }
 
 fn overflow_button(hidden: usize, kagan: &Kagan, cx: &mut Context<Kagan>) -> AnyElement {
-    // The count names the tabs the row had to hide; the `Open a panel…` door is not a tab, so with
-    // nothing hidden the gate is the `+` alone. Its name tells it apart from the Panels door.
-    let label = if hidden > 0 {
-        format!("+{hidden}")
-    } else {
-        "+".to_owned()
-    };
-    let name = "More panels";
+    let label = format!("+{hidden}");
+    let name = "More tabs";
     let menu = kagan
         .right
         .overflow_menu
@@ -412,82 +401,110 @@ fn overflow_button(hidden: usize, kagan: &Kagan, cx: &mut Context<Kagan>) -> Any
                 name,
             ))
         })
-        .when_some(
-            kagan.right.menu.as_ref().map(|(menu, _)| menu.clone()),
-            |wrap, menu| {
-                wrap.child(menu_popup(
-                    &menu,
-                    "right-tab-menu-layer",
-                    "right-tab-menu",
-                    "Open a panel…",
-                ))
-            },
+        .into_any_element()
+}
+
+fn add_button(kagan: &Kagan, cx: &mut Context<Kagan>) -> AnyElement {
+    let menu = kagan.right.menu.as_ref().map(|(menu, _)| menu.clone());
+    let focus = kagan.right.add_focus.clone();
+    div()
+        .id("right-tab-add")
+        .ui_observe_as(Facts {
+            selected: Some(menu.is_some()),
+            focus: Some(focus.clone()),
+            ..Facts::button("Add panel")
+        })
+        .relative()
+        .flex_shrink_0()
+        .track_focus(&focus)
+        .tab_stop(true)
+        .key_context("PanelHeader")
+        .on_action(cx.listener(|this, _: &ActivatePanelHeader, window, cx| {
+            this.open_right_menu(window, cx);
+        }))
+        .child(
+            crate::design::IconButton::new("right-tab-add-button", IconName::Plus, "Add panel")
+                .tooltip("Add a panel…")
+                .focus(&focus)
+                .when(menu.is_some(), crate::design::IconButton::selected)
+                .on_click(cx.listener(|this, _, window, cx| {
+                    this.open_right_menu(window, cx);
+                })),
         )
+        .when_some(menu, |wrap, menu| {
+            wrap.child(menu_popup(
+                &menu,
+                "right-tab-add-layer",
+                "right-tab-add-menu",
+                "Add panel",
+            ))
+        })
         .into_any_element()
 }
 
 #[cfg(test)]
 mod tests {
     use super::{run, tab_room};
+
     use crate::design::geometry::shell::RIGHT_DEFAULT_WIDTH;
     use crate::theme::fixed;
 
-    // The bar pads 8 at the start and 12 before the door, and leaves a 4-point gap before the
-    // 24-point door, the 24-point Full screen control and the 32-point pill.
+    // The bar pads 8 each side and leaves a 2-point gap before each button.
     #[test]
     fn the_tabs_get_the_panel_less_its_padding_buttons_and_gaps() {
-        assert!((tab_room(320., &[32., 24., 24.], 4., 20.) - 208.).abs() < 0.01);
-        assert!((tab_room(320., &[32., 24.], 4., 20.) - 236.).abs() < 0.01);
-        assert!((tab_room(320., &[24.], 4., 20.) - 272.).abs() < 0.01);
+        assert!((tab_room(320., &[32., 24., 24.], 2., 16.) - 218.).abs() < 0.01);
+        assert!((tab_room(320., &[24., 24.], 2., 16.) - 252.).abs() < 0.01);
+        assert!((tab_room(320., &[24.], 2., 16.) - 278.).abs() < 0.01);
     }
 
-    // Two tabs of 60 fit in 128 points: 60 + 4 + 60.
-    #[gpui_kit::test]
-    fn a_waiting_questions_tab_and_the_chosen_one_are_always_drawn(
-        cx: &mut gpui_kit::TestAppContext,
-    ) {
+    // Two tabs of 60 fit in 124 points: 60 + 2 + 60.
+    #[test]
+    fn a_waiting_questions_tab_and_the_chosen_one_are_always_drawn() {
         let widths = vec![60., 60., 60., 60.];
-        cx.update(|cx| {
-            let drawn = run(&widths, 128., Some(3), Some(0), cx);
-            assert!(drawn.contains(&0), "the waiting Questions tab went");
-            assert!(drawn.contains(&3), "the chosen tab went");
-            assert_eq!(drawn, vec![0, 3], "only what fits is drawn");
-        });
+        let drawn = run(&widths, 124., Some(3), Some(0));
+        assert!(drawn.contains(&0), "the waiting Questions tab went");
+        assert!(drawn.contains(&3), "the chosen tab went");
+        assert_eq!(drawn, vec![0, 3], "only what fits is drawn");
     }
 
-    #[gpui_kit::test]
-    fn everything_drawn_means_no_overflow_gate(cx: &mut gpui_kit::TestAppContext) {
+    #[test]
+    fn everything_drawn_means_no_overflow_gate() {
         let widths = vec![60., 60.];
-        cx.update(|cx| {
-            assert_eq!(run(&widths, 124., Some(1), Some(0), cx), vec![0, 1]);
-            assert_eq!(run(&widths, 123., Some(1), Some(0), cx), vec![0, 1]);
-        });
+        assert_eq!(run(&widths, 122., Some(1), Some(0)), vec![0, 1]);
+        assert_eq!(run(&widths, 121., Some(1), Some(0)), vec![0, 1]);
     }
 
-    // The drawer's 280 points leave 168 beside the Full screen control, the gate and the door; a
-    // tab in the 168..196 band is gated, not drawn and cut.
-    #[gpui_kit::test]
-    fn a_tab_past_the_280_point_drawers_room_is_gated(cx: &mut gpui_kit::TestAppContext) {
-        let room = cx.update(|cx| {
-            tab_room(
-                RIGHT_DEFAULT_WIDTH,
-                &[fixed::BAR_GATE, fixed::BAR_DOOR, fixed::BAR_DOOR],
-                crate::theme::space(crate::theme::SpaceStep::Xs, cx),
-                crate::theme::space(crate::theme::SpaceStep::Sm, cx) * 2.
-                    + crate::theme::space(crate::theme::SpaceStep::Xs, cx),
-            )
-        });
-        assert!((room - 168.).abs() < 0.01, "the bar gives the tabs {room}");
-        cx.update(|cx| {
-            assert_eq!(
-                run(&[70., 60., 30.], room, Some(1), None, cx),
-                vec![0, 1, 2]
-            );
-            assert_eq!(
-                run(&[70., 60., 38.], room, Some(1), None, cx),
-                vec![0, 1],
-                "172 points fit the old 196 but not the bar's real 168"
-            );
-        });
+    // The drawer's 280 points leave 212 beside the add and Full screen controls, or 178 with the
+    // overflow count too; a tab past the room is gated, not drawn and cut.
+    #[test]
+    fn a_tab_past_the_280_point_drawers_room_is_gated() {
+        let room = tab_room(
+            RIGHT_DEFAULT_WIDTH,
+            &[fixed::BAR_DOOR, fixed::BAR_DOOR],
+            2.,
+            16.,
+        );
+        assert!((room - 212.).abs() < 0.01, "the bar gives the tabs {room}");
+        let narrow = tab_room(
+            RIGHT_DEFAULT_WIDTH,
+            &[fixed::BAR_GATE, fixed::BAR_DOOR, fixed::BAR_DOOR],
+            2.,
+            16.,
+        );
+        assert!((narrow - 178.).abs() < 0.01, "with overflow: {narrow}");
+        assert_eq!(run(&[70., 60., 30.], room, Some(1), None), vec![0, 1, 2]);
+        assert_eq!(run(&[70., 60., 80.], room, Some(1), None), vec![0, 1]);
+    }
+
+    #[test]
+    fn three_short_tabs_fit_the_280_point_drawer() {
+        let room = tab_room(
+            RIGHT_DEFAULT_WIDTH,
+            &[fixed::BAR_DOOR, fixed::BAR_DOOR],
+            2.,
+            16.,
+        );
+        assert_eq!(run(&[63., 50., 88.], room, Some(2), None), vec![0, 1, 2]);
+        assert!(63. + 50. + 88. + 4. <= room);
     }
 }

@@ -1,6 +1,6 @@
-use super::{FILE_REFUSAL, click, fill, press, script, scroll, select, type_text};
+use super::{FILE_REFUSAL, click, drag, fill, press, script, scroll, select, type_text};
 use crate::kagan::browser::snapshot::parse_info;
-use kg_domain::{BrowserOp, OpError, PageAction, SurfaceOp, ThreadId};
+use kg_domain::{BrowserOp, DropSide, OpError, PageAction, SurfaceOp, ThreadId};
 
 #[test]
 fn a_text_argument_stays_inside_a_json_string() {
@@ -18,7 +18,13 @@ fn a_text_argument_stays_inside_a_json_string() {
 
 #[test]
 fn a_dead_ref_asks_for_a_fresh_snapshot() {
-    for script in [click(7), fill(7, "x"), select(7, "x")] {
+    for script in [
+        click(7),
+        fill(7, "x"),
+        select(7, "x"),
+        drag(7, 2, DropSide::Middle),
+        drag(1, 7, DropSide::Middle),
+    ] {
         assert!(
             script.contains("take a fresh snapshot"),
             "a dead ref says how to recover: {script}"
@@ -36,7 +42,7 @@ fn a_dead_ref_asks_for_a_fresh_snapshot() {
 
 #[test]
 fn a_file_input_is_refused_before_any_event() {
-    for script in [click(1), fill(1, "x")] {
+    for script in [click(1), fill(1, "x"), drag(1, 2, DropSide::Middle)] {
         let refusal = script.find(FILE_REFUSAL).expect("the refusal");
         let event = script.find("pointerdown").or_else(|| script.find("put("));
         assert!(refusal < event.expect("an event or a write"), "{script}");
@@ -116,6 +122,9 @@ fn script_runs_every_page_action() {
         .contains("options.find")
     );
     assert!(built(PageAction::Scroll { dy: 5.0 }).contains("scrollBy"));
+    let drag = drag(1, 2, DropSide::Bottom);
+    assert!(drag.contains("dragstart") && drag.contains(r#"dragged("drop""#));
+    assert!(drag.contains("0.875"));
     assert!(script(&PageAction::Press { key: "f13" }).is_err());
 }
 
@@ -130,29 +139,35 @@ fn one_page_action_serves_the_browser_and_a_surface() {
         BrowserOp::Click {
             ref_id: 2,
             thread_id: thread.clone(),
+            tab: None,
         },
         BrowserOp::Fill {
             ref_id: 3,
             text: Some("hello".into()),
             file: None,
             thread_id: thread.clone(),
+            tab: None,
         },
         BrowserOp::Type {
             text: "there".into(),
             thread_id: thread.clone(),
+            tab: None,
         },
         BrowserOp::Press {
             key: "enter".into(),
             thread_id: thread.clone(),
+            tab: None,
         },
         BrowserOp::Select {
             ref_id: 4,
             option: "Red".into(),
             thread_id: thread.clone(),
+            tab: None,
         },
         BrowserOp::Scroll {
             dy: -240.0,
             thread_id: thread.clone(),
+            tab: None,
         },
     ];
     let surface = [

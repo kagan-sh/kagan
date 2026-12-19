@@ -32,7 +32,7 @@ Commands:
   window        The application menu and the window
   surface       Plugin surfaces in the window
   keymap        Keyboard shortcuts: built-in ones and plugin commands
-  preference    Read or save a preference: confirm-archive, agent-integration, allow-native-subagents, default-acp-mode, notify, plugin-status, update-check, usage-limits, branch-prefix, font-ui, font-terminal, terminal-copy-on-select, terminal-links-browser, density, setup-guide, sidebar-order, sidebar-hide-empty-projects, sidebar-unread-first, delete-archived, delete-archived-days, terminal-font-size, review-viewed, rail-hidden, slot.threads, slot.review and slot.chat (set from the window or with kg plugin use), or one window's `<window>.left-sidebar`, `<window>.left-width`, `<window>.right-width`, `<window>.review-wrap` and `<window>.review-split`, where `<window>` is a window id such as main
+  preference    Read or save a preference: confirm-archive, agent-integration, allow-native-subagents, default-acp-mode, notify, plugin-status, plugin-safe-mode, update-check, usage-limits, branch-prefix, font-ui, font-terminal, terminal-copy-on-select, terminal-links-browser, density, setup-guide, sidebar-order, sidebar-hide-empty-projects, sidebar-unread-first, sidebar-compact-rows, drawer-default-open, activity-strip-visible, delete-archived, delete-archived-days, terminal-font-size, review-viewed, rail-hidden, slot.threads, slot.review and slot.chat (set from the window or with kg plugin use), or one window's `<window>.left-sidebar`, `<window>.left-width`, `<window>.right-width`, `<window>.review-wrap` and `<window>.review-split`, where `<window>` is a window id such as main
   instructions  Agent rules: the global rules, or one project's, that a thread's program is told
   ui            Native window for QA and agents
   notify        System notifications
@@ -47,6 +47,9 @@ Commands:
 Options:
       --json
           Print compact JSON; failures print the error envelope
+
+      --safe-mode
+          Start kagan with plugins paused and built-in views; grants and data are kept
 
   -h, --help
           Print help
@@ -81,6 +84,9 @@ Options:
       --thread <THREAD>
           
 
+      --safe-mode
+          Start kagan with plugins paused and built-in views; grants and data are kept
+
   -h, --help
           Print help
 ```
@@ -105,6 +111,9 @@ Options:
       --environment-id <ENVIRONMENT_ID>
           [env: KG_ENVIRONMENT_ID=]
 
+      --safe-mode
+          Start kagan with plugins paused and built-in views; grants and data are kept
+
   -h, --help
           Print help
 ```
@@ -123,6 +132,9 @@ Arguments:
 Options:
       --json
           Print compact JSON; failures print the error envelope
+
+      --safe-mode
+          Start kagan with plugins paused and built-in views; grants and data are kept
 
   -h, --help
           Print help
@@ -150,6 +162,9 @@ Commands:
 Options:
       --json
           Print compact JSON; failures print the error envelope
+
+      --safe-mode
+          Start kagan with plugins paused and built-in views; grants and data are kept
 
   -h, --help
           Print help
@@ -353,6 +368,9 @@ Options:
       --json
           Print compact JSON; failures print the error envelope
 
+      --safe-mode
+          Start kagan with plugins paused and built-in views; grants and data are kept
+
   -h, --help
           Print help
 ```
@@ -417,6 +435,9 @@ Commands:
 Options:
       --json
           Print compact JSON; failures print the error envelope
+
+      --safe-mode
+          Start kagan with plugins paused and built-in views; grants and data are kept
 
   -h, --help
           Print help
@@ -1560,6 +1581,9 @@ Options:
       --json
           Print compact JSON; failures print the error envelope
 
+      --safe-mode
+          Start kagan with plugins paused and built-in views; grants and data are kept
+
   -h, --help
           Print help
 ```
@@ -1788,6 +1812,9 @@ Options:
       --json
           Print compact JSON; failures print the error envelope
 
+      --safe-mode
+          Start kagan with plugins paused and built-in views; grants and data are kept
+
   -h, --help
           Print help
 ```
@@ -1909,6 +1936,9 @@ Options:
       --json
           Print compact JSON; failures print the error envelope
 
+      --safe-mode
+          Start kagan with plugins paused and built-in views; grants and data are kept
+
   -h, --help
           Print help
 ```
@@ -2028,6 +2058,9 @@ Commands:
 Options:
       --json
           Print compact JSON; failures print the error envelope
+
+      --safe-mode
+          Start kagan with plugins paused and built-in views; grants and data are kept
 
   -h, --help
           Print help
@@ -2152,6 +2185,9 @@ Options:
       --json
           Print compact JSON; failures print the error envelope
 
+      --safe-mode
+          Start kagan with plugins paused and built-in views; grants and data are kept
+
   -h, --help
           Print help
 ```
@@ -2245,6 +2281,9 @@ Commands:
 Options:
       --json
           Print compact JSON; failures print the error envelope
+
+      --safe-mode
+          Start kagan with plugins paused and built-in views; grants and data are kept
 
   -h, --help
           Print help
@@ -2828,6 +2867,9 @@ Options:
       --json
           Print compact JSON; failures print the error envelope
 
+      --safe-mode
+          Start kagan with plugins paused and built-in views; grants and data are kept
+
   -h, --help
           Print help
 ```
@@ -2849,6 +2891,9 @@ Commands:
 Options:
       --json
           Print compact JSON; failures print the error envelope
+
+      --safe-mode
+          Start kagan with plugins paused and built-in views; grants and data are kept
 
   -h, --help
           Print help
@@ -2945,6 +2990,9 @@ Commands:
 Options:
       --json
           Print compact JSON; failures print the error envelope
+
+      --safe-mode
+          Start kagan with plugins paused and built-in views; grants and data are kept
 
   -h, --help
           Print help
@@ -3082,6 +3130,9 @@ Options:
       --json
           Print compact JSON; failures print the error envelope
 
+      --safe-mode
+          Start kagan with plugins paused and built-in views; grants and data are kept
+
   -h, --help
           Print help
 ```
@@ -3168,6 +3219,9 @@ Options:
       --json
           Print compact JSON; failures print the error envelope
 
+      --safe-mode
+          Start kagan with plugins paused and built-in views; grants and data are kept
+
   -h, --help
           Print help
 ```
@@ -3251,6 +3305,9 @@ Commands:
 Options:
       --json
           Print compact JSON; failures print the error envelope
+
+      --safe-mode
+          Start kagan with plugins paused and built-in views; grants and data are kept
 
   -h, --help
           Print help
@@ -3597,6 +3654,9 @@ Options:
       --json
           Print compact JSON; failures print the error envelope
 
+      --safe-mode
+          Start kagan with plugins paused and built-in views; grants and data are kept
+
   -h, --help
           Print help
 ```
@@ -3841,6 +3901,9 @@ Options:
       --json
           Print compact JSON; failures print the error envelope
 
+      --safe-mode
+          Start kagan with plugins paused and built-in views; grants and data are kept
+
   -h, --help
           Print help
 ```
@@ -3982,7 +4045,7 @@ Options:
 ## `kg preference`
 
 ```text
-Read or save a preference: confirm-archive, agent-integration, allow-native-subagents, default-acp-mode, notify, plugin-status, update-check, usage-limits, branch-prefix, font-ui, font-terminal, terminal-copy-on-select, terminal-links-browser, density, setup-guide, sidebar-order, sidebar-hide-empty-projects, sidebar-unread-first, delete-archived, delete-archived-days, terminal-font-size, review-viewed, rail-hidden, slot.threads, slot.review and slot.chat (set from the window or with kg plugin use), or one window's `<window>.left-sidebar`, `<window>.left-width`, `<window>.right-width`, `<window>.review-wrap` and `<window>.review-split`, where `<window>` is a window id such as main
+Read or save a preference: confirm-archive, agent-integration, allow-native-subagents, default-acp-mode, notify, plugin-status, plugin-safe-mode, update-check, usage-limits, branch-prefix, font-ui, font-terminal, terminal-copy-on-select, terminal-links-browser, density, setup-guide, sidebar-order, sidebar-hide-empty-projects, sidebar-unread-first, sidebar-compact-rows, drawer-default-open, activity-strip-visible, delete-archived, delete-archived-days, terminal-font-size, review-viewed, rail-hidden, slot.threads, slot.review and slot.chat (set from the window or with kg plugin use), or one window's `<window>.left-sidebar`, `<window>.left-width`, `<window>.right-width`, `<window>.review-wrap` and `<window>.review-split`, where `<window>` is a window id such as main
 
 Usage: kg preference [OPTIONS] <COMMAND>
 
@@ -3994,6 +4057,9 @@ Commands:
 Options:
       --json
           Print compact JSON; failures print the error envelope
+
+      --safe-mode
+          Start kagan with plugins paused and built-in views; grants and data are kept
 
   -h, --help
           Print help
@@ -4050,6 +4116,9 @@ Commands:
 Options:
       --json
           Print compact JSON; failures print the error envelope
+
+      --safe-mode
+          Start kagan with plugins paused and built-in views; grants and data are kept
 
   -h, --help
           Print help
@@ -4117,7 +4186,10 @@ Usage: kg ui [OPTIONS] <COMMAND>
 Commands:
   snapshot    Observed elements with stable ids, roles, bounds, and focus state
   click       Click the center of an element. `--within` picks the one inside that element, when several match
+  fill        Set a web page control's text
   type        Send text to the focused control
+  press       Press enter, escape, tab, a letter, or an arrow in the web page the ref names
+  select      Choose a web page select control's option
   key         Send a keystroke such as escape or cmd-,
   attach      Attach a file to the shown chat's prompt, as a drop would
   scroll      Scroll an element by dy pixels: a negative dy scrolls down, a positive dy scrolls up
@@ -4131,6 +4203,9 @@ Commands:
 Options:
       --json
           Print compact JSON; failures print the error envelope
+
+      --safe-mode
+          Start kagan with plugins paused and built-in views; grants and data are kept
 
   -h, --help
           Print help
@@ -4173,6 +4248,28 @@ Options:
           Print help
 ```
 
+## `kg ui fill`
+
+```text
+Set a web page control's text
+
+Usage: kg ui fill [OPTIONS] <ELEMENT_ID> <TEXT>
+
+Arguments:
+  <ELEMENT_ID>
+          
+
+  <TEXT>
+          
+
+Options:
+      --window <WINDOW>
+          [default: 0]
+
+  -h, --help
+          Print help
+```
+
 ## `kg ui type`
 
 ```text
@@ -4182,6 +4279,50 @@ Usage: kg ui type [OPTIONS] <TEXT>
 
 Arguments:
   <TEXT>
+          
+
+Options:
+      --window <WINDOW>
+          [default: 0]
+
+  -h, --help
+          Print help
+```
+
+## `kg ui press`
+
+```text
+Press enter, escape, tab, a letter, or an arrow in the web page the ref names
+
+Usage: kg ui press [OPTIONS] <ELEMENT_ID> <KEY>
+
+Arguments:
+  <ELEMENT_ID>
+          
+
+  <KEY>
+          
+
+Options:
+      --window <WINDOW>
+          [default: 0]
+
+  -h, --help
+          Print help
+```
+
+## `kg ui select`
+
+```text
+Choose a web page select control's option
+
+Usage: kg ui select [OPTIONS] <ELEMENT_ID> <OPTION>
+
+Arguments:
+  <ELEMENT_ID>
+          
+
+  <OPTION>
           
 
 Options:
@@ -4370,6 +4511,9 @@ Options:
       --json
           Print compact JSON; failures print the error envelope
 
+      --safe-mode
+          Start kagan with plugins paused and built-in views; grants and data are kept
+
   -h, --help
           Print help
 ```
@@ -4394,25 +4538,33 @@ The Browser tab's page, driven by this thread
 Usage: kg browser [OPTIONS] <COMMAND>
 
 Commands:
-  open      Give this thread the Browser tab's page and load a URL
-  status    The page this thread drives: thread, url, title, and whether the tab is drawn
-  snapshot  Controls and text on the page, each control with a ref for the next command
-  goto      Load another URL in the page
-  back      Go back in the page's history
-  forward   Go forward in the page's history
-  reload    Load the page again
-  click     Click the control with this ref
-  fill      Set a control's text, or read it from --file
-  type      Insert text into the focused control
-  press     Press enter, escape, tab, a letter, or an arrow
-  select    Choose a <select> option by value or label
-  scroll    Scroll the page by dy pixels
-  close     Stop driving; the page stays as the person's
-  help      Print this message or the help of the given subcommand(s)
+  open        Give this thread the Browser tab's page and load a URL
+  status      The page this thread drives: thread, url, title, and whether the tab is drawn
+  snapshot    Controls and text on the page, each control with a ref for the next command
+  goto        Load another URL in the page
+  back        Go back in the page's history
+  forward     Go forward in the page's history
+  reload      Load the page again
+  click       Click the control with this ref
+  fill        Set a control's text, or read it from --file
+  type        Insert text into the focused control
+  press       Press enter, escape, tab, a letter, or an arrow
+  select      Choose a <select> option by value or label
+  scroll      Scroll the page by dy pixels
+  screenshot  Capture only the Browser tab's page to a PNG
+  close       Stop driving; the page stays as the person's
+  tabs        List the Browser's tabs
+  tab-new     Open a new Browser tab, optionally at a URL
+  tab-select  Select the Browser tab with this id
+  tab-close   Close a Browser tab; the active tab when id is omitted
+  help        Print this message or the help of the given subcommand(s)
 
 Options:
       --json
           Print compact JSON; failures print the error envelope
+
+      --safe-mode
+          Start kagan with plugins paused and built-in views; grants and data are kept
 
   -h, --help
           Print help
@@ -4423,7 +4575,7 @@ Options:
 ```text
 Give this thread the Browser tab's page and load a URL
 
-Usage: kg browser open <URL> <THREAD_ID>
+Usage: kg browser open [OPTIONS] <URL> <THREAD_ID>
 
 Arguments:
   <URL>
@@ -4433,6 +4585,9 @@ Arguments:
           [env: KG_THREAD_ID=]
 
 Options:
+      --tab <ID>
+          
+
   -h, --help
           Print help
 ```
@@ -4442,13 +4597,16 @@ Options:
 ```text
 The page this thread drives: thread, url, title, and whether the tab is drawn
 
-Usage: kg browser status <THREAD_ID>
+Usage: kg browser status [OPTIONS] <THREAD_ID>
 
 Arguments:
   <THREAD_ID>
           [env: KG_THREAD_ID=]
 
 Options:
+      --tab <ID>
+          
+
   -h, --help
           Print help
 ```
@@ -4458,13 +4616,16 @@ Options:
 ```text
 Controls and text on the page, each control with a ref for the next command
 
-Usage: kg browser snapshot <THREAD_ID>
+Usage: kg browser snapshot [OPTIONS] <THREAD_ID>
 
 Arguments:
   <THREAD_ID>
           [env: KG_THREAD_ID=]
 
 Options:
+      --tab <ID>
+          
+
   -h, --help
           Print help
 ```
@@ -4474,7 +4635,7 @@ Options:
 ```text
 Load another URL in the page
 
-Usage: kg browser goto <URL> <THREAD_ID>
+Usage: kg browser goto [OPTIONS] <URL> <THREAD_ID>
 
 Arguments:
   <URL>
@@ -4484,6 +4645,9 @@ Arguments:
           [env: KG_THREAD_ID=]
 
 Options:
+      --tab <ID>
+          
+
   -h, --help
           Print help
 ```
@@ -4493,13 +4657,16 @@ Options:
 ```text
 Go back in the page's history
 
-Usage: kg browser back <THREAD_ID>
+Usage: kg browser back [OPTIONS] <THREAD_ID>
 
 Arguments:
   <THREAD_ID>
           [env: KG_THREAD_ID=]
 
 Options:
+      --tab <ID>
+          
+
   -h, --help
           Print help
 ```
@@ -4509,13 +4676,16 @@ Options:
 ```text
 Go forward in the page's history
 
-Usage: kg browser forward <THREAD_ID>
+Usage: kg browser forward [OPTIONS] <THREAD_ID>
 
 Arguments:
   <THREAD_ID>
           [env: KG_THREAD_ID=]
 
 Options:
+      --tab <ID>
+          
+
   -h, --help
           Print help
 ```
@@ -4525,13 +4695,16 @@ Options:
 ```text
 Load the page again
 
-Usage: kg browser reload <THREAD_ID>
+Usage: kg browser reload [OPTIONS] <THREAD_ID>
 
 Arguments:
   <THREAD_ID>
           [env: KG_THREAD_ID=]
 
 Options:
+      --tab <ID>
+          
+
   -h, --help
           Print help
 ```
@@ -4541,7 +4714,7 @@ Options:
 ```text
 Click the control with this ref
 
-Usage: kg browser click <ref> <THREAD_ID>
+Usage: kg browser click [OPTIONS] <ref> <THREAD_ID>
 
 Arguments:
   <ref>
@@ -4551,6 +4724,9 @@ Arguments:
           [env: KG_THREAD_ID=]
 
 Options:
+      --tab <ID>
+          
+
   -h, --help
           Print help
 ```
@@ -4573,6 +4749,9 @@ Options:
       --file <PATH>
           Read the text from this path, or `-` for stdin
 
+      --tab <ID>
+          
+
       --thread-id <THREAD_ID>
           [env: KG_THREAD_ID=]
 
@@ -4585,7 +4764,7 @@ Options:
 ```text
 Insert text into the focused control
 
-Usage: kg browser type <TEXT> <THREAD_ID>
+Usage: kg browser type [OPTIONS] <TEXT> <THREAD_ID>
 
 Arguments:
   <TEXT>
@@ -4595,6 +4774,9 @@ Arguments:
           [env: KG_THREAD_ID=]
 
 Options:
+      --tab <ID>
+          
+
   -h, --help
           Print help
 ```
@@ -4604,7 +4786,7 @@ Options:
 ```text
 Press enter, escape, tab, a letter, or an arrow
 
-Usage: kg browser press <KEY> <THREAD_ID>
+Usage: kg browser press [OPTIONS] <KEY> <THREAD_ID>
 
 Arguments:
   <KEY>
@@ -4614,6 +4796,9 @@ Arguments:
           [env: KG_THREAD_ID=]
 
 Options:
+      --tab <ID>
+          
+
   -h, --help
           Print help
 ```
@@ -4623,7 +4808,7 @@ Options:
 ```text
 Choose a <select> option by value or label
 
-Usage: kg browser select <ref> <OPTION> <THREAD_ID>
+Usage: kg browser select [OPTIONS] <ref> <OPTION> <THREAD_ID>
 
 Arguments:
   <ref>
@@ -4636,6 +4821,9 @@ Arguments:
           [env: KG_THREAD_ID=]
 
 Options:
+      --tab <ID>
+          
+
   -h, --help
           Print help
 ```
@@ -4645,7 +4833,7 @@ Options:
 ```text
 Scroll the page by dy pixels
 
-Usage: kg browser scroll <DY> <THREAD_ID>
+Usage: kg browser scroll [OPTIONS] <DY> <THREAD_ID>
 
 Arguments:
   <DY>
@@ -4655,6 +4843,31 @@ Arguments:
           [env: KG_THREAD_ID=]
 
 Options:
+      --tab <ID>
+          
+
+  -h, --help
+          Print help
+```
+
+## `kg browser screenshot`
+
+```text
+Capture only the Browser tab's page to a PNG
+
+Usage: kg browser screenshot [OPTIONS] <THREAD_ID>
+
+Arguments:
+  <THREAD_ID>
+          [env: KG_THREAD_ID=]
+
+Options:
+      --path <PATH>
+          File to write. Omit to write under the data directory
+
+      --tab <ID>
+          
+
   -h, --help
           Print help
 ```
@@ -4675,6 +4888,79 @@ Options:
           Print help
 ```
 
+## `kg browser tabs`
+
+```text
+List the Browser's tabs
+
+Usage: kg browser tabs <THREAD_ID>
+
+Arguments:
+  <THREAD_ID>
+          [env: KG_THREAD_ID=]
+
+Options:
+  -h, --help
+          Print help
+```
+
+## `kg browser tab-new`
+
+```text
+Open a new Browser tab, optionally at a URL
+
+Usage: kg browser tab-new [OPTIONS] <THREAD_ID>
+
+Arguments:
+  <THREAD_ID>
+          [env: KG_THREAD_ID=]
+
+Options:
+      --url <URL>
+          
+
+  -h, --help
+          Print help
+```
+
+## `kg browser tab-select`
+
+```text
+Select the Browser tab with this id
+
+Usage: kg browser tab-select <id> <THREAD_ID>
+
+Arguments:
+  <id>
+          
+
+  <THREAD_ID>
+          [env: KG_THREAD_ID=]
+
+Options:
+  -h, --help
+          Print help
+```
+
+## `kg browser tab-close`
+
+```text
+Close a Browser tab; the active tab when id is omitted
+
+Usage: kg browser tab-close [OPTIONS] <THREAD_ID>
+
+Arguments:
+  <THREAD_ID>
+          [env: KG_THREAD_ID=]
+
+Options:
+      --tab <ID>
+          
+
+  -h, --help
+          Print help
+```
+
 ## `kg diff`
 
 ```text
@@ -4691,6 +4977,9 @@ Commands:
 Options:
       --json
           Print compact JSON; failures print the error envelope
+
+      --safe-mode
+          Start kagan with plugins paused and built-in views; grants and data are kept
 
   -h, --help
           Print help
@@ -4786,6 +5075,9 @@ Options:
       --json
           Print compact JSON; failures print the error envelope
 
+      --safe-mode
+          Start kagan with plugins paused and built-in views; grants and data are kept
+
   -h, --help
           Print help
 ```
@@ -4826,6 +5118,9 @@ Options:
       --json
           Print compact JSON; failures print the error envelope
 
+      --safe-mode
+          Start kagan with plugins paused and built-in views; grants and data are kept
+
   -h, --help
           Print help
 ```
@@ -4860,6 +5155,9 @@ Commands:
 Options:
       --json
           Print compact JSON; failures print the error envelope
+
+      --safe-mode
+          Start kagan with plugins paused and built-in views; grants and data are kept
 
   -h, --help
           Print help
@@ -4904,6 +5202,9 @@ Commands:
 Options:
       --json
           Print compact JSON; failures print the error envelope
+
+      --safe-mode
+          Start kagan with plugins paused and built-in views; grants and data are kept
 
   -h, --help
           Print help

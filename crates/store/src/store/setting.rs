@@ -8,9 +8,8 @@ impl super::Store {
     pub fn setting(&self, key: &str) -> Result<Option<Value>> {
         Ok(self
             .conn
-            .query_row("SELECT value FROM settings WHERE key = ?1", [key], |row| {
-                Ok(row.get::<_, Json<_>>(0)?.0)
-            })
+            .prepare_cached("SELECT value FROM settings WHERE key = ?1")?
+            .query_row([key], |row| Ok(row.get::<_, Json<_>>(0)?.0))
             .optional()?)
     }
 

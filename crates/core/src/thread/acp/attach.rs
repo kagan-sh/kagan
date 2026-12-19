@@ -1,14 +1,13 @@
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use agent_client_protocol::v1::schema::{
-    ContentBlock, EmbeddedResource, EmbeddedResourceResource, ImageContent, ResourceLink,
-    TextContent, TextResourceContents,
-};
-use base64::Engine as _;
 use kg_domain::{ATTACHMENT_MAX_BYTES, Attachment, ThreadId};
 
 use super::client::FileSupport;
+use super::wire::{
+    ContentBlock, EmbeddedResource, EmbeddedResourceResource, ImageContent, ResourceLink,
+    TextContent, TextResourceContents,
+};
 
 pub(super) struct Prepared {
     pub(super) blocks: Vec<ContentBlock>,
@@ -73,16 +72,12 @@ pub(super) fn prepare(
                 data,
                 ..
             } => {
-                let bytes = base64::engine::general_purpose::STANDARD
-                    .decode(data)
+                let bytes = kg_domain::base64::decode(data)
                     .map_err(|_| format!("{name} is not valid image data"))?;
                 let copy = copy(&folder_dir, at, index, name, &bytes)?;
                 blocks.push(ContentBlock::Image(
-                    ImageContent::new(
-                        base64::engine::general_purpose::STANDARD.encode(&bytes),
-                        mime_type.clone(),
-                    )
-                    .uri(file_uri(&copy)),
+                    ImageContent::new(kg_domain::base64::encode(&bytes), mime_type.clone())
+                        .uri(file_uri(&copy)),
                 ));
                 stored.push(Attachment::Image {
                     name: name.clone(),

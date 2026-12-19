@@ -1,5 +1,5 @@
 use crate::design::{self, PageClose, PageHeader, geometry::forms};
-use crate::theme::{SpaceStep, TypeScale as _, space};
+use crate::theme::{SpaceScale as _, SpaceStep, TypeScale as _, space};
 
 mod appearance;
 mod command;
@@ -11,40 +11,37 @@ mod render;
 pub(in crate::kagan) use installed::update_outcome;
 mod keyboard;
 mod keymap_file;
+mod layout;
 mod nav;
 mod open;
 pub(in crate::kagan) use open::{next_control, previous_control};
 mod pages;
-mod plugins;
+pub(super) mod plugins;
 pub(super) mod project;
 mod row;
 mod slots;
 mod suggested;
 mod updates;
 
-use gpui_kit::component::input::{InputEvent, InputState};
-use gpui_kit::component::scroll::ScrollableElement as _;
-use gpui_kit::component::searchable_list::SearchableVec;
-use gpui_kit::component::select::{SelectEvent, SelectState};
-use gpui_kit::component::{ActiveTheme as _, h_flex, v_flex};
-use gpui_kit::{
+use gpui::{
     AnyElement, App, AppContext as _, Context, Entity, FocusHandle, InteractiveElement as _,
     IntoElement, KeyBinding, ParentElement as _, ScrollHandle, SharedString,
     StatefulInteractiveElement as _, Styled as _, Subscription, Window, actions, div, px,
 };
 use kg_core::{Approval, Workspace};
 use kg_domain::{NotifyLevel, PluginId};
-use kg_plugins::PluginHost;
+use kg_kit::component::input::{InputEvent, InputState};
+use kg_kit::component::scroll::ScrollableElement as _;
+use kg_kit::component::{ActiveTheme as _, h_flex, v_flex};
 
 use super::Kagan;
 use super::question;
 use super::rules::RulesEditor;
-use super::surface::mount_error;
 use super::variables::Variables;
 use crate::theme::ThemeState;
 use crate::ui_observe::UiObserveExt as _;
 
-use fonts::{FontItem, FontSelect, font_items};
+use fonts::FontSelect;
 pub(super) use keyboard::{Recorder, plugin_commands};
 use nav::Category;
 pub(super) use plugins::Drafts;
@@ -180,32 +177,12 @@ impl SettingsState {
         });
         let variables = cx.new(|cx| Variables::new(None, window, cx));
         let rules = cx.new(|cx| RulesEditor::new(None, window, cx));
-        let ui_font = cx.new(|cx| {
-            SelectState::new(SearchableVec::new(font_items(cx, false)), None, window, cx)
-                .searchable(true)
-        });
-        let terminal_font = cx.new(|cx| {
-            SelectState::new(SearchableVec::new(font_items(cx, true)), None, window, cx)
-                .searchable(true)
-        });
-        let ui_watch = cx.subscribe_in(
-            &ui_font,
-            window,
-            |_, _, event: &SelectEvent<SearchableVec<FontItem>>, _, cx| {
-                if let SelectEvent::Confirm(Some(name)) = event {
-                    super::layout::save(kg_domain::prefs::FONT_UI, name.clone(), cx);
-                }
-            },
-        );
-        let terminal_watch = cx.subscribe_in(
-            &terminal_font,
-            window,
-            |_, _, event: &SelectEvent<SearchableVec<FontItem>>, _, cx| {
-                if let SelectEvent::Confirm(Some(name)) = event {
-                    super::layout::save(kg_domain::prefs::FONT_TERMINAL, name.clone(), cx);
-                }
-            },
-        );
+        let ui_font = cx.new(|_| FontSelect::default());
+        let terminal_font = cx.new(|_| FontSelect::default());
+        let font_watch = [
+            cx.observe(&ui_font, |_, _, cx| cx.notify()),
+            cx.observe(&terminal_font, |_, _, cx| cx.notify()),
+        ];
         Self {
             variables,
             scroll: ScrollHandle::new(),
@@ -230,7 +207,7 @@ impl SettingsState {
             _archive_days_watch: archive_days_watch,
             ui_font,
             terminal_font,
-            _font_watch: [ui_watch, terminal_watch],
+            _font_watch: font_watch,
             rules,
         }
     }
@@ -273,101 +250,17 @@ pub(super) fn state(cx: &mut App) -> Entity<Prefs> {
     })
 }
 
-pub(super) fn watch(prefs: &Entity<Prefs>, cx: &mut Context<Kagan>) -> [Subscription; 3] {
+pub(super) fn watch(prefs: &Entity<Prefs>, cx: &mut Context<Kagan>) -> [Subscription; 4] {
+    let presets = super::layout::presets::entity(cx);
     [
         cx.observe(&kg_core::Updater::global(cx), |_, _, cx| cx.notify()),
         cx.observe(prefs, |_, _, cx| cx.notify()),
         cx.observe(&ThemeState::global(cx), |_, _, cx| cx.notify()),
+        cx.observe(&presets, |_, _, cx| cx.notify()),
     ]
 }
 
 impl Kagan {
-    pub(super) fn reconcile_plugin_views(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        plugins::sync(&mut self.settings.drafts, window, cx);
-        let entries = pages::plugin_entries(cx);
-        let host = PluginHost::try_global(cx);
-        self.slots.settings_views.retain(|id, (generation, _)| {
-            entries.iter().any(|(entry, _)| entry == id)
-                && host
-                    .as_ref()
-                    .is_some_and(|host| host.read(cx).generation(id) == Some(*generation))
-        });
-        self.slots
-            .settings_mounts
-            .retain(|id, _| entries.iter().any(|(entry, _)| entry == id));
-        if self.in_settings() {
-            for (id, _) in entries {
-                self.mount_settings_view(&id, window, cx);
-            }
-        }
-        cx.notify();
-    }
-
-    fn mount_settings_view(&mut self, id: &PluginId, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(host) = PluginHost::try_global(cx) else {
-            return;
-        };
-        let export = kg_plugins::contributions(cx).ok().and_then(|list| {
-            list.into_iter()
-                .find(|(plugin, _)| plugin == id)
-                .and_then(|(_, ui)| ui.settings.as_deref().map(str::to_owned))
-        });
-        let Some(export) = export else {
-            self.slots.settings_views.remove(id);
-            return;
-        };
-        let generation = host.read(cx).generation(id);
-        let mounted = self
-            .slots
-            .settings_views
-            .get(id)
-            .is_some_and(|(have, _)| Some(*have) == generation);
-        if mounted && generation.is_some() {
-            return;
-        }
-        if self.slots.settings_mounts.contains_key(id) {
-            return;
-        }
-        let handle = window.window_handle();
-        let mount = host.update(cx, |host, cx| {
-            host.mount_named_view(id, &export, handle, cx)
-        });
-        let weak = cx.weak_entity();
-        let id = id.clone();
-        let key = id.clone();
-        let task = cx.spawn(async move |_, cx| {
-            let mounted = mount.await;
-            let _ = weak.update(cx, |kagan, cx| {
-                kagan.slots.settings_mounts.remove(&id);
-                match mounted {
-                    Ok(view) => {
-                        let live = PluginHost::try_global(cx)
-                            .is_some_and(|host| host.read(cx).generation(&id).is_some());
-                        if live {
-                            let generation = PluginHost::try_global(cx)
-                                .and_then(|host| host.read(cx).generation(&id))
-                                .unwrap_or_default();
-                            kagan.slots.settings_views.insert(id, (generation, view));
-                        }
-                        cx.notify();
-                    }
-                    Err(error) => {
-                        kagan.note = Some(
-                            format!(
-                                "Could not open the settings of {}: {}",
-                                id.0,
-                                mount_error(&error)
-                            )
-                            .into(),
-                        );
-                        cx.notify();
-                    }
-                }
-            });
-        });
-        self.slots.settings_mounts.insert(key, task);
-    }
-
     pub(super) fn load_settings(&mut self, cx: &mut Context<Self>) {
         Self::load_layout(cx);
         self.load_prefs(cx);
@@ -405,8 +298,6 @@ impl Kagan {
         let archive_days = super::layout::read::<u32>(kg_domain::prefs::DELETE_ARCHIVED_DAYS, cx);
         let ui_name = super::layout::read::<String>(kg_domain::prefs::FONT_UI, cx);
         let terminal_name = super::layout::read::<String>(kg_domain::prefs::FONT_TERMINAL, cx);
-        let ui_fonts = font_items(cx, false);
-        let terminal_fonts = font_items(cx, true);
         let ui_font = self.settings.ui_font.clone();
         let terminal_font = self.settings.terminal_font.clone();
         let copy = super::layout::read::<bool>(kg_domain::prefs::TERMINAL_COPY_ON_SELECT, cx);
@@ -451,12 +342,12 @@ impl Kagan {
                 let days = archive_days.to_string();
                 archive_days_input.update(cx, |state, cx| state.set_value(days, window, cx));
                 ui_font.update(cx, |state, cx| {
-                    state.set_items(SearchableVec::new(ui_fonts), window, cx);
-                    state.set_selected_value(&ui_name, window, cx);
+                    state.set_selected(&ui_name);
+                    cx.notify();
                 });
                 terminal_font.update(cx, |state, cx| {
-                    state.set_items(SearchableVec::new(terminal_fonts), window, cx);
-                    state.set_selected_value(&terminal_name, window, cx);
+                    state.set_selected(&terminal_name);
+                    cx.notify();
                 });
             });
             let on = agent.await.ok().flatten().unwrap_or(true);
@@ -521,16 +412,7 @@ pub(super) fn main(kagan: &Kagan, window: &mut Window, cx: &mut Context<Kagan>) 
         );
     }
     let section = nav::preview(kagan, &entries, cx);
-    items.push(
-        div()
-            .id("settings-section-heading")
-            .ui_container()
-            .type_body(cx)
-            .font_weight(gpui_kit::FontWeight::SEMIBOLD)
-            .text_color(cx.theme().foreground)
-            .child(nav::label_of(&section, cx))
-            .into_any_element(),
-    );
+    items.push(settings_section_heading(&section, window, cx));
     if section == Category::Keyboard {
         items.push(keyboard::tools(kagan, window, cx));
     }
@@ -540,7 +422,6 @@ pub(super) fn main(kagan: &Kagan, window: &mut Window, cx: &mut Context<Kagan>) 
             .filter(|group| group.section == section)
             .map(|group| group_block(group, cx)),
     );
-    items.extend(plugin_view(kagan, &section));
     let page = v_flex()
         .id("settings-page")
         .size_full()
@@ -570,7 +451,7 @@ pub(super) fn main(kagan: &Kagan, window: &mut Window, cx: &mut Context<Kagan>) 
             div()
                 .px(px(space(SpaceStep::Xl, cx)))
                 .pt(px(space(SpaceStep::Xl, cx)))
-                .child(settings_header(kagan, window, cx)),
+                .child(settings_header(window, cx)),
         )
         .child(
             h_flex()
@@ -583,24 +464,12 @@ pub(super) fn main(kagan: &Kagan, window: &mut Window, cx: &mut Context<Kagan>) 
         .into_any_element()
 }
 
-fn plugin_view(kagan: &Kagan, section: &Category) -> Option<AnyElement> {
-    let Category::Plugin(id) = section else {
-        return None;
-    };
-    let (_, view) = kagan.slots.settings_views.get(id)?;
-    Some(
-        div()
-            .id("settings-plugin-view")
-            .ui_container()
-            .h(px(forms::SETTINGS_PLUGIN_HEIGHT))
-            .child(view.clone())
-            .into_any_element(),
-    )
-}
-
-fn settings_header(kagan: &Kagan, window: &mut Window, cx: &mut Context<Kagan>) -> AnyElement {
-    let close = super::tab_stop(window, cx, "settings-close-focus");
-    let new_plugin = matches!(kagan.settings.section, Category::Installed).then(|| {
+fn settings_section_heading(
+    section: &Category,
+    window: &mut Window,
+    cx: &mut Context<Kagan>,
+) -> AnyElement {
+    let action = (*section == Category::Installed).then(|| {
         let focus = super::tab_stop(window, cx, "settings-new-plugin-focus");
         design::Button::quiet("settings-new-plugin", "New plugin…")
             .tooltip("New plugin…")
@@ -608,16 +477,29 @@ fn settings_header(kagan: &Kagan, window: &mut Window, cx: &mut Context<Kagan>) 
             .on_click(cx.listener(|this, _, window, cx| this.add_plugin(window, cx)))
             .into_any_element()
     });
-    let header = PageHeader::new("settings-title", "Settings").close(PageClose::action(
-        "settings-close",
-        close,
-        CloseSettings,
-    ));
-    match new_plugin {
-        Some(actions) => header.actions(actions),
-        None => header,
-    }
-    .into_any_element()
+    h_flex()
+        .w_full()
+        .items_center()
+        .justify_between()
+        .gap_sm(cx)
+        .child(
+            div()
+                .id("settings-section-heading")
+                .ui_container()
+                .type_body(cx)
+                .font_weight(gpui::FontWeight::SEMIBOLD)
+                .text_color(cx.theme().foreground)
+                .child(nav::label_of(section, cx)),
+        )
+        .children(action)
+        .into_any_element()
+}
+
+fn settings_header(window: &mut Window, cx: &mut Context<Kagan>) -> AnyElement {
+    let close = super::tab_stop(window, cx, "settings-close-focus");
+    PageHeader::new("settings-title", "Settings")
+        .close(PageClose::action("settings-close", close, CloseSettings))
+        .into_any_element()
 }
 
 #[cfg(test)]

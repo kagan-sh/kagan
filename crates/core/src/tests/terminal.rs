@@ -1,19 +1,32 @@
-use gpui_kit::TestAppContext;
+use gpui::{AppContext as _, TestAppContext};
 use kg_domain::*;
 
 use crate::Workspace;
 
 use super::{
-    Fixture, alive, events, gone, op, pid_of, program, screen, screen_with, started, thread,
-    type_in, wait_for_status,
+    Fixture, Reap, alive, answer_approve, archive, events, expect_thread, first_approval, gone, op,
+    pid_of, program, screen, screen_with, started, stop, stop_and_wait, thread, type_in,
+    wait_for_status, watch_ticks,
 };
 #[cfg(unix)]
 use super::{
-    Reap, dispatch_delete, dispatch_send, job_pid, kinds_of, pending_delete, screen_lines,
-    screen_of, script, sent_text, wait_until_busy,
+    dispatch_delete, dispatch_send, job_pid, kinds_of, pending_delete, screen_lines, screen_of,
+    script, sent_text, wait_until_busy,
 };
 
-#[gpui_kit::test]
+#[cfg(unix)]
+async fn raw_terminal(fixture: &Fixture, cx: &mut TestAppContext) -> Thread {
+    expect_thread(fixture.run(r#"/bin/sh -c "stty raw -echo; sleep 30""#), cx).await
+}
+
+#[cfg(unix)]
+async fn ended_terminal(fixture: &Fixture, cx: &mut TestAppContext) -> Thread {
+    let started = expect_thread(fixture.run(r#"/bin/sh -c "printf done; exit 0""#), cx).await;
+    wait_for_status(&started.id, ThreadStatus::Idle, cx).await;
+    started
+}
+
+#[gpui::test]
 async fn run_puts_the_programs_output_on_the_screen(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let (id, _reap) = started(&fixture, program(), cx).await;
@@ -39,7 +52,7 @@ async fn run_puts_the_programs_output_on_the_screen(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn input_and_resize_reach_the_program(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let (id, _reap) = started(&fixture, program(), cx).await;
@@ -74,14 +87,11 @@ async fn input_and_resize_reach_the_program(cx: &mut TestAppContext) {
     assert!(matches!(refused, OpError::Invalid(_)), "{refused}");
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_stopped_thread_refuses_input_on_every_platform(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let (id, _reap) = started(&fixture, program(), cx).await;
-    op(Op::Thread(ThreadOp::Stop { id: id.clone() }), cx)
-        .await
-        .unwrap();
-    wait_for_status(&id, ThreadStatus::Idle, cx).await;
+    stop_and_wait(&id, cx).await;
     let error = op(
         Op::Thread(ThreadOp::Input {
             id: id.clone(),
@@ -96,22 +106,19 @@ async fn a_stopped_thread_refuses_input_on_every_platform(cx: &mut TestAppContex
     assert!(error.to_string().contains("ended"), "{error}");
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn stop_ends_the_program(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let (id, _reap) = started(&fixture, program(), cx).await;
     let pid = pid_of(&id, cx).unwrap();
     assert!(alive(pid));
-    op(Op::Thread(ThreadOp::Stop { id: id.clone() }), cx)
-        .await
-        .unwrap();
-    wait_for_status(&id, ThreadStatus::Idle, cx).await;
+    stop_and_wait(&id, cx).await;
     assert!(pid_of(&id, cx).is_none());
     assert!(gone(pid));
     assert_eq!(thread(&id, cx).await.status, ThreadStatus::Idle);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_program_that_exits_leaves_the_thread_idle(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let line = if cfg!(windows) {
@@ -119,9 +126,7 @@ async fn a_program_that_exits_leaves_the_thread_idle(cx: &mut TestAppContext) {
     } else {
         "/bin/sh -c \"printf done\""
     };
-    let OpResult::Thread(started) = op(fixture.run(line), cx).await.unwrap() else {
-        panic!("thread")
-    };
+    let started = expect_thread(fixture.run(line), cx).await;
     for _ in 0..200 {
         cx.executor()
             .advance_clock(std::time::Duration::from_millis(50));
@@ -157,31 +162,22 @@ async fn a_program_that_exits_leaves_the_thread_idle(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_program_that_exits_with_seven_fails_and_asks_for_attention(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
-    let line = if cfg!(windows) {
-        "cmd.exe /c \"echo REVIEW_FAILURE & exit 7\""
-    } else {
-        "/bin/sh -c \"echo REVIEW_FAILURE; exit 7\""
-    };
-    let OpResult::Thread(started) = op(fixture.run(line), cx).await.unwrap() else {
-        panic!("thread")
-    };
-    let created = started.latest_attention_at;
-    for _ in 0..200 {
-        cx.executor()
-            .advance_clock(std::time::Duration::from_millis(50));
-        cx.run_until_parked();
-        if thread(&started.id, cx).await.status == ThreadStatus::Error {
-            break;
-        }
-        std::thread::sleep(std::time::Duration::from_millis(20));
-    }
-    let failed = thread(&started.id, cx).await;
+    let (id, _reap) = started(&fixture, program(), cx).await;
+    let created = thread(&id, cx).await.latest_attention_at;
+    cx.executor()
+        .advance_clock(std::time::Duration::from_millis(50));
+    #[cfg(windows)]
+    type_in(&id, "echo REVIEW_FAILURE & exit 7\r\n", cx).await;
+    #[cfg(unix)]
+    type_in(&id, "echo REVIEW_FAILURE; exit 7\n", cx).await;
+    wait_for_status(&id, ThreadStatus::Error, cx).await;
+    let failed = thread(&id, cx).await;
     assert_eq!(failed.status, ThreadStatus::Error);
     assert!(failed.latest_attention_at.0 > created.0, "{failed:?}");
-    let kinds: Vec<EventKind> = events(&started.id, cx)
+    let kinds: Vec<EventKind> = events(&id, cx)
         .await
         .into_iter()
         .map(|event| event.kind)
@@ -195,11 +191,11 @@ async fn a_program_that_exits_with_seven_fails_and_asks_for_attention(cx: &mut T
         EventKind::Failed { error: Some(text) } if text == "the program exited with code 7"
     )));
     assert!(!kinds.iter().any(|kind| matches!(kind, EventKind::Idle)));
-    assert!(pid_of(&started.id, cx).is_none());
+    assert!(pid_of(&id, cx).is_none());
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 async fn scrollback_lines_are_a_tail_of_the_transcript(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let program = script(
@@ -207,9 +203,7 @@ async fn scrollback_lines_are_a_tail_of_the_transcript(cx: &mut TestAppContext) 
         "rows",
         "i=0\nwhile [ $i -lt 30 ]; do echo row-$i; i=$((i+1)); done\nexit 0\n",
     );
-    let OpResult::Thread(started) = op(fixture.run(&program), cx).await.unwrap() else {
-        panic!("thread")
-    };
+    let started = expect_thread(fixture.run(&program), cx).await;
     wait_for_status(&started.id, ThreadStatus::Idle, cx).await;
     let full = screen_lines(&started.id, true, None, cx).await.unwrap();
     let rows: Vec<_> = full.lines().collect();
@@ -238,7 +232,7 @@ async fn scrollback_lines_are_a_tail_of_the_transcript(cx: &mut TestAppContext) 
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_paste_of_quotes_and_backticks_reaches_the_program(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let (id, _reap) = started(&fixture, "/bin/cat", cx).await;
@@ -279,15 +273,10 @@ async fn a_paste_of_quotes_and_backticks_reaches_the_program(cx: &mut TestAppCon
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 async fn paste_into_an_ended_program_sends_nothing(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
-    let OpResult::Thread(started) = op(fixture.run("/bin/sh -c \"printf done\""), cx)
-        .await
-        .unwrap()
-    else {
-        panic!("thread")
-    };
+    let started = expect_thread(fixture.run("/bin/sh -c \"printf done\""), cx).await;
     wait_for_status(&started.id, ThreadStatus::Idle, cx).await;
     let before = screen_of(&started.id, false, cx).await;
     let err = op(
@@ -307,7 +296,7 @@ async fn paste_into_an_ended_program_sends_nothing(cx: &mut TestAppContext) {
     assert!(!after.contains("NOPE"), "{after:?}");
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn send_refuses_empty_and_oversized_text(cx: &mut TestAppContext) {
     let _fixture = Fixture::new(cx).await;
     let id = ThreadId("thread".into());
@@ -335,7 +324,7 @@ async fn send_refuses_empty_and_oversized_text(cx: &mut TestAppContext) {
     assert!(over.to_string().contains("1 MiB"), "{over}");
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_terminal_thread_holds_no_waiting_messages(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let (id, _reap) = started(&fixture, program(), cx).await;
@@ -363,7 +352,7 @@ async fn a_terminal_thread_holds_no_waiting_messages(cx: &mut TestAppContext) {
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 async fn send_submits_a_line_and_records_the_user_message(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let program = script(
@@ -433,15 +422,10 @@ async fn send_submits_a_line_and_records_the_user_message(cx: &mut TestAppContex
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 async fn send_into_an_ended_program_records_nothing(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
-    let OpResult::Thread(started) = op(fixture.run("/bin/sh -c \"printf done\""), cx)
-        .await
-        .unwrap()
-    else {
-        panic!("thread")
-    };
+    let started = expect_thread(fixture.run("/bin/sh -c \"printf done\""), cx).await;
     wait_for_status(&started.id, ThreadStatus::Idle, cx).await;
     let before = events(&started.id, cx).await.len();
     let err = op(
@@ -460,7 +444,7 @@ async fn send_into_an_ended_program_records_nothing(cx: &mut TestAppContext) {
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 async fn send_with_embedded_newlines_follows_the_program(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let program = script(
@@ -498,7 +482,7 @@ async fn send_with_embedded_newlines_follows_the_program(cx: &mut TestAppContext
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 async fn send_uses_bracketed_paste_bytes(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let got = fixture.dir.path().join("got");
@@ -534,7 +518,7 @@ async fn send_uses_bracketed_paste_bytes(cx: &mut TestAppContext) {
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 async fn send_while_busy_records_one_user_message(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let program = script(
@@ -564,7 +548,7 @@ async fn send_while_busy_records_one_user_message(cx: &mut TestAppContext) {
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 async fn pending_sends_do_not_block_the_workers(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     // Raw mode with no reader fills the pty write buffer so checked writes stay pending.
@@ -602,10 +586,7 @@ async fn pending_sends_do_not_block_the_workers(cx: &mut TestAppContext) {
         sent_text(&listed).is_empty(),
         "MarkRead must run while sends are still pending: {listed:?}"
     );
-    op(Op::Thread(ThreadOp::Stop { id: id.clone() }), cx)
-        .await
-        .unwrap();
-    wait_for_status(&id, ThreadStatus::Idle, cx).await;
+    stop_and_wait(&id, cx).await;
     for task in pending {
         let _ = task.await;
     }
@@ -617,7 +598,7 @@ async fn pending_sends_do_not_block_the_workers(cx: &mut TestAppContext) {
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_fast_failure_keeps_its_last_lines_when_nothing_showed_it(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let program = script(
@@ -625,9 +606,7 @@ async fn a_fast_failure_keeps_its_last_lines_when_nothing_showed_it(cx: &mut Tes
         "noisy",
         "i=0\nwhile [ $i -lt 3000 ]; do echo line $i >&2; i=$((i+1)); done\necho LAST\nexit 7",
     );
-    let OpResult::Thread(started) = op(fixture.run(&program), cx).await.unwrap() else {
-        panic!("thread")
-    };
+    let started = expect_thread(fixture.run(&program), cx).await;
     wait_for_status(&started.id, ThreadStatus::Error, cx).await;
     let kept = screen_of(&started.id, true, cx).await;
     assert!(kept.contains("line 2999"), "{kept}");
@@ -638,7 +617,7 @@ async fn a_fast_failure_keeps_its_last_lines_when_nothing_showed_it(cx: &mut Tes
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_program_that_ends_leaves_no_child_behind(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let program = script(
@@ -646,9 +625,7 @@ async fn a_program_that_ends_leaves_no_child_behind(cx: &mut TestAppContext) {
         "spawner",
         "sleep 300 &\necho CHILD $!\nexit 0",
     );
-    let OpResult::Thread(started) = op(fixture.run(&program), cx).await.unwrap() else {
-        panic!("thread")
-    };
+    let started = expect_thread(fixture.run(&program), cx).await;
     wait_for_status(&started.id, ThreadStatus::Idle, cx).await;
     let screen = screen_of(&started.id, true, cx).await;
     let child: u32 = screen
@@ -661,39 +638,21 @@ async fn a_program_that_ends_leaves_no_child_behind(cx: &mut TestAppContext) {
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 async fn stop_on_an_ended_thread_keeps_its_screen(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
-    let OpResult::Thread(started) = op(fixture.run("/bin/sh -c \"printf KEEP; exit 0\""), cx)
-        .await
-        .unwrap()
-    else {
-        panic!("thread")
-    };
+    let started = expect_thread(fixture.run("/bin/sh -c \"printf KEEP; exit 0\""), cx).await;
     wait_for_status(&started.id, ThreadStatus::Idle, cx).await;
-    op(
-        Op::Thread(ThreadOp::Stop {
-            id: started.id.clone(),
-        }),
-        cx,
-    )
-    .await
-    .unwrap();
+    stop(&started.id, cx).await;
     assert!(screen_of(&started.id, false, cx).await.contains("KEEP"));
     assert_eq!(thread(&started.id, cx).await.status, ThreadStatus::Idle);
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 async fn input_to_an_ended_program_is_refused(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
-    let OpResult::Thread(started) = op(fixture.run("/bin/sh -c \"printf done; exit 0\""), cx)
-        .await
-        .unwrap()
-    else {
-        panic!("thread")
-    };
-    wait_for_status(&started.id, ThreadStatus::Idle, cx).await;
+    let started = ended_terminal(&fixture, cx).await;
     let error = op(
         Op::Thread(ThreadOp::Input {
             id: started.id.clone(),
@@ -709,15 +668,10 @@ async fn input_to_an_ended_program_is_refused(cx: &mut TestAppContext) {
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_terminal_thread_refuses_files_instead_of_dropping_them(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
-    let OpResult::Thread(started) = op(fixture.run("/bin/sh -c \"stty raw -echo; sleep 30\""), cx)
-        .await
-        .unwrap()
-    else {
-        panic!("thread")
-    };
+    let started = raw_terminal(&fixture, cx).await;
     let error = op(
         Op::Thread(ThreadOp::Input {
             id: started.id.clone(),
@@ -743,15 +697,10 @@ async fn a_terminal_thread_refuses_files_instead_of_dropping_them(cx: &mut TestA
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 async fn input_past_the_queue_budget_is_refused_as_full(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
-    let OpResult::Thread(started) = op(fixture.run("/bin/sh -c \"stty raw -echo; sleep 30\""), cx)
-        .await
-        .unwrap()
-    else {
-        panic!("thread")
-    };
+    let started = raw_terminal(&fixture, cx).await;
     let text = "a".repeat(1 << 20);
     for _ in 0..4 {
         op(
@@ -781,15 +730,10 @@ async fn input_past_the_queue_budget_is_refused_as_full(cx: &mut TestAppContext)
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 async fn input_over_the_text_cap_is_invalid_even_to_an_idle_program(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
-    let OpResult::Thread(started) = op(fixture.run("/bin/sh -c \"stty raw -echo; sleep 30\""), cx)
-        .await
-        .unwrap()
-    else {
-        panic!("thread")
-    };
+    let started = raw_terminal(&fixture, cx).await;
     let refused = op(
         Op::Thread(ThreadOp::Input {
             id: started.id,
@@ -805,24 +749,11 @@ async fn input_over_the_text_cap_is_invalid_even_to_an_idle_program(cx: &mut Tes
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 async fn an_archived_terminal_says_to_restore_it_instead_of_naming_its_id(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
-    let OpResult::Thread(started) = op(fixture.run("/bin/sh -c \"printf done; exit 0\""), cx)
-        .await
-        .unwrap()
-    else {
-        panic!("thread")
-    };
-    wait_for_status(&started.id, ThreadStatus::Idle, cx).await;
-    op(
-        Op::Thread(ThreadOp::Archive {
-            id: started.id.clone(),
-        }),
-        cx,
-    )
-    .await
-    .unwrap();
+    let started = ended_terminal(&fixture, cx).await;
+    archive(&started.id, cx).await;
     // Past the archive grace the screen is gone, which is where the id used to be printed.
     cx.executor()
         .advance_clock(std::time::Duration::from_secs(12));
@@ -854,22 +785,14 @@ async fn an_archived_terminal_says_to_restore_it_instead_of_naming_its_id(cx: &m
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 async fn deleting_an_ended_thread_releases_its_screen(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
-    let OpResult::Thread(started) = op(fixture.run("/bin/sh -c \"printf done; exit 0\""), cx)
-        .await
-        .unwrap()
-    else {
-        panic!("thread")
-    };
-    wait_for_status(&started.id, ThreadStatus::Idle, cx).await;
+    let started = ended_terminal(&fixture, cx).await;
     let deleting = dispatch_delete(&started.id, cx);
     cx.run_until_parked();
     let (approval, _) = pending_delete(cx);
-    cx.update(|cx| Workspace::answer_standalone(approval, "approve".into(), cx))
-        .await
-        .unwrap();
+    answer_approve(approval, cx).await;
     deleting.await.unwrap();
     assert!(fixture.workspace.read_with(cx, |workspace, _| {
         workspace.grid(&started.id, None).is_none()
@@ -877,24 +800,11 @@ async fn deleting_an_ended_thread_releases_its_screen(cx: &mut TestAppContext) {
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 async fn an_archived_ended_thread_releases_its_screen_after_the_grace(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
-    let OpResult::Thread(started) = op(fixture.run("/bin/sh -c \"printf done; exit 0\""), cx)
-        .await
-        .unwrap()
-    else {
-        panic!("thread")
-    };
-    wait_for_status(&started.id, ThreadStatus::Idle, cx).await;
-    op(
-        Op::Thread(ThreadOp::Archive {
-            id: started.id.clone(),
-        }),
-        cx,
-    )
-    .await
-    .unwrap();
+    let started = ended_terminal(&fixture, cx).await;
+    archive(&started.id, cx).await;
     cx.executor()
         .advance_clock(std::time::Duration::from_secs(2));
     cx.run_until_parked();
@@ -910,15 +820,10 @@ async fn an_archived_ended_thread_releases_its_screen_after_the_grace(cx: &mut T
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 async fn stop_of_a_running_program_keeps_its_screen(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
-    let OpResult::Thread(started) = op(fixture.run("/bin/sh -c \"printf MARKER; sleep 30\""), cx)
-        .await
-        .unwrap()
-    else {
-        panic!("thread")
-    };
+    let started = expect_thread(fixture.run("/bin/sh -c \"printf MARKER; sleep 30\""), cx).await;
     for _ in 0..200 {
         cx.executor()
             .advance_clock(std::time::Duration::from_millis(20));
@@ -928,15 +833,7 @@ async fn stop_of_a_running_program_keeps_its_screen(cx: &mut TestAppContext) {
         }
         std::thread::sleep(std::time::Duration::from_millis(10));
     }
-    op(
-        Op::Thread(ThreadOp::Stop {
-            id: started.id.clone(),
-        }),
-        cx,
-    )
-    .await
-    .unwrap();
-    wait_for_status(&started.id, ThreadStatus::Idle, cx).await;
+    stop_and_wait(&started.id, cx).await;
     assert_eq!(thread(&started.id, cx).await.status, ThreadStatus::Idle);
     assert!(screen_of(&started.id, true, cx).await.contains("MARKER"));
     let kinds = kinds_of(&started.id, cx).await;
@@ -952,7 +849,7 @@ async fn stop_of_a_running_program_keeps_its_screen(cx: &mut TestAppContext) {
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_program_that_exits_inside_an_unfinished_update_keeps_its_text(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let program = script(
@@ -960,15 +857,13 @@ async fn a_program_that_exits_inside_an_unfinished_update_keeps_its_text(cx: &mu
         "held",
         "printf '\\033[?2026h'\nprintf HELD\nexit 0",
     );
-    let OpResult::Thread(started) = op(fixture.run(&program), cx).await.unwrap() else {
-        panic!("thread")
-    };
+    let started = expect_thread(fixture.run(&program), cx).await;
     wait_for_status(&started.id, ThreadStatus::Idle, cx).await;
     assert!(screen_of(&started.id, true, cx).await.contains("HELD"));
     assert!(screen_of(&started.id, false, cx).await.contains("HELD"));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_screen_change_is_announced_to_windows(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let seen = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
@@ -1005,7 +900,7 @@ async fn a_screen_change_is_announced_to_windows(cx: &mut TestAppContext) {
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_cursor_query_is_answered_with_no_window_open(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let line = script(
@@ -1018,25 +913,23 @@ async fn a_cursor_query_is_answered_with_no_window_open(cx: &mut TestAppContext)
     assert!(frame.contains("got:033[1;3R:end"), "{frame:?}");
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn quitting_ends_every_program(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let (first, _a) = started(&fixture, program(), cx).await;
     let (second, _b) = started(&fixture, program(), cx).await;
     let pids = [pid_of(&first, cx).unwrap(), pid_of(&second, cx).unwrap()];
-    cx.update(gpui_kit::App::shutdown);
+    cx.update(gpui::App::shutdown);
     for pid in pids {
         assert!(gone(pid), "{pid} survived quit");
     }
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn deleting_or_archiving_after_stop_needs_no_terminal(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let (id, _reap) = started(&fixture, program(), cx).await;
-    op(Op::Thread(ThreadOp::Archive { id: id.clone() }), cx)
-        .await
-        .unwrap();
+    archive(&id, cx).await;
     cx.executor()
         .advance_clock(std::time::Duration::from_secs(12));
     cx.run_until_parked();
@@ -1044,7 +937,7 @@ async fn deleting_or_archiving_after_stop_needs_no_terminal(cx: &mut TestAppCont
     assert!(pid_of(&id, cx).is_none());
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn deleting_a_thread_ends_its_program(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let (id, _reap) = started(&fixture, program(), cx).await;
@@ -1059,25 +952,15 @@ async fn deleting_a_thread_ends_its_program(cx: &mut TestAppContext) {
         )
     });
     cx.run_until_parked();
-    let approval = cx.read(|cx| {
-        Workspace::global(cx)
-            .read(cx)
-            .approvals()
-            .next()
-            .unwrap()
-            .id
-            .clone()
-    });
-    cx.update(|cx| Workspace::answer_standalone(approval, "approve".into(), cx))
-        .await
-        .unwrap();
+    let approval = first_approval(cx);
+    answer_approve(approval, cx).await;
     deleting.await.unwrap();
     assert!(pid_of(&id, cx).is_none());
     assert!(gone(pid), "delete left the program running");
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 async fn stop_ends_the_background_jobs_a_shell_started(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let (id, _reap) = started(&fixture, program(), cx).await;
@@ -1094,9 +977,7 @@ async fn stop_ends_the_background_jobs_a_shell_started(cx: &mut TestAppContext) 
     };
     let _reap_job = Reap(job);
     assert!(alive(job));
-    op(Op::Thread(ThreadOp::Stop { id: id.clone() }), cx)
-        .await
-        .unwrap();
+    stop(&id, cx).await;
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(8);
     while alive(job) {
         assert!(
@@ -1107,7 +988,92 @@ async fn stop_ends_the_background_jobs_a_shell_started(cx: &mut TestAppContext) 
     }
 }
 
-#[gpui_kit::test]
+// A terminal whose program printed its marker and then stays silent. ConPTY writes startup
+// control bytes and its title around the program's output, so wait for that final startup state
+// and one clock step with no watcher wake; a pass within a stream tick of the last screen change
+// arms the throttled follow-up that would be counted as an idle wake.
+async fn quiet_started(fixture: &Fixture, cx: &mut TestAppContext) -> (ThreadId, Reap) {
+    let line = if cfg!(windows) {
+        "cmd.exe /c echo kagan-quiet & ping -n 30 127.0.0.1 >NUL"
+    } else {
+        "/bin/sh -c \"printf 'kagan-quiet\\n'; sleep 30\""
+    };
+    let (id, reap) = started(fixture, line, cx).await;
+    screen_with(&id, "kagan-quiet", cx).await;
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(8);
+    loop {
+        let before = watch_ticks(cx);
+        cx.executor()
+            .advance_clock(std::time::Duration::from_millis(50));
+        cx.run_until_parked();
+        let quiet = cx.update(|cx| {
+            let workspace = Workspace::global(cx).read(cx);
+            let Some(crate::thread::Shown::Running(terminal)) = workspace.shown(&id) else {
+                return false;
+            };
+            let title = !cfg!(windows) || terminal.title().is_some();
+            title && terminal.view().grid().cursor.is_some() && !terminal.view().pending_change()
+        });
+        if quiet && watch_ticks(cx) == before {
+            break;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the terminal did not settle after its startup"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    (id, reap)
+}
+
+#[gpui::test]
+async fn an_idle_terminal_does_not_wake_the_watcher(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let (id, _reap) = quiet_started(&fixture, cx).await;
+    let before = watch_ticks(cx);
+    for _ in 0..100 {
+        cx.executor()
+            .advance_clock(std::time::Duration::from_millis(50));
+        cx.run_until_parked();
+    }
+    assert_eq!(
+        watch_ticks(cx),
+        before,
+        "an idle terminal kept waking the watcher"
+    );
+    stop(&id, cx).await;
+}
+
+#[gpui::test]
+async fn a_screen_change_does_not_schedule_another_wake(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let (id, _reap) = quiet_started(&fixture, cx).await;
+    let before = watch_ticks(cx);
+    cx.update(|cx| {
+        let workspace = Workspace::global(cx).read(cx);
+        let Some(crate::thread::Shown::Running(terminal)) = workspace.shown(&id) else {
+            panic!("the terminal is not running");
+        };
+        terminal.view().scroll(0);
+    });
+    cx.run_until_parked();
+    assert_eq!(
+        watch_ticks(cx),
+        before + 1,
+        "a screen change did not wake the watcher"
+    );
+    cx.executor()
+        .advance_clock(std::time::Duration::from_millis(50));
+    cx.run_until_parked();
+    assert_eq!(
+        watch_ticks(cx),
+        before + 1,
+        "a screen change scheduled another wake"
+    );
+    stop(&id, cx).await;
+}
+
+#[gpui::test]
 async fn the_watch_runs_only_while_a_program_does(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let watching =
@@ -1115,10 +1081,7 @@ async fn the_watch_runs_only_while_a_program_does(cx: &mut TestAppContext) {
     assert!(!watching(cx));
     let (first, _a) = started(&fixture, program(), cx).await;
     assert!(watching(cx));
-    op(Op::Thread(ThreadOp::Stop { id: first.clone() }), cx)
-        .await
-        .unwrap();
-    wait_for_status(&first, ThreadStatus::Idle, cx).await;
+    stop_and_wait(&first, cx).await;
     for _ in 0..200 {
         if !watching(cx) {
             break;
@@ -1131,12 +1094,54 @@ async fn the_watch_runs_only_while_a_program_does(cx: &mut TestAppContext) {
     assert!(!watching(cx));
     let (second, _b) = started(&fixture, program(), cx).await;
     assert!(watching(cx));
-    op(Op::Thread(ThreadOp::Stop { id: second }), cx)
-        .await
-        .unwrap();
+    stop(&second, cx).await;
 }
 
-#[gpui_kit::test]
+#[gpui::test]
+async fn a_deadline_outside_a_running_terminal_does_not_wake_the_watcher(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let (running, _reap) = quiet_started(&fixture, cx).await;
+    let id = ThreadId("thr_unfollowed".into());
+    let project = fixture.project.clone();
+    let now = cx.executor().now();
+    let thread = cx.update(|cx| {
+        cx.new(|_| {
+            let mut record = super::idle_thread(&id.0, project);
+            record.id = id.clone();
+            let mut thread = crate::Thread::new(record);
+            thread.turn = crate::thread::turn_state::TurnState::new(
+                crate::thread::turn_state::Source::Undecided,
+            );
+            thread
+                .turn
+                .apply(crate::thread::turn_state::Signal::Submit { screen: 0 }, now);
+            thread
+        })
+    });
+    cx.update(|cx| {
+        Workspace::global(cx).update(cx, |workspace, _| {
+            workspace.threads.insert(id.clone(), thread.clone());
+        });
+    });
+    cx.update(|cx| {
+        Workspace::global(cx).update(cx, |workspace, _| workspace.watch.wake());
+    });
+    cx.run_until_parked();
+    let before = watch_ticks(cx);
+    for _ in 0..100 {
+        cx.executor()
+            .advance_clock(std::time::Duration::from_millis(50));
+        cx.run_until_parked();
+    }
+    assert_eq!(
+        watch_ticks(cx),
+        before,
+        "a deadline on a thread with no running program kept waking the watcher"
+    );
+    stop(&running, cx).await;
+}
+
+#[gpui::test]
 async fn a_terminal_cannot_be_resized_past_its_limits(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let (id, _reap) = started(&fixture, program(), cx).await;
@@ -1176,7 +1181,7 @@ async fn a_terminal_cannot_be_resized_past_its_limits(cx: &mut TestAppContext) {
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_selected_word_copies_its_text(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let (id, _reap) = started(&fixture, program(), cx).await;
@@ -1224,7 +1229,7 @@ async fn a_selected_word_copies_its_text(cx: &mut TestAppContext) {
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_report_reaches_a_running_program(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let line = script(
@@ -1249,14 +1254,11 @@ async fn a_report_reaches_a_running_program(cx: &mut TestAppContext) {
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 async fn resize_and_report_to_a_stopped_program_do_nothing(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let (id, _reap) = started(&fixture, program(), cx).await;
-    op(Op::Thread(ThreadOp::Stop { id: id.clone() }), cx)
-        .await
-        .unwrap();
-    wait_for_status(&id, ThreadStatus::Idle, cx).await;
+    stop_and_wait(&id, cx).await;
     let resized = op(
         Op::Thread(ThreadOp::Resize {
             id: id.clone(),
@@ -1282,7 +1284,7 @@ async fn resize_and_report_to_a_stopped_program_do_nothing(cx: &mut TestAppConte
     assert!(matches!(reported, OpResult::Done), "{reported:?}");
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn send_accepts_text_up_to_the_cap(cx: &mut TestAppContext) {
     let _fixture = Fixture::new(cx).await;
     let error = op(

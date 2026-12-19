@@ -1,4 +1,4 @@
-use gpui_kit::TestAppContext;
+use gpui::TestAppContext;
 use kg_domain::*;
 use serde_json::json;
 
@@ -16,12 +16,51 @@ fn host_chord(chord: &str) -> String {
 // The key these tests save: no default and no fixed key takes it on any of the three machines.
 const FREE: &str = "secondary-o";
 
-#[gpui_kit::test]
-async fn preference_set_stores_a_boolean(cx: &mut TestAppContext) {
+fn set_new_thread(key: &str) -> Op {
+    Op::Keymap(KeymapOp::Set {
+        action: "NewThread".into(),
+        key: key.into(),
+        reset: false,
+        replace: false,
+    })
+}
+
+async fn set_new_thread_ok(key: &str, cx: &mut TestAppContext) {
+    op(set_new_thread(key), cx).await.unwrap();
+}
+
+fn key_binding(action: &str, cx: &mut TestAppContext) -> Option<String> {
+    cx.update(|cx| {
+        Workspace::global(cx)
+            .read(cx)
+            .keymap()
+            .binding(action)
+            .map(str::to_owned)
+    })
+}
+
+async fn keymap_check(
+    platform: Option<KeyPlatform>,
+    cx: &mut TestAppContext,
+) -> (i32, String, String) {
+    let OpResult::Cli {
+        exit_code,
+        stdout,
+        stderr,
+    } = op(Op::Keymap(KeymapOp::Check { platform }), cx)
+        .await
+        .unwrap()
+    else {
+        panic!("check")
+    };
+    (exit_code, stdout, stderr)
+}
+
+async fn boolean_preference(key: &str, accepted: serde_json::Value, cx: &mut TestAppContext) {
     let _fixture = Fixture::new(cx).await;
     let refused = op(
         Op::Preference(PreferenceOp::Set {
-            key: "confirm-archive".into(),
+            key: key.into(),
             value: json!("yes"),
         }),
         cx,
@@ -34,27 +73,28 @@ async fn preference_set_stores_a_boolean(cx: &mut TestAppContext) {
     );
     op(
         Op::Preference(PreferenceOp::Set {
-            key: "confirm-archive".into(),
-            value: json!(true),
+            key: key.into(),
+            value: accepted.clone(),
         }),
         cx,
     )
     .await
     .unwrap();
-    let OpResult::Setting(value) = op(
-        Op::Preference(PreferenceOp::Get {
-            key: "confirm-archive".into(),
-        }),
-        cx,
-    )
-    .await
-    .unwrap() else {
+    let OpResult::Setting(value) = op(Op::Preference(PreferenceOp::Get { key: key.into() }), cx)
+        .await
+        .unwrap()
+    else {
         panic!("preference")
     };
-    assert_eq!(value, json!(true));
+    assert_eq!(value, accepted);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
+async fn preference_set_stores_a_boolean(cx: &mut TestAppContext) {
+    boolean_preference("confirm-archive", json!(true), cx).await;
+}
+
+#[gpui::test]
 async fn the_preference_keys_named_in_help_are_accepted(cx: &mut TestAppContext) {
     let _fixture = Fixture::new(cx).await;
     for key in [
@@ -77,45 +117,17 @@ async fn the_preference_keys_named_in_help_are_accepted(cx: &mut TestAppContext)
     }
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn plugin_status_is_a_boolean(cx: &mut TestAppContext) {
-    let _fixture = Fixture::new(cx).await;
-    let refused = op(
-        Op::Preference(PreferenceOp::Set {
-            key: "plugin-status".into(),
-            value: json!("yes"),
-        }),
-        cx,
-    )
-    .await
-    .unwrap_err();
-    assert!(
-        matches!(refused, OpError::Invalid(ref message) if message.contains("true or false")),
-        "{refused}"
-    );
-    op(
-        Op::Preference(PreferenceOp::Set {
-            key: "plugin-status".into(),
-            value: json!(false),
-        }),
-        cx,
-    )
-    .await
-    .unwrap();
-    let OpResult::Setting(value) = op(
-        Op::Preference(PreferenceOp::Get {
-            key: "plugin-status".into(),
-        }),
-        cx,
-    )
-    .await
-    .unwrap() else {
-        panic!("preference")
-    };
-    assert_eq!(value, json!(false));
+    boolean_preference("plugin-status", json!(false), cx).await;
 }
 
-#[gpui_kit::test]
+#[gpui::test]
+async fn plugin_safe_mode_is_a_boolean(cx: &mut TestAppContext) {
+    boolean_preference("plugin-safe-mode", json!(true), cx).await;
+}
+
+#[gpui::test]
 async fn terminal_font_size_accepts_only_whole_points_in_range(cx: &mut TestAppContext) {
     let _fixture = Fixture::new(cx).await;
     for value in [json!(8), json!(25), json!(12.5), json!("12")] {
@@ -145,7 +157,7 @@ async fn terminal_font_size_accepts_only_whole_points_in_range(cx: &mut TestAppC
     }
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_theme_set_after_the_migration_stays(cx: &mut TestAppContext) {
     let _fixture = Fixture::new(cx).await;
     op(
@@ -163,7 +175,7 @@ async fn a_theme_set_after_the_migration_stays(cx: &mut TestAppContext) {
     assert_eq!(settings.theme, "ember");
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_saved_fjord_choice_survives_a_restart(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     op(
@@ -188,20 +200,10 @@ async fn a_saved_fjord_choice_survives_a_restart(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_shortcut_is_saved_in_the_keymap_file(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
-    op(
-        Op::Keymap(KeymapOp::Set {
-            action: "NewThread".into(),
-            key: FREE.into(),
-            reset: false,
-            replace: false,
-        }),
-        cx,
-    )
-    .await
-    .unwrap();
+    set_new_thread_ok(FREE, cx).await;
     let path = fixture.dir.path().join("keymap.json");
     let text = std::fs::read_to_string(&path).expect("the keymap file is written");
     let saved: Keymap = serde_json::from_str(&text).expect("the keymap file is JSON");
@@ -209,7 +211,7 @@ async fn a_shortcut_is_saved_in_the_keymap_file(cx: &mut TestAppContext) {
     assert_eq!(saved.binding("NewThread"), Some(host_chord(FREE).as_str()));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn the_example_keymap_in_the_book_imports(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let example =
@@ -234,7 +236,7 @@ async fn the_example_keymap_in_the_book_imports(cx: &mut TestAppContext) {
     assert!(fixture.dir.path().join("keymap.json").exists());
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_keymap_file_kagan_cannot_read_does_not_stop_the_app(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
     std::fs::write(
@@ -266,7 +268,7 @@ async fn a_keymap_file_kagan_cannot_read_does_not_stop_the_app(cx: &mut TestAppC
     });
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_fixed_system_key_cannot_be_taken_with_replace(cx: &mut TestAppContext) {
     let _fixture = Fixture::new(cx).await;
     let quit = FIXED_KEYS
@@ -290,7 +292,7 @@ async fn a_fixed_system_key_cannot_be_taken_with_replace(cx: &mut TestAppContext
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_saved_binding_cannot_hide_the_fixed_key_it_masks(cx: &mut TestAppContext) {
     let quit = FIXED_KEYS
         .iter()
@@ -353,7 +355,7 @@ fn a_saved_chord_a_fixed_key_owns_is_named() {
     assert_eq!(crate::settings::fixed_owner("f10", KeyPlatform::Mac), None);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_saved_prompt_key_cannot_take_a_fixed_key(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     std::fs::write(
@@ -461,7 +463,7 @@ fn a_key_in_another_context_is_not_a_collision() {
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_built_in_takes_a_two_key_chord(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     op(
@@ -475,13 +477,7 @@ async fn a_built_in_takes_a_two_key_chord(cx: &mut TestAppContext) {
     )
     .await
     .unwrap();
-    let saved = cx.update(|cx| {
-        Workspace::global(cx)
-            .read(cx)
-            .keymap()
-            .binding("NewThread")
-            .map(str::to_owned)
-    });
+    let saved = key_binding("NewThread", cx);
     assert_eq!(
         saved.as_deref().map(|key| key.split_whitespace().count()),
         Some(2)
@@ -489,7 +485,7 @@ async fn a_built_in_takes_a_two_key_chord(cx: &mut TestAppContext) {
     assert!(fixture.dir.path().join("keymap.json").exists());
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn import_replaces_every_override_and_reset_drops_a_context(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     op(
@@ -584,7 +580,7 @@ async fn import_replaces_every_override_and_reset_drops_a_context(cx: &mut TestA
     assert_eq!(binding.1, None);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn import_refuses_a_collision_unless_forced(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let path = fixture.dir.path().join("clash.json");
@@ -616,34 +612,22 @@ async fn import_refuses_a_collision_unless_forced(cx: &mut TestAppContext) {
     )
     .await
     .unwrap();
-    let binding = cx.update(|cx| {
-        Workspace::global(cx)
-            .read(cx)
-            .keymap()
-            .binding("NewThread")
-            .map(str::to_owned)
-    });
+    let binding = key_binding("NewThread", cx);
     assert_eq!(binding.as_deref(), Some("secondary-b"));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn the_keymap_file_reloads_without_a_restart(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let path = fixture.dir.path().join("keymap.json");
     let edited = json!({ "version": 1, "bindings": { "window": { "NewThread": "f11" } } });
     std::fs::write(&path, serde_json::to_string_pretty(&edited).unwrap()).unwrap();
     fixture.workspace.update(cx, Workspace::reload_keymap);
-    let binding = cx.update(|cx| {
-        Workspace::global(cx)
-            .read(cx)
-            .keymap()
-            .binding("NewThread")
-            .map(str::to_owned)
-    });
+    let binding = key_binding("NewThread", cx);
     assert_eq!(binding.as_deref(), Some("f11"));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_saved_shortcut_is_kept_and_announced(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let announced = std::rc::Rc::new(std::cell::Cell::new(false));
@@ -658,47 +642,22 @@ async fn a_saved_shortcut_is_kept_and_announced(cx: &mut TestAppContext) {
             })
         }
     });
-    op(
-        Op::Keymap(kg_domain::KeymapOp::Set {
-            action: "NewThread".into(),
-            key: FREE.into(),
-            reset: false,
-            replace: false,
-        }),
-        cx,
-    )
-    .await
-    .unwrap();
+    set_new_thread_ok(FREE, cx).await;
     cx.run_until_parked();
     assert!(
         announced.get(),
         "the window was not told of the saved shortcut"
     );
-    let saved = cx.update(|cx| {
-        Workspace::global(cx)
-            .read(cx)
-            .keymap()
-            .binding("NewThread")
-            .map(str::to_owned)
-    });
+    let saved = key_binding("NewThread", cx);
     let expected = host_chord(FREE);
     assert_eq!(saved.as_deref(), Some(expected.as_str()));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn shortcut_keys_are_checked_before_they_are_saved(cx: &mut TestAppContext) {
     let _fixture = Fixture::new(cx).await;
     for key in ["$(rm)", "cmd-🚀", "f01", "f+1", "f0", "f36", "cmd-f1x"] {
-        let result = op(
-            Op::Keymap(kg_domain::KeymapOp::Set {
-                action: "NewThread".into(),
-                key: key.into(),
-                reset: false,
-                replace: false,
-            }),
-            cx,
-        )
-        .await;
+        let result = op(set_new_thread(key), cx).await;
         assert!(result.is_err(), "accepted {key}");
     }
     for key in [
@@ -709,16 +668,7 @@ async fn shortcut_keys_are_checked_before_they_are_saved(cx: &mut TestAppContext
         "f35",
         "cmd-ä",
     ] {
-        let result = op(
-            Op::Keymap(kg_domain::KeymapOp::Set {
-                action: "NewThread".into(),
-                key: key.into(),
-                reset: false,
-                replace: false,
-            }),
-            cx,
-        )
-        .await;
+        let result = op(set_new_thread(key), cx).await;
         assert!(
             matches!(result, Ok(_) | Err(OpError::Conflict(_))),
             "refused {key}"
@@ -726,7 +676,7 @@ async fn shortcut_keys_are_checked_before_they_are_saved(cx: &mut TestAppContext
     }
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_plain_key_or_a_bare_ctrl_is_refused_by_the_command_line_too(cx: &mut TestAppContext) {
     let _fixture = Fixture::new(cx).await;
     for key in ["j", "ctrl-j", "a"] {
@@ -806,25 +756,16 @@ fn an_unreadable_saved_chord_is_judged_as_its_default() {
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn keymap_check_finds_no_collision_in_the_shipped_table(cx: &mut TestAppContext) {
     let _fixture = Fixture::new(cx).await;
-    let OpResult::Cli {
-        exit_code,
-        stdout,
-        stderr,
-    } = op(Op::Keymap(KeymapOp::Check { platform: None }), cx)
-        .await
-        .unwrap()
-    else {
-        panic!("check")
-    };
+    let (exit_code, stdout, stderr) = keymap_check(None, cx).await;
     assert_eq!(exit_code, 0);
     assert_eq!(stdout, "No collisions.\n");
     assert_eq!(stderr, "");
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn keymap_check_reports_a_stored_collision(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     std::fs::write(
@@ -837,21 +778,7 @@ async fn keymap_check_reports_a_stored_collision(cx: &mut TestAppContext) {
     )
     .unwrap();
     fixture.workspace.update(cx, Workspace::reload_keymap);
-    let OpResult::Cli {
-        exit_code,
-        stdout,
-        stderr,
-    } = op(
-        Op::Keymap(KeymapOp::Check {
-            platform: Some(KeyPlatform::Mac),
-        }),
-        cx,
-    )
-    .await
-    .unwrap()
-    else {
-        panic!("check")
-    };
+    let (exit_code, stdout, stderr) = keymap_check(Some(KeyPlatform::Mac), cx).await;
     assert_eq!(exit_code, 1);
     assert_eq!(stdout, "cmd-b: NewThread and ToggleSidebar\n");
     assert_eq!(stderr, "");
@@ -936,7 +863,7 @@ fn a_collision_is_judged_on_the_machines_keys() {
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn notify_is_all_asks_or_off(cx: &mut TestAppContext) {
     let _fixture = Fixture::new(cx).await;
     for refused in [json!(true), json!(false), json!("yes")] {
@@ -967,7 +894,7 @@ async fn notify_is_all_asks_or_off(cx: &mut TestAppContext) {
     }
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn branch_prefix_must_start_a_git_branch(cx: &mut TestAppContext) {
     let _fixture = Fixture::new(cx).await;
     for good in ["", "feat/", "feat-", "a-b/c-"] {
@@ -1025,7 +952,7 @@ async fn branch_prefix_must_start_a_git_branch(cx: &mut TestAppContext) {
     assert_eq!(value, json!("a-b/c-"));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_built_in_shortcut_can_lose_its_key_and_reset_brings_it_back(cx: &mut TestAppContext) {
     let _fixture = Fixture::new(cx).await;
     op(
@@ -1037,25 +964,9 @@ async fn a_built_in_shortcut_can_lose_its_key_and_reset_brings_it_back(cx: &mut 
     .await
     .unwrap();
     cx.run_until_parked();
-    let unbound = cx.update(|cx| {
-        Workspace::global(cx)
-            .read(cx)
-            .keymap()
-            .binding("NewThread")
-            .map(str::to_owned)
-    });
+    let unbound = key_binding("NewThread", cx);
     assert_eq!(unbound.as_deref(), Some(""));
-    op(
-        Op::Keymap(KeymapOp::Set {
-            action: "NewThread".into(),
-            key: FREE.into(),
-            reset: false,
-            replace: false,
-        }),
-        cx,
-    )
-    .await
-    .unwrap();
+    set_new_thread_ok(FREE, cx).await;
     op(
         Op::Keymap(KeymapOp::Set {
             action: "NewThread".into(),
@@ -1068,17 +979,11 @@ async fn a_built_in_shortcut_can_lose_its_key_and_reset_brings_it_back(cx: &mut 
     .await
     .unwrap();
     cx.run_until_parked();
-    let reset = cx.update(|cx| {
-        Workspace::global(cx)
-            .read(cx)
-            .keymap()
-            .binding("NewThread")
-            .map(str::to_owned)
-    });
+    let reset = key_binding("NewThread", cx);
     assert_eq!(reset, None);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn font_names_are_family_names_or_empty(cx: &mut TestAppContext) {
     let _fixture = Fixture::new(cx).await;
     for good in ["", "Helvetica Neue", "JetBrains Mono"] {

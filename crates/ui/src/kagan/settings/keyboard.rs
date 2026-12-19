@@ -3,16 +3,16 @@ mod menu;
 mod note;
 mod record;
 
-use gpui_kit::component::h_flex;
-use gpui_kit::component::menu::ContextMenuExt as _;
-use gpui_kit::prelude::FluentBuilder as _;
-use gpui_kit::{
+use gpui::prelude::FluentBuilder as _;
+use gpui::{
     AnyElement, App, Context, ElementId, FocusHandle, InteractiveElement as _, IntoElement,
     Keystroke, ParentElement as _, Role, SharedString, StatefulInteractiveElement as _,
     Styled as _, Window, div, px,
 };
 use kg_core::Workspace;
 use kg_domain::{FIXED_KEYS, Keymap, KeymapAction, PluginId, SHORTCUTS, ShortcutGroup};
+use kg_kit::component::menu::ContextMenuExt as _;
+use kg_kit::component::{ActiveTheme as _, h_flex, v_flex};
 use kg_plugins::{CommandContribution, KeySource, PluginHost};
 use std::collections::BTreeMap;
 
@@ -22,7 +22,7 @@ use crate::design::{Keycap, Ring, keycaps};
 use crate::kagan::controls::{keys_text, search_words};
 use crate::kagan::keys::chord_for;
 use crate::plugins::{Refused, refused};
-use crate::theme::{SpaceStep, space};
+use crate::theme::{SpaceScale as _, SpaceStep, TypeScale as _, space};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 use caps::{caps, parse};
@@ -347,8 +347,8 @@ fn shortcut_row(
             ))
             .flex_shrink_0()
             .ui_container()
-            .when(!focus.is_focused(window), gpui_kit::Styled::invisible)
-            .group_hover("shortcut-row", gpui_kit::Styled::visible)
+            .when(!focus.is_focused(window), gpui::Styled::invisible)
+            .group_hover("shortcut-row", gpui::Styled::visible)
             .child(menu_button(&menu))
             .into_any_element()
     });
@@ -388,7 +388,7 @@ fn keys_control(
             .map(|(at, stroke)| {
                 Keycap::waiting_for(
                     format!("shortcut-{id}-{at}"),
-                    gpui_kit::component::kbd::Kbd::format(stroke),
+                    crate::design::Kbd::format(stroke),
                 )
             })
             .collect(),
@@ -476,7 +476,7 @@ pub(super) fn tools(kagan: &Kagan, window: &mut Window, cx: &mut Context<Kagan>)
             "shortcuts-filter-all",
             "All",
             !changed,
-            move |_: &gpui_kit::ClickEvent, _: &mut Window, cx: &mut App| {
+            move |_: &gpui::ClickEvent, _: &mut Window, cx: &mut App| {
                 all.update(cx, |filter, cx| {
                     filter.changed = false;
                     cx.notify();
@@ -487,7 +487,7 @@ pub(super) fn tools(kagan: &Kagan, window: &mut Window, cx: &mut Context<Kagan>)
             "shortcuts-filter-changed",
             "Changed",
             changed,
-            move |_: &gpui_kit::ClickEvent, _: &mut Window, cx: &mut App| {
+            move |_: &gpui::ClickEvent, _: &mut Window, cx: &mut App| {
                 only_changed.update(cx, |filter, cx| {
                     filter.changed = true;
                     cx.notify();
@@ -495,17 +495,31 @@ pub(super) fn tools(kagan: &Kagan, window: &mut Window, cx: &mut Context<Kagan>)
             },
         ))
         .render(window, cx);
-    h_flex()
+    let hint = "Click a shortcut to rebind it.";
+    v_flex()
         .w_full()
-        .items_center()
-        .gap(px(space(SpaceStep::Sm, cx)))
-        .child(div().flex_1().min_w_0().child(crate::design::search_field(
-            "shortcuts-search",
-            "Search shortcuts",
-            &kagan.settings.shortcuts,
-            window,
-            cx,
-        )))
-        .child(control)
+        .gap_sm(cx)
+        .child(
+            div()
+                .id("shortcuts-hint")
+                .ui_observe_as(Facts::label(hint, hint))
+                .type_caption(cx)
+                .text_color(cx.theme().muted_foreground)
+                .child(hint),
+        )
+        .child(
+            h_flex()
+                .w_full()
+                .items_center()
+                .gap(px(space(SpaceStep::Sm, cx)))
+                .child(div().flex_1().min_w_0().child(crate::design::search_field(
+                    "shortcuts-search",
+                    "Search shortcuts",
+                    &kagan.settings.shortcuts,
+                    window,
+                    cx,
+                )))
+                .child(control),
+        )
         .into_any_element()
 }

@@ -4,13 +4,13 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use async_channel::Sender;
-use gpui_kit::{
+use gpui::{
     App, AppContext, AsyncApp, Context, Entity, EventEmitter, Global, Subscription, Task,
     WeakEntity,
 };
 use kg_domain::{
-    AutomationOp, EnvironmentId, Event, Op, OpError, OpResult, PendingInteractionId, PluginKeymap,
-    PluginOp, ProjectId, Run, ThreadId,
+    AutomationOp, EnvironmentId, Event, MessageOrigin, Op, OpError, OpResult, PendingInteractionId,
+    PluginKeymap, PluginOp, ProjectId, Run, ThreadId, prefs,
 };
 use serde_json::Value;
 
@@ -26,7 +26,7 @@ mod keymap;
 mod lifecycle;
 mod plugins;
 pub(crate) mod questions;
-pub use questions::NO_ONE_HERE;
+pub use questions::{ConfirmRole, NO_ONE_HERE};
 pub(crate) mod recovery;
 mod screens;
 mod state;
@@ -52,10 +52,16 @@ pub(crate) enum Hold {
     Archive,
     Read,
     Vacuum,
+    Refresh,
 }
 
 #[cfg(any(test, feature = "test"))]
 pub(crate) async fn hold(this: &WeakEntity<Workspace>, which: Hold, cx: &mut AsyncApp) {
+    if let Ok(Some(entered)) = this.update(cx, |workspace, _| {
+        workspace.refresh.hold_reached.get(&which).cloned()
+    }) {
+        let _ = entered.try_send(());
+    }
     if let Ok(Some(held)) = this.update(cx, |workspace, _| workspace.holds.get(&which).cloned()) {
         // A dropped sender also releases the hold.
         let _ = held.recv().await;
@@ -69,7 +75,7 @@ pub(crate) fn hold(_: &WeakEntity<Workspace>, _: Hold, _: &mut AsyncApp) -> std:
 
 const QUIT_DEADLINE: Duration = Duration::from_secs(3);
 pub(crate) enum Request {
-    Op(Op),
+    Op(Op, Option<MessageOrigin>),
     RemoveProject {
         id: ProjectId,
         threads: Vec<ThreadId>,
@@ -112,6 +118,24 @@ pub(crate) enum Request {
 type Envelope = (Request, Sender<Result<OpResult>>);
 
 /// The operations core hands to the plugin host.
+impl std::fmt::Debug for PluginRequest {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let name = match self {
+            Self::Warnings => "Warnings",
+            Self::Commands => "Commands",
+            Self::Tools { .. } => "Tools",
+            Self::CallTool { .. } => "CallTool",
+            Self::Instruct { .. } => "Instruct",
+            Self::Logs => "Logs",
+            Self::Plugin(..) => "Plugin",
+            Self::Keymap(..) => "Keymap",
+            Self::SafeMode(..) => "SafeMode",
+            Self::SafeModeActive => "SafeModeActive",
+        };
+        f.write_str(name)
+    }
+}
+
 pub enum PluginRequest {
     Warnings,
     /// The `kg` commands of every running plugin, for the generated plugin-commands skill.
@@ -133,6 +157,10 @@ pub enum PluginRequest {
     Plugin(PluginOp, Option<Requester>),
     /// A shortcut of a plugin's command, named `<plugin-id>:<command>`
     Keymap(PluginKeymap),
+    /// Sets the plugin-safe-mode preference; `true` pauses plugins, `false` resumes them.
+    SafeMode(bool),
+    /// Reports whether safe mode is active for this run.
+    SafeModeActive,
 }
 
 /// Lets the plugin host serve its operations without core depending on it.
@@ -143,6 +171,14 @@ pub(crate) enum PreviewMode {
     Off,
     Headless,
     Interactive,
+}
+
+impl std::fmt::Debug for Workspace {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Workspace")
+            .field("data_dir", &self.data_dir)
+            .finish_non_exhaustive()
+    }
 }
 
 pub struct Workspace {
@@ -163,12 +199,12 @@ pub struct Workspace {
     pub(crate) runs: BTreeMap<ThreadId, crate::thread::Run>,
     /// Whether the task that watches `terminals` is running.
     pub(crate) watching: bool,
+    pub(crate) watch: crate::thread::Watch,
     /// Environments whose folder removal is running outside the operation loop.
     pub(crate) removing: BTreeSet<EnvironmentId>,
     /// Whether the archived delete is removing threads and shrinking the file.
     pub(crate) freeing_space: bool,
-    // The archived delete's questions that wait, so a restore or an archive can withdraw the words
-    // they name.
+    // The archived delete's waiting questions; a restore or archive withdraws the words they name.
     pub(crate) archived_delete_questions: BTreeSet<PendingInteractionId>,
     pub(crate) diffs: std::sync::Arc<crate::diff::Cache>,
     pub(crate) usage: crate::usage::Cache,
@@ -188,6 +224,7 @@ pub struct Workspace {
     requests: Sender<Envelope>,
     // Wall time at open plus executor time, so grace deadlines follow GPUI's test clock.
     clock: (kg_domain::Timestamp, Instant),
+    pub(crate) refresh: state::Refresh,
     #[cfg(any(test, feature = "test"))]
     pub(crate) holds: BTreeMap<Hold, async_channel::Receiver<()>>,
     _database_task: Task<()>,
@@ -267,9 +304,7 @@ impl Workspace {
             let (store, data_dir) = opened.await?;
             let (database, database_task) = Database::new(store, &executor);
             database.call(interrupted).await?;
-            let preview_setting = database
-                .call(|store| store.setting(kg_domain::prefs::PREVIEW))
-                .await?;
+            let preview_setting = database.call(|store| store.setting(prefs::PREVIEW)).await?;
             let preview = match preview_setting {
                 None => PreviewMode::Off,
                 Some(value)
@@ -282,9 +317,8 @@ impl Workspace {
                 }
                 Some(_) => PreviewMode::Headless,
             };
-            let updates = database.clone();
             let workspace = cx.update(|cx| {
-                crate::update::Updater::install(updates, cx);
+                crate::update::Updater::install(database.clone(), cx);
                 let (requests, incoming) = async_channel::unbounded::<Envelope>();
                 let workspace = cx.new(|cx: &mut Context<Self>| {
                     let requests_task = cx.spawn(async move |this, cx| {
@@ -328,6 +362,7 @@ impl Workspace {
                         tasks: BTreeMap::new(),
                         runs: BTreeMap::new(),
                         watching: false,
+                        watch: crate::thread::Watch::new(),
                         removing: BTreeSet::new(),
                         freeing_space: false,
                         archived_delete_questions: BTreeSet::new(),
@@ -345,6 +380,7 @@ impl Workspace {
                         ui: None,
                         requests,
                         clock: (now(), cx.background_executor().now()),
+                        refresh: state::Refresh::default(),
                         #[cfg(any(test, feature = "test"))]
                         holds: BTreeMap::new(),
                         _database_task: database_task,
@@ -371,7 +407,7 @@ impl Workspace {
         cx: &mut AsyncApp,
     ) -> Result<OpResult> {
         match request {
-            Request::Op(op) => crate::dispatch::execute(this, op, None, cx).await,
+            Request::Op(op, origin) => crate::dispatch::execute(this, op, None, origin, cx).await,
             Request::RemoveProject { id, threads } => {
                 this.update(cx, |workspace, _| {
                     if workspace.preparing_projects.contains_key(&id) {
@@ -466,8 +502,8 @@ impl Workspace {
             id: id.clone(),
             title: title.clone(),
         });
-        if let Err(message) = kg_domain::check(&op) {
-            return Task::ready(Err(OpError::Invalid(message)));
+        if let Err(error) = kg_domain::check(&op) {
+            return Task::ready(Err(OpError::Invalid(error.to_string())));
         }
         let Some(global) = cx.try_global::<WorkspaceGlobal>() else {
             return Task::ready(Err(OpError::Failed("workspace is not open".into())));
@@ -478,14 +514,29 @@ impl Workspace {
     pub fn dispatch(op: Op, cx: &mut App) -> Task<Result<OpResult>> {
         Self::dispatch_for(op, None, cx)
     }
+    pub fn dispatch_with_origin(
+        op: Op,
+        origin: MessageOrigin,
+        cx: &mut App,
+    ) -> Task<Result<OpResult>> {
+        Self::dispatch_inner(op, None, Some(origin), cx)
+    }
     /// Runs `op` for a socket client. A person-only question it raises goes when the client does.
     pub fn dispatch_for(
         op: Op,
         requester: Option<Requester>,
         cx: &mut App,
     ) -> Task<Result<OpResult>> {
-        if let Err(message) = kg_domain::check(&op) {
-            return Task::ready(Err(OpError::Invalid(message)));
+        Self::dispatch_inner(op, requester, None, cx)
+    }
+    fn dispatch_inner(
+        op: Op,
+        requester: Option<Requester>,
+        origin: Option<MessageOrigin>,
+        cx: &mut App,
+    ) -> Task<Result<OpResult>> {
+        if let Err(error) = kg_domain::check(&op) {
+            return Task::ready(Err(OpError::Invalid(error.to_string())));
         }
         let Some(global) = cx.try_global::<WorkspaceGlobal>() else {
             return Task::ready(Err(OpError::Failed("workspace is not open".into())));
@@ -521,7 +572,7 @@ impl Workspace {
                 archived,
             }) => crate::thread::search(&workspace, &text, limit, archived, cx),
             Op::Thread(kg_domain::ThreadOp::Run(run)) => {
-                crate::thread::run_with_options(&workspace, run, requester, cx)
+                crate::thread::run_with_options(&workspace, run, requester, origin, cx)
             }
             Op::Automation(op @ (AutomationOp::Add { .. } | AutomationOp::Update { .. }))
                 if requester.is_some()
@@ -529,15 +580,15 @@ impl Workspace {
                         || crate::automation::risky_options(&op)) =>
             {
                 detached(cx, async move |cx| {
-                    crate::dispatch::execute(&this, Op::Automation(op), requester, cx).await
+                    crate::dispatch::execute(&this, Op::Automation(op), requester, None, cx).await
                 })
             }
             op if crate::dispatch::serialized(&op) => {
-                let submitted = workspace.read(cx).submit(Request::Op(op));
+                let submitted = workspace.read(cx).submit(Request::Op(op, origin));
                 cx.spawn(async move |_| submitted.await)
             }
             op => detached(cx, async move |cx| {
-                crate::dispatch::execute(&this, op, requester, cx).await
+                crate::dispatch::execute(&this, op, requester, origin, cx).await
             }),
         }
     }
@@ -566,7 +617,8 @@ fn shown_preview(
     let this = this.clone();
     detached(cx, async move |cx| {
         let kg_domain::PreviewOp::Show { thread_id, path } = preview.clone();
-        let result = crate::dispatch::execute(&this, Op::Preview(preview), requester, cx).await?;
+        let result =
+            crate::dispatch::execute(&this, Op::Preview(preview), requester, None, cx).await?;
         // Without a window there is no tab to show; the read itself still succeeded.
         let _ = crate::dispatch::ui::drive(
             &this,
@@ -586,9 +638,8 @@ fn shown_preview(
 pub(crate) type RunOutcome = (Option<kg_domain::ThreadId>, Result<OpResult>);
 
 impl Workspace {
-    /// Starts a run in its project. The project counts as preparing until the run is committed
-    /// or fails, so removing the project waits for it. The run finishes even if the caller stops
-    /// waiting.
+    /// Starts a run in its project. It prepares until committed or failed, so removing the project
+    /// waits for it. The run finishes even if the caller stops waiting.
     pub(crate) fn start_run(
         &mut self,
         run: Run,

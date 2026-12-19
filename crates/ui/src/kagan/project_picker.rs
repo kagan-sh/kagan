@@ -1,14 +1,14 @@
 use std::collections::BTreeMap;
 
-use gpui_kit::assets::IconName;
-use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::input::InputEvent;
-use gpui_kit::component::{Icon, Sizable as _, h_flex};
-use gpui_kit::{
+use gpui::{
     AnyElement, App, ClickEvent, Context, ElementId, Entity, InteractiveElement as _, IntoElement,
     ParentElement as _, Role, SharedString, StatefulInteractiveElement as _, Styled as _, Window,
     div, px,
 };
+use kg_kit::component::ActiveTheme as _;
+use kg_kit::component::input::InputEvent;
+use kg_kit::component::{Icon, Sizable as _, h_flex};
+use kg_kit::icons::IconName;
 
 use super::sidebar::{parent_suffixes, project_name};
 use crate::design;
@@ -104,7 +104,7 @@ pub(crate) fn empty_text(query: &str) -> String {
 }
 
 pub(crate) fn search_field(
-    input: &Entity<gpui_kit::component::input::InputState>,
+    input: &Entity<kg_kit::component::input::InputState>,
     window: &mut Window,
     cx: &mut App,
 ) -> AnyElement {

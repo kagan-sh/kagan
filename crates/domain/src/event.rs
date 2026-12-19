@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-use crate::{PendingInteractionId, ThreadId, Timestamp};
+use crate::{PendingInteractionId, PluginId, ThreadId, Timestamp};
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -53,6 +53,8 @@ pub enum EventKind {
         message_id: Option<String>,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         attachments: Vec<Attachment>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        origin: Option<MessageOrigin>,
     },
     /// One thought chunk; chunks with the same `messageId` belong to one thought.
     Thought {
@@ -260,6 +262,19 @@ pub enum TurnOutcome {
 pub enum Role {
     User,
     Agent,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(
+    tag = "kind",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+pub enum MessageOrigin {
+    Plugin {
+        plugin_id: PluginId,
+        user_gesture: bool,
+    },
 }
 
 /// The most files one message carries. The prompt box says this number and refuses the next.
@@ -553,6 +568,7 @@ pub const MODE_CATEGORY: &str = "mode";
 
 /// The one rule that decides whether an option lets the agent act without asking. ACP carries no
 /// risk flag, so a word in the option's id or name decides, for every agent alike.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ModeRisk;
 
 impl ModeRisk {

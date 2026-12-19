@@ -1,4 +1,4 @@
-use gpui_kit::{AsyncApp, Entity, WeakEntity};
+use gpui::{AsyncApp, Entity, WeakEntity};
 use kg_domain::{EventKind, ThreadStatus, TurnOutcome};
 
 use crate::host::database::Result;
@@ -24,6 +24,8 @@ pub(crate) async fn status(
         cx.notify();
         thread.record.clone()
     });
+    this.update(cx, |workspace, _| workspace.touch())
+        .map_err(closed)?;
     let database = crate::workspace::database(this, cx)?;
     database
         .call(move |store| store.set_thread_status(&record.id, record.status, record.updated_at))
@@ -129,6 +131,7 @@ async fn close_open_turn(
     }
     let quit = this
         .update(cx, |workspace, _| {
+            workspace.watch.wake();
             workspace.runs.get(id).and_then(|run| run.stopping) == Some(super::StopReason::Quit)
         })
         .map_err(closed)?;

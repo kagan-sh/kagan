@@ -1,21 +1,19 @@
 use std::time::Duration;
 
-use gpui_kit::TestAppContext;
-use kg_core::Workspace;
-use kg_domain::{Op, OpError, OpResult, Plugin, PluginId, PluginOp, ProjectId, ThreadOp};
+use gpui::TestAppContext;
+use kg_domain::{Op, OpError, OpResult, PluginId, PluginOp, ProjectId, ThreadOp};
 use serde_json::json;
 
 use crate::PluginHostGlobal;
 use crate::ask::{INSTRUCT_TIMEOUT, TOOL_TIMEOUT};
-use crate::manifest::Grant;
 
 use super::{
     CLI_PROBE, COMMAND_PROBE, ID, THREAD, answered, ask_instruct, call, cli_plugin, hanging_calls,
     installed, installed_at, instruct_plugin, instruct_plugin_id, loaded, open, plugin_dir,
-    probe_plugin, read_manifest, records, run, sample_manifest, thread, tool_names, write_plugin,
+    probe_plugin, records, run, sample_manifest, thread, tool_names, write_plugin,
 };
 
-#[gpui_kit::test]
+#[gpui::test]
 fn tools_follow_scope_and_thread_metadata(cx: &mut TestAppContext) {
     let plugin = plugin_dir();
     open(cx, &[installed(plugin.path())]);
@@ -46,7 +44,7 @@ fn tools_follow_scope_and_thread_metadata(cx: &mut TestAppContext) {
     assert!(!loaded(cx), "listing tools runs no plugin code");
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_tool_name_two_plugins_share_is_a_note_naming_both(cx: &mut TestAppContext) {
     let first = plugin_dir();
     let second = tempfile::tempdir().unwrap();
@@ -72,7 +70,7 @@ fn a_tool_name_two_plugins_share_is_a_note_naming_both(cx: &mut TestAppContext) 
     assert!(note.contains("is also declared by plugin"), "{note}");
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn calls_are_checked_before_the_plugin_loads_then_answered_by_its_jobs(cx: &mut TestAppContext) {
     let plugin = plugin_dir();
     open(cx, &[installed(plugin.path())]);
@@ -105,21 +103,12 @@ fn calls_are_checked_before_the_plugin_loads_then_answered_by_its_jobs(cx: &mut 
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn unloading_fails_open_jobs_and_makes_tools_unavailable(cx: &mut TestAppContext) {
     let plugin = plugin_dir();
     open(cx, &[installed(plugin.path())]);
 
-    let pending = cx.update(|cx| {
-        Workspace::dispatch(
-            Op::Thread(ThreadOp::CallTool {
-                id: thread(),
-                name: "hang".into(),
-                input: json!({}),
-            }),
-            cx,
-        )
-    });
+    let pending = super::pending_tool(cx, "hang", json!({}));
     cx.run_until_parked();
     assert!(loaded(cx));
 
@@ -155,7 +144,7 @@ fn unloading_fails_open_jobs_and_makes_tools_unavailable(cx: &mut TestAppContext
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn an_unloaded_plugin_reports_the_same_reason_to_tools_and_cli(cx: &mut TestAppContext) {
     let plugin = cli_plugin();
     open(cx, &[installed(plugin.path())]);
@@ -175,7 +164,7 @@ fn an_unloaded_plugin_reports_the_same_reason_to_tools_and_cli(cx: &mut TestAppC
     }
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_hung_plugin_reports_the_same_timeout_to_tools_and_cli(cx: &mut TestAppContext) {
     let plugin = cli_plugin();
     open(cx, &[installed(plugin.path())]);
@@ -195,23 +184,18 @@ fn a_hung_plugin_reports_the_same_timeout_to_tools_and_cli(cx: &mut TestAppConte
 }
 
 const LEAKING_COMMAND: &str = r#"
-import { View } from "gpui-kit";
 import { next, fail } from "kagan/jobs";
 import { settings } from "kagan/host";
-export default class Plugin extends View {
-  init(_props, cx) {
-    cx.spawn(async () => {
+    (async () => {
       for (;;) {
         const job = await next();
         fail(job.id, `401 for ${settings().token}`);
       }
-    });
-  }
-  render() { return "commands"; }
-}
+    })();
+
 "#;
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_failed_command_hides_the_plugin_secrets(cx: &mut TestAppContext) {
     const SECRET: &str = "lin_api_7f3c9d1e";
     let plugin = probe_plugin(&[], LEAKING_COMMAND);
@@ -248,7 +232,7 @@ fn a_failed_command_hides_the_plugin_secrets(cx: &mut TestAppContext) {
     assert!(!error.contains(SECRET), "{error}");
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn commands_run_as_jobs_and_need_a_thread_when_they_are_asked_to(cx: &mut TestAppContext) {
     let plugin = probe_plugin(&[], COMMAND_PROBE);
     open(cx, &[installed(plugin.path())]);
@@ -264,7 +248,7 @@ fn commands_run_as_jobs_and_need_a_thread_when_they_are_asked_to(cx: &mut TestAp
     assert_eq!(run(cx, command(Some(thread()))).unwrap(), OpResult::Done);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_declared_cli_command_runs_as_a_cli_job(cx: &mut TestAppContext) {
     let plugin = probe_plugin(&[], CLI_PROBE);
     let mut value = sample_manifest();
@@ -307,7 +291,7 @@ fn a_declared_cli_command_runs_as_a_cli_job(cx: &mut TestAppContext) {
     ));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_cli_command_two_plugins_declare_is_refused(cx: &mut TestAppContext) {
     let first = probe_plugin(&[], CLI_PROBE);
     let second = probe_plugin(&[], CLI_PROBE);
@@ -319,20 +303,7 @@ fn a_cli_command_two_plugins_declare_is_refused(cx: &mut TestAppContext) {
     for dir in [&first, &second] {
         std::fs::write(dir.path().join("main.js"), CLI_PROBE).unwrap();
     }
-    let other = {
-        let root = dunce::canonicalize(second.path()).unwrap();
-        Plugin {
-            id: PluginId("dev.test.other".into()),
-            source: root.display().to_string(),
-            approved: serde_json::to_value(Grant::of(&read_manifest(&root).unwrap(), &root))
-                .unwrap(),
-            root,
-            commit: None,
-            enabled: true,
-            skills: Vec::new(),
-            error: None,
-        }
-    };
+    let other = installed_at(second.path());
     open(cx, &[installed(first.path()), other]);
     let error = answered(
         cx,
@@ -352,27 +323,28 @@ fn a_cli_command_two_plugins_declare_is_refused(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui_kit::test]
-fn an_instruct_plugin_appends_text_for_a_start(cx: &mut TestAppContext) {
-    let plugin = instruct_plugin(
+fn instruct_script(reply: &str) -> String {
+    format!(
         r#"
-import { View } from "gpui-kit";
-import { next, reply } from "kagan/jobs";
-export default class Plugin extends View {
-  init(_props, cx) {
-    cx.spawn(async () => {
-      for (;;) {
+import {{ next, reply }} from "kagan/jobs";
+    (async () => {{
+      for (;;) {{
         const job = await next();
-        if (job.kind === "instruct") {
-          reply(job.id, { text: `persona for ${job.threadId} in ${job.projectId}` });
-        }
-      }
-    });
-  }
-  render() { return "instruct"; }
+        if (job.kind === "instruct") {{
+          reply(job.id, {reply});
+        }}
+      }}
+    }})();
+
+"#
+    )
 }
-"#,
-    );
+
+#[gpui::test]
+fn an_instruct_plugin_appends_text_for_a_start(cx: &mut TestAppContext) {
+    let plugin = instruct_plugin(&instruct_script(
+        "{ text: `persona for ${job.threadId} in ${job.projectId}` }",
+    ));
     open(cx, &[installed_at(plugin.path())]);
     let text = ask_instruct(cx);
     assert_eq!(
@@ -381,22 +353,17 @@ export default class Plugin extends View {
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn an_instruct_timeout_contributes_nothing(cx: &mut TestAppContext) {
     let plugin = instruct_plugin(
         r#"
-import { View } from "gpui-kit";
 import { next } from "kagan/jobs";
-export default class Plugin extends View {
-  init(_props, cx) {
-    cx.spawn(async () => {
+    (async () => {
       for (;;) {
         await next();
       }
-    });
-  }
-  render() { return "instruct"; }
-}
+    })();
+
 "#,
     );
     open(cx, &[installed_at(plugin.path())]);
@@ -416,27 +383,9 @@ export default class Plugin extends View {
     }
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn instruct_text_is_capped_in_bytes(cx: &mut TestAppContext) {
-    let plugin = instruct_plugin(
-        r#"
-import { View } from "gpui-kit";
-import { next, reply } from "kagan/jobs";
-export default class Plugin extends View {
-  init(_props, cx) {
-    cx.spawn(async () => {
-      for (;;) {
-        const job = await next();
-        if (job.kind === "instruct") {
-          reply(job.id, "é".repeat(3000));
-        }
-      }
-    });
-  }
-  render() { return "instruct"; }
-}
-"#,
-    );
+    let plugin = instruct_plugin(&instruct_script("\"é\".repeat(3000)"));
     open(cx, &[installed_at(plugin.path())]);
     let text = ask_instruct(cx);
     let prefix = "Plugin dev.test.instruct:\n";
@@ -446,32 +395,16 @@ export default class Plugin extends View {
     assert!(body.chars().all(|c| c == 'é'), "{body}");
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn instruct_joined_text_is_capped_across_plugins(cx: &mut TestAppContext) {
-    let script = |fill: &str| {
-        format!(
-            r#"
-import {{ View }} from "gpui-kit";
-import {{ next, reply }} from "kagan/jobs";
-export default class Plugin extends View {{
-  init(_props, cx) {{
-    cx.spawn(async () => {{
-      for (;;) {{
-        const job = await next();
-        if (job.kind === "instruct") {{
-          reply(job.id, "{fill}".repeat(5000));
-        }}
-      }}
-    }});
-  }}
-  render() {{ return "instruct"; }}
-}}
-"#
-        )
-    };
     let plugins: Vec<_> = ["a", "b", "c", "d"]
         .into_iter()
-        .map(|suffix| instruct_plugin_id(&format!("dev.test.instruct.{suffix}"), &script(suffix)))
+        .map(|suffix| {
+            instruct_plugin_id(
+                &format!("dev.test.instruct.{suffix}"),
+                &instruct_script(&format!("\"{suffix}\".repeat(5000)")),
+            )
+        })
         .collect();
     let installed: Vec<_> = plugins
         .iter()

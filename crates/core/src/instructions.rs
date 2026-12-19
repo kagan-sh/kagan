@@ -1,7 +1,7 @@
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
 
-use gpui_kit::{AppContext as _, AsyncApp, WeakEntity};
+use gpui::{AppContext as _, AsyncApp, WeakEntity};
 use kg_domain::{INSTRUCTIONS_MAX, InstructionsOp, OpError, OpResult, ProjectId};
 
 use crate::Workspace;
@@ -157,12 +157,7 @@ fn write(path: &Path, text: &str) -> Result<(), OpError> {
         }
         Err(error) => return Err(error.into()),
     }
-    let temp = path.with_extension("md.tmp");
-    let written = std::fs::write(&temp, text).and_then(|()| std::fs::rename(&temp, path));
-    if written.is_err() {
-        _ = std::fs::remove_file(&temp);
-    }
-    Ok(written?)
+    Ok(crate::host::disk::write_atomic(path, text)?)
 }
 
 fn unchanged(path: &Path, expected: Option<&str>) -> Result<(), OpError> {

@@ -1,8 +1,8 @@
 use std::collections::BTreeSet;
 use std::ops::Range;
 
-use gpui_kit::assets::IconName;
-use gpui_kit::{App, Context, Focusable as _, ScrollStrategy, UniformListScrollHandle, Window};
+use gpui::{App, Context, Focusable as _, ScrollStrategy, UniformListScrollHandle, Window};
+use kg_kit::icons::IconName;
 
 use super::draft;
 use super::{ActivePopover, ChatView};
@@ -12,7 +12,7 @@ pub(super) use rows::card;
 
 pub(super) enum Files {
     Idle,
-    Loading { _task: gpui_kit::Task<()> },
+    Loading { _task: gpui::Task<()> },
     Loaded(Vec<String>),
 }
 
@@ -214,6 +214,7 @@ impl ChatView {
         let Some((trigger, range, query)) = token(&text, caret) else {
             if self.picker().is_some() {
                 self.popover = None;
+                cx.notify();
             }
             self.dismissed = None;
             return;
@@ -221,12 +222,16 @@ impl ChatView {
         if self.dismissed.as_deref() == Some(&text[range]) {
             if self.picker().is_some() {
                 self.popover = None;
+                cx.notify();
             }
             return;
         }
         self.dismissed = None;
         match self.picker_mut() {
-            Some(picker) if picker.trigger == trigger => picker.query(query),
+            Some(picker) if picker.trigger == trigger => {
+                picker.query(query);
+                cx.notify();
+            }
             _ => self.open_picker(trigger, query, cx),
         }
     }
@@ -399,7 +404,7 @@ impl ChatView {
     // text area or the window's own Escape. A key the list cannot use goes on to the box.
     pub(super) fn picker_key(
         &mut self,
-        keystroke: &gpui_kit::Keystroke,
+        keystroke: &gpui::Keystroke,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {

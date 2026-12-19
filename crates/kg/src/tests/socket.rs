@@ -1,7 +1,22 @@
-use interprocess::local_socket::Name;
 use kg_domain::{Op, OpError, OpResult, ThreadId, ThreadOp};
 
+use crate::local_socket::Stream;
 use crate::socket::{self, Client};
+
+#[cfg(unix)]
+fn open_until_listener(location: &std::ffi::OsStr) -> crate::local_socket::Listener {
+    let started = std::time::Instant::now();
+    loop {
+        if let Some(listener) = socket::open(location).unwrap_or_else(|error| panic!("{error}")) {
+            break listener;
+        }
+        assert!(
+            started.elapsed() < std::time::Duration::from_secs(2),
+            "stale socket still answers"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    }
+}
 
 fn test_seq() -> u64 {
     static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
@@ -12,20 +27,23 @@ fn test_dir(label: &str) -> std::path::PathBuf {
     std::env::temp_dir().join(format!("kg-{label}-{}-{}", std::process::id(), test_seq()))
 }
 
-fn test_name(label: &str) -> (tempfile::TempDir, Name<'static>) {
+fn test_name(label: &str) -> (tempfile::TempDir, std::ffi::OsString) {
     let dir = tempfile::Builder::new()
         .prefix(&format!("kg-{label}-"))
         .tempdir()
         .unwrap();
     #[cfg(unix)]
-    let name = socket::name(&socket::location_in(dir.path()).unwrap()).unwrap();
+    let name = socket::name(&socket::location_in(dir.path()).unwrap())
+        .unwrap()
+        .to_os_string();
     #[cfg(windows)]
-    let name = {
-        use interprocess::local_socket::{GenericNamespaced, ToNsName};
-        std::ffi::OsString::from(format!("kg-{label}-{}-{}", std::process::id(), test_seq()))
-            .to_ns_name::<GenericNamespaced>()
-            .unwrap()
-    };
+    let name = socket::name(&std::ffi::OsString::from(format!(
+        "kg-{label}-{}-{}",
+        std::process::id(),
+        test_seq()
+    )))
+    .unwrap()
+    .to_os_string();
     (dir, name)
 }
 
@@ -49,17 +67,7 @@ fn socket_dir_is_private_and_stale_socket_is_replaced() {
     assert!(sock.exists(), "stale socket file is gone");
     // Closing the listener does not make connect fail at once. A live socket is left
     // alone; a dead one is removed only after connect fails.
-    let started = std::time::Instant::now();
-    let listener = loop {
-        if let Some(listener) = socket::open(&location).unwrap() {
-            break listener;
-        }
-        assert!(
-            started.elapsed() < std::time::Duration::from_secs(2),
-            "stale socket still answers"
-        );
-        std::thread::sleep(std::time::Duration::from_millis(1));
-    };
+    let listener = open_until_listener(&location);
     socket::serve(listener, |_, _, _| Ok(OpResult::Done));
     assert_eq!(
         std::fs::symlink_metadata(&sock)
@@ -152,12 +160,10 @@ fn a_foreign_socket_folder_is_refused() {
 #[cfg(unix)]
 #[test]
 fn a_peer_from_this_user_passes_the_owner_check() {
-    use interprocess::local_socket::traits::{Stream as _, StreamCommon as _};
-
     let (_dir, name) = test_name("peer-owner");
-    let listener = socket::bind(name.borrow()).unwrap().unwrap();
+    let listener = socket::bind(&name).unwrap().unwrap();
     socket::serve(listener, |_, _, _| Ok(OpResult::Done));
-    let client = interprocess::local_socket::Stream::connect(name.borrow()).unwrap();
+    let client = Stream::connect(&name).unwrap();
     assert_eq!(
         client.peer_creds().unwrap().euid(),
         Some(socket::effective_uid())
@@ -214,17 +220,7 @@ fn a_bare_socket_name_replaces_a_stale_socket() {
     drop(std::os::unix::net::UnixListener::bind("kg.sock").unwrap());
     let location = socket::location().unwrap_or_else(|error| panic!("{error}"));
     assert_eq!(location, "kg.sock");
-    let started = std::time::Instant::now();
-    let listener = loop {
-        if let Some(listener) = socket::open(&location).unwrap_or_else(|error| panic!("{error}")) {
-            break listener;
-        }
-        assert!(
-            started.elapsed() < std::time::Duration::from_secs(2),
-            "stale socket still answers"
-        );
-        std::thread::sleep(std::time::Duration::from_millis(1));
-    };
+    let listener = open_until_listener(&location);
     socket::serve(listener, |_, _, _| Ok(OpResult::Done));
     assert_eq!(
         Client::connect(socket::name(&location).unwrap())
@@ -260,12 +256,12 @@ fn a_bare_socket_name_checks_the_working_folder() {
 #[test]
 fn socket_round_trip() {
     let (_dir, name) = test_name("round-trip");
-    let listener = socket::bind(name.borrow()).unwrap().unwrap();
+    let listener = socket::bind(&name).unwrap().unwrap();
     socket::serve(listener, |op, _, _| match op {
         Op::Sidebar => Ok(OpResult::Done),
         _ => Err(OpError::NotFound("thread thr_9 not found".into())),
     });
-    let mut client = Client::connect(name.borrow()).unwrap();
+    let mut client = Client::connect(&name).unwrap();
     assert_eq!(client.call(&Op::Sidebar), Ok(OpResult::Done));
     assert_eq!(
         client.call(&Op::Thread(ThreadOp::Get {
@@ -274,7 +270,7 @@ fn socket_round_trip() {
         Err(OpError::NotFound("thread thr_9 not found".into()))
     );
     assert!(
-        socket::bind(name).unwrap().is_none(),
+        socket::bind(&name).unwrap().is_none(),
         "second instance bound"
     );
 }
@@ -284,10 +280,8 @@ fn a_client_that_leaves_closes_its_requester_while_the_op_waits() {
     use std::io::Write as _;
     use std::sync::mpsc;
 
-    use interprocess::local_socket::traits::Stream as _;
-
     let (_dir, name) = test_name("requester-gone");
-    let listener = socket::bind(name.borrow()).unwrap().unwrap();
+    let listener = socket::bind(&name).unwrap().unwrap();
     let (started, waiting) = mpsc::channel();
     let (ended, gone) = mpsc::channel();
     socket::serve(listener, move |_, requester, _| {
@@ -295,7 +289,7 @@ fn a_client_that_leaves_closes_its_requester_while_the_op_waits() {
         ended.send(requester.recv_blocking().is_err()).unwrap();
         Ok(OpResult::Done)
     });
-    let mut stream = interprocess::local_socket::Stream::connect(name).unwrap();
+    let mut stream = Stream::connect(&name).unwrap();
     let mut line = serde_json::to_vec(&Op::Sidebar).unwrap();
     line.push(b'\n');
     stream.write_all(&line).unwrap();
@@ -317,10 +311,10 @@ fn connect_or_start_uses_the_socket_that_is_already_listening() {
     let dir = tempfile::tempdir().unwrap();
     let location = socket::location_in(dir.path()).unwrap();
     let name = socket::name(&location).unwrap();
-    let listener = socket::bind(name.borrow()).unwrap().unwrap();
+    let listener = socket::bind(name).unwrap().unwrap();
     socket::serve(listener, |_, _, _| Ok(OpResult::Done));
     let _guard = socket_var(&location);
-    let mut client = Client::connect_or_start().unwrap_or_else(|error| panic!("{error}"));
+    let mut client = Client::connect_or_start(false).unwrap_or_else(|error| panic!("{error}"));
     assert_eq!(client.call(&Op::Sidebar), Ok(OpResult::Done));
 }
 
@@ -355,7 +349,7 @@ fn no_start_refuses_to_spawn_an_app() {
     let _socket = socket_var(&location);
     let _no_start = set_env("KG_NO_START", std::ffi::OsStr::new("1"));
     let started = std::time::Instant::now();
-    let Err(error) = Client::connect_or_start() else {
+    let Err(error) = Client::connect_or_start(false) else {
         panic!("a missing app answered");
     };
     assert_eq!(error.kind(), std::io::ErrorKind::NotFound);
@@ -582,10 +576,15 @@ fn an_untrusted_fallback_directory_is_refused() {
     listener.set_nonblocking(true).unwrap();
     let error = socket::before_connect(located.as_os_str()).unwrap_err();
     assert_eq!(error.kind(), std::io::ErrorKind::PermissionDenied);
-    let Err(error) = Client::connect_or_start() else {
+    let started = std::time::Instant::now();
+    let Err(error) = Client::connect_or_start(false) else {
         panic!("connected through an untrusted folder");
     };
     assert_eq!(error.kind(), std::io::ErrorKind::PermissionDenied);
+    assert!(
+        started.elapsed() < std::time::Duration::from_secs(1),
+        "connect_or_start waited on a refused socket"
+    );
     match listener.accept() {
         Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {}
         other => panic!("a client connected to the planted socket: {other:?}"),
@@ -619,6 +618,29 @@ fn an_untrusted_fallback_directory_is_refused() {
     let _ = std::fs::remove_file(&link);
     let _ = std::fs::remove_dir_all(&real);
     let _ = std::fs::remove_dir_all(&owned);
+}
+
+#[cfg(unix)]
+#[test]
+fn wait_for_socket_stops_at_once_on_a_refused_socket() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let (_data, _socket, located) = fallback_socket("wait-refused");
+    let dir = located.parent().expect("fallback folder").to_path_buf();
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o777)).unwrap();
+    let started = std::time::Instant::now();
+    let Err(error) =
+        socket::wait_for_socket(located.as_os_str(), std::time::Duration::from_secs(10))
+    else {
+        panic!("a refused socket answered");
+    };
+    assert_eq!(error.kind(), std::io::ErrorKind::PermissionDenied);
+    assert!(
+        started.elapsed() < std::time::Duration::from_secs(1),
+        "wait_for_socket kept retrying a refused socket"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[cfg(unix)]
@@ -675,7 +697,7 @@ fn a_turn_hook_never_starts_an_app_and_never_fails() {
     let op = kg_domain::Op::Thread(kg_domain::ThreadOp::Turn(kg_domain::TurnOp::Start {
         id: kg_domain::ThreadId("thr_hook".into()),
     }));
-    crate::cli::run(op, false).expect("a turn hook must not fail the agent's turn");
+    crate::cli::run(op, false, false).expect("a turn hook must not fail the agent's turn");
     assert!(
         !std::path::Path::new(&location).exists(),
         "a turn hook started an app"
@@ -703,14 +725,9 @@ fn a_request_line_over_the_cap_is_refused_and_the_connection_closes() {
 
     const CAP: usize = 16 << 20;
     let (_dir, name) = test_name("long-line");
-    let listener = socket::bind(name.borrow()).unwrap().unwrap();
+    let listener = socket::bind(&name).unwrap().unwrap();
     socket::serve(listener, |_, _, _| Ok(OpResult::Done));
-    let stream = Arc::new(
-        <interprocess::local_socket::Stream as interprocess::local_socket::traits::Stream>::connect(
-            name.borrow(),
-        )
-        .unwrap(),
-    );
+    let stream = Arc::new(Stream::connect(&name).unwrap());
     let writing = Arc::clone(&stream);
     std::thread::spawn(move || {
         // Exactly the cap plus one byte, with no newline: the server must read all of it.
@@ -734,9 +751,31 @@ fn a_request_line_over_the_cap_is_refused_and_the_connection_closes() {
 }
 
 #[test]
+fn a_multi_line_question_keeps_words_apart() {
+    let (_dir, name) = test_name("multiline");
+    let listener = socket::bind(&name).unwrap().unwrap();
+    socket::serve(listener, |_, _, waiting| {
+        waiting("Approve deleting this file?\nrm\t-rf build");
+        Ok(OpResult::Done)
+    });
+    let mut client = Client::connect(&name).unwrap();
+    let mut notices = Vec::new();
+    assert_eq!(
+        client.call_to(&Op::Sidebar, &mut notices),
+        Ok(OpResult::Done)
+    );
+    let text = String::from_utf8(notices).unwrap();
+    assert_eq!(
+        text,
+        "kg: waiting for the person to answer in kagan: Approve deleting this file? rm -rf build\n\
+         kg: the person answered in kagan.\n"
+    );
+}
+
+#[test]
 fn a_question_is_announced_then_the_reply_says_how_it_ended() {
     let (_dir, name) = test_name("waiting");
-    let listener = socket::bind(name.borrow()).unwrap().unwrap();
+    let listener = socket::bind(&name).unwrap().unwrap();
     socket::serve(listener, |op, _, waiting| {
         waiting("Delete the automation \u{1b}[31m“Morning”?\u{7}");
         match op {
@@ -744,7 +783,7 @@ fn a_question_is_announced_then_the_reply_says_how_it_ended() {
             _ => Err(OpError::Invalid("declined: Delete the automation".into())),
         }
     });
-    let mut client = Client::connect(name.borrow()).unwrap();
+    let mut client = Client::connect(&name).unwrap();
     let mut notices = Vec::new();
     let approved = client.call_to(&Op::Sidebar, &mut notices);
     assert_eq!(approved, Ok(OpResult::Done));

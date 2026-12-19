@@ -1,17 +1,17 @@
-use gpui_kit::assets::IconName;
-use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::input::{Paste, Textarea};
-use gpui_kit::component::menu::PopupMenuItem;
-use gpui_kit::component::tooltip::Tooltip;
-use gpui_kit::component::{Icon, Sizable as _, h_flex, v_flex};
-use gpui_kit::prelude::FluentBuilder as _;
-use gpui_kit::{
+use gpui::prelude::FluentBuilder as _;
+use gpui::{
     AnyElement, App, Bounds, Context, ElementId, FocusHandle, Focusable as _,
     InteractiveElement as _, IntoElement, ParentElement as _, Pixels, Role, SharedString, Stateful,
     StatefulInteractiveElement as _, Styled as _, Window, div, px,
 };
 use kg_core::Workspace;
 use kg_domain::{Op, PendingInteraction, ThreadOp, ThreadStatus};
+use kg_kit::component::ActiveTheme as _;
+use kg_kit::component::input::{Paste, Textarea};
+use kg_kit::component::menu::PopupMenuItem;
+use kg_kit::component::tooltip::Tooltip;
+use kg_kit::component::{Icon, Sizable as _, h_flex, v_flex};
+use kg_kit::icons::IconName;
 use std::path::PathBuf;
 
 use super::ChatView;
@@ -30,14 +30,14 @@ pub(super) fn interactive_chip(
     id: impl Into<ElementId>,
     focus: &FocusHandle,
     cx: &App,
-) -> Stateful<gpui_kit::Div> {
+) -> Stateful<gpui::Div> {
     let ring = cx.theme().ring;
     h_flex()
         .id(id)
         .cursor_pointer()
         .items_center()
         .border_1()
-        .border_color(gpui_kit::transparent_black())
+        .border_color(gpui::transparent_black())
         .focus_visible(move |chip| chip.border_color(ring))
         .track_focus(focus)
 }
@@ -169,7 +169,11 @@ pub(super) fn composer(
         view.prompt
             .update(cx, |p, cx| p.set_placeholder(hint.clone(), window, cx));
     }
-    let cards = super::above::stack(view, window, cx);
+    let cards = view
+        .cards
+        .read(cx)
+        .has_cards()
+        .then(|| view.cards.clone().into_any_element());
     let queued = super::queue::rows(view, cx);
     drop_popover(view, &shown, window, cx);
     let place = place(view, &shown, &hint, window, cx);
@@ -347,17 +351,15 @@ fn boxed(
         .rounded(cx.theme().radius)
         .bg(cx.theme().secondary)
         .capture_action(cx.listener(|this, _: &Paste, window, cx| this.paste_files(window, cx)))
-        .capture_key_down(
-            cx.listener(|this, event: &gpui_kit::KeyDownEvent, window, cx| {
-                if event.keystroke.key.eq_ignore_ascii_case("v")
-                    && event.keystroke.modifiers.secondary(cx)
-                {
-                    this.paste_files(window, cx);
-                }
-            }),
-        )
+        .capture_key_down(cx.listener(|this, event: &gpui::KeyDownEvent, window, cx| {
+            if event.keystroke.key.eq_ignore_ascii_case("v")
+                && event.keystroke.modifiers.secondary(cx)
+            {
+                this.paste_files(window, cx);
+            }
+        }))
         .on_drop(
-            cx.listener(|this, paths: &gpui_kit::ExternalPaths, window, cx| {
+            cx.listener(|this, paths: &gpui::ExternalPaths, window, cx| {
                 this.take_drop(paths, window, cx);
             }),
         )

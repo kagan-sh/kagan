@@ -1,8 +1,9 @@
-use gpui_kit::{
+use gpui::{
     App, Bounds, Element, ElementId, Entity, FocusHandle, Focusable as _, GlobalElementId, Hitbox,
     InspectorElementId, InteractiveElement, LayoutId, Pixels, Point, SharedString, Visibility,
-    Window, component::input::InputState, px,
+    Window, px,
 };
+use kg_kit::component::input::InputState;
 use std::{
     cell::RefCell,
     collections::HashMap,
@@ -12,7 +13,7 @@ use std::{
 
 #[derive(Clone)]
 pub(crate) struct ElementSnapshot {
-    pub(crate) role: Option<gpui_kit::Role>,
+    pub(crate) role: Option<gpui::Role>,
     pub(crate) path: Vec<ElementId>,
     pub(crate) value: Option<SharedString>,
     pub(crate) bounds: Bounds<Pixels>,
@@ -45,7 +46,7 @@ impl fmt::Debug for ElementSnapshot {
 }
 
 pub(crate) struct Facts {
-    pub(crate) role: gpui_kit::Role,
+    pub(crate) role: gpui::Role,
     pub(crate) name: SharedString,
     pub(crate) value: Option<SharedString>,
     pub(crate) disabled: bool,
@@ -55,9 +56,9 @@ pub(crate) struct Facts {
 }
 
 impl Facts {
-    pub(crate) fn button(name: impl Into<gpui_kit::SharedString>) -> Self {
+    pub(crate) fn button(name: impl Into<gpui::SharedString>) -> Self {
         Self {
-            role: gpui_kit::Role::Button,
+            role: gpui::Role::Button,
             name: name.into(),
             value: None,
             disabled: false,
@@ -68,11 +69,11 @@ impl Facts {
     }
 
     pub(crate) fn label(
-        name: impl Into<gpui_kit::SharedString>,
-        value: impl Into<gpui_kit::SharedString>,
+        name: impl Into<gpui::SharedString>,
+        value: impl Into<gpui::SharedString>,
     ) -> Self {
         Self {
-            role: gpui_kit::Role::Label,
+            role: gpui::Role::Label,
             value: Some(value.into()),
             ..Self::button(name)
         }
@@ -95,7 +96,7 @@ impl Facts {
             state.value().to_string()
         };
         Self {
-            role: gpui_kit::Role::TextInput,
+            role: gpui::Role::TextInput,
             value: Some(value.into()),
             focus: Some(input.focus_handle(cx)),
             ..Self::button(name)
@@ -105,11 +106,11 @@ impl Facts {
 
 // A window's id is unique within its App. The text system's address tells Apps apart, since
 // two Apps in one test can hand out equal ids. Entries never own a Window or a view.
-type WindowKey = (usize, gpui_kit::WindowId);
+type WindowKey = (usize, gpui::WindowId);
 
 fn window_key(window: &Window) -> WindowKey {
     (
-        std::ptr::from_ref::<gpui_kit::WindowTextSystem>(window.text_system()) as usize,
+        std::ptr::from_ref::<gpui::WindowTextSystem>(window.text_system()) as usize,
         window.window_handle().window_id(),
     )
 }
@@ -196,7 +197,7 @@ pub(crate) fn focused_bounds(window: &Window, cx: &App) -> Option<Bounds<Pixels>
 /// The bounds the last frame gave the element that reports `focus`, when one does.
 pub(crate) fn bounds_for_focus(
     window: &Window,
-    focus: &gpui_kit::FocusHandle,
+    focus: &gpui::FocusHandle,
 ) -> Option<Bounds<Pixels>> {
     snapshots(window)
         .into_iter()
@@ -232,7 +233,7 @@ pub(crate) fn bounds(window: &Window, name: &str) -> Option<Bounds<Pixels>> {
 
 #[doc(hidden)]
 pub(crate) fn snapshots(window: &Window) -> Vec<ElementSnapshot> {
-    let mut elements: Vec<ElementSnapshot> = REGISTRY.with(|registry| {
+    let elements: Vec<ElementSnapshot> = REGISTRY.with(|registry| {
         registry
             .borrow()
             .get(&window_key(window))
@@ -244,25 +245,6 @@ pub(crate) fn snapshots(window: &Window) -> Vec<ElementSnapshot> {
                     .collect()
             })
     });
-    elements.extend(
-        gpui_shell::drag_elements(window)
-            .into_iter()
-            .map(|element| ElementSnapshot {
-                role: None,
-                path: element.path,
-                value: None,
-                bounds: element.bounds,
-                clipped: element.clipped,
-                visible: element.clipped.size.width > px(0.)
-                    && element.clipped.size.height > px(0.),
-                focus: None,
-                focused: None,
-                disabled: None,
-                selected: None,
-                label: None,
-                hint: None,
-            }),
-    );
     elements
 }
 
@@ -326,7 +308,7 @@ impl<E: Element<PrepaintState = Option<Hitbox>> + InteractiveElement> Element fo
         // A control reports the facts it states. A container reports what its native node says.
         let stated = self.facts.as_ref();
         let role = stated.map(|stated| stated.role).or(self.inner.a11y_role());
-        let mut node = gpui_kit::accesskit::Node::new(role.unwrap_or(gpui_kit::Role::Unknown));
+        let mut node = gpui::accesskit::Node::new(role.unwrap_or(gpui::Role::Unknown));
         self.inner.write_a11y_info(&mut node);
         let facts = ElementSnapshot {
             role,
@@ -413,32 +395,32 @@ impl<E: Element<PrepaintState = Option<Hitbox>> + InteractiveElement> Element fo
         self.inner
             .paint(id, inspector, bounds, layout, &mut paint.0, window, cx);
     }
-    fn a11y_role(&self) -> Option<gpui_kit::Role> {
+    fn a11y_role(&self) -> Option<gpui::Role> {
         self.inner.a11y_role()
     }
-    fn write_a11y_info(&self, node: &mut gpui_kit::accesskit::Node) {
+    fn write_a11y_info(&self, node: &mut gpui::accesskit::Node) {
         self.inner.write_a11y_info(node);
     }
     fn a11y_synthetic_children(
         &mut self,
         paint: &mut Self::PrepaintState,
-        builder: &mut gpui_kit::A11ySubtreeBuilder,
+        builder: &mut gpui::A11ySubtreeBuilder,
     ) {
         self.inner.a11y_synthetic_children(&mut paint.0, builder);
     }
 }
 
-impl<E: Element<PrepaintState = Option<Hitbox>> + InteractiveElement + gpui_kit::Styled>
-    gpui_kit::Styled for Observed<E>
+impl<E: Element<PrepaintState = Option<Hitbox>> + InteractiveElement + gpui::Styled> gpui::Styled
+    for Observed<E>
 {
-    fn style(&mut self) -> &mut gpui_kit::StyleRefinement {
+    fn style(&mut self) -> &mut gpui::StyleRefinement {
         self.inner.style()
     }
 }
 impl<E: Element<PrepaintState = Option<Hitbox>> + InteractiveElement> InteractiveElement
     for Observed<E>
 {
-    fn interactivity(&mut self) -> &mut gpui_kit::Interactivity {
+    fn interactivity(&mut self) -> &mut gpui::Interactivity {
         self.inner.interactivity()
     }
     fn track_focus(mut self, focus: &FocusHandle) -> Self {
@@ -447,24 +429,24 @@ impl<E: Element<PrepaintState = Option<Hitbox>> + InteractiveElement> Interactiv
         self
     }
 }
-impl<E: Element<PrepaintState = Option<Hitbox>> + InteractiveElement + gpui_kit::ParentElement>
-    gpui_kit::ParentElement for Observed<E>
+impl<E: Element<PrepaintState = Option<Hitbox>> + InteractiveElement + gpui::ParentElement>
+    gpui::ParentElement for Observed<E>
 {
-    fn extend(&mut self, elements: impl IntoIterator<Item = gpui_kit::AnyElement>) {
+    fn extend(&mut self, elements: impl IntoIterator<Item = gpui::AnyElement>) {
         self.inner.extend(elements);
     }
 }
 
-impl<E: Element<PrepaintState = Option<Hitbox>> + gpui_kit::StatefulInteractiveElement>
-    gpui_kit::StatefulInteractiveElement for Observed<E>
+impl<E: Element<PrepaintState = Option<Hitbox>> + gpui::StatefulInteractiveElement>
+    gpui::StatefulInteractiveElement for Observed<E>
 {
 }
 
 impl<
     E: Element<PrepaintState = Option<Hitbox>>
         + InteractiveElement
-        + gpui_kit::Styled
-        + gpui_kit::ParentElement,
-> gpui_kit::component::scroll::ScrollableElement for Observed<E>
+        + gpui::Styled
+        + gpui::ParentElement,
+> kg_kit::component::scroll::ScrollableElement for Observed<E>
 {
 }

@@ -1,8 +1,8 @@
 use std::cell::{Cell, RefCell};
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use gpui_kit::component::{ActiveTheme as _, WindowExt as _};
-use gpui_kit::{App, AppContext as _, Global};
+use gpui::{App, AppContext as _, Global};
+use kg_kit::component::{ActiveTheme as _, WindowExt as _};
 
 use super::controls::confirm_footer;
 use super::show;
@@ -15,7 +15,7 @@ impl Global for Quitting {}
 static CONFIRMED: AtomicBool = AtomicBool::new(false);
 
 thread_local! {
-    static APP: RefCell<Option<gpui_kit::AsyncApp>> = const { RefCell::new(None) };
+    static APP: RefCell<Option<gpui::AsyncApp>> = const { RefCell::new(None) };
     static REQUESTS: Cell<usize> = const { Cell::new(0) };
 }
 
@@ -34,12 +34,12 @@ fn quit_if_none_left(cx: &mut App) {
     if cfg!(target_os = "macos") {
         return;
     }
-    // A plugin's window can outlive kagan's last window, so only kagan's own windows count.
+    // Only kagan's own windows count.
     if super::kagan_windows(cx).is_empty()
         && !cx.has_global::<Quitting>()
         && !CONFIRMED.load(Ordering::SeqCst)
     {
-        accept(cx);
+        stop_then(cx, finish_if_none_left);
     }
 }
 
@@ -90,7 +90,7 @@ fn present(cx: &mut App) {
     .detach();
 }
 
-fn open_quit_prompt(handle: gpui_kit::AnyWindowHandle, running: usize, cx: &mut App) {
+fn open_quit_prompt(handle: gpui::AnyWindowHandle, running: usize, cx: &mut App) {
     let description = consequence(running);
     cx.set_global(QuitPrompt);
     let focus = cx.focus_handle();
@@ -129,6 +129,7 @@ pub(crate) fn finish(cx: &mut App) {
     CONFIRMED.store(true, Ordering::SeqCst);
     #[cfg(test)]
     REQUESTS.with(|requests| requests.set(requests.get() + 1));
+    cx.shutdown();
     cx.quit();
 }
 
@@ -138,6 +139,16 @@ pub(crate) fn quit_requests() -> usize {
 }
 
 pub(super) fn accept(cx: &mut App) {
+    stop_then(cx, finish);
+}
+
+fn finish_if_none_left(cx: &mut App) {
+    if super::kagan_windows(cx).is_empty() {
+        finish(cx);
+    }
+}
+
+fn stop_then(cx: &mut App, done: fn(&mut App)) {
     cx.set_global(Quitting);
     let stop = kg_core::Workspace::stop_for_quit(cx);
     cx.spawn(async move |cx| {
@@ -146,9 +157,11 @@ pub(super) fn accept(cx: &mut App) {
             decline(cx);
             cx.remove_global::<Quitting>();
             if let Err(error) = result {
-                eprintln!("kg: could not stop programs before quitting: {error}");
+                kg_core::log::error(format_args!(
+                    "could not stop programs before quitting: {error}"
+                ));
             }
-            finish(cx);
+            done(cx);
         });
     })
     .detach();
@@ -190,7 +203,7 @@ fn install_should_terminate() {
             std::ptr::from_ref(class).cast_mut(),
             objc2::sel!(applicationShouldTerminate:),
             std::mem::transmute::<
-                unsafe extern "C-unwind" fn(*mut AnyObject, Sel, *mut AnyObject) -> usize,
+                unsafe extern "C" fn(*mut AnyObject, Sel, *mut AnyObject) -> usize,
                 Imp,
             >(application_should_terminate),
             c"Q@:@".as_ptr(),
@@ -223,10 +236,10 @@ fn dock_reply() -> usize {
 
 // `AppKit` calls this on the main thread with the delegate and the application.
 #[cfg(target_os = "macos")]
-unsafe extern "C-unwind" fn application_should_terminate(
+unsafe extern "C" fn application_should_terminate(
     _this: *mut objc2::runtime::AnyObject,
     _cmd: objc2::runtime::Sel,
     _sender: *mut objc2::runtime::AnyObject,
 ) -> usize {
-    dock_reply()
+    std::panic::catch_unwind(dock_reply).unwrap_or(1)
 }

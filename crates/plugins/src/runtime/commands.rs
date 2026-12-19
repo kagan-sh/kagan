@@ -1,15 +1,16 @@
 use std::collections::BTreeMap;
 
-use gpui_kit::{App, AsyncApp, Entity, Task};
+use gpui::{App, AsyncApp, Entity, Task};
 use kg_core::Workspace;
 use kg_domain::{KeyPlatform, KeymapAction, OpResult, PluginId, PluginKeymap, ProjectId, ThreadId};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
 use crate::ask::{Job, ask};
+use crate::module::HostError;
 use crate::{PluginHost, Result};
 
-#[derive(Clone, PartialEq, gpui_kit::Action)]
+#[derive(Clone, Debug, PartialEq, gpui::Action)]
 #[action(no_json)]
 pub struct RunCommand {
     plugin: PluginId,
@@ -32,9 +33,23 @@ impl RunCommand {
     }
 }
 
+pub(crate) struct StartedCommand {
+    pub(crate) activation: Option<u64>,
+}
+
 pub(crate) const BINDINGS: &str = "$hotkeys";
 
 pub(crate) const DESCRIPTION_CAP: usize = 200;
+
+pub(crate) const TITLE_CAP: usize = 40;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum CommandKind {
+    #[default]
+    Action,
+    Toggle,
+}
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -47,11 +62,19 @@ pub enum CommandWhen {
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each placement flag is an independent manifest key"
+)]
 pub(crate) struct Command {
     pub(crate) id: String,
     pub(crate) title: String,
     #[serde(default)]
+    pub(crate) kind: CommandKind,
+    #[serde(default)]
     pub(crate) description: Option<String>,
+    #[serde(default)]
+    pub(crate) icon: Option<String>,
     #[serde(default)]
     pub(crate) key: Option<String>,
     #[serde(default)]
@@ -62,6 +85,8 @@ pub(crate) struct Command {
     pub(crate) menu: bool,
     #[serde(default)]
     pub(crate) prompt: bool,
+    #[serde(default)]
+    pub(crate) settings: bool,
 }
 
 /// Where a command's key comes from. A key the person saved is bound before any manifest's.
@@ -72,16 +97,23 @@ pub enum KeySource {
 }
 
 #[derive(Clone, Debug)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each placement flag is an independent manifest key"
+)]
 pub struct CommandContribution {
     pub plugin: PluginId,
     pub id: String,
     pub title: String,
+    pub kind: CommandKind,
     pub description: Option<String>,
+    pub icon: Option<String>,
     pub key: Option<String>,
     pub when: CommandWhen,
     pub header: bool,
     pub menu: bool,
     pub prompt: bool,
+    pub settings: bool,
     pub source: KeySource,
 }
 
@@ -105,15 +137,76 @@ impl CommandContribution {
             plugin: plugin.clone(),
             id: command.id.clone(),
             title: command.title.clone(),
+            kind: command.kind,
             description: command.description.clone(),
+            icon: command.icon.clone(),
             key,
             when: command.when,
             header: command.header,
             menu: command.menu,
             prompt: command.prompt,
+            settings: command.settings,
             source,
         }
     }
+}
+
+#[derive(Default)]
+pub(crate) struct CommandState {
+    global_on: Option<bool>,
+    thread_on: BTreeMap<ThreadId, bool>,
+    global_title: Option<String>,
+    thread_titles: BTreeMap<ThreadId, String>,
+}
+
+impl CommandState {
+    fn on(&self, thread: Option<&ThreadId>) -> Option<bool> {
+        thread
+            .and_then(|thread| self.thread_on.get(thread).copied())
+            .or(self.global_on)
+    }
+
+    fn title(&self, thread: Option<&ThreadId>) -> Option<&str> {
+        thread
+            .and_then(|thread| self.thread_titles.get(thread).map(String::as_str))
+            .or(self.global_title.as_deref())
+    }
+
+    fn set_on(&mut self, thread: Option<ThreadId>, on: bool) {
+        if let Some(thread) = thread {
+            self.thread_on.insert(thread, on);
+        } else {
+            self.global_on = Some(on);
+        }
+    }
+
+    fn set_title(&mut self, thread: Option<ThreadId>, title: String) {
+        if let Some(thread) = thread {
+            self.thread_titles.insert(thread, title);
+        } else {
+            self.global_title = Some(title);
+        }
+    }
+}
+
+pub(crate) fn checked_command_title(text: &str) -> std::result::Result<String, HostError> {
+    if text.trim().is_empty() {
+        return Err(HostError::new(
+            "setCommandTitle needs a title; use setCommandTitle with plain text",
+        ));
+    }
+    let count = text.chars().count();
+    if count > TITLE_CAP {
+        return Err(HostError::new(format!(
+            "command title is {count} characters; the cap is {TITLE_CAP}"
+        )));
+    }
+    if text.chars().any(crate::strip::forbidden_status_char) {
+        return Err(HostError::new(format!(
+            "command title must be one plain line of at most {TITLE_CAP} characters, with no control or bidi/format characters"
+        )));
+    }
+    Ok(text.to_owned())
 }
 
 impl PluginHost {
@@ -131,6 +224,166 @@ impl PluginHost {
             .collect()
     }
 
+    #[must_use]
+    pub fn command_running(&self, plugin: &PluginId, command: &str) -> bool {
+        let activation = self.activation(plugin);
+        self.running_commands
+            .get(plugin)
+            .and_then(|commands| commands.get(command))
+            .is_some_and(|running| running.activation == activation && running.count > 0)
+    }
+
+    #[must_use]
+    pub fn command_on(&self, plugin: &PluginId, command: &str, thread: Option<&ThreadId>) -> bool {
+        self.command_states
+            .get(plugin)
+            .and_then(|commands| commands.get(command))
+            .and_then(|state| state.on(thread))
+            .unwrap_or(false)
+    }
+
+    #[must_use]
+    pub fn command_title<'a>(
+        &'a self,
+        command: &'a CommandContribution,
+        thread: Option<&ThreadId>,
+    ) -> &'a str {
+        self.command_states
+            .get(&command.plugin)
+            .and_then(|commands| commands.get(&command.id))
+            .and_then(|state| state.title(thread))
+            .unwrap_or(&command.title)
+    }
+
+    pub(crate) fn set_command_state(
+        &mut self,
+        plugin: &PluginId,
+        command: &str,
+        on: bool,
+        thread: Option<ThreadId>,
+    ) -> std::result::Result<bool, HostError> {
+        let kind = self
+            .active
+            .get(plugin)
+            .and_then(|active| {
+                active
+                    .manifest
+                    .commands
+                    .iter()
+                    .find(|item| item.id == command)
+            })
+            .map(|command| command.kind)
+            .ok_or_else(|| HostError::new(format!("plugin {plugin} has no command {command}")))?;
+        if kind != CommandKind::Toggle {
+            return Err(HostError::new(format!(
+                "command {command} is not a toggle; declare \"kind\": \"toggle\" in kagan.json"
+            )));
+        }
+        let changed = self.command_on(plugin, command, thread.as_ref()) != on;
+        self.command_states
+            .entry(plugin.clone())
+            .or_default()
+            .entry(command.to_owned())
+            .or_default()
+            .set_on(thread, on);
+        Ok(changed)
+    }
+
+    pub(crate) fn set_command_title(
+        &mut self,
+        plugin: &PluginId,
+        command: &str,
+        text: &str,
+        thread: Option<ThreadId>,
+    ) -> std::result::Result<bool, HostError> {
+        let default_title = self
+            .active
+            .get(plugin)
+            .and_then(|active| {
+                active
+                    .manifest
+                    .commands
+                    .iter()
+                    .find(|item| item.id == command)
+            })
+            .map(|item| item.title.as_str())
+            .ok_or_else(|| HostError::new(format!("plugin {plugin} has no command {command}")))?;
+        let title = checked_command_title(&self.secrets.redact(plugin, text))?;
+        let current = self
+            .command_states
+            .get(plugin)
+            .and_then(|commands| commands.get(command))
+            .and_then(|state| state.title(thread.as_ref()))
+            .unwrap_or(default_title);
+        let changed = current != title;
+        self.command_states
+            .entry(plugin.clone())
+            .or_default()
+            .entry(command.to_owned())
+            .or_default()
+            .set_title(thread, title);
+        Ok(changed)
+    }
+
+    pub(crate) fn command_started(
+        &mut self,
+        plugin: &PluginId,
+        command: &str,
+        cx: &mut gpui::Context<Self>,
+    ) -> Option<StartedCommand> {
+        let known = self.active.get(plugin).is_some_and(|active| {
+            active
+                .manifest
+                .commands
+                .iter()
+                .any(|item| item.id == command)
+        });
+        if !known {
+            return None;
+        }
+        let activation = self.activation(plugin);
+        let running = self
+            .running_commands
+            .entry(plugin.clone())
+            .or_default()
+            .entry(command.to_owned())
+            .or_insert(super::host::RunningCommand {
+                activation,
+                count: 0,
+            });
+        if running.activation == activation {
+            running.count += 1;
+        } else {
+            running.activation = activation;
+            running.count = 1;
+        }
+        cx.notify();
+        Some(StartedCommand { activation })
+    }
+
+    pub(crate) fn command_finished(
+        &mut self,
+        plugin: &PluginId,
+        command: &str,
+        activation: Option<u64>,
+        cx: &mut gpui::Context<Self>,
+    ) {
+        if let Some(commands) = self.running_commands.get_mut(plugin) {
+            if let Some(running) = commands.get_mut(command)
+                && running.activation == activation
+            {
+                running.count = running.count.saturating_sub(1);
+                if running.count == 0 {
+                    commands.remove(command);
+                }
+            }
+            if commands.is_empty() {
+                self.running_commands.remove(plugin);
+            }
+        }
+        cx.notify();
+    }
+
     pub fn dispatch_command(
         host: &Entity<Self>,
         plugin: &PluginId,
@@ -140,7 +393,9 @@ impl PluginHost {
         cx: &mut App,
     ) -> Task<Result<OpResult>> {
         let (host, plugin, command) = (host.clone(), plugin.clone(), command.to_owned());
-        cx.spawn(async move |cx| {
+        let counted = host.update(cx, |host, cx| host.command_started(&plugin, &command, cx));
+        let tracked = (host.clone(), plugin.clone(), command.clone());
+        let run = cx.spawn(async move |cx| {
             host.update(cx, |host, _| {
                 let active = host.active.get(&plugin).ok_or_else(|| {
                     kg_domain::OpError::NotFound(format!("plugin {plugin} is not enabled"))
@@ -179,6 +434,17 @@ impl PluginHost {
                 .map_err(kg_domain::OpError::from)?
                 .map_err(kg_domain::OpError::Failed)
                 .map(|_| OpResult::Done)
+        });
+        let Some(started) = counted else {
+            return run;
+        };
+        cx.spawn(async move |cx| {
+            let result = run.await;
+            let (host, plugin, command) = tracked;
+            host.update(cx, |host, cx| {
+                host.command_finished(&plugin, &command, started.activation, cx);
+            });
+            result
         })
     }
 }

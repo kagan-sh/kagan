@@ -1,4 +1,4 @@
-use gpui_kit::{AsyncApp, WeakEntity};
+use gpui::{AsyncApp, WeakEntity};
 use kg_domain::{ThreadId, ThreadStatus, TurnOutcome};
 
 use crate::Workspace;
@@ -193,6 +193,8 @@ pub(super) async fn turn_done(
         thread.busy = thread.turn.open();
         cx.notify();
     });
+    this.update(cx, |workspace, _| workspace.watch.wake())
+        .map_err(closed)?;
     // The turn is closed, and the front row stays put until it goes, so a send that lands now waits
     // behind it instead of opening the next turn first.
     queue::begin_drain(this, id, cx);

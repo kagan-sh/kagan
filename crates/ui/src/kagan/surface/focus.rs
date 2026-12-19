@@ -1,4 +1,4 @@
-use gpui_kit::{Context, Focusable as _, Window};
+use gpui::{Context, Focusable as _, Window};
 use kg_domain::SurfacePlacement;
 
 use super::{Declared, panels, row_id};

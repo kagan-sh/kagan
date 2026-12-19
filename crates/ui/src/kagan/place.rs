@@ -1,4 +1,4 @@
-use gpui_kit::{App, SharedString};
+use gpui::{App, SharedString};
 use kg_core::Workspace;
 use kg_domain::{EnvironmentProvider, Thread};
 

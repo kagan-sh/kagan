@@ -1,4 +1,4 @@
-use gpui_kit::{AsyncApp, WeakEntity};
+use gpui::{AsyncApp, WeakEntity};
 use kg_domain::{
     EnvironmentStatus, EventKind, OpError, OpResult, ThreadId, ThreadStatus, TurnOutcome,
 };
@@ -140,7 +140,7 @@ pub(crate) fn exit_end(exit: Option<Exit>, reason: Option<String>) -> End {
     }
 }
 // A recovered thread has the status of a running program and no terminal in this process.
-fn program_is_live(workspace: &Workspace, id: &ThreadId, cx: &gpui_kit::App) -> bool {
+fn program_is_live(workspace: &Workspace, id: &ThreadId, cx: &gpui::App) -> bool {
     let shown = workspace.shown(id);
     if matches!(shown, Some(Shown::Running(_))) {
         return true;

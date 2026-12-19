@@ -1,18 +1,18 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::input::{Input, InputState};
-use gpui_kit::component::menu::PopupMenuItem;
-use gpui_kit::component::switch::Switch;
-use gpui_kit::component::{h_flex, v_flex};
-use gpui_kit::{
+use gpui::{
     AnyElement, App, AppContext as _, Context, ElementId, Entity, FocusHandle,
-    InteractiveElement as _, IntoElement, ParentElement as _, Styled as _, Window, div, px,
+    InteractiveElement as _, IntoElement, ParentElement as _, Role,
+    StatefulInteractiveElement as _, Styled as _, Toggled, Window, div, px,
 };
 use kg_domain::{
     ASK_TEXT_MAX_CHARS, AskField, InteractionOption, PendingInteraction, PendingInteractionId,
     ThreadId,
 };
+use kg_kit::component::ActiveTheme as _;
+use kg_kit::component::input::{Input, InputState};
+use kg_kit::component::menu::PopupMenuItem;
+use kg_kit::component::{h_flex, v_flex};
 use serde_json::{Value, json};
 
 use super::controls::control;
@@ -43,7 +43,7 @@ pub(super) struct Asks {
 }
 
 struct AsksGlobal(Entity<Asks>);
-impl gpui_kit::Global for AsksGlobal {}
+impl gpui::Global for AsksGlobal {}
 
 pub(super) fn init(cx: &mut App) {
     let asks = cx.new(|_| Asks::default());
@@ -288,7 +288,7 @@ impl Draft {
 pub(super) fn fields(
     asked: &PendingInteraction,
     draft: &Draft,
-    _window: &mut Window,
+    window: &mut Window,
     cx: &mut App,
 ) -> impl IntoElement {
     let fields = asked.fields.as_deref().unwrap_or(&[]);
@@ -300,7 +300,9 @@ pub(super) fn fields(
                 AskField::String { id, label, .. } | AskField::Number { id, label, .. } => {
                     text_field(asked, draft, id, label, cx)
                 }
-                AskField::Boolean { id, label, .. } => flag_field(asked, draft, id, label, cx),
+                AskField::Boolean { id, label, .. } => {
+                    flag_field(asked, draft, id, label, window, cx)
+                }
                 AskField::Select { .. } => select_field(asked, draft, field, cx),
             };
             v_flex()
@@ -369,12 +371,25 @@ fn flag_field(
     draft: &Draft,
     id: &str,
     label: &str,
-    cx: &App,
+    window: &mut Window,
+    cx: &mut App,
 ) -> AnyElement {
     let on = draft.flags.get(id).copied().unwrap_or(false);
     let field_id = id.to_owned();
     let ask_id = asked.id.clone();
     let scope = format!("ask-field-{}-{}", asked.id.0, id);
+    let switch_id = ElementId::Name(format!("ask-switch-{}-{}", asked.id.0, id).into());
+    let focus = crate::kagan::tab_stop(window, cx, switch_id.clone());
+    let toggle = std::rc::Rc::new(move |cx: &mut App| {
+        global(cx).update(cx, |asks, cx| {
+            if let Some(draft) = asks.drafts.get_mut(&ask_id) {
+                draft.flags.insert(field_id.clone(), !on);
+                draft.clear_errors();
+                cx.notify();
+            }
+        });
+    });
+    let click = toggle.clone();
     h_flex()
         .gap_sm(cx)
         .items_center()
@@ -386,21 +401,37 @@ fn flag_field(
                     ..Facts::button(label.to_owned())
                 })
                 .child(
-                    Switch::new(ElementId::Name(
-                        format!("ask-switch-{}-{}", asked.id.0, id).into(),
-                    ))
-                    .checked(on)
-                    .on_click(move |checked: &bool, _, cx: &mut App| {
-                        let checked = *checked;
-                        let asks = global(cx);
-                        asks.update(cx, |asks, cx| {
-                            if let Some(draft) = asks.drafts.get_mut(&ask_id) {
-                                draft.flags.insert(field_id.clone(), checked);
-                                draft.clear_errors();
-                                cx.notify();
+                    div()
+                        .id(switch_id)
+                        .track_focus(&focus)
+                        .tab_stop(true)
+                        .role(Role::Switch)
+                        .aria_toggled(if on { Toggled::True } else { Toggled::False })
+                        .aria_label(label.to_owned())
+                        .border_1()
+                        .border_color(cx.theme().transparent)
+                        .rounded_full()
+                        .cursor_pointer()
+                        .focus_visible(|line| line.border_color(cx.theme().ring))
+                        .on_click(move |event, _, cx| {
+                            if !matches!(event, gpui::ClickEvent::Keyboard(_)) {
+                                click(cx);
                             }
-                        });
-                    }),
+                        })
+                        .on_key_down(move |event, _, cx| {
+                            if crate::design::activation_key(&event.keystroke) {
+                                cx.stop_propagation();
+                                toggle(cx);
+                            }
+                        })
+                        .child(crate::design::popover::switch(
+                            if on {
+                                crate::design::popover::Switch::On
+                            } else {
+                                crate::design::popover::Switch::Off
+                            },
+                            cx,
+                        )),
                 ),
         )
         .child(div().type_body(cx).child(label.to_owned()))

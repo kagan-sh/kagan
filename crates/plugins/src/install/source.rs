@@ -88,7 +88,7 @@ pub(crate) fn fetch(
             })
         }
         Source::Git { url, reference } => {
-            std::fs::create_dir_all(plugins)?;
+            kg_core::private_data_folder(plugins)?;
             let staging = tempfile::Builder::new()
                 .prefix(STAGING)
                 .tempdir_in(plugins)?;
@@ -149,6 +149,36 @@ pub(crate) fn clone(
         "{} has no ref {reference}",
         public(url)
     )))
+}
+
+pub(crate) fn remote_tags(url: &str, stop: &async_channel::Receiver<()>) -> Result<Vec<String>> {
+    let ssh_timeout = remote_rules(url)?;
+    let listing = git_with_ssh(
+        None,
+        [
+            OsStr::new("ls-remote"),
+            OsStr::new("--tags"),
+            OsStr::new("--"),
+            OsStr::new(url),
+        ],
+        stop,
+        ssh_timeout,
+    )?;
+    let mut tags = Vec::new();
+    for line in listing.lines() {
+        let Some((_, name)) = line.split_once('\t') else {
+            continue;
+        };
+        let Some(tag) = name.strip_prefix("refs/tags/") else {
+            continue;
+        };
+        if !tag.ends_with("^{}") {
+            tags.push(tag.to_owned());
+        }
+    }
+    tags.sort();
+    tags.dedup();
+    Ok(tags)
 }
 
 /// What a remote says a plugin's ref names now, or that the ref is a commit kagan pinned.
@@ -285,9 +315,10 @@ impl Fetched {
         let id = &discovered.manifest.id;
         let kept = checkout(plugins, id, &commit);
         if !kept.exists() {
-            std::fs::create_dir_all(plugins.join(&id.0))?;
+            kg_core::private_data_folder(&plugins.join(&id.0))?;
             std::fs::rename(staging.keep(), &kept)?;
         }
+        kg_core::private_data_folder(&kept)?;
         Ok((kept.join(subfolder), discovered))
     }
 }
@@ -484,17 +515,41 @@ fn select(root: &Path, selected: Option<&Path>) -> Result<PathBuf> {
         .map_err(|error| OpError::Invalid(error.to_string()))
 }
 
-/// Hides the user and password in every URL in `text`, so a git error cannot show a credential.
+fn hide_pairs(pairs: &str, out: &mut String) {
+    for (index, pair) in pairs.split('&').enumerate() {
+        if index > 0 {
+            out.push('&');
+        }
+        match pair.split_once('=') {
+            Some((key, _)) => {
+                out.push_str(key);
+                out.push_str("=***");
+            }
+            None => out.push_str(pair),
+        }
+    }
+}
+
+/// Hides URL credentials in `text`: userinfo, query values, and fragment pairs, leaving path segments intact.
 pub(crate) fn redact(text: &str) -> String {
     let mut out = String::new();
     let mut rest = text;
     while let Some(at) = rest.find("://") {
         let (head, tail) = rest.split_at(at + 3);
-        out.push_str(head);
         let end = tail
-            .find(|c: char| c == '/' || c == '\'' || c == '"' || c.is_whitespace())
+            .find(|c: char| {
+                c.is_whitespace() || matches!(c, '\'' | '"' | '<' | '>' | '(' | ')' | '`')
+            })
             .unwrap_or(tail.len());
-        let (authority, after) = tail.split_at(end);
+        let end = tail[..end]
+            .trim_end_matches([',', '.', ';', ':', '!', ']', '}'])
+            .len();
+        let (url, after) = tail.split_at(end);
+        out.push_str(head);
+        let (authority, rest_of_url) = match url.find(['/', '?', '#']) {
+            Some(index) => url.split_at(index),
+            None => (url, ""),
+        };
         match authority.rfind('@') {
             Some(index) => {
                 out.push_str("***");
@@ -502,23 +557,24 @@ pub(crate) fn redact(text: &str) -> String {
             }
             None => out.push_str(authority),
         }
+        let (path, fragment) = match rest_of_url.split_once('#') {
+            Some((before, fragment)) => (before, Some(fragment)),
+            None => (rest_of_url, None),
+        };
+        match path.split_once('?') {
+            Some((before, query)) => {
+                out.push_str(before);
+                out.push('?');
+                hide_pairs(query, &mut out);
+            }
+            None => out.push_str(path),
+        }
+        if let Some(fragment) = fragment {
+            out.push('#');
+            hide_pairs(fragment, &mut out);
+        }
         rest = after;
     }
     out.push_str(rest);
     out
-}
-
-#[cfg(test)]
-mod redact_tests {
-    use super::redact;
-
-    #[test]
-    fn a_credential_in_a_git_error_is_hidden_and_the_host_stays() {
-        let text = "fatal: unable to access 'https://user:secret@git.example.test/x.git/': 401";
-        let shown = redact(text);
-        assert!(!shown.contains("secret"), "{shown}");
-        assert!(!shown.contains("user:"), "{shown}");
-        assert!(shown.contains("***@git.example.test/x.git/"), "{shown}");
-        assert_eq!(redact("no link here"), "no link here");
-    }
 }

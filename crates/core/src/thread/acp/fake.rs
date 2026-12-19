@@ -1,6 +1,6 @@
 //! A connection that takes prompts and drops them, so a window test passes the busy gate.
 
-use gpui_kit::{AppContext as _, Context};
+use gpui::{AppContext as _, Context};
 
 use super::Acp;
 use super::client::AcpCommand;

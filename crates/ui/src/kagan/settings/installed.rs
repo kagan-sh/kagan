@@ -1,16 +1,17 @@
 use crate::design::{self, Empty, SpaceStep, space};
 use crate::theme::TypeScale as _;
 
-use gpui_kit::component::input::Input;
-use gpui_kit::component::{ActiveTheme as _, Sizable as _, h_flex};
-use gpui_kit::{
-    App, Context, ElementId, Focusable as _, InteractiveElement, IntoElement, ParentElement as _,
-    Role, Styled as _, Window, div, px,
+use gpui::{
+    AnyElement, App, Context, ElementId, FocusHandle, Focusable as _, InteractiveElement,
+    IntoElement, ParentElement as _, Role, Styled as _, Window, div, px,
 };
 use kg_domain::{PluginId, PluginOp, RailAction, is_git_source};
-use kg_plugins::{PluginHost, PluginStatus};
+use kg_kit::component::input::Input;
+use kg_kit::component::{ActiveTheme as _, Sizable as _, h_flex};
+use kg_plugins::{PluginHost, PluginState, PluginStatus};
 
 use super::Kagan;
+use super::pages::set_flag;
 use super::row::{Group, Row, row, switch};
 use crate::kagan::controls::{act, answer, dispatch};
 use crate::kagan::plugin_actions::{
@@ -18,7 +19,7 @@ use crate::kagan::plugin_actions::{
     ToggleInstallForm, TogglePluginDetails, TogglePluginEnabled, UpdateAllPlugins, UpdatePlugin,
     set_rail,
 };
-use crate::theme::SpaceScale as _;
+use crate::theme::{SpaceScale as _, Tone};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 
@@ -29,11 +30,17 @@ use log::log_row;
 use waiting::{install_state, install_waiting_row};
 
 pub(super) fn group(kagan: &Kagan, window: &mut Window, cx: &mut Context<Kagan>) -> Group {
-    let statuses = PluginHost::try_global(cx).map_or_default(|host| host.read(cx).status());
+    let (statuses, safe_mode, forced) = match PluginHost::try_global(cx) {
+        Some(host) => {
+            let host = host.read(cx);
+            (host.status(), host.safe_mode(), host.safe_mode_forced())
+        }
+        None => (Vec::new(), false, false),
+    };
     let installing = install_state(cx);
     let empty = statuses.is_empty();
     let busy = installing.is_some();
-    let mut rows = Vec::new();
+    let mut rows = vec![safe_mode_row(safe_mode, forced, window, cx)];
     if let Some(state) = installing {
         rows.push(install_waiting_row(state));
     } else {
@@ -68,12 +75,40 @@ pub(super) fn group(kagan: &Kagan, window: &mut Window, cx: &mut Context<Kagan>)
     super::row::group("installed", "", rows)
 }
 
+fn safe_mode_row(on: bool, forced: bool, window: &mut Window, cx: &mut Context<Kagan>) -> Row {
+    let title = if on {
+        "Safe mode is on — plugins are paused"
+    } else {
+        "Safe mode"
+    };
+    let note = if forced {
+        "Started with --safe-mode. Restart kagan without it to turn plugins back on; grants and data are kept."
+    } else if on {
+        "No plugin runs and built-in views fill the slots. Grants and data are kept."
+    } else {
+        "Pause every plugin and fill its slots with built-in views. Grants and data are kept."
+    };
+    let control = if forced {
+        div().into_any_element()
+    } else {
+        switch(
+            "plugin-safe-mode",
+            "Safe mode",
+            on,
+            window,
+            cx,
+            |on, _, cx| set_flag(kg_domain::prefs::PLUGIN_SAFE_MODE, on, cx),
+        )
+    };
+    row("safe-mode", title, note, control)
+}
+
 fn empty_row(kagan: &Kagan, cx: &mut Context<Kagan>) -> Row {
     let mut empty = Empty::new(
         "installed-empty",
         "No plugins yet.",
         crate::kagan::setup_guide::PLUGIN_ADDS,
-        gpui_kit::assets::IconName::Puzzle,
+        kg_kit::icons::IconName::Puzzle,
     );
     if !kagan.plugins.form {
         let install = design::Button::primary("plugin-install-open", "Install a plugin…")
@@ -195,7 +230,7 @@ fn form_row(kagan: &Kagan, cx: &mut Context<Kagan>) -> Row {
         .min_w_0()
         .child(
             Input::new(&kagan.plugins.source)
-                .text_size(gpui_kit::px(crate::theme::type_body(cx)))
+                .text_size(gpui::px(crate::theme::type_body(cx)))
                 .small(),
         );
     let install =
@@ -240,23 +275,66 @@ fn plugin_rows(
         .version
         .as_deref()
         .map_or(String::new(), |version| format!(" {version}"));
+    let outdated = match &status.state {
+        PluginState::Outdated { reason } => Some(reason.clone()),
+        PluginState::Ready => None,
+    };
     let mut parts = Vec::new();
-    if status.error.as_deref().is_some() {
-        parts.push("Failed".to_owned());
-    } else if !status.enabled {
-        parts.push("Off".to_owned());
+    if outdated.is_none() {
+        if status.error.as_deref().is_some() {
+            parts.push("Failed".to_owned());
+        } else if !status.enabled {
+            parts.push("Off".to_owned());
+        }
+        if let Some(note) = status.note.as_deref() {
+            parts.push(note.to_owned());
+        }
+        if let Some(kept) = status.kept.as_deref() {
+            parts.push(kept.to_owned());
+        }
+        let addition = addition_note(status, cx);
+        if !addition.is_empty() {
+            parts.push(addition);
+        }
     }
-    if status.slow {
-        parts.push("slow".to_owned());
+    let note = outdated.clone().unwrap_or_else(|| parts.join(" · "));
+    let (head, focus) = plugin_head(kagan, status, outdated.as_deref(), window, cx);
+    let mut head = row(
+        &id.0,
+        &format!("{}{version}", status.name.as_str()),
+        &note,
+        head,
+    );
+    if outdated.is_some() {
+        head.note_content = Some(
+            div()
+                .type_caption(cx)
+                .text_color(Tone::Needs.color(cx))
+                .child(note.clone())
+                .into_any_element(),
+        );
     }
-    if let Some(note) = status.note.as_deref() {
-        parts.push(note.to_owned());
+    let mut rows = vec![head];
+    if open {
+        rows.push(details_row(status, &focus, cx));
+        if let Some((logged, text)) = &kagan.plugins.logs
+            && *logged == id
+        {
+            rows.push(log_row(logged, text, cx));
+        }
     }
-    let addition = addition_note(status, cx);
-    if !addition.is_empty() {
-        parts.push(addition);
-    }
-    let note = parts.join(" · ");
+    rows
+}
+
+fn plugin_head(
+    kagan: &Kagan,
+    status: &PluginStatus,
+    outdated: Option<&str>,
+    window: &mut Window,
+    cx: &mut Context<Kagan>,
+) -> (AnyElement, FocusHandle) {
+    let id = status.id.clone();
+    let open = kagan.plugins.expanded.as_ref() == Some(&id);
     let focus = super::super::tab_stop(
         window,
         cx,
@@ -294,7 +372,7 @@ fn plugin_rows(
     };
     // The row's own controls are its anchor: a focus stop on the details and the switch, with no
     // decoration standing in for one.
-    let head = h_flex()
+    let mut head = h_flex()
         .id(ElementId::Name(format!("plugin-row-{}", id.0).into()))
         .ui_observe_as(Facts {
             role: Role::ListBoxOption,
@@ -310,26 +388,18 @@ fn plugin_rows(
         .gap_sm(cx)
         .items_center()
         .type_caption(cx)
-        .text_color(cx.theme().muted_foreground)
-        .child(details)
-        .child(toggle);
-    let head = row_keys(head, &id, is_git_source(&status.source), cx);
-    let head = row(
-        &id.0,
-        &format!("{}{version}", status.name.as_str()),
-        &note,
-        head.into_any_element(),
-    );
-    let mut rows = vec![head];
-    if open {
-        rows.push(details_row(status, &focus, cx));
-        if let Some((logged, text)) = &kagan.plugins.logs
-            && *logged == id
-        {
-            rows.push(log_row(logged, text, cx));
-        }
+        .text_color(cx.theme().muted_foreground);
+    if outdated.is_some() && is_git_source(&status.source) {
+        head = head.child(act(
+            format!("plugin-update-{}", id.0),
+            "Update",
+            focus.clone(),
+            UpdatePlugin,
+        ));
     }
-    rows
+    let head = head.child(details).child(toggle);
+    let head = row_keys(head, &id, is_git_source(&status.source), cx);
+    (head.into_any_element(), focus)
 }
 
 fn addition_note(status: &PluginStatus, cx: &mut Context<Kagan>) -> String {
@@ -416,7 +486,7 @@ fn row_keys<E: InteractiveElement>(row: E, id: &PluginId, git: bool, cx: &mut Co
     })
 }
 
-fn details_row(status: &PluginStatus, focus: &gpui_kit::FocusHandle, cx: &App) -> Row {
+fn details_row(status: &PluginStatus, focus: &gpui::FocusHandle, cx: &App) -> Row {
     let id = status.id.clone();
     let powers = if status.powers.is_empty() {
         "no powers".to_owned()
@@ -430,9 +500,13 @@ fn details_row(status: &PluginStatus, focus: &gpui_kit::FocusHandle, cx: &App) -
     if let Some(extra) = status.note.as_deref() {
         note = format!("{note} · {extra}");
     }
+    if let Some(extra) = status.kept.as_deref() {
+        note = format!("{note} · {extra}");
+    }
     let git = is_git_source(&status.source);
+    let outdated = matches!(status.state, PluginState::Outdated { .. });
     let mut actions = h_flex().gap_sm(cx).flex_wrap();
-    if git {
+    if git && !outdated {
         actions = actions.child(act(
             format!("plugin-update-{}", id.0),
             "Update",

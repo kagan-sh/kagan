@@ -1,16 +1,16 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Range;
 
-use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::{Icon, IconName, Sizable as _, h_flex, v_flex};
-use gpui_kit::prelude::FluentBuilder as _;
-use gpui_kit::{
+use gpui::prelude::FluentBuilder as _;
+use gpui::{
     AnyElement, App, Context, InteractiveElement as _, IntoElement, ParentElement as _, Role,
     SharedString, StatefulInteractiveElement as _, Styled as _, Window, div, px,
 };
 use kg_domain::{ProjectId, Thread, ThreadId};
+use kg_kit::component::ActiveTheme as _;
+use kg_kit::component::{Icon, IconName, Sizable as _, h_flex, v_flex};
 
-use crate::theme::{SpaceStep, TypeScale as _, control_height, row_height, space};
+use crate::theme::{FOCUS_WIDTH, SpaceStep, TypeScale as _, control_height, row_height, space};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 
@@ -66,6 +66,7 @@ pub(in crate::kagan) fn list(
                 .text_color(cx.theme().sidebar_foreground)
                 .pt(px(space(SpaceStep::Sm, cx)))
                 .px(px(space(SpaceStep::Md, cx)))
+                .pb(px(space(SpaceStep::Sm, cx)))
                 .child(top_row(sidebar, window, cx))
                 .children(shell.banner)
                 .child(
@@ -224,7 +225,7 @@ impl Layout {
                     projects += 1;
                     (gap, control_height(cx))
                 }
-                Kind::Thread { .. } => (0., row_height(cx)),
+                Kind::Thread { .. } => (0., crate::kagan::layout::presets::thread_row_height(cx)),
             };
             laid.push((row_identity(&row.kind), Span { top, gap, height }));
             top += gap + height;
@@ -254,15 +255,8 @@ impl Layout {
     // The rows a list `view` points tall shows with `offset` points above it.
     fn window(&self, offset: f32, view: f32) -> Range<usize> {
         let bottom = offset + view;
-        let start = self
-            .rows
-            .iter()
-            .position(|(_, span)| span.end() > offset)
-            .unwrap_or(self.rows.len());
-        let shown = self.rows[start..]
-            .iter()
-            .take_while(|(_, span)| span.top < bottom)
-            .count();
+        let start = self.rows.partition_point(|(_, span)| span.end() <= offset);
+        let shown = self.rows[start..].partition_point(|(_, span)| span.top < bottom);
         let start = start.saturating_sub(fixed::LIST_OVERSCAN);
         start..(start + shown + 2 * fixed::LIST_OVERSCAN).min(self.rows.len())
     }
@@ -272,9 +266,15 @@ impl Layout {
 // that moves the keyboard to a row the window has yet to scroll to lands on it at once.
 fn lay_out(sidebar: &mut Sidebar, rows: &[Row], window: &mut Window, cx: &mut App) {
     sidebar.layout = Layout::new(rows, cx);
-    for id in sidebar.layout.ids() {
-        let focus = crate::kagan::tab_stop(window, cx, SharedString::from(id));
-        sidebar.row_focus.insert(id.to_owned(), focus);
+    let missing: Vec<String> = sidebar
+        .layout
+        .ids()
+        .filter(|id| !sidebar.row_focus.contains_key(*id))
+        .map(str::to_owned)
+        .collect();
+    for id in missing {
+        let focus = crate::kagan::tab_stop(window, cx, SharedString::from(id.as_str()));
+        sidebar.row_focus.insert(id, focus);
     }
 }
 
@@ -303,14 +303,14 @@ fn add_project_row(
     let face = h_flex()
         .id("add-project-row")
         .w_full()
-        .h(px(row_height(cx)))
-        .px(px(space(SpaceStep::Sm, cx)))
+        .h_full()
+        .px(px(space(SpaceStep::Sm, cx) - FOCUS_WIDTH))
         .gap(px(space(SpaceStep::Sm, cx)))
         .items_center()
         .rounded(px(crate::theme::radius(cx)))
         .text_color(muted)
         .hover(move |row| row.bg(hover).text_color(fg))
-        .child(Icon::new(gpui_kit::assets::IconName::Plus).small())
+        .child(Icon::new(kg_kit::icons::IconName::Plus).small())
         .child(
             div()
                 .flex_1()
@@ -323,10 +323,13 @@ fn add_project_row(
         .id("add-project")
         .flex_shrink_0()
         .w_full()
+        .h(px(row_height(cx)))
         .key_context("SidebarRow")
         .track_focus(&focus)
         .rounded(px(crate::theme::radius(cx)))
-        .focus_visible(|row| row.border_1().border_color(cx.theme().ring))
+        .border(px(FOCUS_WIDTH))
+        .border_color(cx.theme().transparent)
+        .focus_visible(|row| row.border_color(cx.theme().ring))
         .ui_observe_as(Facts {
             focus: Some(focus),
             ..Facts::button("Add project")
@@ -488,9 +491,9 @@ fn append_thread(
     rows.push(Row {
         kind: Kind::Thread {
             id: thread.id.clone(),
-            tone: crate::kagan::attention::global(scope.cx)
+            indicator: kg_core::Workspace::global(scope.cx)
                 .read(scope.cx)
-                .tone(thread, scope.cx),
+                .thread_indicator(thread, scope.cx),
             pinned: thread.pinned,
             muted: thread.notify == kg_domain::ThreadNotify::Muted,
             depth,

@@ -1,10 +1,14 @@
 //! IDs, records, statuses, the `Op` the CLI and window share, and the theme file format. No GPUI.
 
+pub mod base64;
 mod cron;
 mod diff;
 mod event;
 mod fork;
+pub mod hex;
 mod id;
+mod indicator;
+mod layout;
 mod notify;
 mod op;
 pub mod prefs;
@@ -12,6 +16,8 @@ mod preview;
 mod program;
 mod queue;
 mod record;
+pub mod semver;
+pub mod svg;
 #[cfg(test)]
 mod tests;
 mod text;
@@ -20,7 +26,7 @@ mod thread_refs;
 mod update;
 mod usage;
 
-pub use cron::Cron;
+pub use cron::{Cron, CronError};
 pub use diff::{
     BaseBranch, DiffCommit, DiffFile, DiffFileView, DiffHunk, DiffLine, DiffLineKind, DiffList,
     DiffNote, DiffSide, DiffStatus, GitDetails, RepoChanges, RepoNote, RepoWorktree, ThreadDetails,
@@ -28,9 +34,9 @@ pub use diff::{
 };
 pub use event::{
     ATTACHMENT_LIMIT, ATTACHMENT_MAX_BYTES, Attachment, Event, EventKind, MODE_CATEGORY, MentionOf,
-    ModeRisk, NoticeSeverity, PlanEntry, PlanStatus, Role, ThreadCommand, ThreadOption,
-    ThreadOptionValue, ToolCall, ToolDiff, ToolKind, ToolLocation, ToolOutcome, ToolStatus,
-    TurnOutcome, WorkKind,
+    MessageOrigin, ModeRisk, NoticeSeverity, PlanEntry, PlanStatus, Role, ThreadCommand,
+    ThreadOption, ThreadOptionValue, ToolCall, ToolDiff, ToolKind, ToolLocation, ToolOutcome,
+    ToolStatus, TurnOutcome, WorkKind,
 };
 pub use fork::{CURSOR_MAX, Cursor, CursorError, ForkSource, Forks};
 pub use id::{
@@ -38,35 +44,41 @@ pub use id::{
     PendingInteractionId, PluginId, PreviewId, ProjectId, SavedPromptId, SectionId, ThreadId,
     Timestamp,
 };
+pub use indicator::{ThreadActivity, ThreadIndicator};
+pub use layout::{
+    ActivityStripLayout, DrawerLayout, LayoutDensity, LayoutPreset, LayoutPresetError, LayoutSlots,
+    MAX_LAYOUT_BYTES, SidebarLayout,
+};
 pub use notify::{NotifyLevel, NotifyReason, ThreadNotify};
 #[cfg(unix)]
 pub use op::SOCKET_PATH_MAX;
 pub use op::{
     Appearance, Automation, AutomationOp, AutomationRun, AutomationTime, BranchList,
-    BrowserControl, BrowserOp, BrowserSnapshot, BrowserView, Clock, CommandGroup, ConfigOp,
-    DEFAULT_THEME, DiagnosticsOp, DiffOp, DiffQuery, DiffScope, DropSide, EVENTS_PAGE,
-    EVENTS_PAGE_MAX, EnvOp, EnvironmentOp, EnvironmentSpec, ExtraTerminal, FAILED_RUNS_LIMIT,
-    FIXED_KEYS, FOLDER_IN_USE, FixedKey, GuideChapter, INSTRUCTIONS_MAX, INTERVAL_MAX, IndexOp,
-    InstructionsOp, KEYMAP_VERSION, KeyContext, KeyPlatform, Keymap, KeymapAction, KeymapOp,
-    MAX_THREAD_HIERARCHY_DEPTH, Metadata, NotifyOp, OWN_THREAD, Op, OpError, OpResult,
-    OptionChoice, Order, OutdatedPlugin, PageAction, PinnedSetup, PluginKeymap, PluginOp,
-    PluginPreview, PluginPreviewOp, PreferenceOp, ProgramOp, ProjectBranch, ProjectOp, RailAction,
-    Run, RunKind, SCREEN_MAX_BYTES, SEARCH_DEFAULT, SEARCH_LIMIT, SEARCH_TEXT_MAX, SHORTCUTS,
-    SavedPromptOp, SectionOp, SelectMode, SettingsOp, SetupConsent, SetupFile, Shortcut,
-    ShortcutGroup, ShortcutScope, ShortcutWhen, Skill, SkillOp, SkillSource, SkillTemplate, Slot,
-    SlotChoice, SlotChoiceError, SurfaceAct, SurfaceItem, SurfaceOp, SurfacePlacement,
-    TERMINAL_COLS, TERMINAL_ROWS, TEXT_MAX, TerminalOp, ThemeOp, ThemeSettings, ThreadOp, TurnOp,
-    UI_PERSON_ONLY, UI_RESIZE_VISIBLE, UI_SCREENSHOT_UNAVAILABLE, UI_UNAVAILABLE, UiBounds,
-    UiElement, UiOp, UiSnapshot, UpdateTarget, WaitOutcome, WindowOp, branch_slug, check, conflict,
-    default_chord, expand_secondary, invalid_json, link_valid, overlaps, refused_env_name,
-    valid_branch, valid_theme_choice, valid_theme_id, with_parent_clear, with_self,
+    BrowserControl, BrowserOp, BrowserSnapshot, BrowserTabView, BrowserView, CheckError, Clock,
+    CommandGroup, ConfigOp, DEFAULT_THEME, DiagnosticsOp, DiffOp, DiffQuery, DiffScope, DropSide,
+    EVENTS_PAGE, EVENTS_PAGE_MAX, EnvOp, EnvironmentOp, EnvironmentSpec, ExtraTerminal,
+    FAILED_RUNS_LIMIT, FIXED_KEYS, FOLDER_IN_USE, FixedKey, GuideChapter, INSTRUCTIONS_MAX,
+    INTERVAL_MAX, IndexOp, InstructionsOp, KEYMAP_VERSION, KeyContext, KeyPlatform, Keymap,
+    KeymapAction, KeymapOp, LinkError, MAX_THREAD_HIERARCHY_DEPTH, Metadata, NotifyOp, OWN_THREAD,
+    Op, OpError, OpResult, OptionChoice, Order, OutdatedPlugin, PageAction, PinnedSetup,
+    PluginKeymap, PluginOp, PluginPreview, PluginPreviewOp, PreferenceOp, ProgramOp, ProjectBranch,
+    ProjectOp, RailAction, Run, RunKind, SCREEN_MAX_BYTES, SEARCH_DEFAULT, SEARCH_LIMIT,
+    SEARCH_TEXT_MAX, SHORTCUTS, SavedPromptOp, SectionOp, SelectMode, SettingsOp, SetupConsent,
+    SetupFile, Shortcut, ShortcutGroup, ShortcutScope, ShortcutWhen, Skill, SkillOp, SkillSource,
+    SkillTemplate, Slot, SlotChoice, SlotChoiceError, SurfaceAct, SurfaceItem, SurfaceOp,
+    SurfacePlacement, TERMINAL_COLS, TERMINAL_ROWS, TEXT_MAX, TerminalOp, ThemeOp, ThemeSettings,
+    ThreadOp, TurnOp, UI_PERSON_ONLY, UI_RESIZE_VISIBLE, UI_SCREENSHOT_UNAVAILABLE, UI_UNAVAILABLE,
+    UiBounds, UiElement, UiOp, UiSnapshot, UpdateTarget, WaitOutcome, WindowOp, branch_slug, check,
+    conflict, default_chord, expand_secondary, invalid_json, link_valid, overlaps,
+    refused_env_name, valid_branch, valid_theme_choice, valid_theme_id, with_parent_clear,
+    with_self,
 };
 pub use preview::{PreviewCut, PreviewFile, PreviewImageFormat, PreviewKind, PreviewOp};
 pub use program::{
     ACP_COMMANDS, AGENT_MARKS, KNOWN_PROGRAMS, LISTED_WHEN_MISSING, PROGRAM_INSTALL_FOLDERS,
     Program, ProgramList, ProgramSource, ProviderCatalog, SAVED_ICON_MAX_BYTES, SAVED_NAME_MAX,
-    SavedProgram, SplitProgramError, acp_command, agent_mark, program_label, saved_name,
-    split_program,
+    SavedNameError, SavedProgram, SplitProgramError, acp_command, agent_mark, program_label,
+    saved_name, split_program,
 };
 pub use queue::QueuedMessage;
 pub use record::{

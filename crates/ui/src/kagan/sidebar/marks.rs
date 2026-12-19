@@ -1,16 +1,16 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Component;
 
-use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::menu::{PopupMenu, PopupMenuItem, ShowContextMenu};
-use gpui_kit::component::{Icon, IconName, Sizable as _, h_flex};
-use gpui_kit::prelude::FluentBuilder as _;
-use gpui_kit::{
+use gpui::prelude::FluentBuilder as _;
+use gpui::{
     AnyElement, App, Context, ElementId, Entity, InteractiveElement as _, IntoElement,
     ParentElement as _, Role, SharedString, StatefulInteractiveElement as _, Styled as _,
     WeakEntity, div, px,
 };
 use kg_domain::{AutomationOp, Op, Project, ProjectId, ProjectKind, SettingsOp};
+use kg_kit::component::ActiveTheme as _;
+use kg_kit::component::menu::{PopupMenu, PopupMenuItem, ShowContextMenu};
+use kg_kit::component::{Icon, IconName, Sizable as _, h_flex};
 
 use super::rows::icon_command;
 use crate::design::{Glyph as SealGlyph, Seal};
@@ -41,9 +41,7 @@ pub(super) fn enter_event(kind: &Kind) -> Event {
     }
 }
 
-pub(super) fn row_actions<
-    E: gpui_kit::StatefulInteractiveElement + gpui_kit::prelude::FluentBuilder,
->(
+pub(super) fn row_actions<E: gpui::StatefulInteractiveElement + gpui::prelude::FluentBuilder>(
     face: E,
     kind: &Kind,
     cx: &mut Context<Sidebar>,
@@ -323,7 +321,7 @@ pub(super) fn row_marks(
     match kind {
         Kind::Thread {
             id,
-            tone,
+            indicator,
             pinned,
             muted,
             agent,
@@ -332,10 +330,10 @@ pub(super) fn row_marks(
             custom_icon,
             ..
         } => (
-            Some(tone.word().into()),
+            Some(indicator.label().into()),
             Some(seal(
                 &id.0,
-                *tone,
+                crate::kagan::attention::tone(*indicator),
                 *agent,
                 *link,
                 provider,
@@ -348,7 +346,7 @@ pub(super) fn row_marks(
                     .children(pinned.then(|| {
                         state_mark(
                             format!("thread-pinned-{id}"),
-                            gpui_kit::assets::IconName::Pin,
+                            kg_kit::icons::IconName::Pin,
                             "Pinned",
                             cx,
                         )
@@ -356,7 +354,7 @@ pub(super) fn row_marks(
                     .children(muted.then(|| {
                         state_mark(
                             format!("thread-muted-{id}"),
-                            gpui_kit::assets::IconName::BellMinus,
+                            kg_kit::icons::IconName::BellMinus,
                             "Notifications muted",
                             cx,
                         )

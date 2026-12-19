@@ -68,6 +68,98 @@ fn killing_a_tree_ends_a_background_job_of_its_leader() -> std::io::Result<()> {
 
 #[cfg(unix)]
 #[test]
+fn killing_a_tree_ends_a_grandchild_that_called_setsid() -> std::io::Result<()> {
+    let path = TempPath::new("tree-setsid");
+    let script = "my $child = fork();\n\
+         if ($child == 0) {\n\
+             POSIX::setsid() > 0 or die $!;\n\
+             open my $file, q(>), $ARGV[0] or die $!;\n\
+             print $file $$;\n\
+             close $file;\n\
+             sleep 300;\n\
+         }\n\
+         sleep 300;\n";
+    let (mut leader, pid, _reap) = spawn_setsid_perl(script, &path.0)?;
+    kill_tree(leader.id());
+    wait_gone(pid, "setsid grandchild")?;
+    leader.wait()?;
+    Ok(())
+}
+
+#[cfg(unix)]
+fn spawn_setsid_perl(
+    script: &str,
+    argument: &Path,
+) -> std::io::Result<(std::process::Child, u32, Reap)> {
+    use std::os::unix::process::CommandExt as _;
+    let mut command = std::process::Command::new("perl");
+    command.args(["-MPOSIX=setsid", "-e", script]);
+    command.arg(argument);
+    // SAFETY: setsid touches no memory of ours; it makes perl the leader of its own session.
+    unsafe {
+        command.pre_exec(|| {
+            rustix::process::setsid()
+                .map(drop)
+                .map_err(std::io::Error::from)
+        });
+    }
+    let leader = command.spawn()?;
+    let pid = read_pid(argument)?;
+    let reap = Reap(pid);
+    if !alive(pid) {
+        return Err(std::io::Error::other("setsid descendant was not alive"));
+    }
+    Ok((leader, pid, reap))
+}
+
+#[cfg(unix)]
+fn wait_gone(pid: u32, label: &str) -> std::io::Result<()> {
+    let deadline = Instant::now() + Duration::from_secs(2);
+    while alive(pid) {
+        if Instant::now() >= deadline {
+            return Err(std::io::Error::other(format!(
+                "{label} {pid} survived kill_tree"
+            )));
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
+fn killing_a_tree_ends_a_setsid_descendant_under_an_exited_session_child() -> std::io::Result<()> {
+    let path = TempPath::new("tree-exited-child-setsid");
+    let script = "pipe(my $read, $write) or die $!;\n\
+         my $b = fork();\n\
+         if ($b == 0) {\n\
+             my $c = fork();\n\
+             exit 0 if $c > 0;\n\
+             close $write;\n\
+             sysread($read, my $wake, 1);\n\
+             my $d = fork();\n\
+             if ($d == 0) {\n\
+                 POSIX::setsid() > 0 or die $!;\n\
+                 open my $file, q(>), $ARGV[0] or die $!;\n\
+                 print $file $$;\n\
+                 close $file;\n\
+                 sleep 300;\n\
+             }\n\
+             sleep 300;\n\
+         }\n\
+         waitpid($b, 0);\n\
+         close $read;\n\
+         syswrite($write, q(x));\n\
+         sleep 300;\n";
+    let (mut leader, pid, _reap) = spawn_setsid_perl(script, &path.0)?;
+    kill_tree(leader.id());
+    wait_gone(pid, "orphaned setsid descendant")?;
+    leader.wait()?;
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
 fn killing_the_leader_ends_the_process() -> std::io::Result<()> {
     let mut child = std::process::Command::new("sleep").arg("30").spawn()?;
     crate::kill_leader(child.id());
@@ -108,13 +200,7 @@ fn spawn_keeps_the_stdio_the_caller_set() -> std::io::Result<()> {
 
 #[test]
 fn killing_the_process_kills_a_background_grandchild() -> std::io::Result<()> {
-    let path = TempPath::new("grandchild");
-    let mut process = Process::spawn(
-        tree_command(&path.0),
-        Stdio::null(),
-        Stdio::null(),
-        Stdio::null(),
-    )?;
+    let (path, mut process) = spawn_tree("grandchild")?;
     let pid = read_pid(&path.0)?;
     let _reap = Reap(pid);
     if !alive(pid) {
@@ -171,6 +257,17 @@ fn echo_hello() -> std::process::Command {
     let mut command = std::process::Command::new("cmd");
     command.args(["/C", "echo hello"]);
     command
+}
+
+fn spawn_tree(name: &str) -> std::io::Result<(TempPath, Process)> {
+    let path = TempPath::new(name);
+    let process = Process::spawn(
+        tree_command(&path.0),
+        Stdio::null(),
+        Stdio::null(),
+        Stdio::null(),
+    )?;
+    Ok((path, process))
 }
 
 #[cfg(unix)]
@@ -299,13 +396,7 @@ impl Drop for Reap {
 
 #[test]
 fn dropping_the_process_kills_a_background_grandchild() -> std::io::Result<()> {
-    let path = TempPath::new("drop-grandchild");
-    let process = Process::spawn(
-        tree_command(&path.0),
-        Stdio::null(),
-        Stdio::null(),
-        Stdio::null(),
-    )?;
+    let (path, process) = spawn_tree("drop-grandchild")?;
     let pid = read_pid(&path.0)?;
     let _reap = Reap(pid);
     drop(process);

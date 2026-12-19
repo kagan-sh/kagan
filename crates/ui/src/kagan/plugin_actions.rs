@@ -1,7 +1,6 @@
 use std::path::Path;
 
-use gpui_kit::component::input::{InputEvent, InputState};
-use gpui_kit::{
+use gpui::{
     AppContext as _, Context, Entity, KeyBinding, PathPromptOptions, Subscription, Task, Window,
     actions,
 };
@@ -9,9 +8,11 @@ use kg_core::Workspace;
 use kg_domain::{
     Listing, Op, OpError, OpResult, OutdatedPlugin, PluginId, PluginOp, RailAction, is_git_source,
 };
+use kg_kit::component::input::{InputEvent, InputState};
 use kg_plugins::PluginHost;
 
 use super::Kagan;
+use crate::kagan::controls::picked_path;
 
 const LOG_LINES: usize = 8;
 const MANIFEST: &str = "kagan.json";
@@ -50,7 +51,7 @@ pub(crate) fn bindings() -> Vec<KeyBinding> {
 
 // Hiding and showing move a plugin's rail icons only. The plugin keeps running, and its surfaces
 // still open from menus, kg and the command palette.
-pub(crate) fn set_rail(plugin: PluginId, action: RailAction, cx: &mut gpui_kit::App) {
+pub(crate) fn set_rail(plugin: PluginId, action: RailAction, cx: &mut gpui::App) {
     crate::kagan::dispatch::logged(Op::Plugin(PluginOp::Rail { id: plugin, action }), cx);
 }
 
@@ -255,17 +256,13 @@ impl Kagan {
         let window = self.window;
         let source = self.plugins.source.clone();
         cx.spawn(async move |_, cx| {
-            let Ok(Ok(Some(paths))) = picked.await else {
-                return;
-            };
-            let Some(path) = paths.into_iter().next() else {
-                return;
-            };
-            _ = cx.update_window(window, |_, window, cx| {
-                source.update(cx, |state, cx| {
-                    state.set_value(path.to_string_lossy().into_owned(), window, cx);
+            if let Some(path) = picked_path(picked).await {
+                _ = cx.update_window(window, |_, window, cx| {
+                    source.update(cx, |state, cx| {
+                        state.set_value(path.to_string_lossy().into_owned(), window, cx);
+                    });
                 });
-            });
+            }
         })
         .detach();
     }

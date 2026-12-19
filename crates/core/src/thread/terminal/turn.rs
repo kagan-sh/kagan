@@ -2,7 +2,7 @@ use std::hash::{Hash, Hasher};
 use std::path::Path;
 use std::time::Instant;
 
-use gpui_kit::{App, AsyncApp, Entity, WeakEntity};
+use gpui::{App, AsyncApp, Entity, WeakEntity};
 use kg_domain::{EventKind, KNOWN_PROGRAMS, OpResult, ThreadId, TurnOp, TurnOutcome};
 use kg_terminal::Grid;
 
@@ -90,6 +90,8 @@ pub(crate) async fn hook(
         cx.notify();
         change
     });
+    this.update(cx, |workspace, _| workspace.watch.wake())
+        .map_err(closed)?;
     match change {
         Some(Change::Opened) => {
             Workspace::events(this, id, vec![EventKind::TurnStarted], cx).await?;
@@ -119,6 +121,7 @@ pub(crate) fn begin_run(workspace: &mut Workspace, id: &ThreadId, source: Source
         thread.turn = TurnState::new(source);
         thread.busy = false;
     });
+    workspace.watch.wake();
     // A fresh start is not the stop that ended the last one.
     workspace.run_mut(id).stopping = None;
 }
@@ -138,6 +141,7 @@ pub(crate) fn note_submit(workspace: &Workspace, id: &ThreadId, now: Instant, cx
     thread.update(cx, |thread, _| {
         thread.turn.apply(Signal::Submit { screen }, now);
     });
+    workspace.watch.wake();
 }
 
 fn known_agent(provider: &str) -> bool {
@@ -205,7 +209,8 @@ pub(crate) async fn done(
         thread.record.mark = kg_domain::ThreadMark::Done;
         cx.notify();
     });
-    this.update(cx, |_, cx| {
+    this.update(cx, |workspace, cx| {
+        workspace.touch();
         cx.emit(WorkspaceEvent::Finished(id));
         cx.emit(WorkspaceEvent::Changed);
     })

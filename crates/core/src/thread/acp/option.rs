@@ -1,14 +1,11 @@
-use agent_client_protocol::Agent;
-use agent_client_protocol::v1::ActiveSession;
-use agent_client_protocol::v1::schema::{
-    SessionConfigOption, SessionConfigOptionValue, SessionModeState, SetSessionConfigOptionRequest,
-    SetSessionModeRequest,
-};
-use gpui_kit::{AsyncApp, WeakEntity};
+use gpui::{AsyncApp, WeakEntity};
 use kg_domain::{EventKind, MODE_CATEGORY, NoticeSeverity, ThreadId, ThreadOption};
 
-use super::client::AcpEvent;
+use super::client::{AcpEvent, Active};
 use super::map;
+use super::wire::{
+    SessionConfigOption, SessionModeState, SetSessionConfigOptionRequest, SetSessionModeRequest,
+};
 use crate::Workspace;
 use crate::host::database::Result;
 
@@ -77,7 +74,7 @@ impl Options {
 // serves only the modes the agent advertised. kagan waits for the answer, so a refusal reaches the
 // person rather than leaving the chip wrong.
 pub(super) async fn choose(
-    session: &mut ActiveSession<'_, Agent>,
+    session: &mut Active<'_>,
     events: &async_channel::Sender<AcpEvent>,
     options: &mut Options,
     option: String,
@@ -90,23 +87,23 @@ pub(super) async fn choose(
         return;
     }
     let mode = known.is_mode() && !options.config.contains(&known.id);
-    let session_id = session.session_id().clone();
+    let session_id = session.session_id().to_owned();
     let sent = if mode {
         session
             .connection()
-            .send_request(SetSessionModeRequest::new(session_id, value.clone()))
-            .block_task()
+            .request_value(
+                "session/set_mode",
+                SetSessionModeRequest::new(session_id, value.clone()),
+            )
             .await
             .map(|_| ())
     } else {
         session
             .connection()
-            .send_request(SetSessionConfigOptionRequest::new(
-                session_id,
-                option.clone(),
-                SessionConfigOptionValue::value_id(value.clone()),
-            ))
-            .block_task()
+            .request_value(
+                "session/set_config_option",
+                SetSessionConfigOptionRequest::new(session_id, option.clone(), value.clone()),
+            )
             .await
             .map(|_| ())
     };

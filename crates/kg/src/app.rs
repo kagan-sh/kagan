@@ -7,7 +7,8 @@ use anyhow::{Context as _, Result};
 use async_channel::{Receiver, Sender};
 use futures::executor::block_on;
 use futures::future::{Either, select};
-use gpui_kit::QuitMode;
+use gpui::QuitMode;
+use kg_core::private_data_folder;
 use kg_domain::{Op, OpError, OpResult};
 
 use crate::socket;
@@ -15,16 +16,20 @@ use crate::socket;
 const LOCK_FILE: &str = "kagan.lock";
 const PID_FILE: &str = "kagan.pid";
 
-type Request = (Op, kg_core::Requester, Sender<Result<OpResult, OpError>>);
+type Request = (
+    Op,
+    Option<kg_core::Requester>,
+    Sender<Result<OpResult, OpError>>,
+);
 
 struct Opened;
-impl gpui_kit::Global for Opened {}
+impl gpui::Global for Opened {}
 
 // Offscreen windows need no display, so they run on the headless platform on every OS.
-fn desktop(presentation: kg_ui::Presentation) -> gpui_kit::Application {
+fn desktop(presentation: kg_ui::Presentation) -> gpui::Application {
     match presentation {
         kg_ui::Presentation::Offscreen => {
-            gpui_kit::Application::with_platform(gpui_kit::platform::current_platform(true))
+            gpui::Application::with_platform(gpui_fast_platform::current_platform(true))
         }
         kg_ui::Presentation::Window => windowed(),
     }
@@ -54,22 +59,22 @@ fn force_x11(display: Option<&OsStr>, gdk: Option<&OsStr>) -> bool {
 }
 
 #[cfg(target_os = "linux")]
-fn windowed() -> gpui_kit::Application {
+fn windowed() -> gpui::Application {
     let force = force_x11(
         std::env::var_os("DISPLAY").as_deref(),
         std::env::var_os("GDK_BACKEND").as_deref(),
     );
     let modes = if force {
-        gpui_kit::WindowingModes::X11 | gpui_kit::WindowingModes::HEADLESS
+        gpui::WindowingModes::X11 | gpui::WindowingModes::HEADLESS
     } else {
-        gpui_kit::WindowingModes::all()
+        gpui::WindowingModes::all()
     };
-    gpui_kit::platform::linux(modes)
+    gpui_fast_platform::linux(modes)
 }
 
 #[cfg(not(target_os = "linux"))]
-fn windowed() -> gpui_kit::Application {
-    gpui_kit::application()
+fn windowed() -> gpui::Application {
+    gpui_fast_platform::application()
 }
 
 /// The data folder: `KG_DATA_DIR`, else `HOME/.kagan`, else `USERPROFILE/.kagan`.
@@ -135,41 +140,6 @@ fn open_lock(data_dir: &Path) -> Result<File> {
         .with_context(|| format!("cannot open {}", path.display()))
 }
 
-// The folder holds every thread's log, screen text and attachments, so no other local user may
-// read it. An existing folder is tightened as well: earlier versions made it with the umask.
-#[cfg(unix)]
-fn private_data_folder(data_dir: &Path) -> Result<()> {
-    use std::os::unix::fs::{DirBuilderExt as _, MetadataExt as _, PermissionsExt as _};
-
-    std::fs::DirBuilder::new()
-        .recursive(true)
-        .mode(0o700)
-        .create(data_dir)
-        .with_context(|| format!("cannot create {}", data_dir.display()))?;
-    let meta = std::fs::symlink_metadata(data_dir)
-        .with_context(|| format!("cannot read {}", data_dir.display()))?;
-    if meta.file_type().is_symlink() {
-        anyhow::bail!(
-            "the data folder {} is a link, not a folder",
-            data_dir.display()
-        );
-    }
-    if !meta.is_dir() || meta.uid() != socket::effective_uid() {
-        anyhow::bail!(
-            "the data folder {} belongs to another user",
-            data_dir.display()
-        );
-    }
-    std::fs::set_permissions(data_dir, std::fs::Permissions::from_mode(0o700))
-        .with_context(|| format!("cannot secure {}", data_dir.display()))
-}
-
-#[cfg(not(unix))]
-fn private_data_folder(data_dir: &Path) -> Result<()> {
-    std::fs::create_dir_all(data_dir)
-        .with_context(|| format!("cannot create {}", data_dir.display()))
-}
-
 fn holder_text(data_dir: &Path) -> String {
     std::fs::read_to_string(data_dir.join(PID_FILE))
         .ok()
@@ -178,7 +148,7 @@ fn holder_text(data_dir: &Path) -> String {
         .map_or_else(|| "another kagan app".into(), |pid| format!("pid {pid}"))
 }
 
-pub(crate) fn run(presentation: kg_ui::Presentation) -> Result<()> {
+pub(crate) fn run(presentation: kg_ui::Presentation, safe_mode: bool) -> Result<()> {
     let data_dir = data_dir_from_env()?;
     let _data_folder = lock_data_dir(&data_dir)?;
     let location = socket::location()?;
@@ -189,18 +159,26 @@ pub(crate) fn run(presentation: kg_ui::Presentation) -> Result<()> {
         );
     };
     let (requests, incoming) = async_channel::unbounded::<Request>();
+    #[cfg(unix)]
+    {
+        let requests = requests.clone();
+        crate::signal::install(move || {
+            let (reply, _) = async_channel::bounded(1);
+            let _ = requests.send_blocking((Op::Window(kg_domain::WindowOp::Quit), None, reply));
+        })
+        .context("cannot install signal handler")?;
+    }
     socket::serve(listener, move |op, gone, waiting| {
         let (reply, replied) = async_channel::bounded(1);
         let (questions, asked) = async_channel::unbounded();
         let requester = kg_core::Requester::new(gone.clone()).waiting_on(questions);
         requests
-            .send_blocking((op, requester, reply))
+            .send_blocking((op, Some(requester), reply))
             .map_err(|_| OpError::Failed("kagan is quitting".into()))?;
         wait_for_reply(&asked, &replied, waiting)
     });
     let cli = std::env::current_exe()?;
     kg_process::warm_user_path();
-    let components = component_catalog()?;
     let app = desktop(presentation)
         .with_assets(kg_ui::Assets)
         .with_quit_mode(QuitMode::Explicit);
@@ -221,58 +199,80 @@ pub(crate) fn run(presentation: kg_ui::Presentation) -> Result<()> {
         kg_ui::set_presentation(cx, presentation);
         #[cfg(target_os = "macos")]
         crate::icon::install();
-        let open = kg_core::Workspace::open(data_dir, cli, Some(location), cx);
         cx.spawn(async move |cx| {
-            if let Err(error) = open.await {
-                eprintln!("kg: {error}");
-                cx.update(|cx| {
-                    let shown = kg_ui::show_start_failure(error.to_string(), cx);
-                    cx.spawn(async move |cx| {
-                        if let Err(shown) = shown.await {
-                            eprintln!("kg: {shown}");
-                            cx.update(|cx| cx.quit());
-                        }
-                    })
-                    .detach();
-                });
-                while let Ok((_, _, reply)) = incoming.recv().await {
-                    // The client may have hung up already.
-                    let _ = reply.send(Err(error.clone())).await;
-                }
-                return;
-            }
-            let (_open_window, plugins) = cx.update(|cx| {
-                cx.set_global(Opened);
-                gpui_kit::init(cx);
-                kg_ui::init(cx);
-                let open_window = cx.subscribe(&kg_core::Workspace::global(cx), |_, event, cx| {
-                    if matches!(event, kg_core::WorkspaceEvent::Open) {
-                        let task = kg_ui::open_window(cx);
-                        cx.spawn(async move |_| {
-                            if let Err(error) = task.await {
-                                eprintln!("kg: {error}");
-                            }
-                        })
-                        .detach();
-                    }
-                });
-                let plugins = kg_plugins::init(cx, components);
-                kg_ui::plugins_ready(cx);
-                (open_window, plugins)
-            });
-            if let Err(error) = plugins.await {
-                eprintln!("kg: plugins: {error}");
-            }
-            while let Ok((op, requester, reply)) = incoming.recv().await {
-                let task =
-                    cx.update(|cx| kg_core::Workspace::dispatch_for(op, Some(requester), cx));
-                cx.spawn(async move |_| reply.send(task.await).await)
-                    .detach();
-            }
+            run_session(data_dir, cli, location, incoming, safe_mode, cx).await;
         })
         .detach();
     });
     Ok(())
+}
+
+async fn run_session(
+    data_dir: PathBuf,
+    cli: PathBuf,
+    location: OsString,
+    incoming: Receiver<Request>,
+    safe_mode: bool,
+    cx: &mut gpui::AsyncApp,
+) {
+    let open = cx.update(|cx| kg_core::Workspace::open(data_dir, cli, Some(location), cx));
+    if let Err(error) = open.await {
+        eprintln!("kg: {error}");
+        cx.update(|cx| {
+            let shown = kg_ui::show_start_failure(error.to_string(), cx);
+            cx.spawn(async move |cx| {
+                if let Err(shown) = shown.await {
+                    eprintln!("kg: {shown}");
+                    cx.update(|cx| cx.quit());
+                }
+            })
+            .detach();
+        });
+        while let Ok((op, _, reply)) = incoming.recv().await {
+            if matches!(op, Op::Window(kg_domain::WindowOp::Quit)) {
+                let _ = reply.send(Ok(OpResult::Done)).await;
+                cx.update(|cx| cx.quit());
+                return;
+            }
+            // The client may have hung up already.
+            let _ = reply.send(Err(error.clone())).await;
+        }
+        return;
+    }
+    let (_open_window, plugins) = cx.update(|cx| {
+        cx.set_global(Opened);
+        kg_kit::init(cx);
+        kg_ui::init(cx);
+        let open_window = cx.subscribe(&kg_core::Workspace::global(cx), |_, event, cx| {
+            if matches!(event, kg_core::WorkspaceEvent::Open) {
+                let task = kg_ui::open_window(cx);
+                cx.spawn(async move |_| {
+                    if let Err(error) = task.await {
+                        eprintln!("kg: {error}");
+                    }
+                })
+                .detach();
+            }
+        });
+        let plugins = if safe_mode {
+            kg_plugins::init_safe_mode(cx)
+        } else {
+            kg_plugins::init(cx)
+        };
+        kg_ui::plugins_ready(cx);
+        (open_window, plugins)
+    });
+    cx.spawn(async move |_| {
+        if let Err(error) = plugins.await {
+            eprintln!("kg: plugins: {error}");
+        }
+    })
+    .detach();
+    while let Ok((op, requester, reply)) = incoming.recv().await {
+        let task = cx.update(|cx| kg_core::Workspace::dispatch_for(op, requester, cx));
+        cx.spawn(async move |_| reply.send(task.await).await)
+            .detach();
+    }
 }
 
 // Passes each question the op puts to the person to `waiting`, until the op replies.
@@ -292,40 +292,6 @@ fn wait_for_reply(
         }
         replied.recv().await.unwrap_or_else(|_| Err(dropped()))
     })
-}
-
-fn component_catalog() -> Result<gpui_shell::FrozenComponentRegistry> {
-    let mut registry = gpui_shell::components::registry()
-        .context("cannot build the gpui-component catalog")?
-        .with_window_opener(open_plugin_window);
-    kg_ui::register_components(&mut registry).context("cannot register kagan components")?;
-    registry
-        .freeze()
-        .context("cannot freeze the component catalog")
-}
-
-// gpui-component overlays locate their host with `window.root::<Root>()` and panic
-// when the runtime roots the window at anything else.
-type PluginWindowBuild = Box<
-    dyn FnOnce(
-        &mut gpui_shell::gpui::Window,
-        &mut gpui_shell::gpui::App,
-    ) -> gpui_shell::gpui::AnyView,
->;
-
-fn open_plugin_window(
-    cx: &mut gpui_shell::gpui::App,
-    options: gpui_shell::gpui::WindowOptions,
-    build: PluginWindowBuild,
-) -> gpui_shell::gpui::Task<gpui_shell::anyhow::Result<gpui_shell::gpui::AnyWindowHandle>> {
-    use gpui_shell::gpui::AppContext as _;
-
-    let options = kg_ui::prepare_window(options, cx);
-    let opening = cx.open_window(options, |window, cx| {
-        let inner = build(window, cx);
-        cx.new(|cx| gpui_kit::component::Root::new(inner, window, cx))
-    });
-    cx.spawn(async move |_| Ok(opening.await?.into()))
 }
 
 #[cfg(test)]

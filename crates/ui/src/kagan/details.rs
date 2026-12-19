@@ -1,13 +1,13 @@
 use crate::theme::{SpaceStep, TypeScale as _, space};
-use gpui_kit::component::{ActiveTheme as _, IconName, h_flex, v_flex};
-use gpui_kit::{
+use gpui::{
     AnyElement, App, ClipboardItem, Context, InteractiveElement as _, IntoElement,
-    ParentElement as _, Role, SharedString, Styled as _, Task, div, px,
+    ParentElement as _, Render, Role, SharedString, Styled as _, Task, Window, div, px,
 };
 use kg_core::Workspace;
 use kg_domain::{
     EnvironmentProvider, GitDetails, Op, OpResult, ThreadDetails, ThreadId, ThreadOp, ThreadRepo,
 };
+use kg_kit::component::{ActiveTheme as _, IconName, h_flex, v_flex};
 
 use super::Kagan;
 use super::changes::line;
@@ -35,44 +35,63 @@ impl Default for Details {
     }
 }
 
-impl Kagan {
-    pub(super) fn load_details(&mut self, cx: &mut Context<Self>) {
-        let Some(thread) = self.shown_thread(cx) else {
-            self.details = Details::default();
+impl Details {
+    fn load(&mut self, thread: Option<ThreadId>, cx: &mut Context<Self>) {
+        let Some(thread) = thread else {
+            if self.thread.is_some() || self.read.is_some() {
+                *self = Self::default();
+                cx.notify();
+            }
             return;
         };
-        if self.details.thread.as_ref() != Some(&thread) {
-            self.details.thread = Some(thread.clone());
-            self.details.read = None;
+        if self.thread.as_ref() != Some(&thread) {
+            self.thread = Some(thread.clone());
+            self.read = None;
         }
-        if self.details.loading {
-            self.details.reload = true;
+        if self.loading {
+            self.reload = true;
             return;
         }
-        self.details.loading = true;
+        self.loading = true;
         let read = Workspace::dispatch(Op::Thread(ThreadOp::Details { id: thread.clone() }), cx);
-        self.details.load = cx.spawn(async move |this, cx| {
+        self.load = cx.spawn(async move |this, cx| {
             let read = read.await;
             _ = this.update(cx, |this, cx| {
-                this.details.loading = false;
-                if this.details.thread.as_ref() == Some(&thread) {
-                    this.details.read = Some(match read {
+                this.loading = false;
+                if this.thread.as_ref() == Some(&thread) {
+                    this.read = Some(match read {
                         Ok(OpResult::Details(details)) => Ok(details),
                         Ok(_) => Err("Could not read the details.".to_owned()),
                         Err(error) => Err(format!("Could not read the details: {error}")),
                     });
                 }
-                if std::mem::take(&mut this.details.reload) {
-                    this.load_details(cx);
+                if std::mem::take(&mut this.reload) {
+                    let thread = this.thread.clone();
+                    this.load(thread, cx);
                 }
                 cx.notify();
             });
         });
     }
 
-    pub(super) fn render_details(&self, cx: &mut Context<Self>) -> AnyElement {
+    #[cfg(all(test, unix))]
+    fn branch(&self) -> Option<String> {
+        let details = self.read.as_ref()?.as_ref().ok()?;
+        Some(
+            details
+                .git
+                .as_ref()?
+                .branch
+                .clone()
+                .unwrap_or_else(|| "Detached".to_owned()),
+        )
+    }
+}
+
+impl Render for Details {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let muted = cx.theme().muted_foreground;
-        match &self.details.read {
+        match &self.read {
             None => line("details-loading", "Reading…", muted, cx).into_any_element(),
             Some(Err(error)) => {
                 line("details-error", error.clone(), cx.theme().danger, cx).into_any_element()
@@ -114,6 +133,19 @@ impl Kagan {
                     .into_any_element()
             }
         }
+    }
+}
+
+impl Kagan {
+    #[cfg(all(test, unix))]
+    pub(crate) fn details_branch_for_test(&self, cx: &App) -> Option<String> {
+        self.details.read(cx).branch()
+    }
+
+    pub(super) fn load_details(&mut self, cx: &mut Context<Self>) {
+        let thread = self.shown_thread(cx);
+        self.details
+            .update(cx, |details, cx| details.load(thread, cx));
     }
 }
 
@@ -226,7 +258,7 @@ fn repo_rows(repos: &[ThreadRepo], cx: &App) -> AnyElement {
             .child(
                 div()
                     .type_body(cx)
-                    .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+                    .font_weight(gpui::FontWeight::SEMIBOLD)
                     .child(repo.name.clone()),
             )
             .child(

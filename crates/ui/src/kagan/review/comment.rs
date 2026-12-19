@@ -1,17 +1,17 @@
 use crate::theme::TypeScale as _;
 use std::collections::BTreeMap;
 
-use gpui_kit::assets::IconName;
-use gpui_kit::component::input::{InputEvent, Textarea, TextareaState};
-use gpui_kit::component::scroll::ScrollableElement as _;
-use gpui_kit::component::{ActiveTheme as _, Sizable as _, h_flex, v_flex};
-use gpui_kit::prelude::FluentBuilder as _;
-use gpui_kit::{
+use gpui::prelude::FluentBuilder as _;
+use gpui::{
     AnyElement, AppContext as _, Context, Focusable as _, InteractiveElement as _, IntoElement,
     ParentElement as _, StatefulInteractiveElement as _, Styled as _, Subscription, Window, div,
     px,
 };
 use kg_domain::{DiffNote, DiffScope, DiffSide, ThreadId, format_notes};
+use kg_kit::component::input::{InputEvent, Textarea, TextareaState};
+use kg_kit::component::scroll::ScrollableElement as _;
+use kg_kit::component::{ActiveTheme as _, Sizable as _, h_flex, v_flex};
+use kg_kit::icons::IconName;
 
 use super::Kagan;
 use crate::design::{IconButton, SpaceScale as _, SpaceStep, geometry::review, space};
@@ -29,12 +29,12 @@ struct Notes {
     pending: Vec<Draft>,
 }
 
-fn comment_row() -> gpui_kit::Rems {
-    gpui_kit::rems(review::COMMENT_ROW_REMS)
+fn comment_row() -> gpui::Rems {
+    gpui::rems(review::COMMENT_ROW_REMS)
 }
 
 struct Draft {
-    input: gpui_kit::Entity<TextareaState>,
+    input: gpui::Entity<TextareaState>,
     _watch: Subscription,
     note: DiffNote,
 }
@@ -185,7 +185,7 @@ impl Kagan {
             }
             Shown::Chat(view) => {
                 view.update(cx, |view, cx| view.paste_review(&text, window, cx));
-                Some(gpui_kit::Task::ready(true))
+                Some(gpui::Task::ready(true))
             }
             Shown::Nothing | Shown::Start(_) => None,
         };
@@ -281,7 +281,7 @@ impl Kagan {
                             .child(format!("{label}: {}", note.text)),
                     )
                     .child(super::super::controls::control(
-                        gpui_kit::ElementId::Name(format!("review-remove-{index}").into()),
+                        gpui::ElementId::Name(format!("review-remove-{index}").into()),
                         Facts::button("Remove comment"),
                         IconButton::new(
                             format!("button-review-remove-{index}"),
@@ -305,7 +305,7 @@ impl Kagan {
                 .max_h(comment_row() * 3.)
                 .ui_container()
                 .overflow_y_scrollbar()
-                .id(gpui_kit::ElementId::Name(
+                .id(gpui::ElementId::Name(
                     format!("review-comment-list-{side:?}-{number}").into(),
                 ))
                 .child(list),
@@ -325,7 +325,7 @@ impl Kagan {
             .gap(px(space(SpaceStep::Xs, cx)))
             .child(
                 div()
-                    .id(gpui_kit::ElementId::Name("review-draft-line".into()))
+                    .id(gpui::ElementId::Name("review-draft-line".into()))
                     .ui_observe_as(Facts::label("Comment line", line.clone()))
                     .type_caption(cx)
                     .text_color(cx.theme().muted_foreground)
@@ -335,7 +335,7 @@ impl Kagan {
                 div()
                     .id("review-comment-input")
                     .ui_observe_as(Facts {
-                        role: gpui_kit::Role::TextInput,
+                        role: gpui::Role::TextInput,
                         value: Some(input.read(cx).value().to_string().into()),
                         focus: Some(input.focus_handle(cx)),
                         ..Facts::button("Comment")
@@ -345,7 +345,7 @@ impl Kagan {
                     .overflow_hidden()
                     .child(
                         Textarea::new(input)
-                            .text_size(gpui_kit::px(crate::theme::type_body(cx)))
+                            .text_size(gpui::px(crate::theme::type_body(cx)))
                             .small(),
                     ),
             )

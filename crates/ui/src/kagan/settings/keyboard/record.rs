@@ -1,4 +1,4 @@
-use gpui_kit::{Context, Keystroke, Subscription, Window};
+use gpui::{Context, Keystroke, Subscription, Window};
 use kg_core::Workspace;
 use kg_domain::{FIXED_KEYS, KeymapAction, KeymapOp, Op, OpError};
 

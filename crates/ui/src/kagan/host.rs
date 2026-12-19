@@ -6,7 +6,7 @@ use super::{
 
 use super::{surface, web_panel};
 use async_channel::Sender;
-use gpui_kit::{App, Context, Window};
+use gpui::{App, Context, Window};
 use kg_core::Workspace;
 use kg_domain::{PluginId, SurfaceOp};
 use kg_plugins::{Follows, HostUi, HostUiEvent, PluginHost, RunCommand};
@@ -43,15 +43,13 @@ impl Kagan {
             );
             this.sync_slots(window, cx);
             this.sync_replaced(window, cx);
-            this.reconcile_plugin_views(window, cx);
-            this.sync_overlays(window, cx);
+            super::settings::plugins::sync(&mut this.settings.drafts, window, cx);
             cx.notify();
         }));
         self.activity.installing(
             host.read(cx).installing().as_deref(),
             super::activity::now(),
         );
-        self.sync_overlays(window, cx);
         if let Some(ui) = HostUi::global(cx) {
             self.slots.host_events.push(cx.subscribe_in(
                 &ui,
@@ -95,6 +93,10 @@ impl Kagan {
             HostUiEvent::OpenThread { id, reply } => {
                 self.select(id.clone(), window, cx);
                 let _ = reply.try_send(Ok(())); // A caller that gave up reads no reply.
+            }
+            HostUiEvent::OpenNewThread { project, reply } => {
+                let opened = self.open_new_thread(project.clone(), window, cx);
+                let _ = reply.try_send(opened);
             }
             HostUiEvent::ChatDraft {
                 thread,
@@ -160,6 +162,14 @@ impl Kagan {
                 reply,
             } => {
                 let _ = reply.try_send(web_panel::deliver(plugin, panel, message, cx));
+            }
+            HostUiEvent::LoadPage {
+                plugin,
+                panel,
+                url,
+                reply,
+            } => {
+                let _ = reply.try_send(web_panel::load(plugin, panel, url.as_deref(), cx));
             }
         }
     }

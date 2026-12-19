@@ -1,11 +1,7 @@
 use crate::design::{Empty, PageClose, PageHeader, scroll_port};
 use crate::theme::{SpaceScale as _, SpaceStep, TypeScale as _, fixed, row_height, space};
-use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::input::{Escape, Input, InputEvent, InputState};
-use gpui_kit::component::tooltip::Tooltip;
-use gpui_kit::component::{IconName, StyledExt as _, h_flex, v_flex};
-use gpui_kit::prelude::FluentBuilder as _;
-use gpui_kit::{
+use gpui::prelude::FluentBuilder as _;
+use gpui::{
     AnyElement, App, AppContext as _, Context, ElementId, Entity, FocusHandle, Focusable as _,
     InteractiveElement as _, IntoElement, KeyBinding, ParentElement as _, Role, ScrollHandle,
     SharedString, StatefulInteractiveElement as _, Styled as _, Subscription, Task, Window,
@@ -16,6 +12,10 @@ use kg_domain::{
     EnvironmentId, EnvironmentOp, EnvironmentProvider, Op, OpResult, Thread, ThreadId, ThreadOp,
     Visibility, newest_first,
 };
+use kg_kit::component::ActiveTheme as _;
+use kg_kit::component::input::{Escape, Input, InputEvent, InputState};
+use kg_kit::component::tooltip::Tooltip;
+use kg_kit::component::{IconName, StyledExt as _, h_flex, v_flex};
 
 use super::Kagan;
 use super::sidebar::{parent_suffixes, project_name};
@@ -344,7 +344,7 @@ pub(super) fn list(
                     .ui_observe_as(Facts::input("Search archived threads", &query_entity, cx))
                     .child(
                         Input::new(&query_entity)
-                            .text_size(gpui_kit::px(crate::theme::type_body(cx)))
+                            .text_size(gpui::px(crate::theme::type_body(cx)))
                             .prefix(IconName::Search),
                     ),
             )
@@ -412,14 +412,14 @@ fn archived_body(
         return archived_empty(
             "No archived threads.",
             "Archive a thread from its menu; Restore brings it back.",
-            gpui_kit::assets::IconName::Archive,
+            kg_kit::icons::IconName::Archive,
         );
     }
     if matched.is_empty() {
         return archived_empty(
             "No archived threads match.",
             "Clear the search to see them all.",
-            gpui_kit::assets::IconName::Search,
+            kg_kit::icons::IconName::Search,
         );
     }
     let shown = kagan.shown_thread(cx);
@@ -499,7 +499,7 @@ fn archived_body(
 fn archived_empty(
     title: &'static str,
     body: &'static str,
-    icon: gpui_kit::assets::IconName,
+    icon: kg_kit::icons::IconName,
 ) -> (AnyElement, Vec<FocusHandle>) {
     (
         Empty::new("archived-empty", title, body, icon)

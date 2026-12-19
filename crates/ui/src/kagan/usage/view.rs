@@ -1,9 +1,9 @@
-use gpui_kit::component::{ActiveTheme as _, StyledExt as _, h_flex, v_flex};
-use gpui_kit::{
+use gpui::{
     AnyElement, App, ElementId, Entity, FocusHandle, Hsla, InteractiveElement as _, IntoElement,
     ParentElement as _, Styled as _, Window, div, px,
 };
 use kg_domain::{UsageAccount, UsageOp, UsageProvider, UsageStatus, UsageWindow};
+use kg_kit::component::{ActiveTheme as _, StyledExt as _, h_flex, v_flex};
 
 use super::Usage;
 use super::limit::{elapsed, limit_row};
@@ -206,7 +206,7 @@ fn header(
             },
             IconButton::new(
                 format!("{id}-button"),
-                gpui_kit::assets::IconName::RotateCw,
+                kg_kit::icons::IconName::RotateCw,
                 label,
             )
             .tooltip(label)
@@ -322,9 +322,9 @@ fn windows(
     provider: UsageProvider,
     windows: &[UsageWindow],
     now: i64,
-    body: gpui_kit::Div,
+    body: gpui::Div,
     cx: &mut App,
-) -> gpui_kit::Div {
+) -> gpui::Div {
     windows
         .iter()
         .enumerate()

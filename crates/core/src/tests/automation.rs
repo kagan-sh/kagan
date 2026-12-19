@@ -1,9 +1,9 @@
 use std::time::Duration;
 
-use gpui_kit::{Task, TestAppContext};
+use gpui::{Task, TestAppContext};
 use kg_domain::*;
 
-use super::{Fixture, events, op, program};
+use super::{Fixture, approve_pending, events, expect_thread, op, program, thread_list};
 use crate::{Requester, Workspace};
 
 fn add(project: &ProjectId, minutes: Option<u16>, in_minutes: Option<u16>) -> Op {
@@ -63,10 +63,8 @@ fn delete(id: &AutomationId, cx: &mut TestAppContext) -> Task<Result<OpResult, O
     })
 }
 
-#[gpui_kit::test]
-async fn socket_automation_add_with_a_risky_mode_asks_the_person(cx: &mut TestAppContext) {
-    let fixture = Fixture::new(cx).await;
-    let adding = Op::Automation(AutomationOp::Add {
+fn nightly_add(fixture: &Fixture) -> Op {
+    Op::Automation(AutomationOp::Add {
         name: "Nightly".into(),
         body: "ping".into(),
         project_id: fixture.project.clone(),
@@ -82,7 +80,13 @@ async fn socket_automation_add_with_a_risky_mode_asks_the_person(cx: &mut TestAp
             id: "mode".into(),
             value: "yolo".into(),
         }],
-    });
+    })
+}
+
+#[gpui::test]
+async fn socket_automation_add_with_a_risky_mode_asks_the_person(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let adding = nightly_add(&fixture);
     let (_present, gone) = async_channel::bounded::<()>(1);
     let adding = cx.update(|cx| Workspace::dispatch_for(adding, Some(Requester::new(gone)), cx));
     cx.run_until_parked();
@@ -97,14 +101,14 @@ async fn socket_automation_add_with_a_risky_mode_asks_the_person(cx: &mut TestAp
         panic!("a risky automation needs a person")
     };
     assert!(question.contains("yolo"), "{question}");
-    approve(cx).await;
+    approve_pending(cx).await;
     let OpResult::Automation(saved) = adding.await.unwrap() else {
         panic!("automation")
     };
     assert_eq!(saved.name, "Nightly");
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn socket_automation_update_with_a_risky_mode_asks_the_person(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let OpResult::Automation(saved) = op(add(&fixture.project, None, Some(60)), cx).await.unwrap()
@@ -135,35 +139,19 @@ async fn socket_automation_update_with_a_risky_mode_asks_the_person(cx: &mut Tes
         cx.read(|cx| Workspace::global(cx).read(cx).approvals().next().is_some()),
         "a risky automation update needs a person"
     );
-    approve(cx).await;
+    approve_pending(cx).await;
     let OpResult::Automation(saved) = update.await.unwrap() else {
         panic!("automation")
     };
     assert!(saved.options.iter().any(|choice| choice.value == "yolo"));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn socket_automation_text_change_on_a_risky_automation_asks_the_person(
     cx: &mut TestAppContext,
 ) {
     let fixture = Fixture::new(cx).await;
-    let adding = Op::Automation(AutomationOp::Add {
-        name: "Nightly".into(),
-        body: "ping".into(),
-        project_id: fixture.project.clone(),
-        program: "claude".into(),
-        link: Link::Acp,
-        every: None,
-        daily: None,
-        weekdays: None,
-        cron: None,
-        in_minutes: Some(60),
-        environment: EnvironmentSpec::ProjectDefault,
-        options: vec![OptionChoice {
-            id: "mode".into(),
-            value: "yolo".into(),
-        }],
-    });
+    let adding = nightly_add(&fixture);
     let OpResult::Automation(saved) = op(adding, cx).await.unwrap() else {
         panic!("automation")
     };
@@ -188,42 +176,15 @@ async fn socket_automation_text_change_on_a_risky_automation_asks_the_person(
         cx.read(|cx| Workspace::global(cx).read(cx).approvals().next().is_some()),
         "a text change on a risky automation needs a person"
     );
-    approve(cx).await;
+    approve_pending(cx).await;
     let OpResult::Automation(saved) = update.await.unwrap() else {
         panic!("automation")
     };
     assert_eq!(saved.body, "evil");
 }
 
-async fn approve(cx: &mut TestAppContext) {
-    let approval = cx.read(|cx| {
-        Workspace::global(cx)
-            .read(cx)
-            .approvals()
-            .next()
-            .unwrap()
-            .id
-            .clone()
-    });
-    cx.update(|cx| Workspace::answer_standalone(approval, "approve".into(), cx))
-        .await
-        .unwrap();
-}
-
 async fn thread_count(cx: &mut TestAppContext) -> usize {
-    let OpResult::Threads(threads) = op(
-        Op::Thread(ThreadOp::List {
-            project_id: None,
-            archived: None,
-            limit: None,
-            before: None,
-        }),
-        cx,
-    )
-    .await
-    .unwrap() else {
-        panic!("threads")
-    };
+    let threads = thread_list(cx).await;
     threads.len()
 }
 
@@ -256,7 +217,7 @@ async fn drive_until_sent(cx: &mut TestAppContext) -> ThreadId {
     panic!("the automation never sent its text")
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn add_refuses_a_missing_time_and_a_missing_project(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let neither = op(add(&fixture.project, None, None), cx).await.unwrap_err();
@@ -278,7 +239,7 @@ async fn add_refuses_a_missing_time_and_a_missing_project(cx: &mut TestAppContex
     assert!(matches!(missing, OpError::NotFound(_)), "{missing}");
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_paused_automation_does_not_start_a_thread(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let OpResult::Automation(saved) = op(add(&fixture.project, Some(1), None), cx).await.unwrap()
@@ -307,7 +268,7 @@ async fn a_paused_automation_does_not_start_a_thread(cx: &mut TestAppContext) {
     assert_eq!(thread_ids(&automations(cx).await[0]), vec![started]);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_due_automation_starts_a_thread_and_sends_its_text(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     op(add(&fixture.project, Some(1), None), cx).await.unwrap();
@@ -325,7 +286,7 @@ async fn a_due_automation_starts_a_thread_and_sends_its_text(cx: &mut TestAppCon
     assert_eq!(thread_ids(&automations(cx).await[0]), vec![id]);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_running_thread_is_left_alone_when_the_automation_is_due_again(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     op(add(&fixture.project, Some(1), None), cx).await.unwrap();
@@ -339,7 +300,7 @@ async fn a_running_thread_is_left_alone_when_the_automation_is_due_again(cx: &mu
     assert_eq!(super::thread(&id, cx).await.status, ThreadStatus::Active);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn one_time_runs_once(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     op(add(&fixture.project, None, Some(1)), cx).await.unwrap();
@@ -352,7 +313,7 @@ async fn one_time_runs_once(cx: &mut TestAppContext) {
     assert_eq!(thread_count(cx).await, 1);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn deleting_an_automation_leaves_a_running_thread_and_starts_no_other(
     cx: &mut TestAppContext,
 ) {
@@ -365,7 +326,7 @@ async fn deleting_an_automation_leaves_a_running_thread_and_starts_no_other(
     let id = drive_until_sent(cx).await;
     let deleting = delete(&saved.id, cx);
     cx.run_until_parked();
-    approve(cx).await;
+    approve_pending(cx).await;
     deleting.await.unwrap();
     cx.executor().advance_clock(Duration::from_mins(5));
     cx.run_until_parked();
@@ -373,7 +334,7 @@ async fn deleting_an_automation_leaves_a_running_thread_and_starts_no_other(
     assert_eq!(super::thread(&id, cx).await.status, ThreadStatus::Active);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_one_time_automation_that_cannot_start_waits_before_it_retries(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     op(
@@ -414,7 +375,7 @@ async fn a_one_time_automation_that_cannot_start_waits_before_it_retries(cx: &mu
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_start_that_fails_before_its_thread_is_saved_is_not_a_run(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let raw = rusqlite::Connection::open(fixture.dir.path().join("kagan.sqlite3")).unwrap();
@@ -461,7 +422,7 @@ async fn a_start_that_fails_before_its_thread_is_saved_is_not_a_run(cx: &mut Tes
     assert_eq!(thread_ids(&automations(cx).await[0]), vec![id]);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_store_read_error_does_not_stop_the_automation_loop(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     op(add(&fixture.project, Some(1), None), cx).await.unwrap();
@@ -476,7 +437,7 @@ async fn a_store_read_error_does_not_stop_the_automation_loop(cx: &mut TestAppCo
     assert_eq!(thread_ids(&automations(cx).await[0]), vec![id]);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn deleting_an_automation_waits_for_the_person(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let OpResult::Automation(saved) = op(add(&fixture.project, Some(1), None), cx).await.unwrap()
@@ -490,7 +451,7 @@ async fn deleting_an_automation_waits_for_the_person(cx: &mut TestAppContext) {
         1,
         "nothing is deleted before the person approves"
     );
-    approve(cx).await;
+    approve_pending(cx).await;
     deleting.await.unwrap();
     assert!(automations(cx).await.is_empty());
 }
@@ -501,12 +462,11 @@ fn pause_heard(
     cx: &mut TestAppContext,
 ) -> Option<(String, String)> {
     for _ in 0..200 {
-        cx.executor().advance_clock(Duration::from_millis(50));
-        cx.run_until_parked();
         if let Ok(event) = paused.try_recv() {
             return Some(event);
         }
-        std::thread::sleep(Duration::from_millis(20));
+        cx.executor().advance_clock(Duration::from_millis(50));
+        cx.run_until_parked();
     }
     None
 }
@@ -516,9 +476,10 @@ async fn runs_with_status(
     automation: &AutomationId,
     status: ThreadStatus,
     count: usize,
+    changed: &async_channel::Receiver<()>,
     cx: &mut TestAppContext,
 ) -> bool {
-    for _ in 0..200 {
+    loop {
         cx.executor().advance_clock(Duration::from_millis(50));
         cx.run_until_parked();
         let row = automations(cx)
@@ -534,13 +495,16 @@ async fn runs_with_status(
         {
             return true;
         }
-        std::thread::sleep(Duration::from_millis(20));
+        let timeout = cx.executor().timer(Duration::from_secs(5));
+        let received = futures::future::select(Box::pin(changed.recv()), Box::pin(timeout)).await;
+        if !matches!(received, futures::future::Either::Left((Ok(()), _))) {
+            return false;
+        }
     }
-    false
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 async fn three_failed_runs_in_a_row_pause_the_automation(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let OpResult::Automation(automation) = op(
@@ -565,18 +529,26 @@ async fn three_failed_runs_in_a_row_pause_the_automation(cx: &mut TestAppContext
         panic!("automation")
     };
     let (told, paused) = async_channel::unbounded();
+    let (signals, changed) = async_channel::unbounded();
     let workspace = fixture.workspace.clone();
     let _subscription = cx.update(move |cx| {
-        cx.subscribe(&workspace, move |_, event: &crate::WorkspaceEvent, _| {
-            if let crate::WorkspaceEvent::AutomationPaused(name, reason) = event {
-                let _ = told.try_send((name.clone(), reason.clone()));
-            }
-        })
+        cx.subscribe(
+            &workspace,
+            move |_, event: &crate::WorkspaceEvent, _| match event {
+                crate::WorkspaceEvent::AutomationPaused(name, reason) => {
+                    let _ = told.try_send((name.clone(), reason.clone()));
+                }
+                crate::WorkspaceEvent::Changed => {
+                    let _ = signals.try_send(());
+                }
+                _ => {}
+            },
+        )
     });
     for run in 1..=3 {
         cx.executor().advance_clock(Duration::from_secs(60));
         assert!(
-            runs_with_status(&automation.id, ThreadStatus::Error, run, cx).await,
+            runs_with_status(&automation.id, ThreadStatus::Error, run, &changed, cx).await,
             "run {run} did not fail"
         );
     }
@@ -613,13 +585,13 @@ async fn three_failed_runs_in_a_row_pause_the_automation(cx: &mut TestAppContext
     assert!(!row.failing, "a resume starts a new streak");
     cx.executor().advance_clock(Duration::from_secs(60));
     assert!(
-        runs_with_status(&automation.id, ThreadStatus::Error, 4, cx).await,
+        runs_with_status(&automation.id, ThreadStatus::Error, 4, &changed, cx).await,
         "the first run after a resume starts"
     );
     assert!(!automations(cx).await.remove(0).failing);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_person_question_is_reported_to_the_requester_by_title(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let OpResult::Automation(saved) = op(add(&fixture.project, Some(1), None), cx).await.unwrap()
@@ -644,12 +616,12 @@ async fn a_person_question_is_reported_to_the_requester_by_title(cx: &mut TestAp
         asked.try_recv().unwrap(),
         "Delete the automation “Morning”?"
     );
-    approve(cx).await;
+    approve_pending(cx).await;
     deleting.await.unwrap();
     drop(gone_sender);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn confirmed_delete_without_requester_skips_the_question(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let OpResult::Automation(saved) = op(add(&fixture.project, Some(1), None), cx).await.unwrap()
@@ -668,7 +640,7 @@ async fn confirmed_delete_without_requester_skips_the_question(cx: &mut TestAppC
     assert!(automations(cx).await.is_empty());
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn confirmed_delete_with_requester_still_asks_the_person(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let OpResult::Automation(saved) = op(add(&fixture.project, Some(1), None), cx).await.unwrap()
@@ -693,7 +665,7 @@ async fn confirmed_delete_with_requester_still_asks_the_person(cx: &mut TestAppC
         asked.try_recv().unwrap(),
         "Delete the automation “Morning”?"
     );
-    approve(cx).await;
+    approve_pending(cx).await;
     deleting.await.unwrap();
     assert!(automations(cx).await.is_empty());
     drop(gone_sender);
@@ -713,12 +685,10 @@ fn a_failure_reason_is_one_short_line() {
 
 // A chosen environment is reused: the run lands in the same folder as a thread that already made
 // it, rather than in a new one of the automation's own.
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_run_starts_in_the_chosen_environment_and_records_its_thread(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
-    let OpResult::Thread(made) = op(fixture.run(program()), cx).await.unwrap() else {
-        panic!("thread")
-    };
+    let made = expect_thread(fixture.run(program()), cx).await;
     let environment = made.environment_id.clone().expect("a folder");
     let adding = Op::Automation(AutomationOp::Add {
         name: "Morning".into(),
@@ -747,7 +717,7 @@ async fn a_run_starts_in_the_chosen_environment_and_records_its_thread(cx: &mut 
     assert!(!row.runs[0].manual);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn run_now_starts_a_manual_run_and_leaves_the_next_run_where_it_was(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let OpResult::Automation(saved) = op(add(&fixture.project, Some(60), None), cx).await.unwrap()
@@ -788,7 +758,7 @@ async fn run_now_starts_a_manual_run_and_leaves_the_next_run_where_it_was(cx: &m
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_chat_automation_sets_the_agents_options_before_it_sends_its_text(
     cx: &mut TestAppContext,
 ) {
@@ -835,7 +805,7 @@ async fn a_chat_automation_sets_the_agents_options_before_it_sends_its_text(
     assert_eq!(super::thread(&id, cx).await.link, Link::Acp);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn opening_a_page_for_a_missing_project_is_refused(cx: &mut TestAppContext) {
     let _fixture = Fixture::new(cx).await;
     let result = op(
@@ -851,7 +821,7 @@ async fn opening_a_page_for_a_missing_project_is_refused(cx: &mut TestAppContext
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn manual_run_is_refused_at_max_concurrent_automations(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let mut ids = Vec::new();

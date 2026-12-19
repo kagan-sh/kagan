@@ -12,6 +12,11 @@ use crate::{Cli, Command, json_error};
 
 use super::socket::{drop_inherited_ids, set_env};
 
+#[path = "../../tests/common/mod.rs"]
+mod common;
+
+use common::assert_json_error;
+
 pub(super) fn parse(args: &[&str]) -> Op {
     drop_inherited_ids();
     match Cli::try_parse_from(std::iter::once("kg").chain(args.iter().copied()))
@@ -544,17 +549,11 @@ fn a_missing_id_names_the_variable_that_would_fill_it() {
                     panic!("{args:?} parsed without an id");
                 };
                 let value: Value = serde_json::from_str(&json_error(&error, &argv)).unwrap();
-                assert_eq!(value["error"]["kind"], "invalid");
-                assert!(
-                    value["error"]["message"]
-                        .as_str()
-                        .is_some_and(|text| !text.is_empty())
+                assert_json_error(
+                    &value,
+                    "invalid",
+                    &format!("set {variable}, or pass the id"),
                 );
-                assert_eq!(
-                    value["error"]["hint"],
-                    format!("set {variable}, or pass the id")
-                );
-                assert!(value.get("ok").is_none());
             }
             let argv = ["kg", "thread", "run"].map(String::from);
             let Err(error) = Cli::try_parse_from(argv.clone()) else {
@@ -1110,18 +1109,21 @@ fn cli_browser_verbs_parse_and_take_the_thread_from_the_environment() {
         Op::Browser(kg_domain::BrowserOp::Open {
             url: "example.com".into(),
             thread_id: id.clone(),
+            tab: None,
         })
     );
     assert_eq!(
         parse(&["browser", "status"]),
         Op::Browser(kg_domain::BrowserOp::Status {
-            thread_id: id.clone()
+            thread_id: id.clone(),
+            tab: None,
         })
     );
     assert_eq!(
         parse(&["browser", "snapshot"]),
         Op::Browser(kg_domain::BrowserOp::Snapshot {
-            thread_id: id.clone()
+            thread_id: id.clone(),
+            tab: None,
         })
     );
     assert_eq!(
@@ -1129,6 +1131,23 @@ fn cli_browser_verbs_parse_and_take_the_thread_from_the_environment() {
         Op::Browser(kg_domain::BrowserOp::Goto {
             url: "https://example.org".into(),
             thread_id: id.clone(),
+            tab: None,
+        })
+    );
+    assert_eq!(
+        parse(&["browser", "screenshot"]),
+        Op::Browser(kg_domain::BrowserOp::Screenshot {
+            path: None,
+            thread_id: id.clone(),
+            tab: None,
+        })
+    );
+    assert_eq!(
+        parse(&["browser", "screenshot", "--path", "shot.png"]),
+        Op::Browser(kg_domain::BrowserOp::Screenshot {
+            path: Some(PathBuf::from("shot.png")),
+            thread_id: id.clone(),
+            tab: None,
         })
     );
     for (verb, want) in [
@@ -1136,18 +1155,21 @@ fn cli_browser_verbs_parse_and_take_the_thread_from_the_environment() {
             "back",
             kg_domain::BrowserOp::Back {
                 thread_id: id.clone(),
+                tab: None,
             },
         ),
         (
             "forward",
             kg_domain::BrowserOp::Forward {
                 thread_id: id.clone(),
+                tab: None,
             },
         ),
         (
             "reload",
             kg_domain::BrowserOp::Reload {
                 thread_id: id.clone(),
+                tab: None,
             },
         ),
         (
@@ -1171,6 +1193,7 @@ fn cli_browser_acting_verbs_parse_and_take_the_thread_from_the_environment() {
         Op::Browser(kg_domain::BrowserOp::Click {
             ref_id: 2,
             thread_id: id.clone(),
+            tab: None,
         })
     );
     assert_eq!(
@@ -1180,6 +1203,7 @@ fn cli_browser_acting_verbs_parse_and_take_the_thread_from_the_environment() {
             text: Some("ada@example.com".into()),
             file: None,
             thread_id: id.clone(),
+            tab: None,
         })
     );
     assert_eq!(
@@ -1189,6 +1213,7 @@ fn cli_browser_acting_verbs_parse_and_take_the_thread_from_the_environment() {
             text: None,
             file: Some(PathBuf::from("-")),
             thread_id: id.clone(),
+            tab: None,
         })
     );
     assert_eq!(
@@ -1196,6 +1221,7 @@ fn cli_browser_acting_verbs_parse_and_take_the_thread_from_the_environment() {
         Op::Browser(kg_domain::BrowserOp::Type {
             text: "hello".into(),
             thread_id: id.clone(),
+            tab: None,
         })
     );
     assert_eq!(
@@ -1203,6 +1229,7 @@ fn cli_browser_acting_verbs_parse_and_take_the_thread_from_the_environment() {
         Op::Browser(kg_domain::BrowserOp::Press {
             key: "enter".into(),
             thread_id: id.clone(),
+            tab: None,
         })
     );
     assert_eq!(
@@ -1211,6 +1238,7 @@ fn cli_browser_acting_verbs_parse_and_take_the_thread_from_the_environment() {
             ref_id: 4,
             option: "Blue".into(),
             thread_id: id.clone(),
+            tab: None,
         })
     );
     assert_eq!(
@@ -1218,6 +1246,7 @@ fn cli_browser_acting_verbs_parse_and_take_the_thread_from_the_environment() {
         Op::Browser(kg_domain::BrowserOp::Scroll {
             dy: -200.0,
             thread_id: id.clone(),
+            tab: None,
         })
     );
 }
@@ -1414,16 +1443,19 @@ fn parent_takes_a_parent_id_or_clear_but_not_both() {
             parent_thread_id: None,
         })
     );
+    let matches = |words: &[&str]| {
+        let argv: Vec<String> = words.iter().copied().map(String::from).collect();
+        crate::command()
+            .try_get_matches_from(argv)
+            .unwrap_or_else(|error| {
+                panic!("{words:?}: {error}");
+            })
+    };
     for words in [
         ["kg", "thread", "parent", "thr_1", "thr_2", "--clear"].as_slice(),
         ["kg", "thread", "parent", "thr_1"].as_slice(),
     ] {
-        let argv: Vec<String> = words.iter().copied().map(String::from).collect();
-        let matches = crate::command()
-            .try_get_matches_from(argv)
-            .unwrap_or_else(|error| {
-                panic!("{words:?}: {error}");
-            });
+        let matches = matches(words);
         let Err(OpError::Invalid(message)) = crate::parent_target(&matches) else {
             panic!("{words:?} names a parent and --clear, or neither");
         };
@@ -1436,20 +1468,10 @@ fn parent_takes_a_parent_id_or_clear_but_not_both() {
         ["kg", "thread", "parent", "thr_1", "thr_2"].as_slice(),
         ["kg", "thread", "parent", "thr_1", "--clear"].as_slice(),
     ] {
-        let argv: Vec<String> = words.iter().copied().map(String::from).collect();
-        let matches = crate::command()
-            .try_get_matches_from(argv)
-            .unwrap_or_else(|error| {
-                panic!("{words:?}: {error}");
-            });
+        let matches = matches(words);
         assert_eq!(crate::parent_target(&matches), Ok(()), "{words:?}");
     }
-    let argv: Vec<String> = ["kg", "thread", "parent", "thr_1", "--clear"]
-        .iter()
-        .copied()
-        .map(String::from)
-        .collect();
-    let matches = crate::command().try_get_matches_from(argv).unwrap();
+    let matches = matches(&["kg", "thread", "parent", "thr_1", "--clear"]);
     let cli = Cli::from_arg_matches(&matches).unwrap();
     let Some(Command::Op(op)) = cli.command else {
         panic!("parent --clear is an op");
@@ -1471,5 +1493,76 @@ fn an_unknown_word_says_it_is_not_a_command() {
     assert_eq!(
         text,
         "kg nosuch needs a command after it, or is not a kg command. Run kg --help."
+    );
+}
+
+#[test]
+fn cli_browser_tabs_target_and_manage_tabs_beside_the_default_active_tab() {
+    let thread = std::ffi::OsStr::new("thr_browser");
+    let _env = set_env("KG_THREAD_ID", thread);
+    let id = ThreadId("thr_browser".into());
+    assert_eq!(
+        parse(&["browser", "tabs"]),
+        Op::Browser(kg_domain::BrowserOp::Tabs {
+            thread_id: id.clone(),
+        })
+    );
+    assert_eq!(
+        parse(&["browser", "tab-new"]),
+        Op::Browser(kg_domain::BrowserOp::TabNew {
+            url: None,
+            thread_id: id.clone(),
+        })
+    );
+    assert_eq!(
+        parse(&["browser", "tab-new", "--url", "example.com"]),
+        Op::Browser(kg_domain::BrowserOp::TabNew {
+            url: Some("example.com".into()),
+            thread_id: id.clone(),
+        })
+    );
+    assert_eq!(
+        parse(&["browser", "tab-select", "2"]),
+        Op::Browser(kg_domain::BrowserOp::TabSelect {
+            tab: 2,
+            thread_id: id.clone(),
+        })
+    );
+    assert_eq!(
+        parse(&["browser", "tab-close"]),
+        Op::Browser(kg_domain::BrowserOp::TabClose {
+            tab: None,
+            thread_id: id.clone(),
+        })
+    );
+    assert_eq!(
+        parse(&["browser", "tab-close", "--tab", "2"]),
+        Op::Browser(kg_domain::BrowserOp::TabClose {
+            tab: Some(2),
+            thread_id: id.clone(),
+        })
+    );
+    assert_eq!(
+        parse(&["browser", "goto", "https://example.org", "--tab", "2"]),
+        Op::Browser(kg_domain::BrowserOp::Goto {
+            url: "https://example.org".into(),
+            tab: Some(2),
+            thread_id: id.clone(),
+        })
+    );
+    assert_eq!(
+        parse(&["browser", "click", "2", "--tab", "3"]),
+        Op::Browser(kg_domain::BrowserOp::Click {
+            ref_id: 2,
+            tab: Some(3),
+            thread_id: id.clone(),
+        })
+    );
+    assert_eq!(
+        parse(&["browser", "snapshot", "--tab", "1"]),
+        Op::Browser(kg_domain::BrowserOp::Snapshot {
+            tab: Some(1),
+            thread_id: id.clone(),
+        })
     );
 }

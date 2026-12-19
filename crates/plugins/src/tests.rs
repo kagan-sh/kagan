@@ -1,33 +1,42 @@
 mod browser;
 mod call;
 mod chat;
+mod commands;
+mod contract;
 mod contributions;
 mod diagnostics;
+mod engine;
 mod files;
+mod fs;
 mod host;
 mod index;
 mod install;
 mod jobs;
 mod manifest;
+mod network;
+mod outdated;
 mod page;
 mod preview;
 mod programs;
 mod rail;
 mod runtime;
+mod safe_mode;
 mod schedule;
 mod script;
 mod secret;
 mod settings;
+mod sidecar;
 mod skills;
 mod status;
 #[cfg(target_os = "macos")]
 mod surface;
+mod watch;
 
 use std::path::Path;
 use std::process::Command;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
-use gpui_kit::TestAppContext;
+use gpui::TestAppContext;
 use kg_core::Workspace;
 use serde_json::{Value, json};
 use tempfile::TempDir;
@@ -46,15 +55,12 @@ const THREAD: &str = "thr_1";
 const ID: &str = "dev.test.echo";
 
 const MAIN: &str = r#"
-import { View } from "gpui-kit";
 import { next, reply, fail } from "kagan/jobs";
 import { pluginId, settings, context, onContextChanged } from "kagan/host";
 import { mkdir, readFile } from "fs/promises";
 import { join } from "path";
 
-export default class Plugin extends View {
-  init(_props, cx) {
-    cx.spawn(async () => {
+    (async () => {
       for (;;) {
         const job = await next();
         if (job.name === "echo" && job.input.text === "context") {
@@ -82,12 +88,8 @@ export default class Plugin extends View {
           reply(job.id, { text: job.threadId, isError: true });
         }
       }
-    });
-  }
-  render() {
-    return "echo";
-  }
-}
+    })();
+
 "#;
 
 fn sample_manifest() -> Value {
@@ -95,7 +97,7 @@ fn sample_manifest() -> Value {
         "id": ID,
         "name": "Echo",
         "version": "1.0.0",
-        "kagan": ">=0.1.0",
+        "kagan": ">=0.27.0",
         "entry": "main.js",
         "instructions": "Echo things back.",
         "powers": { "clipboard": { "write": true } },
@@ -143,25 +145,33 @@ fn plugin_dir() -> TempDir {
     dir
 }
 
-fn installed(root: &Path) -> Plugin {
+fn plugin_record(root: &Path, id: PluginId, approved: Value) -> Plugin {
     let root = dunce::canonicalize(root).unwrap();
     Plugin {
-        id: PluginId(ID.into()),
+        id,
         source: root.display().to_string(),
-        approved: serde_json::to_value(Grant::of(&read_manifest(&root).unwrap(), &root)).unwrap(),
+        approved,
         root,
         commit: None,
         enabled: true,
         skills: Vec::new(),
         error: None,
+        note: None,
+        state: None,
     }
+}
+
+fn installed(root: &Path) -> Plugin {
+    let root = dunce::canonicalize(root).unwrap();
+    let approved = serde_json::to_value(Grant::of(&read_manifest(&root).unwrap())).unwrap();
+    plugin_record(&root, PluginId(ID.into()), approved)
 }
 
 struct Opened {
     _data: TempDir,
 }
 
-impl gpui_kit::Global for Opened {}
+impl gpui::Global for Opened {}
 
 fn open(cx: &mut TestAppContext, plugins: &[Plugin]) {
     let data = tempfile::tempdir().unwrap();
@@ -170,6 +180,16 @@ fn open(cx: &mut TestAppContext, plugins: &[Plugin]) {
 }
 
 fn open_kept(cx: &mut TestAppContext, data: &Path, keep: TempDir, plugins: &[Plugin]) {
+    open_kept_mode(cx, data, keep, plugins, false);
+}
+
+fn open_kept_mode(
+    cx: &mut TestAppContext,
+    data: &Path,
+    keep: TempDir,
+    plugins: &[Plugin],
+    safe_mode: bool,
+) {
     let store = kg_store::Store::open(data.join("kagan.sqlite3")).unwrap();
     let project = Project {
         id: ProjectId("prj_test".into()),
@@ -182,34 +202,20 @@ fn open_kept(cx: &mut TestAppContext, data: &Path, keep: TempDir, plugins: &[Plu
     };
     store.put_project(&project).unwrap();
     store
-        .put_thread(&Thread {
-            link: kg_domain::Link::Terminal,
-            id: ThreadId(THREAD.into()),
-            project_id: project.id,
-            environment_id: None,
-            title: "Thread".into(),
-            title_locked: false,
-            provider: "claude-code".into(),
-            status: ThreadStatus::Idle,
-            visibility: Visibility::Visible,
-            parent_thread_id: None,
-            quiet: false,
-            notify: kg_domain::ThreadNotify::Default,
-            lifecycle_owner_thread_id: None,
-            section_id: None,
-            pinned: false,
-            last_read_at: None,
-            latest_attention_at: Timestamp(0),
-            mark: kg_domain::ThreadMark::None,
-            archived_at: None,
-            created_at: Timestamp(0),
-            updated_at: Timestamp(0),
-        })
+        .put_thread(&stored_thread(
+            THREAD,
+            "Thread",
+            kg_domain::Link::Terminal,
+            "claude-code",
+            Visibility::Visible,
+        ))
         .unwrap();
     for plugin in plugins {
         store.insert_plugin(plugin).unwrap();
     }
     drop(store);
+    // A terminal's reader and exit threads wake the workspace from outside the test thread.
+    cx.executor().allow_parking();
     let opened = cx.update(|cx| {
         Workspace::open(
             data.to_path_buf(),
@@ -220,8 +226,12 @@ fn open_kept(cx: &mut TestAppContext, data: &Path, keep: TempDir, plugins: &[Plu
     });
     cx.foreground_executor().block_test(opened).unwrap();
     let started = cx.update(|cx| {
-        gpui_kit::init(cx);
-        crate::init(cx, gpui_shell::components::components().unwrap())
+        kg_kit::init(cx);
+        if safe_mode {
+            crate::init_safe_mode(cx)
+        } else {
+            crate::init(cx)
+        }
     });
     cx.foreground_executor().block_test(started).unwrap();
     // Previews start a kagan from `kg`; a test has none, so a start fails at once instead.
@@ -242,6 +252,18 @@ fn run(cx: &mut TestAppContext, op: Op) -> Result<OpResult, OpError> {
 
 fn thread() -> ThreadId {
     ThreadId(THREAD.into())
+}
+
+fn set_safe_mode(cx: &mut TestAppContext, on: bool) {
+    run(
+        cx,
+        Op::Preference(kg_domain::PreferenceOp::Set {
+            key: kg_domain::prefs::PLUGIN_SAFE_MODE.into(),
+            value: json!(on),
+        }),
+    )
+    .unwrap();
+    cx.run_until_parked();
 }
 
 fn tool_names(cx: &mut TestAppContext) -> (Option<String>, Vec<String>) {
@@ -297,20 +319,13 @@ fn answer(cx: &mut TestAppContext, option: &str) -> kg_domain::PendingInteractio
 }
 
 fn answer_standalone(cx: &mut TestAppContext, option: &str) {
-    let approval = cx.read(|cx| {
-        Workspace::global(cx)
-            .read(cx)
-            .approvals()
-            .next()
-            .cloned()
-            .unwrap()
-    });
+    let approval = standalone_approval(cx);
     let answered =
         cx.update(|cx| Workspace::answer_standalone(approval.id.clone(), option.into(), cx));
     cx.foreground_executor().block_test(answered).unwrap();
 }
 
-fn plugin_op(cx: &mut TestAppContext, op: PluginOp) -> gpui_kit::Task<Result<OpResult, OpError>> {
+fn plugin_op(cx: &mut TestAppContext, op: PluginOp) -> gpui::Task<Result<OpResult, OpError>> {
     let task = cx.update(|cx| Workspace::dispatch(Op::Plugin(op), cx));
     cx.run_until_parked();
     task
@@ -329,6 +344,80 @@ fn records(cx: &mut TestAppContext) -> Vec<Plugin> {
     cx.foreground_executor().block_test(task).unwrap()
 }
 
+fn pending_tool(
+    cx: &mut TestAppContext,
+    name: &str,
+    input: Value,
+) -> gpui::Task<Result<OpResult, OpError>> {
+    cx.update(|cx| {
+        Workspace::dispatch(
+            Op::Thread(ThreadOp::CallTool {
+                id: thread(),
+                name: name.into(),
+                input,
+            }),
+            cx,
+        )
+    })
+}
+
+fn probe_call(cx: &mut TestAppContext, input: Value) -> Result<OpResult, OpError> {
+    answered(
+        cx,
+        Op::Thread(ThreadOp::CallTool {
+            id: thread(),
+            name: "probe".into(),
+            input,
+        }),
+    )
+}
+
+fn stored_thread(
+    id: &str,
+    title: &str,
+    link: kg_domain::Link,
+    provider: &str,
+    visibility: Visibility,
+) -> kg_domain::Thread {
+    Thread {
+        link,
+        id: ThreadId(id.into()),
+        project_id: ProjectId("prj_test".into()),
+        environment_id: None,
+        title: title.into(),
+        title_locked: false,
+        provider: provider.into(),
+        status: ThreadStatus::Idle,
+        visibility,
+        parent_thread_id: None,
+        quiet: false,
+        notify: kg_domain::ThreadNotify::Default,
+        lifecycle_owner_thread_id: None,
+        section_id: None,
+        pinned: false,
+        last_read_at: None,
+        latest_attention_at: Timestamp(0),
+        mark: kg_domain::ThreadMark::None,
+        archived_at: None,
+        created_at: Timestamp(0),
+        updated_at: Timestamp(0),
+    }
+}
+
+fn set_notes(
+    cx: &mut TestAppContext,
+    notes: &tempfile::TempDir,
+) -> gpui::Task<Result<OpResult, OpError>> {
+    plugin_op(
+        cx,
+        config_set(
+            "notes",
+            json!(notes.path().display().to_string()),
+            Some(thread()),
+        ),
+    )
+}
+
 fn stored_value(cx: &mut TestAppContext, key: &str) -> Option<Value> {
     let task = cx.read(|cx| {
         Workspace::global(cx)
@@ -336,6 +425,156 @@ fn stored_value(cx: &mut TestAppContext, key: &str) -> Option<Value> {
             .plugin_value(PluginId(ID.into()), key.into())
     });
     cx.foreground_executor().block_test(task).unwrap()
+}
+
+fn config_op(op: ConfigOp, thread_id: Option<ThreadId>) -> Op {
+    Op::Plugin(PluginOp::Config {
+        id: PluginId(ID.into()),
+        op,
+        thread_id,
+    })
+}
+
+fn config_set(key: &str, value: Value, thread_id: Option<ThreadId>) -> PluginOp {
+    PluginOp::Config {
+        id: PluginId(ID.into()),
+        op: ConfigOp::Set {
+            key: key.into(),
+            value: Some(value),
+        },
+        thread_id,
+    }
+}
+
+fn config_get(key: &str) -> Op {
+    config_op(ConfigOp::Get { key: key.into() }, None)
+}
+
+fn config_set_op(key: &str, value: Value, thread_id: Option<ThreadId>) -> Op {
+    Op::Plugin(config_set(key, value, thread_id))
+}
+
+fn plugin_disable(id: &str) -> PluginOp {
+    PluginOp::Disable {
+        id: PluginId(id.into()),
+    }
+}
+
+fn plugin_enable(id: &str) -> PluginOp {
+    PluginOp::Enable {
+        id: PluginId(id.into()),
+    }
+}
+
+fn plugin_reload(id: &str, thread_id: Option<ThreadId>) -> PluginOp {
+    PluginOp::Reload {
+        id: PluginId(id.into()),
+        thread_id,
+    }
+}
+
+fn plugin_remove(id: &str, thread_id: Option<ThreadId>) -> PluginOp {
+    PluginOp::Remove {
+        id: PluginId(id.into()),
+        thread_id,
+    }
+}
+
+fn plugin_update(target: kg_domain::UpdateTarget, thread_id: Option<ThreadId>) -> PluginOp {
+    PluginOp::Update { target, thread_id }
+}
+
+fn set_plugin_value(cx: &mut TestAppContext, id: &PluginId, key: &str, value: &Value) {
+    cx.update(|cx| {
+        let data = Workspace::global(cx).read(cx).data_dir().to_owned();
+        let store = kg_store::Store::open(data.join("kagan.sqlite3")).unwrap();
+        store.set_plugin_value(id, key, value).unwrap();
+    });
+}
+
+fn status_warnings(cx: &mut TestAppContext) -> Vec<String> {
+    let status = run(
+        cx,
+        Op::Status {
+            thread_id: None,
+            project_id: None,
+            environment_id: None,
+        },
+    )
+    .unwrap();
+    let OpResult::Status { warnings, .. } = status else {
+        panic!("status")
+    };
+    warnings
+}
+
+fn standalone_approval(cx: &mut TestAppContext) -> kg_core::Approval {
+    cx.read(|cx| {
+        Workspace::global(cx)
+            .read(cx)
+            .approvals()
+            .next()
+            .cloned()
+            .unwrap()
+    })
+}
+
+fn emit_events(cx: &mut TestAppContext, events: Vec<kg_domain::Event>) {
+    cx.update(|cx| {
+        Workspace::global(cx).update(cx, |_, cx| {
+            for event in events {
+                cx.emit(kg_core::WorkspaceEvent::Event {
+                    event: Box::new(event),
+                    project_id: ProjectId("prj_test".into()),
+                });
+            }
+        });
+    });
+}
+
+fn run_op(program: String, title: Option<String>) -> Op {
+    Op::Thread(ThreadOp::Run(Box::new(kg_domain::Run {
+        link: kg_domain::Link::Terminal,
+        project_id: ProjectId("prj_test".into()),
+        program,
+        title,
+        environment: kg_domain::EnvironmentSpec::ProjectDefault,
+        visibility: None,
+        parent_thread_id: None,
+        quiet: false,
+        lifecycle_owner_thread_id: None,
+        options: Vec::new(),
+        prompt: None,
+        prompt_file: None,
+        metadata: None,
+    })))
+}
+
+fn loaded_plugin<T>(
+    cx: &mut TestAppContext,
+    pick: impl FnOnce(&crate::host::Loaded) -> T,
+) -> Option<T> {
+    cx.read(|cx| {
+        cx.global::<PluginHostGlobal>()
+            .0
+            .read(cx)
+            .active
+            .get(&PluginId(ID.into()))
+            .and_then(|active| active.loaded.as_ref())
+            .map(pick)
+    })
+}
+
+fn status_error(cx: &mut TestAppContext, id: &str) -> Option<String> {
+    cx.read(|cx| {
+        cx.global::<PluginHostGlobal>()
+            .0
+            .read(cx)
+            .status()
+            .into_iter()
+            .find(|status| status.id == PluginId(id.into()))
+            .and_then(|status| status.error)
+    })
 }
 
 fn activation_of(cx: &mut TestAppContext) -> Option<u64> {
@@ -371,13 +610,8 @@ fn read_manifest(root: &Path) -> Result<crate::manifest::Manifest, OpError> {
     crate::manifest::read(root, spare_data())
 }
 
-// The catalog the plugin crate's own tests declare against: the gpui-kit components.
-fn catalog() -> gpui_shell::FrozenComponentRegistry {
-    gpui_shell::components::components().unwrap()
-}
-
 fn check_plugin(root: &Path) -> crate::Result<Vec<String>> {
-    crate::development::check(root, spare_data(), &catalog())
+    crate::development::check(root, spare_data())
 }
 
 fn unique(label: &str) -> String {
@@ -398,17 +632,8 @@ fn cli_plugin() -> TempDir {
     dir
 }
 
-fn hanging_calls(cx: &mut TestAppContext) -> [gpui_kit::Task<Result<OpResult, OpError>>; 2] {
-    let tool = cx.update(|cx| {
-        Workspace::dispatch(
-            Op::Thread(ThreadOp::CallTool {
-                id: thread(),
-                name: "hang".into(),
-                input: json!({}),
-            }),
-            cx,
-        )
-    });
+fn hanging_calls(cx: &mut TestAppContext) -> [gpui::Task<Result<OpResult, OpError>>; 2] {
+    let tool = pending_tool(cx, "hang", json!({}));
     let cli = cx.update(|cx| {
         Workspace::dispatch(
             Op::Plugin(PluginOp::Cli {
@@ -437,13 +662,10 @@ fn git(dir: &Path, args: &[&str]) -> String {
 }
 
 const FILES_MAIN: &str = r#"
-import { View } from "gpui-kit";
 import { next, reply } from "kagan/jobs";
 import { read, list } from "kagan/files";
 
-export default class Plugin extends View {
-  init(_props, cx) {
-    cx.spawn(async () => {
+    (async () => {
       for (;;) {
         const job = await next();
         if (job.name !== "slice") continue;
@@ -452,10 +674,8 @@ export default class Plugin extends View {
         if (job.input.list) list(job.input.path).then(done, failed);
         else read(job.input.path, { offset: job.input.offset, maxBytes: job.input.maxBytes }).then(done, failed);
       }
-    });
-  }
-  render() { return "files"; }
-}
+    })();
+
 "#;
 
 fn files_plugin(dir: &Path, folder: &str) {
@@ -470,28 +690,16 @@ fn files_plugin(dir: &Path, folder: &str) {
 }
 
 fn slice(cx: &mut TestAppContext, input: Value) -> OpResult {
-    let task = cx.update(|cx| {
-        Workspace::dispatch(
-            Op::Thread(ThreadOp::CallTool {
-                id: thread(),
-                name: "slice".into(),
-                input,
-            }),
-            cx,
-        )
-    });
-    let (sender, reply) = async_channel::bounded(1);
-    cx.foreground_executor()
-        .spawn(async move { sender.send(task.await).await })
-        .detach();
-    for _ in 0..2000 {
-        cx.run_until_parked();
-        if let Ok(result) = reply.try_recv() {
-            return result.unwrap();
-        }
-        std::thread::sleep(Duration::from_millis(5));
-    }
-    panic!("slice did not answer")
+    await_op(
+        cx,
+        "slice",
+        Op::Thread(ThreadOp::CallTool {
+            id: thread(),
+            name: "slice".into(),
+            input,
+        }),
+    )
+    .unwrap()
 }
 
 struct Sweep(std::path::PathBuf);
@@ -544,22 +752,12 @@ fn queue_folder(
     cx: &mut TestAppContext,
 ) -> (
     async_channel::Sender<()>,
-    gpui_kit::Task<Result<OpResult, OpError>>,
+    gpui::Task<Result<OpResult, OpError>>,
     tempfile::TempDir,
 ) {
     let notes = tempfile::tempdir().unwrap();
     let release = hold_at(cx, crate::host::Hold::Write);
-    let setting = plugin_op(
-        cx,
-        PluginOp::Config {
-            id: PluginId(ID.into()),
-            op: ConfigOp::Set {
-                key: "notes".into(),
-                value: Some(json!(notes.path().display().to_string())),
-            },
-            thread_id: Some(thread()),
-        },
-    );
+    let setting = set_notes(cx, &notes);
     answer(cx, "approve");
     cx.run_until_parked();
     (release, setting, notes)
@@ -588,17 +786,7 @@ fn assert_folder_landed(cx: &mut TestAppContext, path: &std::path::Path) {
 fn save_notes_now(cx: &mut TestAppContext) -> (tempfile::TempDir, std::path::PathBuf) {
     let notes = tempfile::tempdir().unwrap();
     let path = dunce::canonicalize(notes.path()).unwrap();
-    let setting = plugin_op(
-        cx,
-        PluginOp::Config {
-            id: PluginId(ID.into()),
-            op: ConfigOp::Set {
-                key: "notes".into(),
-                value: Some(json!(notes.path().display().to_string())),
-            },
-            thread_id: Some(thread()),
-        },
-    );
+    let setting = set_notes(cx, &notes);
     answer(cx, "approve");
     cx.foreground_executor().block_test(setting).unwrap();
     (notes, path)
@@ -629,7 +817,23 @@ fn real_call(cx: &mut TestAppContext, name: &str) -> Result<OpResult, OpError> {
 
 fn answered(cx: &mut TestAppContext, op: Op) -> Result<OpResult, OpError> {
     let receive = dispatched(cx, op);
-    settled(cx, &receive, Duration::ZERO)
+    settled(cx, &receive, Duration::from_millis(5))
+}
+
+fn await_op(cx: &mut TestAppContext, label: &str, op: Op) -> Result<OpResult, OpError> {
+    let task = cx.update(|cx| Workspace::dispatch(op, cx));
+    let (sender, reply) = async_channel::bounded(1);
+    cx.foreground_executor()
+        .spawn(async move { sender.send(task.await).await })
+        .detach();
+    for _ in 0..2000 {
+        cx.run_until_parked();
+        if let Ok(result) = reply.try_recv() {
+            return result;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    panic!("{label} did not answer")
 }
 
 fn dispatched(
@@ -637,6 +841,13 @@ fn dispatched(
     op: Op,
 ) -> async_channel::Receiver<Result<OpResult, OpError>> {
     let task = cx.update(|cx| Workspace::dispatch(op, cx));
+    answered_task(cx, task)
+}
+
+fn answered_task(
+    cx: &mut TestAppContext,
+    task: gpui::Task<Result<OpResult, OpError>>,
+) -> async_channel::Receiver<Result<OpResult, OpError>> {
     let (sender, receive) = async_channel::bounded(1);
     cx.foreground_executor()
         .spawn(async move {
@@ -664,13 +875,10 @@ fn settled(
 }
 
 const AREAS_PROBE: &str = r#"
-import { View } from "gpui-kit";
 import { next, reply, fail } from "kagan/jobs";
 import * as threads from "kagan/threads";
 import * as database from "kagan/database";
-export default class Plugin extends View {
-  init(_props, cx) {
-    cx.spawn(async () => {
+    (async () => {
       for (;;) {
         const job = await next();
         try {
@@ -697,19 +905,14 @@ export default class Plugin extends View {
           reply(job.id, { text: JSON.stringify(result) });
         } catch (error) { fail(job.id, String(error)); }
       }
-    });
-  }
-  render() { return "probe"; }
-}
+    })();
+
 "#;
 
 const RENAME_PROBE: &str = r#"
-import { View } from "gpui-kit";
 import { next, reply } from "kagan/jobs";
 import * as threads from "kagan/threads";
-export default class Plugin extends View {
-  init(_props, cx) {
-    cx.spawn(async () => {
+    (async () => {
       for (;;) {
         const job = await next();
         try {
@@ -719,20 +922,15 @@ export default class Plugin extends View {
           reply(job.id, { text: String(error) });
         }
       }
-    });
-  }
-  render() { return "probe"; }
-}
+    })();
+
 "#;
 
 const THREAD_OPS: &str = r#"
-import { View } from "gpui-kit";
 import { next, reply, fail } from "kagan/jobs";
 import * as threads from "kagan/threads";
 import { settings } from "kagan/host";
-export default class Plugin extends View {
-  init(_props, cx) {
-    cx.spawn(async () => {
+    (async () => {
       for (;;) {
         const job = await next();
         const id = job.threadId;
@@ -796,10 +994,8 @@ export default class Plugin extends View {
         }
         reply(job.id, { text: JSON.stringify(steps) });
       }
-    });
-  }
-  render() { return "threads"; }
-}
+    })();
+
 "#;
 
 fn call_and_approve(cx: &mut TestAppContext) -> Result<OpResult, OpError> {
@@ -855,6 +1051,58 @@ fn hides_agent(value: &Value) {
     assert!(!value.to_string().contains("claude-code"), "{value}");
 }
 
+struct Port {
+    listener: Option<std::net::TcpListener>,
+    number: u16,
+}
+
+impl Port {
+    fn free() -> Self {
+        let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).expect("free port");
+        let number = listener.local_addr().expect("address").port();
+        Self {
+            listener: Some(listener),
+            number,
+        }
+    }
+
+    fn number(&self) -> u16 {
+        self.number
+    }
+
+    fn release(&mut self) {
+        drop(self.listener.take());
+    }
+}
+
+fn free_port() -> Port {
+    Port::free()
+}
+
+fn listen(port: u16) -> std::net::TcpListener {
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        match std::net::TcpListener::bind(("127.0.0.1", port)) {
+            Ok(listener) => return listener,
+            Err(_) if Instant::now() < deadline => {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            Err(error) => panic!("cannot bind port {port}: {error}"),
+        }
+    }
+}
+
+#[test]
+fn a_free_port_is_bound_until_released() {
+    let mut port = free_port();
+    assert!(
+        std::net::TcpListener::bind(("127.0.0.1", port.number())).is_err(),
+        "the free port was not held"
+    );
+    port.release();
+    let _listening = listen(port.number());
+}
+
 fn sleep_command() -> Command {
     #[cfg(unix)]
     {
@@ -871,20 +1119,15 @@ fn sleep_command() -> Command {
 }
 
 const COMMAND_PROBE: &str = r#"
-import { View } from "gpui-kit";
 import { next, reply, fail } from "kagan/jobs";
-export default class Plugin extends View {
-  init(_props, cx) {
-    cx.spawn(async () => {
+    (async () => {
       for (;;) {
         const job = await next();
         if (job.kind === "command" && job.command === "ping") reply(job.id, null);
         else fail(job.id, "wrong command");
       }
-    });
-  }
-  render() { return "commands"; }
-}
+    })();
+
 "#;
 
 fn write_theme_files(themes: &Path) -> TempDir {
@@ -931,81 +1174,67 @@ fn write_theme_files(themes: &Path) -> TempDir {
 }
 
 const CLI_PROBE: &str = r#"
-import { View } from "gpui-kit";
 import { next, reply } from "kagan/jobs";
-export default class Plugin extends View {
-  init(_props, cx) {
-    cx.spawn(async () => {
+    (async () => {
       for (;;) {
         const job = await next();
         reply(job.id, { exitCode: 3, stdout: job.command + ":" + job.argv.join(","), stderr: job.cwd });
       }
-    });
-  }
-  render() { return "probe"; }
-}
+    })();
+
 "#;
 
-const FORWARD: &str = r#"
-import { View } from "gpui-kit";
-import { next, reply } from "kagan/jobs";
-import * as process from "kagan/process";
-import * as host from "kagan/host";
+fn forward_script(imports: &str, modules: &str) -> String {
+    format!(
+        r#"
+import {{ next, reply }} from "kagan/jobs";
+{imports}
 
-
-const modules = { process, host };
-export default class Plugin extends View {
-  init(_props, cx) {
-    cx.spawn(async () => {
-      for (;;) {
+const modules = {{ {modules} }};
+    (async () => {{
+      for (;;) {{
         const job = await next();
-        try {
-          const { module, call, args } = job.input;
+        try {{
+          const {{ module, call, args }} = job.input;
           const value = await modules[module][call](...args);
-          reply(job.id, { text: JSON.stringify(value ?? null) });
-        } catch (error) { reply(job.id, { text: String(error), isError: true }); }
-      }
-    });
-  }
-  render() { return "forward"; }
+          reply(job.id, {{ text: JSON.stringify(value ?? null) }});
+        }} catch (error) {{ reply(job.id, {{ text: String(error), isError: true }}); }}
+      }}
+    }})();
+
+"#
+    )
 }
-"#;
 
-const THREADS_FORWARD: &str = r#"
-import { View } from "gpui-kit";
-import { next, reply } from "kagan/jobs";
-import * as threads from "kagan/threads";
-
-
-const modules = { threads };
-export default class Plugin extends View {
-  init(_props, cx) {
-    cx.spawn(async () => {
-      for (;;) {
-        const job = await next();
-        try {
-          const { module, call, args } = job.input;
-          const value = await modules[module][call](...args);
-          reply(job.id, { text: JSON.stringify(value ?? null) });
-        } catch (error) { reply(job.id, { text: String(error), isError: true }); }
-      }
-    });
-  }
-  render() { return "forward"; }
-}
-"#;
-
-// A plugin that forwards one host call, so the call runs inside a real script scope.
-fn forwarding(cx: &mut TestAppContext, powers: Value) -> (TempDir, Grant) {
-    let plugin = probe_plugin(&["process"], FORWARD);
+fn forward_plugin(script: &str, powers: Value) -> TempDir {
+    let dir = tempfile::tempdir().unwrap();
     let mut value = sample_manifest();
     value["powers"] = powers;
-    value["powers"]["areas"] = json!(["process"]);
-    value["tools"].as_array_mut().unwrap().push(json!({ "name": "probe", "description": "Forward a host call", "input": "schemas/any.json", "scope": "all" }));
-    write_plugin(plugin.path(), &value);
-    std::fs::write(plugin.path().join("main.js"), FORWARD).unwrap();
+    value["tools"].as_array_mut().unwrap().push(json!({
+        "name": "probe",
+        "description": "Forward a host call",
+        "input": "schemas/any.json",
+        "scope": "all"
+    }));
+    write_plugin(dir.path(), &value);
+    std::fs::write(dir.path().join("main.js"), script).unwrap();
+    dir
+}
+
+// A plugin that forwards one host call, so the call runs inside a real script scope.
+fn forwarding(cx: &mut TestAppContext, mut powers: Value) -> (TempDir, Grant) {
+    powers["areas"] = json!(["process"]);
+    let script = forward_script(
+        "import * as process from \"kagan/process\";\nimport * as host from \"kagan/host\";",
+        "process, host",
+    );
+    open_forwarding(cx, &script, powers)
+}
+
+fn open_forwarding(cx: &mut TestAppContext, script: &str, powers: Value) -> (TempDir, Grant) {
+    let plugin = forward_plugin(script, powers);
     open(cx, &[installed(plugin.path())]);
-    let grant = Grant::of(&read_manifest(plugin.path()).unwrap(), plugin.path());
+    let grant = Grant::of(&read_manifest(plugin.path()).unwrap());
     (plugin, grant)
 }
 
@@ -1038,42 +1267,14 @@ fn forwarded_reply(reply: Result<OpResult, OpError>) -> Result<Value, String> {
     }
 }
 
-const DOWNLOADS_FORWARD: &str = r#"
-import { View } from "gpui-kit";
-import { next, reply } from "kagan/jobs";
-import * as downloads from "kagan/downloads";
-
-
-const modules = { downloads };
-export default class Plugin extends View {
-  init(_props, cx) {
-    cx.spawn(async () => {
-      for (;;) {
-        const job = await next();
-        try {
-          const { module, call, args } = job.input;
-          const value = await modules[module][call](...args);
-          reply(job.id, { text: JSON.stringify(value ?? null) });
-        } catch (error) { reply(job.id, { text: String(error), isError: true }); }
-      }
-    });
-  }
-  render() { return "forward"; }
-}
-"#;
-
 // A plugin that forwards one `kagan/downloads` call, so the call runs inside a real script scope.
-fn downloads_forwarding(cx: &mut TestAppContext, powers: Value) -> (TempDir, Grant) {
-    let plugin = probe_plugin(&["process"], DOWNLOADS_FORWARD);
-    let mut value = sample_manifest();
-    value["powers"] = powers;
-    value["powers"]["areas"] = json!(["process"]);
-    value["tools"].as_array_mut().unwrap().push(json!({ "name": "probe", "description": "Forward a host call", "input": "schemas/any.json", "scope": "all" }));
-    write_plugin(plugin.path(), &value);
-    std::fs::write(plugin.path().join("main.js"), DOWNLOADS_FORWARD).unwrap();
-    open(cx, &[installed(plugin.path())]);
-    let grant = Grant::of(&read_manifest(plugin.path()).unwrap(), plugin.path());
-    (plugin, grant)
+fn downloads_forwarding(cx: &mut TestAppContext, mut powers: Value) -> (TempDir, Grant) {
+    powers["areas"] = json!(["process"]);
+    let script = forward_script(
+        "import * as downloads from \"kagan/downloads\";",
+        "downloads",
+    );
+    open_forwarding(cx, &script, powers)
 }
 
 fn shell() -> (&'static str, Vec<&'static str>) {
@@ -1172,7 +1373,6 @@ fn bundled_examples_pass_check() {
             "cli",
             "header",
             "instruct",
-            "overlay",
             "panel",
             "review",
             "schedule",
@@ -1184,12 +1384,7 @@ fn bundled_examples_pass_check() {
     );
     for root in &roots {
         let data = tempfile::tempdir().unwrap();
-        crate::development::check(
-            root,
-            data.path(),
-            &gpui_shell::components::components().unwrap(),
-        )
-        .unwrap();
+        crate::development::check(root, data.path()).unwrap();
     }
 }
 
@@ -1212,19 +1407,11 @@ fn a_manifest_key_reads_secondary_and_primary_as_a_shortcut_does() {
     }
 }
 
-fn installed_example(root: &Path) -> Plugin {
+fn installed_at(root: &Path) -> Plugin {
     let root = dunce::canonicalize(root).unwrap();
     let manifest = read_manifest(&root).unwrap();
-    Plugin {
-        id: manifest.id.clone(),
-        source: root.display().to_string(),
-        approved: serde_json::to_value(Grant::of(&manifest, &root)).unwrap(),
-        root,
-        commit: None,
-        enabled: true,
-        skills: Vec::new(),
-        error: None,
-    }
+    let approved = serde_json::to_value(Grant::of(&manifest)).unwrap();
+    plugin_record(&root, manifest.id, approved)
 }
 
 const IDLE_PLUGIN: &str = "dev.test.idle";
@@ -1237,58 +1424,44 @@ fn event_plugin(id: &str, events: &[&str]) -> TempDir {
         "id": id,
         "name": "Events",
         "version": "1.0.0",
-        "kagan": ">=0.1.0",
+        "kagan": ">=0.27.0",
         "entry": "main.js",
         "powers": { "areas": ["threads"] }
     });
     manifest["events"] = json!(events);
     std::fs::write(dir.path().join(crate::manifest::FILE), manifest.to_string()).unwrap();
-    std::fs::write(
-        dir.path().join("main.js"),
-        "import { View } from \"gpui-kit\";\nexport default class Plugin extends View { render() { return \"plugin\"; } }\n",
-    )
-    .unwrap();
+    std::fs::write(dir.path().join("main.js"), "// @ts-check\n").unwrap();
     dir
-}
-
-fn installed_at(root: &Path) -> Plugin {
-    let root = dunce::canonicalize(root).unwrap();
-    let manifest = read_manifest(&root).unwrap();
-    Plugin {
-        id: manifest.id.clone(),
-        source: root.display().to_string(),
-        approved: serde_json::to_value(Grant::of(&manifest, &root)).unwrap(),
-        root,
-        commit: None,
-        enabled: true,
-        skills: Vec::new(),
-        error: None,
-    }
 }
 
 fn event_script(seen: &Path) -> String {
     let path = serde_json::to_string(&seen.display().to_string()).unwrap();
+    event_script_body(&path)
+}
+
+fn event_script_for(first: &str, started: &Path, ended: &Path) -> String {
+    let started = serde_json::to_string(&started.display().to_string()).unwrap();
+    let ended = serde_json::to_string(&ended.display().to_string()).unwrap();
+    event_script_body(&format!("job.type === {first:?} ? {started} : {ended}"))
+}
+
+fn event_script_body(path: &str) -> String {
     format!(
         r#"
-import {{ View }} from "gpui-kit";
 import {{ next, reply }} from "kagan/jobs";
 import {{ writeFile }} from "fs/promises";
-export default class Plugin extends View {{
-  init(_props, cx) {{
-    cx.spawn(async () => {{
+    (async () => {{
       for (;;) {{
         const job = await next();
-        if (job.kind === "event") {{
-          await writeFile({path}, JSON.stringify({{
-            kind: job.kind, type: job.type, threadId: job.threadId, projectId: job.projectId, data: job.data
-          }}));
-          reply(job.id, null);
-        }}
+        if (job.kind !== "event") continue;
+        const path = {path};
+        await writeFile(path, JSON.stringify({{
+          kind: job.kind, type: job.type, threadId: job.threadId, projectId: job.projectId, data: job.data
+        }}));
+        reply(job.id, null);
       }}
-    }});
-  }}
-  render() {{ return "plugin"; }}
-}}
+    }})();
+
 "#
     )
 }
@@ -1302,7 +1475,7 @@ fn plugin_loaded(cx: &mut TestAppContext, id: &str) -> bool {
     })
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn tool_events_reach_a_subscribed_plugin(cx: &mut TestAppContext) {
     let plugin = plugin_dir();
     let subscriber = event_plugin(
@@ -1317,33 +1490,9 @@ fn tool_events_reach_a_subscribed_plugin(cx: &mut TestAppContext) {
     let dir = data.join("plugins").join("dev.test.tools").join("data");
     let started_path = dir.join("started.json");
     let ended_path = dir.join("ended.json");
-    let started_js = serde_json::to_string(&started_path.display().to_string()).unwrap();
-    let ended_js = serde_json::to_string(&ended_path.display().to_string()).unwrap();
     std::fs::write(
         subscriber.path().join("main.js"),
-        format!(
-            r#"
-import {{ View }} from "gpui-kit";
-import {{ next, reply }} from "kagan/jobs";
-import {{ writeFile }} from "fs/promises";
-export default class Plugin extends View {{
-  init(_props, cx) {{
-    cx.spawn(async () => {{
-      for (;;) {{
-        const job = await next();
-        if (job.kind !== "event") continue;
-        const path = job.type === "tool.started" ? {started_js} : {ended_js};
-        await writeFile(path, JSON.stringify({{
-          kind: job.kind, type: job.type, threadId: job.threadId, projectId: job.projectId, data: job.data
-        }}));
-        reply(job.id, null);
-      }}
-    }});
-  }}
-  render() {{ return "plugin"; }}
-}}
-"#
-        ),
+        event_script_for("tool.started", &started_path, &ended_path),
     )
     .unwrap();
     assert_eq!(
@@ -1370,12 +1519,9 @@ export default class Plugin extends View {{
 }
 
 const WAIT_TOOL_ENDED: &str = r#"
-import { View } from "gpui-kit";
 import { next, reply } from "kagan/jobs";
 import * as threads from "kagan/threads";
-export default class Plugin extends View {
-  init(_props, cx) {
-    cx.spawn(async () => {
+    (async () => {
       for (;;) {
         const job = await next();
         if (job.kind !== "tool" || job.name !== "probe") continue;
@@ -1385,13 +1531,11 @@ export default class Plugin extends View {
         });
         reply(job.id, { text: JSON.stringify(event), isError: false });
       }
-    });
-  }
-  render() { return "plugin"; }
-}
+    })();
+
 "#;
 
-#[gpui_kit::test]
+#[gpui::test]
 fn wait_event_returns_a_tool_ended_row(cx: &mut TestAppContext) {
     let plugin = probe_plugin(&["threads"], WAIT_TOOL_ENDED);
     open(cx, &[installed(plugin.path())]);
@@ -1516,6 +1660,7 @@ struct PageRun {
     _plugin: tempfile::TempDir,
     seen: std::path::PathBuf,
     posted: async_channel::Receiver<String>,
+    loaded: async_channel::Receiver<(String, Option<String>)>,
     life: std::sync::Arc<()>,
 }
 
@@ -1523,39 +1668,49 @@ fn page_script(seen: &std::path::Path) -> String {
     let path = serde_json::to_string(&seen.display().to_string()).unwrap();
     format!(
         r#"
-import {{ View }} from "gpui-kit";
 import {{ next, reply, fail }} from "kagan/jobs";
-import {{ post }} from "kagan/panel";
+import {{ post, load }} from "kagan/panel";
 import {{ writeFile }} from "fs/promises";
-export default class Plugin extends View {{
-  init(_props, cx) {{
-    cx.spawn(async () => {{
+    (async () => {{
       for (;;) {{
         const job = await next();
         try {{
           if (job.kind === "page") {{
-            if (job.message && job.message.big) {{
+            if (job.message && Object.prototype.hasOwnProperty.call(job.message, "load")) {{
+              try {{
+                await load(job.panelId, job.message.load);
+                await writeFile({path}, "load-ok");
+              }} catch (error) {{
+                await writeFile({path}, "load-error:" + String(error));
+              }}
+            }} else if (job.message && job.message.hang) {{
+              continue;
+            }} else if (job.message && job.message.big) {{
               await post(job.panelId, "x".repeat(2 * 1024 * 1024));
-            }} else {{
+              reply(job.id, null);
+            }} else if (job.message && job.message.huge) {{
+              reply(job.id, "z".repeat(1024 * 1024 + 1));
               await writeFile({path}, JSON.stringify(job.message));
+            }} else {{
               await post(job.panelId, {{ echo: job.message }});
+              reply(job.id, {{ echo: job.message }});
+              await writeFile({path}, JSON.stringify(job.message));
             }}
+          }} else {{
+            reply(job.id, null);
           }}
-          reply(job.id, null);
         }} catch (error) {{
-          await writeFile({path}, "error:" + String(error));
           fail(job.id, String(error));
+          await writeFile({path}, "error:" + String(error));
         }}
       }}
-    }});
-  }}
-  render() {{ return ""; }}
-}}
+    }})();
+
 "#
     )
 }
 
-fn open_page(cx: &mut TestAppContext) -> PageRun {
+fn page_plugin(cx: &mut TestAppContext) -> TempDir {
     let plugin = tempfile::tempdir().unwrap();
     let ui = plugin.path().join("ui");
     std::fs::create_dir(&ui).unwrap();
@@ -1564,7 +1719,7 @@ fn open_page(cx: &mut TestAppContext) -> PageRun {
         "id": PAGE_PLUGIN,
         "name": "Page",
         "version": "1.0.0",
-        "kagan": ">=0.1.0",
+        "kagan": ">=0.27.0",
         "entry": "main.js",
         "ui": { "panels": [{ "id": "board", "title": "Board", "web": "ui/index.html", "placement": "right" }] }
     });
@@ -1573,31 +1728,13 @@ fn open_page(cx: &mut TestAppContext) -> PageRun {
         manifest.to_string(),
     )
     .unwrap();
-    std::fs::write(
-        plugin.path().join("main.js"),
-        "import { View } from \"gpui-kit\";\nexport default class Plugin extends View { render() { return \"\"; } }\n",
-    )
-    .unwrap();
+    std::fs::write(plugin.path().join("main.js"), "// @ts-check\n").unwrap();
     open(cx, &[installed_at(plugin.path())]);
-    let data = cx.read(|cx| Workspace::global(cx).read(cx).data_dir().to_owned());
-    let seen = data
-        .join("plugins")
-        .join(PAGE_PLUGIN)
-        .join("data")
-        .join("seen.json");
-    std::fs::write(plugin.path().join("main.js"), page_script(&seen)).unwrap();
-    let (sender, posted) = async_channel::bounded(4);
-    cx.update(|cx| {
-        let ui = crate::HostUi::global(cx).unwrap();
-        cx.subscribe(&ui, move |_, event, _| {
-            if let crate::HostUiEvent::PostPage { message, reply, .. } = event {
-                let _ = sender.try_send(message.clone());
-                let _ = reply.try_send(Ok(()));
-            }
-        })
-        .detach();
-    });
-    let handle = cx.add_window(|_, _| gpui_kit::EmptyView);
+    plugin
+}
+
+fn load_page(cx: &mut TestAppContext) {
+    let handle = cx.add_window(|_, _| gpui::EmptyView);
     let task = cx.update(|cx| {
         handle
             .update(cx, |_, _window, cx| {
@@ -1608,47 +1745,61 @@ fn open_page(cx: &mut TestAppContext) -> PageRun {
             .unwrap()
     });
     cx.foreground_executor().block_test(task).unwrap();
+}
+
+fn open_page(cx: &mut TestAppContext) -> PageRun {
+    let plugin = page_plugin(cx);
+    let data = cx.read(|cx| Workspace::global(cx).read(cx).data_dir().to_owned());
+    let seen = data
+        .join("plugins")
+        .join(PAGE_PLUGIN)
+        .join("data")
+        .join("seen.json");
+    std::fs::write(plugin.path().join("main.js"), page_script(&seen)).unwrap();
+    let (sender, posted) = async_channel::bounded(4);
+    let (load_sender, loaded) = async_channel::bounded(4);
+    cx.update(|cx| {
+        let ui = crate::HostUi::global(cx).unwrap();
+        cx.subscribe(&ui, move |_, event, _| match event {
+            crate::HostUiEvent::PostPage { message, reply, .. } => {
+                let _ = sender.try_send(message.clone());
+                let _ = reply.try_send(Ok(()));
+            }
+            crate::HostUiEvent::LoadPage {
+                panel, url, reply, ..
+            } => {
+                let _ = load_sender.try_send((panel.clone(), url.clone()));
+                let _ = reply.try_send(Ok(()));
+            }
+            _ => {}
+        })
+        .detach();
+    });
+    load_page(cx);
     PageRun {
         _plugin: plugin,
         seen,
         posted,
+        loaded,
         life: std::sync::Arc::new(()),
     }
 }
 
-fn deliver_page(cx: &mut TestAppContext, run: &PageRun, raw: &str) -> Result<(), OpError> {
+fn request_page(
+    cx: &mut TestAppContext,
+    run: &PageRun,
+    raw: &str,
+) -> gpui::Task<Result<serde_json::Value, String>> {
     let alive = std::sync::Arc::downgrade(&run.life);
     cx.update(|cx| {
         crate::PluginHost::global(cx).update(cx, |host, cx| {
-            host.deliver_page(&PluginId(PAGE_PLUGIN.into()), "board", raw, alive, cx)
+            host.request_page(&PluginId(PAGE_PLUGIN.into()), "board", raw, alive, cx)
         })
     })
 }
 
 fn open_page_holding_next(cx: &mut TestAppContext) -> tempfile::TempDir {
-    let plugin = tempfile::tempdir().unwrap();
-    let ui = plugin.path().join("ui");
-    std::fs::create_dir(&ui).unwrap();
-    std::fs::write(ui.join("index.html"), "<p>page</p>").unwrap();
-    let manifest = json!({
-        "id": PAGE_PLUGIN,
-        "name": "Page",
-        "version": "1.0.0",
-        "kagan": ">=0.1.0",
-        "entry": "main.js",
-        "ui": { "panels": [{ "id": "board", "title": "Board", "web": "ui/index.html", "placement": "right" }] }
-    });
-    std::fs::write(
-        plugin.path().join(crate::manifest::FILE),
-        manifest.to_string(),
-    )
-    .unwrap();
-    std::fs::write(
-        plugin.path().join("main.js"),
-        "import { View } from \"gpui-kit\";\nexport default class Plugin extends View { render() { return \"\"; } }\n",
-    )
-    .unwrap();
-    open(cx, &[installed_at(plugin.path())]);
+    let plugin = page_plugin(cx);
     let ready = cx.read(|cx| {
         Workspace::global(cx)
             .read(cx)
@@ -1663,32 +1814,17 @@ fn open_page_holding_next(cx: &mut TestAppContext) -> tempfile::TempDir {
         plugin.path().join("main.js"),
         format!(
             r#"
-import {{ View }} from "gpui-kit";
 import {{ writeFile }} from "fs/promises";
-export default class Plugin extends View {{
-  init(_props, cx) {{
-    cx.spawn(async () => {{
+    (async () => {{
       await writeFile({ready_lit}, "ready");
       await new Promise(() => {{}});
-    }});
-  }}
-  render() {{ return ""; }}
-}}
+    }})();
+
 "#
         ),
     )
     .unwrap();
-    let handle = cx.add_window(|_, _| gpui_kit::EmptyView);
-    let task = cx.update(|cx| {
-        handle
-            .update(cx, |_, _window, cx| {
-                crate::PluginHost::global(cx).update(cx, |host, cx| {
-                    host.load_plugin(&PluginId(PAGE_PLUGIN.into()), cx)
-                })
-            })
-            .unwrap()
-    });
-    cx.foreground_executor().block_test(task).unwrap();
+    load_page(cx);
     for _ in 0..2000 {
         cx.run_until_parked();
         if ready.is_file() {
@@ -1713,6 +1849,10 @@ fn flood_page(
     })
 }
 
+fn deliver_page(cx: &mut TestAppContext, run: &PageRun, raw: &str) -> Result<(), OpError> {
+    flood_page(cx, &run.life, raw)
+}
+
 fn pending_page_bytes(cx: &mut TestAppContext) -> usize {
     cx.update(|cx| {
         crate::PluginHost::global(cx)
@@ -1731,7 +1871,7 @@ fn instruct_plugin_id(id: &str, script: &str) -> TempDir {
         "id": id,
         "name": "Instruct",
         "version": "1.0.0",
-        "kagan": ">=0.1.0",
+        "kagan": ">=0.27.0",
         "entry": "main.js",
         "instruct": true,
     });

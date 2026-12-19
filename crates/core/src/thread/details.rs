@@ -1,9 +1,7 @@
 use std::path::Path;
 
-use gpui_kit::{AppContext as _, AsyncApp};
-use kg_domain::{
-    BaseBranch, DiffCommit, GitDetails, OpError, OpResult, ThreadDetails, ThreadId, ThreadRepo,
-};
+use gpui::{AppContext as _, AsyncApp};
+use kg_domain::{BaseBranch, GitDetails, OpError, OpResult, ThreadDetails, ThreadId, ThreadRepo};
 
 use crate::diff::Cache;
 use crate::host::database::{Database, Result};
@@ -108,17 +106,8 @@ fn git_details(root: &Path, hint: Option<&str>) -> GitDetails {
                 behind,
             })
         });
-    let commits = git(root, &["log", "-n", COMMITS, "--format=%h%x09%s"]).map_or_default(|text| {
-        text.lines()
-            .filter_map(|line| {
-                let (rev, summary) = line.split_once('\t')?;
-                Some(DiffCommit {
-                    rev: rev.to_owned(),
-                    summary: summary.to_owned(),
-                })
-            })
-            .collect()
-    });
+    let commits = git(root, &["log", "-n", COMMITS, "--format=%h%x09%s"])
+        .map_or_default(|text| crate::diff::parse_commits(&text));
     GitDetails {
         branch: current_branch(root),
         base,

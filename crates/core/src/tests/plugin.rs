@@ -1,4 +1,4 @@
-use gpui_kit::TestAppContext;
+use gpui::TestAppContext;
 
 use super::{
     assert_folder_write_absent, assert_folder_write_landed, folder_plugin_fixture,
@@ -26,7 +26,7 @@ fn plugin_folders_sit_under_the_data_folder() {
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_queued_plugin_write_is_refused_once_its_permit_is_cleared(cx: &mut TestAppContext) {
     let fixture = folder_plugin_fixture(cx).await;
     let permit = std::sync::Arc::new(std::sync::Mutex::new(Some(1)));
@@ -39,7 +39,7 @@ async fn a_queued_plugin_write_is_refused_once_its_permit_is_cleared(cx: &mut Te
     assert_folder_write_absent(&fixture);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_queued_plugin_write_lands_while_its_permit_holds(cx: &mut TestAppContext) {
     let fixture = folder_plugin_fixture(cx).await;
     let permit = std::sync::Arc::new(std::sync::Mutex::new(Some(1)));

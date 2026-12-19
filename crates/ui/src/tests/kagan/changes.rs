@@ -1,13 +1,12 @@
 use std::path::{Path, PathBuf};
 
-use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::{AnyWindowHandle, TestAppContext};
-use kg_core::Workspace;
-use kg_domain::{EnvironmentSpec, Link, Op, OpResult, Project, RepoNote, Run, ThreadId, ThreadOp};
+use gpui::{AnyWindowHandle, TestAppContext};
+use kg_domain::{Project, RepoNote, ThreadId};
+use kg_kit::component::ActiveTheme as _;
 
 use super::{
-    add_project, click, focused_of, git, label, open, present, press_key, repo_thread, shell,
-    show_panels, shows, value_of, wait_until,
+    add_project, click, focused_of, git, label, open, present, press_key, repo_thread,
+    run_in_project, show_panels, shows, value_of, wait_until,
 };
 
 fn init_repo(path: &Path, files: &[(&str, &str)]) {
@@ -25,27 +24,7 @@ fn init_repo_on(path: &Path, branch: &str, files: &[(&str, &str)]) {
 }
 
 fn start_thread(cx: &mut TestAppContext, project: &Project) -> ThreadId {
-    let run = Run {
-        link: Link::Terminal,
-        project_id: project.id.clone(),
-        program: shell().into(),
-        title: None,
-        environment: EnvironmentSpec::ProjectDefault,
-        visibility: None,
-        parent_thread_id: None,
-        quiet: false,
-        lifecycle_owner_thread_id: None,
-        options: Vec::new(),
-        prompt: None,
-        prompt_file: None,
-        metadata: None,
-    };
-    let task = cx.update(|cx| Workspace::dispatch(Op::Thread(ThreadOp::Run(Box::new(run))), cx));
-    let OpResult::Thread(thread) = cx.foreground_executor().block_test(task).unwrap() else {
-        panic!("thread");
-    };
-    cx.run_until_parked();
-    thread.id
+    run_in_project(cx, project.id.clone())
 }
 
 fn thread_in(
@@ -83,7 +62,7 @@ fn folder(cx: &mut TestAppContext) -> (AnyWindowHandle, tempfile::TempDir, PathB
     (window, data, folder)
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn sections_render_with_counts_fold_and_pick_a_worktree(cx: &mut TestAppContext) {
     let (window, data, root) = folder(cx);
     init_repo(&root.join("api"), &[("api.txt", "one\n")]);
@@ -133,7 +112,7 @@ fn sections_render_with_counts_fold_and_pick_a_worktree(cx: &mut TestAppContext)
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_fold_chevron_is_a_tab_stop_and_enter_and_space_fold_a_section(cx: &mut TestAppContext) {
     let (window, _data, root) = folder(cx);
     init_repo(&root.join("api"), &[("api.txt", "one\n")]);
@@ -178,7 +157,7 @@ fn the_fold_chevron_is_a_tab_stop_and_enter_and_space_fold_a_section(cx: &mut Te
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_no_base_note_is_muted_and_a_read_failure_is_danger(cx: &mut TestAppContext) {
     let _opened = open(cx);
     cx.update(|cx| {
@@ -193,7 +172,7 @@ fn a_no_base_note_is_muted_and_a_read_failure_is_danger(cx: &mut TestAppContext)
     });
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn one_bad_repository_shows_its_error_and_the_others_render(cx: &mut TestAppContext) {
     let (window, _data, root) = folder(cx);
     init_repo(&root.join("api"), &[("api.txt", "one\n")]);
@@ -216,7 +195,7 @@ fn one_bad_repository_shows_its_error_and_the_others_render(cx: &mut TestAppCont
     assert!(!present(cx, window, "changes-repos-clean"));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn clean_repositories_fold_into_one_line(cx: &mut TestAppContext) {
     let (window, _data, root) = folder(cx);
     init_repo(&root.join("api"), &[("api.txt", "one\n")]);
@@ -235,7 +214,7 @@ fn clean_repositories_fold_into_one_line(cx: &mut TestAppContext) {
     assert!(!shows(cx, window, "change-docs/docs.txt"));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_chosen_worktree_belongs_to_its_thread(cx: &mut TestAppContext) {
     let (window, data, root) = folder(cx);
     init_repo(&root.join("api"), &[("api.txt", "one\n")]);
@@ -267,7 +246,7 @@ fn a_chosen_worktree_belongs_to_its_thread(cx: &mut TestAppContext) {
     assert!(shows(cx, window, "change-web/web.txt"));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn one_repo_folder_has_no_section_header(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
     let (_thread, _repo) = repo_thread(cx, window, data.path());
@@ -279,7 +258,7 @@ fn one_repo_folder_has_no_section_header(cx: &mut TestAppContext) {
     assert!(shows(cx, window, "changes-open-review"));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn no_repository_shows_the_empty_state_and_its_hint(cx: &mut TestAppContext) {
     let (window, _data, root) = folder(cx);
     std::fs::create_dir(root.join("plain")).unwrap();
@@ -293,7 +272,7 @@ fn no_repository_shows_the_empty_state_and_its_hint(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn details_lists_the_repositories_found_in_the_folder(cx: &mut TestAppContext) {
     let (window, _data, root) = folder(cx);
     init_repo(&root.join("api"), &[("api.txt", "one\n")]);

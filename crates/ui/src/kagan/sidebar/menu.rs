@@ -1,14 +1,15 @@
 use crate::kagan::controls::{control, menu_popup};
 use crate::kagan::dispatch;
+use crate::kagan::shown::menu_group;
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
-use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
-use gpui_kit::prelude::FluentBuilder as _;
-use gpui_kit::{
+use gpui::prelude::FluentBuilder as _;
+use gpui::{
     Context, DismissEvent, Focusable as _, InteractiveElement as _, IntoElement,
     ParentElement as _, Role, Styled as _, Window, div,
 };
 use kg_domain::{Op, PreferenceOp};
+use kg_kit::component::menu::{PopupMenu, PopupMenuItem};
 use serde_json::{Value, json};
 
 use super::options::ThreadOrder;
@@ -20,42 +21,43 @@ impl Sidebar {
             return;
         }
         let options = self.options;
+        let height = crate::theme::row_height(cx);
         let menu = PopupMenu::build(window, cx, |menu, _, _| {
-            menu.item(choice(
-                "sidebar-order-current",
-                "Current order",
-                options.order == ThreadOrder::Current,
-                set(
-                    kg_domain::prefs::SIDEBAR_ORDER,
-                    json!(kg_domain::prefs::SIDEBAR_ORDER_CURRENT),
-                ),
-            ))
-            .item(choice(
-                "sidebar-order-attention",
-                "Attention, newest first",
-                options.order == ThreadOrder::Attention,
-                set(
-                    kg_domain::prefs::SIDEBAR_ORDER,
-                    json!(kg_domain::prefs::SIDEBAR_ORDER_ATTENTION),
-                ),
-            ))
-            .separator()
-            .item(choice(
+            let menu = menu_group(menu, "sidebar-list-order", "Order", height)
+                .item(choice(
+                    "sidebar-order-current",
+                    "Current order",
+                    options.order == ThreadOrder::Current,
+                    set(
+                        kg_domain::prefs::SIDEBAR_ORDER,
+                        json!(kg_domain::prefs::SIDEBAR_ORDER_CURRENT),
+                    ),
+                ))
+                .item(choice(
+                    "sidebar-order-attention",
+                    "Attention, newest first",
+                    options.order == ThreadOrder::Attention,
+                    set(
+                        kg_domain::prefs::SIDEBAR_ORDER,
+                        json!(kg_domain::prefs::SIDEBAR_ORDER_ATTENTION),
+                    ),
+                ))
+                .item(choice(
+                    "sidebar-unread-first",
+                    "Unread first",
+                    options.unread_first,
+                    set(
+                        kg_domain::prefs::SIDEBAR_UNREAD_FIRST,
+                        json!(!options.unread_first),
+                    ),
+                ));
+            menu_group(menu, "sidebar-list-projects", "Projects", height).item(choice(
                 "sidebar-hide-empty-projects",
                 "Hide empty projects",
                 options.hide_empty_projects,
                 set(
                     kg_domain::prefs::SIDEBAR_HIDE_EMPTY_PROJECTS,
                     json!(!options.hide_empty_projects),
-                ),
-            ))
-            .item(choice(
-                "sidebar-unread-first",
-                "Unread first",
-                options.unread_first,
-                set(
-                    kg_domain::prefs::SIDEBAR_UNREAD_FIRST,
-                    json!(!options.unread_first),
                 ),
             ))
         });
@@ -121,7 +123,7 @@ pub(super) fn button(sidebar: &Sidebar, cx: &mut Context<Sidebar>) -> impl IntoE
         .child(
             crate::design::IconButton::new(
                 "sidebar-list-options-button",
-                gpui_kit::assets::IconName::ListSortAscending,
+                kg_kit::icons::IconName::ListSortAscending,
                 "List options",
             )
             .skip_tab()

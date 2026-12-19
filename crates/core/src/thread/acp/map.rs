@@ -1,16 +1,16 @@
-use agent_client_protocol::schema::MaybeUndefined;
-use agent_client_protocol::v1::schema::{
-    AvailableCommand, Content, ContentBlock, ContentChunk, CursorAnchor, CursorAnchorPosition,
-    CursorUpdate as AcpCursor, PermissionOption, PermissionOptionKind, PlanEntry as AcpPlanEntry,
-    SessionConfigKind, SessionConfigOption, SessionConfigOptionCategory,
-    SessionConfigSelectOptions, SessionModeState, SessionUpdate, StopReason, TextContent,
-    ToolCall as AcpToolCall, ToolCallContent, ToolCallLocation, ToolCallStatus,
-    ToolCallUpdateFields, ToolKind as AcpToolKind,
-};
 use kg_domain::{
     ApprovalDetail, InteractionOption, MODE_CATEGORY, OptionRole, PlanEntry, PlanStatus,
     ThreadCommand, ThreadOption, ThreadOptionValue, ToolCall, ToolDiff, ToolKind, ToolLocation,
     ToolStatus, TurnOutcome,
+};
+
+use super::wire::{
+    AvailableCommand, Content, ContentBlock, ContentChunk, CursorAnchor, CursorAnchorPosition,
+    CursorUpdate as AcpCursor, MaybeUndefined, PermissionOption, PermissionOptionKind,
+    PlanEntry as AcpPlanEntry, PlanEntryStatus, SessionConfigKind, SessionConfigOption,
+    SessionConfigOptionCategory, SessionConfigSelectOptions, SessionModeState, SessionUpdate,
+    StopReason, TextContent, ToolCall as AcpToolCall, ToolCallContent, ToolCallLocation,
+    ToolCallStatus, ToolCallUpdateFields, ToolKind as AcpToolKind,
 };
 
 const TOOL_TEXT_MAX: usize = 64 * 1024;
@@ -51,17 +51,16 @@ pub(super) fn read(update: &SessionUpdate) -> Option<Update> {
         SessionUpdate::AgentMessageChunk(content) => Some(Update::Message(chunk(content)?)),
         SessionUpdate::AgentThoughtChunk(content) => Some(Update::Thought(chunk(content)?)),
         SessionUpdate::ToolCall(call) => Some(Update::Tool(tool_call(call))),
-        SessionUpdate::ToolCallUpdate(update) => Some(Update::Tool(tool_delta(
-            update.tool_call_id.to_string(),
-            &update.fields,
-        ))),
+        SessionUpdate::ToolCallUpdate(update) => {
+            Some(Update::Tool(tool_delta(update.id.clone(), &update.fields)))
+        }
         SessionUpdate::Plan(plan) => Some(Update::Plan(plan.entries.iter().map(entry).collect())),
         SessionUpdate::UsageUpdate(usage) => Some(Update::Usage {
             used: usage.used,
             size: usage.size,
         }),
         SessionUpdate::CurrentModeUpdate(update) => {
-            Some(Update::Mode(update.current_mode_id.to_string()))
+            Some(Update::Mode(update.current_mode_id.clone()))
         }
         SessionUpdate::ConfigOptionUpdate(update) => {
             Some(Update::Config(config_options(&update.config_options)))
@@ -85,9 +84,9 @@ fn cursor(update: &AcpCursor) -> Option<Cursor> {
         update.capabilities,
         MaybeUndefined::Value(ref capabilities) if capabilities.fork.is_some()
     );
-    let point = update.cursor_id.to_string().parse().ok()?;
+    let point = update.cursor_id.parse().ok()?;
     Some(Cursor {
-        message: anchor.message_id.to_string(),
+        message: anchor.message_id.clone(),
         point,
         fork,
     })
@@ -101,16 +100,10 @@ pub(super) fn user_message(update: &SessionUpdate) -> Option<Chunk> {
 }
 
 fn command(command: &AvailableCommand) -> ThreadCommand {
-    let hint = match command.input.as_ref() {
-        Some(agent_client_protocol::v1::schema::AvailableCommandInput::Unstructured(input)) => {
-            Some(input.hint.clone())
-        }
-        _ => None,
-    };
     ThreadCommand {
         name: command.name.clone(),
         description: command.description.clone(),
-        hint,
+        hint: command.input.as_ref().and_then(|input| input.hint.clone()),
     }
 }
 
@@ -140,12 +133,12 @@ fn mode_state(modes: &SessionModeState) -> ThreadOption {
         name: "Mode".to_owned(),
         category: Some(MODE_CATEGORY.to_owned()),
         description: None,
-        value: modes.current_mode_id.to_string(),
+        value: modes.current_mode_id.clone(),
         values: modes
             .available_modes
             .iter()
             .map(|mode| ThreadOptionValue {
-                value: mode.id.to_string(),
+                value: mode.id.clone(),
                 name: mode.name.clone(),
                 description: mode.description.clone(),
             })
@@ -163,18 +156,17 @@ fn option(option: &SessionConfigOption) -> Option<ThreadOption> {
             .iter()
             .flat_map(|group| &group.options)
             .collect::<Vec<_>>(),
-        _ => Vec::new(),
     };
     Some(ThreadOption {
-        id: option.id.to_string(),
+        id: option.id.clone(),
         name: option.name.clone(),
         category: option.category.as_ref().map(category),
         description: option.description.clone(),
-        value: select.current_value.to_string(),
+        value: select.current_value.clone(),
         values: values
             .into_iter()
             .map(|value| ThreadOptionValue {
-                value: value.value.to_string(),
+                value: value.value.clone(),
                 name: value.name.clone(),
                 description: value.description.clone(),
             })
@@ -188,18 +180,18 @@ fn category(category: &SessionConfigOptionCategory) -> String {
         SessionConfigOptionCategory::Model => "model".to_owned(),
         SessionConfigOptionCategory::ModelConfig => "model_config".to_owned(),
         SessionConfigOptionCategory::ThoughtLevel => "thought_level".to_owned(),
+        SessionConfigOptionCategory::Speed => "other".to_owned(),
         SessionConfigOptionCategory::Other(other) => other.clone(),
-        _ => "other".to_owned(),
     }
 }
 
 fn chunk(content: &ContentChunk) -> Option<Chunk> {
-    let ContentBlock::Text(TextContent { text, .. }) = &content.content else {
+    let ContentBlock::Text(TextContent { text }) = &content.content else {
         return None;
     };
     Some(Chunk {
         text: text.clone(),
-        message_id: content.message_id.as_ref().map(ToString::to_string),
+        message_id: content.message_id.clone(),
     })
 }
 
@@ -207,10 +199,8 @@ fn entry(entry: &AcpPlanEntry) -> PlanEntry {
     PlanEntry {
         text: entry.content.clone(),
         status: match entry.status {
-            agent_client_protocol::v1::schema::PlanEntryStatus::Completed => PlanStatus::Completed,
-            agent_client_protocol::v1::schema::PlanEntryStatus::InProgress => {
-                PlanStatus::InProgress
-            }
+            PlanEntryStatus::Completed => PlanStatus::Completed,
+            PlanEntryStatus::InProgress => PlanStatus::InProgress,
             _ => PlanStatus::Pending,
         },
     }
@@ -218,7 +208,7 @@ fn entry(entry: &AcpPlanEntry) -> PlanEntry {
 
 fn tool_call(call: &AcpToolCall) -> ToolCall {
     ToolCall {
-        id: call.tool_call_id.to_string(),
+        id: call.id.clone(),
         name: call.name.clone(),
         kind: Some(kind(call.kind)),
         title: Some(call.title.clone()),
@@ -259,8 +249,7 @@ fn output(content: &[ToolCallContent], raw: Option<&serde_json::Value>) -> Optio
         .iter()
         .filter_map(|content| match content {
             ToolCallContent::Content(Content {
-                content: ContentBlock::Text(TextContent { text, .. }),
-                ..
+                content: ContentBlock::Text(TextContent { text }),
             }) => Some(text.clone()),
             _ => None,
         })
@@ -365,7 +354,7 @@ fn kind(kind: AcpToolKind) -> ToolKind {
         AcpToolKind::Think => ToolKind::Think,
         AcpToolKind::Fetch => ToolKind::Fetch,
         AcpToolKind::SwitchMode => ToolKind::SwitchMode,
-        _ => ToolKind::Other,
+        AcpToolKind::Other => ToolKind::Other,
     }
 }
 
@@ -463,15 +452,7 @@ pub(super) fn phrase(kind: Option<ToolKind>) -> &'static str {
 }
 
 pub(super) fn name(update: &SessionUpdate) -> String {
-    serde_json::to_value(update)
-        .ok()
-        .and_then(|value| {
-            value
-                .get("sessionUpdate")
-                .and_then(serde_json::Value::as_str)
-                .map(str::to_owned)
-        })
-        .unwrap_or_else(|| "an update with no name".into())
+    update.kind().to_owned()
 }
 
 pub(super) fn outcome(reason: StopReason) -> (TurnOutcome, Option<String>) {
@@ -490,7 +471,7 @@ pub(super) fn outcome(reason: StopReason) -> (TurnOutcome, Option<String>) {
             TurnOutcome::Failed,
             Some("the agent refused to continue".into()),
         ),
-        _ => (
+        StopReason::Other => (
             TurnOutcome::Failed,
             Some("the agent stopped for a reason kagan does not know".into()),
         ),

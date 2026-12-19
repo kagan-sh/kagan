@@ -1,4 +1,4 @@
-use gpui_kit::{App, Global, Window, WindowOptions};
+use gpui::{App, Global, Window, WindowOptions};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Presentation {

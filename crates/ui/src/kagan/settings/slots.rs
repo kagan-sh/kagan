@@ -1,7 +1,7 @@
-use gpui_kit::App;
-use gpui_kit::Window;
-use gpui_kit::component::menu::PopupMenu;
+use gpui::App;
+use gpui::Window;
 use kg_domain::{Op, PluginId, PluginOp, Slot, SlotChoice};
+use kg_kit::component::menu::PopupMenu;
 use kg_plugins::PluginHost;
 
 use super::Kagan;

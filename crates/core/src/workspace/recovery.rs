@@ -1,6 +1,6 @@
 use std::collections::BTreeSet;
 
-use gpui_kit::{AsyncApp, WeakEntity};
+use gpui::{AsyncApp, WeakEntity};
 use kg_domain::{
     EventKind, OpResult, Thread, ThreadId, ThreadStatus, Timestamp, ToolCall, ToolStatus,
     TurnOutcome,
@@ -52,10 +52,14 @@ impl Workspace {
                     if let Ok(submitted) = submitted
                         && let Err(error) = submitted.await
                     {
-                        eprintln!("kg: could not record a folder removal: {error}");
+                        crate::log::error(format_args!(
+                            "could not record a folder removal: {error}"
+                        ));
                     }
                     if let Err(error) = Self::refresh(&this, cx).await {
-                        eprintln!("kg: could not refresh after a folder removal: {error}");
+                        crate::log::error(format_args!(
+                            "could not refresh after a folder removal: {error}"
+                        ));
                     }
                 })
                 .detach();
@@ -212,7 +216,7 @@ pub(super) async fn resume_programs(this: &WeakEntity<Workspace>, cx: &mut Async
 fn threads_to_resume(
     workspace: &Workspace,
     remembered: &BTreeSet<ThreadId>,
-    cx: &gpui_kit::App,
+    cx: &gpui::App,
 ) -> Vec<(ThreadId, bool)> {
     let mut chosen: Vec<_> = workspace
         .threads
@@ -259,6 +263,7 @@ async fn note_unresumed(
         cx.notify();
     });
     this.update(cx, |workspace, cx| {
+        workspace.touch();
         workspace.run_mut(id).end = Some(end);
         cx.emit(crate::WorkspaceEvent::Changed);
         cx.notify();

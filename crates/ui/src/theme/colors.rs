@@ -1,16 +1,14 @@
 use std::rc::Rc;
 use std::sync::Arc;
 
-use gpui_kit::assets::IconName;
-use gpui_kit::component::highlighter::{HighlightTheme, HighlightThemeStyle};
-use gpui_kit::component::{
-    ActiveTheme as _, Icon, Theme, ThemeConfig, ThemeConfigColors, ThemeMode,
-};
-use gpui_kit::{
+use gpui::{
     AnimationExt as _, App, Hsla, IntoElement, ParentElement as _, SharedString, Styled as _,
     Transformation, div, percentage, rgb,
 };
-use kg_domain::{Color, ThemeFile, Thread, ThreadStatus};
+use kg_domain::{Color, ThemeFile};
+use kg_kit::component::theme::{HighlightTheme, HighlightThemeStyle};
+use kg_kit::component::{ActiveTheme as _, Icon, Theme, ThemeConfig, ThemeConfigColors, ThemeMode};
+use kg_kit::icons::IconName;
 
 use super::ThemeState;
 use super::palette::palette;
@@ -35,37 +33,6 @@ pub(crate) enum Tone {
 }
 
 impl Tone {
-    pub(crate) fn of(thread: &Thread, busy: bool, ended: bool, asked: bool) -> Self {
-        let needs = thread.unread() || asked;
-        match thread.status {
-            // A turn held on a permission request is not working, even while its turn stays open.
-            ThreadStatus::Starting | ThreadStatus::Active if asked => Self::Needs,
-            ThreadStatus::Stopping => Self::Busy,
-            ThreadStatus::Starting | ThreadStatus::Active if busy => Self::Busy,
-            ThreadStatus::Error => Self::Failed,
-            ThreadStatus::Starting
-            | ThreadStatus::Active
-            | ThreadStatus::Pending
-            | ThreadStatus::Idle
-                if needs =>
-            {
-                Self::Needs
-            }
-            ThreadStatus::Starting
-            | ThreadStatus::Active
-            | ThreadStatus::Pending
-            | ThreadStatus::Idle
-                if thread.mark == kg_domain::ThreadMark::Done =>
-            {
-                Self::Done
-            }
-            ThreadStatus::Idle if ended => Self::Ended,
-            ThreadStatus::Starting
-            | ThreadStatus::Active
-            | ThreadStatus::Pending
-            | ThreadStatus::Idle => Self::Idle,
-        }
-    }
     pub(crate) fn word(self) -> &'static str {
         match self {
             Self::Busy => "busy",
@@ -100,11 +67,18 @@ impl Tone {
         }
     }
 
-    pub(crate) fn mark(self, cx: &App) -> gpui_kit::AnyElement {
-        use gpui_kit::component::Sizable as _;
-        use gpui_kit::px;
+    pub(crate) fn mark(self, cx: &App) -> gpui::AnyElement {
+        use gpui::px;
+        use kg_kit::component::Sizable as _;
         let color = self.color(cx);
         match self.shape() {
+            Shape::Spinner if cx.reduce_motion() => div()
+                .child(
+                    Icon::new(IconName::Loader)
+                        .xsmall()
+                        .text_color(cx.theme().foreground),
+                )
+                .into_any_element(),
             Shape::Spinner => div()
                 .child(
                     Icon::new(IconName::Loader)
@@ -240,12 +214,12 @@ pub(super) fn config(file: &ThemeFile, mode: ThemeMode, families: &Families) -> 
         ($color:expr => $($field:ident),+ $(,)?) => { $(colors.$field = hex($color);)+ };
     }
     project!(p.bg => background, list, table);
-    project!(p.surface => muted, sidebar, popover, tab, tab_active, tab_bar, title_bar,
+    project!(p.surface => muted, sidebar, tab, tab_active, tab_bar, title_bar,
         status_bar, accordion, group_box, description_list_label, list_head, table_head,
         table_foot, scrollbar, tab_bar_segmented);
     project!(p.raised => secondary, secondary_hover, accent, list_active, list_active_border,
         list_even, sidebar_accent, button, button_hover, table_active,
-        table_active_border, table_even, table_hover, skeleton);
+        table_active_border, table_even, table_hover, skeleton, popover);
     project!(p.selection() => selection);
     project!(p.ink => foreground, secondary_foreground, accent_foreground, sidebar_foreground,
         sidebar_accent_foreground, popover_foreground, tab_active_foreground,
@@ -286,7 +260,7 @@ pub(super) fn config(file: &ThemeFile, mode: ThemeMode, families: &Families) -> 
     config.mono_font_family = Some(families.mono.clone());
     config.radius = Some(usize::from(file.look.radius.radius));
     config.radius_lg = Some(usize::from(file.look.radius.radius));
-    config.shadow = Some(false);
+    config.shadow = Some(true);
     config.highlight = Some(highlight);
     config.colors = colors;
     config

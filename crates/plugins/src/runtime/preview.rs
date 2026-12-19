@@ -8,7 +8,7 @@ use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
 use async_channel::Receiver;
-use gpui_kit::{BackgroundExecutor, Context, Entity, Subscription};
+use gpui::{BackgroundExecutor, Context, Entity, Subscription};
 use kg_core::{Workspace, WorkspaceEvent};
 use kg_domain::{EventKind, OpError, PluginPreview, PreviewId};
 use kg_process::Process;

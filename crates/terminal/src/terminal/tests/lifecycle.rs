@@ -9,15 +9,8 @@ use crate::{Exit, Launch, Terminal};
 #[test]
 fn stop_ends_the_program() {
     let terminal = Terminal::spawn(sh("sleep 30"), 80, 24).unwrap();
-    let reap = Reap(terminal.process_id());
-    terminal.stop();
-    let deadline = Instant::now() + Duration::from_secs(5);
-    while terminal.exit().is_none() {
-        assert!(Instant::now() < deadline, "stop did not end the program");
-        thread::sleep(Duration::from_millis(20));
-    }
-    quit_within(terminal, Duration::from_secs(3));
-    drop(reap);
+    let pid = terminal.process_id();
+    super::stop_and_wait(terminal, Reap(pid));
 }
 
 #[cfg(unix)]
@@ -356,4 +349,17 @@ fn dropping_a_terminal_does_not_wait_for_a_program_that_will_not_end() {
         "job {job} survived drop"
     );
     drop((reap, reap_job));
+}
+
+#[cfg(unix)]
+#[test]
+fn a_missing_program_fails_to_spawn() {
+    let launch = Launch {
+        program: OsString::from("/nonexistent/kg-no-such-program"),
+        args: Vec::new(),
+        cwd: None,
+        env: Vec::new(),
+    };
+    let error = Terminal::spawn(launch, 80, 24).expect_err("spawned");
+    assert_eq!(error.kind(), std::io::ErrorKind::NotFound, "{error}");
 }

@@ -1,10 +1,10 @@
-use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::{Icon, IconName, Sizable as _, h_flex, v_flex};
-use gpui_kit::prelude::FluentBuilder as _;
-use gpui_kit::{
+use gpui::prelude::FluentBuilder as _;
+use gpui::{
     AnyElement, App, Context, Hsla, InteractiveElement as _, IntoElement, ParentElement as _, Role,
     SharedString, StatefulInteractiveElement as _, Styled as _, Window, div, px,
 };
+use kg_kit::component::ActiveTheme as _;
+use kg_kit::component::{Icon, IconName, Sizable as _, h_flex, v_flex};
 
 use super::screen::Center;
 use super::{Kagan, Shown, ToggleRightSidebar};
@@ -88,9 +88,7 @@ impl Kagan {
         let controls = thread
             .as_ref()
             .map(|thread| self.thread_controls(thread, window, cx));
-        let inset = design::fixed::PAGE_INSET + space(SpaceStep::Md, cx);
-        let reserved = design::fixed::ICON_SLOT + space(SpaceStep::Sm, cx);
-        let right_reserved = self.header_right_reserved(window, cx);
+        let (left, right) = self.header_padding(window, cx);
         h_flex()
             .id("page-header")
             .track_focus(&self.header_group)
@@ -99,12 +97,8 @@ impl Kagan {
             .w_full()
             .items_center()
             .gap_sm(cx)
-            .pl(px(if !self.panes.left && cfg!(target_os = "macos") {
-                design::fixed::TRAFFIC_LIGHT_INSET + reserved
-            } else {
-                inset + reserved
-            }))
-            .pr(px(inset + right_reserved))
+            .pl(px(left))
+            .pr(px(right))
             .h(px(design::fixed::HEADER_HEIGHT))
             .child(heading)
             .child(
@@ -122,6 +116,25 @@ impl Kagan {
             .into_any_element()
     }
 
+    fn header_padding(&self, window: &mut Window, cx: &App) -> (f32, f32) {
+        let inset = design::fixed::PAGE_INSET + space(SpaceStep::Md, cx);
+        let reserved = design::fixed::ICON_SLOT + space(SpaceStep::Sm, cx);
+        let spine = design::fixed::PAGE_INSET + space(SpaceStep::Sm, cx);
+        let left = if self.panes.left {
+            spine
+        } else if cfg!(target_os = "macos") {
+            design::fixed::TRAFFIC_LIGHT_INSET + reserved
+        } else {
+            inset + reserved
+        };
+        let right = if self.panes.right {
+            spine
+        } else {
+            inset + self.header_right_reserved(window, cx)
+        };
+        (left, right)
+    }
+
     fn header_right_reserved(&self, window: &mut Window, cx: &App) -> f32 {
         let reserved = design::fixed::ICON_SLOT + space(SpaceStep::Sm, cx);
         let counted = Self::drawer_door_count(
@@ -137,12 +150,12 @@ impl Kagan {
         let size = crate::theme::type_caption(cx);
         design::fixed::ICON_SLOT
             + design::fixed::GAP_ICON
-            + crate::kagan::text_width(&line, &family, size, gpui_kit::FontWeight::NORMAL, window)
+            + crate::kagan::text_width(&line, &family, size, gpui::FontWeight::NORMAL, window)
             + space(SpaceStep::Sm, cx)
     }
 
     pub(super) fn window_toggles(&mut self, cx: &mut Context<Self>) -> AnyElement {
-        let full = self.panes.right && self.right.fill == super::right::Fill::Window;
+        let full = self.full_screen();
         let changed = self.changed_files(cx);
         let inset = px(design::fixed::PAGE_INSET + space(SpaceStep::Md, cx));
         let left = (!full).then(|| self.left_toggle(self.in_settings(), cx));
@@ -297,7 +310,7 @@ impl Kagan {
             focus: Some(self.right.toggle_focus.clone()),
             hint: Some(tip.into()),
         };
-        let toggle = cx.listener(|this, _: &gpui_kit::ClickEvent, window, cx| {
+        let toggle = cx.listener(|this, _: &gpui::ClickEvent, window, cx| {
             this.toggle_right(&ToggleRightSidebar, window, cx);
         });
         let button = design::IconButton::new(
@@ -310,6 +323,10 @@ impl Kagan {
         .when(open, design::IconButton::selected)
         .when(disabled, |button| button.disabled(tip))
         .on_click(toggle);
+        let button = div()
+            .when(disabled, |door| door.opacity(crate::design::FAINT))
+            .child(button)
+            .into_any_element();
         let content = match counted {
             Some((line, tone, id, label)) => h_flex()
                 .gap(px(design::fixed::GAP_ICON))
@@ -322,11 +339,11 @@ impl Kagan {
                         .type_caption(cx)
                         .text_color(tone)
                         .when(!disabled, |el| {
-                            el.on_mouse_down(gpui_kit::MouseButton::Left, |_, window, _| {
+                            el.on_mouse_down(gpui::MouseButton::Left, |_, window, _| {
                                 window.prevent_default();
                             })
                             .on_click(cx.listener(
-                                |this, _: &gpui_kit::ClickEvent, window, cx| {
+                                |this, _: &gpui::ClickEvent, window, cx| {
                                     this.toggle_right(&ToggleRightSidebar, window, cx);
                                 },
                             ))
@@ -334,7 +351,7 @@ impl Kagan {
                         .child(line),
                 )
                 .into_any_element(),
-            None => button.into_any_element(),
+            None => button,
         };
         div()
             .id("right-sidebar-toggle")
@@ -513,7 +530,7 @@ impl Kagan {
             .left_0()
             .right_0()
             .h(px(crate::design::fixed::HEADER_HEIGHT))
-            .window_control_area(gpui_kit::WindowControlArea::Drag)
+            .window_control_area(gpui::WindowControlArea::Drag)
             .ui_container()
     }
 }

@@ -2,9 +2,9 @@
 use std::cell::Cell;
 use std::time::Duration;
 
-use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::{Animation, App, Font, Hsla, Styled, ease_in_out, px, rgb};
+use gpui::{Animation, App, Font, Hsla, Styled, px, rgb};
 use kg_domain::Color;
+use kg_kit::component::ActiveTheme as _;
 
 mod terminal;
 
@@ -14,9 +14,7 @@ const REM_BASE: f32 = 16.;
 /// The busy mark takes its angle from the window's shared clock, so a row rebuilt in the middle of
 /// a turn keeps that turn instead of starting again at the top.
 pub(crate) fn spin() -> Animation {
-    Animation::new(Duration::from_secs_f64(0.8))
-        .repeat_synced()
-        .with_easing(ease_in_out)
+    Animation::new(Duration::from_secs_f64(0.8)).repeat_synced()
 }
 
 // The phase each drawn working seal reported, 0 at the top of its turn, so a test can watch it turn.
@@ -175,7 +173,7 @@ pub(crate) fn sky(cx: &App) -> Hsla {
 pub(crate) fn theme_summary(cx: &App) -> (String, &'static str, &'static str) {
     let state = ThemeState::global(cx);
     let state = state.read(cx);
-    let mode = if state.mode == gpui_kit::component::ThemeMode::Dark {
+    let mode = if state.mode == kg_kit::component::ThemeMode::Dark {
         "dark"
     } else {
         "light"
@@ -186,14 +184,14 @@ pub(crate) fn theme_summary(cx: &App) -> (String, &'static str, &'static str) {
 /// The monospace face, with installed Nerd Fonts after it for glyphs the face lacks, such as
 /// the icons a shell prints.
 pub(crate) fn mono_font(cx: &App) -> Font {
-    let mut font = gpui_kit::font(cx.theme().mono_font_family.clone());
+    let mut font = gpui::font(cx.theme().mono_font_family.clone());
     font.fallbacks = ThemeState::global(cx).read(cx).icon_fonts().cloned();
     font
 }
 
 /// The serif face, reached only through the design layer's `display_serif` style.
 pub(crate) fn serif_font() -> Font {
-    gpui_kit::font("Instrument Serif")
+    gpui::font("Instrument Serif")
 }
 
 pub(crate) fn load_fonts(cx: &mut App) {
@@ -215,7 +213,7 @@ pub(crate) fn load_fonts(cx: &mut App) {
         Cow::Borrowed(mono_bold.as_slice()),
         Cow::Borrowed(serif.as_slice()),
     ]) {
-        eprintln!("kg: the bundled fonts could not load: {error}");
+        kg_core::log::error(format_args!("the bundled fonts could not load: {error}"));
     }
 }
 
@@ -227,6 +225,7 @@ mod catalog;
 mod colors;
 mod palette;
 mod tokens;
+mod watch;
 
 pub(crate) use tokens::{FOCUS_WIDTH, disabled_ink, fixed, scrim};
 
@@ -249,9 +248,9 @@ pub(crate) use colors::{
     terminal_selection,
 };
 #[cfg(test)]
-use gpui_kit::component::ThemeMode;
-#[cfg(test)]
 use kg_domain::ThemeFile;
+#[cfg(test)]
+use kg_kit::component::ThemeMode;
 #[cfg(test)]
 use palette::{FJORD_DARK, FJORD_LIGHT, builtins, default_theme, fjord, palette};
 #[cfg(test)]

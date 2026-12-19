@@ -1,18 +1,17 @@
-use std::cell::RefCell;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::BTreeMap;
 use std::ops::Range;
-use std::time::Duration;
 
-use gpui_kit::component::highlighter::{HighlightTheme, SyntaxHighlighter};
-use gpui_kit::component::input::{HighlightStyleResolver, Rope, RopeExt as _};
-use gpui_kit::{HighlightStyle, Hsla, StyledText};
+use gpui::{HighlightStyle, Hsla, StyledText};
 use kg_domain::{DiffFileView, DiffHunk, DiffLine, DiffLineKind, DiffSide};
-use tree_sitter::{InputEdit, Point};
+use kg_kit::component::theme::HighlightTheme;
+
+mod languages;
+mod tokenizer;
 
 const MAX_LINE: usize = 1000;
-const PARSE_BUDGET: Duration = Duration::from_millis(200);
 
-type Captures = Vec<(Range<usize>, String)>;
+type Captures = Vec<(Range<usize>, &'static str)>;
+type Tokens = Vec<(Range<usize>, &'static str)>;
 
 #[derive(Default)]
 pub(super) struct Syntax {
@@ -24,7 +23,7 @@ impl Syntax {
         self.lines.clear();
     }
 
-    pub(super) fn spans(&self, side: DiffSide, line: u32) -> &[(Range<usize>, String)] {
+    pub(super) fn spans(&self, side: DiffSide, line: u32) -> &[(Range<usize>, &'static str)] {
         self.lines.get(&key(side, line)).map_or(&[], Vec::as_slice)
     }
 }
@@ -56,7 +55,7 @@ pub(super) fn captures(view: &DiffFileView, path: &str, old_path: Option<&str>) 
 
 pub(super) fn line(
     text: &str,
-    spans: &[(Range<usize>, String)],
+    spans: &[(Range<usize>, &'static str)],
     changed: Option<&Range<usize>>,
     tint: Option<Hsla>,
     theme: &HighlightTheme,
@@ -66,7 +65,7 @@ pub(super) fn line(
 
 fn runs(
     text: &str,
-    spans: &[(Range<usize>, String)],
+    spans: &[(Range<usize>, &'static str)],
     changed: Option<&Range<usize>>,
     tint: Option<Hsla>,
     theme: &HighlightTheme,
@@ -188,24 +187,23 @@ fn old_text(file: &str, hunks: &[DiffHunk]) -> String {
     parts.join("\n")
 }
 
-fn place(
-    syntax: &mut Syntax,
-    side: DiffSide,
-    lines: &[(u32, Range<usize>)],
-    captures: &[(Range<usize>, String)],
-) {
-    for (capture, name) in captures {
-        for (number, line) in lines {
-            let start = capture.start.max(line.start);
-            let end = capture.end.min(line.end);
-            if start >= end {
-                continue;
+fn place(syntax: &mut Syntax, side: DiffSide, lines: &[(u32, Range<usize>)], tokens: &Tokens) {
+    for (token, name) in tokens {
+        let mut index = lines.partition_point(|(_, line)| line.end <= token.start);
+        while let Some((number, line)) = lines.get(index) {
+            if line.start >= token.end {
+                break;
             }
-            syntax
-                .lines
-                .entry(key(side, *number))
-                .or_default()
-                .push((start - line.start..end - line.start, name.clone()));
+            let start = token.start.max(line.start);
+            let end = token.end.min(line.end);
+            if start < end {
+                syntax
+                    .lines
+                    .entry(key(side, *number))
+                    .or_default()
+                    .push((start - line.start..end - line.start, *name));
+            }
+            index += 1;
         }
     }
 }
@@ -262,7 +260,7 @@ fn extension_language(extension: &str) -> &'static str {
         ("js", "javascript"),
         ("json", "json"),
         ("jsonc", "json"),
-        ("jsx", "javascript"),
+        ("jsx", "jsx"),
         ("kt", "kotlin"),
         ("kts", "kotlin"),
         ("lua", "lua"),
@@ -283,14 +281,18 @@ fn extension_language(extension: &str) -> &'static str {
         ("scala", "scala"),
         ("scss", "css"),
         ("sh", "bash"),
+        ("sql", "sql"),
         ("svelte", "svelte"),
+        ("svg", "html"),
         ("swift", "swift"),
         ("toml", "toml"),
         ("ts", "typescript"),
         ("tsx", "tsx"),
+        ("xml", "html"),
         ("yaml", "yaml"),
         ("yml", "yaml"),
         ("zig", "zig"),
+        ("zsh", "bash"),
     ];
     LANGUAGES
         .iter()
@@ -298,126 +300,16 @@ fn extension_language(extension: &str) -> &'static str {
         .map_or("text", |(_, language)| *language)
 }
 
-fn highlight(language: &str, source: &str) -> Vec<(Range<usize>, String)> {
+fn highlight(language: &str, source: &str) -> Tokens {
     if language == "text" || source.is_empty() {
         return Vec::new();
     }
-    thread_local! {
-        static CACHE: RefCell<HashMap<String, SyntaxHighlighter>> =
-            RefCell::new(HashMap::new());
-    }
-    CACHE.with(|cache| highlight_cached(&mut cache.borrow_mut(), language, source))
-}
-
-fn highlight_cached(
-    cache: &mut HashMap<String, SyntaxHighlighter>,
-    language: &str,
-    source: &str,
-) -> Vec<(Range<usize>, String)> {
-    let parsed = {
-        let highlighter = cache
-            .entry(language.to_owned())
-            .or_insert_with(|| SyntaxHighlighter::new(language));
-        if highlighter.language().as_ref() != language {
-            return Vec::new();
-        }
-        let rope = Rope::from_str(source);
-        let old_len = highlighter.text().len();
-        let old_end = highlighter.text().offset_to_point(old_len);
-        let new_end = rope.offset_to_point(rope.len());
-        let edit = InputEdit {
-            start_byte: 0,
-            old_end_byte: old_len,
-            new_end_byte: rope.len(),
-            start_position: Point::new(0, 0),
-            old_end_position: Point::new(old_end.row, old_end.column),
-            new_end_position: Point::new(new_end.row, new_end.column),
-        };
-        highlighter.update(Some(edit), &rope, Some(PARSE_BUDGET))
-    };
-    if !parsed {
-        cache.insert(language.to_owned(), SyntaxHighlighter::new(language));
-        return Vec::new();
-    }
-    let Some(highlighter) = cache.get_mut(language) else {
-        return Vec::new();
-    };
-    CAPTURES.with(|names| names.borrow_mut().clear());
-    let styles = highlighter.styles(&(0..source.len()), &Recorded);
-    let names = CAPTURES.with(|names| names.borrow().clone());
-    names_of(&names, styles)
-}
-
-// `styles` merges overlaps and returns colors, not capture names. Each call
-// records its name and hands back a color that only identifies that call.
-// The merged run keeps the winning call's color. The resolver has to be
-// `Sync`, so the names live in a thread local beside the highlighter cache.
-thread_local! {
-    static CAPTURES: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
-}
-
-struct Recorded;
-
-impl HighlightStyleResolver for Recorded {
-    fn style(&self, name: &str) -> Option<HighlightStyle> {
-        let color = CAPTURES.with(|names| {
-            let mut names = names.borrow_mut();
-            let color = marker(names.len())?;
-            names.push(name.to_owned());
-            Some(color)
-        })?;
-        Some(HighlightStyle {
-            color: Some(color),
-            ..Default::default()
-        })
-    }
-}
-
-fn names_of(
-    names: &[String],
-    styles: Vec<(Range<usize>, HighlightStyle)>,
-) -> Vec<(Range<usize>, String)> {
-    styles
-        .into_iter()
-        .filter_map(|(range, style)| Some((range, recorded_name(names, style.color?)?)))
-        .collect()
-}
-
-#[allow(
-    clippy::cast_precision_loss,
-    reason = "a capture index rides in the hue, and indexes stay far below f32's exact range"
-)]
-fn marker(index: usize) -> Option<Hsla> {
-    let hue = u32::try_from(index).ok()?;
-    Some(Hsla {
-        h: hue as f32,
-        s: 0.,
-        l: 0.,
-        a: 0.,
-    })
-}
-
-#[allow(
-    clippy::cast_possible_truncation,
-    clippy::cast_sign_loss,
-    clippy::cast_precision_loss,
-    reason = "reads back the capture index that marker stored in the hue"
-)]
-fn recorded_name(names: &[String], color: Hsla) -> Option<String> {
-    let zero = 0.0_f32.to_bits();
-    if color.s.to_bits() != zero || color.l.to_bits() != zero || color.a.to_bits() != zero {
-        return None;
-    }
-    let index = color.h as usize;
-    if (index as f32).to_bits() != color.h.to_bits() {
-        return None;
-    }
-    names.get(index).cloned()
+    tokenizer::highlight(language, source)
 }
 
 fn resolve(
     text: &str,
-    spans: &[(Range<usize>, String)],
+    spans: &[(Range<usize>, &'static str)],
     theme: &HighlightTheme,
 ) -> Vec<(Range<usize>, HighlightStyle)> {
     spans

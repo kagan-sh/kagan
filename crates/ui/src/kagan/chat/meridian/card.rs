@@ -1,4 +1,4 @@
-use gpui_kit::{App, Bounds, Pixels, Point, px};
+use gpui::{App, Bounds, Pixels, Point, px};
 
 use super::{ChatView, visible};
 use crate::design::{self, SpaceStep, fixed, space};

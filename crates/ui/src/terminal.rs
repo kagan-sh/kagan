@@ -3,18 +3,18 @@ mod keys;
 mod mouse;
 mod pointer;
 
-use std::rc::Rc;
+use std::sync::Arc;
 
-use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::{
+use gpui::{
     App, AppContext as _, BorderStyle, Bounds, Context, Entity, EventEmitter, FocusHandle,
     Focusable, Font, FontStyle, FontWeight, InteractiveElement as _, IntoElement, KeyDownEvent,
-    MouseButton, ParentElement as _, Pixels, Render, Role, SharedString, StrikethroughStyle,
-    Styled as _, Subscription, Task, TextAlign, TextRun, UnderlineStyle, Window, actions, canvas,
-    div, fill, outline, point, px, size,
+    MouseButton, ParentElement as _, Pixels, Render, Role, ShapedLine, SharedString,
+    StrikethroughStyle, Styled as _, Subscription, Task, TextAlign, TextRun, UnderlineStyle,
+    Window, actions, canvas, div, fill, outline, point, px, size,
 };
 use kg_core::{Cell, Color, Grid, Weight, Workspace, WorkspaceEvent};
-use kg_domain::{Op, OpResult, TERMINAL_COLS, TERMINAL_ROWS, ThreadId, ThreadOp};
+use kg_domain::{Op, OpResult, TERMINAL_COLS, TERMINAL_ROWS, TerminalColors, ThreadId, ThreadOp};
+use kg_kit::component::ActiveTheme as _;
 
 use crate::theme::terminal_color;
 use crate::ui_observe::UiObserveExt as _;
@@ -42,10 +42,70 @@ fn is_new_fit(sent: Option<(u16, u16)>, cols: u16, rows: u16) -> bool {
     fits_program(cols, rows) && sent != Some((cols, rows))
 }
 
+struct Glyphs {
+    grid: Arc<Grid>,
+    font: Font,
+    font_size: Pixels,
+    terminal: TerminalColors,
+    cell_width: Pixels,
+    lines: Vec<Option<ShapedLine>>,
+    text: String,
+    styles: Vec<(usize, Style)>,
+    text_runs: Vec<TextRun>,
+}
+
+impl Glyphs {
+    fn new(
+        grid: &Arc<Grid>,
+        font: &Font,
+        font_size: Pixels,
+        terminal: TerminalColors,
+        cell_width: Pixels,
+    ) -> Self {
+        Self {
+            grid: Arc::clone(grid),
+            font: font.clone(),
+            font_size,
+            terminal,
+            cell_width,
+            lines: vec![None; grid.lines.len()],
+            text: String::new(),
+            styles: Vec::new(),
+            text_runs: Vec::new(),
+        }
+    }
+
+    fn reuse(
+        &mut self,
+        grid: &Arc<Grid>,
+        font: &Font,
+        font_size: Pixels,
+        terminal: &TerminalColors,
+        cell_width: Pixels,
+    ) {
+        let same = Arc::ptr_eq(&self.grid, grid)
+            && self.font_size == font_size
+            && self.font == *font
+            && self.terminal == *terminal
+            && self.cell_width == cell_width;
+        if same {
+            return;
+        }
+        self.grid = Arc::clone(grid);
+        self.font = font.clone();
+        self.font_size = font_size;
+        self.terminal = *terminal;
+        self.cell_width = cell_width;
+        self.lines.clear();
+        self.lines.resize(grid.lines.len(), None);
+    }
+}
+
 pub(crate) struct TerminalView {
     thread: ThreadId,
     terminal: Option<u32>,
-    grid: Rc<Grid>,
+    grid: Arc<Grid>,
+    glyphs: Option<Glyphs>,
     size: Option<(u16, u16)>,
     font_size: u8,
     focus: FocusHandle,
@@ -77,7 +137,8 @@ impl TerminalView {
         let mut this = Self {
             thread,
             terminal,
-            grid: Rc::default(),
+            grid: Arc::default(),
+            glyphs: None,
             size: None,
             font_size,
             focus: cx.focus_handle(),
@@ -121,12 +182,17 @@ impl TerminalView {
 
     #[cfg(test)]
     pub(crate) fn grid(&self) -> &Grid {
-        &self.grid
+        self.grid.as_ref()
     }
 
     #[cfg(test)]
     pub(crate) fn reads(&self) -> usize {
         self.reads
+    }
+
+    #[cfg(all(test, unix))]
+    pub(crate) fn holds_paste(&self) -> bool {
+        self.held.is_some()
     }
 
     fn refresh(&mut self, cx: &mut Context<Self>) {
@@ -140,8 +206,8 @@ impl TerminalView {
         else {
             return;
         };
-        if *self.grid != grid {
-            self.grid = Rc::new(grid);
+        if !Arc::ptr_eq(&self.grid, &grid) {
+            self.grid = grid;
             cx.notify();
         }
     }
@@ -155,7 +221,7 @@ impl TerminalView {
 
     fn paste_menu(
         &mut self,
-        _: &gpui_kit::component::input::Paste,
+        _: &kg_kit::component::input::Paste,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -187,7 +253,7 @@ impl TerminalView {
 
     fn copy_menu(
         &mut self,
-        _: &gpui_kit::component::input::Copy,
+        _: &kg_kit::component::input::Copy,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -202,16 +268,8 @@ impl TerminalView {
             }),
             cx,
         );
-        cx.spawn(async move |_, cx| {
-            if let Ok(OpResult::Text(text)) = copied.await
-                && !text.is_empty()
-            {
-                cx.update(|cx| {
-                    crate::kagan::with_front(cx, |kagan, _, cx| kagan.copy(text, None, cx));
-                });
-            }
-        })
-        .detach();
+        cx.spawn(async move |_, cx| share_copy(copied.await, cx))
+            .detach();
     }
 
     fn page_up(&mut self, _: &ScrollPageUp, _: &mut Window, cx: &mut Context<Self>) {
@@ -305,7 +363,8 @@ impl TerminalView {
 
     // The canvas that paints the screen and sets the program's size to the room it has.
     fn screen(&self, view: Entity<Self>, cx: &mut Context<Self>) -> impl IntoElement {
-        let grid = self.grid.clone();
+        let grid = Arc::clone(&self.grid);
+        let paint_view = view.clone();
         let focus = self.focus.clone();
         // An extra terminal closes when its shell ends, so it is live while it is shown.
         let live = self.terminal.is_some()
@@ -358,7 +417,9 @@ impl TerminalView {
                                     },
                                 );
                             }
-                            paint_glyphs(&grid, bounds, &font, font_size, cell, window, cx);
+                            paint_view.update(cx, |terminal, cx| {
+                                terminal.paint_glyphs(&grid, bounds, &font, cell, window, cx);
+                            });
                         },
                     )
                     .size_full(),
@@ -424,11 +485,19 @@ impl Render for TerminalView {
     }
 }
 
+pub(super) fn share_copy(result: Result<OpResult, kg_domain::OpError>, cx: &mut gpui::AsyncApp) {
+    if let Ok(OpResult::Text(text)) = result
+        && !text.is_empty()
+    {
+        cx.update(|cx| crate::kagan::with_front(cx, |k, _, cx| k.copy(text, None, cx)));
+    }
+}
+
 pub(super) fn dispatch(op: ThreadOp, cx: &mut App) {
     crate::kagan::dispatch::logged(Op::Thread(op), cx);
 }
 
-fn cell_size(font: &Font, font_size: Pixels, window: &Window) -> gpui_kit::Size<Pixels> {
+fn cell_size(font: &Font, font_size: Pixels, window: &Window) -> gpui::Size<Pixels> {
     let text = window.text_system();
     let advance = text
         .advance(text.resolve_font(font), font_size, 'm')
@@ -438,7 +507,7 @@ fn cell_size(font: &Font, font_size: Pixels, window: &Window) -> gpui_kit::Size<
 }
 
 // A cell is one measured `m` wide. A font that measures nothing gets 0.6 em.
-fn cell_size_from(advance: Option<Pixels>, font_size: Pixels) -> gpui_kit::Size<Pixels> {
+fn cell_size_from(advance: Option<Pixels>, font_size: Pixels) -> gpui::Size<Pixels> {
     let width = advance
         .filter(|width| *width > px(0.))
         .unwrap_or(font_size * 0.6);
@@ -448,7 +517,7 @@ fn cell_size_from(advance: Option<Pixels>, font_size: Pixels) -> gpui_kit::Size<
     )
 }
 
-fn dimensions(area: gpui_kit::Size<Pixels>, cell: gpui_kit::Size<Pixels>) -> (u16, u16) {
+fn dimensions(area: gpui::Size<Pixels>, cell: gpui::Size<Pixels>) -> (u16, u16) {
     let fits = |length: Pixels, step: Pixels, max: u16| {
         (1..=max)
             .take_while(|count| step * f32::from(*count) <= length)
@@ -486,21 +555,36 @@ impl Style {
     }
 }
 
+#[cfg(test)]
 fn runs(line: &[Cell]) -> (String, Vec<(usize, Style)>) {
     let mut text = String::new();
-    let mut runs: Vec<(usize, Style)> = Vec::new();
+    let mut styles = Vec::new();
+    runs_into(line, &mut text, &mut styles);
+    (text, styles)
+}
+
+fn runs_into(line: &[Cell], text: &mut String, styles: &mut Vec<(usize, Style)>) {
+    text.clear();
+    text.reserve(
+        line.iter()
+            .map(|cell| 1 + cell.zerowidth.len())
+            .sum::<usize>(),
+    );
+    styles.clear();
+    styles.reserve(line.len());
     for cell in line {
         let start = text.len();
         text.push(cell.c);
-        text.extend(&cell.zerowidth);
+        for extra in cell.zerowidth.iter() {
+            text.push(extra);
+        }
         let len = text.len() - start;
         let style = Style::of(cell);
-        match runs.last_mut() {
+        match styles.last_mut() {
             Some((run, last)) if *last == style => *run += len,
-            _ => runs.push((len, style)),
+            _ => styles.push((len, style)),
         }
     }
-    (text, runs)
 }
 
 fn backgrounds(line: &[Cell]) -> Vec<(usize, usize, Color)> {
@@ -561,7 +645,7 @@ pub(crate) fn draws_cursor(live: bool, has_cursor: bool) -> bool {
 fn paint(
     grid: &Grid,
     bounds: Bounds<Pixels>,
-    cell: gpui_kit::Size<Pixels>,
+    cell: gpui::Size<Pixels>,
     window: &mut Window,
     cx: &mut App,
 ) {
@@ -582,29 +666,60 @@ fn paint(
     }
 }
 
-fn paint_glyphs(
-    grid: &Grid,
-    bounds: Bounds<Pixels>,
-    font: &Font,
-    font_size: Pixels,
-    cell: gpui_kit::Size<Pixels>,
-    window: &mut Window,
-    cx: &mut App,
-) {
-    for (index, line) in grid.lines.iter().enumerate() {
-        let (text, styles) = runs(line);
-        let styles: Vec<TextRun> = styles
-            .into_iter()
-            .map(|(len, style)| text_run(len, style, font, cx))
-            .collect();
-        let shaped = window.text_system().shape_line(
-            SharedString::from(text),
-            font_size,
-            &styles,
-            Some(cell.width),
-        );
-        let origin = bounds.origin + point(px(0.), cell.height * steps(index));
-        let _ = shaped.paint(origin, cell.height, TextAlign::Left, None, window, cx); // A line that fails to paint is drawn again on the next frame.
+impl TerminalView {
+    fn paint_glyphs(
+        &mut self,
+        grid: &Arc<Grid>,
+        bounds: Bounds<Pixels>,
+        font: &Font,
+        cell: gpui::Size<Pixels>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let font_size = px(f32::from(self.font_size));
+        let terminal = crate::theme::ThemeState::global(cx)
+            .read(cx)
+            .palette
+            .terminal();
+        let glyphs = self
+            .glyphs
+            .get_or_insert_with(|| Glyphs::new(grid, font, font_size, terminal, cell.width));
+        glyphs.reuse(grid, font, font_size, &terminal, cell.width);
+        let Glyphs {
+            lines,
+            text,
+            styles,
+            text_runs,
+            ..
+        } = glyphs;
+        for (index, line) in grid.lines.iter().enumerate() {
+            if lines[index].is_none() {
+                runs_into(line, text, styles);
+                text_runs.clear();
+                text_runs.reserve(styles.len());
+                text_runs.extend(
+                    styles
+                        .iter()
+                        .map(|(len, style)| text_run(*len, *style, font, cx)),
+                );
+                let shaped = window.text_system().shape_line(
+                    SharedString::from(text.as_str()),
+                    font_size,
+                    text_runs,
+                    Some(cell.width),
+                );
+                lines[index] = Some(shaped);
+            }
+            let origin = bounds.origin + point(px(0.), cell.height * steps(index));
+            let failed = lines[index].as_ref().is_some_and(|shaped| {
+                shaped
+                    .paint(origin, cell.height, TextAlign::Left, None, window, cx)
+                    .is_err()
+            });
+            if failed {
+                lines[index] = None;
+            }
+        }
     }
 }
 

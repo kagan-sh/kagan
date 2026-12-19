@@ -1,9 +1,3 @@
-#![allow(
-    clippy::unwrap_used,
-    clippy::expect_used,
-    reason = "a test stops at the first broken step"
-)]
-
 mod acp;
 mod agent;
 mod automation;
@@ -12,6 +6,7 @@ mod cleanup;
 mod details;
 mod diagnostics;
 mod diff;
+mod disk;
 mod environment;
 #[cfg(unix)]
 mod extra;
@@ -45,7 +40,7 @@ mod worktree;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use gpui_kit::{Entity, TestAppContext};
+use gpui::{Entity, TestAppContext};
 
 use kg_domain::*;
 
@@ -80,6 +75,7 @@ impl Fixture {
         kind: ProjectKind,
         seed: impl FnOnce(&kg_store::Store),
     ) -> Self {
+        cx.executor().allow_parking();
         let dir = tempfile::tempdir().unwrap();
         let project = ProjectId("project".into());
         let store = kg_store::Store::open(dir.path().join("kagan.sqlite3")).unwrap();
@@ -115,7 +111,7 @@ impl Fixture {
             project,
             workspace,
         } = self;
-        cx.update(gpui_kit::App::remove_global::<crate::workspace::WorkspaceGlobal>);
+        cx.update(gpui::App::remove_global::<crate::workspace::WorkspaceGlobal>);
         drop(workspace);
         cx.run_until_parked();
         let mut store = kg_store::Store::open(dir.path().join("kagan.sqlite3")).unwrap();
@@ -137,22 +133,30 @@ impl Fixture {
         Op::Thread(ThreadOp::Run(run))
     }
 
+    fn run_thread(&self, program: &str) -> Run {
+        run_in(self.project.clone(), program)
+    }
+
     fn run(&self, program: &str) -> Op {
-        Op::Thread(ThreadOp::Run(Box::new(Run {
-            link: kg_domain::Link::Terminal,
-            project_id: self.project.clone(),
-            program: program.into(),
-            title: None,
-            environment: EnvironmentSpec::ProjectDefault,
-            visibility: None,
-            parent_thread_id: None,
-            quiet: false,
-            lifecycle_owner_thread_id: None,
-            options: Vec::new(),
-            prompt: None,
-            prompt_file: None,
-            metadata: None,
-        })))
+        Op::Thread(ThreadOp::Run(Box::new(self.run_thread(program))))
+    }
+}
+
+fn run_in(project: ProjectId, program: impl Into<String>) -> Run {
+    Run {
+        link: kg_domain::Link::Terminal,
+        project_id: project,
+        program: program.into(),
+        title: None,
+        environment: EnvironmentSpec::ProjectDefault,
+        visibility: None,
+        parent_thread_id: None,
+        quiet: false,
+        lifecycle_owner_thread_id: None,
+        options: Vec::new(),
+        prompt: None,
+        prompt_file: None,
+        metadata: None,
     }
 }
 
@@ -161,7 +165,9 @@ fn open_at(
     dir: &tempfile::TempDir,
     cx: &mut TestAppContext,
     prepare: impl FnOnce(&mut Workspace) + 'static,
-) -> gpui_kit::Task<Result<gpui_kit::Entity<Workspace>>> {
+) -> gpui::Task<Result<gpui::Entity<Workspace>>> {
+    // A terminal's reader and exit threads wake the workspace from outside the test thread.
+    cx.executor().allow_parking();
     let home = dir.path().to_path_buf();
     cx.update(|cx| {
         Workspace::open_with(
@@ -190,6 +196,10 @@ fn program() -> &'static str {
 
 async fn op(op: Op, cx: &mut TestAppContext) -> Result<OpResult> {
     cx.update(|cx| Workspace::dispatch(op, cx)).await
+}
+
+async fn op_value(operation: Op, cx: &mut TestAppContext) -> OpResult {
+    op(operation, cx).await.unwrap()
 }
 
 async fn events(id: &ThreadId, cx: &mut TestAppContext) -> Vec<Event> {
@@ -329,6 +339,7 @@ fn plant_old_turn(db: &Path, id: &ThreadId) {
                     role: Role::Agent,
                     text: "still here".into(),
                     message_id: None,
+                    origin: None,
                     attachments: Vec::new(),
                 },
                 EventKind::Tool(ToolCall {
@@ -432,6 +443,17 @@ async fn started_personal(fixture: &Fixture, cx: &mut TestAppContext) -> (Thread
     (started.id, started.environment_id.unwrap())
 }
 
+async fn started_personal_note(
+    fixture: &Fixture,
+    cx: &mut TestAppContext,
+) -> (ThreadId, EnvironmentId, PathBuf, PathBuf) {
+    let (thread, environment_id) = started_personal(fixture, cx).await;
+    let folder = environment_of(&environment_id, cx).await.path;
+    let note = folder.join("valuable-note.txt");
+    std::fs::write(&note, "keep me").unwrap();
+    (thread, environment_id, folder, note)
+}
+
 fn pending_delete(cx: &mut TestAppContext) -> (PendingInteractionId, String) {
     cx.read(|cx| {
         let workspace = Workspace::global(cx);
@@ -440,7 +462,7 @@ fn pending_delete(cx: &mut TestAppContext) -> (PendingInteractionId, String) {
     })
 }
 
-fn dispatch_delete(id: &ThreadId, cx: &mut TestAppContext) -> gpui_kit::Task<Result<OpResult>> {
+fn dispatch_delete(id: &ThreadId, cx: &mut TestAppContext) -> gpui::Task<Result<OpResult>> {
     cx.update(|cx| {
         Workspace::dispatch(
             Op::Thread(ThreadOp::Delete {
@@ -450,6 +472,160 @@ fn dispatch_delete(id: &ThreadId, cx: &mut TestAppContext) -> gpui_kit::Task<Res
             cx,
         )
     })
+}
+
+async fn stop(id: &ThreadId, cx: &mut TestAppContext) {
+    op(Op::Thread(ThreadOp::Stop { id: id.clone() }), cx)
+        .await
+        .unwrap();
+}
+
+async fn expect_thread(operation: Op, cx: &mut TestAppContext) -> Thread {
+    let OpResult::Thread(thread) = op_value(operation, cx).await else {
+        panic!("thread")
+    };
+    thread
+}
+
+async fn expect_threads(operation: Op, cx: &mut TestAppContext) -> Vec<Thread> {
+    let OpResult::Threads(threads) = op_value(operation, cx).await else {
+        panic!("threads")
+    };
+    threads
+}
+
+async fn expect_project(operation: Op, cx: &mut TestAppContext) -> Project {
+    let OpResult::Project(project) = op_value(operation, cx).await else {
+        panic!("project")
+    };
+    project
+}
+
+#[cfg(unix)]
+async fn set_project_program(fixture: &Fixture, program: &str, cx: &mut TestAppContext) {
+    op(
+        Op::Project(ProjectOp::SetProgram {
+            id: fixture.project.clone(),
+            program: Some(program.into()),
+        }),
+        cx,
+    )
+    .await
+    .unwrap();
+}
+
+#[cfg(unix)]
+async fn discovered_programs(fixture: &Fixture, cx: &mut TestAppContext) -> ProgramList {
+    let OpResult::Programs(list) = op(
+        Op::Program(ProgramOp::Discover {
+            project_id: Some(fixture.project.clone()),
+        }),
+        cx,
+    )
+    .await
+    .unwrap() else {
+        panic!("programs")
+    };
+    list
+}
+
+#[cfg(unix)]
+fn programs_bin(fixture: &Fixture, names: &[&str], cx: &mut TestAppContext) -> std::path::PathBuf {
+    let bin = fixture.dir.path().join("bin");
+    std::fs::create_dir(&bin).unwrap();
+    for name in names {
+        fake_program(&bin, name, "true");
+    }
+    fixture.workspace.update(cx, |workspace, _| {
+        workspace.use_program_environment(&bin, std::path::Path::new("/bin/sh"));
+    });
+    bin
+}
+
+async fn stop_and_wait(id: &ThreadId, cx: &mut TestAppContext) {
+    stop(id, cx).await;
+    wait_for_status(id, ThreadStatus::Idle, cx).await;
+}
+
+async fn archive(id: &ThreadId, cx: &mut TestAppContext) {
+    op(Op::Thread(ThreadOp::Archive { id: id.clone() }), cx)
+        .await
+        .unwrap();
+}
+
+async fn unarchive(id: &ThreadId, cx: &mut TestAppContext) {
+    op(Op::Thread(ThreadOp::Unarchive { id: id.clone() }), cx)
+        .await
+        .unwrap();
+}
+
+async fn thread_list(cx: &mut TestAppContext) -> Vec<Thread> {
+    let OpResult::Threads(threads) = op(
+        Op::Thread(ThreadOp::List {
+            project_id: None,
+            archived: None,
+            limit: None,
+            before: None,
+        }),
+        cx,
+    )
+    .await
+    .unwrap() else {
+        panic!("threads")
+    };
+    threads
+}
+
+#[cfg(unix)]
+async fn project_threads(fixture: &Fixture, cx: &mut TestAppContext) -> Vec<Thread> {
+    let OpResult::Threads(threads) = op(
+        Op::Thread(ThreadOp::List {
+            project_id: Some(fixture.project.clone()),
+            archived: None,
+            limit: None,
+            before: None,
+        }),
+        cx,
+    )
+    .await
+    .unwrap() else {
+        panic!("threads")
+    };
+    threads
+}
+
+fn remove_project(fixture: &Fixture, cx: &mut TestAppContext) -> gpui::Task<Result<OpResult>> {
+    cx.update(|cx| {
+        Workspace::dispatch(
+            Op::Project(ProjectOp::Remove {
+                id: fixture.project.clone(),
+            }),
+            cx,
+        )
+    })
+}
+
+fn first_approval(cx: &mut TestAppContext) -> PendingInteractionId {
+    cx.read(|cx| {
+        Workspace::global(cx)
+            .read(cx)
+            .approvals()
+            .next()
+            .unwrap()
+            .id
+            .clone()
+    })
+}
+
+async fn answer_approve(approval: PendingInteractionId, cx: &mut TestAppContext) {
+    cx.update(|cx| Workspace::answer_standalone(approval, "approve".into(), cx))
+        .await
+        .unwrap();
+}
+
+async fn approve_pending(cx: &mut TestAppContext) {
+    let approval = first_approval(cx);
+    answer_approve(approval, cx).await;
 }
 
 fn hold_removal(fixture: &Fixture, cx: &mut TestAppContext) -> async_channel::Sender<()> {
@@ -482,6 +658,43 @@ fn hold_run(fixture: &Fixture, cx: &mut TestAppContext) -> async_channel::Sender
         });
     });
     release
+}
+
+fn hold_refresh(
+    fixture: &Fixture,
+    cx: &mut TestAppContext,
+) -> (async_channel::Sender<()>, async_channel::Receiver<()>) {
+    let (release, hold) = async_channel::bounded(1);
+    let (reached, entered) = async_channel::bounded(1);
+    cx.update(|cx| {
+        fixture.workspace.update(cx, |workspace, _| {
+            workspace
+                .holds
+                .insert(crate::workspace::Hold::Refresh, hold);
+            workspace
+                .refresh
+                .hold_reached
+                .insert(crate::workspace::Hold::Refresh, reached);
+        });
+    });
+    (release, entered)
+}
+
+fn release_refresh(
+    fixture: &Fixture,
+    release: &async_channel::Sender<()>,
+    cx: &mut TestAppContext,
+) {
+    cx.update(|cx| {
+        fixture.workspace.update(cx, |workspace, _| {
+            workspace.holds.remove(&crate::workspace::Hold::Refresh);
+            workspace
+                .refresh
+                .hold_reached
+                .remove(&crate::workspace::Hold::Refresh);
+        });
+    });
+    release.try_send(()).ok();
 }
 
 fn alive(pid: u32) -> bool {
@@ -519,6 +732,13 @@ fn gone(pid: u32) -> bool {
 
 struct Reap(u32);
 
+impl Reap {
+    fn of(id: &ThreadId, cx: &mut TestAppContext) -> Self {
+        // An immediate exit can end before Run returns, leaving nothing to reap.
+        Self(pid_of(id, cx).unwrap_or(0))
+    }
+}
+
 impl Drop for Reap {
     fn drop(&mut self) {
         // `kill -9 -- -1` signals every process the user owns.
@@ -552,8 +772,8 @@ async fn started(fixture: &Fixture, program: &str, cx: &mut TestAppContext) -> (
     let OpResult::Thread(started) = op(fixture.run(program), cx).await.unwrap() else {
         panic!("thread")
     };
-    let pid = pid_of(&started.id, cx).expect("the host started the program");
-    (started.id, Reap(pid))
+    let reap = Reap::of(&started.id, cx);
+    (started.id, reap)
 }
 
 fn pid_of(id: &ThreadId, cx: &mut TestAppContext) -> Option<u32> {
@@ -586,6 +806,10 @@ async fn screen_with(id: &ThreadId, needle: &str, cx: &mut TestAppContext) -> St
         }
         std::thread::sleep(std::time::Duration::from_millis(20));
     }
+}
+
+fn watch_ticks(cx: &mut TestAppContext) -> usize {
+    cx.update(|cx| Workspace::global(cx).read(cx).watch.ticks)
 }
 
 async fn type_in(id: &ThreadId, text: &str, cx: &mut TestAppContext) {
@@ -658,7 +882,7 @@ fn turn_counts(kinds: &[EventKind]) -> (usize, usize) {
     (started, ended)
 }
 
-async fn finish_quit(cx: &mut TestAppContext, quitting: gpui_kit::Task<Result<()>>) {
+async fn finish_quit(cx: &mut TestAppContext, quitting: gpui::Task<Result<()>>) {
     // stop_for_quit stops every running program and gives up at its 3s test-clock deadline.
     // A stopped program also needs real time: the terminal's exit waits a 500ms drain on the
     // wall clock, and Windows ConPTY keeps the output open until the pty is closed. Advance the
@@ -746,19 +970,19 @@ fn begin_wait(
     id: &ThreadId,
     timeout_ms: u64,
     cx: &mut TestAppContext,
-) -> gpui_kit::Task<Result<OpResult>> {
+) -> gpui::Task<Result<OpResult>> {
     let id = id.clone();
     cx.update(|cx| Workspace::dispatch(Op::Thread(ThreadOp::Wait { id, timeout_ms }), cx))
 }
 
 #[cfg(unix)]
-fn finish_wait(task: &gpui_kit::Task<Result<OpResult>>, cx: &mut TestAppContext) {
+fn finish_wait(task: &gpui::Task<Result<OpResult>>, cx: &mut TestAppContext) {
     drive(task, cx);
     assert!(task.is_ready(), "the wait never settled");
 }
 
 // Polls the app until `task` settles, the way a test's own awaits drive it.
-fn drive(task: &gpui_kit::Task<Result<OpResult>>, cx: &mut TestAppContext) {
+fn drive(task: &gpui::Task<Result<OpResult>>, cx: &mut TestAppContext) {
     for _ in 0..400 {
         cx.executor()
             .advance_clock(std::time::Duration::from_millis(50));
@@ -768,6 +992,7 @@ fn drive(task: &gpui_kit::Task<Result<OpResult>>, cx: &mut TestAppContext) {
         }
         std::thread::sleep(std::time::Duration::from_millis(20));
     }
+    panic!("the task never settled");
 }
 
 #[cfg(unix)]
@@ -827,7 +1052,7 @@ fn begin_ask(
     fields: Option<Vec<AskField>>,
     other: bool,
     cx: &mut TestAppContext,
-) -> gpui_kit::Task<Result<OpResult>> {
+) -> gpui::Task<Result<OpResult>> {
     let id = id.clone();
     let title = title.to_owned();
     cx.update(|cx| {
@@ -860,11 +1085,7 @@ async fn open_ask(id: &ThreadId, cx: &mut TestAppContext) -> PendingInteraction 
 }
 
 #[cfg(unix)]
-async fn answer_ask(
-    ask: gpui_kit::Task<Result<OpResult>>,
-    expected_option: &str,
-    expected_text: &str,
-) {
+async fn answer_ask(ask: gpui::Task<Result<OpResult>>, expected_option: &str, expected_text: &str) {
     let OpResult::Answered { option, text } = ask.await.unwrap() else {
         panic!("asked");
     };
@@ -872,6 +1093,38 @@ async fn answer_ask(
         (option.as_str(), text.as_str()),
         (expected_option, expected_text)
     );
+}
+
+#[cfg(unix)]
+async fn answer_fields_yes(
+    ask: gpui::Task<Result<OpResult>>,
+    id: &ThreadId,
+    open: &PendingInteraction,
+    values: std::collections::BTreeMap<String, serde_json::Value>,
+    cx: &mut TestAppContext,
+) {
+    cx.update(|cx| Workspace::answer_fields(id, open.id.clone(), "yes".into(), values, cx))
+        .await
+        .unwrap();
+    answer_ask(ask, "yes", "Yes").await;
+}
+
+#[cfg(unix)]
+async fn answered_event(id: &ThreadId, cx: &mut TestAppContext) -> EventKind {
+    let OpResult::Event(Some(event)) = op(
+        Op::Thread(ThreadOp::WaitEvent {
+            id: id.clone(),
+            kind: "answered".into(),
+            after_seq: None,
+            timeout_ms: 1_000,
+        }),
+        cx,
+    )
+    .await
+    .unwrap() else {
+        panic!("answered");
+    };
+    event.kind
 }
 
 async fn pending(id: &ThreadId, cx: &mut TestAppContext) -> Vec<PendingInteraction> {
@@ -899,7 +1152,7 @@ async fn sleeping(cx: &mut TestAppContext) -> (Fixture, ThreadId) {
     (fixture, id)
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 #[cfg(unix)]
 async fn an_ask_that_offers_other_stores_it(cx: &mut TestAppContext) {
     let (_fixture, id) = sleeping(cx).await;
@@ -926,7 +1179,7 @@ async fn an_ask_that_offers_other_stores_it(cx: &mut TestAppContext) {
     assert!(pending(&id, cx).await.is_empty());
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 #[cfg(unix)]
 async fn an_other_answer_returns_the_text_that_was_typed(cx: &mut TestAppContext) {
     let (_fixture, id) = sleeping(cx).await;
@@ -940,7 +1193,7 @@ async fn an_other_answer_returns_the_text_that_was_typed(cx: &mut TestAppContext
     answer_ask(ask, "other", "Something else entirely").await;
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 #[cfg(unix)]
 async fn an_ask_refuses_an_option_named_other(cx: &mut TestAppContext) {
     let (_fixture, id) = sleeping(cx).await;
@@ -976,7 +1229,7 @@ async fn an_ask_refuses_an_option_named_other(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 #[cfg(unix)]
 async fn an_ask_refuses_an_option_named_cancel(cx: &mut TestAppContext) {
     let (_fixture, id) = sleeping(cx).await;
@@ -1012,7 +1265,7 @@ async fn an_ask_refuses_an_option_named_cancel(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 #[cfg(unix)]
 async fn a_cancel_for_another_thread_is_refused(cx: &mut TestAppContext) {
     let (fixture, id) = sleeping(cx).await;
@@ -1040,7 +1293,7 @@ async fn a_cancel_for_another_thread_is_refused(cx: &mut TestAppContext) {
     answer_ask(ask, "yes", "Yes").await;
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 #[cfg(unix)]
 async fn an_answered_permission_leaves_no_answered_line(cx: &mut TestAppContext) {
     let (_fixture, id) = sleeping(cx).await;
@@ -1062,7 +1315,7 @@ async fn an_answered_permission_leaves_no_answered_line(cx: &mut TestAppContext)
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 #[cfg(unix)]
 async fn ask_with_fields_stores_them_and_answered_carries_values(cx: &mut TestAppContext) {
     let (fixture, id) = sleeping(cx).await;
@@ -1093,21 +1346,8 @@ async fn ask_with_fields_stores_them_and_answered_carries_values(cx: &mut TestAp
     .unwrap();
     assert!(pending(&id, cx).await.is_empty());
     answer_ask(ask, "yes", "Yes").await;
-    let OpResult::Event(Some(event)) = op(
-        Op::Thread(ThreadOp::WaitEvent {
-            id: id.clone(),
-            kind: "answered".into(),
-            after_seq: None,
-            timeout_ms: 1_000,
-        }),
-        cx,
-    )
-    .await
-    .unwrap() else {
-        panic!("answered");
-    };
     assert_eq!(
-        event.kind,
+        answered_event(&id, cx).await,
         EventKind::Answered {
             title: "Ship it?".into(),
             option: "yes".into(),
@@ -1117,7 +1357,7 @@ async fn ask_with_fields_stores_them_and_answered_carries_values(cx: &mut TestAp
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 #[cfg(unix)]
 async fn ask_rejects_duplicate_select_choice_ids(cx: &mut TestAppContext) {
     let (_fixture, id) = sleeping(cx).await;
@@ -1198,7 +1438,7 @@ fn select_field(choices: Vec<InteractionOption>, default: Option<&str>) -> AskFi
     }
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 #[cfg(unix)]
 async fn ask_refuses_repeated_field_ids_text_over_its_caps_and_a_default_outside_the_choices(
     cx: &mut TestAppContext,
@@ -1257,7 +1497,7 @@ async fn ask_refuses_repeated_field_ids_text_over_its_caps_and_a_default_outside
     }
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 #[cfg(unix)]
 async fn ask_refuses_more_fields_or_choices_than_the_caps_and_takes_a_full_form(
     cx: &mut TestAppContext,
@@ -1304,13 +1544,10 @@ async fn ask_refuses_more_fields_or_choices_than_the_caps_and_takes_a_full_form(
     for n in 0..31 {
         values.insert(format!("f{n:02}"), serde_json::json!("x"));
     }
-    cx.update(|cx| Workspace::answer_fields(&id, open.id, "yes".into(), values, cx))
-        .await
-        .unwrap();
-    answer_ask(ask, "yes", "Yes").await;
+    answer_fields_yes(ask, &id, &open, values, cx).await;
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 #[cfg(unix)]
 async fn ask_answer_refuses_a_missing_unknown_or_wrong_kind_field(cx: &mut TestAppContext) {
     let (_fixture, id) = sleeping(cx).await;
@@ -1362,13 +1599,10 @@ async fn ask_answer_refuses_a_missing_unknown_or_wrong_kind_field(cx: &mut TestA
         ("name".to_owned(), json!("Ada")),
         ("notify".to_owned(), json!(true)),
     ]);
-    cx.update(|cx| Workspace::answer_fields(&id, open.id, "yes".into(), values, cx))
-        .await
-        .unwrap();
-    answer_ask(ask, "yes", "Yes").await;
+    answer_fields_yes(ask, &id, &open, values, cx).await;
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 #[cfg(unix)]
 async fn ask_answer_requires_a_whole_number(cx: &mut TestAppContext) {
     let (_fixture, id) = sleeping(cx).await;
@@ -1397,13 +1631,10 @@ async fn ask_answer_requires_a_whole_number(cx: &mut TestAppContext) {
         "{error}"
     );
     let values = std::collections::BTreeMap::from([("retries".to_owned(), json!(2))]);
-    cx.update(|cx| Workspace::answer_fields(&id, open.id, "yes".into(), values, cx))
-        .await
-        .unwrap();
-    answer_ask(ask, "yes", "Yes").await;
+    answer_fields_yes(ask, &id, &open, values, cx).await;
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 #[cfg(unix)]
 async fn a_required_select_refuses_none_and_takes_a_choice(cx: &mut TestAppContext) {
     let (_fixture, id) = sleeping(cx).await;
@@ -1431,13 +1662,10 @@ async fn a_required_select_refuses_none_and_takes_a_choice(cx: &mut TestAppConte
     );
     let mut values = std::collections::BTreeMap::new();
     values.insert("mode".into(), json!("fast"));
-    cx.update(|cx| Workspace::answer_fields(&id, open.id, "yes".into(), values, cx))
-        .await
-        .unwrap();
-    answer_ask(ask, "yes", "Yes").await;
+    answer_fields_yes(ask, &id, &open, values, cx).await;
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 #[cfg(unix)]
 async fn ask_answer_accepts_none_for_a_select(cx: &mut TestAppContext) {
     let (_fixture, id) = sleeping(cx).await;
@@ -1462,27 +1690,9 @@ async fn ask_answer_accepts_none_for_a_select(cx: &mut TestAppContext) {
     let open = open_ask(&id, cx).await;
     let mut values = std::collections::BTreeMap::new();
     values.insert("mode".into(), serde_json::Value::Null);
-    cx.update(|cx| {
-        Workspace::answer_fields(&id, open.id.clone(), "yes".into(), values.clone(), cx)
-    })
-    .await
-    .unwrap();
-    answer_ask(ask, "yes", "Yes").await;
-    let OpResult::Event(Some(event)) = op(
-        Op::Thread(ThreadOp::WaitEvent {
-            id: id.clone(),
-            kind: "answered".into(),
-            after_seq: None,
-            timeout_ms: 1_000,
-        }),
-        cx,
-    )
-    .await
-    .unwrap() else {
-        panic!("answered");
-    };
+    answer_fields_yes(ask, &id, &open, values.clone(), cx).await;
     assert_eq!(
-        event.kind,
+        answered_event(&id, cx).await,
         EventKind::Answered {
             title: "Ship it?".into(),
             option: "yes".into(),
@@ -1559,6 +1769,7 @@ fn sent_text(events: &[Event]) -> Vec<&str> {
                 text,
                 message_id: None,
                 attachments,
+                ..
             } if attachments.is_empty() => Some(text.as_str()),
             EventKind::Message { .. } => panic!("unexpected message {event:?}"),
             _ => None,
@@ -1571,7 +1782,7 @@ fn dispatch_send(
     id: &ThreadId,
     text: &str,
     cx: &mut TestAppContext,
-) -> gpui_kit::Task<Result<OpResult>> {
+) -> gpui::Task<Result<OpResult>> {
     cx.update(|cx| {
         Workspace::dispatch(
             Op::Thread(ThreadOp::Send {
@@ -1645,6 +1856,8 @@ fn install_plugin(dir: &Path, enabled: bool) {
             approved: json!({}),
             skills: vec!["skills/demo".into()],
             error: None,
+            note: None,
+            state: None,
         })
         .unwrap();
 }
@@ -1824,6 +2037,8 @@ fn plugin(id: &str, root: &Path, source: &str, commit: Option<&str>, approved: &
         },
         skills: Vec::new(),
         error: None,
+        note: None,
+        state: None,
     }
 }
 
@@ -1875,25 +2090,14 @@ fn assert_diagnostics_keeps_secrets_out(text: &str) {
     assert!(!text.contains("removed"), "{text}");
 }
 
-#[cfg(unix)]
 fn worktree_run(fixture: &Fixture, title: Option<&str>, base: Option<&str>) -> Op {
     Op::Thread(ThreadOp::Run(Box::new(Run {
-        link: kg_domain::Link::Terminal,
-        project_id: fixture.project.clone(),
-        program: program().into(),
         title: title.map(str::to_owned),
         environment: EnvironmentSpec::Worktree {
             base_branch: base.map(str::to_owned),
             branch: None,
         },
-        visibility: None,
-        parent_thread_id: None,
-        quiet: false,
-        lifecycle_owner_thread_id: None,
-        options: Vec::new(),
-        prompt: None,
-        prompt_file: None,
-        metadata: None,
+        ..fixture.run_thread(program())
     })))
 }
 
@@ -2050,25 +2254,20 @@ async fn stop_archive_and_settle(
     environment_id: &EnvironmentId,
     cx: &mut TestAppContext,
 ) -> Environment {
-    op(Op::Thread(ThreadOp::Stop { id: thread.clone() }), cx)
-        .await
-        .unwrap();
-    wait_for_status(thread, ThreadStatus::Idle, cx).await;
-    op(Op::Thread(ThreadOp::Archive { id: thread.clone() }), cx)
-        .await
-        .unwrap();
-    let mut folder = environment_of(environment_id, cx).await;
+    stop_and_wait(thread, cx).await;
+    archive(thread, cx).await;
     for _ in 0..40 {
         cx.executor()
             .advance_clock(std::time::Duration::from_secs(1));
         cx.run_until_parked();
-        folder = environment_of(environment_id, cx).await;
+        let folder = environment_of(environment_id, cx).await;
         if folder.status == EnvironmentStatus::Error || !folder.path.exists() {
             break;
         }
         std::thread::sleep(std::time::Duration::from_millis(50));
     }
-    folder
+    wait_until_settled(cx);
+    environment_of(environment_id, cx).await
 }
 
 #[cfg(unix)]
@@ -2094,6 +2293,8 @@ async fn folder_plugin_fixture(cx: &mut TestAppContext) -> Fixture {
                 approved: json!({ "folders": { "notes": "Notes" } }),
                 skills: Vec::new(),
                 error: None,
+                note: None,
+                state: None,
             })
             .unwrap();
     })
@@ -2135,8 +2336,8 @@ fn assert_folder_write_absent(fixture: &Fixture) {
     assert!(row.approved["paths"]["notes"].is_null());
 }
 
-#[gpui_kit::test]
-async fn a_surface_page_verb_is_refused_outside_a_preview(cx: &mut TestAppContext) {
+#[gpui::test]
+async fn a_surface_page_verb_reaches_the_window_driver(cx: &mut TestAppContext) {
     let _fixture = Fixture::new(cx).await;
     let plugin = PluginId("dev.example".into());
     let click = Op::Surface(SurfaceOp::Click {
@@ -2144,11 +2345,8 @@ async fn a_surface_page_verb_is_refused_outside_a_preview(cx: &mut TestAppContex
         id: "board".into(),
         ref_id: 1,
     });
-    let refusal = Err(OpError::Invalid(
-        "drive a web panel in `kg plugin preview`".into(),
-    ));
-    assert_eq!(op(click, cx).await, refusal);
-    // A snapshot is refused too: a page can show an answer it has not hidden yet.
+    let unavailable = Err(OpError::Failed(UI_UNAVAILABLE.into()));
+    assert_eq!(op(click, cx).await, unavailable);
     assert_eq!(
         op(
             Op::Surface(SurfaceOp::Snapshot {
@@ -2158,15 +2356,16 @@ async fn a_surface_page_verb_is_refused_outside_a_preview(cx: &mut TestAppContex
             cx
         )
         .await,
-        refusal
+        unavailable
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_browser_command_needs_a_window(cx: &mut TestAppContext) {
     let _fixture = Fixture::new(cx).await;
     let status = Op::Browser(kg_domain::BrowserOp::Status {
         thread_id: ThreadId("thr_browser".into()),
+        tab: None,
     });
     assert!(!crate::dispatch::serialized(&status));
     assert!(matches!(
@@ -2190,19 +2389,10 @@ async fn stopped_worktree(
     let folder = environment_of(thread.environment_id.as_ref().unwrap(), cx)
         .await
         .path;
-    op(
-        Op::Thread(ThreadOp::Stop {
-            id: thread.id.clone(),
-        }),
-        cx,
-    )
-    .await
-    .unwrap();
-    wait_for_status(&thread.id, ThreadStatus::Idle, cx).await;
+    stop_and_wait(&thread.id, cx).await;
     (thread.id, folder)
 }
 
-#[cfg(unix)]
 fn wait_until_gone(path: &Path, cx: &mut TestAppContext) {
     for _ in 0..400 {
         cx.executor()
@@ -2214,6 +2404,22 @@ fn wait_until_gone(path: &Path, cx: &mut TestAppContext) {
         std::thread::sleep(std::time::Duration::from_millis(20));
     }
     panic!("{} was never removed", path.display());
+}
+
+fn wait_until_settled(cx: &mut TestAppContext) {
+    for _ in 0..400 {
+        cx.executor()
+            .advance_clock(std::time::Duration::from_millis(50));
+        cx.run_until_parked();
+        let settled = cx.read(|cx| {
+            Workspace::try_global(cx).is_none_or(|workspace| workspace.read(cx).removing.is_empty())
+        });
+        if settled {
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    panic!("removals were never settled");
 }
 const TOOL_THREAD: &str = "thr_tool";
 
@@ -2242,7 +2448,7 @@ fn set_tool_host(
                 crate::PluginRequest::CallTool { name, .. } => reply(&name),
                 _ => Err(OpError::Failed("unexpected plugin request".into())),
             };
-            gpui_kit::Task::ready(result)
+            gpui::Task::ready(result)
         }));
     });
 }
@@ -2281,7 +2487,7 @@ async fn tool_pair(id: &ThreadId, cx: &mut TestAppContext) -> (String, String, T
     (name.clone(), started.clone(), *status)
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_plugin_tool_call_writes_started_then_ended_ok(cx: &mut TestAppContext) {
     let (fixture, id) = tool_thread(cx).await;
     set_tool_host(&fixture, cx, |name| {
@@ -2305,7 +2511,7 @@ async fn a_plugin_tool_call_writes_started_then_ended_ok(cx: &mut TestAppContext
     assert!(started.starts_with("tool_"), "{started}");
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_failing_tool_call_writes_ended_error(cx: &mut TestAppContext) {
     let (fixture, id) = tool_thread(cx).await;
     set_tool_host(&fixture, cx, |_| {
@@ -2320,7 +2526,7 @@ async fn a_failing_tool_call_writes_ended_error(cx: &mut TestAppContext) {
     assert_eq!(status, ToolOutcome::Error);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_plugin_error_reply_writes_ended_error(cx: &mut TestAppContext) {
     let (fixture, id) = tool_thread(cx).await;
     set_tool_host(&fixture, cx, |_| {
@@ -2342,7 +2548,7 @@ async fn a_plugin_error_reply_writes_ended_error(cx: &mut TestAppContext) {
     assert_eq!(status, ToolOutcome::Error);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn two_tool_calls_get_distinct_paired_ids(cx: &mut TestAppContext) {
     let (fixture, id) = tool_thread(cx).await;
     set_tool_host(&fixture, cx, |_| {
@@ -2376,7 +2582,7 @@ async fn two_tool_calls_get_distinct_paired_ids(cx: &mut TestAppContext) {
     assert_ne!(first_start, second_start);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_tool_with_no_host_writes_both_rows_with_error(cx: &mut TestAppContext) {
     let (_fixture, id) = tool_thread(cx).await;
     let error = call_tool(&id, "editor_open", json!({}), cx)
@@ -2388,7 +2594,7 @@ async fn a_tool_with_no_host_writes_both_rows_with_error(cx: &mut TestAppContext
     assert_eq!(status, ToolOutcome::Error);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_missing_thread_writes_no_tool_events(cx: &mut TestAppContext) {
     let (fixture, _) = tool_thread(cx).await;
     let missing = ThreadId("thr_missing".into());
@@ -2405,7 +2611,7 @@ async fn a_missing_thread_writes_no_tool_events(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn skill_load_writes_tool_events(cx: &mut TestAppContext) {
     let (fixture, id) = tool_thread(cx).await;
     let folder = fixture.dir.path().join("skills").join("probe");
@@ -2430,7 +2636,7 @@ async fn skill_load_writes_tool_events(cx: &mut TestAppContext) {
     assert_eq!(status, ToolOutcome::Ok);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_failing_skill_load_writes_ended_error(cx: &mut TestAppContext) {
     let (_fixture, id) = tool_thread(cx).await;
     let error = call_tool(&id, "skill_load", json!({ "name": "missing" }), cx)

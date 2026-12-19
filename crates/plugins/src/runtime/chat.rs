@@ -1,15 +1,15 @@
 use std::future::Future;
 use std::time::Duration;
 
-use gpui_shell::{HostArguments, HostError, HostModule, HostValue};
+use crate::module::{HostArguments, HostError, HostModule, HostValue};
 use kg_core::{Workspace, WorkspaceEvent};
 use kg_domain::{
     Event, InteractionOption, Link, Op, OpResult, Order, PendingInteraction, PendingInteractionId,
-    ThreadId, ThreadOp,
+    PluginId, ThreadId, ThreadOp,
 };
 use serde::Deserialize;
 
-use crate::area::{argument, awaited, dispatch, error, to_host, with_app};
+use crate::area::{argument, awaited, dispatch, dispatch_plugin, error, to_host, with_app};
 use crate::threads::{EventsOptions, optional, shown_thread};
 
 // `items` reads 100 a call when the caller names no limit, and refuses more than 200.
@@ -17,19 +17,20 @@ const ITEMS: u32 = 100;
 const ITEMS_MOST: u32 = 200;
 const WAIT: u64 = 60_000;
 
-pub(crate) fn module() -> HostModule {
+pub(crate) fn module(plugin: &PluginId) -> HostModule {
+    let sender = plugin.clone();
     HostModule::new("kagan/chat")
         .declarations(include_str!("chat.d.ts"))
         .async_function("items", items)
         .async_function("waitItem", wait_item)
         .async_function("approvals", approvals)
-        .async_function("send", send)
+        .async_function("send", move |arguments| send(&sender, arguments))
         .async_function("cancel", cancel)
         .async_function("draft", crate::ui_host::draft)
         .async_function("setDraft", crate::ui_host::set_draft)
 }
 
-pub(crate) fn chat(id: &ThreadId, cx: &gpui_kit::App) -> Result<(), HostError> {
+pub(crate) fn chat(id: &ThreadId, cx: &gpui::App) -> Result<(), HostError> {
     shown_thread(id, cx)?;
     let acp = Workspace::global(cx)
         .read(cx)
@@ -109,8 +110,8 @@ fn wait_in(
     id: ThreadId,
     after_seq: u64,
     timeout: Duration,
-    cx: &mut gpui_kit::App,
-) -> gpui_kit::Task<Result<Option<Event>, HostError>> {
+    cx: &mut gpui::App,
+) -> gpui::Task<Result<Option<Event>, HostError>> {
     let (sender, receiver) = async_channel::unbounded();
     let watched = id.clone();
     // Subscribe before reading the log, so nothing logged between the two is missed.
@@ -215,17 +216,21 @@ fn option(option: InteractionOption) -> OptionShown {
 }
 
 fn send(
+    plugin: &PluginId,
     arguments: &HostArguments,
 ) -> Result<impl Future<Output = Result<HostValue, HostError>> + Send + use<>, HostError> {
     let id = ThreadId(arguments.string(0)?.to_owned());
     let text = arguments.string(1)?.to_owned();
     with_app(|cx| chat(&id, cx))??;
-    dispatch(Op::Thread(ThreadOp::Input {
-        id,
-        terminal: None,
-        text,
-        attachments: Vec::new(),
-    }))
+    dispatch_plugin(
+        Op::Thread(ThreadOp::Input {
+            id,
+            terminal: None,
+            text,
+            attachments: Vec::new(),
+        }),
+        plugin,
+    )
 }
 
 fn cancel(

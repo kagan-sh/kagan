@@ -1,6 +1,6 @@
 # Skills
 
-A skill is a folder of instructions an agent can load for one kind of task. You use skills to teach an agent a job you repeat, such as writing release notes or building a plugin. The folder has a `SKILL.md`:
+A skill is a folder of instructions an agent loads for one kind of task, such as release notes or building a plugin. Its `SKILL.md`:
 
 ```markdown
 ---
@@ -11,9 +11,7 @@ description: Write release notes from the git log.
 Read the commits since the last tag. Group them by feature and fix.
 ```
 
-The lines between `---` are the `name` and the `description`. The name is lowercase letters and hyphens, and it matches the folder name. The rest is the instructions.
-
-The agent sees each name and description, and loads the instructions only when it needs them.
+Between the `---` lines are `name` (lowercase letters and hyphens, matching the folder) and `description`. The rest is instructions. The agent sees each name and description and loads instructions only when needed.
 
 ## Manage skills
 
@@ -28,63 +26,60 @@ kg skill add <path>
 kg skill remove my-skill
 ```
 
-- `start` shows the Skills page with the new-skill box open, in the window. Say what the skill should do, and your agent writes it in a thread.
-- `new` makes a folder in your skills. `--project` makes it in the project. `--template` starts it from `blank` (the default), `review-pr`, `release-notes`, or `debug-test`.
-- `add` copies a skill folder you already have.
-- `remove` deletes one of your skills or a project skill. It cannot remove a built-in skill or a plugin skill.
-- A name that starts with `kg-` is reserved. `new` and `add` refuse it.
+- `start` opens the Skills page with the new-skill box; describe the skill and your agent writes it in a thread.
+- `new` makes a folder in your skills, or in the project with `--project`. `--template` picks `blank` (default), `review-pr`, `release-notes`, or `debug-test`.
+- `add` copies an existing skill folder.
+- `remove` deletes one of your or a project's skills, not a built-in or plugin skill.
+- Names starting with `kg-` are reserved; `new` and `add` refuse them.
 
 ## Where skills come from
 
-Four places. The same name in two places: the later place wins.
+Four sources; a later source wins on a duplicate name:
 
 1. Built into `kg`.
-2. An enabled plugin.
+2. Enabled plugin.
 3. Your skills: `<data folder>/skills`.
-4. The project: `<project>/.kagan/skills`.
+4. Project: `<project>/.kagan/skills`.
 
-The same name twice in one place: kagan uses neither, and `kg skill list` shows the error. A user or project name cannot start with `kg-`. That prefix belongs to bundled and plugin skills.
+A duplicate name within one source uses neither and shows an error in `kg skill list`. User and project names cannot start with `kg-`.
 
 > [!CAUTION]
-> Before you start an agent in a repository you do not trust, read `.kagan/skills`. An agent can obey instructions that cause damage to your files.
+> Before starting an agent in a repository you do not trust, read `.kagan/skills`. An agent can obey instructions that damage your files.
 
 ## Built-in skills
 
 - `kg-cli`: threads, projects, and folders.
-- `kg-threads`: create and operate a thread. The note names it before a child thread. A new thread's program receives this skill.
+- `kg-threads`: create and operate a thread. The note names it before a child thread; a new thread's program receives this skill.
 - `kg-plugin-authoring`: make a plugin.
-- `kg-prototype`: show a page inline in a reply — an interactive page, chart, table, diagram, mockup, demo, report, visualization or dashboard. Inline prototypes render inert; click **Open in Preview** and **`Run scripts`** in the Preview tab to opt in to inline scripts.
+- `kg-prototype`: show an inline page — interactive page, chart, table, diagram, mockup, demo, report, visualization or dashboard. Inline prototypes render inert; click **Open in Preview** and **`Run scripts`** in the Preview tab to opt in to inline scripts.
 - `kg-skill-creator`: write a skill.
 - `kg-ui`: operate the open window from `kg`.
-- `kg-plugin-commands`: the `kg` commands that running plugins add. Only when a plugin adds one.
+- `kg-plugin-commands`: `kg` commands running plugins add; only when a plugin adds one.
 - `kg-customize`: change the theme, keys, preferences, agent rules, or skill folders.
 
 ### Skill discovery and loading
 
-kagan reads only its own skill folders: built-in, plugin, your skills in `<data folder>/skills`, and project skills in `.kagan/skills`. It does not read another app's skills.
-
-Each start resolves those. A change gets a new hash, so a running thread keeps the folder it started with. Claude and Codex can also load them with `skill_load`. The other programs do not get that tool.
+kagan reads only its own skill folders: built-in, plugin, `<data folder>/skills`, and `.kagan/skills`; never another app's. Each start resolves them; a change gets a new hash, so a running thread keeps its starting folder. Claude and Codex can also load them with `skill_load`; other programs do not get that tool.
 
 ### Where each program looks
 
-- **Claude** receives the set as a plugin: `--plugin-dir` in a terminal thread, and the session's plugin list in a chat, so both kinds of thread see it.
-- **Codex** looks in `.agents/skills`.
-- **OpenCode** looks in `.opencode/skills`.
-- **Kimi** receives `--skills-dir`. That flag replaces Kimi's own discovery, so kagan also passes Kimi's usual user and project roots.
-- **Pi** receives `--skill`.
+- **Claude** gets the set as a plugin: `--plugin-dir` in a terminal thread, the session's plugin list in a chat.
+- **Codex** looks in `.agents/skills`; **OpenCode** in `.opencode/skills`.
+- **Kimi** gets `--skills-dir`. That flag replaces Kimi's own discovery, so kagan also passes Kimi's usual user and project roots.
+- **Pi** gets `--skill`.
 
-A chat whose agent launches through an ACP adapter takes no skills-folder flags: a `claude` chat gets skills through its session, while `agy` and `kimi` chats do not receive native skill folders. Recognized agents without a native skills-folder integration (such as `amp`, `aider`, `goose`, `qwen`, `copilot`, `grok`, or `droid`) and unrecognized custom programs do not receive kagan's skill folders either.
+A chat whose agent launches through an ACP adapter takes no skills-folder flags: a `claude` chat gets skills through its session, while `agy` and `kimi` chats do not receive native skill folders. Recognized agents without a native skills-folder integration (such as `amp`, `aider`, `goose`, `qwen`, `copilot`, `grok`, or `droid`) and unrecognized custom programs get no kagan skill folders either.
 
 ### Links kagan adds
 
-kagan adds a link only when the name is free. It leaves your own folders alone and removes only its own links. It never writes a program's global config.
+kagan adds a link only when the name is free, leaves your folders alone, removes only its own links, and never writes a program's global config.
 
-Each link gets its own `.git/info/exclude` line. Those lines stay until you put a real folder at that name. A stale line only hides a name kagan once linked. Your own folder at that name removes the line.
+Each link gets its own `.git/info/exclude` line. Lines stay until you put a real folder at that name; a stale line only hides a name kagan once linked, and your folder removes it.
 
-On Windows, if the account cannot create a symlink, Codex or OpenCode starts without those links and the thread shows a warning.
+On Windows, if the account cannot create a symlink, Codex or OpenCode starts without the links and the thread shows a warning.
 
 ### Folders other programs also read
 
-Codex uses `.agents/skills`. Kimi and OpenCode in that repository also read that folder.
+Codex uses `.agents/skills`; Kimi and OpenCode in that repository also read it.
 
-A Codex or OpenCode program opened in the same repository outside kagan also sees the links in `.agents/skills` or `.opencode/skills`. kagan has no per-run skills path for those programs that keeps their own skills separate. Two Codex or OpenCode threads in one folder share the links, so a later start repoints them. OpenCode may list a skill twice when a Codex thread linked it under `.agents/skills` and an OpenCode thread linked it under `.opencode/skills`. Kimi, Pi, and Claude do not add a repository folder.
+A Codex or OpenCode program opened in the same repository outside kagan also sees links in `.agents/skills` or `.opencode/skills`. kagan has no per-run skills path for those programs that keeps their own skills separate. Two Codex or OpenCode threads in one folder share the links, so a later start repoints them. OpenCode may list a skill twice when a Codex thread linked it under `.agents/skills` and an OpenCode thread linked it under `.opencode/skills`. Kimi, Pi, and Claude do not add a repository folder.

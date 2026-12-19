@@ -2,7 +2,7 @@ use std::ffi::{OsStr, OsString};
 use std::io::BufRead as _;
 use std::path::{Path, PathBuf};
 
-use gpui_kit::{AppContext as _, AsyncApp, WeakEntity};
+use gpui::{AppContext as _, AsyncApp, WeakEntity};
 use jiff::civil::Date;
 use jiff::tz::TimeZone;
 use kg_domain::{Conversation, Timestamp};
@@ -154,8 +154,7 @@ async fn resume_checked(
             (workspace.database.clone(), config_dir(workspace))
         })
         .map_err(closed)?;
-    let id = record.id.clone();
-    let stored = database.call(move |store| store.conversation(&id)).await?;
+    let stored = database.conversation(&record.id).await?;
     let last = match stored {
         None => Last::None,
         Some(conversation) => {
@@ -215,11 +214,7 @@ async fn resume_discovered(
         return Ok((Vec::new(), Some((spec.fresh_notice)(stored.is_some()))));
     };
     if stored.as_ref() != Some(&conversation) {
-        let id = record.id.clone();
-        let save = conversation.clone();
-        database
-            .call(move |store| store.set_conversation(&id, &save))
-            .await?;
+        save_conversation(&database, &record.id, &conversation).await?;
     }
     Ok((
         vec![
@@ -243,11 +238,7 @@ async fn remember(
         Last::Gone => LOST_CONVERSATION,
     };
     let conversation = Conversation::fresh();
-    let id = thread.clone();
-    let stored = conversation.clone();
-    database
-        .call(move |store| store.set_conversation(&id, &stored))
-        .await?;
+    save_conversation(database, thread, &conversation).await?;
     Ok((
         resume(flag, &conversation),
         (start == Start::Again).then_some(notice),
@@ -263,20 +254,27 @@ async fn named(
     cx: &mut AsyncApp,
 ) -> Result<(Vec<OsString>, Option<&'static str>)> {
     let database = crate::workspace::database(this, cx)?;
-    let id = record.id.clone();
-    let stored = database.call(move |store| store.conversation(&id)).await?;
+    let stored = database.conversation(&record.id).await?;
     let conversation = stored.clone().unwrap_or_else(Conversation::fresh);
     if stored.is_none() {
-        let id = record.id.clone();
-        let save = conversation.clone();
-        database
-            .call(move |store| store.set_conversation(&id, &save))
-            .await?;
+        save_conversation(&database, &record.id, &conversation).await?;
     }
     Ok((
         vec![OsString::from(flag), session(prefix, &conversation)],
         (stored.is_none() && start == Start::Again).then_some(NO_CONVERSATION),
     ))
+}
+
+async fn save_conversation(
+    database: &crate::host::database::Database,
+    thread: &kg_domain::ThreadId,
+    conversation: &Conversation,
+) -> Result<()> {
+    let id = thread.clone();
+    let save = conversation.clone();
+    database
+        .call(move |store| store.set_conversation(&id, &save))
+        .await
 }
 
 // OpenCode 2.x refuses a session id that does not start with `ses_`; its own ids carry it.

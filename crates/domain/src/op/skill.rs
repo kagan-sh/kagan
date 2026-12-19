@@ -134,8 +134,10 @@ impl Skill {
             .strip_prefix("---\n")
             .and_then(|text| text.split_once("\n---\n"))
             .ok_or_else(|| OpError::Invalid("SKILL.md needs YAML frontmatter".into()))?;
+        let value =
+            super::frontmatter::parse(yaml).map_err(|error| OpError::Invalid(error.to_string()))?;
         let header: Header =
-            serde_yaml_ng::from_str(yaml).map_err(|error| OpError::Invalid(error.to_string()))?;
+            serde_json::from_value(value).map_err(|error| OpError::Invalid(error.to_string()))?;
         let valid = !name.is_empty()
             && name.split('-').all(|part| {
                 !part.is_empty()

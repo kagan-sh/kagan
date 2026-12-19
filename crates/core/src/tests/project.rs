@@ -1,27 +1,28 @@
-use gpui_kit::TestAppContext;
+use gpui::TestAppContext;
 use kg_domain::*;
 
 use crate::Workspace;
 
+#[cfg(unix)]
+use super::stopped_worktree;
+#[cfg(unix)]
+use super::wait_until_settled;
 use super::{
-    Fixture, SshRewrite, dispatch_delete, environment_of, git_in, hold_removal, op, pending_delete,
-    program, started, started_personal, thread,
+    Fixture, SshRewrite, answer_approve, dispatch_delete, environment_of, expect_project,
+    expect_thread, git_in, hold_removal, op, pending_delete, program, run_in, started,
+    started_personal, stop, thread, wait_until_gone,
 };
 #[cfg(unix)]
-use super::{empty_repo, hold_run, repo_dir, wait_for_status, worktree_run};
-#[cfg(unix)]
-use super::{stopped_worktree, wait_until_gone};
+use super::{archive, empty_repo, hold_run, remove_project, repo_dir, stop_and_wait, worktree_run};
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn adding_a_folder_makes_one_project(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let folder = fixture.dir.path().join("site");
     std::fs::create_dir(&folder).unwrap();
     let add = |path: std::path::PathBuf| Op::Project(ProjectOp::Add { path });
 
-    let OpResult::Project(project) = op(add(folder.clone()), cx).await.unwrap() else {
-        panic!()
-    };
+    let project = expect_project(add(folder.clone()), cx).await;
     assert_eq!(project.name, "site");
     assert_eq!(project.kind, ProjectKind::Standard);
     assert_eq!(project.path, dunce::canonicalize(&folder).unwrap());
@@ -39,7 +40,7 @@ async fn adding_a_folder_makes_one_project(cx: &mut TestAppContext) {
     assert_eq!(long.to_string(), "the project path is too long");
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn adding_a_repo_records_its_origin_url_without_credentials(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let _rewrite = SshRewrite::install(fixture.dir.path());
@@ -74,17 +75,12 @@ async fn adding_a_repo_records_its_origin_url_without_credentials(cx: &mut TestA
         std::fs::create_dir(&folder).unwrap();
         git_in(&folder, &["init"]);
         git_in(&folder, &["remote", "add", "origin", origin]);
-        let OpResult::Project(project) = op(Op::Project(ProjectOp::Add { path: folder }), cx)
-            .await
-            .unwrap()
-        else {
-            panic!()
-        };
+        let project = expect_project(Op::Project(ProjectOp::Add { path: folder }), cx).await;
         assert_eq!(project.git_remote_url.as_deref(), Some(stored), "{origin}");
     }
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn personal_is_last_in_both_sidebars(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let zebra = fixture.dir.path().join("Zebra");
@@ -112,17 +108,12 @@ async fn personal_is_last_in_both_sidebars(cx: &mut TestAppContext) {
     }
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn reorder_moves_a_standard_project_and_keeps_personal_last(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let zebra = fixture.dir.path().join("Zebra");
     std::fs::create_dir(&zebra).unwrap();
-    let OpResult::Project(zebra) = op(Op::Project(ProjectOp::Add { path: zebra }), cx)
-        .await
-        .unwrap()
-    else {
-        panic!("zebra")
-    };
+    let zebra = expect_project(Op::Project(ProjectOp::Add { path: zebra }), cx).await;
     op(
         Op::Project(ProjectOp::Reorder {
             id: zebra.id.clone(),
@@ -152,7 +143,7 @@ async fn reorder_moves_a_standard_project_and_keeps_personal_last(cx: &mut TestA
     assert!(matches!(refused, Err(OpError::Invalid(_))), "{refused:?}");
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_project_cannot_be_added_to_a_folder_that_is_being_removed(cx: &mut TestAppContext) {
     let fixture = Fixture::personal(cx).await;
     let (thread, environment_id) = started_personal(&fixture, cx).await;
@@ -161,9 +152,7 @@ async fn a_project_cannot_be_added_to_a_folder_that_is_being_removed(cx: &mut Te
     let deleting = dispatch_delete(&thread, cx);
     cx.run_until_parked();
     let (approval, _) = pending_delete(cx);
-    cx.update(|cx| Workspace::answer_standalone(approval, "approve".into(), cx))
-        .await
-        .unwrap();
+    answer_approve(approval, cx).await;
     deleting.await.unwrap();
     assert!(folder.exists());
     let error = op(
@@ -176,11 +165,10 @@ async fn a_project_cannot_be_added_to_a_folder_that_is_being_removed(cx: &mut Te
     .unwrap_err();
     assert!(error.to_string().contains("being removed"), "{error}");
     release.try_send(()).unwrap();
-    cx.run_until_parked();
-    assert!(!folder.exists());
+    wait_until_gone(&folder, cx);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_project_in_a_personal_folder_keeps_it_when_its_thread_is_deleted(
     cx: &mut TestAppContext,
 ) {
@@ -207,19 +195,8 @@ async fn a_project_in_a_personal_folder_keeps_it_when_its_thread_is_deleted(
         .await;
     op(
         Op::Thread(ThreadOp::Run(Box::new(Run {
-            link: kg_domain::Link::Terminal,
-            project_id: ProjectId("linked".into()),
-            program: program().into(),
             title: Some("linked".into()),
-            environment: EnvironmentSpec::ProjectDefault,
-            visibility: None,
-            parent_thread_id: None,
-            quiet: false,
-            lifecycle_owner_thread_id: None,
-            options: Vec::new(),
-            prompt: None,
-            prompt_file: None,
-            metadata: None,
+            ..run_in(ProjectId("linked".into()), program())
         }))),
         cx,
     )
@@ -229,15 +206,13 @@ async fn a_project_in_a_personal_folder_keeps_it_when_its_thread_is_deleted(
     cx.run_until_parked();
     let (approval, question) = pending_delete(cx);
     assert!(!question.contains("permanently"), "{question}");
-    cx.update(|cx| Workspace::answer_standalone(approval, "approve".into(), cx))
-        .await
-        .unwrap();
+    answer_approve(approval, cx).await;
     deleting.await.unwrap();
     assert_eq!(std::fs::read_to_string(&note).unwrap(), "keep me");
     drop(fixture);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn remove_project_asks_and_keeps_the_folder(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let folder = fixture.dir.path().join("keep.txt");
@@ -273,9 +248,7 @@ async fn remove_project_asks_and_keeps_the_folder(cx: &mut TestAppContext) {
     let confirm = cx.update(|cx| Workspace::dispatch(remove(), cx));
     cx.run_until_parked();
     let (approval, _) = pending_delete(cx);
-    cx.update(|cx| Workspace::answer_standalone(approval, "approve".into(), cx))
-        .await
-        .unwrap();
+    answer_approve(approval, cx).await;
     confirm.await.unwrap();
     assert!(folder.exists());
     assert!(
@@ -297,15 +270,18 @@ async fn remove_project_asks_and_keeps_the_folder(cx: &mut TestAppContext) {
     }));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_serialized_request_runs_while_a_removal_waits_for_a_person(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let remove = Op::Project(ProjectOp::Remove {
         id: fixture.project.clone(),
     });
     assert!(!crate::dispatch::serialized(&remove));
-    let snapshot = Op::Ui(UiOp::Snapshot { window: 0 });
-    assert!(crate::dispatch::serialized(&snapshot));
+    let preference = Op::Preference(PreferenceOp::Set {
+        key: "density".into(),
+        value: serde_json::json!("default"),
+    });
+    assert!(crate::dispatch::serialized(&preference));
     let removing = cx.update(|cx| Workspace::dispatch(remove, cx));
     cx.run_until_parked();
     let (approval, _) = pending_delete(cx);
@@ -313,10 +289,7 @@ async fn a_serialized_request_runs_while_a_removal_waits_for_a_person(cx: &mut T
     // The queue is one request wide: a handler that awaited this answer would hold every
     // `kg` command until the person answered.
     assert!(op(Op::Sidebar, cx).await.is_ok());
-    assert!(matches!(
-        op(snapshot, cx).await,
-        Err(OpError::Failed(message)) if message == UI_UNAVAILABLE
-    ));
+    assert!(op(preference, cx).await.is_ok());
 
     cx.update(|cx| Workspace::answer_standalone(approval, "decline".into(), cx))
         .await
@@ -324,14 +297,14 @@ async fn a_serialized_request_runs_while_a_removal_waits_for_a_person(cx: &mut T
     assert!(removing.await.is_err());
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_stopped_command_takes_its_project_removal_question_with_it(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let remove = |requester| {
         let op = Op::Project(ProjectOp::Remove {
             id: fixture.project.clone(),
         });
-        move |cx: &mut gpui_kit::App| Workspace::dispatch_for(op, Some(requester), cx)
+        move |cx: &mut gpui::App| Workspace::dispatch_for(op, Some(requester), cx)
     };
     let project = |cx: &mut TestAppContext| {
         cx.update(|cx| {
@@ -385,14 +358,12 @@ async fn a_stopped_command_takes_its_project_removal_question_with_it(cx: &mut T
     let removing = cx.update(remove(crate::Requester::new(gone)));
     cx.run_until_parked();
     let (approval, _) = pending_delete(cx);
-    cx.update(|cx| Workspace::answer_standalone(approval, "approve".into(), cx))
-        .await
-        .unwrap();
+    answer_approve(approval, cx).await;
     removing.await.unwrap();
     assert!(project(cx).await.is_err());
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn remove_project_refuses_personal_and_running_programs(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let (thread_id, _reap) = started(&fixture, program(), cx).await;
@@ -420,22 +391,15 @@ async fn remove_project_refuses_personal_and_running_programs(cx: &mut TestAppCo
     assert_eq!(thread(&thread_id, cx).await.status, ThreadStatus::Active);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn remove_project_is_refused_while_a_moved_thread_runs_in_its_folder(
     cx: &mut TestAppContext,
 ) {
     let fixture = Fixture::new(cx).await;
     let folder = fixture.dir.path().join("Target");
     std::fs::create_dir(&folder).unwrap();
-    let OpResult::Project(target) = op(Op::Project(ProjectOp::Add { path: folder }), cx)
-        .await
-        .unwrap()
-    else {
-        panic!("project")
-    };
-    let OpResult::Thread(started) = op(fixture.run(program()), cx).await.unwrap() else {
-        panic!("thread")
-    };
+    let target = expect_project(Op::Project(ProjectOp::Add { path: folder }), cx).await;
+    let started = expect_thread(fixture.run(program()), cx).await;
     op(
         Op::Thread(ThreadOp::Move {
             id: started.id.clone(),
@@ -457,32 +421,20 @@ async fn remove_project_is_refused_while_a_moved_thread_runs_in_its_folder(
         matches!(refused, OpError::Invalid(ref message) if message.contains("move it back")),
         "{refused}"
     );
-    op(Op::Thread(ThreadOp::Stop { id: started.id }), cx)
-        .await
-        .unwrap();
+    stop(&started.id, cx).await;
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 async fn remove_project_is_allowed_once_a_moved_threads_folder_is_retired(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let repo = repo_dir(&fixture);
     empty_repo(&repo);
-    let OpResult::Thread(started) = op(worktree_run(&fixture, Some("moved"), None), cx)
-        .await
-        .unwrap()
-    else {
-        panic!("thread")
-    };
+    let started = expect_thread(worktree_run(&fixture, Some("moved"), None), cx).await;
     let environment = started.environment_id.clone().expect("worktree");
     let folder = fixture.dir.path().join("Target");
     std::fs::create_dir(&folder).unwrap();
-    let OpResult::Project(target) = op(Op::Project(ProjectOp::Add { path: folder }), cx)
-        .await
-        .unwrap()
-    else {
-        panic!("project")
-    };
+    let target = expect_project(Op::Project(ProjectOp::Add { path: folder }), cx).await;
     op(
         Op::Thread(ThreadOp::Move {
             id: started.id.clone(),
@@ -492,23 +444,8 @@ async fn remove_project_is_allowed_once_a_moved_threads_folder_is_retired(cx: &m
     )
     .await
     .unwrap();
-    op(
-        Op::Thread(ThreadOp::Stop {
-            id: started.id.clone(),
-        }),
-        cx,
-    )
-    .await
-    .unwrap();
-    wait_for_status(&started.id, ThreadStatus::Idle, cx).await;
-    op(
-        Op::Thread(ThreadOp::Archive {
-            id: started.id.clone(),
-        }),
-        cx,
-    )
-    .await
-    .unwrap();
+    stop_and_wait(&started.id, cx).await;
+    archive(&started.id, cx).await;
     let fixture = fixture
         .restart(cx, |store| {
             let mut folder = store.environment(&environment).unwrap().unwrap();
@@ -517,73 +454,37 @@ async fn remove_project_is_allowed_once_a_moved_threads_folder_is_retired(cx: &m
             store.put_environment(&folder).unwrap();
         })
         .await;
-    let removing = cx.update(|cx| {
-        Workspace::dispatch(
-            Op::Project(ProjectOp::Remove {
-                id: fixture.project.clone(),
-            }),
-            cx,
-        )
-    });
+    wait_until_settled(cx);
+    let removing = remove_project(&fixture, cx);
     cx.run_until_parked();
     let asked = cx.read(|cx| Workspace::global(cx).read(cx).approvals().count());
     assert_eq!(asked, 1, "removing the project asks once");
     let (approval, _) = pending_delete(cx);
-    cx.update(|cx| Workspace::answer_standalone(approval, "approve".into(), cx))
-        .await
-        .unwrap();
+    answer_approve(approval, cx).await;
     removing.await.unwrap();
     assert!(repo.exists());
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 async fn remove_project_removes_worktrees_and_archived_threads(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let repo = repo_dir(&fixture);
     empty_repo(&repo);
-    let OpResult::Thread(started) = op(worktree_run(&fixture, Some("notes"), None), cx)
-        .await
-        .unwrap()
-    else {
-        panic!("thread")
-    };
+    let started = expect_thread(worktree_run(&fixture, Some("notes"), None), cx).await;
     let folder = environment_of(started.environment_id.as_ref().unwrap(), cx)
         .await
         .path;
-    op(
-        Op::Thread(ThreadOp::Stop {
-            id: started.id.clone(),
-        }),
-        cx,
-    )
-    .await
-    .unwrap();
-    wait_for_status(&started.id, ThreadStatus::Idle, cx).await;
-    op(
-        Op::Thread(ThreadOp::Archive {
-            id: started.id.clone(),
-        }),
-        cx,
-    )
-    .await
-    .unwrap();
-    let removing = cx.update(|cx| {
-        Workspace::dispatch(
-            Op::Project(ProjectOp::Remove {
-                id: fixture.project.clone(),
-            }),
-            cx,
-        )
-    });
+    stop_and_wait(&started.id, cx).await;
+    archive(&started.id, cx).await;
+    let removing = remove_project(&fixture, cx);
     cx.run_until_parked();
     let (approval, question) = pending_delete(cx);
     assert!(question.contains("and its thread"), "{question}");
-    cx.update(|cx| Workspace::answer_standalone(approval, "approve".into(), cx))
-        .await
-        .unwrap();
+    answer_approve(approval, cx).await;
     removing.await.unwrap();
-    assert!(!folder.exists());
+    wait_until_gone(&folder, cx);
+    wait_until_settled(cx);
     assert!(repo.exists());
     assert!(
         op(Op::Thread(ThreadOp::Get { id: started.id }), cx)
@@ -593,43 +494,21 @@ async fn remove_project_removes_worktrees_and_archived_threads(cx: &mut TestAppC
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 async fn remove_project_reports_a_worktree_git_keeps(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let repo = repo_dir(&fixture);
     empty_repo(&repo);
-    let OpResult::Thread(started) = op(worktree_run(&fixture, Some("dirty"), None), cx)
-        .await
-        .unwrap()
-    else {
-        panic!("thread")
-    };
+    let started = expect_thread(worktree_run(&fixture, Some("dirty"), None), cx).await;
     let folder = environment_of(started.environment_id.as_ref().unwrap(), cx)
         .await
         .path;
     std::fs::write(folder.join("valuable.txt"), "keep").unwrap();
-    op(
-        Op::Thread(ThreadOp::Stop {
-            id: started.id.clone(),
-        }),
-        cx,
-    )
-    .await
-    .unwrap();
-    wait_for_status(&started.id, ThreadStatus::Idle, cx).await;
-    let removing = cx.update(|cx| {
-        Workspace::dispatch(
-            Op::Project(ProjectOp::Remove {
-                id: fixture.project.clone(),
-            }),
-            cx,
-        )
-    });
+    stop_and_wait(&started.id, cx).await;
+    let removing = remove_project(&fixture, cx);
     cx.run_until_parked();
     let (approval, _) = pending_delete(cx);
-    cx.update(|cx| Workspace::answer_standalone(approval, "approve".into(), cx))
-        .await
-        .unwrap();
+    answer_approve(approval, cx).await;
     let OpResult::Warnings(warnings) = removing.await.unwrap() else {
         panic!("warnings")
     };
@@ -649,7 +528,7 @@ async fn remove_project_reports_a_worktree_git_keeps(cx: &mut TestAppContext) {
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_restart_finishes_a_project_removal_cut_between_worktrees(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let repo = repo_dir(&fixture);
@@ -669,25 +548,17 @@ async fn a_restart_finishes_a_project_removal_cut_between_worktrees(cx: &mut Tes
     worktrees.sort_by(|a, b| a.0.cmp(&b.0));
     let [(_, first), (_, second)] = worktrees;
     let release = hold_removal(&fixture, cx);
-    let removing = cx.update(|cx| {
-        Workspace::dispatch(
-            Op::Project(ProjectOp::Remove {
-                id: fixture.project.clone(),
-            }),
-            cx,
-        )
-    });
+    let removing = remove_project(&fixture, cx);
     cx.run_until_parked();
     let (approval, _) = pending_delete(cx);
-    cx.update(|cx| Workspace::answer_standalone(approval, "approve".into(), cx))
-        .await
-        .unwrap();
+    answer_approve(approval, cx).await;
     release.send(()).await.unwrap();
     wait_until_gone(&first, cx);
     assert!(second.exists());
     drop(removing);
     let fixture = fixture.restart(cx, |_| {}).await;
     wait_until_gone(&second, cx);
+    wait_until_settled(cx);
     assert!(repo.exists());
     assert!(
         op(
@@ -699,19 +570,10 @@ async fn a_restart_finishes_a_project_removal_cut_between_worktrees(cx: &mut Tes
         .await
         .is_ok()
     );
-    let removing = cx.update(|cx| {
-        Workspace::dispatch(
-            Op::Project(ProjectOp::Remove {
-                id: fixture.project.clone(),
-            }),
-            cx,
-        )
-    });
+    let removing = remove_project(&fixture, cx);
     cx.run_until_parked();
     let (approval, _) = pending_delete(cx);
-    cx.update(|cx| Workspace::answer_standalone(approval, "approve".into(), cx))
-        .await
-        .unwrap();
+    answer_approve(approval, cx).await;
     removing.await.unwrap();
     assert!(
         op(
@@ -726,7 +588,7 @@ async fn a_restart_finishes_a_project_removal_cut_between_worktrees(cx: &mut Tes
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_run_still_preparing_blocks_the_project_removal(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let repo = repo_dir(&fixture);
@@ -762,26 +624,17 @@ async fn a_run_still_preparing_blocks_the_project_removal(cx: &mut TestAppContex
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_run_after_the_removal_began_is_refused(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let repo = repo_dir(&fixture);
     empty_repo(&repo);
     let (_, folder) = stopped_worktree(&fixture, "first", cx).await;
     let release = hold_removal(&fixture, cx);
-    let removing = cx.update(|cx| {
-        Workspace::dispatch(
-            Op::Project(ProjectOp::Remove {
-                id: fixture.project.clone(),
-            }),
-            cx,
-        )
-    });
+    let removing = remove_project(&fixture, cx);
     cx.run_until_parked();
     let (approval, _) = pending_delete(cx);
-    cx.update(|cx| Workspace::answer_standalone(approval, "approve".into(), cx))
-        .await
-        .unwrap();
+    answer_approve(approval, cx).await;
     cx.run_until_parked();
     let error = op(worktree_run(&fixture, Some("late"), None), cx)
         .await
@@ -789,10 +642,10 @@ async fn a_run_after_the_removal_began_is_refused(cx: &mut TestAppContext) {
     assert!(error.to_string().contains("being removed"), "{error}");
     release.try_send(()).unwrap();
     removing.await.unwrap();
-    assert!(!folder.exists());
+    wait_until_gone(&folder, cx);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_refresh_keeps_the_project_and_environment_entities(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let (thread_id, _reap) = started(&fixture, program(), cx).await;
@@ -804,13 +657,11 @@ async fn a_refresh_keeps_the_project_and_environment_entities(cx: &mut TestAppCo
         (
             workspace
                 .project(&fixture.project)
-                .map(gpui_kit::Entity::entity_id),
+                .map(gpui::Entity::entity_id),
             workspace
                 .environment(&environment_id)
-                .map(gpui_kit::Entity::entity_id),
-            workspace
-                .thread(&thread_id)
-                .map(gpui_kit::Entity::entity_id),
+                .map(gpui::Entity::entity_id),
+            workspace.thread(&thread_id).map(gpui::Entity::entity_id),
         )
     });
     assert!(before.0.is_some() && before.1.is_some() && before.2.is_some());
@@ -829,13 +680,11 @@ async fn a_refresh_keeps_the_project_and_environment_entities(cx: &mut TestAppCo
         (
             workspace
                 .project(&fixture.project)
-                .map(gpui_kit::Entity::entity_id),
+                .map(gpui::Entity::entity_id),
             workspace
                 .environment(&environment_id)
-                .map(gpui_kit::Entity::entity_id),
-            workspace
-                .thread(&thread_id)
-                .map(gpui_kit::Entity::entity_id),
+                .map(gpui::Entity::entity_id),
+            workspace.thread(&thread_id).map(gpui::Entity::entity_id),
         )
     });
     assert_eq!(before, after);

@@ -1,4 +1,4 @@
-use gpui_kit::{AnyWindowHandle, AppContext as _, Task, TestAppContext, px, size};
+use gpui::{AnyWindowHandle, AppContext as _, Task, TestAppContext, px, size};
 use kg_core::Workspace;
 use kg_domain::{
     AskField, InteractionOption, Op, OpError, OpResult, OptionRole, ThreadId, ThreadOp,
@@ -6,8 +6,9 @@ use kg_domain::{
 
 use crate::tests::app::picker::{open_programs, start_in_plain_folder};
 use crate::tests::kagan::{
-    chord, click, filled_with, focused_of, open, open_settings, press_key, repo_thread, run_shell,
-    selected_of, show_panels, shows, value_of, wait_until, wait_until_reporting,
+    approvals_waiting, chord, click, filled_with, focused_of, next_approval, open, open_settings,
+    press_key, repo_thread, run_shell, selected_of, show_panels, shows, value_of, wait_until,
+    wait_until_reporting, yes_no_options,
 };
 
 fn install_options() -> Vec<InteractionOption> {
@@ -27,53 +28,49 @@ fn install_options() -> Vec<InteractionOption> {
     ]
 }
 
-fn approvals(cx: &mut TestAppContext) -> usize {
-    cx.update(|cx| Workspace::global(cx).read(cx).approvals().count())
-}
-
-fn first_approval(cx: &mut TestAppContext) -> kg_domain::PendingInteractionId {
-    cx.update(|cx| {
-        Workspace::global(cx)
-            .read(cx)
-            .approvals()
-            .next()
-            .expect("an approval")
-            .id
-            .clone()
-    })
-}
-
 fn ask_install(cx: &mut TestAppContext) -> Task<Result<String, OpError>> {
     let asked = cx.update(|cx| {
         Workspace::ask_for_person(None, None, "Install hello?".into(), install_options(), cx)
     });
-    wait_until(cx, |cx| approvals(cx) == 1);
+    wait_until(cx, |cx| approvals_waiting(cx) == 1);
     asked
 }
 
 fn decline(cx: &mut TestAppContext, asked: Task<Result<String, OpError>>) {
-    let id = first_approval(cx);
+    let id = next_approval(cx);
     let answered = cx.update(|cx| Workspace::answer_standalone(id, "decline".into(), cx));
     cx.foreground_executor().block_test(answered).unwrap();
     assert_eq!(
         cx.foreground_executor().block_test(asked).unwrap(),
         "decline"
     );
-    wait_until(cx, |cx| approvals(cx) == 0);
+    wait_until(cx, |cx| approvals_waiting(cx) == 0);
 }
 
-#[gpui_kit::test]
-fn a_person_question_opens_the_panels_and_keeps_the_typing_focus(cx: &mut TestAppContext) {
+fn open_picker(
+    cx: &mut TestAppContext,
+    width: f32,
+) -> (
+    gpui::Entity<crate::kagan::Kagan>,
+    AnyWindowHandle,
+    tempfile::TempDir,
+) {
     let (kagan, window, data) = open(cx);
     start_in_plain_folder(cx, window, data.path());
     open_programs(cx, window);
-    cx.simulate_window_resize(window, size(px(528.), px(720.)));
+    cx.simulate_window_resize(window, size(px(width), px(720.)));
     cx.run_until_parked();
     let picker = cx.update(|cx| kagan.read(cx).picker_entity());
     cx.update_window(window, |_, window, cx| {
         picker.update(cx, |picker, cx| picker.focus(window, cx));
     })
     .unwrap();
+    (kagan, window, data)
+}
+
+#[gpui::test]
+fn a_person_question_opens_the_panels_and_keeps_the_typing_focus(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open_picker(cx, 528.);
     cx.run_until_parked();
     assert_eq!(focused_of(cx, window, "program-search"), Some(true));
     assert!(!shows(cx, window, "needs-you-header"));
@@ -84,7 +81,7 @@ fn a_person_question_opens_the_panels_and_keeps_the_typing_focus(cx: &mut TestAp
     assert!(!shows(cx, window, "needs-you-header"));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_stopped_command_takes_its_thread_question_and_the_overlay_away(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     let id = run_shell(cx);
@@ -117,24 +114,15 @@ fn a_stopped_command_takes_its_thread_question_and_the_overlay_away(cx: &mut Tes
     assert!(cx.foreground_executor().block_test(deleting).is_err());
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn closing_the_last_question_restores_focus_from_the_panels(cx: &mut TestAppContext) {
-    let (kagan, window, data) = open(cx);
-    start_in_plain_folder(cx, window, data.path());
-    open_programs(cx, window);
-    cx.simulate_window_resize(window, size(px(528.), px(720.)));
-    cx.run_until_parked();
-    let picker = cx.update(|cx| kagan.read(cx).picker_entity());
-    cx.update_window(window, |_, window, cx| {
-        picker.update(cx, |picker, cx| picker.focus(window, cx));
-    })
-    .unwrap();
+    let (_kagan, window, _data) = open_picker(cx, 528.);
     let asked = ask_install(cx);
     cx.simulate_keystrokes(window, &chord("ToggleRightSidebar"));
     cx.run_until_parked();
     cx.simulate_keystrokes(window, &chord("ToggleRightSidebar"));
     cx.run_until_parked();
-    let id = first_approval(cx);
+    let id = next_approval(cx);
     assert_eq!(
         focused_of(cx, window, &format!("answer-{}-decline", id.0)),
         Some(true)
@@ -144,18 +132,9 @@ fn closing_the_last_question_restores_focus_from_the_panels(cx: &mut TestAppCont
     assert_eq!(focused_of(cx, window, "program-search"), Some(true));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_question_draws_the_drawer_and_keeps_the_typing_focus(cx: &mut TestAppContext) {
-    let (kagan, window, data) = open(cx);
-    start_in_plain_folder(cx, window, data.path());
-    open_programs(cx, window);
-    cx.simulate_window_resize(window, size(px(696.), px(720.)));
-    cx.run_until_parked();
-    let picker = cx.update(|cx| kagan.read(cx).picker_entity());
-    cx.update_window(window, |_, window, cx| {
-        picker.update(cx, |picker, cx| picker.focus(window, cx));
-    })
-    .unwrap();
+    let (_kagan, window, _data) = open_picker(cx, 696.);
     cx.simulate_keystrokes(window, &chord("ToggleSidebar"));
     wait_until(cx, |cx| !shows(cx, window, "sidebar"));
     let asked = ask_install(cx);
@@ -164,7 +143,7 @@ fn a_question_draws_the_drawer_and_keeps_the_typing_focus(cx: &mut TestAppContex
     decline(cx, asked);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_question_that_arrives_in_review_shows_when_the_review_closes(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
     let (_thread, _repo) = repo_thread(cx, window, data.path());
@@ -182,7 +161,7 @@ fn a_question_that_arrives_in_review_shows_when_the_review_closes(cx: &mut TestA
     decline(cx, asked);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_question_that_arrives_in_settings_shows_when_settings_closes(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     cx.simulate_window_resize(window, size(px(696.), px(720.)));
@@ -196,11 +175,11 @@ fn a_question_that_arrives_in_settings_shows_when_settings_closes(cx: &mut TestA
     decline(cx, asked);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn an_install_card_focuses_cancel(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let asked = ask_install(cx);
-    let id = first_approval(cx);
+    let id = next_approval(cx);
     // The question drew the panels over the center; the toggle turns that into the column.
     click(cx, window, "right-sidebar-toggle");
     assert!(shows(cx, window, "right-sidebar"));
@@ -218,14 +197,10 @@ fn an_install_card_focuses_cancel(cx: &mut TestAppContext) {
     decline(cx, asked);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn an_ask_opens_its_card_in_the_questions_pane(cx: &mut TestAppContext) {
-    let (_kagan, window, _data) = open(cx);
-    let id = run_shell(cx);
-    click(cx, window, &format!("thread-{}", id.0));
-    let interaction = ask_fields(
+    let (_kagan, window, _data, id, interaction) = open_ask(
         cx,
-        &id,
         serde_json::json!([{
             "type": "boolean",
             "id": "notify",
@@ -233,9 +208,6 @@ fn an_ask_opens_its_card_in_the_questions_pane(cx: &mut TestAppContext) {
             "default": true
         }]),
     );
-    wait_until(cx, |cx| {
-        shows(cx, window, &format!("ask-card-{interaction}"))
-    });
     assert!(shows(cx, window, &format!("ask-question-{interaction}")));
     assert!(shows(cx, window, &format!("ask-option-{interaction}-yes")));
     assert!(shows(cx, window, &format!("ask-why-{interaction}")));
@@ -250,14 +222,32 @@ fn an_ask_opens_its_card_in_the_questions_pane(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui_kit::test]
-fn answering_an_ask_card_restores_terminal_focus(cx: &mut TestAppContext) {
-    let (_kagan, window, _data) = open(cx);
-    let id = run_shell(cx);
-    click(cx, window, &format!("thread-{}", id.0));
-    let interaction = ask_fields(
+#[gpui::test]
+fn a_boolean_field_toggles_by_click_and_space_but_not_with_modifiers(cx: &mut TestAppContext) {
+    let (_kagan, window, _data, _, interaction) = open_ask(
         cx,
-        &id,
+        serde_json::json!([{
+            "type": "boolean",
+            "id": "notify",
+            "label": "Notify"
+        }]),
+    );
+    let field = format!("ask-field-{interaction}-notify");
+    assert_eq!(selected_of(cx, window, &field), Some(false));
+    click(cx, window, &field);
+    wait_until(cx, |cx| selected_of(cx, window, &field) == Some(true));
+    press_key(cx, window, "space");
+    wait_until(cx, |cx| selected_of(cx, window, &field) == Some(false));
+    press_key(cx, window, "secondary-enter");
+    press_key(cx, window, "shift-space");
+    cx.run_until_parked();
+    assert_eq!(selected_of(cx, window, &field), Some(false));
+}
+
+#[gpui::test]
+fn answering_an_ask_card_restores_terminal_focus(cx: &mut TestAppContext) {
+    let (_kagan, window, _data, _, interaction) = open_ask(
+        cx,
         serde_json::json!([{
             "type": "number",
             "id": "retries",
@@ -265,9 +255,6 @@ fn answering_an_ask_card_restores_terminal_focus(cx: &mut TestAppContext) {
             "default": 1
         }]),
     );
-    wait_until(cx, |cx| {
-        shows(cx, window, &format!("ask-card-{interaction}"))
-    });
     click(cx, window, &format!("ask-option-{interaction}-yes"));
     cx.run_until_parked();
     click(cx, window, &format!("ask-submit-{interaction}"));
@@ -277,14 +264,10 @@ fn answering_an_ask_card_restores_terminal_focus(cx: &mut TestAppContext) {
     wait_until(cx, |cx| focused_of(cx, window, "terminal") == Some(true));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_bad_number_in_the_ask_card_shows_on_the_card(cx: &mut TestAppContext) {
-    let (_kagan, window, _data) = open(cx);
-    let id = run_shell(cx);
-    click(cx, window, &format!("thread-{}", id.0));
-    let interaction = ask_fields(
+    let (_kagan, window, _data, _, interaction) = open_ask(
         cx,
-        &id,
         serde_json::json!([{
             "type": "number",
             "id": "retries",
@@ -292,9 +275,6 @@ fn a_bad_number_in_the_ask_card_shows_on_the_card(cx: &mut TestAppContext) {
             "default": 1
         }]),
     );
-    wait_until(cx, |cx| {
-        shows(cx, window, &format!("ask-card-{interaction}"))
-    });
     let field = format!("ask-field-{interaction}-retries");
     click(cx, window, &field);
     cx.simulate_keystrokes(window, "backspace");
@@ -315,14 +295,10 @@ fn a_bad_number_in_the_ask_card_shows_on_the_card(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_select_in_the_ask_card_picks_none_from_its_menu(cx: &mut TestAppContext) {
-    let (_kagan, window, _data) = open(cx);
-    let id = run_shell(cx);
-    click(cx, window, &format!("thread-{}", id.0));
-    let interaction = ask_fields(
+    let (_kagan, window, _data, _, interaction) = open_ask(
         cx,
-        &id,
         serde_json::json!([{
             "type": "select",
             "id": "mode",
@@ -331,9 +307,6 @@ fn a_select_in_the_ask_card_picks_none_from_its_menu(cx: &mut TestAppContext) {
             "choices": [{ "id": "fast", "label": "Fast" }]
         }]),
     );
-    wait_until(cx, |cx| {
-        shows(cx, window, &format!("ask-card-{interaction}"))
-    });
     let select = format!("ask-select-{interaction}-mode");
     assert_eq!(value_of(cx, window, &select), Some("Fast".into()));
     click(cx, window, &select);
@@ -345,14 +318,10 @@ fn a_select_in_the_ask_card_picks_none_from_its_menu(cx: &mut TestAppContext) {
     assert_eq!(value_of(cx, window, &select), Some("None".into()));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn an_untouched_optional_select_answers_none(cx: &mut TestAppContext) {
-    let (_kagan, window, _data) = open(cx);
-    let id = run_shell(cx);
-    click(cx, window, &format!("thread-{}", id.0));
-    let interaction = ask_fields(
+    let (_kagan, window, _data, id, interaction) = open_ask(
         cx,
-        &id,
         serde_json::json!([{
             "type": "select",
             "id": "mode",
@@ -360,9 +329,6 @@ fn an_untouched_optional_select_answers_none(cx: &mut TestAppContext) {
             "choices": [{ "id": "fast", "label": "Fast" }]
         }]),
     );
-    wait_until(cx, |cx| {
-        shows(cx, window, &format!("ask-card-{interaction}"))
-    });
     let select = format!("ask-select-{interaction}-mode");
     assert_eq!(value_of(cx, window, &select), Some("None".into()));
     click(cx, window, &format!("ask-option-{interaction}-yes"));
@@ -376,14 +342,10 @@ fn an_untouched_optional_select_answers_none(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_declared_select_default_is_the_initial_choice(cx: &mut TestAppContext) {
-    let (_kagan, window, _data) = open(cx);
-    let id = run_shell(cx);
-    click(cx, window, &format!("thread-{}", id.0));
-    let interaction = ask_fields(
+    let (_kagan, window, _data, id, interaction) = open_ask(
         cx,
-        &id,
         serde_json::json!([{
             "type": "select",
             "id": "mode",
@@ -392,9 +354,6 @@ fn a_declared_select_default_is_the_initial_choice(cx: &mut TestAppContext) {
             "choices": [{ "id": "fast", "label": "Fast" }]
         }]),
     );
-    wait_until(cx, |cx| {
-        shows(cx, window, &format!("ask-card-{interaction}"))
-    });
     let select = format!("ask-select-{interaction}-mode");
     assert_eq!(value_of(cx, window, &select), Some("Fast".into()));
     click(cx, window, &format!("ask-option-{interaction}-yes"));
@@ -442,32 +401,36 @@ fn answered_fields(
         .unwrap_or_else(|| panic!("no answered event"))
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn an_install_approval_does_not_open_an_ask_card(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let _ = run_shell(cx);
     let asked = ask_install(cx);
     cx.run_until_parked();
-    let id = first_approval(cx);
+    let id = next_approval(cx);
     assert!(!shows(cx, window, &format!("ask-card-{}", id.0)));
     decline(cx, asked);
 }
 
-fn yes_no() -> Vec<InteractionOption> {
-    vec![
-        InteractionOption {
-            id: "yes".into(),
-            label: "Yes".into(),
-            description: None,
-            role: None,
-        },
-        InteractionOption {
-            id: "no".into(),
-            label: "No".into(),
-            description: None,
-            role: None,
-        },
-    ]
+#[track_caller]
+fn open_ask(
+    cx: &mut TestAppContext,
+    fields: serde_json::Value,
+) -> (
+    gpui::Entity<crate::kagan::Kagan>,
+    AnyWindowHandle,
+    tempfile::TempDir,
+    ThreadId,
+    String,
+) {
+    let (kagan, window, data) = open(cx);
+    let id = run_shell(cx);
+    click(cx, window, &format!("thread-{}", id.0));
+    let interaction = ask_fields(cx, &id, fields);
+    wait_until(cx, |cx| {
+        shows(cx, window, &format!("ask-card-{interaction}"))
+    });
+    (kagan, window, data, id, interaction)
 }
 
 /// Asks with fields written as JSON, so these tests state the wire shape.
@@ -483,7 +446,7 @@ fn ask_fields(
             Op::Thread(ThreadOp::Ask {
                 id: thread.clone(),
                 title: "Ship it?".into(),
-                options: yes_no(),
+                options: yes_no_options(),
                 describe: Vec::new(),
                 other: false,
                 fields: Some(fields),
@@ -564,10 +527,10 @@ fn focus_card(cx: &mut TestAppContext, window: AnyWindowHandle, interaction: &st
 }
 
 /// The bounds `kg ui` reports for an element: x, y, width and height, in points.
-fn bounds(cx: &mut TestAppContext, window: gpui_kit::AnyWindowHandle, name: &str) -> [f32; 4] {
+fn bounds(cx: &mut TestAppContext, window: gpui::AnyWindowHandle, name: &str) -> [f32; 4] {
     cx.update_window(window, |_, window, _| {
         let element =
-            crate::ui_registry::find(window, &gpui_kit::ElementId::Name(name.to_owned().into()))
+            crate::ui_registry::find(window, &gpui::ElementId::Name(name.to_owned().into()))
                 .unwrap_or_else(|| panic!("{name} is not drawn"));
         let bounds = element.bounds;
         [
@@ -587,7 +550,7 @@ fn thirty_two_choices() -> serde_json::Value {
     serde_json::json!([{ "type": "select", "id": "mode", "label": "Mode", "choices": choices }])
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_field_in_the_ask_card_keeps_its_own_text_across_threads(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let first = run_shell(cx);
@@ -623,7 +586,7 @@ fn a_field_in_the_ask_card_keeps_its_own_text_across_threads(cx: &mut TestAppCon
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn an_ask_form_arriving_in_the_questions_pane_shows_its_card(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     cx.simulate_window_resize(window, size(px(1280.), px(800.)));
@@ -645,23 +608,17 @@ fn an_ask_form_arriving_in_the_questions_pane_shows_its_card(cx: &mut TestAppCon
     decline(cx, asked);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_long_menu_reaches_its_last_choice_by_pointer(cx: &mut TestAppContext) {
-    let (_kagan, window, _data) = open(cx);
-    let id = run_shell(cx);
-    click(cx, window, &format!("thread-{}", id.0));
-    let interaction = ask_fields(cx, &id, thirty_two_choices());
-    wait_until(cx, |cx| {
-        shows(cx, window, &format!("ask-card-{interaction}"))
-    });
+    let (_kagan, window, _data, _, interaction) = open_ask(cx, thirty_two_choices());
     let select = format!("ask-select-{interaction}-mode");
     click(cx, window, &select);
     wait_until(cx, |cx| {
         shows(cx, window, &format!("ask-choice-{interaction}-mode-c00"))
     });
-    let first = gpui_kit::ElementId::Name(format!("ask-choice-{interaction}-mode-c00").into());
+    let first = gpui::ElementId::Name(format!("ask-choice-{interaction}-mode-c00").into());
     cx.update_window(window, |_, window, cx| {
-        let wheel = gpui_kit::ScrollDelta::Pixels(gpui_kit::point(px(0.), px(-2000.)));
+        let wheel = gpui::ScrollDelta::Pixels(gpui::point(px(0.), px(-2000.)));
         crate::ui_dispatch::scroll_within(window, &first, None, wheel, cx).unwrap();
     })
     .unwrap();
@@ -670,15 +627,9 @@ fn a_long_menu_reaches_its_last_choice_by_pointer(cx: &mut TestAppContext) {
     assert_eq!(value_of(cx, window, &select), Some("Choice 31".into()));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_long_menu_reaches_its_last_choice_by_keyboard(cx: &mut TestAppContext) {
-    let (_kagan, window, _data) = open(cx);
-    let id = run_shell(cx);
-    click(cx, window, &format!("thread-{}", id.0));
-    let interaction = ask_fields(cx, &id, thirty_two_choices());
-    wait_until(cx, |cx| {
-        shows(cx, window, &format!("ask-card-{interaction}"))
-    });
+    let (_kagan, window, _data, _, interaction) = open_ask(cx, thirty_two_choices());
     let select = format!("ask-select-{interaction}-mode");
     click(cx, window, &select);
     wait_until(cx, |cx| {
@@ -695,7 +646,7 @@ fn a_long_menu_reaches_its_last_choice_by_keyboard(cx: &mut TestAppContext) {
     assert_eq!(value_of(cx, window, &select), Some("Choice 31".into()));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_128_character_choice_stays_inside_the_ask_card(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let id = run_shell(cx);
@@ -760,19 +711,12 @@ fn a_128_character_choice_stays_inside_the_ask_card(cx: &mut TestAppContext) {
     }
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn an_answer_over_the_length_cap_shows_beside_its_field(cx: &mut TestAppContext) {
-    let (kagan, window, _data) = open(cx);
-    let id = run_shell(cx);
-    click(cx, window, &format!("thread-{}", id.0));
-    let interaction = ask_fields(
+    let (kagan, window, _data, _, interaction) = open_ask(
         cx,
-        &id,
         serde_json::json!([{ "type": "string", "id": "note", "label": "Note" }]),
     );
-    wait_until(cx, |cx| {
-        shows(cx, window, &format!("ask-card-{interaction}"))
-    });
     let field = format!("ask-field-{interaction}-note");
     click(cx, window, &field);
     cx.simulate_input(window, &"x".repeat(4097));
@@ -804,14 +748,10 @@ fn an_answer_over_the_length_cap_shows_beside_its_field(cx: &mut TestAppContext)
     });
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_required_select_has_no_none_item(cx: &mut TestAppContext) {
-    let (_kagan, window, _data) = open(cx);
-    let id = run_shell(cx);
-    click(cx, window, &format!("thread-{}", id.0));
-    let interaction = ask_fields(
+    let (_kagan, window, _data, _, interaction) = open_ask(
         cx,
-        &id,
         serde_json::json!([{
             "type": "select",
             "id": "mode",
@@ -820,9 +760,6 @@ fn a_required_select_has_no_none_item(cx: &mut TestAppContext) {
             "choices": [{ "id": "fast", "label": "Fast" }]
         }]),
     );
-    wait_until(cx, |cx| {
-        shows(cx, window, &format!("ask-card-{interaction}"))
-    });
     let select = format!("ask-select-{interaction}-mode");
     assert_eq!(value_of(cx, window, &select), Some("Fast".into()));
     click(cx, window, &select);
@@ -832,19 +769,12 @@ fn a_required_select_has_no_none_item(cx: &mut TestAppContext) {
     assert!(!shows(cx, window, &format!("ask-none-{interaction}-mode")));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_ask_card_is_reachable_by_tab_and_has_no_collapse_header(cx: &mut TestAppContext) {
-    let (_kagan, window, _data) = open(cx);
-    let id = run_shell(cx);
-    click(cx, window, &format!("thread-{}", id.0));
-    let interaction = ask_fields(
+    let (_kagan, window, _data, _, interaction) = open_ask(
         cx,
-        &id,
         serde_json::json!([{ "type": "number", "id": "retries", "label": "Retries" }]),
     );
-    wait_until(cx, |cx| {
-        shows(cx, window, &format!("ask-card-{interaction}"))
-    });
     focus_card(cx, window, &interaction);
     assert_eq!(
         focused_of(cx, window, &format!("ask-card-{interaction}")),
@@ -857,18 +787,23 @@ fn the_ask_card_is_reachable_by_tab_and_has_no_collapse_header(cx: &mut TestAppC
     );
 }
 
-// The picked answer is the quiet choice: the row fills with `raised` on the drawer's sky, with
-// no card under it and no hairline of its own, and choosing never moves a row.
-#[gpui_kit::test]
-fn the_picked_answer_is_a_quiet_choice(cx: &mut TestAppContext) {
-    let (_kagan, window, _data) = open(cx);
+fn open_drawer_ask(cx: &mut TestAppContext) -> (AnyWindowHandle, tempfile::TempDir, String) {
+    let (_kagan, window, data) = open(cx);
     let id = run_shell(cx);
     click(cx, window, &format!("thread-{}", id.0));
-    let (ask, interaction) = ask_card(cx, &id, "Ship it?", yes_no(), false);
+    let (ask, interaction) = ask_card(cx, &id, "Ship it?", yes_no_options(), false);
     ask.detach();
     wait_until(cx, |cx| {
         shows(cx, window, &format!("ask-card-{interaction}"))
     });
+    (window, data, interaction)
+}
+
+// The picked answer is the quiet choice: the row fills with `raised` on the drawer's sky, with
+// no card under it and no hairline of its own, and choosing never moves a row.
+#[gpui::test]
+fn the_picked_answer_is_a_quiet_choice(cx: &mut TestAppContext) {
+    let (window, _data, interaction) = open_drawer_ask(cx);
     focus_card(cx, window, &interaction);
     let no = format!("ask-option-{interaction}-no");
     let no_before = bounds(cx, window, &no)[3];
@@ -878,7 +813,7 @@ fn the_picked_answer_is_a_quiet_choice(cx: &mut TestAppContext) {
     let yes = format!("ask-option-{interaction}-yes");
     wait_until(cx, |cx| selected_of(cx, window, &yes) == Some(true));
     let (card_fill, raised) = cx.update(|cx| {
-        use gpui_kit::component::ActiveTheme as _;
+        use kg_kit::component::ActiveTheme as _;
         (cx.theme().muted, cx.theme().secondary)
     });
     let card = format!("ask-card-{interaction}");
@@ -924,16 +859,9 @@ fn the_picked_answer_is_a_quiet_choice(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn escape_cancels_the_drawer_question_and_a_second_escape_keeps_it_closed(cx: &mut TestAppContext) {
-    let (_kagan, window, _data) = open(cx);
-    let id = run_shell(cx);
-    click(cx, window, &format!("thread-{}", id.0));
-    let (ask, interaction) = ask_card(cx, &id, "Ship it?", yes_no(), false);
-    ask.detach();
-    wait_until(cx, |cx| {
-        shows(cx, window, &format!("ask-card-{interaction}"))
-    });
+    let (window, _data, interaction) = open_drawer_ask(cx);
     let question = format!("ask-question-{interaction}");
     focus_card(cx, window, &interaction);
     press_key(cx, window, "escape");
@@ -946,12 +874,12 @@ fn escape_cancels_the_drawer_question_and_a_second_escape_keeps_it_closed(cx: &m
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn enter_answers_the_drawer_question(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let id = run_shell(cx);
     click(cx, window, &format!("thread-{}", id.0));
-    let (ask, interaction) = ask_card(cx, &id, "Ship it?", yes_no(), false);
+    let (ask, interaction) = ask_card(cx, &id, "Ship it?", yes_no_options(), false);
     wait_until(cx, |cx| {
         shows(cx, window, &format!("ask-card-{interaction}"))
     });
@@ -968,12 +896,12 @@ fn enter_answers_the_drawer_question(cx: &mut TestAppContext) {
     assert_eq!(option, "yes");
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_drawer_caption_names_the_thread(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let id = run_shell(cx);
     click(cx, window, &format!("thread-{}", id.0));
-    let (_ask, interaction) = ask_card(cx, &id, "Ship it?", yes_no(), false);
+    let (_ask, interaction) = ask_card(cx, &id, "Ship it?", yes_no_options(), false);
     wait_until(cx, |cx| {
         shows(cx, window, &format!("ask-card-{interaction}"))
     });
@@ -994,7 +922,7 @@ fn the_drawer_caption_names_the_thread(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn an_option_description_is_drawn_and_a_digit_picks_its_row(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let id = run_shell(cx);
@@ -1035,7 +963,7 @@ fn an_option_description_is_drawn_and_a_digit_picks_its_row(cx: &mut TestAppCont
         .update_window(window, |_, window, _| {
             crate::ui_registry::find(
                 window,
-                &gpui_kit::ElementId::Name(format!("ask-option-{interaction}-test").into()),
+                &gpui::ElementId::Name(format!("ask-option-{interaction}-test").into()),
             )
             .and_then(|element| element.selected)
         })
@@ -1043,7 +971,7 @@ fn an_option_description_is_drawn_and_a_digit_picks_its_row(cx: &mut TestAppCont
     assert_eq!(picked, Some(true), "the number key did not pick its row");
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_long_answer_grows_its_row_and_never_covers_the_question(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let id = run_shell(cx);
@@ -1110,12 +1038,12 @@ fn a_long_answer_grows_its_row_and_never_covers_the_question(cx: &mut TestAppCon
     }
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn an_other_answer_returns_the_text_that_was_typed(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let id = run_shell(cx);
     click(cx, window, &format!("thread-{}", id.0));
-    let (ask, interaction) = ask_card(cx, &id, "What next?", yes_no(), true);
+    let (ask, interaction) = ask_card(cx, &id, "What next?", yes_no_options(), true);
     wait_until(cx, |cx| {
         shows(cx, window, &format!("ask-card-{interaction}"))
     });
@@ -1137,12 +1065,12 @@ fn an_other_answer_returns_the_text_that_was_typed(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_long_question_wraps_rather_than_being_cut(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let id = run_shell(cx);
     click(cx, window, &format!("thread-{}", id.0));
-    let (first, short) = ask_card(cx, &id, "What next?", yes_no(), false);
+    let (first, short) = ask_card(cx, &id, "What next?", yes_no_options(), false);
     wait_until(cx, |cx| shows(cx, window, &format!("ask-card-{short}")));
     let one_line = bounds(cx, window, &format!("ask-question-{short}"))[3];
     click(cx, window, &format!("ask-option-{short}-yes"));
@@ -1152,7 +1080,7 @@ fn a_long_question_wraps_rather_than_being_cut(cx: &mut TestAppContext) {
 
     let long = "How would you like to proceed with the question card change in this thread, \
                 given that the card has to read well in a narrow panel and keep its keyboard?";
-    let (second, interaction) = ask_card(cx, &id, long, yes_no(), false);
+    let (second, interaction) = ask_card(cx, &id, long, yes_no_options(), false);
     second.detach();
     wait_until(cx, |cx| {
         shows(cx, window, &format!("ask-card-{interaction}"))
@@ -1172,7 +1100,7 @@ fn a_long_question_wraps_rather_than_being_cut(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn an_ask_does_not_cover_a_file_review_of_its_thread(cx: &mut TestAppContext) {
     let (kagan, window, data) = open(cx);
     let (thread, _repo) = repo_thread(cx, window, data.path());
@@ -1200,7 +1128,7 @@ fn an_ask_does_not_cover_a_file_review_of_its_thread(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_pane_lists_every_open_ask_across_threads(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let first = run_shell(cx);

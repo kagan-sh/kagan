@@ -1,19 +1,70 @@
-use gpui_kit::component::searchable_list::{SearchableListItem, SearchableVec};
-use gpui_kit::component::select::{Select, SelectState};
-use gpui_kit::component::{ActiveTheme as _, Sizable as _};
-use gpui_kit::{
+use gpui::{
     App, Context, ElementId, Entity, IntoElement, ParentElement as _, PathPromptOptions, Role,
-    SharedString, Styled as _, Window, div, px,
+    Styled as _, Window, div, px,
 };
 use kg_core::Workspace;
 use kg_domain::{KeyContext, KeymapOp, Op};
+use kg_kit::component::ActiveTheme as _;
 
 use super::Kagan;
 use super::keyboard::button;
 use super::row::{Group, Row, group as row_group, row};
-use crate::kagan::controls::control;
+use crate::kagan::controls::{choice_button_above, choice_item, control, picked_path};
 use crate::kagan::toast::Toast;
 use crate::ui_registry::Facts;
+
+fn context_picker(
+    contexts: &Entity<ContextSelect>,
+    window: &mut Window,
+    cx: &mut Context<Kagan>,
+) -> gpui::AnyElement {
+    let focus = crate::kagan::tab_stop(window, cx, "keymap-reset-context-focus");
+    let selected = contexts.read(cx).selected;
+    let shown = selected.map_or_else(
+        || "Choose a context".to_owned(),
+        |context| context.title().to_owned(),
+    );
+    let pick = contexts.clone();
+    control(
+        "keymap-reset-context-select",
+        Facts {
+            role: Role::ComboBox,
+            focus: Some(focus.clone()),
+            value: Some(shown.clone().into()),
+            ..Facts::button("Context to reset")
+        },
+        choice_button_above(
+            "keymap-reset-context-select",
+            shown.clone(),
+            &focus,
+            crate::design::Height::Control,
+            move |menu, _, _| {
+                KeyContext::EDITABLE.into_iter().fold(
+                    menu.scrollable(true)
+                        .max_w(px(crate::design::geometry::forms::KEYMAP_MENU_WIDTH)),
+                    |menu, context| {
+                        let title = context.title();
+                        let picked = pick.clone();
+                        menu.item(
+                            choice_item(
+                                format!("keymap-context-{title}"),
+                                title.to_owned(),
+                                selected == Some(context),
+                            )
+                            .on_click(move |_, _, cx| {
+                                picked.update(cx, |state, cx| {
+                                    state.selected = Some(context);
+                                    cx.notify();
+                                });
+                            }),
+                        )
+                    },
+                )
+            },
+        ),
+    )
+    .into_any_element()
+}
 
 pub(super) fn group(window: &mut Window, cx: &mut Context<Kagan>) -> Group {
     let export = button(
@@ -42,20 +93,7 @@ pub(super) fn group(window: &mut Window, cx: &mut Context<Kagan>) -> Group {
     );
     let contexts = context_state(window, cx);
     let chosen = contexts.clone();
-    let picker = Select::new(&contexts)
-        .id("keymap-reset-context-select-input")
-        .small()
-        .menu_width(px(crate::design::geometry::forms::KEYMAP_MENU_WIDTH))
-        .placeholder("Choose a context")
-        .accessibility_label("Context to reset");
-    let picker = control(
-        "keymap-reset-context-select",
-        Facts {
-            role: Role::ComboBox,
-            ..Facts::button("Context to reset")
-        },
-        picker,
-    );
+    let picker = context_picker(&contexts, window, cx);
     let reset_context = button(
         "keymap-reset-context",
         "reset",
@@ -128,45 +166,35 @@ fn unreadable(error: &str, cx: &App) -> Row {
     row
 }
 
-pub(in crate::kagan) type ContextSelect = SelectState<SearchableVec<ContextItem>>;
-
-#[derive(Clone)]
-pub(in crate::kagan) struct ContextItem {
-    value: KeyContext,
-    title: SharedString,
-}
-
-impl SearchableListItem for ContextItem {
-    type Value = KeyContext;
-
-    fn title(&self) -> SharedString {
-        self.title.clone()
-    }
-
-    fn value(&self) -> &KeyContext {
-        &self.value
-    }
-}
-
-pub(super) fn context_items() -> Vec<ContextItem> {
-    KeyContext::EDITABLE
-        .into_iter()
-        .map(|context| ContextItem {
-            value: context,
-            title: SharedString::from(context.title()),
-        })
-        .collect()
+#[derive(Default)]
+pub(in crate::kagan) struct ContextSelect {
+    selected: Option<KeyContext>,
 }
 
 fn context_state(window: &mut Window, cx: &mut Context<Kagan>) -> Entity<ContextSelect> {
     window.use_keyed_state(
         ElementId::Name("keymap-reset-context-state".into()),
         cx,
-        |window, cx| SelectState::new(SearchableVec::new(context_items()), None, window, cx),
+        |_, _| ContextSelect::default(),
     )
 }
 
 impl Kagan {
+    fn keymap_toast(
+        op: KeymapOp,
+        say: impl FnOnce(Result<kg_domain::OpResult, kg_domain::OpError>) -> String + 'static,
+        cx: &mut Context<Kagan>,
+    ) {
+        let task = Workspace::dispatch(Op::Keymap(op), cx);
+        cx.spawn(async move |this, cx| {
+            let message = say(task.await);
+            _ = this.update(cx, |this, cx| {
+                this.show_toast(Toast::said(message), cx);
+            });
+        })
+        .detach();
+    }
+
     fn export_keymap(cx: &mut Context<Kagan>) {
         let picked = cx.prompt_for_paths(PathPromptOptions {
             files: false,
@@ -175,36 +203,25 @@ impl Kagan {
             prompt: Some("Export keymap".into()),
         });
         cx.spawn(async move |this, cx| {
-            let Ok(Ok(Some(paths))) = picked.await else {
-                return;
-            };
-            let Some(folder) = paths.into_iter().next() else {
-                return;
-            };
-            _ = this.update(cx, |_, cx| Kagan::export_to(&folder, cx));
+            if let Some(folder) = picked_path(picked).await {
+                _ = this.update(cx, |_, cx| Kagan::export_to(&folder, cx));
+            }
         })
         .detach();
     }
 
     fn export_to(folder: &std::path::Path, cx: &mut Context<Kagan>) {
         let path = folder.join("keymap.json");
-        let task = Workspace::dispatch(
-            Op::Keymap(KeymapOp::Export {
+        Self::keymap_toast(
+            KeymapOp::Export {
                 path: Some(path.clone()),
-            }),
-            cx,
-        );
-        cx.spawn(async move |this, cx| {
-            let result = task.await;
-            let message = match result {
+            },
+            move |result| match result {
                 Ok(_) => format!("Keys exported to {}.", path.display()),
                 Err(error) => error.to_string(),
-            };
-            _ = this.update(cx, |this, cx| {
-                this.show_toast(Toast::said(message), cx);
-            });
-        })
-        .detach();
+            },
+            cx,
+        );
     }
 
     fn import_keymap(cx: &mut Context<Kagan>) {
@@ -215,28 +232,20 @@ impl Kagan {
             prompt: Some("Import keymap".into()),
         });
         cx.spawn(async move |this, cx| {
-            let Ok(Ok(Some(paths))) = picked.await else {
-                return;
-            };
-            let Some(file) = paths.into_iter().next() else {
-                return;
-            };
-            _ = this.update(cx, |_, cx| Kagan::import_from(&file, cx));
+            if let Some(file) = picked_path(picked).await {
+                _ = this.update(cx, |_, cx| Kagan::import_from(&file, cx));
+            }
         })
         .detach();
     }
 
     fn import_from(file: &std::path::Path, cx: &mut Context<Kagan>) {
-        let task = Workspace::dispatch(
-            Op::Keymap(KeymapOp::Import {
+        Self::keymap_toast(
+            KeymapOp::Import {
                 file: Some(file.to_owned()),
                 force: false,
-            }),
-            cx,
-        );
-        cx.spawn(async move |this, cx| {
-            let result = task.await;
-            let message = match result {
+            },
+            |result| match result {
                 Ok(kg_domain::OpResult::Warnings(lines)) if lines.is_empty() => {
                     "No shortcut changed.".to_owned()
                 }
@@ -245,51 +254,37 @@ impl Kagan {
                 }
                 Ok(_) => "Keymap imported.".to_owned(),
                 Err(error) => error.to_string(),
-            };
-            _ = this.update(cx, |this, cx| {
-                this.show_toast(Toast::said(message), cx);
-            });
-        })
-        .detach();
+            },
+            cx,
+        );
     }
 
     fn reset_keymap(cx: &mut Context<Kagan>) {
-        let task = Workspace::dispatch(Op::Keymap(KeymapOp::Reset { context: None }), cx);
-        cx.spawn(async move |this, cx| {
-            let result = task.await;
-            let message = match result {
+        Self::keymap_toast(
+            KeymapOp::Reset { context: None },
+            |result| match result {
                 Ok(_) => "Every built-in shortcut uses its default key.".to_owned(),
                 Err(error) => error.to_string(),
-            };
-            _ = this.update(cx, |this, cx| {
-                this.show_toast(Toast::said(message), cx);
-            });
-        })
-        .detach();
+            },
+            cx,
+        );
     }
 
     fn reset_keymap_context(&mut self, contexts: &Entity<ContextSelect>, cx: &mut Context<Kagan>) {
-        let context = contexts.read(cx).selected_value().copied();
+        let context = contexts.read(cx).selected;
         let Some(context) = context else {
             self.show_toast(Toast::said("Choose a context first.".to_owned()), cx);
             return;
         };
-        let task = Workspace::dispatch(
-            Op::Keymap(KeymapOp::Reset {
+        Self::keymap_toast(
+            KeymapOp::Reset {
                 context: Some(context),
-            }),
-            cx,
-        );
-        cx.spawn(async move |this, cx| {
-            let result = task.await;
-            let message = match result {
+            },
+            move |result| match result {
                 Ok(_) => format!("{} keys use their defaults.", context.title()),
                 Err(error) => error.to_string(),
-            };
-            _ = this.update(cx, |this, cx| {
-                this.show_toast(Toast::said(message), cx);
-            });
-        })
-        .detach();
+            },
+            cx,
+        );
     }
 }

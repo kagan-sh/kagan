@@ -1,7 +1,7 @@
 use std::path::Path;
 use std::time::Duration;
 
-use gpui_shell::{HostArguments, HostError, HostModule};
+use crate::module::{HostArguments, HostError, HostModule};
 use rusqlite::hooks::{AuthAction, AuthContext, Authorization};
 use rusqlite::types::{Value as SqlValue, ValueRef};
 use rusqlite::{Connection, params_from_iter};

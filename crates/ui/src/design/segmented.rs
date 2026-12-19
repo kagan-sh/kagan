@@ -1,11 +1,11 @@
 use std::rc::Rc;
 
-use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::{ActiveTheme as _, Disableable as _, Icon, Sizable as _, h_flex};
-use gpui_kit::{
+use gpui::{
     AnyElement, App, ClickEvent, ElementId, FontWeight, InteractiveElement as _, IntoElement,
     ParentElement as _, SharedString, Styled as _, Window, div, px,
 };
+use kg_kit::component::button::{Button, ButtonCustomVariant, ButtonVariants as _};
+use kg_kit::component::{ActiveTheme as _, Disableable as _, Icon, Sizable as _, h_flex};
 
 use super::choice::ChoiceExt as _;
 use super::{SpaceStep, TypeScale as _, space};
@@ -26,7 +26,7 @@ pub(crate) struct Segment {
     id: SharedString,
     label: SharedString,
     detail: Option<SharedString>,
-    icon: Option<gpui_kit::assets::IconName>,
+    icon: Option<kg_kit::icons::IconName>,
     selected: bool,
     disabled: bool,
     click: Rc<Click>,
@@ -61,7 +61,7 @@ impl Segment {
         self
     }
 
-    pub(crate) fn icon(mut self, icon: gpui_kit::assets::IconName) -> Self {
+    pub(crate) fn icon(mut self, icon: kg_kit::icons::IconName) -> Self {
         self.icon = Some(icon);
         self
     }
@@ -127,7 +127,7 @@ impl Segmented {
             .rounded(cx.theme().radius)
             .bg(cx.theme().tab_bar_segmented)
             .ui_observe_as(Facts {
-                role: gpui_kit::Role::RadioGroup,
+                role: gpui::Role::RadioGroup,
                 ..Facts::button(self.name.clone())
             });
         if self.full_width {
@@ -195,7 +195,7 @@ impl Segmented {
                 .h_full()
                 .occlude()
                 .ui_report_as(Facts {
-                    role: gpui_kit::Role::RadioButton,
+                    role: gpui::Role::RadioButton,
                     disabled: item.disabled,
                     selected: Some(item.selected),
                     focus: Some(focus),
@@ -250,15 +250,22 @@ fn segment(id: impl Into<ElementId>, selected: bool, cx: &App) -> Button {
     let button = Button::new(id)
         .small()
         .h_full()
-        .rounded(cx.theme().radius / 2.)
+        .rounded((cx.theme().radius - px(FRAME_INSET)).max(px(2.)))
         .text_color(if selected {
             cx.theme().foreground
         } else {
             cx.theme().muted_foreground
         });
     if selected {
+        let (fill, edge) = super::choice::colors(cx);
         button
-            .with_variant(gpui_kit::component::button::ButtonVariant::Secondary)
+            .custom(
+                ButtonCustomVariant::new(cx)
+                    .color(edge)
+                    .foreground(cx.theme().foreground)
+                    .hover(fill)
+                    .active(fill),
+            )
             .font_weight(FontWeight::SEMIBOLD)
             .chosen(cx)
     } else {

@@ -4,7 +4,7 @@ use super::surface::ClosePage;
 use super::{FocusSidebar, FocusWalk, Kagan, OpenSettings};
 use kg_domain::ProjectOp;
 
-use gpui_kit::{App, Context, Focusable as _, Window};
+use gpui::{App, Context, Focusable as _, Window};
 use kg_domain::{Op, ProjectId, SurfaceOp};
 
 impl Kagan {
@@ -133,7 +133,7 @@ impl Kagan {
         }
         // A hidden list has one obvious door: show it and land on its row.
         if !self.panes.left {
-            self.focus_sidebar_row(window, cx);
+            self.focus_left(window, cx);
             return;
         }
         // The key walks the sidebar, the terminal and the panels in turn, so the right panel is
@@ -144,7 +144,7 @@ impl Kagan {
         };
         self.focus_walk = Some(next);
         match next {
-            FocusWalk::Sidebar => self.focus_sidebar_row(window, cx),
+            FocusWalk::Sidebar => self.focus_left(window, cx),
             FocusWalk::Terminal => self.focus_work(window, cx),
             FocusWalk::Panels => {
                 if !self.focus_right(window, cx) {
@@ -182,15 +182,6 @@ impl Kagan {
                 self.focus.contains_focused(window, cx)
             }
         }
-    }
-
-    fn focus_sidebar_row(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.panes.left {
-            self.show_left(window, cx);
-            self.focus_row_on_paint = self.sidebar_target(cx);
-            return;
-        }
-        self.focus_shown_row(window, cx);
     }
 
     pub(super) fn sidebar_target(&self, cx: &App) -> Option<String> {

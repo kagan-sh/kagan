@@ -4,10 +4,10 @@ use crate::kagan::changes::{counts, files_label};
 use crate::theme::TypeScale as _;
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
-use gpui_kit::component::{ActiveTheme as _, h_flex};
-use gpui_kit::prelude::FluentBuilder as _;
+use gpui::prelude::FluentBuilder as _;
+use kg_kit::component::{ActiveTheme as _, h_flex};
 
-use gpui_kit::{
+use gpui::{
     AnyElement, Context, InteractiveElement as _, IntoElement, ParentElement as _,
     StatefulInteractiveElement as _, Styled as _, Window, div, px,
 };
@@ -83,7 +83,7 @@ impl Kagan {
                     .flex_1()
                     .min_w_0()
                     .items_center()
-                    .gap(gpui_kit::px(space(SpaceStep::Xs, cx)))
+                    .gap(gpui::px(space(SpaceStep::Xs, cx)))
                     .type_body(cx)
                     .child(div().flex_none().text_color(muted).child("Changes"))
                     .child(div().flex_none().text_color(muted).child("/"))
@@ -95,10 +95,10 @@ impl Kagan {
                             .overflow_hidden()
                             .text_ellipsis()
                             .whitespace_nowrap()
-                            .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+                            .font_weight(gpui::FontWeight::SEMIBOLD)
                             .child(name.to_owned())
                             .tooltip(move |window, cx| {
-                                gpui_kit::component::tooltip::Tooltip::new(hint.clone())
+                                kg_kit::component::tooltip::Tooltip::new(hint.clone())
                                     .build(window, cx)
                             }),
                     ),
@@ -124,7 +124,7 @@ impl Kagan {
             .child(div().flex_none().child(scopes))
             .child(super::actions::tool(
                 "review-close",
-                gpui_kit::assets::IconName::X,
+                kg_kit::icons::IconName::X,
                 "Close",
                 &review.focus,
                 super::CloseReview,

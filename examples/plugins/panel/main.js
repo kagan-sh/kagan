@@ -1,13 +1,7 @@
-import { View } from "gpui-kit";
+// @ts-check
+import { next, reply } from "kagan/jobs";
 
-export default class Plugin extends View {
-  render() {
-    return "Panel";
-  }
-}
-
-export class Panel extends View {
-  render() {
-    return "Hello";
-  }
+for (;;) {
+  const job = await next();
+  reply(job.id, job.kind === "page" ? { echo: job.message } : null);
 }

@@ -1,12 +1,12 @@
-use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::h_flex;
-use gpui_kit::component::tooltip::Tooltip;
-use gpui_kit::prelude::FluentBuilder as _;
-use gpui_kit::{
+use gpui::prelude::FluentBuilder as _;
+use gpui::{
     AnyElement, App, InteractiveElement as _, IntoElement, ParentElement as _, RenderOnce, Role,
     SharedString, StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, div, px,
 };
 use kg_domain::Program;
+use kg_kit::component::ActiveTheme as _;
+use kg_kit::component::h_flex;
+use kg_kit::component::tooltip::Tooltip;
 
 use super::Picker;
 use super::mark::program_mark;
@@ -84,7 +84,7 @@ impl RenderOnce for ProgramRow {
                         &self.program,
                         cx.theme().muted_foreground,
                         PROGRAM_ROW_MARK,
-                        "option-",
+                        Some("option-"),
                         cx,
                     )),
             )
@@ -112,7 +112,7 @@ fn row_detail(detail: Option<Detail>, cx: &App) -> Option<AnyElement> {
             .whitespace_nowrap()
             .text_ellipsis()
             .type_caption(cx)
-            .font(gpui_kit::font(cx.theme().mono_font_family.clone()))
+            .font(gpui::font(cx.theme().mono_font_family.clone()))
             .text_color(cx.theme().muted_foreground)
             .child(detail.value)
             .into_any_element(),

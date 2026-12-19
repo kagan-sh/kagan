@@ -3,13 +3,13 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use gpui_kit::{AppContext as _, AsyncApp, Entity};
+use gpui::{AppContext as _, AsyncApp, Entity};
 use kg_core::{Requester, seed_preview, seed_preview_interactive};
 use kg_domain::{OpError, OpResult, Plugin, PluginPreview, PluginPreviewOp, PreviewId, ThreadId};
 use kg_process::Process;
 
 use crate::host::{Hold, hold};
-use crate::manifest::Grant;
+use crate::manifest::{Grant, OLD_UI_SENTENCE};
 use crate::runtime::preview::{self, Running};
 use crate::{PluginHost, Result};
 
@@ -49,7 +49,10 @@ async fn start(
         .await?;
     let fetched = fetch_local(host, root, cx).await?;
     let manifest = &fetched.discovered.manifest;
-    let grant = Grant::of(manifest, &fetched.root);
+    if manifest.outdated().is_some() {
+        return Err(OpError::Invalid(OLD_UI_SENTENCE.to_owned()));
+    }
+    let grant = Grant::of(manifest);
     let data_dir = host.read_with(cx, |host, _| host.data_dir.clone());
     let id = preview::new_id();
     let folder = preview::folder(&data_dir, &id);
@@ -80,6 +83,8 @@ async fn start(
         approved: serde_json::to_value(&grant)?,
         skills: manifest.skills.clone(),
         error: None,
+        note: None,
+        state: None,
     };
     let info = PluginPreview {
         id: id.clone(),

@@ -87,6 +87,32 @@ impl TurnState {
         self.plain_since
     }
 
+    pub(crate) fn deadline(&self) -> Option<Instant> {
+        let mut at = self.submitted_at.map(|submitted| submitted + SUBMIT_WINDOW);
+        let mut add = |when: Instant| {
+            at = Some(at.map_or(when, |current: Instant| current.min(when)));
+        };
+        if self.open {
+            if let Some(since) = self.plain_since {
+                add(since + TITLE_GRACE);
+            }
+            match self.source {
+                Source::Quiet => {
+                    if let Some(output) = self.output_at {
+                        add(output + QUIET_OUTPUT);
+                    }
+                }
+                Source::Hook => {
+                    if let Some(output) = self.output_at {
+                        add(output + HOOK_SILENCE);
+                    }
+                }
+                Source::Undecided | Source::Title | Source::Acp => {}
+            }
+        }
+        at
+    }
+
     /// Whether the visible text is worth reading this tick.
     pub(crate) fn wants_text(self) -> bool {
         (self.open && self.source == Source::Quiet) || self.submitted_at.is_some()

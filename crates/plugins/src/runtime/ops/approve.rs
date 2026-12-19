@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 
-use gpui_kit::AsyncApp;
-use kg_core::{Requester, Workspace};
+use gpui::AsyncApp;
+use kg_core::{ConfirmRole, Requester, Workspace};
 use kg_domain::{ApprovalDetail, InteractionOption, OpError, ThreadId};
 use serde_json::Value;
 
@@ -35,15 +35,15 @@ pub(in crate::runtime::ops) async fn approve(
             question,
             Some(detail),
             verb,
-            false,
+            ConfirmRole::Primary,
             cx,
         )
     })
     .await
 }
 
-pub(in crate::runtime::ops) fn options(verb: &str, destructive: bool) -> Vec<InteractionOption> {
-    Workspace::confirm_options(verb, destructive)
+pub(in crate::runtime::ops) fn options(verb: &str, role: ConfirmRole) -> Vec<InteractionOption> {
+    Workspace::confirm_options(verb, role)
 }
 
 pub(in crate::runtime::ops) fn refuse_in_preview(cx: &mut AsyncApp) -> Result<()> {

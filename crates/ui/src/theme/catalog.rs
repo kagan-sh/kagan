@@ -1,9 +1,8 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use gpui_kit::SharedString;
-use gpui_kit::component::ThemeMode;
-use gpui_kit::{
+use gpui::SharedString;
+use gpui::{
     App, AppContext as _, Context, Entity, EventEmitter, FontFallbacks, Global, Hsla, Subscription,
     Task, Window, px,
 };
@@ -11,6 +10,7 @@ use kg_domain::{
     Appearance, DEFAULT_THEME, Look, Op, OpError, OpResult, Palette, PreferenceOp, Space,
     ThemeFile, ThemeOp, ThemeSettings, prefs,
 };
+use kg_kit::component::ThemeMode;
 use kg_plugins::PluginHost;
 
 use kg_core::{Workspace, WorkspaceEvent};
@@ -18,6 +18,9 @@ use kg_core::{Workspace, WorkspaceEvent};
 use super::colors::{Families, apply};
 use super::palette::{builtins, default_theme, palette, reserved};
 use crate::theme::token_color;
+
+const HOVER_INTENT: Duration = Duration::from_millis(120);
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Source {
     Builtin,
@@ -49,13 +52,15 @@ pub(crate) struct ThemeState {
     // The card's id and theme while a card previews; the saved theme is `applied`.
     preview: Option<(String, ThemeFile)>,
     focus_preview: bool,
+    hover: Option<String>,
+    hover_task: Option<Task<()>>,
     pub(crate) palette: Palette,
     pub(crate) error: Option<String>,
     dir: PathBuf,
     user: Vec<CatalogEntry>,
     plugins: Vec<CatalogEntry>,
     applied: ThemeFile,
-    applied_id: Option<String>,
+    pub(crate) applied_id: Option<String>,
     builtins: Vec<CatalogEntry>,
     system: ThemeMode,
     pub(crate) mode: ThemeMode,
@@ -144,38 +149,6 @@ impl ThemeState {
             .then(|| self.dir.join(format!("{id}.json")))
     }
 
-    // Reads the user folder only when its files change, so an idle window does no theme work
-    // between edits.
-    fn watch(folder: PathBuf, cx: &mut Context<Self>) -> Task<()> {
-        cx.spawn(async move |this, cx| {
-            if this.update(cx, Self::load_settings).is_err() {
-                return;
-            }
-            let mut seen = None;
-            loop {
-                let probe = folder.clone();
-                let signature = cx.background_spawn(async move { signature(&probe) }).await;
-                if seen.as_ref() != Some(&signature) {
-                    seen = Some(signature);
-                    let read = folder.clone();
-                    let user = cx.background_spawn(async move { read_user(&read) }).await;
-                    if this
-                        .update(cx, |this, cx| {
-                            this.user = user;
-                            this.refresh(this.settings.clone(), cx);
-                        })
-                        .is_err()
-                    {
-                        break;
-                    }
-                }
-                cx.background_executor()
-                    .timer(Duration::from_millis(500))
-                    .await;
-            }
-        })
-    }
-
     fn new(dir: PathBuf, cx: &mut Context<Self>) -> Self {
         let settings = ThemeSettings::default();
         let file = default_theme();
@@ -184,7 +157,7 @@ impl ThemeState {
         let mode = resolve(settings.mode, system);
         let palette = palette(&file, mode).clone();
         apply(&file, mode, &Families::default(), cx);
-        let watch = Self::watch(dir.clone(), cx);
+        let watch = super::watch::spawn(dir.clone(), cx);
         let changed = cx.subscribe(&Workspace::global(cx), |this, _, event, cx| {
             if matches!(event, WorkspaceEvent::Changed) {
                 this.load_settings(cx);
@@ -201,6 +174,8 @@ impl ThemeState {
             font_prefs: FontPrefs::default(),
             preview: None,
             focus_preview: false,
+            hover: None,
+            hover_task: None,
             settings,
             palette,
             error: None,
@@ -225,7 +200,7 @@ impl ThemeState {
                     let faces = names
                         .iter()
                         .filter_map(|name| {
-                            let id = text.resolve_font(&gpui_kit::font(name.clone()));
+                            let id = text.resolve_font(&gpui::font(name.clone()));
                             let kind = face_kind(|ch| {
                                 text.advance(id, px(16.), ch)
                                     .ok()
@@ -291,7 +266,7 @@ impl ThemeState {
         self.icon_fonts = (!icons.is_empty()).then(|| FontFallbacks::from_fonts(icons));
     }
 
-    fn load_settings(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn load_settings(&mut self, cx: &mut Context<Self>) {
         let task = Workspace::dispatch(Op::Theme(ThemeOp::Get), cx);
         let [ui, terminal] = [prefs::FONT_UI, prefs::FONT_TERMINAL].map(|key| {
             Workspace::dispatch(Op::Preference(PreferenceOp::Get { key: key.into() }), cx)
@@ -344,6 +319,11 @@ impl ThemeState {
         }
     }
 
+    pub(super) fn set_user(&mut self, user: Vec<CatalogEntry>, cx: &mut Context<Self>) {
+        self.user = user;
+        self.refresh(self.settings.clone(), cx);
+    }
+
     fn refresh(&mut self, settings: ThemeSettings, cx: &mut Context<Self>) {
         let catalog: Vec<CatalogEntry> = self
             .builtins
@@ -358,32 +338,24 @@ impl ThemeState {
             .iter()
             .find(|entry| &entry.id == id)
             .map(|entry| &entry.file);
+        let went_away = held && chosen.is_none();
+        let fallback = default_theme();
         // A file that breaks keeps its last good colors; a theme that goes away leaves the default.
-        let (file, applied_id, error, broken) = match chosen {
-            Some(Ok(file)) => (file.clone(), Some(id.clone()), None, None),
-            Some(Err(problem)) if held => (
-                self.applied.clone(),
-                Some(id.clone()),
-                None,
-                Some(problem.clone()),
-            ),
-            Some(Err(problem)) => (default_theme(), None, None, Some(problem.clone())),
+        let (file, applied_id, error) = match chosen {
+            Some(Ok(file)) => (file.clone(), Some(id.clone()), None),
+            Some(Err(_)) if held => (self.applied.clone(), Some(id.clone()), None),
+            Some(Err(_)) => (fallback.clone(), Some(DEFAULT_THEME.into()), None),
             None => (
-                default_theme(),
-                None,
+                fallback.clone(),
+                Some(DEFAULT_THEME.into()),
                 Some(format!(
-                    "Theme {id} is missing. Using Kagan until it returns."
+                    "Theme {id} is missing. Using {} until it returns.",
+                    fallback.name
                 )),
-                None,
             ),
         };
-        let notice = match &broken {
-            _ if held && applied_id.is_none() => Some(format!(
-                "Theme {id} went away, so the window uses {}.",
-                file.name
-            )),
-            _ => None,
-        };
+        let notice =
+            went_away.then(|| format!("Theme {id} went away, so the window uses {}.", file.name));
         if self.catalog == catalog
             && self.settings == settings
             && self.applied == file
@@ -451,7 +423,23 @@ impl ThemeState {
         self.paint(cx);
     }
 
+    pub(crate) fn hover_preview(&mut self, id: &str, cx: &mut Context<Self>) {
+        let id = id.to_owned();
+        self.hover = Some(id.clone());
+        self.hover_task = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(HOVER_INTENT).await;
+            _ = this.update(cx, |state, cx| {
+                if state.hover.as_deref() == Some(id.as_str()) {
+                    state.hover = None;
+                    state.preview(&id, cx);
+                }
+            });
+        }));
+    }
+
     pub(crate) fn end_preview(&mut self, cx: &mut Context<Self>) {
+        self.hover = None;
+        self.hover_task = None;
         if self.preview.take().is_some() {
             self.paint(cx);
         }
@@ -459,6 +447,8 @@ impl ThemeState {
 
     // A click keeps the previewed theme on screen; the save that follows makes it the saved one.
     pub(crate) fn commit_preview(&mut self, cx: &mut Context<Self>) {
+        self.hover = None;
+        self.hover_task = None;
         if let Some((id, file)) = self.preview.take() {
             self.applied = file;
             self.applied_id = Some(id);
@@ -469,7 +459,11 @@ impl ThemeState {
     // A card with keyboard focus previews its theme; losing focus puts the saved one back.
     pub(crate) fn follow_focus(&mut self, focused: Option<&str>, cx: &mut Context<Self>) {
         match focused {
-            Some(id) => self.preview(id, cx),
+            Some(id) => {
+                self.hover = None;
+                self.hover_task = None;
+                self.preview(id, cx);
+            }
             None if self.focus_preview => self.end_preview(cx),
             None => {}
         }
@@ -662,26 +656,6 @@ pub(crate) fn copy_id(cx: &App) -> String {
 pub(crate) fn init_in(dir: PathBuf, cx: &mut App) {
     let state = cx.new(|cx| ThemeState::new(dir, cx));
     cx.set_global(ThemeOwner(state));
-}
-
-// What the folder held last time: names, sizes and times. A stat is far cheaper than reading and
-// parsing every file on the half-second timer, and one changed file is enough to read them again.
-pub(super) fn signature(
-    dir: &Path,
-) -> Vec<(std::ffi::OsString, Option<std::time::SystemTime>, u64)> {
-    let Ok(entries) = std::fs::read_dir(dir) else {
-        return Vec::new();
-    };
-    let mut files: Vec<_> = entries
-        .flatten()
-        .filter(|entry| entry.path().extension().is_some_and(|ext| ext == "json"))
-        .filter_map(|entry| {
-            let meta = entry.metadata().ok()?;
-            Some((entry.file_name(), meta.modified().ok(), meta.len()))
-        })
-        .collect();
-    files.sort();
-    files
 }
 
 pub(super) fn read_user(dir: &Path) -> Vec<CatalogEntry> {

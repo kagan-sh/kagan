@@ -13,14 +13,14 @@ pub(super) mod tree;
 
 pub(super) use comment::Drafts;
 
-use rows::ReviewRow;
+use rows::{ReviewRow, SplitRow};
 use text::renamed_from;
 
 use std::collections::BTreeSet;
 
-use gpui_kit::component::input::InputState;
-use gpui_kit::{AnyWindowHandle, Entity, FocusHandle, ScrollHandle, Subscription, Task, actions};
+use gpui::{AnyWindowHandle, Entity, FocusHandle, ScrollHandle, Subscription, Task, actions};
 use kg_domain::{DiffScope, ThreadId};
+use kg_kit::component::input::InputState;
 
 use super::Kagan;
 
@@ -82,6 +82,7 @@ pub(super) struct Review {
     load: Task<()>,
     pub(super) generation: u64,
     pub(super) rows: Vec<ReviewRow>,
+    split: Vec<SplitRow>,
     syntax: syntax::Syntax,
     syntax_revision: String,
     expanded: BTreeSet<u32>,
@@ -132,6 +133,7 @@ impl Review {
         self.draft = draft;
         self.shown.clear();
         self.rows.clear();
+        self.split.clear();
         self.cursor = None;
         self.anchor = None;
         self.clear_syntax();

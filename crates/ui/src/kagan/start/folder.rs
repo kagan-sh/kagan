@@ -1,14 +1,14 @@
 use crate::design::{self, SpaceScale as _, fixed};
 use crate::theme::{SpaceStep, TypeScale as _, space};
 use crate::ui_observe::UiObserveExt as _;
-use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::tooltip::Tooltip;
-use gpui_kit::component::{h_flex, v_flex};
-use gpui_kit::{
+use gpui::{
     AnyElement, App, Context, IntoElement, ParentElement as _, SharedString, Styled as _, Window,
     div, px,
 };
-use gpui_kit::{InteractiveElement as _, StatefulInteractiveElement as _};
+use gpui::{InteractiveElement as _, StatefulInteractiveElement as _};
+use kg_kit::component::ActiveTheme as _;
+use kg_kit::component::tooltip::Tooltip;
+use kg_kit::component::{h_flex, v_flex};
 
 use super::{BranchPick, Branches, StartFolder, base_label};
 use crate::kagan::controls::{dispatch, note};
@@ -65,12 +65,10 @@ impl Kagan {
         let note = |text: String, cx: &App| {
             h_flex()
                 .w_full()
-                .justify_center()
                 .child(
                     div()
                         .id("folder")
                         .min_w_0()
-                        .text_center()
                         .ui_container()
                         .aria_label(text.clone())
                         .type_caption(cx)

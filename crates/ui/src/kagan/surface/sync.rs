@@ -1,4 +1,4 @@
-use gpui_kit::{Context, Window};
+use gpui::{Context, Window};
 use kg_domain::SurfacePlacement;
 use kg_plugins::PluginHost;
 
@@ -66,7 +66,7 @@ impl Kagan {
         let declared = find_declared(&slot.plugin, &slot.contribution, cx);
         let stale = PluginHost::try_global(cx).is_none_or(|host| {
             host.read(cx)
-                .mount_stale(&slot.plugin, slot.generation, slot.error.is_some())
+                .mount_stale(&slot.plugin, slot.generation, slot.error.as_deref())
         });
         if declared.is_some() && !stale {
             return false;
@@ -92,7 +92,7 @@ impl Kagan {
             let declared = find_declared(&slot.plugin, &slot.contribution, cx);
             let stale = PluginHost::try_global(cx).is_none_or(|host| {
                 host.read(cx)
-                    .mount_stale(&slot.plugin, slot.generation, slot.error.is_some())
+                    .mount_stale(&slot.plugin, slot.generation, slot.error.as_deref())
             });
             if declared
                 .as_ref()

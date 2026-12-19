@@ -6,14 +6,14 @@ use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::sync::{Mutex, MutexGuard};
 
-use gpui_kit::{AsyncApp, WeakEntity};
+use gpui::{AsyncApp, WeakEntity};
 use kg_domain::{EnvOp, OpError, OpResult, ProjectId};
 use serde::{Deserialize, Serialize};
 
 use crate::Workspace;
-use crate::workspace::{closed, database, missing};
+use crate::workspace::{closed, database};
 
 const FILE: &str = "environment.json";
 const KEPT: &str = "environment.json.unreadable";
@@ -22,7 +22,7 @@ const KEPT: &str = "environment.json.unreadable";
 static WRITES: Mutex<()> = Mutex::new(());
 
 fn writes() -> MutexGuard<'static, ()> {
-    WRITES.lock().unwrap_or_else(PoisonError::into_inner)
+    kg_process::lock(&WRITES)
 }
 
 #[derive(Default, Serialize, Deserialize)]
@@ -105,13 +105,7 @@ pub(crate) async fn run(
         .update(cx, |workspace, _| workspace.data_dir.clone())
         .map_err(closed)?;
     if let Some(id) = scope_of(&op) {
-        let lookup = id.clone();
-        let found = database(this, cx)?
-            .call(move |store| store.project(&lookup))
-            .await?;
-        if found.is_none() {
-            return Err(missing("project", id));
-        }
+        database(this, cx)?.project(id).await?;
     }
     if requester.is_some()
         && let Some((thread_id, question)) = env_approval_question(&op)

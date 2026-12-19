@@ -7,6 +7,7 @@ pub const DEFAULT_ACP_MODE: &str = "default-acp-mode";
 pub const DEFAULT_ACP_MODE_MAX: usize = 80;
 pub const NOTIFY: &str = "notify";
 pub const PLUGIN_STATUS: &str = "plugin-status";
+pub const PLUGIN_SAFE_MODE: &str = "plugin-safe-mode";
 pub const UPDATE_CHECK: &str = "update-check";
 pub const USAGE_LIMITS: &str = "usage-limits";
 /// On until a person saves a value.
@@ -56,6 +57,9 @@ pub const TERMINAL_FONT_DEFAULT: u8 = 12;
 pub const LEFT_SIDEBAR: &str = "left-sidebar";
 pub const LEFT_WIDTH: &str = "left-width";
 pub const RIGHT_WIDTH: &str = "right-width";
+pub const SIDEBAR_COMPACT_ROWS: &str = "sidebar-compact-rows";
+pub const DRAWER_DEFAULT_OPEN: &str = "drawer-default-open";
+pub const ACTIVITY_STRIP_VISIBLE: &str = "activity-strip-visible";
 pub const REVIEW_WRAP: &str = "review-wrap";
 pub const REVIEW_SPLIT: &str = "review-split";
 /// The widths, in pixels, a window's sidebars may be saved at.

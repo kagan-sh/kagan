@@ -1,16 +1,14 @@
 use std::time::Duration;
 
-use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::{Icon, Sizable as _, h_flex};
-use gpui_kit::prelude::FluentBuilder as _;
-use gpui_kit::{
+use gpui::prelude::FluentBuilder as _;
+use gpui::{
     Anchor, AnyElement, App, Context, Entity, IntoElement, ParentElement as _, ScrollHandle,
     SharedString, Styled as _, Task, Window, actions, div, px, relative,
 };
 use kg_core::Workspace;
-use kg_domain::{
-    Op, OpError, OpResult, ProjectId, Run, ThreadOp, UsageOp, UsageProvider, UsageStatus, UsageView,
-};
+use kg_domain::{Op, OpError, OpResult, ThreadOp, UsageOp, UsageProvider, UsageStatus, UsageView};
+use kg_kit::component::ActiveTheme as _;
+use kg_kit::component::{Icon, Sizable as _, h_flex};
 
 use super::controls::{control, tip};
 use crate::theme::{SpaceStep, Tone, TypeScale as _, fixed, radius, space};
@@ -165,21 +163,9 @@ impl Usage {
         .to_owned();
         let title = format!("Sign in to {}", provider.label());
         let task = Workspace::dispatch(
-            Op::Thread(ThreadOp::Run(Box::new(Run {
-                link: kg_domain::Link::Terminal,
-                project_id: ProjectId::personal(),
-                program,
-                title: Some(title),
-                environment: kg_domain::EnvironmentSpec::Personal,
-                visibility: None,
-                parent_thread_id: None,
-                quiet: false,
-                lifecycle_owner_thread_id: None,
-                options: Vec::new(),
-                prompt: None,
-                prompt_file: None,
-                metadata: None,
-            }))),
+            Op::Thread(ThreadOp::Run(Box::new(
+                crate::kagan::personal_terminal_run(program, title),
+            ))),
             cx,
         );
         self.door = Some(cx.spawn(async move |this, cx| {
@@ -216,12 +202,13 @@ pub(super) fn control_for(usage: &Entity<Usage>, window: &mut Window, cx: &mut A
     let trigger = crate::design::Button::quiet("usage-control", "Usage")
         .tooltip(label.clone())
         .focus(&focus)
+        .pad_x(SpaceStep::Sm)
         .content(
             h_flex()
                 .items_center()
-                .gap(px(fixed::GAP_ICON))
+                .gap(px(space(SpaceStep::Sm, cx)))
                 .child(
-                    Icon::new(gpui_kit::assets::IconName::ChartPie)
+                    Icon::new(kg_kit::icons::IconName::ChartPie)
                         .small()
                         .text_color(muted),
                 )
@@ -246,22 +233,31 @@ pub(super) fn control_for(usage: &Entity<Usage>, window: &mut Window, cx: &mut A
             hint: Some(SharedString::from(label)),
             ..Facts::button("Usage")
         },
-        gpui_kit::component::popover::Popover::new("usage-popover")
+        kg_kit::component::popover::Popover::new("usage-popover")
             .anchor(Anchor::BottomLeft)
+            .appearance(false)
             .trigger(trigger)
             .open(open)
             .on_open_change(move |open, _, cx| {
                 owner.update(cx, |usage, cx| usage.set_open(*open, cx));
             })
             .content(move |_, window, cx| {
-                control(
+                crate::design::popover::card(
+                    "usage-card",
+                    crate::design::popover::Width::At(
+                        fixed::USAGE_WIDTH + 2. * space(SpaceStep::Sm, cx) + 2. * fixed::HAIRLINE,
+                    ),
+                    cx,
+                )
+                .child(control(
                     "usage-panel",
                     Facts {
-                        role: gpui_kit::Role::Group,
+                        role: gpui::Role::Group,
                         ..Facts::button("Provider usage")
                     },
                     panel(&content, window, cx),
-                )
+                ))
+                .into_any_element()
             }),
     )
     .rounded(px(radius(cx)))

@@ -1,17 +1,25 @@
 #![cfg(unix)]
 
+#[cfg(unix)]
 use std::io::{self, Read, Write};
+#[cfg(unix)]
 use std::sync::Arc;
+#[cfg(unix)]
 use std::sync::atomic::{AtomicBool, Ordering};
+#[cfg(unix)]
 use std::sync::mpsc;
+#[cfg(unix)]
 use std::thread;
+#[cfg(unix)]
 use std::time::Duration;
 
-use portable_pty::MasterPty;
-
+#[cfg(unix)]
 use super::super::shared::lock;
+#[cfg(unix)]
 use super::super::stream::{set_nonblocking, write_bytes};
+#[cfg(unix)]
 use super::{Reap, sh, wait_for};
+#[cfg(unix)]
 use crate::Terminal;
 
 #[cfg(unix)]
@@ -133,7 +141,7 @@ fn the_reader_keeps_polling_its_own_fd_after_the_master_closes() {
     // Made before the master closes, so the socket cannot take the master's number.
     let (unrelated, _peer) = UnixStream::pair().unwrap();
     let master = terminal.master.take().unwrap();
-    let master_fd = MasterPty::as_raw_fd(master.as_ref()).unwrap();
+    let master_fd = master.as_raw_fd();
     drop(master);
     assert_eq!(
         // SAFETY: drop(master) freed master_fd, so dup2 gives it a copy of the socket. The test closes it below.

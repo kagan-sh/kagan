@@ -1,4 +1,4 @@
-use gpui_kit::{AsyncApp, WeakEntity};
+use gpui::{AsyncApp, WeakEntity};
 use kg_domain::{
     EnvironmentSpec, Event, EventKind, ForkSource, Link, NoticeSeverity, OpError, OpResult, Role,
     ThreadId, ThreadStatus,
@@ -236,9 +236,8 @@ async fn edit_target(
             )));
         }
     };
-    let lookup = id.clone();
     let conversation = database
-        .call(move |store| store.conversation(&lookup))
+        .conversation(id)
         .await?
         .ok_or_else(|| OpError::Invalid("the thread has no conversation yet".into()))?;
     let lookup = id.clone();
@@ -287,9 +286,8 @@ async fn fork_start(
     Option<kg_domain::Cursor>,
 )> {
     let database = crate::workspace::database(this, cx)?;
-    let lookup = id.clone();
     let conversation = database
-        .call(move |store| store.conversation(&lookup))
+        .conversation(id)
         .await?
         .ok_or_else(|| OpError::Invalid("the thread has no conversation yet".into()))?;
     let lookup = id.clone();
@@ -461,6 +459,7 @@ mod tests {
                 role,
                 text: text.into(),
                 message_id: None,
+                origin: None,
                 attachments: Vec::new(),
             },
         }

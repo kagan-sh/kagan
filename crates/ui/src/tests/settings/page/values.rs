@@ -1,12 +1,13 @@
 use std::path::Path;
 
-use gpui_kit::{AnyWindowHandle, AppContext as _, ElementId, TestAppContext};
+use gpui::{AnyWindowHandle, AppContext as _, ElementId, TestAppContext};
 use kg_core::Workspace;
-use kg_domain::{Appearance, ConfigOp, Op, OpResult, Plugin, PluginId, PluginOp, ThemeOp};
+use kg_domain::{Appearance, ConfigOp, Op, OpResult, PluginId, PluginOp, ThemeOp};
 use serde_json::{Value, json};
 
+use crate::tests::plugin::write_plugin;
+
 const PREFS: &str = "dev.test.prefs";
-const VIEW: &str = "dev.test.view";
 const OTHER: &str = "dev.test.other";
 
 pub(in crate::tests) fn aria_label(
@@ -164,7 +165,7 @@ pub(in crate::tests) fn install_plugins(data: &Path) {
             "id": PREFS,
             "name": "Prefs",
             "version": "1.0.0",
-            "kagan": ">=0.1.0",
+            "kagan": ">=0.27.0",
             "entry": "main.js",
             "instructions": "A test plugin with settings.",
             "powers": {},
@@ -193,7 +194,7 @@ pub(in crate::tests) fn install_plugins(data: &Path) {
             "id": OTHER,
             "name": "Other",
             "version": "1.0.0",
-            "kagan": ">=0.1.0",
+            "kagan": ">=0.27.0",
             "entry": "main.js",
             "instructions": "Another test plugin with a setting of the same key.",
             "powers": {},
@@ -203,55 +204,6 @@ pub(in crate::tests) fn install_plugins(data: &Path) {
         }),
         "// @ts-check\nexport default class Plugin {}\n",
     );
-    write_plugin(
-        data,
-        "view-plugin",
-        &json!({
-            "id": VIEW,
-            "name": "View",
-            "version": "1.0.0",
-            "kagan": ">=0.1.0",
-            "entry": "main.js",
-            "instructions": "A test plugin with its own settings view.",
-            "powers": {},
-            "ui": {"settings": "ViewSettings"}
-        }),
-        "// @ts-check\nimport { div, View } from \"gpui-kit\";\n\
-         export default class Plugin extends View {}\n\
-         export class ViewSettings extends View {\n  render() {\n    return div().child(\"A custom view\");\n  }\n}\n",
-    );
-}
-
-pub(in crate::tests) fn write_plugin(data: &Path, folder: &str, manifest: &Value, entry: &str) {
-    // A folder setting is a power the person approves at install: the grant names it.
-    let folders: Value = manifest["settings"]
-        .as_object()
-        .map_or(json!({}), |settings| {
-            settings
-                .iter()
-                .filter(|(_, setting)| setting["type"] == "folder")
-                .map(|(key, setting)| (key.clone(), setting["title"].clone()))
-                .collect()
-        });
-    let root = data.join(folder);
-    std::fs::create_dir(&root).unwrap();
-    std::fs::write(root.join("kagan.json"), manifest.to_string()).unwrap();
-    std::fs::write(root.join("main.js"), entry).unwrap();
-    let id = manifest["id"].as_str().unwrap().to_owned();
-    let store = kg_store::Store::open(data.join("kagan.sqlite3")).unwrap();
-    store
-        .insert_plugin(&Plugin {
-            id: PluginId(id),
-            source: root.display().to_string(),
-            root,
-            commit: None,
-            enabled: true,
-            approved: json!({"powers": {}, "downloads": {}, "folders": folders}),
-            skills: Vec::new(),
-            error: None,
-        })
-        .unwrap();
-    drop(store);
 }
 
 pub(in crate::tests) fn plugin_config(cx: &mut TestAppContext, key: &str) -> Value {

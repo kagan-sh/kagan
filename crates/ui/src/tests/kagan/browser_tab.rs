@@ -1,11 +1,12 @@
 //! The built-in Browser tab belongs to the thread that drives it, and its page leaves the screen
 //! in the same step that takes its tab or panel away.
 
-use gpui_kit::{AnyWindowHandle, AppContext as _, Bounds, Entity, Pixels, TestAppContext};
+use gpui::{AnyWindowHandle, AppContext as _, Bounds, Entity, Pixels, TestAppContext};
 
 use crate::kagan::Kagan;
 use crate::tests::kagan::{
-    click, label, open, open_panel_menu, run_shell, show_panels, shows, wait_until,
+    click, label, open, open_panel_menu, present, run_shell, show_panels, shows, wait_until,
+    with_sh,
 };
 
 fn driven_browser(cx: &mut TestAppContext, window: AnyWindowHandle, kagan: &Entity<Kagan>) {
@@ -25,9 +26,11 @@ fn driven_browser(cx: &mut TestAppContext, window: AnyWindowHandle, kagan: &Enti
     .unwrap();
 }
 
-#[gpui_kit::test]
-fn another_threads_browser_is_not_shown_in_this_one(cx: &mut TestAppContext) {
-    let (kagan, window, _data) = open(cx);
+fn held_browser(
+    cx: &mut TestAppContext,
+    window: AnyWindowHandle,
+    kagan: &Entity<Kagan>,
+) -> kg_domain::ThreadId {
     let driver = run_shell(cx);
     let here = run_shell(cx);
     click(cx, window, &format!("thread-{}", here.0));
@@ -39,11 +42,18 @@ fn another_threads_browser_is_not_shown_in_this_one(cx: &mut TestAppContext) {
     });
     open_panel_menu(cx, window);
     click(cx, window, "right-add-browser");
+    driver
+}
+
+#[gpui::test]
+fn another_threads_browser_is_not_shown_in_this_one(cx: &mut TestAppContext) {
+    let (kagan, window, _data) = open(cx);
+    let _driver = held_browser(cx, window, &kagan);
     assert!(!shows(cx, window, "browser-take-back"));
     assert!(shows(cx, window, "browser-held"));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn taking_the_right_panel_away_hides_the_page_in_that_step(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     driven_browser(cx, window, &kagan);
@@ -57,7 +67,7 @@ fn taking_the_right_panel_away_hides_the_page_in_that_step(cx: &mut TestAppConte
     assert!(!shown);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn leaving_the_browser_tab_hides_the_page_in_that_step(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     driven_browser(cx, window, &kagan);
@@ -72,7 +82,7 @@ fn leaving_the_browser_tab_hides_the_page_in_that_step(cx: &mut TestAppContext) 
 
 fn bounds_of(cx: &mut TestAppContext, window: AnyWindowHandle, name: &str) -> Bounds<Pixels> {
     cx.update_window(window, |_, window, _| {
-        crate::ui_registry::find(window, &gpui_kit::ElementId::Name(name.to_owned().into()))
+        crate::ui_registry::find(window, &gpui::ElementId::Name(name.to_owned().into()))
             .map(|element| element.bounds)
     })
     .unwrap()
@@ -83,9 +93,9 @@ fn left_edge(cx: &mut TestAppContext, window: AnyWindowHandle, name: &str) -> f3
     f32::from(bounds_of(cx, window, name).origin.x)
 }
 
-// The divider's band reaches 4 px into the panel it edges (gpui-base keeps that private, so the
-// number is repeated here on purpose). The page's box must start past it.
-#[gpui_kit::test]
+// The divider's band reaches 4 px into the panel it edges (kg-kit::base keeps that private, so
+// the number is repeated here on purpose). The page's box must start past it.
+#[gpui::test]
 fn the_page_starts_clear_of_the_divider_band(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     driven_browser(cx, window, &kagan);
@@ -98,7 +108,7 @@ fn the_page_starts_clear_of_the_divider_band(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_stop_button_stays_inside_the_narrowest_panel(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     driven_browser(cx, window, &kagan);
@@ -117,7 +127,7 @@ fn the_stop_button_stays_inside_the_narrowest_panel(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn opening_settings_hides_the_page_in_that_step(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     driven_browser(cx, window, &kagan);
@@ -131,7 +141,7 @@ fn opening_settings_hides_the_page_in_that_step(cx: &mut TestAppContext) {
     assert!(!shown.unwrap());
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn switching_threads_hides_the_page_in_that_step(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     driven_browser(cx, window, &kagan);
@@ -147,7 +157,7 @@ fn switching_threads_hides_the_page_in_that_step(cx: &mut TestAppContext) {
     assert!(!shown.unwrap());
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn dismissing_the_right_overlay_hides_the_page_in_that_step(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     driven_browser(cx, window, &kagan);
@@ -171,20 +181,10 @@ fn dismissing_the_right_overlay_hides_the_page_in_that_step(cx: &mut TestAppCont
     assert!(!shown.unwrap());
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn closing_a_held_browser_tab_leaves_the_drive_running(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
-    let driver = run_shell(cx);
-    let here = run_shell(cx);
-    click(cx, window, &format!("thread-{}", here.0));
-    show_panels(cx, window);
-    cx.update(|cx| {
-        kagan.update(cx, |kagan, _| {
-            kagan.drive_browser_for_test(driver.clone(), "http://localhost:1/");
-        });
-    });
-    open_panel_menu(cx, window);
-    click(cx, window, "right-add-browser");
+    let driver = held_browser(cx, window, &kagan);
     click(cx, window, "right-tab-close-browser");
     assert_eq!(
         kagan.read_with(cx, |kagan, _| kagan.browser_driver_for_test()),
@@ -193,20 +193,10 @@ fn closing_a_held_browser_tab_leaves_the_drive_running(cx: &mut TestAppContext) 
 }
 
 // A terminal link in a held tab opens in the system browser, never in the other thread's page.
-#[gpui_kit::test]
+#[gpui::test]
 fn a_link_in_a_held_tab_never_reaches_the_other_page(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
-    let driver = run_shell(cx);
-    let here = run_shell(cx);
-    click(cx, window, &format!("thread-{}", here.0));
-    show_panels(cx, window);
-    cx.update(|cx| {
-        kagan.update(cx, |kagan, _| {
-            kagan.drive_browser_for_test(driver.clone(), "http://localhost:1/");
-        });
-    });
-    open_panel_menu(cx, window);
-    click(cx, window, "right-add-browser");
+    let driver = held_browser(cx, window, &kagan);
     let before = Kagan::browser_tab_opens_for_test();
     cx.update_window(window, |_, window, cx| {
         kagan.update(cx, |kagan, cx| {
@@ -222,7 +212,7 @@ fn a_link_in_a_held_tab_never_reaches_the_other_page(cx: &mut TestAppContext) {
 }
 
 // The driven row exists to name the page and its thread, so neither may be squeezed out of it.
-#[gpui_kit::test]
+#[gpui::test]
 fn the_driven_row_keeps_the_thread_and_gives_the_url_its_own_line(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     driven_browser(cx, window, &kagan);
@@ -239,13 +229,13 @@ fn the_driven_row_keeps_the_thread_and_gives_the_url_its_own_line(cx: &mut TestA
         f32::from(url.size.width)
     );
     assert!(
-        url.origin.y >= thread.origin.y + thread.size.height - gpui_kit::px(1.),
+        url.origin.y >= thread.origin.y + thread.size.height - gpui::px(1.),
         "the URL is on its own line: {url:?} under {thread:?}"
     );
 }
 
 // One action ends the program, the other only takes the page back: they never share a name.
-#[gpui_kit::test]
+#[gpui::test]
 fn the_driven_page_and_the_thread_menu_do_not_name_one_action_twice(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     driven_browser(cx, window, &kagan);
@@ -261,7 +251,7 @@ fn the_driven_page_and_the_thread_menu_do_not_name_one_action_twice(cx: &mut Tes
 }
 
 // The built-in Browser fills the column edge to edge, like a plugin page: no scroll gutter.
-#[gpui_kit::test]
+#[gpui::test]
 fn the_browser_fills_the_drawer_edge_to_edge(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     driven_browser(cx, window, &kagan);
@@ -280,4 +270,74 @@ fn the_browser_fills_the_drawer_edge_to_edge(cx: &mut TestAppContext) {
         side.origin.y + side.size.height,
         "the page ends at the drawer's bottom"
     );
+}
+
+fn open_empty_browser(cx: &mut TestAppContext) -> (Entity<Kagan>, AnyWindowHandle) {
+    let (kagan, window, _data) = open(cx);
+    with_sh(cx);
+    let id = run_shell(cx);
+    click(cx, window, &format!("thread-{}", id.0));
+    show_panels(cx, window);
+    open_panel_menu(cx, window);
+    click(cx, window, "right-add-browser");
+    (kagan, window)
+}
+
+fn draw(cx: &mut TestAppContext, window: AnyWindowHandle) {
+    cx.update_window(window, |_, window, cx| {
+        crate::ui_dispatch::render_frame(window, cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+}
+
+#[gpui::test]
+fn a_blocked_passkey_banner_continues_in_the_system_browser(cx: &mut TestAppContext) {
+    let (kagan, window) = open_empty_browser(cx);
+    cx.simulate_input(window, "https://example.com/login");
+    cx.run_until_parked();
+    cx.update(|cx| kagan.update(cx, Kagan::block_browser_passkey_for_test));
+    draw(cx, window);
+    assert!(shows(cx, window, "browser-passkey"));
+    assert!(shows(cx, window, "browser-passkey-text"));
+    assert_eq!(
+        label(cx, window, "browser-passkey-continue"),
+        "Continue in System Browser"
+    );
+    click(cx, window, "browser-passkey-continue");
+    assert_eq!(
+        cx.opened_url().as_deref(),
+        Some("https://example.com/login")
+    );
+    assert!(
+        cx.update(|cx| kagan.read(cx).browser_passkey_blocked_for_test()),
+        "opening the system browser leaves the banner for the person to dismiss"
+    );
+}
+
+#[gpui::test]
+fn a_passkey_banner_clears_on_dismiss_and_navigation(cx: &mut TestAppContext) {
+    let (kagan, window) = open_empty_browser(cx);
+    cx.update(|cx| kagan.update(cx, Kagan::block_browser_passkey_for_test));
+    draw(cx, window);
+    assert!(shows(cx, window, "browser-passkey"));
+    click(cx, window, "browser-passkey-dismiss");
+    assert!(!present(cx, window, "browser-passkey"));
+    assert!(!cx.update(|cx| kagan.read(cx).browser_passkey_blocked_for_test()));
+
+    cx.update(|cx| kagan.update(cx, Kagan::block_browser_passkey_for_test));
+    draw(cx, window);
+    assert!(shows(cx, window, "browser-passkey"));
+    cx.update_window(window, |_, window, cx| {
+        kagan.update(cx, |kagan, cx| {
+            kagan.focus_browser_address_for_test(window, cx);
+        });
+    })
+    .unwrap();
+    cx.simulate_input(window, "https://example.com/next");
+    cx.simulate_keystrokes(window, "enter");
+    cx.run_until_parked();
+    draw(cx, window);
+    assert!(!present(cx, window, "browser-passkey"));
+    assert!(!cx.update(|cx| kagan.read(cx).browser_passkey_blocked_for_test()));
 }

@@ -3,13 +3,13 @@ use std::io;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Sender};
-use std::sync::{Arc, Mutex, OnceLock, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::thread::JoinHandle;
 use std::time::Instant;
 
-use portable_pty::{Child, CommandBuilder, MasterPty, native_pty_system};
-
+use crate::pty::{Child, CommandBuilder, MasterPty};
 use crate::screen::{Edit, Screen};
+use kg_process::UNSET_ENV;
 use shared::Shared;
 
 mod ending;
@@ -25,12 +25,13 @@ use ending::Ending;
 pub use exit::Exit;
 pub use finished::Finished;
 use shared::lock;
-use stream::{Outgoing, io_error, is_unsafe_control, paste_text, pty_size, reserve};
+use stream::{Outgoing, is_unsafe_control, paste_text, pty_size, reserve};
 #[cfg(unix)]
 use stream::{dup_fd, set_nonblocking};
 use stream::{thread_read, thread_write};
 pub use view::{Kept, KeptLine, View};
 
+#[derive(Debug)]
 pub struct Launch {
     pub program: OsString,
     pub args: Vec<OsString>,
@@ -64,11 +65,11 @@ impl std::fmt::Display for Containment {
 }
 
 pub struct Terminal {
-    master: Option<Box<dyn MasterPty + Send>>,
+    master: Option<MasterPty>,
     input: Sender<Outgoing>,
     // Person or agent input the writer has not yet handed to the pty; see `stream::INPUT_MAX`.
     queued_input: Arc<AtomicUsize>,
-    child: Mutex<Option<Box<dyn Child + Send + Sync>>>,
+    child: Mutex<Option<Child>>,
     reader: Option<JoinHandle<()>>,
     writer: Option<JoinHandle<()>>,
     view: View,
@@ -100,6 +101,14 @@ fn wait_fds(
     Ok((Some(dup_fd(fd)?), Some(dup_fd(fd)?)))
 }
 
+impl std::fmt::Debug for Terminal {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Terminal")
+            .field("process_id", &self.process_id)
+            .finish_non_exhaustive()
+    }
+}
+
 impl Terminal {
     /// # Errors
     ///
@@ -115,20 +124,20 @@ impl Terminal {
         contain: impl FnOnce(u32) -> Containment,
     ) -> io::Result<Self> {
         let size = pty_size(cols, rows)?;
-        let pair = native_pty_system().openpty(size).map_err(io_error)?;
-        let reader = pair.master.try_clone_reader().map_err(io_error)?;
-        let writer = pair.master.take_writer().map_err(io_error)?;
+        let pair = crate::pty::openpty(size)?;
+        let reader = pair.master.try_clone_reader()?;
+        let writer = pair.master.take_writer()?;
         // take_writer clones the master fd. Non-blocking writes let finish cancel a
         // checked send that filled the buffer, instead of hanging in write_all.
         // Each polling thread owns its own dup, because teardown closes the master before it joins the reader.
         #[cfg(unix)]
-        let (reader_wait, writer_wait) = wait_fds(pair.master.as_raw_fd())?;
+        let (reader_wait, writer_wait) = wait_fds(Some(pair.master.as_raw_fd()))?;
         let mut command = CommandBuilder::new(launch.program);
         command.args(launch.args);
         if let Some(cwd) = launch.cwd {
             command.cwd(cwd);
         }
-        for key in ["KG_ENVIRONMENT_ID", "KG_DATA_DIR", "KG_NO_START"] {
+        for key in UNSET_ENV {
             command.env_remove(key);
         }
         for (key, value) in launch.env {
@@ -137,12 +146,24 @@ impl Terminal {
         // Without TERM a shell cannot move the cursor back, so its redraws print after the text.
         command.env("TERM", "xterm-256color");
         command.env("COLORTERM", "truecolor");
-        let child = pair.slave.spawn_command(command).map_err(io_error)?;
+        let child = pair.spawn_command(command)?;
+        #[cfg(unix)]
         drop(pair.slave);
-        let process_id = child
-            .process_id()
-            .ok_or_else(|| io::Error::other("program has no process id"))?;
+        let process_id = child.process_id();
+        if process_id == 0 {
+            return Err(io::Error::other("program has no process id"));
+        }
         let shared = Shared::running(Screen::new(cols, rows));
+        let exit_watch = shared.clone();
+        if let Err(error) = std::thread::Builder::new()
+            .name("kg-terminal-exit".into())
+            .spawn(move || {
+                exit::wait_exit(process_id);
+                exit_watch.wake();
+            })
+        {
+            kg_process::log::error(format_args!("could not watch a program for exit: {error}"));
+        }
         let ended = Arc::new(AtomicBool::new(false));
         let write_stop = Arc::new(AtomicBool::new(false));
         #[cfg(test)]
@@ -253,7 +274,7 @@ impl Terminal {
             .master
             .as_ref()
             .ok_or_else(|| io::Error::other("terminal is closed"))?;
-        master.resize(size).map_err(io_error)?;
+        master.resize(size)?;
         self.view.edit(Edit::Resize(cols, rows));
         Ok(())
     }
@@ -306,9 +327,15 @@ impl Terminal {
         self.fail_write.store(true, Ordering::Release);
     }
 
+    #[cfg(any(test, feature = "test"))]
+    pub fn hold_eof(&self, gate: std::sync::mpsc::Receiver<()>) {
+        *lock(&self.view.shared.eof_gate) = Some(gate);
+    }
+
     /// The title the program set, if any. A program that never sets one has none.
     #[must_use]
     pub fn title(&self) -> Option<String> {
+        let _screen = lock(&self.view.shared.screen);
         lock(&self.view.shared.title).clone()
     }
 
@@ -336,19 +363,18 @@ impl Terminal {
         if let Some(ending) = self.ending() {
             // Teardown joins the IO threads, so it runs off the caller's thread.
             if let Err(error) = std::thread::Builder::new().spawn(move || ending.finish()) {
-                eprintln!("kg: could not end the program's pty: {error}");
+                kg_process::log::error(format_args!("could not end the program's pty: {error}"));
             }
         }
         Finished { view }
     }
 
     fn ending(&mut self) -> Option<Ending> {
+        let Ok(child) = self.child.get_mut() else {
+            return None;
+        };
         Some(Ending {
-            child: self
-                .child
-                .get_mut()
-                .unwrap_or_else(PoisonError::into_inner)
-                .take()?,
+            child: child.take()?,
             master: self.master.take(),
             input: self.input.clone(),
             writer: self.writer.take(),
@@ -379,9 +405,9 @@ fn contain(
     match assign(process_id) {
         Ok(job) => Containment::Job(job),
         Err(error) => {
-            eprintln!(
-                "kg: program {process_id} is not in a job object, so stopping it ends only the program: {error}"
-            );
+            kg_process::log::error(format_args!(
+                "program {process_id} is not in a job object, so stopping it ends only the program: {error}"
+            ));
             Containment::Unavailable(error)
         }
     }
@@ -397,7 +423,7 @@ impl Drop for Terminal {
         #[cfg(unix)]
         kg_process::kill_tree(self.process_id);
         if let Err(error) = std::thread::Builder::new().spawn(move || ending.finish()) {
-            eprintln!("kg: could not end the program's pty: {error}");
+            kg_process::log::error(format_args!("could not end the program's pty: {error}"));
         }
     }
 }

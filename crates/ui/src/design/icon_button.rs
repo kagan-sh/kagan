@@ -1,12 +1,12 @@
 use std::rc::Rc;
 
-use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::menu::{DropdownMenu as _, PopupMenu};
-use gpui_kit::component::{Disableable as _, Icon, Selectable as _, Sizable as _};
-use gpui_kit::{
+use gpui::{
     App, ClickEvent, Context, ElementId, FocusHandle, IntoElement, RenderOnce, SharedString,
     Styled as _, Window,
 };
+use kg_kit::component::button::{Button, ButtonVariants as _};
+use kg_kit::component::menu::{DropdownMenu as _, PopupMenu};
+use kg_kit::component::{Disableable as _, Icon, Selectable as _, Sizable as _};
 
 use crate::design::{palette_tokens, token_color};
 

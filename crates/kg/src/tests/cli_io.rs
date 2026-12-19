@@ -1,6 +1,6 @@
 use kg_domain::{
-    ConfigOp, EnvOp, IndexOp, InstructionsOp, Op, OpError, PluginId, PluginOp, ProjectId, TEXT_MAX,
-    ThreadId, ThreadOp,
+    BrowserOp, ConfigOp, EnvOp, IndexOp, InstructionsOp, Op, OpError, PluginId, PluginOp,
+    ProjectId, TEXT_MAX, ThreadId, ThreadOp,
 };
 use serde_json::json;
 
@@ -8,6 +8,15 @@ use clap::Parser;
 
 use super::cli::parse;
 use crate::Cli;
+
+fn big_file(dir: &std::path::Path) -> std::path::PathBuf {
+    let path = dir.join("big");
+    std::fs::File::create(&path)
+        .unwrap()
+        .set_len(1024 * 1024 + 8)
+        .unwrap();
+    path
+}
 
 #[test]
 fn a_setting_left_off_the_command_line_is_read_as_text_and_never_parsed() {
@@ -208,11 +217,7 @@ fn paste_reads_a_file_or_stdin_and_sends_the_text() {
     assert!(
         Cli::try_parse_from(["kg", "thread", "paste", "thr_1", "hello", "--file", "a"]).is_err()
     );
-    let big = dir.path().join("big");
-    std::fs::File::create(&big)
-        .unwrap()
-        .set_len(1024 * 1024 + 8)
-        .unwrap();
+    let big = big_file(dir.path());
     let err = take_file_text(
         Op::Thread(ThreadOp::Paste {
             id,
@@ -349,6 +354,7 @@ fn browser_fill_reads_a_file_or_stdin_and_sends_the_text() {
             text: text.map(str::to_owned),
             file,
             thread_id: thread_id.clone(),
+            tab: None,
         })
     };
     let dir = tempfile::tempdir().unwrap();
@@ -372,11 +378,7 @@ fn browser_fill_reads_a_file_or_stdin_and_sends_the_text() {
         plain
     );
     assert!(Cli::try_parse_from(["kg", "browser", "fill", "3", "ada", "--file", "a"]).is_err());
-    let big = dir.path().join("big");
-    std::fs::File::create(&big)
-        .unwrap()
-        .set_len(1024 * 1024 + 8)
-        .unwrap();
+    let big = big_file(dir.path());
     let err = take_file_text(fill(3, None, Some(big)), std::io::empty()).unwrap_err();
     let message = err.to_string();
     assert!(matches!(err, OpError::Invalid(_)));
@@ -420,6 +422,25 @@ fn install_sends_a_bare_name_to_the_indexes_and_a_folder_as_its_path() {
         String::new(),
         "search with no text lists every plugin"
     );
+}
+
+#[test]
+fn a_browser_screenshot_path_is_absolute_from_the_cli_cwd() {
+    use crate::cli::paths;
+    let Op::Browser(BrowserOp::Screenshot {
+        path: Some(path), ..
+    }) = paths(parse(&[
+        "browser",
+        "screenshot",
+        "--path",
+        "shot.png",
+        "thr_1",
+    ]))
+    .unwrap()
+    else {
+        panic!("a browser screenshot with a path");
+    };
+    assert_eq!(path, std::env::current_dir().unwrap().join("shot.png"));
 }
 
 #[test]

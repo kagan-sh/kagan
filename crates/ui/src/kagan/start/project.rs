@@ -1,13 +1,13 @@
-use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::input::InputEvent;
-use gpui_kit::component::popover::Popover;
-use gpui_kit::component::{Icon, IconName, Sizable as _, h_flex};
-use gpui_kit::prelude::FluentBuilder as _;
-use gpui_kit::{
+use gpui::prelude::FluentBuilder as _;
+use gpui::{
     Anchor, AnyElement, Context, InteractiveElement as _, IntoElement, KeyDownEvent,
     ParentElement as _, SharedString, Styled as _, WeakEntity, Window, div, px,
 };
 use kg_domain::ProjectId;
+use kg_kit::component::ActiveTheme as _;
+use kg_kit::component::input::InputEvent;
+use kg_kit::component::popover::Popover;
+use kg_kit::component::{Icon, IconName, Sizable as _, h_flex};
 
 use crate::design::{self, popover::PopoverTrigger};
 use crate::kagan::controls::reported;
@@ -43,7 +43,7 @@ impl Kagan {
             .rounded(px(radius(cx)))
             .px(px(space(SpaceStep::Xs, cx)))
             .border_1()
-            .border_color(gpui_kit::transparent_black())
+            .border_color(gpui::transparent_black())
             .track_focus(&focus)
             .focus_visible(move |line| line.border_color(ring))
             .when(open, move |line| line.bg(hover).text_color(ink))

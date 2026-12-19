@@ -1,6 +1,6 @@
 #[cfg(not(target_os = "linux"))]
 use crate::area::with_app;
-use gpui_shell::{HostArguments, HostError, HostValue};
+use crate::module::{HostArguments, HostError, HostValue};
 use kg_domain::PluginId;
 
 #[cfg(not(target_os = "linux"))]
@@ -29,8 +29,8 @@ fn write_png(plugin: &PluginId, bytes: Vec<u8>) -> Result<HostValue, HostError> 
         if !allowed {
             return Err(HostError::new("clipboard write is not granted"));
         }
-        let image = gpui_kit::Image::from_bytes(gpui_kit::ImageFormat::Png, bytes);
-        cx.write_to_clipboard(gpui_kit::ClipboardItem::new_image(&image));
+        let image = gpui::Image::from_bytes(gpui::ImageFormat::Png, bytes);
+        cx.write_to_clipboard(gpui::ClipboardItem::new_image(&image));
         Ok(HostValue::Null)
     })?
 }
@@ -51,58 +51,7 @@ fn png(text: &str) -> Result<Vec<u8>, HostError> {
 }
 
 fn decode(text: &str) -> Result<Vec<u8>, HostError> {
-    fn value(byte: u8) -> Option<u8> {
-        match byte {
-            b'A'..=b'Z' => Some(byte - b'A'),
-            b'a'..=b'z' => Some(byte - b'a' + 26),
-            b'0'..=b'9' => Some(byte - b'0' + 52),
-            b'+' => Some(62),
-            b'/' => Some(63),
-            _ => None,
-        }
-    }
-    fn octet(value: u32) -> Result<u8, HostError> {
-        u8::try_from(value).map_err(|_| HostError::new("png must be base64"))
-    }
-    let bytes = text.as_bytes();
-    let (chunks, rest) = bytes.as_chunks::<4>();
-    if chunks.is_empty() || !rest.is_empty() {
-        return Err(HostError::new("png must be base64"));
-    }
-    let mut out = Vec::with_capacity(chunks.len() * 3);
-    for chunk in chunks {
-        if chunk[2] == b'=' && chunk[3] != b'=' {
-            return Err(HostError::new("png must be base64"));
-        }
-        let Some(first) = value(chunk[0]) else {
-            return Err(HostError::new("png must be base64"));
-        };
-        let Some(second) = value(chunk[1]) else {
-            return Err(HostError::new("png must be base64"));
-        };
-        let third = if chunk[2] == b'=' {
-            0
-        } else {
-            value(chunk[2]).ok_or_else(|| HostError::new("png must be base64"))?
-        };
-        let fourth = if chunk[3] == b'=' {
-            0
-        } else {
-            value(chunk[3]).ok_or_else(|| HostError::new("png must be base64"))?
-        };
-        let packed = (u32::from(first) << 18)
-            | (u32::from(second) << 12)
-            | (u32::from(third) << 6)
-            | u32::from(fourth);
-        out.push(octet(packed >> 16)?);
-        if chunk[2] != b'=' {
-            out.push(octet((packed >> 8) & 0xff)?);
-        }
-        if chunk[3] != b'=' {
-            out.push(octet(packed & 0xff)?);
-        }
-    }
-    Ok(out)
+    kg_domain::base64::decode(text).map_err(|_| HostError::new("png must be base64"))
 }
 
 #[cfg(not(target_os = "linux"))]

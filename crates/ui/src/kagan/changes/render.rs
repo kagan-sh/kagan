@@ -1,17 +1,17 @@
-use gpui_kit::assets::IconName;
-use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
-use gpui_kit::component::tooltip::Tooltip;
-use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, h_flex, v_flex};
-use gpui_kit::prelude::FluentBuilder as _;
 use std::path::Path;
 
-use gpui_kit::{
-    AnyElement, App, Context, ElementId, FontWeight, InteractiveElement as _, IntoElement,
+use gpui::prelude::FluentBuilder as _;
+use gpui::{
+    AnyElement, App, Context, ElementId, Entity, FontWeight, InteractiveElement as _, IntoElement,
     ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, WeakEntity,
     Window, div, px,
 };
 use kg_core::Workspace;
 use kg_domain::{DiffFile, DiffScope, RepoNote, RepoWorktree};
+use kg_kit::component::menu::{PopupMenu, PopupMenuItem};
+use kg_kit::component::tooltip::Tooltip;
+use kg_kit::component::{ActiveTheme as _, Icon, Sizable as _, h_flex, v_flex};
+use kg_kit::icons::IconName;
 
 use super::{ActivateChange, FileRef, Section, counts, kind, line, note_color, row_counts};
 use crate::design::{
@@ -250,7 +250,7 @@ impl Kagan {
             .id(ElementId::Name(target_id(&opened)))
             .ui_observe_as(Facts {
                 hint: None,
-                role: gpui_kit::Role::ListBoxOption,
+                role: gpui::Role::ListBoxOption,
                 name: file.path.clone().into(),
                 value: row_counts(file),
                 disabled: false,
@@ -273,7 +273,7 @@ impl Kagan {
             .items_center()
             .rounded(cx.theme().radius)
             .border_1()
-            .border_color(gpui_kit::transparent_black())
+            .border_color(gpui::transparent_black())
             .type_body(cx)
             .when(selected, |row| row.bg(cx.theme().list_active))
             .hover(|row| row.bg(cx.theme().list_hover))
@@ -320,7 +320,7 @@ fn repo_note_line(repo: &str, note: &RepoNote, cx: &App) -> AnyElement {
 fn section_header(
     section: &Section,
     folded: bool,
-    menu: Option<gpui_kit::Entity<PopupMenu>>,
+    menu: Option<Entity<PopupMenu>>,
     window: &mut Window,
     cx: &mut Context<Kagan>,
 ) -> AnyElement {
@@ -406,7 +406,7 @@ fn section_header(
 
 fn worktree_chip(
     section: &Section,
-    menu: Option<gpui_kit::Entity<PopupMenu>>,
+    menu: Option<Entity<PopupMenu>>,
     cx: &mut Context<Kagan>,
 ) -> AnyElement {
     let current = section
@@ -510,7 +510,7 @@ pub(super) fn worktree_item(
         control(
             ElementId::Name(id.clone().into()),
             Facts {
-                role: gpui_kit::Role::MenuItem,
+                role: gpui::Role::MenuItem,
                 selected: Some(on),
                 ..Facts::button(branch.clone())
             },

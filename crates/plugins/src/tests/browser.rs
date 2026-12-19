@@ -1,4 +1,4 @@
-use gpui_shell::HostArguments;
+use crate::module::HostArguments;
 use kg_domain::BrowserOp::{
     Back, Click, Close, Fill, Forward, Goto, Open, Press, Reload, Scroll, Select, Snapshot, Status,
     Type,
@@ -25,11 +25,41 @@ fn ok(name: &str, args: Value) -> BrowserOp {
 fn a_call_with_only_a_thread_builds_its_own_operation() {
     let id = || ThreadId("thr_1".into());
     let cases = [
-        ("status", Status { thread_id: id() }),
-        ("snapshot", Snapshot { thread_id: id() }),
-        ("back", Back { thread_id: id() }),
-        ("forward", Forward { thread_id: id() }),
-        ("reload", Reload { thread_id: id() }),
+        (
+            "status",
+            Status {
+                thread_id: id(),
+                tab: None,
+            },
+        ),
+        (
+            "snapshot",
+            Snapshot {
+                thread_id: id(),
+                tab: None,
+            },
+        ),
+        (
+            "back",
+            Back {
+                thread_id: id(),
+                tab: None,
+            },
+        ),
+        (
+            "forward",
+            Forward {
+                thread_id: id(),
+                tab: None,
+            },
+        ),
+        (
+            "reload",
+            Reload {
+                thread_id: id(),
+                tab: None,
+            },
+        ),
         ("close", Close { thread_id: id() }),
     ];
     for (name, expected) in cases {
@@ -45,21 +75,24 @@ fn a_call_with_more_arguments_builds_its_own_operation() {
         ok("open", json!(["thr_1", "https://a.test"])),
         Open {
             thread_id: id(),
-            url: url("https://a.test")
+            url: url("https://a.test"),
+            tab: None,
         }
     );
     assert_eq!(
         ok("goto", json!(["thr_1", "https://b.test"])),
         Goto {
             thread_id: id(),
-            url: url("https://b.test")
+            url: url("https://b.test"),
+            tab: None,
         }
     );
     assert_eq!(
         ok("click", json!(["thr_1", 7])),
         Click {
             thread_id: id(),
-            ref_id: 7
+            ref_id: 7,
+            tab: None,
         }
     );
     assert_eq!(
@@ -68,21 +101,24 @@ fn a_call_with_more_arguments_builds_its_own_operation() {
             thread_id: id(),
             ref_id: 7,
             text: Some(url("hello")),
-            file: None
+            file: None,
+            tab: None,
         }
     );
     assert_eq!(
         ok("type", json!(["thr_1", "abc"])),
         Type {
             thread_id: id(),
-            text: url("abc")
+            text: url("abc"),
+            tab: None,
         }
     );
     assert_eq!(
         ok("press", json!(["thr_1", "Enter"])),
         Press {
             thread_id: id(),
-            key: url("Enter")
+            key: url("Enter"),
+            tab: None,
         }
     );
     assert_eq!(
@@ -90,14 +126,16 @@ fn a_call_with_more_arguments_builds_its_own_operation() {
         Select {
             thread_id: id(),
             ref_id: 7,
-            option: url("two")
+            option: url("two"),
+            tab: None,
         }
     );
     assert_eq!(
         ok("scroll", json!(["thr_1", 12.5])),
         Scroll {
             thread_id: id(),
-            dy: 12.5
+            dy: 12.5,
+            tab: None,
         }
     );
 }
@@ -108,7 +146,8 @@ fn scroll_takes_a_finite_number_and_click_a_whole_one() {
         build("scroll", vec![json!("thr_1"), json!(-3.0)]).unwrap(),
         Scroll {
             thread_id: ThreadId("thr_1".into()),
-            dy: -3.0
+            dy: -3.0,
+            tab: None,
         }
     );
     for bad in [json!("far"), json!(null), json!(1e300)] {

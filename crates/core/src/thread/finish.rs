@@ -1,4 +1,4 @@
-use gpui_kit::{AsyncApp, WeakEntity};
+use gpui::{AsyncApp, WeakEntity};
 use kg_domain::{EventKind, OpResult, ThreadId, ThreadStatus, TurnOutcome};
 
 use crate::Workspace;
@@ -6,6 +6,7 @@ use crate::host::database::Result;
 use crate::thread::halt::{settle, status};
 use crate::thread::terminal::done;
 use crate::thread::turn_state::Signal;
+use crate::workspace::closed;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum StopReason {
@@ -48,6 +49,8 @@ pub(crate) async fn ended(
     }
     let now = cx.background_executor().now();
     thread.update(cx, |thread, _| thread.turn.apply(Signal::Ended, now));
+    this.update(cx, |workspace, _| workspace.watch.wake())
+        .map_err(closed)?;
     settle(this, &thread, cx).await?;
     let mut kinds = end.events;
     if turn_open && let Some((outcome, error)) = end.turn {

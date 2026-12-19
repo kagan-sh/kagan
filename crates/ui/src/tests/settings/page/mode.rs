@@ -1,6 +1,6 @@
-use gpui_kit::TestAppContext;
-use gpui_kit::component::{ActiveTheme as _, ThemeMode};
+use gpui::TestAppContext;
 use kg_domain::Appearance;
+use kg_kit::component::{ActiveTheme as _, ThemeMode};
 
 use super::{aria_label, install_plugins, set_mode};
 use crate::tests::kagan::{
@@ -8,7 +8,7 @@ use crate::tests::kagan::{
 };
 use crate::theme::follow_system;
 
-#[gpui_kit::test]
+#[gpui::test]
 fn system_mode_follows_the_operating_system(cx: &mut TestAppContext) {
     let (_kagan, _window, _data) = open(cx);
     assert!(
@@ -28,7 +28,7 @@ fn system_mode_follows_the_operating_system(cx: &mut TestAppContext) {
     assert!(!cx.update(|cx| cx.theme().is_dark()), "and back to light");
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_fixed_mode_ignores_the_operating_system(cx: &mut TestAppContext) {
     let (_kagan, _window, _data) = open(cx);
     set_mode(cx, Appearance::Dark);
@@ -43,7 +43,7 @@ fn a_fixed_mode_ignores_the_operating_system(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn settings_opens_from_its_shortcut_and_escape_goes_back(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     cx.simulate_keystrokes(window, &chord("OpenSettings"));
@@ -54,7 +54,7 @@ fn settings_opens_from_its_shortcut_and_escape_goes_back(cx: &mut TestAppContext
     assert!(!shows(cx, window, "settings-page"));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_gear_opens_and_closes_the_settings_page(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     open_settings(cx, window);
@@ -63,7 +63,7 @@ fn the_gear_opens_and_closes_the_settings_page(cx: &mut TestAppContext) {
     assert!(!shows(cx, window, "settings-page"));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn escape_leaves_settings(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     open_settings(cx, window);
@@ -72,7 +72,7 @@ fn escape_leaves_settings(cx: &mut TestAppContext) {
     assert!(!shows(cx, window, "settings-page"));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn settings_shows_one_section_and_manage_plugins_opens_installed(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins_then(cx, install_plugins);
     open_settings(cx, window);
@@ -88,7 +88,7 @@ fn settings_shows_one_section_and_manage_plugins_opens_installed(cx: &mut TestAp
     assert!(!shows(cx, window, "setting-row-theme"));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_mode_note_follows_the_chosen_mode(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     open_settings(cx, window);

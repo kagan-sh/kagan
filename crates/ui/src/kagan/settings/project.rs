@@ -1,14 +1,14 @@
 use crate::theme::{SpaceStep, TypeScale as _, radius, space};
 
-use gpui_kit::component::menu::PopupMenu;
-use gpui_kit::component::{ActiveTheme as _, h_flex, v_flex};
-use gpui_kit::{
+use gpui::{
     AppContext as _, Context, Entity, FocusHandle, InteractiveElement as _, IntoElement,
     KeyBinding, ParentElement as _, Render, Role, ScrollHandle, SharedString,
     StatefulInteractiveElement as _, Styled as _, Task, WeakEntity, Window, actions, div, px,
 };
 use kg_core::Workspace;
 use kg_domain::{Op, OpResult, Program, ProgramOp, ProjectId, ProjectOp};
+use kg_kit::component::menu::PopupMenu;
+use kg_kit::component::{ActiveTheme as _, h_flex, v_flex};
 
 use super::group_block;
 use super::row::{Group, Row, group, row};

@@ -1,9 +1,9 @@
-use gpui_kit::TestAppContext;
+use gpui::TestAppContext;
 use kg_domain::*;
 
-use super::{Fixture, op, wait_for_status};
+use super::{Fixture, approve_pending, op, stop, wait_for_status};
 #[cfg(unix)]
-use super::{events, screen_with, sent_text, started};
+use super::{answer_approve, events, first_approval, screen_with, sent_text, started};
 
 fn add(title: &str, body: &str) -> Op {
     Op::SavedPrompt(SavedPromptOp::Add {
@@ -20,7 +20,7 @@ async fn added(title: &str, body: &str, cx: &mut TestAppContext) -> SavedPrompt 
     prompt
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn add_search_star_and_delete_round_trip(cx: &mut TestAppContext) {
     let _fixture = Fixture::new(cx).await;
     let notes = added("  Notes  ", "remember this", cx).await;
@@ -71,7 +71,7 @@ async fn add_search_star_and_delete_round_trip(cx: &mut TestAppContext) {
         )
     });
     cx.run_until_parked();
-    approve_delete(cx).await;
+    approve_pending(cx).await;
     deleting.await.unwrap();
     let missing = op(
         Op::SavedPrompt(SavedPromptOp::Delete {
@@ -86,7 +86,7 @@ async fn add_search_star_and_delete_round_trip(cx: &mut TestAppContext) {
     assert!(matches!(empty, OpError::Invalid(_)));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn add_refuses_a_body_with_no_text_and_keeps_line_breaks(cx: &mut TestAppContext) {
     let _fixture = Fixture::new(cx).await;
     for body in ["  \n", "\u{1}\u{2}"] {
@@ -97,7 +97,7 @@ async fn add_refuses_a_body_with_no_text_and_keeps_line_breaks(cx: &mut TestAppC
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 async fn send_uses_the_same_path_as_thread_send(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let program = super::script(
@@ -121,7 +121,7 @@ async fn send_uses_the_same_path_as_thread_send(cx: &mut TestAppContext) {
     assert_eq!(sent_text(&events(&id, cx).await), ["hello"]);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn send_reaches_a_chat_threads_agent(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let agent = super::acp::Agent::new(
@@ -160,11 +160,11 @@ async fn send_reaches_a_chat_threads_agent(cx: &mut TestAppContext) {
         kinds.iter().any(|kind| matches!(kind, EventKind::Message { role: Role::User, text, .. } if text == "hello")),
         "the prompt is the person's message: {kinds:?}"
     );
-    op(Op::Thread(ThreadOp::Stop { id }), cx).await.unwrap();
+    stop(&id, cx).await;
 }
 
 // The person sees why a chat thread takes no prompt, not that an existing thread is missing.
-#[gpui_kit::test]
+#[gpui::test]
 async fn send_says_why_when_a_chat_threads_agent_is_not_running(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let agent = super::acp::Agent::new(
@@ -209,7 +209,7 @@ async fn send_says_why_when_a_chat_threads_agent_is_not_running(cx: &mut TestApp
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn send_to_a_missing_thread_names_the_thread(cx: &mut TestAppContext) {
     let _fixture = Fixture::new(cx).await;
     let prompt = added("Greet", "hello", cx).await;
@@ -229,7 +229,7 @@ async fn send_to_a_missing_thread_names_the_thread(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn edit_changes_the_title_and_text_and_keeps_the_star(cx: &mut TestAppContext) {
     let _fixture = Fixture::new(cx).await;
     let notes = added("Notes", "old text", cx).await;
@@ -294,7 +294,7 @@ async fn edit_changes_the_title_and_text_and_keeps_the_star(cx: &mut TestAppCont
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 async fn deleting_a_saved_prompt_waits_for_the_person(cx: &mut TestAppContext) {
     let _fixture = Fixture::new(cx).await;
     let notes = added("Notes", "text", cx).await;
@@ -311,35 +311,10 @@ async fn deleting_a_saved_prompt_waits_for_the_person(cx: &mut TestAppContext) {
         prompt_listed(&notes.id, cx).await,
         "nothing is deleted before the person answers"
     );
-    let approval = cx.read(|cx| {
-        crate::Workspace::global(cx)
-            .read(cx)
-            .approvals()
-            .next()
-            .unwrap()
-            .id
-            .clone()
-    });
-    cx.update(|cx| crate::Workspace::answer_standalone(approval, "approve".into(), cx))
-        .await
-        .unwrap();
+    let approval = first_approval(cx);
+    answer_approve(approval, cx).await;
     deleting.await.unwrap();
     assert!(!prompt_listed(&notes.id, cx).await);
-}
-
-async fn approve_delete(cx: &mut TestAppContext) {
-    let approval = cx.read(|cx| {
-        crate::Workspace::global(cx)
-            .read(cx)
-            .approvals()
-            .next()
-            .unwrap()
-            .id
-            .clone()
-    });
-    cx.update(|cx| crate::Workspace::answer_standalone(approval, "approve".into(), cx))
-        .await
-        .unwrap();
 }
 
 #[cfg(unix)]
@@ -357,7 +332,7 @@ async fn prompt_listed(id: &SavedPromptId, cx: &mut TestAppContext) -> bool {
     all.iter().any(|prompt| &prompt.id == id)
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_saved_prompt_title_is_refused_when_another_has_it(cx: &mut TestAppContext) {
     let _fixture = Fixture::new(cx).await;
     added("Review", "first", cx).await;

@@ -1,13 +1,24 @@
 use std::time::Duration;
 
-use gpui_kit::TestAppContext;
+use gpui::TestAppContext;
 use kg_domain::PluginId;
 
 use crate::page::{PageFileError, parse_message, read_plugin_file};
 
 use super::{
     PAGE_PLUGIN, deliver_page, flood_page, open_page, open_page_holding_next, pending_page_bytes,
+    request_page,
 };
+
+fn wait_seen(cx: &mut TestAppContext, run: &super::PageRun) {
+    for _ in 0..2000 {
+        cx.run_until_parked();
+        if run.seen.is_file() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
 
 #[test]
 fn a_file_inside_the_plugin_is_read() {
@@ -125,7 +136,43 @@ fn the_reserved_folder_is_not_a_plugin_file() {
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
+fn a_panel_load_round_trips_through_the_plugin(cx: &mut TestAppContext) {
+    let run = open_page(cx);
+    let wait_loaded = |cx: &mut TestAppContext| {
+        for _ in 0..2000 {
+            cx.run_until_parked();
+            if let Ok(loaded) = run.loaded.try_recv() {
+                return loaded;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        panic!("panel.load never emitted an event");
+    };
+    deliver_page(cx, &run, r#"{"load":"http://127.0.0.1:8080/a"}"#).unwrap();
+    let loaded = wait_loaded(cx);
+    assert_eq!(loaded.0, "board");
+    assert_eq!(loaded.1.as_deref(), Some("http://127.0.0.1:8080/a"));
+    deliver_page(cx, &run, r#"{"load":null}"#).unwrap();
+    let loaded = wait_loaded(cx);
+    assert_eq!(loaded.1, None);
+    deliver_page(cx, &run, r#"{"load":7}"#).unwrap();
+    for _ in 0..2000 {
+        cx.run_until_parked();
+        if std::fs::read_to_string(&run.seen)
+            .unwrap_or_default()
+            .starts_with("load-error:")
+        {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let error = std::fs::read_to_string(&run.seen).unwrap();
+    assert!(error.starts_with("load-error:"), "{error}");
+    assert!(error.contains("URL string or null"), "{error}");
+}
+
+#[gpui::test]
 fn a_page_message_round_trips_through_the_plugin(cx: &mut TestAppContext) {
     let run = open_page(cx);
     deliver_page(cx, &run, r#"{"from":"page"}"#).unwrap();
@@ -152,25 +199,64 @@ fn a_page_message_round_trips_through_the_plugin(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_page_message_over_the_cap_is_refused(cx: &mut TestAppContext) {
     let run = open_page(cx);
     let over = deliver_page(cx, &run, &format!("\"{}\"", "y".repeat(crate::MESSAGE_CAP)));
     assert!(over.unwrap_err().to_string().contains("over the"));
     deliver_page(cx, &run, r#"{"big":true}"#).unwrap();
-    for _ in 0..2000 {
-        cx.run_until_parked();
-        if run.seen.is_file() {
-            break;
-        }
-        std::thread::sleep(Duration::from_millis(5));
-    }
+    wait_seen(cx, &run);
     let error = std::fs::read_to_string(&run.seen).unwrap();
     assert!(error.starts_with("error:"), "{error}");
     assert!(error.contains("over the"), "{error}");
 }
 
-#[gpui_kit::test]
+#[gpui::test]
+fn a_page_request_gets_the_jobs_reply(cx: &mut TestAppContext) {
+    let run = open_page(cx);
+    let reply = request_page(cx, &run, r#"{"from":"page"}"#);
+    wait_seen(cx, &run);
+    let value = cx.foreground_executor().block_test(reply).unwrap();
+    assert_eq!(value, serde_json::json!({"echo":{"from":"page"}}));
+}
+
+#[gpui::test]
+fn a_page_request_that_fails_gets_the_fail_message(cx: &mut TestAppContext) {
+    let run = open_page(cx);
+    let reply = request_page(cx, &run, r#"{"big":true}"#);
+    wait_seen(cx, &run);
+    let error = cx.foreground_executor().block_test(reply).unwrap_err();
+    assert!(error.contains("over the"), "{error}");
+}
+
+#[gpui::test]
+fn a_page_request_that_is_not_answered_times_out(cx: &mut TestAppContext) {
+    let run = open_page(cx);
+    let reply = request_page(cx, &run, r#"{"hang":true}"#);
+    cx.run_until_parked();
+    cx.executor()
+        .advance_clock(Duration::from_secs(10) + Duration::from_millis(100));
+    cx.run_until_parked();
+    let error = cx.foreground_executor().block_test(reply).unwrap_err();
+    assert!(
+        error.contains("did not answer board within 10 s"),
+        "{error}"
+    );
+}
+
+#[gpui::test]
+fn a_page_request_reply_over_the_cap_is_refused(cx: &mut TestAppContext) {
+    let run = open_page(cx);
+    let reply = request_page(cx, &run, r#"{"huge":true}"#);
+    wait_seen(cx, &run);
+    let error = cx.foreground_executor().block_test(reply).unwrap_err();
+    assert!(
+        error.contains("page reply") && error.contains("over the"),
+        "{error}"
+    );
+}
+
+#[gpui::test]
 fn a_page_flood_while_next_is_withheld_is_bounded(cx: &mut TestAppContext) {
     let _plugin = open_page_holding_next(cx);
     let life = std::sync::Arc::new(());
@@ -230,7 +316,7 @@ fn a_page_flood_while_next_is_withheld_is_bounded(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_page_job_expires_when_its_page_token_dies(cx: &mut TestAppContext) {
     let run = open_page(cx);
     cx.update(|cx| {

@@ -1,10 +1,10 @@
-use gpui_kit::component::input::{InputEvent, InputState, TextareaState};
-use gpui_kit::{AppContext as _, Context, Entity, FocusHandle, Subscription, Window};
+use gpui::{AppContext as _, Context, Entity, FocusHandle, Subscription, Window};
 use kg_core::Workspace;
 use kg_domain::{
     Automation, AutomationId, AutomationTime, Clock, EnvironmentId, INTERVAL_MAX, Link,
     OptionChoice, Project, ProjectId, Timestamp,
 };
+use kg_kit::component::input::{InputEvent, InputState, TextareaState};
 
 use super::Page;
 use super::words::{Folder, Kind, Missing};
@@ -229,7 +229,7 @@ impl Draft {
     // repaints the page.
     fn watch(
         &mut self,
-        state: &Entity<impl gpui_kit::EventEmitter<InputEvent>>,
+        state: &Entity<impl gpui::EventEmitter<InputEvent>>,
         window: &mut Window,
         cx: &mut Context<Page>,
     ) {
@@ -237,7 +237,7 @@ impl Draft {
             .push(cx.subscribe_in(state, window, |_, _, _: &InputEvent, _, cx| cx.notify()));
     }
 
-    pub(super) fn changed(&self, cx: &gpui_kit::App) -> bool {
+    pub(super) fn changed(&self, cx: &gpui::App) -> bool {
         let Some(origin) = &self.origin else {
             return true;
         };
@@ -258,18 +258,18 @@ impl Draft {
             || time
     }
 
-    pub(super) fn keep(&mut self, automation: &Automation, cx: &gpui_kit::App) {
+    pub(super) fn keep(&mut self, automation: &Automation, cx: &gpui::App) {
         self.editing = Some(automation.id.clone());
         self.seeded = Some((self.kind, self.value_text(cx)));
         self.origin = Some(automation.clone());
     }
 
-    fn value_text(&self, cx: &gpui_kit::App) -> String {
+    fn value_text(&self, cx: &gpui::App) -> String {
         self.value.read(cx).value().trim().to_owned()
     }
 
     // The link a save would write: a terminal program always runs in a terminal.
-    fn effective_link(&self, program: &str, cx: &gpui_kit::App) -> Link {
+    fn effective_link(&self, program: &str, cx: &gpui::App) -> Link {
         if crate::kagan::picker::mark::is_acp_program(program, cx) {
             self.link
         } else {
@@ -277,7 +277,7 @@ impl Draft {
         }
     }
 
-    pub(super) fn held(&self, cx: &gpui_kit::App) -> (Option<u8>, Option<u8>) {
+    pub(super) fn held(&self, cx: &gpui::App) -> (Option<u8>, Option<u8>) {
         match (self.clock(cx), self.half) {
             (Some(clock), _) => (Some(clock.hour), Some(clock.minute)),
             (None, Some(Picked::Hour(hour))) => (Some(hour), None),
@@ -286,11 +286,11 @@ impl Draft {
         }
     }
 
-    fn clock(&self, cx: &gpui_kit::App) -> Option<Clock> {
+    fn clock(&self, cx: &gpui::App) -> Option<Clock> {
         self.value_text(cx).parse().ok()
     }
 
-    pub(super) fn minutes(&self, cx: &gpui_kit::App) -> Option<u16> {
+    pub(super) fn minutes(&self, cx: &gpui::App) -> Option<u16> {
         self.value_text(cx).parse().ok()
     }
 
@@ -327,11 +327,11 @@ impl Draft {
         });
     }
 
-    pub(super) fn program_seeded(&self, cx: &gpui_kit::App) -> bool {
+    pub(super) fn program_seeded(&self, cx: &gpui::App) -> bool {
         self.program_seeded || !self.program.read(cx).value().trim().is_empty()
     }
 
-    pub(super) fn options_problem(&self, cx: &gpui_kit::App) -> Option<&'static str> {
+    pub(super) fn options_problem(&self, cx: &gpui::App) -> Option<&'static str> {
         super::op::option_choices(self.options.read(cx).value().as_ref())
             .err()
             .map(Missing::words)
@@ -381,7 +381,7 @@ fn textarea(value: &str, window: &mut Window, cx: &mut Context<Page>) -> Entity<
     })
 }
 
-fn default_link(program: &str, cx: &gpui_kit::App) -> Link {
+fn default_link(program: &str, cx: &gpui::App) -> Link {
     if crate::kagan::picker::mark::is_acp_program(program.trim(), cx) {
         Link::Acp
     } else {

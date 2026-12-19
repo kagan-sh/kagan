@@ -8,14 +8,56 @@
   </head>
   <body>
     <main>
-      <h1>Web panel</h1>
-      <p id="line" class="kagan-row">waiting</p>
-      <p id="note">Messages from the plugin show above.</p>
-      <div class="kagan-row">
-        <span>A long thread title that stays inside the panel instead of pushing the chip out</span>
-        <span id="bg" class="kagan-chip"></span>
-      </div>
-      <button id="send" class="kagan-button primary">Send a message</button>
+      <header class="row">
+        <h1>Web panel</h1>
+        <span class="kagan-status" data-status="active">Active</span>
+      </header>
+      <section class="kagan-card stack">
+        <div class="kagan-row">
+          <span id="line">waiting</span>
+          <span id="bg" class="kagan-chip"></span>
+        </div>
+        <p id="note">Messages from the plugin show above.</p>
+        <p id="reply">requesting…</p>
+        <p id="note2">The page sends a request and shows the plugin's reply.</p>
+        <div class="row">
+          <label class="label" for="mode">View</label>
+          <select id="mode" class="kagan-select">
+            <option value="board">Board</option>
+            <option value="list">List</option>
+          </select>
+        </div>
+        <div class="menu-host">
+          <button id="menu-toggle" class="kagan-button" type="button">Actions</button>
+          <div id="menu" class="kagan-menu" hidden>
+            <button class="kagan-menu-item" type="button">Rename</button>
+            <button class="kagan-menu-item" type="button">Archive</button>
+          </div>
+        </div>
+        <button id="send" class="kagan-button primary" type="button">Send a message</button>
+      </section>
+      <article class="kagan-markdown">
+        <h2>Markdown</h2>
+        <p>The page renders its own <strong>Markdown</strong> with these styles.</p>
+        <ul>
+          <li>Lists and <code>code</code></li>
+          <li>Links stay inside the panel</li>
+        </ul>
+        <table>
+          <thead>
+            <tr>
+              <th>State</th>
+              <th>Mark</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>active</td>
+              <td>working rim</td>
+            </tr>
+          </tbody>
+        </table>
+      </article>
     </main>
     <script src="app.js"></script>
   </body>

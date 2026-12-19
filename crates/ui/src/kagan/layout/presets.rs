@@ -1,0 +1,231 @@
+use std::path::{Path, PathBuf};
+
+use gpui::{App, AppContext as _, Entity, Global};
+use kg_core::Workspace;
+use kg_domain::{LayoutPreset, Op, PluginId, PreferenceOp, Slot, SlotChoice, prefs};
+use serde_json::json;
+
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct PresetEntry {
+    pub(crate) id: String,
+    pub(crate) preset: LayoutPreset,
+}
+
+impl PresetEntry {
+    pub(crate) fn title(&self) -> String {
+        self.preset.display_name(&self.id)
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct Catalog {
+    pub(crate) presets: Vec<PresetEntry>,
+    pub(crate) skipped: Vec<String>,
+    pub(crate) selected: Option<String>,
+}
+
+pub(crate) struct LayoutState {
+    catalog: Catalog,
+    dir: PathBuf,
+    compact_rows: bool,
+}
+
+struct LayoutOwner(Entity<LayoutState>);
+impl Global for LayoutOwner {}
+
+fn read_presets(dir: &Path) -> (Vec<PresetEntry>, Vec<String>) {
+    let mut presets = Vec::new();
+    let mut skipped = Vec::new();
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return (presets, skipped);
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.extension().and_then(|ext| ext.to_str()) != Some("json") {
+            continue;
+        }
+        let Some(id) = path.file_stem().and_then(|id| id.to_str()) else {
+            continue;
+        };
+        if !kg_domain::valid_theme_id(id) {
+            continue;
+        }
+        match LayoutPreset::read(&path) {
+            Ok(preset) => presets.push(PresetEntry {
+                id: id.to_owned(),
+                preset,
+            }),
+            Err(error) => {
+                kg_core::log::error(format_args!("layout preset {id} was skipped: {error}"));
+                skipped.push(id.to_owned());
+            }
+        }
+    }
+    presets.sort_by(|a, b| a.id.cmp(&b.id));
+    skipped.sort();
+    (presets, skipped)
+}
+
+pub(crate) fn init(cx: &mut App) {
+    if cx.try_global::<LayoutOwner>().is_some() {
+        return;
+    }
+    let dir = Workspace::global(cx).read(cx).data_dir().join("layouts");
+    let (presets, skipped) = read_presets(&dir);
+    let state = cx.new(|_| LayoutState {
+        catalog: Catalog {
+            presets,
+            skipped,
+            selected: None,
+        },
+        dir,
+        compact_rows: false,
+    });
+    cx.set_global(LayoutOwner(state));
+}
+
+pub(crate) fn entity(cx: &mut App) -> Entity<LayoutState> {
+    init(cx);
+    cx.global::<LayoutOwner>().0.clone()
+}
+
+fn owner(cx: &App) -> Option<Entity<LayoutState>> {
+    cx.try_global::<LayoutOwner>().map(|owner| owner.0.clone())
+}
+
+pub(crate) fn refresh(cx: &mut App) {
+    init(cx);
+    let Some(entity) = owner(cx) else {
+        return;
+    };
+    let dir = entity.read(cx).dir.clone();
+    let (presets, skipped) = read_presets(&dir);
+    entity.update(cx, |state, cx| {
+        let selected = state
+            .catalog
+            .selected
+            .clone()
+            .filter(|id| presets.iter().any(|entry| &entry.id == id));
+        if state.catalog.presets == presets
+            && state.catalog.skipped == skipped
+            && state.catalog.selected == selected
+        {
+            return;
+        }
+        state.catalog = Catalog {
+            presets,
+            skipped,
+            selected,
+        };
+        cx.notify();
+    });
+}
+
+pub(crate) fn catalog(cx: &App) -> Catalog {
+    owner(cx).map_or_else(Catalog::default, |entity| entity.read(cx).catalog.clone())
+}
+
+pub(crate) fn select(id: Option<String>, cx: &mut App) {
+    let Some(entity) = owner(cx) else {
+        return;
+    };
+    entity.update(cx, |state, cx| {
+        if state.catalog.selected != id {
+            state.catalog.selected = id;
+            cx.notify();
+        }
+    });
+}
+
+pub(crate) fn set_compact_rows(value: bool, cx: &mut App) {
+    let Some(entity) = owner(cx) else {
+        return;
+    };
+    entity.update(cx, |state, cx| {
+        if state.compact_rows != value {
+            state.compact_rows = value;
+            cx.notify();
+        }
+    });
+}
+
+pub(crate) fn compact_rows(cx: &App) -> bool {
+    owner(cx).is_some_and(|entity| entity.read(cx).compact_rows)
+}
+
+pub(crate) fn thread_row_height(cx: &App) -> f32 {
+    let normal = crate::theme::row_height(cx);
+    if compact_rows(cx) {
+        crate::theme::control_height(cx).min(normal)
+    } else {
+        normal
+    }
+}
+
+fn write(key: impl Into<String>, value: serde_json::Value, cx: &mut App) {
+    crate::kagan::dispatch::logged(
+        Op::Preference(PreferenceOp::Set {
+            key: key.into(),
+            value,
+        }),
+        cx,
+    );
+}
+
+fn slot_offered(cx: &App, slot: Slot, plugin: &PluginId) -> bool {
+    kg_plugins::contributions(cx).is_ok_and(|list| {
+        list.iter()
+            .any(|(id, ui)| id == plugin && ui.replacement(slot).is_some())
+    })
+}
+
+pub(crate) fn apply(preset: &LayoutPreset, cx: &mut App) {
+    write(
+        super::key(prefs::LEFT_SIDEBAR),
+        json!(preset.sidebar.default_open),
+        cx,
+    );
+    write(
+        super::key(prefs::LEFT_WIDTH),
+        json!(preset.sidebar.width),
+        cx,
+    );
+    write(
+        super::key(prefs::RIGHT_WIDTH),
+        json!(preset.drawer.width),
+        cx,
+    );
+    write(
+        prefs::SIDEBAR_COMPACT_ROWS,
+        json!(preset.sidebar.compact_rows),
+        cx,
+    );
+    write(
+        prefs::DRAWER_DEFAULT_OPEN,
+        json!(preset.drawer.default_open),
+        cx,
+    );
+    write(
+        prefs::ACTIVITY_STRIP_VISIBLE,
+        json!(preset.activity_strip.visible),
+        cx,
+    );
+    write(
+        prefs::PLUGIN_STATUS,
+        json!(preset.activity_strip.plugin_status),
+        cx,
+    );
+    write(prefs::DENSITY, json!(preset.density.preference()), cx);
+    let slots: Vec<(Slot, SlotChoice)> = Slot::ALL
+        .into_iter()
+        .map(|slot| {
+            (
+                slot,
+                preset.slot_choice(slot, |id| slot_offered(cx, slot, id)),
+            )
+        })
+        .collect();
+    for (slot, choice) in slots {
+        write(slot.preference(), json!(choice.to_string()), cx);
+    }
+}

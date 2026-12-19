@@ -2,6 +2,7 @@ use std::{collections::BTreeSet, fmt, str::FromStr};
 
 use serde::{Deserialize, Serialize};
 
+use crate::id::deserialize_parsed;
 use crate::{Conversation, ThreadId};
 
 pub const CURSOR_MAX: usize = 1024;
@@ -49,9 +50,7 @@ impl<'de> Deserialize<'de> for Cursor {
     where
         D: serde::Deserializer<'de>,
     {
-        String::deserialize(deserializer)?
-            .parse()
-            .map_err(serde::de::Error::custom)
+        deserialize_parsed(deserializer)
     }
 }
 

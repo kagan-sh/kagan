@@ -1,10 +1,10 @@
 use crate::theme::{SpaceStep, TypeScale as _, radius, space};
-use gpui_kit::component::{ActiveTheme as _, h_flex, v_flex};
-use gpui_kit::{
+use gpui::{
     AnyElement, App, Context, ElementId, FocusHandle, InteractiveElement as _, IntoElement,
     ParentElement as _, Role, Styled as _, Window, div, px,
 };
 use kg_domain::PluginOp;
+use kg_kit::component::{ActiveTheme as _, h_flex, v_flex};
 
 use super::ToggleDetails;
 use crate::kagan::Kagan;
@@ -39,22 +39,13 @@ fn recovery_row(id: &str, details: bool, focus: &FocusHandle, cx: &App) -> AnyEl
 
 pub(in crate::kagan) fn plugin_body(
     slot: &Slot,
-    fill: bool,
+    _fill: bool,
     window: &mut Window,
     cx: &mut Context<Kagan>,
 ) -> AnyElement {
-    let error = slot.error.clone().or_else(|| {
-        slot.view
-            .as_ref()?
-            .read(cx)
-            .build_error()
-            .map(ToString::to_string)
-    });
-    match (error, &slot.view) {
-        (Some(error), _) => failed_plugin(slot, &error, window, cx),
-        (None, Some(view)) if fill => div().size_full().child(view.clone()).into_any_element(),
-        (None, Some(view)) => div().child(view.clone()).into_any_element(),
-        (None, None) => crate::kagan::web_panel::body(slot, window, cx),
+    match slot.error.clone() {
+        Some(error) => failed_plugin(slot, &error, window, cx),
+        None => crate::kagan::web_panel::body(slot, window, cx),
     }
 }
 

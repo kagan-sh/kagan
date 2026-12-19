@@ -1,7 +1,5 @@
 //! The plugin host: discovery, activation, contributions, and the panels and pages plugins add.
 
-extern crate gpui_kit as gpui;
-
 mod authoring;
 mod call;
 mod install;
@@ -9,15 +7,16 @@ mod runtime;
 mod schedule;
 mod schema;
 
-pub(crate) use authoring::{contributions, development, manifest, share};
+pub(crate) use authoring::{contributions, development, icon, manifest, share};
 pub(crate) use install::{index, source};
 pub use runtime::keys;
 pub(crate) use runtime::log;
 pub(crate) use runtime::log::{Level, log};
 pub use runtime::strip::{PluginStrip, StatusItem, StatusTone};
 pub(crate) use runtime::{
-    area, ask, browser, chat, clipboard, commands, database, downloads, files, host, jobs, ops,
-    page, process, programs, secret, strip, threads, ui_host, watchdog, web_store,
+    area, ask, browser, chat, clipboard, commands, database, downloads, fetch, files, fs, host,
+    jobs, local_storage, module, ops, page, process, programs, secret, sidecar, strip, threads,
+    ui_host, watchdog, web_store,
 };
 
 #[cfg(test)]
@@ -25,22 +24,20 @@ mod tests;
 
 use std::rc::Rc;
 
-use gpui_kit::App;
-use gpui_shell::HttpRequestGrant;
+use gpui::App;
 use kg_domain::{OpError, PluginId, ThemeFile};
 use serde_json::Value;
 
-use crate::manifest::Fetch;
 pub use contributions::{Contributions, Follows, PanelContribution, Placement, StatusContribution};
 pub(crate) use host::{Discovered, PluginHostGlobal, discover};
-pub use host::{MountError, PluginHost, init};
+pub use host::{MountError, PluginHost, init, init_safe_mode};
 pub use index::shown;
-pub use manifest::{AgentChoice, Setting, ViewGrant, ViewScheme};
+pub use manifest::{AgentChoice, OLD_UI_SENTENCE, Setting, ViewGrant, ViewScheme, WEB_UI_SINCE};
 pub use page::{MESSAGE_CAP, PageFileError, SCHEME, parse_message, read_plugin_file};
 pub use ui_host::{
     HostContext, HostUi, HostUiEvent, ReviewComment, ToastAction, WorkbenchColors, WorkbenchTheme,
 };
-pub use watchdog::PluginStatus;
+pub use watchdog::{PluginState, PluginStatus};
 pub use web_store::keep_store;
 #[cfg(target_os = "macos")]
 pub use web_store::macos_major;
@@ -53,12 +50,6 @@ fn event_data(kind: &kg_domain::EventKind) -> Value {
         .ok()
         .and_then(|value| value.get("data").cloned())
         .unwrap_or(Value::Null)
-}
-
-fn http_grants(
-    fetch: &[Fetch],
-) -> std::result::Result<Vec<HttpRequestGrant>, manifest::FetchError> {
-    fetch.iter().map(Fetch::http_grant).collect()
 }
 
 const INSTRUCT_CAP: usize = 4096;
@@ -81,7 +72,30 @@ pub fn contributions(cx: &App) -> Result<Vec<(PluginId, Contributions)>> {
         .collect())
 }
 
-pub use commands::{CommandContribution, CommandWhen, KeySource, RunCommand};
+pub use commands::{CommandContribution, CommandKind, CommandWhen, KeySource, RunCommand};
+
+#[cfg(any(test, feature = "test"))]
+#[must_use]
+pub fn fixture_approved(root: &std::path::Path, data: &std::path::Path, approved: Value) -> Value {
+    let Ok(read) = manifest::read(root, data) else {
+        return approved;
+    };
+    let grant = manifest::Grant::of(&read);
+    let Value::Object(mut fields) = approved else {
+        return approved;
+    };
+    if !fields.contains_key("tools")
+        && let Ok(tools) = serde_json::to_value(&grant.tools)
+    {
+        fields.insert("tools".to_owned(), tools);
+    }
+    if !fields.contains_key("text_hash")
+        && let Some(hash) = grant.text_hash
+    {
+        fields.insert("text_hash".to_owned(), Value::String(hash));
+    }
+    Value::Object(fields)
+}
 
 /// A theme an enabled plugin ships.
 #[derive(Clone, Copy, Debug)]
@@ -99,8 +113,8 @@ pub const KAGAN_VERSION: &str = env!("CARGO_PKG_VERSION");
 /// Whether `running` is at least `minimum`. `None` when either is not a semantic version.
 #[must_use]
 pub fn kagan_at_least(minimum: &str, running: &str) -> Option<bool> {
-    let minimum = semver::Version::parse(minimum).ok()?;
-    let running = semver::Version::parse(running).ok()?;
+    let minimum = kg_domain::semver::Version::parse(minimum).ok()?;
+    let running = kg_domain::semver::Version::parse(running).ok()?;
     Some(running >= minimum)
 }
 

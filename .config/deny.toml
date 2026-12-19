@@ -1,12 +1,6 @@
 [advisories]
 version = 2
 unmaintained = "workspace"
-ignore = [
-    {
-        id = "RUSTSEC-2023-0071",
-        reason = "rsa (Marvin timing attack, no fixed release) comes only through gpui-shell's plugin JS crypto (LLRT's crypto module, vendored in quickjs-jit-stdlib); kagan does no RSA decryption itself. Drop when rsa ships a fix.",
-    },
-]
 
 [licenses]
 version = 2
@@ -52,7 +46,6 @@ deny = [
             "hyper",
             "hyper-rustls",
             "hyper-util",
-            "quickjs-jit-stdlib",
             "reqwest",
             "tokio-rustls",
             "tokio-socks",
@@ -69,8 +62,4 @@ unknown-git = "deny"
 allow-registry = ["https://github.com/rust-lang/crates.io-index"]
 allow-git = [
     "https://github.com/kagan-sh/gpui-fast",
-    "https://github.com/kagan-sh/gpui-kit",
-    "https://github.com/kagan-sh/wry",
-    "https://github.com/awslabs/llrt",
-    "https://github.com/longbridge/quickjs-jit",
 ]

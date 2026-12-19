@@ -38,7 +38,7 @@ fn reset_returns_the_screen_to_its_initial_state() {
     };
     state
         .scroll
-        .set_offset(gpui_kit::point(gpui_kit::px(0.), gpui_kit::px(-120.)));
+        .set_offset(gpui::point(gpui::px(0.), gpui::px(-120.)));
     state.reset();
     assert!(state.take_reuse_thread().is_none());
     assert!(!state.setup_open);

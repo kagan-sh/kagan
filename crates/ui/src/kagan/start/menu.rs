@@ -1,12 +1,12 @@
-use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::input::{Input, InputEvent, InputState};
-use gpui_kit::component::{Icon, IconName, Sizable as _, h_flex, v_flex};
-use gpui_kit::prelude::FluentBuilder as _;
-use gpui_kit::{
+use gpui::prelude::FluentBuilder as _;
+use gpui::{
     Anchor, AnyElement, App, AppContext as _, Context, Edges, Focusable as _,
     InteractiveElement as _, IntoElement, ParentElement as _, SharedString,
     StatefulInteractiveElement as _, Styled as _, Window, actions, anchored, deferred, div, px,
 };
+use kg_kit::component::ActiveTheme as _;
+use kg_kit::component::input::{Input, InputEvent, InputState};
+use kg_kit::component::{Icon, IconName, Sizable as _, h_flex, v_flex};
 
 use super::{BranchPick, Branches, ProjectIntent, StartFolder, base_label};
 use crate::design::{self, SpaceScale as _, fixed};
@@ -440,7 +440,7 @@ fn branch_row(
     label: &str,
     selected: bool,
     disabled: bool,
-    on_click: impl Fn(&gpui_kit::ClickEvent, &mut Window, &mut App) + 'static,
+    on_click: impl Fn(&gpui::ClickEvent, &mut Window, &mut App) + 'static,
     cx: &App,
 ) -> AnyElement {
     let (muted, hover) = (cx.theme().muted_foreground, cx.theme().list_hover);

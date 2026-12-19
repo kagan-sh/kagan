@@ -22,8 +22,8 @@ impl super::Store {
         let sections = statement
             .query_map([], |row| {
                 Ok(Section {
-                    id: row.get::<_, Text<_>>(0)?.0,
-                    name: row.get(1)?,
+                    id: row.get::<_, Text<_>>("id")?.0,
+                    name: row.get("name")?,
                 })
             })?
             .collect::<Result<_, _>>()?;

@@ -1,8 +1,8 @@
 use std::path::Path;
 
-use gpui_kit::{AppContext as _, TestAppContext, px, size};
+use gpui::{AppContext as _, TestAppContext, px, size};
 use kg_core::Workspace;
-use kg_domain::{KeymapOp, Op, OpError, OpResult, Plugin, PluginId, PluginOp};
+use kg_domain::{KeymapOp, Op, OpError, OpResult, PluginId, PluginOp};
 use serde_json::{Value, json};
 
 use super::{
@@ -12,6 +12,7 @@ use crate::tests::kagan::{
     NAVIGATOR, chord, click, focused_of, open, open_settings, open_with_plugins_then, plugin_log,
     present, press_key, pressed, shows, wait_until,
 };
+use crate::tests::plugin::{insert_plugin, plugin};
 
 pub(in crate::tests) const TWIN: &str = "dev.kagan.twin";
 
@@ -20,31 +21,22 @@ pub(in crate::tests) fn install_twin(data: &Path) {
     let root = data.join("plugins").join("twin");
     std::fs::create_dir_all(&root).unwrap();
     let manifest = json!({
-        "id": TWIN, "name": "Twin", "version": "1.0.0", "kagan": ">=0.1.0", "entry": "main.js",
+        "id": TWIN, "name": "Twin", "version": "1.0.0", "kagan": ">=0.27.0", "entry": "main.js",
         "commands": [{ "id": "echo", "title": "Echo", "key": "secondary-alt-y" }]
     });
     std::fs::write(root.join("kagan.json"), manifest.to_string()).unwrap();
-    std::fs::write(
-        root.join("main.js"),
-        "import { View } from 'gpui-kit';\nexport default class Plugin extends View { render() { return ''; } }\n",
-    )
-    .unwrap();
-    kg_store::Store::open(data.join("kagan.sqlite3"))
-        .unwrap()
-        .insert_plugin(&Plugin {
-            id: PluginId(TWIN.into()),
-            source: root.display().to_string(),
-            root: dunce::canonicalize(root).unwrap(),
-            commit: None,
-            enabled: true,
-            approved: json!({ "powers": {}, "downloads": {}, "folders": {} }),
-            skills: Vec::new(),
-            error: None,
-        })
-        .unwrap();
+    std::fs::write(root.join("main.js"), "// @ts-check\n").unwrap();
+    insert_plugin(
+        data,
+        &plugin(
+            TWIN,
+            dunce::canonicalize(root).unwrap(),
+            json!({ "powers": {}, "downloads": {}, "folders": {} }),
+        ),
+    );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn two_plugins_that_want_one_key_both_say_so(cx: &mut TestAppContext) {
     let (window, _data) = keyboard_with_navigator(cx);
     let echo = format!("shortcut-plugin-{TWIN}-echo");
@@ -66,7 +58,7 @@ fn two_plugins_that_want_one_key_both_say_so(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_built_in_cannot_take_a_plugin_command_key(cx: &mut TestAppContext) {
     let (_window, _data) = keyboard_with_navigator(cx);
     let refused = try_op(
@@ -85,7 +77,7 @@ fn a_built_in_cannot_take_a_plugin_command_key(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_saved_plugin_key_offers_reset_in_its_menu(cx: &mut TestAppContext) {
     let (window, _data) = keyboard_with_navigator(cx);
     click(cx, window, &nav("show"));
@@ -101,7 +93,7 @@ fn a_saved_plugin_key_offers_reset_in_its_menu(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_key_the_program_needs_is_not_saved(cx: &mut TestAppContext) {
     let (window, _data) = keyboard_with_navigator(cx);
     for key in ["a", "ctrl-c"] {
@@ -123,7 +115,7 @@ fn a_key_the_program_needs_is_not_saved(cx: &mut TestAppContext) {
     }
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn every_plugin_command_has_a_keyboard_row_and_a_clash_shows_on_both(cx: &mut TestAppContext) {
     let (window, _data) = keyboard_with_navigator(cx);
     assert_eq!(
@@ -197,7 +189,7 @@ fn every_plugin_command_has_a_keyboard_row_and_a_clash_shows_on_both(cx: &mut Te
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_plugin_command_binds_in_settings_and_its_key_runs_it(cx: &mut TestAppContext) {
     let (window, _data) = keyboard_with_navigator(cx);
     click(cx, window, &nav("probe"));
@@ -247,7 +239,7 @@ fn a_plugin_command_binds_in_settings_and_its_key_runs_it(cx: &mut TestAppContex
     wait_until(cx, |cx| plugin_log(cx, NAVIGATOR).contains("probe refused"));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_plugin_key_is_removed_and_its_rows_go_with_the_plugin(cx: &mut TestAppContext) {
     let (window, _data) = keyboard_with_navigator(cx);
     // The row's `…` is drawn for the row in use, so reach the row first.
@@ -281,7 +273,7 @@ fn a_plugin_key_is_removed_and_its_rows_go_with_the_plugin(cx: &mut TestAppConte
     assert_eq!(plugin_keys(cx)[format!("{NAVIGATOR}:show")], Value::Null);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn change_on_a_review_shortcut_saves_it_under_its_keymap_name(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     open_settings(cx, window);
@@ -302,7 +294,7 @@ fn change_on_a_review_shortcut_saves_it_under_its_keymap_name(cx: &mut TestAppCo
     assert_eq!(aria_label(cx, window, "setting-row-NextChange-note"), None);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_keys_keep_focus_while_they_wait_and_after(cx: &mut TestAppContext) {
     let (window, _data) = keyboard_with_navigator(cx);
     let button = nav("probe");
@@ -343,31 +335,21 @@ pub(in crate::tests) fn install_tool(data: &Path, id: &str, key: Option<&str>, e
         command["key"] = json!(key);
     }
     let manifest = json!({
-        "id": id, "name": id, "version": "1.0.0", "kagan": ">=0.1.0", "entry": "main.js",
+        "id": id, "name": id, "version": "1.0.0", "kagan": ">=0.27.0", "entry": "main.js",
         "commands": [command]
     });
     std::fs::write(root.join("kagan.json"), manifest.to_string()).unwrap();
-    std::fs::write(
-        root.join("main.js"),
-        "import { View } from 'gpui-kit';\nexport default class Plugin extends View { render() { return ''; } }\n",
-    )
-    .unwrap();
-    kg_store::Store::open(data.join("kagan.sqlite3"))
-        .unwrap()
-        .insert_plugin(&Plugin {
-            id: PluginId(id.into()),
-            source: root.display().to_string(),
-            root: dunce::canonicalize(root).unwrap(),
-            commit: None,
-            enabled,
-            approved: json!({ "powers": {}, "downloads": {}, "folders": {} }),
-            skills: Vec::new(),
-            error: None,
-        })
-        .unwrap();
+    std::fs::write(root.join("main.js"), "// @ts-check\n").unwrap();
+    let mut installed = plugin(
+        id,
+        dunce::canonicalize(root).unwrap(),
+        json!({ "powers": {}, "downloads": {}, "folders": {} }),
+    );
+    installed.enabled = enabled;
+    insert_plugin(data, &installed);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_saved_key_wins_over_a_plugin_installed_later(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins_then(cx, |data| {
         install_tool(data, ZZ, None, true);

@@ -1,17 +1,15 @@
-use gpui_kit::component::input::InputEvent;
-use gpui_kit::{AnyWindowHandle, AppContext as _, Entity, TestAppContext};
+use gpui::{AnyWindowHandle, AppContext as _, Entity, TestAppContext};
 use kg_core::Workspace;
 use kg_domain::{Op, OpError, OpResult, SavedPrompt, SavedPromptId, SavedPromptOp, WindowOp};
 #[cfg(unix)]
 use kg_domain::{SettingsOp, ThreadOp};
 
 use crate::kagan::Kagan;
-use crate::kagan::commands::search as commands_search;
 use crate::kagan::commands::state as commands_state;
 #[cfg(unix)]
 use crate::tests::kagan::run_shell;
 use crate::tests::kagan::{
-    chord, click, focused_name, label, open, press_key, shows, value_of, wait_until,
+    approve_next, chord, click, focused_name, label, open, press_key, shows, value_of, wait_until,
 };
 use crate::tests::plugin::panels::disabled_of;
 
@@ -27,18 +25,7 @@ fn outcome(cx: &mut TestAppContext, op: Op) -> Result<OpResult, OpError> {
 }
 
 fn query(cx: &mut TestAppContext, window: AnyWindowHandle, kagan: &Entity<Kagan>, text: &str) {
-    let state = cx
-        .update(|cx| commands_search(kagan.read(cx)))
-        .expect("the command list is open");
-    cx.update_window(window, |_, window, cx| {
-        // A test types into the layer's field the way the person does: the value and the change.
-        state.update(cx, |state, cx| {
-            state.set_value(text, window, cx);
-            cx.emit(InputEvent::Change);
-        });
-    })
-    .unwrap();
-    cx.run_until_parked();
+    crate::tests::kagan::type_command_search(cx, window, kagan, text);
 }
 
 fn add(cx: &mut TestAppContext, title: &str, body: &str) -> SavedPrompt {
@@ -67,25 +54,6 @@ fn new_key() -> String {
     default_key("NewSavedPrompt")
 }
 
-// Deleting a saved prompt asks the person first, so the test waits for the question and answers it.
-fn approve_delete(cx: &mut TestAppContext) {
-    wait_until(cx, |cx| {
-        cx.read(|cx| Workspace::global(cx).read(cx).approvals().next().is_some())
-    });
-    let id = cx
-        .read(|cx| {
-            Workspace::global(cx)
-                .read(cx)
-                .approvals()
-                .next()
-                .map(|a| a.id.clone())
-        })
-        .expect("the delete is waiting for the person");
-    let answer = cx.update(|cx| Workspace::answer_standalone(id, "approve".into(), cx));
-    cx.foreground_executor().block_test(answer).unwrap();
-    cx.run_until_parked();
-}
-
 fn delete_key() -> String {
     default_key("DeleteSavedPrompt")
 }
@@ -103,7 +71,7 @@ fn open_menu(cx: &mut TestAppContext, window: AnyWindowHandle, id: &SavedPromptI
     cx.run_until_parked();
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_command_list_opens_saved_prompts_and_can_search_star_delete_and_add(
     cx: &mut TestAppContext,
 ) {
@@ -137,7 +105,7 @@ fn the_command_list_opens_saved_prompts_and_can_search_star_delete_and_add(
     wait_until(cx, |cx| shows(cx, window, &delete));
     click(cx, window, &delete);
     cx.run_until_parked();
-    approve_delete(cx);
+    approve_next(cx);
     assert!(cx.update(|cx| commands_state(kagan.read(cx))).is_none());
     dispatch(cx, Op::Window(WindowOp::SavedPrompts));
     cx.run_until_parked();
@@ -155,7 +123,7 @@ fn the_command_list_opens_saved_prompts_and_can_search_star_delete_and_add(
 }
 
 // A draft hides the list and its search; cancelling the draft puts the search back.
-#[gpui_kit::test]
+#[gpui::test]
 fn cancelling_a_draft_restores_the_search(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     let notes = add(cx, "Morning notes", "the body");
@@ -178,7 +146,7 @@ fn cancelling_a_draft_restores_the_search(cx: &mut TestAppContext) {
 }
 
 // A search that leaves no row says so, apart from a library that stores nothing.
-#[gpui_kit::test]
+#[gpui::test]
 fn a_search_with_no_row_says_no_saved_prompt_matches(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     add(cx, "Morning notes", "the body");
@@ -192,7 +160,7 @@ fn a_search_with_no_row_says_no_saved_prompt_matches(cx: &mut TestAppContext) {
 }
 
 // An empty draft never reaches the store: Save is off and the footer says what it still needs.
-#[gpui_kit::test]
+#[gpui::test]
 fn an_empty_saved_prompt_says_what_save_needs(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     dispatch(cx, Op::Window(WindowOp::SavedPrompts));
@@ -232,7 +200,7 @@ fn an_empty_saved_prompt_says_what_save_needs(cx: &mut TestAppContext) {
 }
 
 // The page keys stop at either end of a short list rather than wrapping around it.
-#[gpui_kit::test]
+#[gpui::test]
 fn the_page_keys_stop_at_the_ends_of_a_saved_prompt_list(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     add(cx, "Notes", "remember this");
@@ -261,7 +229,7 @@ fn the_page_keys_stop_at_the_ends_of_a_saved_prompt_list(cx: &mut TestAppContext
 }
 
 // A title over the store's limit is refused by the form, in the form's own sentence.
-#[gpui_kit::test]
+#[gpui::test]
 fn a_saved_prompt_title_over_the_limit_says_so(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     dispatch(cx, Op::Window(WindowOp::SavedPrompts));
@@ -290,18 +258,14 @@ fn a_saved_prompt_title_over_the_limit_says_so(cx: &mut TestAppContext) {
     );
 }
 
-// The store holds one prompt per title, ignoring case, so a title the list shows keeps Save off in
-// the form's own words instead of coming back from the store in its lowercase message.
-#[gpui_kit::test]
-fn a_title_the_list_already_shows_keeps_save_off(cx: &mut TestAppContext) {
-    let (_kagan, window, _data) = open(cx);
-    let one = add(cx, "One", "first body");
-    dispatch(cx, Op::Window(WindowOp::SavedPrompts));
-    cx.run_until_parked();
-    click(cx, window, "saved-prompt-new");
-    cx.run_until_parked();
+fn assert_duplicate_title_keeps_editor(
+    cx: &mut TestAppContext,
+    window: AnyWindowHandle,
+    title: &str,
+    saved: &str,
+) {
     click(cx, window, "saved-prompt-title");
-    cx.simulate_input(window, " one ");
+    cx.simulate_input(window, title);
     click(cx, window, "saved-prompt-body");
     cx.simulate_input(window, "duplicate body");
     cx.run_until_parked();
@@ -316,10 +280,20 @@ fn a_title_the_list_already_shows_keeps_save_off(cx: &mut TestAppContext) {
     );
     cx.simulate_keystrokes(window, &chord("SendChat"));
     cx.run_until_parked();
-    assert!(
-        shows(cx, window, "saved-prompt-title"),
-        "a duplicate title saved"
-    );
+    assert!(shows(cx, window, "saved-prompt-title"), "{saved}");
+}
+
+// The store holds one prompt per title, ignoring case, so a title the list shows keeps Save off in
+// the form's own words instead of coming back from the store in its lowercase message.
+#[gpui::test]
+fn a_title_the_list_already_shows_keeps_save_off(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let one = add(cx, "One", "first body");
+    dispatch(cx, Op::Window(WindowOp::SavedPrompts));
+    cx.run_until_parked();
+    click(cx, window, "saved-prompt-new");
+    cx.run_until_parked();
+    assert_duplicate_title_keeps_editor(cx, window, " one ", "a duplicate title saved");
     // An edit keeps its own title: the list holds that name and Save still sends.
     press_key(cx, window, "escape");
     cx.run_until_parked();
@@ -335,7 +309,7 @@ fn a_title_the_list_already_shows_keeps_save_off(cx: &mut TestAppContext) {
 
 // The search hides rows, but a draft still reads every stored title: the query goes when the
 // draft opens, so a title the list was filtered out of keeps Save off.
-#[gpui_kit::test]
+#[gpui::test]
 fn a_title_a_search_hides_keeps_save_off(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     let notes = add(cx, "Notes", "remember this");
@@ -349,31 +323,12 @@ fn a_title_a_search_hides_keeps_save_off(cx: &mut TestAppContext) {
     );
     click(cx, window, "saved-prompt-new");
     cx.run_until_parked();
-    click(cx, window, "saved-prompt-title");
-    cx.simulate_input(window, "Notes");
-    click(cx, window, "saved-prompt-body");
-    cx.simulate_input(window, "duplicate body");
-    cx.run_until_parked();
-    assert_eq!(disabled_of(cx, window, "saved-prompt-save"), Some(true));
-    assert_eq!(
-        label(cx, window, "saved-prompt-needs"),
-        "A saved prompt with this title already exists."
-    );
-    assert!(
-        !shows(cx, window, "saved-prompt-notice"),
-        "the store's own message was shown"
-    );
-    cx.simulate_keystrokes(window, &chord("SendChat"));
-    cx.run_until_parked();
-    assert!(
-        shows(cx, window, "saved-prompt-title"),
-        "a title the search hid saved"
-    );
+    assert_duplicate_title_keeps_editor(cx, window, "Notes", "a title the search hid saved");
 }
 
 // A page is the rows the card shows: nine of these two-line rows fit its cap, so a page moves nine
 // and leaves the tenth row as the first one the person had not seen.
-#[gpui_kit::test]
+#[gpui::test]
 fn a_page_key_moves_the_saved_prompts_by_the_rows_the_card_shows(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     for title in [
@@ -408,7 +363,7 @@ fn a_page_key_moves_the_saved_prompts_by_the_rows_the_card_shows(cx: &mut TestAp
 }
 
 // A Save the draft still waits on takes no Tab: Enter there would do nothing.
-#[gpui_kit::test]
+#[gpui::test]
 fn a_save_the_draft_waits_on_is_not_a_tab_stop(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     dispatch(cx, Op::Window(WindowOp::SavedPrompts));
@@ -453,7 +408,7 @@ fn has_value(cx: &mut TestAppContext, window: AnyWindowHandle, value: &str) -> b
 
 // The row menu is its own layer: Escape closes it and leaves the saved list open.
 // Tab rings the card's own stops and wraps; it never reaches the activity strip or the rail.
-#[gpui_kit::test]
+#[gpui::test]
 fn tab_stays_inside_the_saved_prompt_layer(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     add(cx, "Notes", "remember this");
@@ -490,7 +445,7 @@ fn tab_stays_inside_the_saved_prompt_layer(cx: &mut TestAppContext) {
 
 // The selected row's `…` is a Tab stop, and Enter opens it.
 // An empty list has no row to open, so no Tab stop lands on an undrawn `…`.
-#[gpui_kit::test]
+#[gpui::test]
 fn tab_on_an_empty_list_skips_the_row_menu(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     dispatch(cx, Op::Window(WindowOp::SavedPrompts));
@@ -506,7 +461,7 @@ fn tab_on_an_empty_list_skips_the_row_menu(cx: &mut TestAppContext) {
     }
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_row_menu_is_a_tab_stop_and_enter_opens_it(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let notes = add(cx, "Notes", "remember this");
@@ -526,7 +481,7 @@ fn the_row_menu_is_a_tab_stop_and_enter_opens_it(cx: &mut TestAppContext) {
 }
 
 // Edit has a key, so a keyboard-only person can reach the form.
-#[gpui_kit::test]
+#[gpui::test]
 fn the_edit_key_opens_the_selected_prompt(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let _notes = add(cx, "Notes", "remember this");
@@ -542,7 +497,7 @@ fn the_edit_key_opens_the_selected_prompt(cx: &mut TestAppContext) {
 }
 
 // Enter is a new line in the Text area; the composer's send key saves the draft.
-#[gpui_kit::test]
+#[gpui::test]
 fn the_draft_takes_enter_as_a_line_and_the_send_key_as_save(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     dispatch(cx, Op::Window(WindowOp::SavedPrompts));
@@ -569,7 +524,7 @@ fn the_draft_takes_enter_as_a_line_and_the_send_key_as_save(cx: &mut TestAppCont
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn escape_closes_the_row_menu_and_keeps_the_list(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     let notes = add(cx, "Notes", "remember this");
@@ -588,7 +543,7 @@ fn escape_closes_the_row_menu_and_keeps_the_list(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_new_saved_prompt_draft_lives_in_the_same_layer(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     dispatch(cx, Op::Window(WindowOp::SavedPrompts));
@@ -617,7 +572,7 @@ fn the_new_saved_prompt_draft_lives_in_the_same_layer(cx: &mut TestAppContext) {
     assert!(shows(cx, window, "saved-prompts-empty"));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_saved_prompt_row_is_a_two_line_row(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let notes = add(cx, "Notes", "remember this");
@@ -643,7 +598,7 @@ fn a_saved_prompt_row_is_a_two_line_row(cx: &mut TestAppContext) {
 }
 
 // A long draft stops at the list's 420 points and scrolls its text inside.
-#[gpui_kit::test]
+#[gpui::test]
 fn the_draft_caps_at_the_list_height_and_scrolls_its_text(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     dispatch(cx, Op::Window(WindowOp::SavedPrompts));
@@ -672,7 +627,7 @@ fn the_draft_caps_at_the_list_height_and_scrolls_its_text(cx: &mut TestAppContex
     assert!(has_value(cx, window, &text), "every line is kept");
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn star_and_delete_act_on_the_selected_row_from_the_keyboard(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     let notes = add(cx, "Notes", "remember this");
@@ -686,7 +641,7 @@ fn star_and_delete_act_on_the_selected_row_from_the_keyboard(cx: &mut TestAppCon
     );
     cx.simulate_keystrokes(window, &delete_key());
     cx.run_until_parked();
-    approve_delete(cx);
+    approve_next(cx);
     assert!(cx.update(|cx| commands_state(kagan.read(cx))).is_none());
     let OpResult::SavedPrompts(left) = dispatch(
         cx,
@@ -699,7 +654,7 @@ fn star_and_delete_act_on_the_selected_row_from_the_keyboard(cx: &mut TestAppCon
     assert!(left.is_empty(), "the approved delete removed it");
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn new_then_escape_leaves_the_list_open_and_drops_the_draft(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     dispatch(cx, Op::Window(WindowOp::SavedPrompts));
@@ -712,7 +667,7 @@ fn new_then_escape_leaves_the_list_open_and_drops_the_draft(cx: &mut TestAppCont
     assert!(cx.update(|cx| commands_state(kagan.read(cx))).is_some());
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_new_key_mid_draft_keeps_the_typed_title(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     dispatch(cx, Op::Window(WindowOp::SavedPrompts));
@@ -725,7 +680,7 @@ fn the_new_key_mid_draft_keeps_the_typed_title(cx: &mut TestAppContext) {
     assert!(has_value(cx, window, "Kept"));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_save_key_adds_the_draft_from_its_body(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     dispatch(cx, Op::Window(WindowOp::SavedPrompts));
@@ -743,7 +698,7 @@ fn the_save_key_adds_the_draft_from_its_body(cx: &mut TestAppContext) {
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 fn enter_sends_the_selected_prompt_into_the_shown_thread(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     let id = run_shell(cx);
@@ -757,7 +712,7 @@ fn enter_sends_the_selected_prompt_into_the_shown_thread(cx: &mut TestAppContext
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 fn enter_says_no_thread_is_shown_while_settings_covers_the_thread(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     let id = run_shell(cx);
@@ -788,7 +743,7 @@ fn screen(cx: &mut TestAppContext, id: &kg_domain::ThreadId) -> String {
     }
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn edit_opens_the_form_with_the_prompt_and_saves_the_change(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let notes = add(cx, "Notes", "remember this");
@@ -831,7 +786,7 @@ fn edit_opens_the_form_with_the_prompt_and_saves_the_change(cx: &mut TestAppCont
 
 // The question about a delete is shown in the Questions panel, which the open list covers. So a
 // delete from the list closes the list, and the person sees the question.
-#[gpui_kit::test]
+#[gpui::test]
 fn a_delete_from_the_list_closes_it_so_the_question_shows(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     let notes = add(cx, "Notes", "remember this");
@@ -846,7 +801,7 @@ fn a_delete_from_the_list_closes_it_so_the_question_shows(cx: &mut TestAppContex
         cx.update(|cx| commands_state(kagan.read(cx))).is_none(),
         "the list closes while the question waits"
     );
-    approve_delete(cx);
+    approve_next(cx);
     let OpResult::SavedPrompts(left) = dispatch(
         cx,
         Op::SavedPrompt(SavedPromptOp::Search {

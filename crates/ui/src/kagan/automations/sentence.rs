@@ -1,11 +1,11 @@
-use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::menu::{DropdownMenu as _, PopupMenu, PopupMenuItem};
-use gpui_kit::component::{h_flex, v_flex};
-use gpui_kit::{
+use gpui::{
     AnyElement, App, Context, ElementId, Focusable as _, Hsla, InteractiveElement as _,
     IntoElement, ParentElement as _, SharedString, Styled as _, Window, div, px,
 };
 use kg_domain::{Automation, AutomationTime, Clock, Link, Project, ProjectKind, program_label};
+use kg_kit::component::ActiveTheme as _;
+use kg_kit::component::menu::{DropdownMenu as _, PopupMenu, PopupMenuItem};
+use kg_kit::component::{h_flex, v_flex};
 
 use super::Page;
 use super::doors::{bracket, word};
@@ -133,6 +133,30 @@ fn link(edit: &Draft, cx: &mut Context<Page>) -> AnyElement {
         .into_any_element()
 }
 
+fn choose_program(
+    page: &gpui::WeakEntity<Page>,
+    chosen: &str,
+    window: &mut Window,
+    cx: &mut gpui::App,
+) {
+    _ = page.update(cx, |page, cx| {
+        if let Some(open) = &mut page.open {
+            let state = open.edit.program.clone();
+            state.update(cx, |state, cx| {
+                state.set_value(chosen.to_owned(), window, cx);
+            });
+            let run_as = if crate::kagan::picker::mark::is_acp_program(chosen, cx) {
+                open.edit.link
+            } else {
+                kg_domain::Link::Terminal
+            };
+            open.edit.link = run_as;
+            open.edit.custom = false;
+            cx.notify();
+        }
+    });
+}
+
 // The program: its label at rest, or its own line when the person types one.
 fn program_bracket(edit: &Draft, programs: &[String], cx: &mut Context<Page>) -> AnyElement {
     let state = &edit.program;
@@ -166,21 +190,7 @@ fn program_bracket(edit: &Draft, programs: &[String], cx: &mut Context<Page>) ->
                 selected,
             )
             .on_click(move |_, window, cx| {
-                _ = page.update(cx, |page, cx| {
-                    if let Some(open) = &mut page.open {
-                        let state = open.edit.program.clone();
-                        state.update(cx, |state, cx| {
-                            state.set_value(chosen.clone(), window, cx);
-                        });
-                        let run_as = if crate::kagan::picker::mark::is_acp_program(&chosen, cx) {
-                            open.edit.link
-                        } else {
-                            kg_domain::Link::Terminal
-                        };
-                        open.edit.link = run_as;
-                    }
-                    cx.notify();
-                });
+                choose_program(&page, &chosen, window, cx);
             })
         };
         let mut menu = menu.scrollable(true);
@@ -255,23 +265,7 @@ fn program_line(edit: &Draft, programs: &[String], cx: &mut Context<Page>) -> An
                         false,
                     )
                     .on_click(move |_, window, cx| {
-                        _ = page.update(cx, |page, cx| {
-                            if let Some(open) = &mut page.open {
-                                let state = open.edit.program.clone();
-                                state.update(cx, |state, cx| {
-                                    state.set_value(chosen.clone(), window, cx);
-                                });
-                                let run_as =
-                                    if crate::kagan::picker::mark::is_acp_program(&chosen, cx) {
-                                        open.edit.link
-                                    } else {
-                                        kg_domain::Link::Terminal
-                                    };
-                                open.edit.link = run_as;
-                                open.edit.custom = false;
-                            }
-                            cx.notify();
-                        });
+                        choose_program(&page, &chosen, window, cx);
                     }),
                 )
             })
@@ -284,7 +278,7 @@ fn program_line(edit: &Draft, programs: &[String], cx: &mut Context<Page>) -> An
             },
             crate::design::IconButton::new(
                 "automation-program-pick-button",
-                gpui_kit::assets::IconName::Ellipsis,
+                kg_kit::icons::IconName::Ellipsis,
                 "Pick an installed program",
             )
             .tooltip("Pick an installed program")
@@ -353,7 +347,7 @@ fn action_item(id: &'static str, label: &'static str) -> PopupMenuItem {
         div()
             .id(id)
             .ui_observe_as(Facts {
-                role: gpui_kit::Role::MenuItem,
+                role: gpui::Role::MenuItem,
                 ..Facts::button(label)
             })
             .child(label)

@@ -1,18 +1,18 @@
 use crate::theme::TypeScale as _;
 
-use gpui_kit::component::tooltip::Tooltip;
-use gpui_kit::component::{ActiveTheme as _, h_flex, v_flex};
-use gpui_kit::{
+use gpui::{
     AnyElement, App, ElementId, Hsla, InteractiveElement as _, IntoElement, ParentElement as _,
     StatefulInteractiveElement as _, Styled as _, div, px,
 };
+use kg_kit::component::tooltip::Tooltip;
+use kg_kit::component::{ActiveTheme as _, h_flex, v_flex};
 
 use super::row;
 use crate::theme::{SpaceStep, space};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
-use gpui_kit::component::StyledExt as _;
-use gpui_kit::prelude::FluentBuilder as _;
+use gpui::prelude::FluentBuilder as _;
+use kg_kit::component::StyledExt as _;
 
 pub(super) fn group_block(group: row::Group, cx: &App) -> AnyElement {
     let radius = cx.theme().radius;
@@ -116,6 +116,18 @@ fn row_text(
 
 // A key row: one fixed line at 36 points, its note under it, and its menu at the right end, drawn
 // while the pointer is on the row or its keys hold the keyboard.
+fn row_facts(title: &gpui::SharedString, selected: Option<bool>) -> Facts {
+    Facts {
+        role: gpui::Role::Group,
+        name: title.clone(),
+        value: None,
+        disabled: false,
+        selected,
+        focus: None,
+        hint: None,
+    }
+}
+
 fn key_line(mut row: row::Row, last: bool, line: Hsla, cx: &App) -> AnyElement {
     let muted = cx.theme().muted_foreground;
     let note = row.note_content.take().or_else(|| {
@@ -149,15 +161,7 @@ fn key_line(mut row: row::Row, last: bool, line: Hsla, cx: &App) -> AnyElement {
             h_flex()
                 .id(row.id.clone())
                 .group("shortcut-row")
-                .ui_observe_as(Facts {
-                    role: gpui_kit::Role::Group,
-                    name: row.title.clone(),
-                    value: None,
-                    disabled: false,
-                    selected: marked.then_some(true),
-                    focus: None,
-                    hint: None,
-                })
+                .ui_observe_as(row_facts(&row.title, marked.then_some(true)))
                 .aria_label(row.title.clone())
                 .h(px(crate::theme::fixed::KEY_ROW))
                 .items_center()
@@ -216,7 +220,7 @@ pub(super) fn row_element(
             .items_center()
     };
     let body = frame
-        .when_some(mark, gpui_kit::ParentElement::child)
+        .when_some(mark, gpui::ParentElement::child)
         .when(
             show_text && (!row.title.is_empty() || !row.note.is_empty()),
             |frame| {
@@ -247,15 +251,7 @@ pub(super) fn row_element(
     let marked = row.marked;
     let item = div()
         .id(row.id)
-        .ui_observe_as(Facts {
-            role: gpui_kit::Role::Group,
-            name: row.title.clone(),
-            value: None,
-            disabled: false,
-            selected: marked.then_some(true),
-            focus: None,
-            hint: None,
-        })
+        .ui_observe_as(row_facts(&row.title, marked.then_some(true)))
         .aria_label(row.title)
         .px(px(space(SpaceStep::Lg, cx)))
         .py(px(space(SpaceStep::Md, cx)))

@@ -1,12 +1,12 @@
-use gpui_kit::component::input::{InputEvent, Textarea, TextareaState};
-use gpui_kit::component::{Sizable as _, h_flex};
-use gpui_kit::{
+use gpui::{
     AnyElement, App, AppContext as _, Context, Entity, FocusHandle, Focusable as _,
     InteractiveElement as _, IntoElement, ParentElement as _, Styled as _, Subscription, Window,
     px,
 };
 use kg_core::Workspace;
-use kg_domain::{EnvironmentSpec, Op, OpResult, ProgramOp, ProjectId, Run, ThreadOp};
+use kg_domain::{Op, OpResult, ProgramOp, ProjectId, ThreadOp};
+use kg_kit::component::input::{InputEvent, Textarea, TextareaState};
+use kg_kit::component::{Sizable as _, h_flex};
 
 use super::{NO_AGENT, follow_prompt};
 use crate::design::{self, SpaceStep, fixed::FORM_CONTROL_HEIGHT, space};
@@ -113,7 +113,7 @@ impl Kagan {
         let value = ask.text.read(cx).value().to_string();
         let mut field = crate::design::Field::new("plugin-ask")
             .facts(Facts {
-                role: gpui_kit::Role::TextInput,
+                role: gpui::Role::TextInput,
                 value: Some(value.into()),
                 focus: Some(ask.focus.clone()),
                 hint: Some(ASK.into()),
@@ -186,21 +186,9 @@ impl Kagan {
             };
             let task = cx.update(|cx| {
                 Workspace::dispatch(
-                    Op::Thread(ThreadOp::Run(Box::new(Run {
-                        link: kg_domain::Link::Terminal,
-                        project_id: ProjectId::personal(),
-                        program,
-                        title: Some(title),
-                        environment: EnvironmentSpec::Personal,
-                        visibility: None,
-                        parent_thread_id: None,
-                        quiet: false,
-                        lifecycle_owner_thread_id: None,
-                        options: Vec::new(),
-                        prompt: None,
-                        prompt_file: None,
-                        metadata: None,
-                    }))),
+                    Op::Thread(ThreadOp::Run(Box::new(
+                        crate::kagan::personal_terminal_run(program, title),
+                    ))),
                     cx,
                 )
             });
@@ -258,7 +246,7 @@ impl Kagan {
             .child(
                 design::Button::secondary("copy-prompt", "Copy").on_click(cx.listener(
                     move |this, _, _, cx| {
-                        cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(copied.clone()));
+                        cx.write_to_clipboard(gpui::ClipboardItem::new_string(copied.clone()));
                         this.prompt_notice = None;
                         cx.notify();
                     },

@@ -1,4 +1,4 @@
-use gpui_kit::TestAppContext;
+use gpui::TestAppContext;
 use kg_domain::*;
 
 #[cfg(unix)]
@@ -7,9 +7,10 @@ use crate::Workspace;
 use super::{Fixture, ask_op, ask_options, op};
 #[cfg(unix)]
 use super::{
-    answer_ask, assert_quit_leaves_the_turn, begin_ask, begin_wait, busy_and_unread, finish_quit,
-    finish_wait, open_ask, pending, row_end_after_its_event, script, set_row_status, settle,
-    sleeping, wait_for_waiting, wait_until_busy, waiting_count,
+    answer_ask, answered_event, assert_quit_leaves_the_turn, begin_ask, begin_wait,
+    busy_and_unread, expect_thread, expect_threads, finish_quit, finish_wait, open_ask, pending,
+    row_end_after_its_event, script, set_row_status, settle, sleeping, stop, stop_and_wait,
+    type_in, wait_for_waiting, wait_until_busy, waiting_count,
 };
 #[cfg(unix)]
 use super::{
@@ -17,7 +18,7 @@ use super::{
 };
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_natural_exit_cancels_the_questions_and_clears_busy(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let program = script(
@@ -28,9 +29,7 @@ async fn a_natural_exit_cancels_the_questions_and_clears_busy(cx: &mut TestAppCo
          while [ ! -f \"$dir/go\" ]; do sleep 0.05; done\n\
          exit 0",
     );
-    let OpResult::Thread(started) = op(fixture.run(&program), cx).await.unwrap() else {
-        panic!("thread")
-    };
+    let started = expect_thread(fixture.run(&program), cx).await;
     let options = vec![
         InteractionOption {
             id: "approve".into(),
@@ -75,7 +74,7 @@ async fn a_natural_exit_cancels_the_questions_and_clears_busy(cx: &mut TestAppCo
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_plain_title_after_a_spinner_records_waiting_once_per_reply(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let program = script(
@@ -94,9 +93,7 @@ async fn a_plain_title_after_a_spinner_records_waiting_once_per_reply(cx: &mut T
          title ready\n\
          sleep 60\n",
     );
-    let OpResult::Thread(started) = op(fixture.run(&program), cx).await.unwrap() else {
-        panic!("thread")
-    };
+    let started = expect_thread(fixture.run(&program), cx).await;
     op(
         Op::Thread(ThreadOp::MarkRead {
             id: started.id.clone(),
@@ -112,7 +109,7 @@ async fn a_plain_title_after_a_spinner_records_waiting_once_per_reply(cx: &mut T
     wait_for_waiting(&started.id, 1, cx).await;
     let noticed = thread(&started.id, cx).await;
     assert_eq!(noticed.mark, kg_domain::ThreadMark::Done);
-    let OpResult::Threads(list) = op(
+    let list = expect_threads(
         Op::Thread(ThreadOp::List {
             project_id: None,
             archived: Some(false),
@@ -121,10 +118,7 @@ async fn a_plain_title_after_a_spinner_records_waiting_once_per_reply(cx: &mut T
         }),
         cx,
     )
-    .await
-    .unwrap() else {
-        panic!("threads")
-    };
+    .await;
     assert_eq!(
         list.iter()
             .find(|thread| thread.id == started.id)
@@ -165,7 +159,7 @@ async fn a_plain_title_after_a_spinner_records_waiting_once_per_reply(cx: &mut T
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_stop_during_a_spinner_ends_the_turn_as_interrupted(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let program = script(
@@ -175,10 +169,7 @@ async fn a_stop_during_a_spinner_ends_the_turn_as_interrupted(cx: &mut TestAppCo
     );
     let (id, _reap) = started(&fixture, &program, cx).await;
     wait_until_busy(&fixture, &id, cx);
-    op(Op::Thread(ThreadOp::Stop { id: id.clone() }), cx)
-        .await
-        .unwrap();
-    wait_for_status(&id, ThreadStatus::Idle, cx).await;
+    stop_and_wait(&id, cx).await;
     let kinds = kinds_of(&id, cx).await;
     assert!(kinds.contains(&EventKind::TurnStarted), "{kinds:?}");
     assert!(
@@ -206,7 +197,7 @@ async fn a_stop_during_a_spinner_ends_the_turn_as_interrupted(cx: &mut TestAppCo
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_quit_during_a_spinner_does_not_end_the_turn(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let program = script(
@@ -222,7 +213,7 @@ async fn a_quit_during_a_spinner_does_not_end_the_turn(cx: &mut TestAppContext) 
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_quit_while_a_plain_title_settles_does_not_end_the_turn(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let program = script(
@@ -271,7 +262,7 @@ async fn a_quit_while_a_plain_title_settles_does_not_end_the_turn(cx: &mut TestA
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 async fn an_exit_during_a_spinner_ends_the_turn_as_failed(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let program = script(
@@ -299,7 +290,7 @@ async fn an_exit_during_a_spinner_ends_the_turn_as_failed(cx: &mut TestAppContex
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn wait_for_a_missing_thread_is_not_found(cx: &mut TestAppContext) {
     let _fixture = Fixture::new(cx).await;
     let error = op(
@@ -315,15 +306,10 @@ async fn wait_for_a_missing_thread_is_not_found(cx: &mut TestAppContext) {
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 async fn wait_on_an_ended_program_returns_at_once(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
-    let OpResult::Thread(started) = op(fixture.run("/bin/sh -c \"printf done\""), cx)
-        .await
-        .unwrap()
-    else {
-        panic!("thread")
-    };
+    let started = expect_thread(fixture.run("/bin/sh -c \"printf done\""), cx).await;
     wait_for_status(&started.id, ThreadStatus::Idle, cx).await;
     assert_eq!(settle(&started.id, 5_000, cx).await, WaitOutcome::Exited);
     let failed = op(fixture.run("/bin/sh -c \"exit 7\""), cx).await.unwrap();
@@ -335,7 +321,7 @@ async fn wait_on_an_ended_program_returns_at_once(cx: &mut TestAppContext) {
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_quiet_program_is_not_busy_only_after_the_arm(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let (id, _reap) = started(&fixture, "/bin/sh -c \"sleep 30\"", cx).await;
@@ -354,7 +340,7 @@ async fn a_quiet_program_is_not_busy_only_after_the_arm(cx: &mut TestAppContext)
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_timeout_leaves_the_thread_alone(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let (id, _reap) = started(&fixture, "/bin/sh -c \"sleep 30\"", cx).await;
@@ -370,7 +356,7 @@ async fn a_timeout_leaves_the_thread_alone(cx: &mut TestAppContext) {
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 async fn an_exit_during_the_wait_names_exited_or_failed(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let (id, _reap) = started(&fixture, "/bin/sh -c \"sleep 0.2; exit 0\"", cx).await;
@@ -387,22 +373,20 @@ async fn an_exit_during_the_wait_names_exited_or_failed(cx: &mut TestAppContext)
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 async fn stop_during_the_wait_returns_exited(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let (id, _reap) = started(&fixture, "/bin/sh -c \"sleep 30\"", cx).await;
     let task = begin_wait(&id, 10_000, cx);
     cx.run_until_parked();
-    op(Op::Thread(ThreadOp::Stop { id: id.clone() }), cx)
-        .await
-        .unwrap();
+    stop(&id, cx).await;
     finish_wait(&task, cx);
     assert_eq!(outcome(&task.await.unwrap()), WaitOutcome::Exited);
     assert_eq!(thread(&id, cx).await.status, ThreadStatus::Idle);
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 async fn stop_while_starting_returns_exited(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let (id, _reap) = started(&fixture, "/bin/sh -c \"sleep 30\"", cx).await;
@@ -411,9 +395,7 @@ async fn stop_while_starting_returns_exited(cx: &mut TestAppContext) {
     let task = begin_wait(&id, 10_000, cx);
     cx.run_until_parked();
     assert!(!task.is_ready());
-    op(Op::Thread(ThreadOp::Stop { id: id.clone() }), cx)
-        .await
-        .unwrap();
+    stop(&id, cx).await;
     cx.run_until_parked();
     assert!(task.is_ready());
     assert_eq!(outcome(&task.await.unwrap()), WaitOutcome::Exited);
@@ -422,7 +404,7 @@ async fn stop_while_starting_returns_exited(cx: &mut TestAppContext) {
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 async fn an_end_logged_before_the_wait_returns_when_the_row_changes(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     row_end_after_its_event(
@@ -444,7 +426,7 @@ async fn an_end_logged_before_the_wait_returns_when_the_row_changes(cx: &mut Tes
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_spinner_returns_waiting_only_after_the_quiet(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let program = script(
@@ -508,7 +490,7 @@ async fn a_spinner_returns_waiting_only_after_the_quiet(cx: &mut TestAppContext)
     assert_eq!(waiting_count(&id, cx).await, 1);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn ask_for_a_missing_thread_is_not_found(cx: &mut TestAppContext) {
     let _fixture = Fixture::new(cx).await;
     let error = op(
@@ -520,7 +502,7 @@ async fn ask_for_a_missing_thread_is_not_found(cx: &mut TestAppContext) {
     assert!(matches!(error, OpError::NotFound(_)), "{error}");
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 #[cfg(unix)]
 async fn ask_with_a_blank_title_or_one_option_stores_nothing(cx: &mut TestAppContext) {
     let (_fixture, id) = sleeping(cx).await;
@@ -550,7 +532,7 @@ async fn ask_with_a_blank_title_or_one_option_stores_nothing(cx: &mut TestAppCon
     assert!(pending(&id, cx).await.is_empty());
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 #[cfg(unix)]
 async fn ask_returns_the_answer_and_refuses_a_second_ask(cx: &mut TestAppContext) {
     let (fixture, id) = sleeping(cx).await;
@@ -595,21 +577,8 @@ async fn ask_returns_the_answer_and_refuses_a_second_ask(cx: &mut TestAppContext
         panic!("asked");
     };
     assert_eq!((option.as_str(), text.as_str()), ("yes", "Yes"));
-    let OpResult::Event(Some(event)) = op(
-        Op::Thread(ThreadOp::WaitEvent {
-            id: id.clone(),
-            kind: "answered".into(),
-            after_seq: None,
-            timeout_ms: 1_000,
-        }),
-        cx,
-    )
-    .await
-    .unwrap() else {
-        panic!("answered");
-    };
     assert_eq!(
-        event.kind,
+        answered_event(&id, cx).await,
         EventKind::Answered {
             title: "Ship it?".into(),
             option: "yes".into(),
@@ -620,7 +589,7 @@ async fn ask_returns_the_answer_and_refuses_a_second_ask(cx: &mut TestAppContext
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_busy_thread_that_goes_plain_is_done(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let dir = fixture.dir.path().join("titles");
@@ -652,7 +621,7 @@ async fn a_busy_thread_that_goes_plain_is_done(cx: &mut TestAppContext) {
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_program_that_sets_no_spinner_title_is_never_busy(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let dir = fixture.dir.path().join("plain");
@@ -674,7 +643,7 @@ async fn a_program_that_sets_no_spinner_title_is_never_busy(cx: &mut TestAppCont
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 async fn an_unknown_answer_option_leaves_the_question_open(cx: &mut TestAppContext) {
     let (fixture, id) = sleeping(cx).await;
     let ask = begin_ask(&id, "Ship it?", None, false, cx);
@@ -700,7 +669,7 @@ async fn an_unknown_answer_option_leaves_the_question_open(cx: &mut TestAppConte
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_plugin_question_is_not_one_for_a_person(cx: &mut TestAppContext) {
     let (fixture, id) = sleeping(cx).await;
     let _asked = cx.update(|cx| Workspace::ask(&id, "Ship it?".into(), ask_options(), cx));
@@ -711,7 +680,7 @@ async fn a_plugin_question_is_not_one_for_a_person(cx: &mut TestAppContext) {
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 async fn answering_the_same_question_twice_is_not_found(cx: &mut TestAppContext) {
     let (_fixture, id) = sleeping(cx).await;
     let ask = begin_ask(&id, "Ship it?", None, false, cx);
@@ -728,7 +697,7 @@ async fn answering_the_same_question_twice_is_not_found(cx: &mut TestAppContext)
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_claude_hook_opens_and_closes_the_turn_while_the_title_stays_quiet(
     cx: &mut TestAppContext,
 ) {
@@ -798,9 +767,37 @@ async fn a_claude_hook_opens_and_closes_the_turn_while_the_title_stays_quiet(
         1,
         "a late end is harmless"
     );
-    op(Op::Thread(ThreadOp::Stop { id: id.clone() }), cx)
-        .await
-        .unwrap();
+    stop(&id, cx).await;
+}
+
+#[cfg(unix)]
+#[gpui::test]
+async fn a_hook_turn_with_no_output_ends_after_the_silence_deadline(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let run = fixture.dir.path().join("hook-silence");
+    let line = format!(
+        "{} --person-arg",
+        super::fake_agent(&run, "claude").display()
+    );
+    let (id, _reap) = started(&fixture, &line, cx).await;
+    super::ran(&run);
+    cx.run_until_parked();
+    op(
+        Op::Thread(ThreadOp::Turn(TurnOp::Start { id: id.clone() })),
+        cx,
+    )
+    .await
+    .unwrap();
+    assert!(busy_of(&fixture, &id, cx));
+    cx.executor()
+        .advance_clock(std::time::Duration::from_secs(121));
+    cx.run_until_parked();
+    assert!(
+        !busy_of(&fixture, &id, cx),
+        "a hook turn with no Stop never closed after its silence deadline"
+    );
+    wait_for_waiting(&id, 1, cx).await;
+    stop(&id, cx).await;
 }
 
 #[cfg(unix)]
@@ -824,7 +821,7 @@ async fn run_clock(
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_quiet_agent_that_only_repaints_the_same_screen_ends_its_turn(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let dir = fixture.dir.path().join("repaint");
@@ -836,17 +833,7 @@ async fn a_quiet_agent_that_only_repaints_the_same_screen_ends_its_turn(cx: &mut
         "read line; while true; do printf '\\033[H\\033[2Jready\\n'; sleep 1; done",
     );
     let (id, _reap) = started(&fixture, &program, cx).await;
-    op(
-        Op::Thread(ThreadOp::Input {
-            id: id.clone(),
-            text: "hi\r".into(),
-            terminal: None,
-            attachments: Vec::new(),
-        }),
-        cx,
-    )
-    .await
-    .unwrap();
+    type_in(&id, "hi\r", cx).await;
     let opened = run_clock(cx, &id, 400, |kinds| turn_counts(kinds).0 == 1).await;
     assert_eq!(turn_counts(&opened).0, 1, "{opened:?}");
     let ended = run_clock(cx, &id, 600, |kinds| turn_counts(kinds).1 == 1).await;
@@ -855,61 +842,35 @@ async fn a_quiet_agent_that_only_repaints_the_same_screen_ends_its_turn(cx: &mut
         1,
         "identical repaints kept the turn open: {ended:?}"
     );
-    op(Op::Thread(ThreadOp::Stop { id: id.clone() }), cx)
-        .await
-        .unwrap();
+    stop(&id, cx).await;
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_quiet_agent_turn_ends_after_its_output_stops(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let dir = fixture.dir.path().join("quiet");
     std::fs::create_dir_all(&dir).unwrap();
     let program = script(&dir, "codex", "read line; echo answer; sleep 60");
     let (id, _reap) = started(&fixture, &program, cx).await;
-    op(
-        Op::Thread(ThreadOp::Input {
-            id: id.clone(),
-            text: "hi\r".into(),
-            terminal: None,
-            attachments: Vec::new(),
-        }),
-        cx,
-    )
-    .await
-    .unwrap();
+    type_in(&id, "hi\r", cx).await;
     let opened = run_clock(cx, &id, 400, |kinds| turn_counts(kinds).0 == 1).await;
     assert_eq!(turn_counts(&opened).0, 1, "{opened:?}");
     let ended = run_clock(cx, &id, 600, |kinds| turn_counts(kinds).1 == 1).await;
     assert_eq!(turn_counts(&ended).1, 1, "{ended:?}");
-    op(Op::Thread(ThreadOp::Stop { id: id.clone() }), cx)
-        .await
-        .unwrap();
+    stop(&id, cx).await;
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_shell_that_takes_a_line_opens_no_turn(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let dir = fixture.dir.path().join("shell-line");
     std::fs::create_dir_all(&dir).unwrap();
     let program = script(&dir, "shell", "read line; echo got; sleep 60");
     let (id, _reap) = started(&fixture, &program, cx).await;
-    op(
-        Op::Thread(ThreadOp::Input {
-            id: id.clone(),
-            text: "hi\r".into(),
-            terminal: None,
-            attachments: Vec::new(),
-        }),
-        cx,
-    )
-    .await
-    .unwrap();
+    type_in(&id, "hi\r", cx).await;
     let kinds = run_clock(cx, &id, 200, |_| false).await;
     assert_eq!(turn_counts(&kinds), (0, 0), "{kinds:?}");
-    op(Op::Thread(ThreadOp::Stop { id: id.clone() }), cx)
-        .await
-        .unwrap();
+    stop(&id, cx).await;
 }

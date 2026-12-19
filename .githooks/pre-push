@@ -60,4 +60,4 @@ for sha in $(git rev-list "$base..HEAD"); do
   fail_attribution "$sha"
 done
 
-exec sh scripts/ready.sh --no-jscpd --base "$from"
+exec python3 -I scripts/check.py all --no-jscpd --base "$from"

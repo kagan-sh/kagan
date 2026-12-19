@@ -1,11 +1,11 @@
-use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::tooltip::Tooltip;
-use gpui_kit::{
+use gpui::{
     AnyElement, App, Bounds, Context, ElementId, InteractiveElement as _, IntoElement,
     KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent, ParentElement as _, Pixels,
     SharedString, StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, canvas, div,
     px,
 };
+use kg_kit::component::ActiveTheme as _;
+use kg_kit::component::tooltip::Tooltip;
 
 use super::super::part::MessageMark;
 use super::{ChatView, Plot, share};

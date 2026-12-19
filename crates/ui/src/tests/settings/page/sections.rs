@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use gpui_kit::{AnyWindowHandle, AppContext as _, ElementId, TestAppContext, px, size};
+use gpui::{AnyWindowHandle, AppContext as _, ElementId, TestAppContext, px, size};
 
 use serde_json::json;
 
@@ -14,7 +14,7 @@ use crate::tests::kagan::{
     shows, value_of,
 };
 
-#[gpui_kit::test]
+#[gpui::test]
 fn picking_a_section_shows_only_its_rows(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     open_settings(cx, window);
@@ -32,7 +32,7 @@ fn picking_a_section_shows_only_its_rows(cx: &mut TestAppContext) {
     assert!(!present(cx, window, "setting-row-theme"));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn search_finds_a_row_in_another_section_and_jumps_there(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     open_settings(cx, window);
@@ -58,7 +58,7 @@ fn search_finds_a_row_in_another_section_and_jumps_there(cx: &mut TestAppContext
 
 // A shortcut's result names the page that draws the control, not the Keyboard page it is listed
 // on, and opens that page.
-#[gpui_kit::test]
+#[gpui::test]
 fn a_settings_shortcut_names_the_page_that_draws_it(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     open_settings(cx, window);
@@ -80,7 +80,7 @@ fn a_settings_shortcut_names_the_page_that_draws_it(cx: &mut TestAppContext) {
     assert!(present(cx, window, "setting-row-theme"));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_search_with_no_match_says_so_and_keeps_the_page(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     open_settings(cx, window);
@@ -94,7 +94,7 @@ fn a_search_with_no_match_says_so_and_keeps_the_page(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn escape_clears_the_search_then_leaves_settings_wherever_focus_is(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     open_settings(cx, window);
@@ -131,7 +131,7 @@ fn escape_clears_the_search_then_leaves_settings_wherever_focus_is(cx: &mut Test
     assert!(!present(cx, window, "settings-result-appearance-0"));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_close_button_also_clears_the_search(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     open_settings(cx, window);
@@ -147,7 +147,7 @@ fn the_close_button_also_clears_the_search(cx: &mut TestAppContext) {
     assert!(present(cx, window, "settings-section-general"));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_plugin_with_settings_is_listed_under_plugins(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins_then(cx, install_plugins);
     cx.run_until_parked();
@@ -163,7 +163,7 @@ fn a_plugin_with_settings_is_listed_under_plugins(cx: &mut TestAppContext) {
     assert!(!present(cx, window, "setting-row-notify"));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_ask_before_archiving_switch_saves_the_preference(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     open_settings(cx, window);
@@ -182,7 +182,7 @@ fn the_ask_before_archiving_switch_saves_the_preference(cx: &mut TestAppContext)
     assert_eq!(saved(cx, "confirm-archive"), json!(true));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_copy_on_select_switch_starts_on_when_nothing_is_saved(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     open_settings(cx, window);
@@ -195,7 +195,7 @@ fn the_copy_on_select_switch_starts_on_when_nothing_is_saved(cx: &mut TestAppCon
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn enter_after_typing_opens_the_first_result_not_the_old_cursor(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     open_settings(cx, window);
@@ -211,7 +211,7 @@ fn enter_after_typing_opens_the_first_result_not_the_old_cursor(cx: &mut TestApp
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn down_in_the_search_box_moves_to_the_next_result(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     open_settings(cx, window);
@@ -228,7 +228,7 @@ fn down_in_the_search_box_moves_to_the_next_result(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_plugin_section_comes_back_after_its_plugin_reloads(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins_then(cx, install_plugins);
     cx.run_until_parked();
@@ -253,7 +253,7 @@ fn a_plugin_section_comes_back_after_its_plugin_reloads(cx: &mut TestAppContext)
     assert!(present(cx, window, "setting-row-dev.test.prefs/sounds"));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_result_in_a_lower_group_scrolls_into_view(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     open_settings(cx, window);
@@ -267,7 +267,7 @@ fn a_result_in_a_lower_group_scrolls_into_view(cx: &mut TestAppContext) {
     assert!(shows(cx, window, "setting-row-FindInDiff"));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn search_finds_a_keyboard_row_by_its_key(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     open_settings(cx, window);
@@ -289,7 +289,7 @@ fn search_finds_a_keyboard_row_by_its_key(cx: &mut TestAppContext) {
     assert!(present(cx, window, "setting-row-NextThreadNeedingYou"));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_chosen_section_is_kept_when_settings_reopens(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     open_settings(cx, window);
@@ -313,7 +313,7 @@ fn height_of(cx: &mut TestAppContext, window: AnyWindowHandle, id: &str) -> f32 
     .unwrap()
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_cursor_ring_does_not_change_a_row_height(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     open_settings(cx, window);
@@ -328,22 +328,10 @@ fn the_cursor_ring_does_not_change_a_row_height(cx: &mut TestAppContext) {
 }
 
 fn bounds_of(cx: &mut TestAppContext, window: AnyWindowHandle, id: &str) -> (f32, f32, f32, f32) {
-    cx.update_window(window, |_, window, _| {
-        crate::ui_registry::find(window, &ElementId::Name(id.into())).map(|element| {
-            let bounds = element.bounds;
-            (
-                f32::from(bounds.origin.x),
-                f32::from(bounds.origin.y),
-                f32::from(bounds.size.width),
-                f32::from(bounds.size.height),
-            )
-        })
-    })
-    .unwrap()
-    .unwrap()
+    crate::tests::kagan::bounds_found(cx, window, id).unwrap()
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_section_heading_starts_one_page_gap_below_the_top(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     open_settings(cx, window);
@@ -362,7 +350,7 @@ fn the_section_heading_starts_one_page_gap_below_the_top(cx: &mut TestAppContext
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_note_runs_past_half_the_row(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     open_settings(cx, window);
@@ -375,7 +363,7 @@ fn a_note_runs_past_half_the_row(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_plain_row_is_inset_16_by_12(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     open_settings(cx, window);
@@ -400,7 +388,7 @@ fn a_plain_row_is_inset_16_by_12(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_title_and_the_search_box_share_a_left_edge(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     open_settings(cx, window);
@@ -412,7 +400,24 @@ fn the_title_and_the_search_box_share_a_left_edge(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
+fn the_nav_search_and_the_section_heading_share_a_top_edge(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    open_settings(cx, window);
+    click(cx, window, "settings-section-installed");
+    let (_, heading_y, _, _) = bounds_of(cx, window, "settings-section-heading");
+    let (_, search_y, _, _) = bounds_of(cx, window, "settings-search");
+    assert!(
+        (heading_y - search_y).abs() < 2.,
+        "heading {heading_y}, search {search_y}"
+    );
+    assert_eq!(label(cx, window, "settings-section-installed"), "Plugins");
+    assert!(present(cx, window, "settings-new-plugin"));
+    click(cx, window, "settings-section-general");
+    assert!(!present(cx, window, "settings-new-plugin"));
+}
+
+#[gpui::test]
 fn a_one_group_section_has_no_repeated_heading(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     open_settings(cx, window);
@@ -420,7 +425,7 @@ fn a_one_group_section_has_no_repeated_heading(cx: &mut TestAppContext) {
     assert!(!present(cx, window, "settings-heading-updates"));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_settings_list_and_search_report_their_roles(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     open_settings(cx, window);
@@ -430,10 +435,10 @@ fn the_settings_list_and_search_report_their_roles(cx: &mut TestAppContext) {
                 .and_then(|element| element.role)
         })
         .unwrap();
-    assert_eq!(role, Some(gpui_kit::Role::List));
+    assert_eq!(role, Some(gpui::Role::List));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_row_a_search_result_opens_is_marked(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     open_settings(cx, window);
@@ -448,7 +453,7 @@ fn the_row_a_search_result_opens_is_marked(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_title_match_leads_and_the_plugins_heading_lists_its_sections(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins_then(cx, install_plugins);
     cx.run_until_parked();
@@ -473,7 +478,7 @@ fn a_title_match_leads_and_the_plugins_heading_lists_its_sections(cx: &mut TestA
 
 // UX-2: a Tab stop below the fold is scrolled into view, so the ring and the caret are never off
 // the page.
-#[gpui_kit::test]
+#[gpui::test]
 fn tabbing_to_a_control_below_the_fold_brings_it_into_view(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     open_settings(cx, window);
@@ -490,7 +495,7 @@ fn tabbing_to_a_control_below_the_fold_brings_it_into_view(cx: &mut TestAppConte
 }
 
 // C-1: a plugin page's Select and Choose… report their own focus, so the reveal sees them.
-#[gpui_kit::test]
+#[gpui::test]
 fn tabbing_to_a_plugin_select_and_choose_brings_them_into_view(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins_then(cx, install_plugins);
     cx.run_until_parked();
@@ -516,7 +521,7 @@ fn tabbing_to_a_plugin_select_and_choose_brings_them_into_view(cx: &mut TestAppC
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_search_result_brings_its_row_into_view_and_marks_it_for_a_moment(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     open_settings(cx, window);
@@ -545,7 +550,7 @@ fn a_search_result_brings_its_row_into_view_and_marks_it_for_a_moment(cx: &mut T
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn closing_settings_returns_to_the_skills_page_it_covered(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     cx.simulate_keystrokes(window, &crate::tests::kagan::chord("OpenSkills"));
@@ -565,7 +570,7 @@ fn closing_settings_returns_to_the_skills_page_it_covered(cx: &mut TestAppContex
 
 // R15: the default program lives on the project's page, so Settings search leads to
 // the door that opens it, for the words a person would try.
-#[gpui_kit::test]
+#[gpui::test]
 fn the_settings_search_finds_the_program_door(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     open_settings(cx, window);
@@ -598,7 +603,7 @@ fn the_settings_search_finds_the_program_door(cx: &mut TestAppContext) {
 }
 
 // The Programs group follows Agents on General, as docs/look.md lists the page.
-#[gpui_kit::test]
+#[gpui::test]
 fn the_programs_group_follows_agents(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     open_settings(cx, window);
@@ -614,7 +619,7 @@ fn the_programs_group_follows_agents(cx: &mut TestAppContext) {
 
 // The Notifications choice is a settings row's control like Mode and Density: its segmented frame
 // sits at the row's right end and centres on the row's title and note, not under them.
-#[gpui_kit::test]
+#[gpui::test]
 fn the_notifications_choice_sits_at_its_rows_end_like_density(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     open_settings(cx, window);

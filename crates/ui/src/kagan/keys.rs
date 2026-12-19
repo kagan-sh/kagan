@@ -1,6 +1,6 @@
-use gpui_kit::{
-    Action, App, Global, KeyBinding, KeyBindingContextPredicate, NoAction, Subscription, Unbind,
-    is_unbind,
+use gpui::{
+    Action, App, AppContext as _, Global, KeyBinding, KeyBindingContextPredicate, Keystroke,
+    NoAction, Subscription, Window, is_unbind,
 };
 use kg_core::{Workspace, keymap_file};
 use kg_domain::{KeyPlatform, Keymap, SHORTCUTS, ShortcutScope, expand_secondary};
@@ -19,7 +19,6 @@ const COPY: &str = if cfg!(target_os = "macos") {
 pub(crate) const NAV_CONTEXT: &str = "ReviewNav";
 // A composer card closes on Tab instead of walking out and leaving itself open.
 pub(crate) const CHAT_MENU: &str = "ChatMenu";
-const INSPECTOR: &str = "inspector::ToggleInspector";
 
 fn contextual_bindings() -> Vec<KeyBinding> {
     terminal_bindings()
@@ -118,7 +117,10 @@ fn chord_bindings(keymap: &Keymap, cx: &App) -> Vec<KeyBinding> {
                 match result {
                     Ok(binding) => Some(binding),
                     Err(error) => {
-                        eprintln!("kg: could not bind shortcut {}: {error}", shortcut.action);
+                        kg_core::log::error(format_args!(
+                            "could not bind shortcut {}: {error}",
+                            shortcut.action
+                        ));
                         None
                     }
                 }
@@ -127,38 +129,62 @@ fn chord_bindings(keymap: &Keymap, cx: &App) -> Vec<KeyBinding> {
         .collect()
 }
 
-fn shortcut_chords(keymap: &Keymap) -> Vec<String> {
-    SHORTCUTS
-        .iter()
-        .map(|shortcut| chord_for(shortcut.name, keymap, KeyPlatform::host()))
-        .filter(|chord| !chord.is_empty())
-        .collect()
-}
-
-// A binding with no context ranks deeper than the window's, and the kit's development inspector
-// binds one: off macOS it takes Ctrl+Shift+I, the chord saved prompts answer to, so the list never
-// opened from inside a panel. A shortcut keeps its chord; the inspector keeps every other one.
-fn inspector_unbinds(chords: &[String], cx: &App) -> Vec<KeyBinding> {
-    let keymap = cx.key_bindings();
-    let keymap = keymap.borrow();
-    let holds = |chord: &str| {
-        let keys = kg_plugins::keys::text_sequence(chord, KeyPlatform::host());
-        keymap.bindings().any(|binding| {
-            binding.predicate().is_none()
-                && binding.action().name() == INSPECTOR
-                && kg_plugins::keys::sequence(binding) == keys
-        })
-    };
-    chords
-        .iter()
-        .filter(|chord| holds(chord))
-        .filter_map(|chord| bind(chord, Box::new(Unbind(INSPECTOR.into())), None, cx).ok())
-        .collect()
-}
-
 pub(crate) fn is_chord(action: &dyn Action) -> bool {
     let name = action.name();
     SHORTCUTS.iter().any(|shortcut| shortcut.action == name)
+}
+
+fn is_use_built_in(action: &str) -> bool {
+    matches!(
+        action,
+        "kagan::UseBuiltInSidebar" | "kagan::UseBuiltInReview" | "kagan::UseBuiltInChat"
+    )
+}
+
+fn is_window_binding(binding: &KeyBinding) -> bool {
+    let action = binding.action();
+    SHORTCUTS
+        .iter()
+        .any(|shortcut| shortcut.action == action.name() && shortcut.scope == ShortcutScope::Window)
+        || kg_domain::FIXED_KEYS
+            .iter()
+            .any(|key| key.action == action.name())
+        || action.as_any().is::<kg_plugins::RunCommand>()
+}
+
+fn host_modifier(keystroke: &Keystroke) -> bool {
+    if cfg!(target_os = "macos") {
+        keystroke.modifiers.platform
+    } else {
+        keystroke.modifiers.control && keystroke.modifiers.shift
+    }
+}
+
+fn is_host_chord(keystroke: &Keystroke, window: &Window, cx: &App) -> bool {
+    let context = window.context_stack();
+    let keymap = cx.key_bindings();
+    let keymap = keymap.borrow();
+    let host_modifier = host_modifier(keystroke);
+    keymap.bindings().any(|binding| {
+        if !is_window_binding(binding)
+            || binding
+                .predicate()
+                .is_some_and(|predicate| predicate.depth_of(&context).is_none())
+        {
+            return false;
+        }
+        let keys = binding.keystrokes();
+        keys.len() == 1
+            && keystroke.should_match(&keys[0])
+            && (host_modifier || is_use_built_in(binding.action().name()))
+    })
+}
+
+pub(crate) fn page_host_key(keystroke: Keystroke, window: &mut Window, cx: &mut App) -> bool {
+    if !is_host_chord(&keystroke, window, cx) {
+        return false;
+    }
+    window.dispatch_keystroke(keystroke, cx)
 }
 
 fn screen_bindings() -> Vec<KeyBinding> {
@@ -213,10 +239,10 @@ fn screen_bindings() -> Vec<KeyBinding> {
             } else {
                 "ctrl-a"
             },
-            gpui_kit::component::input::SelectAll,
+            kg_kit::component::input::SelectAll,
             Some(NAV_CONTEXT),
         ),
-        KeyBinding::new(COPY, gpui_kit::component::input::Copy, Some(NAV_CONTEXT)),
+        KeyBinding::new(COPY, kg_kit::component::input::Copy, Some(NAV_CONTEXT)),
         KeyBinding::new("j", super::review::NextFile, Some(NAV_CONTEXT)),
         KeyBinding::new("k", super::review::PrevFile, Some(NAV_CONTEXT)),
         KeyBinding::new("n", super::review::NextChange, Some(NAV_CONTEXT)),
@@ -332,15 +358,17 @@ pub(crate) fn install_keys(cx: &mut App) {
     cx.bind_keys(draft_bindings());
     let workspace = Workspace::global(cx);
     let mut applied = workspace.read(cx).keymap().clone();
-    let mut bindings = chord_bindings(&applied, cx);
-    bindings.extend(inspector_unbinds(&shortcut_chords(&applied), cx));
-    cx.bind_keys(bindings);
+    cx.bind_keys(chord_bindings(&applied, cx));
     super::menus::refresh(cx);
     let watch = cx.observe(&workspace, move |workspace, cx| {
-        let keymap = workspace.read(cx).keymap().clone();
-        if keymap == applied {
-            return;
-        }
+        let keymap = {
+            let workspace = workspace.read(cx);
+            let keymap = workspace.keymap();
+            if *keymap == applied {
+                return;
+            }
+            keymap.clone()
+        };
         let mut kept: Vec<KeyBinding> = cx
             .key_bindings()
             .borrow()
@@ -349,7 +377,6 @@ pub(crate) fn install_keys(cx: &mut App) {
             .cloned()
             .collect();
         kept.extend(chord_bindings(&keymap, cx));
-        kept.extend(inspector_unbinds(&shortcut_chords(&keymap), cx));
         applied = keymap;
         cx.clear_key_bindings();
         cx.bind_keys(kept);
@@ -367,13 +394,23 @@ fn watch_keymap(cx: &mut App) {
     let workspace = Workspace::global(cx);
     let path = keymap_file(workspace.read(cx).data_dir());
     let workspace = workspace.downgrade();
-    let mut last = file_stamp(&path);
     cx.spawn(async move |cx| {
+        let mut last = cx
+            .background_spawn({
+                let path = path.clone();
+                async move { file_stamp(&path) }
+            })
+            .await;
         loop {
             cx.background_executor()
                 .timer(std::time::Duration::from_secs(2))
                 .await;
-            let now = file_stamp(&path);
+            let now = cx
+                .background_spawn({
+                    let path = path.clone();
+                    async move { file_stamp(&path) }
+                })
+                .await;
             if now == last {
                 continue;
             }

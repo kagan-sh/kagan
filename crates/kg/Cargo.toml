@@ -10,16 +10,14 @@ anyhow.workspace = true
 async-channel.workspace = true
 futures.workspace = true
 clap.workspace = true
-gpui-kit.workspace = true
-gpui-shell.workspace = true
-hex.workspace = true
-interprocess.workspace = true
+gpui-fast.workspace = true
+kg-kit.workspace = true
+gpui-fast-platform.workspace = true
 kg-domain.workspace = true
 kg-core.workspace = true
 kg-plugins.workspace = true
 kg-process.workspace = true
 kg-ui.workspace = true
-rpassword = "=7.5.5"
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
@@ -37,7 +35,6 @@ objc2-app-kit = { workspace = true, features = [
 objc2-foundation = { workspace = true, features = ["NSData"] }
 
 [target.'cfg(windows)'.dependencies]
-widestring.workspace = true
 windows-sys.workspace = true
 
 [build-dependencies]

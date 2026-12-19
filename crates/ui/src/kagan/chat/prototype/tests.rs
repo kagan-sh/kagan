@@ -1,5 +1,5 @@
-use gpui_kit::base::text::markdown_ast;
 use kg_domain::ThreadId;
+use kg_kit::base::text::markdown_ast;
 
 use super::*;
 
@@ -326,4 +326,13 @@ fn a_page_over_the_cap_stays_a_code_block() {
         OVER_LIMIT,
         "This prototype is over the 64 KB limit, so it stays as text."
     );
+}
+
+#[test]
+fn a_frame_that_cannot_open_shows_plain_words() {
+    let (view, note) = built(Err("the window is gone".into()));
+    assert!(view.is_none());
+    let note = note.expect("a note");
+    assert!(note.contains("could not open"), "{note}");
+    assert!(!note.contains("the window is gone"), "{note}");
 }

@@ -1,5 +1,5 @@
 use super::{Kagan, layout, picker, right, settings};
-use gpui_kit::{App, Context, Entity, Window};
+use gpui::{App, Context, Entity, Window};
 
 pub(crate) use super::archive_prompt::{SCREEN_LOST, archive_line};
 pub(crate) use super::keys::{chord_for, is_chord};
@@ -12,9 +12,13 @@ pub(crate) use super::tabs::{
     CloseTerminal, NewTerminal, NextTerminal, OpenLocalLink, PreviousTerminal,
 };
 #[cfg(target_os = "macos")]
+pub(crate) use super::web_panel::inject;
 pub(crate) use super::web_panel::{
-    deliver as post, forget, inject, mark_stale, queue_page, testing_page,
+    TestPage, deliver as post, forget, page_failed, page_held, page_load_failed, serve_page,
+    testing_page, testing_page_retried, testing_pages, testing_set_seen,
 };
+#[cfg(target_os = "macos")]
+pub(crate) use super::web_panel::{mark_stale, queue_page};
 pub(crate) use super::window::{open, window_options};
 
 impl Kagan {
@@ -42,19 +46,20 @@ impl Kagan {
         self.layout.left_open
     }
 
+    pub(crate) fn left_width_now(&self) -> f32 {
+        f32::from(self.layout.left_width)
+    }
+
+    pub(crate) fn thread_row_height(cx: &App) -> f32 {
+        super::layout::presets::thread_row_height(cx)
+    }
+
+    pub(crate) fn select_layout_preset_for_test(id: Option<&str>, cx: &mut App) {
+        super::layout::presets::select(id.map(str::to_owned), cx);
+    }
+
     pub(crate) fn settings_text(cx: &App, plugin: &kg_domain::PluginId, key: &str) -> String {
         settings::text_for_test(plugin, key, cx)
-    }
-
-    pub(crate) fn settings_view_mounted(&self, id: &kg_domain::PluginId) -> bool {
-        self.slots.settings_views.contains_key(id)
-    }
-
-    pub(crate) fn settings_view_generation(&self, id: &kg_domain::PluginId) -> Option<u64> {
-        self.slots
-            .settings_views
-            .get(id)
-            .map(|(generation, _)| *generation)
     }
 
     pub(crate) fn agent_integration(&self, cx: &App) -> bool {
@@ -71,9 +76,25 @@ impl Kagan {
         }
     }
 
-    pub(crate) fn resize_left(&self, width: gpui_kit::Pixels, window: &mut Window, cx: &mut App) {
+    pub(crate) fn resize_left(&self, width: gpui::Pixels, window: &mut Window, cx: &mut App) {
         self.columns
             .update(cx, |state, cx| state.resize_panel(0, width, window, cx));
+    }
+
+    pub(crate) fn set_saved_left_for_test(&mut self, saved: gpui::Pixels) {
+        self.layout.left_width = saved;
+    }
+
+    pub(crate) fn left_probe_for_test(&self, cx: &App) -> (Vec<f32>, f32) {
+        (
+            self.columns
+                .read(cx)
+                .sizes()
+                .iter()
+                .map(|size| f32::from(*size))
+                .collect(),
+            f32::from(self.layout.left_width),
+        )
     }
 
     pub(crate) fn picker_entity(&self) -> Entity<picker::Picker> {
@@ -147,6 +168,7 @@ impl Kagan {
 
     /// Makes `thread` the one driving the browser. No native page is built, so the tests can read the state.
     pub(crate) fn drive_browser_for_test(&mut self, thread: kg_domain::ThreadId, url: &str) {
+        self.browser_set_active_url_for_test(url);
         self.browser.agent = Some(super::browser::Agent {
             thread,
             url: url.to_owned(),
@@ -154,7 +176,22 @@ impl Kagan {
         });
     }
 
-    pub(crate) fn window_handle(&self) -> gpui_kit::AnyWindowHandle {
+    pub(crate) fn window_handle(&self) -> gpui::AnyWindowHandle {
         self.window
+    }
+
+    #[cfg(unix)]
+    pub(crate) fn open_review_for_test(
+        &mut self,
+        path: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.open_review(super::changes::FileRef::from(path), window, cx);
+    }
+
+    #[cfg(unix)]
+    pub(crate) fn link_loads_for_test(&self) -> usize {
+        self.tabs.link_loads
     }
 }

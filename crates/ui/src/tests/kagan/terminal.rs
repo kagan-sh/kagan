@@ -1,12 +1,11 @@
 use crate::kagan::screen_read;
 use std::time::Duration;
 
-use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::{
+use gpui::{
     Action, AnyWindowHandle, AppContext as _, ClipboardItem, ElementId, Entity, NoAction,
     TestAppContext, px,
 };
-use gpui_kit::{
+use gpui::{
     InputEvent as _, Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels,
     Point, point,
 };
@@ -15,6 +14,7 @@ use kg_domain::{
     Appearance, EnvironmentSpec, KeyPlatform, Keymap, Link, Op, OpResult, Project, Run, ThemeOp,
     ThreadId, ThreadOp,
 };
+use kg_kit::component::ActiveTheme as _;
 
 use crate::kagan::{
     ActualSize, AddProject, ArchiveThread, Bigger, FocusSidebar, Kagan, NewThread, OpenSettings,
@@ -26,12 +26,38 @@ use crate::theme::{Source, SpaceStep, ThemeState, space};
 
 use super::{
     bounds_of, click, committed_repo, contrast, grid_text, input, open, repo_thread, run_shell,
-    shows, value_of, wait_for_output, wait_for_screen,
+    set_preference, shows, value_of, wait_for_output, wait_for_screen,
 };
 #[cfg(unix)]
 use super::{notice_of, thread_record, wait_until};
 
-#[gpui_kit::test]
+fn picked_terminal(
+    cx: &mut TestAppContext,
+) -> (Entity<Kagan>, AnyWindowHandle, tempfile::TempDir, ThreadId) {
+    let (kagan, window, data) = open(cx);
+    let id = run_shell(cx);
+    click(cx, window, &format!("thread-{}", id.0));
+    cx.simulate_input(window, &split_command("pick", "ed"));
+    cx.simulate_keystrokes(window, "enter");
+    wait_for_screen(cx, &kagan, |cx| grid_text(cx, &kagan).contains("picked"));
+    (kagan, window, data, id)
+}
+
+fn copy_selected_word(cx: &mut TestAppContext, window: AnyWindowHandle, kagan: &Entity<Kagan>) {
+    let copy = if cfg!(target_os = "macos") {
+        "cmd-c"
+    } else {
+        "ctrl-shift-c"
+    };
+    cx.simulate_keystrokes(window, copy);
+    wait_for_screen(cx, kagan, |cx| {
+        cx.update(|cx| cx.read_from_clipboard())
+            .and_then(|item| item.text())
+            .is_some_and(|text| text == "picked")
+    });
+}
+
+#[gpui::test]
 fn the_header_names_the_folder_a_terminal_runs_in(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
     repo_thread(cx, window, data.path());
@@ -42,7 +68,7 @@ fn the_header_names_the_folder_a_terminal_runs_in(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_header_names_the_personal_folder(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let id = run_shell(cx);
@@ -90,7 +116,7 @@ fn worktree_thread(cx: &mut TestAppContext, project: &Project, branch: &str) -> 
     thread.id
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_worktree_names_its_branch_once(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
     let (_, project) = committed_repo(cx, data.path());
@@ -105,7 +131,7 @@ fn a_worktree_names_its_branch_once(cx: &mut TestAppContext) {
 
 // A long place never takes the title's room: the slot keeps its 240-point cap, so the same name
 // paints its whole width whether the branch is short or long.
-#[gpui_kit::test]
+#[gpui::test]
 fn a_long_place_never_clips_the_threads_title(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
     let (_, project) = committed_repo(cx, data.path());
@@ -133,7 +159,7 @@ fn a_long_place_never_clips_the_threads_title(cx: &mut TestAppContext) {
 }
 
 // The place words sit in the page header, on the page's muted ink, in every built-in theme.
-#[gpui_kit::test]
+#[gpui::test]
 fn the_place_words_read_on_every_built_in_theme(cx: &mut TestAppContext) {
     let (_kagan, _window, _data) = open(cx);
     let themes: Vec<String> = cx.update(|cx| {
@@ -170,7 +196,7 @@ fn the_place_words_read_on_every_built_in_theme(cx: &mut TestAppContext) {
     }
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_terminal_grid_is_inset_on_every_side(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let id = run_shell(cx);
@@ -194,7 +220,7 @@ fn the_terminal_grid_is_inset_on_every_side(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_place_words_sit_outside_the_terminal_grid(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
     repo_thread(cx, window, data.path());
@@ -204,7 +230,7 @@ fn the_place_words_sit_outside_the_terminal_grid(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_click_at_the_grids_top_right_reaches_the_terminal(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     let id = run_shell(cx);
@@ -237,7 +263,7 @@ fn a_click_at_the_grids_top_right_reaches_the_terminal(cx: &mut TestAppContext) 
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_program_that_ends_keeps_its_last_output_on_screen(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     let id = run_shell(cx);
@@ -301,7 +327,7 @@ fn the_window_rebinds_its_chords() {
     assert!(!is_chord(&NoAction));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_running_program_has_no_not_running_note(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let id = run_shell(cx);
@@ -309,7 +335,7 @@ fn a_running_program_has_no_not_running_note(cx: &mut TestAppContext) {
     assert!(!shows(cx, window, "ended"));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn choosing_a_thread_shows_its_terminal(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     let id = run_shell(cx);
@@ -325,7 +351,7 @@ fn choosing_a_thread_shows_its_terminal(cx: &mut TestAppContext) {
     wait_for_screen(cx, &kagan, |cx| grid_text(cx, &kagan).contains("shown-out"));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_key_reaches_the_program(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     let id = run_shell(cx);
@@ -341,7 +367,7 @@ fn a_key_reaches_the_program(cx: &mut TestAppContext) {
     wait_for_screen(cx, &kagan, |cx| grid_text(cx, &kagan).contains("keyed"));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn paste_sends_the_clipboard_to_the_program(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     let id = run_shell(cx);
@@ -354,7 +380,7 @@ fn paste_sends_the_clipboard_to_the_program(cx: &mut TestAppContext) {
     });
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn shift_page_up_scrolls_back_and_the_program_gets_no_keys(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     let id = run_shell(cx);
@@ -372,14 +398,9 @@ fn shift_page_up_scrolls_back_and_the_program_gets_no_keys(cx: &mut TestAppConte
     assert!(!grid_text(cx, &kagan).contains("5;2~"));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_copy_key_copies_the_selected_word(cx: &mut TestAppContext) {
-    let (kagan, window, _data) = open(cx);
-    let id = run_shell(cx);
-    click(cx, window, &format!("thread-{}", id.0));
-    cx.simulate_input(window, &split_command("pick", "ed"));
-    cx.simulate_keystrokes(window, "enter");
-    wait_for_screen(cx, &kagan, |cx| grid_text(cx, &kagan).contains("picked"));
+    let (kagan, window, _data, id) = picked_terminal(cx);
 
     let grid = cx
         .update(|cx| screen_read::terminal_grid(kagan.read(cx), cx))
@@ -408,28 +429,12 @@ fn the_copy_key_copies_the_selected_word(cx: &mut TestAppContext) {
     cx.update(|cx| Workspace::dispatch(Op::Thread(select), cx))
         .detach();
     cx.run_until_parked();
-
-    let copy = if cfg!(target_os = "macos") {
-        "cmd-c"
-    } else {
-        "ctrl-shift-c"
-    };
-    cx.simulate_keystrokes(window, copy);
-    wait_for_screen(cx, &kagan, |cx| {
-        cx.update(|cx| cx.read_from_clipboard())
-            .and_then(|item| item.text())
-            .is_some_and(|text| text == "picked")
-    });
+    copy_selected_word(cx, window, &kagan);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_double_click_selects_a_word_that_copies(cx: &mut TestAppContext) {
-    let (kagan, window, _data) = open(cx);
-    let id = run_shell(cx);
-    click(cx, window, &format!("thread-{}", id.0));
-    cx.simulate_input(window, &split_command("pick", "ed"));
-    cx.simulate_keystrokes(window, "enter");
-    wait_for_screen(cx, &kagan, |cx| grid_text(cx, &kagan).contains("picked"));
+    let (kagan, window, _data, _id) = picked_terminal(cx);
 
     let (row, _) = shown_row(cx, &kagan, "picked");
     let at = cell_point(cx, window, &kagan, row, 2);
@@ -437,22 +442,11 @@ fn a_double_click_selects_a_word_that_copies(cx: &mut TestAppContext) {
     release(cx, window, at, 1, Modifiers::default());
     press(cx, window, at, 2, Modifiers::default());
     release(cx, window, at, 2, Modifiers::default());
-
-    let copy = if cfg!(target_os = "macos") {
-        "cmd-c"
-    } else {
-        "ctrl-shift-c"
-    };
-    cx.simulate_keystrokes(window, copy);
-    wait_for_screen(cx, &kagan, |cx| {
-        cx.update(|cx| cx.read_from_clipboard())
-            .and_then(|item| item.text())
-            .is_some_and(|text| text == "picked")
-    });
+    copy_selected_word(cx, window, &kagan);
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 fn a_program_that_asks_for_mouse_gets_the_click_and_shift_selects_instead(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     let id = run_shell(cx);
@@ -485,16 +479,11 @@ fn a_program_that_asks_for_mouse_gets_the_click_and_shift_selects_instead(cx: &m
     wait_for_screen(cx, &kagan, |cx| selection(cx, &kagan).is_empty());
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_press_in_the_left_half_and_a_drag_into_the_right_half_selects_the_character(
     cx: &mut TestAppContext,
 ) {
-    let (kagan, window, _data) = open(cx);
-    let id = run_shell(cx);
-    click(cx, window, &format!("thread-{}", id.0));
-    cx.simulate_input(window, &split_command("pick", "ed"));
-    cx.simulate_keystrokes(window, "enter");
-    wait_for_screen(cx, &kagan, |cx| grid_text(cx, &kagan).contains("picked"));
+    let (kagan, window, _data, _id) = picked_terminal(cx);
 
     // The character at column 2 of "picked" is "c".
     let (row, _) = shown_row(cx, &kagan, "picked");
@@ -514,14 +503,9 @@ fn a_press_in_the_left_half_and_a_drag_into_the_right_half_selects_the_character
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_release_is_where_a_selection_ends(cx: &mut TestAppContext) {
-    let (kagan, window, _data) = open(cx);
-    let id = run_shell(cx);
-    click(cx, window, &format!("thread-{}", id.0));
-    cx.simulate_input(window, &split_command("pick", "ed"));
-    cx.simulate_keystrokes(window, "enter");
-    wait_for_screen(cx, &kagan, |cx| grid_text(cx, &kagan).contains("picked"));
+    let (kagan, window, _data, _id) = picked_terminal(cx);
 
     let (row, _) = shown_row(cx, &kagan, "picked");
     let start = cell_point_at(cx, window, &kagan, row, 0, 0.3);
@@ -541,7 +525,7 @@ fn the_release_is_where_a_selection_ends(cx: &mut TestAppContext) {
     wait_for_screen(cx, &kagan, |cx| selection(cx, &kagan).is_empty());
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_release_outside_the_terminal_ends_the_selection(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     let id = run_shell(cx);
@@ -639,7 +623,7 @@ pub(in crate::tests) fn cell_point_at(
 pub(in crate::tests) fn send(
     cx: &mut TestAppContext,
     window: AnyWindowHandle,
-    event: gpui_kit::PlatformInput,
+    event: gpui::PlatformInput,
 ) {
     cx.update_window(window, |_, window, cx| window.dispatch_event(event, cx))
         .unwrap();
@@ -738,15 +722,10 @@ pub(in crate::tests) fn split_command(left: &str, right: &str) -> String {
     }
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn copy_on_select_copies_a_drag_only_while_the_switch_is_on(cx: &mut TestAppContext) {
-    let (kagan, window, _data) = open(cx);
-    let id = run_shell(cx);
-    click(cx, window, &format!("thread-{}", id.0));
-    cx.simulate_input(window, &split_command("pick", "ed"));
-    cx.simulate_keystrokes(window, "enter");
-    wait_for_screen(cx, &kagan, |cx| grid_text(cx, &kagan).contains("picked"));
-    cx.update(|cx| cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string("before".into())));
+    let (kagan, window, _data, _id) = picked_terminal(cx);
+    cx.update(|cx| cx.write_to_clipboard(gpui::ClipboardItem::new_string("before".into())));
 
     let drag = |cx: &mut TestAppContext| {
         let (row, _) = shown_row(cx, &kagan, "picked");
@@ -775,14 +754,12 @@ fn copy_on_select_copies_a_drag_only_while_the_switch_is_on(cx: &mut TestAppCont
     cx.executor().advance_clock(Duration::from_secs(6));
     cx.run_until_parked();
 
-    let off = Op::Preference(kg_domain::PreferenceOp::Set {
-        key: kg_domain::prefs::TERMINAL_COPY_ON_SELECT.into(),
-        value: serde_json::json!(false),
-    });
-    let task = cx.update(|cx| kg_core::Workspace::dispatch(off, cx));
-    cx.foreground_executor().block_test(task).unwrap();
-    cx.run_until_parked();
-    cx.update(|cx| cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string("before".into())));
+    set_preference(
+        cx,
+        kg_domain::prefs::TERMINAL_COPY_ON_SELECT,
+        serde_json::json!(false),
+    );
+    cx.update(|cx| cx.write_to_clipboard(gpui::ClipboardItem::new_string("before".into())));
     drag(cx);
     wait_for_screen(cx, &kagan, |cx| selection(cx, &kagan).len() == 1);
     cx.run_until_parked();
@@ -808,21 +785,16 @@ fn copy_on_select_copies_a_drag_only_while_the_switch_is_on(cx: &mut TestAppCont
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 fn copy_on_select_skips_a_reported_release_and_copies_a_shift_drag(cx: &mut TestAppContext) {
-    let (kagan, window, _data) = open(cx);
-    let id = run_shell(cx);
-    click(cx, window, &format!("thread-{}", id.0));
-    cx.simulate_input(window, &split_command("pick", "ed"));
-    cx.simulate_keystrokes(window, "enter");
-    wait_for_screen(cx, &kagan, |cx| grid_text(cx, &kagan).contains("picked"));
+    let (kagan, window, _data, _id) = picked_terminal(cx);
     cx.simulate_input(window, "printf '\\033[?1000h\\033[?1006h'");
     cx.simulate_keystrokes(window, "enter");
     wait_for_output(cx, &kagan, |cx| {
         cx.update(|cx| screen_read::terminal_grid(kagan.read(cx), cx))
             .is_some_and(|grid| grid.mouse.is_some())
     });
-    cx.update(|cx| cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string("before".into())));
+    cx.update(|cx| cx.write_to_clipboard(gpui::ClipboardItem::new_string("before".into())));
 
     let drag = |cx: &mut TestAppContext, modifiers: Modifiers| {
         let (row, _) = shown_row(cx, &kagan, "picked");
@@ -857,15 +829,10 @@ fn copy_on_select_skips_a_reported_release_and_copies_a_shift_drag(cx: &mut Test
     wait_for_screen(cx, &kagan, |cx| clipboard(cx).as_deref() == Some("picke"));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_plain_click_with_copy_on_leaves_the_clipboard_alone(cx: &mut TestAppContext) {
-    let (kagan, window, _data) = open(cx);
-    let id = run_shell(cx);
-    click(cx, window, &format!("thread-{}", id.0));
-    cx.simulate_input(window, &split_command("pick", "ed"));
-    cx.simulate_keystrokes(window, "enter");
-    wait_for_screen(cx, &kagan, |cx| grid_text(cx, &kagan).contains("picked"));
-    cx.update(|cx| cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string("before".into())));
+    let (kagan, window, _data, _id) = picked_terminal(cx);
+    cx.update(|cx| cx.write_to_clipboard(gpui::ClipboardItem::new_string("before".into())));
 
     let (row, _) = shown_row(cx, &kagan, "picked");
     let at = cell_point(cx, window, &kagan, row, 2);
@@ -878,15 +845,10 @@ fn a_plain_click_with_copy_on_leaves_the_clipboard_alone(cx: &mut TestAppContext
     assert_eq!(clipboard.as_deref(), Some("before"), "a plain click copied");
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_double_click_with_copy_on_copies_the_word(cx: &mut TestAppContext) {
-    let (kagan, window, _data) = open(cx);
-    let id = run_shell(cx);
-    click(cx, window, &format!("thread-{}", id.0));
-    cx.simulate_input(window, &split_command("pick", "ed"));
-    cx.simulate_keystrokes(window, "enter");
-    wait_for_screen(cx, &kagan, |cx| grid_text(cx, &kagan).contains("picked"));
-    cx.update(|cx| cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string("before".into())));
+    let (kagan, window, _data, _id) = picked_terminal(cx);
+    cx.update(|cx| cx.write_to_clipboard(gpui::ClipboardItem::new_string("before".into())));
     let (row, _) = shown_row(cx, &kagan, "picked");
     let at = cell_point(cx, window, &kagan, row, 2);
     press(cx, window, at, 1, Modifiers::default());
@@ -901,22 +863,15 @@ fn a_double_click_with_copy_on_copies_the_word(cx: &mut TestAppContext) {
 }
 
 // Cmd+C is the person asking, so it copies and says so even while copy on select is off.
-#[gpui_kit::test]
+#[gpui::test]
 fn the_keyboard_copy_says_so_with_copy_on_select_off(cx: &mut TestAppContext) {
-    let (kagan, window, _data) = open(cx);
-    let id = run_shell(cx);
-    click(cx, window, &format!("thread-{}", id.0));
-    cx.simulate_input(window, &split_command("pick", "ed"));
-    cx.simulate_keystrokes(window, "enter");
-    wait_for_screen(cx, &kagan, |cx| grid_text(cx, &kagan).contains("picked"));
+    let (kagan, window, _data, _id) = picked_terminal(cx);
 
-    let off = Op::Preference(kg_domain::PreferenceOp::Set {
-        key: kg_domain::prefs::TERMINAL_COPY_ON_SELECT.into(),
-        value: serde_json::json!(false),
-    });
-    let task = cx.update(|cx| kg_core::Workspace::dispatch(off, cx));
-    cx.foreground_executor().block_test(task).unwrap();
-    cx.run_until_parked();
+    set_preference(
+        cx,
+        kg_domain::prefs::TERMINAL_COPY_ON_SELECT,
+        serde_json::json!(false),
+    );
 
     let (row, _) = shown_row(cx, &kagan, "picked");
     let start = cell_point_at(cx, window, &kagan, row, 0, 0.3);
@@ -925,7 +880,7 @@ fn the_keyboard_copy_says_so_with_copy_on_select_off(cx: &mut TestAppContext) {
     drag_to(cx, window, end);
     release(cx, window, end, 1, Modifiers::default());
     wait_for_screen(cx, &kagan, |cx| !selection(cx, &kagan).is_empty());
-    cx.update(|cx| cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string("before".into())));
+    cx.update(|cx| cx.write_to_clipboard(gpui::ClipboardItem::new_string("before".into())));
 
     cx.dispatch_action(window, crate::terminal::CopySelection);
 
@@ -947,12 +902,12 @@ fn the_keyboard_copy_says_so_with_copy_on_select_off(cx: &mut TestAppContext) {
 // a word typed across the edge is missed.
 #[test]
 fn a_row_the_terminal_wrapped_reads_as_one_line() {
-    use kg_core::{Cell, Color, Grid, Weight};
+    use kg_core::{Cell, Color, Grid, Weight, ZeroWidth};
     let row = |text: &str| {
         text.chars()
             .map(|c| Cell {
                 c,
-                zerowidth: Vec::new(),
+                zerowidth: ZeroWidth::default(),
                 fg: Color::Foreground,
                 bg: Color::Background,
                 weight: Weight::Normal,
@@ -974,7 +929,7 @@ fn a_row_the_terminal_wrapped_reads_as_one_line() {
 // is still there (K14). An archived thread is shown the way a restart shows the one that was on
 // screen when the window closed.
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 fn typing_into_an_archived_thread_says_to_restore_it(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     let id = run_shell(cx);

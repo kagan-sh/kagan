@@ -1,8 +1,7 @@
 #![cfg(unix)]
-#![allow(
-    clippy::unwrap_used,
-    clippy::expect_used,
-    reason = "a test stops at the first broken step"
+#![cfg_attr(
+    unix,
+    expect(clippy::unwrap_used, reason = "a test stops at the first broken step")
 )]
 
 use std::io::{BufRead as _, BufReader, Write as _};

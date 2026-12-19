@@ -1,9 +1,7 @@
 use std::sync::OnceLock;
 
-use gpui_kit::component::{ActiveTheme as _, h_flex};
-use gpui_kit::{
-    AnyElement, App, Context, IntoElement as _, ParentElement as _, Styled as _, div, px,
-};
+use gpui::{AnyElement, App, Context, IntoElement as _, ParentElement as _, Styled as _, div, px};
+use kg_kit::component::{ActiveTheme as _, h_flex};
 use kg_plugins::PluginHost;
 use serde::Deserialize;
 
@@ -87,7 +85,7 @@ pub(in crate::kagan) fn plugin_mark(cx: &App) -> AnyElement {
         .w(size)
         .h(size)
         .text_color(cx.theme().muted_foreground)
-        .child(gpui_kit::component::Icon::new(gpui_kit::assets::IconName::Puzzle).size(size))
+        .child(kg_kit::component::Icon::new(kg_kit::icons::IconName::Puzzle).size(size))
         .into_any_element()
 }
 
@@ -140,6 +138,14 @@ mod tests {
                 "{}: {}",
                 plugin.id,
                 plugin.kagan
+            );
+            assert_eq!(
+                kg_plugins::kagan_at_least(kg_plugins::WEB_UI_SINCE, &plugin.kagan),
+                Some(true),
+                "{} needs kagan {} or later, newer than {}",
+                plugin.id,
+                plugin.kagan,
+                kg_plugins::WEB_UI_SINCE
             );
         }
     }

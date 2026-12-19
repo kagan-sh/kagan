@@ -3,8 +3,7 @@ use super::dock;
 use super::{Kagan, MIN_HEIGHT, TITLE, attention, layout, notify, web_panel};
 use crate::kagan::dispatch;
 
-use gpui_kit::component::TitleBar;
-use gpui_kit::{
+use gpui::{
     Action, AnyWindowHandle, App, AppContext as _, Context, Entity, Global, Task, WeakEntity,
     Window, WindowBounds, WindowOptions, px, size,
 };
@@ -15,7 +14,7 @@ type Pending = Box<dyn FnOnce(&mut Kagan, &mut Window, &mut Context<Kagan>)>;
 
 enum MainWindow {
     Opening {
-        waiters: Vec<async_channel::Sender<gpui_kit::Result<()>>>,
+        waiters: Vec<async_channel::Sender<gpui::Result<()>>>,
         pending: Vec<Pending>,
     },
     Open {
@@ -26,8 +25,8 @@ enum MainWindow {
 impl Global for MainWindow {}
 
 #[cfg(test)]
-pub(crate) fn open(cx: &mut App) -> Task<gpui_kit::Result<Entity<Kagan>>> {
-    let opening = gpui_kit::open_window(window_options(cx), cx, |window, cx| {
+pub(crate) fn open(cx: &mut App) -> Task<gpui::Result<Entity<Kagan>>> {
+    let opening = crate::open_root_window(window_options(cx), cx, |window, cx| {
         cx.new(|cx| Kagan::new(window, cx))
     });
     cx.spawn(async move |cx| {
@@ -43,36 +42,13 @@ pub(crate) fn open(cx: &mut App) -> Task<gpui_kit::Result<Entity<Kagan>>> {
     })
 }
 
-pub(crate) fn show(cx: &mut App) -> Task<gpui_kit::Result<()>> {
+pub(crate) fn show(cx: &mut App) -> Task<gpui::Result<()>> {
     show_then(cx, None)
 }
 
-#[expect(
-    clippy::too_many_lines,
-    reason = "the single-flight show with its driver, waiter broadcast and teardown"
-)]
-fn show_then(cx: &mut App, act: Option<Pending>) -> Task<gpui_kit::Result<()>> {
-    if let Some((handle, kagan)) = match cx.try_global::<MainWindow>() {
-        Some(MainWindow::Open { handle, kagan }) => Some((*handle, kagan.clone())),
-        Some(MainWindow::Opening { .. }) | None => None,
-    } {
-        crate::presentation::activate(cx);
-        let alive = cx
-            .update_window(handle, |_, window, cx| {
-                crate::presentation::activate_window(window, cx);
-            })
-            .is_ok();
-        if alive {
-            if let Some(act) = act {
-                _ = cx.update_window(handle, |_, window, cx| {
-                    if let Some(kagan) = kagan.upgrade() {
-                        kagan.update(cx, |kagan, cx| act(kagan, window, cx));
-                    }
-                });
-            }
-            return Task::ready(Ok(()));
-        }
-        cx.remove_global::<MainWindow>();
+fn show_then(cx: &mut App, mut act: Option<Pending>) -> Task<gpui::Result<()>> {
+    if let Some(task) = show_open(cx, &mut act) {
+        return task;
     }
     if cx
         .try_global::<MainWindow>()
@@ -90,10 +66,7 @@ fn show_then(cx: &mut App, act: Option<Pending>) -> Task<gpui_kit::Result<()>> {
         }
         return cx.spawn(async move |_| receiver.recv().await.unwrap_or(Ok(())));
     }
-    let mut pending = Vec::new();
-    if let Some(act) = act {
-        pending.push(act);
-    }
+    let pending = act.into_iter().collect();
     cx.set_global(MainWindow::Opening {
         waiters: Vec::new(),
         pending,
@@ -105,76 +78,112 @@ fn show_then(cx: &mut App, act: Option<Pending>) -> Task<gpui_kit::Result<()>> {
         };
         waiters.push(starter);
     }
-    let opening = gpui_kit::open_window(window_options(cx), cx, |window, cx| {
+    let opening = crate::open_root_window(window_options(cx), cx, |window, cx| {
         cx.new(|cx| Kagan::new(window, cx))
     });
     cx.spawn(async move |cx| {
-        let settled: gpui_kit::Result<()> = match opening.await {
-            Ok((handle, kagan)) => {
-                let entity = kagan.clone();
-                let (waiters, pending) = cx.update(|cx| {
-                    let opened = if cx.has_global::<MainWindow>() {
-                        match cx.remove_global::<MainWindow>() {
-                            MainWindow::Opening { waiters, pending } => Some((waiters, pending)),
-                            MainWindow::Open { .. } => None,
-                        }
-                    } else {
-                        None
-                    };
-                    let (waiters, pending) = opened.unwrap_or_default();
-                    cx.set_global(MainWindow::Open {
-                        handle,
-                        kagan: kagan.downgrade(),
-                    });
-                    (waiters, pending)
-                });
-                cx.update(crate::presentation::activate);
-                let painted = cx.update_window(handle, |_, window, cx| {
-                    crate::presentation::activate_window(window, cx);
-                    entity.update(cx, |kagan, cx| {
-                        for act in pending {
-                            act(kagan, window, cx);
-                        }
-                    });
-                });
-                match painted {
-                    Ok(()) => {
-                        for sender in waiters {
-                            let _ = sender.try_send(Ok(()));
-                        }
-                        Ok(())
-                    }
-                    Err(error) => {
-                        let message = format!("{error:#}");
-                        for sender in waiters {
-                            let _ = sender.try_send(Err(gpui_shell::anyhow::anyhow!("{message}")));
-                        }
-                        Err(gpui_shell::anyhow::anyhow!("{message}"))
-                    }
-                }
-            }
-            Err(error) => {
-                let message = format!("{error:#}");
-                let waiters = cx.update(|cx| {
-                    if cx.has_global::<MainWindow>() {
-                        match cx.remove_global::<MainWindow>() {
-                            MainWindow::Opening { waiters, .. } => waiters,
-                            MainWindow::Open { .. } => Vec::new(),
-                        }
-                    } else {
-                        Vec::new()
-                    }
-                });
-                for sender in waiters {
-                    let _ = sender.try_send(Err(gpui_shell::anyhow::anyhow!("{message}")));
-                }
-                Err(gpui_shell::anyhow::anyhow!("{message}"))
-            }
-        };
-        let _ = settled;
+        let _ = settle_opening(opening, cx).await;
     })
     .detach();
     cx.spawn(async move |_| receiver.recv().await.unwrap_or(Ok(())))
+}
+
+fn show_open(cx: &mut App, act: &mut Option<Pending>) -> Option<Task<gpui::Result<()>>> {
+    let (handle, kagan) = match cx.try_global::<MainWindow>() {
+        Some(MainWindow::Open { handle, kagan }) => (*handle, kagan.clone()),
+        Some(MainWindow::Opening { .. }) | None => return None,
+    };
+    crate::presentation::activate(cx);
+    let alive = cx
+        .update_window(handle, |_, window, cx| {
+            crate::presentation::activate_window(window, cx);
+        })
+        .is_ok();
+    if !alive {
+        cx.remove_global::<MainWindow>();
+        return None;
+    }
+    if let Some(act) = act.take() {
+        _ = cx.update_window(handle, |_, window, cx| {
+            if let Some(kagan) = kagan.upgrade() {
+                kagan.update(cx, |kagan, cx| act(kagan, window, cx));
+            }
+        });
+    }
+    Some(Task::ready(Ok(())))
+}
+
+type OpenedWindow = (AnyWindowHandle, Entity<Kagan>);
+
+fn take_shown(cx: &mut App) -> Vec<async_channel::Sender<gpui::Result<()>>> {
+    if !cx.has_global::<MainWindow>() {
+        return Vec::new();
+    }
+    match cx.remove_global::<MainWindow>() {
+        MainWindow::Opening { waiters, .. } => waiters,
+        MainWindow::Open { .. } => Vec::new(),
+    }
+}
+
+fn fail_waiters(waiters: Vec<async_channel::Sender<gpui::Result<()>>>, message: &str) {
+    for sender in waiters {
+        let _ = sender.try_send(Err(std::io::Error::other(message.to_owned()).into()));
+    }
+}
+
+async fn settle_opening(
+    opening: Task<gpui::Result<OpenedWindow>>,
+    cx: &mut gpui::AsyncApp,
+) -> gpui::Result<()> {
+    match opening.await {
+        Ok((handle, kagan)) => {
+            let entity = kagan.clone();
+            let (waiters, pending) = cx.update(|cx| {
+                let opened = if cx.has_global::<MainWindow>() {
+                    match cx.remove_global::<MainWindow>() {
+                        MainWindow::Opening { waiters, pending } => Some((waiters, pending)),
+                        MainWindow::Open { .. } => None,
+                    }
+                } else {
+                    None
+                };
+                let (waiters, pending) = opened.unwrap_or_default();
+                cx.set_global(MainWindow::Open {
+                    handle,
+                    kagan: kagan.downgrade(),
+                });
+                (waiters, pending)
+            });
+            cx.update(crate::presentation::activate);
+            let painted = cx.update_window(handle, |_, window, cx| {
+                crate::presentation::activate_window(window, cx);
+                entity.update(cx, |kagan, cx| {
+                    for act in pending {
+                        act(kagan, window, cx);
+                    }
+                });
+            });
+            match painted {
+                Ok(()) => {
+                    for sender in waiters {
+                        let _ = sender.try_send(Ok(()));
+                    }
+                    Ok(())
+                }
+                Err(error) => {
+                    let message = format!("{error:#}");
+                    fail_waiters(waiters, &message);
+                    Err(std::io::Error::other(message).into())
+                }
+            }
+        }
+        Err(error) => {
+            let message = format!("{error:#}");
+            let waiters = cx.update(take_shown);
+            fail_waiters(waiters, &message);
+            Err(std::io::Error::other(message).into())
+        }
+    }
 }
 
 pub(crate) fn watch_waiting(cx: &mut App) {
@@ -217,22 +226,19 @@ pub(crate) fn kagan_windows(cx: &App) -> Vec<AnyWindowHandle> {
     handles
 }
 
-pub(crate) fn show_settings(cx: &mut App) -> Task<gpui_kit::Result<()>> {
+pub(crate) fn show_settings(cx: &mut App) -> Task<gpui::Result<()>> {
     show_then(cx, Some(Box::new(Kagan::open_settings)))
 }
 
-pub(crate) fn show_skills(cx: &mut App) -> Task<gpui_kit::Result<()>> {
+pub(crate) fn show_skills(cx: &mut App) -> Task<gpui::Result<()>> {
     show_then(cx, Some(Box::new(Kagan::show_skills)))
 }
 
-pub(crate) fn show_design(cx: &mut App) -> Task<gpui_kit::Result<()>> {
+pub(crate) fn show_design(cx: &mut App) -> Task<gpui::Result<()>> {
     show_then(cx, Some(Box::new(Kagan::open_design)))
 }
 
-pub(crate) fn show_automations(
-    project: Option<ProjectId>,
-    cx: &mut App,
-) -> Task<gpui_kit::Result<()>> {
+pub(crate) fn show_automations(project: Option<ProjectId>, cx: &mut App) -> Task<gpui::Result<()>> {
     show_then(
         cx,
         Some(Box::new(move |kagan, window, cx| {
@@ -241,10 +247,7 @@ pub(crate) fn show_automations(
     )
 }
 
-pub(crate) fn show_project_settings(
-    project: ProjectId,
-    cx: &mut App,
-) -> Task<gpui_kit::Result<()>> {
+pub(crate) fn show_project_settings(project: ProjectId, cx: &mut App) -> Task<gpui::Result<()>> {
     show_then(
         cx,
         Some(Box::new(move |kagan, window, cx| {
@@ -253,7 +256,7 @@ pub(crate) fn show_project_settings(
     )
 }
 
-pub(crate) fn show_plugin_settings(cx: &mut App) -> Task<gpui_kit::Result<()>> {
+pub(crate) fn show_plugin_settings(cx: &mut App) -> Task<gpui::Result<()>> {
     show_then(cx, Some(Box::new(Kagan::manage_plugins)))
 }
 
@@ -276,11 +279,11 @@ pub(crate) fn show_preview(thread: Option<ThreadId>, path: String, cx: &mut App)
     });
 }
 
-pub(crate) fn start_plugin(cx: &mut App) -> Task<gpui_kit::Result<()>> {
+pub(crate) fn start_plugin(cx: &mut App) -> Task<gpui::Result<()>> {
     show_then(cx, Some(Box::new(Kagan::add_plugin)))
 }
 
-pub(crate) fn start_skill(cx: &mut App) -> Task<gpui_kit::Result<()>> {
+pub(crate) fn start_skill(cx: &mut App) -> Task<gpui::Result<()>> {
     show_then(cx, Some(Box::new(Kagan::ask_for_skill)))
 }
 
@@ -318,7 +321,7 @@ pub(crate) fn release_window(this: &mut Kagan, cx: &mut App) {
 pub(crate) fn window_options(cx: &mut App) -> WindowOptions {
     crate::prepare_window(
         WindowOptions {
-            window_bounds: Some(WindowBounds::Windowed(gpui_kit::Bounds::centered(
+            window_bounds: Some(WindowBounds::Windowed(gpui::Bounds::centered(
                 None,
                 size(
                     px(crate::design::geometry::review::WINDOW_DEFAULT_WIDTH),
@@ -326,19 +329,20 @@ pub(crate) fn window_options(cx: &mut App) -> WindowOptions {
                 ),
                 cx,
             ))),
-            titlebar: Some(gpui_kit::TitlebarOptions {
+            titlebar: Some(gpui::TitlebarOptions {
                 title: Some(TITLE.into()),
-                traffic_light_position: Some(gpui_kit::point(
+                appears_transparent: true,
+                traffic_light_position: Some(gpui::point(
                     px(crate::design::geometry::shell::TRAFFIC_LIGHT_X),
                     px(crate::design::geometry::shell::TRAFFIC_LIGHT_Y),
                 )),
-                ..TitleBar::title_bar_options()
             }),
             window_min_size: Some(size(
                 px(layout::CENTER_MIN + layout::LEFT_RANGE.0),
                 px(MIN_HEIGHT),
             )),
-            ..TitleBar::window_options()
+            app_owns_titlebar_drag: true,
+            ..Default::default()
         },
         cx,
     )
@@ -348,8 +352,8 @@ pub(crate) fn window_options(cx: &mut App) -> WindowOptions {
 mod tests {
     use super::window_options;
 
-    #[gpui_kit::test]
-    fn traffic_lights_center_in_top_chrome_strip(cx: &mut gpui_kit::TestAppContext) {
+    #[gpui::test]
+    fn traffic_lights_center_in_top_chrome_strip(cx: &mut gpui::TestAppContext) {
         let options = cx.update(window_options);
         let pos = options
             .titlebar

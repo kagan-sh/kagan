@@ -2,10 +2,10 @@ use super::chord;
 use crate::kagan::screen_read;
 
 #[cfg(unix)]
-use gpui_kit::Modifiers;
-use gpui_kit::{AppContext as _, ClipboardItem, KeyBinding, TestAppContext};
+use gpui::Modifiers;
+use gpui::{AppContext as _, ClipboardItem, TestAppContext};
 #[cfg(unix)]
-use gpui_kit::{Entity, px, size};
+use gpui::{Entity, px, size};
 use kg_core::Workspace;
 use kg_domain::{KeyPlatform, Keymap, KeymapOp, Op, ProjectId};
 #[cfg(unix)]
@@ -88,20 +88,11 @@ fn a_plugin_key_reads_secondary_and_primary_as_a_shortcut_does() {
     );
 }
 
-// The kit's development inspector binds its key with no context off macOS, and GPUI ranks a
-// context-free binding deeper than the window's stated one. Off macOS that key is Ctrl+Shift+I,
-// which opens saved prompts from the window: the list must still open from inside a panel too.
-#[gpui_kit::test]
+// The saved prompts chord opens its empty list from inside a chat panel too.
+#[gpui::test]
 fn the_saved_prompts_key_opens_the_list_inside_a_panel(cx: &mut TestAppContext) {
     let saved = chord("OpenSavedPrompts");
-    let (kagan, window, _data) = super::chat::show_chat_then(cx, |cx| {
-        let inspector = cx
-            .build_action("inspector::ToggleInspector", None)
-            .expect("the kit registers its development inspector");
-        let bound = KeyBinding::load(&saved, inspector, None, false, None, cx)
-            .expect("the saved prompts chord");
-        cx.bind_keys([bound]);
-    });
+    let (kagan, window, _data) = super::chat::show_chat_then(cx, |_| {});
     click(cx, window, "chat-prompt");
     wait_until(cx, |cx| focused_of(cx, window, "chat-prompt") == Some(true));
 
@@ -125,7 +116,7 @@ fn the_saved_prompts_key_opens_the_list_inside_a_panel(cx: &mut TestAppContext) 
     let _ = kagan;
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_waiting_chord_shows_its_first_key_in_the_strip(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let set = cx.update(|cx| {
@@ -156,7 +147,7 @@ fn a_waiting_chord_shows_its_first_key_in_the_strip(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_saved_shortcut_replaces_the_default(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     let set = cx.update(|cx| {
@@ -187,7 +178,7 @@ fn a_saved_shortcut_replaces_the_default(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_shortcut_works_after_stop(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     let id = run_shell(cx);
@@ -203,7 +194,7 @@ fn a_shortcut_works_after_stop(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_shortcut_works_after_the_thread_is_archived(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     let id = run_shell(cx);
@@ -220,7 +211,7 @@ fn a_shortcut_works_after_the_thread_is_archived(cx: &mut TestAppContext) {
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 fn ctrl_keys_reach_the_program_and_are_not_window_shortcuts(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     let id = run_program(cx, "cat");
@@ -239,7 +230,7 @@ fn ctrl_keys_reach_the_program_and_are_not_window_shortcuts(cx: &mut TestAppCont
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 fn a_window_chord_fires_while_the_terminal_has_the_keys(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     let first = run_shell(cx);
@@ -268,7 +259,7 @@ fn a_window_chord_fires_while_the_terminal_has_the_keys(cx: &mut TestAppContext)
     wait_until(cx, |cx| shows(cx, window, "ended"));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn tab_stays_with_the_program(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     let id = run_shell(cx);
@@ -290,7 +281,7 @@ fn tab_stays_with_the_program(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_paste_key_sends_the_clipboard(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     let id = run_shell(cx);
@@ -309,7 +300,7 @@ fn the_paste_key_sends_the_clipboard(cx: &mut TestAppContext) {
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 fn the_start_again_shortcut_runs_a_stopped_program_again(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
     let flag = data.path().join("start-again").display().to_string();
@@ -324,7 +315,7 @@ fn the_start_again_shortcut_runs_a_stopped_program_again(cx: &mut TestAppContext
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 fn the_start_again_button_runs_a_stopped_program_again(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
     let flag = data.path().join("start-again-button").display().to_string();
@@ -339,7 +330,7 @@ fn the_start_again_button_runs_a_stopped_program_again(cx: &mut TestAppContext) 
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 fn a_started_again_program_takes_the_size_the_open_window_fitted(cx: &mut TestAppContext) {
     let (kagan, window, data) = open(cx);
     let flag = data.path().join("start-again-size").display().to_string();
@@ -398,7 +389,7 @@ pub(in crate::tests) fn notice_of(
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 fn typing_into_an_ended_program_says_it_was_not_sent(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     let id = finished_program(cx, "/bin/sh -c \"printf done; exit 0\"");
@@ -410,7 +401,7 @@ fn typing_into_an_ended_program_says_it_was_not_sent(cx: &mut TestAppContext) {
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 fn pasting_into_an_ended_program_says_it_was_not_sent(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     let id = finished_program(cx, "/bin/sh -c \"printf done; exit 0\"");
@@ -423,7 +414,7 @@ fn pasting_into_an_ended_program_says_it_was_not_sent(cx: &mut TestAppContext) {
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 fn paging_back_through_an_ended_program_redraws_it(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     let id = finished_program(
@@ -437,7 +428,22 @@ fn paging_back_through_an_ended_program_redraws_it(cx: &mut TestAppContext) {
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+fn double_click_word(
+    cx: &mut TestAppContext,
+    kagan: &Entity<Kagan>,
+    window: gpui::AnyWindowHandle,
+) {
+    wait_for_screen(cx, kagan, |cx| grid_text(cx, kagan).contains("picked"));
+    let (row, _) = shown_row(cx, kagan, "picked");
+    let at = cell_point(cx, window, kagan, row, 2);
+    press(cx, window, at, 1, Modifiers::default());
+    release(cx, window, at, 1, Modifiers::default());
+    press(cx, window, at, 2, Modifiers::default());
+    release(cx, window, at, 2, Modifiers::default());
+}
+
+#[cfg(unix)]
+#[gpui::test]
 fn selecting_text_after_a_program_that_asked_for_the_mouse_exits(cx: &mut TestAppContext) {
     use std::os::unix::fs::PermissionsExt as _;
     let (kagan, window, _data) = open(cx);
@@ -450,29 +456,17 @@ fn selecting_text_after_a_program_that_asked_for_the_mouse_exits(cx: &mut TestAp
     std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
     let id = finished_program(cx, script.to_str().unwrap());
     click(cx, window, &format!("thread-{}", id.0));
-    wait_for_screen(cx, &kagan, |cx| grid_text(cx, &kagan).contains("picked"));
-    let (row, _) = shown_row(cx, &kagan, "picked");
-    let at = cell_point(cx, window, &kagan, row, 2);
-    press(cx, window, at, 1, Modifiers::default());
-    release(cx, window, at, 1, Modifiers::default());
-    press(cx, window, at, 2, Modifiers::default());
-    release(cx, window, at, 2, Modifiers::default());
+    double_click_word(cx, &kagan, window);
     wait_until(cx, |cx| !selection(cx, &kagan).is_empty());
     let _ = std::fs::remove_file(&script);
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 fn selecting_text_in_an_ended_program_redraws_its_selection(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     let id = finished_program(cx, "/bin/sh -c \"printf picked; exit 0\"");
     click(cx, window, &format!("thread-{}", id.0));
-    wait_for_screen(cx, &kagan, |cx| grid_text(cx, &kagan).contains("picked"));
-    let (row, _) = shown_row(cx, &kagan, "picked");
-    let at = cell_point(cx, window, &kagan, row, 2);
-    press(cx, window, at, 1, Modifiers::default());
-    release(cx, window, at, 1, Modifiers::default());
-    press(cx, window, at, 2, Modifiers::default());
-    release(cx, window, at, 2, Modifiers::default());
+    double_click_word(cx, &kagan, window);
     wait_until(cx, |cx| !selection(cx, &kagan).is_empty());
 }

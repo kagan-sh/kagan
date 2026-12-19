@@ -1,14 +1,14 @@
 use std::collections::{HashSet, VecDeque};
 
-use agent_client_protocol::Responder;
-use agent_client_protocol::v1::schema::{
+use kg_domain::ToolKind;
+
+use super::client::AcpEvent;
+use super::map;
+use super::proto::Responder;
+use super::wire::{
     PermissionOption, PermissionOptionId, PermissionOptionKind, RequestPermissionOutcome,
     RequestPermissionRequest, RequestPermissionResponse, SelectedPermissionOutcome,
 };
-use kg_domain::ToolKind;
-
-use super::AcpEvent;
-use super::map;
 
 const KAGAN_MCP_PREFIX: &str = "mcp__kagan__";
 
@@ -20,7 +20,7 @@ pub(super) struct Asking {
 
 struct Held {
     answer: async_channel::Receiver<crate::workspace::Reply>,
-    responder: Responder<RequestPermissionResponse>,
+    responder: Responder,
     grant_key: Option<(Option<ToolKind>, String)>,
     allow_always_ids: Vec<String>,
 }
@@ -62,7 +62,7 @@ impl Asking {
     pub(super) async fn ask(
         &mut self,
         request: RequestPermissionRequest,
-        responder: Responder<RequestPermissionResponse>,
+        responder: Responder,
         events: &async_channel::Sender<AcpEvent>,
     ) {
         let options = map::options(&request.options);
@@ -70,10 +70,7 @@ impl Asking {
             let _ = responder.respond(cancelled());
             return;
         }
-        let tool = map::tool_delta(
-            request.tool_call.tool_call_id.to_string(),
-            &request.tool_call.fields,
-        );
+        let tool = map::tool_delta(request.tool_call.id.clone(), &request.tool_call.fields);
         let grant_key = grant_key(&tool);
         if let Some(allow_id) = self.auto_allow_option(&tool, grant_key.as_ref(), &request.options)
         {
@@ -159,11 +156,9 @@ fn cancelled() -> RequestPermissionResponse {
 
 #[cfg(test)]
 mod tests {
-    use agent_client_protocol::v1::schema::{
-        PermissionOption, PermissionOptionId, PermissionOptionKind,
-    };
     use kg_domain::{ToolCall, ToolKind};
 
+    use super::super::wire::{PermissionOption, PermissionOptionId, PermissionOptionKind};
     use super::{Asking, grant_key};
 
     fn options() -> Vec<PermissionOption> {

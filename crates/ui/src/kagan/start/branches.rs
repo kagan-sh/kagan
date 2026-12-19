@@ -1,5 +1,5 @@
 use super::{FolderUse, follow_prompt};
-use gpui_kit::{App, AppContext as _, Context, Window};
+use gpui::{AppContext as _, Context, Window};
 use kg_core::Workspace;
 use kg_domain::{
     EnvironmentOp, EnvironmentSpec, EnvironmentStatus, Op, OpResult, ProjectBranch, ProjectId,
@@ -41,7 +41,7 @@ impl Kagan {
             _ = this.update(cx, |this, cx| {
                 if matches!(this.screen.shown(), Shown::Start(shown) if *shown == project) {
                     this.start.branches = branches;
-                    this.start.busy = FolderUse::of(this.compute_busy(cx));
+                    this.refresh_busy(cx);
                     if this.start.setup_epoch == epoch
                         && matches!(this.start.pick, BranchPick::Current)
                     {
@@ -164,28 +164,53 @@ impl Kagan {
             .flatten()
     }
 
-    pub(in crate::kagan) fn compute_busy(&self, cx: &App) -> bool {
+    pub(in crate::kagan) fn refresh_busy(&mut self, cx: &mut Context<Self>) {
+        self.start.busy_epoch = self.start.busy_epoch.wrapping_add(1);
+        let epoch = self.start.busy_epoch;
         let Shown::Start(project) = self.screen.shown() else {
-            return false;
+            self.start.busy = FolderUse::Free;
+            return;
         };
-        let Some(path) = project_path(project, cx) else {
-            return false;
+        let project = project.clone();
+        let Some(path) = project_path(&project, cx) else {
+            self.start.busy = FolderUse::Free;
+            return;
         };
-        let folder = dunce::canonicalize(&path).unwrap_or(path);
-        let workspace = Workspace::global(cx).read(cx);
-        workspace.thread_records(cx).iter().any(|thread| {
-            thread.project_id == *project
-                && thread.archived_at.is_none()
-                && thread.environment_id.as_ref().is_some_and(|id| {
-                    workspace.environment(id).is_some_and(|environment| {
-                        let record = environment.read(cx).record();
-                        record.status != EnvironmentStatus::Destroyed
-                            && dunce::canonicalize(&record.path)
-                                .unwrap_or_else(|_| record.path.clone())
-                                == folder
+        let paths: Vec<_> = {
+            let workspace = Workspace::global(cx).read(cx);
+            workspace
+                .thread_records(cx)
+                .into_iter()
+                .filter(|thread| thread.project_id == project && thread.archived_at.is_none())
+                .filter_map(|thread| thread.environment_id)
+                .filter_map(|id| {
+                    let environment = workspace.environment(&id)?;
+                    let record = environment.read(cx).record();
+                    (record.status != EnvironmentStatus::Destroyed).then(|| record.path.clone())
+                })
+                .collect()
+        };
+        cx.spawn(async move |this, cx| {
+            let busy = cx
+                .background_spawn(async move {
+                    let folder = dunce::canonicalize(&path).unwrap_or(path);
+                    paths.iter().any(|environment| {
+                        dunce::canonicalize(environment).unwrap_or_else(|_| environment.clone())
+                            == folder
                     })
                 })
+                .await;
+            _ = this.update(cx, |this, cx| {
+                if this.start.busy_epoch == epoch {
+                    let next = FolderUse::of(busy);
+                    if this.start.busy != next {
+                        this.start.busy = next;
+                        cx.notify();
+                    }
+                }
+            });
         })
+        .detach();
     }
 
     fn base_rev(&self) -> Option<String> {

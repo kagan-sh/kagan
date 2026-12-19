@@ -3,21 +3,21 @@ use std::cell::RefCell;
 #[cfg(unix)]
 use std::rc::Rc;
 
+use crate::design::Kbd;
 #[cfg(unix)]
 use crate::kagan::commands::found as commands_found;
-use crate::kagan::commands::search as commands_search;
 use crate::kagan::commands::state as commands_state;
 use crate::kagan::{Kagan, screen_read};
-use gpui_kit::component::input::InputEvent;
-use gpui_kit::component::kbd::Kbd;
-use gpui_kit::{AnyWindowHandle, AppContext as _, ElementId, Entity, TestAppContext, px, size};
+use gpui::{AnyWindowHandle, AppContext as _, ElementId, Entity, TestAppContext, px, size};
 use kg_core::Workspace;
 #[cfg(unix)]
 use kg_domain::UiOp;
 use kg_domain::{KeyPlatform, KeymapOp, Op, OpResult, WindowOp};
 #[cfg(unix)]
-use kg_domain::{Link, Plugin, PluginId, Thread, ThreadId, ThreadOp, ThreadStatus, Timestamp};
+use kg_domain::{PluginId, ThreadId, ThreadOp, ThreadStatus};
 
+#[cfg(unix)]
+use crate::tests::kagan::terminal_focused;
 use crate::tests::kagan::{
     chord, click, focused_name, install_navigator, label, open, open_with_plugins_then, press_key,
     shows, value_of, wait_until,
@@ -27,6 +27,8 @@ use crate::tests::kagan::{
     grid_text, plugin_log, press, release, role_of, run_shell, shown, thread_record,
 };
 use crate::tests::plugin::panels::disabled_of;
+#[cfg(unix)]
+use crate::tests::plugin::{insert_plugin, plugin};
 
 #[cfg(unix)]
 fn install_header(data: &std::path::Path) {
@@ -86,7 +88,7 @@ fn install_header_plugin(
         "id": id,
         "name": name,
         "version": "1.0.0",
-        "kagan": ">=0.1.0",
+        "kagan": ">=0.27.0",
         "entry": "main.js",
         "instructions": "Header command buttons on the thread title.",
         "powers": {},
@@ -95,12 +97,9 @@ fn install_header_plugin(
     std::fs::write(root.join("kagan.json"), manifest.to_string()).unwrap();
     std::fs::write(
         root.join("main.js"),
-        r#"import { View } from "gpui-kit";
-import { fail, next, reply } from "kagan/jobs";
+        r#"import { fail, next, reply } from "kagan/jobs";
 import { log } from "kagan/host";
-export default class Plugin extends View {
-  init(_props, cx) {
-    cx.spawn(async () => {
+    (async () => {
       for (;;) {
         const job = await next();
         if (job.kind === "command") {
@@ -110,26 +109,19 @@ export default class Plugin extends View {
           fail(job.id, "Unknown job");
         }
       }
-    });
-  }
-  render() { return ""; }
-}
+    })();
+
 "#,
     )
     .unwrap();
-    let store = kg_store::Store::open(data.join("kagan.sqlite3")).unwrap();
-    store
-        .insert_plugin(&Plugin {
-            id: PluginId(id.into()),
-            source: root.display().to_string(),
-            root: dunce::canonicalize(&root).unwrap(),
-            commit: None,
-            enabled: true,
-            approved: serde_json::json!({ "powers": {}, "downloads": {}, "folders": {} }),
-            skills: Vec::new(),
-            error: None,
-        })
-        .unwrap();
+    insert_plugin(
+        data,
+        &plugin(
+            id,
+            dunce::canonicalize(&root).unwrap(),
+            serde_json::json!({ "powers": {}, "downloads": {}, "folders": {} }),
+        ),
+    );
 }
 
 #[cfg(unix)]
@@ -137,29 +129,11 @@ fn seed_chat(data: &std::path::Path, id: &str, status: ThreadStatus) -> ThreadId
     let store = kg_store::Store::open(data.join("kagan.sqlite3")).unwrap();
     let id = ThreadId(id.into());
     store
-        .put_thread(&Thread {
-            id: id.clone(),
-            project_id: kg_domain::ProjectId("prj_kagan".into()),
-            environment_id: None,
-            title: "Header chat".into(),
-            title_locked: false,
-            provider: "opencode".into(),
-            link: Link::Acp,
+        .put_thread(&crate::tests::kagan::acp_thread(
+            id.clone(),
+            "Header chat",
             status,
-            visibility: kg_domain::Visibility::Visible,
-            parent_thread_id: None,
-            quiet: false,
-            notify: kg_domain::ThreadNotify::Default,
-            lifecycle_owner_thread_id: None,
-            section_id: None,
-            pinned: false,
-            last_read_at: None,
-            latest_attention_at: Timestamp(0),
-            mark: kg_domain::ThreadMark::None,
-            archived_at: None,
-            created_at: Timestamp(0),
-            updated_at: Timestamp(0),
-        })
+        ))
         .unwrap();
     id
 }
@@ -218,18 +192,7 @@ fn dispatch(cx: &mut TestAppContext, op: Op) -> OpResult {
 }
 
 fn query(cx: &mut TestAppContext, window: AnyWindowHandle, kagan: &Entity<Kagan>, text: &str) {
-    let state = cx
-        .update(|cx| commands_search(kagan.read(cx)))
-        .expect("the command list is open");
-    cx.update_window(window, |_, window, cx| {
-        // A test types into the layer's field the way the person does: the value and the change.
-        state.update(cx, |state, cx| {
-            state.set_value(text, window, cx);
-            cx.emit(InputEvent::Change);
-        });
-    })
-    .unwrap();
-    cx.run_until_parked();
+    crate::tests::kagan::type_command_search(cx, window, kagan, text);
 }
 
 fn hint_of(cx: &mut TestAppContext, window: AnyWindowHandle, name: &str) -> Option<String> {
@@ -246,18 +209,6 @@ fn keys(chord: &str) -> String {
         .map(|key| Kbd::format(&kg_core::parse_chord(key, KeyPlatform::host()).unwrap()))
         .collect::<Vec<_>>()
         .join(" ")
-}
-
-#[cfg(unix)]
-fn terminal_focused(
-    cx: &mut TestAppContext,
-    window: AnyWindowHandle,
-    kagan: &Entity<Kagan>,
-) -> bool {
-    cx.update_window(window, |_, window, cx| {
-        screen_read::terminal_focused(kagan.read(cx), window, cx)
-    })
-    .unwrap()
 }
 
 #[cfg(unix)]
@@ -284,7 +235,7 @@ fn type_line(cx: &mut TestAppContext, id: &ThreadId, text: &str) {
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_command_list_filters_runs_a_command_and_closes(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     cx.simulate_keystrokes(window, &chord("OpenCommandList"));
@@ -304,7 +255,7 @@ fn the_command_list_filters_runs_a_command_and_closes(cx: &mut TestAppContext) {
 
 // The layer draws its own search field, so the field that takes the typing is the one that shows
 // the focus ring and the snapshot reports.
-#[gpui_kit::test]
+#[gpui::test]
 fn the_layer_shows_and_reports_the_focus_its_search_field_has(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     cx.simulate_keystrokes(window, &chord("OpenCommandList"));
@@ -331,7 +282,7 @@ fn the_layer_shows_and_reports_the_focus_its_search_field_has(cx: &mut TestAppCo
     assert!(shows(cx, window, "shortcut-sheet"), "Enter ran the row");
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn every_list_layer_is_one_card_over_the_window_scrim(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let viewport = cx
@@ -385,10 +336,10 @@ fn every_list_layer_is_one_card_over_the_window_scrim(cx: &mut TestAppContext) {
     }
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_overlay_keeps_its_width_and_centre_in_the_narrowest_window(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
-    cx.simulate_window_resize(window, gpui_kit::size(px(528.), px(720.)));
+    cx.simulate_window_resize(window, gpui::size(px(528.), px(720.)));
     cx.run_until_parked();
     dispatch(cx, Op::Window(WindowOp::SearchThreads));
     cx.run_until_parked();
@@ -418,7 +369,7 @@ fn the_overlay_keeps_its_width_and_centre_in_the_narrowest_window(cx: &mut TestA
 }
 
 // The scrim takes the click: it closes the layer and the control under it never runs.
-#[gpui_kit::test]
+#[gpui::test]
 fn a_click_on_the_scrim_closes_the_layer_and_leaves_the_control_beneath(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     assert_eq!(
@@ -438,7 +389,7 @@ fn a_click_on_the_scrim_closes_the_layer_and_leaves_the_control_beneath(cx: &mut
 }
 
 // A list that runs past its cap fades the row it cuts at the footer's top edge.
-#[gpui_kit::test]
+#[gpui::test]
 fn the_list_footer_fades_the_row_it_cuts(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     dispatch(cx, Op::Window(WindowOp::CommandList));
@@ -464,7 +415,7 @@ fn the_list_footer_fades_the_row_it_cuts(cx: &mut TestAppContext) {
 }
 
 // A toast is a window transient: it draws over the layer and takes its own clicks.
-#[gpui_kit::test]
+#[gpui::test]
 fn a_toast_stays_above_the_layer_and_takes_its_click(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     press_key(cx, window, &chord("NextThreadNeedingYou"));
@@ -485,7 +436,7 @@ fn a_toast_stays_above_the_layer_and_takes_its_click(cx: &mut TestAppContext) {
     assert!(shows(cx, window, "command-list"), "the layer stayed open");
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_command_list_opens_the_new_plugin_ask(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     cx.simulate_keystrokes(window, &chord("OpenCommandList"));
@@ -498,7 +449,7 @@ fn the_command_list_opens_the_new_plugin_ask(cx: &mut TestAppContext) {
     wait_until(cx, |cx| shows(cx, window, "plugin-ask"));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_op_opens_the_command_list_and_escape_closes_it(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     dispatch(cx, Op::Window(WindowOp::CommandList));
@@ -509,7 +460,7 @@ fn the_op_opens_the_command_list_and_escape_closes_it(cx: &mut TestAppContext) {
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 fn the_command_list_copies_the_shown_threads_id(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     let id = run_shell(cx);
@@ -533,7 +484,7 @@ fn the_command_list_copies_the_shown_threads_id(cx: &mut TestAppContext) {
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 fn escape_closes_the_list_with_text_typed_and_gives_the_terminal_back(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     let id = run_shell(cx);
@@ -549,7 +500,7 @@ fn escape_closes_the_list_with_text_typed_and_gives_the_terminal_back(cx: &mut T
     assert!(terminal_focused(cx, window, &kagan));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_command_that_needs_a_thread_is_greyed_with_the_reason(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     dispatch(cx, Op::Window(WindowOp::CommandList));
@@ -565,7 +516,7 @@ fn a_command_that_needs_a_thread_is_greyed_with_the_reason(cx: &mut TestAppConte
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 fn a_chat_only_command_is_greyed_in_a_terminal_thread(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     let id = run_shell(cx);
@@ -583,7 +534,7 @@ fn a_chat_only_command_is_greyed_in_a_terminal_thread(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_saved_prompt_command_says_how_to_reach_it(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     dispatch(cx, Op::Window(WindowOp::CommandList));
@@ -607,7 +558,7 @@ fn a_saved_prompt_command_says_how_to_reach_it(cx: &mut TestAppContext) {
     }
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_command_shows_its_saved_key(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     dispatch(
@@ -627,7 +578,7 @@ fn a_command_shows_its_saved_key(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_window_actions_without_a_row_stay_in_the_command_list(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     dispatch(cx, Op::Window(WindowOp::CommandList));
@@ -640,7 +591,7 @@ fn the_window_actions_without_a_row_stay_in_the_command_list(cx: &mut TestAppCon
 
 // The docs need a door inside the window, because the menu bar that holds the other one is macOS
 // only; the keyboard reaches it by name and Enter from the command list.
-#[gpui_kit::test]
+#[gpui::test]
 fn the_command_list_opens_the_docs(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     cx.simulate_keystrokes(window, &chord("OpenCommandList"));
@@ -651,7 +602,7 @@ fn the_command_list_opens_the_docs(cx: &mut TestAppContext) {
     assert_eq!(cx.opened_url().as_deref(), Some(crate::about::DOCS));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_command_with_no_default_key_is_listed_and_takes_one(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     dispatch(cx, Op::Window(WindowOp::CommandList));
@@ -682,7 +633,7 @@ fn a_command_with_no_default_key_is_listed_and_takes_one(cx: &mut TestAppContext
     assert_eq!(saved.as_deref(), Some("f3"));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn rename_thread_shows_its_f2_key(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     dispatch(cx, Op::Window(WindowOp::CommandList));
@@ -694,7 +645,7 @@ fn rename_thread_shows_its_f2_key(cx: &mut TestAppContext) {
 }
 
 // The layer's rows take the same 28 and 44 points as a sidebar row, not the kit's taller default.
-#[gpui_kit::test]
+#[gpui::test]
 fn the_layer_rows_keep_the_28_and_44_point_rhythm(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let top = |cx: &mut TestAppContext, name: &str| {
@@ -720,7 +671,7 @@ fn the_layer_rows_keep_the_28_and_44_point_rhythm(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_command_list_lists_itself_and_prints_its_key(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     dispatch(cx, Op::Window(WindowOp::CommandList));
@@ -737,7 +688,7 @@ fn the_command_list_lists_itself_and_prints_its_key(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_shortcut_sheet_lists_every_key_and_closes(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     cx.simulate_keystrokes(window, &chord("ShortcutSheet"));
@@ -772,7 +723,7 @@ fn the_shortcut_sheet_lists_every_key_and_closes(cx: &mut TestAppContext) {
 }
 
 // C28: a long list is reachable a page at a time, and PageUp pages back.
-#[gpui_kit::test]
+#[gpui::test]
 fn a_page_key_moves_the_shortcut_sheet_a_page_and_scrolls_it(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     cx.simulate_keystrokes(window, &chord("ShortcutSheet"));
@@ -817,7 +768,7 @@ fn a_page_key_moves_the_shortcut_sheet_a_page_and_scrolls_it(cx: &mut TestAppCon
 // C28: a page counts the rows it crosses, so the greyed rows still count one each and a page of
 // the rows the card shows stops on the first row it does not show.
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 fn a_page_key_counts_the_greyed_rows_it_crosses(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     let id = run_shell(cx);
@@ -846,7 +797,7 @@ fn a_page_key_counts_the_greyed_rows_it_crosses(cx: &mut TestAppContext) {
 // Escape closes the sheet from outside its card too: F6 moves the keyboard to another section
 // while the sheet stays drawn, and the close key must not depend on the card holding the keyboard.
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 fn escape_closes_the_shortcut_sheet_after_the_keyboard_leaves_it(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let id = run_shell(cx);
@@ -864,7 +815,7 @@ fn escape_closes_the_shortcut_sheet_after_the_keyboard_leaves_it(cx: &mut TestAp
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_welcome_screen_prints_the_command_list_and_sheet_keys(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let hints = format!(
@@ -887,7 +838,7 @@ fn the_welcome_screen_prints_the_command_list_and_sheet_keys(cx: &mut TestAppCon
     assert!(hints.contains("F3"), "{hints}");
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_shortcut_in_another_context_still_shows_its_key(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     dispatch(cx, Op::Window(WindowOp::CommandList));
@@ -905,7 +856,7 @@ fn a_shortcut_in_another_context_still_shows_its_key(cx: &mut TestAppContext) {
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 fn a_plugin_command_shows_under_its_plugin_with_its_key(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open_with_plugins_then(cx, install_navigator);
     let id = run_shell(cx);
@@ -924,7 +875,7 @@ fn a_plugin_command_shows_under_its_plugin_with_its_key(cx: &mut TestAppContext)
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 fn a_greyed_plugin_command_still_shows_its_key(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open_with_plugins_then(cx, install_navigator);
     dispatch(cx, Op::Window(WindowOp::CommandList));
@@ -941,7 +892,7 @@ fn a_greyed_plugin_command_still_shows_its_key(cx: &mut TestAppContext) {
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 fn thread_search_finds_a_title_and_terminal_text_without_escape_codes(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     let titled = run_shell(cx);
@@ -974,7 +925,7 @@ fn thread_search_finds_a_title_and_terminal_text_without_escape_codes(cx: &mut T
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 fn thread_search_with_no_query_lists_the_threads(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     let id = run_shell(cx);
@@ -990,7 +941,7 @@ fn thread_search_with_no_query_lists_the_threads(cx: &mut TestAppContext) {
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 fn an_archived_thread_is_found_under_its_own_heading(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     let live = run_shell(cx);
@@ -1014,7 +965,7 @@ fn an_archived_thread_is_found_under_its_own_heading(cx: &mut TestAppContext) {
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 fn enter_opens_the_thread_at_the_matched_line(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     let id = run_shell(cx);
@@ -1040,7 +991,7 @@ fn enter_opens_the_thread_at_the_matched_line(cx: &mut TestAppContext) {
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 fn a_new_query_never_shows_the_old_results(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     let first = run_shell(cx);
@@ -1071,7 +1022,7 @@ fn a_new_query_never_shows_the_old_results(cx: &mut TestAppContext) {
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 fn choosing_a_plugin_command_runs_it_with_the_shown_thread(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open_with_plugins_then(cx, install_navigator);
     let _other = run_shell(cx);
@@ -1087,7 +1038,7 @@ fn choosing_a_plugin_command_runs_it_with_the_shown_thread(cx: &mut TestAppConte
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 fn a_plugin_key_another_command_took_shows_no_key(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open_with_plugins_then(cx, install_navigator);
     dispatch(cx, Op::Window(WindowOp::CommandList));
@@ -1099,7 +1050,7 @@ fn a_plugin_key_another_command_took_shows_no_key(cx: &mut TestAppContext) {
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 fn a_command_that_keeps_focus_gives_the_terminal_back_after_enter(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     let id = run_shell(cx);
@@ -1113,22 +1064,22 @@ fn a_command_that_keeps_focus_gives_the_terminal_back_after_enter(cx: &mut TestA
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 fn a_click_outside_closes_the_list_and_gives_the_terminal_back(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     let id = run_shell(cx);
     click(cx, window, &format!("thread-{}", id.0));
     dispatch(cx, Op::Window(WindowOp::CommandList));
     assert!(shows(cx, window, "command-list"));
-    let at = gpui_kit::point(gpui_kit::px(700.), gpui_kit::px(650.));
-    press(cx, window, at, 1, gpui_kit::Modifiers::none());
-    release(cx, window, at, 1, gpui_kit::Modifiers::none());
+    let at = gpui::point(gpui::px(700.), gpui::px(650.));
+    press(cx, window, at, 1, gpui::Modifiers::none());
+    release(cx, window, at, 1, gpui::Modifiers::none());
     cx.run_until_parked();
     assert!(!shows(cx, window, "command-list"));
     assert!(terminal_focused(cx, window, &kagan));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_failed_search_says_why_instead_of_no_match(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     dispatch(cx, Op::Window(WindowOp::SearchThreads));
@@ -1144,7 +1095,7 @@ fn a_failed_search_says_why_instead_of_no_match(cx: &mut TestAppContext) {
     assert!(label(cx, window, "command-threads-empty").contains("longer than"));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn typing_a_plugin_name_shows_its_commands(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open_with_plugins_then(cx, install_navigator);
     dispatch(cx, Op::Window(WindowOp::CommandList));
@@ -1154,8 +1105,8 @@ fn typing_a_plugin_name_shows_its_commands(cx: &mut TestAppContext) {
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
-fn a_running_chat_title_has_no_stop_and_no_plugin_buttons(cx: &mut TestAppContext) {
+#[gpui::test]
+fn a_running_chat_title_has_no_stop_and_pins_plugin_header_commands(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open_with_plugins_then(cx, install_header);
     let id = seed_chat(data.path(), "thr_header_title", ThreadStatus::Active);
     let pinned = dispatch(
@@ -1172,18 +1123,19 @@ fn a_running_chat_title_has_no_stop_and_no_plugin_buttons(cx: &mut TestAppContex
     assert!(shows(cx, window, "thread-actions-trigger"));
     assert!(!shows(cx, window, "stop"), "the chat title bar has a Stop");
     assert!(
-        !shows(cx, window, "header/dev.kagan.header/handoff")
-            && !shows(cx, window, "header/dev.acme.menu/both"),
-        "a plugin header command drew a title-bar button"
+        shows(cx, window, "header/dev.kagan.header/handoff")
+            && shows(cx, window, "header/dev.kagan.header/ship"),
+        "the two plugin header commands pin to the title bar"
     );
     assert!(
-        !shows(cx, window, "thread-menu/dev.kagan.header/handoff"),
+        !shows(cx, window, "thread-menu/dev.kagan.header/handoff")
+            && !shows(cx, window, "thread-menu/dev.acme.menu/both"),
         "a plugin header command is only drawn in the open menu"
     );
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 fn a_header_command_is_a_top_row_in_the_thread_menu(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins_then(cx, install_header);
     let id = run_shell(cx);
@@ -1200,7 +1152,7 @@ fn a_header_command_is_a_top_row_in_the_thread_menu(cx: &mut TestAppContext) {
     );
     assert_eq!(
         role_of(cx, window, "thread-menu/dev.kagan.header/handoff"),
-        Some(gpui_kit::Role::MenuItem)
+        Some(gpui::Role::MenuItem)
     );
     let handoff_top = bounds_of(cx, window, &handoff).expect("handoff row").1;
     let pin_top = bounds_of(cx, window, &ElementId::Name("thread-pin".into()))
@@ -1217,7 +1169,7 @@ fn a_header_command_is_a_top_row_in_the_thread_menu(cx: &mut TestAppContext) {
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 fn a_header_menu_row_hints_its_command_s_shortcut(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins_then(cx, install_header);
     let id = run_shell(cx);
@@ -1241,7 +1193,7 @@ fn a_header_menu_row_hints_its_command_s_shortcut(cx: &mut TestAppContext) {
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 fn hyphen_joined_header_ids_stay_distinct(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins_then(cx, |data| {
         install_header_plugin(
@@ -1298,7 +1250,7 @@ fn menu_id(plugin: &str, command: &str) -> ElementId {
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 fn a_plugin_menu_command_runs_from_the_thread_actions_menu(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open_with_plugins_then(cx, |data| {
         install_header_plugin(
@@ -1366,7 +1318,7 @@ fn a_plugin_menu_command_runs_from_the_thread_actions_menu(cx: &mut TestAppConte
     assert!(focused, "focus did not return to the terminal");
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_panels_toggle_stays_on_the_right_without_a_thread_title(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     cx.simulate_window_resize(window, size(px(1100.), px(720.)));
@@ -1385,7 +1337,7 @@ fn the_panels_toggle_stays_on_the_right_without_a_thread_title(cx: &mut TestAppC
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 fn the_command_list_lists_the_fork_commands_with_their_keys(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     let id = run_shell(cx);

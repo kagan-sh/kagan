@@ -2,10 +2,10 @@ mod diagnostics;
 mod guide;
 pub(crate) mod ui;
 
-use gpui_kit::{AsyncApp, WeakEntity};
+use gpui::{AsyncApp, WeakEntity};
 use kg_domain::{
-    AutomationOp, EnvironmentOp, KeymapOp, NotifyOp, Op, OpError, OpResult, PluginKeymap,
-    PreferenceOp, ProgramOp, ProjectOp, SettingsOp, Sidebar, SurfaceOp, TerminalOp, ThemeOp,
+    AutomationOp, EnvironmentOp, KeymapOp, MessageOrigin, NotifyOp, Op, OpError, OpResult,
+    PluginKeymap, PreferenceOp, ProgramOp, ProjectOp, SettingsOp, Sidebar, TerminalOp, ThemeOp,
     ThreadOp, order_sidebar_projects,
 };
 
@@ -33,6 +33,7 @@ pub(crate) async fn execute(
     this: &WeakEntity<Workspace>,
     op: Op,
     requester: Option<Requester>,
+    origin: Option<MessageOrigin>,
     cx: &mut AsyncApp,
 ) -> Result<OpResult> {
     let database = crate::workspace::database(this, cx)?;
@@ -87,7 +88,7 @@ pub(crate) async fn execute(
         Op::Instructions(op) => crate::instructions::run(this, op, cx).await,
         Op::Ui(op) => crate::dispatch::ui::drive(this, crate::UiJob::Op(op), cx).await,
         Op::Browser(op) => crate::dispatch::ui::drive(this, crate::UiJob::Browser(op), cx).await,
-        Op::Surface(op) => surface(this, op, cx).await,
+        Op::Surface(op) => crate::dispatch::ui::drive(this, crate::UiJob::Surface(op), cx).await,
         Op::Diff(op) => {
             let cache = this
                 .update(cx, |workspace, _| workspace.diffs.clone())
@@ -98,7 +99,7 @@ pub(crate) async fn execute(
         Op::Diagnostics(op) => crate::dispatch::diagnostics::export(this, op, cx).await,
         Op::Update(op) => crate::update::run(&database, op, cx).await,
         Op::Usage(op) => crate::usage::run(this, &database, op, cx).await,
-        Op::Thread(op) => dispatch_thread(this, database, op, requester, cx).await,
+        Op::Thread(op) => dispatch_thread(this, database, op, requester, origin, cx).await,
         Op::Automation(op) => crate::automation::run(this, database, op, requester, cx).await,
         Op::Section(op) => section(this, database, op, cx).await,
         Op::SavedPrompt(op) => crate::saved_prompt::run(this, database, op, requester, cx).await,
@@ -107,25 +108,6 @@ pub(crate) async fn execute(
         }
         Op::Plugin(op) => forward(this, PluginRequest::Plugin(op, requester), cx).await,
     }
-}
-
-// A preview draws and drives a plugin's page; no other window does, so every page verb is
-// refused here before it reaches the window.
-async fn surface(
-    this: &WeakEntity<Workspace>,
-    op: SurfaceOp,
-    cx: &mut AsyncApp,
-) -> Result<OpResult> {
-    if op.act().is_some()
-        && !this
-            .update(cx, |workspace, _| workspace.is_preview())
-            .map_err(closed)?
-    {
-        return Err(OpError::Invalid(
-            "drive a web panel in `kg plugin preview`".into(),
-        ));
-    }
-    crate::dispatch::ui::drive(this, crate::UiJob::Surface(op), cx).await
 }
 
 async fn program_op(
@@ -324,7 +306,7 @@ fn saved_program_change(op: &ProgramOp) -> bool {
 /// `Workspace::handle` awaits it before the loop reads the next envelope. An op that asks
 /// (`ProjectOp::Remove`, `ThreadOp::Delete`, `AutomationOp::Delete`, `ProgramOp::Remove`, `SavedPromptOp::Delete`, and the plugin ops that approve powers or a
 /// removal) is detached, and a detached handler submits its request only after the person
-/// answers. `UiOp::Snapshot` is serialized because a window job never submits a request.
+/// answers. UI ops are detached so a pending page action does not hold a person's answer.
 pub(crate) fn serialized(op: &Op) -> bool {
     match op {
         Op::Env(_)
@@ -354,6 +336,7 @@ pub(crate) fn serialized(op: &Op) -> bool {
         | Op::Preview(_)
         | Op::Diagnostics(_)
         | Op::Browser(_)
+        | Op::Ui(_)
         | Op::Update(_)
         | Op::Usage(_)
         | Op::SavedPrompt(
@@ -386,8 +369,7 @@ pub(crate) fn serialized(op: &Op) -> bool {
             kg_domain::SavedPromptOp::Add { .. }
             | kg_domain::SavedPromptOp::Edit { .. }
             | kg_domain::SavedPromptOp::Star { .. },
-        )
-        | Op::Ui(_) => true,
+        ) => true,
         Op::Program(op) => saved_program_change(op),
         Op::Automation(op) => {
             !matches!(op, AutomationOp::List { .. } | AutomationOp::Delete { .. })
@@ -424,6 +406,8 @@ pub(crate) async fn forward(
         (None, PluginRequest::Keymap(PluginKeymap::Conflict { .. })) => {
             Ok(OpResult::Text(String::new()))
         }
+        (None, PluginRequest::SafeMode(_)) => Ok(OpResult::Done),
+        (None, PluginRequest::SafeModeActive) => Ok(OpResult::Setting(serde_json::Value::Null)),
         (None, PluginRequest::Plugin(..) | PluginRequest::Keymap(_)) => {
             Err(OpError::Invalid("plugin host is not available".into()))
         }

@@ -1,15 +1,15 @@
-use gpui_kit::assets::IconName;
-use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
-use gpui_kit::component::tooltip::Tooltip;
-use gpui_kit::component::{Icon, Sizable as _, h_flex, v_flex};
-use gpui_kit::prelude::FluentBuilder as _;
-use gpui_kit::{
+use gpui::prelude::FluentBuilder as _;
+use gpui::{
     AnyElement, App, Context, ElementId, FontWeight, InteractiveElement as _, IntoElement,
     ParentElement as _, Role, SharedString, StatefulInteractiveElement as _, Styled as _, Window,
     div, px, svg,
 };
 use kg_domain::{Automation, Thread, agent_mark, program_label};
+use kg_kit::component::ActiveTheme as _;
+use kg_kit::component::menu::{PopupMenu, PopupMenuItem};
+use kg_kit::component::tooltip::Tooltip;
+use kg_kit::component::{Icon, Sizable as _, h_flex, v_flex};
+use kg_kit::icons::IconName;
 
 use super::Page;
 use super::sentence;
@@ -31,7 +31,7 @@ pub(super) fn body(page: &Page, window: &Window, cx: &mut Context<Page>) -> Vec<
         .collect()
 }
 
-fn empty(focus: &gpui_kit::FocusHandle, cx: &mut Context<Page>) -> AnyElement {
+fn empty(focus: &gpui::FocusHandle, cx: &mut Context<Page>) -> AnyElement {
     Empty::new(
         "automations-empty",
         "No automations yet.",
@@ -204,7 +204,7 @@ fn seal(program: &str, id: &kg_domain::AutomationId, cx: &App) -> AnyElement {
 pub(super) fn switch(
     automation: &Automation,
     ring: Ring,
-    focus: &gpui_kit::FocusHandle,
+    focus: &gpui::FocusHandle,
     cx: &mut Context<Page>,
 ) -> AnyElement {
     let paused = automation.paused;
@@ -238,16 +238,16 @@ pub(super) fn switch(
                     cx.stop_propagation();
                     this.toggle(&clicked, window, cx);
                 }))
-                .on_key_down(cx.listener(
-                    move |this, event: &gpui_kit::KeyDownEvent, window, cx| {
+                .on_key_down(
+                    cx.listener(move |this, event: &gpui::KeyDownEvent, window, cx| {
                         if event.keystroke.key != "space" && event.keystroke.key != "enter" {
                             return;
                         }
                         window.prevent_default();
                         cx.stop_propagation();
                         this.toggle(&keyed, window, cx);
-                    },
-                ))
+                    }),
+                )
                 .child(popover::switch(
                     if paused {
                         popover::Switch::Off
@@ -276,7 +276,7 @@ pub(super) fn menu(
     automation: &Automation,
     pick: Pick,
     ring: Ring,
-    focus: Option<&gpui_kit::FocusHandle>,
+    focus: Option<&gpui::FocusHandle>,
     cx: &mut Context<Page>,
 ) -> AnyElement {
     let id = automation.id.clone();

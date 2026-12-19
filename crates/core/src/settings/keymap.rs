@@ -2,7 +2,7 @@ use std::collections::BTreeSet;
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
 
-use gpui_kit::{AppContext as _, AsyncApp, WeakEntity};
+use gpui::{AppContext as _, AsyncApp, WeakEntity};
 use kg_domain::{
     KEYMAP_VERSION, KeyContext, KeyPlatform, KeymapAction, KeymapOp, OpError, OpResult,
     PluginKeymap, SHORTCUTS, Shortcut, expand_secondary,
@@ -356,12 +356,7 @@ pub(crate) fn read_keymap_file(path: &Path) -> Result<Option<kg_domain::Keymap>>
 fn write_keymap(path: &Path, keymap: &kg_domain::Keymap) -> Result<()> {
     let mut text = serde_json::to_string_pretty(keymap)?;
     text.push('\n');
-    let temp = path.with_extension("json.tmp");
-    let written = std::fs::write(&temp, text).and_then(|()| std::fs::rename(&temp, path));
-    if written.is_err() {
-        _ = std::fs::remove_file(&temp);
-    }
-    Ok(written?)
+    Ok(crate::host::disk::write_atomic(path, &text)?)
 }
 
 fn sequence(key: &str, context: KeyContext) -> Result<String> {

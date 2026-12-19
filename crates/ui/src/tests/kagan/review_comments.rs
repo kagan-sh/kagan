@@ -4,11 +4,9 @@ use super::chord;
 use crate::kagan::review_read;
 #[cfg(unix)]
 use crate::kagan::screen_read;
-#[cfg(unix)]
-use std::time::Duration;
 
-use gpui_kit::point;
-use gpui_kit::{AppContext as _, ElementId, TestAppContext, px, size};
+use gpui::point;
+use gpui::{AppContext as _, ElementId, TestAppContext, px, size};
 use kg_core::Workspace;
 #[cfg(unix)]
 use kg_domain::ThreadStatus;
@@ -18,19 +16,19 @@ use crate::kagan::changes::POLL;
 
 #[cfg(unix)]
 use super::notice_of;
-use gpui_kit::component::ActiveTheme as _;
+use kg_kit::component::ActiveTheme as _;
 
 use super::{
-    add_project, approvals_waiting, border_at_row, click, focused_of, git, hover_to, label, open,
-    present, quad_at_row, repo_thread, run_shell, selected_of, shell, shows, two_changes, value_of,
-    wait_until,
+    add_project, approvals_waiting, border_at_row, bounds_found as bounds, click, focused_of, git,
+    hover_to, label, open, present, quad_at_row, repo_thread, run_shell, selected_of, shell, shows,
+    two_changes, value_of, wait_until,
 };
 #[cfg(unix)]
-use super::{committed_repo, show_panels};
+use super::{committed_repo, refresh_thread, show_panels};
 #[cfg(unix)]
 use super::{grid_text, line, run_program, thread_status};
 
-#[gpui_kit::test]
+#[gpui::test]
 fn remove_project_focuses_cancel_in_the_narrow_questions_panel(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
     let folder = data.path().join("project-to-forget");
@@ -69,7 +67,7 @@ fn remove_project_focuses_cancel_in_the_narrow_questions_panel(cx: &mut TestAppC
     assert!(cx.foreground_executor().block_test(removing).is_err());
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn review_tree_filter_fold_and_viewed(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
     let (_thread, repo) = repo_thread(cx, window, data.path());
@@ -113,7 +111,7 @@ fn review_tree_filter_fold_and_viewed(cx: &mut TestAppContext) {
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 fn review_tree_keyboard_follows_visible_rows(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
     let (_thread, repo) = repo_thread(cx, window, data.path());
@@ -152,7 +150,7 @@ fn review_tree_keyboard_follows_visible_rows(cx: &mut TestAppContext) {
     assert_eq!(selected_of(cx, window, "review-file-notes.txt"), Some(true));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn open_review_takes_the_keyboard_so_j_moves_at_once(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
     let (_thread, repo) = repo_thread(cx, window, data.path());
@@ -172,7 +170,7 @@ fn open_review_takes_the_keyboard_so_j_moves_at_once(cx: &mut TestAppContext) {
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 fn review_comments_are_pasted_without_submitting(cx: &mut TestAppContext) {
     let (kagan, window, data) = open(cx);
     let (_thread, _repo) = repo_thread(cx, window, data.path());
@@ -221,7 +219,7 @@ fn review_comments_are_pasted_without_submitting(cx: &mut TestAppContext) {
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 fn sending_review_adds_the_focused_draft(cx: &mut TestAppContext) {
     let (kagan, window, data) = open(cx);
     let (_thread, _repo) = repo_thread(cx, window, data.path());
@@ -237,7 +235,7 @@ fn sending_review_adds_the_focused_draft(cx: &mut TestAppContext) {
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 fn review_discard_clears_saved_comments(cx: &mut TestAppContext) {
     let (kagan, window, data) = open(cx);
     let (_thread, _repo) = repo_thread(cx, window, data.path());
@@ -268,7 +266,7 @@ fn review_discard_clears_saved_comments(cx: &mut TestAppContext) {
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 fn the_comment_box_fits_the_minimum_window(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
     let (_thread, _repo) = repo_thread(cx, window, data.path());
@@ -288,7 +286,7 @@ fn the_comment_box_fits_the_minimum_window(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn review_comment_keys_add_and_cancel(cx: &mut TestAppContext) {
     let (kagan, window, data) = open(cx);
     let (_thread, _repo) = repo_thread(cx, window, data.path());
@@ -326,7 +324,7 @@ fn review_comment_keys_add_and_cancel(cx: &mut TestAppContext) {
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 fn review_draft_keeps_its_file_and_survives_closing(cx: &mut TestAppContext) {
     let (kagan, window, data) = open(cx);
     let (_thread, repo) = repo_thread(cx, window, data.path());
@@ -363,7 +361,7 @@ fn review_draft_keeps_its_file_and_survives_closing(cx: &mut TestAppContext) {
 // A chat thread has no terminal, so the footer names its chat and sending puts the comments in
 // the box, where the person reads and sends them.
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 fn a_chats_review_sends_into_its_box(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
     let (repo, project) = committed_repo(cx, data.path());
@@ -376,16 +374,7 @@ fn a_chats_review_sends_into_its_box(cx: &mut TestAppContext) {
         .unwrap();
     drop(store);
     // The chat was written straight to the store, so one op reads the workspace again.
-    let read = cx.update(|cx| {
-        Workspace::dispatch(
-            Op::Thread(ThreadOp::SetPinned {
-                id: id.clone(),
-                pinned: false,
-            }),
-            cx,
-        )
-    });
-    let _ = cx.foreground_executor().block_test(read);
+    refresh_thread(cx, &id);
     cx.executor().advance_clock(POLL);
     cx.run_until_parked();
     click(cx, window, &format!("thread-{}", id.0));
@@ -442,36 +431,16 @@ fn seed_chat_in(
             error: None,
         })
         .unwrap();
-    store
-        .put_thread(&kg_domain::Thread {
-            id: id.clone(),
-            project_id: project.clone(),
-            environment_id: Some(environment),
-            title: "Chat under review".into(),
-            title_locked: false,
-            provider: "opencode".into(),
-            link: kg_domain::Link::Acp,
-            status: kg_domain::ThreadStatus::Idle,
-            visibility: Visibility::Visible,
-            parent_thread_id: None,
-            quiet: false,
-            notify: kg_domain::ThreadNotify::Default,
-            lifecycle_owner_thread_id: None,
-            section_id: None,
-            pinned: false,
-            last_read_at: None,
-            latest_attention_at: kg_domain::Timestamp(0),
-            mark: kg_domain::ThreadMark::None,
-            archived_at: None,
-            created_at: kg_domain::Timestamp(0),
-            updated_at: kg_domain::Timestamp(0),
-        })
-        .unwrap();
+    let mut thread =
+        crate::tests::kagan::acp_thread(id.clone(), "Chat under review", ThreadStatus::Idle);
+    thread.project_id = project.clone();
+    thread.environment_id = Some(environment);
+    store.put_thread(&thread).unwrap();
     id
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 fn a_review_the_program_cannot_take_keeps_its_notes(cx: &mut TestAppContext) {
     let (kagan, window, data) = open(cx);
     let (thread, _repo) = repo_thread(cx, window, data.path());
@@ -503,7 +472,7 @@ fn a_review_the_program_cannot_take_keeps_its_notes(cx: &mut TestAppContext) {
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 fn a_held_paste_reaches_the_program_after_its_new_size(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     let id = run_program(
@@ -520,12 +489,11 @@ fn a_held_paste_reaches_the_program_after_its_new_size(cx: &mut TestAppContext) 
         .unwrap();
     let sent = view.update(cx, |view, cx| view.paste_after_fit("x".into(), cx));
     cx.simulate_window_resize(window, size(px(900.), px(720.)));
-    // Long enough for the program to answer a paste that was not held.
-    for _ in 0..10 {
-        cx.executor().advance_clock(Duration::from_millis(50));
-        cx.run_until_parked();
-        std::thread::sleep(Duration::from_millis(30));
-    }
+    cx.run_until_parked();
+    assert!(
+        cx.update(|cx| view.read(cx).holds_paste()),
+        "the paste left the box before the terminal was drawn"
+    );
     assert!(
         !grid_text(cx, &kagan).contains("size"),
         "pasted before the terminal was drawn"
@@ -542,7 +510,7 @@ fn a_held_paste_reaches_the_program_after_its_new_size(cx: &mut TestAppContext) 
     assert!(screen.contains(&format!(" {cols} end")), "{cols}: {screen}");
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn narrow_review_switches_between_file_and_tree(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
     let (_thread, _repo) = repo_thread(cx, window, data.path());
@@ -587,7 +555,7 @@ fn narrow_review_switches_between_file_and_tree(cx: &mut TestAppContext) {
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 fn review_closes_the_overlay_and_restores_navigation(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
     let (_thread, repo) = repo_thread(cx, window, data.path());
@@ -637,7 +605,7 @@ fn review_closes_the_overlay_and_restores_navigation(cx: &mut TestAppContext) {
     assert_eq!(label(cx, window, "review"), second);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn sidebar_controls_follow_hover_and_focus(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let thread = run_shell(cx);
@@ -664,7 +632,7 @@ fn sidebar_controls_follow_hover_and_focus(cx: &mut TestAppContext) {
     assert!(shows(cx, window, &format!("thread-actions-{thread}")));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn sidebar_nests_and_collapses_child_threads(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let parent = run_shell(cx);
@@ -719,7 +687,7 @@ fn sidebar_nests_and_collapses_child_threads(cx: &mut TestAppContext) {
 
 // The gutter is a keyboard place too: the review takes the keys, Up and Down stand on a line,
 // Shift makes a range, and C opens the comment there.
-#[gpui_kit::test]
+#[gpui::test]
 fn a_comment_opens_from_the_keyboard_on_one_line_or_a_range(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
     let (_thread, _repo) = repo_thread(cx, window, data.path());
@@ -747,7 +715,7 @@ fn a_comment_opens_from_the_keyboard_on_one_line_or_a_range(cx: &mut TestAppCont
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_empty_send_button_says_why_it_is_off(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
     let (_thread, _repo) = repo_thread(cx, window, data.path());
@@ -770,7 +738,7 @@ fn the_empty_send_button_says_why_it_is_off(cx: &mut TestAppContext) {
 
 // A range that steps onto a removal comments on that removed line, never on a span made by mixing
 // the old and new numbers.
-#[gpui_kit::test]
+#[gpui::test]
 fn a_keyboard_range_never_straddles_the_two_numbering_schemes(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
     let (_thread, repo) = repo_thread(cx, window, data.path());
@@ -801,7 +769,7 @@ fn a_keyboard_range_never_straddles_the_two_numbering_schemes(cx: &mut TestAppCo
 }
 
 // The review's keys sit on a real area with a ring, and the cursor's row is scrolled into view.
-#[gpui_kit::test]
+#[gpui::test]
 fn the_reviews_keys_are_a_real_area_and_the_cursor_follows_them(cx: &mut TestAppContext) {
     let (kagan, window, data) = open(cx);
     let (_thread, repo) = repo_thread(cx, window, data.path());
@@ -845,28 +813,8 @@ fn the_reviews_keys_are_a_real_area_and_the_cursor_follows_them(cx: &mut TestApp
     });
 }
 
-/// The bounds of an element, as x, y, width and height in points.
-fn bounds(
-    cx: &mut TestAppContext,
-    window: gpui_kit::AnyWindowHandle,
-    id: &str,
-) -> Option<(f32, f32, f32, f32)> {
-    cx.update_window(window, |_, window, _| {
-        crate::ui_registry::find(window, &ElementId::Name(id.into())).map(|element| {
-            let bounds = element.bounds;
-            (
-                f32::from(bounds.origin.x),
-                f32::from(bounds.origin.y),
-                f32::from(bounds.size.width),
-                f32::from(bounds.size.height),
-            )
-        })
-    })
-    .unwrap()
-}
-
 // C19: the file is the header's breadcrumb and the counts sit on that same row, not a second one.
-#[gpui_kit::test]
+#[gpui::test]
 fn the_breadcrumb_and_the_counts_share_the_reviews_one_row(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
     cx.simulate_window_resize(window, size(px(1400.), px(720.)));
@@ -889,7 +837,7 @@ fn the_breadcrumb_and_the_counts_share_the_reviews_one_row(cx: &mut TestAppConte
 }
 
 // C19: Find, wrap lines and the file list live in the file bar's one `…`.
-#[gpui_kit::test]
+#[gpui::test]
 fn find_wrap_and_the_file_list_live_in_the_more_menu(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
     cx.simulate_window_resize(window, size(px(1400.), px(720.)));
@@ -918,7 +866,7 @@ fn find_wrap_and_the_file_list_live_in_the_more_menu(cx: &mut TestAppContext) {
     assert!(shows(cx, window, "review-tree-bar"), "Files shows it again");
 }
 
-fn press_escape(cx: &mut TestAppContext, window: gpui_kit::AnyWindowHandle) {
+fn press_escape(cx: &mut TestAppContext, window: gpui::AnyWindowHandle) {
     cx.simulate_keystrokes(window, "escape");
     cx.run_until_parked();
 }

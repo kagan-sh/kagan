@@ -1,7 +1,7 @@
 use std::path::Path;
 use std::time::Duration;
 
-use gpui_kit::TestAppContext;
+use gpui::TestAppContext;
 use kg_domain::{OpResult, Plugin, PluginId};
 use serde_json::{Value, json};
 use tempfile::TempDir;
@@ -14,46 +14,32 @@ use super::{open_kept, read_manifest};
 const SCHEDULED: &str = "dev.test.schedule";
 
 const SCHEDULE_MAIN: &str = r#"
-import { View } from "gpui-kit";
 import { next, fail } from "kagan/jobs";
 
 let runs = 0;
 
-export default class Plugin extends View {
-  init(_props, cx) {
-    cx.spawn(async () => {
+    (async () => {
       for (;;) {
         const job = await next();
         runs += 1;
         // The first run never answers, so the host has to time it out.
         if (runs > 1) fail(job.id, `run ${runs} ${job.name}`);
       }
-    });
-  }
-  render() {
-    return "schedule";
-  }
-}
+    })();
+
 "#;
 
 const SCHEDULE_THROWS: &str = r#"
-import { View } from "gpui-kit";
 import { next } from "kagan/jobs";
 
-export default class Plugin extends View {
-  init(_props, cx) {
-    cx.spawn(async () => {
+    (async () => {
       for (;;) {
         const job = await next();
         // The loop dies here, so nothing answers the job.
         throw new Error(`run ${job.name} threw`);
       }
-    });
-  }
-  render() {
-    return "schedule";
-  }
-}
+    })();
+
 "#;
 
 fn scheduled_plugin(schedules: &Value) -> TempDir {
@@ -66,7 +52,7 @@ fn scheduled_plugin_with(schedules: &Value, main: &str) -> TempDir {
         "id": SCHEDULED,
         "name": "Schedule",
         "version": "1.0.0",
-        "kagan": ">=0.1.0",
+        "kagan": ">=0.27.0",
         "entry": "main.js",
         "schedules": schedules,
     });
@@ -76,17 +62,7 @@ fn scheduled_plugin_with(schedules: &Value, main: &str) -> TempDir {
 }
 
 fn scheduled(dir: &Path) -> Plugin {
-    let root = dunce::canonicalize(dir).unwrap();
-    Plugin {
-        id: PluginId(SCHEDULED.into()),
-        source: root.display().to_string(),
-        approved: serde_json::to_value(Grant::of(&read_manifest(&root).unwrap(), &root)).unwrap(),
-        root,
-        commit: None,
-        enabled: true,
-        skills: Vec::new(),
-        error: None,
-    }
+    super::installed_at(dir)
 }
 
 fn scheduled_loaded(cx: &mut TestAppContext) -> bool {
@@ -122,7 +98,7 @@ fn plugin_log(data: &Path) -> String {
     text
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_schedule_wakes_the_plugin_once_per_interval_and_waits_for_each_run(cx: &mut TestAppContext) {
     let plugin = scheduled_plugin(&json!([{ "id": "tick", "every": 1 }]));
     let data = tempfile::tempdir().unwrap();
@@ -155,7 +131,7 @@ fn a_schedule_wakes_the_plugin_once_per_interval_and_waits_for_each_run(cx: &mut
     assert_eq!(scheduled_generation(cx), 2);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_run_that_throws_retires_its_load_so_the_next_run_starts_a_new_one(cx: &mut TestAppContext) {
     let plugin = scheduled_plugin_with(&json!([{ "id": "tick", "every": 1 }]), SCHEDULE_THROWS);
     let data = tempfile::tempdir().unwrap();
@@ -182,7 +158,7 @@ fn a_run_that_throws_retires_its_load_so_the_next_run_starts_a_new_one(cx: &mut 
     assert_eq!(scheduled_generation(cx), 2);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn disabling_a_scheduled_plugin_stops_its_clock(cx: &mut TestAppContext) {
     let plugin = scheduled_plugin(&json!([{ "id": "tick", "every": 1 }]));
     let data = tempfile::tempdir().unwrap();
@@ -220,7 +196,7 @@ fn schedules_need_a_name_and_whole_minutes_up_to_a_day() {
 #[test]
 fn a_schedule_is_an_install_line_and_needs_approval_again_when_it_changes() {
     let plugin = scheduled_plugin(&json!([{ "id": "tick", "every": 5 }]));
-    let asked = Grant::of(&read_manifest(plugin.path()).unwrap(), plugin.path());
+    let asked = Grant::of(&read_manifest(plugin.path()).unwrap());
     assert!(
         asked
             .lines()

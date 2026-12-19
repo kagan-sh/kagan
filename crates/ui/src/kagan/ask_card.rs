@@ -1,18 +1,18 @@
 use std::rc::Rc;
 
-use gpui_kit::assets::IconName;
-use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::input::Input;
-use gpui_kit::component::scroll::ScrollableElement as _;
-use gpui_kit::component::{Icon, Sizable as _, h_flex, v_flex};
-use gpui_kit::prelude::FluentBuilder as _;
-use gpui_kit::{
+use gpui::prelude::FluentBuilder as _;
+use gpui::{
     AnyElement, App, ElementId, FocusHandle, Focusable as _, InteractiveElement as _, IntoElement,
     KeyBinding, KeyDownEvent, ParentElement as _, Role, StatefulInteractiveElement as _,
     Styled as _, WeakEntity, Window, actions, div, px,
 };
 use kg_core::Workspace;
 use kg_domain::{InteractionOption, PendingInteraction, PendingInteractionId, ThreadId};
+use kg_kit::component::ActiveTheme as _;
+use kg_kit::component::input::Input;
+use kg_kit::component::scroll::ScrollableElement as _;
+use kg_kit::component::{Icon, Sizable as _, h_flex, v_flex};
+use kg_kit::icons::IconName;
 
 use super::Kagan;
 use super::ask_form::{self, Draft};
@@ -471,7 +471,7 @@ fn question(asked: &PendingInteraction, place: Place, cx: &App) -> AnyElement {
         .w_full()
         .min_w_0()
         .text_size(px(size))
-        .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+        .font_weight(gpui::FontWeight::SEMIBOLD)
         .text_color(cx.theme().foreground)
         .child(asked.title.clone())
         .into_any_element()
@@ -663,7 +663,7 @@ fn row_base(
     line: &Line,
     pick: Pick,
     cx: &mut App,
-) -> crate::ui_registry::Observed<gpui_kit::Stateful<gpui_kit::Div>> {
+) -> crate::ui_registry::Observed<gpui::Stateful<gpui::Div>> {
     h_flex()
         .id(ElementId::Name(
             format!("ask-option-{}-{}", spot.ask, line.id).into(),

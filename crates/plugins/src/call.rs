@@ -1,5 +1,5 @@
-use gpui_kit::{AsyncApp, Entity};
-use gpui_shell::{HostArguments, HostError, HostValue};
+use crate::module::{HostArguments, HostError, HostValue};
+use gpui::{AsyncApp, Entity};
 use kg_domain::{OpError, PluginId};
 use serde_json::Value;
 use std::future::Future;

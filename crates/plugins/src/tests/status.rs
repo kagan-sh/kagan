@@ -1,7 +1,7 @@
 use std::path::Path;
 use std::rc::Rc;
 
-use gpui_kit::TestAppContext;
+use gpui::TestAppContext;
 use kg_core::Workspace;
 use kg_domain::{Op, OpResult, PluginId, PluginOp, ThreadOp};
 use serde_json::{Value, json};
@@ -12,14 +12,11 @@ const STATUS: &str = "dev.test.status";
 const UNDECLARED: &str = "dev.test.undeclared";
 
 const SCRIPT: &str = r#"
-import { View } from "gpui-kit";
 import { next, reply } from "kagan/jobs";
 import { setStatus } from "kagan/host";
 
-export default class Plugin extends View {
-  init(_props, cx) {
     __INIT__
-    cx.spawn(async () => {
+    (async () => {
       for (;;) {
         const job = await next();
         if (job.kind !== "tool" || job.name !== "status") { reply(job.id, null); continue; }
@@ -49,9 +46,8 @@ export default class Plugin extends View {
           } else { reply(job.id, { text: "unknown" }); }
         } catch (error) { reply(job.id, { text: String(error) }); }
       }
-    });
-  }
-}
+    })();
+
 "#;
 
 fn status_plugin(root: &Path, id: &str, title: Option<&str>, initial: &str) {
@@ -59,7 +55,7 @@ fn status_plugin(root: &Path, id: &str, title: Option<&str>, initial: &str) {
         "id": id,
         "name": "Status",
         "version": "1.0.0",
-        "kagan": ">=0.1.0",
+        "kagan": ">=0.27.0",
         "entry": "main.js",
         "instructions": "Show a line in the activity strip.",
         "powers": {},
@@ -84,6 +80,18 @@ fn items(cx: &mut TestAppContext) -> Vec<crate::StatusItem> {
     })
 }
 
+fn open_busy(cx: &mut TestAppContext) -> tempfile::TempDir {
+    let plugin = tempfile::tempdir().unwrap();
+    status_plugin(
+        plugin.path(),
+        STATUS,
+        Some("Usage"),
+        r#"setStatus("42%", { tone: "busy" });"#,
+    );
+    open(cx, &[installed_at(plugin.path())]);
+    plugin
+}
+
 fn call(cx: &mut TestAppContext, input: Value) -> String {
     let task = cx.update(|cx| {
         Workspace::dispatch(
@@ -101,16 +109,9 @@ fn call(cx: &mut TestAppContext, input: Value) -> String {
     }
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_declared_status_line_appears_after_boot_without_a_panel(cx: &mut TestAppContext) {
-    let plugin = tempfile::tempdir().unwrap();
-    status_plugin(
-        plugin.path(),
-        STATUS,
-        Some("Usage"),
-        r#"setStatus("42%", { tone: "busy" });"#,
-    );
-    open(cx, &[installed_at(plugin.path())]);
+    let _plugin = open_busy(cx);
 
     let [item] = items(cx).try_into().unwrap();
     assert_eq!(item.id.0, STATUS);
@@ -119,32 +120,18 @@ fn a_declared_status_line_appears_after_boot_without_a_panel(cx: &mut TestAppCon
     assert_eq!(item.tone, crate::StatusTone::Busy);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn set_status_null_clears_the_item(cx: &mut TestAppContext) {
-    let plugin = tempfile::tempdir().unwrap();
-    status_plugin(
-        plugin.path(),
-        STATUS,
-        Some("Usage"),
-        r#"setStatus("42%", { tone: "busy" });"#,
-    );
-    open(cx, &[installed_at(plugin.path())]);
+    let _plugin = open_busy(cx);
     assert_eq!(items(cx).len(), 1);
 
     assert_eq!(call(cx, json!({ "op": "hide" })), "ok");
     assert!(items(cx).is_empty());
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn unloading_disabling_and_removing_clear_the_item(cx: &mut TestAppContext) {
-    let plugin = tempfile::tempdir().unwrap();
-    status_plugin(
-        plugin.path(),
-        STATUS,
-        Some("Usage"),
-        r#"setStatus("42%", { tone: "busy" });"#,
-    );
-    open(cx, &[installed_at(plugin.path())]);
+    let _plugin = open_busy(cx);
     let id = PluginId(STATUS.into());
 
     cx.update(|cx| {
@@ -172,16 +159,9 @@ fn unloading_disabling_and_removing_clear_the_item(cx: &mut TestAppContext) {
     assert!(items(cx).is_empty(), "remove left the line");
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_reload_replaces_the_item(cx: &mut TestAppContext) {
-    let plugin = tempfile::tempdir().unwrap();
-    status_plugin(
-        plugin.path(),
-        STATUS,
-        Some("Usage"),
-        r#"setStatus("42%", { tone: "busy" });"#,
-    );
-    open(cx, &[installed_at(plugin.path())]);
+    let plugin = open_busy(cx);
     assert_eq!(items(cx)[0].text, "42%");
 
     std::fs::write(
@@ -203,7 +183,7 @@ fn a_reload_replaces_the_item(cx: &mut TestAppContext) {
     assert_eq!(item.tone, crate::StatusTone::Needs);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_plugin_without_the_manifest_key_is_refused_by_name(cx: &mut TestAppContext) {
     let plugin = tempfile::tempdir().unwrap();
     status_plugin(plugin.path(), UNDECLARED, None, "");
@@ -217,16 +197,9 @@ fn a_plugin_without_the_manifest_key_is_refused_by_name(cx: &mut TestAppContext)
     assert!(items(cx).is_empty());
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_refused_value_names_its_limit(cx: &mut TestAppContext) {
-    let plugin = tempfile::tempdir().unwrap();
-    status_plugin(
-        plugin.path(),
-        STATUS,
-        Some("Usage"),
-        r#"setStatus("42%", { tone: "busy" });"#,
-    );
-    open(cx, &[installed_at(plugin.path())]);
+    let _plugin = open_busy(cx);
 
     let errors: std::collections::BTreeMap<String, String> =
         serde_json::from_str(&call(cx, json!({ "op": "refusals" }))).unwrap();
@@ -268,16 +241,9 @@ fn a_refused_value_names_its_limit(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_same_value_does_not_notify(cx: &mut TestAppContext) {
-    let plugin = tempfile::tempdir().unwrap();
-    status_plugin(
-        plugin.path(),
-        STATUS,
-        Some("Usage"),
-        r#"setStatus("42%", { tone: "busy" });"#,
-    );
-    open(cx, &[installed_at(plugin.path())]);
+    let _plugin = open_busy(cx);
 
     let strip = cx.read(|cx| crate::PluginStrip::global(cx).unwrap());
     let seen = Rc::new(std::cell::Cell::new(0));
@@ -289,7 +255,7 @@ fn the_same_value_does_not_notify(cx: &mut TestAppContext) {
     assert_eq!(seen.get(), 0, "the same status notified");
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_load_that_fails_after_set_status_leaves_no_stale_line(cx: &mut TestAppContext) {
     let plugin = tempfile::tempdir().unwrap();
     status_plugin(
@@ -302,43 +268,46 @@ fn a_load_that_fails_after_set_status_leaves_no_stale_line(cx: &mut TestAppConte
     assert!(items(cx).is_empty(), "a failed load kept its line");
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_crashed_load_clears_the_line(cx: &mut TestAppContext) {
     let plugin = tempfile::tempdir().unwrap();
     status_plugin(
         plugin.path(),
         STATUS,
         Some("Usage"),
-        r#"setStatus("42%", { tone: "busy" });"#,
+        r#"setStatus("42%", { tone: "busy" }); setTimeout(() => { throw new Error("boom"); }, 100);"#,
     );
     open(cx, &[installed_at(plugin.path())]);
     assert_eq!(items(cx).len(), 1);
 
-    let id = PluginId(STATUS.into());
-    cx.update(|cx| {
-        crate::PluginHost::global(cx).update(cx, |host, cx| {
-            host.active
-                .get_mut(&id)
-                .and_then(|active| active.loaded.as_mut())
-                .expect("the status plugin loaded")
-                .watchdog
-                .error = Some("crashed".into());
-            host.sample(cx);
-        });
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+    while !items(cx).is_empty() {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "a crashed load kept its line"
+        );
+        cx.run_until_parked();
+        cx.executor()
+            .advance_clock(std::time::Duration::from_millis(25));
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    let error = cx.read(|cx| {
+        crate::PluginHost::global(cx)
+            .read(cx)
+            .status()
+            .into_iter()
+            .find(|status| status.id == PluginId(STATUS.into()))
+            .and_then(|status| status.error)
     });
-    assert!(items(cx).is_empty(), "a crashed load kept its line");
+    assert!(
+        error.as_deref().is_some_and(|text| text.contains("boom")),
+        "{error:?}"
+    );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_secret_redaction_runs_before_the_line_is_shown(cx: &mut TestAppContext) {
-    let plugin = tempfile::tempdir().unwrap();
-    status_plugin(
-        plugin.path(),
-        STATUS,
-        Some("Usage"),
-        r#"setStatus("42%", { tone: "busy" });"#,
-    );
-    open(cx, &[installed_at(plugin.path())]);
+    let _plugin = open_busy(cx);
     let id = PluginId(STATUS.into());
     let secrets = cx.read(|cx| crate::PluginHost::global(cx).read(cx).secrets.clone());
     secrets.set(&id, "token", "hunter2").unwrap();
@@ -347,7 +316,7 @@ fn the_secret_redaction_runs_before_the_line_is_shown(cx: &mut TestAppContext) {
     assert_eq!(items(cx)[0].text, "[secret]");
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn five_plugins_keep_their_id_order(cx: &mut TestAppContext) {
     let plugins: Vec<tempfile::TempDir> = (1..=5)
         .map(|number| {
@@ -380,7 +349,7 @@ fn five_plugins_keep_their_id_order(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_declared_item_that_is_never_set_draws_nothing(cx: &mut TestAppContext) {
     let plugin = tempfile::tempdir().unwrap();
     status_plugin(plugin.path(), STATUS, Some("Usage"), "");
@@ -399,7 +368,7 @@ fn every_tone_name_parses() {
     assert_eq!(parse("loud"), None);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_tooltip_reaches_the_item_and_a_bad_one_is_refused(cx: &mut TestAppContext) {
     let plugin = tempfile::tempdir().unwrap();
     status_plugin(plugin.path(), STATUS, Some("Usage"), "");
@@ -419,7 +388,7 @@ fn a_tooltip_reaches_the_item_and_a_bad_one_is_refused(cx: &mut TestAppContext) 
     assert_eq!(items(cx)[0].tooltip.as_deref(), Some("Tokens used"));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_declared_status_command_reaches_the_item(cx: &mut TestAppContext) {
     let plugin = tempfile::tempdir().unwrap();
     status_plugin(plugin.path(), STATUS, None, "");
@@ -429,7 +398,7 @@ fn a_declared_status_command_reaches_the_item(cx: &mut TestAppContext) {
             "id": STATUS,
             "name": "Status",
             "version": "1.0.0",
-            "kagan": ">=0.1.0",
+            "kagan": ">=0.27.0",
             "entry": "main.js",
             "instructions": "Show a line in the activity strip.",
             "powers": {},

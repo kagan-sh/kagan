@@ -1,4 +1,4 @@
-use gpui_kit::{AnyElement, App, ClickEvent, IntoElement, Window, div};
+use gpui::{AnyElement, App, ClickEvent, IntoElement, Window, div};
 use kg_core::Workspace;
 use kg_domain::{Op, PluginOp};
 use kg_plugins::PluginHost;

@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use gpui_kit::{AppContext as _, AsyncApp, Entity};
+use gpui::{AppContext as _, AsyncApp, Entity};
 use kg_core::{Requester, Workspace};
 use kg_domain::{OpError, OpResult, Plugin, PluginId, ThreadId};
 
@@ -14,13 +14,12 @@ use super::{approved, record, start};
 use crate::host::{Hold, hold};
 
 pub(in crate::runtime::ops) async fn new(
-    host: &Entity<PluginHost>,
+    _host: &Entity<PluginHost>,
     name: String,
     dir: Option<PathBuf>,
     cx: &mut AsyncApp,
 ) -> Result<OpResult> {
-    let components = host.read_with(cx, |host, _| host.components());
-    cx.background_spawn(async move { crate::development::new(&name, dir, &components) })
+    cx.background_spawn(async move { crate::development::new(&name, dir) })
         .await
 }
 
@@ -29,10 +28,9 @@ pub(in crate::runtime::ops) async fn check(
     path: PathBuf,
     cx: &mut AsyncApp,
 ) -> Result<OpResult> {
-    let (data_dir, components) =
-        host.read_with(cx, |host, _| (host.data_dir.clone(), host.components()));
+    let data_dir = host.read_with(cx, |host, _| host.data_dir.clone());
     cx.background_spawn(async move {
-        let warnings = crate::development::check(&path, &data_dir, &components)?;
+        let warnings = crate::development::check(&path, &data_dir)?;
         Ok(if warnings.is_empty() {
             OpResult::Done
         } else {
@@ -47,22 +45,18 @@ pub(in crate::runtime::ops) async fn share(
     path: PathBuf,
     cx: &mut AsyncApp,
 ) -> Result<OpResult> {
-    let (data_dir, components) =
-        host.read_with(cx, |host, _| (host.data_dir.clone(), host.components()));
-    cx.background_spawn(async move { crate::share::share(&path, &data_dir, &components) })
+    let data_dir = host.read_with(cx, |host, _| host.data_dir.clone());
+    cx.background_spawn(async move { crate::share::share(&path, &data_dir) })
         .await
 }
 
 pub(in crate::runtime::ops) async fn types(
-    host: &Entity<PluginHost>,
+    _host: &Entity<PluginHost>,
     path: PathBuf,
     cx: &mut AsyncApp,
 ) -> Result<OpResult> {
-    let components = host.read_with(cx, |host, _| host.components());
-    cx.background_spawn(async move {
-        crate::development::types(&path, &components).map(OpResult::Files)
-    })
-    .await
+    cx.background_spawn(async move { crate::development::types(&path).map(OpResult::Files) })
+        .await
 }
 
 pub(in crate::runtime::ops) async fn reload_enabled(
@@ -117,7 +111,7 @@ pub(in crate::runtime::ops) async fn disable(
     cx: &mut AsyncApp,
 ) -> Result<OpResult> {
     record(host, &id, cx)?;
-    let stop = |host: &mut PluginHost, cx: &mut gpui_kit::Context<PluginHost>| {
+    let stop = |host: &mut PluginHost, cx: &mut gpui::Context<PluginHost>| {
         host.disable_loaded(&id, cx);
         if let Some(record) = host.records.get_mut(&id) {
             record.enabled = false;
@@ -145,7 +139,7 @@ pub(in crate::runtime::ops) async fn remove(
         requester,
         question,
         None,
-        options("Remove", true),
+        options("Remove", kg_core::ConfirmRole::Destructive),
         cx,
     )
     .await?;
@@ -165,6 +159,7 @@ pub(in crate::runtime::ops) async fn remove(
     let data = host.read_with(cx, |host, _| host.plugin_data(&id));
     let store_ids = crate::web_store::read_store_ids(&data);
     host.update(cx, |host, cx| {
+        host.clear_runtime_failure(&id);
         host.unload(&id, cx);
         // Drop native pages first. They stay in a UI global until the next frame, and until then
         // `WebKit` refuses `remove_data_store` with `DataStoreInUse`.
@@ -177,7 +172,7 @@ pub(in crate::runtime::ops) async fn remove(
     });
     // The native view and its frame mouse listener hold the store until the next draw. Refresh
     // so they let go. A store that is still held keeps its `store.id` file.
-    cx.update(gpui_kit::App::refresh_windows);
+    cx.update(gpui::App::refresh_windows);
     let cleared = cx
         .spawn(async move |cx| {
             crate::web_store::remove_web_stores_after_release(store_ids, cx).await
@@ -273,6 +268,12 @@ pub(in crate::runtime::ops) async fn reload(
     requester: Option<Requester>,
     cx: &mut AsyncApp,
 ) -> Result<OpResult> {
+    if record.commit.is_some() {
+        return Err(OpError::Invalid(format!(
+            "plugin {} was installed from git; use `kg plugin update {}` or turn it off and on, not reload",
+            record.id, record.id
+        )));
+    }
     let plugins = kg_core::plugins_dir(&host.read_with(cx, |host, _| host.data_dir.clone()));
     let mut fetched = fetch_local(host, record.root.clone(), cx).await?;
     fetched.commit.clone_from(&record.commit);
@@ -281,7 +282,7 @@ pub(in crate::runtime::ops) async fn reload(
             "reload cannot change the plugin id".into(),
         ));
     }
-    let grant = Grant::of(&fetched.discovered.manifest, &fetched.root);
+    let grant = Grant::of(&fetched.discovered.manifest);
     let approved = approved(&record)?;
     if !grant.within(&approved) {
         let preview = cx.update(|cx| Workspace::global(cx).read(cx).is_preview());

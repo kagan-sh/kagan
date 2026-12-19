@@ -21,7 +21,7 @@ fn the_build_script_writes_the_windows_icon_and_manifest() {
 }
 
 #[test]
-fn release_ms_does_not_enable_gpui_kit_test_support_on_kg_ui() {
+fn release_ms_does_not_enable_kg_kit_test_support_on_kg_ui() {
     // A release build does not change feature resolution. The normal tree is the check.
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let output = std::process::Command::new("cargo")
@@ -45,8 +45,8 @@ fn release_ms_does_not_enable_gpui_kit_test_support_on_kg_ui() {
     );
     for line in String::from_utf8_lossy(&output.stdout).lines() {
         assert!(
-            !(line.contains("gpui-kit") && line.contains("test-support")),
-            "kg-ui enables gpui-kit test-support in normal deps: {line}"
+            !(line.contains("kg-kit") && line.contains("test-support")),
+            "kg-ui enables kg-kit test-support in normal deps: {line}"
         );
     }
 }

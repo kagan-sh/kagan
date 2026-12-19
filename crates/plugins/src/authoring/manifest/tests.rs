@@ -1,5 +1,6 @@
 use serde_json::{Value, json};
 
+use super::check::{plain_line, tool_name};
 use super::fetch::Fetch;
 use super::*;
 
@@ -27,7 +28,7 @@ fn every_area_names_its_own_power() {
 fn the_programs_area_parses_and_grants() {
     let manifest = parsed(&json!({ "powers": { "areas": ["programs"] } }));
     assert!(manifest.powers.areas.contains(&Area::Programs));
-    let grant = Grant::of(&manifest, std::path::Path::new("/tmp"));
+    let grant = Grant::of(&manifest);
     let lines = grant.lines();
     assert!(
         lines.iter().any(|line| line
@@ -48,7 +49,7 @@ fn parsed(extra: &Value) -> Manifest {
         "id": "dev.test",
         "name": "Test",
         "version": "1.0.0",
-        "kagan": ">=0.1.0",
+        "kagan": ">=0.27.0",
         "entry": "main.js",
     });
     let object = value.as_object_mut().expect("object");
@@ -109,6 +110,38 @@ fn a_command_description_is_optional_and_one_short_line() {
 }
 
 #[test]
+fn a_settings_command_needs_when_always() {
+    let ok = parsed(&json!({
+        "commands": [{
+            "id": "run", "title": "Run now", "description": "Runs it.", "settings": true, "when": "always"
+        }]
+    }));
+    assert!(ok.check_commands().is_ok());
+    assert!(ok.commands[0].settings);
+    let defaulted = parsed(&json!({
+        "commands": [{ "id": "run", "title": "Run now", "description": "Runs it.", "settings": true }]
+    }));
+    assert!(defaulted.check_commands().is_ok());
+    let undescribed = parsed(&json!({
+        "commands": [{ "id": "run", "title": "Run now", "settings": true }]
+    }));
+    assert!(
+        matches!(undescribed.check_commands(), Err(Error::Invalid(msg)) if msg.contains("description"))
+    );
+    for when in ["thread", "project"] {
+        let manifest = parsed(&json!({
+            "commands": [{
+                "id": "run", "title": "Run now", "description": "Runs it.", "settings": true, "when": when
+            }]
+        }));
+        assert!(
+            matches!(manifest.check_commands(), Err(Error::Invalid(msg)) if msg.contains("settings")),
+            "{when}"
+        );
+    }
+}
+
+#[test]
 fn hotkey_bindings_are_reserved() {
     let manifest = parsed(&json!({
         "settings": { "$hotkeys": { "type": "boolean", "title": "Keys" } }
@@ -130,6 +163,21 @@ fn tool_names_are_short_identifiers() {
     for name in ["", too_long.as_str(), "a.b", "a b", "ä"] {
         assert!(!tool_name(name), "{name}");
     }
+}
+
+#[test]
+fn sidecar_programs_appear_in_the_shown_powers() {
+    let manifest = parsed(&json!({
+        "powers": {
+            "fetch": [{ "host": "http://127.0.0.1:47321", "methods": ["GET"] }],
+            "sidecar": [{ "program": "codium/bin/codium", "ports": [47321] }]
+        }
+    }));
+    assert!(
+        manifest.shown().any(|text| text == "codium/bin/codium"),
+        "{:?}",
+        manifest.shown().collect::<Vec<_>>()
+    );
 }
 
 #[test]
@@ -270,6 +318,6 @@ fn a_loopback_grant_is_http_on_its_port() {
     assert_eq!(grant.port, 8080);
     let grant = fetch("http://LOCALHOST:8080").view_grant().unwrap();
     assert_eq!(grant.scheme, super::fetch::ViewScheme::Http);
-    assert_eq!(grant.host, "localhost");
+    assert_eq!(grant.host, "127.0.0.1");
     assert_eq!(grant.port, 8080);
 }

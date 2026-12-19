@@ -6,7 +6,7 @@ use std::process::Command;
 use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
 
-use gpui_kit::{AsyncApp, WeakEntity};
+use gpui::{AsyncApp, WeakEntity};
 use kg_domain::{
     BranchList, Environment, EnvironmentId, EnvironmentStatus, OpError, OpResult, ProjectId,
 };
@@ -35,9 +35,7 @@ fn overrides() -> &'static Mutex<Programs> {
 
 #[cfg(all(test, unix))]
 pub(crate) fn set_program(cwd: &Path, name: &str, path: Option<PathBuf>) {
-    let mut map = overrides()
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let mut map = kg_process::lock(overrides());
     match path {
         Some(path) => {
             map.insert((cwd.to_owned(), name.to_owned()), path);
@@ -155,11 +153,7 @@ pub(crate) async fn branches(
     id: ProjectId,
     cx: &mut AsyncApp,
 ) -> Result<OpResult> {
-    let lookup = id.clone();
-    let project = database
-        .call(move |store| store.project(&lookup))
-        .await?
-        .ok_or_else(|| missing("project", &id))?;
+    let project = database.project(&id).await?;
     let path = project.path;
     let list = cx
         .background_executor()
@@ -174,11 +168,7 @@ pub(crate) async fn setup(
     rev: String,
     cx: &mut AsyncApp,
 ) -> Result<OpResult> {
-    let lookup = id.clone();
-    let project = database
-        .call(move |store| store.project(&lookup))
-        .await?
-        .ok_or_else(|| missing("project", &id))?;
+    let project = database.project(&id).await?;
     let path = project.path;
     let mut setup = cx
         .background_executor()

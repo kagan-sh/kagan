@@ -11,7 +11,7 @@ use kg_domain::{
 use crate::out;
 use crate::socket::Client;
 
-pub(crate) fn run(op: Op, json: bool) -> Result<(), OpError> {
+pub(crate) fn run(op: Op, json: bool, safe_mode: bool) -> Result<(), OpError> {
     if let Op::Thread(ThreadOp::Turn(_)) = &op {
         turn_hook(&op);
         return Ok(());
@@ -33,7 +33,7 @@ pub(crate) fn run(op: Op, json: bool) -> Result<(), OpError> {
         _ => None,
     };
     let op = paths(op)?;
-    let mut client = Client::connect_or_start()?;
+    let mut client = Client::connect_or_start(safe_mode)?;
     crate::preview::check_start(&mut client, &op)?;
     match op {
         Op::Plugin(PluginOp::Dev { path, thread_id }) => {
@@ -302,7 +302,9 @@ fn take_value(op: Op) -> Result<Op, OpError> {
     let stdin = std::io::stdin();
     if stdin.is_terminal() {
         take_value_with(op, |key| {
-            Ok(rpassword::prompt_password(format!("{key} (not shown): "))?)
+            Ok(crate::prompt::prompt_password(format!(
+                "{key} (not shown): "
+            ))?)
         })
     } else {
         take_value_with(op, |_| {
@@ -318,7 +320,7 @@ pub(crate) fn take_value_with(
 ) -> Result<Op, OpError> {
     // A name or a thread the op refuses is refused before anything is read.
     if matches!(op, Op::Env(EnvOp::Set { value: None, .. })) {
-        kg_domain::check(&op).map_err(OpError::Invalid)?;
+        kg_domain::check(&op).map_err(|error| OpError::Invalid(error.to_string()))?;
     }
     match op {
         Op::Plugin(PluginOp::Config {
@@ -538,7 +540,10 @@ pub(crate) fn paths(mut op: Op) -> Result<Op, OpError> {
         )
         | Op::Skill(kg_domain::SkillOp::Add { path, .. })
         | Op::Project(kg_domain::ProjectOp::Add { path })
-        | Op::Diagnostics(kg_domain::DiagnosticsOp::Export { path: Some(path) }) => {
+        | Op::Diagnostics(kg_domain::DiagnosticsOp::Export { path: Some(path) })
+        | Op::Browser(BrowserOp::Screenshot {
+            path: Some(path), ..
+        }) => {
             absolute(path);
         }
         Op::Plugin(PluginOp::New { name, dir }) => {

@@ -2,11 +2,11 @@ use std::process::Command;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
-use gpui_kit::TestAppContext;
+use gpui::TestAppContext;
 use kg_core::Workspace;
 use kg_domain::{
-    EnvironmentSpec, EventKind, Op, OpError, OpResult, PluginId, PluginOp, ProjectId, Run,
-    ThreadOp, ThreadStatus, Timestamp, TurnOutcome,
+    EventKind, Op, OpError, OpResult, PluginId, ProjectId, ThreadOp, ThreadStatus, Timestamp,
+    TurnOutcome,
 };
 use serde_json::{Value, json};
 
@@ -14,9 +14,10 @@ use crate::PluginHostGlobal;
 use crate::source;
 
 use super::{
-    ID, IDLE_PLUGIN, QUIET_PLUGIN, THREAD, answer_standalone, answered, catalog, check_plugin,
-    downloads_forwarding, event_plugin, event_script, forward, forwarded, forwarding, install,
-    installed_at, job_seen, open, plugin_loaded, plugin_op, run, sample_manifest, sleep_command,
+    ID, IDLE_PLUGIN, QUIET_PLUGIN, THREAD, answer_standalone, answered, check_plugin,
+    downloads_forwarding, emit_events, event_plugin, event_script, event_script_for, forward,
+    forwarded, forwarding, install, installed_at, job_seen, loaded_plugin, open, plugin_disable,
+    plugin_loaded, plugin_op, run, run_op, sample_manifest, sleep_command, standalone_approval,
     thread, write_plugin,
 };
 
@@ -69,11 +70,47 @@ fn shared_logs_escape_messages_and_resume_after_complete_lines() {
     assert!("unknown".parse::<crate::Level>().is_err());
 }
 
+#[gpui::test]
+fn the_log_queue_drops_messages_past_its_byte_budget(cx: &mut TestAppContext) {
+    let data = tempfile::tempdir().unwrap();
+    let id = PluginId(ID.into());
+    let store = crate::secret::Store::new(None, data.path().to_path_buf());
+    let message = "x".repeat(64 * 1024);
+    cx.update(|cx| {
+        let sink = crate::log::sink(cx, id.clone(), store);
+        for _ in 0..64 {
+            sink(kg_script::LogLevel::Info, &message);
+        }
+    });
+    let path = kg_core::plugin_log_file(data.path(), &id);
+    let mut last = 0;
+    let mut stable = 0;
+    for _ in 0..200 {
+        cx.run_until_parked();
+        std::thread::sleep(Duration::from_millis(5));
+        let lines = std::fs::read_to_string(&path)
+            .unwrap_or_default()
+            .lines()
+            .count();
+        if lines > 0 && lines == last {
+            stable += 1;
+            if stable == 10 {
+                break;
+            }
+        } else {
+            stable = 0;
+            last = lines;
+        }
+    }
+    assert!(last > 0, "the log queue delivered nothing");
+    assert!(last <= 16, "the log queue kept {last} 64 KiB messages");
+}
+
 #[test]
 fn scaffold_and_types_match_the_running_shell() {
     let directory = tempfile::tempdir().unwrap();
     let root = directory.path().join("my-plugin");
-    crate::development::new("my-plugin", Some(root.clone()), &catalog()).unwrap();
+    crate::development::new("my-plugin", Some(root.clone())).unwrap();
     check_plugin(&root).unwrap();
     let host = std::fs::read_to_string(root.join("kagan.d.ts")).unwrap();
     assert!(host.contains("declare module \"kagan/jobs\""));
@@ -86,29 +123,23 @@ fn scaffold_and_types_match_the_running_shell() {
     assert!(host.contains("prompt?: string"));
     assert!(host.contains("export function startAgain(id: string): Promise<Thread>"));
     assert!(host.contains("export function open(threadId: string, url: string): Promise<View>"));
+    assert!(
+        !host.contains("overlay"),
+        "native overlays are gone: {host}"
+    );
     assert!(host.contains("declare module \"kagan/downloads\""));
     assert!(host.contains("export function download(url: string, dest: string"));
-    assert!(host.contains("overlay?: { width: number; height: number }"));
-    let shell = std::fs::read_to_string(root.join("gpui-kit.d.ts")).unwrap();
-    assert!(shell.contains("View"));
-    for call in [
-        "on_drag<",
-        "on_drag_move<",
-        "on_drop<",
-        "interface DropEvent",
-    ] {
-        assert!(shell.contains(call), "{call} is declared");
-    }
-    assert!(crate::development::new("my-plugin", Some(root), &catalog()).is_err());
-    assert!(crate::development::new("../escape", None, &catalog()).is_err());
+    assert!(host.contains("declare module \"kagan/sidecar\""));
+    assert!(host.contains("export function changed(afterSeq: number): Promise<SidecarStatus>"));
+    assert!(crate::development::new("my-plugin", Some(root)).is_err());
+    assert!(crate::development::new("../escape", None).is_err());
 }
 
 #[test]
 fn a_name_the_disk_cannot_hold_is_refused_plainly() {
     let directory = tempfile::tempdir().unwrap();
     let name = "a".repeat(300);
-    let error =
-        crate::development::new(&name, Some(directory.path().join(&name)), &catalog()).unwrap_err();
+    let error = crate::development::new(&name, Some(directory.path().join(&name))).unwrap_err();
     assert_eq!(error.to_string(), "the plugin name is too long");
 }
 
@@ -118,8 +149,8 @@ fn a_name_the_disk_cannot_hold_is_refused_plainly() {
 fn a_folder_that_is_already_there_is_refused_plainly() {
     let directory = tempfile::tempdir().unwrap();
     let root = directory.path().join("my-plugin");
-    crate::development::new("my-plugin", Some(root.clone()), &catalog()).unwrap();
-    let error = crate::development::new("my-plugin", Some(root.clone()), &catalog()).unwrap_err();
+    crate::development::new("my-plugin", Some(root.clone())).unwrap();
+    let error = crate::development::new("my-plugin", Some(root.clone())).unwrap_err();
     assert!(matches!(error, OpError::Invalid(_)), "{error:?}");
     let said = error.to_string();
     assert!(said.contains(&root.display().to_string()), "{said:?}");
@@ -207,7 +238,7 @@ fn a_git_step_past_its_limit_says_so() {
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_thread_idle_event_reaches_only_a_subscribed_plugin(cx: &mut TestAppContext) {
     let idle = event_plugin(IDLE_PLUGIN, &["thread.idle"]);
     let quiet = event_plugin(QUIET_PLUGIN, &["thread.archived"]);
@@ -238,16 +269,7 @@ fn a_thread_idle_event_reaches_only_a_subscribed_plugin(cx: &mut TestAppContext)
         .unwrap();
     drop(store);
     assert!(persisted.iter().any(|event| event.kind == EventKind::Idle));
-    cx.update(|cx| {
-        Workspace::global(cx).update(cx, |_, cx| {
-            for event in persisted {
-                cx.emit(kg_core::WorkspaceEvent::Event {
-                    event: Box::new(event),
-                    project_id: ProjectId("prj_test".into()),
-                });
-            }
-        });
-    });
+    emit_events(cx, persisted);
 
     for _ in 0..2000 {
         cx.run_until_parked();
@@ -272,7 +294,7 @@ fn a_thread_idle_event_reaches_only_a_subscribed_plugin(cx: &mut TestAppContext)
     assert!(!quiet_seen.exists());
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn turn_events_reach_a_subscribed_plugin(cx: &mut TestAppContext) {
     let plugin = event_plugin(
         "dev.test.turns",
@@ -283,33 +305,9 @@ fn turn_events_reach_a_subscribed_plugin(cx: &mut TestAppContext) {
     let dir = data.join("plugins").join("dev.test.turns").join("data");
     let started_path = dir.join("started.json");
     let ended_path = dir.join("ended.json");
-    let started_js = serde_json::to_string(&started_path.display().to_string()).unwrap();
-    let ended_js = serde_json::to_string(&ended_path.display().to_string()).unwrap();
     std::fs::write(
         plugin.path().join("main.js"),
-        format!(
-            r#"
-import {{ View }} from "gpui-kit";
-import {{ next, reply }} from "kagan/jobs";
-import {{ writeFile }} from "fs/promises";
-export default class Plugin extends View {{
-  init(_props, cx) {{
-    cx.spawn(async () => {{
-      for (;;) {{
-        const job = await next();
-        if (job.kind !== "event") continue;
-        const path = job.type === "turn.started" ? {started_js} : {ended_js};
-        await writeFile(path, JSON.stringify({{
-          kind: job.kind, type: job.type, threadId: job.threadId, projectId: job.projectId, data: job.data
-        }}));
-        reply(job.id, null);
-      }}
-    }});
-  }}
-  render() {{ return "plugin"; }}
-}}
-"#
-        ),
+        event_script_for("turn.started", &started_path, &ended_path),
     )
     .unwrap();
     let mut store = kg_store::Store::open(data.join("kagan.sqlite3")).unwrap();
@@ -327,16 +325,7 @@ export default class Plugin extends View {{
         )
         .unwrap();
     drop(store);
-    cx.update(|cx| {
-        Workspace::global(cx).update(cx, |_, cx| {
-            for event in persisted {
-                cx.emit(kg_core::WorkspaceEvent::Event {
-                    event: Box::new(event),
-                    project_id: ProjectId("prj_test".into()),
-                });
-            }
-        });
-    });
+    emit_events(cx, persisted);
     let started = job_seen(cx, &started_path, "turn.started");
     assert_eq!(started["data"], Value::Null, "{started}");
     let ended = job_seen(cx, &ended_path, "turn.ended");
@@ -347,7 +336,7 @@ export default class Plugin extends View {{
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn created_and_deleted_events_carry_the_project(cx: &mut TestAppContext) {
     let plugin = event_plugin("dev.test.life", &["thread.created", "thread.deleted"]);
     open(cx, &[installed_at(plugin.path())]);
@@ -361,21 +350,10 @@ fn created_and_deleted_events_carry_the_project(cx: &mut TestAppContext) {
 
     let OpResult::Thread(forked) = run(
         cx,
-        Op::Thread(ThreadOp::Run(Box::new(Run {
-            link: kg_domain::Link::Terminal,
-            project_id: ProjectId("prj_test".into()),
-            program: if cfg!(windows) { "cmd.exe" } else { "/bin/sh" }.into(),
-            title: None,
-            environment: EnvironmentSpec::ProjectDefault,
-            visibility: None,
-            parent_thread_id: None,
-            quiet: false,
-            lifecycle_owner_thread_id: None,
-            options: Vec::new(),
-            prompt: None,
-            prompt_file: None,
-            metadata: None,
-        }))),
+        run_op(
+            if cfg!(windows) { "cmd.exe" } else { "/bin/sh" }.into(),
+            None,
+        ),
     )
     .unwrap() else {
         panic!("run")
@@ -415,7 +393,7 @@ fn created_and_deleted_events_carry_the_project(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn removing_a_project_delivers_deleted_events_to_plugins(cx: &mut TestAppContext) {
     let plugin = event_plugin("dev.test.removal", &["thread.deleted"]);
     open(cx, &[installed_at(plugin.path())]);
@@ -446,23 +424,18 @@ fn removing_a_project_delivers_deleted_events_to_plugins(cx: &mut TestAppContext
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_plugin_without_powers_says_what_it_cannot_do(cx: &mut TestAppContext) {
     let plugin = tempfile::tempdir().unwrap();
     let mut value = sample_manifest();
     value["powers"] = json!({});
     value["settings"] = json!({});
+    value["tools"] = json!([]);
+    value.as_object_mut().unwrap().remove("instructions");
     write_plugin(plugin.path(), &value);
     open(cx, &[]);
     let install_task = plugin_op(cx, install(plugin.path().display().to_string(), None, None));
-    let approval = cx.read(|cx| {
-        Workspace::global(cx)
-            .read(cx)
-            .approvals()
-            .next()
-            .cloned()
-            .unwrap()
-    });
+    let approval = standalone_approval(cx);
     let detail = approval.detail.expect("the card's parts");
     assert!(
         detail.powers.is_empty(),
@@ -473,7 +446,7 @@ fn a_plugin_without_powers_says_what_it_cannot_do(cx: &mut TestAppContext) {
     assert!(cx.foreground_executor().block_test(install_task).is_err());
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn process_run_refuses_an_env_name_outside_the_grant(cx: &mut TestAppContext) {
     cx.executor().allow_parking();
     let (_plugin, _grant) = forwarding(
@@ -492,7 +465,7 @@ fn process_run_refuses_an_env_name_outside_the_grant(cx: &mut TestAppContext) {
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 fn process_run_passes_only_allowlisted_env_into_the_child(cx: &mut TestAppContext) {
     cx.executor().allow_parking();
     let (_plugin, _grant) = forwarding(
@@ -515,7 +488,7 @@ fn process_run_passes_only_allowlisted_env_into_the_child(cx: &mut TestAppContex
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 fn process_run_starts_a_data_program_in_the_data_folder(cx: &mut TestAppContext) {
     use std::os::unix::fs::PermissionsExt as _;
 
@@ -566,7 +539,7 @@ fn process_run_starts_a_data_program_in_the_data_folder(cx: &mut TestAppContext)
 
 // Without the power the host never registers the module, so the script's import fails the
 // load instead of reaching the network.
-#[gpui_kit::test]
+#[gpui::test]
 fn downloads_stays_unregistered_without_the_power(cx: &mut TestAppContext) {
     cx.executor().allow_parking();
     let (_plugin, _grant) = downloads_forwarding(cx, json!({}));
@@ -582,7 +555,7 @@ fn downloads_stays_unregistered_without_the_power(cx: &mut TestAppContext) {
     assert!(error.to_string().contains("downloads"), "{error}");
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn downloads_rejects_a_bad_digest_before_the_network(cx: &mut TestAppContext) {
     cx.executor().allow_parking();
     let (_plugin, _grant) = downloads_forwarding(
@@ -599,7 +572,7 @@ fn downloads_rejects_a_bad_digest_before_the_network(cx: &mut TestAppContext) {
     assert!(refused.contains("64 hex"), "{refused}");
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn downloads_rejects_a_dest_outside_the_data_folder(cx: &mut TestAppContext) {
     cx.executor().allow_parking();
     let (_plugin, _grant) = downloads_forwarding(
@@ -619,7 +592,7 @@ fn downloads_rejects_a_dest_outside_the_data_folder(cx: &mut TestAppContext) {
     }
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn unloading_a_plugin_cancels_its_downloads(cx: &mut TestAppContext) {
     cx.executor().allow_parking();
     let (_plugin, _grant) = downloads_forwarding(
@@ -634,31 +607,16 @@ fn unloading_a_plugin_cancels_its_downloads(cx: &mut TestAppContext) {
         &json!(["https://api.github.com/tool.tgz", "tool.tgz", {"sha256": "not-hex"}]),
     )
     .unwrap_err();
-    let cancel = cx
-        .read(|cx| {
-            cx.global::<PluginHostGlobal>()
-                .0
-                .read(cx)
-                .active
-                .get(&PluginId(ID.into()))
-                .and_then(|active| active.loaded.as_ref())
-                .map(|loaded| loaded.downloads.shared())
-        })
+    let cancel = loaded_plugin(cx, |loaded| loaded.downloads.shared())
         .expect("the download test plugin is loaded");
-    assert!(!cancel.load(Ordering::SeqCst));
-    run(
-        cx,
-        Op::Plugin(PluginOp::Disable {
-            id: PluginId(ID.into()),
-        }),
-    )
-    .unwrap();
-    assert!(cancel.load(Ordering::SeqCst));
+    assert!(!cancel.cancel().load(Ordering::SeqCst));
+    run(cx, Op::Plugin(plugin_disable(ID))).unwrap();
+    assert!(cancel.cancel().load(Ordering::SeqCst));
 }
 
 // The manifest never grants a denied variable, but a tampered in-memory grant must still lose
 // to the runtime denylist.
-#[gpui_kit::test]
+#[gpui::test]
 fn process_run_refuses_a_denied_env_even_when_the_grant_names_it(cx: &mut TestAppContext) {
     cx.executor().allow_parking();
     let (_plugin, _grant) = forwarding(
@@ -687,4 +645,33 @@ fn process_run_refuses_a_denied_env_even_when_the_grant_names_it(cx: &mut TestAp
     )
     .unwrap_err();
     assert!(refused.contains("cannot be set"), "{refused}");
+}
+
+#[cfg(unix)]
+#[gpui::test]
+fn plugin_folders_are_private_and_existing_ones_are_tightened(cx: &mut TestAppContext) {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    use super::{call, open_kept, plugin_dir};
+
+    let plugin = plugin_dir();
+    let data = tempfile::tempdir().unwrap();
+    let path = data.path().to_path_buf();
+    let plugins = path.join("plugins");
+    let id_dir = plugins.join(ID);
+    let plugin_data = id_dir.join("data");
+    std::fs::create_dir_all(&plugin_data).unwrap();
+    for folder in [&plugins, &id_dir, &plugin_data] {
+        std::fs::set_permissions(folder, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    open_kept(cx, &path, data, &[installed_at(plugin.path())]);
+    call(cx, "echo", json!({ "text": "hi" })).unwrap();
+    for folder in [&plugins, &id_dir, &plugin_data] {
+        let mode = std::fs::symlink_metadata(folder)
+            .unwrap()
+            .permissions()
+            .mode()
+            & 0o777;
+        assert_eq!(mode, 0o700, "{} is {mode:o}", folder.display());
+    }
 }

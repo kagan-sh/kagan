@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use gpui_kit::{AppContext as _, AsyncApp, Entity};
+use gpui::{AppContext as _, AsyncApp, Entity};
 use kg_core::{Requester, Workspace};
 use kg_domain::{ConfigOp, OpError, OpResult, PluginId, ProjectId, ThreadId};
 use serde_json::Value;
@@ -150,7 +150,7 @@ pub(in crate::runtime::ops) fn remember_setting(
     value: &Value,
     folder: Option<&PathBuf>,
     activation: u64,
-    cx: &mut gpui_kit::Context<PluginHost>,
+    cx: &mut gpui::Context<PluginHost>,
 ) -> Result<()> {
     if host.activation(id) != Some(activation) {
         return Ok(());

@@ -137,16 +137,7 @@ impl AutomationTime {
         in_minutes: Option<u16>,
         now: Timestamp,
     ) -> Result<Self, String> {
-        let chosen = [
-            every.is_some(),
-            daily.is_some(),
-            weekdays.is_some(),
-            cron.is_some(),
-            in_minutes.is_some(),
-        ]
-        .into_iter()
-        .filter(|chosen| *chosen)
-        .count();
+        let chosen = chosen_time_flags(every, daily, weekdays, cron, in_minutes);
         if chosen != 1 {
             return Err(
                 "an automation needs a time: --every, --daily, --weekdays, --cron, or --in".into(),
@@ -179,7 +170,7 @@ impl AutomationTime {
             });
         }
         if let Some(expression) = cron {
-            Cron::parse(expression)?;
+            Cron::parse(expression).map_err(|error| error.to_string())?;
             return Ok(Self::Cron {
                 expression: expression.trim().to_owned(),
             });
@@ -325,6 +316,25 @@ pub enum AutomationOp {
     },
 }
 
+fn chosen_time_flags(
+    every: Option<u16>,
+    daily: Option<Clock>,
+    weekdays: Option<Clock>,
+    cron: Option<&str>,
+    in_minutes: Option<u16>,
+) -> usize {
+    [
+        every.is_some(),
+        daily.is_some(),
+        weekdays.is_some(),
+        cron.is_some(),
+        in_minutes.is_some(),
+    ]
+    .into_iter()
+    .filter(|chosen| *chosen)
+    .count()
+}
+
 const NAME_MAX: usize = 120;
 
 pub(super) fn valid(op: &AutomationOp) -> Result<(), String> {
@@ -345,7 +355,7 @@ pub(super) fn valid(op: &AutomationOp) -> Result<(), String> {
             name_text(name)?;
             text(body)?;
             program_line(program)?;
-            link_valid(*link, program, options)?;
+            link_valid(*link, program, options).map_err(|error| error.to_string())?;
             AutomationTime::from_flags(
                 *every,
                 *daily,
@@ -376,16 +386,7 @@ pub(super) fn valid(op: &AutomationOp) -> Result<(), String> {
             if let Some(program) = program {
                 program_line(program)?;
             }
-            let times = [
-                every.is_some(),
-                daily.is_some(),
-                weekdays.is_some(),
-                cron.is_some(),
-                in_minutes.is_some(),
-            ]
-            .into_iter()
-            .filter(|chosen| *chosen)
-            .count();
+            let times = chosen_time_flags(*every, *daily, *weekdays, cron.as_deref(), *in_minutes);
             if times > 1 {
                 return Err(
                     "an update takes one time: --every, --daily, --weekdays, --cron, or --in"
@@ -443,23 +444,33 @@ fn program_line(program: &str) -> Result<(), String> {
         .map_err(|error| error.to_string())
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
+pub enum LinkError {
+    #[error("an option is id=value")]
+    OptionPair,
+    #[error("a chat thread needs an agent that speaks ACP")]
+    NeedsAgent,
+    #[error("agent options need a chat thread: add --link acp")]
+    OptionsNeedChat,
+}
+
 /// Whether a link, a program line and its options go together.
 ///
 /// # Errors
 ///
 /// An option is not `id=value`, options are set on a terminal thread, or a chat thread names a
 /// program that does not speak ACP.
-pub fn link_valid(link: Link, program: &str, options: &[OptionChoice]) -> Result<(), String> {
+pub fn link_valid(link: Link, program: &str, options: &[OptionChoice]) -> Result<(), LinkError> {
     for option in options {
         if option.id.trim().is_empty() || option.value.trim().is_empty() {
-            return Err("an option is id=value".into());
+            return Err(LinkError::OptionPair);
         }
     }
     if link == Link::Acp && crate::acp_command(program.trim()).is_none() {
-        return Err("a chat thread needs an agent that speaks ACP".into());
+        return Err(LinkError::NeedsAgent);
     }
     if !options.is_empty() && link == Link::Terminal {
-        return Err("agent options need a chat thread: add --link acp".into());
+        return Err(LinkError::OptionsNeedChat);
     }
     Ok(())
 }

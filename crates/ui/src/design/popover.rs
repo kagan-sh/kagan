@@ -1,14 +1,14 @@
 //! The one card the composer's menus wear: the `+` list, the mode list, the model list, and the
 //! `/` and `@` lists.
 
-use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::scroll::ScrollableElement as _;
-use gpui_kit::component::v_flex;
-use gpui_kit::prelude::FluentBuilder as _;
-use gpui_kit::{
-    AnyElement, App, Hsla, InteractiveElement as _, IntoElement, ParentElement as _, Pixels,
-    ScrollHandle, StatefulInteractiveElement as _, Styled as _, div, px,
+use gpui::prelude::FluentBuilder as _;
+use gpui::{
+    AnyElement, App, BoxShadow, Hsla, InteractiveElement as _, IntoElement, ParentElement as _,
+    Pixels, ScrollHandle, StatefulInteractiveElement as _, Styled as _, div, px,
 };
+use kg_kit::component::ActiveTheme as _;
+use kg_kit::component::scroll::ScrollableElement as _;
+use kg_kit::component::v_flex;
 
 use super::{SpaceStep, fixed, palette_tokens, space, token_color};
 use crate::theme::TypeScale as _;
@@ -17,7 +17,7 @@ use crate::ui_registry::Facts;
 
 pub(crate) struct PopoverTrigger<E>(pub(crate) E);
 
-impl<E> gpui_kit::component::Selectable for PopoverTrigger<E> {
+impl<E> kg_kit::component::Selectable for PopoverTrigger<E> {
     fn selected(self, _: bool) -> Self {
         self
     }
@@ -49,15 +49,30 @@ pub(crate) enum Width {
     Column,
 }
 
+pub(crate) fn elevation(cx: &App) -> Vec<BoxShadow> {
+    if !cx.theme().mode.is_dark() {
+        return Vec::new();
+    }
+    vec![
+        BoxShadow::new(px(0.), px(6.), gpui::hsla(0., 0., 0., 0.28))
+            .blur_radius(px(8.))
+            .spread_radius(px(-2.)),
+        BoxShadow::new(px(0.), px(2.), gpui::hsla(0., 0., 0., 0.24))
+            .blur_radius(px(3.))
+            .spread_radius(px(-1.)),
+    ]
+}
+
 /// The card a menu under the box wears: the popover fill, one hairline, the box's radius, and its
 /// 8-point inset.
-pub(crate) fn card(id: &'static str, width: Width, cx: &App) -> gpui_kit::Stateful<gpui_kit::Div> {
+pub(crate) fn card(id: &'static str, width: Width, cx: &App) -> gpui::Stateful<gpui::Div> {
     let card = div()
         .id(id)
         .bg(cx.theme().popover)
         .rounded(cx.theme().radius)
         .border_1()
         .border_color(cx.theme().border)
+        .shadow(elevation(cx))
         .p(px(space(SpaceStep::Sm, cx)));
     match width {
         Width::At(width) => card.w(px(width)),
@@ -95,7 +110,7 @@ pub(crate) fn switch(state: Switch, cx: &App) -> AnyElement {
         .p(px(2.))
         .rounded(px(999.))
         .bg(track)
-        .when(on, gpui_kit::Styled::justify_end)
+        .when(on, gpui::Styled::justify_end)
         .child(div().size(px(12.)).rounded(px(999.)).bg(knob))
         .into_any_element()
 }
@@ -108,12 +123,12 @@ pub(crate) enum Edge {
 }
 
 // The 16-point fade a cut edge takes, into the card's own fill. The caller positions it.
-pub(crate) fn fade(edge: Edge, cx: &App) -> gpui_kit::Div {
+pub(crate) fn fade(edge: Edge, cx: &App) -> gpui::Div {
     fade_on(edge, cx.theme().popover, cx)
 }
 
 // The same fade into a surface of the caller's own, such as a page's background.
-pub(crate) fn fade_on(edge: Edge, fill: gpui_kit::Hsla, cx: &App) -> gpui_kit::Div {
+pub(crate) fn fade_on(edge: Edge, fill: gpui::Hsla, cx: &App) -> gpui::Div {
     let top = matches!(edge, Edge::Top);
     let bg = fill;
     let (start, end) = if top {
@@ -123,10 +138,10 @@ pub(crate) fn fade_on(edge: Edge, fill: gpui_kit::Hsla, cx: &App) -> gpui_kit::D
     };
     div()
         .h(px(space(SpaceStep::Lg, cx)))
-        .bg(gpui_kit::linear_gradient(
+        .bg(gpui::linear_gradient(
             180.,
-            gpui_kit::linear_color_stop(start, 0.),
-            gpui_kit::linear_color_stop(end, 1.),
+            gpui::linear_color_stop(start, 0.),
+            gpui::linear_color_stop(end, 1.),
         ))
 }
 
@@ -142,6 +157,14 @@ pub(crate) fn empty_row(id: &'static str, name: &str, text: String, cx: &App) ->
         .into_any_element()
 }
 
+#[derive(Default)]
+pub(crate) struct ListOptions {
+    pub(crate) min_h: Option<Pixels>,
+    pub(crate) pad_right: Option<Pixels>,
+    pub(crate) fade_ids: Option<(&'static str, &'static str)>,
+    pub(crate) facts: Option<Facts>,
+}
+
 pub(crate) fn scrolled_list(
     id: &'static str,
     scroll: &ScrollHandle,
@@ -149,46 +172,40 @@ pub(crate) fn scrolled_list(
     rows: Vec<AnyElement>,
     fill: Hsla,
     cx: &App,
-) -> gpui_kit::Div {
-    scrolled_list_with(
-        id,
-        scroll,
-        max_h,
-        px(0.),
-        px(0.),
-        rows,
-        fill,
-        None,
-        None,
-        cx,
-    )
+) -> gpui::Div {
+    scrolled_list_with(id, scroll, max_h, rows, fill, ListOptions::default(), cx)
 }
 
-#[expect(
-    clippy::too_many_arguments,
-    reason = "shared scrollable-list primitive with optional min-height, gutter, fade IDs, and facts"
-)]
 pub(crate) fn scrolled_list_with(
     id: &'static str,
     scroll: &ScrollHandle,
     max_h: Pixels,
-    min_h: Pixels,
-    pad_right: Pixels,
     rows: Vec<AnyElement>,
     fill: Hsla,
-    fade_ids: Option<(&'static str, &'static str)>,
-    facts: Option<Facts>,
+    options: ListOptions,
     cx: &App,
-) -> gpui_kit::Div {
+) -> gpui::Div {
+    let ListOptions {
+        min_h,
+        pad_right,
+        fade_ids,
+        facts,
+    } = options;
     let offset = scroll.offset().y;
     let above = offset < px(0.);
     let below = offset > -scroll.max_offset().y + px(fixed::SCROLL_EDGE);
-    let list = v_flex()
-        .id(id)
-        .w_full()
-        .max_h(max_h)
-        .when(min_h > px(0.), |l| l.min_h(min_h))
-        .when(pad_right > px(0.), |l| l.pr(pad_right))
+    let list = v_flex().id(id).w_full().max_h(max_h);
+    let list = if let Some(min_h) = min_h {
+        list.min_h(min_h)
+    } else {
+        list
+    };
+    let list = if let Some(pad_right) = pad_right {
+        list.pr(pad_right)
+    } else {
+        list
+    };
+    let list = list
         .track_scroll(scroll)
         .overflow_y_scroll()
         .children(rows)
@@ -200,7 +217,7 @@ pub(crate) fn scrolled_list_with(
     let (top_id, bottom_id) = fade_ids.unzip();
     let edge_fade = |edge: Edge, id: Option<&'static str>| {
         let fade = fade_on(edge, fill, cx);
-        let pos = |d: gpui_kit::Div| {
+        let pos = |d: gpui::Div| {
             let d = d.absolute().left_0().right_0();
             if matches!(edge, Edge::Top) {
                 d.top_0()

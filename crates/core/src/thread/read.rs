@@ -1,7 +1,7 @@
 use std::future::Future;
 use std::time::Duration;
 
-use gpui_kit::{App, AsyncApp, Entity, Task, WeakEntity};
+use gpui::{App, AsyncApp, Entity, Task, WeakEntity};
 use kg_domain::{
     EVENTS_PAGE, EventKind, OpError, OpResult, Order, ThreadId, ThreadStatus, ToolOutcome,
     WaitOutcome,
@@ -381,7 +381,7 @@ pub(super) async fn call_tool(
 
 async fn record(this: &WeakEntity<Workspace>, id: &ThreadId, kind: EventKind, cx: &mut AsyncApp) {
     if let Err(error) = Workspace::events(this, id.clone(), vec![kind], cx).await {
-        eprintln!("kg: could not record a tool event: {error}");
+        crate::log::error(format_args!("could not record a tool event: {error}"));
     }
 }
 

@@ -1,9 +1,9 @@
-use gpui_kit::{Context, Window};
+use gpui::{Context, Window};
 
 use super::nav::Category;
-use gpui_kit::Focusable as _;
+use gpui::Focusable as _;
 
-use super::{CloseSettings, pages, plugins};
+use super::{CloseSettings, plugins};
 use crate::kagan::{Kagan, OpenSettings as OpenSettingsAction};
 use crate::theme::ThemeState;
 
@@ -41,6 +41,7 @@ impl Kagan {
     }
 
     pub(crate) fn open_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        super::super::layout::presets::refresh(cx);
         if !self.in_settings() {
             self.screen.remember_center(window, cx);
             self.return_row = self
@@ -68,9 +69,6 @@ impl Kagan {
         // A hand edit of the variables file is only seen by a reload, so Settings reads it on open.
         let variables = self.settings.variables.clone();
         variables.update(cx, crate::kagan::variables::Variables::reload);
-        for (id, _) in pages::plugin_entries(cx) {
-            self.mount_settings_view(&id, window, cx);
-        }
     }
 
     pub(in crate::kagan) fn manage_plugins(&mut self, window: &mut Window, cx: &mut Context<Self>) {

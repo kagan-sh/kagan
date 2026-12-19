@@ -3,33 +3,30 @@ use std::collections::VecDeque;
 use std::fs::File;
 use std::process::Stdio;
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
-use agent_client_protocol::{Channel, TransportFrame};
-use gpui_kit::BackgroundExecutor;
+use gpui::BackgroundExecutor;
 use kg_domain::TEXT_MAX;
-use kg_process::Process;
+use kg_process::{Process, UNSET_ENV};
 
 use super::client::{AcpError, Launch};
+use super::proto::{self, Message};
 
 pub(super) const EXIT_GRACE: Duration = Duration::from_secs(2);
 const TAIL_LINES: usize = 20;
 const LINE_MAX: usize = TEXT_MAX;
-const TICK: Duration = Duration::from_millis(20);
-// Idle threads cost 4 wakes a second, not 50, so the first chunk after an idle prompt can wait 250 ms.
-const IDLE_TICK: Duration = Duration::from_millis(250);
-const BUSY: Duration = Duration::from_secs(1);
 const READ_BACKLOG: usize = 64;
 
 pub(super) struct Transport {
-    pub(super) lines: std::sync::mpsc::Receiver<String>,
-    pub(super) frames: futures::channel::mpsc::UnboundedSender<TransportFrame>,
-    pub(super) channel: Channel,
+    pub(super) lines: async_channel::Receiver<String>,
+    pub(super) frames: futures::channel::mpsc::UnboundedSender<Message>,
+    pub(super) inbound: futures::channel::mpsc::UnboundedReceiver<Message>,
+    pub(super) outbound: futures::channel::mpsc::UnboundedSender<Message>,
 }
 
 pub(super) fn spawn(launch: &Launch) -> Result<Process, AcpError> {
     let mut command = std::process::Command::new(&launch.program);
-    for key in ["KG_ENVIRONMENT_ID", "KG_DATA_DIR", "KG_NO_START"] {
+    for key in UNSET_ENV {
         command.env_remove(key);
     }
     command.args(&launch.args).current_dir(&launch.cwd).envs(
@@ -134,19 +131,20 @@ pub(super) fn carry(
         read_lines(errors, |line| remember(&reader, line));
     })?;
     // Bounded, so an agent that floods its output waits for kagan instead of growing the queue.
-    let (lines, read) = std::sync::mpsc::sync_channel(READ_BACKLOG);
+    let (lines, read) = async_channel::bounded(READ_BACKLOG);
     worker("kg-acp-read", move || {
         read_lines(output, |line| {
-            let _ = lines.send(line);
+            let _ = lines.send_blocking(line);
         });
     })?;
-    let (frames, inbound) = futures::channel::mpsc::unbounded::<TransportFrame>();
-    let (outbound, written) = futures::channel::mpsc::unbounded::<TransportFrame>();
+    let (frames, inbound) = futures::channel::mpsc::unbounded::<Message>();
+    let (outbound, written) = futures::channel::mpsc::unbounded::<Message>();
     worker("kg-acp-write", move || write_frames(input, written))?;
     Ok(Transport {
         lines: read,
         frames,
-        channel: Channel::new(inbound, outbound),
+        inbound,
+        outbound,
     })
 }
 
@@ -197,10 +195,10 @@ impl<O: Output> Lines<O> {
             let kept = taken.min(room);
             if kept < taken && !self.noted {
                 self.noted = true;
-                eprintln!(
-                    "kg: the agent sent more than {} KiB on one line, so kagan cut it",
+                crate::log::error(format_args!(
+                    "the agent sent more than {} KiB on one line, so kagan cut it",
                     LINE_MAX / 1024
-                );
+                ));
             }
             line.extend_from_slice(&self.ahead[..kept]);
             self.ahead.drain(..taken);
@@ -219,11 +217,11 @@ fn text(line: &[u8]) -> String {
 
 fn write_frames(
     mut input: impl Input,
-    mut written: futures::channel::mpsc::UnboundedReceiver<TransportFrame>,
+    mut written: futures::channel::mpsc::UnboundedReceiver<Message>,
 ) {
     use futures::StreamExt as _;
-    while let Some(frame) = futures::executor::block_on(written.next()) {
-        let Ok(mut line) = frame.to_json() else {
+    while let Some(message) = futures::executor::block_on(written.next()) {
+        let Some(mut line) = message.to_json() else {
             continue;
         };
         line.push('\n');
@@ -234,6 +232,27 @@ fn write_frames(
 }
 
 #[cfg(unix)]
+macro_rules! wrap_pipes {
+    ($input:expr, $output:expr, $errors:expr) => {
+        Ok((
+            pipe($input)?,
+            std::io::BufReader::new(pipe($output)?),
+            std::io::BufReader::new(pipe($errors)?),
+        ))
+    };
+}
+
+#[cfg(windows)]
+macro_rules! wrap_pipes {
+    ($input:expr, $output:expr, $errors:expr) => {
+        Ok((
+            Write($input),
+            Read(futures::io::BufReader::new($output)),
+            Read(futures::io::BufReader::new($errors)),
+        ))
+    };
+}
+
 fn pipes(
     process: &mut Process,
 ) -> Result<
@@ -250,11 +269,7 @@ fn pipes(
     else {
         return Err(AcpError::NoPipes);
     };
-    Ok((
-        pipe(input)?,
-        std::io::BufReader::new(pipe(output)?),
-        std::io::BufReader::new(pipe(errors)?),
-    ))
+    wrap_pipes!(input, output, errors)
 }
 
 #[cfg(unix)]
@@ -277,82 +292,42 @@ fn blocking(fd: std::os::fd::OwnedFd) -> Result<File, AcpError> {
     Ok(File::from(fd))
 }
 
-#[cfg(windows)]
-fn pipes(
-    process: &mut Process,
-) -> Result<
-    (
-        impl Input + 'static,
-        impl Output + 'static,
-        impl Output + 'static,
-    ),
-    AcpError,
-> {
-    let child = process.child();
-    let (Some(input), Some(output), Some(errors)) =
-        (child.stdin.take(), child.stdout.take(), child.stderr.take())
-    else {
-        return Err(AcpError::NoPipes);
-    };
-    Ok((
-        Write(input),
-        Read(futures::io::BufReader::new(output)),
-        Read(futures::io::BufReader::new(errors)),
-    ))
-}
-
 pub(super) async fn pump(
-    lines: std::sync::mpsc::Receiver<String>,
-    frames: futures::channel::mpsc::UnboundedSender<TransportFrame>,
+    lines: async_channel::Receiver<String>,
+    frames: futures::channel::mpsc::UnboundedSender<Message>,
     connection: impl Future<Output = Result<(), AcpError>>,
     executor: &BackgroundExecutor,
 ) -> Result<(), AcpError> {
-    use std::sync::mpsc::TryRecvError;
     let mut connection = Box::pin(connection);
-    let mut heard = Instant::now();
     loop {
-        loop {
-            match lines.try_recv() {
-                Ok(line) => {
-                    heard = Instant::now();
-                    // A line that is not a message is the agent printing for itself, such as a
-                    // test harness's summary as it ends. It is not asking anything, so there is
-                    // nothing to answer, and an answer would be a write to a pipe the ending
-                    // agent may have closed: that failed write is then reported as its failure.
-                    if let TransportFrame::Single(message) = TransportFrame::parse_json(&line)
-                        && frames
-                            .unbounded_send(TransportFrame::Single(message))
-                            .is_err()
-                    {
-                        return Ok(());
-                    }
-                }
-                Err(TryRecvError::Empty) => break,
-                Err(TryRecvError::Disconnected) => {
-                    // The agent stopped writing. The connection still reads the frames queued
-                    // ahead of that end, so it is polled until it has answered them.
-                    frames.close_channel();
-                    return match futures::future::select(
-                        connection.as_mut(),
-                        executor.timer(EXIT_GRACE),
-                    )
-                    .await
-                    {
-                        futures::future::Either::Left((result, _)) => result,
-                        futures::future::Either::Right(_) => Ok(()),
-                    };
+        let next = std::pin::pin!(lines.recv());
+        match futures::future::select(next, connection.as_mut()).await {
+            futures::future::Either::Left((Ok(line), _)) => {
+                // A line that is not a message is the agent printing for itself, such as a
+                // test harness's summary as it ends. It is not asking anything, so there is
+                // nothing to answer, and an answer would be a write to a pipe the ending
+                // agent may have closed: that failed write is then reported as its failure.
+                if let Some(message) = proto::parse(&line)
+                    && frames.unbounded_send(message).is_err()
+                {
+                    return Ok(());
                 }
             }
-        }
-        let tick = if heard.elapsed() < BUSY {
-            TICK
-        } else {
-            IDLE_TICK
-        };
-        if let futures::future::Either::Left((result, _)) =
-            futures::future::select(connection.as_mut(), executor.timer(tick)).await
-        {
-            return result;
+            futures::future::Either::Left((Err(_), _)) => {
+                // The agent stopped writing. The connection still reads the frames queued
+                // ahead of that end, so it is polled until it has answered them.
+                frames.close_channel();
+                return match futures::future::select(
+                    connection.as_mut(),
+                    executor.timer(EXIT_GRACE),
+                )
+                .await
+                {
+                    futures::future::Either::Left((result, _)) => result,
+                    futures::future::Either::Right(_) => Ok(()),
+                };
+            }
+            futures::future::Either::Right((result, _)) => return result,
         }
     }
 }

@@ -2,7 +2,7 @@ use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
 use futures::lock::Mutex;
-use gpui_kit::{AppContext as _, AsyncApp, Entity, WeakEntity};
+use gpui::{AppContext as _, AsyncApp, Entity, WeakEntity};
 use kg_domain::{OpError, OpResult, ProjectId, Skill, SkillOp, SkillSource};
 
 use crate::Workspace;
@@ -92,7 +92,9 @@ const BUNDLED: &[(&str, &[(&str, &str)])] = &[
 ];
 
 mod catalog;
+mod hash_tree;
 mod plugin_commands;
+pub use hash_tree::hash_tree;
 
 use catalog::{Catalog, Loaded, materialize, read, shared, valid_name, write};
 
@@ -120,7 +122,21 @@ pub(crate) async fn catalog(
             ))
         })
         .map_err(closed)??;
-    let plugins = database.call(|store| store.plugins()).await?;
+    let active = crate::dispatch::forward(this, crate::PluginRequest::SafeModeActive, cx).await?;
+    let safe_mode = match active {
+        OpResult::Setting(serde_json::Value::Bool(on)) => on,
+        _ => matches!(
+            database
+                .call(|store| store.setting(kg_domain::prefs::PLUGIN_SAFE_MODE))
+                .await?,
+            Some(serde_json::Value::Bool(true))
+        ),
+    };
+    let plugins = if safe_mode {
+        Vec::new()
+    } else {
+        database.call(|store| store.plugins()).await?
+    };
     let OpResult::PluginCommands(commands) =
         crate::dispatch::forward(this, crate::PluginRequest::Commands, cx).await?
     else {
@@ -199,33 +215,6 @@ pub(crate) async fn mirror(
         Ok((root, names, errors))
     })
     .await
-}
-
-fn hash_tree(root: &Path) -> std::io::Result<String> {
-    use sha2::{Digest as _, Sha256};
-    fn visit(dir: &Path, root: &Path, hash: &mut Sha256) -> std::io::Result<()> {
-        let mut entries = std::fs::read_dir(dir)?.collect::<std::io::Result<Vec<_>>>()?;
-        entries.sort_by_key(std::fs::DirEntry::file_name);
-        for entry in entries {
-            let path = entry.path();
-            let relative = path.strip_prefix(root).unwrap_or(&path);
-            if path.is_dir() {
-                hash.update(b"dir\0");
-                hash.update(relative.to_string_lossy().as_bytes());
-                hash.update(b"\0");
-                visit(&path, root, hash)?;
-            } else {
-                hash.update(b"file\0");
-                hash.update(relative.to_string_lossy().as_bytes());
-                hash.update(b"\0");
-                hash.update(std::fs::read(&path)?);
-            }
-        }
-        Ok(())
-    }
-    let mut hash = Sha256::new();
-    visit(root, root, &mut hash)?;
-    Ok(hex::encode(hash.finalize()))
 }
 
 fn page_event(op: &SkillOp) -> Option<WorkspaceEvent> {

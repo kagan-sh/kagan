@@ -54,6 +54,25 @@ if [ "$1" = mutants ] && [ "$2" = --version ]; then
   echo "cargo-mutants 27.1.0"
   exit 0
 fi
+if [ "$1" = metadata ]; then
+  cat <<'JSON'
+{"packages":[
+{"id":"kg","name":"kg","dependencies":[{"name":"kg-core","kind":null},{"name":"kg-domain","kind":null},{"name":"kg-plugins","kind":null},{"name":"kg-process","kind":null},{"name":"kg-ui","kind":null},{"name":"kg-kit","kind":null}]},
+{"id":"kg-ui","name":"kg-ui","dependencies":[{"name":"kg-core","kind":null},{"name":"kg-domain","kind":null},{"name":"kg-plugins","kind":null},{"name":"kg-webview","kind":null},{"name":"kg-watch","kind":null},{"name":"kg-kit","kind":null}]},
+{"id":"kg-plugins","name":"kg-plugins","dependencies":[{"name":"kg-core","kind":null},{"name":"kg-domain","kind":null},{"name":"kg-process","kind":null},{"name":"kg-webview","kind":null},{"name":"kg-script","kind":null},{"name":"kg-watch","kind":null},{"name":"kg-kit","kind":null}]},
+{"id":"kg-script","name":"kg-script","dependencies":[]},
+{"id":"kg-core","name":"kg-core","dependencies":[{"name":"kg-domain","kind":null},{"name":"kg-process","kind":null},{"name":"kg-store","kind":null},{"name":"kg-terminal","kind":null}]},
+{"id":"kg-store","name":"kg-store","dependencies":[{"name":"kg-domain","kind":null}]},
+{"id":"kg-domain","name":"kg-domain","dependencies":[]},
+{"id":"kg-process","name":"kg-process","dependencies":[]},
+{"id":"kg-terminal","name":"kg-terminal","dependencies":[{"name":"kg-process","kind":null}]},
+{"id":"kg-webview","name":"kg-webview","dependencies":[{"name":"kg-kit","kind":null}]},
+{"id":"kg-watch","name":"kg-watch","dependencies":[]},
+{"id":"kg-kit","name":"kg-kit","dependencies":[]}
+],"resolve":{"nodes":[]}}
+JSON
+  exit 0
+fi
 if [ "$1" = mutants ]; then
   prev=
   dir=
@@ -95,6 +114,17 @@ if [ "$1" = --version ]; then
   echo "ast-grep ${AST_GREP_VERSION:-0.51.3}"
   exit 0
 fi
+if [ "$1" = scan ]; then
+  src=
+  for arg in "$@"; do
+    src=$arg
+  done
+  find "$src" -type f -name '*.rs' -exec awk '
+    index($0, "//") > 0 {
+      printf "{\"file\":\"%s\",\"ruleId\":\"comment\",\"message\":\"comment\",\"range\":{\"start\":{\"line\":%d}}}\n", FILENAME, NR - 1
+    }
+  ' {} +
+fi
 exit 0
 EOF
 cat > "$bindir/jscpd" << 'EOF'
@@ -104,48 +134,69 @@ if [ "$1" = --version ]; then
   echo "jscpd ${JSCPD_VERSION:-5.4.0}"
   exit 0
 fi
+out=
+prev=
+for arg in "$@"; do
+  if [ "$prev" = --output ]; then
+    out=$arg
+  fi
+  prev=$arg
+done
+if [ -n "$out" ]; then
+  mkdir -p "$out"
+  printf '{"statistics":{"total":{"clones":%s,"duplicatedLines":%s}},"duplicates":[]}\n' "${JSCPD_CLONES:-0}" "${JSCPD_LINES:-0}" > "$out/jscpd-report.json"
+fi
 exit 0
 EOF
-cat > "$bindir/python3" << 'EOF'
-#!/bin/sh
-printf '%s\n' "python3 $*" >> "$LOG"
-if [ "${1:-}" = -c ]; then
-  exec "$REAL_PYTHON3" "$@"
-fi
-exit "${WINCHECK_RC:-0}"
-EOF
-chmod +x "$bindir/cargo" "$bindir/typos" "$bindir/ast-grep" "$bindir/jscpd" "$bindir/python3"
+chmod +x "$bindir/cargo" "$bindir/typos" "$bindir/ast-grep" "$bindir/jscpd"
 
 MUTANTS_EXIT=0
 MUTANTS_MISSED=0
 TYPOS_VERSION=1.51.1
 AST_GREP_VERSION=0.51.3
 JSCPD_VERSION=5.4.0
-WINCHECK_RC=0
 
 new_repo() {
   repo=$tmp/repo
   rm -rf "$repo"
   mkdir -p "$repo/.githooks" "$repo/scripts" \
-    "$repo/crates/ui/src" "$repo/crates/domain/src"
+    "$repo/crates/ui/src" "$repo/crates/domain/src" \
+    "$repo/.config" "$repo/assets" "$repo/docs" \
+    "$repo/.github/workflows" "$repo/book" "$repo/.agents/skills" \
+    "$repo/crates/core/skills"
   cp "$root/.githooks/pre-push" "$repo/.githooks/pre-push"
   cp "$root/.githooks/pre-commit" "$repo/.githooks/pre-commit"
   cp "$root/.githooks/commit-msg" "$repo/.githooks/commit-msg"
   cp "$root/scripts/ci-changes.sh" "$repo/scripts/ci-changes.sh"
   cp "$root/scripts/mutants-diff.sh" "$repo/scripts/mutants-diff.sh"
-  cp "$root/scripts/ready.sh" "$repo/scripts/ready.sh"
-  cp "$root/scripts/pr-body-check.sh" "$repo/scripts/pr-body-check.sh"
+  cp "$root/scripts/check.py" "$repo/scripts/check.py"
+  cp "$root/scripts/wincheck.py" "$repo/scripts/wincheck.py"
   cp "$root/scripts/typos-version" "$repo/scripts/typos-version"
   cp "$root/scripts/ast-grep-version" "$repo/scripts/ast-grep-version"
   cp "$root/scripts/jscpd-version" "$repo/scripts/jscpd-version"
   cp "$root/scripts/cargo-mutants-version" "$repo/scripts/cargo-mutants-version"
-  for name in glossary-check leftover-check test-env-check size-budget crate-boundaries view-colors notices-check comment-check; do
-    cat > "$repo/scripts/$name.sh" << EOF
-#!/bin/sh
-printf '%s\\n' "sh scripts/$name.sh \$*" >> "\$LOG"
-exit 0
+  cat > "$repo/docs/CONTEXT.md" << 'EOF'
+# Context
+
+```glossary-ban
+Add-on	Plugin
+```
+
+```glossary-exceptions
+# term	path_contains	line_contains	reason
+```
 EOF
-  done
+  printf '%s\n' '# repo' > "$repo/AGENTS.md"
+  printf '%s\n' '# ui' > "$repo/crates/ui/AGENTS.md"
+  printf '%s\n' 'name: ci' > "$repo/.github/workflows/ci.yml"
+  printf '%s\n' '# book' > "$repo/book/index.md"
+  printf '%s\n' '# skills' > "$repo/.agents/skills/note.md"
+  printf '%s\n' '# skills' > "$repo/crates/core/skills/note.md"
+  printf '%s\n' 'target 100' 'vendor_ceiling 0' 'allow_expect 0' > "$repo/.config/size-budget.txt"
+  printf '%s\n' 'clones 0' 'duplicated_lines 0' > "$repo/.config/jscpd-baseline.txt"
+  printf '%s\n' 'lock fixture' > "$repo/Cargo.lock"
+  lock_hash=$("$REAL_PYTHON3" -c 'import hashlib, sys; print(hashlib.sha256(open(sys.argv[1], "rb").read()).hexdigest())' "$repo/Cargo.lock")
+  printf 'notices\ncargo-lock %s\n' "$lock_hash" > "$repo/assets/THIRD-PARTY-NOTICES.txt"
   printf '%s\n' 'fn main() {}' > "$repo/crates/ui/src/lib.rs"
   printf '%s\n' 'fn main() {}' > "$repo/crates/domain/src/lib.rs"
   printf '%s\n' '[package]' 'name = "kg-ui"' 'version = "0.0.0"' 'edition = "2024"' > "$repo/crates/ui/Cargo.toml"
@@ -181,7 +232,6 @@ run_hook() {
     fi
     HOME="$tmp/home" LOG="$LOG" PATH="$bindir:$PATH" TYPOS_VERSION="$TYPOS_VERSION" \
       AST_GREP_VERSION="$AST_GREP_VERSION" JSCPD_VERSION="$JSCPD_VERSION" \
-      REAL_PYTHON3="$REAL_PYTHON3" WINCHECK_RC="$WINCHECK_RC" \
       sh .githooks/pre-push > "$LOG.out" 2> "$LOG.err"
   )
   hook_rc=$?
@@ -195,8 +245,7 @@ run_ready() {
     cd "$repo" || exit 1
     HOME="$tmp/home" LOG="$LOG" PATH="$bindir:$PATH" TYPOS_VERSION="$TYPOS_VERSION" \
       AST_GREP_VERSION="$AST_GREP_VERSION" JSCPD_VERSION="$JSCPD_VERSION" \
-      REAL_PYTHON3="$REAL_PYTHON3" WINCHECK_RC="$WINCHECK_RC" \
-      sh scripts/ready.sh "$@" > "$LOG.out" 2> "$LOG.err"
+      python3 -I scripts/check.py all "$@" > "$LOG.out" 2> "$LOG.err"
   )
   hook_rc=$?
   set -e
@@ -232,8 +281,8 @@ not_logged() {
 
 # Hooks must not compile, so a commit and a push take seconds: CI compiles.
 only_fmt() {
-  if grep '^cargo ' "$LOG" | grep -qv '^cargo fmt --check'; then
-    fail "$1 ran cargo beyond fmt: $(grep '^cargo ' "$LOG")"
+  if grep '^cargo ' "$LOG" | grep -qvE '^cargo (fmt --check|metadata --format-version 1 --locked)$'; then
+    fail "$1 ran cargo beyond fmt or metadata: $(grep '^cargo ' "$LOG")"
   fi
 }
 
@@ -251,16 +300,9 @@ grep -q 'refusing' "$LOG.err" || fail "missing refusing message"
 run_hook "$(line_for_head)"
 expect 0 "a ui change"
 logged 'typos' "ui"
-logged 'sh scripts/glossary-check.sh' "ui"
-logged 'sh scripts/leftover-check.sh' "ui"
-logged 'sh scripts/test-env-check.sh' "ui"
-from=$(git -C "$repo" merge-base origin/main HEAD)
-logged "sh scripts/size-budget.sh --base $from" "ui"
-logged "sh scripts/comment-check.sh --base $from" "ui"
-logged 'sh scripts/crate-boundaries.sh' "ui"
-logged 'sh scripts/view-colors.sh' "ui"
-logged 'sh scripts/notices-check.sh' "ui"
-logged 'python3 -I scripts/wincheck.py' "ui"
+for name in glossary leftover test-env comments size-budget crate-boundaries notices view-colors wincheck; do
+  grep -q "^ok   $name\$" "$LOG.out" || fail "ui: $name did not pass: $(cat "$LOG.out")"
+done
 logged 'cargo fmt --check' "ui"
 not_logged 'jscpd' "the push hook skips jscpd"
 only_fmt "the push hook"
@@ -268,7 +310,7 @@ only_fmt "the push hook"
 : > "$LOG"
 (cd "$repo" && LOG="$LOG" PATH="$bindir:$PATH" sh .githooks/pre-commit) || fail "the commit hook failed"
 logged 'cargo fmt --check' "commit"
-logged 'sh scripts/comment-check.sh' "commit"
+logged 'ast-grep' "commit"
 only_fmt "the commit hook"
 
 run_mutants
@@ -298,8 +340,10 @@ run_hook "$(line_for_head)"
 expect 0 "docs-only"
 logged 'typos' "docs"
 not_logged 'cargo ' "docs"
-not_logged 'view-colors' "docs"
-not_logged 'wincheck' "docs"
+grep -q '^skip rust checks (docs-only diff)$' "$LOG.out" || fail "docs-only did not skip rust checks: $(cat "$LOG.out")"
+if grep -q '^ok   view-colors$' "$LOG.out" || grep -q '^ok   wincheck$' "$LOG.out"; then
+  fail "docs-only ran rust checks: $(cat "$LOG.out")"
+fi
 
 new_repo
 printf '%s\n' 'fn domain() {}' >> "$repo/crates/domain/src/lib.rs"
@@ -386,7 +430,7 @@ printf '%s\n' 'fn ready() {}' >> "$repo/crates/ui/src/lib.rs"
 commit 'fix: ready'
 run_ready
 expect 0 "plain ready"
-logged 'jscpd --config .config/jscpd.json' "plain ready"
+logged 'jscpd' "plain ready"
 grep -q '^READY ' "$LOG.out" || fail "ready did not print READY: $(cat "$LOG.out")"
 JSCPD_VERSION=5.3.0
 run_ready
@@ -399,20 +443,14 @@ run_ready --no-jscpd
 expect 0 "ready --no-jscpd"
 not_logged 'jscpd' "ready --no-jscpd"
 
-cat > "$repo/scripts/size-budget.sh" << 'EOF'
-#!/bin/sh
-printf '%s\n' "sh scripts/size-budget.sh $*" >> "$LOG"
-printf '%s\n' "size-budget: base 10, now 11 (+1)"
-printf '%s\n' "Cost: product Rust went from main's 10 to 11 (+1)."
-exit 0
-EOF
 body=$tmp/body.md
 printf '%s\n' '## What' 'Changed a thing.' '' '## Why' 'Because.' > "$body"
+cost_line="Cost: product Rust went from main's 2 to 3 (+1)."
 run_ready "$body"
 expect 1 "a missing Cost line"
-grep -q "the body needs the line: Cost: product Rust went from main's 10 to 11 (+1)." "$LOG.err" ||
+grep -F -q "the body needs the line: $cost_line" "$LOG.err" ||
   fail "missing Cost line message: $(cat "$LOG.err")"
-printf '%s\n' "Cost: product Rust went from main's 10 to 11 (+1)." >> "$body"
+printf '%s\n' "$cost_line" >> "$body"
 run_ready "$body"
 expect 0 "a body with the Cost line"
 
@@ -451,37 +489,31 @@ GIT_DIR_OVERRIDE=
 
 notices=$tmp/notices
 mkdir -p "$notices/scripts" "$notices/assets"
-cp "$root/scripts/notices-check.sh" "$notices/scripts/notices-check.sh"
+cp "$root/scripts/check.py" "$notices/scripts/check.py"
 echo 'lock one' > "$notices/Cargo.lock"
-printf 'notices\ncargo-lock %s\n' "$(shasum -a 256 "$notices/Cargo.lock" | awk '{ print $1 }')" \
-  > "$notices/assets/THIRD-PARTY-NOTICES.txt"
-sh "$notices/scripts/notices-check.sh" > /dev/null || fail "notices made from this lock were refused"
-# A machine without shasum (Git for Windows) hashes with sha256sum instead.
+hash=$("$REAL_PYTHON3" -c 'import hashlib, sys; print(hashlib.sha256(open(sys.argv[1], "rb").read()).hexdigest())' "$notices/Cargo.lock")
+printf 'notices\ncargo-lock %s\n' "$hash" > "$notices/assets/THIRD-PARTY-NOTICES.txt"
+"$REAL_PYTHON3" -I "$notices/scripts/check.py" notices > /dev/null || fail "notices made from this lock were refused"
+# The notices check hashes with Python, so it needs neither shasum nor sha256sum.
 min=$tmp/no-shasum
 mkdir -p "$min"
-for tool in awk grep dirname; do ln -s "$(command -v "$tool")" "$min/$tool"; done
-hash=$(shasum -a 256 "$notices/Cargo.lock" | awk '{ print $1 }')
-printf '#!/bin/sh\nprintf "%%s  %%s\\n" "%s" "$1"\n' "$hash" > "$min/sha256sum"
-chmod +x "$min/sha256sum"
 if PATH="$min" command -v shasum > /dev/null 2>&1; then
   fail "the no-shasum PATH still finds shasum"
 fi
-PATH="$min" /bin/sh "$notices/scripts/notices-check.sh" > /dev/null 2> "$LOG.err" ||
+PATH="$min" "$REAL_PYTHON3" -I "$notices/scripts/check.py" notices > /dev/null 2> "$LOG.err" ||
   fail "a machine without shasum was refused: $(cat "$LOG.err")"
 echo 'lock two' > "$notices/Cargo.lock"
-if sh "$notices/scripts/notices-check.sh" > /dev/null 2> "$LOG.err"; then
+if "$REAL_PYTHON3" -I "$notices/scripts/check.py" notices > /dev/null 2> "$LOG.err"; then
   fail "a lock change without new notices passed"
 fi
 grep -q 'third-party-notices.sh' "$LOG.err" || fail "missing notices message"
 
 new_repo
-printf '%s\n' 'fn changed() {}' >> "$repo/crates/ui/src/lib.rs"
+printf '%s\n' '#[cfg(unix)]' 'fn unix_only() -> u8 {' '    1' '}' '' 'fn both() -> u8 {' '    unix_only()' '}' > "$repo/crates/ui/src/lib.rs"
 commit 'fix: windows slip'
-WINCHECK_RC=1
 run_hook "$(line_for_head)"
 expect 1 "a windows slip"
 grep -q 'FAIL wincheck' "$LOG.out" || fail "the Windows slip was not reported: $(cat "$LOG.out")"
-WINCHECK_RC=0
 
 new_repo
 printf '%s\n' '#[cfg(unix)]' 'fn unix_only() -> u8 {' '    1' '}' '' 'fn both() -> u8 {' '    unix_only()' '}' > "$repo/crates/ui/src/lib.rs"
@@ -499,5 +531,23 @@ if ! python3 -I "$root/scripts/wincheck.py" "$repo" origin/main > "$LOG.out" 2>&
 fi
 grep -q '0 findings' "$LOG.out" || fail "clean summary: $(cat "$LOG.out")"
 python3 -I "$root/scripts/wincheck.py" --selftest > "$LOG.out" 2>&1 || fail "wincheck selftest: $(cat "$LOG.out")"
+
+new_repo
+printf '%s\n' '// forbidden comment' 'fn main() {}' > "$repo/crates/ui/src/lib.rs"
+: > "$LOG"
+set +e
+(
+  cd "$repo" || exit 1
+  HOME="$tmp/home" LOG="$LOG" PATH="$bindir:$PATH" TYPOS_VERSION="$TYPOS_VERSION" \
+    AST_GREP_VERSION="$AST_GREP_VERSION" JSCPD_VERSION="$JSCPD_VERSION" \
+    git -c core.hooksPath=.githooks commit -q -a -m 'fix: comment' > "$LOG.out" 2> "$LOG.err"
+)
+commit_rc=$?
+set -e
+[ "$commit_rc" -ne 0 ] || fail "git commit -a with a forbidden comment passed"
+grep -q 'crates/ui/src/lib.rs: 1 comments, above its baseline of 0' "$LOG.err" ||
+  fail "the comment check did not reject git commit -a: $(cat "$LOG.err")"
+[ "$(git -C "$repo" rev-parse HEAD)" = "$(git -C "$repo" rev-parse origin/main)" ] ||
+  fail "the rejected git commit -a still created a commit"
 
 echo "pre-push hook ok"

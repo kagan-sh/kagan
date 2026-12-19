@@ -30,6 +30,7 @@ const ARCHIVED_THREADS: &str = "WITH RECURSIVE archived(id) AS ( \
       ON threads.lifecycle_owner_thread_id = archived.id \
       OR threads.parent_thread_id = archived.id)";
 
+#[derive(Debug)]
 pub struct Seed {
     pub from: ThreadId,
     pub before: Option<u64>,
@@ -88,7 +89,7 @@ impl super::Store {
                         Text(EnvironmentStatus::Ready),
                         Text(&seed.from)
                     ],
-                    |row| Ok(row.get::<_, Text<_>>(0)?.0),
+                    |row| Ok(row.get::<_, Text<_>>("path")?.0),
                 )
                 .optional()?,
             None => tx
@@ -99,7 +100,7 @@ impl super::Store {
                         Text(&thread.project_id),
                         Text(EnvironmentStatus::Ready)
                     ],
-                    |row| Ok(row.get::<_, Text<_>>(0)?.0),
+                    |row| Ok(row.get::<_, Text<_>>("path")?.0),
                 )
                 .optional()?,
         }
@@ -141,11 +142,10 @@ impl super::Store {
     pub fn thread(&self, id: &ThreadId) -> Result<Option<Thread>> {
         Ok(self
             .conn
-            .query_row(
-                &format!("SELECT {THREAD_COLUMNS} FROM threads WHERE id = ?1"),
-                [Text(id)],
-                thread_row,
-            )
+            .prepare_cached(&format!(
+                "SELECT {THREAD_COLUMNS} FROM threads WHERE id = ?1"
+            ))?
+            .query_row([Text(id)], thread_row)
             .optional()?)
     }
 
@@ -161,7 +161,7 @@ impl super::Store {
         limit: Option<u32>,
         before: Option<Timestamp>,
     ) -> Result<Vec<Thread>> {
-        let mut statement = self.conn.prepare(&format!(
+        let mut statement = self.conn.prepare_cached(&format!(
             "SELECT {THREAD_COLUMNS} FROM threads
              WHERE (?1 IS NULL OR project_id = ?1)
                AND (?2 IS NULL OR (archived_at IS NOT NULL) = ?2)
@@ -213,7 +213,7 @@ impl super::Store {
             .query_row(
                 "SELECT conversation FROM threads WHERE id = ?1",
                 [Text(id)],
-                |row| row.get(0),
+                |row| row.get("conversation"),
             )
             .optional()?;
         conversation
@@ -232,9 +232,9 @@ impl super::Store {
     pub fn conversation_ids(&self) -> Result<Vec<Conversation>> {
         let mut statement = self
             .conn
-            .prepare("SELECT conversation FROM threads WHERE conversation IS NOT NULL")?;
+            .prepare_cached("SELECT conversation FROM threads WHERE conversation IS NOT NULL")?;
         let ids = statement
-            .query_map([], |row| Ok(row.get::<_, Text<_>>(0)?.0))?
+            .query_map([], |row| Ok(row.get::<_, Text<_>>("conversation")?.0))?
             .collect::<Result<Vec<_>, _>>()?;
         Ok(ids)
     }
@@ -287,7 +287,7 @@ impl super::Store {
             .query_row(
                 "SELECT fork_from FROM threads WHERE id = ?1",
                 [Text(id)],
-                |row| row.get(0),
+                |row| row.get("fork_from"),
             )
             .optional()?;
         match source {
@@ -336,13 +336,14 @@ impl super::Store {
     ) -> Result<()> {
         let tx = self.conn.transaction()?;
         tx.execute("DELETE FROM fork_points WHERE thread_id = ?1", [Text(id)])?;
+        let mut insert = tx.prepare_cached(
+            "INSERT INTO fork_points (thread_id, seq, conversation, cursor)
+             VALUES (?1, ?2, ?3, ?4)",
+        )?;
         for (seq, cursor) in points {
-            tx.execute(
-                "INSERT INTO fork_points (thread_id, seq, conversation, cursor)
-                 VALUES (?1, ?2, ?3, ?4)",
-                params![Text(id), seq, Text(conversation), Text(cursor)],
-            )?;
+            insert.execute(params![Text(id), seq, Text(conversation), Text(cursor)])?;
         }
+        drop(insert);
         tx.commit()?;
         Ok(())
     }
@@ -373,9 +374,9 @@ impl super::Store {
         )?;
         let rows = statement.query_map([], |row| {
             Ok((
-                row.get::<_, Text<ThreadId>>(0)?.0,
-                row.get::<_, bool>(1)?,
-                row.get::<_, Option<u64>>(2)?,
+                row.get::<_, Text<ThreadId>>("id")?.0,
+                row.get::<_, bool>("forks")?,
+                row.get::<_, Option<u64>>("seq")?,
             ))
         })?;
         for row in rows {
@@ -471,7 +472,7 @@ impl super::Store {
             .query_row(
                 "SELECT title_locked FROM threads WHERE id = ?1",
                 [Text(id)],
-                |row| row.get(0),
+                |row| row.get("title_locked"),
             )
             .optional()?;
         let Some(locked) = locked else {
@@ -513,9 +514,9 @@ impl super::Store {
     pub fn archive_thread(&mut self, id: &ThreadId, at: Timestamp) -> Result<Vec<Event>> {
         let tx = self.conn.transaction()?;
         let count: i64 = tx.query_row(
-            &format!("{ARCHIVED_THREADS} SELECT COUNT(*) FROM archived"),
+            &format!("{ARCHIVED_THREADS} SELECT COUNT(*) AS count FROM archived"),
             [Text(id)],
-            |row| row.get(0),
+            |row| row.get("count"),
         )?;
         if count == 0 {
             return Err(not_found("thread", id));
@@ -526,7 +527,7 @@ impl super::Store {
         ))?;
         let archived: Vec<ThreadId> = statement
             .query_map(params![Text(id), at.0], |row| {
-                Ok(row.get::<_, Text<_>>(0)?.0)
+                Ok(row.get::<_, Text<_>>("id")?.0)
             })?
             .collect::<Result<_, _>>()?;
         drop(statement);
@@ -547,9 +548,9 @@ impl super::Store {
         if changed == 0 {
             found(
                 tx.query_row(
-                    "SELECT COUNT(*) FROM threads WHERE id = ?1",
+                    "SELECT COUNT(*) AS count FROM threads WHERE id = ?1",
                     [Text(id)],
-                    |row| row.get(0),
+                    |row| row.get("count"),
                 )?,
                 "thread",
                 id,
@@ -621,7 +622,7 @@ impl super::Store {
             .query_row(
                 "SELECT value FROM thread_metadata WHERE thread_id = ?1 AND plugin_id = ?2",
                 params![Text(id), Text(plugin_id)],
-                |row| Ok(row.get::<_, Json<_>>(0)?.0),
+                |row| Ok(row.get::<_, Json<_>>("value")?.0),
             )
             .optional()?)
     }
@@ -651,9 +652,9 @@ fn set_thread_metadata(
 }
 
 pub(super) fn owned_threads(conn: &Connection, id: &ThreadId) -> Result<Vec<ThreadId>> {
-    let mut statement = conn.prepare(&format!("{OWNED_THREADS} SELECT id FROM owned"))?;
+    let mut statement = conn.prepare_cached(&format!("{OWNED_THREADS} SELECT id FROM owned"))?;
     let owned = statement
-        .query_map([Text(id)], |row| Ok(row.get::<_, Text<_>>(0)?.0))?
+        .query_map([Text(id)], |row| Ok(row.get::<_, Text<_>>("id")?.0))?
         .collect::<Result<_, _>>()?;
     Ok(owned)
 }

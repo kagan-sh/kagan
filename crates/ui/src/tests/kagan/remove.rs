@@ -1,10 +1,8 @@
 #[cfg(unix)]
 use std::path::Path;
-#[cfg(unix)]
-use std::time::Duration;
 
-use gpui_kit::{AnyWindowHandle, AppContext as _, ElementId, TestAppContext};
-use gpui_kit::{
+use gpui::{AnyWindowHandle, AppContext as _, ElementId, TestAppContext};
+use gpui::{
     InputEvent as _, Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, point,
 };
 use kg_core::Workspace;
@@ -15,7 +13,9 @@ use kg_domain::{EnvironmentStatus, ThreadStatus};
 #[cfg(unix)]
 use crate::kagan::{ArchiveThread, StopThread};
 
-use super::{add_project, approvals_waiting, click, open, send, shows, wait_until};
+use super::{
+    add_project, approvals_waiting, approve_removal, click, open, send, shows, wait_until,
+};
 #[cfg(unix)]
 use super::{
     commit_setup, committed_repo, environment_of, label, scroll_form_to_end, set_program, shell,
@@ -23,7 +23,7 @@ use super::{
 };
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 fn a_blocked_removal_is_shown_and_can_be_tried_again(cx: &mut TestAppContext) {
     let (kagan, window, data) = open(cx);
     let (repo, project) = committed_repo(cx, data.path());
@@ -42,15 +42,10 @@ fn a_blocked_removal_is_shown_and_can_be_tried_again(cx: &mut TestAppContext) {
     cx.dispatch_action(window, ArchiveThread);
     wait_until(cx, |cx| thread_record(cx, &thread).archived_at.is_some());
     let mut environment = environment_of(cx, &thread);
-    for _ in 0..40 {
-        cx.executor().advance_clock(Duration::from_secs(1));
-        cx.run_until_parked();
+    wait_until(cx, |cx| {
         environment = environment_of(cx, &thread);
-        if environment.status == EnvironmentStatus::Error {
-            break;
-        }
-        std::thread::sleep(Duration::from_millis(50));
-    }
+        environment.status == EnvironmentStatus::Error
+    });
     let reason = environment.error.as_deref().unwrap_or("");
     assert!(reason.contains("kept-marker"), "{reason}");
     assert!(reason.contains("git-ignore"), "{reason}");
@@ -63,14 +58,10 @@ fn a_blocked_removal_is_shown_and_can_be_tried_again(cx: &mut TestAppContext) {
     assert!(!label(cx, window, &removal).contains("kept-marker"));
     std::fs::remove_file(environment.path.join("kept-marker")).unwrap();
     click(cx, window, &format!("retry-removal-{}", environment.id.0));
-    for _ in 0..40 {
-        cx.run_until_parked();
+    wait_until(cx, |cx| {
         environment = environment_of(cx, &thread);
-        if !environment.path.exists() {
-            break;
-        }
-        std::thread::sleep(Duration::from_millis(50));
-    }
+        !environment.path.exists() && environment.error.is_none()
+    });
     assert!(!environment.path.exists(), "{environment:?}");
     assert!(environment.error.is_none(), "{environment:?}");
     cx.run_until_parked();
@@ -156,7 +147,7 @@ pub(in crate::tests) fn right_click(cx: &mut TestAppContext, window: AnyWindowHa
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 fn a_retried_remove_clears_the_refusal_before_it_asks(cx: &mut TestAppContext) {
     let (kagan, window, data) = open(cx);
     let folder = data.path().join("busy-project");
@@ -221,7 +212,7 @@ fn answer(cx: &mut TestAppContext, option: &str) {
     cx.run_until_parked();
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn project_menu_asks_and_removal_updates_the_sidebar(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
     let folder = data.path().join("project-to-remove");
@@ -254,24 +245,12 @@ fn project_menu_asks_and_removal_updates_the_sidebar(cx: &mut TestAppContext) {
             cx,
         )
     });
-    wait_until(cx, |cx| approvals_waiting(cx) == 1);
-    let approval = cx.update(|cx| {
-        Workspace::global(cx)
-            .read(cx)
-            .approvals()
-            .next()
-            .unwrap()
-            .id
-            .clone()
-    });
-    let answered = cx.update(|cx| Workspace::answer_standalone(approval, "approve".into(), cx));
-    cx.foreground_executor().block_test(answered).unwrap();
-    cx.foreground_executor().block_test(confirmed).unwrap();
+    approve_removal(cx, confirmed);
     wait_until(cx, |cx| !shows(cx, window, &row));
     assert!(folder.exists());
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_personal_project_has_no_remove_menu(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
     let folder = data.path().join("standard-project");

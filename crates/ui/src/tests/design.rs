@@ -1,11 +1,12 @@
-use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::{
-    AnyWindowHandle, AppContext as _, Bounds, ElementId, Pixels, TestAppContext, px, size,
-};
+use gpui::{AnyWindowHandle, AppContext as _, Bounds, ElementId, Pixels, TestAppContext, px, size};
 use kg_core::Workspace;
 use kg_domain::{Op, OpResult, UiOp};
+use kg_kit::component::ActiveTheme as _;
 
-use crate::tests::kagan::{focused_name, focused_of, hint_of, label, open_empty, shows, value_of};
+use crate::tests::kagan::{
+    focused_name, focused_of, hint_of, label, open, open_empty, run_shell, shows, value_of,
+    wait_until,
+};
 use crate::ui_registry;
 
 fn bounds(cx: &mut TestAppContext, window: AnyWindowHandle, id: &str) -> Option<Bounds<Pixels>> {
@@ -57,7 +58,7 @@ fn open_design(cx: &mut TestAppContext) -> (AnyWindowHandle, tempfile::TempDir) 
     (window, data)
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn design_draws_every_section_and_opens_on_close(cx: &mut TestAppContext) {
     let (window, _data) = open_design(cx);
     assert!(shows(cx, window, "design-page"), "the page did not draw");
@@ -157,7 +158,7 @@ fn design_draws_every_section_and_opens_on_close(cx: &mut TestAppContext) {
 }
 
 // The gallery's ended sample is the terminal's, so its tooltip and name never call it Claude Code.
-#[gpui_kit::test]
+#[gpui::test]
 fn the_gallery_ended_sample_is_the_terminals(cx: &mut TestAppContext) {
     let (window, _data) = open_design(cx);
     assert_eq!(label(cx, window, "design-mark-ended"), "Terminal");
@@ -169,7 +170,7 @@ fn the_gallery_ended_sample_is_the_terminals(cx: &mut TestAppContext) {
 
 // The gallery names each note's tone, so the three the composer draws are on the page a reviewer
 // checks the colours on.
-#[gpui_kit::test]
+#[gpui::test]
 fn the_gallery_names_the_three_note_tones(cx: &mut TestAppContext) {
     let (window, _data) = open_design(cx);
     for (id, tone) in [
@@ -182,7 +183,7 @@ fn the_gallery_names_the_three_note_tones(cx: &mut TestAppContext) {
 }
 
 // A keycap is 24 points high and at least 28 wide; the keys of one chord sit 4 points apart.
-#[gpui_kit::test]
+#[gpui::test]
 fn a_keycap_is_24_high_and_a_chord_is_two_caps_4_apart(cx: &mut TestAppContext) {
     let (window, _data) = open_design(cx);
     for id in [
@@ -206,7 +207,7 @@ fn a_keycap_is_24_high_and_a_chord_is_two_caps_4_apart(cx: &mut TestAppContext) 
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_gallery_draws_the_overlay_and_popover_at_their_own_widths(cx: &mut TestAppContext) {
     let (window, _data) = open_design(cx);
     assert_eq!(
@@ -227,25 +228,62 @@ fn the_gallery_draws_the_overlay_and_popover_at_their_own_widths(cx: &mut TestAp
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_rows_title_keeps_its_width_in_every_gallery_state(cx: &mut TestAppContext) {
     let (window, _data) = open_design(cx);
-    let mut width = |state: &str| {
+    let title_state = |cx: &mut TestAppContext, state: &str| {
         let title =
             bounds(cx, window, &format!("design-row-{state}-title")).expect("the row's title");
-        f32::from(title.size.width)
+        (f32::from(title.size.width), title.origin.x)
     };
-    let rest = width("rest");
+    let (rest, rest_x) = title_state(cx, "rest");
     // The action keeps its room in every state, so no state moves or re-cuts the title.
     for state in ["hover", "focused", "long", "selected"] {
+        let (width, x) = title_state(cx, state);
         assert!(
-            (width(state) - rest).abs() < 0.5,
+            (width - rest).abs() < 0.5,
             "the {state} title changed width"
+        );
+        assert!(
+            f32::from(x - rest_x).abs() < 0.5,
+            "the {state} title moved from {rest_x} to {x}"
         );
     }
 }
 
-#[gpui_kit::test]
+#[gpui::test]
+fn a_live_rows_title_keeps_its_place_when_the_keyboard_reaches_it(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let id = run_shell(cx);
+    let row = format!("thread-{}", id.0);
+    let title = format!("{row}-title");
+    wait_until(cx, |cx| shows(cx, window, &row));
+    assert_eq!(
+        focused_of(cx, window, &row),
+        Some(false),
+        "the row starts at rest"
+    );
+    let rest = bounds(cx, window, &title).expect("the row's title");
+    crate::tests::sidebar::layout::focus_row(cx, window, &row);
+    assert_eq!(
+        focused_of(cx, window, &row),
+        Some(true),
+        "the keyboard reached the row"
+    );
+    let focused = bounds(cx, window, &title).expect("the row's title");
+    assert!(
+        (f32::from(focused.size.width) - f32::from(rest.size.width)).abs() < 0.5,
+        "focusing the row changed the title's width"
+    );
+    assert!(
+        f32::from(focused.origin.x - rest.origin.x).abs() < 0.5,
+        "focusing the row moved the title from {} to {}",
+        rest.origin.x,
+        focused.origin.x
+    );
+}
+
+#[gpui::test]
 fn tab_walks_the_gallery_and_wraps_there(cx: &mut TestAppContext) {
     let (window, _data) = open_design(cx);
     let mut seen = std::collections::BTreeSet::new();
@@ -286,7 +324,7 @@ fn tab_walks_the_gallery_and_wraps_there(cx: &mut TestAppContext) {
     }
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn every_tab_from_open_wraps_to_close_in_the_buttons_order(cx: &mut TestAppContext) {
     let (window, _data) = open_design(cx);
     let mut seen = Vec::new();
@@ -303,7 +341,7 @@ fn every_tab_from_open_wraps_to_close_in_the_buttons_order(cx: &mut TestAppConte
     panic!("Tab never wrapped back to Close");
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn wrapping_to_close_does_not_scroll_the_body(cx: &mut TestAppContext) {
     let (window, _data) = open_design(cx);
     let last = READY[READY.len() - 1];
@@ -326,7 +364,7 @@ fn wrapping_to_close_does_not_scroll_the_body(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_narrow_window_keeps_every_stop_in_its_viewport(cx: &mut TestAppContext) {
     let (window, _data) = open_design(cx);
     cx.simulate_window_resize(window, size(px(528.), px(720.)));
@@ -354,7 +392,16 @@ fn a_narrow_window_keeps_every_stop_in_its_viewport(cx: &mut TestAppContext) {
     }
 }
 
-#[gpui_kit::test]
+#[gpui::test]
+fn scrolling_the_gallery_fades_the_cut_edge(cx: &mut TestAppContext) {
+    let (window, _data) = open_design(cx);
+    assert!(!drawn(cx, window, "design-scroll-top-fade"));
+    let scroll = bounds(cx, window, "design-scroll").expect("the scroll column has bounds");
+    crate::tests::settings::page::wheel(cx, window, scroll.center(), -300.);
+    assert!(drawn(cx, window, "design-scroll-top-fade"));
+}
+
+#[gpui::test]
 fn escape_closes_the_gallery(cx: &mut TestAppContext) {
     let (window, _data) = open_design(cx);
     cx.simulate_keystrokes(window, "escape");
@@ -365,7 +412,7 @@ fn escape_closes_the_gallery(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_header_close_activates_from_the_keyboard(cx: &mut TestAppContext) {
     let (window, _data) = open_design(cx);
     assert_eq!(focused_name(cx, window).as_deref(), Some("design-close"));
@@ -386,7 +433,7 @@ const READY: [&str; 9] = [
     "design-icon-button-secondary",
 ];
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_button_is_24_high_and_a_form_button_is_32(cx: &mut TestAppContext) {
     let (window, _data) = open_design(cx);
     for id in READY {
@@ -400,7 +447,7 @@ fn a_button_is_24_high_and_a_form_button_is_32(cx: &mut TestAppContext) {
     assert_eq!(label(cx, window, "design-button-primary-normal"), "Button");
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_buttons_label_is_the_body_size(cx: &mut TestAppContext) {
     let (window, _data) = open_design(cx);
     let drawn = bounds(cx, window, "design-button-primary-normal-label")
@@ -415,7 +462,7 @@ fn a_buttons_label_is_the_body_size(cx: &mut TestAppContext) {
                 "Button",
                 &family,
                 crate::theme::type_body(cx),
-                gpui_kit::FontWeight::NORMAL,
+                gpui::FontWeight::NORMAL,
                 window,
             )
         })
@@ -426,7 +473,7 @@ fn a_buttons_label_is_the_body_size(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_button_without_a_handle_keeps_one_focus_owner(cx: &mut TestAppContext) {
     const ID: &str = "design-button-fallback";
     let (window, _data) = open_design(cx);
@@ -450,7 +497,7 @@ fn a_button_without_a_handle_keeps_one_focus_owner(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn every_button_is_one_tab_stop_with_one_focus_owner(cx: &mut TestAppContext) {
     let (window, _data) = open_design(cx);
     for id in READY {
@@ -482,7 +529,7 @@ fn every_button_is_one_tab_stop_with_one_focus_owner(cx: &mut TestAppContext) {
     }
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_disabled_button_says_why(cx: &mut TestAppContext) {
     let (window, _data) = open_design(cx);
     for id in [

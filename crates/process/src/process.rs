@@ -114,3 +114,12 @@ impl Drop for Process {
         self.kill();
     }
 }
+
+impl std::fmt::Debug for Process {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Process")
+            .field("pid", &self.child.id())
+            .field("killed", &self.killed)
+            .finish_non_exhaustive()
+    }
+}

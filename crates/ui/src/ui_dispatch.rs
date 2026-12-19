@@ -1,5 +1,5 @@
 use crate::ui_registry::{ElementSnapshot, snapshots};
-use gpui_kit::{
+use gpui::{
     App, ElementId, InputEvent, KeyDownEvent, KeyUpEvent, Keystroke, Modifiers, MouseButton,
     MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point, ScrollDelta, ScrollEvent, Window,
     point, px,
@@ -95,6 +95,15 @@ pub(crate) fn scroll_within(
 }
 
 // A drag starts only once the pointer moves past GPUI's drag threshold, so the steps go past it.
+pub(crate) fn ensure_no_active_drag(cx: &App) -> Result<(), OpError> {
+    if cx.has_active_drag() {
+        return Err(OpError::Invalid(
+            "a drag is held; finish it with kg ui drop or cancel it with kg ui key escape".into(),
+        ));
+    }
+    Ok(())
+}
+
 pub(crate) fn drag_within(
     window: &mut Window,
     from: &ElementId,
@@ -104,11 +113,7 @@ pub(crate) fn drag_within(
     hold: bool,
     cx: &mut App,
 ) -> Result<(), OpError> {
-    if cx.has_active_drag() {
-        return Err(OpError::Invalid(
-            "a drag is held; finish it with kg ui drop or cancel it with kg ui key escape".into(),
-        ));
-    }
+    ensure_no_active_drag(cx)?;
     bring_into_view(window, from, within, cx);
     let start = locate(window, from, within)?;
     spot(window, to, within, at)?;
@@ -158,11 +163,7 @@ fn spot(
 ) -> Result<Point<Pixels>, OpError> {
     let target = located(window, id, within)?;
     let bounds = target.bounds;
-    let share = match at {
-        DropSide::Top => 0.125,
-        DropSide::Middle => 0.5,
-        DropSide::Bottom => 0.875,
-    };
+    let share = at.fraction();
     let position = point(
         target.clipped.center().x,
         bounds.origin.y + bounds.size.height * share,

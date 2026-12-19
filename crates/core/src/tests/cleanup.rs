@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use gpui_kit::TestAppContext;
+use gpui::TestAppContext;
 use kg_domain::*;
 
 use crate::Workspace;
@@ -9,7 +9,8 @@ use crate::thread::archive::room_to_vacuum;
 #[cfg(unix)]
 use super::refused_worktree;
 use super::{
-    Fixture, environment_of, op, pending_delete, personal_run, program, started_personal, thread,
+    Fixture, answer_approve, archive, environment_of, expect_thread, op, pending_delete,
+    personal_run, program, started_personal, thread, unarchive, wait_until_gone,
 };
 
 // The `kg thread delete-archived` op, read from its wire shape so the test names no new API.
@@ -35,10 +36,29 @@ fn delete_archived_many(ids: &[ThreadId]) -> Op {
     .expect("delete-archived-many is an op")
 }
 
-async fn archive(id: &ThreadId, cx: &mut TestAppContext) {
-    op(Op::Thread(ThreadOp::Archive { id: id.clone() }), cx)
-        .await
-        .unwrap();
+async fn archived_title(fixture: &Fixture, title: &str, cx: &mut TestAppContext) -> Thread {
+    let started = expect_thread(titled(fixture, title), cx).await;
+    archive(&started.id, cx).await;
+    started
+}
+
+async fn reused_thread(
+    fixture: &Fixture,
+    environment_id: &EnvironmentId,
+    title: &str,
+    cx: &mut TestAppContext,
+) -> Thread {
+    expect_thread(
+        personal_run(
+            fixture,
+            title,
+            EnvironmentSpec::Reuse {
+                environment_id: environment_id.clone(),
+            },
+        ),
+        cx,
+    )
+    .await
 }
 
 async fn preference(key: &str, value: serde_json::Value, cx: &mut TestAppContext) {
@@ -51,6 +71,18 @@ async fn preference(key: &str, value: serde_json::Value, cx: &mut TestAppContext
     )
     .await
     .unwrap();
+}
+
+async fn approve_archived_delete(
+    deleting: gpui::Task<crate::host::database::Result<OpResult>>,
+    approval: PendingInteractionId,
+    cx: &mut TestAppContext,
+) -> String {
+    answer_approve(approval, cx).await;
+    let OpResult::Text(result) = deleting.await.unwrap() else {
+        panic!("a result line")
+    };
+    result
 }
 
 // Ages the thread's archive by writing the time the sweep reads, because advancing the test clock
@@ -72,7 +104,7 @@ async fn archived_days_ago(
         .await
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn deleting_the_archived_threads_asks_once_with_the_count_the_history_and_the_folder(
     cx: &mut TestAppContext,
 ) {
@@ -80,9 +112,7 @@ async fn deleting_the_archived_threads_asks_once_with_the_count_the_history_and_
     let (personal_thread, environment_id) = started_personal(&fixture, cx).await;
     let folder = environment_of(&environment_id, cx).await.path;
     std::fs::write(folder.join("valuable-note.txt"), "keep me").unwrap();
-    let OpResult::Thread(other) = op(fixture.run(program()), cx).await.unwrap() else {
-        panic!("a thread")
-    };
+    let other = expect_thread(fixture.run(program()), cx).await;
     archive(&personal_thread, cx).await;
     archive(&other.id, cx).await;
 
@@ -112,31 +142,18 @@ async fn deleting_the_archived_threads_asks_once_with_the_count_the_history_and_
 
 // A restore made while the delete question waits leaves that thread out, and the question is asked
 // again with the set it now names, so the words on screen are never the ones for the old set.
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_restore_while_the_delete_waits_asks_again_with_the_new_set(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
-    let OpResult::Thread(kept) = op(titled(&fixture, "Kept"), cx).await.unwrap() else {
-        panic!("a thread")
-    };
-    let OpResult::Thread(gone) = op(titled(&fixture, "Gone"), cx).await.unwrap() else {
-        panic!("a thread")
-    };
-    archive(&kept.id, cx).await;
-    archive(&gone.id, cx).await;
+    let kept = archived_title(&fixture, "Kept", cx).await;
+    let gone = archived_title(&fixture, "Gone", cx).await;
 
     let deleting = cx.update(|cx| Workspace::dispatch(delete_archived(), cx));
     cx.run_until_parked();
     let (first, question) = pending_delete(cx);
     assert!(question.contains("2 archived threads"), "{question}");
 
-    op(
-        Op::Thread(ThreadOp::Unarchive {
-            id: kept.id.clone(),
-        }),
-        cx,
-    )
-    .await
-    .unwrap();
+    unarchive(&kept.id, cx).await;
     cx.run_until_parked();
 
     let (second, question) = pending_delete(cx);
@@ -151,12 +168,7 @@ async fn a_restore_while_the_delete_waits_asks_again_with_the_new_set(cx: &mut T
         "the archived thread is named: {question}"
     );
 
-    cx.update(|cx| Workspace::answer_standalone(second, "approve".into(), cx))
-        .await
-        .unwrap();
-    let OpResult::Text(result) = deleting.await.unwrap() else {
-        panic!("a result line")
-    };
+    let result = approve_archived_delete(deleting, second, cx).await;
     assert!(result.contains("Deleted 1 archived thread"), "{result}");
     assert!(
         op(Op::Thread(ThreadOp::Get { id: kept.id }), cx)
@@ -174,17 +186,11 @@ async fn a_restore_while_the_delete_waits_asks_again_with_the_new_set(cx: &mut T
 
 // The named-threads delete asks once with the set it names and removes only it: the thread the
 // question does not name stays archived.
-#[gpui_kit::test]
+#[gpui::test]
 async fn delete_archived_many_removes_only_the_named_threads(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
-    let OpResult::Thread(kept) = op(titled(&fixture, "Kept"), cx).await.unwrap() else {
-        panic!("a thread")
-    };
-    let OpResult::Thread(gone) = op(titled(&fixture, "Gone"), cx).await.unwrap() else {
-        panic!("a thread")
-    };
-    archive(&kept.id, cx).await;
-    archive(&gone.id, cx).await;
+    let kept = archived_title(&fixture, "Kept", cx).await;
+    let gone = archived_title(&fixture, "Gone", cx).await;
 
     let deleting = cx
         .update(|cx| Workspace::dispatch(delete_archived_many(std::slice::from_ref(&gone.id)), cx));
@@ -195,12 +201,7 @@ async fn delete_archived_many_removes_only_the_named_threads(cx: &mut TestAppCon
     assert!(!question.contains("Kept"), "{question}");
     assert!(question.contains("of history"), "{question}");
 
-    cx.update(|cx| Workspace::answer_standalone(approval, "approve".into(), cx))
-        .await
-        .unwrap();
-    let OpResult::Text(result) = deleting.await.unwrap() else {
-        panic!("a result line")
-    };
+    let result = approve_archived_delete(deleting, approval, cx).await;
     assert!(result.contains("Deleted 1 archived thread"), "{result}");
     assert!(
         op(Op::Thread(ThreadOp::Get { id: kept.id }), cx)
@@ -218,20 +219,16 @@ async fn delete_archived_many_removes_only_the_named_threads(cx: &mut TestAppCon
 
 // Naming an owner deletes its archived dependents with it, and the question names them: the delete
 // never takes a thread apart from the tree its question names.
-#[gpui_kit::test]
+#[gpui::test]
 async fn delete_archived_many_takes_the_named_owners_archived_dependents(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
-    let OpResult::Thread(owner) = op(titled(&fixture, "Owner"), cx).await.unwrap() else {
-        panic!("a thread")
-    };
+    let owner = expect_thread(titled(&fixture, "Owner"), cx).await;
     let Op::Thread(ThreadOp::Run(mut run)) = fixture.run(program()) else {
         panic!("a run")
     };
     run.title = Some("Child".into());
     run.lifecycle_owner_thread_id = Some(owner.id.clone());
-    let OpResult::Thread(child) = op(Op::Thread(ThreadOp::Run(run)), cx).await.unwrap() else {
-        panic!("a thread")
-    };
+    let child = expect_thread(Op::Thread(ThreadOp::Run(run)), cx).await;
     archive(&owner.id, cx).await;
     assert!(thread(&child.id, cx).await.archived_at.is_some());
 
@@ -244,12 +241,7 @@ async fn delete_archived_many_takes_the_named_owners_archived_dependents(cx: &mu
     assert!(question.contains("Owner"), "{question}");
     assert!(question.contains("Child"), "{question}");
 
-    cx.update(|cx| Workspace::answer_standalone(approval, "approve".into(), cx))
-        .await
-        .unwrap();
-    let OpResult::Text(result) = deleting.await.unwrap() else {
-        panic!("a result line")
-    };
+    let result = approve_archived_delete(deleting, approval, cx).await;
     assert!(result.contains("Deleted 2 archived threads"), "{result}");
     assert!(
         op(Op::Thread(ThreadOp::Get { id: owner.id }), cx)
@@ -266,12 +258,10 @@ async fn delete_archived_many_takes_the_named_owners_archived_dependents(cx: &mu
 }
 
 // Ids that name nothing archived end the delete with no question: a stale selection deletes nothing.
-#[gpui_kit::test]
+#[gpui::test]
 async fn delete_archived_many_with_nothing_archived_asks_nothing(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
-    let OpResult::Thread(live) = op(titled(&fixture, "Live"), cx).await.unwrap() else {
-        panic!("a thread")
-    };
+    let live = expect_thread(titled(&fixture, "Live"), cx).await;
     let OpResult::Text(result) = op(
         delete_archived_many(&[live.id.clone(), ThreadId("thr_missing".into())]),
         cx,
@@ -291,22 +281,18 @@ async fn delete_archived_many_with_nothing_archived_asks_nothing(cx: &mut TestAp
 
 // Naming a live owner must not delete its archived child: only archived threads the question names
 // go, and an unarchived id is ignored before its dependents expand.
-#[gpui_kit::test]
+#[gpui::test]
 async fn delete_archived_many_naming_a_live_owner_keeps_its_archived_child(
     cx: &mut TestAppContext,
 ) {
     let fixture = Fixture::new(cx).await;
-    let OpResult::Thread(owner) = op(titled(&fixture, "Owner"), cx).await.unwrap() else {
-        panic!("a thread")
-    };
+    let owner = expect_thread(titled(&fixture, "Owner"), cx).await;
     let Op::Thread(ThreadOp::Run(mut run)) = fixture.run(program()) else {
         panic!("a run")
     };
     run.title = Some("Child".into());
     run.lifecycle_owner_thread_id = Some(owner.id.clone());
-    let OpResult::Thread(child) = op(Op::Thread(ThreadOp::Run(run)), cx).await.unwrap() else {
-        panic!("a thread")
-    };
+    let child = expect_thread(Op::Thread(ThreadOp::Run(run)), cx).await;
     archive(&child.id, cx).await;
     assert!(thread(&owner.id, cx).await.archived_at.is_none());
 
@@ -331,27 +317,14 @@ async fn delete_archived_many_naming_a_live_owner_keeps_its_archived_child(
 
 // A personal folder shared with a live thread is not doomed while the question waits: archiving
 // the live thread makes it doomed, so the delete asks again with the folder it now names.
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_shared_folder_doomed_while_the_delete_waits_asks_again_with_the_folder(
     cx: &mut TestAppContext,
 ) {
     let fixture = Fixture::personal(cx).await;
     let (first, environment_id) = started_personal(&fixture, cx).await;
     let folder = environment_of(&environment_id, cx).await.path;
-    let OpResult::Thread(second) = op(
-        personal_run(
-            &fixture,
-            "again",
-            EnvironmentSpec::Reuse {
-                environment_id: environment_id.clone(),
-            },
-        ),
-        cx,
-    )
-    .await
-    .unwrap() else {
-        panic!("a thread")
-    };
+    let second = reused_thread(&fixture, &environment_id, "again", cx).await;
     archive(&first, cx).await;
 
     let deleting = cx.update(|cx| Workspace::dispatch(delete_archived(), cx));
@@ -370,24 +343,19 @@ async fn a_shared_folder_doomed_while_the_delete_waits_asks_again_with_the_folde
     assert_ne!(again, asked, "the question for the old set is gone");
     assert!(renamed.contains("2 archived threads"), "{renamed}");
     assert!(renamed.contains(&folder.display().to_string()), "{renamed}");
-    cx.update(|cx| Workspace::answer_standalone(again, "approve".into(), cx))
-        .await
-        .unwrap();
+    answer_approve(again, cx).await;
     deleting.await.unwrap();
-    assert!(!folder.exists(), "the personal folder is removed");
+    wait_until_gone(&folder, cx);
 }
 
 // A refused worktree removal no longer refuses the whole delete: the clean threads go, the refused
 // tree stays archived and the question names it, and only an all-refused set still errors.
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 async fn delete_archived_keeps_the_refused_trees_and_deletes_the_rest(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let (kept, _) = refused_worktree(&fixture, cx).await;
-    let OpResult::Thread(gone) = op(titled(&fixture, "Gone"), cx).await.unwrap() else {
-        panic!("a thread")
-    };
-    archive(&gone.id, cx).await;
+    let gone = archived_title(&fixture, "Gone", cx).await;
 
     let deleting = cx.update(|cx| Workspace::dispatch(delete_archived(), cx));
     cx.run_until_parked();
@@ -399,12 +367,7 @@ async fn delete_archived_keeps_the_refused_trees_and_deletes_the_rest(cx: &mut T
         "{question}"
     );
 
-    cx.update(|cx| Workspace::answer_standalone(approval, "approve".into(), cx))
-        .await
-        .unwrap();
-    let OpResult::Text(result) = deleting.await.unwrap() else {
-        panic!("a result line")
-    };
+    let result = approve_archived_delete(deleting, approval, cx).await;
     assert!(result.contains("Deleted 1 archived thread"), "{result}");
     assert!(
         result.contains("1 thread with a kept worktree stays archived."),
@@ -441,14 +404,11 @@ async fn delete_archived_keeps_the_refused_trees_and_deletes_the_rest(cx: &mut T
 // Unarchiving the refused tree while the delete question waits drops the kept count, so the
 // delete asks again with the set it now names instead of deleting under the old words.
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 async fn unarchiving_the_refused_tree_while_the_delete_waits_asks_again(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let (kept, _) = refused_worktree(&fixture, cx).await;
-    let OpResult::Thread(gone) = op(titled(&fixture, "Gone"), cx).await.unwrap() else {
-        panic!("a thread")
-    };
-    archive(&gone.id, cx).await;
+    let _gone = archived_title(&fixture, "Gone", cx).await;
 
     let deleting = cx.update(|cx| Workspace::dispatch(delete_archived(), cx));
     cx.run_until_parked();
@@ -459,9 +419,7 @@ async fn unarchiving_the_refused_tree_while_the_delete_waits_asks_again(cx: &mut
         "{question}"
     );
 
-    op(Op::Thread(ThreadOp::Unarchive { id: kept.clone() }), cx)
-        .await
-        .unwrap();
+    unarchive(&kept, cx).await;
     cx.run_until_parked();
 
     let (again, renamed) = pending_delete(cx);
@@ -471,12 +429,7 @@ async fn unarchiving_the_refused_tree_while_the_delete_waits_asks_again(cx: &mut
         !renamed.contains("kept worktree"),
         "the unarchived tree is still named: {renamed}"
     );
-    cx.update(|cx| Workspace::answer_standalone(again, "approve".into(), cx))
-        .await
-        .unwrap();
-    let OpResult::Text(result) = deleting.await.unwrap() else {
-        panic!("a result line")
-    };
+    let result = approve_archived_delete(deleting, again, cx).await;
     assert!(result.contains("Deleted 1 archived thread"), "{result}");
     assert!(
         !result.contains("kept worktree"),
@@ -488,14 +441,11 @@ async fn unarchiving_the_refused_tree_while_the_delete_waits_asks_again(cx: &mut
 // The named-threads delete partitions around a refused worktree too: the clean thread goes, the
 // refused tree stays archived, and naming only the refused tree refuses before asking.
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 async fn delete_archived_many_partitions_around_a_refused_worktree(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let (kept, _) = refused_worktree(&fixture, cx).await;
-    let OpResult::Thread(gone) = op(titled(&fixture, "Gone"), cx).await.unwrap() else {
-        panic!("a thread")
-    };
-    archive(&gone.id, cx).await;
+    let gone = archived_title(&fixture, "Gone", cx).await;
 
     let deleting = cx.update(|cx| {
         Workspace::dispatch(delete_archived_many(&[kept.clone(), gone.id.clone()]), cx)
@@ -507,12 +457,7 @@ async fn delete_archived_many_partitions_around_a_refused_worktree(cx: &mut Test
         question.contains("1 thread with a kept worktree stays archived."),
         "{question}"
     );
-    cx.update(|cx| Workspace::answer_standalone(approval, "approve".into(), cx))
-        .await
-        .unwrap();
-    let OpResult::Text(result) = deleting.await.unwrap() else {
-        panic!("a result line")
-    };
+    let result = approve_archived_delete(deleting, approval, cx).await;
     assert!(result.contains("Deleted 1 archived thread"), "{result}");
     assert!(
         thread(&kept, cx).await.archived_at.is_some(),
@@ -544,15 +489,11 @@ async fn delete_archived_many_partitions_around_a_refused_worktree(cx: &mut Test
 
 // An archive made while the delete question waits adds a thread the words do not name, so the
 // question is asked again: the delete never removes a thread its question did not name.
-#[gpui_kit::test]
+#[gpui::test]
 async fn an_archive_while_the_delete_waits_asks_again_with_the_new_set(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
-    let OpResult::Thread(first) = op(titled(&fixture, "First"), cx).await.unwrap() else {
-        panic!("a thread")
-    };
-    let OpResult::Thread(second) = op(titled(&fixture, "Second"), cx).await.unwrap() else {
-        panic!("a thread")
-    };
+    let first = expect_thread(titled(&fixture, "First"), cx).await;
+    let second = expect_thread(titled(&fixture, "Second"), cx).await;
     archive(&first.id, cx).await;
 
     let deleting = cx.update(|cx| Workspace::dispatch(delete_archived(), cx));
@@ -577,54 +518,34 @@ async fn an_archive_while_the_delete_waits_asks_again_with_the_new_set(cx: &mut 
 
 // A restore and an archive of the same thread, made while the delete question waits, leave the set
 // as it was. The question was withdrawn, not declined: the delete asks again and deletes on approval.
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_restore_and_an_archive_back_to_the_same_set_asks_again_instead_of_declining(
     cx: &mut TestAppContext,
 ) {
     let fixture = Fixture::new(cx).await;
-    let OpResult::Thread(kept) = op(titled(&fixture, "Kept"), cx).await.unwrap() else {
-        panic!("a thread")
-    };
-    let OpResult::Thread(gone) = op(titled(&fixture, "Gone"), cx).await.unwrap() else {
-        panic!("a thread")
-    };
-    archive(&kept.id, cx).await;
-    archive(&gone.id, cx).await;
+    let kept = archived_title(&fixture, "Kept", cx).await;
+    let _gone = archived_title(&fixture, "Gone", cx).await;
 
     let deleting = cx.update(|cx| Workspace::dispatch(delete_archived(), cx));
     cx.run_until_parked();
     let (asked, _) = pending_delete(cx);
 
-    op(
-        Op::Thread(ThreadOp::Unarchive {
-            id: kept.id.clone(),
-        }),
-        cx,
-    )
-    .await
-    .unwrap();
+    unarchive(&kept.id, cx).await;
     archive(&kept.id, cx).await;
     cx.run_until_parked();
 
     let (again, question) = pending_delete(cx);
     assert_ne!(again, asked, "the withdrawn question is still open");
     assert!(question.contains("2 archived threads"), "{question}");
-    cx.update(|cx| Workspace::answer_standalone(again, "approve".into(), cx))
-        .await
-        .unwrap();
-    let OpResult::Text(result) = deleting.await.unwrap() else {
-        panic!("the delete ends with a text result")
-    };
+    let result = approve_archived_delete(deleting, again, cx).await;
     assert!(result.contains("Deleted 2 archived threads"), "{result}");
 }
 
 // A restore that leaves nothing archived ends the delete: no question waits, and the op says so.
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_restore_that_leaves_nothing_archived_ends_the_delete(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
-    let OpResult::Thread(only) = op(fixture.run(program()), cx).await.unwrap() else {
-        panic!("a thread")
-    };
+    let only = expect_thread(fixture.run(program()), cx).await;
     archive(&only.id, cx).await;
 
     let deleting = cx.update(|cx| Workspace::dispatch(delete_archived(), cx));
@@ -632,14 +553,7 @@ async fn a_restore_that_leaves_nothing_archived_ends_the_delete(cx: &mut TestApp
     let (asked, question) = pending_delete(cx);
     assert!(question.contains("1 archived thread"), "{question}");
 
-    op(
-        Op::Thread(ThreadOp::Unarchive {
-            id: only.id.clone(),
-        }),
-        cx,
-    )
-    .await
-    .unwrap();
+    unarchive(&only.id, cx).await;
     cx.run_until_parked();
 
     assert_eq!(
@@ -661,7 +575,7 @@ async fn a_restore_that_leaves_nothing_archived_ends_the_delete(cx: &mut TestApp
     assert!(thread(&only.id, cx).await.archived_at.is_none());
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn deleting_the_archived_threads_removes_them_and_says_what_it_freed(
     cx: &mut TestAppContext,
 ) {
@@ -669,21 +583,14 @@ async fn deleting_the_archived_threads_removes_them_and_says_what_it_freed(
     let (personal_thread, environment_id) = started_personal(&fixture, cx).await;
     let folder = environment_of(&environment_id, cx).await.path;
     std::fs::write(folder.join("valuable-note.txt"), "gone soon").unwrap();
-    let OpResult::Thread(other) = op(fixture.run(program()), cx).await.unwrap() else {
-        panic!("a thread")
-    };
+    let other = expect_thread(fixture.run(program()), cx).await;
     archive(&personal_thread, cx).await;
     archive(&other.id, cx).await;
 
     let deleting = cx.update(|cx| Workspace::dispatch(delete_archived(), cx));
     cx.run_until_parked();
     let (approval, _) = pending_delete(cx);
-    cx.update(|cx| Workspace::answer_standalone(approval, "approve".into(), cx))
-        .await
-        .unwrap();
-    let OpResult::Text(result) = deleting.await.unwrap() else {
-        panic!("a result line")
-    };
+    let result = approve_archived_delete(deleting, approval, cx).await;
     assert!(result.contains("Deleted 2 archived threads"), "{result}");
     assert!(result.contains("The file is now"), "{result}");
     assert!(
@@ -701,12 +608,12 @@ async fn deleting_the_archived_threads_removes_them_and_says_what_it_freed(
             .await
             .is_err()
     );
-    assert!(!folder.exists(), "the personal folder is removed");
+    wait_until_gone(&folder, cx);
 }
 
 // Two archived threads that share one personal folder: the folder is named in the question and
 // removed once, and neither delete finds a folder the question did not name.
-#[gpui_kit::test]
+#[gpui::test]
 async fn deleting_two_threads_in_one_personal_folder_takes_both_and_names_the_folder(
     cx: &mut TestAppContext,
 ) {
@@ -714,20 +621,7 @@ async fn deleting_two_threads_in_one_personal_folder_takes_both_and_names_the_fo
     let (first, environment_id) = started_personal(&fixture, cx).await;
     let folder = environment_of(&environment_id, cx).await.path;
     std::fs::write(folder.join("valuable-note.txt"), "gone soon").unwrap();
-    let OpResult::Thread(second) = op(
-        personal_run(
-            &fixture,
-            "again",
-            EnvironmentSpec::Reuse {
-                environment_id: environment_id.clone(),
-            },
-        ),
-        cx,
-    )
-    .await
-    .unwrap() else {
-        panic!("a thread")
-    };
+    let second = reused_thread(&fixture, &environment_id, "again", cx).await;
     archive(&first, cx).await;
     archive(&second.id, cx).await;
 
@@ -738,12 +632,7 @@ async fn deleting_two_threads_in_one_personal_folder_takes_both_and_names_the_fo
         question.contains(&folder.display().to_string()),
         "the question names the shared personal folder: {question}"
     );
-    cx.update(|cx| Workspace::answer_standalone(approval, "approve".into(), cx))
-        .await
-        .unwrap();
-    let OpResult::Text(result) = deleting.await.unwrap() else {
-        panic!("a result line")
-    };
+    let result = approve_archived_delete(deleting, approval, cx).await;
     assert!(result.contains("Deleted 2 archived threads"), "{result}");
     for id in [first, second.id] {
         assert!(
@@ -751,29 +640,16 @@ async fn deleting_two_threads_in_one_personal_folder_takes_both_and_names_the_fo
             "the thread is gone"
         );
     }
-    assert!(!folder.exists(), "the personal folder is removed");
+    wait_until_gone(&folder, cx);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn the_age_limit_keeps_the_threads_that_share_a_personal_folder(cx: &mut TestAppContext) {
     let fixture = Fixture::personal(cx).await;
     let (first, environment_id) = started_personal(&fixture, cx).await;
     let folder = environment_of(&environment_id, cx).await.path;
     std::fs::write(folder.join("valuable-note.txt"), "keep me").unwrap();
-    let OpResult::Thread(second) = op(
-        personal_run(
-            &fixture,
-            "again",
-            EnvironmentSpec::Reuse {
-                environment_id: environment_id.clone(),
-            },
-        ),
-        cx,
-    )
-    .await
-    .unwrap() else {
-        panic!("a thread")
-    };
+    let second = reused_thread(&fixture, &environment_id, "again", cx).await;
     archive(&first, cx).await;
     archive(&second.id, cx).await;
     let fixture = archived_days_ago(fixture, &first, 2, cx).await;
@@ -801,7 +677,7 @@ async fn the_age_limit_keeps_the_threads_that_share_a_personal_folder(cx: &mut T
     drop(fixture);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn deleting_archived_threads_with_none_left_says_so(cx: &mut TestAppContext) {
     let _fixture = Fixture::new(cx).await;
     let OpResult::Text(result) = op(delete_archived(), cx).await.unwrap() else {
@@ -815,12 +691,10 @@ async fn deleting_archived_threads_with_none_left_says_so(cx: &mut TestAppContex
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn the_age_limit_is_off_until_the_person_turns_it_on(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
-    let OpResult::Thread(started) = op(fixture.run(program()), cx).await.unwrap() else {
-        panic!("a thread")
-    };
+    let started = expect_thread(fixture.run(program()), cx).await;
     archive(&started.id, cx).await;
     let fixture = archived_days_ago(fixture, &started.id, 400, cx).await;
 
@@ -831,15 +705,11 @@ async fn the_age_limit_is_off_until_the_person_turns_it_on(cx: &mut TestAppConte
     drop(fixture);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn the_age_limit_deletes_what_is_older_than_it_and_keeps_the_rest(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
-    let OpResult::Thread(old) = op(fixture.run(program()), cx).await.unwrap() else {
-        panic!("a thread")
-    };
-    let OpResult::Thread(young) = op(fixture.run(program()), cx).await.unwrap() else {
-        panic!("a thread")
-    };
+    let old = expect_thread(fixture.run(program()), cx).await;
+    let young = expect_thread(fixture.run(program()), cx).await;
     archive(&old.id, cx).await;
     archive(&young.id, cx).await;
     let fixture = archived_days_ago(fixture, &old.id, 2, cx).await;
@@ -862,7 +732,7 @@ async fn the_age_limit_deletes_what_is_older_than_it_and_keeps_the_rest(cx: &mut
     drop(fixture);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn the_age_limit_never_destroys_a_personal_folder(cx: &mut TestAppContext) {
     let fixture = Fixture::personal(cx).await;
     let (started, environment_id) = started_personal(&fixture, cx).await;
@@ -887,7 +757,7 @@ async fn the_age_limit_never_destroys_a_personal_folder(cx: &mut TestAppContext)
     drop(fixture);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn the_archived_delete_takes_a_chat_thread_too(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let agent = super::acp::Agent::new(&["ses_chat"], &[]);
@@ -898,9 +768,7 @@ async fn the_archived_delete_takes_a_chat_thread_too(cx: &mut TestAppContext) {
     cx.run_until_parked();
     let (approval, question) = pending_delete(cx);
     assert!(question.contains("1 archived thread"), "{question}");
-    cx.update(|cx| Workspace::answer_standalone(approval, "approve".into(), cx))
-        .await
-        .unwrap();
+    answer_approve(approval, cx).await;
     deleting.await.unwrap();
 
     assert!(

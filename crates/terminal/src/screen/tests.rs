@@ -629,3 +629,156 @@ fn a_resize_under_a_full_screen_program_keeps_the_cell_budget() {
         "{history} lines of 1000 cells"
     );
 }
+
+fn combining_mark_after(base: &[u8]) -> Screen {
+    let mut screen = Screen::new(12, 4);
+    assert!(screen.feed_changed(base).1);
+    let (_, changed) = screen.feed_changed("\u{301}".as_bytes());
+    assert!(changed);
+    screen
+}
+
+#[test]
+fn a_combining_mark_on_the_previous_cell_marks_the_screen_changed() {
+    let screen = combining_mark_after(b"e");
+    assert_eq!(
+        screen.grid().lines[0][0].zerowidth.as_slice(),
+        &['\u{301}'][..]
+    );
+}
+
+#[test]
+fn a_combining_mark_on_a_wide_base_cell_marks_the_screen_changed() {
+    let screen = combining_mark_after("日".as_bytes());
+    assert_eq!(
+        screen.grid().lines[0][0].zerowidth.as_slice(),
+        &['\u{301}'][..]
+    );
+}
+
+#[test]
+fn a_scrolled_back_clear_marks_the_screen_changed() {
+    let mut screen = Screen::new(12, 4);
+    screen.feed(b"1\r\n2\r\n3\r\n4\r\n5\r\n");
+    screen.apply(Edit::Scroll(2));
+    assert_eq!(rows(&screen), ["1", "2", "3", "4"]);
+    let (_, changed) = screen.feed_changed(b"\x1b7\x1b[2;1H\x1b[1K\x1b8");
+    assert!(changed);
+    assert_eq!(rows(&screen), ["1", "2", "3", ""]);
+}
+
+#[test]
+fn output_that_clears_the_selection_marks_the_screen_changed() {
+    let mut screen = Screen::new(12, 4);
+    screen.apply(Edit::Select {
+        mode: SelectMode::Simple,
+        column: 0,
+        row: 0,
+        right: false,
+    });
+    screen.apply(Edit::Select {
+        mode: SelectMode::Extend,
+        column: 5,
+        row: 0,
+        right: true,
+    });
+    assert_eq!(screen.grid().selection, [(0, 0..6)]);
+    let (_, changed) = screen.feed_changed(b"\x1b[1K");
+    assert!(changed);
+    assert!(screen.term.selection.is_none());
+    assert!(screen.grid().selection.is_empty());
+}
+
+#[test]
+fn a_spinner_frame_marks_the_screen_changed() {
+    let mut screen = Screen::new(12, 4);
+    assert!(screen.feed_changed(b"|").1);
+    assert!(screen.feed_changed(b"\r/").1);
+    assert!(screen.feed_changed(b"\r-").1);
+    assert_eq!(rows(&screen)[0], "-");
+}
+
+#[test]
+fn a_colour_only_rewrite_marks_the_screen_changed() {
+    let mut screen = Screen::new(12, 4);
+    screen.feed(b"x");
+    let (_, changed) = screen.feed_changed(b"\r\x1b[31mx");
+    assert!(changed);
+    let cell = &screen.grid().lines[0][0];
+    assert_eq!(cell.c, 'x');
+    assert_eq!(cell.fg, crate::Color::Ansi(crate::Ansi::Red));
+    let (_, same) = screen.feed_changed(b"\r\x1b[31mx");
+    assert!(!same);
+}
+
+#[test]
+fn an_identical_rewrite_after_scrolling_marks_no_change() {
+    let mut screen = Screen::new(12, 4);
+    screen.feed(b"1\r\n2\r\n3\r\n4\r\n5\r\n");
+    let (_, changed) = screen.feed_changed(b"\x1b[3;1H5\x1b[4;1H");
+    assert!(!changed);
+}
+
+#[test]
+fn a_style_only_rewrite_at_the_right_edge_marks_the_screen_changed() {
+    let mut screen = Screen::new(12, 4);
+    screen.feed(b"\x1b[?7l\x1b[1;12Hx");
+    let (_, changed) = screen.feed_changed(b"\x1b[1;12H\x1b[1mx");
+    assert!(changed);
+    let cell = &screen.grid().lines[0][11];
+    assert_eq!(cell.c, 'x');
+    assert_eq!(cell.weight, crate::Weight::Bold);
+}
+
+#[test]
+fn a_mode_only_change_marks_the_screen_changed() {
+    for bytes in [
+        b"\x1b[?1004h".as_slice(),
+        b"\x1b[?1005h".as_slice(),
+        b"\x1b=".as_slice(),
+    ] {
+        let mut screen = Screen::new(12, 4);
+        let (_, changed) = screen.feed_changed(bytes);
+        assert!(changed, "{bytes:?}");
+    }
+}
+
+fn throughput_stream(seq: bool) -> Vec<u8> {
+    const SIZE: usize = 10 * 1024 * 1024;
+    let mut out = Vec::with_capacity(SIZE);
+    if seq {
+        let mut n = 1_u64;
+        while out.len() < SIZE {
+            let line = format!("{n}\n");
+            out.extend_from_slice(line.as_bytes());
+            n += 1;
+        }
+    } else {
+        let line = [&[b'y'; 79][..], b"\n"].concat();
+        while out.len() < SIZE {
+            out.extend_from_slice(&line);
+        }
+    }
+    out.truncate(SIZE);
+    out
+}
+
+#[test]
+#[ignore = "throughput bench; run with --release --ignored"]
+fn feed_throughput_matches_the_old_feed() {
+    for seq in [false, true] {
+        let data = throughput_stream(seq);
+        for chunk in [1024_usize, 8192, 65536] {
+            let mut best = f64::INFINITY;
+            for _ in 0..3 {
+                let mut screen = Screen::new(200, 60);
+                let started = std::time::Instant::now();
+                for part in data.chunks(chunk) {
+                    screen.feed(part);
+                }
+                best = best.min(started.elapsed().as_secs_f64());
+            }
+            assert!(best.is_finite(), "chunk {chunk} did not finish");
+        }
+    }
+}

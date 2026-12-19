@@ -1,11 +1,8 @@
 use crate::theme::{SpaceStep, TypeScale as _, space};
 use std::rc::Rc;
 
-use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::tooltip::Tooltip;
-use gpui_kit::component::{h_flex, v_flex};
-use gpui_kit::prelude::FluentBuilder as _;
-use gpui_kit::{
+use gpui::prelude::FluentBuilder as _;
+use gpui::{
     AnyElement, App, ElementId, FocusHandle, InteractiveElement as _, IntoElement,
     ParentElement as _, Stateful, StatefulInteractiveElement as _, Styled as _, WeakEntity, Window,
     div, px,
@@ -15,6 +12,9 @@ use kg_domain::{
     ApprovalDetail, InteractionOption, OptionRole, PendingInteraction, PendingInteractionId,
     ThreadId,
 };
+use kg_kit::component::ActiveTheme as _;
+use kg_kit::component::tooltip::Tooltip;
+use kg_kit::component::{h_flex, v_flex};
 
 use super::Kagan;
 use crate::ui_observe::UiObserveExt as _;
@@ -70,7 +70,7 @@ pub(super) enum CardStyle {
     Drawer,
 }
 
-pub(super) fn card_chrome(id: ElementId, style: CardStyle, cx: &App) -> Stateful<gpui_kit::Div> {
+pub(super) fn card_chrome(id: ElementId, style: CardStyle, cx: &App) -> Stateful<gpui::Div> {
     let base = v_flex().id(id);
     match style {
         CardStyle::Question => base
@@ -94,7 +94,7 @@ pub(super) fn card_chrome(id: ElementId, style: CardStyle, cx: &App) -> Stateful
     }
 }
 
-pub(super) fn number_key(keystroke: &gpui_kit::Keystroke, max: usize) -> Option<usize> {
+pub(super) fn number_key(keystroke: &gpui::Keystroke, max: usize) -> Option<usize> {
     let modifiers = &keystroke.modifiers;
     if modifiers.control || modifiers.alt || modifiers.platform || modifiers.shift {
         return None;
@@ -216,7 +216,7 @@ fn body(
             ))
             .ui_observe_as(Facts::label("Question", question.title.clone()))
             .type_body(cx)
-            .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+            .font_weight(gpui::FontWeight::SEMIBOLD)
             .child(question.title),
     )
     .children(detail)

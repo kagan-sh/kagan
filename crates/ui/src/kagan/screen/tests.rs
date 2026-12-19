@@ -1,4 +1,4 @@
-use gpui_kit::{App, Entity, Window};
+use gpui::{App, Entity, Window};
 use kg_domain::ProjectId;
 
 #[cfg(unix)]
@@ -97,6 +97,11 @@ pub(crate) fn browser_drawn(kagan: &Kagan, cx: &App) -> bool {
 #[cfg(unix)]
 pub(crate) fn browser_address(kagan: &Kagan, cx: &App) -> String {
     kagan.browser.address(cx)
+}
+
+#[cfg(unix)]
+pub(crate) fn right_holds_focus(kagan: &Kagan, window: &Window, cx: &App) -> bool {
+    kagan.right_holds_focus(window, cx)
 }
 
 #[cfg(unix)]

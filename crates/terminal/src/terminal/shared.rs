@@ -1,6 +1,6 @@
 use std::ops::Deref;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError, TryLockError};
+use std::sync::{Arc, Mutex, MutexGuard, TryLockError};
 
 use crate::Grid;
 use crate::screen::{Edit, SNAPSHOT_MAX, Screen};
@@ -37,10 +37,11 @@ pub(super) struct SharedInner {
     pub(super) changed: AtomicBool,
     pub(super) settled: AtomicBool,
     pub(super) snapshot_bound: AtomicUsize,
+    pub(super) wake: Mutex<Option<Arc<dyn Fn() + Send + Sync>>>,
     #[cfg(test)]
     pub(super) builds: AtomicUsize,
     // Test only: the reader waits on this before it reports end of file.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test"))]
     pub(super) eof_gate: Mutex<Option<std::sync::mpsc::Receiver<()>>>,
     // Test only: the teardown waits on this before it publishes the final screen.
     #[cfg(test)]
@@ -77,9 +78,10 @@ impl Shared {
             changed: AtomicBool::new(false),
             settled: AtomicBool::new(settled),
             snapshot_bound: AtomicUsize::new(SNAPSHOT_MAX),
+            wake: Mutex::new(None),
             #[cfg(test)]
             builds: AtomicUsize::default(),
-            #[cfg(test)]
+            #[cfg(any(test, feature = "test"))]
             eof_gate: Mutex::default(),
             #[cfg(test)]
             publish_gate: Mutex::default(),
@@ -88,25 +90,42 @@ impl Shared {
         }))
     }
 
+    pub(super) fn on_wake(&self, wake: impl Fn() + Send + Sync + 'static) {
+        *lock(&self.wake) = Some(Arc::new(wake));
+    }
+
+    pub(super) fn wake(&self) {
+        let wake = lock(&self.wake).clone();
+        if let Some(wake) = wake {
+            wake();
+        }
+    }
+
     pub(super) fn feed(&self, bytes: &[u8]) -> Vec<u8> {
         let mut screen = lock(&self.screen);
         self.drain(&mut screen);
-        let reply = screen.feed(bytes);
-        self.publish(&screen);
+        let (reply, changed) = screen.feed_changed(bytes);
+        if changed {
+            self.publish(&screen);
+        }
         reply
     }
 
     // Built only when the screen changed since the last grid. It never waits for the reader: while
     // the reader holds the screen, this is the last grid built.
-    pub(super) fn grid_arc(&self) -> Arc<Grid> {
+    pub(super) fn grid_arc(&self, ended: bool) -> Arc<Grid> {
         if let Some(screen) = try_lock(&self.screen) {
             self.wanted.store(false, Ordering::Relaxed);
             self.build(&screen);
         } else {
             self.wanted.store(true, Ordering::Relaxed);
-            self.changed.store(true, Ordering::Release);
+            self.mark_changed();
         }
-        Arc::clone(&lock(&self.frame).grid)
+        let mut frame = lock(&self.frame);
+        if ended && frame.grid.mouse.is_some() {
+            Arc::make_mut(&mut frame.grid).mouse = None;
+        }
+        Arc::clone(&frame.grid)
     }
 
     pub(super) fn drained<T>(&self, read: impl FnOnce(&Screen) -> T) -> T {
@@ -139,7 +158,13 @@ impl Shared {
         if self.wanted.swap(false, Ordering::Relaxed) {
             self.build(screen);
         }
-        self.changed.store(true, Ordering::Release);
+        self.mark_changed();
+    }
+
+    fn mark_changed(&self) {
+        if !self.changed.swap(true, Ordering::AcqRel) {
+            self.wake();
+        }
     }
 
     // Call with the screen locked.
@@ -173,14 +198,16 @@ pub(super) fn store_frame(frame: &Mutex<Frame>, version: u64, grid: Grid) {
 }
 
 pub(super) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
-    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+    kg_process::lock(mutex)
 }
 
-// Takes the lock only if nobody holds it now. A poisoned lock is still taken.
+// Takes the lock only if nobody holds it now.
 pub(super) fn try_lock<T>(mutex: &Mutex<T>) -> Option<MutexGuard<'_, T>> {
     match mutex.try_lock() {
         Ok(guard) => Some(guard),
-        Err(TryLockError::Poisoned(poisoned)) => Some(poisoned.into_inner()),
+        Err(TryLockError::Poisoned(_)) => {
+            panic!("a shared lock was poisoned by a panicking holder")
+        }
         Err(TryLockError::WouldBlock) => None,
     }
 }

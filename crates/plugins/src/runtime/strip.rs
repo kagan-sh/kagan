@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 
-use gpui_kit::{App, AppContext as _, Context, Entity, Global};
-use gpui_shell::{HostArguments, HostError, HostValue};
+use crate::module::{HostArguments, HostError, HostValue};
+use gpui::{App, AppContext as _, Context, Entity, Global};
 
 use crate::area::with_app;
 use crate::authoring::contributions::StatusContribution;
@@ -38,8 +38,10 @@ pub struct StatusItem {
     pub tooltip: Option<String>,
     /// The plugin's command the item runs when the person clicks it.
     pub command: Option<String>,
+    pub icon: Option<String>,
 }
 
+#[derive(Debug)]
 pub struct PluginStrip {
     items: BTreeMap<PluginId, StatusItem>,
 }
@@ -110,6 +112,7 @@ pub(crate) fn set_status(
         tone: options.tone,
         tooltip: options.tooltip,
         command: status.command.clone(),
+        icon: status.icon.clone(),
     });
     with_app(|cx| {
         let strip = crate::PluginStrip::global(cx)

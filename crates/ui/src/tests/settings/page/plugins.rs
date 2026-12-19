@@ -1,24 +1,25 @@
 use std::path::Path;
 
-use gpui_kit::TestAppContext;
+use gpui::TestAppContext;
 use kg_core::Workspace;
-use kg_domain::{ConfigOp, Op, OpResult, PluginId, PluginOp};
+use kg_domain::{ConfigOp, Op, OpResult, PluginId, PluginOp, PreferenceOp, Slot};
 use serde_json::json;
 
 use super::{
-    aria_label, install_plugins, plugin_config, plugin_config_of, plugin_enabled, run_op,
+    aria_label, install_plugins, plugin_config, plugin_config_of, plugin_enabled,
     set_plugin_config, settings_text, write_plugin,
 };
 use crate::tests::kagan::{
-    click, focused_of, open_settings, open_with_plugins_then, present, shows, value_of, wait_until,
+    click, focused_of, open_settings, open_with_plugins_then, plugin_log, present, shows, value_of,
+    wait_until,
 };
+use crate::tests::plugin::{insert_plugin, plugin};
 
 const PREFS: &str = "dev.test.prefs";
-const VIEW: &str = "dev.test.view";
 const OTHER: &str = "dev.test.other";
 const OLD: &str = "dev.test.old";
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_text_setting_shows_a_change_from_kg_without_saving(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins_then(cx, install_plugins);
     cx.run_until_parked();
@@ -35,7 +36,7 @@ fn a_text_setting_shows_a_change_from_kg_without_saving(cx: &mut TestAppContext)
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_folder_approval_shows_in_settings(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open_with_plugins_then(cx, install_plugins);
     cx.run_until_parked();
@@ -85,49 +86,7 @@ fn a_folder_approval_shows_in_settings(cx: &mut TestAppContext) {
     assert_eq!(plugin_config(cx, "folder"), json!(folder));
 }
 
-#[gpui_kit::test]
-fn a_plugin_with_only_a_settings_view_gets_a_page(cx: &mut TestAppContext) {
-    let (kagan, window, _data) = open_with_plugins_then(cx, install_plugins);
-    cx.run_until_parked();
-    open_settings(cx, window);
-    assert!(
-        cx.update(|cx| kagan.read(cx).settings_view_mounted(&PluginId(VIEW.into()))),
-        "its own view is mounted"
-    );
-}
-
-#[gpui_kit::test]
-fn a_loaded_plugin_mounts_its_settings_view_when_settings_opens(cx: &mut TestAppContext) {
-    let (kagan, window, _data) = open_with_plugins_then(cx, install_plugins);
-    cx.run_until_parked();
-    let id = PluginId(VIEW.into());
-    let host = cx.update(|cx| kg_plugins::PluginHost::global(cx));
-    let load = cx.update(|cx| host.update(cx, |host, cx| host.ensure_loaded(&id, cx)));
-    if let Some(load) = load {
-        cx.foreground_executor().block_test(load).unwrap();
-    }
-    cx.run_until_parked();
-    assert!(
-        cx.update(|cx| host.read(cx).generation(&id).is_some()),
-        "the plugin is loaded before Settings opens"
-    );
-
-    open_settings(cx, window);
-    wait_until(cx, |cx| {
-        cx.update(|cx| kagan.read(cx).settings_view_mounted(&id)) || shows(cx, window, "note")
-    });
-    assert!(
-        cx.update(|cx| kagan.read(cx).settings_view_mounted(&id)),
-        "the view mounts for an already loaded plugin"
-    );
-    assert!(
-        !shows(cx, window, "note"),
-        "no mount error note: {}",
-        crate::tests::kagan::label(cx, window, "note")
-    );
-}
-
-#[gpui_kit::test]
+#[gpui::test]
 fn the_installed_switch_disables_and_enables_a_plugin(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins_then(cx, install_plugins);
     cx.run_until_parked();
@@ -142,7 +101,7 @@ fn the_installed_switch_disables_and_enables_a_plugin(cx: &mut TestAppContext) {
     assert!(plugin_enabled(cx), "and on again");
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_plugin_that_did_not_start_offers_update_and_remove(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open_with_plugins_then(cx, install_old_plugin);
     cx.run_until_parked();
@@ -161,9 +120,8 @@ fn a_plugin_that_did_not_start_offers_update_and_remove(cx: &mut TestAppContext)
         "id": OLD,
         "name": "Old",
         "version": "1.1.0",
-        "kagan": ">=0.1.0",
+        "kagan": ">=0.27.0",
         "entry": "main.js",
-        "instructions": "A command only.",
         "powers": {},
         "commands": [{"id": "hi", "title": "Say hi"}]
     });
@@ -219,7 +177,7 @@ pub(in crate::tests) fn install_old_plugin(data: &Path) {
             "id": OLD,
             "name": "Old",
             "version": "1.0.0",
-            "kagan": ">=0.1.0",
+            "kagan": ">=0.27.0",
             "entry": "main.js",
             "instructions": "A plugin with a toolbar.",
             "powers": {},
@@ -229,7 +187,7 @@ pub(in crate::tests) fn install_old_plugin(data: &Path) {
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn two_plugins_with_the_same_key_stay_apart(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins_then(cx, install_plugins);
     cx.run_until_parked();
@@ -250,60 +208,7 @@ fn two_plugins_with_the_same_key_stay_apart(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui_kit::test]
-fn disabling_a_plugin_with_its_page_open_moves_the_page_and_drops_its_view(
-    cx: &mut TestAppContext,
-) {
-    let (kagan, window, _data) = open_with_plugins_then(cx, install_plugins);
-    cx.run_until_parked();
-    open_settings(cx, window);
-    assert!(cx.update(|cx| kagan.read(cx).settings_view_mounted(&PluginId(VIEW.into()))));
-
-    run_op(
-        cx,
-        Op::Plugin(PluginOp::Disable {
-            id: PluginId(VIEW.into()),
-        }),
-    );
-    assert!(!cx.update(|cx| kagan.read(cx).settings_view_mounted(&PluginId(VIEW.into()))));
-    assert!(shows(cx, window, "settings-page"));
-}
-
-#[gpui_kit::test]
-fn reloading_a_plugin_with_its_page_open_mounts_its_view_again(cx: &mut TestAppContext) {
-    let (kagan, window, _data) = open_with_plugins_then(cx, install_plugins);
-    cx.run_until_parked();
-    open_settings(cx, window);
-    let before = cx.update(|cx| {
-        kagan
-            .read(cx)
-            .settings_view_generation(&PluginId(VIEW.into()))
-    });
-    assert!(before.is_some());
-
-    run_op(
-        cx,
-        Op::Plugin(PluginOp::Reload {
-            id: PluginId(VIEW.into()),
-            thread_id: None,
-        }),
-    );
-    let host = cx.update(|cx| {
-        kg_plugins::PluginHost::global(cx)
-            .read(cx)
-            .generation(&PluginId(VIEW.into()))
-    });
-    let after = cx.update(|cx| {
-        kagan
-            .read(cx)
-            .settings_view_generation(&PluginId(VIEW.into()))
-    });
-    assert_ne!(before, after, "the view was made again");
-    assert_eq!(after, host, "and it matches the plugin's new load");
-    assert!(cx.update(|cx| kagan.read(cx).settings_view_mounted(&PluginId(VIEW.into()))));
-}
-
-#[gpui_kit::test]
+#[gpui::test]
 fn an_entry_and_its_control_expose_a_label(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins_then(cx, install_plugins);
     cx.run_until_parked();
@@ -315,7 +220,7 @@ fn an_entry_and_its_control_expose_a_label(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_plugin_text_field_states_its_value_and_saves_on_enter(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins_then(cx, install_plugins);
     cx.run_until_parked();
@@ -344,7 +249,7 @@ fn a_plugin_text_field_states_its_value_and_saves_on_enter(cx: &mut TestAppConte
     assert_eq!(plugin_config(cx, "label"), json!("hi!"));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_plugin_number_field_saves_a_finite_number_on_enter(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins_then(cx, install_plugins);
     cx.run_until_parked();
@@ -407,7 +312,7 @@ fn a_plugin_number_field_saves_a_finite_number_on_enter(cx: &mut TestAppContext)
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_plugin_turns_off_and_on_from_the_installed_page(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins_then(cx, install_plugins);
     cx.run_until_parked();
@@ -433,7 +338,7 @@ fn a_plugin_turns_off_and_on_from_the_installed_page(cx: &mut TestAppContext) {
 }
 
 // A plugin row's anchor is its own controls: nothing is drawn in front of them.
-#[gpui_kit::test]
+#[gpui::test]
 fn a_plugin_row_starts_with_its_controls_and_no_bullet(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins_then(cx, install_plugins);
     cx.run_until_parked();
@@ -451,4 +356,89 @@ fn a_plugin_row_starts_with_its_controls_and_no_bullet(cx: &mut TestAppContext) 
         "the first control starts at the row's edge, with no bullet before it: {}",
         details_x - anchor_x
     );
+}
+
+#[gpui::test]
+fn an_outdated_plugin_row_says_its_sentence_and_offers_update_and_disable(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open_with_plugins_then(cx, install_outdated_git_plugin);
+    cx.run_until_parked();
+    // The saved slot names the outdated plugin; the host started before the window, so the
+    // fallback has to happen on load as well.
+    assert_eq!(
+        saved_slot(cx, Slot::Threads),
+        json!("kagan"),
+        "the saved choice becomes the built-in"
+    );
+    assert!(shows(cx, window, "sidebar-new-thread"));
+    let log = plugin_log(cx, OUTDATED);
+    assert!(
+        log.contains("The replaceable sidebar is back to built-in"),
+        "{log}"
+    );
+    assert!(
+        log.contains("the plugin is off, removed, or no longer offers it"),
+        "{log}"
+    );
+    open_settings(cx, window);
+    click(cx, window, "settings-section-installed");
+    let note = aria_label(cx, window, &format!("setting-row-{OUTDATED}-note"))
+        .expect("the outdated row has its sentence");
+    assert_eq!(note, kg_plugins::OLD_UI_SENTENCE);
+    assert!(present(cx, window, &format!("plugin-update-{OUTDATED}")));
+    assert!(present(cx, window, &format!("plugin-{OUTDATED}")));
+    let list = cx.update(|cx| Workspace::dispatch(Op::Plugin(PluginOp::List), cx));
+    let OpResult::Plugins(list) = cx.foreground_executor().block_test(list).unwrap() else {
+        panic!("list")
+    };
+    let row = list
+        .into_iter()
+        .find(|plugin| plugin.id == PluginId(OUTDATED.into()))
+        .expect("the outdated plugin");
+    assert_eq!(row.state.as_deref(), Some("outdated"));
+    assert_eq!(row.error.as_deref(), Some(kg_plugins::OLD_UI_SENTENCE));
+}
+
+fn saved_slot(cx: &mut TestAppContext, slot: Slot) -> serde_json::Value {
+    let get = cx.update(|cx| {
+        Workspace::dispatch(
+            Op::Preference(PreferenceOp::Get {
+                key: slot.preference().to_owned(),
+            }),
+            cx,
+        )
+    });
+    match cx.foreground_executor().block_test(get).unwrap() {
+        OpResult::Setting(value) => value,
+        other => panic!("{other:?}"),
+    }
+}
+
+const OUTDATED: &str = "dev.test.outdated";
+
+fn install_outdated_git_plugin(data: &Path) {
+    let root = data.join("outdated");
+    std::fs::create_dir_all(&root).unwrap();
+    let manifest = json!({
+        "id": OUTDATED,
+        "name": "Outdated",
+        "version": "1.0.0",
+        "kagan": ">=0.27.0",
+        "entry": "main.js",
+        "instructions": "An old native-view plugin.",
+        "powers": {},
+        "ui": {"panels": [{"id": "side", "title": "Side", "view": "Side", "placement": "left"}]}
+    });
+    std::fs::write(root.join("kagan.json"), manifest.to_string()).unwrap();
+    std::fs::write(root.join("main.js"), "export default class Plugin {}\n").unwrap();
+    let mut installed = plugin(
+        OUTDATED,
+        root,
+        json!({"powers": {}, "downloads": {}, "folders": {}}),
+    );
+    installed.source = "git:https://example.invalid/swap@main".into();
+    installed.commit = Some("0123456789abcdef0123456789abcdef01234567".into());
+    let store = insert_plugin(data, &installed);
+    store
+        .set_setting(Slot::Threads.preference(), &json!(OUTDATED))
+        .unwrap();
 }

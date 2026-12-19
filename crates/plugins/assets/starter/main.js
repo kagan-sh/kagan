@@ -1,41 +1,22 @@
 // @ts-check
-import { View, div } from 'gpui-kit';
-import { KgButton } from 'gpui-component';
-import { log } from 'kagan/host';
-import { next, reply, fail } from 'kagan/jobs';
+import { log } from "kagan/host";
+import { fail, next, reply } from "kagan/jobs";
 
-export default class Plugin extends View {
-  init(_props, cx) {
-    cx.spawn(async () => {
-      for (;;) {
-        const job = await next();
-        handle(job).then(value => reply(job.id, value), error => fail(job.id, String(error)));
-      }
-    });
-  }
-}
-
-export class HelloPanel extends View {
-  init() {
-    this.count = 0;
-  }
-
-  render() {
-    return div().child(
-      new KgButton('count')
-        .label(`Count ${this.count}`)
-        .on_click((_event, cx) => {
-          this.count++;
-          cx.notify();
-        }),
-    );
-  }
+for (;;) {
+  const job = await next();
+  handle(job).then(
+    (value) => reply(job.id, value === undefined ? null : value),
+    (error) => fail(job.id, error && error.message ? error.message : String(error)),
+  );
 }
 
 async function handle(job) {
-  if (job.kind === 'command' && job.command === 'hello') {
-    log('info', 'hello from the starter plugin');
+  if (job.kind === "command" && job.command === "hello") {
+    log("info", "hello from the starter plugin");
     return null;
   }
-  throw new Error(`Unknown job ${job.kind}: ${job.name ?? ''}`);
+  if (job.kind === "page") {
+    return { echo: job.message };
+  }
+  throw new Error(`Unknown job ${job.kind}: ${job.name ?? ""}`);
 }

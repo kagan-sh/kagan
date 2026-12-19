@@ -2,10 +2,10 @@ use super::text::{layout, notice, renamed_from};
 
 use std::collections::BTreeSet;
 
-use gpui_kit::component::input::InputState;
-use gpui_kit::{AppContext as _, Context, ScrollHandle, Task, Window};
+use gpui::{AppContext as _, Context, ScrollHandle, Task, Window};
 use kg_core::Workspace;
 use kg_domain::{DiffOp, Op, OpError, OpResult};
+use kg_kit::component::input::InputState;
 
 use super::rows::{ReviewRow, review_rows};
 
@@ -76,6 +76,7 @@ impl Kagan {
                 load: Task::ready(()),
                 generation: 0,
                 rows: Vec::new(),
+                split: Vec::new(),
                 syntax: super::syntax::Syntax::default(),
                 syntax_revision: String::new(),
                 expanded: BTreeSet::new(),
@@ -204,6 +205,7 @@ impl Kagan {
                 }
                 review.revision.clone_from(&view.revision);
                 review.rows = review_rows(&view);
+                review.split = super::rows::split_rows(&review.rows);
                 if review.cursor.is_none() {
                     review.cursor = super::lines::line_keys(&review.rows).first().copied();
                     review.anchor = review.cursor;
@@ -243,8 +245,8 @@ impl Kagan {
 }
 
 async fn fresh_syntax(
-    this: &gpui_kit::WeakEntity<Kagan>,
-    cx: &mut gpui_kit::AsyncApp,
+    this: &gpui::WeakEntity<Kagan>,
+    cx: &mut gpui::AsyncApp,
     expect: &ReadExpect,
     shown: &Result<OpResult, OpError>,
     renamed: Option<String>,

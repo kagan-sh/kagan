@@ -1,0 +1,406 @@
+actions
+RunCommand
+about::Dismiss
+archived::CloseArchived
+archived::EscapeArchived
+archived::NextField
+archived::OpenArchivedRow
+archived::PreviousField
+automations::Back
+automations::Close
+automations::NextField
+automations::OpenRow
+automations::PreviousField
+changes::ActivateChange
+chat::PickComposerRow
+design::Close
+design::NextControl
+design::PreviousControl
+input::ActivateToken
+input::AddCursorAbove
+input::AddCursorBelow
+input::Backspace
+input::Copy
+input::CorrectSpelling
+input::Cut
+input::Delete
+input::DeleteToBeginningOfLine
+input::DeleteToEndOfLine
+input::DeleteToNextWordEnd
+input::DeleteToPreviousWordStart
+input::Enter
+input::Escape
+input::GoToDefinition
+input::Indent
+input::IndentInline
+input::LearnSpelling
+input::MoveDown
+input::MoveEnd
+input::MoveHome
+input::MoveLeft
+input::MovePageDown
+input::MovePageUp
+input::MoveRight
+input::MoveToEnd
+input::MoveToEndOfLine
+input::MoveToNextWord
+input::MoveToPreviousWord
+input::MoveToStart
+input::MoveToStartOfLine
+input::MoveUp
+input::Outdent
+input::OutdentInline
+input::Paste
+input::Redo
+input::SelectAll
+input::SelectToEnd
+input::SelectToEndOfLine
+input::SelectToNextWordEnd
+input::SelectToPreviousWordStart
+input::SelectToStart
+input::SelectToStartOfLine
+input::ShowCharacterPalette
+input::ShowCompletions
+input::ShowHover
+input::ToggleCodeActions
+input::Undo
+kagan::About
+kagan::ActualSize
+kagan::AddProject
+kagan::ArchiveThread
+kagan::Bigger
+kagan::CancelTurn
+kagan::CheckForUpdates
+kagan::Close
+kagan::CloseActivityLog
+kagan::CloseBranchMenu
+kagan::CloseCustomCommand
+kagan::CloseTerminal
+kagan::CollapseAsk
+kagan::ContinueInNewThread
+kagan::CopyThreadId
+kagan::DeleteSavedProgram
+kagan::DeleteSavedPrompt
+kagan::DismissLeftOverlay
+kagan::DismissRightOverlay
+kagan::DismissToast
+kagan::Docs
+kagan::EditMessage
+kagan::EditSavedPrompt
+kagan::FocusLatestToast
+kagan::FocusNextSection
+kagan::FocusPreviousSection
+kagan::FocusSidebar
+kagan::FocusTerminal
+kagan::Hide
+kagan::HideOthers
+kagan::LayerNext
+kagan::LayerPrevious
+kagan::LeaveStart
+kagan::Minimize
+kagan::MoveThread
+kagan::NewSavedPrompt
+kagan::NewTerminal
+kagan::NewTheme
+kagan::NewThread
+kagan::NextTerminal
+kagan::NextThread
+kagan::NextThreadNeedingYou
+kagan::OpenAutomations
+kagan::OpenCommandList
+kagan::OpenLocalLink
+kagan::OpenSavedPrompts
+kagan::OpenSettings
+kagan::OpenSkills
+kagan::OpenThemes
+kagan::OpenUsage
+kagan::PinSavedProgram
+kagan::Preview
+kagan::PreviousTerminal
+kagan::PreviousThread
+kagan::PreviousThreadNeedingYou
+kagan::Quit
+kagan::RenameSavedProgram
+kagan::RenameThread
+kagan::RestoreThread
+kagan::RetryBranches
+kagan::RetryPrograms
+kagan::SaveDiagnostics
+kagan::SaveSavedProgram
+kagan::SaveSavedPrompt
+kagan::SavedPromptEnter
+kagan::SearchThreads
+kagan::SelectCard
+kagan::SendChat
+kagan::ShortcutSheet
+kagan::ShowAll
+kagan::Smaller
+kagan::StarSavedPrompt
+kagan::StartAgain
+kagan::StartNextField
+kagan::StartPreviousField
+kagan::StartThread
+kagan::StopThread
+kagan::Thread1
+kagan::Thread2
+kagan::Thread3
+kagan::Thread4
+kagan::Thread5
+kagan::Thread6
+kagan::Thread7
+kagan::Thread8
+kagan::Thread9
+kagan::ThreadActions
+kagan::ToggleActivityLog
+kagan::ToggleAsk
+kagan::ToggleCustomCommand
+kagan::TogglePinned
+kagan::ToggleRightSidebar
+kagan::ToggleSidebar
+kagan::ToggleStartFold
+kagan::UseBuiltInChat
+kagan::UseBuiltInReview
+kagan::UseBuiltInSidebar
+kagan::UseChatLink
+kagan::UseProjectFolder
+kagan::UseTerminalLink
+kagan::UseWorktreeFolder
+kagan::Zoom
+menu::ShowContextMenu
+plugins::AddIndex
+plugins::CheckPluginUpdates
+plugins::InstallPlugin
+plugins::ReloadPlugin
+plugins::RemovePlugin
+plugins::SearchIndexes
+plugins::ShowPluginLogs
+plugins::ToggleInstallForm
+plugins::TogglePluginDetails
+plugins::TogglePluginEnabled
+plugins::UpdateAllPlugins
+plugins::UpdatePlugin
+project_settings::Close
+review::AddComment
+review::CloseReview
+review::ExtendNextLine
+review::ExtendPrevLine
+review::FindInDiff
+review::NextChange
+review::NextFile
+review::NextLine
+review::NextMatch
+review::PrevChange
+review::PrevFile
+review::PrevLine
+review::PrevMatch
+review::SendReview
+review::ToggleSplit
+review::ToggleViewed
+review::ToggleWrap
+review_tree::Down
+review_tree::End
+review_tree::Home
+review_tree::Left
+review_tree::Open
+review_tree::Right
+review_tree::Up
+right::ActivatePanelHeader
+right::ToggleDetails
+right::ToggleFill
+root::Tab
+root::TabPrev
+settings::ActivateItem
+settings::CloseSettings
+settings::EscapeSettings
+settings::NextControl
+settings::NextItem
+settings::OpenSection
+settings::PreviousControl
+settings::PreviousItem
+shown::MoveCardNext
+shown::MoveCardPrevious
+sidebar::ActivateRow
+sidebar::Collapse
+sidebar::EnterRow
+sidebar::Expand
+sidebar::FocusNextRow
+sidebar::FocusPreviousRow
+sidebar::ManagePlugins
+sidebar::Threads
+skills::Back
+skills::OpenRow
+surface::ClosePage
+terminal::CopySelection
+terminal::Paste
+terminal::ScrollPageDown
+terminal::ScrollPageUp
+ui::Cancel
+ui::Confirm
+ui::SelectDown
+ui::SelectLeft
+ui::SelectRight
+ui::SelectUp
+usage::Next
+usage::Previous
+zed::NoAction
+zed::Unbind
+bound
+kagan::ActualSize
+kagan::AddProject
+kagan::ArchiveThread
+kagan::Bigger
+kagan::CancelTurn
+kagan::CloseTerminal
+kagan::ContinueInNewThread
+kagan::CopyThreadId
+kagan::DeleteSavedProgram
+kagan::DeleteSavedPrompt
+kagan::EditMessage
+kagan::EditSavedPrompt
+kagan::FocusNextSection
+kagan::FocusPreviousSection
+kagan::FocusSidebar
+kagan::FocusTerminal
+kagan::MoveThread
+kagan::NewSavedPrompt
+kagan::NewTerminal
+kagan::NewThread
+kagan::NextTerminal
+kagan::NextThread
+kagan::NextThreadNeedingYou
+kagan::OpenAutomations
+kagan::OpenCommandList
+kagan::OpenLocalLink
+kagan::OpenSavedPrompts
+kagan::OpenSettings
+kagan::OpenSkills
+kagan::OpenUsage
+kagan::PinSavedProgram
+kagan::PreviousTerminal
+kagan::PreviousThread
+kagan::PreviousThreadNeedingYou
+kagan::RenameSavedProgram
+kagan::RenameThread
+kagan::RestoreThread
+kagan::RetryBranches
+kagan::RetryPrograms
+kagan::SaveSavedProgram
+kagan::SaveSavedPrompt
+kagan::SearchThreads
+kagan::SendChat
+kagan::ShortcutSheet
+kagan::Smaller
+kagan::StarSavedPrompt
+kagan::StartAgain
+kagan::StopThread
+kagan::Thread1
+kagan::Thread2
+kagan::Thread3
+kagan::Thread4
+kagan::Thread5
+kagan::Thread6
+kagan::Thread7
+kagan::Thread8
+kagan::Thread9
+kagan::ThreadActions
+kagan::ToggleActivityLog
+kagan::ToggleCustomCommand
+kagan::TogglePinned
+kagan::ToggleRightSidebar
+kagan::ToggleSidebar
+kagan::UseBuiltInChat
+kagan::UseBuiltInReview
+kagan::UseBuiltInSidebar
+kagan::UseProjectFolder
+kagan::UseWorktreeFolder
+review::FindInDiff
+review::NextChange
+review::NextMatch
+review::PrevChange
+review::PrevMatch
+review::SendReview
+review::ToggleSplit
+review::ToggleWrap
+keymap
+About kagan::About mac= windows= linux=
+ActualSize kagan::ActualSize mac=secondary-0 windows=ctrl-shift-0 linux=ctrl-shift-0
+AddProject kagan::AddProject mac=secondary-shift-a windows=ctrl-shift-a linux=ctrl-shift-a
+ArchiveThread kagan::ArchiveThread mac=secondary-shift-backspace windows=ctrl-shift-backspace linux=ctrl-shift-backspace
+Bigger kagan::Bigger mac=secondary-= windows=ctrl-shift-up linux=ctrl-shift-up
+CancelTurn kagan::CancelTurn mac=escape windows=escape linux=escape
+CheckForUpdates kagan::CheckForUpdates mac= windows= linux=
+CloseTerminal kagan::CloseTerminal mac=secondary-shift-w windows=ctrl-shift-w linux=ctrl-shift-w
+ContinueInNewThread kagan::ContinueInNewThread mac=secondary-alt-t windows=ctrl-shift-k t linux=ctrl-shift-k t
+CopyThreadId kagan::CopyThreadId mac=secondary-shift-c windows=ctrl-shift-c linux=ctrl-shift-c
+DeleteSavedProgram kagan::DeleteSavedProgram mac=secondary-alt-backspace windows=ctrl-shift-k backspace linux=ctrl-shift-k backspace
+DeleteSavedPrompt kagan::DeleteSavedPrompt mac=secondary-alt-backspace windows=ctrl-shift-k backspace linux=ctrl-shift-k backspace
+EditMessage kagan::EditMessage mac=secondary-alt-m windows=ctrl-shift-k m linux=ctrl-shift-k m
+EditSavedPrompt kagan::EditSavedPrompt mac=secondary-e windows=ctrl-shift-k e linux=ctrl-shift-k e
+FindInDiff review::FindInDiff mac=secondary-f windows=ctrl-f linux=ctrl-f
+FocusNextSection kagan::FocusNextSection mac=f6 windows=f6 linux=f6
+FocusPreviousSection kagan::FocusPreviousSection mac=shift-f6 windows=shift-f6 linux=shift-f6
+FocusSidebar kagan::FocusSidebar mac=secondary-shift-l windows=ctrl-shift-l linux=ctrl-shift-l
+FocusTerminal kagan::FocusTerminal mac=ctrl-` windows=ctrl-` linux=ctrl-`
+MoveThread kagan::MoveThread mac=secondary-shift-e windows=ctrl-shift-e linux=ctrl-shift-e
+NewSavedPrompt kagan::NewSavedPrompt mac=secondary-alt-n windows=ctrl-shift-k n linux=ctrl-shift-k n
+NewTerminal kagan::NewTerminal mac=secondary-t windows=ctrl-shift-t linux=ctrl-shift-t
+NewTheme kagan::NewTheme mac= windows= linux=
+NewThread kagan::NewThread mac=secondary-n windows=ctrl-shift-n linux=ctrl-shift-n
+NextHunk review::NextChange mac=alt-] windows=f8 linux=f8
+NextMatch review::NextMatch mac=secondary-g windows=ctrl-g linux=ctrl-g
+NextTerminal kagan::NextTerminal mac=secondary-shift-] windows=ctrl-pagedown linux=ctrl-pagedown
+NextThread kagan::NextThread mac=ctrl-tab windows=ctrl-tab linux=ctrl-tab
+NextThreadNeedingYou kagan::NextThreadNeedingYou mac=secondary-shift-j windows=ctrl-shift-j linux=ctrl-shift-j
+OpenAutomations kagan::OpenAutomations mac=secondary-alt-a windows=ctrl-shift-k a linux=ctrl-shift-k a
+OpenCommandList kagan::OpenCommandList mac=secondary-shift-p windows=ctrl-shift-p linux=ctrl-shift-p
+OpenLocalLink kagan::OpenLocalLink mac=secondary-alt-o windows=ctrl-shift-k o linux=ctrl-shift-k o
+OpenSavedPrompts kagan::OpenSavedPrompts mac=secondary-shift-i windows=ctrl-shift-i linux=ctrl-shift-i
+OpenSettings kagan::OpenSettings mac=secondary-, windows=ctrl-, linux=ctrl-,
+OpenSkills kagan::OpenSkills mac=secondary-alt-k windows=ctrl-shift-k k linux=ctrl-shift-k k
+OpenThemes kagan::OpenThemes mac= windows= linux=
+OpenUsage kagan::OpenUsage mac=secondary-alt-u windows=ctrl-shift-k u linux=ctrl-shift-k u
+PinSavedProgram kagan::PinSavedProgram mac=secondary-d windows=ctrl-shift-k d linux=ctrl-shift-k d
+PrevHunk review::PrevChange mac=alt-[ windows=shift-f8 linux=shift-f8
+PrevMatch review::PrevMatch mac=secondary-shift-g windows=ctrl-shift-g linux=ctrl-shift-g
+PreviousTerminal kagan::PreviousTerminal mac=secondary-shift-[ windows=ctrl-pageup linux=ctrl-pageup
+PreviousThread kagan::PreviousThread mac=ctrl-shift-tab windows=ctrl-shift-tab linux=ctrl-shift-tab
+PreviousThreadNeedingYou kagan::PreviousThreadNeedingYou mac=secondary-shift-k windows=ctrl-shift-h linux=ctrl-shift-h
+RenameSavedProgram kagan::RenameSavedProgram mac=secondary-alt-e windows=ctrl-shift-k e linux=ctrl-shift-k e
+RenameThread kagan::RenameThread mac=f2 windows=f2 linux=f2
+RestoreThread kagan::RestoreThread mac=secondary-shift-r windows=ctrl-shift-r linux=ctrl-shift-r
+RetryBranches kagan::RetryBranches mac=secondary-alt-r windows=ctrl-shift-k r linux=ctrl-shift-k r
+RetryPrograms kagan::RetryPrograms mac=secondary-alt-l windows=ctrl-shift-k l linux=ctrl-shift-k l
+SaveDiagnostics kagan::SaveDiagnostics mac= windows= linux=
+SaveSavedProgram kagan::SaveSavedProgram mac=secondary-alt-s windows=ctrl-shift-k s linux=ctrl-shift-k s
+SaveSavedPrompt kagan::SaveSavedPrompt mac=secondary-alt-s windows=ctrl-shift-k s linux=ctrl-shift-k s
+SearchThreads kagan::SearchThreads mac=secondary-shift-f windows=ctrl-shift-f linux=ctrl-shift-f
+SendChat kagan::SendChat mac=secondary-enter windows=ctrl-enter linux=ctrl-enter
+SendReview review::SendReview mac=secondary-enter windows=ctrl-enter linux=ctrl-enter
+ShortcutSheet kagan::ShortcutSheet mac=secondary-/ windows=ctrl-shift-/ linux=ctrl-shift-/
+ShowAll kagan::ShowAll mac= windows= linux=
+Smaller kagan::Smaller mac=secondary-- windows=ctrl-shift-down linux=ctrl-shift-down
+StarSavedPrompt kagan::StarSavedPrompt mac=secondary-d windows=ctrl-shift-k d linux=ctrl-shift-k d
+StartAgain kagan::StartAgain mac=secondary-shift-s windows=ctrl-shift-s linux=ctrl-shift-s
+StopThread kagan::StopThread mac=secondary-. windows=ctrl-. linux=ctrl-.
+Thread1 kagan::Thread1 mac=secondary-1 windows=ctrl-1 linux=ctrl-1
+Thread2 kagan::Thread2 mac=secondary-2 windows=ctrl-2 linux=ctrl-2
+Thread3 kagan::Thread3 mac=secondary-3 windows=ctrl-3 linux=ctrl-3
+Thread4 kagan::Thread4 mac=secondary-4 windows=ctrl-4 linux=ctrl-4
+Thread5 kagan::Thread5 mac=secondary-5 windows=ctrl-5 linux=ctrl-5
+Thread6 kagan::Thread6 mac=secondary-6 windows=ctrl-6 linux=ctrl-6
+Thread7 kagan::Thread7 mac=secondary-7 windows=ctrl-7 linux=ctrl-7
+Thread8 kagan::Thread8 mac=secondary-8 windows=ctrl-8 linux=ctrl-8
+Thread9 kagan::Thread9 mac=secondary-9 windows=ctrl-9 linux=ctrl-9
+ThreadActions kagan::ThreadActions mac=secondary-shift-m windows=ctrl-shift-m linux=ctrl-shift-m
+ToggleActivityLog kagan::ToggleActivityLog mac=secondary-shift-y windows=ctrl-shift-y linux=ctrl-shift-y
+ToggleCustomCommand kagan::ToggleCustomCommand mac=secondary-alt-c windows=ctrl-shift-k c linux=ctrl-shift-k c
+TogglePinned kagan::TogglePinned mac=secondary-shift-d windows=ctrl-shift-d linux=ctrl-shift-d
+ToggleRightSidebar kagan::ToggleRightSidebar mac=secondary-alt-b windows=ctrl-shift-k b linux=ctrl-shift-k b
+ToggleSidebar kagan::ToggleSidebar mac=secondary-b windows=ctrl-shift-b linux=ctrl-shift-b
+ToggleSplit review::ToggleSplit mac=alt-s windows=alt-s linux=alt-s
+ToggleWrap review::ToggleWrap mac=alt-z windows=alt-z linux=alt-z
+UseBuiltInChat kagan::UseBuiltInChat mac=secondary-alt-n windows=ctrl-shift-k n linux=ctrl-shift-k n
+UseBuiltInReview kagan::UseBuiltInReview mac=secondary-alt-v windows=ctrl-shift-k v linux=ctrl-shift-k v
+UseBuiltInSidebar kagan::UseBuiltInSidebar mac=secondary-alt-shift-b windows=ctrl-shift-k i linux=ctrl-shift-k i
+UseProjectFolder kagan::UseProjectFolder mac=secondary-alt-p windows=ctrl-shift-k p linux=ctrl-shift-k p
+UseWorktreeFolder kagan::UseWorktreeFolder mac=secondary-alt-w windows=ctrl-shift-k w linux=ctrl-shift-k w

@@ -1,9 +1,4 @@
-#![allow(
-    clippy::unwrap_used,
-    clippy::expect_used,
-    reason = "a test stops at the first broken step"
-)]
-
+#![expect(clippy::unwrap_used, reason = "a test stops at the first broken step")]
 use std::path::Path;
 
 #[test]
@@ -22,7 +17,6 @@ fn third_party_notices_match_the_lock_and_the_packager() {
         "SIL Open Font License",
         "Inter",
         "JetBrains Mono",
-        "Copyright Amazon.com, Inc. or its affiliates.",
         "Apache License",
         "Permission is hereby granted",
         "THE SOFTWARE IS PROVIDED",
@@ -36,5 +30,5 @@ fn third_party_notices_match_the_lock_and_the_packager() {
 
 fn lock_hash(path: &Path) -> String {
     use sha2::{Digest as _, Sha256};
-    hex::encode(Sha256::digest(std::fs::read(path).unwrap()))
+    kg_domain::hex::encode(&Sha256::digest(std::fs::read(path).unwrap()))
 }

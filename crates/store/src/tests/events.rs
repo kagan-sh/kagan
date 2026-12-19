@@ -1,6 +1,6 @@
 use std::time::{Duration, Instant};
 
-use kg_domain::{EventKind, Order, Role, Timestamp, TurnOutcome};
+use kg_domain::{EventKind, Order, Role, ThreadId, Timestamp, TurnOutcome};
 use serde_json::json;
 
 use super::{id, store, thread};
@@ -68,6 +68,15 @@ fn a_rewound_start_is_not_the_latest_start() {
     );
 }
 
+fn created_thread(store: &mut Store, kinds: impl IntoIterator<Item = EventKind>) -> ThreadId {
+    let thread = thread("thr_1", 1);
+    store.put_thread(&thread).unwrap();
+    store
+        .append_events(&thread.id, Timestamp(1), kinds)
+        .unwrap();
+    thread.id
+}
+
 fn model(value: &str) -> EventKind {
     let names = [("sonnet", "Sonnet"), ("opus", "Opus")];
     EventKind::Options {
@@ -132,6 +141,7 @@ fn events_number_per_thread_and_read_back() {
                     role: Role::User,
                     text: "hi".into(),
                     message_id: None,
+                    origin: None,
                     attachments: Vec::new(),
                 },
             ],
@@ -267,42 +277,37 @@ fn events_are_append_only() {
 #[test]
 fn rewind_keeps_the_log_append_only_and_never_resurrects_discarded_turns() {
     let mut store = store();
-    let thread = thread("thr_1", 1);
-    store.put_thread(&thread).unwrap();
+    let thread = created_thread(
+        &mut store,
+        [
+            EventKind::Created,
+            EventKind::TurnStarted,
+            EventKind::TurnEnded {
+                outcome: kg_domain::TurnOutcome::Completed,
+                error: None,
+            },
+            EventKind::TurnStarted,
+        ],
+    );
     store
         .append_events(
-            &thread.id,
-            Timestamp(1),
-            [
-                EventKind::Created,
-                EventKind::TurnStarted,
-                EventKind::TurnEnded {
-                    outcome: kg_domain::TurnOutcome::Completed,
-                    error: None,
-                },
-                EventKind::TurnStarted,
-            ],
-        )
-        .unwrap();
-    store
-        .append_events(
-            &thread.id,
+            &thread,
             Timestamp(2),
             [EventKind::Rewound { before_seq: 4 }],
         )
         .unwrap();
     store
-        .append_events(&thread.id, Timestamp(3), [EventKind::TurnStarted])
+        .append_events(&thread, Timestamp(3), [EventKind::TurnStarted])
         .unwrap();
     store
         .append_events(
-            &thread.id,
+            &thread,
             Timestamp(4),
             [EventKind::Rewound { before_seq: 2 }],
         )
         .unwrap();
     let events = store
-        .events(&thread.id, SeqRange::ALL, None, kg_domain::Order::Asc, None)
+        .events(&thread, SeqRange::ALL, None, kg_domain::Order::Asc, None)
         .unwrap();
     assert_eq!(
         events.iter().map(|event| event.seq).collect::<Vec<_>>(),
@@ -310,7 +315,7 @@ fn rewind_keeps_the_log_append_only_and_never_resurrects_discarded_turns() {
     );
     let newest = store
         .events(
-            &thread.id,
+            &thread,
             SeqRange::after(1),
             Some(1),
             kg_domain::Order::Desc,
@@ -340,30 +345,25 @@ fn rewind_keeps_the_log_append_only_and_never_resurrects_discarded_turns() {
 #[test]
 fn a_rewind_hides_the_range_between_its_before_seq_and_its_own_seq() {
     let mut store = store();
-    let thread = thread("thr_1", 1);
-    store.put_thread(&thread).unwrap();
+    let thread = created_thread(
+        &mut store,
+        [
+            EventKind::Created,
+            EventKind::Idle,
+            EventKind::Idle,
+            EventKind::Idle,
+            EventKind::Idle,
+        ],
+    );
     store
         .append_events(
-            &thread.id,
-            Timestamp(1),
-            [
-                EventKind::Created,
-                EventKind::Idle,
-                EventKind::Idle,
-                EventKind::Idle,
-                EventKind::Idle,
-            ],
-        )
-        .unwrap();
-    store
-        .append_events(
-            &thread.id,
+            &thread,
             Timestamp(2),
             [EventKind::Rewound { before_seq: 3 }],
         )
         .unwrap();
     let events = store
-        .events(&thread.id, SeqRange::ALL, None, Order::Asc, None)
+        .events(&thread, SeqRange::ALL, None, Order::Asc, None)
         .unwrap();
     assert_eq!(
         events.iter().map(|event| event.seq).collect::<Vec<_>>(),
@@ -381,6 +381,7 @@ fn a_kind_filter_keeps_one_type_newest_first_and_still_drops_a_rewind() {
         role: Role::Agent,
         text: text.into(),
         message_id: None,
+        origin: None,
         attachments: Vec::new(),
     };
     store

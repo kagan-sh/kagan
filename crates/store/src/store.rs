@@ -312,6 +312,21 @@ CREATE INDEX IF NOT EXISTS events_rewinds ON events(thread_id, seq)
         table: "saved_programs",
         column: "icon",
     },
+    Migration::Guarded {
+        sql: "ALTER TABLE queued_messages ADD COLUMN origin TEXT;",
+        table: "queued_messages",
+        column: "origin",
+    },
+    Migration::Sql(
+        r"
+CREATE INDEX IF NOT EXISTS automation_runs_thread ON automation_runs(thread_id);
+CREATE INDEX IF NOT EXISTS automation_runs_started
+    ON automation_runs(automation_id, started_at DESC, thread_id DESC);
+CREATE INDEX IF NOT EXISTS threads_environment ON threads(environment_id);
+CREATE INDEX IF NOT EXISTS threads_conversation ON threads(conversation);
+CREATE INDEX IF NOT EXISTS threads_provider ON threads(provider);
+",
+    ),
 ];
 
 // An automation now holds a time, an environment and agent options, so the table is rebuilt once
@@ -404,6 +419,12 @@ pub struct Store {
     pub(crate) conn: Connection,
 }
 
+impl std::fmt::Debug for Store {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Store").finish_non_exhaustive()
+    }
+}
+
 // Two builds shipped different migrations at the same index. This drops the thread columns that
 // one of their histories left behind, and only the ones still present.
 fn repair_thread_columns(conn: &Connection) -> Result<()> {
@@ -490,6 +511,7 @@ impl Store {
         private_database(path)?;
         let mut conn = Connection::open(path)?;
         conn.pragma_update_and_check(None, "journal_mode", "wal", |_| Ok(()))?;
+        conn.pragma_update(None, "synchronous", "NORMAL")?;
         conn.pragma_update(None, "foreign_keys", true)?;
         crate::migrate(&mut conn, MIGRATIONS.iter().copied())?;
         Ok(Self { conn })

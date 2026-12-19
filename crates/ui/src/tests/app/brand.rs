@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use gpui_kit::{Role, TestAppContext};
+use gpui::{Role, TestAppContext};
 
 use crate::tests::kagan::{
     click, focused_of, label, open, open_settings, role_of, shows, value_of, wait_until,
@@ -46,8 +46,8 @@ fn the_serif_style_has_its_six_callers() {
         [
             "about.rs",
             "design/page.rs",
-            "kagan/design.rs",
-            "kagan/shown.rs",
+            "kagan/design/gallery.rs",
+            "kagan/shown/view.rs",
             "kagan/start/project.rs",
             "kagan/start/render.rs"
         ],
@@ -55,7 +55,7 @@ fn the_serif_style_has_its_six_callers() {
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_list_foot_holds_rooms_and_utility_rail(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     assert!(!shows(cx, window, "kagan-door"));
@@ -81,7 +81,7 @@ fn the_list_foot_holds_rooms_and_utility_rail(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_kagan_door_opens_settings(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     open_settings(cx, window);
@@ -89,16 +89,13 @@ fn the_kagan_door_opens_settings(cx: &mut TestAppContext) {
     assert_eq!(focused_of(cx, window, "settings-page"), None);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_start_screen_shows_a_mark_that_takes_no_focus(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     // The welcome's one action is the guide's step while it shows; its buttons are the content
     // once it is hidden, and they stay in view at the smallest window.
     click(cx, window, "setup-guide-dismiss");
-    cx.simulate_window_resize(
-        window,
-        gpui_kit::size(gpui_kit::px(696.), gpui_kit::px(360.)),
-    );
+    cx.simulate_window_resize(window, gpui::size(gpui::px(696.), gpui::px(360.)));
     cx.run_until_parked();
     assert!(shows(cx, window, "welcome-mark"));
     assert_eq!(role_of(cx, window, "welcome-mark"), None);

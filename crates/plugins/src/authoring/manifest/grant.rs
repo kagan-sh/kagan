@@ -1,16 +1,23 @@
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
-use super::fetch::{Clipboard, Download, Env, Fetch, FetchKind, Method, Powers, ProgramSource};
-use super::{Manifest, Setting};
+use super::fetch::{
+    Clipboard, Download, Env, Fetch, FetchKind, Method, Powers, Program, ProgramSource, Sidecar,
+};
+use super::{Manifest, Scope, Setting};
 
 /// The command a click on the strip line runs, as the install screen names it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct StatusCommand {
     pub(crate) id: String,
     pub(crate) title: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct ToolGrant {
+    pub(crate) name: String,
+    pub(crate) scope: Scope,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -37,10 +44,14 @@ pub(crate) struct Grant {
     /// The approved command the strip item runs when the person clicks it.
     #[serde(default)]
     pub(crate) status_command: Option<StatusCommand>,
+    #[serde(default)]
+    pub(crate) tools: Vec<ToolGrant>,
+    #[serde(default)]
+    pub(crate) text_hash: Option<String>,
 }
 
 impl Grant {
-    pub(crate) fn of(manifest: &Manifest, root: &Path) -> Self {
+    pub(crate) fn of(manifest: &Manifest) -> Self {
         Self {
             powers: manifest.powers.clone(),
             folders: manifest
@@ -58,8 +69,7 @@ impl Grant {
                 })
                 .collect(),
             paths: BTreeMap::new(),
-            page_store: manifest.ui.panels.iter().any(|panel| panel.store)
-                || crate::development::calls_webview_store(root),
+            page_store: manifest.ui.panels.iter().any(|panel| panel.store),
             instruct: manifest.instruct,
             skills: !manifest.skills.is_empty(),
             schedules: manifest
@@ -82,6 +92,15 @@ impl Grant {
                     id: command.id.clone(),
                     title: command.title.clone(),
                 }),
+            tools: manifest
+                .tools
+                .iter()
+                .map(|tool| ToolGrant {
+                    name: tool.name.clone(),
+                    scope: tool.scope,
+                })
+                .collect(),
+            text_hash: manifest.text_hash.clone(),
         }
     }
 
@@ -115,7 +134,10 @@ impl Grant {
                     .fetch
                     .iter()
                     .filter_map(|fetch| {
-                        let other = theirs.fetch.iter().find(|other| other.host == fetch.host)?;
+                        let other = theirs
+                            .fetch
+                            .iter()
+                            .find(|other| other.host.eq_ignore_ascii_case(&fetch.host))?;
                         let methods: BTreeSet<Method> = fetch
                             .methods
                             .intersection(&other.methods)
@@ -155,6 +177,7 @@ impl Grant {
                     .cloned()
                     .collect(),
                 open_url: mine.open_url && theirs.open_url,
+                sidecar: intersect_sidecar(&mine.sidecar, &theirs.sidecar),
             },
             paths: self
                 .paths
@@ -172,11 +195,22 @@ impl Grant {
                 .filter(|(id, every)| other.schedules.get(*id) == Some(every))
                 .map(|(id, every)| (id.clone(), *every))
                 .collect(),
-            status: self.status.clone().filter(|_| other.status.is_some()),
+            status: self.status.clone().filter(|_| self.status == other.status),
             status_command: self
                 .status_command
                 .clone()
-                .filter(|_| other.status_command.is_some()),
+                .filter(|_| self.status_command == other.status_command),
+            tools: self
+                .tools
+                .iter()
+                .filter(|tool| other.tools.contains(tool))
+                .cloned()
+                .collect(),
+            text_hash: if self.text_hash == other.text_hash {
+                self.text_hash.clone()
+            } else {
+                None
+            },
         }
     }
 
@@ -186,10 +220,15 @@ impl Grant {
         new.run
             .iter()
             .all(|program| old.run.iter().any(|approved| program.within(approved)))
+            && new
+                .sidecar
+                .iter()
+                .all(|asked| old.sidecar.iter().any(|approved| asked.within(approved)))
             && new.fetch.iter().all(|fetch| {
-                old.fetch
-                    .iter()
-                    .any(|had| had.host == fetch.host && fetch.methods.is_subset(&had.methods))
+                old.fetch.iter().any(|had| {
+                    had.host.eq_ignore_ascii_case(&fetch.host)
+                        && fetch.methods.is_subset(&had.methods)
+                })
             })
             && new.downloads.iter().all(|asked| {
                 old.downloads.iter().any(|had| {
@@ -218,6 +257,8 @@ impl Grant {
                 .all(|(id, every)| approved.schedules.get(id) == Some(every))
             && (self.status.is_none() || self.status == approved.status)
             && (self.status_command.is_none() || self.status_command == approved.status_command)
+            && self.tools.iter().all(|tool| approved.tools.contains(tool))
+            && (self.text_hash.is_none() || self.text_hash == approved.text_hash)
     }
 
     /// The lines `approved` did not have; all lines when only details changed.
@@ -237,28 +278,21 @@ impl Grant {
         let powers = &self.powers;
         let mut lines = Vec::new();
         for program in &powers.run {
-            let mut line = format!("runs {}", program.name);
-            if matches!(program.from, ProgramSource::Data) {
-                line.push_str(" from its own data folder");
-            }
-            if !program.allow_env.is_empty() {
-                line.push_str(" (sets ");
-                line.push_str(
-                    &program
-                        .allow_env
-                        .iter()
-                        .cloned()
-                        .collect::<Vec<_>>()
-                        .join(", "),
-                );
-                line.push(')');
-            }
-            match program.env {
-                Some(Env::Inherit) => {
-                    line.push_str(" with your environment, your files and this app's access");
-                }
-                None => line.push_str(" with your files and this app's access"),
-            }
+            lines.push(program_line(program));
+        }
+        for entry in &powers.sidecar {
+            let ports = entry
+                .ports
+                .iter()
+                .map(u16::to_string)
+                .collect::<Vec<_>>()
+                .join(", ");
+            let mut line = format!(
+                "keeps {} running from its own data folder while kagan is open (ports {ports})",
+                entry.program
+            );
+            push_sets(&mut line, &entry.allow_env);
+            line.push_str(", with your files and this app's access");
             lines.push(line);
         }
         for download in &powers.downloads {
@@ -306,6 +340,9 @@ impl Grant {
         if self.page_store {
             lines.push("keeps page data on macOS 14 or later".into());
         }
+        for tool in &self.tools {
+            lines.push(tool_line(tool));
+        }
         if self.instruct {
             lines.push("adds instructions to a thread's program".into());
         }
@@ -331,6 +368,66 @@ impl Grant {
         }
         lines
     }
+}
+
+fn tool_line(tool: &ToolGrant) -> String {
+    match tool.scope {
+        Scope::All => format!("adds tool {} that every agent sees", tool.name),
+        Scope::Tagged => format!("adds tool {} that agents on tagged threads see", tool.name),
+    }
+}
+
+fn program_line(program: &Program) -> String {
+    let mut line = format!("runs {}", program.name);
+    if matches!(program.from, ProgramSource::Data) {
+        line.push_str(" from its own data folder");
+    }
+    push_sets(&mut line, &program.allow_env);
+    match program.env {
+        Some(Env::Inherit) => {
+            line.push_str(" with your environment, your files and this app's access");
+        }
+        None => line.push_str(" with your files and this app's access"),
+    }
+    if program.runs_any_command() {
+        line.push_str("; it can run any command as you");
+    }
+    line
+}
+
+fn intersect_sidecar(mine: &[Sidecar], theirs: &[Sidecar]) -> Vec<Sidecar> {
+    theirs
+        .iter()
+        .filter_map(|asked| {
+            let approved = mine
+                .iter()
+                .find(|approved| approved.program == asked.program)?;
+            let ports = asked
+                .ports
+                .intersection(&approved.ports)
+                .copied()
+                .collect::<BTreeSet<_>>();
+            let allow_env = asked
+                .allow_env
+                .intersection(&approved.allow_env)
+                .cloned()
+                .collect();
+            (!ports.is_empty()).then(|| Sidecar {
+                program: asked.program.clone(),
+                ports,
+                allow_env,
+            })
+        })
+        .collect()
+}
+
+fn push_sets(line: &mut String, names: &BTreeSet<String>) {
+    if names.is_empty() {
+        return;
+    }
+    line.push_str(" (sets ");
+    line.push_str(&names.iter().cloned().collect::<Vec<_>>().join(", "));
+    line.push(')');
 }
 
 fn megabytes(max_bytes: u64) -> String {

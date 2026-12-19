@@ -1,7 +1,7 @@
-use gpui_kit::component::input::{InputEvent, InputState};
-use gpui_kit::{AppContext as _, Context, Entity, Focusable as _, Window};
+use gpui::{AppContext as _, Context, Entity, Focusable as _, Window};
 use kg_core::Workspace;
 use kg_domain::{Op, ProjectId, SkillOp};
+use kg_kit::component::input::{InputEvent, InputState};
 
 use super::{BuildSkill, Page, Save};
 

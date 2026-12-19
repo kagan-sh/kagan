@@ -1,21 +1,27 @@
 use std::collections::BTreeMap;
-use std::ffi::{OsStr, OsString};
+use std::ffi::OsString;
 use std::future::Future;
 use std::path::{Path, PathBuf};
-use std::process::{Command, ExitStatus, Stdio};
+use std::process::{ExitStatus, Stdio};
 use std::time::Duration;
 
+use crate::module::{HostArguments, HostError, HostModule};
+use crate::runtime::error_kind::UNLOADED;
 use async_channel::{Receiver, Sender};
 use futures::FutureExt as _;
 use futures::io::{AsyncRead, AsyncReadExt as _, AsyncWrite, AsyncWriteExt as _};
-use gpui_kit::{Entity, Task};
-use gpui_shell::{HostArguments, HostError, HostModule};
-use kg_process::{Process, find_program, pathext};
+use gpui::{Entity, Task};
+use kg_process::Process;
+#[cfg(windows)]
+use kg_process::pathext;
 use serde::Deserialize;
 use serde_json::json;
 
+mod env;
+pub(crate) use env::{EnvMode, ProgramOrigin, command, env_options};
+
 use crate::area::{from_host, to_host, with_app};
-use crate::manifest::{Env, Grant, Program, ProgramSource, is_forbidden_child_env};
+use crate::manifest::{Env, Grant, KG_REFUSAL, Program, ProgramSource, is_kg};
 
 #[derive(Default)]
 pub(crate) struct Processes {
@@ -23,10 +29,10 @@ pub(crate) struct Processes {
     running: BTreeMap<String, Running>,
 }
 
-struct Running {
-    kill: Sender<()>,
-    finished: Receiver<()>,
-    task: Task<()>,
+pub(crate) struct Running {
+    pub(crate) kill: Sender<()>,
+    pub(crate) finished: Receiver<()>,
+    pub(crate) task: Task<()>,
 }
 
 impl Processes {
@@ -44,6 +50,14 @@ impl Processes {
             })
             .collect()
     }
+
+    pub(crate) fn track(&mut self, key: String, running: Running) {
+        self.running.insert(key, running);
+    }
+
+    pub(crate) fn untrack(&mut self, key: &str) {
+        self.running.remove(key);
+    }
 }
 
 #[derive(Default, Deserialize)]
@@ -55,7 +69,6 @@ struct RunOptions {
     env: Option<BTreeMap<String, String>>,
 }
 
-const MAX_ENV_VALUE: usize = 4096;
 pub(crate) const MAX_OUTPUT_BYTES: usize = 8 * 1024 * 1024;
 pub(crate) const MAX_TIMEOUT: Duration = Duration::from_secs(600);
 
@@ -70,6 +83,10 @@ fn error(error: impl std::fmt::Display) -> HostError {
     HostError::new(error.to_string())
 }
 
+pub(crate) fn take_pipe<T>(pipe: Option<T>, name: &str) -> Result<T, HostError> {
+    pipe.ok_or_else(|| HostError::new(format!("missing {name}")))
+}
+
 fn capped_timeout(timeout_ms: Option<f64>) -> Result<Duration, HostError> {
     let timeout = timeout_ms.map_or_else(
         || Ok(Duration::from_mins(1)),
@@ -80,87 +97,17 @@ fn capped_timeout(timeout_ms: Option<f64>) -> Result<Duration, HostError> {
         .map_err(error)
 }
 
-fn env_key(key: &OsStr) -> String {
-    let mut key = key.to_string_lossy().into_owned();
-    if cfg!(windows) {
-        key.make_ascii_uppercase();
+async fn bounded(reader: impl AsyncRead + Unpin) -> Result<Vec<u8>, HostError> {
+    let mut bytes = Vec::new();
+    reader
+        .take(MAX_OUTPUT_BYTES as u64 + 1)
+        .read_to_end(&mut bytes)
+        .await
+        .map_err(error)?;
+    if bytes.len() > MAX_OUTPUT_BYTES {
+        return Err(HostError::new("process output is over 8 MiB"));
     }
-    key
-}
-
-fn env_allowed(key: &OsStr) -> bool {
-    let key = env_key(key);
-    matches!(
-        key.as_str(),
-        "HOME" | "USERPROFILE" | "APPDATA" | "LOCALAPPDATA" | "LANG" | "TERM" | "PATH"
-    ) || key.starts_with("XDG_")
-}
-
-fn is_kagan_env(key: &OsStr) -> bool {
-    let upper = key.to_string_lossy().to_ascii_uppercase();
-    upper.starts_with("KG_") || upper.starts_with("KAGAN_")
-}
-
-fn leaks_token(key: &OsStr) -> bool {
-    let key = env_key(key);
-    key == "SSH_AUTH_SOCK" || key.starts_with("GH_")
-}
-
-fn filtered_env(
-    vars: impl Iterator<Item = (OsString, OsString)>,
-    inherit: bool,
-    from_data: bool,
-) -> Vec<(OsString, OsString)> {
-    vars.filter(|(key, _)| {
-        !is_kagan_env(key) && (inherit || env_allowed(key)) && (!from_data || !leaks_token(key))
-    })
-    .collect()
-}
-
-fn command(
-    program: &Path,
-    from_data: bool,
-    args: &[String],
-    cwd: &Path,
-    inherit: bool,
-    extra: Vec<(OsString, OsString)>,
-) -> Result<Command, HostError> {
-    let path = kg_process::user_path().and_then(|path| absolute_only(&path));
-    let mut env = with_path(
-        filtered_env(std::env::vars_os(), inherit, from_data),
-        path.as_deref(),
-    );
-    env.extend(extra);
-    let program = if from_data {
-        program.to_owned()
-    } else {
-        find_program(program, path.as_deref(), pathext().as_deref())
-            .ok_or_else(|| HostError::new(format!("program {} not found", program.display())))?
-    };
-    let mut command = Command::new(program);
-    command.args(args).env_clear().envs(env).current_dir(cwd);
-    Ok(command)
-}
-
-// Keeps only the absolute folders of `path`. A relative one would search inside the run's folder, which may be a cloned repo.
-fn absolute_only(path: &OsStr) -> Option<OsString> {
-    let dirs: Vec<PathBuf> = std::env::split_paths(path)
-        .filter(|dir| dir.is_absolute())
-        .collect();
-    std::env::join_paths(dirs).ok()
-}
-
-// Sets `PATH` to the login shell's, so the program and the helpers it starts are found as they are in a terminal.
-fn with_path(
-    mut env: Vec<(OsString, OsString)>,
-    path: Option<&OsStr>,
-) -> Vec<(OsString, OsString)> {
-    let Some(path) = path else {
-        return env;
-    };
-    env.retain(|(key, _)| env_key(key) != "PATH");
-    env.push((OsString::from("PATH"), path.to_owned()));
-    env
+    Ok(bytes)
 }
 
 async fn pipes(
@@ -177,30 +124,8 @@ async fn pipes(
         drop(stdin);
         Ok::<_, HostError>(())
     };
-    let out = async {
-        let mut bytes = Vec::new();
-        stdout
-            .take(MAX_OUTPUT_BYTES as u64 + 1)
-            .read_to_end(&mut bytes)
-            .await
-            .map_err(error)?;
-        if bytes.len() > MAX_OUTPUT_BYTES {
-            return Err(HostError::new("process output is over 8 MiB"));
-        }
-        Ok::<_, HostError>(bytes)
-    };
-    let err = async {
-        let mut bytes = Vec::new();
-        stderr
-            .take(MAX_OUTPUT_BYTES as u64 + 1)
-            .read_to_end(&mut bytes)
-            .await
-            .map_err(error)?;
-        if bytes.len() > MAX_OUTPUT_BYTES {
-            return Err(HostError::new("process output is over 8 MiB"));
-        }
-        Ok::<_, HostError>(bytes)
-    };
+    let out = bounded(stdout);
+    let err = bounded(stderr);
     let ((), stdout, stderr, status) = futures::try_join!(input, out, err, status)?;
     Ok(json!({
         "exitCode": status.code(),
@@ -211,7 +136,7 @@ async fn pipes(
 
 // A granted program runs in the plugin's folder or a project folder, never in one the plugin made up.
 fn allowed_folder(
-    cx: &gpui_kit::App,
+    cx: &gpui::App,
     cwd: &Path,
     root: &Path,
     data_dir: &Path,
@@ -246,18 +171,17 @@ fn allowed_folder(
     }
 }
 
-fn resolve_data(entry: &Program, data_dir: &Path) -> Result<PathBuf, HostError> {
+pub(crate) fn resolve_data(name: &str, data_dir: &Path) -> Result<PathBuf, HostError> {
     let data_canon = dunce::canonicalize(data_dir)
         .map_err(|cause| error(format!("cannot read the plugin's data folder: {cause}")))?;
-    let candidate = data_dir.join(&entry.name);
+    let candidate = data_dir.join(name);
     #[cfg(windows)]
     let candidate = probe_pathext(candidate);
     let target = dunce::canonicalize(&candidate)
-        .map_err(|cause| error(format!("cannot read {}: {cause}", entry.name)))?;
+        .map_err(|cause| error(format!("cannot read {name}: {cause}")))?;
     if !(target.starts_with(&data_canon) && target != data_canon && target.is_file()) {
         return Err(HostError::new(format!(
-            "{} must be a file inside the plugin's data folder",
-            entry.name
+            "{name} must be a file inside the plugin's data folder"
         )));
     }
     #[cfg(unix)]
@@ -265,9 +189,9 @@ fn resolve_data(entry: &Program, data_dir: &Path) -> Result<PathBuf, HostError> 
         use std::os::unix::fs::PermissionsExt as _;
         let metadata = target
             .metadata()
-            .map_err(|cause| error(format!("cannot read {}: {cause}", entry.name)))?;
+            .map_err(|cause| error(format!("cannot read {name}: {cause}")))?;
         if metadata.permissions().mode() & 0o111 == 0 {
-            return Err(HostError::new(format!("{} is not executable", entry.name)));
+            return Err(HostError::new(format!("{name} is not executable")));
         }
     }
     Ok(target)
@@ -297,10 +221,10 @@ fn probe_pathext(candidate: PathBuf) -> PathBuf {
 
 struct Call {
     program: PathBuf,
-    from_data: bool,
+    origin: ProgramOrigin,
     args: Vec<String>,
     cwd: PathBuf,
-    inherit: bool,
+    env: EnvMode,
     extra: Vec<(OsString, OsString)>,
     input: Option<String>,
     timeout: Duration,
@@ -318,18 +242,12 @@ fn call(
         .iter()
         .find(|entry| entry.name == program)
         .ok_or_else(|| HostError::new(format!("program {program} is not granted for run")))?;
-    if Path::new(&entry.name)
-        .file_name()
-        .and_then(|name| name.to_str())
-        .is_some_and(|name| name.eq_ignore_ascii_case("kg") || name.eq_ignore_ascii_case("kg.exe"))
-    {
-        return Err(HostError::new(
-            "kg cannot be granted to a plugin: use the host's own calls",
-        ));
+    if is_kg(&entry.name) {
+        return Err(HostError::new(KG_REFUSAL));
     }
-    let (program, from_data) = match entry.from {
-        ProgramSource::Path => (PathBuf::from(program), false),
-        ProgramSource::Data => (resolve_data(entry, data_dir)?, true),
+    let (program, origin) = match entry.from {
+        ProgramSource::Path => (PathBuf::from(program), ProgramOrigin::HostSearch),
+        ProgramSource::Data => (resolve_data(&entry.name, data_dir)?, ProgramOrigin::DataDir),
     };
     let args: Vec<String> =
         serde_json::from_value(from_host(arguments.value(1)?)).map_err(error)?;
@@ -337,39 +255,18 @@ fn call(
     let wanted = options.cwd.unwrap_or_else(|| root.to_owned());
     let cwd = with_app(|cx| allowed_folder(cx, &wanted, root, data_dir))
         .and_then(|folder| folder.map_err(HostError::new))?;
-    let mut extra = Vec::new();
-    if let Some(env) = options.env {
-        for (key, value) in env {
-            if !entry.allow_env.contains(&key) {
-                return Err(HostError::new(format!(
-                    "environment variable {key} is not granted for run"
-                )));
-            }
-            if is_forbidden_child_env(&key) {
-                return Err(HostError::new(format!(
-                    "environment variable {key} cannot be set for run"
-                )));
-            }
-            if value.contains('\0') {
-                return Err(HostError::new(format!(
-                    "environment variable {key} cannot hold a NUL byte"
-                )));
-            }
-            if value.len() > MAX_ENV_VALUE {
-                return Err(HostError::new(format!(
-                    "environment variable {key} is longer than {MAX_ENV_VALUE} bytes"
-                )));
-            }
-            extra.push((OsString::from(key), OsString::from(value)));
-        }
-    }
+    let extra = env_options(&entry.allow_env, options.env.as_ref(), "run")?;
     let timeout = capped_timeout(options.timeout_ms)?;
     Ok(Call {
         program,
-        from_data,
+        origin,
         args,
         cwd,
-        inherit: matches!(entry.env, Some(Env::Inherit)),
+        env: if matches!(entry.env, Some(Env::Inherit)) {
+            EnvMode::Inherit
+        } else {
+            EnvMode::Isolated
+        },
         extra,
         input: options.stdin,
         timeout,
@@ -390,10 +287,10 @@ fn run(
     module.async_function("run", move |arguments| {
         let Call {
             program,
-            from_data,
+            origin,
             args,
             cwd,
-            inherit,
+            env,
             extra,
             input,
             timeout,
@@ -406,28 +303,19 @@ fn run(
             let task = executor.spawn(async move {
                 let _finish = finish;
                 if killed.is_closed() {
-                    return Err(HostError::new("the plugin was unloaded"));
+                    return Err(HostError::new(UNLOADED));
                 }
                 let mut process = Process::spawn(
-                    command(&program, from_data, &args, &cwd, inherit, extra)?,
+                    command(&program, origin, &args, &cwd, env, extra)?,
                     Stdio::piped(),
                     Stdio::piped(),
                     Stdio::piped(),
                 )
                 .map_err(error)?;
                 let child = process.child();
-                let stdin = child
-                    .stdin
-                    .take()
-                    .ok_or_else(|| HostError::new("missing stdin"))?;
-                let stdout = child
-                    .stdout
-                    .take()
-                    .ok_or_else(|| HostError::new("missing stdout"))?;
-                let stderr = child
-                    .stderr
-                    .take()
-                    .ok_or_else(|| HostError::new("missing stderr"))?;
+                let stdin = take_pipe(child.stdin.take(), "stdin")?;
+                let stdout = take_pipe(child.stdout.take(), "stdout")?;
+                let stderr = take_pipe(child.stderr.take(), "stderr")?;
                 let status = async {
                     let status = process.child().status().await.map_err(error)?;
                     process.kill();
@@ -441,7 +329,7 @@ fn run(
                 futures::pin_mut!(output, timer, cancelled);
                 futures::select_biased! {
                     result = output => result,
-                    _ = cancelled => Err(HostError::new("the plugin was unloaded")),
+                    _ = cancelled => Err(HostError::new(UNLOADED)),
                     () = timer => Err(HostError::new("process timed out")),
                 }
             });
@@ -497,134 +385,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_plugin_program_gets_no_host_socket_or_data_folder() {
-        for name in ["KG_DATA_DIR", "KG_SOCKET", "KAGAN_STATE", "kg_thread_id"] {
-            assert!(!env_allowed(std::ffi::OsStr::new(name)), "{name}");
-            assert!(is_kagan_env(std::ffi::OsStr::new(name)), "{name}");
-        }
-        let vars = [
-            (OsString::from("KG_DATA_DIR"), OsString::from("/data")),
-            (OsString::from("KAGAN_STATE"), OsString::from("state")),
-            (OsString::from("HOME"), OsString::from("/home")),
-        ];
-        assert_eq!(
-            filtered_env(vars.iter().cloned(), false, false),
-            [(OsString::from("HOME"), OsString::from("/home"))],
-            "the allowlist keeps HOME and drops the host's own names"
-        );
-        assert_eq!(
-            filtered_env(vars.iter().cloned(), true, false),
-            [(OsString::from("HOME"), OsString::from("/home"))],
-            "env inherit still drops the host's own names"
-        );
-    }
-
-    #[test]
-    fn only_absolute_folders_go_on_the_path() {
-        let absolute = std::env::temp_dir();
-        let tools = absolute.join("tools");
-        let input = std::env::join_paths([
-            absolute.as_path(),
-            Path::new(""),
-            Path::new("node_modules/.bin"),
-            Path::new("bin"),
-            tools.as_path(),
-        ])
-        .unwrap();
-        let kept = absolute_only(&input).unwrap();
-        let dirs: Vec<PathBuf> = std::env::split_paths(&kept).collect();
-        assert_eq!(dirs, [absolute, tools]);
-    }
-
-    #[test]
-    fn the_login_path_replaces_the_app_path_and_keeps_the_rest() {
-        let env = vec![
-            (OsString::from("HOME"), OsString::from("home")),
-            (OsString::from("PATH"), OsString::from("/usr/bin:/bin")),
-        ];
-        let replaced = with_path(env.clone(), Some(OsStr::new("/opt/homebrew/bin:/usr/bin")));
-        let paths: Vec<_> = replaced
-            .iter()
-            .filter(|(key, _)| env_key(key) == "PATH")
-            .map(|(_, value)| value.to_string_lossy().into_owned())
-            .collect();
-        assert_eq!(paths, ["/opt/homebrew/bin:/usr/bin"]);
-        assert!(
-            replaced
-                .iter()
-                .any(|(key, value)| key == "HOME" && value == "home")
-        );
-        assert_eq!(with_path(env.clone(), None), env);
-    }
-
-    #[test]
-    fn allowlist_keeps_env_key_case_exact_except_on_windows() {
-        for name in ["SSH_AUTH_SOCK", "GH_TOKEN", "GH_ENTERPRISE_TOKEN"] {
-            assert!(!env_allowed(std::ffi::OsStr::new(name)), "{name}");
-            assert!(leaks_token(std::ffi::OsStr::new(name)), "{name}");
-        }
-        let vars = [
-            ("HOME", "home"),
-            ("Home", "folded"),
-            ("PATH", "path"),
-            ("Path", "folded-path"),
-            ("XDG_RUNTIME_DIR", "xdg"),
-            ("xdg_runtime_dir", "folded-xdg"),
-            ("KG_DATA_DIR", "data"),
-            ("kg_data_dir", "folded-data"),
-            ("KG_SOCKET", "socket"),
-            ("kg_socket", "folded-socket"),
-            ("GH_TOKEN", "gh"),
-            ("gh_token", "folded-gh"),
-            ("SSH_AUTH_SOCK", "sock"),
-            ("SECRET", "no"),
-        ]
-        .into_iter()
-        .map(|(key, value)| {
-            (
-                std::ffi::OsString::from(key),
-                std::ffi::OsString::from(value),
-            )
-        });
-        let kept: Vec<_> = filtered_env(vars, false, false)
-            .into_iter()
-            .map(|(key, value)| {
-                (
-                    key.to_string_lossy().into_owned(),
-                    value.to_string_lossy().into_owned(),
-                )
-            })
-            .collect();
-        #[cfg(windows)]
-        let expected = [
-            ("HOME", "home"),
-            ("Home", "folded"),
-            ("PATH", "path"),
-            ("Path", "folded-path"),
-            ("XDG_RUNTIME_DIR", "xdg"),
-            ("xdg_runtime_dir", "folded-xdg"),
-        ];
-        #[cfg(not(windows))]
-        let expected = [
-            ("HOME", "home"),
-            ("PATH", "path"),
-            ("XDG_RUNTIME_DIR", "xdg"),
-        ];
-        assert_eq!(
-            kept,
-            expected.map(|(key, value)| (key.to_owned(), value.to_owned()))
-        );
-        // The app's own data folder and socket left the allowlist: a grant names powers,
-        // not the host's private files.
-        for (key, _) in &kept {
-            assert!(
-                !key.to_ascii_uppercase().starts_with("KG_"),
-                "the allowlist kept {key}"
-            );
-        }
-    }
-
-    #[test]
     fn a_timeout_is_capped_at_ten_minutes() {
         assert_eq!(
             capped_timeout(None).unwrap(),
@@ -670,27 +430,5 @@ mod tests {
             let error = run(stdout, stderr).unwrap_err().to_string();
             assert!(error.contains("8 MiB"), "{error}");
         }
-    }
-
-    #[test]
-    fn a_data_binary_never_sees_host_tokens() {
-        let vars = [
-            (OsString::from("GH_TOKEN"), OsString::from("secret")),
-            (OsString::from("SSH_AUTH_SOCK"), OsString::from("/sock")),
-            (OsString::from("KG_SOCKET"), OsString::from("/sock")),
-            (OsString::from("HOME"), OsString::from("/home")),
-        ];
-        let host = filtered_env(vars.iter().cloned(), true, false);
-        for token in ["GH_TOKEN", "SSH_AUTH_SOCK"] {
-            assert!(
-                host.iter().any(|(key, _)| key == OsStr::new(token)),
-                "a host program keeps {token}: {host:?}"
-            );
-        }
-        assert_eq!(
-            filtered_env(vars.iter().cloned(), true, true),
-            [(OsString::from("HOME"), OsString::from("/home"))],
-            "a data binary drops tokens and host names"
-        );
     }
 }

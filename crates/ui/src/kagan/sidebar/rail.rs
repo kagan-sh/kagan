@@ -1,16 +1,16 @@
 use super::shelf::{self, FocusReturn};
 use super::{ActivateRow, EnterRow, Event, Sidebar};
-use gpui_kit::assets::IconName;
-use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::popover::Popover;
-use gpui_kit::component::tooltip::Tooltip;
-use gpui_kit::component::{Icon, Selectable, Sizable as _, h_flex, v_flex};
-use gpui_kit::prelude::FluentBuilder as _;
-use gpui_kit::{
+use gpui::prelude::FluentBuilder as _;
+use gpui::{
     AnyElement, App, Context, ElementId, InteractiveElement as _, IntoElement, ParentElement as _,
     SharedString, StatefulInteractiveElement as _, Styled as _, Window, div, px,
 };
 use kg_domain::{Op, SkillOp};
+use kg_kit::component::ActiveTheme as _;
+use kg_kit::component::popover::Popover;
+use kg_kit::component::tooltip::Tooltip;
+use kg_kit::component::{Icon, Selectable, Sizable as _, h_flex, v_flex};
+use kg_kit::icons::IconName;
 
 use crate::kagan::controls::{bound_keys, tip};
 use crate::theme::{SpaceStep, TypeScale as _, fixed, radius, row_height, space};
@@ -19,7 +19,7 @@ use crate::ui_registry::Facts;
 
 #[derive(IntoElement)]
 struct DoorTrigger {
-    row: gpui_kit::Stateful<gpui_kit::Div>,
+    row: gpui::Stateful<gpui::Div>,
     selected: bool,
 }
 
@@ -34,7 +34,7 @@ impl Selectable for DoorTrigger {
     }
 }
 
-impl gpui_kit::RenderOnce for DoorTrigger {
+impl gpui::RenderOnce for DoorTrigger {
     fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
         self.row
     }
@@ -96,7 +96,7 @@ pub(in crate::kagan) fn foot(
         .into_any_element()
 }
 
-pub(in crate::kagan) fn open_skills(cx: &mut gpui_kit::App) {
+pub(in crate::kagan) fn open_skills(cx: &mut gpui::App) {
     crate::kagan::dispatch::logged(Op::Skill(SkillOp::Open), cx);
 }
 
@@ -209,10 +209,22 @@ fn shortcut_hint(keys: &str, group: &'static str, cx: &App) -> Option<AnyElement
             .type_caption(cx)
             .text_color(cx.theme().muted_foreground)
             .invisible()
-            .group_hover(group, gpui_kit::Styled::visible)
+            .group_hover(group, gpui::Styled::visible)
             .child(keys.to_owned())
             .into_any_element(),
     )
+}
+
+fn row_frame(id: &'static str, focus: &gpui::FocusHandle, cx: &App) -> gpui::Stateful<gpui::Div> {
+    div()
+        .id(id)
+        .flex_shrink_0()
+        .key_context("SidebarRow")
+        .track_focus(focus)
+        .rounded(px(radius(cx)))
+        .border(px(crate::theme::FOCUS_WIDTH))
+        .border_color(cx.theme().transparent)
+        .focus_visible(|el| el.border_color(cx.theme().ring))
 }
 
 fn room_row(
@@ -239,16 +251,8 @@ fn room_row(
         spec.trailing,
         cx,
     );
-    let mut container = div()
-        .id(spec.id)
-        .flex_shrink_0()
+    let mut container = row_frame(spec.id, &focus, cx)
         .w_full()
-        .key_context("SidebarRow")
-        .track_focus(&focus)
-        .rounded(px(radius(cx)))
-        .border(px(crate::theme::FOCUS_WIDTH))
-        .border_color(cx.theme().transparent)
-        .focus_visible(|el| el.border_color(cx.theme().ring))
         .ui_observe_as(Facts {
             value: spec.value,
             focus: Some(focus),
@@ -281,7 +285,7 @@ fn room_face(
     selected: bool,
     trailing: Option<AnyElement>,
     cx: &App,
-) -> gpui_kit::Stateful<gpui_kit::Div> {
+) -> gpui::Stateful<gpui::Div> {
     let fg = cx.theme().foreground;
     let muted = cx.theme().muted_foreground;
     let hover = cx.theme().list_hover;
@@ -368,7 +372,7 @@ pub(super) fn door(
     let mut popover = Popover::new(ElementId::Name(
         format!("{}-popover", super::PLUGINS_DOOR).into(),
     ))
-    .anchor(gpui_kit::Anchor::BottomLeft)
+    .anchor(gpui::Anchor::BottomLeft)
     .appearance(false)
     .open(open)
     .trigger(trigger)
@@ -453,24 +457,17 @@ fn settings_door(
     let muted = cx.theme().muted_foreground;
     let button = crate::design::Button::quiet("settings-door-button", "Settings")
         .tooltip(hint.clone())
+        .pad_x(SpaceStep::Sm)
         .skip_tab()
         .content(
             h_flex()
                 .items_center()
-                .gap(px(fixed::GAP_ICON))
+                .gap(px(space(SpaceStep::Sm, cx)))
                 .child(Icon::new(IconName::Settings).small().text_color(muted))
                 .child(div().type_body(cx).child("Settings")),
         );
     let button = if selected { button.selected() } else { button };
-    div()
-        .id(id)
-        .flex_shrink_0()
-        .key_context("SidebarRow")
-        .track_focus(&focus)
-        .rounded(px(radius(cx)))
-        .border(px(crate::theme::FOCUS_WIDTH))
-        .border_color(cx.theme().transparent)
-        .focus_visible(|el| el.border_color(cx.theme().ring))
+    row_frame(id, &focus, cx)
         .ui_observe_as(Facts {
             value: selected.then(|| "shown".into()),
             focus: Some(focus),

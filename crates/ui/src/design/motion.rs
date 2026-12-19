@@ -1,11 +1,11 @@
 use std::ops::Range;
 use std::time::Duration;
 
-use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::{
+use gpui::{
     Animation, AnimationExt as _, AnyElement, App, BoxShadow, Div, ElementId, HighlightStyle, Hsla,
     IntoElement, ParentElement as _, Styled as _, StyledText, div, px,
 };
+use kg_kit::component::ActiveTheme as _;
 
 use super::seal::SEAL_TURN;
 use crate::design::geometry::chat as geo;

@@ -1,10 +1,10 @@
-use gpui_kit::component::input::InputState;
-use gpui_kit::{App, AsyncApp, Context, Entity, FocusHandle, Subscription, Task, Window, actions};
+use gpui::{App, AsyncApp, Context, Entity, FocusHandle, Subscription, Task, Window, actions};
 use kg_core::Workspace;
 use kg_domain::{
     BranchList, EnvironmentId, EnvironmentOp, EnvironmentStatus, Op, OpError, OpResult,
     PinnedSetup, ProjectId, ProjectKind, SetupFile, ThreadId, ThreadOp,
 };
+use kg_kit::component::input::InputState;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
@@ -149,11 +149,12 @@ pub(super) struct StartState {
     pub(super) form_focus: Option<FocusHandle>,
     pub(super) project_focus: Option<FocusHandle>,
     pub(super) project_picker: Option<super::project_picker::ProjectPicker>,
-    pub(super) scroll: gpui_kit::ScrollHandle,
+    pub(super) scroll: gpui::ScrollHandle,
     branch_query: Option<Entity<InputState>>,
     branch_watch: Option<Subscription>,
     branches: Branches,
     pub(super) busy: FolderUse,
+    busy_epoch: u64,
     setup_epoch: u64,
     setup_task: Option<Task<()>>,
     setup: Option<PinnedSetup>,
@@ -212,7 +213,7 @@ impl StartState {
         self.setup = None;
         self.setup_open = false;
         self.setup_failure = None;
-        self.scroll = gpui_kit::ScrollHandle::default();
+        self.scroll = gpui::ScrollHandle::default();
     }
 }
 

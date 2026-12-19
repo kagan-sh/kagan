@@ -1,13 +1,13 @@
-use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::tooltip::Tooltip;
-use gpui_kit::component::{h_flex, v_flex};
-use gpui_kit::{
+use gpui::{
     AnyElement, App, Context, ElementId, InteractiveElement as _, IntoElement, ParentElement as _,
     StatefulInteractiveElement as _, Styled as _, div, px,
 };
 use kg_domain::{
     Automation, AutomationRun, FAILED_RUNS_LIMIT, Thread, ThreadStatus, Timestamp as At,
 };
+use kg_kit::component::ActiveTheme as _;
+use kg_kit::component::tooltip::Tooltip;
+use kg_kit::component::{h_flex, v_flex};
 
 use super::Page;
 use crate::design::{Diamond, almanac};
@@ -263,7 +263,7 @@ fn spacer(millis: i64) -> AnyElement {
 pub(super) fn all_runs(
     automation: &Automation,
     threads: &[Thread],
-    opens: &[gpui_kit::FocusHandle],
+    opens: &[gpui::FocusHandle],
     cx: &mut Context<Page>,
 ) -> AnyElement {
     let runs = automation

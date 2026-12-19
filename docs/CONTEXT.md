@@ -165,6 +165,14 @@ _Avoid_: Agent (for the program), backend, model
 A package installed from git that adds UI, commands, or skills. It starts a thread by naming a program. It never sees a model. Its data folder is under the app data as `plugins/<id>/data`; the script reads that path as `process.dataDir`.
 _Avoid_: Extension, add-on
 
+**Script host**:
+The crate that runs one plugin's JavaScript: one JavaScript VM per plugin, its module resolver inside the plugin folder, time, memory and stack budgets, timers, and the bridge to host modules. `kg-script` has no GPUI or kagan dependencies.
+_Avoid_: Plugin runtime, engine, sandbox
+
+**Sidecar**:
+A long-lived program a plugin keeps running while kagan is open, declared in `powers.sidecar` and controlled with `kagan/sidecar`. It runs from the plugin's data folder on a declared loopback port, the host restarts it after a crash up to three times in ten minutes, and its process tree ends with the plugin's load or kagan quitting.
+_Avoid_: Kept program, daemon, service
+
 **Plugin index**:
 A JSON list of plugins a team publishes, by name, with each one's git source. Search reads it; install by name still asks a person.
 _Avoid_: Marketplace (the old index goal, not the file), catalog, store, registry
@@ -172,6 +180,10 @@ _Avoid_: Marketplace (the old index goal, not the file), catalog, store, registr
 **Schedule**:
 A plugin's timer. Kagan runs one of its jobs every so many minutes while kagan is open, loading the plugin for the run if needed. Not a cron expression, and not a process that keeps running.
 _Avoid_: cron job, cron, background job, service
+
+**Watch**:
+A plugin's request to hear when a file inside its read roots changes. One watch thread in kagan sleeps in the kernel and wakes only for a change or a control message, so plugins never poll.
+_Avoid_: Poll
 
 **Automation**:
 A named text, a program line, and a time, that starts a thread in one project. The time is every N minutes, every day or every weekday at a local clock time, a five-field cron expression, or once at a time. Each run starts a thread in a chosen environment, with the program line and the agent options it names, and sends the text once the program is running. The history lists the last ten threads a run started. A paused automation does not start another thread. A thread it already started is left alone. It does not run while kagan is quit.
@@ -223,10 +235,6 @@ A hidden kagan that runs one local plugin beside the person's own, started with 
 A plugin panel placed in the center. The host draws its title and Close. The thread's terminal stays, and Close shows it again.
 _Avoid_: Screen (that word is the terminal), pane, dock
 
-**Overlay**:
-A plugin view drawn over the center that takes no input. The sidebars drawn over the center in a narrow window are the left and right overlay; say plugin overlay when both could be meant.
-_Avoid_: Layer, HUD
-
 **Slot**:
 A part of the window a plugin panel may replace: `threads`, the body of the thread list, `review`, the body of the file review, or `chat`, the body of an ACP thread's transcript. The person picks Built-in or one plugin per slot. The host keeps the rail, the questions, the counts, the review footer, the prompt box and Send.
 _Avoid_: Spot (that word is for what kagan refuses), takeover, override
@@ -235,24 +243,8 @@ _Avoid_: Spot (that word is for what kagan refuses), takeover, override
 The window's list of every command, with its key, that runs one by name; it also searches threads by title and kept terminal text.
 _Avoid_: Palette (that word is the theme's colors), launcher
 
-**KgButton**:
-The command button a plugin script builds. It takes the calls of the shell's `Button`, and `kg ui` can find, click and read it. The shell's `Button` cannot be observed, so `kg plugin check` warns on it.
-_Avoid_: Button (in plugin scripts), observed button
-
-**KgInput**:
-The single-line text field a plugin script builds from `gpui-component`. `new KgInput(state)` takes an `InputState` created with `InputState.new(placeholder?, initial?)`, two optional strings. `aria_label` is its accessible name. `kg ui` can find it, click it, type into it, and read its name, value and focus. The shell's `Input`, and gpui-base's `InputState`, are not this field.
-_Avoid_: Input (when `kg ui` must see the field)
-
-**KgTextarea**:
-The multi-line text field a plugin script builds from `gpui-component`. `new KgTextarea(state)` takes a `TextareaState` created with `TextareaState.new(initial?)`, one optional string. Same contract as `KgInput`. gpui-base's `TextareaState` is a different value.
-_Avoid_: Textarea (when `kg ui` must see the field)
-
-**WebView**:
-The page a plugin panel shows. It loads one http or https URL on `127.0.0.1`, `localhost`, or a host the plugin may fetch, and it fills the panel. `store(true)` keeps cookies and storage under the plugin data folder. The Browser tab is separate.
-_Avoid_: address bar, embedded browser
-
 **Web panel**:
-A plugin panel whose body is an HTML file in the plugin folder. The page loads only that folder, talks to its plugin script, and uses the Workbench theme. `"store": true` keeps cookies and storage under the plugin data folder. `kg ui` can see the panel and cannot drive the page; inside a `kg plugin preview`, `kg surface` reads it and acts on a ref, and no other window does.
+A plugin panel whose body is an HTML file in the plugin folder. The page loads only that folder, talks to its plugin script, and uses the Workbench theme. `"store": true` keeps cookies and storage under the plugin data folder. `kg ui` sees the panel as a document named by its panel title and drives its controls through snapshot refs; `kg surface` runs the same scripts.
 _Avoid_: iframe, embedded browser, address bar
 
 **Export**:
@@ -285,7 +277,6 @@ Backend	Provider
 ```glossary-exceptions
 # term	path_contains	line_contains	reason
 Backend	usage/codex	backend-api	ChatGPT's own usage endpoint path
-Badge	plugin-api.md	Badge	gpui-kit component name
 Sandbox	picker.rs	sandbox	Provider permission sandbox wording
 Sandbox	tests/app/commands.rs	sandbox	Provider permission test copy
 Sandbox	plugins/src/runtime/files.rs	sandbox	tempdir variable in path tests

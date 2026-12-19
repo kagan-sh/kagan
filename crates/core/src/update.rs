@@ -1,15 +1,13 @@
 mod install;
 
 use std::collections::HashMap;
-use std::io::Read as _;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use base64::Engine as _;
-use gpui_kit::{App, AppContext as _, AsyncApp, Context, Entity, Global, Subscription, Task};
+use gpui::{App, AppContext as _, AsyncApp, Context, Entity, Global, Subscription, Task};
+use kg_domain::semver::Version;
 use kg_domain::{InstallKind, OpError, OpResult, UpdateOp, UpdateState, UpdateStatus};
 use minisign_verify::{PublicKey, Signature};
-use semver::Version;
 use serde::Deserialize;
 
 use crate::host::database::{Database, Result};
@@ -46,8 +44,6 @@ enum UpdateError {
     Signature,
     #[error("the update's signature does not match kagan's key")]
     Mismatch,
-    #[error("{0}")]
-    Client(String),
     #[error("bad link {url}: {reason}")]
     Link { url: String, reason: String },
     #[error("kagan updates only over HTTPS, not {0}")]
@@ -68,6 +64,21 @@ enum UpdateError {
 
 struct UpdaterGlobal(Entity<Updater>);
 impl Global for UpdaterGlobal {}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum InstallWhen {
+    Now,
+    AtQuit,
+}
+
+impl std::fmt::Debug for Updater {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Updater")
+            .field("version", &self.version)
+            .field("state", &self.state)
+            .finish_non_exhaustive()
+    }
+}
 
 pub struct Updater {
     version: Version,
@@ -152,7 +163,9 @@ impl Updater {
         self.checked = Some(cx.background_executor().now());
         let endpoint = self.endpoint.clone();
         let key = self.key.clone();
-        let fetch = cx.background_spawn(async move { manifest(&endpoint, &key) });
+        let fetch = cx.background_spawn(async move {
+            crate::blocking::off_thread(move || manifest(&endpoint, &key)).await
+        });
         cx.spawn(async move |this, cx| {
             let found = fetch.await;
             this.update(cx, |this, cx| match found {
@@ -190,7 +203,8 @@ impl Updater {
     /// Downloads the offered version, checks its signature and puts it beside this copy. A
     /// download already done only changes whether it installs at quit.
     /// Not an `Op`: only the person installs, from the window.
-    pub fn download(&mut self, at_quit: bool, cx: &mut Context<Self>) -> Task<Result<()>> {
+    pub fn download(&mut self, when: InstallWhen, cx: &mut Context<Self>) -> Task<Result<()>> {
+        let at_quit = matches!(when, InstallWhen::AtQuit);
         if let UpdateState::Ready { version, notes, .. } = self.state.clone() {
             self.set(
                 UpdateState::Ready {
@@ -222,15 +236,18 @@ impl Updater {
         let key = self.key.clone();
         let mut target = self.target.clone();
         let work = cx.background_spawn(async move {
-            target
-                .prepare()
-                .map_err(|error| UpdateError::Step(error.to_string()))?;
-            let bytes = get(&asset.url)?;
-            verify(&bytes, &asset.signature, &key)?;
-            let staged = target
-                .stage(&bytes)
-                .map_err(|error| UpdateError::Step(error.to_string()))?;
-            Ok::<_, UpdateError>((target, staged))
+            crate::blocking::off_thread(move || {
+                target
+                    .prepare()
+                    .map_err(|error| UpdateError::Step(error.to_string()))?;
+                let bytes = get(&asset.url)?;
+                verify(&bytes, &asset.signature, &key)?;
+                let staged = target
+                    .stage(&bytes)
+                    .map_err(|error| UpdateError::Step(error.to_string()))?;
+                Ok::<_, UpdateError>((target, staged))
+            })
+            .await
         });
         cx.spawn(async move |this, cx| {
             let staged = work.await;
@@ -292,10 +309,10 @@ impl Updater {
             if let Some(staged) = staged
                 && let Err(error) = target.replace(&staged)
             {
-                eprintln!("kg: could not install the update: {error}");
+                crate::log::error(format_args!("could not install the update: {error}"));
             }
             if restart && let Err(error) = target.relaunch() {
-                eprintln!("kg: could not start kagan again: {error}");
+                crate::log::error(format_args!("could not start kagan again: {error}"));
             }
         })
     }
@@ -340,7 +357,7 @@ async fn automatic_on(database: &Database) -> bool {
         .unwrap_or(false)
 }
 
-async fn automatic(this: gpui_kit::WeakEntity<Updater>, database: Database, cx: &mut AsyncApp) {
+async fn automatic(this: gpui::WeakEntity<Updater>, database: Database, cx: &mut AsyncApp) {
     loop {
         let on = automatic_on(&database).await;
         let now = cx.background_executor().now();
@@ -373,14 +390,13 @@ fn notes(version: &Version) -> String {
 
 pub(crate) fn newer(current: &Version, offered: &str) -> Option<Version> {
     let offered = Version::parse(offered.trim_start_matches('v')).ok()?;
-    (offered.pre.is_empty() && offered > *current).then_some(offered)
+    (!offered.is_prerelease() && offered > *current).then_some(offered)
 }
 
 // `signature` is the `.sig` file cargo-packager writes: a minisign signature, base64 encoded.
 fn verify(bytes: &[u8], signature: &str, key: &str) -> std::result::Result<(), UpdateError> {
     let key = PublicKey::from_base64(key).map_err(|error| UpdateError::Key(error.to_string()))?;
-    let text = base64::engine::general_purpose::STANDARD
-        .decode(signature.trim())
+    let text = kg_domain::base64::decode(signature.trim())
         .ok()
         .and_then(|text| String::from_utf8(text).ok())
         .ok_or(UpdateError::Signature)?;
@@ -390,68 +406,60 @@ fn verify(bytes: &[u8], signature: &str, key: &str) -> std::result::Result<(), U
 }
 
 // HTTPS, or plain HTTP to this machine in test builds only. Everything read is signed.
-fn allowed(url: &reqwest::Url) -> bool {
+fn allowed(url: &url::Url) -> bool {
     url.scheme() == "https"
         || (cfg!(any(test, debug_assertions))
             && url.scheme() == "http"
             && matches!(url.host_str(), Some("127.0.0.1" | "localhost" | "[::1]")))
 }
 
-fn client() -> std::result::Result<reqwest::blocking::Client, UpdateError> {
-    reqwest::blocking::Client::builder()
-        .redirect(reqwest::redirect::Policy::custom(|attempt| {
-            if attempt.previous().len() > 10 {
-                attempt.error("too many redirects")
-            } else if allowed(attempt.url()) {
-                attempt.follow()
-            } else {
-                attempt.error("an update link left HTTPS")
-            }
-        }))
-        .user_agent(concat!("kagan/", env!("CARGO_PKG_VERSION")))
-        .connect_timeout(Duration::from_secs(15))
-        .timeout(Duration::from_secs(600))
-        .build()
-        .map_err(|error| UpdateError::Client(error.to_string()))
-}
-
 fn get(url: &str) -> std::result::Result<Vec<u8>, UpdateError> {
-    let parsed = reqwest::Url::parse(url).map_err(|error| UpdateError::Link {
+    let parsed = url::Url::parse(url).map_err(|error| UpdateError::Link {
         url: url.to_owned(),
         reason: error.to_string(),
     })?;
     if !allowed(&parsed) {
         return Err(UpdateError::Insecure(url.to_owned()));
     }
-    let response = client()?
-        .get(parsed)
-        .send()
-        .and_then(reqwest::blocking::Response::error_for_status)
-        .map_err(|error| UpdateError::Reach {
+    let response = crate::http::get(
+        &parsed,
+        &crate::http::Request {
+            headers: &[],
+            method: "GET",
+            body: &[],
+            timeout: Duration::from_secs(600),
+            connect_timeout: Duration::from_secs(15),
+            stall_timeout: None,
+            limit: LIMIT,
+            redirects: crate::http::Redirects::Follow {
+                max: 10,
+                allowed: Box::new(|url, _| allowed(url)),
+            },
+            cancel: None,
+            proxy: crate::http::Proxy::System,
+            resolve: None,
+        },
+    )
+    .map_err(|error| match error {
+        crate::http::HttpError::TooBig(_) => UpdateError::TooBig {
             url: url.to_owned(),
-            reason: error.to_string(),
-        })?;
-    let too_big = || UpdateError::TooBig {
-        url: url.to_owned(),
-    };
-    if response
-        .content_length()
-        .is_some_and(|length| length > LIMIT)
-    {
-        return Err(too_big());
-    }
-    let mut bytes = Vec::new();
-    response
-        .take(LIMIT + 1)
-        .read_to_end(&mut bytes)
-        .map_err(|error| UpdateError::Download {
+        },
+        crate::http::HttpError::Body(reason) => UpdateError::Download {
             url: url.to_owned(),
-            reason: error.to_string(),
-        })?;
-    if bytes.len() as u64 > LIMIT {
-        return Err(too_big());
+            reason,
+        },
+        other => UpdateError::Reach {
+            url: url.to_owned(),
+            reason: other.to_string(),
+        },
+    })?;
+    if !(200..300).contains(&response.status) {
+        return Err(UpdateError::Reach {
+            url: url.to_owned(),
+            reason: format!("HTTP status {}", response.status),
+        });
     }
-    Ok(bytes)
+    Ok(response.body)
 }
 
 fn manifest(url: &str, key: &str) -> std::result::Result<Manifest, UpdateError> {
@@ -474,13 +482,24 @@ mod tests {
             "http://[::1]:8080/update.json",
         ] {
             assert_eq!(
-                allowed(&reqwest::Url::parse(loopback).unwrap()),
+                allowed(&url::Url::parse(loopback).unwrap()),
                 cfg!(any(test, debug_assertions)),
                 "loopback HTTP must stay test-only: {loopback}"
             );
         }
         assert!(!allowed(
-            &reqwest::Url::parse("http://example.com/update.json").unwrap()
+            &url::Url::parse("http://example.com/update.json").unwrap()
         ));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn update_requests_use_the_system_proxy() {
+        let dir = tempfile::tempdir().unwrap();
+        let program = crate::http::fake_curl(dir.path(), "reply_body='{}'").unwrap();
+        crate::http::with_test_curl(&program, || get("https://example.test/update.json"))
+            .expect("an update reply");
+        let args = std::fs::read_to_string(dir.path().join("args.txt")).unwrap();
+        assert!(!args.lines().any(|arg| arg == "--noproxy"), "{args}");
     }
 }

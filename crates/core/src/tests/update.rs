@@ -6,8 +6,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use base64::Engine as _;
-use gpui_kit::TestAppContext;
+use gpui::TestAppContext;
 use kg_domain::{InstallKind, Op, OpError, OpResult, PreferenceOp, UpdateOp, UpdateState};
 use serde_json::json;
 
@@ -33,7 +32,7 @@ impl Signer {
 
     fn sign(&self, bytes: &[u8]) -> String {
         let signature = minisign::sign(None, &self.secret, bytes, None, None).unwrap();
-        base64::engine::general_purpose::STANDARD.encode(signature.to_string())
+        kg_domain::base64::encode(signature.to_string().as_bytes())
     }
 }
 
@@ -42,6 +41,12 @@ struct Server {
     url: String,
     hits: Arc<AtomicUsize>,
     files: Arc<Mutex<HashMap<String, Vec<u8>>>>,
+    stall: Arc<Mutex<Option<Stall>>>,
+}
+
+struct Stall {
+    started: async_channel::Sender<()>,
+    release: std::sync::mpsc::Receiver<()>,
 }
 
 impl Server {
@@ -51,6 +56,7 @@ impl Server {
             url: format!("http://{}", listener.local_addr().unwrap()),
             hits: Arc::default(),
             files: Arc::default(),
+            stall: Arc::default(),
         };
         let shared = server.clone();
         std::thread::spawn(move || {
@@ -66,6 +72,10 @@ impl Server {
                         break;
                     }
                 }
+                if let Some(stall) = shared.stall.lock().unwrap().take() {
+                    let _ = stall.started.send_blocking(());
+                    let _ = stall.release.recv_timeout(Duration::from_secs(5));
+                }
                 shared.hits.fetch_add(1, Ordering::SeqCst);
                 let body = shared.files.lock().unwrap().get(&path).cloned();
                 let (status, body) =
@@ -79,6 +89,16 @@ impl Server {
             }
         });
         server
+    }
+
+    fn stall_next(&self) -> (async_channel::Receiver<()>, std::sync::mpsc::Sender<()>) {
+        let (started, started_rx) = async_channel::bounded(1);
+        let (release, release_rx) = std::sync::mpsc::channel();
+        *self.stall.lock().unwrap() = Some(Stall {
+            started,
+            release: release_rx,
+        });
+        (started_rx, release)
     }
 
     fn put(&self, path: &str, body: impl Into<Vec<u8>>) {
@@ -141,7 +161,12 @@ fn state(cx: &mut TestAppContext) -> UpdateState {
 }
 
 async fn download(cx: &mut TestAppContext, at_quit: bool) -> Result<(), OpError> {
-    cx.update(|cx| Updater::global(cx).update(cx, |updater, cx| updater.download(at_quit, cx)))
+    let when = if at_quit {
+        crate::InstallWhen::AtQuit
+    } else {
+        crate::InstallWhen::Now
+    };
+    cx.update(|cx| Updater::global(cx).update(cx, |updater, cx| updater.download(when, cx)))
         .await
 }
 
@@ -150,7 +175,7 @@ async fn replace(cx: &mut TestAppContext) -> Result<(), OpError> {
         .await
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn the_automatic_check_is_off_by_default(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let server = Server::start();
@@ -181,12 +206,54 @@ async fn the_automatic_check_is_off_by_default(cx: &mut TestAppContext) {
     .await
     .unwrap();
     cx.executor().advance_clock(Duration::from_hours(1));
-    cx.run_until_parked();
-    assert_eq!(server.hits(), 2);
-    assert!(matches!(state(cx), UpdateState::Available { .. }));
+    let deadline = std::time::Instant::now() + Duration::from_secs(20);
+    while server.hits() < 2 || !matches!(state(cx), UpdateState::Available { .. }) {
+        cx.run_until_parked();
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the automatic check never finished"
+        );
+        std::thread::sleep(Duration::from_millis(10));
+    }
 }
 
-#[gpui_kit::test]
+#[gpui::test]
+async fn a_stuck_download_does_not_delay_an_unrelated_background_task(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let server = Server::start();
+    let signer = Signer::new();
+    let (target, _) = appimage(fixture.dir.path());
+    server.put("/payload", PAYLOAD);
+    server.offer(
+        &signer,
+        "99.0.0",
+        &server.file("payload"),
+        &signer.sign(PAYLOAD),
+    );
+    source(cx, &server, &signer.key, target);
+    check(cx).await.unwrap();
+
+    let (started, release) = server.stall_next();
+    let work = cx.update(|cx| {
+        Updater::global(cx).update(cx, |updater, cx| {
+            updater.download(crate::InstallWhen::Now, cx)
+        })
+    });
+    let unrelated = cx.executor().spawn(async move {
+        if started.recv().await.is_err() {
+            return false;
+        }
+        release.send(()).is_ok()
+    });
+    let (downloaded, unrelated_ran) = futures::future::join(work, unrelated).await;
+    assert!(downloaded.is_ok(), "the download finishes");
+    assert!(
+        unrelated_ran,
+        "the unrelated background task ran while the download waited"
+    );
+}
+
+#[gpui::test]
 async fn a_check_offers_only_a_newer_release(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let server = Server::start();
@@ -216,7 +283,7 @@ async fn a_check_offers_only_a_newer_release(cx: &mut TestAppContext) {
     }
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_failed_check_says_why(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let server = Server::start();
@@ -230,7 +297,7 @@ async fn a_failed_check_says_why(cx: &mut TestAppContext) {
     assert!(matches!(state(cx), UpdateState::Failed { .. }));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_list_that_is_unsigned_tampered_or_signed_by_another_key_is_refused(
     cx: &mut TestAppContext,
 ) {
@@ -257,7 +324,7 @@ async fn a_list_that_is_unsigned_tampered_or_signed_by_another_key_is_refused(
     assert!(matches!(state(cx), UpdateState::Failed { .. }));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn an_update_link_off_https_is_refused(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let server = Server::start();
@@ -287,7 +354,7 @@ async fn an_update_link_off_https_is_refused(cx: &mut TestAppContext) {
     assert!(refused.contains("HTTPS"), "{refused}");
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn the_signature_check_refuses_a_tampered_file_a_wrong_key_and_no_signature(
     cx: &mut TestAppContext,
 ) {
@@ -336,7 +403,7 @@ async fn the_signature_check_refuses_a_tampered_file_a_wrong_key_and_no_signatur
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_folder_kagan_cannot_write_fails_before_the_download(cx: &mut TestAppContext) {
     use std::os::unix::fs::PermissionsExt as _;
     let fixture = Fixture::new(cx).await;
@@ -363,7 +430,7 @@ async fn a_folder_kagan_cannot_write_fails_before_the_download(cx: &mut TestAppC
 }
 
 #[cfg(target_os = "macos")]
-#[gpui_kit::test]
+#[gpui::test]
 async fn an_app_update_swaps_the_bundle_in_one_step(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let server = Server::start();
@@ -503,7 +570,7 @@ fn each_install_kind_updates_its_own_way() {
     assert!(!InstallKind::Other.replaces_itself());
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn homebrew_and_other_copies_are_not_replaced(cx: &mut TestAppContext) {
     let _fixture = Fixture::new(cx).await;
     let server = Server::start();

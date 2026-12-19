@@ -1,5 +1,5 @@
 use async_channel::Sender;
-use gpui_kit::{BackgroundExecutor, Task};
+use gpui::{BackgroundExecutor, Task};
 use kg_domain::OpError;
 use kg_store::Store;
 
@@ -48,5 +48,20 @@ impl Database {
             .recv()
             .await
             .map_err(|_| OpError::Failed("database closed".into()))?
+    }
+
+    pub(crate) async fn project(&self, id: &kg_domain::ProjectId) -> Result<kg_domain::Project> {
+        let lookup = id.clone();
+        self.call(move |store| store.project(&lookup))
+            .await?
+            .ok_or_else(|| crate::workspace::missing("project", id))
+    }
+
+    pub(crate) async fn conversation(
+        &self,
+        id: &kg_domain::ThreadId,
+    ) -> Result<Option<kg_domain::Conversation>> {
+        let lookup = id.clone();
+        self.call(move |store| store.conversation(&lookup)).await
     }
 }

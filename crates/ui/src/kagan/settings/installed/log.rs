@@ -1,9 +1,9 @@
-use gpui_kit::component::{ActiveTheme as _, v_flex};
-use gpui_kit::{
+use gpui::{
     Context, ElementId, InteractiveElement as _, IntoElement, ParentElement as _, Role,
     Styled as _, div,
 };
 use kg_domain::PluginId;
+use kg_kit::component::{ActiveTheme as _, v_flex};
 
 use super::super::Kagan;
 use super::super::row::{Row, row};
@@ -52,7 +52,7 @@ pub(super) fn log_row(id: &PluginId, text: &str, cx: &mut Context<Kagan>) -> Row
             .into_any_element()
     } else {
         v_flex()
-            .gap(gpui_kit::px(crate::design::fixed::GAP_TIGHT))
+            .gap(gpui::px(crate::design::fixed::GAP_TIGHT))
             .children(
                 shown
                     .lines()

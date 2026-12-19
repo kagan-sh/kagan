@@ -3,18 +3,10 @@ use std::rc::Rc;
 use crate::design;
 use crate::design::geometry::pages;
 use crate::theme::{SpaceStep, TypeScale as _, space};
-use gpui_kit::assets::IconName;
-use gpui_kit::component::command::{Command, CommandGroup, CommandItem};
-use gpui_kit::component::input::{Input, InputState, Textarea, TextareaState};
-use gpui_kit::component::kbd::Kbd;
-use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
-use gpui_kit::component::{
-    ActiveTheme as _, Icon, IndexPath, Sizable as _, StyledExt as _, h_flex, v_flex,
-};
-use gpui_kit::prelude::FluentBuilder as _;
-use gpui_kit::{
+use gpui::prelude::FluentBuilder as _;
+use gpui::{
     AnyElement, App, AppContext as _, Context, DismissEvent, ElementId, Entity, FocusHandle,
-    Focusable as _, InteractiveElement as _, IntoElement, KeyDownEvent, ParentElement as _, Role,
+    Focusable as _, InteractiveElement as _, IntoElement, KeyDownEvent, ParentElement as _,
     SharedString, StatefulInteractiveElement as _, Styled as _, Task, WeakEntity, Window, div, px,
     relative,
 };
@@ -23,6 +15,13 @@ use kg_domain::{
     KeyPlatform, Op, OpError, OpResult, SavedPrompt, SavedPromptId, SavedPromptOp, TEXT_MAX,
     TITLE_MAX, unsafe_char,
 };
+use kg_kit::component::command::{Command, CommandGroup, CommandItem};
+use kg_kit::component::input::{Input, InputState, Textarea, TextareaState};
+use kg_kit::component::menu::{PopupMenu, PopupMenuItem};
+use kg_kit::component::{
+    ActiveTheme as _, Icon, IndexPath, Sizable as _, StyledExt as _, h_flex, v_flex,
+};
+use kg_kit::icons::IconName;
 
 use super::{CommandList, Content, Mode};
 use crate::kagan::Kagan;
@@ -430,22 +429,9 @@ impl Kagan {
     }
 }
 
-fn menu_item(id: String, label: &'static str, keys: Vec<gpui_kit::Keystroke>) -> PopupMenuItem {
+fn menu_item(id: String, label: &'static str, keys: Vec<gpui::Keystroke>) -> PopupMenuItem {
     PopupMenuItem::element(move |_, cx| {
-        controls::control(
-            ElementId::Name(id.clone().into()),
-            Facts {
-                role: Role::MenuItem,
-                ..Facts::button(label)
-            },
-            h_flex()
-                .w_full()
-                .min_w_0()
-                .justify_between()
-                .gap(px(space(SpaceStep::Md, cx)))
-                .child(label)
-                .children(keys.iter().cloned().map(Kbd::new)),
-        )
+        controls::menu_item_kbd(ElementId::Name(id.clone().into()), label, keys.clone(), cx)
     })
 }
 
@@ -743,7 +729,7 @@ fn draft_view(
         .label("Text")
         .focused(body_focus.is_focused(window))
         .facts(Facts {
-            role: gpui_kit::Role::TextInput,
+            role: gpui::Role::TextInput,
             name: "Saved prompt text".into(),
             value: Some(body_text.into()),
             disabled: false,
@@ -918,7 +904,7 @@ fn notice_line(notice: Option<SharedString>, cx: &App) -> Option<AnyElement> {
         div()
             .id("saved-prompt-notice")
             .ui_observe_as(Facts {
-                role: gpui_kit::Role::Status,
+                role: gpui::Role::Status,
                 name: "Saved prompt notice".into(),
                 value: Some(notice.clone()),
                 disabled: false,

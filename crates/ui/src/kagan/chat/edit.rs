@@ -1,15 +1,16 @@
-use gpui_kit::component::input::{InputEvent, Textarea, TextareaState};
-use gpui_kit::component::{ActiveTheme as _, Sizable as _, WindowExt as _, h_flex, v_flex};
-use gpui_kit::prelude::FluentBuilder as _;
-use gpui_kit::{
+use gpui::prelude::FluentBuilder as _;
+use gpui::{
     AnyElement, App, AppContext as _, Context, Entity, Focusable as _, InteractiveElement as _,
     IntoElement, ParentElement as _, SharedString, Styled as _, Subscription, WeakEntity, Window,
     div, px,
 };
 use kg_core::Workspace;
-use kg_domain::{Attachment, EventKind, Link, Op, OpResult, Role, ThreadOp};
+use kg_domain::{EventKind, Link, Op, OpResult, Role, ThreadOp};
+use kg_kit::component::input::{InputEvent, Textarea, TextareaState};
+use kg_kit::component::{ActiveTheme as _, Sizable as _, WindowExt as _, h_flex, v_flex};
 
 use super::ChatView;
+use super::attach::Staged;
 use crate::design::note::ComposerNote;
 use crate::design::{Button, SpaceStep, space};
 use crate::kagan::controls::confirm_footer;
@@ -19,10 +20,7 @@ use crate::ui_registry::Facts;
 
 pub(super) enum EditTarget {
     Queued(u64),
-    Sent {
-        seq: u64,
-        attachments: Vec<Attachment>,
-    },
+    Sent { seq: u64, staged: Vec<Staged> },
 }
 
 pub(super) struct Editing {
@@ -94,7 +92,7 @@ fn card(text: &Entity<TextareaState>, card: Card, cx: &mut App) -> AnyElement {
             div()
                 .id(card.text_id)
                 .ui_observe_as(Facts {
-                    role: gpui_kit::Role::TextInput,
+                    role: gpui::Role::TextInput,
                     name: "Edit message".into(),
                     value: Some(value),
                     disabled: false,
@@ -184,14 +182,14 @@ impl ChatView {
         window: &mut Window,
         cx: &mut App,
     ) -> AnyElement {
-        let Some((text, attachments, kagan)) = weak
+        let Some((text, staged, kagan)) = weak
             .read_with(cx, |this, _| {
                 this.editing.as_ref().and_then(|editing| {
                     (editing.sent_seq() == Some(seq)).then(|| {
                         (
                             editing.text.clone(),
                             match &editing.target {
-                                EditTarget::Sent { attachments, .. } => attachments.clone(),
+                                EditTarget::Sent { staged, .. } => staged.clone(),
                                 EditTarget::Queued(_) => Vec::new(),
                             },
                             this.kagan.clone(),
@@ -208,7 +206,7 @@ impl ChatView {
             .read_with(cx, |this, _| this.editing_loading())
             .unwrap_or(false);
         let words = text.read(cx).value().to_string();
-        let files = super::message::file_chips(seq, &words, &attachments, &kagan, window, cx);
+        let files = super::message::file_chips(seq, &words, &staged, &kagan, window, cx);
         let cancel_weak = weak.clone();
         let cancel = if loading {
             Button::quiet("chat-edit-cancel", "Cancel")
@@ -252,7 +250,7 @@ impl ChatView {
                 },
                 cx,
             ))
-            .on_key_down(move |event: &gpui_kit::KeyDownEvent, window, cx| {
+            .on_key_down(move |event: &gpui::KeyDownEvent, window, cx| {
                 if event.keystroke.key.as_str() == "escape" {
                     _ = escape_weak.update(cx, |this, cx| {
                         this.stop_and_focus(seq, window, cx);
@@ -286,10 +284,7 @@ impl ChatView {
         let focus = text.read(cx).focus_handle(cx);
         window.focus(&focus, cx);
         let watch = cx.subscribe_in(&text, window, |this, _, event, window, cx| {
-            if matches!(event, InputEvent::Change) {
-                this.notice = None;
-                cx.notify();
-            }
+            this.edited(event, cx);
             if let InputEvent::PressEnter {
                 shift: false,
                 secondary: false,
@@ -314,26 +309,23 @@ impl ChatView {
     ) {
         let found = self.transcript.rows.iter().find_map(|row| match &row.kind {
             super::part::RowKind::Message {
-                role,
-                text,
-                attachments,
-                ..
+                role, text, staged, ..
             } if row.id == seq && *role == kg_domain::Role::User => {
-                Some((text.clone(), attachments.clone()))
+                Some((text.clone(), staged.clone()))
             }
             _ => None,
         });
-        let Some((text_value, attachments)) = found else {
+        let Some((text_value, staged)) = found else {
             return;
         };
-        self.start_sent(seq, text_value, attachments, window, cx);
+        self.start_sent(seq, text_value, staged, window, cx);
     }
 
     fn start_sent(
         &mut self,
         seq: u64,
         text_value: String,
-        attachments: Vec<Attachment>,
+        staged: Vec<Staged>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -348,12 +340,11 @@ impl ChatView {
         let focus = text.read(cx).focus_handle(cx);
         window.focus(&focus, cx);
         let watch = cx.subscribe_in(&text, window, |this, _, event, window, cx| {
-            if matches!(event, InputEvent::Change) {
-                this.notice = None;
-                if let Some(open) = this.editing_sent_seq() {
-                    this.remeasure_row(open, cx);
-                }
-                cx.notify();
+            this.edited(event, cx);
+            if matches!(event, InputEvent::Change)
+                && let Some(open) = this.editing_sent_seq()
+            {
+                this.remeasure_row(open, cx);
             }
             if let InputEvent::PressEnter {
                 shift: false,
@@ -364,7 +355,7 @@ impl ChatView {
             }
         });
         self.editing = Some(Editing {
-            target: EditTarget::Sent { seq, attachments },
+            target: EditTarget::Sent { seq, staged },
             text,
             _watch: watch,
         });
@@ -458,7 +449,7 @@ impl ChatView {
         let (text, holds_files) = match self.editing.as_ref() {
             Some(editing) => {
                 let text = editing.text.read(cx).value().trim().to_owned();
-                let holds_files = matches!(&editing.target, EditTarget::Sent { attachments, .. } if !attachments.is_empty());
+                let holds_files = matches!(&editing.target, EditTarget::Sent { staged, .. } if !staged.is_empty());
                 (text, holds_files)
             }
             None => return,
@@ -543,7 +534,8 @@ impl ChatView {
             return;
         };
         let text = editing.text.read(cx).value().trim().to_owned();
-        let holds_files = matches!(&editing.target, EditTarget::Sent { attachments, .. } if !attachments.is_empty());
+        let holds_files =
+            matches!(&editing.target, EditTarget::Sent { staged, .. } if !staged.is_empty());
         if text.is_empty() && !holds_files {
             self.notice = Some(ComposerNote::hint("A message needs text or a file."));
             cx.notify();
@@ -683,12 +675,20 @@ impl ChatView {
         tail && !self.thread_busy(cx) && self.queue_empty(cx)
     }
 
-    fn focused_message(&self, candidates: &[u64], window: &Window) -> Option<u64> {
-        candidates.iter().copied().find(|seq| {
+    fn edited(&mut self, event: &InputEvent, cx: &mut Context<Self>) {
+        if matches!(event, InputEvent::Change) {
+            self.notice = None;
+            cx.notify();
+        }
+    }
+
+    fn pick_target(&self, candidates: Vec<u64>, window: &Window) -> Option<u64> {
+        let focused = candidates.iter().copied().find(|seq| {
             self.message_focus
                 .get(seq)
                 .is_some_and(|focus| focus.is_focused(window))
-        })
+        });
+        focused.or(candidates.into_iter().max())
     }
 
     pub(super) fn edit_message(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -702,10 +702,7 @@ impl ChatView {
             })
             .map(|message| message.key)
             .collect();
-        let Some(target) = self
-            .focused_message(&candidates, window)
-            .or(candidates.into_iter().max())
-        else {
+        let Some(target) = self.pick_target(candidates, window) else {
             self.notice = Some(ComposerNote::hint(
                 "This agent cannot fork this conversation.",
             ));
@@ -725,10 +722,7 @@ impl ChatView {
             })
             .map(|message| message.key)
             .collect();
-        let Some(target) = self
-            .focused_message(&candidates, window)
-            .or(candidates.into_iter().max())
-        else {
+        let Some(target) = self.pick_target(candidates, window) else {
             self.notice = Some(ComposerNote::hint("Nothing to continue yet."));
             cx.notify();
             return;
@@ -743,7 +737,7 @@ struct ConfirmPrompt {
     waiting: usize,
 }
 
-impl gpui_kit::Render for ConfirmPrompt {
+impl gpui::Render for ConfirmPrompt {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let waiting = (self.waiting > 0).then(|| {
             if self.waiting == 1 {

@@ -1,14 +1,14 @@
 use std::path::Path;
 use std::time::Duration;
 
-use gpui_kit::component::tooltip::Tooltip;
-use gpui_kit::component::{ActiveTheme as _, h_flex, v_flex};
-use gpui_kit::{
+use gpui::{
     AnyElement, AnyWindowHandle, App, AppContext as _, Bounds, ClipboardItem, Context, FocusHandle,
     Global, InteractiveElement as _, IntoElement, KeyBinding, ParentElement as _, Render, Role,
     SharedString, StatefulInteractiveElement as _, Styled as _, Subscription, Task,
     TitlebarOptions, Window, WindowBounds, WindowOptions, actions, div, point, px, size,
 };
+use kg_kit::component::tooltip::Tooltip;
+use kg_kit::component::{ActiveTheme as _, h_flex, v_flex};
 
 use crate::kagan::menus::Close;
 use crate::theme::{SpaceStep, TypeScale as _, fixed, space};
@@ -38,13 +38,13 @@ pub(crate) fn bindings() -> Vec<KeyBinding> {
 
 enum Shown {
     Opening {
-        waiters: Vec<async_channel::Sender<gpui_kit::Result<()>>>,
+        waiters: Vec<async_channel::Sender<gpui::Result<()>>>,
     },
     Open(AnyWindowHandle),
 }
 impl Global for Shown {}
 
-pub(crate) fn show(cx: &mut App) -> Task<gpui_kit::Result<()>> {
+pub(crate) fn show(cx: &mut App) -> Task<gpui::Result<()>> {
     match cx.try_global::<Shown>() {
         Some(Shown::Open(handle)) => {
             let handle = *handle;
@@ -78,11 +78,11 @@ pub(crate) fn show(cx: &mut App) -> Task<gpui_kit::Result<()>> {
         };
         waiters.push(starter);
     }
-    let opening = gpui_kit::open_window(options(cx), cx, |window, cx| {
+    let opening = crate::open_root_window(options(cx), cx, |window, cx| {
         cx.new(|cx| AboutWindow::new(window, cx))
     });
     cx.spawn(async move |cx| {
-        let settled: gpui_kit::Result<()> = match opening.await {
+        let settled: gpui::Result<()> = match opening.await {
             Ok((handle, _)) => {
                 let waiters = cx.update(|cx| {
                     let waiters = if cx.has_global::<Shown>() {
@@ -114,10 +114,10 @@ pub(crate) fn show(cx: &mut App) -> Task<gpui_kit::Result<()>> {
                     }
                 });
                 for sender in waiters {
-                    let _ = sender.try_send(Err(gpui_shell::anyhow::anyhow!("{message}")));
+                    let _ = sender.try_send(Err(std::io::Error::other(message.clone()).into()));
                 }
-                eprintln!("kg: the About window could not open: {message}");
-                Err(gpui_shell::anyhow::anyhow!("{message}"))
+                kg_core::log::error(format_args!("the About window could not open: {message}"));
+                Err(std::io::Error::other(message.clone()).into())
             }
         };
         let _ = settled;
@@ -183,7 +183,7 @@ struct AboutWindow {
     copied: Option<Task<()>>,
     // The widths and heights the card has been sized to, so each frame measures what it asked for.
     width: Option<f32>,
-    fitted: Option<gpui_kit::Pixels>,
+    fitted: Option<gpui::Pixels>,
     was_active: bool,
     _activation: Subscription,
     _appearance: Subscription,

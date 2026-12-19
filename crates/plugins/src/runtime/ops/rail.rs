@@ -1,4 +1,4 @@
-use gpui_kit::{AsyncApp, Entity};
+use gpui::{AsyncApp, Entity};
 use kg_core::Workspace;
 use kg_domain::{Op, OpError, OpResult, PluginId, PreferenceOp, RailAction, prefs};
 use serde_json::Value;

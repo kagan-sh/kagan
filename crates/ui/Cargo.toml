@@ -10,29 +10,20 @@ kg-core.workspace = true
 kg-domain.workspace = true
 kg-plugins.workspace = true
 # GPUI Fast draws menus and dialogs over the native page on every desktop.
-gpui-kit = { workspace = true, features = ["offscreen"] }
-gpui-shell.workspace = true
-gpui-webview.workspace = true
-wry.workspace = true
+gpui-fast = { workspace = true, features = ["offscreen"] }
+kg-kit = { workspace = true, features = ["offscreen"] }
+kg-webview.workspace = true
+kg-watch.workspace = true
 async-channel.workspace = true
-base64 = "=0.23.1"
 serde_json.workspace = true
 serde.workspace = true
-thiserror.workspace = true
 url.workspace = true
-percent-encoding = "=2.3.2"
 dunce.workspace = true
-tree-sitter = "=0.27.2"
 jiff = "=1.1.1"
-similar = "=3.2.1"
 markdown = "=1.0.0"
 
 [target.'cfg(target_os = "linux")'.dependencies]
 image = { version = "=0.25.10", default-features = false, features = ["png"] }
-webkit2gtk = { version = "=2.0.2", features = ["v2_38"] }
-# The Browser tab backs its view with a persistent WebContext, which touches GTK before
-# gpui-webview's own setup runs, so the guard below initializes it first (same crate gpui-webview uses).
-gtk = "=0.18.2"
 
 [target.'cfg(any(target_os = "macos", target_os = "windows"))'.dependencies]
 raw-window-handle.workspace = true
@@ -46,22 +37,23 @@ objc2-app-kit = { workspace = true, features = ["NSApplication", "NSDockTile", "
 [target.'cfg(target_os = "windows")'.dependencies]
 tempfile.workspace = true
 image = { version = "=0.25.10", default-features = false, features = ["png"] }
-windows = { version = "=0.101.0", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_Storage_Xps", "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_UI_WindowsAndMessaging"] }
-gpui-webview = { workspace = true, features = ["windows-composition"] }
+windows = { workspace = true, features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_Storage_Xps", "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_UI_WindowsAndMessaging"] }
 
 [dev-dependencies]
 kg-core = { workspace = true, features = ["test"] }
 kg-plugins = { workspace = true, features = ["test"] }
 kg-store.workspace = true
 tempfile.workspace = true
-gpui-kit = { workspace = true, features = ["test-support"] }
-# The same parser gpui-kit gives the TextView, for the fence's own tests.
+rquickjs = { version = "=0.15.0", default-features = false, features = ["loader", "std"] }
+gpui-fast = { workspace = true, features = ["test-support"] }
+kg-kit = { workspace = true, features = ["test-support"] }
+# The same parser kg-kit gives the TextView, for the fence's own tests.
 markdown = "1"
 
 # The macOS face, to prove an icon a font lacks is drawn by a fallback. The platform cannot be
 # built off the main thread a test runs on, but its text system can.
 [target.'cfg(target_os = "macos")'.dev-dependencies]
-gpui-fast-apple = "=0.1.22"
+gpui-fast-apple = { version = "=0.1.22", features = ["font-kit"] }
 
 [lints]
 workspace = true

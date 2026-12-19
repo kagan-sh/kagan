@@ -1,11 +1,11 @@
 //! The one search model behind every searchable list: the query, the items it leaves, and the
 //! cursor into them.
 
-use gpui_kit::component::input::{InputEvent, InputState};
-use gpui_kit::{
+use gpui::{
     App, AppContext as _, Context, Entity, Focusable as _, Pixels, ScrollHandle, Subscription,
     Window, px,
 };
+use kg_kit::component::input::{InputEvent, InputState};
 
 /// A list, a query, and the matches the query leaves, with a cursor into the matches.
 ///

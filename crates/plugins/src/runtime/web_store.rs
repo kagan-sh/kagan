@@ -3,7 +3,7 @@
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
-use gpui_kit::AsyncApp;
+use gpui::AsyncApp;
 use kg_domain::{OpError, PluginId};
 
 #[must_use]
@@ -168,17 +168,15 @@ async fn remove_one_store(id: [u8; 16], cx: &mut AsyncApp) -> StoreAttempt {
 
 #[cfg(target_os = "macos")]
 async fn remove_one_native(id: [u8; 16], cx: &mut AsyncApp) -> StoreAttempt {
-    use wry::WebViewExtDarwin as _;
-
     let (send, receive) = futures::channel::oneshot::channel();
     cx.update(|_| {
-        wry::WebView::remove_data_store(&id, move |result| {
+        kg_webview::remove_data_store(&id, move |result| {
             // The task waiting for the result may have been dropped.
             let _ = send.send(result);
         });
     });
     match receive.await {
-        Ok(Err(wry::Error::DataStoreInUse)) => StoreAttempt::InUse,
+        Ok(Err(kg_webview::Error::DataStoreInUse)) => StoreAttempt::InUse,
         Ok(Err(error)) => StoreAttempt::Failed(format!(
             "the plugin is removed, but its page store was not deleted: {error}"
         )),

@@ -8,6 +8,13 @@ use rusqlite::{Connection, OptionalExtension as _, Transaction, params};
 use crate::Result;
 use crate::column::{Json, Text};
 
+fn options(kind: Option<Json<EventKind>>) -> Option<Vec<ThreadOption>> {
+    match kind.map(|Json(kind)| kind) {
+        Some(EventKind::Options { options }) => Some(options),
+        _ => None,
+    }
+}
+
 /// The part of a log a read asks for: after a seq, before one, or between both.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct SeqRange {
@@ -54,14 +61,11 @@ impl super::Store {
     pub fn last_started(&self, id: &ThreadId) -> Result<Option<Timestamp>> {
         Ok(self
             .conn
-            .query_row(
-                &format!(
-                    "SELECT at FROM events WHERE thread_id = ?1 AND seq = {}",
-                    super::latest_start("?1")
-                ),
-                [Text(id)],
-                |row| row.get(0).map(Timestamp),
-            )
+            .prepare_cached(&format!(
+                "SELECT at FROM events WHERE thread_id = ?1 AND seq = {}",
+                super::latest_start("?1")
+            ))?
+            .query_row([Text(id)], |row| row.get("at").map(Timestamp))
             .optional()?)
     }
 
@@ -69,22 +73,16 @@ impl super::Store {
     pub fn last_options(&self, id: &ThreadId) -> Result<Option<Vec<ThreadOption>>> {
         let kind: Option<Json<EventKind>> = self
             .conn
-            .query_row(
-                &format!(
-                    "SELECT kind FROM events INDEXED BY events_options
-                     WHERE thread_id = ?1 AND json_extract(kind, '$.type') = 'options'
-                       AND {}
-                     ORDER BY seq DESC LIMIT 1",
-                    super::not_rewound("events")
-                ),
-                [Text(id)],
-                |row| row.get("kind"),
-            )
+            .prepare_cached(&format!(
+                "SELECT kind FROM events INDEXED BY events_options
+                 WHERE thread_id = ?1 AND json_extract(kind, '$.type') = 'options'
+                   AND {}
+                 ORDER BY seq DESC LIMIT 1",
+                super::not_rewound("events")
+            ))?
+            .query_row([Text(id)], |row| row.get("kind"))
             .optional()?;
-        match kind.map(|Json(kind)| kind) {
-            Some(EventKind::Options { options }) => Ok(Some(options)),
-            _ => Ok(None),
-        }
+        Ok(options(kind))
     }
 
     /// The newest `options` event among the threads this provider runs: what the person last chose
@@ -92,23 +90,17 @@ impl super::Store {
     pub fn latest_options(&self, provider: &str) -> Result<Option<Vec<ThreadOption>>> {
         let kind: Option<Json<EventKind>> = self
             .conn
-            .query_row(
-                &format!(
-                    "SELECT kind FROM events INDEXED BY events_options
-                     WHERE json_extract(kind, '$.type') = 'options'
-                       AND thread_id IN (SELECT id FROM threads WHERE provider = ?1)
-                       AND {}
-                     ORDER BY at DESC, seq DESC LIMIT 1",
-                    super::not_rewound("events")
-                ),
-                [provider],
-                |row| row.get("kind"),
-            )
+            .prepare_cached(&format!(
+                "SELECT kind FROM events INDEXED BY events_options
+                 WHERE json_extract(kind, '$.type') = 'options'
+                   AND thread_id IN (SELECT id FROM threads WHERE provider = ?1)
+                   AND {}
+                 ORDER BY at DESC, seq DESC LIMIT 1",
+                super::not_rewound("events")
+            ))?
+            .query_row([provider], |row| row.get("kind"))
             .optional()?;
-        match kind.map(|Json(kind)| kind) {
-            Some(EventKind::Options { options }) => Ok(Some(options)),
-            _ => Ok(None),
-        }
+        Ok(options(kind))
     }
 
     /// The bytes the event log holds for the threads it names.
@@ -121,12 +113,12 @@ impl super::Store {
             }
             let placeholders = chunk.iter().map(|_| "?").collect::<Vec<_>>().join(",");
             let sql = format!(
-                "SELECT COALESCE(SUM(LENGTH(CAST(kind AS BLOB))), 0) FROM events WHERE thread_id IN ({placeholders})"
+                "SELECT COALESCE(SUM(LENGTH(CAST(kind AS BLOB))), 0) AS bytes FROM events WHERE thread_id IN ({placeholders})"
             );
             let mut statement = self.conn.prepare(&sql)?;
             total += statement.query_row(
                 rusqlite::params_from_iter(chunk.iter().map(|id| id.0.as_str())),
-                |row| row.get::<_, u64>(0),
+                |row| row.get::<_, u64>("bytes"),
             )?;
         }
         Ok(total)
@@ -163,7 +155,7 @@ impl super::Store {
         // event for every event.
         let events = self
             .conn
-            .prepare(&format!(
+            .prepare_cached(&format!(
                 "WITH rewinds AS MATERIALIZED (
                      SELECT json_extract(kind, '$.data.beforeSeq') AS since, seq AS until
                      FROM events
@@ -245,7 +237,7 @@ impl super::Store {
         // Every thread's latest start is gathered once. Asked per ending row, as a correlated
         // `MAX`, it walks that thread's log for every ending and no index answers it; the
         // `MATERIALIZED` CTE is what makes the planner reach `events_started`.
-        let mut statement = self.conn.prepare(&format!(
+        let mut statement = self.conn.prepare_cached(&format!(
             "WITH starts AS MATERIALIZED ( \
                  SELECT thread_id, MAX(seq) AS seq FROM events INDEXED BY events_started \
                  WHERE json_extract(kind, '$.type') = 'started' AND {} \
@@ -265,8 +257,8 @@ impl super::Store {
         ))?;
         let rows = statement.query_map([], |row| {
             Ok((
-                row.get::<_, Text<_>>(0)?.0,
-                row.get::<_, Json<EventKind>>(1)?.0,
+                row.get::<_, Text<_>>("thread_id")?.0,
+                row.get::<_, Json<EventKind>>("kind")?.0,
             ))
         })?;
         let mut grouped: Vec<(ThreadId, Vec<EventKind>)> = Vec::new();
@@ -318,7 +310,7 @@ pub(super) fn append_deleted(
         let project_id: ProjectId = tx.query_row(
             "SELECT project_id FROM threads WHERE id = ?1",
             [Text(id)],
-            |row| Ok(row.get::<_, Text<_>>(0)?.0),
+            |row| Ok(row.get::<_, Text<_>>("project_id")?.0),
         )?;
         events.extend(
             append_events(tx, id, at, [EventKind::Deleted])?
@@ -336,12 +328,12 @@ pub(super) fn append_events(
     kinds: impl IntoIterator<Item = EventKind>,
 ) -> Result<Vec<Event>> {
     let last: u64 = conn.query_row(
-        "SELECT COALESCE(MAX(seq), 0) FROM events WHERE thread_id = ?1",
+        "SELECT COALESCE(MAX(seq), 0) AS seq FROM events WHERE thread_id = ?1",
         [Text(thread_id)],
-        |row| row.get(0),
+        |row| row.get("seq"),
     )?;
-    let mut insert =
-        conn.prepare("INSERT INTO events (thread_id, seq, at, kind) VALUES (?1, ?2, ?3, ?4)")?;
+    let mut insert = conn
+        .prepare_cached("INSERT INTO events (thread_id, seq, at, kind) VALUES (?1, ?2, ?3, ?4)")?;
     let events = (last + 1..)
         .zip(kinds)
         .map(|(seq, kind)| {

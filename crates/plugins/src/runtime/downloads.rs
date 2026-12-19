@@ -1,33 +1,91 @@
 use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
 
-use gpui_shell::{Capabilities, HostError, HostModule};
+use kg_core::http::{self, HttpError, RedirectLimit, Redirects, Request as HttpRequest, Resolver};
+use kg_domain::PluginId;
 use serde::Deserialize;
 use serde_json::json;
+use url::Url;
 
-use crate::area::{from_host, to_host, with_app};
+use super::net;
+use crate::area::{from_host, to_host};
+use crate::files::{self, Root};
+use crate::manifest::Download;
 use crate::manifest::Grant;
+use crate::manifest::fetch::{LocalHost, local_host};
+use crate::module::{HostError, HostModule, HostValue};
+use crate::runtime::atomic::{AtomicStage, write_atomic};
+
+pub(crate) const HARD_MAX_DOWNLOAD_BYTES: u64 = 512 * 1024 * 1024;
+pub(crate) const MAX_CONCURRENT_NETWORK: usize = 4;
+const MAX_REDIRECTS: usize = 10;
+
+pub(crate) struct Network {
+    cancel: AtomicBool,
+    tokens: async_channel::Sender<()>,
+    wait: async_channel::Receiver<()>,
+}
+
+pub(crate) struct Slot {
+    network: Arc<Network>,
+}
+
+impl Network {
+    fn new() -> Arc<Self> {
+        let (tokens, wait) = async_channel::bounded(MAX_CONCURRENT_NETWORK);
+        for _ in 0..MAX_CONCURRENT_NETWORK {
+            let _ = tokens.try_send(());
+        }
+        Arc::new(Self {
+            cancel: AtomicBool::new(false),
+            tokens,
+            wait,
+        })
+    }
+
+    pub(crate) fn cancel(&self) -> &AtomicBool {
+        &self.cancel
+    }
+
+    pub(crate) fn close(&self) {
+        self.cancel.store(true, Ordering::SeqCst);
+    }
+
+    pub(crate) async fn acquire(self: &Arc<Self>) -> Slot {
+        let _ = self.wait.recv().await;
+        Slot {
+            network: self.clone(),
+        }
+    }
+}
+
+impl Drop for Slot {
+    fn drop(&mut self) {
+        let _ = self.network.tokens.try_send(());
+    }
+}
 
 pub(crate) struct Downloads {
-    cancel: Arc<AtomicBool>,
+    network: Arc<Network>,
 }
 
 impl Default for Downloads {
     fn default() -> Self {
         Self {
-            cancel: Arc::new(AtomicBool::new(false)),
+            network: Network::new(),
         }
     }
 }
 
 impl Downloads {
-    pub(crate) fn shared(&self) -> Arc<AtomicBool> {
-        self.cancel.clone()
+    pub(crate) fn shared(&self) -> Arc<Network> {
+        self.network.clone()
     }
 
     pub(crate) fn close(&self) {
-        self.cancel.store(true, Ordering::SeqCst);
+        self.network.close();
     }
 }
 
@@ -81,78 +139,237 @@ fn error(error: impl std::fmt::Display) -> HostError {
     HostError::new(error.to_string())
 }
 
+pub(crate) fn http_error(
+    error: HttpError,
+    action: &str,
+    too_big: impl FnOnce(u64) -> String,
+) -> HostError {
+    let kind = match &error {
+        HttpError::Cancelled => Some("cancelled"),
+        HttpError::Redirect(_) => Some("redirect-refused"),
+        HttpError::Status(_) => Some("status"),
+        HttpError::Timeout => Some("timeout"),
+        HttpError::TooBig(_) => Some("too-big"),
+        HttpError::InvalidHeader | HttpError::InvalidMethod | HttpError::UnsupportedUrl => {
+            Some("invalid")
+        }
+        HttpError::Curl(_) => Some("curl"),
+        HttpError::MissingCurl => Some("curl-missing"),
+        HttpError::Io(_) | HttpError::NotListening(_) => Some("io"),
+        HttpError::Malformed(_) | HttpError::Body(_) => Some("malformed"),
+        HttpError::Sink(_) => Some("sink"),
+        HttpError::Resolve(_) => None,
+    };
+    let message = match error {
+        HttpError::Cancelled => format!("{action} cancelled"),
+        HttpError::TooBig(limit) => too_big(limit),
+        other => other.to_string(),
+    };
+    match kind {
+        Some(kind) => HostError::new(message).with_kind(kind),
+        None => HostError::new(message),
+    }
+}
+
 pub(crate) const DECLARATIONS: &str = "export function download(url: string, dest: string, options: { sha256: string; maxBytes?: number }): Promise<{ bytes: number; sha256: string; url: string }>;";
 
-pub(crate) fn module(cancel: &Arc<AtomicBool>, grant: &Grant, data: &Path) -> HostModule {
-    let grants = grant
-        .powers
-        .downloads
-        .iter()
-        .map(|download| {
-            gpui_shell::download::DownloadGrant::new(download.host.clone(), download.max_bytes)
-        })
-        .collect::<Vec<_>>();
-    let grants = std::sync::Arc::new(grants);
-    let root = data.to_owned();
-    let cancel = cancel.clone();
+pub(crate) fn module(
+    network: &Arc<Network>,
+    grant: &Grant,
+    data: &Path,
+    id: &PluginId,
+    secrets: &crate::secret::Store,
+) -> HostModule {
+    let grants = grant.powers.downloads.clone();
+    let root = match files::hold(data) {
+        Ok(root) => root,
+        Err(error) => {
+            secrets.note(id, crate::log::Level::Error, &error.to_string());
+            return HostModule::new("kagan/downloads").declarations(DECLARATIONS);
+        }
+    };
+    let root = Arc::new(root);
+    let network = network.clone();
     HostModule::new("kagan/downloads")
         .declarations(DECLARATIONS)
         .async_function("download", move |arguments| {
             let grants = grants.clone();
-            let data = root.clone();
-            let cancel = cancel.clone();
+            let root = root.clone();
+            let network = network.clone();
             let url = arguments.string(0)?.to_owned();
-            let dest = dest(arguments.string(1)?)?;
+            let relative = dest(arguments.string(1)?)?;
             let options: DownloadOptions = arguments.get(2).map_or_else(
                 || Ok(DownloadOptions::default()),
                 |value| serde_json::from_value(from_host(value)).map_err(error),
             )?;
-            let request = gpui_shell::download::DownloadRequest {
-                url,
-                dest,
-                sha256: digest(&options.sha256)?,
-                max_bytes: options.max_bytes,
-            };
-            let executor = with_app(|cx| cx.background_executor().clone())?;
-            let (done, reply) = async_channel::bounded(1);
-            executor
-                .spawn(async move {
-                    let capabilities = Capabilities::new().write_roots([data]);
-                    let outcome = gpui_shell::download::stream_to_file(
-                        &capabilities,
-                        &grants,
-                        request,
-                        &cancel,
-                    )
-                    .map_err(|error| HostError::new(error.to_string()))
-                    .map(|outcome| {
-                        to_host(json!({
-                            "bytes": outcome.bytes,
-                            "sha256": outcome.sha256,
-                            "url": outcome.final_url,
-                        }))
-                    });
-                    let _ = done.send(outcome).await;
-                })
-                .detach();
+            let expected = digest(&options.sha256)?;
+            let parsed = Url::parse(&url)
+                .map_err(|error| HostError::new(format!("invalid download URL: {error}")))?;
+            let limit = request_limit(&parsed, &grants, options.max_bytes)?;
             Ok(async move {
-                reply
-                    .recv()
-                    .await
-                    .map_err(|_| HostError::new("the plugin was unloaded"))?
+                let _slot = network.acquire().await;
+                execute(
+                    root.as_ref(),
+                    &grants,
+                    &parsed,
+                    &relative,
+                    expected,
+                    limit,
+                    network.cancel(),
+                )
             })
         })
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
+fn request_limit(url: &Url, grants: &[Download], max_bytes: Option<u64>) -> Result<u64, HostError> {
+    let grant = authorize(url, grants)?;
+    if max_bytes == Some(0) {
+        return Err(HostError::new("download maxBytes must be at least 1 byte"));
+    }
+    if max_bytes.is_some_and(|asked| asked > HARD_MAX_DOWNLOAD_BYTES) {
+        return Err(HostError::new(format!(
+            "download request exceeds the {HARD_MAX_DOWNLOAD_BYTES} byte hard cap"
+        )));
+    }
+    let limit = max_bytes.map_or(grant, |asked| asked.min(grant));
+    if limit == 0 {
+        return Err(HostError::new(
+            "download byte limit must be at least 1 byte",
+        ));
+    }
+    Ok(limit)
+}
 
-    #[test]
-    fn dest_stays_inside_the_data_folder() {
-        for bad in ["..", "../x", "/abs", "a\\b", "a\0b", ""] {
-            assert!(dest(bad).is_err(), "{bad:?}");
+fn authorize(url: &Url, grants: &[Download]) -> Result<u64, HostError> {
+    if !url.username().is_empty() || url.password().is_some() {
+        return Err(HostError::new("download URL must not carry userinfo"));
+    }
+    let host = url
+        .host_str()
+        .ok_or_else(|| HostError::new(format!("download URL {url} has no host")))?;
+    let Some(grant) = grants
+        .iter()
+        .find(|grant| grant.host.eq_ignore_ascii_case(host))
+    else {
+        return Err(HostError::new(format!(
+            "download host {host} is not granted"
+        )));
+    };
+    if grant.max_bytes > HARD_MAX_DOWNLOAD_BYTES {
+        return Err(HostError::new(format!(
+            "download grant for {host} exceeds the {HARD_MAX_DOWNLOAD_BYTES} byte hard cap"
+        )));
+    }
+    if url.scheme() != "https" {
+        return Err(HostError::new(format!("download URL {url} must be HTTPS")));
+    }
+    if url.port_or_known_default() != Some(443) {
+        return Err(HostError::new(format!(
+            "download URL {url} must be port 443"
+        )));
+    }
+    match local_host(host) {
+        Some(LocalHost::IpLiteral) => {
+            return Err(HostError::new(format!(
+                "download URL {url} names an IP literal"
+            )));
         }
-        assert_eq!(dest("a/b.bin").unwrap(), PathBuf::from("a/b.bin"));
+        Some(LocalHost::ThisComputer) => {
+            return Err(HostError::new(format!(
+                "download URL {url} names this computer"
+            )));
+        }
+        None => {}
+    }
+    Ok(grant.max_bytes)
+}
+
+fn request<'a>(
+    grants: &[Download],
+    limit: u64,
+    cancel: &'a AtomicBool,
+    resolve: &'a Resolver<'a>,
+) -> HttpRequest<'a> {
+    let allowed = grants.to_vec();
+    HttpRequest {
+        headers: &[],
+        method: "GET",
+        body: &[],
+        timeout: Duration::from_secs(600),
+        connect_timeout: Duration::from_secs(30),
+        stall_timeout: Some(Duration::from_secs(60)),
+        limit,
+        redirects: Redirects::Follow {
+            max: MAX_REDIRECTS,
+            allowed: Box::new(move |url, _| authorize(url, &allowed).is_ok()),
+        },
+        cancel: Some(cancel),
+        proxy: http::Proxy::Refuse,
+        resolve: Some(resolve),
     }
 }
+
+fn execute(
+    root: &Root,
+    grants: &[Download],
+    url: &Url,
+    relative: &Path,
+    expected: [u8; 32],
+    limit: u64,
+    cancel: &AtomicBool,
+) -> Result<HostValue, HostError> {
+    let parent = relative
+        .parent()
+        .unwrap_or_else(|| Path::new(""))
+        .to_path_buf();
+    if !parent.as_os_str().is_empty() {
+        root.dir
+            .create_dir_all(&parent)
+            .map_err(|cause| error(format!("cannot create the download folder: {cause}")))?;
+    }
+    relative
+        .file_name()
+        .ok_or_else(|| HostError::new("download destination needs a file name"))?;
+    let cap_grants = grants.to_vec();
+    let cap = move |url: &Url| {
+        let limit = authorize(url, &cap_grants).map_err(|error| error.to_string())?;
+        Ok(limit)
+    };
+    let outcome = write_atomic(
+        &root.dir,
+        relative,
+        |file| {
+            let mut sink = |chunk: &[u8]| -> Result<(), String> {
+                use std::io::Write as _;
+                file.write_all(chunk).map_err(|cause| cause.to_string())
+            };
+            let resolve = |url: &Url| net::check(url, net::Policy::Public);
+            let request = request(grants, limit, cancel, &resolve);
+            let outcome = http::download(url, &request, Some(&cap as &RedirectLimit), &mut sink)
+                .map_err(|error| {
+                    http_error(error, "download", |limit| {
+                        format!("download body exceeded the {limit} byte limit")
+                    })
+                })?;
+            if outcome.sha256 != kg_domain::hex::encode(&expected) {
+                return Err(HostError::new("download body does not match its SHA-256"));
+            }
+            Ok(outcome)
+        },
+        |stage, error| match stage {
+            AtomicStage::Create => {
+                HostError::new(format!("cannot create the download file: {error}"))
+            }
+            AtomicStage::Rename => HostError::new(format!("cannot save the download: {error}")),
+        },
+    )?;
+    Ok(to_host(json!({
+        "bytes": outcome.bytes,
+        "sha256": outcome.sha256,
+        "url": outcome.url,
+    })))
+}
+
+#[cfg(test)]
+#[path = "downloads_test.rs"]
+mod downloads_test;

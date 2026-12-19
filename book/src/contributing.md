@@ -2,7 +2,7 @@
 
 Clone the repository and [build from source](start.md).
 
-Before a pull request, run:
+Before a pull request:
 
 ```bash
 cargo fmt --check
@@ -10,8 +10,8 @@ cargo clippy --workspace --all-targets --locked -- -D warnings
 cargo t --workspace --locked
 ```
 
-On macOS, a change to the window also runs `sh scripts/smoke.sh --keep --scene <the scene that shows your change>`, which shows no window (offscreen). Attach the snapshot path and the screenshot path.
+On macOS, a window change also runs `sh scripts/smoke.sh --keep --scene <the scene that shows your change>` (offscreen, no window shown). Attach the snapshot and screenshot paths.
 
-The [design documents](https://github.com/kagan-sh/kagan/tree/main/docs) explain the code. When you change what kagan does, update `docs/behaviour.md`.
+[Design documents](https://github.com/kagan-sh/kagan/tree/main/docs) explain the code. When you change what kagan does, update `docs/behaviour.md`.
 
-`AGENTS.md` is the rules file for a change in this repository. The file is for a person or an agent. When the rules and the code do not agree, the code and its tests are right, and the rule is the thing to fix.
+`AGENTS.md` holds this repository's rules for a person or agent. When rules and code disagree, code and tests win; fix the rule.

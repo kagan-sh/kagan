@@ -3,7 +3,7 @@ use crate::usage::http::allowed;
 
 #[test]
 fn the_endpoint_is_the_pinned_chatgpt_address() {
-    let parsed = reqwest::Url::parse(URL).unwrap();
+    let parsed = url::Url::parse(URL).unwrap();
     assert_eq!(parsed.scheme(), "https");
     assert_eq!(parsed.host_str(), Some(HOST));
     assert_eq!(parsed.path(), "/backend-api/wham/usage");

@@ -1,11 +1,10 @@
 use super::chord;
-use kg_core::Workspace;
 use std::path::Path;
 #[cfg(unix)]
 use std::time::Duration;
 
-use gpui_kit::{AnyWindowHandle, AppContext as _, TestAppContext};
-use kg_domain::{InteractionOption, Op, OpResult, Plugin, PluginId, PluginOp, ThreadOp};
+use gpui::{AnyWindowHandle, AppContext as _, TestAppContext};
+use kg_domain::{Op, OpResult, PluginId, PluginOp};
 
 #[cfg(unix)]
 use super::run_program;
@@ -13,12 +12,11 @@ use super::{
     click, click_within, focused_of, label, open, pending, press_key, run_op, run_shell,
     show_panels, shows, value_of, wait_until, wait_until_reporting,
 };
+use crate::tests::plugin::{command_plugin_source, insert_plugin, plugin};
 
 #[cfg(unix)]
-#[gpui_kit::test]
-fn a_thread_marks_busy_then_done_then_idle_once_read(cx: &mut TestAppContext) {
+fn working_agent(cx: &mut TestAppContext) -> (kg_domain::ThreadId, tempfile::TempDir) {
     use std::os::unix::fs::PermissionsExt;
-    let (_kagan, window, _data) = open(cx);
     let folder = tempfile::tempdir().unwrap();
     let program = folder.path().join("agent");
     std::fs::write(
@@ -28,6 +26,14 @@ fn a_thread_marks_busy_then_done_then_idle_once_read(cx: &mut TestAppContext) {
     .unwrap();
     std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
     let thread = run_program(cx, &program.display().to_string());
+    (thread, folder)
+}
+
+#[cfg(unix)]
+#[gpui::test]
+fn a_thread_marks_busy_then_done_then_idle_once_read(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let (thread, _agent) = working_agent(cx);
     let other = run_shell(cx);
     let mark = format!("thread-mark-{}", thread.0);
     click(cx, window, &format!("thread-{}", thread.0));
@@ -41,32 +47,7 @@ fn a_thread_marks_busy_then_done_then_idle_once_read(cx: &mut TestAppContext) {
         shows(cx, window, &format!("thread-done-{}", thread.0)),
         "a finished turn on an unopened thread drew no done mark"
     );
-    let asking = cx.update(|cx| {
-        Workspace::dispatch(
-            Op::Thread(ThreadOp::Ask {
-                id: thread.clone(),
-                title: "Keep going?".into(),
-                options: vec![
-                    InteractionOption {
-                        id: "yes".into(),
-                        label: "Yes".into(),
-                        description: None,
-                        role: None,
-                    },
-                    InteractionOption {
-                        id: "no".into(),
-                        label: "No".into(),
-                        description: None,
-                        role: None,
-                    },
-                ],
-                describe: Vec::new(),
-                other: false,
-                fields: None,
-            }),
-            cx,
-        )
-    });
+    let asking = crate::tests::kagan::ask_yes_no(cx, &thread, "Keep going?");
     wait_for_mark(cx, window, &mark, "needs you");
     click(cx, window, &format!("thread-{}", thread.0));
     show_panels(cx, window);
@@ -88,38 +69,13 @@ fn a_thread_marks_busy_then_done_then_idle_once_read(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn one_and_two_pick_an_answer_in_the_ask_card(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let id = run_shell(cx);
     click(cx, window, &format!("thread-{}", id.0));
     show_panels(cx, window);
-    let asking = cx.update(|cx| {
-        Workspace::dispatch(
-            Op::Thread(ThreadOp::Ask {
-                id: id.clone(),
-                title: "Keep going?".into(),
-                options: vec![
-                    InteractionOption {
-                        id: "yes".into(),
-                        label: "Yes".into(),
-                        description: None,
-                        role: None,
-                    },
-                    InteractionOption {
-                        id: "no".into(),
-                        label: "No".into(),
-                        description: None,
-                        role: None,
-                    },
-                ],
-                describe: Vec::new(),
-                other: false,
-                fields: None,
-            }),
-            cx,
-        )
-    });
+    let asking = crate::tests::kagan::ask_yes_no(cx, &id, "Keep going?");
     wait_until(cx, |cx| !pending(cx, &id).is_empty());
     let question = pending(cx, &id).into_iter().next().expect("question");
     let card = format!("ask-card-{}", question.id.0);
@@ -137,7 +93,7 @@ fn one_and_two_pick_an_answer_in_the_ask_card(cx: &mut TestAppContext) {
     let picked = |cx: &mut TestAppContext, option: &str| {
         let row = format!("ask-option-{}-{option}", question.id.0);
         cx.update_window(window, |_, window, _| {
-            crate::ui_registry::find(window, &gpui_kit::ElementId::Name(row.into()))
+            crate::ui_registry::find(window, &gpui::ElementId::Name(row.into()))
                 .and_then(|element| element.selected)
         })
         .unwrap()
@@ -153,7 +109,7 @@ fn one_and_two_pick_an_answer_in_the_ask_card(cx: &mut TestAppContext) {
     wait_until(cx, |cx| !shows(cx, window, &card));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_pending_question_stays_needs_you_after_the_thread_is_opened(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let id = run_shell(cx);
@@ -161,32 +117,7 @@ fn a_pending_question_stays_needs_you_after_the_thread_is_opened(cx: &mut TestAp
     let row = format!("thread-{}", id.0);
     let mark = format!("thread-mark-{}", id.0);
     wait_until(cx, |cx| shows(cx, window, &row));
-    let asking = cx.update(|cx| {
-        Workspace::dispatch(
-            Op::Thread(ThreadOp::Ask {
-                id: id.clone(),
-                title: "Keep going?".into(),
-                options: vec![
-                    InteractionOption {
-                        id: "yes".into(),
-                        label: "Yes".into(),
-                        description: None,
-                        role: None,
-                    },
-                    InteractionOption {
-                        id: "no".into(),
-                        label: "No".into(),
-                        description: None,
-                        role: None,
-                    },
-                ],
-                describe: Vec::new(),
-                other: false,
-                fields: None,
-            }),
-            cx,
-        )
-    });
+    let asking = crate::tests::kagan::ask_yes_no(cx, &id, "Keep going?");
     wait_for_mark(cx, window, &mark, "needs you");
     click(cx, window, &row);
     click(cx, window, &format!("thread-{}", other.0));
@@ -207,39 +138,14 @@ fn a_pending_question_stays_needs_you_after_the_thread_is_opened(cx: &mut TestAp
     wait_for_mark(cx, window, &mark, "idle");
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_dismissed_question_stops_needing_you(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let id = run_shell(cx);
     let row = format!("thread-{}", id.0);
     let mark = format!("thread-mark-{}", id.0);
     wait_until(cx, |cx| shows(cx, window, &row));
-    let asking = cx.update(|cx| {
-        Workspace::dispatch(
-            Op::Thread(ThreadOp::Ask {
-                id: id.clone(),
-                title: "Keep going?".into(),
-                options: vec![
-                    InteractionOption {
-                        id: "yes".into(),
-                        label: "Yes".into(),
-                        description: None,
-                        role: None,
-                    },
-                    InteractionOption {
-                        id: "no".into(),
-                        label: "No".into(),
-                        description: None,
-                        role: None,
-                    },
-                ],
-                describe: Vec::new(),
-                other: false,
-                fields: None,
-            }),
-            cx,
-        )
-    });
+    let asking = crate::tests::kagan::ask_yes_no(cx, &id, "Keep going?");
     wait_for_mark(cx, window, &mark, "needs you");
     let question = pending(cx, &id).into_iter().next().expect("question");
     click(cx, window, &format!("ask-cancel-{}", question.id.0));
@@ -251,38 +157,13 @@ fn a_dismissed_question_stops_needing_you(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_synthetic_dismiss_leaves_the_question_open(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let id = run_shell(cx);
     let mark = format!("thread-mark-{}", id.0);
     wait_until(cx, |cx| shows(cx, window, &format!("thread-{}", id.0)));
-    let _asking = cx.update(|cx| {
-        Workspace::dispatch(
-            Op::Thread(ThreadOp::Ask {
-                id: id.clone(),
-                title: "Keep going?".into(),
-                options: vec![
-                    InteractionOption {
-                        id: "yes".into(),
-                        label: "Yes".into(),
-                        description: None,
-                        role: None,
-                    },
-                    InteractionOption {
-                        id: "no".into(),
-                        label: "No".into(),
-                        description: None,
-                        role: None,
-                    },
-                ],
-                describe: Vec::new(),
-                other: false,
-                fields: None,
-            }),
-            cx,
-        )
-    });
+    let _asking = crate::tests::kagan::ask_yes_no(cx, &id, "Keep going?");
     wait_for_mark(cx, window, &mark, "needs you");
     let question = pending(cx, &id).into_iter().next().expect("question");
     let cancel = format!("ask-cancel-{}", question.id.0);
@@ -299,19 +180,10 @@ fn a_synthetic_dismiss_leaves_the_question_open(cx: &mut TestAppContext) {
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 fn a_shown_thread_that_goes_idle_is_never_needs_you(cx: &mut TestAppContext) {
-    use std::os::unix::fs::PermissionsExt;
     let (_kagan, window, _data) = open(cx);
-    let folder = tempfile::tempdir().unwrap();
-    let program = folder.path().join("agent");
-    std::fs::write(
-        &program,
-        "#!/bin/sh\nprintf '\\033]2;\\342\\227\\220 work\\007'; sleep 8; printf '\\033]2;\\342\\234\\263 work\\007'; sleep 30\n",
-    )
-    .unwrap();
-    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
-    let thread = run_program(cx, &program.display().to_string());
+    let (thread, _agent) = working_agent(cx);
     let mark = format!("thread-mark-{}", thread.0);
     click(cx, window, &format!("thread-{}", thread.0));
     let mut seen = wait_for_mark(cx, window, &mark, "busy");
@@ -325,7 +197,7 @@ fn a_shown_thread_that_goes_idle_is_never_needs_you(cx: &mut TestAppContext) {
 // A rebuilt row keeps turning: the working seal draws the angle the window's clock is at, so a row
 // built again in the middle of a turn joins that turn instead of starting again at the top.
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 fn a_rebuilt_working_seal_keeps_its_phase(cx: &mut TestAppContext) {
     use std::os::unix::fs::PermissionsExt;
     let (_kagan, window, _data) = open(cx);
@@ -386,32 +258,35 @@ pub(in crate::tests) fn wait_for_mark(
     seen.into_inner()
 }
 
-/// A plugin with a key command that opens another thread and a panel, and a probe command that
-/// asks for a panel that does not exist and logs the answer it gets back.
-pub(in crate::tests) const NAVIGATOR_SOURCE: &str = r#"import { View, div } from "gpui-kit";
-import { fail, next, reply } from "kagan/jobs";
-import { log, openPanel, openThread } from "kagan/host";
-import { list } from "kagan/threads";
-export default class Plugin extends View {
-  init(_props, cx) {
-    cx.spawn(async () => {
-      for (;;) {
-        const job = await next();
-        handle(job).then(
-          (value) => reply(job.id, value),
-          (error) => fail(job.id, String(error)),
-        );
-      }
+pub(in crate::tests) fn install_navigator(data: &Path) {
+    let root = data.join("plugins").join("navigator");
+    std::fs::create_dir_all(&root).unwrap();
+    let manifest = serde_json::json!({
+        "id": "dev.kagan.navigator",
+        "name": "Navigator",
+        "version": "1.0.0",
+        "kagan": ">=0.27.0",
+        "entry": "main.js",
+        "instructions": "Opens threads and panels.",
+        "powers": { "areas": ["threads"] },
+        "commands": [
+            { "id": "show", "title": "Show", "key": "secondary-alt-y", "when": "thread" },
+            { "id": "probe", "title": "Probe", "when": "always" },
+            { "id": "panel", "title": "Panel", "when": "always" },
+            { "id": "project", "title": "Project", "key": "secondary-alt-t", "when": "project" },
+            { "id": "clash", "title": "Clash", "key": chord("NewThread"), "when": "always" },
+            { "id": "chord", "title": "Chord", "key": format!("{} x", chord("NewThread")), "when": "always" },
+            { "id": "prefixed", "title": "Prefixed", "key": "secondary-alt-z z", "when": "always" }
+        ],
+        "ui": { "panels": [
+            { "id": "notes", "title": "Notes", "web": "ui/notes.html", "placement": "left" }
+        ] }
     });
-  }
-  render() { return ""; }
-}
-export class NotesPanel extends View {
-  render() { return div().child("Notes"); }
-}
-async function handle(job) {
-  if (job.kind !== "command") throw new Error(`Unknown job ${job.kind}`);
-  if (job.command === "show") {
+    std::fs::write(root.join("kagan.json"), manifest.to_string()).unwrap();
+    let source = command_plugin_source(
+        "import { log, openPanel, openThread } from \"kagan/host\";\nimport { list } from \"kagan/threads\";\n",
+        "",
+        r#"  if (job.command === "show") {
     const other = (await list({ limit: 20 })).find((thread) => thread.id !== job.threadId);
     if (!other) throw new Error("no other thread");
     await openThread(other.id);
@@ -454,50 +329,21 @@ async function handle(job) {
     return null;
   }
   throw new Error(`Unknown command ${job.command}`);
-}
-"#;
-
-pub(in crate::tests) fn install_navigator(data: &Path) {
-    let root = data.join("plugins").join("navigator");
-    std::fs::create_dir_all(&root).unwrap();
-    let manifest = serde_json::json!({
-        "id": "dev.kagan.navigator",
-        "name": "Navigator",
-        "version": "1.0.0",
-        "kagan": ">=0.1.0",
-        "entry": "main.js",
-        "instructions": "Opens threads and panels.",
-        "powers": { "areas": ["threads"] },
-        "commands": [
-            { "id": "show", "title": "Show", "key": "secondary-alt-y", "when": "thread" },
-            { "id": "probe", "title": "Probe", "when": "always" },
-            { "id": "panel", "title": "Panel", "when": "always" },
-            { "id": "project", "title": "Project", "key": "secondary-alt-t", "when": "project" },
-            { "id": "clash", "title": "Clash", "key": chord("NewThread"), "when": "always" },
-            { "id": "chord", "title": "Chord", "key": format!("{} x", chord("NewThread")), "when": "always" },
-            { "id": "prefixed", "title": "Prefixed", "key": "secondary-alt-z z", "when": "always" }
-        ],
-        "ui": { "panels": [
-            { "id": "notes", "title": "Notes", "view": "NotesPanel", "placement": "left" }
-        ] }
-    });
-    std::fs::write(root.join("kagan.json"), manifest.to_string()).unwrap();
-    std::fs::write(root.join("main.js"), NAVIGATOR_SOURCE).unwrap();
-    let store = kg_store::Store::open(data.join("kagan.sqlite3")).unwrap();
-    store
-        .insert_plugin(&Plugin {
-            id: PluginId("dev.kagan.navigator".into()),
-            source: root.display().to_string(),
-            root: dunce::canonicalize(root).unwrap(),
-            commit: None,
-            enabled: true,
-            approved: serde_json::json!({
+"#,
+    );
+    std::fs::write(root.join("main.js"), source).unwrap();
+    std::fs::create_dir_all(root.join("ui")).unwrap();
+    std::fs::write(root.join("ui/notes.html"), "<p>Notes</p>").unwrap();
+    insert_plugin(
+        data,
+        &plugin(
+            "dev.kagan.navigator",
+            dunce::canonicalize(root).unwrap(),
+            serde_json::json!({
                 "powers": { "areas": ["threads"] }, "downloads": {}, "folders": {}
             }),
-            skills: Vec::new(),
-            error: None,
-        })
-        .unwrap();
+        ),
+    );
 }
 
 /// The plugin's log, as its own output reports it.

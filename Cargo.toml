@@ -1,9 +1,9 @@
 [workspace]
-members = ["crates/*"]
+members = ["crates/*", "vendor/*"]
 resolver = "3"
 
 [workspace.package]
-version = "0.24.0"
+version = "0.27.0"
 edition = "2024"
 license = "Apache-2.0"
 publish = false
@@ -12,10 +12,14 @@ publish = false
 kg-core = { path = "crates/core" }
 kg-domain = { path = "crates/domain" }
 kg-process = { path = "crates/process" }
+kg-script = { path = "crates/script" }
 kg-plugins = { path = "crates/plugins" }
 kg-store = { path = "crates/store" }
 kg-terminal = { path = "crates/terminal" }
 kg-ui = { path = "crates/ui" }
+kg-webview = { path = "crates/webview" }
+kg-watch = { path = "crates/watch" }
+kg-kit = { path = "vendor/kit" }
 
 anyhow = "=1.0.105"
 proptest = "=1.12.0"
@@ -23,66 +27,24 @@ async-channel = "=2.5.0"
 clap = { version = "=4.6.10", features = ["derive", "env"] }
 dunce = "=1.0.5"
 futures = "=0.3.34"
-# SQL is left out: tree-sitter-sequel requires cc 1.2, and this build already
-# uses cc 1.10. Cargo will not keep both.
-gpui-kit = { git = "https://github.com/kagan-sh/gpui-kit", rev = "1c0c29afcfd051a4ac7fa2c4e26d8e7a6aa724ff", default-features = false, features = [
-    # The engine is named here, not in `kg-ui`, because every crate that builds the kit needs one
-    # (`cargo t -p kg-core` builds the kit on its own). `gpui-pre` and `web-threads` stay off:
-    # kagan runs GPUI Fast and never builds wasm.
-    "gpui-fast",
-    "windows-manifest-provided-by-host",
-    "assets",
-    "component",
-    # Linux keeps its X11 windows beside Wayland.
-    "x11",
-    "tree-sitter-astro",
-    "tree-sitter-bash",
-    "tree-sitter-c",
-    "tree-sitter-cmake",
-    "tree-sitter-cpp",
-    "tree-sitter-csharp",
-    "tree-sitter-css",
-    "tree-sitter-diff",
-    "tree-sitter-ejs",
-    "tree-sitter-elixir",
-    "tree-sitter-erb",
-    "tree-sitter-go",
-    "tree-sitter-graphql",
-    "tree-sitter-html",
-    "tree-sitter-java",
-    "tree-sitter-javascript",
-    "tree-sitter-jsdoc",
-    "tree-sitter-kotlin",
-    "tree-sitter-lua",
-    "tree-sitter-make",
-    "tree-sitter-markdown",
-    "tree-sitter-php",
-    "tree-sitter-proto",
-    "tree-sitter-python",
-    "tree-sitter-ruby",
-    "tree-sitter-rust",
-    "tree-sitter-scala",
-    "tree-sitter-svelte",
-    "tree-sitter-swift",
-    "tree-sitter-toml",
-    "tree-sitter-tsx",
-    "tree-sitter-typescript",
-    "tree-sitter-yaml",
-    "tree-sitter-zig",
-] }
-# The runtime names its engine here too: crates that build it without `kg-ui` still need one.
-gpui-shell = { git = "https://github.com/kagan-sh/gpui-kit", rev = "1c0c29afcfd051a4ac7fa2c4e26d8e7a6aa724ff", default-features = false, features = ["gpui-fast", "quickjs", "components"] }
-gpui-webview = { git = "https://github.com/kagan-sh/gpui-kit", rev = "1c0c29afcfd051a4ac7fa2c4e26d8e7a6aa724ff", default-features = false, features = ["gpui-fast"] }
-hex = "=0.4.3"
-interprocess = "=2.4.11"
+# Patched to the kagan-sh fork below. The app embeds the Windows manifest itself, so GPUI Fast leaves it to the host.
+gpui-fast = { version = "=0.1.22", features = ["windows-manifest-provided-by-host"] }
+gpui-fast-platform = { package = "gpui-fast-platform", version = "=0.1.22", default-features = false, features = ["font-kit", "wayland", "runtime_shaders", "x11", "offscreen"] }
 keyring-core = "=1.1.0"
 libc = "=0.2.191"
+block2 = "=0.6.2"
+gdkx11 = "=0.18.2"
+gtk = "=0.18.2"
+javascriptcore-rs = "=1.1.2"
 objc2 = "=0.6.5"
 objc2-app-kit = { version = "=0.3.2", default-features = false }
 objc2-foundation = { version = "=0.3.2", default-features = false }
+objc2-web-kit = { version = "=0.3.2", default-features = false }
+soup3 = "=0.5.0"
+webkit2gtk = "=2.0.2"
+webview2-com = "=0.39.1"
+x11 = "=2.21.0"
 rustix = { version = "=1.1.6", features = ["process"] }
-roxmltree = "=0.21.2"
-semver = "=1.0.28"
 sha2 = "=0.11.3"
 tempfile = "=3.27.0"
 url = "=2.5.9"
@@ -91,43 +53,46 @@ rusqlite = { version = "=0.43.0", features = ["bundled", "fallible_uint"] }
 serde = { version = "=1.0.230", features = ["derive"] }
 serde_json = "=1.0.157"
 thiserror = "=2.0.21"
-widestring = "=1.2.1"
-wry = { version = "=0.57.3", package = "lb-wry" }
+windows = "=0.62.2"
 raw-window-handle = "=0.6.2"
 windows-sys = { version = "=0.101.0", features = [
     "Win32_Foundation",
     "Win32_Security",
     "Win32_Security_Authorization",
+    "Win32_Storage_FileSystem",
+    "Win32_System_Console",
+    "Win32_System_IO",
+    "Win32_System_Pipes",
     "Win32_System_Threading",
 ] }
 
 [workspace.lints.rust]
+missing_debug_implementations = "deny"
 unreachable_pub = "warn"
 
 [workspace.lints.clippy]
 # Its fix writes `assert_eq!(x, [] as [T; 0])`, which reads worse than `assert!(x.is_empty())`.
+allow_attributes = "deny"
 assert_is_empty = "allow"
 allow_attributes_without_reason = "warn"
 cognitive_complexity = "warn"
 dbg_macro = "deny"
 expect_used = "deny"
 pedantic = { level = "warn", priority = -1 }
+print_stderr = "deny"
 print_stdout = "deny"
 todo = "deny"
+unimplemented = "deny"
 too_many_arguments = "warn"
 too_many_lines = "warn"
-undocumented_unsafe_blocks = "warn"
+undocumented_unsafe_blocks = "deny"
 unwrap_used = "deny"
 disallowed_types = "deny"
 
 [workspace.metadata.bin]
 cargo-nextest = { version = "=0.9.151", locked = true }
 
-# The Browser's web view. Camera and microphone are refused, and Windows hosts the page in a composition visual.
-# A lost DirectX device is logged and the window stays, and a panic in the window procedure does not abort the process.
 [patch.crates-io]
-lb-wry = { git = "https://github.com/kagan-sh/wry", rev = "831d9a8beaaeb9fa8d2047e788f1b48b3bf3032b" }
-gpui-macros = { git = "https://github.com/kagan-sh/gpui-kit", rev = "1c0c29afcfd051a4ac7fa2c4e26d8e7a6aa724ff" }
 gpui-fast-windows = { git = "https://github.com/kagan-sh/gpui-fast", rev = "96303081eaea1e8209f49e58fb7a35b80567ad56" }
 # GPUI Fast: one rev for every gpui-fast crate kagan patches (the scheduler comes from crates.io). It is kagan's Windows pin plus the offscreen feature.
 gpui-fast = { git = "https://github.com/kagan-sh/gpui-fast", rev = "96303081eaea1e8209f49e58fb7a35b80567ad56" }
@@ -150,7 +115,6 @@ split-debuginfo = "unpacked"
 [profile.dev.package."*"]
 opt-level = 1
 
-# Panics stay unwinding: gpui-shell and `ui` catch a plugin's panic instead of losing the app.
 [profile.mutants]
 inherits = "test"
 debug = "none"

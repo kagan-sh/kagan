@@ -1,9 +1,8 @@
-use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::h_flex;
-use gpui_kit::{
+use gpui::{
     AnyElement, Context, ElementId, InteractiveElement as _, IntoElement, ParentElement as _,
-    StatefulInteractiveElement as _, Styled as _, Window, div, px,
+    StatefulInteractiveElement as _, Styled as _, Window, div,
 };
+use kg_kit::component::ActiveTheme as _;
 
 use super::super::Kagan;
 use super::Labels;
@@ -13,7 +12,7 @@ use super::Shortcut;
 use super::button;
 use super::caps::{parse, taken};
 use super::label;
-use crate::kagan::controls::keys_text;
+use crate::kagan::controls::{action_row, keys_text};
 use crate::plugins::{Refused, Why};
 use crate::theme::TypeScale as _;
 use crate::ui_observe::UiObserveExt as _;
@@ -156,35 +155,38 @@ pub(super) fn note_line(
         .to_owned();
     let taken = action.to_owned();
     let use_label = format!("Use {}", keys_text(&parse(&key)));
-    h_flex()
-        .w_full()
-        .items_center()
-        .gap(px(crate::theme::space(crate::theme::SpaceStep::Sm, cx)))
-        .child(div().flex_1().min_w_0().child(note))
-        .child(button(
-            &shortcut,
-            "use",
-            &use_label,
-            window,
-            cx,
-            move |this, _, cx| {
-                this.save_shortcut(
-                    taken.clone(),
-                    Save::Take {
-                        key: key.clone(),
-                        owner: owner.clone(),
-                    },
-                    cx,
-                );
-            },
-        ))
-        .child(button(
-            &shortcut,
-            "cancel",
-            "Cancel",
-            window,
-            cx,
-            move |this, _, cx| this.dismiss_conflict(cx),
-        ))
-        .into_any_element()
+    action_row(
+        note,
+        [
+            button(
+                &shortcut,
+                "use",
+                &use_label,
+                window,
+                cx,
+                move |this, _, cx| {
+                    this.save_shortcut(
+                        taken.clone(),
+                        Save::Take {
+                            key: key.clone(),
+                            owner: owner.clone(),
+                        },
+                        cx,
+                    );
+                },
+            )
+            .into_any_element(),
+            button(
+                &shortcut,
+                "cancel",
+                "Cancel",
+                window,
+                cx,
+                move |this, _, cx| this.dismiss_conflict(cx),
+            )
+            .into_any_element(),
+        ],
+        cx,
+    )
+    .into_any_element()
 }

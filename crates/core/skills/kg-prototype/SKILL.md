@@ -27,9 +27,9 @@ Put the `prototype` fenced block right where it belongs in your reply:
 
 ## Hard constraints (follow every rule)
 
-- **Size:** keep the block under **64 KB** (larger fences render as plain text).
-- **Transparent frame:** leave `html`, `body`, and the outermost container with **no background**, no outer card, no outer border, and no redundant banner title. Take the full frame width.
-- **Heights:** give charts and SVGs an explicit fixed pixel height (e.g. `height: 240px`); **never** use `100vh`.
+- **Size:** keep the block under **64 KB** (larger fences render as plain text). Inline frames are **360 px tall** with internal scrolling, and one window keeps at most **3 prototype frames** (a fourth drops the oldest), so size each visual to fit or scroll inside.
+- **Transparent frame:** leave `html`, `body`, and the outermost container with **no background**, no outer card, no outer border, and no redundant banner title. Take the full frame width. This overrides any general dark-background styling habit: never paint a background on `html`/`body` or override kagan's theme ground.
+- **Heights:** give charts and SVGs an explicit fixed pixel height (e.g. `height: 240px`); **never** use `100vh` or `height: 100%`.
 - **Theme tokens:** style with kagan's built-in CSS tokens so light and dark themes work automatically:
   `--bg` `--surface` `--raised` `--ink` `--muted` `--line` `--accent` `--added` `--failed` `--radius-md` `--space-sm` `--space-md` `--text-body` `--font-ui`.
 - **Inner cards:** any box that needs its own background gets `padding: var(--space-md)` and `border-radius: var(--radius-md)`.

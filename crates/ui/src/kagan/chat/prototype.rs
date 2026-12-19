@@ -1,22 +1,21 @@
 //! A `prototype` fence in a reply: a live page, inert, drawn where the fence sits.
 
-use base64::Engine as _;
-use gpui_kit::base::text::{MarkdownNode, MarkdownParseContext, markdown_ast};
-use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::{h_flex, v_flex};
-use gpui_kit::prelude::FluentBuilder as _;
-use gpui_kit::{
+use gpui::prelude::FluentBuilder as _;
+use gpui::{
     AnyElement, App, ElementId, Entity, FocusHandle, InteractiveElement as _, IntoElement,
     ParentElement as _, Role, Styled as _, Window, div, px,
 };
 use kg_domain::ThreadId;
+use kg_kit::base::text::{MarkdownNode, MarkdownParseContext, markdown_ast};
+use kg_kit::component::ActiveTheme as _;
+use kg_kit::component::{h_flex, v_flex};
 
 use crate::design::Button;
 use crate::theme::{SpaceStep, TypeScale as _, fixed, radius, space, type_mono};
 use crate::ui_observe::UiObserveExt as _;
-use crate::ui_registry::Facts;
+use crate::ui_registry::{Facts, Observed};
 use crate::web;
-use crate::web_page::{SyncAction, WebViewPool, conceal_view, reveal_view};
+use crate::web_page::{SyncAction, WebSurfaceState, WebViewPool, conceal_view, reveal_view};
 
 pub(super) const NAME: &str = "prototype";
 
@@ -156,10 +155,10 @@ pub(crate) struct Prototypes {
     theme: String,
 }
 
-impl gpui_kit::Global for Prototypes {}
+impl gpui::Global for Prototypes {}
 
 struct Placed {
-    view: Option<Entity<gpui_webview::WebView>>,
+    view: Option<Entity<kg_webview::WebView>>,
     note: Option<String>,
     source: bool,
     open: FocusHandle,
@@ -169,8 +168,8 @@ struct Placed {
 impl Placed {
     fn of(held: &Held) -> Self {
         Self {
-            view: held.view.clone(),
-            note: held.note.clone(),
+            view: held.state.view_cloned(),
+            note: held.state.note().map(str::to_owned),
             source: held.meta.source,
             open: held.meta.open.clone(),
             reveal: held.meta.reveal.clone(),
@@ -223,7 +222,7 @@ pub(crate) fn panel(text: &str, scripts: Scripts, window: &mut Window, cx: &mut 
         .relative()
         .size_full()
         .min_h_0()
-        .when_some(placed.view, gpui_kit::ParentElement::child)
+        .when_some(placed.view, gpui::ParentElement::child)
         .when_some(placed.note, |area, note| {
             area.child(sentence(
                 ElementId::Name("preview-prototype-note".into()),
@@ -266,7 +265,7 @@ fn is_own_load(target: &str, document: &str) -> bool {
 fn data_url(document: &str) -> String {
     format!(
         "data:text/html;charset=utf-8;base64,{}",
-        base64::engine::general_purpose::STANDARD.encode(document)
+        kg_domain::base64::encode(document.as_bytes())
     )
 }
 
@@ -285,8 +284,8 @@ fn head_insertion(lower: &str) -> Option<usize> {
     Some(leading + "<!doctype".len() + end + 1)
 }
 
-fn frame(fence: &Fence, placed: &Placed, cx: &mut App) -> AnyElement {
-    let mut block = v_flex()
+fn block(fence: &Fence, cx: &App) -> Observed<gpui::Stateful<gpui::Div>> {
+    v_flex()
         .id(element_id(&fence.key(), ""))
         .ui_observe_as(Facts {
             role: Role::Document,
@@ -295,15 +294,18 @@ fn frame(fence: &Fence, placed: &Placed, cx: &mut App) -> AnyElement {
         })
         .w_full()
         .gap(px(space(SpaceStep::Xs, cx)))
-        .child(
-            v_flex()
-                .rounded(px(radius(cx)))
-                .border_1()
-                .border_color(cx.theme().border)
-                .overflow_hidden()
-                .child(toolbar(fence, placed, cx))
-                .child(page_area(fence, placed, cx)),
-        );
+}
+
+fn frame(fence: &Fence, placed: &Placed, cx: &mut App) -> AnyElement {
+    let mut block = block(fence, cx).child(
+        v_flex()
+            .rounded(px(radius(cx)))
+            .border_1()
+            .border_color(cx.theme().border)
+            .overflow_hidden()
+            .child(toolbar(fence, placed, cx))
+            .child(page_area(fence, placed, cx)),
+    );
     if placed.source {
         let text = fence.body.as_deref().unwrap_or_default();
         block = block.child(source_block(element_id(&fence.key(), "text"), text, cx));
@@ -355,7 +357,7 @@ fn page_area(fence: &Fence, placed: &Placed, cx: &App) -> AnyElement {
         .w_full()
         .h(px(fixed::PROTOTYPE_HEIGHT))
         .bg(cx.theme().background)
-        .when_some(placed.view.clone(), gpui_kit::ParentElement::child)
+        .when_some(placed.view.clone(), gpui::ParentElement::child)
         .when_some(placed.note.clone(), |area, note| {
             area.child(sentence(element_id(&fence.key(), "note"), note, cx))
         })
@@ -363,15 +365,7 @@ fn page_area(fence: &Fence, placed: &Placed, cx: &App) -> AnyElement {
 }
 
 fn over_limit(fence: &Fence, text: &str, cx: &App) -> AnyElement {
-    v_flex()
-        .id(element_id(&fence.key(), ""))
-        .ui_observe_as(Facts {
-            role: Role::Document,
-            value: Some(format!("{} bytes", fence.bytes).into()),
-            ..Facts::button("Prototype")
-        })
-        .w_full()
-        .gap(px(space(SpaceStep::Xs, cx)))
+    block(fence, cx)
         .child(
             div()
                 .id(element_id(&fence.key(), "note"))
@@ -478,14 +472,13 @@ fn place(key: &Key, body: &str, scripts: Scripts, window: &mut Window, cx: &mut 
             open: cx.focus_handle(),
             reveal: cx.focus_handle(),
         };
+        let state = WebSurfaceState::built(view, note);
         let mut pool = std::mem::take(&mut cx.default_global::<Prototypes>().pool);
-        pool.evict_oldest_by(fixed::PROTOTYPE_WARM, |page| page.meta.seen, cx);
         pool.save(
             None,
             Held {
                 key: key.clone(),
-                view,
-                note,
+                state,
                 meta: ProtoMeta {
                     body: body.to_owned(),
                     theme,
@@ -496,6 +489,13 @@ fn place(key: &Key, body: &str, scripts: Scripts, window: &mut Window, cx: &mut 
                     seen: stamp,
                 },
             },
+        );
+        pool.evict_oldest(
+            fixed::PROTOTYPE_WARM,
+            |page| page.meta.seen,
+            |_| true,
+            |_| true,
+            cx,
         );
         cx.default_global::<Prototypes>().pool = pool;
         return placed;
@@ -524,8 +524,7 @@ fn place(key: &Key, body: &str, scripts: Scripts, window: &mut Window, cx: &mut 
         body.clone_into(&mut page.meta.body);
         page.meta.theme = theme;
         page.meta.scripts = scripts;
-        page.view = view;
-        page.note = note;
+        page.state = WebSurfaceState::built(view, note);
         Placed::of(page)
     };
     if let Some(view) = &placed.view {
@@ -553,13 +552,22 @@ impl Prototypes {
     }
 }
 
+fn built(
+    result: Result<Entity<kg_webview::WebView>, String>,
+) -> (Option<Entity<kg_webview::WebView>>, Option<String>) {
+    match result {
+        Ok(view) => (Some(view), None),
+        Err(error) => (None, Some(crate::web_page::failure(&error))),
+    }
+}
+
 // Tests record the frame's state and build no native page, as the Browser tab does.
 #[cfg(test)]
 fn build(
     _: &str,
     _: &mut Window,
     _: &mut App,
-) -> (Option<Entity<gpui_webview::WebView>>, Option<String>) {
+) -> (Option<Entity<kg_webview::WebView>>, Option<String>) {
     (None, None)
 }
 
@@ -568,20 +576,21 @@ fn build(
     document: &str,
     window: &mut Window,
     cx: &mut App,
-) -> (Option<Entity<gpui_webview::WebView>>, Option<String>) {
+) -> (Option<Entity<kg_webview::WebView>>, Option<String>) {
     let html = document.to_owned();
     let own = html.clone();
-    match crate::web_page::open_view(window, cx, move |builder| {
-        builder
-            .with_transparent(true)
-            .with_html(html)
-            .with_navigation_handler(move |target| is_own_load(&target, &own))
-            .with_file_dialog(false)
-            .with_drag_drop_handler(|_| true)
-    }) {
-        Ok(view) => (Some(view), None),
-        Err(error) => (None, Some(crate::web_page::failure(&error))),
-    }
+    built(crate::web_page::open_view(
+        crate::web_page::WebSurfaceKind::Prototype,
+        window,
+        cx,
+        move |builder| {
+            builder
+                .with_html(html)
+                .with_navigation_handler(move |target| is_own_load(&target, &own))
+                .with_file_dialog(false)
+                .with_drag_drop(false)
+        },
+    ))
 }
 
 #[cfg(test)]

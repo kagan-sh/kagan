@@ -5,11 +5,12 @@ use super::{
     ArchiveThread, CopyThreadId, Kagan, NewThread, RenameThread, RestoreThread, SaveDiagnostics,
     Shown, StartAgain, StopThread, TogglePinned, toast::Toast,
 };
+use crate::kagan::controls::picked_path;
 use crate::kagan::dispatch;
 use std::collections::BTreeSet;
 
 use crate::terminal::{TerminalView, Typed};
-use gpui_kit::{App, AppContext as _, Context, Focusable as _, PathPromptOptions, Window};
+use gpui::{App, AppContext as _, Context, Focusable as _, PathPromptOptions, Window};
 use kg_core::Workspace;
 use kg_domain::{
     Op, OpError, OpResult, PreferenceOp, ProjectId, Thread, ThreadId, ThreadOp, archive_span,
@@ -293,28 +294,8 @@ impl Kagan {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        // The shortcut asks for a thread's form, not for the plugin the ask is about.
-        self.start.clear_ask();
-        let project = self
-            .sidebar
-            .read(cx)
-            .chosen()
-            .cloned()
-            .or_else(|| {
-                self.shown_thread(cx)
-                    .and_then(|id| self.record(&id, cx).map(|thread| thread.project_id.clone()))
-            })
-            .or_else(|| {
-                self.sidebar
-                    .read(cx)
-                    .listing
-                    .projects
-                    .first()
-                    .map(|project| project.id.clone())
-            });
-        match project {
-            Some(project) => self.show_start(project, window, cx),
-            None => self.say("Add a project first.", cx),
+        if self.open_new_thread(None, window, cx).is_err() {
+            self.say("Add a project first.", cx);
         }
     }
 
@@ -486,7 +467,7 @@ impl Kagan {
     }
 
     fn copy_thread_id(&mut self, id: &ThreadId, cx: &mut Context<Self>) {
-        cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(id.to_string()));
+        cx.write_to_clipboard(gpui::ClipboardItem::new_string(id.to_string()));
         self.show_toast(Toast::said("Copied".to_owned()), cx);
     }
 
@@ -685,15 +666,11 @@ impl Kagan {
         });
         let window = window.window_handle();
         cx.spawn(async move |this, cx| {
-            let Ok(Ok(Some(paths))) = picked.await else {
-                return;
-            };
-            let Some(path) = paths.into_iter().next() else {
-                return;
-            };
-            _ = cx.update_window(window, |_, window, cx| {
-                _ = this.update(cx, |_, cx| Self::add_picked_project(path, window, cx));
-            });
+            if let Some(path) = picked_path(picked).await {
+                _ = cx.update_window(window, |_, window, cx| {
+                    _ = this.update(cx, |_, cx| Self::add_picked_project(path, window, cx));
+                });
+            }
         })
         .detach();
     }

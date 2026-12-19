@@ -1,14 +1,14 @@
 use std::path::Path;
 
-use gpui_kit::TestAppContext;
+use gpui::TestAppContext;
 use kg_domain::*;
 use kg_store::{ScreenRow, Store};
 
 use crate::Workspace;
 
 use super::{
-    Fixture, idle_thread, op, pid_of, program, screen_of, screen_with, started, thread, type_in,
-    wait_for_status, wait_saved,
+    Fixture, archive, expect_thread, finish_quit, idle_thread, op, pid_of, program, screen_of,
+    screen_with, started, stop_and_wait, thread, type_in, wait_for_status, wait_saved, watch_ticks,
 };
 
 #[test]
@@ -20,7 +20,7 @@ fn the_saved_screen_uses_the_same_limits_as_a_resize() {
     assert_eq!(kg_terminal::SNAPSHOT_MAX, SCREEN_MAX_BYTES);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn confirmed_quit_stops_and_saves_the_screen(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let (id, _reap) = started(&fixture, program(), cx).await;
@@ -52,7 +52,7 @@ async fn confirmed_quit_stops_and_saves_the_screen(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_crash_while_a_program_runs_keeps_no_screen(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let (id, _reap) = started(&fixture, program(), cx).await;
@@ -102,7 +102,7 @@ async fn a_crash_while_a_program_runs_keeps_no_screen(cx: &mut TestAppContext) {
     drop(fixture);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_quit_returns_once_the_screen_is_saved(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let (id, _reap) = started(&fixture, program(), cx).await;
@@ -116,23 +116,18 @@ async fn a_quit_returns_once_the_screen_is_saved(cx: &mut TestAppContext) {
             .contains("SAVED-MARKER")
     );
     let stopping = cx.update(Workspace::stop_for_quit);
-    let started = std::time::Instant::now();
-    while !stopping.is_ready() {
-        assert!(
-            started.elapsed() < std::time::Duration::from_secs(8),
-            "the quit did not finish"
-        );
-        cx.executor()
-            .advance_clock(std::time::Duration::from_millis(10));
-        cx.run_until_parked();
-        std::thread::sleep(std::time::Duration::from_millis(20));
-    }
+    finish_quit(cx, stopping).await;
     assert!(saved_screen(fixture.dir.path(), &id).is_some_and(|row| row.screen_kept));
-    stopping.await.unwrap();
+    let replay = Store::open(fixture.dir.path().join("kagan.sqlite3"))
+        .unwrap()
+        .screen_replay(&id)
+        .unwrap()
+        .unwrap_or_default();
+    assert!(String::from_utf8_lossy(&replay).contains("SAVED-MARKER"));
     drop(fixture);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_held_screen_save_keeps_the_quit_waiting(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let (id, _reap) = started(&fixture, program(), cx).await;
@@ -157,36 +152,20 @@ async fn a_held_screen_save_keeps_the_quit_waiting(cx: &mut TestAppContext) {
         std::thread::sleep(std::time::Duration::from_millis(10));
     }
     assert!(saved_screen(fixture.dir.path(), &id).is_none());
+    assert!(
+        !stopping.is_ready(),
+        "quit finished while the screen save was held"
+    );
     drop(release);
-    let started = std::time::Instant::now();
-    while !stopping.is_ready() {
-        assert!(
-            started.elapsed() < std::time::Duration::from_secs(8),
-            "the quit did not finish"
-        );
-        cx.executor()
-            .advance_clock(std::time::Duration::from_millis(10));
-        cx.run_until_parked();
-        std::thread::sleep(std::time::Duration::from_millis(20));
-    }
+    finish_quit(cx, stopping).await;
     assert!(saved_screen(fixture.dir.path(), &id).is_some_and(|row| row.screen_kept));
-    stopping.await.unwrap();
     drop(fixture);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_finished_program_keeps_its_screen_and_its_cause(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
-    let line = if cfg!(windows) {
-        "cmd.exe /c echo KEEP-MARKER"
-    } else {
-        "/bin/sh -c \"printf 'KEEP-MARKER\\n'\""
-    };
-    let OpResult::Thread(started) = op(fixture.run(line), cx).await.unwrap() else {
-        panic!("thread")
-    };
-    wait_for_status(&started.id, ThreadStatus::Idle, cx).await;
-    wait_saved(fixture.dir.path(), &started.id, cx);
+    let started = finished_thread(&fixture, cx).await;
     let fixture = fixture.restart(cx, |_| {}).await;
     cx.run_until_parked();
     assert_eq!(thread(&started.id, cx).await.status, ThreadStatus::Idle);
@@ -218,7 +197,7 @@ async fn a_finished_program_keeps_its_screen_and_its_cause(cx: &mut TestAppConte
     drop(fixture);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_failed_exit_keeps_the_screen_and_names_the_code(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let line = if cfg!(windows) {
@@ -226,9 +205,7 @@ async fn a_failed_exit_keeps_the_screen_and_names_the_code(cx: &mut TestAppConte
     } else {
         "/bin/sh -c \"printf 'FAIL-MARKER\\n'; exit 1\""
     };
-    let OpResult::Thread(started) = op(fixture.run(line), cx).await.unwrap() else {
-        panic!("thread")
-    };
+    let started = expect_thread(fixture.run(line), cx).await;
     wait_for_status(&started.id, ThreadStatus::Error, cx).await;
     wait_saved(fixture.dir.path(), &started.id, cx);
     let fixture = fixture.restart(cx, |_| {}).await;
@@ -248,7 +225,7 @@ async fn a_failed_exit_keeps_the_screen_and_names_the_code(cx: &mut TestAppConte
     drop(fixture);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_stopped_program_keeps_its_screen_across_a_restart(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let (id, _reap) = started(&fixture, program(), cx).await;
@@ -261,10 +238,7 @@ async fn a_stopped_program_keeps_its_screen_across_a_restart(cx: &mut TestAppCon
             .await
             .contains("STOP-MARKER")
     );
-    op(Op::Thread(ThreadOp::Stop { id: id.clone() }), cx)
-        .await
-        .unwrap();
-    wait_for_status(&id, ThreadStatus::Idle, cx).await;
+    stop_and_wait(&id, cx).await;
     wait_saved(fixture.dir.path(), &id, cx);
     let fixture = fixture.restart(cx, |_| {}).await;
     cx.run_until_parked();
@@ -279,7 +253,7 @@ async fn a_stopped_program_keeps_its_screen_across_a_restart(cx: &mut TestAppCon
     drop(fixture);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_screen_limit_is_still_told_after_reopening(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let project = fixture.project.clone();
@@ -358,7 +332,7 @@ async fn a_screen_limit_is_still_told_after_reopening(cx: &mut TestAppContext) {
     drop(fixture);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn an_omission_is_announced_when_the_screen_settles(cx: &mut TestAppContext) {
     let note = "The screen was outside the geometry or the 4 MiB bound.";
     let fixture = Fixture::new(cx).await;
@@ -367,9 +341,7 @@ async fn an_omission_is_announced_when_the_screen_settles(cx: &mut TestAppContex
     } else {
         "/bin/sh -c \"sleep 1\""
     };
-    let OpResult::Thread(started) = op(fixture.run(line), cx).await.unwrap() else {
-        panic!("thread")
-    };
+    let started = expect_thread(fixture.run(line), cx).await;
     let id = started.id.clone();
     let announced = std::rc::Rc::new(std::cell::Cell::new(false));
     let workspace = fixture.workspace.clone();
@@ -443,7 +415,7 @@ async fn an_omission_is_announced_when_the_screen_settles(cx: &mut TestAppContex
     drop(fixture);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_thread_left_starting_says_so_and_has_no_screen(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let project = fixture.project.clone();
@@ -471,7 +443,7 @@ async fn a_thread_left_starting_says_so_and_has_no_screen(cx: &mut TestAppContex
     drop(fixture);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_late_save_after_start_again_cannot_replace_the_new_run(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let line = if cfg!(windows) {
@@ -479,9 +451,7 @@ async fn a_late_save_after_start_again_cannot_replace_the_new_run(cx: &mut TestA
     } else {
         "/bin/sh -c \"printf 'FIRST-RUN\\n'\""
     };
-    let OpResult::Thread(started) = op(fixture.run(line), cx).await.unwrap() else {
-        panic!("thread")
-    };
+    let started = expect_thread(fixture.run(line), cx).await;
     let id = started.id.clone();
     wait_for_status(&id, ThreadStatus::Idle, cx).await;
     wait_saved(fixture.dir.path(), &id, cx);
@@ -552,7 +522,7 @@ async fn a_late_save_after_start_again_cannot_replace_the_new_run(cx: &mut TestA
     drop(fixture);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn an_unsafe_screen_is_a_limit_after_reopening(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let project = fixture.project.clone();
@@ -632,6 +602,37 @@ async fn an_unsafe_screen_is_a_limit_after_reopening(cx: &mut TestAppContext) {
     drop(fixture);
 }
 
+fn finishing_line() -> &'static str {
+    if cfg!(windows) {
+        "cmd.exe /c echo KEEP-MARKER"
+    } else {
+        "/bin/sh -c \"printf 'KEEP-MARKER\\n'\""
+    }
+}
+
+async fn finished_thread(fixture: &Fixture, cx: &mut TestAppContext) -> Thread {
+    let started = expect_thread(fixture.run(finishing_line()), cx).await;
+    wait_for_status(&started.id, ThreadStatus::Idle, cx).await;
+    wait_saved(fixture.dir.path(), &started.id, cx);
+    started
+}
+
+async fn archive_and_wait_screen_gone(fixture: &Fixture, id: &ThreadId, cx: &mut TestAppContext) {
+    archive(id, cx).await;
+    cx.executor()
+        .advance_clock(std::time::Duration::from_secs(12));
+    cx.run_until_parked();
+    for _ in 0..400 {
+        if saved_screen(fixture.dir.path(), id).is_none() {
+            break;
+        }
+        cx.executor()
+            .advance_clock(std::time::Duration::from_millis(50));
+        cx.run_until_parked();
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+}
+
 fn saved_screen(dir: &Path, id: &ThreadId) -> Option<ScreenRow> {
     Store::open(dir.join("kagan.sqlite3"))
         .ok()?
@@ -641,40 +642,12 @@ fn saved_screen(dir: &Path, id: &ThreadId) -> Option<ScreenRow> {
         .find(|row| &row.thread_id == id)
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_sweep_deletes_saved_screens_only_when_it_releases_one(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
-    let line = if cfg!(windows) {
-        "cmd.exe /c echo KEEP-MARKER"
-    } else {
-        "/bin/sh -c \"printf 'KEEP-MARKER\\n'\""
-    };
-    let OpResult::Thread(started) = op(fixture.run(line), cx).await.unwrap() else {
-        panic!("thread")
-    };
-    wait_for_status(&started.id, ThreadStatus::Idle, cx).await;
-    wait_saved(fixture.dir.path(), &started.id, cx);
+    let started = finished_thread(&fixture, cx).await;
     let row = saved_screen(fixture.dir.path(), &started.id).expect("the saved screen");
-    op(
-        Op::Thread(ThreadOp::Archive {
-            id: started.id.clone(),
-        }),
-        cx,
-    )
-    .await
-    .unwrap();
-    cx.executor()
-        .advance_clock(std::time::Duration::from_secs(12));
-    cx.run_until_parked();
-    for _ in 0..400 {
-        if saved_screen(fixture.dir.path(), &started.id).is_none() {
-            break;
-        }
-        cx.executor()
-            .advance_clock(std::time::Duration::from_millis(50));
-        cx.run_until_parked();
-        std::thread::sleep(std::time::Duration::from_millis(20));
-    }
+    archive_and_wait_screen_gone(&fixture, &started.id, cx).await;
     assert!(saved_screen(fixture.dir.path(), &started.id).is_none());
     Store::open(fixture.dir.path().join("kagan.sqlite3"))
         .unwrap()
@@ -686,50 +659,22 @@ async fn a_sweep_deletes_saved_screens_only_when_it_releases_one(cx: &mut TestAp
     assert!(saved_screen(fixture.dir.path(), &started.id).is_some());
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn starting_a_thread_does_not_delete_an_old_saved_screen(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
-    let line = if cfg!(windows) {
-        "cmd.exe /c echo KEEP-MARKER"
-    } else {
-        "/bin/sh -c \"printf 'KEEP-MARKER\\n'\""
-    };
-    let OpResult::Thread(started) = op(fixture.run(line), cx).await.unwrap() else {
-        panic!("thread")
-    };
-    wait_for_status(&started.id, ThreadStatus::Idle, cx).await;
-    wait_saved(fixture.dir.path(), &started.id, cx);
+    let started = finished_thread(&fixture, cx).await;
     let row = saved_screen(fixture.dir.path(), &started.id).expect("the saved screen");
-    op(
-        Op::Thread(ThreadOp::Archive {
-            id: started.id.clone(),
-        }),
-        cx,
-    )
-    .await
-    .unwrap();
-    cx.executor()
-        .advance_clock(std::time::Duration::from_secs(12));
-    cx.run_until_parked();
-    for _ in 0..400 {
-        if saved_screen(fixture.dir.path(), &started.id).is_none() {
-            break;
-        }
-        cx.executor()
-            .advance_clock(std::time::Duration::from_millis(50));
-        cx.run_until_parked();
-        std::thread::sleep(std::time::Duration::from_millis(20));
-    }
+    archive_and_wait_screen_gone(&fixture, &started.id, cx).await;
     Store::open(fixture.dir.path().join("kagan.sqlite3"))
         .unwrap()
         .put_screen(&row)
         .unwrap();
-    op(fixture.run(line), cx).await.unwrap();
+    op(fixture.run(finishing_line()), cx).await.unwrap();
     cx.run_until_parked();
     assert!(saved_screen(fixture.dir.path(), &started.id).is_some());
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_screen_of_a_long_archived_thread_is_dropped_at_start(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let project = fixture.project.clone();
@@ -768,4 +713,51 @@ async fn a_screen_of_a_long_archived_thread_is_dropped_at_start(cx: &mut TestApp
         .collect();
     assert_eq!(left, ["thr_just_now"]);
     drop(fixture);
+}
+
+#[gpui::test]
+async fn a_failed_screen_save_backs_off_instead_of_spinning(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let path = fixture.dir.path().join("kagan.sqlite3");
+    {
+        let gate = rusqlite::Connection::open(&path).unwrap();
+        gate.execute_batch(
+            "CREATE TABLE persist_gate (fail INTEGER NOT NULL);
+             INSERT INTO persist_gate VALUES (1);
+             CREATE TRIGGER fail_screen_save BEFORE INSERT ON terminal_screens
+             WHEN (SELECT fail FROM persist_gate) = 1
+             BEGIN SELECT RAISE(ABORT, 'injected screen failure'); END;",
+        )
+        .unwrap();
+    }
+    let restore_path = path.clone();
+    let restore = std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(800));
+        let gate = rusqlite::Connection::open(restore_path).unwrap();
+        gate.busy_timeout(std::time::Duration::from_secs(5))
+            .unwrap();
+        let mut left = 50;
+        while gate
+            .execute("UPDATE persist_gate SET fail = 0", [])
+            .is_err()
+            && left > 0
+        {
+            left -= 1;
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+    });
+    let line = if cfg!(windows) {
+        "cmd.exe /c echo INJECTED-SCREEN"
+    } else {
+        "/bin/sh -c \"printf 'INJECTED-SCREEN\\n'\""
+    };
+    let started = expect_thread(fixture.run(line), cx).await;
+    let before = watch_ticks(cx);
+    wait_saved(fixture.dir.path(), &started.id, cx);
+    restore.join().unwrap();
+    let spent = watch_ticks(cx) - before;
+    assert!(
+        spent < 50,
+        "a failed screen save retried in a hot loop: {spent} watch passes"
+    );
 }

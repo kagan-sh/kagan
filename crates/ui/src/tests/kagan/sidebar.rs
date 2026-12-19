@@ -1,9 +1,9 @@
 use super::chord;
 use crate::kagan::screen_read;
 
-use gpui_kit::{AppContext as _, TestAppContext};
+use gpui::{AppContext as _, TestAppContext};
 use kg_core::Workspace;
-use kg_domain::{InteractionOption, Op, ProjectId, ThreadOp};
+use kg_domain::{Op, ProjectId, ThreadOp};
 
 use crate::kagan::{ArchiveThread, FocusSidebar, TogglePinned, ToggleSidebar};
 
@@ -12,11 +12,16 @@ use super::{
     show_panels, shows, thread_record, wait_until,
 };
 
-// K1: a row that leaves with the keyboard hands it to the next row, so the window is never left
-// with no owner.
-#[gpui_kit::test]
-fn archiving_the_focused_row_hands_the_keyboard_to_the_next_row(cx: &mut TestAppContext) {
-    let (kagan, window, _data) = open(cx);
+fn two_threads_focused(
+    cx: &mut TestAppContext,
+) -> (
+    gpui::Entity<crate::kagan::Kagan>,
+    gpui::AnyWindowHandle,
+    tempfile::TempDir,
+    kg_domain::ThreadId,
+    kg_domain::ThreadId,
+) {
+    let (kagan, window, data) = open(cx);
     let shown = run_shell(cx);
     let leaving = run_shell(cx);
     click(cx, window, &format!("thread-{}", shown.0));
@@ -24,6 +29,14 @@ fn archiving_the_focused_row_hands_the_keyboard_to_the_next_row(cx: &mut TestApp
         cx.update(|cx| kagan.read(cx).shown_thread(cx)).as_ref() == Some(&shown)
     });
     crate::tests::sidebar::layout::focus_row(cx, window, &format!("thread-{}", leaving.0));
+    (kagan, window, data, shown, leaving)
+}
+
+// K1: a row that leaves with the keyboard hands it to the next row, so the window is never left
+// with no owner.
+#[gpui::test]
+fn archiving_the_focused_row_hands_the_keyboard_to_the_next_row(cx: &mut TestAppContext) {
+    let (_kagan, window, _data, shown, leaving) = two_threads_focused(cx);
     assert_eq!(
         focused_of(cx, window, &format!("thread-{}", leaving.0)),
         Some(true)
@@ -42,16 +55,9 @@ fn archiving_the_focused_row_hands_the_keyboard_to_the_next_row(cx: &mut TestApp
 
 // The same hand-off when the row's own menu leaves with the keyboard: the menu goes, and the next
 // row takes it rather than leaving the window with no owner.
-#[gpui_kit::test]
+#[gpui::test]
 fn archiving_from_a_focused_rows_menu_hands_the_keyboard_to_the_next_row(cx: &mut TestAppContext) {
-    let (kagan, window, _data) = open(cx);
-    let shown = run_shell(cx);
-    let leaving = run_shell(cx);
-    click(cx, window, &format!("thread-{}", shown.0));
-    wait_until(cx, |cx| {
-        cx.update(|cx| kagan.read(cx).shown_thread(cx)).as_ref() == Some(&shown)
-    });
-    crate::tests::sidebar::layout::focus_row(cx, window, &format!("thread-{}", leaving.0));
+    let (_kagan, window, _data, shown, leaving) = two_threads_focused(cx);
     press_key(cx, window, "shift-f10");
     assert!(shows(cx, window, "popup-menu"), "Shift+F10 drew no menu");
     press_key(cx, window, "down");
@@ -67,7 +73,7 @@ fn archiving_from_a_focused_rows_menu_hands_the_keyboard_to_the_next_row(cx: &mu
 }
 
 // K11: the Hide list door joins the walk after List options, and Shift+Tab steps back.
-#[gpui_kit::test]
+#[gpui::test]
 fn tab_walks_from_list_options_to_the_hide_list_door(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     run_shell(cx);
@@ -84,7 +90,7 @@ fn tab_walks_from_list_options_to_the_hide_list_door(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_restore_shortcut_brings_an_archived_thread_back(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let id = run_shell(cx);
@@ -99,7 +105,7 @@ fn the_restore_shortcut_brings_an_archived_thread_back(cx: &mut TestAppContext) 
     wait_until(cx, |cx| thread_record(cx, &id).archived_at.is_none());
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_sidebar_selects_a_project_and_opens_a_thread_from_the_keyboard(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     let id = run_shell(cx);
@@ -128,7 +134,7 @@ fn the_sidebar_selects_a_project_and_opens_a_thread_from_the_keyboard(cx: &mut T
     assert_eq!(cx.update(|cx| kagan.read(cx).shown_thread(cx)), Some(id));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn focus_sidebar_lands_on_the_open_thread_and_opens_nothing(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     let id = run_shell(cx);
@@ -161,7 +167,7 @@ fn focus_sidebar_lands_on_the_open_thread_and_opens_nothing(cx: &mut TestAppCont
     assert!(shows(cx, window, "terminal"));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn focus_sidebar_from_hidden_sidebar_selects_the_thread_row(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let id = run_shell(cx);
@@ -176,7 +182,7 @@ fn focus_sidebar_from_hidden_sidebar_selects_the_thread_row(cx: &mut TestAppCont
 
 // C26, checked against the code: the popup's own cursor moves with the arrows, Enter runs the
 // highlighted row, and Enter with nothing highlighted runs nothing.
-#[gpui_kit::test]
+#[gpui::test]
 fn the_thread_menu_cursor_moves_with_the_arrows(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let id = run_shell(cx);
@@ -200,7 +206,7 @@ fn the_thread_menu_cursor_moves_with_the_arrows(cx: &mut TestAppContext) {
 
 // Q3-5: Shift+F10 is listed in the shortcut sheet, so the focused thread row answers it with the
 // same menu its `...` opens.
-#[gpui_kit::test]
+#[gpui::test]
 fn shift_f10_opens_the_menu_of_the_focused_thread_row(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let id = run_shell(cx);
@@ -215,7 +221,7 @@ fn shift_f10_opens_the_menu_of_the_focused_thread_row(cx: &mut TestAppContext) {
 }
 
 // The list's last rows and then the foot's two doors are one Tab stop each.
-#[gpui_kit::test]
+#[gpui::test]
 fn tab_walks_from_archived_to_the_foots_doors(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let id = run_shell(cx);
@@ -235,7 +241,7 @@ fn tab_walks_from_archived_to_the_foots_doors(cx: &mut TestAppContext) {
     assert_eq!(focused_of(cx, window, "plugins-door"), Some(true));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn space_on_the_project_selects_it_and_opens_nothing(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     run_shell(cx);
@@ -255,7 +261,7 @@ fn space_on_the_project_selects_it_and_opens_nothing(cx: &mut TestAppContext) {
     assert!(shows(cx, window, "start-prompt"));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_second_action_does_not_cancel_the_first_follow_up(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let id = run_shell(cx);
@@ -266,7 +272,7 @@ fn a_second_action_does_not_cancel_the_first_follow_up(cx: &mut TestAppContext) 
     wait_until(cx, |cx| thread_record(cx, &id).pinned);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn an_archived_thread_that_stays_open_says_it_is_archived_not_an_error(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let id = run_shell(cx);
@@ -286,7 +292,7 @@ fn an_archived_thread_that_stays_open_says_it_is_archived_not_an_error(cx: &mut 
     assert!(!shows(cx, window, "changes-error"));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_section_key_walks_the_sidebar_the_terminal_and_the_panels(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     let id = run_shell(cx);
@@ -314,7 +320,7 @@ fn the_section_key_walks_the_sidebar_the_terminal_and_the_panels(cx: &mut TestAp
     assert_eq!(focused_of(cx, window, &row), Some(true));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn hiding_the_panels_while_a_header_has_the_keyboard_gives_it_back_to_the_terminal(
     cx: &mut TestAppContext,
 ) {
@@ -341,37 +347,12 @@ fn hiding_the_panels_while_a_header_has_the_keyboard_gives_it_back_to_the_termin
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_section_key_reaches_the_panels_while_a_question_waits(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     let id = run_shell(cx);
     click(cx, window, &format!("thread-{}", id.0));
-    let _asking = cx.update(|cx| {
-        Workspace::dispatch(
-            Op::Thread(ThreadOp::Ask {
-                id: id.clone(),
-                title: "Ship it?".into(),
-                options: vec![
-                    InteractionOption {
-                        id: "yes".into(),
-                        label: "Yes".into(),
-                        description: None,
-                        role: None,
-                    },
-                    InteractionOption {
-                        id: "no".into(),
-                        label: "No".into(),
-                        description: None,
-                        role: None,
-                    },
-                ],
-                describe: Vec::new(),
-                other: false,
-                fields: None,
-            }),
-            cx,
-        )
-    });
+    let _asking = crate::tests::kagan::ask_yes_no(cx, &id, "Ship it?");
     wait_until(cx, |cx| !pending(cx, &id).is_empty());
     let question = pending(cx, &id).into_iter().next().expect("question");
     wait_until(cx, |cx| {
@@ -408,7 +389,7 @@ fn the_section_key_reaches_the_panels_while_a_question_waits(cx: &mut TestAppCon
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_terminal_key_returns_to_the_program_from_the_sidebar_and_from_settings(
     cx: &mut TestAppContext,
 ) {
@@ -436,7 +417,7 @@ fn the_terminal_key_returns_to_the_program_from_the_sidebar_and_from_settings(
     assert!(terminal(cx));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn f2_renames_the_shown_thread(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let id = run_shell(cx);
@@ -450,7 +431,7 @@ fn f2_renames_the_shown_thread(cx: &mut TestAppContext) {
     wait_until(cx, |cx| thread_record(cx, &id).title == "Renamed");
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn an_empty_archived_page_says_so_and_keeps_its_search_away(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let id = run_shell(cx);
@@ -489,7 +470,7 @@ fn an_empty_archived_page_says_so_and_keeps_its_search_away(cx: &mut TestAppCont
 
 // U4: the archive dialog holds the keyboard, so the row it was opened from is remembered and the
 // row that takes over gets the keyboard when the dialog closes.
-#[gpui_kit::test]
+#[gpui::test]
 fn an_archive_confirmed_in_the_dialog_hands_the_keyboard_to_the_next_row(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     let shown = run_shell(cx);

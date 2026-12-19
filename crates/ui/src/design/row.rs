@@ -1,11 +1,11 @@
-use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::prelude::FluentBuilder as _;
-use gpui_kit::{
+use gpui::prelude::FluentBuilder as _;
+use gpui::{
     AnyElement, App, Div, ElementId, InteractiveElement as _, IntoElement, ParentElement as _,
     SharedString, Styled as _, div, px,
 };
+use kg_kit::component::ActiveTheme as _;
 
-use crate::theme::{SpaceStep, radius, row_height, space};
+use crate::theme::{FOCUS_WIDTH, SpaceStep, radius, row_height, space};
 use crate::ui_observe::UiObserveExt as _;
 
 /// A row's title, a leading mark, and one trailing action shown only while the row is in use.
@@ -58,7 +58,7 @@ impl Row {
         self
     }
 
-    pub(crate) fn build(self, cx: &App) -> gpui_kit::Stateful<Div> {
+    pub(crate) fn build(self, cx: &App) -> gpui::Stateful<Div> {
         let height = row_height(cx);
         let pad = space(SpaceStep::Sm, cx);
         let base = crate::theme::sky(cx);
@@ -81,16 +81,18 @@ impl Row {
             .min_h(px(height))
             .max_h(px(height))
             .flex_shrink_0()
-            .px(px(pad))
+            .px(px(pad - FOCUS_WIDTH))
             .gap(px(space(SpaceStep::Sm, cx)))
             .flex()
             .items_center()
             .rounded(px(radius(cx)))
             .bg(fill)
+            .border(px(FOCUS_WIDTH))
+            .border_color(cx.theme().transparent)
             .when(!self.selected, move |row| {
                 row.hover(move |line| line.bg(hover))
             })
-            .focus_visible(|line| line.border_1().border_color(cx.theme().ring));
+            .focus_visible(|line| line.border_color(cx.theme().ring));
         if let Some(mark) = self.leading {
             let ink = cx.theme().foreground;
             let muted = cx.theme().muted_foreground;
@@ -120,8 +122,8 @@ impl Row {
                     .flex_shrink_0()
                     .flex()
                     .items_center()
-                    .when(!shows_action, gpui_kit::Styled::invisible)
-                    .group_hover("design-row", gpui_kit::Styled::visible)
+                    .when(!shows_action, gpui::Styled::invisible)
+                    .group_hover("design-row", gpui::Styled::visible)
                     .child(action),
             );
         }

@@ -1,13 +1,26 @@
 use std::path::Path;
 
-use gpui_kit::TestAppContext;
+use gpui::TestAppContext;
 use kg_domain::{Op, OpError, OpResult, PluginId, PluginOp, Skill, SkillOp, SkillSource};
 use serde_json::json;
 
 use super::{
-    ID, answer_standalone, install, installed, open, plugin_dir, plugin_op, records, run,
-    sample_manifest, write_plugin,
+    ID, answer_standalone, install, installed, open, plugin_dir, plugin_disable, plugin_op,
+    records, run, sample_manifest, set_safe_mode, write_plugin,
 };
+
+fn open_cli_skill_plugin(cx: &mut TestAppContext) -> tempfile::TempDir {
+    let dir = tempfile::tempdir().unwrap();
+    let mut manifest = sample_manifest();
+    manifest["cli"] = json!([{
+        "name": "probe",
+        "commands": [{ "name": "hang", "usage": "hang <seconds>" }]
+    }]);
+    write_plugin(dir.path(), &manifest);
+    open(cx, &[installed(dir.path())]);
+    cx.run_until_parked();
+    dir
+}
 
 fn with_skill(dir: &Path, name: &str) {
     let folder = dir.join("skills").join(name);
@@ -46,7 +59,7 @@ fn names(skills: &[Skill]) -> Vec<&str> {
     skills.iter().map(|skill| skill.name.as_str()).collect()
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn an_installed_plugin_skill_is_listed_under_the_plugin_folder(cx: &mut TestAppContext) {
     let plugin = plugin_dir();
     with_skill(plugin.path(), "demo");
@@ -63,7 +76,7 @@ fn an_installed_plugin_skill_is_listed_under_the_plugin_folder(cx: &mut TestAppC
     assert!(skills[0].path.as_ref().unwrap().starts_with(root));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_record_with_no_skill_list_gets_one_at_startup(cx: &mut TestAppContext) {
     let plugin = plugin_dir();
     with_skill(plugin.path(), "demo");
@@ -76,7 +89,25 @@ fn a_record_with_no_skill_list_gets_one_at_startup(cx: &mut TestAppContext) {
     assert_eq!(names(&plugin_skills(cx)), ["demo"]);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
+fn safe_mode_hides_plugin_skills_and_restores_them_without_touching_the_record(
+    cx: &mut TestAppContext,
+) {
+    let plugin = plugin_dir();
+    with_skill(plugin.path(), "demo");
+    declare_skills(plugin.path(), &["demo"]);
+    open(cx, &[installed(plugin.path())]);
+    assert_eq!(names(&plugin_skills(cx)), ["demo"]);
+    let stored = records(cx).remove(0).skills;
+    set_safe_mode(cx, true);
+    assert!(plugin_skills(cx).is_empty());
+    assert_eq!(records(cx).remove(0).skills, stored);
+    set_safe_mode(cx, false);
+    assert_eq!(names(&plugin_skills(cx)), ["demo"]);
+    assert_eq!(records(cx).remove(0).skills, stored);
+}
+
+#[gpui::test]
 fn reload_replaces_the_plugin_skill_list(cx: &mut TestAppContext) {
     let plugin = plugin_dir();
     with_skill(plugin.path(), "demo");
@@ -92,6 +123,7 @@ fn reload_replaces_the_plugin_skill_list(cx: &mut TestAppContext) {
             thread_id: None,
         },
     );
+    answer_standalone(cx, "approve");
     cx.foreground_executor().block_test(reloading).unwrap();
     assert_eq!(
         records(cx).remove(0).skills,
@@ -100,15 +132,9 @@ fn reload_replaces_the_plugin_skill_list(cx: &mut TestAppContext) {
     assert_eq!(names(&plugin_skills(cx)), ["next"]);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_running_plugins_cli_commands_appear_in_the_generated_skill(cx: &mut TestAppContext) {
-    let dir = tempfile::tempdir().unwrap();
-    let mut manifest = sample_manifest();
-    manifest["cli"] =
-        json!([{ "name": "probe", "commands": [{ "name": "hang", "usage": "hang <seconds>" }] }]);
-    write_plugin(dir.path(), &manifest);
-    open(cx, &[installed(dir.path())]);
-    cx.run_until_parked();
+    let _dir = open_cli_skill_plugin(cx);
     let OpResult::Skill { body, .. } = run(
         cx,
         Op::Skill(SkillOp::Show {
@@ -165,26 +191,14 @@ fn a_cli_group_name_is_lowercase_words() {
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_disabled_plugins_commands_leave_the_generated_skill(cx: &mut TestAppContext) {
-    let dir = tempfile::tempdir().unwrap();
-    let mut manifest = sample_manifest();
-    manifest["cli"] =
-        json!([{ "name": "probe", "commands": [{ "name": "hang", "usage": "hang <seconds>" }] }]);
-    write_plugin(dir.path(), &manifest);
-    open(cx, &[installed(dir.path())]);
-    cx.run_until_parked();
+    let _dir = open_cli_skill_plugin(cx);
     let show = Op::Skill(SkillOp::Show {
         name: "kg-plugin-commands".into(),
         project_id: None,
     });
     assert!(run(cx, show.clone()).is_ok());
-    run(
-        cx,
-        Op::Plugin(PluginOp::Disable {
-            id: PluginId(ID.into()),
-        }),
-    )
-    .unwrap();
+    run(cx, Op::Plugin(plugin_disable(ID))).unwrap();
     assert!(matches!(run(cx, show), Err(OpError::NotFound(_))));
 }

@@ -1,13 +1,14 @@
 use std::collections::BTreeSet;
 use std::path::{Component, Path};
 
-use gpui_shell::HttpRequestGrant;
 use kg_domain::PluginId;
 use serde::{Deserialize, Serialize};
 
 use super::Error;
 
 pub(crate) const LOCAL_FETCH_CAP: usize = 8;
+pub(crate) const MAX_SIDECAR: usize = 4;
+pub(crate) const MAX_SIDECAR_PORTS: usize = 8;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -21,6 +22,28 @@ pub(crate) struct Powers {
     #[serde(default, rename = "openUrl")]
     pub(crate) open_url: bool,
     pub(crate) calls: BTreeSet<PluginId>,
+    pub(crate) sidecar: Vec<Sidecar>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Sidecar {
+    pub(crate) program: String,
+    pub(crate) ports: BTreeSet<u16>,
+    #[serde(
+        default,
+        rename = "allowEnv",
+        skip_serializing_if = "BTreeSet::is_empty"
+    )]
+    pub(crate) allow_env: BTreeSet<String>,
+}
+
+impl Sidecar {
+    pub(crate) fn within(&self, approved: &Self) -> bool {
+        self.program == approved.program
+            && self.ports.is_subset(&approved.ports)
+            && self.allow_env.is_subset(&approved.allow_env)
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -95,6 +118,33 @@ pub(crate) enum FetchError {
     BadPort(String),
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_localhost_grant_is_normalised_to_127_0_0_1() {
+        let fetch: Fetch = serde_json::from_value(serde_json::json!({
+            "host": "http://localhost:3847",
+            "methods": ["GET"]
+        }))
+        .unwrap();
+        assert_eq!(
+            fetch.kind().unwrap(),
+            FetchKind::Loopback {
+                host: "127.0.0.1".into(),
+                port: 3847
+            }
+        );
+        let view = fetch.view_grant().unwrap();
+        assert_eq!(view.scheme, ViewScheme::Http);
+        assert_eq!(view.host, "127.0.0.1");
+        assert_eq!(view.port, 3847);
+        assert!(fetch.allows(&url::Url::parse("http://127.0.0.1:3847/x").unwrap(), "GET"));
+        assert!(!fetch.allows(&url::Url::parse("http://localhost:3847/x").unwrap(), "GET"));
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Fetch {
@@ -151,18 +201,32 @@ impl Fetch {
         }
     }
 
-    pub(crate) fn http_grant(&self) -> Result<HttpRequestGrant, FetchError> {
-        let methods = self.methods.iter().map(|method| method.name());
-        Ok(match self.kind()? {
-            FetchKind::Remote => {
-                HttpRequestGrant::new(self.host.clone(), methods, Vec::<String>::new(), ["/"])
-            }
-            FetchKind::Loopback { host, port } => {
-                HttpRequestGrant::new(host, methods, Vec::<String>::new(), ["/"])
-                    .scheme("http")
-                    .port(port)
-            }
-        })
+    pub(crate) fn target(&self, url: &url::Url) -> Option<FetchKind> {
+        let host = url.host_str()?;
+        match self.kind().ok()? {
+            FetchKind::Remote => (url.scheme() == "https"
+                && host.eq_ignore_ascii_case(&self.host)
+                && url.port_or_known_default() == Some(443))
+            .then_some(FetchKind::Remote),
+            FetchKind::Loopback {
+                host: granted,
+                port,
+            } => (url.scheme() == "http"
+                && host.eq_ignore_ascii_case(&granted)
+                && url.port_or_known_default() == Some(port))
+            .then_some(FetchKind::Loopback {
+                host: granted,
+                port,
+            }),
+        }
+    }
+
+    pub(crate) fn allows(&self, url: &url::Url, method: &str) -> bool {
+        self.target(url).is_some()
+            && self
+                .methods
+                .iter()
+                .any(|allowed| allowed.name().eq_ignore_ascii_case(method))
     }
 }
 
@@ -211,7 +275,7 @@ pub(crate) fn parse_fetch_host(raw: &str) -> Result<FetchKind, FetchError> {
                 return Err(FetchError::LocalShape(raw.to_owned()));
             }
             Ok(FetchKind::Loopback {
-                host: host.to_ascii_lowercase(),
+                host: "127.0.0.1".to_owned(),
                 port,
             })
         }
@@ -228,20 +292,27 @@ pub(crate) fn parse_fetch_host(raw: &str) -> Result<FetchKind, FetchError> {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum LocalHost {
+    IpLiteral,
+    ThisComputer,
+}
+
+pub(crate) fn local_host(host: &str) -> Option<LocalHost> {
+    if is_ip_literal(host) {
+        return Some(LocalHost::IpLiteral);
+    }
+    let dns = host
+        .trim_start_matches('[')
+        .trim_end_matches(']')
+        .trim_end_matches('.')
+        .to_ascii_lowercase();
+    (dns == "localhost" || dns.ends_with(".localhost")).then_some(LocalHost::ThisComputer)
+}
+
 // Names that dial this computer must not become a remote HTTPS grant.
-// Every IPv6 literal counts as this computer, not only IPv6 loopback.
-fn reaches_this_computer(raw: &str) -> bool {
-    let name = raw.trim_start_matches('[').trim_end_matches(']');
-    let bare = name.trim_end_matches('.');
-    let dns = bare.to_ascii_lowercase();
-    if dns == "localhost" || dns.ends_with(".localhost") {
-        return true;
-    }
-    match bare.parse::<std::net::IpAddr>() {
-        Ok(std::net::IpAddr::V4(ip)) => ip.is_loopback() || ip.is_unspecified(),
-        Ok(std::net::IpAddr::V6(_)) => true,
-        Err(_) => false,
-    }
+pub(crate) fn reaches_this_computer(raw: &str) -> bool {
+    local_host(raw).is_some()
 }
 
 // `Url::port` drops a scheme's default, so `http://127.0.0.1:80` looks unported.
@@ -281,7 +352,7 @@ impl Area {
     pub(crate) fn phrase(self) -> &'static str {
         match self {
             Self::Threads => {
-                "reads, starts and changes your threads, can type into threads and press Enter, reads their screen text, and reads their changed files"
+                "reads, starts and changes your threads, can type into threads and press Enter (which can run any command as you), reads their screen text, and reads their changed files"
             }
             Self::Database => "keeps its own database",
             Self::Process => "starts and stops the programs listed here",
@@ -380,22 +451,91 @@ pub(crate) fn is_ip_literal(host: &str) -> bool {
         )
 }
 
-pub(crate) fn check_program(program: &Program, data_dir: &Path) -> Result<(), Error> {
-    if program.allow_env.len() > MAX_ALLOW_ENV {
+fn check_allow_env(kind: &str, program: &str, allow_env: &BTreeSet<String>) -> Result<(), Error> {
+    if allow_env.len() > MAX_ALLOW_ENV {
         return Err(Error::Invalid(format!(
-            "run {} allows at most {MAX_ALLOW_ENV} environment variables",
-            program.name
+            "{kind} {program} allows at most {MAX_ALLOW_ENV} environment variables"
         )));
     }
-    for name in &program.allow_env {
+    for name in allow_env {
         if !env_name_ok(name) || is_forbidden_child_env(name) {
             return Err(Error::Invalid(format!(
-                "run {} cannot set environment variable {name:?}",
-                program.name
+                "{kind} {program} cannot set environment variable {name:?}"
             )));
         }
     }
-    if program.name.is_empty() || program.name.contains('\0') || program.name.contains('\\') {
+    Ok(())
+}
+
+pub(crate) const KG_REFUSAL: &str =
+    "kg cannot be granted: a plugin reaches kagan through the host, not its command line";
+
+pub(crate) fn is_kg(name: &str) -> bool {
+    Path::new(name)
+        .file_name()
+        .and_then(|name| name.to_str())
+        .is_some_and(|name| name.eq_ignore_ascii_case("kg") || name.eq_ignore_ascii_case("kg.exe"))
+}
+
+fn check_not_kg(path: &Path) -> Result<(), Error> {
+    if path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .is_some_and(is_kg)
+    {
+        return Err(Error::Invalid(KG_REFUSAL.into()));
+    }
+    Ok(())
+}
+
+fn check_data_path(name: &str, label: &str) -> Result<(), Error> {
+    if Path::new(name)
+        .components()
+        .any(|component| !matches!(component, Component::Normal(_)))
+    {
+        return Err(Error::Invalid(format!(
+            "{label} must be a relative path inside the plugin's data folder"
+        )));
+    }
+    Ok(())
+}
+
+fn check_inside_data(data_dir: &Path, name: &str, kind: &str) -> Result<(), Error> {
+    let Ok(data_canon) = dunce::canonicalize(data_dir) else {
+        return Ok(());
+    };
+    let refused = |why: String| Error::Invalid(format!("{kind} {name}: {why}"));
+    let mut prefix = data_dir.join(name);
+    while !prefix.exists() && !prefix.is_symlink() {
+        if !prefix.pop() {
+            return Err(refused("cannot read the plugin's data folder".into()));
+        }
+    }
+    let target = dunce::canonicalize(&prefix)
+        .map_err(|error| refused(format!("cannot read it: {error}")))?;
+    if !target.starts_with(&data_canon) {
+        return Err(refused("must stay inside the plugin's data folder".into()));
+    }
+    #[cfg(unix)]
+    if data_dir.join(name).is_file() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let executable = target
+            .metadata()
+            .is_ok_and(|metadata| metadata.permissions().mode() & 0o111 != 0);
+        if !executable {
+            return Err(refused("is not executable".into()));
+        }
+    }
+    Ok(())
+}
+
+fn valid_program_name(name: &str) -> bool {
+    !name.is_empty() && !name.contains('\0') && !name.contains('\\')
+}
+
+pub(crate) fn check_program(program: &Program, data_dir: &Path) -> Result<(), Error> {
+    check_allow_env("run", &program.name, &program.allow_env)?;
+    if !valid_program_name(&program.name) {
         return Err(Error::Invalid(
             "run program must be a name on PATH, or with from data a relative path in the plugin's data folder".into(),
         ));
@@ -408,52 +548,24 @@ pub(crate) fn check_program(program: &Program, data_dir: &Path) -> Result<(), Er
             }
         }
         ProgramSource::Data => {
-            if path
-                .components()
-                .any(|component| !matches!(component, Component::Normal(_)))
-            {
-                return Err(Error::Invalid(
-                    "run program with from data must be a relative path inside the plugin's data folder".into(),
-                ));
-            }
+            check_data_path(&program.name, "run program with from data")?;
         }
     }
-    if path
-        .file_name()
-        .and_then(|name| name.to_str())
-        .is_some_and(|name| name.eq_ignore_ascii_case("kg") || name.eq_ignore_ascii_case("kg.exe"))
-    {
-        return Err(Error::Invalid(
-            "kg cannot be granted: a plugin reaches kagan through the host, not its command line"
-                .into(),
-        ));
-    }
+    check_not_kg(path)?;
     if matches!(program.from, ProgramSource::Data) {
-        let Ok(data_canon) = dunce::canonicalize(data_dir) else {
-            return Ok(());
-        };
-        let refused = |why: String| Error::Invalid(format!("run {}: {why}", program.name));
-        let mut prefix = data_dir.join(&program.name);
-        while !prefix.exists() && !prefix.is_symlink() {
-            if !prefix.pop() {
-                return Err(refused("cannot read the plugin's data folder".into()));
-            }
-        }
-        let target = dunce::canonicalize(&prefix)
-            .map_err(|error| refused(format!("cannot read it: {error}")))?;
-        if !target.starts_with(&data_canon) {
-            return Err(refused("must stay inside the plugin's data folder".into()));
-        }
-        #[cfg(unix)]
-        if data_dir.join(&program.name).is_file() {
-            use std::os::unix::fs::PermissionsExt as _;
-            let executable = target
-                .metadata()
-                .is_ok_and(|metadata| metadata.permissions().mode() & 0o111 != 0);
-            if !executable {
-                return Err(refused("is not executable".into()));
-            }
-        }
+        check_inside_data(data_dir, &program.name, "run")?;
     }
     Ok(())
+}
+
+pub(crate) fn check_sidecar_program(sidecar: &Sidecar, data_dir: &Path) -> Result<(), Error> {
+    check_allow_env("sidecar", &sidecar.program, &sidecar.allow_env)?;
+    if !valid_program_name(&sidecar.program) {
+        return Err(Error::Invalid(
+            "sidecar program must be a relative path inside the plugin's data folder".into(),
+        ));
+    }
+    check_data_path(&sidecar.program, "sidecar program")?;
+    check_not_kg(Path::new(&sidecar.program))?;
+    check_inside_data(data_dir, &sidecar.program, "sidecar")
 }

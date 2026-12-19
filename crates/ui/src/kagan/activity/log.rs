@@ -1,10 +1,10 @@
-use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::tooltip::Tooltip;
-use gpui_kit::component::{h_flex, v_flex};
-use gpui_kit::{
+use gpui::{
     AnyElement, App, ElementId, InteractiveElement as _, IntoElement, ParentElement as _,
     SharedString, StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, div, px,
 };
+use kg_kit::component::ActiveTheme as _;
+use kg_kit::component::tooltip::Tooltip;
+use kg_kit::component::{h_flex, v_flex};
 
 use super::{CONTEXT, Entry, VISIBLE, What};
 use crate::design::geometry::pages;
@@ -51,7 +51,7 @@ pub(super) fn when(at: Timestamp, now: Timestamp) -> String {
 pub(in crate::kagan) fn card(
     entries: &[Entry],
     no_wait: Timestamp,
-    scroll: &gpui_kit::ScrollHandle,
+    scroll: &gpui::ScrollHandle,
     kagan: &WeakEntity<Kagan>,
     window: &mut Window,
     cx: &mut App,
@@ -149,7 +149,7 @@ fn row(
     let ink_ring = cx.theme().ring;
     let weak = kagan.clone();
     let thread = entry.thread().cloned();
-    let open = move |window: &mut Window, cx: &mut gpui_kit::App| {
+    let open = move |window: &mut Window, cx: &mut gpui::App| {
         let Some(id) = thread.clone() else {
             return;
         };
@@ -178,7 +178,7 @@ fn row(
             let open = open.clone();
             move |_, window, cx| open(window, cx)
         })
-        .on_key_down(move |event: &gpui_kit::KeyDownEvent, window, cx| {
+        .on_key_down(move |event: &gpui::KeyDownEvent, window, cx| {
             if matches!(event.keystroke.key.as_str(), "enter" | "space") {
                 open(window, cx);
             }
@@ -201,7 +201,7 @@ fn row(
                 .aria_label(event.clone())
                 .ui_container()
                 .min_w_0()
-                .max_w(gpui_kit::relative(0.6))
+                .max_w(gpui::relative(0.6))
                 .text_ellipsis()
                 .tooltip(move |window, cx| Tooltip::new(event_tip.clone()).build(window, cx))
                 .type_body(cx)
@@ -235,7 +235,7 @@ fn field(what: &What) -> SharedString {
     }
 }
 
-fn mark_slot(seq: u64, mark: Tone, cx: &gpui_kit::App) -> AnyElement {
+fn mark_slot(seq: u64, mark: Tone, cx: &gpui::App) -> AnyElement {
     let word = mark.word();
     div()
         .id(ElementId::Name(format!("activity-row-{seq}-mark").into()))

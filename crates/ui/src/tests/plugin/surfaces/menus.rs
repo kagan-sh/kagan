@@ -1,7 +1,7 @@
 #[cfg(unix)]
 use std::path::Path;
 
-use gpui_kit::{AnyWindowHandle, TestAppContext, px, size};
+use gpui::{AnyWindowHandle, TestAppContext, px, size};
 use serde_json::json;
 
 #[cfg(unix)]
@@ -17,12 +17,12 @@ use crate::tests::kagan::{label, open, thread_record, value_of};
 use crate::tests::sidebar::layout::focus_row;
 
 #[cfg(unix)]
-fn failed_programs(cx: &mut TestAppContext, window: gpui_kit::AnyWindowHandle) -> String {
+fn failed_programs(cx: &mut TestAppContext, window: gpui::AnyWindowHandle) -> String {
     value_of(cx, window, "programs-failed").unwrap_or_default()
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 fn new_plugin_shows_the_real_discovery_error_and_can_try_again(cx: &mut TestAppContext) {
     let (kagan, window, data) = open(cx);
     let empty = data.path().join("no-agents");
@@ -71,7 +71,7 @@ pub(in crate::tests) fn assert_under_button(
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_thread_menu_from_a_row_opens_under_the_row_button(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins_then(cx, install_pair);
     let id = run_shell(cx);
@@ -83,7 +83,7 @@ fn the_thread_menu_from_a_row_opens_under_the_row_button(cx: &mut TestAppContext
     assert_under_button(cx, window, &button, "popup-menu");
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_row_menu_wider_than_the_room_to_its_left_still_opens_under_the_button(
     cx: &mut TestAppContext,
 ) {
@@ -99,7 +99,24 @@ fn a_row_menu_wider_than_the_room_to_its_left_still_opens_under_the_button(
     assert_under_button(cx, window, &button, "popup-menu");
 }
 
-#[gpui_kit::test]
+fn open_row_menu(
+    cx: &mut TestAppContext,
+    window: AnyWindowHandle,
+    row: &str,
+) -> (f32, f32, f32, f32) {
+    let button = format!("thread-actions-{row}");
+    click(cx, window, &format!("thread-{row}"));
+    click(cx, window, &button);
+    wait_until(cx, |cx| shows(cx, window, "popup-menu"));
+    (
+        origin_y(cx, window, &button),
+        height_of(cx, window, &button),
+        origin_y(cx, window, "popup-menu"),
+        height_of(cx, window, "popup-menu"),
+    )
+}
+
+#[gpui::test]
 fn a_row_menu_at_the_bottom_stays_off_its_button(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins_then(cx, install_pair);
     // A list longer than the window has a row with no room under it for the menu.
@@ -118,18 +135,7 @@ fn a_row_menu_at_the_bottom_stays_off_its_button(cx: &mut TestAppContext) {
         .max_by(|left, right| left.0.total_cmp(&right.0))
         .unwrap()
         .1;
-    let button = format!("thread-actions-{}", lowest.0);
-    click(cx, window, &format!("thread-{}", lowest.0));
-    click(cx, window, &button);
-    wait_until(cx, |cx| shows(cx, window, "popup-menu"));
-    let (by, bh) = (
-        origin_y(cx, window, &button),
-        height_of(cx, window, &button),
-    );
-    let (my, mh) = (
-        origin_y(cx, window, "popup-menu"),
-        height_of(cx, window, "popup-menu"),
-    );
+    let (by, bh, my, mh) = open_row_menu(cx, window, &lowest.0);
     // No room under this row, so the menu opens over it: its bottom on the button's top, off the
     // button the pointer is still on.
     assert!(
@@ -140,7 +146,7 @@ fn a_row_menu_at_the_bottom_stays_off_its_button(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_row_menu_stays_inside_a_short_window(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins_then(cx, install_pair);
     let ids: Vec<_> = (0..3).map(|_| run_shell(cx)).collect();
@@ -157,18 +163,7 @@ fn a_row_menu_stays_inside_a_short_window(cx: &mut TestAppContext) {
             ))
         })
         .unwrap();
-    let button = format!("thread-actions-{}", lowest.0);
-    click(cx, window, &format!("thread-{}", lowest.0));
-    click(cx, window, &button);
-    wait_until(cx, |cx| shows(cx, window, "popup-menu"));
-    let (by, bh) = (
-        origin_y(cx, window, &button),
-        height_of(cx, window, &button),
-    );
-    let (my, mh) = (
-        origin_y(cx, window, "popup-menu"),
-        height_of(cx, window, "popup-menu"),
-    );
+    let (by, bh, my, mh) = open_row_menu(cx, window, &lowest.0);
     // Neither side has room, so the menu is clamped inside the window and covers the button.
     assert!(
         by + bh + mh > 360.,
@@ -182,7 +177,7 @@ fn a_row_menu_stays_inside_a_short_window(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_title_bar_menu_still_opens_under_its_button(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins_then(cx, install_pair);
     let id = run_shell(cx);
@@ -193,7 +188,7 @@ fn the_title_bar_menu_still_opens_under_its_button(cx: &mut TestAppContext) {
     assert_under_button(cx, window, "thread-actions-trigger", "popup-menu");
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_project_menu_opens_under_its_button(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open_with_plugins_then(cx, install_pair);
     let folder = data.path().join("demo");
@@ -204,7 +199,7 @@ fn the_project_menu_opens_under_its_button(cx: &mut TestAppContext) {
     let button = format!("project-actions-{}", project.id.0);
     focus_row(cx, window, &format!("project-{}", project.id.0));
     click(cx, window, &button);
-    // The project menu is gpui-kit's dropdown, so its first item stands in for the menu.
+    // The project menu is kg-kit's dropdown, so its first item stands in for the menu.
     wait_until(cx, |cx| shows(cx, window, "project-settings"));
     let (bx, by) = (origin_x(cx, window, &button), origin_y(cx, window, &button));
     let bh = height_of(cx, window, &button);

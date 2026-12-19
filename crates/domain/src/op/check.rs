@@ -7,7 +7,7 @@ use super::instructions::InstructionsOp;
 use super::{
     DiffOp, EVENTS_PAGE_MAX, EnvOp, EnvironmentOp, Op, PluginOp, PluginPreviewOp, PreviewOp,
     ProgramOp, ProjectOp, SEARCH_LIMIT, SEARCH_TEXT_MAX, SavedPromptOp, SectionOp, SurfaceOp,
-    TERMINAL_COLS, TERMINAL_ROWS, TEXT_MAX, TerminalOp, ThreadOp, TurnOp, WindowOp,
+    TERMINAL_COLS, TERMINAL_ROWS, TEXT_MAX, TerminalOp, ThreadOp, TurnOp, UiOp, WindowOp,
 };
 use crate::{
     ATTACHMENT_LIMIT, ATTACHMENT_MAX_BYTES, Attachment, Link, TITLE_MAX, saved_name, split_program,
@@ -27,7 +27,48 @@ use crate::{
 /// [`TEXT_MAX`], when a run names one of the agent's options twice, when a prompt carries more
 /// than [`ATTACHMENT_LIMIT`] files or one over [`ATTACHMENT_MAX_BYTES`], or when a window index
 /// is outside 1 to 9.
-pub fn check(op: &Op) -> Result<(), String> {
+pub fn check(op: &Op) -> Result<(), CheckError> {
+    validate(op).map_err(CheckError)
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
+#[error("{0}")]
+pub struct CheckError(String);
+
+impl From<String> for CheckError {
+    fn from(message: String) -> Self {
+        Self(message)
+    }
+}
+
+impl From<&str> for CheckError {
+    fn from(message: &str) -> Self {
+        Self(message.to_owned())
+    }
+}
+
+fn program(op: &ProgramOp) -> Result<(), String> {
+    match op {
+        ProgramOp::Save { name, line, .. } => {
+            saved_name(name).map_err(|error| error.to_string())?;
+            split_program(line)
+                .map(|_| ())
+                .map_err(|error| error.to_string())
+        }
+        ProgramOp::Rename { name, to } => {
+            saved_name(name).map_err(|error| error.to_string())?;
+            saved_name(to)
+                .map(|_| ())
+                .map_err(|error| error.to_string())
+        }
+        ProgramOp::Remove { name } | ProgramOp::Pin { name, .. } => saved_name(name)
+            .map(|_| ())
+            .map_err(|error| error.to_string()),
+        _ => Ok(()),
+    }
+}
+
+fn validate(op: &Op) -> Result<(), String> {
     match op {
         Op::Window(WindowOp::Thread { index }) if !(1..=9).contains(index) => {
             Err("thread index must be between 1 and 9".into())
@@ -63,36 +104,21 @@ pub fn check(op: &Op) -> Result<(), String> {
         }) => split_program(program)
             .map(|_| ())
             .map_err(|error| error.to_string()),
-        Op::Program(ProgramOp::Save { name, line, .. }) => {
-            saved_name(name)?;
-            split_program(line)
-                .map(|_| ())
-                .map_err(|error| error.to_string())
-        }
-        Op::Program(ProgramOp::Rename { name, to }) => {
-            saved_name(name)?;
-            saved_name(to).map(|_| ())
-        }
-        Op::Program(ProgramOp::Remove { name } | ProgramOp::Pin { name, .. }) => {
-            saved_name(name).map(|_| ())
-        }
+        Op::Program(op) => program(op),
         Op::Plugin(op) => plain_opt(plugin_thread(op)),
         Op::Browser(op) => plain(op.thread()).and_then(|()| browser_check(op)),
+        Op::Ui(op) => ui_check(op),
         Op::Instructions(op) => instructions(op),
         Op::Guide { .. }
         | Op::Skill(_)
         | Op::Open
         | Op::Project(_)
-        | Op::Program(
-            ProgramOp::List { .. } | ProgramOp::Discover { .. } | ProgramOp::AcpCatalog,
-        )
         | Op::Theme(_)
         | Op::Keymap(_)
         | Op::Preference(_)
         | Op::Settings(_)
         | Op::Window(_)
         | Op::Sidebar
-        | Op::Ui(_)
         | Op::Notify(_)
         | Op::Diagnostics(_)
         | Op::Update(_)
@@ -188,6 +214,14 @@ pub(super) fn carried_text<P>(text: Option<&String>, file: Option<&P>) -> Result
 
 fn over_cap() -> String {
     format!("text is over {} MiB", TEXT_MAX >> 20)
+}
+
+fn ui_check(op: &UiOp) -> Result<(), String> {
+    match op {
+        UiOp::Fill { text, .. } if text.len() > TEXT_MAX => Err(over_cap()),
+        UiOp::Press { key, .. } if key.trim().is_empty() => Err("key must not be empty".into()),
+        _ => Ok(()),
+    }
 }
 
 fn fork(op: &ThreadOp) -> Result<(), String> {

@@ -1,0 +1,27 @@
+main {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+  padding: var(--space-xs) 0;
+}
+
+main.kagan-empty {
+  padding: var(--space-xxl) var(--space-sm);
+}
+
+.project {
+  padding: var(--space-sm) var(--space-xs) var(--space-xs);
+  color: var(--muted);
+  font-size: var(--text-small);
+}
+
+.thread {
+  width: 100%;
+  justify-content: flex-start;
+  text-align: left;
+}
+
+.thread.selected {
+  background: var(--raised);
+  border-color: var(--line);
+}

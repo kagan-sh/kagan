@@ -1,26 +1,54 @@
-use gpui_kit::TestAppContext;
+use gpui::TestAppContext;
 use kg_domain::*;
 #[cfg(unix)]
 use serde_json::json;
 
+#[cfg(unix)]
 use crate::Workspace;
 
 #[cfg(unix)]
 use super::git_in;
 use super::{
-    Fixture, commit_file, empty_repo, environment_of, op, pending_delete, personal_run, pid_of,
-    program, repo_dir, started_personal,
+    Fixture, answer_approve, commit_file, dispatch_delete, empty_repo, environment_of,
+    expect_thread, op, pending_delete, personal_run, pid_of, program, repo_dir, started_personal,
+    wait_until_gone,
 };
 #[cfg(unix)]
 use super::{
-    GitTrack, approve_setup, consent, events, refused_worktree, tracks_upstream, wait_for_status,
-    worktree_count, worktree_run,
+    GitTrack, approve_setup, archive, consent, events, project_threads, refused_worktree, run_in,
+    stop_and_wait, tracks_upstream, unarchive, worktree_count, worktree_run,
 };
 #[cfg(unix)]
 use super::{error_rows, stop_archive_and_settle};
 
 #[cfg(unix)]
-#[gpui_kit::test]
+async fn started_setup(fixture: &Fixture, setup: &str, cx: &mut TestAppContext) -> Thread {
+    let repo = repo_dir(fixture);
+    empty_repo(&repo);
+    commit_file(&repo, ".kagan/setup", setup);
+    approve_setup(fixture, cx).await;
+    expect_thread(worktree_run(fixture, Some("notes"), None), cx).await
+}
+
+#[cfg(unix)]
+async fn started_with_teardown(fixture: &Fixture, cx: &mut TestAppContext) -> Thread {
+    let repo = repo_dir(fixture);
+    empty_repo(&repo);
+    commit_file(&repo, ".kagan/setup", ":\n");
+    commit_file(&repo, ".kagan/teardown", ":\n");
+    approve_setup(fixture, cx).await;
+    expect_thread(worktree_run(fixture, Some("notes"), None), cx).await
+}
+
+#[cfg(unix)]
+async fn has_notice(id: &ThreadId, needles: &[&str], cx: &mut TestAppContext) -> bool {
+    events(id, cx).await.iter().any(|event| {
+        matches!(&event.kind, EventKind::Notice { text, .. } if needles.iter().all(|needle| text.contains(needle)))
+    })
+}
+
+#[cfg(unix)]
+#[gpui::test]
 async fn an_unapproved_setup_does_not_run(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let repo = repo_dir(&fixture);
@@ -47,19 +75,14 @@ async fn an_unapproved_setup_does_not_run(cx: &mut TestAppContext) {
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_skipped_setup_starts_without_running_it(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let repo = repo_dir(&fixture);
     empty_repo(&repo);
     commit_file(&repo, ".kagan/setup", "touch setup-ran\n");
     consent(&fixture, false, cx).await;
-    let OpResult::Thread(started) = op(worktree_run(&fixture, Some("notes"), None), cx)
-        .await
-        .unwrap()
-    else {
-        panic!("thread")
-    };
+    let started = expect_thread(worktree_run(&fixture, Some("notes"), None), cx).await;
     let folder = environment_of(&started.environment_id.clone().unwrap(), cx).await;
     assert_eq!(folder.status, EnvironmentStatus::Ready);
     assert!(!folder.path.join("setup-ran").exists());
@@ -73,7 +96,7 @@ async fn a_skipped_setup_starts_without_running_it(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_missing_shell_names_the_setup_script(_cx: &mut TestAppContext) {
     let error = crate::environment::shell_from(
         Some(std::ffi::OsStr::new("/kg-no-such-path")),
@@ -86,7 +109,7 @@ fn a_missing_shell_names_the_setup_script(_cx: &mut TestAppContext) {
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 fn a_setup_script_that_runs_too_long_fails(_cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
     let script = dir.path().join("slow.sh");
@@ -108,7 +131,7 @@ fn a_setup_script_that_runs_too_long_fails(_cx: &mut TestAppContext) {
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_worktree_from_origin_main_does_not_track(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let repo = repo_dir(&fixture);
@@ -128,14 +151,11 @@ async fn a_worktree_from_origin_main_does_not_track(cx: &mut TestAppContext) {
     git_in(&repo, &["push", "origin", "HEAD:refs/heads/main"]);
     git_in(&repo, &["fetch", "origin"]);
     let (log, _track) = GitTrack::install(&repo);
-    let OpResult::Thread(started) = op(
+    let started = expect_thread(
         worktree_run(&fixture, Some("notes"), Some("origin/main")),
         cx,
     )
-    .await
-    .unwrap() else {
-        panic!("thread")
-    };
+    .await;
     let folder = environment_of(&started.environment_id.clone().unwrap(), cx).await;
     assert_eq!(folder.status, EnvironmentStatus::Ready);
     assert!(
@@ -154,38 +174,28 @@ async fn a_worktree_from_origin_main_does_not_track(cx: &mut TestAppContext) {
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_worktree_branch_avoids_a_name_a_pseudo_ref_holds(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let repo = repo_dir(&fixture);
     empty_repo(&repo);
     git_in(&repo, &["branch", "-M", "main"]);
     std::fs::write(repo.join(".git/opencode"), "0".repeat(40)).unwrap();
-    let OpResult::Thread(started) = op(worktree_run(&fixture, Some("opencode"), None), cx)
-        .await
-        .unwrap()
-    else {
-        panic!("thread")
-    };
+    let started = expect_thread(worktree_run(&fixture, Some("opencode"), None), cx).await;
     let folder = environment_of(&started.environment_id.clone().unwrap(), cx).await;
     assert_eq!(folder.status, EnvironmentStatus::Ready);
     assert_eq!(folder.branch.as_deref(), Some("opencode-2"));
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_local_base_worktree_does_not_track_and_needs_no_setup(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let repo = repo_dir(&fixture);
     empty_repo(&repo);
     git_in(&repo, &["branch", "-M", "main"]);
     let (log, _track) = GitTrack::install(&repo);
-    let OpResult::Thread(started) = op(worktree_run(&fixture, Some("notes"), Some("main")), cx)
-        .await
-        .unwrap()
-    else {
-        panic!("thread")
-    };
+    let started = expect_thread(worktree_run(&fixture, Some("notes"), Some("main")), cx).await;
     let folder = environment_of(&started.environment_id.clone().unwrap(), cx).await;
     assert_eq!(folder.provider, EnvironmentProvider::Worktree);
     assert_eq!(folder.status, EnvironmentStatus::Ready);
@@ -200,7 +210,7 @@ async fn a_local_base_worktree_does_not_track_and_needs_no_setup(cx: &mut TestAp
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 async fn the_start_screen_reads_the_setup_script_at_a_revision(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let repo = repo_dir(&fixture);
@@ -220,7 +230,7 @@ async fn the_start_screen_reads_the_setup_script_at_a_revision(cx: &mut TestAppC
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 async fn the_start_screen_reads_a_setup_link_as_a_link(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let repo = repo_dir(&fixture);
@@ -252,19 +262,14 @@ async fn the_start_screen_reads_a_setup_link_as_a_link(cx: &mut TestAppContext) 
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_setup_script_that_exits_zero_starts_the_program(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let repo = repo_dir(&fixture);
     empty_repo(&repo);
     commit_file(&repo, ".kagan/setup", "touch setup-ran\n");
     approve_setup(&fixture, cx).await;
-    let OpResult::Thread(started) = op(worktree_run(&fixture, Some("notes"), None), cx)
-        .await
-        .unwrap()
-    else {
-        panic!("thread")
-    };
+    let started = expect_thread(worktree_run(&fixture, Some("notes"), None), cx).await;
     let folder = environment_of(&started.environment_id.clone().unwrap(), cx).await;
     assert_eq!(folder.status, EnvironmentStatus::Ready);
     assert!(folder.path.join("setup-ran").is_file());
@@ -273,7 +278,7 @@ async fn a_setup_script_that_exits_zero_starts_the_program(cx: &mut TestAppConte
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_failed_setup_keeps_the_worktree_and_retry_starts_it(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let repo = repo_dir(&fixture);
@@ -298,26 +303,9 @@ async fn a_failed_setup_keeps_the_worktree_and_retry_starts_it(cx: &mut TestAppC
         .expect("the failed setup");
     assert!(failed.path.exists());
     drop(store);
-    let OpResult::Threads(threads) = op(
-        Op::Thread(ThreadOp::List {
-            project_id: Some(fixture.project.clone()),
-            archived: None,
-            limit: None,
-            before: None,
-        }),
-        cx,
-    )
-    .await
-    .unwrap() else {
-        panic!("threads")
-    };
+    let threads = project_threads(&fixture, cx).await;
     assert!(threads.is_empty());
-    let OpResult::Thread(started) = op(worktree_run(&fixture, Some("notes"), None), cx)
-        .await
-        .unwrap()
-    else {
-        panic!("thread")
-    };
+    let started = expect_thread(worktree_run(&fixture, Some("notes"), None), cx).await;
     assert_eq!(started.environment_id.as_ref(), Some(&failed.id));
     let folder = environment_of(&failed.id, cx).await;
     assert_eq!(folder.status, EnvironmentStatus::Ready);
@@ -326,7 +314,7 @@ async fn a_failed_setup_keeps_the_worktree_and_retry_starts_it(cx: &mut TestAppC
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_failing_teardown_is_followed_by_worktree_remove_without_force(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let repo = repo_dir(&fixture);
@@ -335,30 +323,10 @@ async fn a_failing_teardown_is_followed_by_worktree_remove_without_force(cx: &mu
     commit_file(&repo, ".kagan/teardown", "touch teardown-ran\nexit 1\n");
     approve_setup(&fixture, cx).await;
     let (log, _track) = GitTrack::install(&repo);
-    let OpResult::Thread(started) = op(worktree_run(&fixture, Some("notes"), None), cx)
-        .await
-        .unwrap()
-    else {
-        panic!("thread")
-    };
+    let started = expect_thread(worktree_run(&fixture, Some("notes"), None), cx).await;
     let environment_id = started.environment_id.clone().unwrap();
-    op(
-        Op::Thread(ThreadOp::Stop {
-            id: started.id.clone(),
-        }),
-        cx,
-    )
-    .await
-    .unwrap();
-    wait_for_status(&started.id, ThreadStatus::Idle, cx).await;
-    op(
-        Op::Thread(ThreadOp::Archive {
-            id: started.id.clone(),
-        }),
-        cx,
-    )
-    .await
-    .unwrap();
+    stop_and_wait(&started.id, cx).await;
+    archive(&started.id, cx).await;
     let mut folder = environment_of(&environment_id, cx).await;
     for _ in 0..40 {
         cx.executor()
@@ -390,7 +358,7 @@ async fn a_failing_teardown_is_followed_by_worktree_remove_without_force(cx: &mu
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 async fn an_ignored_setup_file_is_removed_with_the_worktree(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let repo = repo_dir(&fixture);
@@ -398,12 +366,7 @@ async fn an_ignored_setup_file_is_removed_with_the_worktree(cx: &mut TestAppCont
     commit_file(&repo, ".gitignore", "marker\n");
     commit_file(&repo, ".kagan/setup", "touch marker\n");
     approve_setup(&fixture, cx).await;
-    let OpResult::Thread(started) = op(worktree_run(&fixture, Some("notes"), None), cx)
-        .await
-        .unwrap()
-    else {
-        panic!("thread")
-    };
+    let started = expect_thread(worktree_run(&fixture, Some("notes"), None), cx).await;
     let environment_id = started.environment_id.clone().unwrap();
     let folder = stop_archive_and_settle(&started.id, &environment_id, cx).await;
     assert!(!folder.path.exists(), "{folder:?}");
@@ -412,7 +375,7 @@ async fn an_ignored_setup_file_is_removed_with_the_worktree(cx: &mut TestAppCont
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 async fn an_untracked_file_names_a_capped_list_and_remove_again_clears_it(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let repo = repo_dir(&fixture);
@@ -423,12 +386,7 @@ async fn an_untracked_file_names_a_capped_list_and_remove_again_clears_it(cx: &m
         "touch block-1 block-2 block-3 block-4 block-5 block-6 block-7\n",
     );
     approve_setup(&fixture, cx).await;
-    let OpResult::Thread(started) = op(worktree_run(&fixture, Some("notes"), None), cx)
-        .await
-        .unwrap()
-    else {
-        panic!("thread")
-    };
+    let started = expect_thread(worktree_run(&fixture, Some("notes"), None), cx).await;
     let environment_id = started.environment_id.clone().unwrap();
     let folder = stop_archive_and_settle(&started.id, &environment_id, cx).await;
     assert!(folder.path.exists(), "{folder:?}");
@@ -477,32 +435,16 @@ async fn an_untracked_file_names_a_capped_list_and_remove_again_clears_it(cx: &m
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 async fn restoring_a_blocked_worktree_clears_the_reason_and_remove_is_refused(
     cx: &mut TestAppContext,
 ) {
     let fixture = Fixture::new(cx).await;
-    let repo = repo_dir(&fixture);
-    empty_repo(&repo);
-    commit_file(&repo, ".kagan/setup", "touch kept-marker\n");
-    approve_setup(&fixture, cx).await;
-    let OpResult::Thread(started) = op(worktree_run(&fixture, Some("notes"), None), cx)
-        .await
-        .unwrap()
-    else {
-        panic!("thread")
-    };
+    let started = started_setup(&fixture, "touch kept-marker\n", cx).await;
     let environment_id = started.environment_id.clone().unwrap();
     let folder = stop_archive_and_settle(&started.id, &environment_id, cx).await;
     assert_eq!(folder.status, EnvironmentStatus::Error, "{folder:?}");
-    op(
-        Op::Thread(ThreadOp::Unarchive {
-            id: started.id.clone(),
-        }),
-        cx,
-    )
-    .await
-    .unwrap();
+    unarchive(&started.id, cx).await;
     let restored = environment_of(&environment_id, cx).await;
     assert_eq!(restored.status, EnvironmentStatus::Ready, "{restored:?}");
     assert!(restored.error.is_none(), "{restored:?}");
@@ -521,19 +463,10 @@ async fn restoring_a_blocked_worktree_clears_the_reason_and_remove_is_refused(
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 async fn deleting_the_thread_is_refused_until_the_worktree_is_removed(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
-    let repo = repo_dir(&fixture);
-    empty_repo(&repo);
-    commit_file(&repo, ".kagan/setup", "touch kept-marker\n");
-    approve_setup(&fixture, cx).await;
-    let OpResult::Thread(started) = op(worktree_run(&fixture, Some("notes"), None), cx)
-        .await
-        .unwrap()
-    else {
-        panic!("thread")
-    };
+    let started = started_setup(&fixture, "touch kept-marker\n", cx).await;
     let environment_id = started.environment_id.clone().unwrap();
     let folder = stop_archive_and_settle(&started.id, &environment_id, cx).await;
     assert!(folder.error.is_some(), "{folder:?}");
@@ -577,7 +510,7 @@ fn forget_worktree(fixture: &Fixture) {
 // A worktree git lists but cannot remove heals instead of sticking in error: pruning drops the
 // stale record, and a folder that still holds work is kept with a notice naming it.
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_stale_worktree_record_heals_instead_of_sticking_in_error(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let (thread, environment_id) = refused_worktree(&fixture, cx).await;
@@ -622,7 +555,7 @@ async fn a_stale_worktree_record_heals_instead_of_sticking_in_error(cx: &mut Tes
 
 // A dirty worktree that cannot be removed tells the thread which files git would keep.
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_dirty_removal_names_its_files_on_the_thread(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let (thread, _environment) = refused_worktree(&fixture, cx).await;
@@ -639,7 +572,7 @@ async fn a_dirty_removal_names_its_files_on_the_thread(cx: &mut TestAppContext) 
 // A folder git no longer lists, holding only a tool's dot-directory, is removed, and the removal
 // finishes instead of failing on every retry.
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_forgotten_folder_with_only_tool_leftovers_is_removed(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let (_thread, environment_id) = refused_worktree(&fixture, cx).await;
@@ -666,7 +599,7 @@ async fn a_forgotten_folder_with_only_tool_leftovers_is_removed(cx: &mut TestApp
 // A forgotten folder that holds a real file is kept with its file, the removal finishes, and the
 // thread says which folder it kept.
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_forgotten_folder_with_a_file_is_kept_and_named(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let (thread, environment_id) = refused_worktree(&fixture, cx).await;
@@ -699,7 +632,7 @@ async fn a_forgotten_folder_with_a_file_is_kept_and_named(cx: &mut TestAppContex
 // A `.git` directory is a repository of its own, not git's pointer file, so a forgotten folder
 // that holds one is kept with it.
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_forgotten_folder_with_a_git_directory_is_kept(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let (_thread, environment_id) = refused_worktree(&fixture, cx).await;
@@ -727,7 +660,7 @@ fn delete_archived() -> Op {
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 async fn the_archived_delete_is_refused_until_the_refused_worktree_is_removed(
     cx: &mut TestAppContext,
 ) {
@@ -755,7 +688,7 @@ async fn the_archived_delete_is_refused_until_the_refused_worktree_is_removed(
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 async fn the_age_limit_keeps_a_thread_whose_worktree_removal_was_refused(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let (id, environment_id) = refused_worktree(&fixture, cx).await;
@@ -797,19 +730,10 @@ async fn the_age_limit_keeps_a_thread_whose_worktree_removal_was_refused(cx: &mu
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_removal_refusal_is_not_reused_for_the_next_worktree(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
-    let repo = repo_dir(&fixture);
-    empty_repo(&repo);
-    commit_file(&repo, ".kagan/setup", "touch kept-marker\n");
-    approve_setup(&fixture, cx).await;
-    let OpResult::Thread(started) = op(worktree_run(&fixture, Some("notes"), None), cx)
-        .await
-        .unwrap()
-    else {
-        panic!("thread")
-    };
+    let started = started_setup(&fixture, "touch kept-marker\n", cx).await;
     let environment_id = started.environment_id.clone().unwrap();
     let folder = stop_archive_and_settle(&started.id, &environment_id, cx).await;
     assert!(folder.path.exists(), "{folder:?}");
@@ -818,12 +742,7 @@ async fn a_removal_refusal_is_not_reused_for_the_next_worktree(cx: &mut TestAppC
         .delete_threads(std::slice::from_ref(&started.id), Timestamp(1), &[])
         .unwrap();
     drop(store);
-    let OpResult::Thread(fresh) = op(worktree_run(&fixture, Some("again"), None), cx)
-        .await
-        .unwrap()
-    else {
-        panic!("thread")
-    };
+    let fresh = expect_thread(worktree_run(&fixture, Some("again"), None), cx).await;
     assert_ne!(fresh.environment_id.as_ref(), Some(&environment_id));
     let kept = environment_of(&environment_id, cx).await;
     assert!(kept.path.exists(), "{kept:?}");
@@ -861,22 +780,20 @@ fn become_ready_clears_a_removal_reason() {
     assert!(done.environment.error.is_none());
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_project_folder_does_not_run_setup(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let repo = repo_dir(&fixture);
     empty_repo(&repo);
     commit_file(&repo, ".kagan/setup", "touch setup-ran\nexit 1\n");
-    let OpResult::Thread(started) = op(fixture.run(program()), cx).await.unwrap() else {
-        panic!("thread")
-    };
+    let started = expect_thread(fixture.run(program()), cx).await;
     assert!(pid_of(&started.id, cx).is_some());
     assert!(!repo.join("setup-ran").exists());
     let folder = environment_of(&started.environment_id.clone().unwrap(), cx).await;
     assert_eq!(folder.provider, EnvironmentProvider::Project);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_personal_folder_does_not_run_teardown(cx: &mut TestAppContext) {
     let fixture = Fixture::personal(cx).await;
     let (thread, environment_id) = started_personal(&fixture, cx).await;
@@ -885,27 +802,17 @@ async fn a_personal_folder_does_not_run_teardown(cx: &mut TestAppContext) {
     let script = folder.join(".kagan/teardown");
     std::fs::create_dir_all(script.parent().unwrap()).unwrap();
     std::fs::write(&script, format!("touch '{}'\nexit 1\n", marker.display())).unwrap();
-    let deleting = cx.update(|cx| {
-        Workspace::dispatch(
-            Op::Thread(ThreadOp::Delete {
-                id: thread.clone(),
-                approval_thread_id: None,
-            }),
-            cx,
-        )
-    });
+    let deleting = dispatch_delete(&thread, cx);
     cx.run_until_parked();
     let (approval, _) = pending_delete(cx);
-    cx.update(|cx| Workspace::answer_standalone(approval, "approve".into(), cx))
-        .await
-        .unwrap();
+    answer_approve(approval, cx).await;
     deleting.await.unwrap();
     assert!(!marker.exists());
-    assert!(!folder.exists());
+    wait_until_gone(&folder, cx);
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_setup_symlink_is_not_run_and_is_a_notice(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let repo = repo_dir(&fixture);
@@ -929,27 +836,16 @@ async fn a_setup_symlink_is_not_run_and_is_a_notice(cx: &mut TestAppContext) {
             "link",
         ],
     );
-    let OpResult::Thread(started) = op(worktree_run(&fixture, Some("notes"), None), cx)
-        .await
-        .unwrap()
-    else {
-        panic!("thread")
-    };
+    let started = expect_thread(worktree_run(&fixture, Some("notes"), None), cx).await;
     assert!(!marker.exists());
     assert!(pid_of(&started.id, cx).is_some());
-    let notice = events(&started.id, cx).await.into_iter().any(|event| {
-        matches!(
-            event.kind,
-            EventKind::Notice { ref text, .. } if text.contains(".kagan/setup") && text.contains("link")
-        )
-    });
-    assert!(notice);
+    assert!(has_notice(&started.id, &[".kagan/setup", "link"], cx).await);
     let _ = std::fs::remove_file(&marker);
     let _ = std::fs::remove_file(&target);
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_deleted_setup_in_the_working_tree_still_runs(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let repo = repo_dir(&fixture);
@@ -957,19 +853,14 @@ async fn a_deleted_setup_in_the_working_tree_still_runs(cx: &mut TestAppContext)
     commit_file(&repo, ".kagan/setup", "touch setup-ran\n");
     std::fs::remove_file(repo.join(".kagan/setup")).unwrap();
     approve_setup(&fixture, cx).await;
-    let OpResult::Thread(started) = op(worktree_run(&fixture, Some("notes"), None), cx)
-        .await
-        .unwrap()
-    else {
-        panic!("thread")
-    };
+    let started = expect_thread(worktree_run(&fixture, Some("notes"), None), cx).await;
     let folder = environment_of(&started.environment_id.clone().unwrap(), cx).await;
     assert!(folder.path.join("setup-ran").is_file());
     assert!(pid_of(&started.id, cx).is_some());
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 async fn an_uncommitted_setup_symlink_does_not_replace_the_committed_script(
     cx: &mut TestAppContext,
 ) {
@@ -982,12 +873,7 @@ async fn an_uncommitted_setup_symlink_does_not_replace_the_committed_script(
     std::fs::write(&target, "touch linked-ran\n").unwrap();
     std::os::unix::fs::symlink(&target, repo.join(".kagan/setup")).unwrap();
     approve_setup(&fixture, cx).await;
-    let OpResult::Thread(started) = op(worktree_run(&fixture, Some("notes"), None), cx)
-        .await
-        .unwrap()
-    else {
-        panic!("thread")
-    };
+    let started = expect_thread(worktree_run(&fixture, Some("notes"), None), cx).await;
     let folder = environment_of(&started.environment_id.clone().unwrap(), cx).await;
     assert!(folder.path.join("committed-ran").is_file());
     assert!(!folder.path.join("linked-ran").exists());
@@ -995,7 +881,7 @@ async fn an_uncommitted_setup_symlink_does_not_replace_the_committed_script(
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 async fn an_uncommitted_setup_is_not_run(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let repo = repo_dir(&fixture);
@@ -1003,12 +889,7 @@ async fn an_uncommitted_setup_is_not_run(cx: &mut TestAppContext) {
     let path = repo.join(".kagan/setup");
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
     std::fs::write(&path, "touch setup-ran\nexit 1\n").unwrap();
-    let OpResult::Thread(started) = op(worktree_run(&fixture, Some("notes"), None), cx)
-        .await
-        .unwrap()
-    else {
-        panic!("thread")
-    };
+    let started = expect_thread(worktree_run(&fixture, Some("notes"), None), cx).await;
     assert!(!repo.join("setup-ran").exists());
     let folder = environment_of(&started.environment_id.clone().unwrap(), cx).await;
     assert!(!folder.path.join("setup-ran").exists());
@@ -1017,7 +898,7 @@ async fn an_uncommitted_setup_is_not_run(cx: &mut TestAppContext) {
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_setup_blob_that_does_not_match_is_not_run(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let repo = repo_dir(&fixture);
@@ -1062,19 +943,7 @@ async fn a_setup_blob_that_does_not_match_is_not_run(cx: &mut TestAppContext) {
     );
     assert_eq!(worktree_count(fixture.dir.path()), 0);
     assert!(error_rows(&fixture).is_empty());
-    let OpResult::Threads(threads) = op(
-        Op::Thread(ThreadOp::List {
-            project_id: Some(fixture.project.clone()),
-            archived: None,
-            limit: None,
-            before: None,
-        }),
-        cx,
-    )
-    .await
-    .unwrap() else {
-        panic!("threads")
-    };
+    let threads = project_threads(&fixture, cx).await;
     assert!(threads.is_empty());
     let again = op(worktree_run(&fixture, Some("notes"), None), cx)
         .await
@@ -1093,7 +962,7 @@ async fn a_setup_blob_that_does_not_match_is_not_run(cx: &mut TestAppContext) {
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_failing_setup_that_mentions_removal_keeps_its_worktree(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let repo = repo_dir(&fixture);
@@ -1125,7 +994,7 @@ async fn a_failing_setup_that_mentions_removal_keeps_its_worktree(cx: &mut TestA
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 async fn checking_out_a_branch_moves_the_project_folder(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let repo = clean_repo(&fixture);
@@ -1162,7 +1031,7 @@ async fn checking_out_a_branch_moves_the_project_folder(cx: &mut TestAppContext)
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_dirty_checkout_refuses_a_new_branch_and_stays_for_the_current_one(
     cx: &mut TestAppContext,
 ) {
@@ -1207,7 +1076,7 @@ async fn a_dirty_checkout_refuses_a_new_branch_and_stays_for_the_current_one(
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_new_project_branch_takes_the_title_and_a_live_thread_blocks_the_next(
     cx: &mut TestAppContext,
 ) {
@@ -1270,7 +1139,7 @@ async fn a_new_project_branch_takes_the_title_and_a_live_thread_blocks_the_next(
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_new_project_branch_refuses_a_base_that_is_not_local(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let repo = clean_repo(&fixture);
@@ -1301,7 +1170,7 @@ async fn a_new_project_branch_refuses_a_base_that_is_not_local(cx: &mut TestAppC
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 async fn checking_out_the_unborn_branch_does_not_move_head(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let repo = repo_dir(&fixture);
@@ -1322,7 +1191,7 @@ async fn checking_out_the_unborn_branch_does_not_move_head(cx: &mut TestAppConte
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_branch_named_head_is_refused(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let repo = clean_repo(&fixture);
@@ -1350,7 +1219,7 @@ async fn a_branch_named_head_is_refused(cx: &mut TestAppContext) {
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_new_project_branch_refuses_a_name_that_exists(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let repo = clean_repo(&fixture);
@@ -1404,19 +1273,9 @@ fn clean_repo(fixture: &Fixture) -> std::path::PathBuf {
 #[cfg(unix)]
 fn project_on(fixture: &Fixture, title: Option<&str>, branch: ProjectBranch) -> Op {
     Op::Thread(ThreadOp::Run(Box::new(Run {
-        link: kg_domain::Link::Terminal,
-        project_id: fixture.project.clone(),
-        program: super::program().into(),
         title: title.map(str::to_owned),
         environment: EnvironmentSpec::ProjectOn { branch },
-        visibility: None,
-        parent_thread_id: None,
-        quiet: false,
-        lifecycle_owner_thread_id: None,
-        options: Vec::new(),
-        prompt: None,
-        prompt_file: None,
-        metadata: None,
+        ..run_in(fixture.project.clone(), super::program())
     })))
 }
 
@@ -1457,7 +1316,7 @@ fn branch_name(repo: &std::path::Path) -> String {
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_retry_after_the_setup_file_changes_drops_the_worktree(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let repo = repo_dir(&fixture);
@@ -1493,18 +1352,13 @@ async fn a_retry_after_the_setup_file_changes_drops_the_worktree(cx: &mut TestAp
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 async fn set_base_stores_a_branch_of_the_repository_and_refuses_another(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let repo = repo_dir(&fixture);
     empty_repo(&repo);
     git_in(&repo, &["branch", "-M", "main"]);
-    let OpResult::Thread(started) = op(worktree_run(&fixture, Some("notes"), None), cx)
-        .await
-        .unwrap()
-    else {
-        panic!("thread")
-    };
+    let started = expect_thread(worktree_run(&fixture, Some("notes"), None), cx).await;
     let id = started.environment_id.clone().unwrap();
     let set_base = |id: EnvironmentId, base: &str| {
         Op::Environment(EnvironmentOp::SetBase {
@@ -1533,7 +1387,7 @@ async fn set_base_stores_a_branch_of_the_repository_and_refuses_another(cx: &mut
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_teardown_symlink_is_not_run_and_is_a_notice_on_the_thread(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let repo = repo_dir(&fixture);
@@ -1557,28 +1411,20 @@ async fn a_teardown_symlink_is_not_run_and_is_a_notice_on_the_thread(cx: &mut Te
             "teardown link",
         ],
     );
-    let OpResult::Thread(started) = op(worktree_run(&fixture, Some("notes"), None), cx)
-        .await
-        .unwrap()
-    else {
-        panic!("thread")
-    };
+    let started = expect_thread(worktree_run(&fixture, Some("notes"), None), cx).await;
     let environment_id = started.environment_id.clone().unwrap();
     let folder = stop_archive_and_settle(&started.id, &environment_id, cx).await;
     assert!(!folder.path.exists(), "{folder:?}");
     assert!(!marker.exists());
-    let notice = events(&started.id, cx).await.into_iter().any(|event| {
-        matches!(
-            event.kind,
-            EventKind::Notice { ref text, .. } if text.contains(".kagan/teardown") && text.contains("link")
-        )
-    });
-    assert!(notice, "no teardown link notice on the thread");
+    assert!(
+        has_notice(&started.id, &[".kagan/teardown", "link"], cx).await,
+        "no teardown link notice on the thread"
+    );
     let _ = std::fs::remove_file(&target);
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 async fn an_unapproved_teardown_does_not_run_and_is_a_notice(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let repo = repo_dir(&fixture);
@@ -1589,39 +1435,21 @@ async fn an_unapproved_teardown_does_not_run_and_is_a_notice(cx: &mut TestAppCon
         ".kagan/teardown",
         &format!("touch '{}'\n", marker.display()),
     );
-    let OpResult::Thread(started) = op(worktree_run(&fixture, Some("notes"), None), cx)
-        .await
-        .unwrap()
-    else {
-        panic!("thread")
-    };
+    let started = expect_thread(worktree_run(&fixture, Some("notes"), None), cx).await;
     let environment_id = started.environment_id.clone().unwrap();
     stop_archive_and_settle(&started.id, &environment_id, cx).await;
     assert!(!marker.exists(), "an unapproved teardown ran");
-    let notice = events(&started.id, cx).await.into_iter().any(|event| {
-        matches!(
-            event.kind,
-            EventKind::Notice { ref text, .. } if text.contains(".kagan/teardown") && text.contains("skipped")
-        )
-    });
-    assert!(notice, "no teardown skip notice on the thread");
+    assert!(
+        has_notice(&started.id, &[".kagan/teardown", "skipped"], cx).await,
+        "no teardown skip notice on the thread"
+    );
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_teardown_changed_after_checkout_does_not_run(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
-    let repo = repo_dir(&fixture);
-    empty_repo(&repo);
-    commit_file(&repo, ".kagan/setup", ":\n");
-    commit_file(&repo, ".kagan/teardown", ":\n");
-    approve_setup(&fixture, cx).await;
-    let OpResult::Thread(started) = op(worktree_run(&fixture, Some("notes"), None), cx)
-        .await
-        .unwrap()
-    else {
-        panic!("thread")
-    };
+    let started = started_with_teardown(&fixture, cx).await;
     let environment_id = started.environment_id.clone().unwrap();
     let folder = environment_of(&environment_id, cx).await;
     let marker = fixture.dir.path().join("teardown-changed");
@@ -1632,30 +1460,17 @@ async fn a_teardown_changed_after_checkout_does_not_run(cx: &mut TestAppContext)
     .unwrap();
     stop_archive_and_settle(&started.id, &environment_id, cx).await;
     assert!(!marker.exists(), "a changed teardown ran");
-    let notice = events(&started.id, cx).await.into_iter().any(|event| {
-        matches!(
-            event.kind,
-            EventKind::Notice { ref text, .. } if text.contains(".kagan/teardown") && text.contains("skipped")
-        )
-    });
-    assert!(notice, "no teardown skip notice on the thread");
+    assert!(
+        has_notice(&started.id, &[".kagan/teardown", "skipped"], cx).await,
+        "no teardown skip notice on the thread"
+    );
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_teardown_committed_in_the_worktree_does_not_run(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
-    let repo = repo_dir(&fixture);
-    empty_repo(&repo);
-    commit_file(&repo, ".kagan/setup", ":\n");
-    commit_file(&repo, ".kagan/teardown", ":\n");
-    approve_setup(&fixture, cx).await;
-    let OpResult::Thread(started) = op(worktree_run(&fixture, Some("notes"), None), cx)
-        .await
-        .unwrap()
-    else {
-        panic!("thread")
-    };
+    let started = started_with_teardown(&fixture, cx).await;
     let environment_id = started.environment_id.clone().unwrap();
     let folder = environment_of(&environment_id, cx).await;
     let marker = fixture.dir.path().join("teardown-committed");
@@ -1679,13 +1494,10 @@ async fn a_teardown_committed_in_the_worktree_does_not_run(cx: &mut TestAppConte
     );
     stop_archive_and_settle(&started.id, &environment_id, cx).await;
     assert!(!marker.exists(), "a committed teardown ran");
-    let notice = events(&started.id, cx).await.into_iter().any(|event| {
-        matches!(
-            event.kind,
-            EventKind::Notice { ref text, .. } if text.contains(".kagan/teardown") && text.contains("skipped")
-        )
-    });
-    assert!(notice, "no teardown skip notice on the thread");
+    assert!(
+        has_notice(&started.id, &[".kagan/teardown", "skipped"], cx).await,
+        "no teardown skip notice on the thread"
+    );
 }
 
 #[cfg(unix)]
@@ -1715,7 +1527,7 @@ async fn set_variable(
 const SHOWN: &str = "printf '%s|%s|%s' \"$TEST_GLOBAL\" \"$TEST_SAME\" \"$TEST_PROJECT\"";
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_setup_script_gets_the_global_then_the_project_variables(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let repo = repo_dir(&fixture);
@@ -1726,12 +1538,7 @@ async fn a_setup_script_gets_the_global_then_the_project_variables(cx: &mut Test
     set_variable(&fixture, "TEST_SAME", true, "project-same", cx).await;
     set_variable(&fixture, "TEST_PROJECT", true, "project-value", cx).await;
     approve_setup(&fixture, cx).await;
-    let OpResult::Thread(started) = op(worktree_run(&fixture, Some("notes"), None), cx)
-        .await
-        .unwrap()
-    else {
-        panic!("thread")
-    };
+    let started = expect_thread(worktree_run(&fixture, Some("notes"), None), cx).await;
     let folder = environment_of(&started.environment_id.clone().unwrap(), cx).await;
     assert_eq!(
         std::fs::read_to_string(folder.path.join("setup-env")).unwrap(),
@@ -1740,7 +1547,7 @@ async fn a_setup_script_gets_the_global_then_the_project_variables(cx: &mut Test
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_teardown_script_gets_the_global_then_the_project_variables(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let repo = repo_dir(&fixture);
@@ -1757,29 +1564,9 @@ async fn a_teardown_script_gets_the_global_then_the_project_variables(cx: &mut T
     set_variable(&fixture, "TEST_SAME", false, "global-same", cx).await;
     set_variable(&fixture, "TEST_SAME", true, "project-same", cx).await;
     set_variable(&fixture, "TEST_PROJECT", true, "project-value", cx).await;
-    let OpResult::Thread(started) = op(worktree_run(&fixture, Some("notes"), None), cx)
-        .await
-        .unwrap()
-    else {
-        panic!("thread")
-    };
-    op(
-        Op::Thread(ThreadOp::Stop {
-            id: started.id.clone(),
-        }),
-        cx,
-    )
-    .await
-    .unwrap();
-    wait_for_status(&started.id, ThreadStatus::Idle, cx).await;
-    op(
-        Op::Thread(ThreadOp::Archive {
-            id: started.id.clone(),
-        }),
-        cx,
-    )
-    .await
-    .unwrap();
+    let started = expect_thread(worktree_run(&fixture, Some("notes"), None), cx).await;
+    stop_and_wait(&started.id, cx).await;
+    archive(&started.id, cx).await;
     for _ in 0..40 {
         if out.exists() {
             break;
@@ -1796,7 +1583,7 @@ async fn a_teardown_script_gets_the_global_then_the_project_variables(cx: &mut T
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_kagan_named_branch_takes_the_saved_prefix(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let repo = repo_dir(&fixture);
@@ -1811,16 +1598,13 @@ async fn a_kagan_named_branch_takes_the_saved_prefix(cx: &mut TestAppContext) {
     )
     .await
     .unwrap();
-    let OpResult::Thread(started) = op(worktree_run(&fixture, None, None), cx).await.unwrap()
-    else {
-        panic!("thread")
-    };
+    let started = expect_thread(worktree_run(&fixture, None, None), cx).await;
     let folder = environment_of(&started.environment_id.clone().unwrap(), cx).await;
     let branch = folder.branch.unwrap_or_default();
     assert!(branch.starts_with("feat/"), "{branch}");
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 async fn a_worktree_in_a_personal_project_points_to_the_personal_environment(
     cx: &mut TestAppContext,
 ) {
@@ -1839,34 +1623,22 @@ async fn a_worktree_in_a_personal_project_points_to_the_personal_environment(
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 async fn hidden_caller_owned_stopped_clean_thread_deletes_without_approval(
     cx: &mut TestAppContext,
 ) {
     let fixture = Fixture::new(cx).await;
     let repo = repo_dir(&fixture);
     empty_repo(&repo);
-    let OpResult::Thread(caller) = op(fixture.run(program()), cx).await.unwrap() else {
-        panic!("caller")
-    };
+    let caller = expect_thread(fixture.run(program()), cx).await;
     let Op::Thread(ThreadOp::Run(mut run)) = worktree_run(&fixture, Some("ephemeral"), None) else {
         panic!("run")
     };
     run.visibility = Some(kg_domain::Visibility::Hidden);
     run.parent_thread_id = Some(caller.id.clone());
     run.lifecycle_owner_thread_id = Some(caller.id.clone());
-    let OpResult::Thread(child) = op(Op::Thread(ThreadOp::Run(run)), cx).await.unwrap() else {
-        panic!("child")
-    };
-    op(
-        Op::Thread(ThreadOp::Stop {
-            id: child.id.clone(),
-        }),
-        cx,
-    )
-    .await
-    .unwrap();
-    wait_for_status(&child.id, ThreadStatus::Idle, cx).await;
+    let child = expect_thread(Op::Thread(ThreadOp::Run(run)), cx).await;
+    stop_and_wait(&child.id, cx).await;
     let (_present, gone) = async_channel::bounded::<()>(1);
     let deleted = cx.update(|cx| {
         Workspace::dispatch_for(
@@ -1887,44 +1659,27 @@ async fn hidden_caller_owned_stopped_clean_thread_deletes_without_approval(
 }
 
 #[cfg(unix)]
-#[gpui_kit::test]
+#[gpui::test]
 async fn hidden_caller_owned_thread_with_dependent_requires_approval(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let repo = repo_dir(&fixture);
     empty_repo(&repo);
-    let OpResult::Thread(caller) = op(fixture.run(program()), cx).await.unwrap() else {
-        panic!("caller")
-    };
+    let caller = expect_thread(fixture.run(program()), cx).await;
     let Op::Thread(ThreadOp::Run(mut run)) = worktree_run(&fixture, Some("ephemeral"), None) else {
         panic!("run")
     };
     run.visibility = Some(kg_domain::Visibility::Hidden);
     run.parent_thread_id = Some(caller.id.clone());
     run.lifecycle_owner_thread_id = Some(caller.id.clone());
-    let OpResult::Thread(child) = op(Op::Thread(ThreadOp::Run(run)), cx).await.unwrap() else {
-        panic!("child")
-    };
+    let child = expect_thread(Op::Thread(ThreadOp::Run(run)), cx).await;
     let Op::Thread(ThreadOp::Run(mut dependent_run)) =
         worktree_run(&fixture, Some("dependent"), None)
     else {
         panic!("dependent_run")
     };
     dependent_run.lifecycle_owner_thread_id = Some(child.id.clone());
-    let OpResult::Thread(dependent) = op(Op::Thread(ThreadOp::Run(dependent_run)), cx)
-        .await
-        .unwrap()
-    else {
-        panic!("dependent")
-    };
-    op(
-        Op::Thread(ThreadOp::Stop {
-            id: child.id.clone(),
-        }),
-        cx,
-    )
-    .await
-    .unwrap();
-    wait_for_status(&child.id, ThreadStatus::Idle, cx).await;
+    let dependent = expect_thread(Op::Thread(ThreadOp::Run(dependent_run)), cx).await;
+    stop_and_wait(&child.id, cx).await;
     let (gone_sender, gone) = async_channel::bounded::<()>(1);
     let (questions, asked) = async_channel::unbounded();
     let requester = crate::Requester::new(gone).waiting_on(questions);

@@ -1,11 +1,10 @@
 use crate::kagan::dispatch;
-use gpui_kit::component::switch::Switch;
-use gpui_kit::component::{ActiveTheme as _, FocusableExt as _};
-use gpui_kit::{
+use gpui::{
     AnyElement, App, ElementId, InteractiveElement as _, IntoElement, ParentElement as _, Role,
     SharedString, StatefulInteractiveElement as _, Styled as _, Window, div, px,
 };
 use kg_domain::Op;
+use kg_kit::component::ActiveTheme as _;
 
 use super::nav::Category;
 
@@ -126,13 +125,15 @@ pub(super) fn switch(
             .aria_label(title)
             .key_context(ITEM)
             .on_action(move |_: &ActivateItem, window, cx| set(!on, window, cx))
-            .child(
-                Switch::new(ElementId::Name(format!("{id}-switch").into()))
-                    .checked(on)
-                    .tab_stop(false)
-                    .focus_ring(false)
-                    .on_click(move |checked: &bool, window, cx| clicked(*checked, window, cx)),
-            ),
+            .on_click(move |_, window, cx| clicked(!on, window, cx))
+            .child(crate::design::popover::switch(
+                if on {
+                    crate::design::popover::Switch::On
+                } else {
+                    crate::design::popover::Switch::Off
+                },
+                cx,
+            )),
     )
     .into_any_element()
 }

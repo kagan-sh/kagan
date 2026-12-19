@@ -1,13 +1,13 @@
 use std::path::PathBuf;
 
-use gpui_kit::component::input::{InputEvent, InputState, TextareaState};
-use gpui_kit::{
+use gpui::{
     AppContext as _, Context, Entity, EventEmitter, FocusHandle, Focusable as _,
     InteractiveElement as _, IntoElement, KeyBinding, ParentElement as _, Render, Styled as _,
     Subscription, Task, Window, actions, div,
 };
 use kg_core::Workspace;
 use kg_domain::{Op, OpResult, ProjectId, Skill, SkillOp, SkillSource, SkillTemplate};
+use kg_kit::component::input::{InputEvent, InputState, TextareaState};
 
 use super::Kagan;
 use super::screen::{Center, FocusReturn};
@@ -376,11 +376,11 @@ impl Page {
         }));
     }
 
-    fn query_is_empty(&self, cx: &gpui_kit::App) -> bool {
+    fn query_is_empty(&self, cx: &gpui::App) -> bool {
         self.query.read(cx).value().trim().is_empty()
     }
 
-    pub(in crate::kagan) fn search_focus(&self, cx: &gpui_kit::App) -> FocusHandle {
+    pub(in crate::kagan) fn search_focus(&self, cx: &gpui::App) -> FocusHandle {
         self.query.focus_handle(cx)
     }
 
@@ -393,7 +393,7 @@ impl Page {
                 .all(|skill| skill.source != SkillSource::User)
     }
 
-    fn visible(&self, cx: &gpui_kit::App) -> Vec<Skill> {
+    fn visible(&self, cx: &gpui::App) -> Vec<Skill> {
         let query = self.query.read(cx).value().trim().to_lowercase();
         let mut skills: Vec<Skill> = self
             .listing

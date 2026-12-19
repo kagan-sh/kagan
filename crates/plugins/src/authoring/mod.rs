@@ -1,5 +1,28 @@
 pub(crate) mod contributions;
 pub(crate) mod development;
+pub(crate) mod icon;
 pub(crate) mod manifest;
 pub(crate) mod script;
 pub(crate) mod share;
+
+use std::path::Path;
+
+use crate::module::HostModule;
+
+pub(crate) fn type_modules(root: &Path) -> Vec<HostModule> {
+    let jobs = crate::jobs::Jobs::new();
+    crate::area::modules(
+        &kg_domain::PluginId("dev.kagan.types".into()),
+        crate::area::Values {
+            settings: std::rc::Rc::default(),
+            secrets: crate::secret::Store::new(None, root.to_path_buf()),
+            status: None,
+        },
+        &jobs,
+        None,
+        root,
+    )
+    .into_iter()
+    .map(|(_, module)| module)
+    .collect()
+}

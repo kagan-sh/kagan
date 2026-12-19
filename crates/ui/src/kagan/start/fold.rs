@@ -1,13 +1,13 @@
 use crate::design;
 use crate::theme::{SpaceStep, TypeScale as _, fixed, space};
-use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::{h_flex, v_flex};
-use gpui_kit::prelude::FluentBuilder as _;
-use gpui_kit::{
+use gpui::prelude::FluentBuilder as _;
+use gpui::{
     AnyElement, App, Context, InteractiveElement as _, IntoElement, ParentElement as _,
     StatefulInteractiveElement as _, Styled as _, Window, div, px,
 };
 use kg_domain::ProjectKind;
+use kg_kit::component::ActiveTheme as _;
+use kg_kit::component::{h_flex, v_flex};
 
 use super::{BranchPick, Branches, Fold, StartFolder, base_label};
 use crate::kagan::controls::dispatch;
@@ -34,7 +34,6 @@ impl Kagan {
             .w_full()
             .min_w_0()
             .items_center()
-            .justify_center()
             .gap(px(space(SpaceStep::Lg, cx)))
             .child(
                 div().min_w_0().whitespace_nowrap().text_ellipsis().child(
@@ -46,7 +45,7 @@ impl Kagan {
                         .aria_label(sentence)
                         .when_some(tip, |line, tip| {
                             line.tooltip(move |window, cx| {
-                                gpui_kit::component::tooltip::Tooltip::new(tip.clone())
+                                kg_kit::component::tooltip::Tooltip::new(tip.clone())
                                     .build(window, cx)
                             })
                         })
@@ -62,7 +61,7 @@ impl Kagan {
                                         .text_ellipsis()
                                         .ml(px(space(SpaceStep::Xs, cx)))
                                         .text_color(cx.theme().foreground)
-                                        .font_weight(gpui_kit::FontWeight::MEDIUM)
+                                        .font_weight(gpui::FontWeight::MEDIUM)
                                         .child(strong)
                                 })),
                         ),

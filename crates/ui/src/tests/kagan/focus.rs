@@ -1,14 +1,14 @@
 //! The focus model: where the keyboard starts, how it moves, and what it can reach.
 
-use gpui_kit::{AppContext as _, Entity, Role, TestAppContext};
+use gpui::{AppContext as _, Entity, Role, TestAppContext};
 use kg_core::Workspace;
 use kg_domain::ThreadId;
 
 use crate::kagan::Kagan;
 use crate::tests::kagan::{
-    chord, click, focused_name, focused_of, label, open, open_empty, role_of, run_shell,
-    set_preference, setup, shown, shows, start_plugin, thread_record, value_of, visible_of,
-    wait_for_mark, wait_until,
+    ask_yes_no, chord, click, focused_name, focused_of, label, open, open_empty, role_of,
+    run_shell, set_preference, setup, shown, shows, start_plugin, thread_record, value_of,
+    visible_of, wait_for_mark, wait_until,
 };
 
 fn open_with_a_thread(cx: &mut TestAppContext) -> (Entity<Kagan>, ThreadId) {
@@ -20,7 +20,7 @@ fn open_with_a_thread(cx: &mut TestAppContext) -> (Entity<Kagan>, ThreadId) {
     (kagan, id)
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_hidden_sidebar_starts_on_the_page(cx: &mut TestAppContext) {
     setup(cx);
     run_shell(cx);
@@ -35,7 +35,7 @@ fn a_hidden_sidebar_starts_on_the_page(cx: &mut TestAppContext) {
     assert_eq!(focused_name(cx, window).as_deref(), Some("terminal"));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn hiding_the_sidebar_leaves_the_keyboard_on_the_page(cx: &mut TestAppContext) {
     let (_kagan, id) = open_with_a_thread(cx);
     let window = cx.update(|cx| cx.windows()[0]);
@@ -48,7 +48,7 @@ fn hiding_the_sidebar_leaves_the_keyboard_on_the_page(cx: &mut TestAppContext) {
     assert_eq!(focused_name(cx, window).as_deref(), Some("terminal"));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_terminal_names_itself(cx: &mut TestAppContext) {
     let (_kagan, _id) = open_with_a_thread(cx);
     let window = cx.update(|cx| cx.windows()[0]);
@@ -56,14 +56,14 @@ fn the_terminal_names_itself(cx: &mut TestAppContext) {
     assert_eq!(label(cx, window, "terminal"), "Terminal");
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_window_with_no_thread_starts_on_the_list(cx: &mut TestAppContext) {
     let (_kagan, _window, _data) = open(cx);
     let window = cx.update(|cx| cx.windows()[0]);
     assert_eq!(focused_name(cx, window).as_deref(), Some("sidebar-pane"));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_focused_row_shows_its_actions(cx: &mut TestAppContext) {
     let (_kagan, id) = open_with_a_thread(cx);
     let window = cx.update(|cx| cx.windows()[0]);
@@ -75,7 +75,7 @@ fn a_focused_row_shows_its_actions(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn tab_never_leaves_nothing_focused(cx: &mut TestAppContext) {
     let (_kagan, _id) = open_with_a_thread(cx);
     let window = cx.update(|cx| cx.windows()[0]);
@@ -89,7 +89,7 @@ fn tab_never_leaves_nothing_focused(cx: &mut TestAppContext) {
     }
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn f6_reaches_the_archived_search_from_the_sidebar(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let id = run_shell(cx);
@@ -108,7 +108,7 @@ fn f6_reaches_the_archived_search_from_the_sidebar(cx: &mut TestAppContext) {
     assert_eq!(focused_of(cx, window, "archived-search"), Some(true));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn f6_reaches_the_skills_search_from_the_sidebar(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     cx.update_window(window, |_, window, cx| {
@@ -124,7 +124,7 @@ fn f6_reaches_the_skills_search_from_the_sidebar(cx: &mut TestAppContext) {
     assert_eq!(focused_of(cx, window, "skills-search"), Some(true));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn f6_reaches_the_project_page_close_from_the_sidebar(cx: &mut TestAppContext) {
     use kg_core::Workspace;
     use kg_domain::{Op, SettingsOp};
@@ -148,7 +148,7 @@ fn f6_reaches_the_project_page_close_from_the_sidebar(cx: &mut TestAppContext) {
     assert_eq!(focused_of(cx, window, "project-settings-close"), Some(true));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn tab_on_the_new_thread_form_never_leaves_nothing_focused(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     cx.simulate_keystrokes(window, &chord("NewThread"));
@@ -163,7 +163,7 @@ fn tab_on_the_new_thread_form_never_leaves_nothing_focused(cx: &mut TestAppConte
     }
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn f6_walks_the_sections_and_shift_f6_walks_back(cx: &mut TestAppContext) {
     let (_kagan, id) = open_with_a_thread(cx);
     let window = cx.update(|cx| cx.windows()[0]);
@@ -187,7 +187,7 @@ fn f6_walks_the_sections_and_shift_f6_walks_back(cx: &mut TestAppContext) {
     assert_eq!(focused_of(cx, window, "details-header"), Some(true));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn settings_takes_the_keyboard_and_keeps_it(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     cx.simulate_keystrokes(window, &crate::tests::kagan::chord("OpenSettings"));
@@ -207,7 +207,7 @@ fn settings_takes_the_keyboard_and_keeps_it(cx: &mut TestAppContext) {
     }
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_keyboard_section_opens_with_the_arrows_and_enter(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     cx.simulate_keystrokes(window, &crate::tests::kagan::chord("OpenSettings"));
@@ -224,7 +224,7 @@ fn the_keyboard_section_opens_with_the_arrows_and_enter(cx: &mut TestAppContext)
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_new_thread_form_starts_on_the_title(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     cx.simulate_keystrokes(window, &chord("NewThread"));
@@ -234,7 +234,7 @@ fn the_new_thread_form_starts_on_the_title(cx: &mut TestAppContext) {
     assert_eq!(label(cx, window, "start-title"), "Thread title");
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn escape_leaves_the_new_thread_screen_on_the_thread_it_covered(cx: &mut TestAppContext) {
     let (_kagan, id) = open_with_a_thread(cx);
     let window = cx.update(|cx| cx.windows()[0]);
@@ -249,7 +249,7 @@ fn escape_leaves_the_new_thread_screen_on_the_thread_it_covered(cx: &mut TestApp
     assert_eq!(focused_of(cx, window, "terminal"), Some(false));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_key_with_nothing_to_do_says_why(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_empty(cx);
 
@@ -269,11 +269,8 @@ fn a_key_with_nothing_to_do_says_why(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn the_attention_key_on_the_thread_that_needs_you_says_so(cx: &mut TestAppContext) {
-    use kg_core::Workspace;
-    use kg_domain::{InteractionOption, Op, ThreadOp};
-
     let (kagan, window, _data) = open(cx);
     let id = run_shell(cx);
     let other = run_shell(cx);
@@ -282,32 +279,7 @@ fn the_attention_key_on_the_thread_that_needs_you_says_so(cx: &mut TestAppContex
         shows(cx, window, &format!("thread-{}", id.0))
             && shows(cx, window, &format!("thread-{}", other.0))
     });
-    let _asking = cx.update(|cx| {
-        Workspace::dispatch(
-            Op::Thread(ThreadOp::Ask {
-                id: id.clone(),
-                title: "Keep going?".into(),
-                options: vec![
-                    InteractionOption {
-                        id: "yes".into(),
-                        label: "Yes".into(),
-                        description: None,
-                        role: None,
-                    },
-                    InteractionOption {
-                        id: "no".into(),
-                        label: "No".into(),
-                        description: None,
-                        role: None,
-                    },
-                ],
-                describe: Vec::new(),
-                other: false,
-                fields: None,
-            }),
-            cx,
-        )
-    });
+    let _asking = ask_yes_no(cx, &id, "Keep going?");
     wait_for_mark(cx, window, &mark, "needs you");
     click(cx, window, &format!("thread-{}", id.0));
     assert_eq!(label(cx, window, &mark), "needs you");
@@ -320,7 +292,7 @@ fn the_attention_key_on_the_thread_that_needs_you_says_so(cx: &mut TestAppContex
     assert_ne!(label(cx, window, "toast-message"), "No thread needs you.");
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn f6_on_the_empty_window_never_leaves_nothing_focused(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_empty(cx);
     for press in 1..=4 {
@@ -333,7 +305,7 @@ fn f6_on_the_empty_window_never_leaves_nothing_focused(cx: &mut TestAppContext) 
     }
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn f6_walks_the_list_the_page_and_the_drawer(cx: &mut TestAppContext) {
     let (_kagan, _id) = open_with_a_thread(cx);
     let window = cx.update(|cx| cx.windows()[0]);
@@ -363,7 +335,7 @@ fn f6_walks_the_list_the_page_and_the_drawer(cx: &mut TestAppContext) {
     panic!("F6 never reached the drawer's header");
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn f6_on_the_new_thread_screen_never_leaves_nothing_focused(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_empty(cx);
     cx.simulate_keystrokes(window, &chord("NewThread"));
@@ -378,7 +350,7 @@ fn f6_on_the_new_thread_screen_never_leaves_nothing_focused(cx: &mut TestAppCont
     }
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn f6_returns_to_the_new_thread_screen_on_its_title(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_empty(cx);
     cx.simulate_keystrokes(window, &chord("NewThread"));
@@ -399,7 +371,7 @@ fn f6_returns_to_the_new_thread_screen_on_its_title(cx: &mut TestAppContext) {
 
 // The plugin ask hides the Title field, so F6 must land on the ask's own field rather than a
 // control the screen does not draw.
-#[gpui_kit::test]
+#[gpui::test]
 fn f6_on_the_plugin_ask_lands_on_its_own_field(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_empty(cx);
     start_plugin(cx);
@@ -415,7 +387,7 @@ fn f6_on_the_plugin_ask_lands_on_its_own_field(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn escape_after_f6_on_the_empty_window_leaves_a_named_control(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_empty(cx);
     cx.simulate_keystrokes(window, "f6");
@@ -432,7 +404,7 @@ fn escape_after_f6_on_the_empty_window_leaves_a_named_control(cx: &mut TestAppCo
 
 // U1: with nothing in the work column the only thing to act on is the door back to the list, so
 // hiding the list hands the keyboard to it, once and on the same handle every frame.
-#[gpui_kit::test]
+#[gpui::test]
 fn hiding_the_list_with_no_thread_lands_on_the_show_list_door(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_empty(cx);
     cx.simulate_keystrokes(window, &chord("ToggleSidebar"));
@@ -469,7 +441,7 @@ fn hiding_the_list_with_no_thread_lands_on_the_show_list_door(cx: &mut TestAppCo
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn hiding_the_list_on_a_page_lands_on_that_pages_close(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let id = run_shell(cx);

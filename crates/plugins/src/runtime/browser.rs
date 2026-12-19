@@ -1,4 +1,4 @@
-use gpui_shell::{HostArguments, HostError, HostModule};
+use crate::module::{HostArguments, HostError, HostModule};
 use kg_domain::{BrowserOp, Op, ThreadId};
 
 use crate::area::{argument, dispatch, error, from_host};
@@ -9,49 +9,58 @@ pub(crate) const CALLS: [(&str, Build); 14] = [
     ("open", |a| {
         Ok(BrowserOp::Open {
             thread_id: thread_id(a)?,
+            tab: None,
             url: a.string(1)?.to_owned(),
         })
     }),
     ("status", |a| {
         Ok(BrowserOp::Status {
             thread_id: thread_id(a)?,
+            tab: None,
         })
     }),
     ("snapshot", |a| {
         Ok(BrowserOp::Snapshot {
             thread_id: thread_id(a)?,
+            tab: None,
         })
     }),
     ("goto", |a| {
         Ok(BrowserOp::Goto {
             thread_id: thread_id(a)?,
+            tab: None,
             url: a.string(1)?.to_owned(),
         })
     }),
     ("back", |a| {
         Ok(BrowserOp::Back {
             thread_id: thread_id(a)?,
+            tab: None,
         })
     }),
     ("forward", |a| {
         Ok(BrowserOp::Forward {
             thread_id: thread_id(a)?,
+            tab: None,
         })
     }),
     ("reload", |a| {
         Ok(BrowserOp::Reload {
             thread_id: thread_id(a)?,
+            tab: None,
         })
     }),
     ("click", |a| {
         Ok(BrowserOp::Click {
             thread_id: thread_id(a)?,
+            tab: None,
             ref_id: whole(a, 1)?,
         })
     }),
     ("fill", |a| {
         Ok(BrowserOp::Fill {
             thread_id: thread_id(a)?,
+            tab: None,
             ref_id: whole(a, 1)?,
             text: Some(a.string(2)?.to_owned()),
             file: None,
@@ -60,18 +69,21 @@ pub(crate) const CALLS: [(&str, Build); 14] = [
     ("type", |a| {
         Ok(BrowserOp::Type {
             thread_id: thread_id(a)?,
+            tab: None,
             text: a.string(1)?.to_owned(),
         })
     }),
     ("press", |a| {
         Ok(BrowserOp::Press {
             thread_id: thread_id(a)?,
+            tab: None,
             key: a.string(1)?.to_owned(),
         })
     }),
     ("select", |a| {
         Ok(BrowserOp::Select {
             thread_id: thread_id(a)?,
+            tab: None,
             ref_id: whole(a, 1)?,
             option: a.string(2)?.to_owned(),
         })
@@ -79,6 +91,7 @@ pub(crate) const CALLS: [(&str, Build); 14] = [
     ("scroll", |a| {
         Ok(BrowserOp::Scroll {
             thread_id: thread_id(a)?,
+            tab: None,
             dy: distance(a, 1)?,
         })
     }),

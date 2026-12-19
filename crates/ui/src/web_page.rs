@@ -3,23 +3,23 @@ use std::sync::{
     atomic::{AtomicU64, Ordering::Relaxed},
 };
 
-use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::prelude::FluentBuilder as _;
-use gpui_kit::{
-    AnyElement, App, AppContext as _, Context, ElementId, Entity, InteractiveElement as _,
-    IntoElement, ParentElement as _, Render, Role, SharedString, Styled as _, Window, div,
-};
+use browser_events::{PASSKEY_SCRIPT, event_from_ipc};
 
-use crate::theme::TypeScale as _;
-use crate::ui_observe::UiObserveExt as _;
-use crate::ui_registry::Facts;
+use gpui::{
+    AnyElement, App, AppContext as _, Context, Entity, IntoElement, ParentElement as _, Render,
+    Styled as _, Window, div,
+};
 
 struct LoadMark {
     armed: AtomicU64,
     started: AtomicU64,
 }
 
-type LoadSignal = (async_channel::Sender<u64>, Arc<LoadMark>);
+struct LoadSignal {
+    loads: async_channel::Sender<u64>,
+    mark: Arc<LoadMark>,
+    events: async_channel::Sender<BrowserEvent>,
+}
 
 type LoadWait = (
     async_channel::Sender<u64>,
@@ -29,8 +29,17 @@ type LoadWait = (
 
 const RUNTIME: &str = "This page needs the Microsoft Edge WebView2 Runtime. Download it from https://developer.microsoft.com/microsoft-edge/webview2/.";
 
+pub(crate) const MAX_LIVE_PAGES: usize = 4;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum WebSurfaceKind {
+    PluginPanel,
+    Prototype,
+    Browser,
+}
+
 fn hresult(code: &str) -> String {
-    // `0x` and the digits stay apart in source so view-colors.sh does not treat the HRESULT as a color.
+    // `0x` and the digits stay apart in source so check.py view-colors does not treat the HRESULT as a color.
     format!("0x{code}")
 }
 
@@ -41,7 +50,8 @@ pub(crate) fn failure(error: &str) -> String {
         "The browser needs an X11 window. On Wayland, start kagan where DISPLAY is set (XWayland) without GDK_BACKEND=wayland (e.g. GDK_BACKEND=x11)."
             .to_owned()
     } else {
-        format!("The page could not open: {error}")
+        kg_core::log::error(format_args!("a web page could not open: {error}"));
+        "The page could not open. Close and reopen it to try again.".to_owned()
     }
 }
 
@@ -72,14 +82,46 @@ fn sweep_page_dirs(data: &std::path::Path) {
     }
 }
 
+#[derive(Default)]
+struct Views(Vec<gpui::WeakEntity<kg_webview::WebView>>);
+
+impl gpui::Global for Views {}
+
+fn new_view(view: kg_webview::WebView, cx: &mut App) -> Entity<kg_webview::WebView> {
+    let entity = cx.new(|_| view);
+    let views = cx.default_global::<Views>();
+    views.0.retain(|weak| weak.upgrade().is_some());
+    views.0.push(entity.downgrade());
+    entity
+}
+
+pub(crate) fn visible_views(
+    cx: &App,
+    window: gpui::AnyWindowHandle,
+) -> Vec<Entity<kg_webview::WebView>> {
+    let Some(views) = cx.try_global::<Views>() else {
+        return Vec::new();
+    };
+    views
+        .0
+        .iter()
+        .filter_map(gpui::WeakEntity::upgrade)
+        .filter(|view| {
+            let view = view.read(cx);
+            view.visible() && view.window_handle() == window && !view.clip().is_empty()
+        })
+        .collect()
+}
+
 pub(crate) struct WebPage {
-    view: Entity<gpui_webview::WebView>,
+    view: Entity<kg_webview::WebView>,
     loads: async_channel::Sender<u64>,
     finished: async_channel::Receiver<u64>,
     mark: Arc<LoadMark>,
+    events: async_channel::Receiver<BrowserEvent>,
 }
 
-// wry reports WebKit's `Committed` event as its `Started` event, so a load it reported is one
+// kg-webview reports WebKit's `Committed` event as its `Started` event, so a load it reported is one
 // whose response arrived. The request that answer belongs to is the number stored when it began.
 #[cfg(any(test, target_os = "linux"))]
 fn committed(mark: &LoadMark) -> bool {
@@ -114,9 +156,7 @@ impl WebPage {
 
     #[cfg(target_os = "linux")]
     pub(crate) fn in_flight(&self, cx: &App) -> bool {
-        use webkit2gtk::WebViewExt as _;
-        use wry::WebViewExtUnix as _;
-        self.view.read(cx).raw().webview().is_loading()
+        self.view.read(cx).is_loading()
     }
 
     pub(crate) fn loading(&self) -> LoadWait {
@@ -133,23 +173,24 @@ impl WebPage {
         epoch
     }
 
-    pub(crate) fn view(&self) -> &Entity<gpui_webview::WebView> {
+    pub(crate) fn view(&self) -> &Entity<kg_webview::WebView> {
         &self.view
     }
 
+    pub(crate) fn events(&self) -> async_channel::Receiver<BrowserEvent> {
+        self.events.clone()
+    }
+
     pub(crate) fn url(&self, cx: &App) -> String {
-        self.view.read(cx).raw().url().unwrap_or_default()
+        self.view.read(cx).url()
     }
 
     // Stops a page's `alert`, `confirm` and `prompt` from blocking the agent's command.
     #[cfg(target_os = "windows")]
     pub(crate) fn quiet_dialogs(&self, cx: &App) -> Result<(), String> {
-        use wry::WebViewExtWindows as _;
-        let webview = self.view.read(cx).raw().webview();
-        // SAFETY: the WebView2 settings are read on the UI thread that owns the page.
-        let settings = unsafe { webview.Settings() }.map_err(|error| error.to_string())?;
-        // SAFETY: the settings object belongs to this page and stays alive for the call.
-        unsafe { settings.SetAreDefaultScriptDialogsEnabled(false) }
+        self.view
+            .read(cx)
+            .quiet_dialogs()
             .map_err(|error| error.to_string())
     }
 
@@ -168,7 +209,6 @@ impl WebPage {
     pub(crate) fn reload(&self, cx: &App) -> Result<(), String> {
         self.view
             .read(cx)
-            .raw()
             .reload()
             .map_err(|error| error.to_string())
     }
@@ -176,7 +216,6 @@ impl WebPage {
     pub(crate) fn clear_data(&self, cx: &App) -> Result<(), String> {
         self.view
             .read(cx)
-            .raw()
             .clear_all_browsing_data()
             .map_err(|error| error.to_string())
     }
@@ -202,96 +241,110 @@ impl Render for WebPage {
 
 // A page's own answer to one script, for the Browser tab and a plugin web panel alike.
 pub(crate) fn eval_script(
-    view: &Entity<gpui_webview::WebView>,
+    view: &Entity<kg_webview::WebView>,
     script: &str,
     reply: async_channel::Sender<Option<String>>,
     cx: &App,
 ) -> Result<(), String> {
     view.read(cx)
-        .raw()
         .evaluate_script_with_callback(script, move |value| {
             let _ = reply.try_send(Some(value)); // The caller may have stopped waiting; then no one reads the reply.
         })
         .map_err(|error| error.to_string())
 }
 
-pub(crate) fn open(
-    window: &mut Window,
-    cx: &mut App,
-    configure: impl for<'a> FnOnce(wry::WebViewBuilder<'a>) -> wry::WebViewBuilder<'a>,
-) -> Result<Entity<WebPage>, String> {
-    let (loads, finished) = async_channel::unbounded();
-    let mark = Arc::new(LoadMark::opening());
-    let view = open_view_with_loads(
-        window,
-        cx,
-        configure,
-        Some((loads.clone(), Arc::clone(&mark))),
-    )?;
-    Ok(cx.new(|_| WebPage {
-        view,
-        loads,
-        finished,
-        mark,
-    }))
-}
-
 // The native view alone, for a caller that drives the page itself, such as a plugin web panel.
 pub(crate) fn open_view(
+    kind: WebSurfaceKind,
     window: &mut Window,
     cx: &mut App,
-    configure: impl for<'a> FnOnce(wry::WebViewBuilder<'a>) -> wry::WebViewBuilder<'a>,
-) -> Result<Entity<gpui_webview::WebView>, String> {
-    open_view_with_loads(window, cx, configure, None)
+    configure: impl FnOnce(kg_webview::WebViewBuilder) -> kg_webview::WebViewBuilder,
+) -> Result<Entity<kg_webview::WebView>, String> {
+    open_surface(kind, window, cx, configure, None)
 }
 
-fn open_view_with_loads(
+fn open_surface(
+    kind: WebSurfaceKind,
     window: &mut Window,
     cx: &mut App,
-    configure: impl for<'a> FnOnce(wry::WebViewBuilder<'a>) -> wry::WebViewBuilder<'a>,
+    configure: impl FnOnce(kg_webview::WebViewBuilder) -> kg_webview::WebViewBuilder,
     loads: Option<LoadSignal>,
-) -> Result<Entity<gpui_webview::WebView>, String> {
+) -> Result<Entity<kg_webview::WebView>, String> {
+    match kind {
+        WebSurfaceKind::PluginPanel | WebSurfaceKind::Prototype => {
+            open_private(kind, window, cx, configure, loads)
+        }
+        WebSurfaceKind::Browser => open_browser_surface(window, cx, configure, loads),
+    }
+}
+
+fn open_private(
+    kind: WebSurfaceKind,
+    window: &mut Window,
+    cx: &mut App,
+    configure: impl FnOnce(kg_webview::WebViewBuilder) -> kg_webview::WebViewBuilder,
+    loads: Option<LoadSignal>,
+) -> Result<Entity<kg_webview::WebView>, String> {
     #[cfg(target_os = "windows")]
     {
-        open_windows(window, cx, configure, loads)
+        open_windows(kind, window, cx, configure, loads)
     }
     #[cfg(not(target_os = "windows"))]
     {
-        let builder = with_loads(configure(private(wry::WebViewBuilder::new())), loads);
-        let view = build_view(builder, window, cx)?;
+        let builder = with_loads(
+            configure(private_builder(kind, kg_webview::WebViewBuilder::new(), cx)),
+            loads,
+        );
+        let view = new_view(build_view(builder, window, cx)?, cx);
         #[cfg(target_os = "linux")]
         restrain(&view, cx);
-        Ok(cx.new(|_| view))
+        Ok(view)
     }
 }
 
 fn with_loads(
-    builder: wry::WebViewBuilder<'_>,
+    builder: kg_webview::WebViewBuilder,
     loads: Option<LoadSignal>,
-) -> wry::WebViewBuilder<'_> {
-    let Some((loads, mark)) = loads else {
+) -> kg_webview::WebViewBuilder {
+    let Some(LoadSignal {
+        loads,
+        mark,
+        events,
+    }) = loads
+    else {
         return builder;
     };
-    builder.with_on_page_load_handler(move |event, _| match event {
-        wry::PageLoadEvent::Started => mark.started.store(mark.armed.load(Relaxed), Relaxed),
-        wry::PageLoadEvent::Finished => {
-            let _ = loads.try_send(mark.started.load(Relaxed)); // The watcher may have ended; then no one waits for the mark.
+    builder.with_on_page_load_handler(move |event, _| {
+        if event == kg_webview::PageLoadEvent::Started {
+            let _ = events.try_send(BrowserEvent::Navigated);
         }
+        report_load(event, &mark, &loads);
     })
 }
 
-pub(crate) fn private(builder: wry::WebViewBuilder<'_>) -> wry::WebViewBuilder<'_> {
+fn report_load(
+    event: kg_webview::PageLoadEvent,
+    mark: &LoadMark,
+    loads: &async_channel::Sender<u64>,
+) {
+    match event {
+        kg_webview::PageLoadEvent::Started => mark.started.store(mark.armed.load(Relaxed), Relaxed),
+        kg_webview::PageLoadEvent::Finished | kg_webview::PageLoadEvent::Failed => {
+            let _ = loads.try_send(mark.started.load(Relaxed)); // The watcher may have ended; then no one waits for the mark.
+        }
+    }
+}
+
+pub(crate) fn private(builder: kg_webview::WebViewBuilder) -> kg_webview::WebViewBuilder {
     harden(builder).with_incognito(true)
 }
 
-fn shared(builder: wry::WebViewBuilder<'_>) -> wry::WebViewBuilder<'_> {
+fn shared(builder: kg_webview::WebViewBuilder) -> kg_webview::WebViewBuilder {
     harden(builder).with_incognito(false)
 }
 
-fn harden(builder: wry::WebViewBuilder<'_>) -> wry::WebViewBuilder<'_> {
-    builder
-        .with_new_window_req_handler(|_url, _features| wry::NewWindowResponse::Deny)
-        .with_download_started_handler(|_url, _path| false)
+fn harden(builder: kg_webview::WebViewBuilder) -> kg_webview::WebViewBuilder {
+    builder.with_new_window_req_handler(|_url| kg_webview::NewWindowResponse::Deny)
 }
 
 fn browser_profile_dir(data: &std::path::Path) -> std::path::PathBuf {
@@ -301,81 +354,80 @@ fn browser_profile_dir(data: &std::path::Path) -> std::path::PathBuf {
 pub(crate) fn open_browser(
     window: &mut Window,
     cx: &mut App,
-    configure: impl for<'a> FnOnce(wry::WebViewBuilder<'a>) -> wry::WebViewBuilder<'a>,
+    configure: impl FnOnce(kg_webview::WebViewBuilder) -> kg_webview::WebViewBuilder,
 ) -> Result<Entity<WebPage>, String> {
     let (loads, finished) = async_channel::unbounded();
     let mark = Arc::new(LoadMark::opening());
-    let view = open_browser_view(window, cx, configure, (loads.clone(), Arc::clone(&mark)))?;
+    let (events, received) = async_channel::unbounded();
+    let ipc_events = events.clone();
+    let view = open_surface(
+        WebSurfaceKind::Browser,
+        window,
+        cx,
+        move |builder| {
+            configure(
+                builder
+                    .with_initialization_script(PASSKEY_SCRIPT)
+                    .with_ipc_handler(move |request: kg_webview::IpcRequest| {
+                        if let Some(event) = event_from_ipc(&request.into_body()) {
+                            let _ = ipc_events.try_send(event);
+                        }
+                    }),
+            )
+        },
+        Some(LoadSignal {
+            loads: loads.clone(),
+            mark: Arc::clone(&mark),
+            events,
+        }),
+    )?;
     Ok(cx.new(|_| WebPage {
         view,
         loads,
         finished,
         mark,
+        events: received,
     }))
 }
 
-fn open_browser_view(
+fn open_browser_surface(
     window: &mut Window,
     cx: &mut App,
-    configure: impl for<'a> FnOnce(wry::WebViewBuilder<'a>) -> wry::WebViewBuilder<'a>,
-    loads: LoadSignal,
-) -> Result<Entity<gpui_webview::WebView>, String> {
+    configure: impl FnOnce(kg_webview::WebViewBuilder) -> kg_webview::WebViewBuilder,
+    loads: Option<LoadSignal>,
+) -> Result<Entity<kg_webview::WebView>, String> {
     let data = kg_core::Workspace::global(cx)
         .read(cx)
         .data_dir()
         .to_owned();
     let storage = browser_profile_dir(&data);
-    #[cfg(target_os = "linux")]
-    ensure_browser_display(window)?;
     #[cfg(not(target_os = "macos"))]
     std::fs::create_dir_all(&storage).map_err(|error| failure(&error.to_string()))?;
-    let mut context = wry::WebContext::new(Some(storage));
-    let builder = configure(shared(wry::WebViewBuilder::new_with_web_context(
-        &mut context,
-    )));
-    let view = build_view(with_loads(builder, Some(loads)), window, cx)?;
+    let builder = configure(browser_builder(kg_webview::WebViewBuilder::new(), &storage));
+    let view = new_view(build_view(with_loads(builder, loads), window, cx)?, cx);
     #[cfg(target_os = "linux")]
     restrain(&view, cx);
-    Ok(cx.new(|_| view))
-}
-
-#[cfg(target_os = "linux")]
-fn ensure_browser_display(window: &Window) -> Result<(), String> {
-    match wry::raw_window_handle::HasWindowHandle::window_handle(window)
-        .map_err(|error| failure(&error.to_string()))?
-        .as_raw()
-    {
-        wry::raw_window_handle::RawWindowHandle::Xcb(_)
-        | wry::raw_window_handle::RawWindowHandle::Xlib(_) => {}
-        _ => {
-            return Err(failure(
-                "WebView on Linux requires an X11 window; start the application where DISPLAY is set",
-            ));
-        }
-    }
-    if !gtk::is_initialized_main_thread() {
-        gtk::gdk::set_allowed_backends("x11");
-        gtk::init().map_err(|error| failure(&error.to_string()))?;
-    }
-    Ok(())
+    Ok(view)
 }
 
 #[cfg(target_os = "windows")]
 fn open_windows(
+    kind: WebSurfaceKind,
     window: &mut Window,
     cx: &mut App,
-    configure: impl for<'a> FnOnce(wry::WebViewBuilder<'a>) -> wry::WebViewBuilder<'a>,
+    configure: impl FnOnce(kg_webview::WebViewBuilder) -> kg_webview::WebViewBuilder,
     loads: Option<LoadSignal>,
-) -> Result<Entity<gpui_webview::WebView>, String> {
+) -> Result<Entity<kg_webview::WebView>, String> {
     let data = kg_core::Workspace::global(cx)
         .read(cx)
         .data_dir()
         .to_owned();
     let storage = page_dir(&data).map_err(|error| failure(&error.to_string()))?;
-    let mut context = wry::WebContext::new(Some(storage.clone()));
-    let builder = configure(private(wry::WebViewBuilder::new_with_web_context(
-        &mut context,
-    )));
+    let builder = configure(private_builder(
+        kind,
+        kg_webview::WebViewBuilder::new().with_data_directory(&storage),
+        cx,
+    ));
     let mut view = match build_view(with_loads(builder, loads), window, cx) {
         Ok(view) => view,
         Err(error) => {
@@ -384,58 +436,71 @@ fn open_windows(
         }
     };
     view.remove_user_data_when_closed(storage);
-    Ok(cx.new(|_| view))
+    Ok(new_view(view, cx))
+}
+
+fn private_builder(
+    kind: WebSurfaceKind,
+    builder: kg_webview::WebViewBuilder,
+    cx: &App,
+) -> kg_webview::WebViewBuilder {
+    let builder = private(builder);
+    match kind {
+        WebSurfaceKind::PluginPanel => builder.with_background_color(page_background(cx)),
+        WebSurfaceKind::Prototype => builder.with_transparent(true),
+        WebSurfaceKind::Browser => builder,
+    }
+}
+
+fn browser_builder(
+    builder: kg_webview::WebViewBuilder,
+    storage: &std::path::Path,
+) -> kg_webview::WebViewBuilder {
+    shared(builder).with_data_directory(storage)
+}
+
+pub(crate) fn page_background(cx: &App) -> [u8; 4] {
+    let [_, red, green, blue] = crate::theme::ThemeState::global(cx)
+        .read(cx)
+        .palette
+        .bg
+        .rgb()
+        .to_be_bytes();
+    [red, green, blue, u8::MAX]
 }
 
 fn build_view(
-    builder: wry::WebViewBuilder<'_>,
+    builder: kg_webview::WebViewBuilder,
     window: &mut Window,
     cx: &mut App,
-) -> Result<gpui_webview::WebView, String> {
-    gpui_webview::WebView::build(builder, window, cx).map_err(|error| failure(&error.to_string()))
+) -> Result<kg_webview::WebView, String> {
+    let handle = window.window_handle();
+    let async_cx = std::cell::RefCell::new(cx.to_async());
+    let builder = builder.with_host_key_handler(move |keystroke| {
+        if gpui::app_is_borrowed() {
+            return false;
+        }
+        let mut async_cx = async_cx.borrow_mut();
+        handle
+            .update(&mut *async_cx, |_, window, cx| {
+                crate::kagan::page_host_key(keystroke, window, cx)
+            })
+            .unwrap_or(false)
+    });
+    kg_webview::WebView::build(builder, window, cx).map_err(|error| failure(&error.to_string()))
 }
 
-// Linux pages cannot use the camera or microphone, and a script dialog cannot stall the window.
 #[cfg(target_os = "linux")]
-fn restrain(view: &gpui_webview::WebView, cx: &App) {
-    use webkit2gtk::{
-        FileChooserRequestExt as _, PermissionRequestExt as _, SettingsExt as _, WebViewExt as _,
-    };
-    use wry::WebViewExtUnix as _;
-
-    let page = view.raw().webview();
-    if let Some(settings) = page.settings() {
-        settings.set_allow_modal_dialogs(false);
-        settings.set_enable_media_stream(false);
-        settings.set_enable_webrtc(false);
-        settings.set_javascript_can_open_windows_automatically(false);
-    }
-    page.connect_permission_request(|_, request| {
-        request.deny();
-        true
-    });
-    page.connect_script_dialog(|_, dialog| {
-        match dialog.dialog_type() {
-            webkit2gtk::ScriptDialogType::Confirm
-            | webkit2gtk::ScriptDialogType::BeforeUnloadConfirm => {
-                dialog.confirm_set_confirmed(false);
-            }
-            webkit2gtk::ScriptDialogType::Prompt => dialog.prompt_set_text(""),
-            _ => {}
-        }
-        true
-    });
-    page.connect_run_file_chooser(|_, request| {
-        request.cancel();
-        true
-    });
+fn restrain(view: &Entity<kg_webview::WebView>, cx: &App) {
     let mode = crate::theme::ThemeState::global(cx).read(cx).mode;
     let native = match mode {
-        gpui_kit::component::ThemeMode::Light => wry::Theme::Light,
-        gpui_kit::component::ThemeMode::Dark => wry::Theme::Dark,
+        kg_kit::component::ThemeMode::Light => kg_webview::Theme::Light,
+        kg_kit::component::ThemeMode::Dark => kg_webview::Theme::Dark,
     };
-    if let Err(error) = view.set_theme(native) {
-        eprintln!("kg: the browser page could not take the theme: {error}");
+    if let Err(error) = view.read(cx).set_theme(native) {
+        kg_core::log::error(format_args!(
+            "the browser page could not take the theme: {error}"
+        ));
     }
 }
 
@@ -456,12 +521,11 @@ pub(crate) fn durable_store(store: Option<[u8; 16]>, major: u32) -> Option<[u8; 
 // Gives a page its own durable store. Run it after `page::private`: a durable store needs
 // incognito off, and the last call wins.
 pub(crate) fn with_store(
-    builder: wry::WebViewBuilder<'_>,
+    builder: kg_webview::WebViewBuilder,
     store: Option<[u8; 16]>,
-) -> wry::WebViewBuilder<'_> {
+) -> kg_webview::WebViewBuilder {
     #[cfg(target_os = "macos")]
     {
-        use wry::WebViewBuilderExtDarwin as _;
         match durable_store(store, macos_major()) {
             Some(id) => builder.with_incognito(false).with_data_store_identifier(id),
             None => builder,
@@ -472,148 +536,6 @@ pub(crate) fn with_store(
         let _ = store;
         builder
     }
-}
-
-pub(crate) enum SyncAction {
-    Keep { visible: bool },
-    Evict,
-}
-
-pub(crate) struct Held<K, M> {
-    pub(crate) key: K,
-    pub(crate) view: Option<Entity<gpui_webview::WebView>>,
-    pub(crate) note: Option<String>,
-    pub(crate) meta: M,
-}
-
-pub(crate) struct WebViewPool<K, M> {
-    pub(crate) pages: Vec<Held<K, M>>,
-}
-
-impl<K, M> Default for WebViewPool<K, M> {
-    fn default() -> Self {
-        Self { pages: Vec::new() }
-    }
-}
-
-impl<K: 'static, M: 'static> gpui_kit::Global for WebViewPool<K, M> {}
-
-impl<K: Eq, M> WebViewPool<K, M> {
-    pub(crate) fn find(&self, key: &K) -> Option<usize> {
-        self.pages.iter().position(|page| &page.key == key)
-    }
-
-    pub(crate) fn save(&mut self, index: Option<usize>, slot: Held<K, M>) {
-        if let Some(index) = index {
-            self.pages[index] = slot;
-        } else {
-            self.pages.push(slot);
-        }
-    }
-
-    pub(crate) fn evict_oldest_by(
-        &mut self,
-        limit: usize,
-        mut order: impl FnMut(&Held<K, M>) -> u64,
-        cx: &mut App,
-    ) {
-        if self.pages.is_empty() || self.pages.len() < limit {
-            return;
-        }
-        let oldest = self
-            .pages
-            .iter()
-            .enumerate()
-            .min_by_key(|(_, page)| order(page))
-            .map_or(0, |(index, _)| index);
-        let dropped = self.pages.remove(oldest);
-        if let Some(view) = dropped.view {
-            conceal_view(&view, cx);
-        }
-    }
-
-    pub(crate) fn sync_visibility(
-        &mut self,
-        mut classify: impl FnMut(&mut Held<K, M>) -> SyncAction,
-        cx: &mut App,
-    ) {
-        let mut evict = Vec::new();
-        let mut updates = Vec::with_capacity(self.pages.len());
-        for (index, page) in self.pages.iter_mut().enumerate() {
-            let action = classify(page);
-            let want = matches!(action, SyncAction::Keep { visible: true });
-            if let Some(view) = page.view.clone() {
-                updates.push((view, want));
-            }
-            if matches!(action, SyncAction::Evict) {
-                evict.push(index);
-            }
-        }
-        for (view, want) in updates {
-            set_visible(&view, want, cx);
-        }
-        for index in evict.into_iter().rev() {
-            self.pages.remove(index);
-        }
-    }
-}
-
-fn set_visible(view: &Entity<gpui_webview::WebView>, want: bool, cx: &mut App) {
-    if view.read(cx).visible() != want {
-        view.update(cx, |view, _| if want { view.show() } else { view.hide() });
-    }
-}
-
-pub(crate) fn reveal_view(view: &Entity<gpui_webview::WebView>, cx: &mut App) {
-    set_visible(view, true, cx);
-}
-
-pub(crate) fn conceal_view(view: &Entity<gpui_webview::WebView>, cx: &mut App) {
-    set_visible(view, false, cx);
-}
-
-pub(crate) fn conceal_global_at<K: 'static, M: 'static>(cx: &mut App, index: usize) {
-    if let Some(view) = cx.default_global::<WebViewPool<K, M>>().pages[index]
-        .view
-        .clone()
-    {
-        conceal_view(&view, cx);
-    }
-}
-
-pub(crate) fn sync_global_visibility<K: Eq + 'static, M: 'static>(
-    cx: &mut App,
-    classify: impl FnMut(&mut Held<K, M>) -> SyncAction,
-) {
-    if !cx.has_global::<WebViewPool<K, M>>() {
-        return;
-    }
-    let mut pool = WebViewPool {
-        pages: std::mem::take(&mut cx.default_global::<WebViewPool<K, M>>().pages),
-    };
-    pool.sync_visibility(classify, cx);
-    cx.default_global::<WebViewPool<K, M>>().pages = pool.pages;
-}
-
-pub(crate) fn note_banner(id: ElementId, note: &str, fill: bool, cx: &App) -> AnyElement {
-    div()
-        .w_full()
-        .when(fill, gpui_kit::Styled::flex_1)
-        .flex()
-        .items_center()
-        .justify_center()
-        .child(
-            div()
-                .id(id)
-                .ui_observe_as(Facts {
-                    role: Role::Label,
-                    ..Facts::button(note.to_owned())
-                })
-                .type_caption(cx)
-                .text_color(cx.theme().danger)
-                .child(SharedString::from(note.to_owned())),
-        )
-        .into_any_element()
 }
 
 pub(crate) fn panel_body(note: Option<AnyElement>, page: Option<AnyElement>) -> AnyElement {
@@ -630,6 +552,16 @@ pub(crate) fn panel_body(note: Option<AnyElement>, page: Option<AnyElement>) -> 
         (None, None) => div().into_any_element(),
     }
 }
+
+mod browser_events;
+mod pool;
+
+pub(crate) use browser_events::BrowserEvent;
+
+pub(crate) use pool::{
+    Held, SyncAction, WebSurfaceState, WebViewPool, conceal_global_at, conceal_view, reveal_view,
+    sync_global_visibility,
+};
 
 #[cfg(test)]
 #[path = "web_page_test.rs"]

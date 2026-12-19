@@ -1,17 +1,20 @@
+use gpui::prelude::FluentBuilder as _;
+
 use super::Kagan;
 use {
-    crate::kagan::controls::control,
+    crate::kagan::controls::{control, menu_popup},
     crate::theme::{SpaceStep, space},
     crate::ui_observe::UiObserveExt as _,
     crate::ui_registry::Facts,
     crate::web_page::WebPage,
-    gpui_kit::assets::IconName,
-    gpui_kit::component::input::Input,
-    gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, h_flex},
-    gpui_kit::{
-        AnyElement, App, Context, Entity, Focusable as _, InteractiveElement as _, IntoElement,
-        ParentElement as _, Styled as _, div, px,
+    gpui::{
+        AnyElement, App, Context, DismissEvent, Entity, Focusable as _, InteractiveElement as _,
+        IntoElement, ParentElement as _, Role, Styled as _, Window, div, px,
     },
+    kg_kit::component::input::Input,
+    kg_kit::component::menu::{PopupMenu, PopupMenuItem},
+    kg_kit::component::{ActiveTheme as _, Icon, Sizable as _, h_flex},
+    kg_kit::icons::IconName,
     std::time::Duration,
 };
 
@@ -23,26 +26,106 @@ enum Nav {
 }
 
 impl Kagan {
+    pub(super) fn browser_narrow(&self, cx: &App) -> bool {
+        self.right_pane_width(cx) < crate::design::geometry::shell::BROWSER_ADDRESS_WIDE
+    }
+
     pub(super) fn address_row(&self, cx: &mut Context<Self>) -> AnyElement {
         let typed = self.browser.address.read(cx).value().to_string();
         let mut field = Input::new(&self.browser.address).w_full();
         if super::secure(&typed) {
             field = field.prefix(Self::secure_mark(cx));
         }
-        h_flex()
+        let row = h_flex()
             .id("browser-chrome")
             .w_full()
             .items_center()
             .gap(px(space(SpaceStep::Xs, cx)))
             .child(self.browser_nav(cx))
-            .child(div().flex_1().min_w_0().child(field))
-            .child(self.clear_button(cx))
-            .child(self.external_button(cx))
+            .child(div().flex_1().min_w_0().child(field));
+        if self.browser_narrow(cx) {
+            row.child(self.actions_button(cx)).into_any_element()
+        } else {
+            row.child(self.clear_button(cx))
+                .child(self.external_button(cx))
+                .into_any_element()
+        }
+    }
+
+    fn actions_button(&self, cx: &mut Context<Self>) -> AnyElement {
+        let menu = self.browser.menu.as_ref().map(|(menu, _)| menu.clone());
+        div()
+            .relative()
+            .flex_shrink_0()
+            .child(control(
+                "browser-actions",
+                Facts {
+                    hint: Some("More browser actions".into()),
+                    selected: Some(menu.is_some()),
+                    ..Facts::button("More browser actions")
+                },
+                crate::design::IconButton::new(
+                    "browser-actions-button",
+                    IconName::Ellipsis,
+                    "More browser actions",
+                )
+                .tooltip("More browser actions")
+                .when(menu.is_some(), crate::design::IconButton::selected)
+                .on_click(cx.listener(|this, _, window, cx| {
+                    this.open_browser_menu(window, cx);
+                })),
+            ))
+            .when_some(menu, |wrap, menu| {
+                wrap.child(menu_popup(
+                    &menu,
+                    "browser-actions-layer",
+                    "browser-actions-menu",
+                    "More browser actions",
+                ))
+            })
             .into_any_element()
     }
 
+    fn open_browser_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.browser.menu.is_some() {
+            return;
+        }
+        let external_off = self.external_url(cx).is_none();
+        let clear_off = self.browser.tabs.first_page().is_none();
+        let kagan = cx.entity().downgrade();
+        let menu = PopupMenu::build(window, cx, move |menu, _, _| {
+            let external = kagan.clone();
+            let clear = kagan.clone();
+            menu.item(
+                PopupMenuItem::element(move |_, _| {
+                    action_item("browser-external", "Open in external browser", external_off)
+                })
+                .disabled(external_off)
+                .on_click(move |_, _, cx| {
+                    _ = external.update(cx, Kagan::open_in_browser);
+                }),
+            )
+            .item(
+                PopupMenuItem::element(move |_, _| {
+                    action_item("browser-clear", "Clear browser data", clear_off)
+                })
+                .disabled(clear_off)
+                .on_click(move |_, _, cx| {
+                    _ = clear.update(cx, Kagan::clear_browser_data);
+                }),
+            )
+        });
+        let dismiss = cx.subscribe_in(&menu, window, |this, _, _: &DismissEvent, _, cx| {
+            this.browser.menu = None;
+            cx.notify();
+        });
+        menu.read(cx).focus_handle(cx).focus(window, cx);
+        self.browser.menu = Some((menu, dismiss));
+        cx.notify();
+    }
+
     pub(super) fn browser_nav(&self, cx: &mut Context<Self>) -> AnyElement {
-        let idle = self.browser.page.is_none();
+        let idle = self.browser.displayed_page().is_none();
         let mut row = h_flex()
             .flex_none()
             .gap(px(space(SpaceStep::Xs, cx)))
@@ -87,7 +170,7 @@ impl Kagan {
     }
 
     pub(super) fn clear_button(&self, cx: &mut Context<Self>) -> AnyElement {
-        let off = self.browser.page.is_none();
+        let off = self.browser.tabs.first_page().is_none();
         let mut button = crate::design::IconButton::new(
             "browser-clear-button",
             IconName::Trash,
@@ -115,7 +198,7 @@ impl Kagan {
             .id("browser-secure")
             .flex_none()
             .ui_observe_as(Facts {
-                role: gpui_kit::Role::Label,
+                role: gpui::Role::Label,
                 ..Facts::button("Secure")
             })
             .text_color(cx.theme().success)
@@ -143,8 +226,18 @@ impl Kagan {
                     if url.is_empty() {
                         return Some(None);
                     }
+                    let tab_id = this.browser.tabs.tab_id_for_page(&page)?;
                     let mut changed = false;
+                    let active = this.browser.tabs.active_id();
+                    if let Some(tab) = this.browser.tabs.find_mut(tab_id)
+                        && tab.url != url
+                    {
+                        tab.url.clone_from(&url);
+                        tab.passkey_blocked = false;
+                        changed = true;
+                    }
                     if let Some(agent) = &mut this.browser.agent
+                        && active == tab_id
                         && agent.url != url
                     {
                         agent.url.clone_from(&url);
@@ -162,7 +255,10 @@ impl Kagan {
                         this.browser.agent.as_ref().is_none_or(|agent| {
                             this.shown_thread(cx).as_ref() == Some(&agent.thread)
                         });
-                    let wrote = mine && (!focused || current == anchor) && current != url;
+                    let wrote = active == tab_id
+                        && mine
+                        && (!focused || current == anchor)
+                        && current != url;
                     if wrote {
                         this.browser.address.update(cx, |address, cx| {
                             address.set_value(url.clone(), window, cx);
@@ -212,7 +308,7 @@ impl Kagan {
     }
 
     fn step(&mut self, nav: Nav, cx: &mut Context<Self>) {
-        let Some(page) = self.browser.page.clone() else {
+        let Some(page) = self.browser.displayed_page_cloned() else {
             return;
         };
         page.read(cx).arm();
@@ -221,31 +317,41 @@ impl Kagan {
             Nav::Forward => page.update(cx, |page, cx| page.forward(cx)),
             Nav::Reload => page.read(cx).reload(cx),
         };
-        if let Err(error) = moved {
-            self.browser.note = Some(error);
+        let note = moved.err();
+        let tab_id = self.browser.tabs.tab_id_for_page(&page);
+        if let Some(tab) = tab_id.and_then(|id| self.browser.tabs.find_mut(id)) {
+            tab.note.clone_from(&note);
+            if note.is_none() {
+                tab.passkey_blocked = false;
+            }
+        }
+        if note.is_some() {
             cx.notify();
             return;
         }
-        self.browser.note = None;
         self.follow_address(page, cx);
     }
 
-    fn open_in_browser(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn open_in_browser(&mut self, cx: &mut Context<Self>) {
         if let Some(url) = self.external_url(cx) {
             cx.open_url(url.as_str());
         }
     }
 
     fn clear_browser_data(&mut self, cx: &mut Context<Self>) {
-        let Some(page) = self.browser.page.clone() else {
+        let page = self
+            .browser
+            .displayed_page_cloned()
+            .or_else(|| self.browser.tabs.first_page());
+        let Some(page) = page else {
             return;
         };
         if let Err(error) = page.read(cx).clear_data(cx) {
-            self.browser.note = Some(error);
+            self.browser.tabs.active_mut().note = Some(error);
             cx.notify();
             return;
         }
-        self.browser.note = None;
+        self.browser.tabs.active_mut().note = None;
         page.read(cx).arm();
         self.show_toast(
             super::super::toast::Toast::said("Browser data cleared.".to_owned()),
@@ -256,11 +362,15 @@ impl Kagan {
             const WIPE_SETTLE: Duration = Duration::from_secs(1);
             cx.background_executor().timer(WIPE_SETTLE).await;
             this.update(cx, |this, cx| {
-                let Some(page) = this.browser.page.clone() else {
-                    return;
-                };
-                if let Err(error) = page.read(cx).reload(cx) {
-                    this.browser.note = Some(error);
+                let mut error = None;
+                for page in this.browser.tabs.pages() {
+                    page.read(cx).arm();
+                    if let Err(failure) = page.read(cx).reload(cx) {
+                        error = Some(failure);
+                    }
+                }
+                if let Some(error) = error {
+                    this.browser.tabs.active_mut().note = Some(error);
                 }
                 cx.notify();
             })
@@ -270,28 +380,46 @@ impl Kagan {
     }
 
     pub(super) fn live_url(&self, cx: &App) -> String {
-        self.browser
-            .page
-            .as_ref()
+        let page_url = self
+            .browser
+            .displayed_page()
             .map(|page| page.read(cx).url(cx))
-            .filter(|url| !url.is_empty())
-            .unwrap_or_else(|| match &self.browser.agent {
-                Some(agent) => agent.url.clone(),
-                None => self.browser.address.read(cx).value().to_string(),
-            })
+            .filter(|url| !url.is_empty());
+        if let Some(url) = page_url {
+            return url;
+        }
+        if let Some(agent) = &self.browser.agent
+            && !agent.url.is_empty()
+        {
+            return agent.url.clone();
+        }
+        self.browser.address.read(cx).value().to_string()
     }
 
-    fn external_url(&self, cx: &App) -> Option<url::Url> {
+    pub(super) fn external_url(&self, cx: &App) -> Option<url::Url> {
         super::page_url(&self.live_url(cx))
     }
+}
+
+fn action_item(id: &'static str, label: &'static str, disabled: bool) -> impl IntoElement {
+    control(
+        id,
+        Facts {
+            role: Role::MenuItem,
+            disabled,
+            hint: Some(label.into()),
+            ..Facts::button(label)
+        },
+        label,
+    )
 }
 
 pub(super) async fn evaluate(
     page: &Entity<WebPage>,
     script: &str,
-    handle: gpui_kit::AnyWindowHandle,
+    handle: gpui::AnyWindowHandle,
     wait: Duration,
-    cx: &mut gpui_kit::AsyncApp,
+    cx: &mut gpui::AsyncApp,
 ) -> Result<String, kg_domain::OpError> {
     let view = cx.update(|cx| page.read(cx).view().clone());
     evaluate_view(&view, script, handle, wait, cx).await
@@ -299,13 +427,13 @@ pub(super) async fn evaluate(
 
 // The same wait and reply for any web view: the Browser's page, or a plugin web panel's.
 pub(crate) async fn evaluate_view(
-    view: &Entity<gpui_webview::WebView>,
+    view: &Entity<kg_webview::WebView>,
     script: &str,
-    handle: gpui_kit::AnyWindowHandle,
+    handle: gpui::AnyWindowHandle,
     wait: Duration,
-    cx: &mut gpui_kit::AsyncApp,
+    cx: &mut gpui::AsyncApp,
 ) -> Result<String, kg_domain::OpError> {
-    use gpui_kit::AppContext as _;
+    use gpui::AppContext as _;
     use kg_domain::OpError;
     let (sender, receiver) = async_channel::bounded::<Option<String>>(1);
     let reply = sender.clone();

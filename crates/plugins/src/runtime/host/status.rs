@@ -1,14 +1,13 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
-use gpui_kit::WeakEntity;
-use gpui_shell::ScriptView;
+use gpui::{AsyncApp, Context, Entity};
 use kg_domain::{OpError, PluginId};
 use serde_json::Value;
 
 use crate::index;
 use crate::manifest::{Area, Grant, Setting};
-use crate::{PluginStatus, PluginTheme, SET};
+use crate::{PluginState, PluginStatus, PluginTheme, SET};
 
 use super::PluginHost;
 use crate::manifest::ViewGrant;
@@ -52,11 +51,33 @@ impl PluginHost {
                     active
                         .loaded
                         .as_ref()
-                        .and_then(|loaded| loaded.watchdog.error.clone())
+                        .and_then(|loaded| loaded.sidecar.failure())
                 })
             })
             .or_else(|| self.warnings.get(id).cloned())
             .map(|failure| self.secrets.redact(id, &failure))
+    }
+
+    pub(crate) fn kept(&self, id: &PluginId) -> Option<String> {
+        self.active
+            .get(id)
+            .and_then(|active| active.loaded.as_ref())
+            .and_then(|loaded| loaded.sidecar.kept())
+    }
+
+    pub(crate) fn row_note(
+        &self,
+        id: &PluginId,
+        tool_notes: &BTreeMap<PluginId, String>,
+    ) -> Option<String> {
+        let note = tool_notes.get(id).cloned();
+        let kept = self.kept(id);
+        match (note, kept) {
+            (Some(note), Some(kept)) => Some(format!("{note} · {kept}")),
+            (Some(note), None) => Some(note),
+            (None, Some(kept)) => Some(kept),
+            (None, None) => None,
+        }
     }
 
     /// Index locations without passwords.
@@ -118,13 +139,14 @@ impl PluginHost {
         self.records
             .iter()
             .map(|(id, record)| {
-                let active = self.active.get(id);
-                let watchdog = active
-                    .and_then(|active| active.loaded.as_ref())
-                    .map(|loaded| &loaded.watchdog);
                 let approved = crate::ops::approved(record).unwrap_or_else(|error| {
-                    eprintln!("kg: {error}");
+                    kg_core::log::error(format_args!("{error}"));
                     Grant::default()
+                });
+                let state = self.outdated.get(id).map_or(PluginState::Ready, |reason| {
+                    PluginState::Outdated {
+                        reason: reason.clone(),
+                    }
                 });
                 PluginStatus {
                     id: id.clone(),
@@ -136,9 +158,10 @@ impl PluginHost {
                     source: crate::index::shown(&record.source),
                     powers: approved.lines(),
                     enabled: record.enabled,
-                    slow: watchdog.is_some_and(|watchdog| watchdog.slow),
+                    state,
                     error: self.failure(id),
                     note: tool_notes.get(id).cloned(),
+                    kept: self.kept(id),
                 }
             })
             .collect()
@@ -190,38 +213,26 @@ impl PluginHost {
             .map(|active| active.icon.as_slice())
             .filter(|icon| !icon.is_empty())
     }
-}
-impl PluginHost {
+
     #[must_use]
-    pub fn view_fetch(
-        &self,
-        id: gpui_kit::EntityId,
-    ) -> Option<(WeakEntity<ScriptView>, PluginId, Vec<ViewGrant>)> {
-        for (plugin, active) in &self.active {
-            let Some(loaded) = &active.loaded else {
-                continue;
-            };
-            let view = if loaded.view.entity_id() == id {
-                Some(loaded.view.downgrade())
-            } else {
-                loaded
-                    .views
-                    .iter()
-                    .find(|view| view.entity_id() == id)
-                    .cloned()
-            };
-            if let Some(view) = view {
-                let grants = active
-                    .grant
-                    .powers
-                    .fetch
-                    .iter()
-                    .filter_map(|fetch| fetch.view_grant().ok())
-                    .collect();
-                return Some((view, plugin.clone(), grants));
-            }
-        }
-        None
+    pub fn asset_icon(&self, id: &PluginId, rel: &str) -> Option<&[u8]> {
+        self.active
+            .get(id)
+            .and_then(|active| active.icons.get(rel))
+            .map(Vec::as_slice)
+    }
+
+    #[must_use]
+    pub fn panel_icon(&self, id: &PluginId, panel: &str) -> Option<&str> {
+        self.active
+            .get(id)?
+            .manifest
+            .ui
+            .panels
+            .iter()
+            .find(|item| item.id == panel)?
+            .icon
+            .as_deref()
     }
 }
 impl PluginHost {
@@ -253,6 +264,66 @@ impl PluginHost {
     }
 }
 impl PluginHost {
+    fn runtime_failure_file(&self, id: &PluginId) -> PathBuf {
+        kg_core::plugin_dir(&self.data_dir, id).join("runtime-failed")
+    }
+
+    pub(crate) fn runtime_failure(&self, id: &PluginId) -> Option<String> {
+        std::fs::read_to_string(self.runtime_failure_file(id))
+            .ok()
+            .map(|reason| reason.trim().to_owned())
+            .filter(|reason| !reason.is_empty())
+    }
+
+    fn record_runtime_failure(&self, id: &PluginId, message: &str) {
+        let path = self.runtime_failure_file(id);
+        if let Some(parent) = path.parent()
+            && let Err(error) = kg_core::private_data_folder(parent)
+        {
+            kg_core::log::error(format_args!("plugin failure marker: {error}"));
+            return;
+        }
+        if let Err(error) = std::fs::write(&path, message) {
+            kg_core::log::error(format_args!("plugin failure marker: {error}"));
+        }
+    }
+
+    pub(crate) fn clear_runtime_failure(&self, id: &PluginId) {
+        let path = self.runtime_failure_file(id);
+        if let Err(error) = std::fs::remove_file(path)
+            && error.kind() != std::io::ErrorKind::NotFound
+        {
+            kg_core::log::error(format_args!("plugin failure marker: {error}"));
+        }
+    }
+
+    pub(crate) fn runtime_failed(
+        &mut self,
+        id: &PluginId,
+        message: &str,
+        kind: Option<kg_script::ScriptErrorKind>,
+        cx: &mut Context<Self>,
+    ) {
+        let message = self.secrets.redact(id, message);
+        let changed = self.active.get_mut(id).is_some_and(|active| {
+            if active.fault.as_deref() == Some(message.as_str()) && active.fault_kind == kind {
+                return false;
+            }
+            active.fault = Some(message.clone());
+            active.fault_kind = kind;
+            true
+        });
+        if !changed {
+            return;
+        }
+        self.record_runtime_failure(id, &message);
+        self.unload(id, cx);
+        self.secrets
+            .note_later(id, crate::Level::Warn, &message, cx);
+        cx.notify();
+    }
+}
+impl PluginHost {
     #[must_use]
     pub fn plugin_data(&self, id: &PluginId) -> PathBuf {
         kg_core::plugin_data_dir(&self.data_dir, id)
@@ -276,5 +347,30 @@ impl PluginHost {
                 .filter_map(|fetch| fetch.view_grant().ok())
                 .collect()
         })
+    }
+}
+
+pub(crate) async fn load_status(host: &Entity<PluginHost>, id: &PluginId, cx: &mut AsyncApp) {
+    if host
+        .read_with(cx, |host, _| host.runtime_failure(id))
+        .is_some()
+    {
+        return;
+    }
+    let declared = host.read_with(cx, |host, _| {
+        host.active
+            .get(id)
+            .is_some_and(|active| active.manifest.ui.status.is_some())
+    });
+    if !declared {
+        return;
+    }
+    let load = host.update(cx, |host, cx| host.load(id, cx));
+    if let Err(error) = load.await {
+        let message = error.to_string();
+        host.update(cx, |host, cx| {
+            host.secrets
+                .note_later(id, crate::Level::Warn, &message, cx);
+        });
     }
 }

@@ -3,10 +3,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 use std::time::Duration;
 
-use gpui_kit::component::menu::PopupMenu;
-use gpui_kit::component::{ActiveTheme as _, h_flex};
-use gpui_kit::prelude::FluentBuilder as _;
-use gpui_kit::{
+use gpui::prelude::FluentBuilder as _;
+use gpui::{
     App, Context, DismissEvent, Entity, FocusHandle, Focusable as _, Hsla, InteractiveElement as _,
     IntoElement, KeyBinding, ParentElement as _, SharedString, Styled as _, Subscription, Task,
     Window, actions, div, px,
@@ -16,8 +14,12 @@ use kg_domain::{
     DiffFile, DiffOp, DiffQuery, DiffScope, DiffStatus, Op, OpResult, RepoNote, RepoWorktree,
     ThreadId,
 };
+use kg_kit::component::menu::PopupMenu;
+use kg_kit::component::{ActiveTheme as _, h_flex};
 
 use super::Kagan;
+use super::right::{self, Tab};
+use super::throttle::Throttle;
 use crate::design::{SpaceStep, space};
 use crate::theme;
 use crate::ui_observe::UiObserveExt as _;
@@ -108,6 +110,8 @@ pub(super) struct Changes {
     pub(super) menu: Option<(String, Entity<PopupMenu>, Subscription)>,
     loading: LoadState,
     load: Task<()>,
+    badge_thread: Option<ThreadId>,
+    badge: Throttle,
 }
 
 impl Changes {
@@ -128,6 +132,8 @@ impl Changes {
             menu: None,
             loading: LoadState::Idle,
             load: Task::ready(()),
+            badge_thread: None,
+            badge: Throttle::new(POLL),
         }
     }
 
@@ -281,10 +287,23 @@ pub(super) fn poll_open_changes(cx: &mut Context<Kagan>) -> Task<()> {
         loop {
             cx.background_executor().timer(POLL).await;
             let open = this.update(cx, |this, cx| {
-                if this.right_mounted() || this.thread_visible(cx) {
+                if !this.thread_visible(cx) {
+                    return;
+                }
+                if this.screen.review().is_some() {
                     this.load_changes(cx);
-                    this.load_details(cx);
-                    this.load_local_link(cx);
+                    if this.right_mounted() && right::selected_tab(this, cx) == Some(Tab::Details) {
+                        this.load_details(cx);
+                    }
+                    return;
+                }
+                if !this.right_mounted() {
+                    return;
+                }
+                match right::selected_tab(this, cx) {
+                    Some(Tab::Changes) => this.load_changes(cx),
+                    Some(Tab::Details) => this.load_details(cx),
+                    _ => {}
                 }
             });
             if open.is_err() {
@@ -295,6 +314,27 @@ pub(super) fn poll_open_changes(cx: &mut Context<Kagan>) -> Task<()> {
 }
 
 impl Kagan {
+    pub(super) fn refresh_closed_changes(&mut self, cx: &mut Context<Self>) {
+        if !self.thread_visible(cx) || self.screen.review().is_some() || self.right_mounted() {
+            return;
+        }
+        let Some(thread) = self.shown_thread(cx) else {
+            return;
+        };
+        if self.changes.badge_thread.as_ref() != Some(&thread) {
+            self.changes.badge_thread = Some(thread);
+            self.changes.badge.reset();
+        }
+        if !self.changes.badge.fire(
+            |this| &mut this.changes.badge,
+            Self::refresh_closed_changes,
+            cx,
+        ) {
+            return;
+        }
+        self.load_changes(cx);
+    }
+
     pub(super) fn load_changes(&mut self, cx: &mut Context<Self>) {
         let Some(thread) = self.shown_thread(cx) else {
             self.changes = Changes::new();
@@ -430,6 +470,11 @@ impl Kagan {
         self.sync_review_after_changes(cx);
         self.refresh_review(cx);
         self.validate_viewed(cx);
+    }
+
+    #[cfg(test)]
+    pub(crate) fn changes_idle_for_test(&self) -> bool {
+        self.changes.loading == LoadState::Idle
     }
 
     pub(super) fn toggle_repo_fold(&mut self, name: String, cx: &mut Context<Self>) {

@@ -1,13 +1,13 @@
 //! The quiet selection: a `raised` fill, one hairline, and a 16-point ink check. The ember is
 //! the next step alone, so nothing chosen is drawn in it.
 
-use gpui_kit::assets::IconName;
-use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::{Icon, Sizable as _};
-use gpui_kit::{
+use gpui::{
     AnyElement, App, ElementId, InteractiveElement as _, IntoElement, ParentElement as _, Styled,
     div, px,
 };
+use kg_kit::component::ActiveTheme as _;
+use kg_kit::component::{Icon, Sizable as _};
+use kg_kit::icons::IconName;
 
 use crate::ui_observe::UiObserveExt as _;
 
@@ -17,9 +17,17 @@ const CHECK: f32 = 16.;
 /// element that fills, never on a wrapper whose padding would carry the fill outward.
 pub(crate) trait ChoiceExt: Styled + Sized {
     fn chosen(self, cx: &App) -> Self {
-        self.bg(cx.theme().secondary)
-            .border_1()
-            .border_color(cx.theme().border)
+        let (fill, edge) = colors(cx);
+        self.bg(fill).border_1().border_color(edge)
+    }
+}
+
+pub(in crate::design) fn colors(cx: &App) -> (gpui::Hsla, gpui::Hsla) {
+    let theme = cx.theme();
+    if theme.mode.is_dark() {
+        (theme.secondary, theme.border)
+    } else {
+        (theme.background, theme.muted_foreground)
     }
 }
 

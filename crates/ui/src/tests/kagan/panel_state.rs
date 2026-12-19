@@ -3,49 +3,20 @@
 
 use std::path::Path;
 
-use gpui_kit::{TestAppContext, px, size};
-use kg_domain::{Plugin, PluginId};
+use gpui::{TestAppContext, px, size};
+use kg_domain::PluginId;
 
-use super::{click, label, open_surface, open_with_plugins_then, run_shell, shows, wait_until};
+use super::{
+    click, open_surface, open_with_plugins_then, run_shell, shows, wait_until, yes_option,
+};
+use crate::tests::plugin::{insert_plugin, plugin};
 
 const SIDE: &str = "dev.test.panelstate";
 const BODY: &str = "panel-dev.test.panelstate-side-body";
 
 /// A right panel that names the thread the window told it about.
-const SOURCE: &str = r#"// @ts-check
-import { View, div } from "gpui-kit";
-import { KgButton } from "gpui-component";
-import { context, onContextChanged } from "kagan/host";
-export default class Plugin extends View {
-  render() { return ""; }
-}
-export class SidePanel extends View {
-  init(_props, cx) {
-    this.thread = "";
-    const read = (value) => { this.thread = value && value.threadId ? String(value.threadId) : ""; };
-    read(context());
-    cx.spawn(async () => {
-      for (;;) {
-        read(await onContextChanged());
-        cx.notify();
-      }
-    });
-  }
-  render() {
-    return div().child(new KgButton("side-thread").label(this.thread || "none"));
-  }
-}
-// The pattern the plugin API documents for a panel that does not wait for changes: one read.
-export class OncePanel extends View {
-  init(_props, _cx) {
-    const value = context();
-    this.thread = value && value.threadId ? String(value.threadId) : "";
-  }
-  render() {
-    return div().child(new KgButton("once-thread").label(this.thread || "none"));
-  }
-}
-"#;
+const SOURCE: &str = r"// @ts-check
+";
 
 fn install_side(data: &Path) {
     let root = data.join("panelstate");
@@ -54,43 +25,32 @@ fn install_side(data: &Path) {
         "id": SIDE,
         "name": "Panel state",
         "version": "1.0.0",
-        "kagan": ">=0.1.0",
+        "kagan": ">=0.27.0",
         "entry": "main.js",
         "instructions": "A right panel that names its thread.",
         "powers": {},
-        "ui": {"panels": [{"id": "side", "title": "Side", "view": "SidePanel", "placement": "right", "follows": "thread"}, {"id": "once", "title": "Once", "view": "OncePanel", "placement": "right", "follows": "thread"}]}
+        "ui": {"panels": [{"id": "side", "title": "Side", "web": "ui/side.html", "placement": "right", "follows": "thread"}, {"id": "once", "title": "Once", "web": "ui/once.html", "placement": "right", "follows": "thread"}]}
     });
     std::fs::write(root.join("kagan.json"), manifest.to_string()).unwrap();
     std::fs::write(root.join("main.js"), SOURCE).unwrap();
-    let store = kg_store::Store::open(data.join("kagan.sqlite3")).unwrap();
-    store
-        .insert_plugin(&Plugin {
-            id: PluginId(SIDE.into()),
-            source: root.display().to_string(),
+    std::fs::create_dir_all(root.join("ui")).unwrap();
+    std::fs::write(root.join("ui/side.html"), "<p>side</p>").unwrap();
+    std::fs::write(root.join("ui/once.html"), "<p>once</p>").unwrap();
+    insert_plugin(
+        data,
+        &plugin(
+            SIDE,
             root,
-            commit: None,
-            enabled: true,
-            approved: serde_json::json!({"powers": {}, "downloads": {}, "folders": {}}),
-            skills: Vec::new(),
-            error: None,
-        })
-        .unwrap();
+            serde_json::json!({"powers": {}, "downloads": {}, "folders": {}}),
+        ),
+    );
 }
 
 fn thread(id: &kg_domain::ThreadId) -> String {
     format!("thread-{}", id.0)
 }
 
-fn yes() -> kg_domain::InteractionOption {
-    kg_domain::InteractionOption {
-        id: "yes".into(),
-        label: "Yes".into(),
-        description: None,
-        role: None,
-    }
-}
-
-#[gpui_kit::test]
+#[gpui::test]
 fn a_threads_panel_and_its_plugin_tab_belong_to_it(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins_then(cx, install_side);
     let first = run_shell(cx);
@@ -122,7 +82,7 @@ fn a_threads_panel_and_its_plugin_tab_belong_to_it(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn opening_the_panel_in_one_thread_leaves_the_next_closed(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins_then(cx, install_side);
     let first = run_shell(cx);
@@ -139,13 +99,19 @@ fn opening_the_panel_in_one_thread_leaves_the_next_closed(cx: &mut TestAppContex
     wait_until(cx, |cx| shows(cx, window, "details-header"));
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn a_question_brings_the_panels_forward_and_gives_them_back_when_answered(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open_with_plugins_then(cx, install_side);
     let id = run_shell(cx);
     click(cx, window, &thread(&id));
     let asked = cx.update(|cx| {
-        kg_core::Workspace::ask_for_person(Some(&id), None, "Ship it?".into(), vec![yes()], cx)
+        kg_core::Workspace::ask_for_person(
+            Some(&id),
+            None,
+            "Ship it?".into(),
+            vec![yes_option()],
+            cx,
+        )
     });
     wait_until(cx, |cx| shows(cx, window, "right-overlay-panel"));
     assert!(
@@ -160,67 +126,19 @@ fn a_question_brings_the_panels_forward_and_gives_them_back_when_answered(cx: &m
     wait_until(cx, |cx| !shows(cx, window, "right-overlay-panel"));
 }
 
-#[gpui_kit::test]
-fn a_plugin_tab_is_never_mounted_with_another_threads_context(cx: &mut TestAppContext) {
-    let (_kagan, window, _data) = open_with_plugins_then(cx, install_side);
-    let first = run_shell(cx);
-    let second = run_shell(cx);
-    click(cx, window, &thread(&first));
-    open_surface(cx, &PluginId(SIDE.into()), "side");
-    wait_until(cx, |cx| label(cx, window, "side-thread") == first.0);
-
-    click(cx, window, &thread(&second));
-    cx.run_until_parked();
-    assert_eq!(
-        label(cx, window, "side-thread"),
-        "",
-        "the first thread's panel is not on screen for the second"
-    );
-    assert_ne!(
-        label(cx, window, "side-thread"),
-        second.0,
-        "no panel was reloaded with the second thread's id"
-    );
-
-    click(cx, window, &thread(&first));
-    wait_until(cx, |cx| label(cx, window, "side-thread") == first.0);
-}
-
-#[gpui_kit::test]
-fn a_returning_thread_mounts_its_plugin_tab_with_its_own_context(cx: &mut TestAppContext) {
-    let (_kagan, window, _data) = open_with_plugins_then(cx, install_side);
-    let first = run_shell(cx);
-    let second = run_shell(cx);
-    click(cx, window, &thread(&first));
-    open_surface(cx, &PluginId(SIDE.into()), "once");
-    wait_until(cx, |cx| label(cx, window, "once-thread") == first.0);
-
-    click(cx, window, &thread(&second));
-    cx.run_until_parked();
-    assert_eq!(
-        label(cx, window, "once-thread"),
-        "",
-        "the first thread's tab is not on screen for the second"
-    );
-
-    click(cx, window, &thread(&first));
-    wait_until(cx, |cx| {
-        shows(cx, window, "panel-dev.test.panelstate-once-body")
-    });
-    assert_eq!(
-        label(cx, window, "once-thread"),
-        first.0,
-        "a tab that reads the context once is mounted with the thread it belongs to"
-    );
-}
-
-#[gpui_kit::test]
+#[gpui::test]
 fn a_narrow_panel_the_person_opened_stays_when_a_question_is_answered(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins_then(cx, install_side);
     let id = run_shell(cx);
     click(cx, window, &thread(&id));
     let asked = cx.update(|cx| {
-        kg_core::Workspace::ask_for_person(Some(&id), None, "Ship it?".into(), vec![yes()], cx)
+        kg_core::Workspace::ask_for_person(
+            Some(&id),
+            None,
+            "Ship it?".into(),
+            vec![yes_option()],
+            cx,
+        )
     });
     wait_until(cx, |cx| shows(cx, window, "right-overlay-panel"));
     cx.simulate_window_resize(window, size(px(800.), px(720.)));
