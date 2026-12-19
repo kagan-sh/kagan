@@ -356,12 +356,19 @@ pub(super) fn row_line(
         Kind::Thread { id, .. } => sidebar.menu_for(id),
         Kind::Project { .. } => None,
     };
-    let indent = thread_indent(&row.kind);
-    div()
-        .w_full()
-        .when_some(indent, |wrap, depth| wrap.pl(px(depth)))
-        .child(row_face(row, id, focus, focused, inset, popup, cx))
-        .into_any_element()
+    let face = row_face(row, id, focus, focused, inset, popup, cx);
+    let line = div().w_full();
+    if let Some(depth) = thread_indent(&row.kind) {
+        line.pl(px(depth)).child(
+            div()
+                .border_l_1()
+                .border_color(cx.theme().border)
+                .child(face),
+        )
+    } else {
+        line.child(face)
+    }
+    .into_any_element()
 }
 
 pub(super) fn row_face(
@@ -437,10 +444,7 @@ pub(super) fn row_face(
     let face = line
         .build(cx)
         .type_body(cx)
-        .when(row.selected, kg_kit::component::StyledExt::font_medium)
-        .when(thread_indent(kind).is_some(), |line| {
-            line.border_l_1().border_color(cx.theme().border)
-        });
+        .when(row.selected, kg_kit::component::StyledExt::font_medium);
     row_interaction(face, row, focus, state, tip, cx)
 }
 
