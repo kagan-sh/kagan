@@ -262,9 +262,12 @@ async fn run_session(
         kg_ui::plugins_ready(cx);
         (open_window, plugins)
     });
-    if let Err(error) = plugins.await {
-        eprintln!("kg: plugins: {error}");
-    }
+    cx.spawn(async move |_| {
+        if let Err(error) = plugins.await {
+            eprintln!("kg: plugins: {error}");
+        }
+    })
+    .detach();
     while let Ok((op, requester, reply)) = incoming.recv().await {
         let task = cx.update(|cx| kg_core::Workspace::dispatch_for(op, requester, cx));
         cx.spawn(async move |_| reply.send(task.await).await)

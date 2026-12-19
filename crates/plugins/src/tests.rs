@@ -841,6 +841,13 @@ fn dispatched(
     op: Op,
 ) -> async_channel::Receiver<Result<OpResult, OpError>> {
     let task = cx.update(|cx| Workspace::dispatch(op, cx));
+    answered_task(cx, task)
+}
+
+fn answered_task(
+    cx: &mut TestAppContext,
+    task: gpui::Task<Result<OpResult, OpError>>,
+) -> async_channel::Receiver<Result<OpResult, OpError>> {
     let (sender, receive) = async_channel::bounded(1);
     cx.foreground_executor()
         .spawn(async move {

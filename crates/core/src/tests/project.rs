@@ -3,15 +3,17 @@ use kg_domain::*;
 
 use crate::Workspace;
 
+#[cfg(unix)]
+use super::stopped_worktree;
+#[cfg(unix)]
+use super::wait_until_settled;
 use super::{
     Fixture, SshRewrite, answer_approve, dispatch_delete, environment_of, expect_project,
     expect_thread, git_in, hold_removal, op, pending_delete, program, run_in, started,
-    started_personal, stop, thread,
+    started_personal, stop, thread, wait_until_gone,
 };
 #[cfg(unix)]
 use super::{archive, empty_repo, hold_run, remove_project, repo_dir, stop_and_wait, worktree_run};
-#[cfg(unix)]
-use super::{stopped_worktree, wait_until_gone};
 
 #[gpui::test]
 async fn adding_a_folder_makes_one_project(cx: &mut TestAppContext) {
@@ -163,8 +165,7 @@ async fn a_project_cannot_be_added_to_a_folder_that_is_being_removed(cx: &mut Te
     .unwrap_err();
     assert!(error.to_string().contains("being removed"), "{error}");
     release.try_send(()).unwrap();
-    cx.run_until_parked();
-    assert!(!folder.exists());
+    wait_until_gone(&folder, cx);
 }
 
 #[gpui::test]
@@ -453,6 +454,7 @@ async fn remove_project_is_allowed_once_a_moved_threads_folder_is_retired(cx: &m
             store.put_environment(&folder).unwrap();
         })
         .await;
+    wait_until_settled(cx);
     let removing = remove_project(&fixture, cx);
     cx.run_until_parked();
     let asked = cx.read(|cx| Workspace::global(cx).read(cx).approvals().count());
@@ -481,7 +483,7 @@ async fn remove_project_removes_worktrees_and_archived_threads(cx: &mut TestAppC
     assert!(question.contains("and its thread"), "{question}");
     answer_approve(approval, cx).await;
     removing.await.unwrap();
-    assert!(!folder.exists());
+    wait_until_gone(&folder, cx);
     assert!(repo.exists());
     assert!(
         op(Op::Thread(ThreadOp::Get { id: started.id }), cx)
@@ -555,6 +557,7 @@ async fn a_restart_finishes_a_project_removal_cut_between_worktrees(cx: &mut Tes
     drop(removing);
     let fixture = fixture.restart(cx, |_| {}).await;
     wait_until_gone(&second, cx);
+    wait_until_settled(cx);
     assert!(repo.exists());
     assert!(
         op(
@@ -638,7 +641,7 @@ async fn a_run_after_the_removal_began_is_refused(cx: &mut TestAppContext) {
     assert!(error.to_string().contains("being removed"), "{error}");
     release.try_send(()).unwrap();
     removing.await.unwrap();
-    assert!(!folder.exists());
+    wait_until_gone(&folder, cx);
 }
 
 #[gpui::test]

@@ -1,10 +1,10 @@
 use std::time::Duration;
 
 use gpui::TestAppContext;
-use kg_core::Workspace;
+use kg_core::{PluginRequest, Workspace};
 use kg_domain::{
-    ConfigOp, EnvironmentSpec, KeymapOp, Op, OpError, OpResult, PluginId, PluginOp, ProjectId,
-    ThreadId, ThreadOp, ThreadStatus,
+    ConfigOp, EnvironmentSpec, KeymapOp, Op, OpError, OpResult, PluginId, PluginKeymap, PluginOp,
+    ProjectId, ThreadId, ThreadOp, ThreadStatus,
 };
 use serde_json::{Value, json};
 
@@ -1506,5 +1506,100 @@ fn a_failed_load_is_not_stale_for_its_slot(cx: &mut TestAppContext) {
     assert!(
         !cx.read(|cx| host.read(cx).mount_stale(&id, generation, false)),
         "the failed slot is remounted before it can show the error"
+    );
+}
+
+fn plugin_request(
+    cx: &mut TestAppContext,
+    request: PluginRequest,
+) -> async_channel::Receiver<Result<OpResult, OpError>> {
+    let task = cx.update(|cx| crate::host::dispatch(request, cx));
+    super::answered_task(cx, task)
+}
+
+#[gpui::test]
+fn plugin_requests_wait_for_boot_to_finish(cx: &mut TestAppContext) {
+    open(cx, &[]);
+    let host = cx.update(|cx| cx.global::<PluginHostGlobal>().0.clone());
+    host.update(cx, |host, _| host.started = false);
+    let requests = [
+        PluginRequest::Warnings,
+        PluginRequest::Commands,
+        PluginRequest::Tools {
+            thread_id: thread(),
+        },
+        PluginRequest::CallTool {
+            thread_id: thread(),
+            name: "missing".into(),
+            input: json!({}),
+        },
+        PluginRequest::Instruct {
+            thread_id: thread(),
+            project_id: ProjectId("prj_test".into()),
+        },
+        PluginRequest::Logs,
+        PluginRequest::Plugin(PluginOp::List, None),
+        PluginRequest::Keymap(PluginKeymap::Get),
+        PluginRequest::SafeMode(false),
+        PluginRequest::SafeModeActive,
+    ];
+    let waiting: Vec<_> = requests
+        .into_iter()
+        .map(|request| plugin_request(cx, request))
+        .collect();
+    cx.run_until_parked();
+    for receive in &waiting {
+        assert!(
+            receive.try_recv().is_err(),
+            "a plugin request answered before boot finished"
+        );
+    }
+    host.update(cx, crate::PluginHost::mark_started);
+    for receive in &waiting {
+        let answer = settled(cx, receive, Duration::from_millis(5));
+        assert!(
+            answer.is_ok() || matches!(answer, Err(OpError::NotFound(_))),
+            "a plugin request failed after boot: {answer:?}"
+        );
+    }
+}
+
+#[gpui::test]
+fn a_failed_boot_releases_waiting_plugin_requests(cx: &mut TestAppContext) {
+    let data = tempfile::tempdir().unwrap();
+    let database = data.path().join("kagan.sqlite3");
+    drop(kg_store::Store::open(&database).unwrap());
+    rusqlite::Connection::open(&database)
+        .unwrap()
+        .execute(
+            "INSERT INTO plugins (id, root, source, commit_id, enabled, approved, skills)
+             VALUES ('dev.test.bad', '/nowhere', 'local', NULL, 1, 'not json', '[]')",
+            [],
+        )
+        .unwrap();
+    cx.executor().allow_parking();
+    let opened = cx.update(|cx| {
+        Workspace::open(
+            data.path().to_path_buf(),
+            std::env::current_exe().unwrap(),
+            None,
+            cx,
+        )
+    });
+    cx.foreground_executor().block_test(opened).unwrap();
+    let init = cx.update(|cx| {
+        kg_kit::init(cx);
+        crate::init(cx)
+    });
+    let waiting = plugin_request(cx, PluginRequest::Warnings);
+    let result = cx.foreground_executor().block_test(init);
+    assert!(
+        result.is_err(),
+        "a malformed plugin row did not fail boot: {result:?}"
+    );
+    let answer = settled(cx, &waiting, Duration::from_millis(5));
+    assert!(
+        answer.is_ok(),
+        "a waiting plugin request did not clear: {answer:?}"
     );
 }

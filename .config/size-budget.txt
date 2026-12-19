@@ -15,6 +15,7 @@ target 35000
 # Cost: the Windows batch launch and refused-socket fixes added crates/terminal/src/pty.rs (ceiling 1034) and crates/kg/src/socket.rs (ceiling 642).
 vendor_ceiling 93678
 # Cost: the audit web panel and webview fixes added lines to crates/ui/src/kagan/web_panel/native.rs (ceiling 915, including the shared bounded deferred busy reply helper), crates/ui/src/ui_driver.rs (744), web_page.rs (587), web.rs (647), kagan/chat/prototype.rs (599, via the one pool eviction rule and one build result mapping), and crates/webview/src/macos/delegates.rs (913) plus the Linux webview (606) and GTK pump (mod.rs ceiling 398).
+# Cost: Wave R4 performance work shares the Arc grid and caches shaped glyph lines in crates/ui/src/terminal.rs (ceiling 722) and detaches plugin boot behind a readiness gate in crates/plugins/src/runtime/host/mod.rs (ceiling 763).
 # Cost: the loading page background added page_background and its builder call in crates/ui/src/web_page.rs (ceiling 611 after panel_builder/browser_builder split), painted_background and with_background_color in crates/webview/src/lib.rs, live theme repaint in web_panel/native.rs (ceiling 937), and set_background_color in each platform's webview (Linux ceiling 665, Windows ceiling 953).
 # Cost: DD2 dedup moved shared anchored-card, action-row, picked-path, and menu-item helpers into crates/ui/src/kagan/controls.rs (ceiling 641).
 # Cost: UX-04/08/10/11/12/13 polish adds menu checkmarks and choice chevrons in kagan/controls.rs (ceiling 668), focus borders and padding in sidebar/list.rs (540) and tabs.rs (630), and menu key arguments in chat/message.rs (745).
@@ -28,7 +29,7 @@ crates/plugins/src/runtime/ui_host.rs 321
 crates/plugins/src/runtime/process.rs 430
 crates/plugins/src/runtime/threads.rs 345
 crates/plugins/src/runtime/host/activation.rs 284
-crates/plugins/src/runtime/host/mod.rs 704
+crates/plugins/src/runtime/host/mod.rs 763
 crates/plugins/src/runtime/sidecar/supervisor.rs 610
 crates/ui/src/kagan/sidebar/list.rs 540
 crates/ui/src/theme/catalog.rs 777
@@ -60,7 +61,7 @@ crates/ui/src/kagan/settings.rs 539
 crates/ui/src/kagan/tabs.rs 630
 crates/ui/src/kagan/replace.rs 706
 crates/ui/src/kagan/sidebar.rs 616
-crates/ui/src/terminal.rs 612
+crates/ui/src/terminal.rs 722
 crates/ui/src/kagan/chat/composer.rs 745
 crates/ui/src/kagan/chat/message.rs 745
 crates/ui/src/kagan/controls.rs 675

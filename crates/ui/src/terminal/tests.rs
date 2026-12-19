@@ -1,9 +1,12 @@
-use gpui::{FontStyle, FontWeight, TestAppContext, font, px, size};
-use kg_core::{Cell, Color, Weight};
+use std::sync::Arc;
+
+use gpui::{FontStyle, FontWeight, ShapedLine, SharedString, TestAppContext, font, px, size};
+use kg_core::{Cell, Color, Grid, Weight, ZeroWidth};
 
 use super::pointer::cell_at;
 use super::{
-    Style, backgrounds, cell_size_from, dimensions, fits_program, is_new_fit, runs, steps, text_run,
+    Glyphs, Style, backgrounds, cell_size_from, dimensions, fits_program, is_new_fit, runs, steps,
+    text_run,
 };
 
 #[test]
@@ -25,7 +28,7 @@ fn a_fit_is_sent_only_when_the_window_fits_and_the_size_changes() {
 fn cell(c: char) -> Cell {
     Cell {
         c,
-        zerowidth: Vec::new(),
+        zerowidth: ZeroWidth::default(),
         fg: Color::Foreground,
         bg: Color::Background,
         weight: Weight::Normal,
@@ -55,7 +58,7 @@ fn cells_of_one_style_are_one_run() {
     let mut bold = cell('b');
     bold.weight = Weight::Bold;
     let mut accent = cell('e');
-    accent.zerowidth = vec!['\u{301}'];
+    accent.zerowidth = vec!['\u{301}'].into();
     let line = [cell('a'), cell('a'), bold, accent];
     let (text, styles) = runs(&line);
     assert_eq!(text, "aabe\u{301}");
@@ -170,6 +173,71 @@ fn a_dim_run_is_faded(cx: &mut TestAppContext) {
     let run = cx.update(|cx| text_run(1, style(Weight::Dim, false, false), &family, cx));
     assert_eq!(run.font.weight, FontWeight::NORMAL);
     assert!((run.color.a - 0.6).abs() < 0.001, "{}", run.color.a);
+}
+
+#[gpui::test]
+fn glyphs_reuse_cached_lines_until_a_key_changes(cx: &mut TestAppContext) {
+    let _data = init_theme(cx);
+    let grid = Arc::new(Grid {
+        lines: vec![vec![cell('a')]],
+        ..Grid::default()
+    });
+    let family = font("Inter");
+    let terminal = cx.update(|cx| {
+        crate::theme::ThemeState::global(cx)
+            .read(cx)
+            .palette
+            .terminal()
+    });
+    let mut changed_terminal = terminal;
+    changed_terminal.fg = kg_domain::Color::new(0x12_3456);
+    let font_size = px(12.);
+    let cell_width = px(8.);
+    let mut glyphs = Glyphs::new(&grid, &family, font_size, terminal, cell_width);
+    let keep = |glyphs: &mut Glyphs| {
+        let mut line = ShapedLine::default();
+        line.text = SharedString::from("cached");
+        glyphs.lines[0] = Some(line);
+    };
+    let cached = |glyphs: &Glyphs| {
+        glyphs.lines[0]
+            .as_ref()
+            .is_some_and(|line| line.text.as_ref() == "cached")
+    };
+    keep(&mut glyphs);
+    glyphs.reuse(&grid, &family, font_size, &terminal, cell_width);
+    assert!(cached(&glyphs), "an unchanged key rebuilt the lines");
+
+    let other_grid = Arc::new((*grid).clone());
+    glyphs.reuse(&other_grid, &family, font_size, &terminal, cell_width);
+    assert!(!cached(&glyphs), "a new grid kept the old lines");
+    keep(&mut glyphs);
+
+    glyphs.reuse(&other_grid, &family, px(14.), &terminal, cell_width);
+    assert!(!cached(&glyphs), "a new font size kept the old lines");
+    keep(&mut glyphs);
+
+    let other_font = font("Mono");
+    glyphs.reuse(&other_grid, &other_font, px(14.), &terminal, cell_width);
+    assert!(!cached(&glyphs), "a new font kept the old lines");
+    keep(&mut glyphs);
+
+    glyphs.reuse(
+        &other_grid,
+        &other_font,
+        px(14.),
+        &changed_terminal,
+        cell_width,
+    );
+    assert!(!cached(&glyphs), "a new palette kept the old lines");
+    keep(&mut glyphs);
+
+    glyphs.reuse(&other_grid, &other_font, px(14.), &changed_terminal, px(9.));
+    assert!(!cached(&glyphs), "a new cell width kept the old lines");
+    keep(&mut glyphs);
+
+    glyphs.reuse(&other_grid, &other_font, px(14.), &changed_terminal, px(9.));
+    assert!(cached(&glyphs), "an unchanged key rebuilt the lines");
 }
 
 #[cfg(target_os = "macos")]

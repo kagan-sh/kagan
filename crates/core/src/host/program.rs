@@ -213,16 +213,17 @@ pub(crate) fn locate(
 /// Reads each known agent's `--version`, once per app run: the probes run at the same time, so
 /// one slow agent no longer adds up to the picker's whole wait, and a later open is instant.
 pub(crate) fn versions(list: &mut ProgramList) {
-    let mut cached = versions_cache()
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
-    let missing: Vec<PathBuf> = list
-        .programs
-        .iter()
-        .filter(|program| program.source == ProgramSource::Known)
-        .filter_map(|program| program.path.clone())
-        .filter(|path| !cached.contains_key(path))
-        .collect();
+    let missing: Vec<PathBuf> = {
+        let cached = versions_cache()
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        list.programs
+            .iter()
+            .filter(|program| program.source == ProgramSource::Known)
+            .filter_map(|program| program.path.clone())
+            .filter(|path| !cached.contains_key(path))
+            .collect()
+    };
     let probed: Vec<(PathBuf, Option<String>)> = std::thread::scope(|scope| {
         let probes: Vec<_> = missing
             .iter()
@@ -233,6 +234,9 @@ pub(crate) fn versions(list: &mut ProgramList) {
             .filter_map(|probe| probe.join().ok())
             .collect()
     });
+    let mut cached = versions_cache()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     cached.extend(probed);
     for program in &mut list.programs {
         if program.source == ProgramSource::Known

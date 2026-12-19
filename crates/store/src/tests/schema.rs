@@ -249,6 +249,34 @@ fn a_new_database_is_current_schema_and_marked_as_kagan() {
 }
 
 #[test]
+fn a_new_database_commits_with_normal_sync_and_lookup_indexes() {
+    let store = Store::open(":memory:").unwrap();
+    let synchronous: i64 = store
+        .conn
+        .pragma_query_value(None, "synchronous", |row| row.get(0))
+        .unwrap();
+    assert_eq!(synchronous, 1);
+    for name in [
+        "automation_runs_thread",
+        "automation_runs_started",
+        "threads_environment",
+        "threads_conversation",
+        "threads_provider",
+    ] {
+        let found: Option<String> = store
+            .conn
+            .query_row(
+                "SELECT name FROM sqlite_master WHERE type = 'index' AND name = ?1",
+                [name],
+                |row| row.get(0),
+            )
+            .optional()
+            .unwrap();
+        assert_eq!(found.as_deref(), Some(name));
+    }
+}
+
+#[test]
 fn the_fork_migration_adds_columns_table_and_index() {
     let store = store();
     assert!(crate::has_column(&store.conn, "threads", "forks").unwrap());

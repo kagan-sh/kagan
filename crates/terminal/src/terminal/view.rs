@@ -66,11 +66,7 @@ impl View {
     /// and selection stay with the window.
     #[must_use]
     pub fn grid_arc(&self) -> Arc<Grid> {
-        let mut grid = self.shared.grid_arc();
-        if self.replies.is_none() && grid.mouse.is_some() {
-            Arc::make_mut(&mut grid).mouse = None;
-        }
-        grid
+        self.shared.grid_arc(self.replies.is_none())
     }
 
     #[must_use]

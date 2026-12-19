@@ -57,15 +57,17 @@ impl Discoveries {
         let stamp = std::fs::metadata(folder)
             .and_then(|meta| meta.modified())
             .ok();
-        let mut entries = self
-            .entries
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        if let Some(entry) = entries.get(folder)
-            && entry.stamp == stamp
-            && entry.checked.elapsed() < DISCOVERY_TTL
         {
-            return entry.discovery.clone();
+            let entries = self
+                .entries
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            if let Some(entry) = entries.get(folder)
+                && entry.stamp == stamp
+                && entry.checked.elapsed() < DISCOVERY_TTL
+            {
+                return entry.discovery.clone();
+            }
         }
         let found = repositories(folder);
         let self_repo = found.len() == 1 && found[0].path == folder;
@@ -85,6 +87,10 @@ impl Discoveries {
         #[cfg(test)]
         self.loads
             .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let mut entries = self
+            .entries
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         if entries.len() >= MAX_DISCOVERIES && !entries.contains_key(folder) {
             entries.clear();
         }

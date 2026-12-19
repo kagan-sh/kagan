@@ -7,17 +7,14 @@ use alacritty_terminal::term::color::Colors;
 use alacritty_terminal::term::{Term, TermMode};
 use alacritty_terminal::vte::ansi::{Color as TermColor, NamedColor, Rgb};
 
-/// The view of the screen as cells, for a client in the same process. It holds only the rows on
-/// screen, at the place the person scrolled to.
+/// The screen as cells, at the rows on screen and the place the person scrolled to.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Grid {
     pub lines: Vec<Vec<Cell>>,
-    /// Hidden when the program hides it, or when it is scrolled off the view.
     pub cursor: Option<Cursor>,
     /// Arrow keys send `ESC O` instead of `ESC [`.
     pub app_cursor: bool,
     pub bracketed_paste: bool,
-    /// Set when the program asked for mouse reports.
     pub mouse: Option<Mouse>,
     /// The selected columns of each line: (line, columns).
     pub selection: Vec<(usize, Range<usize>)>,
@@ -52,7 +49,7 @@ pub enum Motion {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Cell {
     pub c: char,
-    pub zerowidth: Vec<char>,
+    pub zerowidth: ZeroWidth,
     pub fg: Color,
     pub bg: Color,
     pub weight: Weight,
@@ -61,12 +58,62 @@ pub struct Cell {
     pub strikeout: bool,
 }
 
+/// Zero-width characters that follow a cell's character.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ZeroWidth(Option<Box<ZeroWidthChars>>);
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct ZeroWidthChars(Box<[char]>);
+
+impl ZeroWidth {
+    /// Number of zero-width characters.
+    #[must_use]
+    pub fn len(&self) -> usize {
+        self.0.as_ref().map_or(0, |chars| chars.0.len())
+    }
+
+    /// Whether there are none.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.0.is_none()
+    }
+
+    /// The zero-width characters.
+    #[must_use]
+    pub fn as_slice(&self) -> &[char] {
+        self.0.as_ref().map_or(&[], |chars| &chars.0)
+    }
+
+    /// Iterates the zero-width characters.
+    pub fn iter(&self) -> impl Iterator<Item = char> + '_ {
+        self.as_slice().iter().copied()
+    }
+}
+
+impl From<&[char]> for ZeroWidth {
+    fn from(chars: &[char]) -> Self {
+        if chars.is_empty() {
+            Self::default()
+        } else {
+            Self(Some(Box::new(ZeroWidthChars(chars.into()))))
+        }
+    }
+}
+
+impl From<Vec<char>> for ZeroWidth {
+    fn from(chars: Vec<char>) -> Self {
+        if chars.is_empty() {
+            Self::default()
+        } else {
+            Self(Some(Box::new(ZeroWidthChars(chars.into_boxed_slice()))))
+        }
+    }
+}
+
 /// Inverse video is already applied.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Color {
-    /// The client's own text color.
     Foreground,
-    /// The client's own background.
     Background,
     /// One of the 16 ANSI colors. The client colors it from its theme.
     Ansi(Ansi),
@@ -207,7 +254,7 @@ fn cell(cell: &TermCell, colors: &Colors) -> Cell {
         } else {
             cell.c
         },
-        zerowidth: cell.zerowidth().map_or_else(Vec::new, <[char]>::to_vec),
+        zerowidth: cell.zerowidth().map_or_default(ZeroWidth::from),
         fg,
         bg,
         weight: if flags.contains(Flags::BOLD) {

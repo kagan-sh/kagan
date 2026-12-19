@@ -113,7 +113,7 @@ impl Shared {
 
     // Built only when the screen changed since the last grid. It never waits for the reader: while
     // the reader holds the screen, this is the last grid built.
-    pub(super) fn grid_arc(&self) -> Arc<Grid> {
+    pub(super) fn grid_arc(&self, ended: bool) -> Arc<Grid> {
         if let Some(screen) = try_lock(&self.screen) {
             self.wanted.store(false, Ordering::Relaxed);
             self.build(&screen);
@@ -121,7 +121,11 @@ impl Shared {
             self.wanted.store(true, Ordering::Relaxed);
             self.mark_changed();
         }
-        Arc::clone(&lock(&self.frame).grid)
+        let mut frame = lock(&self.frame);
+        if ended && frame.grid.mouse.is_some() {
+            Arc::make_mut(&mut frame.grid).mouse = None;
+        }
+        Arc::clone(&frame.grid)
     }
 
     pub(super) fn drained<T>(&self, read: impl FnOnce(&Screen) -> T) -> T {

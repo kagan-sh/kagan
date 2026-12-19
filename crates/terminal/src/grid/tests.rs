@@ -115,8 +115,13 @@ fn a_wide_character_leaves_a_space_after_it() {
 #[test]
 fn combining_marks_stay_with_their_character() {
     let cell = first("e\u{301}");
-    assert_eq!((cell.c, cell.zerowidth), ('e', vec!['\u{301}']));
+    assert_eq!((cell.c, cell.zerowidth.as_slice()), ('e', &['\u{301}'][..]));
     assert!(first("e").zerowidth.is_empty());
+}
+
+#[test]
+fn a_cell_stays_small_alongside_its_rare_combining_marks() {
+    assert!(std::mem::size_of::<Cell>() <= 24);
 }
 
 #[test]

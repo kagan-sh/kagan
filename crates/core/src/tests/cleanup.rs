@@ -10,7 +10,7 @@ use crate::thread::archive::room_to_vacuum;
 use super::refused_worktree;
 use super::{
     Fixture, answer_approve, archive, environment_of, expect_thread, op, pending_delete,
-    personal_run, program, started_personal, thread, unarchive,
+    personal_run, program, started_personal, thread, unarchive, wait_until_gone,
 };
 
 // The `kg thread delete-archived` op, read from its wire shape so the test names no new API.
@@ -345,7 +345,7 @@ async fn a_shared_folder_doomed_while_the_delete_waits_asks_again_with_the_folde
     assert!(renamed.contains(&folder.display().to_string()), "{renamed}");
     answer_approve(again, cx).await;
     deleting.await.unwrap();
-    assert!(!folder.exists(), "the personal folder is removed");
+    wait_until_gone(&folder, cx);
 }
 
 // A refused worktree removal no longer refuses the whole delete: the clean threads go, the refused
@@ -608,7 +608,7 @@ async fn deleting_the_archived_threads_removes_them_and_says_what_it_freed(
             .await
             .is_err()
     );
-    assert!(!folder.exists(), "the personal folder is removed");
+    wait_until_gone(&folder, cx);
 }
 
 // Two archived threads that share one personal folder: the folder is named in the question and
@@ -640,7 +640,7 @@ async fn deleting_two_threads_in_one_personal_folder_takes_both_and_names_the_fo
             "the thread is gone"
         );
     }
-    assert!(!folder.exists(), "the personal folder is removed");
+    wait_until_gone(&folder, cx);
 }
 
 #[gpui::test]
