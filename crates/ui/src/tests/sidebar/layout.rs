@@ -11,9 +11,9 @@ use crate::tests::app::picker::start_in_plain_folder;
 use crate::tests::kagan::{
     add_project, ask_yes_no, bounds_of, chord, click, drag_to, filled_with, focused_name,
     focused_of, hover_to, label, open, open_panel_menu, open_settings, open_with_plugins_then,
-    painted, present, press, press_key, release, repo_thread, run_child, run_program, run_shell,
-    selected_of, set_preference, show_panels, shown, shows, shows_within, thread_record, value_of,
-    visible_of, wait_until,
+    painted, present, press, press_key, release, repo_thread, ringed_with, run_child, run_program,
+    run_shell, selected_of, set_preference, show_panels, shown, shows, shows_within, thread_record,
+    value_of, visible_of, wait_until,
 };
 use crate::tests::plugin::{insert_plugin, plugin};
 
@@ -3435,4 +3435,71 @@ fn sidebar_doors_and_project_actions_keep_their_accessible_names(cx: &mut TestAp
 
     let actions_id = format!("project-actions-{}", project.id.0);
     assert_eq!(label(cx, window, &actions_id), "Project actions");
+}
+
+#[gpui::test]
+fn a_child_thread_row_draws_only_its_left_connector_line(cx: &mut TestAppContext) {
+    use kg_kit::component::ActiveTheme as _;
+    let (_kagan, window, _data) = open(cx);
+    let parent = run_shell(cx);
+    let child = run_child(cx, &parent);
+    cx.run_until_parked();
+    let row = format!("thread-{child}");
+    assert!(shows(cx, window, &row));
+    let (border, ring) = cx.update(|cx| (cx.theme().border, cx.theme().ring));
+    let scale = cx
+        .update_window(window, |_, window, _| window.scale_factor())
+        .unwrap();
+    let connector_only = |cx: &mut TestAppContext| {
+        let bounds = bounds_of(cx, window, &row);
+        let (left, top) = (
+            f32::from(bounds.origin.x) * scale,
+            f32::from(bounds.origin.y) * scale,
+        );
+        let (right, bottom) = (
+            left + f32::from(bounds.size.width) * scale,
+            top + f32::from(bounds.size.height) * scale,
+        );
+        let mut connector = false;
+        for quad in painted(cx, window) {
+            if quad.background != border.into() && quad.border_color != border {
+                continue;
+            }
+            let visible = quad.bounds.intersect(&quad.content_mask.bounds);
+            let (ql, qt) = (visible.origin.x.as_f32(), visible.origin.y.as_f32());
+            let (qr, qb) = (
+                ql + visible.size.width.as_f32(),
+                qt + visible.size.height.as_f32(),
+            );
+            if qr < left - scale - 0.01 || ql > right || qb < top || qt > bottom {
+                continue;
+            }
+            let vertical = qr - ql <= scale + 0.01 && qb - qt >= bottom - top - scale;
+            assert!(
+                vertical
+                    && qr <= left + 0.01
+                    && (qt - top).abs() <= scale
+                    && (qb - bottom).abs() <= scale,
+                "child row painted a border other than its left connector: \
+                 visible=({ql},{qt},{qr},{qb}) row=({left},{top},{right},{bottom})"
+            );
+            connector = true;
+        }
+        connector
+    };
+    assert!(
+        connector_only(cx),
+        "child row painted no left connector line"
+    );
+    assert!(
+        !ringed_with(cx, window, &row, ring),
+        "unfocused child row painted a focus ring"
+    );
+    focus_row(cx, window, &row);
+    assert_eq!(focused_of(cx, window, &row), Some(true));
+    assert!(connector_only(cx), "focus replaced the left connector line");
+    assert!(
+        ringed_with(cx, window, &row, ring),
+        "focused child row painted no focus ring"
+    );
 }
