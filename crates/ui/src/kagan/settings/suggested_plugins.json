@@ -4,42 +4,48 @@
       "id": "dev.kagan.kanban",
       "name": "Kanban",
       "description": "A ticket board over kagan threads.",
-      "source": "git:https://github.com/kagan-sh/kanban@36ff0acb79e11a7446cc38f71681357252f7ada7",
+      "source": "git:https://github.com/kagan-sh/plugins@f809f6b9ac9b99a8cde7c173ebc00a047f38fa4d",
+      "plugin": "plugins/kanban",
       "kagan": "0.27.0"
     },
     {
       "id": "dev.kagan.canvas",
       "name": "Canvas",
       "description": "A shared drawing canvas beside a thread.",
-      "source": "git:https://github.com/kagan-sh/canvas@c43812bd3c5a1493eede6144c3e35a69341af282",
+      "source": "git:https://github.com/kagan-sh/plugins@f809f6b9ac9b99a8cde7c173ebc00a047f38fa4d",
+      "plugin": "plugins/canvas",
       "kagan": "0.27.0"
     },
     {
       "id": "dev.kagan.vscodium",
       "name": "VSCodium",
       "description": "An editor panel beside a thread.",
-      "source": "git:https://github.com/kagan-sh/vscodium@30536725270fb7444f2b02b06c5088404e85e457",
+      "source": "git:https://github.com/kagan-sh/plugins@f809f6b9ac9b99a8cde7c173ebc00a047f38fa4d",
+      "plugin": "plugins/vscodium",
       "kagan": "0.27.0"
     },
     {
       "id": "dev.kagan.acp-registry",
       "name": "ACP Registry",
       "description": "Browse and install ACP agents from the registry.",
-      "source": "git:https://github.com/kagan-sh/acp-registry@9624bad46fcbf4b17f5cc45184533d02817e08b2",
+      "source": "git:https://github.com/kagan-sh/plugins@f809f6b9ac9b99a8cde7c173ebc00a047f38fa4d",
+      "plugin": "plugins/acp-registry",
       "kagan": "0.27.0"
     },
     {
       "id": "dev.kagan.auto-name",
       "name": "Auto Name",
       "description": "Names a thread once, from its prompt and changes.",
-      "source": "git:https://github.com/kagan-sh/auto-name@d8b2435fc5b7ae6b8c8254df350446d4973cece0",
+      "source": "git:https://github.com/kagan-sh/plugins@f809f6b9ac9b99a8cde7c173ebc00a047f38fa4d",
+      "plugin": "plugins/auto-name",
       "kagan": "0.27.0"
     },
     {
       "id": "dev.kagan.timeline",
       "name": "Timeline",
       "description": "A plan as a timeline beside its kagan thread.",
-      "source": "git:https://github.com/kagan-sh/timeline@41a957f83c814a9f89c1bf403387dbc64fc54e16",
+      "source": "git:https://github.com/kagan-sh/plugins@f809f6b9ac9b99a8cde7c173ebc00a047f38fa4d",
+      "plugin": "plugins/timeline",
       "kagan": "0.27.0"
     }
   ]
