@@ -1,5 +1,5 @@
 use crate::design::{self, PageClose, PageHeader, geometry::forms};
-use crate::theme::{SpaceStep, TypeScale as _, space};
+use crate::theme::{SpaceScale as _, SpaceStep, TypeScale as _, space};
 
 mod appearance;
 mod command;
@@ -436,16 +436,7 @@ pub(super) fn main(kagan: &Kagan, window: &mut Window, cx: &mut Context<Kagan>) 
         );
     }
     let section = nav::preview(kagan, &entries, cx);
-    items.push(
-        div()
-            .id("settings-section-heading")
-            .ui_container()
-            .type_body(cx)
-            .font_weight(gpui::FontWeight::SEMIBOLD)
-            .text_color(cx.theme().foreground)
-            .child(nav::label_of(&section, cx))
-            .into_any_element(),
-    );
+    items.push(settings_section_heading(&section, window, cx));
     if section == Category::Keyboard {
         items.push(keyboard::tools(kagan, window, cx));
     }
@@ -484,7 +475,7 @@ pub(super) fn main(kagan: &Kagan, window: &mut Window, cx: &mut Context<Kagan>) 
             div()
                 .px(px(space(SpaceStep::Xl, cx)))
                 .pt(px(space(SpaceStep::Xl, cx)))
-                .child(settings_header(kagan, window, cx)),
+                .child(settings_header(window, cx)),
         )
         .child(
             h_flex()
@@ -497,9 +488,12 @@ pub(super) fn main(kagan: &Kagan, window: &mut Window, cx: &mut Context<Kagan>) 
         .into_any_element()
 }
 
-fn settings_header(kagan: &Kagan, window: &mut Window, cx: &mut Context<Kagan>) -> AnyElement {
-    let close = super::tab_stop(window, cx, "settings-close-focus");
-    let new_plugin = matches!(kagan.settings.section, Category::Installed).then(|| {
+fn settings_section_heading(
+    section: &Category,
+    window: &mut Window,
+    cx: &mut Context<Kagan>,
+) -> AnyElement {
+    let action = (*section == Category::Installed).then(|| {
         let focus = super::tab_stop(window, cx, "settings-new-plugin-focus");
         design::Button::quiet("settings-new-plugin", "New plugin…")
             .tooltip("New plugin…")
@@ -507,16 +501,29 @@ fn settings_header(kagan: &Kagan, window: &mut Window, cx: &mut Context<Kagan>) 
             .on_click(cx.listener(|this, _, window, cx| this.add_plugin(window, cx)))
             .into_any_element()
     });
-    let header = PageHeader::new("settings-title", "Settings").close(PageClose::action(
-        "settings-close",
-        close,
-        CloseSettings,
-    ));
-    match new_plugin {
-        Some(actions) => header.actions(actions),
-        None => header,
-    }
-    .into_any_element()
+    h_flex()
+        .w_full()
+        .items_center()
+        .justify_between()
+        .gap_sm(cx)
+        .child(
+            div()
+                .id("settings-section-heading")
+                .ui_container()
+                .type_body(cx)
+                .font_weight(gpui::FontWeight::SEMIBOLD)
+                .text_color(cx.theme().foreground)
+                .child(nav::label_of(section, cx)),
+        )
+        .children(action)
+        .into_any_element()
+}
+
+fn settings_header(window: &mut Window, cx: &mut Context<Kagan>) -> AnyElement {
+    let close = super::tab_stop(window, cx, "settings-close-focus");
+    PageHeader::new("settings-title", "Settings")
+        .close(PageClose::action("settings-close", close, CloseSettings))
+        .into_any_element()
 }
 
 #[cfg(test)]

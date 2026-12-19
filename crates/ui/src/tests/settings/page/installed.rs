@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 use super::{aria_label, install_plugins, run_op};
 use crate::tests::kagan::{
     click, disabled, focused_of, label, open, open_settings, open_with_plugins_then, present,
-    press_key, shows, wait_until,
+    press_key, shows, value_of, wait_until,
 };
 use crate::tests::plugin::{insert_plugin, install_plugin, plugin};
 
@@ -40,6 +40,20 @@ fn the_installed_page_names_the_section_once(cx: &mut TestAppContext) {
     assert!(
         !present(cx, window, "settings-heading-installed"),
         "the card repeats the page's own name"
+    );
+}
+
+#[gpui::test]
+fn the_plugins_page_keeps_the_safe_mode_switch_visible(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    open_settings(cx, window);
+    assert_eq!(label(cx, window, "settings-section-installed"), "Plugins");
+    click(cx, window, "settings-section-installed");
+    assert_eq!(label(cx, window, "setting-row-safe-mode"), "Safe mode");
+    assert!(present(cx, window, "plugin-safe-mode"));
+    assert_eq!(
+        value_of(cx, window, "plugin-safe-mode").as_deref(),
+        Some("off")
     );
 }
 

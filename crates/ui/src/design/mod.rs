@@ -58,6 +58,17 @@ pub(crate) fn brand(cx: &gpui::App) -> gpui::Hsla {
     token_color(palette_tokens(cx).accent)
 }
 
+pub(crate) fn drawer_shadow(cx: &gpui::App) -> gpui::Hsla {
+    let state = crate::theme::ThemeState::global(cx);
+    let state = state.read(cx);
+    let base = if state.mode == kg_kit::component::ThemeMode::Dark {
+        state.palette.bg
+    } else {
+        state.palette.ink
+    };
+    token_color(base).opacity(alpha::DRAWER_SHADOW)
+}
+
 /// A control's own label at body size, so a kit button never falls back to its 14 pt `text_sm`.
 pub(crate) fn control_label(text: impl Into<gpui::SharedString>, cx: &gpui::App) -> gpui::Div {
     use gpui::{ParentElement as _, Styled as _};

@@ -23,6 +23,7 @@ pub(in crate::tests) use installed::{
     press, set_theme, until_saved, waiting,
 };
 pub(in crate::tests) use keys::install_twin;
+pub(in crate::tests) use layout::wheel;
 pub(in crate::tests) use values::{
     aria_label, get_theme, install_plugins, pane_width, plugin_config, plugin_config_of,
     plugin_enabled, run_op, saved, set_mode, set_plugin_config, settings_text, setup_only, tab_to,

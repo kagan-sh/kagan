@@ -31,3 +31,6 @@ pub(crate) const BANNER_EDGE: f32 = 0.35;
 pub(crate) const CURSOR_REST: f32 = 0.6;
 
 pub(crate) const DIM_TEXT: f32 = 0.6;
+
+pub(crate) const DRAWER_SCRIM: f32 = 0.30;
+pub(crate) const DRAWER_SHADOW: f32 = 0.35;

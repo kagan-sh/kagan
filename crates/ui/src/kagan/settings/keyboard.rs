@@ -11,8 +11,8 @@ use gpui::{
 };
 use kg_core::Workspace;
 use kg_domain::{FIXED_KEYS, Keymap, KeymapAction, PluginId, SHORTCUTS, ShortcutGroup};
-use kg_kit::component::h_flex;
 use kg_kit::component::menu::ContextMenuExt as _;
+use kg_kit::component::{ActiveTheme as _, h_flex, v_flex};
 use kg_plugins::{CommandContribution, KeySource, PluginHost};
 use std::collections::BTreeMap;
 
@@ -22,7 +22,7 @@ use crate::design::{Keycap, Ring, keycaps};
 use crate::kagan::controls::{keys_text, search_words};
 use crate::kagan::keys::chord_for;
 use crate::plugins::{Refused, refused};
-use crate::theme::{SpaceStep, space};
+use crate::theme::{SpaceScale as _, SpaceStep, TypeScale as _, space};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 use caps::{caps, parse};
@@ -495,17 +495,31 @@ pub(super) fn tools(kagan: &Kagan, window: &mut Window, cx: &mut Context<Kagan>)
             },
         ))
         .render(window, cx);
-    h_flex()
+    let hint = "Click a shortcut to rebind it.";
+    v_flex()
         .w_full()
-        .items_center()
-        .gap(px(space(SpaceStep::Sm, cx)))
-        .child(div().flex_1().min_w_0().child(crate::design::search_field(
-            "shortcuts-search",
-            "Search shortcuts",
-            &kagan.settings.shortcuts,
-            window,
-            cx,
-        )))
-        .child(control)
+        .gap_sm(cx)
+        .child(
+            div()
+                .id("shortcuts-hint")
+                .ui_observe_as(Facts::label(hint, hint))
+                .type_caption(cx)
+                .text_color(cx.theme().muted_foreground)
+                .child(hint),
+        )
+        .child(
+            h_flex()
+                .w_full()
+                .items_center()
+                .gap(px(space(SpaceStep::Sm, cx)))
+                .child(div().flex_1().min_w_0().child(crate::design::search_field(
+                    "shortcuts-search",
+                    "Search shortcuts",
+                    &kagan.settings.shortcuts,
+                    window,
+                    cx,
+                )))
+                .child(control),
+        )
         .into_any_element()
 }
