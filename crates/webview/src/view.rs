@@ -201,6 +201,11 @@ impl WebView {
         self.platform.clear_all_browsing_data()
     }
 
+    #[cfg(target_os = "linux")]
+    pub fn reset_session(&self) -> Result<(), Error> {
+        self.platform.reset_session()
+    }
+
     pub fn show(&mut self) {
         let _ = self.set_visible(true);
     }

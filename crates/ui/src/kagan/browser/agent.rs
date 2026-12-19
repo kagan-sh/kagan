@@ -511,16 +511,18 @@ impl Kagan {
         } else {
             // Linux keeps this WebKitGTK view: replacing it destroys an X11 window GTK still owns. A failed open leaves the person's page where it was.
             self.browser.follow = self.browser.follow.wrapping_add(1);
-            #[cfg(target_os = "linux")]
-            if let Some(page) = self.browser.tabs.tabs()[index].page.entity() {
-                page.read(cx).arm();
-            }
-            #[cfg(not(target_os = "linux"))]
-            self.browser.sync_page(false, cx);
-            #[cfg(not(target_os = "linux"))]
-            let previous = self.browser.tabs.tabs_mut()[index].page.take();
-            #[cfg(target_os = "linux")]
-            let previous = None;
+            let existing = self.browser.tabs.tabs()[index].page.entity_cloned();
+            let previous = if reuses_existing_page(REUSES_NATIVE_PAGE, existing.is_some()) {
+                if let Some(page) = existing {
+                    #[cfg(target_os = "linux")]
+                    page.read(cx).reset_session(cx).map_err(OpError::Failed)?;
+                    page.read(cx).arm();
+                }
+                None
+            } else {
+                self.browser.sync_page(false, cx);
+                self.browser.tabs.tabs_mut()[index].page.take()
+            };
             let page = match self.browser.agent_page_for(id, url, window, cx) {
                 Ok(page) => page,
                 Err(error) => {
@@ -664,6 +666,12 @@ impl Kagan {
             );
         }
     }
+}
+
+const REUSES_NATIVE_PAGE: bool = cfg!(target_os = "linux");
+
+fn reuses_existing_page(reuses_native_page: bool, existing: bool) -> bool {
+    reuses_native_page && existing
 }
 
 fn owns(owner: &ThreadId, caller: &ThreadId) -> bool {
