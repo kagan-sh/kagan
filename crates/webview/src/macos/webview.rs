@@ -1,4 +1,5 @@
 use std::cell::RefCell;
+use std::sync::Once;
 
 use block2::RcBlock;
 use objc2::{
@@ -499,10 +500,20 @@ pub(crate) fn remove_data_store(
     identifier: &[u8; 16],
     done: impl FnOnce(Result<(), Error>) + Send + 'static,
 ) {
+    static WEBKIT_READY: Once = Once::new();
+
     let Some(mtm) = MainThreadMarker::new() else {
         done(Err(Error::NotMainThread));
         return;
     };
+    if NSProcessInfo::processInfo()
+        .operatingSystemVersion()
+        .majorVersion
+        < 14
+    {
+        done(Ok(()));
+        return;
+    }
     let identifier = NSUUID::from_bytes(*identifier);
     let callback = RefCell::new(Some(done));
     let block = RcBlock::new(move |error: *mut NSError| {
@@ -515,8 +526,11 @@ pub(crate) fn remove_data_store(
             callback(result);
         }
     });
-    // SAFETY: the identifier and block are live main-thread objects.
+    // SAFETY: main-thread objects; nonPersistentDataStore initializes WebKit's main RunLoop before the IO queue dispatches back.
     unsafe {
+        WEBKIT_READY.call_once(|| {
+            let _ = WKWebsiteDataStore::nonPersistentDataStore(mtm);
+        });
         WKWebsiteDataStore::removeDataStoreForIdentifier_completionHandler(
             &identifier,
             &block,

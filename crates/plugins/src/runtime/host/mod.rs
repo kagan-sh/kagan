@@ -146,7 +146,9 @@ async fn boot(
     });
     let records = records.await?;
     let known: BTreeSet<_> = records.iter().map(|record| record.id.clone()).collect();
-    web_store::retry_orphan_stores(&data_dir, &known, cx).await;
+    if !host.read_with(cx, |host, _| host.safe_mode()) {
+        web_store::retry_orphan_stores(&data_dir, &known, cx).await;
+    }
     let reads = records.iter().map(|record| {
         let root = record.root.clone();
         let data = data_dir.clone();

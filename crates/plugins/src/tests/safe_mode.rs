@@ -188,3 +188,29 @@ fn a_finished_resume_from_an_earlier_toggle_does_not_unpause_a_later_resume(
     cx.run_until_parked();
     assert!(!cx.read(|cx| cx.global::<PluginHostGlobal>().0.read(cx).plugins_paused()));
 }
+
+#[gpui::test]
+fn safe_mode_flag_leaves_orphan_web_stores_untouched(cx: &mut TestAppContext) {
+    let data = tempfile::tempdir().unwrap();
+    let orphan = PluginId("gone.plugin".into());
+    let orphan_data = kg_core::plugin_data_dir(data.path(), &orphan);
+    crate::keep_store(&orphan_data, "board").unwrap();
+    let store = crate::web_store::store_dir(&orphan_data, "board").join("store.id");
+
+    let called = std::rc::Rc::new(std::cell::Cell::new(false));
+    let called_hook = std::rc::Rc::clone(&called);
+    let _hook = crate::web_store::set_remove_hook(move |_| {
+        called_hook.set(true);
+        crate::web_store::StoreAttempt::Removed
+    });
+
+    let keep = tempfile::tempdir().unwrap();
+    let path = data.path().to_path_buf();
+    open_kept_mode(cx, &path, keep, &[], true);
+
+    assert!(
+        !called.get(),
+        "safe mode tried to delete an orphan web store at boot"
+    );
+    assert!(store.is_file(), "safe mode deleted {}", store.display());
+}
