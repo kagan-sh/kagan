@@ -33,7 +33,7 @@ use super::scheme::{KaganSchemeHandler, make_scheme_handler};
 pub(super) struct RawWebView {
     pub(super) webview: Retained<KaganWebView>,
     manager: Retained<WKUserContentController>,
-    window_view: *mut NSView,
+    window_view: Retained<NSView>,
     transparent: bool,
     pending_scripts: Pending,
     ipc_delegate: Option<Retained<KaganScriptMessageHandler>>,
@@ -52,6 +52,9 @@ impl RawWebView {
             _ => return Err(Error::UnsupportedWindowHandle),
         };
         let mtm = MainThreadMarker::new().ok_or(Error::NotMainThread)?;
+        // SAFETY: the AppKit window handle is a live NSView on the main thread.
+        let window_view = unsafe { Retained::retain(ns_view) }
+            .ok_or_else(|| Error::io("the window has no view"))?;
         let builder = builder;
         let WebViewBuilder {
             url,
@@ -129,7 +132,7 @@ impl RawWebView {
         let raw = Self {
             webview,
             manager,
-            window_view: ns_view,
+            window_view,
             transparent,
             pending_scripts,
             ipc_delegate,
@@ -138,13 +141,9 @@ impl RawWebView {
             _scheme_handler: scheme_handler,
         };
 
-        // SAFETY: the AppKit view belongs to the GPUI window on the main thread.
-        unsafe {
-            let parent = &*ns_view;
-            parent.addSubview(&raw.webview);
-            if let Some(ns_window) = parent.window() {
-                ns_window.setTitlebarSeparatorStyle(NSTitlebarSeparatorStyle::None);
-            }
+        raw.window_view.addSubview(&raw.webview);
+        if let Some(ns_window) = raw.window_view.window() {
+            ns_window.setTitlebarSeparatorStyle(NSTitlebarSeparatorStyle::None);
         }
         if let Some(url) = url {
             raw.load_url(&url);
@@ -270,8 +269,7 @@ impl RawWebView {
     }
 
     pub(super) fn window_view(&self) -> &NSView {
-        // SAFETY: the GPUI window view outlives its webviews.
-        unsafe { &*self.window_view }
+        &self.window_view
     }
 
     pub(super) fn parent_view(&self) -> Option<Retained<NSView>> {

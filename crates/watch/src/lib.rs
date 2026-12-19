@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::SyncSender;
 use std::sync::{Arc, Mutex, PoisonError};
-use std::thread::{self, JoinHandle};
+use std::thread::{self, JoinHandle, ThreadId};
 use std::time::Duration;
 
 #[cfg(target_os = "macos")]
@@ -48,6 +48,7 @@ use windows as host_fs;
 mod tests;
 
 const SETTLE: Duration = Duration::from_millis(100);
+const MAX_SETTLE: Duration = Duration::from_secs(1);
 
 #[cfg(any(windows, test))]
 fn retry_arm(
@@ -133,6 +134,7 @@ struct Shared {
 struct Control {
     commands: std::sync::mpsc::Sender<Command>,
     wake: platform::Wake,
+    thread: ThreadId,
 }
 
 enum Command {
@@ -232,6 +234,9 @@ impl Watcher {
                 .control
                 .as_ref()
                 .ok_or_else(|| io::Error::other("the watch thread did not start"))?;
+            if control.thread == thread::current().id() {
+                return Err(io::Error::other("a watch callback cannot change watches"));
+            }
             control
                 .commands
                 .send(Command::Watch {
@@ -261,6 +266,9 @@ impl Watcher {
             let Some(control) = state.control.as_ref() else {
                 return Ok(());
             };
+            if control.thread == thread::current().id() {
+                return Err(io::Error::other("a watch callback cannot change watches"));
+            }
             if control
                 .commands
                 .send(Command::Unwatch { id, reply })
@@ -292,7 +300,12 @@ impl Watcher {
                 #[cfg(not(test))]
                 run(platform, &receiver, &folders);
             })?;
-        state.control = Some(Control { commands, wake });
+        let thread = join.thread().id();
+        state.control = Some(Control {
+            commands,
+            wake,
+            thread,
+        });
         state.join = Some(join);
         Ok(())
     }

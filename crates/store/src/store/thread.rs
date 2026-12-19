@@ -88,7 +88,7 @@ impl super::Store {
                         Text(EnvironmentStatus::Ready),
                         Text(&seed.from)
                     ],
-                    |row| Ok(row.get::<_, Text<_>>(0)?.0),
+                    |row| Ok(row.get::<_, Text<_>>("path")?.0),
                 )
                 .optional()?,
             None => tx
@@ -99,7 +99,7 @@ impl super::Store {
                         Text(&thread.project_id),
                         Text(EnvironmentStatus::Ready)
                     ],
-                    |row| Ok(row.get::<_, Text<_>>(0)?.0),
+                    |row| Ok(row.get::<_, Text<_>>("path")?.0),
                 )
                 .optional()?,
         }
@@ -212,7 +212,7 @@ impl super::Store {
             .query_row(
                 "SELECT conversation FROM threads WHERE id = ?1",
                 [Text(id)],
-                |row| row.get(0),
+                |row| row.get("conversation"),
             )
             .optional()?;
         conversation
@@ -233,7 +233,7 @@ impl super::Store {
             .conn
             .prepare_cached("SELECT conversation FROM threads WHERE conversation IS NOT NULL")?;
         let ids = statement
-            .query_map([], |row| Ok(row.get::<_, Text<_>>(0)?.0))?
+            .query_map([], |row| Ok(row.get::<_, Text<_>>("conversation")?.0))?
             .collect::<Result<Vec<_>, _>>()?;
         Ok(ids)
     }
@@ -286,7 +286,7 @@ impl super::Store {
             .query_row(
                 "SELECT fork_from FROM threads WHERE id = ?1",
                 [Text(id)],
-                |row| row.get(0),
+                |row| row.get("fork_from"),
             )
             .optional()?;
         match source {
@@ -372,9 +372,9 @@ impl super::Store {
         )?;
         let rows = statement.query_map([], |row| {
             Ok((
-                row.get::<_, Text<ThreadId>>(0)?.0,
-                row.get::<_, bool>(1)?,
-                row.get::<_, Option<u64>>(2)?,
+                row.get::<_, Text<ThreadId>>("id")?.0,
+                row.get::<_, bool>("forks")?,
+                row.get::<_, Option<u64>>("seq")?,
             ))
         })?;
         for row in rows {
@@ -470,7 +470,7 @@ impl super::Store {
             .query_row(
                 "SELECT title_locked FROM threads WHERE id = ?1",
                 [Text(id)],
-                |row| row.get(0),
+                |row| row.get("title_locked"),
             )
             .optional()?;
         let Some(locked) = locked else {
@@ -512,9 +512,9 @@ impl super::Store {
     pub fn archive_thread(&mut self, id: &ThreadId, at: Timestamp) -> Result<Vec<Event>> {
         let tx = self.conn.transaction()?;
         let count: i64 = tx.query_row(
-            &format!("{ARCHIVED_THREADS} SELECT COUNT(*) FROM archived"),
+            &format!("{ARCHIVED_THREADS} SELECT COUNT(*) AS count FROM archived"),
             [Text(id)],
-            |row| row.get(0),
+            |row| row.get("count"),
         )?;
         if count == 0 {
             return Err(not_found("thread", id));
@@ -525,7 +525,7 @@ impl super::Store {
         ))?;
         let archived: Vec<ThreadId> = statement
             .query_map(params![Text(id), at.0], |row| {
-                Ok(row.get::<_, Text<_>>(0)?.0)
+                Ok(row.get::<_, Text<_>>("id")?.0)
             })?
             .collect::<Result<_, _>>()?;
         drop(statement);
@@ -546,9 +546,9 @@ impl super::Store {
         if changed == 0 {
             found(
                 tx.query_row(
-                    "SELECT COUNT(*) FROM threads WHERE id = ?1",
+                    "SELECT COUNT(*) AS count FROM threads WHERE id = ?1",
                     [Text(id)],
-                    |row| row.get(0),
+                    |row| row.get("count"),
                 )?,
                 "thread",
                 id,
@@ -620,7 +620,7 @@ impl super::Store {
             .query_row(
                 "SELECT value FROM thread_metadata WHERE thread_id = ?1 AND plugin_id = ?2",
                 params![Text(id), Text(plugin_id)],
-                |row| Ok(row.get::<_, Json<_>>(0)?.0),
+                |row| Ok(row.get::<_, Json<_>>("value")?.0),
             )
             .optional()?)
     }
@@ -652,7 +652,7 @@ fn set_thread_metadata(
 pub(super) fn owned_threads(conn: &Connection, id: &ThreadId) -> Result<Vec<ThreadId>> {
     let mut statement = conn.prepare_cached(&format!("{OWNED_THREADS} SELECT id FROM owned"))?;
     let owned = statement
-        .query_map([Text(id)], |row| Ok(row.get::<_, Text<_>>(0)?.0))?
+        .query_map([Text(id)], |row| Ok(row.get::<_, Text<_>>("id")?.0))?
         .collect::<Result<_, _>>()?;
     Ok(owned)
 }

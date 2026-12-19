@@ -84,6 +84,21 @@ record([
 }
 
 #[test]
+fn a_shared_dag_is_cut_at_the_bridge_budget() {
+    let source = r#"
+import { echo } from "echo";
+import { record } from "probe";
+let shared = [1];
+for (let index = 0; index < 14; index += 1) shared = [shared, shared];
+let outcome = "accepted";
+try { echo(shared); } catch (error) { outcome = error instanceof RangeError ? "RangeError" : "other"; }
+record(outcome);
+"#;
+    let (_root, _script, records) = load_echo(source);
+    assert_eq!(&*records.borrow(), &["RangeError"]);
+}
+
+#[test]
 fn args_accessors_report_typed_host_errors() {
     let args = Args::new([Value::from("text"), Value::from(1.5), Value::from(true)]);
     assert_eq!(args.string(0).expect("string"), "text");

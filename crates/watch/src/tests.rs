@@ -257,6 +257,47 @@ fn a_removed_parent_folder_is_reported_once_and_the_watch_ends() {
 }
 
 #[test]
+fn a_callback_cannot_watch_or_unwatch_from_the_watch_thread() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("note.txt");
+    std::fs::write(&file, "before").unwrap();
+    let watcher = Watcher::new();
+    let (sender, receiver) = std::sync::mpsc::channel();
+    let callback_watcher = watcher.clone();
+    let callback_dir = dir.path().to_path_buf();
+    let own_id = std::sync::Arc::new(std::sync::Mutex::new(None));
+    let callback_id = std::sync::Arc::clone(&own_id);
+    let id = watcher
+        .watch(fold(dir.path()), OsString::from("note.txt"), move |_| {
+            let watch = callback_watcher
+                .watch(fold(&callback_dir), OsString::from("other.txt"), |_| {})
+                .map(|_| ())
+                .map_err(|error| error.to_string());
+            let id = *callback_id.lock().unwrap();
+            let unwatch = id.map_or_else(
+                || Err("the watch id was not set".to_owned()),
+                |id| {
+                    callback_watcher
+                        .unwatch(id)
+                        .map_err(|error| error.to_string())
+                },
+            );
+            let _ = sender.send((watch, unwatch));
+        })
+        .unwrap();
+    *own_id.lock().unwrap() = Some(id);
+    std::fs::write(&file, "after").unwrap();
+    let (watch, unwatch) = receiver
+        .recv_timeout(Duration::from_secs(5))
+        .expect("the callback returned instead of deadlocking");
+    assert!(watch.is_err(), "{watch:?}");
+    assert!(unwatch.is_err(), "{unwatch:?}");
+    assert_eq!(watcher.folder_count(), 1);
+    watcher.unwatch(id).unwrap();
+    assert_eq!(watcher.folder_count(), 0);
+}
+
+#[test]
 fn a_transient_arm_error_retries_within_the_bound() {
     let mut calls = 0;
     let retried = crate::retry_arm(

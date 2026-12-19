@@ -401,11 +401,12 @@ fn mutate_command(
 }
 
 fn declared_command(plugin: &PluginId, action: &ToastAction, cx: &App) -> bool {
-    crate::PluginHost::global(cx)
-        .read(cx)
-        .commands()
-        .iter()
-        .any(|command| command.plugin == *plugin && command.id == action.command)
+    crate::PluginHost::try_global(cx).is_some_and(|host| {
+        host.read(cx)
+            .commands()
+            .iter()
+            .any(|command| command.plugin == *plugin && command.id == action.command)
+    })
 }
 
 fn context_functions(module: HostModule, plugin: &PluginId) -> HostModule {

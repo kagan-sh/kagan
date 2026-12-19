@@ -108,7 +108,7 @@ fn token_user_sid(token: HANDLE) -> io::Result<String> {
         );
         (filled, buffer)
     };
-    if filled == 0 {
+    if filled == 0 || (len as usize) < std::mem::size_of::<TOKEN_USER>() {
         return Err(io::Error::last_os_error());
     }
     // SAFETY: GetTokenInformation filled `buffer` with a TOKEN_USER whose SID lives in `buffer`.

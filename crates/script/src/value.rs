@@ -9,6 +9,41 @@ use crate::HostError;
 
 const MAX_DEPTH: usize = 16;
 const MAX_ARRAY_ITEMS: usize = 10_000;
+const MAX_BRIDGE_NODES: usize = MAX_ARRAY_ITEMS + 1;
+const MAX_BRIDGE_BYTES: usize = 16 * 1024 * 1024;
+
+#[derive(Default)]
+struct BridgeBudget {
+    nodes: usize,
+    bytes: usize,
+}
+
+impl BridgeBudget {
+    fn charge_node(&mut self, ctx: &Ctx<'_>) -> JsResult<()> {
+        self.nodes += 1;
+        if self.nodes > MAX_BRIDGE_NODES {
+            return Err(Exception::throw_range(
+                ctx,
+                &format!("a host argument may not exceed {MAX_BRIDGE_NODES} nodes"),
+            ));
+        }
+        Ok(())
+    }
+
+    fn charge_bytes(&mut self, ctx: &Ctx<'_>, bytes: usize) -> JsResult<()> {
+        self.bytes = self.bytes.saturating_add(bytes);
+        if self.bytes > MAX_BRIDGE_BYTES {
+            return Err(Exception::throw_range(
+                ctx,
+                &format!(
+                    "a host argument may not exceed {} MiB",
+                    MAX_BRIDGE_BYTES >> 20
+                ),
+            ));
+        }
+        Ok(())
+    }
+}
 
 /// A value crossing the host boundary: the JSON shape, with ordered object fields.
 #[derive(Clone)]
@@ -348,13 +383,19 @@ fn mistyped(index: usize, expected: &str, got: &Value) -> HostError {
     ))
 }
 
-pub(crate) fn from_js<'js>(ctx: &Ctx<'js>, value: &JsValue<'js>, depth: usize) -> JsResult<Value> {
+fn from_js<'js>(
+    ctx: &Ctx<'js>,
+    value: &JsValue<'js>,
+    depth: usize,
+    budget: &mut BridgeBudget,
+) -> JsResult<Value> {
     if depth > MAX_DEPTH {
         return Err(Exception::throw_type(
             ctx,
             &format!("a host argument may not nest more than {MAX_DEPTH} levels deep"),
         ));
     }
+    budget.charge_node(ctx)?;
     if value.is_null() || value.is_undefined() {
         return Ok(Value::Null);
     }
@@ -365,7 +406,9 @@ pub(crate) fn from_js<'js>(ctx: &Ctx<'js>, value: &JsValue<'js>, depth: usize) -
         return Ok(Value::Number(number));
     }
     if let Some(text) = value.as_string() {
-        return Ok(Value::Str(text.to_string()?));
+        let text = text.to_string()?;
+        budget.charge_bytes(ctx, text.len())?;
+        return Ok(Value::Str(text));
     }
     if let Some(bytes) = value
         .as_object()
@@ -373,9 +416,9 @@ pub(crate) fn from_js<'js>(ctx: &Ctx<'js>, value: &JsValue<'js>, depth: usize) -
     {
         // SAFETY: the bytes are copied before any JavaScript can run again.
         let bytes = unsafe { bytes.as_bytes() }
-            .ok_or_else(|| Exception::throw_type(ctx, "a typed array is detached"))?
-            .to_vec();
-        return Ok(Value::Bytes(bytes));
+            .ok_or_else(|| Exception::throw_type(ctx, "a typed array is detached"))?;
+        budget.charge_bytes(ctx, bytes.len())?;
+        return Ok(Value::Bytes(bytes.to_vec()));
     }
     if let Some(array) = value.as_array() {
         let length = array.len();
@@ -391,7 +434,7 @@ pub(crate) fn from_js<'js>(ctx: &Ctx<'js>, value: &JsValue<'js>, depth: usize) -
             .map_err(|_| Exception::throw_range(ctx, "host array could not be reserved"))?;
         for index in 0..length {
             let item = array.get(index)?;
-            values.push(from_js(ctx, &item, depth + 1)?);
+            values.push(from_js(ctx, &item, depth + 1, budget)?);
         }
         return Ok(Value::Array(values));
     }
@@ -405,7 +448,8 @@ pub(crate) fn from_js<'js>(ctx: &Ctx<'js>, value: &JsValue<'js>, depth: usize) -
         let mut fields = Vec::new();
         for entry in object.props::<String, JsValue>() {
             let (key, value) = entry?;
-            fields.push((key, from_js(ctx, &value, depth + 1)?));
+            budget.charge_bytes(ctx, key.len())?;
+            fields.push((key, from_js(ctx, &value, depth + 1, budget)?));
         }
         return Ok(Value::Object(fields));
     }
@@ -453,7 +497,8 @@ pub(crate) struct Argument(pub Value);
 
 impl<'js> FromJs<'js> for Argument {
     fn from_js(ctx: &Ctx<'js>, value: JsValue<'js>) -> JsResult<Self> {
-        Ok(Self(from_js(ctx, &value, 0)?))
+        let mut budget = BridgeBudget::default();
+        Ok(Self(from_js(ctx, &value, 0, &mut budget)?))
     }
 }
 

@@ -33,6 +33,7 @@ pub(super) struct Run {
     pub(super) executor: BackgroundExecutor,
     pub(super) restarts: u32,
     pub(super) crashes: Vec<Instant>,
+    pub(super) previous_status: Option<SidecarStatus>,
 }
 
 impl Run {
@@ -42,6 +43,20 @@ impl Run {
             end_control(&self.shared, &self.config, Control::Unload, self.restarts);
             if let Some(reply) = self.spawned.take() {
                 let _ = reply.send(Err(unloaded())).await;
+            }
+            return;
+        }
+        if let Err(error) = bind_port(self.config.port) {
+            {
+                let previous = self.previous_status.take();
+                let mut inner = self.shared.lock();
+                inner.active = None;
+                inner.backoff = None;
+                inner.status = previous;
+                inner.notify();
+            }
+            if let Some(reply) = self.spawned.take() {
+                let _ = reply.send(Err(error)).await;
             }
             return;
         }

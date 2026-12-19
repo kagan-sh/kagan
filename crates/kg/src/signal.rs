@@ -6,14 +6,22 @@ use std::sync::atomic::{AtomicI32, Ordering};
 static WRITE_FD: AtomicI32 = AtomicI32::new(-1);
 static WRITE_OWNER: Mutex<Option<OwnedFd>> = Mutex::new(None);
 
+#[cfg(not(target_os = "macos"))]
+use libc::__errno_location as errno_location;
+#[cfg(target_os = "macos")]
+use libc::__error as errno_location;
+
 extern "C" fn handle(_signal: libc::c_int) {
-    let fd = WRITE_FD.load(Ordering::Relaxed);
-    if fd >= 0 {
-        let byte = 1u8;
-        // SAFETY: `fd` is a valid non-blocking pipe write end and `libc::write` is async-signal-safe.
-        unsafe {
+    // SAFETY: errno_location is async-signal-safe and points to this thread's errno; `fd` is a valid non-blocking pipe write end and `libc::write` is async-signal-safe.
+    unsafe {
+        let location = errno_location();
+        let saved = *location;
+        let fd = WRITE_FD.load(Ordering::Relaxed);
+        if fd >= 0 {
+            let byte = 1u8;
             libc::write(fd, (&raw const byte).cast(), 1);
         }
+        *location = saved;
     }
 }
 

@@ -67,6 +67,10 @@ fn sep_str() -> &'static str {
     if WINDOWS { "\\" } else { "/" }
 }
 
+fn is_sep(c: char) -> bool {
+    c == '/' || (WINDOWS && c == '\\')
+}
+
 fn join(args: Rest<String>) -> String {
     let joined = args
         .0
@@ -125,7 +129,7 @@ fn is_absolute(path: String) -> bool {
 fn normalize_path(input: &str) -> String {
     let (root, rest) = split_root(input);
     let mut parts: Vec<&str> = Vec::new();
-    for part in rest.split(|c| c == '/' || (WINDOWS && c == '\\')) {
+    for part in rest.split(is_sep) {
         match part {
             "" | "." => {}
             ".." => {
@@ -176,7 +180,7 @@ fn split_root(input: &str) -> (&str, &str) {
 }
 
 fn dirname(path: String) -> String {
-    let trimmed = path.trim_end_matches(['/', '\\']);
+    let trimmed = path.trim_end_matches(is_sep);
     if trimmed.is_empty() {
         return if is_absolute(path) {
             sep_str().into()
@@ -184,23 +188,19 @@ fn dirname(path: String) -> String {
             ".".into()
         };
     }
-    match trimmed.rfind(['/', '\\']) {
+    match trimmed.rfind(is_sep) {
         Some(0) if trimmed.starts_with('/') => "/".into(),
         Some(index) if WINDOWS && index == 2 && trimmed.as_bytes()[1] == b':' => {
             trimmed[..=index].into()
         }
-        Some(index) => trimmed[..index].trim_end_matches(['/', '\\']).to_owned(),
+        Some(index) => trimmed[..index].trim_end_matches(is_sep).to_owned(),
         None => ".".into(),
     }
 }
 
 fn basename(path: String, suffix: Opt<String>) -> String {
-    let trimmed = path.trim_end_matches(['/', '\\']);
-    let base = trimmed
-        .rsplit(['/', '\\'])
-        .next()
-        .unwrap_or(trimmed)
-        .to_owned();
+    let trimmed = path.trim_end_matches(is_sep);
+    let base = trimmed.rsplit(is_sep).next().unwrap_or(trimmed).to_owned();
     match suffix.0 {
         Some(suffix) if !suffix.is_empty() && base.ends_with(&suffix) && base != suffix => {
             base[..base.len() - suffix.len()].to_owned()
@@ -268,14 +268,8 @@ fn format_path(ctx: Ctx<'_>, value: JsValue<'_>) -> JsResult<String> {
 fn relative(from: String, to: String) -> String {
     let from = resolve(Rest(vec![from]));
     let to = resolve(Rest(vec![to]));
-    let from_parts: Vec<&str> = from
-        .split(['/', '\\'])
-        .filter(|part| !part.is_empty())
-        .collect();
-    let to_parts: Vec<&str> = to
-        .split(['/', '\\'])
-        .filter(|part| !part.is_empty())
-        .collect();
+    let from_parts: Vec<&str> = from.split(is_sep).filter(|part| !part.is_empty()).collect();
+    let to_parts: Vec<&str> = to.split(is_sep).filter(|part| !part.is_empty()).collect();
     let common = from_parts
         .iter()
         .zip(&to_parts)

@@ -26,7 +26,8 @@ crates/plugins/src/runtime/ui_host.rs 321
 crates/plugins/src/runtime/process.rs 430
 crates/plugins/src/runtime/threads.rs 345
 crates/plugins/src/runtime/host/activation.rs 284
-crates/plugins/src/runtime/host/mod.rs 702
+crates/plugins/src/runtime/host/mod.rs 704
+crates/plugins/src/runtime/sidecar/supervisor.rs 610
 crates/ui/src/kagan/sidebar/list.rs 536
 crates/ui/src/theme/catalog.rs 777
 crates/ui/src/kagan/chat.rs 171
@@ -68,19 +69,20 @@ crates/core/src/thread/agent.rs 431
 crates/core/src/thread/run.rs 637
 crates/core/src/workspace/mod.rs 670
 crates/ui/src/web_page.rs 526
-crates/terminal/src/pty.rs 268
+crates/terminal/src/pty.rs 293
 crates/ui/src/kagan/web_panel/native.rs 490
 crates/ui/src/ui_driver.rs 816
 crates/ui/src/web.rs 651
 crates/webview/src/macos/delegates.rs 499
-crates/webview/src/linux/webview.rs 569
+crates/webview/src/linux/webview.rs 582
 crates/webview/src/linux/mod.rs 398
 crates/webview/src/windows/mod.rs 353
 crates/webview/src/windows/webview.rs 499
-crates/watch/src/windows.rs 532
+crates/watch/src/windows.rs 544
 # Cost: product Rust went from epic/decouple-deps's 159918 to 160064 (+146), tests not counted: `powers.sidecar` manifest parsing and refusals, grant within/intersect/lines, one install card line per entry, and the docs and skill sentences. `crates/plugins/src/authoring/manifest/mod.rs` is listed at 744 for the sidecar check and shown programs.
 # Cost: FX7 raises manifest/mod.rs to 755 for the grant agent-text hash field and its call; the hash itself and the exec-program list live in new manifest/agent_text.rs and manifest/programs.rs.
 # Cost: old non-`>=` kagan floors reach the outdated sentence: manifest/mod.rs is 757 for the shared old-floor check.
 # Cost: product Rust went from epic/decouple-deps's 160055 to 161125 (+1070), tests not counted: the sidecar supervisor and `kagan/sidecar` module and declarations, shared run env helper and helper visibility in `process.rs`, `PluginStatus.kept` and the `Plugin` list note, and the sidecar docs and skill sections. `process.rs` is listed at 712, `host/activation.rs` at 699, `host/mod.rs` at 610 and `ui/kagan/settings/installed.rs` at 553 for the runtime wiring and note.
 # Cost: S5 sender provenance adds MessageOrigin and the message origin field to crates/domain/src/event.rs (605), origin plumbing to crates/core/src/workspace/mod.rs (670) and crates/core/src/thread/mod.rs (634), and the plugin dispatch path to crates/plugins/src/runtime/threads.rs (344).
 # Cost: the native approval strip over center web panels adds the strip, pending summary and focus routing to crates/ui/src/kagan/replace.rs (ceiling 650).
+# Cost: RUST-01/02/04/06/19 add batch launch checks and their tests to crates/terminal/src/pty.rs (ceiling 293), X11 ownership and error traps to crates/webview/src/linux/webview.rs (ceiling 582), symlink checks to crates/watch/src/windows.rs (ceiling 544), MountError traits to crates/plugins/src/runtime/host/mod.rs (ceiling 704), and background port binding to crates/plugins/src/runtime/sidecar/supervisor.rs (ceiling 610).

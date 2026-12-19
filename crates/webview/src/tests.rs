@@ -680,6 +680,18 @@ fn an_unrouted_key_equivalent_is_left_to_wkwebview() {
 
 #[cfg(target_os = "macos")]
 #[test]
+fn a_non_bmp_key_is_not_read_as_a_function_key() {
+    use crate::macos::input::keystroke_from_characters;
+
+    let modifiers = gpui::Modifiers::default();
+    let up = keystroke_from_characters("\u{1F700}", modifiers).expect("glyph key");
+    assert_eq!(up.key, "\u{1F700}");
+    let enter = keystroke_from_characters("\u{1000D}", modifiers).expect("glyph key");
+    assert_eq!(enter.key, "\u{1000D}");
+}
+
+#[cfg(target_os = "macos")]
+#[test]
 fn a_mac_command_chord_becomes_a_gpui_keystroke() {
     use gpui::Modifiers;
 

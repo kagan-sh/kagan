@@ -377,10 +377,12 @@ impl Drop for Loaded {
 }
 
 /// Why a named export did not mount.
-#[derive(Debug)]
+#[derive(Debug, thiserror::Error)]
 pub enum MountError {
     /// The plugin does not declare this export. The generation stays mounted.
+    #[error("{0}")]
     Missing(String),
+    #[error("{0}")]
     Failed(String),
 }
 

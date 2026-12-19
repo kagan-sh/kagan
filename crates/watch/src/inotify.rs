@@ -109,6 +109,7 @@ impl Platform {
         } else {
             let flags = WatchFlags::DELETE
                 | WatchFlags::MOVED_FROM
+                | WatchFlags::MOVE_SELF
                 | WatchFlags::ONLYDIR
                 | WatchFlags::DONT_FOLLOW;
             match inotify::add_watch(&self.inotify, &parent_path, flags) {

@@ -232,3 +232,36 @@ record([
     let expected = format!("a{sep}b|a{sep}c|y|.txt|/x|true");
     assert_eq!(&*records.borrow(), &[expected]);
 }
+
+#[test]
+fn path_helpers_treat_backslash_as_a_separator_only_on_windows() {
+    let (probe, records) = Probe::new();
+    let source = r#"
+import { record } from "probe";
+import path from "path";
+record([
+  path.dirname("a\\b.txt"),
+  path.basename("a\\b.txt"),
+].join("|"));
+"#;
+    let (_root, _script) = load(&[("main.js", source)], probe.modules(), limits()).expect("load");
+    let expected = if cfg!(windows) {
+        "a|b.txt"
+    } else {
+        r".|a\b.txt"
+    };
+    assert_eq!(&*records.borrow(), &[expected]);
+}
+
+#[test]
+fn url_host_setter_accepts_a_port() {
+    let (probe, records) = Probe::new();
+    let source = r#"
+import { record } from "probe";
+const url = new URL("https://example.com/a");
+url.host = "other.test:8443";
+record([url.hostname, url.port, url.host].join("|"));
+"#;
+    let (_root, _script) = load(&[("main.js", source)], probe.modules(), limits()).expect("load");
+    assert_eq!(&*records.borrow(), &["other.test|8443|other.test:8443"]);
+}

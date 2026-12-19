@@ -83,7 +83,9 @@ impl Field {
     }
 
     fn matches(self, value: u8) -> bool {
-        self.values & (1_u64 << value) != 0
+        1_u64
+            .checked_shl(u32::from(value))
+            .is_some_and(|bit| self.values & bit != 0)
     }
 }
 
@@ -160,6 +162,16 @@ mod tests {
         assert!(at("0 9 * * 7", 0, 9, 1, 1, 0));
         assert!(at("0 9 * * 0", 0, 9, 1, 1, 0));
         assert!(!at("0 9 * * 1", 0, 9, 1, 1, 0));
+    }
+
+    #[test]
+    fn values_past_the_bit_field_do_not_panic_or_wrap() {
+        let daily = Cron::parse("0 9 * * *").unwrap();
+        assert!(!daily.matches(64, 9, 1, 1, 0));
+        assert!(!daily.matches(0, 64, 1, 1, 0));
+        assert!(!daily.matches(0, 9, 1, 64, 0));
+        assert!(!Cron::parse("0 9 1 * *").unwrap().matches(0, 9, 64, 1, 0));
+        assert!(!Cron::parse("0 9 * * 1").unwrap().matches(0, 9, 1, 1, 64));
     }
 
     #[test]

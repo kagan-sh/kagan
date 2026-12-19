@@ -28,6 +28,7 @@ pub(crate) const DECLARATIONS: &str = include_str!("sidecar.d.ts");
 
 mod supervisor;
 
+#[cfg(test)]
 pub(crate) use supervisor::bind_port;
 use supervisor::{Run, make_status};
 
@@ -310,7 +311,7 @@ impl Sidecar {
                 return Err(HostErrorKind::ProgramRunning
                     .error("another kept program is running; stop it first"));
             }
-            bind_port(config.port)?;
+            let previous_status = inner.status.clone();
             let (kill, killed) = async_channel::bounded(1);
             let (finish, finished) = async_channel::bounded(1);
             inner.backoff = None;
@@ -341,6 +342,7 @@ impl Sidecar {
                 executor: executor.clone(),
                 restarts: 0,
                 crashes: Vec::new(),
+                previous_status,
             };
             let background = executor.spawn(async move {
                 run.run().await;

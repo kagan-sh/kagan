@@ -129,8 +129,9 @@ impl Folders {
         let mut users: BTreeMap<EnvironmentId, Vec<ThreadId>> = BTreeMap::new();
         for row in statement.query_map([], |row| {
             Ok((
-                row.get::<_, Text<_>>(0)?.0,
-                row.get::<_, Option<Text<_>>>(1)?.map(|text| text.0),
+                row.get::<_, Text<_>>("id")?.0,
+                row.get::<_, Option<Text<_>>>("environment_id")?
+                    .map(|text| text.0),
             ))
         })? {
             let (thread, environment) = row?;
@@ -140,7 +141,7 @@ impl Folders {
         }
         let mut statement = conn.prepare("SELECT path FROM projects")?;
         let projects = statement
-            .query_map([], |row| Ok(row.get::<_, String>(0)?.into()))?
+            .query_map([], |row| Ok(row.get::<_, String>("path")?.into()))?
             .collect::<Result<_, _>>()?;
         Ok(Self {
             environments,
