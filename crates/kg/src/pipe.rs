@@ -108,8 +108,14 @@ fn token_user_sid(token: HANDLE) -> io::Result<String> {
         );
         (filled, buffer)
     };
-    if filled == 0 || (len as usize) < std::mem::size_of::<TOKEN_USER>() {
+    if filled == 0 {
         return Err(io::Error::last_os_error());
+    }
+    if (len as usize) < std::mem::size_of::<TOKEN_USER>() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "token user buffer is smaller than TOKEN_USER",
+        ));
     }
     // SAFETY: GetTokenInformation filled `buffer` with a TOKEN_USER whose SID lives in `buffer`.
     let sid = unsafe { (*buffer.as_ptr().cast::<TOKEN_USER>()).User.Sid };

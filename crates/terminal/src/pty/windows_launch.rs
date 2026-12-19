@@ -59,7 +59,7 @@ pub(super) fn command_line(program: &[u16], args: &[Vec<u16>]) -> io::Result<Vec
 }
 
 const ARGUMENT_FORBIDDEN: &[u8] = b"\"%&|<>^!\r\n";
-const SCRIPT_FORBIDDEN: &[u8] = b"\"%\r\n";
+const SCRIPT_FORBIDDEN: &[u8] = b"\"%!\r\n\0";
 
 fn contains_forbidden(units: &[u16], forbidden: &[u8]) -> bool {
     units

@@ -29,7 +29,7 @@ impl Platform {
                 let async_cx = self.cx.clone();
                 async_cx
                     .spawn(async move |cx| {
-                        let _ = handle.update(cx, |_, window, _| {
+                        let _ = handle.update(cx, |_, _, _| {
                             if let Some(raw) = current_cursor.get() {
                                 set_cursor(Some(raw));
                             }
