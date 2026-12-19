@@ -1,10 +1,8 @@
 use gpui::{HighlightStyle, Hsla};
-use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use serde_repr::{Deserialize_repr, Serialize_repr};
 use std::sync::Arc;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, JsonSchema, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum FontStyle {
     Normal,
@@ -12,7 +10,8 @@ pub enum FontStyle {
     Underline,
 }
 
-#[derive(Debug, Clone, Copy, Hash, Eq, PartialEq, JsonSchema, Serialize_repr, Deserialize_repr)]
+#[derive(Debug, Clone, Copy, Hash, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(into = "u16", try_from = "u16")]
 #[repr(u16)]
 pub enum FontWeightContent {
     Thin = 100,
@@ -26,12 +25,48 @@ pub enum FontWeightContent {
     Black = 900,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, JsonSchema, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[non_exhaustive]
 pub struct ThemeStyle {
     pub color: Option<Hsla>,
     pub font_style: Option<FontStyle>,
     pub font_weight: Option<FontWeightContent>,
+}
+
+impl From<FontWeightContent> for u16 {
+    fn from(weight: FontWeightContent) -> Self {
+        weight as u16
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct InvalidFontWeight(pub u16);
+
+impl std::fmt::Display for InvalidFontWeight {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "unknown font weight {}", self.0)
+    }
+}
+
+impl std::error::Error for InvalidFontWeight {}
+
+impl TryFrom<u16> for FontWeightContent {
+    type Error = InvalidFontWeight;
+
+    fn try_from(value: u16) -> Result<Self, Self::Error> {
+        Ok(match value {
+            100 => Self::Thin,
+            200 => Self::ExtraLight,
+            300 => Self::Light,
+            400 => Self::Normal,
+            500 => Self::Medium,
+            600 => Self::Semibold,
+            700 => Self::Bold,
+            800 => Self::ExtraBold,
+            900 => Self::Black,
+            other => return Err(InvalidFontWeight(other)),
+        })
+    }
 }
 
 impl From<ThemeStyle> for HighlightStyle {
@@ -59,7 +94,7 @@ impl From<ThemeStyle> for HighlightStyle {
     }
 }
 
-#[derive(Debug, Default, Clone, PartialEq, Eq, Hash, JsonSchema, Serialize, Deserialize)]
+#[derive(Debug, Default, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[non_exhaustive]
 pub struct SyntaxColors {
     pub attribute: Option<ThemeStyle>,
@@ -184,11 +219,11 @@ impl SyntaxColors {
     }
 }
 
-#[derive(Debug, Default, Clone, PartialEq, Eq, Hash, JsonSchema, Serialize, Deserialize)]
+#[derive(Debug, Default, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[non_exhaustive]
 pub struct StatusColors {}
 
-#[derive(Debug, Default, Clone, PartialEq, Eq, Hash, JsonSchema, Serialize, Deserialize)]
+#[derive(Debug, Default, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[non_exhaustive]
 pub struct HighlightThemeStyle {
     #[serde(flatten)]
@@ -197,7 +232,7 @@ pub struct HighlightThemeStyle {
     pub syntax: SyntaxColors,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Hash, JsonSchema, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[non_exhaustive]
 pub struct HighlightTheme {
     pub name: String,
@@ -208,17 +243,11 @@ pub struct HighlightTheme {
 
 impl HighlightTheme {
     pub fn default_dark() -> Arc<Self> {
-        use crate::component::DEFAULT_THEME_COLORS;
-        DEFAULT_THEME_COLORS[&crate::component::ThemeMode::Dark]
-            .1
-            .clone()
+        super::defaults::colors(crate::component::ThemeMode::Dark).1
     }
 
     pub fn default_light() -> Arc<Self> {
-        use crate::component::DEFAULT_THEME_COLORS;
-        DEFAULT_THEME_COLORS[&crate::component::ThemeMode::Light]
-            .1
-            .clone()
+        super::defaults::colors(crate::component::ThemeMode::Light).1
     }
 
     pub fn style(&self, name: &str) -> Option<HighlightStyle> {

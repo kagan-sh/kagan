@@ -95,11 +95,6 @@ impl ParsedDocument {
 
     /// The source a footnote link's target was drawn from, for a link to
     /// `#fragment`.
-    pub(crate) fn footnote_target(&self, url: &str) -> Option<Range<usize>> {
-        let span = self.footnotes.as_ref()?.get(url.strip_prefix('#')?)?;
-        Some(span.start..span.end)
-    }
-
     pub(super) fn text(&self) -> String {
         let mut text = String::new();
         for block in self.blocks.iter() {

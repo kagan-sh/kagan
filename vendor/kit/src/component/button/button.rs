@@ -6,7 +6,6 @@ use crate::component::{
     Size, StyleSized, StyledExt,
     button::ButtonIcon,
     h_flex,
-    select::Caret,
     spinner::Spinner,
     styled::{FocusLine, focus_style, is_focus_visible},
     tooltip::{ManagedTooltipExt as _, Tooltip},
@@ -233,10 +232,7 @@ pub struct Button {
     content_style: StyleRefinement,
     icon_size: Option<Size>,
     compact: bool,
-    tooltip: Option<(
-        SharedString,
-        Option<(Rc<Box<dyn gpui::Action>>, Option<SharedString>)>,
-    )>,
+    tooltip: Option<SharedString>,
     tooltip_placement: Option<Placement>,
     tooltip_show_delay: Option<Duration>,
     tooltip_builder: Option<Rc<dyn Fn(&mut Window, &mut App) -> gpui::AnyView>>,
@@ -365,13 +361,13 @@ impl Button {
 
     /// Set the tooltip of the button.
     pub fn tooltip(mut self, tooltip: impl Into<SharedString>) -> Self {
-        self.tooltip = Some((tooltip.into(), None));
+        self.tooltip = Some(tooltip.into());
         self
     }
 
     /// Prefer a side for the tooltip, falling back when it does not fit.
     ///
-    /// Applies to [`Self::tooltip`] and [`Self::tooltip_with_action`].
+    /// Applies to [`Self::tooltip`].
     /// Omitting placement keeps automatic positioning.
     pub fn tooltip_placement(mut self, placement: Placement) -> Self {
         self.tooltip_placement = Some(placement);
@@ -383,23 +379,6 @@ impl Button {
     /// Defaults to [`crate::base::TooltipDefaults::show_delay`].
     pub fn tooltip_show_delay(mut self, delay: Duration) -> Self {
         self.tooltip_show_delay = Some(delay);
-        self
-    }
-
-    /// Set the tooltip of the button with action to show keybinding.
-    pub fn tooltip_with_action(
-        mut self,
-        tooltip: impl Into<SharedString>,
-        action: &dyn gpui::Action,
-        context: Option<&str>,
-    ) -> Self {
-        self.tooltip = Some((
-            tooltip.into(),
-            Some((
-                Rc::new(action.boxed_clone()),
-                context.map(|c| c.to_string().into()),
-            )),
-        ));
         self
     }
 
@@ -770,7 +749,7 @@ impl RenderOnce for Button {
         // has neither, so its tooltip becomes the name, as it does for Toggle
         // and as an HTML `title` is the last-resort name; a named button keeps
         // the tooltip as its description.
-        let tooltip = self.tooltip.as_ref().map(|(tooltip, _)| tooltip.clone());
+        let tooltip = self.tooltip.clone();
         let (accessibility_label, description) = match self
             .accessibility_label
             .clone()
@@ -822,8 +801,15 @@ impl RenderOnce for Button {
             })
             .children(children)
             .when(self.dropdown_caret, |this| {
-                this.when(has_content, |this| this.justify_between())
-                    .child(Caret::new(self.size).text_color(normal_style.fg.opacity(0.75)))
+                this.when(has_content, |this| this.justify_between()).child(
+                    Icon::new(crate::icons::IconName::ChevronDown)
+                        .with_size(match self.size {
+                            Size::XSmall => Size::XSmall,
+                            Size::Small => Size::Small,
+                            _ => Size::Medium,
+                        })
+                        .text_color(normal_style.fg.opacity(0.75)),
+                )
             });
         root.role(self.role.resolve(|| {
             if self.variant.is_link() {
@@ -923,20 +909,11 @@ impl RenderOnce for Button {
                     tooltip_show_delay,
                     move |window, cx| builder(window, cx),
                 )
-            } else if let Some((tooltip, action)) = self.tooltip {
+            } else if let Some(tooltip) = self.tooltip {
                 this.managed_tooltip_with(
                     tooltip_placement,
                     tooltip_show_delay,
-                    move |window, cx| {
-                        Tooltip::new(tooltip.clone())
-                            .when_some(action.clone(), |this, (action, context)| {
-                                this.action(
-                                    action.boxed_clone().as_ref(),
-                                    context.as_ref().map(|c| c.as_ref()),
-                                )
-                            })
-                            .build(window, cx)
-                    },
+                    move |window, cx| Tooltip::new(tooltip.clone()).build(window, cx),
                 )
             } else {
                 this

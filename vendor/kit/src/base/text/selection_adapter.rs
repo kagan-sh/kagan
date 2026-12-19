@@ -1,8 +1,4 @@
-use std::{
-    cell::RefCell,
-    ops::{Range, RangeInclusive},
-    rc::Rc,
-};
+use std::{cell::RefCell, ops::RangeInclusive, rc::Rc};
 
 use crate::base::{
     GlobalState, TextSelectionContentKey, TextSelectionCoverage, TextSelectionEndpoint,
@@ -12,8 +8,7 @@ use crate::base::{
 use gpui::{App, Bounds, EntityId, Hitbox, Pixels, Point, WeakEntity, Window};
 
 use super::{
-    TextViewState, hit_test::PaintedMarker, inline::InlineSelectionProjection,
-    inline_object::InlineObjectSelectionProjection, node::CustomBlockSelectionProjection,
+    TextViewState, inline::InlineSelectionProjection, node::CustomBlockSelectionProjection,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -109,43 +104,10 @@ pub(super) struct PaintedText {
     text_runs: Vec<TextSelectionRun>,
     /// Each with the table cell it painted in, if any.
     pub(super) copy_projections: Vec<(CopyProjection, Option<Bounds<Pixels>>)>,
-    /// What hit testing reads besides the copy projections, kept only for a
-    /// [hit-testable](TextViewState::hit_testable) view.
-    pub(super) hit_test: Option<PaintedHitTest>,
-}
-
-/// The rest of a frame that hit testing reads.
-pub(super) struct PaintedHitTest {
-    /// Lives as long as the element that painted the view stays in the
-    /// window, including frames replayed from a cached view.
-    painted: WeakEntity<PaintedMarker>,
-    /// The part of the view that showed.
-    pub(super) bounds: Bounds<Pixels>,
-    /// The revision of the document that was painted.
-    revision: usize,
-    /// Each image painted, which selects with the text around it and so has
-    /// no projection of its own, with the source it was drawn from.
-    pub(super) images: Vec<(Bounds<Pixels>, Range<usize>)>,
-}
-
-impl PaintedHitTest {
-    pub(super) fn new(
-        painted: WeakEntity<PaintedMarker>,
-        bounds: Bounds<Pixels>,
-        revision: usize,
-    ) -> Self {
-        Self {
-            painted,
-            bounds,
-            revision,
-            images: Vec::new(),
-        }
-    }
 }
 
 pub(super) enum CopyProjection {
     Text(InlineSelectionProjection),
-    InlineObject(InlineObjectSelectionProjection),
     CustomBlock(CustomBlockSelectionProjection),
 }
 
@@ -159,7 +121,6 @@ impl CopyProjection {
     fn project(&self, start: Point<Pixels>, end: Point<Pixels>) {
         match self {
             Self::Text(projection) => projection.project(start, end),
-            Self::InlineObject(projection) => projection.project(start, end),
             Self::CustomBlock(projection) => projection.project(start, end),
         }
     }
@@ -168,7 +129,6 @@ impl CopyProjection {
     fn deselect(&self) {
         match self {
             Self::Text(projection) => projection.reset(),
-            Self::InlineObject(projection) => projection.deselect(),
             Self::CustomBlock(projection) => projection.deselect(),
         }
     }
@@ -311,43 +271,12 @@ impl TextViewSelectionAdapter {
             .push((projection, cell));
     }
 
-    /// Starts recording what the view paints, and what hit testing reads
-    /// when `hit_test` is given.
-    pub(super) fn begin_frame(&self, hit_test: Option<PaintedHitTest>) {
+    /// Starts recording what the view paints.
+    pub(super) fn begin_frame(&self) {
         let mut frame = self.frame.borrow_mut();
         frame.text_bounds.clear();
         frame.text_runs.clear();
         frame.copy_projections.clear();
-        frame.hit_test = hit_test;
-    }
-
-    /// Whether this frame records what hit testing reads.
-    pub(super) fn records_hit_test(&self) -> bool {
-        self.frame.borrow().hit_test.is_some()
-    }
-
-    /// Records an image painted at `bounds` from `source`, when this frame
-    /// records what hit testing reads.
-    pub(super) fn register_image(&self, bounds: Bounds<Pixels>, source: Range<usize>) {
-        if let Some(hit_test) = &mut self.frame.borrow_mut().hit_test {
-            hit_test.images.push((bounds, source));
-        }
-    }
-
-    /// Runs `f` on the last frame painted, as long as it recorded what hit
-    /// testing reads, painted the document of `revision`, and its view is
-    /// still in the window.
-    pub(super) fn with_hit_test_frame<R>(
-        &self,
-        revision: usize,
-        f: impl FnOnce(&PaintedText, &PaintedHitTest) -> Option<R>,
-    ) -> Option<R> {
-        let frame = self.frame.borrow();
-        let hit_test = frame.hit_test.as_ref()?;
-        if hit_test.revision != revision || hit_test.painted.upgrade().is_none() {
-            return None;
-        }
-        f(&frame, hit_test)
     }
 
     pub(super) fn register_text_run(&self, run: TextSelectionRun) {

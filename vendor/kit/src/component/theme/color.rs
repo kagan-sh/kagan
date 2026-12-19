@@ -5,8 +5,6 @@ use gpui::{
 };
 use serde::{Deserialize, Deserializer, de::Error as _};
 
-use anyhow::{Error, Result, anyhow};
-
 /// Create a [`gpui::Hsla`] color.
 ///
 /// - h: 0..360.0
@@ -56,8 +54,6 @@ pub trait Colorize: Sized {
 
     /// Convert the color to a hex string. For example, "#F8FAFC".
     fn to_hex(&self) -> String;
-    /// Parse a hex string to a color.
-    fn parse_hex(hex: &str) -> Result<Self>;
 }
 
 /// Helper functions for Oklab color space conversions
@@ -303,29 +299,6 @@ impl Colorize for Hsla {
         )
     }
 
-    fn parse_hex(hex: &str) -> Result<Self> {
-        let hex = hex.trim_start_matches('#');
-        let len = hex.len();
-        // Check the digits before slicing: a non-ASCII character would make
-        // the byte slices below panic, and `from_str_radix` accepts a sign.
-        if (len != 6 && len != 8) || !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
-            return Err(anyhow::anyhow!("invalid hex color"));
-        }
-
-        let r = u8::from_str_radix(&hex[0..2], 16)? as f32 / 255.;
-        let g = u8::from_str_radix(&hex[2..4], 16)? as f32 / 255.;
-        let b = u8::from_str_radix(&hex[4..6], 16)? as f32 / 255.;
-        let a = if len == 8 {
-            u8::from_str_radix(&hex[6..8], 16)? as f32 / 255.
-        } else {
-            1.
-        };
-
-        let v = gpui::Rgba { r, g, b, a };
-        let color: Hsla = v.into();
-        Ok(color)
-    }
-
     fn hue(&self, hue: f32) -> Self {
         let mut color = *self;
         color.h = hue.clamp(0., 1.);
@@ -345,8 +318,8 @@ impl Colorize for Hsla {
     }
 }
 
-pub(crate) static DEFAULT_COLORS: once_cell::sync::Lazy<ShadcnColors> =
-    once_cell::sync::Lazy::new(|| {
+pub(crate) static DEFAULT_COLORS: std::sync::LazyLock<ShadcnColors> =
+    std::sync::LazyLock::new(|| {
         serde_json::from_str(include_str!("./default-colors.json"))
             .expect("failed to parse default-colors.json")
     });
@@ -406,7 +379,7 @@ impl Display for ColorName {
 
 // Strict color name parser.
 impl TryFrom<&str> for ColorName {
-    type Error = anyhow::Error;
+    type Error = String;
     fn try_from(value: &str) -> std::result::Result<Self, Self::Error> {
         match value.to_lowercase().as_str() {
             "white" => Ok(ColorName::White),
@@ -430,13 +403,13 @@ impl TryFrom<&str> for ColorName {
             "fuchsia" => Ok(ColorName::Fuchsia),
             "pink" => Ok(ColorName::Pink),
             "rose" => Ok(ColorName::Rose),
-            _ => Err(anyhow::anyhow!("Invalid color name")),
+            _ => Err("Invalid color name".to_owned()),
         }
     }
 }
 
 impl TryFrom<SharedString> for ColorName {
-    type Error = anyhow::Error;
+    type Error = String;
     fn try_from(value: SharedString) -> std::result::Result<Self, Self::Error> {
         value.as_ref().try_into()
     }
@@ -666,9 +639,9 @@ color_methods!(rose);
 /// - `name/opacity` - The color name with opacity, `opacity` should be an integer between 0 and 100.
 /// - `name-scale/opacity` - The color name with scale and opacity.
 ///
-pub fn try_parse_color(color: &str) -> Result<Hsla> {
+pub fn try_parse_color(color: &str) -> std::result::Result<Hsla, String> {
     if color.starts_with("#") {
-        let rgba = gpui::Rgba::try_from(color)?;
+        let rgba = gpui::Rgba::try_from(color).map_err(|error| error.to_string())?;
         return Ok(rgba.into());
     }
 
@@ -706,11 +679,11 @@ pub fn try_parse_color(color: &str) -> Result<Hsla> {
     }
 
     if name.is_empty() {
-        return Err(anyhow!("Empty color name"));
+        return Err("Empty color name".to_owned());
     }
 
     let mut hsla = match name.as_str() {
-        "black" => Ok::<Hsla, Error>(crate::component::black()),
+        "black" => Ok::<Hsla, String>(crate::component::black()),
         "white" => Ok(crate::component::white()),
         _ => {
             let color_name = ColorName::try_from(name.as_str())?;
@@ -724,7 +697,7 @@ pub fn try_parse_color(color: &str) -> Result<Hsla> {
 
     if let Some(opacity) = opacity {
         if opacity > 100. {
-            return Err(anyhow!("Invalid color opacity"));
+            return Err("Invalid color opacity".to_owned());
         }
         hsla = hsla.opacity(opacity / 100.);
     }
@@ -736,7 +709,7 @@ pub fn try_parse_color(color: &str) -> Result<Hsla> {
 ///
 /// Supports all values accepted by [`try_parse_color`] and CSS-style two-stop
 /// `linear-gradient(...)` values.
-pub fn try_parse_background(background: &str) -> Result<Background> {
+pub fn try_parse_background(background: &str) -> std::result::Result<Background, String> {
     if let Ok(color) = try_parse_color(background) {
         return Ok(color.into());
     }
@@ -750,7 +723,10 @@ pub fn try_parse_background(background: &str) -> Result<Background> {
 /// Unlike [`Background::opacity`], which scales all stops by a single factor,
 /// this caps each gradient stop independently, so a bright `to` stop (or a
 /// transparent `from` stop) can never push the rendered highlight past `max`.
-pub(crate) fn try_parse_background_clamped(background: &str, max: f32) -> Result<Background> {
+pub(crate) fn try_parse_background_clamped(
+    background: &str,
+    max: f32,
+) -> std::result::Result<Background, String> {
     if let Ok(color) = try_parse_color(background) {
         return Ok(color.alpha(color.a.min(max)).into());
     }
@@ -766,7 +742,7 @@ pub(crate) fn try_parse_background_clamped(background: &str, max: f32) -> Result
     ))
 }
 
-pub(crate) fn try_parse_theme_color(color: &str) -> Result<Hsla> {
+pub(crate) fn try_parse_theme_color(color: &str) -> std::result::Result<Hsla, String> {
     if let Ok(color) = try_parse_color(color) {
         return Ok(color);
     }
@@ -780,12 +756,12 @@ struct ParsedLinearGradient {
     to: LinearColorStop,
 }
 
-fn parse_linear_gradient(background: &str) -> Result<ParsedLinearGradient> {
+fn parse_linear_gradient(background: &str) -> std::result::Result<ParsedLinearGradient, String> {
     const PREFIX: &str = "linear-gradient(";
 
     let background = background.trim();
     if !background.to_ascii_lowercase().starts_with(PREFIX) || !background.ends_with(')') {
-        return Err(anyhow!("Unsupported background value"));
+        return Err("Unsupported background value".to_owned());
     }
 
     let inner = &background[PREFIX.len()..background.len() - 1];
@@ -802,9 +778,10 @@ fn parse_linear_gradient(background: &str) -> Result<ParsedLinearGradient> {
             parse_linear_color_stop(to, 1.)?,
         ),
         _ => {
-            return Err(anyhow!(
+            return Err(
                 "Expected linear-gradient with two color stops, e.g. linear-gradient(135deg, #000, #fff)"
-            ));
+                    .to_owned(),
+            );
         }
     };
 
@@ -832,21 +809,25 @@ fn split_top_level_commas(value: &str) -> Vec<String> {
     parts
 }
 
-fn parse_linear_gradient_angle(angle: &str) -> Result<f32> {
+fn parse_linear_gradient_angle(angle: &str) -> std::result::Result<f32, String> {
     let angle = angle.trim().to_ascii_lowercase();
 
     if let Some(degrees) = angle.strip_suffix("deg") {
-        return Ok(degrees.trim().parse::<f32>()?.rem_euclid(360.));
+        return Ok(degrees
+            .trim()
+            .parse::<f32>()
+            .map_err(|error| error.to_string())?
+            .rem_euclid(360.));
     }
 
     if let Some(direction) = angle.strip_prefix("to ") {
         return parse_linear_gradient_direction(direction);
     }
 
-    Err(anyhow!("Unsupported linear-gradient angle: {angle}"))
+    Err(format!("Unsupported linear-gradient angle: {angle}"))
 }
 
-fn parse_linear_gradient_direction(direction: &str) -> Result<f32> {
+fn parse_linear_gradient_direction(direction: &str) -> std::result::Result<f32, String> {
     let mut top = false;
     let mut right = false;
     let mut bottom = false;
@@ -859,7 +840,7 @@ fn parse_linear_gradient_direction(direction: &str) -> Result<f32> {
             "bottom" => bottom = true,
             "left" => left = true,
             _ => {
-                return Err(anyhow!(
+                return Err(format!(
                     "Unsupported linear-gradient direction: {direction}"
                 ));
             }
@@ -875,19 +856,26 @@ fn parse_linear_gradient_direction(direction: &str) -> Result<f32> {
         (false, true, true, false) => Ok(135.),
         (false, false, true, true) => Ok(225.),
         (true, false, false, true) => Ok(315.),
-        _ => Err(anyhow!(
+        _ => Err(format!(
             "Unsupported linear-gradient direction: {direction}"
         )),
     }
 }
 
-fn parse_linear_color_stop(stop: &str, default_percentage: f32) -> Result<LinearColorStop> {
+fn parse_linear_color_stop(
+    stop: &str,
+    default_percentage: f32,
+) -> std::result::Result<LinearColorStop, String> {
     let stop = stop.trim();
     let mut parts = stop.split_whitespace().collect::<Vec<_>>();
     let percentage = parts
         .last()
         .and_then(|part| part.strip_suffix('%'))
-        .map(|part| part.parse::<f32>().map(|value| value / 100.))
+        .map(|part| {
+            part.parse::<f32>()
+                .map(|value| value / 100.)
+                .map_err(|error| error.to_string())
+        })
         .transpose()?
         .unwrap_or(default_percentage);
 
@@ -897,7 +885,7 @@ fn parse_linear_color_stop(stop: &str, default_percentage: f32) -> Result<Linear
 
     let color = parts.join(" ");
     if color.is_empty() {
-        return Err(anyhow!("Expected color in linear-gradient color stop"));
+        return Err("Expected color in linear-gradient color stop".to_owned());
     }
 
     Ok(linear_color_stop(

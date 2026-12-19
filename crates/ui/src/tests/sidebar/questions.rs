@@ -223,6 +223,28 @@ fn an_ask_opens_its_card_in_the_questions_pane(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn a_boolean_field_toggles_by_click_and_space_but_not_with_modifiers(cx: &mut TestAppContext) {
+    let (_kagan, window, _data, _, interaction) = open_ask(
+        cx,
+        serde_json::json!([{
+            "type": "boolean",
+            "id": "notify",
+            "label": "Notify"
+        }]),
+    );
+    let field = format!("ask-field-{interaction}-notify");
+    assert_eq!(selected_of(cx, window, &field), Some(false));
+    click(cx, window, &field);
+    wait_until(cx, |cx| selected_of(cx, window, &field) == Some(true));
+    press_key(cx, window, "space");
+    wait_until(cx, |cx| selected_of(cx, window, &field) == Some(false));
+    press_key(cx, window, "secondary-enter");
+    press_key(cx, window, "shift-space");
+    cx.run_until_parked();
+    assert_eq!(selected_of(cx, window, &field), Some(false));
+}
+
+#[gpui::test]
 fn answering_an_ask_card_restores_terminal_focus(cx: &mut TestAppContext) {
     let (_kagan, window, _data, _, interaction) = open_ask(
         cx,

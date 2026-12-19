@@ -11,7 +11,7 @@ use crate::base::{
     TooltipRequest as BaseTooltipRequest, TooltipTransition as BaseTooltipTransition,
 };
 use gpui::{
-    Action, AnyElement, AnyView, App, AppContext, AvailableSpace, Bounds, Context, ElementId,
+    AnyElement, AnyView, App, AppContext, AvailableSpace, Bounds, Context, ElementId,
     GlobalElementId, IntoElement, MouseButton, ParentElement, Pixels, Render, SharedString, Size,
     StatefulInteractiveElement, StyleRefinement, Styled, Window, div, prelude::FluentBuilder, px,
     size,
@@ -20,8 +20,6 @@ use gpui::{
 use crate::component::{
     ActiveTheme, ElementExt as _, Placement, StyledExt,
     animation::{EffectTransition, ease_in_out_cubic, ease_out_cubic},
-    kbd::Kbd,
-    text::Text,
 };
 
 pub(crate) fn init(_cx: &mut App) {
@@ -31,27 +29,22 @@ pub(crate) fn init(_cx: &mut App) {
 // ── Tooltip view (unchanged API) ────────────────────────────────────────────
 
 enum TooltipContext {
-    Text(Text),
+    Text(SharedString),
     Element(Box<dyn Fn(&mut Window, &mut App) -> AnyElement>),
 }
 
-/// A Tooltip element that can display text or custom content,
-/// with optional key binding information.
+/// A Tooltip element that can display text or custom content.
 pub struct Tooltip {
     style: StyleRefinement,
     content: TooltipContext,
-    key_binding: Option<Kbd>,
-    action: Option<(Box<dyn Action>, Option<SharedString>)>,
 }
 
 impl Tooltip {
     /// Create a Tooltip with a text content.
-    pub fn new(text: impl Into<Text>) -> Self {
+    pub fn new(text: impl Into<SharedString>) -> Self {
         Self {
             style: StyleRefinement::default(),
             content: TooltipContext::Text(text.into()),
-            key_binding: None,
-            action: None,
         }
     }
 
@@ -63,24 +56,10 @@ impl Tooltip {
     {
         Self {
             style: StyleRefinement::default(),
-            key_binding: None,
-            action: None,
             content: TooltipContext::Element(Box::new(move |window, cx| {
                 builder(window, cx).into_any_element()
             })),
         }
-    }
-
-    /// Set Action to display key binding information for the tooltip if it exists.
-    pub fn action(mut self, action: &dyn Action, context: Option<&str>) -> Self {
-        self.action = Some((action.boxed_clone(), context.map(SharedString::new)));
-        self
-    }
-
-    /// Set KeyBinding information for the tooltip.
-    pub fn key_binding(mut self, key_binding: Option<Kbd>) -> Self {
-        self.key_binding = key_binding;
-        self
     }
 
     /// Build the tooltip and return it as an `AnyView`.
@@ -97,20 +76,6 @@ impl Styled for Tooltip {
 }
 impl Render for Tooltip {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let key_binding = if let Some(key_binding) = &self.key_binding {
-            Some(key_binding.clone())
-        } else {
-            if let Some((action, context)) = &self.action {
-                Kbd::binding_for_action(
-                    action.as_ref(),
-                    context.as_ref().map(|s| s.as_ref()),
-                    window,
-                )
-            } else {
-                None
-            }
-        };
-
         div().child(
             // Wrap in a child, to ensure the left margin is applied to the tooltip
             BaseTooltip::new("tooltip-popup")
@@ -141,15 +106,6 @@ impl Render for Tooltip {
                                     this.child(builder(window, cx))
                                 }
                             }),
-                    )
-                })
-                .when_some(key_binding, |this, kbd| {
-                    this.child(
-                        div()
-                            .text_xs()
-                            .flex_shrink_0()
-                            .text_color(cx.theme().muted_foreground)
-                            .child(kbd.appearance(false)),
                     )
                 }),
         )
@@ -266,43 +222,6 @@ fn natural_size(content_view: &AnyView, window: &mut Window, cx: &mut App) -> Si
 }
 
 // ── Extension trait for managed tooltips ─────────────────────────────────────
-
-// ── Shared tooltip state for components ─────────────────────────────────────
-
-/// Shared tooltip state that components (Button, Switch, Checkbox, Radio, etc.)
-/// can embed to get `.tooltip()` support with minimal boilerplate.
-#[derive(Default)]
-pub(crate) struct ComponentTooltip {
-    pub text: Option<(
-        SharedString,
-        Option<(Rc<Box<dyn Action>>, Option<SharedString>)>,
-    )>,
-    pub builder: Option<Rc<dyn Fn(&mut Window, &mut App) -> AnyView>>,
-    pub show_delay: Option<Duration>,
-}
-
-impl ComponentTooltip {
-    /// Apply this tooltip to a `Stateful<Div>` (or any `ManagedTooltipExt` element).
-    pub fn apply<E: ManagedTooltipExt>(self, el: E) -> E {
-        let show_delay = self.show_delay;
-        if let Some(builder) = self.builder {
-            el.managed_tooltip_with(None, show_delay, move |window, cx| builder(window, cx))
-        } else if let Some((text, action)) = self.text {
-            el.managed_tooltip_with(None, show_delay, move |window, cx| {
-                Tooltip::new(text.clone())
-                    .when_some(action.clone(), |this, (action, context)| {
-                        this.action(
-                            action.boxed_clone().as_ref(),
-                            context.as_ref().map(|c| c.as_ref()),
-                        )
-                    })
-                    .build(window, cx)
-            })
-        } else {
-            el
-        }
-    }
-}
 
 // ── Internal managed tooltip trait ──────────────────────────────────────────
 

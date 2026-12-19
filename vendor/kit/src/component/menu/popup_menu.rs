@@ -6,7 +6,7 @@ use crate::component::beyond_window::ExtendBeyondWindow as _;
 use crate::component::menu::menu_item::MenuItemElement;
 use crate::component::scroll::ScrollableElement;
 use crate::component::{ActiveTheme, ElementExt, Icon, IconName, Sizable as _, h_flex, v_flex};
-use crate::component::{Side, Size, kbd::Kbd};
+use crate::component::{Side, Size};
 use gpui::{
     Action, Anchor, AnyElement, App, AppContext, AvailableSpace, Bounds, Context, DismissEvent,
     Edges, Entity, EventEmitter, FocusHandle, Focusable, InteractiveElement, IntoElement,
@@ -1234,41 +1234,6 @@ impl PopupMenu {
         self.handle_dismiss(&e.position, window, cx);
     }
 
-    fn render_key_binding(
-        &self,
-        action: Option<Box<dyn Action>>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Option<Kbd> {
-        let action = action?;
-
-        // Each handle names a dispatch path GPUI can resolve in the previously
-        // rendered frame: the explicit action target, the trigger the menu
-        // opened from (already rendered when the menu first draws), the focus
-        // the menu interrupted, then the menu's own path once it has been
-        // rendered. A binding registered without a key context applies on
-        // every path, so it is the last resort rather than the window's
-        // leftover context stack, which only holds the path of whatever
-        // element happened to paint last.
-        let action_context = self.resolved_action_context(cx);
-        [
-            action_context.as_ref(),
-            self.trigger_focus_handle.as_ref(),
-            self.previous_focus_handle.as_ref(),
-            Some(&self.focus_handle),
-        ]
-        .into_iter()
-        .flatten()
-        .find_map(|handle| Kbd::binding_for_action_in(action.as_ref(), handle, window))
-        .or_else(|| Kbd::global_binding_for_action(action.as_ref(), window))
-        .map(|this| {
-            this.p_0()
-                .flex_nowrap()
-                .border_0()
-                .bg(gpui::transparent_white())
-        })
-    }
-
     fn render_icon(
         has_icon: bool,
         checked: bool,
@@ -1393,13 +1358,10 @@ impl PopupMenu {
                 render,
                 icon,
                 disabled,
-                action,
                 ..
             } => {
                 // The custom element is the item content; the row around it is
-                // still a menu item, so it shows its action shortcut like one.
-                let action = action.as_ref().map(|action| action.boxed_clone());
-                let key = self.render_key_binding(action, window, cx);
+                // still a menu item.
                 this.when(!disabled, |this| {
                     this.on_click(cx.listener(move |this, event, window, cx| {
                         this.on_click(ix, event, window, cx)
@@ -1423,20 +1385,17 @@ impl PopupMenu {
                         .child((render)(window, cx))
                         .children(right_check_icon.map(|icon| icon.ms(rems(0.75), cx))),
                 )
-                .children(key)
             }
             PopupMenuItem::Item {
                 icon,
                 label,
-                action,
+                action: _,
                 disabled,
                 is_link,
                 danger,
                 ..
             } => {
                 let show_link_icon = *is_link && self.external_link_icon;
-                let action = action.as_ref().map(|action| action.boxed_clone());
-                let key = self.render_key_binding(action, window, cx);
                 let danger_text = danger_text_color(*danger, *disabled, cx.theme());
                 let icon = icon.clone().map(|icon| match danger_text {
                     Some(color) => icon.text_color(color),
@@ -1503,8 +1462,7 @@ impl PopupMenu {
                                             .text_color(cx.theme().muted_foreground),
                                     ),
                             )
-                        })
-                        .children(key),
+                        }),
                 )
             }
             PopupMenuItem::Submenu {

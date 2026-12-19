@@ -7,7 +7,7 @@ use gpui::{
     StatefulInteractiveElement as _, Styled as _, StyledImage as _, Window, div, img, px,
 };
 use kg_domain::{PreviewImageFormat, PreviewKind};
-use kg_kit::component::text::TextView;
+use kg_kit::base::TextView;
 use kg_kit::component::{ActiveTheme as _, IconName, h_flex, v_flex};
 
 use super::super::chat::prototype::Scripts;

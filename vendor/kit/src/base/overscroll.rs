@@ -7,10 +7,7 @@
 use crate::base::scroll_bounce::Physics;
 use gpui::TouchPhase;
 use std::time::Duration;
-#[cfg(not(target_family = "wasm"))]
 pub(crate) use std::time::Instant;
-#[cfg(target_family = "wasm")]
-pub(crate) use web_time::Instant;
 
 /// A pause without packets that ends a gesture.
 ///

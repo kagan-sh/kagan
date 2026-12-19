@@ -8,15 +8,12 @@ use gpui::{
     OngoingScroll, Pixels, Point, ScrollDelta, ScrollEvent, TouchPhase, Window, WindowId, point,
     px,
 };
-#[cfg(not(target_family = "wasm"))]
 use std::time::Instant;
 use std::{
     cell::{Cell, RefCell},
     rc::{Rc, Weak},
     time::Duration,
 };
-#[cfg(target_family = "wasm")]
-use web_time::Instant;
 
 /// Motion tokens for [`ScrollBounce`]: how far a drag stretches the viewport
 /// past an edge, and how quickly a released edge returns.

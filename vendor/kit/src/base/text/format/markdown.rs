@@ -89,7 +89,7 @@ pub(crate) fn parse(source: &str, cx: &mut NodeContext) -> Result<ParsedDocument
     let mut prose = options;
     prose.constructs.math_text = false;
     prose.constructs.math_flow = false;
-    flatten_unclaimed_math(&mut root, source, &prose, cx);
+    flatten_unclaimed_math(&mut root, source, &prose);
     Ok(ast_to_document(source, root, cx))
 }
 
@@ -102,25 +102,14 @@ pub(crate) fn parse(source: &str, cx: &mut NodeContext) -> Result<ParsedDocument
 /// markup, splice the result into its parent with positions shifted back into
 /// the document. Plain prose keeps the literal node, whose atomic source
 /// mapping the selection tests rely on.
-fn flatten_unclaimed_math(node: &mut Node, source: &str, options: &ParseOptions, cx: &NodeContext) {
+fn flatten_unclaimed_math(node: &mut Node, source: &str, options: &ParseOptions) {
     let Some(children) = node.children_mut() else {
         return;
     };
     let mut ix = 0;
     while ix < children.len() {
         let prose = match &children[ix] {
-            Node::InlineMath(_) => {
-                let parse_cx = MarkdownParseContext::new(source, cx.offset);
-                if cx
-                    .markdown_extensions
-                    .parse_inline(&children[ix], &parse_cx)
-                    .is_some()
-                {
-                    None
-                } else {
-                    reparse_as_prose(&children[ix], source, options)
-                }
-            }
+            Node::InlineMath(_) => reparse_as_prose(&children[ix], source, options),
             _ => None,
         };
         if let Some(prose) = prose {
@@ -129,7 +118,7 @@ fn flatten_unclaimed_math(node: &mut Node, source: &str, options: &ParseOptions,
             ix += count;
             continue;
         }
-        flatten_unclaimed_math(&mut children[ix], source, options, cx);
+        flatten_unclaimed_math(&mut children[ix], source, options);
         ix += 1;
     }
 }
@@ -466,7 +455,7 @@ fn normalize_inline_boundaries(paragraph: &mut Paragraph) -> String {
     let mut text = String::new();
 
     for node in &mut paragraph.children {
-        if node.custom.is_some() || node.image.is_some() {
+        if node.image.is_some() {
             // Unknown rendered width: keep the white space around it.
             at_line_start = false;
             previous_white_space = false;
@@ -506,7 +495,7 @@ fn normalize_inline_boundaries(paragraph: &mut Paragraph) -> String {
 
     paragraph
         .children
-        .retain(|node| node.custom.is_some() || node.image.is_some() || !node.text.is_empty());
+        .retain(|node| node.image.is_some() || !node.text.is_empty());
     text
 }
 
@@ -739,23 +728,6 @@ fn merge_children_with_mark(
         text.push_str(&child_text);
 
         for mut node in child_paragraph.children {
-            if node.custom.is_some() {
-                push_merged(
-                    paragraph,
-                    std::mem::take(&mut merged_text),
-                    std::mem::take(&mut merged_marks),
-                    std::mem::take(&mut merged_source_segments),
-                    std::mem::take(&mut merged_soft_breaks),
-                    mark.clone(),
-                );
-                if let Some((_, existing)) = node.marks.first_mut() {
-                    existing.merge(mark.clone());
-                } else {
-                    node.marks.push((0..node.text.len(), mark.clone()));
-                }
-                paragraph.push(node);
-                continue;
-            }
             // A rendered line break ends the run: the white space after it
             // is folded like any other line start by
             // `normalize_inline_boundaries`, which only sees the break when
@@ -1199,14 +1171,6 @@ fn parse_paragraph(
     }
 
     let parse_cx = MarkdownParseContext::new(source, cx.offset);
-    if let Some(mut custom) = cx.markdown_extensions.parse_inline(node, &parse_cx) {
-        custom.set_span(span);
-        let custom = custom.with_inline_source(parse_cx.node_source(node).unwrap_or_default());
-        let text = custom.as_text().to_string();
-        paragraph.push(InlineNode::custom(custom));
-        return text;
-    }
-
     let mut text = String::new();
 
     match node {

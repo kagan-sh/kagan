@@ -5,7 +5,7 @@ use serde_json::json;
 
 use super::Kagan;
 use super::appearance::{density_row, mode_group, terminal_size, theme_group};
-use super::fonts::font_row;
+use super::fonts::{FontKind, font_row};
 use super::general::{
     COPY_ON_SELECT_FLAG, PLUGIN_STATUS_FLAG, TERMINAL_LINKS_FLAG, USAGE_FLAG, agents, branch_group,
     environment, flag_row, program_group, setup_guide_group,
@@ -22,27 +22,7 @@ pub(super) fn groups(kagan: &Kagan, window: &mut Window, cx: &mut Context<Kagan>
     let (confirm_archive, plugin_status) = (prefs.confirm_archive, prefs.plugin_status);
     let (copy_on_select, links_in_tab) = (prefs.copy_on_select, prefs.links_in_tab);
     let usage_limits = prefs.usage_limits;
-    let mut appearance = theme_group(window, cx);
-    appearance.key = "appearance".into();
-    appearance.title = "Appearance".into();
-    appearance.rows.extend(mode_group(window, cx).rows);
-    appearance.rows.push(density_row(window, cx));
-    appearance.rows.push(super::layout::preset_row(window, cx));
-    appearance.rows.push(font_row(
-        "ui-font",
-        "UI font",
-        "Menus, lists and text. Default is Inter.",
-        &kagan.settings.ui_font,
-        cx,
-    ));
-    appearance.rows.push(font_row(
-        "terminal-font",
-        "Terminal font",
-        "The terminal, code and diffs. Default is JetBrains Mono.",
-        &kagan.settings.terminal_font,
-        cx,
-    ));
-    appearance.rows.push(terminal_size(kagan, cx));
+    let appearance = appearance_group(kagan, window, cx);
     let mut out = vec![within(
         agents(kagan, agent, notify, confirm_archive, window, cx),
         Category::General,
@@ -118,6 +98,26 @@ pub(super) fn groups(kagan: &Kagan, window: &mut Window, cx: &mut Context<Kagan>
         }
     }
     headed(out)
+}
+
+fn appearance_group(kagan: &Kagan, window: &mut Window, cx: &mut Context<Kagan>) -> Group {
+    let mut appearance = theme_group(window, cx);
+    appearance.key = "appearance".into();
+    appearance.title = "Appearance".into();
+    appearance.rows.extend(mode_group(window, cx).rows);
+    appearance.rows.push(density_row(window, cx));
+    appearance.rows.push(super::layout::preset_row(window, cx));
+    appearance
+        .rows
+        .push(font_row(FontKind::Ui, &kagan.settings.ui_font, window, cx));
+    appearance.rows.push(font_row(
+        FontKind::Terminal,
+        &kagan.settings.terminal_font,
+        window,
+        cx,
+    ));
+    appearance.rows.push(terminal_size(kagan, cx));
+    appearance
 }
 
 pub(super) fn set_flag(key: &str, on: bool, cx: &mut App) {

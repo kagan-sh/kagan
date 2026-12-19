@@ -406,7 +406,7 @@ pub(in crate::tests) fn bound_keycap(cx: &mut TestAppContext, action: &str) -> S
             binding
                 .keystrokes()
                 .iter()
-                .map(|key| kg_kit::component::kbd::Kbd::format(key.inner()))
+                .map(|key| crate::design::Kbd::format(key.inner()))
                 .collect::<Vec<_>>()
                 .join(" ")
         })

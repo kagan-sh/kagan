@@ -1,19 +1,70 @@
 use gpui::{
     App, Context, ElementId, Entity, IntoElement, ParentElement as _, PathPromptOptions, Role,
-    SharedString, Styled as _, Window, div, px,
+    Styled as _, Window, div, px,
 };
 use kg_core::Workspace;
 use kg_domain::{KeyContext, KeymapOp, Op};
-use kg_kit::component::searchable_list::{SearchableListItem, SearchableVec};
-use kg_kit::component::select::{Select, SelectState};
-use kg_kit::component::{ActiveTheme as _, Sizable as _};
+use kg_kit::component::ActiveTheme as _;
 
 use super::Kagan;
 use super::keyboard::button;
 use super::row::{Group, Row, group as row_group, row};
-use crate::kagan::controls::{control, picked_path};
+use crate::kagan::controls::{choice_button_above, choice_item, control, picked_path};
 use crate::kagan::toast::Toast;
 use crate::ui_registry::Facts;
+
+fn context_picker(
+    contexts: &Entity<ContextSelect>,
+    window: &mut Window,
+    cx: &mut Context<Kagan>,
+) -> gpui::AnyElement {
+    let focus = crate::kagan::tab_stop(window, cx, "keymap-reset-context-focus");
+    let selected = contexts.read(cx).selected;
+    let shown = selected.map_or_else(
+        || "Choose a context".to_owned(),
+        |context| context.title().to_owned(),
+    );
+    let pick = contexts.clone();
+    control(
+        "keymap-reset-context-select",
+        Facts {
+            role: Role::ComboBox,
+            focus: Some(focus.clone()),
+            value: Some(shown.clone().into()),
+            ..Facts::button("Context to reset")
+        },
+        choice_button_above(
+            "keymap-reset-context-select",
+            shown.clone(),
+            &focus,
+            crate::design::Height::Control,
+            move |menu, _, _| {
+                KeyContext::EDITABLE.into_iter().fold(
+                    menu.scrollable(true)
+                        .max_w(px(crate::design::geometry::forms::KEYMAP_MENU_WIDTH)),
+                    |menu, context| {
+                        let title = context.title();
+                        let picked = pick.clone();
+                        menu.item(
+                            choice_item(
+                                format!("keymap-context-{title}"),
+                                title.to_owned(),
+                                selected == Some(context),
+                            )
+                            .on_click(move |_, _, cx| {
+                                picked.update(cx, |state, cx| {
+                                    state.selected = Some(context);
+                                    cx.notify();
+                                });
+                            }),
+                        )
+                    },
+                )
+            },
+        ),
+    )
+    .into_any_element()
+}
 
 pub(super) fn group(window: &mut Window, cx: &mut Context<Kagan>) -> Group {
     let export = button(
@@ -42,20 +93,7 @@ pub(super) fn group(window: &mut Window, cx: &mut Context<Kagan>) -> Group {
     );
     let contexts = context_state(window, cx);
     let chosen = contexts.clone();
-    let picker = Select::new(&contexts)
-        .id("keymap-reset-context-select-input")
-        .small()
-        .menu_width(px(crate::design::geometry::forms::KEYMAP_MENU_WIDTH))
-        .placeholder("Choose a context")
-        .accessibility_label("Context to reset");
-    let picker = control(
-        "keymap-reset-context-select",
-        Facts {
-            role: Role::ComboBox,
-            ..Facts::button("Context to reset")
-        },
-        picker,
-    );
+    let picker = context_picker(&contexts, window, cx);
     let reset_context = button(
         "keymap-reset-context",
         "reset",
@@ -128,41 +166,16 @@ fn unreadable(error: &str, cx: &App) -> Row {
     row
 }
 
-pub(in crate::kagan) type ContextSelect = SelectState<SearchableVec<ContextItem>>;
-
-#[derive(Clone)]
-pub(in crate::kagan) struct ContextItem {
-    value: KeyContext,
-    title: SharedString,
-}
-
-impl SearchableListItem for ContextItem {
-    type Value = KeyContext;
-
-    fn title(&self) -> SharedString {
-        self.title.clone()
-    }
-
-    fn value(&self) -> &KeyContext {
-        &self.value
-    }
-}
-
-pub(super) fn context_items() -> Vec<ContextItem> {
-    KeyContext::EDITABLE
-        .into_iter()
-        .map(|context| ContextItem {
-            value: context,
-            title: SharedString::from(context.title()),
-        })
-        .collect()
+#[derive(Default)]
+pub(in crate::kagan) struct ContextSelect {
+    selected: Option<KeyContext>,
 }
 
 fn context_state(window: &mut Window, cx: &mut Context<Kagan>) -> Entity<ContextSelect> {
     window.use_keyed_state(
         ElementId::Name("keymap-reset-context-state".into()),
         cx,
-        |window, cx| SelectState::new(SearchableVec::new(context_items()), None, window, cx),
+        |_, _| ContextSelect::default(),
     )
 }
 
@@ -258,7 +271,7 @@ impl Kagan {
     }
 
     fn reset_keymap_context(&mut self, contexts: &Entity<ContextSelect>, cx: &mut Context<Kagan>) {
-        let context = contexts.read(cx).selected_value().copied();
+        let context = contexts.read(cx).selected;
         let Some(context) = context else {
             self.show_toast(Toast::said("Choose a context first.".to_owned()), cx);
             return;

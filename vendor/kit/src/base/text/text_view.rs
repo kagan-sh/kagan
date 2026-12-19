@@ -10,13 +10,9 @@ use gpui::{
 
 use crate::base::StyledExt;
 use crate::base::input::a11y_text::A11yTextRuns;
-use crate::base::text::hit_test::PaintedMarker;
-use crate::base::text::markdown_ext::{MarkdownExtensions, MarkdownNode, MarkdownPlugin};
+use crate::base::text::markdown_ext::{MarkdownExtensions, MarkdownNode};
 use crate::base::text::node::{CodeBlock, TableData};
-use crate::base::text::range_highlight::{PendingReveal, RevealProgress};
-use crate::base::text::selection_adapter::PaintedHitTest;
 use crate::base::text::state::{LineSpan, SelectionFormat, TextViewState};
-use crate::base::text::stream_fade::TextViewMotion;
 use crate::base::{GlobalState, TextSelection, text::TextViewStyle};
 
 /// Type for code block actions generator function.
@@ -47,16 +43,6 @@ impl TextViewDefaults {
     pub fn with_style(mut self, style: TextViewStyle) -> Self {
         self.style = Some(style);
         self
-    }
-
-    /// The style every text view starts from, when set.
-    pub(crate) fn style(&self) -> Option<&TextViewStyle> {
-        self.style.as_ref()
-    }
-
-    /// The syntax highlighter for fenced code blocks, when set.
-    pub(crate) fn code_block_highlighter(&self) -> Option<Arc<CodeBlockHighlighterFn>> {
-        self.code_block_highlighter.clone()
     }
 
     /// Sets the syntax highlighter used for fenced code blocks.
@@ -210,10 +196,6 @@ impl TaskToggleEvent {
     }
 }
 
-/// Kept by the element only, so unlike the handlers the state carries, it
-/// may hold a `ScrollHandle`.
-pub(crate) type RevealHandlerFn = dyn Fn(Bounds<Pixels>, &mut Window, &mut App);
-
 /// Make a linked image activate its link on primary and auxiliary clicks.
 pub(super) fn linked_image(
     image: Stateful<Img>,
@@ -293,28 +275,9 @@ pub struct TextView {
     link_tooltip: Option<Arc<LinkTooltipFn>>,
     task_toggle_handler: Option<Arc<TaskToggleHandlerFn>>,
     image_source: Option<Arc<ImageSourceFn>>,
-    reveal_handler: Option<Rc<RevealHandlerFn>>,
     markdown_extensions: Arc<MarkdownExtensions>,
-    motion: Option<TextViewMotion>,
     selection_order: Option<u64>,
     selection_change_handler: Option<Rc<SelectionChangeHandlerFn>>,
-}
-
-/// A plugin that can configure a [`TextView`].
-pub trait TextViewPlugin {
-    fn setup(self, text_view: TextView) -> TextView;
-}
-
-impl<P> TextViewPlugin for P
-where
-    P: MarkdownPlugin,
-{
-    fn setup(self, mut text_view: TextView) -> TextView {
-        let extensions = Arc::make_mut(&mut text_view.markdown_extensions);
-        let current = std::mem::take(extensions);
-        *extensions = current.plugin(self);
-        text_view
-    }
 }
 
 impl Styled for TextView {
@@ -348,9 +311,7 @@ impl TextView {
             link_tooltip: None,
             task_toggle_handler: None,
             image_source: None,
-            reveal_handler: None,
             markdown_extensions: Arc::default(),
-            motion: None,
             selection_change_handler: None,
         }
     }
@@ -379,9 +340,7 @@ impl TextView {
             link_tooltip: None,
             task_toggle_handler: None,
             image_source: None,
-            reveal_handler: None,
             markdown_extensions: Arc::default(),
-            motion: None,
             selection_change_handler: None,
         }
     }
@@ -636,32 +595,9 @@ impl TextView {
         self
     }
 
-    /// Scroll a container that does not follow scroll requests to the line
-    /// of [`TextViewState::reveal_range`].
-    ///
-    /// A `gpui::list` scrolls to that line by itself; a `div` with
-    /// `overflow_y_scroll`, for one, does not. After a frame in which the
-    /// line was laid out but not visible, the handler receives its bounds in
-    /// window coordinates, to scroll the container, e.g. through its
-    /// `ScrollHandle`, until the line is visible.
-    pub fn on_reveal<F>(mut self, handler: F) -> Self
-    where
-        F: Fn(Bounds<Pixels>, &mut Window, &mut App) + 'static,
-    {
-        self.reveal_handler = Some(Rc::new(handler));
-        self
-    }
-
     /// Replace the Markdown extension registry.
     pub fn markdown_extensions(mut self, extensions: MarkdownExtensions) -> Self {
         self.markdown_extensions = Arc::new(extensions);
-        self
-    }
-
-    /// Set the motion policy; see [`TextViewMotion`]. Without one, the
-    /// state's own policy applies, which plays no motion by default.
-    pub fn motion(mut self, motion: TextViewMotion) -> Self {
-        self.motion = Some(motion);
         self
     }
 
@@ -723,14 +659,6 @@ impl TextView {
     {
         Arc::make_mut(&mut self.markdown_extensions).push_block_renderer(name, renderer);
         self
-    }
-
-    /// Apply a reusable text view plugin.
-    pub fn plugin<P>(self, plugin: P) -> Self
-    where
-        P: TextViewPlugin,
-    {
-        plugin.setup(self)
     }
 }
 
@@ -966,9 +894,6 @@ impl Element for TextView {
             state.task_toggle_handler = self.task_toggle_handler.clone();
             state.image_source = self.image_source.clone();
             state.set_markdown_extensions(self.markdown_extensions.clone(), cx);
-            if let Some(motion) = &self.motion {
-                state.set_motion(motion.clone());
-            }
             state.selectable = self.selectable;
             state
                 .selection_adapter
@@ -1129,28 +1054,8 @@ impl Element for TextView {
         cx: &mut App,
     ) {
         let state = &request_layout.state;
-        let hit_test = state.read(cx).hit_testable.then(|| {
-            let painted = window
-                .use_keyed_state(
-                    ElementId::NamedInteger(
-                        "text-view-hit-test".into(),
-                        state.entity_id().as_u64(),
-                    ),
-                    cx,
-                    |_, _| PaintedMarker,
-                )
-                .downgrade();
-            let mut shown = bounds.intersect(&window.content_mask().bounds);
-            if let Some(clip_bottom) = prepaint.clip_bottom {
-                shown.size.height = shown
-                    .size
-                    .height
-                    .min((clip_bottom - shown.top()).max(Pixels::ZERO));
-            }
-            PaintedHitTest::new(painted, shown, state.read(cx).committed_revision())
-        });
-        if self.selectable || hit_test.is_some() {
-            state.read(cx).selection_adapter.begin_frame(hit_test);
+        if self.selectable {
+            state.read(cx).selection_adapter.begin_frame();
         }
 
         GlobalState::global(cx).push_text_view_state(state.clone());
@@ -1178,25 +1083,6 @@ impl Element for TextView {
             window.defer(cx, move |window, cx| {
                 handler(selection.as_ref(), window, cx)
             });
-        }
-
-        // Every list has scrolled by now, so the line of a reveal is where
-        // it ends up this frame.
-        if state.read(cx).pending_reveal.is_some() {
-            let progress = state.update(cx, |state, _| {
-                state.pending_reveal.as_mut().map(PendingReveal::progress)
-            });
-            match progress {
-                Some(RevealProgress::Shown) => {
-                    state.update(cx, |state, _| state.pending_reveal = None);
-                }
-                Some(RevealProgress::Hidden(line)) => {
-                    if let Some(handler) = &self.reveal_handler {
-                        handler(line, window, cx);
-                    }
-                }
-                Some(RevealProgress::NotLaidOut) | None => {}
-            }
         }
 
         if self.selectable {

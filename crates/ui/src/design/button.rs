@@ -1,7 +1,7 @@
 use std::rc::Rc;
 
 use gpui::{
-    AnyElement, App, ClickEvent, Context, ElementId, FocusHandle, InteractiveElement as _,
+    Anchor, AnyElement, App, ClickEvent, Context, ElementId, FocusHandle, InteractiveElement as _,
     IntoElement, ParentElement as _, RenderOnce, Role, SharedString, Styled as _, Window, div, px,
 };
 use kg_kit::component::button::{Button as KitButton, ButtonVariants as _};
@@ -75,6 +75,7 @@ pub(crate) struct Button {
     focus: Option<FocusHandle>,
     on_click: Option<Rc<Pressed>>,
     menu: Option<Rc<Menu>>,
+    menu_anchor: Option<Anchor>,
 }
 
 impl Button {
@@ -100,6 +101,7 @@ impl Button {
             focus: None,
             on_click: None,
             menu: None,
+            menu_anchor: None,
         }
     }
 
@@ -218,6 +220,11 @@ impl Button {
         self
     }
 
+    pub(crate) fn menu_above(mut self) -> Self {
+        self.menu_anchor = Some(Anchor::BottomLeft);
+        self
+    }
+
     fn height_px(&self, cx: &App) -> f32 {
         match self.height {
             Height::Control => control_height(cx),
@@ -290,11 +297,16 @@ impl RenderOnce for Button {
         if let Some(on_click) = self.on_click {
             button = button.on_click(move |event, window, cx| on_click(event, window, cx));
         }
-        let element: AnyElement = match self.menu {
-            Some(menu) => button
+        let element: AnyElement = match (self.menu, self.menu_anchor) {
+            (Some(menu), Some(anchor)) => button
+                .dropdown_menu_with_anchor(anchor, move |menu_popup, window, cx| {
+                    menu(menu_popup, window, cx)
+                })
+                .into_any_element(),
+            (Some(menu), None) => button
                 .dropdown_menu(move |menu_popup, window, cx| menu(menu_popup, window, cx))
                 .into_any_element(),
-            None => button.into_any_element(),
+            (None, _) => button.into_any_element(),
         };
         let facts = Facts {
             hint: self.reason.or(self.tooltip),

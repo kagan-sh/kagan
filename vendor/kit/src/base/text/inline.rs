@@ -31,14 +31,11 @@ use crate::base::{
     async_util::Sender,
     input::Selection,
     text::TextViewMultiClickKind,
-    text::caret,
-    text::editor_host::{Caret, CaretAffinity},
     text::node::LinkMark,
-    text::range_highlight::RevealAt,
     text::selection::word_range_at,
     text::state::LineSpan,
     text::text_view::{LinkClickHandlerFn, handle_link_click},
-    text_selection::{SelectionLayout, project_selection_lines, rows_extent_for_lines},
+    text_selection::{SelectionLayout, project_selection_lines},
 };
 
 /// The style applied to one range of inline text.
@@ -180,107 +177,6 @@ pub(super) fn combine_highlights(
     combined
 }
 
-/// Layers host foregrounds after mark/link styling, independent of where a
-/// mark starts. `combine_highlights` folds active spans in start order, so a
-/// mark beginning inside an already active foreground must not win its color.
-///
-/// `highlights` come back as they are when no foreground reaches `text`, so
-/// shared highlights stay shared.
-pub(super) fn foreground_highlights<H>(
-    highlights: H,
-    text: &str,
-    offset: usize,
-    foregrounds: &[(Range<usize>, Hsla)],
-) -> H
-where
-    H: AsRef<[(Range<usize>, InlineHighlight)]> + From<Vec<(Range<usize>, InlineHighlight)>>,
-{
-    let ranges: Vec<_> = foregrounds
-        .iter()
-        .filter_map(|(range, color)| {
-            let start = range.start.saturating_sub(offset).min(text.len());
-            let end = range.end.saturating_sub(offset).min(text.len());
-            (start < end && text.is_char_boundary(start) && text.is_char_boundary(end))
-                .then_some((start..end, *color))
-        })
-        .collect();
-    if ranges.is_empty() {
-        return highlights;
-    }
-    let mut highlights = combine_highlights(
-        highlights.as_ref().iter().cloned(),
-        ranges.iter().map(|(range, color)| {
-            (
-                range.clone(),
-                HighlightStyle {
-                    color: Some(*color),
-                    ..Default::default()
-                }
-                .into(),
-            )
-        }),
-    );
-    for (range, highlight) in &mut highlights {
-        if let Some((_, color)) = ranges.iter().rev().find(|(r, _)| r.contains(&range.start)) {
-            highlight.style.color = Some(*color);
-        }
-    }
-    highlights.into()
-}
-
-/// Layers a streamed fade-in over `highlights`: text inside each fade range
-/// loses that share of its color, and a highlight background or decoration
-/// color fades with it so an inline code chip or a link underline does not
-/// appear before its text.
-///
-/// `highlights` come back as they are when nothing fades, so shared
-/// highlights stay shared.
-pub(super) fn fade_highlights<H>(highlights: H, fades: &[(Range<usize>, f32)]) -> H
-where
-    H: AsRef<[(Range<usize>, InlineHighlight)]> + From<Vec<(Range<usize>, InlineHighlight)>>,
-{
-    if fades.is_empty() {
-        return highlights;
-    }
-    let fade_highlights = fades.iter().map(|(range, fade_out)| {
-        (
-            range.clone(),
-            InlineHighlight::from(HighlightStyle {
-                fade_out: Some(*fade_out),
-                ..Default::default()
-            }),
-        )
-    });
-    let mut combined = combine_highlights(highlights.as_ref().iter().cloned(), fade_highlights);
-    // GPUI fades only the glyph color, so explicit decoration colors fade
-    // here too, or a link underline would show before its text does.
-    for (_, highlight) in &mut combined {
-        let Some(fade_out) = highlight.style.fade_out else {
-            continue;
-        };
-        if let Some(code) = &mut highlight.code_style {
-            if let Some(background) = code.background.as_ref().and_then(gpui::Fill::color) {
-                code.background = Some(background.opacity(1. - fade_out).into());
-            }
-            if let Some(border) = &mut code.border_color {
-                border.fade_out(fade_out);
-            }
-        }
-        let style = &mut highlight.style;
-        for color in [
-            style.background_color.as_mut(),
-            style.underline.as_mut().and_then(|u| u.color.as_mut()),
-            style.strikethrough.as_mut().and_then(|s| s.color.as_mut()),
-        ]
-        .into_iter()
-        .flatten()
-        {
-            color.fade_out(fade_out);
-        }
-    }
-    combined.into()
-}
-
 /// Builds the [`TextRun`]s for `text_len` bytes of inline text: each
 /// highlight refines `default_style` over its range, and a highlight that
 /// names a font family shapes its run in that family.
@@ -319,7 +215,7 @@ pub(super) fn text_runs(
 }
 
 /// `highlights` with the link at `range` recolored to `color`, keeping each
-/// part's own alpha so a streamed fade still fades the hovered link.
+/// part's own alpha.
 fn hovered_link_highlights(
     highlights: &[(Range<usize>, InlineHighlight)],
     range: &Range<usize>,
@@ -405,10 +301,6 @@ pub(super) struct Inline {
     /// inline flow: the whole paragraph, as its first and last rows.
     paragraph_rows: Option<ParagraphRows>,
     selection_source: Option<(Arc<Mutex<InlineState>>, Range<usize>)>,
-    /// Range highlight backgrounds, painted behind the text.
-    range_backgrounds: Vec<(Range<usize>, Hsla)>,
-    /// The start of a pending reveal, when it is in this text.
-    reveal: Option<RevealAt>,
     link_click_handler: Option<Arc<LinkClickHandlerFn>>,
     link_tooltip: bool,
     /// What this frame's layout was shaped with, to hand the shaped text to
@@ -417,9 +309,6 @@ pub(super) struct Inline {
     /// The shaped text is in the table, not in `styled_text`, until paint
     /// takes it back.
     handed_over: bool,
-    /// A fragment of an editor leaf laid out by `InlineFlow`: the leaf's key
-    /// and the leaf byte offset of this text's index 0.
-    editor_piece: Option<(u64, usize)>,
 
     state: Arc<Mutex<InlineState>>,
 }
@@ -431,10 +320,6 @@ pub(crate) struct InlineState {
     pub(super) text: SharedString,
     pub(super) selection: Option<Selection>,
     pub(super) selection_rows: Option<Box<selection_paint::Rows>>,
-    /// Set only through the editor host API (`Paragraph::with_leaf_key`):
-    /// the leaf reports its geometry to the collector installed by
-    /// `editor_host::collect_leaf_geometry`. `None` for every plain `TextView`.
-    pub(crate) editor_key: Option<u64>,
     /// UI owners of retained layouts; cleanup metadata is not document state.
     pub(super) cleanup_senders: Vec<Sender<()>>,
     /// The link under the pointer and the color it is laid out in, when the
@@ -445,9 +330,7 @@ pub(crate) struct InlineState {
 
 impl PartialEq for InlineState {
     fn eq(&self, other: &Self) -> bool {
-        self.text == other.text
-            && self.selection == other.selection
-            && self.editor_key == other.editor_key
+        self.text == other.text && self.selection == other.selection
     }
 }
 
@@ -461,7 +344,7 @@ impl PartialEq for InlineState {
 /// hashes the whole paragraph, and the allocations around them for every
 /// visible paragraph. Handing the same `StyledText` to the next frame makes
 /// those measurements hits. A layout is only reused when the text, the runs
-/// (colors, fades, fonts) and the text style (font size, line height) it was
+/// (colors, fonts) and the text style (font size, line height) it was
 /// shaped with are unchanged; a different wrap width misses inside
 /// `TextLayout` and reshapes as before.
 ///
@@ -659,30 +542,6 @@ impl PaintedSelectionLayout {
             len: layout.len(),
         }
     }
-
-    fn rows_extent(&self) -> (Pixels, Pixels) {
-        rows_extent_for_lines(
-            &self.lines,
-            self.bounds.top(),
-            self.line_height,
-            self.line_height,
-        )
-    }
-}
-
-impl caret::PaintedLines for PaintedSelectionLayout {
-    fn bounds(&self) -> Bounds<Pixels> {
-        self.bounds
-    }
-    fn line_height(&self) -> Pixels {
-        self.line_height
-    }
-    fn text_len(&self) -> usize {
-        self.len
-    }
-    fn lines(&self) -> &[Arc<gpui::WrappedLineLayout>] {
-        &self.lines
-    }
 }
 
 /// Targets the document-owned source state, never an ephemeral flow fragment.
@@ -695,67 +554,6 @@ pub(super) struct InlineSelectionProjection {
 }
 
 impl InlineSelectionProjection {
-    /// The address of the document state this text was painted from, while
-    /// that state lives.
-    pub(super) fn source_key(&self) -> Option<usize> {
-        self.source.upgrade().map(|source| state_key(&source))
-    }
-
-    /// Whether this painted the text at `offset` of its source state's text,
-    /// counting the end of the text painted for an upstream caret and its
-    /// start for a downstream one.
-    pub(super) fn paints_caret(&self, offset: usize, affinity: CaretAffinity) -> bool {
-        match affinity {
-            CaretAffinity::Downstream => self.range.contains(&offset),
-            CaretAffinity::Upstream => self.range.start < offset && offset <= self.range.end,
-        }
-    }
-
-    /// The box a point's distance to this text is measured to: across the
-    /// text, over the rows it painted, or the whole row of an inline flow.
-    pub(super) fn hit_bounds(&self) -> Bounds<Pixels> {
-        let (top, bottom) = match self.selection_bounds {
-            Some(row) => (row.top(), row.bottom()),
-            None => self.layout.rows_extent(),
-        };
-        let bounds = self.layout.bounds;
-        Bounds::from_corners(point(bounds.left(), top), point(bounds.right(), bottom))
-    }
-
-    /// The caret nearest `position`, as an offset of the source state's text,
-    /// and the side of a soft wrap it is on. A caret at the end of the text
-    /// stays on the row that was hit, before the next fragment of a flow.
-    pub(super) fn caret_at(&self, position: Point<Pixels>) -> (usize, CaretAffinity) {
-        let caret = caret::whole_caret_at(&self.layout, position);
-        let index = caret.index.min(self.text.len());
-        let affinity = if index == self.text.len() && index > 0 {
-            CaretAffinity::Upstream
-        } else {
-            caret.affinity
-        };
-        (self.range.start + index, affinity)
-    }
-
-    /// The caret at `offset` of the source state's text, on the row
-    /// `affinity` names: a zero-width box as tall as the row.
-    pub(super) fn caret_bounds(
-        &self,
-        offset: usize,
-        affinity: CaretAffinity,
-    ) -> Option<Bounds<Pixels>> {
-        let index = offset
-            .checked_sub(self.range.start)
-            .filter(|index| *index <= self.text.len())?;
-        let position = caret::whole_position_for_caret(&self.layout, Caret { index, affinity })?;
-        Some(match self.selection_bounds {
-            Some(row) => crate::base::text_selection::caret_line_box(
-                point(position.x, row.top()),
-                row.size.height,
-            ),
-            None => crate::base::text_selection::caret_line_box(position, self.layout.line_height),
-        })
-    }
-
     pub(super) fn reset(&self) {
         if let Some(source) = self.source.upgrade()
             && let Ok(mut source) = source.lock()
@@ -784,37 +582,6 @@ impl InlineSelectionProjection {
 }
 
 impl Inline {
-    /// Editor seam (design D3): report this leaf's layout and take the
-    /// editor's backgrounds. Inert unless the state carries an editor key
-    /// and an editor sink is installed.
-    fn report_to_editor(&mut self) {
-        // The sink (a thread-local read) is checked first: outside an
-        // editor's prepaint no lock is taken.
-        let Some(sink) = super::editor_seam::current() else {
-            return;
-        };
-        if let Some((key, start)) = self.editor_piece {
-            let layout = self.styled_text.layout();
-            let end = start + layout.len();
-            sink.report_text_piece(key, start, layout);
-            self.range_backgrounds
-                .extend(
-                    sink.backgrounds(key)
-                        .into_iter()
-                        .filter_map(|(range, color)| {
-                            let (lo, hi) = (range.start.max(start), range.end.min(end));
-                            (lo < hi).then(|| (lo - start..hi - start, color))
-                        }),
-                );
-            return;
-        }
-        let Some(key) = self.state.lock().ok().and_then(|state| state.editor_key) else {
-            return;
-        };
-        sink.report(key, self.styled_text.layout());
-        self.range_backgrounds.extend(sink.backgrounds(key));
-    }
-
     /// Hands the shaped text to the next frame (see [`RetainedLayout`]).
     /// Called after prepaint, so an element that is laid out but never
     /// painted (scrolled out of view) keeps its layout too; paint takes it
@@ -887,13 +654,10 @@ impl Inline {
             selection_bounds: None,
             paragraph_rows: None,
             selection_source: None,
-            range_backgrounds: Vec::new(),
-            reveal: None,
             link_click_handler,
             link_tooltip: false,
             retained_key: None,
             handed_over: false,
-            editor_piece: None,
             state,
         }
     }
@@ -901,13 +665,6 @@ impl Inline {
     /// Use the resolved style captured by a deferred parent layout.
     pub(super) fn text_style(mut self, text_style: TextStyle) -> Self {
         self.text_style = Some(text_style);
-        self
-    }
-
-    /// Report this text as a fragment of the editor leaf `key`, starting at
-    /// the leaf's byte `start` (see `report_to_editor`).
-    pub(super) fn editor_piece(mut self, piece: Option<(u64, usize)>) -> Self {
-        self.editor_piece = piece;
         self
     }
 
@@ -934,68 +691,6 @@ impl Inline {
     ) -> Self {
         self.selection_source = Some((state, range));
         self
-    }
-
-    /// Paint `backgrounds` behind the text. They are not part of the text
-    /// runs, so changing them does not shape the text again.
-    pub(super) fn range_backgrounds(mut self, backgrounds: Vec<(Range<usize>, Hsla)>) -> Self {
-        self.range_backgrounds = backgrounds;
-        self
-    }
-
-    /// Scroll the line `reveal` starts on into view during prepaint.
-    pub(super) fn reveal(mut self, reveal: Option<RevealAt>) -> Self {
-        self.reveal = reveal;
-        self
-    }
-
-    /// Ask the enclosing list to scroll the line of the pending reveal into
-    /// view, and report where it is and whether it is inside the visible
-    /// area.
-    fn request_reveal(&self, window: &mut Window) {
-        let Some(reveal) = &self.reveal else {
-            return;
-        };
-        let text_layout = self.styled_text.layout();
-        let bounds = text_layout.bounds();
-        let line_height = text_layout.line_height();
-        let glyphs = glyph_boxes(
-            text_layout,
-            window.text_style().text_align,
-            bounds.size.width,
-        );
-        // The glyph drawing the text at the offset, or, for text with no
-        // glyph of its own such as a line break, the next glyph, or the last.
-        let offset = reveal.offset();
-        let (row, left, right) = range_boxes(&glyphs, offset..offset + 1)
-            .first()
-            .copied()
-            .or_else(|| {
-                glyphs
-                    .iter()
-                    .find(|glyph| glyph.text.start >= offset)
-                    .or(glyphs.last())
-                    .map(|glyph| (glyph.row, glyph.left, glyph.right))
-            })
-            .unwrap_or((0, Pixels::ZERO, Pixels::ZERO));
-        let line = Bounds::from_corners(
-            point(
-                bounds.left() + left,
-                bounds.top() + line_height * row as f32,
-            ),
-            point(
-                bounds.left() + right.max(left + px(1.)),
-                bounds.top() + line_height * (row + 1) as f32,
-            ),
-        );
-        window.request_autoscroll(line);
-        // A list scrolls the line to its edge, which layout may miss by a
-        // fraction of a pixel.
-        let visible = window.content_mask().bounds.dilate(px(0.5));
-        reveal.report(
-            line,
-            line.top() >= visible.top() && line.bottom() <= visible.bottom(),
-        );
     }
 
     /// Get link at given mouse position.
@@ -1236,28 +931,6 @@ impl Inline {
         }
         line_bounds
     }
-
-    /// Paint each range highlight behind the text of its range.
-    fn paint_range_highlights(&self, text_layout: &TextLayout, window: &mut Window) {
-        let glyphs = glyph_boxes(
-            text_layout,
-            window.text_style().text_align,
-            text_layout.bounds().size.width,
-        );
-        let origin = text_layout.bounds().origin;
-        let line_height = text_layout.line_height();
-        for (range, color) in &self.range_backgrounds {
-            for (row, left, right) in range_boxes(&glyphs, range.clone()) {
-                window.paint_quad(gpui::fill(
-                    Bounds::from_corners(
-                        point(origin.x + left, origin.y + line_height * row as f32),
-                        point(origin.x + right, origin.y + line_height * (row + 1) as f32),
-                    ),
-                    *color,
-                ));
-            }
-        }
-    }
 }
 
 impl Element for Inline {
@@ -1338,7 +1011,6 @@ impl Element for Inline {
         let bounds = Bounds::new(self.paint_origin.unwrap_or(bounds.origin), bounds.size);
         self.styled_text
             .prepaint(id, inspector_id, bounds, &mut (), window, cx);
-        self.report_to_editor();
 
         // Report this element's laid-out extent so an ancestor TextView with
         // `max_lines` can snap its clip to a whole-line boundary. The state
@@ -1356,8 +1028,6 @@ impl Element for Inline {
                 });
             }
         }
-
-        self.request_reveal(window);
 
         let hitbox = window.insert_hitbox(bounds, HitboxBehavior::Normal);
         self.prepaint_link_tooltip(&hitbox, window, cx);
@@ -1385,9 +1055,6 @@ impl Element for Inline {
             return;
         }
         let text_layout = self.styled_text.layout().clone();
-        if !self.range_backgrounds.is_empty() {
-            self.paint_range_highlights(&text_layout, window);
-        }
         _ = text_layout.paint_background(window, cx);
 
         // layout selections
@@ -1497,14 +1164,8 @@ impl Element for Inline {
 
         _ = text_layout.paint_foreground(window, cx);
 
-        // A view that is not selectable records its text only for hit
-        // testing, and none of the selection geometry around it.
         if let Some(text_view_state) = GlobalState::global(cx).text_view_state()
-            && (is_selectable
-                || text_view_state
-                    .read(cx)
-                    .selection_adapter
-                    .records_hit_test())
+            && is_selectable
         {
             let copy_layout = PaintedSelectionLayout::new(&text_layout);
             let adapter = &text_view_state.read(cx).selection_adapter;
@@ -1693,13 +1354,6 @@ impl Element for Inline {
                     {
                         TextSelection::end(window, cx);
                         cx.stop_propagation();
-                        // A footnote link goes to its target in the view.
-                        if event.button == MouseButton::Left
-                            && let Some(state) = &text_view_state
-                            && state.update(cx, |state, cx| state.reveal_link_target(&link.url, cx))
-                        {
-                            return;
-                        }
                         let click = ClickEvent::Mouse(MouseClickEvent {
                             down: MouseDownEvent {
                                 button: event.button,

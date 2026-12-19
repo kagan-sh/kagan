@@ -6,9 +6,9 @@ use gpui::{
     SharedString, StyledText, Subscription, TextStyleRefinement, Window, transparent_black,
 };
 
-use crate::base::{
-    TextSelectionHandle, TextSelectionRegistration, TextSelectionRun, text::RevealHandlerFn,
-};
+use crate::base::{TextSelectionHandle, TextSelectionRegistration, TextSelectionRun};
+
+type RevealHandlerFn = dyn Fn(Bounds<Pixels>, &mut Window, &mut App);
 
 /// Plain text that participates in the window-scoped [`TextSelection`](crate::base::TextSelection).
 ///

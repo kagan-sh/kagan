@@ -1,6 +1,6 @@
 use gpui::{App, Context, Pixels, Subscription, Task, px};
 use std::time::Duration;
-use web_time::Instant;
+use std::time::Instant;
 
 static INTERVAL: Duration = Duration::from_millis(500);
 static PAUSE_DELAY: Duration = Duration::from_millis(300);

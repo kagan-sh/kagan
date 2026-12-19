@@ -4,10 +4,9 @@
 //! contain component names such as `button`, `table`, or `sidebar`.
 
 use gpui::{BoxShadow, FontWeight, Hsla, Pixels, SharedString, hsla, point, px, rgba};
-use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-#[derive(Debug, Default, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Default, Clone, PartialEq, Serialize, Deserialize)]
 #[non_exhaustive]
 pub struct SemanticThemeTokens {
     pub colors: ColorTokens,
@@ -17,7 +16,7 @@ pub struct SemanticThemeTokens {
     pub shadow: ShadowTokens,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[non_exhaustive]
 pub struct ColorTokens {
     pub background: Hsla,
@@ -107,7 +106,7 @@ impl ColorTokens {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[non_exhaustive]
 pub struct RadiusTokens {
     pub none: Pixels,
@@ -131,7 +130,7 @@ impl Default for RadiusTokens {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[non_exhaustive]
 pub struct SpacingTokens {
     pub xxs: Pixels,
@@ -157,7 +156,7 @@ impl Default for SpacingTokens {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[non_exhaustive]
 pub struct TextStyleToken {
     pub size: Pixels,
@@ -172,7 +171,7 @@ impl Default for TextStyleToken {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[non_exhaustive]
 pub struct TypographyTokens {
     pub sans: SharedString,
@@ -200,7 +199,7 @@ impl Default for TypographyTokens {
     }
 }
 
-#[derive(Debug, Default, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Default, Clone, PartialEq, Serialize, Deserialize)]
 #[non_exhaustive]
 pub struct ShadowTokens {
     pub sm: Vec<BoxShadow>,

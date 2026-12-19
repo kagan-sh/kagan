@@ -52,6 +52,14 @@ local changes:
 - Dropped the HTML parser and HTML view path: format/html, format/html5minify, html5ever,
   markup5ever_rcdom and data-url. TextView renders Markdown only; Markdown keeps inline HTML
   tags, block alignment and common named entity decoding without a DOM parser.
+- Dropped the component/text facade and stripped the unused base/text editor, hit-test,
+  range-highlight, stream-fade, caret, inline-object/inline-element, inline-plugin and motion
+  timing code. Theme defaults install base TextView styles directly.
+- Removed ThemeRegistry and themes-directory watching; default light and dark themes are built
+  once from default-theme.json. Removed anyhow, schemars, serde_repr, once_cell, web-time,
+  notify, ropey metric_chars and the duplicate target smol dependency.
+- Removed the checkbox, switch, select, searchable_list, list, dialog footer and kbd widgets.
+  Tooltips take plain text; menus and the command palette no longer resolve keybinding hints.
 
 dropped upstream tests (151):
 

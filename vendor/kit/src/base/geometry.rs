@@ -2,13 +2,12 @@
 use std::fmt::{self, Debug, Display, Formatter};
 
 use gpui::{AbsoluteLength, Axis, Length, Pixels};
-use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 /// A enum for defining the placement of the element.
 ///
 /// See also: [`Side`] if you need to define the left, right side.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Placement {
     #[serde(rename = "top")]
     Top,
@@ -122,7 +121,7 @@ impl LengthExt for Length {
 /// A struct for defining the edges of an element.
 ///
 /// A extend version of [`gpui::Edges`] to serialize/deserialize.
-#[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema, Eq, PartialEq)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize, Eq, PartialEq)]
 #[repr(C)]
 pub struct Edges<T: Clone + Debug + Default + PartialEq> {
     /// The size of the top edge.

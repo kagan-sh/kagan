@@ -1,7 +1,7 @@
 use crate::base::A11yDisabledExt as _;
 use crate::base::LogicalStyledExt as _;
 use crate::base::TestSupportExt as _;
-use std::{collections::HashMap, ops::Range, rc::Rc};
+use std::{collections::HashSet, ops::Range, rc::Rc};
 
 use crate::component::{
     ActiveTheme as _, ElementExt as _, Icon, IconName, IndexPath, Sizable as _, StyledExt as _,
@@ -13,17 +13,16 @@ use crate::component::{
     },
     h_flex,
     input::{Input, InputEvent, InputState},
-    kbd::Kbd,
     scroll::Scrollbar,
     v_flex, v_virtual_list,
 };
 use gpui::{
     AbsoluteLength, AnyElement, App, AppContext as _, AvailableSpace, Context, DefiniteLength,
     Entity, FocusHandle, Focusable, FontFallbacks, FontFeatures, FontStyle, FontWeight,
-    InteractiveElement, IntoElement, KeyBinding, Keystroke, ListSizingBehavior, ParentElement,
-    Pixels, Render, Role, ScrollStrategy, SharedString, Size, StatefulInteractiveElement as _,
-    StyleRefinement, Styled, Subscription, TextOverflow, WhiteSpace, Window, div,
-    prelude::FluentBuilder as _, px, size,
+    InteractiveElement, IntoElement, KeyBinding, ListSizingBehavior, ParentElement, Pixels, Render,
+    Role, ScrollStrategy, SharedString, Size, StatefulInteractiveElement as _, StyleRefinement,
+    Styled, Subscription, TextOverflow, WhiteSpace, Window, div, prelude::FluentBuilder as _, px,
+    size,
 };
 
 pub(crate) const CONTEXT: &str = "Command";
@@ -163,10 +162,8 @@ pub struct CommandState {
     template_heights: Option<TemplateRowHeights>,
     list_measurement_key: Option<ListMeasurementKey>,
     needs_measure: bool,
-    /// Rows that have been individually measured at `list_measurement_key`,
-    /// mapped to the keybinding hint they showed when measured (`None` for
-    /// headings and unbound items).
-    measured_rows: HashMap<usize, Option<Keystroke>>,
+    /// Rows that have been individually measured at `list_measurement_key`.
+    measured_rows: HashSet<usize>,
     has_non_template_row_sizes: bool,
     in_prepaint: bool,
     layout_notify_scheduled: bool,
@@ -203,7 +200,7 @@ impl CommandState {
             template_heights: None,
             list_measurement_key: None,
             needs_measure: true,
-            measured_rows: HashMap::new(),
+            measured_rows: HashSet::new(),
             has_non_template_row_sizes: false,
             in_prepaint: false,
             layout_notify_scheduled: false,
@@ -923,7 +920,6 @@ impl CommandState {
     fn measure_row_height(
         &self,
         row_ix: usize,
-        binding: Option<Kbd>,
         available: Size<AvailableSpace>,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -932,9 +928,7 @@ impl CommandState {
             None => return px(0.),
             Some(CommandRow::Separator) => return px(SEPARATOR_ROW_HEIGHT),
             Some(CommandRow::Heading(_)) => self.render_row(row_ix, window, cx),
-            Some(CommandRow::Item(matched_ix)) => {
-                self.render_item_with_binding(*matched_ix, binding, window, cx)
-            }
+            Some(CommandRow::Item(matched_ix)) => self.render_item(*matched_ix, window, cx),
         };
         let mut text_style = StyleRefinement::default();
         text_style.text = self.options.style.text.clone();
@@ -951,7 +945,6 @@ impl CommandState {
     fn update_measured_row(
         &mut self,
         row_ix: usize,
-        binding: Option<Kbd>,
         available: Size<AvailableSpace>,
         mark_measured: bool,
         window: &mut Window,
@@ -961,11 +954,10 @@ impl CommandState {
             return false;
         }
 
-        let keystroke = binding.as_ref().map(|kbd| kbd.keystroke().clone());
-        let height = self.measure_row_height(row_ix, binding, available, window, cx);
+        let height = self.measure_row_height(row_ix, available, window, cx);
 
         if mark_measured {
-            self.measured_rows.insert(row_ix, keystroke);
+            self.measured_rows.insert(row_ix);
         }
 
         if self
@@ -996,17 +988,16 @@ impl CommandState {
                 Some(CommandRow::Separator) | None => continue,
                 Some(CommandRow::Heading(_)) => {
                     if known_width {
-                        self.update_measured_row(row_ix, None, available, true, window, cx);
+                        self.update_measured_row(row_ix, available, true, window, cx);
                     }
                 }
-                Some(&CommandRow::Item(matched_ix)) => {
+                Some(&CommandRow::Item(_)) => {
                     // Before the list width is known, every row keeps its
                     // template height; prepaint measures the visible ones at
                     // the real width, so measuring custom rows here would
                     // build their content twice.
                     if known_width {
-                        let binding = self.item_binding(matched_ix, window, cx);
-                        self.update_measured_row(row_ix, binding, available, true, window, cx);
+                        self.update_measured_row(row_ix, available, true, window, cx);
                     }
                 }
             }
@@ -1098,7 +1089,7 @@ impl CommandState {
 
     /// Render a row the virtual list shows. During prepaint, lazily measures
     /// any visible row that has not been measured for the current list width
-    /// and typography, or whose resolved keybinding hint changed.
+    /// and typography.
     fn render_visible_row(
         &mut self,
         row_ix: usize,
@@ -1108,38 +1099,22 @@ impl CommandState {
         match self.rows.get(row_ix) {
             None | Some(CommandRow::Separator) => self.render_row(row_ix, window, cx),
             Some(CommandRow::Heading(_)) => {
-                if self.in_prepaint && !self.measured_rows.contains_key(&row_ix) {
+                if self.in_prepaint && !self.measured_rows.contains(&row_ix) {
                     let available = self.measurement_available_space();
-                    if self.update_measured_row(row_ix, None, available, true, window, cx) {
+                    if self.update_measured_row(row_ix, available, true, window, cx) {
                         self.on_visible_row_resized(row_ix, window, cx);
                     }
                 }
                 self.render_row(row_ix, window, cx)
             }
             Some(&CommandRow::Item(matched_ix)) => {
-                let binding = self.item_binding(matched_ix, window, cx);
-                if self.in_prepaint {
-                    let needs_row_measure = match self.measured_rows.get(&row_ix) {
-                        None => true,
-                        Some(measured_binding) => {
-                            measured_binding.as_ref() != binding.as_ref().map(Kbd::keystroke)
-                        }
-                    };
-                    if needs_row_measure {
-                        let available = self.measurement_available_space();
-                        if self.update_measured_row(
-                            row_ix,
-                            binding.clone(),
-                            available,
-                            true,
-                            window,
-                            cx,
-                        ) {
-                            self.on_visible_row_resized(row_ix, window, cx);
-                        }
+                if self.in_prepaint && !self.measured_rows.contains(&row_ix) {
+                    let available = self.measurement_available_space();
+                    if self.update_measured_row(row_ix, available, true, window, cx) {
+                        self.on_visible_row_resized(row_ix, window, cx);
                     }
                 }
-                self.render_item_with_binding(matched_ix, binding, window, cx)
+                self.render_item(matched_ix, window, cx)
             }
         }
     }
@@ -1158,33 +1133,9 @@ impl CommandState {
         self.notify_on_next_frame(window, cx);
     }
 
-    /// The keybinding hint an item shows in its trailing slot. A custom child
-    /// owns its complete presentation, so it has none.
-    fn item_binding(&self, matched_ix: usize, window: &Window, cx: &App) -> Option<Kbd> {
-        let item = self.item_at(matched_ix)?;
-        if item.content.is_some() {
-            return None;
-        }
-
-        let action = item.action.as_ref()?;
-        Kbd::binding_for_action_in(action.as_ref(), &self.focus_handle(cx), window)
-            .or_else(|| Kbd::binding_for_action(action.as_ref(), None, window))
-    }
-
     fn render_item(
         &self,
         matched_ix: usize,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let binding = self.item_binding(matched_ix, window, cx);
-        self.render_item_with_binding(matched_ix, binding, window, cx)
-    }
-
-    fn render_item_with_binding(
-        &self,
-        matched_ix: usize,
-        binding: Option<Kbd>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -1243,15 +1194,10 @@ impl CommandState {
                     }))
             })
             .child(content)
-            .map(|this| match binding {
-                Some(binding) => this.child(binding.ms(gpui::Length::Auto, cx)),
-                // The binding owns the trailing slot, so only an item without
-                // one can show its check there.
-                None => this.when(item.checked, |this| {
-                    this.child(crate::component::Sizable::xsmall(
-                        Icon::new(IconName::Check).ms(gpui::Length::Auto, cx),
-                    ))
-                }),
+            .when(item.checked, |this| {
+                this.child(crate::component::Sizable::xsmall(
+                    Icon::new(IconName::Check).ms(gpui::Length::Auto, cx),
+                ))
             })
             .a11y_disabled(disabled)
             .into_any_element()
