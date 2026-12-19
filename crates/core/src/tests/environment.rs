@@ -6,7 +6,7 @@ use crate::Workspace;
 use super::{
     Fixture, answer_approve, archive, dispatch_delete, environment_of, hold_delete, hold_removal,
     hold_run, op, pending_delete, personal_run, started_personal, started_personal_note,
-    thread_list, unarchive, wait_until_gone,
+    thread_list, unarchive, wait_until_gone, wait_until_settled,
 };
 
 #[gpui::test]
@@ -80,6 +80,7 @@ async fn deleting_a_personal_thread_names_its_folder_and_removes_it_on_approval(
     answer_approve(approval, cx).await;
     deleting.await.unwrap();
     wait_until_gone(&folder, cx);
+    wait_until_settled(cx);
     assert!(
         op(Op::Thread(ThreadOp::Get { id: thread }), cx)
             .await
@@ -191,6 +192,7 @@ async fn a_run_that_read_a_folder_before_its_delete_cannot_attach_to_it(cx: &mut
     deleting.await.unwrap();
     release_removal.try_send(()).unwrap();
     wait_until_gone(&folder, cx);
+    wait_until_settled(cx);
     let threads = thread_list(cx).await;
     assert!(threads.iter().all(|thread| thread.title != "late"));
 }
@@ -243,6 +245,7 @@ async fn a_delete_interrupted_before_its_folder_is_removed_finishes_at_restart(
     let fixture = fixture.restart(cx, |_| {}).await;
     cx.run_until_parked();
     wait_until_gone(&folder, cx);
+    wait_until_settled(cx);
     assert!(
         op(
             Op::Environment(EnvironmentOp::Get { id: environment_id }),

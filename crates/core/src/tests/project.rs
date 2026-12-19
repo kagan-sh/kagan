@@ -484,6 +484,7 @@ async fn remove_project_removes_worktrees_and_archived_threads(cx: &mut TestAppC
     answer_approve(approval, cx).await;
     removing.await.unwrap();
     wait_until_gone(&folder, cx);
+    wait_until_settled(cx);
     assert!(repo.exists());
     assert!(
         op(Op::Thread(ThreadOp::Get { id: started.id }), cx)
