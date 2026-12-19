@@ -443,7 +443,7 @@ fn start_terminal_thread(
 
 #[cfg(target_os = "macos")]
 fn open_browser_page(server: &Server, home: &Path, data: &Path, socket: &Path, port: u16) {
-    if !snapshot(server, home, data, socket).contains("right-tab-more") {
+    if !snapshot(server, home, data, socket).contains("right-tab-add") {
         kg_ok(
             server,
             &["ui", "click", "right-sidebar-toggle"],
@@ -452,14 +452,6 @@ fn open_browser_page(server: &Server, home: &Path, data: &Path, socket: &Path, p
             socket,
         );
     }
-    wait_snapshot(server, "right-tab-more", home, data, socket);
-    kg_ok(
-        server,
-        &["ui", "click", "right-tab-more"],
-        home,
-        data,
-        socket,
-    );
     wait_snapshot(server, "right-tab-add", home, data, socket);
     kg_ok(
         server,
