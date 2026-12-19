@@ -6,7 +6,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::SyncSender;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread::{self, JoinHandle, ThreadId};
 use std::time::Duration;
 
@@ -34,6 +34,12 @@ mod state;
 pub(crate) use folder::{Filter, FolderNotify};
 pub use folder::{FolderEvent, FolderEventKind};
 use state::run;
+
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex
+        .lock()
+        .unwrap_or_else(|_| panic!("a shared lock was poisoned by a panicking holder"))
+}
 
 #[cfg(unix)]
 mod unix;
@@ -69,6 +75,7 @@ fn retry_arm(
     }
 }
 
+#[derive(Debug)]
 pub struct Folder {
     pub(crate) path: PathBuf,
     #[cfg(any(unix, windows))]
@@ -155,6 +162,12 @@ enum Target {
     Folder(FolderNotify),
 }
 
+impl std::fmt::Debug for Watcher {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Watcher").finish_non_exhaustive()
+    }
+}
+
 impl Default for Watcher {
     fn default() -> Self {
         Self::new()
@@ -224,11 +237,7 @@ impl Watcher {
     fn add(&self, folder: Folder, target: Target) -> io::Result<WatchId> {
         let (reply, answer) = std::sync::mpsc::sync_channel(1);
         {
-            let mut state = self
-                .inner
-                .state
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner);
+            let mut state = lock(&self.inner.state);
             self.start(&mut state)?;
             let control = state
                 .control
@@ -258,11 +267,7 @@ impl Watcher {
     pub fn unwatch(&self, id: WatchId) -> io::Result<()> {
         let (reply, answer) = std::sync::mpsc::sync_channel(1);
         {
-            let state = self
-                .inner
-                .state
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner);
+            let state = lock(&self.inner.state);
             let Some(control) = state.control.as_ref() else {
                 return Ok(());
             };
@@ -313,10 +318,11 @@ impl Watcher {
 
 impl Drop for Inner {
     fn drop(&mut self) {
-        let (control, join) = {
-            let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
-            (state.control.take(), state.join.take())
+        let Ok(mut state) = self.state.lock() else {
+            return;
         };
+        let (control, join) = (state.control.take(), state.join.take());
+        drop(state);
         if let Some(control) = control {
             let _ = control.commands.send(Command::Shutdown);
             let _ = control.wake.wake();

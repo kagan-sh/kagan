@@ -1,4 +1,4 @@
-use std::{path::Path, sync::mpsc};
+use std::{cell::Cell, path::Path, rc::Rc, sync::mpsc};
 
 use gpui::{Bounds, Pixels};
 use webview2_com::Microsoft::Web::WebView2::Win32::{
@@ -28,7 +28,7 @@ use windows::{
     core::{HSTRING, IUnknown, Interface, PCWSTR, PWSTR},
 };
 
-use crate::{Error, Theme, WebViewBuilder};
+use crate::{Allowed, Error, Theme, WebViewBuilder};
 
 use super::handlers::{Wire, configure_settings, wire};
 use super::pointer::{self, PagePointer};
@@ -43,6 +43,7 @@ pub(super) struct RawWebView {
     pub(super) env: ICoreWebView2Environment,
     protocol: Option<String>,
     transparent: bool,
+    loading: Rc<Cell<bool>>,
 }
 
 impl RawWebView {
@@ -58,17 +59,17 @@ impl RawWebView {
             html,
             transparent,
             background_color,
-            drag_drop: _,
+            drag_drop,
             incognito,
             data_directory,
             navigation_handler,
-            file_dialog: _,
+            file_dialog,
             initialization_scripts,
             ipc_handler,
             custom_protocol,
             new_window_handler,
             page_load_handler,
-            termination_handler: _,
+            termination_handler,
             host_key_handler,
         } = builder;
         let protocol = custom_protocol.as_ref().map(|(name, _)| name.clone());
@@ -83,9 +84,10 @@ impl RawWebView {
             super::keys::add_host_key_handler(&controller, handler)?;
         }
         if let Ok(controller4) = controller.cast::<ICoreWebView2Controller4>() {
-            // SAFETY: file drops are blocked for every page.
-            let _ = unsafe { controller4.SetAllowExternalDrop(false) };
+            // SAFETY: the controller is live on this UI thread.
+            let _ = unsafe { controller4.SetAllowExternalDrop(matches!(drag_drop, Allowed::Yes)) };
         }
+        let loading = Rc::new(Cell::new(false));
         wire(
             &webview,
             &env,
@@ -96,6 +98,9 @@ impl RawWebView {
                 ipc_handler,
                 custom_protocol,
                 initialization_scripts,
+                file_dialog,
+                termination_handler,
+                loading: Rc::clone(&loading),
             },
         )?;
         if let Some(url) = url {
@@ -113,6 +118,7 @@ impl RawWebView {
             env,
             protocol,
             transparent,
+            loading,
         };
         // SAFETY: the controller belongs to this page and is live.
         unsafe {
@@ -126,6 +132,10 @@ impl RawWebView {
 
     pub(super) fn url(&self) -> String {
         url_from_webview(&self.webview).unwrap_or_default()
+    }
+
+    pub(super) fn is_loading(&self) -> bool {
+        self.loading.get()
     }
 
     pub(super) fn eval(

@@ -46,6 +46,15 @@ impl NativeWebViewSurface {
         Ok(())
     }
 
+    pub(super) fn discard(self) {
+        let (surface, window, cx) = self.common.into_parts();
+        cx.clone()
+            .spawn(async move |cx| {
+                crate::composition::remove_surface_when_free(window, cx, surface.id()).await;
+            })
+            .detach();
+    }
+
     pub(super) fn release(self, raw: Rc<RawWebView>) {
         detach_from_surface(&raw);
         let (surface, window, cx) = self.common.into_parts();

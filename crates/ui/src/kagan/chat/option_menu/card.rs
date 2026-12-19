@@ -393,12 +393,14 @@ fn model_list(
         "chat-option-list",
         &menu.card.scroll,
         px(geo::OPTION_LIST_MAX),
-        menu.card.list_h,
-        px(geo::OPTION_GUTTER),
         rows,
         cx.theme().popover,
-        Some(("chat-option-fade-top", "chat-option-fade")),
-        None,
+        design::popover::ListOptions {
+            min_h: Some(menu.card.list_h),
+            pad_right: Some(px(geo::OPTION_GUTTER)),
+            fade_ids: Some(("chat-option-fade-top", "chat-option-fade")),
+            facts: None,
+        },
         cx,
     )
     .into_any_element()

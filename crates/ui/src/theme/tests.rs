@@ -574,17 +574,36 @@ fn thread(status: ThreadStatus, read: bool) -> Thread {
 #[test]
 fn a_turn_held_on_a_permission_request_is_needs_you_while_its_turn_is_busy() {
     assert_eq!(
-        ThreadIndicator::of(&thread(ThreadStatus::Active, false), true, false, false),
+        ThreadIndicator::of(
+            &thread(ThreadStatus::Active, false),
+            kg_domain::ThreadActivity {
+                busy: true,
+                ..Default::default()
+            },
+        ),
         ThreadIndicator::Working,
         "an unread busy turn nobody is waiting on is working"
     );
     assert_eq!(
-        ThreadIndicator::of(&thread(ThreadStatus::Active, true), true, false, true),
+        ThreadIndicator::of(
+            &thread(ThreadStatus::Active, true),
+            kg_domain::ThreadActivity {
+                busy: true,
+                asked: true,
+                ..Default::default()
+            },
+        ),
         ThreadIndicator::Needs,
         "a busy turn held open on a permission request needs the person"
     );
     assert_eq!(
-        ThreadIndicator::of(&thread(ThreadStatus::Active, true), true, false, false),
+        ThreadIndicator::of(
+            &thread(ThreadStatus::Active, true),
+            kg_domain::ThreadActivity {
+                busy: true,
+                ..Default::default()
+            },
+        ),
         ThreadIndicator::Working,
         "a busy turn nobody is waiting on is working"
     );

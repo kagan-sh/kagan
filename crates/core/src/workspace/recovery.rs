@@ -52,10 +52,14 @@ impl Workspace {
                     if let Ok(submitted) = submitted
                         && let Err(error) = submitted.await
                     {
-                        eprintln!("kg: could not record a folder removal: {error}");
+                        crate::log::error(format_args!(
+                            "could not record a folder removal: {error}"
+                        ));
                     }
                     if let Err(error) = Self::refresh(&this, cx).await {
-                        eprintln!("kg: could not refresh after a folder removal: {error}");
+                        crate::log::error(format_args!(
+                            "could not refresh after a folder removal: {error}"
+                        ));
                     }
                 })
                 .detach();

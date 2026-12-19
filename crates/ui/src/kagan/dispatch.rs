@@ -8,7 +8,7 @@ pub(crate) fn logged(op: Op, cx: &mut App) {
     let task = Workspace::dispatch(op, cx);
     cx.background_spawn(async move {
         if let Err(error) = task.await {
-            eprintln!("kg: {error}");
+            kg_core::log::error(format_args!("{error}"));
         }
     })
     .detach();

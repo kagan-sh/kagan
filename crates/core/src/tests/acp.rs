@@ -4267,7 +4267,10 @@ fn fake_agent() {
     let stdin = stdin.lock();
     let mut lines = stdin.lines().map_while(Result::ok);
     while let Some(line) = lines.next() {
-        eprintln!("FAKE got: {}", line.chars().take(80).collect::<String>());
+        crate::log::error(format_args!(
+            "FAKE got: {}",
+            line.chars().take(80).collect::<String>()
+        ));
         let Ok(message) = serde_json::from_str::<Value>(&line) else {
             continue;
         };
@@ -4281,7 +4284,7 @@ fn fake_agent() {
         match method {
             "initialize" => {
                 if live(&dir, "fail_init") {
-                    eprintln!("the agent cannot start");
+                    crate::log::error(format_args!("the agent cannot start"));
                     std::process::exit(3);
                 }
                 if live(&dir, "hang_init") {
@@ -4351,7 +4354,7 @@ fn cancel(dir: &Path, out: &mut std::io::Stdout, open: &mut Option<(Value, Value
 
 fn ends(record: &Value) -> bool {
     for line in record["stderr"].as_array().cloned().unwrap_or_default() {
-        eprintln!("{}", line.as_str().unwrap_or_default());
+        crate::log::error(format_args!("{}", line.as_str().unwrap_or_default()));
     }
     if let Some(code) = record["exit"].as_i64() {
         std::process::exit(i32::try_from(code).unwrap_or(1));

@@ -202,9 +202,7 @@ pub(super) async fn link_skills(
 
 fn links_turn() -> std::sync::MutexGuard<'static, ()> {
     static LINKS: std::sync::Mutex<()> = std::sync::Mutex::new(());
-    LINKS
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
+    kg_process::lock(&LINKS)
 }
 
 fn link_root(

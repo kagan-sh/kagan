@@ -10,6 +10,14 @@ use crate::host::database::Result;
 use super::Workspace;
 
 /// The activation a plugin setting write belongs to, and the gate that can revoke it.
+impl std::fmt::Debug for Permit {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Permit")
+            .field("activation", &self.activation)
+            .finish_non_exhaustive()
+    }
+}
+
 pub struct Permit {
     activation: u64,
     gate: Arc<Mutex<Option<u64>>>,
@@ -34,10 +42,7 @@ fn write_plugin_config(
     folder: Option<&str>,
     permit: &Permit,
 ) -> kg_store::Result<()> {
-    let guard = permit
-        .gate
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let guard = kg_process::lock(&permit.gate);
     if *guard != Some(permit.activation) {
         return Err(kg_store::Error::Conflict(format!(
             "plugin {id} changed while this was saving"

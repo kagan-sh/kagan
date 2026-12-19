@@ -103,10 +103,10 @@ pub(super) async fn restore_unshown(
                     let finished =
                         kg_terminal::Finished::restore(screen.cols, screen.rows, &replay);
                     if finished.is_none() {
-                        eprintln!(
-                            "kg: saved screen for {} was outside the bound and was not restored",
+                        crate::log::error(format_args!(
+                            "saved screen for {} was outside the bound and was not restored",
                             screen.thread_id
-                        );
+                        ));
                     }
                     Some((screen.thread_id, screen.started_seq, finished?))
                 })

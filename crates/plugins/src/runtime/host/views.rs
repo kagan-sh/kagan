@@ -199,7 +199,8 @@ impl PluginHost {
     }
 
     #[must_use]
-    pub fn mount_stale(&self, id: &PluginId, generation: u64, failed: bool) -> bool {
+    pub fn mount_stale(&self, id: &PluginId, generation: u64, error: Option<&str>) -> bool {
+        let failed = error.is_some();
         let Some(active) = self.active.get(id) else {
             return !failed;
         };

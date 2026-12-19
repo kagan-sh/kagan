@@ -134,7 +134,7 @@ impl<'a> PluginSidebar<'a> {
 impl<'a> From<&'a kg_domain::Sidebar> for PluginSidebar<'a> {
     fn from(sidebar: &'a kg_domain::Sidebar) -> Self {
         Self::new(sidebar, |thread| {
-            ThreadIndicator::of(thread, false, false, false)
+            ThreadIndicator::of(thread, kg_domain::ThreadActivity::default())
         })
     }
 }

@@ -161,7 +161,12 @@ fn state(cx: &mut TestAppContext) -> UpdateState {
 }
 
 async fn download(cx: &mut TestAppContext, at_quit: bool) -> Result<(), OpError> {
-    cx.update(|cx| Updater::global(cx).update(cx, |updater, cx| updater.download(at_quit, cx)))
+    let when = if at_quit {
+        crate::InstallWhen::AtQuit
+    } else {
+        crate::InstallWhen::Now
+    };
+    cx.update(|cx| Updater::global(cx).update(cx, |updater, cx| updater.download(when, cx)))
         .await
 }
 
@@ -229,8 +234,11 @@ async fn a_stuck_download_does_not_delay_an_unrelated_background_task(cx: &mut T
     check(cx).await.unwrap();
 
     let (started, release) = server.stall_next();
-    let work =
-        cx.update(|cx| Updater::global(cx).update(cx, |updater, cx| updater.download(false, cx)));
+    let work = cx.update(|cx| {
+        Updater::global(cx).update(cx, |updater, cx| {
+            updater.download(crate::InstallWhen::Now, cx)
+        })
+    });
     let unrelated = cx.executor().spawn(async move {
         if started.recv().await.is_err() {
             return false;

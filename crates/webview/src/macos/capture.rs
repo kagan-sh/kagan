@@ -10,7 +10,7 @@ use objc2_foundation::{NSDictionary, NSError};
 use objc2_web_kit::WKSnapshotConfiguration;
 
 use crate::CaptureError;
-use crate::capture::SnapshotSender;
+use crate::capture::{Captured, SnapshotSender};
 
 use super::webview::RawWebView;
 
@@ -30,7 +30,8 @@ impl RawWebView {
             // An offscreen window gets no screen updates, so wait for them only on a presented window.
             configuration.setAfterScreenUpdates(presented);
             let handler = RcBlock::new(move |image: *mut NSImage, error: *mut NSError| {
-                let _ = sender.try_send(snapshot_bytes(image, error));
+                let captured = snapshot_bytes(image, error).map(Captured::Png);
+                let _ = sender.try_send(captured);
             });
             webview.takeSnapshotWithConfiguration_completionHandler(Some(&configuration), &handler);
         }

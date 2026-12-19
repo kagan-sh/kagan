@@ -169,7 +169,9 @@ fn window_icon() -> Option<Arc<image::RgbaImage>> {
         match image::load_from_memory(png) {
             Ok(image) => Some(Arc::new(image.into_rgba8())),
             Err(error) => {
-                eprintln!("kg: the window icon could not be decoded: {error}");
+                kg_core::log::error(format_args!(
+                    "the window icon could not be decoded: {error}"
+                ));
                 None
             }
         }

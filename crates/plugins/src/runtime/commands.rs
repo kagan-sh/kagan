@@ -10,7 +10,7 @@ use crate::ask::{Job, ask};
 use crate::module::HostError;
 use crate::{PluginHost, Result};
 
-#[derive(Clone, PartialEq, gpui::Action)]
+#[derive(Clone, Debug, PartialEq, gpui::Action)]
 #[action(no_json)]
 pub struct RunCommand {
     plugin: PluginId,

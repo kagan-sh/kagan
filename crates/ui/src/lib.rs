@@ -58,7 +58,7 @@ pub fn init(cx: &mut App) {
         };
         cx.spawn(async move |_| {
             if let Err(error) = task.await {
-                eprintln!("kg: {error}");
+                kg_core::log::error(format_args!("{error}"));
             }
         })
         .detach();

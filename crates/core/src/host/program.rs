@@ -214,9 +214,7 @@ pub(crate) fn locate(
 /// one slow agent no longer adds up to the picker's whole wait, and a later open is instant.
 pub(crate) fn versions(list: &mut ProgramList) {
     let missing: Vec<PathBuf> = {
-        let cached = versions_cache()
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let cached = kg_process::lock(versions_cache());
         list.programs
             .iter()
             .filter(|program| program.source == ProgramSource::Known)
@@ -234,9 +232,7 @@ pub(crate) fn versions(list: &mut ProgramList) {
             .filter_map(|probe| probe.join().ok())
             .collect()
     });
-    let mut cached = versions_cache()
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let mut cached = kg_process::lock(versions_cache());
     cached.extend(probed);
     for program in &mut list.programs {
         if program.source == ProgramSource::Known

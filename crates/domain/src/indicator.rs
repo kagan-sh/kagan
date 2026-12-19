@@ -13,9 +13,17 @@ pub enum ThreadIndicator {
     Idle,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ThreadActivity {
+    pub busy: bool,
+    pub ended: bool,
+    pub asked: bool,
+}
+
 impl ThreadIndicator {
     #[must_use]
-    pub fn of(thread: &Thread, busy: bool, ended: bool, asked: bool) -> Self {
+    pub fn of(thread: &Thread, activity: ThreadActivity) -> Self {
+        let ThreadActivity { busy, ended, asked } = activity;
         if asked {
             return Self::Needs;
         }

@@ -379,7 +379,7 @@ fn a_cancelled_in_flight_request_body_write_returns_promptly() {
         options.method = "POST";
         options.body = &body;
         options.cancel = Some(&cancel);
-        let error = get(&url, &options).err().expect("a cancelled request");
+        let error = get(&url, &options).expect_err("a cancelled request");
         assert!(matches!(error, HttpError::Cancelled), "{error}");
         assert!(started.elapsed() < Duration::from_secs(2));
     });

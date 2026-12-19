@@ -27,7 +27,48 @@ use crate::{
 /// [`TEXT_MAX`], when a run names one of the agent's options twice, when a prompt carries more
 /// than [`ATTACHMENT_LIMIT`] files or one over [`ATTACHMENT_MAX_BYTES`], or when a window index
 /// is outside 1 to 9.
-pub fn check(op: &Op) -> Result<(), String> {
+pub fn check(op: &Op) -> Result<(), CheckError> {
+    validate(op).map_err(CheckError)
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
+#[error("{0}")]
+pub struct CheckError(String);
+
+impl From<String> for CheckError {
+    fn from(message: String) -> Self {
+        Self(message)
+    }
+}
+
+impl From<&str> for CheckError {
+    fn from(message: &str) -> Self {
+        Self(message.to_owned())
+    }
+}
+
+fn program(op: &ProgramOp) -> Result<(), String> {
+    match op {
+        ProgramOp::Save { name, line, .. } => {
+            saved_name(name).map_err(|error| error.to_string())?;
+            split_program(line)
+                .map(|_| ())
+                .map_err(|error| error.to_string())
+        }
+        ProgramOp::Rename { name, to } => {
+            saved_name(name).map_err(|error| error.to_string())?;
+            saved_name(to)
+                .map(|_| ())
+                .map_err(|error| error.to_string())
+        }
+        ProgramOp::Remove { name } | ProgramOp::Pin { name, .. } => saved_name(name)
+            .map(|_| ())
+            .map_err(|error| error.to_string()),
+        _ => Ok(()),
+    }
+}
+
+fn validate(op: &Op) -> Result<(), String> {
     match op {
         Op::Window(WindowOp::Thread { index }) if !(1..=9).contains(index) => {
             Err("thread index must be between 1 and 9".into())
@@ -63,19 +104,7 @@ pub fn check(op: &Op) -> Result<(), String> {
         }) => split_program(program)
             .map(|_| ())
             .map_err(|error| error.to_string()),
-        Op::Program(ProgramOp::Save { name, line, .. }) => {
-            saved_name(name)?;
-            split_program(line)
-                .map(|_| ())
-                .map_err(|error| error.to_string())
-        }
-        Op::Program(ProgramOp::Rename { name, to }) => {
-            saved_name(name)?;
-            saved_name(to).map(|_| ())
-        }
-        Op::Program(ProgramOp::Remove { name } | ProgramOp::Pin { name, .. }) => {
-            saved_name(name).map(|_| ())
-        }
+        Op::Program(op) => program(op),
         Op::Plugin(op) => plain_opt(plugin_thread(op)),
         Op::Browser(op) => plain(op.thread()).and_then(|()| browser_check(op)),
         Op::Ui(op) => ui_check(op),
@@ -84,9 +113,6 @@ pub fn check(op: &Op) -> Result<(), String> {
         | Op::Skill(_)
         | Op::Open
         | Op::Project(_)
-        | Op::Program(
-            ProgramOp::List { .. } | ProgramOp::Discover { .. } | ProgramOp::AcpCatalog,
-        )
         | Op::Theme(_)
         | Op::Keymap(_)
         | Op::Preference(_)

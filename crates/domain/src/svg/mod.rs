@@ -8,6 +8,8 @@ mod xml;
 pub enum Error {
     #[error("icon file is missing")]
     Missing,
+    #[error("icon file cannot be read")]
+    Unreadable,
     #[error("icon is empty")]
     Empty,
     #[error("icon is larger than 64 KiB")]
@@ -25,8 +27,11 @@ pub enum Error {
 /// # Errors
 /// When the path is missing, not `.svg`, empty, too large, not valid SVG, or unsafe.
 pub fn load(path: &Path) -> Result<Vec<u8>, Error> {
-    if !path.is_file() {
-        return Err(Error::Missing);
+    match std::fs::metadata(path) {
+        Ok(meta) if meta.is_file() => {}
+        Ok(_) => return Err(Error::Missing),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Err(Error::Missing),
+        Err(_) => return Err(Error::Unreadable),
     }
     if !path
         .extension()
@@ -34,10 +39,17 @@ pub fn load(path: &Path) -> Result<Vec<u8>, Error> {
     {
         return Err(Error::Extension);
     }
-    let file = std::fs::File::open(path).map_err(|_| Error::Missing)?;
+    let file = std::fs::File::open(path).map_err(|error| {
+        if error.kind() == std::io::ErrorKind::NotFound {
+            Error::Missing
+        } else {
+            Error::Unreadable
+        }
+    })?;
     let mut take = file.take((crate::SAVED_ICON_MAX_BYTES + 1) as u64);
     let mut bytes = Vec::new();
-    take.read_to_end(&mut bytes).map_err(|_| Error::Missing)?;
+    take.read_to_end(&mut bytes)
+        .map_err(|_| Error::Unreadable)?;
     if bytes.is_empty() {
         return Err(Error::Empty);
     }

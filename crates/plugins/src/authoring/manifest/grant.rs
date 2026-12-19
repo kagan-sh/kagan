@@ -134,7 +134,10 @@ impl Grant {
                     .fetch
                     .iter()
                     .filter_map(|fetch| {
-                        let other = theirs.fetch.iter().find(|other| other.host == fetch.host)?;
+                        let other = theirs
+                            .fetch
+                            .iter()
+                            .find(|other| other.host.eq_ignore_ascii_case(&fetch.host))?;
                         let methods: BTreeSet<Method> = fetch
                             .methods
                             .intersection(&other.methods)
@@ -192,11 +195,11 @@ impl Grant {
                 .filter(|(id, every)| other.schedules.get(*id) == Some(every))
                 .map(|(id, every)| (id.clone(), *every))
                 .collect(),
-            status: self.status.clone().filter(|_| other.status.is_some()),
+            status: self.status.clone().filter(|_| self.status == other.status),
             status_command: self
                 .status_command
                 .clone()
-                .filter(|_| other.status_command.is_some()),
+                .filter(|_| self.status_command == other.status_command),
             tools: self
                 .tools
                 .iter()
@@ -222,9 +225,10 @@ impl Grant {
                 .iter()
                 .all(|asked| old.sidecar.iter().any(|approved| asked.within(approved)))
             && new.fetch.iter().all(|fetch| {
-                old.fetch
-                    .iter()
-                    .any(|had| had.host == fetch.host && fetch.methods.is_subset(&had.methods))
+                old.fetch.iter().any(|had| {
+                    had.host.eq_ignore_ascii_case(&fetch.host)
+                        && fetch.methods.is_subset(&had.methods)
+                })
             })
             && new.downloads.iter().all(|asked| {
                 old.downloads.iter().any(|had| {

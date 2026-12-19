@@ -362,7 +362,7 @@ impl Kagan {
             && mounted.contribution == panel.id
             && !host
                 .read(cx)
-                .mount_stale(plugin, mounted.generation, mounted.error.is_some())
+                .mount_stale(plugin, mounted.generation, mounted.error.as_deref())
         {
             return Ok(());
         }

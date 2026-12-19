@@ -1,5 +1,12 @@
 use std::{fmt, path::PathBuf};
 
+pub(crate) mod log {
+    pub(crate) fn error(args: std::fmt::Arguments<'_>) {
+        use std::io::Write as _;
+        let _ = writeln!(std::io::stderr(), "kg: {args}");
+    }
+}
+
 macro_rules! forward_raw_methods {
     () => {
         pub(crate) fn eval(
@@ -355,10 +362,26 @@ pub(crate) fn unshifted_char(key: char) -> char {
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Allowed {
     Yes,
     No,
+}
+
+impl fmt::Debug for WebViewBuilder {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("WebViewBuilder")
+            .field("url", &self.url)
+            .field("html", &self.html.as_ref().map(String::len))
+            .field("transparent", &self.transparent)
+            .field("background_color", &self.background_color)
+            .field("drag_drop", &self.drag_drop)
+            .field("incognito", &self.incognito)
+            .field("file_dialog", &self.file_dialog)
+            .field("data_directory", &self.data_directory)
+            .field("initialization_scripts", &self.initialization_scripts.len())
+            .finish_non_exhaustive()
+    }
 }
 
 pub struct WebViewBuilder {

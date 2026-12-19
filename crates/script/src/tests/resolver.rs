@@ -56,8 +56,7 @@ fn parent_components_are_refused() {
     )
     .expect("write escape fixture");
     let error = super::support::load_at(root.path(), "main.js", HostModules::new(), limits())
-        .err()
-        .expect("a parent component is refused");
+        .expect_err("a parent component is refused");
     assert!(matches!(
         error,
         ScriptError::Module { specifier } if specifier == "./nested/../nested/leaf.js"
@@ -69,8 +68,7 @@ fn parent_components_are_refused() {
 fn absolute_specifiers_are_refused() {
     let root = write_root(&[("main.js", "import \"/etc/passwd\";")]);
     let error = super::support::load_at(root.path(), "main.js", HostModules::new(), limits())
-        .err()
-        .expect("absolute import refused");
+        .expect_err("absolute import refused");
     assert!(matches!(
         error,
         ScriptError::Module { specifier } if specifier == "/etc/passwd"
@@ -108,8 +106,7 @@ fn symlinks_inside_the_root_are_refused() {
     .expect("inside symlink");
     fs::write(root.path().join("main.js"), "import \"./escape.js\";").expect("write escape import");
     let error = super::support::load_at(root.path(), "main.js", HostModules::new(), limits())
-        .err()
-        .expect("symlink out refused");
+        .expect_err("symlink out refused");
     assert!(matches!(
         error,
         ScriptError::Module { specifier } if specifier == "./escape.js"
@@ -117,8 +114,7 @@ fn symlinks_inside_the_root_are_refused() {
     fs::write(root.path().join("main.js"), "import \"./inside-link.js\";")
         .expect("write inside link import");
     let error = super::support::load_at(root.path(), "main.js", HostModules::new(), limits())
-        .err()
-        .expect("inside symlink refused");
+        .expect_err("inside symlink refused");
     assert!(matches!(
         error,
         ScriptError::Module { specifier } if specifier == "./inside-link.js"
@@ -291,8 +287,7 @@ fn absolute_and_dot_dot_entries_are_refused() {
     let root = write_root(&[("main.js", "")]);
     for entry in ["/etc/passwd", "../main.js", "missing.js"] {
         let error = super::support::load_at(root.path(), entry, HostModules::new(), limits())
-            .err()
-            .expect("bad entry refused");
+            .expect_err("bad entry refused");
         assert!(matches!(
             error,
             ScriptError::Module { specifier } if specifier == entry
@@ -362,8 +357,7 @@ fn an_oversized_entry_or_module_is_refused() {
         " ".repeat(usize::try_from(crate::resolver::MAX_MODULE_BYTES).expect("fits") + 1);
     fs::write(root.path().join("main.js"), &oversized).expect("write oversized entry");
     let error = super::support::load_at(root.path(), "main.js", HostModules::new(), limits())
-        .err()
-        .expect("an oversized entry is refused");
+        .expect_err("an oversized entry is refused");
     assert!(
         matches!(&error, ScriptError::Module { specifier } if specifier == "main.js"),
         "{error:?}"
@@ -371,8 +365,7 @@ fn an_oversized_entry_or_module_is_refused() {
     fs::write(root.path().join("main.js"), "import \"./big.js\";").expect("write entry");
     fs::write(root.path().join("big.js"), &oversized).expect("write oversized module");
     let error = super::support::load_at(root.path(), "main.js", HostModules::new(), limits())
-        .err()
-        .expect("an oversized module is refused");
+        .expect_err("an oversized module is refused");
     assert!(
         matches!(&error, ScriptError::Module { specifier } if specifier == "big.js"),
         "{error:?}"
@@ -394,8 +387,7 @@ fn directory_and_intermediate_symlinks_are_refused() {
     )
     .expect("write escape import");
     let error = super::support::load_at(root.path(), "main.js", HostModules::new(), limits())
-        .err()
-        .expect("directory symlink refused");
+        .expect_err("directory symlink refused");
     assert!(
         matches!(&error, ScriptError::Module { specifier } if specifier == "./linked/secret.js"),
         "{error:?}"
@@ -404,16 +396,14 @@ fn directory_and_intermediate_symlinks_are_refused() {
     fs::write(root.path().join("main.js"), "import \"./alias/mod.js\";")
         .expect("write intermediate import");
     let error = super::support::load_at(root.path(), "main.js", HostModules::new(), limits())
-        .err()
-        .expect("intermediate symlink refused");
+        .expect_err("intermediate symlink refused");
     assert!(
         matches!(&error, ScriptError::Module { specifier } if specifier == "./alias/mod.js"),
         "{error:?}"
     );
     let error =
         super::support::load_at(root.path(), "linked/main.js", HostModules::new(), limits())
-            .err()
-            .expect("entry through a directory symlink refused");
+            .expect_err("entry through a directory symlink refused");
     assert!(
         matches!(&error, ScriptError::Module { specifier } if specifier == "linked/main.js"),
         "{error:?}"

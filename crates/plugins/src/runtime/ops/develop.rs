@@ -139,7 +139,7 @@ pub(in crate::runtime::ops) async fn remove(
         requester,
         question,
         None,
-        options("Remove", true),
+        options("Remove", kg_core::ConfirmRole::Destructive),
         cx,
     )
     .await?;

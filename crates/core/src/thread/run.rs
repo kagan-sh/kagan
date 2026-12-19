@@ -17,7 +17,7 @@ use crate::workspace::{Request, RunOutcome, closed, id, time};
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
 pub(crate) enum ResolveError {
     #[error("{0}")]
-    Line(kg_domain::SplitProgramError),
+    Line(#[from] kg_domain::SplitProgramError),
     #[error("{0} has no ACP command")]
     NoCommand(String),
     #[error("program {0} was not found")]
@@ -55,7 +55,7 @@ pub(crate) fn resolve_program(
     environment: Option<&crate::host::program::ProgramEnvironment>,
     home: Option<&Path>,
 ) -> std::result::Result<ResolvedProgram, ResolveError> {
-    let (name, args) = kg_domain::split_program(line).map_err(ResolveError::Line)?;
+    let (name, args) = kg_domain::split_program(line)?;
     let found = locate(
         Path::new(&name),
         crate::host::program::search_path(environment).as_deref(),
@@ -80,7 +80,7 @@ pub(crate) fn resolve_acp(
     if direct_acp {
         return resolve_program(line, environment, home);
     }
-    let (name, person_args) = kg_domain::split_program(line).map_err(ResolveError::Line)?;
+    let (name, person_args) = kg_domain::split_program(line)?;
     let (program, args) =
         kg_domain::acp_command(line).ok_or_else(|| ResolveError::NoCommand(name.clone()))?;
     let own = Path::new(&name).file_stem() == Path::new(program).file_stem();

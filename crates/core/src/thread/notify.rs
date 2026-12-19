@@ -311,7 +311,9 @@ fn schedule(workspace: &mut Workspace, parent: &ThreadId, cx: &mut Context<Works
     let parent = parent.clone();
     cx.spawn(async move |this, cx| {
         if let Err(error) = crate::thread::type_text(&this, &parent, &text, None, cx).await {
-            eprintln!("kg: could not tell a parent about its child: {error}");
+            crate::log::error(format_args!(
+                "could not tell a parent about its child: {error}"
+            ));
         }
     })
     .detach();

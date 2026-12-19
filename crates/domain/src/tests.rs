@@ -1461,7 +1461,7 @@ fn a_run_prompt_reaches_only_a_chat_thread() {
             Some(&"x".repeat(crate::TEXT_MAX + 1)),
             None
         )),
-        Err(format!("text is over {} MiB", crate::TEXT_MAX >> 20))
+        Err(format!("text is over {} MiB", crate::TEXT_MAX >> 20).into())
     );
 }
 
@@ -1648,7 +1648,7 @@ fn an_attachment_at_the_cap_rides_and_one_past_it_is_refused() {
         size: crate::ATTACHMENT_MAX_BYTES + 1,
     };
     assert!(
-        files(over).is_err_and(|error| error.contains("big.bin")),
+        files(over).is_err_and(|error| error.to_string().contains("big.bin")),
         "the over-cap file is named"
     );
 }
@@ -1673,7 +1673,8 @@ fn a_message_takes_ten_files_and_refuses_an_eleventh() {
     };
     assert_eq!(files(crate::ATTACHMENT_LIMIT), Ok(()));
     assert!(
-        files(crate::ATTACHMENT_LIMIT + 1).is_err_and(|error| error.contains("at most 10 files")),
+        files(crate::ATTACHMENT_LIMIT + 1)
+            .is_err_and(|error| error.to_string().contains("at most 10 files")),
         "the eleventh file is refused"
     );
 }
@@ -1711,7 +1712,7 @@ fn a_steer_names_its_text_or_a_waiting_message_and_nothing_else() {
         }],
     }));
     assert!(
-        with_files.is_err_and(|error| error.contains("files ride new text")),
+        with_files.is_err_and(|error| error.to_string().contains("files ride new text")),
         "files with a waiting message are refused rather than dropped"
     );
     assert_eq!(
@@ -1720,7 +1721,7 @@ fn a_steer_names_its_text_or_a_waiting_message_and_nothing_else() {
     );
     assert_eq!(
         steer(Some("x".repeat(crate::TEXT_MAX + 1)), None),
-        Err(format!("text is over {} MiB", crate::TEXT_MAX >> 20))
+        Err(format!("text is over {} MiB", crate::TEXT_MAX >> 20).into())
     );
     let edit = |text: String| {
         crate::check(&Op::Thread(ThreadOp::EditQueued {
@@ -1814,7 +1815,7 @@ fn a_surface_page_verb_names_its_panel_and_checks_its_text() {
             ref_id: 1,
             text: "x".repeat(crate::TEXT_MAX + 1),
         })),
-        Err(format!("text is over {} MiB", crate::TEXT_MAX >> 20))
+        Err(format!("text is over {} MiB", crate::TEXT_MAX >> 20).into())
     );
     assert_eq!(
         crate::check(&Op::Surface(SurfaceOp::Press {
@@ -2211,7 +2212,7 @@ fn a_resize_outside_the_terminal_limits_is_refused() {
             terminal: None,
         })
     };
-    let refused: Result<(), String> =
+    let refused: Result<(), crate::CheckError> =
         Err("terminal size must be 2 to 1000 columns and 1 to 500 rows".into());
     for (cols, rows) in [
         (0, 24),
@@ -2239,12 +2240,16 @@ fn search_refusals_name_their_limits() {
         }))
     };
     assert_eq!(
-        search("x".repeat(SEARCH_TEXT_MAX + 1), None).unwrap_err(),
+        search("x".repeat(SEARCH_TEXT_MAX + 1), None)
+            .unwrap_err()
+            .to_string(),
         format!("search text is longer than {SEARCH_TEXT_MAX} characters")
     );
     assert!(search("x".repeat(SEARCH_TEXT_MAX), None).is_ok());
     assert_eq!(
-        search("x".into(), Some(SEARCH_LIMIT + 1)).unwrap_err(),
+        search("x".into(), Some(SEARCH_LIMIT + 1))
+            .unwrap_err()
+            .to_string(),
         format!("--limit must be from 1 to {SEARCH_LIMIT}")
     );
     assert!(search("x".into(), Some(SEARCH_LIMIT)).is_ok());
@@ -2666,7 +2671,7 @@ fn thread_indicator_precedence_matches_the_built_in_sidebar() {
         base.last_read_at = read.map(Timestamp);
         base.latest_attention_at = Timestamp(1);
         assert_eq!(
-            crate::ThreadIndicator::of(&base, busy, ended, asked),
+            crate::ThreadIndicator::of(&base, crate::ThreadActivity { busy, ended, asked }),
             expected
         );
     }
@@ -2704,7 +2709,8 @@ fn a_continue_title_is_plain_text_and_an_edit_is_bounded() {
         Err(format!(
             "a thread title is longer than {} characters",
             crate::TITLE_MAX
-        ))
+        )
+        .into())
     );
     let edited = |text: &str| {
         crate::check(&Op::Thread(ThreadOp::EditSent {
@@ -2720,4 +2726,18 @@ fn a_continue_title_is_plain_text_and_an_edit_is_bounded() {
     );
     assert_eq!(edited("again"), Ok(()));
     assert!(edited(&"x".repeat(crate::TEXT_MAX + 1)).is_err());
+}
+
+#[cfg(unix)]
+#[test]
+fn an_unreadable_icon_file_is_reported_as_unreadable() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("icon.svg");
+    std::fs::write(&path, "<svg/>").unwrap();
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o000)).unwrap();
+    let loaded = crate::svg::load(&path);
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
+    assert_eq!(loaded, Err(crate::svg::Error::Unreadable));
 }

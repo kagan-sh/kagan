@@ -140,7 +140,7 @@ impl PluginHost {
             .iter()
             .map(|(id, record)| {
                 let approved = crate::ops::approved(record).unwrap_or_else(|error| {
-                    eprintln!("kg: {error}");
+                    kg_core::log::error(format_args!("{error}"));
                     Grant::default()
                 });
                 let state = self.outdated.get(id).map_or(PluginState::Ready, |reason| {
@@ -280,11 +280,11 @@ impl PluginHost {
         if let Some(parent) = path.parent()
             && let Err(error) = kg_core::private_data_folder(parent)
         {
-            eprintln!("kg: plugin failure marker: {error}");
+            kg_core::log::error(format_args!("plugin failure marker: {error}"));
             return;
         }
         if let Err(error) = std::fs::write(&path, message) {
-            eprintln!("kg: plugin failure marker: {error}");
+            kg_core::log::error(format_args!("plugin failure marker: {error}"));
         }
     }
 
@@ -293,7 +293,7 @@ impl PluginHost {
         if let Err(error) = std::fs::remove_file(path)
             && error.kind() != std::io::ErrorKind::NotFound
         {
-            eprintln!("kg: plugin failure marker: {error}");
+            kg_core::log::error(format_args!("plugin failure marker: {error}"));
         }
     }
 

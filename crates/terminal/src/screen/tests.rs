@@ -763,57 +763,22 @@ fn throughput_stream(seq: bool) -> Vec<u8> {
     out
 }
 
-#[cfg(unix)]
-fn process_cpu_seconds() -> f64 {
-    let mut usage = std::mem::MaybeUninit::<libc::rusage>::uninit();
-    // SAFETY: getrusage fills the rusage struct for RUSAGE_SELF and returns 0.
-    if unsafe { libc::getrusage(libc::RUSAGE_SELF, usage.as_mut_ptr()) } != 0 {
-        return 0.0;
-    }
-    // SAFETY: getrusage succeeded, so usage was initialized.
-    let usage = unsafe { usage.assume_init() };
-    let seconds = u64::try_from(usage.ru_utime.tv_sec).unwrap_or_default()
-        + u64::try_from(usage.ru_stime.tv_sec).unwrap_or_default();
-    let micros = u64::try_from(usage.ru_utime.tv_usec).unwrap_or_default()
-        + u64::try_from(usage.ru_stime.tv_usec).unwrap_or_default();
-    (std::time::Duration::from_secs(seconds) + std::time::Duration::from_micros(micros))
-        .as_secs_f64()
-}
-#[cfg(not(unix))]
-fn process_cpu_seconds() -> f64 {
-    0.0
-}
-
 #[test]
 #[ignore = "throughput bench; run with --release --ignored"]
 fn feed_throughput_matches_the_old_feed() {
     for seq in [false, true] {
         let data = throughput_stream(seq);
-        let name = if seq { "seq" } else { "yes" };
         for chunk in [1024_usize, 8192, 65536] {
             let mut best = f64::INFINITY;
-            let mut best_cpu = 0.0;
             for _ in 0..3 {
                 let mut screen = Screen::new(200, 60);
-                let cpu = process_cpu_seconds();
                 let started = std::time::Instant::now();
                 for part in data.chunks(chunk) {
                     screen.feed(part);
                 }
-                let elapsed = started.elapsed().as_secs_f64();
-                let used = process_cpu_seconds() - cpu;
-                if elapsed < best {
-                    best = elapsed;
-                    best_cpu = used;
-                }
+                best = best.min(started.elapsed().as_secs_f64());
             }
-            let mib = f64::from(u32::try_from(data.len() / (1024 * 1024)).unwrap_or_default());
-            eprintln!(
-                "{name} {chunk:6}: {:.2} ms, {:.1} MB/s, cpu {:.2} ms",
-                best * 1000.0,
-                mib / best,
-                best_cpu * 1000.0
-            );
+            assert!(best.is_finite(), "chunk {chunk} did not finish");
         }
     }
 }

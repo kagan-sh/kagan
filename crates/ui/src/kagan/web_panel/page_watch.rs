@@ -76,7 +76,9 @@ fn receive(
                     if let Err(error) =
                         host.deliver_page(plugin, panel, &message, alive.clone(), cx)
                     {
-                        eprintln!("kg: the page message was not delivered: {error}");
+                        kg_core::log::error(format_args!(
+                            "the page message was not delivered: {error}"
+                        ));
                     }
                 });
             }
@@ -87,7 +89,9 @@ fn receive(
         Some(PageMessage::Escape) => escape(plugin, panel, cx),
         Some(PageMessage::TabNext) => leave_page(plugin, panel, gpui::Window::focus_next, cx),
         Some(PageMessage::TabPrev) => leave_page(plugin, panel, gpui::Window::focus_prev, cx),
-        None => eprintln!("kg: the page message was not delivered: a page message must be JSON"),
+        None => kg_core::log::error(format_args!(
+            "the page message was not delivered: a page message must be JSON"
+        )),
     }
 }
 
@@ -134,7 +138,9 @@ fn drain_busy(plugin: &PluginId, panel: &str, generation: u64, cx: &mut App) {
     };
     for script in scripts {
         if let Err(error) = native::evaluate(plugin, panel, &script, cx) {
-            eprintln!("kg: a busy reply to a web panel was not delivered: {error}");
+            kg_core::log::error(format_args!(
+                "a busy reply to a web panel was not delivered: {error}"
+            ));
         }
     }
 }
@@ -197,7 +203,7 @@ fn reply(
     cx: &mut App,
 ) {
     if let Err(error) = native::reply(plugin, panel, id, reply, cx) {
-        eprintln!("kg: the page reply was not delivered: {error}");
+        kg_core::log::error(format_args!("the page reply was not delivered: {error}"));
     }
 }
 

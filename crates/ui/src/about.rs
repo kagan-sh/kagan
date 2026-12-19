@@ -116,7 +116,7 @@ pub(crate) fn show(cx: &mut App) -> Task<gpui::Result<()>> {
                 for sender in waiters {
                     let _ = sender.try_send(Err(std::io::Error::other(message.clone()).into()));
                 }
-                eprintln!("kg: the About window could not open: {message}");
+                kg_core::log::error(format_args!("the About window could not open: {message}"));
                 Err(std::io::Error::other(message.clone()).into())
             }
         };

@@ -171,7 +171,7 @@ async fn use_slot(
                 requester,
                 question,
                 None,
-                options("Approve", false),
+                options("Approve", kg_core::ConfirmRole::Primary),
                 cx,
             )
             .await?;

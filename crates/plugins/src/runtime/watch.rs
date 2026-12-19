@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsStr;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, PoisonError, Weak};
+use std::sync::{Arc, Mutex, Weak};
 
 use kg_watch::{Change, Folder, WatchId, Watcher};
 
@@ -205,15 +205,12 @@ impl Watches {
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, State> {
-        self.inner
-            .state
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
+        kg_process::lock(&self.inner.state)
     }
 }
 
 fn notify(inner: &WatchInner, target: &Path, ended: bool) {
-    let mut state = inner.state.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut state = kg_process::lock(&inner.state);
     if state.closed {
         return;
     }

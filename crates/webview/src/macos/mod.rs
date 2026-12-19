@@ -46,7 +46,7 @@ impl Platform {
         let composition = match NativeWebViewSurface::new(&raw, window, cx) {
             Ok(surface) => Some(surface),
             Err(error) => {
-                eprintln!("kg: WebView composition unavailable: {error}");
+                crate::log::error(format_args!("WebView composition unavailable: {error}"));
                 None
             }
         };
@@ -79,8 +79,8 @@ impl Platform {
         self.raw.set_theme(theme)
     }
 
-    pub(crate) fn set_zoom(&self, zoom: f64) -> Result<(), Error> {
-        self.raw.zoom(zoom)
+    pub(crate) fn set_zoom(&self, zoom: f64) {
+        self.raw.zoom(zoom);
     }
 
     pub(crate) fn perform_edit_command(&self, command: Sel) {

@@ -1,4 +1,4 @@
-use gpui::{AppContext as _, AsyncApp, WeakEntity};
+use gpui::{AppContext as _, AsyncApp, Entity, WeakEntity};
 use kg_domain::{EventKind, MessageOrigin, OpError, OpResult, Role, ThreadId};
 
 use super::attach::{self, Prepared};
@@ -148,19 +148,24 @@ pub(super) enum Opening<'a> {
     Edit(&'a str),
 }
 
-#[expect(
-    clippy::too_many_lines,
-    reason = "one send path for a fresh prompt and an edit rerun; the lead line and the held bypass are modes of that send"
-)]
-pub(super) async fn send_turn(
+enum PreparedTurn {
+    Queued(OpResult),
+    Ready {
+        thread: Entity<crate::Thread>,
+        attached: Vec<String>,
+        prepared: Prepared,
+    },
+}
+
+async fn prepare_turn(
     this: &WeakEntity<Workspace>,
     id: &ThreadId,
     text: &str,
     attachments: Vec<kg_domain::Attachment>,
-    opening: Opening<'_>,
+    opening: &Opening<'_>,
     origin: Option<MessageOrigin>,
     cx: &mut AsyncApp,
-) -> Result<OpResult> {
+) -> Result<PreparedTurn> {
     let thread = crate::thread::thread(this, id, cx)?;
     let support = checked_files(this, id, &attachments, cx)?;
     let attached: Vec<String> = attachments
@@ -190,8 +195,35 @@ pub(super) async fn send_turn(
     {
         let mut queued = prepared.stored;
         queued.extend(carried);
-        return crate::thread::queue::send(this, id, text.to_owned(), queued, origin, cx).await;
+        let done =
+            crate::thread::queue::send(this, id, text.to_owned(), queued, origin, cx).await?;
+        return Ok(PreparedTurn::Queued(done));
     }
+    Ok(PreparedTurn::Ready {
+        thread,
+        attached,
+        prepared,
+    })
+}
+
+pub(super) async fn send_turn(
+    this: &WeakEntity<Workspace>,
+    id: &ThreadId,
+    text: &str,
+    attachments: Vec<kg_domain::Attachment>,
+    opening: Opening<'_>,
+    origin: Option<MessageOrigin>,
+    cx: &mut AsyncApp,
+) -> Result<OpResult> {
+    let (thread, attached, prepared) =
+        match prepare_turn(this, id, text, attachments, &opening, origin.clone(), cx).await? {
+            PreparedTurn::Queued(done) => return Ok(done),
+            PreparedTurn::Ready {
+                thread,
+                attached,
+                prepared,
+            } => (thread, attached, prepared),
+        };
     let folder = crate::thread::thread_folder(this, &thread, cx)?;
     let mut targets = mention::find(&folder, text);
     for id in &attached {

@@ -66,6 +66,29 @@ pub enum Redirects {
     },
 }
 
+impl std::fmt::Debug for Redirects {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::None => f.write_str("None"),
+            Self::Follow { max, .. } => f
+                .debug_struct("Follow")
+                .field("max", max)
+                .finish_non_exhaustive(),
+        }
+    }
+}
+
+impl std::fmt::Debug for Request<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Request")
+            .field("method", &self.method)
+            .field("timeout", &self.timeout)
+            .field("limit", &self.limit)
+            .field("proxy", &self.proxy)
+            .finish_non_exhaustive()
+    }
+}
+
 pub struct Request<'a> {
     pub headers: &'a [(&'a str, &'a str)],
     pub method: &'a str,
@@ -80,6 +103,7 @@ pub struct Request<'a> {
     pub resolve: Option<&'a Resolver<'a>>,
 }
 
+#[derive(Debug)]
 pub struct Response {
     pub status: u16,
     pub headers: Vec<(String, String)>,
@@ -97,7 +121,7 @@ pub enum HttpError {
     #[error("unsupported URL")]
     UnsupportedUrl,
     #[error("{0}")]
-    Redirect(RedirectRefused),
+    Redirect(#[from] RedirectRefused),
     #[error("the request timed out")]
     Timeout,
     #[error("{0}")]

@@ -17,7 +17,7 @@ pub(crate) async fn save(
     icon: Option<PathBuf>,
     cx: &mut AsyncApp,
 ) -> Result<OpResult> {
-    let name = saved_name(&name).map_err(OpError::Invalid)?;
+    let name = saved_name(&name).map_err(|error| OpError::Invalid(error.to_string()))?;
     let trimmed = line.trim().to_owned();
     split_program(&trimmed).map_err(|error| OpError::Invalid(error.to_string()))?;
     let icon = match icon {
@@ -50,7 +50,7 @@ enum Renamed {
 }
 
 pub(crate) async fn rename(database: Database, name: String, to: String) -> Result<OpResult> {
-    let to = saved_name(&to).map_err(OpError::Invalid)?;
+    let to = saved_name(&to).map_err(|error| OpError::Invalid(error.to_string()))?;
     let from = name.trim().to_owned();
     let target = to.clone();
     // The same name in another case is this program, so renaming to it only changes the case.

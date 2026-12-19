@@ -6,7 +6,7 @@ use windows::Win32::System::Com::{
 };
 
 use crate::CaptureError;
-use crate::capture::SnapshotSender;
+use crate::capture::{Captured, SnapshotSender};
 
 use super::webview::RawWebView;
 
@@ -20,7 +20,8 @@ impl RawWebView {
             let handler = CapturePreviewCompletedHandler::create(Box::new(move |code| {
                 let result = code
                     .and_then(|()| stream_bytes(&captured))
-                    .map_err(|error| CaptureError::Failed(error.to_string()));
+                    .map_err(|error| CaptureError::Failed(error.to_string()))
+                    .map(Captured::Png);
                 let _ = sender.try_send(result);
                 Ok(())
             }));

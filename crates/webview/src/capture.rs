@@ -4,7 +4,26 @@ use gpui::{BackgroundExecutor, Bounds, Pixels, Task};
 
 pub type Image = image::RgbaImage;
 
-pub(crate) type SnapshotSender = async_channel::Sender<Result<Vec<u8>, CaptureError>>;
+pub(crate) type SnapshotSender = async_channel::Sender<Result<Captured, CaptureError>>;
+
+#[derive(Debug)]
+pub(crate) enum Captured {
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
+    Png(Vec<u8>),
+    #[cfg(target_os = "linux")]
+    Rgba(Image),
+}
+
+impl Captured {
+    fn into_image(self) -> Result<Image, CaptureError> {
+        match self {
+            #[cfg(any(target_os = "macos", target_os = "windows"))]
+            Self::Png(bytes) => decode_png(&bytes),
+            #[cfg(target_os = "linux")]
+            Self::Rgba(image) => Ok(image),
+        }
+    }
+}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum CaptureError {
@@ -31,7 +50,7 @@ pub(crate) fn decode_png(bytes: &[u8]) -> Result<Image, CaptureError> {
         .map_err(|error| CaptureError::Failed(error.to_string()))
 }
 
-#[cfg(any(test, target_os = "linux"))]
+#[cfg(test)]
 pub(crate) fn encode_png(image: &Image) -> Result<Vec<u8>, CaptureError> {
     let mut bytes = Vec::new();
     image::DynamicImage::ImageRgba8(image.clone())
@@ -45,7 +64,7 @@ pub(crate) fn encode_png(image: &Image) -> Result<Vec<u8>, CaptureError> {
 
 pub(crate) fn capture_task(
     executor: &BackgroundExecutor,
-    start: impl FnOnce(async_channel::Sender<Result<Vec<u8>, CaptureError>>) -> Result<(), CaptureError>,
+    start: impl FnOnce(SnapshotSender) -> Result<(), CaptureError>,
 ) -> Task<Result<Image, CaptureError>> {
     let (sender, receiver) = async_channel::bounded(1);
     if let Err(error) = start(sender.clone()) {
@@ -60,11 +79,11 @@ pub(crate) fn capture_task(
         })
         .detach();
     executor.spawn(async move {
-        let bytes = receiver
+        receiver
             .recv()
             .await
-            .map_err(|_| CaptureError::Unavailable)??;
-        decode_png(&bytes)
+            .map_err(|_| CaptureError::Unavailable)?
+            .and_then(Captured::into_image)
     })
 }
 

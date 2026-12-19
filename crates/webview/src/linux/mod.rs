@@ -93,20 +93,24 @@ impl Platform {
             Ok(surface) => match surface.parent() {
                 Ok(surface_parent) => Some((surface, surface_parent)),
                 Err(error) => {
-                    eprintln!("kg: WebView composition unavailable: {error}");
+                    crate::log::error(format_args!("WebView composition unavailable: {error}"));
+                    surface.discard();
                     None
                 }
             },
             Err(error) => {
-                eprintln!("kg: WebView composition unavailable: {error}");
+                crate::log::error(format_args!("WebView composition unavailable: {error}"));
                 None
             }
         };
         let (raw, composition) = match surface {
-            Some((surface, surface_parent)) => (
-                Rc::new(RawWebView::build(builder, &surface_parent)?),
-                Some(surface),
-            ),
+            Some((surface, surface_parent)) => match RawWebView::build(builder, &surface_parent) {
+                Ok(raw) => (Rc::new(raw), Some(surface)),
+                Err(error) => {
+                    surface.discard();
+                    return Err(error);
+                }
+            },
             None => (Rc::new(RawWebView::build(builder, &parent)?), None),
         };
         let origin = Rc::new(Cell::new(Point::default()));
@@ -139,9 +143,6 @@ impl Platform {
     }
 
     pub(crate) fn set_zoom(&self, zoom: f64) -> Result<(), Error> {
-        if !zoom.is_finite() || zoom <= 0.0 {
-            return Err(Error::io("the page zoom must be positive"));
-        }
         self.zoom.set(zoom);
         self.raw.match_scale_factor(self.scale_factor.get(), zoom);
         Ok(())
