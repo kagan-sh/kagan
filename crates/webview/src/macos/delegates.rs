@@ -28,7 +28,7 @@ use super::webview::{eval_pending_scripts, url_from_webview};
 
 pub(super) struct KaganWebViewIvars {
     drag_drop: Allowed,
-    host_key_handler: Option<Box<dyn Fn(gpui::Keystroke) -> bool>>,
+    pub(super) host_key_handler: Option<Box<dyn Fn(gpui::Keystroke) -> bool>>,
 }
 
 define_class!(
