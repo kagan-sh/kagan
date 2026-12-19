@@ -129,7 +129,7 @@ impl TerminalView {
         self.reads
     }
 
-    #[cfg(test)]
+    #[cfg(all(test, unix))]
     pub(crate) fn holds_paste(&self) -> bool {
         self.held.is_some()
     }

@@ -2,13 +2,13 @@ use gpui::{App, SystemNotification};
 use kg_core::{Workspace, WorkspaceEvent};
 use kg_domain::{NotifyLevel, NotifyReason, Op, OpResult, PreferenceOp, ThreadId, ThreadNotify};
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 thread_local! {
     static NOTICE_DECISIONS: std::cell::RefCell<std::collections::BTreeMap<ThreadId, usize>> =
         const { std::cell::RefCell::new(std::collections::BTreeMap::new()) };
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 pub(crate) fn notice_decisions(id: &ThreadId) -> usize {
     NOTICE_DECISIONS.with(|decisions| decisions.borrow().get(id).copied().unwrap_or(0))
 }
@@ -104,7 +104,7 @@ async fn post(
             });
         });
     }
-    #[cfg(test)]
+    #[cfg(all(test, unix))]
     NOTICE_DECISIONS.with(|decisions| {
         *decisions.borrow_mut().entry(id).or_insert(0) += 1;
     });

@@ -27,7 +27,7 @@ pub(crate) mod menus;
 mod navigation;
 mod needs;
 mod notify;
-#[cfg(test)]
+#[cfg(all(test, unix))]
 pub(crate) use notify::notice_decisions;
 pub(crate) mod parent;
 pub(crate) mod picker;
