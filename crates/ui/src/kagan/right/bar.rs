@@ -209,19 +209,23 @@ fn tab_room(pane: f32, buttons: &[f32], gap: f32, sides: f32) -> f32 {
 // The room the tabs have, taken from the width the panel is drawn at, for the buttons beside them.
 fn room(kagan: &Kagan, cx: &App, door: bool, overflow: bool, full: bool) -> f32 {
     let pane = kagan.right_pane_width(cx);
-    let mut buttons = Vec::new();
+    let mut buttons = [0.; 3];
+    let mut count = 0;
     if overflow {
-        buttons.push(fixed::BAR_GATE);
+        buttons[count] = fixed::BAR_GATE;
+        count += 1;
     }
     if door {
-        buttons.push(fixed::BAR_DOOR);
+        buttons[count] = fixed::BAR_DOOR;
+        count += 1;
     }
     if full {
-        buttons.push(fixed::BAR_DOOR);
+        buttons[count] = fixed::BAR_DOOR;
+        count += 1;
     }
     tab_room(
         pane,
-        &buttons,
+        &buttons[..count],
         fixed::GAP_TIGHT,
         space(SpaceStep::Sm, cx) + right_pad(kagan, cx) + leading_inset(kagan),
     )

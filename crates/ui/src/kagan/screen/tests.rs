@@ -100,6 +100,11 @@ pub(crate) fn browser_address(kagan: &Kagan, cx: &App) -> String {
 }
 
 #[cfg(unix)]
+pub(crate) fn right_holds_focus(kagan: &Kagan, window: &Window, cx: &App) -> bool {
+    kagan.right_holds_focus(window, cx)
+}
+
+#[cfg(unix)]
 pub(crate) fn tab_focused(kagan: &Kagan, number: u32, window: &Window, cx: &App) -> bool {
     kagan
         .tabs

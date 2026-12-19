@@ -3,7 +3,9 @@ use kg_core::Workspace;
 use kg_domain::{Op, TerminalOp, ThreadId, ThreadOp};
 use serde_json::json;
 
-use crate::kagan::screen_read::{right_tab, shown_tab, tab_focused, tab_grid, tab_numbers};
+use crate::kagan::screen_read::{
+    right_holds_focus, right_tab, shown_tab, tab_focused, tab_grid, tab_numbers,
+};
 use crate::kagan::{CloseTerminal, Kagan, NewTerminal, NextTerminal, PreviousTerminal};
 use crate::tests::kagan::{
     bounds_of, click, focused_of, open, open_panel_menu, open_settings, present, run_shell,
@@ -293,6 +295,22 @@ fn the_browser_actions_stay_inline_when_the_drawer_is_wide(cx: &mut TestAppConte
     assert!(!present(cx, window, "browser-actions"));
     assert!(present(cx, window, "browser-clear"));
     assert!(present(cx, window, "browser-external"));
+}
+
+#[gpui::test]
+fn the_browser_actions_menu_keeps_the_right_panel_focus(cx: &mut TestAppContext) {
+    let (_, window, _data) = open(cx);
+    let (kagan, _) = shown(cx, window);
+    add(cx, window, "right-add-browser");
+    click(cx, window, "browser-actions");
+    assert!(present(cx, window, "browser-actions-menu"));
+    assert_eq!(selected_of(cx, window, "browser-actions"), Some(true));
+    let held = cx
+        .update_window(window, |_, window, cx| {
+            right_holds_focus(kagan.read(cx), window, cx)
+        })
+        .unwrap();
+    assert!(held, "the browser actions menu holds the right panel focus");
 }
 
 #[gpui::test]

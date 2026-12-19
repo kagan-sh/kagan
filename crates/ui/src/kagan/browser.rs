@@ -221,10 +221,11 @@ impl Browser {
     }
 
     pub(super) fn holds_focus(&self, window: &Window, cx: &App) -> bool {
-        if self.address.focus_handle(cx).contains_focused(window, cx) {
-            return true;
-        }
-        self.driven() && self.driven_focus.contains_focused(window, cx)
+        self.address.focus_handle(cx).contains_focused(window, cx)
+            || self.menu.as_ref().is_some_and(|(menu, _)| {
+                menu.read(cx).focus_handle(cx).contains_focused(window, cx)
+            })
+            || self.driven() && self.driven_focus.contains_focused(window, cx)
     }
 
     pub(super) fn focus(&self, window: &mut Window, cx: &mut App) {

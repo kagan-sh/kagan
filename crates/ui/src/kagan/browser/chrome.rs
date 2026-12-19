@@ -61,6 +61,7 @@ impl Kagan {
                 "browser-actions",
                 Facts {
                     hint: Some("More browser actions".into()),
+                    selected: Some(menu.is_some()),
                     ..Facts::button("More browser actions")
                 },
                 crate::design::IconButton::new(
