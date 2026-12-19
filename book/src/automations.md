@@ -1,43 +1,37 @@
 # Automations
 
-An automation runs a saved prompt on a schedule using a chosen program and folder. Automations run while kagan is open, never overlap (if a previous run is still active, the next trigger is skipped), and catch up once on launch if a scheduled run was missed while kagan was quit.
+An automation runs a saved prompt on a schedule in a chosen program and folder. Automations run while kagan is open, never overlap (a trigger is skipped while the previous run is active), and catch up once on launch after a missed run.
 
 ## Open Automations
 
-Open **Automations** from **kagan → Automations**, press `Cmd+Alt+A` (`Ctrl+Shift+K, A` on Windows and Linux), choose **New automation…** from a thread's menu, or run:
-
-```bash
-kg automation open
-```
+Open **Automations** from **kagan → Automations**, press `Cmd+Alt+A` (`Ctrl+Shift+K, A` on Windows and Linux), choose **New automation…** from a thread's menu, or run `kg automation open`.
 
 ## Create an automation
 
-Click **New automation** to open the single-column form:
+**New automation** opens a single-column form:
 
-- **Name & Prompt**: give the automation a short name and the prompt body to send once the program starts.
-- **Project, Folder & Program**: pick the project, whether to use a **New worktree** or the **Project folder**, and the program (Terminal or Chat). For Chat (ACP) automations in the CLI, pass `--link acp` (with optional `--option id=value`).
+- **Name & Prompt**: short name and prompt text sent once the program starts.
+- **Project, Folder & Program**: project, **New worktree** or **Project folder**, and program (Terminal or Chat). Chat (ACP) automations in the CLI take `--link acp` and optional `--option id=value`.
 - **Schedule**:
-  - **Daily** / **Weekdays**: enter the hour and minute in the typed time picker.
-  - **Interval** / **One-time**: pick a preset span (or `--every` / `--in` in the CLI).
-  - **Cron**: enter a 5-field local-time cron expression (e.g. `0 9 * * 1-5`).
+  - **Daily** / **Weekdays**: hour and minute in the typed time picker.
+  - **Interval** / **One-time**: preset span (or CLI `--every` / `--in`).
+  - **Cron**: 5-field local-time expression (e.g. `0 9 * * 1-5`).
 
-kagan summarizes each automation in plain English, such as `Every weekday at 09:00 · Claude Code in webapp`. Standard cron expressions display as `Every day at HH:MM`, `Every weekday at HH:MM`, or `Cron <expr>`.
+kagan summarizes each automation in plain English, such as `Every weekday at 09:00 · Claude Code in webapp`. Standard cron expressions show as `Every day at HH:MM`, `Every weekday at HH:MM`, or `Cron <expr>`.
 
 ## Read runs, pause, and safety
 
-Each automation row shows its schedule summary, a per-row **Enable / Pause** switch, a `…` menu, and diamond run indicators:
+Each row shows its schedule summary, **Enable / Pause** switch, `…` menu, and run diamonds:
 
-- **Filled diamond**: run succeeded.
-- **Hatched diamond**: run failed.
-- **Hollow diamond**: next scheduled run.
+- **Filled**: succeeded. **Hatched**: failed. **Hollow**: next scheduled run.
 
-Open an automation to inspect its last-run status, timeline, and **All runs** (up to the last 10 runs). From the detail view or `…` menu you can:
+Open an automation to inspect last-run status, timeline, and **All runs** (last 10 runs). From the detail view or `…` menu:
 
-- **Run now**: trigger an immediate run outside the schedule.
-- **Pause / Resume**: stop or restart scheduled triggers without deleting the automation.
-- **Delete**: requires your explicit approval (an agent cannot delete an automation).
+- **Run now**: trigger outside the schedule.
+- **Pause / Resume**: stop or restart triggers without deleting the automation.
+- **Delete**: requires your approval; an agent cannot delete an automation.
 
-If an automation fails **3 consecutive runs**, kagan automatically pauses it and posts a notice in the activity log so a broken prompt or missing program does not keep failing in the background.
+After **3 consecutive failed runs**, kagan pauses the automation and posts an activity log notice.
 
 ## Manage from the terminal
 

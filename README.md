@@ -21,18 +21,13 @@ An agentic IDE for Claude Code, Codex, or any agent. Your agent writes the plugi
   <img src="assets/readme/window.svg" alt="The kagan window: a thread list on the night sky with Archived, Automations, Skills, Plugins, Usage, and Settings in the sidebar footer, twin rounded cards for the active thread and its Changes and Details pane, and sidebar toggles at the top corners of the center header. A chat thread fixes a flaky test in its own worktree with the diff beside it. Then New plugin asks an agent for a kanban board, kagan shows what the plugin can do, and after Install the Plugins shelf lists Kanban as a page and the board opens." width="1000" />
 </p>
 
-A thread runs one program, in a terminal or as a chat. For a git repository, the thread works in its own worktree, so your project folder does not change. The program runs with your permissions. The panels at the right hold the diff, the details and the questions. Drag the divider to make them wider, or choose Full screen to give them the whole window.
+- **Threads**: isolated git worktrees; Chat (ACP) for `claude`, `codex`, `agy`, `opencode`, `kimi`, or Terminal for any program.
+- **Review & Preview**: inline diff comments back to the agent; opt-in `Run scripts`.
+- **Automations**: plain-English schedules, run history, 3-failure auto-pause.
+- **Usage**: live limits for Claude, Codex, Antigravity (`agy`).
+- **Plugins**: JavaScript with per-power approval; nothing runs until you press Install.
 
-Works with 14 agent programs, including Antigravity CLI, OpenCode, Grok and GitHub Copilot CLI.
-
-- **Threads in worktrees**: isolated git worktrees per thread so your main checkout stays clean.
-- **Chat (ACP) & Terminal**: structured chat with queueing/steering (`claude`, `codex`, `agy`, `opencode`, `kimi`) or full terminal for any program.
-- **Diff review & Preview**: inline diff comments sent back to the agent, plus Preview with opt-in `Run scripts` for prototypes.
-- **Automations**: scheduled prompts with plain-English schedules, run history, and 3-failure auto-pause.
-- **Live provider usage**: real-time limits for Claude, Codex, and Antigravity (`agy`).
-- **Plugins**: JavaScript plugins with explicit permission approval.
-
-A plugin does nothing until you see what it can do and press Install. An agent cannot press Install, and it cannot delete a thread. Free and open source. No account. No telemetry.
+Works with 14 agent programs, including Antigravity CLI, OpenCode, Grok, and GitHub Copilot CLI. Free and open source. No account. No telemetry.
 
 ## Install
 
@@ -44,7 +39,7 @@ For macOS 11 or later:
 2. Move `kagan.app` to `/Applications`.
 3. Add `kg` to your `PATH`. The `.dmg` does not add `kg`. [Instructions](book/src/start.md#download).
 
-The releases page also has a Windows installer, and a `.deb` and an AppImage for x86_64 and aarch64. [Windows and Linux](book/src/start.md).
+The releases page also has a Windows installer, plus a `.deb` and an AppImage for x86_64 and aarch64. [Windows and Linux](book/src/start.md).
 
 From Homebrew:
 
@@ -54,7 +49,7 @@ brew trust --tap kagan-sh/tap
 brew install --cask kagan-sh/tap/kagan
 ```
 
-Homebrew 7 loads a cask from a tap outside `homebrew/cask` only after you trust that tap, so the first two commands allow this one. The third installs `kagan.app` in `/Applications` and adds `kg` to your `PATH`.
+Homebrew 7 requires trusting a tap outside `homebrew/cask`; the third command installs `kagan.app` in `/Applications` and adds `kg` to your `PATH`.
 
 Build from source:
 
@@ -64,9 +59,9 @@ cd kagan
 cargo run -p kg --release
 ```
 
-Read the [prerequisites](book/src/start.md#build-from-source). Wait several minutes for the first build. Then kagan shows the window.
+Read the [prerequisites](book/src/start.md#build-from-source). The first build takes several minutes.
 
-kagan is new. A breaking change can occur. kagan has no account and sends no telemetry. Update checks are off until you set the checks to on. kagan keeps your data in `~/.kagan` on macOS and Linux. On Windows, kagan keeps your data in `%USERPROFILE%\.kagan`. [Privacy](book/src/data.md).
+kagan is new and may make breaking changes. No account or telemetry. Update checks are off until you enable them. Data lives in `~/.kagan` on macOS and Linux and `%USERPROFILE%\.kagan` on Windows. [Privacy](book/src/data.md).
 
 ## Docs
 
