@@ -16,6 +16,7 @@ use crate::{Discovered, Result, discover};
 const STAGING: &str = ".staging-";
 
 /// Where plugin code comes from: `git:<url>@<ref>`, else a local folder.
+#[derive(Clone)]
 pub(crate) enum Source {
     Git { url: String, reference: String },
     Local(PathBuf),

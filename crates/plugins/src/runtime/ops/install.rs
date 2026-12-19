@@ -12,7 +12,7 @@ use kg_domain::{
 
 use crate::manifest::{Grant, OLD_UI_SENTENCE, WEB_UI_SINCE};
 use crate::source::{Fetched, Named, Source, checkout, fetch, redact, remote_commit, remote_tags};
-use crate::{PluginHost, Result};
+use crate::{PluginHost, Result, migrate};
 
 use super::approve::approve;
 use super::{approved, record, start};
@@ -167,28 +167,43 @@ fn plugin_names(host: &Entity<PluginHost>, cx: &mut AsyncApp) -> BTreeMap<Plugin
     })
 }
 
+struct Target {
+    source: Source,
+    subfolder: Option<PathBuf>,
+}
+
+impl Target {
+    fn of(record: &Plugin, plugins: &Path) -> Result<Self> {
+        let source = Source::parse(&record.source)?;
+        if let Some((source, subfolder)) = migrate::migrate(&source) {
+            return Ok(Self {
+                source,
+                subfolder: Some(subfolder),
+            });
+        }
+        Ok(Self {
+            subfolder: installed_subfolder(record, plugins),
+            source,
+        })
+    }
+
+    fn text(&self) -> String {
+        match &self.source {
+            Source::Git { url, reference } => format!("{GIT_SOURCE}{url}@{reference}"),
+            Source::Local(path) => path.display().to_string(),
+        }
+    }
+}
+
 // Reads what a plugin's ref names now. Nothing is kept until the caller keeps it.
-async fn latest(host: &Entity<PluginHost>, record: &Plugin, cx: &mut AsyncApp) -> Result<Fetched> {
+async fn latest(host: &Entity<PluginHost>, target: &Target, cx: &mut AsyncApp) -> Result<Fetched> {
     let data_dir = host.read_with(cx, |host, _| host.data_dir.clone());
     let plugins = kg_core::plugins_dir(&data_dir);
-    let record = record.clone();
+    let source = target.source.clone();
+    let subfolder = target.subfolder.clone();
     cx.background_spawn(async move {
-        let subfolder = match &record.commit {
-            Some(commit) => record
-                .root
-                .strip_prefix(checkout(&plugins, &record.id, commit))
-                .map(Path::to_path_buf)
-                .ok(),
-            None => None,
-        };
         let (_keep, never) = async_channel::bounded::<()>(1);
-        fetch(
-            &Source::parse(&record.source)?,
-            subfolder.as_deref(),
-            &plugins,
-            &data_dir,
-            &never,
-        )
+        fetch(&source, subfolder.as_deref(), &plugins, &data_dir, &never)
     })
     .await
 }
@@ -286,7 +301,11 @@ pub(in crate::runtime::ops) async fn outdated(
     let mut plugins = Vec::new();
     let mut failed = Vec::new();
     for record in git_records(host, cx) {
-        let Ok(Source::Git { url, reference }) = Source::parse(&record.source) else {
+        let Ok(source) = Source::parse(&record.source) else {
+            continue;
+        };
+        let source = migrate::migrate(&source).map_or(source, |(source, _)| source);
+        let Source::Git { url, reference } = source else {
             continue;
         };
         let installed = record.commit.clone();
@@ -327,7 +346,14 @@ pub(in crate::runtime::ops) async fn update_all(
     let mut failed = Vec::new();
     let mut needs_approval = Vec::new();
     for record in git_records(host, cx) {
-        let fetched = match latest(host, &record, cx).await {
+        let target = match Target::of(&record, &plugins) {
+            Ok(target) => target,
+            Err(error) => {
+                failed.push(redact(&format!("{}: {error}", record.id)));
+                continue;
+            }
+        };
+        let fetched = match latest(host, &target, cx).await {
             Ok(fetched) => fetched,
             Err(error) => {
                 failed.push(redact(&format!("{}: {error}", record.id)));
@@ -357,17 +383,7 @@ pub(in crate::runtime::ops) async fn update_all(
                 continue;
             }
         }
-        match keep(
-            host,
-            fetched,
-            record.source.clone(),
-            grant,
-            &plugins,
-            false,
-            cx,
-        )
-        .await
-        {
+        match keep(host, fetched, target.text(), grant, &plugins, false, cx).await {
             Ok(_) => updated.push(record.id.clone()),
             Err(error) => failed.push(redact(&format!("{}: {error}", record.id))),
         }
@@ -390,13 +406,14 @@ pub(in crate::runtime::ops) async fn update(
     let data_dir = host.read_with(cx, |host, _| host.data_dir.clone());
     let plugins = kg_core::plugins_dir(&data_dir);
     let was_outdated = host.read_with(cx, |host, _| host.outdated.contains_key(id));
-    let mut source = record.source.clone();
-    let mut fetched = latest(host, &record, cx).await?;
+    let target = Target::of(&record, &plugins)?;
+    let mut source = target.text();
+    let mut fetched = latest(host, &target, cx).await?;
     let mut resolved_by_tag = false;
-    if let Ok(Source::Git { url, reference }) = Source::parse(&record.source)
+    if let Source::Git { url, reference } = target.source.clone()
         && (was_outdated || fetched.discovered.manifest.outdated().is_some())
     {
-        let subfolder = installed_subfolder(&record, &plugins);
+        let subfolder = target.subfolder.clone();
         let mut search_tags = fetched.discovered.manifest.outdated().is_some();
         if !search_tags {
             search_tags = commit_ref(&reference);
@@ -423,7 +440,7 @@ pub(in crate::runtime::ops) async fn update(
     if manifest.id != *id {
         return Err(OpError::Invalid(format!(
             "{} now holds plugin {}, not {id}",
-            record.source, manifest.id
+            source, manifest.id
         )));
     }
     if manifest.outdated().is_some() {
