@@ -9,8 +9,8 @@ use std::time::{Duration, Instant};
 
 use crate::folder::{FolderNotify, FolderWatches};
 use crate::{
-    Change, Command, Filter, Folder, FolderEvent, Notify, Registration, SETTLE, SourceEvent,
-    Target, WatchId, host_fs, platform,
+    Change, Command, Filter, Folder, FolderEvent, MAX_SETTLE, Notify, Registration, SETTLE,
+    SourceEvent, Target, WatchId, host_fs, platform,
 };
 
 struct FolderState {
@@ -18,6 +18,7 @@ struct FolderState {
     folder: Folder,
     names: BTreeMap<OsString, Vec<Registration>>,
     folder_watches: FolderWatches,
+    first_activity: Option<Instant>,
     deadline: Option<Instant>,
     gone: bool,
 }
@@ -30,6 +31,15 @@ impl FolderState {
             Filter::All
         }
     }
+
+    fn schedule(&mut self, now: Instant) {
+        let first = *self.first_activity.get_or_insert(now);
+        self.deadline = Some(next_deadline(first, now));
+    }
+}
+
+fn next_deadline(first: Instant, now: Instant) -> Instant {
+    (now + SETTLE).min(first + MAX_SETTLE)
 }
 
 struct ThreadState {
@@ -161,6 +171,7 @@ impl ThreadState {
                 folder,
                 names: names_map,
                 folder_watches,
+                first_activity: None,
                 deadline: None,
                 gone: false,
             },
@@ -250,6 +261,7 @@ impl ThreadState {
         let mut remove = false;
         if let Some(folder) = self.folders.get_mut(path) {
             folder.deadline = None;
+            folder.first_activity = None;
             if folder.gone {
                 for (name, regs) in std::mem::take(&mut folder.names) {
                     let full = folder.folder.path.join(&name);
@@ -312,22 +324,45 @@ impl ThreadState {
     }
 
     fn apply_events(&mut self, events: Vec<SourceEvent>) {
+        let now = Instant::now();
         for event in events {
             match event {
                 SourceEvent::Activity(id) => {
                     if let Some(folder) = self.folders.values_mut().find(|folder| folder.id == id)
                         && !folder.gone
                     {
-                        folder.deadline = Some(Instant::now() + SETTLE);
+                        folder.schedule(now);
                     }
                 }
                 SourceEvent::Gone(id) => {
                     if let Some(folder) = self.folders.values_mut().find(|folder| folder.id == id) {
                         folder.gone = true;
-                        folder.deadline = Some(Instant::now() + SETTLE);
+                        folder.schedule(now);
                     }
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::{Duration, Instant};
+
+    use super::next_deadline;
+    use crate::{MAX_SETTLE, SETTLE};
+
+    #[test]
+    fn a_steady_stream_of_events_settles_within_max_settle() {
+        let first = Instant::now();
+        assert_eq!(next_deadline(first, first), first + SETTLE);
+        assert_eq!(
+            next_deadline(first, first + Duration::from_millis(950)),
+            first + MAX_SETTLE
+        );
+        assert_eq!(
+            next_deadline(first, first + Duration::from_secs(2)),
+            first + MAX_SETTLE
+        );
     }
 }

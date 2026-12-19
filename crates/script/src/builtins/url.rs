@@ -95,13 +95,26 @@ fn url_set_part(
             .set_password(if value.is_empty() { None } else { Some(&value) })
             .map_err(|()| invalid("cannot set the password".into()))?,
         "host" => {
-            let host = if value.is_empty() {
-                None
+            if value.is_empty() {
+                url.set_host(None)
+                    .map_err(|_| invalid(format!("invalid host `{value}`")))?;
             } else {
-                Some(value.as_str())
-            };
-            url.set_host(host)
-                .map_err(|_| invalid(format!("invalid host `{value}`")))?;
+                let (host, port) = split_host_port(&value);
+                url.set_host(Some(host))
+                    .map_err(|_| invalid(format!("invalid host `{value}`")))?;
+                if let Some(port) = port {
+                    if port.is_empty() {
+                        url.set_port(None)
+                            .map_err(|()| invalid(format!("invalid port in host `{value}`")))?;
+                    } else {
+                        let parsed = port
+                            .parse::<u16>()
+                            .map_err(|_| invalid(format!("invalid port in host `{value}`")))?;
+                        url.set_port(Some(parsed))
+                            .map_err(|()| invalid(format!("invalid port in host `{value}`")))?;
+                    }
+                }
+            }
         }
         "hostname" => url
             .set_host(if value.is_empty() { None } else { Some(&value) })
@@ -133,6 +146,22 @@ fn url_set_part(
         _ => return Err(invalid(format!("cannot set URL property `{property}`"))),
     }
     fields(&ctx, &url)
+}
+
+fn split_host_port(value: &str) -> (&str, Option<&str>) {
+    if value.starts_with('[') {
+        return match value.find(']') {
+            Some(end) => match value[end + 1..].strip_prefix(':') {
+                Some(port) => (&value[..=end], Some(port)),
+                None => (value, None),
+            },
+            None => (value, None),
+        };
+    }
+    match value.rsplit_once(':') {
+        Some((host, port)) if !host.contains(':') => (host, Some(port)),
+        _ => (value, None),
+    }
 }
 
 fn url_set_query(ctx: Ctx<'_>, href: String, query: String) -> JsResult<Object<'_>> {

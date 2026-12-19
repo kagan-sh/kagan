@@ -15,13 +15,19 @@ pub(super) fn keystroke_from_event(event: &NSEvent) -> Option<gpui::Keystroke> {
         return None;
     }
     let characters = event.charactersIgnoringModifiers()?.to_string();
+    keystroke_from_characters(&characters, modifiers(event.modifierFlags()))
+}
+
+pub(crate) fn keystroke_from_characters(
+    characters: &str,
+    mut modifiers: gpui::Modifiers,
+) -> Option<gpui::Keystroke> {
     let first = characters.chars().next()?;
-    let code = u32::from(first as u16);
-    let mut modifiers = modifiers(event.modifierFlags());
+    let code = u32::from(first);
     if (NSUpArrowFunctionKey..=NSModeSwitchFunctionKey).contains(&code) {
         modifiers.function = false;
     }
-    Some(key_from_parts(&characters, modifiers, code))
+    Some(key_from_parts(characters, modifiers, code))
 }
 
 pub(crate) fn key_from_parts(

@@ -29,16 +29,21 @@ use super::X11Parent;
 use super::protocol::{attach_ipc, ipc_shim, ipc_token, register_protocol};
 
 struct X11Data {
+    display: gdkx11::X11Display,
     x11_display: *mut xlib::Display,
     x11_window: c_ulong,
-    gtk_window: gtk::Window,
+    gtk_window: Option<gtk::Window>,
 }
 
 impl Drop for X11Data {
     fn drop(&mut self) {
+        if let Some(gtk_window) = &self.gtk_window {
+            gtk_window.close();
+        }
+        self.display.error_trap_push();
         // SAFETY: the X11 window belongs to this connection and is not destroyed elsewhere.
         unsafe { xlib::XDestroyWindow(self.x11_display, self.x11_window) };
-        self.gtk_window.close();
+        self.display.error_trap_pop_ignored();
     }
 }
 
@@ -80,12 +85,14 @@ impl RawWebView {
         } = builder;
         let (display, xdisplay) = display_and_xdisplay()?;
         let x11_window = create_container(xdisplay, parent.window());
-        let (gtk_window, vbox) = create_gtk_window(display.to_glib_none().0, x11_window)?;
-        let x11 = X11Data {
+        let mut x11 = X11Data {
+            display,
             x11_display: xdisplay,
             x11_window,
-            gtk_window: gtk_window.clone(),
+            gtk_window: None,
         };
+        let (gtk_window, vbox) = create_gtk_window(x11.display.to_glib_none().0, x11_window)?;
+        x11.gtk_window = Some(gtk_window.clone());
 
         let context = create_context(incognito, data_directory.as_deref(), custom_protocol)?;
         context.connect_download_started(|_, download| download.cancel());
@@ -212,10 +219,14 @@ impl RawWebView {
         }
         if visible {
             self.webview.show_all();
-            self.x11.gtk_window.show_all();
+            if let Some(window) = &self.x11.gtk_window {
+                window.show_all();
+            }
         } else {
             self.webview.hide();
-            self.x11.gtk_window.hide();
+            if let Some(window) = &self.x11.gtk_window {
+                window.hide();
+            }
         }
     }
 
@@ -238,7 +249,9 @@ impl RawWebView {
             to_logical(device.size.width),
             to_logical(device.size.height),
         );
-        let window = &self.x11.gtk_window;
+        let Some(window) = &self.x11.gtk_window else {
+            return;
+        };
         window.move_(x, y);
         if let Some(gdk_window) = window.window() {
             gdk_window.resize(width, height);

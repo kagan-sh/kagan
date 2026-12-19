@@ -254,9 +254,20 @@ mod tests {
                 .is_ok()
         );
         for program in ["agent.bat", "AGENT.CMD"] {
-            for arg in ["a\"b", "%PATH%"] {
+            for arg in [
+                "a\"b",
+                "%PATH%",
+                "a&calc.exe",
+                "a|b",
+                "a<b",
+                "a>b",
+                "a^b",
+                "a!b",
+                "a\rb",
+                "a\nb",
+            ] {
                 let error = check_batch_arguments(&wide(program), &[wide(arg)])
-                    .expect_err("batch arguments re-parse quotes and percent");
+                    .expect_err("batch arguments re-parse cmd.exe metacharacters");
                 assert_eq!(error.kind(), io::ErrorKind::InvalidInput);
             }
         }
@@ -264,5 +275,19 @@ mod tests {
             check_batch_arguments(&wide("C:\\bin\\agent.exe"), &[wide("%PATH%"), wide("a\"b")])
                 .is_ok()
         );
+    }
+
+    #[test]
+    fn batch_scripts_refuse_cmd_metacharacters_in_the_path() {
+        let cmd = wide(r"C:\Windows\System32\cmd.exe");
+        for script in [
+            r"C:\bin\%PATH%.cmd".to_owned(),
+            "C:\\bin\\a\rb.cmd".to_owned(),
+            "C:\\bin\\a\nb.cmd".to_owned(),
+        ] {
+            let error = launch_line(&wide(&script), &cmd, &[])
+                .expect_err("batch script path re-parses percent and newlines");
+            assert_eq!(error.kind(), io::ErrorKind::InvalidInput);
+        }
     }
 }

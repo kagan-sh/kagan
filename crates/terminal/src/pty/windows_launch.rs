@@ -58,11 +58,20 @@ pub(super) fn command_line(program: &[u16], args: &[Vec<u16>]) -> io::Result<Vec
     Ok(line)
 }
 
+const ARGUMENT_FORBIDDEN: &[u8] = b"\"%&|<>^!\r\n";
+const SCRIPT_FORBIDDEN: &[u8] = b"\"%\r\n";
+
+fn contains_forbidden(units: &[u16], forbidden: &[u8]) -> bool {
+    units
+        .iter()
+        .any(|&unit| forbidden.iter().any(|&byte| unit == u16::from(byte)))
+}
+
 fn batch_command_line(cmd_exe: &[u16], script: &[u16], args: &[Vec<u16>]) -> io::Result<Vec<u16>> {
-    if script.contains(&u16::from(b'"')) || script.last() == Some(&u16::from(b'\\')) {
+    if contains_forbidden(script, SCRIPT_FORBIDDEN) || script.last() == Some(&u16::from(b'\\')) {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
-            "batch script path cannot contain a quote or end with a backslash",
+            "batch script path cannot contain a quote, percent or newline, or end with a backslash",
         ));
     }
     let mut line = Vec::new();
@@ -195,10 +204,10 @@ pub(super) fn check_batch_arguments(program: &[u16], args: &[Vec<u16>]) -> io::R
         return Ok(());
     }
     for arg in args {
-        if arg.contains(&u16::from(b'"')) || arg.contains(&u16::from(b'%')) {
+        if contains_forbidden(arg, ARGUMENT_FORBIDDEN) {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
-                "batch-file arguments cannot contain '\"' or '%'",
+                "batch-file arguments cannot contain cmd.exe metacharacters",
             ));
         }
     }

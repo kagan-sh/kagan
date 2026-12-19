@@ -33,7 +33,6 @@ impl Platform {
                             if let Some(raw) = current_cursor.get() {
                                 set_cursor(Some(raw));
                             }
-                            window.refresh();
                         });
                     })
                     .detach();

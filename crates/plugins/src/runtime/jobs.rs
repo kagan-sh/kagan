@@ -3,7 +3,7 @@ use std::collections::BTreeMap;
 use std::future::Future;
 use std::pin::pin;
 use std::rc::Rc;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 
 use crate::module::{HostError, HostModule, HostValue};
@@ -62,17 +62,13 @@ impl PageBounds {
 struct PageTicket {
     job: Fields,
     alive: Weak<()>,
-    // True until the ticket gives its page cap and bytes back.
-    pending: Arc<AtomicBool>,
     bytes: usize,
     bounds: Arc<PageBounds>,
 }
 
-impl PageTicket {
-    fn release_bounds(&self) {
-        if self.pending.swap(false, Ordering::Relaxed) {
-            self.bounds.release(self.bytes);
-        }
+impl Drop for PageTicket {
+    fn drop(&mut self) {
+        self.bounds.release(self.bytes);
     }
 }
 
@@ -140,7 +136,6 @@ impl Jobs {
         let id = self.next_id();
         let mut job = job.fields();
         job.insert("id".into(), id.clone().into());
-        let pending = Arc::new(AtomicBool::new(true));
         let (reply, replied) = async_channel::bounded(1);
         self.open.borrow_mut().insert(id.clone(), reply);
         lock(&self.page_waiting).insert(
@@ -148,7 +143,6 @@ impl Jobs {
             PageTicket {
                 job,
                 alive,
-                pending,
                 bytes,
                 bounds: self.bounds.clone(),
             },
@@ -173,7 +167,7 @@ impl Jobs {
     ) -> Result<Reply, Ended> {
         match futures::future::select(pin!(replied.recv()), pin!(timer)).await {
             futures::future::Either::Left((reply, _)) => {
-                lock(&self.page_waiting).remove(id);
+                let _ = lock(&self.page_waiting).remove(id);
                 self.forget(id);
                 reply.map_err(|_| Ended::Unloaded)
             }
@@ -189,14 +183,11 @@ impl Jobs {
     pub(crate) fn close(&self) {
         self.queue.0.close();
         self.open.borrow_mut().clear();
-        let waiting = std::mem::take(&mut *lock(&self.page_waiting));
-        for (_, ticket) in waiting {
-            ticket.release_bounds();
-        }
+        lock(&self.page_waiting).clear();
     }
 
     fn settle(&self, id: &str, reply: Reply) -> Result<HostValue, HostError> {
-        lock(&self.page_waiting).remove(id);
+        let _ = lock(&self.page_waiting).remove(id);
         let sender = self
             .open
             .borrow_mut()
@@ -212,9 +203,7 @@ impl Jobs {
     }
 
     fn free_page(&self, id: &str) {
-        if let Some(ticket) = lock(&self.page_waiting).remove(id) {
-            ticket.release_bounds();
-        }
+        let _ = lock(&self.page_waiting).remove(id);
     }
 
     pub(crate) fn module(self: &Rc<Self>) -> HostModule {
@@ -240,16 +229,14 @@ impl Jobs {
                         match queued {
                             Queued::Job(job) => return Ok(to_host(Value::Object(job))),
                             Queued::Page(id) => {
-                                let Some(ticket) = lock(&waiting).remove(&id) else {
+                                let Some(mut ticket) = lock(&waiting).remove(&id) else {
                                     continue;
                                 };
-                                let live = ticket.alive.upgrade().is_some();
-                                let waiting_cap = ticket.pending.load(Ordering::Relaxed);
-                                if live && waiting_cap {
-                                    ticket.release_bounds();
-                                    return Ok(to_host(Value::Object(ticket.job)));
+                                if ticket.alive.upgrade().is_some() {
+                                    let job = std::mem::take(&mut ticket.job);
+                                    drop(ticket);
+                                    return Ok(to_host(Value::Object(job)));
                                 }
-                                ticket.release_bounds();
                             }
                         }
                     }
@@ -264,5 +251,39 @@ impl Jobs {
             .function("fail", move |arguments| {
                 failures.settle(arguments.string(0)?, Err(arguments.string(1)?.to_owned()))
             })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use serde_json::Value;
+
+    use super::{Jobs, PAGE_PENDING_CAP};
+    use crate::ask::Job;
+
+    #[test]
+    fn settling_a_page_before_next_releases_its_bounds() {
+        let jobs = Jobs::new();
+        let life = Arc::new(());
+        for index in 0..=PAGE_PENDING_CAP {
+            let message = Value::from(index);
+            let job = Job::Page {
+                panel_id: "board",
+                message: &message,
+            };
+            let (id, _reply) = jobs
+                .send_page(&job, Arc::downgrade(&life), 64)
+                .expect("page job");
+            assert_eq!(jobs.pending_page_bytes(), 64);
+            let outcome = if index % 2 == 0 {
+                jobs.settle(&id, Ok(Value::Null))
+            } else {
+                jobs.settle(&id, Err("no".into()))
+            };
+            outcome.expect("settle");
+            assert_eq!(jobs.pending_page_bytes(), 0);
+        }
     }
 }

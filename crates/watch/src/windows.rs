@@ -380,10 +380,16 @@ pub(crate) fn entry_names(folder: &Folder) -> io::Result<Vec<OsString>> {
         .collect()
 }
 
-pub(crate) fn open_folder(_root: &File, relative: &Path, absolute: &Path) -> io::Result<Folder> {
+pub(crate) fn open_folder(root: &File, relative: &Path, absolute: &Path) -> io::Result<Folder> {
+    let root_path = final_path(root)?;
+    let mut current = root_path.clone();
     for component in relative.components() {
         match component {
-            Component::Normal(_) | Component::CurDir => {}
+            Component::Normal(part) => {
+                current.push(part);
+                open_directory(&current)?;
+            }
+            Component::CurDir => {}
             _ => {
                 return Err(io::Error::new(
                     io::ErrorKind::InvalidInput,
@@ -393,6 +399,12 @@ pub(crate) fn open_folder(_root: &File, relative: &Path, absolute: &Path) -> io:
         }
     }
     let dir = open_directory(absolute)?;
+    if !final_path(&dir)?.starts_with(&root_path) {
+        return Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            "the watch folder is outside its root",
+        ));
+    }
     Ok(Folder {
         path: absolute.to_path_buf(),
         dir,

@@ -65,7 +65,7 @@ impl super::Store {
                 "SELECT at FROM events WHERE thread_id = ?1 AND seq = {}",
                 super::latest_start("?1")
             ))?
-            .query_row([Text(id)], |row| row.get(0).map(Timestamp))
+            .query_row([Text(id)], |row| row.get("at").map(Timestamp))
             .optional()?)
     }
 
@@ -113,12 +113,12 @@ impl super::Store {
             }
             let placeholders = chunk.iter().map(|_| "?").collect::<Vec<_>>().join(",");
             let sql = format!(
-                "SELECT COALESCE(SUM(LENGTH(CAST(kind AS BLOB))), 0) FROM events WHERE thread_id IN ({placeholders})"
+                "SELECT COALESCE(SUM(LENGTH(CAST(kind AS BLOB))), 0) AS bytes FROM events WHERE thread_id IN ({placeholders})"
             );
             let mut statement = self.conn.prepare(&sql)?;
             total += statement.query_row(
                 rusqlite::params_from_iter(chunk.iter().map(|id| id.0.as_str())),
-                |row| row.get::<_, u64>(0),
+                |row| row.get::<_, u64>("bytes"),
             )?;
         }
         Ok(total)
@@ -257,8 +257,8 @@ impl super::Store {
         ))?;
         let rows = statement.query_map([], |row| {
             Ok((
-                row.get::<_, Text<_>>(0)?.0,
-                row.get::<_, Json<EventKind>>(1)?.0,
+                row.get::<_, Text<_>>("thread_id")?.0,
+                row.get::<_, Json<EventKind>>("kind")?.0,
             ))
         })?;
         let mut grouped: Vec<(ThreadId, Vec<EventKind>)> = Vec::new();
@@ -310,7 +310,7 @@ pub(super) fn append_deleted(
         let project_id: ProjectId = tx.query_row(
             "SELECT project_id FROM threads WHERE id = ?1",
             [Text(id)],
-            |row| Ok(row.get::<_, Text<_>>(0)?.0),
+            |row| Ok(row.get::<_, Text<_>>("project_id")?.0),
         )?;
         events.extend(
             append_events(tx, id, at, [EventKind::Deleted])?
@@ -328,9 +328,9 @@ pub(super) fn append_events(
     kinds: impl IntoIterator<Item = EventKind>,
 ) -> Result<Vec<Event>> {
     let last: u64 = conn.query_row(
-        "SELECT COALESCE(MAX(seq), 0) FROM events WHERE thread_id = ?1",
+        "SELECT COALESCE(MAX(seq), 0) AS seq FROM events WHERE thread_id = ?1",
         [Text(thread_id)],
-        |row| row.get(0),
+        |row| row.get("seq"),
     )?;
     let mut insert = conn
         .prepare_cached("INSERT INTO events (thread_id, seq, at, kind) VALUES (?1, ?2, ?3, ?4)")?;
