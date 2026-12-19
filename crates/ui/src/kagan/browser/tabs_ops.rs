@@ -146,6 +146,7 @@ impl Kagan {
         }
     }
 
+    #[cfg(unix)]
     pub(crate) fn browser_tabs_for_test(&self) -> Vec<(u32, bool, String)> {
         let active = self.browser.tabs.active_id();
         self.browser
