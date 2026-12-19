@@ -16,7 +16,7 @@ You are running inside the **kagan desktop IDE**. An automation starts an ordina
 | Wait for a running child thread right now | `kg thread wait <id> --timeout-ms <ms>` or wait for `[kagan]` message (skill `kg-threads`) | Do NOT create an automation to wait on a child |
 | Trigger a saved automation immediately | `kg automation run <id>` | Do not recreate the automation |
 
-Pass `--json` when the output decides the next command. Run `kg automation --help` for the live flag list.
+Pass `--json` when the output decides the next command. After creating or updating, report the automation's stable `id` so the person can run, update, or pause it. Run `kg automation --help` for the live flag list.
 
 ## Create one
 
@@ -24,7 +24,7 @@ Pass `--json` when the output decides the next command. Run `kg automation --hel
 kg automation add <name> <text> --project-id $KG_PROJECT_ID --program claude --weekdays 09:00
 ```
 
-- Positional args: `<name>` first, `<text>` (the prompt sent once the program starts) second. There is no `--text` flag on `add`.
+- Positional args: `<name>` first, `<text>` (the prompt sent once the program starts) second. There is no `--text` flag on `add`; on `update`, use `--text <text>` instead (contrast: `add` is positional, `update` is a flag).
 - `--project-id` defaults to `KG_PROJECT_ID`.
 - Pass **exactly one** time flag (local machine time):
   - `--every <minutes>` (1 to 1440)
@@ -32,7 +32,7 @@ kg automation add <name> <text> --project-id $KG_PROJECT_ID --program claude --w
   - `--weekdays <HH:MM>`
   - `--cron "<five-fields>"`
   - `--in <minutes>` (one-shot run from now, 1 to 1440)
-- `--environment`: `project-default` (default), `worktree`, `personal`, `project-on:checkout:<branch>`, or `reuse:<environment-id>`.
+- `--environment`: `project-default` (default), `personal`, `worktree[:<base>[:<branch>]]`, `project-on:checkout:<branch>`, or `reuse:<environment-id>`.
 - `--link terminal|acp`: terminal (default) or agent chat connection.
 - `--option model=<value> --option effort=<value>`: requires `--link acp`. For terminal programs, put model flags inside `--program` (e.g. `'claude --model opus'`).
 
@@ -40,8 +40,9 @@ kg automation add <name> <text> --project-id $KG_PROJECT_ID --program claude --w
 
 ```sh
 kg automation list --project-id $KG_PROJECT_ID --json
-kg automation update <id> --name <name> --weekdays 18:30
+kg automation update <id> --name <name> --text <text> --weekdays 18:30
 kg automation update <id> --in 30
+kg automation update <id> --text <text> --link acp --option model=<value>
 kg automation run <id>
 kg automation pause <id>
 kg automation resume <id>
@@ -49,7 +50,7 @@ kg automation delete <id>
 kg automation open --project-id $KG_PROJECT_ID
 ```
 
-- `update` keeps omitted fields unchanged; changing the time moves the next run without starting one now.
+- `update` keeps omitted fields unchanged; changing the time moves the next run without starting one now. It takes the new prompt as `--text <text>`.
 - `run` starts a manual thread immediately without moving the next scheduled time (refused if the previous run is still running).
 - `pause` stops future runs while leaving any running thread alone; `resume` runs immediately if a due time already passed.
 - An automation pauses itself after 3 failed runs in a row (`resume` resets the streak).

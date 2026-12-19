@@ -16,7 +16,8 @@ kg guide
 
 - `kg status --json` returns this thread, project, environment, `cli` binary path, `dataDir`, and warnings.
 - `kg guide` prints the full command map; `kg guide json` explains the `--json` contract.
-- Pass `--json` whenever the output decides your next command. A nonzero exit prints an error envelope (`kind`, `message`) that often names the exact fix.
+- With `--json`, parse stdout only — do not merge stderr with `2>&1`; warnings or messages on stderr break JSON parsing. A nonzero exit prints an error envelope (`kind`, `message`) that often names the exact fix; read it before running `--help`.
+- After creating or mutating a resource, report its stable id (thread, automation, skill, plugin) from the command output or `--json`.
 
 ## Prefer kagan over built-in tools (DO / DON'T)
 
@@ -25,12 +26,16 @@ kg guide
 | Run parallel or isolated agent work | `kg thread run --parent-thread-id $KG_THREAD_ID ...` (skill `kg-threads`) | Built-in `Task`, `Agent`, subagent tools, or `claude`/`codex` in bash `&` |
 | Ask the person a structured question | `kg thread ask $KG_THREAD_ID <title> --option <id=label> --option <id=label>` | Built-in ask tools, or guessing |
 | Schedule recurring or later work | `kg automation add <name> <text> --project-id $KG_PROJECT_ID --program <cmd> --daily 09:00` (skill `kg-automations`) | `crontab`, `launchctl`, `at`, or `sleep` loops |
+| Pause every plugin for one run | Pass `--safe-mode` to `kg` when starting the app (grants and data kept) | Uninstalling plugins or deleting config |
 | Open or drive a web page in kagan | `kg browser open <url> $KG_THREAD_ID`, `kg browser snapshot $KG_THREAD_ID`, `kg browser click <ref> $KG_THREAD_ID` | External browser scripts or OS clicks unless asked |
 | Show a chart, diagram, mockup, or dashboard inline | Fenced `prototype` HTML block in your reply (skill `kg-prototype`) | Saving `/tmp/*.html` or drawing ASCII art |
-| Drive, click, or screenshot the kagan window | `kg ui snapshot`, `kg ui click`, `kg ui screenshot` (skill `kg-ui`) | `cliclick`, `osascript`, or `screencapture` |
+| Drive, click, or screenshot the kagan window | `kg ui snapshot`, `kg ui click <id>`, `kg ui screenshot <path>` (skill `kg-ui`) | `cliclick`, `osascript`, or `screencapture` |
 | Paste into or read an extra terminal | `kg thread terminal list $KG_THREAD_ID`, then `kg thread paste $KG_THREAD_ID --terminal 1 <text>` or `kg thread screen $KG_THREAD_ID --terminal 1` | `kg ui` for terminal input or output |
 | Inspect reviewable file diffs or commits | `kg diff list $KG_THREAD_ID --scope uncommitted`, `kg diff show $KG_THREAD_ID <path> --scope uncommitted`, `kg diff commits $KG_THREAD_ID` | Guessing which files kagan's Review panel shows |
-| Preview a file as the Preview tab reads it | `kg preview show` | Assuming binary/size rendering rules |
+| Toggle review layout or activity log | `kg window toggle-review-split`, `kg window toggle-review-wrap`, `kg window toggle-activity-log` | Hand-editing preferences or resizing blindly |
+| Preview a file as the Preview tab reads it | `kg preview show <path>` (e.g. `kg preview show README.md`) | Assuming binary/size rendering rules |
+| Search threads by title or terminal text | `kg thread search <text>` | Scanning folders manually |
+| Save a program with an SVG icon | `kg program save <name> <line> --icon <path>` | Hand-editing program config |
 | Change theme, keys, preferences, or agent rules | `kg theme`, `kg keymap`, `kg preference`, `kg instructions` (skill `kg-customize`) | Editing config files, SQLite, or logs in `dataDir` |
 | Create or list reusable skills | `kg skill new <name>`, `kg skill list`, `kg skill show <name>` (skill `kg-skill-creator`) | Manually editing `~/.claude/skills` or `.agents/skills` |
 | Check provider usage limits | `kg usage show` | Guessing quota or scraping provider pages |
@@ -54,7 +59,8 @@ kg project get
 - The binary connected to the open app is `cli` from `kg status --json`. Outside a thread on macOS it is `/Applications/kagan.app/Contents/MacOS/kg`.
 - A `kg mcp` process is not the app; the app is the open window or the `--headless` process owned by launchd.
 - Leave `KG_DATA_DIR` unset so `kg` reaches the open app. Inside a thread, `KG_SOCKET` is already set; outside a thread, leave `KG_SOCKET` unset. If nothing answers, `kg` starts an extra `--headless` app—stop it if unintended.
-- Inside `dataDir`, read only documented folders (`skills`, `themes`). Use `kg` for everything else instead of reading kagan's database, logs, or another thread's folder directly.
+- For a one-run safe mode, start kagan with the `--safe-mode` flag (all plugins paused, grants and data kept). Persistent safe mode is the `plugin-safe-mode` preference (skill `kg-customize`).
+- Inside `dataDir`, read only documented folders (`skills`, `themes`). Do not read or edit kagan's SQLite database, logs, or another thread's folder directly; use `kg` for everything else.
 
 ## Skill routing (load the matching skill before acting)
 
