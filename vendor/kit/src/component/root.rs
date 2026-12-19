@@ -1,17 +1,15 @@
 use crate::base::{TextSelection, TextSelectionScopeId, motion::Presence};
 use crate::component::{
-    ActiveTheme, ElementExt, Placement,
+    ActiveTheme, ElementExt,
     dialog::{ANIMATION_DURATION, Dialog, DialogId, DialogMotion},
     input::AnyInputState,
     menu::ContextMenuOverlay,
-    sheet::Sheet,
     tooltip::tooltip_renderer,
-    touch_selection::WindowTouchSelectionOverlay,
     window_border,
 };
 use gpui::{
-    App, AppContext, Bounds, Context, DefiniteLength, DispatchPhase, ElementId, Entity,
-    FocusHandle, GlobalElementId, InteractiveElement, IntoElement, MouseDownEvent, MouseMoveEvent,
+    App, AppContext, Bounds, Context, DispatchPhase, ElementId, Entity, FocusHandle,
+    GlobalElementId, InteractiveElement, IntoElement, MouseDownEvent, MouseMoveEvent,
     ParentElement as _, Pixels, Render, RenderOnce, Styled, Subscription, WeakEntity,
     WeakFocusHandle, Window, canvas, div, prelude::FluentBuilder as _,
 };
@@ -78,7 +76,6 @@ impl Render for WindowStateHost {
 
 /// Component-owned window state and presentation; Base owns the actual root.
 pub(crate) struct WindowState {
-    pub(crate) active_sheet: Option<ActiveSheet>,
     pub(crate) active_dialogs: Vec<ActiveDialog>,
     pub(super) focused_input: Option<AnyInputState>,
     pub(crate) tooltip_overlay: Entity<crate::base::TooltipOverlay>,
@@ -88,22 +85,10 @@ pub(crate) struct WindowState {
     /// dismissed until the pointer moves outside them.
     tooltip_pressed_trigger: Option<Bounds<Pixels>>,
     context_menu_overlay: Entity<ContextMenuOverlay>,
-    touch_selection_overlay: Entity<WindowTouchSelectionOverlay>,
-    sheet_size: Option<DefiniteLength>,
     pending_focus_restore: Option<WeakFocusHandle>,
     /// Source of stable dialog identities, including their rendered subtrees.
     next_dialog_id: usize,
     _focus_lost: Subscription,
-}
-
-#[derive(Clone)]
-pub(crate) struct ActiveSheet {
-    focus_handle: FocusHandle,
-    /// The previous focused handle before opening the Sheet.
-    previous_focused_handle: Option<WeakFocusHandle>,
-    placement: Placement,
-    selection_scope: TextSelectionScopeId,
-    builder: Rc<dyn Fn(Sheet, &mut Window, &mut App) -> Sheet + 'static>,
 }
 
 #[derive(Clone)]
@@ -156,7 +141,6 @@ fn dialog_presence_id(id: usize) -> ElementId {
 impl WindowState {
     fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         Self {
-            active_sheet: None,
             active_dialogs: Vec::new(),
             focused_input: None,
             tooltip_overlay: cx
@@ -165,21 +149,19 @@ impl WindowState {
             tooltip_trigger_lifetime: std::rc::Weak::new(),
             tooltip_pressed_trigger: None,
             context_menu_overlay: cx.new(|_| ContextMenuOverlay::new()),
-            touch_selection_overlay: cx.new(|cx| WindowTouchSelectionOverlay::new(window, cx)),
-            sheet_size: None,
             pending_focus_restore: None,
             next_dialog_id: 0,
             _focus_lost: cx.on_focus_lost(window, Self::restore_modal_focus),
         }
     }
 
-    /// Keeps focus inside the topmost open dialog, or the open sheet when no
-    /// dialog is open, when the focused element leaves the tree, such as a
-    /// control removed by a section switch or a list that rebuilds its rows.
+    /// Keeps focus inside the topmost open dialog when the focused element
+    /// leaves the tree, such as a control removed by a section switch or a
+    /// list that rebuilds its rows.
     ///
     /// Focus goes to the closest ancestor of the lost element that is still
-    /// rendered inside that dialog or sheet, and otherwise to the dialog or
-    /// sheet itself, so its key bindings, Escape among them, keep reaching it.
+    /// rendered inside that dialog, and otherwise to the dialog itself, so
+    /// its key bindings, Escape among them, keep reaching it.
     ///
     /// A dialog closing through its exit transition clears focus on purpose
     /// and gives it back to its trigger when the transition ends, so focus is
@@ -201,15 +183,13 @@ impl WindowState {
         window.defer(cx, |window, _| window.refresh());
     }
 
-    /// The overlay that must hold focus: the topmost dialog that is not
-    /// closing, or the open sheet when no dialog is open.
+    /// The overlay that must hold focus: the topmost dialog that is not closing.
     fn modal_focus_container(&self) -> Option<&FocusHandle> {
         self.active_dialogs
             .iter()
             .rev()
             .find(|dialog| !dialog.closing)
             .map(|dialog| &dialog.focus_handle)
-            .or_else(|| self.active_sheet.as_ref().map(|sheet| &sheet.focus_handle))
     }
 
     pub(crate) fn entity(window: &Window, cx: &App) -> Option<Entity<Self>> {
@@ -229,11 +209,6 @@ impl WindowState {
             .rev()
             .find(|dialog| !dialog.closing)
             .map(|dialog| dialog.selection_scope)
-            .or_else(|| {
-                self.active_sheet
-                    .as_ref()
-                    .map(|sheet| sheet.selection_scope)
-            })
             .unwrap_or_default()
     }
 
@@ -260,34 +235,6 @@ impl WindowState {
 
     pub fn read<'a>(window: &'a Window, cx: &'a App) -> &'a Self {
         Self::entity(window, cx).expect(ROOT_MISSING).read(cx)
-    }
-
-    fn sheet_layer(
-        root: Entity<WindowState>,
-        window: &mut Window,
-        cx: &mut App,
-    ) -> Option<impl IntoElement + use<>> {
-        if let Some(active_sheet) = root.read(cx).active_sheet.clone() {
-            let mut sheet = Sheet::new(window, cx);
-            sheet = (active_sheet.builder)(sheet, window, cx);
-            sheet.focus_handle = active_sheet.focus_handle.clone();
-            sheet.placement = crate::component::sheet::physical_placement(
-                active_sheet.placement,
-                crate::base::LayoutDirection::global(cx),
-            );
-            sheet.selection_scope = active_sheet.selection_scope;
-
-            let size = sheet.size;
-
-            return Some(
-                div()
-                    .relative()
-                    .child(sheet)
-                    .on_prepaint(move |_, _, cx| root.update(cx, |r, _| r.sheet_size = Some(size))),
-            );
-        }
-
-        None
     }
 
     fn dialog_layer(
@@ -672,61 +619,6 @@ impl WindowState {
         cx.notify();
     }
 
-    pub fn open_sheet_at<F>(
-        &mut self,
-        placement: Placement,
-        build: F,
-        window: &mut Window,
-        cx: &mut Context<'_, WindowState>,
-    ) where
-        F: Fn(Sheet, &mut Window, &mut App) -> Sheet + 'static,
-    {
-        let previous_focused_handle = self
-            .active_sheet
-            .take()
-            .and_then(|s| s.previous_focused_handle)
-            .or_else(|| window.focused(cx).map(|h| h.downgrade()));
-
-        let focus_handle = cx.focus_handle();
-        focus_handle.focus(window, cx);
-        let selection_scope = self.allocate_text_selection_scope();
-        self.active_sheet = Some(ActiveSheet {
-            focus_handle,
-            previous_focused_handle,
-            placement,
-            selection_scope,
-            builder: Rc::new(build),
-        });
-        // Opening a modal confines selection to it; drop any background
-        // selection so it cannot linger (or be copied) under the modal.
-        crate::base::TextSelection::clear(window, cx);
-        cx.notify();
-    }
-
-    pub fn close_sheet(&mut self, window: &mut Window, cx: &mut Context<'_, WindowState>) {
-        self.focused_input = None;
-        // The trigger may have left the tree while the sheet was open. Focusing
-        // it anyway would leave a handle that is no longer rendered, and every
-        // key event dispatched from it is dropped; fall back to the overlay
-        // that is still open, if any, or to nothing.
-        let previous_handle = self
-            .active_sheet
-            .as_ref()
-            .and_then(|s| s.previous_focused_handle.as_ref())
-            .and_then(|h| h.upgrade())
-            .filter(|h| h.is_rendered(window));
-        self.active_sheet = None;
-        if let Some(previous_handle) = previous_handle {
-            window.focus(&previous_handle, cx);
-        } else if let Some(container) = self.modal_focus_container().cloned() {
-            window.focus(&container, cx);
-        } else {
-            window.blur(cx);
-        }
-        crate::base::TextSelection::clear(window, cx);
-        cx.notify();
-    }
-
     /// Get the tooltip overlay entity for this window.
     pub(crate) fn tooltip_overlay(
         window: &Window,
@@ -908,8 +800,7 @@ impl crate::base::RootPlugin for WindowStateHost {
     }
 
     fn has_open_layers(&self, cx: &App) -> bool {
-        let state = self.state.read(cx);
-        state.active_sheet.is_some() || !state.active_dialogs.is_empty()
+        !self.state.read(cx).active_dialogs.is_empty()
     }
 }
 
@@ -919,7 +810,6 @@ impl Render for WindowState {
             .absolute()
             .inset_0()
             .child(WindowStateLayers { root: cx.entity() })
-            .child(self.touch_selection_overlay.clone())
             .child(self.tooltip_overlay.clone())
             .child(self.tooltip_press_listener(cx))
             .child(self.context_menu_overlay.clone())
@@ -943,7 +833,6 @@ impl RenderOnce for WindowStateLayers {
             .absolute()
             .inset_0()
             .debug_selector(|| "root-layers".to_string())
-            .children(WindowState::sheet_layer(root.clone(), window, cx))
             .children(WindowState::dialog_layer(&root, window, cx))
     }
 }

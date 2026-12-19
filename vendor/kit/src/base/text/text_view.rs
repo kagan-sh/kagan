@@ -745,8 +745,6 @@ pub struct TextViewPrepaintState {
     /// straddles the bottom of the box. `None` leaves the clip at the box edge,
     /// where the container's hidden overflow already applies it.
     clip_bottom: Option<Pixels>,
-    /// The touch handles this view owns, with their hitboxes.
-    touch_handles: crate::base::TouchHandleLayout,
     /// The rendered text for the accessibility tree, captured only while an
     /// assistive client is connected.
     a11y_text_runs: Option<Rc<A11yTextRuns>>,
@@ -1106,15 +1104,6 @@ impl Element for TextView {
         }
 
         let hitbox = window.insert_hitbox(bounds, HitboxBehavior::Normal);
-        // Over the text, so after its hitbox.
-        let touch_handles = if self.selectable {
-            state
-                .read(cx)
-                .selection_adapter
-                .prepaint_touch_handles(window, cx)
-        } else {
-            crate::base::TouchHandleLayout::default()
-        };
         let a11y_text_runs = window
             .is_a11y_active()
             .then(|| {
@@ -1125,7 +1114,6 @@ impl Element for TextView {
         TextViewPrepaintState {
             hitbox,
             clip_bottom,
-            touch_handles,
             a11y_text_runs,
         }
     }
@@ -1212,14 +1200,13 @@ impl Element for TextView {
         }
 
         if self.selectable {
-            let (adapter, scroll_offset, content_bounds, self_scroll, handle_color) = {
+            let (adapter, scroll_offset, content_bounds, self_scroll) = {
                 let state = state.read(cx);
                 (
                     state.selection_adapter.clone(),
                     state.scroll_offset(),
                     state.bounds(),
                     state.scrollable,
-                    state.text_view_style.selection().alpha(1.),
                 )
             };
             adapter.register(
@@ -1230,9 +1217,6 @@ impl Element for TextView {
                 window,
                 cx,
             );
-            // The handles of a touch selection go over the text, and under
-            // whatever is painted over the text after it.
-            adapter.paint_touch_handles(&prepaint.touch_handles, handle_color, window, cx);
         }
     }
 }

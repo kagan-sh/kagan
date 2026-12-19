@@ -314,35 +314,6 @@ impl Button {
         self
     }
 
-    pub(crate) fn variant(&self) -> ButtonVariant {
-        self.variant
-    }
-
-    /// Presentation supplied by a styled compound control. Standalone buttons
-    /// retain their normal size-derived content style.
-    pub(crate) fn content_style(mut self, style: StyleRefinement, icon_size: Size) -> Self {
-        self.content_style = style;
-        self.icon_size = Some(icon_size);
-        self
-    }
-
-    pub(super) fn button_size(&self) -> Size {
-        self.size
-    }
-
-    pub(crate) fn is_disabled(&self) -> bool {
-        self.disabled
-    }
-
-    pub(crate) fn is_outline(&self) -> bool {
-        self.outline
-    }
-
-    /// Whether the button shows only its icon.
-    pub(crate) fn is_icon_only(&self) -> bool {
-        self.icon.is_some() && self.label.is_none() && self.children.is_empty()
-    }
-
     pub fn role(mut self, role: impl Into<RoleOverride>) -> Self {
         self.role = role.into();
         self
@@ -357,33 +328,6 @@ impl Button {
     /// Set the border radius of the Button.
     pub fn rounded(mut self, rounded: impl Into<ButtonRounded>) -> Self {
         self.rounded = rounded.into();
-        self
-    }
-
-    /// Set the border corners side of the Button.
-    pub(crate) fn border_corners(mut self, corners: impl Into<Corners<bool>>) -> Self {
-        self.border_corners = corners.into();
-        self
-    }
-
-    /// Set the border edges of the Button.
-    pub(crate) fn border_edges(mut self, edges: impl Into<Edges<bool>>) -> Self {
-        self.border_edges = edges.into();
-        self
-    }
-
-    /// Join a hover group: while any member is hovered, an idle member shows
-    /// its hover surface at half strength, so a composite such as a split
-    /// button reads as one control with the hovered part emphasized.
-    pub(crate) fn hover_group(mut self, group: impl Into<SharedString>) -> Self {
-        self.hover_group = Some(group.into());
-        self
-    }
-
-    /// Keep the hover group's idle surface up without a pointer, for as long as
-    /// the group is held engaged, such as while a sibling's menu is open.
-    pub(crate) fn hover_group_held(mut self, held: bool) -> Self {
-        self.hover_group_held = held;
         self
     }
 

@@ -113,6 +113,18 @@ impl Presence {
 
         if matches!(status, MotionStatus::Delayed | MotionStatus::Running) {
             window.request_animation_frame();
+            #[cfg(any(test, feature = "test-support"))]
+            {
+                let view = window.current_view();
+                window
+                    .spawn(cx, async move |cx| {
+                        cx.background_executor()
+                            .timer(Duration::from_millis(16))
+                            .await;
+                        cx.update(|_, cx| cx.notify(view)).ok();
+                    })
+                    .detach();
+            }
         }
 
         if status == MotionStatus::Finished {

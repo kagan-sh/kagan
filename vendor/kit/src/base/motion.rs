@@ -1,6 +1,6 @@
 #[cfg(not(target_family = "wasm"))]
 use std::time::Instant;
-use std::{cell::RefCell, rc::Rc, time::Duration};
+use std::{rc::Rc, time::Duration};
 #[cfg(target_family = "wasm")]
 use web_time::Instant;
 
@@ -12,19 +12,11 @@ use gpui::{
 use crate::base::animation::{Lerp, ease_out_cubic};
 
 mod easing;
-mod keyframes;
 mod presence;
-mod reveal;
-mod sequence;
-mod stagger;
 mod timing;
 
 pub use easing::{Easing, EasingError, LinearStop, StepPosition};
-pub use keyframes::{Discrete, DiscreteError, Keyframe, KeyframeError, Keyframes};
 pub use presence::{Presence, PresencePhase, PresenceSample};
-pub use reveal::MotionReveal;
-pub use sequence::{Sequence, SequenceSample, SequenceStep};
-pub use stagger::{Stagger, StaggerOrigin};
 pub use timing::{
     IterationCount, MotionPhase, PlaybackDirection, SignedDuration, Timing, TimingSample,
 };
@@ -58,48 +50,6 @@ impl Interpolate for Bounds<Pixels> {
             self.origin.lerp(&target.origin, progress),
             self.size.interpolate(&target.size, progress),
         )
-    }
-}
-
-/// A presentation-neutral bundle for coordinated paint transforms.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct MotionTransform {
-    pub translation: gpui::Point<Pixels>,
-    pub scale: gpui::Point<f32>,
-    pub rotation_radians: f32,
-    pub opacity: f32,
-}
-
-impl MotionTransform {
-    pub fn identity() -> Self {
-        Self {
-            translation: gpui::point(gpui::px(0.0), gpui::px(0.0)),
-            scale: gpui::point(1.0, 1.0),
-            rotation_radians: 0.0,
-            opacity: 1.0,
-        }
-    }
-}
-
-impl Default for MotionTransform {
-    fn default() -> Self {
-        Self::identity()
-    }
-}
-
-impl Interpolate for MotionTransform {
-    fn interpolate(&self, target: &Self, progress: f32) -> Self {
-        Self {
-            translation: self.translation.lerp(&target.translation, progress),
-            scale: gpui::point(
-                self.scale.x.lerp(&target.scale.x, progress),
-                self.scale.y.lerp(&target.scale.y, progress),
-            ),
-            rotation_radians: self
-                .rotation_radians
-                .lerp(&target.rotation_radians, progress),
-            opacity: self.opacity.lerp(&target.opacity, progress),
-        }
     }
 }
 
@@ -177,15 +127,6 @@ impl Transition {
             active_elapsed.as_secs_f32() / duration.as_secs_f32(),
             MotionStatus::Running,
         )
-    }
-
-    /// The elapsed time at which [`Self::progress`] over the transition's own
-    /// duration first reports `Finished`.
-    fn finishes_after(&self) -> Duration {
-        match self.delay {
-            SignedDuration::Positive(delay) => delay.saturating_add(self.duration),
-            SignedDuration::Negative(delay) => self.duration.saturating_sub(delay),
-        }
     }
 }
 
@@ -278,77 +219,6 @@ pub enum MotionStatus {
 pub struct MotionValue<T> {
     pub value: T,
     pub status: MotionStatus,
-}
-
-/// Caller-owned state for one target-value transition, independent of mounting.
-///
-/// Keyed state lives only while its element renders, so a virtualized row that
-/// scrolls out and back restarts at its target. Keep a `TransitionState` with the
-/// row's data instead and sample it while rendering:
-///
-/// ```ignore
-/// let opacity = row.highlight.sample(target, policy, window, cx).value;
-/// ```
-///
-/// Clones share its clock and interruption/reversal history. The first sample
-/// adopts its target immediately; later samples use the same algorithm as
-/// [`transition_with_status`]. No view or window is retained. A new handle
-/// resets it.
-#[derive(Clone)]
-pub struct TransitionState<T> {
-    state: Rc<RefCell<Option<ValueTransition<T>>>>,
-}
-
-impl<T> Default for TransitionState<T> {
-    fn default() -> Self {
-        Self {
-            state: Rc::new(RefCell::new(None)),
-        }
-    }
-}
-
-impl<T: Interpolate + PartialEq + 'static> TransitionState<T> {
-    /// Returns the current value toward `target`, as [`transition_with_status`]
-    /// does, and requests the next animation frame while the status is
-    /// `Delayed` or `Running`.
-    ///
-    /// Call this while rendering an element. A target that changes while the
-    /// element is not rendered starts transitioning at the next sample.
-    pub fn sample(
-        &self,
-        target: T,
-        policy: Transition,
-        window: &mut Window,
-        cx: &mut App,
-    ) -> MotionValue<T> {
-        let now = cx.background_executor().now();
-        let mut state = self.state.borrow_mut();
-        let state = state.get_or_insert_with(|| ValueTransition {
-            from: target.clone(),
-            reversing_adjusted_start: target.clone(),
-            policy: policy.clone(),
-            target: target.clone(),
-            started_at: now,
-            reversing_factor: 1.0,
-            duration: policy.duration,
-        });
-        let snapshot = state.clone();
-        let sampled = sample_transition(
-            &snapshot,
-            target,
-            policy,
-            now,
-            cx.reduce_motion(),
-            |update| update(state),
-        );
-        if matches!(
-            sampled.status,
-            MotionStatus::Delayed | MotionStatus::Running
-        ) {
-            window.request_animation_frame();
-        }
-        sampled
-    }
 }
 
 /// Returns the current value for a CSS-like transition toward `target`.
@@ -494,55 +364,6 @@ where
         )
     };
     MotionValue { value, status }
-}
-
-#[derive(Clone, Copy)]
-struct KeyframePlayback {
-    started_at: Instant,
-}
-
-/// Samples a keyed keyframe playback and requests frames while it is active.
-///
-/// The stable `id` owns the playback's start time. Re-rendering with the same
-/// ID continues that playback; it does not restart when `keyframes` or `timing`
-/// is reconstructed. To replay a sequence, include an application-owned
-/// generation in the ID, for example `("notification-enter", generation)`.
-pub fn animate_keyframes<T>(
-    id: impl Into<TransitionId>,
-    keyframes: &Keyframes<T>,
-    timing: Timing,
-    window: &mut Window,
-    cx: &mut App,
-) -> MotionValue<T>
-where
-    T: Interpolate + 'static,
-{
-    let id: TransitionId = id.into();
-    let id = ElementId::NamedChild(ElementId::from(id).into(), "__keyframes".into());
-    let now = cx.background_executor().now();
-    let state = window.use_keyed_state(id, cx, |_, _| KeyframePlayback { started_at: now });
-    let started_at = state.read(cx).started_at;
-
-    if cx.reduce_motion() {
-        return MotionValue {
-            value: keyframes.sample(1.0),
-            status: MotionStatus::Finished,
-        };
-    }
-
-    let sample = timing.sample(now.saturating_duration_since(started_at));
-    let status = match sample.phase {
-        MotionPhase::Before => MotionStatus::Delayed,
-        MotionPhase::Active => MotionStatus::Running,
-        MotionPhase::After => MotionStatus::Finished,
-    };
-    if matches!(status, MotionStatus::Delayed | MotionStatus::Running) {
-        window.request_animation_frame();
-    }
-    MotionValue {
-        value: keyframes.sample(sample.directed_progress),
-        status,
-    }
 }
 
 /// A physical spring policy for [`spring`].

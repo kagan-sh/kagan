@@ -3958,13 +3958,11 @@ dependencies = [
 name = "kg-kit"
 version = "0.27.0"
 dependencies = [
- "aho-corasick",
  "anyhow",
  "ashpd",
  "futures",
  "gpui-fast",
  "gpui_sum_tree",
- "image",
  "markdown",
  "notify",
  "objc2 0.6.5",
@@ -3972,7 +3970,6 @@ dependencies = [
  "objc2-foundation 0.3.2",
  "once_cell",
  "raw-window-handle",
- "regex",
  "ropey",
  "schemars",
  "serde",

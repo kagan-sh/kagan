@@ -60,15 +60,6 @@ impl From<ShapedLine> for InputLine {
     }
 }
 impl InputLine {
-    pub(crate) fn inline(text: SharedString, fragments: Vec<InlineFragment>) -> Self {
-        let width = fragments.last().map_or(px(0.), |f| f.x + f.width);
-        Self {
-            len: text.len(),
-            text,
-            width,
-            content: Content::Inline(fragments),
-        }
-    }
     /// A long monospace line of which only `shaped` (covering `window`) was
     /// shaped. The bytes before and after the window keep exact cell geometry from `cells`, so
     /// carets, selections, and hit testing work anywhere on the line without shaping all of it.

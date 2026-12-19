@@ -4,8 +4,6 @@ use gpui::{
     Styled, Window, div, prelude::FluentBuilder as _, relative,
 };
 
-use crate::base::TestTextExt as _;
-
 use crate::component::{ActiveTheme, StyledExt};
 
 /// A tag for displaying keyboard keybindings.
@@ -301,7 +299,6 @@ impl RenderOnce for Kbd {
             .flex_shrink_0()
             .refine_style(&self.style)
             .child(text.clone())
-            .test_text(text)
             .into_any_element()
     }
 }

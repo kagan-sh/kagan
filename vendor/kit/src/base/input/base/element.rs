@@ -6,10 +6,10 @@ use gpui::{
     GlobalElementId,
 };
 use gpui::{
-    HighlightStyle, Hitbox, HitboxBehavior, Hsla, IntoElement, LayoutId, LongPressEvent,
-    MouseButton, MouseMoveEvent, MouseUpEvent, ParentElement as _, Path, Pixels, Point, Position,
-    SharedString, Size, Style, Styled as _, TextAlign, TextRun, TextStyle, TouchDragEvent,
-    TouchPhase, UnderlineStyle, Window, fill, point, px, relative, size,
+    HighlightStyle, Hitbox, HitboxBehavior, Hsla, IntoElement, LayoutId, MouseButton,
+    MouseMoveEvent, MouseUpEvent, Path, Pixels, Point, Position, SharedString, Size, Style,
+    TextAlign, TextRun, TextStyle, TouchDragEvent, TouchPhase, UnderlineStyle, Window, fill, point,
+    px, relative, size,
 };
 use ropey::Rope;
 use smallvec::SmallVec;
@@ -20,13 +20,13 @@ use crate::base::{
     input::{
         RopeExt as _,
         blink_cursor::CURSOR_WIDTH,
-        display_map::{FontSpan, LineLayout, WINDOWED_LINE_MIN_BYTES},
+        display_map::{LineLayout, WINDOWED_LINE_MIN_BYTES},
         long_lines::window_columns,
     },
 };
 
 use super::{
-    InputBaseState, PrepaintCaretGeometry, TextDecoration,
+    InputBaseState, PrepaintCaretGeometry,
     layout::{LastLayout, WhitespaceIndicators},
     tab_stops::{expand_tabs, expanded_width, tab_stop_width},
 };
@@ -105,92 +105,7 @@ fn compose_decorations(
     Some(combine_highlights(styles, visible_decorations))
 }
 
-fn compose_decoration_collections<'a>(
-    mut styles: Vec<(Range<usize>, HighlightStyle)>,
-    collections: impl IntoIterator<Item = &'a [TextDecoration]>,
-    visible_byte_range: Range<usize>,
-) -> Option<Vec<(Range<usize>, HighlightStyle)>> {
-    // Apply collections in reverse creation order so the first collection is
-    // composed last and retains its documented precedence.
-    let collections = collections.into_iter().collect::<Vec<_>>();
-    for decorations in collections.into_iter().rev() {
-        styles = compose_decorations(
-            styles,
-            decorations
-                .iter()
-                .map(|decoration| (decoration.range.clone(), decoration.style)),
-            visible_byte_range.clone(),
-        )
-        .unwrap_or_default();
-    }
-
-    (!styles.is_empty()).then_some(styles)
-}
-
-impl<M: InputModeKind> InputBaseState<M> {
-    /// Give soft wrap the ranges that decorations draw in another weight or style than the
-    /// font, so that a bold run wraps where it is drawn instead of running past the edge.
-    /// Worked out again only when the text or the decorations changed.
-    pub(super) fn sync_font_spans(&mut self, cx: &mut gpui::Context<Self>) {
-        let key = (
-            self.document_revision,
-            self.extras.decorations_revision(),
-            self.masked,
-        );
-        if self.font_spans_key == Some(key) {
-            return;
-        }
-        self.font_spans_key = Some(key);
-        let changes_font =
-            |d: &&TextDecoration| d.style.font_weight.is_some() || d.style.font_style.is_some();
-        // A masked input draws no decorations.
-        let layers: Vec<Vec<TextDecoration>> = if self.masked {
-            Vec::new()
-        } else {
-            self.extras
-                .decoration_layers()
-                .into_iter()
-                .map(|layer| layer.iter().filter(changes_font).cloned().collect())
-                .collect()
-        };
-        let mut spans: Vec<FontSpan> = Vec::new();
-        if layers.iter().any(|layer| !layer.is_empty()) {
-            let styles = compose_decoration_collections(
-                Vec::new(),
-                layers.iter().map(Vec::as_slice),
-                0..self.text.len(),
-            );
-            for (range, style) in styles.unwrap_or_default() {
-                let (weight, font_style) = (style.font_weight, style.font_style);
-                if weight.is_none() && font_style.is_none() {
-                    continue;
-                }
-                match spans.last_mut() {
-                    Some(last)
-                        if last.range.end == range.start
-                            && last.weight == weight
-                            && last.style == font_style =>
-                    {
-                        last.range.end = range.end;
-                    }
-                    _ => spans.push(FontSpan {
-                        range,
-                        weight,
-                        style: font_style,
-                    }),
-                }
-            }
-        }
-        let rows = self.display_map.wrap_row_count();
-        self.display_map.set_font_spans(spans.into(), cx);
-        // This frame's height was set from the rows before; an auto-growing field takes the
-        // new count on the next.
-        if self.mode.is_auto_grow() && self.display_map.wrap_row_count() != rows {
-            self.mode.update_auto_grow(&self.display_map);
-            cx.notify();
-        }
-    }
-}
+impl<M: InputModeKind> InputBaseState<M> {}
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct EditorScrollbarLayout {
@@ -591,36 +506,6 @@ impl<M: InputModeKind> TextElement<M> {
         window.on_mouse_event(move |event: &TouchDragEvent, phase, _, cx| {
             if phase.capture() && event.phase == TouchPhase::Started {
                 crate::base::GlobalState::note_touch(cx);
-            }
-        });
-
-        // A long press is touch's way to select: the word under the finger,
-        // then whatever the finger sweeps over. Claiming it keeps the moves
-        // out of the pan recognizer, so the input does not scroll instead.
-        window.on_mouse_event({
-            let state = self.state.clone();
-            let hitbox = hitbox.clone();
-            move |event: &LongPressEvent, phase, window, cx| {
-                if !phase.bubble() {
-                    return;
-                }
-                if event.phase == TouchPhase::Started {
-                    if window.default_prevented() || !hitbox.is_hovered(window) {
-                        return;
-                    }
-                    if !state.update(cx, |state, cx| state.on_long_press(event, window, cx)) {
-                        return;
-                    }
-                    window.capture_long_press(&state);
-                } else if !window.has_long_press_capture(&state) {
-                    return;
-                } else {
-                    state.update(cx, |state, cx| {
-                        state.on_long_press(event, window, cx);
-                    });
-                }
-                window.prevent_default();
-                cx.stop_propagation();
             }
         });
 
@@ -1028,38 +913,6 @@ impl<M: InputModeKind> TextElement<M> {
         (!corners.is_empty()).then_some(corners)
     }
 
-    fn layout_search_matches(
-        &self,
-        last_layout: &LastLayout,
-        bounds: &Bounds<Pixels>,
-        cx: &mut App,
-    ) -> Vec<(Path, bool)> {
-        let state = self.state.read(cx);
-        if !state.search_session.is_active() {
-            return vec![];
-        }
-        let ranges = state.search_session.matcher.matched_ranges();
-        let current_match_ix = state.search_session.matcher.current_match_index();
-
-        // Matches are sorted and do not overlap, so only the ones that reach
-        // into the visible range need a layout.
-        let visible_range = &last_layout.visible_range_offset;
-        let first = ranges.partition_point(|range| range.end <= visible_range.start);
-        let mut paths = Vec::new();
-        for (index, range) in ranges
-            .iter()
-            .enumerate()
-            .skip(first)
-            .take_while(|(_, range)| range.start < visible_range.end)
-        {
-            if let Some(path) = Self::layout_match_range(range.clone(), last_layout, bounds) {
-                paths.push((path, current_match_ix == index));
-            }
-        }
-
-        paths
-    }
-
     fn layout_selections(
         &self,
         last_layout: &LastLayout,
@@ -1110,33 +963,7 @@ impl<M: InputModeKind> TextElement<M> {
                 continue;
             }
 
-            // A selected token shows its own selected state, so the text
-            // highlight stops at its edges instead of painting behind it.
-            let mut start = range.start;
-            if state.tokens_visible() {
-                let spans = state.token_spans();
-                let first = spans.partition_point(|s| s.range().end <= range.start);
-                for span in spans[first..]
-                    .iter()
-                    .take_while(|s| s.range().start < range.end)
-                {
-                    if start < span.range().start {
-                        paths.extend(Self::layout_match_range(
-                            start..span.range().start,
-                            last_layout,
-                            bounds,
-                        ));
-                    }
-                    start = span.range().end.max(start);
-                }
-            }
-            if start < range.end {
-                paths.extend(Self::layout_match_range(
-                    start..range.end,
-                    last_layout,
-                    bounds,
-                ));
-            }
+            paths.extend(Self::layout_match_range(range, last_layout, bounds));
         }
 
         paths
@@ -1284,475 +1111,6 @@ impl<M: InputModeKind> TextElement<M> {
         Some(WhitespaceIndicators { space, tab })
     }
 
-    fn token_element(
-        &self,
-        token: &super::InlineTokenContext,
-        window: &mut Window,
-        cx: &mut App,
-    ) -> AnyElement {
-        use gpui::{
-            InteractiveElement as _, StatefulInteractiveElement as _, prelude::FluentBuilder as _,
-        };
-        let presentation = self.state.read(cx).token_presentation.clone();
-        let child = presentation.render(token, window, cx);
-        // Preserve interaction state only for the same token occurrence and
-        // hover eligibility. Replacements and re-enabling start fresh.
-        let start = token.range().start;
-        let down_state = self.state.clone();
-        let click_state = self.state.clone();
-        let move_state = self.state.clone();
-        let hover_state = self.state.clone();
-        let hover_token = token.token().clone();
-        let disabled = token.is_disabled();
-        let hover_enabled = presentation.has_hover_listener() && !disabled;
-        let id = gpui::ElementId::from(("inline-token", start));
-        let id = gpui::ElementId::from((id, token.token().id().clone()));
-        let id = gpui::ElementId::from((id, token.token().text().clone()));
-        let id = gpui::ElementId::from((id, token.token().label().clone()));
-        let id = gpui::ElementId::from((
-            id,
-            gpui::SharedString::from(if hover_enabled {
-                "hover-enabled"
-            } else {
-                "hover-disabled"
-            }),
-        ));
-        let accessible = presentation.has_listener() && !disabled;
-        let accessible_state = self.state.clone();
-        gpui::div()
-            .id(id)
-            .flex()
-            .items_center()
-            .h(token.line_height())
-            .max_w(token.available_width())
-            .overflow_hidden()
-            // A token is an object, not text: the arrow, never the I-beam.
-            .cursor_default()
-            .when(accessible, |this| {
-                this.role(gpui::Role::Button)
-                    .aria_label(token.token().label().clone())
-                    .on_a11y_action(gpui::AccessibleAction::Click, move |_, window, cx| {
-                        let state = accessible_state.read(cx);
-                        let activation = state
-                            .token_spans()
-                            .iter()
-                            .find(|s| s.range().start == start)
-                            .and_then(|span| {
-                                state.range_to_bounds(&span.range()).and_then(|bounds| {
-                                    state.token_activation(
-                                        start,
-                                        bounds,
-                                        gpui::ClickEvent::Keyboard(gpui::KeyboardClickEvent {
-                                            bounds,
-                                            ..Default::default()
-                                        }),
-                                    )
-                                })
-                            });
-                        if let Some((listener, event)) = activation {
-                            listener(&event, window, cx);
-                        }
-                    })
-            })
-            .capture_any_mouse_down(move |_, window, cx| {
-                if disabled {
-                    window.prevent_default();
-                    cx.stop_propagation();
-                }
-            })
-            .capture_any_mouse_up(move |_, window, cx| {
-                if disabled {
-                    window.prevent_default();
-                    cx.stop_propagation();
-                }
-            })
-            .capture_key_down(move |_, _, cx| {
-                if disabled {
-                    cx.stop_propagation();
-                }
-            })
-            .on_mouse_down(MouseButton::Left, move |event, window, cx| {
-                if window.default_prevented() {
-                    return;
-                }
-                down_state.update(cx, |state, cx| {
-                    state.pressed_token = None;
-                    if event.click_count == 2 {
-                        if let Some(span) = state
-                            .token_spans()
-                            .iter()
-                            .find(|s| s.range().start == start)
-                        {
-                            state.set_selected_range(span.range(), cx);
-                            state.focus(window, cx);
-                            window.prevent_default();
-                        }
-                    } else if event.click_count == 1
-                        && !event.modifiers.shift
-                        && !event.modifiers.alt
-                    {
-                        state.pressed_token =
-                            Some((start, state.document_revision, event.position));
-                    }
-                });
-            })
-            .on_mouse_move(move |event, _, cx| {
-                move_state.update(cx, |state, _| {
-                    if state.pressed_token.as_ref().is_some_and(|(_, _, p)| {
-                        (event.position.x - p.x).abs() + (event.position.y - p.y).abs() > px(4.)
-                    }) {
-                        state.pressed_token = None;
-                    }
-                });
-            })
-            .on_click(move |event, window, cx| {
-                let activation = click_state.update(cx, |state, cx| {
-                    let (pressed, revision, _) = state.pressed_token.take()?;
-                    if pressed != start || revision != state.document_revision {
-                        return None;
-                    }
-                    if event.modifiers().shift || event.modifiers().alt {
-                        return None;
-                    }
-                    let span = state
-                        .token_spans()
-                        .iter()
-                        .find(|s| s.range().start == start)?
-                        .clone();
-                    // A click selects the whole token; opening it is the
-                    // listener's decision.
-                    state.set_selected_range(span.range(), cx);
-                    let bounds = state.range_to_bounds(&span.range())?;
-                    state.token_activation(start, bounds, event.clone())
-                });
-                if let Some((listener, event)) = activation {
-                    listener(&event, window, cx);
-                }
-            })
-            .on_hover(move |hovered, window, cx| {
-                // Hover never selects or edits; it only reports presence so the
-                // application can show a tooltip or run custom logic.
-                let hovered = *hovered;
-                let activation = hover_state.update(cx, |state, _| {
-                    // Anchor to the real laid-out token rect, not the
-                    // range-to-bounds guess: a token at a soft-wrap boundary
-                    // would otherwise report a zero/negative width or a
-                    // two-row height.
-                    let bounds = if hovered {
-                        state.token_bounds.get(&start).copied()?
-                    } else {
-                        // Exits use entry geometry even if an earlier callback
-                        // removed the token and its current bounds.
-                        Bounds::default()
-                    };
-                    state.token_hover(start, bounds, hovered, Some(&hover_token))
-                });
-                if let Some((listener, event)) = activation {
-                    listener(&event, window, cx);
-                }
-            })
-            .child(child)
-            .into_any_element()
-    }
-
-    fn measure_tokens(
-        &self,
-        width: Pixels,
-        line_height: Pixels,
-        viewport: Pixels,
-        window: &mut Window,
-        cx: &mut App,
-    ) -> std::collections::HashMap<usize, (AnyElement, Size<Pixels>)> {
-        let style = window.text_style();
-        let state = self.state.read(cx);
-        let key = (
-            style.font(),
-            style.font_size.to_pixels(window.rem_size()),
-            width,
-            line_height,
-            state.is_single_line() || !state.soft_wrap,
-        );
-        if !state.tokens_visible() {
-            if state.token_layout_cache.is_none() {
-                let mut exit = self.state.update(cx, |state, _| {
-                    state.token_bounds.clear();
-                    state.reconcile_token_hover()
-                });
-                while let Some((listener, event)) = exit {
-                    listener(&event, window, cx);
-                    exit = self
-                        .state
-                        .update(cx, |state, _| state.reconcile_token_hover());
-                }
-                return Default::default();
-            }
-            self.state.update(cx, |state, cx| {
-                state.display_map.set_inline_metrics(Rc::from([]), cx)
-            });
-            let mut exit = self.state.update(cx, |state, _| {
-                state.token_bounds.clear();
-                state.reconcile_token_hover()
-            });
-            while let Some((listener, event)) = exit {
-                listener(&event, window, cx);
-                exit = self
-                    .state
-                    .update(cx, |state, _| state.reconcile_token_hover());
-            }
-            return Default::default();
-        }
-        let revision = state.document_revision;
-        let cache = state.token_layout_cache.as_ref();
-        let all = cache.is_none_or(|cache| {
-            cache.key.as_ref() != Some(&key)
-                || cache.revision != revision
-                || state
-                    .token_spans()
-                    .iter()
-                    .any(|span| !cache.widths.contains_key(span.token()))
-        });
-        let scroll_y = state
-            .deferred_scroll_y_f64
-            .unwrap_or_else(|| state.effective_scroll_y_f64());
-        let (visible, _, _, _, _) =
-            self.calculate_visible_range(state, line_height, viewport, scroll_y);
-        let start = state.text.line_start_offset(visible.start);
-        let end = state.text.line_end_offset(visible.end.saturating_sub(1));
-        let spans = state.token_spans();
-        let first = if all {
-            0
-        } else {
-            spans.partition_point(|s| s.range().end <= start)
-        };
-        let contexts: Vec<_> = spans[first..]
-            .iter()
-            .take_while(|s| all || s.range().start <= end)
-            .filter(|span| {
-                let range = span.range();
-                (range.start <= end && range.end >= start)
-                    || cache.is_none_or(|cache| {
-                        cache.key.as_ref() != Some(&key) || !cache.widths.contains_key(span.token())
-                    })
-            })
-            .map(|span| state.token_context(span, line_height, width))
-            .collect();
-        let mut elements = std::collections::HashMap::new();
-        let mut measured = Vec::new();
-        for token in contexts {
-            let mut element = self.token_element(&token, window, cx);
-            let size = element.layout_as_root(
-                size(
-                    gpui::AvailableSpace::MaxContent,
-                    gpui::AvailableSpace::Definite(line_height),
-                ),
-                window,
-                cx,
-            );
-            measured.push((token.token().clone(), size.width.min(width).max(px(1.))));
-            elements.insert(token.range().start, (element, size));
-        }
-        self.state.update(cx, |state, cx| {
-            let mut cache = state.token_layout_cache.take().unwrap_or_default();
-            let mut changed = cache.key.as_ref() != Some(&key) || cache.revision != revision;
-            if cache.key.as_ref() != Some(&key) {
-                cache.widths.clear();
-            }
-            for (token, width) in measured {
-                changed |= cache.widths.get(&token) != Some(&width);
-                cache.widths.insert(token, width);
-            }
-            cache.key = Some(key);
-            if changed {
-                let spans = state.token_spans();
-                let tokens: std::collections::HashSet<_> =
-                    spans.iter().map(|s| s.token()).collect();
-                cache.widths.retain(|token, _| tokens.contains(token));
-                cache.metrics = spans
-                    .iter()
-                    .filter_map(|span| {
-                        cache
-                            .widths
-                            .get(span.token())
-                            .map(|width| (span.range(), *width))
-                    })
-                    .collect();
-                cache.revision = revision;
-                if state.is_single_line() || !state.soft_wrap {
-                    let mut rows: Vec<_> = spans
-                        .iter()
-                        .map(|s| state.text.offset_to_point(s.range().start).row)
-                        .collect();
-                    rows.push(state.display_map.longest_row());
-                    rows.sort_unstable();
-                    rows.dedup();
-                    cache.unwrapped_width = rows
-                        .into_iter()
-                        .map(|row| {
-                            let start = state.text.line_start_offset(row);
-                            let text = state.text.slice_line(row).to_string();
-                            let mut offset = 0;
-                            let mut width = px(0.);
-                            let first = spans.partition_point(|s| s.range().end <= start);
-                            for span in spans[first..]
-                                .iter()
-                                .take_while(|s| s.range().start < start + text.len())
-                            {
-                                let local = span.range().start - start..span.range().end - start;
-                                let part = &text[offset..local.start];
-                                width += window
-                                    .text_system()
-                                    .shape_line(
-                                        part.to_owned().into(),
-                                        style.font_size.to_pixels(window.rem_size()),
-                                        &[style.to_run(part.len())],
-                                        None,
-                                    )
-                                    .width;
-                                width +=
-                                    cache.widths.get(span.token()).copied().unwrap_or_default();
-                                offset = local.end;
-                            }
-                            let part = &text[offset..];
-                            width
-                                + window
-                                    .text_system()
-                                    .shape_line(
-                                        part.to_owned().into(),
-                                        style.font_size.to_pixels(window.rem_size()),
-                                        &[style.to_run(part.len())],
-                                        None,
-                                    )
-                                    .width
-                        })
-                        .max()
-                        .unwrap_or_default();
-                }
-            }
-            let metrics = cache.metrics.clone();
-            state.token_layout_cache = Some(cache);
-            state.display_map.set_inline_metrics(metrics, cx);
-            if state.mode.is_auto_grow() {
-                let rows = state.mode.rows();
-                state.mode.update_auto_grow(&state.display_map);
-                if state.mode.rows() != rows {
-                    cx.notify();
-                }
-            }
-        });
-        elements
-    }
-
-    fn layout_token_lines(
-        state: &InputBaseState<M>,
-        last_layout: &LastLayout,
-        font_size: Pixels,
-        runs: &[TextRun],
-        window: &mut Window,
-    ) -> Vec<LineLayout> {
-        use crate::base::input::display_map::{InlineFragment, InputLine};
-        let spans = state.token_spans();
-        let cache = state
-            .token_layout_cache
-            .as_ref()
-            .expect("tokens measured before shaping");
-        let mut run_offset = 0;
-        last_layout
-            .visible_buffer_lines
-            .iter()
-            .map(|&row| {
-                let line_start = state.text.line_start_offset(row);
-                let text: String = state.text.slice_line(row).into();
-                let ranges = if state.is_single_line() {
-                    smallvec::smallvec![0..text.len()]
-                } else {
-                    state
-                        .display_map
-                        .line(row)
-                        .expect("prepared line")
-                        .wrapped_lines
-                        .clone()
-                };
-                let mut lines: SmallVec<[InputLine; 1]> = SmallVec::new();
-                for range in ranges {
-                    let mut fragments = Vec::new();
-                    let mut offset = range.start;
-                    let mut x = px(0.);
-                    let first =
-                        spans.partition_point(|s| s.range().end <= line_start + range.start);
-                    for span in spans[first..]
-                        .iter()
-                        .take_while(|s| s.range().start < line_start + range.end)
-                    {
-                        let local = span.range().start - line_start..span.range().end - line_start;
-                        if offset < local.start {
-                            let part = offset..local.start;
-                            let shaped = window.text_system().shape_line(
-                                text[part.clone()].to_owned().into(),
-                                font_size,
-                                &runs_for_range(runs, run_offset, &part),
-                                None,
-                            );
-                            let width = shaped.width;
-                            fragments.push(InlineFragment {
-                                range: part.start - range.start..part.end - range.start,
-                                x,
-                                width,
-                                text: Some(shaped),
-                                cells: None,
-                                caret_before: false,
-                            });
-                            x += width;
-                        }
-                        let width = cache.widths.get(span.token()).copied().unwrap_or_default();
-                        fragments.push(InlineFragment {
-                            range: local.start - range.start..local.end - range.start,
-                            x,
-                            width,
-                            text: None,
-                            cells: None,
-                            caret_before: false,
-                        });
-                        x += width;
-                        offset = local.end;
-                    }
-                    if offset < range.end {
-                        let part = offset..range.end;
-                        let shaped = window.text_system().shape_line(
-                            text[part.clone()].to_owned().into(),
-                            font_size,
-                            &runs_for_range(runs, run_offset, &part),
-                            None,
-                        );
-                        let width = shaped.width;
-                        fragments.push(InlineFragment {
-                            range: part.start - range.start..part.end - range.start,
-                            x,
-                            width,
-                            text: Some(shaped),
-                            cells: None,
-                            caret_before: false,
-                        });
-                    }
-                    lines.push(InputLine::inline(text[range].to_owned().into(), fragments));
-                }
-                let indent = state.display_map.line(row).map_or(0, |line| line.indent);
-                let wrap_indent = if indent > 0 && lines.len() > 1 {
-                    let bytes = text
-                        .char_indices()
-                        .nth(indent as usize)
-                        .map_or(text.len(), |(ix, _)| ix);
-                    lines[0].x_for_index(bytes)
-                } else {
-                    px(0.)
-                };
-                run_offset += text.len() + 1;
-                LineLayout::new()
-                    .inline_lines(lines)
-                    .wrap_indent(wrap_indent)
-            })
-            .collect()
-    }
-
     /// Asks the scroll containers around a focused input to bring it into
     /// view, once when it gains focus and again whenever the fully visible
     /// part of the window changes, so manual scrolling in between is left
@@ -1810,87 +1168,6 @@ impl<M: InputModeKind> TextElement<M> {
         window.request_autoscroll(request.dilate(REVEAL_MARGIN));
     }
 
-    fn prepaint_tokens(
-        &self,
-        layout: &LastLayout,
-        bounds: Bounds<Pixels>,
-        mut measured: std::collections::HashMap<usize, (AnyElement, Size<Pixels>)>,
-        window: &mut Window,
-        cx: &mut App,
-    ) -> Vec<AnyElement> {
-        let state = self.state.read(cx);
-        if !state.tokens_visible() {
-            let mut exit = self.state.update(cx, |state, _| {
-                state.token_bounds.clear();
-                state.reconcile_token_hover()
-            });
-            while let Some((listener, event)) = exit {
-                listener(&event, window, cx);
-                exit = self
-                    .state
-                    .update(cx, |state, _| state.reconcile_token_hover());
-            }
-            return vec![];
-        }
-        let width = state
-            .token_layout_cache
-            .as_ref()
-            .and_then(|c| c.key.as_ref())
-            .map_or(bounds.size.width, |k| k.2);
-        let mut placements = Vec::new();
-        let mut y = layout.visible_top;
-        for (ix, &row) in layout.visible_buffer_lines.iter().enumerate() {
-            let start = state.text.line_start_offset(row);
-            let end = state.text.line_end_offset(row);
-            let spans = state.token_spans();
-            let first = spans.partition_point(|s| s.range().end <= start);
-            for span in spans[first..].iter().take_while(|s| s.range().start < end) {
-                if let Some(position) =
-                    layout.lines[ix].position_for_index(span.range().start - start, layout, false)
-                {
-                    placements.push((
-                        state.token_context(span, layout.line_height, width),
-                        bounds.origin + position + point(layout.text_origin_x, y),
-                    ));
-                }
-            }
-            y += layout.lines[ix].size(layout.line_height).height;
-        }
-        let mut out = Vec::new();
-        let mut token_bounds = std::collections::HashMap::new();
-        for (token, origin) in placements {
-            let (mut element, element_size) = match measured.remove(&token.range().start) {
-                Some(found) => found,
-                None => {
-                    let mut element = self.token_element(&token, window, cx);
-                    let element_size = element.layout_as_root(
-                        size(
-                            gpui::AvailableSpace::MaxContent,
-                            gpui::AvailableSpace::Definite(layout.line_height),
-                        ),
-                        window,
-                        cx,
-                    );
-                    (element, element_size)
-                }
-            };
-            element.prepaint_at(origin, window, cx);
-            token_bounds.insert(token.range().start, Bounds::new(origin, element_size));
-            out.push(element);
-        }
-        let mut exit = self.state.update(cx, |state, _| {
-            state.token_bounds = token_bounds;
-            state.reconcile_token_hover()
-        });
-        while let Some((listener, event)) = exit {
-            listener(&event, window, cx);
-            exit = self
-                .state
-                .update(cx, |state, _| state.reconcile_token_hover());
-        }
-        out
-    }
-
     #[allow(clippy::too_many_arguments)]
     fn layout_lines(
         state: &InputBaseState<M>,
@@ -1905,9 +1182,6 @@ impl<M: InputModeKind> TextElement<M> {
         window: &mut Window,
     ) -> Vec<LineLayout> {
         let is_single_line = state.is_single_line();
-        if state.tokens_visible() {
-            return Self::layout_token_lines(state, last_layout, font_size, runs, window);
-        }
 
         let tab_stop = tab_stop_width(
             window.text_system(),
@@ -2154,14 +1428,13 @@ impl<M: InputModeKind> TextElement<M> {
         let eligible = state.is_multi_line()
             && !state.soft_wrap
             && !state.masked
-            && !state.tokens_visible()
             && state.text_align == TextAlign::Left
             && state.text.len() > 0;
         (eligible && state.long_lines.borrow_mut().advance(window).is_some())
             .then(|| -scroll_x..(-scroll_x + text_width.max(px(0.))))
     }
 
-    /// Compose the text decorations and misspelling underlines for the visible range.
+    /// Compose the misspelling underlines for the visible range.
     fn highlight_lines(
         &mut self,
         _visible_buffer_lines: &[usize],
@@ -2181,20 +1454,10 @@ impl<M: InputModeKind> TextElement<M> {
         let misspelled: Vec<_> = state
             .misspellings_shown(cx)
             .into_iter()
-            .map(|range| TextDecoration::new(range, style))
+            .map(|range| (range, style))
             .collect();
         (!state.masked)
-            .then(|| {
-                compose_decoration_collections(
-                    Vec::new(),
-                    state
-                        .extras
-                        .decoration_layers()
-                        .into_iter()
-                        .chain(std::iter::once(&misspelled[..])),
-                    visible_byte_range.clone(),
-                )
-            })
+            .then(|| compose_decorations(Vec::new(), misspelled, visible_byte_range.clone()))
             .flatten()
     }
 }
@@ -2208,13 +1471,11 @@ struct CursorRenderInfo {
 
 pub(super) struct PrepaintState {
     last_layout: LastLayout,
-    token_elements: Vec<AnyElement>,
     scroll_size: Size<Pixels>,
     cursor_infos: Vec<CursorRenderInfo>,
     #[allow(dead_code)]
     cursor_scroll_offset: Point<Pixels>,
     selection_paths: Vec<Path>,
-    search_match_paths: Vec<(Path, bool)>,
     hitbox: Hitbox,
     bounds: Bounds<Pixels>,
 }
@@ -2392,7 +1653,6 @@ impl<M: InputModeKind> Element for TextElement<M> {
             state.display_map.set_font(font, text_size, cx);
             let tab_size = state.mode.tab_size().tab_size;
             state.display_map.set_tab_size(tab_size, cx);
-            state.sync_font_spans(cx);
             state.display_map.ensure_text_prepared(&state.text, cx);
             state.release_interrupted_scroll();
             if cx.reduce_motion() {
@@ -2453,13 +1713,6 @@ impl<M: InputModeKind> Element for TextElement<M> {
         }
 
         let line_height = window.line_height();
-        let token_elements = self.measure_tokens(
-            (text_width - RIGHT_MARGIN).max(px(1.)),
-            line_height,
-            bounds.size.height,
-            window,
-            cx,
-        );
         let (resolved_scroll_y_f64, reveal_on_resize, resize_reveal_owned) =
             self.resolve_vertical_scroll_f64(bounds.size, line_height, window, cx);
         let state = self.state.read(cx);
@@ -2698,16 +1951,6 @@ impl<M: InputModeKind> Element for TextElement<M> {
                 .longest_line_width
                 .set(Some((key, longest_line_width)));
         }
-        if state.tokens_visible() {
-            longest_line_width = if let Some(width) = wrap_width {
-                width
-            } else {
-                state
-                    .token_layout_cache
-                    .as_ref()
-                    .map_or(px(0.), |cache| cache.unwrapped_width)
-            };
-        }
         last_layout.lines = Rc::new(lines);
 
         let display_rows = state.display_map.display_row_count();
@@ -2853,7 +2096,6 @@ impl<M: InputModeKind> Element for TextElement<M> {
             state.prepaint_caret_geometry = caret_geometry;
         });
 
-        let search_match_paths = self.layout_search_matches(&last_layout, &mut bounds, cx);
         let selection_paths = self.layout_selections(&last_layout, &mut bounds, window, cx);
         let state = self.state.read(cx);
         state
@@ -2876,8 +2118,6 @@ impl<M: InputModeKind> Element for TextElement<M> {
             window,
             cx,
         );
-
-        let token_elements = self.prepaint_tokens(&last_layout, bounds, token_elements, window, cx);
 
         // The layout is published here, at the end of prepaint, not in paint.
         // Under GPUI Fast a view drawn again from the last frame around a view
@@ -2947,7 +2187,6 @@ impl<M: InputModeKind> Element for TextElement<M> {
         });
 
         PrepaintState {
-            token_elements,
             hitbox,
             bounds,
             last_layout,
@@ -2955,7 +2194,6 @@ impl<M: InputModeKind> Element for TextElement<M> {
             cursor_infos,
             cursor_scroll_offset,
             selection_paths,
-            search_match_paths,
         }
     }
 
@@ -3032,18 +2270,6 @@ impl<M: InputModeKind> Element for TextElement<M> {
             }
 
             if window.is_window_active() {
-                let secondary_selection = Hsla {
-                    s: 0.1,
-                    ..style.selection
-                };
-                for (path, is_active) in prepaint.search_match_paths.iter() {
-                    window.paint_path(path.clone(), secondary_selection);
-
-                    if *is_active {
-                        window.paint_path(path.clone(), style.selection);
-                    }
-                }
-
                 for path in prepaint.selection_paths.drain(..) {
                     window.paint_path(path, style.selection);
                 }
@@ -3067,10 +2293,6 @@ impl<M: InputModeKind> Element for TextElement<M> {
                     window,
                     cx,
                 );
-            }
-
-            for element in &mut prepaint.token_elements {
-                element.paint(window, cx);
             }
 
             if focused && show_cursor {

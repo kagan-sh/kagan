@@ -34,10 +34,9 @@ local changes:
   ButtonIconVariant::Progress variant and the plot/progress theme fields, and Transition::curve.
   That removes 90 upstream tests (70 in base/plot, 7 in the progress modules, 4 in base/progress,
   9 in frontmatter, 2 in description_list).
-- Kept upstream inline tests for the kept modules: 2261 tests, matching
-  `cargo nextest list -p kg-kit --locked`. Dropped 151 upstream test functions: 61 from kept module
-  files and 90 from the trimmed modules above. Every dropped test is listed below by
-  `module::test_name` with its reason.
+- Upstream inline tests were stripped from the kept modules in 612c10ab9; no upstream
+  tests remain (`cargo nextest list -p kg-kit --locked`). The dropped-test names below are
+  historical: 151 upstream test functions were already dropped before that strip.
 - Remove dead helpers and test-only methods left unused by the dropped modules, and mark the
   remaining test-only helpers #[cfg(test)].
 - Dropped the unreferenced component/table, component/native_menu, component/notification,

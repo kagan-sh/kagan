@@ -2,7 +2,7 @@ pub use crate::base::{FocusableExt, RoleOverride, StyledExt, box_shadow, h_flex,
 pub use crate::component::sizing::{Sizable, Size, StyleSized};
 use gpui::{
     App, Bounds, BoxShadow, Corners, Edges, FocusHandle, Hsla, InteractiveElement as _,
-    IntoElement, ParentElement, Pixels, StyleRefinement, Styled, Window, canvas, div, hsla,
+    ParentElement, Pixels, StyleRefinement, Styled, Window, canvas, div, hsla,
     prelude::FluentBuilder as _, px,
 };
 use std::{cell::RefCell, rc::Rc};
@@ -274,11 +274,6 @@ pub(crate) fn focus_style_in<T: Styled + ParentElement>(
     )
 }
 
-/// Paint only the outside band, preserving translucent control backgrounds.
-pub(crate) fn focus_ring<T: Styled + ParentElement>(element: T, window: &Window, color: Hsla) -> T {
-    focus_ring_in(element, window, color, None)
-}
-
 /// As [`focus_ring`], but when `layer` is given the band is painted by that
 /// layer's [`FocusRingLayer::overlay`] instead of in place.
 pub(crate) fn focus_ring_in<T: Styled + ParentElement>(
@@ -349,29 +344,3 @@ struct FocusRingSlot {
 /// ring goes, and the overlay paints it there once every item is painted.
 #[derive(Clone, Default)]
 pub(crate) struct FocusRingLayer(Rc<RefCell<FocusRingSlot>>);
-
-impl FocusRingLayer {
-    /// The element that paints the ring; place it after the group's items.
-    pub(crate) fn overlay(&self) -> impl IntoElement {
-        let slot = self.0.clone();
-        canvas(
-            move |_, window, cx| {
-                let slot = slot.borrow();
-                let ((radius, color), bounds) = (slot.ring?, slot.bounds?);
-                let mut band = focus_ring_band(radius, color)
-                    .w(bounds.size.width)
-                    .h(bounds.size.height)
-                    .into_any_element();
-                band.prepaint_as_root(bounds.origin, bounds.size.into(), window, cx);
-                Some(band)
-            },
-            |_, band, window, cx| {
-                if let Some(mut band) = band {
-                    band.paint(window, cx);
-                }
-            },
-        )
-        .absolute()
-        .size_0()
-    }
-}
