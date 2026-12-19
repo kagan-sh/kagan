@@ -32,8 +32,6 @@ use kg_core::{Approval, Workspace};
 use kg_domain::{NotifyLevel, PluginId};
 use kg_kit::component::input::{InputEvent, InputState};
 use kg_kit::component::scroll::ScrollableElement as _;
-use kg_kit::component::searchable_list::SearchableVec;
-use kg_kit::component::select::{SelectEvent, SelectState};
 use kg_kit::component::{ActiveTheme as _, h_flex, v_flex};
 
 use super::Kagan;
@@ -43,7 +41,7 @@ use super::variables::Variables;
 use crate::theme::ThemeState;
 use crate::ui_observe::UiObserveExt as _;
 
-use fonts::{FontItem, FontSelect, font_items};
+use fonts::FontSelect;
 pub(super) use keyboard::{Recorder, plugin_commands};
 use nav::Category;
 pub(super) use plugins::Drafts;
@@ -133,7 +131,6 @@ pub(super) struct SettingsState {
     _archive_days_watch: Subscription,
     pub(super) ui_font: Entity<FontSelect>,
     pub(super) terminal_font: Entity<FontSelect>,
-    _font_watch: [Subscription; 2],
     pub(super) variables: Entity<Variables>,
     pub(super) rules: Entity<RulesEditor>,
 }
@@ -179,32 +176,8 @@ impl SettingsState {
         });
         let variables = cx.new(|cx| Variables::new(None, window, cx));
         let rules = cx.new(|cx| RulesEditor::new(None, window, cx));
-        let ui_font = cx.new(|cx| {
-            SelectState::new(SearchableVec::new(font_items(cx, false)), None, window, cx)
-                .searchable(true)
-        });
-        let terminal_font = cx.new(|cx| {
-            SelectState::new(SearchableVec::new(font_items(cx, true)), None, window, cx)
-                .searchable(true)
-        });
-        let ui_watch = cx.subscribe_in(
-            &ui_font,
-            window,
-            |_, _, event: &SelectEvent<SearchableVec<FontItem>>, _, cx| {
-                if let SelectEvent::Confirm(Some(name)) = event {
-                    super::layout::save(kg_domain::prefs::FONT_UI, name.clone(), cx);
-                }
-            },
-        );
-        let terminal_watch = cx.subscribe_in(
-            &terminal_font,
-            window,
-            |_, _, event: &SelectEvent<SearchableVec<FontItem>>, _, cx| {
-                if let SelectEvent::Confirm(Some(name)) = event {
-                    super::layout::save(kg_domain::prefs::FONT_TERMINAL, name.clone(), cx);
-                }
-            },
-        );
+        let ui_font = cx.new(|_| FontSelect::default());
+        let terminal_font = cx.new(|_| FontSelect::default());
         Self {
             variables,
             scroll: ScrollHandle::new(),
@@ -229,7 +202,6 @@ impl SettingsState {
             _archive_days_watch: archive_days_watch,
             ui_font,
             terminal_font,
-            _font_watch: [ui_watch, terminal_watch],
             rules,
         }
     }
@@ -320,8 +292,6 @@ impl Kagan {
         let archive_days = super::layout::read::<u32>(kg_domain::prefs::DELETE_ARCHIVED_DAYS, cx);
         let ui_name = super::layout::read::<String>(kg_domain::prefs::FONT_UI, cx);
         let terminal_name = super::layout::read::<String>(kg_domain::prefs::FONT_TERMINAL, cx);
-        let ui_fonts = font_items(cx, false);
-        let terminal_fonts = font_items(cx, true);
         let ui_font = self.settings.ui_font.clone();
         let terminal_font = self.settings.terminal_font.clone();
         let copy = super::layout::read::<bool>(kg_domain::prefs::TERMINAL_COPY_ON_SELECT, cx);
@@ -366,12 +336,12 @@ impl Kagan {
                 let days = archive_days.to_string();
                 archive_days_input.update(cx, |state, cx| state.set_value(days, window, cx));
                 ui_font.update(cx, |state, cx| {
-                    state.set_items(SearchableVec::new(ui_fonts), window, cx);
-                    state.set_selected_value(&ui_name, window, cx);
+                    state.set_selected(&ui_name);
+                    cx.notify();
                 });
                 terminal_font.update(cx, |state, cx| {
-                    state.set_items(SearchableVec::new(terminal_fonts), window, cx);
-                    state.set_selected_value(&terminal_name, window, cx);
+                    state.set_selected(&terminal_name);
+                    cx.notify();
                 });
             });
             let on = agent.await.ok().flatten().unwrap_or(true);

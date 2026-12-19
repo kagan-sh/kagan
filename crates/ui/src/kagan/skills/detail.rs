@@ -4,8 +4,8 @@ use gpui::{
     Role, StatefulInteractiveElement as _, Styled as _, Window, div,
 };
 use kg_domain::SkillSource;
+use kg_kit::base::TextView;
 use kg_kit::component::input::Textarea;
-use kg_kit::component::text::TextView;
 use kg_kit::component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex, v_flex};
 
 use super::list::source_label;

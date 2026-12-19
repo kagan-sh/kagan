@@ -4,7 +4,6 @@ mod description;
 mod dialog;
 mod dispatch_anchor;
 mod entrance;
-mod footer;
 mod header;
 mod title;
 
@@ -14,7 +13,6 @@ pub use description::DialogDescription;
 pub use dialog::*;
 pub(crate) use dispatch_anchor::DialogDispatchAnchor;
 pub use entrance::DialogEntrance;
-pub use footer::*;
 pub use header::DialogHeader;
 pub use title::DialogTitle;
 

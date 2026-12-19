@@ -347,9 +347,13 @@ impl RopeExt for Rope {
 
     fn position_to_offset(&self, pos: &Position) -> usize {
         let line = self.slice_line(pos.line as usize);
-        // Clamp out-of-range columns, then use Ropey's index to avoid rescanning long lines.
-        self.line_start_offset(pos.line as usize)
-            + line.char_to_byte_idx((pos.character as usize).min(line.len_chars()))
+        let character = pos.character as usize;
+        let byte = line
+            .chars()
+            .take(character)
+            .map(char::len_utf8)
+            .sum::<usize>();
+        self.line_start_offset(pos.line as usize) + byte
     }
 
     fn offset_to_position(&self, offset: usize) -> Position {

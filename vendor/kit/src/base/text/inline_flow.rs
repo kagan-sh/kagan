@@ -24,9 +24,7 @@ use super::{
         Inline, InlineHighlight, InlineState, aligned_row_left, code_insets, text_runs,
         text_size_ranges,
     },
-    inline_object::{InlineObject, MeasuredInlineObject},
     node::LinkMark,
-    range_highlight::RevealAt,
 };
 
 const IMAGE_LEN: usize = 1;
@@ -36,29 +34,9 @@ pub(super) struct InlineFlow {
     id: ElementId,
     items: Vec<InlineFlowItem>,
     link_click_handler: Option<Arc<LinkClickHandlerFn>>,
-    /// The block editor leaf this flow renders (design D3): its fragments
-    /// and atoms are reported to the editor sink as pieces.
-    editor_key: Option<u64>,
 }
 
-/// Bytes an image or custom inline node occupies in an editor leaf (one
-/// U+FFFC).
-const EDITOR_ATOM_LEN: usize = '\u{FFFC}'.len_utf8();
-
-pub(super) type InlineRenderer = dyn Fn(&super::InlineRenderContext, &mut Window, &mut App) -> Option<super::InlineElement>
-    + Send
-    + Sync;
-
 pub(super) enum InlineFlowItem {
-    Object {
-        text: SharedString,
-        id: usize,
-        renderer: Arc<InlineRenderer>,
-        accessibility_label: SharedString,
-        selected: Arc<Mutex<bool>>,
-        style: gpui::HighlightStyle,
-        link: Option<LinkMark>,
-    },
     Text {
         state: Arc<Mutex<InlineState>>,
         text: SharedString,
@@ -66,11 +44,6 @@ pub(super) enum InlineFlowItem {
         /// key, which compare them by pointer before element by element.
         links: Arc<[(Range<usize>, LinkMark)]>,
         highlights: Arc<[(Range<usize>, InlineHighlight)]>,
-        /// Range highlight backgrounds, in this item's byte space. They are
-        /// only painted, so unlike `highlights` they take no part in layout.
-        backgrounds: Vec<(Range<usize>, Hsla)>,
-        /// The start of a pending reveal, when it is in this item.
-        reveal: Option<RevealAt>,
     },
     Image {
         source: ImageSource,
@@ -81,8 +54,6 @@ pub(super) enum InlineFlowItem {
         width: Option<DefiniteLength>,
         height: Option<DefiniteLength>,
         vertical_align: VerticalAlign,
-        /// The source the image was drawn from, for hit testing.
-        span: Option<Range<usize>>,
     },
 }
 
@@ -205,18 +176,11 @@ struct InlineFlowLayout {
     /// Each line's number of fragments and the width of its text, laid out
     /// from the left for `text_align` to move within the flow's bounds.
     lines: Vec<(usize, Pixels)>,
-    empty_lines: Vec<(usize, Bounds<Pixels>)>,
     size: Size<Pixels>,
     wrap_width: Option<Pixels>,
 }
 
 enum PositionedFragment {
-    Object {
-        item_ix: usize,
-        origin: gpui::Point<Pixels>,
-        object: Box<MeasuredInlineObject>,
-        selection_bounds: Bounds<Pixels>,
-    },
     Text {
         item_ix: usize,
         origin: gpui::Point<Pixels>,
@@ -241,10 +205,7 @@ enum PositionedFragment {
 /// width, with the heights of its first and last rows.
 fn paragraph_rows(fragments: &[PositionedFragment], bounds: Bounds<Pixels>) -> ParagraphRows {
     let rows = fragments.iter().filter_map(|fragment| match fragment {
-        PositionedFragment::Object {
-            selection_bounds, ..
-        }
-        | PositionedFragment::Text {
+        PositionedFragment::Text {
             selection_bounds, ..
         } => Some(*selection_bounds),
         PositionedFragment::Image { .. } => None,
@@ -273,12 +234,6 @@ fn paragraph_rows(fragments: &[PositionedFragment], bounds: Bounds<Pixels>) -> P
 }
 
 enum MeasureItem {
-    Object {
-        text: SharedString,
-        id: usize,
-        renderer: Arc<InlineRenderer>,
-        style: gpui::HighlightStyle,
-    },
     Text {
         text: SharedString,
         links: Arc<[(Range<usize>, LinkMark)]>,
@@ -302,7 +257,6 @@ struct LineFragmentLayout {
 }
 
 enum LineFragmentKind {
-    Object(Box<MeasuredInlineObject>),
     Text {
         font_size: Pixels,
         text: SharedString,
@@ -330,13 +284,9 @@ impl CodeBox {
     }
 }
 
-/// Atom decorations are overlays so they remain visible over opaque content.
 pub(super) struct FlowPaintItem {
     element: AnyElement,
     background: Option<CodeBox>,
-    overlays: Vec<(Bounds<Pixels>, Hsla)>,
-    /// Where an image is drawn and the source it was drawn from.
-    image: Option<(Bounds<Pixels>, Range<usize>)>,
 }
 
 impl InlineFlow {
@@ -349,16 +299,7 @@ impl InlineFlow {
             id: id.into(),
             items,
             link_click_handler,
-            editor_key: None,
         }
-    }
-
-    pub(super) fn editor_key(mut self, key: Option<u64>) -> Self {
-        if let Some(key) = key {
-            self.id = ("editor-leaf", key).into();
-        }
-        self.editor_key = key;
-        self
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -444,10 +385,9 @@ impl Element for InlineFlow {
                     window,
                     cx,
                 )),
-                MeasureItem::Text { .. } | MeasureItem::Object { .. } => None,
+                MeasureItem::Text { .. } => None,
             })
             .collect::<Vec<_>>();
-        let objects = prepare_objects(&measure_items, &typography.text_style, window, cx);
         frame_state.borrow_mut().set_key(FlowLayoutKey {
             items: measure_items,
             image_sizes,
@@ -485,7 +425,6 @@ impl Element for InlineFlow {
                             layout_measured_flow(
                                 &key.items,
                                 &key.image_sizes,
-                                &objects,
                                 &typography.text_style,
                                 wrap_width,
                                 window,
@@ -536,101 +475,6 @@ impl Element for InlineFlow {
                 .collect(),
         };
 
-        // A reveal goes to the fragment it starts in. A line break lays out
-        // no fragment, so a reveal starting on one, or on an empty line, goes
-        // to the next fragment of its text, or to the last when none follows.
-        let reveal_fragment = layout
-            .fragments
-            .iter()
-            .enumerate()
-            .filter_map(|(ix, fragment)| {
-                let PositionedFragment::Text {
-                    item_ix,
-                    source_range,
-                    ..
-                } = fragment
-                else {
-                    return None;
-                };
-                let InlineFlowItem::Text {
-                    reveal: Some(reveal),
-                    ..
-                } = &self.items[*item_ix]
-                else {
-                    return None;
-                };
-                Some((ix, source_range.end > reveal.offset()))
-            })
-            .reduce(|found, next| if found.1 { found } else { next })
-            .map(|(ix, _)| ix);
-
-        // Editor leaf byte offset where each item starts: text items count
-        // their bytes, images and custom nodes one U+FFFC.
-        let editor = self.editor_key.zip(super::editor_seam::current());
-        // Ordinary TextViews do not allocate editor bookkeeping.
-        let item_starts: Vec<usize> = if let Some((key, sink)) = &editor {
-            sink.begin_pieces(*key);
-            let mut at = 0;
-            self.items
-                .iter()
-                .map(|item| {
-                    let start = at;
-                    at += match item {
-                        InlineFlowItem::Text { text, .. } => text.len(),
-                        _ => EDITOR_ATOM_LEN,
-                    };
-                    start
-                })
-                .collect()
-        } else {
-            Vec::new()
-        };
-        if let Some((key, sink)) = &editor {
-            for (start, line_bounds) in &layout.empty_lines {
-                // Flow layout uses a one-byte object placeholder; the public
-                // leaf coordinate space uses the three-byte U+FFFC instead.
-                let mut flow_start = 0;
-                let mut leaf_start = 0;
-                for item in &self.items {
-                    let len = match item {
-                        InlineFlowItem::Text { text, .. } => text.len(),
-                        _ => IMAGE_LEN,
-                    };
-                    if flow_start + len > *start {
-                        break;
-                    }
-                    flow_start += len;
-                    leaf_start += match item {
-                        InlineFlowItem::Text { text, .. } => text.len(),
-                        _ => EDITOR_ATOM_LEN,
-                    };
-                }
-                sink.report_empty_piece(
-                    *key,
-                    leaf_start + start - flow_start,
-                    Bounds::new(
-                        bounds.origin + line_bounds.origin + point(line_left(Pixels::ZERO), px(0.)),
-                        line_bounds.size,
-                    ),
-                );
-            }
-        }
-        let decorations = editor.as_ref().map(|(key, sink)| sink.backgrounds(*key));
-        let report_box = |item_ix: usize, bounds: Bounds<Pixels>| {
-            let mut overlays = Vec::new();
-            if let Some((key, sink)) = &editor {
-                let start = item_starts[item_ix];
-                let end = start + EDITOR_ATOM_LEN;
-                sink.report_box_piece(*key, start..end, bounds);
-                for (range, color) in decorations.as_deref().unwrap_or_default() {
-                    if range.start < range.end && range.start < end && range.end > start {
-                        overlays.push((bounds, *color));
-                    }
-                }
-            }
-            overlays
-        };
-
         // A triple click anywhere in the flow selects the whole paragraph,
         // every row of it, as it does in a paragraph of plain text.
         let paragraph_rows = paragraph_rows(&layout.fragments, bounds);
@@ -642,53 +486,6 @@ impl Element for InlineFlow {
                     px(0.),
                 );
             match fragment {
-                PositionedFragment::Object {
-                    item_ix,
-                    origin,
-                    object,
-                    selection_bounds,
-                } => {
-                    let InlineFlowItem::Object {
-                        text,
-                        id,
-                        accessibility_label,
-                        selected,
-                        link,
-                        ..
-                    } = &self.items[*item_ix]
-                    else {
-                        continue;
-                    };
-                    let object_size = object.metrics.size;
-                    let overlays =
-                        report_box(*item_ix, Bounds::new(flow_origin + *origin, object_size));
-                    let mut element = InlineObject::new(
-                        ("inline-object", *id),
-                        text.clone(),
-                        accessibility_label.clone(),
-                        (**object).clone(),
-                        selected.clone(),
-                        Bounds::new(flow_origin + selection_bounds.origin, selection_bounds.size),
-                        paragraph_rows,
-                    )
-                    .link(link.clone(), self.link_click_handler.clone())
-                    .into_any_element();
-                    element.prepaint_as_root(
-                        flow_origin + *origin,
-                        size(
-                            AvailableSpace::Definite(object_size.width),
-                            AvailableSpace::Definite(object_size.height),
-                        ),
-                        window,
-                        cx,
-                    );
-                    elements.push(FlowPaintItem {
-                        element,
-                        background: None,
-                        overlays,
-                        image: None,
-                    });
-                }
                 PositionedFragment::Text {
                     item_ix,
                     origin,
@@ -703,8 +500,6 @@ impl Element for InlineFlow {
                 } => {
                     let InlineFlowItem::Text {
                         state: source_state,
-                        backgrounds,
-                        reveal,
                         ..
                     } = &self.items[*item_ix]
                     else {
@@ -737,24 +532,7 @@ impl Element for InlineFlow {
                         self.link_click_handler.clone(),
                     )
                     .selection_source(source_state.clone(), source_range.clone())
-                    .range_backgrounds(slice_ranges(
-                        backgrounds,
-                        source_range.start,
-                        source_range.end,
-                        |range, color| (range, *color),
-                    ))
-                    .reveal(
-                        reveal
-                            .as_ref()
-                            .filter(|_| reveal_fragment == Some(fragment_ix))
-                            .map(|reveal| reveal.clamp(source_range.start, source_range.end)),
-                    )
                     .text_style(fragment_style.clone());
-                    let element = element.editor_piece(
-                        editor
-                            .as_ref()
-                            .map(|(key, _)| (*key, item_starts[*item_ix] + source_range.start)),
-                    );
                     let mut element = element
                         .selection_bounds(Bounds::new(
                             point(bounds.left(), bounds.top() + selection_bounds.top()),
@@ -789,8 +567,6 @@ impl Element for InlineFlow {
                     elements.push(FlowPaintItem {
                         element,
                         background,
-                        overlays: Vec::new(),
-                        image: None,
                     });
                 }
                 PositionedFragment::Image {
@@ -803,15 +579,12 @@ impl Element for InlineFlow {
                         link,
                         title,
                         alt,
-                        span,
                         ..
                     } = &self.items[*item_ix]
                     else {
                         continue;
                     };
                     let (origin, fragment_size) = (*origin, *fragment_size);
-                    let image_bounds = Bounds::new(flow_origin + origin, fragment_size);
-                    let overlays = report_box(*item_ix, image_bounds);
                     let mut element = Self::image_element(
                         elements.len(),
                         source,
@@ -835,8 +608,6 @@ impl Element for InlineFlow {
                     elements.push(FlowPaintItem {
                         element,
                         background: None,
-                        overlays,
-                        image: span.clone().map(|span| (image_bounds, span)),
                     });
                 }
             }
@@ -864,8 +635,6 @@ impl Element for InlineFlow {
         let preserve_selection = view
             .as_ref()
             .is_some_and(|view| view.read(cx).preserve_inline_selection);
-        // Images record where they painted only for hit testing.
-        let hit_test_view = view.filter(|view| view.read(cx).selection_adapter.records_hit_test());
         for item in &self.items {
             if !preserve_selection
                 && let InlineFlowItem::Text { state, .. } = item
@@ -878,15 +647,8 @@ impl Element for InlineFlow {
         for FlowPaintItem {
             element,
             background,
-            overlays,
-            image,
         } in prepaint
         {
-            if let Some(((bounds, span), view)) = image.as_ref().zip(hit_test_view.as_ref()) {
-                view.read(cx)
-                    .selection_adapter
-                    .register_image(*bounds, span.clone());
-            }
             if let Some(code) = background {
                 let mut style = gpui::Style::default();
                 style.corner_radii = gpui::Corners {
@@ -899,9 +661,6 @@ impl Element for InlineFlow {
                 style.paint(code.bounds, window, cx, |_, _| {});
             }
             element.paint(window, cx);
-            for (bounds, color) in overlays {
-                window.paint_quad(gpui::fill(*bounds, *color));
-            }
         }
     }
 }
@@ -909,18 +668,6 @@ impl Element for InlineFlow {
 impl From<&InlineFlowItem> for MeasureItem {
     fn from(item: &InlineFlowItem) -> Self {
         match item {
-            InlineFlowItem::Object {
-                text,
-                id,
-                renderer,
-                style,
-                ..
-            } => Self::Object {
-                text: text.clone(),
-                id: *id,
-                renderer: renderer.clone(),
-                style: *style,
-            },
             InlineFlowItem::Text {
                 state: _,
                 text,
@@ -954,11 +701,11 @@ impl MeasureItem {
     fn len(&self) -> usize {
         match self {
             MeasureItem::Text { text, .. } => text.len(),
-            MeasureItem::Image { .. } | MeasureItem::Object { .. } => IMAGE_LEN,
+            MeasureItem::Image { .. } => IMAGE_LEN,
         }
     }
 
-    /// Whether `other` lays out the same as this item. An object is
+    /// Whether `other` lays out the same as this item. An image is
     /// rendered anew every frame, so a flow with one is never reused.
     ///
     /// A paragraph that has not changed hands over the text, links and
@@ -1008,7 +755,7 @@ impl MeasureItem {
     }
 }
 
-/// Intrinsic width for table sizing, using the same objects and wrapping inputs as painting.
+/// Intrinsic width for table sizing, using the same wrapping inputs as painting.
 pub(super) fn intrinsic_width(
     items: &[InlineFlowItem],
     window: &mut Window,
@@ -1048,45 +795,6 @@ pub(super) fn intrinsic_width(
         .width
 }
 
-fn prepare_objects(
-    items: &[MeasureItem],
-    text_style: &TextStyle,
-    window: &mut Window,
-    cx: &mut App,
-) -> Vec<Option<MeasuredInlineObject>> {
-    items
-        .iter()
-        .map(|item| match item {
-            MeasureItem::Object {
-                text,
-                id,
-                renderer,
-                style,
-            } => {
-                let style = text_style.clone().highlight(*style);
-                let context = super::InlineRenderContext::new(
-                    style.clone(),
-                    style.font_size.to_pixels(window.rem_size()),
-                    style.line_height_in_pixels(window.rem_size()),
-                    window.rem_size(),
-                );
-                // Must be the id `InlineObject` paints under: GPUI asserts a
-                // stateful child (a plugin's HoverCard) sees the same id path
-                // in request_layout as in prepaint, and the element is laid
-                // out here but painted inside `InlineObject`.
-                Some(window.with_id(("inline-object", *id), |window| {
-                    let element = window
-                        .with_text_style(Some(style.subtract(&Default::default())), |window| {
-                            renderer(&context, window, cx)
-                        });
-                    MeasuredInlineObject::measure(text, element, &style, window, cx)
-                }))
-            }
-            _ => None,
-        })
-        .collect()
-}
-
 fn layout_flow(
     items: &[MeasureItem],
     image_sizes: &[Option<Size<Pixels>>],
@@ -1095,16 +803,7 @@ fn layout_flow(
     window: &mut Window,
     cx: &mut App,
 ) -> InlineFlowLayout {
-    let objects = prepare_objects(items, text_style, window, cx);
-    layout_measured_flow(
-        items,
-        image_sizes,
-        &objects,
-        text_style,
-        wrap_width,
-        window,
-        cx,
-    )
+    layout_measured_flow(items, image_sizes, text_style, wrap_width, window, cx)
 }
 
 /// Counts `units` of line work for the tests (`LINE_WORK`).
@@ -1115,7 +814,6 @@ fn count_line_work(units: usize) {
 fn layout_measured_flow(
     items: &[MeasureItem],
     image_sizes: &[Option<Size<Pixels>>],
-    prepared_objects: &[Option<MeasuredInlineObject>],
     text_style: &TextStyle,
     wrap_width: Option<Pixels>,
     window: &mut Window,
@@ -1129,14 +827,8 @@ fn layout_measured_flow(
         return InlineFlowLayout::default();
     }
 
-    let objects = prepared_objects
-        .iter()
-        .map(|object| object.clone().map(|object| object.fit_text(wrap_width)))
-        .collect::<Vec<_>>();
     // An image wider than the wrap is narrowed to it, in its ratio, the way
-    // the image-alone path narrows with `max_w(relative(1.))`; text objects
-    // already fit above. The measured sizes stay cached: this makes a
-    // per-layout copy, as `fit_text` does for objects.
+    // the image-alone path narrows with `max_w(relative(1.))`.
     let image_sizes = image_sizes
         .iter()
         .map(|image_size| {
@@ -1151,17 +843,9 @@ fn layout_measured_flow(
             })
         })
         .collect::<Vec<_>>();
-    let line_ranges = line_ranges(
-        &flow,
-        &image_sizes,
-        &objects,
-        text_style,
-        wrap_width,
-        window,
-    );
+    let line_ranges = line_ranges(&flow, &image_sizes, text_style, wrap_width, window);
     let mut fragments = Vec::new();
     let mut lines = Vec::with_capacity(line_ranges.len());
-    let mut empty_lines = Vec::new();
     let mut max_width = Pixels::ZERO;
     let mut y = Pixels::ZERO;
 
@@ -1184,10 +868,6 @@ fn layout_measured_flow(
         let mut line_width = Pixels::ZERO;
         let mut line_ascent = body_baseline;
         let mut line_descent = line_height - body_baseline;
-        // `top` and `bottom` images align with the whole line box, which is
-        // known only once every other fragment of the line is placed.
-        let mut line_aligned = Vec::new();
-
         for (item_ix, item, item_range) in flow.over(&line_range) {
             let (item_start, item_end) = (item_range.start, item_range.end);
             match item {
@@ -1272,84 +952,26 @@ fn layout_measured_flow(
                         });
                     }
                 }
-                MeasureItem::Object { .. } => {
-                    let object = objects[item_ix].as_ref().unwrap().clone();
-                    let metrics = object.metrics;
-                    line_ascent = line_ascent.max(metrics.baseline);
-                    line_descent = line_descent.max(metrics.size.height - metrics.baseline);
-                    line_width += metrics.size.width;
-                    line_fragments.push(LineFragmentLayout {
-                        item_ix,
-                        kind: LineFragmentKind::Object(Box::new(object)),
-                        size: metrics.size,
-                        source_range: 0..IMAGE_LEN,
-                        baseline: metrics.baseline,
-                    });
-                }
-                MeasureItem::Image { vertical_align, .. } => {
+                MeasureItem::Image { .. } => {
                     if line_range.start <= item_start && item_end <= line_range.end {
                         let size = image_sizes[item_ix]
                             .expect("image size should be measured before layout");
                         line_width += size.width;
-                        // The distance from the image top to the line's
-                        // baseline, which places the image in the line.
-                        let baseline = match vertical_align {
-                            VerticalAlign::Baseline => size.height,
-                            VerticalAlign::Middle => (size.height / 2. + body_baseline
-                                - line_height / 2.)
-                                .max(Pixels::ZERO),
-                            // A short image may end above the baseline.
-                            VerticalAlign::TextTop => body_line.ascent.min(body_baseline),
-                            // Placed against the line box below.
-                            VerticalAlign::Top | VerticalAlign::Bottom => {
-                                line_aligned.push((line_fragments.len(), *vertical_align));
-                                Pixels::ZERO
-                            }
-                        };
-                        if !matches!(vertical_align, VerticalAlign::Top | VerticalAlign::Bottom) {
-                            line_ascent = line_ascent.max(baseline);
-                            line_descent = line_descent.max(size.height - baseline);
-                        }
+                        let baseline = size.height;
+                        line_ascent = line_ascent.max(baseline);
+                        line_descent = line_descent.max(size.height - baseline);
                         line_fragments.push(LineFragmentLayout {
                             item_ix,
                             kind: LineFragmentKind::Image,
                             size,
                             source_range: 0..IMAGE_LEN,
-                            baseline: baseline,
+                            baseline,
                         });
                     }
                 }
             }
         }
 
-        // As CSS `vertical-align: top` / `bottom`: a taller image grows the
-        // line box away from its aligned edge, then each one takes the edge.
-        for &(ix, align) in &line_aligned {
-            let overflow = line_fragments[ix].size.height - (line_ascent + line_descent);
-            if overflow > Pixels::ZERO {
-                match align {
-                    VerticalAlign::Top => line_descent += overflow,
-                    _ => line_ascent += overflow,
-                }
-            }
-        }
-        for (ix, align) in line_aligned {
-            let fragment = &mut line_fragments[ix];
-            fragment.baseline = match align {
-                VerticalAlign::Top => line_ascent,
-                _ => fragment.size.height - line_descent,
-            };
-        }
-
-        if line_range.is_empty() {
-            empty_lines.push((
-                line_range.start,
-                Bounds::new(
-                    point(Pixels::ZERO, y),
-                    size(Pixels::ZERO, line_ascent + line_descent),
-                ),
-            ));
-        }
         lines.push((line_fragments.len(), line_width));
         let mut x = Pixels::ZERO;
         for mut fragment in line_fragments {
@@ -1384,12 +1006,6 @@ fn layout_measured_flow(
                 size(fragment.size.width, line_ascent + line_descent),
             );
             let positioned = match fragment.kind {
-                LineFragmentKind::Object(object) => PositionedFragment::Object {
-                    item_ix: fragment.item_ix,
-                    origin,
-                    object,
-                    selection_bounds,
-                },
                 LineFragmentKind::Text {
                     font_size,
                     text,
@@ -1426,7 +1042,6 @@ fn layout_measured_flow(
     InlineFlowLayout {
         fragments,
         lines,
-        empty_lines,
         size: size(max_width, y),
         wrap_width,
     }
@@ -1505,7 +1120,7 @@ struct FlowItems<'a> {
     items: &'a [MeasureItem],
     /// Where each item starts in the flow, then where the last one ends.
     starts: Vec<usize>,
-    /// Each text item's ranges, `None` for an object or an image.
+    /// Each text item's ranges, `None` for an image.
     text_ranges: Vec<Option<TextRanges<'a>>>,
 }
 
@@ -1527,7 +1142,7 @@ impl<'a> FlowItems<'a> {
                 } => Some(TextRanges::new(
                     text, highlights, links, font_size, rem_size,
                 )),
-                MeasureItem::Object { .. } | MeasureItem::Image { .. } => None,
+                MeasureItem::Image { .. } => None,
             })
             .collect();
         Self {
@@ -1652,7 +1267,6 @@ fn overlapping<'a, T>(
 fn line_ranges(
     flow: &FlowItems,
     image_sizes: &[Option<Size<Pixels>>],
-    objects: &[Option<MeasuredInlineObject>],
     text_style: &TextStyle,
     wrap_width: Option<Pixels>,
     window: &mut Window,
@@ -1704,12 +1318,6 @@ fn line_ranges(
                         );
                     }
                 }
-                MeasureItem::Object { .. } => {
-                    wrap_fragments.push(WrapLineFragment::element(
-                        objects[ix].as_ref().unwrap().metrics.size.width,
-                        IMAGE_LEN,
-                    ));
-                }
                 MeasureItem::Image { .. } => {
                     if hard_line.start <= item_range.start && item_range.end <= hard_line.end {
                         wrap_fragments.push(WrapLineFragment::element(
@@ -1727,7 +1335,7 @@ fn line_ranges(
         // shaped run (CoreText sets an isolated full-width `，` at half width).
         // Check each line against the shaped spans and re-wrap it tighter when
         // it overflows, so the painted line never exceeds `wrap_width`.
-        let spans = shaped_spans(flow, image_sizes, objects, text_style, &hard_line, window);
+        let spans = shaped_spans(flow, image_sizes, text_style, &hard_line, window);
         let mut fragments = WrapFragments::new(wrap_fragments);
         let mut opportunities = None;
         let mut start = hard_line.start;
@@ -1763,7 +1371,7 @@ fn line_ranges(
             // For the same reason the wrapper can break before a word that
             // fits once shaped, which GPUI's plain text layout keeps on the
             // line. Move the break to the last opportunity whose shaped run
-            // fits, so a paragraph wraps the same with or without an object.
+            // fits, so a paragraph wraps the same with or without an image.
             if end < hard_line.end {
                 let opportunities =
                     opportunities.get_or_insert_with(|| fragments.break_opportunities());
@@ -2038,7 +1646,7 @@ fn fragment_len(fragment: &WrapLineFragment) -> usize {
 }
 
 /// One run of a hard line as the renderer lays it out: text shaped once in
-/// context, or an object / image of fixed width. Ranges are flow offsets.
+/// context, or an image of fixed width. Ranges are flow offsets.
 enum ShapedSpan {
     Text {
         range: Range<usize>,
@@ -2058,7 +1666,6 @@ enum ShapedSpan {
 fn shaped_spans(
     flow: &FlowItems,
     image_sizes: &[Option<Size<Pixels>>],
-    objects: &[Option<MeasuredInlineObject>],
     text_style: &TextStyle,
     hard_line: &Range<usize>,
     window: &mut Window,
@@ -2099,10 +1706,6 @@ fn shaped_spans(
                     ));
                 }
             }
-            MeasureItem::Object { .. } => spans.push(ShapedSpan::Fixed {
-                range: item_range,
-                width: objects[ix].as_ref().unwrap().metrics.size.width,
-            }),
             MeasureItem::Image { .. } => {
                 if let Some(size) = image_sizes[ix] {
                     spans.push(ShapedSpan::Fixed {

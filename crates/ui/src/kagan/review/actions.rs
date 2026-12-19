@@ -3,15 +3,14 @@ use super::{
     FindInDiff, Kagan, NextChange, NextFile, PrevChange, PrevFile, Review, ToggleSplit, ToggleWrap,
 };
 
-use crate::design::{IconButton, SpaceScale as _, fixed};
+use crate::design::{Checkbox, IconButton, SpaceScale as _, fixed};
 use crate::ui_registry::Facts;
 use gpui::{
     Action, AnyElement, App, ClickEvent, Context, ElementId, FocusHandle, IntoElement, Keystroke,
     ParentElement as _, Styled as _, Window, div, px,
 };
-use kg_kit::component::checkbox::Checkbox;
 use kg_kit::component::menu::PopupMenuItem;
-use kg_kit::component::{ActiveTheme as _, Disableable as _, h_flex};
+use kg_kit::component::{ActiveTheme as _, h_flex};
 use kg_kit::icons::IconName;
 
 impl Kagan {

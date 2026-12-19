@@ -1,4 +1,4 @@
-//! Paint a selection using the same glyph extents as text range highlights.
+//! Paint a selection using laid-out glyph extents.
 use super::{GlyphBox, aligned_row_left, glyph_boxes, range_boxes};
 use gpui::{Bounds, Pixels, TextAlign, TextLayout, WrappedLineLayout, point, size};
 use std::{ops::Range, sync::Arc};

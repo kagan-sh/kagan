@@ -3,6 +3,7 @@ use std::cell::RefCell;
 #[cfg(unix)]
 use std::rc::Rc;
 
+use crate::design::Kbd;
 #[cfg(unix)]
 use crate::kagan::commands::found as commands_found;
 use crate::kagan::commands::state as commands_state;
@@ -14,7 +15,6 @@ use kg_domain::UiOp;
 use kg_domain::{KeyPlatform, KeymapOp, Op, OpResult, WindowOp};
 #[cfg(unix)]
 use kg_domain::{PluginId, ThreadId, ThreadOp, ThreadStatus};
-use kg_kit::component::kbd::Kbd;
 
 #[cfg(unix)]
 use crate::tests::kagan::terminal_focused;

@@ -12,7 +12,6 @@ use std::{
 use gpui::{AnyElement, App, Div, IntoElement, SharedString, Window};
 use markdown::{ParseOptions, mdast};
 
-use super::{InlineElement, InlineRenderContext};
 use crate::base::text::node::Span;
 
 static MARKDOWN_EXTENSIONS_REVISION: AtomicU64 = AtomicU64::new(1);
@@ -34,48 +33,6 @@ pub type MarkdownBlockRenderFn =
 
 /// Builds the container of a [block surface](MarkdownExtensions::block_surface).
 pub type BlockSurfaceRenderFn = dyn Fn(&mut Window, &mut App) -> Div + Send + Sync;
-
-/// Parser for a single inline AST node; follows the block parser contract.
-type MarkdownInlineParserFn = MarkdownBlockParserFn;
-
-/// Produces a native GPUI inline element, or `None` for atomic text fallback.
-/// Read prepared resources here; start asynchronous work outside rendering.
-type MarkdownInlineRenderFn = dyn Fn(&MarkdownNode, &InlineRenderContext, &mut Window, &mut App) -> Option<InlineElement>
-    + Send
-    + Sync;
-
-/// A reusable Markdown extension that parses and renders one custom node.
-pub trait MarkdownPlugin: Send + Sync + 'static {
-    /// Whether this plugin produces block-level nodes.
-    ///
-    /// Plugins are inline by default. Block plugins should return `true`.
-    fn is_block(&self) -> bool {
-        false
-    }
-
-    /// Stable name for nodes produced by this plugin.
-    fn name(&self) -> &str;
-
-    /// Convert an mdast node into a custom Markdown node.
-    fn parse(&self, node: &mdast::Node, cx: &MarkdownParseContext<'_>) -> Option<MarkdownNode>;
-
-    /// Render a custom Markdown node produced by this plugin.
-    fn render(&self, node: &MarkdownNode, _window: &mut Window, _cx: &mut App) -> impl IntoElement {
-        node.as_text().to_string()
-    }
-
-    /// Render an inline node using the existing `render` implementation.
-    /// Override this only when inherited layout context or an explicit baseline is needed.
-    fn render_inline(
-        &self,
-        node: &MarkdownNode,
-        _context: &InlineRenderContext,
-        window: &mut Window,
-        cx: &mut App,
-    ) -> Option<InlineElement> {
-        Some(InlineElement::new(self.render(node, window, cx)))
-    }
-}
 
 /// Context passed to custom Markdown parsers.
 pub struct MarkdownParseContext<'a> {
@@ -166,30 +123,6 @@ impl MarkdownNode {
 
     /// Plain text, sharing this node's buffer.
     ///
-    /// The inline flow rebuilds its items every frame and holds text by value,
-    /// so going through [`Self::as_text`] would allocate a `String` per object
-    /// per frame.
-    pub(crate) fn shared_text(&self) -> SharedString {
-        self.text.clone()
-    }
-
-    /// Accessible name, sharing this node's buffer. Defaults to the plain text.
-    pub(crate) fn shared_accessibility_name(&self) -> SharedString {
-        self.accessibility_label
-            .clone()
-            .unwrap_or_else(|| self.text.clone())
-    }
-
-    pub(crate) fn with_inline_source(mut self, source: &str) -> Self {
-        if self.text.is_empty() {
-            self.text = source.to_string().into();
-        }
-        if self.markdown.is_empty() {
-            self.markdown = source.to_string().into();
-        }
-        self
-    }
-
     /// Set the text representation of this custom node.
     pub fn text(mut self, text: impl Into<SharedString>) -> Self {
         self.text = text.into();
@@ -253,8 +186,6 @@ pub struct MarkdownExtensions {
     disable_raw_html: bool,
     block_parsers: Vec<Arc<MarkdownBlockParserFn>>,
     block_renderers: HashMap<SharedString, Arc<MarkdownBlockRenderFn>>,
-    inline_parsers: Vec<Arc<MarkdownInlineParserFn>>,
-    inline_renderers: HashMap<SharedString, Arc<MarkdownInlineRenderFn>>,
     block_surfaces: HashMap<SharedString, Arc<BlockSurfaceRenderFn>>,
     revision: u64,
     parser_revision: u64,
@@ -273,8 +204,8 @@ impl MarkdownExtensions {
     /// Enable YAML frontmatter parsing.
     ///
     /// Frontmatter is disabled by default because it is not part of CommonMark
-    /// or GFM. Register a block parser or [`MarkdownPlugin`] to render the
-    /// resulting [`mdast::Node::Yaml`] node.
+    /// or GFM. Register a block parser to render the resulting
+    /// [`mdast::Node::Yaml`] node.
     pub fn frontmatter(mut self) -> Self {
         self.enable_frontmatter = true;
         self.bump_revision();
@@ -366,11 +297,10 @@ impl MarkdownExtensions {
     /// needs no new parse. What the container shows itself is not document text.
     /// Unless the container sets a width, it takes the row's.
     ///
-    /// The blocks remain the document's: selection, range highlights and
-    /// reveals go across and inside the container, and
-    /// [`rendered_text`](super::TextViewState::rendered_text) has them without
-    /// the marker. A select-all copies the source verbatim. A partial source
-    /// copy is quoted under the marker line, as a blockquote's is quoted.
+    /// The blocks remain the document's: selection and highlights go across and
+    /// inside the container. A select-all copies the source verbatim. A partial
+    /// source copy is quoted under the marker line, as a blockquote's is
+    /// quoted.
     ///
     /// Only a blockquote at the top level of a Markdown view, with a registered
     /// name, is a surface. A nested one stays a blockquote, and so does one with
@@ -398,38 +328,6 @@ impl MarkdownExtensions {
         self
     }
 
-    /// Apply a reusable Markdown plugin.
-    pub fn plugin<P>(self, plugin: P) -> Self
-    where
-        P: MarkdownPlugin,
-    {
-        let plugin = Arc::new(plugin);
-        let name = SharedString::from(plugin.name().to_string());
-        let parser = plugin.clone();
-        let renderer = plugin;
-
-        if parser.is_block() {
-            let mut extensions = self.block_parser(move |node, cx| parser.parse(node, cx));
-            extensions.push_block_renderer(name, move |node, window, cx| {
-                renderer.render(node, window, cx).into_any_element()
-            });
-            extensions
-        } else {
-            let mut extensions = self;
-            extensions
-                .inline_parsers
-                .push(Arc::new(move |node, cx| parser.parse(node, cx)));
-            extensions.inline_renderers.insert(
-                name,
-                Arc::new(move |node, context, window, cx| {
-                    renderer.render_inline(node, context, window, cx)
-                }),
-            );
-            extensions.bump_revision();
-            extensions
-        }
-    }
-
     pub(crate) fn revision(&self) -> u64 {
         self.revision
     }
@@ -447,17 +345,11 @@ impl MarkdownExtensions {
             && self.disable_raw_html == other.disable_raw_html
             && self.block_parsers.len() == other.block_parsers.len()
             && self.block_renderers.len() == other.block_renderers.len()
-            && self.inline_parsers.len() == other.inline_parsers.len()
-            && self.inline_renderers.len() == other.inline_renderers.len()
             && self.block_surfaces.len() == other.block_surfaces.len()
             && self
                 .block_surfaces
                 .keys()
                 .all(|name| other.block_surfaces.contains_key(name))
-            && self
-                .inline_renderers
-                .keys()
-                .all(|name| other.inline_renderers.contains_key(name))
             && self
                 .block_renderers
                 .keys()
@@ -547,28 +439,6 @@ impl MarkdownExtensions {
             }
         }
         None
-    }
-
-    pub(crate) fn parse_inline(
-        &self,
-        node: &mdast::Node,
-        cx: &MarkdownParseContext<'_>,
-    ) -> Option<MarkdownNode> {
-        self.inline_parsers
-            .iter()
-            .find_map(|parser| parser(node, cx))
-    }
-
-    pub(crate) fn render_inline(
-        &self,
-        node: &MarkdownNode,
-        context: &InlineRenderContext,
-        window: &mut Window,
-        cx: &mut App,
-    ) -> Option<InlineElement> {
-        self.inline_renderers
-            .get(node.name())
-            .and_then(|render| render(node, context, window, cx))
     }
 
     pub(crate) fn render_block(

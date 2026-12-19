@@ -1,3 +1,4 @@
+use crate::design::Kbd;
 use crate::design::{self, SpaceScale as _, fixed};
 use crate::theme::{SpaceStep, TypeScale as _, space};
 use gpui::Role;
@@ -11,7 +12,6 @@ use kg_core::Workspace;
 use kg_domain::{Op, OpResult, ProjectId, ProjectKind, ProjectOp};
 use kg_kit::component::ActiveTheme as _;
 use kg_kit::component::input::Input;
-use kg_kit::component::kbd::Kbd;
 use kg_kit::component::scroll::{Scrollbar, ScrollbarMode};
 use kg_kit::component::{FocusableExt as _, Icon, Sizable as _, h_flex, v_flex};
 use std::path::PathBuf;

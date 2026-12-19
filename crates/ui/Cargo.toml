@@ -36,9 +36,8 @@ objc2-app-kit = { workspace = true, features = ["NSApplication", "NSDockTile", "
 
 [target.'cfg(target_os = "windows")'.dependencies]
 tempfile.workspace = true
-rquickjs = { version = "=0.15.0", default-features = false, features = ["loader", "std"] }
 image = { version = "=0.25.10", default-features = false, features = ["png"] }
-windows = { version = "=0.101.0", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_Storage_Xps", "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_UI_WindowsAndMessaging"] }
+windows = { workspace = true, features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_Storage_Xps", "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_UI_WindowsAndMessaging"] }
 
 [dev-dependencies]
 kg-core = { workspace = true, features = ["test"] }

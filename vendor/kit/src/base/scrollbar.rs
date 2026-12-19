@@ -1,7 +1,7 @@
 use std::{cell::Cell, ops::Deref, panic::Location, rc::Rc};
 
 use std::time::Duration;
-use web_time::Instant;
+use std::time::Instant;
 
 use crate::base::{
     AxisExt,
@@ -15,7 +15,6 @@ use gpui::{
     Pixels, Point, Position, ScrollEvent, ScrollHandle, Size, Style, TouchDragEvent, TouchPhase,
     UniformListScrollHandle, Window, fill, point, prelude::FluentBuilder, px, relative, size,
 };
-use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 /// The width of the scrollbar (THUMB_ACTIVE_INSET * 2 + THUMB_ACTIVE_WIDTH)
@@ -44,7 +43,7 @@ fn clamp_thumb_radius(radius: Pixels, bounds: Bounds<Pixels>) -> Pixels {
 }
 
 /// Scrollbar show mode.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Hash, Default, JsonSchema)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Hash, Default)]
 pub enum ScrollbarMode {
     /// Show scrollbar when scrolling, will fade out after idle.
     #[default]

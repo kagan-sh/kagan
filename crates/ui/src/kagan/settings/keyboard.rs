@@ -388,7 +388,7 @@ fn keys_control(
             .map(|(at, stroke)| {
                 Keycap::waiting_for(
                     format!("shortcut-{id}-{at}"),
-                    kg_kit::component::kbd::Kbd::format(stroke),
+                    crate::design::Kbd::format(stroke),
                 )
             })
             .collect(),

@@ -1,7 +1,6 @@
 use std::{rc::Rc, sync::Arc};
 
 use gpui::{Background, BoxShadow, FontWeight, Hsla, SharedString, px};
-use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use super::highlight::{HighlightTheme, HighlightThemeStyle};
@@ -11,7 +10,7 @@ use super::color::{
 };
 use super::{Colorize, SemanticThemeTokens, Theme, ThemeColor, ThemeMode, ThemeToken, ThemeTokens};
 
-fn try_parse_theme_token(value: &str) -> anyhow::Result<ThemeToken> {
+fn try_parse_theme_token(value: &str) -> Result<ThemeToken, String> {
     Ok(ThemeToken::new(
         try_parse_theme_color(value)?,
         try_parse_background(value)?,
@@ -19,7 +18,7 @@ fn try_parse_theme_token(value: &str) -> anyhow::Result<ThemeToken> {
 }
 
 /// Represents a theme configuration.
-#[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
 #[non_exhaustive]
 pub struct ThemeSet {
@@ -34,7 +33,7 @@ pub struct ThemeSet {
     pub themes: Vec<ThemeConfig>,
 }
 
-#[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
 #[non_exhaustive]
 pub struct ThemeConfig {
@@ -86,7 +85,7 @@ pub struct ThemeConfig {
     pub highlight: Option<HighlightThemeStyle>,
 }
 
-#[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
 #[non_exhaustive]
 pub struct SemanticThemeConfig {
@@ -101,14 +100,14 @@ pub struct SemanticThemeConfig {
 ///
 /// This wrapper is intentionally separate from [`ThemeConfig`] so adding
 /// semantic tokens does not change the legacy public struct shape.
-#[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
 #[non_exhaustive]
 pub struct SemanticThemeConfigFile {
     pub tokens: SemanticThemeConfig,
 }
 
-#[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
 #[non_exhaustive]
 pub struct SemanticColorConfig {
@@ -131,7 +130,7 @@ pub struct SemanticColorConfig {
     pub ring: Option<SharedString>,
 }
 
-#[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
 #[non_exhaustive]
 pub struct SemanticRadiusConfig {
@@ -143,7 +142,7 @@ pub struct SemanticRadiusConfig {
     pub full: Option<f32>,
 }
 
-#[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
 #[non_exhaustive]
 pub struct SemanticSpacingConfig {
@@ -156,7 +155,7 @@ pub struct SemanticSpacingConfig {
     pub xxl: Option<f32>,
 }
 
-#[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
 #[non_exhaustive]
 pub struct SemanticTextStyleConfig {
@@ -165,7 +164,7 @@ pub struct SemanticTextStyleConfig {
     pub weight: Option<FontWeight>,
 }
 
-#[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
 #[non_exhaustive]
 pub struct SemanticTypographyConfig {
@@ -179,7 +178,7 @@ pub struct SemanticTypographyConfig {
     pub mono_md: SemanticTextStyleConfig,
 }
 
-#[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
 #[non_exhaustive]
 pub struct SemanticShadowConfig {
@@ -262,7 +261,7 @@ fn apply_text_style(config: &SemanticTextStyleConfig, token: &mut crate::base::T
     }
 }
 
-#[derive(Debug, Default, Clone, JsonSchema, Serialize, Deserialize)]
+#[derive(Debug, Default, Clone, Serialize, Deserialize)]
 #[non_exhaustive]
 pub struct ThemeConfigColors {
     /// Used for accents such as hover background on MenuItem, ListItem, etc.

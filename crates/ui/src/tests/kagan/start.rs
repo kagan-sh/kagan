@@ -1,6 +1,7 @@
 use super::chord;
 use crate::kagan::screen_read;
 
+use crate::design::Kbd;
 use gpui::{
     AnyWindowHandle, AppContext as _, ElementId, Entity, TestAppContext, WindowBounds, px, size,
 };
@@ -9,7 +10,6 @@ use kg_domain::{EnvironmentProvider, ProjectId, ThreadId, ThreadStatus};
 #[cfg(unix)]
 use kg_domain::{InteractionOption, Op, ProjectOp};
 use kg_kit::component::ActiveTheme as _;
-use kg_kit::component::kbd::Kbd;
 
 use crate::kagan::{Kagan, NewThread, StopThread};
 

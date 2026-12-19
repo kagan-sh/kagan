@@ -1,13 +1,12 @@
 use std::{ops::Deref, sync::Arc};
 
-use crate::component::{ThemeMode, theme::DEFAULT_THEME_COLORS};
+use crate::component::ThemeMode;
 
 use gpui::{Background, Fill, Hsla};
-use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 /// A theme token that keeps a solid representative color and its renderable background.
-#[derive(Debug, Default, Clone, Copy, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Default, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[non_exhaustive]
 pub struct ThemeToken {
     pub color: Hsla,
@@ -56,7 +55,7 @@ impl From<ThemeToken> for Fill {
 }
 
 /// Theme colors used throughout the UI components.
-#[derive(Debug, Default, Clone, Copy, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Default, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[non_exhaustive]
 pub struct ThemeColor {
     /// Used for accents such as hover background on MenuItem, ListItem, etc.
@@ -356,7 +355,7 @@ macro_rules! define_theme_tokens {
         /// components should use [`crate::base::SemanticThemeTokens`] instead. The
         /// legacy fields remain public so existing theme files and direct field
         /// access continue to work unchanged.
-        #[derive(Debug, Default, Clone, Copy, PartialEq, Serialize, Deserialize, JsonSchema)]
+        #[derive(Debug, Default, Clone, Copy, PartialEq, Serialize, Deserialize)]
         pub struct ThemeTokens {
             $(pub $field: ThemeToken,)+
         }
@@ -552,11 +551,11 @@ define_theme_tokens! {
 impl ThemeColor {
     /// Get the default light theme colors.
     pub fn light() -> Arc<Self> {
-        DEFAULT_THEME_COLORS[&ThemeMode::Light].0.clone()
+        super::defaults::colors(ThemeMode::Light).0
     }
 
     /// Get the default dark theme colors.
     pub fn dark() -> Arc<Self> {
-        DEFAULT_THEME_COLORS[&ThemeMode::Dark].0.clone()
+        super::defaults::colors(ThemeMode::Dark).0
     }
 }

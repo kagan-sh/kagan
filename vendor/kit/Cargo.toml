@@ -25,14 +25,11 @@ test-support = ["gpui/test-support"]
 
 [dependencies]
 gpui = { package = "gpui-fast", version = "=0.1.22" }
-anyhow = "1"
 futures = "0.3"
-markdown = { version = "1.0.0", features = ["serde"] }
-ropey = { version = "=2.0.0-beta.1", features = ["metric_chars", "metric_lines_lf", "metric_utf16"] }
-schemars = "1"
+markdown = "1.0.0"
+ropey = { version = "=2.0.0-beta.1", features = ["metric_lines_lf", "metric_utf16"] }
 serde = { version = "1.0.219", features = ["derive"] }
 serde_json = "1"
-serde_repr = "0.1"
 smallvec = "1"
 smol = "2"
 sum-tree = { package = "gpui_sum_tree", version = "=0.3.0" }
@@ -41,12 +38,6 @@ tracing = "0.1.41"
 unicode-bidi = "0.3.18"
 unicode-linebreak = "0.1.5"
 unicode-segmentation = "1.12.0"
-web-time = "1"
-notify = "9.0.0"
-once_cell = "1.19.0"
-
-[target.'cfg(not(target_family = "wasm"))'.dependencies]
-smol = "2"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 raw-window-handle = "0.6.2"

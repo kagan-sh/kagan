@@ -1,5 +1,6 @@
 use std::path::PathBuf;
 
+use crate::design::Kbd;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     Action, Anchor, AnyElement, App, Bounds, ClickEvent, Context, Edges, Element, ElementId,
@@ -10,9 +11,7 @@ use gpui::{
 };
 use kg_domain::{PluginId, Program, ProgramSource};
 use kg_kit::base::actions::{Cancel, Confirm};
-use kg_kit::component::dialog::DialogFooter;
 use kg_kit::component::h_flex;
-use kg_kit::component::kbd::Kbd;
 use kg_kit::component::menu::{PopupMenu, PopupMenuItem};
 use kg_kit::component::tooltip::Tooltip;
 use kg_kit::component::{ActiveTheme as _, Sizable as _};
@@ -235,15 +234,45 @@ pub(super) fn choice_trigger(
     shown: String,
     menu: impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static,
 ) -> AnyElement {
-    choice(id, shown, focus, menu)
+    control(
+        id.to_owned(),
+        Facts {
+            focus: Some(focus.clone()),
+            value: Some(shown.clone().into()),
+            ..Facts::button(shown.clone())
+        },
+        choice_button(id, shown, focus, design::Height::Form, menu),
+    )
+    .into_any_element()
 }
 
-fn choice(
+pub(super) fn choice_button(
     id: &str,
     shown: String,
     focus: &FocusHandle,
+    height: design::Height,
     menu: impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static,
-) -> AnyElement {
+) -> design::Button {
+    choice_button_at(id, shown, focus, height, menu)
+}
+
+pub(super) fn choice_button_above(
+    id: &str,
+    shown: String,
+    focus: &FocusHandle,
+    height: design::Height,
+    menu: impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static,
+) -> design::Button {
+    choice_button_at(id, shown, focus, height, menu).menu_above()
+}
+
+fn choice_button_at(
+    id: &str,
+    shown: String,
+    focus: &FocusHandle,
+    height: design::Height,
+    menu: impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static,
+) -> design::Button {
     let content = h_flex()
         .min_w_0()
         .items_center()
@@ -257,20 +286,11 @@ fn choice(
                 .child(shown.clone()),
         )
         .child(kg_kit::component::Icon::new(kg_kit::icons::IconName::ChevronDown).xsmall());
-    control(
-        id.to_owned(),
-        Facts {
-            focus: Some(focus.clone()),
-            value: Some(shown.clone().into()),
-            ..Facts::button(shown.clone())
-        },
-        design::Button::secondary(format!("button-{id}"), shown)
-            .height(design::Height::Form)
-            .focus(focus)
-            .content(content)
-            .menu(menu),
-    )
-    .into_any_element()
+    design::Button::secondary(format!("button-{id}"), shown)
+        .height(height)
+        .focus(focus)
+        .content(content)
+        .menu(menu)
 }
 
 pub(super) fn control(
@@ -634,7 +654,7 @@ pub(super) fn confirm_footer(
     fill: Hsla,
     foreground: Hsla,
     cx: &App,
-) -> DialogFooter {
+) -> impl IntoElement {
     let confirm = div()
         .id(ElementId::Name(format!("{prefix}-confirm").into()))
         .ui_observe_as(Facts {
@@ -671,5 +691,9 @@ pub(super) fn confirm_footer(
             window.dispatch_action(Box::new(Cancel), cx);
         },
     );
-    DialogFooter::new().child(cancel).child(confirm)
+    h_flex()
+        .justify_end()
+        .gap_sm(cx)
+        .child(cancel)
+        .child(confirm)
 }

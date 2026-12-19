@@ -7,10 +7,10 @@ use gpui::{
 use kg_domain::{Op, PreferenceOp, Thread, prefs};
 use kg_kit::component::ActiveTheme as _;
 use kg_kit::component::WindowExt as _;
-use kg_kit::component::checkbox::Checkbox;
 use kg_kit::component::v_flex;
 
 use super::controls::confirm_footer;
+use crate::design::Checkbox;
 use crate::kagan::Kagan;
 use crate::kagan::dispatch;
 use crate::theme::{SpaceStep, space};

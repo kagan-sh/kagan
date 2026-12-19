@@ -1,109 +1,17 @@
 use gpui::{
-    Anchor, Animation, AnimationExt as _, AnyElement, App, Bounds, Context, ElementId, FocusHandle,
-    InteractiveElement as _, IntoElement, MouseButton, ParentElement, PathBuilder, Pixels, Point,
-    RenderOnce, StyleRefinement, Styled, Window, canvas, point, prelude::FluentBuilder as _, px,
+    Anchor, AnyElement, App, Bounds, Context, ElementId, FocusHandle, InteractiveElement as _,
+    IntoElement, MouseButton, ParentElement, PathBuilder, Pixels, Point, RenderOnce,
+    StyleRefinement, Styled, Window, canvas, point, prelude::FluentBuilder as _, px,
 };
-use std::{cell::Cell, rc::Rc, time::Duration};
+use std::{cell::Cell, rc::Rc};
 
 use crate::base::Placement;
 use crate::base::Popover as BasePopover;
 pub use crate::base::PopoverState;
 use crate::component::{ActiveTheme as _, ThemeStyled as _};
-use crate::component::{
-    Selectable, StyledExt as _,
-    animation::ease_out_cubic,
-    styled::{popover_ring, popover_shadow},
-    v_flex,
-};
+use crate::component::{Selectable, StyledExt as _, styled::popover_ring, v_flex};
 
 pub(crate) fn init(_: &mut App) {}
-
-/// How long a dropdown takes to settle into place after it opens.
-///
-/// This is shadcn/ui's figure: its popup surfaces carry `animate-in`, whose
-/// duration is 150ms.
-const DROPDOWN_ENTER_DURATION: Duration = Duration::from_millis(150);
-
-/// Where a dropdown starts out, relative to where it comes to rest.
-///
-/// Negative is above, so the surface slides *down* out of the trigger's edge —
-/// what shadcn/ui expresses as `data-[side=bottom]:slide-in-from-top-2`. Its
-/// `2` is `0.5rem`, which is 8px at the default root size.
-const DROPDOWN_ENTER_OFFSET: Pixels = px(-8.);
-
-/// The gap between a dropdown and its trigger.
-pub(crate) const DROPDOWN_OFFSET: Pixels = px(6.);
-
-fn dropdown_positioner(bounds: Bounds<Pixels>) -> crate::base::Positioner {
-    crate::base::Positioner::side(bounds)
-        .placement(crate::base::Placement::Bottom)
-        .align(crate::base::Align::Start)
-        .offset(DROPDOWN_OFFSET)
-        .margin(px(8.))
-}
-
-/// Positions a dropdown surface under its trigger and animates it in.
-///
-/// This is the shared open motion for Select, Combobox and DatePicker, modelled
-/// on shadcn/ui: over 150ms the surface fades up from nothing while sliding the
-/// last 8px out of the trigger's edge, on an ease-out curve so it decelerates
-/// into place.
-///
-/// `surface` must be the panel itself — the element carrying
-/// [`ThemeStyled::popover_style`] — and not a wrapper around it. GPUI takes a
-/// shadow's shape from the element it is set on, so a wrapper of a different
-/// size would throw the shadow out of register with the panel.
-///
-/// # Why the shadow is animated too
-///
-/// GPUI has no group compositing: `opacity` multiplies into each primitive's
-/// alpha separately rather than fading a composited subtree. A drop shadow is
-/// painted as a full blurred rect *under* the element — the shader only cuts the
-/// element out of `inset` shadows — so a translucent panel does not hide its own
-/// shadow, and mid-fade the shadow shows straight through the panel as a dark
-/// slab. Ramping the ink by the cube of the fade keeps it out of sight until the
-/// panel is opaque enough to cover it, and still lands on the resting shadow
-/// [`popover_shadow`] gives every other popup.
-///
-/// # Departures from shadcn
-///
-/// - shadcn also scales the surface up from 95% (`zoom-in-95`). GPUI has no
-///   element transform — only images and SVGs take a `TransformationMatrix` —
-///   so there is nothing to scale a subtree with, and the fade and slide carry
-///   the motion on their own.
-/// - There is no exit motion. A closing dropdown stops being rendered in the
-///   same frame its state flips, so playing one would mean keeping the surface
-///   mounted past the close, which is a change to how each of these components
-///   tracks `open`.
-/// - The slide always comes from above. [`crate::base::Positioner`] resolves the
-///   side the surface actually lands on during layout and does not report it
-///   back, so a dropdown that flips above its trigger for want of room below
-///   slides the opposite way — 8px over 150ms, in the rare case where it
-///   happens.
-///
-/// Reduced motion needs no handling here: GPUI's animation element adopts the
-/// final value on the first frame when the system asks for it.
-pub(crate) fn dropdown_popup(
-    id: impl Into<ElementId>,
-    bounds: Bounds<Pixels>,
-    surface: impl IntoElement + Styled + 'static,
-    cx: &App,
-) -> crate::base::Positioner {
-    let travel: f32 = DROPDOWN_ENTER_OFFSET.into();
-    // Read out here: the animation runs long after `cx` is gone.
-    let ring = popover_ring(cx);
-
-    dropdown_positioner(bounds).child(surface.with_animation(
-        id,
-        Animation::new(DROPDOWN_ENTER_DURATION).with_easing(ease_out_cubic),
-        move |surface, delta| {
-            surface
-                .top(px(travel * (1. - delta)))
-                .opacity(delta)
-                .shadow(popover_shadow(ring, delta * delta * delta))
-        },
-    ))
-}
 
 /// A popover element that can be triggered by a button or any other element.
 #[derive(IntoElement)]

@@ -4,10 +4,9 @@ pub use crate::base::{
 };
 use crate::component::scroll::ScrollbarMode;
 use gpui::{
-    App, Global, Hsla, IsZero as _, Pixels, SharedString, Window, WindowAppearance,
+    App, Global, Hsla, IsZero as _, Pixels, SharedString, Styled as _, Window, WindowAppearance,
     prelude::FluentBuilder as _, px,
 };
-use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::{
     ops::{Deref, DerefMut},
@@ -17,10 +16,10 @@ use std::{
 };
 
 mod color;
+mod defaults;
 mod highlight;
 mod mono_font;
 mod motion;
-mod registry;
 mod schema;
 mod system_font;
 mod theme_color;
@@ -28,14 +27,10 @@ mod theme_color;
 pub use color::*;
 pub use highlight::*;
 pub use motion::*;
-pub use registry::*;
 pub use schema::*;
 pub use theme_color::*;
 
 pub fn init(cx: &mut App) {
-    registry::init(cx);
-
-    // Ensure theme is loaded directly on startup for WASM compatibility
     Theme::change(ThemeMode::Light, None, cx);
     Theme::sync_scrollbar_appearance(cx);
 }
@@ -118,7 +113,7 @@ fn system_scrollbar_mode(auto_hide: bool, is_windows: bool) -> ScrollbarMode {
 ///
 /// Construct with [`Theme::default`] and assign fields; new fields may be
 /// added without a breaking change.
-#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[non_exhaustive]
 pub struct Theme {
     pub colors: ThemeColor,
@@ -374,8 +369,8 @@ impl Theme {
         let mode = mode.into();
         if !cx.has_global::<Theme>() {
             let mut theme = Theme::default();
-            theme.light_theme = ThemeRegistry::global(cx).default_light_theme().clone();
-            theme.dark_theme = ThemeRegistry::global(cx).default_dark_theme().clone();
+            theme.light_theme = defaults::config(ThemeMode::Light);
+            theme.dark_theme = defaults::config(ThemeMode::Dark);
             cx.set_global(theme);
         }
 
@@ -456,7 +451,7 @@ impl Theme {
         let theme = Theme::global(cx).clone();
         let base_theme = theme.base_theme();
         cx.set_global(base_theme);
-        crate::component::text::install_text_view_defaults(&theme, cx);
+        install_text_view_defaults(&theme, cx);
     }
 
     /// Get the input background color.
@@ -641,10 +636,50 @@ impl Theme {
     pub fn apply_semantic_config_str(
         &mut self,
         content: &str,
-    ) -> anyhow::Result<SemanticThemeTokens> {
-        let config = serde_json::from_str::<SemanticThemeConfigFile>(content)?;
+    ) -> Result<SemanticThemeTokens, String> {
+        let config = serde_json::from_str::<SemanticThemeConfigFile>(content)
+            .map_err(|error| error.to_string())?;
         Ok(self.apply_semantic_config(&config.tokens))
     }
+}
+
+fn base_text_view_style(theme: &Theme) -> crate::base::TextViewStyle {
+    let radius = theme.semantic_tokens().radius.md;
+    let mut table = gpui::StyleRefinement::default();
+    table.corner_radii.top_left = Some(radius.into());
+    table.corner_radii.top_right = Some(radius.into());
+    table.corner_radii.bottom_left = Some(radius.into());
+    table.corner_radii.bottom_right = Some(radius.into());
+    let mut code_block = gpui::StyleRefinement::default();
+    code_block.corner_radii = table.corner_radii.clone();
+    let table_head = gpui::StyleRefinement::default()
+        .bg(theme.table_head)
+        .text_color(theme.table_head_foreground);
+
+    crate::base::TextViewStyle::default()
+        .with_foreground(theme.foreground)
+        .with_muted_foreground(theme.muted_foreground)
+        .with_link(theme.link)
+        .with_link_hover(theme.link_hover)
+        .with_selection(theme.selection)
+        .with_code_background(theme.muted)
+        .with_border(theme.border)
+        .with_code_block(code_block)
+        .with_table(table)
+        .with_table_head(table_head)
+        .with_table_row_hover(theme.table_hover)
+        .with_inline_code(gpui::HighlightStyle {
+            background_color: Some(theme.accent),
+            ..Default::default()
+        })
+        .with_dark(theme.is_dark())
+}
+
+fn install_text_view_defaults(theme: &Theme, cx: &mut App) {
+    let defaults = crate::base::TextViewDefaults::new()
+        .with_style(base_text_view_style(theme))
+        .with_inherit_text_color(true);
+    defaults.install(cx);
 }
 
 impl From<&ThemeColor> for Theme {
@@ -674,18 +709,7 @@ impl From<&ThemeColor> for Theme {
 }
 
 #[derive(
-    Debug,
-    Clone,
-    Copy,
-    Default,
-    PartialEq,
-    PartialOrd,
-    Eq,
-    Ord,
-    Hash,
-    Serialize,
-    Deserialize,
-    JsonSchema,
+    Debug, Clone, Copy, Default, PartialEq, PartialOrd, Eq, Ord, Hash, Serialize, Deserialize,
 )]
 #[serde(rename_all = "snake_case")]
 pub enum ThemeMode {

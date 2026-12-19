@@ -10727,7 +10727,7 @@ fn the_prompt_cancel_keeps_the_agent_and_the_next_prompt_answers(cx: &mut TestAp
 #[cfg(unix)]
 #[gpui::test]
 fn a_running_chat_stops_from_the_thread_menu(cx: &mut TestAppContext) {
-    use kg_kit::component::kbd::Kbd;
+    use crate::design::Kbd;
 
     let (_kagan, window, _data, id) = start_standin_chat(cx);
     wait_until(cx, |cx| shows(cx, window, "chat-cancel"));

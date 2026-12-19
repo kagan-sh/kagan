@@ -1,5 +1,4 @@
 use gpui::{App, Global};
-use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::base::{
@@ -7,7 +6,7 @@ use crate::base::{
 };
 
 /// Application-wide defaults for Base behavior modules.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum ThemeAppearance {
     #[default]

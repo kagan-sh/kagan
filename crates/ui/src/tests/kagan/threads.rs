@@ -2,13 +2,13 @@ use super::chord;
 use crate::kagan::screen_read;
 use crate::tests::kagan::open_settings;
 
+use crate::design::Kbd;
 use gpui::{AnyWindowHandle, AppContext as _, ElementId, TestAppContext, point, px, size};
 use kg_core::Workspace;
 use kg_domain::{
     EnvironmentSpec, Op, OpResult, ProjectId, Run, Thread, ThreadId, ThreadOp, Timestamp,
     Visibility,
 };
-use kg_kit::component::kbd::Kbd;
 use kg_kit::component::{ActiveTheme as _, WindowExt as _};
 use std::time::Duration;
 

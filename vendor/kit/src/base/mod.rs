@@ -13,7 +13,6 @@ pub mod async_util;
 mod auto_scroll;
 mod beyond_window;
 mod button;
-mod checkbox;
 pub mod component_traits;
 mod dialog;
 mod element_ext;
@@ -38,11 +37,9 @@ mod root;
 mod scroll_bounce;
 mod scrollable_mask;
 mod scrollbar;
-mod select;
 mod selectable_text;
 mod state_style;
 mod styled;
-mod switch;
 pub mod text;
 mod text_boundary;
 mod text_selection;
@@ -57,9 +54,6 @@ pub use alert_dialog::{
 };
 pub use auto_scroll::AutoScroll;
 pub use button::{Button, ButtonStyles};
-pub use checkbox::{
-    Checkbox, CheckboxIndicator, CheckboxIndicatorStyles, CheckboxState, CheckboxStyles,
-};
 pub use component_traits::FocusableExt;
 pub use component_traits::{Disableable, Selectable};
 pub use dialog::{
@@ -87,9 +81,8 @@ pub use layout_direction::{LayoutDirection, LogicalStyledExt};
 #[doc(hidden)]
 pub use macos_accessibility::install_window_hit_test_forwarder;
 pub use motion::{
-    Easing, EasingError, Interpolate, IterationCount, LinearStop, MotionPhase, MotionStatus,
-    MotionValue, PlaybackDirection, Presence, PresencePhase, PresenceSample, ReducedMotion,
-    SignedDuration, Spring, SpringError, StepPosition, Timing, TimingSample, Transition,
+    Easing, EasingError, Interpolate, LinearStop, MotionStatus, MotionValue, Presence,
+    PresencePhase, PresenceSample, ReducedMotion, Spring, SpringError, StepPosition, Transition,
     TransitionId, spring, transition, transition_with_status,
 };
 pub use observe::{ObservedElement, TestSupportExt};
@@ -115,18 +108,12 @@ pub use scrollbar::{
     Scrollbar, ScrollbarAxis, ScrollbarEntrance, ScrollbarHandle, ScrollbarMode, ScrollbarMotion,
     ScrollbarPlacement, ScrollbarStyles, ScrollbarThumbStyle, ScrollbarTrackStyle,
 };
-pub use select::Select;
 pub use selectable_text::SelectableText;
 pub use state_style::StateStyle;
 pub use styled::{RoleOverride, StyledExt, box_shadow, h_flex, v_flex};
-pub use switch::{
-    Switch, SwitchStyles, SwitchThumb, SwitchThumbStyles, SwitchTrack, SwitchTrackStyles,
-};
 pub use text::{
-    CaretAffinity, InlineElement, InlineRenderContext, MarkdownExtensions, MarkdownNode,
-    MarkdownParseContext, MarkdownPlugin, RangeHighlight, RangeHighlightError, RenderedText,
-    SelectionFormat, SourceHit, TableData, TaskToggleEvent, Text, TextView, TextViewDefaults,
-    TextViewMotion, TextViewPlugin, TextViewSelection, TextViewState, TextViewStyle, markdown,
+    MarkdownExtensions, MarkdownNode, MarkdownParseContext, SelectionFormat, TableData,
+    TaskToggleEvent, TextView, TextViewDefaults, TextViewSelection, TextViewState, TextViewStyle,
     markdown_ast,
 };
 pub use text_selection::{
@@ -166,7 +153,6 @@ pub fn init(cx: &mut App) {
     dialog::init(cx);
     focus_trap::init(cx);
     popover::init(cx);
-    select::init(cx);
     input::init(cx);
     text::init(cx);
     root::init(cx);

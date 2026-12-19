@@ -1,8 +1,5 @@
-#[cfg(not(target_family = "wasm"))]
 use std::time::Instant;
 use std::{rc::Rc, time::Duration};
-#[cfg(target_family = "wasm")]
-use web_time::Instant;
 
 use gpui::{
     App, Bounds, ElementId, Pixels, SharedString, Size, SpringConfig, SpringState, SpringTarget,
@@ -13,13 +10,9 @@ use crate::base::animation::{Lerp, ease_out_cubic};
 
 mod easing;
 mod presence;
-mod timing;
 
 pub use easing::{Easing, EasingError, LinearStop, StepPosition};
 pub use presence::{Presence, PresencePhase, PresenceSample};
-pub use timing::{
-    IterationCount, MotionPhase, PlaybackDirection, SignedDuration, Timing, TimingSample,
-};
 
 /// Matches GPUI's own default spring settling tolerance.
 const DEFAULT_SPRING_EPSILON: f32 = 0.001;
@@ -71,7 +64,6 @@ pub enum ReducedMotion {
 #[derive(Clone)]
 pub struct Transition {
     duration: Duration,
-    delay: SignedDuration,
     easing: Easing,
     reduced_motion: ReducedMotion,
 }
@@ -80,7 +72,6 @@ impl Transition {
     pub fn new(duration: Duration) -> Self {
         Self {
             duration,
-            delay: SignedDuration::ZERO,
             easing: Easing::Custom(Rc::new(ease_out_cubic)),
             reduced_motion: ReducedMotion::Finish,
         }
@@ -94,11 +85,6 @@ impl Transition {
     /// once under reduced motion.
     pub fn reduced_motion(mut self, behavior: ReducedMotion) -> Self {
         self.reduced_motion = behavior;
-        self
-    }
-
-    pub fn delay(mut self, delay: impl Into<SignedDuration>) -> Self {
-        self.delay = delay.into();
         self
     }
 
@@ -117,22 +103,13 @@ impl Transition {
     }
 
     fn progress(&self, elapsed: Duration, duration: Duration) -> (f32, MotionStatus) {
-        let Some(active_elapsed) = self.delay.active_elapsed(elapsed) else {
-            return (0.0, MotionStatus::Delayed);
-        };
-        if duration.is_zero() || active_elapsed >= duration {
+        if duration.is_zero() || elapsed >= duration {
             return (1.0, MotionStatus::Finished);
         }
         (
-            active_elapsed.as_secs_f32() / duration.as_secs_f32(),
+            elapsed.as_secs_f32() / duration.as_secs_f32(),
             MotionStatus::Running,
         )
-    }
-}
-
-impl From<Duration> for SignedDuration {
-    fn from(duration: Duration) -> Self {
-        Self::positive(duration)
     }
 }
 
@@ -329,12 +306,7 @@ where
             1.0
         };
         let duration = policy.duration.mul_f64(f64::from(reversing_factor));
-        // A reversal shortens a negative delay by the same factor.
-        let mut active_policy = policy.clone();
-        if reversing && let SignedDuration::Negative(delay) = policy.delay {
-            active_policy.delay =
-                SignedDuration::negative(delay.mul_f64(f64::from(reversing_factor)));
-        }
+        let active_policy = policy.clone();
         update(&mut |state| {
             state.reversing_adjusted_start = if reversing {
                 snapshot.target.clone()

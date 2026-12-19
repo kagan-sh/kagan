@@ -237,13 +237,7 @@ terminal::ScrollPageUp
 ui::Cancel
 ui::Confirm
 ui::SelectDown
-ui::SelectFirst
-ui::SelectLast
 ui::SelectLeft
-ui::SelectNextColumn
-ui::SelectPageDown
-ui::SelectPageUp
-ui::SelectPrevColumn
 ui::SelectRight
 ui::SelectUp
 usage::Next

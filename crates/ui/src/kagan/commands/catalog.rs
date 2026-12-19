@@ -1,5 +1,6 @@
 use std::rc::Rc;
 
+use crate::design::Kbd;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     Action, App, Context, ElementId, InteractiveElement as _, IntoElement, ParentElement as _,
@@ -7,7 +8,6 @@ use gpui::{
 };
 use kg_domain::{Link, Op, PluginOp, SHORTCUTS, SettingsOp, ShortcutWhen, SurfaceOp};
 use kg_kit::component::command::{Command, CommandGroup, CommandItem};
-use kg_kit::component::kbd::Kbd;
 use kg_kit::component::{ActiveTheme as _, Disableable as _, IndexPath, h_flex, v_flex};
 use kg_plugins::{CommandWhen, RunCommand};
 

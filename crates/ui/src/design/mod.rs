@@ -6,11 +6,13 @@ pub(crate) use crate::theme::{
 pub(crate) mod alpha;
 pub(crate) use alpha::FAINT;
 mod button;
+pub(crate) mod checkbox;
 pub(crate) mod choice;
 mod diamond;
 mod field;
 pub(crate) mod geometry;
 mod icon_button;
+pub(crate) mod kbd;
 pub(crate) mod keycap;
 pub(crate) mod motion;
 pub(crate) mod note;
@@ -23,6 +25,7 @@ pub(crate) mod seal;
 mod segmented;
 
 pub(crate) use button::{Button, Height, quiet, quiet_as};
+pub(crate) use checkbox::Checkbox;
 pub(crate) use diamond::Diamond;
 pub(crate) use field::{
     FORM_LABEL, Field, FieldNote, flush_body, flush_input, inline_form, search_field,
@@ -41,6 +44,7 @@ pub(crate) fn display_serif(cx: &gpui::App) -> gpui::Div {
     line
 }
 pub(crate) use icon_button::IconButton;
+pub(crate) use kbd::Kbd;
 pub(crate) use keycap::{Keycap, Ring, keycaps};
 pub(crate) use page::{Empty, PageClose, PageHeader};
 pub(crate) use port::scroll_port;

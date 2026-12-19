@@ -151,9 +151,7 @@ pub(in crate::tests) fn nav_note(
 pub(in crate::tests) fn keycap(key: &str) -> String {
     key.split_whitespace()
         .map(|key| {
-            kg_kit::component::kbd::Kbd::format(
-                &kg_core::parse_chord(key, KeyPlatform::host()).unwrap(),
-            )
+            crate::design::Kbd::format(&kg_core::parse_chord(key, KeyPlatform::host()).unwrap())
         })
         .collect::<Vec<_>>()
         .join(" ")

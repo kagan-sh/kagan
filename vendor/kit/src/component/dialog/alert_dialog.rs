@@ -8,8 +8,7 @@ use crate::component::{
     StyledExt as _, WindowExt as _,
     button::ButtonVariant,
     dialog::{
-        Dialog, DialogButtonProps, DialogDescription, DialogEntrance, DialogFooter, DialogHeader,
-        DialogTitle,
+        Dialog, DialogButtonProps, DialogDescription, DialogEntrance, DialogHeader, DialogTitle,
     },
     h_flex, v_flex,
 };
@@ -367,7 +366,9 @@ impl AlertDialog {
             .when(!has_footer, |this| {
                 // Default footer for AlertDialog if user doesn't provide one, with OK and optional Cancel button
                 this.footer(
-                    DialogFooter::new()
+                    h_flex()
+                        .justify_end()
+                        .gap_2()
                         .when(button_props.is_cancel_shown(), |this| {
                             this.child(button_props.render_cancel(window, cx))
                         })

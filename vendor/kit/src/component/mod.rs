@@ -17,23 +17,16 @@ pub(crate) mod actions {
 }
 
 pub mod button;
-pub mod checkbox;
 pub mod command;
 pub mod dialog;
 pub mod input;
-pub mod kbd;
 pub mod label;
-pub mod list;
 pub mod menu;
 pub mod message_scroller;
 pub mod popover;
 pub mod resizable;
 pub mod scroll;
-pub mod searchable_list;
-pub mod select;
 pub mod spinner;
-pub mod switch;
-pub mod text;
 pub mod theme;
 pub mod tooltip;
 
@@ -69,7 +62,6 @@ pub fn init(cx: &mut App) {
     root::init(cx);
     crate::base::init(cx);
     command::init(cx);
-    list::init(cx);
     popover::init(cx);
     menu::init(cx);
     tooltip::init(cx);
