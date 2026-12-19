@@ -120,6 +120,15 @@ impl Kagan {
         self.open_center(super::screen::Center::Settings, window, cx);
     }
 
+    pub(crate) fn install_source_for_test(
+        &mut self,
+        source: String,
+        plugin: Option<String>,
+        cx: &mut Context<Self>,
+    ) {
+        self.install_source(source, plugin, cx);
+    }
+
     /// Closes the right sidebar the way its button does: the setting goes shut, so a frame keeps it shut.
     pub(crate) fn close_right_sidebar_for_test(
         &mut self,

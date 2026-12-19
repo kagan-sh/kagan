@@ -16,6 +16,8 @@ pub(super) struct Suggested {
     pub(super) name: String,
     pub(super) description: String,
     pub(super) source: String,
+    #[serde(default)]
+    pub(super) plugin: Option<String>,
     pub(super) kagan: String,
 }
 
@@ -91,9 +93,13 @@ pub(in crate::kagan) fn plugin_mark(cx: &App) -> AnyElement {
 
 fn install_control(suggested: &Suggested, state: &Install, cx: &mut Context<Kagan>) -> AnyElement {
     let source = suggested.source.clone();
+    let plugin = suggested.plugin.clone();
     let mut button =
-        design::Button::quiet(format!("suggested-install-{}", suggested.id), "Install")
-            .on_click(cx.listener(move |this, _, _, cx| this.install_source(source.clone(), cx)));
+        design::Button::quiet(format!("suggested-install-{}", suggested.id), "Install").on_click(
+            cx.listener(move |this, _, _, cx| {
+                this.install_source(source.clone(), plugin.clone(), cx);
+            }),
+        );
     if let Install::Needs(minimum) = state {
         button = button.disabled(format!("Needs kagan {minimum} or later"));
     }
@@ -111,7 +117,34 @@ fn install_control(suggested: &Suggested, state: &Install, cx: &mut Context<Kaga
 
 #[cfg(test)]
 mod tests {
-    use super::{Install, install_state, list};
+    use super::{Install, Suggested, install_state, list};
+
+    #[test]
+    fn a_suggested_plugin_may_name_a_subfolder_to_install() {
+        let omitted: Suggested = serde_json::from_str(
+            r#"{
+                "id": "dev.kagan.kanban",
+                "name": "Kanban",
+                "description": "A ticket board over kagan threads.",
+                "source": "git:https://github.com/kagan-sh/plugins@v1",
+                "kagan": "0.27.0"
+            }"#,
+        )
+        .unwrap();
+        assert_eq!(omitted.plugin, None);
+        let set: Suggested = serde_json::from_str(
+            r#"{
+                "id": "dev.kagan.kanban",
+                "name": "Kanban",
+                "description": "A ticket board over kagan threads.",
+                "source": "git:https://github.com/kagan-sh/plugins@v1",
+                "plugin": "plugins/kanban",
+                "kagan": "0.27.0"
+            }"#,
+        )
+        .unwrap();
+        assert_eq!(set.plugin.as_deref(), Some("plugins/kanban"));
+    }
 
     #[test]
     fn a_build_that_meets_the_minimum_can_install() {
