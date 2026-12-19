@@ -180,15 +180,22 @@ pub(super) fn menu_item_with_keys(
             .h(px(height))
             .items_center()
             .gap(px(gap))
-            .children(check)
             .child(
-                div()
-                    .id(ElementId::Name(format!("{id}-label").into()))
-                    .ui_container()
+                h_flex()
                     .flex_1()
                     .min_w_0()
-                    .text_ellipsis()
-                    .child(label),
+                    .items_center()
+                    .gap(px(fixed::GAP_ICON))
+                    .children(check)
+                    .child(
+                        div()
+                            .id(ElementId::Name(format!("{id}-label").into()))
+                            .ui_container()
+                            .flex_1()
+                            .min_w_0()
+                            .text_ellipsis()
+                            .child(label),
+                    ),
             )
             .when(!empty, |row| row.child(key_row)),
     )

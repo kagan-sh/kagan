@@ -147,7 +147,8 @@ fn choosing_a_layout_preset_applies_widths_visibility_density_and_slots(cx: &mut
 
 #[gpui::test]
 fn the_builtin_preset_is_checked_and_reset_is_off_until_another_is_chosen(cx: &mut TestAppContext) {
-    let (_kagan, window, _data) = open(cx);
+    let (_kagan, window, data) = open(cx);
+    write_layout_files(data.path());
     open_settings(cx, window);
     click(cx, window, "settings-section-appearance");
     assert_eq!(disabled_of(cx, window, "layout-reset"), Some(true));
@@ -157,6 +158,17 @@ fn the_builtin_preset_is_checked_and_reset_is_off_until_another_is_chosen(cx: &m
         Some(true),
         "Built-in is checked while no preset file is chosen"
     );
+    click(cx, window, "layout-preset-focus");
+    assert_eq!(preset_label(cx, window).as_deref(), Some("Focus"));
+    assert_eq!(
+        disabled_of(cx, window, "layout-reset"),
+        Some(false),
+        "Reset turns on once another preset is chosen"
+    );
+    click(cx, window, "layout-preset");
+    click(cx, window, "layout-preset-builtin");
+    assert_eq!(preset_label(cx, window).as_deref(), Some("Built-in"));
+    assert_eq!(disabled_of(cx, window, "layout-reset"), Some(true));
     cx.simulate_keystrokes(window, "escape");
     cx.run_until_parked();
 }

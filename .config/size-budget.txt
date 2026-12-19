@@ -18,6 +18,7 @@ vendor_ceiling 93678
 # Cost: the loading page background added page_background and its builder call in crates/ui/src/web_page.rs (ceiling 611 after panel_builder/browser_builder split), painted_background and with_background_color in crates/webview/src/lib.rs, live theme repaint in web_panel/native.rs (ceiling 937), and set_background_color in each platform's webview (Linux ceiling 665, Windows ceiling 953).
 # Cost: DD2 dedup moved shared anchored-card, action-row, picked-path, and menu-item helpers into crates/ui/src/kagan/controls.rs (ceiling 641).
 # Cost: UX-04/08/10/11/12/13 polish adds menu checkmarks and choice chevrons in kagan/controls.rs (ceiling 668), focus borders and padding in sidebar/list.rs (540) and tabs.rs (630), and menu key arguments in chat/message.rs (745).
+# Cost: theme-control review wraps the checkmark and label in an inner row without the shortcut gap in kagan/controls.rs (ceiling 675).
 # Cost: kg ui page-ref drag shares the page script path with click and rigs a page drag (ceiling ui_driver.rs 811).
 # Cost: page drags share the held-drag refusal and drop-side fraction (ceiling ui_driver.rs 816).
 # Cost: H6 failed-load and dead-server notes route through the FX5 page-failure path in web_panel/native.rs (ceiling 933); kg-webview reports failed loads on macOS (delegates.rs ceiling 970), Linux (webview.rs ceiling 652) and Windows (webview.rs ceiling 933), with the supervisor drain readers at 595 lines.
@@ -61,7 +62,7 @@ crates/ui/src/kagan/sidebar.rs 616
 crates/ui/src/terminal.rs 612
 crates/ui/src/kagan/chat/composer.rs 745
 crates/ui/src/kagan/chat/message.rs 745
-crates/ui/src/kagan/controls.rs 668
+crates/ui/src/kagan/controls.rs 675
 crates/ui/src/kagan/settings/installed.rs 589
 crates/ui/src/kagan/automations/mod.rs 719
 crates/ui/src/kagan/automations/draft.rs 430

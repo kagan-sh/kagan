@@ -12,8 +12,8 @@ use super::{
     try_op,
 };
 use crate::tests::kagan::{
-    bounds_of, click, hover_to, label, open, open_settings, open_with_plugins_then, present,
-    selected_of, setup, shows, value_of, wait_until,
+    bounds_of, click, draw_frame, focused_of, hover_to, label, open, open_settings,
+    open_with_plugins_then, present, selected_of, setup, shows, value_of, wait_until,
 };
 use crate::theme::ThemeState;
 
@@ -263,6 +263,31 @@ fn appearance_shows_a_missing_theme_and_keeps_its_id(cx: &mut TestAppContext) {
         selected_of(cx, window, "theme-night"),
         Some(true),
         "the fallback theme card is the active one"
+    );
+}
+
+#[gpui::test]
+fn a_broken_configured_theme_is_named_before_other_broken_themes(cx: &mut TestAppContext) {
+    let data = setup(cx);
+    let path = data.path().join("themes");
+    std::fs::create_dir_all(&path).unwrap();
+    std::fs::write(path.join("alpha.json"), "{").unwrap();
+    std::fs::write(path.join("worn.json"), "{").unwrap();
+    set_theme(cx, "worn");
+    let task = cx.update(crate::kagan::open);
+    let _kagan = cx.foreground_executor().block_test(task).unwrap();
+    cx.run_until_parked();
+    let window = cx.update(|cx| cx.windows()[0]);
+    wait_for_theme(cx, "alpha", false);
+    wait_for_theme(cx, "worn", false);
+    wait_until(cx, |cx| {
+        cx.update(|cx| ThemeState::global(cx).read(cx).settings.theme == "worn")
+    });
+    open_settings(cx, window);
+    click(cx, window, "settings-section-appearance");
+    assert_eq!(
+        aria_label(cx, window, "theme-broken-notice").as_deref(),
+        Some("worn could not be read.")
     );
 }
 
@@ -539,6 +564,34 @@ fn density_scales_the_look_and_is_saved(cx: &mut TestAppContext) {
     assert_eq!(
         cx.update(|cx| crate::theme::look(cx).space.xs),
         default * 75 / 100
+    );
+}
+
+#[gpui::test]
+fn a_theme_card_rings_only_for_the_keyboard(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    open_settings(cx, window);
+    click(cx, window, "settings-section-appearance");
+    click(cx, window, "theme-night");
+    draw_frame(cx, window);
+    assert_eq!(
+        focused_of(cx, window, "theme-night"),
+        Some(true),
+        "the pointer focused the chosen card"
+    );
+    assert!(
+        !shows(cx, window, "theme-ring-night"),
+        "pointer focus drew a ring around the card"
+    );
+    cx.simulate_keystrokes(window, "tab");
+    cx.run_until_parked();
+    cx.simulate_keystrokes(window, "shift-tab");
+    cx.run_until_parked();
+    draw_frame(cx, window);
+    assert_eq!(focused_of(cx, window, "theme-night"), Some(true));
+    assert!(
+        shows(cx, window, "theme-ring-night"),
+        "keyboard focus drew no ring around the card"
     );
 }
 

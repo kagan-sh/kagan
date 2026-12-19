@@ -84,7 +84,7 @@ impl RenderOnce for ProgramRow {
                         &self.program,
                         cx.theme().muted_foreground,
                         PROGRAM_ROW_MARK,
-                        "option-",
+                        Some("option-"),
                         cx,
                     )),
             )
