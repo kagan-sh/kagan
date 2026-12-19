@@ -4,42 +4,42 @@
       "id": "dev.kagan.kanban",
       "name": "Kanban",
       "description": "A ticket board over kagan threads.",
-      "source": "git:https://github.com/kagan-sh/kanban@5053884fd8cc2da5998c03ac51df6ab9c427e2cd",
+      "source": "git:https://github.com/kagan-sh/kanban@36ff0acb79e11a7446cc38f71681357252f7ada7",
       "kagan": "0.27.0"
     },
     {
       "id": "dev.kagan.canvas",
       "name": "Canvas",
       "description": "A shared drawing canvas beside a thread.",
-      "source": "git:https://github.com/kagan-sh/canvas@c9fb1039770b8074d4b3925cc0dc1503ecfb4e37",
+      "source": "git:https://github.com/kagan-sh/canvas@c43812bd3c5a1493eede6144c3e35a69341af282",
       "kagan": "0.27.0"
     },
     {
       "id": "dev.kagan.vscodium",
       "name": "VSCodium",
       "description": "An editor panel beside a thread.",
-      "source": "git:https://github.com/kagan-sh/vscodium@cf29c8204c4ba70bf747edd480bef657e29fe926",
+      "source": "git:https://github.com/kagan-sh/vscodium@30536725270fb7444f2b02b06c5088404e85e457",
       "kagan": "0.27.0"
     },
     {
       "id": "dev.kagan.acp-registry",
       "name": "ACP Registry",
       "description": "Browse and install ACP agents from the registry.",
-      "source": "git:https://github.com/kagan-sh/acp-registry@767fb1bfd99f6adafc002f7e82b9227497b84845",
+      "source": "git:https://github.com/kagan-sh/acp-registry@9624bad46fcbf4b17f5cc45184533d02817e08b2",
       "kagan": "0.27.0"
     },
     {
       "id": "dev.kagan.auto-name",
       "name": "Auto Name",
       "description": "Names a thread once, from its prompt and changes.",
-      "source": "git:https://github.com/kagan-sh/auto-name@dae9e276507ba2c600bb83de372fca81025d1c52",
+      "source": "git:https://github.com/kagan-sh/auto-name@d8b2435fc5b7ae6b8c8254df350446d4973cece0",
       "kagan": "0.27.0"
     },
     {
       "id": "dev.kagan.timeline",
       "name": "Timeline",
       "description": "A plan as a timeline beside its kagan thread.",
-      "source": "git:https://github.com/kagan-sh/timeline@18d6070f129f60f3c482329cd70d77c55045aa38",
+      "source": "git:https://github.com/kagan-sh/timeline@41a957f83c814a9f89c1bf403387dbc64fc54e16",
       "kagan": "0.27.0"
     }
   ]
