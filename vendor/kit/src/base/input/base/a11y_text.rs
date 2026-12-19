@@ -321,3 +321,5 @@ fn union(all: &[Bounds<Pixels>], scale: f32) -> Option<accesskit::Rect> {
         y1: f64::from(f32::from(rect.origin.y + rect.size.height) * scale),
     })
 }
+#[cfg(test)]
+mod tests;

@@ -55,6 +55,7 @@ impl Presence {
             started_at: now,
             reversing_factor: 1.0,
             duration: self.transition.duration,
+            frame_scheduled: false,
         });
         let snapshot = *state.read(cx);
 
@@ -114,14 +115,19 @@ impl Presence {
         if matches!(status, MotionStatus::Delayed | MotionStatus::Running) {
             window.request_animation_frame();
             #[cfg(any(test, feature = "test-support"))]
-            {
+            if !snapshot.frame_scheduled {
+                // TestWindow does not fire request_animation_frame; one timer per frame.
+                state.update(cx, |state, _| state.frame_scheduled = true);
                 let view = window.current_view();
                 window
                     .spawn(cx, async move |cx| {
                         cx.background_executor()
                             .timer(Duration::from_millis(16))
                             .await;
-                        cx.update(|_, cx| cx.notify(view)).ok();
+                        let _ = cx.update(|_, cx| {
+                            state.update(cx, |state, _| state.frame_scheduled = false);
+                            cx.notify(view);
+                        });
                     })
                     .detach();
             }
@@ -150,6 +156,7 @@ struct PresenceState {
     started_at: super::Instant,
     reversing_factor: f32,
     duration: Duration,
+    frame_scheduled: bool,
 }
 
 fn stable_sample(present: bool) -> PresenceSample {

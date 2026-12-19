@@ -105,8 +105,6 @@ fn compose_decorations(
     Some(combine_highlights(styles, visible_decorations))
 }
 
-impl<M: InputModeKind> InputBaseState<M> {}
-
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct EditorScrollbarLayout {
     bounds: Bounds<Pixels>,

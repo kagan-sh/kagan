@@ -52,10 +52,6 @@ input::Outdent
 input::OutdentInline
 input::Paste
 input::Redo
-input::Replace
-input::ReplaceAll
-input::ReplaceNext
-input::Search
 input::SelectAll
 input::SelectToEnd
 input::SelectToEndOfLine
@@ -66,7 +62,6 @@ input::SelectToStartOfLine
 input::ShowCharacterPalette
 input::ShowCompletions
 input::ShowHover
-input::Tab
 input::ToggleCodeActions
 input::Undo
 kagan::About
@@ -172,8 +167,6 @@ kagan::UseTerminalLink
 kagan::UseWorktreeFolder
 kagan::Zoom
 menu::ShowContextMenu
-number_input::Decrement
-number_input::Increment
 plugins::AddIndex
 plugins::CheckPluginUpdates
 plugins::InstallPlugin

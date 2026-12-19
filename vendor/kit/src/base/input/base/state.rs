@@ -126,16 +126,9 @@ actions!(
         ToggleCodeActions,
         ShowCompletions,
         ShowHover,
-        Tab,
-        Replace,
-        ReplaceNext,
-        ReplaceAll,
-        Search,
         GoToDefinition,
     ]
 );
-
-actions!(number_input, [Increment, Decrement]);
 
 /// An event emitted by an input.
 ///
