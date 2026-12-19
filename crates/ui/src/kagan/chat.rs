@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
 
-use gpui::{App, FocusHandle, ScrollHandle, SharedString, Subscription, actions};
+use gpui::{App, FocusHandle, ScrollHandle, Subscription, actions};
 use kg_domain::{Event, ProviderCatalog, ThreadId};
 use kg_kit::component::input::TextareaState;
 use kg_kit::component::message_scroller::MessageScrollerState;
@@ -159,8 +159,7 @@ pub(crate) struct ChatView {
     // it, including a plugin's prompt buttons, without naming each handle.
     controls_focus: FocusHandle,
     project_focus: Option<FocusHandle>,
-    cards: above::Cards,
-    children: Vec<(ThreadId, SharedString)>,
+    cards: gpui::Entity<above::Cards>,
     asking: bool,
     load_task: Option<gpui::Task<()>>,
     _events: Subscription,

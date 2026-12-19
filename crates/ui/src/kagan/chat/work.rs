@@ -71,7 +71,7 @@ pub(super) fn row_element(
         RowKind::Message {
             role,
             text,
-            attachments,
+            staged,
             at,
             ending,
             ..
@@ -109,7 +109,7 @@ pub(super) fn row_element(
                     id: row.id,
                     role: *role,
                     text,
-                    attachments,
+                    staged,
                     at: *at,
                     who: if *role == Role::User { "You" } else { &who },
                     thread: &thread,

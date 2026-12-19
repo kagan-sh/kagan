@@ -27,6 +27,8 @@ pub(crate) mod menus;
 mod navigation;
 mod needs;
 mod notify;
+#[cfg(all(test, unix))]
+pub(crate) use notify::notice_decisions;
 pub(crate) mod parent;
 pub(crate) mod picker;
 mod place;
@@ -230,7 +232,7 @@ pub(crate) struct Kagan {
     announced: BTreeSet<PendingInteractionId>,
     typed_watch: Option<Subscription>,
     changes: Changes,
-    details: details::Details,
+    details: Entity<details::Details>,
     tabs: tabs::Tabs,
     review_drafts: review::Drafts,
     plugins: Plugins,

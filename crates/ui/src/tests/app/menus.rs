@@ -331,7 +331,7 @@ fn confirming_quit_ends_the_program(cx: &mut TestAppContext) {
     wait_until(cx, |_| crate::kagan::quit::quit_requests() > before);
     assert!(cx.update(|cx| cx.windows().is_empty()));
     assert!(pid(cx, &id).is_none());
-    assert!(gone(program), "{program} survived quit");
+    wait_gone(cx, program);
     assert_eq!(crate::kagan::quit::quit_requests(), before + 1);
 }
 
@@ -349,17 +349,7 @@ fn quit_finishes_when_the_screen_save_never_completes(cx: &mut TestAppContext) {
     cx.dispatch_action(window, kg_kit::base::actions::Confirm { secondary: false });
     cx.simulate_keystrokes(window, quit_chord());
     cx.run_until_parked();
-    let started = std::time::Instant::now();
-    while pid(cx, &id).is_some() {
-        assert!(
-            started.elapsed() < std::time::Duration::from_secs(8),
-            "the shell did not end"
-        );
-        cx.executor()
-            .advance_clock(std::time::Duration::from_millis(50));
-        cx.run_until_parked();
-        std::thread::sleep(std::time::Duration::from_millis(20));
-    }
+    wait_until(cx, |cx| pid(cx, &id).is_none());
     cx.executor()
         .advance_clock(std::time::Duration::from_secs(4));
     cx.run_until_parked();
@@ -430,7 +420,7 @@ fn the_socket_quit_does_not_ask(cx: &mut TestAppContext) {
     assert_eq!(crate::kagan::quit::quit_requests(), before + 1);
     assert!(cx.update(|cx| cx.windows().is_empty()));
     assert!(pid(cx, &id).is_none());
-    assert!(gone(program), "{program} survived quit");
+    wait_gone(cx, program);
 }
 
 #[cfg(unix)]
@@ -532,10 +522,10 @@ fn a_sidecar_tree_and_a_terminal_tree_end_on_socket_quit(cx: &mut TestAppContext
     assert!(alive(terminal_child));
     cx.update(|cx| Workspace::dispatch(Op::Window(WindowOp::Quit), cx).detach());
     cx.run_until_parked();
-    assert!(gone(sidecar_parent), "{sidecar_parent} survived quit");
-    assert!(gone(sidecar_child), "{sidecar_child} survived quit");
-    assert!(gone(terminal_parent), "{terminal_parent} survived quit");
-    assert!(gone(terminal_child), "{terminal_child} survived quit");
+    wait_gone(cx, sidecar_parent);
+    wait_gone(cx, sidecar_child);
+    wait_gone(cx, terminal_parent);
+    wait_gone(cx, terminal_child);
 }
 
 #[cfg(target_os = "macos")]
@@ -713,15 +703,8 @@ fn pid(cx: &mut TestAppContext, id: &kg_domain::ThreadId) -> Option<u32> {
     cx.update(|cx| Workspace::global(cx).read(cx).terminal_process_id(id))
 }
 
-fn gone(pid: u32) -> bool {
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
-    while alive(pid) {
-        if std::time::Instant::now() > deadline {
-            return false;
-        }
-        std::thread::sleep(std::time::Duration::from_millis(20));
-    }
-    true
+fn wait_gone(cx: &mut TestAppContext, pid: u32) {
+    wait_until(cx, |_| !alive(pid));
 }
 
 fn alive(pid: u32) -> bool {

@@ -169,7 +169,11 @@ pub(super) fn composer(
         view.prompt
             .update(cx, |p, cx| p.set_placeholder(hint.clone(), window, cx));
     }
-    let cards = super::above::stack(view, window, cx);
+    let cards = view
+        .cards
+        .read(cx)
+        .has_cards()
+        .then(|| view.cards.clone().into_any_element());
     let queued = super::queue::rows(view, cx);
     drop_popover(view, &shown, window, cx);
     let place = place(view, &shown, &hint, window, cx);

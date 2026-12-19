@@ -13,6 +13,7 @@ use kg_kit::component::{Icon, Sizable as _, h_flex, v_flex};
 use kg_kit::icons::IconName;
 
 use super::ChatView;
+use super::attach::Staged;
 use super::{composer, work};
 use crate::design::geometry::chat::FILE_CHIP_MAX;
 use crate::design::{IconButton, SpaceStep, prose, space};
@@ -29,7 +30,7 @@ pub(super) struct Said<'a> {
     pub(super) id: u64,
     pub(super) role: Role,
     pub(super) text: &'a str,
-    pub(super) attachments: &'a [Attachment],
+    pub(super) staged: &'a [Staged],
     pub(super) at: Timestamp,
     pub(super) who: &'a str,
     pub(super) thread: &'a ThreadId,
@@ -149,7 +150,7 @@ pub(super) fn message_view(
         id,
         role,
         text,
-        attachments,
+        staged,
         at,
         who,
         ending,
@@ -160,21 +161,17 @@ pub(super) fn message_view(
     let focused = focus.is_focused(window);
     let copied = text.to_owned();
     let wording = words(said, available, cx);
-    let files = file_chips(id, text, attachments, said.kagan, window, cx);
-    let cards = super::attach::sent(
-        &attachments
-            .iter()
-            .filter(|attachment| match attachment {
-                Attachment::Image { .. } => true,
-                // A file the person attached is a card; a file the prompt named is a chip.
-                Attachment::File { uri, .. } => !uri.starts_with("file://"),
-                Attachment::Mention { .. } => false,
-            })
-            .cloned()
-            .map(super::attach::Staged::new)
-            .collect::<Vec<_>>(),
-        cx,
-    );
+    let files = file_chips(id, text, staged, said.kagan, window, cx);
+    let cards: Vec<&Staged> = staged
+        .iter()
+        .filter(|item| match &item.attachment {
+            Attachment::Image { .. } => true,
+            // A file the person attached is a card; a file the prompt named is a chip.
+            Attachment::File { uri, .. } => !uri.starts_with("file://"),
+            Attachment::Mention { .. } => false,
+        })
+        .collect();
+    let cards = super::attach::sent(&cards, cx);
     let hover = Hover {
         at,
         text: text.to_owned(),
@@ -512,14 +509,15 @@ fn fade(id: u64, surface: gpui::Hsla, cx: &App) -> AnyElement {
 pub(super) fn file_chips(
     id: u64,
     text: &str,
-    attachments: &[Attachment],
+    staged: &[Staged],
     kagan: &WeakEntity<crate::kagan::Kagan>,
     window: &mut Window,
     cx: &mut App,
 ) -> Option<AnyElement> {
+    let attachments = || staged.iter().map(|item| &item.attachment);
     let mut seen: Vec<ThreadId> = Vec::new();
     let mut refs: Vec<(ThreadId, String)> = Vec::new();
-    for attachment in attachments {
+    for attachment in attachments() {
         if let Attachment::Mention {
             of: MentionOf::Thread,
             name,
@@ -545,8 +543,7 @@ pub(super) fn file_chips(
             refs.push((tid, String::new()));
         }
     }
-    let mut files: Vec<AnyElement> = attachments
-        .iter()
+    let mut files: Vec<AnyElement> = attachments()
         .enumerate()
         .filter_map(|(index, attachment)| match attachment {
             Attachment::File { name, uri, .. } if uri.starts_with("file://") => {

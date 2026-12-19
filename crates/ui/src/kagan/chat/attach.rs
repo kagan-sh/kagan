@@ -37,13 +37,16 @@ pub(super) struct Staged {
 
 impl Staged {
     pub(super) fn new(attachment: Attachment) -> Self {
+        let format = image_format(&attachment);
         let (image, size) = match &attachment {
             Attachment::Image { data, .. } => match kg_domain::base64::decode(data) {
-                Ok(bytes) => (
-                    image_format(&attachment)
-                        .map(|format| Arc::new(Image::from_bytes(format, bytes.clone()))),
-                    bytes.len() as u64,
-                ),
+                Ok(bytes) => {
+                    let size = bytes.len() as u64;
+                    (
+                        format.map(|format| Arc::new(Image::from_bytes(format, bytes))),
+                        size,
+                    )
+                }
                 Err(_) => (None, data.len() as u64 * 3 / 4),
             },
             Attachment::File { size, .. } => (None, *size),
@@ -52,6 +55,15 @@ impl Staged {
         Self {
             attachment,
             image,
+            size,
+        }
+    }
+
+    pub(super) fn with_image(attachment: Attachment, image: Arc<Image>) -> Self {
+        let size = image.bytes.len() as u64;
+        Self {
+            attachment,
+            image: Some(image),
             size,
         }
     }
@@ -521,7 +533,7 @@ fn file_card(
         )
 }
 
-pub(super) fn sent(attachments: &[Staged], cx: &mut App) -> Option<AnyElement> {
+pub(super) fn sent(attachments: &[&Staged], cx: &mut App) -> Option<AnyElement> {
     if attachments.is_empty() {
         return None;
     }
@@ -582,26 +594,53 @@ impl ChatView {
         _window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let mut added = false;
-        let mut refused = None;
-        for path in paths {
-            if self.attachments.len() >= ATTACHMENT_LIMIT {
-                refused = Some(format!("A message carries up to {ATTACHMENT_LIMIT} files."));
-                break;
+        let remaining = ATTACHMENT_LIMIT.saturating_sub(self.attachments.len());
+        if remaining == 0 {
+            self.notice = Some(ComposerNote::needs(format!(
+                "A message carries up to {ATTACHMENT_LIMIT} files."
+            )));
+            cx.notify();
+            return;
+        }
+        self.notice = None;
+        cx.notify();
+        let read = cx.background_spawn(async move {
+            let mut staged = Vec::new();
+            let mut refused = None;
+            for path in paths {
+                if staged.len() == remaining {
+                    refused = Some(format!("A message carries up to {ATTACHMENT_LIMIT} files."));
+                    break;
+                }
+                match stage(&path) {
+                    Ok(item) => staged.push(item),
+                    Err(reason) => refused = Some(reason),
+                }
             }
-            match stage(&path) {
-                Ok(staged) => {
-                    self.attachments.push(staged);
+            (staged, refused)
+        });
+        cx.spawn(async move |this, cx| {
+            let (staged, refused) = read.await;
+            _ = this.update(cx, |this, cx| {
+                let mut added = false;
+                let mut refused = refused;
+                for item in staged {
+                    if this.attachments.len() >= ATTACHMENT_LIMIT {
+                        refused =
+                            Some(format!("A message carries up to {ATTACHMENT_LIMIT} files."));
+                        break;
+                    }
+                    this.attachments.push(item);
                     added = true;
                 }
-                Err(reason) => refused = Some(reason),
-            }
-        }
-        self.notice = refused.map(ComposerNote::needs);
-        if added {
-            self.keep_draft(cx);
-        }
-        cx.notify();
+                this.notice = refused.map(ComposerNote::needs);
+                if added {
+                    this.keep_draft(cx);
+                }
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
     pub(super) fn attach_image(&mut self, image: &Image, cx: &mut Context<Self>) {
@@ -640,7 +679,8 @@ impl ChatView {
             data: kg_domain::base64::encode(&image.bytes),
             uri: None,
         };
-        self.attachments.push(Staged::new(attachment));
+        self.attachments
+            .push(Staged::with_image(attachment, Arc::new(image.clone())));
         self.notice = None;
         self.keep_draft(cx);
         cx.notify();
@@ -746,23 +786,30 @@ fn stage(path: &Path) -> Result<Staged, String> {
             ATTACHMENT_MAX_BYTES >> 20
         ));
     }
-    let bytes =
-        std::fs::read(&path).map_err(|error| format!("{name} could not be read: {error}"))?;
-    let attachment = match image_kind(&path) {
-        Some(format) => Attachment::Image {
-            name,
-            mime_type: mime_of(format).into(),
-            data: kg_domain::base64::encode(&bytes),
-            uri: None,
-        },
-        None => Attachment::File {
+    let staged = match image_kind(&path) {
+        Some(format) => {
+            let bytes = std::fs::read(&path)
+                .map_err(|error| format!("{name} could not be read: {error}"))?;
+            let data = kg_domain::base64::encode(&bytes);
+            let image = Arc::new(Image::from_bytes(format, bytes));
+            Staged::with_image(
+                Attachment::Image {
+                    name,
+                    mime_type: mime_of(format).into(),
+                    data,
+                    uri: None,
+                },
+                image,
+            )
+        }
+        None => Staged::new(Attachment::File {
             name,
             uri: path.display().to_string(),
             mime_type: Some(mime_of_path(&path).into()),
             size: metadata.len(),
-        },
+        }),
     };
-    Ok(Staged::new(attachment))
+    Ok(staged)
 }
 
 fn image_kind(path: &Path) -> Option<ImageFormat> {

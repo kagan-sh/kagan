@@ -1,12 +1,12 @@
 use std::path::Path;
-use std::time::{Duration, Instant};
 
 use gpui::{AppContext as _, SystemNotification, SystemNotificationResponse, TestAppContext};
 use kg_core::Workspace;
 use kg_domain::{NotifyOp, Op, ProjectId, ThreadId, ThreadNotify, ThreadOp};
 
 use crate::tests::kagan::{
-    app_then, host, open_with_plugins, set_preference, shown, thread_record, wait_until,
+    app_then, host, open_with_plugins, screen_text, set_preference, shown, thread_record,
+    wait_until,
 };
 
 const SPINNER: &str = "printf '\\033]2;\\342\\227\\220 work\\007'";
@@ -92,10 +92,10 @@ fn a_second_spinner_frame_does_not_notify(cx: &mut TestAppContext) {
     let program = script(
         data.path(),
         "spin",
-        &format!("{SPINNER}; {SPINNER}; sleep 30"),
+        &format!("{SPINNER}; {SPINNER}; printf 'ready'; sleep 30"),
     );
     let id = start(cx, &program);
-    park(cx, Duration::from_millis(2500));
+    wait_until(cx, |cx| screen_has(cx, &id, "ready"));
     stop(cx, &id);
     assert!(cx.delivered_system_notifications().is_empty());
 }
@@ -110,7 +110,7 @@ fn notify_off_suppresses_the_next_one(cx: &mut TestAppContext) {
         &format!("{SPINNER}; sleep 1; {PLAIN}; sleep 30"),
     );
     let id = start(cx, &program);
-    park(cx, Duration::from_millis(2500));
+    wait_until(cx, |_| crate::kagan::notice_decisions(&id) > 0);
     stop(cx, &id);
     assert!(cx.delivered_system_notifications().is_empty());
 }
@@ -124,10 +124,10 @@ fn stop_a_failed_start_and_a_plain_title_do_not_notify(cx: &mut TestAppContext) 
     let plain = script(
         data.path(),
         "plain",
-        "printf '\\033]2;plain\\007'; sleep 30",
+        "printf '\\033]2;plain\\007'; printf 'ready'; sleep 30",
     );
     let id = start(cx, &plain);
-    park(cx, Duration::from_millis(1500));
+    wait_until(cx, |cx| screen_has(cx, &id, "ready"));
     stop(cx, &id);
     let missing = cx.update(|cx| {
         Workspace::dispatch(
@@ -154,8 +154,9 @@ fn asks_only_skips_a_default_thread_and_posts_one_set_to_all(cx: &mut TestAppCon
     let default = start(cx, &program);
     let at_all = start(cx, &program);
     set_thread_notify(cx, &at_all, ThreadNotify::All);
-    until_notice(cx);
-    park(cx, Duration::from_millis(1500));
+    wait_until(cx, |_| {
+        crate::kagan::notice_decisions(&default) > 0 && crate::kagan::notice_decisions(&at_all) > 0
+    });
     let notes = cx.delivered_system_notifications();
     stop(cx, &default);
     stop(cx, &at_all);
@@ -174,8 +175,9 @@ fn a_muted_thread_posts_nothing_and_its_neighbour_still_posts(cx: &mut TestAppCo
     let muted = start(cx, &program);
     set_thread_notify(cx, &muted, ThreadNotify::Muted);
     let neighbour = start(cx, &program);
-    until_notice(cx);
-    park(cx, Duration::from_millis(1500));
+    wait_until(cx, |_| {
+        crate::kagan::notice_decisions(&muted) > 0 && crate::kagan::notice_decisions(&neighbour) > 0
+    });
     let notes = cx.delivered_system_notifications();
     stop(cx, &muted);
     stop(cx, &neighbour);
@@ -293,13 +295,13 @@ fn a_failed_program_posts_at_all_and_not_at_asks(cx: &mut TestAppContext) {
     let at_all = start(cx, &failing);
     set_thread_notify(cx, &at_all, ThreadNotify::All);
     let at_asks = start(cx, &failing);
-    let notes = until_notice(cx);
-    park(cx, Duration::from_millis(1500));
+    wait_until(cx, |_| {
+        crate::kagan::notice_decisions(&at_all) > 0 && crate::kagan::notice_decisions(&at_asks) > 0
+    });
     let notes_after = cx.delivered_system_notifications();
     stop(cx, &at_all);
     stop(cx, &at_asks);
-    assert_eq!(notes.len(), 1, "only the All thread posts: {notes_after:?}");
-    assert_eq!(notes_after.len(), 1);
+    assert_eq!(notes_after.len(), 1, "only the All thread posts");
     assert_eq!(
         notes_after[0].tag.as_ref(),
         format!("kagan:thread:{at_all}")
@@ -329,25 +331,13 @@ fn stop(cx: &mut TestAppContext, id: &ThreadId) {
 }
 
 fn until_notice(cx: &mut TestAppContext) -> Vec<SystemNotification> {
-    let deadline = Instant::now() + Duration::from_secs(8);
-    loop {
-        cx.executor().advance_clock(Duration::from_millis(50));
-        cx.run_until_parked();
-        let notes = cx.delivered_system_notifications();
-        if !notes.is_empty() || Instant::now() >= deadline {
-            return notes;
-        }
-        std::thread::sleep(Duration::from_millis(20));
-    }
+    wait_until(cx, |cx| !cx.delivered_system_notifications().is_empty());
+    cx.delivered_system_notifications()
 }
 
-fn park(cx: &mut TestAppContext, total: Duration) {
-    let deadline = Instant::now() + total;
-    while Instant::now() < deadline {
-        cx.executor().advance_clock(Duration::from_millis(50));
-        cx.run_until_parked();
-        std::thread::sleep(Duration::from_millis(20));
-    }
+fn screen_has(cx: &mut TestAppContext, id: &ThreadId, text: &str) -> bool {
+    cx.update(|cx| Workspace::global(cx).read(cx).grid(id, None))
+        .is_some_and(|grid| screen_text(&grid).contains(text))
 }
 
 fn mark(cx: &mut TestAppContext, id: &ThreadId) -> (bool, bool) {

@@ -1,6 +1,6 @@
 use gpui::{
-    Action, App, Global, KeyBinding, KeyBindingContextPredicate, Keystroke, NoAction, Subscription,
-    Window, is_unbind,
+    Action, App, AppContext as _, Global, KeyBinding, KeyBindingContextPredicate, Keystroke,
+    NoAction, Subscription, Window, is_unbind,
 };
 use kg_core::{Workspace, keymap_file};
 use kg_domain::{KeyPlatform, Keymap, SHORTCUTS, ShortcutScope, expand_secondary};
@@ -358,10 +358,14 @@ pub(crate) fn install_keys(cx: &mut App) {
     cx.bind_keys(chord_bindings(&applied, cx));
     super::menus::refresh(cx);
     let watch = cx.observe(&workspace, move |workspace, cx| {
-        let keymap = workspace.read(cx).keymap().clone();
-        if keymap == applied {
-            return;
-        }
+        let keymap = {
+            let workspace = workspace.read(cx);
+            let keymap = workspace.keymap();
+            if *keymap == applied {
+                return;
+            }
+            keymap.clone()
+        };
         let mut kept: Vec<KeyBinding> = cx
             .key_bindings()
             .borrow()
@@ -387,13 +391,23 @@ fn watch_keymap(cx: &mut App) {
     let workspace = Workspace::global(cx);
     let path = keymap_file(workspace.read(cx).data_dir());
     let workspace = workspace.downgrade();
-    let mut last = file_stamp(&path);
     cx.spawn(async move |cx| {
+        let mut last = cx
+            .background_spawn({
+                let path = path.clone();
+                async move { file_stamp(&path) }
+            })
+            .await;
         loop {
             cx.background_executor()
                 .timer(std::time::Duration::from_secs(2))
                 .await;
-            let now = file_stamp(&path);
+            let now = cx
+                .background_spawn({
+                    let path = path.clone();
+                    async move { file_stamp(&path) }
+                })
+                .await;
             if now == last {
                 continue;
             }

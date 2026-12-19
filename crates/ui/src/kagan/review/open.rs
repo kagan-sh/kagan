@@ -76,6 +76,7 @@ impl Kagan {
                 load: Task::ready(()),
                 generation: 0,
                 rows: Vec::new(),
+                split: Vec::new(),
                 syntax: super::syntax::Syntax::default(),
                 syntax_revision: String::new(),
                 expanded: BTreeSet::new(),
@@ -204,6 +205,7 @@ impl Kagan {
                 }
                 review.revision.clone_from(&view.revision);
                 review.rows = review_rows(&view);
+                review.split = super::rows::split_rows(&review.rows);
                 if review.cursor.is_none() {
                     review.cursor = super::lines::line_keys(&review.rows).first().copied();
                     review.anchor = review.cursor;

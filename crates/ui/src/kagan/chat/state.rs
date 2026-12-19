@@ -131,6 +131,7 @@ impl ChatView {
             cx.notify();
         });
         let keys = box_keys(window, cx);
+        let cards = cx.new(|_| above::Cards::new(kagan.clone()));
         // A permission this thread waits on takes the box's place, so the card comes and goes
         // with the questions, not with the transcript.
         let attention = attention::global(cx);
@@ -194,8 +195,7 @@ impl ChatView {
             sending: None,
             controls_focus: cx.focus_handle(),
             project_focus: None,
-            cards: above::Cards::default(),
-            children: Vec::new(),
+            cards,
             asking: false,
             load_task: None,
             _events: events,
@@ -284,6 +284,11 @@ impl ChatView {
     }
 
     pub(super) fn sync(&mut self, cx: &mut Context<Self>) {
+        let plan = self
+            .transcript
+            .plan()
+            .map(|(id, entries)| (id, entries.to_vec()));
+        self.cards.update(cx, |cards, cx| cards.set_plan(plan, cx));
         // A turn held on a permission is not working: the card is the one thing to do.
         self.working =
             self.answering(cx) && self.asked(cx).is_none() && !self.transcript.live_last();
@@ -337,17 +342,22 @@ impl ChatView {
             .update(cx, |state, cx| state.remeasure_items(index..index + 1, cx))
     }
 
-    pub(super) fn read_children(&mut self, cx: &App) {
-        let workspace = Workspace::global(cx);
-        let workspace = workspace.read(cx);
-        self.children = workspace
-            .thread_records(cx)
-            .into_iter()
-            .filter(|thread| {
-                thread.parent_thread_id.as_ref() == Some(&self.thread) && thread.status.running()
-            })
-            .map(|thread| (thread.id, SharedString::from(thread.title)))
-            .collect();
+    pub(super) fn read_children(&mut self, cx: &mut Context<Self>) {
+        let children = {
+            let workspace = Workspace::global(cx);
+            let workspace = workspace.read(cx);
+            workspace
+                .thread_records(cx)
+                .into_iter()
+                .filter(|thread| {
+                    thread.parent_thread_id.as_ref() == Some(&self.thread)
+                        && thread.status.running()
+                })
+                .map(|thread| (thread.id, SharedString::from(thread.title)))
+                .collect::<Vec<_>>()
+        };
+        self.cards
+            .update(cx, |cards, cx| cards.set_children(children, cx));
     }
 
     pub(super) fn toggle(&mut self, key: part::RowKey, cx: &mut Context<Self>) {

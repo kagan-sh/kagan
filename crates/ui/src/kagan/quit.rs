@@ -201,7 +201,7 @@ fn install_should_terminate() {
             std::ptr::from_ref(class).cast_mut(),
             objc2::sel!(applicationShouldTerminate:),
             std::mem::transmute::<
-                unsafe extern "C-unwind" fn(*mut AnyObject, Sel, *mut AnyObject) -> usize,
+                unsafe extern "C" fn(*mut AnyObject, Sel, *mut AnyObject) -> usize,
                 Imp,
             >(application_should_terminate),
             c"Q@:@".as_ptr(),
@@ -234,10 +234,10 @@ fn dock_reply() -> usize {
 
 // `AppKit` calls this on the main thread with the delegate and the application.
 #[cfg(target_os = "macos")]
-unsafe extern "C-unwind" fn application_should_terminate(
+unsafe extern "C" fn application_should_terminate(
     _this: *mut objc2::runtime::AnyObject,
     _cmd: objc2::runtime::Sel,
     _sender: *mut objc2::runtime::AnyObject,
 ) -> usize {
-    dock_reply()
+    std::panic::catch_unwind(dock_reply).unwrap_or(1)
 }

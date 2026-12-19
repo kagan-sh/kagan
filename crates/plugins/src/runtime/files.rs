@@ -203,7 +203,7 @@ fn read_opened(
         return Ok(json!({ "text": "", "next": offset.min(size), "size": size }));
     }
     file.seek(std::io::SeekFrom::Start(offset)).map_err(at)?;
-    let len = usize::try_from(max_bytes).map_err(|_| Error::MaxBytes)?;
+    let len = usize::try_from(max_bytes.min(size - offset)).map_err(|_| Error::MaxBytes)?;
     let mut bytes = vec![0; len];
     let read = file.read(&mut bytes).map_err(at)?;
     bytes.truncate(read);

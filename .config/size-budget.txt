@@ -40,7 +40,7 @@ crates/domain/src/op/thread.rs 508
 crates/store/src/store/thread.rs 719
 crates/ui/src/kagan/chat/part.rs 995
 crates/ui/src/kagan/chat/body.rs 739
-crates/ui/src/kagan/chat/attach.rs 954
+crates/ui/src/kagan/chat/attach.rs 994
 crates/ui/src/kagan/chat/mode.rs 671
 crates/ui/src/kagan/chat/prototype.rs 599
 crates/ui/src/kagan/threads.rs 717
@@ -61,8 +61,8 @@ crates/ui/src/kagan/settings.rs 539
 crates/ui/src/kagan/tabs.rs 630
 crates/ui/src/kagan/replace.rs 706
 crates/ui/src/kagan/sidebar.rs 616
-crates/ui/src/terminal.rs 722
-crates/ui/src/kagan/chat/composer.rs 745
+crates/ui/src/terminal.rs 727
+crates/ui/src/kagan/chat/composer.rs 749
 crates/ui/src/kagan/chat/message.rs 745
 crates/ui/src/kagan/controls.rs 675
 crates/ui/src/kagan/settings/installed.rs 589
@@ -92,3 +92,4 @@ crates/watch/src/windows.rs 544
 # Cost: UX polish slice A adds the right overlay scrim and shadow plus overlay full screen, the separate drawer overflow and add-panel controls, the browser address overflow menu and empty state, the settings section heading, and the gallery scroll fades: crates/ui/src/kagan/browser.rs (ceiling 605, including its actions menu in `holds_focus`), crates/ui/src/kagan/design.rs (ceiling 627), crates/ui/src/kagan/settings.rs (ceiling 539) and crates/ui/src/kagan/shell.rs (ceiling 612).
 crates/ui/src/kagan/browser.rs 605
 crates/ui/src/kagan/shell.rs 612
+# Cost: RUST-07/28 background attachment staging and cached chat card/agent state add 40 lines to crates/ui/src/kagan/chat/attach.rs (ceiling 994), and RUST-28 embeds the cards entity in crates/ui/src/kagan/chat/composer.rs (ceiling 749); RUST-19's held-paste assertion adds a test-only accessor in crates/ui/src/terminal.rs (ceiling 727).

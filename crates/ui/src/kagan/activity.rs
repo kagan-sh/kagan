@@ -164,7 +164,7 @@ impl Strip {
         });
     }
 
-    fn thread(&mut self, event: &Event, title: &str) {
+    fn thread(&mut self, event: &Event, title: &str) -> bool {
         let what = match &event.kind {
             EventKind::TurnEnded {
                 outcome: TurnOutcome::Completed,
@@ -190,7 +190,7 @@ impl Strip {
             EventKind::Failed { error } => {
                 What::Failed(error.clone().unwrap_or_else(|| "failed".to_owned()))
             }
-            _ => return,
+            _ => return false,
         };
         self.push(
             Subject::Thread {
@@ -200,6 +200,7 @@ impl Strip {
             what,
             event.at,
         );
+        true
     }
 
     fn needs(&mut self, id: &ThreadId, title: &str, at: Timestamp) {
@@ -340,9 +341,9 @@ pub(super) fn watch(cx: &mut Context<Kagan>) -> Subscription {
 }
 
 impl Kagan {
-    pub(super) fn saw_turn(&mut self, event: &Event, cx: &App) {
+    pub(super) fn saw_turn(&mut self, event: &Event, cx: &App) -> bool {
         let title = title_of(&event.thread_id, cx);
-        self.activity.thread(event, &title);
+        self.activity.thread(event, &title)
     }
 
     pub(super) fn saw_needs(&mut self, id: &ThreadId, cx: &App) {
