@@ -353,6 +353,15 @@ fn a_narrow_window_keeps_every_stop_in_its_viewport(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn scrolling_the_gallery_fades_the_cut_edge(cx: &mut TestAppContext) {
+    let (window, _data) = open_design(cx);
+    assert!(!drawn(cx, window, "design-scroll-top-fade"));
+    let scroll = bounds(cx, window, "design-scroll").expect("the scroll column has bounds");
+    crate::tests::settings::page::wheel(cx, window, scroll.center(), -300.);
+    assert!(drawn(cx, window, "design-scroll-top-fade"));
+}
+
+#[gpui::test]
 fn escape_closes_the_gallery(cx: &mut TestAppContext) {
     let (window, _data) = open_design(cx);
     cx.simulate_keystrokes(window, "escape");

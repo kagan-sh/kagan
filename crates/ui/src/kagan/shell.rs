@@ -88,9 +88,7 @@ impl Kagan {
         let controls = thread
             .as_ref()
             .map(|thread| self.thread_controls(thread, window, cx));
-        let inset = design::fixed::PAGE_INSET + space(SpaceStep::Md, cx);
-        let reserved = design::fixed::ICON_SLOT + space(SpaceStep::Sm, cx);
-        let right_reserved = self.header_right_reserved(window, cx);
+        let (left, right) = self.header_padding(window, cx);
         h_flex()
             .id("page-header")
             .track_focus(&self.header_group)
@@ -99,12 +97,8 @@ impl Kagan {
             .w_full()
             .items_center()
             .gap_sm(cx)
-            .pl(px(if !self.panes.left && cfg!(target_os = "macos") {
-                design::fixed::TRAFFIC_LIGHT_INSET + reserved
-            } else {
-                inset + reserved
-            }))
-            .pr(px(inset + right_reserved))
+            .pl(px(left))
+            .pr(px(right))
             .h(px(design::fixed::HEADER_HEIGHT))
             .child(heading)
             .child(
@@ -120,6 +114,25 @@ impl Kagan {
                     }),
             )
             .into_any_element()
+    }
+
+    fn header_padding(&self, window: &mut Window, cx: &App) -> (f32, f32) {
+        let inset = design::fixed::PAGE_INSET + space(SpaceStep::Md, cx);
+        let reserved = design::fixed::ICON_SLOT + space(SpaceStep::Sm, cx);
+        let spine = design::fixed::PAGE_INSET + space(SpaceStep::Sm, cx);
+        let left = if self.panes.left {
+            spine
+        } else if cfg!(target_os = "macos") {
+            design::fixed::TRAFFIC_LIGHT_INSET + reserved
+        } else {
+            inset + reserved
+        };
+        let right = if self.panes.right {
+            spine
+        } else {
+            inset + self.header_right_reserved(window, cx)
+        };
+        (left, right)
     }
 
     fn header_right_reserved(&self, window: &mut Window, cx: &App) -> f32 {
@@ -310,6 +323,10 @@ impl Kagan {
         .when(open, design::IconButton::selected)
         .when(disabled, |button| button.disabled(tip))
         .on_click(toggle);
+        let button = div()
+            .when(disabled, |door| door.opacity(crate::design::FAINT))
+            .child(button)
+            .into_any_element();
         let content = match counted {
             Some((line, tone, id, label)) => h_flex()
                 .gap(px(design::fixed::GAP_ICON))
@@ -334,7 +351,7 @@ impl Kagan {
                         .child(line),
                 )
                 .into_any_element(),
-            None => button.into_any_element(),
+            None => button,
         };
         div()
             .id("right-sidebar-toggle")

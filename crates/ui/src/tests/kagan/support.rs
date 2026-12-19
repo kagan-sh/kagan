@@ -649,9 +649,8 @@ pub(in crate::tests) fn open_manage_plugins(cx: &mut TestAppContext, window: Any
     click(cx, window, "plugins-manage");
 }
 
-/// Opens the drawer's panel door: the `+N` gate holds `Open a panel…`, which lists the panels.
+/// Opens the drawer's add-panel menu from the dedicated `+` control.
 pub(in crate::tests) fn open_panel_menu(cx: &mut TestAppContext, window: AnyWindowHandle) {
-    click(cx, window, "right-tab-more");
     click(cx, window, "right-tab-add");
 }
 

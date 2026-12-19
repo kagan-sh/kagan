@@ -211,7 +211,7 @@ fn the_panels_door_stays_at_the_windows_right_edge(cx: &mut TestAppContext) {
     );
     let toggle = bounds_of(cx, window, "right-sidebar-toggle");
     assert!(!toggle.intersects(&bounds_of(cx, window, "right-full")));
-    assert!(!toggle.intersects(&bounds_of(cx, window, "right-tab-more")));
+    assert!(!toggle.intersects(&bounds_of(cx, window, "right-tab-add")));
 
     cx.simulate_window_resize(window, size(px(1000.), px(800.)));
     cx.run_until_parked();
@@ -240,7 +240,7 @@ fn the_panels_door_stays_at_the_windows_right_edge(cx: &mut TestAppContext) {
     );
     let toggle = bounds_of(cx, window, "right-sidebar-toggle");
     assert!(!toggle.intersects(&bounds_of(cx, window, "right-full")));
-    assert!(!toggle.intersects(&bounds_of(cx, window, "right-tab-more")));
+    assert!(!toggle.intersects(&bounds_of(cx, window, "right-tab-add")));
 }
 
 // The list's door stays at the window's left edge when the list opens and when it hides, clear of
@@ -265,7 +265,7 @@ fn the_list_door_stays_at_the_windows_left_edge(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn tab_reaches_the_more_panels_gate_and_opens_its_menu(cx: &mut TestAppContext) {
+fn tab_reaches_the_add_panel_control_and_opens_its_menu(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let id = run_shell(cx);
     click(cx, window, &format!("thread-{}", id.0));
@@ -275,14 +275,14 @@ fn tab_reaches_the_more_panels_gate_and_opens_its_menu(cx: &mut TestAppContext) 
     cx.simulate_keystrokes(window, "f6");
     cx.run_until_parked();
     assert!(
-        tab_to(cx, window, "right-tab-more"),
-        "Tab never reached the More panels gate"
+        tab_to(cx, window, "right-tab-add"),
+        "Tab never reached the Add panel control"
     );
     cx.simulate_keystrokes(window, "enter");
     cx.run_until_parked();
     assert!(
-        present(cx, window, "right-tab-all-menu"),
-        "Enter on the More panels gate did not open its menu"
+        present(cx, window, "right-tab-add-menu"),
+        "Enter on Add panel did not open its menu"
     );
 }
 
@@ -770,25 +770,24 @@ fn the_changed_chip_shows_only_while_the_drawer_is_closed(cx: &mut TestAppContex
     assert!(shows(cx, window, "right-sidebar-changes"));
 }
 
-// The row ends with the `+N` gate and then the panels door; the drawer's own close is gone with
-// the header's door while the drawer is open, so one control closes the drawer.
+// The row ends with the add-panel `+` and then Full screen; its overflow count is separate and
+// appears only when a tab hides.
 #[gpui::test]
-fn the_tab_row_ends_with_the_more_gate_and_the_panels_door(cx: &mut TestAppContext) {
+fn the_tab_row_ends_with_the_add_panel_control_and_full_screen(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let id = run_shell(cx);
     click(cx, window, &format!("thread-{}", id.0));
     show_panels(cx, window);
-    assert!(shows(cx, window, "right-tab-more"));
+    assert!(shows(cx, window, "right-tab-add"));
+    assert!(!present(cx, window, "right-tab-more"));
     assert!(shows(cx, window, "right-sidebar-toggle"));
     assert!(!present(cx, window, "right-tab-close"));
     assert!(
-        col_x(cx, window, "right-tab-more") < col_x(cx, window, "right-full"),
+        col_x(cx, window, "right-tab-add") < col_x(cx, window, "right-full"),
         "full screen is the tab row's last control"
     );
-    assert!(!present(cx, window, "right-tab-add"));
-    click(cx, window, "right-tab-more");
-    assert!(present(cx, window, "right-tab-add"));
-    assert!(!present(cx, window, "right-tab-plus"));
+    click(cx, window, "right-tab-add");
+    assert!(present(cx, window, "right-tab-add-menu"));
 }
 
 // The chosen tab is raised ink, and the waiting count alone keeps the needs colour.
@@ -1644,7 +1643,7 @@ fn the_right_overlay_gives_the_keyboard_to_its_panel_door_when_the_shown_tab_has
     cx.simulate_keystrokes(window, &chord("NewTerminal"));
     wait_until(cx, |cx| shows(cx, window, "right-overlay-panel"));
     assert_eq!(
-        focused_of(cx, window, "right-tab-more"),
+        focused_of(cx, window, "right-tab-add"),
         Some(true),
         "focused {:?}",
         focused_name(cx, window)
@@ -3121,19 +3120,97 @@ fn the_drawer_leaves_a_page_that_is_not_a_thread_and_comes_back(cx: &mut TestApp
     wait_until(cx, |cx| shows(cx, window, "page-drawer"));
 }
 
-// The gate's count names the tabs the row had to hide; the `Open a panel…` door is not a tab.
 #[gpui::test]
-fn the_gate_counts_the_tabs_the_row_hides_and_never_the_panel_door(cx: &mut TestAppContext) {
+fn opening_a_page_collapses_the_drawer_in_the_same_step(cx: &mut TestAppContext) {
+    let (kagan, window, _data) = open(cx);
+    let id = run_shell(cx);
+    click(cx, window, &format!("thread-{}", id.0));
+    show_panels(cx, window);
+    wait_until(cx, |cx| shows(cx, window, "page-drawer"));
+    let width = cx.update_window(window, |_, window, cx| {
+        kagan.update(cx, |kagan, cx| {
+            kagan.open_settings_for_test(window, cx);
+        });
+        kagan.read(cx).right_width_now(cx)
+    });
+    assert_eq!(width.unwrap(), 0., "the drawer was still docked");
+    cx.run_until_parked();
+    assert!(!shows(cx, window, "page-drawer"));
+}
+
+#[gpui::test]
+fn a_docked_sidebar_header_shares_the_page_spine(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let id = run_shell(cx);
+    click(cx, window, &format!("thread-{}", id.0));
+    show_panels(cx, window);
+    cx.simulate_window_resize(window, size(px(1200.), px(800.)));
+    cx.run_until_parked();
+    let inset = cx.update(|cx| crate::theme::space(crate::theme::SpaceStep::Sm, cx));
+    let surface = bounds_of(cx, window, "page-surface");
+    let heading = bounds_of(cx, window, "thread-heading");
+    let actions = bounds_of(cx, window, "header-actions");
+    assert!(
+        (f32::from(heading.origin.x) - (f32::from(surface.origin.x) + inset)).abs() < 0.5,
+        "heading starts {} inside the page, expected {inset}",
+        f32::from(heading.origin.x) - f32::from(surface.origin.x)
+    );
+    assert!(
+        (f32::from(surface.origin.x + surface.size.width)
+            - f32::from(actions.origin.x + actions.size.width)
+            - inset)
+            .abs()
+            < 0.5,
+        "actions end inside the page's right edge"
+    );
+    click(cx, window, "left-sidebar-toggle");
+    click(cx, window, "right-sidebar-toggle");
+    cx.run_until_parked();
+    let hidden = bounds_of(cx, window, "thread-heading");
+    let surface = bounds_of(cx, window, "page-surface");
+    assert!(
+        f32::from(hidden.origin.x) > f32::from(surface.origin.x) + inset + 8.,
+        "the header still keeps room for the hidden toggle"
+    );
+}
+
+#[gpui::test]
+fn a_narrow_right_overlay_has_a_scrim_and_can_fill_the_window(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let id = run_shell(cx);
+    click(cx, window, &format!("thread-{}", id.0));
+    cx.simulate_window_resize(window, size(px(800.), px(720.)));
+    cx.run_until_parked();
+    show_panels(cx, window);
+    wait_until(cx, |cx| shows(cx, window, "right-overlay-panel"));
+    assert!(shows(cx, window, "right-overlay-scrim"));
+    assert!(shows(cx, window, "right-full"));
+    let scrim = cx.update(|cx| {
+        use kg_kit::component::ActiveTheme as _;
+        cx.theme()
+            .background
+            .opacity(crate::design::alpha::DRAWER_SCRIM)
+    });
+    assert!(filled_with(cx, window, "right-overlay-scrim", scrim));
+    click(cx, window, "right-full");
+    wait_until(cx, |cx| !shows(cx, window, "center"));
+    assert_eq!(selected_of(cx, window, "right-full"), Some(true));
+    click(cx, window, "right-full");
+    wait_until(cx, |cx| shows(cx, window, "center"));
+    assert!(shows(cx, window, "right-overlay-panel"));
+}
+
+// The overflow count names the tabs the row had to hide and turns on only then; the add-panel
+// `+` is its own control.
+#[gpui::test]
+fn the_overflow_count_names_the_hidden_tabs_and_not_the_add_panel_control(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let id = run_shell(cx);
     click(cx, window, &format!("thread-{}", id.0));
     show_panels(cx, window);
     wait_until(cx, |cx| shows(cx, window, "changes-header"));
-    assert_eq!(
-        value_of(cx, window, "right-tab-all").as_deref(),
-        Some("+"),
-        "the door alone is not counted"
-    );
+    assert!(!present(cx, window, "right-tab-more"));
+    assert_eq!(label(cx, window, "right-tab-add"), "Add panel");
     for item in [
         "right-add-browser",
         "right-add-terminal",
@@ -3159,10 +3236,10 @@ fn the_gate_counts_the_tabs_the_row_hides_and_never_the_panel_door(cx: &mut Test
         value_of(cx, window, "right-tab-all").as_deref(),
         Some(format!("+{hidden}").as_str())
     );
-    // The gate and the popup it opens name themselves apart from the Panels door beside them.
-    assert_eq!(label(cx, window, "right-tab-all"), "More panels");
+    assert_eq!(label(cx, window, "right-tab-all"), "More tabs");
+    assert_eq!(label(cx, window, "right-tab-add"), "Add panel");
     click(cx, window, "right-tab-more");
-    assert_eq!(label(cx, window, "right-tab-all-menu"), "More panels");
+    assert_eq!(label(cx, window, "right-tab-all-menu"), "More tabs");
 }
 
 // K16: the list's top row and the page header sit on one 36-point line, so the Hide list door and

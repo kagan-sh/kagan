@@ -12,12 +12,14 @@ pub(crate) const CENTER_PANEL_MIN: f32 = CENTER_MIN + 2. * PAGE_EDGE;
 pub(crate) const RAIL_WIDTH: f32 = 48.;
 pub(crate) const RESIZE_EPSILON: f32 = 0.5;
 pub(crate) const RIGHT_DEFAULT_WIDTH: f32 = 280.;
-/// Horizontal padding inside a right-panel tab: 8 points either side of its label.
-pub(crate) const RIGHT_TAB_PAD: f32 = 16.;
-/// Room reserved for the tab's close button.
-pub(crate) const RIGHT_TAB_CLOSE: f32 = 20.;
+pub(crate) const RIGHT_TAB_INSET: f32 = 4.;
+/// Horizontal padding inside a right-panel tab: both sides of its label.
+pub(crate) const RIGHT_TAB_PAD: f32 = RIGHT_TAB_INSET * 2.;
+/// Room the tab's close button takes, with its gap and trailing padding.
+pub(crate) const RIGHT_TAB_CLOSE: f32 = 28.;
 /// Buffer before a tab is considered too wide for the row.
-pub(crate) const RIGHT_TAB_SLACK: f32 = 4.;
+pub(crate) const RIGHT_TAB_SLACK: f32 = 0.;
+pub(crate) const BROWSER_ADDRESS_WIDE: f32 = 340.;
 
 pub(crate) const FAILED_WIDTH: f32 = 440.;
 pub(crate) const FAILED_HEIGHT: f32 = 240.;

@@ -43,6 +43,7 @@ pub(super) struct Sidebar {
         gpui::Subscription,
     )>,
     pub(super) overflow_focus: gpui::FocusHandle,
+    pub(super) add_focus: gpui::FocusHandle,
     // The whole panel, for the section keys, and the tab headers the keyboard can land on.
     pub(super) panel_focus: gpui::FocusHandle,
     pub(super) headers: std::collections::BTreeMap<String, gpui::FocusHandle>,
@@ -86,6 +87,7 @@ impl Sidebar {
             toggle_focus: cx.focus_handle().tab_stop(true),
             overflow_menu: None,
             overflow_focus: cx.focus_handle().tab_stop(true),
+            add_focus: cx.focus_handle().tab_stop(true),
             panel_focus: cx.focus_handle(),
             headers: std::collections::BTreeMap::new(),
         }
@@ -230,6 +232,16 @@ pub(super) fn selected_tab(kagan: &Kagan, cx: &App) -> Option<Tab> {
 }
 
 impl Kagan {
+    pub(in crate::kagan) fn right_pane_width(&self, cx: &App) -> f32 {
+        if self.full_screen() {
+            f32::from(self.viewport) - crate::design::geometry::shell::RAIL_WIDTH
+        } else if self.screen.drawn(super::screen::Side::Right) && !self.panes.right {
+            crate::design::geometry::shell::RIGHT_DEFAULT_WIDTH
+        } else {
+            self.drawer_width(cx)
+        }
+    }
+
     // Parks the panel of the thread being left and brings back the one belonging to the thread
     // now shown, mounting its plugin tabs again for that thread. The host names the next thread
     // after the leaving views are gone and before the next ones mount, so a view that reads

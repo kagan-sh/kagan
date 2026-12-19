@@ -51,7 +51,7 @@ impl Kagan {
 
     pub(in crate::kagan) fn door_focus(&self, cx: &App) -> gpui::FocusHandle {
         if self.right_panel_door(cx) {
-            self.right.overflow_focus.clone()
+            self.right.add_focus.clone()
         } else {
             self.right.toggle_focus.clone()
         }
@@ -129,8 +129,6 @@ impl Kagan {
 }
 
 impl Kagan {
-    // Every tab the row draws, in its order, with the name it goes by. The `+N` menu reads this,
-    // so a tab that the strip cannot fit keeps its whole label.
     pub(in crate::kagan) fn right_tab_titles(&self, cx: &App) -> Vec<(Tab, String)> {
         let mut tabs = Vec::new();
         for (tab, title) in BUILT_IN {
@@ -164,15 +162,12 @@ impl Kagan {
             return;
         }
         let tabs = self.right_tab_titles(cx);
-        let panel = self.closed_right_panels().next().is_some()
-            || self.can_open_browser(cx)
-            || self.can_open_terminal(cx);
-        if tabs.is_empty() && !panel {
+        if tabs.is_empty() {
             return;
         }
         let kagan = cx.entity().downgrade();
         let menu = PopupMenu::build(window, cx, move |menu, _, _| {
-            let menu = tabs.into_iter().fold(menu, |menu, (tab, title)| {
+            tabs.into_iter().fold(menu, |menu, (tab, title)| {
                 let id = format!("right-tab-all-{}", tab.id());
                 let kagan = kagan.clone();
                 menu.item(
@@ -186,18 +181,6 @@ impl Kagan {
                             this.focus_right_tab(window, cx);
                         });
                     }),
-                )
-            });
-            let open = kagan.clone();
-            menu.when(panel, |menu| {
-                menu.item(
-                    PopupMenuItem::element(|_, _| menu_item("right-tab-add", "Open a panel…"))
-                        .on_click(move |_, window, cx| {
-                            _ = open.update(cx, |this, cx| {
-                                this.right.overflow_menu = None;
-                                this.open_right_menu(window, cx);
-                            });
-                        }),
                 )
             })
         });

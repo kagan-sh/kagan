@@ -66,7 +66,7 @@ const FIXED: [(Category, &str, IconName); 5] = [
     (Category::General, "General", IconName::Settings),
     (Category::Appearance, "Appearance", IconName::Palette),
     (Category::Keyboard, "Keyboard", IconName::Keyboard),
-    (Category::Installed, "Installed", IconName::ListTree),
+    (Category::Installed, "Plugins", IconName::ListTree),
     (Category::Updates, "Updates", IconName::RotateCw),
 ];
 
@@ -460,7 +460,8 @@ pub(super) fn sidebar(
         .h_full()
         .pl(px(space(SpaceStep::Xl, cx)))
         .pr(px(space(SpaceStep::Sm, cx)))
-        .py(px(space(SpaceStep::Sm, cx)))
+        .pt(px(space(SpaceStep::Xl, cx)))
+        .pb(px(space(SpaceStep::Sm, cx)))
         .border_r_1()
         .border_color(line)
         .child(

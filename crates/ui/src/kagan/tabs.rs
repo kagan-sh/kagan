@@ -219,6 +219,7 @@ impl Kagan {
 
     pub(super) fn right_holds_focus(&self, window: &Window, cx: &App) -> bool {
         self.right.overflow_focus.is_focused(window)
+            || self.right.add_focus.is_focused(window)
             || self.right.toggle_focus.is_focused(window)
             || self.right.header_holds_focus(window, cx)
             || self.browser.holds_focus(window, cx)
@@ -547,7 +548,6 @@ pub(super) fn tab(
         Some(count) => format!("{title}, {count} waiting").into(),
         None => title.clone(),
     };
-    let trailing = close.as_ref().map_or(SpaceStep::Sm, |_| SpaceStep::Xs);
     let close = close.map(|(close_id, close)| {
         let name = format!("Close {title}");
         control(
@@ -567,8 +567,8 @@ pub(super) fn tab(
         .items_center()
         .gap(px(space(SpaceStep::Xs, cx)))
         .h(px(crate::theme::row_height(cx)))
-        .pl(px(space(SpaceStep::Sm, cx)))
-        .pr(px(space(trailing, cx)))
+        .pl(px(crate::design::geometry::shell::RIGHT_TAB_INSET))
+        .pr(px(crate::design::geometry::shell::RIGHT_TAB_INSET))
         .rounded(px(radius(cx)))
         .when(selected, |face| face.bg(cx.theme().secondary))
         .when(!selected, move |face| {

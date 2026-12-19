@@ -1,15 +1,18 @@
+use gpui::prelude::FluentBuilder as _;
+
 use super::Kagan;
 use {
-    crate::kagan::controls::control,
+    crate::kagan::controls::{control, menu_popup},
     crate::theme::{SpaceStep, space},
     crate::ui_observe::UiObserveExt as _,
     crate::ui_registry::Facts,
     crate::web_page::WebPage,
     gpui::{
-        AnyElement, App, Context, Entity, Focusable as _, InteractiveElement as _, IntoElement,
-        ParentElement as _, Styled as _, div, px,
+        AnyElement, App, Context, DismissEvent, Entity, Focusable as _, InteractiveElement as _,
+        IntoElement, ParentElement as _, Role, Styled as _, Window, div, px,
     },
     kg_kit::component::input::Input,
+    kg_kit::component::menu::{PopupMenu, PopupMenuItem},
     kg_kit::component::{ActiveTheme as _, Icon, Sizable as _, h_flex},
     kg_kit::icons::IconName,
     std::time::Duration,
@@ -23,22 +26,102 @@ enum Nav {
 }
 
 impl Kagan {
+    pub(super) fn browser_narrow(&self, cx: &App) -> bool {
+        self.right_pane_width(cx) < crate::design::geometry::shell::BROWSER_ADDRESS_WIDE
+    }
+
     pub(super) fn address_row(&self, cx: &mut Context<Self>) -> AnyElement {
         let typed = self.browser.address.read(cx).value().to_string();
         let mut field = Input::new(&self.browser.address).w_full();
         if super::secure(&typed) {
             field = field.prefix(Self::secure_mark(cx));
         }
-        h_flex()
+        let row = h_flex()
             .id("browser-chrome")
             .w_full()
             .items_center()
             .gap(px(space(SpaceStep::Xs, cx)))
             .child(self.browser_nav(cx))
-            .child(div().flex_1().min_w_0().child(field))
-            .child(self.clear_button(cx))
-            .child(self.external_button(cx))
+            .child(div().flex_1().min_w_0().child(field));
+        if self.browser_narrow(cx) {
+            row.child(self.actions_button(cx)).into_any_element()
+        } else {
+            row.child(self.clear_button(cx))
+                .child(self.external_button(cx))
+                .into_any_element()
+        }
+    }
+
+    fn actions_button(&self, cx: &mut Context<Self>) -> AnyElement {
+        let menu = self.browser.menu.as_ref().map(|(menu, _)| menu.clone());
+        div()
+            .relative()
+            .flex_shrink_0()
+            .child(control(
+                "browser-actions",
+                Facts {
+                    hint: Some("More browser actions".into()),
+                    selected: Some(menu.is_some()),
+                    ..Facts::button("More browser actions")
+                },
+                crate::design::IconButton::new(
+                    "browser-actions-button",
+                    IconName::Ellipsis,
+                    "More browser actions",
+                )
+                .tooltip("More browser actions")
+                .when(menu.is_some(), crate::design::IconButton::selected)
+                .on_click(cx.listener(|this, _, window, cx| {
+                    this.open_browser_menu(window, cx);
+                })),
+            ))
+            .when_some(menu, |wrap, menu| {
+                wrap.child(menu_popup(
+                    &menu,
+                    "browser-actions-layer",
+                    "browser-actions-menu",
+                    "More browser actions",
+                ))
+            })
             .into_any_element()
+    }
+
+    fn open_browser_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.browser.menu.is_some() {
+            return;
+        }
+        let external_off = self.external_url(cx).is_none();
+        let clear_off = self.browser.page.is_closed();
+        let kagan = cx.entity().downgrade();
+        let menu = PopupMenu::build(window, cx, move |menu, _, _| {
+            let external = kagan.clone();
+            let clear = kagan.clone();
+            menu.item(
+                PopupMenuItem::element(move |_, _| {
+                    action_item("browser-external", "Open in external browser", external_off)
+                })
+                .disabled(external_off)
+                .on_click(move |_, _, cx| {
+                    _ = external.update(cx, Kagan::open_in_browser);
+                }),
+            )
+            .item(
+                PopupMenuItem::element(move |_, _| {
+                    action_item("browser-clear", "Clear browser data", clear_off)
+                })
+                .disabled(clear_off)
+                .on_click(move |_, _, cx| {
+                    _ = clear.update(cx, Kagan::clear_browser_data);
+                }),
+            )
+        });
+        let dismiss = cx.subscribe_in(&menu, window, |this, _, _: &DismissEvent, _, cx| {
+            this.browser.menu = None;
+            cx.notify();
+        });
+        menu.read(cx).focus_handle(cx).focus(window, cx);
+        self.browser.menu = Some((menu, dismiss));
+        cx.notify();
     }
 
     pub(super) fn browser_nav(&self, cx: &mut Context<Self>) -> AnyElement {
@@ -284,6 +367,19 @@ impl Kagan {
     fn external_url(&self, cx: &App) -> Option<url::Url> {
         super::page_url(&self.live_url(cx))
     }
+}
+
+fn action_item(id: &'static str, label: &'static str, disabled: bool) -> impl IntoElement {
+    control(
+        id,
+        Facts {
+            role: Role::MenuItem,
+            disabled,
+            hint: Some(label.into()),
+            ..Facts::button(label)
+        },
+        label,
+    )
 }
 
 pub(super) async fn evaluate(

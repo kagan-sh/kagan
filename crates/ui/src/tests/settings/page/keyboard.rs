@@ -96,6 +96,17 @@ fn leaving_settings_at_the_minimum_brings_back_the_window_layout(cx: &mut TestAp
 }
 
 #[gpui::test]
+fn the_keyboard_page_says_a_shortcut_click_rebinds_it(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    open_settings(cx, window);
+    click(cx, window, "settings-section-keyboard");
+    assert_eq!(
+        label(cx, window, "shortcuts-hint"),
+        "Click a shortcut to rebind it."
+    );
+}
+
+#[gpui::test]
 fn the_keyboard_page_shows_bound_keycaps_only(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     open_settings(cx, window);

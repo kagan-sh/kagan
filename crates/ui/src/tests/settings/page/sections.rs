@@ -401,6 +401,23 @@ fn the_title_and_the_search_box_share_a_left_edge(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn the_nav_search_and_the_section_heading_share_a_top_edge(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    open_settings(cx, window);
+    click(cx, window, "settings-section-installed");
+    let (_, heading_y, _, _) = bounds_of(cx, window, "settings-section-heading");
+    let (_, search_y, _, _) = bounds_of(cx, window, "settings-search");
+    assert!(
+        (heading_y - search_y).abs() < 2.,
+        "heading {heading_y}, search {search_y}"
+    );
+    assert_eq!(label(cx, window, "settings-section-installed"), "Plugins");
+    assert!(present(cx, window, "settings-new-plugin"));
+    click(cx, window, "settings-section-general");
+    assert!(!present(cx, window, "settings-new-plugin"));
+}
+
+#[gpui::test]
 fn a_one_group_section_has_no_repeated_heading(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     open_settings(cx, window);

@@ -16,7 +16,7 @@ use crate::tests::kagan::repo_thread;
 use crate::tests::kagan::{
     add_project, ask_yes_no, bounds_of, chord, click, focused_of, label, open_settings,
     open_with_plugins_safe_mode_then, open_with_plugins_then, pending, plugin_log, present,
-    run_shell, shows, wait_until,
+    run_shell, shows, value_of, wait_until,
 };
 use crate::tests::plugin::{insert_plugin, plugin, write_plugin_files};
 
@@ -789,7 +789,7 @@ fn assert_safe_mode_banner(cx: &mut TestAppContext, window: AnyWindowHandle, for
     click(cx, window, "settings-section-installed");
     cx.run_until_parked();
     assert_eq!(
-        label(cx, window, "setting-row-safe-mode-banner"),
+        label(cx, window, "setting-row-safe-mode"),
         "Safe mode is on — plugins are paused"
     );
     let note = if forced {
@@ -797,8 +797,14 @@ fn assert_safe_mode_banner(cx: &mut TestAppContext, window: AnyWindowHandle, for
     } else {
         "No plugin runs and built-in views fill the slots. Grants and data are kept."
     };
-    assert_eq!(label(cx, window, "setting-row-safe-mode-banner-note"), note);
-    assert_eq!(present(cx, window, "plugin-safe-mode-off"), !forced);
+    assert_eq!(label(cx, window, "setting-row-safe-mode-note"), note);
+    assert_eq!(present(cx, window, "plugin-safe-mode"), !forced);
+    if !forced {
+        assert_eq!(
+            value_of(cx, window, "plugin-safe-mode").as_deref(),
+            Some("on")
+        );
+    }
 }
 
 #[gpui::test]
@@ -830,7 +836,7 @@ fn safe_mode_forces_built_in_slots_keeps_grants_and_data_and_the_banner_turns_it
     assert_eq!(std::fs::read_to_string(&data_file).unwrap(), "kept");
 
     assert_safe_mode_banner(cx, window, false);
-    click(cx, window, "plugin-safe-mode-off");
+    click(cx, window, "plugin-safe-mode");
     wait_until(cx, |cx| {
         cx.read(|cx| {
             let host = kg_plugins::PluginHost::global(cx);
@@ -841,7 +847,11 @@ fn safe_mode_forces_built_in_slots_keeps_grants_and_data_and_the_banner_turns_it
                     .is_ok_and(|list| list.iter().any(|(id, _)| id == &PluginId(WEB.into())))
         })
     });
-    assert!(!present(cx, window, "plugin-safe-mode-off"));
+    assert_eq!(label(cx, window, "setting-row-safe-mode"), "Safe mode");
+    assert_eq!(
+        value_of(cx, window, "plugin-safe-mode").as_deref(),
+        Some("off")
+    );
     assert_eq!(saved(cx, Slot::Threads), json!(WEB));
 }
 

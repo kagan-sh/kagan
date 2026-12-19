@@ -30,23 +30,17 @@ use log::log_row;
 use waiting::{install_state, install_waiting_row};
 
 pub(super) fn group(kagan: &Kagan, window: &mut Window, cx: &mut Context<Kagan>) -> Group {
-    let (statuses, safe_mode) = match PluginHost::try_global(cx) {
+    let (statuses, safe_mode, forced) = match PluginHost::try_global(cx) {
         Some(host) => {
             let host = host.read(cx);
-            (
-                host.status(),
-                host.safe_mode().then(|| host.safe_mode_forced()),
-            )
+            (host.status(), host.safe_mode(), host.safe_mode_forced())
         }
-        None => (Vec::new(), None),
+        None => (Vec::new(), false, false),
     };
     let installing = install_state(cx);
     let empty = statuses.is_empty();
     let busy = installing.is_some();
-    let mut rows = Vec::new();
-    if let Some(forced) = safe_mode {
-        rows.push(safe_mode_row(forced, cx));
-    }
+    let mut rows = vec![safe_mode_row(safe_mode, forced, window, cx)];
     if let Some(state) = installing {
         rows.push(install_waiting_row(state));
     } else {
@@ -81,27 +75,32 @@ pub(super) fn group(kagan: &Kagan, window: &mut Window, cx: &mut Context<Kagan>)
     super::row::group("installed", "", rows)
 }
 
-fn safe_mode_row(forced: bool, cx: &mut Context<Kagan>) -> Row {
+fn safe_mode_row(on: bool, forced: bool, window: &mut Window, cx: &mut Context<Kagan>) -> Row {
+    let title = if on {
+        "Safe mode is on — plugins are paused"
+    } else {
+        "Safe mode"
+    };
     let note = if forced {
         "Started with --safe-mode. Restart kagan without it to turn plugins back on; grants and data are kept."
-    } else {
+    } else if on {
         "No plugin runs and built-in views fill the slots. Grants and data are kept."
+    } else {
+        "Pause every plugin and fill its slots with built-in views. Grants and data are kept."
     };
     let control = if forced {
         div().into_any_element()
     } else {
-        design::Button::secondary("plugin-safe-mode-off", "Turn off safe mode")
-            .on_click(cx.listener(|_, _, _, cx| {
-                set_flag(kg_domain::prefs::PLUGIN_SAFE_MODE, false, cx);
-            }))
-            .into_any_element()
+        switch(
+            "plugin-safe-mode",
+            "Safe mode",
+            on,
+            window,
+            cx,
+            |on, _, cx| set_flag(kg_domain::prefs::PLUGIN_SAFE_MODE, on, cx),
+        )
     };
-    row(
-        "safe-mode-banner",
-        "Safe mode is on — plugins are paused",
-        note,
-        control,
-    )
+    row("safe-mode", title, note, control)
 }
 
 fn empty_row(kagan: &Kagan, cx: &mut Context<Kagan>) -> Row {

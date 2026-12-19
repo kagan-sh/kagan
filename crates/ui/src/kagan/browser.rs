@@ -14,6 +14,7 @@ use kg_domain::ThreadId;
 use kg_kit::component::ActiveTheme as _;
 use kg_kit::component::h_flex;
 use kg_kit::component::input::{InputEvent, InputState};
+use kg_kit::component::menu::PopupMenu;
 use kg_kit::component::v_flex;
 #[cfg(target_os = "linux")]
 use std::time::Duration;
@@ -49,13 +50,13 @@ pub(super) struct Browser {
     #[cfg(target_os = "linux")]
     asks: Option<Task<()>>,
     note: Option<String>,
+    pub(super) menu: Option<(Entity<PopupMenu>, Subscription)>,
     _enter: Subscription,
 }
 
 impl Browser {
     pub(super) fn new(window: &mut Window, cx: &mut Context<Kagan>) -> Self {
-        let address = cx
-            .new(|cx| InputState::new(window, cx).placeholder("Web address, such as example.com"));
+        let address = cx.new(|cx| InputState::new(window, cx).placeholder("Enter URL…"));
         let enter = cx.subscribe_in(&address, window, |this, _, event, window, cx| {
             if matches!(event, InputEvent::PressEnter { .. }) {
                 this.open_address(window, cx);
@@ -72,6 +73,7 @@ impl Browser {
             #[cfg(target_os = "linux")]
             asks: None,
             note: None,
+            menu: None,
             _enter: enter,
         }
     }
@@ -206,6 +208,7 @@ impl Browser {
 
     fn clear_state(&mut self, window: &mut Window, cx: &mut App) {
         self.note = None;
+        self.menu = None;
         self.address.update(cx, |address, cx| {
             address.set_value(String::new(), window, cx);
         });
@@ -218,10 +221,11 @@ impl Browser {
     }
 
     pub(super) fn holds_focus(&self, window: &Window, cx: &App) -> bool {
-        if self.address.focus_handle(cx).contains_focused(window, cx) {
-            return true;
-        }
-        self.driven() && self.driven_focus.contains_focused(window, cx)
+        self.address.focus_handle(cx).contains_focused(window, cx)
+            || self.menu.as_ref().is_some_and(|(menu, _)| {
+                menu.read(cx).focus_handle(cx).contains_focused(window, cx)
+            })
+            || self.driven() && self.driven_focus.contains_focused(window, cx)
     }
 
     pub(super) fn focus(&self, window: &mut Window, cx: &mut App) {
@@ -303,6 +307,9 @@ impl Kagan {
     }
 
     pub(super) fn sync_browser(&mut self, cx: &mut App) {
+        if self.browser.menu.is_some() && !self.browser_narrow(cx) {
+            self.browser.menu = None;
+        }
         let shown = self.browser_drawn(cx);
         self.browser.sync_page(shown, cx);
     }
@@ -310,6 +317,7 @@ impl Kagan {
     // Hides the page in the step that stops drawing it. Showing waits for the render, which places
     // the page at its final bounds.
     pub(super) fn hide_browser(&mut self, cx: &mut App) {
+        self.browser.menu = None;
         if !self.browser_drawn(cx) {
             self.browser.sync_page(false, cx);
         }
@@ -351,15 +359,13 @@ impl Kagan {
             .children(note)
             .child(match page {
                 Some(page) => div().flex_1().min_h_0().child(page).into_any_element(),
-                None => div()
-                    .id("browser-hint")
-                    .ui_observe_as(Facts {
-                        role: Role::Label,
-                        ..Facts::button(HINT)
-                    })
-                    .type_caption(cx)
-                    .child(HINT)
-                    .into_any_element(),
+                None => crate::design::Empty::new(
+                    "browser-hint",
+                    "No page open.",
+                    HINT,
+                    kg_kit::icons::IconName::Globe,
+                )
+                .into_any_element(),
             })
             .into_any_element()
     }

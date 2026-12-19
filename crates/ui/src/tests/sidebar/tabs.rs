@@ -3,11 +3,14 @@ use kg_core::Workspace;
 use kg_domain::{Op, TerminalOp, ThreadId, ThreadOp};
 use serde_json::json;
 
-use crate::kagan::screen_read::{right_tab, shown_tab, tab_focused, tab_grid, tab_numbers};
+use crate::kagan::screen_read::{
+    right_holds_focus, right_tab, shown_tab, tab_focused, tab_grid, tab_numbers,
+};
 use crate::kagan::{CloseTerminal, Kagan, NewTerminal, NextTerminal, PreviousTerminal};
 use crate::tests::kagan::{
     bounds_of, click, focused_of, open, open_panel_menu, open_settings, present, run_shell,
-    selected_of, set_preference, show_panels, shows, wait_for_output, wait_until, with_sh,
+    selected_of, set_preference, show_panels, shows, value_of, wait_for_output, wait_until,
+    with_sh,
 };
 use crate::tests::plugin::panels::disabled_of;
 
@@ -25,6 +28,15 @@ fn shown(cx: &mut TestAppContext, window: AnyWindowHandle) -> (Entity<Kagan>, Th
 fn add(cx: &mut TestAppContext, window: AnyWindowHandle, item: &str) {
     open_panel_menu(cx, window);
     click(cx, window, item);
+}
+
+fn select_tab(cx: &mut TestAppContext, window: AnyWindowHandle, element: &str, menu: &str) {
+    if present(cx, window, element) {
+        click(cx, window, element);
+    } else {
+        click(cx, window, "right-tab-more");
+        click(cx, window, &format!("right-tab-all-{menu}"));
+    }
 }
 
 fn tab_text(cx: &mut TestAppContext, kagan: &Entity<Kagan>, number: u32) -> String {
@@ -143,8 +155,7 @@ fn the_plus_opens_a_right_terminal_that_takes_the_keys(cx: &mut TestAppContext) 
     cx.simulate_input(window, "printf 'ex%s\\n' tra\n");
     wait_for_output(cx, &kagan, |cx| tab_text(cx, &kagan, 1).contains("extra"));
 
-    click(cx, window, "right-tab-all");
-    click(cx, window, "right-tab-all-changes");
+    select_tab(cx, window, "changes-header", "changes");
     assert_eq!(tabs(cx, &kagan).1, None);
     assert!(shows(cx, window, "center"));
 }
@@ -166,14 +177,14 @@ fn keys_step_through_terminals_and_closing_one_keeps_the_keyboard_right(cx: &mut
 
     cx.dispatch_action(window, CloseTerminal);
     wait_until(cx, |cx| tabs(cx, &kagan) == (vec![1], None));
-    assert_eq!(focused_of(cx, window, "right-tab-more"), Some(true));
+    assert_eq!(focused_of(cx, window, "right-tab-add"), Some(true));
     cx.dispatch_action(window, NextTerminal);
     wait_until(cx, |cx| tabs(cx, &kagan).1 == Some(1));
 
     click(cx, window, "right-tab-close-terminal-1");
     wait_until(cx, |cx| tabs(cx, &kagan) == (vec![], None));
     assert!(!present(cx, window, "right-tab-terminal-1"));
-    assert_eq!(focused_of(cx, window, "right-tab-more"), Some(true));
+    assert_eq!(focused_of(cx, window, "right-tab-add"), Some(true));
 }
 
 #[gpui::test]
@@ -185,7 +196,7 @@ fn a_shell_that_exits_takes_its_right_tab_away(cx: &mut TestAppContext) {
     cx.simulate_input(window, "exit\n");
     wait_until(cx, |cx| tabs(cx, &kagan) == (vec![], None));
     assert!(cx.update(|cx| Workspace::global(cx).read(cx).extras(&id).is_empty()));
-    assert_eq!(focused_of(cx, window, "right-tab-more"), Some(true));
+    assert_eq!(focused_of(cx, window, "right-tab-add"), Some(true));
 }
 
 #[gpui::test]
@@ -233,7 +244,7 @@ fn the_browser_opens_from_the_plus_and_closes(cx: &mut TestAppContext) {
     click(cx, window, "right-tab-close-browser");
     assert!(!present(cx, window, "right-tab-browser"));
     assert!(!present(cx, window, "browser"));
-    assert_eq!(focused_of(cx, window, "right-tab-more"), Some(true));
+    assert_eq!(focused_of(cx, window, "right-tab-add"), Some(true));
 }
 
 #[gpui::test]
@@ -243,9 +254,16 @@ fn the_browser_tab_asks_for_an_address(cx: &mut TestAppContext) {
     add(cx, window, "right-add-browser");
     assert_eq!(
         crate::tests::kagan::label(cx, window, "browser-hint"),
-        "Type an address and press Enter."
+        "No page open."
+    );
+    assert_eq!(
+        value_of(cx, window, "browser-hint").as_deref(),
+        Some("Type an address and press Enter.")
     );
     assert_eq!(disabled_of(cx, window, "browser-back"), Some(true));
+    assert!(present(cx, window, "browser-actions"));
+    assert!(!present(cx, window, "browser-external"));
+    click(cx, window, "browser-actions");
     assert_eq!(disabled_of(cx, window, "browser-external"), Some(true));
 }
 
@@ -254,6 +272,8 @@ fn the_browser_toolbar_offers_to_clear_browser_data(cx: &mut TestAppContext) {
     let (_, window, _data) = open(cx);
     shown(cx, window);
     add(cx, window, "right-add-browser");
+    assert!(!present(cx, window, "browser-clear"));
+    click(cx, window, "browser-actions");
     assert!(present(cx, window, "browser-clear"));
     assert_eq!(
         crate::tests::kagan::label(cx, window, "browser-clear"),
@@ -267,6 +287,33 @@ fn the_browser_toolbar_offers_to_clear_browser_data(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn the_browser_actions_stay_inline_when_the_drawer_is_wide(cx: &mut TestAppContext) {
+    let (_, window, _data) = open(cx);
+    shown(cx, window);
+    set_preference(cx, "main.right-width", json!(470.));
+    add(cx, window, "right-add-browser");
+    assert!(!present(cx, window, "browser-actions"));
+    assert!(present(cx, window, "browser-clear"));
+    assert!(present(cx, window, "browser-external"));
+}
+
+#[gpui::test]
+fn the_browser_actions_menu_keeps_the_right_panel_focus(cx: &mut TestAppContext) {
+    let (_, window, _data) = open(cx);
+    let (kagan, _) = shown(cx, window);
+    add(cx, window, "right-add-browser");
+    click(cx, window, "browser-actions");
+    assert!(present(cx, window, "browser-actions-menu"));
+    assert_eq!(selected_of(cx, window, "browser-actions"), Some(true));
+    let held = cx
+        .update_window(window, |_, window, cx| {
+            right_holds_focus(kagan.read(cx), window, cx)
+        })
+        .unwrap();
+    assert!(held, "the browser actions menu holds the right panel focus");
+}
+
+#[gpui::test]
 fn the_browser_bar_goes_back_forward_reloads_and_opens_outside(cx: &mut TestAppContext) {
     let (_, window, _data) = open(cx);
     shown(cx, window);
@@ -274,12 +321,12 @@ fn the_browser_bar_goes_back_forward_reloads_and_opens_outside(cx: &mut TestAppC
     for id in ["browser-back", "browser-forward", "browser-reload"] {
         assert_eq!(disabled_of(cx, window, id), Some(true), "{id}");
     }
-    assert_eq!(disabled_of(cx, window, "browser-external"), Some(true));
     assert!(!present(cx, window, "browser-secure"));
 
     cx.simulate_input(window, "https://example.com");
     cx.run_until_parked();
     assert!(present(cx, window, "browser-secure"));
+    click(cx, window, "browser-actions");
     assert_eq!(disabled_of(cx, window, "browser-external"), Some(false));
     click(cx, window, "browser-external");
     assert_eq!(cx.opened_url().as_deref(), Some("https://example.com/"));
@@ -294,12 +341,9 @@ fn the_page_shows_only_while_the_browser_tab_is_drawn(cx: &mut TestAppContext) {
     };
     add(cx, window, "right-add-browser");
     assert!(drawn(cx));
-    // With Browser open, Changes waits in the `+N` gate at the drawer's 280 points.
-    click(cx, window, "right-tab-more");
-    click(cx, window, "right-tab-all-changes");
+    select_tab(cx, window, "changes-header", "changes");
     assert!(!drawn(cx));
-    click(cx, window, "right-tab-all");
-    click(cx, window, "right-tab-all-browser");
+    select_tab(cx, window, "right-tab-browser", "browser");
     assert!(drawn(cx));
     click(cx, window, "right-sidebar-toggle");
     assert!(!drawn(cx));
@@ -421,8 +465,7 @@ fn closing_an_unselected_tab_keeps_the_selected_tab(cx: &mut TestAppContext) {
     set_preference(cx, "main.right-width", json!(470.));
     add(cx, window, "right-add-browser");
     wait_for_output(cx, &kagan, |cx| present(cx, window, "right-tab-browser"));
-    click(cx, window, "right-tab-all");
-    click(cx, window, "right-tab-all-details");
+    select_tab(cx, window, "details-header", "details");
     wait_until(cx, |cx| {
         selected_of(cx, window, "details-header") == Some(true)
     });

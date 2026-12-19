@@ -551,16 +551,53 @@ impl Render for Page {
             .p_xl(cx)
             .gap_xl(cx)
             .child(self.header(cx))
+            .child(self.scroll_region(body.into_any_element(), cx))
+    }
+}
+
+impl Page {
+    fn scroll_region(&self, body: AnyElement, cx: &mut Context<Self>) -> AnyElement {
+        let offset = self.scroll.offset().y;
+        let above = offset < px(0.);
+        let below = offset > -self.scroll.max_offset().y + px(crate::design::fixed::SCROLL_EDGE);
+        let fade = |edge: design::popover::Edge, id: &'static str| {
+            let fill = cx.theme().background;
+            let layer = div()
+                .id(id)
+                .ui_container()
+                .absolute()
+                .left_0()
+                .right_0()
+                .child(design::popover::fade_on(edge, fill, cx));
+            match edge {
+                design::popover::Edge::Top => layer.top_0(),
+                design::popover::Edge::Bottom => layer.bottom_0(),
+            }
+            .into_any_element()
+        };
+        div()
+            .relative()
+            .flex_1()
+            .min_h_0()
             .child(
                 div()
                     .id("design-scroll")
                     .ui_container()
-                    .flex_1()
-                    .min_h_0()
+                    .size_full()
                     .overflow_y_scroll()
                     .track_scroll(&self.scroll)
                     .child(body),
             )
+            .when(above, |region| {
+                region.child(fade(design::popover::Edge::Top, "design-scroll-top-fade"))
+            })
+            .when(below, |region| {
+                region.child(fade(
+                    design::popover::Edge::Bottom,
+                    "design-scroll-bottom-fade",
+                ))
+            })
+            .into_any_element()
     }
 }
 
