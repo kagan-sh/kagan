@@ -99,9 +99,8 @@ pub(super) fn font_row(
                     menu.scrollable(true)
                         .max_w(px(crate::design::geometry::forms::FONT_MENU_WIDTH)),
                     |menu, (index, item)| {
-                        let value = item.value.clone();
                         let picked = entity.clone();
-                        let value_for_pick = value.clone();
+                        let value_for_pick = item.value.clone();
                         menu.item(
                             choice_item(
                                 format!("{menu_id}-{index}"),

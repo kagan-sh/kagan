@@ -8,8 +8,8 @@ use kg_kit::component::ActiveTheme as _;
 use serde_json::json;
 
 use super::{
-    THEMES, TIDE, aria_label, get_theme, install_theme_plugin, painted_bg, run_op, set_theme,
-    try_op,
+    THEMES, TIDE, aria_label, get_theme, install_theme_plugin, painted_bg, run_op, saved,
+    set_theme, try_op,
 };
 use crate::tests::kagan::{
     bounds_of, click, draw_frame, focused_of, hover_to, label, open, open_settings,
@@ -786,6 +786,28 @@ fn a_saved_font_is_shown_by_its_picker_once_it_is_installed(cx: &mut TestAppCont
         value_of(cx, window, "terminal-font").as_deref(),
         Some("Default")
     );
+}
+
+#[gpui::test]
+fn choosing_a_font_persists_it_and_updates_its_picker(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    cx.update(|cx| {
+        ThemeState::global(cx).update(cx, |state, _| {
+            state.set_installed_fonts_for_test(vec!["Alpha Mono".into(), "Beta Sans".into()]);
+        });
+    });
+    open_settings(cx, window);
+    click(cx, window, "settings-section-appearance");
+    cx.run_until_parked();
+    click(cx, window, "ui-font");
+    wait_until(cx, |cx| shows(cx, window, "ui-font-1"));
+    click(cx, window, "ui-font-1");
+    wait_until(cx, |cx| {
+        saved(cx, kg_domain::prefs::FONT_UI) == json!("Alpha Mono")
+    });
+    wait_until(cx, |cx| {
+        value_of(cx, window, "ui-font").as_deref() == Some("Alpha Mono")
+    });
 }
 
 #[gpui::test]

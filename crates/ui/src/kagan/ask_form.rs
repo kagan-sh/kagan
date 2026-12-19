@@ -380,19 +380,15 @@ fn flag_field(
     let scope = format!("ask-field-{}-{}", asked.id.0, id);
     let switch_id = ElementId::Name(format!("ask-switch-{}-{}", asked.id.0, id).into());
     let focus = crate::kagan::tab_stop(window, cx, switch_id.clone());
-    let toggle = {
-        let field_id = field_id.clone();
-        std::rc::Rc::new(move |cx: &mut App| {
-            let asks = global(cx);
-            asks.update(cx, |asks, cx| {
-                if let Some(draft) = asks.drafts.get_mut(&ask_id) {
-                    draft.flags.insert(field_id.clone(), !on);
-                    draft.clear_errors();
-                    cx.notify();
-                }
-            });
-        })
-    };
+    let toggle = std::rc::Rc::new(move |cx: &mut App| {
+        global(cx).update(cx, |asks, cx| {
+            if let Some(draft) = asks.drafts.get_mut(&ask_id) {
+                draft.flags.insert(field_id.clone(), !on);
+                draft.clear_errors();
+                cx.notify();
+            }
+        });
+    });
     let click = toggle.clone();
     h_flex()
         .gap_sm(cx)
@@ -417,9 +413,13 @@ fn flag_field(
                         .rounded_full()
                         .cursor_pointer()
                         .focus_visible(|line| line.border_color(cx.theme().ring))
-                        .on_click(move |_, _, cx| click(cx))
+                        .on_click(move |event, _, cx| {
+                            if !matches!(event, gpui::ClickEvent::Keyboard(_)) {
+                                click(cx);
+                            }
+                        })
                         .on_key_down(move |event, _, cx| {
-                            if matches!(event.keystroke.key.as_str(), "space" | "enter") {
+                            if crate::design::activation_key(&event.keystroke) {
                                 cx.stop_propagation();
                                 toggle(cx);
                             }

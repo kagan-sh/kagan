@@ -54,8 +54,6 @@ pub trait Colorize: Sized {
 
     /// Convert the color to a hex string. For example, "#F8FAFC".
     fn to_hex(&self) -> String;
-    /// Parse a hex string to a color.
-    fn parse_hex(hex: &str) -> std::result::Result<Self, String>;
 }
 
 /// Helper functions for Oklab color space conversions
@@ -299,32 +297,6 @@ impl Colorize for Hsla {
             (rgb.g.clamp(0., 1.) * 255.).round() as u8,
             (rgb.b.clamp(0., 1.) * 255.).round() as u8
         )
-    }
-
-    fn parse_hex(hex: &str) -> std::result::Result<Self, String> {
-        let hex = hex.trim_start_matches('#');
-        let len = hex.len();
-        // Check the digits before slicing: a non-ASCII character would make
-        // the byte slices below panic, and `from_str_radix` accepts a sign.
-        if (len != 6 && len != 8) || !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
-            return Err("invalid hex color".to_owned());
-        }
-
-        let r =
-            u8::from_str_radix(&hex[0..2], 16).map_err(|error| error.to_string())? as f32 / 255.;
-        let g =
-            u8::from_str_radix(&hex[2..4], 16).map_err(|error| error.to_string())? as f32 / 255.;
-        let b =
-            u8::from_str_radix(&hex[4..6], 16).map_err(|error| error.to_string())? as f32 / 255.;
-        let a = if len == 8 {
-            u8::from_str_radix(&hex[6..8], 16).map_err(|error| error.to_string())? as f32 / 255.
-        } else {
-            1.
-        };
-
-        let v = gpui::Rgba { r, g, b, a };
-        let color: Hsla = v.into();
-        Ok(color)
     }
 
     fn hue(&self, hue: f32) -> Self {

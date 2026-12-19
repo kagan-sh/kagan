@@ -39,8 +39,19 @@ impl From<FontWeightContent> for u16 {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct InvalidFontWeight(pub u16);
+
+impl std::fmt::Display for InvalidFontWeight {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "unknown font weight {}", self.0)
+    }
+}
+
+impl std::error::Error for InvalidFontWeight {}
+
 impl TryFrom<u16> for FontWeightContent {
-    type Error = String;
+    type Error = InvalidFontWeight;
 
     fn try_from(value: u16) -> Result<Self, Self::Error> {
         Ok(match value {
@@ -53,7 +64,7 @@ impl TryFrom<u16> for FontWeightContent {
             700 => Self::Bold,
             800 => Self::ExtraBold,
             900 => Self::Black,
-            other => return Err(format!("unknown font weight {other}")),
+            other => return Err(InvalidFontWeight(other)),
         })
     }
 }

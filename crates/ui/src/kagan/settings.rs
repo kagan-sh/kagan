@@ -131,6 +131,7 @@ pub(super) struct SettingsState {
     _archive_days_watch: Subscription,
     pub(super) ui_font: Entity<FontSelect>,
     pub(super) terminal_font: Entity<FontSelect>,
+    _font_watch: [Subscription; 2],
     pub(super) variables: Entity<Variables>,
     pub(super) rules: Entity<RulesEditor>,
 }
@@ -178,6 +179,10 @@ impl SettingsState {
         let rules = cx.new(|cx| RulesEditor::new(None, window, cx));
         let ui_font = cx.new(|_| FontSelect::default());
         let terminal_font = cx.new(|_| FontSelect::default());
+        let font_watch = [
+            cx.observe(&ui_font, |_, _, cx| cx.notify()),
+            cx.observe(&terminal_font, |_, _, cx| cx.notify()),
+        ];
         Self {
             variables,
             scroll: ScrollHandle::new(),
@@ -202,6 +207,7 @@ impl SettingsState {
             _archive_days_watch: archive_days_watch,
             ui_font,
             terminal_font,
+            _font_watch: font_watch,
             rules,
         }
     }

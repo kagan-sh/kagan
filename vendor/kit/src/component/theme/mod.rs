@@ -631,16 +631,6 @@ impl Theme {
         self.apply_semantic_tokens(&tokens);
         tokens
     }
-
-    /// Parses and applies a standalone `{ "tokens": ... }` semantic theme file.
-    pub fn apply_semantic_config_str(
-        &mut self,
-        content: &str,
-    ) -> Result<SemanticThemeTokens, String> {
-        let config = serde_json::from_str::<SemanticThemeConfigFile>(content)
-            .map_err(|error| error.to_string())?;
-        Ok(self.apply_semantic_config(&config.tokens))
-    }
 }
 
 fn base_text_view_style(theme: &Theme) -> crate::base::TextViewStyle {

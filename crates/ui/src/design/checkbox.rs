@@ -111,15 +111,26 @@ impl RenderOnce for Checkbox {
         if let Some(label) = label.clone() {
             row = row.aria_label(label);
         }
-        if self.tab_stop && !disabled {
+        if self.tab_stop && (!disabled || focus.is_focused(window)) {
             row = row
-                .track_focus(&focus.tab_stop(true))
+                .track_focus(&focus.tab_stop(!disabled))
                 .focus_visible(|line| line.border_color(theme.ring));
         }
         if !disabled && let Some(on_click) = self.on_click {
-            row = row.cursor_pointer().on_click(move |event, window, cx| {
-                on_click(event, window, cx);
-            });
+            let click = on_click.clone();
+            row = row
+                .cursor_pointer()
+                .on_click(move |event, window, cx| {
+                    if !matches!(event, ClickEvent::Keyboard(_)) {
+                        click(event, window, cx);
+                    }
+                })
+                .on_key_down(move |event, window, cx| {
+                    if super::activation_key(&event.keystroke) {
+                        cx.stop_propagation();
+                        on_click(&ClickEvent::default(), window, cx);
+                    }
+                });
         }
         row.child(
             div()
