@@ -1,4 +1,3 @@
-use crate::base::OtpState;
 use crate::component::root::WindowState;
 use gpui::{App, Bounds, Entity, FocusHandle, Focusable as _, Pixels, SharedString, Window};
 use ropey::Rope;
@@ -8,9 +7,9 @@ use super::{InputState, TextareaState};
 
 /// Any input-like state, regardless of which input element renders it.
 ///
-/// [`InputState`], [`TextareaState`] and [`OtpState`] are separate types, so
-/// an API that refers to “whatever input is here” takes this enum instead of
-/// one of them. [`crate::component::WindowExt::focused_input`] returns it.
+/// [`InputState`] and [`TextareaState`] are separate types, so an API that
+/// refers to “whatever input is here” takes this enum instead of one of them.
+/// [`crate::component::WindowExt::focused_input`] returns it.
 ///
 /// Use [`Self::as_input`] and friends to get the concrete state back, or
 /// [`Self::value`] and [`Self::focus_handle`] when the kind does not matter.
@@ -20,14 +19,9 @@ pub enum AnyInputState {
     Input(Entity<InputState>),
     /// A multi-line [`crate::component::input::Textarea`] state.
     Textarea(Entity<TextareaState>),
-    /// A one-time-code [`crate::component::input::OtpInput`] state.
-    Otp(Entity<OtpState>),
 }
 
 /// The two states the [`crate::component::input::Input`] element can render.
-///
-/// [`AnyInputState`] also covers `OtpState`, which is a different engine with
-/// none of these methods, so the element takes this narrower enum instead.
 ///
 /// Everything here forwards to a method the shared engine offers for every
 /// mode, which is why the element does not need to be generic over the mode to
@@ -51,26 +45,6 @@ macro_rules! dispatch {
 impl TextInputState {
     pub(crate) fn has_selection_focus(&self, window: &Window, cx: &App) -> bool {
         dispatch!(self, |state| state.read(cx).has_selection_focus(window, cx))
-    }
-
-    pub(crate) fn install_token_presentation(
-        &self,
-        renderer: Option<crate::base::input::InlineTokenRenderer>,
-        listener: Option<crate::base::input::InlineTokenClickListener>,
-        secret: bool,
-        cx: &mut App,
-    ) {
-        dispatch!(self, |state| state.update(cx, |state, _| state
-            .install_token_presentation(renderer, listener, secret)))
-    }
-
-    pub(crate) fn install_token_hover_presentation(
-        &self,
-        hover_listener: Option<crate::base::input::InlineTokenHoverListener>,
-        cx: &mut App,
-    ) {
-        dispatch!(self, |state| state.update(cx, |state, _| state
-            .install_token_hover_presentation(hover_listener)))
     }
 
     pub(crate) fn context_menu_misspelling(
@@ -162,84 +136,6 @@ impl TextInputState {
             .update(cx, |state, _| state.on_context_menu(handler)))
     }
 
-    /// The selection a long press made, laid out for its handles and menu.
-    pub(crate) fn touch_selection(&self, cx: &App) -> Option<crate::base::TouchSelectionSnapshot> {
-        dispatch!(self, |state| state.read(cx).touch_selection())
-    }
-
-    pub(crate) fn context_menu_capabilities(
-        &self,
-        cx: &App,
-    ) -> crate::base::input::InputContextMenuCapabilities {
-        dispatch!(self, |state| state.read(cx).context_menu_capabilities())
-    }
-
-    /// Whether every character is already selected, so Select All has nothing
-    /// left to offer.
-    pub(crate) fn is_all_selected(&self, cx: &App) -> bool {
-        dispatch!(self, |state| {
-            let state = state.read(cx);
-            state.selected_range() == (0..state.text().len())
-        })
-    }
-
-    pub(crate) fn begin_edge_drag(
-        &self,
-        edge: crate::base::SelectionEdge,
-        finger: gpui::Point<gpui::Pixels>,
-        cx: &mut App,
-    ) {
-        dispatch!(self, |state| state
-            .update(cx, |state, cx| state.begin_edge_drag(edge, finger, cx)))
-    }
-
-    pub(crate) fn update_edge_drag(&self, finger: gpui::Point<gpui::Pixels>, cx: &mut App) {
-        dispatch!(self, |state| state
-            .update(cx, |state, cx| state.update_edge_drag(finger, cx)))
-    }
-
-    pub(crate) fn end_edge_drag(&self, cx: &mut App) {
-        dispatch!(self, |state| state
-            .update(cx, |state, cx| state.end_edge_drag(cx)))
-    }
-
-    pub(crate) fn close_edit_menu(&self, cx: &mut App) {
-        dispatch!(self, |state| state
-            .update(cx, |state, cx| state.close_edit_menu(cx)))
-    }
-
-    pub(crate) fn select_all_from_edit_menu(&self, window: &mut Window, cx: &mut App) {
-        dispatch!(self, |state| state.update(cx, |state, cx| state
-            .select_all_from_edit_menu(window, cx)))
-    }
-
-    /// Builds and syncs this input's overlays. See [`super::overlay`].
-    pub(super) fn render_overlays(
-        &self,
-        window: &mut Window,
-        cx: &mut App,
-    ) -> super::overlay::InputOverlays {
-        dispatch!(self, |state| super::overlay::render_overlays(
-            state, window, cx
-        ))
-    }
-
-    /// Clicks the search panel's Replace button. Returns `false` unless the
-    /// panel is open in replace mode.
-    pub(super) fn replace_next(&self, window: &mut Window, cx: &mut App) -> bool {
-        dispatch!(self, |state| super::overlay::replace_panel(state, cx)
-            .map(|panel| panel.update(cx, |panel, cx| panel.replace_next(window, cx)))
-            .is_some())
-    }
-
-    /// Clicks the search panel's Replace All button. Returns `false` unless
-    /// the panel is open in replace mode.
-    pub(super) fn replace_all(&self, window: &mut Window, cx: &mut App) -> bool {
-        dispatch!(self, |state| super::overlay::replace_panel(state, cx)
-            .map(|panel| panel.update(cx, |panel, cx| panel.replace_all(window, cx)))
-            .is_some())
-    }
-
     /// The text element itself, as a child to place in the frame.
     pub(crate) fn into_any_element(self) -> gpui::AnyElement {
         use gpui::IntoElement as _;
@@ -273,7 +169,6 @@ impl AnyInputState {
         match self {
             Self::Input(state) => Some(state.read(cx).input_bounds()),
             Self::Textarea(state) => Some(state.read(cx).input_bounds()),
-            Self::Otp(_) => None,
         }
     }
 
@@ -285,7 +180,6 @@ impl AnyInputState {
             Self::Textarea(state) => {
                 state.update(cx, |state, cx| state.set_selection_focus(focus, cx))
             }
-            Self::Otp(_) => {}
         }
     }
 
@@ -305,14 +199,6 @@ impl AnyInputState {
         }
     }
 
-    /// Returns the [`OtpState`], if this is an `OtpInput` state.
-    pub fn as_otp(&self) -> Option<&Entity<OtpState>> {
-        match self {
-            Self::Otp(state) => Some(state),
-            _ => None,
-        }
-    }
-
     /// Returns the value of the input.
     ///
     /// A masked input returns its masked value, the same as what is rendered.
@@ -320,7 +206,6 @@ impl AnyInputState {
         match self {
             Self::Input(state) => state.read(cx).value(),
             Self::Textarea(state) => state.read(cx).value(),
-            Self::Otp(state) => state.read(cx).value().clone(),
         }
     }
 
@@ -329,7 +214,6 @@ impl AnyInputState {
         match self {
             Self::Input(state) => state.focus_handle(cx),
             Self::Textarea(state) => state.focus_handle(cx),
-            Self::Otp(state) => state.focus_handle(cx),
         }
     }
 }
@@ -343,12 +227,6 @@ impl From<Entity<InputState>> for AnyInputState {
 impl From<Entity<TextareaState>> for AnyInputState {
     fn from(state: Entity<TextareaState>) -> Self {
         Self::Textarea(state)
-    }
-}
-
-impl From<Entity<OtpState>> for AnyInputState {
-    fn from(state: Entity<OtpState>) -> Self {
-        Self::Otp(state)
     }
 }
 

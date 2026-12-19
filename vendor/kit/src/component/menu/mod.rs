@@ -1,19 +1,16 @@
 use gpui::App;
 
-mod app_menu_bar;
 mod context_menu;
 mod dropdown_menu;
 mod menu_item;
 mod popup_menu;
 
-pub use app_menu_bar::AppMenuBar;
 pub use context_menu::{ContextMenu, ContextMenuExt, ContextMenuState, ShowContextMenu};
 pub(crate) use context_menu::{ContextMenuOverlay, show_input_menu};
 pub use dropdown_menu::DropdownMenu;
 pub use popup_menu::{PopupMenu, PopupMenuItem};
 
 pub(crate) fn init(cx: &mut App) {
-    app_menu_bar::init(cx);
     context_menu::init(cx);
     popup_menu::init(cx);
 }

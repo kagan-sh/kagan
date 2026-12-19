@@ -14,7 +14,7 @@ use gpui::{
 use super::{
     InlineElement, TextViewMultiClickKind, inline::point_in_text_selection, state::LineSpan,
 };
-use crate::base::{GlobalState, touch_selection::caret_line_box};
+use crate::base::{GlobalState, text_selection::caret_line_box};
 
 #[derive(Clone, Copy, Debug)]
 pub(super) struct InlineMetrics {

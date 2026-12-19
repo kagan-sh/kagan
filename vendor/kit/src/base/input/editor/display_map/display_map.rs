@@ -5,7 +5,7 @@ use gpui::{App, Font, Pixels};
 use ropey::Rope;
 
 pub use super::text_wrapper::WrappingIndent;
-use super::text_wrapper::{FontSpan, LineItem, WrapDisplayPoint};
+use super::text_wrapper::{LineItem, WrapDisplayPoint};
 use super::wrap_map::WrapMap;
 use super::{BufferPoint, DisplayPoint, WrapPoint};
 use crate::base::input::Point as TreeSitterPoint;
@@ -85,18 +85,6 @@ impl DisplayMap {
         }
         self.wrap_map
             .on_text_changed_batch(old_text, changed_text, edits, cx);
-    }
-
-    pub(crate) fn set_inline_metrics(
-        &mut self,
-        metrics: std::rc::Rc<[(std::ops::Range<usize>, Pixels)]>,
-        cx: &mut App,
-    ) {
-        self.wrap_map.set_inline_metrics(metrics, cx);
-    }
-
-    pub(crate) fn set_font_spans(&mut self, spans: std::rc::Rc<[FontSpan]>, cx: &mut App) {
-        self.wrap_map.set_font_spans(spans, cx);
     }
 
     pub fn on_layout_changed(&mut self, wrap_width: Option<Pixels>, cx: &mut App) {

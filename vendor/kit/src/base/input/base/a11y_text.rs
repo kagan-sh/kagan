@@ -233,12 +233,15 @@ impl A11yTextRuns {
 impl Run {
     fn new(chunk: &[Grapheme<'_>], has_geometry: bool, scale: f32) -> Self {
         let text: String = chunk.iter().map(|g| g.text).collect();
-        let character_lengths = chunk.iter().map(|g| g.text.len() as u8).collect();
+        let character_lengths = chunk
+            .iter()
+            .map(|g| u8::try_from(g.text.len()).unwrap_or(u8::MAX))
+            .collect();
         let word_starts = chunk
             .iter()
             .enumerate()
             .filter(|(_, g)| g.is_word_start)
-            .map(|(index, _)| index as u8)
+            .map(|(index, _)| u8::try_from(index).unwrap_or(u8::MAX))
             .collect();
         let bounds: Option<Vec<Bounds<Pixels>>> =
             has_geometry.then(|| chunk.iter().filter_map(|g| g.bounds).collect());
@@ -318,3 +321,5 @@ fn union(all: &[Bounds<Pixels>], scale: f32) -> Option<accesskit::Rect> {
         y1: f64::from(f32::from(rect.origin.y + rect.size.height) * scale),
     })
 }
+#[cfg(test)]
+mod tests;

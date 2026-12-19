@@ -3,18 +3,15 @@
 //! Native accessibility properties are read automatically. Applications register
 //! identified GPUI elements with `.test_support()`, without supplying test-only state.
 use gpui::{
-    App, Bounds, Element, ElementId, FocusHandle, GlobalElementId, Hitbox, ImageSource,
-    InspectorElementId, InteractiveElement, LayoutId, Pixels, SharedString, SharedUri, Visibility,
-    Window, px,
+    App, Bounds, Element, ElementId, FocusHandle, GlobalElementId, Hitbox, InspectorElementId,
+    InteractiveElement, LayoutId, Pixels, SharedString, Visibility, Window, px,
 };
-use image::{Frame, RgbaImage};
 use smallvec::SmallVec;
 use std::{
     cell::RefCell,
     collections::HashMap,
     fmt,
     rc::{Rc, Weak},
-    sync::Arc,
 };
 
 /// Owned facts from the last paint of an observed element.
@@ -147,38 +144,6 @@ impl ElementSnapshot {
     }
 }
 
-/// Text that a text component painted in the window's last drawn frame.
-#[derive(Clone, Debug)]
-pub struct TextSnapshot {
-    path: Vec<ElementId>,
-    text: SharedString,
-    bounds: Bounds<Pixels>,
-    visible: bool,
-    alternative: bool,
-}
-impl TextSnapshot {
-    /// The GPUI path of the identified elements that contain the text.
-    pub fn path(&self) -> &[ElementId] {
-        &self.path
-    }
-    /// The text as displayed, so masked text reads as its mask.
-    pub fn text(&self) -> &str {
-        &self.text
-    }
-    pub fn bounds(&self) -> Bounds<Pixels> {
-        self.bounds
-    }
-    /// Whether any of the text shows inside the window and its clip.
-    pub fn visible(&self) -> bool {
-        self.visible
-    }
-    /// Whether the text stands in for an image, as an `<img alt>` does,
-    /// rather than being drawn.
-    pub fn is_alternative(&self) -> bool {
-        self.alternative
-    }
-}
-
 // Each Window owns a distinct Arc<WindowTextSystem>, stable even during initial
 // drawing before the Window itself is boxed. Its identity distinguishes equal
 // WindowIds in different Apps. Entries never own a Window or a view.
@@ -255,62 +220,8 @@ fn descendant_id(window: &mut Window, path: &[ElementId]) -> GlobalElementId {
     }
 }
 
-// Text has no element identity, so each frame records it afresh. Root starts
-// the frame; text inside a cached view, or a view GPUI Fast retains, is not
-// repainted and is missing.
-thread_local! { static TEXTS: RefCell<HashMap<WindowKey, Vec<TextSnapshot>>> = RefCell::new(HashMap::new()); }
-
 fn window_key(window: &Window) -> WindowKey {
     std::rc::Rc::as_ptr(window.text_system()) as usize
-}
-
-/// Forgets the text of the previous frame. Root calls it as it renders.
-#[doc(hidden)]
-pub fn begin_frame(window: &Window) {
-    TEXTS.with(|texts| texts.borrow_mut().remove(&window_key(window)));
-}
-
-/// Records text painted at `bounds`. Call it while painting the element.
-pub(crate) fn record_text(
-    text: SharedString,
-    alternative: bool,
-    bounds: Bounds<Pixels>,
-    window: &mut Window,
-) {
-    // The path of the enclosing identified elements, without a probe id.
-    let path = window.with_global_id(ElementId::Name("text".into()), |id, _| {
-        id[..id.len() - 1].to_vec()
-    });
-    let clipped = bounds
-        .intersect(&window.content_mask().bounds)
-        .intersect(&Bounds::new(Default::default(), window.viewport_size()));
-    let text = TextSnapshot {
-        path,
-        text,
-        bounds,
-        visible: clipped.size.width > px(0.) && clipped.size.height > px(0.),
-        alternative,
-    };
-    TEXTS.with(|texts| {
-        texts
-            .borrow_mut()
-            .entry(window_key(window))
-            .or_default()
-            .push(text)
-    });
-}
-
-/// The text that text components painted in the window's last drawn frame,
-/// in paint order.
-#[doc(hidden)]
-pub fn texts(window: &Window) -> Vec<TextSnapshot> {
-    TEXTS.with(|texts| {
-        texts
-            .borrow()
-            .get(&window_key(window))
-            .cloned()
-            .unwrap_or_default()
-    })
 }
 
 /// Internal lookup used by Kit's testing API. Scope follows GPUI's element path.
@@ -358,69 +269,6 @@ pub fn try_find_all(
     })?;
     matches.sort_unstable_by_key(|entry| (entry.bounds.origin.y, entry.bounds.origin.x));
     Ok(matches)
-}
-
-#[doc(hidden)]
-pub fn snapshots(window: &Window) -> Vec<ElementSnapshot> {
-    REGISTRY.with(|registry| {
-        registry
-            .borrow()
-            .get(&window_key(window))
-            .map(|entries| {
-                entries
-                    .values()
-                    .filter_map(Weak::upgrade)
-                    .map(|entry| entry.facts.borrow().clone())
-                    .collect()
-            })
-            .unwrap_or_default()
-    })
-}
-
-/// Internal focus membership check; unsupported bindings are not evidence of focus.
-#[doc(hidden)]
-pub fn has_observed_focus(window: &Window, scope: &[ElementId]) -> bool {
-    snapshots(window)
-        .iter()
-        .any(|element| element.path.starts_with(scope) && element.focused == Some(true))
-}
-
-/// Resolves a scope even when only its descendants are observed.
-#[doc(hidden)]
-pub fn scope(window: &Window, parent: &[ElementId], id: &ElementId) -> Vec<ElementId> {
-    let mut paths = std::collections::HashSet::new();
-    for snapshot in snapshots(window) {
-        if !snapshot.path.starts_with(parent) {
-            continue;
-        }
-        for index in parent.len()..snapshot.path.len() {
-            if &snapshot.path[index] == id {
-                paths.insert(snapshot.path[..=index].to_vec());
-            }
-        }
-    }
-    assert_eq!(
-        paths.len(),
-        1,
-        "expected one scope {id:?} below {parent:?}, found {}. Registered paths: {}",
-        paths.len(),
-        registered_paths(window)
-    );
-    paths.into_iter().next().unwrap()
-}
-
-#[doc(hidden)]
-pub fn registered_paths(window: &Window) -> String {
-    let mut paths: Vec<_> = snapshots(window)
-        .iter()
-        .map(|entry| format!("{:?}", entry.path))
-        .collect();
-    paths.sort();
-    if paths.is_empty() {
-        "<none; draw a frame and observe elements>".into()
-    } else {
-        paths.join(", ")
-    }
 }
 
 /// Transparent forwarding element. Its registration is owned by GPUI element
@@ -651,146 +499,3 @@ impl<E: Element<PrepaintState = Option<Hitbox>> + gpui::StatefulInteractiveEleme
     gpui::StatefulInteractiveElement for Observed<E>
 {
 }
-
-/// Transparent forwarding element that records the text its child displays.
-pub struct ObservedText<E> {
-    inner: E,
-    text: SharedString,
-    alternative: bool,
-}
-impl<E: Element> ObservedText<E> {
-    pub(crate) fn new(inner: E, text: SharedString, alternative: bool) -> Self {
-        Self {
-            inner,
-            text,
-            alternative,
-        }
-    }
-
-    /// Assign an identity to the wrapped element while preserving observation.
-    pub fn id(self, id: impl Into<ElementId>) -> ObservedText<gpui::Stateful<E>>
-    where
-        E: InteractiveElement,
-    {
-        ObservedText::new(self.inner.id(id), self.text, self.alternative)
-    }
-}
-impl<E: Element> Element for ObservedText<E> {
-    type RequestLayoutState = E::RequestLayoutState;
-    type PrepaintState = E::PrepaintState;
-    fn id(&self) -> Option<ElementId> {
-        Element::id(&self.inner)
-    }
-    fn source_location(&self) -> Option<&'static std::panic::Location<'static>> {
-        self.inner.source_location()
-    }
-    fn request_layout(
-        &mut self,
-        id: Option<&GlobalElementId>,
-        inspector: Option<&InspectorElementId>,
-        window: &mut Window,
-        cx: &mut App,
-    ) -> (LayoutId, Self::RequestLayoutState) {
-        self.inner.request_layout(id, inspector, window, cx)
-    }
-    fn prepaint(
-        &mut self,
-        id: Option<&GlobalElementId>,
-        inspector: Option<&InspectorElementId>,
-        bounds: Bounds<Pixels>,
-        layout: &mut Self::RequestLayoutState,
-        window: &mut Window,
-        cx: &mut App,
-    ) -> Self::PrepaintState {
-        self.inner
-            .prepaint(id, inspector, bounds, layout, window, cx)
-    }
-    fn paint(
-        &mut self,
-        id: Option<&GlobalElementId>,
-        inspector: Option<&InspectorElementId>,
-        bounds: Bounds<Pixels>,
-        layout: &mut Self::RequestLayoutState,
-        prepaint: &mut Self::PrepaintState,
-        window: &mut Window,
-        cx: &mut App,
-    ) {
-        record_text(self.text.clone(), self.alternative, bounds, window);
-        self.inner
-            .paint(id, inspector, bounds, layout, prepaint, window, cx);
-    }
-    fn a11y_role(&self) -> Option<gpui::Role> {
-        self.inner.a11y_role()
-    }
-    fn write_a11y_info(&self, node: &mut gpui::accesskit::Node) {
-        self.inner.write_a11y_info(node);
-    }
-    fn a11y_synthetic_children(
-        &mut self,
-        prepaint: &mut Self::PrepaintState,
-        builder: &mut gpui::A11ySubtreeBuilder,
-    ) {
-        self.inner.a11y_synthetic_children(prepaint, builder);
-    }
-}
-
-impl<E: Element + gpui::Styled> gpui::Styled for ObservedText<E> {
-    fn style(&mut self) -> &mut gpui::StyleRefinement {
-        self.inner.style()
-    }
-}
-
-impl<E: Element + gpui::ParentElement> gpui::ParentElement for ObservedText<E> {
-    fn extend(&mut self, elements: impl IntoIterator<Item = gpui::AnyElement>) {
-        self.inner.extend(elements);
-    }
-}
-
-impl<E: Element + InteractiveElement> InteractiveElement for ObservedText<E> {
-    fn interactivity(&mut self) -> &mut gpui::Interactivity {
-        self.inner.interactivity()
-    }
-    fn track_focus(mut self, focus: &FocusHandle) -> Self {
-        self.inner = self.inner.track_focus(focus);
-        self
-    }
-}
-
-impl<E: Element + gpui::StatefulInteractiveElement> gpui::StatefulInteractiveElement
-    for ObservedText<E>
-{
-}
-
-/// An image source for UI tests: every URI resolves synchronously to a solid
-/// image of `width` x `height` pixels, so layout does not race a decoder.
-///
-/// Images normally decode on background tasks through GPUI's asset system,
-/// which a `#[gpui_kit::test]` app drives at unpredictable times: a text view
-/// holding an image measures its placeholder until the decode lands, so
-/// layout-sensitive assertions race the decoder. A `Custom` image source
-/// resolves synchronously on every layout instead, so its size is stable from
-/// the first frame. Pair it with [`crate::base::TextView::image_source`]:
-///
-/// ```ignore
-/// let view = TextView::markdown("doc", "before ![](a.png) after")
-///     .image_source(test_support::sized_image_source(200, 60));
-/// ```
-pub fn sized_image_source(
-    width: u32,
-    height: u32,
-) -> impl Fn(&SharedUri) -> ImageSource + Send + Sync + 'static {
-    let buffer = RgbaImage::from_pixel(width, height, image::Rgba(TEST_IMAGE_RGBA));
-    let image = Arc::new(gpui::RenderImage::new(SmallVec::from_buf([Frame::new(
-        buffer,
-    )])));
-    move |_| {
-        ImageSource::Custom(Arc::new({
-            let image = image.clone();
-            move |_, _| Some(Ok(image.clone()))
-        }))
-    }
-}
-
-/// The color [`sized_image_source`] fills its frames with. The layout tests
-/// never assert on it; the value only has to stay opaque.
-const TEST_IMAGE_RGBA: [u8; 4] = [190, 40, 40, 255];

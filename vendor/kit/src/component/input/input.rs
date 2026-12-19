@@ -2,117 +2,35 @@ use std::rc::Rc;
 
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, App, DefiniteLength, Edges, ElementId, Entity, Global, Hsla,
-    InteractiveElement as _, IntoElement, MouseButton, ParentElement as _, Rems, RenderOnce, Role,
-    SharedString, StyleRefinement, Styled, TextAlign, TouchPhase, Window, div, px, relative,
+    AnyElement, App, DefiniteLength, Edges, ElementId, Entity, Hsla, InteractiveElement as _,
+    IntoElement, MouseButton, ParentElement as _, Rems, RenderOnce, Role, SharedString,
+    StyleRefinement, Styled, TextAlign, Window, div, px, relative,
 };
 
+use super::InputState;
 use super::state::{TextInputState, sync_focused_input_registry};
-use super::{InputContentType, InputState, sync_native_content_type};
 use crate::base::InputBase as BaseInput;
 use crate::base::input::{InputContextMenuCapabilities, NativeMenu};
 use crate::base::{LayoutDirection, LogicalStyledExt as _};
 use crate::component::ThemeStyled as _;
 use crate::component::button::{Button, ButtonVariants as _};
 use crate::component::input::clear_button;
-use crate::component::list::{ListDelegate, ListState};
 use crate::component::spinner::Spinner;
-use crate::component::touch_selection::{EditMenuItem, TouchSelectionOverlay};
 use crate::component::{ActiveTheme, Colorize, v_flex};
 use crate::component::{IconName, Size};
 use crate::component::{RoleOverride, Selectable, StyledExt, h_flex};
 use crate::component::{Sizable, StyleSized};
 
-/// Set when the platform draws the touch selection UI of a focused input.
-#[derive(Default)]
-struct NativeTouchSelection(bool);
-impl Global for NativeTouchSelection {}
-
-/// Let the platform draw the touch selection UI of a focused [`Input`]: the
-/// selection handles and the edit menu a long press leaves behind.
-///
-/// Use it on a host that already shows its own text UI over the window, such
-/// as Android's floating toolbar and drag handles. The long press still
-/// selects a word; the platform follows that selection and drives it back
-/// through the window's input handler. Selections in plain text, outside an
-/// input, keep the handles and menu drawn here.
-pub fn set_native_touch_selection(enabled: bool, cx: &mut App) {
-    cx.set_global(NativeTouchSelection(enabled));
-    cx.refresh_windows();
-}
-
-fn is_native_touch_selection(cx: &App) -> bool {
-    cx.try_global::<NativeTouchSelection>()
-        .is_some_and(|native| native.0)
-}
-
-fn accessibility_role(
-    is_multi_line: bool,
-    content_type: Option<InputContentType>,
-    role: RoleOverride,
-) -> Option<Role> {
+fn accessibility_role(is_multi_line: bool, masked: bool, role: RoleOverride) -> Option<Role> {
     role.resolve(|| {
         if is_multi_line {
-            return Role::MultilineTextInput;
-        }
-
-        match content_type {
-            None => Role::TextInput,
-            Some(InputContentType::TelephoneNumber) => Role::PhoneNumberInput,
-            Some(InputContentType::EmailAddress) => Role::EmailInput,
-            Some(InputContentType::Url) => Role::UrlInput,
-            Some(InputContentType::Password | InputContentType::NewPassword) => Role::PasswordInput,
-            Some(InputContentType::DateTime) => Role::DateTimeInput,
-            Some(InputContentType::Birthdate) => Role::DateInput,
-            Some(
-                InputContentType::Name
-                | InputContentType::NamePrefix
-                | InputContentType::GivenName
-                | InputContentType::MiddleName
-                | InputContentType::FamilyName
-                | InputContentType::NameSuffix
-                | InputContentType::Nickname
-                | InputContentType::JobTitle
-                | InputContentType::OrganizationName
-                | InputContentType::Location
-                | InputContentType::FullStreetAddress
-                | InputContentType::StreetAddressLine1
-                | InputContentType::StreetAddressLine2
-                | InputContentType::AddressCity
-                | InputContentType::AddressState
-                | InputContentType::AddressCityAndState
-                | InputContentType::Sublocality
-                | InputContentType::CountryName
-                | InputContentType::PostalCode
-                | InputContentType::CreditCardNumber
-                | InputContentType::CreditCardName
-                | InputContentType::CreditCardGivenName
-                | InputContentType::CreditCardMiddleName
-                | InputContentType::CreditCardFamilyName
-                | InputContentType::CreditCardSecurityCode
-                | InputContentType::CreditCardExpiration
-                | InputContentType::CreditCardExpirationMonth
-                | InputContentType::CreditCardExpirationYear
-                | InputContentType::CreditCardType
-                | InputContentType::Username
-                | InputContentType::OneTimeCode
-                | InputContentType::ShipmentTrackingNumber
-                | InputContentType::FlightNumber
-                | InputContentType::BirthdateDay
-                | InputContentType::BirthdateMonth
-                | InputContentType::BirthdateYear
-                | InputContentType::CellularEid
-                | InputContentType::CellularImei,
-            ) => Role::TextInput,
+            Role::MultilineTextInput
+        } else if masked {
+            Role::PasswordInput
+        } else {
+            Role::TextInput
         }
     })
-}
-
-fn exposes_accessibility_value(content_type: Option<InputContentType>) -> bool {
-    !matches!(
-        content_type,
-        Some(InputContentType::Password | InputContentType::NewPassword)
-    )
 }
 
 fn default_context_menu(
@@ -181,9 +99,6 @@ pub(crate) fn input_style(disabled: bool, cx: &App) -> (Hsla, Hsla) {
 /// A text input element bind to an [`InputState`].
 #[derive(IntoElement)]
 pub struct Input {
-    token_renderer: Option<crate::base::input::InlineTokenRenderer>,
-    token_click_listener: Option<crate::base::input::InlineTokenClickListener>,
-    token_hover_listener: Option<crate::base::input::InlineTokenHoverListener>,
     id: Option<ElementId>,
     state: TextInputState,
     style: StyleRefinement,
@@ -200,7 +115,6 @@ pub struct Input {
     focus_bordered: bool,
     tab_index: isize,
     selected: bool,
-    content_type: Option<InputContentType>,
     role: RoleOverride,
     accessibility_id: Option<SharedString>,
     aria_label: Option<SharedString>,
@@ -208,9 +122,6 @@ pub struct Input {
     /// An optional paste handler. If set, it is invoked with the clipboard item
     /// before the default text insertion. Return `true` if handled.
     paste_handler: Option<Rc<dyn Fn(&gpui::ClipboardItem, &mut Window, &mut App) -> bool>>,
-
-    /// The list offered under the field while typing; see [`Input::list`].
-    list: Option<Rc<dyn super::list_popup::InputList>>,
 }
 
 impl Sizable for Input {
@@ -243,36 +154,6 @@ impl crate::component::FocusableExt for Input {
 }
 
 impl Input {
-    /// The element each atomic inline token renders as, in place of the default
-    /// [`InputToken`](super::InputToken); editing and history stay
-    /// with the input.
-    pub fn token<R: IntoElement>(
-        mut self,
-        render: impl Fn(&super::InlineTokenContext, &mut Window, &mut App) -> R + 'static,
-    ) -> Self {
-        self.token_renderer = Some(Rc::new(move |token, window, cx| {
-            render(token, window, cx).into_any_element()
-        }));
-        self
-    }
-    /// Open a reference after a completed, unconsumed token click.
-    pub fn on_token_click(
-        mut self,
-        listener: impl Fn(&super::InlineTokenClickEvent, &mut Window, &mut App) + 'static,
-    ) -> Self {
-        self.token_click_listener = Some(Rc::new(listener));
-        self
-    }
-    /// Report pointer presence over a token so the application can show a
-    /// tooltip or run custom logic. Hover never selects or edits.
-    pub fn on_token_hover(
-        mut self,
-        listener: impl Fn(&super::InlineTokenHoverEvent, &mut Window, &mut App) + 'static,
-    ) -> Self {
-        self.token_hover_listener = Some(Rc::new(listener));
-        self
-    }
-
     /// Sets the GPUI identity of the input frame. By default it uses the state entity ID.
     pub fn id(mut self, id: impl Into<ElementId>) -> Self {
         self.id = Some(id.into());
@@ -310,52 +191,14 @@ impl Input {
             focus_bordered: true,
             tab_index: 0,
             selected: false,
-            content_type: None,
             role: RoleOverride::default(),
             accessibility_id: None,
             aria_label: None,
             paste_handler: None,
-            token_renderer: None,
-            token_click_listener: None,
-            token_hover_listener: None,
-            list: None,
         }
     }
 
     /// Set the developer-assigned identifier exposed to accessibility clients.
-    /// The state this input renders; a compound control reads focus and
-    /// presentation from it.
-    pub(crate) fn state(&self) -> &TextInputState {
-        &self.state
-    }
-
-    pub(crate) fn is_disabled(&self) -> bool {
-        self.disabled
-    }
-
-    /// Offer a [`List`](crate::component::list::List) under the field while the user
-    /// types, as an HTML `<input list>` does. The input still accepts any
-    /// text: the list only helps type it.
-    ///
-    /// The list searches with the field's text through
-    /// [`ListDelegate::perform_search`], so the delegate decides what matches,
-    /// how long to wait and how rows look. Nothing is highlighted until the
-    /// user presses Down, so Enter on the typed text emits
-    /// [`InputEvent::PressEnter`](super::InputEvent::PressEnter). Write the
-    /// accepted value in [`ListDelegate::confirm`], for example with
-    /// [`InputState::replace_all`]. The popup shows while there are rows or
-    /// [`ListDelegate::loading`] is true, and only while the input has focus.
-    /// A disabled or read-only input offers none.
-    ///
-    /// ```ignore
-    /// let hosts = cx.new(|cx| ListState::new(HostDelegate::new(&input), window, cx));
-    /// Input::new(&input).list(&hosts)
-    /// ```
-    pub fn list<D: ListDelegate>(mut self, list: &Entity<ListState<D>>) -> Self {
-        self.list = Some(Rc::new(list.clone()));
-        self
-    }
-
     pub fn accessibility_id(mut self, id: impl Into<SharedString>) -> Self {
         self.accessibility_id = Some(id.into());
         self
@@ -418,15 +261,6 @@ impl Input {
         self
     }
 
-    /// Set the semantic content type for password managers and autofill.
-    ///
-    /// This is a component-level semantic hint. It does not change the text
-    /// value or masked rendering state.
-    pub fn content_type(mut self, content_type: InputContentType) -> Self {
-        self.content_type = Some(content_type);
-        self
-    }
-
     /// Override the accessible role for the input.
     ///
     /// If unset, the role is inferred from multi-line mode and content type.
@@ -480,79 +314,6 @@ impl Input {
         self
     }
 
-    /// The handles and the edit menu of the selection a long press made, unless
-    /// the platform draws them; see [`set_native_touch_selection`].
-    ///
-    /// The menu offers what the native context menu would: Cut, Copy, Paste
-    /// and Select All, leaving out what cannot apply right now rather than
-    /// disabling it. Cut, Copy and Paste go through the input's actions, so a
-    /// custom key binding or an open completion menu sees them the same way.
-    fn render_touch_selection(
-        state: &TextInputState,
-        window: &Window,
-        cx: &App,
-    ) -> Vec<AnyElement> {
-        if is_native_touch_selection(cx) || state.touch_selection(cx).is_none() {
-            return Vec::new();
-        }
-        let capabilities = state.context_menu_capabilities(cx);
-        let editable = capabilities.is_editable();
-        let copyable = capabilities.is_copyable();
-        // Offered whenever the text can change, without peeking at the
-        // clipboard: on iOS every read of it shows the system's paste banner,
-        // and an empty clipboard pastes nothing.
-        let pasteable = editable;
-        let selectable = state.text(cx).len() > 0 && !state.is_all_selected(cx);
-        let focus_handle = state.presentation(cx).focus_handle().clone();
-
-        let dispatch = {
-            move |action: &dyn gpui::Action, window: &mut Window, cx: &mut App| {
-                focus_handle.dispatch_action(action, window, cx);
-            }
-        };
-        let mut items = Vec::with_capacity(4);
-        if editable && copyable {
-            let dispatch = dispatch.clone();
-            items.push(EditMenuItem::new("Cut", move |window, cx| {
-                dispatch(&crate::base::input::Cut, window, cx);
-            }));
-        }
-        if copyable {
-            let dispatch = dispatch.clone();
-            let state = state.clone();
-            items.push(EditMenuItem::new("Copy", move |window, cx| {
-                dispatch(&crate::base::input::Copy, window, cx);
-                state.close_edit_menu(cx);
-            }));
-        }
-        if pasteable {
-            let dispatch = dispatch.clone();
-            items.push(EditMenuItem::new("Paste", move |window, cx| {
-                dispatch(&crate::base::input::Paste, window, cx);
-            }));
-        }
-        if selectable {
-            let state = state.clone();
-            items.push(EditMenuItem::new("Select All", move |window, cx| {
-                state.select_all_from_edit_menu(window, cx)
-            }));
-        }
-
-        let drag_state = state.clone();
-        let source_state = state.clone();
-        TouchSelectionOverlay::new(
-            ("input-touch-selection", state.entity_id()),
-            move |_, cx| source_state.touch_selection(cx),
-        )
-        .handles(move |edge, phase, position, _, cx| match phase {
-            TouchPhase::Started => drag_state.begin_edge_drag(edge, position, cx),
-            TouchPhase::Moved => drag_state.update_edge_drag(position, cx),
-            TouchPhase::Ended | TouchPhase::Cancelled => drag_state.end_edge_drag(cx),
-        })
-        .items(items)
-        .into_elements(window, cx)
-    }
-
     fn render_toggle_mask_button(state: &TextInputState, cx: &App) -> impl IntoElement {
         let masked = state.presentation(cx).is_masked();
         Button::new("toggle-mask")
@@ -576,12 +337,8 @@ impl Input {
     }
 
     /// This method must after the refine_style.
-    fn render_text(
-        input_state: TextInputState,
-        search_panel: Option<AnyElement>,
-        _: &Window,
-    ) -> impl IntoElement {
-        v_flex().size_full().children(search_panel).child(
+    fn render_text(input_state: TextInputState, _: &Window) -> impl IntoElement {
+        v_flex().size_full().child(
             div()
                 .relative()
                 .flex_1()
@@ -606,7 +363,7 @@ fn start_text_align(cx: &App) -> TextAlign {
 }
 
 impl RenderOnce for Input {
-    fn render(mut self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         const LINE_HEIGHT: Rems = Rems(1.25);
         // Unless the caller aligns the text, it starts on the start edge.
         let text_align = self
@@ -615,18 +372,6 @@ impl RenderOnce for Input {
             .text_align
             .unwrap_or_else(|| start_text_align(cx));
         let state = self.state.clone();
-        state.install_token_presentation(
-            Some(self.token_renderer.unwrap_or_else(|| {
-                Rc::new(|token, _, _| super::InputToken::new(token).into_any_element())
-            })),
-            self.token_click_listener,
-            matches!(
-                self.content_type,
-                Some(InputContentType::Password | InputContentType::NewPassword)
-            ),
-            cx,
-        );
-        state.install_token_hover_presentation(self.token_hover_listener, cx);
         // Which kind of input this registers as follows from the state itself.
         sync_focused_input_registry(&state, window, cx);
 
@@ -673,48 +418,11 @@ impl RenderOnce for Input {
             .paste_handler
             .clone()
             .filter(|_| state.presentation(cx).is_editable());
-        let mut overlays = state.render_overlays(window, cx);
-        let search_open = overlays.search.is_some();
-        overlays
-            .floating
-            .extend(Self::render_touch_selection(&state, window, cx));
-
         let presentation = state.presentation(cx);
-        let content_type = self.content_type;
         let disabled = self.disabled;
-        // A list belongs to a single-line input, like an HTML `<input list>`.
-        let list_popup = match (&state, self.list.take()) {
-            (TextInputState::Input(input), Some(list)) => Some(super::list_popup::ListPopup::new(
-                input,
-                list,
-                !self.disabled && !self.readonly,
-                self.size,
-                window,
-                cx,
-            )),
-            _ => None,
-        };
         let is_multi_line = presentation.is_multi_line();
-        // Without a content type, a masked input is a password field to screen
-        // readers, so they announce it as one.
-        // An input with a list is a combo box, which tells whether its popup
-        // is open, as an HTML `<input list>` is.
-        let list_expanded = list_popup.as_ref().map(|popup| popup.is_visible());
-        let accessibility_role = match (list_expanded, self.role) {
-            (Some(_), RoleOverride::Implicit) => Some(Role::ComboBox),
-            _ => accessibility_role(
-                is_multi_line,
-                content_type.or(presentation
-                    .is_masked()
-                    .then_some(InputContentType::Password)),
-                self.role,
-            ),
-        };
-        let input_focused =
-            presentation.focus_handle().is_focused(window) && !presentation.is_disabled();
-        if input_focused {
-            sync_native_content_type(window, content_type, presentation.is_editable());
-        }
+        let accessibility_role =
+            accessibility_role(is_multi_line, presentation.is_masked(), self.role);
         let frame_focus_handle = window
             .use_keyed_state(("input-frame-focus", state.entity_id()), cx, |_, cx| {
                 cx.focus_handle()
@@ -749,21 +457,12 @@ impl RenderOnce for Input {
 
         let placeholder = Some(presentation.placeholder().clone()).filter(|p| !p.is_empty());
 
-        // Don't use a mask-derived placeholder ("(___)___-___") as an aria_label fallback.
-        let placeholder_is_mask = presentation.mask_placeholder() == placeholder.as_deref();
-
-        let aria_label = match self.aria_label {
-            Some(label) => Some(label),
-            None if placeholder_is_mask => None,
-            None => placeholder.clone(),
-        };
+        let aria_label = self.aria_label.or_else(|| placeholder.clone());
         state.set_accessibility(
             crate::base::input::InputAccessibility::new(accessibility_role)
                 .with_label(aria_label)
                 .with_placeholder(placeholder)
-                .with_accessibility_id(self.accessibility_id)
-                .with_expanded(list_expanded)
-                .with_value_exposed(exposes_accessibility_value(content_type)),
+                .with_accessibility_id(self.accessibility_id),
             cx,
         );
         let id = self
@@ -848,7 +547,7 @@ impl RenderOnce for Input {
                     .child(p)
             }))
             .when(presentation.is_multi_line(), |this| {
-                this.child(Self::render_text(state.clone(), overlays.search, window))
+                this.child(Self::render_text(state.clone(), window))
             })
             .when(!presentation.is_multi_line(), |this| {
                 this.child(state.clone().into_any_element())
@@ -881,29 +580,12 @@ impl RenderOnce for Input {
                 )
             })
             .relative()
-            .children(overlays.floating)
-            .when_some(list_popup, |this, popup| popup.attach(this, cx))
             .when_some(paste_handler, |this, handler| {
                 this.capture_action(move |_: &crate::base::input::Paste, window, cx| {
                     if let Some(clipboard) = cx.read_from_clipboard() {
                         if handler(&clipboard, window, cx) {
                             cx.stop_propagation();
                         }
-                    }
-                })
-            })
-            // The frame holds both the editor and its search panel, so these
-            // reach the panel from either one.
-            .when(search_open, |this| {
-                let replace_all = state.clone();
-                this.on_action(move |_: &super::ReplaceNext, window, cx| {
-                    if !state.replace_next(window, cx) {
-                        cx.propagate();
-                    }
-                })
-                .on_action(move |_: &super::ReplaceAll, window, cx| {
-                    if !replace_all.replace_all(window, cx) {
-                        cx.propagate();
                     }
                 })
             })

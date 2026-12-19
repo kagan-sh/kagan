@@ -748,11 +748,11 @@ impl InlineSelectionProjection {
             .filter(|index| *index <= self.text.len())?;
         let position = caret::whole_position_for_caret(&self.layout, Caret { index, affinity })?;
         Some(match self.selection_bounds {
-            Some(row) => crate::base::touch_selection::caret_line_box(
+            Some(row) => crate::base::text_selection::caret_line_box(
                 point(position.x, row.top()),
                 row.size.height,
             ),
-            None => crate::base::touch_selection::caret_line_box(position, self.layout.line_height),
+            None => crate::base::text_selection::caret_line_box(position, self.layout.line_height),
         })
     }
 
@@ -1237,29 +1237,6 @@ impl Inline {
         line_bounds
     }
 
-    /// The caret line boxes at the two ends of a painted selection, where the
-    /// touch handles are drawn.
-    fn selection_edges(
-        selection: &Selection,
-        text_layout: &TextLayout,
-    ) -> Option<(Bounds<Pixels>, Bounds<Pixels>)> {
-        let (start, end) = (
-            selection.start.min(selection.end),
-            selection.start.max(selection.end),
-        );
-        let line_height = text_layout.line_height();
-        Some((
-            crate::base::touch_selection::caret_line_box(
-                text_layout.position_for_index(start)?,
-                line_height,
-            ),
-            crate::base::touch_selection::caret_line_box(
-                text_layout.position_for_index(end)?,
-                line_height,
-            ),
-        ))
-    }
-
     /// Paint each range highlight behind the text of its range.
     fn paint_range_highlights(&self, text_layout: &TextLayout, window: &mut Window) {
         let glyphs = glyph_boxes(
@@ -1399,8 +1376,6 @@ impl Element for Inline {
         cx: &mut App,
     ) {
         let bounds = Bounds::new(self.paint_origin.unwrap_or(bounds.origin), bounds.size);
-        #[cfg(feature = "test-support")]
-        crate::base::test_support::record_text(self.text.clone(), false, bounds, window);
         let current_view = window.current_view();
         let hitbox = prepaint;
         if !self.reclaim_styled_text() {
@@ -1516,14 +1491,6 @@ impl Element for Inline {
                 &mut state.selection_rows,
                 |rect| window.paint_quad(gpui::fill(rect, color)),
             );
-            if let Some((start, end)) = Self::selection_edges(&selection, &text_layout)
-                && let Some(text_view_state) = GlobalState::global(cx).text_view_state()
-            {
-                text_view_state
-                    .read(cx)
-                    .selection_adapter
-                    .register_selection_edges(start, end);
-            }
         } else {
             state.selection_rows = None;
         }
@@ -1914,12 +1881,12 @@ fn range_carets(
     let caret = |index| {
         let position = text_layout.position_for_index(index)?;
         Some(match row {
-            Some(row) => crate::base::touch_selection::caret_line_box(
+            Some(row) => crate::base::text_selection::caret_line_box(
                 point(position.x, row.top()),
                 row.size.height,
             ),
             None => {
-                crate::base::touch_selection::caret_line_box(position, text_layout.line_height())
+                crate::base::text_selection::caret_line_box(position, text_layout.line_height())
             }
         })
     };

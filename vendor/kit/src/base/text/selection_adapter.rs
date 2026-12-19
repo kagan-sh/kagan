@@ -109,9 +109,6 @@ pub(super) struct PaintedText {
     text_runs: Vec<TextSelectionRun>,
     /// Each with the table cell it painted in, if any.
     pub(super) copy_projections: Vec<(CopyProjection, Option<Bounds<Pixels>>)>,
-    /// The caret boxes at the first and last selected character painted this
-    /// frame, where the touch handles go.
-    selection_edges: Option<(Bounds<Pixels>, Bounds<Pixels>)>,
     /// What hit testing reads besides the copy projections, kept only for a
     /// [hit-testable](TextViewState::hit_testable) view.
     pub(super) hit_test: Option<PaintedHitTest>,
@@ -222,9 +219,6 @@ impl TextViewSelectionAdapter {
                         });
                     }
                     TextSelectionEvent::Cleared => {}
-                    TextSelectionEvent::TouchSelectionChanged => {
-                        let _ = view_for_events.update(cx, |_, cx| cx.notify());
-                    }
                 },
                 cx,
             )
@@ -324,7 +318,6 @@ impl TextViewSelectionAdapter {
         frame.text_bounds.clear();
         frame.text_runs.clear();
         frame.copy_projections.clear();
-        frame.selection_edges = None;
         frame.hit_test = hit_test;
     }
 
@@ -357,14 +350,6 @@ impl TextViewSelectionAdapter {
         f(&frame, hit_test)
     }
 
-    /// Records one inline's painted selection ends. Inlines paint in document
-    /// order, so the first start and the last end are the view's.
-    pub(super) fn register_selection_edges(&self, start: Bounds<Pixels>, end: Bounds<Pixels>) {
-        let mut frame = self.frame.borrow_mut();
-        let first = frame.selection_edges.map_or(start, |(first, _)| first);
-        frame.selection_edges = Some((first, end));
-    }
-
     pub(super) fn register_text_run(&self, run: TextSelectionRun) {
         self.frame.borrow_mut().text_runs.push(run);
     }
@@ -394,35 +379,8 @@ impl TextViewSelectionAdapter {
             Some(order) => registration.with_document_order(order),
             None => registration.in_paint_order(),
         };
-        let registration = match frame.selection_edges {
-            Some((start, end)) => registration.with_selection_edges(start, end),
-            None => registration,
-        };
         drop(frame);
         self.selection.register(registration, window, cx);
-    }
-
-    /// Lays out the touch handles this view owns; see
-    /// [`TextSelectionHandle::prepaint_touch_handles`].
-    pub(super) fn prepaint_touch_handles(
-        &self,
-        window: &mut Window,
-        cx: &App,
-    ) -> crate::base::TouchHandleLayout {
-        self.selection.prepaint_touch_handles(window, cx)
-    }
-
-    /// Paints the touch handles this view owns, after its content for the
-    /// frame; see [`TextSelectionHandle::paint_touch_handles`].
-    pub(super) fn paint_touch_handles(
-        &self,
-        layout: &crate::base::TouchHandleLayout,
-        color: gpui::Hsla,
-        window: &mut Window,
-        cx: &mut App,
-    ) {
-        self.selection
-            .paint_touch_handles(layout, color, window, cx);
     }
 
     pub(super) fn record_table_cell(&self, bounds: Bounds<Pixels>, cx: &App) {

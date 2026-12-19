@@ -22,8 +22,7 @@ use std::time::Duration;
 use sum_tree::Bias;
 
 use super::{
-    DisplayMap, InputContextMenuCapabilities, InputStyle, MASK_CHAR, MaskPattern, NativeMenu,
-    NumberStep, WrappingIndent,
+    DisplayMap, InputContextMenuCapabilities, InputStyle, MASK_CHAR, NativeMenu, WrappingIndent,
     blink_cursor::BlinkCursor,
     change::Change,
     cursor::{CursorSelection, Selections},
@@ -32,7 +31,6 @@ use super::{
         clamp_horizontal_scroll_offset,
     },
     kind::InputModeKind,
-    mask_pattern::normalize_number_input,
     mode::LayoutMode,
     selection::SelectionUnit,
     undo_manager::{EditIntent, UndoManager},
@@ -48,7 +46,7 @@ use crate::base::input::{
     InputEdit, Position, RopeExt as _, element::RIGHT_MARGIN, layout::LastLayout,
 };
 use crate::base::overscroll::Overscroll;
-use crate::base::{AutoScroll, StepAction, TestSupportExt as _};
+use crate::base::{AutoScroll, TestSupportExt as _};
 
 pub(super) const EDITOR_ELEMENT_ID: &str = "input-state";
 
@@ -128,8 +126,6 @@ actions!(
         ToggleCodeActions,
         ShowCompletions,
         ShowHover,
-        Search,
-        Replace,
         GoToDefinition,
     ]
 );
@@ -338,14 +334,6 @@ pub(crate) fn init(cx: &mut App) {
         KeyBinding::new("ctrl-z", Undo, Some(CONTEXT)),
         #[cfg(not(target_os = "macos"))]
         KeyBinding::new("ctrl-y", Redo, Some(CONTEXT)),
-        #[cfg(target_os = "macos")]
-        KeyBinding::new("cmd-f", Search, Some(CONTEXT)),
-        #[cfg(not(target_os = "macos"))]
-        KeyBinding::new("ctrl-f", Search, Some(CONTEXT)),
-        #[cfg(target_os = "macos")]
-        KeyBinding::new("cmd-shift-f", Replace, Some(CONTEXT)),
-        #[cfg(not(target_os = "macos"))]
-        KeyBinding::new("ctrl-h", Replace, Some(CONTEXT)),
     ]);
 }
 
@@ -445,8 +433,6 @@ impl PrepaintCaretGeometry {
 /// would leave `InputState` unable to do anything. Prefer naming the aliases
 /// — write `InputState`, not `InputBaseState<InputMode>`.
 pub struct InputBaseState<M: InputModeKind> {
-    /// State only this mode needs.
-    pub(crate) extras: super::TextareaExtras,
     _mode: std::marker::PhantomData<M>,
     pub(super) focus_handle: FocusHandle,
     selection_focus: Option<WeakFocusHandle>,
@@ -454,34 +440,7 @@ pub struct InputBaseState<M: InputModeKind> {
     pub(super) text: Rope,
     pub(super) display_map: DisplayMap,
     pub(super) undo_manager: UndoManager,
-    pub(super) inline_tokens: Option<Box<super::inline_tokens::InlineTokenStore>>,
-    pub(super) pending_token: Option<super::InlineToken>,
-    pub(super) replaying_history: bool,
-    pub(super) validated_token_edit: bool,
     pub(super) document_revision: u64,
-    /// The document and decorations revisions, and whether masked, that soft wrap's font
-    /// spans were last worked out from. See `sync_font_spans`.
-    pub(super) font_spans_key: Option<(u64, u64, bool)>,
-    pub(super) token_presentation: super::InlineTokenPresentation,
-    pub(super) token_layout_cache: Option<Box<super::token_presentation::TokenLayoutCache>>,
-    /// Real per-frame bounds of the placed token elements, keyed by token
-    /// start offset; used for hover payloads and stale-hover reconciliation.
-    pub(super) token_bounds: std::collections::HashMap<usize, Bounds<Pixels>>,
-    /// The currently hovered token: its entered span, last measured bounds,
-    /// and UTF-16 range as of entry. Retained so hover exit can still be
-    /// delivered when the token is removed, replaced, scrolled out, or
-    /// disabled.
-    pub(super) hovered_token: Option<super::token_presentation::HoverSnapshot>,
-    pub(super) pending_token_hover_exits: Vec<super::token_presentation::HoverSnapshot>,
-    /// The start offset of a pressed token, with the document revision and
-    /// pointer position at the press.
-    pub(super) pressed_token: Option<(usize, u64, Point<Pixels>)>,
-    pub(super) search_session: super::SearchSession,
-    /// Advances every time search is explicitly invoked. See
-    /// [`InputBaseState::search_activation_revision`].
-    pub(super) search_activation_revision: u64,
-    pub(super) searchable: bool,
-    pub(super) replaceable: bool,
     pub(super) soft_wrap: bool,
     pub(super) wrapping_indent: WrappingIndent,
     /// When false, Tab inserts a literal tab instead of indenting.
@@ -521,8 +480,6 @@ pub struct InputBaseState<M: InputModeKind> {
     pub(super) selecting: bool,
     /// Anchor point of an in-progress columnar (block) selection.
     pub(super) column_select_start: Option<ColumnarPoint>,
-    /// The selection a long press made, with its handles and edit menu.
-    pub(super) touch_selection: super::touch::TouchSelection,
     pub(crate) disabled: bool,
     pub(crate) readonly: bool,
     pub(crate) text_align: TextAlign,
@@ -536,15 +493,7 @@ pub struct InputBaseState<M: InputModeKind> {
     pub(super) show_whitespaces: bool,
     /// This flag tells the renderer to prefer the end of the current visual line.
     pub(crate) cursor_line_end_affinity: bool,
-    pub(super) pattern: Option<regex::Regex>,
     pub(super) validate: Option<Box<dyn Fn(&str, &mut App) -> bool + 'static>>,
-    /// The step strategy for [`super::NumberInput`] to increment/decrement.
-    /// See [`Self::step`] and [`Self::step_by`].
-    pub(crate) number_step: Option<NumberStep>,
-    /// The minimum value for [`super::NumberInput`]. See [`Self::min`].
-    pub(crate) number_min: Option<f64>,
-    /// The maximum value for [`super::NumberInput`]. See [`Self::max`].
-    pub(crate) number_max: Option<f64>,
     pub(crate) scroll_handle: ScrollHandle,
     /// Whether the text stretches past its ends, see [`Self::scroll_bounce`].
     scroll_bounce: bool,
@@ -589,12 +538,6 @@ pub struct InputBaseState<M: InputModeKind> {
     /// supplies its own.
     pub(super) scrollbar_renderer: Option<crate::base::input::EditorScrollbarRenderer>,
 
-    /// The mask pattern for formatting the input text
-    pub(crate) mask_pattern: MaskPattern,
-    /// Whether the `mask_pattern` was explicitly set (via [`Self::mask_pattern`]
-    /// or [`Self::set_mask_pattern`]), to let [`super::NumberInput`] only apply
-    /// its default mask when the user has not made an explicit choice.
-    pub(super) mask_pattern_set: bool,
     pub(super) placeholder: SharedString,
 
     /// What checks the spelling, when something does.
@@ -714,7 +657,6 @@ pub struct InputPresentation {
     multi_line: bool,
     text_align: TextAlign,
     placeholder: SharedString,
-    mask_placeholder: Option<String>,
 }
 
 impl InputPresentation {
@@ -755,11 +697,6 @@ impl InputPresentation {
 
     pub fn placeholder(&self) -> &SharedString {
         &self.placeholder
-    }
-
-    /// The placeholder derived from the mask pattern, e.g.: `(___) ___-____`.
-    pub fn mask_placeholder(&self) -> Option<&str> {
-        self.mask_placeholder.as_deref()
     }
 }
 
@@ -837,7 +774,6 @@ impl<M: InputModeKind> InputBaseState<M> {
             .on_layout_changed(self.soft_wrap.then_some(wrap_width), cx);
         self.display_map
             .set_wrapping_indent(self.wrapping_indent, cx);
-        self.sync_font_spans(cx);
         self.display_map.ensure_text_prepared(&self.text, cx);
     }
 
@@ -851,7 +787,6 @@ impl<M: InputModeKind> InputBaseState<M> {
             multi_line: self.is_multi_line(),
             text_align: self.text_align,
             placeholder: self.placeholder.clone(),
-            mask_placeholder: self.mask_pattern.placeholder(),
         }
     }
 
@@ -985,41 +920,24 @@ impl<M: InputModeKind> InputBaseState<M> {
         let text_style = window.text_style();
 
         Self {
-            extras: super::TextareaExtras::default(),
             _mode: std::marker::PhantomData,
             focus_handle: focus_handle.clone(),
             selection_focus: None,
             text: "".into(),
             display_map: DisplayMap::new(text_style.font(), window.rem_size(), None),
-            search_session: super::SearchSession::default(),
-            search_activation_revision: 0,
-            searchable: false,
-            replaceable: true,
             soft_wrap: true,
             wrapping_indent: WrappingIndent::default(),
             indent_with_tab: true,
             cursor_surrounding_lines: None,
             blink_cursor,
             undo_manager,
-            inline_tokens: None,
-            pending_token: None,
-            replaying_history: false,
-            validated_token_edit: false,
             document_revision: 0,
-            font_spans_key: None,
-            token_presentation: Default::default(),
-            token_bounds: Default::default(),
-            hovered_token: None,
-            pending_token_hover_exits: Vec::new(),
-            token_layout_cache: None,
-            pressed_token: None,
             selections: Selections::default(),
             selected_unit: None,
             ime_marked_range: None,
             ime_original_text: None,
             input_bounds: Bounds::default(),
             selecting: false,
-            touch_selection: Default::default(),
             disabled: false,
             readonly: false,
             text_align: TextAlign::Left,
@@ -1031,11 +949,7 @@ impl<M: InputModeKind> InputBaseState<M> {
             autocapitalize: None,
             show_whitespaces: false,
             loading: false,
-            pattern: None,
             validate: None,
-            number_step: Some(NumberStep::Fixed(1.)),
-            number_min: None,
-            number_max: None,
             mode: LayoutMode::default(),
             last_layout: None,
             prepaint_caret_geometry: None,
@@ -1064,8 +978,6 @@ impl<M: InputModeKind> InputBaseState<M> {
             paddings: Edges::default(),
             deferred_scroll_offset: None,
             placeholder: SharedString::default(),
-            mask_pattern: MaskPattern::default(),
-            mask_pattern_set: false,
             style: InputStyle::default(),
             projected_style: InputStyle::default(),
             accessibility: None,
@@ -1096,13 +1008,6 @@ impl<M: InputModeKind> InputBaseState<M> {
 
     pub fn set_context_menu_enabled(&mut self, enabled: bool) {
         self.enable_context_menu = enabled;
-    }
-
-    /// Set whether search UI allows replacement, default is true.
-    #[doc(hidden)]
-    pub fn replaceable(mut self, allow: bool) -> Self {
-        self.replaceable = allow;
-        self
     }
 
     /// Set the maximum pause between compatible edits that can share an undo step.
@@ -1218,9 +1123,8 @@ impl<M: InputModeKind> InputBaseState<M> {
         (0, 0, None)
     }
 
-    /// Set the value of the input field: plain text, or [`InputContent`] to
-    /// restore text together with its inline tokens. Editing history is
-    /// cleared and no [`InputEvent::Change`] is emitted.
+    /// Set the value of the input field. Editing history is cleared and no
+    /// [`InputEvent::Change`] is emitted.
     ///
     /// For single-line inputs the caret is placed at the end of the text while
     /// the view is scrolled back to the start, so a long value shows its
@@ -1228,17 +1132,15 @@ impl<M: InputModeKind> InputBaseState<M> {
     /// inputs reset the selection to `0..0`.
     pub fn set_value(
         &mut self,
-        value: impl Into<super::InputContent>,
+        value: impl Into<SharedString>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let content = value.into();
-        self.inline_tokens = None;
+        let text: SharedString = value.into();
         self.undo_manager.set_ignoring(true);
         self.emit_events = false;
-        self.replace_text(content.text().clone(), window, cx);
+        self.replace_text(text, window, cx);
         self.ime_original_text = None;
-        self.install_tokens(content);
         self.undo_manager.set_ignoring(false);
         self.emit_events = true;
 
@@ -1404,9 +1306,6 @@ impl<M: InputModeKind> InputBaseState<M> {
 
         self.readonly = readonly;
         self.undo_manager.set_enabled(self.is_editable());
-        if readonly {
-            self.search_session.replace_mode = false;
-        }
         cx.notify();
     }
 
@@ -1572,11 +1471,6 @@ impl<M: InputModeKind> InputBaseState<M> {
     /// for the same selection borrowed out of the [`Rope`] the state owns.
     pub fn selected_value(&self) -> SharedString {
         SharedString::new(self.selected_text().to_string())
-    }
-
-    /// Return the value without mask.
-    pub fn unmask_value(&self) -> SharedString {
-        self.mask_pattern.unmask(&self.text.to_string()).into()
     }
 
     /// Kept so existing render paths keep compiling.
@@ -1832,8 +1726,7 @@ impl<M: InputModeKind> InputBaseState<M> {
             return 0;
         }
 
-        let target = previous_word_start(&self.text, offset);
-        self.token_boundary(target, Bias::Left)
+        previous_word_start(&self.text, offset)
     }
 
     /// Return the next end offset of the word after `offset`.
@@ -1843,8 +1736,7 @@ impl<M: InputModeKind> InputBaseState<M> {
             return self.text.len();
         }
 
-        let target = next_word_end(&self.text, offset);
-        self.token_boundary(target, Bias::Right)
+        next_word_end(&self.text, offset)
     }
 
     /// Get start of line byte offset for the given `offset`.
@@ -2130,12 +2022,6 @@ impl<M: InputModeKind> InputBaseState<M> {
             return;
         }
 
-        // The handles and the edit menu are the topmost surface to dismiss.
-        if self.touch_selection().is_some() {
-            self.dismiss_touch_selection(cx);
-            return;
-        }
-
         if self.ime_marked_range.is_some() {
             self.unmark_text(window, cx);
         }
@@ -2328,18 +2214,6 @@ impl<M: InputModeKind> InputBaseState<M> {
         // selection (Root) so it does not start a drag from here.
         crate::base::global_state::GlobalState::suppress_text_selection(cx);
 
-        // Clear inline completion on any mouse interaction
-        // A tap on the touch selection asks for its menu back. Any other press
-        // places the caret or starts a new drag, and the handles and the menu
-        // no longer belong to what is selected.
-        if event.button == MouseButton::Left
-            && event.click_count == 1
-            && self.reopen_edit_menu_at(event.position, cx)
-        {
-            return;
-        }
-        self.dismiss_touch_selection(cx);
-
         // If there have IME marked range and is empty (Means pressed Esc to abort IME typing)
         // Clear the marked range.
         if let Some(ime_marked_range) = &self.ime_marked_range {
@@ -2361,11 +2235,6 @@ impl<M: InputModeKind> InputBaseState<M> {
         // Double click to select word
         if event.button == MouseButton::Left && event.click_count == 2 {
             self.select_word(offset, window, cx);
-            // A double tap is touch's other way to select a word, and it
-            // gets the handles and the menu like a long press does.
-            if crate::base::GlobalState::is_touch_press(cx) {
-                self.keep_touch_selection(cx);
-            }
             return;
         }
 
@@ -2527,7 +2396,6 @@ impl<M: InputModeKind> InputBaseState<M> {
         };
         let mut start = std::mem::take(&mut self.wheel_start);
         if !takes {
-            self.edit_menu_on_scroll(event.touch_phase, cx);
             return;
         }
 
@@ -2627,10 +2495,6 @@ impl<M: InputModeKind> InputBaseState<M> {
             cx,
         );
         cx.stop_propagation();
-
-        // The handles follow the text; the menu would sit over whatever
-        // scrolls underneath it, so it steps aside until the finger lifts.
-        self.edit_menu_on_scroll(event.touch_phase, cx);
     }
 
     /// Whether the text stretches past its ends for a wheel event moving by
@@ -3045,14 +2909,9 @@ impl<M: InputModeKind> InputBaseState<M> {
 
         if !self.is_multi_line() {
             // Each line break in pasted text becomes one space, as browsers do
-            // for a one-line field, so `12\n34` stays two words. A number field
-            // keeps dropping them: a space is not a digit. Tabs are still
+            // for a one-line field, so `12\n34` stays two words. Tabs are still
             // dropped by `normalize_input`. See issue #4718.
-            if !matches!(self.mask_pattern, MaskPattern::Number { .. }) {
-                new_text = new_text.replace("\r\n", " ").replace(['\r', '\n'], " ");
-            } else {
-                new_text = new_text.replace('\n', "");
-            }
+            new_text = new_text.replace("\r\n", " ").replace(['\r', '\n'], " ");
             self.replace_text_in_range_silent(None, &new_text, window, cx);
             return;
         }
@@ -3146,7 +3005,6 @@ impl<M: InputModeKind> InputBaseState<M> {
         selection_after: Option<CursorSelection>,
     ) -> bool {
         self.document_revision = self.document_revision.wrapping_add(1);
-        let token_delta = self.edit_tokens(range, new_text.len());
         if self.undo_manager.is_ignoring() {
             return false;
         }
@@ -3174,8 +3032,7 @@ impl<M: InputModeKind> InputBaseState<M> {
             selection_after.unwrap_or_else(|| (new_range.end..new_range.end).into());
 
         let open_transaction = self.undo_manager.has_open_transaction();
-        let mut change = Change::new(range, &old_text, new_range, new_text);
-        change.token_delta = token_delta;
+        let change = Change::new(range, &old_text, new_range, new_text);
         let recorded = self.undo_manager.record_transaction(change, intent);
         // A batch records its own cursor sets. This covers a change that is a
         // transaction on its own.
@@ -3209,19 +3066,8 @@ impl<M: InputModeKind> InputBaseState<M> {
             cx.propagate();
             return;
         };
-        let token_aware = self.inline_tokens.is_some()
-            || replay
-                .changes
-                .iter()
-                .any(|change| change.token_delta.is_some());
 
         if !self.is_multi_line() {
-            let emit_events = self.emit_events;
-            if token_aware {
-                self.emit_events = false;
-                self.last_input_edits.clear();
-            }
-            self.replaying_history = token_aware;
             self.undo_manager.set_ignoring(true);
             for change in &replay.changes {
                 let (range, text) = if undo {
@@ -3231,31 +3077,16 @@ impl<M: InputModeKind> InputBaseState<M> {
                 };
                 let range_utf16 = self.range_to_utf16(&range);
                 self.replace_text_in_range_silent(Some(range_utf16), text, window, cx);
-                self.replay_tokens(&range, text.len(), change.token_delta.as_deref(), undo);
             }
             self.restore_selections(replay.selections);
-            if token_aware {
-                // Token replay bypasses IME normalization; a stale marked range
-                // would otherwise describe text that no longer exists.
-                self.ime_marked_range = None;
-            }
             self.undo_manager.set_ignoring(false);
-            self.replaying_history = false;
-            self.emit_events = emit_events;
-            if token_aware {
-                if emit_events {
-                    self.emit_change(cx);
-                } else {
-                    self.last_input_edits.clear();
-                }
-            }
             cx.notify();
             return;
         }
 
         // Multi-line batched replay: apply all text replacements first, flush
         // annotations/wrap-map once per monotonic disjoint run (typically 1),
-        // and run search and change events once.
+        // and run change events once.
         #[derive(Clone, Copy, PartialEq, Eq)]
         enum RunDirection {
             Undetermined,
@@ -3267,7 +3098,6 @@ impl<M: InputModeKind> InputBaseState<M> {
         self.pause_blink_cursor(cx);
         self.last_input_edits.clear();
         self.undo_manager.set_ignoring(true);
-        self.replaying_history = token_aware;
 
         let mut run_start_text = self.text.clone();
         let mut run_edits: Vec<(Range<usize>, usize)> = Vec::new();
@@ -3287,7 +3117,6 @@ impl<M: InputModeKind> InputBaseState<M> {
             if *dir == RunDirection::Descending {
                 edits.reverse();
             }
-            state.extras.adjust_for_edits(edits);
             state
                 .display_map
                 .on_text_changed_batch(run_start, &state.text, edits, cx);
@@ -3303,25 +3132,16 @@ impl<M: InputModeKind> InputBaseState<M> {
             } else {
                 (change.old_range.into(), &change.new_text)
             };
-            let new_text = if token_aware {
-                Cow::Borrowed(raw_text)
-            } else {
-                self.normalize_input(raw_text)
-            };
+            let new_text = self.normalize_input(raw_text);
             let new_text: &str = &new_text;
 
             let text_len = self.text.len();
-            let clipped = self
+            let range = self
                 .text
                 .clip_offset(raw_range.start.min(text_len), Bias::Left)
                 ..self
                     .text
                     .clip_offset(raw_range.end.min(text_len), Bias::Right);
-            let range = if token_aware {
-                self.normalize_token_range(clipped)
-            } else {
-                clipped
-            };
 
             let mut fits = false;
             if run_edits.is_empty() {
@@ -3365,14 +3185,6 @@ impl<M: InputModeKind> InputBaseState<M> {
             let old_text = self.text.clone();
             self.text.replace(range.clone(), new_text);
             self.document_revision = self.document_revision.wrapping_add(1);
-            if token_aware {
-                self.replay_tokens(
-                    &raw_range,
-                    new_text.len(),
-                    change.token_delta.as_deref(),
-                    undo,
-                );
-            }
             let edit = super::mode::replacement_input_edit(&old_text, &self.text, &range, new_text);
             if emit_events {
                 self.last_input_edits.push((edit, self.text.clone()));
@@ -3389,8 +3201,6 @@ impl<M: InputModeKind> InputBaseState<M> {
             cx,
         );
 
-        self.update_search(cx);
-
         if replay.selections.is_some() {
             self.restore_selections(replay.selections);
         } else if let Some(offset) = last_new_end {
@@ -3399,9 +3209,7 @@ impl<M: InputModeKind> InputBaseState<M> {
         }
         self.ime_marked_range = None;
         self.undo_manager.set_ignoring(false);
-        self.replaying_history = false;
         self.update_preferred_column();
-        self.dismiss_touch_selection(cx);
         self.mode.update_auto_grow(&self.display_map);
         if emit_events {
             self.emit_change(cx);
@@ -3410,8 +3218,8 @@ impl<M: InputModeKind> InputBaseState<M> {
     }
 
     /// Restore a set of selections captured in a transaction, clamping offsets
-    /// to the current text length and out of tokens. `None` leaves the current
-    /// selections as the replay left them.
+    /// to the current text length. `None` leaves the current selections as the
+    /// replay left them.
     fn restore_selections(&mut self, selections: Option<Vec<CursorSelection>>) {
         let Some(selections) = selections else {
             return;
@@ -3421,14 +3229,8 @@ impl<M: InputModeKind> InputBaseState<M> {
         let restored: Vec<CursorSelection> = selections
             .into_iter()
             .map(|mut sel| {
-                let (start, end) = (sel.start.min(len), sel.end.min(len));
-                let start_bias = if start == end {
-                    Bias::Right
-                } else {
-                    Bias::Left
-                };
-                sel.start = self.token_boundary(start, start_bias);
-                sel.end = self.token_boundary(end, Bias::Right);
+                sel.start = sel.start.min(len);
+                sel.end = sel.end.min(len);
                 sel
             })
             .collect();
@@ -3470,8 +3272,6 @@ impl<M: InputModeKind> InputBaseState<M> {
     /// Sets the active selection to the given range, keeping its `reversed`
     /// and `column_anchor` state untouched.
     pub(super) fn set_selection(&mut self, start: usize, end: usize) {
-        let range = self.normalize_token_range(start..end);
-        let (start, end) = (range.start, range.end);
         let active = self.active_selection_mut();
         active.start = start;
         active.end = end;
@@ -3480,7 +3280,6 @@ impl<M: InputModeKind> InputBaseState<M> {
     /// Collapses the active selection to a cursor at the given offset,
     /// clearing `reversed`.
     pub(super) fn set_cursor_to(&mut self, offset: usize) {
-        let offset = self.token_boundary(offset, Bias::Right);
         let active = self.active_selection_mut();
         active.start = offset;
         active.end = offset;
@@ -3633,16 +3432,14 @@ impl<M: InputModeKind> InputBaseState<M> {
     /// Set the selected UTF-8 byte range and the active caret direction.
     ///
     /// With `reversed`, the caret is at the start and the anchor is at the end.
-    /// Empty ranges collapse to a caret regardless of direction. Range clipping,
-    /// token boundaries and removal of additional cursors follow
-    /// [`Self::set_selected_range`].
+    /// Empty ranges collapse to a caret regardless of direction. Range clipping
+    /// and removal of additional cursors follow [`Self::set_selected_range`].
     pub fn set_selected_range_with_direction(
         &mut self,
         range: Range<usize>,
         reversed: bool,
         cx: &mut Context<Self>,
     ) {
-        let range = self.normalize_token_range(range);
         let end_bias = if range.start == range.end {
             Bias::Left
         } else {
@@ -3698,7 +3495,6 @@ impl<M: InputModeKind> InputBaseState<M> {
     /// expand UTF-8 boundaries first, then place each endpoint without
     /// splitting a CRLF newline.
     fn clip_selection_range(&self, range: Range<usize>) -> Range<usize> {
-        let range = self.normalize_token_range(range);
         let end_bias = if range.start == range.end {
             Bias::Left
         } else {
@@ -3890,8 +3686,6 @@ impl<M: InputModeKind> InputBaseState<M> {
         let offset = self.snap_to_selected_unit(offset);
         let unit_range = self.selected_unit.map(|selected| selected.range);
         Self::extend_selection(self.active_selection_mut(), offset, unit_range);
-        let range = self.normalize_token_range(self.selected_range());
-        self.set_selection(range.start, range.end);
 
         if self.active_selection().is_empty() {
             self.update_preferred_column();
@@ -3932,9 +3726,6 @@ impl<M: InputModeKind> InputBaseState<M> {
                 let offset = self.cursor_boundary(offset, Bias::Left);
                 let mut new_sel = *sel;
                 Self::extend_selection(&mut new_sel, offset, None);
-                let range = self.normalize_token_range(new_sel.start..new_sel.end);
-                new_sel.start = range.start;
-                new_sel.end = range.end;
                 if !preserve_column {
                     new_sel.column_anchor =
                         self.preferred_column_for_with_affinity(new_sel.cursor_offset(), affinity);
@@ -3986,7 +3777,7 @@ impl<M: InputModeKind> InputBaseState<M> {
     /// Clip a cursor/selection offset without splitting a CRLF newline. This does
     /// not alter the rope or its byte/UTF-16 conversion used for exact source APIs.
     pub(super) fn cursor_boundary(&self, offset: usize, bias: Bias) -> usize {
-        let offset = self.token_boundary(self.text.clip_offset(offset, bias), bias);
+        let offset = self.text.clip_offset(offset, bias);
         if offset > 0
             && self.text.char_at(offset - 1) == Some('\r')
             && self.text.char_at(offset) == Some('\n')
@@ -4024,7 +3815,7 @@ impl<M: InputModeKind> InputBaseState<M> {
         cx.emit(InputEvent::Focus);
     }
 
-    fn on_blur(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    fn on_blur(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
         self.cancel_mouse_gesture(cx);
         self.revealed_viewport = None;
         self.undo_manager.break_transaction_coalescing();
@@ -4032,49 +3823,11 @@ impl<M: InputModeKind> InputBaseState<M> {
         // NOTE: Do not cancel select, when blur.
         // Because maybe user want to copy the selected text by AppMenuBar (will take focus handle).
 
-        self.dismiss_touch_selection(cx);
         self.blink_cursor.update(cx, |cursor, cx| {
             cursor.stop(cx);
         });
-        self.clamp_number_value(window, cx);
         cx.emit(InputEvent::Blur);
         cx.notify();
-    }
-
-    /// Clamp the number value to the `min`/`max` range, used on blur.
-    ///
-    /// Out-of-range values are allowed while typing (e.g. `1` is an
-    /// intermediate state of `15` when min is 10), and clamped on blur.
-    fn clamp_number_value(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.is_single_line() {
-            return;
-        }
-        if !matches!(self.mask_pattern, MaskPattern::Number { .. }) {
-            return;
-        }
-        if self.number_min.is_none() && self.number_max.is_none() {
-            return;
-        }
-
-        let Ok(value) = self.unmask_value().parse::<f64>() else {
-            return;
-        };
-
-        let clamped = match (self.number_min, self.number_max) {
-            (Some(min), _) if value < min => min,
-            (_, Some(max)) if value > max => max,
-            _ => return,
-        };
-
-        // The clamped value must pass the `pattern`/`validate` check,
-        // otherwise keep the value as is.
-        let new_text = clamped.to_string();
-        if !self.is_valid_input(&new_text, cx) {
-            return;
-        }
-
-        let range = self.range_to_utf16(&(0..self.text.len()));
-        self.replace_text_in_range_silent(Some(range), &new_text, window, cx);
     }
 
     pub(super) fn pause_blink_cursor(&mut self, cx: &mut Context<Self>) {
@@ -4151,23 +3904,13 @@ impl<M: InputModeKind> InputBaseState<M> {
 
     /// Normalize the inserted text before applying it to the input.
     ///
-    /// For number inputs (with [`MaskPattern::Number`]), this converts
-    /// full-width number characters into their ASCII equivalents,
-    /// e.g. `12。5` -> `12.5`.
-    ///
     /// A single-line input drops line breaks and tabs: a one-line field has
     /// no line to break and no column to indent, and a tab in it is invisible.
     pub(super) fn normalize_input<'a>(&self, new_text: &'a str) -> Cow<'a, str> {
-        let normalized = if matches!(self.mask_pattern, MaskPattern::Number { .. }) {
-            normalize_number_input(new_text)
+        if self.is_single_line() && new_text.contains(['\n', '\r', '\t']) {
+            Cow::Owned(new_text.replace(['\n', '\r', '\t'], ""))
         } else {
             Cow::Borrowed(new_text)
-        };
-
-        if self.is_single_line() && normalized.contains(['\n', '\r', '\t']) {
-            Cow::Owned(normalized.replace(['\n', '\r', '\t'], ""))
-        } else {
-            normalized
         }
     }
 
@@ -4175,65 +3918,10 @@ impl<M: InputModeKind> InputBaseState<M> {
         if new_text.is_empty() {
             return true;
         }
-
         if let Some(validate) = &self.validate {
-            if !validate(new_text, cx) {
-                return false;
-            }
+            return validate(new_text, cx);
         }
-
-        if !self.mask_pattern.is_valid(new_text) {
-            return false;
-        }
-
-        let Some(pattern) = &self.pattern else {
-            return true;
-        };
-
-        pattern.is_match(new_text)
-    }
-
-    /// Set the mask pattern for formatting the input text.
-    ///
-    /// The pattern can contain:
-    /// - 9: Any digit or dot
-    /// - A: Any letter
-    /// - *: Any character
-    /// - Other characters will be treated as literal mask characters
-    ///
-    /// Example: "(999)999-999" for phone numbers
-    pub fn mask_pattern(mut self, pattern: impl Into<MaskPattern>) -> Self {
-        self.mask_pattern = pattern.into();
-        self.mask_pattern_set = true;
-        if let Some(placeholder) = self.mask_pattern.placeholder() {
-            self.placeholder = placeholder.into();
-        }
-        self
-    }
-
-    pub fn set_mask_pattern(
-        &mut self,
-        pattern: impl Into<MaskPattern>,
-        _: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        self.mask_pattern = pattern.into();
-        self.mask_pattern_set = true;
-        if let Some(placeholder) = self.mask_pattern.placeholder() {
-            self.placeholder = placeholder.into();
-        }
-        cx.notify();
-    }
-
-    /// Apply the default numeric mask unless the caller explicitly selected a mask.
-    pub fn ensure_number_mask(&mut self) {
-        if self.mask_pattern_set {
-            return;
-        }
-        self.mask_pattern = MaskPattern::Number {
-            separator: None,
-            fraction: None,
-        };
+        true
     }
 
     pub(super) fn set_input_bounds(&mut self, new_bounds: Bounds<Pixels>, cx: &mut Context<Self>) {
@@ -4350,24 +4038,9 @@ impl<M: InputModeKind> InputBaseState<M> {
         // highest offsets first, leaving lower offsets unchanged.
         let mut sorted: Vec<(Range<usize>, &str)> = edits
             .iter()
-            .map(|(range, text)| (self.normalize_token_range(range.clone()), text.as_str()))
+            .map(|(range, text)| (range.clone(), text.as_str()))
             .collect();
         sorted.sort_by_key(|edit| std::cmp::Reverse(edit.0.start));
-        if !self.token_spans().is_empty() {
-            let mut merged: Vec<(Range<usize>, &str)> = Vec::with_capacity(sorted.len());
-            for (range, text) in sorted {
-                if let Some(last) = merged
-                    .last_mut()
-                    .filter(|last| range.end > last.0.start || range == last.0)
-                {
-                    last.0.start = range.start.min(last.0.start);
-                    last.0.end = range.end.max(last.0.end);
-                } else {
-                    merged.push((range, text));
-                }
-            }
-            sorted = merged;
-        }
 
         #[cfg(debug_assertions)]
         for pair in sorted.windows(2) {
@@ -4410,13 +4083,7 @@ impl<M: InputModeKind> InputBaseState<M> {
             .collect();
 
         let mut recorded = false;
-        // Token-aware history replay applies several replacements but emits one
-        // `Change` at the end, so its edits accumulate instead of being
-        // discarded with each silent replacement.
-        let accumulate_replay_edits = self.replaying_history && !self.emit_events;
-        if !accumulate_replay_edits {
-            self.last_input_edits.clear();
-        }
+        self.last_input_edits.clear();
         for (range, new_text) in &sorted {
             let old_text = self.text.clone();
             self.text.replace(range.clone(), new_text);
@@ -4431,21 +4098,17 @@ impl<M: InputModeKind> InputBaseState<M> {
             );
 
             let edit = super::mode::replacement_input_edit(&old_text, &self.text, range, new_text);
-            if self.emit_events || self.replaying_history {
+            if self.emit_events {
                 self.last_input_edits.push((edit, self.text.clone()));
             }
         }
 
-        // One batched update for annotations and wrap layout instead of one per edit.
-        self.extras.adjust_for_edits(&ascending_edits);
         self.display_map
             .on_text_changed_batch(&initial_text, &self.text, &ascending_edits, cx);
 
         if group {
             self.undo_manager.commit_transaction();
         }
-
-        self.update_search(cx);
 
         // Compute the resulting cursors.
         // One collapsed cursor per edit, at the end of its inserted text.
@@ -4495,7 +4158,6 @@ impl<M: InputModeKind> InputBaseState<M> {
 
         self.ime_marked_range.take();
         self.update_preferred_column();
-        self.dismiss_touch_selection(cx);
         if self.is_multi_line() {
             self.mode.update_auto_grow(&self.display_map);
         }
@@ -4637,11 +4299,7 @@ impl<M: InputModeKind> EntityInputHandler for InputBaseState<M> {
         // NOTE: The normalization keeps the UTF-16 length, but may change the
         // UTF-8 byte length, so all the byte-offset calculations below must
         // use the normalized text.
-        let new_text = if self.replaying_history {
-            Cow::Borrowed(new_text)
-        } else {
-            self.normalize_input(new_text)
-        };
+        let new_text = self.normalize_input(new_text);
         let new_text: &str = &new_text;
 
         let range = range_utf16
@@ -4652,7 +4310,6 @@ impl<M: InputModeKind> EntityInputHandler for InputBaseState<M> {
                 self.range_from_utf16(&range)
             }))
             .unwrap_or(self.selected_range());
-        let range = self.normalize_token_range(range);
 
         if self.is_multi_line() {
             let multi_cursor = range_utf16.is_none()
@@ -4693,20 +4350,10 @@ impl<M: InputModeKind> EntityInputHandler for InputBaseState<M> {
 
         // Single-line path
         let old_text = self.text.clone();
-        // Token-aware history replay applies several replacements but emits one
-        // `Change` at the end, so its edits accumulate instead of being
-        // discarded with each silent replacement.
-        let accumulate_replay_edits = self.replaying_history && !self.emit_events;
-        if !accumulate_replay_edits {
-            self.last_input_edits.clear();
-        }
+        self.last_input_edits.clear();
         self.text.replace(range.clone(), new_text);
 
-        let mut new_offset = (range.start + new_text.len()).min(self.text.len());
-
-        // True if the mask has changed the text, e.g. regrouping the
-        // separators or completing a leading dot.
-        let mut mask_changed = false;
+        let new_offset = (range.start + new_text.len()).min(self.text.len());
 
         if self.is_single_line() {
             let pending_text = self.text.to_string();
@@ -4715,63 +4362,27 @@ impl<M: InputModeKind> EntityInputHandler for InputBaseState<M> {
             // Only reject the edit if the old text was valid, to avoid
             // trapping a pre-existing invalid text (e.g. a `default_value`
             // that does not conform), the user can still edit to fix it.
-            if !self.replaying_history
-                && !self.validated_token_edit
-                && !self.is_valid_input(&pending_text, cx)
+            if !self.is_valid_input(&pending_text, cx)
                 && self.is_valid_input(&old_text.to_string(), cx)
             {
                 self.text = old_text;
                 return;
             }
-
-            if !self.replaying_history && !self.mask_pattern.is_none() {
-                let (mask_text, masked_offset) = self
-                    .mask_pattern
-                    .mask_with_cursor(&pending_text, new_offset);
-                mask_changed = mask_text.as_str() != pending_text;
-                self.text = Rope::from(mask_text.as_str());
-                new_offset = masked_offset;
-            }
         }
 
-        if mask_changed {
-            // Masking rewrites the whole document, so ranges recorded against
-            // the old text no longer point at anything.
-            self.extras.clear();
-        } else {
-            self.extras.adjust_for_edit(&range, new_text.len());
-        }
-        if mask_changed {
-            // A segment-based history entry no longer matches the masked
-            // document, record a whole-document change instead, so that
-            // undo/redo can restore the text exactly.
-            self.push_history(
-                &old_text,
-                &(0..old_text.len()),
-                &self.text.to_string(),
-                Some(EditIntent::Atomic),
-                selection_before,
-                Some((new_offset..new_offset).into()),
-            );
-        } else {
-            self.push_history(
-                &old_text,
-                &range,
-                &new_text,
-                requested_intent,
-                selection_before,
-                None,
-            );
-        }
+        self.push_history(
+            &old_text,
+            &range,
+            &new_text,
+            requested_intent,
+            selection_before,
+            None,
+        );
         self.display_map
             .on_text_changed(&self.text, &range, &Rope::from(new_text), cx);
 
-        let edit = if mask_changed {
-            Self::full_input_edit(&old_text, &self.text)
-        } else {
-            super::mode::replacement_input_edit(&old_text, &self.text, &range, new_text)
-        };
-        if self.emit_events || self.replaying_history {
+        let edit = super::mode::replacement_input_edit(&old_text, &self.text, &range, new_text);
+        if self.emit_events {
             self.last_input_edits.push((edit, self.text.clone()));
         }
         self.set_cursor_to(new_offset);
@@ -4787,8 +4398,6 @@ impl<M: InputModeKind> EntityInputHandler for InputBaseState<M> {
             self.undo_manager.commit_transaction();
         }
         self.update_preferred_column();
-        self.update_search(cx);
-        self.dismiss_touch_selection(cx);
         if self.is_multi_line() {
             self.mode.update_auto_grow(&self.display_map);
         }
@@ -4827,11 +4436,7 @@ impl<M: InputModeKind> EntityInputHandler for InputBaseState<M> {
         self.selections.remove_all_but_active();
 
         // See the same NOTE in `replace_text_in_range`.
-        let new_text = if self.replaying_history {
-            Cow::Borrowed(new_text)
-        } else {
-            self.normalize_input(new_text)
-        };
+        let new_text = self.normalize_input(new_text);
         let new_text: &str = &new_text;
 
         let range = range_utf16
@@ -4842,7 +4447,6 @@ impl<M: InputModeKind> EntityInputHandler for InputBaseState<M> {
                 self.range_from_utf16(&range)
             }))
             .unwrap_or(self.selected_range());
-        let range = self.normalize_token_range(range);
 
         let old_text = self.text.clone();
         // Marked text does not emit `InputEvent::Change`, so no edit belongs to
@@ -4853,9 +4457,7 @@ impl<M: InputModeKind> EntityInputHandler for InputBaseState<M> {
         if self.is_single_line() {
             let pending_text = self.text.to_string();
             // See the same NOTE in `replace_text_in_range`.
-            if !self.replaying_history
-                && !self.validated_token_edit
-                && !self.is_valid_input(&pending_text, cx)
+            if !self.is_valid_input(&pending_text, cx)
                 && self.is_valid_input(&old_text.to_string(), cx)
             {
                 self.text = old_text;
@@ -4869,7 +4471,6 @@ impl<M: InputModeKind> EntityInputHandler for InputBaseState<M> {
         if self.ime_original_text.is_none() {
             self.ime_original_text = Some(old_text.clone());
         }
-        self.extras.adjust_for_edit(&range, new_text.len());
         self.display_map
             .on_text_changed(&self.text, &range, &Rope::from(new_text), cx);
         if new_text.is_empty() {
@@ -5138,34 +4739,7 @@ impl<M: InputModeKind> InputBaseState<M> {
             .on_action(window.listener_for(&entity, InputBaseState::select_to_start))
             .on_action(window.listener_for(&entity, InputBaseState::select_to_end))
             .on_action(window.listener_for(&entity, InputBaseState::show_character_palette))
-            .on_action({
-                let entity = entity.clone();
-                move |_: &ActivateToken, window, cx| {
-                    let state = entity.read(cx);
-                    let activation = state
-                        .token_spans()
-                        .iter()
-                        .find(|span| span.range() == state.selected_range())
-                        .and_then(|span| {
-                            state.range_to_bounds(&span.range()).and_then(|bounds| {
-                                state.token_activation(
-                                    span.range().start,
-                                    bounds,
-                                    gpui::ClickEvent::Keyboard(gpui::KeyboardClickEvent {
-                                        bounds,
-                                        ..Default::default()
-                                    }),
-                                )
-                            })
-                        });
-                    if let Some((listener, event)) = activation {
-                        listener(&event, window, cx);
-                    }
-                }
-            })
             .on_action(window.listener_for(&entity, InputBaseState::copy))
-            .on_action(window.listener_for(&entity, InputBaseState::on_action_search))
-            .on_action(window.listener_for(&entity, InputBaseState::on_action_replace))
             .on_mouse_down(
                 MouseButton::Left,
                 window.listener_for(&entity, InputBaseState::on_mouse_down),
@@ -5231,25 +4805,6 @@ impl InputBaseState<crate::base::input::InputMode> {
         Self::new_in_mode(window, cx)
     }
 
-    /// Set a custom step function of the [`super::NumberInput`].
-    ///
-    /// The `f` receives the current value and the [`StepAction`], and returns
-    /// the step to apply, so the step can vary with the value.
-    ///
-    /// # Example
-    ///
-    /// ```ignore
-    /// // At the boundary 1.0 the step is 0.1 going down and 0.5 going up.
-    /// InputState::new(window, cx).step_by(|value, action, _cx| match action {
-    ///     StepAction::Increment => if value < 1.0 { 0.1 } else { 0.5 },
-    ///     StepAction::Decrement => if value <= 1.0 { 0.1 } else { 0.5 },
-    /// })
-    /// ```
-    pub fn step_by(mut self, f: impl Fn(f64, StepAction, &mut App) -> f64 + 'static) -> Self {
-        self.number_step = Some(NumberStep::by_value(f));
-        self
-    }
-
     /// Set with password masked state.
     pub fn masked(mut self, masked: bool) -> Self {
         self.masked = masked;
@@ -5260,22 +4815,6 @@ impl InputBaseState<crate::base::input::InputMode> {
     pub fn set_masked(&mut self, masked: bool, _: &mut Window, cx: &mut Context<Self>) {
         self.masked = masked;
         cx.notify();
-    }
-
-    /// Set the regular expression pattern of the input field.
-    pub fn pattern(mut self, pattern: regex::Regex) -> Self {
-        self.pattern = Some(pattern);
-        self
-    }
-
-    /// Set the regular expression pattern of the input field with reference.
-    pub fn set_pattern(
-        &mut self,
-        pattern: regex::Regex,
-        _window: &mut Window,
-        _cx: &mut Context<Self>,
-    ) {
-        self.pattern = Some(pattern);
     }
 
     /// Set the validation function of the input field.
@@ -5290,69 +4829,6 @@ impl InputBaseState<crate::base::input::InputMode> {
         _cx: &mut Context<Self>,
     ) {
         self.validate = Some(Box::new(validate));
-    }
-
-    /// Set the step value of the [`super::NumberInput`] for increment/decrement.
-    ///
-    /// If any of `step`, `min`, `max` is set, the [`super::NumberInput`] will
-    /// update the value internally (step by `step`, default 1, clamp to the
-    /// `min`/`max` range and emit [`InputEvent::Change`]) instead of emitting
-    /// [`super::NumberInputEvent::Step`].
-    ///
-    /// See also [`Self::step_by`] to calculate the step value
-    /// based on the current value.
-    pub fn step(mut self, step: impl Into<NumberStep>) -> Self {
-        self.number_step = Some(step.into());
-        self
-    }
-
-    /// Set the minimum value of the [`super::NumberInput`].
-    ///
-    /// The value will be clamped to the minimum value on stepping and on
-    /// blur (only if the clamped value passes the `pattern`/`validate` check).
-    /// See also [`Self::step`].
-    pub fn min(mut self, min: f64) -> Self {
-        self.number_min = Some(min);
-        self
-    }
-
-    /// Set the maximum value of the [`super::NumberInput`].
-    ///
-    /// The value will be clamped to the maximum value on stepping and on
-    /// blur (only if the clamped value passes the `pattern`/`validate` check).
-    /// See also [`Self::step`].
-    pub fn max(mut self, max: f64) -> Self {
-        self.number_max = Some(max);
-        self
-    }
-
-    /// Update the step value after construction, `None` to fall back to
-    /// emitting [`super::NumberInputEvent::Step`] (if `min`, `max` are unset).
-    ///
-    /// See [`Self::step`] and [`Self::step_by`].
-    pub fn set_step(
-        &mut self,
-        step: impl Into<Option<NumberStep>>,
-        _: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        self.number_step = step.into();
-        // The step is reported to assistive technology, so re-render it.
-        cx.notify();
-    }
-
-    /// Update the minimum value after construction. See [`Self::min`].
-    pub fn set_min(&mut self, min: Option<f64>, _: &mut Window, cx: &mut Context<Self>) {
-        self.number_min = min;
-        // The step buttons are disabled at the bound, so re-render them.
-        cx.notify();
-    }
-
-    /// Update the maximum value after construction. See [`Self::max`].
-    pub fn set_max(&mut self, max: Option<f64>, _: &mut Window, cx: &mut Context<Self>) {
-        self.number_max = max;
-        // The step buttons are disabled at the bound, so re-render them.
-        cx.notify();
     }
 
     /// Set true to show spinner at the input right.
@@ -5385,24 +4861,6 @@ impl InputBaseState<crate::base::input::TextareaMode> {
             self.overscroll.reset();
             cx.notify();
         }
-    }
-
-    /// Whether the built-in search panel and its shortcut are enabled. Off by
-    /// default, on for the code editor.
-    ///
-    /// This only concerns the panel. An input that is not searchable still
-    /// answers [`InputBaseState::set_search_query`] and the other search
-    /// methods, and lets `Ctrl-F` / `Cmd-F` bubble up to its ancestors, so an
-    /// application can put its own search UI on top of the same engine.
-    pub fn searchable(mut self, searchable: bool) -> Self {
-        self.searchable = searchable;
-        self
-    }
-
-    /// See [`InputBaseState::searchable`].
-    pub fn set_searchable(&mut self, searchable: bool, cx: &mut Context<Self>) {
-        self.searchable = searchable;
-        cx.notify();
     }
 
     /// The placement of the scrollbars, default is [`ScrollbarPlacement::BottomRight`].

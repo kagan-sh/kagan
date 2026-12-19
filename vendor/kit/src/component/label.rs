@@ -6,8 +6,8 @@ use gpui::{
     Window, div, prelude::FluentBuilder, rems,
 };
 
+use crate::base::TestSupportExt as _;
 use crate::base::{LayoutDirection, LogicalStyledExt as _};
-use crate::base::{TestSupportExt as _, TestTextExt as _};
 
 use crate::component::{ActiveTheme, StyledExt};
 
@@ -250,7 +250,6 @@ impl RenderOnce for Label {
             .child(
                 StyledText::new(&text).when_some(highlights, |this, hl| this.with_highlights(hl)),
             )
-            .test_text(text)
     }
 }
 

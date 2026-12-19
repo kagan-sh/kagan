@@ -36,7 +36,7 @@ use crate::base::{
         selection_adapter::TextViewSelectionAdapter,
         stream_fade::{StreamFadeTracker, TextViewMotion},
     },
-    touch_selection::caret_line_box,
+    text_selection::caret_line_box,
     v_flex,
 };
 

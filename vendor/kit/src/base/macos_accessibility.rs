@@ -21,21 +21,29 @@ pub fn install_window_hit_test_forwarder(window: &Window) {
         return;
     };
 
+    // SAFETY: `window` is a live AppKit window; `object_getClass` only reads its
+    // class and the class stays loaded while the method is added to it.
     unsafe {
         let class = object_getClass((&*window as *const NSWindow).cast::<AnyObject>());
         if !class.is_null() {
             add_method(
                 class.cast_mut(),
                 sel!(accessibilityHitTest:),
-                hit_test_forwarder as extern "C" fn(_, _, _) -> _,
+                hit_test_forwarder as extern "C-unwind" fn(_, _, _) -> _,
             );
         }
     }
 }
 
-extern "C" fn hit_test_forwarder(this: &NSWindow, _cmd: Sel, point: NSPoint) -> *mut AnyObject {
-    this.contentView().map_or_else(null_mut, |view| unsafe {
-        msg_send![&*view, accessibilityHitTest: point]
+extern "C-unwind" fn hit_test_forwarder(
+    this: &NSWindow,
+    _cmd: Sel,
+    point: NSPoint,
+) -> *mut AnyObject {
+    this.contentView().map_or_else(null_mut, |view| {
+        // SAFETY: `view` is the live content view of the window that received
+        // the AppKit message; `accessibilityHitTest:` is an AppKit selector.
+        unsafe { msg_send![&*view, accessibilityHitTest: point] }
     })
 }
 
@@ -44,6 +52,8 @@ fn ns_view(window: &Window) -> Option<&NSView> {
     let RawWindowHandle::AppKit(handle) = handle.as_raw() else {
         return None;
     };
+    // SAFETY: the AppKit window handle keeps its `ns_view` alive for as long
+    // as the window is alive; the returned reference is bounded by `window`.
     unsafe { (handle.ns_view.as_ptr() as *const NSView).as_ref() }
 }
 
@@ -60,6 +70,9 @@ where
     );
 
     let types = method_type_encoding(&F::Return::ENCODING_RETURN, encs);
+    // SAFETY: the caller provides a live class, selector and implementation
+    // whose encoding matches the computed Objective-C type string, which
+    // outlives the call.
     let success = unsafe { class_addMethod(class, sel, func.__imp(), types.as_ptr()) };
     let _ = success.as_bool();
 }

@@ -3,12 +3,12 @@ mod cell_index;
 mod display_map;
 mod inline_line;
 pub(crate) use cell_index::{CellIndex, CellWidths, WINDOWED_LINE_MIN_BYTES, glyphs_on_grid};
-pub(crate) use inline_line::{InlineFragment, InputLine};
+pub(crate) use inline_line::InputLine;
 mod text_wrapper;
 mod wrap_map;
 
 pub use self::display_map::{DisplayMap, WrappingIndent};
-pub(crate) use self::text_wrapper::{FontSpan, LineLayout};
+pub(crate) use self::text_wrapper::LineLayout;
 
 /// Position in the buffer (logical text).
 ///

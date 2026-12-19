@@ -1,40 +1,12 @@
 use crate::component::root::WindowState;
 use crate::component::{
-    Placement,
     dialog::{AlertDialog, Dialog, DialogId},
     input::AnyInputState,
-    sheet::Sheet,
 };
 use gpui::{App, Window};
 
-/// Extension trait for [`Window`] to add dialog, sheet .. functionality.
+/// Extension trait for [`Window`] to add dialog functionality.
 pub trait WindowExt: Sized {
-    /// Opens a Sheet at right placement.
-    ///
-    /// The builder follows the same rendering contract as
-    /// [`WindowExt::open_dialog`]: it may run again when the sheet layer is
-    /// rebuilt. Keep it cheap and create persistent entities before opening,
-    /// not inside the builder.
-    fn open_sheet<F>(&mut self, cx: &mut App, build: F)
-    where
-        F: Fn(Sheet, &mut Window, &mut App) -> Sheet + 'static;
-
-    /// Opens a Sheet at the given placement.
-    ///
-    /// The builder follows the same rendering contract as
-    /// [`WindowExt::open_dialog`]: it may run again when the sheet layer is
-    /// rebuilt. Keep it cheap and create persistent entities before opening,
-    /// not inside the builder.
-    fn open_sheet_at<F>(&mut self, placement: Placement, cx: &mut App, build: F)
-    where
-        F: Fn(Sheet, &mut Window, &mut App) -> Sheet + 'static;
-
-    /// Return true, if there is an active Sheet.
-    fn has_active_sheet(&mut self, cx: &mut App) -> bool;
-
-    /// Closes the active Sheet.
-    fn close_sheet(&mut self, cx: &mut App);
-
     /// Opens a Dialog.
     ///
     /// The builder is a render closure, not a one-shot constructor. It may
@@ -119,8 +91,8 @@ pub trait WindowExt: Sized {
 
     /// Return the currently focused input state.
     ///
-    /// Covers `Input`, `Textarea`, `Editor` and `OtpInput`, use
-    /// [`AnyInputState::as_input`] and friends to get the concrete state.
+    /// Covers `Input` and `Textarea`; use [`AnyInputState::as_input`] and
+    /// [`AnyInputState::as_textarea`] to get the concrete state.
     /// A registration whose focus handle is no longer focused (e.g. the input
     /// was removed from the tree while focused) is treated as `None`.
     fn focused_input(&mut self, cx: &mut App) -> Option<AnyInputState>;
@@ -129,36 +101,6 @@ pub trait WindowExt: Sized {
 }
 
 impl WindowExt for Window {
-    #[inline]
-    fn open_sheet<F>(&mut self, cx: &mut App, build: F)
-    where
-        F: Fn(Sheet, &mut Window, &mut App) -> Sheet + 'static,
-    {
-        self.open_sheet_at(Placement::Right, cx, build)
-    }
-
-    #[inline]
-    fn open_sheet_at<F>(&mut self, placement: Placement, cx: &mut App, build: F)
-    where
-        F: Fn(Sheet, &mut Window, &mut App) -> Sheet + 'static,
-    {
-        WindowState::update(self, cx, move |root, window, cx| {
-            root.open_sheet_at(placement, build, window, cx);
-        })
-    }
-
-    #[inline]
-    fn has_active_sheet(&mut self, cx: &mut App) -> bool {
-        WindowState::read(self, cx).active_sheet.is_some()
-    }
-
-    #[inline]
-    fn close_sheet(&mut self, cx: &mut App) {
-        WindowState::update(self, cx, |root, window, cx| {
-            root.close_sheet(window, cx);
-        })
-    }
-
     #[inline]
     fn open_dialog<F>(&mut self, cx: &mut App, build: F) -> DialogId
     where

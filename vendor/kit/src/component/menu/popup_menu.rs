@@ -14,7 +14,7 @@ use gpui::{
     StatefulInteractiveElement, Styled, WeakEntity, Window, anchored, canvas, deferred, div,
     prelude::FluentBuilder, px, rems,
 };
-use gpui::{ClickEvent, Half, MouseDownEvent, OwnedMenuItem, Point, Subscription};
+use gpui::{ClickEvent, Half, MouseDownEvent, Point, Subscription};
 
 use std::collections::HashSet;
 use std::rc::Rc;
@@ -453,22 +453,6 @@ impl PopupMenu {
         self
     }
 
-    pub(crate) fn set_action_context(
-        &mut self,
-        action_context: Option<FocusHandle>,
-        cx: &mut Context<Self>,
-    ) {
-        self.action_context = action_context.clone();
-
-        for item in &self.menu_items {
-            if let PopupMenuItem::Submenu { menu, .. } = item {
-                menu.update(cx, |menu, cx| {
-                    menu.set_action_context(action_context.clone(), cx);
-                });
-            }
-        }
-    }
-
     /// Set the focus to restore when the menu is dismissed, without changing
     /// where actions are dispatched.
     pub(crate) fn set_previous_focus(
@@ -878,48 +862,6 @@ impl PopupMenu {
                 .checked(checked)
                 .action(action),
         );
-        self
-    }
-
-    pub(super) fn with_menu_items<I>(
-        mut self,
-        items: impl IntoIterator<Item = I>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Self
-    where
-        I: Into<OwnedMenuItem>,
-    {
-        for item in items {
-            match item.into() {
-                OwnedMenuItem::Action {
-                    name,
-                    action,
-                    checked,
-                    disabled,
-                    ..
-                } => {
-                    // Every application menu action has a check state, so an
-                    // unchecked one is not known to be an option.
-                    self = self.item(
-                        PopupMenuItem::new(name)
-                            .action(action.boxed_clone())
-                            .disabled(disabled)
-                            .checked(checked),
-                    )
-                }
-                OwnedMenuItem::Separator => {
-                    self = self.separator();
-                }
-                OwnedMenuItem::Submenu(submenu) => {
-                    self = self.submenu(submenu.name, window, cx, move |menu, window, cx| {
-                        menu.with_menu_items(submenu.items.clone(), window, cx)
-                    })
-                }
-                OwnedMenuItem::SystemMenu(_) => {}
-            }
-        }
-
         self
     }
 
