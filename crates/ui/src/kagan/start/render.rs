@@ -407,6 +407,8 @@ fn cancel_control(window: &mut Window, cx: &mut Context<Kagan>) -> AnyElement {
                 .flex_shrink_0()
                 .text_color(cx.theme().muted_foreground)
                 .bg(cx.theme().tokens.muted)
+                .border_1()
+                .border_color(cx.theme().border)
                 .child("esc")
         }));
     design::Button::quiet("start-cancel", "Cancel")

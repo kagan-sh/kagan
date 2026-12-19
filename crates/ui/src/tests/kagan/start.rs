@@ -18,6 +18,8 @@ use super::open_change;
 use super::setup::disabled;
 use serde_json::json;
 
+#[cfg(unix)]
+use super::filled_with;
 use super::{
     add_project, bounds_found as bounds, choose_project_folder, click, commit_setup,
     committed_repo, environment_of, focused_name, git, label, open, open_fold,
@@ -1079,6 +1081,22 @@ fn the_start_key_badge_shows_the_key_that_starts_the_thread(cx: &mut TestAppCont
 fn the_cancel_key_cap_reads_esc(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_git_form(cx);
     assert_eq!(label(cx, window, "cancel-key"), "esc");
+    let border = cx.update(|cx| cx.theme().border);
+    assert!(
+        crate::tests::kagan::ringed_with(cx, window, "cancel-key", border),
+        "the esc cap has a border so it stays visible in dark mode"
+    );
+}
+
+#[gpui::test]
+fn the_start_sentence_shares_the_form_spine(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open_git_form(cx);
+    let (column_x, _, _, _) = bounds(cx, window, "start-fields").expect("the column");
+    let (summary_x, _, _, _) = bounds(cx, window, "start-summary").expect("the sentence");
+    assert!(
+        (summary_x - column_x).abs() < 0.5,
+        "the sentence starts at {summary_x}, not the column spine {column_x}"
+    );
 }
 
 // The fields' scrollbar sits in the column's 24-point padding, so no field's text is under it.
@@ -1091,6 +1109,21 @@ fn the_fields_scrollbar_clears_the_fields(cx: &mut TestAppContext) {
         bar_x >= fields_x + fields_width - 0.5,
         "the bar starts at {bar_x}, inside the fields' {} end",
         fields_x + fields_width
+    );
+}
+
+// A letter fallback sits straight on the round seal instead of drawing a second box inside it.
+#[cfg(unix)]
+#[gpui::test]
+fn a_letter_seal_draws_no_inner_box(cx: &mut TestAppContext) {
+    let (_kagan, window, data) = open(cx);
+    fixture_programs(cx, data.path(), &["aider"]);
+    start_in_plain_folder(cx, window, data.path());
+    assert!(shows(cx, window, "program-mark-aider"));
+    let border = cx.update(|cx| cx.theme().border);
+    assert!(
+        !filled_with(cx, window, "program-mark-aider", border),
+        "the letter mark drew an inner bordered box inside the round seal"
     );
 }
 
@@ -1367,6 +1400,11 @@ fn the_seals_and_custom_command_share_that_form(cx: &mut TestAppContext, window:
     assert!(
         (seal_height - 48.).abs() < 0.5 && (seal_width - 48.).abs() < 0.5,
         "a seal is {seal_width} by {seal_height}, not 48"
+    );
+    let (_, _, name_width, _) = bounds(cx, window, "program-name-claude").unwrap();
+    assert!(
+        name_width >= 80.,
+        "a program cell was {name_width} wide, under 80"
     );
     crate::tests::app::picker::open_programs(cx, window);
     let (_, _, _, list_bottom) = bounds(cx, window, "program-list").unwrap();

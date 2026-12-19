@@ -57,7 +57,7 @@ pub(super) fn thread_menu_with_head(
         let item = move |pick: ThreadPick, id: &'static str, label: &'static str, key: MenuKey| {
             let on_pick = on_pick.clone();
             PopupMenuItem::element(move |_, _| {
-                menu_item_with_keys(id, label, key.clone(), height, gap)
+                menu_item_with_keys(id, label, key.clone(), height, gap, None)
             })
             .on_click(move |_, window, cx| on_pick(pick.clone(), window, cx))
         };
@@ -95,7 +95,7 @@ pub(super) fn thread_menu_with_head(
                 "Move to project…",
                 MenuKey::new(&bound_strokes(&MoveThread, cx), cx),
             ));
-        // The title names the level in force, so no row carries a check the kit would scroll to.
+        // The title names the level in force, and the list keeps the check on that row.
         let level = NOTIFY_CHOICES
             .iter()
             .find(|(level, ..)| *level == notify)
@@ -111,9 +111,10 @@ pub(super) fn thread_menu_with_head(
             .fold(menu, |menu, (level, id, label)| {
                 let on_pick = on_notify.clone();
                 let key = no_key.clone();
+                let on = level == notify;
                 menu.item(
                     PopupMenuItem::element(move |_, _| {
-                        menu_item_with_keys(id, label, key.clone(), height, gap)
+                        menu_item_with_keys(id, label, key.clone(), height, gap, Some(on))
                     })
                     .on_click(move |_, window, cx| {
                         on_pick(ThreadPick::Notify(level), window, cx);

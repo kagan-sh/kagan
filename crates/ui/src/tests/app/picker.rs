@@ -1488,7 +1488,7 @@ fn a_row_past_its_seals_offers_the_rest(cx: &mut TestAppContext) {
         .expect("a count")
         .parse()
         .expect("a number");
-    assert_eq!(hidden + 5, listed.len(), "{opener}");
+    assert_eq!(hidden + 4, listed.len(), "{opener}");
     assert!(opener.ends_with("more programs"), "{opener}");
     // A seal past the row is not drawn until the opener is pressed.
     let key = match listed.last().expect("programs").source {

@@ -255,10 +255,15 @@ fn appearance_shows_a_missing_theme_and_keeps_its_id(cx: &mut TestAppContext) {
     click(cx, window, "settings-section-appearance");
     assert_eq!(
         aria_label(cx, window, "theme-error").as_deref(),
-        Some("Theme ocean is missing. Using Kagan until it returns.")
+        Some("Theme ocean is missing. Using Night Engraving until it returns.")
     );
     assert_eq!(get_theme(cx).theme, "ocean");
     assert_eq!(selected_of(cx, window, "theme-fjord"), Some(false));
+    assert_eq!(
+        selected_of(cx, window, "theme-night"),
+        Some(true),
+        "the fallback theme card is the active one"
+    );
 }
 
 #[gpui::test]
@@ -666,6 +671,13 @@ fn a_hovered_card_previews_until_the_pointer_leaves(cx: &mut TestAppContext) {
     let on_card = center_of(cx, window, "theme-ember");
     hover_to(cx, window, on_card);
     cx.run_until_parked();
+    assert_eq!(
+        painted_bg(cx),
+        saved,
+        "hover previews only after the pointer rests"
+    );
+    cx.executor().advance_clock(Duration::from_millis(130));
+    cx.run_until_parked();
     let shown = painted_bg(cx);
     assert_ne!(shown, saved, "hover did not preview");
     cx.executor().advance_clock(Duration::from_millis(600));
@@ -674,6 +686,18 @@ fn a_hovered_card_previews_until_the_pointer_leaves(cx: &mut TestAppContext) {
     hover_to(cx, window, point(px(2.), px(2.)));
     cx.run_until_parked();
     assert_eq!(painted_bg(cx), saved, "leaving the card did not restore");
+    hover_to(cx, window, on_card);
+    cx.run_until_parked();
+    cx.executor().advance_clock(Duration::from_millis(60));
+    hover_to(cx, window, point(px(2.), px(2.)));
+    cx.run_until_parked();
+    cx.executor().advance_clock(Duration::from_millis(130));
+    cx.run_until_parked();
+    assert_eq!(
+        painted_bg(cx),
+        saved,
+        "leaving before the hover intent cancels the preview"
+    );
 }
 
 #[gpui::test]

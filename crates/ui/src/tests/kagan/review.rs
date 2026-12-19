@@ -233,13 +233,22 @@ pub(in crate::tests) fn scope_filled(
     let Some(bounds) = bounds else {
         return false;
     };
-    let color = cx.update(|cx| cx.theme().secondary);
+    let color = cx.update(|cx| {
+        let theme = cx.theme();
+        if theme.mode.is_dark() {
+            theme.secondary
+        } else {
+            theme.background
+        }
+    });
     let scale = cx
         .update_window(window, |_, window, _| window.scale_factor())
         .unwrap();
     let center_x = (bounds.origin.x.as_f32() + bounds.size.width.as_f32() / 2.) * scale;
     let center_y = (bounds.origin.y.as_f32() + bounds.size.height.as_f32() / 2.) * scale;
     let min_width = bounds.size.width.as_f32() * scale * 0.5;
+    let max_width = bounds.size.width.as_f32() * scale + 1.;
+    let max_height = bounds.size.height.as_f32() * scale + 1.;
     painted(cx, window).iter().any(|quad| {
         let origin_x = quad.bounds.origin.x.as_f32();
         let origin_y = quad.bounds.origin.y.as_f32();
@@ -247,6 +256,8 @@ pub(in crate::tests) fn scope_filled(
         let height = quad.bounds.size.height.as_f32();
         quad.background == color.into()
             && width > min_width
+            && width <= max_width
+            && height <= max_height
             && origin_x <= center_x
             && center_x <= origin_x + width
             && origin_y <= center_y

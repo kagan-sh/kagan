@@ -202,10 +202,11 @@ pub(super) fn control_for(usage: &Entity<Usage>, window: &mut Window, cx: &mut A
     let trigger = crate::design::Button::quiet("usage-control", "Usage")
         .tooltip(label.clone())
         .focus(&focus)
+        .pad_x(SpaceStep::Sm)
         .content(
             h_flex()
                 .items_center()
-                .gap(px(fixed::GAP_ICON))
+                .gap(px(space(SpaceStep::Sm, cx)))
                 .child(
                     Icon::new(kg_kit::icons::IconName::ChartPie)
                         .small()
@@ -234,20 +235,29 @@ pub(super) fn control_for(usage: &Entity<Usage>, window: &mut Window, cx: &mut A
         },
         kg_kit::component::popover::Popover::new("usage-popover")
             .anchor(Anchor::BottomLeft)
+            .appearance(false)
             .trigger(trigger)
             .open(open)
             .on_open_change(move |open, _, cx| {
                 owner.update(cx, |usage, cx| usage.set_open(*open, cx));
             })
             .content(move |_, window, cx| {
-                control(
+                crate::design::popover::card(
+                    "usage-card",
+                    crate::design::popover::Width::At(
+                        fixed::USAGE_WIDTH + 2. * space(SpaceStep::Sm, cx) + 2. * fixed::HAIRLINE,
+                    ),
+                    cx,
+                )
+                .child(control(
                     "usage-panel",
                     Facts {
                         role: gpui::Role::Group,
                         ..Facts::button("Provider usage")
                     },
                     panel(&content, window, cx),
-                )
+                ))
+                .into_any_element()
             }),
     )
     .rounded(px(radius(cx)))

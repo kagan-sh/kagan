@@ -228,17 +228,22 @@ fn the_gallery_draws_the_overlay_and_popover_at_their_own_widths(cx: &mut TestAp
 #[gpui::test]
 fn a_rows_title_keeps_its_width_in_every_gallery_state(cx: &mut TestAppContext) {
     let (window, _data) = open_design(cx);
-    let mut width = |state: &str| {
+    let title_state = |cx: &mut TestAppContext, state: &str| {
         let title =
             bounds(cx, window, &format!("design-row-{state}-title")).expect("the row's title");
-        f32::from(title.size.width)
+        (f32::from(title.size.width), title.origin.x)
     };
-    let rest = width("rest");
+    let (rest, rest_x) = title_state(cx, "rest");
     // The action keeps its room in every state, so no state moves or re-cuts the title.
     for state in ["hover", "focused", "long", "selected"] {
+        let (width, x) = title_state(cx, state);
         assert!(
-            (width(state) - rest).abs() < 0.5,
+            (width - rest).abs() < 0.5,
             "the {state} title changed width"
+        );
+        assert!(
+            f32::from(x - rest_x).abs() < 0.5,
+            "the {state} title moved from {rest_x} to {x}"
         );
     }
 }

@@ -72,6 +72,47 @@ fn the_default_theme_is_night_engraving() {
 }
 
 #[test]
+fn the_busy_spinner_runs_at_a_linear_rate() {
+    let spin = super::spin();
+    assert_eq!(spin.duration, std::time::Duration::from_millis(800));
+    assert!(((spin.easing)(0.25) - 0.25).abs() < 1e-6);
+    assert!(((spin.easing)(0.5) - 0.5).abs() < 1e-6);
+}
+
+#[test]
+fn popovers_are_raised_above_the_surfaces_they_cover() {
+    for entry in builtins() {
+        let file = entry.file.unwrap();
+        for mode in [ThemeMode::Light, ThemeMode::Dark] {
+            let p = palette(&file, mode);
+            let colors = config(&file, mode, &Families::default()).colors;
+            assert_eq!(
+                colors.popover.as_deref(),
+                Some(p.raised.hex().as_str()),
+                "{} {mode:?}",
+                entry.id
+            );
+            assert_ne!(p.raised, p.surface, "{} {mode:?}", entry.id);
+        }
+    }
+}
+
+#[test]
+fn night_light_component_edges_read_at_three_to_one() {
+    let night = catalog_file("night");
+    let p = palette(&night, ThemeMode::Light);
+    for (name, ground) in [("bg", p.bg), ("surface", p.surface), ("raised", p.raised)] {
+        let ratio = contrast(p.line, ground);
+        assert!(ratio >= 3., "night light line on {name} is {ratio:.2}:1");
+    }
+    let ratio = contrast(p.muted, p.surface);
+    assert!(
+        ratio >= 3.,
+        "night light chosen edge on surface is {ratio:.2}:1"
+    );
+}
+
+#[test]
 fn fjord_light_and_dark_carry_their_own_terminal_sets() {
     let fjord = fjord();
     let light = palette(&fjord, ThemeMode::Light).terminal();

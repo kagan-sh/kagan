@@ -3,8 +3,8 @@
 
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, App, Hsla, InteractiveElement as _, IntoElement, ParentElement as _, Pixels,
-    ScrollHandle, StatefulInteractiveElement as _, Styled as _, div, px,
+    AnyElement, App, BoxShadow, Hsla, InteractiveElement as _, IntoElement, ParentElement as _,
+    Pixels, ScrollHandle, StatefulInteractiveElement as _, Styled as _, div, px,
 };
 use kg_kit::component::ActiveTheme as _;
 use kg_kit::component::scroll::ScrollableElement as _;
@@ -49,6 +49,20 @@ pub(crate) enum Width {
     Column,
 }
 
+pub(crate) fn elevation(cx: &App) -> Vec<BoxShadow> {
+    if !cx.theme().mode.is_dark() {
+        return Vec::new();
+    }
+    vec![
+        BoxShadow::new(px(0.), px(6.), gpui::hsla(0., 0., 0., 0.28))
+            .blur_radius(px(8.))
+            .spread_radius(px(-2.)),
+        BoxShadow::new(px(0.), px(2.), gpui::hsla(0., 0., 0., 0.24))
+            .blur_radius(px(3.))
+            .spread_radius(px(-1.)),
+    ]
+}
+
 /// The card a menu under the box wears: the popover fill, one hairline, the box's radius, and its
 /// 8-point inset.
 pub(crate) fn card(id: &'static str, width: Width, cx: &App) -> gpui::Stateful<gpui::Div> {
@@ -58,6 +72,7 @@ pub(crate) fn card(id: &'static str, width: Width, cx: &App) -> gpui::Stateful<g
         .rounded(cx.theme().radius)
         .border_1()
         .border_color(cx.theme().border)
+        .shadow(elevation(cx))
         .p(px(space(SpaceStep::Sm, cx)));
     match width {
         Width::At(width) => card.w(px(width)),

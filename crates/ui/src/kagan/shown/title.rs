@@ -67,7 +67,14 @@ impl Kagan {
                 let on_stop = stop_pick.clone();
                 rows.push(
                     PopupMenuItem::element(move |_, _| {
-                        menu_item_with_keys("thread-stop", stop_label, key.clone(), height, gap)
+                        menu_item_with_keys(
+                            "thread-stop",
+                            stop_label,
+                            key.clone(),
+                            height,
+                            gap,
+                            None,
+                        )
                     })
                     .on_click(move |_, window, cx| on_stop(ThreadPick::Stop, window, cx)),
                 );

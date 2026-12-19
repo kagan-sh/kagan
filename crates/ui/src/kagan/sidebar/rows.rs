@@ -16,7 +16,7 @@ use super::order::{DragProject, Place};
 
 use crate::design::{IconButton, Row as DesignRow};
 use crate::kagan::controls::{control, tip};
-use crate::theme::{SpaceStep, control_height, fixed, radius, space};
+use crate::theme::{FOCUS_WIDTH, SpaceStep, control_height, fixed, radius, space};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 
@@ -397,14 +397,20 @@ pub(super) fn row_face(
             .min_h(px(height))
             .max_h(px(height))
             .flex_shrink_0()
-            .when(inset, |line| line.px(px(space(SpaceStep::Sm, cx))))
-            .gap(px(space(SpaceStep::Sm, cx)))
+            .when(inset, |line| {
+                line.px(px(space(SpaceStep::Sm, cx) - FOCUS_WIDTH))
+            })
+            .gap(px(
+                space(SpaceStep::Sm, cx) - if inset { 0. } else { FOCUS_WIDTH }
+            ))
             .flex()
             .items_center()
             .rounded(px(radius(cx)))
             .type_caption(cx)
             .text_color(cx.theme().muted_foreground)
-            .focus_visible(|line| line.border_1().border_color(cx.theme().ring))
+            .border(px(FOCUS_WIDTH))
+            .border_color(cx.theme().transparent)
+            .focus_visible(|line| line.border_color(cx.theme().ring))
             .when(row.selected, |line| line.bg(cx.theme().sidebar_accent))
             .when(mark.is_none() && inset, |line| {
                 line.child(div().w(px(fixed::MARK_SLOT)).flex_shrink_0())

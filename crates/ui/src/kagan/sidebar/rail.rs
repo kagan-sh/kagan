@@ -457,11 +457,12 @@ fn settings_door(
     let muted = cx.theme().muted_foreground;
     let button = crate::design::Button::quiet("settings-door-button", "Settings")
         .tooltip(hint.clone())
+        .pad_x(SpaceStep::Sm)
         .skip_tab()
         .content(
             h_flex()
                 .items_center()
-                .gap(px(fixed::GAP_ICON))
+                .gap(px(space(SpaceStep::Sm, cx)))
                 .child(Icon::new(IconName::Settings).small().text_color(muted))
                 .child(div().type_body(cx).child("Settings")),
         );

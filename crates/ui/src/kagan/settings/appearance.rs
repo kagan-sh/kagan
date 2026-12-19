@@ -50,7 +50,10 @@ pub(super) fn theme_cards(window: &mut Window, cx: &mut App) -> AnyElement {
     let state = ThemeState::global(cx).read(cx);
     let (error, in_use, mode) = (
         state.error.clone(),
-        state.settings.theme.clone(),
+        state
+            .applied_id
+            .clone()
+            .unwrap_or_else(|| DEFAULT_THEME.to_owned()),
         state.mode,
     );
     let catalog = state.catalog.clone();
@@ -324,7 +327,7 @@ pub(super) fn theme_card(
         cx,
     ))
     .on_click(move |_, _, cx| save_theme(clicked.clone(), cx));
-    let focused = focus.is_focused(window);
+    let focused = focus.is_focused(window) && window.last_input_was_keyboard();
     let hover_id = id.clone();
     div()
         .id(ElementId::Name(format!("theme-{id}").into()))
@@ -334,7 +337,7 @@ pub(super) fn theme_card(
         .on_hover(move |hovered, _, cx| {
             ThemeState::global(cx).update(cx, |state, cx| {
                 if *hovered {
-                    state.preview(&hover_id, cx);
+                    state.hover_preview(&hover_id, cx);
                 } else {
                     state.end_preview(cx);
                 }

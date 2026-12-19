@@ -82,7 +82,7 @@ impl Menu {
         let copied = self.text.clone();
         let menu = menu.item(
             PopupMenuItem::element(move |_, _| {
-                menu_item_with_keys(copy_id.clone(), "Copy", copy_key.clone(), height, gap)
+                menu_item_with_keys(copy_id.clone(), "Copy", copy_key.clone(), height, gap, None)
             })
             .on_click(move |_, _, cx| {
                 cx.write_to_clipboard(ClipboardItem::new_string(copied.clone()));
@@ -95,7 +95,14 @@ impl Menu {
             let key = MenuKey::new(&bound_strokes(&EditMessage, cx), cx);
             menu.item(
                 PopupMenuItem::element(move |_, _| {
-                    menu_item_with_keys(id.clone(), "Edit and rerun…", key.clone(), height, gap)
+                    menu_item_with_keys(
+                        id.clone(),
+                        "Edit and rerun…",
+                        key.clone(),
+                        height,
+                        gap,
+                        None,
+                    )
                 })
                 .on_click(move |_, window, cx| {
                     _ = chat.update(cx, |this, cx| this.start_sent_here(seq, window, cx));
@@ -117,6 +124,7 @@ impl Menu {
                         key.clone(),
                         height,
                         gap,
+                        None,
                     )
                 })
                 .on_click(move |_, window, cx| {

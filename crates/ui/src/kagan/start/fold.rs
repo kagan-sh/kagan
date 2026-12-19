@@ -34,7 +34,6 @@ impl Kagan {
             .w_full()
             .min_w_0()
             .items_center()
-            .justify_center()
             .gap(px(space(SpaceStep::Lg, cx)))
             .child(
                 div().min_w_0().whitespace_nowrap().text_ellipsis().child(

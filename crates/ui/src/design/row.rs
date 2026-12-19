@@ -5,7 +5,7 @@ use gpui::{
 };
 use kg_kit::component::ActiveTheme as _;
 
-use crate::theme::{SpaceStep, radius, row_height, space};
+use crate::theme::{FOCUS_WIDTH, SpaceStep, radius, row_height, space};
 use crate::ui_observe::UiObserveExt as _;
 
 /// A row's title, a leading mark, and one trailing action shown only while the row is in use.
@@ -81,16 +81,18 @@ impl Row {
             .min_h(px(height))
             .max_h(px(height))
             .flex_shrink_0()
-            .px(px(pad))
+            .px(px(pad - FOCUS_WIDTH))
             .gap(px(space(SpaceStep::Sm, cx)))
             .flex()
             .items_center()
             .rounded(px(radius(cx)))
             .bg(fill)
+            .border(px(FOCUS_WIDTH))
+            .border_color(cx.theme().transparent)
             .when(!self.selected, move |row| {
                 row.hover(move |line| line.bg(hover))
             })
-            .focus_visible(|line| line.border_1().border_color(cx.theme().ring));
+            .focus_visible(|line| line.border_color(cx.theme().ring));
         if let Some(mark) = self.leading {
             let ink = cx.theme().foreground;
             let muted = cx.theme().muted_foreground;

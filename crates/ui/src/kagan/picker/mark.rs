@@ -65,16 +65,20 @@ pub(crate) fn program_mark(
         .chars()
         .next()
         .map_or_default(|letter| letter.to_uppercase().to_string());
-    frame
+    let frame = frame
         .id(format!("program-mark-{scope}{key}"))
         .ui_container()
-        .rounded(px(crate::theme::radius(cx)))
-        .bg(cx.theme().border)
         .type_body(cx)
         .font_weight(gpui::FontWeight::SEMIBOLD)
-        .text_color(cx.theme().foreground)
-        .child(letter)
-        .into_any_element()
+        .text_color(cx.theme().foreground);
+    let frame = if scope.is_empty() {
+        frame
+    } else {
+        frame
+            .rounded(px(crate::theme::radius(cx)))
+            .bg(cx.theme().border)
+    };
+    frame.child(letter).into_any_element()
 }
 
 fn agent_path(command: &str) -> Option<&'static str> {
