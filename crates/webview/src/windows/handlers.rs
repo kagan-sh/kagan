@@ -3,6 +3,9 @@ use std::{cell::Cell, rc::Rc};
 use webview2_com::Microsoft::Web::WebView2::Win32::{
     COREWEBVIEW2_PERMISSION_KIND, COREWEBVIEW2_PERMISSION_KIND_CAMERA,
     COREWEBVIEW2_PERMISSION_KIND_MICROPHONE, COREWEBVIEW2_PERMISSION_STATE_DENY,
+    COREWEBVIEW2_PROCESS_FAILED_KIND, COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED,
+    COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED,
+    COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_UNRESPONSIVE,
     COREWEBVIEW2_WEB_ERROR_STATUS_UNKNOWN, ICoreWebView2, ICoreWebView2_4,
     ICoreWebView2Environment, ICoreWebView2NavigationCompletedEventArgs2, ICoreWebView2Settings5,
     ICoreWebView2Settings6,
@@ -118,14 +121,12 @@ fn add_new_window_handler(
             return Ok(());
         };
         // SAFETY: the new-window event args are live on this UI thread.
-        let uri = unsafe {
+        unsafe {
             let mut uri = PWSTR::null();
             args.Uri(&raw mut uri)?;
-            take_pwstr(uri)
-        };
-        let _ = handler(uri);
-        // SAFETY: the event args are live on this UI thread.
-        unsafe { args.SetHandled(true)? };
+            let _ = handler(take_pwstr(uri));
+            args.SetHandled(true)?;
+        }
         Ok(())
     }));
     let mut token = 0i64;
@@ -236,9 +237,21 @@ fn add_permission_and_download_handlers(
     termination_handler: Option<Box<dyn Fn()>>,
 ) -> Result<(), Error> {
     let termination = termination_handler.map(|handler| {
-        let handler = Rc::<dyn Fn()>::from(handler);
-        ProcessFailedEventHandler::create(Box::new(move |_, _| {
-            handler();
+        ProcessFailedEventHandler::create(Box::new(move |_, args| {
+            let Some(args) = args else {
+                return Ok(());
+            };
+            let mut kind = COREWEBVIEW2_PROCESS_FAILED_KIND::default();
+            // SAFETY: the process-failed event args are live on this UI thread.
+            unsafe { args.ProcessFailedKind(&raw mut kind)? };
+            if matches!(
+                kind,
+                COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED
+                    | COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED
+                    | COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_UNRESPONSIVE
+            ) {
+                handler();
+            }
             Ok(())
         }))
     });

@@ -318,10 +318,11 @@ impl Watcher {
 
 impl Drop for Inner {
     fn drop(&mut self) {
-        let (control, join) = {
-            let mut state = lock(&self.state);
-            (state.control.take(), state.join.take())
+        let Ok(mut state) = self.state.lock() else {
+            return;
         };
+        let (control, join) = (state.control.take(), state.join.take());
+        drop(state);
         if let Some(control) = control {
             let _ = control.commands.send(Command::Shutdown);
             let _ = control.wake.wake();

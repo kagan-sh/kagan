@@ -184,13 +184,9 @@ impl RawWebView {
         url_from_webview(&self.webview).unwrap_or_default()
     }
 
-    pub(super) fn zoom(&self, zoom: f64) -> Result<(), Error> {
-        if !zoom.is_finite() || zoom <= 0.0 {
-            return Err(Error::io("the page zoom must be positive"));
-        }
+    pub(super) fn zoom(&self, zoom: f64) {
         // SAFETY: the webview is live on the main thread.
         unsafe { self.webview.setPageZoom(zoom) };
-        Ok(())
     }
 
     pub(super) fn set_theme(&self, theme: Theme) -> Result<(), Error> {

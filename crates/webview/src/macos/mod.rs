@@ -79,8 +79,8 @@ impl Platform {
         self.raw.set_theme(theme)
     }
 
-    pub(crate) fn set_zoom(&self, zoom: f64) -> Result<(), Error> {
-        self.raw.zoom(zoom)
+    pub(crate) fn set_zoom(&self, zoom: f64) {
+        self.raw.zoom(zoom);
     }
 
     pub(crate) fn perform_edit_command(&self, command: Sel) {

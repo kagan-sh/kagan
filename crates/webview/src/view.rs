@@ -9,6 +9,19 @@ use gpui::{
 
 use crate::{CaptureError, Error, Image, Platform, Theme, WebViewBuilder};
 
+pub(crate) fn apply_zoom(
+    current: &Cell<f64>,
+    zoom: f64,
+    apply: impl FnOnce(f64) -> Result<(), Error>,
+) -> Result<(), Error> {
+    if !zoom.is_finite() || zoom <= 0.0 {
+        return Err(Error::io("the page zoom must be positive"));
+    }
+    apply(zoom)?;
+    current.set(zoom);
+    Ok(())
+}
+
 impl std::fmt::Debug for WebView {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("WebView")
@@ -112,12 +125,13 @@ impl WebView {
     /// # Errors
     /// The platform web engine could not change the zoom.
     pub fn set_zoom(&self, zoom: f64) -> Result<(), Error> {
-        if !zoom.is_finite() || zoom <= 0.0 {
-            return Err(Error::io("the page zoom must be positive"));
-        }
-        self.platform.set_zoom(zoom)?;
-        self.zoom.set(zoom);
-        Ok(())
+        #[cfg(target_os = "macos")]
+        return apply_zoom(&self.zoom, zoom, |zoom| {
+            self.platform.set_zoom(zoom);
+            Ok(())
+        });
+        #[cfg(not(target_os = "macos"))]
+        apply_zoom(&self.zoom, zoom, |zoom| self.platform.set_zoom(zoom))
     }
 
     #[must_use]

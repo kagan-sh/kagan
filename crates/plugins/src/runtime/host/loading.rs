@@ -58,13 +58,7 @@ impl Active {
             self.grant
                 .paths
                 .iter()
-                .filter(|(key, path)| {
-                    self.settings
-                        .borrow()
-                        .get(*key)
-                        .and_then(Value::as_str)
-                        .is_some_and(|held| path.to_str() == Some(held))
-                })
+                .filter(|(key, path)| setting_holds(self.settings.borrow().get(*key), path))
                 .map(|(_, path)| path.clone()),
         );
         for entry in &self.grant.powers.read {
@@ -135,6 +129,12 @@ impl Active {
             .zip(&self.schemas)
             .find(|(tool, _)| tool.name == name)
     }
+}
+
+fn setting_holds(setting: Option<&Value>, path: &Path) -> bool {
+    setting
+        .and_then(Value::as_str)
+        .is_some_and(|held| path.to_str() == Some(held))
 }
 
 struct Prepare<'a>(&'a PluginId, &'a Path, &'a Path);
@@ -470,3 +470,7 @@ impl PluginHost {
         Ok(jobs)
     }
 }
+
+#[cfg(test)]
+#[path = "loading_test.rs"]
+mod loading_test;

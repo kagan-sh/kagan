@@ -2727,3 +2727,17 @@ fn a_continue_title_is_plain_text_and_an_edit_is_bounded() {
     assert_eq!(edited("again"), Ok(()));
     assert!(edited(&"x".repeat(crate::TEXT_MAX + 1)).is_err());
 }
+
+#[cfg(unix)]
+#[test]
+fn an_unreadable_icon_file_is_reported_as_unreadable() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("icon.svg");
+    std::fs::write(&path, "<svg/>").unwrap();
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o000)).unwrap();
+    let loaded = crate::svg::load(&path);
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
+    assert_eq!(loaded, Err(crate::svg::Error::Unreadable));
+}

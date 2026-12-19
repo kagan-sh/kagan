@@ -548,7 +548,9 @@ struct WaitGuard {
 
 impl Drop for WaitGuard {
     fn drop(&mut self) {
-        let mut inner = self.shared.lock();
+        let Ok(mut inner) = self.shared.inner.lock() else {
+            return;
+        };
         inner.waiters.retain(|(id, _)| *id != self.id);
     }
 }

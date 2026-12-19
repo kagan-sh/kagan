@@ -2,7 +2,7 @@ use gtk::cairo::{Format, ImageSurface};
 use webkit2gtk::{SnapshotOptions, SnapshotRegion, WebViewExt as _};
 
 use crate::CaptureError;
-use crate::capture::SnapshotSender;
+use crate::capture::{Captured, SnapshotSender};
 
 use super::webview::RawWebView;
 
@@ -14,10 +14,11 @@ impl RawWebView {
             SnapshotOptions::NONE,
             None::<&gtk::gio::Cancellable>,
             move |result| {
-                let bytes = result
+                let captured = result
                     .map_err(|error| CaptureError::Failed(error.to_string()))
-                    .and_then(|surface| surface_image(&surface));
-                let _ = sender.try_send(bytes);
+                    .and_then(|surface| surface_image(&surface))
+                    .map(Captured::Rgba);
+                let _ = sender.try_send(captured);
             },
         );
     }
@@ -41,12 +42,11 @@ fn surface_image(surface: &gtk::cairo::Surface) -> Result<crate::Image, CaptureE
         return Err(CaptureError::Unavailable);
     }
     let height_usize = usize::try_from(height).map_err(|_| CaptureError::Unavailable)?;
+    let expected = height_usize
+        .checked_mul(row_bytes)
+        .ok_or(CaptureError::Unavailable)?;
     let mut pixels = Vec::new();
-    pixels.reserve(
-        height_usize
-            .checked_mul(stride)
-            .ok_or(CaptureError::Unavailable)?,
-    );
+    pixels.reserve(expected);
     image
         .with_data(|data| {
             for y in 0..height_usize {
@@ -79,7 +79,7 @@ fn surface_image(surface: &gtk::cairo::Surface) -> Result<crate::Image, CaptureE
             }
         })
         .map_err(|error| CaptureError::Failed(error.to_string()))?;
-    if pixels.len() != height_usize.saturating_mul(row_bytes) {
+    if pixels.len() != expected {
         return Err(CaptureError::Unavailable);
     }
     image::RgbaImage::from_raw(width, height, pixels).ok_or(CaptureError::Unavailable)

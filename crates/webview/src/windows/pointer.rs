@@ -128,6 +128,10 @@ pub(crate) fn page_point(origin: Point<Pixels>, position: Point<Pixels>, scale: 
     )
 }
 
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "the range checks above keep the value within i32"
+)]
 fn rounded_i32(value: f64) -> i32 {
     let rounded = value.round();
     if rounded.is_nan() {

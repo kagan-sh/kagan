@@ -15,7 +15,7 @@ struct Field {
     any: bool,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum CronError {
     #[error("a cron expression has five fields: minute hour day month weekday")]
     FieldCount,

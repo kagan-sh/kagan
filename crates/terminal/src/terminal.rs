@@ -370,12 +370,11 @@ impl Terminal {
     }
 
     fn ending(&mut self) -> Option<Ending> {
+        let Ok(child) = self.child.get_mut() else {
+            return None;
+        };
         Some(Ending {
-            child: self
-                .child
-                .get_mut()
-                .unwrap_or_else(|_| panic!("a shared lock was poisoned by a panicking holder"))
-                .take()?,
+            child: child.take()?,
             master: self.master.take(),
             input: self.input.clone(),
             writer: self.writer.take(),

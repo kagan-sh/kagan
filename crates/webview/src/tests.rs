@@ -526,6 +526,24 @@ fn the_pending_queue_stops_at_its_script_and_byte_caps() {
 }
 
 #[test]
+fn an_invalid_zoom_is_refused_without_changing_the_zoom() {
+    let current = std::cell::Cell::new(1.25);
+    for zoom in [0.0, -1.0, f64::NAN, f64::INFINITY] {
+        let result = crate::view::apply_zoom(&current, zoom, |_| {
+            panic!("an invalid zoom reached the platform")
+        });
+        assert!(result.is_err(), "zoom {zoom} was accepted");
+        assert_eq!(current.get(), 1.25, "zoom {zoom} changed the current zoom");
+    }
+    let result = crate::view::apply_zoom(&current, 2.0, |zoom| {
+        assert_eq!(zoom, 2.0);
+        Ok(())
+    });
+    assert!(result.is_ok());
+    assert_eq!(current.get(), 2.0);
+}
+
+#[test]
 fn png_round_trips_pixels() {
     let mut image = crate::Image::from_pixel(2, 2, image::Rgba([10, 20, 30, 255]));
     image.put_pixel(1, 1, image::Rgba([200, 100, 50, 128]));

@@ -24,11 +24,8 @@ pub use job::Job;
 #[cfg(unix)]
 pub use tree::{kill_leader, kill_tree, pid_of};
 
-#[expect(
-    clippy::expect_used,
-    clippy::missing_panics_doc,
-    reason = "poisoned mutex indicates a prior panic"
-)]
+#[doc = "Locks the mutex.\n\n# Panics\nWhen a panicking holder poisoned the mutex."]
+#[expect(clippy::expect_used, reason = "poisoned mutex indicates a prior panic")]
 pub fn lock<T>(mutex: &std::sync::Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     mutex
         .lock()

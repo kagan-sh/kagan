@@ -589,7 +589,9 @@ impl Paused {
 
 impl Drop for Paused {
     fn drop(&mut self) {
-        let mut gate = kg_process::lock(&self.gate);
+        let Ok(mut gate) = self.gate.lock() else {
+            return;
+        };
         if self.armed && *gate == Some(PAUSED) {
             *gate = self.was;
         }
