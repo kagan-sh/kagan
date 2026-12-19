@@ -5,9 +5,10 @@ use serde_json::{Value, json};
 
 use super::{aria_label, install_twin};
 use crate::tests::kagan::{
-    NAVIGATOR, click, install_navigator, open_settings, open_with_plugins_then, present, shows,
-    value_of, wait_until,
+    NAVIGATOR, click, git, install_navigator, open_settings, open_with_plugins_then, present,
+    shows, value_of, wait_until,
 };
+use crate::tests::plugin::write_plugin_files;
 
 #[gpui::test]
 fn cancel_install_with_nothing_installing_says_so(cx: &mut TestAppContext) {
@@ -42,6 +43,49 @@ fn a_plugin_name_the_disk_cannot_hold_says_so_plainly(cx: &mut TestAppContext) {
     );
 }
 
+fn wait_for_approval(cx: &mut TestAppContext) -> kg_core::Approval {
+    wait_until(cx, |cx| {
+        cx.read(|cx| Workspace::global(cx).read(cx).approvals().next().is_some())
+    });
+    cx.update(|cx| {
+        Workspace::global(cx)
+            .read(cx)
+            .approvals()
+            .next()
+            .cloned()
+            .unwrap()
+    })
+}
+
+#[gpui::test]
+fn a_suggested_plugin_installs_from_its_subfolder(cx: &mut TestAppContext) {
+    let repo = tempfile::tempdir().unwrap();
+    write_plugin_files(
+        &repo.path().join("plugins/echo"),
+        &json!({
+            "id": "dev.test.echo", "name": "Echo", "version": "1.0.0", "kagan": ">=0.27.0",
+            "entry": "main.js", "instructions": "Test.", "powers": {}
+        }),
+        "export default class Plugin {}\n",
+    );
+    git(repo.path(), &["init", "--quiet", "--initial-branch=main"]);
+    git(repo.path(), &["add", "."]);
+    git(repo.path(), &["commit", "--quiet", "-m", "one"]);
+    let source = format!("git:{}@main", repo.path().display());
+    let (kagan, window, _data) = open_with_plugins_then(cx, |_| {});
+    kagan.update(cx, |kagan, cx| {
+        kagan.install_source_for_test(source, Some("plugins/echo".into()), cx);
+    });
+    let approval = wait_for_approval(cx);
+    assert_eq!(approval.title, "Install Echo 1.0.0 (dev.test.echo)?");
+    let accepted =
+        cx.update(|cx| Workspace::answer_standalone(approval.id.clone(), "approve".into(), cx));
+    cx.foreground_executor().block_test(accepted).unwrap();
+    open_settings(cx, window);
+    click(cx, window, "settings-section-installed");
+    wait_until(cx, |cx| present(cx, window, "plugin-row-dev.test.echo"));
+}
+
 #[gpui::test]
 fn an_index_added_in_settings_finds_a_plugin_and_install_asks_for_approval(
     cx: &mut TestAppContext,
@@ -59,19 +103,15 @@ fn an_index_added_in_settings_finds_a_plugin_and_install_asks_for_approval(
         .to_string(),
     )
     .unwrap();
-    let echo = team.path().join("echo");
-    std::fs::create_dir(&echo).unwrap();
-    std::fs::write(
-        echo.join("kagan.json"),
-        json!({
+    write_plugin_files(
+        &team.path().join("echo"),
+        &json!({
             "id": "dev.test.echo", "name": "Echo", "version": "1.0.0", "kagan": ">=0.27.0",
             "entry": "main.js", "instructions": "Test.",
             "powers": { "clipboard": { "write": true } }
-        })
-        .to_string(),
-    )
-    .unwrap();
-    std::fs::write(echo.join("main.js"), "export default class Plugin {}\n").unwrap();
+        }),
+        "export default class Plugin {}\n",
+    );
     let location = dunce::canonicalize(team.path())
         .unwrap()
         .display()
@@ -96,17 +136,7 @@ fn an_index_added_in_settings_finds_a_plugin_and_install_asks_for_approval(
         present(cx, window, "plugin-listing-install-team/echo")
     });
     click(cx, window, "plugin-listing-install-team/echo");
-    wait_until(cx, |cx| {
-        cx.read(|cx| Workspace::global(cx).read(cx).approvals().next().is_some())
-    });
-    let approval = cx.update(|cx| {
-        Workspace::global(cx)
-            .read(cx)
-            .approvals()
-            .next()
-            .cloned()
-            .unwrap()
-    });
+    let approval = wait_for_approval(cx);
     assert_eq!(approval.title, "Install Echo 1.0.0 (dev.test.echo)?");
     let detail = approval.detail.as_ref().expect("the card's parts");
     assert!(

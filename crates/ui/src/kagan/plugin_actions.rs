@@ -194,11 +194,16 @@ impl Kagan {
     pub(super) fn install_plugin(&mut self, cx: &mut Context<Self>) {
         let source = self.plugins.source.read(cx).value().trim().to_owned();
         if !source.is_empty() {
-            self.install_source(source, cx);
+            self.install_source(source, None, cx);
         }
     }
 
-    pub(super) fn install_source(&mut self, source: String, cx: &mut Context<Self>) {
+    pub(super) fn install_source(
+        &mut self,
+        source: String,
+        plugin: Option<String>,
+        cx: &mut Context<Self>,
+    ) {
         if let Some(note) = folder_problem(&source) {
             self.note = Some(note.into());
             cx.notify();
@@ -206,7 +211,7 @@ impl Kagan {
         }
         let op = PluginOp::Install {
             source: source.clone(),
-            plugin: None,
+            plugin,
             thread_id: None,
         };
         let before: Vec<_> = PluginHost::try_global(cx).map_or_default(|host| {
