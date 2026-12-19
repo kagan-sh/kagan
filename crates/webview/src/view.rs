@@ -125,13 +125,13 @@ impl WebView {
     /// # Errors
     /// The platform web engine could not change the zoom.
     pub fn set_zoom(&self, zoom: f64) -> Result<(), Error> {
-        #[cfg(target_os = "macos")]
-        return apply_zoom(&self.zoom, zoom, |zoom| {
+        #[cfg(target_os = "windows")]
+        return apply_zoom(&self.zoom, zoom, |zoom| self.platform.set_zoom(zoom));
+        #[cfg(not(target_os = "windows"))]
+        apply_zoom(&self.zoom, zoom, |zoom| {
             self.platform.set_zoom(zoom);
             Ok(())
-        });
-        #[cfg(not(target_os = "macos"))]
-        apply_zoom(&self.zoom, zoom, |zoom| self.platform.set_zoom(zoom))
+        })
     }
 
     #[must_use]
