@@ -6,8 +6,7 @@ use serde::{Deserialize, Serialize};
 use super::check::carried_text;
 use super::{TEXT_MAX, ThreadId};
 
-/// One fixed DOM action on a page, as the Browser tab and a web panel both run it. Its text
-/// borrows the command that named it.
+/// One fixed DOM action on a page, as the Browser tab and a web panel both run it.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum PageAction<'a> {
     Click { ref_id: u32 },
@@ -18,7 +17,6 @@ pub enum PageAction<'a> {
     Scroll { dy: f32 },
 }
 
-/// What a thread may do with the Browser tab's one page.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Subcommand)]
 #[serde(rename_all = "kebab-case", rename_all_fields = "camelCase")]
 pub enum BrowserOp {
@@ -220,6 +218,7 @@ impl BrowserOp {
         }
     }
 
+    /// The tab this verb names with `--tab`, or `None` for the active tab or a tab verb.
     #[must_use]
     pub fn tab(&self) -> Option<u32> {
         match self {
@@ -290,6 +289,7 @@ pub struct BrowserView {
     pub shown: bool,
 }
 
+/// One Browser tab as `tabs` lists it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct BrowserTabView {

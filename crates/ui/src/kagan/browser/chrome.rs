@@ -237,7 +237,7 @@ impl Kagan {
                         changed = true;
                     }
                     if let Some(agent) = &mut this.browser.agent
-                        && agent.tab == tab_id
+                        && active == tab_id
                         && agent.url != url
                     {
                         agent.url.clone_from(&url);
@@ -325,8 +325,7 @@ impl Kagan {
                 tab.passkey_blocked = false;
             }
         }
-        if let Some(error) = note {
-            self.browser.tabs.active_mut().note = Some(error);
+        if note.is_some() {
             cx.notify();
             return;
         }

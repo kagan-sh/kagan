@@ -1,6 +1,6 @@
-use gpui::Entity;
 #[cfg(target_os = "linux")]
 use gpui::Task;
+use gpui::{Entity, EntityId};
 
 use super::page::BrowserPage;
 use crate::web_page::WebPage;
@@ -113,7 +113,11 @@ impl BrowserTabs {
     }
 
     pub(super) fn index_of_page(&self, page: &Entity<WebPage>) -> Option<usize> {
-        self.tabs.iter().position(|tab| tab.page.is_open(page))
+        self.index_of_page_id(page.entity_id())
+    }
+
+    pub(super) fn index_of_page_id(&self, id: EntityId) -> Option<usize> {
+        self.tabs.iter().position(|tab| tab.page.id() == Some(id))
     }
 
     pub(super) fn tab_id_for_page(&self, page: &Entity<WebPage>) -> Option<u32> {

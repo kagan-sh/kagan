@@ -1,16 +1,16 @@
-use crate::web_page::{BrowserEvent, WebPage};
-use gpui::{App, Context, Entity, Focusable as _, Window};
+use crate::web_page::BrowserEvent;
+use gpui::{App, Context, EntityId, Focusable as _, Window};
 
 use super::{BrowserTab, Kagan};
 
 impl Kagan {
     pub(super) fn apply_page_event(
         &mut self,
-        page: &Entity<WebPage>,
+        page: EntityId,
         event: BrowserEvent,
         cx: &mut Context<Self>,
     ) {
-        let Some(index) = self.browser.tabs.index_of_page(page) else {
+        let Some(index) = self.browser.tabs.index_of_page_id(page) else {
             return;
         };
         let blocked = match event {
@@ -55,12 +55,8 @@ impl Kagan {
             return false;
         };
         let old_active = self.browser.tabs.active_id();
-        let old_displayed = self.browser.displayed_tab_id();
         self.browser.tabs.select_index(index);
-        if let Some(agent) = &mut self.browser.agent {
-            agent.tab = id;
-        }
-        if old_active == id && old_displayed == self.browser.displayed_tab_id() {
+        if old_active == id {
             return true;
         }
         self.browser.menu = None;
@@ -98,20 +94,12 @@ impl Kagan {
             return false;
         }
         let was_active = self.browser.tabs.active_id() == id;
-        let was_displayed = self.browser.displayed_tab_id() == id;
-        if was_displayed {
+        if was_active {
             self.browser.sync_page(false, cx);
         }
         self.browser.tabs.close(id);
-        let new_active = self.browser.tabs.active_id();
-        let retarget = self.browser.agent.as_ref().is_some_and(|agent| {
-            agent.tab == id || self.browser.tabs.index_of(agent.tab).is_none()
-        });
-        if retarget && let Some(agent) = &mut self.browser.agent {
-            agent.tab = new_active;
-        }
         self.browser.menu = None;
-        if was_active || was_displayed {
+        if was_active {
             self.sync_browser_address(window, cx);
         }
         self.sync_browser(cx);
@@ -135,10 +123,6 @@ impl Kagan {
 
 #[cfg(test)]
 impl Kagan {
-    pub(crate) fn browser_active_tab_id_for_test(&self) -> u32 {
-        self.browser.tabs.active_id()
-    }
-
     pub(crate) fn browser_set_active_url_for_test(&mut self, url: &str) {
         let id = self.browser.tabs.active_id();
         if let Some(tab) = self.browser.tabs.find_mut(id) {
@@ -171,5 +155,61 @@ impl Kagan {
 
     pub(crate) fn focus_browser_address_for_test(&mut self, window: &mut Window, cx: &mut App) {
         self.focus_browser_address(window, cx);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::kagan::browser::page::BrowserPage;
+
+    #[gpui::test]
+    fn page_events_stay_with_their_tab(cx: &mut gpui::TestAppContext) {
+        let (kagan, _window, _data) = crate::tests::kagan::open(cx);
+        let first_page = EntityId::from(1);
+        let second_page = EntityId::from(2);
+        let (first, second) = cx.update(|cx| {
+            kagan.update(cx, |kagan, _| {
+                let tabs = &mut kagan.browser.tabs;
+                let first = tabs.active_id();
+                let second = tabs.push_new();
+                tabs.find_mut(first).unwrap().page = BrowserPage::Fake(first_page);
+                tabs.find_mut(second).unwrap().page = BrowserPage::Fake(second_page);
+                (first, second)
+            })
+        });
+        let blocked = |cx: &mut gpui::TestAppContext| {
+            cx.update(|cx| {
+                let tabs = &kagan.read(cx).browser.tabs;
+                (
+                    tabs.find(first).unwrap().passkey_blocked,
+                    tabs.find(second).unwrap().passkey_blocked,
+                )
+            })
+        };
+        cx.update(|cx| {
+            kagan.update(cx, |kagan, cx| {
+                kagan.apply_page_event(first_page, BrowserEvent::PasskeyBlocked, cx);
+            });
+        });
+        assert_eq!(blocked(cx), (true, false));
+        cx.update(|cx| {
+            kagan.update(cx, |kagan, cx| {
+                kagan.apply_page_event(second_page, BrowserEvent::PasskeyBlocked, cx);
+            });
+        });
+        assert_eq!(blocked(cx), (true, true));
+        cx.update(|cx| {
+            kagan.update(cx, |kagan, cx| {
+                kagan.apply_page_event(first_page, BrowserEvent::Navigated, cx);
+            });
+        });
+        assert_eq!(blocked(cx), (false, true));
+        cx.update(|cx| {
+            kagan.update(cx, |kagan, cx| {
+                kagan.apply_page_event(second_page, BrowserEvent::Navigated, cx);
+            });
+        });
+        assert_eq!(blocked(cx), (false, false));
     }
 }

@@ -58,12 +58,10 @@ fn an_idle_drive_ends_before_the_next_command(cx: &mut TestAppContext) {
         let result = cx
             .update_window(window, |_, window, cx| {
                 kagan.update(cx, |kagan, cx| {
-                    let tab = kagan.browser.tabs.active_id();
                     kagan.browser.agent = Some(Agent {
                         thread: owner.clone(),
                         url: "https://example.com/".into(),
                         used: stale(now),
-                        tab,
                     });
                     kagan.browser.tabs.active_mut().page = super::super::page::BrowserPage::Closed;
                     if begin {
@@ -115,12 +113,10 @@ fn another_thread_is_refused_with_the_owners_name(cx: &mut TestAppContext) {
         let result = cx
             .update_window(window, |_, window, cx| {
                 kagan.update(cx, |kagan, cx| {
-                    let tab = kagan.browser.tabs.active_id();
                     kagan.browser.agent = Some(Agent {
                         thread: owner.clone(),
                         url: String::new(),
                         used: now,
-                        tab,
                     });
                     kagan.browser.tabs.active_mut().page = super::super::page::BrowserPage::Closed;
                     if begin {
@@ -305,4 +301,41 @@ fn browser_tabs_list_create_select_close_and_default_to_the_active_tab(cx: &mut 
     assert_ne!(fresh[0].id, 2);
     assert!(fresh[0].active);
     assert_eq!(fresh[0].title, "New tab");
+}
+
+#[gpui::test]
+fn close_ends_the_drive_after_a_new_empty_tab(cx: &mut TestAppContext) {
+    let (kagan, _window, owner) = harness(cx);
+    cx.update(|cx| {
+        kagan.update(cx, |kagan, _| {
+            kagan.drive_browser_for_test(owner.clone(), "https://example.test/start");
+        });
+    });
+    let dispatch = |cx: &mut TestAppContext, op: BrowserOp| {
+        let task = cx.update(|cx| Workspace::dispatch(Op::Browser(op), cx));
+        cx.foreground_executor().block_test(task)
+    };
+    assert_eq!(
+        dispatch(
+            cx,
+            BrowserOp::TabNew {
+                url: None,
+                thread_id: owner.clone(),
+            }
+        ),
+        Ok(OpResult::Done)
+    );
+    assert_eq!(
+        dispatch(
+            cx,
+            BrowserOp::Close {
+                thread_id: owner.clone(),
+            }
+        ),
+        Ok(OpResult::Done)
+    );
+    assert!(
+        cx.update(|cx| kagan.read(cx).browser_driver_for_test().is_none()),
+        "close ends the drive on an empty active tab"
+    );
 }

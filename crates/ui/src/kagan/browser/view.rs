@@ -146,7 +146,8 @@ impl Kagan {
                     ),
             );
         let page = self.browser.displayed_page_cloned();
-        let banner = strip::passkey_banner(self, cx);
+        let banner = strip::passkey_banner(self, cx)
+            .map(|banner| div().px(px(space(SpaceStep::Sm, cx))).child(banner));
         v_flex()
             .id("browser")
             .ui_container()

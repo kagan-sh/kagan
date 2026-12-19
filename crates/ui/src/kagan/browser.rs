@@ -29,7 +29,6 @@ pub(super) struct Agent {
     pub(super) thread: ThreadId,
     pub(super) url: String,
     pub(super) used: Instant,
-    pub(super) tab: u32,
 }
 
 pub(super) struct Browser {
@@ -126,6 +125,32 @@ impl Browser {
         Ok(page)
     }
 
+    pub(super) fn agent_page_for(
+        &mut self,
+        tab_id: u32,
+        url: &url::Url,
+        window: &mut Window,
+        cx: &mut Context<Kagan>,
+    ) -> Result<Entity<WebPage>, String> {
+        #[cfg(target_os = "windows")]
+        let previous = self
+            .tabs
+            .find(tab_id)
+            .map(|tab| (tab.url.clone(), tab.passkey_blocked));
+        let page = self.page_for(tab_id, url, window, cx)?;
+        #[cfg(target_os = "windows")]
+        if let Err(error) = page.read(cx).quiet_dialogs(cx) {
+            if let (Some(tab), Some((url, passkey_blocked))) =
+                (self.tabs.find_mut(tab_id), previous)
+            {
+                tab.url = url;
+                tab.passkey_blocked = passkey_blocked;
+            }
+            return Err(error);
+        }
+        Ok(page)
+    }
+
     fn watch_page(page: &Entity<WebPage>, cx: &mut Context<Kagan>) {
         let events = page.read(cx).events();
         let page = page.downgrade();
@@ -135,7 +160,9 @@ impl Browser {
                     break;
                 };
                 if this
-                    .update(cx, |this, cx| this.apply_page_event(&page, event, cx))
+                    .update(cx, |this, cx| {
+                        this.apply_page_event(page.entity_id(), event, cx);
+                    })
                     .is_err()
                 {
                     break;
@@ -193,16 +220,11 @@ impl Browser {
     }
 
     pub(super) fn displayed_tab_id(&self) -> u32 {
-        self.agent
-            .as_ref()
-            .map(|agent| agent.tab)
-            .filter(|id| self.tabs.index_of(*id).is_some())
-            .unwrap_or_else(|| self.tabs.active_id())
+        self.tabs.active_id()
     }
 
     fn displayed_tab(&self) -> &BrowserTab {
-        let id = self.displayed_tab_id();
-        self.tabs.find(id).unwrap_or_else(|| self.tabs.active())
+        self.tabs.active()
     }
 
     pub(super) fn displayed_page(&self) -> Option<&Entity<WebPage>> {

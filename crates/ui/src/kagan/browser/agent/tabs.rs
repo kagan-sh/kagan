@@ -37,7 +37,7 @@ pub(super) async fn new(
         let previous = kagan.browser.tabs.active_id();
         let id = kagan.new_browser_tab(window, cx);
         if let Some(url) = &url {
-            let page = match kagan.browser.page_for(id, url, window, cx) {
+            let page = match kagan.browser.agent_page_for(id, url, window, cx) {
                 Ok(page) => page,
                 Err(error) => {
                     kagan.browser.tabs.close(id);
@@ -55,7 +55,6 @@ pub(super) async fn new(
                 tab.passkey_blocked = false;
             }
             if let Some(agent) = &mut kagan.browser.agent {
-                agent.tab = id;
                 agent.used = now;
                 url.as_str().clone_into(&mut agent.url);
             }
@@ -66,8 +65,8 @@ pub(super) async fn new(
             Ok(Some(page))
         } else {
             if let Some(agent) = &mut kagan.browser.agent {
-                agent.tab = id;
                 agent.used = now;
+                agent.url.clear();
             }
             kagan.show_browser_for(thread_id, window, cx);
             kagan.sync_browser(cx);
@@ -94,17 +93,10 @@ pub(super) fn select(
         if !kagan.select_browser_tab(tab, window, cx) {
             return Err(OpError::NotFound(format!("tab {tab} does not exist")));
         }
+        let url = kagan.browser.tabs.active().url.clone();
         if let Some(agent) = &mut kagan.browser.agent {
             agent.used = now;
-            if let Some(url) = kagan
-                .browser
-                .tabs
-                .find(tab)
-                .map(|tab| tab.url.clone())
-                .filter(|url| !url.is_empty())
-            {
-                agent.url = url;
-            }
+            agent.url = url;
         }
         kagan.show_browser_for(thread_id, window, cx);
         kagan.sync_browser(cx);
@@ -127,16 +119,9 @@ pub(super) fn close(
         if !kagan.close_browser_tab(id, window, cx) {
             return Err(OpError::NotFound(format!("tab {id} does not exist")));
         }
+        let url = kagan.browser.tabs.active().url.clone();
         if let Some(agent) = &mut kagan.browser.agent {
             agent.used = now;
-        }
-        let agent_tab = kagan.browser.agent.as_ref().map(|agent| agent.tab);
-        if let Some(url) = agent_tab
-            .and_then(|id| kagan.browser.tabs.find(id))
-            .map(|tab| tab.url.clone())
-            .filter(|url| !url.is_empty())
-            && let Some(agent) = &mut kagan.browser.agent
-        {
             agent.url = url;
         }
         kagan.sync_browser(cx);

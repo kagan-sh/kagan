@@ -296,7 +296,7 @@ fn close(
     cx: &mut AsyncApp,
 ) -> Result<OpResult, OpError> {
     on_window(kagan, handle, cx, |kagan, window, cx| {
-        kagan.require(thread_id, None, Instant::now(), window, cx)?;
+        kagan.check_driver(thread_id, Instant::now(), window, cx)?;
         kagan.end_agent(window, cx);
         kagan.sync_browser(cx);
         cx.notify();
@@ -418,9 +418,6 @@ impl Kagan {
             .find(id)
             .and_then(BrowserTab::page_cloned)
             .ok_or_else(|| OpError::NotFound(ENDED.into()))?;
-        if let Some(agent) = &mut self.browser.agent {
-            agent.tab = id;
-        }
         Ok(page)
     }
 
@@ -434,9 +431,6 @@ impl Kagan {
     ) -> Result<CaptureTarget, OpError> {
         self.check_driver(thread_id, now, window, cx)?;
         let id = self.target_tab(tab)?;
-        if let Some(agent) = &mut self.browser.agent {
-            agent.tab = id;
-        }
         #[cfg(test)]
         if let Some(image) = tests::take_fake_page_capture(thread_id) {
             if let Some(agent) = &mut self.browser.agent {
@@ -484,6 +478,7 @@ impl Kagan {
                 return Err(OpError::NotFound(IDLE_ENDED.into()));
             }
         }
+        let active = self.browser.tabs.active_id();
         let id = self.target_tab(tab)?;
         let Some(index) = self.browser.tabs.index_of(id) else {
             return Err(OpError::NotFound(ENDED.into()));
@@ -497,7 +492,7 @@ impl Kagan {
             } else {
                 let page = self
                     .browser
-                    .page_for(id, url, window, cx)
+                    .agent_page_for(id, url, window, cx)
                     .map_err(OpError::Failed)?;
                 self.browser.tabs.tabs_mut()[index].page.open(page.clone());
                 page
@@ -508,8 +503,9 @@ impl Kagan {
             tab.passkey_blocked = false;
             if let Some(agent) = &mut self.browser.agent {
                 agent.used = now;
-                agent.tab = id;
-                url.as_str().clone_into(&mut agent.url);
+                if id == active {
+                    url.as_str().clone_into(&mut agent.url);
+                }
             }
             page
         } else {
@@ -525,18 +521,13 @@ impl Kagan {
             let previous = self.browser.tabs.tabs_mut()[index].page.take();
             #[cfg(target_os = "linux")]
             let previous = None;
-            let page = match self.browser.page_for(id, url, window, cx) {
+            let page = match self.browser.agent_page_for(id, url, window, cx) {
                 Ok(page) => page,
                 Err(error) => {
                     self.browser.tabs.tabs_mut()[index].page.restore(previous);
                     return Err(OpError::Failed(error));
                 }
             };
-            #[cfg(target_os = "windows")]
-            if let Err(error) = page.read(cx).quiet_dialogs(cx) {
-                self.browser.tabs.tabs_mut()[index].page.restore(previous);
-                return Err(OpError::Failed(error));
-            }
             {
                 let tab = &mut self.browser.tabs.tabs_mut()[index];
                 tab.page.open(page.clone());
@@ -546,9 +537,8 @@ impl Kagan {
             }
             self.browser.agent = Some(Agent {
                 thread: thread_id.clone(),
-                url: url.as_str().to_owned(),
+                url: self.browser.tabs.active().url.clone(),
                 used: now,
-                tab: id,
             });
             page
         };
@@ -579,10 +569,12 @@ impl Kagan {
             .record(thread_id, cx)
             .map_or_else(|| thread_id.to_string(), |thread| thread.title.clone());
         let shown = self.browser_drawn(cx) && self.browser.displayed_tab_id() == tab_id;
+        let active = self.browser.tabs.active_id();
         if let Some(agent) = &mut self.browser.agent {
-            agent.url.clone_from(&url);
             agent.used = Instant::now();
-            agent.tab = tab_id;
+            if tab_id == active {
+                agent.url.clone_from(&url);
+            }
         }
         if !url.is_empty()
             && let Some(tab) = self.browser.tabs.find_mut(tab_id)
@@ -606,9 +598,11 @@ impl Kagan {
             return Err(OpError::NotFound(ENDED.into()));
         };
         let url = page.read(cx).url(cx);
-        agent.url.clone_from(&url);
+        let active = self.browser.tabs.active_id();
         agent.used = Instant::now();
-        agent.tab = tab_id;
+        if tab_id == active {
+            agent.url.clone_from(&url);
+        }
         if !url.is_empty()
             && let Some(tab) = self.browser.tabs.find_mut(tab_id)
         {
@@ -626,17 +620,10 @@ impl Kagan {
     }
 
     pub(super) fn end_agent(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(agent) = self.browser.agent.take() else {
+        if self.browser.agent.take().is_none() {
             return;
-        };
-        self.browser.tabs.select(agent.tab);
-        let url = self
-            .browser
-            .tabs
-            .find(agent.tab)
-            .map(|tab| tab.url.clone())
-            .filter(|url| !url.is_empty())
-            .unwrap_or(agent.url);
+        }
+        let url = self.browser.tabs.active().url.clone();
         self.browser.address.update(cx, |address, cx| {
             address.set_value(url, window, cx);
         });
