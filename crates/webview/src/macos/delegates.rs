@@ -21,7 +21,9 @@ use objc2_web_kit::{
 
 use crate::{Allowed, IpcRequest, NewWindowResponse, PageLoadEvent};
 
-use super::input::{keyboard_in_page, keystroke_from_event, other_mouse_event, route_host_key};
+use super::input::{
+    keyboard_in_page, keystroke_from_event, other_mouse_event, route_key_equivalent,
+};
 use super::webview::{eval_pending_scripts, url_from_webview};
 
 pub(super) struct KaganWebViewIvars {
@@ -37,18 +39,17 @@ define_class!(
     impl KaganWebView {
         #[unsafe(method(performKeyEquivalent:))]
         fn perform_key_equivalent(&self, event: &NSEvent) -> Bool {
-            let Some(handler) = self.ivars().host_key_handler.as_ref() else {
-                return Bool::NO;
-            };
-            if route_host_key(
+            Bool::new(route_key_equivalent(
                 keyboard_in_page(self),
                 keystroke_from_event(event),
-                handler.as_ref(),
-            ) {
-                Bool::YES
-            } else {
-                Bool::NO
-            }
+                self.ivars().host_key_handler.as_deref(),
+                || {
+                    // SAFETY: the view is a live WKWebView on the main thread and its superclass handles its page's key equivalents.
+                    let performed: Bool =
+                        unsafe { msg_send![super(self), performKeyEquivalent: event] };
+                    performed.as_bool()
+                },
+            ))
         }
 
         #[unsafe(method(acceptsFirstMouse:))]
@@ -467,14 +468,12 @@ define_class!(
     unsafe impl WKScriptMessageHandler for KaganScriptMessageHandler {
         #[unsafe(method(userContentController:didReceiveScriptMessage:))]
         fn did_receive(&self, _controller: &WKUserContentController, message: &WKScriptMessage) {
-            // SAFETY: the script message is a live main-thread object.
-            let body = unsafe { message.body() };
+            // SAFETY: the script message and its frame request are live main-thread objects.
+            let (body, url) = unsafe { (message.body(), message.frameInfo().request().URL()) };
             let Ok(body) = body.downcast::<NSString>() else {
                 return;
             };
-            // SAFETY: the script message's frame request and URL are live main-thread objects.
-            let Some(uri) = unsafe { message.frameInfo().request() }
-                .URL()
+            let Some(uri) = url
                 .and_then(|url| url.absoluteString())
                 .map(|url| url.to_string())
             else {

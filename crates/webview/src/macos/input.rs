@@ -299,12 +299,21 @@ pub(super) fn keyboard_in_page(page: &WKWebView) -> bool {
         })
 }
 
-pub(crate) fn route_host_key(
+pub(crate) fn route_key_equivalent(
     keyboard_in_page: bool,
     keystroke: Option<gpui::Keystroke>,
-    handler: &dyn Fn(gpui::Keystroke) -> bool,
+    host_key_handler: Option<&dyn Fn(gpui::Keystroke) -> bool>,
+    page_key_equivalent: impl FnOnce() -> bool,
 ) -> bool {
-    keyboard_in_page && keystroke.is_some_and(handler)
+    if !keyboard_in_page {
+        return false;
+    }
+    if let (Some(keystroke), Some(handler)) = (keystroke, host_key_handler)
+        && handler(keystroke)
+    {
+        return true;
+    }
+    page_key_equivalent()
 }
 
 pub(super) fn release_keyboard(page: &WKWebView, parent_view: &NSView) {

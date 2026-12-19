@@ -587,17 +587,95 @@ fn shifted_symbols_keep_the_key_a_binding_names() {
 #[cfg(target_os = "macos")]
 #[test]
 fn a_host_key_is_routed_only_while_the_page_has_the_keyboard() {
-    use crate::macos::input::route_host_key;
+    use crate::macos::input::route_key_equivalent;
+    use std::cell::Cell;
 
     let keystroke = || gpui::Keystroke {
         modifiers: gpui::Modifiers::default(),
         key: "b".to_owned(),
         key_char: None,
     };
-    assert!(!route_host_key(false, Some(keystroke()), &|_| true));
-    assert!(route_host_key(true, Some(keystroke()), &|_| true));
-    assert!(!route_host_key(true, Some(keystroke()), &|_| false));
-    assert!(!route_host_key(true, None, &|_| true));
+    let hosts = Cell::new(0);
+    let host = |_| {
+        hosts.set(hosts.get() + 1);
+        true
+    };
+    let pages = Cell::new(0);
+    let page = || {
+        pages.set(pages.get() + 1);
+        false
+    };
+    assert!(!route_key_equivalent(
+        false,
+        Some(keystroke()),
+        Some(&host),
+        page
+    ));
+    assert_eq!(hosts.get(), 0);
+    assert!(route_key_equivalent(
+        true,
+        Some(keystroke()),
+        Some(&host),
+        page
+    ));
+    assert_eq!(hosts.get(), 1);
+    assert_eq!(pages.get(), 0);
+    assert!(!route_key_equivalent(
+        true,
+        Some(keystroke()),
+        Some(&|_| false),
+        page
+    ));
+    assert!(!route_key_equivalent(true, None, Some(&host), page));
+    assert!(!route_key_equivalent(true, Some(keystroke()), None, page));
+    assert_eq!(hosts.get(), 1);
+    assert_eq!(pages.get(), 3);
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn an_unrouted_key_equivalent_is_left_to_wkwebview() {
+    use crate::macos::input::route_key_equivalent;
+    use std::cell::Cell;
+
+    let keystroke = |key: &str| gpui::Keystroke {
+        modifiers: gpui::Modifiers::default(),
+        key: key.to_owned(),
+        key_char: None,
+    };
+    let pages = Cell::new(0);
+    let page = || {
+        pages.set(pages.get() + 1);
+        true
+    };
+    let host = |_| false;
+    assert!(route_key_equivalent(
+        true,
+        Some(keystroke("left")),
+        Some(&host),
+        page
+    ));
+    assert_eq!(pages.get(), 1);
+    assert!(route_key_equivalent(true, Some(keystroke("v")), None, page));
+    assert_eq!(pages.get(), 2);
+    assert!(!route_key_equivalent(
+        true,
+        Some(keystroke("left")),
+        Some(&host),
+        || false
+    ));
+    assert!(!route_key_equivalent(
+        false,
+        Some(keystroke("left")),
+        Some(&host),
+        || panic!("a page without the keyboard must not receive key equivalents")
+    ));
+    assert!(route_key_equivalent(
+        true,
+        Some(keystroke("b")),
+        Some(&|_| true),
+        || panic!("a host chord must not reach the page")
+    ));
 }
 
 #[cfg(target_os = "macos")]
