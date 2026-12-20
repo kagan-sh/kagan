@@ -193,12 +193,21 @@ impl WebView {
         self.platform.reload()
     }
 
-    /// Clears the page's browsing data.
-    ///
-    /// # Errors
-    /// The platform web engine could not clear the data.
+    /** Clears the page's browsing data.
+
+    # Errors
+    The platform web engine could not clear the data. */
     pub fn clear_all_browsing_data(&self) -> Result<(), Error> {
         self.platform.clear_all_browsing_data()
+    }
+
+    /** Clears browsing data and stops the page with a blank session state.
+
+    # Errors
+    The platform web engine could not clear the data. */
+    #[cfg(target_os = "linux")]
+    pub fn reset_session(&self) -> Result<(), Error> {
+        self.platform.reset_session()
     }
 
     pub fn show(&mut self) {

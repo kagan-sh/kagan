@@ -1,4 +1,4 @@
-use super::{Agent, idle};
+use super::{Agent, idle, reuses_existing_page};
 use crate::kagan::Kagan;
 use crate::kagan::browser::page_url;
 use crate::tests::kagan::with_sh;
@@ -48,6 +48,14 @@ fn thirty_idle_minutes_end_the_drive() {
     let used = Instant::now();
     assert!(!idle(used, used + Duration::from_mins(29)));
     assert!(idle(used, used + Duration::from_mins(31)));
+}
+
+#[test]
+fn a_native_page_is_kept_only_when_handing_it_to_an_agent() {
+    assert!(reuses_existing_page(true, true));
+    assert!(!reuses_existing_page(true, false));
+    assert!(!reuses_existing_page(false, true));
+    assert!(!reuses_existing_page(false, false));
 }
 
 #[gpui::test]

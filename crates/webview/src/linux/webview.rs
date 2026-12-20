@@ -17,8 +17,9 @@ use webkit2gtk::{
     PolicyDecisionType, ResponsePolicyDecisionExt, ScriptDialogType, SettingsExt as _,
     URIRequestExt as _, URIResponseExt as _, UserContentInjectedFrames, UserContentManager,
     UserContentManagerExt as _, UserScript, UserScriptInjectionTime, WebContext,
-    WebContextExt as _, WebView, WebViewExt as _, WebsiteDataManager, WebsiteDataManagerExt as _,
-    WebsiteDataManagerExtManual as _, WebsiteDataTypes, WebsitePolicies,
+    WebContextExt as _, WebView, WebViewExt as _, WebViewSessionState, WebsiteDataManager,
+    WebsiteDataManagerExt as _, WebsiteDataManagerExtManual as _, WebsiteDataTypes,
+    WebsitePolicies,
 };
 use x11::xlib;
 
@@ -49,6 +50,7 @@ impl Drop for X11Data {
 
 pub(super) struct RawWebView {
     pub(super) webview: WebView,
+    blank_session: Option<WebViewSessionState>,
     _context: WebContext,
     x11: X11Data,
     transparent: bool,
@@ -137,8 +139,10 @@ impl RawWebView {
             add_script(&manager, &shim);
         }
         vbox.pack_start(&webview, true, true, 0);
+        let blank_session = webview.session_state();
         let view = Self {
             webview,
+            blank_session,
             _context: context,
             x11,
             transparent,
@@ -209,6 +213,15 @@ impl RawWebView {
             None::<&Cancellable>,
             |_| {},
         );
+        Ok(())
+    }
+
+    pub(super) fn reset_session(&self) -> Result<(), Error> {
+        self.clear_all_browsing_data()?;
+        self.webview.stop_loading();
+        if let Some(state) = &self.blank_session {
+            self.webview.restore_session_state(state);
+        }
         Ok(())
     }
 

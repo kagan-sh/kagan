@@ -38,7 +38,6 @@ impl BrowserPage {
         *self = Self::Open(page);
     }
 
-    #[cfg(not(target_os = "linux"))]
     pub(super) fn take(&mut self) -> Option<Entity<WebPage>> {
         match std::mem::replace(self, Self::Closed) {
             Self::Open(page) => Some(page),
