@@ -7,8 +7,8 @@ use super::Kagan;
 use super::appearance::{density_row, mode_group, terminal_size, theme_group};
 use super::fonts::{FontKind, font_row};
 use super::general::{
-    COPY_ON_SELECT_FLAG, PLUGIN_STATUS_FLAG, TERMINAL_LINKS_FLAG, USAGE_FLAG, agents, branch_group,
-    environment, flag_row, program_group, setup_guide_group,
+    CHAT_LINKS_FLAG, COPY_ON_SELECT_FLAG, PLUGIN_STATUS_FLAG, TERMINAL_LINKS_FLAG, USAGE_FLAG,
+    agents, branch_group, environment, flag_row, program_group, setup_guide_group,
 };
 use super::indexes;
 use super::installed;
@@ -21,6 +21,7 @@ pub(super) fn groups(kagan: &Kagan, window: &mut Window, cx: &mut Context<Kagan>
     let (agent, notify) = (prefs.agent_integration, prefs.notify);
     let (confirm_archive, plugin_status) = (prefs.confirm_archive, prefs.plugin_status);
     let (copy_on_select, links_in_tab) = (prefs.copy_on_select, prefs.links_in_tab);
+    let chat_links_in_tab = prefs.chat_links_in_browser;
     let usage_limits = prefs.usage_limits;
     let appearance = appearance_group(kagan, window, cx);
     let mut out = vec![within(
@@ -41,8 +42,16 @@ pub(super) fn groups(kagan: &Kagan, window: &mut Window, cx: &mut Context<Kagan>
             group(
                 "terminal",
                 "Terminal",
+                vec![flag_row(COPY_ON_SELECT_FLAG, copy_on_select, window, cx)],
+            ),
+            Category::General,
+        ),
+        within(
+            group(
+                "links",
+                "Links",
                 vec![
-                    flag_row(COPY_ON_SELECT_FLAG, copy_on_select, window, cx),
+                    flag_row(CHAT_LINKS_FLAG, chat_links_in_tab, window, cx),
                     flag_row(TERMINAL_LINKS_FLAG, links_in_tab, window, cx),
                 ],
             ),

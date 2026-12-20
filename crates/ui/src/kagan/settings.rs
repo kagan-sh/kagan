@@ -93,6 +93,7 @@ pub(super) struct Prefs {
     pub(super) update_check: bool,
     pub(super) copy_on_select: bool,
     pub(super) links_in_tab: bool,
+    pub(super) chat_links_in_browser: bool,
     pub(super) setup_guide: Option<bool>,
     pub(super) delete_archived: bool,
     pub(super) agent_ready: Option<bool>,
@@ -242,6 +243,7 @@ pub(super) fn state(cx: &mut App) -> Entity<Prefs> {
         update_check: false,
         copy_on_select: true,
         links_in_tab: false,
+        chat_links_in_browser: kg_domain::prefs::CHAT_LINKS_BROWSER_DEFAULT,
         setup_guide: None,
         delete_archived: false,
         agent_ready: None,
@@ -302,6 +304,7 @@ impl Kagan {
         let terminal_font = self.settings.terminal_font.clone();
         let copy = super::layout::read::<bool>(kg_domain::prefs::TERMINAL_COPY_ON_SELECT, cx);
         let links = super::layout::read::<bool>(kg_domain::prefs::TERMINAL_LINKS_BROWSER, cx);
+        let chat_links = super::layout::read::<bool>(kg_domain::prefs::CHAT_LINKS_BROWSER, cx);
         let branch_input = self.settings.branch_prefix.clone();
         let archive_days_input = self.settings.archive_days.clone();
         let window = self.window;
@@ -357,6 +360,11 @@ impl Kagan {
             let confirm_archive = confirm.await.ok().flatten().unwrap_or(true);
             let copy_on_select = copy.await.ok().flatten().unwrap_or(true);
             let links_in_tab = links.await.ok().flatten().unwrap_or(false);
+            let chat_links_in_browser = chat_links
+                .await
+                .ok()
+                .flatten()
+                .unwrap_or(kg_domain::prefs::CHAT_LINKS_BROWSER_DEFAULT);
             let setup_guide = setup.await.ok().flatten();
             prefs.update(cx, |prefs, cx| {
                 prefs.confirm_archive = confirm_archive;
@@ -367,6 +375,7 @@ impl Kagan {
                 prefs.update_check = update_check;
                 prefs.copy_on_select = copy_on_select;
                 prefs.links_in_tab = links_in_tab;
+                prefs.chat_links_in_browser = chat_links_in_browser;
                 prefs.setup_guide = setup_guide;
                 prefs.delete_archived = delete_archived;
                 prefs.loaded = true;

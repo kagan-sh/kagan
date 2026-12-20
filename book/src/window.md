@@ -91,7 +91,7 @@ The center page holds the selected thread's terminal or chat transcript:
 
 `Cmd+,` (`Ctrl+,` on Windows and Linux) or **kagan → Settings…**:
 
-- **General**: agent integration, notifications, ask before archiving, auto-delete archived threads (`delete-archived` / `delete-archived-days`), `branch-prefix`, `usage-limits`, `terminal-copy-on-select`, `terminal-links-browser`, global or per-project **Agent rules**, and **Environment variables** (`kg env`).
+- **General**: agent integration, notifications, ask before archiving, auto-delete archived threads (`delete-archived` / `delete-archived-days`), `branch-prefix`, `usage-limits`, `terminal-copy-on-select`, `terminal-links-browser`, `chat-links-browser`, global or per-project **Agent rules**, and **Environment variables** (`kg env`).
 - **Appearance**: Theme, Mode, Density, UI font, Terminal font, Terminal text size.
 - **Keyboard**: shortcuts grouped by context, with search, conflict detection, export, import.
 - **Installed**: plugin updates, installed plugins, indexes, **Plugin status**, Sidebar/Review slot replacements.

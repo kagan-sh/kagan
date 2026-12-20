@@ -108,6 +108,7 @@ const PREFERENCES: &[(&str, Kind)] = &[
     (prefs::BRANCH_PREFIX, Kind::BranchPrefix),
     (prefs::TERMINAL_COPY_ON_SELECT, Kind::Flag),
     (prefs::TERMINAL_LINKS_BROWSER, Kind::Flag),
+    (prefs::CHAT_LINKS_BROWSER, Kind::Flag),
     (prefs::DENSITY, Kind::Density),
     (prefs::FONT_UI, Kind::FontName),
     (prefs::FONT_TERMINAL, Kind::FontName),

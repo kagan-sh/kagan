@@ -23,10 +23,10 @@ use super::role_of;
 use super::{
     acp_thread, bounds_of, chord, click, click_through_driver, disabled, drag_to, filled_with,
     focused_name, focused_of, frames_requested_by_a_draw, git, hint_of, hover_to, label, open,
-    open_then, painted, pending, point_at, press, press_key, refresh_thread as refresh, release,
-    reveal_chat as reveal, right_click, ringed_box, ringed_with, row_top, run_shell,
-    scroll_transcript, selected_of, set_preference, show_panels, shown, shows, shows_within,
-    thread_record, value_of, visible_of, wait_until,
+    open_settings, open_then, painted, pending, point_at, press, press_key,
+    refresh_thread as refresh, release, reveal_chat as reveal, right_click, ringed_box,
+    ringed_with, row_top, run_shell, scroll_transcript, selected_of, set_preference, show_panels,
+    shown, shows, shows_within, thread_record, value_of, visible_of, wait_until,
 };
 #[cfg(unix)]
 use super::{use_environment, use_fake_providers};
@@ -10977,4 +10977,87 @@ fn a_late_step_after_turn_end_does_not_restart_the_ticker(cx: &mut TestAppContex
         before,
         "the late step restarted the one second ticker"
     );
+}
+
+fn click_chat_link(cx: &mut TestAppContext, window: AnyWindowHandle) {
+    wait_until(cx, |cx| shows(cx, window, "chat-message-words-1"));
+    let words = bounds_of(cx, window, "chat-message-words-1");
+    let at = point(words.origin.x + px(6.), words.origin.y + px(10.));
+    cx.update_window(window, |_, window, cx| {
+        crate::ui_dispatch::click_at(window, at, cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+}
+
+#[gpui::test]
+fn a_chat_link_opens_in_the_browser_tab_by_default(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) =
+        show_chat_with(cx, vec![said(Role::Agent, "[open](https://example.com/x)")]);
+    let before = crate::kagan::Kagan::browser_tab_opens_for_test();
+    click_chat_link(cx, window);
+    wait_until(cx, |cx| cx.opened_url().is_some());
+    assert_eq!(
+        crate::kagan::Kagan::browser_tab_opens_for_test() - before,
+        1,
+        "the chat link did not go to the Browser tab"
+    );
+    assert_eq!(cx.opened_url().as_deref(), Some("https://example.com/x"));
+}
+
+#[gpui::test]
+fn turning_chat_links_off_sends_them_to_the_system_browser(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) =
+        show_chat_with(cx, vec![said(Role::Agent, "[open](https://example.com/x)")]);
+    wait_until(cx, |cx| shows(cx, window, "chat-message-words-1"));
+    open_settings(cx, window);
+    click(cx, window, "settings-section-general");
+    click(cx, window, "chat-links");
+    wait_until(cx, |cx| {
+        value_of(cx, window, "chat-links").as_deref() == Some("off")
+    });
+    click(cx, window, "settings-close");
+    wait_until(cx, |cx| shows(cx, window, "chat-message-words-1"));
+    let before = crate::kagan::Kagan::browser_tab_opens_for_test();
+    click_chat_link(cx, window);
+    wait_until(cx, |cx| cx.opened_url().is_some());
+    assert_eq!(
+        crate::kagan::Kagan::browser_tab_opens_for_test() - before,
+        0,
+        "the chat link still went to the Browser tab"
+    );
+    assert_eq!(cx.opened_url().as_deref(), Some("https://example.com/x"));
+}
+
+#[gpui::test]
+fn a_chat_mail_link_opens_in_the_system_browser(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = show_chat_with(
+        cx,
+        vec![said(Role::Agent, "[mail](mailto:someone@example.com)")],
+    );
+    let before = crate::kagan::Kagan::browser_tab_opens_for_test();
+    click_chat_link(cx, window);
+    wait_until(cx, |cx| cx.opened_url().is_some());
+    assert_eq!(
+        crate::kagan::Kagan::browser_tab_opens_for_test() - before,
+        0,
+        "a mail link went to the Browser tab"
+    );
+    assert_eq!(
+        cx.opened_url().as_deref(),
+        Some("mailto:someone@example.com")
+    );
+}
+
+#[gpui::test]
+fn a_blocked_chat_link_opens_nowhere(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) =
+        show_chat_with(cx, vec![said(Role::Agent, "[file](file:///etc/passwd)")]);
+    let before = crate::kagan::Kagan::browser_tab_opens_for_test();
+    click_chat_link(cx, window);
+    assert_eq!(
+        crate::kagan::Kagan::browser_tab_opens_for_test() - before,
+        0
+    );
+    assert_eq!(cx.opened_url(), None);
 }

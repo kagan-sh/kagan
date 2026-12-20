@@ -312,10 +312,17 @@ pub(super) const COPY_ON_SELECT_FLAG: Flag = Flag {
     key: kg_domain::prefs::TERMINAL_COPY_ON_SELECT,
 };
 
+pub(super) const CHAT_LINKS_FLAG: Flag = Flag {
+    id: "chat-links",
+    title: "Open chat links in the Browser tab",
+    body: "Click a link in a chat to open it in the Browser tab. Off opens links in your system browser.",
+    key: kg_domain::prefs::CHAT_LINKS_BROWSER,
+};
+
 pub(super) const TERMINAL_LINKS_FLAG: Flag = Flag {
     id: "terminal-links",
-    title: "Open links in the Browser tab",
-    body: "Click a link in a thread with Cmd, or Ctrl off macOS, to open it in the Browser tab.",
+    title: "Open terminal links in the Browser tab",
+    body: "Click a link in a terminal with Cmd, or Ctrl off macOS, to open it in the Browser tab. Off opens links in your system browser.",
     key: kg_domain::prefs::TERMINAL_LINKS_BROWSER,
 };
 

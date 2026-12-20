@@ -2,8 +2,11 @@ use super::Kagan;
 use gpui::FocusHandle;
 #[cfg(target_os = "linux")]
 use gpui::Task;
-use gpui::{App, AppContext as _, Context, Entity, Focusable as _, Subscription, Window};
+use gpui::{
+    App, AppContext as _, Context, Entity, Focusable as _, Subscription, WeakEntity, Window,
+};
 use kg_domain::ThreadId;
+use kg_kit::base::TextView;
 use kg_kit::component::input::{InputEvent, InputState};
 use kg_kit::component::menu::PopupMenu;
 #[cfg(target_os = "linux")]
@@ -307,6 +310,16 @@ impl Browser {
     }
 }
 
+pub(crate) fn chat_links(view: TextView, kagan: &WeakEntity<Kagan>) -> TextView {
+    let kagan = kagan.clone();
+    view.on_link_click(move |url, _, window, cx| {
+        _ = kagan.update(cx, |kagan, cx| {
+            let in_tab = kagan.prefs.read(cx).chat_links_in_browser;
+            kagan.open_link(url, in_tab, window, cx);
+        });
+    })
+}
+
 pub(super) fn page_url(typed: &str) -> Option<url::Url> {
     let typed = typed.trim();
     let text = if typed.contains("://") {
@@ -398,10 +411,16 @@ impl Kagan {
         cx.notify();
     }
 
-    // A terminal link opened in the Browser tab. A link that is not a web address, or a page that
-    // cannot open, goes to the system browser. Other schemes are ignored.
-    pub(crate) fn open_link(&mut self, link: &str, window: &mut Window, cx: &mut Context<Self>) {
-        let url = match link_target(link, true) {
+    // A link opened in the Browser tab when `in_tab` is on. A link that is not a web address, or
+    // a page that cannot open, goes to the system browser. Other schemes are ignored.
+    pub(crate) fn open_link(
+        &mut self,
+        link: &str,
+        in_tab: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let url = match link_target(link, in_tab) {
             LinkTarget::Tab(url) => url,
             LinkTarget::System => return cx.open_url(link),
             LinkTarget::Blocked => return,
