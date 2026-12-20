@@ -45,7 +45,12 @@ impl Platform {
         window: &mut Window,
         cx: &mut App,
     ) -> Result<Self, Error> {
-        let raw = Rc::new(RawWebView::build(builder, &*window)?);
+        let raw = RawWebView::build(builder, &*window)?;
+        let raw = Rc::new_cyclic(|weak| {
+            let mut raw = raw;
+            raw.watch_window_key(weak.clone());
+            raw
+        });
         let composition = match NativeWebViewSurface::new(&raw, window, cx) {
             Ok(surface) => Some(surface),
             Err(error) => {
@@ -111,8 +116,8 @@ impl Platform {
 
 impl Drop for Platform {
     fn drop(&mut self) {
-        let _ = self.set_visible(false);
         let _ = self.raw.release_keyboard();
+        let _ = self.set_visible(false);
         if let Some(surface) = self.composition.take() {
             surface.release(Rc::clone(&self.raw));
         }
