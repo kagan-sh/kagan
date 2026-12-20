@@ -94,7 +94,6 @@ pub(crate) fn browser_drawn(kagan: &Kagan, cx: &App) -> bool {
     kagan.browser_drawn(cx)
 }
 
-#[cfg(unix)]
 pub(crate) fn browser_address(kagan: &Kagan, cx: &App) -> String {
     kagan.browser.address(cx)
 }
