@@ -1,5 +1,5 @@
 # Copy guard baseline: clones and duplicated lines may only go down.
 # Raise a count only for a deliberate kept copy in the same PR, with a Cost: line in the PR body.
 # Regenerate after a dedup with: python3 -I scripts/check.py jscpd --baseline
-clones 144
-duplicated_lines 1807
+clones 143
+duplicated_lines 1796

@@ -15,9 +15,9 @@ use crate::ui_registry::Facts;
 const PASSKEY_TEXT: &str = "Passkeys may not work here. Continue in your system browser.";
 
 pub(super) fn tab_strip(kagan: &Kagan, cx: &mut Context<Kagan>) -> AnyElement {
-    let active = kagan.browser.tabs.active_id();
-    let entries: Vec<(u32, String)> = kagan
-        .browser
+    let session = kagan.shown_browser(cx);
+    let active = session.tabs.active_id();
+    let entries: Vec<(u32, String)> = session
         .tabs
         .tabs()
         .iter()
@@ -72,7 +72,7 @@ pub(super) fn tab_strip(kagan: &Kagan, cx: &mut Context<Kagan>) -> AnyElement {
 }
 
 pub(super) fn passkey_banner(kagan: &Kagan, cx: &mut Context<Kagan>) -> Option<AnyElement> {
-    if !kagan.browser.displayed_tab().passkey_blocked {
+    if !kagan.shown_browser(cx).displayed_tab().passkey_blocked {
         return None;
     }
     let off = kagan.external_url(cx).is_none();

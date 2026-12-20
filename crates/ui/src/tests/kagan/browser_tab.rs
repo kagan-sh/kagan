@@ -46,11 +46,28 @@ fn held_browser(
 }
 
 #[gpui::test]
-fn another_threads_browser_is_not_shown_in_this_one(cx: &mut TestAppContext) {
+fn another_threads_browser_does_not_block_or_replace_this_one(cx: &mut TestAppContext) {
+    let (kagan, window, _data) = open(cx);
+    let driver = held_browser(cx, window, &kagan);
+    assert!(!shows(cx, window, "browser-take-back"));
+    assert!(!shows(cx, window, "browser-held"));
+    assert!(shows(cx, window, "browser-hint"));
+    assert!(
+        kagan
+            .read_with(cx, |kagan, _| kagan.browser_driver_for_test())
+            .is_none()
+    );
+    let driven_thread = kagan.read_with(cx, |kagan, _| {
+        kagan.browser_driver_for_thread_for_test(&driver)
+    });
+    assert_eq!(driven_thread, Some(driver));
+}
+
+#[gpui::test]
+fn another_threads_browser_never_shows_the_held_page(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     let _driver = held_browser(cx, window, &kagan);
-    assert!(!shows(cx, window, "browser-take-back"));
-    assert!(shows(cx, window, "browser-held"));
+    assert!(!present(cx, window, "browser-held"));
 }
 
 #[gpui::test]
@@ -182,33 +199,56 @@ fn dismissing_the_right_overlay_hides_the_page_in_that_step(cx: &mut TestAppCont
 }
 
 #[gpui::test]
-fn closing_a_held_browser_tab_leaves_the_drive_running(cx: &mut TestAppContext) {
+fn closing_this_threads_browser_tab_leaves_another_threads_drive_running(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     let driver = held_browser(cx, window, &kagan);
     click(cx, window, "right-tab-close-browser");
     assert_eq!(
-        kagan.read_with(cx, |kagan, _| kagan.browser_driver_for_test()),
-        Some(driver)
+        kagan.read_with(cx, |kagan, _| {
+            kagan.browser_driver_for_thread_for_test(&driver)
+        }),
+        Some(driver.clone())
     );
+    assert!(kagan.read_with(cx, |kagan, _| {
+        kagan.browser_has_session_for_test(&driver)
+    }));
 }
 
-// A terminal link in a held tab opens in the system browser, never in the other thread's page.
 #[gpui::test]
-fn a_link_in_a_held_tab_never_reaches_the_other_page(cx: &mut TestAppContext) {
+fn a_link_in_a_held_tab_stays_in_this_threads_session(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     let driver = held_browser(cx, window, &kagan);
-    let before = Kagan::browser_tab_opens_for_test();
+    let before = kagan.read_with(cx, |kagan, _| {
+        kagan.browser_tabs_for_thread_for_test(&driver)
+    });
+    let opens = Kagan::browser_tab_opens_for_test();
     cx.update_window(window, |_, window, cx| {
         kagan.update(cx, |kagan, cx| {
             kagan.open_link("https://example.com/x", true, window, cx);
         });
     })
     .unwrap();
-    assert_eq!(Kagan::browser_tab_opens_for_test(), before);
+    assert_eq!(Kagan::browser_tab_opens_for_test(), opens + 1);
     assert_eq!(
-        kagan.read_with(cx, |kagan, _| kagan.browser_driver_for_test()),
+        kagan.read_with(cx, |kagan, _| kagan
+            .browser_tabs_for_thread_for_test(&driver)),
+        before
+    );
+    assert_eq!(
+        kagan.read_with(cx, |kagan, _| {
+            kagan.browser_driver_for_thread_for_test(&driver)
+        }),
         Some(driver)
     );
+}
+
+#[gpui::test]
+fn the_driven_browser_keeps_the_tab_strip_visible(cx: &mut TestAppContext) {
+    let (kagan, window, _data) = open(cx);
+    driven_browser(cx, window, &kagan);
+    assert!(shows(cx, window, "browser-tabs"));
+    assert!(shows(cx, window, "browser-tab-add"));
+    assert!(shows(cx, window, "browser-take-back"));
 }
 
 // The driven row exists to name the page and its thread, so neither may be squeezed out of it.
@@ -270,6 +310,76 @@ fn the_browser_fills_the_drawer_edge_to_edge(cx: &mut TestAppContext) {
         side.origin.y + side.size.height,
         "the page ends at the drawer's bottom"
     );
+}
+
+fn tabs_for(
+    cx: &mut TestAppContext,
+    kagan: &Entity<Kagan>,
+    thread: &kg_domain::ThreadId,
+) -> Vec<(u32, bool, String)> {
+    kagan.read_with(cx, |kagan, _| {
+        kagan.browser_tabs_for_thread_for_test(thread)
+    })
+}
+
+fn assert_first_keeps_alpha(
+    cx: &mut TestAppContext,
+    kagan: &Entity<Kagan>,
+    first: &kg_domain::ThreadId,
+) {
+    let first_tabs = tabs_for(cx, kagan, first);
+    assert_eq!(first_tabs.len(), 2);
+    assert!(
+        first_tabs
+            .iter()
+            .any(|(_, _, title)| title == "alpha.example")
+    );
+}
+
+#[gpui::test]
+fn switching_threads_keeps_each_threads_tabs_without_rendering_held(cx: &mut TestAppContext) {
+    let (kagan, window, _data) = open(cx);
+    with_sh(cx);
+    let first = run_shell(cx);
+    let second = run_shell(cx);
+    click(cx, window, &format!("thread-{}", first.0));
+    show_panels(cx, window);
+    open_panel_menu(cx, window);
+    click(cx, window, "right-add-browser");
+    click(cx, window, "browser-tab-add");
+    cx.simulate_input(window, "alpha.example");
+    cx.simulate_keystrokes(window, "enter");
+    cx.run_until_parked();
+    let first_tabs = tabs_for(cx, &kagan, &first);
+    assert_eq!(first_tabs.len(), 2);
+    assert!(
+        first_tabs
+            .iter()
+            .any(|(_, active, title)| { *active && title == "alpha.example" })
+    );
+
+    click(cx, window, &format!("thread-{}", second.0));
+    cx.run_until_parked();
+    show_panels(cx, window);
+    open_panel_menu(cx, window);
+    click(cx, window, "right-add-browser");
+    assert_eq!(tabs_for(cx, &kagan, &second).len(), 1);
+    cx.simulate_input(window, "beta.example");
+    cx.simulate_keystrokes(window, "enter");
+    cx.run_until_parked();
+    let second_tabs = tabs_for(cx, &kagan, &second);
+    assert_eq!(second_tabs.len(), 1);
+    assert!(second_tabs[0].1);
+    assert_eq!(second_tabs[0].2, "beta.example");
+    assert_first_keeps_alpha(cx, &kagan, &first);
+
+    click(cx, window, &format!("thread-{}", first.0));
+    cx.run_until_parked();
+    draw(cx, window);
+    let address = cx.update(|cx| crate::kagan::screen_read::browser_address(kagan.read(cx), cx));
+    assert_eq!(address, "https://alpha.example/");
+    assert!(!present(cx, window, "browser-held"));
+    assert_first_keeps_alpha(cx, &kagan, &first);
 }
 
 fn open_empty_browser(cx: &mut TestAppContext) -> (Entity<Kagan>, AnyWindowHandle) {

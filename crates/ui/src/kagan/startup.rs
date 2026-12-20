@@ -196,6 +196,12 @@ impl Kagan {
         self.announce_questions(window, cx);
         let listing = Workspace::global(cx).read(cx).sidebar(cx);
         let records = Workspace::global(cx).read(cx).thread_records(cx);
+        let live: BTreeSet<_> = records
+            .iter()
+            .filter(|thread| thread.archived_at.is_none())
+            .map(|thread| thread.id.clone())
+            .collect();
+        self.browser.retain_threads(&live, cx);
         let archived = sidebar::archived_count(&records);
         self.sidebar
             .update(cx, |sidebar, _| sidebar.replace(listing, archived));

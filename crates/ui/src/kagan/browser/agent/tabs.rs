@@ -5,6 +5,7 @@ use kg_domain::{BrowserTabView, OpError, OpResult, ThreadId};
 
 use super::{on_window, typed_url, wait_for_load};
 use crate::kagan::Kagan;
+use crate::kagan::browser::ThreadBrowser;
 
 pub(super) fn list(
     kagan: &Entity<Kagan>,
@@ -15,10 +16,11 @@ pub(super) fn list(
     let list = on_window(kagan, handle, cx, |kagan, window, cx| {
         let now = Instant::now();
         kagan.check_driver(thread_id, now, window, cx)?;
-        if let Some(agent) = &mut kagan.browser.agent {
+        let session = kagan.browser.session_mut(thread_id);
+        if let Some(agent) = &mut session.agent {
             agent.used = now;
         }
-        Ok::<_, OpError>(views(kagan))
+        Ok::<_, OpError>(views(session))
     })??;
     Ok(OpResult::BrowserTabs(list))
 }
@@ -34,29 +36,48 @@ pub(super) async fn new(
     let page = on_window(kagan, handle, cx, |kagan, window, cx| {
         let now = Instant::now();
         kagan.check_driver(thread_id, now, window, cx)?;
-        let previous = kagan.browser.tabs.active_id();
-        let id = kagan.new_browser_tab(window, cx);
+        let shown = kagan.shown_thread(cx).as_ref() == Some(thread_id);
+        let (previous, id) = {
+            let session = kagan.browser.session_mut(thread_id);
+            let previous = session.tabs.active_id();
+            let id = session.tabs.push_new();
+            (previous, id)
+        };
+        if shown {
+            kagan.browser.menu = None;
+            kagan.sync_browser_address(window, cx);
+        }
         if let Some(url) = &url {
-            let page = match kagan.browser.agent_page_for(id, url, window, cx) {
+            let page = match kagan
+                .browser
+                .session_mut(thread_id)
+                .agent_page_for(id, url, window, cx)
+            {
                 Ok(page) => page,
                 Err(error) => {
-                    kagan.browser.tabs.close(id);
-                    kagan.browser.tabs.select(previous);
-                    kagan.sync_browser_address(window, cx);
+                    let session = kagan.browser.session_mut(thread_id);
+                    session.tabs.close(id);
+                    session.tabs.select(previous);
+                    if shown {
+                        kagan.sync_browser_address(window, cx);
+                    }
                     kagan.sync_browser(cx);
                     cx.notify();
                     return Err(OpError::Failed(error));
                 }
             };
-            if let Some(tab) = kagan.browser.tabs.find_mut(id) {
-                tab.page.open(page.clone());
-                url.as_str().clone_into(&mut tab.url);
-                tab.note = None;
-                tab.passkey_blocked = false;
-            }
-            if let Some(agent) = &mut kagan.browser.agent {
-                agent.used = now;
-                url.as_str().clone_into(&mut agent.url);
+            {
+                let session = kagan.browser.session_mut(thread_id);
+                if let Some(tab) = session.tabs.find_mut(id) {
+                    tab.page.open(page.clone());
+                    url.as_str().clone_into(&mut tab.url);
+                    tab.note = None;
+                    tab.passkey_blocked = false;
+                }
+                if let Some(agent) = &mut session.agent {
+                    agent.used = now;
+                    url.as_str().clone_into(&mut agent.url);
+                }
             }
             kagan.show_browser_for(thread_id, window, cx);
             kagan.follow_address(page.clone(), cx);
@@ -64,9 +85,12 @@ pub(super) async fn new(
             cx.notify();
             Ok(Some(page))
         } else {
-            if let Some(agent) = &mut kagan.browser.agent {
-                agent.used = now;
-                agent.url.clear();
+            {
+                let session = kagan.browser.session_mut(thread_id);
+                if let Some(agent) = &mut session.agent {
+                    agent.used = now;
+                    agent.url.clear();
+                }
             }
             kagan.show_browser_for(thread_id, window, cx);
             kagan.sync_browser(cx);
@@ -90,13 +114,24 @@ pub(super) fn select(
     on_window(kagan, handle, cx, |kagan, window, cx| {
         let now = Instant::now();
         kagan.check_driver(thread_id, now, window, cx)?;
-        if !kagan.select_browser_tab(tab, window, cx) {
-            return Err(OpError::NotFound(format!("tab {tab} does not exist")));
+        let shown = kagan.shown_thread(cx).as_ref() == Some(thread_id);
+        if shown {
+            if !kagan.select_browser_tab(tab, window, cx) {
+                return Err(OpError::NotFound(format!("tab {tab} does not exist")));
+            }
+        } else {
+            let session = kagan.browser.session_mut(thread_id);
+            if !session.tabs.select(tab) {
+                return Err(OpError::NotFound(format!("tab {tab} does not exist")));
+            }
         }
-        let url = kagan.browser.tabs.active().url.clone();
-        if let Some(agent) = &mut kagan.browser.agent {
-            agent.used = now;
-            agent.url = url;
+        {
+            let session = kagan.browser.session_mut(thread_id);
+            let url = session.tabs.active().url.clone();
+            if let Some(agent) = &mut session.agent {
+                agent.used = now;
+                agent.url = url;
+            }
         }
         kagan.show_browser_for(thread_id, window, cx);
         kagan.sync_browser(cx);
@@ -115,14 +150,33 @@ pub(super) fn close(
     on_window(kagan, handle, cx, |kagan, window, cx| {
         let now = Instant::now();
         kagan.check_driver(thread_id, now, window, cx)?;
-        let id = tab.unwrap_or_else(|| kagan.browser.tabs.active_id());
-        if !kagan.close_browser_tab(id, window, cx) {
-            return Err(OpError::NotFound(format!("tab {id} does not exist")));
+        let shown = kagan.shown_thread(cx).as_ref() == Some(thread_id);
+        let id = {
+            let session = kagan.browser.session_mut(thread_id);
+            tab.unwrap_or_else(|| session.tabs.active_id())
+        };
+        if shown {
+            if !kagan.close_browser_tab(id, window, cx) {
+                return Err(OpError::NotFound(format!("tab {id} does not exist")));
+            }
+        } else {
+            let session = kagan.browser.session_mut(thread_id);
+            if session.tabs.index_of(id).is_none() {
+                return Err(OpError::NotFound(format!("tab {id} does not exist")));
+            }
+            let was_active = session.tabs.active_id() == id;
+            if was_active {
+                session.sync_page(false, cx);
+            }
+            session.tabs.close(id);
         }
-        let url = kagan.browser.tabs.active().url.clone();
-        if let Some(agent) = &mut kagan.browser.agent {
-            agent.used = now;
-            agent.url = url;
+        {
+            let session = kagan.browser.session_mut(thread_id);
+            let url = session.tabs.active().url.clone();
+            if let Some(agent) = &mut session.agent {
+                agent.used = now;
+                agent.url = url;
+            }
         }
         kagan.sync_browser(cx);
         cx.notify();
@@ -130,10 +184,9 @@ pub(super) fn close(
     })?
 }
 
-fn views(kagan: &Kagan) -> Vec<BrowserTabView> {
-    let active = kagan.browser.tabs.active_id();
-    kagan
-        .browser
+fn views(session: &ThreadBrowser) -> Vec<BrowserTabView> {
+    let active = session.tabs.active_id();
+    session
         .tabs
         .tabs()
         .iter()

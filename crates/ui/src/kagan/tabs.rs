@@ -103,15 +103,10 @@ impl Kagan {
         if self.tabs.thread != thread {
             self.tabs = Tabs::new(thread.clone());
             self.browser.leave_thread(window, cx);
-            // A thread's page outlives the switch; the tab comes back with the thread.
-            if self
-                .tabs
-                .thread
+            self.tabs.browser = thread
                 .as_ref()
-                .is_some_and(|id| self.browser.owner() == Some(id))
-            {
-                self.tabs.browser = true;
-            }
+                .is_some_and(|id| self.browser.has_session(id));
+            self.sync_browser_address(window, cx);
             self.load_local_link(cx);
         }
         let Some(id) = thread else {
@@ -222,7 +217,9 @@ impl Kagan {
             || self.right.add_focus.is_focused(window)
             || self.right.toggle_focus.is_focused(window)
             || self.right.header_holds_focus(window, cx)
-            || self.browser.holds_focus(window, cx)
+            || self
+                .browser
+                .holds_focus(self.shown_thread(cx).as_ref(), window, cx)
             || self
                 .tabs
                 .preview
@@ -304,15 +301,16 @@ impl Kagan {
 
     pub(super) fn open_browser(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.tabs.browser = true;
+        self.shown_browser_mut(cx);
+        self.sync_browser_address(window, cx);
         self.show_right_tab(Tab::Browser, window, cx);
     }
 
     fn close_browser(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.tabs.browser = false;
         self.hide_browser(cx);
-        if self.held_elsewhere(cx).is_none() {
-            self.browser.close(window, cx);
-        }
+        let shown = self.shown_thread(cx);
+        self.browser.close(shown.as_ref(), window, cx);
         if self.right.tab == Some(Tab::Browser) {
             self.right.tab = self.default_right_tab(cx);
         }

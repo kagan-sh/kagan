@@ -96,8 +96,9 @@ crates/watch/src/windows.rs 544
 # Cost: RUST-01/02/04/06/19 add batch launch checks and their tests to crates/terminal/src/pty.rs (ceiling 293), X11 ownership and error traps to crates/webview/src/linux/webview.rs (ceiling 582), symlink checks to crates/watch/src/windows.rs (ceiling 544), MountError traits to crates/plugins/src/runtime/host/mod.rs (ceiling 704), and background port binding to crates/plugins/src/runtime/sidecar/supervisor.rs (ceiling 610).
 # Cost: multi-tab browser and passkey banner add passkey event wiring in crates/ui/src/web_page.rs (ceiling 566) and tab targeting in crates/ui/src/kagan/browser/agent.rs (ceiling 691), with the tab model, strip, passkey banner and tab operations in separate browser modules.
 # Cost: UX polish slice A adds the right overlay scrim and shadow plus overlay full screen, the separate drawer overflow and add-panel controls, the browser address overflow menu and empty state, the settings section heading, and the gallery scroll fades: crates/ui/src/kagan/browser.rs (ceiling 605, including its actions menu in `holds_focus`), crates/ui/src/kagan/design.rs (ceiling 627), crates/ui/src/kagan/settings.rs (ceiling 539) and crates/ui/src/kagan/shell.rs (ceiling 612).
-crates/ui/src/kagan/browser.rs 605
-crates/ui/src/kagan/browser/agent.rs 691
+# Cost: per-thread browser sessions keep one ThreadBrowser per thread in crates/ui/src/kagan/browser.rs (ceiling 795) and move the agent ops to lookup their own thread's session in crates/ui/src/kagan/browser/agent.rs (ceiling 745), including LRU page closing and failed-open cleanup.
+crates/ui/src/kagan/browser.rs 795
+crates/ui/src/kagan/browser/agent.rs 745
 crates/ui/src/kagan/shell.rs 612
 # Cost: RUST-07/28 background attachment staging and cached chat card/agent state add 40 lines to crates/ui/src/kagan/chat/attach.rs (ceiling 994), and RUST-28 embeds the cards entity in crates/ui/src/kagan/chat/composer.rs (ceiling 749); RUST-19's held-paste assertion adds a test-only accessor in crates/ui/src/terminal.rs (ceiling 727).
 crates/core/src/http.rs 622

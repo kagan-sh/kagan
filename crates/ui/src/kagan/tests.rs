@@ -168,21 +168,51 @@ impl Kagan {
     }
 
     pub(crate) fn browser_driver_for_test(&self) -> Option<kg_domain::ThreadId> {
-        self.browser.owner().cloned()
+        self.shown_browser_driver()
+    }
+
+    pub(crate) fn browser_driver_for_thread_for_test(
+        &self,
+        id: &kg_domain::ThreadId,
+    ) -> Option<kg_domain::ThreadId> {
+        self.browser
+            .sessions
+            .get(id)
+            .and_then(|session| session.agent.as_ref())
+            .map(|agent| agent.thread.clone())
+    }
+
+    pub(crate) fn browser_has_session_for_test(&self, id: &kg_domain::ThreadId) -> bool {
+        self.browser.has_session(id)
+    }
+
+    pub(crate) fn browser_tabs_for_thread_for_test(
+        &self,
+        id: &kg_domain::ThreadId,
+    ) -> Vec<(u32, bool, String)> {
+        self.browser
+            .sessions
+            .get(id)
+            .map_or_else(Vec::new, super::browser::ThreadBrowser::tabs_for_test)
+    }
+
+    fn shown_browser_driver(&self) -> Option<kg_domain::ThreadId> {
+        self.browser
+            .sessions
+            .get(self.browser.active.as_ref()?)
+            .and_then(|session| session.agent.as_ref())
+            .map(|agent| agent.thread.clone())
     }
 
     pub(crate) fn browser_tab_opens_for_test() -> usize {
         super::browser::TAB_OPENS.load(std::sync::atomic::Ordering::SeqCst)
     }
 
-    /// Makes `thread` the one driving the browser. No native page is built, so the tests can read the state.
+    /// Makes `thread` the one driving its own browser session. No native page is built, so the tests can read the state.
     pub(crate) fn drive_browser_for_test(&mut self, thread: kg_domain::ThreadId, url: &str) {
-        self.browser_set_active_url_for_test(url);
-        self.browser.agent = Some(super::browser::Agent {
-            thread,
-            url: url.to_owned(),
-            used: std::time::Instant::now(),
-        });
+        self.browser
+            .session_mut(&thread)
+            .drive_for_test(thread, url);
     }
 
     pub(crate) fn window_handle(&self) -> gpui::AnyWindowHandle {

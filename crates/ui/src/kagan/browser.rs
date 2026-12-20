@@ -9,6 +9,7 @@ use kg_domain::ThreadId;
 use kg_kit::base::TextView;
 use kg_kit::component::input::{InputEvent, InputState};
 use kg_kit::component::menu::PopupMenu;
+use std::collections::{BTreeSet, HashMap};
 #[cfg(target_os = "linux")]
 use std::time::Duration;
 use std::time::Instant;
@@ -21,6 +22,7 @@ mod tab;
 mod tabs_ops;
 mod view;
 
+use page::BrowserPage;
 use tab::{BrowserTab, BrowserTabs};
 
 pub(crate) mod act;
@@ -34,40 +36,29 @@ pub(super) struct Agent {
     pub(super) used: Instant,
 }
 
-pub(super) struct Browser {
-    address: Entity<InputState>,
-    tabs: BrowserTabs,
-    // Whether the page was last told to show. Tests read it, since they build no native page.
-    #[cfg(test)]
-    pub(super) shown: bool,
-    pub(super) agent: Option<Agent>,
-    driven_focus: FocusHandle,
-    pub(super) follow: u64,
-    pub(super) menu: Option<(Entity<PopupMenu>, Subscription)>,
-    _enter: Subscription,
+#[derive(Clone, PartialEq, Eq)]
+pub(super) enum SessionKey {
+    Thread(ThreadId),
+    Scratch,
 }
 
-impl Browser {
-    pub(super) fn new(window: &mut Window, cx: &mut Context<Kagan>) -> Self {
-        let address = cx.new(|cx| InputState::new(window, cx).placeholder("Enter URL…"));
-        let enter = cx.subscribe_in(&address, window, |this, _, event, window, cx| {
-            if matches!(event, InputEvent::PressEnter { .. }) {
-                this.open_address(window, cx);
-            }
-        });
-        Self {
-            address,
-            tabs: BrowserTabs::default(),
-            #[cfg(test)]
-            shown: false,
-            agent: None,
-            driven_focus: cx.focus_handle().tab_stop(true),
-            follow: 0,
-            menu: None,
-            _enter: enter,
+impl SessionKey {
+    pub(super) fn is_shown(&self, shown: Option<&ThreadId>) -> bool {
+        match self {
+            Self::Thread(id) => shown == Some(id),
+            Self::Scratch => shown.is_none(),
         }
     }
+}
 
+#[derive(Default)]
+pub(super) struct ThreadBrowser {
+    pub(super) tabs: BrowserTabs,
+    pub(super) agent: Option<Agent>,
+    pub(super) follow: u64,
+}
+
+impl ThreadBrowser {
     fn open(&mut self, url: &url::Url, window: &mut Window, cx: &mut Context<Kagan>) {
         let id = self.tabs.active_id();
         if let Some(tab) = self.tabs.find_mut(id) {
@@ -116,7 +107,7 @@ impl Browser {
                 .with_url(&initial)
                 .with_navigation_handler(|target| may_navigate(&target))
         })?;
-        Self::watch_page(&page, cx);
+        watch_page(&page, cx);
         #[cfg(target_os = "linux")]
         {
             let asks = Self::load_when_idle(page.clone(), again, window, cx);
@@ -152,27 +143,6 @@ impl Browser {
             return Err(error);
         }
         Ok(page)
-    }
-
-    fn watch_page(page: &Entity<WebPage>, cx: &mut Context<Kagan>) {
-        let events = page.read(cx).events();
-        let page = page.downgrade();
-        cx.spawn(async move |this, cx| {
-            while let Ok(event) = events.recv().await {
-                let Some(page) = page.upgrade() else {
-                    break;
-                };
-                if this
-                    .update(cx, |this, cx| {
-                        this.apply_page_event(page.entity_id(), event, cx);
-                    })
-                    .is_err()
-                {
-                    break;
-                }
-            }
-        })
-        .detach();
     }
 
     // 100 asks, 100 ms apart: the 10 s an agent's own load wait is given.
@@ -218,15 +188,11 @@ impl Browser {
         self.agent.is_some()
     }
 
-    pub(super) fn owner(&self) -> Option<&ThreadId> {
-        self.agent.as_ref().map(|agent| &agent.thread)
-    }
-
     pub(super) fn displayed_tab_id(&self) -> u32 {
         self.tabs.active_id()
     }
 
-    fn displayed_tab(&self) -> &BrowserTab {
+    pub(super) fn displayed_tab(&self) -> &BrowserTab {
         self.tabs.active()
     }
 
@@ -239,10 +205,6 @@ impl Browser {
     }
 
     fn sync_page(&mut self, shown: bool, cx: &mut App) {
-        #[cfg(test)]
-        {
-            self.shown = shown;
-        }
         let visible = self.displayed_tab_id();
         for tab in self.tabs.tabs_mut() {
             let want = shown && tab.id == visible;
@@ -261,48 +223,303 @@ impl Browser {
         }
     }
 
-    // Closing the tab ends the drive. The thread's page goes with it.
-    pub(super) fn close(&mut self, window: &mut Window, cx: &mut App) {
+    fn close_pages(&mut self, cx: &mut App) {
         self.sync_page(false, cx);
-        self.tabs.reset();
-        self.agent = None;
+        for tab in self.tabs.tabs_mut() {
+            tab.page = BrowserPage::Closed;
+            tab.note = None;
+            tab.passkey_blocked = false;
+            #[cfg(target_os = "linux")]
+            {
+                tab.asks = None;
+            }
+        }
         self.follow = self.follow.wrapping_add(1);
-        self.clear_state(window, cx);
+    }
+
+    pub(super) fn page_count(&self) -> usize {
+        self.tabs
+            .tabs()
+            .iter()
+            .filter(|tab| tab.page.id().is_some())
+            .count()
+    }
+
+    fn has_pages(&self) -> bool {
+        self.page_count() > 0
+    }
+
+    #[cfg(test)]
+    pub(in crate::kagan) fn drive_for_test(&mut self, thread: ThreadId, url: &str) {
+        let id = self.tabs.active_id();
+        if let Some(tab) = self.tabs.find_mut(id) {
+            tab.url = url.to_owned();
+        }
+        self.agent = Some(Agent {
+            thread,
+            url: url.to_owned(),
+            used: Instant::now(),
+        });
+    }
+
+    #[cfg(test)]
+    pub(in crate::kagan) fn tabs_for_test(&self) -> Vec<(u32, bool, String)> {
+        let active = self.tabs.active_id();
+        self.tabs
+            .tabs()
+            .iter()
+            .map(|tab| (tab.id, tab.id == active, tab.label()))
+            .collect()
+    }
+}
+
+fn watch_page(page: &Entity<WebPage>, cx: &mut Context<Kagan>) {
+    let events = page.read(cx).events();
+    let page = page.downgrade();
+    cx.spawn(async move |this, cx| {
+        while let Ok(event) = events.recv().await {
+            let Some(page) = page.upgrade() else {
+                break;
+            };
+            if this
+                .update(cx, |this, cx| {
+                    this.apply_page_event(page.entity_id(), event, cx);
+                })
+                .is_err()
+            {
+                break;
+            }
+        }
+    })
+    .detach();
+}
+
+pub(super) struct Browser {
+    address: Entity<InputState>,
+    // Whether the page was last told to show. Tests read it, since they build no native page.
+    #[cfg(test)]
+    pub(super) shown: bool,
+    #[cfg(test)]
+    pub(super) active: Option<ThreadId>,
+    driven_focus: FocusHandle,
+    pub(super) menu: Option<(Entity<PopupMenu>, Subscription)>,
+    _enter: Subscription,
+    pub(super) sessions: HashMap<ThreadId, ThreadBrowser>,
+    pub(super) scratch: ThreadBrowser,
+    clock: u64,
+    touched: HashMap<ThreadId, u64>,
+}
+
+impl Browser {
+    pub(super) fn new(window: &mut Window, cx: &mut Context<Kagan>) -> Self {
+        let address = cx.new(|cx| InputState::new(window, cx).placeholder("Enter URL…"));
+        let enter = cx.subscribe_in(&address, window, |this, _, event, window, cx| {
+            if matches!(event, InputEvent::PressEnter { .. }) {
+                this.open_address(window, cx);
+            }
+        });
+        Self {
+            address,
+            #[cfg(test)]
+            shown: false,
+            #[cfg(test)]
+            active: None,
+            driven_focus: cx.focus_handle().tab_stop(true),
+            menu: None,
+            _enter: enter,
+            sessions: HashMap::new(),
+            scratch: ThreadBrowser::default(),
+            clock: 0,
+            touched: HashMap::new(),
+        }
+    }
+
+    pub(super) fn session_mut(&mut self, thread_id: &ThreadId) -> &mut ThreadBrowser {
+        self.touch(thread_id);
+        self.sessions.entry(thread_id.clone()).or_default()
+    }
+
+    fn touch(&mut self, thread_id: &ThreadId) {
+        self.clock = self.clock.wrapping_add(1);
+        self.touched.insert(thread_id.clone(), self.clock);
+    }
+
+    pub(super) fn current(&self, thread_id: Option<&ThreadId>) -> &ThreadBrowser {
+        match thread_id {
+            Some(id) => self.sessions.get(id).unwrap_or(&self.scratch),
+            None => &self.scratch,
+        }
+    }
+
+    pub(super) fn has_session(&self, thread_id: &ThreadId) -> bool {
+        self.sessions.contains_key(thread_id)
+    }
+
+    fn session_for(&self, page: &Entity<WebPage>) -> Option<SessionKey> {
+        if self.scratch.tabs.tab_id_for_page(page).is_some() {
+            return Some(SessionKey::Scratch);
+        }
+        self.sessions
+            .iter()
+            .find(|(_, session)| session.tabs.tab_id_for_page(page).is_some())
+            .map(|(id, _)| SessionKey::Thread(id.clone()))
+    }
+
+    fn session_mut_for(&mut self, key: &SessionKey) -> Option<&mut ThreadBrowser> {
+        match key {
+            SessionKey::Thread(id) => {
+                self.touch(id);
+                self.sessions.get_mut(id)
+            }
+            SessionKey::Scratch => Some(&mut self.scratch),
+        }
+    }
+
+    fn follow_page(&mut self, page: &Entity<WebPage>) -> Option<u64> {
+        let key = self.session_for(page)?;
+        let session = self.session_mut_for(&key)?;
+        session.follow = session.follow.wrapping_add(1);
+        Some(session.follow)
+    }
+
+    pub(super) fn tab_mut_for_page(&mut self, page: gpui::EntityId) -> Option<&mut BrowserTab> {
+        if let Some(index) = self.scratch.tabs.index_of_page_id(page) {
+            return Some(&mut self.scratch.tabs.tabs_mut()[index]);
+        }
+        for session in self.sessions.values_mut() {
+            if let Some(index) = session.tabs.index_of_page_id(page) {
+                return Some(&mut session.tabs.tabs_mut()[index]);
+            }
+        }
+        None
+    }
+
+    pub(super) fn pages(&self) -> Vec<Entity<WebPage>> {
+        let mut pages = self.scratch.tabs.pages();
+        for session in self.sessions.values() {
+            pages.extend(session.tabs.pages());
+        }
+        pages
+    }
+
+    pub(super) fn sync_page(&mut self, shown: Option<&ThreadId>, visible: bool, cx: &mut App) {
+        self.set_shown(shown, visible, cx);
+        self.evict_hidden(shown, cx);
+    }
+
+    fn set_shown(&mut self, shown: Option<&ThreadId>, visible: bool, cx: &mut App) {
+        #[cfg(test)]
+        {
+            self.shown = visible;
+            self.active = shown.cloned();
+        }
+        if let Some(id) = shown {
+            self.touch(id);
+        }
+        for (id, session) in &mut self.sessions {
+            let want = visible && Some(id) == shown;
+            session.sync_page(want, cx);
+        }
+        if shown.is_none() {
+            self.scratch.sync_page(visible, cx);
+        } else {
+            self.scratch.sync_page(false, cx);
+        }
+    }
+
+    fn evict_hidden(&mut self, shown: Option<&ThreadId>, cx: &mut App) {
+        let limit = crate::web_page::MAX_LIVE_PAGES;
+        loop {
+            let hidden: usize = self
+                .sessions
+                .iter()
+                .filter(|(id, session)| Some(*id) != shown && session.agent.is_none())
+                .map(|(_, session)| session.page_count())
+                .sum();
+            if hidden <= limit {
+                break;
+            }
+            let Some(oldest) = self
+                .sessions
+                .iter()
+                .filter(|(id, session)| {
+                    Some(*id) != shown && session.agent.is_none() && session.has_pages()
+                })
+                .min_by_key(|(id, _)| self.touched.get(*id).copied().unwrap_or(0))
+                .map(|(id, _)| id.clone())
+            else {
+                break;
+            };
+            let Some(session) = self.sessions.get_mut(&oldest) else {
+                break;
+            };
+            session.close_pages(cx);
+        }
     }
 
     pub(super) fn leave_thread(&mut self, window: &mut Window, cx: &mut App) {
-        self.sync_page(false, cx);
-        self.follow = self.follow.wrapping_add(1);
-        if self.agent.is_none() {
-            self.tabs.reset();
-        }
-        self.clear_state(window, cx);
-    }
-
-    fn clear_state(&mut self, window: &mut Window, cx: &mut App) {
-        self.tabs.active_mut().note = None;
+        self.set_shown(None, false, cx);
         self.menu = None;
         self.address.update(cx, |address, cx| {
             address.set_value(String::new(), window, cx);
         });
     }
 
+    fn remove_session(&mut self, id: &ThreadId, cx: &mut App) {
+        if let Some(mut session) = self.sessions.remove(id) {
+            session.sync_page(false, cx);
+            session.follow = session.follow.wrapping_add(1);
+        }
+        self.touched.remove(id);
+    }
+
+    pub(super) fn close(
+        &mut self,
+        thread_id: Option<&ThreadId>,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        self.menu = None;
+        if let Some(id) = thread_id {
+            self.remove_session(id, cx);
+        } else {
+            self.scratch.sync_page(false, cx);
+            self.scratch.tabs.reset();
+            self.scratch.agent = None;
+            self.scratch.follow = self.scratch.follow.wrapping_add(1);
+        }
+        self.address.update(cx, |address, cx| {
+            address.set_value(String::new(), window, cx);
+        });
+    }
+
+    pub(super) fn retain_threads(&mut self, live: &BTreeSet<ThreadId>, cx: &mut App) {
+        let gone: Vec<ThreadId> = self
+            .sessions
+            .keys()
+            .filter(|id| !live.contains(*id))
+            .cloned()
+            .collect();
+        for id in gone {
+            self.remove_session(&id, cx);
+        }
+    }
+
     #[cfg(test)]
-    #[cfg(unix)]
     pub(super) fn address(&self, cx: &App) -> String {
         self.address.read(cx).value().to_string()
     }
 
-    pub(super) fn holds_focus(&self, window: &Window, cx: &App) -> bool {
+    pub(super) fn holds_focus(&self, shown: Option<&ThreadId>, window: &Window, cx: &App) -> bool {
         self.address.focus_handle(cx).contains_focused(window, cx)
             || self.menu.as_ref().is_some_and(|(menu, _)| {
                 menu.read(cx).focus_handle(cx).contains_focused(window, cx)
             })
-            || self.driven() && self.driven_focus.contains_focused(window, cx)
+            || self.current(shown).driven() && self.driven_focus.contains_focused(window, cx)
     }
 
-    pub(super) fn focus(&self, window: &mut Window, cx: &mut App) {
-        if self.driven() {
+    pub(super) fn focus(&self, shown: Option<&ThreadId>, window: &mut Window, cx: &mut App) {
+        if self.current(shown).driven() {
             window.focus(&self.driven_focus, cx);
             return;
         }
@@ -374,25 +591,34 @@ pub(super) fn secure(typed: &str) -> bool {
 }
 
 impl Kagan {
+    pub(super) fn shown_browser(&self, cx: &App) -> &ThreadBrowser {
+        self.browser.current(self.shown_thread(cx).as_ref())
+    }
+
+    pub(super) fn shown_browser_mut(&mut self, cx: &App) -> &mut ThreadBrowser {
+        let shown = self.shown_thread(cx);
+        match shown.as_ref() {
+            Some(id) => self.browser.session_mut(id),
+            None => &mut self.browser.scratch,
+        }
+    }
+
+    pub(super) fn browser_driven(&self, cx: &App) -> bool {
+        self.shown_browser(cx).driven()
+    }
+
     pub(super) fn browser_drawn(&self, cx: &App) -> bool {
         self.right_drawn()
             && super::right::selected_tab(self, cx) == Some(super::right::Tab::Browser)
-            && self.held_elsewhere(cx).is_none()
-    }
-
-    // The thread driving the browser, when the thread on screen is not that one. Its page is not
-    // this thread's to show or to navigate.
-    pub(super) fn held_elsewhere(&self, cx: &App) -> Option<ThreadId> {
-        let owner = self.browser.owner()?;
-        (self.shown_thread(cx).as_ref() != Some(owner)).then(|| owner.clone())
     }
 
     pub(super) fn sync_browser(&mut self, cx: &mut App) {
         if self.browser.menu.is_some() && !self.browser_narrow(cx) {
             self.browser.menu = None;
         }
-        let shown = self.browser_drawn(cx);
-        self.browser.sync_page(shown, cx);
+        let drawn = self.browser_drawn(cx);
+        let shown = self.shown_thread(cx);
+        self.browser.sync_page(shown.as_ref(), drawn, cx);
     }
 
     // Hides the page in the step that stops drawing it. Showing waits for the render, which places
@@ -400,12 +626,14 @@ impl Kagan {
     pub(super) fn hide_browser(&mut self, cx: &mut App) {
         self.browser.menu = None;
         if !self.browser_drawn(cx) {
-            self.browser.sync_page(false, cx);
+            let shown = self.shown_thread(cx);
+            self.browser.sync_page(shown.as_ref(), false, cx);
         }
     }
 
     pub(super) fn stop_agent(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.end_agent(window, cx);
+        let shown = self.shown_thread(cx);
+        self.end_agent(shown.as_ref(), window, cx);
         self.sync_browser(cx);
         self.focus_right_tab(window, cx);
         cx.notify();
@@ -425,23 +653,30 @@ impl Kagan {
             LinkTarget::System => return cx.open_url(link),
             LinkTarget::Blocked => return,
         };
-        if self.held_elsewhere(cx).is_some() {
-            cx.open_url(link);
-            return;
-        }
         #[cfg(test)]
         TAB_OPENS.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-        let id = self.browser.tabs.active_id();
-        let Ok(page) = self.browser.page_for(id, &url, window, cx) else {
+        let key = self.shown_thread(cx);
+        let opened = {
+            let session = match key.as_ref() {
+                Some(id) => self.browser.session_mut(id),
+                None => &mut self.browser.scratch,
+            };
+            let id = session.tabs.active_id();
+            let page = session.page_for(id, &url, window, cx).ok();
+            if let Some(page) = &page
+                && let Some(tab) = session.tabs.find_mut(id)
+            {
+                tab.page.open(page.clone());
+                url.as_str().clone_into(&mut tab.url);
+                tab.note = None;
+                tab.passkey_blocked = false;
+            }
+            page
+        };
+        let Some(page) = opened else {
             cx.open_url(link);
             return;
         };
-        if let Some(tab) = self.browser.tabs.find_mut(id) {
-            tab.page.open(page.clone());
-            url.as_str().clone_into(&mut tab.url);
-            tab.note = None;
-            tab.passkey_blocked = false;
-        }
         self.open_browser(window, cx);
         self.follow_address(page, cx);
         cx.notify();
@@ -449,32 +684,39 @@ impl Kagan {
 
     fn open_address(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let typed = self.browser.address.read(cx).value().to_string();
-        match page_url(&typed) {
-            Some(url) => {
-                let id = self.browser.tabs.active_id();
-                let page = self.browser.tabs.find(id).and_then(BrowserTab::page_cloned);
-                if let Some(tab) = self.browser.tabs.find_mut(id) {
+        let shown = self.shown_thread(cx);
+        if let Some(url) = page_url(&typed) {
+            let page = {
+                let session = match shown.as_ref() {
+                    Some(id) => self.browser.session_mut(id),
+                    None => &mut self.browser.scratch,
+                };
+                let id = session.tabs.active_id();
+                let page = session.tabs.find(id).and_then(BrowserTab::page_cloned);
+                if let Some(tab) = session.tabs.find_mut(id) {
                     tab.note = None;
                     tab.passkey_blocked = false;
                 }
                 if let Some(page) = &page {
                     page.read(cx).arm();
                 }
-                self.browser.open(&url, window, cx);
-                if self
-                    .browser
-                    .tabs
-                    .find(id)
-                    .is_some_and(|tab| tab.note.is_none())
-                    && let Some(page) = self.browser.tabs.find(id).and_then(BrowserTab::page_cloned)
-                {
-                    self.follow_address(page, cx);
+                session.open(&url, window, cx);
+                if session.tabs.find(id).is_some_and(|tab| tab.note.is_none()) {
+                    session.tabs.find(id).and_then(BrowserTab::page_cloned)
+                } else {
+                    None
                 }
+            };
+            if let Some(page) = page {
+                self.follow_address(page, cx);
             }
-            None => {
-                self.browser.tabs.active_mut().note =
-                    Some("Type a web address, such as example.com.".into());
-            }
+        } else {
+            let session = match shown.as_ref() {
+                Some(id) => self.browser.session_mut(id),
+                None => &mut self.browser.scratch,
+            };
+            session.tabs.active_mut().note =
+                Some("Type a web address, such as example.com.".into());
         }
         cx.notify();
     }
