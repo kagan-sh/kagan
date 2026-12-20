@@ -1,4 +1,5 @@
 # Product Rust per-file ceilings, allow_expect ceiling and no dead_code allow or expect.
+# Cost: moving a thread to another project refreshes its folder-bound views: thread/mod.rs keeps the checkout transfer (ceiling 646), ui/kagan/threads.rs tracks the shown thread's project and environment (ceiling 737), ui/kagan/changes.rs resets and reloads by that key (ceiling 626), and ui/kagan/chat.rs holds the chat's folder key (ceiling 172).
 # Product Rust growth against the PR base is checked by python3 -I scripts/check.py size-budget --base.
 # Cost: terminal and changes-panel idle wakeups: workspace/mod.rs carries the watch wake channel and test tick counter (ceiling 646 after H2).
 # Cost: the workspace refresh generation gate adds one touch per local mutation in thread/mod.rs (ceiling 631), thread/archive.rs (731) and thread/interaction.rs (705), plus the Refresh state and test hold signal in workspace/mod.rs (652).
@@ -38,7 +39,7 @@ crates/plugins/src/runtime/host/mod.rs 763
 crates/plugins/src/runtime/sidecar/supervisor.rs 610
 crates/ui/src/kagan/sidebar/list.rs 540
 crates/ui/src/theme/catalog.rs 777
-crates/ui/src/kagan/chat.rs 171
+crates/ui/src/kagan/chat.rs 172
 crates/ui/src/kagan/chat/edit.rs 787
 crates/domain/src/event.rs 606
 crates/domain/src/op/thread.rs 508
@@ -46,12 +47,13 @@ crates/store/src/store/thread.rs 720
 crates/ui/src/kagan/chat/part.rs 995
 # Cost: the row title cut cache hashes borrowed fields before cloning keys on a miss and includes the extra-small space step in its dimensions: crates/ui/src/kagan/chat/work/row.rs (ceiling 625).
 crates/ui/src/kagan/chat/work/row.rs 625
+crates/ui/src/kagan/changes.rs 626
 crates/ui/src/kagan/chat/body.rs 739
 crates/ui/src/kagan/chat/attach.rs 994
 crates/ui/src/kagan/chat/mode.rs 671
 crates/ui/src/kagan/chat/prototype.rs 599
-crates/ui/src/kagan/threads.rs 717
-crates/core/src/thread/mod.rs 634
+crates/ui/src/kagan/threads.rs 737
+crates/core/src/thread/mod.rs 646
 crates/ui/src/kagan/picker/render.rs 563
 crates/kg/src/socket.rs 322
 crates/plugins/src/authoring/manifest/mod.rs 270
@@ -84,7 +86,7 @@ crates/ui/src/web_page.rs 589
 crates/terminal/src/pty.rs 293
 crates/ui/src/kagan/web_panel/native.rs 500
 crates/ui/src/ui_driver.rs 816
-crates/ui/src/web.rs 651
+crates/ui/src/web.rs 656
 crates/webview/src/macos/delegates.rs 499
 crates/webview/src/linux/webview.rs 618
 crates/webview/src/linux/mod.rs 398
@@ -110,3 +112,4 @@ crates/domain/src/op/check.rs 604
 # Cost: Wave R5 Rust maintainability adds lock/log helpers, typed errors, Debug impls, webview parity fixes, and bool-to-enum changes across crates; ceilings raised for the listed files.
 # Cost: Wave R5 review fixes keep one cast expect in the Windows pointer rounding and add the capture enum and regression tests; allow_expect rises to 25.
 # Cost: the Linux browser handoff resets the reused WebKitGTK session (cookies, storage and history) before an agent takes over: crates/webview/src/linux/webview.rs (ceiling 618) and crates/ui/src/web_page.rs (ceiling 576).
+# Cost: loopback localhost aliases and safe child-frame documents for VS Code webviews raise crates/ui/src/web.rs to 656.

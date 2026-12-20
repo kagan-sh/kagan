@@ -139,6 +139,7 @@ pub(crate) struct ChatView {
     dismissed: Option<String>,
     // The folder's files, read once per chat.
     files: picker::Files,
+    folder_key: Option<crate::kagan::ThreadKey>,
     // The command a picked draft leads with, and the hint it asked for.
     command_hint: Option<(String, String)>,
     editing: Option<Editing>,

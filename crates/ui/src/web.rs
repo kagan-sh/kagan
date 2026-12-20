@@ -41,14 +41,18 @@ pub(crate) fn allowed(url: &str, grants: &[ViewGrant]) -> Result<(), &'static st
     if !matches!(parsed.scheme(), "http" | "https") {
         return Err(REFUSED_SCHEME);
     }
+    if !parsed.username().is_empty() || parsed.password().is_some() {
+        return Err(REFUSED_HOST);
+    }
     let Some(host) = parsed.host_str() else {
         return Err(REFUSED_SCHEME);
     };
     let port = parsed.port_or_known_default().ok_or(REFUSED_HOST)?;
     if grants.iter().any(|grant| {
         grant.scheme.as_str() == parsed.scheme()
-            && grant.host.eq_ignore_ascii_case(host)
             && grant.port == port
+            && (grant.host.eq_ignore_ascii_case(host)
+                || (grant.host.eq_ignore_ascii_case("127.0.0.1") && loopback_name(host)))
     }) {
         Ok(())
     } else {
@@ -56,8 +60,15 @@ pub(crate) fn allowed(url: &str, grants: &[ViewGrant]) -> Result<(), &'static st
     }
 }
 
+fn loopback_name(host: &str) -> bool {
+    host == "localhost" || (host_token(host) && host.ends_with(".localhost"))
+}
+
 pub(crate) fn panel_allows(plugin: &str, grants: &[ViewGrant], target: &str) -> bool {
-    allows_navigation(plugin, target) || allowed(target, grants).is_ok()
+    let origin = |url: &str| allows_navigation(plugin, url) || allowed(url, grants).is_ok();
+    origin(target)
+        || matches!(target, "about:blank" | "about:srcdoc")
+        || target.strip_prefix("blob:").is_some_and(origin)
 }
 
 pub(crate) fn panel_target(

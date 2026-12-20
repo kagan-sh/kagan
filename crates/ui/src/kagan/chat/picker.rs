@@ -236,6 +236,24 @@ impl ChatView {
         }
     }
 
+    pub(super) fn sync_folder(&mut self, cx: &mut Context<Self>) {
+        let key = crate::kagan::ThreadKey::of(self.thread.clone(), cx);
+        if self.folder_key == key {
+            return;
+        }
+        self.folder_key = key;
+        self.files = Files::Idle;
+        if matches!(self.popover, Some(ActivePopover::Project(_))) {
+            self.popover = None;
+        }
+        let file_picker = self
+            .picker()
+            .is_some_and(|picker| picker.trigger == Trigger::File);
+        if file_picker {
+            self.load_files(cx);
+        }
+    }
+
     // A later command list replaces the rows of a list already open, so `/` never shows a stale
     // snapshot the agent has moved past.
     pub(super) fn refresh_commands(&mut self) {
@@ -351,7 +369,7 @@ impl ChatView {
 
     // The folder's files arrive on the background executor; a list already open over them takes
     // them, and keeps the query it was given.
-    fn load_files(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn load_files(&mut self, cx: &mut Context<Self>) {
         if !matches!(self.files, Files::Idle) {
             return;
         }
@@ -359,6 +377,7 @@ impl ChatView {
             id: self.thread.clone(),
         });
         let read = kg_core::Workspace::dispatch(op, cx);
+        let key = self.folder_key.clone();
         self.files = Files::Loading {
             _task: cx.spawn(async move |this, cx| {
                 let files: Vec<String> = match read.await {
@@ -369,6 +388,9 @@ impl ChatView {
                     _ => Vec::new(),
                 };
                 _ = this.update(cx, |this, cx| {
+                    if this.folder_key != key {
+                        return;
+                    }
                     this.files = Files::Loaded(files);
                     let choices = this.mention_choices(cx);
                     let note = Trigger::File.note(&this.files);
