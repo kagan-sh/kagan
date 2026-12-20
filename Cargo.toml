@@ -12,7 +12,6 @@ publish = false
 kg-core = { path = "crates/core" }
 kg-domain = { path = "crates/domain" }
 kg-process = { path = "crates/process" }
-kg-protocol = { path = "crates/protocol" }
 kg-script = { path = "crates/script" }
 kg-plugins = { path = "crates/plugins" }
 kg-store = { path = "crates/store" }

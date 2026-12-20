@@ -68,7 +68,8 @@ if [ "$1" = metadata ]; then
 {"id":"kg-terminal","name":"kg-terminal","dependencies":[{"name":"kg-process","kind":null}]},
 {"id":"kg-webview","name":"kg-webview","dependencies":[{"name":"kg-kit","kind":null}]},
 {"id":"kg-watch","name":"kg-watch","dependencies":[]},
-{"id":"kg-kit","name":"kg-kit","dependencies":[]}
+{"id":"kg-kit","name":"kg-kit","dependencies":[]},
+{"id":"kg-protocol","name":"kg-protocol","dependencies":[{"name":"kg-domain","kind":null},{"name":"kg-terminal","kind":null}]}
 ],"resolve":{"nodes":[]}}
 JSON
   exit 0
