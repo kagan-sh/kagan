@@ -34,7 +34,7 @@ windows-sys = { workspace = true, features = ["Win32_Storage_FileSystem"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 flate2 = "=1.1.11"
-tar = { version = "=0.4.46", default-features = false }
+tar = { version = "=0.4.47", default-features = false }
 
 [features]
 test = []

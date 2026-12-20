@@ -1330,6 +1330,36 @@ impl Element for Inline {
         }
 
         if !is_selection {
+            window.on_mouse_event({
+                let links = self.links.clone();
+                let text_layout = text_layout.clone();
+                let hitbox = hitbox.clone();
+                let link_click_handler = self.link_click_handler.clone();
+                move |event: &MouseDownEvent, phase, window, cx| {
+                    if !phase.bubble()
+                        || event.button != MouseButton::Right
+                        || !hitbox.is_hovered(window)
+                    {
+                        return;
+                    }
+                    let Some(link) = Self::link_for_position(&text_layout, &links, event.position)
+                    else {
+                        return;
+                    };
+                    let click = ClickEvent::Mouse(MouseClickEvent {
+                        down: event.clone(),
+                        up: MouseUpEvent {
+                            button: event.button,
+                            position: event.position,
+                            modifiers: event.modifiers,
+                            click_count: event.click_count,
+                        },
+                    });
+                    if handle_link_click(&link_click_handler, link.url, click, window, cx) {
+                        cx.stop_propagation();
+                    }
+                }
+            });
             // click to open link
             window.on_mouse_event({
                 let links = self.links.clone();
@@ -1339,7 +1369,10 @@ impl Element for Inline {
                 let link_click_handler = self.link_click_handler.clone();
 
                 move |event: &MouseUpEvent, phase, window, cx| {
-                    if !phase.bubble() || !hitbox.is_hovered(window) {
+                    if event.button == MouseButton::Right
+                        || !phase.bubble()
+                        || !hitbox.is_hovered(window)
+                    {
                         return;
                     }
                     if text_view_state

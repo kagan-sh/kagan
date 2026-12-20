@@ -252,6 +252,7 @@ pub(crate) struct Kagan {
     open_thread: Option<Thread>,
     archived: Entity<archived::Page>,
     browser: browser::Browser,
+    link_menu: Option<browser::links::LinkMenu>,
     _subscriptions: Vec<Subscription>,
     setup_replay: bool,
     agent_scan: Option<Task<()>>,
