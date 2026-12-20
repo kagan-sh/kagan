@@ -1,6 +1,6 @@
 ---
 name: kg-ui
-description: "Drive, click, type into, or screenshot the kagan window with kg ui instead of cliclick, osascript, or screencapture. Cannot approve powers."
+description: "Drive, click, type into, screenshot, or open the design gallery in the kagan window with kg ui instead of cliclick, osascript, or screencapture. Cannot approve powers."
 ---
 
 # Driving the kagan Window (`kg ui`)
@@ -38,7 +38,7 @@ kg ui resize <width> <height>
 2. Run `kg guide ui` for full flags.
 3. Run `kg ui snapshot` to get exact element ids before calling `click`, `type`, `key`, `scroll`, or `drag` (`--hold`, then `drop` or `key escape`).
 4. `kg ui screenshot <path>` writes a PNG to that path (required argument). `kg ui scroll <id> <dy>` scrolls by pixels: a negative dy scrolls down, a positive dy scrolls up (scroll down 300 px is `-300`). `kg ui resize <width> <height>` resizes an offscreen window. `kg ui attach <path>` attaches a file to the shown chat's prompt. `kg ui click <id>` may take `--within <id>`.
-5. Web panels: `kg ui snapshot` lists a plugin page as a document named by its title, with refs `<panel-node-id>/<n>`. `kg ui fill`, `press`, `select`, `click`, and `scroll` on those refs drive the page only in a plugin preview window (`kg plugin preview`); in the person's own window they are refused with `web panel actions are allowed only in a plugin preview window; snapshot works in any window`. `kg ui type` and `kg ui key` still go to the window focus. `kg browser` drives Browser tab pages, not plugin panels.
+5. Web panels: `kg ui snapshot` lists a plugin page as a document named by its title, with refs `<panel-node-id>/<n>` (`kg surface snapshot <plugin> <panel>` also works in any window). Mutating page verbs (`kg ui fill|press|select|click|scroll` on those refs, and `kg surface click|fill|type|press|select|scroll <plugin> <panel>`) drive the page only in a plugin preview window (`kg plugin preview`); in the person's own window they are refused with `web panel actions are allowed only in a plugin preview window; snapshot works in any window`. `kg ui type` and `kg ui key` still go to the window focus. `kg browser` drives Browser tab pages, not plugin panels.
 6. Combine `kg ui` with other commands (`kg thread`, `kg theme`, `kg diff`) to verify state changes.
 
 ## Known control ids in a chat thread
