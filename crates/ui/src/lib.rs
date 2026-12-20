@@ -25,8 +25,10 @@ pub use brand::{Assets, prepare_window};
 pub use presentation::{Presentation, set_presentation};
 
 /// Sets up the Workbench theme. Call once, after `kg_core::Workspace::open`
-/// and `kg_kit::init`, before the first [`open_window`].
+/// and `kg_kit::init`, before the first [`open_window`]; on Linux popups stay inside the window.
 pub fn init(cx: &mut App) {
+    #[cfg(target_os = "linux")]
+    kg_kit::base::set_popups_beyond_window(false, cx);
     theme::load_fonts(cx);
     let themes = kg_core::Workspace::global(cx)
         .read(cx)
@@ -125,5 +127,7 @@ pub(crate) fn show_preview(thread: Option<kg_domain::ThreadId>, path: String, cx
 /// When the platform cannot open a window.
 pub fn show_start_failure(message: String, cx: &mut App) -> Task<gpui::Result<()>> {
     kg_kit::init(cx);
+    #[cfg(target_os = "linux")]
+    kg_kit::base::set_popups_beyond_window(false, cx);
     failed::show(message.into(), cx)
 }
