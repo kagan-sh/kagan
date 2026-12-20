@@ -13,6 +13,7 @@ mod extra;
 mod guide;
 #[cfg(unix)]
 mod notify;
+#[cfg(unix)]
 mod pi;
 mod plugin;
 mod preview;

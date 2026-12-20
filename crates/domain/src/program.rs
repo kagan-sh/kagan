@@ -44,12 +44,14 @@ pub const AGENT_MARKS: &[(&str, &str)] = &[
     ("agy", "agents/antigravity.svg"),
 ];
 
+/// The protocol a program speaks that lets kagan open it as a chat.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ChatProtocol {
     Acp,
     PiRpc,
 }
 
+/// How a known agent is run as a chat and which protocol it speaks.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ChatCommand {
     pub program: &'static str,
@@ -57,6 +59,7 @@ pub struct ChatCommand {
     pub protocol: ChatProtocol,
 }
 
+/// The chat command of each known agent that opens as a chat.
 pub const CHAT_COMMANDS: &[(&str, ChatCommand)] = &[
     (
         "claude",
@@ -118,8 +121,7 @@ fn stem(line: &str) -> Option<String> {
     )
 }
 
-/// The chat command of the agent `line` runs. A path or a file extension on the command is
-/// dropped; the arguments are never read.
+/// The chat command of the agent `line` runs; a path or extension is dropped.
 #[must_use]
 pub fn chat_command(line: &str) -> Option<ChatCommand> {
     let stem = stem(line)?;
@@ -129,8 +131,7 @@ pub fn chat_command(line: &str) -> Option<ChatCommand> {
         .map(|(_, command)| *command)
 }
 
-/// The [`AGENT_MARKS`] entry, command name and mark path, of the agent `line` runs. A path or a
-/// file extension on the command is dropped; the arguments are never read.
+/// The [`AGENT_MARKS`] entry of the agent `line` runs; a path or extension is dropped.
 #[must_use]
 pub fn agent_mark(line: &str) -> Option<(&'static str, &'static str)> {
     let stem = stem(line)?;
@@ -140,8 +141,7 @@ pub fn agent_mark(line: &str) -> Option<(&'static str, &'static str)> {
         .find(|(known, _)| *known == stem)
 }
 
-/// The short name a person knows a program by: its known label, else its file name. A path or
-/// the arguments on the line are dropped; the arguments are never read.
+/// The short name a person knows a program by: its known label, else its file name.
 #[must_use]
 pub fn program_label(line: &str) -> String {
     let Some(stem) = stem(line).or_else(|| split_program(line).ok().map(|(command, _)| command))

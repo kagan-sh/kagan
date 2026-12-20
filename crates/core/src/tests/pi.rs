@@ -206,6 +206,97 @@ async fn pi_chat_keeps_the_line_and_integration_args_and_streams_a_reply(cx: &mu
     stop(&id, cx).await;
 }
 
+async fn two_completed_turns(
+    fixture: &Fixture,
+    agent: &PiAgent,
+    cx: &mut TestAppContext,
+) -> (ThreadId, Vec<EventKind>) {
+    let id = start(fixture, agent, "", cx).await;
+    input(&id, "one", cx).await;
+    wait_for(&id, |kinds| ended(kinds, TurnOutcome::Completed), cx).await;
+    input(&id, "two", cx).await;
+    let kinds = wait_for(
+        &id,
+        |kinds| {
+            kinds
+                .iter()
+                .filter(|kind| matches!(kind, EventKind::TurnEnded { .. }))
+                .count()
+                >= 2
+        },
+        cx,
+    )
+    .await;
+    (id, kinds)
+}
+
+#[gpui::test]
+async fn pi_a_finished_tool_call_does_not_hide_the_same_partial_in_the_next_turn(
+    cx: &mut TestAppContext,
+) {
+    let fixture = Fixture::new(cx).await;
+    let agent = PiAgent::new();
+    let call = json!({
+        "id": "c1",
+        "name": "read",
+        "args": {"path": "src/lib.rs"},
+        "partial": "same",
+        "result": "done",
+        "is_error": false
+    });
+    agent.turns(&[json!({"tools": [call.clone()]}), json!({"tools": [call]})]);
+    let (id, kinds) = two_completed_turns(&fixture, &agent, cx).await;
+    let partials = kinds
+        .iter()
+        .filter(|kind| match kind {
+            EventKind::Tool(call) => {
+                call.id == "c1" && call.status.is_none() && call.output.as_deref() == Some("same")
+            }
+            _ => false,
+        })
+        .count();
+    assert_eq!(partials, 2, "{kinds:?}");
+    stop(&id, cx).await;
+}
+
+#[gpui::test]
+async fn pi_an_open_tool_from_an_earlier_turn_is_not_failed_by_a_later_truncated_turn(
+    cx: &mut TestAppContext,
+) {
+    let fixture = Fixture::new(cx).await;
+    let agent = PiAgent::new();
+    agent.turns(&[
+        json!({"tools": [{"id": "stale", "name": "read", "args": {}}]}),
+        json!({
+            "tools": [{"id": "fresh", "name": "read", "args": {}}],
+            "events": [{
+                "type": "tool_execution_update",
+                "pad": "x".repeat(kg_domain::TEXT_MAX)
+            }]
+        }),
+    ]);
+    let (id, kinds) = two_completed_turns(&fixture, &agent, cx).await;
+    let failed = |id: &str| {
+        kinds.iter().any(|kind| {
+            matches!(
+                kind,
+                EventKind::Tool(ToolCall {
+                    id: got,
+                    status: Some(ToolStatus::Failed),
+                    output: Some(output),
+                    ..
+                }) if got == id && output == "output too long to read"
+            )
+        })
+    };
+    assert!(failed("fresh"), "{kinds:?}");
+    assert!(
+        !failed("stale"),
+        "an earlier turn's open tool stays closed: {kinds:?}"
+    );
+    stop(&id, cx).await;
+}
+
 #[gpui::test]
 async fn pi_start_again_passes_the_stored_session_id_and_reports_loaded(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;

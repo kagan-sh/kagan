@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use std::collections::BTreeSet;
 use std::time::Duration;
 
 use futures::FutureExt as _;
@@ -23,7 +23,7 @@ struct Session {
     state: wire::State,
     options: Vec<ThreadOption>,
     last: Option<map::AssistantEnd>,
-    open_tools: HashSet<String>,
+    open_tools: BTreeSet<String>,
     truncated: bool,
     unread: Unread,
     repeats: Repeats,
@@ -108,7 +108,7 @@ async fn open_session(
         options: options.clone(),
         state,
         last: None,
-        open_tools: HashSet::new(),
+        open_tools: BTreeSet::new(),
         truncated: false,
         unread: Unread::default(),
         repeats: Repeats::default(),
@@ -383,6 +383,7 @@ async fn handle_tool_end(
     events: &async_channel::Sender<AcpEvent>,
 ) {
     session.open_tools.remove(&end.tool_call_id);
+    session.repeats.forget(&end.tool_call_id);
     send_log(
         events,
         EventKind::Tool(map::tool_end(&end.tool_call_id, &end.result, end.is_error)),
@@ -472,16 +473,19 @@ async fn settle(
     aborted: bool,
     events: &async_channel::Sender<AcpEvent>,
 ) {
+    let truncated = std::mem::take(&mut session.truncated);
+    let open = std::mem::take(&mut session.open_tools);
     let (outcome, error) = map::outcome(aborted, session.last.take().as_ref());
-    if session.truncated {
-        session.truncated = false;
+    if truncated {
         send_log(
             events,
             map::notice(NoticeSeverity::Warning, "a Pi record was too long to read"),
         )
         .await;
-        let open: Vec<String> = session.open_tools.drain().collect();
-        for id in open {
+    }
+    for id in open {
+        session.repeats.forget(&id);
+        if truncated {
             send_log(
                 events,
                 EventKind::Tool(ToolCall {

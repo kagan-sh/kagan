@@ -22,6 +22,10 @@ impl Repeats {
         self.0.is_empty()
     }
 
+    pub(super) fn forget(&mut self, id: &str) {
+        self.0.remove(id);
+    }
+
     pub(super) fn repeats(&mut self, tool: &ToolCall) -> bool {
         let last = self.0.remove(&tool.id);
         let Some(output) = &tool.output else {

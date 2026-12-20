@@ -58,6 +58,7 @@ crates/core/src/thread/interaction/answer.rs 4
 crates/core/src/thread/mod.rs 3
 crates/core/src/thread/notify.rs 15
 crates/core/src/thread/options.rs 12
+crates/core/src/thread/program.rs 6
 crates/core/src/thread/queue.rs 26
 crates/core/src/thread/read.rs 7
 crates/core/src/thread/run.rs 8
@@ -463,4 +464,3 @@ crates/webview/src/windows/mod.rs 1
 crates/webview/src/windows/pointer.rs 7
 crates/webview/src/windows/protocol.rs 6
 crates/webview/src/windows/webview.rs 30
-crates/core/src/thread/program.rs 6
