@@ -22,6 +22,7 @@ mod tab;
 mod tabs_ops;
 mod view;
 
+use page::BrowserPage;
 use tab::{BrowserTab, BrowserTabs};
 
 pub(crate) mod act;
@@ -222,10 +223,17 @@ impl ThreadBrowser {
         }
     }
 
-    fn reset(&mut self, cx: &mut App) {
+    fn close_pages(&mut self, cx: &mut App) {
         self.sync_page(false, cx);
-        self.tabs.reset();
-        self.agent = None;
+        for tab in self.tabs.tabs_mut() {
+            tab.page = BrowserPage::Closed;
+            tab.note = None;
+            tab.passkey_blocked = false;
+            #[cfg(target_os = "linux")]
+            {
+                tab.asks = None;
+            }
+        }
         self.follow = self.follow.wrapping_add(1);
     }
 
@@ -395,6 +403,11 @@ impl Browser {
     }
 
     pub(super) fn sync_page(&mut self, shown: Option<&ThreadId>, visible: bool, cx: &mut App) {
+        self.set_shown(shown, visible, cx);
+        self.evict_hidden(shown, cx);
+    }
+
+    fn set_shown(&mut self, shown: Option<&ThreadId>, visible: bool, cx: &mut App) {
         #[cfg(test)]
         {
             self.shown = visible;
@@ -412,7 +425,6 @@ impl Browser {
         } else {
             self.scratch.sync_page(false, cx);
         }
-        self.evict_hidden(shown, cx);
     }
 
     fn evict_hidden(&mut self, shown: Option<&ThreadId>, cx: &mut App) {
@@ -441,16 +453,24 @@ impl Browser {
             let Some(session) = self.sessions.get_mut(&oldest) else {
                 break;
             };
-            session.reset(cx);
+            session.close_pages(cx);
         }
     }
 
     pub(super) fn leave_thread(&mut self, window: &mut Window, cx: &mut App) {
-        self.sync_page(None, false, cx);
+        self.set_shown(None, false, cx);
         self.menu = None;
         self.address.update(cx, |address, cx| {
             address.set_value(String::new(), window, cx);
         });
+    }
+
+    fn remove_session(&mut self, id: &ThreadId, cx: &mut App) {
+        if let Some(mut session) = self.sessions.remove(id) {
+            session.sync_page(false, cx);
+            session.follow = session.follow.wrapping_add(1);
+        }
+        self.touched.remove(id);
     }
 
     pub(super) fn close(
@@ -461,11 +481,7 @@ impl Browser {
     ) {
         self.menu = None;
         if let Some(id) = thread_id {
-            if let Some(mut session) = self.sessions.remove(id) {
-                session.sync_page(false, cx);
-                session.follow = session.follow.wrapping_add(1);
-            }
-            self.touched.remove(id);
+            self.remove_session(id, cx);
         } else {
             self.scratch.sync_page(false, cx);
             self.scratch.tabs.reset();
@@ -485,11 +501,7 @@ impl Browser {
             .cloned()
             .collect();
         for id in gone {
-            if let Some(mut session) = self.sessions.remove(&id) {
-                session.sync_page(false, cx);
-                session.follow = session.follow.wrapping_add(1);
-            }
-            self.touched.remove(&id);
+            self.remove_session(&id, cx);
         }
     }
 

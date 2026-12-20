@@ -372,7 +372,7 @@ fn touch(
 }
 
 impl Kagan {
-    fn check_driver(
+    fn end_if_idle(
         &mut self,
         thread_id: &ThreadId,
         now: Instant,
@@ -391,6 +391,17 @@ impl Kagan {
             cx.notify();
             return Err(OpError::NotFound(IDLE_ENDED.into()));
         }
+        Ok(())
+    }
+
+    fn check_driver(
+        &mut self,
+        thread_id: &ThreadId,
+        now: Instant,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Result<(), OpError> {
+        self.end_if_idle(thread_id, now, window, cx)?;
         let Some(session) = self.browser.sessions.get(thread_id) else {
             return Err(OpError::NotFound(NO_SESSION.into()));
         };
@@ -471,83 +482,20 @@ impl Kagan {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Result<Entity<WebPage>, OpError> {
-        let stale = self
-            .browser
-            .sessions
-            .get(thread_id)
-            .and_then(|session| session.agent.as_ref())
-            .is_some_and(|agent| idle(agent.used, now));
-        if stale {
-            self.end_agent(Some(thread_id), window, cx);
-            self.sync_browser(cx);
-            cx.notify();
-            return Err(OpError::NotFound(IDLE_ENDED.into()));
-        }
-        let session = self.browser.session_mut(thread_id);
-        let active = session.tabs.active_id();
-        let id = target_tab(session, tab)?;
-        let Some(index) = session.tabs.index_of(id) else {
-            return Err(OpError::NotFound(ENDED.into()));
+        self.end_if_idle(thread_id, now, window, cx)?;
+        let had_session = self.browser.has_session(thread_id);
+        let opened = {
+            let session = self.browser.session_mut(thread_id);
+            open_in_session(session, thread_id, tab, url, now, window, cx)
         };
-        let page = if session.agent.is_some() {
-            let existing = session.tabs.tabs()[index].page.entity_cloned();
-            let page = if let Some(page) = existing {
-                page.read(cx).arm();
-                page.update(cx, |page, cx| page.load_url(url.as_str(), cx));
-                page
-            } else {
-                let page = session
-                    .agent_page_for(id, url, window, cx)
-                    .map_err(OpError::Failed)?;
-                session.tabs.tabs_mut()[index].page.open(page.clone());
-                page
-            };
-            let tab = &mut session.tabs.tabs_mut()[index];
-            url.as_str().clone_into(&mut tab.url);
-            tab.note = None;
-            tab.passkey_blocked = false;
-            if let Some(agent) = &mut session.agent {
-                agent.used = now;
-                if id == active {
-                    url.as_str().clone_into(&mut agent.url);
+        let page = match opened {
+            Ok(page) => page,
+            Err(error) => {
+                if !had_session {
+                    self.browser.remove_session(thread_id, cx);
                 }
+                return Err(error);
             }
-            page
-        } else {
-            // Linux keeps this WebKitGTK view: replacing it destroys an X11 window GTK still owns. A failed open leaves the person's page where it was.
-            session.follow = session.follow.wrapping_add(1);
-            let existing = session.tabs.tabs()[index].page.entity_cloned();
-            let previous = if reuses_existing_page(REUSES_NATIVE_PAGE, existing.is_some()) {
-                if let Some(page) = existing {
-                    #[cfg(target_os = "linux")]
-                    page.read(cx).reset_session(cx).map_err(OpError::Failed)?;
-                    page.read(cx).arm();
-                }
-                None
-            } else {
-                session.sync_page(false, cx);
-                session.tabs.tabs_mut()[index].page.take()
-            };
-            let page = match session.agent_page_for(id, url, window, cx) {
-                Ok(page) => page,
-                Err(error) => {
-                    session.tabs.tabs_mut()[index].page.restore(previous);
-                    return Err(OpError::Failed(error));
-                }
-            };
-            {
-                let tab = &mut session.tabs.tabs_mut()[index];
-                tab.page.open(page.clone());
-                url.as_str().clone_into(&mut tab.url);
-                tab.note = None;
-                tab.passkey_blocked = false;
-            }
-            session.agent = Some(Agent {
-                thread: thread_id.clone(),
-                url: session.tabs.active().url.clone(),
-                used: now,
-            });
-            page
         };
         self.show_browser_for(thread_id, window, cx);
         self.follow_address(page.clone(), cx);
@@ -702,6 +650,83 @@ const REUSES_NATIVE_PAGE: bool = cfg!(target_os = "linux");
 
 fn reuses_existing_page(reuses_native_page: bool, existing: bool) -> bool {
     reuses_native_page && existing
+}
+
+fn open_in_session(
+    session: &mut ThreadBrowser,
+    thread_id: &ThreadId,
+    tab: Option<u32>,
+    url: &url::Url,
+    now: Instant,
+    window: &mut Window,
+    cx: &mut Context<Kagan>,
+) -> Result<Entity<WebPage>, OpError> {
+    let active = session.tabs.active_id();
+    let id = target_tab(session, tab)?;
+    let Some(index) = session.tabs.index_of(id) else {
+        return Err(OpError::NotFound(ENDED.into()));
+    };
+    let page = if session.agent.is_some() {
+        let existing = session.tabs.tabs()[index].page.entity_cloned();
+        let page = if let Some(page) = existing {
+            page.read(cx).arm();
+            page.update(cx, |page, cx| page.load_url(url.as_str(), cx));
+            page
+        } else {
+            let page = session
+                .agent_page_for(id, url, window, cx)
+                .map_err(OpError::Failed)?;
+            session.tabs.tabs_mut()[index].page.open(page.clone());
+            page
+        };
+        let tab = &mut session.tabs.tabs_mut()[index];
+        url.as_str().clone_into(&mut tab.url);
+        tab.note = None;
+        tab.passkey_blocked = false;
+        if let Some(agent) = &mut session.agent {
+            agent.used = now;
+            if id == active {
+                url.as_str().clone_into(&mut agent.url);
+            }
+        }
+        page
+    } else {
+        // Linux keeps this WebKitGTK view: replacing it destroys an X11 window GTK still owns. A failed open leaves the person's page where it was.
+        session.follow = session.follow.wrapping_add(1);
+        let existing = session.tabs.tabs()[index].page.entity_cloned();
+        let previous = if reuses_existing_page(REUSES_NATIVE_PAGE, existing.is_some()) {
+            if let Some(page) = existing {
+                #[cfg(target_os = "linux")]
+                page.read(cx).reset_session(cx).map_err(OpError::Failed)?;
+                page.read(cx).arm();
+            }
+            None
+        } else {
+            session.sync_page(false, cx);
+            session.tabs.tabs_mut()[index].page.take()
+        };
+        let page = match session.agent_page_for(id, url, window, cx) {
+            Ok(page) => page,
+            Err(error) => {
+                session.tabs.tabs_mut()[index].page.restore(previous);
+                return Err(OpError::Failed(error));
+            }
+        };
+        {
+            let tab = &mut session.tabs.tabs_mut()[index];
+            tab.page.open(page.clone());
+            url.as_str().clone_into(&mut tab.url);
+            tab.note = None;
+            tab.passkey_blocked = false;
+        }
+        session.agent = Some(Agent {
+            thread: thread_id.clone(),
+            url: session.tabs.active().url.clone(),
+            used: now,
+        });
+        page
+    };
+    Ok(page)
 }
 
 fn target_tab(session: &ThreadBrowser, tab: Option<u32>) -> Result<u32, OpError> {

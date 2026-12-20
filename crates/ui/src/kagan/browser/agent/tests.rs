@@ -138,26 +138,18 @@ fn two_threads_drive_independent_tabs_and_close(cx: &mut TestAppContext) {
             kagan.drive_browser_for_test(other.clone(), "https://other.test/");
         });
     });
-    assert_eq!(
-        dispatch(
-            cx,
-            BrowserOp::TabNew {
-                url: None,
-                thread_id: owner.clone()
-            }
-        ),
-        Ok(OpResult::Done)
-    );
-    assert_eq!(
-        dispatch(
-            cx,
-            BrowserOp::TabNew {
-                url: None,
-                thread_id: owner.clone()
-            }
-        ),
-        Ok(OpResult::Done)
-    );
+    for _ in 0..2 {
+        assert_eq!(
+            dispatch(
+                cx,
+                BrowserOp::TabNew {
+                    url: None,
+                    thread_id: owner.clone()
+                }
+            ),
+            Ok(OpResult::Done)
+        );
+    }
     assert_eq!(
         dispatch(
             cx,
@@ -455,6 +447,26 @@ fn page_count(session: &ThreadBrowser) -> usize {
     session.page_count()
 }
 
+fn fake_session(kagan: &mut Kagan, id: &ThreadId, url: &str, page: u64) {
+    let session = kagan.browser.session_mut(id);
+    let tab = session.tabs.active_id();
+    let tab = session.tabs.find_mut(tab).expect("the active tab");
+    tab.url = url.to_owned();
+    tab.page = BrowserPage::Fake(gpui::EntityId::from(page));
+}
+
+fn agent_url(cx: &mut TestAppContext, kagan: &Entity<Kagan>, id: &ThreadId) -> Option<String> {
+    cx.update(|cx| {
+        kagan
+            .read(cx)
+            .browser
+            .sessions
+            .get(id)
+            .and_then(|session| session.agent.as_ref())
+            .map(|agent| agent.url.clone())
+    })
+}
+
 #[gpui::test]
 fn hidden_un_driven_pages_are_capped_without_evicting_a_driven_page(cx: &mut TestAppContext) {
     let (kagan, _window, _owner) = harness(cx);
@@ -465,12 +477,14 @@ fn hidden_un_driven_pages_are_capped_without_evicting_a_driven_page(cx: &mut Tes
     cx.update(|cx| {
         kagan.update(cx, |kagan, cx| {
             for (index, id) in std::iter::once(&driven).chain(&idle).enumerate() {
-                let session = kagan.browser.session_mut(id);
-                let tab = session.tabs.active_id();
-                session.tabs.find_mut(tab).unwrap().page =
-                    BrowserPage::Fake(gpui::EntityId::from(index as u64 + 1));
+                fake_session(
+                    kagan,
+                    id,
+                    &format!("https://session{index}.test/"),
+                    index as u64 + 1,
+                );
                 if id == &driven {
-                    session.agent = Some(Agent {
+                    kagan.browser.session_mut(id).agent = Some(Agent {
                         thread: driven.clone(),
                         url: "https://driven.test/".into(),
                         used: Instant::now(),
@@ -491,6 +505,182 @@ fn hidden_un_driven_pages_are_capped_without_evicting_a_driven_page(cx: &mut Tes
     });
     assert_eq!(counts.0, 1, "the driven page stays alive");
     assert_eq!(counts.1, vec![0, 0, 1, 1, 1, 1]);
+}
+
+#[gpui::test]
+fn switching_to_the_oldest_thread_keeps_its_pages(cx: &mut TestAppContext) {
+    let (kagan, window, _owner) = harness(cx);
+    let threads: Vec<ThreadId> = (0..5).map(|_| crate::tests::kagan::run_shell(cx)).collect();
+    cx.update_window(window, |_, window, cx| {
+        kagan.update(cx, |kagan, cx| kagan.select(threads[4].clone(), window, cx));
+    })
+    .expect("a window");
+    cx.update(|cx| {
+        kagan.update(cx, |kagan, cx| {
+            for (index, id) in threads.iter().enumerate() {
+                fake_session(
+                    kagan,
+                    id,
+                    &format!("https://t{index}.test/"),
+                    index as u64 + 1,
+                );
+            }
+            kagan.browser.sync_page(Some(&threads[4]), false, cx);
+        });
+    });
+    cx.update_window(window, |_, window, cx| {
+        kagan.update(cx, |kagan, cx| kagan.select(threads[0].clone(), window, cx));
+    })
+    .expect("a window");
+    cx.run_until_parked();
+    let oldest = &threads[0];
+    let tabs = cx.update(|cx| kagan.read(cx).browser_tabs_for_thread_for_test(oldest));
+    assert_eq!(tabs.len(), 1);
+    assert_eq!(tabs[0].2, "t0.test");
+    let pages = cx.update(|cx| {
+        page_count(
+            kagan
+                .read(cx)
+                .browser
+                .sessions
+                .get(oldest)
+                .expect("the oldest session"),
+        )
+    });
+    assert_eq!(pages, 1, "the destination thread keeps its page");
+}
+
+#[gpui::test]
+fn evicting_a_hidden_session_keeps_its_tabs_and_urls(cx: &mut TestAppContext) {
+    let (kagan, _window, _owner) = harness(cx);
+    let old = thread("thr_old");
+    cx.update(|cx| {
+        kagan.update(cx, |kagan, cx| {
+            fake_session(kagan, &old, "https://old.test/", 1);
+            {
+                let session = kagan.browser.session_mut(&old);
+                let next = session.tabs.push_new();
+                session.tabs.find_mut(next).expect("new tab").url = "https://next-old.test/".into();
+            }
+            for index in 0..5u64 {
+                let id = thread(&format!("thr_new_{index}"));
+                fake_session(kagan, &id, &format!("https://new{index}.test/"), index + 2);
+            }
+            kagan.browser.sync_page(None, false, cx);
+        });
+    });
+    let tabs = cx.update(|cx| kagan.read(cx).browser_tabs_for_thread_for_test(&old));
+    assert_eq!(tabs.len(), 2);
+    assert!(
+        tabs.iter()
+            .any(|(_, active, title)| *active && title == "next-old.test")
+    );
+    assert!(tabs.iter().any(|(_, _, title)| title == "old.test"));
+    let pages = cx.update(|cx| {
+        page_count(
+            kagan
+                .read(cx)
+                .browser
+                .sessions
+                .get(&old)
+                .expect("the old session"),
+        )
+    });
+    assert_eq!(pages, 0);
+}
+
+#[gpui::test]
+fn a_failed_open_on_a_new_thread_leaves_no_session(cx: &mut TestAppContext) {
+    let (kagan, window, _owner) = harness(cx);
+    let fresh = thread("thr_fresh");
+    let url = page_url("example.com").expect("a URL");
+    let result = cx
+        .update_window(window, |_, window, cx| {
+            kagan.update(cx, |kagan, cx| {
+                kagan.begin_open(&fresh, Some(99), &url, Instant::now(), window, cx)
+            })
+        })
+        .expect("a window");
+    assert!(matches!(result, Err(OpError::NotFound(_))));
+    assert!(!cx.update(|cx| kagan.read(cx).browser_has_session_for_test(&fresh)));
+}
+
+#[gpui::test]
+fn the_address_shows_the_scratch_tabs_url(cx: &mut TestAppContext) {
+    let (kagan, window, _data) = crate::tests::kagan::open_empty(cx);
+    cx.update_window(window, |_, window, cx| {
+        kagan.update(cx, |kagan, cx| {
+            let tab = kagan.browser.scratch.tabs.active_id();
+            kagan
+                .browser
+                .scratch
+                .tabs
+                .find_mut(tab)
+                .expect("the active tab")
+                .url = "https://scratch.test/".into();
+            kagan.sync_browser_address(window, cx);
+        });
+    })
+    .expect("a window");
+    let address = cx.update(|cx| crate::kagan::screen_read::browser_address(kagan.read(cx), cx));
+    assert_eq!(address, "https://scratch.test/");
+}
+
+#[gpui::test]
+fn manual_tab_switches_keep_the_agent_url_current(cx: &mut TestAppContext) {
+    let (kagan, window, owner) = harness(cx);
+    cx.update_window(window, |_, window, cx| {
+        kagan.update(cx, |kagan, cx| kagan.select(owner.clone(), window, cx));
+    })
+    .expect("a window");
+    cx.update(|cx| {
+        kagan.update(cx, |kagan, _| {
+            kagan.drive_browser_for_test(owner.clone(), "https://first.test/");
+        });
+    });
+    let first = cx.update(|cx| {
+        kagan
+            .read(cx)
+            .browser
+            .sessions
+            .get(&owner)
+            .expect("the session")
+            .displayed_tab_id()
+    });
+    let second = cx
+        .update_window(window, |_, window, cx| {
+            kagan.update(cx, |kagan, cx| kagan.new_browser_tab(window, cx))
+        })
+        .expect("a window");
+    assert_eq!(agent_url(cx, &kagan, &owner).as_deref(), Some(""));
+    cx.update(|cx| {
+        kagan.update(cx, |kagan, _| {
+            let session = kagan.browser.sessions.get_mut(&owner).expect("the session");
+            session.tabs.find_mut(second).expect("the new tab").url = "https://second.test/".into();
+        });
+    });
+    for (tab, expected) in [
+        (first, "https://first.test/"),
+        (second, "https://second.test/"),
+    ] {
+        let selected = cx
+            .update_window(window, |_, window, cx| {
+                kagan.update(cx, |kagan, cx| kagan.select_browser_tab(tab, window, cx))
+            })
+            .expect("a window");
+        assert!(selected);
+        assert_eq!(agent_url(cx, &kagan, &owner).as_deref(), Some(expected));
+    }
+    let closed = cx
+        .update_window(window, |_, window, cx| {
+            kagan.update(cx, |kagan, cx| kagan.close_browser_tab(second, window, cx))
+        })
+        .expect("a window");
+    assert!(closed);
+    assert_eq!(
+        agent_url(cx, &kagan, &owner).as_deref(),
+        Some("https://first.test/")
+    );
 }
 
 #[gpui::test]

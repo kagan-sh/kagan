@@ -312,6 +312,30 @@ fn the_browser_fills_the_drawer_edge_to_edge(cx: &mut TestAppContext) {
     );
 }
 
+fn tabs_for(
+    cx: &mut TestAppContext,
+    kagan: &Entity<Kagan>,
+    thread: &kg_domain::ThreadId,
+) -> Vec<(u32, bool, String)> {
+    kagan.read_with(cx, |kagan, _| {
+        kagan.browser_tabs_for_thread_for_test(thread)
+    })
+}
+
+fn assert_first_keeps_alpha(
+    cx: &mut TestAppContext,
+    kagan: &Entity<Kagan>,
+    first: &kg_domain::ThreadId,
+) {
+    let first_tabs = tabs_for(cx, kagan, first);
+    assert_eq!(first_tabs.len(), 2);
+    assert!(
+        first_tabs
+            .iter()
+            .any(|(_, _, title)| title == "alpha.example")
+    );
+}
+
 #[gpui::test]
 fn switching_threads_keeps_each_threads_tabs_without_rendering_held(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
@@ -326,9 +350,7 @@ fn switching_threads_keeps_each_threads_tabs_without_rendering_held(cx: &mut Tes
     cx.simulate_input(window, "alpha.example");
     cx.simulate_keystrokes(window, "enter");
     cx.run_until_parked();
-    let first_tabs = kagan.read_with(cx, |kagan, _| {
-        kagan.browser_tabs_for_thread_for_test(&first)
-    });
+    let first_tabs = tabs_for(cx, &kagan, &first);
     assert_eq!(first_tabs.len(), 2);
     assert!(
         first_tabs
@@ -341,32 +363,15 @@ fn switching_threads_keeps_each_threads_tabs_without_rendering_held(cx: &mut Tes
     show_panels(cx, window);
     open_panel_menu(cx, window);
     click(cx, window, "right-add-browser");
-    assert_eq!(
-        kagan
-            .read_with(cx, |kagan, _| {
-                kagan.browser_tabs_for_thread_for_test(&second)
-            })
-            .len(),
-        1
-    );
+    assert_eq!(tabs_for(cx, &kagan, &second).len(), 1);
     cx.simulate_input(window, "beta.example");
     cx.simulate_keystrokes(window, "enter");
     cx.run_until_parked();
-    let second_tabs = kagan.read_with(cx, |kagan, _| {
-        kagan.browser_tabs_for_thread_for_test(&second)
-    });
+    let second_tabs = tabs_for(cx, &kagan, &second);
     assert_eq!(second_tabs.len(), 1);
     assert!(second_tabs[0].1);
     assert_eq!(second_tabs[0].2, "beta.example");
-    let first_tabs = kagan.read_with(cx, |kagan, _| {
-        kagan.browser_tabs_for_thread_for_test(&first)
-    });
-    assert_eq!(first_tabs.len(), 2);
-    assert!(
-        first_tabs
-            .iter()
-            .any(|(_, _, title)| title == "alpha.example")
-    );
+    assert_first_keeps_alpha(cx, &kagan, &first);
 
     click(cx, window, &format!("thread-{}", first.0));
     cx.run_until_parked();
@@ -374,15 +379,7 @@ fn switching_threads_keeps_each_threads_tabs_without_rendering_held(cx: &mut Tes
     let address = cx.update(|cx| crate::kagan::screen_read::browser_address(kagan.read(cx), cx));
     assert_eq!(address, "https://alpha.example/");
     assert!(!present(cx, window, "browser-held"));
-    let first_tabs = kagan.read_with(cx, |kagan, _| {
-        kagan.browser_tabs_for_thread_for_test(&first)
-    });
-    assert_eq!(first_tabs.len(), 2);
-    assert!(
-        first_tabs
-            .iter()
-            .any(|(_, _, title)| title == "alpha.example")
-    );
+    assert_first_keeps_alpha(cx, &kagan, &first);
 }
 
 fn open_empty_browser(cx: &mut TestAppContext) -> (Entity<Kagan>, AnyWindowHandle) {

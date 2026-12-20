@@ -25,10 +25,11 @@ impl Kagan {
 
     pub(in crate::kagan) fn sync_browser_address(&mut self, window: &mut Window, cx: &mut App) {
         let shown = self.shown_thread(cx);
-        let url = if let Some(session) = shown
-            .as_ref()
-            .and_then(|id| self.browser.sessions.get_mut(id))
-        {
+        let session = match shown.as_ref() {
+            Some(id) => self.browser.sessions.get_mut(id),
+            None => Some(&mut self.browser.scratch),
+        };
+        let url = session.map_or_else(String::new, |session| {
             session.follow = session.follow.wrapping_add(1);
             let id = session.tabs.active_id();
             let page_url = session
@@ -37,16 +38,17 @@ impl Kagan {
                 .and_then(BrowserTab::page_entity)
                 .map(|page| page.read(cx).url(cx))
                 .filter(|url| !url.is_empty());
-            page_url.unwrap_or_else(|| {
+            let url = page_url.unwrap_or_else(|| {
                 session
                     .tabs
                     .find(id)
                     .map_or_else(String::new, |tab| tab.url.clone())
-            })
-        } else {
-            self.browser.scratch.follow = self.browser.scratch.follow.wrapping_add(1);
-            String::new()
-        };
+            });
+            if let Some(agent) = &mut session.agent {
+                agent.url.clone_from(&url);
+            }
+            url
+        });
         self.browser.address.update(cx, |address, cx| {
             address.set_value(url, window, cx);
         });
