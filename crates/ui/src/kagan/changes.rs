@@ -18,6 +18,7 @@ use kg_kit::component::menu::PopupMenu;
 use kg_kit::component::{ActiveTheme as _, h_flex};
 
 use super::Kagan;
+use super::ThreadKey;
 use super::right::{self, Tab};
 use super::throttle::Throttle;
 use crate::design::{SpaceStep, space};
@@ -94,7 +95,7 @@ enum LoadState {
 }
 
 pub(super) struct Changes {
-    pub(super) thread: Option<ThreadId>,
+    pub(super) key: Option<ThreadKey>,
     pub(super) scope: DiffScope,
     pub(super) sections: Vec<Section>,
     pub(super) single: bool,
@@ -117,7 +118,7 @@ pub(super) struct Changes {
 impl Changes {
     pub(super) fn new() -> Self {
         Self {
-            thread: None,
+            key: None,
             scope: DiffScope::Uncommitted,
             sections: Vec::new(),
             single: true,
@@ -135,6 +136,10 @@ impl Changes {
             badge_thread: None,
             badge: Throttle::new(POLL),
         }
+    }
+
+    pub(super) fn thread(&self) -> Option<&ThreadId> {
+        self.key.as_ref().map(|key| &key.thread)
     }
 
     pub(super) fn files(&self, repo: Option<&str>) -> &[DiffFile] {
@@ -336,7 +341,7 @@ impl Kagan {
     }
 
     pub(super) fn load_changes(&mut self, cx: &mut Context<Self>) {
-        let Some(thread) = self.shown_thread(cx) else {
+        let Some(key) = self.shown_key(cx) else {
             self.changes = Changes::new();
             if self.screen.review().is_some() {
                 self.close_center(cx);
@@ -346,9 +351,25 @@ impl Kagan {
         if self
             .screen
             .review()
-            .is_some_and(|review| !review.is_for(&thread))
+            .is_some_and(|review| review.key.as_ref() != Some(&key))
         {
             self.close_center(cx);
+        }
+        if self.changes.key.as_ref() != Some(&key) {
+            let old = self.changes.key.replace(key.clone());
+            let moved = old.is_some_and(|old| old.thread == key.thread);
+            if moved {
+                self.changes.scope = DiffScope::Uncommitted;
+                self.right.worktrees.clear();
+            }
+            self.changes.sections.clear();
+            self.changes.selected = None;
+            self.changes.error = None;
+            self.changes.single = true;
+            self.changes.repository = true;
+            self.changes.folded.clear();
+            self.changes.menu = None;
+            cx.notify();
         }
         if self.changes.loading != LoadState::Idle {
             self.changes.loading = LoadState::Reload;
@@ -359,29 +380,32 @@ impl Kagan {
         let worktrees: Vec<PathBuf> = self.right.worktrees.values().cloned().collect();
         let listed = Workspace::dispatch(
             Op::Diff(DiffOp::List {
-                query: query(thread.clone(), scope, worktrees),
+                query: query(key.thread.clone(), scope, worktrees),
             }),
             cx,
         );
+        let request = key.clone();
         self.changes.load = cx.spawn(async move |this, cx| {
             let listed = listed.await;
             _ = this.update(cx, |this, cx| {
-                this.finish_list_read(thread, scope, listed, cx);
+                this.finish_list_read(request, scope, listed, cx);
             });
         });
     }
 
     fn finish_list_read(
         &mut self,
-        thread: ThreadId,
+        key: ThreadKey,
         scope: DiffScope,
         listed: Result<OpResult, kg_domain::OpError>,
         cx: &mut Context<Self>,
     ) {
         let reload = self.changes.loading == LoadState::Reload;
         self.changes.loading = LoadState::Idle;
-        let same = self.shown_thread(cx).as_ref() == Some(&thread) && self.changes.scope == scope;
-        if same && self.apply_changes(thread, listed, cx) {
+        let same = self.shown_key(cx).as_ref() == Some(&key)
+            && self.changes.key.as_ref() == Some(&key)
+            && self.changes.scope == scope;
+        if same && self.apply_changes(key, listed, cx) {
             cx.notify();
         }
         if !same || reload {
@@ -391,7 +415,7 @@ impl Kagan {
 
     fn apply_changes(
         &mut self,
-        thread: ThreadId,
+        key: ThreadKey,
         listed: Result<OpResult, kg_domain::OpError>,
         cx: &mut Context<Self>,
     ) -> bool {
@@ -441,7 +465,7 @@ impl Kagan {
                 Some(format!("Could not read the changes: {error}")),
             ),
         };
-        if self.changes.thread.as_ref() == Some(&thread)
+        if self.changes.key.as_ref() == Some(&key)
             && self.changes.single == single
             && self.changes.repository == repository
             && self.changes.error == error
@@ -452,16 +476,12 @@ impl Kagan {
             }
             return false;
         }
-        if self.changes.thread.as_ref() != Some(&thread) {
-            self.changes.folded.clear();
-            self.changes.menu = None;
-        }
         self.changes.folded.retain(|name| {
             sections.iter().any(|section| {
                 (!section.files.is_empty() || section.note.is_some()) && &section.name == name
             })
         });
-        self.changes.thread = Some(thread);
+        self.changes.key = Some(key);
         self.changes.single = single;
         self.changes.repository = repository;
         self.changes.error = error;
@@ -587,12 +607,15 @@ impl Kagan {
     #[cfg(test)]
     pub(crate) fn finish_list_read_for_test(
         &mut self,
-        thread: ThreadId,
+        thread: &ThreadId,
         scope: DiffScope,
         listed: Result<OpResult, kg_domain::OpError>,
         cx: &mut Context<Self>,
     ) {
-        self.finish_list_read(thread, scope, listed, cx);
+        let Some(key) = self.shown_key(cx).filter(|key| key.thread == *thread) else {
+            return;
+        };
+        self.finish_list_read(key, scope, listed, cx);
     }
 }
 

@@ -430,11 +430,23 @@ async fn move_thread(
     let target = target.ok_or_else(|| missing("project", &project_id))?;
     let from_personal = source.is_some_and(|project| project.kind == ProjectKind::Personal)
         && target.kind == ProjectKind::Standard;
-    let transfer = match (&folder, from_personal) {
-        (Some(folder), true) if folder.provider == EnvironmentProvider::Personal => {
+    let transfer = match &folder {
+        Some(folder) if from_personal && folder.provider == EnvironmentProvider::Personal => {
             let path = folder.path.clone();
             !cx.background_spawn(async move { crate::host::git::is_repository(&path) })
                 .await
+        }
+        Some(folder)
+            if target.kind == ProjectKind::Standard
+                && folder.provider == EnvironmentProvider::Project =>
+        {
+            let source_path = folder.path.clone();
+            let target_path = target.path.clone();
+            cx.background_spawn(async move {
+                crate::host::git::is_repository(&source_path)
+                    || crate::host::git::is_repository(&target_path)
+            })
+            .await
         }
         _ => false,
     };

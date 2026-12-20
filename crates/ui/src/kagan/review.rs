@@ -22,7 +22,7 @@ use gpui::{AnyWindowHandle, Entity, FocusHandle, ScrollHandle, Subscription, Tas
 use kg_domain::{DiffScope, ThreadId};
 use kg_kit::component::input::InputState;
 
-use super::Kagan;
+use super::{Kagan, ThreadKey};
 
 pub(crate) const CONTEXT: &str = "Review";
 // A comment's box: deeper than the patch, so its own typing and arrows keep their keys.
@@ -58,6 +58,7 @@ enum Pane {
 }
 
 pub(super) struct Review {
+    pub(super) key: Option<ThreadKey>,
     pub(super) thread: ThreadId,
     pub(super) scope: DiffScope,
     pub(super) path: String,
@@ -111,10 +112,6 @@ struct ReadExpect {
 }
 
 impl Review {
-    pub(super) fn is_for(&self, thread: &ThreadId) -> bool {
-        &self.thread == thread
-    }
-
     pub(super) fn clear_syntax(&mut self) {
         self.syntax.clear();
         self.syntax_revision.clear();

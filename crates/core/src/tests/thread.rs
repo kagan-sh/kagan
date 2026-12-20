@@ -4,7 +4,7 @@ use kg_domain::*;
 use crate::Workspace;
 
 use super::{
-    Fixture, answer_approve, archive, dispatch_delete, empty_repo, environment_branch,
+    Fixture, answer_approve, archive, diff_paths, dispatch_delete, empty_repo, environment_branch,
     environment_of, events, expect_project, expect_thread, expect_threads, first_approval,
     kinds_of, op, pending_delete, personal_run, pid_of, plant_old_turn, program, socket_rename,
     started, stop, stop_and_wait, thread, thread_list, unarchive, wait_for_status, worktree_run,
@@ -465,6 +465,55 @@ async fn move_between_standard_projects_keeps_the_worktree(cx: &mut TestAppConte
     assert_eq!(moved.project_id, target.id);
     assert_eq!(moved.environment_id, started.environment_id);
     stop(&started.id, cx).await;
+}
+
+#[gpui::test]
+async fn move_between_standard_projects_takes_a_git_checkouts_folder(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    empty_repo(fixture.dir.path());
+    std::fs::write(fixture.dir.path().join("old.txt"), "old\n").unwrap();
+    let started = expect_thread(fixture.run(program()), cx).await;
+    stop_and_wait(&started.id, cx).await;
+    let before = diff_paths(&started.id, DiffScope::Uncommitted, cx).await;
+    assert!(before.iter().any(|path| path == "old.txt"), "{before:?}");
+    let folder = fixture.dir.path().join("Target");
+    std::fs::create_dir(&folder).unwrap();
+    empty_repo(&folder);
+    std::fs::write(folder.join("new.txt"), "new\n").unwrap();
+    let target = expect_project(
+        Op::Project(ProjectOp::Add {
+            path: folder.clone(),
+        }),
+        cx,
+    )
+    .await;
+    let moved = expect_thread(
+        Op::Thread(ThreadOp::Move {
+            id: started.id.clone(),
+            project_id: target.id.clone(),
+        }),
+        cx,
+    )
+    .await;
+    assert_eq!(moved.project_id, target.id);
+    assert_ne!(moved.environment_id, started.environment_id);
+    let environment = environment_of(moved.environment_id.as_ref().expect("a folder"), cx).await;
+    assert_eq!(environment.provider, EnvironmentProvider::Project);
+    assert_eq!(environment.project_id, target.id);
+    assert_eq!(environment.path, dunce::canonicalize(&folder).unwrap());
+    let after = diff_paths(&moved.id, DiffScope::Uncommitted, cx).await;
+    assert_eq!(after, ["new.txt"]);
+    let OpResult::Details(details) = op(
+        Op::Thread(ThreadOp::Details {
+            id: moved.id.clone(),
+        }),
+        cx,
+    )
+    .await
+    .unwrap() else {
+        panic!("details")
+    };
+    assert_eq!(details.folder, environment.path);
 }
 
 #[gpui::test]

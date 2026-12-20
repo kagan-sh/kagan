@@ -11,12 +11,14 @@ use kg_domain::{
 };
 
 use super::Kagan;
+use super::ThreadKey;
 use super::chat::prototype::Scripts;
 use super::controls::picked_path;
 
 mod render;
 
 pub(super) struct Preview {
+    key: Option<ThreadKey>,
     thread: Option<ThreadId>,
     path: String,
     content: Option<Content>,
@@ -92,6 +94,32 @@ impl Kagan {
         .detach();
     }
 
+    pub(super) fn refresh_preview_folder(&mut self, cx: &mut Context<Self>) {
+        let Some(preview) = self.tabs.preview.as_ref() else {
+            return;
+        };
+        let Some(key) = preview.key.clone() else {
+            return;
+        };
+        let Some(current) = self.shown_key(cx) else {
+            return;
+        };
+        if current == key || current.thread != key.thread {
+            return;
+        }
+        let Some(preview) = self.tabs.preview.as_mut() else {
+            return;
+        };
+        preview.key = Some(current);
+        if matches!(preview.content, Some(Content::Prototype(_))) {
+            return;
+        }
+        preview.content = None;
+        preview.image = None;
+        preview.notice = None;
+        self.load_preview(cx);
+    }
+
     pub(crate) fn show_preview(
         &mut self,
         thread: Option<ThreadId>,
@@ -105,7 +133,10 @@ impl Kagan {
             return;
         }
         self.note = None;
-        self.tabs.preview = Some(Preview::new(thread, path, None, window, cx));
+        let key = self
+            .shown_key(cx)
+            .filter(|key| thread.as_ref() == Some(&key.thread));
+        self.tabs.preview = Some(Preview::new(key, thread, path, None, window, cx));
         self.show_right_tab(super::right::Tab::Preview, window, cx);
         self.load_preview(cx);
     }
@@ -123,7 +154,9 @@ impl Kagan {
             return;
         }
         self.note = None;
+        let key = self.shown_key(cx);
         self.tabs.preview = Some(Preview::new(
+            key,
             self.shown_thread(cx),
             "Prototype".to_owned(),
             Some(Content::Prototype(text)),
@@ -295,6 +328,7 @@ fn image_format(format: PreviewImageFormat) -> ImageFormat {
 
 impl Preview {
     fn new(
+        key: Option<ThreadKey>,
         thread: Option<ThreadId>,
         path: String,
         content: Option<Content>,
@@ -302,6 +336,7 @@ impl Preview {
         cx: &App,
     ) -> Self {
         Self {
+            key,
             thread,
             path,
             content,

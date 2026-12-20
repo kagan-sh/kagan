@@ -1,7 +1,8 @@
 use std::path::{Path, PathBuf};
 
 use gpui::{AnyWindowHandle, TestAppContext};
-use kg_domain::{Project, RepoNote, ThreadId};
+use kg_core::Workspace;
+use kg_domain::{Op, Project, RepoNote, ThreadId, ThreadOp};
 use kg_kit::component::ActiveTheme as _;
 
 use super::{
@@ -290,4 +291,100 @@ fn details_lists_the_repositories_found_in_the_folder(cx: &mut TestAppContext) {
         Some("web · topic")
     );
     assert!(!present(cx, window, "details-not-git"));
+}
+
+fn move_op(cx: &mut TestAppContext, id: &ThreadId, project: &Project) {
+    let op = Op::Thread(ThreadOp::Move {
+        id: id.clone(),
+        project_id: project.id.clone(),
+    });
+    let moved = cx.update(|cx| Workspace::dispatch(op, cx));
+    cx.foreground_executor().block_test(moved).unwrap();
+    cx.run_until_parked();
+}
+
+fn two_git_projects(cx: &mut TestAppContext, data: &Path) -> (Project, Project, ThreadId) {
+    let first = data.join("first");
+    init_repo(&first, &[("old.txt", "one\n")]);
+    let first_project = add_project(cx, &first);
+    std::fs::write(first.join("old.txt"), "one\ntwo\n").unwrap();
+    let id = start_thread(cx, &first_project);
+    let second = data.join("second");
+    init_repo(&second, &[("new.txt", "alpha\n")]);
+    let second_project = add_project(cx, &second);
+    std::fs::write(second.join("new.txt"), "alpha\nbeta\n").unwrap();
+    (first_project, second_project, id)
+}
+
+#[gpui::test]
+fn moving_a_shown_thread_refreshes_changes_and_details_to_the_new_project(cx: &mut TestAppContext) {
+    let (_kagan, window, data) = open(cx);
+    let (_first, second, id) = two_git_projects(cx, data.path());
+    click(cx, window, &format!("thread-{}", id.0));
+    show_panels(cx, window);
+    click(cx, window, "changes-header");
+    wait_until(cx, |cx| shows(cx, window, "change-old.txt"));
+
+    move_op(cx, &id, &second);
+    wait_until(cx, |cx| shows(cx, window, "change-new.txt"));
+    assert!(!shows(cx, window, "change-old.txt"));
+
+    click(cx, window, "details-header");
+    wait_until(cx, |cx| {
+        value_of(cx, window, "details-folder").is_some_and(|folder| folder.ends_with("second"))
+    });
+    assert_eq!(
+        value_of(cx, window, "details-environment").as_deref(),
+        Some("Project folder")
+    );
+}
+
+#[gpui::test]
+fn moving_a_shown_thread_closes_a_review_from_the_old_project(cx: &mut TestAppContext) {
+    let (_kagan, window, data) = open(cx);
+    let (_first, second, id) = two_git_projects(cx, data.path());
+    click(cx, window, &format!("thread-{}", id.0));
+    show_panels(cx, window);
+    click(cx, window, "changes-header");
+    wait_until(cx, |cx| shows(cx, window, "change-old.txt"));
+    click(cx, window, "change-old.txt");
+    wait_until(cx, |cx| shows(cx, window, "review"));
+
+    move_op(cx, &id, &second);
+    wait_until(cx, |cx| !shows(cx, window, "review"));
+    show_panels(cx, window);
+    click(cx, window, "changes-header");
+    wait_until(cx, |cx| shows(cx, window, "change-new.txt"));
+    assert!(!shows(cx, window, "change-old.txt"));
+}
+
+#[gpui::test]
+fn moving_a_shown_thread_reloads_a_preview_from_the_new_folder(cx: &mut TestAppContext) {
+    use gpui::AppContext as _;
+    let (kagan, window, data) = open(cx);
+    let first = data.path().join("first");
+    init_repo(&first, &[("notes.txt", "old\n")]);
+    let first_project = add_project(cx, &first);
+    std::fs::write(first.join("notes.txt"), "old\nmore\n").unwrap();
+    let id = start_thread(cx, &first_project);
+    let second = data.path().join("second");
+    init_repo(&second, &[("notes.txt", "new\n")]);
+    let second_project = add_project(cx, &second);
+    std::fs::write(second.join("notes.txt"), "new\nmore\nmore\n").unwrap();
+    click(cx, window, &format!("thread-{}", id.0));
+    show_panels(cx, window);
+    cx.update_window(window, |_, window, cx| {
+        kagan.update(cx, |kagan, cx| {
+            kagan.show_preview(Some(id.clone()), "notes.txt".into(), window, cx);
+        });
+    })
+    .unwrap();
+    wait_until(cx, |cx| {
+        value_of(cx, window, "preview-size").as_deref() == Some("9 B")
+    });
+
+    move_op(cx, &id, &second_project);
+    wait_until(cx, |cx| {
+        value_of(cx, window, "preview-size").as_deref() == Some("14 B")
+    });
 }

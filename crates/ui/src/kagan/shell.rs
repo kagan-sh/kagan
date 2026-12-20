@@ -233,7 +233,7 @@ impl Kagan {
     }
 
     pub(in crate::kagan) fn changed_files(&self, cx: &App) -> usize {
-        if !self.thread_visible(cx) || self.changes.thread != self.shown_thread(cx) {
+        if !self.thread_visible(cx) || self.changes.thread() != self.shown_thread(cx).as_ref() {
             return 0;
         }
         self.changes.total_files()
