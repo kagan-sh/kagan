@@ -4546,11 +4546,15 @@ Commands:
   forward     Go forward in the page's history
   reload      Load the page again
   click       Click the control with this ref
+  hover       Hover the control with this ref
   fill        Set a control's text, or read it from --file
   type        Insert text into the focused control
   press       Press enter, escape, tab, a letter, or an arrow
   select      Choose a <select> option by value or label
   scroll      Scroll the page by dy pixels
+  wait        Wait for text, a selector, or the page to finish loading
+  console     Read captured console entries, clearing them with --clear
+  eval        Evaluate a JavaScript expression in the page and return its JSON result
   screenshot  Capture only the Browser tab's page to a PNG
   close       Stop driving; the page stays as the person's
   tabs        List the Browser's tabs
@@ -4731,6 +4735,28 @@ Options:
           Print help
 ```
 
+## `kg browser hover`
+
+```text
+Hover the control with this ref
+
+Usage: kg browser hover [OPTIONS] <ref> <THREAD_ID>
+
+Arguments:
+  <ref>
+          The control's ref from the latest snapshot
+
+  <THREAD_ID>
+          [env: KG_THREAD_ID=]
+
+Options:
+      --tab <ID>
+          
+
+  -h, --help
+          Print help
+```
+
 ## `kg browser fill`
 
 ```text
@@ -4837,6 +4863,80 @@ Usage: kg browser scroll [OPTIONS] <DY> <THREAD_ID>
 
 Arguments:
   <DY>
+          
+
+  <THREAD_ID>
+          [env: KG_THREAD_ID=]
+
+Options:
+      --tab <ID>
+          
+
+  -h, --help
+          Print help
+```
+
+## `kg browser wait`
+
+```text
+Wait for text, a selector, or the page to finish loading
+
+Usage: kg browser wait [OPTIONS] <THREAD_ID>
+
+Arguments:
+  <THREAD_ID>
+          [env: KG_THREAD_ID=]
+
+Options:
+      --text <SUBSTR>
+          Wait until visible page text contains this
+
+      --selector <CSS>
+          Wait until this CSS selector matches an element
+
+      --timeout-ms <MS>
+          How long to wait, in milliseconds (at most 30000)
+          
+          [default: 10000]
+
+      --tab <ID>
+          
+
+  -h, --help
+          Print help
+```
+
+## `kg browser console`
+
+```text
+Read captured console entries, clearing them with --clear
+
+Usage: kg browser console [OPTIONS] <THREAD_ID>
+
+Arguments:
+  <THREAD_ID>
+          [env: KG_THREAD_ID=]
+
+Options:
+      --clear
+          
+
+      --tab <ID>
+          
+
+  -h, --help
+          Print help
+```
+
+## `kg browser eval`
+
+```text
+Evaluate a JavaScript expression in the page and return its JSON result
+
+Usage: kg browser eval [OPTIONS] <JS> <THREAD_ID>
+
+Arguments:
+  <JS>
           
 
   <THREAD_ID>

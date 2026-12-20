@@ -76,7 +76,8 @@ crates/ui/src/kagan/automations/draft.rs 430
 crates/core/src/thread/agent.rs 434
 crates/core/src/thread/run.rs 637
 crates/core/src/workspace/mod.rs 696
-crates/ui/src/web_page.rs 576
+# Cost: Browser Phase 2 installs the console startup script in crates/ui/src/web_page.rs (ceiling 589 with the test-only fake page view) and dispatches hover, wait, console and eval from crates/ui/src/kagan/browser/agent.rs (ceiling 750) into separate browser modules.
+crates/ui/src/web_page.rs 589
 crates/terminal/src/pty.rs 293
 crates/ui/src/kagan/web_panel/native.rs 500
 crates/ui/src/ui_driver.rs 816
@@ -98,7 +99,7 @@ crates/watch/src/windows.rs 544
 # Cost: UX polish slice A adds the right overlay scrim and shadow plus overlay full screen, the separate drawer overflow and add-panel controls, the browser address overflow menu and empty state, the settings section heading, and the gallery scroll fades: crates/ui/src/kagan/browser.rs (ceiling 605, including its actions menu in `holds_focus`), crates/ui/src/kagan/design.rs (ceiling 627), crates/ui/src/kagan/settings.rs (ceiling 539) and crates/ui/src/kagan/shell.rs (ceiling 612).
 # Cost: per-thread browser sessions keep one ThreadBrowser per thread in crates/ui/src/kagan/browser.rs (ceiling 795) and move the agent ops to lookup their own thread's session in crates/ui/src/kagan/browser/agent.rs (ceiling 745), including LRU page closing and failed-open cleanup.
 crates/ui/src/kagan/browser.rs 795
-crates/ui/src/kagan/browser/agent.rs 745
+crates/ui/src/kagan/browser/agent.rs 750
 crates/ui/src/kagan/shell.rs 612
 # Cost: RUST-07/28 background attachment staging and cached chat card/agent state add 40 lines to crates/ui/src/kagan/chat/attach.rs (ceiling 994), and RUST-28 embeds the cards entity in crates/ui/src/kagan/chat/composer.rs (ceiling 749); RUST-19's held-paste assertion adds a test-only accessor in crates/ui/src/terminal.rs (ceiling 727).
 crates/core/src/http.rs 622

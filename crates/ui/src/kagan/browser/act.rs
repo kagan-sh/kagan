@@ -55,6 +55,7 @@ fn quoted(text: &str) -> String {
 pub(crate) fn script(action: &PageAction<'_>) -> Result<String, String> {
     Ok(match action {
         PageAction::Click { ref_id } => click(*ref_id),
+        PageAction::Hover { ref_id } => hover(*ref_id),
         PageAction::Fill { ref_id, text } => fill(*ref_id, text),
         PageAction::Type { text } => type_text(text),
         PageAction::Press { key } => press(key)?,
@@ -76,6 +77,28 @@ pub(super) fn click(ref_id: u32) -> String {
     send(element, "pointerup", options);
     element.dispatchEvent(new MouseEvent("mouseup", options));
     element.dispatchEvent(new MouseEvent("click", options));
+    return ok();
+"#
+    .replace("__REF__", &ref_id.to_string());
+    finish(&body)
+}
+
+pub(super) fn hover(ref_id: u32) -> String {
+    let body = r#"
+    const ref = __REF__;
+    const element = refs[ref - 1];
+    if (!element || !element.isConnected) return missing(ref);
+    const rect = element.getBoundingClientRect();
+    const x = rect.left + rect.width / 2;
+    const y = rect.top + rect.height / 2;
+    const options = { bubbles: true, cancelable: true, composed: true, clientX: x, clientY: y, screenX: x, screenY: y };
+    const direct = { bubbles: false, cancelable: true, composed: true, clientX: x, clientY: y, screenX: x, screenY: y };
+    send(element, "pointerover", options);
+    send(element, "pointerenter", direct);
+    send(element, "pointermove", options);
+    element.dispatchEvent(new MouseEvent("mouseover", options));
+    element.dispatchEvent(new MouseEvent("mouseenter", direct));
+    element.dispatchEvent(new MouseEvent("mousemove", options));
     return ok();
 "#
     .replace("__REF__", &ref_id.to_string());
@@ -272,6 +295,90 @@ pub(super) fn scroll(dy: f32) -> String {
 "#
     .replace("__DY__", &dy);
     finish(&body)
+}
+
+pub(super) fn wait_check(text: Option<&str>, selector: Option<&str>) -> String {
+    let args = format!(
+        "[{},{}]",
+        text.map_or_else(|| "null".to_owned(), quoted),
+        selector.map_or_else(|| "null".to_owned(), quoted)
+    );
+    r#"(() => {
+  try {
+    const [text, selector] = __ARGS__;
+    let found = null;
+    if (selector !== null) {
+      try {
+        found = document.querySelector(selector);
+      } catch (error) {
+        return { ok: false, code: "invalid", message: "invalid CSS selector " + JSON.stringify(selector) + ": " + String(error && error.message || error) };
+      }
+    }
+    let ready = true;
+    if (text !== null) {
+      const body = (document.body && document.body.innerText) || "";
+      if (!body.includes(text)) ready = false;
+    }
+    if (selector !== null && !found) ready = false;
+    if (text === null && selector === null) {
+      ready = false;
+      if (document.readyState === "complete") {
+        const key = Symbol.for("kagan.browser.wait");
+        const state = window[key] || (window[key] = { frames: 0, scheduled: false });
+        if (!state.scheduled) {
+          state.scheduled = true;
+          requestAnimationFrame(() => requestAnimationFrame(() => { state.frames = 2; }));
+        }
+        if (state.frames >= 2) {
+          delete window[key];
+          ready = true;
+        }
+      }
+    }
+    return { ok: true, url: location.href, title: document.title || "", ready };
+  } catch (error) {
+    return { ok: false, code: "failed", message: String(error && error.message || error) };
+  }
+})()"#
+        .replace("__ARGS__", &args)
+}
+
+pub(super) fn console(clear: bool) -> String {
+    r#"(() => {
+  try {
+    const store = window[Symbol.for("kagan.browser.console")];
+    const entries = store && Array.isArray(store.entries) ? store.entries.slice() : [];
+    if (__CLEAR__ && store && typeof store.clear === "function") store.clear();
+    return { ok: true, entries };
+  } catch (error) {
+    return { ok: false, code: "failed", message: String(error && error.message || error) };
+  }
+})()"#
+        .replace("__CLEAR__", if clear { "true" } else { "false" })
+}
+
+pub(super) const EVAL_MAX: usize = 64 * 1024;
+pub(super) const EVAL_TOO_LARGE: &str = "the result is over 64 KiB";
+pub(super) const EVAL_ASYNC: &str = "eval is synchronous and does not await promises; await the result or use a synchronous expression";
+
+pub(super) fn eval(js: &str) -> String {
+    r#"(() => {
+  try {
+    const value = (0, eval)(__JS__);
+    if (value && typeof value.then === "function") return { ok: false, code: "failed", message: __ASYNC__ };
+    const json = JSON.stringify(value);
+    const serialized = json === undefined ? "null" : json;
+    if (serialized.length > __LIMIT__) return { ok: false, code: "too-large", message: __TOO_LARGE__ };
+    return { ok: true, json: serialized };
+  } catch (error) {
+    const message = String(error && error.message || error);
+    return { ok: false, code: "failed", message: message.length > 1000 ? message.slice(0, 1000) + "\u2026" : message };
+  }
+})()"#
+        .replace("__LIMIT__", &EVAL_MAX.to_string())
+        .replace("__TOO_LARGE__", &quoted(EVAL_TOO_LARGE))
+        .replace("__ASYNC__", &quoted(EVAL_ASYNC))
+        .replace("__JS__", &quoted(js))
 }
 
 #[cfg(test)]

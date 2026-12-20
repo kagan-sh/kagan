@@ -10,6 +10,7 @@ use super::{TEXT_MAX, ThreadId};
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum PageAction<'a> {
     Click { ref_id: u32 },
+    Hover { ref_id: u32 },
     Fill { ref_id: u32, text: &'a str },
     Type { text: &'a str },
     Press { key: &'a str },
@@ -89,6 +90,20 @@ pub enum BrowserOp {
         #[arg(env = "KG_THREAD_ID")]
         thread_id: ThreadId,
     },
+    #[command(about = "Hover the control with this ref")]
+    Hover {
+        #[arg(
+            value_name = "ref",
+            help = "The control's ref from the latest snapshot"
+        )]
+        #[serde(rename = "ref")]
+        ref_id: u32,
+        #[arg(long, value_name = "ID")]
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tab: Option<u32>,
+        #[arg(env = "KG_THREAD_ID")]
+        thread_id: ThreadId,
+    },
     /// Set a control's text, or read it from --file
     Fill {
         #[arg(value_name = "ref")]
@@ -142,6 +157,56 @@ pub enum BrowserOp {
     Scroll {
         #[arg(allow_hyphen_values = true)]
         dy: f32,
+        #[arg(long, value_name = "ID")]
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tab: Option<u32>,
+        #[arg(env = "KG_THREAD_ID")]
+        thread_id: ThreadId,
+    },
+    #[command(about = "Wait for text, a selector, or the page to finish loading")]
+    Wait {
+        #[arg(
+            long,
+            value_name = "SUBSTR",
+            help = "Wait until visible page text contains this"
+        )]
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        text: Option<String>,
+        #[arg(
+            long,
+            value_name = "CSS",
+            help = "Wait until this CSS selector matches an element"
+        )]
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        selector: Option<String>,
+        #[arg(
+            long,
+            value_name = "MS",
+            default_value_t = 10_000,
+            help = "How long to wait, in milliseconds (at most 30000)"
+        )]
+        #[serde(default = "wait_timeout_default")]
+        timeout_ms: u64,
+        #[arg(long, value_name = "ID")]
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tab: Option<u32>,
+        #[arg(env = "KG_THREAD_ID")]
+        thread_id: ThreadId,
+    },
+    #[command(about = "Read captured console entries, clearing them with --clear")]
+    Console {
+        #[arg(long)]
+        #[serde(default)]
+        clear: bool,
+        #[arg(long, value_name = "ID")]
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tab: Option<u32>,
+        #[arg(env = "KG_THREAD_ID")]
+        thread_id: ThreadId,
+    },
+    #[command(about = "Evaluate a JavaScript expression in the page and return its JSON result")]
+    Eval {
+        js: String,
         #[arg(long, value_name = "ID")]
         #[serde(default, skip_serializing_if = "Option::is_none")]
         tab: Option<u32>,
@@ -204,11 +269,15 @@ impl BrowserOp {
             | Self::Forward { thread_id, .. }
             | Self::Reload { thread_id, .. }
             | Self::Click { thread_id, .. }
+            | Self::Hover { thread_id, .. }
             | Self::Fill { thread_id, .. }
             | Self::Type { thread_id, .. }
             | Self::Press { thread_id, .. }
             | Self::Select { thread_id, .. }
             | Self::Scroll { thread_id, .. }
+            | Self::Wait { thread_id, .. }
+            | Self::Console { thread_id, .. }
+            | Self::Eval { thread_id, .. }
             | Self::Screenshot { thread_id, .. }
             | Self::Close { thread_id }
             | Self::Tabs { thread_id }
@@ -230,11 +299,15 @@ impl BrowserOp {
             | Self::Forward { tab, .. }
             | Self::Reload { tab, .. }
             | Self::Click { tab, .. }
+            | Self::Hover { tab, .. }
             | Self::Fill { tab, .. }
             | Self::Type { tab, .. }
             | Self::Press { tab, .. }
             | Self::Select { tab, .. }
             | Self::Scroll { tab, .. }
+            | Self::Wait { tab, .. }
+            | Self::Console { tab, .. }
+            | Self::Eval { tab, .. }
             | Self::Screenshot { tab, .. } => *tab,
             Self::Close { .. }
             | Self::Tabs { .. }
@@ -249,6 +322,7 @@ impl BrowserOp {
     pub fn action(&self) -> Option<PageAction<'_>> {
         Some(match self {
             Self::Click { ref_id, .. } => PageAction::Click { ref_id: *ref_id },
+            Self::Hover { ref_id, .. } => PageAction::Hover { ref_id: *ref_id },
             Self::Fill { ref_id, text, .. } => PageAction::Fill {
                 ref_id: *ref_id,
                 text: text.as_deref().unwrap_or_default(),
@@ -267,6 +341,9 @@ impl BrowserOp {
             | Self::Back { .. }
             | Self::Forward { .. }
             | Self::Reload { .. }
+            | Self::Wait { .. }
+            | Self::Console { .. }
+            | Self::Eval { .. }
             | Self::Screenshot { .. }
             | Self::Close { .. }
             | Self::Tabs { .. }
@@ -310,6 +387,17 @@ pub struct BrowserSnapshot {
     pub truncated: bool,
 }
 
+fn wait_timeout_default() -> u64 {
+    10_000
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BrowserConsoleEntry {
+    pub level: String,
+    pub message: String,
+}
+
 /// One control the snapshot found, with the ref the next command names it by.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -347,6 +435,9 @@ pub(super) fn browser_check(op: &BrowserOp) -> Result<(), String> {
             Err("type a web address, such as example.com".into())
         }
         BrowserOp::Fill { text, file, .. } => carried_text(text.as_ref(), file.as_ref()),
+        BrowserOp::Eval { js, .. } if js.len() > TEXT_MAX => {
+            Err(format!("text is over {} MiB", TEXT_MAX >> 20))
+        }
         _ => op.action().as_ref().map_or(Ok(()), check_page_action),
     }
 }

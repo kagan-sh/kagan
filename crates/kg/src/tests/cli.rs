@@ -1252,6 +1252,95 @@ fn cli_browser_acting_verbs_parse_and_take_the_thread_from_the_environment() {
 }
 
 #[test]
+fn cli_browser_hover_wait_console_and_eval_parse() {
+    let thread = std::ffi::OsStr::new("thr_browser");
+    let _env = set_env("KG_THREAD_ID", thread);
+    let id = ThreadId("thr_browser".into());
+    assert_eq!(
+        parse(&["browser", "hover", "3", "--tab", "2"]),
+        Op::Browser(kg_domain::BrowserOp::Hover {
+            ref_id: 3,
+            tab: Some(2),
+            thread_id: id.clone(),
+        })
+    );
+    assert_eq!(
+        parse(&["browser", "wait"]),
+        Op::Browser(kg_domain::BrowserOp::Wait {
+            text: None,
+            selector: None,
+            timeout_ms: 10_000,
+            tab: None,
+            thread_id: id.clone(),
+        })
+    );
+    assert_eq!(
+        parse(&[
+            "browser",
+            "wait",
+            "--text",
+            "Ready",
+            "--selector",
+            "#done",
+            "--timeout-ms",
+            "2500",
+            "--tab",
+            "1",
+        ]),
+        Op::Browser(kg_domain::BrowserOp::Wait {
+            text: Some("Ready".into()),
+            selector: Some("#done".into()),
+            timeout_ms: 2500,
+            tab: Some(1),
+            thread_id: id.clone(),
+        })
+    );
+    assert_eq!(
+        parse(&["browser", "console"]),
+        Op::Browser(kg_domain::BrowserOp::Console {
+            clear: false,
+            tab: None,
+            thread_id: id.clone(),
+        })
+    );
+    assert_eq!(
+        parse(&["browser", "console", "--clear", "--tab", "2"]),
+        Op::Browser(kg_domain::BrowserOp::Console {
+            clear: true,
+            tab: Some(2),
+            thread_id: id.clone(),
+        })
+    );
+    assert_eq!(
+        parse(&["browser", "eval", "document.title", "--tab", "2"]),
+        Op::Browser(kg_domain::BrowserOp::Eval {
+            js: "document.title".into(),
+            tab: Some(2),
+            thread_id: id,
+        })
+    );
+}
+
+#[test]
+fn cli_browser_console_formats_entries_as_lines() {
+    let entries = [
+        kg_domain::BrowserConsoleEntry {
+            level: "log".into(),
+            message: "hello".into(),
+        },
+        kg_domain::BrowserConsoleEntry {
+            level: "error".into(),
+            message: "boom".into(),
+        },
+    ];
+    assert_eq!(
+        crate::cli::format_browser_console(&entries),
+        "[log] hello\n[error] boom\n"
+    );
+    assert_eq!(crate::cli::format_browser_console(&[]), "");
+}
+
+#[test]
 fn cli_browser_text_omits_an_empty_title_and_text() {
     let snapshot = kg_domain::BrowserSnapshot {
         url: "https://example.com/login".into(),

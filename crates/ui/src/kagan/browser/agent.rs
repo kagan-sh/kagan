@@ -9,6 +9,7 @@ use super::ThreadBrowser;
 use super::snapshot::{INFO, SNAPSHOT, parse_info, parse_snapshot};
 use super::tab::BrowserTab;
 
+mod script;
 mod tabs;
 use crate::kagan::Kagan;
 use crate::web_page::WebPage;
@@ -46,11 +47,15 @@ pub(crate) async fn run(op: BrowserOp, cx: &mut AsyncApp) -> Result<OpResult, Op
         }
         BrowserOp::Reload { tab, thread_id } => reload(&kagan, handle, &thread_id, tab, cx).await,
         op @ (BrowserOp::Click { .. }
+        | BrowserOp::Hover { .. }
         | BrowserOp::Fill { .. }
         | BrowserOp::Type { .. }
         | BrowserOp::Press { .. }
         | BrowserOp::Select { .. }
         | BrowserOp::Scroll { .. }) => act(&kagan, handle, op, cx).await,
+        op @ (BrowserOp::Wait { .. } | BrowserOp::Console { .. } | BrowserOp::Eval { .. }) => {
+            script::run(&kagan, handle, op, cx).await
+        }
         BrowserOp::Screenshot {
             path,
             tab,

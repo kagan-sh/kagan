@@ -1,7 +1,12 @@
-use kg_domain::{BrowserControl, BrowserSnapshot, OpError};
+use kg_domain::{BrowserConsoleEntry, BrowserControl, BrowserSnapshot, OpError};
 use serde::Deserialize;
 
+use super::act;
+
 pub(crate) const UNREADABLE: &str = "the page could not be read; take the page over or try again";
+
+const CONSOLE_ENTRIES_MAX: usize = 200;
+const CONSOLE_MESSAGE_MAX: usize = 2000;
 
 #[derive(Deserialize)]
 struct Wire {
@@ -22,6 +27,10 @@ struct Wire {
     text: String,
     #[serde(default)]
     truncated: bool,
+    #[serde(default)]
+    entries: Vec<BrowserConsoleEntry>,
+    #[serde(default)]
+    json: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -95,6 +104,40 @@ pub(crate) fn parse_snapshot(raw: &str) -> Result<BrowserSnapshot, OpError> {
         text: wire.text,
         truncated: wire.truncated,
     })
+}
+
+pub(crate) fn parse_console(raw: &str) -> Result<Vec<BrowserConsoleEntry>, OpError> {
+    let wire = answered(raw)?;
+    let skip = wire.entries.len().saturating_sub(CONSOLE_ENTRIES_MAX);
+    Ok(wire
+        .entries
+        .into_iter()
+        .skip(skip)
+        .map(|entry| BrowserConsoleEntry {
+            level: entry.level,
+            message: clip_message(&entry.message),
+        })
+        .collect())
+}
+
+fn clip_message(message: &str) -> String {
+    if message.chars().count() <= CONSOLE_MESSAGE_MAX {
+        return message.to_owned();
+    }
+    let mut text: String = message.chars().take(CONSOLE_MESSAGE_MAX).collect();
+    text.push('\u{2026}');
+    text
+}
+
+pub(crate) fn parse_eval(raw: &str) -> Result<serde_json::Value, OpError> {
+    let wire = answered(raw)?;
+    let json = wire
+        .json
+        .ok_or_else(|| OpError::Failed(UNREADABLE.into()))?;
+    if json.len() > act::EVAL_MAX {
+        return Err(OpError::Failed(act::EVAL_TOO_LARGE.into()));
+    }
+    serde_json::from_str(&json).map_err(|_| OpError::Failed(UNREADABLE.into()))
 }
 
 pub(super) const INFO: &str = r#"(() => {
