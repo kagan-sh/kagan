@@ -11052,7 +11052,7 @@ fn a_chat_mail_link_opens_in_the_system_browser(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_blocked_chat_link_opens_nowhere(cx: &mut TestAppContext) {
     let (_kagan, window, _data) =
-        show_chat_with(cx, vec![said(Role::Agent, "[file](file:///etc/passwd)")]);
+        show_chat_with(cx, vec![said(Role::Agent, "[script](javascript:alert(1))")]);
     let before = crate::kagan::Kagan::browser_tab_opens_for_test();
     click_chat_link(cx, window);
     assert_eq!(
@@ -11060,4 +11060,216 @@ fn a_blocked_chat_link_opens_nowhere(cx: &mut TestAppContext) {
         0
     );
     assert_eq!(cx.opened_url(), None);
+    assert_eq!(cx.opened_path(), None);
+}
+
+fn show_file_link(
+    cx: &mut TestAppContext,
+    path: &std::path::Path,
+) -> (
+    Entity<crate::kagan::Kagan>,
+    AnyWindowHandle,
+    tempfile::TempDir,
+) {
+    let url = url::Url::from_file_path(path).unwrap();
+    show_chat_with(cx, vec![said(Role::Agent, format!("[file]({url})"))])
+}
+
+fn right_click_chat_link(cx: &mut TestAppContext, window: AnyWindowHandle) {
+    wait_until(cx, |cx| shows(cx, window, "chat-message-words-1"));
+    let words = bounds_of(cx, window, "chat-message-words-1");
+    let at = point(words.origin.x + px(6.), words.origin.y + px(10.));
+    cx.update_window(window, |_, window, cx| {
+        let modifiers = Modifiers::default();
+        window.dispatch_event(
+            gpui::MouseMoveEvent {
+                position: at,
+                pressed_button: None,
+                modifiers,
+            }
+            .to_platform_input(),
+            cx,
+        );
+        crate::ui_dispatch::render_frame(window, cx);
+        window.dispatch_event(
+            gpui::MouseDownEvent {
+                button: gpui::MouseButton::Right,
+                position: at,
+                modifiers,
+                click_count: 1,
+                first_mouse: false,
+            }
+            .to_platform_input(),
+            cx,
+        );
+        crate::ui_dispatch::render_frame(window, cx);
+        window.dispatch_event(
+            gpui::MouseUpEvent {
+                button: gpui::MouseButton::Right,
+                position: at,
+                modifiers,
+                click_count: 1,
+            }
+            .to_platform_input(),
+            cx,
+        );
+        crate::ui_dispatch::render_frame(window, cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+}
+
+#[gpui::test]
+fn a_chat_file_link_to_an_image_opens_in_preview_and_expands_the_panel(cx: &mut TestAppContext) {
+    let files = tempfile::tempdir().unwrap();
+    let path = files.path().join("pixel.png");
+    image::DynamicImage::ImageRgba8(image::RgbaImage::from_pixel(
+        1,
+        1,
+        image::Rgba([255, 0, 0, 255]),
+    ))
+    .save(&path)
+    .unwrap();
+    let (_kagan, window, _data) = show_file_link(cx, &path);
+    click_chat_link(cx, window);
+    wait_until(cx, |cx| {
+        shows(cx, window, "right-tab-preview") && shows(cx, window, "preview-image-caption")
+    });
+    assert!(shows(cx, window, "right-sidebar"));
+    assert_eq!(cx.opened_path(), None);
+}
+
+#[gpui::test]
+fn a_chat_file_link_to_markdown_opens_in_preview(cx: &mut TestAppContext) {
+    let files = tempfile::tempdir().unwrap();
+    let path = files.path().join("notes.md");
+    std::fs::write(&path, "# Heading\n\nBody\n").unwrap();
+    let (_kagan, window, _data) = show_file_link(cx, &path);
+    click_chat_link(cx, window);
+    wait_until(cx, |cx| {
+        shows(cx, window, "right-tab-preview") && shows(cx, window, "preview-markdown-rows")
+    });
+    assert!(shows(cx, window, "right-sidebar"));
+    assert_eq!(cx.opened_path(), None);
+}
+
+#[gpui::test]
+fn a_chat_file_link_to_code_opens_in_preview(cx: &mut TestAppContext) {
+    let files = tempfile::tempdir().unwrap();
+    let path = files.path().join("main.rs");
+    std::fs::write(&path, "fn main() {}\n").unwrap();
+    let (_kagan, window, _data) = show_file_link(cx, &path);
+    click_chat_link(cx, window);
+    wait_until(cx, |cx| {
+        shows(cx, window, "right-tab-preview") && shows(cx, window, "preview-text-rows")
+    });
+    assert_eq!(
+        value_of(cx, window, "preview-size").as_deref(),
+        Some("13 B")
+    );
+    assert_eq!(cx.opened_path(), None);
+}
+
+#[gpui::test]
+fn a_chat_file_link_to_an_unpreviewable_file_opens_with_the_system(cx: &mut TestAppContext) {
+    let files = tempfile::tempdir().unwrap();
+    let path = files.path().join("blob.bin");
+    std::fs::write(&path, [0, 1, 2, 3]).unwrap();
+    let (_kagan, window, _data) = show_file_link(cx, &path);
+    click_chat_link(cx, window);
+    wait_until(cx, |cx| cx.opened_path() == Some(path.clone()));
+    assert!(!shows(cx, window, "right-tab-preview"));
+}
+
+#[gpui::test]
+fn a_chat_file_link_to_a_directory_opens_with_the_system(cx: &mut TestAppContext) {
+    let files = tempfile::tempdir().unwrap();
+    let folder = files.path().join("folder");
+    std::fs::create_dir(&folder).unwrap();
+    let (_kagan, window, _data) = show_file_link(cx, &folder);
+    click_chat_link(cx, window);
+    wait_until(cx, |cx| cx.opened_path() == Some(folder.clone()));
+    assert!(!shows(cx, window, "right-tab-preview"));
+}
+
+#[gpui::test]
+fn a_file_link_menu_offers_preview_and_system_actions(cx: &mut TestAppContext) {
+    let files = tempfile::tempdir().unwrap();
+    let path = files.path().join("notes.md");
+    std::fs::write(&path, "# Heading\n").unwrap();
+    let (_kagan, window, _data) = show_file_link(cx, &path);
+    right_click_chat_link(cx, window);
+    wait_until(cx, |cx| shows(cx, window, "chat-file-menu"));
+    assert!(shows(cx, window, "chat-file-open-preview"));
+    assert!(shows(cx, window, "chat-file-open-default"));
+    assert!(shows(cx, window, "chat-file-reveal"));
+    assert!(shows(cx, window, "chat-file-copy-path"));
+    let reveal = if cfg!(target_os = "macos") {
+        "Reveal in Finder"
+    } else if cfg!(target_os = "windows") {
+        "Show in Explorer"
+    } else {
+        "Show in File Manager"
+    };
+    assert_eq!(label(cx, window, "chat-file-reveal"), reveal);
+    assert!(
+        !shows(cx, window, "chat-message-1-copy"),
+        "the file link menu replaces the message menu"
+    );
+    press_key(cx, window, "escape");
+    wait_until(cx, |cx| !shows(cx, window, "chat-file-menu"));
+}
+
+#[gpui::test]
+fn a_file_link_menu_hides_preview_for_an_unpreviewable_file(cx: &mut TestAppContext) {
+    let files = tempfile::tempdir().unwrap();
+    let path = files.path().join("blob.bin");
+    std::fs::write(&path, [0, 1, 2]).unwrap();
+    let (_kagan, window, _data) = show_file_link(cx, &path);
+    right_click_chat_link(cx, window);
+    wait_until(cx, |cx| shows(cx, window, "chat-file-menu"));
+    assert!(!shows(cx, window, "chat-file-open-preview"));
+    assert!(shows(cx, window, "chat-file-open-default"));
+    assert!(shows(cx, window, "chat-file-reveal"));
+    assert!(shows(cx, window, "chat-file-copy-path"));
+}
+
+#[gpui::test]
+fn file_link_menu_opens_the_file_in_preview(cx: &mut TestAppContext) {
+    let files = tempfile::tempdir().unwrap();
+    let path = files.path().join("notes.md");
+    std::fs::write(&path, "# Heading\n").unwrap();
+    let (_kagan, window, _data) = show_file_link(cx, &path);
+    right_click_chat_link(cx, window);
+    wait_until(cx, |cx| shows(cx, window, "chat-file-open-preview"));
+    click(cx, window, "chat-file-open-preview");
+    wait_until(cx, |cx| shows(cx, window, "preview-markdown-rows"));
+    assert!(shows(cx, window, "right-sidebar"));
+    assert_eq!(cx.opened_path(), None);
+}
+
+#[gpui::test]
+fn file_link_menu_opens_with_the_default_app(cx: &mut TestAppContext) {
+    let files = tempfile::tempdir().unwrap();
+    let path = files.path().join("blob.bin");
+    std::fs::write(&path, [0, 1, 2]).unwrap();
+    let (_kagan, window, _data) = show_file_link(cx, &path);
+    right_click_chat_link(cx, window);
+    wait_until(cx, |cx| shows(cx, window, "chat-file-open-default"));
+    click(cx, window, "chat-file-open-default");
+    wait_until(cx, |cx| cx.opened_path() == Some(path.clone()));
+    assert!(!shows(cx, window, "right-tab-preview"));
+}
+
+#[gpui::test]
+fn file_link_menu_copies_the_path(cx: &mut TestAppContext) {
+    let files = tempfile::tempdir().unwrap();
+    let path = files.path().join("blob.bin");
+    std::fs::write(&path, [0, 1, 2]).unwrap();
+    let (_kagan, window, _data) = show_file_link(cx, &path);
+    right_click_chat_link(cx, window);
+    wait_until(cx, |cx| shows(cx, window, "chat-file-copy-path"));
+    click(cx, window, "chat-file-copy-path");
+    let copied = cx.read_from_clipboard().and_then(|item| item.text());
+    assert_eq!(copied.as_deref(), Some(path.display().to_string().as_str()));
 }

@@ -3,7 +3,10 @@ use crate::tests::kagan::{
     bounds_of, click, open, open_panel_menu, present, repo_thread, run_shell, shows, value_of,
     wait_until, with_sh,
 };
-use gpui::{AnyWindowHandle, AppContext as _, Entity, TestAppContext};
+use gpui::{
+    AnyWindowHandle, AppContext as _, Entity, InputEvent as _, Modifiers, MouseButton,
+    MouseDownEvent, MouseMoveEvent, MouseUpEvent, TestAppContext, point, px,
+};
 
 fn review_open(cx: &mut TestAppContext) -> (Entity<Kagan>, AnyWindowHandle, tempfile::TempDir) {
     let (kagan, window, data) = open(cx);
@@ -176,6 +179,65 @@ fn a_preview_for_a_named_thread_opens_that_thread_and_its_tab(cx: &mut TestAppCo
         Some(thread)
     );
     assert_eq!(value_of(cx, window, "preview-size"), Some("8 B".into()));
+}
+
+#[gpui::test]
+fn right_clicking_a_link_in_markdown_preview_does_not_open_it(cx: &mut TestAppContext) {
+    let (kagan, window, data) = open(cx);
+    let (thread, repo) = repo_thread(cx, window, data.path());
+    std::fs::write(
+        repo.join("links.md"),
+        "[https://example.com/x](https://example.com/x)\n",
+    )
+    .unwrap();
+    cx.update_window(window, |_, window, cx| {
+        kagan.update(cx, |kagan, cx| {
+            kagan.show_preview(Some(thread.clone()), "links.md".into(), window, cx);
+        });
+    })
+    .unwrap();
+    wait_until(cx, |cx| shows(cx, window, "preview-markdown-rows"));
+    let rows = bounds_of(cx, window, "preview-markdown-rows");
+    let at = point(rows.origin.x + px(24.), rows.origin.y + px(22.));
+    cx.update_window(window, |_, window, cx| {
+        let modifiers = Modifiers::default();
+        window.dispatch_event(
+            MouseMoveEvent {
+                position: at,
+                pressed_button: None,
+                modifiers,
+            }
+            .to_platform_input(),
+            cx,
+        );
+        crate::ui_dispatch::render_frame(window, cx);
+        window.dispatch_event(
+            MouseDownEvent {
+                button: MouseButton::Right,
+                position: at,
+                modifiers,
+                click_count: 1,
+                first_mouse: false,
+            }
+            .to_platform_input(),
+            cx,
+        );
+        crate::ui_dispatch::render_frame(window, cx);
+        window.dispatch_event(
+            MouseUpEvent {
+                button: MouseButton::Right,
+                position: at,
+                modifiers,
+                click_count: 1,
+            }
+            .to_platform_input(),
+            cx,
+        );
+        crate::ui_dispatch::render_frame(window, cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    assert_eq!(cx.opened_url(), None);
 }
 
 #[gpui::test]

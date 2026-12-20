@@ -2,7 +2,7 @@ use super::{
     AddProject, CONTEXT, ChatView, CloseActivityLog, DismissLeftOverlay, DismissRightOverlay,
     Kagan, NewTheme, OpenThemes, Shown, commands, controls, settings, web_panel,
 };
-use super::{archived, layout, right, screen, surface};
+use super::{archived, browser, layout, right, screen, surface};
 use crate::theme::{SpaceStep, TypeScale as _, space};
 
 use crate::design::IconButton;
@@ -277,6 +277,7 @@ impl Render for Kagan {
             .child(TextSelectionLayer)
             .child(Self::drag_strip(cx))
             .child(window_body(self, columns, window, cx))
+            .children(browser::links::layer(self, cx))
             // The list layer is the window's, not the body's, so its scrim covers the title bar
             // and the activity strip too; a toast is a window transient and draws after it.
             .children(commands::layer(self, window, cx))
