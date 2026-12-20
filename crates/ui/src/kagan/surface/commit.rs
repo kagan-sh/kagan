@@ -71,7 +71,7 @@ impl Kagan {
         let expect = match self.apply(op, props, window, cx, warm) {
             Ok(expect) => expect,
             Err(error) => {
-                self.screen.rollback();
+                self.rollback_center(cx);
                 self.slots.surface_hold = false;
                 return Err(error);
             }
@@ -129,7 +129,7 @@ impl Kagan {
             let id = expect.id;
             self.sidebar
                 .update(cx, |sidebar, _| sidebar.set_return_tool(None));
-            self.screen.rollback();
+            self.rollback_center(cx);
             self.slots.tool = hold.tool;
             self.right.slots = hold.slots;
             self.right.tab = hold.tab;
@@ -200,7 +200,7 @@ impl Kagan {
                     self.slots.tool = None;
                 }
                 SurfacePlacement::Center => {
-                    self.screen.close();
+                    self.close_center(cx);
                     self.read_shown(cx);
                 }
             }

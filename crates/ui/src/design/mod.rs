@@ -93,6 +93,7 @@ pub(crate) const POWERS: usize = 5;
 /// The kit's compatibility style can pin a heading's size but not its weight or the room around
 /// it, so the prose style is built here from the same theme roles that style derives.
 pub(crate) mod prose {
+    use std::cell::RefCell;
     use std::time::Duration;
 
     use gpui::{
@@ -129,6 +130,89 @@ pub(crate) mod prose {
     /// fenced code block takes three backticks or three tildes, and a table is one wherever
     /// the markdown parser reads as the row of pipes.
     pub(crate) fn ending(text: &str) -> Ending {
+        if text.trim().is_empty() {
+            return Ending::Words;
+        }
+        let mut fence: Option<(u8, usize)> = None;
+        let mut last_was_closed_fence = false;
+        let mut last_block_start = 0usize;
+        let mut prev_blank = true;
+        let mut offset = 0usize;
+        for line in text.split_inclusive('\n') {
+            let trimmed_end = line.trim_end_matches(['\n', '\r']);
+            let bytes = trimmed_end.as_bytes();
+            let indent = bytes.iter().take_while(|&&b| b == b' ').count();
+            let rest = &bytes[indent..];
+            if let Some((ch, min_len)) = fence {
+                if indent <= 3 && is_closing_fence(rest, ch, min_len) {
+                    fence = None;
+                    last_was_closed_fence = true;
+                    prev_blank = false;
+                }
+            } else if rest.is_empty() || rest.iter().all(|&b| b == b' ' || b == b'\t') {
+                prev_blank = true;
+            } else {
+                if indent <= 3 && rest.first() == Some(&b'<') {
+                    return ending_mdast(text);
+                }
+                if (1..=3).contains(&indent) && fence_opener(rest).is_some() {
+                    return ending_mdast(text);
+                }
+                if indent == 0
+                    && let Some(opened) = fence_opener(rest)
+                {
+                    fence = Some(opened);
+                    last_was_closed_fence = false;
+                    last_block_start = offset;
+                    prev_blank = false;
+                } else {
+                    if (prev_blank || last_was_closed_fence)
+                        && indent == 0
+                        && rest.first() != Some(&b'\t')
+                    {
+                        last_block_start = offset;
+                    }
+                    last_was_closed_fence = false;
+                    prev_blank = false;
+                }
+            }
+            offset += line.len();
+        }
+        if fence.is_some() || last_was_closed_fence {
+            return Ending::Block;
+        }
+        let tail = &text[last_block_start..];
+        let maybe_block = tail.contains('|')
+            || tail
+                .lines()
+                .any(|line| line.starts_with("    ") || line.starts_with('\t'));
+        if !maybe_block {
+            return Ending::Words;
+        }
+        ending_mdast(tail)
+    }
+
+    fn fence_opener(rest: &[u8]) -> Option<(u8, usize)> {
+        let ch = *rest.first()?;
+        if ch != b'`' && ch != b'~' {
+            return None;
+        }
+        let len = rest.iter().take_while(|&&b| b == ch).count();
+        if len < 3 {
+            return None;
+        }
+        if ch == b'`' && rest[len..].contains(&b'`') {
+            return None;
+        }
+        Some((ch, len))
+    }
+
+    fn is_closing_fence(rest: &[u8], ch: u8, min_len: usize) -> bool {
+        let len = rest.iter().take_while(|&&b| b == ch).count();
+        len >= min_len && rest[len..].iter().all(|&b| b == b' ' || b == b'\t')
+    }
+
+    fn ending_mdast(text: &str) -> Ending {
         let parsed = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             markdown::to_mdast(text, &markdown::ParseOptions::gfm())
         }));
@@ -218,6 +302,32 @@ pub(crate) mod prose {
             })
     }
 
+    #[derive(Clone, PartialEq)]
+    struct StyleKey {
+        foreground: gpui::Hsla,
+        muted_foreground: gpui::Hsla,
+        link: gpui::Hsla,
+        link_hover: gpui::Hsla,
+        selection: gpui::Hsla,
+        muted: gpui::Hsla,
+        border: gpui::Hsla,
+        table_head: gpui::Hsla,
+        table_head_foreground: gpui::Hsla,
+        table_hover: gpui::Hsla,
+        accent: gpui::Hsla,
+        dark: bool,
+        title: u32,
+        body: u32,
+        above: u32,
+        below: u32,
+        radius: u32,
+        column: Option<u32>,
+    }
+
+    thread_local! {
+        static STYLE_CACHE: RefCell<Vec<(StyleKey, TextViewStyle)>> = const { RefCell::new(Vec::new()) };
+    }
+
     pub(crate) fn style(blocks: Blocks, cx: &App) -> TextViewStyle {
         let theme = cx.theme();
         let title = type_title(cx);
@@ -225,12 +335,44 @@ pub(crate) mod prose {
         let above = space(SpaceStep::Lg, cx);
         let below = space(SpaceStep::Sm, cx);
         let radius = radius(cx);
+        let key = StyleKey {
+            foreground: theme.foreground,
+            muted_foreground: theme.muted_foreground,
+            link: theme.link,
+            link_hover: theme.link_hover,
+            selection: theme.selection,
+            muted: theme.muted,
+            border: theme.border,
+            table_head: theme.table_head,
+            table_head_foreground: theme.table_head_foreground,
+            table_hover: theme.table_hover,
+            accent: theme.accent,
+            dark: theme.is_dark(),
+            title: title.to_bits(),
+            body: body.to_bits(),
+            above: above.to_bits(),
+            below: below.to_bits(),
+            radius: radius.to_bits(),
+            column: match blocks {
+                Blocks::Column(width) => Some(width.to_bits()),
+                Blocks::Box => None,
+            },
+        };
+        if let Some(cached) = STYLE_CACHE.with(|cache| {
+            cache
+                .borrow()
+                .iter()
+                .find(|(seen, _)| *seen == key)
+                .map(|(_, style)| style.clone())
+        }) {
+            return cached;
+        }
         let corners = StyleRefinement::default().rounded(px(radius));
         let block = match blocks {
             Blocks::Column(width) => corners.clone().w(px(width)).pt(px(CODE_BLOCK_TOP)),
             Blocks::Box => corners.clone().pt(px(CODE_BLOCK_TOP)),
         };
-        TextViewStyle::default()
+        let built = TextViewStyle::default()
             .with_foreground(theme.foreground)
             .with_muted_foreground(theme.muted_foreground)
             .with_link(theme.link)
@@ -262,7 +404,15 @@ pub(crate) mod prose {
                 background_color: Some(theme.accent),
                 ..Default::default()
             })
-            .with_dark(theme.is_dark())
+            .with_dark(theme.is_dark());
+        STYLE_CACHE.with(|cache| {
+            let mut cache = cache.borrow_mut();
+            if cache.len() >= 4 {
+                cache.remove(0);
+            }
+            cache.push((key, built.clone()));
+        });
+        built
     }
 }
 
@@ -302,3 +452,6 @@ pub(crate) mod almanac {
     pub(crate) const SEAL: f32 = 16.;
     pub(crate) const SEAL_MARK: f32 = 12.;
 }
+
+#[cfg(test)]
+mod prose_test;

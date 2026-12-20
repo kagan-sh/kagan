@@ -145,3 +145,31 @@ fn spoke(text: &str) -> String {
     })
     .to_string()
 }
+
+#[test]
+fn lines_handles_multi_buffer_crlf_and_invalid_utf8() {
+    struct ChunkedOutput {
+        chunks: Vec<Vec<u8>>,
+        index: usize,
+    }
+    impl Output for ChunkedOutput {
+        fn fill(&mut self, into: &mut [u8]) -> Option<usize> {
+            let chunk = self.chunks.get(self.index)?;
+            let n = chunk.len().min(into.len());
+            into[..n].copy_from_slice(&chunk[..n]);
+            self.index += 1;
+            Some(n)
+        }
+    }
+    let long = "a".repeat(12_000);
+    let mut second = b"first\r\n".to_vec();
+    second.extend_from_slice(long.as_bytes());
+    second.extend_from_slice(b"\nbad\xffutf8\r\ntail_without_nl");
+    let chunks: Vec<Vec<u8>> = second.chunks(1024).map(<[u8]>::to_vec).collect();
+    let mut lines = Lines::new(ChunkedOutput { chunks, index: 0 });
+    assert_eq!(lines.next().as_deref(), Some("first"));
+    assert_eq!(lines.next().as_deref(), Some(long.as_str()));
+    assert_eq!(lines.next().as_deref(), Some("bad\u{fffd}utf8"));
+    assert_eq!(lines.next().as_deref(), Some("tail_without_nl"));
+    assert_eq!(lines.next(), None);
+}

@@ -90,7 +90,7 @@ pub(crate) use window::{
     with_front,
 };
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 
 use crate::terminal::TerminalView;
 
@@ -217,7 +217,7 @@ pub(crate) struct Kagan {
     note: Option<SharedString>,
     // A prompt the program did not take, with the thread it belongs to, for the person to copy.
     prompt_notice: Option<(ThreadId, String)>,
-    chats: BTreeMap<ThreadId, Entity<ChatView>>,
+    chats: Vec<(ThreadId, Entity<ChatView>)>,
     focus: FocusHandle,
     center_focus: FocusHandle,
     // The shown terminal header's first Tab stop, so F6 (which cannot make a keyed state outside a

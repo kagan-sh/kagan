@@ -37,8 +37,7 @@ pub(in crate::kagan) fn list(
 ) -> AnyElement {
     sidebar.tail_order.clear();
     sidebar.shown = Some(shows.clone());
-    let rows = sidebar_rows(sidebar, shows, cx);
-    lay_out(sidebar, &rows, window, cx);
+    let rows = super::cache::rows_and_layout(sidebar, shows, window, cx);
     let view = sidebar.view(window);
     sidebar.reveal_selected(&rows, view);
     let visible = sidebar.layout.window(sidebar.scrolled(), view);
@@ -210,7 +209,7 @@ pub(super) struct Layout {
 }
 
 impl Layout {
-    fn new(rows: &[Row], cx: &App) -> Self {
+    pub(super) fn new(rows: &[Row], cx: &App) -> Self {
         let mut top = 0.;
         let mut projects = 0;
         let mut laid = Vec::with_capacity(rows.len());
@@ -259,22 +258,6 @@ impl Layout {
         let shown = self.rows[start..].partition_point(|(_, span)| span.top < bottom);
         let start = start.saturating_sub(fixed::LIST_OVERSCAN);
         start..(start + shown + 2 * fixed::LIST_OVERSCAN).min(self.rows.len())
-    }
-}
-
-// Lays the frame's rows out, and keeps a focus handle for every one of them, drawn or not: a key
-// that moves the keyboard to a row the window has yet to scroll to lands on it at once.
-fn lay_out(sidebar: &mut Sidebar, rows: &[Row], window: &mut Window, cx: &mut App) {
-    sidebar.layout = Layout::new(rows, cx);
-    let missing: Vec<String> = sidebar
-        .layout
-        .ids()
-        .filter(|id| !sidebar.row_focus.contains_key(*id))
-        .map(str::to_owned)
-        .collect();
-    for id in missing {
-        let focus = crate::kagan::tab_stop(window, cx, SharedString::from(id.as_str()));
-        sidebar.row_focus.insert(id, focus);
     }
 }
 
@@ -393,6 +376,7 @@ struct Scope<'a> {
     sidebar: &'a Sidebar,
     cx: &'a App,
     shown: Option<ThreadId>,
+    asked: BTreeSet<&'a ThreadId>,
 }
 
 pub(super) fn sidebar_rows(sidebar: &Sidebar, shows: &Shows, cx: &App) -> Vec<Row> {
@@ -403,18 +387,26 @@ pub(super) fn sidebar_rows(sidebar: &Sidebar, shows: &Shows, cx: &App) -> Vec<Ro
     } else {
         shows.thread.clone()
     };
+    let workspace = kg_core::Workspace::global(cx);
+    let workspace_ref = workspace.read(cx);
     let scope = Scope {
         sidebar,
         cx,
         shown: on_screen,
+        asked: workspace_ref.asked_threads(),
     };
+    let mut by_project: BTreeMap<&ProjectId, Vec<&Thread>> = BTreeMap::new();
+    for thread in &listing.threads {
+        if thread.archived_at.is_none() {
+            by_project
+                .entry(&thread.project_id)
+                .or_default()
+                .push(thread);
+        }
+    }
     let mut rows = Vec::new();
     for project in &listing.projects {
-        let mut threads: Vec<&Thread> = listing
-            .threads
-            .iter()
-            .filter(|thread| thread.archived_at.is_none() && thread.project_id == project.id)
-            .collect();
+        let mut threads = by_project.remove(&project.id).unwrap_or_default();
         let kept =
             sidebar.chosen() == Some(&project.id) || shows.project.as_ref() == Some(&project.id);
         if threads.is_empty() && sidebar.options.hide_empty_projects && !kept {
@@ -482,18 +474,17 @@ fn append_thread(
     }
     let children = children_of.contains_key(&thread.id);
     let expanded = !scope.sidebar.closed_threads.contains(&thread.id);
-    let custom_icon: Option<std::sync::Arc<[u8]>> = kg_core::Workspace::try_global(scope.cx)
-        .and_then(|workspace| {
-            workspace
-                .read(scope.cx)
-                .saved_icon_for_line(&thread.provider)
-        });
+    let workspace = kg_core::Workspace::global(scope.cx);
+    let workspace = workspace.read(scope.cx);
+    let custom_icon = workspace.saved_icon_for_line(&thread.provider);
     rows.push(Row {
         kind: Kind::Thread {
             id: thread.id.clone(),
-            indicator: kg_core::Workspace::global(scope.cx)
-                .read(scope.cx)
-                .thread_indicator(thread, scope.cx),
+            indicator: workspace.thread_indicator_with(
+                thread,
+                scope.asked.contains(&thread.id),
+                scope.cx,
+            ),
             pinned: thread.pinned,
             muted: thread.notify == kg_domain::ThreadNotify::Muted,
             depth,

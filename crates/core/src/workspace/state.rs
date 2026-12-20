@@ -60,6 +60,15 @@ impl Workspace {
         let asked = self.pending.values().any(
             |waiting| matches!(&waiting.kind, super::WaitingKind::Thread(id) if id == &thread.id),
         );
+        self.thread_indicator_with(thread, asked, cx)
+    }
+    #[must_use]
+    pub fn thread_indicator_with(
+        &self,
+        thread: &kg_domain::Thread,
+        asked: bool,
+        cx: &App,
+    ) -> ThreadIndicator {
         ThreadIndicator::of(
             thread,
             ThreadActivity {
@@ -70,6 +79,44 @@ impl Workspace {
                 asked,
             },
         )
+    }
+    #[must_use]
+    pub fn asked_threads(&self) -> BTreeSet<&ThreadId> {
+        self.pending
+            .values()
+            .filter_map(|waiting| match &waiting.kind {
+                super::WaitingKind::Thread(id) => Some(id),
+                super::WaitingKind::Standalone(_) => None,
+            })
+            .collect()
+    }
+    #[must_use]
+    pub fn needs_count(&self, cx: &App) -> usize {
+        let asked = self.asked_threads();
+        self.threads
+            .values()
+            .filter(|thread| {
+                let record = thread.read(cx).record();
+                record.archived_at.is_none()
+                    && record.visibility == kg_domain::Visibility::Visible
+                    && self.thread_indicator_with(record, asked.contains(&record.id), cx)
+                        == ThreadIndicator::Needs
+            })
+            .count()
+    }
+    pub fn active_pending_interactions(
+        &self,
+    ) -> impl Future<Output = Option<Vec<kg_domain::PendingInteraction>>> + use<> {
+        let database = self.database.clone();
+        async move {
+            database
+                .call(|store| store.active_pending_interactions())
+                .await
+                .ok()
+        }
+    }
+    pub fn thread_entities(&self) -> impl Iterator<Item = &Entity<Thread>> {
+        self.threads.values()
     }
     #[must_use]
     pub fn thread_records(&self, cx: &App) -> Vec<kg_domain::Thread> {
@@ -237,13 +284,13 @@ impl Workspace {
         let thread_id = id.clone();
         let (project_id, events) = database
             .call(move |store| {
-                let project_id = store
-                    .thread(&id)?
-                    .ok_or(kg_store::Error::NotFound {
-                        what: "thread",
-                        id: id.to_string(),
-                    })?
-                    .project_id;
+                let project_id =
+                    store
+                        .thread_project_id(&id)?
+                        .ok_or(kg_store::Error::NotFound {
+                            what: "thread",
+                            id: id.to_string(),
+                        })?;
                 let events = store.append_events(&id, at, kinds)?;
                 if started {
                     store.delete_screen(&id)?;
@@ -252,8 +299,29 @@ impl Workspace {
             })
             .await?;
         let seqs: Vec<u64> = events.iter().map(|event| event.seq).collect();
+        let structural = events.iter().any(|event| {
+            matches!(
+                event.kind,
+                kg_domain::EventKind::Created
+                    | kg_domain::EventKind::Started
+                    | kg_domain::EventKind::Stopped
+                    | kg_domain::EventKind::Idle
+                    | kg_domain::EventKind::Waiting
+                    | kg_domain::EventKind::Exited { .. }
+                    | kg_domain::EventKind::Failed { .. }
+                    | kg_domain::EventKind::Archived
+                    | kg_domain::EventKind::Unarchived
+                    | kg_domain::EventKind::Deleted
+                    | kg_domain::EventKind::TurnStarted
+                    | kg_domain::EventKind::TurnEnded { .. }
+                    | kg_domain::EventKind::Rewound { .. }
+                    | kg_domain::EventKind::Answered { .. }
+            )
+        });
         this.update(cx, |workspace, cx| {
-            workspace.touch();
+            if structural {
+                workspace.touch();
+            }
             // A thread's own clock is its log's, so a watcher reading `updatedAt` sees a stall.
             if let Some(thread) = workspace.threads.get(&thread_id) {
                 thread.update(cx, |thread, _| {
@@ -289,7 +357,9 @@ impl Workspace {
                     project_id: project_id.clone(),
                 });
             }
-            cx.notify();
+            if structural {
+                cx.notify();
+            }
         })
         .map_err(closed)?;
         Ok(seqs)
@@ -372,7 +442,13 @@ fn apply(workspace: &mut Workspace, loaded: Loaded, cx: &mut Context<Workspace>)
         &mut workspace.projects,
         projects,
         |record: &kg_domain::Project| &record.id,
-        |project, record| project.record = record,
+        |project, record| {
+            if project.record == record {
+                return false;
+            }
+            project.record = record;
+            true
+        },
         |record| Project { record },
         cx,
     );
@@ -380,7 +456,13 @@ fn apply(workspace: &mut Workspace, loaded: Loaded, cx: &mut Context<Workspace>)
         &mut workspace.environments,
         environments,
         |record: &kg_domain::Environment| &record.id,
-        |environment, record| environment.record = record,
+        |environment, record| {
+            if environment.record == record {
+                return false;
+            }
+            environment.record = record;
+            true
+        },
         |record| Environment { record },
         cx,
     );
@@ -388,7 +470,14 @@ fn apply(workspace: &mut Workspace, loaded: Loaded, cx: &mut Context<Workspace>)
         &mut workspace.threads,
         threads,
         |record: &kg_domain::Thread| &record.id,
-        |thread, record| thread.record = record,
+        |thread, mut record| {
+            record.updated_at = record.updated_at.max(thread.record.updated_at);
+            if thread.record == record {
+                return false;
+            }
+            thread.record = record;
+            true
+        },
         Thread::new,
         cx,
     );
@@ -448,7 +537,7 @@ fn sync_entities<K, R, E: 'static>(
     map: &mut BTreeMap<K, Entity<E>>,
     records: Vec<R>,
     id_of: impl Fn(&R) -> &K,
-    update: impl Fn(&mut E, R),
+    update: impl Fn(&mut E, R) -> bool,
     create: impl Fn(R) -> E,
     cx: &mut App,
 ) where
@@ -460,8 +549,9 @@ fn sync_entities<K, R, E: 'static>(
         let id = id_of(&record).clone();
         if let Some(entity) = map.get(&id) {
             entity.update(cx, |entity, cx| {
-                update(entity, record);
-                cx.notify();
+                if update(entity, record) {
+                    cx.notify();
+                }
             });
         } else {
             map.insert(id, cx.new(|_| create(record)));

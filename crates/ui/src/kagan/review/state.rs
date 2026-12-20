@@ -27,7 +27,7 @@ impl Kagan {
         if self.screen.review().is_none() {
             return;
         }
-        self.screen.close();
+        self.close_center(cx);
         self.read_shown(cx);
         self.sync_panels_keeping_widths(window, cx);
         self.announce_questions(window, cx);
@@ -68,7 +68,7 @@ impl Kagan {
                     Some(super::super::changes::file_key(repo.as_deref(), &file.path));
             }
         } else {
-            self.screen.close();
+            self.close_center(cx);
             self.read_shown(cx);
             self.changes.selected = None;
         }

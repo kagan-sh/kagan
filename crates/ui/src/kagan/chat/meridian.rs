@@ -119,8 +119,11 @@ impl Meridian {
             }
             let (open, on_meridian, on_field) = view
                 .read_with(cx, |view, cx| {
+                    if !view.visible || view.meridian.open.is_none() {
+                        return (false, false, false);
+                    }
                     (
-                        view.meridian.open.is_some(),
+                        true,
                         view.meridian.focus.is_focused(window),
                         view.meridian
                             .search

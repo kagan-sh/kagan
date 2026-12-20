@@ -35,7 +35,7 @@ pub(crate) fn bindings() -> Vec<KeyBinding> {
     ]
 }
 
-#[derive(Clone)]
+#[derive(Clone, PartialEq, Eq)]
 pub(super) struct Section {
     pub(super) name: String,
     pub(super) worktree: Option<PathBuf>,
@@ -339,7 +339,7 @@ impl Kagan {
         let Some(thread) = self.shown_thread(cx) else {
             self.changes = Changes::new();
             if self.screen.review().is_some() {
-                self.screen.close();
+                self.close_center(cx);
             }
             return;
         };
@@ -348,7 +348,7 @@ impl Kagan {
             .review()
             .is_some_and(|review| !review.is_for(&thread))
         {
-            self.screen.close();
+            self.close_center(cx);
         }
         if self.changes.loading != LoadState::Idle {
             self.changes.loading = LoadState::Reload;
@@ -378,17 +378,15 @@ impl Kagan {
         listed: Result<OpResult, kg_domain::OpError>,
         cx: &mut Context<Self>,
     ) {
-        let mut again = self.changes.loading == LoadState::Reload;
+        let reload = self.changes.loading == LoadState::Reload;
         self.changes.loading = LoadState::Idle;
-        if self.shown_thread(cx).as_ref() == Some(&thread) && self.changes.scope == scope {
-            self.apply_changes(thread, listed, cx);
-        } else {
-            again = true;
+        let same = self.shown_thread(cx).as_ref() == Some(&thread) && self.changes.scope == scope;
+        if same && self.apply_changes(thread, listed, cx) {
+            cx.notify();
         }
-        if again {
+        if !same || reload {
             self.load_changes(cx);
         }
-        cx.notify();
     }
 
     fn apply_changes(
@@ -396,7 +394,7 @@ impl Kagan {
         thread: ThreadId,
         listed: Result<OpResult, kg_domain::OpError>,
         cx: &mut Context<Self>,
-    ) {
+    ) -> bool {
         let (sections, single, repository, error) = match listed {
             Ok(OpResult::Diff(list)) if !list.repos.is_empty() => {
                 let sections = list
@@ -443,6 +441,17 @@ impl Kagan {
                 Some(format!("Could not read the changes: {error}")),
             ),
         };
+        if self.changes.thread.as_ref() == Some(&thread)
+            && self.changes.single == single
+            && self.changes.repository == repository
+            && self.changes.error == error
+            && self.changes.sections == sections
+        {
+            if self.screen.review().is_some() {
+                self.refresh_review(cx);
+            }
+            return false;
+        }
         if self.changes.thread.as_ref() != Some(&thread) {
             self.changes.folded.clear();
             self.changes.menu = None;
@@ -470,6 +479,7 @@ impl Kagan {
         self.sync_review_after_changes(cx);
         self.refresh_review(cx);
         self.validate_viewed(cx);
+        true
     }
 
     #[cfg(test)]

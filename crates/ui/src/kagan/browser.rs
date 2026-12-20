@@ -402,7 +402,9 @@ impl Browser {
 
     pub(super) fn sync_page(&mut self, shown: Option<&ThreadId>, visible: bool, cx: &mut App) {
         self.set_shown(shown, visible, cx);
-        self.evict_hidden(shown, cx);
+        if !self.sessions.is_empty() {
+            self.evict_hidden(shown, cx);
+        }
     }
 
     fn set_shown(&mut self, shown: Option<&ThreadId>, visible: bool, cx: &mut App) {
@@ -411,17 +413,16 @@ impl Browser {
             self.shown = visible;
             self.active = shown.cloned();
         }
-        if let Some(id) = shown {
+        if let Some(id) = shown
+            && self.sessions.contains_key(id)
+        {
             self.touch(id);
         }
         for (id, session) in &mut self.sessions {
-            let want = visible && Some(id) == shown;
-            session.sync_page(want, cx);
+            session.sync_page(visible && Some(id) == shown, cx);
         }
-        if shown.is_none() {
-            self.scratch.sync_page(visible, cx);
-        } else {
-            self.scratch.sync_page(false, cx);
+        if self.scratch.has_pages() {
+            self.scratch.sync_page(visible && shown.is_none(), cx);
         }
     }
 

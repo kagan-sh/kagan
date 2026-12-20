@@ -214,7 +214,9 @@ impl ChatView {
         if matches!(&event.kind, EventKind::Commands { .. }) {
             self.refresh_commands();
         }
-        cx.notify();
+        if self.visible {
+            cx.notify();
+        }
     }
 }
 

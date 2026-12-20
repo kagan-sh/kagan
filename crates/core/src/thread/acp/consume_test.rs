@@ -5,7 +5,9 @@ use std::time::{Duration, Instant};
 use kg_domain::{ToolCall, ToolKind, ToolLocation};
 
 use super::super::client::AcpEvent;
-use super::{THOUGHT_FLUSH_AFTER, ThoughtBatcher, joined, unattended_read_allowed};
+use super::{
+    ChunkBatcher, MESSAGE_FLUSH_AFTER, THOUGHT_FLUSH_AFTER, joined, unattended_read_allowed,
+};
 
 #[test]
 fn a_burst_of_one_message_becomes_one_write() {
@@ -40,7 +42,7 @@ fn a_burst_of_one_message_becomes_one_write() {
 fn a_thought_streams_its_first_chunk_then_batches_until_a_boundary() {
     let id = |name: &str| Some(name.to_owned());
     let start = Instant::now();
-    let mut thoughts = ThoughtBatcher::new();
+    let mut thoughts = ChunkBatcher::new(THOUGHT_FLUSH_AFTER);
     // The first chunk writes at once, so the transcript shows it while it streams.
     assert_eq!(
         thoughts.push(id("th_1"), "one ".into(), start),
@@ -88,6 +90,25 @@ fn a_thought_streams_its_first_chunk_then_batches_until_a_boundary() {
     assert!(thoughts.waits(start).is_none(), "the hold stays open");
     assert_eq!(thoughts.end(), Vec::new(), "take_buffered kept it open");
     assert!(thoughts.waits(start).is_none(), "no stream is open");
+}
+
+#[test]
+fn a_message_streams_first_chunk_immediately_and_batches_subsequent_chunks() {
+    let id = |name: &str| Some(name.to_owned());
+    let start = Instant::now();
+    let mut messages = ChunkBatcher::new(MESSAGE_FLUSH_AFTER);
+    assert_eq!(
+        messages.push(id("m1"), "Hello".into(), start),
+        vec![(id("m1"), "Hello".into())]
+    );
+    assert!(messages.push(id("m1"), " ".into(), start).is_empty());
+    assert!(messages.push(id("m1"), "world".into(), start).is_empty());
+    assert_eq!(
+        messages.push(id("m1"), "!".into(), start + MESSAGE_FLUSH_AFTER),
+        vec![(id("m1"), " world!".into())]
+    );
+    assert!(messages.push(id("m1"), " tail".into(), start).is_empty());
+    assert_eq!(messages.end(), vec![(id("m1"), " tail".into())]);
 }
 
 fn tool_call(kind: Option<ToolKind>, paths: &[&str]) -> ToolCall {

@@ -710,7 +710,7 @@ impl Kagan {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.screen.close();
+        self.close_center(cx);
         self.return_focus(FocusReturn::Center, window, cx);
         cx.notify();
     }

@@ -512,11 +512,11 @@ impl Store {
         let mut conn = Connection::open(path)?;
         conn.pragma_update_and_check(None, "journal_mode", "wal", |_| Ok(()))?;
         conn.pragma_update(None, "synchronous", "NORMAL")?;
+        conn.pragma_update(None, "temp_store", "MEMORY")?;
         conn.pragma_update(None, "foreign_keys", true)?;
         crate::migrate(&mut conn, MIGRATIONS.iter().copied())?;
         Ok(Self { conn })
     }
-
     pub fn schema_version(&self) -> Result<i64> {
         Ok(self
             .conn

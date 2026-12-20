@@ -305,3 +305,115 @@ async fn a_refresh_answers_under_constant_activity_and_converges_when_it_stops(
         "the follow-up refresh did not apply once activity stopped"
     );
 }
+
+#[gpui::test]
+async fn streaming_events_do_not_bump_refresh_generation(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let id = kg_domain::ThreadId("thr_stream".into());
+    let db = fixture.workspace.read_with(cx, |w, _| w.database.clone());
+    db.call({
+        let id = id.clone();
+        move |store| {
+            let mut thread = idle_thread(&id.0, kg_domain::ProjectId("project".into()));
+            thread.link = kg_domain::Link::Acp;
+            thread.status = kg_domain::ThreadStatus::Active;
+            store.put_thread(&thread)
+        }
+    })
+    .await
+    .unwrap();
+    let this = fixture.workspace.downgrade();
+    cx.update(|cx| cx.spawn(async move |cx| Workspace::refresh(&this, cx).await))
+        .await
+        .unwrap();
+
+    let before = fixture
+        .workspace
+        .read_with(cx, |workspace, _| workspace.refresh_generation());
+    for kind in [
+        kg_domain::EventKind::Message {
+            role: kg_domain::Role::Agent,
+            text: "chunk".into(),
+            message_id: Some("m1".into()),
+            origin: None,
+            attachments: Vec::new(),
+        },
+        kg_domain::EventKind::Thought {
+            text: "thinking".into(),
+            message_id: Some("t1".into()),
+        },
+        kg_domain::EventKind::Tool(kg_domain::ToolCall::default()),
+        kg_domain::EventKind::Usage {
+            used: 10,
+            size: 100,
+        },
+    ] {
+        let this = fixture.workspace.downgrade();
+        let id = id.clone();
+        cx.update(|cx| {
+            cx.spawn(async move |cx| Workspace::events(&this, id, vec![kind], cx).await)
+        })
+        .await
+        .unwrap();
+    }
+    let after_stream = fixture
+        .workspace
+        .read_with(cx, |workspace, _| workspace.refresh_generation());
+    assert_eq!(after_stream, before);
+
+    let this = fixture.workspace.downgrade();
+    cx.update(|cx| {
+        cx.spawn(async move |cx| {
+            Workspace::events(
+                &this,
+                id,
+                vec![kg_domain::EventKind::TurnEnded {
+                    outcome: kg_domain::TurnOutcome::Completed,
+                    error: None,
+                }],
+                cx,
+            )
+            .await
+        })
+    })
+    .await
+    .unwrap();
+    let after_end = fixture
+        .workspace
+        .read_with(cx, |workspace, _| workspace.refresh_generation());
+    assert!(after_end > before);
+}
+
+#[gpui::test]
+async fn needs_count_matches_thread_indicator(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let db = fixture.workspace.read_with(cx, |w, _| w.database.clone());
+    db.call(|store| {
+        let mut active = idle_thread("thr_idle", kg_domain::ProjectId("project".into()));
+        active.status = kg_domain::ThreadStatus::Idle;
+        let mut archived = idle_thread("thr_arch", kg_domain::ProjectId("project".into()));
+        archived.archived_at = Some(kg_domain::Timestamp(50));
+        store.put_thread(&active)?;
+        store.put_thread(&archived)?;
+        Ok(())
+    })
+    .await
+    .unwrap();
+    let this = fixture.workspace.downgrade();
+    cx.update(|cx| cx.spawn(async move |cx| Workspace::refresh(&this, cx).await))
+        .await
+        .unwrap();
+
+    let (fast, slow) = fixture.workspace.read_with(cx, |workspace, cx| {
+        let slow = workspace
+            .sidebar(cx)
+            .threads
+            .iter()
+            .filter(|thread| {
+                workspace.thread_indicator(thread, cx) == kg_domain::ThreadIndicator::Needs
+            })
+            .count();
+        (workspace.needs_count(cx), slow)
+    });
+    assert_eq!(fast, slow);
+}

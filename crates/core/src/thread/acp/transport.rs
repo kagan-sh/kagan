@@ -17,6 +17,8 @@ pub(super) const EXIT_GRACE: Duration = Duration::from_secs(2);
 const EXIT_POLL: Duration = Duration::from_millis(20);
 const TAIL_LINES: usize = 20;
 const LINE_MAX: usize = TEXT_MAX;
+const READ_BUF: usize = 8192;
+const WORKER_STACK: usize = 512 * 1024;
 pub(super) const READ_BACKLOG: usize = 64;
 
 pub(super) struct Transport {
@@ -153,6 +155,7 @@ pub(super) fn carry(
 pub(super) fn worker(name: &str, body: impl FnOnce() + Send + 'static) -> Result<(), AcpError> {
     std::thread::Builder::new()
         .name(name.into())
+        .stack_size(WORKER_STACK)
         .spawn(body)
         .map(|_| ())
         .map_err(AcpError::Pipes)
@@ -167,7 +170,9 @@ pub(super) fn read_lines(output: impl Output, mut on_line: impl FnMut(String)) {
 
 pub(super) struct Lines<O> {
     output: O,
-    ahead: Vec<u8>,
+    buf: Vec<u8>,
+    pos: usize,
+    filled: usize,
     noted: bool,
 }
 
@@ -175,7 +180,9 @@ impl<O: Output> Lines<O> {
     pub(super) fn new(output: O) -> Self {
         Self {
             output,
-            ahead: Vec::new(),
+            buf: vec![0; READ_BUF],
+            pos: 0,
+            filled: 0,
             noted: false,
         }
     }
@@ -184,15 +191,17 @@ impl<O: Output> Lines<O> {
     pub(super) fn next(&mut self) -> Option<String> {
         let mut line = Vec::new();
         loop {
-            if self.ahead.is_empty() {
-                let mut chunk = [0; 512];
-                let Some(read) = self.output.fill(&mut chunk) else {
-                    return (!line.is_empty()).then(|| text(&line));
+            if self.pos == self.filled {
+                self.pos = 0;
+                let Some(read) = self.output.fill(&mut self.buf) else {
+                    self.filled = 0;
+                    return (!line.is_empty()).then(|| text(line));
                 };
-                self.ahead.extend_from_slice(&chunk[..read]);
+                self.filled = read;
             }
-            let end = self.ahead.iter().position(|&byte| byte == b'\n');
-            let taken = end.map_or(self.ahead.len(), |at| at + 1);
+            let slice = &self.buf[self.pos..self.filled];
+            let end = slice.iter().position(|&byte| byte == b'\n');
+            let taken = end.map_or(slice.len(), |at| at + 1);
             let room = LINE_MAX.saturating_sub(line.len());
             let kept = taken.min(room);
             if kept < taken && !self.noted {
@@ -202,19 +211,23 @@ impl<O: Output> Lines<O> {
                     LINE_MAX / 1024
                 ));
             }
-            line.extend_from_slice(&self.ahead[..kept]);
-            self.ahead.drain(..taken);
+            line.extend_from_slice(&slice[..kept]);
+            self.pos += taken;
             if end.is_some() {
-                return Some(text(&line));
+                return Some(text(line));
             }
         }
     }
 }
 
-fn text(line: &[u8]) -> String {
-    String::from_utf8_lossy(line)
-        .trim_end_matches(['\n', '\r'])
-        .to_owned()
+fn text(mut line: Vec<u8>) -> String {
+    while matches!(line.last(), Some(b'\n' | b'\r')) {
+        line.pop();
+    }
+    match String::from_utf8(line) {
+        Ok(text) => text,
+        Err(error) => String::from_utf8_lossy(error.as_bytes()).into_owned(),
+    }
 }
 
 fn write_frames(

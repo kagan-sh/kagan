@@ -3,7 +3,7 @@ use super::{
     activity, archived, attention, browser, changes, chat, details, layout, picker, review, right,
     screen, settings, shown, sidebar, start, surface, tabs,
 };
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 
 use gpui::{AnyElement, AppContext as _, Context, Entity, Subscription, Task, Window};
 use kg_core::{Updater, Workspace, WorkspaceEvent};
@@ -56,7 +56,7 @@ impl Kagan {
             questions: attention::global(cx),
             note: None,
             prompt_notice: None,
-            chats: BTreeMap::new(),
+            chats: Vec::new(),
             focus: cx.focus_handle(),
             center_focus: cx.focus_handle(),
             header_first: None,

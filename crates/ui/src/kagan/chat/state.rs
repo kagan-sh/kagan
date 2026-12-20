@@ -28,6 +28,9 @@ fn box_keys(window: &Window, cx: &mut Context<ChatView>) -> Subscription {
         if window.window_handle() != here {
             return;
         }
+        if !this.read_with(cx, |this, _| this.visible).unwrap_or(false) {
+            return;
+        }
         let key = event.keystroke.key.as_str();
         if key == "backspace" && !event.keystroke.modifiers.modified() {
             let popped = this
@@ -149,6 +152,9 @@ impl ChatView {
                     false
                 }
                 WorkspaceEvent::Changed => {
+                    if !this.visible {
+                        return;
+                    }
                     this.read_children(cx);
                     true
                 }
@@ -186,6 +192,7 @@ impl ChatView {
             editing: None,
             message_focus: BTreeMap::new(),
             working: false,
+            visible: true,
             row_width: None,
             track_height: None,
             meridian: meridian::new(window, cx),
@@ -267,10 +274,29 @@ impl ChatView {
         window.focus(&focus, cx);
     }
 
+    #[cfg(test)]
+    pub(crate) fn is_visible(&self) -> bool {
+        self.visible
+    }
+
+    pub(in crate::kagan) fn set_visible(&mut self, visible: bool, cx: &mut Context<Self>) {
+        if self.visible == visible {
+            return;
+        }
+        self.visible = visible;
+        if visible {
+            self.read_children(cx);
+            self.sync(cx);
+        } else {
+            self.tick(cx);
+        }
+    }
+
     // A chat shown again keeps its fold and starts where a fresh one did: at its newest row, with
     // the draft waiting rather than as an undo step. A first page that failed is
     // read again, because the view is kept and nothing else would read it.
     pub(crate) fn reshown(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.visible = true;
         let restored = restore_draft(&self.thread, &self.prompt, window, cx);
         self.thread_refs = restored.thread_refs;
         self.attachments = restored.attachments;
@@ -278,6 +304,8 @@ impl ChatView {
         if self.pages == Pages::Unread {
             self.load(cx);
         }
+        self.read_children(cx);
+        self.sync(cx);
         self.scroller
             .update(cx, MessageScrollerState::scroll_to_end);
         cx.notify();
@@ -306,13 +334,15 @@ impl ChatView {
                 .update(cx, |state, cx| state.splice(desired..current, 0, cx));
         }
         self.tick(cx);
-        cx.notify();
+        if self.visible {
+            cx.notify();
+        }
     }
 
     // Starts the one ticker when a busy row begins counting and lets it stop with the last one,
     // so a running step's time moves every second without an event and an idle chat wakes for nothing.
     pub(super) fn tick(&mut self, cx: &mut Context<Self>) {
-        self.ticker.live = self.transcript.ticking(self.busy(cx));
+        self.ticker.live = self.visible && self.transcript.ticking(self.busy(cx));
         if !self.ticker.live || self.ticker.running {
             return;
         }
@@ -347,13 +377,13 @@ impl ChatView {
             let workspace = Workspace::global(cx);
             let workspace = workspace.read(cx);
             workspace
-                .thread_records(cx)
-                .into_iter()
-                .filter(|thread| {
-                    thread.parent_thread_id.as_ref() == Some(&self.thread)
-                        && thread.status.running()
+                .thread_entities()
+                .filter_map(|thread| {
+                    let record = thread.read(cx).record();
+                    (record.parent_thread_id.as_ref() == Some(&self.thread)
+                        && record.status.running())
+                    .then(|| (record.id.clone(), SharedString::from(record.title.clone())))
                 })
-                .map(|thread| (thread.id, SharedString::from(thread.title)))
                 .collect::<Vec<_>>()
         };
         self.cards

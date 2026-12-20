@@ -371,13 +371,74 @@ impl Kagan {
         if matches!(center, Center::Review(_) | Center::Settings) {
             self.dismiss_overlay(Side::Right, window, cx);
         }
+        let prev_chat = match self.screen.current() {
+            Center::Work(Shown::Chat(prev)) => Some(prev.clone()),
+            _ => None,
+        };
+        let next_chat = match &center {
+            Center::Work(Shown::Chat(next)) => Some(next.clone()),
+            _ => None,
+        };
         self.screen.open(center);
+        if let Some(prev) = prev_chat
+            && next_chat.as_ref().map(Entity::entity_id) != Some(prev.entity_id())
+        {
+            cx.defer_in(window, move |this, _, cx| {
+                let shown = matches!(
+                    this.screen.current(),
+                    Center::Work(Shown::Chat(view)) if view.entity_id() == prev.entity_id()
+                );
+                if !shown {
+                    prev.update(cx, |chat, cx| chat.set_visible(false, cx));
+                }
+            });
+        }
+        if let Some(next) = next_chat {
+            cx.defer_in(window, move |this, _, cx| {
+                let shown = matches!(
+                    this.screen.current(),
+                    Center::Work(Shown::Chat(view)) if view.entity_id() == next.entity_id()
+                );
+                if shown {
+                    next.update(cx, |chat, cx| chat.set_visible(true, cx));
+                }
+            });
+        }
         if !self.has_right_content(cx) {
             self.dismiss_overlay(Side::Right, window, cx);
         }
         self.hide_browser(cx);
         self.sync_panels(cx);
         self.read_shown(cx);
+    }
+
+    pub(super) fn close_center(&mut self, cx: &mut Context<Self>) {
+        self.screen.close();
+        self.restore_chat(cx);
+    }
+
+    pub(super) fn rollback_center(&mut self, cx: &mut Context<Self>) {
+        self.screen.rollback();
+        self.restore_chat(cx);
+    }
+
+    fn restore_chat(&mut self, cx: &mut Context<Self>) {
+        let Center::Work(Shown::Chat(chat)) = self.screen.current() else {
+            return;
+        };
+        let chat = chat.clone();
+        let kagan = cx.entity().downgrade();
+        cx.defer(move |cx| {
+            _ = kagan.update(cx, |this, cx| {
+                let shown = matches!(
+                    this.screen.current(),
+                    Center::Work(Shown::Chat(view)) if view.entity_id() == chat.entity_id()
+                );
+                if shown {
+                    chat.update(cx, |chat, cx| chat.set_visible(true, cx));
+                }
+            });
+        });
     }
 
     pub(super) fn show_work(&mut self, shown: Shown, window: &mut Window, cx: &mut Context<Self>) {

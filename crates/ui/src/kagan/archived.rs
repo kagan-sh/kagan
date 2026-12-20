@@ -258,7 +258,7 @@ impl Kagan {
 
     fn close_archived(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.shows_archived() {
-            self.screen.close();
+            self.close_center(cx);
             self.return_focus(super::screen::FocusReturn::Center, window, cx);
             cx.notify();
         }

@@ -70,7 +70,7 @@ pub(super) fn row_element(
     match &row.kind {
         RowKind::Message {
             role,
-            text,
+            shared,
             staged,
             at,
             ending,
@@ -99,16 +99,16 @@ pub(super) fn row_element(
             };
             let menu = weak
                 .read_with(cx, |this, cx| {
-                    super::message::Menu::of(this, weak, row.id, *role, text.clone(), cx)
+                    super::message::Menu::of(this, weak, row.id, *role, shared.clone(), cx)
                 })
                 .unwrap_or_else(|_| {
-                    super::message::Menu::none(weak.clone(), row.id, *role, text.clone())
+                    super::message::Menu::none(weak.clone(), row.id, shared.clone())
                 });
             super::message_view(
                 super::message::Said {
                     id: row.id,
                     role: *role,
-                    text,
+                    text: shared,
                     staged,
                     at: *at,
                     who: if *role == Role::User { "You" } else { &who },

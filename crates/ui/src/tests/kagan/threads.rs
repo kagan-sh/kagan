@@ -6,8 +6,8 @@ use crate::design::Kbd;
 use gpui::{AnyWindowHandle, AppContext as _, ElementId, TestAppContext, point, px, size};
 use kg_core::Workspace;
 use kg_domain::{
-    EnvironmentSpec, Op, OpResult, ProjectId, Run, Thread, ThreadId, ThreadOp, Timestamp,
-    Visibility,
+    EnvironmentSpec, Event, EventKind, Op, OpResult, ProjectId, Role, Run, Thread, ThreadId,
+    ThreadOp, Timestamp, Visibility,
 };
 use kg_kit::component::{ActiveTheme as _, WindowExt as _};
 use std::time::Duration;
@@ -2189,4 +2189,146 @@ fn escape_closes_the_parent_card_and_returns_the_keyboard(cx: &mut TestAppContex
     cx.run_until_parked();
     assert!(!shows(cx, window, "thread-parent-search"));
     assert_eq!(focused_name(cx, window), opener);
+}
+
+#[gpui::test]
+fn chat_cache_is_bounded_by_lru_limit(cx: &mut TestAppContext) {
+    let (kagan, window, data) = super::open_empty(cx);
+    let project_id = ProjectId("prj_cache".into());
+    {
+        let store = kg_store::Store::open(data.path().join("kagan.sqlite3")).unwrap();
+        store
+            .put_project(&kg_domain::Project {
+                id: project_id.clone(),
+                kind: kg_domain::ProjectKind::Standard,
+                name: "cache-proj".into(),
+                path: "/tmp/cache-proj".into(),
+                git_remote_url: None,
+                sort: 0,
+                program: None,
+            })
+            .unwrap();
+        for idx in 0..12 {
+            let mut thread = super::acp_thread(
+                ThreadId(format!("thr_cache_{idx:02}")),
+                &format!("Chat {idx}"),
+                kg_domain::ThreadStatus::Idle,
+            );
+            thread.project_id = project_id.clone();
+            store.put_thread(&thread).unwrap();
+        }
+    }
+    super::refresh_thread(cx, &ThreadId("thr_cache_00".into()));
+    for idx in 0..12 {
+        let id = ThreadId(format!("thr_cache_{idx:02}"));
+        cx.update_window(window, |_, window, cx| {
+            kagan.update(cx, |kagan, cx| kagan.select(id, window, cx));
+        })
+        .unwrap();
+        cx.run_until_parked();
+    }
+    let cached = kagan.read_with(cx, |kagan, _| kagan.cached_chats_for_test());
+    assert!(
+        cached <= 8,
+        "cached chat views must stay bounded, got {cached}"
+    );
+    assert_eq!(
+        cx.update(|cx| kagan.read(cx).shown_thread(cx)),
+        Some(ThreadId("thr_cache_11".into()))
+    );
+}
+
+#[gpui::test]
+fn a_chat_stays_visible_and_interactive_after_an_overlay_closes(cx: &mut TestAppContext) {
+    let (kagan, window, data) = open(cx);
+    let id = ThreadId("thr_chat_overlay".into());
+    {
+        let mut store = kg_store::Store::open(data.path().join("kagan.sqlite3")).unwrap();
+        store
+            .put_thread(&super::acp_thread(
+                id.clone(),
+                "Chat overlay",
+                kg_domain::ThreadStatus::Active,
+            ))
+            .unwrap();
+        store
+            .append_events(
+                &id,
+                Timestamp(1),
+                vec![
+                    EventKind::Message {
+                        role: Role::User,
+                        text: "before the overlay".into(),
+                        message_id: None,
+                        origin: None,
+                        attachments: Vec::new(),
+                    },
+                    EventKind::Commands {
+                        commands: vec![kg_domain::ThreadCommand {
+                            name: "compact".into(),
+                            description: "Summarise the conversation".into(),
+                            hint: None,
+                        }],
+                    },
+                ],
+            )
+            .unwrap();
+    }
+    super::refresh_thread(cx, &id);
+    click(cx, window, &format!("thread-{}", id.0));
+    wait_until(cx, |cx| {
+        value_of(cx, window, "chat-message-1").as_deref() == Some("before the overlay")
+    });
+    let chat = cx
+        .update(|cx| kagan.read(cx).chat_view())
+        .expect("chat view");
+
+    cx.update_window(window, |_, window, cx| {
+        kagan.update(cx, |kagan, cx| kagan.show_skills(window, cx));
+    })
+    .unwrap();
+    cx.run_until_parked();
+    wait_until(cx, |cx| shows(cx, window, "skills-search"));
+    cx.simulate_keystrokes(window, "escape");
+    cx.run_until_parked();
+    wait_until(cx, |cx| !shows(cx, window, "skills-search"));
+    assert!(
+        chat.read_with(cx, |chat, _| chat.is_visible()),
+        "the revealed chat is visible again"
+    );
+
+    cx.update(|cx| {
+        Workspace::global(cx).update(cx, |_, cx| {
+            cx.emit(kg_core::WorkspaceEvent::Event {
+                event: Box::new(Event {
+                    thread_id: id.clone(),
+                    seq: 3,
+                    at: Timestamp(2),
+                    kind: EventKind::Message {
+                        role: Role::Agent,
+                        text: "after the overlay".into(),
+                        message_id: None,
+                        origin: None,
+                        attachments: Vec::new(),
+                    },
+                }),
+                project_id: ProjectId("prj_kagan".into()),
+            });
+        });
+    });
+    wait_until(cx, |cx| {
+        value_of(cx, window, "chat-message-3").as_deref() == Some("after the overlay")
+    });
+
+    click(cx, window, "chat-prompt");
+    wait_until(cx, |cx| focused_of(cx, window, "chat-prompt") == Some(true));
+    cx.simulate_input(window, "/");
+    wait_until(cx, |cx| shows(cx, window, "chat-command-row-compact"));
+    cx.simulate_keystrokes(window, "escape");
+    wait_until(cx, |cx| !shows(cx, window, "chat-picker-overlay"));
+    assert_eq!(value_of(cx, window, "chat-prompt").as_deref(), Some("/"));
+    cx.simulate_input(window, "still");
+    wait_until(cx, |cx| {
+        value_of(cx, window, "chat-prompt").as_deref() == Some("/still")
+    });
 }

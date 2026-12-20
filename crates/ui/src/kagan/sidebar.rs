@@ -123,6 +123,7 @@ pub(super) struct Sidebar {
     // The rows of the last frame in draw order, with where each one sits. Arrow keys follow this
     // list, so it matches the rows on screen even when the frame drew only some of them.
     layout: Layout,
+    cache: Option<cache::RowCache>,
     // The list's tail rows (Archived, Add project). They sit under the scrolling list, not in it,
     // so the arrow keys take them after the last row without moving the scroll.
     tail_order: Vec<String>,
@@ -159,6 +160,7 @@ impl Sidebar {
             scroll_thread: None,
             return_tool: None,
             layout: Layout::default(),
+            cache: None,
             tail_order: Vec::new(),
             row_focus: BTreeMap::new(),
             row_menu: None,
@@ -184,6 +186,7 @@ impl Sidebar {
     pub(super) fn replace(&mut self, listing: kg_domain::Sidebar, archived: usize) {
         self.listing = listing;
         self.archived = archived;
+        self.cache = None;
         if self
             .drag
             .as_ref()
@@ -204,19 +207,18 @@ impl Sidebar {
     pub(super) fn chosen(&self) -> Option<&ProjectId> {
         self.chosen.as_ref()
     }
-
     pub(super) fn choose(&mut self, project: Option<ProjectId>) {
-        self.chosen = project;
+        if self.chosen != project {
+            self.chosen = project;
+            self.cache = None;
+        }
     }
-
     pub(super) fn focus(&self) -> &FocusHandle {
         &self.focus
     }
-
     pub(super) fn show_list_focus(&self) -> FocusHandle {
         self.show_list_focus.clone()
     }
-
     pub(super) fn holds_focus(&self, window: &Window, cx: &App) -> bool {
         self.focus.contains_focused(window, cx)
             || self
@@ -224,11 +226,9 @@ impl Sidebar {
                 .values()
                 .any(|focus| focus.contains_focused(window, cx))
     }
-
     pub(super) fn row_focus(&self, id: &str) -> Option<&FocusHandle> {
         self.row_focus.get(id)
     }
-
     pub(super) fn holds_row(&self, thread: &ThreadId, window: &Window, cx: &App) -> bool {
         let row = thread_row(thread);
         self.row_focus(&row)
@@ -237,7 +237,6 @@ impl Sidebar {
                 .menu_for(thread)
                 .is_some_and(|menu| menu.read(cx).focus_handle(cx).contains_focused(window, cx))
     }
-
     pub(super) fn row_in_view(&self, id: &str, _cx: &App) -> Option<bool> {
         let span = self.layout.span(self.layout.index(id)?)?;
         let view = f32::from(self.thread_scroll.bounds().size.height);
@@ -328,6 +327,7 @@ impl Sidebar {
         let next = ListOptions::from_saved(order, hide_empty_projects, unread_first);
         if self.options != next {
             self.options = next;
+            self.cache = None;
             cx.notify();
         }
     }
@@ -339,21 +339,20 @@ impl Sidebar {
             cx.notify();
         }
     }
-
     fn toggle_project(&mut self, project: ProjectId, cx: &mut Context<Self>) {
         if !self.closed.remove(&project) {
             self.closed.insert(project);
         }
+        self.cache = None;
         cx.notify();
     }
-
     fn toggle_thread(&mut self, thread: ThreadId, cx: &mut Context<Self>) {
         if !self.closed_threads.remove(&thread) {
             self.closed_threads.insert(thread);
         }
+        self.cache = None;
         cx.notify();
     }
-
     // Opens the project and every folded parent above the thread, so its row is on screen.
     // Reads the workspace, so a thread the sidebar has not listed yet still reveals.
     pub(super) fn reveal_thread(&mut self, id: &ThreadId, cx: &App) {
@@ -377,29 +376,30 @@ impl Sidebar {
             parent = record(&next).and_then(|record| record.parent_thread_id);
             parents.push(next);
         }
-        self.closed.remove(&project);
-        for parent in &parents {
-            self.closed_threads.remove(parent);
+        if self.closed.remove(&project)
+            | parents
+                .iter()
+                .fold(false, |any, p| any | self.closed_threads.remove(p))
+        {
+            self.cache = None;
         }
     }
-
     fn set_fold(&mut self, fold: Fold, open: bool, cx: &mut Context<Self>) {
-        match fold {
-            Fold::Project(project) => {
-                if open {
-                    self.closed.remove(&project);
-                } else {
-                    self.closed.insert(project);
-                }
+        match (fold, open) {
+            (Fold::Project(p), true) => {
+                self.closed.remove(&p);
             }
-            Fold::Thread(thread) => {
-                if open {
-                    self.closed_threads.remove(&thread);
-                } else {
-                    self.closed_threads.insert(thread);
-                }
+            (Fold::Project(p), false) => {
+                self.closed.insert(p);
+            }
+            (Fold::Thread(t), true) => {
+                self.closed_threads.remove(&t);
+            }
+            (Fold::Thread(t), false) => {
+                self.closed_threads.insert(t);
             }
         }
+        self.cache = None;
         cx.notify();
     }
 
@@ -588,6 +588,7 @@ enum Fold {
     Thread(ThreadId),
 }
 
+mod cache;
 mod list;
 mod marks;
 mod rail;

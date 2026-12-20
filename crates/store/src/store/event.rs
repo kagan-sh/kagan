@@ -124,6 +124,16 @@ impl super::Store {
         Ok(total)
     }
 
+    pub fn thread_project_id(&self, thread_id: &ThreadId) -> Result<Option<ProjectId>> {
+        Ok(self
+            .conn
+            .prepare_cached("SELECT project_id FROM threads WHERE id = ?1")?
+            .query_row([Text(thread_id)], |row| {
+                Ok(row.get::<_, Text<_>>("project_id")?.0)
+            })
+            .optional()?)
+    }
+
     /// Appends in order after the thread's last event, numbering from 1.
     pub fn append_events(
         &mut self,
@@ -327,11 +337,9 @@ pub(super) fn append_events(
     at: Timestamp,
     kinds: impl IntoIterator<Item = EventKind>,
 ) -> Result<Vec<Event>> {
-    let last: u64 = conn.query_row(
-        "SELECT COALESCE(MAX(seq), 0) AS seq FROM events WHERE thread_id = ?1",
-        [Text(thread_id)],
-        |row| row.get("seq"),
-    )?;
+    let last: u64 = conn
+        .prepare_cached("SELECT COALESCE(MAX(seq), 0) AS seq FROM events WHERE thread_id = ?1")?
+        .query_row([Text(thread_id)], |row| row.get("seq"))?;
     let mut insert = conn
         .prepare_cached("INSERT INTO events (thread_id, seq, at, kind) VALUES (?1, ?2, ?3, ?4)")?;
     let events = (last + 1..)
@@ -349,10 +357,8 @@ pub(super) fn append_events(
     drop(insert);
     // A thread's own clock is its log's, so a watcher reading `updatedAt` can see a log that
     // went quiet without a status change.
-    conn.execute(
-        "UPDATE threads SET updated_at = MAX(updated_at, ?2) WHERE id = ?1",
-        params![Text(thread_id), at.0],
-    )?;
+    conn.prepare_cached("UPDATE threads SET updated_at = MAX(updated_at, ?2) WHERE id = ?1")?
+        .execute(params![Text(thread_id), at.0])?;
     Ok(events)
 }
 
