@@ -1,6 +1,7 @@
 //! What the connection keeps behind its events: the output a tool call repeats and the commands it announces.
 
-use super::{Repeats, emit_commands};
+use super::super::super::seen::Repeats;
+use super::emit_commands;
 
 fn command(name: &str) -> kg_domain::ThreadCommand {
     kg_domain::ThreadCommand {
@@ -53,7 +54,7 @@ fn a_call_that_ended_keeps_no_output_in_the_connection() {
     let mut repeats = Repeats::default();
     assert!(!repeats.repeats(&update(Some("one"), None)));
     assert!(!repeats.repeats(&update(Some("one"), Some(kg_domain::ToolStatus::Completed))));
-    assert!(repeats.0.is_empty(), "a finished call holds nothing");
+    assert!(repeats.is_empty(), "a finished call holds nothing");
     assert!(
         !repeats.repeats(&update(Some("one"), None)),
         "the output of a finished call is written again, not read as a repeat"

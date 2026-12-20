@@ -1,21 +1,23 @@
 use std::collections::VecDeque;
 #[cfg(unix)]
 use std::fs::File;
-use std::process::Stdio;
+use std::process::{ExitStatus, Stdio};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use gpui::BackgroundExecutor;
 use kg_domain::TEXT_MAX;
 use kg_process::{Process, UNSET_ENV};
+use kg_terminal::Exit;
 
-use super::client::{AcpError, Launch};
+use super::client::{AcpError, AcpEvent, Launch};
 use super::proto::{self, Message};
 
 pub(super) const EXIT_GRACE: Duration = Duration::from_secs(2);
+const EXIT_POLL: Duration = Duration::from_millis(20);
 const TAIL_LINES: usize = 20;
 const LINE_MAX: usize = TEXT_MAX;
-const READ_BACKLOG: usize = 64;
+pub(super) const READ_BACKLOG: usize = 64;
 
 pub(super) struct Transport {
     pub(super) lines: async_channel::Receiver<String>,
@@ -44,7 +46,7 @@ pub(super) fn spawn(launch: &Launch) -> Result<Process, AcpError> {
     })
 }
 
-fn remember(tail: &Arc<Mutex<VecDeque<String>>>, line: String) {
+pub(super) fn remember(tail: &Arc<Mutex<VecDeque<String>>>, line: String) {
     let Ok(mut tail) = tail.lock() else {
         return;
     };
@@ -68,7 +70,7 @@ pub(super) trait Output: Send {
     fn fill(&mut self, into: &mut [u8]) -> Option<usize>;
 }
 
-trait Input: Send {
+pub(super) trait Input: Send {
     fn write_line(&mut self, line: &[u8]) -> bool;
 }
 
@@ -148,7 +150,7 @@ pub(super) fn carry(
     })
 }
 
-fn worker(name: &str, body: impl FnOnce() + Send + 'static) -> Result<(), AcpError> {
+pub(super) fn worker(name: &str, body: impl FnOnce() + Send + 'static) -> Result<(), AcpError> {
     std::thread::Builder::new()
         .name(name.into())
         .spawn(body)
@@ -156,7 +158,7 @@ fn worker(name: &str, body: impl FnOnce() + Send + 'static) -> Result<(), AcpErr
         .map_err(AcpError::Pipes)
 }
 
-fn read_lines(output: impl Output, mut on_line: impl FnMut(String)) {
+pub(super) fn read_lines(output: impl Output, mut on_line: impl FnMut(String)) {
     let mut lines = Lines::new(output);
     while let Some(line) = lines.next() {
         on_line(line);
@@ -170,7 +172,7 @@ pub(super) struct Lines<O> {
 }
 
 impl<O: Output> Lines<O> {
-    fn new(output: O) -> Self {
+    pub(super) fn new(output: O) -> Self {
         Self {
             output,
             ahead: Vec::new(),
@@ -179,7 +181,7 @@ impl<O: Output> Lines<O> {
     }
 
     // The rest of a too-long line is read and dropped, so a sender that never ends a line cannot grow kagan's memory.
-    fn next(&mut self) -> Option<String> {
+    pub(super) fn next(&mut self) -> Option<String> {
         let mut line = Vec::new();
         loop {
             if self.ahead.is_empty() {
@@ -253,7 +255,7 @@ macro_rules! wrap_pipes {
     };
 }
 
-fn pipes(
+pub(super) fn pipes(
     process: &mut Process,
 ) -> Result<
     (
@@ -330,6 +332,57 @@ pub(super) async fn pump(
             futures::future::Either::Right((result, _)) => return result,
         }
     }
+}
+
+pub(super) async fn send(events: &async_channel::Sender<AcpEvent>, event: AcpEvent) {
+    let _ = events.send(event).await;
+}
+
+pub(super) fn join(failure: Option<String>, tail: Option<String>) -> Option<String> {
+    match (failure, tail) {
+        (Some(failure), Some(tail)) => Some(format!("{failure}\n{tail}")),
+        (failure, tail) => failure.or(tail),
+    }
+}
+
+pub(super) async fn exit_status(
+    process: &mut Process,
+    executor: &BackgroundExecutor,
+) -> Option<Exit> {
+    let started = Instant::now();
+    loop {
+        match process.child().try_status() {
+            Ok(Some(status)) => return exit_of(status),
+            Ok(None) if started.elapsed() < EXIT_GRACE => executor.timer(EXIT_POLL).await,
+            Ok(None) => {
+                process.kill();
+                return killed(process, executor).await;
+            }
+            Err(_) => return None,
+        }
+    }
+}
+
+async fn killed(process: &mut Process, executor: &BackgroundExecutor) -> Option<Exit> {
+    for _ in 0..10 {
+        if let Ok(Some(status)) = process.child().try_status() {
+            return exit_of(status);
+        }
+        executor.timer(EXIT_POLL).await;
+    }
+    None
+}
+
+fn exit_of(status: ExitStatus) -> Option<Exit> {
+    #[cfg(unix)]
+    if let Some(signal) = std::os::unix::process::ExitStatusExt::signal(&status) {
+        return Some(Exit::Signal(signal));
+    }
+    status.code().map(exit_code)
+}
+
+pub(super) fn exit_code(code: i32) -> Exit {
+    Exit::Code(code.cast_unsigned())
 }
 
 #[cfg(test)]

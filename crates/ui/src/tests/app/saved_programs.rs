@@ -488,6 +488,8 @@ fn a_saved_acp_program_defaults_to_chat_and_shows_its_icon(cx: &mut TestAppConte
     assert!(acp, "a saved acp program answers ACP");
     let plain = cx.read(|cx| crate::kagan::picker::mark::is_acp_program("tool --plain", cx));
     assert!(!plain);
+    let pi = cx.read(|cx| crate::kagan::picker::mark::is_acp_program("pi --model x", cx));
+    assert!(pi, "a pi line opens as a chat through its RPC mode");
     #[cfg(unix)]
     fixture_programs(cx, data.path(), &["tool"]);
     start_in_plain_folder(cx, window, data.path());

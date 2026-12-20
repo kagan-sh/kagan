@@ -1,20 +1,18 @@
 use std::collections::VecDeque;
 use std::ffi::OsString;
 use std::path::PathBuf;
-use std::process::ExitStatus;
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use futures::StreamExt as _;
 use futures::channel::mpsc;
 use gpui::BackgroundExecutor;
-use kg_domain::{EventKind, ThreadOption, TurnOutcome};
-use kg_process::Process;
+use kg_domain::{ChatProtocol, EventKind, ThreadOption, TurnOutcome};
 use kg_terminal::Exit;
 
 use super::map;
 use super::proto::{self, Connection, RpcError, SessionEvent};
-use super::transport::{EXIT_GRACE, Transport, carry, pump, spawn, tail_text};
+use super::transport::{Transport, carry, exit_status, join, pump, send, spawn, tail_text};
 use super::wire::{ContentBlock, McpServerStdio};
 
 mod open;
@@ -23,8 +21,6 @@ mod serve;
 #[cfg(test)]
 #[path = "client_test.rs"]
 mod tests;
-
-const EXIT_POLL: Duration = Duration::from_millis(20);
 
 #[derive(Debug, thiserror::Error)]
 pub(super) enum AcpError {
@@ -56,6 +52,7 @@ pub(super) enum AcpEvent {
         options: Vec<ThreadOption>,
         support: SessionSupport,
         replay: Replay,
+        pinned: Vec<String>,
     },
     Log(EventKind),
     Chunk {
@@ -132,7 +129,7 @@ pub(super) struct Session {
     pub(super) note: Option<String>,
     pub(super) plugin: Option<PathBuf>,
     pub(super) allow_native_subagents: bool,
-    pub(super) forwarded: crate::thread::run::AcpForwardedOptions,
+    pub(super) forwarded: crate::thread::AcpForwardedOptions,
 }
 
 pub(super) struct Active<'a> {
@@ -177,6 +174,7 @@ pub(super) struct Launch {
     pub(super) cwd: PathBuf,
     pub(super) env: Vec<(OsString, OsString)>,
     pub(super) session: Session,
+    pub(super) protocol: ChatProtocol,
 }
 
 pub(super) async fn run(
@@ -246,17 +244,6 @@ pub(super) async fn run(
     .await;
 }
 
-async fn send(events: &async_channel::Sender<AcpEvent>, event: AcpEvent) {
-    let _ = events.send(event).await;
-}
-
-fn join(failure: Option<String>, tail: Option<String>) -> Option<String> {
-    match (failure, tail) {
-        (Some(failure), Some(tail)) => Some(format!("{failure}\n{tail}")),
-        (failure, tail) => failure.or(tail),
-    }
-}
-
 async fn connect(
     inbound: mpsc::UnboundedReceiver<proto::Message>,
     outbound: mpsc::UnboundedSender<proto::Message>,
@@ -280,42 +267,4 @@ async fn connect(
         futures::future::Either::Left((result, _)) => result,
         futures::future::Either::Right(((), talk)) => talk.await,
     }
-}
-
-async fn exit_status(process: &mut Process, executor: &BackgroundExecutor) -> Option<Exit> {
-    let started = Instant::now();
-    loop {
-        match process.child().try_status() {
-            Ok(Some(status)) => return exit_of(status),
-            Ok(None) if started.elapsed() < EXIT_GRACE => executor.timer(EXIT_POLL).await,
-            Ok(None) => {
-                process.kill();
-                return killed(process, executor).await;
-            }
-            Err(_) => return None,
-        }
-    }
-}
-
-async fn killed(process: &mut Process, executor: &BackgroundExecutor) -> Option<Exit> {
-    for _ in 0..10 {
-        if let Ok(Some(status)) = process.child().try_status() {
-            return exit_of(status);
-        }
-        executor.timer(EXIT_POLL).await;
-    }
-    None
-}
-
-fn exit_of(status: ExitStatus) -> Option<Exit> {
-    #[cfg(unix)]
-    if let Some(signal) = std::os::unix::process::ExitStatusExt::signal(&status) {
-        return Some(Exit::Signal(signal));
-    }
-    status.code().map(exit_code)
-}
-
-// Windows reports a code above `i32::MAX` as a negative number, so the sign is cast away, not refused.
-fn exit_code(code: i32) -> Exit {
-    Exit::Code(code.cast_unsigned())
 }

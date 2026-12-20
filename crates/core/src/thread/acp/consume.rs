@@ -205,12 +205,14 @@ async fn record(
             options,
             support,
             replay,
+            pinned,
         } => {
             let opened = Opened {
                 session,
                 restored,
                 options,
                 replay,
+                pinned,
             };
             session_opened(this, id, at, again, opened, support, cx).await
         }

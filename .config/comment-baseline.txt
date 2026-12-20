@@ -463,3 +463,4 @@ crates/webview/src/windows/mod.rs 1
 crates/webview/src/windows/pointer.rs 7
 crates/webview/src/windows/protocol.rs 6
 crates/webview/src/windows/webview.rs 30
+crates/core/src/thread/program.rs 6

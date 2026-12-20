@@ -44,23 +44,68 @@ pub const AGENT_MARKS: &[(&str, &str)] = &[
     ("agy", "agents/antigravity.svg"),
 ];
 
-/// The command that starts each agent over the agent protocol: the agent, the program to run, and
-/// that program's arguments. An agent whose protocol comes from an npm package names `npx` there,
-/// so the adapter runs without the person installing anything.
-pub const ACP_COMMANDS: &[(&str, &str, &[&str])] = &[
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ChatProtocol {
+    Acp,
+    PiRpc,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ChatCommand {
+    pub program: &'static str,
+    pub args: &'static [&'static str],
+    pub protocol: ChatProtocol,
+}
+
+pub const CHAT_COMMANDS: &[(&str, ChatCommand)] = &[
     (
         "claude",
-        "npx",
-        &["-y", "@agentclientprotocol/claude-agent-acp@0.110.1"],
+        ChatCommand {
+            program: "npx",
+            args: &["-y", "@agentclientprotocol/claude-agent-acp@0.110.1"],
+            protocol: ChatProtocol::Acp,
+        },
     ),
     (
         "codex",
-        "npx",
-        &["-y", "@agentclientprotocol/codex-acp@2.10.0"],
+        ChatCommand {
+            program: "npx",
+            args: &["-y", "@agentclientprotocol/codex-acp@2.10.0"],
+            protocol: ChatProtocol::Acp,
+        },
     ),
-    ("agy", "agy", &["acp"]),
-    ("kimi", "kimi", &["acp"]),
-    ("opencode", "opencode", &["acp"]),
+    (
+        "agy",
+        ChatCommand {
+            program: "agy",
+            args: &["acp"],
+            protocol: ChatProtocol::Acp,
+        },
+    ),
+    (
+        "kimi",
+        ChatCommand {
+            program: "kimi",
+            args: &["acp"],
+            protocol: ChatProtocol::Acp,
+        },
+    ),
+    (
+        "opencode",
+        ChatCommand {
+            program: "opencode",
+            args: &["acp"],
+            protocol: ChatProtocol::Acp,
+        },
+    ),
+    (
+        "pi",
+        ChatCommand {
+            program: "pi",
+            args: &["--mode", "rpc"],
+            protocol: ChatProtocol::PiRpc,
+        },
+    ),
 ];
 
 fn stem(line: &str) -> Option<String> {
@@ -73,15 +118,15 @@ fn stem(line: &str) -> Option<String> {
     )
 }
 
-/// The ACP command of the agent `line` runs: the program to run and its arguments. A path or a
-/// file extension on the command is dropped; the arguments are never read.
+/// The chat command of the agent `line` runs. A path or a file extension on the command is
+/// dropped; the arguments are never read.
 #[must_use]
-pub fn acp_command(line: &str) -> Option<(&'static str, &'static [&'static str])> {
+pub fn chat_command(line: &str) -> Option<ChatCommand> {
     let stem = stem(line)?;
-    ACP_COMMANDS
+    CHAT_COMMANDS
         .iter()
-        .find(|(known, _, _)| *known == stem)
-        .map(|(_, program, args)| (*program, *args))
+        .find(|(known, _)| *known == stem)
+        .map(|(_, command)| *command)
 }
 
 /// The [`AGENT_MARKS`] entry, command name and mark path, of the agent `line` runs. A path or a
@@ -131,6 +176,7 @@ pub struct SavedProgram {
     pub name: String,
     pub line: String,
     pub pinned: bool,
+    /// Whether this program opens as a chat.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub acp: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -183,6 +229,7 @@ pub struct Program {
     /// Only a saved program can be pinned. A pinned one is listed first among the saved ones.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub pinned: bool,
+    /// Whether this program opens as a chat.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub acp: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]

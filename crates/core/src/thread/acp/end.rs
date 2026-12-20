@@ -183,8 +183,10 @@ pub(super) async fn turn_done(
 ) -> Result<()> {
     let thread = crate::thread::thread(this, id, cx)?;
     // A response that arrives after Stop or the end must not write a turn or a wait on a stopped
-    // thread.
-    if thread.read_with(cx, |thread, _| thread.record.status) != ThreadStatus::Active {
+    // thread, and a run the agent started by itself has no open turn to end.
+    let (status, open) =
+        thread.read_with(cx, |thread, _| (thread.record.status, thread.turn.open()));
+    if status != ThreadStatus::Active || !open {
         return Ok(());
     }
     let now = cx.background_executor().now();

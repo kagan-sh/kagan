@@ -5,7 +5,7 @@ use std::path::Path;
 use serde_json::json;
 
 use super::wire::{ContentBlock, Meta, SystemPrompt, TextContent};
-use crate::thread::run::AcpForwardedOptions;
+use crate::thread::AcpForwardedOptions;
 
 // The note appended to the agent's own instructions, while it advertises the protocol's system
 // prompt.
@@ -69,7 +69,7 @@ pub(super) fn meta(
 #[cfg(test)]
 mod tests {
     use super::meta;
-    use crate::thread::run::AcpForwardedOptions;
+    use crate::thread::AcpForwardedOptions;
 
     #[test]
     fn meta_preallows_kagan_mcp_and_respects_native_subagents_flag() {

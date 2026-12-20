@@ -1,56 +1,16 @@
-use std::collections::{HashMap, HashSet};
-
-use kg_domain::{EventKind, ThreadCommand, ToolStatus, TurnOutcome};
+use kg_domain::{EventKind, ThreadCommand, TurnOutcome};
 
 use super::super::map;
 use super::super::option::{Options, choose};
 use super::super::permission::Asking;
 use super::super::proto::{RpcError, SessionEvent};
-use super::send;
+use super::super::seen::{Repeats, Unread};
+use super::super::transport::send;
 use super::{AcpCommand, AcpError, AcpEvent, Active};
 
 #[cfg(test)]
 #[path = "serve_test.rs"]
 mod tests;
-
-#[derive(Default)]
-struct Unread(HashSet<String>);
-
-impl Unread {
-    fn once(&mut self, key: &str, line: impl FnOnce() -> String) {
-        if self.0.insert(key.to_owned()) {
-            crate::log::error(format_args!("{}", line()));
-        }
-    }
-}
-
-// ACP re-sends the whole output on every update; one the log already holds is not written again.
-#[derive(Default)]
-struct Repeats(HashMap<String, String>);
-
-impl Repeats {
-    fn repeats(&mut self, tool: &kg_domain::ToolCall) -> bool {
-        let last = self.0.remove(&tool.id);
-        let Some(output) = &tool.output else {
-            return false;
-        };
-        if matches!(
-            tool.status,
-            Some(ToolStatus::Completed | ToolStatus::Failed)
-        ) {
-            return false;
-        }
-        let only_output = tool.name.is_none()
-            && tool.kind.is_none()
-            && tool.title.is_none()
-            && tool.status.is_none()
-            && tool.input.is_none()
-            && tool.diff.is_empty()
-            && tool.locations.is_empty();
-        self.0.insert(tool.id.clone(), output.clone());
-        only_output && last.is_some_and(|last| last == *output)
-    }
-}
 
 pub(super) async fn serve(
     session: &mut Active<'_>,

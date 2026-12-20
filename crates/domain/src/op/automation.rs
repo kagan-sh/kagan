@@ -466,7 +466,7 @@ pub fn link_valid(link: Link, program: &str, options: &[OptionChoice]) -> Result
             return Err(LinkError::OptionPair);
         }
     }
-    if link == Link::Acp && crate::acp_command(program.trim()).is_none() {
+    if link == Link::Acp && crate::chat_command(program.trim()).is_none() {
         return Err(LinkError::NeedsAgent);
     }
     if !options.is_empty() && link == Link::Terminal {

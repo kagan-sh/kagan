@@ -248,6 +248,7 @@ pub(super) async fn talk(
             options: options.list.clone(),
             support,
             replay,
+            pinned: Vec::new(),
         })
         .await
         .is_err()

@@ -9,9 +9,9 @@ use kg_domain::*;
 use serde_json::{Value, json};
 
 use super::{
-    Fixture, alive, archive, ask_options, assert_quit_leaves_the_turn, drive, events,
-    expect_project, expect_thread, finish_quit, gone, kinds_of, op, outcome, stop, stop_and_wait,
-    thread, thread_list, wait_for_status,
+    Fixture, agent_said, alive, archive, ask_options, assert_quit_leaves_the_turn, drive, ended,
+    events, expect_project, expect_thread, finish_quit, gone, kinds_of, op, outcome, read_json,
+    stop, stop_and_wait, thread, thread_list, wait_for, wait_for_status,
 };
 use crate::Workspace;
 use crate::workspace::recovery::resume_threads;
@@ -205,55 +205,8 @@ pub(super) async fn started(fixture: &Fixture, agent: &Agent, cx: &mut TestAppCo
     started.id
 }
 
-pub(super) async fn wait_for(
-    id: &ThreadId,
-    want: impl Fn(&[EventKind]) -> bool,
-    cx: &mut TestAppContext,
-) -> Vec<EventKind> {
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
-    loop {
-        cx.run_until_parked();
-        let kinds = kinds_of(id, cx).await;
-        if want(&kinds) {
-            return kinds;
-        }
-        assert!(std::time::Instant::now() < deadline, "events: {kinds:?}");
-        cx.executor()
-            .advance_clock(std::time::Duration::from_millis(20));
-        std::thread::sleep(std::time::Duration::from_millis(10));
-    }
-}
-
-// The fake agent writes a file with `fs::write`, which truncates before it writes, so a read that
-// starts on `exists()` can see an empty file. Wait until the file holds a JSON value instead.
-pub(super) fn read_json(path: &Path, cx: &mut TestAppContext) -> Value {
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
-    loop {
-        cx.run_until_parked();
-        if let Ok(text) = std::fs::read_to_string(path)
-            && let Ok(value) = serde_json::from_str(&text)
-        {
-            return value;
-        }
-        assert!(
-            std::time::Instant::now() < deadline,
-            "{} never held a JSON value",
-            path.display()
-        );
-        cx.executor()
-            .advance_clock(std::time::Duration::from_millis(20));
-        std::thread::sleep(std::time::Duration::from_millis(10));
-    }
-}
-
 fn count(kinds: &[EventKind], want: impl Fn(&EventKind) -> bool) -> usize {
     kinds.iter().filter(|kind| want(kind)).count()
-}
-
-fn ended(kinds: &[EventKind], outcome: TurnOutcome) -> bool {
-    kinds
-        .iter()
-        .any(|kind| matches!(kind, EventKind::TurnEnded { outcome: got, .. } if *got == outcome))
 }
 
 fn failed(kinds: &[EventKind]) -> Option<String> {
@@ -276,20 +229,6 @@ fn newest_at(events: &[Event], want: impl Fn(&EventKind) -> bool) -> Option<Time
         .rev()
         .find(|event| want(&event.kind))
         .map(|event| event.at)
-}
-
-pub(super) fn agent_said(kinds: &[EventKind]) -> String {
-    kinds
-        .iter()
-        .filter_map(|kind| match kind {
-            EventKind::Message {
-                role: Role::Agent,
-                text,
-                ..
-            } => Some(text.as_str()),
-            _ => None,
-        })
-        .collect()
 }
 
 #[gpui::test]

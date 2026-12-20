@@ -799,7 +799,7 @@ async fn a_chat_automation_sets_the_agents_options_before_it_sends_its_text(
     }
     let id = id.expect("a run");
     super::wait_for_status(&id, ThreadStatus::Active, cx).await;
-    let sent = super::acp::read_json(&agent.path("set-config-option"), cx);
+    let sent = super::read_json(&agent.path("set-config-option"), cx);
     assert_eq!(sent["params"]["configId"], "model", "{sent}");
     assert_eq!(sent["params"]["value"], "opus", "{sent}");
     assert_eq!(super::thread(&id, cx).await.link, Link::Acp);

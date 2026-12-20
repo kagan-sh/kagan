@@ -63,6 +63,7 @@ pub(super) async fn session_opened(
         restored,
         options,
         replay,
+        pinned,
     } = opened;
     let named = named(
         this,
@@ -73,6 +74,7 @@ pub(super) async fn session_opened(
             session,
             restored: &restored,
             options: &options,
+            pinned: &pinned,
             seeded: edit.as_ref().is_some_and(|edit| edit.cursor.is_none()),
         },
         cx,
@@ -131,10 +133,14 @@ async fn initial_options(
     thread: &Entity<Thread>,
     options: &[kg_domain::ThreadOption],
     again: bool,
+    pinned: &[String],
     cx: &mut AsyncApp,
 ) -> Result<Vec<(String, String)>> {
     if again {
-        return Ok(kept(&last_options(this, id, cx).await?, options));
+        return Ok(without_pinned(
+            kept(&last_options(this, id, cx).await?, options),
+            pinned,
+        ));
     }
     let (provider, parent_id) = thread.read_with(cx, |thread, _| {
         (
@@ -177,7 +183,14 @@ async fn initial_options(
             asked.push(chosen);
         }
     }
-    Ok(asked)
+    Ok(without_pinned(asked, pinned))
+}
+
+fn without_pinned(asked: Vec<(String, String)>, pinned: &[String]) -> Vec<(String, String)> {
+    asked
+        .into_iter()
+        .filter(|(id, _)| !pinned.contains(id))
+        .collect()
 }
 
 pub(super) struct Opened {
@@ -185,12 +198,14 @@ pub(super) struct Opened {
     pub(super) restored: Restored,
     pub(super) options: Vec<kg_domain::ThreadOption>,
     pub(super) replay: Replay,
+    pub(super) pinned: Vec<String>,
 }
 
 struct Named<'a> {
     session: String,
     restored: &'a Restored,
     options: &'a [kg_domain::ThreadOption],
+    pinned: &'a [String],
     seeded: bool,
 }
 
@@ -206,6 +221,7 @@ async fn named(
         session,
         restored,
         options,
+        pinned,
         seeded,
     } = opened;
     let thread = crate::thread::thread(this, id, cx)?;
@@ -213,7 +229,7 @@ async fn named(
     status(this, &thread, ThreadStatus::Active, cx).await?;
     // A fresh session starts on the model, effort, and non-risky mode the parent or agent last
     // used. Start again asks for what this thread recorded, which includes the mode.
-    let asked = initial_options(this, id, &thread, options, again, cx).await?;
+    let asked = initial_options(this, id, &thread, options, again, pinned, cx).await?;
     if !options.is_empty() {
         let kinds = vec![EventKind::Options {
             options: options.to_vec(),

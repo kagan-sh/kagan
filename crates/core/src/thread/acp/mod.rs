@@ -21,8 +21,10 @@ mod map;
 mod mention;
 mod option;
 mod permission;
+mod pi;
 mod prompt;
 mod proto;
+mod seen;
 mod session;
 mod transport;
 mod wire;
@@ -144,7 +146,13 @@ pub(super) async fn start(
     let (events, received) = async_channel::unbounded();
     let (commands, sent) = async_channel::unbounded();
     let executor = cx.background_executor().clone();
-    let connection = cx.background_spawn(client::run(launch, executor, events, sent));
+    let protocol = launch.protocol;
+    let connection = cx.background_spawn(async move {
+        match protocol {
+            kg_domain::ChatProtocol::Acp => client::run(launch, executor, events, sent).await,
+            kg_domain::ChatProtocol::PiRpc => pi::run(launch, executor, events, sent).await,
+        }
+    });
     let id = record.id.clone();
     let again = matches!(start, Start::Again);
     let consumer = {
