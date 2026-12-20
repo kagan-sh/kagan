@@ -35,12 +35,13 @@ pub use index::shown;
 pub use manifest::{AgentChoice, OLD_UI_SENTENCE, Setting, ViewGrant, ViewScheme, WEB_UI_SINCE};
 pub use page::{MESSAGE_CAP, PageFileError, SCHEME, parse_message, read_plugin_file};
 pub use ui_host::{
-    HostContext, HostUi, HostUiEvent, ReviewComment, ToastAction, WorkbenchColors, WorkbenchTheme,
+    HostContext, HostTheme, HostUi, HostUiEvent, ReviewComment, ToastAction, WorkbenchColors,
+    WorkbenchTheme, set_host_theme,
 };
 pub use watchdog::{PluginState, PluginStatus};
-pub use web_store::keep_store;
 #[cfg(target_os = "macos")]
 pub use web_store::macos_major;
+pub use web_store::{StoreRemoveResult, keep_store, set_store_remover};
 
 type Result<T> = std::result::Result<T, OpError>;
 type DropPages = Rc<dyn Fn(&PluginId, &[[u8; 16]], &mut App)>;

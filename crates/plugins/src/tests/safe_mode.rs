@@ -199,9 +199,11 @@ fn safe_mode_flag_leaves_orphan_web_stores_untouched(cx: &mut TestAppContext) {
 
     let called = std::rc::Rc::new(std::cell::Cell::new(false));
     let called_hook = std::rc::Rc::clone(&called);
-    let _hook = crate::web_store::set_remove_hook(move |_| {
-        called_hook.set(true);
-        crate::web_store::StoreAttempt::Removed
+    cx.update(|cx| {
+        crate::set_store_remover(cx, move |_, done| {
+            called_hook.set(true);
+            done(crate::StoreRemoveResult::Removed);
+        });
     });
 
     let keep = tempfile::tempdir().unwrap();

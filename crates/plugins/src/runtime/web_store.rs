@@ -3,7 +3,7 @@
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
-use gpui::AsyncApp;
+use gpui::{App, AsyncApp, Global};
 use kg_domain::{OpError, PluginId};
 
 #[must_use]
@@ -75,52 +75,30 @@ pub(crate) struct StoreRemoval {
     pub(crate) warnings: Vec<String>,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum StoreRemoveResult {
+    Removed,
+    InUse,
+    Failed(String),
+}
+
+type StoreRemoverFn = Box<dyn Fn([u8; 16], Box<dyn FnOnce(StoreRemoveResult) + Send>)>;
+struct StoreRemover(StoreRemoverFn);
+impl Global for StoreRemover {}
+
+pub fn set_store_remover(
+    cx: &mut App,
+    remove: impl Fn([u8; 16], Box<dyn FnOnce(StoreRemoveResult) + Send>) + 'static,
+) {
+    cx.set_global(StoreRemover(Box::new(remove)));
+}
+
 // Wait before a store delete so GPUI drops the native `WebView` and its frame mouse listener.
 pub(crate) const RELEASE_WAIT: std::time::Duration = std::time::Duration::from_millis(50);
 // Time allowed for retries after `InUse`. The first release wait does not count.
 const RETRY_BUDGET: std::time::Duration = std::time::Duration::from_secs(3);
 const RETRY_START: std::time::Duration = std::time::Duration::from_millis(50);
 const RETRY_MAX: std::time::Duration = std::time::Duration::from_millis(250);
-
-// `InUse` means `WebKit` still holds the store; a retry may work.
-#[derive(Debug, PartialEq, Eq)]
-pub(crate) enum StoreAttempt {
-    Removed,
-    #[cfg(any(target_os = "macos", test))]
-    InUse,
-    #[cfg(any(target_os = "macos", test))]
-    Failed(String),
-}
-
-#[cfg(test)]
-type RemoveHook = Box<dyn FnMut([u8; 16]) -> StoreAttempt>;
-
-#[cfg(test)]
-thread_local! {
-    static REMOVE_HOOK: std::cell::RefCell<Option<RemoveHook>> = const { std::cell::RefCell::new(None) };
-}
-
-#[cfg(test)]
-pub(crate) fn set_remove_hook(
-    hook: impl FnMut([u8; 16]) -> StoreAttempt + 'static,
-) -> RemoveHookGuard {
-    REMOVE_HOOK.with(|cell| {
-        *cell.borrow_mut() = Some(Box::new(hook));
-    });
-    RemoveHookGuard
-}
-
-#[cfg(test)]
-pub(crate) struct RemoveHookGuard;
-
-#[cfg(test)]
-impl Drop for RemoveHookGuard {
-    fn drop(&mut self) {
-        REMOVE_HOOK.with(|cell| {
-            *cell.borrow_mut() = None;
-        });
-    }
-}
 
 // Ids still held stay out of `removed`, so their `store.id` files stay for a later start.
 pub(crate) async fn remove_web_stores_after_release(
@@ -157,39 +135,22 @@ pub(crate) async fn remove_web_stores_after_release(
     }
 }
 
-async fn remove_one_store(id: [u8; 16], cx: &mut AsyncApp) -> StoreAttempt {
-    #[cfg(test)]
-    if let Some(attempt) = REMOVE_HOOK.with(|cell| cell.borrow_mut().as_mut().map(|hook| hook(id)))
-    {
-        return attempt;
-    }
-    remove_one_native(id, cx).await
-}
-
-#[cfg(target_os = "macos")]
-async fn remove_one_native(id: [u8; 16], cx: &mut AsyncApp) -> StoreAttempt {
+async fn remove_one_store(id: [u8; 16], cx: &mut AsyncApp) -> StoreRemoveResult {
     let (send, receive) = futures::channel::oneshot::channel();
-    cx.update(|_| {
-        kg_webview::remove_data_store(&id, move |result| {
-            // The task waiting for the result may have been dropped.
-            let _ = send.send(result);
-        });
+    cx.update(|cx| {
+        if let Some(remover) = cx.try_global::<StoreRemover>() {
+            remover.0(
+                id,
+                Box::new(move |result| {
+                    // The task waiting for the result may have been dropped.
+                    let _ = send.send(result);
+                }),
+            );
+        } else {
+            let _ = send.send(StoreRemoveResult::Removed);
+        }
     });
-    match receive.await {
-        Ok(Err(kg_webview::Error::DataStoreInUse)) => StoreAttempt::InUse,
-        Ok(Err(error)) => StoreAttempt::Failed(format!(
-            "the plugin is removed, but its page store was not deleted: {error}"
-        )),
-        Ok(Ok(())) | Err(_) => StoreAttempt::Removed,
-    }
-}
-
-#[cfg(not(target_os = "macos"))]
-fn remove_one_native(
-    _id: [u8; 16],
-    _cx: &mut AsyncApp,
-) -> impl std::future::Future<Output = StoreAttempt> {
-    std::future::ready(StoreAttempt::Removed)
+    receive.await.unwrap_or(StoreRemoveResult::Removed)
 }
 
 pub(crate) async fn remove_web_stores(ids: Vec<[u8; 16]>, cx: &mut AsyncApp) -> StoreRemoval {
@@ -228,25 +189,19 @@ fn no_stores(ids: &[[u8; 16]]) -> Option<StoreRemoval> {
     None
 }
 
-fn tally(attempts: Vec<([u8; 16], StoreAttempt)>) -> (Vec<[u8; 16]>, Vec<[u8; 16]>, Vec<String>) {
+fn tally(
+    attempts: Vec<([u8; 16], StoreRemoveResult)>,
+) -> (Vec<[u8; 16]>, Vec<[u8; 16]>, Vec<String>) {
     let mut removed = Vec::new();
-    #[cfg_attr(
-        not(any(target_os = "macos", test)),
-        expect(unused_mut, reason = "the InUse and Failed arms are macOS-only")
-    )]
     let mut still = Vec::new();
-    #[cfg_attr(
-        not(any(target_os = "macos", test)),
-        expect(unused_mut, reason = "the InUse and Failed arms are macOS-only")
-    )]
     let mut warnings = Vec::new();
     for (id, attempt) in attempts {
         match attempt {
-            StoreAttempt::Removed => removed.push(id),
-            #[cfg(any(target_os = "macos", test))]
-            StoreAttempt::InUse => still.push(id),
-            #[cfg(any(target_os = "macos", test))]
-            StoreAttempt::Failed(message) => warnings.push(message),
+            StoreRemoveResult::Removed => removed.push(id),
+            StoreRemoveResult::InUse => still.push(id),
+            StoreRemoveResult::Failed(reason) => warnings.push(format!(
+                "the plugin is removed, but its page store was not deleted: {reason}"
+            )),
         }
     }
     (removed, still, warnings)
@@ -350,5 +305,15 @@ mod store_tests {
         assert!(!store_dir(data.path(), "board").exists());
         assert!(store_dir(data.path(), "other").join("store.id").is_file());
         assert_eq!(read_store_ids(data.path()), vec![kept]);
+    }
+
+    #[gpui::test]
+    fn a_store_removal_without_a_ui_counts_as_removed(cx: &mut gpui::TestAppContext) {
+        let mut async_cx = cx.to_async();
+        let removal = cx
+            .foreground_executor()
+            .block_test(remove_web_stores(vec![[7; 16]], &mut async_cx));
+        assert_eq!(removal.removed, vec![[7; 16]]);
+        assert!(removal.warnings.is_empty());
     }
 }
