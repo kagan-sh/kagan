@@ -1188,7 +1188,7 @@ The activity strip's update control and Settings → Updates' Review update butt
 
 ### What's New
 
-When kagan starts a version whose signed notes are cached from an earlier update check and that version has not been dismissed, it opens a centred 460-point `What's new in <version>` modal once, with the `Just installed` badge, signed notes, and a `Full release notes ↗` link. `Got it` or Escape closes it and marks that version as seen; a fresh install, missing or empty notes, or an already seen version opens nothing. The Help menu's `What's New` (and the `WhatsNew` action) opens the same modal; without cached notes it says the notes are on GitHub and links to the release page.
+When kagan starts a version whose signed notes are cached from an earlier update check and that version has not been dismissed, it opens a centred 460-point `What's new in <version>` modal once, with the `Just installed` badge, signed notes, and a `Full release notes ↗` link. `Got it` or Escape closes it and marks that version as seen; a fresh install, missing or empty notes, or an already seen version opens nothing. The Help menu's `What's New` (and the `WhatsNew` action) opens the same modal; without cached notes its subtitle says `Release notes on GitHub` and its body links to the release page.
 
 ## Usage
 

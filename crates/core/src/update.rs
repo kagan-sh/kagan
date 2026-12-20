@@ -33,6 +33,7 @@ struct Manifest {
     platforms: HashMap<String, Asset>,
 }
 
+/// Release notes cached from the manifest for a version.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct WhatsNew {
     pub version: String,
@@ -249,9 +250,8 @@ impl Updater {
         })
     }
 
-    /// Downloads the offered version, checks its signature and puts it beside this copy. A
-    /// download already done only changes whether it installs at quit.
-    /// Not an `Op`: only the person installs, from the window.
+    /// Downloads the offered version and checks its signature; a finished download only
+    /// changes whether it installs at quit. Not an `Op`: only the person installs, from the window.
     pub fn download(&mut self, when: InstallWhen, cx: &mut Context<Self>) -> Task<Result<()>> {
         let at_quit = matches!(when, InstallWhen::AtQuit);
         if let UpdateState::Ready {

@@ -459,6 +459,10 @@ fn manual_whats_new_falls_back_to_the_github_release_link(cx: &mut TestAppContex
     wait_until(cx, |cx| shows(cx, window, "whats-new-modal"));
     let body = value_of(cx, window, "whats-new-body").unwrap_or_default();
     assert!(body.contains("GitHub"), "{body}");
+    assert_eq!(
+        value_of(cx, window, "whats-new-subtitle").as_deref(),
+        Some("Release notes on GitHub")
+    );
     assert!(shows(cx, window, "whats-new-notes"));
     click(cx, window, "whats-new-notes");
     assert!(

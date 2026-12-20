@@ -53,6 +53,10 @@ def what_section(body: str) -> str | None:
             break
         collected.append(line)
     text = one_line(" ".join(collected))
+    for bullet in ("- ", "* "):
+        if text.startswith(bullet):
+            text = text[len(bullet):].lstrip()
+            break
     return text or None
 
 
@@ -160,6 +164,10 @@ class Tests(unittest.TestCase):
             notes_for_messages([message]),
             [("fix", "Stops the flicker in the header.")],
         )
+
+    def test_what_strips_a_leading_bullet(self) -> None:
+        self.assertEqual(what_section("## What\n\n- Adds a thing.\n"), "Adds a thing.")
+        self.assertEqual(what_section("## What\n\n* Adds a thing.\n"), "Adds a thing.")
 
     def test_notes_are_grouped_into_new_and_fixes(self) -> None:
         entries = [

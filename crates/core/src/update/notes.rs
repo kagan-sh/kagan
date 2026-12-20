@@ -62,6 +62,7 @@ pub(super) async fn cache(
 }
 
 impl Updater {
+    /// Returns the signed notes cached for this version.
     #[must_use]
     pub fn whats_new(&self) -> Option<WhatsNew> {
         let cached = self.notes.as_ref()?;
@@ -71,11 +72,19 @@ impl Updater {
         })
     }
 
+    /// Whether cached signed notes for this version wait to be shown once.
     #[must_use]
     pub fn whats_new_pending(&self) -> bool {
-        self.whats_new().is_some() && self.seen.as_deref() != Some(self.version().as_str())
+        let Some(cached) = self.notes.as_ref() else {
+            return false;
+        };
+        let version = self.version();
+        cached.version == version
+            && !cached.markdown.trim().is_empty()
+            && self.seen.as_deref() != Some(version.as_str())
     }
 
+    /// Marks this version's release notes as seen and remembers that choice.
     pub fn mark_whats_new_seen(&mut self, cx: &mut Context<Self>) {
         let version = self.version();
         if self.seen.as_deref() == Some(version.as_str()) {

@@ -449,7 +449,11 @@ pub(super) fn open_whats_new(window: &mut Window, cx: &mut App) {
         (version, None, url)
     };
     let title = SharedString::from(format!("What's new in {version}"));
-    let subtitle = SharedString::from("Signed release notes");
+    let subtitle = SharedString::from(if markdown.is_some() {
+        "Signed release notes"
+    } else {
+        "Release notes on GitHub"
+    });
     let badge = SharedString::from("Just installed");
     let url = SharedString::from(url);
     let fallback = SharedString::from(format!(
