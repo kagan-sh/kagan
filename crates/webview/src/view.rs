@@ -383,6 +383,7 @@ impl Element for WebViewElement {
             if !bounds.is_empty() {
                 let _ = parent.platform.set_geometry(bounds, bounds, scale);
             }
+            let _ = parent.platform.release_keyboard();
             let _ = parent.platform.set_visible(false);
             return None;
         }
@@ -391,6 +392,7 @@ impl Element for WebViewElement {
             if !parent.geometry_failed.replace(true) {
                 crate::log::error(format_args!("WebView geometry update failed: {error}"));
             }
+            let _ = parent.platform.release_keyboard();
             let _ = parent.platform.set_visible(false);
             return None;
         }

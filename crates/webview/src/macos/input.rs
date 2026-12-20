@@ -3,7 +3,7 @@ use objc2_app_kit::{
     NSDeleteFunctionKey, NSDownArrowFunctionKey, NSEndFunctionKey, NSEvent, NSEventModifierFlags,
     NSEventType, NSF1FunctionKey, NSHelpFunctionKey, NSHomeFunctionKey, NSLeftArrowFunctionKey,
     NSModeSwitchFunctionKey, NSPageDownFunctionKey, NSPageUpFunctionKey, NSRightArrowFunctionKey,
-    NSUpArrowFunctionKey, NSView,
+    NSUpArrowFunctionKey, NSView, NSWindow,
 };
 use objc2_foundation::{NSObjectProtocol, NSString};
 use objc2_web_kit::WKWebView;
@@ -305,6 +305,37 @@ pub(super) fn keyboard_in_page(page: &WKWebView) -> bool {
         })
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum KeyboardOwner {
+    Page,
+    Window,
+    OtherView,
+}
+
+impl KeyboardOwner {
+    pub(crate) fn release_returns_to_parent(self) -> bool {
+        matches!(self, Self::Page | Self::Window)
+    }
+
+    pub(crate) fn activation_returns_to_parent(self) -> bool {
+        self == Self::Window
+    }
+}
+
+fn keyboard_owner(page: &WKWebView, window: &NSWindow) -> KeyboardOwner {
+    let Some(responder) = window.firstResponder() else {
+        return KeyboardOwner::Window;
+    };
+    let Some(view) = responder.downcast_ref::<NSView>() else {
+        return KeyboardOwner::Window;
+    };
+    if view.isDescendantOf(page) {
+        KeyboardOwner::Page
+    } else {
+        KeyboardOwner::OtherView
+    }
+}
+
 pub(crate) fn route_key_equivalent(
     keyboard_in_page: bool,
     keystroke: Option<gpui::Keystroke>,
@@ -323,9 +354,22 @@ pub(crate) fn route_key_equivalent(
 }
 
 pub(super) fn release_keyboard(page: &WKWebView, parent_view: &NSView) {
-    if keyboard_in_page(page)
-        && let Some(window) = page.window()
-    {
+    restore_keyboard(page, parent_view, KeyboardOwner::release_returns_to_parent);
+}
+
+pub(super) fn restore_window_keyboard(page: &WKWebView, parent_view: &NSView) {
+    restore_keyboard(
+        page,
+        parent_view,
+        KeyboardOwner::activation_returns_to_parent,
+    );
+}
+
+fn restore_keyboard(page: &WKWebView, parent_view: &NSView, restore: fn(KeyboardOwner) -> bool) {
+    let Some(window) = page.window().or_else(|| parent_view.window()) else {
+        return;
+    };
+    if restore(keyboard_owner(page, &window)) {
         let _ = window.makeFirstResponder(Some(parent_view));
     }
 }
