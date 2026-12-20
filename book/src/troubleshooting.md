@@ -38,7 +38,7 @@ The worktree has files git does not ignore. Commit, delete, or ignore the named 
 
 ## Browser tab shows a message on Linux Wayland
 
-On Linux, the Browser tab uses WebKitGTK over X11 (including XWayland) when `DISPLAY` is set. `GDK_BACKEND=wayland` keeps the window Wayland-native for crisp fractional scaling, and the Browser tab then shows its notice instead. On pure Wayland without `DISPLAY`, kagan shows a notice instead; use the external browser button to open the URL in your system browser.
+On Linux, the Browser tab uses WebKitGTK over X11 (including XWayland) when `DISPLAY` is set and `GDK_BACKEND` allows x11, including the stock `GDK_BACKEND=wayland,x11,*` fallback list. Under XWayland, an inherited `GDK_SCALE` above 1 is ignored so the window is not doubled; set `KG_SCALE` (for example `KG_SCALE=1.25` or `KG_SCALE=2`) to choose the X11 UI scale. `GDK_BACKEND=wayland` keeps the window Wayland-native for crisp fractional scaling, and the Browser tab then shows its notice instead. On pure Wayland without `DISPLAY`, kagan shows a notice instead; use the external browser button to open the URL in your system browser.
 
 ## Review comments do not reach the program
 

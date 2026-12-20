@@ -35,27 +35,87 @@ fn desktop(presentation: kg_ui::Presentation) -> gpui::Application {
     }
 }
 
-// WebKitGTK embeds only in an X11 window. When `DISPLAY` is set, including XWayland, the
-// window uses X11 so the browser can sit in it, unless `GDK_BACKEND` names Wayland first.
-// With no X11 display the window stays on Wayland or headless, and opening a page says that it needs X11.
+// WebKitGTK embeds only in an X11 window, so DISPLAY with an x11 allowed GDK_BACKEND forces X11;
+// Wayland-only GDK_BACKEND stays Wayland, XWayland drops inherited GDK_SCALE, and KG_SCALE overrides it.
 #[cfg(any(test, target_os = "linux"))]
 use std::ffi::OsStr;
 #[cfg(any(test, target_os = "linux"))]
-fn gdk_names_wayland(value: Option<&OsStr>) -> bool {
-    value
-        .and_then(|value| value.to_str())
-        .and_then(|value| {
-            value
-                .split(',')
-                .map(str::trim)
-                .find(|token| !token.is_empty())
-        })
-        .is_some_and(|first| first.eq_ignore_ascii_case("wayland"))
+fn gdk_allows_x11(value: Option<&OsStr>) -> bool {
+    let Some(value) = value.and_then(|value| value.to_str()) else {
+        return true;
+    };
+    let mut tokens = value
+        .split(',')
+        .map(str::trim)
+        .filter(|token| !token.is_empty())
+        .peekable();
+    tokens.peek().is_none() || tokens.any(|token| token.eq_ignore_ascii_case("x11") || token == "*")
 }
 
 #[cfg(any(test, target_os = "linux"))]
 fn force_x11(display: Option<&OsStr>, gdk: Option<&OsStr>) -> bool {
-    display.is_some_and(|value| !value.is_empty()) && !gdk_names_wayland(gdk)
+    display.is_some_and(|value| !value.is_empty()) && gdk_allows_x11(gdk)
+}
+
+#[cfg(any(test, target_os = "linux"))]
+fn scale_override(value: Option<&OsStr>) -> Option<&str> {
+    let value = value?.to_str()?.trim();
+    let scale = value.parse::<f32>().ok()?;
+    (scale.is_finite() && scale > 0.0).then_some(value)
+}
+
+#[cfg(any(test, target_os = "linux"))]
+fn drop_gdk_scale(
+    force_x11: bool,
+    wayland_display: Option<&OsStr>,
+    gdk_scale: Option<&OsStr>,
+    kg_scale: Option<&OsStr>,
+) -> bool {
+    let gdk_scale = gdk_scale.filter(|value| !value.is_empty());
+    if !force_x11 || gdk_scale.is_none() {
+        return false;
+    }
+    if scale_override(kg_scale).is_some() {
+        return true;
+    }
+    let inherited = gdk_scale
+        .and_then(|value| value.to_str())
+        .is_some_and(|value| {
+            let value = value.trim();
+            !value.is_empty() && value != "1"
+        });
+    wayland_display.is_some_and(|value| !value.is_empty()) && inherited
+}
+
+#[cfg(target_os = "linux")]
+fn prepare_window_env() {
+    let force = force_x11(
+        std::env::var_os("DISPLAY").as_deref(),
+        std::env::var_os("GDK_BACKEND").as_deref(),
+    );
+    let kg_scale = std::env::var_os("KG_SCALE");
+    let drop_scale = drop_gdk_scale(
+        force,
+        std::env::var_os("WAYLAND_DISPLAY").as_deref(),
+        std::env::var_os("GDK_SCALE").as_deref(),
+        kg_scale.as_deref(),
+    );
+    let scale = if force {
+        scale_override(kg_scale.as_deref()).filter(|_| {
+            std::env::var_os("GPUI_X11_SCALE_FACTOR").is_none_or(|value| value.is_empty())
+        })
+    } else {
+        None
+    };
+    // SAFETY: this runs before the app starts any thread that reads the environment.
+    unsafe {
+        if drop_scale {
+            std::env::remove_var("GDK_SCALE");
+        }
+        if let Some(scale) = scale {
+            std::env::set_var("GPUI_X11_SCALE_FACTOR", scale);
+        }
+    }
 }
 
 #[cfg(target_os = "linux")]
@@ -149,6 +209,10 @@ fn holder_text(data_dir: &Path) -> String {
 }
 
 pub(crate) fn run(presentation: kg_ui::Presentation, safe_mode: bool) -> Result<()> {
+    #[cfg(target_os = "linux")]
+    if presentation == kg_ui::Presentation::Window {
+        prepare_window_env();
+    }
     let data_dir = data_dir_from_env()?;
     let _data_folder = lock_data_dir(&data_dir)?;
     let location = socket::location()?;
