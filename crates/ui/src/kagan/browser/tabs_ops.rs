@@ -1,7 +1,44 @@
-use crate::web_page::BrowserEvent;
-use gpui::{App, Context, EntityId, Focusable as _, Window};
+use crate::web_page::{BrowserEvent, WebPage};
+use gpui::{App, Context, Entity, EntityId, Focusable as _, Window};
 
-use super::{BrowserTab, Kagan};
+use super::tab::LinkTab;
+use super::{BrowserTab, Kagan, ThreadBrowser};
+
+impl ThreadBrowser {
+    pub(super) fn open_link(
+        &mut self,
+        url: &url::Url,
+        window: &mut Window,
+        cx: &mut Context<Kagan>,
+    ) -> Option<Entity<WebPage>> {
+        let previous = self.tabs.active_id();
+        let (id, created) = match self.tabs.for_link(url.as_str()) {
+            LinkTab::Matched(id) => {
+                if let Some(page) = self.tabs.find(id).and_then(BrowserTab::page_cloned) {
+                    return Some(page);
+                }
+                (id, false)
+            }
+            LinkTab::Reused(id) => (id, false),
+            LinkTab::Created(id) => (id, true),
+        };
+        if let Ok(page) = self.page_for(id, url, window, cx) {
+            if let Some(tab) = self.tabs.find_mut(id) {
+                tab.page.open(page.clone());
+                url.as_str().clone_into(&mut tab.url);
+                tab.note = None;
+                tab.passkey_blocked = false;
+            }
+            Some(page)
+        } else {
+            if created {
+                self.tabs.close(id);
+            }
+            self.tabs.select(previous);
+            None
+        }
+    }
+}
 
 impl Kagan {
     pub(super) fn apply_page_event(

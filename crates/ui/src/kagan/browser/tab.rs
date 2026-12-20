@@ -55,6 +55,13 @@ impl BrowserTab {
     }
 }
 
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum LinkTab {
+    Matched(u32),
+    Reused(u32),
+    Created(u32),
+}
+
 pub(in crate::kagan) struct BrowserTabs {
     tabs: Vec<BrowserTab>,
     active: usize,
@@ -68,6 +75,8 @@ impl Default for BrowserTabs {
 }
 
 impl BrowserTabs {
+    pub(super) const MAX_TABS: usize = 16;
+
     fn new() -> Self {
         Self {
             tabs: vec![BrowserTab::new(1)],
@@ -146,6 +155,26 @@ impl BrowserTabs {
         self.tabs.push(BrowserTab::new(id));
         self.active = self.tabs.len() - 1;
         id
+    }
+
+    pub(super) fn for_link(&mut self, url: &str) -> LinkTab {
+        if let Some(id) = self
+            .tabs
+            .iter()
+            .find(|tab| tab.url == url)
+            .map(|tab| tab.id)
+        {
+            self.select(id);
+            return LinkTab::Matched(id);
+        }
+        let active = self.active();
+        if active.url.trim().is_empty() && active.page.entity().is_none() {
+            return LinkTab::Reused(active.id);
+        }
+        if self.tabs.len() >= Self::MAX_TABS {
+            return LinkTab::Reused(self.active_id());
+        }
+        LinkTab::Created(self.push_new())
     }
 
     pub(super) fn close(&mut self, id: u32) -> bool {
