@@ -84,7 +84,7 @@ crates/ui/src/web_page.rs 589
 crates/terminal/src/pty.rs 293
 crates/ui/src/kagan/web_panel/native.rs 500
 crates/ui/src/ui_driver.rs 816
-crates/ui/src/web.rs 651
+crates/ui/src/web.rs 656
 crates/webview/src/macos/delegates.rs 499
 crates/webview/src/linux/webview.rs 618
 crates/webview/src/linux/mod.rs 398
@@ -110,3 +110,4 @@ crates/domain/src/op/check.rs 604
 # Cost: Wave R5 Rust maintainability adds lock/log helpers, typed errors, Debug impls, webview parity fixes, and bool-to-enum changes across crates; ceilings raised for the listed files.
 # Cost: Wave R5 review fixes keep one cast expect in the Windows pointer rounding and add the capture enum and regression tests; allow_expect rises to 25.
 # Cost: the Linux browser handoff resets the reused WebKitGTK session (cookies, storage and history) before an agent takes over: crates/webview/src/linux/webview.rs (ceiling 618) and crates/ui/src/web_page.rs (ceiling 576).
+# Cost: loopback localhost aliases and safe child-frame documents for VS Code webviews raise crates/ui/src/web.rs to 656.

@@ -117,6 +117,67 @@ fn a_panel_refuses_navigation_away() {
 }
 
 #[test]
+fn a_loopback_grant_covers_localhost_names_on_its_port() {
+    let loopback = [granted(ViewScheme::Http, "127.0.0.1", 8080)];
+    for url in [
+        "http://127.0.0.1:8080/a",
+        "http://localhost:8080/a",
+        "http://webview-1.localhost:8080/static/a",
+        "http://a.b.localhost:8080/a",
+    ] {
+        assert!(allowed(url, &loopback).is_ok(), "{url}");
+        assert!(panel_allows(PLUGIN, &loopback, url), "{url}");
+    }
+    for url in [
+        "http://localhost:8081/a",
+        "http://webview-1.localhost:8081/a",
+        "https://webview-1.localhost:8080/a",
+        "http://webview-1.localhost.example.com:8080/a",
+        "http://.localhost:8080/a",
+        "http://webview-1.localhost.:8080/a",
+    ] {
+        assert!(allowed(url, &loopback).is_err(), "{url}");
+        assert!(!panel_allows(PLUGIN, &loopback, url), "{url}");
+    }
+    let remote = [granted(ViewScheme::Https, "example.com", 443)];
+    assert!(allowed("https://webview-1.localhost/", &remote).is_err());
+    assert!(!panel_allows(
+        PLUGIN,
+        &remote,
+        "https://webview-1.localhost/"
+    ));
+}
+
+#[test]
+fn a_panel_allows_safe_frame_documents_of_an_allowed_origin() {
+    let grants = [granted(ViewScheme::Http, "127.0.0.1", 47321)];
+    for target in [
+        "about:blank",
+        "about:srcdoc",
+        "blob:http://127.0.0.1:47321/5d1f",
+        "blob:http://webview-1.localhost:47321/5d1f",
+        "blob:kagan-plugin://dev.kagan.page/5d1f",
+    ] {
+        assert!(panel_allows(PLUGIN, &grants, target), "{target}");
+    }
+    for target in [
+        "blob:https://example.com/5d1f",
+        "blob:http://127.0.0.1:8080/5d1f",
+        "blob:javascript:alert(1)",
+        "blob:about:blank",
+        "data:text/html,<script>alert(1)</script>",
+        "about:config",
+        "about:blank?x",
+    ] {
+        assert!(!panel_allows(PLUGIN, &grants, target), "{target}");
+    }
+    assert_eq!(
+        panel_target(PLUGIN, "ui/index.html", &grants, Some("about:blank")).unwrap_err(),
+        REFUSED_SCHEME
+    );
+}
+
+#[test]
 fn a_panel_returns_to_its_html_on_null() {
     let grants = [granted(ViewScheme::Https, "files.example", 443)];
     assert_eq!(
