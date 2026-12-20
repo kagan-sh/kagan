@@ -222,10 +222,15 @@ fn notes_body(
                 .markdown_breaks()
                 .style(design::prose::style(design::prose::Blocks::Box, cx))
                 .selectable(true)
-                .on_link_click(|url: &SharedString, _, _, cx| {
+                .on_link_click(|url: &SharedString, event, _, cx| {
+                    if event.is_secondary() {
+                        return false;
+                    }
                     if url.starts_with("https://") || url.starts_with("http://") {
                         cx.open_url(url);
+                        return true;
                     }
+                    false
                 }),
         );
     div()
