@@ -248,6 +248,21 @@ pub fn preview_image(root: Option<&Path>, absolute: &Path) -> Option<Vec<u8>> {
     (u64::from(width) * u64::from(height) <= PIXEL_LIMIT).then_some(bytes)
 }
 
+#[must_use]
+pub fn preview_supports(path: &Path) -> bool {
+    let Ok(metadata) = std::fs::metadata(path) else {
+        return false;
+    };
+    metadata.is_file()
+        && matches!(
+            kind(path, metadata.len()),
+            Ok(PreviewKind::Text { .. }
+                | PreviewKind::Markdown { .. }
+                | PreviewKind::Csv { .. }
+                | PreviewKind::Image { .. })
+        )
+}
+
 /// One sentence for each dimension that was cut, or `None` when nothing was.
 #[must_use]
 pub fn preview_note(kind: &PreviewKind) -> Option<String> {

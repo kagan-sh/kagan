@@ -272,6 +272,7 @@ fn markdown(text: &str, cx: &mut Context<Kagan>) -> AnyElement {
                             if let Some(url) = web_link(url) {
                                 cx.open_url(url);
                             }
+                            false
                         }),
                 ),
         )

@@ -134,7 +134,7 @@ impl Link {
 }
 
 pub(crate) type LinkClickHandlerFn =
-    dyn Fn(&SharedString, &ClickEvent, &mut Window, &mut App) + Send + Sync;
+    dyn Fn(&SharedString, &ClickEvent, &mut Window, &mut App) -> bool + Send + Sync;
 
 /// A selection a person finished making in a [`TextView`], as
 /// [`TextView::on_selection_change`] reports it.
@@ -224,9 +224,9 @@ pub(crate) fn handle_link_click(
     event: ClickEvent,
     window: &mut Window,
     cx: &mut App,
-) {
+) -> bool {
     if let Some(handler) = handler {
-        handler(&url, &event, window, cx);
+        handler(&url, &event, window, cx)
     } else if match &event {
         ClickEvent::Mouse(click) => {
             matches!(click.up.button, MouseButton::Left | MouseButton::Middle)
@@ -235,6 +235,9 @@ pub(crate) fn handle_link_click(
         ClickEvent::Touch(click) => !click.long_press,
     } {
         cx.open_url(&url);
+        true
+    } else {
+        false
     }
 }
 
@@ -535,7 +538,7 @@ impl TextView {
     /// neither.
     pub fn on_link_click<F>(mut self, handler: F) -> Self
     where
-        F: Fn(&SharedString, &ClickEvent, &mut Window, &mut App) + Send + Sync + 'static,
+        F: Fn(&SharedString, &ClickEvent, &mut Window, &mut App) -> bool + Send + Sync + 'static,
     {
         self.link_click_handler = Some(Arc::new(handler));
         self
