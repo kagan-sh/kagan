@@ -166,7 +166,7 @@ pub(crate) mod prose {
                     last_block_start = offset;
                     prev_blank = false;
                 } else {
-                    if prev_blank || last_was_closed_fence {
+                    if (prev_blank || last_was_closed_fence) && indent == 0 {
                         last_block_start = offset;
                     }
                     last_was_closed_fence = false;

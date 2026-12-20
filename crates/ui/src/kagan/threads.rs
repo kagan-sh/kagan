@@ -143,8 +143,9 @@ impl Kagan {
             {
                 let entry = self.chats.remove(pos);
                 entry.1.update(cx, |view, cx| view.reshown(window, cx));
+                let view = entry.1.clone();
                 self.chats.push(entry);
-                self.chats[self.chats.len() - 1].1.clone()
+                view
             } else {
                 let view = cx.new(|cx| {
                     crate::kagan::chat::ChatView::new(

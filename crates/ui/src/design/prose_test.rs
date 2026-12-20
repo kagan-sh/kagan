@@ -30,6 +30,8 @@ fn ending_matches_mdast_across_markdown_shapes() {
         "<!--\n```rust\ncommented()\n```\n-->",
         "<div>\n```rust\nhtml()\n```\n</div>",
         "  ```rust\n  two_space_fence()\n  ```",
+        "- item\n\n    continuation",
+        "- item\n\n  | a | b |\n  | - | - |\n  | 1 | 2 |",
         "heading\n===\n\n```sh\necho hi\n```",
     ];
     for case in cases {

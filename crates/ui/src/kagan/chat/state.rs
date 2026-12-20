@@ -274,6 +274,11 @@ impl ChatView {
         window.focus(&focus, cx);
     }
 
+    #[cfg(test)]
+    pub(crate) fn is_visible(&self) -> bool {
+        self.visible
+    }
+
     pub(in crate::kagan) fn set_visible(&mut self, visible: bool, cx: &mut Context<Self>) {
         if self.visible == visible {
             return;

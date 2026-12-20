@@ -533,7 +533,7 @@ impl Kagan {
         if !self.shows_skills() {
             return;
         }
-        self.screen.close();
+        self.close_center(cx);
         self.return_focus(FocusReturn::Center, window, cx);
         cx.notify();
     }

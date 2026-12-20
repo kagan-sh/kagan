@@ -412,6 +412,35 @@ impl Kagan {
         self.read_shown(cx);
     }
 
+    pub(super) fn close_center(&mut self, cx: &mut Context<Self>) {
+        self.screen.close();
+        self.restore_chat(cx);
+    }
+
+    pub(super) fn rollback_center(&mut self, cx: &mut Context<Self>) {
+        self.screen.rollback();
+        self.restore_chat(cx);
+    }
+
+    fn restore_chat(&mut self, cx: &mut Context<Self>) {
+        let Center::Work(Shown::Chat(chat)) = self.screen.current() else {
+            return;
+        };
+        let chat = chat.clone();
+        let kagan = cx.entity().downgrade();
+        cx.defer(move |cx| {
+            _ = kagan.update(cx, |this, cx| {
+                let shown = matches!(
+                    this.screen.current(),
+                    Center::Work(Shown::Chat(view)) if view.entity_id() == chat.entity_id()
+                );
+                if shown {
+                    chat.update(cx, |chat, cx| chat.set_visible(true, cx));
+                }
+            });
+        });
+    }
+
     pub(super) fn show_work(&mut self, shown: Shown, window: &mut Window, cx: &mut Context<Self>) {
         self.dismiss_overlay(Side::Left, window, cx);
         self.open_center(Center::Work(shown), window, cx);

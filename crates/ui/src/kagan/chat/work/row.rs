@@ -75,22 +75,61 @@ pub(super) fn state_of(tone: Tone) -> Option<&'static str> {
     matches!(tone, Tone::Busy | Tone::Failed).then(|| tone.word())
 }
 
-#[derive(PartialEq, Eq, Hash)]
 struct CutKey {
     title: String,
     label: Option<String>,
     badge: Option<String>,
     state: Option<&'static str>,
     meta: Option<String>,
-    dims: (bool, [u32; 5]),
+    dims: (bool, [u32; 6]),
     family: SharedString,
     ui_family: SharedString,
+}
+
+struct CutProbe<'a> {
+    title: &'a str,
+    label: Option<&'a str>,
+    badge: Option<&'a str>,
+    state: Option<&'static str>,
+    meta: Option<&'a str>,
+    dims: (bool, [u32; 6]),
+    family: &'a str,
+    ui_family: &'a str,
+}
+
+impl CutProbe<'_> {
+    fn hash(&self) -> u64 {
+        use std::hash::{Hash as _, Hasher as _};
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        self.title.hash(&mut hasher);
+        self.label.hash(&mut hasher);
+        self.badge.hash(&mut hasher);
+        self.state.hash(&mut hasher);
+        self.meta.hash(&mut hasher);
+        self.dims.hash(&mut hasher);
+        self.family.hash(&mut hasher);
+        self.ui_family.hash(&mut hasher);
+        hasher.finish()
+    }
+}
+
+impl CutKey {
+    fn matches(&self, probe: &CutProbe<'_>) -> bool {
+        self.title == probe.title
+            && self.label.as_deref() == probe.label
+            && self.badge.as_deref() == probe.badge
+            && self.state == probe.state
+            && self.meta.as_deref() == probe.meta
+            && self.dims == probe.dims
+            && self.family.as_ref() == probe.family
+            && self.ui_family.as_ref() == probe.ui_family
+    }
 }
 
 const CUT_CACHE_CAP: usize = 256;
 
 thread_local! {
-    static CUT_CACHE: RefCell<HashMap<CutKey, String>> = RefCell::new(HashMap::new());
+    static CUT_CACHE: RefCell<HashMap<u64, (CutKey, String)>> = RefCell::new(HashMap::new());
 }
 
 // A row's title is the one part that gives way, so it is cut on a word to the room the row has
@@ -108,26 +147,35 @@ fn cut_to(title: &str, face: &Face, width: Option<f32>, window: &mut Window, cx:
         ui_family.clone()
     };
     let size = crate::theme::type_caption(cx);
-    let key = CutKey {
-        title: title.to_owned(),
-        label: face.label.clone(),
-        badge: face.badge.clone(),
+    let dims = (
+        mono,
+        [
+            face.weight.0.to_bits(),
+            width.to_bits(),
+            face.indent.to_bits(),
+            size.to_bits(),
+            space(SpaceStep::Sm, cx).to_bits(),
+            space(SpaceStep::Xs, cx).to_bits(),
+        ],
+    );
+    let probe = CutProbe {
+        title,
+        label: face.label.as_deref(),
+        badge: face.badge.as_deref(),
         state: face.state,
-        meta: face.meta.clone(),
-        dims: (
-            mono,
-            [
-                face.weight.0.to_bits(),
-                width.to_bits(),
-                face.indent.to_bits(),
-                size.to_bits(),
-                space(SpaceStep::Sm, cx).to_bits(),
-            ],
-        ),
-        family: family.clone(),
-        ui_family,
+        meta: face.meta.as_deref(),
+        dims,
+        family: &family,
+        ui_family: &ui_family,
     };
-    if let Some(hit) = CUT_CACHE.with(|cache| cache.borrow().get(&key).cloned()) {
+    let hash = probe.hash();
+    if let Some(hit) = CUT_CACHE.with(|cache| {
+        cache
+            .borrow()
+            .get(&hash)
+            .filter(|(key, _)| key.matches(&probe))
+            .map(|(_, shown)| shown.clone())
+    }) {
         return hit;
     }
     let room = room(face, width, window, cx);
@@ -150,12 +198,22 @@ fn cut_to(title: &str, face: &Face, width: Option<f32>, window: &mut Window, cx:
         }
         cut(title, lo)
     };
+    let key = CutKey {
+        title: title.to_owned(),
+        label: face.label.clone(),
+        badge: face.badge.clone(),
+        state: face.state,
+        meta: face.meta.clone(),
+        dims,
+        family,
+        ui_family,
+    };
     CUT_CACHE.with(|cache| {
         let mut cache = cache.borrow_mut();
         if cache.len() >= CUT_CACHE_CAP {
             cache.clear();
         }
-        cache.insert(key, shown.clone());
+        cache.insert(hash, (key, shown.clone()));
     });
     shown
 }

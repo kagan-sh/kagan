@@ -339,7 +339,7 @@ impl Kagan {
         let Some(thread) = self.shown_thread(cx) else {
             self.changes = Changes::new();
             if self.screen.review().is_some() {
-                self.screen.close();
+                self.close_center(cx);
             }
             return;
         };
@@ -348,7 +348,7 @@ impl Kagan {
             .review()
             .is_some_and(|review| !review.is_for(&thread))
         {
-            self.screen.close();
+            self.close_center(cx);
         }
         if self.changes.loading != LoadState::Idle {
             self.changes.loading = LoadState::Reload;

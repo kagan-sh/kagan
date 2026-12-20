@@ -79,7 +79,7 @@ impl Kagan {
                 *page = next;
             }
         } else {
-            self.screen.close();
+            self.close_center(cx);
             self.read_shown(cx);
         }
         true

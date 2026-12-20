@@ -6,8 +6,8 @@ use crate::design::Kbd;
 use gpui::{AnyWindowHandle, AppContext as _, ElementId, TestAppContext, point, px, size};
 use kg_core::Workspace;
 use kg_domain::{
-    EnvironmentSpec, Op, OpResult, ProjectId, Run, Thread, ThreadId, ThreadOp, Timestamp,
-    Visibility,
+    EnvironmentSpec, Event, EventKind, Op, OpResult, ProjectId, Role, Run, Thread, ThreadId,
+    ThreadOp, Timestamp, Visibility,
 };
 use kg_kit::component::{ActiveTheme as _, WindowExt as _};
 use std::time::Duration;
@@ -2236,4 +2236,99 @@ fn chat_cache_is_bounded_by_lru_limit(cx: &mut TestAppContext) {
         cx.update(|cx| kagan.read(cx).shown_thread(cx)),
         Some(ThreadId("thr_cache_11".into()))
     );
+}
+
+#[gpui::test]
+fn a_chat_stays_visible_and_interactive_after_an_overlay_closes(cx: &mut TestAppContext) {
+    let (kagan, window, data) = open(cx);
+    let id = ThreadId("thr_chat_overlay".into());
+    {
+        let mut store = kg_store::Store::open(data.path().join("kagan.sqlite3")).unwrap();
+        store
+            .put_thread(&super::acp_thread(
+                id.clone(),
+                "Chat overlay",
+                kg_domain::ThreadStatus::Active,
+            ))
+            .unwrap();
+        store
+            .append_events(
+                &id,
+                Timestamp(1),
+                vec![
+                    EventKind::Message {
+                        role: Role::User,
+                        text: "before the overlay".into(),
+                        message_id: None,
+                        origin: None,
+                        attachments: Vec::new(),
+                    },
+                    EventKind::Commands {
+                        commands: vec![kg_domain::ThreadCommand {
+                            name: "compact".into(),
+                            description: "Summarise the conversation".into(),
+                            hint: None,
+                        }],
+                    },
+                ],
+            )
+            .unwrap();
+    }
+    super::refresh_thread(cx, &id);
+    click(cx, window, &format!("thread-{}", id.0));
+    wait_until(cx, |cx| {
+        value_of(cx, window, "chat-message-1").as_deref() == Some("before the overlay")
+    });
+    let chat = cx
+        .update(|cx| kagan.read(cx).chat_view())
+        .expect("chat view");
+
+    cx.update_window(window, |_, window, cx| {
+        kagan.update(cx, |kagan, cx| kagan.show_skills(window, cx));
+    })
+    .unwrap();
+    cx.run_until_parked();
+    wait_until(cx, |cx| shows(cx, window, "skills-search"));
+    cx.simulate_keystrokes(window, "escape");
+    cx.run_until_parked();
+    wait_until(cx, |cx| !shows(cx, window, "skills-search"));
+    assert!(
+        chat.read_with(cx, |chat, _| chat.is_visible()),
+        "the revealed chat is visible again"
+    );
+
+    cx.update(|cx| {
+        Workspace::global(cx).update(cx, |_, cx| {
+            cx.emit(kg_core::WorkspaceEvent::Event {
+                event: Box::new(Event {
+                    thread_id: id.clone(),
+                    seq: 3,
+                    at: Timestamp(2),
+                    kind: EventKind::Message {
+                        role: Role::Agent,
+                        text: "after the overlay".into(),
+                        message_id: None,
+                        origin: None,
+                        attachments: Vec::new(),
+                    },
+                }),
+                project_id: ProjectId("prj_kagan".into()),
+            });
+        });
+    });
+    wait_until(cx, |cx| {
+        value_of(cx, window, "chat-message-3").as_deref() == Some("after the overlay")
+    });
+
+    click(cx, window, "chat-prompt");
+    wait_until(cx, |cx| focused_of(cx, window, "chat-prompt") == Some(true));
+    cx.simulate_input(window, "/");
+    wait_until(cx, |cx| shows(cx, window, "chat-command-row-compact"));
+    cx.simulate_keystrokes(window, "escape");
+    wait_until(cx, |cx| !shows(cx, window, "chat-picker-overlay"));
+    assert_eq!(value_of(cx, window, "chat-prompt").as_deref(), Some("/"));
+    cx.simulate_input(window, "still");
+    wait_until(cx, |cx| {
+        value_of(cx, window, "chat-prompt").as_deref() == Some("/still")
+    });
 }

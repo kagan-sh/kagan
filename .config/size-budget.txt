@@ -44,6 +44,8 @@ crates/domain/src/event.rs 606
 crates/domain/src/op/thread.rs 508
 crates/store/src/store/thread.rs 720
 crates/ui/src/kagan/chat/part.rs 995
+# Cost: the row title cut cache hashes borrowed fields before cloning keys on a miss and includes the extra-small space step in its dimensions: crates/ui/src/kagan/chat/work/row.rs (ceiling 625).
+crates/ui/src/kagan/chat/work/row.rs 625
 crates/ui/src/kagan/chat/body.rs 739
 crates/ui/src/kagan/chat/attach.rs 994
 crates/ui/src/kagan/chat/mode.rs 671
