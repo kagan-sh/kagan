@@ -223,7 +223,7 @@ pub(super) fn thought_body(
                 .type_body(cx)
                 .line_height(gpui::relative(crate::design::prose::LINE_HEIGHT))
                 .text_color(quiet_ink(cx))
-                .child(crate::kagan::browser::chat_links(
+                .child(crate::kagan::browser::links::chat_links(
                     crate::design::prose::view(
                         format!("chat-thought-md-{row}"),
                         text.to_owned(),

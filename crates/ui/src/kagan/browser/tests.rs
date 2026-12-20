@@ -93,6 +93,37 @@ fn other_navigations_are_blocked() {
     }
 }
 
+mod file_links {
+    use super::super::links::file_link_path;
+
+    #[test]
+    fn a_file_link_decodes_spaces_and_drops_a_line_fragment() {
+        let path = std::env::temp_dir().join("a b.md");
+        let url = url::Url::from_file_path(&path).unwrap();
+        assert!(url.as_str().contains("%20"), "{url}");
+        let link = format!("{}#L10-L20", url.as_str());
+        assert_eq!(file_link_path(&link), Some(path));
+    }
+
+    #[test]
+    fn only_local_file_links_resolve_to_a_path() {
+        for link in [
+            "https://example.com/a",
+            "mailto:someone@example.com",
+            "javascript:alert(1)",
+            "data:text/plain,x",
+            "not a link",
+            "file://relative",
+            "file://example.com/share/notes.md",
+        ] {
+            assert_eq!(file_link_path(link), None, "{link}");
+        }
+        let path = std::env::temp_dir().join("plain.txt");
+        let url = url::Url::from_file_path(&path).unwrap();
+        assert_eq!(file_link_path(url.as_str()), Some(path));
+    }
+}
+
 mod tabs {
     use super::super::tab::BrowserTabs;
 
