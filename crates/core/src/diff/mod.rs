@@ -2,13 +2,13 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
-use gpui::{AppContext as _, AsyncApp};
 use kg_domain::{
     DiffFile, DiffFileView, DiffList, DiffOp, DiffQuery, DiffStatus, OpError, OpResult,
     RepoChanges, RepoNote,
 };
 
 use crate::host::database::{Database, Result};
+use crate::runtime::Runtime;
 
 mod git;
 mod patch;
@@ -77,11 +77,11 @@ pub(crate) async fn run(
     database: Database,
     cache: Arc<Cache>,
     op: DiffOp,
-    cx: &mut AsyncApp,
+    runtime: &Runtime,
 ) -> Result<OpResult> {
     let (root, hint, op) = locate(database, op).await?;
-    cx.background_spawn(async move {
-        match op {
+    runtime
+        .spawn_blocking(move || match op {
             DiffOp::List { query } => {
                 changed(&cache, &root, hint.as_deref(), &query).map(OpResult::Diff)
             }
@@ -90,9 +90,8 @@ pub(crate) async fn run(
                 file(&cache, &root, hint.as_deref(), &query, &path).map(OpResult::DiffFile)
             }
             DiffOp::Commits { .. } => commits(&root).map(OpResult::Commits),
-        }
-    })
-    .await
+        })
+        .await
 }
 
 async fn locate(database: Database, op: DiffOp) -> Result<(PathBuf, Option<String>, DiffOp)> {

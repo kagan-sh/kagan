@@ -33,8 +33,8 @@ pub(crate) mod recovery;
 mod screens;
 mod state;
 
-pub(crate) use clock::{changed, closed, database, id, missing, now, time};
-pub(crate) use data::open_data;
+pub(crate) use clock::{changed, closed, database, id, missing, now, runtime, time};
+pub(crate) use data::{PreviewMode, open_data};
 pub use plugins::Permit;
 pub(crate) use questions::{
     DeleteAnswer, Reply, Waiting, WaitingKind, approve, ask_archived_delete,
@@ -168,13 +168,6 @@ pub enum PluginRequest {
 /// Lets the plugin host serve its operations without core depending on it.
 pub type PluginDispatch = Rc<dyn Fn(PluginRequest, &mut App) -> Task<Result<OpResult>>>;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum PreviewMode {
-    Off,
-    Headless,
-    Interactive,
-}
-
 impl std::fmt::Debug for Workspace {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Workspace")
@@ -228,12 +221,15 @@ pub struct Workspace {
     // Wall time at open plus executor time, so grace deadlines follow GPUI's test clock.
     clock: (kg_domain::Timestamp, Instant),
     pub(crate) refresh: state::Refresh,
+    pub(crate) bus: crate::bus::CoreEventBus,
+    snapshot: std::sync::Mutex<Option<std::sync::Arc<crate::bus::WorkspaceSnapshot>>>,
     #[cfg(any(test, feature = "test"))]
     pub(crate) holds: BTreeMap<Hold, async_channel::Receiver<()>>,
     _database_task: RuntimeTask<()>,
     _requests_task: Task<()>,
     _retire_task: Task<()>,
     _automation_task: Task<()>,
+    _bus: Subscription,
     _quit: Subscription,
 }
 #[derive(Clone, Debug)]
@@ -308,22 +304,12 @@ impl Workspace {
             let (database, database_task) = Database::new(store, &runtime);
             database.call(interrupted).await?;
             let preview_setting = database.call(|store| store.setting(prefs::PREVIEW)).await?;
-            let preview = match preview_setting {
-                None => PreviewMode::Off,
-                Some(value)
-                    if value
-                        .get("interactiveApprovals")
-                        .and_then(serde_json::Value::as_bool)
-                        == Some(true) =>
-                {
-                    PreviewMode::Interactive
-                }
-                Some(_) => PreviewMode::Headless,
-            };
+            let preview = data::preview_mode(preview_setting.as_ref());
             let workspace = cx.update(|cx| {
                 crate::update::Updater::install(database.clone(), cx);
                 let (requests, incoming) = async_channel::unbounded::<Envelope>();
                 let workspace = cx.new(|cx: &mut Context<Self>| {
+                    let retire_runtime = runtime.clone();
                     let requests_task = cx.spawn(async move |this, cx| {
                         while let Ok((request, reply)) = incoming.recv().await {
                             let result = Self::handle(&this, request, cx).await;
@@ -333,7 +319,7 @@ impl Workspace {
                     });
                     let retire_task = cx.spawn(async move |this, cx| {
                         loop {
-                            cx.background_executor().timer(Duration::from_secs(1)).await;
+                            retire_runtime.timer(Duration::from_secs(1)).await;
                             let Some(workspace) = this.upgrade() else {
                                 break;
                             };
@@ -385,12 +371,15 @@ impl Workspace {
                         ui: None,
                         requests,
                         refresh: state::Refresh::default(),
+                        bus: crate::bus::CoreEventBus::default(),
+                        snapshot: std::sync::Mutex::new(None),
                         #[cfg(any(test, feature = "test"))]
                         holds: BTreeMap::new(),
                         _database_task: database_task,
                         _requests_task: requests_task,
                         _retire_task: retire_task,
                         _automation_task: crate::automation::watch(cx),
+                        _bus: cx.subscribe_self(|workspace, event, _| workspace.mirror(event)),
                         _quit: cx.on_app_quit(|workspace, _| {
                             workspace.end_programs();
                             async {}

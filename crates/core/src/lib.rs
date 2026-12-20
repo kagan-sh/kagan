@@ -2,6 +2,7 @@
 
 mod automation;
 mod blocking;
+mod bus;
 mod diff;
 mod dispatch;
 mod end;
@@ -24,6 +25,7 @@ mod update;
 mod usage;
 mod workspace;
 
+pub use bus::{CoreEvent, CoreEventBus, CoreEventItem, CoreEventSubscription, WorkspaceSnapshot};
 pub use dispatch::ui::{UiDispatch, UiJob};
 pub use kg_process::{lock, log};
 pub use kg_terminal::{

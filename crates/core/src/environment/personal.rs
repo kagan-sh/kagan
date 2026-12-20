@@ -1,10 +1,10 @@
 use std::path::{Path, PathBuf};
 
-use gpui::AsyncApp;
 use kg_domain::ThreadId;
 
 use super::Retirement;
 use crate::host::database::{Database, Result};
+use crate::runtime::Runtime;
 
 /// The Personal folders that deleting `id` would remove. Only Delete removes them.
 pub(crate) async fn personal_folders(database: &Database, id: ThreadId) -> Result<Vec<Retirement>> {
@@ -28,15 +28,15 @@ pub(crate) async fn personal_folders(database: &Database, id: ThreadId) -> Resul
 const NAMED_FOLDERS: usize = 3;
 
 /// Names up to three folders and what is in them, for the Delete question.
-pub(crate) async fn describe(folders: &[Retirement], cx: &mut AsyncApp) -> String {
+pub(crate) async fn describe(folders: &[Retirement], runtime: &Runtime) -> String {
     let total = folders.len();
     let paths: Vec<PathBuf> = folders
         .iter()
         .take(NAMED_FOLDERS)
         .map(|folder| folder.environment.path.clone())
         .collect();
-    cx.background_executor()
-        .spawn(async move {
+    runtime
+        .spawn_blocking(move || {
             let shown = paths
                 .iter()
                 .map(|path| format!("{} ({})", path.display(), contents(path)))

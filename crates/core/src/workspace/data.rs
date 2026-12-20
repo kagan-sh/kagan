@@ -6,6 +6,28 @@ use kg_store::Store;
 use crate::host::database::Result;
 use crate::workspace::clock::closed;
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum PreviewMode {
+    Off,
+    Headless,
+    Interactive,
+}
+
+pub(crate) fn preview_mode(setting: Option<&serde_json::Value>) -> PreviewMode {
+    match setting {
+        None => PreviewMode::Off,
+        Some(value)
+            if value
+                .get("interactiveApprovals")
+                .and_then(serde_json::Value::as_bool)
+                == Some(true) =>
+        {
+            PreviewMode::Interactive
+        }
+        Some(_) => PreviewMode::Headless,
+    }
+}
+
 fn ensure_personal(data_dir: &Path, store: &Store) -> Result<()> {
     let personal = data_dir.join("personal");
     std::fs::create_dir_all(&personal)

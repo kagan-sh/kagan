@@ -1,12 +1,12 @@
 use std::io::{BufRead, BufReader, Cursor, Read as _, Seek};
 use std::path::Path;
 
-use gpui::{AppContext as _, AsyncApp};
 use kg_domain::{
     OpError, OpResult, PreviewCut, PreviewFile, PreviewImageFormat, PreviewKind, PreviewOp,
 };
 
 use crate::host::database::{Database, Result};
+use crate::runtime::Runtime;
 
 mod csv;
 
@@ -19,13 +19,14 @@ const BINARY_SNIFF: usize = 8 * 1024;
 const PNG: [u8; 8] = [0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a];
 const JPEG: [u8; 3] = [0xff, 0xd8, 0xff];
 
-pub(crate) async fn run(database: Database, op: PreviewOp, cx: &mut AsyncApp) -> Result<OpResult> {
+pub(crate) async fn run(database: Database, op: PreviewOp, runtime: &Runtime) -> Result<OpResult> {
     let PreviewOp::Show { thread_id, path } = op;
     let root = match &thread_id {
         Some(id) => Some(crate::thread::ready_environment(&database, id).await?.path),
         None => None,
     };
-    cx.background_spawn(async move { read(root.as_deref(), &path).map(OpResult::Preview) })
+    runtime
+        .spawn_blocking(move || read(root.as_deref(), &path).map(OpResult::Preview))
         .await
 }
 

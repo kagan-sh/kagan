@@ -8,7 +8,7 @@ One process per user holds the window, the database, and the plugin host. With n
 
 ## Async
 
-`kg-core` routes background tasks, timers, SQLite work, and ACP/Pi transports through `Runtime`, an enum seam supporting both `Runtime::Gpui` (in-process window and deterministic test clock) and `Runtime::Tokio` (headless host). Foreground GPUI entities still use `cx.spawn` until Wave 2B moves `Workspace` behind the host actor.
+`kg-core` routes background tasks, timers, SQLite work, and ACP/Pi transports through `Runtime`, an enum seam supporting both `Runtime::Gpui` (in-process window and deterministic test clock) and `Runtime::Tokio` (headless host). Pure-I/O reads (preview, diff, thread files and details, personal folder descriptions, saved-program icons) run off-thread through `Runtime::spawn_blocking`, and workspace refresh, quit and retire timers use `Runtime::timer`. `Workspace` mirrors `WorkspaceEvent`s once through `cx.subscribe_self` into a bounded `CoreEventBus` of `Arc<CoreEvent>` items: publishing with no subscribers is one atomic check, subscribers share one `Arc` per event, and a slow subscriber gets `CoreEventItem::Lagged` to resync from the cached `Arc<WorkspaceSnapshot>`. Repeated snapshot reads share the snapshot until its refresh generation moves or a refresh applies. Foreground GPUI entities still use `cx.spawn` until the host actor moves `Workspace`.
 
 ## Crates
 
@@ -78,7 +78,7 @@ Pinned in the workspace `Cargo.toml`, and upgraded on purpose:
 
 `kg` uses `<home>/.kagan` when `KG_DATA_DIR` is unset. `Workspace::open(data_dir, cli_path, socket, cx)` returns a GPUI task that opens the database, restores the entity snapshots, recovers interrupted runs and installs the global. `cli_path` is the running `kg` executable. `socket` is where this app listens for `kg` (`KG_SOCKET`), or none. `Workspace::global(cx)` returns its entity. `Workspace::dispatch(op, cx)` returns `Task<Result<OpResult, OpError>>`; dropping a caller's task does not cancel an accepted operation.
 
-`Workspace::project`, `thread` and `environment` return retained entities by domain id. Each entity exposes its domain `record()`. Observe the workspace for changed snapshots, or subscribe to `WorkspaceEvent::Event` for persisted thread events and `Changed` for other changes. `Open` asks the application to open a native window. The application subscribes before it starts plugins, and retains that subscription even when it has no window.
+`Workspace::project`, `thread` and `environment` return retained entities by domain id. Each entity exposes its domain `record()`. Observe the workspace for changed snapshots, or subscribe to `WorkspaceEvent::Event` for persisted thread events and `Changed` for other changes. `Workspace::snapshot(cx)` returns the generation-tagged `Arc<WorkspaceSnapshot>` of projects, environments, threads, sections and saved programs, rebuilding only when the generation moved or a refresh applied. `Workspace::subscribe_events()` returns a bounded `CoreEventSubscription` over the mirrored `CoreEventBus`; a slow subscriber sees `CoreEventItem::Lagged` and reads the newest snapshot. `Open` asks the application to open a native window. The application subscribes before it starts plugins, and retains that subscription even when it has no window.
 
 A method that exists only for tests is behind `cfg(any(test, feature = "test"))`; every other public `Workspace` method is public API.
 
@@ -107,6 +107,7 @@ Load-bearing "why" rules that stay true when the code around them changes.
 
 - SQLite is the truth; GPUI entities are rebuilt when the app opens. One background worker serves SQLite on the GPUI executor; the window observes entities and never polls.
 - A workspace refresh reads under a generation that every local change to refresh-owned state bumps, and discards a snapshot whose generation moved while it loaded. A stale refresh answers its callers and retries once immediately, then waits a short coalescing delay before reading again, so it converges to SQLite when activity pauses without overwriting newer state, resurrecting a removed entity, or spinning in a tight loop.
+- The core event bus is bounded and holds no state for absent subscribers: publishing with none costs one atomic check and no allocation, live subscribers share one `Arc` per event, and a slow subscriber receives `Lagged` so it resyncs from `Workspace::snapshot` instead of growing memory.
 - Blocking HTTP waits (update checks and downloads, usage reads) run on their own threads, never GPUI's shared background workers, so a slow reply cannot delay unrelated background work.
 - The event log is append-only. A rewind hides rows from reads but keeps them in the store.
 - A data directory from a newer kagan, or a pre-release build, is refused before any write.

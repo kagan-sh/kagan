@@ -417,3 +417,82 @@ async fn needs_count_matches_thread_indicator(cx: &mut TestAppContext) {
     });
     assert_eq!(fast, slow);
 }
+
+#[gpui::test]
+async fn a_snapshot_is_shared_until_the_generation_moves(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let first = fixture.workspace.read_with(cx, crate::Workspace::snapshot);
+    let second = fixture.workspace.read_with(cx, crate::Workspace::snapshot);
+    assert!(std::sync::Arc::ptr_eq(&first, &second));
+    assert!(
+        first
+            .projects
+            .iter()
+            .any(|project| project.id == fixture.project)
+    );
+    assert_eq!(
+        first.generation,
+        fixture
+            .workspace
+            .read_with(cx, |workspace, _| workspace.refresh_generation())
+    );
+    fixture
+        .workspace
+        .update(cx, |workspace, _| workspace.touch());
+    let third = fixture.workspace.read_with(cx, crate::Workspace::snapshot);
+    assert!(!std::sync::Arc::ptr_eq(&second, &third));
+    assert_eq!(third.generation, first.generation + 1);
+}
+
+#[gpui::test]
+async fn an_applied_refresh_invalidates_the_cached_snapshot(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let before = fixture.workspace.read_with(cx, crate::Workspace::snapshot);
+    assert!(before.threads.is_empty());
+    let id = ThreadId("thr_loaded".into());
+    let record = idle_thread(&id.0, fixture.project.clone());
+    let store = kg_store::Store::open(fixture.dir.path().join("kagan.sqlite3")).unwrap();
+    store.put_thread(&record).unwrap();
+    drop(store);
+    let this = fixture.workspace.downgrade();
+    cx.update(|cx| cx.spawn(async move |cx| Workspace::refresh(&this, cx).await))
+        .await
+        .unwrap();
+    let after = fixture.workspace.read_with(cx, crate::Workspace::snapshot);
+    assert!(!std::sync::Arc::ptr_eq(&before, &after));
+    assert_eq!(after.generation, before.generation);
+    assert_eq!(after.threads.len(), 1);
+    assert_eq!(after.threads[0].id, id);
+}
+
+#[gpui::test]
+async fn workspace_events_mirror_to_bus_subscribers(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    assert!(
+        !fixture
+            .workspace
+            .read_with(cx, |workspace, _| workspace.bus.has_subscribers())
+    );
+    let mut events = fixture
+        .workspace
+        .read_with(cx, |workspace, _| workspace.subscribe_events());
+    assert!(
+        fixture
+            .workspace
+            .read_with(cx, |workspace, _| workspace.bus.has_subscribers())
+    );
+    fixture.workspace.update(cx, |workspace, cx| {
+        workspace.touch();
+        cx.emit(crate::WorkspaceEvent::Changed);
+    });
+    let generation = fixture
+        .workspace
+        .read_with(cx, |workspace, _| workspace.refresh_generation());
+    let crate::CoreEventItem::Event(event) = futures::executor::block_on(events.recv()) else {
+        panic!("expected an event");
+    };
+    assert_eq!(
+        event.as_ref(),
+        &crate::CoreEvent::WorkspaceChanged { generation }
+    );
+}

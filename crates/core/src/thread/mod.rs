@@ -50,7 +50,7 @@ use kg_domain::{
 };
 
 use crate::host::database::{Database, Result};
-use crate::workspace::{closed, missing, time};
+use crate::workspace::{closed, missing, runtime, time};
 use crate::{Requester, Thread, Workspace};
 
 use archive::{archive, delete, delete_archived, delete_archived_many, unarchive};
@@ -246,10 +246,10 @@ pub(crate) async fn dispatch_thread(
         ThreadOp::Turn(op) => terminal::turn_hook(this, op, cx).await,
         ThreadOp::Terminal(op) => extra::run(this, op, cx).await,
         ThreadOp::Details { id } => {
-            let cache = this
-                .update(cx, |workspace, _| workspace.diffs.clone())
+            let (cache, runtime) = this
+                .update(cx, |w, _| (w.diffs.clone(), w.runtime.clone()))
                 .map_err(closed)?;
-            details::read(database, cache, id, cx).await
+            details::read(database, cache, id, &runtime).await
         }
         ThreadOp::Links { id } => extra::links(this, id, cx).await,
         ThreadOp::Archive { id } => archive(this, database, id, cx).await,
@@ -328,7 +328,7 @@ pub(crate) async fn dispatch_thread(
             let entity = thread(this, &id, cx)?;
             crate::skill::tools(this, &entity, cx).await
         }
-        ThreadOp::Files { id } => files::files(database, id, cx).await,
+        ThreadOp::Files { id } => files::files(database, id, &runtime(this, cx)?).await,
         ThreadOp::CallTool { id, name, input } => read::call_tool(this, id, name, input, cx).await,
         ThreadOp::Interactions { id } => read::interactions(this, database, id, cx).await,
     }
