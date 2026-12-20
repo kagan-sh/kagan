@@ -35,7 +35,7 @@ libc = "=0.2.191"
 block2 = "=0.6.2"
 gdkx11 = "=0.18.2"
 gtk = "=0.18.2"
-javascriptcore-rs = "=1.1.2"
+javascriptcore-rs = "=2.1.0"
 objc2 = "=0.6.5"
 objc2-app-kit = { version = "=0.3.2", default-features = false }
 objc2-foundation = { version = "=0.3.2", default-features = false }
