@@ -21,9 +21,9 @@ use kg_kit::component::input::Undo;
 #[cfg(unix)]
 use super::role_of;
 use super::{
-    acp_thread, bounds_of, chord, click, click_through_driver, disabled, drag_to, filled_with,
-    focused_name, focused_of, frames_requested_by_a_draw, git, hint_of, hover_to, label, open,
-    open_settings, open_then, painted, pending, point_at, press, press_key,
+    acp_thread, add_project, bounds_of, chord, click, click_through_driver, disabled, drag_to,
+    filled_with, focused_name, focused_of, frames_requested_by_a_draw, git, hint_of, hover_to,
+    label, open, open_settings, open_then, painted, pending, point_at, press, press_key,
     refresh_thread as refresh, release, reveal_chat as reveal, right_click, ringed_box,
     ringed_with, row_top, run_shell, scroll_transcript, selected_of, set_preference, show_panels,
     shown, shows, shows_within, thread_record, value_of, visible_of, wait_until,
@@ -7477,6 +7477,68 @@ fn a_folder_and_a_path_with_a_space_are_mentions(cx: &mut TestAppContext) {
         value_of(cx, window, "chat-prompt").as_deref(),
         Some("@docs/ @\"docs/release notes.md\" ")
     );
+}
+
+fn seed_project_chat(
+    data: &std::path::Path,
+    project_id: &kg_domain::ProjectId,
+    folder: &std::path::Path,
+) -> ThreadId {
+    let id = ThreadId("thr_moved".into());
+    let environment = kg_domain::EnvironmentId("env_moved".into());
+    let store = kg_store::Store::open(data.join("kagan.sqlite3")).unwrap();
+    store
+        .put_environment(&kg_domain::Environment {
+            id: environment.clone(),
+            project_id: project_id.clone(),
+            path: folder.to_path_buf(),
+            status: kg_domain::EnvironmentStatus::Ready,
+            provider: kg_domain::EnvironmentProvider::Project,
+            branch: None,
+            base_branch: None,
+            retire_at: None,
+            error: None,
+        })
+        .unwrap();
+    let mut thread = acp_thread(id.clone(), "Moved chat", ThreadStatus::Active);
+    thread.project_id = project_id.clone();
+    thread.environment_id = Some(environment);
+    store.put_thread(&thread).unwrap();
+    id
+}
+
+#[gpui::test]
+fn moving_a_shown_thread_refreshes_the_at_file_picker(cx: &mut TestAppContext) {
+    let (_kagan, window, data) = open(cx);
+    let first = data.path().join("first");
+    std::fs::create_dir_all(&first).unwrap();
+    git(&first, &["init", "-q", "-b", "main"]);
+    std::fs::write(first.join("old.txt"), "one\n").unwrap();
+    git(&first, &["add", "."]);
+    git(&first, &["commit", "-qm", "start"]);
+    let first_project = add_project(cx, &first);
+    let second = data.path().join("second");
+    std::fs::create_dir_all(&second).unwrap();
+    git(&second, &["init", "-q", "-b", "main"]);
+    std::fs::write(second.join("new.txt"), "alpha\n").unwrap();
+    git(&second, &["add", "."]);
+    git(&second, &["commit", "-qm", "start"]);
+    let second_project = add_project(cx, &second);
+    let id = seed_project_chat(data.path(), &first_project.id, &first_project.path);
+    reveal(cx, window, &id);
+    wait_until(cx, |cx| shows(cx, window, "chat-prompt"));
+    type_text(cx, "@");
+    wait_until(cx, |cx| shows(cx, window, "chat-file-row-old.txt"));
+
+    let op = Op::Thread(ThreadOp::Move {
+        id: id.clone(),
+        project_id: second_project.id.clone(),
+    });
+    let moved = cx.update(|cx| Workspace::dispatch(op, cx));
+    cx.foreground_executor().block_test(moved).unwrap();
+    cx.run_until_parked();
+    wait_until(cx, |cx| shows(cx, window, "chat-file-row-new.txt"));
+    assert!(!shows(cx, window, "chat-file-row-old.txt"));
 }
 
 // `@` names the project's threads and the projects before the folder's files, and a thread is

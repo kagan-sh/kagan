@@ -142,6 +142,10 @@ impl Changes {
         self.key.as_ref().map(|key| &key.thread)
     }
 
+    pub(super) fn is_idle(&self) -> bool {
+        self.loading == LoadState::Idle
+    }
+
     pub(super) fn files(&self, repo: Option<&str>) -> &[DiffFile] {
         let section = if self.single {
             self.sections.first()
@@ -476,10 +480,6 @@ impl Kagan {
             }
             return false;
         }
-        if self.changes.key.as_ref() != Some(&key) {
-            self.changes.folded.clear();
-            self.changes.menu = None;
-        }
         self.changes.folded.retain(|name| {
             sections.iter().any(|section| {
                 (!section.files.is_empty() || section.note.is_some()) && &section.name == name
@@ -508,7 +508,7 @@ impl Kagan {
 
     #[cfg(test)]
     pub(crate) fn changes_idle_for_test(&self) -> bool {
-        self.changes.loading == LoadState::Idle
+        self.changes.is_idle()
     }
 
     pub(super) fn toggle_repo_fold(&mut self, name: String, cx: &mut Context<Self>) {

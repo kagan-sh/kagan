@@ -101,16 +101,12 @@ impl Kagan {
         let Some(key) = preview.key.clone() else {
             return;
         };
-        let current = self.shown_key(cx);
-        if current.as_ref() == Some(&key) {
-            return;
-        }
-        if current.as_ref().map(|current| &current.thread) != Some(&key.thread) {
-            return;
-        }
-        let Some(current) = current else {
+        let Some(current) = self.shown_key(cx) else {
             return;
         };
+        if current == key || current.thread != key.thread {
+            return;
+        }
         let Some(preview) = self.tabs.preview.as_mut() else {
             return;
         };
