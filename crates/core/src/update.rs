@@ -1,4 +1,5 @@
 mod install;
+mod notes;
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -27,7 +28,16 @@ const LIMIT: u64 = 512 * 1024 * 1024;
 #[derive(Deserialize)]
 struct Manifest {
     version: String,
+    #[serde(default)]
+    notes_markdown: Option<String>,
     platforms: HashMap<String, Asset>,
+}
+
+/// Release notes cached from the manifest for a version.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WhatsNew {
+    pub version: String,
+    pub markdown: String,
 }
 
 #[derive(Clone, Deserialize)]
@@ -90,7 +100,11 @@ pub struct Updater {
     staged: Option<PathBuf>,
     restart: bool,
     checked: Option<Instant>,
+    database: Database,
+    notes: Option<notes::CachedNotes>,
+    seen: Option<String>,
     _automatic: Task<()>,
+    _load: Task<()>,
     _quit: Subscription,
 }
 
@@ -101,6 +115,9 @@ impl Updater {
             let cleaning = target.clone();
             cx.background_spawn(async move { cleaning.clean() })
                 .detach();
+            let load_database = database.clone();
+            let automatic_database = database.clone();
+            let load = notes::load(load_database, cx);
             Self {
                 version: current(),
                 target,
@@ -115,7 +132,12 @@ impl Updater {
                 staged: None,
                 restart: false,
                 checked: None,
-                _automatic: cx.spawn(async move |this, cx| automatic(this, database, cx).await),
+                database,
+                notes: None,
+                seen: None,
+                _automatic: cx
+                    .spawn(async move |this, cx| automatic(this, automatic_database, cx).await),
+                _load: load,
                 _quit: cx.on_app_quit(Self::quit),
             }
         });
@@ -163,26 +185,54 @@ impl Updater {
         self.checked = Some(cx.background_executor().now());
         let endpoint = self.endpoint.clone();
         let key = self.key.clone();
+        let database = self.database.clone();
+        let current = self.version.clone();
         let fetch = cx.background_spawn(async move {
             crate::blocking::off_thread(move || manifest(&endpoint, &key)).await
         });
         cx.spawn(async move |this, cx| {
             let found = fetch.await;
-            this.update(cx, |this, cx| match found {
+            let found = match found {
                 Ok(manifest) => {
-                    let offered = newer(&this.version, &manifest.version)
+                    let offered = newer(&current, &manifest.version)
                         .zip(manifest.platforms.get(&platform()).cloned());
-                    let state = match offered {
+                    match offered {
                         Some((version, asset)) => {
-                            this.asset = Some(asset);
-                            UpdateState::Available {
-                                notes: notes(&version),
-                                version: version.to_string(),
-                            }
+                            let notes_markdown = manifest
+                                .notes_markdown
+                                .as_deref()
+                                .map(str::trim)
+                                .filter(|markdown| !markdown.is_empty())
+                                .map(str::to_owned);
+                            let cached = match notes_markdown.as_deref() {
+                                Some(markdown) => notes::cache(&database, &version, markdown).await,
+                                None => None,
+                            };
+                            Ok(Some((version, asset, notes_markdown, cached)))
                         }
-                        None => UpdateState::Current,
-                    };
-                    this.set(state, cx);
+                        None => Ok(None),
+                    }
+                }
+                Err(error) => Err(error),
+            };
+            this.update(cx, |this, cx| match found {
+                Ok(Some((version, asset, notes_markdown, cached))) => {
+                    this.asset = Some(asset);
+                    if let Some(cached) = cached {
+                        this.notes = Some(cached);
+                    }
+                    this.set(
+                        UpdateState::Available {
+                            notes: notes(&version),
+                            version: version.to_string(),
+                            notes_markdown,
+                        },
+                        cx,
+                    );
+                    Ok(())
+                }
+                Ok(None) => {
+                    this.set(UpdateState::Current, cx);
                     Ok(())
                 }
                 Err(error) => {
@@ -200,23 +250,34 @@ impl Updater {
         })
     }
 
-    /// Downloads the offered version, checks its signature and puts it beside this copy. A
-    /// download already done only changes whether it installs at quit.
-    /// Not an `Op`: only the person installs, from the window.
+    /// Downloads the offered version and checks its signature; a finished download only
+    /// changes whether it installs at quit. Not an `Op`: only the person installs, from the window.
     pub fn download(&mut self, when: InstallWhen, cx: &mut Context<Self>) -> Task<Result<()>> {
         let at_quit = matches!(when, InstallWhen::AtQuit);
-        if let UpdateState::Ready { version, notes, .. } = self.state.clone() {
+        if let UpdateState::Ready {
+            version,
+            notes,
+            notes_markdown,
+            ..
+        } = self.state.clone()
+        {
             self.set(
                 UpdateState::Ready {
                     version,
                     notes,
+                    notes_markdown,
                     at_quit,
                 },
                 cx,
             );
             return Task::ready(Ok(()));
         }
-        let UpdateState::Available { version, notes } = self.state.clone() else {
+        let UpdateState::Available {
+            version,
+            notes,
+            notes_markdown,
+        } = self.state.clone()
+        else {
             return Task::ready(Err(OpError::Invalid("no update is waiting".into())));
         };
         let Some(asset) = self.asset.clone() else {
@@ -259,6 +320,7 @@ impl Updater {
                         UpdateState::Ready {
                             version,
                             notes,
+                            notes_markdown,
                             at_quit,
                         },
                         cx,
@@ -267,7 +329,14 @@ impl Updater {
                 }
                 Err(error) => {
                     let reason = error.to_string();
-                    this.set(UpdateState::Available { version, notes }, cx);
+                    this.set(
+                        UpdateState::Available {
+                            version,
+                            notes,
+                            notes_markdown,
+                        },
+                        cx,
+                    );
                     Err(OpError::Failed(reason))
                 }
             })

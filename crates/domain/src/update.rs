@@ -44,6 +44,8 @@ pub enum UpdateState {
     Available {
         version: String,
         notes: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        notes_markdown: Option<String>,
     },
     Downloading {
         version: String,
@@ -52,6 +54,8 @@ pub enum UpdateState {
     Ready {
         version: String,
         notes: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        notes_markdown: Option<String>,
         at_quit: bool,
     },
     Failed {

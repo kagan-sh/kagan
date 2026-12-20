@@ -80,6 +80,7 @@ pub(crate) use keys::page_host_key;
 pub(crate) use surface::Commit as SurfaceCommit;
 pub(crate) use surface::paint_then_settle;
 pub(crate) use surface::warm_surface;
+pub(crate) use update::WhatsNew;
 mod window;
 
 pub(crate) use window::shows;
@@ -251,6 +252,7 @@ pub(crate) struct Kagan {
     open_thread: Option<Thread>,
     archived: Entity<archived::Page>,
     browser: browser::Browser,
+    link_menu: Option<browser::links::LinkMenu>,
     _subscriptions: Vec<Subscription>,
     setup_replay: bool,
     agent_scan: Option<Task<()>>,

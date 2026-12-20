@@ -382,7 +382,9 @@ fn switching_threads_keeps_each_threads_tabs_without_rendering_held(cx: &mut Tes
     assert_first_keeps_alpha(cx, &kagan, &first);
 }
 
-fn open_empty_browser(cx: &mut TestAppContext) -> (Entity<Kagan>, AnyWindowHandle) {
+fn open_empty_browser(
+    cx: &mut TestAppContext,
+) -> (Entity<Kagan>, AnyWindowHandle, kg_domain::ThreadId) {
     let (kagan, window, _data) = open(cx);
     with_sh(cx);
     let id = run_shell(cx);
@@ -390,7 +392,7 @@ fn open_empty_browser(cx: &mut TestAppContext) -> (Entity<Kagan>, AnyWindowHandl
     show_panels(cx, window);
     open_panel_menu(cx, window);
     click(cx, window, "right-add-browser");
-    (kagan, window)
+    (kagan, window, id)
 }
 
 fn draw(cx: &mut TestAppContext, window: AnyWindowHandle) {
@@ -403,7 +405,7 @@ fn draw(cx: &mut TestAppContext, window: AnyWindowHandle) {
 
 #[gpui::test]
 fn a_blocked_passkey_banner_continues_in_the_system_browser(cx: &mut TestAppContext) {
-    let (kagan, window) = open_empty_browser(cx);
+    let (kagan, window, _thread) = open_empty_browser(cx);
     cx.simulate_input(window, "https://example.com/login");
     cx.run_until_parked();
     cx.update(|cx| kagan.update(cx, Kagan::block_browser_passkey_for_test));
@@ -427,7 +429,7 @@ fn a_blocked_passkey_banner_continues_in_the_system_browser(cx: &mut TestAppCont
 
 #[gpui::test]
 fn a_passkey_banner_clears_on_dismiss_and_navigation(cx: &mut TestAppContext) {
-    let (kagan, window) = open_empty_browser(cx);
+    let (kagan, window, _thread) = open_empty_browser(cx);
     cx.update(|cx| kagan.update(cx, Kagan::block_browser_passkey_for_test));
     draw(cx, window);
     assert!(shows(cx, window, "browser-passkey"));
@@ -450,4 +452,70 @@ fn a_passkey_banner_clears_on_dismiss_and_navigation(cx: &mut TestAppContext) {
     draw(cx, window);
     assert!(!present(cx, window, "browser-passkey"));
     assert!(!cx.update(|cx| kagan.read(cx).browser_passkey_blocked_for_test()));
+}
+
+fn open_link(cx: &mut TestAppContext, window: AnyWindowHandle, kagan: &Entity<Kagan>, link: &str) {
+    cx.update_window(window, |_, window, cx| {
+        kagan.update(cx, |kagan, cx| {
+            kagan.open_link(link, true, window, cx);
+        });
+    })
+    .unwrap();
+}
+
+#[gpui::test]
+fn a_link_that_cannot_open_falls_back_and_leaves_the_tab_unchanged(cx: &mut TestAppContext) {
+    let (kagan, window, thread) = open_empty_browser(cx);
+    let before = tabs_for(cx, &kagan, &thread);
+    assert_eq!(before.len(), 1);
+    assert_eq!(before[0].2, "New tab");
+    open_link(cx, window, &kagan, "https://alpha.example/one");
+    assert_eq!(
+        cx.opened_url().as_deref(),
+        Some("https://alpha.example/one")
+    );
+    assert_eq!(tabs_for(cx, &kagan, &thread), before);
+}
+
+#[gpui::test]
+fn a_second_unopenable_link_leaves_no_dead_tab_behind(cx: &mut TestAppContext) {
+    let (kagan, window, thread) = open_empty_browser(cx);
+    cx.simulate_input(window, "alpha.example");
+    cx.simulate_keystrokes(window, "enter");
+    cx.run_until_parked();
+    let before = tabs_for(cx, &kagan, &thread);
+    assert_eq!(before, vec![(1, true, "alpha.example".into())]);
+    open_link(cx, window, &kagan, "https://beta.example/two");
+    assert_eq!(cx.opened_url().as_deref(), Some("https://beta.example/two"));
+    assert_eq!(tabs_for(cx, &kagan, &thread), before);
+}
+
+#[gpui::test]
+fn a_failed_link_to_a_closed_tab_restores_the_active_tab(cx: &mut TestAppContext) {
+    let (kagan, window, thread) = open_empty_browser(cx);
+    click(cx, window, "browser-tab-add");
+    draw(cx, window);
+    click(cx, window, "browser-tab-1");
+    cx.update_window(window, |_, window, cx| {
+        kagan.update(cx, |kagan, cx| {
+            kagan.focus_browser_address_for_test(window, cx);
+        });
+    })
+    .unwrap();
+    cx.simulate_input(window, "alpha.example");
+    cx.simulate_keystrokes(window, "enter");
+    cx.run_until_parked();
+    click(cx, window, "browser-tab-2");
+    draw(cx, window);
+    let before = tabs_for(cx, &kagan, &thread);
+    assert_eq!(
+        before,
+        vec![
+            (1, false, "alpha.example".into()),
+            (2, true, "New tab".into())
+        ]
+    );
+    open_link(cx, window, &kagan, "https://alpha.example/");
+    assert_eq!(cx.opened_url().as_deref(), Some("https://alpha.example/"));
+    assert_eq!(tabs_for(cx, &kagan, &thread), before);
 }

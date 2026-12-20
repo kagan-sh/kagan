@@ -93,8 +93,42 @@ fn other_navigations_are_blocked() {
     }
 }
 
+mod file_links {
+    use super::super::links::file_link_path;
+
+    #[test]
+    fn a_file_link_decodes_spaces_and_drops_a_line_fragment() {
+        let path = std::env::temp_dir().join("a b.md");
+        let url = url::Url::from_file_path(&path).unwrap();
+        assert!(url.as_str().contains("%20"), "{url}");
+        let link = format!("{}#L10-L20", url.as_str());
+        assert_eq!(file_link_path(&link), Some(path));
+    }
+
+    #[test]
+    fn only_local_file_links_resolve_to_a_path() {
+        for link in [
+            "https://example.com/a",
+            "mailto:someone@example.com",
+            "javascript:alert(1)",
+            "data:text/plain,x",
+            "not a link",
+            "file://relative",
+            "file://example.com/share/notes.md",
+        ] {
+            assert_eq!(file_link_path(link), None, "{link}");
+        }
+        let path = std::env::temp_dir().join("plain.txt");
+        let url = url::Url::from_file_path(&path).unwrap();
+        assert_eq!(file_link_path(url.as_str()), Some(path));
+    }
+}
+
 mod tabs {
-    use super::super::tab::BrowserTabs;
+    use gpui::EntityId;
+
+    use super::super::page::BrowserPage;
+    use super::super::tab::{BrowserTabs, LinkTab};
 
     #[test]
     fn browser_tabs_create_hostnames_switch_and_close_into_neighbors() {
@@ -125,6 +159,63 @@ mod tabs {
         assert_eq!(tabs.tabs().len(), 1);
         assert_ne!(tabs.active_id(), one);
         assert_eq!(tabs.active().label(), "New tab");
+    }
+
+    #[test]
+    fn a_link_selects_a_tab_with_the_same_url_whether_open_or_closed() {
+        for page in [BrowserPage::Fake(EntityId::from(1)), BrowserPage::Closed] {
+            let mut tabs = BrowserTabs::default();
+            let one = tabs.active_id();
+            tabs.active_mut().url = "https://alpha.example/".into();
+            tabs.active_mut().page = page;
+            tabs.push_new();
+            assert_eq!(
+                tabs.for_link("https://alpha.example/"),
+                LinkTab::Matched(one)
+            );
+            assert_eq!(tabs.active_id(), one);
+            assert_eq!(tabs.tabs().len(), 2);
+        }
+    }
+
+    #[test]
+    fn a_link_reuses_a_blank_active_tab() {
+        let mut tabs = BrowserTabs::default();
+        let one = tabs.active_id();
+        assert_eq!(
+            tabs.for_link("https://alpha.example/"),
+            LinkTab::Reused(one)
+        );
+        assert_eq!(tabs.active_id(), one);
+        assert_eq!(tabs.tabs().len(), 1);
+    }
+
+    #[test]
+    fn a_link_opens_a_new_tab_when_the_active_tab_has_a_url() {
+        let mut tabs = BrowserTabs::default();
+        tabs.active_mut().url = "https://alpha.example/".into();
+        let LinkTab::Created(id) = tabs.for_link("https://beta.example/") else {
+            panic!("the link did not open a new tab");
+        };
+        assert_ne!(id, tabs.tabs()[0].id);
+        assert_eq!(tabs.active_id(), id);
+        assert_eq!(tabs.tabs().len(), 2);
+    }
+
+    #[test]
+    fn a_link_at_the_cap_reuses_the_active_tab() {
+        let mut tabs = BrowserTabs::default();
+        for _ in 1..BrowserTabs::MAX_TABS {
+            tabs.push_new();
+        }
+        let active = tabs.active_id();
+        tabs.active_mut().url = "https://last.example/".into();
+        assert_eq!(
+            tabs.for_link("https://new.example/"),
+            LinkTab::Reused(active)
+        );
+        assert_eq!(tabs.active_id(), active);
+        assert_eq!(tabs.tabs().len(), BrowserTabs::MAX_TABS);
     }
 
     #[test]

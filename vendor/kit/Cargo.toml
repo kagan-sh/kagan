@@ -50,7 +50,7 @@ objc2-app-kit = { version = "0.3", features = [
 objc2-foundation = { version = "0.3", features = ["NSString", "NSGeometry"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
-ashpd = { version = "0.13", default-features = false, features = ["async-io", "settings"] }
+ashpd = { version = "0.14", default-features = false, features = ["async-io", "settings"] }
 
 [target.'cfg(target_os = "windows")'.dependencies]
 windows = { version = "0.62", features = [

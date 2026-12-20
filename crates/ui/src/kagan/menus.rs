@@ -219,10 +219,17 @@ fn menus() -> Vec<Menu> {
             ],
             disabled: false,
         },
-        Menu {
-            name: "Help".into(),
-            items: vec![MenuItem::action("kagan Docs", Docs)],
-            disabled: false,
-        },
+        help_menu(),
     ]
+}
+
+fn help_menu() -> Menu {
+    Menu {
+        name: "Help".into(),
+        items: vec![
+            MenuItem::action("kagan Docs", Docs),
+            MenuItem::action("What's New", super::WhatsNew),
+        ],
+        disabled: false,
+    }
 }

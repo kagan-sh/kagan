@@ -29,12 +29,12 @@ pub use kg_terminal::{
     Ansi, Cell, Color, Cursor, Grid, LinkScheme, Motion, Mouse, Weight, ZeroWidth, link_scheme,
 };
 pub use plugin_folder::{plugin_data_dir, plugin_dir, plugin_log_file, plugins_dir, previews_dir};
-pub use preview::{human_size, image_size, preview_image, preview_note};
+pub use preview::{human_size, image_size, preview_image, preview_note, preview_supports};
 pub use private_data_folder::private_data_folder;
 pub use settings::keys::{host_os, is_known_key, os, parse_chord, parse_key};
 pub use settings::{fixed_owner, keymap_file, keymap_warnings};
 pub use skill::hash_tree;
-pub use update::{InstallWhen, Target, Updater};
+pub use update::{InstallWhen, Target, Updater, WhatsNew};
 #[cfg(any(test, feature = "test"))]
 pub use usage::{
     advance_usage_clock, use_agy_path, use_agy_timeout, use_claude_path, use_claude_timeout,

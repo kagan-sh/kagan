@@ -2,7 +2,7 @@ use super::{
     AddProject, CONTEXT, ChatView, CloseActivityLog, DismissLeftOverlay, DismissRightOverlay,
     Kagan, NewTheme, OpenThemes, Shown, commands, controls, settings, web_panel,
 };
-use super::{archived, layout, right, screen, surface};
+use super::{archived, browser, layout, right, screen, surface};
 use crate::theme::{SpaceStep, TypeScale as _, space};
 
 use crate::design::IconButton;
@@ -145,6 +145,7 @@ impl Render for Kagan {
         reason = "the window's one element tree with its whole key list"
     )]
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        super::update::offer_whats_new(window, cx);
         self.sync_ask_drafts(window, cx);
         self.sync_window_title(window, cx);
         let main = self.center_body(window, cx);
@@ -197,6 +198,9 @@ impl Render for Kagan {
             .on_action(
                 cx.listener(|this, _: &CloseActivityLog, window, cx| this.close_log(window, cx)),
             )
+            .on_action(|_: &super::WhatsNew, window, cx| {
+                super::update::whats_new_action(window, cx);
+            })
             .on_action(cx.listener(Self::bigger))
             .on_action(cx.listener(Self::smaller))
             .on_action(cx.listener(Self::actual_size))
@@ -277,6 +281,7 @@ impl Render for Kagan {
             .child(TextSelectionLayer)
             .child(Self::drag_strip(cx))
             .child(window_body(self, columns, window, cx))
+            .children(browser::links::layer(self, cx))
             // The list layer is the window's, not the body's, so its scrim covers the title bar
             // and the activity strip too; a toast is a window transient and draws after it.
             .children(commands::layer(self, window, cx))

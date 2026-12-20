@@ -1,14 +1,14 @@
-use rusqlite::types::{FromSql, FromSqlError, FromSqlResult, ToSql, ToSqlOutput, ValueRef};
+use rusqlite::types::{Assign, FromSql, FromSqlError, FromSqlResult, ToSql, ValueRef};
 use serde::{Serialize, de::DeserializeOwned};
 use serde_json::Value;
 
 pub(crate) struct Text<T>(pub T);
 
 impl<T: Serialize> ToSql for Text<T> {
-    fn to_sql(&self) -> rusqlite::Result<ToSqlOutput<'_>> {
+    fn to_sql(&self, a: Assign<'_>) -> rusqlite::Result<()> {
         match serde_json::to_value(&self.0) {
-            Ok(Value::String(text)) => Ok(ToSqlOutput::from(text)),
-            Ok(Value::Null) => Ok(ToSqlOutput::Borrowed(ValueRef::Null)),
+            Ok(Value::String(text)) => a.assign_transient_text(text),
+            Ok(Value::Null) => a.assign_null(),
             Ok(other) => Err(rusqlite::Error::ToSqlConversionFailure(
                 format!("not a text column value: {other}").into(),
             )),
@@ -32,10 +32,10 @@ impl<T: DeserializeOwned> FromSql for Text<T> {
 pub(crate) struct Json<T>(pub T);
 
 impl<T: Serialize> ToSql for Json<T> {
-    fn to_sql(&self) -> rusqlite::Result<ToSqlOutput<'_>> {
-        serde_json::to_string(&self.0)
-            .map(ToSqlOutput::from)
-            .map_err(|error| rusqlite::Error::ToSqlConversionFailure(error.into()))
+    fn to_sql(&self, a: Assign<'_>) -> rusqlite::Result<()> {
+        let text = serde_json::to_string(&self.0)
+            .map_err(|error| rusqlite::Error::ToSqlConversionFailure(error.into()))?;
+        a.assign_transient_text(text)
     }
 }
 

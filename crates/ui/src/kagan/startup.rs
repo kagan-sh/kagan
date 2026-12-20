@@ -91,6 +91,7 @@ impl Kagan {
             open_thread: None,
             archived,
             browser: browser::Browser::new(window, cx),
+            link_menu: None,
             _subscriptions: subscriptions,
             setup_replay: false,
             agent_scan: None,

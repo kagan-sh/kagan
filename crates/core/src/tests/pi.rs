@@ -166,7 +166,23 @@ async fn pi_chat_keeps_the_line_and_integration_args_and_streams_a_reply(cx: &mu
     );
 
     input(&id, "hello", cx).await;
-    let kinds = wait_for(&id, |kinds| ended(kinds, TurnOutcome::Completed), cx).await;
+    let kinds = wait_for(
+        &id,
+        |kinds| {
+            ended(kinds, TurnOutcome::Completed)
+                && kinds.iter().any(|kind| {
+                    matches!(
+                        kind,
+                        EventKind::Usage {
+                            used: 120,
+                            size: 65536
+                        }
+                    )
+                })
+        },
+        cx,
+    )
+    .await;
     assert_eq!(agent_said(&kinds), "Hi!");
     assert!(
         kinds

@@ -1,7 +1,7 @@
-use gpui::{App, IntoElement, ParentElement as _, Window, div};
+use gpui::{App, IntoElement, ParentElement as _, Styled as _, Window, px};
 use kg_core::Updater;
 use kg_domain::{InstallKind, Op, PreferenceOp, UpdateState};
-use kg_kit::component::v_flex;
+use kg_kit::component::{h_flex, v_flex};
 use serde_json::json;
 
 use super::Kagan;
@@ -44,6 +44,19 @@ pub(super) fn group(kagan: &Kagan, window: &mut Window, cx: &mut App) -> Group {
     if busy {
         check = check.disabled("Checking for updates");
     }
+    let mut actions = h_flex()
+        .items_center()
+        .gap(px(design::space(design::SpaceStep::Sm, cx)))
+        .child(check);
+    if matches!(
+        updater.state(),
+        UpdateState::Available { .. } | UpdateState::Ready { .. }
+    ) {
+        actions = actions.child(
+            design::Button::primary("update-open", "Review update…")
+                .on_click(|_, window, cx| super::super::update::open_update(window, cx)),
+        );
+    }
     let mut group = row_group(
         "this-copy",
         "This copy",
@@ -54,7 +67,7 @@ pub(super) fn group(kagan: &Kagan, window: &mut Window, cx: &mut App) -> Group {
                     "update-version",
                     &format!("Version {}", updater.version()),
                     install_line(updater.kind()),
-                    div().child(check).into_any_element(),
+                    actions.into_any_element(),
                 )
             },
             row(

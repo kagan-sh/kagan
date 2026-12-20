@@ -2,11 +2,8 @@ use super::Kagan;
 use gpui::FocusHandle;
 #[cfg(target_os = "linux")]
 use gpui::Task;
-use gpui::{
-    App, AppContext as _, Context, Entity, Focusable as _, Subscription, WeakEntity, Window,
-};
+use gpui::{App, AppContext as _, Context, Entity, Focusable as _, Subscription, Window};
 use kg_domain::ThreadId;
-use kg_kit::base::TextView;
 use kg_kit::component::input::{InputEvent, InputState};
 use kg_kit::component::menu::PopupMenu;
 use std::collections::{BTreeSet, HashMap};
@@ -16,6 +13,7 @@ use std::time::Instant;
 
 use crate::web_page::WebPage;
 
+pub(super) mod links;
 mod page;
 mod strip;
 mod tab;
@@ -528,16 +526,6 @@ impl Browser {
     }
 }
 
-pub(crate) fn chat_links(view: TextView, kagan: &WeakEntity<Kagan>) -> TextView {
-    let kagan = kagan.clone();
-    view.on_link_click(move |url, _, window, cx| {
-        _ = kagan.update(cx, |kagan, cx| {
-            let in_tab = kagan.prefs.read(cx).chat_links_in_browser;
-            kagan.open_link(url, in_tab, window, cx);
-        });
-    })
-}
-
 pub(super) fn page_url(typed: &str) -> Option<url::Url> {
     let typed = typed.trim();
     let text = if typed.contains("://") {
@@ -662,23 +650,15 @@ impl Kagan {
                 Some(id) => self.browser.session_mut(id),
                 None => &mut self.browser.scratch,
             };
-            let id = session.tabs.active_id();
-            let page = session.page_for(id, &url, window, cx).ok();
-            if let Some(page) = &page
-                && let Some(tab) = session.tabs.find_mut(id)
-            {
-                tab.page.open(page.clone());
-                url.as_str().clone_into(&mut tab.url);
-                tab.note = None;
-                tab.passkey_blocked = false;
-            }
-            page
+            session.open_link(&url, window, cx)
         };
         let Some(page) = opened else {
             cx.open_url(link);
             return;
         };
+        self.browser.menu = None;
         self.open_browser(window, cx);
+        self.sync_browser(cx);
         self.follow_address(page, cx);
         cx.notify();
     }

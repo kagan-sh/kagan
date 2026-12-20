@@ -274,7 +274,7 @@ fn words_view(
         blocks,
         cx,
     );
-    let view = crate::kagan::browser::chat_links(view, kagan);
+    let view = crate::kagan::browser::links::chat_links(view, kagan);
     let column = match blocks {
         // A person's words are a bubble's text, not a reply that can hold a page.
         prose::Blocks::Box => return view.into_any_element(),
