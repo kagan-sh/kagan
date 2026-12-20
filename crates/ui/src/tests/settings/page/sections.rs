@@ -11,7 +11,7 @@ use super::{install_plugins, run_op, saved, tab_to};
 use crate::kagan::screen_read;
 use crate::tests::kagan::{
     click, label, open, open_settings, open_with_plugins_then, present, press_key, selected_of,
-    shows, value_of,
+    shows, value_of, wait_until,
 };
 
 #[gpui::test]
@@ -180,6 +180,31 @@ fn the_ask_before_archiving_switch_saves_the_preference(cx: &mut TestAppContext)
     assert_eq!(saved(cx, "confirm-archive"), json!(false));
     click(cx, window, "confirm-archive");
     assert_eq!(saved(cx, "confirm-archive"), json!(true));
+}
+
+#[gpui::test]
+fn the_chat_links_switch_starts_on_and_saves_the_preference(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    open_settings(cx, window);
+    click(cx, window, "settings-section-general");
+    assert!(present(cx, window, "setting-row-chat-links"));
+    cx.run_until_parked();
+    assert_eq!(saved(cx, "chat-links-browser"), json!(null));
+    assert_eq!(
+        value_of(cx, window, "chat-links").as_deref(),
+        Some("on"),
+        "chat links open in the built-in browser until turned off"
+    );
+    click(cx, window, "chat-links");
+    assert_eq!(saved(cx, "chat-links-browser"), json!(false));
+    wait_until(cx, |cx| {
+        value_of(cx, window, "chat-links").as_deref() == Some("off")
+    });
+    click(cx, window, "chat-links");
+    assert_eq!(saved(cx, "chat-links-browser"), json!(true));
+    wait_until(cx, |cx| {
+        value_of(cx, window, "chat-links").as_deref() == Some("on")
+    });
 }
 
 #[gpui::test]

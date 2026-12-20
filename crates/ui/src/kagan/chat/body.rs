@@ -45,12 +45,13 @@ pub(super) fn work_body(
     let more = weak
         .read_with(cx, |this, _| this.more.contains(&row))
         .unwrap_or(false);
+    let think = tool.call.output.as_deref().unwrap_or_default();
     let output = match kind {
         WorkKind::Execute => terminal_out(row, tool.call.output.as_deref(), tool.running(), cx),
         WorkKind::Edit | WorkKind::Delete | WorkKind::Move => {
             diff_out(row, tool, tool.call.output.as_deref(), folder, cx)
         }
-        WorkKind::Think => thought_text(row, tool.call.output.as_deref().unwrap_or_default(), cx),
+        WorkKind::Think => thought_text(row, think, weak, cx),
         WorkKind::Mcp { .. } => mcp_out(row, tool, cx),
         _ => plain_out(row, tool.call.output.as_deref(), cx),
     };
@@ -199,7 +200,12 @@ fn mcp_out(row: u64, tool: &ToolRow, cx: &mut App) -> Option<AnyElement> {
     }
 }
 
-pub(super) fn thought_body(row: u64, text: &str, cx: &mut App) -> impl IntoElement {
+pub(super) fn thought_body(
+    row: u64,
+    text: &str,
+    kagan: &WeakEntity<crate::kagan::Kagan>,
+    cx: &mut App,
+) -> impl IntoElement {
     // The scroll area needs its own id: the kit keys one scroll handle per element id, so a
     // shared call site would share one offset between every thought.
     div()
@@ -217,12 +223,15 @@ pub(super) fn thought_body(row: u64, text: &str, cx: &mut App) -> impl IntoEleme
                 .type_body(cx)
                 .line_height(gpui::relative(crate::design::prose::LINE_HEIGHT))
                 .text_color(quiet_ink(cx))
-                .child(crate::design::prose::view(
-                    format!("chat-thought-md-{row}"),
-                    text.to_owned(),
-                    super::order(row, 0, 0),
-                    crate::design::prose::Blocks::Box,
-                    cx,
+                .child(crate::kagan::browser::chat_links(
+                    crate::design::prose::view(
+                        format!("chat-thought-md-{row}"),
+                        text.to_owned(),
+                        super::order(row, 0, 0),
+                        crate::design::prose::Blocks::Box,
+                        cx,
+                    ),
+                    kagan,
                 )),
         )
 }
@@ -582,8 +591,14 @@ fn terminal_out(row: u64, output: Option<&str>, live: bool, cx: &mut App) -> Opt
     ))
 }
 
-fn thought_text(row: u64, text: &str, cx: &mut App) -> Option<AnyElement> {
-    (!text.trim().is_empty()).then(|| thought_body(row, text, cx).into_any_element())
+fn thought_text(
+    row: u64,
+    text: &str,
+    weak: &WeakEntity<ChatView>,
+    cx: &mut App,
+) -> Option<AnyElement> {
+    let kagan = weak.read_with(cx, |this, _| this.kagan.clone()).ok()?;
+    (!text.trim().is_empty()).then(|| thought_body(row, text, &kagan, cx).into_any_element())
 }
 
 // A diff reads as one card per file: its 28-point header names the file and copies its path, and

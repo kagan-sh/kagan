@@ -204,7 +204,7 @@ impl TerminalView {
             cx.update(|cx| {
                 if in_tab {
                     crate::kagan::with_front(cx, |kagan, window, cx| {
-                        kagan.open_link(&link, window, cx);
+                        kagan.open_link(&link, true, window, cx);
                     });
                 } else {
                     cx.open_url(&link);

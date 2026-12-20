@@ -256,8 +256,9 @@ pub(super) fn thought_row(
     };
     let body = frame
         .open
-        .then(|| body::thought_body(row.id, &thought.text, cx))
-        .map(IntoElement::into_any_element);
+        .then(|| weak.read_with(cx, |this, _| this.kagan.clone()).ok())
+        .flatten()
+        .map(|kagan| body::thought_body(row.id, &thought.text, &kagan, cx).into_any_element());
     let tone = if frame.live { Tone::Busy } else { Tone::Done };
     face(
         Face {

@@ -229,6 +229,7 @@ fn words(said: Said<'_>, available: Option<f32>, cx: &mut App) -> Option<AnyElem
         role,
         text,
         thread,
+        kagan,
         ..
     } = said;
     if text.trim().is_empty() {
@@ -251,7 +252,7 @@ fn words(said: Said<'_>, available: Option<f32>, cx: &mut App) -> Option<AnyElem
             .type_body(cx)
             .line_height(relative(prose::LINE_HEIGHT))
             .text_color(cx.theme().foreground)
-            .child(words_view(id, text, thread, blocks, cx))
+            .child(words_view(id, text, thread, kagan, blocks, cx))
             .ui_container()
             .into_any_element(),
     )
@@ -262,6 +263,7 @@ fn words_view(
     id: u64,
     text: &str,
     thread: &ThreadId,
+    kagan: &WeakEntity<crate::kagan::Kagan>,
     blocks: prose::Blocks,
     cx: &App,
 ) -> AnyElement {
@@ -272,6 +274,7 @@ fn words_view(
         blocks,
         cx,
     );
+    let view = crate::kagan::browser::chat_links(view, kagan);
     let column = match blocks {
         // A person's words are a bubble's text, not a reply that can hold a page.
         prose::Blocks::Box => return view.into_any_element(),
