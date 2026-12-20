@@ -1,6 +1,11 @@
-use super::{FILE_REFUSAL, click, drag, fill, press, script, scroll, select, type_text};
-use crate::kagan::browser::snapshot::parse_info;
-use kg_domain::{BrowserOp, DropSide, OpError, PageAction, SurfaceOp, ThreadId};
+use super::{
+    EVAL_MAX, EVAL_TOO_LARGE, FILE_REFUSAL, click, console, drag, eval, fill, hover, press, script,
+    scroll, select, type_text, wait_check,
+};
+use crate::kagan::browser::snapshot::{parse_console, parse_eval, parse_info};
+use kg_domain::{
+    BrowserConsoleEntry, BrowserOp, DropSide, OpError, PageAction, SurfaceOp, ThreadId,
+};
 
 #[test]
 fn a_text_argument_stays_inside_a_json_string() {
@@ -222,6 +227,133 @@ fn one_page_action_serves_the_browser_and_a_surface() {
         .is_some_and(|act| act.action.is_none())
     );
     assert!(SurfaceOp::Open { plugin, id }.act().is_none());
+}
+
+#[test]
+fn hover_dispatches_pointer_and_mouse_events_at_the_element_center() {
+    let built = hover(4);
+    assert!(built.contains(r#"send(element, "pointerover""#), "{built}");
+    assert!(built.contains(r#"new MouseEvent("mouseover""#), "{built}");
+    assert!(built.contains(r#"new MouseEvent("mouseenter""#), "{built}");
+    assert!(built.contains(r#"new MouseEvent("mousemove""#), "{built}");
+    assert!(built.contains("clientX: x"), "{built}");
+    assert!(built.contains("rect.left + rect.width / 2"), "{built}");
+    assert!(built.contains("take a fresh snapshot"), "{built}");
+    let action = PageAction::Hover { ref_id: 4 };
+    assert_eq!(script(&action).expect("a script"), built);
+}
+
+#[test]
+fn wait_script_embeds_conditions_and_settles_two_frames() {
+    let text = "Ready \"now\"\n";
+    let selector = "#done[data-x=\"1\"]";
+    let built = wait_check(Some(text), Some(selector));
+    assert!(
+        built.contains(&serde_json::to_string(text).expect("quoted text")),
+        "{built}"
+    );
+    assert!(
+        built.contains(&serde_json::to_string(selector).expect("quoted selector")),
+        "{built}"
+    );
+    assert!(
+        built.contains("document.querySelector(selector)"),
+        "{built}"
+    );
+    assert!(built.contains("invalid CSS selector"), "{built}");
+    assert!(built.contains("document.body.innerText"), "{built}");
+    assert!(built.contains("requestAnimationFrame"), "{built}");
+    assert!(built.contains("document.readyState"), "{built}");
+    assert!(!built.contains("__ARGS__"), "{built}");
+    let bare = wait_check(None, None);
+    assert!(bare.contains("[null,null]"), "{bare}");
+    assert!(wait_check(Some("__SELECTOR__"), None).contains("__SELECTOR__"));
+    assert_eq!(
+        parse_info(r#"{"ok":false,"code":"invalid","message":"invalid CSS selector \"[\": bad"}"#),
+        Err(OpError::Invalid("invalid CSS selector \"[\": bad".into()))
+    );
+}
+
+#[test]
+fn console_and_eval_scripts_embed_their_arguments_and_parse_replies() {
+    for (clear, want) in [(false, "if (false &&"), (true, "if (true &&")] {
+        let built = console(clear);
+        assert!(built.contains(want), "{built}");
+        assert!(built.contains("kagan.browser.console"), "{built}");
+        assert!(built.contains("store.clear()"), "{built}");
+        assert!(!built.contains("__CLEAR__"), "{built}");
+    }
+    assert_eq!(
+        parse_console(
+            r#"{"ok":true,"entries":[{"level":"log","message":"hi"},{"level":"error","message":"boom"}]}"#
+        ),
+        Ok(vec![
+            BrowserConsoleEntry {
+                level: "log".into(),
+                message: "hi".into()
+            },
+            BrowserConsoleEntry {
+                level: "error".into(),
+                message: "boom".into()
+            }
+        ])
+    );
+    let many = serde_json::json!({
+        "ok": true,
+        "entries": (0..250).map(|index| serde_json::json!({"level": "log", "message": format!("{index}")})).collect::<Vec<_>>()
+    });
+    assert_eq!(
+        parse_console(&many.to_string())
+            .expect("console entries")
+            .len(),
+        200
+    );
+    let long = serde_json::json!({
+        "ok": true,
+        "entries": [{"level": "log", "message": "x".repeat(2500)}]
+    });
+    let clipped = parse_console(&long.to_string()).expect("console entries");
+    assert_eq!(clipped[0].message.chars().count(), 2001);
+    assert!(clipped[0].message.ends_with('\u{2026}'));
+
+    let js = "({ \"title\": document.title, n: 1 + 1 })";
+    let built = eval(js);
+    assert!(
+        built.contains(&serde_json::to_string(js).expect("quoted js")),
+        "{built}"
+    );
+    assert!(built.contains("(0, eval)"), "{built}");
+    assert!(built.contains("JSON.stringify"), "{built}");
+    assert!(built.contains(&EVAL_MAX.to_string()), "{built}");
+    assert!(
+        built.contains(&serde_json::to_string(EVAL_TOO_LARGE).expect("quoted")),
+        "{built}"
+    );
+    assert!(!built.contains("__JS__"), "{built}");
+    assert_eq!(
+        parse_eval(r#"{"ok":true,"json":"{\"a\":[1,true,null]}"}"#),
+        Ok(serde_json::json!({"a":[1,true,null]}))
+    );
+    assert_eq!(
+        parse_eval(r#"{"ok":false,"code":"failed","message":"ReferenceError: nope"}"#),
+        Err(OpError::Failed("ReferenceError: nope".into()))
+    );
+    assert_eq!(
+        parse_eval(r#"{"ok":true,"json":""}"#),
+        Err(OpError::Failed(
+            "the page could not be read; take the page over or try again".into()
+        ))
+    );
+    let huge = format!(r#"{{"ok":true,"json":"{}"}}"#, "x".repeat(EVAL_MAX + 1));
+    assert_eq!(
+        parse_eval(&huge),
+        Err(OpError::Failed(EVAL_TOO_LARGE.into()))
+    );
+    let exact = format!(r#"{{"ok":true,"json":"\"{}\""}}"#, "x".repeat(EVAL_MAX - 2));
+    assert_eq!(
+        parse_eval(&exact),
+        Ok(serde_json::Value::String("x".repeat(EVAL_MAX - 2)))
+    );
 }
 
 #[test]

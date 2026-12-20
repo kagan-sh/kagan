@@ -2025,6 +2025,103 @@ fn browser_input_at_the_edges_is_accepted() {
 }
 
 #[test]
+fn browser_hover_wait_console_and_eval_round_trip_and_check() {
+    use crate::BrowserOp;
+    let thread_id = || ThreadId("thr_1".into());
+    let hover = BrowserOp::Hover {
+        ref_id: 3,
+        tab: Some(2),
+        thread_id: thread_id(),
+    };
+    assert_eq!(hover.action(), Some(crate::PageAction::Hover { ref_id: 3 }));
+    assert_eq!(hover.thread(), &thread_id());
+    assert_eq!(hover.tab(), Some(2));
+    round_trip(
+        &Op::Browser(hover),
+        &json!({"browser":{"hover":{"ref":3,"tab":2,"threadId":"thr_1"}}}),
+    );
+
+    let wait = BrowserOp::Wait {
+        text: Some("Ready".into()),
+        selector: None,
+        timeout_ms: 10_000,
+        tab: None,
+        thread_id: thread_id(),
+    };
+    round_trip(
+        &Op::Browser(wait),
+        &json!({"browser":{"wait":{"text":"Ready","timeoutMs":10000,"threadId":"thr_1"}}}),
+    );
+    let defaulted: Op =
+        serde_json::from_value(json!({"browser":{"wait":{"threadId":"thr_1"}}})).unwrap();
+    assert_eq!(
+        defaulted,
+        Op::Browser(BrowserOp::Wait {
+            text: None,
+            selector: None,
+            timeout_ms: 10_000,
+            tab: None,
+            thread_id: thread_id(),
+        })
+    );
+    let Op::Browser(wait) = &defaulted else {
+        panic!("a browser wait");
+    };
+    assert_eq!(wait.thread(), &thread_id());
+
+    let console = BrowserOp::Console {
+        clear: true,
+        tab: Some(4),
+        thread_id: thread_id(),
+    };
+    assert_eq!(console.action(), None);
+    assert_eq!(console.tab(), Some(4));
+    round_trip(
+        &Op::Browser(console),
+        &json!({"browser":{"console":{"clear":true,"tab":4,"threadId":"thr_1"}}}),
+    );
+    assert_eq!(
+        serde_json::from_value::<Op>(json!({"browser":{"console":{"threadId":"thr_1"}}})).unwrap(),
+        Op::Browser(BrowserOp::Console {
+            clear: false,
+            tab: None,
+            thread_id: thread_id(),
+        })
+    );
+
+    let eval = BrowserOp::Eval {
+        js: "document.title".into(),
+        tab: None,
+        thread_id: thread_id(),
+    };
+    assert_eq!(eval.action(), None);
+    round_trip(
+        &Op::Browser(eval),
+        &json!({"browser":{"eval":{"js":"document.title","threadId":"thr_1"}}}),
+    );
+    assert_eq!(
+        crate::check(&Op::Browser(BrowserOp::Eval {
+            js: "x".repeat(1024 * 1024 + 1),
+            tab: None,
+            thread_id: thread_id(),
+        })),
+        Err("text is over 1 MiB".into())
+    );
+    let result = OpResult::BrowserConsole(vec![crate::BrowserConsoleEntry {
+        level: "log".into(),
+        message: "hi".into(),
+    }]);
+    round_trip(
+        &result,
+        &json!({"browser-console":[{"level":"log","message":"hi"}]}),
+    );
+    round_trip(
+        &OpResult::BrowserEval(json!({"ok":true})),
+        &json!({"browser-eval":{"ok":true}}),
+    );
+}
+
+#[test]
 fn a_paste_carries_text_or_a_file_not_both() {
     let paste = |text: Option<&str>, file: Option<&str>| {
         Op::Thread(ThreadOp::Paste {

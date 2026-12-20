@@ -3,7 +3,7 @@ use std::sync::{
     atomic::{AtomicU64, Ordering::Relaxed},
 };
 
-use browser_events::{PASSKEY_SCRIPT, event_from_ipc};
+use browser_events::{CONSOLE_SCRIPT, PASSKEY_SCRIPT, event_from_ipc};
 
 use gpui::{
     AnyElement, App, AppContext as _, Context, Entity, IntoElement, ParentElement as _, Render,
@@ -376,6 +376,7 @@ pub(crate) fn open_browser(
             configure(
                 builder
                     .with_initialization_script(PASSKEY_SCRIPT)
+                    .with_initialization_script(CONSOLE_SCRIPT)
                     .with_ipc_handler(move |request: kg_webview::IpcRequest| {
                         if let Some(event) = event_from_ipc(&request.into_body()) {
                             let _ = ipc_events.try_send(event);

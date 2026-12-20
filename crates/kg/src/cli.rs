@@ -4,8 +4,9 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use kg_domain::{
-    BrowserOp, BrowserSnapshot, ConfigOp, EnvOp, InstructionsOp, Op, OpError, OpResult, PluginOp,
-    PluginPreviewOp, SavedPromptOp, TEXT_MAX, ThreadOp, UiSnapshot, is_git_source,
+    BrowserConsoleEntry, BrowserOp, BrowserSnapshot, ConfigOp, EnvOp, InstructionsOp, Op, OpError,
+    OpResult, PluginOp, PluginPreviewOp, SavedPromptOp, TEXT_MAX, ThreadOp, UiSnapshot,
+    is_git_source,
 };
 
 use crate::out;
@@ -221,6 +222,14 @@ fn print(result: &OpResult, json: bool) -> Result<(), OpError> {
                 std::io::stdout()
                     .lock()
                     .write_all(format_browser_snapshot(snapshot).as_bytes())?;
+                return Ok(());
+            }
+            OpResult::BrowserConsole(entries) => {
+                out::bytes(format_browser_console(entries).as_bytes())?;
+                return Ok(());
+            }
+            OpResult::BrowserEval(value) => {
+                out::line(serde_json::to_string_pretty(value)?)?;
                 return Ok(());
             }
             OpResult::Preview(file) => return crate::preview::file(file),
@@ -440,6 +449,16 @@ pub(crate) fn format_browser_snapshot(snapshot: &BrowserSnapshot) -> String {
         out.push_str("text:\n");
         out.push_str(&snapshot.text);
         out.push('\n');
+    }
+    out
+}
+
+pub(crate) fn format_browser_console(entries: &[BrowserConsoleEntry]) -> String {
+    use std::fmt::Write as _;
+
+    let mut out = String::new();
+    for entry in entries {
+        let _ = writeln!(out, "[{}] {}", entry.level, entry.message);
     }
     out
 }

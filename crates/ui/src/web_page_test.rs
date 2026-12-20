@@ -227,6 +227,23 @@ fn a_full_pool_evicts_the_oldest_hidden_page_through_the_one_rule(cx: &mut gpui:
 }
 
 #[test]
+fn the_console_script_keeps_a_bounded_ring_buffer() {
+    let script = super::browser_events::CONSOLE_SCRIPT;
+    for needle in [
+        "Symbol.for(\"kagan.browser.console\")",
+        "MAX_ENTRIES = 200",
+        "MAX_TEXT = 2000",
+        "[\"log\", \"info\", \"warn\", \"error\"]",
+        "window.onerror",
+        "unhandledrejection",
+        "entries.splice",
+        "entries.length = 0",
+    ] {
+        assert!(script.contains(needle), "{needle}");
+    }
+}
+
+#[test]
 fn the_passkey_script_wraps_public_key_ceremonies_and_reports_failures() {
     let script = super::browser_events::PASSKEY_SCRIPT;
     assert!(script.contains(r#"["get", "create"]"#));

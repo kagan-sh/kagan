@@ -264,6 +264,89 @@ fn another_threads_open_and_snapshot_do_not_conflict_with_a_drive(cx: &mut TestA
 }
 
 #[gpui::test]
+fn hover_wait_console_and_eval_require_the_driven_page(cx: &mut TestAppContext) {
+    let (kagan, _window, owner) = harness(cx);
+    cx.update(|cx| {
+        kagan.update(cx, |kagan, _| {
+            kagan.drive_browser_for_test(owner.clone(), "https://example.test/");
+        });
+    });
+    let ops = [
+        BrowserOp::Hover {
+            ref_id: 1,
+            tab: None,
+            thread_id: owner.clone(),
+        },
+        BrowserOp::Wait {
+            text: Some("Ready".into()),
+            selector: None,
+            timeout_ms: 10_000,
+            tab: None,
+            thread_id: owner.clone(),
+        },
+        BrowserOp::Console {
+            clear: false,
+            tab: None,
+            thread_id: owner.clone(),
+        },
+        BrowserOp::Eval {
+            js: "1 + 1".into(),
+            tab: None,
+            thread_id: owner.clone(),
+        },
+    ];
+    for op in ops {
+        assert_eq!(
+            dispatch(cx, op.clone()),
+            Err(OpError::NotFound(ENDED.into())),
+            "{op:?}"
+        );
+    }
+    let other = thread("thr_other");
+    for op in [
+        BrowserOp::Wait {
+            text: None,
+            selector: None,
+            timeout_ms: 10_000,
+            tab: None,
+            thread_id: other.clone(),
+        },
+        BrowserOp::Console {
+            clear: true,
+            tab: None,
+            thread_id: other.clone(),
+        },
+        BrowserOp::Eval {
+            js: "1".into(),
+            tab: None,
+            thread_id: other,
+        },
+    ] {
+        assert_eq!(
+            dispatch(cx, op.clone()),
+            Err(OpError::NotFound(NO_SESSION.into())),
+            "{op:?}"
+        );
+    }
+}
+
+#[test]
+fn wait_timeout_defaults_to_ten_seconds_and_caps_at_thirty() {
+    assert_eq!(
+        super::script::bounded_timeout(10_000),
+        Duration::from_secs(10)
+    );
+    assert_eq!(
+        super::script::bounded_timeout(60_000),
+        Duration::from_secs(30)
+    );
+    assert_eq!(
+        super::script::bounded_timeout(250),
+        Duration::from_millis(250)
+    );
+}
+
+#[gpui::test]
 fn a_browser_screenshot_writes_a_png_from_the_fake_page_host(cx: &mut TestAppContext) {
     let (kagan, _window, data) = crate::tests::kagan::open(cx);
     let owner = crate::tests::kagan::run_shell(cx);

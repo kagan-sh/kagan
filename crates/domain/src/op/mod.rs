@@ -47,7 +47,8 @@ pub use automation::{
     INTERVAL_MAX, LinkError, RunKind, link_valid,
 };
 pub use browser::{
-    BrowserControl, BrowserOp, BrowserSnapshot, BrowserTabView, BrowserView, PageAction,
+    BrowserConsoleEntry, BrowserControl, BrowserOp, BrowserSnapshot, BrowserTabView, BrowserView,
+    PageAction,
 };
 pub use check::{CheckError, check};
 pub use config::ConfigOp;
@@ -312,6 +313,8 @@ pub enum OpResult {
     Browser(BrowserView),
     BrowserTabs(Vec<BrowserTabView>),
     BrowserSnapshot(BrowserSnapshot),
+    BrowserConsole(Vec<BrowserConsoleEntry>),
+    BrowserEval(Value),
     /// The controls and text a web panel's page showed a surface snapshot.
     SurfaceSnapshot(BrowserSnapshot),
     Diff(crate::DiffList),
