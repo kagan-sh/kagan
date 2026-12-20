@@ -142,10 +142,6 @@ impl Changes {
         self.key.as_ref().map(|key| &key.thread)
     }
 
-    pub(super) fn is_idle(&self) -> bool {
-        self.loading == LoadState::Idle
-    }
-
     pub(super) fn files(&self, repo: Option<&str>) -> &[DiffFile] {
         let section = if self.single {
             self.sections.first()
@@ -508,7 +504,7 @@ impl Kagan {
 
     #[cfg(test)]
     pub(crate) fn changes_idle_for_test(&self) -> bool {
-        self.changes.is_idle()
+        self.changes.loading == LoadState::Idle
     }
 
     pub(super) fn toggle_repo_fold(&mut self, name: String, cx: &mut Context<Self>) {
