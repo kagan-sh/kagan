@@ -15,8 +15,9 @@ use kg_domain::{
 use serde_json::Value;
 use tokio::sync::oneshot;
 
+use crate::host::database::DatabaseTask;
 use crate::host::database::{Database, Result};
-use crate::runtime::{Runtime, RuntimeTask};
+use crate::runtime::Runtime;
 use crate::{Environment, Project, Requester, Thread};
 
 pub(crate) mod approval;
@@ -230,7 +231,7 @@ pub struct Workspace {
     pub(crate) refresh: state::Refresh,
     #[cfg(any(test, feature = "test"))]
     pub(crate) holds: BTreeMap<Hold, async_channel::Receiver<()>>,
-    _database_task: RuntimeTask<()>,
+    _database_task: DatabaseTask,
     _requests_task: Task<()>,
     _retire_task: Task<()>,
     _automation_task: Task<()>,
@@ -302,7 +303,7 @@ impl Workspace {
         cx: &mut App,
     ) -> Task<Result<Entity<Self>>> {
         let runtime = Runtime::gpui(cx.background_executor().clone());
-        let opened = runtime.spawn(async move { open_data(&data_dir) });
+        let opened = runtime.spawn_blocking(move || open_data(&data_dir));
         cx.spawn(async move |cx| {
             let (store, data_dir) = opened.await?;
             let (database, database_task) = Database::new(store, &runtime);

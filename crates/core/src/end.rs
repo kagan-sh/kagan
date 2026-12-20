@@ -112,3 +112,54 @@ impl Loss {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use kg_domain::{Event, EventKind, ThreadId, Timestamp};
+
+    use super::End;
+
+    fn events(kinds: Vec<EventKind>) -> Vec<Event> {
+        kinds
+            .into_iter()
+            .enumerate()
+            .map(|(index, kind)| Event {
+                thread_id: ThreadId("thr_test".into()),
+                seq: u64::try_from(index).unwrap_or(u64::MAX).saturating_add(1),
+                at: Timestamp(i64::try_from(index).unwrap_or(i64::MAX)),
+                kind,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn newest_failure_keeps_an_earlier_exit() {
+        let events = events(vec![
+            EventKind::Exited {
+                code: Some(7),
+                signal: None,
+            },
+            EventKind::Failed {
+                error: Some("err".into()),
+            },
+        ]);
+        assert!(matches!(
+            End::from_newest_events(&events),
+            Some(End::Exited(7))
+        ));
+    }
+
+    #[test]
+    fn a_newer_stopped_wins_over_an_earlier_failure() {
+        let events = events(vec![
+            EventKind::Failed {
+                error: Some("err".into()),
+            },
+            EventKind::Stopped,
+        ]);
+        assert!(matches!(
+            End::from_newest_events(&events),
+            Some(End::Stopped)
+        ));
+    }
+}

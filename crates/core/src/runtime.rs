@@ -73,7 +73,10 @@ impl Runtime {
     #[must_use]
     pub fn now(&self) -> Instant {
         match self {
-            Self::Tokio(_) => Instant::now(),
+            Self::Tokio(handle) => {
+                let _guard = handle.enter();
+                tokio::time::Instant::now().into_std()
+            }
             Self::Gpui(executor) => executor.now(),
         }
     }
@@ -84,6 +87,7 @@ enum TaskInner<T> {
     Gpui(gpui::Task<T>),
 }
 
+#[must_use]
 pub struct RuntimeTask<T>(Option<TaskInner<T>>);
 
 impl<T> fmt::Debug for RuntimeTask<T> {
@@ -183,8 +187,6 @@ const _: () = {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::Arc;
-    use std::sync::atomic::{AtomicBool, Ordering};
     use std::time::Duration;
 
     use super::Runtime;
@@ -225,13 +227,19 @@ mod tests {
         let runtime = Runtime::tokio(rt.handle().clone());
 
         rt.block_on(async {
-            let cancelled_ran = Arc::new(AtomicBool::new(false));
-            let flag = Arc::clone(&cancelled_ran);
+            let (started_tx, started_rx) = tokio::sync::oneshot::channel();
+            let (dropped_tx, dropped_rx) = tokio::sync::oneshot::channel::<()>();
             let task = runtime.spawn(async move {
-                tokio::time::sleep(Duration::from_secs(60)).await;
-                flag.store(true, Ordering::SeqCst);
+                let _guard = dropped_tx;
+                let _ = started_tx.send(());
+                std::future::pending::<()>().await;
             });
+            started_rx.await.expect("task starts");
             drop(task);
+            assert!(matches!(
+                tokio::time::timeout(Duration::from_secs(1), dropped_rx).await,
+                Ok(Err(_))
+            ));
 
             let (tx, rx) = tokio::sync::oneshot::channel();
             runtime
@@ -240,7 +248,6 @@ mod tests {
                 })
                 .detach();
             assert_eq!(rx.await.expect("detached task completes"), 99);
-            assert!(!cancelled_ran.load(Ordering::SeqCst));
         });
     }
 

@@ -94,27 +94,20 @@ impl Workspace {
     }
     #[must_use]
     pub fn needs_count(&self, cx: &App) -> usize {
-        if self.pending.is_empty() {
-            return self
-                .threads
-                .values()
-                .filter(|thread| {
-                    let record = thread.read(cx).record();
-                    record.archived_at.is_none()
-                        && record.visibility == kg_domain::Visibility::Visible
-                        && self.thread_indicator_with(record, false, cx) == ThreadIndicator::Needs
-                })
-                .count();
-        }
-        let asked = self.asked_threads();
+        let asked = (!self.pending.is_empty()).then(|| self.asked_threads());
         self.threads
             .values()
             .filter(|thread| {
                 let record = thread.read(cx).record();
                 record.archived_at.is_none()
                     && record.visibility == kg_domain::Visibility::Visible
-                    && self.thread_indicator_with(record, asked.contains(&record.id), cx)
-                        == ThreadIndicator::Needs
+                    && self.thread_indicator_with(
+                        record,
+                        asked
+                            .as_ref()
+                            .is_some_and(|asked| asked.contains(&record.id)),
+                        cx,
+                    ) == ThreadIndicator::Needs
             })
             .count()
     }
