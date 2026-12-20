@@ -1,9 +1,10 @@
 use std::cell::RefCell;
+use std::rc::Weak;
 use std::sync::Once;
 
 use block2::RcBlock;
 use objc2::{
-    AllocAnyThread, MainThreadMarker, MainThreadOnly,
+    AllocAnyThread, MainThreadMarker, MainThreadOnly, class, msg_send,
     rc::Retained,
     runtime::{AnyObject, ProtocolObject},
 };
@@ -28,7 +29,7 @@ use crate::{Error, Theme, WebViewBuilder};
 use super::delegates::{
     KaganNavigationDelegate, KaganScriptMessageHandler, KaganUIDelegate, KaganWebView,
 };
-use super::input::release_keyboard;
+use super::input::{release_keyboard, restore_window_keyboard};
 use super::keys::KaganWebViewHost;
 use super::scheme::{KaganSchemeHandler, make_scheme_handler};
 
@@ -43,6 +44,7 @@ pub(super) struct RawWebView {
     _navigation_delegate: Retained<KaganNavigationDelegate>,
     _ui_delegate: Retained<KaganUIDelegate>,
     _scheme_handler: Option<Retained<KaganSchemeHandler>>,
+    window_key_observer: Option<Retained<AnyObject>>,
 }
 
 impl RawWebView {
@@ -143,6 +145,7 @@ impl RawWebView {
             _navigation_delegate: navigation_delegate,
             _ui_delegate: ui_delegate,
             _scheme_handler: scheme_handler,
+            window_key_observer: None,
         };
 
         raw.window_view.addSubview(&raw.host);
@@ -308,6 +311,35 @@ impl RawWebView {
         self.require_window()?;
         release_keyboard(&self.webview, self.window_view());
         Ok(())
+    }
+
+    pub(super) fn restore_keyboard_if_window(&self) -> Result<(), Error> {
+        self.require_window()?;
+        restore_window_keyboard(&self.webview, self.window_view());
+        Ok(())
+    }
+
+    pub(super) fn watch_window_key(&mut self, weak: Weak<Self>) {
+        let Some(window) = self.webview.window() else {
+            return;
+        };
+        let block = RcBlock::new(move |_: *mut AnyObject| {
+            if let Some(raw) = weak.upgrade() {
+                let _ = raw.restore_keyboard_if_window();
+            }
+        });
+        // SAFETY: the notification center and window are live main-thread objects.
+        self.window_key_observer = unsafe {
+            let center: *mut AnyObject = msg_send![class!(NSNotificationCenter), defaultCenter];
+            let observer: Retained<AnyObject> = msg_send![
+                center,
+                addObserverForName: objc2_app_kit::NSWindowDidBecomeKeyNotification,
+                object: Retained::as_ptr(&window).cast_mut().cast::<AnyObject>(),
+                queue: std::ptr::null_mut::<AnyObject>(),
+                usingBlock: &*block
+            ];
+            Some(observer)
+        };
     }
 
     pub(super) fn set_window_attached(&self, parent: &NSView) {
@@ -487,6 +519,10 @@ impl Drop for RawWebView {
     fn drop(&mut self) {
         // SAFETY: the manager and webview are live main-thread objects during drop.
         unsafe {
+            if let Some(observer) = self.window_key_observer.take() {
+                let center: *mut AnyObject = msg_send![class!(NSNotificationCenter), defaultCenter];
+                let _: () = msg_send![center, removeObserver: &*observer];
+            }
             if self.ipc_delegate.is_some() {
                 self.manager
                     .removeScriptMessageHandlerForName(ns_string!("ipc"));

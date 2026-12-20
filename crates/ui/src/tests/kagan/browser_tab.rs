@@ -200,7 +200,7 @@ fn a_link_in_a_held_tab_never_reaches_the_other_page(cx: &mut TestAppContext) {
     let before = Kagan::browser_tab_opens_for_test();
     cx.update_window(window, |_, window, cx| {
         kagan.update(cx, |kagan, cx| {
-            kagan.open_link("https://example.com/x", window, cx);
+            kagan.open_link("https://example.com/x", true, window, cx);
         });
     })
     .unwrap();

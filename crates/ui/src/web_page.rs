@@ -220,6 +220,14 @@ impl WebPage {
             .map_err(|error| error.to_string())
     }
 
+    #[cfg(target_os = "linux")]
+    pub(crate) fn reset_session(&self, cx: &App) -> Result<(), String> {
+        self.view
+            .read(cx)
+            .reset_session()
+            .map_err(|error| error.to_string())
+    }
+
     pub(crate) fn show(&self, cx: &mut App) {
         self.view.update(cx, |view, _| view.show());
     }

@@ -731,6 +731,20 @@ fn a_mac_command_chord_becomes_a_gpui_keystroke() {
 
 #[cfg(target_os = "macos")]
 #[test]
+fn hiding_or_deactivating_a_focused_page_returns_an_unowned_keyboard_to_gpui() {
+    use crate::macos::input::KeyboardOwner;
+
+    assert!(KeyboardOwner::Page.release_returns_to_parent());
+    assert!(KeyboardOwner::Window.release_returns_to_parent());
+    assert!(!KeyboardOwner::OtherView.release_returns_to_parent());
+
+    assert!(KeyboardOwner::Window.activation_returns_to_parent());
+    assert!(!KeyboardOwner::Page.activation_returns_to_parent());
+    assert!(!KeyboardOwner::OtherView.activation_returns_to_parent());
+}
+
+#[cfg(target_os = "macos")]
+#[test]
 fn function_keys_route_to_window_and_host_chords_consume_before_gpui_key_equivalents() {
     use crate::macos::keys::{PageKeyAction, page_key_down_action};
     use gpui::Modifiers;

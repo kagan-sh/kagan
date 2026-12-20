@@ -106,6 +106,7 @@ async fn the_preference_keys_named_in_help_are_accepted(cx: &mut TestAppContext)
         "branch-prefix",
         "terminal-copy-on-select",
         "terminal-links-browser",
+        "chat-links-browser",
         "density",
         "main.left-sidebar",
         "main.left-width",

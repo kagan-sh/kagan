@@ -147,6 +147,10 @@ impl Platform {
         self.raw.match_scale_factor(self.scale_factor.get(), zoom);
     }
 
+    pub(crate) fn reset_session(&self) -> Result<(), Error> {
+        self.raw.reset_session()
+    }
+
     pub(crate) fn focus(&self) -> Result<(), Error> {
         self.raw.focus()?;
         if let Some(host) = self.host {
