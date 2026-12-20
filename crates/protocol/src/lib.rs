@@ -149,7 +149,7 @@ pub enum HostFrame {
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(tag = "type", rename_all = "snake_case")]
+#[serde(tag = "type", content = "payload", rename_all = "snake_case")]
 pub enum HostUiJob {
     Op(UiOp),
     Surface(SurfaceOp),
@@ -202,24 +202,22 @@ pub enum ProtocolError {
 }
 
 struct BoundedLine {
-    line: String,
+    bytes: Vec<u8>,
     size: usize,
     overflow: bool,
 }
 
 impl io::Write for BoundedLine {
     fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
-        let chunk = std::str::from_utf8(buf)
-            .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "frame is not utf-8"))?;
-        self.size += chunk.len();
+        self.size = self.size.saturating_add(buf.len());
         if self.overflow || self.size > MAX_FRAME_BYTES {
             if !self.overflow {
                 self.overflow = true;
-                self.line = String::new();
+                self.bytes = Vec::new();
             }
             return Ok(buf.len());
         }
-        self.line.push_str(chunk);
+        self.bytes.extend_from_slice(buf);
         Ok(buf.len())
     }
 
@@ -236,7 +234,7 @@ impl io::Write for BoundedLine {
 /// [`ProtocolError::Encode`] when the value cannot be serialized as JSON.
 pub fn encode_line(frame: &impl Serialize) -> Result<String, ProtocolError> {
     let mut line = BoundedLine {
-        line: String::new(),
+        bytes: Vec::new(),
         size: 0,
         overflow: false,
     };
@@ -244,7 +242,12 @@ pub fn encode_line(frame: &impl Serialize) -> Result<String, ProtocolError> {
     if line.overflow {
         return Err(ProtocolError::FrameTooLarge { size: line.size });
     }
-    Ok(line.line)
+    String::from_utf8(line.bytes).map_err(|error| {
+        ProtocolError::Encode(serde_json::Error::io(io::Error::new(
+            io::ErrorKind::InvalidData,
+            error,
+        )))
+    })
 }
 
 /// Decodes one JSON frame line of at most [`MAX_FRAME_BYTES`] bytes.

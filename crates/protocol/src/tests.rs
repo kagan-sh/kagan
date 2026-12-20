@@ -383,6 +383,12 @@ fn host_events_roundtrip() {
 fn host_ui_jobs_roundtrip() {
     let jobs = [
         HostUiJob::Op(UiOp::Snapshot { window: 0 }),
+        HostUiJob::Op(UiOp::Design),
+        HostUiJob::Op(UiOp::Type {
+            text: "hi".into(),
+            window: 0,
+        }),
+        HostUiJob::Surface(SurfaceOp::List),
         HostUiJob::Surface(SurfaceOp::Open {
             plugin: PluginId("dev.example.surface".into()),
             id: "main".into(),
@@ -529,12 +535,15 @@ fn oversized_frames_are_rejected() {
 fn invalid_json_is_a_decode_error() {
     let error = decode_line::<ClientHello>("{not json").unwrap_err();
     assert!(matches!(error, ProtocolError::Decode(_)));
+    assert!(std::error::Error::source(&error).is_some());
     let error = decode_line::<ClientRole>("\"moderator\"").unwrap_err();
     assert!(matches!(error, ProtocolError::Decode(_)));
+    assert!(std::error::Error::source(&error).is_some());
 }
 
 #[test]
 fn unencodable_values_are_encode_errors() {
     let error = encode_line(&BTreeMap::from([((1_u8, 2_u8), 3_u8)])).unwrap_err();
     assert!(matches!(error, ProtocolError::Encode(_)));
+    assert!(std::error::Error::source(&error).is_some());
 }
