@@ -61,18 +61,17 @@ fn force_x11(display: Option<&OsStr>, gdk: Option<&OsStr>) -> bool {
 fn scale_override(value: Option<&OsStr>) -> Option<&str> {
     let value = value?.to_str()?.trim();
     let scale = value.parse::<f32>().ok()?;
-    (scale.is_finite() && scale > 0.0).then_some(value)
+    (scale.is_normal() && scale > 0.0).then_some(value)
 }
 
 #[cfg(any(test, target_os = "linux"))]
 fn drop_gdk_scale(
-    force_x11: bool,
     wayland_display: Option<&OsStr>,
     gdk_scale: Option<&OsStr>,
     kg_scale: Option<&OsStr>,
 ) -> bool {
     let gdk_scale = gdk_scale.filter(|value| !value.is_empty());
-    if !force_x11 || gdk_scale.is_none() {
+    if gdk_scale.is_none() {
         return false;
     }
     if scale_override(kg_scale).is_some() {
@@ -89,25 +88,21 @@ fn drop_gdk_scale(
 
 #[cfg(target_os = "linux")]
 fn prepare_window_env() {
-    let force = force_x11(
+    if !force_x11(
         std::env::var_os("DISPLAY").as_deref(),
         std::env::var_os("GDK_BACKEND").as_deref(),
-    );
+    ) {
+        return;
+    }
     let kg_scale = std::env::var_os("KG_SCALE");
     let drop_scale = drop_gdk_scale(
-        force,
         std::env::var_os("WAYLAND_DISPLAY").as_deref(),
         std::env::var_os("GDK_SCALE").as_deref(),
         kg_scale.as_deref(),
     );
-    let scale = if force {
-        scale_override(kg_scale.as_deref()).filter(|_| {
-            std::env::var_os("GPUI_X11_SCALE_FACTOR").is_none_or(|value| value.is_empty())
-        })
-    } else {
-        None
-    };
-    // SAFETY: this runs before the app starts any thread that reads the environment.
+    let scale = scale_override(kg_scale.as_deref())
+        .filter(|_| std::env::var_os("GPUI_X11_SCALE_FACTOR").is_none_or(|value| value.is_empty()));
+    // SAFETY: called once at the start of app::run while the process is still single-threaded, before any worker, signal, or UI threads are spawned.
     unsafe {
         if drop_scale {
             std::env::remove_var("GDK_SCALE");

@@ -79,7 +79,7 @@ fn stock_omarchy_wayland_session_uses_x11_and_drops_inherited_gdk_scale() {
     let wayland = Some(OsStr::new("wayland-1"));
     let gdk_scale = Some(OsStr::new("2"));
     assert!(force_x11(display, gdk));
-    assert!(drop_gdk_scale(true, wayland, gdk_scale, None));
+    assert!(drop_gdk_scale(wayland, gdk_scale, None));
 }
 
 #[test]
@@ -87,24 +87,11 @@ fn explicit_wayland_keeps_wayland_and_its_scale_environment() {
     let display = Some(OsStr::new(":0"));
     let gdk = Some(OsStr::new("wayland"));
     assert!(!force_x11(display, gdk));
-    assert!(!drop_gdk_scale(
-        false,
-        Some(OsStr::new("wayland-1")),
-        Some(OsStr::new("2")),
-        None
-    ));
-    assert!(!drop_gdk_scale(
-        false,
-        Some(OsStr::new("wayland-1")),
-        Some(OsStr::new("2")),
-        Some(OsStr::new("1.25"))
-    ));
 }
 
 #[test]
 fn explicit_x11_on_wayland_drops_inherited_gdk_scale() {
     assert!(drop_gdk_scale(
-        true,
         Some(OsStr::new("wayland-1")),
         Some(OsStr::new("2")),
         None
@@ -113,9 +100,8 @@ fn explicit_x11_on_wayland_drops_inherited_gdk_scale() {
 
 #[test]
 fn plain_x11_keeps_user_gdk_scale() {
-    assert!(!drop_gdk_scale(true, None, Some(OsStr::new("2")), None));
+    assert!(!drop_gdk_scale(None, Some(OsStr::new("2")), None));
     assert!(!drop_gdk_scale(
-        true,
         Some(OsStr::new("")),
         Some(OsStr::new("2")),
         None
@@ -125,13 +111,11 @@ fn plain_x11_keeps_user_gdk_scale() {
 #[test]
 fn gdk_scale_one_is_kept_under_xwayland() {
     assert!(!drop_gdk_scale(
-        true,
         Some(OsStr::new("wayland-1")),
         Some(OsStr::new("1")),
         None
     ));
     assert!(!drop_gdk_scale(
-        true,
         Some(OsStr::new("wayland-1")),
         Some(OsStr::new(" 1 ")),
         None
@@ -141,26 +125,22 @@ fn gdk_scale_one_is_kept_under_xwayland() {
 #[test]
 fn kg_scale_override_replaces_gdk_scale_on_x11() {
     assert!(drop_gdk_scale(
-        true,
         None,
         Some(OsStr::new("2")),
         Some(OsStr::new("1.25"))
     ));
     assert!(drop_gdk_scale(
-        true,
         None,
         Some(OsStr::new("2")),
         Some(OsStr::new("2"))
     ));
-    assert!(!drop_gdk_scale(true, None, None, Some(OsStr::new("1.25"))));
+    assert!(!drop_gdk_scale(None, None, Some(OsStr::new("1.25"))));
     assert!(!drop_gdk_scale(
-        true,
         None,
         Some(OsStr::new("2")),
         Some(OsStr::new("auto"))
     ));
     assert!(drop_gdk_scale(
-        true,
         Some(OsStr::new("wayland-1")),
         Some(OsStr::new("2")),
         Some(OsStr::new("auto"))
@@ -174,6 +154,7 @@ fn scale_override_accepts_only_positive_numbers() {
     assert_eq!(scale_override(Some(OsStr::new(""))), None);
     assert_eq!(scale_override(Some(OsStr::new("0"))), None);
     assert_eq!(scale_override(Some(OsStr::new("-1"))), None);
+    assert_eq!(scale_override(Some(OsStr::new("1e-40"))), None);
     assert_eq!(scale_override(Some(OsStr::new("nan"))), None);
     assert_eq!(scale_override(Some(OsStr::new("inf"))), None);
     assert_eq!(scale_override(Some(OsStr::new("auto"))), None);
