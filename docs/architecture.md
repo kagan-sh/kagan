@@ -37,6 +37,9 @@ kg ──► ui ──► plugins ──► core ──► store ──► domai
  └──► domain
 
 kg-webview ──► kg-kit
+
+kg-protocol ──► terminal ──► process
+     └──► domain
 ```
 
 Each crate's public items are declared in its `src/lib.rs` (`kg` is `crates/kg/src/main.rs`). Read that file, not a copy here: the workspace lint `unreachable_pub` warns on a `pub` item that no other crate can reach.

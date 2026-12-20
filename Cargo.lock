@@ -4012,6 +4012,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "kg-protocol"
+version = "0.27.0"
+dependencies = [
+ "kg-domain",
+ "kg-terminal",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "kg-script"
 version = "0.27.0"
 dependencies = [

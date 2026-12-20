@@ -744,6 +744,7 @@ def cmd_crate_boundaries(root, out, err):
             "kg-kit",
         },
         "kg-script": set(),
+        "kg-protocol": {"kg-domain", "kg-terminal"},
         "kg-core": {"kg-domain", "kg-process", "kg-store", "kg-terminal"},
         "kg-store": {"kg-domain"},
         "kg-domain": set(),
