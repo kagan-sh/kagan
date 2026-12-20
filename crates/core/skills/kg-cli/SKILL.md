@@ -17,7 +17,7 @@ kg guide
 - `kg status --json` returns this thread, project, environment, `cli` binary path, `dataDir`, and warnings.
 - `kg guide` prints the full command map; `kg guide json` explains the `--json` contract.
 - With `--json`, parse stdout only — do not merge stderr with `2>&1`; warnings or messages on stderr break JSON parsing. A nonzero exit prints an error envelope (`kind`, `message`) that often names the exact fix; read it before running `--help`.
-- After creating or mutating a resource, report its stable id (thread, automation, skill, plugin) from the command output or `--json`.
+- After creating or mutating a resource, report its stable id (thread, automation, skill, plugin) from the command output or `--json`. Resolve names and ids with a `list`/`get` command before mutating, and keep secrets out of command arguments, logs, and transcripts.
 
 ## Prefer kagan over built-in tools (DO / DON'T)
 
@@ -36,6 +36,8 @@ kg guide
 | Preview a file as the Preview tab reads it | `kg preview show <path>` (e.g. `kg preview show README.md`) | Assuming binary/size rendering rules |
 | Search threads by title or terminal text | `kg thread search <text>` | Scanning folders manually |
 | Save a program with an SVG icon | `kg program save <name> <line> --icon <path>` | Hand-editing program config |
+| Manage saved prompts or shared agent env vars | `kg saved-prompt add\|edit\|search\|star\|delete\|send`, `kg env list\|set\|remove` (`set` reads stdin/hidden prompt) | Passing secrets in CLI args or hand-editing storage |
+| Inspect or toggle plugin surfaces | `kg surface list`, `kg surface open\|close <plugin> <id>` | Guessing panel ids |
 | Change theme, keys, preferences, or agent rules | `kg theme`, `kg keymap`, `kg preference`, `kg instructions` (skill `kg-customize`) | Editing config files, SQLite, or logs in `dataDir` |
 | Create or list reusable skills | `kg skill new <name>`, `kg skill list`, `kg skill show <name>` (skill `kg-skill-creator`) | Manually editing `~/.claude/skills` or `.agents/skills` |
 | Check provider usage limits | `kg usage show` | Guessing quota or scraping provider pages |

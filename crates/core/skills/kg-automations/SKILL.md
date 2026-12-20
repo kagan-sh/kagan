@@ -33,7 +33,7 @@ kg automation add <name> <text> --project-id $KG_PROJECT_ID --program claude --w
   - `--cron "<five-fields>"`
   - `--in <minutes>` (one-shot run from now, 1 to 1440)
 - `--environment`: `project-default` (default), `personal`, `worktree[:<base>[:<branch>]]`, `project-on:checkout:<branch>`, or `reuse:<environment-id>`.
-- `--link terminal|acp`: terminal (default) or agent chat connection.
+- `--link terminal|acp`: terminal (default) or agent chat connection (`--program` is `claude`, `codex`, `agy`, `kimi`, `opencode`, or `pi`; kagan adds `--mode rpc` for `pi` automatically, so pass `--program pi`).
 - `--option model=<value> --option effort=<value>`: requires `--link acp`. For terminal programs, put model flags inside `--program` (e.g. `'claude --model opus'`).
 
 ## Update, list, run, pause, resume, delete, open
