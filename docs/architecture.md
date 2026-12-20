@@ -8,7 +8,7 @@ One process per user holds the window, the database, and the plugin host. With n
 
 ## Async
 
-GPUI's own executors only (`cx.spawn` on the foreground, `cx.background_spawn` for blocking work). No tokio. SQLite calls run on the background executor.
+`kg-core` routes background tasks, timers, SQLite work, and ACP/Pi transports through `Runtime`, an enum seam supporting both `Runtime::Gpui` (in-process window and deterministic test clock) and `Runtime::Tokio` (headless host). Foreground GPUI entities still use `cx.spawn` until Wave 2B moves `Workspace` behind the host actor.
 
 ## Crates
 

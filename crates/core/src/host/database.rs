@@ -1,7 +1,9 @@
 use async_channel::Sender;
-use gpui::{BackgroundExecutor, Task};
 use kg_domain::OpError;
 use kg_store::Store;
+use tokio::sync::oneshot;
+
+use crate::runtime::{Runtime, RuntimeTask};
 
 pub(crate) type Result<T> = std::result::Result<T, OpError>;
 type Job = Box<dyn FnOnce(&mut Store) + Send>;
@@ -12,13 +14,20 @@ pub(crate) struct Database {
 }
 
 impl Database {
-    pub(crate) fn new(mut store: Store, executor: &BackgroundExecutor) -> (Self, Task<()>) {
+    pub(crate) fn new(mut store: Store, runtime: &Runtime) -> (Self, RuntimeTask<()>) {
         let (send, receive) = async_channel::unbounded::<Job>();
-        let task = executor.spawn(async move {
-            while let Ok(job) = receive.recv().await {
-                job(&mut store);
-            }
-        });
+        let task = match runtime {
+            Runtime::Tokio(_) => runtime.spawn_blocking(move || {
+                while let Ok(job) = receive.recv_blocking() {
+                    job(&mut store);
+                }
+            }),
+            Runtime::Gpui(_) => runtime.spawn(async move {
+                while let Ok(job) = receive.recv().await {
+                    job(&mut store);
+                }
+            }),
+        };
         (Self { send }, task)
     }
 
@@ -26,7 +35,7 @@ impl Database {
         &self,
         call: impl FnOnce(&mut Store) -> kg_store::Result<T> + Send + 'static,
     ) -> Result<T> {
-        let (send, receive) = async_channel::bounded(1);
+        let (send, receive) = oneshot::channel();
         self.send
             .send(Box::new(move |store| {
                 let result = call(store).map_err(|error| match error {
@@ -40,12 +49,11 @@ impl Database {
                     | kg_store::Error::Io(_)) => OpError::Failed(error.to_string()),
                 });
                 // The caller dropped its receiver, so nobody wants the result.
-                let _ = send.try_send(result);
+                let _ = send.send(result);
             }))
             .await
             .map_err(|_| OpError::Failed("database closed".into()))?;
         receive
-            .recv()
             .await
             .map_err(|_| OpError::Failed("database closed".into()))?
     }

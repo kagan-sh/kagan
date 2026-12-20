@@ -47,6 +47,7 @@ x11 = "=2.21.0"
 rustix = { version = "=1.1.6", features = ["process"] }
 sha2 = "=0.11.3"
 tempfile = "=3.27.0"
+tokio = { version = "=1.54.1", features = ["rt-multi-thread", "sync", "time"] }
 url = "=2.5.9"
 uuid = { version = "=1.29.3", features = ["v4"] }
 rusqlite = { version = "=0.44.0", features = ["bundled", "fallible_uint"] }

@@ -145,12 +145,12 @@ pub(super) async fn start(
     };
     let (events, received) = async_channel::unbounded();
     let (commands, sent) = async_channel::unbounded();
-    let executor = cx.background_executor().clone();
+    let runtime = crate::runtime::Runtime::gpui(cx.background_executor().clone());
     let protocol = launch.protocol;
     let connection = cx.background_spawn(async move {
         match protocol {
-            kg_domain::ChatProtocol::Acp => client::run(launch, executor, events, sent).await,
-            kg_domain::ChatProtocol::PiRpc => pi::run(launch, executor, events, sent).await,
+            kg_domain::ChatProtocol::Acp => client::run(launch, runtime, events, sent).await,
+            kg_domain::ChatProtocol::PiRpc => pi::run(launch, runtime, events, sent).await,
         }
     });
     let id = record.id.clone();

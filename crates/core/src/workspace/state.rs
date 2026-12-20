@@ -1,4 +1,5 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::hash::Hash;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
@@ -8,6 +9,7 @@ use kg_domain::{
     EnvironmentId, ProjectId, SavedProgram, ThreadActivity, ThreadId, ThreadIndicator,
 };
 use kg_store::ScreenRow;
+use tokio::sync::oneshot;
 
 use crate::host::database::{Database, Result};
 use crate::workspace::clock::{closed, time};
@@ -23,7 +25,7 @@ pub(crate) struct Refresh {
     generation: u64,
     running: bool,
     calls: u64,
-    waiters: Vec<(u64, async_channel::Sender<Result<()>>)>,
+    waiters: Vec<(u64, oneshot::Sender<Result<()>>)>,
     #[cfg(any(test, feature = "test"))]
     pub(crate) hold_reached: BTreeMap<super::Hold, async_channel::Sender<()>>,
 }
@@ -92,6 +94,18 @@ impl Workspace {
     }
     #[must_use]
     pub fn needs_count(&self, cx: &App) -> usize {
+        if self.pending.is_empty() {
+            return self
+                .threads
+                .values()
+                .filter(|thread| {
+                    let record = thread.read(cx).record();
+                    record.archived_at.is_none()
+                        && record.visibility == kg_domain::Visibility::Visible
+                        && self.thread_indicator_with(record, false, cx) == ThreadIndicator::Needs
+                })
+                .count();
+        }
         let asked = self.asked_threads();
         self.threads
             .values()
@@ -189,7 +203,7 @@ impl Workspace {
         self.refresh.generation
     }
     pub(crate) async fn refresh(this: &WeakEntity<Self>, cx: &mut AsyncApp) -> Result<()> {
-        let (reply, wait) = async_channel::bounded(1);
+        let (reply, wait) = oneshot::channel();
         this.update(cx, |workspace, cx| {
             workspace.refresh.calls += 1;
             let call = workspace.refresh.calls;
@@ -203,14 +217,14 @@ impl Workspace {
             }
         })
         .map_err(closed)?;
-        wait.recv().await.map_err(|_| closed("workspace closed"))?
+        wait.await.map_err(|_| closed("workspace closed"))?
     }
     async fn refresh_loop(this: &WeakEntity<Self>, cx: &mut AsyncApp) {
         if let Err(error) = Self::run_refreshes(this, cx).await {
             let _ = this.update(cx, |workspace, _| {
                 workspace.refresh.running = false;
                 for (_, waiter) in workspace.refresh.waiters.drain(..) {
-                    let _ = waiter.try_send(Err(error.clone()));
+                    let _ = waiter.send(Err(error.clone()));
                 }
             });
         }
@@ -328,26 +342,15 @@ impl Workspace {
                     thread.record.updated_at = thread.record.updated_at.max(at);
                 });
             }
-            let mut newest = Vec::new();
-            let mut run = None;
-            for event in &events {
-                if matches!(event.kind, kg_domain::EventKind::Started) {
-                    run = Some(event.seq);
-                }
-                if matches!(
-                    event.kind,
-                    kg_domain::EventKind::Stopped
-                        | kg_domain::EventKind::Exited { .. }
-                        | kg_domain::EventKind::Failed { .. }
-                ) {
-                    newest.push(event.kind.clone());
-                }
-            }
-            newest.reverse();
+            let run = events
+                .iter()
+                .rev()
+                .find(|event| matches!(event.kind, kg_domain::EventKind::Started))
+                .map(|event| event.seq);
             if let Some(seq) = run {
                 workspace.run_mut(&thread_id).begin(seq);
             }
-            if let Some(end) = crate::end::End::from_newest(&newest) {
+            if let Some(end) = crate::end::End::from_newest_events(&events) {
                 workspace.run_mut(&thread_id).end = Some(end);
             }
             crate::thread::notify::after(workspace, &thread_id, &events, cx);
@@ -412,15 +415,15 @@ async fn load(
 }
 
 fn reply(workspace: &mut Workspace, target: u64) {
-    let mut pending = Vec::new();
-    for (call, waiter) in workspace.refresh.waiters.drain(..) {
-        if call <= target {
-            let _ = waiter.try_send(Ok(()));
+    let mut index = 0;
+    while index < workspace.refresh.waiters.len() {
+        if workspace.refresh.waiters[index].0 <= target {
+            let (_, waiter) = workspace.refresh.waiters.swap_remove(index);
+            let _ = waiter.send(Ok(()));
         } else {
-            pending.push((call, waiter));
+            index += 1;
         }
     }
-    workspace.refresh.waiters = pending;
 }
 
 fn apply(workspace: &mut Workspace, loaded: Loaded, cx: &mut Context<Workspace>) -> Vec<ScreenRow> {
@@ -541,19 +544,21 @@ fn sync_entities<K, R, E: 'static>(
     create: impl Fn(R) -> E,
     cx: &mut App,
 ) where
-    K: Ord + Clone,
+    K: Ord + Hash + Clone,
 {
-    let ids: BTreeSet<K> = records.iter().map(|record| id_of(record).clone()).collect();
-    map.retain(|id, _| ids.contains(id));
+    {
+        let ids: HashSet<&K> = records.iter().map(&id_of).collect();
+        map.retain(|id, _| ids.contains(id));
+    }
     for record in records {
-        let id = id_of(&record).clone();
-        if let Some(entity) = map.get(&id) {
+        if let Some(entity) = map.get(id_of(&record)) {
             entity.update(cx, |entity, cx| {
                 if update(entity, record) {
                     cx.notify();
                 }
             });
         } else {
+            let id = id_of(&record).clone();
             map.insert(id, cx.new(|_| create(record)));
         }
     }

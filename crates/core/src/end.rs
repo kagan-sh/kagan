@@ -15,7 +15,20 @@ pub(crate) enum End {
 impl End {
     // `kinds` is newest first.
     pub(crate) fn from_newest(kinds: &[EventKind]) -> Option<Self> {
-        let kind = kinds.first()?;
+        Self::from_pair(kinds.first()?, kinds.get(1))
+    }
+
+    pub(crate) fn from_newest_events(events: &[kg_domain::Event]) -> Option<Self> {
+        let mut end_kinds = events.iter().rev().map(|event| &event.kind).filter(|kind| {
+            matches!(
+                kind,
+                EventKind::Stopped | EventKind::Exited { .. } | EventKind::Failed { .. }
+            )
+        });
+        Self::from_pair(end_kinds.next()?, end_kinds.next())
+    }
+
+    fn from_pair(kind: &EventKind, earlier: Option<&EventKind>) -> Option<Self> {
         Some(match kind {
             EventKind::Stopped => Self::Stopped,
             EventKind::Exited {
@@ -27,8 +40,8 @@ impl End {
                 signal: None,
             } => Self::Exited(*code),
             EventKind::Failed { error } => {
-                if let Some(earlier) = kinds.get(1)
-                    && let Some(end) = Self::from_newest(std::slice::from_ref(earlier))
+                if let Some(earlier) = earlier
+                    && let Some(end) = Self::from_pair(earlier, None)
                     && matches!(end, Self::Exited(_) | Self::Signal(_))
                 {
                     return Some(end);

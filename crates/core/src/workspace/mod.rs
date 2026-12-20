@@ -13,8 +13,10 @@ use kg_domain::{
     PluginKeymap, PluginOp, ProjectId, Run, ThreadId, prefs,
 };
 use serde_json::Value;
+use tokio::sync::oneshot;
 
 use crate::host::database::{Database, Result};
+use crate::runtime::{Runtime, RuntimeTask};
 use crate::{Environment, Project, Requester, Thread};
 
 pub(crate) mod approval;
@@ -115,7 +117,7 @@ pub(crate) enum Request {
         title: String,
     },
 }
-type Envelope = (Request, Sender<Result<OpResult>>);
+type Envelope = (Request, oneshot::Sender<Result<OpResult>>);
 
 /// The operations core hands to the plugin host.
 impl std::fmt::Debug for PluginRequest {
@@ -183,6 +185,7 @@ impl std::fmt::Debug for Workspace {
 
 pub struct Workspace {
     pub(crate) pending: BTreeMap<PendingInteractionId, Waiting>,
+    pub(crate) runtime: Runtime,
     pub(crate) database: Database,
     pub(crate) data_dir: PathBuf,
     pub(crate) cli: PathBuf,
@@ -227,7 +230,7 @@ pub struct Workspace {
     pub(crate) refresh: state::Refresh,
     #[cfg(any(test, feature = "test"))]
     pub(crate) holds: BTreeMap<Hold, async_channel::Receiver<()>>,
-    _database_task: Task<()>,
+    _database_task: RuntimeTask<()>,
     _requests_task: Task<()>,
     _retire_task: Task<()>,
     _automation_task: Task<()>,
@@ -298,11 +301,11 @@ impl Workspace {
         prepare: impl FnOnce(&mut Self) + 'static,
         cx: &mut App,
     ) -> Task<Result<Entity<Self>>> {
-        let executor = cx.background_executor().clone();
-        let opened = executor.spawn(async move { open_data(&data_dir) });
+        let runtime = Runtime::gpui(cx.background_executor().clone());
+        let opened = runtime.spawn(async move { open_data(&data_dir) });
         cx.spawn(async move |cx| {
             let (store, data_dir) = opened.await?;
-            let (database, database_task) = Database::new(store, &executor);
+            let (database, database_task) = Database::new(store, &runtime);
             database.call(interrupted).await?;
             let preview_setting = database.call(|store| store.setting(prefs::PREVIEW)).await?;
             let preview = match preview_setting {
@@ -325,7 +328,7 @@ impl Workspace {
                         while let Ok((request, reply)) = incoming.recv().await {
                             let result = Self::handle(&this, request, cx).await;
                             // The caller dropped its task, so nobody reads the reply.
-                            let _ = reply.send(result).await;
+                            let _ = reply.send(result);
                         }
                     });
                     let retire_task = cx.spawn(async move |this, cx| {
@@ -335,19 +338,21 @@ impl Workspace {
                                 break;
                             };
                             let task = workspace.update(cx, |workspace, _| {
-                                let (reply, receive) = async_channel::bounded(1);
+                                let (reply, receive) = oneshot::channel();
                                 // The next sweep waits for this reply, so sweeps never pile up.
                                 // A closed queue means the workspace is going.
                                 let _ = workspace.requests.try_send((Request::Sweep, reply));
                                 receive
                             });
-                            if task.recv().await.is_err() {
+                            if task.await.is_err() {
                                 break;
                             }
                         }
                     });
                     Self {
                         pending: BTreeMap::new(),
+                        clock: (now(), runtime.now()),
+                        runtime,
                         database,
                         data_dir,
                         cli,
@@ -379,7 +384,6 @@ impl Workspace {
                         homes: BTreeMap::new(),
                         ui: None,
                         requests,
-                        clock: (now(), cx.background_executor().now()),
                         refresh: state::Refresh::default(),
                         #[cfg(any(test, feature = "test"))]
                         holds: BTreeMap::new(),
@@ -596,14 +600,11 @@ impl Workspace {
         &self,
         request: Request,
     ) -> impl std::future::Future<Output = Result<OpResult>> + use<> {
-        let (reply, receive) = async_channel::bounded(1);
+        let (reply, receive) = oneshot::channel();
         let sent = self.requests.try_send((request, reply));
         async move {
             sent.map_err(|_| closed("workspace closed"))?;
-            receive
-                .recv()
-                .await
-                .map_err(|_| closed("workspace closed"))?
+            receive.await.map_err(|_| closed("workspace closed"))?
         }
     }
 }
@@ -650,16 +651,15 @@ impl Workspace {
             return Err(OpError::Invalid("this project is being removed".into()));
         }
         *self.preparing_projects.entry(project.clone()).or_default() += 1;
-        let (reply, receive) = async_channel::bounded(1);
+        let (reply, receive) = oneshot::channel();
         cx.spawn(async move |this, cx| {
             let outcome = crate::thread::start_run(&this, run, cx).await;
             let _ = this.update(cx, |workspace, _| workspace.finish_preparing(&project));
-            let _ = reply.send(outcome).await;
+            let _ = reply.send(outcome);
         })
         .detach();
         Ok(cx.spawn(async move |_, _| {
             receive
-                .recv()
                 .await
                 .unwrap_or((None, Err(closed("workspace closed"))))
         }))
@@ -681,16 +681,11 @@ fn detached(
     cx: &mut App,
     work: impl AsyncFnOnce(&mut AsyncApp) -> Result<OpResult> + 'static,
 ) -> Task<Result<OpResult>> {
-    let (reply, receive) = async_channel::bounded(1);
+    let (reply, receive) = oneshot::channel();
     cx.spawn(async move |cx| {
         // The caller stopped waiting, but the work itself was meant to finish.
-        let _ = reply.send(work(cx).await).await;
+        let _ = reply.send(work(cx).await);
     })
     .detach();
-    cx.spawn(async move |_| {
-        receive
-            .recv()
-            .await
-            .map_err(|_| closed("workspace closed"))?
-    })
+    cx.spawn(async move |_| receive.await.map_err(|_| closed("workspace closed"))?)
 }

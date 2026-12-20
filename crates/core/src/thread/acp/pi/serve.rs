@@ -2,9 +2,10 @@ use std::collections::BTreeSet;
 use std::time::Duration;
 
 use futures::FutureExt as _;
-use gpui::BackgroundExecutor;
 use kg_domain::{EventKind, NoticeSeverity, ThreadOption, ToolCall, ToolStatus, TurnOutcome};
 use serde_json::Value;
+
+use crate::runtime::Runtime;
 
 use super::super::client::{AcpCommand, AcpEvent, FileSupport, Launch, Replay, SessionSupport};
 use super::super::seen::{Repeats, Unread};
@@ -35,9 +36,9 @@ pub(super) async fn serve(
     records: async_channel::Receiver<wire::Record>,
     commands: async_channel::Receiver<AcpCommand>,
     events: &async_channel::Sender<AcpEvent>,
-    executor: &BackgroundExecutor,
+    runtime: &Runtime,
 ) -> Result<(), String> {
-    let mut session = open_session(rpc, launch, events, executor).await?;
+    let mut session = open_session(rpc, launch, events, runtime).await?;
     loop {
         let step = futures::select_biased! {
             command = commands.recv().fuse() => Step::Command(command),
@@ -69,22 +70,20 @@ async fn open_session(
     rpc: &Rpc,
     launch: &Launch,
     events: &async_channel::Sender<AcpEvent>,
-    executor: &BackgroundExecutor,
+    runtime: &Runtime,
 ) -> Result<Session, String> {
-    let opened = match futures::future::select(
-        Box::pin(super::open::open(rpc)),
-        Box::pin(executor.timer(STARTUP)),
-    )
-    .await
-    {
-        futures::future::Either::Left((result, _)) => result?,
-        futures::future::Either::Right(_) => {
-            return Err(format!(
-                "the agent did not answer in {} s",
-                STARTUP.as_secs()
-            ));
-        }
-    };
+    let opened =
+        match futures::future::select(Box::pin(super::open::open(rpc)), runtime.timer(STARTUP))
+            .await
+        {
+            futures::future::Either::Left((result, _)) => result?,
+            futures::future::Either::Right(_) => {
+                return Err(format!(
+                    "the agent did not answer in {} s",
+                    STARTUP.as_secs()
+                ));
+            }
+        };
     let pinned = super::open::pinned_options(&launch.args);
     let Opened {
         state,
