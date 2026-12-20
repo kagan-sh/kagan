@@ -35,8 +35,8 @@ description: Write release notes from the git log. Use when the person asks for 
 - `name`: lowercase, hyphenated, exact match to the folder name.
 - `description`: one nonempty line—this is the **only** text an agent sees before loading the skill. State what it does, concrete trigger phrases/symptoms, and what built-in habit it replaces (if any).
 - Body: lead with a 1-line context statement and a short DO / DON'T table with exact 1-line commands. Use an ordered list only when sequence matters (such as an approval gate).
-- Move long tables or reference manuals into supporting files beside `SKILL.md` so they load only on demand.
-- Use kagan env vars (`KG_THREAD_ID`, `KG_PROJECT_ID`, `KG_ENVIRONMENT_ID`, `KG_SOCKET`) and `dataDir` from `kg status --json` rather than hardcoded paths.
+- Move substantial mode-specific procedures or long reference tables into a `references` subfolder beside `SKILL.md`. State in `SKILL.md` **when** to read each reference file so agents load only relevant files on demand rather than reading all references unconditionally.
+- Edit built-in and plugin skills at their source, never in mirrored runtime copies. Use kagan env vars (`KG_THREAD_ID`, `KG_PROJECT_ID`, `KG_ENVIRONMENT_ID`, `KG_SOCKET`) and `dataDir` from `kg status --json` rather than hardcoded paths.
 
 ## Validate and test
 

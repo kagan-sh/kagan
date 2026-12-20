@@ -42,8 +42,9 @@ kg thread run --project-id $KG_PROJECT_ID --parent-thread-id $KG_THREAD_ID --pro
 kg thread send <id> <text>
 ```
 
-- `--program`: command to run (`sh`, `claude`, `codex`, `opencode`, etc.; check `kg program list --json`). Terminal model flags go inside `--program` (e.g. `'claude --model <name>'`).
-- `--link acp`: creates a chat thread (`claude`, `codex`, `agy`, `kimi`, or `opencode`) instead of a terminal. Set agent options before the first send with `--option model=<value> --option effort=<value>` (change later with `kg thread option <id> <option> <value>`). Chat threads refuse `screen`, `resize`, and `paste`; only chat threads accept `--prompt`/`--prompt-file`.
+- `--program`: command to run (`sh`, `claude`, `codex`, `opencode`, `pi`, etc.; check `kg program list --json`). Terminal model flags go inside `--program` (e.g. `'claude --model <name>'`).
+- `--link acp`: creates a chat thread (`--program` is `claude`, `codex`, `agy`, `kimi`, `opencode`, or `pi`; kagan runs `pi --mode rpc` directly with no npm adapter—pass `--program pi`) instead of a terminal. Set agent options before the first send with `--option model=<value> --option effort=<value>` (change later with `kg thread option <id> <option> <value>`). Chat threads refuse `screen`, `resize`, and `paste`; only chat threads accept `--prompt`/`--prompt-file`.
+- Give spawned threads clear prompts: objective, constraints, expected deliverable, validation, and what to report back.
 - `--environment`:
   - `reuse:$KG_ENVIRONMENT_ID` — share this thread's folder.
   - `worktree` (default) — new git worktree from kagan's local branch (refused outside git; fetch first if needed); supports `worktree[:<base>[:<branch>]]`.
@@ -54,7 +55,7 @@ kg thread send <id> <text>
 
 ## Send prompts to a thread
 
-- `kg thread send <id> <text>` — sends text + Enter (up to 1 MiB). If the agent is busy, it queues automatically. `kg thread send <id> --file <path>` reads the text from a file (`-` for stdin).
+- `kg thread send <id> <text>` — sends text + Enter (up to 1 MiB). If the agent is busy, it queues automatically; a queued send is not a failure, so do not resend it. `kg thread send <id> --file <path>` reads the text from a file (`-` for stdin).
 - `kg thread paste <id> --file <path>` — pastes into a terminal thread without pressing Enter (`-` reads stdin).
 - Use `--file` for long prompts or backticks: inside double quotes the shell expands backticks and `$(...)` before `kg` sees the text, silently corrupting Markdown or executing commands.
 
@@ -73,7 +74,7 @@ kg thread search <text>
 kg thread interactions <id>
 ```
 
-- `events` pages 200 events (max 1000); use `--before-seq <seq> --order desc`, `--after-seq`, or `--all`.
+- `events` pages 200 events (max 1000); use `--before-seq <seq> --order desc`, `--after-seq`, or `--all` (search `--all` to check whether a thread ever received a message).
 - `wait` returns `waiting`, `exited`, `failed`, `not-busy`, or `timeout`.
 - `search` finds threads by title or kept terminal lines (hidden threads excluded; `--archived` includes archived). `interactions` lists pending interactions waiting for an answer.
 
@@ -101,7 +102,7 @@ kg thread list --archived true --json
 - `edit-sent` reruns one of your sent chat messages from there (the replies after it leave the thread; offer it only where the agent can fork before that message).
 - `continue` opens the same conversation in a new thread in the same folder (the agent's own fork; name it with `--title` or it keeps `<source> (continued)`).
 - `parent` attaches a thread under another thread in the same project, or detaches it with `--clear` into its former section.
-- `cancel` interrupts the reply and keeps the agent; `stop` ends the agent. Neither archives the thread.
+- `cancel` interrupts the reply and keeps the agent; `stop` ends the agent. Neither archives the thread. Treat a thread the person stopped as intentionally stopped unless they ask you to continue.
 - `get` keeps `status: idle` on archived threads—check `archivedAt` before treating a thread as live.
 - `archive` retires a finished thread (keeping history; `unarchive` restores it). `start-again` resumes a stopped program in the same folder.
 
