@@ -661,17 +661,7 @@ impl Kagan {
                 Some(id) => self.browser.session_mut(id),
                 None => &mut self.browser.scratch,
             };
-            let id = session.tabs.active_id();
-            let page = session.page_for(id, &url, window, cx).ok();
-            if let Some(page) = &page
-                && let Some(tab) = session.tabs.find_mut(id)
-            {
-                tab.page.open(page.clone());
-                url.as_str().clone_into(&mut tab.url);
-                tab.note = None;
-                tab.passkey_blocked = false;
-            }
-            page
+            session.open_link(&url, window, cx)
         };
         let Some(page) = opened else {
             cx.open_url(link);

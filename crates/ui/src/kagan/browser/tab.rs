@@ -68,6 +68,8 @@ impl Default for BrowserTabs {
 }
 
 impl BrowserTabs {
+    pub(super) const MAX_TABS: usize = 16;
+
     fn new() -> Self {
         Self {
             tabs: vec![BrowserTab::new(1)],
@@ -146,6 +148,13 @@ impl BrowserTabs {
         self.tabs.push(BrowserTab::new(id));
         self.active = self.tabs.len() - 1;
         id
+    }
+
+    pub(super) fn add(&mut self) -> u32 {
+        if self.tabs.len() >= Self::MAX_TABS {
+            return self.active_id();
+        }
+        self.push_new()
     }
 
     pub(super) fn close(&mut self, id: u32) -> bool {

@@ -128,6 +128,20 @@ mod tabs {
     }
 
     #[test]
+    fn adding_tabs_stops_at_the_cap_and_reuses_the_active_tab() {
+        let mut tabs = BrowserTabs::default();
+        for _ in 1..BrowserTabs::MAX_TABS {
+            tabs.add();
+        }
+        assert_eq!(tabs.tabs().len(), BrowserTabs::MAX_TABS);
+        let first = tabs.tabs()[0].id;
+        assert!(tabs.select(first));
+        assert_eq!(tabs.add(), first);
+        assert_eq!(tabs.tabs().len(), BrowserTabs::MAX_TABS);
+        assert_eq!(tabs.active_id(), first);
+    }
+
+    #[test]
     fn closing_an_inactive_tab_keeps_the_active_tab() {
         let mut tabs = BrowserTabs::default();
         let one = tabs.active_id();

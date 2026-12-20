@@ -1,7 +1,57 @@
-use crate::web_page::BrowserEvent;
-use gpui::{App, Context, EntityId, Focusable as _, Window};
+use crate::web_page::{BrowserEvent, WebPage};
+use gpui::{App, Context, Entity, EntityId, Focusable as _, Window};
 
-use super::{BrowserTab, Kagan};
+use super::{BrowserTab, Kagan, ThreadBrowser};
+
+impl ThreadBrowser {
+    pub(super) fn open_link(
+        &mut self,
+        url: &url::Url,
+        window: &mut Window,
+        cx: &mut Context<Kagan>,
+    ) -> Option<Entity<WebPage>> {
+        let matched = self
+            .tabs
+            .tabs()
+            .iter()
+            .find(|tab| tab.url == url.as_str())
+            .map(|tab| (tab.id, tab.page.entity_cloned()));
+        let (id, existing) = if let Some(found) = matched {
+            found
+        } else {
+            let active = self.tabs.active();
+            let id = if active.url.trim().is_empty() && active.page.entity().is_none() {
+                active.id
+            } else {
+                self.tabs.add()
+            };
+            (id, None)
+        };
+        self.tabs.select(id);
+        if let Some(page) = existing {
+            return Some(page);
+        }
+        if let Some(tab) = self.tabs.find_mut(id) {
+            url.as_str().clone_into(&mut tab.url);
+            tab.note = None;
+            tab.passkey_blocked = false;
+        }
+        match self.page_for(id, url, window, cx) {
+            Ok(page) => {
+                if let Some(tab) = self.tabs.find_mut(id) {
+                    tab.page.open(page.clone());
+                }
+                Some(page)
+            }
+            Err(error) => {
+                if let Some(tab) = self.tabs.find_mut(id) {
+                    tab.note = Some(error);
+                }
+                None
+            }
+        }
+    }
+}
 
 impl Kagan {
     pub(super) fn apply_page_event(
