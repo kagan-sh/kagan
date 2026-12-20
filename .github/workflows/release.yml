@@ -443,10 +443,27 @@ jobs:
           pattern: installers-*
           merge-multiple: true
           path: dist
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.tag.outputs.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Generate release notes
+        env:
+          PREVIOUS: ${{ needs.tag.outputs.previous }}
+          SHA: ${{ needs.tag.outputs.sha }}
+        run: |
+          set -eu
+          notes="$RUNNER_TEMP/release-notes.md"
+          : > "$notes"
+          if [ -n "$PREVIOUS" ]; then
+            python3 -I scripts/release-notes.py "$PREVIOUS" "$SHA" > "$notes" || : > "$notes"
+          fi
       - name: Write update.json
         env:
           GH_REPO: ${{ github.repository }}
           TAG: ${{ needs.tag.outputs.tag }}
+          NOTES: ${{ runner.temp }}/release-notes.md
         run: |
           set -euo pipefail
           # kagan reads releases/latest/download/update.json and checks update.json.sig first.
@@ -480,7 +497,8 @@ jobs:
             asset windows-x86_64 'kagan_*_x64.exe'
             asset linux-x86_64 'kagan_*_x86_64.AppImage'
             asset linux-aarch64 'kagan_*_aarch64.AppImage'
-          } | jq -s --arg version "${TAG#v}" '{version: $version, platforms: add}' > dist/update.json
+          } | jq -s --arg version "${TAG#v}" --rawfile notes_markdown "$NOTES" \
+            '{version: $version, notes_markdown: $notes_markdown, platforms: add}' > dist/update.json
       - name: Prepare cargo-packager cache directory
         run: mkdir -p "$RUNNER_TEMP/cargo-packager"
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -512,6 +530,7 @@ jobs:
           SHA: ${{ needs.tag.outputs.sha }}
           PREVIOUS: ${{ needs.tag.outputs.previous }}
           PRERELEASE: ${{ needs.tag.outputs.prerelease }}
+          NOTES: ${{ runner.temp }}/release-notes.md
         run: |
           set -euo pipefail
           if [ -z "$(ls -A dist)" ]; then
@@ -520,8 +539,13 @@ jobs:
           fi
           (cd dist && sha256sum -- * > SHA256SUMS)
           mapfile -t files < <(find dist -type f | sort)
-          args=(--target "$SHA" --title "$TAG" --generate-notes)
-          if [ -n "$PREVIOUS" ]; then args+=(--notes-start-tag "$PREVIOUS"); fi
+          args=(--target "$SHA" --title "$TAG")
+          if [ -s "$NOTES" ]; then
+            args+=(--notes-file "$NOTES")
+          else
+            args+=(--generate-notes)
+            if [ -n "$PREVIOUS" ]; then args+=(--notes-start-tag "$PREVIOUS"); fi
+          fi
           if [ "$PRERELEASE" = true ]; then args+=(--prerelease); fi
           gh release create "$TAG" "${args[@]}" "${files[@]}"
 

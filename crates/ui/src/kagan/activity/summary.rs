@@ -198,11 +198,14 @@ fn update_part(focus: &FocusHandle, cx: &Context<Kagan>) -> Option<AnyElement> {
     let (label, progress) = {
         let updater = Updater::global(cx).read(cx);
         match updater.state() {
-            UpdateState::Available { version, .. } => {
+            UpdateState::Available { version, .. } | UpdateState::Ready { version, .. } => {
                 let shown = update::hidden(cx).as_deref() != Some(version.as_str());
-                (shown.then(|| format!("Update to v{version}")), None)
+                let label = match updater.state() {
+                    UpdateState::Ready { .. } => format!("Restart for v{version}"),
+                    _ => format!("Update to v{version}"),
+                };
+                (shown.then_some(label), None)
             }
-            UpdateState::Ready { version, .. } => (Some(format!("Restart for v{version}")), None),
             state => (None, update::progress_sentence(state)),
         }
     };
@@ -250,11 +253,6 @@ fn update_part(focus: &FocusHandle, cx: &Context<Kagan>) -> Option<AnyElement> {
                     .text_color(on_primary)
                     .child(label.clone()),
             )
-            .child(
-                Icon::new(IconName::ChevronDown)
-                    .xsmall()
-                    .text_color(on_primary),
-            )
             .into_any_element();
         design::Button::primary("activity-update", label)
             .fill()
@@ -263,7 +261,7 @@ fn update_part(focus: &FocusHandle, cx: &Context<Kagan>) -> Option<AnyElement> {
             .content(content)
             .tooltip("Update options")
             .focus(focus)
-            .menu(|menu, _, cx| update::menu_items(menu, cx))
+            .on_click(|_, window, cx| update::open_update(window, cx))
             .into_any_element()
     })
 }

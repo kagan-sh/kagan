@@ -80,6 +80,7 @@ pub(crate) use keys::page_host_key;
 pub(crate) use surface::Commit as SurfaceCommit;
 pub(crate) use surface::paint_then_settle;
 pub(crate) use surface::warm_surface;
+pub(crate) use update::WhatsNew;
 mod window;
 
 pub(crate) use window::shows;

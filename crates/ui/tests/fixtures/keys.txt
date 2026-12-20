@@ -165,6 +165,7 @@ kagan::UseChatLink
 kagan::UseProjectFolder
 kagan::UseTerminalLink
 kagan::UseWorktreeFolder
+kagan::WhatsNew
 kagan::Zoom
 menu::ShowContextMenu
 plugins::AddIndex

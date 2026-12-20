@@ -107,12 +107,26 @@ impl Server {
 
     /// Serves a signed `update.json` that offers `version` as `url`.
     fn offer(&self, signer: &Signer, version: &str, url: &str, signature: &str) {
+        self.offer_with_notes(signer, version, url, signature, None);
+    }
+
+    fn offer_with_notes(
+        &self,
+        signer: &Signer,
+        version: &str,
+        url: &str,
+        signature: &str,
+        notes_markdown: Option<&str>,
+    ) {
         let platform = format!("{}-{}", std::env::consts::OS, std::env::consts::ARCH);
-        let manifest = json!({
+        let mut manifest = json!({
             "version": version,
             "platforms": { platform: { "url": url, "signature": signature } },
-        })
-        .to_string();
+        });
+        if let Some(notes_markdown) = notes_markdown {
+            manifest["notes_markdown"] = json!(notes_markdown);
+        }
+        let manifest = manifest.to_string();
         self.put("/update.json.sig", signer.sign(manifest.as_bytes()));
         self.put("/update.json", manifest);
     }
@@ -274,6 +288,7 @@ async fn a_check_offers_only_a_newer_release(cx: &mut TestAppContext) {
                 == UpdateState::Available {
                     version: "99.0.0".into(),
                     notes: "https://github.com/kagan-sh/kagan/releases/tag/v99.0.0".into(),
+                    notes_markdown: None,
                 },
             offered,
             "{version}: {:?}",
@@ -593,4 +608,99 @@ async fn homebrew_and_other_copies_are_not_replaced(cx: &mut TestAppContext) {
             Err(OpError::Invalid(_))
         ));
     }
+}
+
+#[gpui::test]
+async fn signed_notes_are_offered_and_cached(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let server = Server::start();
+    let signer = Signer::new();
+    let (target, _) = appimage(fixture.dir.path());
+    source(cx, &server, &signer.key, target);
+    let notes = "### New\n\n- Faster updates.\n";
+    server.offer_with_notes(&signer, "99.0.0", &server.file("payload"), "", Some(notes));
+    check(cx).await.unwrap();
+    let trimmed = notes.trim();
+    let Ok(OpResult::Update(status)) = op(cx, Op::Update(UpdateOp::Status)).await else {
+        panic!("status failed");
+    };
+    assert!(
+        matches!(
+            &status.state,
+            UpdateState::Available {
+                version,
+                notes_markdown: Some(markdown),
+                ..
+            } if version == "99.0.0" && markdown == trimmed
+        ),
+        "{:?}",
+        status.state
+    );
+    let database = cx.update(|cx| fixture.workspace.read(cx).database.clone());
+    let stored = database
+        .call(|store| store.setting("update-notes"))
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(stored, json!({"version": "99.0.0", "markdown": trimmed}));
+}
+
+#[gpui::test]
+async fn cached_notes_for_this_version_wait_for_dismissal(cx: &mut TestAppContext) {
+    let version = env!("CARGO_PKG_VERSION");
+    let markdown = "### New\n\n- Fresh notes.";
+    let fixture = Fixture::seeded(cx, |store| {
+        store
+            .set_setting(
+                "update-notes",
+                &json!({"version": version, "markdown": markdown}),
+            )
+            .unwrap();
+    })
+    .await;
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    while !cx.update(|cx| Updater::global(cx).read(cx).whats_new_pending()) {
+        cx.run_until_parked();
+        assert!(
+            std::time::Instant::now() < deadline,
+            "cached notes never loaded"
+        );
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    cx.update(|cx| {
+        let updater = Updater::global(cx);
+        let notes = updater.read(cx).whats_new().expect("cached notes");
+        assert_eq!(notes.version, version);
+        assert_eq!(notes.markdown, markdown);
+        updater.update(cx, Updater::mark_whats_new_seen);
+        assert!(!updater.read(cx).whats_new_pending());
+    });
+    let database = cx.update(|cx| fixture.workspace.read(cx).database.clone());
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    loop {
+        let seen = database
+            .call(|store| store.setting("update-seen"))
+            .await
+            .unwrap();
+        if seen == Some(json!(version)) {
+            break;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "seen version not saved"
+        );
+        cx.run_until_parked();
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+#[gpui::test]
+async fn a_fresh_install_has_no_whats_new(cx: &mut TestAppContext) {
+    let _fresh = Fixture::new(cx).await;
+    cx.run_until_parked();
+    assert!(!cx.update(|cx| Updater::global(cx).read(cx).whats_new_pending()));
+    assert!(
+        cx.update(|cx| Updater::global(cx).read(cx).whats_new())
+            .is_none()
+    );
 }

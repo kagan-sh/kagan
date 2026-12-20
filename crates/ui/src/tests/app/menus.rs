@@ -131,8 +131,12 @@ fn assert_window_menu(menu: &OwnedMenu) {
 }
 
 fn assert_help_menu(menu: &OwnedMenu) {
-    assert_eq!(labels(menu), ["kagan Docs"]);
+    assert_eq!(labels(menu), ["kagan Docs", "What's New"]);
     assert!(is_action::<Docs>(item(menu, "kagan Docs")));
+    assert!(is_action::<crate::kagan::WhatsNew>(item(
+        menu,
+        "What's New"
+    )));
 }
 
 #[gpui::test]
@@ -140,6 +144,15 @@ fn the_help_menu_opens_the_docs(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     cx.dispatch_action(window, Docs);
     assert_eq!(cx.opened_url().as_deref(), Some(crate::about::DOCS));
+}
+
+#[gpui::test]
+fn the_help_menu_opens_whats_new(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    cx.dispatch_action(window, crate::kagan::WhatsNew);
+    wait_until(cx, |cx| shows(cx, window, "whats-new-modal"));
+    click(cx, window, "whats-new-done");
+    wait_until(cx, |cx| !shows(cx, window, "whats-new-modal"));
 }
 
 #[gpui::test]
