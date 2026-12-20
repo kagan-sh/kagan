@@ -883,14 +883,16 @@ fn removing_a_plugin_defers_and_retries_store_delete_past_the_drop_turn(cx: &mut
     });
     let attempts = Rc::new(Cell::new(0));
     let count = attempts.clone();
-    let _hook = crate::web_store::set_remove_hook(move |_| {
-        let n = count.get() + 1;
-        count.set(n);
-        if n < 3 {
-            crate::web_store::StoreAttempt::InUse
-        } else {
-            crate::web_store::StoreAttempt::Removed
-        }
+    cx.update(|cx| {
+        crate::set_store_remover(cx, move |_, done| {
+            let n = count.get() + 1;
+            count.set(n);
+            done(if n < 3 {
+                crate::StoreRemoveResult::InUse
+            } else {
+                crate::StoreRemoveResult::Removed
+            });
+        });
     });
     let data = cx.update(|cx| {
         crate::PluginHost::global(cx)
@@ -1086,8 +1088,12 @@ fn a_second_install_is_refused_while_one_waits_for_approval(cx: &mut TestAppCont
 
 #[gpui::test]
 fn a_failed_store_delete_keeps_its_id_and_says_why(cx: &mut TestAppContext) {
-    let _hook = crate::web_store::set_remove_hook(|_| {
-        crate::web_store::StoreAttempt::Failed("the store is locked".into())
+    cx.update(|cx| {
+        crate::set_store_remover(cx, |_, done| {
+            done(crate::StoreRemoveResult::Failed(
+                "the store is locked".into(),
+            ));
+        });
     });
     let mut async_cx = cx.to_async();
     let removal = cx
@@ -1097,7 +1103,13 @@ fn a_failed_store_delete_keeps_its_id_and_says_why(cx: &mut TestAppContext) {
             &mut async_cx,
         ));
     assert!(removal.removed.is_empty(), "a failed delete keeps store.id");
-    assert_eq!(removal.warnings, vec!["the store is locked".to_owned()]);
+    assert_eq!(
+        removal.warnings,
+        vec![
+            "the plugin is removed, but its page store was not deleted: the store is locked"
+                .to_owned()
+        ]
+    );
 }
 
 #[gpui::test]
@@ -1245,7 +1257,9 @@ fn an_uninstalled_plugins_held_store_is_deleted_by_the_retry(cx: &mut TestAppCon
     let data = kg_core::plugin_data_dir(dir.path(), &orphan);
     crate::keep_store(&data, "board").unwrap();
     let store = crate::web_store::store_dir(&data, "board");
-    let _hook = crate::web_store::set_remove_hook(|_| crate::web_store::StoreAttempt::Removed);
+    cx.update(|cx| {
+        crate::set_store_remover(cx, |_, done| done(crate::StoreRemoveResult::Removed));
+    });
     let root = dir.path().to_path_buf();
     cx.update(|cx| {
         cx.spawn(async move |cx| {

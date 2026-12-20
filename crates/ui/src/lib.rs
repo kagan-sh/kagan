@@ -4,6 +4,7 @@ mod about;
 mod brand;
 mod design;
 mod failed;
+mod hooks;
 mod kagan;
 mod plugins;
 mod presentation;
@@ -68,6 +69,7 @@ pub fn init(cx: &mut App) {
     .detach();
     kagan::watch_waiting(cx);
     ui_driver::install(cx);
+    hooks::install(cx);
 }
 
 pub(crate) fn open_root_window<V: gpui::Render>(

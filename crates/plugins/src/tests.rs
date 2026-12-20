@@ -226,7 +226,6 @@ fn open_kept_mode(
     });
     cx.foreground_executor().block_test(opened).unwrap();
     let started = cx.update(|cx| {
-        kg_kit::init(cx);
         if safe_mode {
             crate::init_safe_mode(cx)
         } else {
