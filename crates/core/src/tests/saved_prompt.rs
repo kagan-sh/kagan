@@ -139,7 +139,7 @@ async fn send_reaches_a_chat_threads_agent(cx: &mut TestAppContext) {
     )
     .await
     .unwrap();
-    let kinds = super::acp::wait_for(
+    let kinds = super::wait_for(
         &id,
         |kinds| {
             kinds.iter().any(|kind| {
@@ -155,7 +155,7 @@ async fn send_reaches_a_chat_threads_agent(cx: &mut TestAppContext) {
         cx,
     )
     .await;
-    assert_eq!(super::acp::agent_said(&kinds), "hi", "{kinds:?}");
+    assert_eq!(super::agent_said(&kinds), "hi", "{kinds:?}");
     assert!(
         kinds.iter().any(|kind| matches!(kind, EventKind::Message { role: Role::User, text, .. } if text == "hello")),
         "the prompt is the person's message: {kinds:?}"
@@ -182,7 +182,7 @@ async fn send_says_why_when_a_chat_threads_agent_is_not_running(cx: &mut TestApp
     )
     .await
     .unwrap();
-    super::acp::wait_for(
+    super::wait_for(
         &id,
         |kinds| {
             kinds

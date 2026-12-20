@@ -1524,40 +1524,55 @@ fn an_acp_run_accepts_any_program_and_core_resolves_it() {
         Ok(())
     );
     assert_eq!(crate::check(&acp("bash")), Ok(()));
+    let command = |line: &str| crate::chat_command(line).map(|command| command.program);
+    let args = |line: &str| crate::chat_command(line).map(|command| command.args);
+    let protocol = |line: &str| crate::chat_command(line).map(|command| command.protocol);
+    assert_eq!(command("opencode"), Some("opencode"));
+    assert_eq!(args("opencode"), Some(&["acp"][..]));
     assert_eq!(
-        crate::acp_command("opencode"),
-        Some(("opencode", &["acp"][..]))
+        command("/usr/local/bin/opencode --model x"),
+        Some("opencode")
+    );
+    assert_eq!(command("claude --model sonnet"), Some("npx"));
+    assert_eq!(
+        args("claude --model sonnet"),
+        Some(&["-y", "@agentclientprotocol/claude-agent-acp@0.110.1"][..])
+    );
+    assert_eq!(command("agy"), Some("agy"));
+    assert_eq!(args("agy"), Some(&["acp"][..]));
+    assert_eq!(
+        command("/Users/me/.local/bin/agy --effort medium"),
+        Some("agy")
+    );
+    assert_eq!(command("kimi"), Some("kimi"));
+    assert_eq!(command("pi --model llama.cpp/qwen4:low"), Some("pi"));
+    assert_eq!(
+        args("pi --model llama.cpp/qwen4:low"),
+        Some(&["--mode", "rpc"][..])
     );
     assert_eq!(
-        crate::acp_command("/usr/local/bin/opencode --model x"),
-        Some(("opencode", &["acp"][..]))
+        protocol("pi --model llama.cpp/qwen4:low"),
+        Some(crate::ChatProtocol::PiRpc)
     );
+    assert_eq!(command("/opt/bin/pi.exe"), Some("pi"));
     assert_eq!(
-        crate::acp_command("claude --model sonnet"),
-        Some((
-            "npx",
-            &["-y", "@agentclientprotocol/claude-agent-acp@0.110.1"][..]
-        ))
+        protocol("/opt/bin/pi.exe"),
+        Some(crate::ChatProtocol::PiRpc)
     );
-    assert_eq!(crate::acp_command("agy"), Some(("agy", &["acp"][..])));
-    assert_eq!(
-        crate::acp_command("/Users/me/.local/bin/agy --effort medium"),
-        Some(("agy", &["acp"][..]))
-    );
-    assert_eq!(crate::acp_command("kimi"), Some(("kimi", &["acp"][..])));
-    assert_eq!(crate::acp_command("bash"), None);
-    assert_eq!(crate::acp_command("'opencode"), None);
+    assert_eq!(protocol("opencode"), Some(crate::ChatProtocol::Acp));
+    assert_eq!(command("bash"), None);
+    assert_eq!(command("'opencode"), None);
 }
 
 #[test]
 fn gemini_is_not_an_acp_agent() {
-    assert_eq!(crate::acp_command("gemini"), None);
-    assert_eq!(crate::acp_command("/usr/local/bin/gemini --acp"), None);
+    assert_eq!(crate::chat_command("gemini"), None);
+    assert_eq!(crate::chat_command("/usr/local/bin/gemini --acp"), None);
 }
 
 #[test]
 fn every_agent_that_answers_acp_is_a_known_program() {
-    assert!(crate::ACP_COMMANDS.iter().all(|(agent, _, _)| {
+    assert!(crate::CHAT_COMMANDS.iter().all(|(agent, _)| {
         crate::KNOWN_PROGRAMS
             .iter()
             .any(|(known, _)| known == agent)

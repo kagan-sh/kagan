@@ -87,7 +87,7 @@ fn agent_path(command: &str) -> Option<&'static str> {
 }
 
 pub(crate) fn is_acp_program(program: &str, cx: &App) -> bool {
-    kg_domain::acp_command(program).is_some()
+    kg_domain::chat_command(program).is_some()
         || kg_core::Workspace::try_global(cx)
             .is_some_and(|workspace| workspace.read(cx).is_saved_acp(program))
 }

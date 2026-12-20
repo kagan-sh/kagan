@@ -138,7 +138,7 @@ pub(crate) fn discover(
             path: found,
             version: None,
             pinned: false,
-            acp: kg_domain::acp_command(command).is_some(),
+            acp: kg_domain::chat_command(command).is_some(),
             icon: None,
         });
     }
@@ -172,7 +172,7 @@ pub(crate) fn discover(
             path: locate(Path::new(&name), path, pathext, home),
             version: None,
             pinned: saved.pinned,
-            acp: saved.acp || kg_domain::acp_command(&saved.line).is_some(),
+            acp: saved.acp || kg_domain::chat_command(&saved.line).is_some(),
             icon: saved.icon.clone(),
         });
     }

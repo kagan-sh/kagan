@@ -17,9 +17,9 @@ Claude Code and Codex always appear on the New thread screen; other recognized a
 On the New thread screen, **Run as** picks how a thread runs:
 
 - **Terminal**: a full terminal emulator. Every agent and shell works.
-- **Chat**: the agent over Agent Client Protocol (ACP), with a structured transcript, prompt box, message queue, steering (`kg thread steer`), model/mode pickers, and inline prototypes.
+- **Chat**: the agent over Agent Client Protocol (ACP) or Pi's RPC mode, with a structured transcript, prompt box, message queue, steering (`kg thread steer`), model/mode pickers, and inline prototypes.
 
-Chat (ACP) supports `claude`, `codex`, `agy` (via `agy acp`), `opencode`, and `kimi`. For other agents, Chat fails with `<program> has no ACP command`; switch **Run as** to **Terminal**.
+Chat supports `claude`, `codex`, `agy` (via `agy acp`), `opencode`, `kimi`, and `pi` (via `pi --mode rpc`). A Pi chat runs with the line's own flags, needs Pi 0.84 or later for `agent_settled`, and runs tool calls without approval questions because Pi asks none. For other agents, Chat fails with `<program> has no ACP command`; switch **Run as** to **Terminal**.
 
 ### Antigravity CLI (`agy`)
 

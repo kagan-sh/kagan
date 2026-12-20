@@ -13,6 +13,8 @@ mod extra;
 mod guide;
 #[cfg(unix)]
 mod notify;
+#[cfg(unix)]
+mod pi;
 mod plugin;
 mod preview;
 mod program;
@@ -833,6 +835,67 @@ fn script(dir: &Path, name: &str, body: &str) -> String {
     std::fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
     std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
     path.display().to_string()
+}
+
+async fn wait_for(
+    id: &ThreadId,
+    want: impl Fn(&[EventKind]) -> bool,
+    cx: &mut TestAppContext,
+) -> Vec<EventKind> {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    loop {
+        cx.run_until_parked();
+        let kinds = kinds_of(id, cx).await;
+        if want(&kinds) {
+            return kinds;
+        }
+        assert!(std::time::Instant::now() < deadline, "events: {kinds:?}");
+        cx.executor()
+            .advance_clock(std::time::Duration::from_millis(20));
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+}
+
+// The fake agent writes a file with `fs::write`, which truncates before it writes, so a read that
+// starts on `exists()` can see an empty file. Wait until the file holds a JSON value instead.
+fn read_json(path: &Path, cx: &mut TestAppContext) -> serde_json::Value {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    loop {
+        cx.run_until_parked();
+        if let Ok(text) = std::fs::read_to_string(path)
+            && let Ok(value) = serde_json::from_str(&text)
+        {
+            return value;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "{} never held a JSON value",
+            path.display()
+        );
+        cx.executor()
+            .advance_clock(std::time::Duration::from_millis(20));
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+}
+
+fn ended(kinds: &[EventKind], outcome: TurnOutcome) -> bool {
+    kinds
+        .iter()
+        .any(|kind| matches!(kind, EventKind::TurnEnded { outcome: got, .. } if *got == outcome))
+}
+
+fn agent_said(kinds: &[EventKind]) -> String {
+    kinds
+        .iter()
+        .filter_map(|kind| match kind {
+            EventKind::Message {
+                role: Role::Agent,
+                text,
+                ..
+            } => Some(text.as_str()),
+            _ => None,
+        })
+        .collect()
 }
 
 async fn kinds_of(id: &ThreadId, cx: &mut TestAppContext) -> Vec<EventKind> {

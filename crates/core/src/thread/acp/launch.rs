@@ -2,7 +2,7 @@ use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 
 use gpui::{AppContext as _, AsyncApp, WeakEntity};
-use kg_domain::{OpError, ThreadId};
+use kg_domain::{ChatProtocol, OpError, ThreadId};
 
 use crate::Workspace;
 use crate::host::database::Result;
@@ -40,6 +40,7 @@ pub(super) async fn launch(
         home.as_deref(),
     )
     .map_err(|error| OpError::Invalid(error.to_string()))?;
+    let protocol = program.protocol;
     mount_worktree_git_dir(&record.provider, folder, &mut program.args);
     if !program.unmapped.is_empty() {
         let text = format!(
@@ -67,19 +68,33 @@ pub(super) async fn launch(
     if let Some(locale) = cx.background_spawn(async { utf8_locale() }).await {
         env.push(("LANG".into(), locale.into()));
     }
+    let mut args = program.args;
+    if protocol == ChatProtocol::PiRpc {
+        args.extend(integration.args);
+        if let Opening::Load(conversation) = &opening {
+            args.push(OsString::from("--session-id"));
+            args.push(OsString::from(conversation.as_str()));
+        }
+    }
+    let servers = if protocol == ChatProtocol::PiRpc {
+        Vec::new()
+    } else {
+        mcp_servers(&record.id, &cli, socket.as_deref())
+    };
     Ok(Launch {
         program: program.path,
-        args: program.args,
+        args,
         cwd: folder.to_owned(),
         env,
         session: Session {
             opening,
-            servers: mcp_servers(&record.id, &cli, socket.as_deref()),
+            servers,
             note: integration.note,
             plugin: integration.plugin,
             allow_native_subagents: integration.allow_native_subagents,
             forwarded: program.forwarded,
         },
+        protocol,
     })
 }
 
@@ -99,7 +114,7 @@ fn mcp_servers(id: &ThreadId, cli: &Path, socket: Option<&OsStr>) -> Vec<McpServ
 }
 
 fn mount_worktree_git_dir(line: &str, folder: &Path, args: &mut Vec<OsString>) {
-    if kg_domain::acp_command(line).is_none_or(|(program, _)| program != "agy") {
+    if kg_domain::chat_command(line).is_none_or(|command| command.program != "agy") {
         return;
     }
     let Some(common) = worktree_common_dir(folder) else {

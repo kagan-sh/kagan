@@ -1,6 +1,6 @@
 //! The exit code a connection reports for a status above `i32::MAX`.
 
-use super::exit_code;
+use super::super::transport::exit_code;
 use kg_terminal::Exit;
 
 #[test]
