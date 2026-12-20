@@ -114,6 +114,7 @@ mod file_links {
             "data:text/plain,x",
             "not a link",
             "file://relative",
+            "file://example.com/share/notes.md",
         ] {
             assert_eq!(file_link_path(link), None, "{link}");
         }

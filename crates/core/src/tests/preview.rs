@@ -557,9 +557,17 @@ fn preview_supports_only_files_it_can_show() {
     assert!(preview_supports(&write("notes.md", b"# Title\n")));
     assert!(preview_supports(&write("main.rs", b"fn main() {}\n")));
     assert!(preview_supports(&write("pixel.png", &png(2, 2))));
+    let mut split = vec![b'a'; 8 * 1024 - 1];
+    split.extend_from_slice("é".as_bytes());
+    assert!(preview_supports(&write("split.txt", &split)));
     assert!(!preview_supports(&write("blob.bin", &[0, 1, 2])));
+    assert!(!preview_supports(&write("bad.txt", &[0xff, 0xfe, 0x41])));
     assert!(!preview_supports(&write("paper.pdf", b"%PDF-1.7\n")));
     assert!(!preview_supports(&write("empty.txt", b"")));
+    assert!(!preview_supports(&write("bom.txt", "\u{feff}".as_bytes())));
+    assert!(!preview_supports(&write("huge.png", &png(8_001, 5_000))));
+    let big = vec![b'a'; 1024 * 1024 + 1];
+    assert!(!preview_supports(&write("big.txt", &big)));
     let folder = dir.path().join("folder");
     std::fs::create_dir(&folder).unwrap();
     assert!(!preview_supports(&folder));

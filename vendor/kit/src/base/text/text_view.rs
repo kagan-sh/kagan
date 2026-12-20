@@ -531,6 +531,8 @@ impl TextView {
     /// Handle pointer events on rendered links.
     ///
     /// The handler receives the resolved URL and the original GPUI click event.
+    /// Returning `true` marks the click handled and stops propagation on
+    /// secondary clicks.
     /// Without a handler, links open through App::open_url.
     ///
     /// A primary click on a Markdown footnote reference, or on a `↩` link

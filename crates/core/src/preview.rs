@@ -1,4 +1,4 @@
-use std::io::Read as _;
+use std::io::{BufRead, BufReader, Cursor, Read as _, Seek};
 use std::path::Path;
 
 use gpui::{AppContext as _, AsyncApp};
@@ -91,16 +91,27 @@ fn shown(root: Option<&Path>, absolute: &Path, named: &str) -> String {
     }
 }
 
-fn kind(absolute: &Path, size: u64) -> Result<PreviewKind> {
-    let prefix = head(absolute, 16)?;
-    let image = if prefix.starts_with(&PNG) {
+fn image_format(prefix: &[u8]) -> Option<PreviewImageFormat> {
+    if prefix.starts_with(&PNG) {
         Some(PreviewImageFormat::Png)
     } else if prefix.starts_with(&JPEG) {
         Some(PreviewImageFormat::Jpeg)
     } else {
         None
-    };
-    if let Some(format) = image {
+    }
+}
+
+fn extension(absolute: &Path) -> String {
+    absolute
+        .extension()
+        .and_then(std::ffi::OsStr::to_str)
+        .unwrap_or_default()
+        .to_ascii_lowercase()
+}
+
+fn kind(absolute: &Path, size: u64) -> Result<PreviewKind> {
+    let prefix = head(absolute, 16)?;
+    if let Some(format) = image_format(&prefix) {
         if size > IMAGE_LIMIT {
             return Ok(too_big(size, "images"));
         }
@@ -119,11 +130,7 @@ fn kind(absolute: &Path, size: u64) -> Result<PreviewKind> {
             height,
         });
     }
-    let extension = absolute
-        .extension()
-        .and_then(std::ffi::OsStr::to_str)
-        .unwrap_or_default()
-        .to_ascii_lowercase();
+    let extension = extension(absolute);
     if extension == "pdf" {
         return Ok(unavailable("PDF is not previewed yet."));
     }
@@ -226,8 +233,7 @@ fn head(path: &Path, limit: u64) -> Result<Vec<u8>> {
     Ok(bytes)
 }
 
-/// The bytes of an image the window draws, under the caps `PreviewOp::Show` checks. A file
-/// outside `root` is refused when there is one.
+/// The bytes of an image the window draws, under `PreviewOp::Show`'s caps and `root`'s boundary.
 #[must_use]
 pub fn preview_image(root: Option<&Path>, absolute: &Path) -> Option<Vec<u8>> {
     let absolute = dunce::canonicalize(absolute).ok()?;
@@ -248,19 +254,51 @@ pub fn preview_image(root: Option<&Path>, absolute: &Path) -> Option<Vec<u8>> {
     (u64::from(width) * u64::from(height) <= PIXEL_LIMIT).then_some(bytes)
 }
 
+/// Whether Preview can show `path` as text, Markdown, CSV or an image, without a full read.
 #[must_use]
 pub fn preview_supports(path: &Path) -> bool {
     let Ok(metadata) = std::fs::metadata(path) else {
         return false;
     };
-    metadata.is_file()
-        && matches!(
-            kind(path, metadata.len()),
-            Ok(PreviewKind::Text { .. }
-                | PreviewKind::Markdown { .. }
-                | PreviewKind::Csv { .. }
-                | PreviewKind::Image { .. })
-        )
+    metadata.is_file() && supports(path, metadata.len())
+}
+
+fn supports(absolute: &Path, size: u64) -> bool {
+    let Ok(prefix) = head(absolute, 16) else {
+        return false;
+    };
+    if image_format(&prefix).is_some() {
+        return size <= IMAGE_LIMIT
+            && std::fs::File::open(absolute)
+                .ok()
+                .map(BufReader::new)
+                .and_then(dimensions)
+                .is_some_and(|(width, height)| {
+                    u64::from(width) * u64::from(height) <= PIXEL_LIMIT
+                });
+    }
+    if extension(absolute) == "pdf" || size > TEXT_LIMIT {
+        return false;
+    }
+    let Ok(sniff) = head(absolute, BINARY_SNIFF as u64) else {
+        return false;
+    };
+    sniff_supports(&sniff, size <= BINARY_SNIFF as u64)
+}
+
+fn sniff_supports(sniff: &[u8], complete: bool) -> bool {
+    if sniff.contains(&0) {
+        return false;
+    }
+    let text = match std::str::from_utf8(sniff) {
+        Ok(text) => text,
+        Err(error) if !complete && error.error_len().is_none() => {
+            std::str::from_utf8(&sniff[..error.valid_up_to()]).unwrap_or_default()
+        }
+        Err(_) => return false,
+    };
+    let text = text.strip_prefix('\u{feff}').unwrap_or(text);
+    !complete || !text.is_empty()
 }
 
 /// One sentence for each dimension that was cut, or `None` when nothing was.
@@ -334,7 +372,11 @@ pub fn human_size(bytes: u64) -> String {
 /// The pixel size a PNG or JPEG header names, for the caps check.
 #[must_use]
 pub fn image_size(bytes: &[u8]) -> Option<(u32, u32)> {
-    image::ImageReader::new(std::io::Cursor::new(bytes))
+    dimensions(Cursor::new(bytes))
+}
+
+fn dimensions<R: BufRead + Seek>(reader: R) -> Option<(u32, u32)> {
+    image::ImageReader::new(reader)
         .with_guessed_format()
         .ok()?
         .into_dimensions()

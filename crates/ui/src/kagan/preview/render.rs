@@ -268,7 +268,10 @@ fn markdown(text: &str, cx: &mut Context<Kagan>) -> AnyElement {
                         .selectable(true)
                         .scrollable(false)
                         .image_source(document_image)
-                        .on_link_click(|url, _, _, cx| {
+                        .on_link_click(|url, event, _, cx| {
+                            if event.is_secondary() {
+                                return false;
+                            }
                             if let Some(url) = web_link(url) {
                                 cx.open_url(url);
                             }

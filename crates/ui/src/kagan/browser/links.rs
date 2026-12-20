@@ -33,9 +33,16 @@ pub(crate) fn chat_links(view: TextView, kagan: &WeakEntity<Kagan>) -> TextView 
 
 pub(super) fn file_link_path(link: &str) -> Option<PathBuf> {
     let url = url::Url::parse(link).ok()?;
-    (url.scheme() == "file")
-        .then(|| url.to_file_path().ok())
-        .flatten()
+    if url.scheme() != "file" {
+        return None;
+    }
+    if url
+        .host_str()
+        .is_some_and(|host| !host.is_empty() && !host.eq_ignore_ascii_case("localhost"))
+    {
+        return None;
+    }
+    url.to_file_path().ok()
 }
 
 pub(in crate::kagan) fn layer(kagan: &Kagan, cx: &App) -> Option<AnyElement> {
