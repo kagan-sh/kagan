@@ -145,6 +145,7 @@ impl Render for Kagan {
         reason = "the window's one element tree with its whole key list"
     )]
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        super::update::offer_whats_new(window, cx);
         self.sync_ask_drafts(window, cx);
         self.sync_window_title(window, cx);
         let main = self.center_body(window, cx);
@@ -197,6 +198,9 @@ impl Render for Kagan {
             .on_action(
                 cx.listener(|this, _: &CloseActivityLog, window, cx| this.close_log(window, cx)),
             )
+            .on_action(|_: &super::WhatsNew, window, cx| {
+                super::update::whats_new_action(window, cx);
+            })
             .on_action(cx.listener(Self::bigger))
             .on_action(cx.listener(Self::smaller))
             .on_action(cx.listener(Self::actual_size))

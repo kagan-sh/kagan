@@ -7,3 +7,4 @@ pub(crate) mod forms;
 pub(crate) mod pages;
 pub(crate) mod review;
 pub(crate) mod shell;
+pub(crate) mod update;

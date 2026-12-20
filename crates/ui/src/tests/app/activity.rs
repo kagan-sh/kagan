@@ -196,6 +196,7 @@ fn offer_update(cx: &mut TestAppContext, dir: &std::path::Path) {
                 UpdateState::Available {
                     version: "99.0.0".into(),
                     notes: String::new(),
+                    notes_markdown: None,
                 },
                 Target::find("macos", &dir.join("kagan"), None, None, &[]),
                 cx,

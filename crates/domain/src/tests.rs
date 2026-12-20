@@ -2267,11 +2267,24 @@ fn update_state_fields_are_camel_case_on_the_wire() {
     let ready = UpdateState::Ready {
         version: "2".into(),
         notes: "notes".into(),
+        notes_markdown: Some("### New\n\n- Faster.".into()),
         at_quit: true,
     };
     let wire = serde_json::to_value(&ready).unwrap();
     assert_eq!(wire["ready"]["atQuit"], true);
+    assert_eq!(wire["ready"]["notesMarkdown"], "### New\n\n- Faster.");
     assert_eq!(serde_json::from_value::<UpdateState>(wire).unwrap(), ready);
+    let older = serde_json::json!({
+        "available": { "version": "2", "notes": "notes" }
+    });
+    assert_eq!(
+        serde_json::from_value::<UpdateState>(older).unwrap(),
+        UpdateState::Available {
+            version: "2".into(),
+            notes: "notes".into(),
+            notes_markdown: None,
+        }
+    );
 }
 
 #[test]
@@ -2376,6 +2389,7 @@ fn an_update_status_survives_the_socket() {
         state: crate::UpdateState::Available {
             version: "0.1.91".into(),
             notes: "https://github.com/kagan-sh/kagan/releases/tag/v0.1.91".into(),
+            notes_markdown: None,
         },
     });
     let text = serde_json::to_string(&status).unwrap();
