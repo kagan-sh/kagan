@@ -52,6 +52,18 @@ fn a_web_view_only_opens_an_allowed_host() {
     assert!(open("javascript:alert(1)").is_err());
     assert!(open("about:blank").is_err());
     assert!(open("http:///missing").is_err());
+    assert_eq!(
+        allowed("https://user@example.com/", &remote).unwrap_err(),
+        REFUSED_HOST
+    );
+    assert_eq!(
+        allowed("http://user@localhost:8080/", &loopback).unwrap_err(),
+        REFUSED_HOST
+    );
+    assert_eq!(
+        allowed("http://user:pass@127.0.0.1:8080/", &loopback).unwrap_err(),
+        REFUSED_HOST
+    );
 }
 
 #[test]
@@ -135,6 +147,12 @@ fn a_loopback_grant_covers_localhost_names_on_its_port() {
         "http://webview-1.localhost.example.com:8080/a",
         "http://.localhost:8080/a",
         "http://webview-1.localhost.:8080/a",
+        "http://..localhost:8080/a",
+        "http://a..localhost:8080/a",
+        "http://.a.localhost:8080/a",
+        "http://localhost.:8080/a",
+        "http://evil-localhost.com:8080/a",
+        "http://localhost.evil.com:8080/a",
     ] {
         assert!(allowed(url, &loopback).is_err(), "{url}");
         assert!(!panel_allows(PLUGIN, &loopback, url), "{url}");
@@ -168,13 +186,23 @@ fn a_panel_allows_safe_frame_documents_of_an_allowed_origin() {
         "data:text/html,<script>alert(1)</script>",
         "about:config",
         "about:blank?x",
+        "about:blank#x",
+        "blob:null/5d1f",
+        "blob:data:text/html,<script>alert(1)</script>",
     ] {
         assert!(!panel_allows(PLUGIN, &grants, target), "{target}");
     }
-    assert_eq!(
-        panel_target(PLUGIN, "ui/index.html", &grants, Some("about:blank")).unwrap_err(),
-        REFUSED_SCHEME
-    );
+    for target in [
+        "about:blank",
+        "about:srcdoc",
+        "blob:http://127.0.0.1:47321/5d1f",
+    ] {
+        assert_eq!(
+            panel_target(PLUGIN, "ui/index.html", &grants, Some(target)).unwrap_err(),
+            REFUSED_SCHEME,
+            "{target}"
+        );
+    }
 }
 
 #[test]

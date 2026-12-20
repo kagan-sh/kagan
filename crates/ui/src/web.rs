@@ -41,6 +41,9 @@ pub(crate) fn allowed(url: &str, grants: &[ViewGrant]) -> Result<(), &'static st
     if !matches!(parsed.scheme(), "http" | "https") {
         return Err(REFUSED_SCHEME);
     }
+    if !parsed.username().is_empty() || parsed.password().is_some() {
+        return Err(REFUSED_HOST);
+    }
     let Some(host) = parsed.host_str() else {
         return Err(REFUSED_SCHEME);
     };
@@ -58,10 +61,7 @@ pub(crate) fn allowed(url: &str, grants: &[ViewGrant]) -> Result<(), &'static st
 }
 
 fn loopback_name(host: &str) -> bool {
-    host == "localhost"
-        || host
-            .strip_suffix(".localhost")
-            .is_some_and(|prefix| !prefix.is_empty())
+    host == "localhost" || (host_token(host) && host.ends_with(".localhost"))
 }
 
 pub(crate) fn panel_allows(plugin: &str, grants: &[ViewGrant], target: &str) -> bool {
