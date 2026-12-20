@@ -5,18 +5,19 @@ use gpui::{
 };
 use kg_core::Workspace;
 use kg_domain::{
-    EnvironmentProvider, GitDetails, Op, OpResult, ThreadDetails, ThreadId, ThreadOp, ThreadRepo,
+    EnvironmentProvider, GitDetails, Op, OpResult, ThreadDetails, ThreadOp, ThreadRepo,
 };
 use kg_kit::component::{ActiveTheme as _, IconName, h_flex, v_flex};
 
 use super::Kagan;
+use super::ThreadKey;
 use super::changes::line;
 use super::controls::control;
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 
 pub(super) struct Details {
-    thread: Option<ThreadId>,
+    key: Option<ThreadKey>,
     read: Option<Result<ThreadDetails, String>>,
     loading: bool,
     reload: bool,
@@ -26,7 +27,7 @@ pub(super) struct Details {
 impl Default for Details {
     fn default() -> Self {
         Self {
-            thread: None,
+            key: None,
             read: None,
             loading: false,
             reload: false,
@@ -36,16 +37,16 @@ impl Default for Details {
 }
 
 impl Details {
-    fn load(&mut self, thread: Option<ThreadId>, cx: &mut Context<Self>) {
-        let Some(thread) = thread else {
-            if self.thread.is_some() || self.read.is_some() {
+    fn load(&mut self, key: Option<ThreadKey>, cx: &mut Context<Self>) {
+        let Some(key) = key else {
+            if self.key.is_some() || self.read.is_some() {
                 *self = Self::default();
                 cx.notify();
             }
             return;
         };
-        if self.thread.as_ref() != Some(&thread) {
-            self.thread = Some(thread.clone());
+        if self.key.as_ref() != Some(&key) {
+            self.key = Some(key.clone());
             self.read = None;
         }
         if self.loading {
@@ -53,13 +54,18 @@ impl Details {
             return;
         }
         self.loading = true;
-        let read = Workspace::dispatch(Op::Thread(ThreadOp::Details { id: thread.clone() }), cx);
+        let read = Workspace::dispatch(
+            Op::Thread(ThreadOp::Details {
+                id: key.thread.clone(),
+            }),
+            cx,
+        );
         self.load = cx.spawn(async move |this, cx| {
             let read = read.await;
             _ = this.update(cx, |this, cx| {
                 this.loading = false;
                 let mut changed = false;
-                if this.thread.as_ref() == Some(&thread) {
+                if this.key.as_ref() == Some(&key) {
                     let next = Some(match read {
                         Ok(OpResult::Details(details)) => Ok(details),
                         Ok(_) => Err("Could not read the details.".to_owned()),
@@ -71,8 +77,8 @@ impl Details {
                     }
                 }
                 if std::mem::take(&mut this.reload) {
-                    let thread = this.thread.clone();
-                    this.load(thread, cx);
+                    let key = this.key.clone();
+                    this.load(key, cx);
                 }
                 if changed {
                     cx.notify();
@@ -150,9 +156,8 @@ impl Kagan {
     }
 
     pub(super) fn load_details(&mut self, cx: &mut Context<Self>) {
-        let thread = self.shown_thread(cx);
-        self.details
-            .update(cx, |details, cx| details.load(thread, cx));
+        let key = self.shown_key(cx);
+        self.details.update(cx, |details, cx| details.load(key, cx));
     }
 }
 

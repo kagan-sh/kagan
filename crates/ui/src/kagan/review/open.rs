@@ -19,9 +19,10 @@ impl Kagan {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(thread) = self.changes.thread.clone() else {
+        let Some(key) = self.changes.key.clone() else {
             return;
         };
+        let thread = key.thread.clone();
         let FileRef {
             repo,
             worktree,
@@ -53,6 +54,7 @@ impl Kagan {
             .active(&thread, self.changes.scope, &path);
         self.open_center(
             crate::kagan::screen::Center::Review(Box::new(Review {
+                key: Some(key),
                 thread,
                 scope: self.changes.scope,
                 path,

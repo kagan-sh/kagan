@@ -362,12 +362,7 @@ fn a_delayed_list_for_the_old_scope_does_not_replace_the_branch_list(cx: &mut Te
     let listed = Ok(cx.foreground_executor().block_test(stale).unwrap());
     cx.update(|cx| {
         kagan.update(cx, |kagan, cx| {
-            kagan.finish_list_read_for_test(
-                thread.clone(),
-                kg_domain::DiffScope::Uncommitted,
-                listed,
-                cx,
-            );
+            kagan.finish_list_read_for_test(&thread, kg_domain::DiffScope::Uncommitted, listed, cx);
         });
     });
     cx.run_until_parked();

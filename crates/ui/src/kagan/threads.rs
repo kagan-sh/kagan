@@ -13,10 +13,32 @@ use crate::terminal::{TerminalView, Typed};
 use gpui::{App, AppContext as _, Context, Focusable as _, PathPromptOptions, Window};
 use kg_core::Workspace;
 use kg_domain::{
-    Op, OpError, OpResult, PreferenceOp, ProjectId, Thread, ThreadId, ThreadOp, archive_span,
+    EnvironmentId, Op, OpError, OpResult, PreferenceOp, ProjectId, Thread, ThreadId, ThreadOp,
+    archive_span,
 };
 
 const MAX_CACHED_CHATS: usize = 8;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct ThreadKey {
+    pub(crate) thread: ThreadId,
+    pub(crate) project: ProjectId,
+    pub(crate) environment: Option<EnvironmentId>,
+}
+
+impl ThreadKey {
+    pub(crate) fn of(thread: ThreadId, cx: &App) -> Option<Self> {
+        let workspace = Workspace::global(cx);
+        let workspace = workspace.read(cx);
+        let entity = workspace.thread(&thread)?;
+        let record = entity.read(cx).record();
+        Some(Self {
+            thread,
+            project: record.project_id.clone(),
+            environment: record.environment_id.clone(),
+        })
+    }
+}
 
 impl Kagan {
     #[cfg(test)]
@@ -39,6 +61,11 @@ impl Kagan {
             Shown::Chat(view) if !self.in_settings() => Some(view.read(cx).thread().clone()),
             Shown::Thread(_) | Shown::Chat(_) | Shown::Nothing | Shown::Start(_) => None,
         }
+    }
+
+    pub(crate) fn shown_key(&self, cx: &App) -> Option<ThreadKey> {
+        let thread = self.shown_thread(cx)?;
+        ThreadKey::of(thread, cx)
     }
 
     pub(crate) fn shown_project(&self, cx: &App) -> Option<ProjectId> {
@@ -179,6 +206,7 @@ impl Kagan {
     }
 
     pub(super) fn shown_changed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.refresh_preview_folder(cx);
         self.load_changes(cx);
         self.load_details(cx);
         self.sync_tabs(window, cx);

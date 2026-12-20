@@ -71,6 +71,7 @@ mod tests;
 mod threads;
 #[cfg(test)]
 pub(crate) use tests::*;
+pub(crate) use threads::ThreadKey;
 mod toast;
 use toast::Toast;
 

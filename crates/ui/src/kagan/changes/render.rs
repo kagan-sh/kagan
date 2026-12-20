@@ -29,7 +29,7 @@ impl Kagan {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
-        if self.changes.thread.is_none() {
+        if self.changes.thread().is_none() {
             return line(
                 "changes-none",
                 "Open a thread to see its changes.",
@@ -72,7 +72,7 @@ impl Kagan {
     }
 
     fn changes_body(&self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        let archived = self.changes.thread.as_ref().is_some_and(|id| {
+        let archived = self.changes.thread().is_some_and(|id| {
             Workspace::global(cx)
                 .read(cx)
                 .thread(id)

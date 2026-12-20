@@ -105,14 +105,14 @@ kg thread delete <id>
 
 ## Move to another project
 
-A thread can be filed under another project without leaving its folder. Press Cmd+Shift+E (`Ctrl+Shift+E` on Windows and Linux), or open the thread's menu → **Move to project**, to open a searchable card of your other projects (naming the current project). Type to filter case-insensitively, Enter moves, Escape closes and restores focus. From a terminal:
+A thread can be filed under another project. Press Cmd+Shift+E (`Ctrl+Shift+E` on Windows and Linux), or open the thread's menu → **Move to project**, to open a searchable card of your other projects (naming the current project). Type to filter case-insensitively, Enter moves, Escape closes and restores focus. From a terminal:
 
 ```bash
 kg thread move <id> --project-id <project>
 kg thread move --self --project-id <project>
 ```
 
-Only the filing changes: title, transcript, folder, branch, child threads, and a running program stay. The folder still belongs to the project that made it, so archiving the thread removes that worktree in that project. A project cannot be removed while a thread filed elsewhere runs in one of its folders; move the thread back or delete it first.
+A thread moved into a standard project takes that project's folder when its folder is a non-git Personal folder, or a project checkout where either folder is a git repository: its stored conversation is cleared and a running program is stopped first so the next turn runs there. Every other move changes only the filing: title, transcript, folder, branch, child threads, and a running program stay. The folder still belongs to the project that made it, so archiving the thread removes that worktree in that project. A project cannot be removed while a thread filed elsewhere runs in one of its folders; move the thread back or delete it first.
 
 ## Notifications
 

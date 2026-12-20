@@ -155,6 +155,7 @@ impl ChatView {
                     if !this.visible {
                         return;
                     }
+                    this.sync_folder(cx);
                     this.read_children(cx);
                     true
                 }
@@ -167,6 +168,7 @@ impl ChatView {
                 this.sync(cx);
             }
         });
+        let folder_key = crate::kagan::ThreadKey::of(thread.clone(), cx);
         let mut this = Self {
             thread,
             kagan,
@@ -188,6 +190,7 @@ impl ChatView {
             composer_scroll: ScrollHandle::new(),
             dismissed: None,
             files: picker::Files::Idle,
+            folder_key,
             command_hint: None,
             editing: None,
             message_focus: BTreeMap::new(),
@@ -285,6 +288,7 @@ impl ChatView {
         }
         self.visible = visible;
         if visible {
+            self.sync_folder(cx);
             self.read_children(cx);
             self.sync(cx);
         } else {
@@ -297,6 +301,7 @@ impl ChatView {
     // read again, because the view is kept and nothing else would read it.
     pub(crate) fn reshown(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.visible = true;
+        self.sync_folder(cx);
         let restored = restore_draft(&self.thread, &self.prompt, window, cx);
         self.thread_refs = restored.thread_refs;
         self.attachments = restored.attachments;
