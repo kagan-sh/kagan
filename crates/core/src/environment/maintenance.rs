@@ -47,10 +47,7 @@ pub(crate) async fn sweep(
             let environments: Vec<(Environment, PathBuf)> = store
                 .all_environments()?
                 .into_iter()
-                .filter_map(|environment| {
-                    let path = paths.get(&environment.project_id)?.clone();
-                    Some((environment, path))
-                })
+                .filter_map(|env| paths.get(&env.project_id).cloned().map(|path| (env, path)))
                 .collect();
             Ok((store.all_threads()?, environments))
         })
@@ -60,29 +57,7 @@ pub(crate) async fn sweep(
     let archived_before = at.0.saturating_sub(GRACE);
     let (retiring, dropped) = this
         .update(cx, |workspace, cx| {
-            let mut retiring = Vec::new();
-            let mut dropped = false;
-            for record in &records {
-                if record
-                    .archived_at
-                    .is_none_or(|archived| archived.0 > archived_before)
-                {
-                    continue;
-                }
-                if let Some(run) = workspace.runs.get_mut(&record.id) {
-                    dropped |= matches!(run.shown, Some(crate::thread::Shown::Ended(_)));
-                    if run.release() {
-                        cx.emit(crate::WorkspaceEvent::Changed);
-                    }
-                    workspace.touch();
-                }
-                if let Some(thread) = workspace.threads.get(&record.id)
-                    && thread.read(cx).running()
-                {
-                    retiring.push(thread.clone());
-                }
-            }
-            (retiring, dropped)
+            release_archived(workspace, &records, archived_before, cx)
         })
         .map_err(closed)?;
     for thread in retiring {
@@ -132,6 +107,40 @@ pub(crate) async fn sweep(
             .await?;
     }
     Ok((changed, retirements))
+}
+
+fn release_archived(
+    workspace: &mut Workspace,
+    records: &[kg_domain::Thread],
+    archived_before: i64,
+    cx: &mut gpui::Context<Workspace>,
+) -> (Vec<gpui::Entity<crate::Thread>>, bool) {
+    let mut retiring = Vec::new();
+    let mut dropped = false;
+    for record in records {
+        if record
+            .archived_at
+            .is_none_or(|archived| archived.0 > archived_before)
+        {
+            continue;
+        }
+        if let Some(run) = workspace.runs.get_mut(&record.id) {
+            let ended = matches!(run.shown, Some(crate::thread::Shown::Ended(_)));
+            dropped |= ended;
+            if run.release() {
+                cx.emit(crate::WorkspaceEvent::Changed);
+                workspace.touch();
+            } else if ended {
+                workspace.touch();
+            }
+        }
+        if let Some(thread) = workspace.threads.get(&record.id)
+            && thread.read(cx).running()
+        {
+            retiring.push(thread.clone());
+        }
+    }
+    (retiring, dropped)
 }
 
 pub(crate) async fn leftovers(

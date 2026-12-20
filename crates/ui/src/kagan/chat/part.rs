@@ -1,3 +1,4 @@
+use gpui::SharedString;
 use std::{
     collections::BTreeMap,
     rc::Rc,
@@ -51,6 +52,7 @@ pub(super) enum RowKind {
     Message {
         role: Role,
         text: String,
+        shared: SharedString,
         message_id: Option<String>,
         staged: Vec<Staged>,
         at: Timestamp,
@@ -137,23 +139,18 @@ impl ToolRow {
             to: at,
         }
     }
-
     pub(super) fn stage(&self) -> ToolStage {
         kind::stage_of(self.call.status)
     }
-
     pub(super) fn running(&self) -> bool {
         self.stage() != ToolStage::Settled
     }
-
     pub(super) fn failed(&self) -> bool {
         self.call.status == Some(ToolStatus::Failed)
     }
-
     pub(super) fn live_body(&self) -> bool {
         self.running() && self.call.output.is_some() && self.call.kind != Some(ToolKind::Execute)
     }
-
     pub(super) fn folds(&self) -> bool {
         self.call.status == Some(ToolStatus::Completed)
             && matches!(
@@ -161,7 +158,6 @@ impl ToolRow {
                 WorkKind::Read | WorkKind::Search | WorkKind::Fetch
             )
     }
-
     pub(super) fn span(&self, now: Option<Timestamp>) -> Option<Duration> {
         match self.stage() {
             ToolStage::Waiting => None,
@@ -559,11 +555,13 @@ impl Transcript {
                 match &mut row.kind {
                     RowKind::Message {
                         text: joined,
+                        shared,
                         staged: kept,
                         ending,
                         ..
                     } => {
                         joined.push_str(text);
+                        *shared = SharedString::from(joined.clone());
                         *ending = prose::ending(joined);
                         if !attachments.is_empty() {
                             kept.clone_from(&staged(attachments));
@@ -600,6 +598,7 @@ impl Transcript {
             RowKind::Message {
                 role,
                 text: text.to_owned(),
+                shared: SharedString::from(text.to_owned()),
                 message_id: message_id.clone(),
                 staged: staged(attachments),
                 at: event.at,
@@ -696,6 +695,7 @@ impl Transcript {
             (
                 RowKind::Message {
                     text: joined,
+                    shared,
                     ending,
                     role,
                     ..
@@ -703,6 +703,7 @@ impl Transcript {
                 None,
             ) => {
                 joined.push_str(text);
+                *shared = SharedString::from(joined.clone());
                 *ending = match role {
                     Role::User => prose::Ending::Words,
                     Role::Agent => prose::ending(joined),

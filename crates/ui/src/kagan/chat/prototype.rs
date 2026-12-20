@@ -179,6 +179,12 @@ impl Placed {
 
 // Hides a frame whose row left the transcript; a page drawn again is shown by its next render.
 pub(crate) fn sync(cx: &mut App) {
+    if cx
+        .try_global::<Prototypes>()
+        .is_none_or(|p| p.pool.pages.is_empty())
+    {
+        return;
+    }
     let theme = web::theme_css(cx);
     let (mut pool, drawn) = {
         let prototypes = cx.default_global::<Prototypes>();
@@ -197,7 +203,6 @@ pub(crate) fn sync(cx: &mut App) {
     );
     cx.default_global::<Prototypes>().pool = pool;
 }
-
 pub(super) fn draw(node: &MarkdownNode, window: &mut Window, cx: &mut App) -> AnyElement {
     let Some(fence) = node.data::<Fence>() else {
         return div().into_any_element();
@@ -208,7 +213,6 @@ pub(super) fn draw(node: &MarkdownNode, window: &mut Window, cx: &mut App) -> An
     let placed = place(&fence.key(), body, Scripts::Inert, window, cx);
     frame(fence, &placed, cx)
 }
-
 pub(crate) fn panel(text: &str, scripts: Scripts, window: &mut Window, cx: &mut App) -> AnyElement {
     let placed = place(&Key::Preview, text, scripts, window, cx);
     let facts = Facts {
@@ -232,7 +236,6 @@ pub(crate) fn panel(text: &str, scripts: Scripts, window: &mut Window, cx: &mut 
         })
         .into_any_element()
 }
-
 fn document(theme: &str, page: &str, scripts: Scripts) -> String {
     let head = format!(
         concat!(
@@ -261,7 +264,6 @@ fn document(theme: &str, page: &str, scripts: Scripts) -> String {
 fn is_own_load(target: &str, document: &str) -> bool {
     target == "about:blank" || target == data_url(document)
 }
-
 fn data_url(document: &str) -> String {
     format!(
         "data:text/html;charset=utf-8;base64,{}",

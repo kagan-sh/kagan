@@ -29,7 +29,7 @@ use crate::ui_registry::Facts;
 pub(super) struct Said<'a> {
     pub(super) id: u64,
     pub(super) role: Role,
-    pub(super) text: &'a str,
+    pub(super) text: &'a SharedString,
     pub(super) staged: &'a [Staged],
     pub(super) at: Timestamp,
     pub(super) who: &'a str,
@@ -42,7 +42,7 @@ pub(super) struct Said<'a> {
 pub(super) struct Menu {
     chat: WeakEntity<ChatView>,
     seq: u64,
-    text: String,
+    text: SharedString,
     edit: bool,
     cont: bool,
 }
@@ -53,7 +53,7 @@ impl Menu {
         chat: &WeakEntity<ChatView>,
         seq: u64,
         role: Role,
-        text: String,
+        text: SharedString,
         cx: &App,
     ) -> Self {
         Self {
@@ -65,7 +65,7 @@ impl Menu {
         }
     }
 
-    pub(super) fn none(chat: WeakEntity<ChatView>, seq: u64, _role: Role, text: String) -> Self {
+    pub(super) fn none(chat: WeakEntity<ChatView>, seq: u64, text: SharedString) -> Self {
         Self {
             chat,
             seq,
@@ -86,7 +86,7 @@ impl Menu {
                 menu_item_with_keys(copy_id.clone(), "Copy", copy_key.clone(), height, gap, None)
             })
             .on_click(move |_, _, cx| {
-                cx.write_to_clipboard(ClipboardItem::new_string(copied.clone()));
+                cx.write_to_clipboard(ClipboardItem::new_string(copied.to_string()));
             }),
         );
         let menu = if self.edit {
@@ -159,7 +159,7 @@ pub(super) fn message_view(
     let user = role == Role::User;
     let element = work::named("message", id);
     let focused = focus.is_focused(window);
-    let copied = text.to_owned();
+    let copied = text.clone();
     let wording = words(said, available, cx);
     let files = file_chips(id, text, staged, said.kagan, window, cx);
     let cards: Vec<&Staged> = staged
@@ -174,7 +174,7 @@ pub(super) fn message_view(
     let cards = super::attach::sent(&cards, cx);
     let hover = Hover {
         at,
-        text: text.to_owned(),
+        text: text.clone(),
         place: Chip::of(available, ending),
         user,
         focused,
@@ -206,12 +206,12 @@ pub(super) fn message_view(
         // Enter or Space on a message the keyboard is on copies it, as its chip's Copy does.
         .on_key_down(move |event: &gpui::KeyDownEvent, _, cx| {
             if matches!(event.keystroke.key.as_str(), "enter" | "space") {
-                cx.write_to_clipboard(ClipboardItem::new_string(copied.clone()));
+                cx.write_to_clipboard(ClipboardItem::new_string(copied.to_string()));
             }
         })
         .ui_observe_as(Facts {
             focus: Some(focus),
-            ..Facts::label(format!("{who}, {}", clock(at)), text.to_owned())
+            ..Facts::label(format!("{who}, {}", clock(at)), text.clone())
         })
         .child(body)
         .when(focused && !user, |message| {
@@ -261,7 +261,7 @@ fn words(said: Said<'_>, available: Option<f32>, cx: &mut App) -> Option<AnyElem
 // An agent's words can hold a prototype fence; the person's own words stay words.
 fn words_view(
     id: u64,
-    text: &str,
+    text: &SharedString,
     thread: &ThreadId,
     kagan: &WeakEntity<crate::kagan::Kagan>,
     blocks: prose::Blocks,
@@ -269,7 +269,7 @@ fn words_view(
 ) -> AnyElement {
     let view = prose::view(
         format!("chat-message-md-{id}"),
-        text.to_owned(),
+        text.clone(),
         super::order(id, 0, 0),
         blocks,
         cx,
@@ -386,7 +386,7 @@ impl Chip {
 // time: two elements on one handle stall the Tab chain.
 struct Hover {
     at: Timestamp,
-    text: String,
+    text: SharedString,
     place: Chip,
     user: bool,
     focused: bool,
@@ -481,7 +481,7 @@ fn hover_actions(id: u64, hover: Hover, cx: &mut App) -> AnyElement {
             // button hides itself the moment the message loses the keyboard.
             .skip_tab()
             .on_click(move |_, _, cx| {
-                cx.write_to_clipboard(ClipboardItem::new_string(text.clone()));
+                cx.write_to_clipboard(ClipboardItem::new_string(text.to_string()));
             }),
         ))
         .ui_container()

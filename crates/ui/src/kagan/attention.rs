@@ -1,10 +1,12 @@
 use crate::theme::Tone;
 use gpui::{App, AppContext as _, Context, Entity, Global, Subscription, Task};
 use kg_core::{Workspace, WorkspaceEvent};
-use kg_domain::{Op, OpError, OpResult, PendingInteraction, Thread, ThreadIndicator, ThreadOp};
+use kg_domain::{EventKind, PendingInteraction, Thread, ThreadIndicator};
 
 pub(crate) struct Attention {
     pub(crate) questions: Vec<PendingInteraction>,
+    loading: bool,
+    reload: bool,
     load: Task<()>,
     _workspace: Subscription,
 }
@@ -14,10 +16,23 @@ pub(crate) fn global(cx: &App) -> Entity<Attention> {
     cx.global::<AttentionGlobal>().0.clone()
 }
 pub(super) fn refreshes(event: &WorkspaceEvent) -> bool {
-    matches!(
-        event,
-        WorkspaceEvent::Changed | WorkspaceEvent::Event { .. } | WorkspaceEvent::Waiting(_)
-    )
+    match event {
+        WorkspaceEvent::Changed | WorkspaceEvent::Waiting(_) => true,
+        WorkspaceEvent::Event { event, .. } => {
+            matches!(
+                &event.kind,
+                EventKind::Answered { .. }
+                    | EventKind::Commands { .. }
+                    | EventKind::Deleted
+                    | EventKind::Rewound { .. }
+                    | EventKind::Stopped
+                    | EventKind::Exited { .. }
+                    | EventKind::Failed { .. }
+                    | EventKind::TurnEnded { .. }
+            ) || matches!(&event.kind, EventKind::Tool(call) if call.approval.is_some())
+        }
+        _ => false,
+    }
 }
 
 pub(crate) fn init(cx: &mut App) {
@@ -30,6 +45,8 @@ pub(crate) fn init(cx: &mut App) {
         });
         let mut this = Attention {
             questions: Vec::new(),
+            loading: false,
+            reload: false,
             load: Task::ready(()),
             _workspace: watch,
         };
@@ -48,40 +65,24 @@ impl Attention {
     }
 
     fn load(&mut self, cx: &mut Context<Self>) {
-        let listed = Workspace::dispatch(
-            Op::Thread(ThreadOp::List {
-                project_id: None,
-                archived: Some(false),
-                limit: None,
-                before: None,
-            }),
-            cx,
-        );
+        if self.loading {
+            self.reload = true;
+            return;
+        }
+        self.loading = true;
+        let query = Workspace::global(cx).read(cx).active_pending_interactions();
         self.load = cx.spawn(async move |this, cx| {
-            let Ok(OpResult::Threads(threads)) = listed.await else {
-                return;
-            };
-            let asked = cx.update(|cx| {
-                threads
-                    .into_iter()
-                    .map(|thread| {
-                        Workspace::dispatch(
-                            Op::Thread(ThreadOp::Interactions { id: thread.id }),
-                            cx,
-                        )
-                    })
-                    .collect::<Vec<Task<Result<OpResult, OpError>>>>()
-            });
-            let mut questions = Vec::new();
-            for task in asked {
-                if let Ok(OpResult::Interactions(list)) = task.await {
-                    questions.extend(list);
-                }
-            }
+            let result = query.await;
             _ = this.update(cx, |this, cx| {
-                if this.questions != questions {
+                this.loading = false;
+                if let Some(questions) = result
+                    && this.questions != questions
+                {
                     this.questions = questions;
                     cx.notify();
+                }
+                if std::mem::take(&mut this.reload) {
+                    this.load(cx);
                 }
             });
         });
@@ -90,14 +91,7 @@ impl Attention {
 
 #[cfg(any(target_os = "macos", test))]
 pub(crate) fn count(cx: &App) -> usize {
-    let workspace = Workspace::global(cx);
-    let workspace = workspace.read(cx);
-    workspace
-        .sidebar(cx)
-        .threads
-        .iter()
-        .filter(|thread| workspace.thread_indicator(thread, cx) == ThreadIndicator::Needs)
-        .count()
+    Workspace::global(cx).read(cx).needs_count(cx)
 }
 
 pub(crate) fn tone(indicator: ThreadIndicator) -> Tone {

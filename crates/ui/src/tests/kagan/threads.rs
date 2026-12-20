@@ -2190,3 +2190,50 @@ fn escape_closes_the_parent_card_and_returns_the_keyboard(cx: &mut TestAppContex
     assert!(!shows(cx, window, "thread-parent-search"));
     assert_eq!(focused_name(cx, window), opener);
 }
+
+#[gpui::test]
+fn chat_cache_is_bounded_by_lru_limit(cx: &mut TestAppContext) {
+    let (kagan, window, data) = super::open_empty(cx);
+    let project_id = ProjectId("prj_cache".into());
+    {
+        let store = kg_store::Store::open(data.path().join("kagan.sqlite3")).unwrap();
+        store
+            .put_project(&kg_domain::Project {
+                id: project_id.clone(),
+                kind: kg_domain::ProjectKind::Standard,
+                name: "cache-proj".into(),
+                path: "/tmp/cache-proj".into(),
+                git_remote_url: None,
+                sort: 0,
+                program: None,
+            })
+            .unwrap();
+        for idx in 0..12 {
+            let mut thread = super::acp_thread(
+                ThreadId(format!("thr_cache_{idx:02}")),
+                &format!("Chat {idx}"),
+                kg_domain::ThreadStatus::Idle,
+            );
+            thread.project_id = project_id.clone();
+            store.put_thread(&thread).unwrap();
+        }
+    }
+    super::refresh_thread(cx, &ThreadId("thr_cache_00".into()));
+    for idx in 0..12 {
+        let id = ThreadId(format!("thr_cache_{idx:02}"));
+        cx.update_window(window, |_, window, cx| {
+            kagan.update(cx, |kagan, cx| kagan.select(id, window, cx));
+        })
+        .unwrap();
+        cx.run_until_parked();
+    }
+    let cached = kagan.read_with(cx, |kagan, _| kagan.cached_chats_for_test());
+    assert!(
+        cached <= 8,
+        "cached chat views must stay bounded, got {cached}"
+    );
+    assert_eq!(
+        cx.update(|cx| kagan.read(cx).shown_thread(cx)),
+        Some(ThreadId("thr_cache_11".into()))
+    );
+}

@@ -16,7 +16,14 @@ use kg_domain::{
     Op, OpError, OpResult, PreferenceOp, ProjectId, Thread, ThreadId, ThreadOp, archive_span,
 };
 
+const MAX_CACHED_CHATS: usize = 8;
+
 impl Kagan {
+    #[cfg(test)]
+    pub(crate) fn cached_chats_for_test(&self) -> usize {
+        self.chats.len()
+    }
+
     pub(super) fn listed<'a>(&'a self, cx: &'a App) -> impl Iterator<Item = &'a Thread> {
         self.sidebar
             .read(cx)
@@ -116,24 +123,28 @@ impl Kagan {
             self.cancel_build_start();
         }
         // A chat of a thread that is gone is not shown again, so it is let go here.
-        let stale: Vec<ThreadId> = self
-            .chats
-            .keys()
-            .filter(|id| self.record(id, cx).is_none())
-            .cloned()
-            .collect();
-        for id in stale {
-            self.chats.remove(&id);
+        let mut stale = Vec::new();
+        for (cached_id, _) in &self.chats {
+            if self.record(cached_id, cx).is_none() {
+                stale.push(cached_id.clone());
+            }
         }
+        self.chats
+            .retain(|(cached_id, _)| !stale.contains(cached_id));
         let chat = self
             .record(&id, cx)
             .is_some_and(|thread| thread.link == kg_domain::Link::Acp);
         if chat {
             let entity = cx.entity().downgrade();
-            let cached = self.chats.get(&id).cloned();
-            let view = if let Some(view) = cached {
-                view.update(cx, |view, cx| view.reshown(window, cx));
-                view
+            let view = if let Some(pos) = self
+                .chats
+                .iter()
+                .position(|(cached_id, _)| cached_id == &id)
+            {
+                let entry = self.chats.remove(pos);
+                entry.1.update(cx, |view, cx| view.reshown(window, cx));
+                self.chats.push(entry);
+                self.chats[self.chats.len() - 1].1.clone()
             } else {
                 let view = cx.new(|cx| {
                     crate::kagan::chat::ChatView::new(
@@ -144,7 +155,10 @@ impl Kagan {
                         cx,
                     )
                 });
-                self.chats.insert(id.clone(), view.clone());
+                self.chats.push((id.clone(), view.clone()));
+                while self.chats.len() > MAX_CACHED_CHATS {
+                    self.chats.remove(0);
+                }
                 view
             };
             self.show_work(Shown::Chat(view), window, cx);

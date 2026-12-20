@@ -58,18 +58,25 @@ impl Details {
             let read = read.await;
             _ = this.update(cx, |this, cx| {
                 this.loading = false;
+                let mut changed = false;
                 if this.thread.as_ref() == Some(&thread) {
-                    this.read = Some(match read {
+                    let next = Some(match read {
                         Ok(OpResult::Details(details)) => Ok(details),
                         Ok(_) => Err("Could not read the details.".to_owned()),
                         Err(error) => Err(format!("Could not read the details: {error}")),
                     });
+                    if this.read != next {
+                        this.read = next;
+                        changed = true;
+                    }
                 }
                 if std::mem::take(&mut this.reload) {
                     let thread = this.thread.clone();
                     this.load(thread, cx);
                 }
-                cx.notify();
+                if changed {
+                    cx.notify();
+                }
             });
         });
     }

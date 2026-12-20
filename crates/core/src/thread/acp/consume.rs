@@ -29,11 +29,12 @@ pub(super) async fn consume(
 ) {
     let executor = cx.background_executor().clone();
     let mut pending = None;
-    let mut thoughts = ThoughtBatcher::new();
+    let mut thoughts = ChunkBatcher::new(THOUGHT_FLUSH_AFTER);
+    let mut messages = ChunkBatcher::new(MESSAGE_FLUSH_AFTER);
     loop {
         let event = match pending.take() {
             Some(event) => event,
-            None => match thoughts.waits(executor.now()) {
+            None => match next_wait(&thoughts, &messages, executor.now()) {
                 Some(wait) => {
                     let receive = Box::pin(events.recv());
                     let timeout = Box::pin(executor.timer(wait));
@@ -43,8 +44,31 @@ pub(super) async fn consume(
                             Err(_) => break,
                         },
                         futures::future::Either::Right(_) => {
-                            flush_thoughts(this, &id, thoughts.take_buffered(), again, at, cx)
+                            let now = executor.now();
+                            if thoughts.waits(now) == Some(Duration::ZERO) {
+                                flush_chunks(
+                                    this,
+                                    &id,
+                                    true,
+                                    thoughts.take_buffered(),
+                                    again,
+                                    at,
+                                    cx,
+                                )
                                 .await;
+                            }
+                            if messages.waits(now) == Some(Duration::ZERO) {
+                                flush_chunks(
+                                    this,
+                                    &id,
+                                    false,
+                                    messages.take_buffered(),
+                                    again,
+                                    at,
+                                    cx,
+                                )
+                                .await;
+                            }
                             continue;
                         }
                     }
@@ -61,8 +85,9 @@ pub(super) async fn consume(
                 text,
                 message_id,
             } => {
+                flush_chunks(this, &id, false, messages.end(), again, at, cx).await;
                 let writes = thoughts.push(message_id, text, executor.now());
-                flush_thoughts(this, &id, writes, again, at, cx).await;
+                flush_chunks(this, &id, true, writes, again, at, cx).await;
                 continue;
             }
             AcpEvent::Chunk {
@@ -70,15 +95,15 @@ pub(super) async fn consume(
                 text,
                 message_id,
             } => {
-                flush_thoughts(this, &id, thoughts.end(), again, at, cx).await;
-                AcpEvent::Chunk {
-                    thought: false,
-                    text: joined(text, message_id.as_deref(), &events, &mut pending),
-                    message_id,
-                }
+                flush_chunks(this, &id, true, thoughts.end(), again, at, cx).await;
+                let text = joined(text, message_id.as_deref(), &events, &mut pending);
+                let writes = messages.push(message_id, text, executor.now());
+                flush_chunks(this, &id, false, writes, again, at, cx).await;
+                continue;
             }
             other => {
-                flush_thoughts(this, &id, thoughts.end(), again, at, cx).await;
+                flush_chunks(this, &id, true, thoughts.end(), again, at, cx).await;
+                flush_chunks(this, &id, false, messages.end(), again, at, cx).await;
                 other
             }
         };
@@ -89,25 +114,38 @@ pub(super) async fn consume(
             ));
         }
     }
-    flush_thoughts(this, &id, thoughts.end(), again, at, cx).await;
+    flush_chunks(this, &id, true, thoughts.end(), again, at, cx).await;
+    flush_chunks(this, &id, false, messages.end(), again, at, cx).await;
 }
 
 const THOUGHT_FLUSH_AFTER: Duration = Duration::from_millis(1500);
-const THOUGHT_FLUSH_BYTES: usize = 4096;
+const MESSAGE_FLUSH_AFTER: Duration = Duration::from_millis(40);
+const CHUNK_FLUSH_BYTES: usize = 4096;
 
-struct ThoughtBatcher {
-    active: Option<ActiveThought>,
+fn next_wait(thoughts: &ChunkBatcher, messages: &ChunkBatcher, now: Instant) -> Option<Duration> {
+    match (thoughts.waits(now), messages.waits(now)) {
+        (Some(a), Some(b)) => Some(a.min(b)),
+        (a, b) => a.or(b),
+    }
 }
 
-struct ActiveThought {
+struct ChunkBatcher {
+    flush_after: Duration,
+    active: Option<ActiveChunk>,
+}
+
+struct ActiveChunk {
     id: Option<String>,
     buffered: String,
     since: Option<Instant>,
 }
 
-impl ThoughtBatcher {
-    fn new() -> Self {
-        Self { active: None }
+impl ChunkBatcher {
+    fn new(flush_after: Duration) -> Self {
+        Self {
+            flush_after,
+            active: None,
+        }
     }
 
     fn push(
@@ -121,8 +159,8 @@ impl ThoughtBatcher {
         {
             held.buffered.push_str(&text);
             let since = held.since.get_or_insert(now);
-            if held.buffered.len() >= THOUGHT_FLUSH_BYTES
-                || now.saturating_duration_since(*since) >= THOUGHT_FLUSH_AFTER
+            if held.buffered.len() >= CHUNK_FLUSH_BYTES
+                || now.saturating_duration_since(*since) >= self.flush_after
             {
                 let buffered = std::mem::take(&mut held.buffered);
                 held.since = None;
@@ -132,7 +170,7 @@ impl ThoughtBatcher {
         }
         let mut writes = self.take_buffered();
         writes.push((message_id.clone(), text));
-        self.active = Some(ActiveThought {
+        self.active = Some(ActiveChunk {
             id: message_id,
             buffered: String::new(),
             since: None,
@@ -147,7 +185,7 @@ impl ThoughtBatcher {
         }
         let since = held.since?;
         let held_for = now.saturating_duration_since(since);
-        Some(THOUGHT_FLUSH_AFTER.saturating_sub(held_for))
+        Some(self.flush_after.saturating_sub(held_for))
     }
 
     fn take_buffered(&mut self) -> Vec<(Option<String>, String)> {
@@ -168,9 +206,10 @@ impl ThoughtBatcher {
     }
 }
 
-async fn flush_thoughts(
+async fn flush_chunks(
     this: &WeakEntity<Workspace>,
     id: &ThreadId,
+    thought: bool,
     writes: Vec<(Option<String>, String)>,
     again: bool,
     at: kg_domain::Timestamp,
@@ -178,7 +217,7 @@ async fn flush_thoughts(
 ) {
     for (message_id, text) in writes {
         let event = AcpEvent::Chunk {
-            thought: true,
+            thought,
             text,
             message_id,
         };

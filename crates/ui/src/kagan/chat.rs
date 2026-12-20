@@ -144,6 +144,7 @@ pub(crate) struct ChatView {
     editing: Option<Editing>,
     message_focus: BTreeMap<u64, FocusHandle>,
     working: bool,
+    visible: bool,
     // The width the transcript's rows had at the last paint, which a row cuts its title to, and
     // the height of the scroll track, which a tick's place in the transcript is mapped onto.
     row_width: Option<f32>,

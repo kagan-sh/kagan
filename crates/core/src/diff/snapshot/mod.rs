@@ -68,14 +68,18 @@ pub(super) fn ends(
     query: &DiffQuery,
 ) -> std::result::Result<(Snapshot, Snapshot, Option<String>), DiffError> {
     match query.scope {
-        DiffScope::Uncommitted => Ok((
-            Snapshot {
-                tree: head_or_empty(root)?,
-                ..Snapshot::default()
-            },
-            snapshot(root)?,
-            None,
-        )),
+        DiffScope::Uncommitted => {
+            let head = head_or_empty(root)?;
+            let right = snapshot(root, Some(&head))?;
+            Ok((
+                Snapshot {
+                    tree: head,
+                    ..Snapshot::default()
+                },
+                right,
+                None,
+            ))
+        }
         DiffScope::Branch => {
             let base = resolve_base(root, query.base.as_deref(), hint)?;
             let tip = commit_of(root, &base)
@@ -86,7 +90,7 @@ pub(super) fn ends(
                     tree: merge,
                     ..Snapshot::default()
                 },
-                snapshot(root)?,
+                snapshot(root, None)?,
                 Some(base),
             ))
         }
@@ -143,20 +147,38 @@ fn commit_of(root: &Path, rev: &str) -> Result<String> {
     )
 }
 
-fn snapshot(root: &Path) -> Result<Snapshot> {
+fn snapshot(root: &Path, head: Option<&str>) -> Result<Snapshot> {
     let git_dir = PathBuf::from(git_text(root, &["rev-parse", "--absolute-git-dir"], None)?);
-    let index = TempIndex(git_dir.join(format!("kg-diff-index-{}", uuid::Uuid::new_v4())));
     let real = git_dir.join("index");
-    if real.exists() {
+    let has_real = real.exists();
+    if has_real {
+        let names = changed_names(root, None)?;
+        if names.is_empty() {
+            let tree = match head {
+                Some(head) => head.to_owned(),
+                None => head_or_empty(root)?,
+            };
+            return Ok(Snapshot {
+                tree,
+                skipped: BTreeMap::new(),
+            });
+        }
+        let index = TempIndex(git_dir.join(format!("kg-diff-index-{}", uuid::Uuid::new_v4())));
         std::fs::copy(&real, &index.0)?;
         // A newer copy makes git trust entries whose size and timestamp still match.
         std::fs::File::options()
             .write(true)
             .open(&index.0)?
             .set_modified(std::fs::metadata(&real)?.modified()?)?;
-    } else {
-        git_ok(root, &["read-tree", "--empty"], Some(&index.0))?;
+        return build_snapshot(root, &index.0, &names);
     }
+    let index = TempIndex(git_dir.join(format!("kg-diff-index-{}", uuid::Uuid::new_v4())));
+    git_ok(root, &["read-tree", "--empty"], Some(&index.0))?;
+    let names = changed_names(root, Some(&index.0))?;
+    build_snapshot(root, &index.0, &names)
+}
+
+fn changed_names(root: &Path, index: Option<&Path>) -> Result<Vec<u8>> {
     let mut names = git_ok(
         root,
         &[
@@ -167,10 +189,14 @@ fn snapshot(root: &Path) -> Result<Snapshot> {
             "--others",
             "--exclude-standard",
         ],
-        Some(&index.0),
+        index,
     )?;
     names.extend(diff(root, &["--cached", "--name-only", "-z"])?);
-    let indexed = indexed_paths(root, &index.0)?;
+    Ok(names)
+}
+
+fn build_snapshot(root: &Path, index: &Path, names: &[u8]) -> Result<Snapshot> {
+    let mut indexed: Option<BTreeSet<Vec<u8>>> = None;
     let mut skipped = BTreeMap::new();
     let mut include = Vec::new();
     for path in names
@@ -181,15 +207,21 @@ fn snapshot(root: &Path) -> Result<Snapshot> {
             .map_err(|_| OpError::Failed("a git path is not UTF-8".into()))?;
         // `git add` rejects a pathspec that matches nothing. A staged delete is already gone from this index copy.
         let on_disk = std::fs::symlink_metadata(root.join(&path)).is_ok();
-        if !on_disk && !indexed.contains(path.as_bytes()) {
-            continue;
+        if !on_disk {
+            let set = match indexed.as_ref() {
+                Some(set) => set,
+                None => indexed.insert(indexed_paths(root, index)?),
+            };
+            if !set.contains(path.as_bytes()) {
+                continue;
+            }
         }
         if let Some(mut omitted) = skip(&root.join(&path))? {
             omitted.object = git_text(root, &["hash-object", "--no-filters", "--", &path], None)?;
             git_ok(
                 root,
                 &["update-index", "--force-remove", "--", &path],
-                Some(&index.0),
+                Some(index),
             )?;
             skipped.insert(path, omitted);
         } else {
@@ -199,10 +231,10 @@ fn snapshot(root: &Path) -> Result<Snapshot> {
     for chunk in include.chunks(256) {
         let mut args = vec!["--literal-pathspecs", "add", "-A", "--"];
         args.extend(chunk.iter().map(String::as_str));
-        git_ok(root, &args, Some(&index.0))?;
+        git_ok(root, &args, Some(index))?;
     }
     Ok(Snapshot {
-        tree: git_text(root, &["write-tree"], Some(&index.0))?,
+        tree: git_text(root, &["write-tree"], Some(index))?,
         skipped,
     })
 }
@@ -229,11 +261,7 @@ fn skip(path: &Path) -> Result<Option<Skipped>> {
     let binary = if too_large {
         false
     } else {
-        let mut body = Vec::new();
-        std::fs::File::open(path)?
-            .take(FILE_LIMIT + 1)
-            .read_to_end(&mut body)?;
-        body.contains(&0)
+        contains_nul(path, FILE_LIMIT + 1)?
     };
     if !too_large && !binary {
         return Ok(None);
@@ -249,6 +277,20 @@ fn skip(path: &Path) -> Result<Option<Skipped>> {
             .map_err(|error| OpError::Failed(error.to_string()))?
             .as_nanos(),
     }))
+}
+
+fn contains_nul(path: &Path, limit: u64) -> std::io::Result<bool> {
+    let mut reader = std::fs::File::open(path)?.take(limit);
+    let mut buf = [0u8; 8192];
+    loop {
+        let read = reader.read(&mut buf)?;
+        if read == 0 {
+            return Ok(false);
+        }
+        if buf[..read].contains(&0) {
+            return Ok(true);
+        }
+    }
 }
 
 fn head_or_empty(root: &Path) -> Result<String> {

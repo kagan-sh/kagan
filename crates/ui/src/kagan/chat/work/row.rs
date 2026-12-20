@@ -1,3 +1,5 @@
+use std::cell::RefCell;
+use std::collections::HashMap;
 use std::rc::Rc;
 
 use gpui::WeakEntity;
@@ -73,6 +75,24 @@ pub(super) fn state_of(tone: Tone) -> Option<&'static str> {
     matches!(tone, Tone::Busy | Tone::Failed).then(|| tone.word())
 }
 
+#[derive(PartialEq, Eq, Hash)]
+struct CutKey {
+    title: String,
+    label: Option<String>,
+    badge: Option<String>,
+    state: Option<&'static str>,
+    meta: Option<String>,
+    dims: (bool, [u32; 5]),
+    family: SharedString,
+    ui_family: SharedString,
+}
+
+const CUT_CACHE_CAP: usize = 256;
+
+thread_local! {
+    static CUT_CACHE: RefCell<HashMap<CutKey, String>> = RefCell::new(HashMap::new());
+}
+
 // A row's title is the one part that gives way, so it is cut on a word to the room the row has
 // left after the points it sits in, its leading slot, its label, its badge and its right-hand
 // slot; the tooltip carries the whole title.
@@ -81,31 +101,63 @@ fn cut_to(title: &str, face: &Face, width: Option<f32>, window: &mut Window, cx:
         return title.to_owned();
     };
     let mono = face.title_mono;
+    let ui_family = cx.theme().font_family.clone();
     let family = if mono {
         cx.theme().mono_font_family.clone()
     } else {
-        cx.theme().font_family.clone()
+        ui_family.clone()
     };
     let size = crate::theme::type_caption(cx);
+    let key = CutKey {
+        title: title.to_owned(),
+        label: face.label.clone(),
+        badge: face.badge.clone(),
+        state: face.state,
+        meta: face.meta.clone(),
+        dims: (
+            mono,
+            [
+                face.weight.0.to_bits(),
+                width.to_bits(),
+                face.indent.to_bits(),
+                size.to_bits(),
+                space(SpaceStep::Sm, cx).to_bits(),
+            ],
+        ),
+        family: family.clone(),
+        ui_family,
+    };
+    if let Some(hit) = CUT_CACHE.with(|cache| cache.borrow().get(&key).cloned()) {
+        return hit;
+    }
     let room = room(face, width, window, cx);
     let full = text_width(title, &family, size, FontWeight::NORMAL, window);
-    if full <= room {
-        return title.to_owned();
-    }
-    // The longest cut that fits, searched by count because only a measured cut can say so.
-    let mut fits = |keep: usize| {
-        text_width(&cut(title, keep), &family, size, FontWeight::NORMAL, window) <= room
-    };
-    let (mut lo, mut hi) = (0, title.chars().count());
-    while lo < hi {
-        let mid = (lo + hi).div_ceil(2);
-        if fits(mid) {
-            lo = mid;
-        } else {
-            hi = mid - 1;
+    let shown = if full <= room {
+        title.to_owned()
+    } else {
+        // The longest cut that fits, searched by count because only a measured cut can say so.
+        let mut fits = |keep: usize| {
+            text_width(&cut(title, keep), &family, size, FontWeight::NORMAL, window) <= room
+        };
+        let (mut lo, mut hi) = (0, title.chars().count());
+        while lo < hi {
+            let mid = (lo + hi).div_ceil(2);
+            if fits(mid) {
+                lo = mid;
+            } else {
+                hi = mid - 1;
+            }
         }
-    }
-    cut(title, lo)
+        cut(title, lo)
+    };
+    CUT_CACHE.with(|cache| {
+        let mut cache = cache.borrow_mut();
+        if cache.len() >= CUT_CACHE_CAP {
+            cache.clear();
+        }
+        cache.insert(key, shown.clone());
+    });
+    shown
 }
 
 // The points a row's title has after its indent, leading slot, label, badge, right-hand slot and gaps.

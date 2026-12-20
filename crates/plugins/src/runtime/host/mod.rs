@@ -89,8 +89,8 @@ fn init_inner(cx: &mut App, safe_mode: bool) -> Task<Result<()>> {
         next_generation: 0,
         permits: BTreeMap::new(),
         drop_pages: None,
-        _events: cx.subscribe(&workspace, |_, _, event, cx| {
-            PluginHost::deliver_workspace_event(event, cx);
+        _events: cx.subscribe(&workspace, |host, _, event, cx| {
+            host.deliver_workspace_event(event, cx);
         }),
         _quit: cx.on_app_quit(PluginHost::stop_programs),
         #[cfg(test)]
@@ -368,14 +368,20 @@ pub(crate) struct Active {
     pub(crate) _schedules: Vec<Task<()>>,
 }
 
+impl Active {
+    fn subscribes(&self, kind: &str) -> bool {
+        self.manifest
+            .events
+            .iter()
+            .any(|sub| sub.strip_prefix("thread.") == Some(kind))
+    }
+}
 pub(crate) struct Loading {
     pub(crate) generation: u64,
     pub(crate) waiters: Vec<async_channel::Sender<Result<Rc<Jobs>>>>,
 }
-
 // Kept apart from the other settings so `host.settings()` never shows them. `None` until picked.
 pub(crate) type Agents = Rc<RefCell<BTreeMap<String, Option<AgentChoice>>>>;
-
 pub(crate) struct Discovered {
     pub(crate) manifest: Manifest,
     pub(crate) schemas: Vec<Schema>,
@@ -383,12 +389,10 @@ pub(crate) struct Discovered {
     pub(crate) icons: BTreeMap<String, Vec<u8>>,
     pub(crate) themes: Vec<(String, ThemeFile)>,
 }
-
 pub(crate) struct Schema {
     pub(crate) value: Value,
     pub(crate) validator: crate::schema::Validator,
 }
-
 pub(crate) struct Loaded {
     pub(crate) _runtime: ScriptRuntime,
     pub(crate) jobs: Rc<Jobs>,
@@ -397,7 +401,6 @@ pub(crate) struct Loaded {
     pub(crate) watches: crate::runtime::watch::Watches,
     pub(crate) sidecar: crate::sidecar::Sidecar,
 }
-
 impl Drop for Loaded {
     fn drop(&mut self) {
         self.sidecar.close();
@@ -546,24 +549,19 @@ impl PluginHost {
             cx.notify();
         }
     }
-}
-impl PluginHost {
     /// Registers a UI hook that drops a plugin's native pages when it stops or is removed.
     pub fn set_drop_pages(&mut self, drop_pages: DropPages) {
         self.drop_pages = Some(drop_pages);
     }
-
     pub(crate) fn drop_pages(&self, id: &PluginId, stores: &[[u8; 16]], cx: &mut App) {
         if let Some(drop_pages) = &self.drop_pages {
             drop_pages(id, stores, cx);
         }
     }
-
     #[must_use]
     pub fn global(cx: &App) -> Entity<Self> {
         cx.global::<PluginHostGlobal>().0.clone()
     }
-
     #[must_use]
     pub fn try_global(cx: &App) -> Option<Entity<Self>> {
         cx.try_global::<PluginHostGlobal>()
@@ -642,7 +640,6 @@ impl PluginHost {
         let activation = self.next_activation;
         self.retarget(id, Some(activation));
     }
-
     fn retarget(&mut self, id: &PluginId, activation: Option<u64>) {
         let permit = self
             .permits
@@ -650,29 +647,29 @@ impl PluginHost {
             .or_insert_with(|| Arc::new(Mutex::new(None)));
         *kg_process::lock(permit) = activation;
     }
-}
-impl PluginHost {
+    pub(crate) fn has_event_subscriber(&self, kind: &str) -> bool {
+        self.active.values().any(|active| active.subscribes(kind))
+    }
     fn deliver_event(
         &mut self,
         event: &Event,
         project_id: &kg_domain::ProjectId,
         cx: &mut Context<Self>,
     ) {
-        let subscription = format!("thread.{}", event.kind.type_name());
+        let kind = event.kind.type_name();
         let plugins: Vec<PluginId> = self
             .active
             .iter()
-            .filter(|(_, active)| active.manifest.events.contains(&subscription))
+            .filter(|(_, active)| active.subscribes(kind))
             .map(|(id, _)| id.clone())
             .collect();
         if plugins.is_empty() {
             return;
         }
         let data = event_data(&event.kind);
-        let thread_id = &event.thread_id;
         let job = Job::Event {
-            type_name: event.kind.type_name(),
-            thread_id,
+            type_name: kind,
+            thread_id: &event.thread_id,
             project_id,
             data: &data,
         };
@@ -680,21 +677,24 @@ impl PluginHost {
             post(self, &plugin, &job, cx);
         }
     }
-}
-impl PluginHost {
-    pub(crate) fn deliver_workspace_event(event: &kg_core::WorkspaceEvent, cx: &mut Context<Self>) {
+    pub(crate) fn deliver_workspace_event(
+        &self,
+        event: &kg_core::WorkspaceEvent,
+        cx: &mut Context<Self>,
+    ) {
         let kg_core::WorkspaceEvent::Event { event, project_id } = event else {
             return;
         };
-        let event = event.clone();
-        let project_id = project_id.clone();
+        if !self.has_event_subscriber(event.kind.type_name()) {
+            return;
+        }
+        let (event, project_id) = (event.clone(), project_id.clone());
         cx.spawn(async move |host, cx| {
             // The host is gone when kagan is closing.
             let _ = host.update(cx, |host, cx| host.deliver_event(&event, &project_id, cx));
         })
         .detach();
     }
-
     pub(crate) fn stop_programs(
         &mut self,
         cx: &mut Context<Self>,
