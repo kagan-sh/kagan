@@ -480,8 +480,11 @@ fn a_link_that_cannot_open_falls_back_and_leaves_the_tab_unchanged(cx: &mut Test
 #[gpui::test]
 fn a_second_unopenable_link_leaves_no_dead_tab_behind(cx: &mut TestAppContext) {
     let (kagan, window, thread) = open_empty_browser(cx);
+    cx.simulate_input(window, "alpha.example");
+    cx.simulate_keystrokes(window, "enter");
+    cx.run_until_parked();
     let before = tabs_for(cx, &kagan, &thread);
-    open_link(cx, window, &kagan, "https://alpha.example/one");
+    assert_eq!(before, vec![(1, true, "alpha.example".into())]);
     open_link(cx, window, &kagan, "https://beta.example/two");
     assert_eq!(cx.opened_url().as_deref(), Some("https://beta.example/two"));
     assert_eq!(tabs_for(cx, &kagan, &thread), before);
@@ -493,12 +496,25 @@ fn a_failed_link_to_a_closed_tab_restores_the_active_tab(cx: &mut TestAppContext
     click(cx, window, "browser-tab-add");
     draw(cx, window);
     click(cx, window, "browser-tab-1");
+    cx.update_window(window, |_, window, cx| {
+        kagan.update(cx, |kagan, cx| {
+            kagan.focus_browser_address_for_test(window, cx);
+        });
+    })
+    .unwrap();
     cx.simulate_input(window, "alpha.example");
     cx.simulate_keystrokes(window, "enter");
     cx.run_until_parked();
     click(cx, window, "browser-tab-2");
     draw(cx, window);
     let before = tabs_for(cx, &kagan, &thread);
+    assert_eq!(
+        before,
+        vec![
+            (1, false, "alpha.example".into()),
+            (2, true, "New tab".into())
+        ]
+    );
     open_link(cx, window, &kagan, "https://alpha.example/");
     assert_eq!(cx.opened_url().as_deref(), Some("https://alpha.example/"));
     assert_eq!(tabs_for(cx, &kagan, &thread), before);

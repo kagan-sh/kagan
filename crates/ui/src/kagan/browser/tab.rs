@@ -56,7 +56,7 @@ impl BrowserTab {
 }
 
 #[derive(Debug, PartialEq, Eq)]
-pub(in crate::kagan) enum LinkTab {
+pub(super) enum LinkTab {
     Matched(u32),
     Reused(u32),
     Created(u32),
