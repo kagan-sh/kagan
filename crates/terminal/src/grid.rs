@@ -141,7 +141,7 @@ pub enum Ansi {
 }
 
 impl Ansi {
-    const ALL: [Self; 16] = [
+    pub const ALL: [Self; 16] = [
         Self::Black,
         Self::Red,
         Self::Green,

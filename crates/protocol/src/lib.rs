@@ -1,13 +1,13 @@
-#![expect(
-    clippy::missing_errors_doc,
-    reason = "encode_line and decode_line report errors through ProtocolError"
-)]
+//! Version 1 wire contract between a kagan host and its clients.
+//!
+//! Frames travel as single JSON lines bounded by [`MAX_FRAME_BYTES`].
 
 use std::collections::BTreeMap;
+use std::io;
 
 use kg_domain::{
-    Environment, Event, Op, OpError, OpResult, PendingInteraction, PendingInteractionId, Project,
-    Thread, ThreadId,
+    BrowserOp, Environment, Event, Op, OpError, OpResult, PendingInteraction, PendingInteractionId,
+    Project, SurfaceOp, Thread, ThreadId, UiOp,
 };
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::Value;
@@ -68,6 +68,31 @@ pub enum AnswerTarget {
     },
 }
 
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FrameResult<T> {
+    Ok(T),
+    Err(OpError),
+}
+
+impl<T> From<Result<T, OpError>> for FrameResult<T> {
+    fn from(result: Result<T, OpError>) -> Self {
+        match result {
+            Ok(value) => Self::Ok(value),
+            Err(error) => Self::Err(error),
+        }
+    }
+}
+
+impl<T> From<FrameResult<T>> for Result<T, OpError> {
+    fn from(result: FrameResult<T>) -> Self {
+        match result {
+            FrameResult::Ok(value) => Ok(value),
+            FrameResult::Err(error) => Err(error),
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", content = "payload", rename_all = "snake_case")]
 pub enum ClientFrame {
@@ -94,7 +119,7 @@ pub enum ClientFrame {
     },
     UiDriverReply {
         job_id: u64,
-        result: Result<Value, OpError>,
+        result: FrameResult<Value>,
     },
 }
 
@@ -103,7 +128,7 @@ pub enum ClientFrame {
 pub enum HostFrame {
     Reply {
         id: u64,
-        result: Result<Box<OpResult>, OpError>,
+        result: FrameResult<Box<OpResult>>,
     },
     Waiting {
         id: u64,
@@ -123,7 +148,23 @@ pub enum HostFrame {
     Event(HostEvent),
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum HostUiJob {
+    Op(UiOp),
+    Surface(SurfaceOp),
+    Browser(BrowserOp),
+    NewTheme {
+        id: String,
+        from: Option<String>,
+    },
+    Preview {
+        thread: Option<ThreadId>,
+        path: String,
+    },
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum HostEvent {
     WorkspaceChanged {
@@ -142,27 +183,85 @@ pub enum HostEvent {
     PendingChanged {
         pending: Vec<PendingInteraction>,
     },
+    UiJob {
+        job_id: u64,
+        job: HostUiJob,
+    },
 }
 
 #[derive(Debug, thiserror::Error)]
 pub enum ProtocolError {
     #[error("frame is {size} bytes, over the {MAX_FRAME_BYTES} byte limit")]
     FrameTooLarge { size: usize },
+    #[error("frame contains an embedded line break")]
+    InvalidFraming,
     #[error("could not encode frame: {0}")]
-    Encode(serde_json::Error),
+    Encode(#[source] serde_json::Error),
     #[error("could not decode frame: {0}")]
-    Decode(serde_json::Error),
+    Decode(#[source] serde_json::Error),
 }
 
-pub fn encode_line(frame: &impl Serialize) -> Result<String, ProtocolError> {
-    let line = serde_json::to_string(frame).map_err(ProtocolError::Encode)?;
-    if line.len() > MAX_FRAME_BYTES {
-        return Err(ProtocolError::FrameTooLarge { size: line.len() });
+struct BoundedLine {
+    line: String,
+    size: usize,
+    overflow: bool,
+}
+
+impl io::Write for BoundedLine {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        let chunk = std::str::from_utf8(buf)
+            .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "frame is not utf-8"))?;
+        self.size += chunk.len();
+        if self.overflow || self.size > MAX_FRAME_BYTES {
+            if !self.overflow {
+                self.overflow = true;
+                self.line = String::new();
+            }
+            return Ok(buf.len());
+        }
+        self.line.push_str(chunk);
+        Ok(buf.len())
     }
-    Ok(line)
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
 }
 
+/// Encodes a frame as one JSON line of at most [`MAX_FRAME_BYTES`] bytes.
+///
+/// # Errors
+///
+/// Returns [`ProtocolError::FrameTooLarge`] when the frame exceeds [`MAX_FRAME_BYTES`], or
+/// [`ProtocolError::Encode`] when the value cannot be serialized as JSON.
+pub fn encode_line(frame: &impl Serialize) -> Result<String, ProtocolError> {
+    let mut line = BoundedLine {
+        line: String::new(),
+        size: 0,
+        overflow: false,
+    };
+    serde_json::to_writer(&mut line, frame).map_err(ProtocolError::Encode)?;
+    if line.overflow {
+        return Err(ProtocolError::FrameTooLarge { size: line.size });
+    }
+    Ok(line.line)
+}
+
+/// Decodes one JSON frame line of at most [`MAX_FRAME_BYTES`] bytes.
+///
+/// # Errors
+///
+/// Returns [`ProtocolError::InvalidFraming`] when the input contains a line break other than one
+/// trailing `\n` or `\r\n`, [`ProtocolError::FrameTooLarge`] when the line exceeds
+/// [`MAX_FRAME_BYTES`], or [`ProtocolError::Decode`] when the JSON does not match `T`.
 pub fn decode_line<T: DeserializeOwned>(line: &str) -> Result<T, ProtocolError> {
+    let line = match line.strip_suffix('\n') {
+        Some(rest) => rest.strip_suffix('\r').unwrap_or(rest),
+        None => line,
+    };
+    if line.contains(['\n', '\r']) {
+        return Err(ProtocolError::InvalidFraming);
+    }
     if line.len() > MAX_FRAME_BYTES {
         return Err(ProtocolError::FrameTooLarge { size: line.len() });
     }

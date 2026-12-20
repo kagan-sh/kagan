@@ -2,20 +2,20 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use kg_domain::{
-    ApprovalDetail, Environment, EnvironmentId, EnvironmentProvider, EnvironmentStatus, Event,
-    EventKind, InteractionOption, Link, Op, OpError, OpResult, PendingInteraction,
-    PendingInteractionId, Project, ProjectId, ProjectKind, Thread, ThreadId, ThreadMark,
-    ThreadNotify, ThreadStatus, Timestamp, Visibility,
+    ApprovalDetail, BrowserOp, Environment, EnvironmentId, EnvironmentProvider, EnvironmentStatus,
+    Event, EventKind, InteractionOption, Link, Op, OpError, OpResult, PendingInteraction,
+    PendingInteractionId, PluginId, Project, ProjectId, ProjectKind, SurfaceOp, Thread, ThreadId,
+    ThreadMark, ThreadNotify, ThreadStatus, Timestamp, UiOp, Visibility,
 };
 use kg_terminal::{Ansi, Cell, Color, Cursor, Grid, Motion, Mouse, Weight, ZeroWidth};
 use serde::{Serialize, de::DeserializeOwned};
 use serde_json::{Value, json};
 
 use crate::{
-    AnswerTarget, ClientFrame, ClientHello, ClientRole, GridAnsi, GridCell, GridColor, GridCursor,
-    GridHyperlink, GridMotion, GridMouse, GridSelection, GridSnapshot, GridWeight, HostEvent,
-    HostFrame, MAX_FRAME_BYTES, PROTOCOL_VERSION, ProtocolError, ServerHello, Topic, decode_line,
-    encode_line,
+    AnswerTarget, ClientFrame, ClientHello, ClientRole, FrameResult, GridAnsi, GridCell, GridColor,
+    GridCursor, GridHyperlink, GridMotion, GridMouse, GridSelection, GridSnapshot, GridWeight,
+    HostEvent, HostFrame, HostUiJob, MAX_FRAME_BYTES, PROTOCOL_VERSION, ProtocolError, ServerHello,
+    Topic, decode_line, encode_line,
 };
 
 const SAMPLE_ANSI: [Ansi; 4] = [
@@ -274,16 +274,26 @@ fn client_frames_roundtrip() {
         },
         ClientFrame::UiDriverReply {
             job_id: 4,
-            result: Ok(json!({"ok": true})),
+            result: FrameResult::from(Ok(json!({"ok": true}))),
         },
         ClientFrame::UiDriverReply {
             job_id: 5,
-            result: Err(OpError::Failed("no window".into())),
+            result: FrameResult::from(Err(OpError::Failed("no window".into()))),
         },
     ];
     for frame in &frames {
         roundtrip(frame);
     }
+    let ok = serde_json::to_value(&frames[5]).unwrap();
+    assert_eq!(
+        ok,
+        json!({"type": "ui_driver_reply", "payload": {"job_id": 4, "result": {"ok": {"ok": true}}}})
+    );
+    let err = serde_json::to_value(&frames[6]).unwrap();
+    assert_eq!(
+        err,
+        json!({"type": "ui_driver_reply", "payload": {"job_id": 5, "result": {"err": {"error": {"kind": "failed", "message": "no window"}}}}})
+    );
     let value: Value = serde_json::from_str(
         &encode_line(&ClientFrame::Grid {
             id: 9,
@@ -304,11 +314,11 @@ fn host_frames_roundtrip() {
     let frames = [
         HostFrame::Reply {
             id: 1,
-            result: Ok(Box::new(OpResult::Done)),
+            result: FrameResult::from(Ok(Box::new(OpResult::Done))),
         },
         HostFrame::Reply {
             id: 2,
-            result: Err(OpError::NotFound("missing".into())),
+            result: FrameResult::from(Err(OpError::NotFound("missing".into()))),
         },
         HostFrame::Waiting {
             id: 3,
@@ -356,9 +366,47 @@ fn host_events_roundtrip() {
         HostEvent::PendingChanged {
             pending: vec![sample_pending()],
         },
+        HostEvent::UiJob {
+            job_id: 9,
+            job: HostUiJob::Preview {
+                thread: Some(ThreadId("t1".into())),
+                path: "/tmp/shot.png".into(),
+            },
+        },
     ];
     for event in &events {
         roundtrip(event);
+    }
+}
+
+#[test]
+fn host_ui_jobs_roundtrip() {
+    let jobs = [
+        HostUiJob::Op(UiOp::Snapshot { window: 0 }),
+        HostUiJob::Surface(SurfaceOp::Open {
+            plugin: PluginId("dev.example.surface".into()),
+            id: "main".into(),
+        }),
+        HostUiJob::Browser(BrowserOp::Open {
+            url: "https://example.com".into(),
+            tab: Some(1),
+            thread_id: ThreadId("t1".into()),
+        }),
+        HostUiJob::NewTheme {
+            id: "midnight".into(),
+            from: Some("default".into()),
+        },
+        HostUiJob::Preview {
+            thread: Some(ThreadId("t1".into())),
+            path: "/tmp/shot.png".into(),
+        },
+    ];
+    for job in &jobs {
+        roundtrip(job);
+        roundtrip(&HostEvent::UiJob {
+            job_id: 1,
+            job: job.clone(),
+        });
     }
 }
 
@@ -406,7 +454,8 @@ fn grid_components_roundtrip() {
 
 #[test]
 fn grid_colors_weights_and_mouse_modes_convert_both_ways() {
-    for ansi in SAMPLE_ANSI {
+    for ansi in Ansi::ALL {
+        assert_eq!(Ansi::from(GridAnsi::from(ansi)), ansi);
         let color = Color::Ansi(ansi);
         assert_eq!(Color::from(GridColor::from(color)), color);
     }
@@ -432,14 +481,24 @@ fn oversized_frames_are_rejected() {
     })
     .unwrap();
     let max_question = "x".repeat(MAX_FRAME_BYTES - empty.len());
-    let boundary = encode_line(&HostFrame::Waiting {
+    let frame = HostFrame::Waiting {
         id: 1,
-        question: max_question,
-    })
-    .unwrap();
+        question: max_question.clone(),
+    };
+    let boundary = encode_line(&frame).unwrap();
     assert_eq!(boundary.len(), MAX_FRAME_BYTES);
 
-    let mut too_big_question = "x".repeat(MAX_FRAME_BYTES - empty.len());
+    assert_eq!(decode_line::<HostFrame>(&boundary).unwrap(), frame);
+    assert_eq!(
+        decode_line::<HostFrame>(&format!("{boundary}\n")).unwrap(),
+        frame
+    );
+    assert_eq!(
+        decode_line::<HostFrame>(&format!("{boundary}\r\n")).unwrap(),
+        frame
+    );
+
+    let mut too_big_question = max_question;
     too_big_question.push('x');
     let error = encode_line(&HostFrame::Waiting {
         id: 1,
@@ -457,6 +516,13 @@ fn oversized_frames_are_rejected() {
         error,
         ProtocolError::FrameTooLarge { size } if size == MAX_FRAME_BYTES + 1
     ));
+
+    let embedded = format!("{}\n{}", &boundary[..empty.len()], &boundary[empty.len()..]);
+    let error = decode_line::<HostFrame>(&embedded).unwrap_err();
+    assert!(matches!(error, ProtocolError::InvalidFraming));
+    let carriage_return = boundary.replacen('"', "\r\"", 1);
+    let error = decode_line::<HostFrame>(&carriage_return).unwrap_err();
+    assert!(matches!(error, ProtocolError::InvalidFraming));
 }
 
 #[test]
