@@ -76,8 +76,8 @@ crates/ui/src/kagan/automations/draft.rs 430
 crates/core/src/thread/agent.rs 434
 crates/core/src/thread/run.rs 637
 crates/core/src/workspace/mod.rs 696
-# Cost: Browser Phase 2 installs the console startup script in crates/ui/src/web_page.rs (ceiling 577) and dispatches hover, wait, console and eval from crates/ui/src/kagan/browser/agent.rs (ceiling 750) into separate browser modules.
-crates/ui/src/web_page.rs 577
+# Cost: Browser Phase 2 installs the console startup script in crates/ui/src/web_page.rs (ceiling 589 with the test-only fake page view) and dispatches hover, wait, console and eval from crates/ui/src/kagan/browser/agent.rs (ceiling 750) into separate browser modules.
+crates/ui/src/web_page.rs 589
 crates/terminal/src/pty.rs 293
 crates/ui/src/kagan/web_panel/native.rs 500
 crates/ui/src/ui_driver.rs 816

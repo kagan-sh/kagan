@@ -114,7 +114,10 @@ pub(crate) fn visible_views(
 }
 
 pub(crate) struct WebPage {
+    #[cfg(not(test))]
     view: Entity<kg_webview::WebView>,
+    #[cfg(test)]
+    view: Option<Entity<kg_webview::WebView>>,
     loads: async_channel::Sender<u64>,
     finished: async_channel::Receiver<u64>,
     mark: Arc<LoadMark>,
@@ -140,8 +143,13 @@ impl LoadMark {
 }
 
 impl WebPage {
+    #[cfg(not(test))]
+    fn native(&self) -> &Entity<kg_webview::WebView> {
+        &self.view
+    }
+
     pub(crate) fn load_url(&self, url: &str, cx: &mut App) {
-        self.view.update(cx, |view, _| view.load_url(url));
+        self.native().update(cx, |view, _| view.load_url(url));
     }
 
     #[cfg(target_os = "linux")]
@@ -156,7 +164,7 @@ impl WebPage {
 
     #[cfg(target_os = "linux")]
     pub(crate) fn in_flight(&self, cx: &App) -> bool {
-        self.view.read(cx).is_loading()
+        self.native().read(cx).is_loading()
     }
 
     pub(crate) fn loading(&self) -> LoadWait {
@@ -174,47 +182,48 @@ impl WebPage {
     }
 
     pub(crate) fn view(&self) -> &Entity<kg_webview::WebView> {
-        &self.view
+        self.native()
     }
 
     pub(crate) fn events(&self) -> async_channel::Receiver<BrowserEvent> {
         self.events.clone()
     }
 
+    #[cfg(not(test))]
     pub(crate) fn url(&self, cx: &App) -> String {
-        self.view.read(cx).url()
+        self.native().read(cx).url()
     }
 
     // Stops a page's `alert`, `confirm` and `prompt` from blocking the agent's command.
     #[cfg(target_os = "windows")]
     pub(crate) fn quiet_dialogs(&self, cx: &App) -> Result<(), String> {
-        self.view
+        self.native()
             .read(cx)
             .quiet_dialogs()
             .map_err(|error| error.to_string())
     }
 
     pub(crate) fn back(&self, cx: &mut App) -> Result<(), String> {
-        self.view
+        self.native()
             .update(cx, |view, _| view.back())
             .map_err(|error| error.to_string())
     }
 
     pub(crate) fn forward(&self, cx: &mut App) -> Result<(), String> {
-        self.view
+        self.native()
             .update(cx, |view, _| view.forward())
             .map_err(|error| error.to_string())
     }
 
     pub(crate) fn reload(&self, cx: &App) -> Result<(), String> {
-        self.view
+        self.native()
             .read(cx)
             .reload()
             .map_err(|error| error.to_string())
     }
 
     pub(crate) fn clear_data(&self, cx: &App) -> Result<(), String> {
-        self.view
+        self.native()
             .read(cx)
             .clear_all_browsing_data()
             .map_err(|error| error.to_string())
@@ -222,28 +231,28 @@ impl WebPage {
 
     #[cfg(target_os = "linux")]
     pub(crate) fn reset_session(&self, cx: &App) -> Result<(), String> {
-        self.view
+        self.native()
             .read(cx)
             .reset_session()
             .map_err(|error| error.to_string())
     }
 
     pub(crate) fn show(&self, cx: &mut App) {
-        self.view.update(cx, |view, _| view.show());
+        self.native().update(cx, |view, _| view.show());
     }
 
     pub(crate) fn hide(&self, cx: &mut App) {
-        self.view.update(cx, |view, _| view.hide());
+        self.native().update(cx, |view, _| view.hide());
     }
 
     pub(crate) fn visible(&self, cx: &App) -> bool {
-        self.view.read(cx).visible()
+        self.native().read(cx).visible()
     }
 }
 
 impl Render for WebPage {
     fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
-        self.view.clone()
+        self.native().clone()
     }
 }
 
@@ -391,6 +400,9 @@ pub(crate) fn open_browser(
         }),
     )?;
     Ok(cx.new(|_| WebPage {
+        #[cfg(test)]
+        view: Some(view),
+        #[cfg(not(test))]
         view,
         loads,
         finished,

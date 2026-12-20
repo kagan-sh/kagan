@@ -100,25 +100,14 @@ pub(crate) const CONSOLE_SCRIPT: &str = r#"(() => {
         };
       } catch (_) {}
     }
-    let chained = window.onerror;
-    const onerror = function (message, source, line, column, error) {
+    window.addEventListener("error", function (event) {
       try {
-        const where = source ? " (" + source + ":" + (line || 0) + ":" + (column || 0) + ")" : "";
-        const detail = error ? text(error) : String(message == null ? "" : message);
+        const source = event && event.filename;
+        const where = source ? " (" + source + ":" + (event.lineno || 0) + ":" + (event.colno || 0) + ")" : "";
+        const detail = event && event.error ? text(event.error) : String(event && event.message == null ? "" : event.message);
         push("error", [detail + where]);
       } catch (_) {}
-      if (typeof chained === "function") return chained.apply(this, arguments);
-      return false;
-    };
-    try {
-      Object.defineProperty(window, "onerror", {
-        configurable: true,
-        get: function () { return onerror; },
-        set: function (next) { chained = next; },
-      });
-    } catch (_) {
-      window.onerror = onerror;
-    }
+    });
     window.addEventListener("unhandledrejection", function (event) {
       let detail = "unhandled rejection";
       try {

@@ -108,10 +108,11 @@ pub(crate) fn parse_snapshot(raw: &str) -> Result<BrowserSnapshot, OpError> {
 
 pub(crate) fn parse_console(raw: &str) -> Result<Vec<BrowserConsoleEntry>, OpError> {
     let wire = answered(raw)?;
+    let skip = wire.entries.len().saturating_sub(CONSOLE_ENTRIES_MAX);
     Ok(wire
         .entries
         .into_iter()
-        .take(CONSOLE_ENTRIES_MAX)
+        .skip(skip)
         .map(|entry| BrowserConsoleEntry {
             level: entry.level,
             message: clip_message(&entry.message),

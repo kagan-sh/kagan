@@ -1,6 +1,6 @@
 use super::{
-    EVAL_MAX, EVAL_TOO_LARGE, FILE_REFUSAL, click, console, drag, eval, fill, hover, press, script,
-    scroll, select, type_text, wait_check,
+    EVAL_ASYNC, EVAL_MAX, EVAL_TOO_LARGE, FILE_REFUSAL, click, console, drag, eval, fill, hover,
+    press, script, scroll, select, type_text, wait_check,
 };
 use crate::kagan::browser::snapshot::{parse_console, parse_eval, parse_info};
 use kg_domain::{
@@ -233,9 +233,21 @@ fn one_page_action_serves_the_browser_and_a_surface() {
 fn hover_dispatches_pointer_and_mouse_events_at_the_element_center() {
     let built = hover(4);
     assert!(built.contains(r#"send(element, "pointerover""#), "{built}");
+    assert!(
+        built.contains(r#"send(element, "pointerenter", direct)"#),
+        "{built}"
+    );
+    assert!(built.contains(r#"send(element, "pointermove""#), "{built}");
     assert!(built.contains(r#"new MouseEvent("mouseover""#), "{built}");
-    assert!(built.contains(r#"new MouseEvent("mouseenter""#), "{built}");
+    assert!(
+        built.contains(r#"new MouseEvent("mouseenter", direct)"#),
+        "{built}"
+    );
     assert!(built.contains(r#"new MouseEvent("mousemove""#), "{built}");
+    assert!(
+        built.contains(r"const direct = { bubbles: false"),
+        "{built}"
+    );
     assert!(built.contains("clientX: x"), "{built}");
     assert!(built.contains("rect.left + rect.width / 2"), "{built}");
     assert!(built.contains("take a fresh snapshot"), "{built}");
@@ -302,12 +314,10 @@ fn console_and_eval_scripts_embed_their_arguments_and_parse_replies() {
         "ok": true,
         "entries": (0..250).map(|index| serde_json::json!({"level": "log", "message": format!("{index}")})).collect::<Vec<_>>()
     });
-    assert_eq!(
-        parse_console(&many.to_string())
-            .expect("console entries")
-            .len(),
-        200
-    );
+    let newest = parse_console(&many.to_string()).expect("console entries");
+    assert_eq!(newest.len(), 200);
+    assert_eq!(newest[0].message, "50");
+    assert_eq!(newest[199].message, "249");
     let long = serde_json::json!({
         "ok": true,
         "entries": [{"level": "log", "message": "x".repeat(2500)}]
@@ -327,6 +337,14 @@ fn console_and_eval_scripts_embed_their_arguments_and_parse_replies() {
     assert!(built.contains(&EVAL_MAX.to_string()), "{built}");
     assert!(
         built.contains(&serde_json::to_string(EVAL_TOO_LARGE).expect("quoted")),
+        "{built}"
+    );
+    assert!(
+        built.contains(r#"typeof value.then === "function""#),
+        "{built}"
+    );
+    assert!(
+        built.contains(&serde_json::to_string(EVAL_ASYNC).expect("quoted")),
         "{built}"
     );
     assert!(!built.contains("__JS__"), "{built}");

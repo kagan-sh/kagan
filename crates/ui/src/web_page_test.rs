@@ -1,5 +1,29 @@
 use super::*;
 
+impl WebPage {
+    pub(super) fn native(&self) -> &Entity<kg_webview::WebView> {
+        self.view.as_ref().expect("a native web page")
+    }
+
+    pub(crate) fn fake() -> Self {
+        let (loads, finished) = async_channel::unbounded();
+        let (_events, events) = async_channel::unbounded();
+        Self {
+            view: None,
+            loads,
+            finished,
+            mark: Arc::new(LoadMark::opening()),
+            events,
+        }
+    }
+
+    pub(crate) fn url(&self, cx: &App) -> String {
+        self.view
+            .as_ref()
+            .map_or_else(String::new, |view| view.read(cx).url())
+    }
+}
+
 #[gpui::test]
 fn a_page_paints_the_theme_ground_until_its_content_arrives(cx: &mut gpui::TestAppContext) {
     let _data = crate::tests::kagan::theme_only(cx);
@@ -234,13 +258,17 @@ fn the_console_script_keeps_a_bounded_ring_buffer() {
         "MAX_ENTRIES = 200",
         "MAX_TEXT = 2000",
         "[\"log\", \"info\", \"warn\", \"error\"]",
-        "window.onerror",
+        "addEventListener(\"error\"",
         "unhandledrejection",
         "entries.splice",
         "entries.length = 0",
     ] {
         assert!(script.contains(needle), "{needle}");
     }
+    assert!(
+        !script.contains("window.onerror"),
+        "the page's handler stays untouched"
+    );
 }
 
 #[test]

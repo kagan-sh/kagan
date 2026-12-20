@@ -92,9 +92,12 @@ pub(super) fn hover(ref_id: u32) -> String {
     const x = rect.left + rect.width / 2;
     const y = rect.top + rect.height / 2;
     const options = { bubbles: true, cancelable: true, composed: true, clientX: x, clientY: y, screenX: x, screenY: y };
+    const direct = { bubbles: false, cancelable: true, composed: true, clientX: x, clientY: y, screenX: x, screenY: y };
     send(element, "pointerover", options);
+    send(element, "pointerenter", direct);
+    send(element, "pointermove", options);
     element.dispatchEvent(new MouseEvent("mouseover", options));
-    element.dispatchEvent(new MouseEvent("mouseenter", { bubbles: false, cancelable: true, composed: true, clientX: x, clientY: y, screenX: x, screenY: y }));
+    element.dispatchEvent(new MouseEvent("mouseenter", direct));
     element.dispatchEvent(new MouseEvent("mousemove", options));
     return ok();
 "#
@@ -356,11 +359,13 @@ pub(super) fn console(clear: bool) -> String {
 
 pub(super) const EVAL_MAX: usize = 64 * 1024;
 pub(super) const EVAL_TOO_LARGE: &str = "the result is over 64 KiB";
+pub(super) const EVAL_ASYNC: &str = "eval is synchronous and does not await promises; await the result or use a synchronous expression";
 
 pub(super) fn eval(js: &str) -> String {
     r#"(() => {
   try {
     const value = (0, eval)(__JS__);
+    if (value && typeof value.then === "function") return { ok: false, code: "failed", message: __ASYNC__ };
     const json = JSON.stringify(value);
     const serialized = json === undefined ? "null" : json;
     if (serialized.length > __LIMIT__) return { ok: false, code: "too-large", message: __TOO_LARGE__ };
@@ -372,6 +377,7 @@ pub(super) fn eval(js: &str) -> String {
 })()"#
         .replace("__LIMIT__", &EVAL_MAX.to_string())
         .replace("__TOO_LARGE__", &quoted(EVAL_TOO_LARGE))
+        .replace("__ASYNC__", &quoted(EVAL_ASYNC))
         .replace("__JS__", &quoted(js))
 }
 

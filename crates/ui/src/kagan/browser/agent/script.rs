@@ -3,11 +3,12 @@ use std::time::{Duration, Instant};
 use gpui::{AnyWindowHandle, AsyncApp, Entity};
 use kg_domain::{BrowserOp, OpError, OpResult, ThreadId};
 
-use super::{WAIT, require_page, touch};
+use super::{ENDED, WAIT, require_page, touch};
 use crate::kagan::Kagan;
 use crate::kagan::browser::act;
 use crate::kagan::browser::chrome;
 use crate::kagan::browser::snapshot::{parse_console, parse_eval, parse_info};
+use crate::web_page::WebPage;
 
 const WAIT_MAX_MS: u64 = 30_000;
 const WAIT_POLL: Duration = Duration::from_millis(100);
@@ -65,16 +66,28 @@ async fn wait(
     condition: Wait<'_>,
     cx: &mut AsyncApp,
 ) -> Result<OpResult, OpError> {
-    let page = require_page(kagan, handle, thread_id, tab, cx)?;
+    let original = require_page(kagan, handle, thread_id, tab, cx)?.entity_id();
     let script = act::wait_check(condition.text, condition.selector);
     let timeout = bounded_timeout(condition.timeout_ms);
     let deadline = Instant::now() + timeout;
     loop {
-        let raw = chrome::evaluate(&page, &script, handle, WAIT, cx).await?;
-        let (_, _, ready) = parse_info(&raw)?;
-        if ready {
-            touch(kagan, handle, thread_id, &page, cx)?;
-            return Ok(OpResult::Done);
+        let page = match require_page(kagan, handle, thread_id, tab, cx) {
+            Ok(page) if page.entity_id() == original => page,
+            _ => return Err(OpError::NotFound(ENDED.into())),
+        };
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        let ready = match evaluate(thread_id, &page, &script, handle, remaining.min(WAIT), cx).await
+        {
+            Ok(raw) => parse_info(&raw).map(|(_, _, ready)| ready),
+            Err(error) => Err(error),
+        };
+        match ready {
+            Ok(true) => {
+                touch(kagan, handle, thread_id, &page, cx)?;
+                return Ok(OpResult::Done);
+            }
+            Ok(false) | Err(OpError::Failed(_)) => {}
+            Err(error) => return Err(error),
         }
         let now = Instant::now();
         if now >= deadline {
@@ -88,6 +101,23 @@ async fn wait(
     }
 }
 
+async fn evaluate(
+    thread_id: &ThreadId,
+    page: &Entity<WebPage>,
+    script: &str,
+    handle: AnyWindowHandle,
+    wait: Duration,
+    cx: &mut AsyncApp,
+) -> Result<String, OpError> {
+    #[cfg(test)]
+    if let Some(reply) = super::tests::run_fake_page_eval(thread_id, script, wait) {
+        return reply;
+    }
+    #[cfg(not(test))]
+    let _ = thread_id;
+    chrome::evaluate(page, script, handle, wait, cx).await
+}
+
 async fn console(
     kagan: &Entity<Kagan>,
     handle: AnyWindowHandle,
@@ -98,7 +128,7 @@ async fn console(
 ) -> Result<OpResult, OpError> {
     let page = require_page(kagan, handle, thread_id, tab, cx)?;
     let script = act::console(clear);
-    let raw = chrome::evaluate(&page, &script, handle, WAIT, cx).await?;
+    let raw = evaluate(thread_id, &page, &script, handle, WAIT, cx).await?;
     let entries = parse_console(&raw)?;
     touch(kagan, handle, thread_id, &page, cx)?;
     Ok(OpResult::BrowserConsole(entries))
@@ -114,7 +144,7 @@ async fn eval(
 ) -> Result<OpResult, OpError> {
     let page = require_page(kagan, handle, thread_id, tab, cx)?;
     let script = act::eval(js);
-    let raw = chrome::evaluate(&page, &script, handle, WAIT, cx).await?;
+    let raw = evaluate(thread_id, &page, &script, handle, WAIT, cx).await?;
     let value = parse_eval(&raw)?;
     touch(kagan, handle, thread_id, &page, cx)?;
     Ok(OpResult::BrowserEval(value))

@@ -1,23 +1,55 @@
 use super::{Agent, idle, reuses_existing_page};
 use crate::kagan::Kagan;
 use crate::kagan::browser::ThreadBrowser;
+use crate::kagan::browser::act::EVAL_ASYNC;
 use crate::kagan::browser::page::BrowserPage;
 use crate::kagan::browser::page_url;
 use crate::tests::kagan::with_sh;
+use crate::web_page::WebPage;
 use gpui::{AnyWindowHandle, AppContext as _, Entity, TestAppContext};
 use kg_core::Workspace;
-use kg_domain::{BrowserOp, Op, OpError, OpResult, ThreadId, ThreadOp};
-use std::cell::RefCell;
+use kg_domain::{BrowserConsoleEntry, BrowserOp, Op, OpError, OpResult, ThreadId, ThreadOp};
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
+use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 const IDLE_ENDED: &str = "the browser session ended after 30 idle minutes";
 const NO_SESSION: &str = "no browser session; run kg browser open <url> first";
 const ENDED: &str = "the browser session ended";
 
+type FakePageEval = dyn FnMut(&str, Duration) -> Result<String, OpError>;
+
+const NOT_READY: &str = r#"{"ok":true,"url":"https://example.test/","title":"","ready":false}"#;
+const READY: &str = r#"{"ok":true,"url":"https://example.test/","title":"","ready":true}"#;
+
 thread_local! {
     static FAKE_PAGE_CAPTURES: RefCell<HashMap<ThreadId, kg_webview::Image>> =
         RefCell::new(HashMap::new());
+    static FAKE_PAGE_EVALS: RefCell<HashMap<ThreadId, Box<FakePageEval>>> =
+        RefCell::new(HashMap::new());
+}
+
+fn fake_page_eval(
+    thread: &ThreadId,
+    respond: impl FnMut(&str, Duration) -> Result<String, OpError> + 'static,
+) {
+    FAKE_PAGE_EVALS.with(|evals| {
+        evals.borrow_mut().insert(thread.clone(), Box::new(respond));
+    });
+}
+
+pub(super) fn run_fake_page_eval(
+    thread: &ThreadId,
+    script: &str,
+    wait: Duration,
+) -> Option<Result<String, OpError>> {
+    FAKE_PAGE_EVALS.with(|evals| {
+        evals
+            .borrow_mut()
+            .get_mut(thread)
+            .map(|respond| respond(script, wait))
+    })
 }
 
 fn fake_page_capture(thread: &ThreadId, image: kg_webview::Image) {
@@ -50,6 +82,46 @@ fn stale(now: Instant) -> Instant {
 fn dispatch(cx: &mut TestAppContext, op: BrowserOp) -> Result<OpResult, OpError> {
     let task = cx.update(|cx| Workspace::dispatch(Op::Browser(op), cx));
     cx.foreground_executor().block_test(task)
+}
+
+fn fake_page_session(cx: &mut TestAppContext, kagan: &Entity<Kagan>, id: &ThreadId) {
+    cx.update(|cx| {
+        kagan.update(cx, |kagan, cx| {
+            kagan.drive_browser_for_test(id.clone(), "https://example.test/");
+            let page = cx.new(|_| WebPage::fake());
+            kagan
+                .browser
+                .session_mut(id)
+                .tabs
+                .active_mut()
+                .page
+                .open(page);
+        });
+    });
+}
+
+fn spawn_dispatch(
+    cx: &mut TestAppContext,
+    op: BrowserOp,
+) -> async_channel::Receiver<Result<OpResult, OpError>> {
+    let task = cx.update(|cx| Workspace::dispatch(Op::Browser(op), cx));
+    let (sender, receiver) = async_channel::bounded(1);
+    cx.foreground_executor()
+        .spawn(async move {
+            let _ = sender.send(task.await).await;
+        })
+        .detach();
+    receiver
+}
+
+fn dispatch_timed(cx: &mut TestAppContext, op: BrowserOp) -> Result<OpResult, OpError> {
+    let receiver = spawn_dispatch(cx, op);
+    let mut answer = None;
+    crate::tests::kagan::wait_until(cx, |_| {
+        answer = receiver.try_recv().ok();
+        answer.is_some()
+    });
+    answer.expect("the browser call answered")
 }
 
 fn tabs(cx: &mut TestAppContext, thread_id: &ThreadId) -> Vec<kg_domain::BrowserTabView> {
@@ -343,6 +415,253 @@ fn wait_timeout_defaults_to_ten_seconds_and_caps_at_thirty() {
     assert_eq!(
         super::script::bounded_timeout(250),
         Duration::from_millis(250)
+    );
+}
+
+fn wait_op(thread_id: &ThreadId, timeout_ms: u64) -> BrowserOp {
+    BrowserOp::Wait {
+        text: Some("Ready".into()),
+        selector: None,
+        timeout_ms,
+        tab: None,
+        thread_id: thread_id.clone(),
+    }
+}
+
+#[gpui::test]
+fn wait_polls_retries_transient_failures_and_caps_each_evaluate(cx: &mut TestAppContext) {
+    let (kagan, _window, owner) = harness(cx);
+    fake_page_session(cx, &kagan, &owner);
+    let polls = Rc::new(Cell::new(0usize));
+    let waits = Rc::new(RefCell::new(Vec::new()));
+    let scripts = Rc::new(RefCell::new(Vec::new()));
+    let count = polls.clone();
+    let recorded = waits.clone();
+    let seen = scripts.clone();
+    fake_page_eval(&owner, move |script, wait| {
+        seen.borrow_mut().push(script.to_owned());
+        recorded.borrow_mut().push(wait);
+        let poll = count.get();
+        count.set(poll + 1);
+        match poll {
+            0 => Ok(NOT_READY.into()),
+            1 => Err(OpError::Failed("navigation in progress".into())),
+            _ => Ok(READY.into()),
+        }
+    });
+    assert_eq!(dispatch_timed(cx, wait_op(&owner, 500)), Ok(OpResult::Done));
+    assert_eq!(polls.get(), 3);
+    let waits = waits.borrow();
+    assert_eq!(waits.len(), 3);
+    assert!(
+        waits
+            .iter()
+            .all(|wait| *wait > Duration::ZERO && *wait <= Duration::from_millis(500)),
+        "{waits:?}"
+    );
+    assert!(
+        scripts
+            .borrow()
+            .iter()
+            .all(|script| script.contains("Ready"))
+    );
+}
+
+#[gpui::test]
+fn wait_times_out_when_the_condition_never_holds(cx: &mut TestAppContext) {
+    let (kagan, _window, owner) = harness(cx);
+    fake_page_session(cx, &kagan, &owner);
+    let polls = Rc::new(Cell::new(0usize));
+    let count = polls.clone();
+    fake_page_eval(&owner, move |_, _| {
+        count.set(count.get() + 1);
+        Ok(NOT_READY.into())
+    });
+    assert_eq!(
+        dispatch_timed(cx, wait_op(&owner, 20)),
+        Err(OpError::Failed("wait timed out after 20 ms".into()))
+    );
+    assert!(polls.get() >= 1);
+}
+
+#[gpui::test]
+fn wait_propagates_invalid_and_not_found_replies_immediately(cx: &mut TestAppContext) {
+    let (kagan, _window, owner) = harness(cx);
+    fake_page_session(cx, &kagan, &owner);
+    for (reply, expected) in [
+        (
+            r#"{"ok":false,"code":"invalid","message":"invalid CSS selector \"[\": bad"}"#,
+            OpError::Invalid(r#"invalid CSS selector "[": bad"#.into()),
+        ),
+        (
+            r#"{"ok":false,"code":"not-found","message":"gone"}"#,
+            OpError::NotFound("gone".into()),
+        ),
+    ] {
+        let polls = Rc::new(Cell::new(0usize));
+        let count = polls.clone();
+        let reply = reply.to_owned();
+        fake_page_eval(&owner, move |_, _| {
+            count.set(count.get() + 1);
+            Ok(reply.clone())
+        });
+        assert_eq!(dispatch_timed(cx, wait_op(&owner, 500)), Err(expected));
+        assert_eq!(polls.get(), 1);
+    }
+}
+
+#[gpui::test]
+fn wait_ends_when_the_page_is_closed_or_taken_back_mid_wait(cx: &mut TestAppContext) {
+    let (kagan, _window, owner) = harness(cx);
+    let other = thread("thr_other");
+    fake_page_session(cx, &kagan, &owner);
+    let polls = Rc::new(Cell::new(0usize));
+    let count = polls.clone();
+    fake_page_eval(&owner, move |_, _| {
+        count.set(count.get() + 1);
+        Ok(NOT_READY.into())
+    });
+    let receiver = spawn_dispatch(cx, wait_op(&owner, 10_000));
+    let mut closed = false;
+    let mut answer = None;
+    crate::tests::kagan::wait_until(cx, |cx| {
+        if !closed && polls.get() > 0 {
+            cx.update(|cx| {
+                kagan.update(cx, |kagan, _| {
+                    kagan.browser.session_mut(&owner).tabs.active_mut().page = BrowserPage::Closed;
+                });
+            });
+            closed = true;
+        }
+        answer = receiver.try_recv().ok();
+        answer.is_some()
+    });
+    assert_eq!(answer.unwrap(), Err(OpError::NotFound(ENDED.into())));
+
+    fake_page_session(cx, &kagan, &other);
+    let polls = Rc::new(Cell::new(0usize));
+    let count = polls.clone();
+    fake_page_eval(&other, move |_, _| {
+        count.set(count.get() + 1);
+        Ok(NOT_READY.into())
+    });
+    let receiver = spawn_dispatch(cx, wait_op(&other, 10_000));
+    let mut taken = false;
+    let mut answer = None;
+    crate::tests::kagan::wait_until(cx, |cx| {
+        if !taken && polls.get() > 0 {
+            cx.update(|cx| {
+                kagan.update(cx, |kagan, _| {
+                    kagan.browser.session_mut(&other).agent = None;
+                });
+            });
+            taken = true;
+        }
+        answer = receiver.try_recv().ok();
+        answer.is_some()
+    });
+    assert_eq!(answer.unwrap(), Err(OpError::NotFound(ENDED.into())));
+}
+
+#[gpui::test]
+fn console_returns_entries_clears_and_keeps_the_newest_200(cx: &mut TestAppContext) {
+    let (kagan, _window, owner) = harness(cx);
+    fake_page_session(cx, &kagan, &owner);
+    let scripts = Rc::new(RefCell::new(Vec::new()));
+    let seen = scripts.clone();
+    let reply = r#"{"ok":true,"entries":[{"level":"log","message":"first"},{"level":"error","message":"boom"}]}"#.to_owned();
+    fake_page_eval(&owner, move |script, _| {
+        seen.borrow_mut().push(script.to_owned());
+        Ok(reply.clone())
+    });
+    let console = |clear| BrowserOp::Console {
+        clear,
+        tab: None,
+        thread_id: owner.clone(),
+    };
+    assert_eq!(
+        dispatch(cx, console(false)),
+        Ok(OpResult::BrowserConsole(vec![
+            BrowserConsoleEntry {
+                level: "log".into(),
+                message: "first".into(),
+            },
+            BrowserConsoleEntry {
+                level: "error".into(),
+                message: "boom".into(),
+            },
+        ]))
+    );
+    let scripts = Rc::new(RefCell::new(Vec::new()));
+    let seen = scripts.clone();
+    let reply = r#"{"ok":true,"entries":[]}"#.to_owned();
+    fake_page_eval(&owner, move |script, _| {
+        seen.borrow_mut().push(script.to_owned());
+        Ok(reply.clone())
+    });
+    assert_eq!(
+        dispatch(cx, console(true)),
+        Ok(OpResult::BrowserConsole(Vec::new()))
+    );
+    assert!(scripts.borrow()[0].contains("if (true &&"));
+    let many = serde_json::json!({
+        "ok": true,
+        "entries": (0..250).map(|index| serde_json::json!({"level": "log", "message": format!("{index}")})).collect::<Vec<_>>()
+    })
+    .to_string();
+    fake_page_eval(&owner, move |_, _| Ok(many.clone()));
+    let Ok(OpResult::BrowserConsole(entries)) = dispatch(cx, console(false)) else {
+        panic!("console entries");
+    };
+    assert_eq!(entries.len(), 200);
+    assert_eq!(entries[0].message, "50");
+    assert_eq!(entries[199].message, "249");
+}
+
+#[gpui::test]
+fn eval_returns_results_errors_and_refuses_a_thenable(cx: &mut TestAppContext) {
+    let (kagan, _window, owner) = harness(cx);
+    fake_page_session(cx, &kagan, &owner);
+    let scripts = Rc::new(RefCell::new(Vec::new()));
+    let seen = scripts.clone();
+    fake_page_eval(&owner, move |script, _| {
+        seen.borrow_mut().push(script.to_owned());
+        Ok(r#"{"ok":true,"json":"{\"sum\":2}"}"#.into())
+    });
+    let eval = |js: &str| BrowserOp::Eval {
+        js: js.into(),
+        tab: None,
+        thread_id: owner.clone(),
+    };
+    assert_eq!(
+        dispatch(cx, eval("({ sum: 1 + 1 })")),
+        Ok(OpResult::BrowserEval(serde_json::json!({"sum": 2})))
+    );
+    let script = scripts.borrow()[0].clone();
+    assert!(script.contains("(0, eval)"), "{script}");
+    assert!(
+        script.contains(r#"typeof value.then === "function""#),
+        "{script}"
+    );
+    assert!(
+        script.contains(&serde_json::to_string(EVAL_ASYNC).expect("quoted message")),
+        "{script}"
+    );
+    fake_page_eval(&owner, |_, _| {
+        Ok(r#"{"ok":false,"code":"failed","message":"ReferenceError: nope"}"#.into())
+    });
+    assert_eq!(
+        dispatch(cx, eval("nope")),
+        Err(OpError::Failed("ReferenceError: nope".into()))
+    );
+    let thenable = format!(
+        r#"{{"ok":false,"code":"failed","message":{}}}"#,
+        serde_json::to_string(EVAL_ASYNC).expect("quoted message")
+    );
+    fake_page_eval(&owner, move |_, _| Ok(thenable.clone()));
+    assert_eq!(
+        dispatch(cx, eval("Promise.resolve(1)")),
+        Err(OpError::Failed(EVAL_ASYNC.into()))
     );
 }
 
