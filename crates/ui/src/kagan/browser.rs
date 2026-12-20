@@ -667,7 +667,9 @@ impl Kagan {
             cx.open_url(link);
             return;
         };
+        self.browser.menu = None;
         self.open_browser(window, cx);
+        self.sync_browser(cx);
         self.follow_address(page, cx);
         cx.notify();
     }

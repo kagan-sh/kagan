@@ -1,6 +1,7 @@
 use crate::web_page::{BrowserEvent, WebPage};
 use gpui::{App, Context, Entity, EntityId, Focusable as _, Window};
 
+use super::tab::LinkTab;
 use super::{BrowserTab, Kagan, ThreadBrowser};
 
 impl ThreadBrowser {
@@ -10,45 +11,31 @@ impl ThreadBrowser {
         window: &mut Window,
         cx: &mut Context<Kagan>,
     ) -> Option<Entity<WebPage>> {
-        let matched = self
-            .tabs
-            .tabs()
-            .iter()
-            .find(|tab| tab.url == url.as_str())
-            .map(|tab| (tab.id, tab.page.entity_cloned()));
-        let (id, existing) = if let Some(found) = matched {
-            found
-        } else {
-            let active = self.tabs.active();
-            let id = if active.url.trim().is_empty() && active.page.entity().is_none() {
-                active.id
-            } else {
-                self.tabs.add()
-            };
-            (id, None)
+        let previous = self.tabs.active_id();
+        let (id, created) = match self.tabs.for_link(url.as_str()) {
+            LinkTab::Matched(id) => {
+                if let Some(page) = self.tabs.find(id).and_then(BrowserTab::page_cloned) {
+                    return Some(page);
+                }
+                (id, false)
+            }
+            LinkTab::Reused(id) => (id, false),
+            LinkTab::Created(id) => (id, true),
         };
-        self.tabs.select(id);
-        if let Some(page) = existing {
-            return Some(page);
-        }
-        if let Some(tab) = self.tabs.find_mut(id) {
-            url.as_str().clone_into(&mut tab.url);
-            tab.note = None;
-            tab.passkey_blocked = false;
-        }
-        match self.page_for(id, url, window, cx) {
-            Ok(page) => {
-                if let Some(tab) = self.tabs.find_mut(id) {
-                    tab.page.open(page.clone());
-                }
-                Some(page)
+        if let Ok(page) = self.page_for(id, url, window, cx) {
+            if let Some(tab) = self.tabs.find_mut(id) {
+                tab.page.open(page.clone());
+                url.as_str().clone_into(&mut tab.url);
+                tab.note = None;
+                tab.passkey_blocked = false;
             }
-            Err(error) => {
-                if let Some(tab) = self.tabs.find_mut(id) {
-                    tab.note = Some(error);
-                }
-                None
+            Some(page)
+        } else {
+            if created {
+                self.tabs.close(id);
             }
+            self.tabs.select(previous);
+            None
         }
     }
 }

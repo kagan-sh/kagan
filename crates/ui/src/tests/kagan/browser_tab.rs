@@ -464,43 +464,42 @@ fn open_link(cx: &mut TestAppContext, window: AnyWindowHandle, kagan: &Entity<Ka
 }
 
 #[gpui::test]
-fn a_link_on_a_blank_tab_reuses_the_first_tab(cx: &mut TestAppContext) {
+fn a_link_that_cannot_open_falls_back_and_leaves_the_tab_unchanged(cx: &mut TestAppContext) {
     let (kagan, window, thread) = open_empty_browser(cx);
     let before = tabs_for(cx, &kagan, &thread);
     assert_eq!(before.len(), 1);
     assert_eq!(before[0].2, "New tab");
     open_link(cx, window, &kagan, "https://alpha.example/one");
-    let tabs = tabs_for(cx, &kagan, &thread);
-    assert_eq!(tabs.len(), 1);
-    assert_eq!(tabs[0].0, before[0].0);
-    assert!(tabs[0].1);
-    assert_eq!(tabs[0].2, "alpha.example");
+    assert_eq!(
+        cx.opened_url().as_deref(),
+        Some("https://alpha.example/one")
+    );
+    assert_eq!(tabs_for(cx, &kagan, &thread), before);
 }
 
 #[gpui::test]
-fn a_second_link_opens_a_new_tab_without_overwriting_the_first(cx: &mut TestAppContext) {
+fn a_second_unopenable_link_leaves_no_dead_tab_behind(cx: &mut TestAppContext) {
     let (kagan, window, thread) = open_empty_browser(cx);
-    open_link(cx, window, &kagan, "https://alpha.example/one");
-    open_link(cx, window, &kagan, "https://beta.example/two");
-    let tabs = tabs_for(cx, &kagan, &thread);
-    assert_eq!(tabs.len(), 2);
-    assert!(!tabs[0].1);
-    assert_eq!(tabs[0].2, "alpha.example");
-    assert!(tabs[1].1);
-    assert_eq!(tabs[1].2, "beta.example");
-}
-
-#[gpui::test]
-fn clicking_a_url_already_open_focuses_its_tab(cx: &mut TestAppContext) {
-    let (kagan, window, thread) = open_empty_browser(cx);
-    open_link(cx, window, &kagan, "https://alpha.example/one");
-    open_link(cx, window, &kagan, "https://beta.example/two");
     let before = tabs_for(cx, &kagan, &thread);
     open_link(cx, window, &kagan, "https://alpha.example/one");
-    let tabs = tabs_for(cx, &kagan, &thread);
-    assert_eq!(tabs.len(), 2);
-    assert_eq!(tabs[0].0, before[0].0);
-    assert!(tabs[0].1);
-    assert_eq!(tabs[0].2, "alpha.example");
-    assert!(!tabs[1].1);
+    open_link(cx, window, &kagan, "https://beta.example/two");
+    assert_eq!(cx.opened_url().as_deref(), Some("https://beta.example/two"));
+    assert_eq!(tabs_for(cx, &kagan, &thread), before);
+}
+
+#[gpui::test]
+fn a_failed_link_to_a_closed_tab_restores_the_active_tab(cx: &mut TestAppContext) {
+    let (kagan, window, thread) = open_empty_browser(cx);
+    click(cx, window, "browser-tab-add");
+    draw(cx, window);
+    click(cx, window, "browser-tab-1");
+    cx.simulate_input(window, "alpha.example");
+    cx.simulate_keystrokes(window, "enter");
+    cx.run_until_parked();
+    click(cx, window, "browser-tab-2");
+    draw(cx, window);
+    let before = tabs_for(cx, &kagan, &thread);
+    open_link(cx, window, &kagan, "https://alpha.example/");
+    assert_eq!(cx.opened_url().as_deref(), Some("https://alpha.example/"));
+    assert_eq!(tabs_for(cx, &kagan, &thread), before);
 }

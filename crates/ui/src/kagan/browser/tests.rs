@@ -94,7 +94,10 @@ fn other_navigations_are_blocked() {
 }
 
 mod tabs {
-    use super::super::tab::BrowserTabs;
+    use gpui::EntityId;
+
+    use super::super::page::BrowserPage;
+    use super::super::tab::{BrowserTabs, LinkTab};
 
     #[test]
     fn browser_tabs_create_hostnames_switch_and_close_into_neighbors() {
@@ -128,17 +131,60 @@ mod tabs {
     }
 
     #[test]
-    fn adding_tabs_stops_at_the_cap_and_reuses_the_active_tab() {
+    fn a_link_selects_a_tab_with_the_same_url_whether_open_or_closed() {
+        for page in [BrowserPage::Fake(EntityId::from(1)), BrowserPage::Closed] {
+            let mut tabs = BrowserTabs::default();
+            let one = tabs.active_id();
+            tabs.active_mut().url = "https://alpha.example/".into();
+            tabs.active_mut().page = page;
+            tabs.push_new();
+            assert_eq!(
+                tabs.for_link("https://alpha.example/"),
+                LinkTab::Matched(one)
+            );
+            assert_eq!(tabs.active_id(), one);
+            assert_eq!(tabs.tabs().len(), 2);
+        }
+    }
+
+    #[test]
+    fn a_link_reuses_a_blank_active_tab() {
+        let mut tabs = BrowserTabs::default();
+        let one = tabs.active_id();
+        assert_eq!(
+            tabs.for_link("https://alpha.example/"),
+            LinkTab::Reused(one)
+        );
+        assert_eq!(tabs.active_id(), one);
+        assert_eq!(tabs.tabs().len(), 1);
+    }
+
+    #[test]
+    fn a_link_opens_a_new_tab_when_the_active_tab_has_a_url() {
+        let mut tabs = BrowserTabs::default();
+        tabs.active_mut().url = "https://alpha.example/".into();
+        let LinkTab::Created(id) = tabs.for_link("https://beta.example/") else {
+            panic!("the link did not open a new tab");
+        };
+        assert_ne!(id, tabs.tabs()[0].id);
+        assert_eq!(tabs.active_id(), id);
+        assert_eq!(tabs.tabs().len(), 2);
+    }
+
+    #[test]
+    fn a_link_at_the_cap_reuses_the_active_tab() {
         let mut tabs = BrowserTabs::default();
         for _ in 1..BrowserTabs::MAX_TABS {
-            tabs.add();
+            tabs.push_new();
         }
+        let active = tabs.active_id();
+        tabs.active_mut().url = "https://last.example/".into();
+        assert_eq!(
+            tabs.for_link("https://new.example/"),
+            LinkTab::Reused(active)
+        );
+        assert_eq!(tabs.active_id(), active);
         assert_eq!(tabs.tabs().len(), BrowserTabs::MAX_TABS);
-        let first = tabs.tabs()[0].id;
-        assert!(tabs.select(first));
-        assert_eq!(tabs.add(), first);
-        assert_eq!(tabs.tabs().len(), BrowserTabs::MAX_TABS);
-        assert_eq!(tabs.active_id(), first);
     }
 
     #[test]
