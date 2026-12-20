@@ -5,7 +5,7 @@ use gpui::{Entity, EntityId};
 use super::page::BrowserPage;
 use crate::web_page::WebPage;
 
-pub(super) struct BrowserTab {
+pub(in crate::kagan) struct BrowserTab {
     pub(super) id: u32,
     pub(super) page: BrowserPage,
     pub(super) url: String,
@@ -55,7 +55,7 @@ impl BrowserTab {
     }
 }
 
-pub(super) struct BrowserTabs {
+pub(in crate::kagan) struct BrowserTabs {
     tabs: Vec<BrowserTab>,
     active: usize,
     next_id: u32,

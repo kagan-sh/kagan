@@ -280,4 +280,5 @@ Backend	usage/codex	backend-api	ChatGPT's own usage endpoint path
 Sandbox	picker.rs	sandbox	Provider permission sandbox wording
 Sandbox	tests/app/commands.rs	sandbox	Provider permission test copy
 Sandbox	plugins/src/runtime/files.rs	sandbox	tempdir variable in path tests
+Scratch	kagan/browser	*	Browser session kept for the window when no thread is shown
 ```

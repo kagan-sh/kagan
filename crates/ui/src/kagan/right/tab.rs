@@ -56,7 +56,11 @@ impl Tab {
         cx: &mut Context<Kagan>,
     ) {
         let focus = match self {
-            Self::Browser => return kagan.browser.focus(window, cx),
+            Self::Browser => {
+                let shown = kagan.shown_thread(cx);
+                kagan.browser.focus(shown.as_ref(), window, cx);
+                return;
+            }
             Self::Terminal(number) => kagan.tabs.view(*number).map(|view| view.focus_handle(cx)),
             Self::Preview => kagan
                 .tabs

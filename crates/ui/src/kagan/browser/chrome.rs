@@ -91,7 +91,7 @@ impl Kagan {
             return;
         }
         let external_off = self.external_url(cx).is_none();
-        let clear_off = self.browser.tabs.first_page().is_none();
+        let clear_off = self.shown_browser(cx).tabs.first_page().is_none();
         let kagan = cx.entity().downgrade();
         let menu = PopupMenu::build(window, cx, move |menu, _, _| {
             let external = kagan.clone();
@@ -125,7 +125,7 @@ impl Kagan {
     }
 
     pub(super) fn browser_nav(&self, cx: &mut Context<Self>) -> AnyElement {
-        let idle = self.browser.displayed_page().is_none();
+        let idle = self.shown_browser(cx).displayed_page().is_none();
         let mut row = h_flex()
             .flex_none()
             .gap(px(space(SpaceStep::Xs, cx)))
@@ -170,7 +170,7 @@ impl Kagan {
     }
 
     pub(super) fn clear_button(&self, cx: &mut Context<Self>) -> AnyElement {
-        let off = self.browser.tabs.first_page().is_none();
+        let off = self.shown_browser(cx).tabs.first_page().is_none();
         let mut button = crate::design::IconButton::new(
             "browser-clear-button",
             IconName::Trash,
@@ -211,39 +211,20 @@ impl Kagan {
     }
 
     pub(super) fn follow_address(&mut self, page: Entity<WebPage>, cx: &mut Context<Self>) {
-        self.browser.follow = self.browser.follow.wrapping_add(1);
-        let generation = self.browser.follow;
+        let Some(generation) = self.browser.follow_page(&page) else {
+            return;
+        };
+        let Some(key) = self.browser.session_for(&page) else {
+            return;
+        };
         let mut anchor = self.browser.address.read(cx).value().to_string();
         cx.spawn(async move |this, cx| {
             const POLLS: u8 = 20;
             const WAIT: Duration = Duration::from_millis(500);
             for _ in 0..POLLS {
                 let step = this.update_in(cx, |this, window, cx| {
-                    if this.browser.follow != generation {
-                        return None;
-                    }
+                    let shown = this.shown_thread(cx);
                     let url = page.read(cx).url(cx);
-                    if url.is_empty() {
-                        return Some(None);
-                    }
-                    let tab_id = this.browser.tabs.tab_id_for_page(&page)?;
-                    let mut changed = false;
-                    let active = this.browser.tabs.active_id();
-                    if let Some(tab) = this.browser.tabs.find_mut(tab_id)
-                        && tab.url != url
-                    {
-                        tab.url.clone_from(&url);
-                        tab.passkey_blocked = false;
-                        changed = true;
-                    }
-                    if let Some(agent) = &mut this.browser.agent
-                        && active == tab_id
-                        && agent.url != url
-                    {
-                        agent.url.clone_from(&url);
-                        agent.used = std::time::Instant::now();
-                        changed = true;
-                    }
                     let current = this.browser.address.read(cx).value().to_string();
                     let focused = this
                         .browser
@@ -251,10 +232,33 @@ impl Kagan {
                         .read(cx)
                         .focus_handle(cx)
                         .contains_focused(window, cx);
-                    let mine =
-                        this.browser.agent.as_ref().is_none_or(|agent| {
-                            this.shown_thread(cx).as_ref() == Some(&agent.thread)
-                        });
+                    let session = this.browser.session_mut_for(&key)?;
+                    if session.follow != generation {
+                        return None;
+                    }
+                    if url.is_empty() {
+                        return Some(None);
+                    }
+                    let tab_id = session.tabs.tab_id_for_page(&page)?;
+                    let mut changed = false;
+                    let active = session.tabs.active_id();
+                    if let Some(tab) = session.tabs.find_mut(tab_id)
+                        && tab.url != url
+                    {
+                        tab.url.clone_from(&url);
+                        tab.passkey_blocked = false;
+                        changed = true;
+                    }
+                    if let Some(agent) = &mut session.agent
+                        && active == tab_id
+                        && agent.url != url
+                    {
+                        agent.url.clone_from(&url);
+                        agent.used = std::time::Instant::now();
+                        changed = true;
+                    }
+                    let mine = key.is_shown(shown.as_ref());
+
                     let wrote = active == tab_id
                         && mine
                         && (!focused || current == anchor)
@@ -308,7 +312,7 @@ impl Kagan {
     }
 
     fn step(&mut self, nav: Nav, cx: &mut Context<Self>) {
-        let Some(page) = self.browser.displayed_page_cloned() else {
+        let Some(page) = self.shown_browser(cx).displayed_page_cloned() else {
             return;
         };
         page.read(cx).arm();
@@ -318,8 +322,9 @@ impl Kagan {
             Nav::Reload => page.read(cx).reload(cx),
         };
         let note = moved.err();
-        let tab_id = self.browser.tabs.tab_id_for_page(&page);
-        if let Some(tab) = tab_id.and_then(|id| self.browser.tabs.find_mut(id)) {
+        let session = self.shown_browser_mut(cx);
+        let tab_id = session.tabs.tab_id_for_page(&page);
+        if let Some(tab) = tab_id.and_then(|id| session.tabs.find_mut(id)) {
             tab.note.clone_from(&note);
             if note.is_none() {
                 tab.passkey_blocked = false;
@@ -340,18 +345,18 @@ impl Kagan {
 
     fn clear_browser_data(&mut self, cx: &mut Context<Self>) {
         let page = self
-            .browser
+            .shown_browser(cx)
             .displayed_page_cloned()
-            .or_else(|| self.browser.tabs.first_page());
+            .or_else(|| self.shown_browser(cx).tabs.first_page());
         let Some(page) = page else {
             return;
         };
         if let Err(error) = page.read(cx).clear_data(cx) {
-            self.browser.tabs.active_mut().note = Some(error);
+            self.shown_browser_mut(cx).tabs.active_mut().note = Some(error);
             cx.notify();
             return;
         }
-        self.browser.tabs.active_mut().note = None;
+        self.shown_browser_mut(cx).tabs.active_mut().note = None;
         page.read(cx).arm();
         self.show_toast(
             super::super::toast::Toast::said("Browser data cleared.".to_owned()),
@@ -363,14 +368,14 @@ impl Kagan {
             cx.background_executor().timer(WIPE_SETTLE).await;
             this.update(cx, |this, cx| {
                 let mut error = None;
-                for page in this.browser.tabs.pages() {
+                for page in this.browser.pages() {
                     page.read(cx).arm();
                     if let Err(failure) = page.read(cx).reload(cx) {
                         error = Some(failure);
                     }
                 }
                 if let Some(error) = error {
-                    this.browser.tabs.active_mut().note = Some(error);
+                    this.shown_browser_mut(cx).tabs.active_mut().note = Some(error);
                 }
                 cx.notify();
             })
@@ -380,15 +385,15 @@ impl Kagan {
     }
 
     pub(super) fn live_url(&self, cx: &App) -> String {
-        let page_url = self
-            .browser
+        let session = self.shown_browser(cx);
+        let page_url = session
             .displayed_page()
             .map(|page| page.read(cx).url(cx))
             .filter(|url| !url.is_empty());
         if let Some(url) = page_url {
             return url;
         }
-        if let Some(agent) = &self.browser.agent
+        if let Some(agent) = &session.agent
             && !agent.url.is_empty()
         {
             return agent.url.clone();

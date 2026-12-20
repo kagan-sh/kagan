@@ -3,7 +3,6 @@ use gpui::{
     AnyElement, Context, InteractiveElement as _, IntoElement, ParentElement as _, Role,
     Styled as _, div, px,
 };
-use kg_domain::ThreadId;
 use kg_kit::component::ActiveTheme as _;
 use kg_kit::component::h_flex;
 use kg_kit::component::v_flex;
@@ -17,13 +16,11 @@ const HINT: &str = "Type an address and press Enter.";
 
 impl Kagan {
     pub(in crate::kagan) fn render_browser(&self, cx: &mut Context<Self>) -> AnyElement {
-        if let Some(owner) = self.held_elsewhere(cx) {
-            return self.render_held(&owner, cx);
-        }
-        if self.browser.agent.is_some() {
+        if self.browser_driven(cx) {
             return self.render_driven(cx);
         }
-        let note = self.browser.tabs.active().note.clone().map(|note| {
+        let session = self.shown_browser(cx);
+        let note = session.tabs.active().note.clone().map(|note| {
             div()
                 .id("browser-note")
                 .ui_observe_as(Facts {
@@ -34,7 +31,7 @@ impl Kagan {
                 .text_color(cx.theme().danger)
                 .child(note)
         });
-        let page = self.browser.tabs.active_page_cloned();
+        let page = session.tabs.active_page_cloned();
         let banner = strip::passkey_banner(self, cx);
         v_flex()
             .id("browser")
@@ -59,33 +56,9 @@ impl Kagan {
             .into_any_element()
     }
 
-    fn render_held(&self, owner: &ThreadId, cx: &mut Context<Self>) -> AnyElement {
-        let thread = self
-            .record(owner, cx)
-            .map_or_else(|| owner.to_string(), |thread| thread.title.clone());
-        let text =
-            format!("Thread {thread} is driving the browser. Stop its agent there to use it here.");
-        v_flex()
-            .id("browser")
-            .ui_container()
-            .size_full()
-            .p(px(space(SpaceStep::Sm, cx)))
-            .child(
-                div()
-                    .id("browser-held")
-                    .ui_observe_as(Facts {
-                        role: Role::Label,
-                        ..Facts::button(text.clone())
-                    })
-                    .type_caption(cx)
-                    .text_color(cx.theme().muted_foreground)
-                    .child(text),
-            )
-            .into_any_element()
-    }
-
     fn render_driven(&self, cx: &mut Context<Self>) -> AnyElement {
-        let Some(agent) = &self.browser.agent else {
+        let session = self.shown_browser(cx);
+        let Some(agent) = &session.agent else {
             return div().into_any_element();
         };
         let thread = self
@@ -145,7 +118,7 @@ impl Kagan {
                         ),
                     ),
             );
-        let page = self.browser.displayed_page_cloned();
+        let page = self.shown_browser(cx).displayed_page_cloned();
         let banner = strip::passkey_banner(self, cx)
             .map(|banner| div().px(px(space(SpaceStep::Sm, cx))).child(banner));
         v_flex()
@@ -153,6 +126,12 @@ impl Kagan {
             .ui_container()
             .size_full()
             .min_h_0()
+            .child(
+                div()
+                    .px(px(space(SpaceStep::Sm, cx)))
+                    .pt(px(space(SpaceStep::Sm, cx)))
+                    .child(strip::tab_strip(self, cx)),
+            )
             .child(row)
             .children(banner)
             .child(

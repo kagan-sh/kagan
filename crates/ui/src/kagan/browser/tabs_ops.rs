@@ -10,36 +10,43 @@ impl Kagan {
         event: BrowserEvent,
         cx: &mut Context<Self>,
     ) {
-        let Some(index) = self.browser.tabs.index_of_page_id(page) else {
+        let Some(tab) = self.browser.tab_mut_for_page(page) else {
             return;
         };
         let blocked = match event {
             BrowserEvent::PasskeyBlocked => true,
             BrowserEvent::Navigated => false,
         };
-        let tab = &mut self.browser.tabs.tabs_mut()[index];
         if tab.passkey_blocked != blocked {
             tab.passkey_blocked = blocked;
             cx.notify();
         }
     }
 
-    pub(super) fn sync_browser_address(&mut self, window: &mut Window, cx: &mut App) {
-        let id = self.browser.tabs.active_id();
-        let page_url = self
-            .browser
-            .tabs
-            .find(id)
-            .and_then(BrowserTab::page_entity)
-            .map(|page| page.read(cx).url(cx))
-            .filter(|url| !url.is_empty());
-        let url = page_url.unwrap_or_else(|| {
-            self.browser
+    pub(in crate::kagan) fn sync_browser_address(&mut self, window: &mut Window, cx: &mut App) {
+        let shown = self.shown_thread(cx);
+        let url = if let Some(session) = shown
+            .as_ref()
+            .and_then(|id| self.browser.sessions.get_mut(id))
+        {
+            session.follow = session.follow.wrapping_add(1);
+            let id = session.tabs.active_id();
+            let page_url = session
                 .tabs
                 .find(id)
-                .map_or_else(String::new, |tab| tab.url.clone())
-        });
-        self.browser.follow = self.browser.follow.wrapping_add(1);
+                .and_then(BrowserTab::page_entity)
+                .map(|page| page.read(cx).url(cx))
+                .filter(|url| !url.is_empty());
+            page_url.unwrap_or_else(|| {
+                session
+                    .tabs
+                    .find(id)
+                    .map_or_else(String::new, |tab| tab.url.clone())
+            })
+        } else {
+            self.browser.scratch.follow = self.browser.scratch.follow.wrapping_add(1);
+            String::new()
+        };
         self.browser.address.update(cx, |address, cx| {
             address.set_value(url, window, cx);
         });
@@ -51,18 +58,21 @@ impl Kagan {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        let Some(index) = self.browser.tabs.index_of(id) else {
-            return false;
-        };
-        let old_active = self.browser.tabs.active_id();
-        self.browser.tabs.select_index(index);
-        if old_active == id {
-            return true;
+        {
+            let session = self.shown_browser_mut(cx);
+            let Some(index) = session.tabs.index_of(id) else {
+                return false;
+            };
+            let old_active = session.tabs.active_id();
+            session.tabs.select_index(index);
+            if old_active == id {
+                return true;
+            }
         }
         self.browser.menu = None;
         self.sync_browser_address(window, cx);
         self.sync_browser(cx);
-        if let Some(page) = self.browser.displayed_page_cloned() {
+        if let Some(page) = self.shown_browser(cx).displayed_page_cloned() {
             self.follow_address(page, cx);
         }
         cx.notify();
@@ -70,7 +80,7 @@ impl Kagan {
     }
 
     pub(super) fn new_browser_tab(&mut self, window: &mut Window, cx: &mut Context<Self>) -> u32 {
-        let id = self.browser.tabs.push_new();
+        let id = self.shown_browser_mut(cx).tabs.push_new();
         self.browser.menu = None;
         self.sync_browser_address(window, cx);
         self.sync_browser(cx);
@@ -79,7 +89,7 @@ impl Kagan {
     }
 
     pub(super) fn focus_browser_address(&mut self, window: &mut Window, cx: &mut App) {
-        if !self.browser.driven() {
+        if !self.browser_driven(cx) {
             window.focus(&self.browser.address.focus_handle(cx), cx);
         }
     }
@@ -90,20 +100,24 @@ impl Kagan {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        if self.browser.tabs.index_of(id).is_none() {
-            return false;
-        }
-        let was_active = self.browser.tabs.active_id() == id;
-        if was_active {
-            self.browser.sync_page(false, cx);
-        }
-        self.browser.tabs.close(id);
+        let was_active = {
+            let session = self.shown_browser_mut(cx);
+            if session.tabs.index_of(id).is_none() {
+                return false;
+            }
+            let was_active = session.tabs.active_id() == id;
+            if was_active {
+                session.sync_page(false, cx);
+            }
+            session.tabs.close(id);
+            was_active
+        };
         self.browser.menu = None;
         if was_active {
             self.sync_browser_address(window, cx);
         }
         self.sync_browser(cx);
-        if let Some(page) = self.browser.displayed_page_cloned() {
+        if let Some(page) = self.shown_browser(cx).displayed_page_cloned() {
             self.follow_address(page, cx);
         }
         cx.notify();
@@ -111,8 +125,9 @@ impl Kagan {
     }
 
     pub(super) fn dismiss_browser_passkey(&mut self, cx: &mut Context<Self>) {
-        let id = self.browser.displayed_tab_id();
-        if let Some(tab) = self.browser.tabs.find_mut(id)
+        let session = self.shown_browser_mut(cx);
+        let id = session.tabs.active_id();
+        if let Some(tab) = session.tabs.find_mut(id)
             && tab.passkey_blocked
         {
             tab.passkey_blocked = false;
@@ -123,17 +138,18 @@ impl Kagan {
 
 #[cfg(test)]
 impl Kagan {
-    pub(crate) fn browser_set_active_url_for_test(&mut self, url: &str) {
-        let id = self.browser.tabs.active_id();
-        if let Some(tab) = self.browser.tabs.find_mut(id) {
-            tab.url = url.to_owned();
-        }
-    }
-
     #[cfg(unix)]
     pub(crate) fn browser_tabs_for_test(&self) -> Vec<(u32, bool, String)> {
-        let active = self.browser.tabs.active_id();
-        self.browser
+        let session = match &self.browser.active {
+            Some(id) => self
+                .browser
+                .sessions
+                .get(id)
+                .unwrap_or(&self.browser.scratch),
+            None => &self.browser.scratch,
+        };
+        let active = session.tabs.active_id();
+        session
             .tabs
             .tabs()
             .iter()
@@ -142,15 +158,24 @@ impl Kagan {
     }
 
     pub(crate) fn block_browser_passkey_for_test(&mut self, cx: &mut Context<Self>) {
-        let id = self.browser.displayed_tab_id();
-        if let Some(tab) = self.browser.tabs.find_mut(id) {
+        let session = self.shown_browser_mut(cx);
+        let id = session.tabs.active_id();
+        if let Some(tab) = session.tabs.find_mut(id) {
             tab.passkey_blocked = true;
             cx.notify();
         }
     }
 
     pub(crate) fn browser_passkey_blocked_for_test(&self) -> bool {
-        self.browser.displayed_tab().passkey_blocked
+        let session = match &self.browser.active {
+            Some(id) => self
+                .browser
+                .sessions
+                .get(id)
+                .unwrap_or(&self.browser.scratch),
+            None => &self.browser.scratch,
+        };
+        session.displayed_tab().passkey_blocked
     }
 
     pub(crate) fn focus_browser_address_for_test(&mut self, window: &mut Window, cx: &mut App) {
@@ -170,7 +195,7 @@ mod tests {
         let second_page = EntityId::from(2);
         let (first, second) = cx.update(|cx| {
             kagan.update(cx, |kagan, _| {
-                let tabs = &mut kagan.browser.tabs;
+                let tabs = &mut kagan.browser.scratch.tabs;
                 let first = tabs.active_id();
                 let second = tabs.push_new();
                 tabs.find_mut(first).unwrap().page = BrowserPage::Fake(first_page);
@@ -180,7 +205,7 @@ mod tests {
         });
         let blocked = |cx: &mut gpui::TestAppContext| {
             cx.update(|cx| {
-                let tabs = &kagan.read(cx).browser.tabs;
+                let tabs = &kagan.read(cx).browser.scratch.tabs;
                 (
                     tabs.find(first).unwrap().passkey_blocked,
                     tabs.find(second).unwrap().passkey_blocked,
