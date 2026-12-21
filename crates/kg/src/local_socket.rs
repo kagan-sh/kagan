@@ -24,9 +24,9 @@ use crate::pipe::SecurityDescriptor;
 #[cfg(windows)]
 use windows_sys::Win32::{
     Foundation::{
-        CloseHandle, ERROR_BROKEN_PIPE, ERROR_IO_PENDING, ERROR_NO_DATA, ERROR_PIPE_BUSY,
-        ERROR_PIPE_CONNECTED, ERROR_PIPE_NOT_CONNECTED, FALSE, GENERIC_READ, GENERIC_WRITE, HANDLE,
-        INVALID_HANDLE_VALUE, TRUE,
+        ERROR_BROKEN_PIPE, ERROR_IO_PENDING, ERROR_NO_DATA, ERROR_OPERATION_ABORTED,
+        ERROR_PIPE_BUSY, ERROR_PIPE_CONNECTED, ERROR_PIPE_NOT_CONNECTED, FALSE, GENERIC_READ,
+        GENERIC_WRITE, HANDLE, INVALID_HANDLE_VALUE, TRUE,
     },
     Security::SECURITY_ATTRIBUTES,
     Storage::FileSystem::{
@@ -36,7 +36,7 @@ use windows_sys::Win32::{
         SECURITY_SQOS_PRESENT, WriteFile,
     },
     System::{
-        IO::{GetOverlappedResult, OVERLAPPED},
+        IO::{CancelIoEx, GetOverlappedResult, OVERLAPPED},
         Pipes::{
             ConnectNamedPipe, CreateNamedPipeW, DisconnectNamedPipe, NMPWAIT_WAIT_FOREVER,
             PIPE_READMODE_BYTE, PIPE_REJECT_REMOTE_CLIENTS, PIPE_TYPE_BYTE,
@@ -176,7 +176,8 @@ impl Stream {
 impl Stream {
     #[cfg(windows)]
     pub(crate) fn shutdown(&self) {
-        let _ = self.0.as_raw_handle();
+        // SAFETY: `self.0` is an open pipe handle owned by this stream.
+        unsafe { CancelIoEx(self.0.as_raw_handle(), std::ptr::null()) };
     }
 
     #[cfg(unix)]
@@ -383,29 +384,24 @@ fn create_instance(
 }
 
 #[cfg(windows)]
-struct Event(HANDLE);
+struct Event(OwnedHandle);
 
 #[cfg(windows)]
 impl Event {
     fn new() -> io::Result<Self> {
-        // SAFETY: null attributes and name are allowed; a manual-reset event starts unsignalled.
-        let handle = unsafe { CreateEventW(ptr::null(), TRUE, FALSE, ptr::null()) };
-        if handle.is_null() || handle == INVALID_HANDLE_VALUE {
-            return Err(io::Error::last_os_error());
-        }
+        // SAFETY: null attributes and name are allowed; a manual-reset event starts unsignalled, and a new handle is owned by the event.
+        let handle = unsafe {
+            let handle = CreateEventW(ptr::null(), TRUE, FALSE, ptr::null());
+            if handle.is_null() || handle == INVALID_HANDLE_VALUE {
+                return Err(io::Error::last_os_error());
+            }
+            OwnedHandle::from_raw_handle(handle)
+        };
         Ok(Self(handle))
     }
 
     fn raw(&self) -> HANDLE {
-        self.0
-    }
-}
-
-#[cfg(windows)]
-impl Drop for Event {
-    fn drop(&mut self) {
-        // SAFETY: `self.0` is an event handle owned here and closed once.
-        unsafe { CloseHandle(self.0) };
+        self.0.as_raw_handle()
     }
 }
 
@@ -461,14 +457,19 @@ fn read_pipe(handle: &OwnedHandle, buf: &mut [u8]) -> io::Result<usize> {
     if is_error(&error, ERROR_IO_PENDING) {
         return match wait_operation(raw, &raw const overlapped) {
             Ok(read) => transfer_count(read),
-            Err(error) if is_error(&error, ERROR_BROKEN_PIPE) => Ok(0),
+            Err(error) if is_eof(&error) => Ok(0),
             Err(error) => Err(error),
         };
     }
-    if is_error(&error, ERROR_BROKEN_PIPE) {
+    if is_eof(&error) {
         return Ok(0);
     }
     Err(error)
+}
+
+#[cfg(windows)]
+fn is_eof(error: &io::Error) -> bool {
+    is_error(error, ERROR_BROKEN_PIPE) || is_error(error, ERROR_OPERATION_ABORTED)
 }
 
 #[cfg(windows)]

@@ -13,8 +13,14 @@ const TOKEN_FILE: &str = "host.token";
 const TOKEN_BYTES: usize = 32;
 const TOKEN_LEN: usize = TOKEN_BYTES * 2;
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub(crate) struct HostToken(String);
+
+impl std::fmt::Debug for HostToken {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("HostToken([redacted])")
+    }
+}
 
 impl HostToken {
     pub(crate) fn load_or_create(data_dir: &Path) -> io::Result<Self> {

@@ -1048,6 +1048,10 @@ fn v1_subscribe_sends_snapshot_and_filtered_events() {
     let host = Arc::new(TestHost::new(7));
     let (_dir, name) = v1_server("v1-subscribe", host.clone());
     let (mut client, _) = V1Client::open(&name, ClientRole::Ui);
+    assert!(
+        host.bus.has_subscribers(),
+        "the host subscribed before sending hello"
+    );
     let thread_id = ThreadId("t1".into());
     client.send(&ClientFrame::Subscribe {
         topics: vec![
@@ -1066,11 +1070,6 @@ fn v1_subscribe_sends_snapshot_and_filtered_events() {
     };
     assert_eq!(generation, 7);
 
-    let started = std::time::Instant::now();
-    while !host.bus.has_subscribers() {
-        assert!(started.elapsed() < Duration::from_secs(5));
-        std::thread::sleep(Duration::from_millis(1));
-    }
     let event = sample_thread_event();
     assert!(host.bus.publish(CoreEvent::ThreadEvent {
         project_id: ProjectId("p1".into()),
@@ -1179,6 +1178,21 @@ fn v1_person_answer_requires_the_ui_role() {
 fn v1_grid_and_ui_driver_reply_are_supported() {
     let host = Arc::new(TestHost::new(7));
     let (_dir, name) = v1_server("v1-grid", host.clone());
+    let (mut cli, _) = V1Client::open(&name, ClientRole::Cli);
+    cli.send(&ClientFrame::UiDriverReply {
+        job_id: 8,
+        result: FrameResult::Ok(serde_json::json!({ "ok": false })),
+    });
+    cli.send(&ClientFrame::Grid {
+        id: 4,
+        thread_id: ThreadId("t1".into()),
+    });
+    let HostFrame::Grid { id, .. } = cli.frame() else {
+        panic!("expected a grid");
+    };
+    assert_eq!(id, 4);
+    assert!(kg_process::lock(&host.ui_replies).is_empty());
+
     let (mut client, _) = V1Client::open(&name, ClientRole::Ui);
     client.send(&ClientFrame::UiDriverReply {
         job_id: 7,
@@ -1349,6 +1363,20 @@ fn host_token_is_private_and_matches_in_constant_time() {
     let original = last.pop().unwrap();
     last.push(if original == '0' { '1' } else { '0' });
     assert!(!token.matches(Some(&last)));
+    assert_eq!(format!("{token:?}"), "HostToken([redacted])");
+}
+
+#[cfg(unix)]
+#[test]
+fn host_token_symlink_is_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let other = tempfile::tempdir().unwrap();
+    let target = other.path().join("token");
+    std::fs::write(&target, "a".repeat(64)).unwrap();
+    std::os::unix::fs::symlink(&target, dir.path().join("host.token")).unwrap();
+    let error = HostToken::load_or_create(dir.path()).unwrap_err();
+    assert_eq!(error.kind(), std::io::ErrorKind::PermissionDenied);
+    assert_eq!(std::fs::read_to_string(&target).unwrap(), "a".repeat(64));
 }
 
 #[test]

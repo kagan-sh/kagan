@@ -83,6 +83,9 @@ pub(crate) fn serve(
     {
         return refuse(&conn, "invalid host token".into());
     }
+    let events = host
+        .subscribe()
+        .map_err(|error| io::Error::other(error.to_string()))?;
     write_json_line(&conn, &host.hello())?;
     let (present, gone) = async_channel::bounded::<()>(1);
     let (event_stop, event_stop_rx) = async_channel::bounded::<()>(1);
@@ -101,7 +104,12 @@ pub(crate) fn serve(
     });
     spawn_writer(Arc::clone(&session), frames_rx.clone());
     session.dirty.clone().start(Arc::clone(&session));
-    spawn_events(Arc::clone(&session), Arc::clone(host), event_stop_rx);
+    spawn_events(
+        Arc::clone(&session),
+        Arc::clone(host),
+        events,
+        event_stop_rx,
+    );
     let result = read_frames(&session, &mut reader, host, hello);
     session.disconnect();
     result
@@ -180,28 +188,34 @@ impl Drop for JobGuard {
     }
 }
 
+struct DirtyState {
+    threads: HashSet<ThreadId>,
+    closed: bool,
+}
+
 struct DirtyScreens {
-    state: Mutex<HashSet<ThreadId>>,
+    state: Mutex<DirtyState>,
     ready: Condvar,
-    closed: AtomicBool,
 }
 
 impl DirtyScreens {
     fn new() -> Self {
         Self {
-            state: Mutex::new(HashSet::new()),
+            state: Mutex::new(DirtyState {
+                threads: HashSet::new(),
+                closed: false,
+            }),
             ready: Condvar::new(),
-            closed: AtomicBool::new(false),
         }
     }
 
     fn mark(&self, thread_id: ThreadId) {
-        kg_process::lock(&self.state).insert(thread_id);
+        kg_process::lock(&self.state).threads.insert(thread_id);
         self.ready.notify_one();
     }
 
     fn close(&self) {
-        self.closed.store(true, Ordering::Release);
+        kg_process::lock(&self.state).closed = true;
         self.ready.notify_all();
     }
 
@@ -210,23 +224,26 @@ impl DirtyScreens {
             loop {
                 {
                     let mut state = kg_process::lock(&self.state);
-                    while state.is_empty() && !self.closed.load(Ordering::Acquire) {
+                    while state.threads.is_empty() && !state.closed {
                         state = match self.ready.wait(state) {
                             Ok(guard) => guard,
-                            Err(poison) => poison.into_inner(),
+                            Err(poison) => {
+                                drop(poison);
+                                kg_process::lock(&self.state)
+                            }
                         };
                     }
-                    if self.closed.load(Ordering::Acquire) {
+                    if state.closed {
                         return;
                     }
                 }
                 thread::sleep(SCREEN_TICK);
                 let batch = {
                     let mut state = kg_process::lock(&self.state);
-                    if self.closed.load(Ordering::Acquire) {
+                    if state.closed {
                         return;
                     }
-                    std::mem::take(&mut *state)
+                    std::mem::take(&mut state.threads)
                 };
                 for thread_id in batch {
                     if session.is_closed() {
@@ -268,11 +285,13 @@ fn spawn_writer(session: Arc<Session>, frames: Receiver<HostFrame>) {
     });
 }
 
-fn spawn_events(session: Arc<Session>, host: Arc<dyn Host>, stop: Receiver<()>) {
+fn spawn_events(
+    session: Arc<Session>,
+    host: Arc<dyn Host>,
+    mut events: CoreEventSubscription,
+    stop: Receiver<()>,
+) {
     thread::spawn(move || {
-        let Ok(mut events) = host.subscribe() else {
-            return;
-        };
         let mut last_pending: Option<Vec<PendingInteraction>> = None;
         loop {
             let event = events.recv();
@@ -451,8 +470,14 @@ fn handle_frame(
             }
         }
         ClientFrame::UiDriverReply { job_id, result } => {
-            if let Err(error) = host.ui_reply(job_id, result) {
-                kg_process::log::error(format_args!("ui driver reply refused: {error}"));
+            if hello.role == ClientRole::Ui {
+                if let Err(error) = host.ui_reply(job_id, result) {
+                    kg_process::log::error(format_args!("ui driver reply refused: {error}"));
+                }
+            } else {
+                kg_process::log::error(format_args!(
+                    "ui driver reply refused: the ui role is required"
+                ));
             }
         }
     }
