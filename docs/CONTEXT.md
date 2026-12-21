@@ -277,7 +277,6 @@ Backend	Provider
 ```glossary-exceptions
 # term	path_contains	line_contains	reason
 Backend	usage/codex	backend-api	ChatGPT's own usage endpoint path
-Backend	crates/ui/src/host_client.rs	*	HostClient transport seam named by the host-clients plan
 Sandbox	picker.rs	sandbox	Provider permission sandbox wording
 Sandbox	tests/app/commands.rs	sandbox	Provider permission test copy
 Sandbox	plugins/src/runtime/files.rs	sandbox	tempdir variable in path tests

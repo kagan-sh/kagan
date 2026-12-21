@@ -8,11 +8,11 @@ use serde_json::Value;
 
 #[derive(Clone, Debug)]
 pub struct HostClient {
-    backend: HostBackend,
+    transport: HostTransport,
 }
 
 #[derive(Clone, Debug)]
-enum HostBackend {
+enum HostTransport {
     InProcess(Entity<Workspace>),
 }
 
@@ -22,7 +22,7 @@ impl HostClient {
     pub fn install_in_process(cx: &mut App) {
         let workspace = Workspace::global(cx);
         cx.set_global(Self {
-            backend: HostBackend::InProcess(workspace),
+            transport: HostTransport::InProcess(workspace),
         });
     }
 
@@ -38,21 +38,21 @@ impl HostClient {
 
     #[must_use]
     pub fn workspace(&self) -> Option<&Entity<Workspace>> {
-        match &self.backend {
-            HostBackend::InProcess(workspace) => Some(workspace),
+        match &self.transport {
+            HostTransport::InProcess(workspace) => Some(workspace),
         }
     }
 
     #[must_use]
     pub fn snapshot(&self, cx: &App) -> Arc<WorkspaceSnapshot> {
-        match &self.backend {
-            HostBackend::InProcess(workspace) => workspace.read(cx).snapshot(cx),
+        match &self.transport {
+            HostTransport::InProcess(workspace) => workspace.read(cx).snapshot(cx),
         }
     }
 
     pub fn dispatch(&self, op: Op, cx: &mut App) -> Task<Result<OpResult, OpError>> {
-        match &self.backend {
-            HostBackend::InProcess(_) => Workspace::dispatch(op, cx),
+        match &self.transport {
+            HostTransport::InProcess(_) => Workspace::dispatch(op, cx),
         }
     }
 
@@ -62,25 +62,22 @@ impl HostClient {
         origin: MessageOrigin,
         cx: &mut App,
     ) -> Task<Result<OpResult, OpError>> {
-        match &self.backend {
-            HostBackend::InProcess(_) => Workspace::dispatch_with_origin(op, origin, cx),
+        match &self.transport {
+            HostTransport::InProcess(_) => Workspace::dispatch_with_origin(op, origin, cx),
         }
     }
 
     pub fn answer(
         &self,
-        thread_id: ThreadId,
+        thread_id: &ThreadId,
         interaction_id: PendingInteractionId,
         option_id: String,
         fields: BTreeMap<String, Value>,
         cx: &mut App,
     ) -> Task<Result<OpResult, OpError>> {
-        match &self.backend {
-            HostBackend::InProcess(_) => {
-                let answer =
-                    Workspace::answer_fields(&thread_id, interaction_id, option_id, fields, cx);
-                drop(thread_id);
-                answer
+        match &self.transport {
+            HostTransport::InProcess(_) => {
+                Workspace::answer_fields(thread_id, interaction_id, option_id, fields, cx)
             }
         }
     }
@@ -91,35 +88,38 @@ impl HostClient {
         option_id: String,
         cx: &mut App,
     ) -> Task<Result<OpResult, OpError>> {
-        match &self.backend {
-            HostBackend::InProcess(_) => {
+        match &self.transport {
+            HostTransport::InProcess(_) => {
                 Workspace::answer_standalone(interaction_id, option_id, cx)
             }
         }
     }
 
     #[must_use]
-    pub fn grid(&self, thread_id: &ThreadId, cx: &App) -> Option<Arc<Grid>> {
-        match &self.backend {
-            HostBackend::InProcess(workspace) => workspace.read(cx).grid(thread_id, None),
+    pub fn grid(&self, thread_id: &ThreadId, terminal: Option<u32>, cx: &App) -> Option<Arc<Grid>> {
+        match &self.transport {
+            HostTransport::InProcess(workspace) => workspace.read(cx).grid(thread_id, terminal),
         }
     }
 
     #[must_use]
     pub fn subscribe_events(&self, cx: &App) -> CoreEventSubscription {
-        match &self.backend {
-            HostBackend::InProcess(workspace) => workspace.read(cx).subscribe_events(),
+        match &self.transport {
+            HostTransport::InProcess(workspace) => workspace.read(cx).subscribe_events(),
         }
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeMap;
     use std::sync::Arc;
 
     use gpui::TestAppContext;
-    use kg_core::{CoreEvent, CoreEventItem, Workspace};
-    use kg_domain::{MessageOrigin, Op, OpResult, PluginId, PreferenceOp, prefs};
+    use kg_core::{ConfirmRole, CoreEvent, CoreEventItem, Workspace};
+    use kg_domain::{
+        AskField, MessageOrigin, Op, OpResult, PluginId, PreferenceOp, ThreadId, ThreadOp, prefs,
+    };
     use serde_json::json;
 
     use super::HostClient;
@@ -130,13 +130,30 @@ mod tests {
         data
     }
 
+    fn pending(cx: &mut TestAppContext, id: &ThreadId) -> Vec<kg_domain::PendingInteraction> {
+        let task = cx.update(|cx| {
+            HostClient::global(cx)
+                .dispatch(Op::Thread(ThreadOp::Interactions { id: id.clone() }), cx)
+        });
+        let OpResult::Interactions(list) = cx.foreground_executor().block_test(task).unwrap()
+        else {
+            panic!("interactions");
+        };
+        list
+    }
+
     #[gpui::test]
     fn in_process_client_installs_as_global_and_caches_snapshots(cx: &mut TestAppContext) {
         let _data = crate::tests::kagan::theme_only(cx);
         assert!(cx.update(|cx| HostClient::try_global(cx).is_none()));
         cx.update(HostClient::install_in_process);
         assert!(cx.update(|cx| HostClient::try_global(cx).is_some()));
-        assert!(cx.update(|cx| HostClient::global(cx).workspace().is_some()));
+        cx.update(|cx| {
+            assert_eq!(
+                HostClient::global(cx).workspace().cloned(),
+                Some(Workspace::global(cx))
+            );
+        });
         let first = cx.update(|cx| HostClient::global(cx).snapshot(cx));
         let second = cx.update(|cx| HostClient::global(cx).snapshot(cx));
         let direct = cx.update(|cx| Workspace::global(cx).read(cx).snapshot(cx));
@@ -189,8 +206,101 @@ mod tests {
             panic!("setting");
         };
         assert_eq!(value, json!(true));
-        let id = kg_domain::ThreadId("thr_missing".into());
-        assert!(cx.update(|cx| HostClient::global(cx).grid(&id, cx).is_none()));
+        let id = ThreadId("thr_missing".into());
+        assert!(cx.update(|cx| HostClient::global(cx).grid(&id, None, cx).is_none()));
+    }
+
+    #[gpui::test]
+    fn in_process_client_answers_standalone_approvals(cx: &mut TestAppContext) {
+        let _data = installed(cx);
+        let asked = cx.update(|cx| {
+            Workspace::ask_for_person(
+                None,
+                None,
+                "Install?".into(),
+                Workspace::confirm_options("Install", ConfirmRole::Primary),
+                cx,
+            )
+        });
+        let id = cx.update(|cx| {
+            Workspace::global(cx)
+                .read(cx)
+                .approvals()
+                .next()
+                .expect("approval waiting")
+                .id
+                .clone()
+        });
+        let answered =
+            cx.update(|cx| HostClient::global(cx).answer_standalone(id, "approve".into(), cx));
+        assert!(matches!(
+            cx.foreground_executor().block_test(answered).unwrap(),
+            OpResult::Done
+        ));
+        assert_eq!(
+            cx.foreground_executor().block_test(asked).unwrap(),
+            "approve"
+        );
+    }
+
+    #[gpui::test]
+    fn in_process_client_answers_thread_questions_with_fields(cx: &mut TestAppContext) {
+        let _data = crate::tests::kagan::host_then(cx, |_| {});
+        let thread = crate::tests::kagan::run_shell(cx);
+        let asked = cx.update(|cx| {
+            HostClient::global(cx).dispatch(
+                Op::Thread(ThreadOp::Ask {
+                    id: thread.clone(),
+                    title: "Ship it?".into(),
+                    options: Workspace::confirm_options("Ship", ConfirmRole::Primary),
+                    describe: Vec::new(),
+                    other: false,
+                    fields: Some(vec![AskField::String {
+                        id: "name".into(),
+                        label: "Name".into(),
+                        placeholder: None,
+                        default: None,
+                    }]),
+                }),
+                cx,
+            )
+        });
+        crate::tests::kagan::wait_until(cx, |cx| !pending(cx, &thread).is_empty());
+        let interaction = pending(cx, &thread).remove(0).id;
+        let fields = BTreeMap::from([("name".to_owned(), json!("Ada"))]);
+        let answered = cx.update(|cx| {
+            HostClient::global(cx).answer(&thread, interaction, "approve".into(), fields, cx)
+        });
+        assert!(matches!(
+            cx.foreground_executor().block_test(answered).unwrap(),
+            OpResult::Done
+        ));
+        let OpResult::Answered { option, .. } = cx.foreground_executor().block_test(asked).unwrap()
+        else {
+            panic!("answered");
+        };
+        assert_eq!(option, "approve");
+    }
+
+    #[gpui::test]
+    fn in_process_client_delegates_grid_reads(cx: &mut TestAppContext) {
+        let _data = crate::tests::kagan::host_then(cx, |_| {});
+        let thread = crate::tests::kagan::run_shell(cx);
+        let program = cx.update(|cx| HostClient::global(cx).grid(&thread, None, cx));
+        let direct = cx.update(|cx| Workspace::global(cx).read(cx).grid(&thread, None));
+        assert!(Arc::ptr_eq(
+            program.as_ref().expect("program grid"),
+            direct.as_ref().expect("workspace grid")
+        ));
+        assert!(
+            cx.update(|cx| HostClient::global(cx).grid(&thread, Some(0), cx))
+                .is_none()
+        );
+        let missing = ThreadId("thr_missing".into());
+        assert!(
+            cx.update(|cx| HostClient::global(cx).grid(&missing, None, cx))
+                .is_none()
+        );
     }
 
     #[gpui::test]
