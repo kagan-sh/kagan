@@ -1,5 +1,5 @@
 use std::{
-    io::{self, BufReader, Write},
+    io::{self, Write},
     process::{Command, Stdio},
     sync::{
         Arc,
@@ -13,7 +13,6 @@ use std::{
 use async_channel::Receiver;
 
 use kg_domain::OpError;
-use kg_protocol::{ClientHello, decode_line, read_frame_line, write_frame_line};
 
 #[cfg(test)]
 use kg_core::CoreEventSubscription;
@@ -194,23 +193,7 @@ fn refuse(mut stream: Stream) -> io::Result<()> {
 }
 
 fn answer(stream: Stream, host: &Arc<dyn v1::Host>) -> io::Result<()> {
-    let conn = v1::Conn::local(stream);
-    let mut reader = BufReader::new(conn.clone());
-    let line = match read_frame_line(&mut reader) {
-        Ok(Some(line)) => line,
-        Ok(None) => return Ok(()),
-        Err(error) if error.kind() == io::ErrorKind::InvalidData => {
-            return write_frame_line(&mut conn.clone(), &OpError::Invalid(error.to_string()));
-        }
-        Err(error) => return Err(error),
-    };
-    let hello = match decode_line::<ClientHello>(&line) {
-        Ok(hello) => hello,
-        Err(error) => {
-            return write_frame_line(&mut conn.clone(), &OpError::Invalid(error.to_string()));
-        }
-    };
-    v1::serve(conn, reader, &hello, host, None)
+    v1::accept(v1::Conn::local(stream), host, None)
 }
 
 pub(crate) fn wait_for_socket(location: &std::ffi::OsStr, timeout: Duration) -> io::Result<Client> {

@@ -120,7 +120,8 @@ crates/domain/src/op/check.rs 681
 # Cost: host protocol v1 adds loopback handshake routing and legacy fallback to crates/kg/src/socket.rs (ceiling 430); server and token listener live in new crates/kg/src/socket/v1.rs, v1/transport.rs and host_listener.rs.
 # Cost: host CLI and --connect add the connect argument to crates/kg/src/cli.rs (ceiling 610) and live in crates/kg/src/host.rs, crates/kg/src/socket/client.rs and the host loopback port in app.rs.
 # Cost: host cleanup unlinks kg.sock on app quit in crates/kg/src/app.rs (ceiling 607), and the shared wire framing and topic cap live in crates/kg/src/socket/v1.rs (ceiling 603).
+# Cost: v1::accept shares the client handshake between local and loopback sockets in crates/kg/src/socket/v1.rs (ceiling 610).
 crates/kg/src/app.rs 607
-crates/kg/src/socket/v1.rs 603
+crates/kg/src/socket/v1.rs 610
 # Cost: bidirectional agent diff annotations add window diff ops and validation to crates/domain/src/op/check.rs (ceiling 675), routing and window dispatch to crates/ui/src/ui_driver.rs (ceiling 831), output formatting to crates/kg/src/cli.rs (ceiling 650), and scope/base/rev/worktree filters to crates/ui/src/kagan/changes.rs (ceiling 671).
 # Cost: fix round 1 rejects a blank clear id or path in crates/domain/src/op/check.rs (ceiling 681).

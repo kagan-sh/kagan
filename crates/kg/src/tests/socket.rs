@@ -1034,6 +1034,19 @@ fn v1_server(label: &str, host: Arc<dyn Host>) -> (tempfile::TempDir, std::ffi::
 }
 
 #[test]
+fn a_raw_op_without_hello_is_refused_and_the_connection_closes() {
+    let (_dir, name) = v1_server("raw-op", Arc::new(TestHost::new(7)));
+    let mut stream = Stream::connect(&name).unwrap();
+    let mut line = serde_json::to_string(&Op::Sidebar).unwrap();
+    line.push('\n');
+    stream.write_all(line.as_bytes()).unwrap();
+    let mut reader = TestReader::new(stream);
+    let reply: serde_json::Value = serde_json::from_str(&read_raw(&mut reader)).unwrap();
+    assert_eq!(reply["error"]["kind"], "invalid", "{reply}");
+    assert_eq!(reader.read_line(&mut String::new()).unwrap(), 0);
+}
+
+#[test]
 fn v1_listener_serves_cli_client_and_ui_session() {
     let (_dir, name) = v1_server("v1-handshake", Arc::new(TestHost::new(7)));
     let mut cli = Client::connect(&name).unwrap();

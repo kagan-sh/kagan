@@ -117,13 +117,11 @@ pub(crate) fn serve(
     result
 }
 
-pub(crate) fn accept_tcp(
-    stream: TcpStream,
+pub(crate) fn accept(
+    conn: Conn,
     host: &Arc<dyn Host>,
-    token: &HostToken,
+    token: Option<&HostToken>,
 ) -> io::Result<()> {
-    stream.set_nodelay(true)?;
-    let conn = Conn::tcp(stream);
     let mut reader = BufReader::new(conn.clone());
     let line = match read_frame_line(&mut reader) {
         Ok(Some(line)) => line,
@@ -137,7 +135,16 @@ pub(crate) fn accept_tcp(
         Ok(hello) => hello,
         Err(error) => return refuse(&conn, error.to_string()),
     };
-    serve(conn, reader, &hello, host, Some(token))
+    serve(conn, reader, &hello, host, token)
+}
+
+pub(crate) fn accept_tcp(
+    stream: TcpStream,
+    host: &Arc<dyn Host>,
+    token: &HostToken,
+) -> io::Result<()> {
+    stream.set_nodelay(true)?;
+    accept(Conn::tcp(stream), host, Some(token))
 }
 
 #[derive(Default)]

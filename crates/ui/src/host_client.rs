@@ -185,12 +185,6 @@ mod tests {
 
     use super::HostClient;
 
-    fn installed(cx: &mut TestAppContext) -> tempfile::TempDir {
-        let data = crate::tests::kagan::theme_only(cx);
-        cx.update(HostClient::install_in_process);
-        data
-    }
-
     fn pending(cx: &mut TestAppContext, id: &ThreadId) -> Vec<kg_domain::PendingInteraction> {
         let task = cx.update(|cx| {
             HostClient::global(cx)
@@ -222,7 +216,7 @@ mod tests {
 
     #[gpui::test]
     fn in_process_client_dispatches_ops_and_reads_grids(cx: &mut TestAppContext) {
-        let _data = installed(cx);
+        let _data = crate::tests::kagan::theme_only(cx);
         let get = cx.update(|cx| {
             HostClient::global(cx).dispatch(
                 Op::Preference(PreferenceOp::Get {
@@ -271,7 +265,7 @@ mod tests {
 
     #[gpui::test]
     fn in_process_client_answers_standalone_approvals(cx: &mut TestAppContext) {
-        let _data = installed(cx);
+        let _data = crate::tests::kagan::theme_only(cx);
         let asked = cx.update(|cx| {
             Workspace::ask_for_person(
                 None,
@@ -397,7 +391,7 @@ mod tests {
 
     #[gpui::test]
     async fn in_process_client_receives_bus_events(cx: &mut TestAppContext) {
-        let _data = installed(cx);
+        let _data = crate::tests::kagan::theme_only(cx);
         let mut events = cx.update(|cx| HostClient::global(cx).subscribe_events(cx));
         let set = cx.update(|cx| {
             HostClient::global(cx).dispatch(
