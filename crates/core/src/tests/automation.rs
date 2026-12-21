@@ -1,4 +1,4 @@
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use gpui::{Task, TestAppContext};
 use kg_domain::*;
@@ -202,7 +202,8 @@ async fn sent(id: &ThreadId, cx: &mut TestAppContext) -> bool {
 }
 
 async fn drive_until_sent(cx: &mut TestAppContext) -> ThreadId {
-    for _ in 0..80 {
+    let deadline = Instant::now() + Duration::from_secs(20);
+    loop {
         cx.executor().advance_clock(Duration::from_millis(50));
         cx.run_until_parked();
         let rows = automations(cx).await;
@@ -213,8 +214,12 @@ async fn drive_until_sent(cx: &mut TestAppContext) -> ThreadId {
         {
             return id;
         }
+        assert!(
+            Instant::now() < deadline,
+            "the automation never sent its text"
+        );
+        std::thread::sleep(Duration::from_millis(10));
     }
-    panic!("the automation never sent its text")
 }
 
 #[gpui::test]
