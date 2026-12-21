@@ -4,7 +4,8 @@ use kg_domain::{
     ThreadStatus, program_label,
 };
 
-use super::{clean_title, resolve_acp, resolve_program};
+use super::program::resolve_acp_in;
+use super::{clean_title, resolve_program};
 use crate::Workspace;
 use crate::host::database::{Database, Result};
 use crate::workspace::{Request, RunOutcome, closed, id, time};
@@ -87,6 +88,9 @@ pub(crate) async fn prepare(
 ) -> Result<PreparedRun> {
     let environment = crate::host::program::program_environment_of(this, cx);
     let home = crate::host::program::program_home_of(this, cx);
+    let data_dir = this
+        .read_with(cx, |workspace, _| workspace.data_dir.clone())
+        .map_err(closed)?;
     let database = crate::workspace::database(this, cx)?;
     resolve_program(&run.program, environment.as_ref(), home.as_deref())
         .map_err(|error| OpError::Invalid(error.to_string()))?;
@@ -100,11 +104,12 @@ pub(crate) async fn prepare(
                     .any(|saved| saved.acp && saved.line.trim() == line))
             })
             .await?;
-        resolve_acp(
+        resolve_acp_in(
             &run.program,
             direct_acp,
             environment.as_ref(),
             home.as_deref(),
+            Some(&data_dir),
         )
         .map_err(|error| OpError::Invalid(error.to_string()))?;
     }

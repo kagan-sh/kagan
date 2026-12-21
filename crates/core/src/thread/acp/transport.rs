@@ -13,6 +13,7 @@ use crate::runtime::Runtime;
 
 use super::client::{AcpError, AcpEvent, Launch};
 use super::proto::{self, Message};
+use super::startup::Progress;
 
 pub(super) const EXIT_GRACE: Duration = Duration::from_secs(2);
 const EXIT_POLL: Duration = Duration::from_millis(20);
@@ -129,16 +130,19 @@ where
 pub(super) fn carry(
     process: &mut Process,
     tail: &Arc<Mutex<VecDeque<String>>>,
+    progress: &Progress,
 ) -> Result<Transport, AcpError> {
     let (input, output, errors) = pipes(process)?;
     let reader = Arc::clone(tail);
+    let stderr_progress = progress.clone();
     worker("kg-acp-stderr", move || {
-        read_lines(errors, |line| remember(&reader, line));
+        read_lines(errors, stderr_progress, |line| remember(&reader, line));
     })?;
     // Bounded, so an agent that floods its output waits for kagan instead of growing the queue.
     let (lines, read) = async_channel::bounded(READ_BACKLOG);
+    let output_progress = progress.clone();
     worker("kg-acp-read", move || {
-        read_lines(output, |line| {
+        read_lines(output, output_progress, |line| {
             let _ = lines.send_blocking(line);
         });
     })?;
@@ -162,8 +166,8 @@ pub(super) fn worker(name: &str, body: impl FnOnce() + Send + 'static) -> Result
         .map_err(AcpError::Pipes)
 }
 
-pub(super) fn read_lines(output: impl Output, mut on_line: impl FnMut(String)) {
-    let mut lines = Lines::new(output);
+pub(super) fn read_lines(output: impl Output, progress: Progress, mut on_line: impl FnMut(String)) {
+    let mut lines = Lines::new(output).with_progress(progress);
     while let Some(line) = lines.next() {
         on_line(line);
     }
@@ -175,6 +179,7 @@ pub(super) struct Lines<O> {
     pos: usize,
     filled: usize,
     noted: bool,
+    progress: Option<Progress>,
 }
 
 impl<O: Output> Lines<O> {
@@ -185,7 +190,13 @@ impl<O: Output> Lines<O> {
             pos: 0,
             filled: 0,
             noted: false,
+            progress: None,
         }
+    }
+
+    pub(super) fn with_progress(mut self, progress: Progress) -> Self {
+        self.progress = Some(progress);
+        self
     }
 
     // The rest of a too-long line is read and dropped, so a sender that never ends a line cannot grow kagan's memory.
@@ -198,6 +209,9 @@ impl<O: Output> Lines<O> {
                     self.filled = 0;
                     return (!line.is_empty()).then(|| text(line));
                 };
+                if let Some(progress) = &self.progress {
+                    progress.bump();
+                }
                 self.filled = read;
             }
             let slice = &self.buf[self.pos..self.filled];

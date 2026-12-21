@@ -1537,7 +1537,7 @@ fn an_acp_run_accepts_any_program_and_core_resolves_it() {
     assert_eq!(command("claude --model sonnet"), Some("npx"));
     assert_eq!(
         args("claude --model sonnet"),
-        Some(&["-y", "@agentclientprotocol/claude-agent-acp@0.110.1"][..])
+        Some(&["-y", "@agentclientprotocol/claude-agent-acp@0.119.0"][..])
     );
     assert_eq!(command("agy"), Some("agy"));
     assert_eq!(args("agy"), Some(&["acp"][..]));

@@ -9,6 +9,7 @@ use crate::thread::turn_state::Source;
 use crate::workspace::closed;
 use crate::{Workspace, thread::Raised};
 
+pub(super) mod adapter;
 mod attach;
 mod client;
 mod consume;
@@ -27,6 +28,7 @@ mod prompt;
 mod proto;
 mod seen;
 mod session;
+mod startup;
 mod transport;
 mod wire;
 

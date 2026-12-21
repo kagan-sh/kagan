@@ -61,7 +61,7 @@ fn an_adapter_launch_finds_npx_on_every_system() {
     assert_eq!(found.path, dir.path().join(name));
     assert_eq!(
         found.args,
-        ["-y", "@agentclientprotocol/claude-agent-acp@0.110.1"]
+        ["-y", "@agentclientprotocol/claude-agent-acp@0.119.0"]
             .map(std::ffi::OsString::from)
             .to_vec()
     );
