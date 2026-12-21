@@ -3,13 +3,13 @@ use std::collections::BTreeMap;
 use std::path::Path;
 use std::rc::Rc;
 
-use gpui::{AppContext as _, AsyncApp, Entity};
+use gpui::{AsyncApp, Entity};
 use kg_core::Workspace;
 use kg_domain::{OpError, PluginId};
 use serde_json::{Map, Value};
 
 use crate::manifest::{self, AgentChoice, Grant, Setting};
-use crate::{Level, Result, commands, schedule};
+use crate::{Level, Result, commands, runtime::blocking, schedule};
 
 use super::{Active, Discovered, Hold, PluginHost, Schema, hold};
 
@@ -82,8 +82,7 @@ pub(crate) async fn activate(
     } else {
         let root = record.root.clone();
         let data_dir = host.read_with(cx, |host, _| host.data_dir.clone());
-        cx.background_spawn(async move { discover(&root, &data_dir) })
-            .await?
+        blocking(cx, move || discover(&root, &data_dir)).await?
     };
     if discovered.manifest.id != record.id {
         return Err(OpError::Invalid(format!(
@@ -262,7 +261,7 @@ async fn load_secrets(
 ) {
     let store = host.read_with(cx, |host, _| host.secrets.clone());
     let id = id.clone();
-    cx.background_spawn(async move {
+    blocking(cx, move || {
         for problem in store.load(&id, &declared) {
             store.note(&id, Level::Warn, &problem);
         }

@@ -12,6 +12,7 @@ use kg_script::{CallId, Response, Script, ScriptError, ScriptErrorKind};
 use crate::area::{enter_app, with_app};
 use crate::host::PluginHost;
 use crate::module::{HostError, HostFuture, HostValue};
+use crate::runtime::{app_runtime, async_runtime};
 
 pub(crate) const FOREGROUND_WINDOW: Duration = Duration::from_secs(5);
 pub(crate) const FOREGROUND_SHARE: f32 = 0.30;
@@ -61,27 +62,27 @@ impl Bridge {
     ) {
         let bridge = self.clone();
         let _ = with_app(move |cx| {
-            let background = cx.background_executor().clone();
+            let runtime = app_runtime(cx);
             cx.foreground_executor()
                 .spawn(async move {
-                    let outcome = on_worker(&background, future).await;
+                    let outcome = on_worker(&runtime, future).await;
                     bridge.push(Delivery::Response(call, outcome));
                 })
                 .detach();
         });
     }
 
-    fn spawn<T: Send + 'static>(
+    fn spawn<T: Send + Unpin + 'static>(
         &self,
         future: impl Future<Output = Result<T, HostError>> + Send + 'static,
         deliver: impl FnOnce(Result<T, HostError>) -> Delivery + 'static,
     ) {
         let bridge = self.clone();
         let _ = with_app(move |cx| {
-            let background = cx.background_executor().clone();
+            let runtime = app_runtime(cx);
             cx.foreground_executor()
                 .spawn(async move {
-                    let outcome = background.spawn(future).await;
+                    let outcome = runtime.spawn(future).await;
                     bridge.push(deliver(outcome));
                 })
                 .detach();
@@ -93,14 +94,16 @@ impl Bridge {
     }
 }
 
-async fn on_worker<R: Send + 'static>(
-    background: &gpui::BackgroundExecutor,
+async fn on_worker<R: Send + Unpin + 'static>(
+    runtime: &kg_core::Runtime,
     future: impl Future<Output = R> + Send + 'static,
 ) -> R {
     #[cfg(test)]
     {
-        if background.is_test() {
-            background.allow_parking();
+        if let kg_core::Runtime::Gpui(executor) = runtime
+            && executor.is_test()
+        {
+            executor.allow_parking();
             let (sender, receiver) = async_channel::bounded(1);
             std::thread::spawn(move || {
                 let _ = sender.send_blocking(futures::executor::block_on(future));
@@ -108,7 +111,7 @@ async fn on_worker<R: Send + 'static>(
             return receiver.recv().await.expect("the background task ended");
         }
     }
-    background.spawn(future).await
+    runtime.spawn(future).await
 }
 
 pub(crate) struct Runtime {
@@ -144,6 +147,7 @@ async fn drive(
     wakeup: &async_channel::Receiver<()>,
     id: &PluginId,
 ) {
+    let runtime = async_runtime(cx);
     let mut pending_jobs = true;
     let mut foreground: VecDeque<(Instant, Duration)> = VecDeque::new();
     loop {
@@ -184,7 +188,7 @@ async fn drive(
             return;
         }
         if step.more {
-            cx.background_executor().timer(Duration::ZERO).await;
+            runtime.timer(Duration::ZERO).await;
             continue;
         }
         let now = Instant::now();
@@ -196,11 +200,11 @@ async fn drive(
                 }
             }
             Some(due) if due <= now => {
-                cx.background_executor().timer(Duration::ZERO).await;
+                runtime.timer(Duration::ZERO).await;
             }
             Some(due) => {
                 let duration = due.saturating_duration_since(now);
-                let timer = cx.background_executor().timer(duration);
+                let timer = runtime.timer(duration);
                 if let futures::future::Either::Left((Err(_), _)) =
                     futures::future::select(pin!(wakeup.recv()), pin!(timer)).await
                 {

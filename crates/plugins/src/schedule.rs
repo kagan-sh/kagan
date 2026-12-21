@@ -6,6 +6,7 @@ use kg_domain::PluginId;
 use crate::PluginHost;
 use crate::ask::{Job, TOOL_TIMEOUT, Unanswered, ask};
 use crate::manifest::Schedule;
+use crate::runtime::app_runtime;
 
 /// One loop per schedule. Each run waits for the last one to finish, so a run never overlaps
 /// the next. Dropping the tasks stops the loops.
@@ -14,15 +15,17 @@ pub(crate) fn start(
     schedules: &[Schedule],
     cx: &mut Context<PluginHost>,
 ) -> Vec<Task<()>> {
+    let runtime = app_runtime(cx);
     schedules
         .iter()
         .map(|schedule| {
             let plugin = plugin.clone();
             let name = schedule.id.clone();
             let every = Duration::from_mins(u64::from(schedule.every));
+            let runtime = runtime.clone();
             cx.spawn(async move |host, cx| {
                 loop {
-                    cx.background_executor().timer(every).await;
+                    runtime.timer(every).await;
                     if tick(&host, &plugin, &name, cx).await.is_none() {
                         break;
                     }

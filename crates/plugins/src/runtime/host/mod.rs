@@ -14,8 +14,9 @@ use serde_json::{Map, Value};
 use crate::ask::{Job, post};
 use crate::jobs::Jobs;
 use crate::manifest::{self, AgentChoice, Grant, Manifest};
+use crate::runtime::{async_runtime, blocking};
 use crate::secret;
-use crate::source;
+use crate::source::clear_staging;
 use crate::{
     DropPages, HostUi, Result, commands, downloads, event_data, index, ops, process, web_store,
 };
@@ -120,11 +121,11 @@ async fn boot(
     data_dir: PathBuf,
     cx: &mut AsyncApp,
 ) -> Result<()> {
-    let plugins = kg_core::plugins_dir(&data_dir);
+    let dir = kg_core::plugins_dir(&data_dir);
     let data = data_dir.clone();
-    let indexes = cx.background_spawn(async move { index::load(&data) });
-    cx.background_spawn(async move { source::clear_staging(&plugins) })
-        .await;
+    let runtime = async_runtime(cx);
+    let indexes = runtime.spawn_blocking(move || index::load(&data));
+    runtime.spawn_blocking(move || clear_staging(&dir)).await;
     let indexes = indexes.await;
     host.update(cx, |host, cx| {
         host.indexes = indexes;
@@ -152,7 +153,7 @@ async fn boot(
     let reads = records.iter().map(|record| {
         let root = record.root.clone();
         let data = data_dir.clone();
-        cx.background_spawn(async move { manifest::read(&root, &data) })
+        runtime.spawn_blocking(move || manifest::read(&root, &data))
     });
     let manifests = futures::future::join_all(reads).await;
     for (mut record, manifest) in records.into_iter().zip(manifests) {
@@ -749,15 +750,14 @@ async fn logs(host: &Entity<PluginHost>, cx: &mut AsyncApp) -> Result<OpResult> 
             host.records.keys().cloned().collect::<Vec<PluginId>>(),
         )
     });
-    let logs = cx
-        .background_spawn(async move {
-            ids.into_iter()
-                .map(|id| {
-                    let counts = crate::log::counts(&data_dir, &id);
-                    PluginLog { id, counts }
-                })
-                .collect()
-        })
-        .await;
+    let logs = blocking(cx, move || {
+        ids.into_iter()
+            .map(|id| {
+                let counts = crate::log::counts(&data_dir, &id);
+                PluginLog { id, counts }
+            })
+            .collect()
+    })
+    .await;
     Ok(OpResult::PluginLogs(logs))
 }
