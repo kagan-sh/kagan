@@ -86,7 +86,7 @@ fn silence_past_the_idle_budget_times_out() {
         );
         match timed_out(&runtime, Progress::new(), timing).await {
             Timeout::Idle(duration) => assert_eq!(duration, Duration::from_millis(30)),
-            other => panic!("expected an idle timeout: {other}"),
+            other @ Timeout::Max(_) => panic!("expected an idle timeout: {other}"),
         }
     });
 }
@@ -110,7 +110,7 @@ fn continuous_progress_still_stops_at_the_hard_cap() {
         );
         match timed_out(&runtime, progress, timing).await {
             Timeout::Max(duration) => assert_eq!(duration, Duration::from_millis(60)),
-            other => panic!("expected the hard cap to fire: {other}"),
+            other @ Timeout::Idle(_) => panic!("expected the hard cap to fire: {other}"),
         }
     });
 }

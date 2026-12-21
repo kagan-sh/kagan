@@ -4,8 +4,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-/// The agent programs kagan knows by name, with the label people know them by. The picker offers
-/// one that is on the PATH under this exact command name.
+/// The agent programs kagan knows by name, with the label people know them by. The picker offers one that is on the PATH under this exact command name.
 pub const KNOWN_PROGRAMS: &[(&str, &str)] = &[
     ("claude", "Claude Code"),
     ("codex", "Codex"),
@@ -23,8 +22,7 @@ pub const KNOWN_PROGRAMS: &[(&str, &str)] = &[
     ("cline", "Cline"),
 ];
 
-/// The folder, under the user's home, that a known program's installer puts it in by default. A
-/// program there is found even when that folder is not on the login `PATH`.
+/// The folder, under the user's home, that a known program's installer puts it in by default. A program there is found even when that folder is not on the login `PATH`.
 pub const PROGRAM_INSTALL_FOLDERS: &[(&str, &str)] = &[
     ("opencode", ".opencode/bin"),
     ("grok", ".local/bin"),
@@ -59,6 +57,7 @@ pub struct ChatCommand {
     pub protocol: ChatProtocol,
 }
 
+/// An npm package kagan can run a chat agent through, with the version range it accepts.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct NpmAdapter {
     pub package: &'static str,
@@ -67,13 +66,18 @@ pub struct NpmAdapter {
 }
 
 impl NpmAdapter {
+    /// The semver range this adapter accepts, as text.
     #[must_use]
     pub fn requirement(&self) -> String {
         format!(">={} <{}.0.0", self.floor, self.max_major_exclusive)
     }
 
+    /// Whether `version` is a release in the adapter's range, without prerelease or build metadata.
     #[must_use]
     pub fn accepts(&self, version: &str) -> bool {
+        if version.contains('+') {
+            return false;
+        }
         let Ok(version) = crate::semver::Version::parse(version) else {
             return false;
         };
@@ -103,6 +107,7 @@ const NPM_ADAPTERS: &[(&str, NpmAdapter)] = &[
     ),
 ];
 
+/// The npm adapter a known agent runs through, if it runs through one.
 #[must_use]
 pub fn npm_adapter(stem: &str) -> Option<NpmAdapter> {
     NPM_ADAPTERS
@@ -312,8 +317,7 @@ pub struct ProgramList {
 }
 
 impl ProgramList {
-    /// The first installed known agent, in the order the picker lists them. A shell or a saved
-    /// program is never an agent.
+    /// The first installed known agent, in the order the picker lists them. A shell or a saved program is never an agent.
     #[must_use]
     pub fn agent(&self) -> Option<&Program> {
         self.programs
@@ -369,8 +373,8 @@ mod tests {
     use proptest::prelude::*;
 
     use super::{
-        AGENT_MARKS, KNOWN_PROGRAMS, PROGRAM_INSTALL_FOLDERS, SAVED_NAME_MAX, SplitProgramError,
-        agent_mark, program_label, saved_name, split_program,
+        AGENT_MARKS, CHAT_COMMANDS, KNOWN_PROGRAMS, NPM_ADAPTERS, PROGRAM_INSTALL_FOLDERS,
+        SAVED_NAME_MAX, SplitProgramError, agent_mark, program_label, saved_name, split_program,
     };
 
     #[test]
@@ -447,6 +451,24 @@ mod tests {
                 .iter()
                 .all(|(command, _)| { KNOWN_PROGRAMS.iter().any(|(known, _)| known == command) })
         );
+    }
+
+    #[test]
+    fn every_npm_adapter_floor_matches_its_chat_command() {
+        for (stem, adapter) in NPM_ADAPTERS {
+            let command = CHAT_COMMANDS
+                .iter()
+                .find(|(known, _)| known == stem)
+                .map_or_else(
+                    || panic!("no chat command for {stem}"),
+                    |(_, command)| command,
+                );
+            let pinned = format!("{}@{}", adapter.package, adapter.floor);
+            assert!(
+                command.args.contains(&pinned.as_str()),
+                "{stem} does not pin {pinned}"
+            );
+        }
     }
 
     #[test]

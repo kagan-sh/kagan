@@ -5,7 +5,7 @@ use serde_json::{Value, json};
 
 use super::{
     AdapterState, Candidate, DAY_MS, failed, pick_version, preferred_version, read_state,
-    refresh_once, resolve, succeeded, write_state,
+    refresh_once, resolve, succeeded, trusted_tarball, write_state,
 };
 use crate::host::program::ProgramEnvironment;
 use crate::thread::program::AdapterRun;
@@ -24,8 +24,18 @@ fn release(integrity: &str, tarball: &str, deprecated: &Value) -> Value {
     })
 }
 
+fn sri(label: &str) -> String {
+    let mut body: String = label
+        .chars()
+        .filter(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '+' | '/'))
+        .collect();
+    body.truncate(86);
+    body.extend(std::iter::repeat_n('A', 86 - body.len()));
+    format!("sha512-{body}==")
+}
+
 fn good(version: &str) -> (String, Value) {
-    let integrity = format!("sha512-{version}");
+    let integrity = sri(version);
     let tarball = format!(
         "https://registry.npmjs.org/@agentclientprotocol/claude-agent-acp/-/claude-agent-acp-{version}.tgz"
     );
@@ -55,6 +65,7 @@ fn adapter_ranges_parse_semver_and_pin_bounds() {
         "1.0.0",
         "2.0.0",
         "0.120.0-beta.1",
+        "0.120.0+build.1",
         "0.119",
         "nope",
         "",
@@ -68,6 +79,29 @@ fn adapter_ranges_parse_semver_and_pin_bounds() {
     assert!(!codex.accepts("2.9.9"));
     assert!(!codex.accepts("3.0.0"));
     assert_eq!(npm_adapter("opencode"), None);
+}
+
+#[test]
+fn trusted_tarball_requires_the_package_path_without_userinfo() {
+    let package = "@agentclientprotocol/claude-agent-acp";
+    assert!(trusted_tarball(
+        "https://registry.npmjs.org/@agentclientprotocol/claude-agent-acp/-/claude-agent-acp-0.120.0.tgz",
+        package
+    ));
+    assert!(trusted_tarball(
+        "https://registry.npmjs.org:443/@agentclientprotocol/claude-agent-acp/-/x.tgz",
+        package
+    ));
+    for bad in [
+        "https://user@registry.npmjs.org/@agentclientprotocol/claude-agent-acp/-/x.tgz",
+        "https://user:pass@registry.npmjs.org/@agentclientprotocol/claude-agent-acp/-/x.tgz",
+        "https://registry.npmjs.org/@other/pkg/-/x.tgz",
+        "https://registry.npmjs.org/@agentclientprotocol/claude-agent-acp/-/../../@other/pkg/-/x.tgz",
+        "http://registry.npmjs.org/@agentclientprotocol/claude-agent-acp/-/x.tgz",
+        "https://registry.npmjs.org:8443/@agentclientprotocol/claude-agent-acp/-/x.tgz",
+    ] {
+        assert!(!trusted_tarball(bad, package), "{bad}");
+    }
 }
 
 #[test]
@@ -86,24 +120,39 @@ fn bounded_range_filtering_excludes_prerelease_deprecated_broken_and_untrusted()
         "https://registry.npmjs.org/@agentclientprotocol/claude-agent-acp/-/x.tgz",
         &Value::Null,
     );
+    let short_integrity = release(
+        &format!("sha512-{}", "A".repeat(86)),
+        "https://registry.npmjs.org/@agentclientprotocol/claude-agent-acp/-/x.tgz",
+        &Value::Null,
+    );
     let evil_tarball = release(
-        "sha512-good",
+        &sri("evil"),
         "https://evil.example/package.tgz",
         &Value::Null,
     );
     let insecure_tarball = release(
-        "sha512-good",
+        &sri("insecure"),
         "http://registry.npmjs.org/package.tgz",
         &Value::Null,
     );
+    let userinfo_tarball = release(
+        &sri("userinfo"),
+        "https://user@registry.npmjs.org/@agentclientprotocol/claude-agent-acp/-/x.tgz",
+        &Value::Null,
+    );
+    let cross_package_tarball = release(
+        &sri("cross"),
+        "https://registry.npmjs.org/@other/pkg/-/x.tgz",
+        &Value::Null,
+    );
     let deprecated_text = release(
-        "sha512-good",
-        "https://registry.npmjs.org/package.tgz",
+        &sri("deprecated-text"),
+        "https://registry.npmjs.org/@agentclientprotocol/claude-agent-acp/-/x.tgz",
         &json!("use another version"),
     );
     let deprecated_bool = release(
-        "sha512-good",
-        "https://registry.npmjs.org/package.tgz",
+        &sri("deprecated-bool"),
+        "https://registry.npmjs.org/@agentclientprotocol/claude-agent-acp/-/x.tgz",
         &json!(true),
     );
     let entries = vec![
@@ -117,6 +166,9 @@ fn bounded_range_filtering_excludes_prerelease_deprecated_broken_and_untrusted()
         ("0.125.0", sha1),
         ("0.126.0", evil_tarball),
         ("0.127.0", insecure_tarball),
+        ("0.128.0", userinfo_tarball),
+        ("0.129.0", cross_package_tarball),
+        ("0.130.0", short_integrity),
         ("1.0.0", new_major),
     ];
     let document = registry(&entries);
@@ -125,7 +177,7 @@ fn bounded_range_filtering_excludes_prerelease_deprecated_broken_and_untrusted()
         picked,
         Candidate {
             version: "0.120.0".into(),
-            integrity: "sha512-0.120.0".into(),
+            integrity: sri("0.120.0"),
         }
     );
     let broken = vec!["0.120.0".to_owned()];
@@ -258,7 +310,7 @@ fn a_cached_upgrade_is_recorded_and_verified_before_daily_refresh() {
     assert_eq!(calls.get(), 1);
     let state = read_state(data, "claude");
     assert_eq!(state.current.as_deref(), Some("0.120.0"));
-    assert_eq!(state.integrity.as_deref(), Some("sha512-0.120.0"));
+    assert_eq!(state.integrity.as_deref(), Some(sri("0.120.0").as_str()));
     assert_eq!(state.checked_at_ms, now);
 
     let skipped = refresh_once(
@@ -293,7 +345,7 @@ fn a_failed_refresh_keeps_the_previous_version_and_throttles_retries() {
             lkg: Some("0.119.0".into()),
             broken: Vec::new(),
             checked_at_ms: 0,
-            integrity: Some("sha512-0.119.0".into()),
+            integrity: Some(sri("0.119.0")),
         },
     )
     .unwrap();
@@ -309,22 +361,23 @@ fn a_failed_refresh_keeps_the_previous_version_and_throttles_retries() {
     assert_eq!(error, "offline");
     let state = read_state(data, "claude");
     assert_eq!(state.current.as_deref(), Some("0.119.0"));
-    assert_eq!(state.integrity.as_deref(), Some("sha512-0.119.0"));
+    assert_eq!(state.integrity.as_deref(), Some(sri("0.119.0").as_str()));
     assert_eq!(state.checked_at_ms, 50);
 }
 
 fn fake_executable(dir: &Path, name: &str) {
     std::fs::create_dir_all(dir).unwrap();
-    let path = if cfg!(windows) {
-        dir.join(format!("{name}.cmd"))
-    } else {
-        dir.join(name)
-    };
+    let path = dir.join(name);
     std::fs::write(&path, b"#!/bin/sh\n").unwrap();
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt as _;
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    #[cfg(windows)]
+    {
+        let _ = &path;
+        std::fs::write(dir.join(format!("{name}.cmd")), b"@echo off\r\n").unwrap();
     }
 }
 
@@ -368,16 +421,19 @@ fn user_binary_and_managed_cache_launch_directly_without_npx() {
         },
     )
     .unwrap();
-    let managed = data
+    let managed_dir = data
         .join("adapters")
         .join("claude")
         .join("versions")
         .join("0.120.0")
         .join("node_modules")
-        .join(".bin")
-        .join("claude-agent-acp");
-    std::fs::create_dir_all(managed.parent().unwrap()).unwrap();
-    std::fs::write(&managed, b"").unwrap();
+        .join(".bin");
+    fake_executable(&managed_dir, "claude-agent-acp");
+    let managed = managed_dir.join(if cfg!(windows) {
+        "claude-agent-acp.cmd"
+    } else {
+        "claude-agent-acp"
+    });
     let direct = resolve("claude", claude(), Some(&environment), None, Some(&data)).unwrap();
     assert_eq!(direct.path, managed);
     assert_eq!(direct.version.as_deref(), Some("0.120.0"));

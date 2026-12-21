@@ -1,6 +1,7 @@
 use std::collections::BTreeSet;
 use std::ffi::OsString;
 use std::fs;
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::Mutex;
@@ -93,7 +94,14 @@ fn write_state(data_dir: &Path, stem: &str, state: &AdapterState) -> Result<(), 
         fs::create_dir_all(parent).map_err(|error| error.to_string())?;
     }
     let body = serde_json::to_vec_pretty(state).map_err(|error| error.to_string())?;
-    fs::write(path, body).map_err(|error| error.to_string())
+    let parent = path
+        .parent()
+        .ok_or_else(|| "state path has no parent".to_owned())?;
+    let mut file = tempfile::NamedTempFile::new_in(parent).map_err(|error| error.to_string())?;
+    file.write_all(&body).map_err(|error| error.to_string())?;
+    file.persist(&path)
+        .map_err(|error| error.error.to_string())?;
+    Ok(())
 }
 
 fn broken(state: &AdapterState, version: &str) -> bool {
@@ -116,19 +124,18 @@ fn preferred_version(state: &AdapterState, adapter: NpmAdapter) -> Option<String
     None
 }
 
+#[cfg(windows)]
+fn executable(dir: &Path, binary: &str) -> Option<PathBuf> {
+    ["cmd", "exe", "bat"]
+        .into_iter()
+        .map(|extension| dir.join(format!("{binary}.{extension}")))
+        .find(|candidate| candidate.is_file())
+}
+
+#[cfg(not(windows))]
 fn executable(dir: &Path, binary: &str) -> Option<PathBuf> {
     let direct = dir.join(binary);
-    if direct.is_file() {
-        return Some(direct);
-    }
-    #[cfg(windows)]
-    for extension in ["cmd", "exe", "bat"] {
-        let candidate = dir.join(format!("{binary}.{extension}"));
-        if candidate.is_file() {
-            return Some(candidate);
-        }
-    }
-    None
+    direct.is_file().then_some(direct)
 }
 
 fn managed_bin(data_dir: &Path, stem: &str, adapter: NpmAdapter, version: &str) -> Option<PathBuf> {
@@ -260,16 +267,24 @@ fn deprecated(entry: &serde_json::Value) -> bool {
 
 fn valid_integrity(integrity: &str) -> bool {
     integrity.split_whitespace().any(|part| {
-        part.strip_prefix("sha512-")
-            .is_some_and(|digest| !digest.is_empty())
+        part.strip_prefix("sha512-").is_some_and(|digest| {
+            digest.len() == 88
+                && digest.ends_with("==")
+                && digest.as_bytes()[..86]
+                    .iter()
+                    .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'+' | b'/'))
+        })
     })
 }
 
-fn trusted_tarball(tarball: &str) -> bool {
+fn trusted_tarball(tarball: &str, package: &str) -> bool {
     Url::parse(tarball).is_ok_and(|url| {
         url.scheme() == "https"
             && url.host_str() == Some(REGISTRY_HOST)
+            && url.username().is_empty()
+            && url.password().is_none()
             && url.port().is_none_or(|port| port == 443)
+            && url.path().starts_with(&format!("/{package}/-/"))
     })
 }
 
@@ -299,7 +314,7 @@ fn pick_version(registry: &[u8], adapter: &NpmAdapter, broken: &[String]) -> Opt
         let Some(tarball) = dist.get("tarball").and_then(|value| value.as_str()) else {
             continue;
         };
-        if !trusted_tarball(tarball) {
+        if !trusted_tarball(tarball, adapter.package) {
             continue;
         }
         if best.as_ref().is_none_or(|(known, _)| version > *known) {
@@ -360,6 +375,7 @@ fn install(
     let mut command = Command::new(npm);
     command
         .arg("install")
+        .arg("--ignore-scripts")
         .arg("--no-audit")
         .arg("--no-fund")
         .arg("--prefix")
@@ -400,29 +416,62 @@ fn refresh_once(
             return Err(error);
         }
     };
-    let guard = kg_process::lock(&STATE_LOCK);
-    let mut state = read_state(data_dir, stem);
     let Some(candidate) = pick_version(&registry, &adapter, &state.broken) else {
+        let _guard = kg_process::lock(&STATE_LOCK);
+        let mut state = read_state(data_dir, stem);
         state.checked_at_ms = now_ms;
         write_state(data_dir, stem, &state)?;
         return Ok(None);
     };
+    if managed_bin(data_dir, stem, adapter, &candidate.version).is_none() {
+        install_staged(data_dir, stem, adapter, &candidate.version, environment);
+    }
+    let _guard = kg_process::lock(&STATE_LOCK);
+    let mut state = read_state(data_dir, stem);
     state.current = Some(candidate.version.clone());
     state.integrity = Some(candidate.integrity);
     state.checked_at_ms = now_ms;
     write_state(data_dir, stem, &state)?;
-    drop(guard);
-    if managed_bin(data_dir, stem, adapter, &candidate.version).is_none() {
-        let prefix = version_dir(data_dir, stem, &candidate.version);
-        let installed = npm_program(environment).is_some_and(|npm| {
-            install(&prefix, &npm, adapter, &candidate.version, environment)
-                && managed_bin(data_dir, stem, adapter, &candidate.version).is_some()
-        });
-        if !installed {
-            let _ = fs::remove_dir_all(&prefix);
-        }
-    }
     Ok(Some(candidate.version))
+}
+
+fn install_staged(
+    data_dir: &Path,
+    stem: &str,
+    adapter: NpmAdapter,
+    version: &str,
+    environment: Option<&ProgramEnvironment>,
+) {
+    let Some(npm) = npm_program(environment) else {
+        return;
+    };
+    let versions = data_dir.join("adapters").join(stem).join("versions");
+    if fs::create_dir_all(&versions).is_err() {
+        return;
+    }
+    let Ok(staging) = tempfile::Builder::new()
+        .prefix(".staging-")
+        .tempdir_in(&versions)
+    else {
+        return;
+    };
+    let staged = staging.path();
+    if !install(staged, &npm, adapter, version, environment) {
+        return;
+    }
+    let bin = executable(
+        &staged.join("node_modules").join(".bin"),
+        binary_name(adapter),
+    )
+    .or_else(|| executable(staged, binary_name(adapter)));
+    if bin.is_none() {
+        return;
+    }
+    let final_dir = version_dir(data_dir, stem, version);
+    let staged = staging.keep();
+    if fs::rename(&staged, &final_dir).is_err() {
+        let _ = fs::remove_dir_all(&staged);
+    }
 }
 
 pub(in crate::thread) fn schedule(
