@@ -2,13 +2,14 @@ use std::collections::BTreeSet;
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
 
-use gpui::{AppContext as _, AsyncApp, WeakEntity};
+use gpui::{AsyncApp, WeakEntity};
 use kg_domain::{
     KEYMAP_VERSION, KeyContext, KeyPlatform, KeymapAction, KeymapOp, OpError, OpResult,
     PluginKeymap, SHORTCUTS, Shortcut, expand_secondary,
 };
 
 use crate::host::database::Result;
+use crate::runtime::Runtime;
 use crate::settings::function_key;
 use crate::settings::keys::{PROGRAM_KEY, for_window, os, parse_chord};
 use crate::workspace::closed;
@@ -43,8 +44,10 @@ pub(crate) async fn keymap(
         KeymapOp::Export { path } => {
             let keymap = load_keymap(this, cx).await?;
             if let Some(path) = path {
+                let runtime = crate::workspace::runtime(this, cx)?;
                 let written = path.clone();
-                cx.background_spawn(async move { write_keymap(&written, &keymap) })
+                runtime
+                    .spawn_blocking(move || write_keymap(&written, &keymap))
                     .await?;
                 Ok(OpResult::Files(vec![path]))
             } else {
@@ -175,7 +178,8 @@ async fn import(
     cx: &mut AsyncApp,
 ) -> Result<OpResult> {
     let path = file.ok_or_else(|| OpError::Invalid("give a keymap file".into()))?;
-    let text = read_import(&path, cx).await?;
+    let runtime = crate::workspace::runtime(this, cx)?;
+    let text = read_import(&path, &runtime).await?;
     let imported: kg_domain::Keymap = serde_json::from_str(&text).map_err(|error| {
         OpError::Invalid(format!("{} is not a keymap: {error}", path.display()))
     })?;
@@ -194,19 +198,20 @@ async fn import(
     Ok(OpResult::Warnings(diff))
 }
 
-async fn read_import(path: &Path, cx: &mut AsyncApp) -> Result<String> {
+async fn read_import(path: &Path, runtime: &Runtime) -> Result<String> {
     let path = path.to_owned();
-    cx.background_spawn(async move {
-        if path == Path::new("-") {
+    runtime
+        .spawn_blocking(move || {
+            if path == Path::new("-") {
+                let mut text = String::new();
+                std::io::stdin().read_to_string(&mut text)?;
+                return Ok(text);
+            }
             let mut text = String::new();
-            std::io::stdin().read_to_string(&mut text)?;
-            return Ok(text);
-        }
-        let mut text = String::new();
-        std::fs::File::open(&path)?.read_to_string(&mut text)?;
-        Ok(text)
-    })
-    .await
+            std::fs::File::open(&path)?.read_to_string(&mut text)?;
+            Ok(text)
+        })
+        .await
 }
 
 fn validate(keymap: &kg_domain::Keymap) -> Result<()> {
@@ -280,8 +285,10 @@ async fn save_keymap(
     cx: &mut AsyncApp,
 ) -> Result<()> {
     let path = keymap_path(this, cx)?;
+    let runtime = crate::workspace::runtime(this, cx)?;
     let keymap = overrides.clone();
-    cx.background_spawn(async move { write_keymap(&path, &keymap) })
+    runtime
+        .spawn_blocking(move || write_keymap(&path, &keymap))
         .await?;
     remember_keymap(this, cx).await
 }
@@ -295,7 +302,8 @@ fn keymap_path(this: &WeakEntity<Workspace>, cx: &mut AsyncApp) -> Result<PathBu
 
 pub(crate) async fn remember_keymap(this: &WeakEntity<Workspace>, cx: &mut AsyncApp) -> Result<()> {
     let path = keymap_path(this, cx)?;
-    let (overrides, error) = match read_keymap(&path, cx).await {
+    let runtime = crate::workspace::runtime(this, cx)?;
+    let (overrides, error) = match read_keymap(path, &runtime).await {
         Ok(Some(keymap)) => (keymap, None),
         Ok(None) => (kg_domain::Keymap::default(), None),
         // A file the person edited by hand is reported by the keymap ops and Settings; the window
@@ -318,15 +326,14 @@ pub(crate) async fn remember_keymap(this: &WeakEntity<Workspace>, cx: &mut Async
 
 async fn load_keymap(this: &WeakEntity<Workspace>, cx: &mut AsyncApp) -> Result<kg_domain::Keymap> {
     let path = keymap_path(this, cx)?;
-    Ok(read_keymap(&path, cx).await?.unwrap_or_default())
+    let runtime = crate::workspace::runtime(this, cx)?;
+    Ok(read_keymap(path, &runtime).await?.unwrap_or_default())
 }
 
-fn read_keymap(
-    path: &Path,
-    cx: &mut AsyncApp,
-) -> impl std::future::Future<Output = Result<Option<kg_domain::Keymap>>> {
-    let path = path.to_owned();
-    cx.background_spawn(async move { read_keymap_file(&path) })
+async fn read_keymap(path: PathBuf, runtime: &Runtime) -> Result<Option<kg_domain::Keymap>> {
+    runtime
+        .spawn_blocking(move || read_keymap_file(&path))
+        .await
 }
 
 // The most a keymap file may hold. A larger file is a mistake and would be read on a timer.

@@ -1,12 +1,12 @@
 use std::path::{Path, PathBuf};
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock};
 
-use futures::lock::Mutex;
-use gpui::{AppContext as _, AsyncApp, Entity, WeakEntity};
+use gpui::{AsyncApp, Entity, WeakEntity};
 use kg_domain::{OpError, OpResult, ProjectId, Skill, SkillOp, SkillSource};
 
 use crate::Workspace;
 use crate::host::database::Result;
+use crate::runtime::Runtime;
 use crate::workspace::{WorkspaceEvent, closed, missing};
 
 mod template;
@@ -143,27 +143,29 @@ pub(crate) async fn catalog(
         return Err(OpError::Failed("plugin host returned no commands".into()));
     };
     let generated = plugin_commands::skill(&commands);
-    cx.background_spawn(async move {
-        let mut files: Vec<(&str, &str, &str)> = BUNDLED
-            .iter()
-            .flat_map(|&(name, entries)| {
-                entries.iter().map(move |&(path, text)| (name, path, text))
-            })
-            .collect();
-        let mut names: Vec<&str> = BUNDLED.iter().map(|&(name, _)| name).collect();
-        if let Some(text) = &generated {
-            files.push((plugin_commands::NAME, "SKILL.md", text));
-            names.push(plugin_commands::NAME);
-        }
-        let root = materialize(&data_dir, &files)?;
-        let mut catalog = shared(plugins, &root, &names)?;
-        catalog.folder(&data_dir.join("skills"), SkillSource::User);
-        if let Some(project) = project {
-            catalog.folder(&project.join(".kagan/skills"), SkillSource::Project);
-        }
-        Ok(catalog)
-    })
-    .await
+    let runtime = crate::workspace::runtime(this, cx)?;
+    runtime
+        .spawn_blocking(move || {
+            let mut files: Vec<(&str, &str, &str)> = BUNDLED
+                .iter()
+                .flat_map(|&(name, entries)| {
+                    entries.iter().map(move |&(path, text)| (name, path, text))
+                })
+                .collect();
+            let mut names: Vec<&str> = BUNDLED.iter().map(|&(name, _)| name).collect();
+            if let Some(text) = &generated {
+                files.push((plugin_commands::NAME, "SKILL.md", text));
+                names.push(plugin_commands::NAME);
+            }
+            let root = materialize(&data_dir, &files)?;
+            let mut catalog = shared(plugins, &root, &names)?;
+            catalog.folder(&data_dir.join("skills"), SkillSource::User);
+            if let Some(project) = project {
+                catalog.folder(&project.join(".kagan/skills"), SkillSource::Project);
+            }
+            Ok(catalog)
+        })
+        .await
 }
 /// The tool core serves itself, so a thread can read a skill without the plugin host.
 pub(crate) const SKILL_LOAD: &str = "skill_load";
@@ -173,7 +175,7 @@ pub(crate) fn reserved(name: &str) -> bool {
     name.starts_with("kg-")
 }
 
-static MIRROR: OnceLock<Mutex<()>> = OnceLock::new();
+static MIRROR: OnceLock<Arc<tokio::sync::Mutex<()>>> = OnceLock::new();
 
 pub(crate) async fn mirror(
     this: &WeakEntity<Workspace>,
@@ -182,39 +184,44 @@ pub(crate) async fn mirror(
     cx: &mut AsyncApp,
 ) -> Result<(PathBuf, Vec<String>, Vec<String>)> {
     let resolved = catalog(this, Some(project_id), cx).await?;
-    cx.background_spawn(async move {
-        let names = resolved.skills.keys().cloned().collect();
-        let errors = resolved.errors.clone();
-        let _turn = MIRROR.get_or_init(|| Mutex::new(())).lock().await;
-        let catalogs = agent.join("catalogs");
-        std::fs::create_dir_all(&catalogs)?;
-        let temp = catalogs.join(format!(
-            ".tmp-{}-{}",
-            std::process::id(),
-            uuid::Uuid::new_v4()
-        ));
-        let result = (|| -> Result<PathBuf> {
-            write(&temp.join("skills"), &resolved)?;
-            let plugin = temp.join(".claude-plugin");
-            std::fs::create_dir_all(&plugin)?;
-            std::fs::write(plugin.join("plugin.json"), "{\"name\": \"kagan\"}\n")?;
-            let hash = hash_tree(&temp.join("skills"))?;
-            let stable = catalogs.join(hash);
-            if stable.is_dir() {
-                std::fs::remove_dir_all(&temp)?;
-            } else {
-                std::fs::rename(&temp, &stable)?;
+    let runtime = crate::workspace::runtime(this, cx)?;
+    let turn = Arc::clone(MIRROR.get_or_init(|| Arc::new(tokio::sync::Mutex::new(()))))
+        .lock_owned()
+        .await;
+    runtime
+        .spawn_blocking(move || {
+            let _turn = turn;
+            let names = resolved.skills.keys().cloned().collect();
+            let errors = resolved.errors.clone();
+            let catalogs = agent.join("catalogs");
+            std::fs::create_dir_all(&catalogs)?;
+            let temp = catalogs.join(format!(
+                ".tmp-{}-{}",
+                std::process::id(),
+                uuid::Uuid::new_v4()
+            ));
+            let result = (|| -> Result<PathBuf> {
+                write(&temp.join("skills"), &resolved)?;
+                let plugin = temp.join(".claude-plugin");
+                std::fs::create_dir_all(&plugin)?;
+                std::fs::write(plugin.join("plugin.json"), "{\"name\": \"kagan\"}\n")?;
+                let hash = hash_tree(&temp.join("skills"))?;
+                let stable = catalogs.join(hash);
+                if stable.is_dir() {
+                    std::fs::remove_dir_all(&temp)?;
+                } else {
+                    std::fs::rename(&temp, &stable)?;
+                }
+                Ok(stable.join("skills"))
+            })();
+            if result.is_err() {
+                // The failure below is the one to report; the temp folder is only tidied.
+                let _ = std::fs::remove_dir_all(&temp);
             }
-            Ok(stable.join("skills"))
-        })();
-        if result.is_err() {
-            // The failure below is the one to report; the temp folder is only tidied.
-            let _ = std::fs::remove_dir_all(&temp);
-        }
-        let root = result?;
-        Ok((root, names, errors))
-    })
-    .await
+            let root = result?;
+            Ok((root, names, errors))
+        })
+        .await
 }
 
 fn page_event(op: &SkillOp) -> Option<WorkspaceEvent> {
@@ -225,6 +232,10 @@ fn page_event(op: &SkillOp) -> Option<WorkspaceEvent> {
     }
 }
 
+#[expect(
+    clippy::too_many_lines,
+    reason = "one arm per SkillOp variant; the router is a flat table"
+)]
 pub(crate) async fn run(
     this: &WeakEntity<Workspace>,
     op: SkillOp,
@@ -245,6 +256,7 @@ pub(crate) async fn run(
         | SkillOp::Remove { project_id, .. } => project_id.clone(),
     };
     let mut catalog = catalog(this, project_id.clone(), cx).await?;
+    let runtime = crate::workspace::runtime(this, cx)?;
     match op {
         SkillOp::Open | SkillOp::Start => Ok(OpResult::Done),
         SkillOp::List { .. } => Ok(OpResult::Skills {
@@ -278,43 +290,45 @@ pub(crate) async fn run(
                 ));
             }
             let root = destination(this, project, project_id.as_ref(), cx)?.join(&name);
-            cx.background_spawn(async move {
-                std::fs::create_dir_all(
-                    root.parent()
-                        .ok_or_else(|| OpError::Invalid("skill parent is missing".into()))?,
-                )?;
-                std::fs::create_dir(&root)?;
-                std::fs::write(root.join("SKILL.md"), template::text(&name, template))?;
-                Ok(OpResult::Files(vec![root.join("SKILL.md")]))
-            })
-            .await
+            runtime
+                .spawn_blocking(move || {
+                    std::fs::create_dir_all(
+                        root.parent()
+                            .ok_or_else(|| OpError::Invalid("skill parent is missing".into()))?,
+                    )?;
+                    std::fs::create_dir(&root)?;
+                    std::fs::write(root.join("SKILL.md"), template::text(&name, template))?;
+                    Ok(OpResult::Files(vec![root.join("SKILL.md")]))
+                })
+                .await
         }
         SkillOp::Add { path, project, .. } => {
             let target = destination(this, project, project_id.as_ref(), cx)?;
-            cx.background_spawn(async move {
-                let loaded = read(&path, SkillSource::User)?;
-                if reserved(&loaded.skill.name) {
-                    return Err(OpError::Invalid(
-                        "a skill name must not start with kg-".into(),
-                    ));
-                }
-                let target = target.join(&loaded.skill.name);
-                std::fs::create_dir_all(
-                    target
-                        .parent()
-                        .ok_or_else(|| OpError::Invalid("skill parent is missing".into()))?,
-                )?;
-                std::fs::create_dir(&target)?;
-                for file in loaded.files {
-                    let destination = target.join(&file);
-                    if let Some(parent) = destination.parent() {
-                        std::fs::create_dir_all(parent)?;
+            runtime
+                .spawn_blocking(move || {
+                    let loaded = read(&path, SkillSource::User)?;
+                    if reserved(&loaded.skill.name) {
+                        return Err(OpError::Invalid(
+                            "a skill name must not start with kg-".into(),
+                        ));
                     }
-                    std::fs::copy(path.join(file), destination)?;
-                }
-                Ok(OpResult::Done)
-            })
-            .await
+                    let target = target.join(&loaded.skill.name);
+                    std::fs::create_dir_all(
+                        target
+                            .parent()
+                            .ok_or_else(|| OpError::Invalid("skill parent is missing".into()))?,
+                    )?;
+                    std::fs::create_dir(&target)?;
+                    for file in loaded.files {
+                        let destination = target.join(&file);
+                        if let Some(parent) = destination.parent() {
+                            std::fs::create_dir_all(parent)?;
+                        }
+                        std::fs::copy(path.join(file), destination)?;
+                    }
+                    Ok(OpResult::Done)
+                })
+                .await
         }
         SkillOp::Update {
             name,
@@ -323,9 +337,9 @@ pub(crate) async fn run(
             ..
         } => {
             let loaded = catalog.get(&name)?;
-            update(loaded, &name, text, expected, cx).await
+            update(loaded, &name, text, expected, &runtime).await
         }
-        SkillOp::Remove { name, .. } => remove(catalog.get(&name)?, cx).await,
+        SkillOp::Remove { name, .. } => remove(catalog.get(&name)?, &runtime).await,
     }
 }
 
@@ -334,7 +348,7 @@ async fn update(
     name: &str,
     text: String,
     expected: Option<String>,
-    cx: &mut AsyncApp,
+    runtime: &Runtime,
 ) -> Result<OpResult> {
     let source = loaded.skill.source;
     if !matches!(source, SkillSource::User | SkillSource::Project) {
@@ -347,21 +361,22 @@ async fn update(
         .path
         .ok_or_else(|| OpError::Invalid("skill file is missing".into()))?;
     Skill::parse(name, &text, source, None)?;
-    cx.background_spawn(async move {
-        if let Some(expected) = expected
-            && std::fs::read_to_string(&path)? != expected
-        {
-            return Err(OpError::Invalid(
-                "SKILL.md changed since you opened it".into(),
-            ));
-        }
-        std::fs::write(path, text)?;
-        Ok(OpResult::Done)
-    })
-    .await
+    runtime
+        .spawn_blocking(move || {
+            if let Some(expected) = expected
+                && std::fs::read_to_string(&path)? != expected
+            {
+                return Err(OpError::Invalid(
+                    "SKILL.md changed since you opened it".into(),
+                ));
+            }
+            std::fs::write(path, text)?;
+            Ok(OpResult::Done)
+        })
+        .await
 }
 
-async fn remove(loaded: Loaded, cx: &mut AsyncApp) -> Result<OpResult> {
+async fn remove(loaded: Loaded, runtime: &Runtime) -> Result<OpResult> {
     if !matches!(
         loaded.skill.source,
         SkillSource::User | SkillSource::Project
@@ -375,11 +390,12 @@ async fn remove(loaded: Loaded, cx: &mut AsyncApp) -> Result<OpResult> {
         .path
         .and_then(|path| path.parent().map(Path::to_owned))
         .ok_or_else(|| OpError::Invalid("skill folder is missing".into()))?;
-    cx.background_spawn(async move {
-        std::fs::remove_dir_all(path)?;
-        Ok(OpResult::Done)
-    })
-    .await
+    runtime
+        .spawn_blocking(move || {
+            std::fs::remove_dir_all(path)?;
+            Ok(OpResult::Done)
+        })
+        .await
 }
 
 fn destination(

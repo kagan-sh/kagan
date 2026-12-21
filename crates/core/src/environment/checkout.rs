@@ -20,12 +20,13 @@ pub(super) async fn project_on(
             "Changing branches needs a standard project.".into(),
         ));
     }
-    let path = super::canonical(project.path.clone(), cx).await?;
+    let runtime = crate::workspace::runtime(this, cx)?;
+    let path = super::canonical(project.path.clone(), &runtime).await?;
     let moves = {
         let path = path.clone();
         let requested = requested.clone();
-        cx.background_executor()
-            .spawn(async move { branch_moves(&path, &requested) })
+        runtime
+            .spawn_blocking(move || branch_moves(&path, &requested))
             .await
     };
     if moves {
@@ -33,8 +34,8 @@ pub(super) async fn project_on(
         let occupied = checkout_in_use(&database, &project.id, &path).await?;
         let path = path.clone();
         let requested = requested.clone();
-        cx.background_executor()
-            .spawn(async move {
+        runtime
+            .spawn_blocking(move || {
                 place_project_branch(&path, &requested, new_name.as_deref(), occupied)
             })
             .await?;
