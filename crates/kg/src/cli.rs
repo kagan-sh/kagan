@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::ffi::OsStr;
 use std::hash::{Hash as _, Hasher as _};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -12,7 +13,12 @@ use kg_domain::{
 use crate::out;
 use crate::socket::Client;
 
-pub(crate) fn run(op: Op, json: bool, safe_mode: bool) -> Result<(), OpError> {
+pub(crate) fn run(
+    op: Op,
+    json: bool,
+    safe_mode: bool,
+    connect: Option<&OsStr>,
+) -> Result<(), OpError> {
     if let Op::Thread(ThreadOp::Turn(_)) = &op {
         turn_hook(&op);
         return Ok(());
@@ -34,7 +40,7 @@ pub(crate) fn run(op: Op, json: bool, safe_mode: bool) -> Result<(), OpError> {
         _ => None,
     };
     let op = paths(op)?;
-    let mut client = Client::connect_or_start(safe_mode)?;
+    let mut client = Client::connect_cli(safe_mode, connect)?;
     crate::preview::check_start(&mut client, &op)?;
     match op {
         Op::Plugin(PluginOp::Dev { path, thread_id }) => {

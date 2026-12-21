@@ -697,7 +697,7 @@ fn a_turn_hook_never_starts_an_app_and_never_fails() {
     let op = kg_domain::Op::Thread(kg_domain::ThreadOp::Turn(kg_domain::TurnOp::Start {
         id: kg_domain::ThreadId("thr_hook".into()),
     }));
-    crate::cli::run(op, false, false).expect("a turn hook must not fail the agent's turn");
+    crate::cli::run(op, false, false, None).expect("a turn hook must not fail the agent's turn");
     assert!(
         !std::path::Path::new(&location).exists(),
         "a turn hook started an app"
@@ -1433,4 +1433,135 @@ fn loopback_listener_binds_127_0_0_1_and_checks_the_token() {
         panic!("expected a reply over loopback");
     };
     assert_eq!(id, 9);
+}
+
+#[test]
+fn host_token_load_requires_an_existing_token() {
+    let dir = tempfile::tempdir().unwrap();
+    let error = HostToken::load(dir.path()).unwrap_err();
+    assert_eq!(error.kind(), std::io::ErrorKind::NotFound);
+}
+
+#[test]
+fn host_token_rotate_replaces_atomically_and_keeps_private_permissions() {
+    let dir = tempfile::tempdir().unwrap();
+    let first = HostToken::load_or_create(dir.path()).unwrap();
+    let second = HostToken::rotate(dir.path()).unwrap();
+    assert_ne!(first.as_str(), second.as_str());
+    assert_eq!(second.as_str().len(), 64);
+    assert!(second.as_str().bytes().all(|byte| byte.is_ascii_hexdigit()));
+    let stored = std::fs::read_to_string(dir.path().join("host.token")).unwrap();
+    assert_eq!(stored.trim(), second.as_str());
+    assert_eq!(HostToken::load(dir.path()).unwrap(), second);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        assert_eq!(
+            std::fs::metadata(dir.path().join("host.token"))
+                .unwrap()
+                .permissions()
+                .mode()
+                & 0o777,
+            0o600
+        );
+    }
+    std::fs::remove_file(dir.path().join("host.token")).unwrap();
+    let third = HostToken::rotate(dir.path()).unwrap();
+    assert_ne!(third, second);
+    assert_eq!(HostToken::load(dir.path()).unwrap(), third);
+    let leftovers = std::fs::read_dir(dir.path())
+        .unwrap()
+        .filter_map(Result::ok)
+        .filter(|entry| entry.file_name().to_string_lossy().contains(".tmp"))
+        .count();
+    assert_eq!(leftovers, 0);
+    assert_eq!(format!("{third:?}"), "HostToken([redacted])");
+}
+
+#[cfg(unix)]
+#[test]
+fn host_token_rotate_refuses_a_symlink() {
+    let dir = tempfile::tempdir().unwrap();
+    let other = tempfile::tempdir().unwrap();
+    let target = other.path().join("token");
+    std::fs::write(&target, "b".repeat(64)).unwrap();
+    std::os::unix::fs::symlink(&target, dir.path().join("host.token")).unwrap();
+    let error = HostToken::rotate(dir.path()).unwrap_err();
+    assert_eq!(error.kind(), std::io::ErrorKind::PermissionDenied);
+    assert_eq!(std::fs::read_to_string(&target).unwrap(), "b".repeat(64));
+}
+
+fn loopback_server(host: Arc<dyn Host>) -> (tempfile::TempDir, String, std::net::SocketAddr) {
+    let dir = tempfile::tempdir().unwrap();
+    let token = Arc::new(HostToken::load_or_create(dir.path()).unwrap());
+    let text = std::fs::read_to_string(dir.path().join("host.token"))
+        .unwrap()
+        .trim()
+        .to_owned();
+    let listener = bind_loopback(0).unwrap();
+    let addr = listener.local_addr().unwrap();
+    serve_loopback(listener, host, token);
+    (dir, text, addr)
+}
+
+#[test]
+fn connect_target_dials_loopback_v1_with_a_valid_token() {
+    let concrete = Arc::new(TestHost::new(7));
+    let host: Arc<dyn Host> = Arc::clone(&concrete) as Arc<dyn Host>;
+    let (_dir, token, addr) = loopback_server(host);
+    let _token = set_env("KG_HOST_TOKEN", std::ffi::OsStr::new(&token));
+    let mut client = Client::connect_target(std::ffi::OsStr::new(&addr.to_string())).unwrap();
+    assert_eq!(client.call(&Op::Sidebar), Ok(OpResult::Done));
+    assert_eq!(concrete.calls.load(std::sync::atomic::Ordering::Acquire), 1);
+}
+
+#[test]
+fn connect_target_reads_the_token_from_the_data_folder() {
+    let dir = tempfile::tempdir().unwrap();
+    let token = Arc::new(HostToken::load_or_create(dir.path()).unwrap());
+    let listener = bind_loopback(0).unwrap();
+    let addr = listener.local_addr().unwrap();
+    let host: Arc<dyn Host> = Arc::new(TestHost::new(7));
+    serve_loopback(listener, host, token);
+    let _data = set_env("KG_DATA_DIR", dir.path().as_os_str());
+    let _token = unset_env("KG_HOST_TOKEN");
+    let mut client = Client::connect_target(std::ffi::OsStr::new(&addr.to_string())).unwrap();
+    assert_eq!(client.call(&Op::Sidebar), Ok(OpResult::Done));
+}
+
+#[test]
+fn connect_target_reports_a_wrong_loopback_token() {
+    let host: Arc<dyn Host> = Arc::new(TestHost::new(7));
+    let (_dir, _token, addr) = loopback_server(host);
+    let _wrong = set_env("KG_HOST_TOKEN", std::ffi::OsStr::new(&"0".repeat(64)));
+    let Err(error) = Client::connect_target(std::ffi::OsStr::new(&addr.to_string())) else {
+        panic!("connected with the wrong token");
+    };
+    assert!(
+        matches!(error, OpError::Invalid(ref message) if message.contains("invalid host token")),
+        "{error:?}"
+    );
+}
+
+#[test]
+fn connect_target_refuses_non_loopback_tcp_targets() {
+    for target in [
+        "192.168.1.10:4312",
+        "0.0.0.0:4312",
+        "[::]:4312",
+        "localhost:4312",
+    ] {
+        let Err(error) = Client::connect_target(std::ffi::OsStr::new(target)) else {
+            panic!("{target} was accepted");
+        };
+        assert!(matches!(error, OpError::Invalid(_)), "{target}: {error:?}");
+        assert!(error.to_string().contains("loopback"), "{target}: {error}");
+    }
+}
+
+#[test]
+fn connect_target_connects_to_a_local_socket_path() {
+    let (_dir, name) = v1_server("connect-local", Arc::new(TestHost::new(7)));
+    let mut client = Client::connect_target(&name).unwrap();
+    assert_eq!(client.call(&Op::Sidebar), Ok(OpResult::Done));
 }

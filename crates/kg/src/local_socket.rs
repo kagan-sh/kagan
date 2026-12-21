@@ -16,6 +16,7 @@ use std::{
         io::{AsRawHandle, FromRawHandle, OwnedHandle},
     },
     ptr,
+    sync::atomic::{AtomicBool, Ordering},
 };
 
 #[cfg(windows)]
@@ -105,7 +106,10 @@ impl Listener {
         connect_named_pipe(&self.pending)?;
         let next = create_instance(&self.path, &self.security, OVERLAPPED_DUPLEX)?;
         let connected = std::mem::replace(&mut self.pending, next);
-        Ok(Stream(connected))
+        Ok(Stream {
+            handle: connected,
+            closed: AtomicBool::new(false),
+        })
     }
 }
 
@@ -130,7 +134,10 @@ impl Stream {
 }
 
 #[cfg(windows)]
-pub(crate) struct Stream(OwnedHandle);
+pub(crate) struct Stream {
+    handle: OwnedHandle,
+    closed: AtomicBool,
+}
 
 #[cfg(windows)]
 impl Stream {
@@ -156,7 +163,10 @@ impl Stream {
             };
             if let Some(handle) = handle {
                 check_pipe_owner(&handle)?;
-                return Ok(Self(handle));
+                return Ok(Self {
+                    handle,
+                    closed: AtomicBool::new(false),
+                });
             }
             let error = io::Error::last_os_error();
             if !is_error(&error, ERROR_PIPE_BUSY) {
@@ -176,8 +186,9 @@ impl Stream {
 impl Stream {
     #[cfg(windows)]
     pub(crate) fn shutdown(&self) {
-        // SAFETY: `self.0` is an open pipe handle owned by this stream.
-        unsafe { CancelIoEx(self.0.as_raw_handle(), std::ptr::null()) };
+        self.closed.store(true, Ordering::Release);
+        // SAFETY: `self.handle` is an open pipe handle owned by this stream.
+        unsafe { CancelIoEx(self.handle.as_raw_handle(), std::ptr::null()) };
     }
 
     #[cfg(unix)]
@@ -200,17 +211,20 @@ impl Stream {
 
     #[cfg(windows)]
     fn read_inner(&self, buf: &mut [u8]) -> io::Result<usize> {
-        read_pipe(&self.0, buf)
+        if self.closed.load(Ordering::Acquire) {
+            return Ok(0);
+        }
+        read_pipe(&self.handle, buf)
     }
 
     #[cfg(windows)]
     fn write_inner(&self, buf: &[u8]) -> io::Result<usize> {
-        write_pipe(&self.0, buf)
+        write_pipe(&self.handle, buf)
     }
 
     #[cfg(windows)]
     fn flush_inner(&self) -> io::Result<()> {
-        flush_pipe(&self.0)
+        flush_pipe(&self.handle)
     }
 }
 
