@@ -1,4 +1,4 @@
-use gpui::{AppContext as _, Context, Task};
+use gpui::{Context, Task};
 use kg_domain::semver::Version;
 use serde::{Deserialize, Serialize};
 
@@ -93,18 +93,20 @@ impl Updater {
         self.seen = Some(version.clone());
         cx.notify();
         let database = self.database.clone();
-        cx.background_spawn(async move {
-            let value = serde_json::Value::String(version);
-            if let Err(error) = database
-                .call(move |store| store.set_setting(SEEN_SETTING, &value))
-                .await
-            {
-                crate::log::error(format_args!(
-                    "could not save the What's New version: {error}"
-                ));
-            }
-        })
-        .detach();
+        let runtime = self.runtime.clone();
+        runtime
+            .spawn(async move {
+                let value = serde_json::Value::String(version);
+                if let Err(error) = database
+                    .call(move |store| store.set_setting(SEEN_SETTING, &value))
+                    .await
+                {
+                    crate::log::error(format_args!(
+                        "could not save the What's New version: {error}"
+                    ));
+                }
+            })
+            .detach();
     }
 
     #[cfg(any(test, feature = "test"))]

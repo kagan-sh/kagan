@@ -6,11 +6,12 @@ mod http;
 use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
-use gpui::{AppContext as _, AsyncApp, WeakEntity};
+use gpui::{AsyncApp, WeakEntity};
 use kg_domain::{OpResult, UsageAccount, UsageOp, UsageProvider, UsageStatus, UsageView, prefs};
 
 use crate::Workspace;
 use crate::host::database::{Database, Result};
+use crate::runtime::Runtime;
 use crate::workspace::closed;
 
 const FRESH_FOR: Duration = Duration::from_secs(120);
@@ -41,10 +42,11 @@ pub(crate) struct Cache {
     waiting: BTreeMap<UsageProvider, Instant>,
     sources: Sources,
     skew: Duration,
+    runtime: Runtime,
 }
 
 impl Cache {
-    pub(crate) fn new() -> Self {
+    pub(crate) fn new(runtime: Runtime) -> Self {
         Self {
             entries: BTreeMap::new(),
             waiting: BTreeMap::new(),
@@ -62,11 +64,12 @@ impl Cache {
                 }
             },
             skew: Duration::ZERO,
+            runtime,
         }
     }
 
     fn now(&self) -> Instant {
-        Instant::now() + self.skew
+        self.runtime.now() + self.skew
     }
 
     // The providers to ask now. A provider that is asked gets its floor before its answer comes
@@ -307,13 +310,14 @@ pub(crate) async fn run(
             accounts: Vec::new(),
         }));
     }
-    let (asks, sources, started) = this
+    let (asks, sources, started, runtime) = this
         .update(cx, |workspace, _| {
             let now = workspace.usage.now();
             (
                 workspace.usage.plan(op, now),
                 workspace.usage.sources.clone(),
                 now,
+                workspace.runtime.clone(),
             )
         })
         .map_err(closed)?;
@@ -322,7 +326,7 @@ pub(crate) async fn run(
         .into_iter()
         .map(|provider| {
             let sources = sources.clone();
-            let task = cx.background_spawn(async move {
+            let task = runtime.spawn(async move {
                 crate::blocking::off_thread(move || read(provider, &sources, now)).await
             });
             (provider, task)
