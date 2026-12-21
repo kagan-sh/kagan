@@ -8,8 +8,8 @@ use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
 use async_channel::Receiver;
-use gpui::{BackgroundExecutor, Context, Entity, Subscription};
-use kg_core::{Workspace, WorkspaceEvent};
+use gpui::{Context, Entity, Subscription};
+use kg_core::{Runtime, Workspace, WorkspaceEvent};
 use kg_domain::{EventKind, OpError, PluginPreview, PreviewId};
 use kg_process::Process;
 
@@ -146,8 +146,9 @@ fn end_on(previews: &mut Previews, event: &WorkspaceEvent, cx: &mut Context<Plug
     }
     let exe = previews.exe.clone();
     let thread = event.thread_id.clone();
+    let runtime = crate::runtime::app_runtime(cx);
     for running in previews.take_where(|running| running.info.thread_id.as_ref() == Some(&thread)) {
-        drop(shut_down_later(running, &exe, cx.background_executor()));
+        drop(shut_down_later(running, &exe, &runtime));
     }
 }
 
@@ -325,15 +326,11 @@ pub(crate) fn shut_down(mut running: Running, exe: &Path) -> io::Result<()> {
 }
 
 // Runs `shut_down` off the caller's thread. The receiver closes once the preview is gone.
-pub(crate) fn shut_down_later(
-    running: Running,
-    exe: &Path,
-    executor: &BackgroundExecutor,
-) -> Receiver<()> {
+pub(crate) fn shut_down_later(running: Running, exe: &Path, runtime: &Runtime) -> Receiver<()> {
     let (done, ended) = async_channel::bounded::<()>(1);
     let exe = exe.to_path_buf();
-    executor
-        .spawn(async move {
+    runtime
+        .spawn_blocking(move || {
             // A folder that stays is swept on the next start.
             drop(shut_down(running, &exe));
             drop(done);

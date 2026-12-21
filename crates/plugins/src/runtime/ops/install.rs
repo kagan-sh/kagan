@@ -3,7 +3,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
-use gpui::{AppContext as _, AsyncApp, Entity};
+use gpui::{AsyncApp, Entity};
 use kg_core::{Requester, Workspace};
 use kg_domain::{
     GIT_SOURCE, Op, OpError, OpResult, OutdatedPlugin, Plugin, PluginId, ThreadId, ThreadOp,
@@ -76,33 +76,33 @@ pub(in crate::runtime::ops) async fn install(
         host.read_with(cx, |host, _| (host.data_dir.clone(), host.indexes.clone()));
     let plugins = kg_core::plugins_dir(&data_dir);
     let (stop, stopped) = async_channel::bounded::<()>(1);
-    let by_name = crate::index::names_an_index(&source);
-    if by_name || is_git_source(&source) {
+    if crate::index::names_an_index(&source) || is_git_source(&source) {
         *stops.borrow_mut() = Some(stop);
         host.update(cx, |_, cx| cx.notify());
     }
+    let runtime = cx.update(|cx| crate::runtime::app_runtime(cx));
     let (source, plugin, listed) = {
         let (indexes, stopped) = (indexes.clone(), stopped.clone());
-        cx.background_spawn(
-            async move { crate::index::resolve(&indexes, source, plugin, &stopped) },
-        )
-        .await?
+        runtime
+            .spawn_blocking(move || crate::index::resolve(&indexes, source, plugin, &stopped))
+            .await?
     };
     let parsed = Source::parse(&source)?;
     let fetched = {
         let plugins = plugins.clone();
         let data_dir = data_dir.clone();
-        cx.background_spawn(async move {
-            fetch(
-                &parsed,
-                plugin.as_deref().map(Path::new),
-                &plugins,
-                &data_dir,
-                &stopped,
-            )
-            .map(|fetched| (parsed, fetched))
-        })
-        .await
+        runtime
+            .spawn_blocking(move || {
+                fetch(
+                    &parsed,
+                    plugin.as_deref().map(Path::new),
+                    &plugins,
+                    &data_dir,
+                    &stopped,
+                )
+                .map(|fetched| (parsed, fetched))
+            })
+            .await
     };
     stops.borrow_mut().take();
     host.update(cx, |_, cx| cx.notify());
@@ -201,11 +201,12 @@ async fn latest(host: &Entity<PluginHost>, target: &Target, cx: &mut AsyncApp) -
     let plugins = kg_core::plugins_dir(&data_dir);
     let source = target.source.clone();
     let subfolder = target.subfolder.clone();
-    cx.background_spawn(async move {
-        let (_keep, never) = async_channel::bounded::<()>(1);
-        fetch(&source, subfolder.as_deref(), &plugins, &data_dir, &never)
-    })
-    .await
+    cx.update(|cx| crate::runtime::app_runtime(cx))
+        .spawn_blocking(move || {
+            let (_keep, never) = async_channel::bounded::<()>(1);
+            fetch(&source, subfolder.as_deref(), &plugins, &data_dir, &never)
+        })
+        .await
 }
 
 fn installed_subfolder(record: &Plugin, plugins: &Path) -> Option<PathBuf> {
@@ -249,8 +250,9 @@ async fn newest_fitting_tag(
     let plugins = kg_core::plugins_dir(&data_dir);
     let url = url.to_owned();
     let list_url = url.clone();
-    let tags = cx
-        .background_spawn(async move {
+    let runtime = cx.update(|cx| crate::runtime::app_runtime(cx));
+    let tags = runtime
+        .spawn_blocking(move || {
             let (_keep, never) = async_channel::bounded::<()>(1);
             remote_tags(&list_url, &never)
         })
@@ -268,8 +270,8 @@ async fn newest_fitting_tag(
         let subfolder = subfolder.map(Path::to_path_buf);
         let plugins = plugins.clone();
         let data_dir = data_dir.clone();
-        let fetched = cx
-            .background_spawn(async move {
+        let fetched = runtime
+            .spawn_blocking(move || {
                 let (_keep, never) = async_channel::bounded::<()>(1);
                 fetch(&source, subfolder.as_deref(), &plugins, &data_dir, &never)
             })
@@ -300,6 +302,7 @@ pub(in crate::runtime::ops) async fn outdated(
     let names = plugin_names(host, cx);
     let mut plugins = Vec::new();
     let mut failed = Vec::new();
+    let runtime = cx.update(|cx| crate::runtime::app_runtime(cx));
     for record in git_records(host, cx) {
         let Ok(source) = Source::parse(&record.source) else {
             continue;
@@ -310,10 +313,8 @@ pub(in crate::runtime::ops) async fn outdated(
         };
         let installed = record.commit.clone();
         let (_keep, never) = async_channel::bounded::<()>(1);
-        let checked = cx
-            .background_spawn(async move {
-                remote_commit(&url, &reference, installed.as_deref(), &never)
-            })
+        let checked = runtime
+            .spawn_blocking(move || remote_commit(&url, &reference, installed.as_deref(), &never))
             .await;
         match checked {
             Ok(Named::Commit(latest)) if Some(&latest) != record.commit.as_ref() => {
@@ -421,7 +422,8 @@ pub(in crate::runtime::ops) async fn update(
                 let url = url.clone();
                 let tag = reference.clone();
                 search_tags = cx
-                    .background_spawn(async move {
+                    .update(|cx| crate::runtime::app_runtime(cx))
+                    .spawn_blocking(move || {
                         let (_keep, never) = async_channel::bounded::<()>(1);
                         remote_tags(&url, &never).is_ok_and(|tags| tags.contains(&tag))
                     })
@@ -491,7 +493,8 @@ pub(in crate::runtime::ops) async fn keep(
     let commit = fetched.commit.clone();
     let plugins = plugins.to_path_buf();
     let (root, discovered) = cx
-        .background_spawn(async move { fetched.keep(&plugins) })
+        .update(|cx| crate::runtime::app_runtime(cx))
+        .spawn_blocking(move || fetched.keep(&plugins))
         .await?;
     let id = discovered.manifest.id.clone();
     let paused = host.update(cx, |host, _| host.pause_activation(&id));

@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use gpui::{AppContext as _, AsyncApp, Entity};
+use gpui::{AsyncApp, Entity};
 use kg_core::{Requester, Workspace};
 use kg_domain::{OpError, OpResult, Plugin, PluginId, ThreadId};
 
@@ -19,7 +19,8 @@ pub(in crate::runtime::ops) async fn new(
     dir: Option<PathBuf>,
     cx: &mut AsyncApp,
 ) -> Result<OpResult> {
-    cx.background_spawn(async move { crate::development::new(&name, dir) })
+    cx.update(|cx| crate::runtime::app_runtime(cx))
+        .spawn_blocking(move || crate::development::new(&name, dir))
         .await
 }
 
@@ -29,15 +30,16 @@ pub(in crate::runtime::ops) async fn check(
     cx: &mut AsyncApp,
 ) -> Result<OpResult> {
     let data_dir = host.read_with(cx, |host, _| host.data_dir.clone());
-    cx.background_spawn(async move {
-        let warnings = crate::development::check(&path, &data_dir)?;
-        Ok(if warnings.is_empty() {
-            OpResult::Done
-        } else {
-            OpResult::Warnings(warnings)
+    cx.update(|cx| crate::runtime::app_runtime(cx))
+        .spawn_blocking(move || {
+            let warnings = crate::development::check(&path, &data_dir)?;
+            Ok(if warnings.is_empty() {
+                OpResult::Done
+            } else {
+                OpResult::Warnings(warnings)
+            })
         })
-    })
-    .await
+        .await
 }
 
 pub(in crate::runtime::ops) async fn share(
@@ -46,7 +48,8 @@ pub(in crate::runtime::ops) async fn share(
     cx: &mut AsyncApp,
 ) -> Result<OpResult> {
     let data_dir = host.read_with(cx, |host, _| host.data_dir.clone());
-    cx.background_spawn(async move { crate::share::share(&path, &data_dir) })
+    cx.update(|cx| crate::runtime::app_runtime(cx))
+        .spawn_blocking(move || crate::share::share(&path, &data_dir))
         .await
 }
 
@@ -55,7 +58,8 @@ pub(in crate::runtime::ops) async fn types(
     path: PathBuf,
     cx: &mut AsyncApp,
 ) -> Result<OpResult> {
-    cx.background_spawn(async move { crate::development::types(&path).map(OpResult::Files) })
+    cx.update(|cx| crate::runtime::app_runtime(cx))
+        .spawn_blocking(move || crate::development::types(&path).map(OpResult::Files))
         .await
 }
 
@@ -81,7 +85,8 @@ pub(in crate::runtime::ops) async fn logs(
 ) -> Result<OpResult> {
     record(host, &id, cx)?;
     let path = host.read_with(cx, |host, _| kg_core::plugin_log_file(&host.data_dir, &id));
-    cx.background_spawn(async move { crate::development::logs(&path, after.unwrap_or(0)) })
+    cx.update(|cx| crate::runtime::app_runtime(cx))
+        .spawn_blocking(move || crate::development::logs(&path, after.unwrap_or(0)))
         .await
 }
 
@@ -187,7 +192,8 @@ pub(in crate::runtime::ops) async fn remove(
     }
     let store = host.read_with(cx, |host, _| host.secrets.clone());
     let forgotten = cx
-        .background_spawn(async move { store.forget(&id, &declared) })
+        .update(|cx| crate::runtime::app_runtime(cx))
+        .spawn_blocking(move || store.forget(&id, &declared))
         .await;
     match forgotten {
         Ok(kept) if !kept.is_empty() => warnings.push(format!(
@@ -215,7 +221,8 @@ pub(in crate::runtime::ops) async fn dev(
     cx: &mut AsyncApp,
 ) -> Result<OpResult> {
     let root = cx
-        .background_spawn(async move { dunce::canonicalize(path) })
+        .update(|cx| crate::runtime::app_runtime(cx))
+        .spawn_blocking(move || dunce::canonicalize(path))
         .await?;
     let mut record = host
         .read_with(cx, |host, _| {
@@ -248,17 +255,18 @@ pub(in crate::runtime::ops) async fn fetch_local(
     cx: &mut AsyncApp,
 ) -> Result<Fetched> {
     let data_dir = host.read_with(cx, |host, _| host.data_dir.clone());
-    cx.background_spawn(async move {
-        let (_keep, never) = async_channel::bounded::<()>(1);
-        fetch(
-            &Source::Local(root),
-            None,
-            &PathBuf::new(),
-            &data_dir,
-            &never,
-        )
-    })
-    .await
+    cx.update(|cx| crate::runtime::app_runtime(cx))
+        .spawn_blocking(move || {
+            let (_keep, never) = async_channel::bounded::<()>(1);
+            fetch(
+                &Source::Local(root),
+                None,
+                &PathBuf::new(),
+                &data_dir,
+                &never,
+            )
+        })
+        .await
 }
 
 pub(in crate::runtime::ops) async fn reload(

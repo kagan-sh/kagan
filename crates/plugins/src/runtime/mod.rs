@@ -39,3 +39,10 @@ pub(crate) mod ui_host;
 pub(crate) mod watch;
 pub(crate) mod watchdog;
 pub(crate) mod web_store;
+
+pub(crate) fn app_runtime(cx: &gpui::App) -> kg_core::Runtime {
+    kg_core::Workspace::try_global(cx).map_or_else(
+        || kg_core::Runtime::gpui(cx.background_executor().clone()),
+        |workspace| workspace.read(cx).runtime().clone(),
+    )
+}

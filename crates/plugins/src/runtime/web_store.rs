@@ -108,7 +108,8 @@ pub(crate) async fn remove_web_stores_after_release(
     if let Some(done) = no_stores(&ids) {
         return done;
     }
-    cx.background_executor().timer(RELEASE_WAIT).await;
+    let runtime = cx.update(|cx| crate::runtime::app_runtime(cx));
+    runtime.timer(RELEASE_WAIT).await;
     let mut pending = ids;
     let mut removed = Vec::new();
     let mut warnings = Vec::new();
@@ -128,7 +129,7 @@ pub(crate) async fn remove_web_stores_after_release(
             }
             return StoreRemoval { removed, warnings };
         }
-        cx.background_executor().timer(delay).await;
+        runtime.timer(delay).await;
         waited = waited.saturating_add(delay);
         delay = (delay.saturating_mul(2)).min(RETRY_MAX);
         pending = still;

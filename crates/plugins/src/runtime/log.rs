@@ -117,7 +117,7 @@ pub(crate) fn sink(
     let (sender, queue) = async_channel::bounded::<(Level, String)>(LOG_QUEUE);
     let queued = Arc::new(AtomicUsize::new(0));
     let drained = queued.clone();
-    cx.background_executor()
+    crate::runtime::app_runtime(cx)
         .spawn(async move {
             while let Ok((level, message)) = queue.recv().await {
                 drained.fetch_sub(message.len(), Ordering::Relaxed);
