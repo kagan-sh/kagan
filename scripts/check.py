@@ -733,7 +733,7 @@ def cmd_crate_boundaries(root, out, err):
     gpui = frozenset({"gpui-fast", "kg-kit"})
     expected = {
         "kg": {"kg-core", "kg-domain", "kg-plugins", "kg-process", "kg-protocol", "kg-ui", "kg-kit"},
-        "kg-ui": {"kg-core", "kg-domain", "kg-plugins", "kg-watch", "kg-webview", "kg-kit"},
+        "kg-ui": {"kg-core", "kg-domain", "kg-plugins", "kg-protocol", "kg-watch", "kg-webview", "kg-kit"},
         "kg-plugins": {
             "kg-core",
             "kg-domain",
