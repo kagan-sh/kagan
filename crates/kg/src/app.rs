@@ -1,26 +1,147 @@
+use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::fs::{File, OpenOptions, TryLockError};
 use std::path::{Path, PathBuf};
 use std::pin::pin;
+use std::sync::Arc;
 
 use anyhow::{Context as _, Result};
 use async_channel::{Receiver, Sender};
 use futures::executor::block_on;
 use futures::future::{Either, select};
 use gpui::QuitMode;
-use kg_core::private_data_folder;
-use kg_domain::{Op, OpError, OpResult};
+use kg_core::{CoreEventSubscription, private_data_folder};
+use kg_domain::{Op, OpError, OpResult, ThreadId};
+use kg_protocol::{AnswerTarget, GridSnapshot, PROTOCOL_VERSION, ServerHello};
+use serde_json::Value;
 
 use crate::socket;
 
 const LOCK_FILE: &str = "kagan.lock";
 const PID_FILE: &str = "kagan.pid";
 
-type Request = (
-    Op,
-    Option<kg_core::Requester>,
-    Sender<Result<OpResult, OpError>>,
-);
+enum Request {
+    Dispatch {
+        op: Op,
+        requester: Option<kg_core::Requester>,
+        reply: Sender<Result<OpResult, OpError>>,
+    },
+    Snapshot {
+        reply: Sender<Result<socket::v1::HostSnapshot, OpError>>,
+    },
+    Subscribe {
+        reply: Sender<Result<CoreEventSubscription, OpError>>,
+    },
+    Grid {
+        thread_id: ThreadId,
+        reply: Sender<Option<GridSnapshot>>,
+    },
+    PersonAnswer {
+        target: AnswerTarget,
+        option_id: String,
+        fields: BTreeMap<String, Value>,
+        reply: Sender<Result<OpResult, OpError>>,
+    },
+}
+
+struct AppHost {
+    requests: Sender<Request>,
+}
+
+impl AppHost {
+    fn request<T>(
+        &self,
+        build: impl FnOnce(Sender<Result<T, OpError>>) -> Request,
+    ) -> Result<T, OpError>
+    where
+        T: Send + 'static,
+    {
+        let (reply, replied) = async_channel::bounded(1);
+        self.requests
+            .send_blocking(build(reply))
+            .map_err(|_| OpError::Failed("kagan is quitting".into()))?;
+        replied
+            .recv_blocking()
+            .map_err(|_| OpError::Failed("kagan dropped the request".into()))?
+    }
+}
+
+impl socket::v1::Host for AppHost {
+    fn hello(&self) -> ServerHello {
+        ServerHello {
+            protocol: PROTOCOL_VERSION,
+            host_id: format!("kagan-{}", std::process::id()),
+            version: env!("CARGO_PKG_VERSION").into(),
+            capabilities: vec![
+                "dispatch".into(),
+                "snapshot".into(),
+                "subscribe".into(),
+                "grid".into(),
+                "person_answer".into(),
+            ],
+        }
+    }
+
+    fn snapshot(&self) -> Result<socket::v1::HostSnapshot, OpError> {
+        self.request(|reply| Request::Snapshot { reply })
+    }
+
+    fn subscribe(&self) -> Result<CoreEventSubscription, OpError> {
+        self.request(|reply| Request::Subscribe { reply })
+    }
+
+    fn dispatch(
+        &self,
+        op: Op,
+        gone: &Receiver<()>,
+        waiting: &mut dyn FnMut(&str),
+    ) -> Result<OpResult, OpError> {
+        let (reply, replied) = async_channel::bounded(1);
+        let (questions, asked) = async_channel::unbounded();
+        let requester = kg_core::Requester::new(gone.clone()).waiting_on(questions);
+        self.requests
+            .send_blocking(Request::Dispatch {
+                op,
+                requester: Some(requester),
+                reply,
+            })
+            .map_err(|_| OpError::Failed("kagan is quitting".into()))?;
+        wait_for_reply(&asked, &replied, waiting)
+    }
+
+    fn grid(&self, thread_id: &ThreadId) -> Option<GridSnapshot> {
+        let (reply, replied) = async_channel::bounded(1);
+        self.requests
+            .send_blocking(Request::Grid {
+                thread_id: thread_id.clone(),
+                reply,
+            })
+            .ok()?;
+        replied.recv_blocking().ok().flatten()
+    }
+
+    fn answer(
+        &self,
+        target: AnswerTarget,
+        option_id: String,
+        fields: BTreeMap<String, Value>,
+    ) -> Result<OpResult, OpError> {
+        self.request(|reply| Request::PersonAnswer {
+            target,
+            option_id,
+            fields,
+            reply,
+        })
+    }
+
+    fn ui_reply(
+        &self,
+        _job_id: u64,
+        _result: kg_protocol::FrameResult<Value>,
+    ) -> Result<OpResult, OpError> {
+        Err(OpError::Failed("no ui job is waiting".into()))
+    }
+}
 
 struct Opened;
 impl gpui::Global for Opened {}
@@ -223,19 +344,28 @@ pub(crate) fn run(presentation: kg_ui::Presentation, safe_mode: bool) -> Result<
         let requests = requests.clone();
         crate::signal::install(move || {
             let (reply, _) = async_channel::bounded(1);
-            let _ = requests.send_blocking((Op::Window(kg_domain::WindowOp::Quit), None, reply));
+            let _ = requests.send_blocking(Request::Dispatch {
+                op: Op::Window(kg_domain::WindowOp::Quit),
+                requester: None,
+                reply,
+            });
         })
         .context("cannot install signal handler")?;
     }
-    socket::serve(listener, move |op, gone, waiting| {
-        let (reply, replied) = async_channel::bounded(1);
-        let (questions, asked) = async_channel::unbounded();
-        let requester = kg_core::Requester::new(gone.clone()).waiting_on(questions);
-        requests
-            .send_blocking((op, Some(requester), reply))
-            .map_err(|_| OpError::Failed("kagan is quitting".into()))?;
-        wait_for_reply(&asked, &replied, waiting)
+    let host: Arc<dyn socket::v1::Host> = Arc::new(AppHost {
+        requests: requests.clone(),
     });
+    if let Some(port) = socket::non_empty(std::env::var_os("KG_HOST_PORT")) {
+        let port: u16 = port
+            .to_str()
+            .context("KG_HOST_PORT must be UTF-8")?
+            .parse()
+            .context("KG_HOST_PORT must be a port from 0 to 65535")?;
+        let addr = socket::host_listener::start(&data_dir, port, Arc::clone(&host))
+            .context("cannot start the loopback listener")?;
+        eprintln!("kg: host protocol listening on {addr}");
+    }
+    socket::serve_host(listener, host);
     let cli = std::env::current_exe()?;
     kg_process::warm_user_path();
     let app = desktop(presentation)
@@ -266,6 +396,106 @@ pub(crate) fn run(presentation: kg_ui::Presentation, safe_mode: bool) -> Result<
     Ok(())
 }
 
+async fn refuse_requests(incoming: Receiver<Request>, error: OpError, cx: &mut gpui::AsyncApp) {
+    while let Ok(request) = incoming.recv().await {
+        match request {
+            Request::Dispatch { op, reply, .. } => {
+                if matches!(op, Op::Window(kg_domain::WindowOp::Quit)) {
+                    let _ = reply.send(Ok(OpResult::Done)).await;
+                    cx.update(|cx| cx.quit());
+                    return;
+                }
+                let _ = reply.send(Err(error.clone())).await;
+            }
+            Request::Snapshot { reply } => {
+                let _ = reply.send(Err(error.clone())).await;
+            }
+            Request::Subscribe { reply } => {
+                let _ = reply.send(Err(error.clone())).await;
+            }
+            Request::Grid { reply, .. } => {
+                let _ = reply.send(None).await;
+            }
+            Request::PersonAnswer { reply, .. } => {
+                let _ = reply.send(Err(error.clone())).await;
+            }
+        }
+    }
+}
+
+async fn handle_request(request: Request, cx: &mut gpui::AsyncApp) {
+    match request {
+        Request::Dispatch {
+            op,
+            requester,
+            reply,
+        } => {
+            let task = cx.update(|cx| kg_core::Workspace::dispatch_for(op, requester, cx));
+            cx.spawn(async move |_| {
+                let _ = reply.send(task.await).await;
+            })
+            .detach();
+        }
+        Request::Snapshot { reply } => {
+            let (workspace, pending) = cx.update(|cx| {
+                let workspace = kg_core::Workspace::global(cx);
+                let workspace = workspace.read(cx);
+                (
+                    workspace.snapshot(cx),
+                    workspace.active_pending_interactions(),
+                )
+            });
+            cx.spawn(async move |_| {
+                let pending = pending.await.unwrap_or_default();
+                let _ = reply
+                    .send(Ok(socket::v1::HostSnapshot { workspace, pending }))
+                    .await;
+            })
+            .detach();
+        }
+        Request::Subscribe { reply } => {
+            let events = cx.update(|cx| kg_core::Workspace::global(cx).read(cx).subscribe_events());
+            let _ = reply.send(Ok(events)).await;
+        }
+        Request::Grid { thread_id, reply } => {
+            let grid = cx.update(|cx| {
+                let workspace = kg_core::Workspace::global(cx);
+                let workspace = workspace.read(cx);
+                workspace
+                    .grid(&thread_id, None)
+                    .map(|grid| GridSnapshot::from(&*grid))
+            });
+            let _ = reply.send(grid).await;
+        }
+        Request::PersonAnswer {
+            target,
+            option_id,
+            fields,
+            reply,
+        } => {
+            let task = cx.update(|cx| match target {
+                AnswerTarget::Thread {
+                    thread_id,
+                    interaction_id,
+                } => kg_core::Workspace::answer_fields(
+                    &thread_id,
+                    interaction_id,
+                    option_id,
+                    fields,
+                    cx,
+                ),
+                AnswerTarget::Standalone { interaction_id } => {
+                    kg_core::Workspace::answer_standalone(interaction_id, option_id, cx)
+                }
+            });
+            cx.spawn(async move |_| {
+                let _ = reply.send(task.await).await;
+            })
+            .detach();
+        }
+    }
+}
+
 async fn run_session(
     data_dir: PathBuf,
     cli: PathBuf,
@@ -287,15 +517,7 @@ async fn run_session(
             })
             .detach();
         });
-        while let Ok((op, _, reply)) = incoming.recv().await {
-            if matches!(op, Op::Window(kg_domain::WindowOp::Quit)) {
-                let _ = reply.send(Ok(OpResult::Done)).await;
-                cx.update(|cx| cx.quit());
-                return;
-            }
-            // The client may have hung up already.
-            let _ = reply.send(Err(error.clone())).await;
-        }
+        refuse_requests(incoming, error, cx).await;
         return;
     }
     let (_open_window, plugins) = cx.update(|cx| {
@@ -327,10 +549,8 @@ async fn run_session(
         }
     })
     .detach();
-    while let Ok((op, requester, reply)) = incoming.recv().await {
-        let task = cx.update(|cx| kg_core::Workspace::dispatch_for(op, requester, cx));
-        cx.spawn(async move |_| reply.send(task.await).await)
-            .detach();
+    while let Ok(request) = incoming.recv().await {
+        handle_request(request, cx).await;
     }
 }
 
