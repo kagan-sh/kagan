@@ -1,5 +1,4 @@
 use gpui::{Context, Keystroke, Subscription, Window};
-use kg_core::Workspace;
 use kg_domain::{FIXED_KEYS, KeymapAction, KeymapOp, Op, OpError};
 
 use super::super::Kagan;
@@ -133,15 +132,13 @@ impl Kagan {
         self.settings.keyboard.fault = None;
         self.settings.keyboard.replace = None;
         self.settings.keyboard.freed = None;
-        let task = Workspace::dispatch(
-            Op::Keymap(KeymapOp::Set {
-                action,
-                key: String::new(),
-                reset: true,
-                replace: false,
-            }),
-            cx,
-        );
+        let op = Op::Keymap(KeymapOp::Set {
+            action,
+            key: String::new(),
+            reset: true,
+            replace: false,
+        });
+        let task = crate::kagan::dispatch::send(op, cx);
         cx.spawn(async move |this, cx| {
             _ = task.await;
             _ = this.update(cx, |_, cx| cx.notify());
@@ -189,7 +186,8 @@ impl Kagan {
         self.settings.keyboard.fault = None;
         self.settings.keyboard.replace = None;
         self.settings.keyboard.freed = None;
-        let saved = Workspace::dispatch(Op::Keymap(op), cx);
+        let op = Op::Keymap(op);
+        let saved = crate::kagan::dispatch::send(op, cx);
         cx.spawn(async move |this, cx| {
             let result = saved.await;
             this.update(cx, |this, cx| {

@@ -2,7 +2,7 @@ use std::ffi::{OsStr, OsString};
 use std::io::BufRead as _;
 use std::path::{Path, PathBuf};
 
-use gpui::{AppContext as _, AsyncApp, WeakEntity};
+use gpui::{AsyncApp, WeakEntity};
 use jiff::civil::Date;
 use jiff::tz::TimeZone;
 use kg_domain::{Conversation, Timestamp};
@@ -155,17 +155,19 @@ async fn resume_checked(
         })
         .map_err(closed)?;
     let stored = database.conversation(&record.id).await?;
+    let runtime = crate::workspace::runtime(this, cx)?;
     let last = match stored {
         None => Last::None,
         Some(conversation) => {
-            cx.background_spawn(async move {
-                if config.is_some_and(|config| kept(&config, &conversation)) {
-                    Last::Kept(conversation)
-                } else {
-                    Last::Gone
-                }
-            })
-            .await
+            runtime
+                .spawn_blocking(move || {
+                    if config.is_some_and(|config| kept(&config, &conversation)) {
+                        Last::Kept(conversation)
+                    } else {
+                        Last::Gone
+                    }
+                })
+                .await
         }
     };
     remember(&database, &record.id, last, flag, start).await
@@ -197,13 +199,14 @@ async fn resume_discovered(
     let (stored, since) = database
         .call(move |store| Ok((store.conversation(&id)?, store.last_started(&id)?)))
         .await?;
+    let runtime = crate::workspace::runtime(this, cx)?;
     let folder = folder.to_owned();
     let scan = folder.clone();
     let kept = stored.clone();
     let kept_fn = spec.kept;
     let started_fn = spec.started;
-    let found = cx
-        .background_spawn(async move {
+    let found = runtime
+        .spawn_blocking(move || {
             let root = root?;
             kept.filter(|conversation| kept_fn(&root, conversation))
                 .or_else(|| started_fn(&root, &scan, since?))

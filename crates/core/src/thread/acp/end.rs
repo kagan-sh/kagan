@@ -189,7 +189,7 @@ pub(super) async fn turn_done(
     if status != ThreadStatus::Active || !open {
         return Ok(());
     }
-    let now = cx.background_executor().now();
+    let now = crate::workspace::runtime(this, cx)?.now();
     thread.update(cx, |thread, cx| {
         thread.turn.apply(Signal::PromptDone, now);
         thread.busy = thread.turn.open();

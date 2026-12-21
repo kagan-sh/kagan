@@ -729,6 +729,7 @@ fn context_waiters_receive_changes_and_are_cancelled_on_unload(cx: &mut TestAppC
     cx.run_until_parked();
     let window = cx.add_window(|_, _| gpui::EmptyView);
     cx.update(|cx| {
+        crate::set_host_theme(cx, |_| crate::HostTheme::Dark);
         let ui = crate::HostUi::global(cx).unwrap();
         ui.update(cx, |ui, cx| {
             ui.set_context(
@@ -748,6 +749,7 @@ fn context_waiters_receive_changes_and_are_cancelled_on_unload(cx: &mut TestAppC
     let context: Value = serde_json::from_str(&text).unwrap();
     assert_eq!(context["threadId"], THREAD);
     assert_eq!(context["focused"], true);
+    assert_eq!(context["theme"], "dark");
     let watch = watch_echo(cx);
     cx.run_until_parked();
     run(cx, Op::Plugin(plugin_disable(ID))).unwrap();
@@ -756,19 +758,13 @@ fn context_waiters_receive_changes_and_are_cancelled_on_unload(cx: &mut TestAppC
 
 #[gpui::test]
 fn the_workbench_theme_reaches_scripts_and_only_wakes_on_change(cx: &mut TestAppContext) {
-    use kg_kit::component::ActiveTheme as _;
-
     let _plugin = forwarding(cx, json!({}));
     let fallback = forward(cx, "host", "theme", &json!([])).unwrap();
-    let mode = cx.read(|cx| {
-        if cx.theme().is_dark() {
-            "dark"
-        } else {
-            "light"
-        }
-    });
-    assert_eq!(fallback["mode"], mode);
+    assert_eq!(fallback["mode"], "light");
     assert!(fallback["cssVars"].is_object());
+    cx.update(|cx| crate::set_host_theme(cx, |_| crate::HostTheme::Dark));
+    let hooked = forward(cx, "host", "theme", &json!([])).unwrap();
+    assert_eq!(hooked["mode"], "dark");
     let theme = crate::WorkbenchTheme {
         id: "fjord".into(),
         mode: "dark".into(),
@@ -1587,10 +1583,7 @@ fn a_failed_boot_releases_waiting_plugin_requests(cx: &mut TestAppContext) {
         )
     });
     cx.foreground_executor().block_test(opened).unwrap();
-    let init = cx.update(|cx| {
-        kg_kit::init(cx);
-        crate::init(cx)
-    });
+    let init = cx.update(crate::init);
     let waiting = plugin_request(cx, PluginRequest::Warnings);
     let result = cx.foreground_executor().block_test(init);
     assert!(

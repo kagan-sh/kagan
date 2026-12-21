@@ -438,7 +438,7 @@ impl Kagan {
         let Some(id) = self.tabs.thread.clone() else {
             return;
         };
-        let read = Workspace::dispatch(Op::Thread(ThreadOp::Links { id: id.clone() }), cx);
+        let read = crate::kagan::dispatch::send(Op::Thread(ThreadOp::Links { id: id.clone() }), cx);
         self.tabs.looking = Some(cx.spawn(async move |this, cx| {
             let Ok(OpResult::Links(links)) = read.await else {
                 return;

@@ -1,7 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use gpui::{App, Context, Entity, IntoElement as _, Subscription, WeakEntity, Window};
-use kg_core::Workspace;
 use kg_domain::{ConfigOp, Op, OpError, OpResult, PluginId, PluginOp};
 use kg_kit::component::input::InputState;
 use kg_plugins::{CommandContribution, PluginHost, RunCommand, Setting};
@@ -434,7 +433,7 @@ impl Drafts {
             thread_id: None,
         });
         lane.flight = Some(save);
-        let task = Workspace::dispatch(op, cx);
+        let task = crate::kagan::dispatch::send(op, cx);
         cx.spawn(async move |this, cx| {
             let result = task.await;
             let _ = this.update(cx, |kagan, cx| {

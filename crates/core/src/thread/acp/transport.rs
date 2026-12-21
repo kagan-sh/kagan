@@ -5,10 +5,11 @@ use std::process::{ExitStatus, Stdio};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use gpui::BackgroundExecutor;
 use kg_domain::TEXT_MAX;
 use kg_process::{Process, UNSET_ENV};
 use kg_terminal::Exit;
+
+use crate::runtime::Runtime;
 
 use super::client::{AcpError, AcpEvent, Launch};
 use super::proto::{self, Message};
@@ -311,7 +312,7 @@ pub(super) async fn pump(
     lines: async_channel::Receiver<String>,
     frames: futures::channel::mpsc::UnboundedSender<Message>,
     connection: impl Future<Output = Result<(), AcpError>>,
-    executor: &BackgroundExecutor,
+    runtime: &Runtime,
 ) -> Result<(), AcpError> {
     let mut connection = Box::pin(connection);
     loop {
@@ -332,11 +333,8 @@ pub(super) async fn pump(
                 // The agent stopped writing. The connection still reads the frames queued
                 // ahead of that end, so it is polled until it has answered them.
                 frames.close_channel();
-                return match futures::future::select(
-                    connection.as_mut(),
-                    executor.timer(EXIT_GRACE),
-                )
-                .await
+                return match futures::future::select(connection.as_mut(), runtime.timer(EXIT_GRACE))
+                    .await
                 {
                     futures::future::Either::Left((result, _)) => result,
                     futures::future::Either::Right(_) => Ok(()),
@@ -358,30 +356,27 @@ pub(super) fn join(failure: Option<String>, tail: Option<String>) -> Option<Stri
     }
 }
 
-pub(super) async fn exit_status(
-    process: &mut Process,
-    executor: &BackgroundExecutor,
-) -> Option<Exit> {
+pub(super) async fn exit_status(process: &mut Process, runtime: &Runtime) -> Option<Exit> {
     let started = Instant::now();
     loop {
         match process.child().try_status() {
             Ok(Some(status)) => return exit_of(status),
-            Ok(None) if started.elapsed() < EXIT_GRACE => executor.timer(EXIT_POLL).await,
+            Ok(None) if started.elapsed() < EXIT_GRACE => runtime.timer(EXIT_POLL).await,
             Ok(None) => {
                 process.kill();
-                return killed(process, executor).await;
+                return killed(process, runtime).await;
             }
             Err(_) => return None,
         }
     }
 }
 
-async fn killed(process: &mut Process, executor: &BackgroundExecutor) -> Option<Exit> {
+async fn killed(process: &mut Process, runtime: &Runtime) -> Option<Exit> {
     for _ in 0..10 {
         if let Ok(Some(status)) = process.child().try_status() {
             return exit_of(status);
         }
-        executor.timer(EXIT_POLL).await;
+        runtime.timer(EXIT_POLL).await;
     }
     None
 }

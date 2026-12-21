@@ -2,7 +2,8 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use futures::channel::mpsc;
-use gpui::BackgroundExecutor;
+
+use crate::runtime::Runtime;
 
 use super::super::guard;
 use super::super::map;
@@ -230,15 +231,13 @@ pub(super) async fn talk(
     session: Session,
     events: &async_channel::Sender<AcpEvent>,
     commands: async_channel::Receiver<AcpCommand>,
-    executor: &BackgroundExecutor,
+    runtime: &Runtime,
 ) -> Result<(), AcpError> {
     let handshake = open_session(&connection, &mut session_events, folder.clone(), session);
-    let setup =
-        match futures::future::select(Box::pin(handshake), Box::pin(executor.timer(STARTUP))).await
-        {
-            futures::future::Either::Left((result, _)) => result?,
-            futures::future::Either::Right(_) => return Err(AcpError::Handshake(STARTUP)),
-        };
+    let setup = match futures::future::select(Box::pin(handshake), runtime.timer(STARTUP)).await {
+        futures::future::Either::Left((result, _)) => result?,
+        futures::future::Either::Right(_) => return Err(AcpError::Handshake(STARTUP)),
+    };
     let (mut session, restored, options, support, replay) = setup;
     let id = session.session_id().to_owned();
     if events

@@ -1,0 +1,91 @@
+use std::ffi::OsStr;
+use std::path::{Path, PathBuf};
+
+use super::{
+    MACOS_LABEL, WINDOWS_TASK, config_directory, launch_agent_path, launch_agent_plist,
+    service_args, systemd_unit, systemd_unit_path, windows_task_create_args,
+};
+
+#[test]
+fn service_args_pass_listen_only_when_given() {
+    assert_eq!(service_args(None).join(" "), "host run");
+    assert_eq!(service_args(Some(0)).join(" "), "host run --listen 0");
+    assert_eq!(service_args(Some(4312)).join(" "), "host run --listen 4312");
+}
+
+#[test]
+fn launch_agent_plist_names_label_program_arguments_and_escapes_xml() {
+    let plist = launch_agent_plist(
+        MACOS_LABEL,
+        Path::new("/Applications/kagan & co/kg"),
+        &service_args(Some(4312)),
+    );
+    assert!(plist.contains("<key>Label</key>\n    <string>sh.kagan.host</string>"));
+    assert!(plist.contains("<string>/Applications/kagan &amp; co/kg</string>"));
+    assert!(plist.contains("<string>host</string>"));
+    assert!(plist.contains("<string>run</string>"));
+    assert!(plist.contains("<string>--listen</string>"));
+    assert!(plist.contains("<string>4312</string>"));
+    assert!(plist.contains("<key>RunAtLoad</key>\n    <true/>"));
+}
+
+#[test]
+fn systemd_unit_quotes_paths_and_names_exec_start() {
+    let unit = systemd_unit(Path::new("/opt/kagan app/kg"), &service_args(Some(4312)));
+    assert!(unit.contains("[Unit]\nDescription=kagan host\n"));
+    assert!(unit.contains("ExecStart=\"/opt/kagan app/kg\" host run --listen 4312\n"));
+    assert!(unit.contains("Restart=on-failure"));
+    assert!(unit.contains("WantedBy=default.target"));
+    let plain = systemd_unit(Path::new("/usr/bin/kg"), &service_args(None));
+    assert!(plain.contains("ExecStart=/usr/bin/kg host run\n"));
+}
+
+#[test]
+fn systemd_unit_escapes_variables_and_control_characters() {
+    let unit = systemd_unit(Path::new("/opt/$VAR/a\nb\rc%"), &service_args(Some(4312)));
+    assert!(
+        unit.contains(r#"ExecStart="/opt/$$VAR/a\nb\rc%%" host run --listen 4312"#),
+        "{unit}"
+    );
+}
+
+#[test]
+fn windows_task_create_uses_logon_and_quoted_command() {
+    let args = windows_task_create_args(
+        WINDOWS_TASK,
+        Path::new(r"C:\Program Files\kagan\kg.exe"),
+        &service_args(Some(4312)),
+    );
+    let joined = args.join(" ");
+    assert!(joined.contains("/Create /TN KaganHost /TR"));
+    assert!(
+        joined.contains(r#""C:\Program Files\kagan\kg.exe" "host" "run" "--listen" "4312""#),
+        "{joined}"
+    );
+    assert!(joined.contains("/SC ONLOGON"));
+    assert!(joined.contains("/RL LIMITED"));
+    assert!(joined.ends_with("/F"));
+}
+
+#[test]
+fn service_paths_follow_home_and_xdg_config() {
+    assert_eq!(
+        launch_agent_path(Path::new("/Users/al")),
+        PathBuf::from("/Users/al/Library/LaunchAgents/sh.kagan.host.plist")
+    );
+    assert_eq!(
+        systemd_unit_path(&config_directory(None, Path::new("/home/al"))),
+        PathBuf::from("/home/al/.config/systemd/user/kagan-host.service")
+    );
+    assert_eq!(
+        systemd_unit_path(&config_directory(
+            Some(OsStr::new("/xdg/config")),
+            Path::new("/home/al")
+        )),
+        PathBuf::from("/xdg/config/systemd/user/kagan-host.service")
+    );
+    assert_eq!(
+        config_directory(Some(OsStr::new("")), Path::new("/home/al")),
+        PathBuf::from("/home/al/.config")
+    );
+}

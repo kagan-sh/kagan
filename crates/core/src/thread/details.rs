@@ -1,11 +1,11 @@
 use std::path::Path;
 
-use gpui::{AppContext as _, AsyncApp};
 use kg_domain::{BaseBranch, GitDetails, OpError, OpResult, ThreadDetails, ThreadId, ThreadRepo};
 
 use crate::diff::Cache;
 use crate::host::database::{Database, Result};
 use crate::host::git::{current_branch, git};
+use crate::runtime::Runtime;
 use crate::workspace::missing;
 
 const COMMITS: &str = "5";
@@ -15,7 +15,7 @@ pub(crate) async fn read(
     database: Database,
     cache: std::sync::Arc<Cache>,
     id: ThreadId,
-    cx: &mut AsyncApp,
+    runtime: &Runtime,
 ) -> Result<OpResult> {
     let lookup = id.clone();
     let (thread, environment) = database
@@ -36,8 +36,8 @@ pub(crate) async fn read(
     let folder = environment.path;
     let hint = environment.base_branch;
     let root = folder.clone();
-    let (git, repos) = cx
-        .background_spawn(async move {
+    let (git, repos) = runtime
+        .spawn_blocking(move || {
             let discovery = cache.discover(&root);
             if discovery.self_repo {
                 (Some(git_details(&root, hint.as_deref())), Vec::new())

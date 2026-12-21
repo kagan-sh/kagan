@@ -2,6 +2,7 @@
 
 mod automation;
 mod blocking;
+mod bus;
 mod diff;
 mod dispatch;
 mod end;
@@ -13,6 +14,7 @@ mod plugin_folder;
 mod preview;
 mod private_data_folder;
 mod project;
+mod runtime;
 mod saved_prompt;
 mod settings;
 mod skill;
@@ -23,6 +25,7 @@ mod update;
 mod usage;
 mod workspace;
 
+pub use bus::{CoreEvent, CoreEventBus, CoreEventItem, CoreEventSubscription, WorkspaceSnapshot};
 pub use dispatch::ui::{UiDispatch, UiJob};
 pub use kg_process::{lock, log};
 pub use kg_terminal::{
@@ -31,6 +34,7 @@ pub use kg_terminal::{
 pub use plugin_folder::{plugin_data_dir, plugin_dir, plugin_log_file, plugins_dir, previews_dir};
 pub use preview::{human_size, image_size, preview_image, preview_note, preview_supports};
 pub use private_data_folder::private_data_folder;
+pub use runtime::{Runtime, RuntimeTask, RuntimeTimer};
 pub use settings::keys::{host_os, is_known_key, os, parse_chord, parse_key};
 pub use settings::{fixed_owner, keymap_file, keymap_warnings};
 pub use skill::hash_tree;

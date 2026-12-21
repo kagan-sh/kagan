@@ -1,16 +1,16 @@
 use std::path::{Path, PathBuf};
 
-use gpui::{AppContext as _, AsyncApp};
 use kg_domain::{OpResult, ThreadId};
 
 use crate::host::database::{Database, Result};
+use crate::runtime::Runtime;
 
 const LIMIT: usize = 2000;
 
-pub(super) async fn files(database: Database, id: ThreadId, cx: &mut AsyncApp) -> Result<OpResult> {
+pub(super) async fn files(database: Database, id: ThreadId, runtime: &Runtime) -> Result<OpResult> {
     let root = crate::thread::ready_environment(&database, &id).await?.path;
     Ok(OpResult::Files(
-        cx.background_spawn(async move { paths(&root) }).await,
+        runtime.spawn_blocking(move || paths(&root)).await,
     ))
 }
 

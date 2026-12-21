@@ -1,4 +1,5 @@
 # Product Rust per-file ceilings, allow_expect ceiling and no dead_code allow or expect.
+# Cost: HostClient cancel-question routing adds the fallback match to ui/kagan/ask_card.rs (ceiling 930).
 # Cost: moving a thread to another project refreshes its folder-bound views: thread/mod.rs keeps the checkout transfer (ceiling 646), ui/kagan/threads.rs tracks the shown thread's project and environment (ceiling 737), ui/kagan/changes.rs resets and reloads by that key (ceiling 626), and ui/kagan/chat.rs holds the chat's folder key (ceiling 172).
 # Product Rust growth against the PR base is checked by python3 -I scripts/check.py size-budget --base.
 # Cost: terminal and changes-panel idle wakeups: workspace/mod.rs carries the watch wake channel and test tick counter (ceiling 646 after H2).
@@ -55,19 +56,20 @@ crates/ui/src/kagan/chat/prototype.rs 599
 crates/ui/src/kagan/threads.rs 737
 crates/core/src/thread/mod.rs 646
 crates/ui/src/kagan/picker/render.rs 563
-crates/kg/src/socket.rs 322
+crates/kg/src/cli.rs 610
+crates/kg/src/socket.rs 430
 crates/plugins/src/authoring/manifest/mod.rs 270
 crates/core/src/automation/mod.rs 650
 crates/core/src/environment/mod.rs 634
 crates/ui/src/kagan/archived.rs 767
-crates/ui/src/kagan/ask_card.rs 927
+crates/ui/src/kagan/ask_card.rs 930
 crates/ui/src/kagan/shown.rs 142
 crates/ui/src/kagan/commands.rs 514
 crates/ui/src/kagan/chat/option_menu.rs 478
-crates/ui/src/kagan/commands/saved.rs 933
+crates/ui/src/kagan/commands/saved.rs 924
 crates/ui/src/kagan/design.rs 627
 crates/ui/src/kagan/settings.rs 539
-crates/ui/src/kagan/tabs.rs 630
+crates/ui/src/kagan/tabs.rs 628
 crates/ui/src/kagan/replace.rs 706
 crates/ui/src/kagan/sidebar.rs 616
 crates/ui/src/terminal.rs 727
@@ -76,7 +78,7 @@ crates/ui/src/kagan/chat/message.rs 745
 crates/ui/src/kagan/controls.rs 699
 crates/ui/src/kagan/ask_form.rs 605
 crates/ui/src/kagan/settings/installed.rs 589
-crates/ui/src/kagan/automations/mod.rs 719
+crates/ui/src/kagan/automations/mod.rs 717
 crates/ui/src/kagan/automations/draft.rs 430
 crates/core/src/thread/agent.rs 434
 crates/core/src/thread/run.rs 637
@@ -115,3 +117,8 @@ crates/domain/src/op/check.rs 620
 # Cost: Wave R5 review fixes keep one cast expect in the Windows pointer rounding and add the capture enum and regression tests; allow_expect rises to 25.
 # Cost: the Linux browser handoff resets the reused WebKitGTK session (cookies, storage and history) before an agent takes over: crates/webview/src/linux/webview.rs (ceiling 618) and crates/ui/src/web_page.rs (ceiling 576).
 # Cost: loopback localhost aliases and safe child-frame documents for VS Code webviews raise crates/ui/src/web.rs to 656.
+# Cost: host protocol v1 adds loopback handshake routing and legacy fallback to crates/kg/src/socket.rs (ceiling 430); server and token listener live in new crates/kg/src/socket/v1.rs, v1/transport.rs and host_listener.rs.
+# Cost: host CLI and --connect add the connect argument to crates/kg/src/cli.rs (ceiling 610) and live in crates/kg/src/host.rs, crates/kg/src/socket/client.rs and the host loopback port in app.rs.
+# Cost: host cleanup unlinks kg.sock on app quit in crates/kg/src/app.rs (ceiling 607), and the shared wire framing and topic cap live in crates/kg/src/socket/v1.rs (ceiling 603).
+crates/kg/src/app.rs 607
+crates/kg/src/socket/v1.rs 603

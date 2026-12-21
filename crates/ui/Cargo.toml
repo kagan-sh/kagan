@@ -9,6 +9,7 @@ publish.workspace = true
 kg-core.workspace = true
 kg-domain.workspace = true
 kg-plugins.workspace = true
+kg-protocol.workspace = true
 # GPUI Fast draws menus and dialogs over the native page on every desktop.
 gpui-fast = { workspace = true, features = ["offscreen"] }
 kg-kit = { workspace = true, features = ["offscreen"] }

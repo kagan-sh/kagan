@@ -27,26 +27,22 @@ impl Kagan {
             return;
         };
         // The host keeps where a view was scrolled, so it goes to the bottom first.
-        let bottom = Workspace::dispatch(
-            Op::Thread(ThreadOp::Scroll {
-                id: id.clone(),
-                lines: -10_000,
-                terminal: None,
-            }),
-            cx,
-        );
+        let op = Op::Thread(ThreadOp::Scroll {
+            id: id.clone(),
+            lines: -10_000,
+            terminal: None,
+        });
+        let bottom = crate::kagan::dispatch::send(op, cx);
         cx.spawn(async move |_, cx| {
             if bottom.await.is_ok() {
                 let lines = i32::try_from(snippet.scroll).unwrap_or(i32::MAX);
                 let back = cx.update(|cx| {
-                    Workspace::dispatch(
-                        Op::Thread(ThreadOp::Scroll {
-                            id,
-                            lines,
-                            terminal: None,
-                        }),
-                        cx,
-                    )
+                    let op = Op::Thread(ThreadOp::Scroll {
+                        id,
+                        lines,
+                        terminal: None,
+                    });
+                    crate::kagan::dispatch::send(op, cx)
                 });
                 _ = back.await;
             }
@@ -67,14 +63,12 @@ impl Kagan {
         list.failed = None;
         list.state
             .update(cx, |state, cx| state.set_loading(true, window, cx));
-        let task = Workspace::dispatch(
-            Op::Thread(ThreadOp::Search {
-                text: query.to_owned(),
-                limit: Some(SEARCH_DEFAULT),
-                archived: true,
-            }),
-            cx,
-        );
+        let op = Op::Thread(ThreadOp::Search {
+            text: query.to_owned(),
+            limit: Some(SEARCH_DEFAULT),
+            archived: true,
+        });
+        let task = crate::kagan::dispatch::send(op, cx);
         // Replacing the task drops the search it waits on, so an older query stops there.
         list.search = cx.spawn_in(window, async move |this, cx| {
             let (found, failed) = match task.await {

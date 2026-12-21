@@ -23,8 +23,11 @@ pub(crate) const MAX_CONCURRENT_AUTOMATIONS: usize = 4;
 
 pub(crate) fn watch(cx: &mut Context<Workspace>) -> Task<()> {
     cx.spawn(async move |this, cx| {
+        let Ok(runtime) = workspace::runtime(&this, cx) else {
+            return;
+        };
         loop {
-            cx.background_executor().timer(Duration::from_secs(1)).await;
+            runtime.timer(Duration::from_secs(1)).await;
             if tick(&this, cx).await.is_none() {
                 break;
             }

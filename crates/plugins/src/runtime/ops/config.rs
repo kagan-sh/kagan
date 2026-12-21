@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use gpui::{AppContext as _, AsyncApp, Entity};
+use gpui::{AsyncApp, Entity};
 use kg_core::{Requester, Workspace};
 use kg_domain::{ConfigOp, OpError, OpResult, PluginId, ProjectId, ThreadId};
 use serde_json::Value;
@@ -132,11 +132,10 @@ pub(in crate::runtime::ops) async fn keep_secret(
     let store = host.read_with(cx, |host, _| host.secrets.clone());
     let (plugin, name, kept) = (id.clone(), key.to_owned(), secret.map(str::to_owned));
     let warning = cx
-        .background_spawn(async move {
-            match &kept {
-                Some(secret) => store.set(&plugin, &name, secret),
-                None => store.clear(&plugin, &name).map(|()| None),
-            }
+        .update(|cx| crate::runtime::app_runtime(cx))
+        .spawn_blocking(move || match &kept {
+            Some(secret) => store.set(&plugin, &name, secret),
+            None => store.clear(&plugin, &name).map(|()| None),
         })
         .await?;
     host.update(cx, |_, cx| cx.notify());

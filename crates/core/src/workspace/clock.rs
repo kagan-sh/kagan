@@ -4,6 +4,7 @@ use gpui::{App, AsyncApp, WeakEntity};
 use kg_domain::OpError;
 
 use crate::host::database::{Database, Result};
+use crate::runtime::Runtime;
 
 use super::Workspace;
 
@@ -35,6 +36,10 @@ pub(crate) fn database(this: &WeakEntity<Workspace>, cx: &mut AsyncApp) -> Resul
     this.update(cx, |workspace, _| workspace.database.clone())
         .map_err(closed)
 }
+pub(crate) fn runtime(this: &WeakEntity<Workspace>, cx: &mut AsyncApp) -> Result<Runtime> {
+    this.update(cx, |workspace, _| workspace.runtime.clone())
+        .map_err(closed)
+}
 
 pub(crate) fn time(
     this: &WeakEntity<Workspace>,
@@ -45,8 +50,8 @@ pub(crate) fn time(
 }
 
 impl Workspace {
-    pub fn clock_now(&self, cx: &App) -> kg_domain::Timestamp {
-        let elapsed = cx.background_executor().now().duration_since(self.clock.1);
+    pub fn clock_now(&self, _cx: &App) -> kg_domain::Timestamp {
+        let elapsed = self.runtime.now().duration_since(self.clock.1);
         let millis = i64::try_from(elapsed.as_millis()).unwrap_or(i64::MAX);
         kg_domain::Timestamp(self.clock.0.0.saturating_add(millis))
     }

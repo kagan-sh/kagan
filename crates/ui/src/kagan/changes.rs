@@ -9,7 +9,6 @@ use gpui::{
     IntoElement, KeyBinding, ParentElement as _, SharedString, Styled as _, Subscription, Task,
     Window, actions, div, px,
 };
-use kg_core::Workspace;
 use kg_domain::{
     DiffFile, DiffOp, DiffQuery, DiffScope, DiffStatus, Op, OpResult, RepoNote, RepoWorktree,
     ThreadId,
@@ -378,12 +377,10 @@ impl Kagan {
         self.changes.loading = LoadState::Reading;
         let scope = self.changes.scope;
         let worktrees: Vec<PathBuf> = self.right.worktrees.values().cloned().collect();
-        let listed = Workspace::dispatch(
-            Op::Diff(DiffOp::List {
-                query: query(key.thread.clone(), scope, worktrees),
-            }),
-            cx,
-        );
+        let op = Op::Diff(DiffOp::List {
+            query: query(key.thread.clone(), scope, worktrees),
+        });
+        let listed = crate::kagan::dispatch::send(op, cx);
         let request = key.clone();
         self.changes.load = cx.spawn(async move |this, cx| {
             let listed = listed.await;

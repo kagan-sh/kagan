@@ -43,14 +43,14 @@ pub(crate) use terminal::remember;
 pub(crate) use terminal::start_again;
 pub(crate) use terminal::{Run, Shown, Watch};
 
-use gpui::{App, AppContext as _, AsyncApp, Entity, Task, WeakEntity};
+use gpui::{App, AsyncApp, Entity, Task, WeakEntity};
 use kg_domain::{
     EnvironmentProvider, MessageOrigin, OpError, OpResult, PluginId, ProjectId, ProjectKind,
     Run as RunOp, ThreadId, ThreadOp,
 };
 
 use crate::host::database::{Database, Result};
-use crate::workspace::{closed, missing, time};
+use crate::workspace::{closed, missing, runtime, time};
 use crate::{Requester, Thread, Workspace};
 
 use archive::{archive, delete, delete_archived, delete_archived_many, unarchive};
@@ -246,10 +246,10 @@ pub(crate) async fn dispatch_thread(
         ThreadOp::Turn(op) => terminal::turn_hook(this, op, cx).await,
         ThreadOp::Terminal(op) => extra::run(this, op, cx).await,
         ThreadOp::Details { id } => {
-            let cache = this
-                .update(cx, |workspace, _| workspace.diffs.clone())
+            let (cache, runtime) = this
+                .update(cx, |w, _| (w.diffs.clone(), w.runtime.clone()))
                 .map_err(closed)?;
-            details::read(database, cache, id, cx).await
+            details::read(database, cache, id, &runtime).await
         }
         ThreadOp::Links { id } => extra::links(this, id, cx).await,
         ThreadOp::Archive { id } => archive(this, database, id, cx).await,
@@ -328,7 +328,7 @@ pub(crate) async fn dispatch_thread(
             let entity = thread(this, &id, cx)?;
             crate::skill::tools(this, &entity, cx).await
         }
-        ThreadOp::Files { id } => files::files(database, id, cx).await,
+        ThreadOp::Files { id } => files::files(database, id, &runtime(this, cx)?).await,
         ThreadOp::CallTool { id, name, input } => read::call_tool(this, id, name, input, cx).await,
         ThreadOp::Interactions { id } => read::interactions(this, database, id, cx).await,
     }
@@ -433,27 +433,29 @@ async fn move_thread(
     let transfer = match &folder {
         Some(folder) if from_personal && folder.provider == EnvironmentProvider::Personal => {
             let path = folder.path.clone();
-            !cx.background_spawn(async move { crate::host::git::is_repository(&path) })
+            !runtime(this, cx)?
+                .spawn_blocking(move || crate::host::git::is_repository(&path))
                 .await
         }
         Some(folder)
             if target.kind == ProjectKind::Standard
                 && folder.provider == EnvironmentProvider::Project =>
         {
-            let source_path = folder.path.clone();
-            let target_path = target.path.clone();
-            cx.background_spawn(async move {
-                crate::host::git::is_repository(&source_path)
-                    || crate::host::git::is_repository(&target_path)
-            })
-            .await
+            let paths = [folder.path.clone(), target.path.clone()];
+            runtime(this, cx)?
+                .spawn_blocking(move || {
+                    paths
+                        .iter()
+                        .any(|path| crate::host::git::is_repository(path))
+                })
+                .await
         }
         _ => false,
     };
     if transfer {
         let path = target.path.clone();
-        let path = cx
-            .background_spawn(async move { dunce::canonicalize(path) })
+        let path = runtime(this, cx)?
+            .spawn_blocking(move || dunce::canonicalize(path))
             .await?;
         let moved = thread(this, &id, cx)?;
         if moved.read_with(cx, |thread, _| thread.running()) {
@@ -465,8 +467,7 @@ async fn move_thread(
             crate::environment::Prepared::Checkout(path),
         )
         .await?;
-        let stored_id = id.clone();
-        let stored_project = project_id;
+        let (stored_id, stored_project) = (id.clone(), project_id);
         database
             .call(move |store| {
                 store.set_thread_project_and_environment(
@@ -482,8 +483,7 @@ async fn move_thread(
             thread(this, &id, cx)?.read_with(cx, |thread, _| thread.record.clone()),
         ));
     }
-    let stored_id = id.clone();
-    let stored_project = project_id;
+    let (stored_id, stored_project) = (id.clone(), project_id);
     database
         .call(move |store| store.set_thread_project(&stored_id, &stored_project, at))
         .await?;

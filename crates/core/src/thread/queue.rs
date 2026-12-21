@@ -532,7 +532,7 @@ impl Workspace {
     #[cfg(any(test, feature = "test"))]
     fn pretend_turn(&mut self, id: &ThreadId, signal: Signal, cx: &mut gpui::Context<Self>) {
         if let Some(thread) = self.threads.get(id) {
-            let now = cx.background_executor().now();
+            let now = self.runtime.now();
             thread.update(cx, |thread, cx| {
                 thread.turn.apply(signal, now);
                 thread.busy = thread.turn.open();
@@ -545,14 +545,14 @@ impl Workspace {
     /// so a window test can type while it answers without starting a program.
     #[cfg(any(test, feature = "test"))]
     pub fn pretend_chat(&mut self, id: &ThreadId, cx: &mut gpui::Context<Self>) {
-        self.run_mut(id).acp = Some(crate::thread::acp::fake::connect(cx));
+        self.run_mut(id).acp = Some(crate::thread::acp::fake::connect(&self.runtime));
         self.pretend_turn(id, Signal::Prompt, cx);
         self.watch.wake();
     }
 
     #[cfg(any(test, feature = "test"))]
     pub fn pretend_idle_chat(&mut self, id: &ThreadId, cx: &mut gpui::Context<Self>) {
-        self.run_mut(id).acp = Some(crate::thread::acp::fake::connect(cx));
+        self.run_mut(id).acp = Some(crate::thread::acp::fake::connect(&self.runtime));
         self.pretend_turn(id, Signal::PromptDone, cx);
         let id = id.clone();
         cx.spawn(async move |this, cx| drain(&this, &id, cx).await)

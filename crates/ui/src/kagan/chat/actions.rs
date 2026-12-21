@@ -1,5 +1,4 @@
 use gpui::{Context, Focusable as _, Window};
-use kg_core::Workspace;
 use kg_domain::{Attachment, Op, ThreadOp};
 use kg_kit::component::input::InputEvent;
 
@@ -91,7 +90,7 @@ impl ChatView {
         if self.sending.is_some() {
             return;
         }
-        let sent = Workspace::dispatch(op, cx);
+        let sent = crate::kagan::dispatch::send(op, cx);
         self.sending = Some(cx.spawn_in(window, async move |this, cx| {
             let result = sent.await;
             _ = this.update_in(cx, |this, window, cx| {

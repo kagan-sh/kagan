@@ -6,9 +6,10 @@ use std::time::Duration;
 
 use futures::StreamExt as _;
 use futures::channel::mpsc;
-use gpui::BackgroundExecutor;
 use kg_domain::{ChatProtocol, EventKind, ThreadOption, TurnOutcome};
 use kg_terminal::Exit;
+
+use crate::runtime::Runtime;
 
 use super::map;
 use super::proto::{self, Connection, RpcError, SessionEvent};
@@ -179,7 +180,7 @@ pub(super) struct Launch {
 
 pub(super) async fn run(
     launch: Launch,
-    executor: BackgroundExecutor,
+    runtime: Runtime,
     events: async_channel::Sender<AcpEvent>,
     commands: async_channel::Receiver<AcpCommand>,
 ) {
@@ -225,13 +226,13 @@ pub(super) async fn run(
         launch.session,
         &events,
         commands,
-        &executor,
+        &runtime,
     );
-    let failure = pump(lines, frames, connection, &executor)
+    let failure = pump(lines, frames, connection, &runtime)
         .await
         .err()
         .map(|error| error.to_string());
-    let exit = exit_status(&mut process, &executor).await;
+    let exit = exit_status(&mut process, &runtime).await;
     // A clean exit needs no explanation; anything else gets the agent's own last words.
     let tail = tail_text(&tail).filter(|_| exit != Some(Exit::Code(0)));
     send(
@@ -251,7 +252,7 @@ async fn connect(
     session: Session,
     events: &async_channel::Sender<AcpEvent>,
     commands: async_channel::Receiver<AcpCommand>,
-    executor: &BackgroundExecutor,
+    runtime: &Runtime,
 ) -> Result<(), AcpError> {
     let (connection, session_events, driver) = proto::link(inbound, outbound);
     let talk = open::talk(
@@ -261,7 +262,7 @@ async fn connect(
         session,
         events,
         commands,
-        executor,
+        runtime,
     );
     match futures::future::select(Box::pin(talk), Box::pin(driver)).await {
         futures::future::Either::Left((result, _)) => result,

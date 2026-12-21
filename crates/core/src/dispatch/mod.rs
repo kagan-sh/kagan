@@ -69,10 +69,10 @@ pub(crate) async fn execute(
             Ok(OpResult::Environment(result))
         }
         Op::Environment(EnvironmentOp::Branches { project_id }) => {
-            crate::host::git::branches(&database, project_id, cx).await
+            crate::host::git::branches(this, &database, project_id, cx).await
         }
         Op::Environment(EnvironmentOp::Setup { project_id, rev }) => {
-            crate::host::git::setup(&database, project_id, rev, cx).await
+            crate::host::git::setup(this, &database, project_id, rev, cx).await
         }
         Op::Program(op) => program_op(this, &database, op, requester, cx).await,
         Op::Env(op) => crate::host::variables::run(this, op, requester, cx).await,
@@ -90,12 +90,17 @@ pub(crate) async fn execute(
         Op::Browser(op) => crate::dispatch::ui::drive(this, crate::UiJob::Browser(op), cx).await,
         Op::Surface(op) => crate::dispatch::ui::drive(this, crate::UiJob::Surface(op), cx).await,
         Op::Diff(op) => {
-            let cache = this
-                .update(cx, |workspace, _| workspace.diffs.clone())
+            let (cache, runtime) = this
+                .update(cx, |workspace, _| {
+                    (workspace.diffs.clone(), workspace.runtime.clone())
+                })
                 .map_err(closed)?;
-            crate::diff::run(database, cache, op, cx).await
+            crate::diff::run(database, cache, op, &runtime).await
         }
-        Op::Preview(op) => crate::preview::run(database, op, cx).await,
+        Op::Preview(op) => {
+            let runtime = crate::workspace::runtime(this, cx)?;
+            crate::preview::run(database, op, &runtime).await
+        }
         Op::Diagnostics(op) => crate::dispatch::diagnostics::export(this, op, cx).await,
         Op::Update(op) => crate::update::run(&database, op, cx).await,
         Op::Usage(op) => crate::usage::run(this, &database, op, cx).await,
@@ -131,8 +136,10 @@ async fn program_op(
             acp,
             icon,
         } => {
+            let runtime = crate::workspace::runtime(this, cx)?;
             let result =
-                crate::host::saved_program::save(database.clone(), name, line, acp, icon, cx).await;
+                crate::host::saved_program::save(database.clone(), name, line, acp, icon, &runtime)
+                    .await;
             if result.is_ok() {
                 Workspace::refresh(this, cx).await?;
             }

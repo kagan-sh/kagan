@@ -135,7 +135,7 @@ async fn close_open_turn(
             workspace.runs.get(id).and_then(|run| run.stopping) == Some(super::StopReason::Quit)
         })
         .map_err(closed)?;
-    let now = cx.background_executor().now();
+    let now = crate::workspace::runtime(this, cx)?.now();
     thread.update(cx, |thread, _| {
         thread
             .turn

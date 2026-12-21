@@ -5,7 +5,6 @@ use gpui::{
     KeyBinding, ParentElement as _, Render, Role, ScrollHandle, SharedString,
     StatefulInteractiveElement as _, Styled as _, Task, WeakEntity, Window, actions, div, px,
 };
-use kg_core::Workspace;
 use kg_domain::{Op, OpResult, Program, ProgramOp, ProjectId, ProjectOp};
 use kg_kit::component::menu::PopupMenu;
 use kg_kit::component::{ActiveTheme as _, h_flex, v_flex};
@@ -86,18 +85,14 @@ impl Page {
     }
 
     fn reload(&mut self, cx: &mut Context<Self>) {
-        let project = Workspace::dispatch(
-            Op::Project(ProjectOp::Get {
-                id: self.project.clone(),
-            }),
-            cx,
-        );
-        let programs = Workspace::dispatch(
-            Op::Program(ProgramOp::Discover {
-                project_id: Some(self.project.clone()),
-            }),
-            cx,
-        );
+        let op = Op::Project(ProjectOp::Get {
+            id: self.project.clone(),
+        });
+        let project = crate::kagan::dispatch::send(op, cx);
+        let op = Op::Program(ProgramOp::Discover {
+            project_id: Some(self.project.clone()),
+        });
+        let programs = crate::kagan::dispatch::send(op, cx);
         self.load = Some(cx.spawn(async move |this, cx| {
             let project = project.await;
             let programs = programs.await;
@@ -124,7 +119,7 @@ impl Page {
             id: self.project.clone(),
             program: program.clone(),
         });
-        let task = Workspace::dispatch(op, cx);
+        let task = crate::kagan::dispatch::send(op, cx);
         self.change = Some(cx.spawn(async move |this, cx| {
             let result = task.await;
             _ = this.update(cx, |this, cx| {

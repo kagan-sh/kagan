@@ -5,12 +5,15 @@ use gpui::{
     AnyWindowHandle, App, AppContext as _, Context, Entity, EventEmitter, Global, WindowId,
 };
 use kg_domain::{DiffSide, PluginId, ProjectId, ThreadId};
-use kg_kit::component::ActiveTheme as _;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::area::{to_host, with_app};
 use crate::module::{HostError, HostValue};
+
+mod theme;
+use theme::host_theme;
+pub use theme::{HostTheme, set_host_theme};
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -203,12 +206,7 @@ impl HostUi {
             thread_id: thread,
             project_id: project,
             focused,
-            theme: if cx.theme().is_dark() {
-                "dark"
-            } else {
-                "light"
-            }
-            .into(),
+            theme: host_theme(cx).mode().into(),
             props,
         };
         if self.windows.get(&id) == Some(&context) {

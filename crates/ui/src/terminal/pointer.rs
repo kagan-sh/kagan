@@ -2,7 +2,7 @@ use gpui::{
     Context, Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point,
     ScrollEvent, Window, px,
 };
-use kg_core::{Motion, Workspace};
+use kg_core::Motion;
 use kg_domain::{Op, OpResult, PreferenceOp, SelectMode, ThreadOp, prefs};
 use serde_json::Value;
 
@@ -193,7 +193,7 @@ impl TerminalView {
         ) {
             return;
         }
-        let setting = Workspace::dispatch(
+        let setting = crate::kagan::dispatch::send(
             Op::Preference(PreferenceOp::Get {
                 key: prefs::TERMINAL_LINKS_BROWSER.into(),
             }),
@@ -217,7 +217,7 @@ impl TerminalView {
     // Copy on select: once the selection is saved, its text goes to the clipboard. Unset counts as on.
     // An empty selection, such as a plain click, copies nothing and leaves the clipboard alone.
     fn finish_selection(&self, spot: Spot, right: bool, cx: &mut Context<Self>) {
-        let select = Workspace::dispatch(
+        let select = crate::kagan::dispatch::send(
             Op::Thread(ThreadOp::Select {
                 id: self.thread.clone(),
                 mode: SelectMode::Extend,
@@ -228,7 +228,7 @@ impl TerminalView {
             }),
             cx,
         );
-        let setting = Workspace::dispatch(
+        let setting = crate::kagan::dispatch::send(
             Op::Preference(PreferenceOp::Get {
                 key: prefs::TERMINAL_COPY_ON_SELECT.into(),
             }),
@@ -242,7 +242,7 @@ impl TerminalView {
                 return;
             }
             let copied = cx.update(|cx| {
-                Workspace::dispatch(
+                crate::kagan::dispatch::send(
                     Op::Thread(ThreadOp::Copy {
                         id: thread,
                         terminal,

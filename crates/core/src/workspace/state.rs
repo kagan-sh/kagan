@@ -1,4 +1,5 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::hash::Hash;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
@@ -8,11 +9,13 @@ use kg_domain::{
     EnvironmentId, ProjectId, SavedProgram, ThreadActivity, ThreadId, ThreadIndicator,
 };
 use kg_store::ScreenRow;
+use tokio::sync::oneshot;
 
 use crate::host::database::{Database, Result};
+use crate::runtime::Runtime;
 use crate::workspace::clock::{closed, time};
 use crate::workspace::screens::{remember, restore_unshown};
-use crate::{Environment, Project, Thread};
+use crate::{Environment, Project, Thread, bus::WorkspaceSnapshot};
 
 use super::{Workspace, WorkspaceEvent};
 
@@ -20,10 +23,10 @@ const STALE_SETTLE: Duration = Duration::from_millis(100);
 
 #[derive(Default)]
 pub(crate) struct Refresh {
-    generation: u64,
+    pub(crate) generation: u64,
     running: bool,
     calls: u64,
-    waiters: Vec<(u64, async_channel::Sender<Result<()>>)>,
+    waiters: Vec<(u64, oneshot::Sender<Result<()>>)>,
     #[cfg(any(test, feature = "test"))]
     pub(crate) hold_reached: BTreeMap<super::Hold, async_channel::Sender<()>>,
 }
@@ -32,6 +35,36 @@ impl Workspace {
     #[must_use]
     pub fn sections(&self) -> &[kg_domain::Section] {
         &self.sections
+    }
+    #[must_use]
+    pub fn snapshot(&self, cx: &App) -> Arc<WorkspaceSnapshot> {
+        let generation = self.snapshot_generation;
+        let mut cached = kg_process::lock(&self.snapshot);
+        if let Some(hit) = cached.as_ref().filter(|s| s.generation == generation) {
+            return Arc::clone(hit);
+        }
+        let snapshot = Arc::new(WorkspaceSnapshot {
+            generation,
+            projects: self
+                .projects
+                .values()
+                .map(|project| project.read(cx).record().clone())
+                .collect(),
+            environments: self
+                .environments
+                .values()
+                .map(|environment| environment.read(cx).record().clone())
+                .collect(),
+            threads: self
+                .threads
+                .values()
+                .map(|thread| thread.read(cx).record().clone())
+                .collect(),
+            sections: self.sections.clone(),
+            saved_programs: self.saved_programs.clone(),
+        });
+        *cached = Some(Arc::clone(&snapshot));
+        snapshot
     }
     #[must_use]
     pub fn sidebar(&self, cx: &App) -> kg_domain::Sidebar {
@@ -92,15 +125,20 @@ impl Workspace {
     }
     #[must_use]
     pub fn needs_count(&self, cx: &App) -> usize {
-        let asked = self.asked_threads();
+        let asked = (!self.pending.is_empty()).then(|| self.asked_threads());
         self.threads
             .values()
             .filter(|thread| {
                 let record = thread.read(cx).record();
                 record.archived_at.is_none()
                     && record.visibility == kg_domain::Visibility::Visible
-                    && self.thread_indicator_with(record, asked.contains(&record.id), cx)
-                        == ThreadIndicator::Needs
+                    && self.thread_indicator_with(
+                        record,
+                        asked
+                            .as_ref()
+                            .is_some_and(|asked| asked.contains(&record.id)),
+                        cx,
+                    ) == ThreadIndicator::Needs
             })
             .count()
     }
@@ -183,13 +221,14 @@ impl Workspace {
     }
     pub(crate) fn touch(&mut self) {
         self.refresh.generation += 1;
+        self.invalidate_snapshot();
     }
     #[cfg(test)]
     pub(crate) fn refresh_generation(&self) -> u64 {
         self.refresh.generation
     }
     pub(crate) async fn refresh(this: &WeakEntity<Self>, cx: &mut AsyncApp) -> Result<()> {
-        let (reply, wait) = async_channel::bounded(1);
+        let (reply, wait) = oneshot::channel();
         this.update(cx, |workspace, cx| {
             workspace.refresh.calls += 1;
             let call = workspace.refresh.calls;
@@ -203,14 +242,14 @@ impl Workspace {
             }
         })
         .map_err(closed)?;
-        wait.recv().await.map_err(|_| closed("workspace closed"))?
+        wait.await.map_err(|_| closed("workspace closed"))?
     }
     async fn refresh_loop(this: &WeakEntity<Self>, cx: &mut AsyncApp) {
         if let Err(error) = Self::run_refreshes(this, cx).await {
             let _ = this.update(cx, |workspace, _| {
                 workspace.refresh.running = false;
                 for (_, waiter) in workspace.refresh.waiters.drain(..) {
-                    let _ = waiter.try_send(Err(error.clone()));
+                    let _ = waiter.send(Err(error.clone()));
                 }
             });
         }
@@ -224,7 +263,8 @@ impl Workspace {
                 })
                 .map_err(closed)?;
             let database = crate::workspace::database(this, cx)?;
-            let loaded = load(&database, this, cx).await?;
+            let runtime = crate::workspace::runtime(this, cx)?;
+            let loaded = load(&database, &runtime, this, cx).await?;
             let applied = this
                 .update(cx, |workspace, cx| {
                     if workspace.refresh.generation != generation {
@@ -240,7 +280,7 @@ impl Workspace {
                 }
                 this.update(cx, |workspace, _| reply(workspace, target))
                     .map_err(closed)?;
-                cx.background_executor().timer(STALE_SETTLE).await;
+                runtime.timer(STALE_SETTLE).await;
                 continue;
             };
             retried = false;
@@ -321,6 +361,8 @@ impl Workspace {
         this.update(cx, |workspace, cx| {
             if structural {
                 workspace.touch();
+            } else {
+                workspace.invalidate_snapshot();
             }
             // A thread's own clock is its log's, so a watcher reading `updatedAt` sees a stall.
             if let Some(thread) = workspace.threads.get(&thread_id) {
@@ -328,26 +370,15 @@ impl Workspace {
                     thread.record.updated_at = thread.record.updated_at.max(at);
                 });
             }
-            let mut newest = Vec::new();
-            let mut run = None;
-            for event in &events {
-                if matches!(event.kind, kg_domain::EventKind::Started) {
-                    run = Some(event.seq);
-                }
-                if matches!(
-                    event.kind,
-                    kg_domain::EventKind::Stopped
-                        | kg_domain::EventKind::Exited { .. }
-                        | kg_domain::EventKind::Failed { .. }
-                ) {
-                    newest.push(event.kind.clone());
-                }
-            }
-            newest.reverse();
+            let run = events
+                .iter()
+                .rev()
+                .find(|event| matches!(event.kind, kg_domain::EventKind::Started))
+                .map(|event| event.seq);
             if let Some(seq) = run {
                 workspace.run_mut(&thread_id).begin(seq);
             }
-            if let Some(end) = crate::end::End::from_newest(&newest) {
+            if let Some(end) = crate::end::End::from_newest_events(&events) {
                 workspace.run_mut(&thread_id).end = Some(end);
             }
             crate::thread::notify::after(workspace, &thread_id, &events, cx);
@@ -380,6 +411,7 @@ struct Loaded {
 
 async fn load(
     database: &Database,
+    runtime: &Runtime,
     this: &WeakEntity<Workspace>,
     cx: &mut AsyncApp,
 ) -> Result<Loaded> {
@@ -397,7 +429,7 @@ async fn load(
         })
         .await?;
     crate::workspace::hold(this, crate::workspace::Hold::Refresh, cx).await;
-    let (saved, icons) = saved_icons(database, cx).await?;
+    let (saved, icons) = saved_icons(database, runtime).await?;
     Ok(Loaded {
         projects,
         environments,
@@ -412,15 +444,15 @@ async fn load(
 }
 
 fn reply(workspace: &mut Workspace, target: u64) {
-    let mut pending = Vec::new();
-    for (call, waiter) in workspace.refresh.waiters.drain(..) {
-        if call <= target {
-            let _ = waiter.try_send(Ok(()));
+    let mut index = 0;
+    while index < workspace.refresh.waiters.len() {
+        if workspace.refresh.waiters[index].0 <= target {
+            let (_, waiter) = workspace.refresh.waiters.swap_remove(index);
+            let _ = waiter.send(Ok(()));
         } else {
-            pending.push((call, waiter));
+            index += 1;
         }
     }
-    workspace.refresh.waiters = pending;
 }
 
 fn apply(workspace: &mut Workspace, loaded: Loaded, cx: &mut Context<Workspace>) -> Vec<ScreenRow> {
@@ -500,6 +532,7 @@ fn apply(workspace: &mut Workspace, loaded: Loaded, cx: &mut Context<Workspace>)
         }
     }
     let unshown = remember(workspace, screens);
+    workspace.invalidate_snapshot();
     cx.emit(WorkspaceEvent::Changed);
     cx.notify();
     unshown
@@ -507,16 +540,15 @@ fn apply(workspace: &mut Workspace, loaded: Loaded, cx: &mut Context<Workspace>)
 
 async fn saved_icons(
     database: &Database,
-    cx: &mut AsyncApp,
+    runtime: &Runtime,
 ) -> Result<(Vec<SavedProgram>, BTreeMap<PathBuf, Arc<[u8]>>)> {
     let saved = database.call(|store| store.saved_programs()).await?;
     let icon_paths: Vec<PathBuf> = saved
         .iter()
         .filter_map(|program| program.icon.clone())
         .collect();
-    let icons = cx
-        .background_executor()
-        .spawn(async move {
+    let icons = runtime
+        .spawn_blocking(move || {
             let mut map = BTreeMap::new();
             for path in icon_paths {
                 if let Ok((canonical, bytes)) =
@@ -541,19 +573,21 @@ fn sync_entities<K, R, E: 'static>(
     create: impl Fn(R) -> E,
     cx: &mut App,
 ) where
-    K: Ord + Clone,
+    K: Ord + Hash + Clone,
 {
-    let ids: BTreeSet<K> = records.iter().map(|record| id_of(record).clone()).collect();
-    map.retain(|id, _| ids.contains(id));
+    {
+        let ids: HashSet<&K> = records.iter().map(&id_of).collect();
+        map.retain(|id, _| ids.contains(id));
+    }
     for record in records {
-        let id = id_of(&record).clone();
-        if let Some(entity) = map.get(&id) {
+        if let Some(entity) = map.get(id_of(&record)) {
             entity.update(cx, |entity, cx| {
                 if update(entity, record) {
                     cx.notify();
                 }
             });
         } else {
+            let id = id_of(&record).clone();
             map.insert(id, cx.new(|_| create(record)));
         }
     }

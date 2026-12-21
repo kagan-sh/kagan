@@ -39,9 +39,9 @@ pub(crate) async fn list(
         None => None,
     };
     let saved = database.call(|store| store.saved_programs()).await?;
-    let programs = cx
-        .background_executor()
-        .spawn(async move {
+    let runtime = crate::workspace::runtime(this, cx)?;
+    let programs = runtime
+        .spawn_blocking(move || {
             let (path, pathext, shell) = read_environment(environment);
             let mut list = discover(
                 path.as_deref(),
@@ -68,9 +68,9 @@ pub(crate) async fn acp_catalog(
     let environment = program_environment_of(this, cx);
     let home = program_home_of(this, cx);
     let saved = database.call(|store| store.saved_programs()).await?;
-    let programs = cx
-        .background_executor()
-        .spawn(async move {
+    let runtime = crate::workspace::runtime(this, cx)?;
+    let programs = runtime
+        .spawn_blocking(move || {
             let (path, pathext, shell) = read_environment(environment);
             discover(
                 path.as_deref(),

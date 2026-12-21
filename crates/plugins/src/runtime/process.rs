@@ -6,7 +6,7 @@ use std::process::{ExitStatus, Stdio};
 use std::time::Duration;
 
 use crate::module::{HostArguments, HostError, HostModule};
-use crate::runtime::error_kind::UNLOADED;
+use crate::runtime::{app_runtime, error_kind::UNLOADED};
 use async_channel::{Receiver, Sender};
 use futures::FutureExt as _;
 use futures::io::{AsyncRead, AsyncReadExt as _, AsyncWrite, AsyncWriteExt as _};
@@ -298,9 +298,9 @@ fn run(
         let (kill, killed) = async_channel::bounded(1);
         let (finish, exited) = async_channel::bounded::<()>(1);
         let task = with_app(|cx| {
-            let executor = cx.background_executor().clone();
-            let timer_executor = executor.clone();
-            let task = executor.spawn(async move {
+            let runtime = app_runtime(cx);
+            let timer_runtime = runtime.clone();
+            let task = runtime.spawn(async move {
                 let _finish = finish;
                 if killed.is_closed() {
                     return Err(HostError::new(UNLOADED));
@@ -324,7 +324,7 @@ fn run(
                 let output =
                     async { Ok(to_host(pipes(stdin, stdout, stderr, status, input).await?)) }
                         .fuse();
-                let timer = timer_executor.timer(timeout).fuse();
+                let timer = timer_runtime.timer(timeout).fuse();
                 let cancelled = killed.recv().fuse();
                 futures::pin_mut!(output, timer, cancelled);
                 futures::select_biased! {

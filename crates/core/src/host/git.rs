@@ -149,20 +149,20 @@ pub(crate) fn current_branch(cwd: &Path) -> Option<String> {
 }
 
 pub(crate) async fn branches(
+    this: &WeakEntity<Workspace>,
     database: &Database,
     id: ProjectId,
     cx: &mut AsyncApp,
 ) -> Result<OpResult> {
     let project = database.project(&id).await?;
     let path = project.path;
-    let list = cx
-        .background_executor()
-        .spawn(async move { branch_list(&path) })
-        .await?;
+    let runtime = crate::workspace::runtime(this, cx)?;
+    let list = runtime.spawn_blocking(move || branch_list(&path)).await?;
     Ok(OpResult::Branches(list))
 }
 
 pub(crate) async fn setup(
+    this: &WeakEntity<Workspace>,
     database: &Database,
     id: ProjectId,
     rev: String,
@@ -170,9 +170,9 @@ pub(crate) async fn setup(
 ) -> Result<OpResult> {
     let project = database.project(&id).await?;
     let path = project.path;
-    let mut setup = cx
-        .background_executor()
-        .spawn(async move { crate::environment::pinned_setup(&path, &rev) })
+    let runtime = crate::workspace::runtime(this, cx)?;
+    let mut setup = runtime
+        .spawn_blocking(move || crate::environment::pinned_setup(&path, &rev))
         .await;
     if let Some(setup) = &mut setup
         && let Some(hash) = setup.hash.clone()
@@ -386,10 +386,8 @@ pub(crate) async fn set_base(
     let mut environment = load(database, &id).await?;
     if environment.status != EnvironmentStatus::Destroyed && environment.path.exists() {
         let path = environment.path.clone();
-        let known = cx
-            .background_executor()
-            .spawn(async move { branch_list(&path) })
-            .await?;
+        let runtime = crate::workspace::runtime(this, cx)?;
+        let known = runtime.spawn_blocking(move || branch_list(&path)).await?;
         if !known.names.iter().any(|branch| branch == &base) {
             return Err(OpError::Invalid(format!(
                 "base branch {base} is not in this repository"

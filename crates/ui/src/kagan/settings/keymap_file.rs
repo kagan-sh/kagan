@@ -185,7 +185,8 @@ impl Kagan {
         say: impl FnOnce(Result<kg_domain::OpResult, kg_domain::OpError>) -> String + 'static,
         cx: &mut Context<Kagan>,
     ) {
-        let task = Workspace::dispatch(Op::Keymap(op), cx);
+        let op = Op::Keymap(op);
+        let task = crate::kagan::dispatch::send(op, cx);
         cx.spawn(async move |this, cx| {
             let message = say(task.await);
             _ = this.update(cx, |this, cx| {

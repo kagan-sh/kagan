@@ -3,7 +3,6 @@ use gpui::{
     InteractiveElement as _, IntoElement, ParentElement as _, Styled as _, Subscription, Window,
     px,
 };
-use kg_core::Workspace;
 use kg_domain::{Op, OpResult, ProgramOp, ProjectId, ThreadOp};
 use kg_kit::component::input::{InputEvent, Textarea, TextareaState};
 use kg_kit::component::{Sizable as _, h_flex};
@@ -158,7 +157,8 @@ impl Kagan {
         }
         self.start.build_opening = true;
         cx.notify();
-        let list = Workspace::dispatch(Op::Program(ProgramOp::Discover { project_id: None }), cx);
+        let list =
+            crate::kagan::dispatch::send(Op::Program(ProgramOp::Discover { project_id: None }), cx);
         let window = window.window_handle();
         let title = title.to_owned();
         let prompt = prompt.to_owned();
@@ -185,12 +185,10 @@ impl Kagan {
                 }
             };
             let task = cx.update(|cx| {
-                Workspace::dispatch(
-                    Op::Thread(ThreadOp::Run(Box::new(
-                        crate::kagan::personal_terminal_run(program, title),
-                    ))),
-                    cx,
-                )
+                let op = Op::Thread(ThreadOp::Run(Box::new(
+                    crate::kagan::personal_terminal_run(program, title),
+                )));
+                crate::kagan::dispatch::send(op, cx)
             });
             let id = match task.await {
                 Ok(OpResult::Thread(thread)) => thread.id,

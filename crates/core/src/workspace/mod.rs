@@ -13,8 +13,11 @@ use kg_domain::{
     PluginKeymap, PluginOp, ProjectId, Run, ThreadId, prefs,
 };
 use serde_json::Value;
+use tokio::sync::oneshot;
 
+use crate::host::database::DatabaseTask;
 use crate::host::database::{Database, Result};
+use crate::runtime::Runtime;
 use crate::{Environment, Project, Requester, Thread};
 
 pub(crate) mod approval;
@@ -31,8 +34,8 @@ pub(crate) mod recovery;
 mod screens;
 mod state;
 
-pub(crate) use clock::{changed, closed, database, id, missing, now, time};
-pub(crate) use data::open_data;
+pub(crate) use clock::{changed, closed, database, id, missing, now, runtime, time};
+pub(crate) use data::{PreviewMode, open_data};
 pub use plugins::Permit;
 pub(crate) use questions::{
     DeleteAnswer, Reply, Waiting, WaitingKind, approve, ask_archived_delete,
@@ -115,7 +118,7 @@ pub(crate) enum Request {
         title: String,
     },
 }
-type Envelope = (Request, Sender<Result<OpResult>>);
+type Envelope = (Request, oneshot::Sender<Result<OpResult>>);
 
 /// The operations core hands to the plugin host.
 impl std::fmt::Debug for PluginRequest {
@@ -166,13 +169,6 @@ pub enum PluginRequest {
 /// Lets the plugin host serve its operations without core depending on it.
 pub type PluginDispatch = Rc<dyn Fn(PluginRequest, &mut App) -> Task<Result<OpResult>>>;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum PreviewMode {
-    Off,
-    Headless,
-    Interactive,
-}
-
 impl std::fmt::Debug for Workspace {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Workspace")
@@ -183,6 +179,7 @@ impl std::fmt::Debug for Workspace {
 
 pub struct Workspace {
     pub(crate) pending: BTreeMap<PendingInteractionId, Waiting>,
+    pub(crate) runtime: Runtime,
     pub(crate) database: Database,
     pub(crate) data_dir: PathBuf,
     pub(crate) cli: PathBuf,
@@ -225,12 +222,16 @@ pub struct Workspace {
     // Wall time at open plus executor time, so grace deadlines follow GPUI's test clock.
     clock: (kg_domain::Timestamp, Instant),
     pub(crate) refresh: state::Refresh,
+    pub(crate) bus: crate::bus::CoreEventBus,
+    pub(crate) snapshot_generation: u64,
+    snapshot: std::sync::Mutex<Option<std::sync::Arc<crate::bus::WorkspaceSnapshot>>>,
     #[cfg(any(test, feature = "test"))]
     pub(crate) holds: BTreeMap<Hold, async_channel::Receiver<()>>,
-    _database_task: Task<()>,
+    _database_task: DatabaseTask,
     _requests_task: Task<()>,
     _retire_task: Task<()>,
     _automation_task: Task<()>,
+    _bus: Subscription,
     _quit: Subscription,
 }
 #[derive(Clone, Debug)]
@@ -298,56 +299,49 @@ impl Workspace {
         prepare: impl FnOnce(&mut Self) + 'static,
         cx: &mut App,
     ) -> Task<Result<Entity<Self>>> {
-        let executor = cx.background_executor().clone();
-        let opened = executor.spawn(async move { open_data(&data_dir) });
+        let runtime = Runtime::gpui(cx.background_executor().clone());
+        let opened = runtime.spawn_blocking(move || open_data(&data_dir));
         cx.spawn(async move |cx| {
             let (store, data_dir) = opened.await?;
-            let (database, database_task) = Database::new(store, &executor);
+            let (database, database_task) = Database::new(store, &runtime);
             database.call(interrupted).await?;
             let preview_setting = database.call(|store| store.setting(prefs::PREVIEW)).await?;
-            let preview = match preview_setting {
-                None => PreviewMode::Off,
-                Some(value)
-                    if value
-                        .get("interactiveApprovals")
-                        .and_then(serde_json::Value::as_bool)
-                        == Some(true) =>
-                {
-                    PreviewMode::Interactive
-                }
-                Some(_) => PreviewMode::Headless,
-            };
+            let preview = data::preview_mode(preview_setting.as_ref());
             let workspace = cx.update(|cx| {
-                crate::update::Updater::install(database.clone(), cx);
+                crate::update::Updater::install(database.clone(), runtime.clone(), cx);
                 let (requests, incoming) = async_channel::unbounded::<Envelope>();
                 let workspace = cx.new(|cx: &mut Context<Self>| {
+                    let retire_runtime = runtime.clone();
+                    let usage = crate::usage::Cache::new(runtime.clone());
                     let requests_task = cx.spawn(async move |this, cx| {
                         while let Ok((request, reply)) = incoming.recv().await {
                             let result = Self::handle(&this, request, cx).await;
                             // The caller dropped its task, so nobody reads the reply.
-                            let _ = reply.send(result).await;
+                            let _ = reply.send(result);
                         }
                     });
                     let retire_task = cx.spawn(async move |this, cx| {
                         loop {
-                            cx.background_executor().timer(Duration::from_secs(1)).await;
+                            retire_runtime.timer(Duration::from_secs(1)).await;
                             let Some(workspace) = this.upgrade() else {
                                 break;
                             };
                             let task = workspace.update(cx, |workspace, _| {
-                                let (reply, receive) = async_channel::bounded(1);
+                                let (reply, receive) = oneshot::channel();
                                 // The next sweep waits for this reply, so sweeps never pile up.
                                 // A closed queue means the workspace is going.
                                 let _ = workspace.requests.try_send((Request::Sweep, reply));
                                 receive
                             });
-                            if task.recv().await.is_err() {
+                            if task.await.is_err() {
                                 break;
                             }
                         }
                     });
                     Self {
                         pending: BTreeMap::new(),
+                        clock: (now(), runtime.now()),
+                        runtime,
                         database,
                         data_dir,
                         cli,
@@ -367,7 +361,7 @@ impl Workspace {
                         freeing_space: false,
                         archived_delete_questions: BTreeSet::new(),
                         diffs: crate::diff::Cache::new(),
-                        usage: crate::usage::Cache::new(),
+                        usage,
                         saved_programs: Vec::new(),
                         saved_icons: BTreeMap::new(),
                         keymap: kg_domain::Keymap::default(),
@@ -379,14 +373,17 @@ impl Workspace {
                         homes: BTreeMap::new(),
                         ui: None,
                         requests,
-                        clock: (now(), cx.background_executor().now()),
                         refresh: state::Refresh::default(),
+                        bus: crate::bus::CoreEventBus::default(),
+                        snapshot_generation: 0,
+                        snapshot: std::sync::Mutex::new(None),
                         #[cfg(any(test, feature = "test"))]
                         holds: BTreeMap::new(),
                         _database_task: database_task,
                         _requests_task: requests_task,
                         _retire_task: retire_task,
                         _automation_task: crate::automation::watch(cx),
+                        _bus: cx.subscribe_self(|workspace, event, _| workspace.mirror(event)),
                         _quit: cx.on_app_quit(|workspace, _| {
                             workspace.end_programs();
                             async {}
@@ -482,6 +479,11 @@ impl Workspace {
     pub fn try_global(cx: &App) -> Option<Entity<Self>> {
         cx.try_global::<WorkspaceGlobal>()
             .map(|global| global.0.clone())
+    }
+
+    #[must_use]
+    pub fn runtime(&self) -> &Runtime {
+        &self.runtime
     }
     /// Finds this workspace's programs on `path` and starts them with `shell`, instead of the login
     /// PATH and the shell. A test calls this so its program list does not depend on the machine.
@@ -596,14 +598,11 @@ impl Workspace {
         &self,
         request: Request,
     ) -> impl std::future::Future<Output = Result<OpResult>> + use<> {
-        let (reply, receive) = async_channel::bounded(1);
+        let (reply, receive) = oneshot::channel();
         let sent = self.requests.try_send((request, reply));
         async move {
             sent.map_err(|_| closed("workspace closed"))?;
-            receive
-                .recv()
-                .await
-                .map_err(|_| closed("workspace closed"))?
+            receive.await.map_err(|_| closed("workspace closed"))?
         }
     }
 }
@@ -650,19 +649,23 @@ impl Workspace {
             return Err(OpError::Invalid("this project is being removed".into()));
         }
         *self.preparing_projects.entry(project.clone()).or_default() += 1;
-        let (reply, receive) = async_channel::bounded(1);
+        let (reply, receive) = oneshot::channel();
         cx.spawn(async move |this, cx| {
             let outcome = crate::thread::start_run(&this, run, cx).await;
             let _ = this.update(cx, |workspace, _| workspace.finish_preparing(&project));
-            let _ = reply.send(outcome).await;
+            let _ = reply.send(outcome);
         })
         .detach();
         Ok(cx.spawn(async move |_, _| {
             receive
-                .recv()
                 .await
                 .unwrap_or((None, Err(closed("workspace closed"))))
         }))
+    }
+
+    pub(crate) fn invalidate_snapshot(&mut self) {
+        self.snapshot_generation += 1;
+        *kg_process::lock(&self.snapshot) = None;
     }
 
     fn finish_preparing(&mut self, project: &ProjectId) {
@@ -681,16 +684,11 @@ fn detached(
     cx: &mut App,
     work: impl AsyncFnOnce(&mut AsyncApp) -> Result<OpResult> + 'static,
 ) -> Task<Result<OpResult>> {
-    let (reply, receive) = async_channel::bounded(1);
+    let (reply, receive) = oneshot::channel();
     cx.spawn(async move |cx| {
         // The caller stopped waiting, but the work itself was meant to finish.
-        let _ = reply.send(work(cx).await).await;
+        let _ = reply.send(work(cx).await);
     })
     .detach();
-    cx.spawn(async move |_| {
-        receive
-            .recv()
-            .await
-            .map_err(|_| closed("workspace closed"))?
-    })
+    cx.spawn(async move |_| receive.await.map_err(|_| closed("workspace closed"))?)
 }

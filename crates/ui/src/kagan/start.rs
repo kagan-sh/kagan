@@ -277,13 +277,11 @@ fn base_label(branches: &BranchList) -> String {
 
 async fn pinned_setup(project: ProjectId, rev: String, cx: &mut AsyncApp) -> Option<PinnedSetup> {
     let read = cx.update(|cx| {
-        Workspace::dispatch(
-            Op::Environment(EnvironmentOp::Setup {
-                project_id: project,
-                rev,
-            }),
-            cx,
-        )
+        let op = Op::Environment(EnvironmentOp::Setup {
+            project_id: project,
+            rev,
+        });
+        crate::kagan::dispatch::send(op, cx)
     });
     match read.await {
         Ok(OpResult::Setup(setup)) => setup,
@@ -315,7 +313,7 @@ async fn follow_prompt(id: ThreadId, text: String, cx: &mut AsyncApp) -> bool {
         cx.background_executor()
             .timer(Duration::from_millis(100))
             .await;
-        let grid = cx.update(|cx| Workspace::global(cx).read(cx).grid(&id, None));
+        let grid = cx.update(|cx| crate::kagan::dispatch::grid(&id, None, cx));
         if let Some(grid) = grid
             && grid
                 .lines
@@ -328,15 +326,13 @@ async fn follow_prompt(id: ThreadId, text: String, cx: &mut AsyncApp) -> bool {
                 previous = Some(grid);
             } else if changed.elapsed() >= Duration::from_secs(1) {
                 let task = cx.update(|cx| {
-                    Workspace::dispatch(
-                        Op::Thread(ThreadOp::Paste {
-                            id: id.clone(),
-                            text: Some(text.clone()),
-                            file: None,
-                            terminal: None,
-                        }),
-                        cx,
-                    )
+                    let op = Op::Thread(ThreadOp::Paste {
+                        id: id.clone(),
+                        text: Some(text.clone()),
+                        file: None,
+                        terminal: None,
+                    });
+                    crate::kagan::dispatch::send(op, cx)
                 });
                 return task.await.is_ok();
             }

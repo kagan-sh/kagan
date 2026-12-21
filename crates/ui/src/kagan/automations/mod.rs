@@ -359,7 +359,7 @@ impl Page {
         let Ok(op) = open.edit.op(cx) else {
             return;
         };
-        let task = Workspace::dispatch(op, cx);
+        let task = crate::kagan::dispatch::send(op, cx);
         self.change = Some(cx.spawn_in(window, async move |this, cx| {
             let result = task.await;
             _ = this.update_in(cx, |this, _, cx| {
@@ -451,7 +451,7 @@ impl Page {
     }
 
     fn send(&mut self, op: Op, window: &mut Window, cx: &mut Context<Self>) {
-        let task = Workspace::dispatch(op, cx);
+        let task = crate::kagan::dispatch::send(op, cx);
         self.change = Some(cx.spawn_in(window, async move |this, cx| {
             let result = task.await;
             _ = this.update_in(cx, |this, _, cx| {

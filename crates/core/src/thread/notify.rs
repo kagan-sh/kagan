@@ -245,7 +245,7 @@ fn push(
         run.notes.clear();
         return;
     }
-    let now = cx.background_executor().now();
+    let now = workspace.runtime.now();
     let until = run
         .held_until
         .filter(|until| *until > now)
@@ -289,14 +289,15 @@ fn schedule(workspace: &mut Workspace, parent: &ThreadId, cx: &mut Context<Works
             return;
         }
     }
-    let now = cx.background_executor().now();
+    let now = workspace.runtime.now();
     if let Some(until) = run.held_until
         && until > now
     {
         let wait = until - now;
         let parent = parent.clone();
+        let runtime = workspace.runtime.clone();
         cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(wait).await;
+            runtime.timer(wait).await;
             _ = this.update(cx, |workspace, cx| schedule(workspace, &parent, cx));
         })
         .detach();

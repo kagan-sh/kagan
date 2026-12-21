@@ -1,8 +1,9 @@
-use gpui::{App, AppContext as _, AsyncApp, Task, WeakEntity};
+use gpui::{App, AsyncApp, WeakEntity};
 use kg_domain::ThreadId;
 use kg_store::ScreenRow;
 
 use crate::host::database::Result;
+use crate::runtime::RuntimeTask;
 use crate::workspace::clock::{closed, missing};
 
 use super::{Workspace, WorkspaceEvent};
@@ -33,15 +34,18 @@ impl Workspace {
         true
     }
     /// Clones `View` on the foreground and builds the newest `cap` bytes of plain text on
-    /// the background executor.
-    pub fn thread_output(id: &ThreadId, cap: usize, cx: &mut App) -> Task<Result<String>> {
-        let lines = Self::global(cx)
-            .read(cx)
-            .shown(id)
-            .map(|shown| shown.view().clone());
+    /// the runtime.
+    pub fn thread_output(id: &ThreadId, cap: usize, cx: &mut App) -> RuntimeTask<Result<String>> {
+        let (lines, runtime) = {
+            let workspace = Self::global(cx).read(cx);
+            (
+                workspace.shown(id).map(|shown| shown.view().clone()),
+                workspace.runtime.clone(),
+            )
+        };
         match lines {
-            None => Task::ready(Err(missing("thread", id))),
-            Some(lines) => cx.background_spawn(async move { Ok(lines.tail(cap)) }),
+            None => RuntimeTask::ready(Err(missing("thread", id))),
+            Some(lines) => runtime.spawn_blocking(move || Ok(lines.tail(cap))),
         }
     }
     /// A stop or any exit code. A signal, a quit, a failure, or an interrupted start does
@@ -94,9 +98,9 @@ pub(super) async fn restore_unshown(
             Ok(replays)
         })
         .await?;
-    let restored = cx
-        .background_executor()
-        .spawn(async move {
+    let runtime = crate::workspace::runtime(this, cx)?;
+    let restored = runtime
+        .spawn_blocking(move || {
             replays
                 .into_iter()
                 .filter_map(|(screen, replay)| {

@@ -1,9 +1,10 @@
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
 
-use gpui::BackgroundExecutor;
 use kg_terminal::Exit;
 use serde_json::Value;
+
+use crate::runtime::Runtime;
 
 use super::client::{AcpCommand, AcpEvent, Launch};
 use super::transport::{self, READ_BACKLOG};
@@ -20,7 +21,7 @@ mod tests;
 
 pub(super) async fn run(
     launch: Launch,
-    executor: BackgroundExecutor,
+    runtime: Runtime,
     events: async_channel::Sender<AcpEvent>,
     commands: async_channel::Receiver<AcpCommand>,
 ) {
@@ -69,12 +70,12 @@ pub(super) async fn run(
     let rpc = rpc::Rpc::new(outbound);
     let (records_tx, records) = async_channel::unbounded::<wire::Record>();
     let pending = Arc::clone(&rpc.pending);
-    let task = executor.spawn(async move { rpc::read_records(lines, records_tx, pending).await });
-    let failure = serve::serve(&rpc, &launch, records, commands, &events, &executor)
+    let task = runtime.spawn(async move { rpc::read_records(lines, records_tx, pending).await });
+    let failure = serve::serve(&rpc, &launch, records, commands, &events, &runtime)
         .await
         .err();
     drop(rpc);
-    let exit = transport::exit_status(&mut process, &executor).await;
+    let exit = transport::exit_status(&mut process, &runtime).await;
     let tail = transport::tail_text(&tail).filter(|_| exit != Some(Exit::Code(0)));
     transport::send(
         &events,

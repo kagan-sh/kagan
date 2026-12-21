@@ -78,7 +78,7 @@ pub(crate) async fn hook(
         TurnOp::End { id } => (id, Signal::HookEnd),
     };
     let thread = crate::thread::thread(this, &id, cx)?;
-    let now = cx.background_executor().now();
+    let now = crate::workspace::runtime(this, cx)?.now();
     let change = thread.update(cx, |thread, cx| {
         if thread.record.link != kg_domain::Link::Terminal {
             return None;

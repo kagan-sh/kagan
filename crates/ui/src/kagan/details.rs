@@ -3,7 +3,6 @@ use gpui::{
     AnyElement, App, ClipboardItem, Context, InteractiveElement as _, IntoElement,
     ParentElement as _, Render, Role, SharedString, Styled as _, Task, Window, div, px,
 };
-use kg_core::Workspace;
 use kg_domain::{
     EnvironmentProvider, GitDetails, Op, OpResult, ThreadDetails, ThreadOp, ThreadRepo,
 };
@@ -54,12 +53,10 @@ impl Details {
             return;
         }
         self.loading = true;
-        let read = Workspace::dispatch(
-            Op::Thread(ThreadOp::Details {
-                id: key.thread.clone(),
-            }),
-            cx,
-        );
+        let op = Op::Thread(ThreadOp::Details {
+            id: key.thread.clone(),
+        });
+        let read = crate::kagan::dispatch::send(op, cx);
         self.load = cx.spawn(async move |this, cx| {
             let read = read.await;
             _ = this.update(cx, |this, cx| {

@@ -1,7 +1,7 @@
 use std::ffi::OsString;
 use std::time::Instant;
 
-use gpui::{AppContext as _, AsyncApp, Context, WeakEntity};
+use gpui::{AsyncApp, Context, WeakEntity};
 use kg_domain::{EnvironmentStatus, ExtraTerminal, OpError, OpResult, TerminalOp, ThreadId};
 use kg_terminal::{Launch, Terminal, View};
 
@@ -89,10 +89,8 @@ async fn open(this: &WeakEntity<Workspace>, id: ThreadId, cx: &mut AsyncApp) -> 
         crate::host::program::program_environment_of(this, cx).as_ref(),
     );
     let mut env = super::agent::variables(this, &record, cx).await?;
-    if let Some(locale) = cx
-        .background_spawn(async { super::terminal::utf8_locale() })
-        .await
-    {
+    let runtime = crate::workspace::runtime(this, cx)?;
+    if let Some(locale) = runtime.spawn_blocking(super::terminal::utf8_locale).await {
         env.push(("LANG".into(), locale.into()));
     }
     let args: Vec<OsString> = if cfg!(windows) {
@@ -181,8 +179,9 @@ pub(super) async fn links(
             Ok(program.into_iter().chain(extras).collect::<Vec<View>>())
         })
         .map_err(closed)??;
-    let found = cx
-        .background_spawn(async move {
+    let runtime = crate::workspace::runtime(this, cx)?;
+    let found = runtime
+        .spawn_blocking(move || {
             let mut all: Vec<String> = Vec::new();
             for kept in terminals.iter().map(View::kept) {
                 for line in &kept.lines {

@@ -1,7 +1,9 @@
 use async_channel::Sender;
-use gpui::{BackgroundExecutor, Task};
 use kg_domain::OpError;
 use kg_store::Store;
+use tokio::sync::oneshot;
+
+use crate::runtime::{Runtime, RuntimeTask};
 
 pub(crate) type Result<T> = std::result::Result<T, OpError>;
 type Job = Box<dyn FnOnce(&mut Store) + Send>;
@@ -11,22 +13,43 @@ pub(crate) struct Database {
     send: Sender<Job>,
 }
 
+pub(crate) struct DatabaseTask {
+    send: Sender<Job>,
+    _task: RuntimeTask<()>,
+}
+
+impl Drop for DatabaseTask {
+    fn drop(&mut self) {
+        self.send.close();
+    }
+}
+
 impl Database {
-    pub(crate) fn new(mut store: Store, executor: &BackgroundExecutor) -> (Self, Task<()>) {
+    pub(crate) fn new(mut store: Store, runtime: &Runtime) -> (Self, DatabaseTask) {
         let (send, receive) = async_channel::unbounded::<Job>();
-        let task = executor.spawn(async move {
-            while let Ok(job) = receive.recv().await {
-                job(&mut store);
-            }
-        });
-        (Self { send }, task)
+        let task = match runtime {
+            Runtime::Tokio(_) => runtime.spawn_blocking(move || {
+                while let Ok(job) = receive.recv_blocking() {
+                    job(&mut store);
+                }
+            }),
+            Runtime::Gpui(_) => runtime.spawn(async move {
+                while let Ok(job) = receive.recv().await {
+                    job(&mut store);
+                }
+            }),
+        };
+        (
+            Self { send: send.clone() },
+            DatabaseTask { send, _task: task },
+        )
     }
 
     pub(crate) async fn call<T: Send + 'static>(
         &self,
         call: impl FnOnce(&mut Store) -> kg_store::Result<T> + Send + 'static,
     ) -> Result<T> {
-        let (send, receive) = async_channel::bounded(1);
+        let (send, receive) = oneshot::channel();
         self.send
             .send(Box::new(move |store| {
                 let result = call(store).map_err(|error| match error {
@@ -40,12 +63,11 @@ impl Database {
                     | kg_store::Error::Io(_)) => OpError::Failed(error.to_string()),
                 });
                 // The caller dropped its receiver, so nobody wants the result.
-                let _ = send.try_send(result);
+                let _ = send.send(result);
             }))
             .await
             .map_err(|_| OpError::Failed("database closed".into()))?;
         receive
-            .recv()
             .await
             .map_err(|_| OpError::Failed("database closed".into()))?
     }
@@ -63,5 +85,49 @@ impl Database {
     ) -> Result<Option<kg_domain::Conversation>> {
         let lookup = id.clone();
         self.call(move |store| store.conversation(&lookup)).await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use super::Database;
+    use crate::runtime::Runtime;
+
+    #[test]
+    fn tokio_database_worker_exits_when_owner_drops_while_clone_lives() {
+        let rt = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(1)
+            .max_blocking_threads(1)
+            .enable_time()
+            .build()
+            .expect("tokio runtime builds");
+        let runtime = Runtime::tokio(rt.handle().clone());
+        let dir = tempfile::tempdir().expect("temp dir creates");
+        let store = kg_store::Store::open(dir.path().join("kagan.db")).expect("store opens");
+        let (db, task) = Database::new(store, &runtime);
+        let clone = db.clone();
+
+        rt.block_on(async {
+            let projects = clone
+                .call(|store| store.projects())
+                .await
+                .expect("query runs");
+            assert!(projects.is_empty());
+        });
+        drop(task);
+
+        rt.block_on(async {
+            let closed =
+                tokio::time::timeout(Duration::from_secs(1), clone.call(|store| store.projects()))
+                    .await;
+            assert!(matches!(closed, Ok(Err(_))));
+
+            let worker_freed =
+                tokio::time::timeout(Duration::from_secs(1), runtime.spawn_blocking(|| 42u32))
+                    .await;
+            assert!(matches!(worker_freed, Ok(42)));
+        });
     }
 }

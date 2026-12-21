@@ -10,6 +10,7 @@ use super::{forget, names, refused, room_to_vacuum};
 
 use crate::environment;
 use crate::host::database::{Database, Result};
+use crate::runtime::Runtime;
 use crate::workspace::{DeleteAnswer, closed, time};
 use crate::{Requester, Workspace, WorkspaceEvent};
 
@@ -45,6 +46,7 @@ async fn delete_archived_in(
     requester: Option<Requester>,
     cx: &mut AsyncApp,
 ) -> Result<OpResult> {
+    let runtime = crate::workspace::runtime(this, cx)?;
     loop {
         let set = selected(database, want.as_ref()).await?;
         if set.count == 0 && set.skipped == 0 {
@@ -55,7 +57,7 @@ async fn delete_archived_in(
                 "remove the worktree again before deleting the archived threads".into(),
             ));
         }
-        let question = question(&set, cx).await;
+        let question = question(&set, &runtime).await;
         let answer =
             crate::workspace::ask_archived_delete(question.clone(), requester.clone(), cx).await;
         // A restore, an archive, or a folder change leaves the set behind: ask again with the
@@ -225,7 +227,7 @@ async fn selected(database: &Database, want: Option<&BTreeSet<ThreadId>>) -> Res
         .await
 }
 
-async fn question(archived: &Archived, cx: &mut AsyncApp) -> String {
+async fn question(archived: &Archived, runtime: &Runtime) -> String {
     let mut text = format!(
         "Delete {}? It removes {} {} and {} of history.",
         names(&archived.titles),
@@ -233,7 +235,7 @@ async fn question(archived: &Archived, cx: &mut AsyncApp) -> String {
         threads(archived.count),
         size(archived.history),
     );
-    append_folders(&mut text, archived, cx).await;
+    append_folders(&mut text, archived, runtime).await;
     format!("{text}{}", skipped_sentence(archived.skipped))
 }
 
@@ -248,11 +250,11 @@ fn skipped_sentence(skipped: usize) -> String {
     }
 }
 
-async fn append_folders(text: &mut String, archived: &Archived, cx: &mut AsyncApp) {
+async fn append_folders(text: &mut String, archived: &Archived, runtime: &Runtime) {
     if archived.folders.is_empty() {
         return;
     }
-    let described = environment::describe(&archived.folders, cx).await;
+    let described = environment::describe(&archived.folders, runtime).await;
     let files = if archived.folders.len() == 1 {
         "its"
     } else {

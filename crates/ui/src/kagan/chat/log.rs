@@ -1,5 +1,4 @@
 use gpui::{App, Context};
-use kg_core::Workspace;
 use kg_domain::{
     EVENTS_PAGE, EVENTS_PAGE_MAX, Event, EventKind, Op, OpError, OpResult, Order, ThreadCommand,
     ThreadId, ThreadOp, ThreadOption,
@@ -381,7 +380,7 @@ fn turn_start(
 }
 
 fn read_log(thread: &ThreadId, log: Log, cx: &mut App) -> gpui::Task<Result<OpResult, OpError>> {
-    Workspace::dispatch(
+    crate::kagan::dispatch::send(
         Op::Thread(ThreadOp::Events {
             id: thread.clone(),
             after_seq: log.after,

@@ -4,10 +4,10 @@ use async_channel::Sender;
 use gpui::{App, WindowId};
 use kg_core::Workspace;
 use kg_domain::{Op, PluginId, ProjectId, ThreadId, ThreadOp};
-use kg_kit::component::ActiveTheme as _;
 use serde::Deserialize;
 use serde_json::Value;
 
+use super::theme::host_theme;
 use super::{HostUi, HostUiEvent, ReviewComment, ToastAction, WorkbenchTheme, app};
 use crate::area::{awaited, from_host, to_host, with_app};
 use crate::authoring::contributions::StatusContribution;
@@ -419,12 +419,7 @@ fn context_functions(module: HostModule, plugin: &PluginId) -> HostModule {
         .function("theme", |_| {
             app(|ui, cx| {
                 let theme = ui.read(cx).theme.clone().unwrap_or_else(|| WorkbenchTheme {
-                    mode: if cx.theme().is_dark() {
-                        "dark"
-                    } else {
-                        "light"
-                    }
-                    .into(),
+                    mode: host_theme(cx).mode().into(),
                     ..WorkbenchTheme::default()
                 });
                 Ok(to_host(serde_json::to_value(theme).unwrap_or(Value::Null)))

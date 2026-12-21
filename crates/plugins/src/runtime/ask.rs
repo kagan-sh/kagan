@@ -9,6 +9,7 @@ use serde_json::{Map, Value};
 
 use crate::PluginHost;
 use crate::jobs::{Ended, Jobs, Reply};
+use crate::runtime::async_runtime;
 use crate::secret;
 
 pub(crate) const TOOL_TIMEOUT: Duration = Duration::from_mins(2);
@@ -130,7 +131,7 @@ pub(crate) async fn ask(
         )))
     };
     let (id, replied) = jobs.send(job).ok_or_else(unloaded)?;
-    let timer = cx.background_executor().timer(timeout);
+    let timer = async_runtime(cx).timer(timeout);
     let reply = match jobs.settled(&id, &replied, timer).await {
         Ok(reply) => reply,
         Err(Ended::Unloaded) => return Err(unloaded()),
@@ -172,7 +173,7 @@ pub(crate) fn post(
         let Some(queued) = jobs.send(&job) else {
             return;
         };
-        let timer = cx.background_executor().timer(timeout);
+        let timer = async_runtime(cx).timer(timeout);
         let _ = jobs.settled(&queued.0, &queued.1, timer).await;
     })
     .detach();
@@ -363,8 +364,9 @@ pub(crate) fn forget_later(
     timeout: Duration,
     cx: &mut Context<PluginHost>,
 ) {
-    cx.spawn(async move |_, cx| {
-        let timer = cx.background_executor().timer(timeout);
+    let runtime = crate::runtime::app_runtime(cx);
+    cx.spawn(async move |_, _| {
+        let timer = runtime.timer(timeout);
         // Nobody reads the reply; waiting only frees the job when it settles or times out.
         let _ = jobs.settled(&id, &replied, timer).await;
     })

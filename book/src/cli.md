@@ -13,6 +13,7 @@ Usage: kg [OPTIONS] [COMMAND]
 
 Commands:
   mcp           Serve a thread's agent tools to its agent over stdio MCP
+  host          Run and manage the local host service
   status        Current thread context and plugin warnings
   guide         Concepts and command chapters
   skill         Find, read and create skills
@@ -47,6 +48,9 @@ Commands:
 Options:
       --json
           Print compact JSON; failures print the error envelope
+
+      --connect <TARGET>
+          Send commands to a socket path or 127.0.0.1:<port>
 
       --safe-mode
           Start kagan with plugins paused and built-in views; grants and data are kept
@@ -84,8 +88,135 @@ Options:
       --thread <THREAD>
           
 
+      --connect <TARGET>
+          Send commands to a socket path or 127.0.0.1:<port>
+
       --safe-mode
           Start kagan with plugins paused and built-in views; grants and data are kept
+
+  -h, --help
+          Print help
+```
+
+## `kg host`
+
+```text
+Run and manage the local host service
+
+Usage: kg host [OPTIONS] <COMMAND>
+
+Commands:
+  run        Run the headless host
+  install    Install the user-level host service
+  uninstall  Stop and remove the user-level host service
+  start      Start the installed host service
+  stop       Stop the installed host service
+  status     Show whether the local host socket and service are available
+  token      Print the host token, or rotate it
+  help       Print this message or the help of the given subcommand(s)
+
+Options:
+      --json
+          Print compact JSON; failures print the error envelope
+
+      --connect <TARGET>
+          Send commands to a socket path or 127.0.0.1:<port>
+
+      --safe-mode
+          Start kagan with plugins paused and built-in views; grants and data are kept
+
+  -h, --help
+          Print help
+```
+
+## `kg host run`
+
+```text
+Run the headless host
+
+Usage: kg host run [OPTIONS]
+
+Options:
+      --listen <PORT>
+          Listen on 127.0.0.1:<port> (0 picks a free port)
+
+  -h, --help
+          Print help
+```
+
+## `kg host install`
+
+```text
+Install the user-level host service
+
+Usage: kg host install [OPTIONS]
+
+Options:
+      --listen <PORT>
+          Pass --listen <port> to the installed host
+
+  -h, --help
+          Print help
+```
+
+## `kg host uninstall`
+
+```text
+Stop and remove the user-level host service
+
+Usage: kg host uninstall
+
+Options:
+  -h, --help
+          Print help
+```
+
+## `kg host start`
+
+```text
+Start the installed host service
+
+Usage: kg host start
+
+Options:
+  -h, --help
+          Print help
+```
+
+## `kg host stop`
+
+```text
+Stop the installed host service
+
+Usage: kg host stop
+
+Options:
+  -h, --help
+          Print help
+```
+
+## `kg host status`
+
+```text
+Show whether the local host socket and service are available
+
+Usage: kg host status
+
+Options:
+  -h, --help
+          Print help
+```
+
+## `kg host token`
+
+```text
+Print the host token, or rotate it
+
+Usage: kg host token [OPTIONS]
+
+Options:
+      --rotate
+          Replace the token with a new one
 
   -h, --help
           Print help
@@ -104,6 +235,9 @@ Options:
 
       --thread-id <THREAD_ID>
           [env: KG_THREAD_ID=]
+
+      --connect <TARGET>
+          Send commands to a socket path or 127.0.0.1:<port>
 
       --project-id <PROJECT_ID>
           [env: KG_PROJECT_ID=]
@@ -132,6 +266,9 @@ Arguments:
 Options:
       --json
           Print compact JSON; failures print the error envelope
+
+      --connect <TARGET>
+          Send commands to a socket path or 127.0.0.1:<port>
 
       --safe-mode
           Start kagan with plugins paused and built-in views; grants and data are kept
@@ -162,6 +299,9 @@ Commands:
 Options:
       --json
           Print compact JSON; failures print the error envelope
+
+      --connect <TARGET>
+          Send commands to a socket path or 127.0.0.1:<port>
 
       --safe-mode
           Start kagan with plugins paused and built-in views; grants and data are kept
@@ -368,6 +508,9 @@ Options:
       --json
           Print compact JSON; failures print the error envelope
 
+      --connect <TARGET>
+          Send commands to a socket path or 127.0.0.1:<port>
+
       --safe-mode
           Start kagan with plugins paused and built-in views; grants and data are kept
 
@@ -435,6 +578,9 @@ Commands:
 Options:
       --json
           Print compact JSON; failures print the error envelope
+
+      --connect <TARGET>
+          Send commands to a socket path or 127.0.0.1:<port>
 
       --safe-mode
           Start kagan with plugins paused and built-in views; grants and data are kept
@@ -1581,6 +1727,9 @@ Options:
       --json
           Print compact JSON; failures print the error envelope
 
+      --connect <TARGET>
+          Send commands to a socket path or 127.0.0.1:<port>
+
       --safe-mode
           Start kagan with plugins paused and built-in views; grants and data are kept
 
@@ -1812,6 +1961,9 @@ Options:
       --json
           Print compact JSON; failures print the error envelope
 
+      --connect <TARGET>
+          Send commands to a socket path or 127.0.0.1:<port>
+
       --safe-mode
           Start kagan with plugins paused and built-in views; grants and data are kept
 
@@ -1936,6 +2088,9 @@ Options:
       --json
           Print compact JSON; failures print the error envelope
 
+      --connect <TARGET>
+          Send commands to a socket path or 127.0.0.1:<port>
+
       --safe-mode
           Start kagan with plugins paused and built-in views; grants and data are kept
 
@@ -2058,6 +2213,9 @@ Commands:
 Options:
       --json
           Print compact JSON; failures print the error envelope
+
+      --connect <TARGET>
+          Send commands to a socket path or 127.0.0.1:<port>
 
       --safe-mode
           Start kagan with plugins paused and built-in views; grants and data are kept
@@ -2185,6 +2343,9 @@ Options:
       --json
           Print compact JSON; failures print the error envelope
 
+      --connect <TARGET>
+          Send commands to a socket path or 127.0.0.1:<port>
+
       --safe-mode
           Start kagan with plugins paused and built-in views; grants and data are kept
 
@@ -2281,6 +2442,9 @@ Commands:
 Options:
       --json
           Print compact JSON; failures print the error envelope
+
+      --connect <TARGET>
+          Send commands to a socket path or 127.0.0.1:<port>
 
       --safe-mode
           Start kagan with plugins paused and built-in views; grants and data are kept
@@ -2867,6 +3031,9 @@ Options:
       --json
           Print compact JSON; failures print the error envelope
 
+      --connect <TARGET>
+          Send commands to a socket path or 127.0.0.1:<port>
+
       --safe-mode
           Start kagan with plugins paused and built-in views; grants and data are kept
 
@@ -2891,6 +3058,9 @@ Commands:
 Options:
       --json
           Print compact JSON; failures print the error envelope
+
+      --connect <TARGET>
+          Send commands to a socket path or 127.0.0.1:<port>
 
       --safe-mode
           Start kagan with plugins paused and built-in views; grants and data are kept
@@ -2990,6 +3160,9 @@ Commands:
 Options:
       --json
           Print compact JSON; failures print the error envelope
+
+      --connect <TARGET>
+          Send commands to a socket path or 127.0.0.1:<port>
 
       --safe-mode
           Start kagan with plugins paused and built-in views; grants and data are kept
@@ -3130,6 +3303,9 @@ Options:
       --json
           Print compact JSON; failures print the error envelope
 
+      --connect <TARGET>
+          Send commands to a socket path or 127.0.0.1:<port>
+
       --safe-mode
           Start kagan with plugins paused and built-in views; grants and data are kept
 
@@ -3219,6 +3395,9 @@ Options:
       --json
           Print compact JSON; failures print the error envelope
 
+      --connect <TARGET>
+          Send commands to a socket path or 127.0.0.1:<port>
+
       --safe-mode
           Start kagan with plugins paused and built-in views; grants and data are kept
 
@@ -3305,6 +3484,9 @@ Commands:
 Options:
       --json
           Print compact JSON; failures print the error envelope
+
+      --connect <TARGET>
+          Send commands to a socket path or 127.0.0.1:<port>
 
       --safe-mode
           Start kagan with plugins paused and built-in views; grants and data are kept
@@ -3654,6 +3836,9 @@ Options:
       --json
           Print compact JSON; failures print the error envelope
 
+      --connect <TARGET>
+          Send commands to a socket path or 127.0.0.1:<port>
+
       --safe-mode
           Start kagan with plugins paused and built-in views; grants and data are kept
 
@@ -3901,6 +4086,9 @@ Options:
       --json
           Print compact JSON; failures print the error envelope
 
+      --connect <TARGET>
+          Send commands to a socket path or 127.0.0.1:<port>
+
       --safe-mode
           Start kagan with plugins paused and built-in views; grants and data are kept
 
@@ -4058,6 +4246,9 @@ Options:
       --json
           Print compact JSON; failures print the error envelope
 
+      --connect <TARGET>
+          Send commands to a socket path or 127.0.0.1:<port>
+
       --safe-mode
           Start kagan with plugins paused and built-in views; grants and data are kept
 
@@ -4116,6 +4307,9 @@ Commands:
 Options:
       --json
           Print compact JSON; failures print the error envelope
+
+      --connect <TARGET>
+          Send commands to a socket path or 127.0.0.1:<port>
 
       --safe-mode
           Start kagan with plugins paused and built-in views; grants and data are kept
@@ -4203,6 +4397,9 @@ Commands:
 Options:
       --json
           Print compact JSON; failures print the error envelope
+
+      --connect <TARGET>
+          Send commands to a socket path or 127.0.0.1:<port>
 
       --safe-mode
           Start kagan with plugins paused and built-in views; grants and data are kept
@@ -4511,6 +4708,9 @@ Options:
       --json
           Print compact JSON; failures print the error envelope
 
+      --connect <TARGET>
+          Send commands to a socket path or 127.0.0.1:<port>
+
       --safe-mode
           Start kagan with plugins paused and built-in views; grants and data are kept
 
@@ -4566,6 +4766,9 @@ Commands:
 Options:
       --json
           Print compact JSON; failures print the error envelope
+
+      --connect <TARGET>
+          Send commands to a socket path or 127.0.0.1:<port>
 
       --safe-mode
           Start kagan with plugins paused and built-in views; grants and data are kept
@@ -5078,6 +5281,9 @@ Options:
       --json
           Print compact JSON; failures print the error envelope
 
+      --connect <TARGET>
+          Send commands to a socket path or 127.0.0.1:<port>
+
       --safe-mode
           Start kagan with plugins paused and built-in views; grants and data are kept
 
@@ -5175,6 +5381,9 @@ Options:
       --json
           Print compact JSON; failures print the error envelope
 
+      --connect <TARGET>
+          Send commands to a socket path or 127.0.0.1:<port>
+
       --safe-mode
           Start kagan with plugins paused and built-in views; grants and data are kept
 
@@ -5218,6 +5427,9 @@ Options:
       --json
           Print compact JSON; failures print the error envelope
 
+      --connect <TARGET>
+          Send commands to a socket path or 127.0.0.1:<port>
+
       --safe-mode
           Start kagan with plugins paused and built-in views; grants and data are kept
 
@@ -5255,6 +5467,9 @@ Commands:
 Options:
       --json
           Print compact JSON; failures print the error envelope
+
+      --connect <TARGET>
+          Send commands to a socket path or 127.0.0.1:<port>
 
       --safe-mode
           Start kagan with plugins paused and built-in views; grants and data are kept
@@ -5302,6 +5517,9 @@ Commands:
 Options:
       --json
           Print compact JSON; failures print the error envelope
+
+      --connect <TARGET>
+          Send commands to a socket path or 127.0.0.1:<port>
 
       --safe-mode
           Start kagan with plugins paused and built-in views; grants and data are kept

@@ -32,20 +32,24 @@ ignore = true
 multiple-versions = "warn"
 wildcards = "allow"
 highlight = "all"
-# docs/architecture.md: GPUI's own executors only. No tokio.
-# Wrappers are the third-party crates that already depend on tokio directly.
-# A kagan crate that adds tokio is not a wrapper, so the ban fails.
+# docs/architecture.md (#239): GPUI's own executors and the Runtime seam.
+# Wrappers are the third-party crates that already depend on tokio directly,
+# plus the kagan crates that own the #239 Runtime seam (kg-core, kg-plugins,
+# kg). Any other kagan crate that adds tokio is not a wrapper, so the ban fails.
 deny = [
     {
         crate = "tokio",
-        use-instead = "cx.spawn / cx.background_spawn",
-        reason = "GPUI's own executors only (cx.spawn on the foreground, cx.background_spawn for blocking work). No tokio.",
+        use-instead = "cx.spawn / cx.background_spawn or kg_core::Runtime",
+        reason = "GPUI's executors and the #239 Runtime seam in docs/architecture.md. No tokio elsewhere.",
         wrappers = [
             "gpui-pre-reqwest",
             "h2",
             "hyper",
             "hyper-rustls",
             "hyper-util",
+            "kg",
+            "kg-core",
+            "kg-plugins",
             "reqwest",
             "tokio-rustls",
             "tokio-socks",

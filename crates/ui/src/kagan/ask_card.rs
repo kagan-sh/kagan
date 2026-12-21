@@ -897,7 +897,10 @@ fn dismiss(asked: &PendingInteraction, failed: &super::question::Failed, cx: &mu
     if crate::synthetic::refuse_for_person() {
         return;
     }
-    let cancelled = Workspace::cancel_question(&asked.thread_id, asked.id.clone(), cx);
+    let cancelled = match crate::HostClient::try_global(cx) {
+        Some(host) => host.cancel_question(&asked.thread_id, asked.id.clone(), cx),
+        None => Workspace::cancel_question(&asked.thread_id, asked.id.clone(), cx),
+    };
     let failed = Rc::clone(failed);
     cx.spawn(async move |cx| {
         if let Err(error) = cancelled.await {

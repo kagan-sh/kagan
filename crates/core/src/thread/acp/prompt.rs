@@ -1,4 +1,4 @@
-use gpui::{AppContext as _, AsyncApp, Entity, WeakEntity};
+use gpui::{AsyncApp, Entity, WeakEntity};
 use kg_domain::{EventKind, MessageOrigin, OpError, OpResult, Role, ThreadId};
 
 use super::attach::{self, Prepared};
@@ -266,7 +266,7 @@ pub(super) async fn send_turn(
         }
     }
     send(this, id, AcpCommand::Prompt(blocks), cx)?;
-    let now = cx.background_executor().now();
+    let now = crate::workspace::runtime(this, cx)?.now();
     thread.update(cx, |thread, cx| {
         thread.turn.apply(Signal::Prompt, now);
         thread.busy = thread.turn.open();
@@ -400,11 +400,13 @@ async fn prepare(
         .map_err(closed)?;
     let thread = id.clone();
     let text = text.to_owned();
-    cx.background_spawn(async move {
-        attach::prepare(&thread, text, attachments, support, &folder, &data_dir)
-    })
-    .await
-    .map_err(OpError::Invalid)
+    let runtime = crate::workspace::runtime(this, cx)?;
+    runtime
+        .spawn_blocking(move || {
+            attach::prepare(&thread, text, attachments, support, &folder, &data_dir)
+        })
+        .await
+        .map_err(OpError::Invalid)
 }
 
 fn checked_files(

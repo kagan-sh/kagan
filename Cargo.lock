@@ -3872,6 +3872,7 @@ dependencies = [
  "clap",
  "embed-resource",
  "futures",
+ "getrandom 0.4.4",
  "gpui-fast",
  "gpui-fast-platform",
  "image",
@@ -3880,6 +3881,7 @@ dependencies = [
  "kg-kit",
  "kg-plugins",
  "kg-process",
+ "kg-protocol",
  "kg-ui",
  "libc",
  "objc2 0.6.5",
@@ -3920,6 +3922,7 @@ dependencies = [
  "tar",
  "tempfile",
  "thiserror 2.0.21",
+ "tokio",
  "url",
  "uuid",
  "windows-sys 0.101.0",
@@ -3978,12 +3981,10 @@ dependencies = [
  "keyring-core",
  "kg-core",
  "kg-domain",
- "kg-kit",
  "kg-process",
  "kg-script",
  "kg-store",
  "kg-watch",
- "kg-webview",
  "objc2-foundation 0.3.2",
  "rusqlite",
  "serde",
@@ -3991,6 +3992,7 @@ dependencies = [
  "sha2 0.11.3",
  "tempfile",
  "thiserror 2.0.21",
+ "tokio",
  "tree-sitter",
  "tree-sitter-javascript",
  "url",
@@ -4009,6 +4011,17 @@ dependencies = [
  "rustix",
  "tempfile",
  "windows-sys 0.101.0",
+]
+
+[[package]]
+name = "kg-protocol"
+version = "0.27.0"
+dependencies = [
+ "kg-domain",
+ "kg-terminal",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
 ]
 
 [[package]]
@@ -4065,6 +4078,7 @@ dependencies = [
  "kg-domain",
  "kg-kit",
  "kg-plugins",
+ "kg-protocol",
  "kg-store",
  "kg-watch",
  "kg-webview",

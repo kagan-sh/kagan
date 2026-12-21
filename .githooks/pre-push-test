@@ -57,9 +57,9 @@ fi
 if [ "$1" = metadata ]; then
   cat <<'JSON'
 {"packages":[
-{"id":"kg","name":"kg","dependencies":[{"name":"kg-core","kind":null},{"name":"kg-domain","kind":null},{"name":"kg-plugins","kind":null},{"name":"kg-process","kind":null},{"name":"kg-ui","kind":null},{"name":"kg-kit","kind":null}]},
-{"id":"kg-ui","name":"kg-ui","dependencies":[{"name":"kg-core","kind":null},{"name":"kg-domain","kind":null},{"name":"kg-plugins","kind":null},{"name":"kg-webview","kind":null},{"name":"kg-watch","kind":null},{"name":"kg-kit","kind":null}]},
-{"id":"kg-plugins","name":"kg-plugins","dependencies":[{"name":"kg-core","kind":null},{"name":"kg-domain","kind":null},{"name":"kg-process","kind":null},{"name":"kg-webview","kind":null},{"name":"kg-script","kind":null},{"name":"kg-watch","kind":null},{"name":"kg-kit","kind":null}]},
+{"id":"kg","name":"kg","dependencies":[{"name":"kg-core","kind":null},{"name":"kg-domain","kind":null},{"name":"kg-plugins","kind":null},{"name":"kg-process","kind":null},{"name":"kg-protocol","kind":null},{"name":"kg-ui","kind":null},{"name":"kg-kit","kind":null}]},
+{"id":"kg-ui","name":"kg-ui","dependencies":[{"name":"kg-core","kind":null},{"name":"kg-domain","kind":null},{"name":"kg-plugins","kind":null},{"name":"kg-protocol","kind":null},{"name":"kg-webview","kind":null},{"name":"kg-watch","kind":null},{"name":"kg-kit","kind":null}]},
+{"id":"kg-plugins","name":"kg-plugins","dependencies":[{"name":"kg-core","kind":null},{"name":"kg-domain","kind":null},{"name":"kg-process","kind":null},{"name":"kg-script","kind":null},{"name":"kg-watch","kind":null}]},
 {"id":"kg-script","name":"kg-script","dependencies":[]},
 {"id":"kg-core","name":"kg-core","dependencies":[{"name":"kg-domain","kind":null},{"name":"kg-process","kind":null},{"name":"kg-store","kind":null},{"name":"kg-terminal","kind":null}]},
 {"id":"kg-store","name":"kg-store","dependencies":[{"name":"kg-domain","kind":null}]},
@@ -68,7 +68,8 @@ if [ "$1" = metadata ]; then
 {"id":"kg-terminal","name":"kg-terminal","dependencies":[{"name":"kg-process","kind":null}]},
 {"id":"kg-webview","name":"kg-webview","dependencies":[{"name":"kg-kit","kind":null}]},
 {"id":"kg-watch","name":"kg-watch","dependencies":[]},
-{"id":"kg-kit","name":"kg-kit","dependencies":[]}
+{"id":"kg-kit","name":"kg-kit","dependencies":[]},
+{"id":"kg-protocol","name":"kg-protocol","dependencies":[{"name":"kg-domain","kind":null},{"name":"kg-terminal","kind":null}]}
 ],"resolve":{"nodes":[]}}
 JSON
   exit 0

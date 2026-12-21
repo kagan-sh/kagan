@@ -4,6 +4,8 @@ mod about;
 mod brand;
 mod design;
 mod failed;
+mod hooks;
+mod host_client;
 mod kagan;
 mod plugins;
 mod presentation;
@@ -22,6 +24,7 @@ mod web_page;
 use gpui::{App, AppContext as _, Task};
 
 pub use brand::{Assets, prepare_window};
+pub use host_client::{HostClient, RemoteHostClient, RemoteTarget};
 pub use presentation::{Presentation, set_presentation};
 
 /// Sets up the Workbench theme. Call once, after `kg_core::Workspace::open`
@@ -43,6 +46,7 @@ pub fn init(cx: &mut App) {
     )]);
     kagan::install_keys(cx);
     let workspace = kg_core::Workspace::global(cx);
+    HostClient::install_in_process(cx);
     cx.subscribe(&workspace, |_, event, cx| {
         let task = match event {
             kg_core::WorkspaceEvent::Settings => kagan::show_settings(cx),
@@ -68,6 +72,7 @@ pub fn init(cx: &mut App) {
     .detach();
     kagan::watch_waiting(cx);
     ui_driver::install(cx);
+    hooks::install(cx);
 }
 
 pub(crate) fn open_root_window<V: gpui::Render>(

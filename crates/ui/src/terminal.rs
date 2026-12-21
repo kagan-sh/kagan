@@ -200,10 +200,7 @@ impl TerminalView {
         {
             self.reads += 1;
         }
-        let Some(grid) = Workspace::global(cx)
-            .read(cx)
-            .grid(&self.thread, self.terminal)
-        else {
+        let Some(grid) = crate::kagan::dispatch::grid(&self.thread, self.terminal, cx) else {
             return;
         };
         if !Arc::ptr_eq(&self.grid, &grid) {
@@ -261,7 +258,7 @@ impl TerminalView {
     }
 
     fn copy(&mut self, _: &CopySelection, _: &mut Window, cx: &mut Context<Self>) {
-        let copied = Workspace::dispatch(
+        let copied = crate::kagan::dispatch::send(
             Op::Thread(ThreadOp::Copy {
                 id: self.thread.clone(),
                 terminal: self.terminal,
@@ -310,7 +307,7 @@ impl TerminalView {
 
     // Input and paste can be refused, for example by a program that has ended. The person is told why.
     fn submit(op: ThreadOp, cx: &mut Context<Self>) -> Task<bool> {
-        let sent = Workspace::dispatch(Op::Thread(op), cx);
+        let sent = crate::kagan::dispatch::send(Op::Thread(op), cx);
         cx.spawn(async move |view, cx| {
             let notice = sent.await.err().map(|error| error.to_string());
             let sent = notice.is_none();
@@ -339,7 +336,7 @@ impl TerminalView {
                 rows,
                 terminal: self.terminal,
             };
-            Workspace::dispatch(Op::Thread(resize), cx)
+            crate::kagan::dispatch::send(Op::Thread(resize), cx)
         });
         let Some((text, reply)) = self.held.take() else {
             if let Some(resized) = resized {

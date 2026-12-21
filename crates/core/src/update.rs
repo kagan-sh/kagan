@@ -12,6 +12,7 @@ use minisign_verify::{PublicKey, Signature};
 use serde::Deserialize;
 
 use crate::host::database::{Database, Result};
+use crate::runtime::Runtime;
 pub use install::Target;
 
 // A test build can name its own key. Nothing at runtime can replace it.
@@ -101,6 +102,7 @@ pub struct Updater {
     restart: bool,
     checked: Option<Instant>,
     database: Database,
+    runtime: Runtime,
     notes: Option<notes::CachedNotes>,
     seen: Option<String>,
     _automatic: Task<()>,
@@ -109,14 +111,14 @@ pub struct Updater {
 }
 
 impl Updater {
-    pub(crate) fn install(database: Database, cx: &mut App) {
+    pub(crate) fn install(database: Database, runtime: Runtime, cx: &mut App) {
         let updater = cx.new(|cx: &mut Context<Self>| {
             let target = Target::detect();
             let cleaning = target.clone();
-            cx.background_spawn(async move { cleaning.clean() })
-                .detach();
+            runtime.spawn_blocking(move || cleaning.clean()).detach();
             let load_database = database.clone();
             let automatic_database = database.clone();
+            let automatic_runtime = runtime.clone();
             let load = notes::load(load_database, cx);
             Self {
                 version: current(),
@@ -133,10 +135,12 @@ impl Updater {
                 restart: false,
                 checked: None,
                 database,
+                runtime,
                 notes: None,
                 seen: None,
-                _automatic: cx
-                    .spawn(async move |this, cx| automatic(this, automatic_database, cx).await),
+                _automatic: cx.spawn(async move |this, cx| {
+                    automatic(this, automatic_database, automatic_runtime, cx).await;
+                }),
                 _load: load,
                 _quit: cx.on_app_quit(Self::quit),
             }
@@ -182,12 +186,13 @@ impl Updater {
             return Task::ready(Ok(()));
         }
         self.set(UpdateState::Checking, cx);
-        self.checked = Some(cx.background_executor().now());
+        self.checked = Some(self.runtime.now());
         let endpoint = self.endpoint.clone();
         let key = self.key.clone();
         let database = self.database.clone();
         let current = self.version.clone();
-        let fetch = cx.background_spawn(async move {
+        let runtime = self.runtime.clone();
+        let fetch = runtime.spawn(async move {
             crate::blocking::off_thread(move || manifest(&endpoint, &key)).await
         });
         cx.spawn(async move |this, cx| {
@@ -296,7 +301,8 @@ impl Updater {
         );
         let key = self.key.clone();
         let mut target = self.target.clone();
-        let work = cx.background_spawn(async move {
+        let runtime = self.runtime.clone();
+        let work = runtime.spawn(async move {
             crate::blocking::off_thread(move || {
                 target
                     .prepare()
@@ -351,7 +357,8 @@ impl Updater {
             return Task::ready(Err(OpError::Invalid("no update is downloaded".into())));
         };
         let target = self.target.clone();
-        let work = cx.background_spawn(async move {
+        let runtime = self.runtime.clone();
+        let work = runtime.spawn_blocking(move || {
             if target.install == InstallKind::Installer {
                 return Ok(());
             }
@@ -369,12 +376,13 @@ impl Updater {
         })
     }
 
-    fn quit(&mut self, cx: &mut Context<Self>) -> impl Future<Output = ()> + use<> {
+    fn quit(&mut self, _cx: &mut Context<Self>) -> impl Future<Output = ()> + use<> {
         let target = self.target.clone();
         let at_quit = matches!(self.state, UpdateState::Ready { at_quit: true, .. });
         let staged = self.staged.take().filter(|_| at_quit);
         let restart = self.restart;
-        cx.background_spawn(async move {
+        let runtime = self.runtime.clone();
+        runtime.spawn_blocking(move || {
             if let Some(staged) = staged
                 && let Err(error) = target.replace(&staged)
             {
@@ -426,10 +434,15 @@ async fn automatic_on(database: &Database) -> bool {
         .unwrap_or(false)
 }
 
-async fn automatic(this: gpui::WeakEntity<Updater>, database: Database, cx: &mut AsyncApp) {
+async fn automatic(
+    this: gpui::WeakEntity<Updater>,
+    database: Database,
+    runtime: Runtime,
+    cx: &mut AsyncApp,
+) {
     loop {
         let on = automatic_on(&database).await;
-        let now = cx.background_executor().now();
+        let now = runtime.now();
         let checked = this.update(cx, |this, cx| {
             let due = this
                 .checked
@@ -441,7 +454,7 @@ async fn automatic(this: gpui::WeakEntity<Updater>, database: Database, cx: &mut
             Ok(None) => {}
             Err(_) => return,
         }
-        cx.background_executor().timer(TICK).await;
+        runtime.timer(TICK).await;
     }
 }
 

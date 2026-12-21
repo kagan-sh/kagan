@@ -14,7 +14,9 @@ gpui-fast.workspace = true
 kg-kit.workspace = true
 gpui-fast-platform.workspace = true
 kg-domain.workspace = true
+kg-protocol.workspace = true
 kg-core.workspace = true
+getrandom = "=0.4.4"
 kg-plugins.workspace = true
 kg-process.workspace = true
 kg-ui.workspace = true
