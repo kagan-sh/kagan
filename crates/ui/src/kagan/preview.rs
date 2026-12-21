@@ -199,13 +199,14 @@ impl Kagan {
             thread: preview.thread.clone(),
             path: preview.path.clone(),
         };
-        let shown = Workspace::dispatch(
-            Op::Preview(PreviewOp::Show {
-                thread_id: expect.thread.clone(),
-                path: expect.path.clone(),
-            }),
-            cx,
-        );
+        let op = Op::Preview(PreviewOp::Show {
+            thread_id: expect.thread.clone(),
+            path: expect.path.clone(),
+        });
+        let shown = match crate::HostClient::try_global(cx) {
+            Some(client) => client.dispatch(op, cx),
+            None => Workspace::dispatch(op, cx),
+        };
         let handle = preview.window;
         let load = cx.spawn(async move |this, cx| {
             let shown = shown.await;

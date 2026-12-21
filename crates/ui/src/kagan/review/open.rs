@@ -157,17 +157,18 @@ impl Kagan {
             path: review.path.clone(),
             worktree: review.worktree.clone(),
         };
-        let shown = Workspace::dispatch(
-            Op::Diff(DiffOp::Show {
-                query: query(
-                    expect.thread.clone(),
-                    expect.scope,
-                    expect.worktree.clone().into_iter().collect(),
-                ),
-                path: expect.path.clone(),
-            }),
-            cx,
-        );
+        let op = Op::Diff(DiffOp::Show {
+            query: query(
+                expect.thread.clone(),
+                expect.scope,
+                expect.worktree.clone().into_iter().collect(),
+            ),
+            path: expect.path.clone(),
+        });
+        let shown = match crate::HostClient::try_global(cx) {
+            Some(client) => client.dispatch(op, cx),
+            None => Workspace::dispatch(op, cx),
+        };
         let window = review.window;
         let renamed = review.renamed_from.clone();
         review.load = cx.spawn(async move |this, cx| {

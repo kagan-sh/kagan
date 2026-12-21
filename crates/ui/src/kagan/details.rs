@@ -54,12 +54,13 @@ impl Details {
             return;
         }
         self.loading = true;
-        let read = Workspace::dispatch(
-            Op::Thread(ThreadOp::Details {
-                id: key.thread.clone(),
-            }),
-            cx,
-        );
+        let op = Op::Thread(ThreadOp::Details {
+            id: key.thread.clone(),
+        });
+        let read = match crate::HostClient::try_global(cx) {
+            Some(client) => client.dispatch(op, cx),
+            None => Workspace::dispatch(op, cx),
+        };
         self.load = cx.spawn(async move |this, cx| {
             let read = read.await;
             _ = this.update(cx, |this, cx| {
