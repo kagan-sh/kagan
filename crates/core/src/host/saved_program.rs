@@ -5,6 +5,7 @@ use kg_domain::{OpError, OpResult, SavedProgram, saved_name, split_program};
 
 use crate::Requester;
 use crate::host::database::{Database, Result};
+use crate::runtime::Runtime;
 use crate::workspace::missing;
 
 // Each change is one database call, so a name is never taken twice and a rename is all or nothing.
@@ -15,19 +16,16 @@ pub(crate) async fn save(
     line: String,
     acp: bool,
     icon: Option<PathBuf>,
-    cx: &mut AsyncApp,
+    runtime: &Runtime,
 ) -> Result<OpResult> {
     let name = saved_name(&name).map_err(|error| OpError::Invalid(error.to_string()))?;
     let trimmed = line.trim().to_owned();
     split_program(&trimmed).map_err(|error| OpError::Invalid(error.to_string()))?;
     let icon = match icon {
-        Some(path) => {
-            let validated = cx
-                .background_executor()
-                .spawn(async move { validate_icon(&path) })
-                .await;
-            Some(validated?)
-        }
+        Some(path) => runtime
+            .spawn_blocking(move || validate_icon(&path))
+            .await
+            .map(Some)?,
         None => None,
     };
     let program = SavedProgram {

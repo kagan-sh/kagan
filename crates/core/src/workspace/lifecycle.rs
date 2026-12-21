@@ -41,8 +41,9 @@ impl Workspace {
             .map(|(id, _)| id.clone())
             .collect();
         let database = workspace.read(cx).database.clone();
+        let runtime = workspace.read(cx).runtime.clone();
         cx.spawn(async move |cx| {
-            let deadline = cx.background_executor().timer(QUIT_DEADLINE);
+            let deadline = runtime.timer(QUIT_DEADLINE);
             let work = async {
                 if !resume.is_empty() {
                     database
@@ -87,9 +88,7 @@ impl Workspace {
                     if done {
                         return stopped;
                     }
-                    cx.background_executor()
-                        .timer(Duration::from_millis(50))
-                        .await;
+                    runtime.timer(Duration::from_millis(50)).await;
                 }
             };
             futures::pin_mut!(work, deadline);

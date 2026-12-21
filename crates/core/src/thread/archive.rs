@@ -3,7 +3,7 @@ use kg_domain::{Event, OpError, OpResult, ProjectId, ThreadId, Timestamp};
 
 use crate::environment;
 use crate::host::database::{Database, Result};
-use crate::workspace::{closed, time};
+use crate::workspace::{closed, runtime, time};
 use crate::{Requester, Workspace, WorkspaceEvent};
 
 use super::interaction::{remove_interactions, take_thread_replies};
@@ -152,7 +152,7 @@ pub(super) async fn delete(
                 "Delete “{title}”? Uncommitted work refuses the delete until the worktree is removed again."
             )
         } else {
-            let described = environment::describe(&folders, cx).await;
+            let described = environment::describe(&folders, &runtime(this, cx)?).await;
             format!(
                 "Delete “{title}” and permanently delete {described}? Its files cannot be recovered. Uncommitted work refuses the delete until the worktree is removed again."
             )

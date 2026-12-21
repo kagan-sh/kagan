@@ -12,9 +12,10 @@ use kg_store::ScreenRow;
 use tokio::sync::oneshot;
 
 use crate::host::database::{Database, Result};
+use crate::runtime::Runtime;
 use crate::workspace::clock::{closed, time};
 use crate::workspace::screens::{remember, restore_unshown};
-use crate::{Environment, Project, Thread};
+use crate::{Environment, Project, Thread, bus::WorkspaceSnapshot};
 
 use super::{Workspace, WorkspaceEvent};
 
@@ -22,7 +23,7 @@ const STALE_SETTLE: Duration = Duration::from_millis(100);
 
 #[derive(Default)]
 pub(crate) struct Refresh {
-    generation: u64,
+    pub(crate) generation: u64,
     running: bool,
     calls: u64,
     waiters: Vec<(u64, oneshot::Sender<Result<()>>)>,
@@ -34,6 +35,36 @@ impl Workspace {
     #[must_use]
     pub fn sections(&self) -> &[kg_domain::Section] {
         &self.sections
+    }
+    #[must_use]
+    pub fn snapshot(&self, cx: &App) -> Arc<WorkspaceSnapshot> {
+        let generation = self.snapshot_generation;
+        let mut cached = kg_process::lock(&self.snapshot);
+        if let Some(hit) = cached.as_ref().filter(|s| s.generation == generation) {
+            return Arc::clone(hit);
+        }
+        let snapshot = Arc::new(WorkspaceSnapshot {
+            generation,
+            projects: self
+                .projects
+                .values()
+                .map(|project| project.read(cx).record().clone())
+                .collect(),
+            environments: self
+                .environments
+                .values()
+                .map(|environment| environment.read(cx).record().clone())
+                .collect(),
+            threads: self
+                .threads
+                .values()
+                .map(|thread| thread.read(cx).record().clone())
+                .collect(),
+            sections: self.sections.clone(),
+            saved_programs: self.saved_programs.clone(),
+        });
+        *cached = Some(Arc::clone(&snapshot));
+        snapshot
     }
     #[must_use]
     pub fn sidebar(&self, cx: &App) -> kg_domain::Sidebar {
@@ -190,6 +221,7 @@ impl Workspace {
     }
     pub(crate) fn touch(&mut self) {
         self.refresh.generation += 1;
+        self.invalidate_snapshot();
     }
     #[cfg(test)]
     pub(crate) fn refresh_generation(&self) -> u64 {
@@ -231,7 +263,8 @@ impl Workspace {
                 })
                 .map_err(closed)?;
             let database = crate::workspace::database(this, cx)?;
-            let loaded = load(&database, this, cx).await?;
+            let runtime = crate::workspace::runtime(this, cx)?;
+            let loaded = load(&database, &runtime, this, cx).await?;
             let applied = this
                 .update(cx, |workspace, cx| {
                     if workspace.refresh.generation != generation {
@@ -247,7 +280,7 @@ impl Workspace {
                 }
                 this.update(cx, |workspace, _| reply(workspace, target))
                     .map_err(closed)?;
-                cx.background_executor().timer(STALE_SETTLE).await;
+                runtime.timer(STALE_SETTLE).await;
                 continue;
             };
             retried = false;
@@ -335,6 +368,7 @@ impl Workspace {
                     thread.record.updated_at = thread.record.updated_at.max(at);
                 });
             }
+            workspace.invalidate_snapshot();
             let run = events
                 .iter()
                 .rev()
@@ -376,6 +410,7 @@ struct Loaded {
 
 async fn load(
     database: &Database,
+    runtime: &Runtime,
     this: &WeakEntity<Workspace>,
     cx: &mut AsyncApp,
 ) -> Result<Loaded> {
@@ -393,7 +428,7 @@ async fn load(
         })
         .await?;
     crate::workspace::hold(this, crate::workspace::Hold::Refresh, cx).await;
-    let (saved, icons) = saved_icons(database, cx).await?;
+    let (saved, icons) = saved_icons(database, runtime).await?;
     Ok(Loaded {
         projects,
         environments,
@@ -496,6 +531,7 @@ fn apply(workspace: &mut Workspace, loaded: Loaded, cx: &mut Context<Workspace>)
         }
     }
     let unshown = remember(workspace, screens);
+    workspace.invalidate_snapshot();
     cx.emit(WorkspaceEvent::Changed);
     cx.notify();
     unshown
@@ -503,16 +539,15 @@ fn apply(workspace: &mut Workspace, loaded: Loaded, cx: &mut Context<Workspace>)
 
 async fn saved_icons(
     database: &Database,
-    cx: &mut AsyncApp,
+    runtime: &Runtime,
 ) -> Result<(Vec<SavedProgram>, BTreeMap<PathBuf, Arc<[u8]>>)> {
     let saved = database.call(|store| store.saved_programs()).await?;
     let icon_paths: Vec<PathBuf> = saved
         .iter()
         .filter_map(|program| program.icon.clone())
         .collect();
-    let icons = cx
-        .background_executor()
-        .spawn(async move {
+    let icons = runtime
+        .spawn_blocking(move || {
             let mut map = BTreeMap::new();
             for path in icon_paths {
                 if let Ok((canonical, bytes)) =
