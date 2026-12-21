@@ -599,4 +599,26 @@ fn open_with_a_worktree_retargets_the_open_review(cx: &mut TestAppContext) {
     wait_until(cx, |cx| {
         cx.update(|cx| review_read::review_worktree(fixture.kagan.read(cx))) == Some(linked.clone())
     });
+    let result = diff(
+        cx,
+        DiffOp::Open {
+            thread_id: fixture.thread.clone(),
+            scope: Some(DiffScope::Branch),
+            base: Some("main".into()),
+            rev: None,
+            worktree: Some(linked.clone()),
+            path: Some("notes.txt".into()),
+            line: None,
+            side: None,
+        },
+    );
+    assert_eq!(result, Ok(OpResult::Done));
+    assert_eq!(
+        cx.update(|cx| review_read::review_scope(fixture.kagan.read(cx))),
+        Some(DiffScope::Branch)
+    );
+    assert_eq!(
+        cx.update(|cx| review_read::review_worktree(fixture.kagan.read(cx))),
+        Some(linked)
+    );
 }

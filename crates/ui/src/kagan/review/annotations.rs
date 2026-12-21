@@ -265,14 +265,8 @@ impl Kagan {
         if let Some(worktree) = worktree {
             self.changes.worktree = Some(worktree);
         }
-        if filter_changed {
-            if scope_changed {
-                if self.screen.review().is_some() {
-                    self.refresh_review(cx);
-                }
-            } else if self.screen.review().is_some() {
-                self.retarget_review(cx);
-            }
+        if filter_changed && self.screen.review().is_some() {
+            self.retarget_review(cx);
         }
         if path.is_none() {
             self.show_right_tab(Tab::Changes, window, cx);

@@ -243,7 +243,7 @@ fn print(result: &OpResult, json: bool) -> Result<(), OpError> {
         }
     }
     if !json && let Some(text) = format_diff_result(result) {
-        out::line(text)?;
+        out::bytes(text.as_bytes())?;
         return Ok(());
     }
     let text = if json {
@@ -439,13 +439,9 @@ fn read_capped(mut reader: impl std::io::Read, noun: &str) -> Result<Vec<u8>, Op
 pub(crate) fn format_diff_result(result: &OpResult) -> Option<String> {
     match result {
         OpResult::DiffAnnotation(annotation) => Some(format_diff_annotation(annotation)),
-        OpResult::DiffAnnotations(annotations) => Some(
-            annotations
-                .iter()
-                .map(format_diff_annotation)
-                .collect::<Vec<_>>()
-                .join("\n"),
-        ),
+        OpResult::DiffAnnotations(annotations) => {
+            Some(annotations.iter().map(format_diff_annotation).collect())
+        }
         _ => None,
     }
 }
@@ -471,7 +467,7 @@ fn format_diff_annotation(annotation: &DiffAnnotation) -> String {
         format!("{}-{}", annotation.start, annotation.end)
     };
     format!(
-        "{}  {}  {}:{}  {}  {}  {}",
+        "{}  {}  {}:{}  {}  {}  {}\n",
         annotation.id, scope, annotation.path, lines, side, kind, annotation.body
     )
 }
