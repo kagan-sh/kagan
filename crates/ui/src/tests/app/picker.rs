@@ -772,6 +772,7 @@ fn an_archived_program_is_not_the_default(cx: &mut TestAppContext) {
         )
     });
     cx.foreground_executor().block_test(reopened).unwrap();
+    cx.update(crate::HostClient::install_in_process);
     cx.run_until_parked();
     // The reopened workspace has no fixture PATH yet: give it the same one as before.
     let shell = bin.join("fixture-shell");
@@ -1071,6 +1072,7 @@ fn a_second_workspace_does_not_inherit_the_first_discovery(cx: &mut TestAppConte
         )
     });
     cx.foreground_executor().block_test(opened).unwrap();
+    cx.update(crate::HostClient::install_in_process);
     cx.run_until_parked();
     assert!(
         !programs(cx)

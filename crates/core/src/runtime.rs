@@ -30,11 +30,6 @@ impl Runtime {
         Self::Gpui(executor)
     }
 
-    #[must_use]
-    pub fn try_current_tokio() -> Option<Self> {
-        tokio::runtime::Handle::try_current().ok().map(Self::Tokio)
-    }
-
     pub fn spawn<F>(&self, future: F) -> RuntimeTask<F::Output>
     where
         F: Future + Send + 'static,

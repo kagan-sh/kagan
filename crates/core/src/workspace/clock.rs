@@ -1,6 +1,6 @@
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use gpui::{App, AsyncApp, WeakEntity};
+use gpui::{AsyncApp, WeakEntity};
 use kg_domain::OpError;
 
 use crate::host::database::{Database, Result};
@@ -45,12 +45,12 @@ pub(crate) fn time(
     this: &WeakEntity<Workspace>,
     cx: &mut AsyncApp,
 ) -> Result<kg_domain::Timestamp> {
-    this.update(cx, |workspace, cx| workspace.clock_now(cx))
+    this.update(cx, |workspace, _| workspace.clock_now())
         .map_err(closed)
 }
 
 impl Workspace {
-    pub fn clock_now(&self, _cx: &App) -> kg_domain::Timestamp {
+    pub fn clock_now(&self) -> kg_domain::Timestamp {
         let elapsed = self.runtime.now().duration_since(self.clock.1);
         let millis = i64::try_from(elapsed.as_millis()).unwrap_or(i64::MAX);
         kg_domain::Timestamp(self.clock.0.0.saturating_add(millis))

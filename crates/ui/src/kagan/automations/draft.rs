@@ -105,7 +105,7 @@ impl Draft {
         window: &mut Window,
         cx: &mut Context<Page>,
     ) -> Self {
-        let now = Workspace::global(cx).read(cx).clock_now(cx);
+        let now = Workspace::global(cx).read(cx).clock_now();
         let (kind, value) = time_choice(&automation.time, now);
         Self::open(
             project,

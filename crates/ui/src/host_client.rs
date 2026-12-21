@@ -53,11 +53,6 @@ impl HostClient {
     }
 
     #[must_use]
-    pub fn try_global(cx: &App) -> Option<Self> {
-        cx.try_global::<Self>().cloned()
-    }
-
-    #[must_use]
     pub fn workspace(&self) -> Option<&Entity<Workspace>> {
         match &self.transport {
             HostTransport::InProcess(workspace) => Some(workspace),
@@ -211,9 +206,7 @@ mod tests {
     #[gpui::test]
     fn in_process_client_installs_as_global_and_caches_snapshots(cx: &mut TestAppContext) {
         let _data = crate::tests::kagan::theme_only(cx);
-        assert!(cx.update(|cx| HostClient::try_global(cx).is_none()));
-        cx.update(HostClient::install_in_process);
-        assert!(cx.update(|cx| HostClient::try_global(cx).is_some()));
+        assert!(cx.update(|cx| cx.has_global::<HostClient>()));
         cx.update(|cx| {
             assert_eq!(
                 HostClient::global(cx).workspace().cloned(),

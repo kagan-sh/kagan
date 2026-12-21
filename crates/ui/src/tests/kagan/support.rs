@@ -393,6 +393,7 @@ fn open_workspace(cx: &mut TestAppContext, data: &Path) {
         )
     });
     cx.foreground_executor().block_test(opened).unwrap();
+    cx.update(crate::HostClient::install_in_process);
 }
 
 /// The workspace, kit and theme alone, for a test that needs a theme but mounts no window.

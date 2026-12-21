@@ -277,7 +277,6 @@ fn socket_round_trip() {
 
 #[test]
 fn a_client_that_leaves_closes_its_requester_while_the_op_waits() {
-    use std::io::Write as _;
     use std::sync::mpsc;
 
     let (_dir, name) = test_name("requester-gone");
@@ -290,9 +289,22 @@ fn a_client_that_leaves_closes_its_requester_while_the_op_waits() {
         Ok(OpResult::Done)
     });
     let mut stream = Stream::connect(&name).unwrap();
-    let mut line = serde_json::to_vec(&Op::Sidebar).unwrap();
-    line.push(b'\n');
-    stream.write_all(&line).unwrap();
+    write_frame(
+        &mut stream,
+        &ClientHello {
+            protocol: PROTOCOL_VERSION,
+            role: ClientRole::Cli,
+            token: None,
+            client: "kg-test".into(),
+        },
+    );
+    write_frame(
+        &mut stream,
+        &ClientFrame::Dispatch {
+            id: 1,
+            op: Box::new(Op::Sidebar),
+        },
+    );
     let timeout = std::time::Duration::from_secs(5);
     assert!(
         !waiting.recv_timeout(timeout).unwrap(),
@@ -730,8 +742,8 @@ fn a_request_line_over_the_cap_is_refused_and_the_connection_closes() {
     let stream = Arc::new(Stream::connect(&name).unwrap());
     let writing = Arc::clone(&stream);
     std::thread::spawn(move || {
-        // Exactly the cap plus one byte, with no newline: the server must read all of it.
-        let _ = (&*writing).write_all(&vec![b'x'; CAP + 1]);
+        // Past the frame cap plus its newline, with no newline: the server must read all of it.
+        let _ = (&*writing).write_all(&vec![b'x'; CAP + 3]);
     });
     let (sent, answer) = mpsc::channel();
     std::thread::spawn(move || {
@@ -1022,10 +1034,10 @@ fn v1_server(label: &str, host: Arc<dyn Host>) -> (tempfile::TempDir, std::ffi::
 }
 
 #[test]
-fn v1_handshake_and_legacy_fallback_share_a_listener() {
+fn v1_listener_serves_cli_client_and_ui_session() {
     let (_dir, name) = v1_server("v1-handshake", Arc::new(TestHost::new(7)));
-    let mut legacy = Client::connect(&name).unwrap();
-    assert_eq!(legacy.call(&Op::Sidebar), Ok(OpResult::Done));
+    let mut cli = Client::connect(&name).unwrap();
+    assert_eq!(cli.call(&Op::Sidebar), Ok(OpResult::Done));
     let (mut client, hello) = V1Client::open(&name, ClientRole::Ui);
     assert_eq!(hello.protocol, PROTOCOL_VERSION);
     assert_eq!(hello.host_id, "test-host");
