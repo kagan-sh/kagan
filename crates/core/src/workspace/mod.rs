@@ -308,10 +308,11 @@ impl Workspace {
             let preview_setting = database.call(|store| store.setting(prefs::PREVIEW)).await?;
             let preview = data::preview_mode(preview_setting.as_ref());
             let workspace = cx.update(|cx| {
-                crate::update::Updater::install(database.clone(), cx);
+                crate::update::Updater::install(database.clone(), runtime.clone(), cx);
                 let (requests, incoming) = async_channel::unbounded::<Envelope>();
                 let workspace = cx.new(|cx: &mut Context<Self>| {
                     let retire_runtime = runtime.clone();
+                    let usage = crate::usage::Cache::new(runtime.clone());
                     let requests_task = cx.spawn(async move |this, cx| {
                         while let Ok((request, reply)) = incoming.recv().await {
                             let result = Self::handle(&this, request, cx).await;
@@ -360,7 +361,7 @@ impl Workspace {
                         freeing_space: false,
                         archived_delete_questions: BTreeSet::new(),
                         diffs: crate::diff::Cache::new(),
-                        usage: crate::usage::Cache::new(),
+                        usage,
                         saved_programs: Vec::new(),
                         saved_icons: BTreeMap::new(),
                         keymap: kg_domain::Keymap::default(),
