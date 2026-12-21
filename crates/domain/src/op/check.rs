@@ -336,7 +336,7 @@ fn attachments(op: &ThreadOp) -> Result<(), String> {
                 size,
                 ..
             } => {
-                if data.is_empty() && uri.is_none() {
+                if data.is_empty() && uri.as_deref().is_none_or(|path| path.trim().is_empty()) {
                     return Err(format!("{name} carries no image data or path"));
                 }
                 let bytes = if data.is_empty() {

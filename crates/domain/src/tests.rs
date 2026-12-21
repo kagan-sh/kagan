@@ -1698,6 +1698,10 @@ fn a_uri_backed_image_counts_its_size_and_needs_a_source() {
         check("", None, 0).is_err(),
         "an image with neither data nor a path is refused"
     );
+    assert!(
+        check("", Some("   "), 0).is_err(),
+        "an image with a blank path is refused"
+    );
 }
 
 #[test]
@@ -2299,6 +2303,23 @@ fn attachment_fields_are_camel_case_on_the_wire() {
     assert_eq!(wire["mimeType"], "image/png");
     assert_eq!(wire["size"], 2);
     assert_eq!(serde_json::from_value::<Attachment>(wire).unwrap(), image);
+    let uri_backed = Attachment::Image {
+        name: "big.png".into(),
+        mime_type: "image/png".into(),
+        data: String::new(),
+        uri: Some("/tmp/big.png".into()),
+        size: 4,
+    };
+    let wire = serde_json::to_value(&uri_backed).unwrap();
+    assert!(
+        wire.get("data").is_none(),
+        "a URI-backed image omits its empty inline data"
+    );
+    assert_eq!(wire["uri"], "/tmp/big.png");
+    assert_eq!(
+        serde_json::from_value::<Attachment>(wire).unwrap(),
+        uri_backed
+    );
     let stored = json!({
         "kind": "file",
         "name": "a",

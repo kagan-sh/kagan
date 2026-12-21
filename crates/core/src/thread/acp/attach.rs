@@ -107,29 +107,26 @@ fn prepare_image(
     at: u128,
     index: usize,
 ) -> Result<(ContentBlock, Attachment), String> {
-    let (copy, bytes) = if data.is_empty() {
+    let (copy, bytes, size) = if data.is_empty() {
         let source = resolve(
             uri.as_deref()
                 .ok_or_else(|| format!("{name} is not valid image data"))?,
             folder,
         );
-        let (copy, _) = copy_source(&source, dir, at, index, &name)?;
+        let (copy, copied) = copy_source(&source, dir, at, index, &name)?;
         let bytes =
-            std::fs::read(&copy).map_err(|error| format!("{name} could not be read: {error}"))?;
-        if bytes.len() as u64 > ATTACHMENT_MAX_BYTES {
-            return Err(over_limit(&name));
-        }
-        (copy, bytes)
+            read_bounded(&copy, ATTACHMENT_MAX_BYTES, &name)?.ok_or_else(|| over_limit(&name))?;
+        (copy, bytes, copied)
     } else {
         let bytes = kg_domain::base64::decode(&data)
             .map_err(|_| format!("{name} is not valid image data"))?;
         if bytes.len() as u64 > ATTACHMENT_MAX_BYTES {
             return Err(over_limit(&name));
         }
+        let size = bytes.len() as u64;
         let copy = copy(dir, at, index, &name, &bytes)?;
-        (copy, bytes)
+        (copy, bytes, size)
     };
-    let size = bytes.len() as u64;
     let block = ContentBlock::Image(
         ImageContent::new(kg_domain::base64::encode(&bytes), mime_type.clone())
             .uri(file_uri(&copy)),
@@ -156,14 +153,15 @@ fn prepare_file(
     let (copy, size) = copy_source(&source, dir, at, index, &name)?;
     let link = file_uri(&copy);
     let block = if support.embedded && size <= ATTACHMENT_EMBED_MAX_BYTES {
-        let bytes =
-            std::fs::read(&copy).map_err(|error| format!("{name} could not be read: {error}"))?;
-        match text_of(&bytes) {
-            Some(text) => ContentBlock::Resource(EmbeddedResource::new(
-                EmbeddedResourceResource::TextResourceContents(
-                    TextResourceContents::new(text, link.clone()).mime_type(mime.clone()),
-                ),
-            )),
+        match read_bounded(&copy, size, &name)? {
+            Some(bytes) => match text_of(&bytes) {
+                Some(text) => ContentBlock::Resource(EmbeddedResource::new(
+                    EmbeddedResourceResource::TextResourceContents(
+                        TextResourceContents::new(text, link.clone()).mime_type(mime.clone()),
+                    ),
+                )),
+                None => resource_link(name.clone(), link, mime.clone(), size),
+            },
             None => resource_link(name.clone(), link, mime.clone(), size),
         }
     } else {
@@ -185,15 +183,45 @@ fn copy_source(
     index: usize,
     name: &str,
 ) -> Result<(PathBuf, u64), String> {
-    let size = std::fs::metadata(source)
-        .map_err(|error| format!("{name} could not be read: {error}"))?
-        .len();
-    if size > ATTACHMENT_MAX_BYTES {
+    let metadata =
+        std::fs::metadata(source).map_err(|error| format!("{name} could not be read: {error}"))?;
+    if !metadata.is_file() {
+        return Err(format!("{name} is not a file"));
+    }
+    if metadata.len() > ATTACHMENT_MAX_BYTES {
         return Err(over_limit(name));
     }
     let copy = claim(dir, at, index, name)?;
-    std::fs::copy(source, &copy).map_err(|error| format!("{name} could not be kept: {error}"))?;
-    Ok((copy, size))
+    let copied = match std::fs::copy(source, &copy) {
+        Ok(copied) => copied,
+        Err(error) => {
+            remove_copy(&copy);
+            return Err(format!("{name} could not be kept: {error}"));
+        }
+    };
+    if copied > ATTACHMENT_MAX_BYTES {
+        remove_copy(&copy);
+        return Err(over_limit(name));
+    }
+    Ok((copy, copied))
+}
+
+fn remove_copy(copy: &Path) {
+    if let Some(parent) = copy.parent() {
+        _ = std::fs::remove_dir_all(parent);
+    }
+}
+
+fn read_bounded(path: &Path, limit: u64, name: &str) -> Result<Option<Vec<u8>>, String> {
+    use std::io::Read as _;
+
+    let file =
+        std::fs::File::open(path).map_err(|error| format!("{name} could not be read: {error}"))?;
+    let mut bytes = Vec::new();
+    file.take(limit.saturating_add(1))
+        .read_to_end(&mut bytes)
+        .map_err(|error| format!("{name} could not be read: {error}"))?;
+    Ok((bytes.len() as u64 <= limit).then_some(bytes))
 }
 
 fn resource_link(name: String, uri: String, mime: Option<String>, size: u64) -> ContentBlock {
@@ -246,7 +274,10 @@ fn claim(dir: &Path, at: u128, index: usize, name: &str) -> Result<PathBuf, Stri
 
 fn copy(dir: &Path, at: u128, index: usize, name: &str, bytes: &[u8]) -> Result<PathBuf, String> {
     let path = claim(dir, at, index, name)?;
-    std::fs::write(&path, bytes).map_err(|error| format!("{name} could not be kept: {error}"))?;
+    if let Err(error) = std::fs::write(&path, bytes) {
+        remove_copy(&path);
+        return Err(format!("{name} could not be kept: {error}"));
+    }
     Ok(path)
 }
 
@@ -386,6 +417,38 @@ mod tests {
         assert_eq!(*size, bytes.len() as u64);
         let copy = uri.as_deref().expect("the stored image keeps its copy");
         assert_eq!(std::fs::read(copy).unwrap(), bytes);
+    }
+
+    #[test]
+    fn a_directory_is_refused_before_any_copy_is_made() {
+        let folder = tempfile::tempdir().unwrap();
+        let data = tempfile::tempdir().unwrap();
+        let source = folder.path().join("folder");
+        std::fs::create_dir(&source).unwrap();
+        let refused = prepare(
+            &ThreadId("thr_dir".into()),
+            String::new(),
+            vec![Attachment::File {
+                name: "folder".into(),
+                uri: source.display().to_string(),
+                mime_type: None,
+                size: 0,
+            }],
+            FileSupport {
+                images: true,
+                embedded: true,
+            },
+            folder.path(),
+            data.path(),
+        );
+        assert!(
+            refused.is_err_and(|error| error.contains("not a file")),
+            "a folder is not a file to copy"
+        );
+        assert!(
+            !data.path().join("attachments").exists(),
+            "no attachment folder is left behind"
+        );
     }
 
     #[test]

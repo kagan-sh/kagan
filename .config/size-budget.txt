@@ -29,7 +29,7 @@ vendor_ceiling 67198
 # Cost: kg ui page-ref drag shares the page script path with click and rigs a page drag (ceiling ui_driver.rs 811).
 # Cost: page drags share the held-drag refusal and drop-side fraction (ceiling ui_driver.rs 816).
 # Cost: H6 failed-load and dead-server notes route through the FX5 page-failure path in web_panel/native.rs (ceiling 933); kg-webview reports failed loads on macOS (delegates.rs ceiling 970), Linux (webview.rs ceiling 652) and Windows (webview.rs ceiling 933), with the supervisor drain readers at 595 lines.
-allow_expect 25
+allow_expect 26
 # Cost: S3 exclusive slot indicators and openNewThread add host indicator resolution and sidebar DTO fields (ui_host.rs ceiling 319, threads.rs ceiling 342).
 crates/plugins/src/runtime/ui_host.rs 343
 crates/plugins/src/runtime/process.rs 434
@@ -41,7 +41,7 @@ crates/ui/src/kagan/sidebar/list.rs 540
 crates/ui/src/theme/catalog.rs 777
 crates/ui/src/kagan/chat.rs 172
 crates/ui/src/kagan/chat/edit.rs 787
-crates/domain/src/event.rs 614
+crates/domain/src/event.rs 618
 crates/domain/src/op/thread.rs 508
 crates/store/src/store/thread.rs 720
 crates/ui/src/kagan/chat/part.rs 995
@@ -49,7 +49,7 @@ crates/ui/src/kagan/chat/part.rs 995
 crates/ui/src/kagan/chat/work/row.rs 625
 crates/ui/src/kagan/changes.rs 626
 crates/ui/src/kagan/chat/body.rs 739
-crates/ui/src/kagan/chat/attach.rs 1022
+crates/ui/src/kagan/chat/attach.rs 1058
 crates/ui/src/kagan/chat/mode.rs 671
 crates/ui/src/kagan/chat/prototype.rs 599
 crates/ui/src/kagan/threads.rs 737
@@ -110,6 +110,7 @@ crates/ui/src/kagan/shell.rs 612
 crates/core/src/http.rs 622
 crates/domain/src/op/check.rs 620
 # Cost: 35 MiB blob-handle attachments add the size field and embed cap to crates/domain/src/event.rs (ceiling 614), URI-backed image checks to crates/domain/src/op/check.rs (ceiling 620), and disk-backed image staging with the preview test to crates/ui/src/kagan/chat/attach.rs (ceiling 1022).
+# Cost: review fixes for blob-handle attachments document the embed cap and keep serde's by-reference zero check in crates/domain/src/event.rs (ceiling 618, allow_expect 26) and stage URI-backed images as resources without a UI-thread read in crates/ui/src/kagan/chat/attach.rs (ceiling 1058).
 # Cost: Wave R5 Rust maintainability adds lock/log helpers, typed errors, Debug impls, webview parity fixes, and bool-to-enum changes across crates; ceilings raised for the listed files.
 # Cost: Wave R5 review fixes keep one cast expect in the Windows pointer rounding and add the capture enum and regression tests; allow_expect rises to 25.
 # Cost: the Linux browser handoff resets the reused WebKitGTK session (cookies, storage and history) before an agent takes over: crates/webview/src/linux/webview.rs (ceiling 618) and crates/ui/src/web_page.rs (ceiling 576).
