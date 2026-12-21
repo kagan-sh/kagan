@@ -287,7 +287,7 @@ impl Kagan {
         then: impl FnOnce(&mut Self, Result<OpResult, OpError>, &mut Window, &mut Context<Self>)
         + 'static,
     ) {
-        let task = Workspace::dispatch(op, cx);
+        let task = crate::kagan::dispatch::send(op, cx);
         let window = self.window;
         cx.spawn(async move |this, cx| {
             let result = task.await;
@@ -575,7 +575,7 @@ impl Kagan {
             self.archive_now(&thread, from_row, cx);
             return;
         }
-        let confirm = Workspace::dispatch(
+        let confirm = crate::kagan::dispatch::send(
             Op::Preference(PreferenceOp::Get {
                 key: kg_domain::prefs::CONFIRM_ARCHIVE.into(),
             }),

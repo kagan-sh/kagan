@@ -139,7 +139,7 @@ impl ChatView {
             prompt: None,
             prompt_file: None,
         })));
-        let sent = Workspace::dispatch(run, cx);
+        let sent = crate::kagan::dispatch::send(run, cx);
         let kagan = self.kagan.clone();
         let source = self.thread.clone();
         self.sending = Some(cx.spawn_in(window, async move |this, cx| {
@@ -166,7 +166,7 @@ impl ChatView {
                 text,
                 attachments,
             });
-            let Ok(sent) = cx.update(|_, cx| Workspace::dispatch(input, cx)) else {
+            let Ok(sent) = cx.update(|_, cx| crate::kagan::dispatch::send(input, cx)) else {
                 return;
             };
             let result = sent.await;

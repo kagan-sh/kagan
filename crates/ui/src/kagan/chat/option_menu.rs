@@ -256,7 +256,7 @@ impl ChatView {
         }
         self.popover = Some(ActivePopover::Option(menu));
         if self.catalog_task.is_none() {
-            let sent = Workspace::dispatch(Op::Program(ProgramOp::AcpCatalog), cx);
+            let sent = crate::kagan::dispatch::send(Op::Program(ProgramOp::AcpCatalog), cx);
             self.catalog_task = Some(cx.spawn_in(window, async move |this, cx| {
                 let result = sent.await;
                 _ = this.update_in(cx, |this, _, cx| {

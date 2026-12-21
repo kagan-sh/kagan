@@ -376,7 +376,7 @@ impl ChatView {
         let op = kg_domain::Op::Thread(kg_domain::ThreadOp::Files {
             id: self.thread.clone(),
         });
-        let read = kg_core::Workspace::dispatch(op, cx);
+        let read = crate::kagan::dispatch::send(op, cx);
         let key = self.folder_key.clone();
         self.files = Files::Loading {
             _task: cx.spawn(async move |this, cx| {

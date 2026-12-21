@@ -60,7 +60,7 @@ impl ChatView {
                     (known.name.clone(), picked)
                 },
             );
-        let choose = Workspace::dispatch(
+        let choose = crate::kagan::dispatch::send(
             Op::Thread(ThreadOp::Option {
                 id: self.thread.clone(),
                 option,
