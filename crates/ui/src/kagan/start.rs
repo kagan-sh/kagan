@@ -9,6 +9,7 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use super::{Kagan, Shown, ToggleStartFold};
+use crate::HostClient;
 
 pub(super) const NO_AGENT: &str =
     "No agent is installed, so kagan cannot start a thread. Install an agent, then try again.";
@@ -277,13 +278,14 @@ fn base_label(branches: &BranchList) -> String {
 
 async fn pinned_setup(project: ProjectId, rev: String, cx: &mut AsyncApp) -> Option<PinnedSetup> {
     let read = cx.update(|cx| {
-        Workspace::dispatch(
-            Op::Environment(EnvironmentOp::Setup {
-                project_id: project,
-                rev,
-            }),
-            cx,
-        )
+        let op = Op::Environment(EnvironmentOp::Setup {
+            project_id: project,
+            rev,
+        });
+        match HostClient::try_global(cx) {
+            Some(host) => host.dispatch(op, cx),
+            None => Workspace::dispatch(op, cx),
+        }
     });
     match read.await {
         Ok(OpResult::Setup(setup)) => setup,
@@ -328,15 +330,16 @@ async fn follow_prompt(id: ThreadId, text: String, cx: &mut AsyncApp) -> bool {
                 previous = Some(grid);
             } else if changed.elapsed() >= Duration::from_secs(1) {
                 let task = cx.update(|cx| {
-                    Workspace::dispatch(
-                        Op::Thread(ThreadOp::Paste {
-                            id: id.clone(),
-                            text: Some(text.clone()),
-                            file: None,
-                            terminal: None,
-                        }),
-                        cx,
-                    )
+                    let op = Op::Thread(ThreadOp::Paste {
+                        id: id.clone(),
+                        text: Some(text.clone()),
+                        file: None,
+                        terminal: None,
+                    });
+                    match HostClient::try_global(cx) {
+                        Some(host) => host.dispatch(op, cx),
+                        None => Workspace::dispatch(op, cx),
+                    }
                 });
                 return task.await.is_ok();
             }

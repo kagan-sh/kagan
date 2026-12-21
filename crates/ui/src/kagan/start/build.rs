@@ -1,3 +1,4 @@
+use crate::HostClient;
 use gpui::{
     AnyElement, App, AppContext as _, Context, Entity, FocusHandle, Focusable as _,
     InteractiveElement as _, IntoElement, ParentElement as _, Styled as _, Subscription, Window,
@@ -158,7 +159,10 @@ impl Kagan {
         }
         self.start.build_opening = true;
         cx.notify();
-        let list = Workspace::dispatch(Op::Program(ProgramOp::Discover { project_id: None }), cx);
+        let list = match HostClient::try_global(cx) {
+            Some(host) => host.dispatch(Op::Program(ProgramOp::Discover { project_id: None }), cx),
+            None => Workspace::dispatch(Op::Program(ProgramOp::Discover { project_id: None }), cx),
+        };
         let window = window.window_handle();
         let title = title.to_owned();
         let prompt = prompt.to_owned();
@@ -185,12 +189,13 @@ impl Kagan {
                 }
             };
             let task = cx.update(|cx| {
-                Workspace::dispatch(
-                    Op::Thread(ThreadOp::Run(Box::new(
-                        crate::kagan::personal_terminal_run(program, title),
-                    ))),
-                    cx,
-                )
+                let op = Op::Thread(ThreadOp::Run(Box::new(
+                    crate::kagan::personal_terminal_run(program, title),
+                )));
+                match HostClient::try_global(cx) {
+                    Some(host) => host.dispatch(op, cx),
+                    None => Workspace::dispatch(op, cx),
+                }
             });
             let id = match task.await {
                 Ok(OpResult::Thread(thread)) => thread.id,

@@ -1,5 +1,6 @@
 use std::path::PathBuf;
 
+use crate::HostClient;
 use gpui::{
     AppContext as _, Context, Entity, EventEmitter, FocusHandle, Focusable as _,
     InteractiveElement as _, IntoElement, KeyBinding, ParentElement as _, Render, Styled as _,
@@ -148,12 +149,13 @@ impl Page {
     }
 
     fn reload(&mut self, cx: &mut Context<Self>) {
-        let listed = Workspace::dispatch(
-            Op::Skill(SkillOp::List {
-                project_id: self.project.clone(),
-            }),
-            cx,
-        );
+        let op = Op::Skill(SkillOp::List {
+            project_id: self.project.clone(),
+        });
+        let listed = match HostClient::try_global(cx) {
+            Some(host) => host.dispatch(op, cx),
+            None => Workspace::dispatch(op, cx),
+        };
         self.list_task = Some(cx.spawn(async move |this, cx| {
             let result = listed.await;
             _ = this.update(cx, |page, cx| {
@@ -177,13 +179,14 @@ impl Page {
     }
 
     fn open(&mut self, name: String, cx: &mut Context<Self>) {
-        let shown = Workspace::dispatch(
-            Op::Skill(SkillOp::Show {
-                name,
-                project_id: self.project.clone(),
-            }),
-            cx,
-        );
+        let op = Op::Skill(SkillOp::Show {
+            name,
+            project_id: self.project.clone(),
+        });
+        let shown = match HostClient::try_global(cx) {
+            Some(host) => host.dispatch(op, cx),
+            None => Workspace::dispatch(op, cx),
+        };
         self.detail_task = Some(cx.spawn(async move |this, cx| {
             let result = shown.await;
             _ = this.update(cx, |page, cx| {
@@ -277,13 +280,14 @@ impl Page {
         let Some(shown) = self.selected.as_ref() else {
             return;
         };
-        let removed = Workspace::dispatch(
-            Op::Skill(SkillOp::Remove {
-                name: shown.skill.name.clone(),
-                project_id: self.project.clone(),
-            }),
-            cx,
-        );
+        let op = Op::Skill(SkillOp::Remove {
+            name: shown.skill.name.clone(),
+            project_id: self.project.clone(),
+        });
+        let removed = match HostClient::try_global(cx) {
+            Some(host) => host.dispatch(op, cx),
+            None => Workspace::dispatch(op, cx),
+        };
         self.detail_task = Some(cx.spawn_in(window, async move |this, cx| {
             let result = removed.await;
             _ = this.update_in(cx, |page, window, cx| {
@@ -348,15 +352,16 @@ impl Page {
             return;
         };
         let text = editor.read(cx).value().to_string();
-        let updated = Workspace::dispatch(
-            Op::Skill(SkillOp::Update {
-                name: shown.skill.name.clone(),
-                text,
-                expected: Some(self.expected.clone()),
-                project_id: self.project.clone(),
-            }),
-            cx,
-        );
+        let op = Op::Skill(SkillOp::Update {
+            name: shown.skill.name.clone(),
+            text,
+            expected: Some(self.expected.clone()),
+            project_id: self.project.clone(),
+        });
+        let updated = match HostClient::try_global(cx) {
+            Some(host) => host.dispatch(op, cx),
+            None => Workspace::dispatch(op, cx),
+        };
         let name = shown.skill.name.clone();
         self.detail_task = Some(cx.spawn(async move |this, cx| {
             let result = updated.await;

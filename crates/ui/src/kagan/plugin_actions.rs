@@ -1,5 +1,6 @@
 use std::path::Path;
 
+use crate::HostClient;
 use gpui::{
     AppContext as _, Context, Entity, KeyBinding, PathPromptOptions, Subscription, Task, Window,
     actions,
@@ -179,7 +180,10 @@ impl Kagan {
     ) {
         // A failure belongs to the attempt that caused it, so the next attempt starts clean.
         self.note = None;
-        let task = Workspace::dispatch(Op::Plugin(op), cx);
+        let task = match HostClient::try_global(cx) {
+            Some(host) => host.dispatch(Op::Plugin(op), cx),
+            None => Workspace::dispatch(Op::Plugin(op), cx),
+        };
         let running = cx.spawn(async move |this, cx| {
             let result = task.await;
             _ = this.update(cx, |this, cx| {
