@@ -12,8 +12,8 @@ use gpui::{
 };
 use kg_core::{UiJob, Workspace};
 use kg_domain::{
-    BrowserOp, BrowserSnapshot, DropSide, OpError, OpResult, PageAction, PluginId, SurfaceOp,
-    UI_PERSON_ONLY, UI_UNAVAILABLE, UiElement, UiOp, UiSnapshot,
+    BrowserOp, BrowserSnapshot, DiffOp, DropSide, OpError, OpResult, PageAction, PluginId,
+    SurfaceOp, UI_PERSON_ONLY, UI_UNAVAILABLE, UiElement, UiOp, UiSnapshot,
 };
 
 use crate::kagan::browser::{act, snapshot};
@@ -27,6 +27,7 @@ pub(crate) fn install(cx: &mut App) {
                 Task::ready(Ok(OpResult::Done))
             }
             UiJob::Browser(op) => browser(op, cx),
+            UiJob::Diff(op) => diff(op, cx),
             UiJob::Op(UiOp::Screenshot { window, path }) => screenshot(window, path, cx),
             UiJob::Op(UiOp::Design) => {
                 let shown = crate::kagan::show_design(cx);
@@ -48,6 +49,20 @@ pub(crate) fn install(cx: &mut App) {
 
 fn browser(op: BrowserOp, cx: &mut App) -> Task<Result<OpResult, OpError>> {
     cx.spawn(async move |cx| crate::kagan::browser::agent::run(op, cx).await)
+}
+
+fn diff(op: DiffOp, cx: &mut App) -> Task<Result<OpResult, OpError>> {
+    let Some((handle, kagan)) = crate::kagan::front(cx) else {
+        return Task::ready(Err(OpError::NotFound("no open window".into())));
+    };
+    Task::ready(
+        match cx.update_window(handle, |_, window, cx| {
+            kagan.update(cx, |kagan, cx| kagan.diff_op(op, window, cx))
+        }) {
+            Ok(result) => result,
+            Err(_) => Err(OpError::NotFound("no open window".into())),
+        },
+    )
 }
 
 #[cfg(target_os = "macos")]

@@ -237,6 +237,7 @@ pub(crate) struct Kagan {
     details: Entity<details::Details>,
     tabs: tabs::Tabs,
     review_drafts: review::Drafts,
+    agent_annotations: review::AgentAnnotations,
     plugins: Plugins,
     right: right::Sidebar,
     layout: Layout,

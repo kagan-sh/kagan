@@ -319,6 +319,8 @@ pub enum OpResult {
     SurfaceSnapshot(BrowserSnapshot),
     Diff(crate::DiffList),
     DiffFile(crate::DiffFileView),
+    DiffAnnotation(crate::DiffAnnotation),
+    DiffAnnotations(Vec<crate::DiffAnnotation>),
     Preview(crate::PreviewFile),
     Commits(Vec<crate::DiffCommit>),
     Surfaces(Vec<SurfaceItem>),

@@ -5,9 +5,9 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use kg_domain::{
-    BrowserConsoleEntry, BrowserOp, BrowserSnapshot, ConfigOp, EnvOp, InstructionsOp, Op, OpError,
-    OpResult, PluginOp, PluginPreviewOp, SavedPromptOp, TEXT_MAX, ThreadOp, UiSnapshot,
-    is_git_source,
+    AnnotationKind, BrowserConsoleEntry, BrowserOp, BrowserSnapshot, ConfigOp, DiffAnnotation,
+    DiffScope, DiffSide, EnvOp, InstructionsOp, Op, OpError, OpResult, PluginOp, PluginPreviewOp,
+    SavedPromptOp, TEXT_MAX, ThreadOp, UiSnapshot, is_git_source,
 };
 
 use crate::out;
@@ -242,6 +242,10 @@ fn print(result: &OpResult, json: bool) -> Result<(), OpError> {
             _ => {}
         }
     }
+    if !json && let Some(text) = format_diff_result(result) {
+        out::line(text)?;
+        return Ok(());
+    }
     let text = if json {
         serde_json::to_string(result)
     } else {
@@ -430,6 +434,46 @@ fn read_capped(mut reader: impl std::io::Read, noun: &str) -> Result<Vec<u8>, Op
         bytes.extend_from_slice(&chunk[..read]);
     }
     Ok(bytes)
+}
+
+fn format_diff_result(result: &OpResult) -> Option<String> {
+    match result {
+        OpResult::DiffAnnotation(annotation) => Some(format_diff_annotation(annotation)),
+        OpResult::DiffAnnotations(annotations) if !annotations.is_empty() => Some(
+            annotations
+                .iter()
+                .map(format_diff_annotation)
+                .collect::<Vec<_>>()
+                .join("\n"),
+        ),
+        _ => None,
+    }
+}
+
+fn format_diff_annotation(annotation: &DiffAnnotation) -> String {
+    let scope = match annotation.scope {
+        DiffScope::Uncommitted => "uncommitted",
+        DiffScope::Branch => "branch",
+        DiffScope::Commit => "commit",
+    };
+    let side = match annotation.side {
+        DiffSide::Old => "old",
+        DiffSide::New => "new",
+    };
+    let kind = match annotation.kind {
+        AnnotationKind::Note => "note",
+        AnnotationKind::Warn => "warn",
+        AnnotationKind::Issue => "issue",
+    };
+    let lines = if annotation.start == annotation.end {
+        annotation.start.to_string()
+    } else {
+        format!("{}-{}", annotation.start, annotation.end)
+    };
+    format!(
+        "{}  {}  {}:{}  {}  {}  {}",
+        annotation.id, scope, annotation.path, lines, side, kind, annotation.body
+    )
 }
 
 pub(crate) fn format_browser_snapshot(snapshot: &BrowserSnapshot) -> String {

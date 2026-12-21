@@ -90,6 +90,10 @@ pub(crate) async fn run(
                 file(&cache, &root, hint.as_deref(), &query, &path).map(OpResult::DiffFile)
             }
             DiffOp::Commits { .. } => commits(&root).map(OpResult::Commits),
+            DiffOp::Open { .. }
+            | DiffOp::Annotate { .. }
+            | DiffOp::Annotations { .. }
+            | DiffOp::Clear { .. } => Err(OpError::Invalid("this diff op needs the window".into())),
         })
         .await
 }
@@ -98,6 +102,12 @@ async fn locate(database: Database, op: DiffOp) -> Result<(PathBuf, Option<Strin
     let thread_id = match &op {
         DiffOp::List { query } | DiffOp::Show { query, .. } => &query.thread_id,
         DiffOp::Commits { thread_id } => thread_id,
+        DiffOp::Open { .. }
+        | DiffOp::Annotate { .. }
+        | DiffOp::Annotations { .. }
+        | DiffOp::Clear { .. } => {
+            return Err(OpError::Invalid("this diff op needs the window".into()));
+        }
     };
     let environment = crate::thread::ready_environment(&database, thread_id).await?;
     Ok((environment.path, environment.base_branch, op))

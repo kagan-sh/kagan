@@ -33,6 +33,7 @@ mod plugins;
 mod prototype;
 mod remove;
 mod review;
+mod review_annotations;
 mod review_comments;
 mod review_split;
 mod review_wrap;

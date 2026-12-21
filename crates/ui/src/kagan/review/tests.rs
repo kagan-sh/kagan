@@ -1,4 +1,4 @@
-use kg_domain::{DiffFileView, DiffHunk, DiffLine, DiffLineKind, DiffSide};
+use kg_domain::{DiffFileView, DiffHunk, DiffLine, DiffLineKind, DiffNote, DiffScope, DiffSide};
 
 use super::rows::{ReviewRow, SplitRow, review_rows, split_rows};
 use super::split::split_row_of;
@@ -24,6 +24,23 @@ pub(crate) fn review_note_sides(kagan: &Kagan) -> Vec<(DiffSide, u32)> {
         .screen
         .review()
         .map_or_default(|review| kagan.review_drafts.sides(&review.thread))
+}
+
+pub(crate) fn review_draft_note(kagan: &Kagan) -> Option<DiffNote> {
+    let review = kagan.screen.review()?;
+    kagan.review_drafts.pending(&review.thread)
+}
+
+pub(crate) fn review_cursor(kagan: &Kagan) -> Option<(DiffSide, u32)> {
+    kagan.screen.review()?.cursor
+}
+
+pub(crate) fn review_scope(kagan: &Kagan) -> Option<DiffScope> {
+    Some(kagan.screen.review()?.scope)
+}
+
+pub(crate) fn review_path(kagan: &Kagan) -> Option<String> {
+    Some(kagan.screen.review()?.path.clone())
 }
 
 pub(crate) fn review_split_choice(kagan: &Kagan) -> bool {

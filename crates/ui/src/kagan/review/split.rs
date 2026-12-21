@@ -6,7 +6,7 @@ use gpui::{
 use kg_domain::{DiffLine, DiffSide};
 use kg_kit::component::{ActiveTheme as _, h_flex, v_flex};
 
-use super::lines::{gutter, line_fade, line_key, line_width, owns_comment, row_height};
+use super::lines::{gutter, line_fade, line_key, line_width, row_height};
 use super::rows::{ReviewRow, SplitRow, split_rows};
 use crate::design::geometry::review;
 use crate::kagan::Kagan;
@@ -20,13 +20,6 @@ struct SideLine<'a> {
     number: u32,
     line: &'a DiffLine,
     changed: Option<&'a Range<usize>>,
-}
-
-impl SideLine<'_> {
-    // Only a line's canonical side takes a comment, so a note always has a half in both layouts.
-    fn commentable(self) -> bool {
-        owns_comment(self.line, self.side, self.number)
-    }
 }
 
 impl Kagan {
@@ -187,10 +180,8 @@ impl Kagan {
                     ))
                     .children(fade),
             )
-            .children(
-                line.commentable()
-                    .then(|| self.comments_under(line.side, line.number, cx)),
-            )
+            .child(self.comments_under(line.side, line.number, cx))
+            .child(self.annotations_under(line.side, line.number, cx))
             .into_any_element()
     }
 

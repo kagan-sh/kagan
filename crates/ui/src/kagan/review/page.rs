@@ -191,6 +191,8 @@ impl Kagan {
                         thread.clone(),
                         scope,
                         worktree.clone().into_iter().collect(),
+                        self.changes.base.clone(),
+                        self.changes.rev.clone(),
                     ),
                     path,
                 });

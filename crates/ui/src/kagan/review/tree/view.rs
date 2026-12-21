@@ -377,6 +377,46 @@ impl Kagan {
         rows
     }
 
+    fn file_name(
+        file: &DiffFile,
+        name: &str,
+        viewed: bool,
+        selected: bool,
+        cx: &App,
+    ) -> AnyElement {
+        let (folder, base) = super::super::super::files::directory_and_name(name);
+        h_flex()
+            .flex_1()
+            .min_w_0()
+            .overflow_hidden()
+            .child(
+                div()
+                    .min_w_0()
+                    .overflow_hidden()
+                    .text_ellipsis()
+                    .whitespace_nowrap()
+                    .when(viewed && !selected, |name| {
+                        name.text_color(cx.theme().muted_foreground)
+                    })
+                    .when(file.status == DiffStatus::Deleted, |name| {
+                        name.line_through().text_color(cx.theme().muted_foreground)
+                    })
+                    .child(base.to_owned()),
+            )
+            .when(!folder.is_empty(), |row| {
+                row.child(
+                    div()
+                        .min_w_0()
+                        .overflow_hidden()
+                        .text_ellipsis()
+                        .whitespace_nowrap()
+                        .text_color(cx.theme().muted_foreground)
+                        .child(format!("  {folder}")),
+                )
+            })
+            .into_any_element()
+    }
+
     fn tree_file(
         &self,
         file: &DiffFile,
@@ -394,9 +434,12 @@ impl Kagan {
         let focused = focus.is_focused(window);
         let click_focus = focus.clone();
         let selected = self.screen.review().map(|review| &review.path) == Some(&path);
+        let annotations = self.screen.review().map_or(0, |review| {
+            self.agent_annotations
+                .count(&review.thread, review.scope, &path)
+        });
         let kind = crate::kagan::changes::kind(file.status);
         let viewed = self.is_viewed(&file.path, cx);
-        let (folder, base) = super::super::super::files::directory_and_name(name);
         h_flex()
             .id(ElementId::Name(format!("review-file-{path}").into()))
             .ui_observe_as(Facts {
@@ -419,34 +462,21 @@ impl Kagan {
             .type_body(cx)
             .when(selected, |row| row.bg(cx.theme().secondary))
             .hover(|row| row.bg(cx.theme().list_hover))
-            .child(
-                h_flex()
-                    .flex_1()
-                    .min_w_0()
-                    .child(
-                        div()
-                            .flex_shrink_0()
-                            .when(viewed && !selected, |name| {
-                                name.text_color(cx.theme().muted_foreground)
-                            })
-                            .when(file.status == DiffStatus::Deleted, |name| {
-                                name.line_through().text_color(cx.theme().muted_foreground)
-                            })
-                            .child(base.to_owned()),
-                    )
-                    .child(
-                        div()
-                            .min_w_0()
-                            .text_ellipsis()
-                            .text_color(cx.theme().muted_foreground)
-                            .child(if folder.is_empty() {
-                                String::new()
-                            } else {
-                                format!("  {folder}")
-                            }),
-                    ),
-            )
+            .child(Self::file_name(file, name, viewed, selected, cx))
             .when(viewed, |row| row.child("✓"))
+            .when(annotations > 0, |row| {
+                row.child(
+                    div()
+                        .id(ElementId::Name(
+                            format!("review-file-annotations-{path}").into(),
+                        ))
+                        .ui_observe_as(Facts::label("Agent annotations", annotations.to_string()))
+                        .flex_none()
+                        .type_caption(cx)
+                        .text_color(cx.theme().info)
+                        .child(format!("{annotations}")),
+                )
+            })
             .when(file.added > 0, |row| {
                 row.child(
                     div()

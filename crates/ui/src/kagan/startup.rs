@@ -72,6 +72,7 @@ impl Kagan {
             details: cx.new(|_| details::Details::default()),
             tabs: tabs::Tabs::new(None),
             review_drafts: review::Drafts::default(),
+            agent_annotations: review::AgentAnnotations::default(),
             plugins: Plugins::new(window, cx),
             right: right::Sidebar::new(cx),
             layout: Layout::default(),

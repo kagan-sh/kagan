@@ -134,6 +134,7 @@ impl Kagan {
                 .min_w_0()
                 .child(cell)
                 .child(self.inline_comments(side, number, cx))
+                .child(self.inline_annotations(side, number, cx))
                 .into_any_element();
         }
         let fade = line_fade(width, self.review_edge(), cx);
@@ -143,6 +144,7 @@ impl Kagan {
             .child(cell)
             .children(fade)
             .child(self.inline_comments(side, number, cx))
+            .child(self.inline_annotations(side, number, cx))
             .into_any_element()
     }
 

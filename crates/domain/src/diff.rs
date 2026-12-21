@@ -1,6 +1,10 @@
+use clap::ValueEnum;
 use serde::{Deserialize, Serialize};
 
 use crate::DiffScope;
+
+pub const ANNOTATION_BODY_MAX: usize = 4096;
+pub const ANNOTATIONS_PER_THREAD_MAX: usize = 200;
 
 /// One review note on a line or a range. Line numbers are 1-based.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -17,12 +21,37 @@ pub struct DiffNote {
     pub text: String,
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, ValueEnum)]
 #[serde(rename_all = "lowercase")]
+#[value(rename_all = "kebab-case")]
 pub enum DiffSide {
     Old,
     #[default]
     New,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, ValueEnum)]
+#[serde(rename_all = "kebab-case")]
+#[value(rename_all = "kebab-case")]
+pub enum AnnotationKind {
+    #[default]
+    Note,
+    Warn,
+    Issue,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DiffAnnotation {
+    pub id: String,
+    pub scope: DiffScope,
+    pub path: String,
+    pub side: DiffSide,
+    pub start: u32,
+    pub end: u32,
+    #[serde(default)]
+    pub kind: AnnotationKind,
+    pub body: String,
 }
 
 /// Formats notes as one user message.

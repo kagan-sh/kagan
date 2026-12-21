@@ -48,7 +48,7 @@ ui: `kg ui snapshot`, `kg ui click`, `kg ui fill`, `kg ui type`, `kg ui press`, 
 
 browser: `kg browser open`, `kg browser status`, `kg browser snapshot`, `kg browser goto`, `kg browser back`, `kg browser forward`, `kg browser reload`, `kg browser click`, `kg browser hover`, `kg browser fill`, `kg browser type`, `kg browser press`, `kg browser select`, `kg browser scroll`, `kg browser wait`, `kg browser console`, `kg browser eval`, `kg browser screenshot`, `kg browser close`, `kg browser tabs`, `kg browser tab-new`, `kg browser tab-select`, `kg browser tab-close`.
 
-diff: `kg diff list`, `kg diff show`, `kg diff commits`.
+diff: `kg diff list`, `kg diff show`, `kg diff commits`, `kg diff open`, `kg diff annotate`, `kg diff annotations`, `kg diff clear`.
 
 preview: `kg preview show` prints one file with the same rules as the Preview tab.
 

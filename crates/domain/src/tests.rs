@@ -1,9 +1,10 @@
 use crate::{
-    AgentTool, ApprovalDetail, Attachment, ConfigOp, Cursor, DiffNote, DiffScope, DiffSide,
-    EnvironmentSpec, Event, EventKind, ForkSource, Forks, InstructionsOp, InteractionOption, Op,
-    OpError, OpResult, PendingInteraction, PendingInteractionId, PluginId, PluginOp, ProjectBranch,
-    Thread, ThreadId, ThreadOp, ThreadStatus, Timestamp, ToolCall, TurnOutcome, UpdateState,
-    Visibility, WaitOutcome, branch_slug, format_notes, invalid_json,
+    ANNOTATION_BODY_MAX, AgentTool, AnnotationKind, ApprovalDetail, Attachment, ConfigOp, Cursor,
+    DiffAnnotation, DiffNote, DiffOp, DiffScope, DiffSide, EnvironmentSpec, Event, EventKind,
+    ForkSource, Forks, InstructionsOp, InteractionOption, Op, OpError, OpResult,
+    PendingInteraction, PendingInteractionId, PluginId, PluginOp, ProjectBranch, Thread, ThreadId,
+    ThreadOp, ThreadStatus, Timestamp, ToolCall, TurnOutcome, UpdateState, Visibility, WaitOutcome,
+    branch_slug, format_notes, invalid_json,
 };
 use serde_json::{Value, json};
 
@@ -2927,6 +2928,104 @@ fn a_continue_title_is_plain_text_and_an_edit_is_bounded() {
     );
     assert_eq!(edited("again"), Ok(()));
     assert!(edited(&"x".repeat(crate::TEXT_MAX + 1)).is_err());
+}
+
+#[test]
+fn diff_annotation_round_trips_and_defaults_to_note() {
+    let annotation = DiffAnnotation {
+        id: "ann_1".into(),
+        scope: DiffScope::Uncommitted,
+        path: "src/lib.rs".into(),
+        side: DiffSide::Old,
+        start: 4,
+        end: 6,
+        kind: AnnotationKind::Warn,
+        body: "check this".into(),
+    };
+    round_trip(
+        &annotation,
+        &json!({
+            "id": "ann_1",
+            "scope": "uncommitted",
+            "path": "src/lib.rs",
+            "side": "old",
+            "start": 4,
+            "end": 6,
+            "kind": "warn",
+            "body": "check this",
+        }),
+    );
+    let mut wire = serde_json::to_value(&annotation).unwrap();
+    wire.as_object_mut().unwrap().remove("kind");
+    let parsed: DiffAnnotation = serde_json::from_value(wire).unwrap();
+    assert_eq!(parsed.kind, AnnotationKind::Note);
+}
+
+#[test]
+fn diff_annotation_ops_are_checked() {
+    let thread = ThreadId("thr_1".into());
+    let open = |line| {
+        crate::check(&Op::Diff(DiffOp::Open {
+            thread_id: thread.clone(),
+            scope: None,
+            base: None,
+            rev: None,
+            worktree: None,
+            path: Some("notes.txt".into()),
+            line,
+            side: Some(DiffSide::New),
+        }))
+    };
+    assert_eq!(open(None), Ok(()));
+    assert_eq!(open(Some(1)), Ok(()));
+    assert!(open(Some(0)).is_err());
+
+    let annotate = |path: &str, line, end, body: String| {
+        crate::check(&Op::Diff(DiffOp::Annotate {
+            thread_id: thread.clone(),
+            scope: DiffScope::Uncommitted,
+            path: path.into(),
+            line,
+            end,
+            side: DiffSide::New,
+            kind: AnnotationKind::Note,
+            body,
+        }))
+    };
+    assert_eq!(annotate("notes.txt", 2, None, "ok".into()), Ok(()));
+    assert_eq!(annotate("notes.txt", 2, Some(4), "ok".into()), Ok(()));
+    assert!(annotate("", 2, None, "ok".into()).is_err());
+    assert!(annotate("notes.txt", 2, None, "   ".into()).is_err());
+    assert!(annotate("notes.txt", 0, None, "ok".into()).is_err());
+    assert!(annotate("notes.txt", 3, Some(2), "ok".into()).is_err());
+    assert!(annotate("notes.txt", 1, None, "x".repeat(ANNOTATION_BODY_MAX + 1)).is_err());
+    assert_eq!(
+        annotate("notes.txt", 1, None, "x".repeat(ANNOTATION_BODY_MAX)),
+        Ok(())
+    );
+
+    let list = |thread: ThreadId| {
+        crate::check(&Op::Diff(DiffOp::Annotations {
+            thread_id: thread,
+            scope: Some(DiffScope::Branch),
+            path: Some("notes.txt".into()),
+        }))
+    };
+    assert_eq!(list(thread.clone()), Ok(()));
+    assert!(list(ThreadId("bad id".into())).is_err());
+
+    let clear = |id: Option<&str>, path: Option<&str>, all| {
+        crate::check(&Op::Diff(DiffOp::Clear {
+            thread_id: thread.clone(),
+            id: id.map(str::to_owned),
+            path: path.map(str::to_owned),
+            all,
+        }))
+    };
+    assert!(clear(None, None, false).is_err());
+    assert_eq!(clear(Some("ann_1"), None, false), Ok(()));
+    assert_eq!(clear(None, Some("notes.txt"), false), Ok(()));
+    assert_eq!(clear(None, None, true), Ok(()));
 }
 
 #[cfg(unix)]

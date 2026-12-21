@@ -5,8 +5,8 @@ use std::collections::BTreeMap;
 use std::io::{self, BufRead, Write};
 
 use kg_domain::{
-    BrowserOp, Environment, Event, Op, OpError, OpResult, PendingInteraction, PendingInteractionId,
-    Project, SurfaceOp, Thread, ThreadId, UiOp,
+    BrowserOp, DiffOp, Environment, Event, Op, OpError, OpResult, PendingInteraction,
+    PendingInteractionId, Project, SurfaceOp, Thread, ThreadId, UiOp,
 };
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::Value;
@@ -153,6 +153,7 @@ pub enum HostUiJob {
     Op(UiOp),
     Surface(SurfaceOp),
     Browser(BrowserOp),
+    Diff(DiffOp),
     NewTheme {
         id: String,
         from: Option<String>,

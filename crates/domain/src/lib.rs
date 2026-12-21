@@ -28,8 +28,9 @@ mod usage;
 
 pub use cron::{Cron, CronError};
 pub use diff::{
-    BaseBranch, DiffCommit, DiffFile, DiffFileView, DiffHunk, DiffLine, DiffLineKind, DiffList,
-    DiffNote, DiffSide, DiffStatus, GitDetails, RepoChanges, RepoNote, RepoWorktree, ThreadDetails,
+    ANNOTATION_BODY_MAX, ANNOTATIONS_PER_THREAD_MAX, AnnotationKind, BaseBranch, DiffAnnotation,
+    DiffCommit, DiffFile, DiffFileView, DiffHunk, DiffLine, DiffLineKind, DiffList, DiffNote,
+    DiffSide, DiffStatus, GitDetails, RepoChanges, RepoNote, RepoWorktree, ThreadDetails,
     ThreadRepo, format_notes,
 };
 pub use event::{

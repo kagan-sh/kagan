@@ -48,7 +48,7 @@ crates/store/src/store/thread.rs 720
 crates/ui/src/kagan/chat/part.rs 995
 # Cost: the row title cut cache hashes borrowed fields before cloning keys on a miss and includes the extra-small space step in its dimensions: crates/ui/src/kagan/chat/work/row.rs (ceiling 625).
 crates/ui/src/kagan/chat/work/row.rs 625
-crates/ui/src/kagan/changes.rs 626
+crates/ui/src/kagan/changes.rs 671
 crates/ui/src/kagan/chat/body.rs 739
 crates/ui/src/kagan/chat/attach.rs 1058
 crates/ui/src/kagan/chat/mode.rs 671
@@ -56,7 +56,7 @@ crates/ui/src/kagan/chat/prototype.rs 599
 crates/ui/src/kagan/threads.rs 737
 crates/core/src/thread/mod.rs 646
 crates/ui/src/kagan/picker/render.rs 563
-crates/kg/src/cli.rs 610
+crates/kg/src/cli.rs 650
 crates/kg/src/socket.rs 430
 crates/plugins/src/authoring/manifest/mod.rs 270
 crates/core/src/automation/mod.rs 650
@@ -87,7 +87,7 @@ crates/core/src/workspace/mod.rs 696
 crates/ui/src/web_page.rs 589
 crates/terminal/src/pty.rs 293
 crates/ui/src/kagan/web_panel/native.rs 500
-crates/ui/src/ui_driver.rs 816
+crates/ui/src/ui_driver.rs 831
 crates/ui/src/web.rs 656
 crates/webview/src/macos/delegates.rs 499
 crates/webview/src/linux/webview.rs 618
@@ -110,7 +110,7 @@ crates/ui/src/kagan/browser/agent.rs 750
 crates/ui/src/kagan/shell.rs 612
 # Cost: RUST-07/28 background attachment staging and cached chat card/agent state add 40 lines to crates/ui/src/kagan/chat/attach.rs (ceiling 994), and RUST-28 embeds the cards entity in crates/ui/src/kagan/chat/composer.rs (ceiling 749); RUST-19's held-paste assertion adds a test-only accessor in crates/ui/src/terminal.rs (ceiling 727).
 crates/core/src/http.rs 622
-crates/domain/src/op/check.rs 620
+crates/domain/src/op/check.rs 675
 # Cost: 35 MiB blob-handle attachments add the size field and embed cap to crates/domain/src/event.rs (ceiling 614), URI-backed image checks to crates/domain/src/op/check.rs (ceiling 620), and disk-backed image staging with the preview test to crates/ui/src/kagan/chat/attach.rs (ceiling 1022).
 # Cost: review fixes for blob-handle attachments document the embed cap and keep serde's by-reference zero check in crates/domain/src/event.rs (ceiling 618, allow_expect 26) and stage URI-backed images as resources without a UI-thread read in crates/ui/src/kagan/chat/attach.rs (ceiling 1058).
 # Cost: Wave R5 Rust maintainability adds lock/log helpers, typed errors, Debug impls, webview parity fixes, and bool-to-enum changes across crates; ceilings raised for the listed files.
@@ -122,3 +122,4 @@ crates/domain/src/op/check.rs 620
 # Cost: host cleanup unlinks kg.sock on app quit in crates/kg/src/app.rs (ceiling 607), and the shared wire framing and topic cap live in crates/kg/src/socket/v1.rs (ceiling 603).
 crates/kg/src/app.rs 607
 crates/kg/src/socket/v1.rs 603
+# Cost: bidirectional agent diff annotations add window diff ops and validation to crates/domain/src/op/check.rs (ceiling 675), routing and window dispatch to crates/ui/src/ui_driver.rs (ceiling 831), output formatting to crates/kg/src/cli.rs (ceiling 650), and scope/base/rev/worktree filters to crates/ui/src/kagan/changes.rs (ceiling 671).

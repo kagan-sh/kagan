@@ -724,6 +724,28 @@ A thread environment's diff reads git and never writes the worktree [book:cli]. 
 - **Shows**: commits that can be reviewed, newest first [book:cli].
 - **Refused when**: a missing git — `failed` [docs:architecture] [op/].
 
+### `Open`
+
+- **Allowed when**: `thread_id` names a thread, and `line`, when given, is at least 1. `--scope`, `--base`, `--rev` and `--worktree` set the review scope and filter; `--side` defaults to new [book:cli].
+- **Changes**: shows the thread when it is not already shown, applies the scope and filter, opens the Review page on `path` or the Changes tab when no path is given, and scrolls to the line, unfolding it when needed.
+- **Refused when**: no window is open — `not-found`; an invalid field — `invalid` [op/].
+
+### `Annotate`
+
+- **Allowed when**: `path` and `body` are non-empty, `body` is at most 4096 bytes, `line` is at least 1, `end` is not before `line`, and the thread holds fewer than 200 agent annotations. `--scope` defaults to uncommitted, `--side` to new and `--kind` to note [book:cli].
+- **Changes**: adds an in-memory agent annotation for the window session and returns it with an `ann_N` id. Agent annotations stay separate from user review drafts and never enter Send review. Each renders inline below its anchor line on its side in both inline and side-by-side diffs with its kind, Reply and Dismiss; Reply opens a user comment draft anchored to the same side and range, and Dismiss removes the annotation. Files with annotations show a count in the review file tree.
+- **Refused when**: invalid fields — `invalid`; the thread is at 200 annotations — `invalid`; no window is open — `not-found` [op/].
+
+### `Annotations`
+
+- **Shows**: active agent annotations for the thread, filtered by `--scope` and the optional path [book:cli].
+- **Refused when**: an invalid thread id — `invalid`; no window is open — `not-found` [op/].
+
+### `Clear`
+
+- **Changes**: removes matching agent annotations by `--id`, by `--path`, or all of them with `--all`.
+- **Refused when**: none of `--id`, `--path` or `--all` is given — `invalid`; no window is open — `not-found` [op/].
+
 ## Preview
 
 One file, read-only, in the Preview tab of the right sidebar [docs:look]. The window shows the file on screen from a review, one the person picks, or a `file://` link clicked in a chat; `kg preview show` shows it in the tab and opens the named thread first [book:cli]. Nothing is edited, saved, searched or fetched, and there is no plugin entry.
