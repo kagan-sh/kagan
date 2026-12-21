@@ -434,7 +434,10 @@ impl Drafts {
             thread_id: None,
         });
         lane.flight = Some(save);
-        let task = Workspace::dispatch(op, cx);
+        let task = match crate::HostClient::try_global(cx) {
+            Some(client) => client.dispatch(op, cx),
+            None => Workspace::dispatch(op, cx),
+        };
         cx.spawn(async move |this, cx| {
             let result = task.await;
             let _ = this.update(cx, |kagan, cx| {

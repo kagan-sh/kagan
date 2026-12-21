@@ -86,18 +86,20 @@ impl Page {
     }
 
     fn reload(&mut self, cx: &mut Context<Self>) {
-        let project = Workspace::dispatch(
-            Op::Project(ProjectOp::Get {
-                id: self.project.clone(),
-            }),
-            cx,
-        );
-        let programs = Workspace::dispatch(
-            Op::Program(ProgramOp::Discover {
-                project_id: Some(self.project.clone()),
-            }),
-            cx,
-        );
+        let op = Op::Project(ProjectOp::Get {
+            id: self.project.clone(),
+        });
+        let project = match crate::HostClient::try_global(cx) {
+            Some(client) => client.dispatch(op, cx),
+            None => Workspace::dispatch(op, cx),
+        };
+        let op = Op::Program(ProgramOp::Discover {
+            project_id: Some(self.project.clone()),
+        });
+        let programs = match crate::HostClient::try_global(cx) {
+            Some(client) => client.dispatch(op, cx),
+            None => Workspace::dispatch(op, cx),
+        };
         self.load = Some(cx.spawn(async move |this, cx| {
             let project = project.await;
             let programs = programs.await;
@@ -124,7 +126,10 @@ impl Page {
             id: self.project.clone(),
             program: program.clone(),
         });
-        let task = Workspace::dispatch(op, cx);
+        let task = match crate::HostClient::try_global(cx) {
+            Some(client) => client.dispatch(op, cx),
+            None => Workspace::dispatch(op, cx),
+        };
         self.change = Some(cx.spawn(async move |this, cx| {
             let result = task.await;
             _ = this.update(cx, |this, cx| {

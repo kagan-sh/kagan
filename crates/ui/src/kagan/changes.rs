@@ -378,12 +378,13 @@ impl Kagan {
         self.changes.loading = LoadState::Reading;
         let scope = self.changes.scope;
         let worktrees: Vec<PathBuf> = self.right.worktrees.values().cloned().collect();
-        let listed = Workspace::dispatch(
-            Op::Diff(DiffOp::List {
-                query: query(key.thread.clone(), scope, worktrees),
-            }),
-            cx,
-        );
+        let op = Op::Diff(DiffOp::List {
+            query: query(key.thread.clone(), scope, worktrees),
+        });
+        let listed = match crate::HostClient::try_global(cx) {
+            Some(client) => client.dispatch(op, cx),
+            None => Workspace::dispatch(op, cx),
+        };
         let request = key.clone();
         self.changes.load = cx.spawn(async move |this, cx| {
             let listed = listed.await;

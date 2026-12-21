@@ -15,9 +15,7 @@ use kg_kit::component::menu::PopupMenuItem;
 use kg_kit::component::{h_flex, v_flex};
 use serde_json::{Value, json};
 
-use super::controls::control;
-use super::screen::Center;
-use super::{Kagan, Shown};
+use super::{Kagan, Shown, controls::control, screen::Center};
 use crate::design::geometry::pages;
 use crate::theme::{SpaceScale as _, SpaceStep, TypeScale as _, space};
 use crate::ui_observe::UiObserveExt as _;
@@ -565,11 +563,11 @@ pub(super) fn answer_with_fields(
     if crate::synthetic::refuse_for_person() {
         return;
     }
+    let asks = global(cx);
     let ask_id = asked.id.clone();
     let fields = match collect(asked, draft, cx) {
         Ok(fields) => fields,
         Err((field, message)) => {
-            let asks = global(cx);
             asks.update(cx, |asks, cx| {
                 if let Some(draft) = asks.drafts.get_mut(&ask_id) {
                     draft.clear_errors();
@@ -580,14 +578,15 @@ pub(super) fn answer_with_fields(
             return;
         }
     };
-    let asks = global(cx);
     asks.update(cx, |asks, _| {
         if let Some(draft) = asks.drafts.get_mut(&ask_id) {
             draft.clear_errors();
         }
     });
-    let answered = kg_core::Workspace::answer_fields(thread, asked.id.clone(), option, fields, cx);
-    let ask_id = asked.id.clone();
+    let answered = match crate::HostClient::try_global(cx) {
+        Some(client) => client.answer(thread, asked.id.clone(), option, fields, cx),
+        None => kg_core::Workspace::answer_fields(thread, asked.id.clone(), option, fields, cx),
+    };
     cx.spawn(async move |cx| {
         if let Err(error) = answered.await {
             cx.update(|cx| {

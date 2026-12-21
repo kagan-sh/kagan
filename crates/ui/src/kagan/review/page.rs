@@ -187,17 +187,18 @@ impl Kagan {
             .filter_map(|path| {
                 let key = self.viewed_key(&path, cx)?;
                 let mark = self.changes.viewed.get(&key)?.clone();
-                let task = Workspace::dispatch(
-                    Op::Diff(DiffOp::Show {
-                        query: super::super::changes::query(
-                            thread.clone(),
-                            scope,
-                            worktree.clone().into_iter().collect(),
-                        ),
-                        path,
-                    }),
-                    cx,
-                );
+                let op = Op::Diff(DiffOp::Show {
+                    query: super::super::changes::query(
+                        thread.clone(),
+                        scope,
+                        worktree.clone().into_iter().collect(),
+                    ),
+                    path,
+                });
+                let task = match crate::HostClient::try_global(cx) {
+                    Some(client) => client.dispatch(op, cx),
+                    None => Workspace::dispatch(op, cx),
+                };
                 Some((key, mark, task))
             })
             .collect();

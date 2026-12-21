@@ -1,4 +1,5 @@
 use crate::theme::{SpaceStep, TypeScale as _, space};
+use std::collections::BTreeMap;
 use std::rc::Rc;
 
 use gpui::prelude::FluentBuilder as _;
@@ -532,9 +533,11 @@ fn answer(
     if crate::synthetic::refuse_for_person() {
         return;
     }
-    let answered = match thread {
-        Some(thread) => Workspace::answer(&thread, id, option, cx),
-        None => Workspace::answer_standalone(id, option, cx),
+    let answered = match (thread, crate::HostClient::try_global(cx)) {
+        (Some(thread), Some(client)) => client.answer(&thread, id, option, BTreeMap::new(), cx),
+        (Some(thread), None) => Workspace::answer(&thread, id, option, cx),
+        (None, Some(client)) => client.answer_standalone(id, option, cx),
+        (None, None) => Workspace::answer_standalone(id, option, cx),
     };
     let failed = Rc::clone(failed);
     cx.spawn(async move |cx| {
