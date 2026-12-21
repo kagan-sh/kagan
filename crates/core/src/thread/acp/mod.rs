@@ -1,8 +1,9 @@
-use gpui::{AppContext as _, AsyncApp, Entity, Task, WeakEntity};
+use gpui::{AsyncApp, Entity, WeakEntity};
 use kg_domain::{Attachment, Conversation, Cursor, ForkSource, Link, OpError, OpResult, ThreadId};
 
 use crate::Thread;
 use crate::host::database::Result;
+use crate::runtime::RuntimeTask;
 use crate::thread::agent::Start;
 use crate::thread::turn_state::Source;
 use crate::workspace::closed;
@@ -76,7 +77,7 @@ pub(crate) struct Acp {
     placed: std::collections::HashMap<String, u64>,
     prompted: Option<u64>,
     unplaced: Option<map::Cursor>,
-    _connection: Task<()>,
+    _connection: RuntimeTask<()>,
 }
 
 impl Acp {
@@ -145,14 +146,21 @@ pub(super) async fn start(
     };
     let (events, received) = async_channel::unbounded();
     let (commands, sent) = async_channel::unbounded();
-    let runtime = crate::runtime::Runtime::gpui(cx.background_executor().clone());
+    let runtime = crate::workspace::runtime(this, cx)?;
     let protocol = launch.protocol;
-    let connection = cx.background_spawn(async move {
-        match protocol {
-            kg_domain::ChatProtocol::Acp => client::run(launch, runtime, events, sent).await,
-            kg_domain::ChatProtocol::PiRpc => pi::run(launch, runtime, events, sent).await,
-        }
-    });
+    let connection = {
+        let run_runtime = runtime.clone();
+        runtime.spawn(async move {
+            match protocol {
+                kg_domain::ChatProtocol::Acp => {
+                    client::run(launch, run_runtime, events, sent).await;
+                }
+                kg_domain::ChatProtocol::PiRpc => {
+                    pi::run(launch, run_runtime, events, sent).await;
+                }
+            }
+        })
+    };
     let id = record.id.clone();
     let again = matches!(start, Start::Again);
     let consumer = {

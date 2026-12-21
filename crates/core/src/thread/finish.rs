@@ -47,7 +47,7 @@ pub(crate) async fn ended(
     ) {
         return Ok(OpResult::Done);
     }
-    let now = cx.background_executor().now();
+    let now = crate::workspace::runtime(this, cx)?.now();
     thread.update(cx, |thread, _| thread.turn.apply(Signal::Ended, now));
     this.update(cx, |workspace, _| workspace.watch.wake())
         .map_err(closed)?;

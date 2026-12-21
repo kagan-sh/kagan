@@ -1,12 +1,12 @@
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 
-use gpui::{AppContext as _, AsyncApp, WeakEntity};
+use gpui::{AsyncApp, WeakEntity};
 use kg_domain::{EventKind, Link, NoticeSeverity, OpError, OpResult, ThreadId};
 use serde_json::Value;
 
 use crate::host::database::Result;
-use crate::workspace::closed;
+use crate::workspace::{closed, runtime};
 use crate::{PluginRequest, Workspace, skill};
 
 use super::conversation;
@@ -60,7 +60,9 @@ pub(super) async fn variables(
     // The person's variables come first, so kagan's own names are set after them.
     let mut env = crate::host::variables::for_project(&data_dir, &record.project_id)?;
     // The first call waits for the login shell, so it runs off the window's thread.
-    let path = cx.background_spawn(async { kg_process::user_path() }).await;
+    let path = runtime(this, cx)?
+        .spawn_blocking(kg_process::user_path)
+        .await;
     env.extend(environment(
         record.id.0.as_str(),
         record.project_id.0.as_str(),
@@ -243,6 +245,7 @@ async fn configure(input: Setup<'_>, cx: &mut AsyncApp) -> Result<Configured> {
     let kimi_home = this
         .update(cx, |workspace, _| workspace.home_set("KIMI_CODE_HOME"))
         .map_err(closed)?;
+    let rt = runtime(this, cx)?;
     let (skills_root, skills, skill_errors) =
         skill::mirror(this, agent.clone(), record.project_id.clone(), cx).await?;
     let hooks = record.link == Link::Terminal && sets_hooks(*known, typed);
@@ -258,7 +261,7 @@ async fn configure(input: Setup<'_>, cx: &mut AsyncApp) -> Result<Configured> {
         skills_root: &skills_root,
         kimi_home: kimi_home.as_deref(),
     };
-    write_agent_files(known, files, cx).await?;
+    write_agent_files(known, files, &rt).await?;
 
     let roots = known.spec().skill_roots;
     let mut warning = None;
@@ -276,7 +279,7 @@ async fn configure(input: Setup<'_>, cx: &mut AsyncApp) -> Result<Configured> {
     }
     if !roots.is_empty()
         && let Err(error) =
-            files::link_skills(folder, &skills_root, &agent, &skills, roots, cx).await
+            files::link_skills(folder, &skills_root, &agent, &skills, roots, &rt).await
     {
         let text = format!(
             "kagan could not offer the composed skills in {}: {error}",
@@ -412,23 +415,20 @@ pub(crate) use note::{note_in_mcp, note_with};
 use files::{environment, flags, write_agent_files};
 
 pub(crate) async fn forget(this: &WeakEntity<Workspace>, ids: Vec<ThreadId>, cx: &mut AsyncApp) {
-    let Ok(data_dir) = this.update(cx, |workspace, _| workspace.data_dir.clone()) else {
+    let Ok((data_dir, rt)) = this.update(cx, |w, _| (w.data_dir.clone(), w.runtime.clone())) else {
         return;
     };
-    cx.background_spawn(async move {
+    let task = rt.spawn_blocking(move || {
         for id in ids {
-            let folder = files::thread_dir(&data_dir.join("agent"), &id.0);
-            if let Err(error) = std::fs::remove_dir_all(&folder)
+            let dir = files::thread_dir(&data_dir.join("agent"), &id.0);
+            if let Err(error) = std::fs::remove_dir_all(&dir)
                 && error.kind() != std::io::ErrorKind::NotFound
             {
-                crate::log::error(format_args!(
-                    "could not remove {}: {error}",
-                    folder.display()
-                ));
+                crate::log::error(format_args!("could not remove {}: {error}", dir.display()));
             }
         }
-    })
-    .await;
+    });
+    task.await;
 }
 #[cfg(test)]
 mod tests;

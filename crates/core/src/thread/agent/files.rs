@@ -1,10 +1,10 @@
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 
-use gpui::{AppContext as _, AsyncApp};
 use serde_json::json;
 
 use crate::host::database::Result;
+use crate::runtime::Runtime;
 
 use super::Known;
 
@@ -25,7 +25,7 @@ pub(super) struct AgentFiles<'a> {
 pub(super) async fn write_agent_files(
     known: &Known,
     files: AgentFiles<'_>,
-    cx: &mut AsyncApp,
+    runtime: &Runtime,
 ) -> Result<()> {
     let AgentFiles {
         hooks,
@@ -40,8 +40,10 @@ pub(super) async fn write_agent_files(
         allow_native_subagents: _,
     } = files;
     match known {
-        Known::Claude => write_files(claude_files(agent, id, cli, socket, note, hooks), cx).await,
-        Known::Pi => write_files(pi_files(agent, id, note), cx).await,
+        Known::Claude => {
+            write_files(claude_files(agent, id, cli, socket, note, hooks), runtime).await
+        }
+        Known::Pi => write_files(pi_files(agent, id, note), runtime).await,
         Known::Codex | Known::Kimi | Known::OpenCode => Ok(()),
     }
 }
@@ -179,7 +181,7 @@ pub(super) async fn link_skills(
     owned_root: &Path,
     names: &[String],
     roots: &[&str],
-    cx: &mut AsyncApp,
+    runtime: &Runtime,
 ) -> std::io::Result<()> {
     let folder = folder.to_owned();
     let skills_root = skills_root.to_owned();
@@ -189,15 +191,16 @@ pub(super) async fn link_skills(
         .iter()
         .map(|root| (*root).to_owned())
         .collect::<Vec<_>>();
-    cx.background_spawn(async move {
-        let _turn = links_turn();
-        for root in &roots {
-            let owned = link_root(&folder, &skills_root, &owned_root, &names, root)?;
-            hide_from_git(&folder, root, &owned)?;
-        }
-        Ok(())
-    })
-    .await
+    runtime
+        .spawn_blocking(move || {
+            let _turn = links_turn();
+            for root in &roots {
+                let owned = link_root(&folder, &skills_root, &owned_root, &names, root)?;
+                hide_from_git(&folder, root, &owned)?;
+            }
+            Ok(())
+        })
+        .await
 }
 
 fn links_turn() -> std::sync::MutexGuard<'static, ()> {
@@ -389,17 +392,18 @@ fn pi_files(agent: &Path, id: &str, note: &str) -> Vec<(PathBuf, String)> {
     vec![(note_path(agent, id), note.to_owned())]
 }
 
-async fn write_files(files: Vec<(PathBuf, String)>, cx: &mut AsyncApp) -> Result<()> {
-    cx.background_spawn(async move {
-        for (path, text) in files {
-            if let Some(parent) = path.parent() {
-                std::fs::create_dir_all(parent)?;
+async fn write_files(files: Vec<(PathBuf, String)>, runtime: &Runtime) -> Result<()> {
+    runtime
+        .spawn_blocking(move || {
+            for (path, text) in files {
+                if let Some(parent) = path.parent() {
+                    std::fs::create_dir_all(parent)?;
+                }
+                std::fs::write(path, text)?;
             }
-            std::fs::write(path, text)?;
-        }
-        Ok(())
-    })
-    .await
+            Ok(())
+        })
+        .await
 }
 
 fn mcp_config(id: &str, cli: &Path, socket: Option<&OsStr>) -> String {
