@@ -4,7 +4,14 @@ use std::sync::Arc;
 use gpui::{App, Entity, Global, Task};
 use kg_core::{CoreEventSubscription, Grid, Workspace, WorkspaceSnapshot};
 use kg_domain::{MessageOrigin, Op, OpError, OpResult, PendingInteractionId, ThreadId};
+use kg_protocol::GridSnapshot;
 use serde_json::Value;
+
+mod remote;
+#[cfg(test)]
+mod remote_test;
+
+pub use remote::{RemoteHostClient, RemoteTarget};
 
 #[derive(Clone, Debug)]
 pub struct HostClient {
@@ -14,6 +21,7 @@ pub struct HostClient {
 #[derive(Clone, Debug)]
 enum HostTransport {
     InProcess(Entity<Workspace>),
+    Remote(Arc<RemoteHostClient>),
 }
 
 impl Global for HostClient {}
@@ -24,6 +32,19 @@ impl HostClient {
         cx.set_global(Self {
             transport: HostTransport::InProcess(workspace),
         });
+    }
+
+    pub fn install_remote(remote: Arc<RemoteHostClient>, cx: &mut App) {
+        cx.set_global(Self {
+            transport: HostTransport::Remote(remote),
+        });
+    }
+
+    #[doc = "# Errors\n\nReturns an error when the remote host cannot be reached or refuses the session."]
+    pub fn connect_remote(target: RemoteTarget, cx: &mut App) -> Result<(), OpError> {
+        let remote = RemoteHostClient::connect(target)?;
+        Self::install_remote(remote, cx);
+        Ok(())
     }
 
     #[must_use]
@@ -40,6 +61,7 @@ impl HostClient {
     pub fn workspace(&self) -> Option<&Entity<Workspace>> {
         match &self.transport {
             HostTransport::InProcess(workspace) => Some(workspace),
+            HostTransport::Remote(_) => None,
         }
     }
 
@@ -47,12 +69,14 @@ impl HostClient {
     pub fn snapshot(&self, cx: &App) -> Arc<WorkspaceSnapshot> {
         match &self.transport {
             HostTransport::InProcess(workspace) => workspace.read(cx).snapshot(cx),
+            HostTransport::Remote(remote) => remote.snapshot(),
         }
     }
 
     pub fn dispatch(&self, op: Op, cx: &mut App) -> Task<Result<OpResult, OpError>> {
         match &self.transport {
             HostTransport::InProcess(_) => Workspace::dispatch(op, cx),
+            HostTransport::Remote(remote) => remote.dispatch(op, cx),
         }
     }
 
@@ -64,6 +88,7 @@ impl HostClient {
     ) -> Task<Result<OpResult, OpError>> {
         match &self.transport {
             HostTransport::InProcess(_) => Workspace::dispatch_with_origin(op, origin, cx),
+            HostTransport::Remote(remote) => remote.dispatch(op, cx),
         }
     }
 
@@ -79,6 +104,9 @@ impl HostClient {
             HostTransport::InProcess(_) => {
                 Workspace::answer_fields(thread_id, interaction_id, option_id, fields, cx)
             }
+            HostTransport::Remote(remote) => {
+                remote.answer(thread_id, interaction_id, option_id, fields, cx)
+            }
         }
     }
 
@@ -91,6 +119,9 @@ impl HostClient {
         match &self.transport {
             HostTransport::InProcess(_) => {
                 Workspace::answer_standalone(interaction_id, option_id, cx)
+            }
+            HostTransport::Remote(remote) => {
+                remote.answer_standalone(interaction_id, option_id, cx)
             }
         }
     }
@@ -105,6 +136,9 @@ impl HostClient {
             HostTransport::InProcess(_) => {
                 Workspace::cancel_question(thread_id, interaction_id, cx)
             }
+            HostTransport::Remote(_) => Task::ready(Err(OpError::Invalid(
+                "cancelling a question over remote host is not supported yet".into(),
+            ))),
         }
     }
 
@@ -112,6 +146,21 @@ impl HostClient {
     pub fn grid(&self, thread_id: &ThreadId, terminal: Option<u32>, cx: &App) -> Option<Arc<Grid>> {
         match &self.transport {
             HostTransport::InProcess(workspace) => workspace.read(cx).grid(thread_id, terminal),
+            HostTransport::Remote(_) => None,
+        }
+    }
+
+    pub fn grid_snapshot(
+        &self,
+        thread_id: &ThreadId,
+        cx: &mut App,
+    ) -> Task<Result<Option<GridSnapshot>, OpError>> {
+        match &self.transport {
+            HostTransport::InProcess(workspace) => Task::ready(Ok(workspace
+                .read(cx)
+                .grid(thread_id, None)
+                .map(|grid| GridSnapshot::from(grid.as_ref())))),
+            HostTransport::Remote(remote) => remote.grid_snapshot(thread_id, cx),
         }
     }
 
@@ -119,6 +168,7 @@ impl HostClient {
     pub fn subscribe_events(&self, cx: &App) -> CoreEventSubscription {
         match &self.transport {
             HostTransport::InProcess(workspace) => workspace.read(cx).subscribe_events(),
+            HostTransport::Remote(remote) => remote.subscribe_events(),
         }
     }
 }
@@ -321,8 +371,12 @@ mod tests {
             cx.foreground_executor().block_test(cancelled).unwrap(),
             OpResult::Done
         ));
+        let asked = cx.foreground_executor().block_test(asked).unwrap();
+        assert!(matches!(
+            asked,
+            OpResult::Answered { option, .. } if option == "cancel"
+        ));
         assert!(pending(cx, &thread).is_empty());
-        asked.detach();
     }
 
     #[gpui::test]

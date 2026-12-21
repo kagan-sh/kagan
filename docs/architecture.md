@@ -25,6 +25,7 @@ kg ──► ui ──► plugins ──► core ──► store ──► domai
  │      │        └──► watch
  │      ├──► core
  │      ├──► domain
+ │      ├──► protocol
  │      ├──► webview
  │      ├──► watch
  │      └──► kg-kit
