@@ -364,8 +364,9 @@ pub(crate) fn forget_later(
     timeout: Duration,
     cx: &mut Context<PluginHost>,
 ) {
-    cx.spawn(async move |_, cx| {
-        let timer = async_runtime(cx).timer(timeout);
+    let runtime = crate::runtime::app_runtime(cx);
+    cx.spawn(async move |_, _| {
+        let timer = runtime.timer(timeout);
         // Nobody reads the reply; waiting only frees the job when it settles or times out.
         let _ = jobs.settled(&id, &replied, timer).await;
     })

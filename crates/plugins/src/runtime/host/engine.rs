@@ -98,20 +98,26 @@ async fn on_worker<R: Send + Unpin + 'static>(
     runtime: &kg_core::Runtime,
     future: impl Future<Output = R> + Send + 'static,
 ) -> R {
-    #[cfg(test)]
-    {
-        if let kg_core::Runtime::Gpui(executor) = runtime
-            && executor.is_test()
-        {
-            executor.allow_parking();
-            let (sender, receiver) = async_channel::bounded(1);
-            std::thread::spawn(move || {
-                let _ = sender.send_blocking(futures::executor::block_on(future));
-            });
-            return receiver.recv().await.expect("the background task ended");
+    match runtime {
+        kg_core::Runtime::Tokio(_) => {
+            runtime
+                .spawn_blocking(move || futures::executor::block_on(future))
+                .await
+        }
+        kg_core::Runtime::Gpui(executor) => {
+            #[cfg(test)]
+            if executor.is_test() {
+                executor.allow_parking();
+                let (sender, receiver) = async_channel::bounded(1);
+                std::thread::spawn(move || {
+                    let _ = sender.send_blocking(futures::executor::block_on(future));
+                });
+                return receiver.recv().await.expect("the background task ended");
+            }
+            let _ = executor;
+            runtime.spawn(future).await
         }
     }
-    runtime.spawn(future).await
 }
 
 pub(crate) struct Runtime {
