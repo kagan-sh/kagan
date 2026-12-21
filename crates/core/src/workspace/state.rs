@@ -361,6 +361,8 @@ impl Workspace {
         this.update(cx, |workspace, cx| {
             if structural {
                 workspace.touch();
+            } else {
+                workspace.invalidate_snapshot();
             }
             // A thread's own clock is its log's, so a watcher reading `updatedAt` sees a stall.
             if let Some(thread) = workspace.threads.get(&thread_id) {
@@ -368,7 +370,6 @@ impl Workspace {
                     thread.record.updated_at = thread.record.updated_at.max(at);
                 });
             }
-            workspace.invalidate_snapshot();
             let run = events
                 .iter()
                 .rev()

@@ -34,7 +34,7 @@ impl Workspace {
         true
     }
     /// Clones `View` on the foreground and builds the newest `cap` bytes of plain text on
-    /// the background executor.
+    /// the runtime.
     pub fn thread_output(id: &ThreadId, cap: usize, cx: &mut App) -> RuntimeTask<Result<String>> {
         let (lines, runtime) = {
             let workspace = Self::global(cx).read(cx);
@@ -44,10 +44,7 @@ impl Workspace {
             )
         };
         match lines {
-            None => {
-                let id = id.clone();
-                runtime.spawn(async move { Err(missing("thread", &id)) })
-            }
+            None => RuntimeTask::ready(Err(missing("thread", id))),
             Some(lines) => runtime.spawn_blocking(move || Ok(lines.tail(cap))),
         }
     }

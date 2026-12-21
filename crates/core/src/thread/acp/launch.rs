@@ -1,7 +1,7 @@
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 
-use gpui::{AppContext as _, AsyncApp, WeakEntity};
+use gpui::{AsyncApp, WeakEntity};
 use kg_domain::{ChatProtocol, OpError, ThreadId};
 
 use crate::Workspace;
@@ -9,7 +9,7 @@ use crate::host::database::Result;
 use crate::thread::agent::{self, Start};
 use crate::thread::resolve_acp;
 use crate::thread::terminal::utf8_locale;
-use crate::workspace::closed;
+use crate::workspace::{closed, runtime};
 
 use super::client::{Launch, Opening, Session};
 use super::wire::{EnvVariable, McpServerStdio};
@@ -65,7 +65,7 @@ pub(super) async fn launch(
         })
         .map_err(closed)?;
     let mut env = integration.env;
-    if let Some(locale) = cx.background_spawn(async { utf8_locale() }).await {
+    if let Some(locale) = runtime(this, cx)?.spawn_blocking(utf8_locale).await {
         env.push(("LANG".into(), locale.into()));
     }
     let mut args = program.args;
