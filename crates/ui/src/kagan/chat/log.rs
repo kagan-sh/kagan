@@ -143,10 +143,7 @@ impl ChatView {
             .iter()
             .rev()
             .zip(self.transcript.rows.iter().rev())
-            .take_while(|(old, new)| {
-                old.id == new.id
-                    && std::mem::discriminant(&old.kind) == std::mem::discriminant(&new.kind)
-            })
+            .take_while(|(old, new)| old.same_shape(new))
             .count();
         let old_changed = old.len() - kept;
         let new_changed = rows - kept;
@@ -161,7 +158,8 @@ impl ChatView {
             if old_changed == 0 && new_changed == 0 {
                 cx.notify();
             } else {
-                state.splice(0..old_changed, new_changed, cx);
+                let old_end = old_changed.min(state.item_count());
+                state.splice(0..old_end, new_changed, cx);
             }
             // A scroll still landing after the list was rebuilt reaches a row no longer here, so
             // the list stays where it is until a row names its place.
@@ -177,11 +175,6 @@ impl ChatView {
         });
         self.refresh_commands();
         self.sync(cx);
-    }
-
-    #[cfg(test)]
-    pub(crate) fn refold_now(&mut self, cx: &mut Context<Self>) {
-        self.refold(cx);
     }
 
     // The person reached the top of what this transcript holds: the page above it joins.
