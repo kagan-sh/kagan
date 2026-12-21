@@ -1,5 +1,6 @@
 use std::rc::Rc;
 
+use crate::HostClient;
 use crate::design;
 use crate::design::geometry::pages;
 use crate::theme::{SpaceStep, TypeScale as _, space};
@@ -59,7 +60,10 @@ impl Kagan {
         list.state
             .update(cx, |state, cx| state.set_loading(true, window, cx));
         let text = query.to_owned();
-        let task = Workspace::dispatch(Op::SavedPrompt(SavedPromptOp::Search { text }), cx);
+        let task = match HostClient::try_global(cx) {
+            Some(host) => host.dispatch(Op::SavedPrompt(SavedPromptOp::Search { text }), cx),
+            None => Workspace::dispatch(Op::SavedPrompt(SavedPromptOp::Search { text }), cx),
+        };
         list.search = cx.spawn_in(window, async move |this, cx| {
             let result = task.await;
             _ = this.update_in(cx, |this, window, cx| {
@@ -249,7 +253,10 @@ impl Kagan {
                 file: None,
             },
         };
-        let task = Workspace::dispatch(Op::SavedPrompt(op), cx);
+        let task = match HostClient::try_global(cx) {
+            Some(host) => host.dispatch(Op::SavedPrompt(op), cx),
+            None => Workspace::dispatch(Op::SavedPrompt(op), cx),
+        };
         cx.spawn_in(window, async move |this, cx| {
             let result = task.await;
             _ = this.update_in(cx, |this, window, cx| {
@@ -284,12 +291,18 @@ impl Kagan {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let task = Workspace::dispatch(Op::SavedPrompt(SavedPromptOp::Star { id, starred }), cx);
+        let task = match HostClient::try_global(cx) {
+            Some(host) => host.dispatch(Op::SavedPrompt(SavedPromptOp::Star { id, starred }), cx),
+            None => Workspace::dispatch(Op::SavedPrompt(SavedPromptOp::Star { id, starred }), cx),
+        };
         self.after_saved(task, window, cx);
     }
 
     fn delete_saved(&mut self, id: SavedPromptId, window: &mut Window, cx: &mut Context<Self>) {
-        let task = Workspace::dispatch(Op::SavedPrompt(SavedPromptOp::Delete { id }), cx);
+        let task = match HostClient::try_global(cx) {
+            Some(host) => host.dispatch(Op::SavedPrompt(SavedPromptOp::Delete { id }), cx),
+            None => Workspace::dispatch(Op::SavedPrompt(SavedPromptOp::Delete { id }), cx),
+        };
         self.after_saved(task, window, cx);
         // The question about the delete is in the Questions panel, which the open list would cover.
         _ = self.close_commands(window, cx);
@@ -329,7 +342,10 @@ impl Kagan {
             cx.notify();
             return;
         };
-        let task = Workspace::dispatch(Op::SavedPrompt(SavedPromptOp::Send { id, thread_id }), cx);
+        let task = match HostClient::try_global(cx) {
+            Some(host) => host.dispatch(Op::SavedPrompt(SavedPromptOp::Send { id, thread_id }), cx),
+            None => Workspace::dispatch(Op::SavedPrompt(SavedPromptOp::Send { id, thread_id }), cx),
+        };
         cx.spawn_in(window, async move |this, cx| {
             let result = task.await;
             _ = this.update_in(cx, |this, window, cx| match result {

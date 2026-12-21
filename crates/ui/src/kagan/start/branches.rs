@@ -10,6 +10,7 @@ use super::{
     BranchPick, Branches, ProjectIntent, StartFolder, base_of, pinned_setup, project_kind,
     project_path,
 };
+use crate::HostClient;
 use crate::kagan::{
     DeleteSavedProgram, Kagan, PinSavedProgram, RenameSavedProgram, RetryBranches, RetryPrograms,
     SaveSavedProgram, Shown, ToggleCustomCommand, UseChatLink, UseProjectFolder, UseTerminalLink,
@@ -18,12 +19,13 @@ use crate::kagan::{
 impl Kagan {
     pub(in crate::kagan) fn load_branches(&mut self, project: ProjectId, cx: &mut Context<Self>) {
         let epoch = self.start.setup_epoch;
-        let task = Workspace::dispatch(
-            Op::Environment(EnvironmentOp::Branches {
-                project_id: project.clone(),
-            }),
-            cx,
-        );
+        let op = Op::Environment(EnvironmentOp::Branches {
+            project_id: project.clone(),
+        });
+        let task = match HostClient::try_global(cx) {
+            Some(host) => host.dispatch(op, cx),
+            None => Workspace::dispatch(op, cx),
+        };
         self.start.load = Some(cx.spawn(async move |this, cx| {
             let branches = match task.await {
                 Ok(OpResult::Branches(branches)) => Branches::Loaded(branches),
@@ -395,7 +397,10 @@ impl Kagan {
         }));
         self.start.setup_failure = None;
         self.start.starting = true;
-        let task = Workspace::dispatch(Op::Thread(run), cx);
+        let task = match HostClient::try_global(cx) {
+            Some(host) => host.dispatch(Op::Thread(run), cx),
+            None => Workspace::dispatch(Op::Thread(run), cx),
+        };
         let window = window.window_handle();
         self.start.run = Some(cx.spawn(async move |this, cx| {
             let result = task.await;

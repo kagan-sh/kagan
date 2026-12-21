@@ -1,5 +1,6 @@
 use std::time::Duration;
 
+use crate::HostClient;
 use crate::theme::{FOCUS_WIDTH, SpaceStep, TypeScale as _, radius, space};
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
@@ -438,7 +439,10 @@ impl Kagan {
         let Some(id) = self.tabs.thread.clone() else {
             return;
         };
-        let read = Workspace::dispatch(Op::Thread(ThreadOp::Links { id: id.clone() }), cx);
+        let read = match HostClient::try_global(cx) {
+            Some(host) => host.dispatch(Op::Thread(ThreadOp::Links { id: id.clone() }), cx),
+            None => Workspace::dispatch(Op::Thread(ThreadOp::Links { id: id.clone() }), cx),
+        };
         self.tabs.looking = Some(cx.spawn(async move |this, cx| {
             let Ok(OpResult::Links(links)) = read.await else {
                 return;

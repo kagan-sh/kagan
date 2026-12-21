@@ -1,3 +1,4 @@
+use crate::HostClient;
 use gpui::{AppContext as _, Context, Entity, Focusable as _, Window};
 use kg_core::Workspace;
 use kg_domain::{Op, ProjectId, SkillOp};
@@ -97,15 +98,16 @@ impl Page {
             return;
         };
         let name = input.read(cx).value().trim().to_owned();
-        let made = Workspace::dispatch(
-            Op::Skill(SkillOp::New {
-                name: name.clone(),
-                project: self.save == Save::Project && self.project.is_some(),
-                template: self.template,
-                project_id: self.project.clone(),
-            }),
-            cx,
-        );
+        let op = Op::Skill(SkillOp::New {
+            name: name.clone(),
+            project: self.save == Save::Project && self.project.is_some(),
+            template: self.template,
+            project_id: self.project.clone(),
+        });
+        let made = match HostClient::try_global(cx) {
+            Some(host) => host.dispatch(op, cx),
+            None => Workspace::dispatch(op, cx),
+        };
         self.detail_task = Some(cx.spawn(async move |this, cx| {
             let result = made.await;
             _ = this.update(cx, |page, cx| {

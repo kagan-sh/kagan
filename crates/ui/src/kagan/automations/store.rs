@@ -1,3 +1,4 @@
+use crate::HostClient;
 use gpui::{Context, Window};
 use kg_core::Workspace;
 use kg_domain::{AutomationOp, Link, Op, OpResult, Program, ProgramOp, ProjectOp};
@@ -6,11 +7,22 @@ use super::Page;
 
 impl Page {
     pub(super) fn reload(&mut self, cx: &mut Context<Self>) {
-        let listed =
-            Workspace::dispatch(Op::Automation(AutomationOp::List { project_id: None }), cx);
-        let projects = Workspace::dispatch(Op::Project(ProjectOp::List), cx);
-        let programs =
-            Workspace::dispatch(Op::Program(ProgramOp::Discover { project_id: None }), cx);
+        let listed = match HostClient::try_global(cx) {
+            Some(host) => {
+                host.dispatch(Op::Automation(AutomationOp::List { project_id: None }), cx)
+            }
+            None => {
+                Workspace::dispatch(Op::Automation(AutomationOp::List { project_id: None }), cx)
+            }
+        };
+        let projects = match HostClient::try_global(cx) {
+            Some(host) => host.dispatch(Op::Project(ProjectOp::List), cx),
+            None => Workspace::dispatch(Op::Project(ProjectOp::List), cx),
+        };
+        let programs = match HostClient::try_global(cx) {
+            Some(host) => host.dispatch(Op::Program(ProgramOp::Discover { project_id: None }), cx),
+            None => Workspace::dispatch(Op::Program(ProgramOp::Discover { project_id: None }), cx),
+        };
         self.load = Some(cx.spawn(async move |this, cx| {
             let listed = listed.await;
             let projects = projects.await;
