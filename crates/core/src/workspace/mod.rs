@@ -222,6 +222,7 @@ pub struct Workspace {
     clock: (kg_domain::Timestamp, Instant),
     pub(crate) refresh: state::Refresh,
     pub(crate) bus: crate::bus::CoreEventBus,
+    pub(crate) snapshot_generation: u64,
     snapshot: std::sync::Mutex<Option<std::sync::Arc<crate::bus::WorkspaceSnapshot>>>,
     #[cfg(any(test, feature = "test"))]
     pub(crate) holds: BTreeMap<Hold, async_channel::Receiver<()>>,
@@ -372,6 +373,7 @@ impl Workspace {
                         requests,
                         refresh: state::Refresh::default(),
                         bus: crate::bus::CoreEventBus::default(),
+                        snapshot_generation: 0,
                         snapshot: std::sync::Mutex::new(None),
                         #[cfg(any(test, feature = "test"))]
                         holds: BTreeMap::new(),
@@ -652,6 +654,11 @@ impl Workspace {
                 .await
                 .unwrap_or((None, Err(closed("workspace closed"))))
         }))
+    }
+
+    pub(crate) fn invalidate_snapshot(&mut self) {
+        self.snapshot_generation += 1;
+        *kg_process::lock(&self.snapshot) = None;
     }
 
     fn finish_preparing(&mut self, project: &ProjectId) {

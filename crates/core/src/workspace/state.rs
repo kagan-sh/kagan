@@ -38,7 +38,7 @@ impl Workspace {
     }
     #[must_use]
     pub fn snapshot(&self, cx: &App) -> Arc<WorkspaceSnapshot> {
-        let generation = self.refresh.generation;
+        let generation = self.snapshot_generation;
         let mut cached = kg_process::lock(&self.snapshot);
         if let Some(hit) = cached.as_ref().filter(|s| s.generation == generation) {
             return Arc::clone(hit);
@@ -228,6 +228,7 @@ impl Workspace {
     }
     pub(crate) fn touch(&mut self) {
         self.refresh.generation += 1;
+        self.invalidate_snapshot();
     }
     #[cfg(test)]
     pub(crate) fn refresh_generation(&self) -> u64 {
@@ -374,7 +375,7 @@ impl Workspace {
                     thread.record.updated_at = thread.record.updated_at.max(at);
                 });
             }
-            *kg_process::lock(&workspace.snapshot) = None;
+            workspace.invalidate_snapshot();
             let run = events
                 .iter()
                 .rev()
@@ -537,7 +538,7 @@ fn apply(workspace: &mut Workspace, loaded: Loaded, cx: &mut Context<Workspace>)
         }
     }
     let unshown = remember(workspace, screens);
-    *kg_process::lock(&workspace.snapshot) = None;
+    workspace.invalidate_snapshot();
     cx.emit(WorkspaceEvent::Changed);
     cx.notify();
     unshown

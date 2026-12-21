@@ -33,7 +33,7 @@ pub enum CoreEvent {
     },
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum CoreEventItem {
     Event(Arc<CoreEvent>),
     Lagged(u64),
@@ -101,17 +101,18 @@ impl CoreEventSubscription {
 }
 
 impl Workspace {
+    #[must_use]
     pub fn subscribe_events(&self) -> CoreEventSubscription {
         self.bus.subscribe()
     }
 
-    pub(crate) fn mirror(&mut self, event: &WorkspaceEvent) {
+    pub(crate) fn mirror(&self, event: &WorkspaceEvent) {
         if !self.bus.has_subscribers() {
             return;
         }
         match event {
             WorkspaceEvent::Changed => {
-                let generation = self.refresh.generation;
+                let generation = self.snapshot_generation;
                 let _ = self.bus.publish(CoreEvent::WorkspaceChanged { generation });
             }
             WorkspaceEvent::Event { event, project_id } => {
