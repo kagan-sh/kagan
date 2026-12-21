@@ -14,7 +14,7 @@ use kg_domain::{
 };
 use kg_protocol::{
     AnswerTarget, ClientFrame, ClientHello, ClientRole, FrameResult, GridSnapshot, HostEvent,
-    HostFrame, PROTOCOL_VERSION, ServerHello, Topic, decode_line, encode_line,
+    HostFrame, MAX_FRAME_BYTES, PROTOCOL_VERSION, ServerHello, Topic, decode_line, encode_line,
 };
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -141,9 +141,11 @@ fn two_dispatches(cx: &mut TestAppContext) -> (OpTask, OpTask) {
 }
 
 #[gpui::test]
-fn remote_client_handshakes_and_caches_initial_snapshot(cx: &mut TestAppContext) {
+async fn remote_client_handshakes_and_caches_initial_snapshot(cx: &mut TestAppContext) {
     let _data = setup(cx);
-    let (addr, server) = spawn_server(Some("secret"), |mut stream, _reader| {
+    let (go_tx, go_rx) = mpsc::channel::<()>();
+    let (addr, server) = spawn_server(Some("secret"), move |mut stream, _reader| {
+        go_rx.recv().unwrap();
         write_frame(
             &mut stream,
             &HostFrame::Snapshot {
@@ -156,9 +158,18 @@ fn remote_client_handshakes_and_caches_initial_snapshot(cx: &mut TestAppContext)
         );
     });
     cx.update(|cx| HostClient::connect_remote(loopback(addr, Some("secret")), cx).unwrap());
+    let mut events = cx.update(|cx| HostClient::global(cx).subscribe_events(cx));
+    go_tx.send(()).unwrap();
     crate::tests::kagan::wait_until(cx, |cx| {
         cx.update(|cx| HostClient::global(cx).snapshot(cx).generation == 7)
     });
+    let CoreEventItem::Event(initial) = events.recv().await else {
+        panic!("expected a snapshot workspace change");
+    };
+    assert!(matches!(
+        initial.as_ref(),
+        kg_core::CoreEvent::WorkspaceChanged { generation: 7 }
+    ));
     cx.update(|cx| {
         let client = HostClient::global(cx);
         assert!(client.workspace().is_none());
@@ -351,10 +362,10 @@ async fn remote_client_bridges_events_and_updates_snapshot(cx: &mut TestAppConte
         );
     });
     cx.update(|cx| HostClient::connect_remote(loopback(addr, None), cx).unwrap());
-    let mut events = cx.update(|cx| HostClient::global(cx).subscribe_events(cx));
     crate::tests::kagan::wait_until(cx, |cx| {
         cx.update(|cx| HostClient::global(cx).snapshot(cx).generation == 1)
     });
+    let mut events = cx.update(|cx| HostClient::global(cx).subscribe_events(cx));
     go_tx.send(()).unwrap();
     let CoreEventItem::Event(changed) = events.recv().await else {
         panic!("expected a workspace change");
@@ -427,9 +438,12 @@ fn remote_client_fails_pending_requests_when_host_disconnects(cx: &mut TestAppCo
     let (addr, server) = spawn_server(None, |_stream, mut reader| {
         let _: ClientFrame = read_frame(&mut reader);
         let _: ClientFrame = read_frame(&mut reader);
+        let _: ClientFrame = read_frame(&mut reader);
     });
     cx.update(|cx| HostClient::connect_remote(loopback(addr, None), cx).unwrap());
     let (first, second) = two_dispatches(cx);
+    let grid =
+        cx.update(|cx| HostClient::global(cx).grid_snapshot(&ThreadId("thr_grid".into()), cx));
     assert!(matches!(
         cx.foreground_executor().block_test(first).unwrap_err(),
         OpError::Failed(_)
@@ -438,7 +452,27 @@ fn remote_client_fails_pending_requests_when_host_disconnects(cx: &mut TestAppCo
         cx.foreground_executor().block_test(second).unwrap_err(),
         OpError::Failed(_)
     ));
+    assert!(matches!(
+        cx.foreground_executor().block_test(grid).unwrap_err(),
+        OpError::Failed(_)
+    ));
     server.join().unwrap();
+}
+
+#[test]
+fn remote_target_debug_redacts_token() {
+    let target = loopback("127.0.0.1:4000".parse().unwrap(), Some("top-secret"));
+    let debug = format!("{target:?}");
+    assert!(!debug.contains("top-secret"));
+    assert!(debug.contains("<redacted>"));
+}
+
+#[test]
+fn read_frame_line_rejects_lines_over_the_frame_limit() {
+    let line = vec![b'a'; MAX_FRAME_BYTES + 3];
+    let mut reader = BufReader::new(line.as_slice());
+    let error = super::remote::read_frame_line(&mut reader).unwrap_err();
+    assert_eq!(error.kind(), std::io::ErrorKind::InvalidData);
 }
 
 #[test]

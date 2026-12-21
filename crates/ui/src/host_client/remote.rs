@@ -9,7 +9,9 @@ use std::thread;
 use async_channel::{Receiver, Sender, TrySendError};
 use gpui::{App, AppContext as _, Task};
 use kg_core::{CoreEvent, CoreEventBus, CoreEventSubscription, WorkspaceSnapshot};
-use kg_domain::{Op, OpError, OpResult, PendingInteractionId, ThreadId};
+use kg_domain::{
+    Environment, Op, OpError, OpResult, PendingInteractionId, Project, Thread, ThreadId,
+};
 use kg_protocol::{
     AnswerTarget, ClientFrame, ClientHello, ClientRole, GridSnapshot, HostEvent, HostFrame,
     MAX_FRAME_BYTES, PROTOCOL_VERSION, ServerHello, Topic, decode_line, encode_line,
@@ -24,7 +26,7 @@ type ReplyMap = RwLock<HashMap<u64, ReplySender>>;
 type GridSender = Sender<Result<Option<GridSnapshot>, OpError>>;
 type GridMap = RwLock<HashMap<u64, GridSender>>;
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub enum RemoteTarget {
     Loopback {
         addr: SocketAddr,
@@ -32,6 +34,20 @@ pub enum RemoteTarget {
     },
     #[cfg(unix)]
     UnixSocket(std::path::PathBuf),
+}
+
+impl fmt::Debug for RemoteTarget {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Loopback { addr, token } => f
+                .debug_struct("Loopback")
+                .field("addr", addr)
+                .field("token", &token.as_ref().map(|_| "<redacted>"))
+                .finish(),
+            #[cfg(unix)]
+            Self::UnixSocket(path) => f.debug_tuple("UnixSocket").field(path).finish(),
+        }
+    }
 }
 
 enum Stream {
@@ -118,20 +134,28 @@ impl Write for Stream {
 }
 
 fn read_lock<T>(lock: &RwLock<T>) -> std::sync::RwLockReadGuard<'_, T> {
-    lock.read()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
+    let Ok(guard) = lock.read() else {
+        panic!("remote host client read lock poisoned");
+    };
+    guard
 }
 
 fn write_lock<T>(lock: &RwLock<T>) -> std::sync::RwLockWriteGuard<'_, T> {
-    lock.write()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
+    let Ok(guard) = lock.write() else {
+        panic!("remote host client write lock poisoned");
+    };
+    guard
 }
 
-fn read_frame_line(reader: &mut impl BufRead) -> io::Result<Option<String>> {
+pub(super) fn read_frame_line(reader: &mut impl BufRead) -> io::Result<Option<String>> {
     let limit = MAX_FRAME_BYTES + 2;
     let mut bytes = Vec::new();
     loop {
-        let buf = reader.fill_buf()?;
+        let buf = match reader.fill_buf() {
+            Ok(buf) => buf,
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+            Err(error) => return Err(error),
+        };
         if buf.is_empty() {
             if bytes.is_empty() {
                 return Ok(None);
@@ -184,8 +208,22 @@ impl RemoteInner {
         Arc::clone(&read_lock(&self.snapshot))
     }
 
-    fn store_snapshot(&self, snapshot: WorkspaceSnapshot) {
-        *write_lock(&self.snapshot) = Arc::new(snapshot);
+    fn apply_snapshot(
+        &self,
+        generation: u64,
+        projects: Vec<Project>,
+        threads: Vec<Thread>,
+        environments: Vec<Environment>,
+    ) {
+        *write_lock(&self.snapshot) = Arc::new(WorkspaceSnapshot {
+            generation,
+            projects,
+            environments,
+            threads,
+            sections: Vec::new(),
+            saved_programs: Vec::new(),
+        });
+        let _ = self.bus.publish(CoreEvent::WorkspaceChanged { generation });
     }
 
     fn send_request<T: Send + 'static>(
@@ -246,16 +284,7 @@ impl RemoteInner {
                 threads,
                 environments,
                 pending: _,
-            } => {
-                self.store_snapshot(WorkspaceSnapshot {
-                    generation,
-                    projects,
-                    environments,
-                    threads,
-                    sections: Vec::new(),
-                    saved_programs: Vec::new(),
-                });
-            }
+            } => self.apply_snapshot(generation, projects, threads, environments),
             HostFrame::Event(event) => self.handle_event(event),
             HostFrame::Waiting { .. } => {}
         }
@@ -268,17 +297,7 @@ impl RemoteInner {
                 projects,
                 threads,
                 environments,
-            } => {
-                self.store_snapshot(WorkspaceSnapshot {
-                    generation,
-                    projects,
-                    environments,
-                    threads,
-                    sections: Vec::new(),
-                    saved_programs: Vec::new(),
-                });
-                let _ = self.bus.publish(CoreEvent::WorkspaceChanged { generation });
-            }
+            } => self.apply_snapshot(generation, projects, threads, environments),
             HostEvent::ThreadEvent { thread_id, event } => {
                 let project_id = read_lock(&self.snapshot)
                     .threads
@@ -363,8 +382,19 @@ async fn wait_for<T>(receiver: Receiver<Result<T, OpError>>) -> Result<T, OpErro
     }
 }
 
-pub struct RemoteHostClient {
+struct RemoteHandle {
     inner: Arc<RemoteInner>,
+}
+
+impl Drop for RemoteHandle {
+    fn drop(&mut self) {
+        self.inner.close("the host connection was closed");
+    }
+}
+
+#[derive(Clone)]
+pub struct RemoteHostClient {
+    handle: Arc<RemoteHandle>,
 }
 
 impl fmt::Debug for RemoteHostClient {
@@ -373,15 +403,9 @@ impl fmt::Debug for RemoteHostClient {
     }
 }
 
-impl Drop for RemoteHostClient {
-    fn drop(&mut self) {
-        self.inner.close("the host connection was closed");
-    }
-}
-
 impl RemoteHostClient {
     #[doc = "# Errors\n\nReturns an error when the target is not loopback, the connection fails, or the handshake fails."]
-    pub fn connect(target: RemoteTarget) -> Result<Arc<Self>, OpError> {
+    pub fn connect(target: RemoteTarget) -> Result<Self, OpError> {
         let (stream, token) = Stream::connect(target)?;
         let mut writer_stream = stream.try_clone()?;
         let mut reader = BufReader::new(stream.try_clone()?);
@@ -403,7 +427,8 @@ impl RemoteHostClient {
                 Ok(error) => return Err(error),
                 Err(_) => {
                     return Err(OpError::Failed(format!(
-                        "the host refused the session: {line}"
+                        "the host refused the session: {}",
+                        line.trim_end()
                     )));
                 }
             },
@@ -468,24 +493,27 @@ impl RemoteHostClient {
                 "could not start the host reader: {error}"
             )));
         }
-        Ok(Arc::new(Self { inner }))
+        Ok(Self {
+            handle: Arc::new(RemoteHandle { inner }),
+        })
     }
 
     #[must_use]
     pub fn snapshot(&self) -> Arc<WorkspaceSnapshot> {
-        self.inner.snapshot()
+        self.handle.inner.snapshot()
     }
 
     #[must_use]
     pub fn subscribe_events(&self) -> CoreEventSubscription {
-        self.inner.bus.subscribe()
+        self.handle.inner.bus.subscribe()
     }
 
     pub fn dispatch(&self, op: Op, cx: &mut App) -> Task<Result<OpResult, OpError>> {
         let receiver: Receiver<Result<OpResult, OpError>> =
             match self
+                .handle
                 .inner
-                .send_request(&self.inner.replies, |id| ClientFrame::Dispatch {
+                .send_request(&self.handle.inner.replies, |id| ClientFrame::Dispatch {
                     id,
                     op: Box::new(op),
                 }) {
@@ -537,8 +565,9 @@ impl RemoteHostClient {
     ) -> Task<Result<OpResult, OpError>> {
         let receiver: Receiver<Result<OpResult, OpError>> =
             match self
+                .handle
                 .inner
-                .send_request(&self.inner.replies, |id| ClientFrame::PersonAnswer {
+                .send_request(&self.handle.inner.replies, |id| ClientFrame::PersonAnswer {
                     id,
                     target,
                     option_id,
@@ -557,9 +586,12 @@ impl RemoteHostClient {
     ) -> Task<Result<Option<GridSnapshot>, OpError>> {
         let thread_id = thread_id.clone();
         let receiver: Receiver<Result<Option<GridSnapshot>, OpError>> = match self
+            .handle
             .inner
-            .send_request(&self.inner.grids, |id| ClientFrame::Grid { id, thread_id })
-        {
+            .send_request(&self.handle.inner.grids, |id| ClientFrame::Grid {
+                id,
+                thread_id,
+            }) {
             Ok(receiver) => receiver,
             Err(error) => return Task::ready(Err(error)),
         };

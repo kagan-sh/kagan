@@ -21,7 +21,7 @@ pub struct HostClient {
 #[derive(Clone, Debug)]
 enum HostTransport {
     InProcess(Entity<Workspace>),
-    Remote(Arc<RemoteHostClient>),
+    Remote(RemoteHostClient),
 }
 
 impl Global for HostClient {}
@@ -34,7 +34,7 @@ impl HostClient {
         });
     }
 
-    pub fn install_remote(remote: Arc<RemoteHostClient>, cx: &mut App) {
+    pub fn install_remote(remote: RemoteHostClient, cx: &mut App) {
         cx.set_global(Self {
             transport: HostTransport::Remote(remote),
         });
