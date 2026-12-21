@@ -1,7 +1,6 @@
 use std::path::{Path, PathBuf};
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock};
 
-use futures::lock::Mutex;
 use gpui::{AsyncApp, Entity, WeakEntity};
 use kg_domain::{OpError, OpResult, ProjectId, Skill, SkillOp, SkillSource};
 
@@ -176,7 +175,7 @@ pub(crate) fn reserved(name: &str) -> bool {
     name.starts_with("kg-")
 }
 
-static MIRROR: OnceLock<Mutex<()>> = OnceLock::new();
+static MIRROR: OnceLock<Arc<tokio::sync::Mutex<()>>> = OnceLock::new();
 
 pub(crate) async fn mirror(
     this: &WeakEntity<Workspace>,
@@ -185,10 +184,13 @@ pub(crate) async fn mirror(
     cx: &mut AsyncApp,
 ) -> Result<(PathBuf, Vec<String>, Vec<String>)> {
     let resolved = catalog(this, Some(project_id), cx).await?;
-    let _turn = MIRROR.get_or_init(|| Mutex::new(())).lock().await;
     let runtime = crate::workspace::runtime(this, cx)?;
+    let turn = Arc::clone(MIRROR.get_or_init(|| Arc::new(tokio::sync::Mutex::new(()))))
+        .lock_owned()
+        .await;
     runtime
         .spawn_blocking(move || {
+            let _turn = turn;
             let names = resolved.skills.keys().cloned().collect();
             let errors = resolved.errors.clone();
             let catalogs = agent.join("catalogs");

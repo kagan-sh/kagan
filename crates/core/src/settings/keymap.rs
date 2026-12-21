@@ -303,7 +303,7 @@ fn keymap_path(this: &WeakEntity<Workspace>, cx: &mut AsyncApp) -> Result<PathBu
 pub(crate) async fn remember_keymap(this: &WeakEntity<Workspace>, cx: &mut AsyncApp) -> Result<()> {
     let path = keymap_path(this, cx)?;
     let runtime = crate::workspace::runtime(this, cx)?;
-    let (overrides, error) = match read_keymap(&path, &runtime).await {
+    let (overrides, error) = match read_keymap(path, &runtime).await {
         Ok(Some(keymap)) => (keymap, None),
         Ok(None) => (kg_domain::Keymap::default(), None),
         // A file the person edited by hand is reported by the keymap ops and Settings; the window
@@ -327,11 +327,10 @@ pub(crate) async fn remember_keymap(this: &WeakEntity<Workspace>, cx: &mut Async
 async fn load_keymap(this: &WeakEntity<Workspace>, cx: &mut AsyncApp) -> Result<kg_domain::Keymap> {
     let path = keymap_path(this, cx)?;
     let runtime = crate::workspace::runtime(this, cx)?;
-    Ok(read_keymap(&path, &runtime).await?.unwrap_or_default())
+    Ok(read_keymap(path, &runtime).await?.unwrap_or_default())
 }
 
-async fn read_keymap(path: &Path, runtime: &Runtime) -> Result<Option<kg_domain::Keymap>> {
-    let path = path.to_owned();
+async fn read_keymap(path: PathBuf, runtime: &Runtime) -> Result<Option<kg_domain::Keymap>> {
     runtime
         .spawn_blocking(move || read_keymap_file(&path))
         .await
