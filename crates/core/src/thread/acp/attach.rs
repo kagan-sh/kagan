@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use kg_domain::{ATTACHMENT_MAX_BYTES, Attachment, ThreadId};
+use kg_domain::{ATTACHMENT_EMBED_MAX_BYTES, ATTACHMENT_MAX_BYTES, Attachment, ThreadId};
 
 use super::client::FileSupport;
 use super::wire::{
@@ -64,69 +64,171 @@ pub(super) fn prepare(
         .map_or(0, |since| since.as_millis());
     for (index, attachment) in attachments.into_iter().enumerate() {
         // A mention rides with the words as its own block, never as a copied file.
-        let (name, bytes) = match &attachment {
-            Attachment::Mention { .. } => continue,
+        match attachment {
+            Attachment::Mention { .. } => {}
             Attachment::Image {
                 name,
                 mime_type,
                 data,
+                uri,
                 ..
             } => {
-                let bytes = kg_domain::base64::decode(data)
-                    .map_err(|_| format!("{name} is not valid image data"))?;
-                let copy = copy(&folder_dir, at, index, name, &bytes)?;
-                blocks.push(ContentBlock::Image(
-                    ImageContent::new(kg_domain::base64::encode(&bytes), mime_type.clone())
-                        .uri(file_uri(&copy)),
-                ));
-                stored.push(Attachment::Image {
-                    name: name.clone(),
-                    mime_type: mime_type.clone(),
-                    data: data.clone(),
-                    uri: Some(copy.display().to_string()),
-                });
-                continue;
+                let (block, kept) =
+                    prepare_image((name, mime_type, data, uri), folder, &folder_dir, at, index)?;
+                blocks.push(block);
+                stored.push(kept);
             }
-            Attachment::File { name, uri, .. } => {
-                let source = resolve(uri, folder);
-                let size = std::fs::metadata(&source)
-                    .map_err(|error| format!("{name} could not be read: {error}"))?
-                    .len();
-                if size > ATTACHMENT_MAX_BYTES {
-                    return Err(over_limit(name));
-                }
-                let bytes = std::fs::read(&source)
-                    .map_err(|error| format!("{name} could not be read: {error}"))?;
-                if bytes.len() as u64 > ATTACHMENT_MAX_BYTES {
-                    return Err(over_limit(name));
-                }
-                (name.clone(), bytes)
+            Attachment::File {
+                name,
+                uri,
+                mime_type,
+                ..
+            } => {
+                let (block, kept) = prepare_file(
+                    (name, uri, mime_type),
+                    support,
+                    folder,
+                    &folder_dir,
+                    at,
+                    index,
+                )?;
+                blocks.push(block);
+                stored.push(kept);
             }
-        };
-        let mime = mime_of(&attachment);
-        let copy = copy(&folder_dir, at, index, &name, &bytes)?;
-        let uri = file_uri(&copy);
-        let block = if let Some(text) = text_of(&bytes).filter(|_| support.embedded) {
-            ContentBlock::Resource(EmbeddedResource::new(
-                EmbeddedResourceResource::TextResourceContents(
-                    TextResourceContents::new(text, uri).mime_type(mime.clone()),
-                ),
-            ))
-        } else {
-            let mut link = ResourceLink::new(name.clone(), uri);
-            link.mime_type.clone_from(&mime);
-            link.size = Some(i64::try_from(bytes.len()).unwrap_or(i64::MAX));
-            ContentBlock::ResourceLink(link)
-        };
-        blocks.push(block);
-        stored.push(Attachment::File {
-            name,
-            uri: copy.display().to_string(),
-            mime_type: mime,
-            size: bytes.len() as u64,
-        });
+        }
     }
     Ok(Prepared { blocks, stored })
+}
+
+fn prepare_image(
+    (name, mime_type, data, uri): (String, String, String, Option<String>),
+    folder: &Path,
+    dir: &Path,
+    at: u128,
+    index: usize,
+) -> Result<(ContentBlock, Attachment), String> {
+    let (copy, bytes, size) = if data.is_empty() {
+        let source = resolve(
+            uri.as_deref()
+                .ok_or_else(|| format!("{name} is not valid image data"))?,
+            folder,
+        );
+        let (copy, copied) = copy_source(&source, dir, at, index, &name)?;
+        let bytes =
+            read_bounded(&copy, ATTACHMENT_MAX_BYTES, &name)?.ok_or_else(|| over_limit(&name))?;
+        (copy, bytes, copied)
+    } else {
+        let bytes = kg_domain::base64::decode(&data)
+            .map_err(|_| format!("{name} is not valid image data"))?;
+        if bytes.len() as u64 > ATTACHMENT_MAX_BYTES {
+            return Err(over_limit(&name));
+        }
+        let size = bytes.len() as u64;
+        let copy = copy(dir, at, index, &name, &bytes)?;
+        (copy, bytes, size)
+    };
+    let block = ContentBlock::Image(
+        ImageContent::new(kg_domain::base64::encode(&bytes), mime_type.clone())
+            .uri(file_uri(&copy)),
+    );
+    let kept = Attachment::Image {
+        name,
+        mime_type,
+        data: String::new(),
+        uri: Some(copy.display().to_string()),
+        size,
+    };
+    Ok((block, kept))
+}
+
+fn prepare_file(
+    (name, uri, mime): (String, String, Option<String>),
+    support: FileSupport,
+    folder: &Path,
+    dir: &Path,
+    at: u128,
+    index: usize,
+) -> Result<(ContentBlock, Attachment), String> {
+    let source = resolve(&uri, folder);
+    let (copy, size) = copy_source(&source, dir, at, index, &name)?;
+    let link = file_uri(&copy);
+    let block = if support.embedded && size <= ATTACHMENT_EMBED_MAX_BYTES {
+        match read_bounded(&copy, size, &name)? {
+            Some(bytes) => match text_of(&bytes) {
+                Some(text) => ContentBlock::Resource(EmbeddedResource::new(
+                    EmbeddedResourceResource::TextResourceContents(
+                        TextResourceContents::new(text, link.clone()).mime_type(mime.clone()),
+                    ),
+                )),
+                None => resource_link(name.clone(), link, mime.clone(), size),
+            },
+            None => resource_link(name.clone(), link, mime.clone(), size),
+        }
+    } else {
+        resource_link(name.clone(), link, mime.clone(), size)
+    };
+    let kept = Attachment::File {
+        name,
+        uri: copy.display().to_string(),
+        mime_type: mime,
+        size,
+    };
+    Ok((block, kept))
+}
+
+fn copy_source(
+    source: &Path,
+    dir: &Path,
+    at: u128,
+    index: usize,
+    name: &str,
+) -> Result<(PathBuf, u64), String> {
+    let metadata =
+        std::fs::metadata(source).map_err(|error| format!("{name} could not be read: {error}"))?;
+    if !metadata.is_file() {
+        return Err(format!("{name} is not a file"));
+    }
+    if metadata.len() > ATTACHMENT_MAX_BYTES {
+        return Err(over_limit(name));
+    }
+    let copy = claim(dir, at, index, name)?;
+    let copied = match std::fs::copy(source, &copy) {
+        Ok(copied) => copied,
+        Err(error) => {
+            remove_copy(&copy);
+            return Err(format!("{name} could not be kept: {error}"));
+        }
+    };
+    if copied > ATTACHMENT_MAX_BYTES {
+        remove_copy(&copy);
+        return Err(over_limit(name));
+    }
+    Ok((copy, copied))
+}
+
+fn remove_copy(copy: &Path) {
+    if let Some(parent) = copy.parent() {
+        _ = std::fs::remove_dir_all(parent);
+    }
+}
+
+fn read_bounded(path: &Path, limit: u64, name: &str) -> Result<Option<Vec<u8>>, String> {
+    use std::io::Read as _;
+
+    let file =
+        std::fs::File::open(path).map_err(|error| format!("{name} could not be read: {error}"))?;
+    let mut bytes = Vec::new();
+    file.take(limit.saturating_add(1))
+        .read_to_end(&mut bytes)
+        .map_err(|error| format!("{name} could not be read: {error}"))?;
+    Ok((bytes.len() as u64 <= limit).then_some(bytes))
+}
+
+fn resource_link(name: String, uri: String, mime: Option<String>, size: u64) -> ContentBlock {
+    let mut link = ResourceLink::new(name, uri);
+    link.mime_type = mime;
+    link.size = Some(i64::try_from(size).unwrap_or(i64::MAX));
+    ContentBlock::ResourceLink(link)
 }
 
 fn resolve(uri: &str, folder: &Path) -> PathBuf {
@@ -145,7 +247,7 @@ fn over_limit(name: &str) -> String {
     )
 }
 
-fn copy(dir: &Path, at: u128, index: usize, name: &str, bytes: &[u8]) -> Result<PathBuf, String> {
+fn claim(dir: &Path, at: u128, index: usize, name: &str) -> Result<PathBuf, String> {
     let name = Path::new(name)
         .file_name()
         .and_then(std::ffi::OsStr::to_str)
@@ -167,8 +269,15 @@ fn copy(dir: &Path, at: u128, index: usize, name: &str, bytes: &[u8]) -> Result<
             Err(error) => return Err(format!("the attachment folder: {error}")),
         }
     }
-    let path = folder.join(name);
-    std::fs::write(&path, bytes).map_err(|error| format!("{name} could not be kept: {error}"))?;
+    Ok(folder.join(name))
+}
+
+fn copy(dir: &Path, at: u128, index: usize, name: &str, bytes: &[u8]) -> Result<PathBuf, String> {
+    let path = claim(dir, at, index, name)?;
+    if let Err(error) = std::fs::write(&path, bytes) {
+        remove_copy(&path);
+        return Err(format!("{name} could not be kept: {error}"));
+    }
     Ok(path)
 }
 
@@ -178,14 +287,6 @@ fn text_of(bytes: &[u8]) -> Option<&str> {
         .chars()
         .all(|ch| !ch.is_control() || matches!(ch, '\n' | '\r' | '\t'));
     clean.then_some(text)
-}
-
-fn mime_of(attachment: &Attachment) -> Option<String> {
-    match attachment {
-        Attachment::Mention { .. } => None,
-        Attachment::Image { mime_type, .. } => Some(mime_type.clone()),
-        Attachment::File { mime_type, .. } => mime_type.clone(),
-    }
 }
 
 fn file_uri(path: &Path) -> String {
@@ -215,7 +316,10 @@ fn file_uri(path: &Path) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{copy, file_uri};
+    use super::super::client::FileSupport;
+    use super::super::wire::ContentBlock;
+    use super::{copy, file_uri, prepare};
+    use kg_domain::{Attachment, ThreadId};
     use std::path::Path;
 
     #[test]
@@ -226,6 +330,125 @@ mod tests {
         assert_ne!(first, second, "a second prompt takes its own folder");
         assert_eq!(std::fs::read(&first).unwrap(), b"one");
         assert_eq!(std::fs::read(&second).unwrap(), b"two");
+    }
+
+    #[test]
+    fn a_large_text_file_is_copied_and_linked_without_embedding() {
+        let folder = tempfile::tempdir().unwrap();
+        let data = tempfile::tempdir().unwrap();
+        let source = folder.path().join("big.txt");
+        let bytes = vec![b'a'; 2 * 1024 * 1024];
+        std::fs::write(&source, &bytes).unwrap();
+        let prepared = prepare(
+            &ThreadId("thr_big".into()),
+            String::new(),
+            vec![Attachment::File {
+                name: "big.txt".into(),
+                uri: source.display().to_string(),
+                mime_type: Some("text/plain".into()),
+                size: bytes.len() as u64,
+            }],
+            FileSupport {
+                images: true,
+                embedded: true,
+            },
+            folder.path(),
+            data.path(),
+        )
+        .unwrap();
+        let ContentBlock::ResourceLink(link) = &prepared.blocks[0] else {
+            panic!("a file over the embed cap stays a link");
+        };
+        assert_eq!(link.name, "big.txt");
+        assert_eq!(
+            link.size,
+            Some(i64::try_from(bytes.len()).expect("a size that fits"))
+        );
+        let Attachment::File { uri, size, .. } = &prepared.stored[0] else {
+            panic!("a file attachment");
+        };
+        assert_eq!(*size, bytes.len() as u64);
+        assert_eq!(std::fs::read(uri).unwrap(), bytes);
+    }
+
+    #[test]
+    fn a_uri_backed_image_is_copied_and_sent_without_inline_data() {
+        let folder = tempfile::tempdir().unwrap();
+        let data = tempfile::tempdir().unwrap();
+        let source = folder.path().join("shot.png");
+        let bytes = b"png bytes";
+        std::fs::write(&source, bytes).unwrap();
+        let prepared = prepare(
+            &ThreadId("thr_img".into()),
+            String::new(),
+            vec![Attachment::Image {
+                name: "shot.png".into(),
+                mime_type: "image/png".into(),
+                data: String::new(),
+                uri: Some(source.display().to_string()),
+                size: bytes.len() as u64,
+            }],
+            FileSupport {
+                images: true,
+                embedded: false,
+            },
+            folder.path(),
+            data.path(),
+        )
+        .unwrap();
+        let ContentBlock::Image(image) = &prepared.blocks[0] else {
+            panic!("an image attachment");
+        };
+        assert_eq!(image.data, kg_domain::base64::encode(bytes));
+        assert_eq!(image.mime_type, "image/png");
+        assert!(
+            image
+                .uri
+                .as_deref()
+                .is_some_and(|uri| uri.starts_with("file://"))
+        );
+        let Attachment::Image {
+            data, uri, size, ..
+        } = &prepared.stored[0]
+        else {
+            panic!("a stored image");
+        };
+        assert!(data.is_empty());
+        assert_eq!(*size, bytes.len() as u64);
+        let copy = uri.as_deref().expect("the stored image keeps its copy");
+        assert_eq!(std::fs::read(copy).unwrap(), bytes);
+    }
+
+    #[test]
+    fn a_directory_is_refused_before_any_copy_is_made() {
+        let folder = tempfile::tempdir().unwrap();
+        let data = tempfile::tempdir().unwrap();
+        let source = folder.path().join("folder");
+        std::fs::create_dir(&source).unwrap();
+        let refused = prepare(
+            &ThreadId("thr_dir".into()),
+            String::new(),
+            vec![Attachment::File {
+                name: "folder".into(),
+                uri: source.display().to_string(),
+                mime_type: None,
+                size: 0,
+            }],
+            FileSupport {
+                images: true,
+                embedded: true,
+            },
+            folder.path(),
+            data.path(),
+        );
+        assert!(
+            refused.is_err_and(|error| error.contains("not a file")),
+            "a folder is not a file to copy"
+        );
+        assert!(
+            !data.path().join("attachments").exists(),
+            "no attachment folder is left behind"
+        );
     }
 
     #[test]

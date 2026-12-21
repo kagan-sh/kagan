@@ -329,7 +329,23 @@ fn attachments(op: &ThreadOp) -> Result<(), String> {
     }
     for file in files {
         let (name, size) = match file {
-            Attachment::Image { name, data, .. } => (name, image_bytes(data)),
+            Attachment::Image {
+                name,
+                data,
+                uri,
+                size,
+                ..
+            } => {
+                if data.is_empty() && uri.as_deref().is_none_or(|path| path.trim().is_empty()) {
+                    return Err(format!("{name} carries no image data or path"));
+                }
+                let bytes = if data.is_empty() {
+                    *size
+                } else {
+                    image_bytes(data).max(*size)
+                };
+                (name, bytes)
+            }
             Attachment::File { name, size, .. } => (name, *size),
             Attachment::Mention { .. } => continue,
         };

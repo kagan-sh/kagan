@@ -28,27 +28,57 @@ use crate::theme::{TypeScale as _, row_height};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub(super) struct Staged {
     pub(super) attachment: Attachment,
-    pub(super) image: Option<Arc<Image>>,
+    pub(super) image: Option<ImageSource>,
     pub(super) size: u64,
+}
+
+impl std::fmt::Debug for Staged {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Staged")
+            .field("attachment", &self.attachment)
+            .field("has_image", &self.image.is_some())
+            .field("size", &self.size)
+            .finish()
+    }
 }
 
 impl Staged {
     pub(super) fn new(attachment: Attachment) -> Self {
-        let format = image_format(&attachment);
         let (image, size) = match &attachment {
-            Attachment::Image { data, .. } => match kg_domain::base64::decode(data) {
-                Ok(bytes) => {
-                    let size = bytes.len() as u64;
-                    (
-                        format.map(|format| Arc::new(Image::from_bytes(format, bytes))),
-                        size,
-                    )
-                }
-                Err(_) => (None, data.len() as u64 * 3 / 4),
-            },
+            Attachment::Image {
+                data, uri, size, ..
+            } if data.is_empty() => {
+                let image = uri
+                    .as_deref()
+                    .filter(|path| !path.trim().is_empty())
+                    .map(|path| {
+                        ImageSource::Resource(gpui::Resource::Path(Arc::from(PathBuf::from(path))))
+                    });
+                (image, *size)
+            }
+            Attachment::Image { data, size, .. } => {
+                let bytes = kg_domain::base64::decode(data).ok();
+                let size = bytes.as_ref().map_or_else(
+                    || {
+                        if *size > 0 {
+                            *size
+                        } else {
+                            data.len() as u64 * 3 / 4
+                        }
+                    },
+                    |bytes| bytes.len() as u64,
+                );
+                let image = match (image_format(&attachment), bytes) {
+                    (Some(format), Some(bytes)) => Some(ImageSource::Image(Arc::new(
+                        Image::from_bytes(format, bytes),
+                    ))),
+                    _ => None,
+                };
+                (image, size)
+            }
             Attachment::File { size, .. } => (None, *size),
             Attachment::Mention { .. } => (None, 0),
         };
@@ -63,7 +93,7 @@ impl Staged {
         let size = image.bytes.len() as u64;
         Self {
             attachment,
-            image: Some(image),
+            image: Some(ImageSource::Image(image)),
             size,
         }
     }
@@ -404,7 +434,7 @@ fn with_preview(
 }
 
 fn image_card(
-    image: &Arc<Image>,
+    image: &ImageSource,
     id: &str,
     tip: &str,
     open: Option<String>,
@@ -412,7 +442,7 @@ fn image_card(
     cx: &App,
 ) -> Card {
     with_preview(tile(id, cx), tip.to_owned(), open, facts).child(
-        img(ImageSource::Image(image.clone()))
+        img(image.clone())
             .size_full()
             .object_fit(gpui::ObjectFit::Cover),
     )
@@ -630,7 +660,7 @@ impl ChatView {
                             Some(format!("A message carries up to {ATTACHMENT_LIMIT} files."));
                         break;
                     }
-                    this.attachments.push(item);
+                    this.attachments.push(Staged::new(item));
                     added = true;
                 }
                 this.notice = refused.map(ComposerNote::needs);
@@ -678,6 +708,7 @@ impl ChatView {
             mime_type: mime.into(),
             data: kg_domain::base64::encode(&image.bytes),
             uri: None,
+            size,
         };
         self.attachments
             .push(Staged::with_image(attachment, Arc::new(image.clone())));
@@ -765,7 +796,7 @@ impl ChatView {
     }
 }
 
-fn stage(path: &Path) -> Result<Staged, String> {
+fn stage(path: &Path) -> Result<Attachment, String> {
     // The box reads this file now and the prompt reads it later from another folder, so the path
     // an attachment carries is absolute from the start.
     let path = std::path::absolute(path).map_err(|error| format!("{}: {error}", path.display()))?;
@@ -786,30 +817,21 @@ fn stage(path: &Path) -> Result<Staged, String> {
             ATTACHMENT_MAX_BYTES >> 20
         ));
     }
-    let staged = match image_kind(&path) {
-        Some(format) => {
-            let bytes = std::fs::read(&path)
-                .map_err(|error| format!("{name} could not be read: {error}"))?;
-            let data = kg_domain::base64::encode(&bytes);
-            let image = Arc::new(Image::from_bytes(format, bytes));
-            Staged::with_image(
-                Attachment::Image {
-                    name,
-                    mime_type: mime_of(format).into(),
-                    data,
-                    uri: None,
-                },
-                image,
-            )
-        }
-        None => Staged::new(Attachment::File {
+    Ok(match image_kind(&path) {
+        Some(format) => Attachment::Image {
+            name,
+            mime_type: mime_of(format).into(),
+            data: String::new(),
+            uri: Some(path.display().to_string()),
+            size: metadata.len(),
+        },
+        None => Attachment::File {
             name,
             uri: path.display().to_string(),
             mime_type: Some(mime_of_path(&path).into()),
             size: metadata.len(),
-        }),
-    };
-    Ok(staged)
+        },
+    })
 }
 
 fn image_kind(path: &Path) -> Option<ImageFormat> {
@@ -962,11 +984,53 @@ mod tests {
         let file = folder.path().join("relcheck.txt");
         std::fs::write(&file, "worktree\n").unwrap();
         let relative = file.strip_prefix(&cwd).unwrap();
-        let staged = stage(relative).unwrap();
-        let Attachment::File { uri, .. } = staged.attachment else {
+        let attachment = stage(relative).unwrap();
+        let Attachment::File { uri, .. } = attachment else {
             panic!("a text file is a file attachment");
         };
         assert_eq!(Path::new(&uri), std::path::absolute(&file).unwrap());
+    }
+
+    #[test]
+    fn an_image_file_is_staged_without_inline_data() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("shot.png");
+        let bytes = b"\x89PNG\r\n\x1a\npixels";
+        std::fs::write(&file, bytes).unwrap();
+        let staged = Staged::new(stage(&file).unwrap());
+        let Attachment::Image {
+            data, uri, size, ..
+        } = &staged.attachment
+        else {
+            panic!("a png file is an image attachment");
+        };
+        assert!(data.is_empty(), "a staged image carries no base64 payload");
+        let absolute = std::path::absolute(&file).unwrap();
+        assert_eq!(uri.as_deref(), absolute.to_str());
+        assert_eq!(*size, bytes.len() as u64);
+        assert_eq!(staged.size, bytes.len() as u64);
+        assert!(matches!(
+            staged.image,
+            Some(ImageSource::Resource(gpui::Resource::Path(_)))
+        ));
+    }
+
+    #[test]
+    fn a_uri_backed_image_is_staged_without_reading_the_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("missing.png");
+        let staged = Staged::new(Attachment::Image {
+            name: "shot.png".into(),
+            mime_type: "image/png".into(),
+            data: String::new(),
+            uri: Some(path.display().to_string()),
+            size: 42,
+        });
+        assert_eq!(staged.size, 42);
+        let Some(ImageSource::Resource(gpui::Resource::Path(resource))) = &staged.image else {
+            panic!("a URI-backed image loads from its path");
+        };
+        assert_eq!(resource.as_ref(), path.as_path());
     }
 
     #[test]

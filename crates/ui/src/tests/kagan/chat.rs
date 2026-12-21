@@ -7922,14 +7922,78 @@ fn a_zero_byte_attachment_of_a_plain_path_is_a_card(cx: &mut TestAppContext) {
 fn a_file_over_the_limit_is_refused_with_its_size(cx: &mut TestAppContext) {
     let (_kagan, window, data) = show_chat_with(cx, Vec::new());
     let file = data.path().join("huge.bin");
-    std::fs::write(&file, vec![0_u8; 9 * 1024 * 1024]).unwrap();
+    std::fs::File::create(&file)
+        .unwrap()
+        .set_len(kg_domain::ATTACHMENT_MAX_BYTES + 1)
+        .unwrap();
     click(cx, window, "chat-attach");
     click(cx, window, "chat-attach-files");
     cx.simulate_path_prompt_response(move |_| Some(vec![file.clone()]));
     cx.run_until_parked();
     let notice = value_of(cx, window, "chat-note").unwrap_or_default();
-    assert!(notice.contains("the limit is 8 MB"), "{notice}");
+    assert!(notice.contains("the limit is 35 MB"), "{notice}");
     assert!(!shows(cx, window, "chat-attach-item-0"));
+}
+
+#[gpui::test]
+fn an_image_attached_from_disk_renders_its_thumbnail(cx: &mut TestAppContext) {
+    let (_kagan, window, data) = show_chat_with(cx, Vec::new());
+    let file = data.path().join("shot.png");
+    let png = kg_domain::base64::decode(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
+    )
+    .unwrap();
+    std::fs::write(&file, &png).unwrap();
+    let expected = format!("shot.png, {}", kg_core::human_size(png.len() as u64));
+    click(cx, window, "chat-attach");
+    click(cx, window, "chat-attach-files");
+    cx.simulate_path_prompt_response(move |_| Some(vec![file.clone()]));
+    wait_until(cx, |cx| shows(cx, window, "chat-attach-item-0"));
+    assert_eq!(
+        value_of(cx, window, "chat-attach-item-0").as_deref(),
+        Some(expected.as_str())
+    );
+    let bounds = bounds_of(cx, window, "chat-attach-item-0");
+    assert!(
+        bounds.size.height.as_f32() > 40.,
+        "an image is drawn as its thumbnail tile"
+    );
+}
+
+#[gpui::test]
+fn a_sent_uri_backed_image_draws_its_thumbnail(cx: &mut TestAppContext) {
+    let (_kagan, window, data) = open(cx);
+    let file = data.path().join("shot.png");
+    let png = kg_domain::base64::decode(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
+    )
+    .unwrap();
+    std::fs::write(&file, &png).unwrap();
+    let id = seed_thread(
+        data.path(),
+        vec![EventKind::Message {
+            role: Role::User,
+            text: "look".into(),
+            message_id: None,
+            origin: None,
+            attachments: vec![Attachment::Image {
+                name: "shot.png".into(),
+                mime_type: "image/png".into(),
+                data: String::new(),
+                uri: Some(file.display().to_string()),
+                size: png.len() as u64,
+            }],
+        }],
+    );
+    reveal(cx, window, &id);
+    wait_until(cx, |cx| {
+        shows(cx, window, "chat-message-attachment-0-shot.png")
+    });
+    let bounds = bounds_of(cx, window, "chat-message-attachment-0-shot.png");
+    assert!(
+        bounds.size.height.as_f32() > 40.,
+        "the uri-backed image is drawn as a tile"
+    );
 }
 
 #[gpui::test]
@@ -7984,7 +8048,7 @@ fn a_pasted_image_over_the_limit_is_refused_in_the_box(cx: &mut TestAppContext) 
     cx.run_until_parked();
     wait_until(cx, |cx| shows(cx, window, "chat-note"));
     let notice = value_of(cx, window, "chat-note").unwrap_or_default();
-    assert!(notice.contains("the limit is 8 MB"), "{notice}");
+    assert!(notice.contains("the limit is 35 MB"), "{notice}");
     assert_eq!(
         label(cx, window, "chat-note"),
         "Needs",
@@ -8086,6 +8150,7 @@ fn a_sent_message_draws_its_image_and_file(cx: &mut TestAppContext) {
                     mime_type: "image/png".into(),
                     data: png.into(),
                     uri: Some("/tmp/shot.png".into()),
+                    size: 0,
                 },
                 file,
             ],

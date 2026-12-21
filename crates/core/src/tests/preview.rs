@@ -2,7 +2,8 @@ use super::{Fixture, expect_thread, op, program};
 use crate::preview::{preview_image, preview_supports};
 use gpui::TestAppContext;
 use kg_domain::{
-    Op, OpError, OpResult, PreviewFile, PreviewImageFormat, PreviewKind, PreviewOp, ThreadId,
+    ATTACHMENT_MAX_BYTES, Op, OpError, OpResult, PreviewFile, PreviewImageFormat, PreviewKind,
+    PreviewOp, ThreadId,
 };
 
 async fn started(fixture: &Fixture, cx: &mut TestAppContext) -> ThreadId {
@@ -376,7 +377,10 @@ async fn csv_and_image_exactly_at_the_caps_are_accepted(cx: &mut TestAppContext)
     }
     std::fs::write(fixture.dir.path().join("exact.csv"), csv).unwrap();
     let mut heavy = png(2, 2);
-    heavy.resize(8 * 1024 * 1024, 0);
+    heavy.resize(
+        usize::try_from(ATTACHMENT_MAX_BYTES).expect("a size that fits"),
+        0,
+    );
     std::fs::write(fixture.dir.path().join("exact.png"), heavy).unwrap();
     std::fs::write(fixture.dir.path().join("many.png"), png(8_000, 5_000)).unwrap();
     let thread = started(&fixture, cx).await;
@@ -412,17 +416,28 @@ fn a_window_image_stays_in_its_root_and_under_the_caps() {
     std::fs::write(&inside, png(2, 2)).unwrap();
     std::fs::write(&secret, png(2, 2)).unwrap();
     let mut bytes = png(2, 2);
-    bytes.resize(8 * 1024 * 1024 + 1, 0);
+    bytes.resize(
+        usize::try_from(ATTACHMENT_MAX_BYTES + 1).expect("a size that fits"),
+        0,
+    );
     std::fs::write(&heavy, bytes).unwrap();
     assert!(preview_image(Some(root.path()), &inside).is_some());
     assert!(preview_image(Some(root.path()), &secret).is_none());
     assert!(preview_image(None, &secret).is_some());
     assert!(preview_image(Some(root.path()), &heavy).is_none());
     let mut exact = png(2, 2);
-    exact.resize(8 * 1024 * 1024, 0);
+    exact.resize(
+        usize::try_from(ATTACHMENT_MAX_BYTES).expect("a size that fits"),
+        0,
+    );
     let exact_path = root.path().join("exact.png");
     std::fs::write(&exact_path, exact).unwrap();
     assert!(preview_image(Some(root.path()), &exact_path).is_some());
+    let mut ten = png(2, 2);
+    ten.resize(10 * 1024 * 1024, 0);
+    let ten_path = root.path().join("ten.png");
+    std::fs::write(&ten_path, ten).unwrap();
+    assert!(preview_image(Some(root.path()), &ten_path).is_some());
     let at_pixels = root.path().join("at-pixels.png");
     std::fs::write(&at_pixels, png(8_000, 5_000)).unwrap();
     assert!(preview_image(Some(root.path()), &at_pixels).is_some());
@@ -513,7 +528,10 @@ async fn an_image_past_the_caps_says_why(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     std::fs::write(fixture.dir.path().join("huge.png"), png(10_000, 9_000)).unwrap();
     let mut big = png(10, 10);
-    big.resize(8 * 1024 * 1024 + 1, 0);
+    big.resize(
+        usize::try_from(ATTACHMENT_MAX_BYTES + 1).expect("a size that fits"),
+        0,
+    );
     std::fs::write(fixture.dir.path().join("heavy.png"), big).unwrap();
     let thread = started(&fixture, cx).await;
     let file = preview(Some(&thread), "huge.png", cx).await.unwrap();
@@ -527,7 +545,7 @@ async fn an_image_past_the_caps_says_why(cx: &mut TestAppContext) {
     assert_eq!(
         file.kind,
         PreviewKind::Unavailable {
-            reason: "8.0 MB. Preview shows images up to 8 MB.".into()
+            reason: "35.0 MB. Preview shows images up to 35 MB.".into()
         }
     );
 }

@@ -3991,6 +3991,7 @@ async fn acp_prompt_carries_an_image_and_a_text_file(cx: &mut TestAppContext) {
             mime_type: "image/png".into(),
             data: png.into(),
             uri: None,
+            size: kg_domain::base64::decode(png).unwrap().len() as u64,
         },
         Attachment::File {
             name: "note.txt".into(),
@@ -4055,6 +4056,7 @@ async fn acp_prompt_carries_an_image_and_a_text_file(cx: &mut TestAppContext) {
             "a copy keeps the name its card shows: {uri}"
         );
     }
+    assert_stored_image(copies, png);
 }
 
 #[gpui::test]
@@ -4941,12 +4943,35 @@ async fn run_with_option(
     (thread, sent)
 }
 
+fn assert_stored_image(copies: &[Attachment], png: &str) {
+    let image = copies
+        .iter()
+        .find(|copy| matches!(copy, Attachment::Image { .. }))
+        .expect("the message's image copy");
+    let Attachment::Image {
+        data, uri, size, ..
+    } = image
+    else {
+        panic!("the image copy");
+    };
+    assert!(
+        data.is_empty(),
+        "the stored image carries no base64 payload"
+    );
+    assert!(
+        uri.as_deref()
+            .is_some_and(|uri| Path::new(uri).ends_with("shot.png"))
+    );
+    assert_eq!(*size, kg_domain::base64::decode(png).unwrap().len() as u64);
+}
+
 fn image_attachment() -> Attachment {
     Attachment::Image {
         name: "shot.png".into(),
         mime_type: "image/png".into(),
         data: "AA==".into(),
         uri: None,
+        size: 1,
     }
 }
 

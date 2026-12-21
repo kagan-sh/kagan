@@ -280,7 +280,17 @@ pub enum MessageOrigin {
 /// The most files one message carries. The prompt box says this number and refuses the next.
 pub const ATTACHMENT_LIMIT: usize = 10;
 /// The most bytes one attached file may hold. A larger file is refused, never sent.
-pub const ATTACHMENT_MAX_BYTES: u64 = 8 * 1024 * 1024;
+pub const ATTACHMENT_MAX_BYTES: u64 = 35 * 1024 * 1024;
+/// The most bytes of a text file embedded in the prompt; a larger file is sent as a link.
+pub const ATTACHMENT_EMBED_MAX_BYTES: u64 = 1024 * 1024;
+
+#[expect(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "serde skip_serializing_if passes a reference"
+)]
+fn is_zero(value: &u64) -> bool {
+    *value == 0
+}
 
 /// A file, image or named thing sent with a user message.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -294,9 +304,12 @@ pub enum Attachment {
         name: String,
         #[serde(alias = "mime_type")]
         mime_type: String,
+        #[serde(default, skip_serializing_if = "String::is_empty")]
         data: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         uri: Option<String>,
+        #[serde(default, skip_serializing_if = "is_zero")]
+        size: u64,
     },
     File {
         name: String,
@@ -306,8 +319,7 @@ pub enum Attachment {
         #[serde(default)]
         size: u64,
     },
-    /// A folder, thread or project a prompt names, as the agent receives it: `name` is what a
-    /// person reads and `uri` is the address that reached the agent.
+    /// A named folder, thread or project: `name` is what a person reads, `uri` reached the agent.
     Mention {
         of: MentionOf,
         name: String,
