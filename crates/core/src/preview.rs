@@ -11,7 +11,7 @@ use crate::host::database::{Database, Result};
 mod csv;
 
 const TEXT_LIMIT: u64 = 1024 * 1024;
-const IMAGE_LIMIT: u64 = 8 * 1024 * 1024;
+const IMAGE_LIMIT: u64 = kg_domain::ATTACHMENT_MAX_BYTES;
 const PIXEL_LIMIT: u64 = 40_000_000;
 const LINE_LIMIT: usize = 2_000;
 const LINE_BYTES: usize = 4_000;
@@ -209,10 +209,14 @@ fn cut_line(line: &str) -> &str {
 }
 
 fn too_big(size: u64, noun: &str) -> PreviewKind {
+    let limit = if noun == "images" {
+        IMAGE_LIMIT >> 20
+    } else {
+        TEXT_LIMIT >> 20
+    };
     unavailable(format!(
-        "{}. Preview shows {noun} up to {}.",
-        human_size(size),
-        if noun == "images" { "8 MB" } else { "1 MB" }
+        "{}. Preview shows {noun} up to {limit} MB.",
+        human_size(size)
     ))
 }
 

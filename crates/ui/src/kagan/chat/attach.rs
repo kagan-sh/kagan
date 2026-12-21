@@ -39,16 +39,30 @@ impl Staged {
     pub(super) fn new(attachment: Attachment) -> Self {
         let format = image_format(&attachment);
         let (image, size) = match &attachment {
-            Attachment::Image { data, .. } => match kg_domain::base64::decode(data) {
-                Ok(bytes) => {
-                    let size = bytes.len() as u64;
-                    (
-                        format.map(|format| Arc::new(Image::from_bytes(format, bytes))),
-                        size,
-                    )
-                }
-                Err(_) => (None, data.len() as u64 * 3 / 4),
-            },
+            Attachment::Image {
+                data, uri, size, ..
+            } => {
+                let bytes = if data.is_empty() {
+                    uri.as_deref().and_then(|path| std::fs::read(path).ok())
+                } else {
+                    kg_domain::base64::decode(data).ok()
+                };
+                let size = bytes.as_ref().map_or_else(
+                    || {
+                        if *size > 0 {
+                            *size
+                        } else {
+                            data.len() as u64 * 3 / 4
+                        }
+                    },
+                    |bytes| bytes.len() as u64,
+                );
+                let image = match (format, bytes) {
+                    (Some(format), Some(bytes)) => Some(Arc::new(Image::from_bytes(format, bytes))),
+                    _ => None,
+                };
+                (image, size)
+            }
             Attachment::File { size, .. } => (None, *size),
             Attachment::Mention { .. } => (None, 0),
         };
@@ -678,6 +692,7 @@ impl ChatView {
             mime_type: mime.into(),
             data: kg_domain::base64::encode(&image.bytes),
             uri: None,
+            size,
         };
         self.attachments
             .push(Staged::with_image(attachment, Arc::new(image.clone())));
@@ -787,21 +802,13 @@ fn stage(path: &Path) -> Result<Staged, String> {
         ));
     }
     let staged = match image_kind(&path) {
-        Some(format) => {
-            let bytes = std::fs::read(&path)
-                .map_err(|error| format!("{name} could not be read: {error}"))?;
-            let data = kg_domain::base64::encode(&bytes);
-            let image = Arc::new(Image::from_bytes(format, bytes));
-            Staged::with_image(
-                Attachment::Image {
-                    name,
-                    mime_type: mime_of(format).into(),
-                    data,
-                    uri: None,
-                },
-                image,
-            )
-        }
+        Some(format) => Staged::new(Attachment::Image {
+            name,
+            mime_type: mime_of(format).into(),
+            data: String::new(),
+            uri: Some(path.display().to_string()),
+            size: metadata.len(),
+        }),
         None => Staged::new(Attachment::File {
             name,
             uri: path.display().to_string(),
@@ -967,6 +974,27 @@ mod tests {
             panic!("a text file is a file attachment");
         };
         assert_eq!(Path::new(&uri), std::path::absolute(&file).unwrap());
+    }
+
+    #[test]
+    fn an_image_file_is_staged_without_inline_data() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("shot.png");
+        let bytes = b"\x89PNG\r\n\x1a\npixels";
+        std::fs::write(&file, bytes).unwrap();
+        let staged = stage(&file).unwrap();
+        let Attachment::Image {
+            data, uri, size, ..
+        } = &staged.attachment
+        else {
+            panic!("a png file is an image attachment");
+        };
+        assert!(data.is_empty(), "a staged image carries no base64 payload");
+        let absolute = std::path::absolute(&file).unwrap();
+        assert_eq!(uri.as_deref(), absolute.to_str());
+        assert_eq!(*size, bytes.len() as u64);
+        assert_eq!(staged.size, bytes.len() as u64);
+        assert!(staged.image.is_some());
     }
 
     #[test]

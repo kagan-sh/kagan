@@ -41,7 +41,7 @@ crates/ui/src/kagan/sidebar/list.rs 540
 crates/ui/src/theme/catalog.rs 777
 crates/ui/src/kagan/chat.rs 172
 crates/ui/src/kagan/chat/edit.rs 787
-crates/domain/src/event.rs 606
+crates/domain/src/event.rs 614
 crates/domain/src/op/thread.rs 508
 crates/store/src/store/thread.rs 720
 crates/ui/src/kagan/chat/part.rs 995
@@ -49,7 +49,7 @@ crates/ui/src/kagan/chat/part.rs 995
 crates/ui/src/kagan/chat/work/row.rs 625
 crates/ui/src/kagan/changes.rs 626
 crates/ui/src/kagan/chat/body.rs 739
-crates/ui/src/kagan/chat/attach.rs 994
+crates/ui/src/kagan/chat/attach.rs 1022
 crates/ui/src/kagan/chat/mode.rs 671
 crates/ui/src/kagan/chat/prototype.rs 599
 crates/ui/src/kagan/threads.rs 737
@@ -108,7 +108,8 @@ crates/ui/src/kagan/browser/agent.rs 750
 crates/ui/src/kagan/shell.rs 612
 # Cost: RUST-07/28 background attachment staging and cached chat card/agent state add 40 lines to crates/ui/src/kagan/chat/attach.rs (ceiling 994), and RUST-28 embeds the cards entity in crates/ui/src/kagan/chat/composer.rs (ceiling 749); RUST-19's held-paste assertion adds a test-only accessor in crates/ui/src/terminal.rs (ceiling 727).
 crates/core/src/http.rs 622
-crates/domain/src/op/check.rs 604
+crates/domain/src/op/check.rs 620
+# Cost: 35 MiB blob-handle attachments add the size field and embed cap to crates/domain/src/event.rs (ceiling 614), URI-backed image checks to crates/domain/src/op/check.rs (ceiling 620), and disk-backed image staging with the preview test to crates/ui/src/kagan/chat/attach.rs (ceiling 1022).
 # Cost: Wave R5 Rust maintainability adds lock/log helpers, typed errors, Debug impls, webview parity fixes, and bool-to-enum changes across crates; ceilings raised for the listed files.
 # Cost: Wave R5 review fixes keep one cast expect in the Windows pointer rounding and add the capture enum and regression tests; allow_expect rises to 25.
 # Cost: the Linux browser handoff resets the reused WebKitGTK session (cookies, storage and history) before an agent takes over: crates/webview/src/linux/webview.rs (ceiling 618) and crates/ui/src/web_page.rs (ceiling 576).

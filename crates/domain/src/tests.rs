@@ -1651,9 +1651,10 @@ fn an_attachment_at_the_cap_rides_and_one_past_it_is_refused() {
     let at_cap = Attachment::Image {
         name: "big.png".into(),
         mime_type: "image/png".into(),
-        // 8 MiB of bytes, padded once; the cap counts the bytes and not the base64 padding.
-        data: format!("{}=", "A".repeat(11_184_811)),
+        // 35 MiB of bytes, padded once; the cap counts the bytes and not the base64 padding.
+        data: format!("{}=", "A".repeat(48_933_547)),
         uri: None,
+        size: 0,
     };
     assert_eq!(files(at_cap), Ok(()));
     let over = Attachment::File {
@@ -1665,6 +1666,57 @@ fn an_attachment_at_the_cap_rides_and_one_past_it_is_refused() {
     assert!(
         files(over).is_err_and(|error| error.to_string().contains("big.bin")),
         "the over-cap file is named"
+    );
+}
+
+#[test]
+fn a_uri_backed_image_counts_its_size_and_needs_a_source() {
+    let check = |data: &str, uri: Option<&str>, size: u64| {
+        crate::check(&Op::Thread(ThreadOp::Input {
+            id: ThreadId("thread".into()),
+            terminal: None,
+            text: "look".into(),
+            attachments: vec![Attachment::Image {
+                name: "big.png".into(),
+                mime_type: "image/png".into(),
+                data: data.into(),
+                uri: uri.map(str::to_owned),
+                size,
+            }],
+        }))
+    };
+    assert_eq!(
+        check("", Some("/tmp/big.png"), crate::ATTACHMENT_MAX_BYTES),
+        Ok(())
+    );
+    assert!(
+        check("", Some("/tmp/big.png"), crate::ATTACHMENT_MAX_BYTES + 1)
+            .is_err_and(|error| error.to_string().contains("big.png")),
+        "a URI-backed image over the cap is named"
+    );
+    assert!(
+        check("", None, 0).is_err(),
+        "an image with neither data nor a path is refused"
+    );
+}
+
+#[test]
+fn a_legacy_image_without_size_still_deserializes() {
+    let stored = json!({
+        "kind": "image",
+        "name": "a.png",
+        "mimeType": "image/png",
+        "data": "AA=="
+    });
+    assert_eq!(
+        serde_json::from_value::<Attachment>(stored).unwrap(),
+        Attachment::Image {
+            name: "a.png".into(),
+            mime_type: "image/png".into(),
+            data: "AA==".into(),
+            uri: None,
+            size: 0,
+        }
     );
 }
 
@@ -2240,10 +2292,12 @@ fn attachment_fields_are_camel_case_on_the_wire() {
         mime_type: "image/png".into(),
         data: "AA==".into(),
         uri: None,
+        size: 2,
     };
     let wire = serde_json::to_value(&image).unwrap();
     assert_eq!(wire["kind"], "image");
     assert_eq!(wire["mimeType"], "image/png");
+    assert_eq!(wire["size"], 2);
     assert_eq!(serde_json::from_value::<Attachment>(wire).unwrap(), image);
     let stored = json!({
         "kind": "file",
