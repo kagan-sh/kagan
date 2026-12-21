@@ -95,8 +95,9 @@ pub(crate) async fn prepare(
     let (provider, base) = match spec {
         EnvironmentSpec::Reuse { environment_id } => return Ok(Prepared::Reuse(environment_id)),
         EnvironmentSpec::ProjectDefault => {
+            let runtime = crate::workspace::runtime(this, cx)?;
             return Ok(Prepared::Checkout(
-                canonical(project.path.clone(), cx).await?,
+                canonical(project.path.clone(), &runtime).await?,
             ));
         }
         EnvironmentSpec::ProjectOn { branch: requested } => {
@@ -160,9 +161,9 @@ pub(crate) async fn prepare(
     Workspace::refresh(this, cx).await?;
     let project_path = project.path.clone();
     let pending = environment.clone();
-    match cx
-        .background_executor()
-        .spawn(async move { provision(&project_path, pending, &variables, consent.as_ref()) })
+    let runtime = crate::workspace::runtime(this, cx)?;
+    match runtime
+        .spawn_blocking(move || provision(&project_path, pending, &variables, consent.as_ref()))
         .await
     {
         Ok(done) => Ok(Prepared::Managed(done)),
@@ -234,10 +235,9 @@ async fn reserve_path(database: &Database, mut environment: Environment) -> Resu
         .await
 }
 
-async fn canonical(path: PathBuf, cx: &mut AsyncApp) -> Result<PathBuf> {
-    Ok(cx
-        .background_executor()
-        .spawn(async move { dunce::canonicalize(path) })
+async fn canonical(path: PathBuf, runtime: &crate::runtime::Runtime) -> Result<PathBuf> {
+    Ok(runtime
+        .spawn_blocking(move || dunce::canonicalize(path))
         .await?)
 }
 
@@ -327,9 +327,9 @@ async fn retry_setup(
     let branch = existing.branch.clone().unwrap_or_default();
     let project_id = existing.project_id.clone();
     let leftover = existing.clone();
-    match cx
-        .background_executor()
-        .spawn(async move { script::become_ready(existing, &variables, consent.as_ref()) })
+    let runtime = crate::workspace::runtime(this, cx)?;
+    match runtime
+        .spawn_blocking(move || script::become_ready(existing, &variables, consent.as_ref()))
         .await
     {
         script::SetupEnd::Ready(done) => Ok(Prepared::Managed(done)),
@@ -341,8 +341,8 @@ async fn retry_setup(
             let lookup = project_id;
             let project = database.call(move |store| store.project(&lookup)).await?;
             let doomed = path.clone();
-            cx.background_executor()
-                .spawn(async move {
+            runtime
+                .spawn_blocking(move || {
                     if let Some(project) = project {
                         abandon_worktree(&project.path, &doomed, &branch);
                     } else if doomed.exists()

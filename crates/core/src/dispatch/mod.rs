@@ -69,10 +69,10 @@ pub(crate) async fn execute(
             Ok(OpResult::Environment(result))
         }
         Op::Environment(EnvironmentOp::Branches { project_id }) => {
-            crate::host::git::branches(&database, project_id, cx).await
+            crate::host::git::branches(this, &database, project_id, cx).await
         }
         Op::Environment(EnvironmentOp::Setup { project_id, rev }) => {
-            crate::host::git::setup(&database, project_id, rev, cx).await
+            crate::host::git::setup(this, &database, project_id, rev, cx).await
         }
         Op::Program(op) => program_op(this, &database, op, requester, cx).await,
         Op::Env(op) => crate::host::variables::run(this, op, requester, cx).await,

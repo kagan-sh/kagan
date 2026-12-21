@@ -177,9 +177,9 @@ pub(crate) async fn leftovers(
             Ok(destroyed)
         })
         .await?;
-    Ok(cx
-        .background_executor()
-        .spawn(async move {
+    let runtime = crate::workspace::runtime(this, cx)?;
+    Ok(runtime
+        .spawn_blocking(move || {
             destroyed
                 .into_iter()
                 .filter(|retirement| retirement.environment.path.exists())

@@ -6,7 +6,7 @@ pub(crate) use keymap::{chord_at, collisions, keymap_conflict};
 pub use keymap::{fixed_owner, keymap_file, keymap_warnings};
 pub(crate) use keymap::{keymap, read_keymap_file, remember_keymap};
 
-use gpui::{AppContext as _, AsyncApp, WeakEntity};
+use gpui::{AsyncApp, WeakEntity};
 use kg_domain::{OpError, OpResult, PreferenceOp, Slot, ThemeOp, ThemeSettings, prefs};
 
 use crate::Workspace;
@@ -58,11 +58,13 @@ pub(crate) async fn theme(
             let dir = this
                 .update(cx, |workspace, _| workspace.data_dir().join("themes"))
                 .map_err(closed)?;
-            cx.background_spawn(async move {
-                std::fs::create_dir_all(&dir)?;
-                Ok(OpResult::Files(vec![dir]))
-            })
-            .await
+            let runtime = crate::workspace::runtime(this, cx)?;
+            runtime
+                .spawn_blocking(move || {
+                    std::fs::create_dir_all(&dir)?;
+                    Ok(OpResult::Files(vec![dir]))
+                })
+                .await
         }
     }
 }

@@ -113,10 +113,8 @@ pub(crate) async fn run(
         crate::workspace::approve(thread_id, requester, question, "Allow", cx).await?;
     }
     let writes = !matches!(op, EnvOp::List { .. });
-    let listed = cx
-        .background_executor()
-        .spawn(async move { apply(&data_dir, op) })
-        .await?;
+    let runtime = crate::workspace::runtime(this, cx)?;
+    let listed = runtime.spawn_blocking(move || apply(&data_dir, op)).await?;
     if writes {
         crate::workspace::changed(this, cx)?;
     }

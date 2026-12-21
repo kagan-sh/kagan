@@ -1,7 +1,7 @@
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
 
-use gpui::{AppContext as _, AsyncApp, WeakEntity};
+use gpui::{AsyncApp, WeakEntity};
 use kg_domain::{INSTRUCTIONS_MAX, InstructionsOp, OpError, OpResult, ProjectId};
 
 use crate::Workspace;
@@ -21,9 +21,10 @@ pub(crate) async fn run(
         | InstructionsOp::Clear { project, .. } => project.clone(),
     };
     let path = file_for(this, project.as_ref(), cx)?;
+    let runtime = crate::workspace::runtime(this, cx)?;
     match op {
         InstructionsOp::Get { .. } => {
-            let text = cx.background_spawn(async move { read_text(&path) }).await?;
+            let text = runtime.spawn_blocking(move || read_text(&path)).await?;
             Ok(OpResult::Text(text))
         }
         InstructionsOp::Set { text, expected, .. } => {
@@ -36,20 +37,22 @@ pub(crate) async fn run(
                     text.len()
                 )));
             }
-            cx.background_spawn(async move {
-                unchanged(&path, expected.as_deref())?;
-                write(&path, &text)
-            })
-            .await?;
+            runtime
+                .spawn_blocking(move || {
+                    unchanged(&path, expected.as_deref())?;
+                    write(&path, &text)
+                })
+                .await?;
             crate::workspace::changed(this, cx)?;
             Ok(OpResult::Done)
         }
         InstructionsOp::Clear { expected, .. } => {
-            cx.background_spawn(async move {
-                unchanged(&path, expected.as_deref())?;
-                remove(&path)
-            })
-            .await?;
+            runtime
+                .spawn_blocking(move || {
+                    unchanged(&path, expected.as_deref())?;
+                    remove(&path)
+                })
+                .await?;
             crate::workspace::changed(this, cx)?;
             Ok(OpResult::Done)
         }
@@ -75,8 +78,9 @@ pub(crate) async fn for_thread(
             )
         })
         .map_err(closed)?;
-    Ok(cx
-        .background_spawn(async move {
+    let runtime = crate::workspace::runtime(this, cx)?;
+    Ok(runtime
+        .spawn_blocking(move || {
             let project = project.map_or_default(|path| read_for_start(&path));
             compose(&read_for_start(&global), &project)
         })

@@ -54,9 +54,9 @@ pub(crate) async fn restore(
         return Ok(environment);
     }
     let project = project.ok_or_else(|| missing("project", &environment.project_id))?;
-    let ready = cx
-        .background_executor()
-        .spawn(async move {
+    let runtime = crate::workspace::runtime(this, cx)?;
+    let ready = runtime
+        .spawn_blocking(move || {
             match environment.provider {
                 // A worktree git refused to remove still holds the user's edits.
                 Provider::Worktree if environment.path.exists() => {

@@ -2,7 +2,7 @@ use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use gpui::{AppContext as _, AsyncApp, WeakEntity};
+use gpui::{AsyncApp, WeakEntity};
 use kg_domain::{
     DiagnosticsOp, EventKind, LogCounts, OpError, OpResult, Plugin, PluginLog, Thread, ThreadId,
     ThreadStatus, is_git_source,
@@ -35,8 +35,9 @@ pub(crate) async fn export(
         return Err(OpError::Failed("plugin host returned no logs".into()));
     };
     let text = render(&facts, &data_dir, &terminals, &logs);
-    let path = cx
-        .background_spawn(async move {
+    let runtime = crate::workspace::runtime(this, cx)?;
+    let path = runtime
+        .spawn_blocking(move || {
             let path = match path {
                 Some(path) => path,
                 None => default_path(&data_dir)
