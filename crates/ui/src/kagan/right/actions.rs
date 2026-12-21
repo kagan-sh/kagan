@@ -10,21 +10,29 @@ use crate::kagan::Kagan;
 use crate::kagan::controls::menu_item;
 impl Kagan {
     pub(in crate::kagan) fn thread_visible(&self, cx: &App) -> bool {
-        self.shown_thread(cx).is_some() && !self.shows_archived() && self.screen.page().is_none()
+        self.shown_thread(cx).is_some()
+            && !self.shows_archived()
+            && (self.screen.page().is_none() || self.page_follows_thread(cx))
+    }
+
+    pub(in crate::kagan) fn page_follows_thread(&self, cx: &App) -> bool {
+        self.screen.page().is_some_and(|page| page.follows_thread)
+            && self.shown_thread(cx).is_some()
     }
 
     // The page is the thread's own, so the drawer and its tabs have something to say. A review is
     // its thread's page too: its file list and preview share the drawer.
     pub(in crate::kagan) fn shows_a_thread(&self, cx: &App) -> bool {
-        matches!(
-            self.screen.current(),
-            crate::kagan::screen::Center::Work(_) | crate::kagan::screen::Center::Review(_)
-        ) && self.shown_thread(cx).is_some()
+        self.shown_thread(cx).is_some()
+            && (matches!(
+                self.screen.current(),
+                crate::kagan::screen::Center::Work(_) | crate::kagan::screen::Center::Review(_)
+            ) || self.page_follows_thread(cx))
     }
 
     // The drawer belongs to a thread: it is drawn beside that thread's page and leaves every page
     // that is not one, while a waiting question keeps its own door open there. A plugin's center
-    // page and its right panel are one experience (390), so a plugin page stays out of the list.
+    // page that follows the thread is its thread's page too; any other stays out of the list.
     pub(in crate::kagan) fn has_right_content(&self, cx: &App) -> bool {
         self.waiting_count(cx) > 0
             || self.shows_a_thread(cx)
