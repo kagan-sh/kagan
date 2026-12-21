@@ -4,17 +4,20 @@
 use std::path::Path;
 
 use gpui::{AnyWindowHandle, Entity, TestAppContext, px, size};
-use kg_domain::{PluginId, ThreadId};
+use kg_domain::{PluginId, ThreadId, ThreadStatus};
 use serde_json::json;
 
 use super::{
-    chord, click, draw_frame, open_panel_menu, open_surface, open_with_plugins_then, present,
-    run_shell, set_preference, show_panels, shows, wait_until, with_sh,
+    acp_thread, chord, click, draw_frame, open_panel_menu, open_surface, open_with_plugins_then,
+    present, set_preference, show_panels, shows, wait_until,
 };
+#[cfg(unix)]
+use super::{run_shell, with_sh};
 use crate::kagan::Kagan;
 use crate::tests::plugin::{insert_plugin, plugin};
 
 const PAGES: &str = "dev.test.pages";
+const THREAD: &str = "thr_pages";
 
 fn install_pages(data: &Path) {
     let root = data.join("pages");
@@ -46,6 +49,14 @@ fn install_pages(data: &Path) {
             json!({"powers": {}, "downloads": {}, "folders": {}}),
         ),
     );
+    let store = kg_store::Store::open(data.join("kagan.sqlite3")).unwrap();
+    store
+        .put_thread(&acp_thread(
+            ThreadId(THREAD.into()),
+            "Pages chat",
+            ThreadStatus::Idle,
+        ))
+        .unwrap();
 }
 
 fn add_tab(cx: &mut TestAppContext, window: AnyWindowHandle, item: &str) {
@@ -53,36 +64,28 @@ fn add_tab(cx: &mut TestAppContext, window: AnyWindowHandle, item: &str) {
     click(cx, window, item);
 }
 
-fn thread_with_tabs(
+fn thread_with_browser(
     cx: &mut TestAppContext,
-) -> (Entity<Kagan>, AnyWindowHandle, tempfile::TempDir, ThreadId) {
+) -> (Entity<Kagan>, AnyWindowHandle, tempfile::TempDir) {
     let (kagan, window, data) = open_with_plugins_then(cx, install_pages);
     cx.simulate_window_resize(window, size(px(1400.), px(900.)));
     cx.run_until_parked();
     set_preference(cx, "main.right-width", json!(470.));
-    with_sh(cx);
-    let id = run_shell(cx);
-    click(cx, window, &format!("thread-{}", id.0));
+    wait_until(cx, |cx| shows(cx, window, &format!("thread-{THREAD}")));
+    click(cx, window, &format!("thread-{THREAD}"));
     show_panels(cx, window);
     add_tab(cx, window, "right-add-browser");
-    add_tab(cx, window, "right-add-terminal");
-    wait_until(cx, |cx| shows(cx, window, "right-tab-terminal-1"));
-    (kagan, window, data, id)
+    (kagan, window, data)
 }
 
 #[gpui::test]
 fn a_centre_page_that_follows_the_thread_keeps_its_right_panel_tabs(cx: &mut TestAppContext) {
-    let (kagan, window, _data, _id) = thread_with_tabs(cx);
+    let (kagan, window, _data) = thread_with_browser(cx);
     open_surface(cx, &PluginId(PAGES.into()), "following");
     wait_until(cx, |cx| shows(cx, window, "surface-page"));
     assert!(shows(cx, window, "right-sidebar"), "the drawer stays open");
 
-    for id in [
-        "changes",
-        "details",
-        "right-tab-browser",
-        "right-tab-terminal-1",
-    ] {
+    for id in ["changes", "details", "right-tab-browser"] {
         assert!(
             shows(cx, window, id),
             "{id} is drawn beside the following page"
@@ -99,8 +102,6 @@ fn a_centre_page_that_follows_the_thread_keeps_its_right_panel_tabs(cx: &mut Tes
 
     click(cx, window, "right-tab-close-browser");
     wait_until(cx, |cx| !shows(cx, window, "right-tab-browser"));
-    click(cx, window, "right-tab-close-terminal-1");
-    wait_until(cx, |cx| !shows(cx, window, "right-tab-terminal-1"));
     open_panel_menu(cx, window);
     assert!(present(cx, window, "right-add-browser"));
     assert!(present(cx, window, "right-add-terminal"));
@@ -110,7 +111,7 @@ fn a_centre_page_that_follows_the_thread_keeps_its_right_panel_tabs(cx: &mut Tes
 
 #[gpui::test]
 fn a_centre_page_without_follows_hides_the_threads_right_panel_tabs(cx: &mut TestAppContext) {
-    let (kagan, window, _data, _id) = thread_with_tabs(cx);
+    let (kagan, window, _data) = thread_with_browser(cx);
     open_surface(cx, &PluginId(PAGES.into()), "plain");
     wait_until(cx, |cx| shows(cx, window, "surface-page"));
     draw_frame(cx, window);
@@ -119,12 +120,7 @@ fn a_centre_page_without_follows_hides_the_threads_right_panel_tabs(cx: &mut Tes
         "the drawer is still open"
     );
 
-    for id in [
-        "changes",
-        "details",
-        "right-tab-browser",
-        "right-tab-terminal-1",
-    ] {
+    for id in ["changes", "details", "right-tab-browser"] {
         assert!(
             !shows(cx, window, id),
             "{id} stays hidden beside a page without follows"
@@ -141,4 +137,42 @@ fn a_centre_page_without_follows_hides_the_threads_right_panel_tabs(cx: &mut Tes
         !shows(cx, window, "right-tab-browser"),
         "toggling the drawer still shows no thread tab"
     );
+}
+
+#[cfg(unix)]
+#[gpui::test]
+fn a_terminal_tab_follows_the_thread_panel_rule(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open_with_plugins_then(cx, install_pages);
+    cx.simulate_window_resize(window, size(px(1400.), px(900.)));
+    cx.run_until_parked();
+    set_preference(cx, "main.right-width", json!(470.));
+    with_sh(cx);
+    let id = run_shell(cx);
+    click(cx, window, &format!("thread-{}", id.0));
+    show_panels(cx, window);
+    add_tab(cx, window, "right-add-terminal");
+    wait_until(cx, |cx| shows(cx, window, "right-tab-terminal-1"));
+
+    open_surface(cx, &PluginId(PAGES.into()), "following");
+    wait_until(cx, |cx| shows(cx, window, "surface-page"));
+    assert!(
+        shows(cx, window, "right-tab-terminal-1"),
+        "the terminal is drawn beside the following page"
+    );
+
+    open_surface(cx, &PluginId(PAGES.into()), "plain");
+    draw_frame(cx, window);
+    assert!(
+        !shows(cx, window, "right-tab-terminal-1"),
+        "the terminal stays hidden beside a page without follows"
+    );
+
+    open_surface(cx, &PluginId(PAGES.into()), "following");
+    wait_until(cx, |cx| shows(cx, window, "right-tab-terminal-1"));
+    click(cx, window, "right-tab-close-terminal-1");
+    wait_until(cx, |cx| !shows(cx, window, "right-tab-terminal-1"));
+    open_panel_menu(cx, window);
+    assert!(present(cx, window, "right-add-terminal"));
+    cx.dispatch_action(window, kg_kit::base::actions::Cancel);
+    cx.run_until_parked();
 }
