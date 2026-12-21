@@ -123,6 +123,10 @@ impl Stream {
 
         peer_uid(self.0.as_raw_fd()).map(|euid| PeerCreds(Some(euid)))
     }
+
+    pub(crate) fn shutdown(&self) {
+        let _ = self.0.shutdown(std::net::Shutdown::Both);
+    }
 }
 
 #[cfg(windows)]
@@ -170,6 +174,11 @@ impl Stream {
 }
 
 impl Stream {
+    #[cfg(windows)]
+    pub(crate) fn shutdown(&self) {
+        let _ = self.0.as_raw_handle();
+    }
+
     #[cfg(unix)]
     fn read_inner(&self, buf: &mut [u8]) -> io::Result<usize> {
         let mut inner = &self.0;

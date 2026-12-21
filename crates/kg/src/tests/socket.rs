@@ -812,3 +812,597 @@ fn a_question_is_announced_then_the_reply_says_how_it_ended() {
         "the question is still announced"
     );
 }
+
+use std::collections::{BTreeMap, VecDeque};
+use std::io::{BufRead, BufReader as TestReader, Write};
+use std::net::{IpAddr, Ipv4Addr, TcpStream};
+use std::sync::atomic::AtomicUsize;
+use std::sync::{Arc, Condvar, Mutex, mpsc};
+use std::time::Duration;
+
+use kg_core::{CoreEvent, CoreEventBus, CoreEventSubscription, WorkspaceSnapshot};
+use kg_domain::{Event, EventKind, PendingInteraction, PendingInteractionId, ProjectId, Timestamp};
+use kg_protocol::{
+    AnswerTarget, ClientFrame, ClientHello, ClientRole, FrameResult, GridSnapshot, HostEvent,
+    HostFrame, PROTOCOL_VERSION, ServerHello, Topic, encode_line,
+};
+
+use crate::socket::host_listener::{HostToken, bind_loopback, serve_loopback};
+use crate::socket::v1::transport::Transport;
+use crate::socket::v1::{self, Conn, Host, HostSnapshot};
+
+struct TestHost {
+    bus: CoreEventBus,
+    snapshot: Mutex<Arc<WorkspaceSnapshot>>,
+    pending: Mutex<Vec<PendingInteraction>>,
+    answers: Mutex<Vec<(AnswerTarget, String)>>,
+    ui_replies: Mutex<Vec<u64>>,
+    calls: AtomicUsize,
+    entered: Mutex<Option<mpsc::Sender<()>>>,
+    release: Mutex<Option<mpsc::Sender<()>>>,
+    release_rx: Mutex<Option<mpsc::Receiver<()>>>,
+}
+
+impl TestHost {
+    fn new(generation: u64) -> Self {
+        Self {
+            bus: CoreEventBus::new(16),
+            snapshot: Mutex::new(Arc::new(WorkspaceSnapshot {
+                generation,
+                projects: Vec::new(),
+                environments: Vec::new(),
+                threads: Vec::new(),
+                sections: Vec::new(),
+                saved_programs: Vec::new(),
+            })),
+            pending: Mutex::new(Vec::new()),
+            answers: Mutex::new(Vec::new()),
+            ui_replies: Mutex::new(Vec::new()),
+            calls: AtomicUsize::new(0),
+            entered: Mutex::new(None),
+            release: Mutex::new(None),
+            release_rx: Mutex::new(None),
+        }
+    }
+
+    fn gate(&self) -> mpsc::Receiver<()> {
+        let (entered, wait_entered) = mpsc::channel();
+        let (release, wait_release) = mpsc::channel();
+        *kg_process::lock(&self.entered) = Some(entered);
+        *kg_process::lock(&self.release) = Some(release);
+        *kg_process::lock(&self.release_rx) = Some(wait_release);
+        wait_entered
+    }
+
+    fn release(&self) {
+        if let Some(release) = kg_process::lock(&self.release).take() {
+            let _ = release.send(());
+        }
+    }
+}
+
+impl Host for TestHost {
+    fn hello(&self) -> ServerHello {
+        ServerHello {
+            protocol: PROTOCOL_VERSION,
+            host_id: "test-host".into(),
+            version: "test-version".into(),
+            capabilities: vec!["dispatch".into(), "subscribe".into()],
+        }
+    }
+
+    fn snapshot(&self) -> Result<HostSnapshot, OpError> {
+        Ok(HostSnapshot {
+            workspace: Arc::clone(&*kg_process::lock(&self.snapshot)),
+            pending: kg_process::lock(&self.pending).clone(),
+        })
+    }
+
+    fn subscribe(&self) -> Result<CoreEventSubscription, OpError> {
+        Ok(self.bus.subscribe())
+    }
+
+    fn dispatch(
+        &self,
+        _op: Op,
+        _gone: &async_channel::Receiver<()>,
+        _waiting: &mut dyn FnMut(&str),
+    ) -> Result<OpResult, OpError> {
+        let call = self.calls.fetch_add(1, std::sync::atomic::Ordering::AcqRel);
+        if call == 0 {
+            if let Some(entered) = kg_process::lock(&self.entered).take() {
+                let _ = entered.send(());
+            }
+            if let Some(release) = kg_process::lock(&self.release_rx).take() {
+                let _ = release.recv_timeout(Duration::from_secs(5));
+            }
+        }
+        Ok(OpResult::Done)
+    }
+
+    fn grid(&self, _thread_id: &ThreadId) -> Option<GridSnapshot> {
+        Some(GridSnapshot::default())
+    }
+
+    fn answer(
+        &self,
+        target: AnswerTarget,
+        option_id: String,
+        _fields: BTreeMap<String, serde_json::Value>,
+    ) -> Result<OpResult, OpError> {
+        kg_process::lock(&self.answers).push((target, option_id));
+        Ok(OpResult::Done)
+    }
+
+    fn ui_reply(
+        &self,
+        job_id: u64,
+        _result: FrameResult<serde_json::Value>,
+    ) -> Result<OpResult, OpError> {
+        kg_process::lock(&self.ui_replies).push(job_id);
+        Ok(OpResult::Done)
+    }
+}
+
+fn write_frame(writer: &mut impl Write, frame: &impl serde::Serialize) {
+    let mut line = encode_line(frame).unwrap();
+    line.push('\n');
+    writer.write_all(line.as_bytes()).unwrap();
+}
+
+fn read_raw(reader: &mut impl BufRead) -> String {
+    let mut line = String::new();
+    let read = reader.read_line(&mut line).unwrap();
+    assert!(read > 0, "connection closed");
+    line
+}
+
+fn read_host_frame(reader: &mut impl BufRead) -> HostFrame {
+    let line = read_raw(reader);
+    kg_protocol::decode_line(&line).unwrap_or_else(|error| panic!("bad frame {line:?}: {error}"))
+}
+
+fn read_hello(reader: &mut impl BufRead) -> ServerHello {
+    let line = read_raw(reader);
+    kg_protocol::decode_line(&line).unwrap_or_else(|error| panic!("bad hello {line:?}: {error}"))
+}
+
+fn sample_thread_event() -> Event {
+    Event {
+        thread_id: ThreadId("t1".into()),
+        seq: 3,
+        at: Timestamp(5),
+        kind: EventKind::Created,
+    }
+}
+
+struct V1Client {
+    reader: TestReader<Conn>,
+    writer: Conn,
+}
+
+impl V1Client {
+    fn open(name: &std::ffi::OsStr, role: ClientRole) -> (Self, ServerHello) {
+        let conn = Conn::local(Stream::connect(name).unwrap());
+        let mut client = Self {
+            reader: TestReader::new(conn.clone()),
+            writer: conn,
+        };
+        let hello = client.hello(role, None);
+        (client, hello)
+    }
+
+    fn hello(&mut self, role: ClientRole, token: Option<String>) -> ServerHello {
+        write_frame(
+            &mut self.writer,
+            &ClientHello {
+                protocol: PROTOCOL_VERSION,
+                role,
+                token,
+                client: "kg-test".into(),
+            },
+        );
+        read_hello(&mut self.reader)
+    }
+
+    fn send(&mut self, frame: &ClientFrame) {
+        write_frame(&mut self.writer, frame);
+    }
+
+    fn frame(&mut self) -> HostFrame {
+        read_host_frame(&mut self.reader)
+    }
+}
+
+fn v1_server(label: &str, host: Arc<dyn Host>) -> (tempfile::TempDir, std::ffi::OsString) {
+    let (dir, name) = test_name(label);
+    let listener = socket::bind(&name).unwrap().unwrap();
+    socket::serve_host(listener, host);
+    (dir, name)
+}
+
+#[test]
+fn v1_handshake_and_legacy_fallback_share_a_listener() {
+    let (_dir, name) = v1_server("v1-handshake", Arc::new(TestHost::new(7)));
+    let mut legacy = Client::connect(&name).unwrap();
+    assert_eq!(legacy.call(&Op::Sidebar), Ok(OpResult::Done));
+    let (mut client, hello) = V1Client::open(&name, ClientRole::Ui);
+    assert_eq!(hello.protocol, PROTOCOL_VERSION);
+    assert_eq!(hello.host_id, "test-host");
+    assert_eq!(hello.version, "test-version");
+    assert_eq!(hello.capabilities, vec!["dispatch", "subscribe"]);
+    client.send(&ClientFrame::Dispatch {
+        id: 1,
+        op: Box::new(Op::Sidebar),
+    });
+    let HostFrame::Reply { id, result } = client.frame() else {
+        panic!("expected a reply");
+    };
+    assert_eq!(id, 1);
+    let result: Result<Box<OpResult>, OpError> = result.into();
+    assert_eq!(result, Ok(Box::new(OpResult::Done)));
+}
+
+#[test]
+fn v1_subscribe_sends_snapshot_and_filtered_events() {
+    let host = Arc::new(TestHost::new(7));
+    let (_dir, name) = v1_server("v1-subscribe", host.clone());
+    let (mut client, _) = V1Client::open(&name, ClientRole::Ui);
+    let thread_id = ThreadId("t1".into());
+    client.send(&ClientFrame::Subscribe {
+        topics: vec![
+            Topic::Workspace,
+            Topic::ThreadEvents {
+                thread_id: thread_id.clone(),
+            },
+            Topic::TerminalScreen {
+                thread_id: thread_id.clone(),
+            },
+        ],
+        since_seq: None,
+    });
+    let HostFrame::Snapshot { generation, .. } = client.frame() else {
+        panic!("expected a snapshot");
+    };
+    assert_eq!(generation, 7);
+
+    let started = std::time::Instant::now();
+    while !host.bus.has_subscribers() {
+        assert!(started.elapsed() < Duration::from_secs(5));
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    let event = sample_thread_event();
+    assert!(host.bus.publish(CoreEvent::ThreadEvent {
+        project_id: ProjectId("p1".into()),
+        event: Box::new(event.clone()),
+    }));
+    let HostFrame::Event(HostEvent::ThreadEvent {
+        thread_id: seen_thread,
+        event: seen_event,
+    }) = client.frame()
+    else {
+        panic!("expected a thread event");
+    };
+    assert_eq!(seen_thread, thread_id);
+    assert_eq!(*seen_event, event);
+
+    assert!(host.bus.publish(CoreEvent::ScreenDirty {
+        thread_id: thread_id.clone(),
+        extra: None,
+    }));
+    assert!(host.bus.publish(CoreEvent::ScreenDirty {
+        thread_id: thread_id.clone(),
+        extra: Some(1),
+    }));
+    let HostFrame::Event(HostEvent::ScreenDirty { thread_id: dirty }) = client.frame() else {
+        panic!("expected a screen dirty event");
+    };
+    assert_eq!(dirty, thread_id);
+    assert!(host.bus.publish(CoreEvent::ThreadEvent {
+        project_id: ProjectId("p1".into()),
+        event: Box::new(event),
+    }));
+    let HostFrame::Event(HostEvent::ThreadEvent { .. }) = client.frame() else {
+        panic!("coalesced screen dirty repeated before the thread event");
+    };
+}
+
+#[test]
+fn v1_multiplexes_dispatch_replies_by_id() {
+    let host = Arc::new(TestHost::new(7));
+    let entered = host.gate();
+    let (_dir, name) = v1_server("v1-multiplex", host.clone());
+    let (mut client, _) = V1Client::open(&name, ClientRole::Ui);
+    client.send(&ClientFrame::Dispatch {
+        id: 1,
+        op: Box::new(Op::Sidebar),
+    });
+    entered.recv_timeout(Duration::from_secs(5)).unwrap();
+    client.send(&ClientFrame::Dispatch {
+        id: 2,
+        op: Box::new(Op::Sidebar),
+    });
+    let HostFrame::Reply { id: first, .. } = client.frame() else {
+        panic!("expected the unblocked reply first");
+    };
+    assert_eq!(first, 2);
+    host.release();
+    let HostFrame::Reply { id: second, .. } = client.frame() else {
+        panic!("expected the blocked reply");
+    };
+    assert_eq!(second, 1);
+}
+
+#[test]
+fn v1_person_answer_requires_the_ui_role() {
+    let host = Arc::new(TestHost::new(7));
+    let (_dir, name) = v1_server("v1-person", host.clone());
+    let target = AnswerTarget::Thread {
+        thread_id: ThreadId("t1".into()),
+        interaction_id: PendingInteractionId("i1".into()),
+    };
+    let (mut cli, _) = V1Client::open(&name, ClientRole::Cli);
+    cli.send(&ClientFrame::PersonAnswer {
+        id: 11,
+        target: target.clone(),
+        option_id: "approve".into(),
+        fields: BTreeMap::new(),
+    });
+    let HostFrame::Reply { id, result } = cli.frame() else {
+        panic!("expected a rejection");
+    };
+    assert_eq!(id, 11);
+    let result: Result<Box<OpResult>, OpError> = result.into();
+    assert!(matches!(result, Err(OpError::Invalid(_))));
+    assert!(kg_process::lock(&host.answers).is_empty());
+
+    let (mut ui, _) = V1Client::open(&name, ClientRole::Ui);
+    ui.send(&ClientFrame::PersonAnswer {
+        id: 22,
+        target: target.clone(),
+        option_id: "approve".into(),
+        fields: BTreeMap::new(),
+    });
+    let HostFrame::Reply { id, result } = ui.frame() else {
+        panic!("expected an acceptance");
+    };
+    assert_eq!(id, 22);
+    let result: Result<Box<OpResult>, OpError> = result.into();
+    assert_eq!(result, Ok(Box::new(OpResult::Done)));
+    let answers = kg_process::lock(&host.answers);
+    assert_eq!(answers.len(), 1);
+    assert_eq!(answers[0].0, target);
+    assert_eq!(answers[0].1, "approve");
+}
+
+#[test]
+fn v1_grid_and_ui_driver_reply_are_supported() {
+    let host = Arc::new(TestHost::new(7));
+    let (_dir, name) = v1_server("v1-grid", host.clone());
+    let (mut client, _) = V1Client::open(&name, ClientRole::Ui);
+    client.send(&ClientFrame::UiDriverReply {
+        job_id: 7,
+        result: FrameResult::Ok(serde_json::json!({ "ok": true })),
+    });
+    client.send(&ClientFrame::Grid {
+        id: 3,
+        thread_id: ThreadId("t1".into()),
+    });
+    let HostFrame::Grid { id, grid } = client.frame() else {
+        panic!("expected a grid");
+    };
+    assert_eq!(id, 3);
+    assert_eq!(grid, Some(GridSnapshot::default()));
+    assert_eq!(*kg_process::lock(&host.ui_replies), vec![7]);
+}
+
+#[derive(Clone)]
+struct BlockedTransport {
+    input: Arc<Mutex<VecDeque<u8>>>,
+    input_ready: Arc<Condvar>,
+    writes: Arc<AtomicUsize>,
+    blocked: Arc<(Mutex<bool>, Condvar)>,
+    shut: Arc<std::sync::atomic::AtomicBool>,
+}
+
+impl BlockedTransport {
+    fn new(input: String) -> Self {
+        Self {
+            input: Arc::new(Mutex::new(input.into_bytes().into())),
+            input_ready: Arc::new(Condvar::new()),
+            writes: Arc::new(AtomicUsize::new(0)),
+            blocked: Arc::new((Mutex::new(false), Condvar::new())),
+            shut: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+        }
+    }
+
+    fn is_shut(&self) -> bool {
+        self.shut.load(std::sync::atomic::Ordering::Acquire)
+    }
+}
+
+impl Transport for BlockedTransport {
+    fn read(&self, buf: &mut [u8]) -> std::io::Result<usize> {
+        let mut input = kg_process::lock(&self.input);
+        while input.is_empty() && !self.is_shut() {
+            input = match self.input_ready.wait(input) {
+                Ok(guard) => guard,
+                Err(poison) => poison.into_inner(),
+            };
+        }
+        if input.is_empty() {
+            return Ok(0);
+        }
+        let count = buf.len().min(input.len());
+        for byte in buf.iter_mut().take(count) {
+            *byte = input.pop_front().unwrap_or(0);
+        }
+        Ok(count)
+    }
+
+    fn write(&self, buf: &[u8]) -> std::io::Result<usize> {
+        let write = self
+            .writes
+            .fetch_add(1, std::sync::atomic::Ordering::AcqRel);
+        if write > 0 {
+            let (lock, ready) = &*self.blocked;
+            let mut blocked = kg_process::lock(lock);
+            *blocked = true;
+            ready.notify_all();
+            while !self.is_shut() {
+                blocked = match ready.wait(blocked) {
+                    Ok(guard) => guard,
+                    Err(poison) => poison.into_inner(),
+                };
+            }
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::BrokenPipe,
+                "closed",
+            ));
+        }
+        Ok(buf.len())
+    }
+
+    fn flush(&self) -> std::io::Result<()> {
+        Ok(())
+    }
+
+    fn shutdown(&self) {
+        self.shut.store(true, std::sync::atomic::Ordering::Release);
+        self.blocked.1.notify_all();
+        self.input_ready.notify_all();
+    }
+}
+
+#[test]
+fn v1_disconnects_a_stalled_outbound_queue() {
+    let mut input = String::new();
+    for id in 0..200 {
+        input.push_str(
+            &encode_line(&ClientFrame::Dispatch {
+                id,
+                op: Box::new(Op::Sidebar),
+            })
+            .unwrap(),
+        );
+        input.push('\n');
+    }
+    let transport = BlockedTransport::new(input);
+    let conn = Conn::new(transport.clone());
+    let host: Arc<dyn Host> = Arc::new(TestHost::new(7));
+    let hello = ClientHello {
+        protocol: PROTOCOL_VERSION,
+        role: ClientRole::Ui,
+        token: None,
+        client: "kg-slow".into(),
+    };
+    let (done, finished) = mpsc::channel();
+    std::thread::spawn(move || {
+        let result = v1::serve(conn.clone(), TestReader::new(conn), &hello, &host, None);
+        let _ = done.send(result);
+    });
+    let result = finished
+        .recv_timeout(Duration::from_secs(10))
+        .expect("the stalled client was not disconnected");
+    assert!(result.is_ok());
+    assert!(transport.is_shut());
+    assert!(transport.writes.load(std::sync::atomic::Ordering::Acquire) >= 2);
+}
+
+#[test]
+fn host_token_is_private_and_matches_in_constant_time() {
+    let dir = tempfile::tempdir().unwrap();
+    let token = HostToken::load_or_create(dir.path()).unwrap();
+    let path = dir.path().join("host.token");
+    let stored = std::fs::read_to_string(&path).unwrap();
+    let text = stored.trim();
+    assert_eq!(text.len(), 64);
+    assert!(text.bytes().all(|byte| byte.is_ascii_hexdigit()));
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        assert_eq!(
+            std::fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644)).unwrap();
+    }
+    let again = HostToken::load_or_create(dir.path()).unwrap();
+    assert_eq!(again, token);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        assert_eq!(
+            std::fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
+    }
+    assert!(token.matches(Some(text)));
+    assert!(!token.matches(None));
+    assert!(!token.matches(Some("short")));
+    assert!(!token.matches(Some(&format!("{text}extra"))));
+    let mut first = text.to_owned();
+    let original = first.remove(0);
+    first.insert(0, if original == '0' { '1' } else { '0' });
+    assert!(!token.matches(Some(&first)));
+    let mut last = text.to_owned();
+    let original = last.pop().unwrap();
+    last.push(if original == '0' { '1' } else { '0' });
+    assert!(!token.matches(Some(&last)));
+}
+
+#[test]
+fn loopback_listener_binds_127_0_0_1_and_checks_the_token() {
+    let dir = tempfile::tempdir().unwrap();
+    let token = Arc::new(HostToken::load_or_create(dir.path()).unwrap());
+    let stored = std::fs::read_to_string(dir.path().join("host.token")).unwrap();
+    let good = stored.trim().to_owned();
+    let listener = bind_loopback(0).unwrap();
+    let addr = listener.local_addr().unwrap();
+    assert_eq!(addr.ip(), IpAddr::V4(Ipv4Addr::LOCALHOST));
+    assert_ne!(addr.port(), 0);
+    let host: Arc<dyn Host> = Arc::new(TestHost::new(7));
+    serve_loopback(listener, Arc::clone(&host), token);
+
+    let refused = TcpStream::connect(addr).unwrap();
+    let mut reader = TestReader::new(&refused);
+    let mut writer = &refused;
+    write_frame(
+        &mut writer,
+        &ClientHello {
+            protocol: PROTOCOL_VERSION,
+            role: ClientRole::Ui,
+            token: Some("0".repeat(64)),
+            client: "tcp-wrong".into(),
+        },
+    );
+    let line = read_raw(&mut reader);
+    let value: serde_json::Value = serde_json::from_str(&line).unwrap();
+    assert_eq!(value["error"]["kind"], "invalid", "{value}");
+    assert_eq!(reader.read_line(&mut String::new()).unwrap(), 0);
+
+    let accepted = TcpStream::connect(addr).unwrap();
+    let mut reader = TestReader::new(&accepted);
+    let mut writer = &accepted;
+    write_frame(
+        &mut writer,
+        &ClientHello {
+            protocol: PROTOCOL_VERSION,
+            role: ClientRole::Cli,
+            token: Some(good),
+            client: "tcp-good".into(),
+        },
+    );
+    assert_eq!(read_hello(&mut reader).protocol, PROTOCOL_VERSION);
+    write_frame(
+        &mut writer,
+        &ClientFrame::Dispatch {
+            id: 9,
+            op: Box::new(Op::Sidebar),
+        },
+    );
+    let HostFrame::Reply { id, .. } = read_host_frame(&mut reader) else {
+        panic!("expected a reply over loopback");
+    };
+    assert_eq!(id, 9);
+}

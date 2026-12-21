@@ -10,10 +10,23 @@ use std::{
     time::{Duration, Instant},
 };
 
+#[cfg(test)]
 use async_channel::Receiver;
+use serde::Deserialize;
 
 use kg_domain::{Op, OpError, OpResult};
-use serde::Deserialize;
+use kg_protocol::ClientHello;
+
+#[cfg(test)]
+use kg_core::CoreEventSubscription;
+#[cfg(test)]
+use kg_domain::ThreadId;
+#[cfg(test)]
+use kg_protocol::{AnswerTarget, GridSnapshot, PROTOCOL_VERSION, ServerHello};
+#[cfg(test)]
+use serde_json::Value;
+#[cfg(test)]
+use std::collections::BTreeMap;
 
 #[cfg(test)]
 pub(crate) use crate::local_socket::bind;
@@ -21,7 +34,9 @@ use crate::local_socket::{Listener, Stream};
 
 const START_TIMEOUT: Duration = Duration::from_secs(10);
 
+pub(crate) mod host_listener;
 mod location;
+pub(crate) mod v1;
 
 #[cfg(test)]
 pub(crate) use location::name;
@@ -45,8 +60,74 @@ const CONNECTIONS: usize = 64;
 
 const REQUESTS: usize = 16;
 
+#[cfg(test)]
+struct DispatchHost<F>(F);
+
+#[cfg(test)]
+impl<F> v1::Host for DispatchHost<F>
+where
+    F: Fn(Op, &Receiver<()>, &mut dyn FnMut(&str)) -> Result<OpResult, OpError>
+        + Send
+        + Sync
+        + 'static,
+{
+    fn hello(&self) -> ServerHello {
+        ServerHello {
+            protocol: PROTOCOL_VERSION,
+            host_id: "kagan".into(),
+            version: env!("CARGO_PKG_VERSION").into(),
+            capabilities: Vec::new(),
+        }
+    }
+
+    fn snapshot(&self) -> Result<v1::HostSnapshot, OpError> {
+        Err(OpError::Failed(
+            "workspace snapshots are not available on this host".into(),
+        ))
+    }
+
+    fn subscribe(&self) -> Result<CoreEventSubscription, OpError> {
+        Err(OpError::Failed(
+            "workspace events are not available on this host".into(),
+        ))
+    }
+
+    fn dispatch(
+        &self,
+        op: Op,
+        gone: &Receiver<()>,
+        waiting: &mut dyn FnMut(&str),
+    ) -> Result<OpResult, OpError> {
+        (self.0)(op, gone, waiting)
+    }
+
+    fn grid(&self, _thread_id: &ThreadId) -> Option<GridSnapshot> {
+        None
+    }
+
+    fn answer(
+        &self,
+        _target: AnswerTarget,
+        _option_id: String,
+        _fields: BTreeMap<String, Value>,
+    ) -> Result<OpResult, OpError> {
+        Err(OpError::Failed(
+            "person answers are not available on this host".into(),
+        ))
+    }
+
+    fn ui_reply(
+        &self,
+        _job_id: u64,
+        _result: kg_protocol::FrameResult<Value>,
+    ) -> Result<OpResult, OpError> {
+        Err(OpError::Failed("no ui job is waiting".into()))
+    }
+}
+
 /// `handle` gets each op, a channel that closes when its connection does, and a way to tell the
 /// client that the op waits for the person, with the question.
+#[cfg(test)]
 pub(crate) fn serve(
     listener: Listener,
     handle: impl Fn(Op, &Receiver<()>, &mut dyn FnMut(&str)) -> Result<OpResult, OpError>
@@ -54,11 +135,14 @@ pub(crate) fn serve(
     + Sync
     + 'static,
 ) {
-    let handle = Arc::new(handle);
+    serve_host(listener, Arc::new(DispatchHost(handle)));
+}
+
+pub(crate) fn serve_host(listener: Listener, host: Arc<dyn v1::Host>) {
     let serving = Arc::new(AtomicUsize::new(0));
     thread::spawn(move || {
         for stream in listener.incoming() {
-            let handle = handle.clone();
+            let host = Arc::clone(&host);
             match stream {
                 Ok(stream) => {
                     #[cfg(unix)]
@@ -72,7 +156,7 @@ pub(crate) fn serve(
                     let serving = serving.clone();
                     thread::spawn(move || {
                         let _place = Place(serving);
-                        if let Err(error) = answer(stream, &*handle) {
+                        if let Err(error) = answer(stream, &host) {
                             eprintln!("kg: connection failed: {error}");
                         }
                     });
@@ -94,7 +178,7 @@ pub(crate) fn peer_is_owner(stream: &Stream) -> bool {
 }
 
 // Takes a place when one is free, so a client past the cap is refused instead of served.
-fn admit(serving: &AtomicUsize) -> bool {
+pub(crate) fn admit(serving: &AtomicUsize) -> bool {
     if serving.fetch_add(1, Ordering::AcqRel) < CONNECTIONS {
         true
     } else {
@@ -103,7 +187,7 @@ fn admit(serving: &AtomicUsize) -> bool {
     }
 }
 
-struct Place(Arc<AtomicUsize>);
+pub(crate) struct Place(pub(crate) Arc<AtomicUsize>);
 
 impl Drop for Place {
     fn drop(&mut self) {
@@ -126,18 +210,25 @@ use crate::mcp::{CappedLine, read_capped_line};
 const LINE_MAX: u64 = 16 << 20;
 
 // A reader thread sees the client leave while an op still waits for a person.
-fn answer(
-    stream: Stream,
-    handle: &impl Fn(Op, &Receiver<()>, &mut dyn FnMut(&str)) -> Result<OpResult, OpError>,
-) -> io::Result<()> {
-    let stream = Arc::new(stream);
-    let receive = Arc::clone(&stream);
-    let mut send = &*stream;
+fn answer(stream: Stream, host: &Arc<dyn v1::Host>) -> io::Result<()> {
+    let conn = v1::Conn::local(stream);
+    let mut reader = BufReader::new(conn.clone());
+    let Some(first) = read_capped_line(&mut reader, LINE_MAX, false)? else {
+        return Ok(());
+    };
+    if let CappedLine::Text(line) = &first
+        && let Ok(hello) = serde_json::from_str::<ClientHello>(line)
+    {
+        return v1::serve(conn, reader, &hello, host, None);
+    }
     let (lines, incoming) = mpsc::sync_channel(REQUESTS);
     let (present, gone) = async_channel::bounded::<()>(1);
+    let first_stop = !matches!(first, CappedLine::Text(_));
     thread::spawn(move || {
         let _present = present;
-        let mut reader = BufReader::new(&*receive);
+        if lines.send(Ok(first)).is_err() || first_stop {
+            return;
+        }
         while let Some(request) = read_capped_line(&mut reader, LINE_MAX, false).transpose() {
             let stop = !matches!(request, Ok(CappedLine::Text(_)));
             if lines.send(request).is_err() || stop {
@@ -145,14 +236,19 @@ fn answer(
             }
         }
     });
+    let mut send = conn.clone();
     for request in incoming {
         let reply = match request? {
             CappedLine::Text(line) => match serde_json::from_str::<Op>(&line) {
-                Ok(op) => handle(op, &gone, &mut |question| {
-                    let mut frame = serde_json::json!({ "waiting": question }).to_string();
-                    frame.push('\n');
-                    _ = send.write_all(frame.as_bytes());
-                }),
+                Ok(op) => {
+                    let waiting_conn = conn.clone();
+                    host.dispatch(op, &gone, &mut |question| {
+                        let mut frame = serde_json::json!({ "waiting": question }).to_string();
+                        frame.push('\n');
+                        let mut writer = waiting_conn.clone();
+                        let _ = writer.write_all(frame.as_bytes());
+                    })
+                }
                 Err(error) => Err(OpError::Invalid(error.to_string())),
             },
             CappedLine::TooLong => Err(OpError::Invalid(format!(

@@ -55,7 +55,7 @@ crates/ui/src/kagan/chat/prototype.rs 599
 crates/ui/src/kagan/threads.rs 737
 crates/core/src/thread/mod.rs 646
 crates/ui/src/kagan/picker/render.rs 563
-crates/kg/src/socket.rs 322
+crates/kg/src/socket.rs 430
 crates/plugins/src/authoring/manifest/mod.rs 270
 crates/core/src/automation/mod.rs 650
 crates/core/src/environment/mod.rs 634
@@ -113,3 +113,4 @@ crates/domain/src/op/check.rs 604
 # Cost: Wave R5 review fixes keep one cast expect in the Windows pointer rounding and add the capture enum and regression tests; allow_expect rises to 25.
 # Cost: the Linux browser handoff resets the reused WebKitGTK session (cookies, storage and history) before an agent takes over: crates/webview/src/linux/webview.rs (ceiling 618) and crates/ui/src/web_page.rs (ceiling 576).
 # Cost: loopback localhost aliases and safe child-frame documents for VS Code webviews raise crates/ui/src/web.rs to 656.
+# Cost: host protocol v1 adds loopback handshake routing and legacy fallback to crates/kg/src/socket.rs (ceiling 430); server and token listener live in new crates/kg/src/socket/v1.rs, v1/transport.rs and host_listener.rs.

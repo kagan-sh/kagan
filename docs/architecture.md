@@ -4,7 +4,7 @@ Terms follow [CONTEXT.md](CONTEXT.md). Plugin shape: [plugin-api.md](plugin-api.
 
 ## One program
 
-One process per user holds the window, the database, and the plugin host. With no window open it keeps running; opening the app shows a window in that same process. `kg` run from a shell connects over a local socket (a Unix socket, or a Windows named pipe) and starts the process headless when none is running. The only adapter is in-process `Workspace::dispatch`. Nothing speaks a protocol beyond that socket.
+One process per user holds the window, the database, and the plugin host. With no window open it keeps running; opening the app shows a window in that same process. `kg` run from a shell connects over a local socket (a Unix socket, or a Windows named pipe) and starts the process headless when none is running. The local socket keeps legacy single-`Op` JSON lines and upgrades a connection whose first line is a version 1 `ClientHello` to the multiplexed `kg-protocol` session (`ServerHello`, `Dispatch`, `Subscribe`, `Grid`, `PersonAnswer`, `UiDriverReply`, `Reply`, `Waiting`, `Snapshot`, `Event`); an opt-in loopback TCP listener on `127.0.0.1` requires the token in `<data>/host.token`. The desktop shell still calls in-process `Workspace::dispatch`.
 
 ## Async
 
@@ -31,6 +31,7 @@ kg ──► ui ──► plugins ──► core ──► store ──► domai
  ├──► core
  ├──► plugins
  ├──► process
+ ├──► protocol
  ├──► kg-kit
  └──► domain
 
@@ -139,6 +140,7 @@ Load-bearing "why" rules that stay true when the code around them changes.
 - Plugin folders are private: `<data>/plugins`, `<data>/plugins/<id>` and its `data/` are created 0700 on Unix and tightened on load. Reload runs only local plugin code; a git install updates from its pinned commit.
 - A manifest declaring a native plugin view (`ui.panels[].view`), `ui.overlay`, string `ui.settings`, or a `kagan` floor before `WEB_UI_SINCE` (`0.27.0`) is outdated: it stays installed and visible in Settings → Installed, `kg plugin list` (`state: "outdated"`) and `kg status` warnings, contributes nothing and is never loaded. Install, folder update and check refuse it with `OLD_UI_SENTENCE`; Update on an outdated git install resolves the newest tag whose manifest fits and matches, with the usual approval card, or fails with `no version for kagan <major.minor> yet`.
 - Fetch refuses IP literals. Manifest entries, tool inputs and script folders refuse symlinks and verify the canonical path stays inside the plugin. The run environment drops `KG_*` and `KAGAN_*`, host tokens, socket variables, `GIT_*` and tool-injection variables; each of stdout and stderr is capped and every timeout is bounded.
+- The local socket handshake is backward compatible: a raw `Op` line serves the legacy single-request path unchanged, while a version 1 `ClientHello` upgrades to multiplexed frames. Subscribers share `Workspace::snapshot` and `Workspace::subscribe_events`, filter by a topic set, coalesce `ScreenDirty` per thread at most 30 Hz, and are disconnected when their bounded outbound queue fills instead of blocking the host or a terminal. `PersonAnswer` requires the `ui` role. The opt-in loopback TCP listener binds only `127.0.0.1`, compares `ClientHello.token` in constant time against a 256-bit token in `<data>/host.token` (mode `0600` on Unix), and refuses any mismatch.
 - A sidecar lives no longer than its plugin's load, and the host never polls it. It is one owned process tree on the per-load `Processes` entity, so unload, disable, reload, quit, and a failed load kill it with the plugin; a crash waits on the child's exit and the restart backoff uses the only timer.
 - Teardown runs only when the base commit holds the same file and the stored script consent allows it, else it is skipped with a notice. Git calls carry config-execution guards and `--end-of-options`, reject leading-dash revisions, and validate `.git` pointers with back-references before mounting. Saved icons are parsed as data with strict size, element and reference limits.
 - One watch thread serves every plugin. It sleeps in the kernel and wakes only for a change or a control message; it sets a timer only while a burst settles. A watch says only which granted path changed.

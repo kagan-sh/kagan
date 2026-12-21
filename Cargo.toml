@@ -19,6 +19,7 @@ kg-terminal = { path = "crates/terminal" }
 kg-ui = { path = "crates/ui" }
 kg-webview = { path = "crates/webview" }
 kg-watch = { path = "crates/watch" }
+kg-protocol = { path = "crates/protocol" }
 kg-kit = { path = "vendor/kit" }
 
 anyhow = "=1.0.105"
