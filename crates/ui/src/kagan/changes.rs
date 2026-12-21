@@ -617,9 +617,9 @@ impl Kagan {
         cx.notify();
     }
 
-    pub(super) fn set_scope(&mut self, scope: DiffScope, cx: &mut Context<Self>) {
+    pub(super) fn set_scope(&mut self, scope: DiffScope) -> bool {
         if self.changes.scope == scope {
-            return;
+            return false;
         }
         self.changes.scope = scope;
         self.changes.base = None;
@@ -639,7 +639,7 @@ impl Kagan {
             let renamed_from = review.renamed_from.clone();
             review.retarget(scope, path, renamed_from, draft);
         }
-        self.load_changes(cx);
+        true
     }
 
     pub(super) fn open_selected_review(&mut self, window: &mut Window, cx: &mut Context<Self>) {

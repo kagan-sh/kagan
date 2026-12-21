@@ -3,7 +3,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{AnnotationKind, DiffSide, ThreadId};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, ValueEnum)]
+#[derive(Clone, Copy, Debug, Hash, PartialEq, Eq, Serialize, Deserialize, ValueEnum)]
 #[serde(rename_all = "kebab-case")]
 #[value(rename_all = "kebab-case")]
 pub enum DiffScope {

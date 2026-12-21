@@ -3028,6 +3028,24 @@ fn diff_annotation_ops_are_checked() {
     assert_eq!(clear(None, None, true), Ok(()));
 }
 
+#[test]
+fn a_diff_clear_refuses_a_blank_id_or_path() {
+    let clear = |id: Option<&str>, path: Option<&str>| {
+        crate::check(&Op::Diff(DiffOp::Clear {
+            thread_id: ThreadId("thr_1".into()),
+            id: id.map(str::to_owned),
+            path: path.map(str::to_owned),
+            all: false,
+        }))
+    };
+    assert!(clear(Some(""), None).is_err());
+    assert!(clear(Some("   "), None).is_err());
+    assert!(clear(None, Some("")).is_err());
+    assert!(clear(None, Some("  \t")).is_err());
+    assert_eq!(clear(Some("ann_1"), None), Ok(()));
+    assert_eq!(clear(None, Some("notes.txt")), Ok(()));
+}
+
 #[cfg(unix)]
 #[test]
 fn an_unreadable_icon_file_is_reported_as_unreadable() {

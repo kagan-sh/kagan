@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 
 use gpui::{
     AnyElement, Context, ElementId, InteractiveElement as _, IntoElement, ParentElement as _,
@@ -21,8 +21,45 @@ use crate::ui_registry::Facts;
 
 #[derive(Default)]
 pub(in crate::kagan) struct AgentAnnotations {
-    by_thread: BTreeMap<ThreadId, Vec<DiffAnnotation>>,
+    by_thread: BTreeMap<ThreadId, ThreadAnnotations>,
     next: u64,
+}
+
+#[derive(Default)]
+struct ThreadAnnotations {
+    annotations: Vec<DiffAnnotation>,
+    by_file: HashMap<DiffScope, HashMap<String, FileAnnotations>>,
+}
+
+#[derive(Default)]
+struct FileAnnotations {
+    count: usize,
+    by_line: HashMap<(DiffSide, u32), Vec<usize>>,
+}
+
+impl FileAnnotations {
+    fn add(&mut self, annotation: &DiffAnnotation, index: usize) {
+        self.count += 1;
+        self.by_line
+            .entry((annotation.side, annotation.end))
+            .or_default()
+            .push(index);
+    }
+}
+
+impl ThreadAnnotations {
+    fn rebuild(&mut self) {
+        let mut by_file: HashMap<DiffScope, HashMap<String, FileAnnotations>> = HashMap::new();
+        for (index, annotation) in self.annotations.iter().enumerate() {
+            by_file
+                .entry(annotation.scope)
+                .or_default()
+                .entry(annotation.path.clone())
+                .or_default()
+                .add(annotation, index);
+        }
+        self.by_file = by_file;
+    }
 }
 
 impl AgentAnnotations {
@@ -32,14 +69,21 @@ impl AgentAnnotations {
         mut annotation: DiffAnnotation,
     ) -> Result<DiffAnnotation, OpError> {
         let list = self.by_thread.entry(thread.clone()).or_default();
-        if list.len() >= ANNOTATIONS_PER_THREAD_MAX {
+        if list.annotations.len() >= ANNOTATIONS_PER_THREAD_MAX {
             return Err(OpError::Invalid(format!(
                 "a thread holds at most {ANNOTATIONS_PER_THREAD_MAX} agent annotations"
             )));
         }
         self.next += 1;
         annotation.id = format!("ann_{}", self.next);
-        list.push(annotation.clone());
+        let index = list.annotations.len();
+        list.by_file
+            .entry(annotation.scope)
+            .or_default()
+            .entry(annotation.path.clone())
+            .or_default()
+            .add(&annotation, index);
+        list.annotations.push(annotation.clone());
         Ok(annotation)
     }
 
@@ -53,6 +97,7 @@ impl AgentAnnotations {
             .get(thread)
             .map_or_else(Vec::new, |annotations| {
                 annotations
+                    .annotations
                     .iter()
                     .filter(|annotation| {
                         scope.is_none_or(|scope| annotation.scope == scope)
@@ -64,53 +109,55 @@ impl AgentAnnotations {
     }
 
     fn clear(&mut self, thread: &ThreadId, id: Option<&str>, path: Option<&str>, all: bool) {
-        let Some(annotations) = self.by_thread.get_mut(thread) else {
-            return;
-        };
         if all {
-            annotations.clear();
-        } else {
-            annotations.retain(|annotation| {
+            self.by_thread.remove(thread);
+            return;
+        }
+        let empty = {
+            let Some(thread_annotations) = self.by_thread.get_mut(thread) else {
+                return;
+            };
+            thread_annotations.annotations.retain(|annotation| {
                 !(id.is_some_and(|id| annotation.id == id)
                     || path.is_some_and(|path| annotation.path == path))
             });
-        }
-        if annotations.is_empty() {
+            if !thread_annotations.annotations.is_empty() {
+                thread_annotations.rebuild();
+            }
+            thread_annotations.annotations.is_empty()
+        };
+        if empty {
             self.by_thread.remove(thread);
         }
     }
 
-    fn for_line(
-        &self,
+    fn for_line<'a>(
+        &'a self,
         thread: &ThreadId,
         scope: DiffScope,
         path: &str,
         side: DiffSide,
         number: u32,
-    ) -> Vec<DiffAnnotation> {
-        self.by_thread
-            .get(thread)
-            .map_or_else(Vec::new, |annotations| {
-                annotations
-                    .iter()
-                    .filter(|annotation| {
-                        annotation.scope == scope
-                            && annotation.path == path
-                            && annotation.side == side
-                            && annotation.end == number
-                    })
-                    .cloned()
-                    .collect()
-            })
+    ) -> impl Iterator<Item = &'a DiffAnnotation> + use<'a> {
+        let thread_annotations = self.by_thread.get(thread);
+        let indices = thread_annotations
+            .and_then(|thread| thread.by_file.get(&scope))
+            .and_then(|files| files.get(path))
+            .and_then(|file| file.by_line.get(&(side, number)));
+        let annotations: &[DiffAnnotation] =
+            thread_annotations.map_or(&[][..], |thread| thread.annotations.as_slice());
+        indices
+            .into_iter()
+            .flatten()
+            .map(move |&index| &annotations[index])
     }
 
     pub(super) fn count(&self, thread: &ThreadId, scope: DiffScope, path: &str) -> usize {
-        self.by_thread.get(thread).map_or(0, |annotations| {
-            annotations
-                .iter()
-                .filter(|annotation| annotation.scope == scope && annotation.path == path)
-                .count()
-        })
+        self.by_thread
+            .get(thread)
+            .and_then(|thread| thread.by_file.get(&scope))
+            .and_then(|files| files.get(path))
+            .map_or(0, |file| file.count)
     }
 }
 
@@ -207,7 +254,7 @@ impl Kagan {
                 .as_ref()
                 .is_some_and(|worktree| self.changes.worktree.as_ref() != Some(worktree));
         if let Some(scope) = scope {
-            self.set_scope(scope, cx);
+            self.set_scope(scope);
         }
         if let Some(base) = base {
             self.changes.base = Some(base);
@@ -226,6 +273,11 @@ impl Kagan {
             } else if self.screen.review().is_some() {
                 self.retarget_review(cx);
             }
+        }
+        if path.is_none() {
+            self.show_right_tab(Tab::Changes, window, cx);
+        }
+        if filter_changed || path.is_none() {
             self.load_changes(cx);
         }
         if let Some(path) = path {
@@ -243,9 +295,6 @@ impl Kagan {
                 review.pending_scroll = Some((side.unwrap_or(DiffSide::New), line));
             }
             self.resolve_review_scroll(cx);
-        } else {
-            self.show_right_tab(Tab::Changes, window, cx);
-            self.load_changes(cx);
         }
         Ok(OpResult::Done)
     }
@@ -262,7 +311,11 @@ impl Kagan {
             return;
         };
         let draft = self.review_drafts.active(&thread, scope, &path);
+        let worktree = self.changes.worktree.clone();
         if let Some(review) = self.screen.review_mut() {
+            if let Some(worktree) = worktree {
+                review.worktree = Some(worktree);
+            }
             review.retarget(scope, path, renamed, draft);
         }
         self.refresh_review(cx);
@@ -307,7 +360,7 @@ impl Kagan {
         review.cursor = Some((side, line));
         review.anchor = Some((side, line));
         let row = if side_by_side {
-            super::split::split_row_of(&review.rows, row).unwrap_or(row)
+            super::split::split_row_in(&review.split, row).unwrap_or(row)
         } else {
             row
         };
@@ -325,13 +378,13 @@ impl Kagan {
             AnnotationKind::Issue => ("Issue", cx.theme().danger),
         };
         let reply = {
-            let target = annotation.clone();
+            let (side, start, end) = (annotation.side, annotation.start, annotation.end);
             Button::secondary(
                 format!("review-annotation-reply-{}", annotation.id),
                 "Reply",
             )
             .on_click(cx.listener(move |this, _, window, cx| {
-                this.begin_comment(target.side, target.start, target.end, window, cx);
+                this.begin_comment(side, start, end, window, cx);
             }))
         };
         let dismiss = {
@@ -395,25 +448,32 @@ impl Kagan {
             .into_any_element()
     }
 
-    fn annotations_at(&self, side: DiffSide, number: u32) -> Vec<DiffAnnotation> {
-        let Some(review) = self.screen.review() else {
-            return Vec::new();
-        };
-        self.agent_annotations
-            .for_line(&review.thread, review.scope, &review.path, side, number)
+    fn annotations_at(
+        &self,
+        side: DiffSide,
+        number: u32,
+    ) -> impl Iterator<Item = &DiffAnnotation> + '_ {
+        self.screen.review().into_iter().flat_map(move |review| {
+            self.agent_annotations.for_line(
+                &review.thread,
+                review.scope,
+                &review.path,
+                side,
+                number,
+            )
+        })
     }
 
-    fn annotation_list(annotations: Vec<DiffAnnotation>, cx: &mut Context<Self>) -> AnyElement {
+    fn annotation_list<'a>(
+        annotations: impl Iterator<Item = &'a DiffAnnotation>,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         v_flex()
             .w_full()
             .min_w_0()
             .gap(px(space(SpaceStep::Xs, cx)))
             .pl(super::lines::gutter())
-            .children(
-                annotations
-                    .into_iter()
-                    .map(|annotation| Self::annotation_card(&annotation, cx)),
-            )
+            .children(annotations.map(|annotation| Self::annotation_card(annotation, cx)))
             .into_any_element()
     }
 
@@ -426,8 +486,8 @@ impl Kagan {
         let Some(review) = self.screen.review() else {
             return div().into_any_element();
         };
-        let annotations = self.annotations_at(side, number);
-        if annotations.is_empty() {
+        let mut annotations = self.annotations_at(side, number).peekable();
+        if annotations.peek().is_none() {
             return div().into_any_element();
         }
         v_flex()
@@ -444,8 +504,8 @@ impl Kagan {
         number: u32,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let annotations = self.annotations_at(side, number);
-        if annotations.is_empty() {
+        let mut annotations = self.annotations_at(side, number).peekable();
+        if annotations.peek().is_none() {
             return div().into_any_element();
         }
         Self::annotation_list(annotations, cx)

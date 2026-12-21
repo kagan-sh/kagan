@@ -1341,6 +1341,14 @@ fn cli_browser_console_formats_entries_as_lines() {
 }
 
 #[test]
+fn cli_diff_annotations_prints_no_json_when_empty() {
+    assert_eq!(
+        crate::cli::format_diff_result(&OpResult::DiffAnnotations(Vec::new())),
+        Some(String::new())
+    );
+}
+
+#[test]
 fn cli_browser_text_omits_an_empty_title_and_text() {
     let snapshot = kg_domain::BrowserSnapshot {
         url: "https://example.com/login".into(),

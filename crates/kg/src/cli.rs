@@ -436,10 +436,10 @@ fn read_capped(mut reader: impl std::io::Read, noun: &str) -> Result<Vec<u8>, Op
     Ok(bytes)
 }
 
-fn format_diff_result(result: &OpResult) -> Option<String> {
+pub(crate) fn format_diff_result(result: &OpResult) -> Option<String> {
     match result {
         OpResult::DiffAnnotation(annotation) => Some(format_diff_annotation(annotation)),
-        OpResult::DiffAnnotations(annotations) if !annotations.is_empty() => Some(
+        OpResult::DiffAnnotations(annotations) => Some(
             annotations
                 .iter()
                 .map(format_diff_annotation)

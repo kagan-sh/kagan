@@ -122,30 +122,44 @@ impl Kagan {
         let Some((side, number)) = line_key(line) else {
             return div().into_any_element();
         };
-        let on_cursor = self
-            .screen
-            .review()
-            .is_some_and(|review| review.cursor == Some((side, number)));
+        let on_cursor = self.screen.review().is_some_and(|review| {
+            review
+                .cursor
+                .is_some_and(|(side, number)| line_has_key(line, side, number))
+        });
         let width = line_width(&line.text, cx);
         let cell = self.review_cell(side, number, line, changed, selected || on_cursor, cx);
+        let old = (line.kind == DiffLineKind::Context)
+            .then_some(line.old)
+            .flatten();
         if self.layout.review.wrap {
-            return v_flex()
+            let mut row = v_flex()
                 .w_full()
                 .min_w_0()
                 .child(cell)
                 .child(self.inline_comments(side, number, cx))
-                .child(self.inline_annotations(side, number, cx))
-                .into_any_element();
+                .child(self.inline_annotations(side, number, cx));
+            if let Some(old) = old {
+                row = row
+                    .child(self.inline_comments(kg_domain::DiffSide::Old, old, cx))
+                    .child(self.inline_annotations(kg_domain::DiffSide::Old, old, cx));
+            }
+            return row.into_any_element();
         }
         let fade = line_fade(width, self.review_edge(), cx);
-        v_flex()
+        let mut row = v_flex()
             .relative()
             .min_w(width)
             .child(cell)
             .children(fade)
             .child(self.inline_comments(side, number, cx))
-            .child(self.inline_annotations(side, number, cx))
-            .into_any_element()
+            .child(self.inline_annotations(side, number, cx));
+        if let Some(old) = old {
+            row = row
+                .child(self.inline_comments(kg_domain::DiffSide::Old, old, cx))
+                .child(self.inline_annotations(kg_domain::DiffSide::Old, old, cx));
+        }
+        row.into_any_element()
     }
 
     pub(super) fn review_cell(
@@ -314,6 +328,15 @@ pub(super) fn line_key(line: &kg_domain::DiffLine) -> Option<(kg_domain::DiffSid
             line.new.map(|number| (kg_domain::DiffSide::New, number))
         }
     }
+}
+
+pub(super) fn line_has_key(
+    line: &kg_domain::DiffLine,
+    side: kg_domain::DiffSide,
+    number: u32,
+) -> bool {
+    line_key(line) == Some((side, number))
+        || (side == kg_domain::DiffSide::Old && line.old == Some(number))
 }
 
 // A line has one comment target: its canonical side. The other half of a side-by-side unchanged

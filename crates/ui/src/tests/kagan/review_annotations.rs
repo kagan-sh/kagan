@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 
-use gpui::{AnyWindowHandle, Entity, TestAppContext};
+use gpui::{AnyWindowHandle, Entity, TestAppContext, px, size};
 use kg_core::Workspace;
 use kg_domain::{
     ANNOTATIONS_PER_THREAD_MAX, AnnotationKind, DiffAnnotation, DiffOp, DiffScope, DiffSide,
@@ -9,8 +9,8 @@ use kg_domain::{
 };
 
 use super::{
-    acp_thread, click, committed_repo, git, label, open, refresh_thread, shows, value_of,
-    wait_until,
+    acp_thread, click, committed_repo, git, label, open, refresh_thread, selected_of, shows,
+    value_of, wait_until,
 };
 use crate::kagan::{Kagan, review_read};
 
@@ -47,9 +47,18 @@ fn seed_thread(data: &Path, project: &ProjectId, repo: &Path) -> ThreadId {
 }
 
 fn fixture(cx: &mut TestAppContext) -> ReviewFixture {
+    fixture_from(cx, "one\n", "one\ntwo\nthree\n")
+}
+
+fn fixture_from(cx: &mut TestAppContext, base: &str, working: &str) -> ReviewFixture {
     let (kagan, window, data) = open(cx);
     let (repo, project) = committed_repo(cx, data.path());
-    std::fs::write(repo.join("notes.txt"), "one\ntwo\nthree\n").unwrap();
+    if base != "one\n" {
+        std::fs::write(repo.join("notes.txt"), base).unwrap();
+        git(&repo, &["add", "notes.txt"]);
+        git(&repo, &["commit", "-qm", "base"]);
+    }
+    std::fs::write(repo.join("notes.txt"), working).unwrap();
     let thread = seed_thread(data.path(), &project.id, &repo);
     refresh_thread(cx, &thread);
     wait_until(cx, |cx| shows(cx, window, &format!("thread-{}", thread.0)));
@@ -191,6 +200,29 @@ fn annotation_from(result: Result<OpResult, OpError>) -> DiffAnnotation {
     }
 }
 
+fn reply_to_annotation(
+    cx: &mut TestAppContext,
+    fixture: &ReviewFixture,
+    id: &str,
+) -> kg_domain::DiffNote {
+    click(cx, fixture.window, &format!("review-annotation-reply-{id}"));
+    wait_until(cx, |cx| shows(cx, fixture.window, "review-comment-input"));
+    cx.update(|cx| review_read::review_draft_note(fixture.kagan.read(cx)))
+        .expect("a draft reply")
+}
+
+fn dismiss_annotation(cx: &mut TestAppContext, fixture: &ReviewFixture, id: &str) {
+    click(
+        cx,
+        fixture.window,
+        &format!("review-annotation-dismiss-{id}"),
+    );
+    wait_until(cx, |cx| {
+        !shows(cx, fixture.window, &format!("review-annotation-{id}"))
+    });
+    assert!(annotations(cx, &fixture.thread, None, None).is_empty());
+}
+
 #[gpui::test]
 fn an_agent_annotation_renders_inline_and_stays_out_of_review_drafts(cx: &mut TestAppContext) {
     let fixture = fixture(cx);
@@ -299,10 +331,7 @@ fn reply_opens_a_user_draft_on_the_annotation_and_dismiss_removes_it(cx: &mut Te
         shows(cx, fixture.window, "review-annotation-ann_1")
     });
 
-    click(cx, fixture.window, "review-annotation-reply-ann_1");
-    wait_until(cx, |cx| shows(cx, fixture.window, "review-comment-input"));
-    let draft = cx.update(|cx| review_read::review_draft_note(fixture.kagan.read(cx)));
-    let draft = draft.expect("a draft reply");
+    let draft = reply_to_annotation(cx, &fixture, "ann_1");
     assert_eq!(draft.scope, DiffScope::Uncommitted);
     assert_eq!(draft.path, "notes.txt");
     assert_eq!(draft.side, DiffSide::New);
@@ -311,12 +340,7 @@ fn reply_opens_a_user_draft_on_the_annotation_and_dismiss_removes_it(cx: &mut Te
         cx.update(|cx| review_read::review_note_count(fixture.kagan.read(cx))),
         0
     );
-
-    click(cx, fixture.window, "review-annotation-dismiss-ann_1");
-    wait_until(cx, |cx| {
-        !shows(cx, fixture.window, "review-annotation-ann_1")
-    });
-    assert!(annotations(cx, &fixture.thread, None, None).is_empty());
+    dismiss_annotation(cx, &fixture, "ann_1");
 }
 
 #[gpui::test]
@@ -410,4 +434,169 @@ fn annotations_are_capped_per_thread(cx: &mut TestAppContext) {
     }
     let refused = annotate(cx, &fixture.thread, note("notes.txt", 1, "too many"));
     assert!(matches!(refused, Err(OpError::Invalid(_))), "{refused:?}");
+}
+
+#[gpui::test]
+fn split_view_annotation_reply_and_dismiss(cx: &mut TestAppContext) {
+    let fixture = fixture(cx);
+    open_review(cx, &fixture, Some(2));
+    wait_until(cx, |cx| {
+        cx.update(|cx| review_read::review_cursor(fixture.kagan.read(cx)))
+            == Some((DiffSide::New, 2))
+    });
+    cx.simulate_window_resize(fixture.window, size(px(2000.), px(900.)));
+    cx.run_until_parked();
+    click(cx, fixture.window, "review-split");
+    wait_until(cx, |cx| {
+        selected_of(cx, fixture.window, "review-split") == Some(true)
+    });
+    annotation_from(annotate(
+        cx,
+        &fixture.thread,
+        Annotation {
+            end: Some(3),
+            kind: AnnotationKind::Issue,
+            ..note("notes.txt", 2, "split issue")
+        },
+    ));
+    wait_until(cx, |cx| {
+        shows(cx, fixture.window, "review-annotation-ann_1")
+    });
+    let draft = reply_to_annotation(cx, &fixture, "ann_1");
+    assert_eq!(draft.side, DiffSide::New);
+    assert_eq!((draft.start, draft.end), (2, 3));
+    dismiss_annotation(cx, &fixture, "ann_1");
+}
+
+#[gpui::test]
+fn old_side_annotations_on_removed_and_context_lines_render_in_both_layouts(
+    cx: &mut TestAppContext,
+) {
+    let fixture = fixture_from(cx, "one\ntwo\nthree\n", "one\ntwo changed\nthree\n");
+    open_review(cx, &fixture, None);
+    wait_until(cx, |cx| shows(cx, fixture.window, "review"));
+    annotation_from(annotate(
+        cx,
+        &fixture.thread,
+        Annotation {
+            side: DiffSide::Old,
+            ..note("notes.txt", 1, "old context one")
+        },
+    ));
+    annotation_from(annotate(
+        cx,
+        &fixture.thread,
+        Annotation {
+            side: DiffSide::Old,
+            ..note("notes.txt", 2, "old removed two")
+        },
+    ));
+    annotation_from(annotate(
+        cx,
+        &fixture.thread,
+        Annotation {
+            side: DiffSide::Old,
+            ..note("notes.txt", 3, "old context three")
+        },
+    ));
+    for id in ["ann_1", "ann_2", "ann_3"] {
+        wait_until(cx, |cx| {
+            shows(cx, fixture.window, &format!("review-annotation-{id}"))
+        });
+    }
+
+    let draft = reply_to_annotation(cx, &fixture, "ann_1");
+    assert_eq!(draft.side, DiffSide::Old);
+    assert_eq!((draft.start, draft.end), (1, 1));
+    cx.simulate_input(fixture.window, "answer");
+    cx.run_until_parked();
+    click(cx, fixture.window, "review-add-comment");
+    wait_until(cx, |cx| shows(cx, fixture.window, "review-remove-0"));
+
+    cx.simulate_window_resize(fixture.window, size(px(2000.), px(900.)));
+    cx.run_until_parked();
+    click(cx, fixture.window, "review-split");
+    wait_until(cx, |cx| {
+        selected_of(cx, fixture.window, "review-split") == Some(true)
+    });
+    for id in ["ann_1", "ann_2", "ann_3"] {
+        wait_until(cx, |cx| {
+            shows(cx, fixture.window, &format!("review-annotation-{id}"))
+        });
+    }
+    assert!(shows(cx, fixture.window, "review-remove-0"));
+}
+
+#[gpui::test]
+fn open_expands_a_collapsed_fold_to_reach_a_line(cx: &mut TestAppContext) {
+    use std::fmt::Write as _;
+    let mut base = String::new();
+    for n in 1..=30 {
+        writeln!(base, "line {n}").unwrap();
+    }
+    let working = base
+        .replace("line 2\n", "changed two\n")
+        .replace("line 28\n", "changed twenty-eight\n");
+    let fixture = fixture_from(cx, &base, &working);
+    open_review(cx, &fixture, None);
+    wait_until(cx, |cx| shows(cx, fixture.window, "review-fold-6"));
+    assert_eq!(
+        open_diff(
+            cx,
+            &fixture,
+            DiffScope::Uncommitted,
+            None,
+            Some("notes.txt"),
+            Some(15)
+        ),
+        Ok(OpResult::Done)
+    );
+    wait_until(cx, |cx| {
+        cx.update(|cx| review_read::review_cursor(fixture.kagan.read(cx)))
+            == Some((DiffSide::New, 15))
+    });
+    wait_until(cx, |cx| {
+        cx.update(|cx| review_read::review_expanded(fixture.kagan.read(cx)).contains(&6))
+    });
+    wait_until(cx, |cx| !shows(cx, fixture.window, "review-fold-6"));
+}
+
+#[gpui::test]
+fn open_with_a_worktree_retargets_the_open_review(cx: &mut TestAppContext) {
+    let fixture = fixture(cx);
+    open_review(cx, &fixture, None);
+    wait_until(cx, |cx| shows(cx, fixture.window, "review"));
+    assert_eq!(
+        cx.update(|cx| review_read::review_worktree(fixture.kagan.read(cx))),
+        None
+    );
+    let linked = fixture.repo.parent().unwrap().join("linked");
+    git(
+        &fixture.repo,
+        &[
+            "worktree",
+            "add",
+            "-q",
+            "-b",
+            "linked",
+            linked.to_str().unwrap(),
+        ],
+    );
+    let result = diff(
+        cx,
+        DiffOp::Open {
+            thread_id: fixture.thread.clone(),
+            scope: Some(DiffScope::Uncommitted),
+            base: None,
+            rev: None,
+            worktree: Some(linked.clone()),
+            path: Some("notes.txt".into()),
+            line: None,
+            side: None,
+        },
+    );
+    assert_eq!(result, Ok(OpResult::Done));
+    wait_until(cx, |cx| {
+        cx.update(|cx| review_read::review_worktree(fixture.kagan.read(cx))) == Some(linked.clone())
+    });
 }

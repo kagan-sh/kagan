@@ -550,6 +550,13 @@ fn diff_check(op: &DiffOp) -> Result<(), String> {
             if id.is_none() && path.is_none() && !all {
                 return Err("a clear needs --id, --path or --all".into());
             }
+            if id
+                .iter()
+                .chain(path.iter())
+                .any(|value| value.trim().is_empty())
+            {
+                return Err("a clear target must not be empty".into());
+            }
             Ok(())
         }
     }

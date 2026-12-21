@@ -34,7 +34,9 @@ impl Kagan {
                 review.scope == scope,
                 move |_, window, cx| {
                     kagan.update(cx, |this, cx| {
-                        this.set_scope(scope, cx);
+                        if this.set_scope(scope) {
+                            this.load_changes(cx);
+                        }
                         this.focus_review(window, cx);
                     });
                 },

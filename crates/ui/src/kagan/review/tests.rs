@@ -43,6 +43,17 @@ pub(crate) fn review_path(kagan: &Kagan) -> Option<String> {
     Some(kagan.screen.review()?.path.clone())
 }
 
+pub(crate) fn review_expanded(kagan: &Kagan) -> Vec<u32> {
+    kagan
+        .screen
+        .review()
+        .map_or_default(|review| review.expanded.iter().copied().collect())
+}
+
+pub(crate) fn review_worktree(kagan: &Kagan) -> Option<std::path::PathBuf> {
+    kagan.screen.review()?.worktree.clone()
+}
+
 pub(crate) fn review_split_choice(kagan: &Kagan) -> bool {
     kagan.layout.review.split
 }

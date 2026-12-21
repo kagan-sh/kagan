@@ -744,7 +744,7 @@ A thread environment's diff reads git and never writes the worktree [book:cli]. 
 ### `Clear`
 
 - **Changes**: removes matching agent annotations by `--id`, by `--path`, or all of them with `--all`.
-- **Refused when**: none of `--id`, `--path` or `--all` is given — `invalid`; no window is open — `not-found` [op/].
+- **Refused when**: none of `--id`, `--path` or `--all` is given, or a given `--id` or `--path` is empty — `invalid`; no window is open — `not-found` [op/].
 
 ## Preview
 
