@@ -202,93 +202,28 @@ impl From<GridCell> for Cell {
     }
 }
 
-impl From<Color> for GridColor {
-    fn from(color: Color) -> Self {
-        match color {
-            Color::Foreground => Self::Foreground,
-            Color::Background => Self::Background,
-            Color::Ansi(ansi) => Self::Ansi(ansi.into()),
-            Color::Rgb(r, g, b) => Self::Rgb(r, g, b),
+macro_rules! mirror_enum {
+    ($left:ident => $right:ident { $($variant:ident $(($($field:ident),+))?),+ $(,)? }) => {
+        impl From<$left> for $right {
+            fn from(value: $left) -> Self { match value { $($left::$variant $(($($field),+))? => $right::$variant $(($($field.into()),+))?,)+ } }
         }
-    }
+        impl From<$right> for $left {
+            fn from(value: $right) -> Self { match value { $($right::$variant $(($($field),+))? => $left::$variant $(($($field.into()),+))?,)+ } }
+        }
+    };
 }
 
-impl From<GridColor> for Color {
-    fn from(color: GridColor) -> Self {
-        match color {
-            GridColor::Foreground => Self::Foreground,
-            GridColor::Background => Self::Background,
-            GridColor::Ansi(ansi) => Self::Ansi(ansi.into()),
-            GridColor::Rgb(r, g, b) => Self::Rgb(r, g, b),
-        }
-    }
-}
+mirror_enum!(GridColor => Color {
+    Foreground, Background, Ansi(ansi), Rgb(r, g, b),
+});
 
-impl From<Ansi> for GridAnsi {
-    fn from(ansi: Ansi) -> Self {
-        match ansi {
-            Ansi::Black => Self::Black,
-            Ansi::Red => Self::Red,
-            Ansi::Green => Self::Green,
-            Ansi::Yellow => Self::Yellow,
-            Ansi::Blue => Self::Blue,
-            Ansi::Magenta => Self::Magenta,
-            Ansi::Cyan => Self::Cyan,
-            Ansi::White => Self::White,
-            Ansi::BrightBlack => Self::BrightBlack,
-            Ansi::BrightRed => Self::BrightRed,
-            Ansi::BrightGreen => Self::BrightGreen,
-            Ansi::BrightYellow => Self::BrightYellow,
-            Ansi::BrightBlue => Self::BrightBlue,
-            Ansi::BrightMagenta => Self::BrightMagenta,
-            Ansi::BrightCyan => Self::BrightCyan,
-            Ansi::BrightWhite => Self::BrightWhite,
-        }
-    }
-}
+mirror_enum!(GridAnsi => Ansi {
+    Black, Red, Green, Yellow, Blue, Magenta, Cyan, White, BrightBlack, BrightRed, BrightGreen,
+    BrightYellow, BrightBlue, BrightMagenta, BrightCyan, BrightWhite,
+});
 
-impl From<GridAnsi> for Ansi {
-    fn from(ansi: GridAnsi) -> Self {
-        match ansi {
-            GridAnsi::Black => Self::Black,
-            GridAnsi::Red => Self::Red,
-            GridAnsi::Green => Self::Green,
-            GridAnsi::Yellow => Self::Yellow,
-            GridAnsi::Blue => Self::Blue,
-            GridAnsi::Magenta => Self::Magenta,
-            GridAnsi::Cyan => Self::Cyan,
-            GridAnsi::White => Self::White,
-            GridAnsi::BrightBlack => Self::BrightBlack,
-            GridAnsi::BrightRed => Self::BrightRed,
-            GridAnsi::BrightGreen => Self::BrightGreen,
-            GridAnsi::BrightYellow => Self::BrightYellow,
-            GridAnsi::BrightBlue => Self::BrightBlue,
-            GridAnsi::BrightMagenta => Self::BrightMagenta,
-            GridAnsi::BrightCyan => Self::BrightCyan,
-            GridAnsi::BrightWhite => Self::BrightWhite,
-        }
-    }
-}
-
-impl From<Weight> for GridWeight {
-    fn from(weight: Weight) -> Self {
-        match weight {
-            Weight::Normal => Self::Normal,
-            Weight::Bold => Self::Bold,
-            Weight::Dim => Self::Dim,
-        }
-    }
-}
-
-impl From<GridWeight> for Weight {
-    fn from(weight: GridWeight) -> Self {
-        match weight {
-            GridWeight::Normal => Self::Normal,
-            GridWeight::Bold => Self::Bold,
-            GridWeight::Dim => Self::Dim,
-        }
-    }
-}
+mirror_enum!(GridWeight => Weight { Normal, Bold, Dim });
+mirror_enum!(GridMotion => Motion { Click, Drag, All });
 
 impl From<Cursor> for GridCursor {
     fn from(cursor: Cursor) -> Self {
@@ -322,26 +257,6 @@ impl From<GridMouse> for Mouse {
         Self {
             motion: mouse.motion.into(),
             sgr: mouse.sgr,
-        }
-    }
-}
-
-impl From<Motion> for GridMotion {
-    fn from(motion: Motion) -> Self {
-        match motion {
-            Motion::Click => Self::Click,
-            Motion::Drag => Self::Drag,
-            Motion::All => Self::All,
-        }
-    }
-}
-
-impl From<GridMotion> for Motion {
-    fn from(motion: GridMotion) -> Self {
-        match motion {
-            GridMotion::Click => Self::Click,
-            GridMotion::Drag => Self::Drag,
-            GridMotion::All => Self::All,
         }
     }
 }

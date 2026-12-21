@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, HashMap};
 use std::fmt;
-use std::io::{self, BufRead, BufReader, Read, Write};
+use std::io::{self, BufReader, Read, Write};
 use std::net::{Shutdown, SocketAddr, TcpStream};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, RwLock};
@@ -10,13 +10,13 @@ use async_channel::{Receiver, Sender, TrySendError};
 use gpui::{App, AppContext as _, Task};
 use kg_core::{CoreEvent, CoreEventBus, CoreEventSubscription, WorkspaceSnapshot};
 use kg_domain::{
-    Environment, Op, OpError, OpResult, PendingInteractionId, Project, Thread, ThreadId,
+    Environment, Op, OpError, OpResult, PendingInteraction, PendingInteractionId, Project,
+    ProjectId, Thread, ThreadId,
 };
 use kg_protocol::{
     AnswerTarget, ClientFrame, ClientHello, ClientRole, GridSnapshot, HostEvent, HostFrame,
-    MAX_FRAME_BYTES, PROTOCOL_VERSION, ServerHello, Topic, decode_line, encode_line,
+    PROTOCOL_VERSION, ServerHello, Topic, decode_line, read_frame_line, write_frame_line,
 };
-use serde::Serialize;
 use serde_json::Value;
 
 const OUTBOUND: usize = 64;
@@ -147,54 +147,14 @@ fn write_lock<T>(lock: &RwLock<T>) -> std::sync::RwLockWriteGuard<'_, T> {
     guard
 }
 
-pub(super) fn read_frame_line(reader: &mut impl BufRead) -> io::Result<Option<String>> {
-    let limit = MAX_FRAME_BYTES + 2;
-    let mut bytes = Vec::new();
-    loop {
-        let buf = match reader.fill_buf() {
-            Ok(buf) => buf,
-            Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
-            Err(error) => return Err(error),
-        };
-        if buf.is_empty() {
-            if bytes.is_empty() {
-                return Ok(None);
-            }
-            return Err(io::Error::new(
-                io::ErrorKind::UnexpectedEof,
-                "the host closed the connection inside a frame",
-            ));
-        }
-        let (take, ended) = match buf.iter().position(|byte| *byte == b'\n') {
-            Some(index) => (index + 1, true),
-            None => (buf.len(), false),
-        };
-        if bytes.len() + take > limit {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidData,
-                "the host frame is over the size limit",
-            ));
-        }
-        bytes.extend_from_slice(&buf[..take]);
-        reader.consume(take);
-        if ended {
-            return String::from_utf8(bytes)
-                .map(Some)
-                .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error));
-        }
-    }
-}
-
-fn write_json_line(writer: &mut impl Write, frame: &impl Serialize) -> io::Result<()> {
-    let mut line = encode_line(frame)
-        .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error.to_string()))?;
-    line.push('\n');
-    writer.write_all(line.as_bytes())?;
-    writer.flush()
+struct RemoteState {
+    snapshot: Arc<WorkspaceSnapshot>,
+    thread_projects: HashMap<ThreadId, ProjectId>,
+    pending: Vec<PendingInteraction>,
 }
 
 struct RemoteInner {
-    snapshot: RwLock<Arc<WorkspaceSnapshot>>,
+    state: RwLock<RemoteState>,
     bus: CoreEventBus,
     writer: Sender<ClientFrame>,
     next_id: AtomicU64,
@@ -205,7 +165,7 @@ struct RemoteInner {
 
 impl RemoteInner {
     fn snapshot(&self) -> Arc<WorkspaceSnapshot> {
-        Arc::clone(&read_lock(&self.snapshot))
+        Arc::clone(&read_lock(&self.state).snapshot)
     }
 
     fn apply_snapshot(
@@ -214,15 +174,46 @@ impl RemoteInner {
         projects: Vec<Project>,
         threads: Vec<Thread>,
         environments: Vec<Environment>,
+        pending: Option<Vec<PendingInteraction>>,
     ) {
-        *write_lock(&self.snapshot) = Arc::new(WorkspaceSnapshot {
-            generation,
-            projects,
-            environments,
-            threads,
-            sections: Vec::new(),
-            saved_programs: Vec::new(),
-        });
+        let thread_projects = threads
+            .iter()
+            .map(|thread| (thread.id.clone(), thread.project_id.clone()))
+            .collect();
+        let generation = {
+            let mut state = write_lock(&self.state);
+            let generation = generation.max(state.snapshot.generation);
+            state.thread_projects = thread_projects;
+            state.snapshot = Arc::new(WorkspaceSnapshot {
+                generation,
+                projects,
+                environments,
+                threads,
+                sections: Vec::new(),
+                saved_programs: Vec::new(),
+            });
+            if let Some(pending) = pending {
+                state.pending = pending;
+            }
+            generation
+        };
+        let _ = self.bus.publish(CoreEvent::WorkspaceChanged { generation });
+    }
+
+    fn apply_pending(&self, pending: Vec<PendingInteraction>) {
+        let generation = {
+            let mut state = write_lock(&self.state);
+            if state.pending == pending {
+                state.snapshot.generation
+            } else {
+                state.pending = pending;
+                let generation = state.snapshot.generation + 1;
+                let mut snapshot = (*state.snapshot).clone();
+                snapshot.generation = generation;
+                state.snapshot = Arc::new(snapshot);
+                generation
+            }
+        };
         let _ = self.bus.publish(CoreEvent::WorkspaceChanged { generation });
     }
 
@@ -283,8 +274,8 @@ impl RemoteInner {
                 projects,
                 threads,
                 environments,
-                pending: _,
-            } => self.apply_snapshot(generation, projects, threads, environments),
+                pending,
+            } => self.apply_snapshot(generation, projects, threads, environments, Some(pending)),
             HostFrame::Event(event) => self.handle_event(event),
             HostFrame::Waiting { .. } => {}
         }
@@ -297,13 +288,12 @@ impl RemoteInner {
                 projects,
                 threads,
                 environments,
-            } => self.apply_snapshot(generation, projects, threads, environments),
+            } => self.apply_snapshot(generation, projects, threads, environments, None),
             HostEvent::ThreadEvent { thread_id, event } => {
-                let project_id = read_lock(&self.snapshot)
-                    .threads
-                    .iter()
-                    .find(|thread| thread.id == thread_id)
-                    .map(|thread| thread.project_id.clone());
+                let project_id = read_lock(&self.state)
+                    .thread_projects
+                    .get(&thread_id)
+                    .cloned();
                 if let Some(project_id) = project_id {
                     let _ = self
                         .bus
@@ -316,10 +306,7 @@ impl RemoteInner {
                     extra: None,
                 });
             }
-            HostEvent::PendingChanged { pending: _ } => {
-                let generation = read_lock(&self.snapshot).generation;
-                let _ = self.bus.publish(CoreEvent::WorkspaceChanged { generation });
-            }
+            HostEvent::PendingChanged { pending } => self.apply_pending(pending),
             HostEvent::UiJob { .. } => {}
         }
     }
@@ -334,7 +321,7 @@ struct Writer {
 impl Writer {
     fn run(mut self) {
         while let Ok(frame) = self.frames.recv_blocking() {
-            if let Err(error) = write_json_line(&mut self.stream, &frame) {
+            if let Err(error) = write_frame_line(&mut self.stream, &frame) {
                 self.inner
                     .close(&format!("could not write to the host: {error}"));
                 return;
@@ -409,7 +396,7 @@ impl RemoteHostClient {
         let (stream, token) = Stream::connect(target)?;
         let mut writer_stream = stream.try_clone()?;
         let mut reader = BufReader::new(stream.try_clone()?);
-        write_json_line(
+        write_frame_line(
             &mut writer_stream,
             &ClientHello {
                 protocol: PROTOCOL_VERSION,
@@ -439,7 +426,7 @@ impl RemoteHostClient {
                 hello.protocol
             )));
         }
-        write_json_line(
+        write_frame_line(
             &mut writer_stream,
             &ClientFrame::Subscribe {
                 topics: vec![Topic::Workspace, Topic::Interactions],
@@ -448,14 +435,18 @@ impl RemoteHostClient {
         )?;
         let (frames, receiver) = async_channel::bounded(OUTBOUND);
         let inner = Arc::new(RemoteInner {
-            snapshot: RwLock::new(Arc::new(WorkspaceSnapshot {
-                generation: 0,
-                projects: Vec::new(),
-                environments: Vec::new(),
-                threads: Vec::new(),
-                sections: Vec::new(),
-                saved_programs: Vec::new(),
-            })),
+            state: RwLock::new(RemoteState {
+                snapshot: Arc::new(WorkspaceSnapshot {
+                    generation: 0,
+                    projects: Vec::new(),
+                    environments: Vec::new(),
+                    threads: Vec::new(),
+                    sections: Vec::new(),
+                    saved_programs: Vec::new(),
+                }),
+                thread_projects: HashMap::new(),
+                pending: Vec::new(),
+            }),
             bus: CoreEventBus::default(),
             writer: frames,
             next_id: AtomicU64::new(1),

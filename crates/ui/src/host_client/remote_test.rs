@@ -9,12 +9,14 @@ use std::time::Duration;
 use gpui::{Task, TestAppContext};
 use kg_core::CoreEventItem;
 use kg_domain::{
-    Event, EventKind, Link, Op, OpError, OpResult, PendingInteractionId, PreferenceOp, ProjectId,
-    Thread, ThreadId, ThreadMark, ThreadNotify, ThreadStatus, Timestamp, Visibility, prefs,
+    Event, EventKind, Link, MessageOrigin, Op, OpError, OpResult, PendingInteraction,
+    PendingInteractionId, PluginId, PreferenceOp, ProjectId, Thread, ThreadId, ThreadMark,
+    ThreadNotify, ThreadStatus, Timestamp, Visibility, prefs,
 };
 use kg_protocol::{
     AnswerTarget, ClientFrame, ClientHello, ClientRole, FrameResult, GridSnapshot, HostEvent,
     HostFrame, MAX_FRAME_BYTES, PROTOCOL_VERSION, ServerHello, Topic, decode_line, encode_line,
+    read_frame_line,
 };
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -67,6 +69,16 @@ fn write_frame(writer: &mut impl Write, frame: &impl Serialize) {
     line.push('\n');
     writer.write_all(line.as_bytes()).unwrap();
     writer.flush().unwrap();
+}
+
+fn reply_done(writer: &mut impl Write, id: u64) {
+    write_frame(
+        writer,
+        &HostFrame::Reply {
+            id,
+            result: FrameResult::Ok(Box::new(OpResult::Done)),
+        },
+    );
 }
 
 fn handshake(reader: &mut impl BufRead, writer: &mut impl Write, token: Option<&str>) {
@@ -244,13 +256,7 @@ fn remote_client_sends_thread_and_standalone_answers(cx: &mut TestAppContext) {
         );
         assert_eq!(option_id, "approve");
         assert_eq!(fields.get("name").and_then(Value::as_str), Some("Ada"));
-        write_frame(
-            &mut stream,
-            &HostFrame::Reply {
-                id,
-                result: FrameResult::Ok(Box::new(OpResult::Done)),
-            },
-        );
+        reply_done(&mut stream, id);
         let frame: ClientFrame = read_frame(&mut reader);
         let ClientFrame::PersonAnswer {
             id,
@@ -269,13 +275,7 @@ fn remote_client_sends_thread_and_standalone_answers(cx: &mut TestAppContext) {
         );
         assert_eq!(option_id, "approve");
         assert!(fields.is_empty());
-        write_frame(
-            &mut stream,
-            &HostFrame::Reply {
-                id,
-                result: FrameResult::Ok(Box::new(OpResult::Done)),
-            },
-        );
+        reply_done(&mut stream, id);
     });
     cx.update(|cx| HostClient::connect_remote(loopback(addr, None), cx).unwrap());
     let fields = BTreeMap::from([("name".to_owned(), json!("Ada"))]);
@@ -401,6 +401,89 @@ async fn remote_client_bridges_events_and_updates_snapshot(cx: &mut TestAppConte
 }
 
 #[gpui::test]
+async fn remote_client_bumps_generation_when_pending_changes(cx: &mut TestAppContext) {
+    let _data = setup(cx);
+    let pending = PendingInteraction {
+        id: PendingInteractionId("int_pending".into()),
+        thread_id: ThreadId("thr_question".into()),
+        title: "Allow?".into(),
+        options: Vec::new(),
+        fields: None,
+        detail: None,
+        other: false,
+        created_at: Timestamp(0),
+    };
+    let (go_tx, go_rx) = mpsc::channel::<()>();
+    let (addr, server) = spawn_server(None, move |mut stream, _reader| {
+        write_frame(
+            &mut stream,
+            &HostFrame::Snapshot {
+                generation: 3,
+                projects: Vec::new(),
+                threads: Vec::new(),
+                environments: Vec::new(),
+                pending: Vec::new(),
+            },
+        );
+        go_rx.recv().unwrap();
+        write_frame(
+            &mut stream,
+            &HostFrame::Event(HostEvent::PendingChanged {
+                pending: vec![pending],
+            }),
+        );
+    });
+    cx.update(|cx| HostClient::connect_remote(loopback(addr, None), cx).unwrap());
+    crate::tests::kagan::wait_until(cx, |cx| {
+        cx.update(|cx| HostClient::global(cx).snapshot(cx).generation == 3)
+    });
+    let mut events = cx.update(|cx| HostClient::global(cx).subscribe_events(cx));
+    go_tx.send(()).unwrap();
+    let CoreEventItem::Event(changed) = events.recv().await else {
+        panic!("expected a workspace change");
+    };
+    assert!(matches!(
+        changed.as_ref(),
+        kg_core::CoreEvent::WorkspaceChanged { generation: 4 }
+    ));
+    assert_eq!(
+        cx.update(|cx| HostClient::global(cx).snapshot(cx).generation),
+        4
+    );
+    server.join().unwrap();
+}
+
+#[gpui::test]
+fn remote_client_refuses_custom_message_origins(cx: &mut TestAppContext) {
+    let _data = setup(cx);
+    let (addr, server) = spawn_server(None, |mut stream, mut reader| {
+        let frame: ClientFrame = read_frame(&mut reader);
+        let ClientFrame::Dispatch { id, .. } = frame else {
+            panic!("expected a dispatch");
+        };
+        reply_done(&mut stream, id);
+    });
+    cx.update(|cx| HostClient::connect_remote(loopback(addr, None), cx).unwrap());
+    let origin = MessageOrigin::Plugin {
+        plugin_id: PluginId("dev.test.plugin".into()),
+        user_gesture: true,
+    };
+    let refused =
+        cx.update(|cx| HostClient::global(cx).dispatch_with_origin(Op::Sidebar, origin, cx));
+    let error = cx.foreground_executor().block_test(refused).unwrap_err();
+    assert!(
+        matches!(error, OpError::Invalid(ref message) if message.contains("not supported")),
+        "{error:?}"
+    );
+    let normal = cx.update(|cx| HostClient::global(cx).dispatch(Op::Sidebar, cx));
+    assert!(matches!(
+        cx.foreground_executor().block_test(normal).unwrap(),
+        OpResult::Done
+    ));
+    server.join().unwrap();
+}
+
+#[gpui::test]
 fn remote_client_roundtrips_grid_snapshot(cx: &mut TestAppContext) {
     let _data = setup(cx);
     let thread_id = ThreadId("thr_grid".into());
@@ -471,7 +554,7 @@ fn remote_target_debug_redacts_token() {
 fn read_frame_line_rejects_lines_over_the_frame_limit() {
     let line = vec![b'a'; MAX_FRAME_BYTES + 3];
     let mut reader = BufReader::new(line.as_slice());
-    let error = super::remote::read_frame_line(&mut reader).unwrap_err();
+    let error = read_frame_line(&mut reader).unwrap_err();
     assert_eq!(error.kind(), std::io::ErrorKind::InvalidData);
 }
 

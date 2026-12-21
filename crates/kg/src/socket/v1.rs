@@ -1,6 +1,6 @@
 use std::{
     collections::{BTreeMap, HashSet},
-    io::{self, BufReader, BufWriter, Write},
+    io::{self, BufReader, BufWriter, Write as _},
     net::TcpStream,
     sync::{
         Arc, Condvar, Mutex,
@@ -19,21 +19,23 @@ use futures::{
 use kg_core::{CoreEvent, CoreEventItem, CoreEventSubscription, WorkspaceSnapshot};
 use kg_domain::{Op, OpError, OpResult, PendingInteraction, ThreadId};
 use kg_protocol::{
-    AnswerTarget, ClientFrame, ClientHello, ClientRole, FrameResult, GridSnapshot, HostEvent,
-    HostFrame, PROTOCOL_VERSION, ServerHello, Topic, decode_line, encode_line,
+    AnswerTarget, ClientFrame, ClientHello, ClientRole, FrameResult, GridSnapshot, HostFrame,
+    PROTOCOL_VERSION, ServerHello, Topic, decode_line, encode_line, read_frame_line,
+    write_frame_line,
 };
 use serde::Serialize;
 use serde_json::Value;
 
 use super::host_listener::HostToken;
-use crate::mcp::{CappedLine, read_capped_line};
 
 pub(crate) mod transport;
+mod wire;
 pub(crate) use transport::Conn;
+use wire::{WireEvent, WireFrame};
 
-const LINE_MAX: u64 = 16 << 20;
 const OUTBOUND: usize = 32;
 const MAX_IN_FLIGHT: usize = 32;
+const MAX_TOPICS: usize = 1024;
 const SCREEN_TICK: Duration = Duration::from_millis(33);
 
 #[derive(Clone, Debug)]
@@ -86,10 +88,10 @@ pub(crate) fn serve(
     let events = host
         .subscribe()
         .map_err(|error| io::Error::other(error.to_string()))?;
-    write_json_line(&conn, &host.hello())?;
+    write_frame_line(&mut conn.clone(), &host.hello())?;
     let (present, gone) = async_channel::bounded::<()>(1);
     let (event_stop, event_stop_rx) = async_channel::bounded::<()>(1);
-    let (frames_tx, frames_rx) = async_channel::bounded::<HostFrame>(OUTBOUND);
+    let (frames_tx, frames_rx) = async_channel::bounded::<String>(OUTBOUND);
     let session = Arc::new(Session {
         conn,
         frames_tx,
@@ -123,13 +125,15 @@ pub(crate) fn accept_tcp(
     stream.set_nodelay(true)?;
     let conn = Conn::tcp(stream);
     let mut reader = BufReader::new(conn.clone());
-    let Some(line) = read_capped_line(&mut reader, LINE_MAX, false)? else {
-        return Ok(());
+    let line = match read_frame_line(&mut reader) {
+        Ok(Some(line)) => line,
+        Ok(None) => return Ok(()),
+        Err(error) if error.kind() == io::ErrorKind::InvalidData => {
+            return refuse(&conn, error.to_string());
+        }
+        Err(error) => return Err(error),
     };
-    let CappedLine::Text(line) = line else {
-        return refuse(&conn, "the request is over 16 MiB".into());
-    };
-    let hello = match serde_json::from_str::<ClientHello>(&line) {
+    let hello = match decode_line::<ClientHello>(&line) {
         Ok(hello) => hello,
         Err(error) => return refuse(&conn, error.to_string()),
     };
@@ -175,12 +179,16 @@ impl Topics {
     fn screen(&self, thread_id: &ThreadId) -> bool {
         self.screens.contains(thread_id)
     }
+
+    fn total(&self) -> usize {
+        self.events.len() + self.screens.len()
+    }
 }
 
 struct Session {
     conn: Conn,
-    frames_tx: Sender<HostFrame>,
-    frames_rx: Receiver<HostFrame>,
+    frames_tx: Sender<String>,
+    frames_rx: Receiver<String>,
     closed: AtomicBool,
     present: Mutex<Option<Sender<()>>>,
     event_stop: Mutex<Option<Sender<()>>>,
@@ -195,11 +203,15 @@ impl Session {
         self.closed.load(Ordering::Acquire)
     }
 
-    fn send(&self, frame: HostFrame) -> bool {
+    fn send(&self, frame: &impl Serialize) -> bool {
         if self.is_closed() {
             return false;
         }
-        match self.frames_tx.try_send(frame) {
+        let Ok(mut line) = encode_line(frame) else {
+            return false;
+        };
+        line.push('\n');
+        match self.frames_tx.try_send(line) {
             Ok(()) => true,
             Err(TrySendError::Full(_)) => {
                 self.disconnect();
@@ -266,13 +278,10 @@ impl DirtyScreens {
                 {
                     let mut state = kg_process::lock(&self.state);
                     while state.threads.is_empty() && !state.closed {
-                        state = match self.ready.wait(state) {
-                            Ok(guard) => guard,
-                            Err(poison) => {
-                                drop(poison);
-                                kg_process::lock(&self.state)
-                            }
-                        };
+                        state = self
+                            .ready
+                            .wait(state)
+                            .unwrap_or_else(|_| panic!("dirty screens lock poisoned"));
                     }
                     if state.closed {
                         return;
@@ -291,8 +300,9 @@ impl DirtyScreens {
                         return;
                     }
                     if screen_subscribed(&session, &thread_id) {
-                        let _ =
-                            session.send(HostFrame::Event(HostEvent::ScreenDirty { thread_id }));
+                        let _ = session.send(&WireFrame::Event(WireEvent::ScreenDirty {
+                            thread_id: &thread_id,
+                        }));
                     }
                 }
             }
@@ -300,17 +310,13 @@ impl DirtyScreens {
     }
 }
 
-fn spawn_writer(session: Arc<Session>, frames: Receiver<HostFrame>) {
+fn spawn_writer(session: Arc<Session>, frames: Receiver<String>) {
     thread::spawn(move || {
         let mut writer = BufWriter::new(session.conn.clone());
-        while let Ok(frame) = frames.recv_blocking() {
+        while let Ok(line) = frames.recv_blocking() {
             if session.is_closed() {
                 break;
             }
-            let Ok(mut line) = encode_line(&frame) else {
-                break;
-            };
-            line.push('\n');
             if writer
                 .write_all(line.as_bytes())
                 .and_then(|()| writer.flush())
@@ -377,17 +383,17 @@ fn on_event(
                 return;
             };
             if interactions && last_pending.as_ref() != Some(&snapshot.pending) {
-                *last_pending = Some(snapshot.pending.clone());
-                let _ = session.send(HostFrame::Event(HostEvent::PendingChanged {
-                    pending: snapshot.pending,
+                let _ = session.send(&WireFrame::Event(WireEvent::PendingChanged {
+                    pending: &snapshot.pending,
                 }));
+                *last_pending = Some(snapshot.pending);
             }
             if workspace {
-                let _ = session.send(HostFrame::Event(HostEvent::WorkspaceChanged {
+                let _ = session.send(&WireFrame::Event(WireEvent::WorkspaceChanged {
                     generation: snapshot.workspace.generation,
-                    projects: snapshot.workspace.projects.clone(),
-                    threads: snapshot.workspace.threads.clone(),
-                    environments: snapshot.workspace.environments.clone(),
+                    projects: &snapshot.workspace.projects,
+                    threads: &snapshot.workspace.threads,
+                    environments: &snapshot.workspace.environments,
                 }));
             }
         }
@@ -396,9 +402,9 @@ fn on_event(
                 thread_id: event.thread_id.clone(),
             };
             if subscribed(session, &topic) {
-                let _ = session.send(HostFrame::Event(HostEvent::ThreadEvent {
-                    thread_id: event.thread_id.clone(),
-                    event: event.clone(),
+                let _ = session.send(&WireFrame::Event(WireEvent::ThreadEvent {
+                    thread_id: &event.thread_id,
+                    event: event.as_ref(),
                 }));
             }
         }
@@ -422,12 +428,12 @@ fn send_snapshot(session: &Session, host: &dyn Host) {
     let Ok(snapshot) = host.snapshot() else {
         return;
     };
-    let _ = session.send(HostFrame::Snapshot {
+    let _ = session.send(&WireFrame::Snapshot {
         generation: snapshot.workspace.generation,
-        projects: snapshot.workspace.projects.clone(),
-        threads: snapshot.workspace.threads.clone(),
-        environments: snapshot.workspace.environments.clone(),
-        pending: snapshot.pending,
+        projects: &snapshot.workspace.projects,
+        threads: &snapshot.workspace.threads,
+        environments: &snapshot.workspace.environments,
+        pending: &snapshot.pending,
     });
 }
 
@@ -441,10 +447,7 @@ fn read_frames(
         if session.is_closed() {
             return Ok(());
         }
-        let Some(line) = read_capped_line(reader, LINE_MAX, false)? else {
-            return Ok(());
-        };
-        let CappedLine::Text(line) = line else {
+        let Some(line) = read_frame_line(reader)? else {
             return Ok(());
         };
         let frame = decode_line::<ClientFrame>(&line)
@@ -468,14 +471,18 @@ fn handle_frame(
         }
         ClientFrame::Subscribe { topics, .. } => {
             let non_empty = !topics.is_empty();
-            let subscribed = {
+            let allowed = {
                 let mut set = kg_process::lock(&session.topics);
                 for topic in topics {
                     set.insert(topic);
                 }
-                non_empty
+                set.total() <= MAX_TOPICS
             };
-            if subscribed {
+            if !allowed {
+                session.disconnect();
+                return;
+            }
+            if non_empty {
                 send_snapshot(session, &**host);
             }
         }
@@ -492,7 +499,7 @@ fn handle_frame(
                 grid: host.grid(&thread_id),
             });
             if !started {
-                let _ = session.send(HostFrame::Grid { id, grid: None });
+                let _ = session.send(&HostFrame::Grid { id, grid: None });
             }
         }
         ClientFrame::PersonAnswer {
@@ -505,7 +512,7 @@ fn handle_frame(
                 let host = Arc::clone(host);
                 spawn_reply(session, id, move || host.answer(target, option_id, fields));
             } else {
-                let _ = session.send(error_reply(
+                let _ = session.send(&error_reply(
                     id,
                     OpError::Invalid("person answers require the ui role".into()),
                 ));
@@ -531,7 +538,7 @@ fn dispatch_job(session: &Arc<Session>, host: &Arc<dyn Host>, id: u64, op: Op) {
     let waiting_session = Arc::clone(session);
     spawn_reply(session, id, move || {
         let mut waiting = |question: &str| {
-            let _ = waiting_session.send(HostFrame::Waiting {
+            let _ = waiting_session.send(&HostFrame::Waiting {
                 id,
                 question: question.to_owned(),
             });
@@ -550,7 +557,7 @@ fn spawn_reply(
         result: FrameResult::from(job().map(Box::new)),
     });
     if !started {
-        let _ = session.send(error_reply(
+        let _ = session.send(&error_reply(
             id,
             OpError::Full("too many requests are in flight".into()),
         ));
@@ -576,7 +583,7 @@ fn spawn_job(session: &Arc<Session>, job: impl FnOnce() -> HostFrame + Send + 's
             let _guard = JobGuard(Arc::clone(&worker));
             let frame = job();
             if !worker.is_closed() {
-                let _ = worker.send(frame);
+                let _ = worker.send(&frame);
             }
         });
     if spawned.is_err() {
@@ -586,15 +593,6 @@ fn spawn_job(session: &Arc<Session>, job: impl FnOnce() -> HostFrame + Send + 's
     true
 }
 
-fn write_json_line(conn: &Conn, value: &impl Serialize) -> io::Result<()> {
-    let mut line = encode_line(value)
-        .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error.to_string()))?;
-    line.push('\n');
-    let mut conn = conn.clone();
-    conn.write_all(line.as_bytes())?;
-    conn.flush()
-}
-
 fn refuse(conn: &Conn, message: String) -> io::Result<()> {
-    write_json_line(conn, &OpError::Invalid(message))
+    write_frame_line(&mut conn.clone(), &OpError::Invalid(message))
 }

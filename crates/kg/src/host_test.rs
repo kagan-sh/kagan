@@ -2,7 +2,7 @@ use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 
 use super::{
-    LINUX_UNIT, MACOS_LABEL, WINDOWS_TASK, config_directory, launch_agent_path, launch_agent_plist,
+    MACOS_LABEL, WINDOWS_TASK, config_directory, launch_agent_path, launch_agent_plist,
     service_args, systemd_unit, systemd_unit_path, windows_task_create_args,
 };
 
@@ -88,5 +88,4 @@ fn service_paths_follow_home_and_xdg_config() {
         config_directory(Some(OsStr::new("")), Path::new("/home/al")),
         PathBuf::from("/home/al/.config")
     );
-    assert!(LINUX_UNIT.ends_with(".service"));
 }

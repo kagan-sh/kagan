@@ -1107,6 +1107,34 @@ fn v1_subscribe_sends_snapshot_and_filtered_events() {
 }
 
 #[test]
+fn v1_subscribe_caps_topics_per_session() {
+    let (_dir, name) = v1_server("v1-topic-cap", Arc::new(TestHost::new(7)));
+    let (mut client, _) = V1Client::open(&name, ClientRole::Ui);
+    let topics = (0..1024)
+        .map(|index| Topic::TerminalScreen {
+            thread_id: ThreadId(format!("t{index}")),
+        })
+        .collect();
+    client.send(&ClientFrame::Subscribe {
+        topics,
+        since_seq: None,
+    });
+    let HostFrame::Snapshot { .. } = client.frame() else {
+        panic!("expected a snapshot at the topic cap");
+    };
+    client.send(&ClientFrame::Subscribe {
+        topics: vec![Topic::Workspace],
+        since_seq: None,
+    });
+    let mut line = String::new();
+    assert_eq!(
+        client.reader.read_line(&mut line).unwrap(),
+        0,
+        "the host kept a session past the topic cap open"
+    );
+}
+
+#[test]
 fn v1_multiplexes_dispatch_replies_by_id() {
     let host = Arc::new(TestHost::new(7));
     let entered = host.gate();
@@ -1239,10 +1267,7 @@ impl Transport for BlockedTransport {
     fn read(&self, buf: &mut [u8]) -> std::io::Result<usize> {
         let mut input = kg_process::lock(&self.input);
         while input.is_empty() && !self.is_shut() {
-            input = match self.input_ready.wait(input) {
-                Ok(guard) => guard,
-                Err(poison) => poison.into_inner(),
-            };
+            input = self.input_ready.wait(input).expect("test lock poisoned");
         }
         if input.is_empty() {
             return Ok(0);
@@ -1264,10 +1289,7 @@ impl Transport for BlockedTransport {
             *blocked = true;
             ready.notify_all();
             while !self.is_shut() {
-                blocked = match ready.wait(blocked) {
-                    Ok(guard) => guard,
-                    Err(poison) => poison.into_inner(),
-                };
+                blocked = ready.wait(blocked).expect("test lock poisoned");
             }
             return Err(std::io::Error::new(
                 std::io::ErrorKind::BrokenPipe,
@@ -1382,7 +1404,7 @@ fn host_token_symlink_is_refused() {
 #[test]
 fn loopback_listener_binds_127_0_0_1_and_checks_the_token() {
     let dir = tempfile::tempdir().unwrap();
-    let token = Arc::new(HostToken::load_or_create(dir.path()).unwrap());
+    HostToken::load_or_create(dir.path()).unwrap();
     let stored = std::fs::read_to_string(dir.path().join("host.token")).unwrap();
     let good = stored.trim().to_owned();
     let listener = bind_loopback(0).unwrap();
@@ -1390,7 +1412,7 @@ fn loopback_listener_binds_127_0_0_1_and_checks_the_token() {
     assert_eq!(addr.ip(), IpAddr::V4(Ipv4Addr::LOCALHOST));
     assert_ne!(addr.port(), 0);
     let host: Arc<dyn Host> = Arc::new(TestHost::new(7));
-    serve_loopback(listener, Arc::clone(&host), token);
+    serve_loopback(listener, Arc::clone(&host), dir.path().to_path_buf());
 
     let refused = TcpStream::connect(addr).unwrap();
     let mut reader = TestReader::new(&refused);
@@ -1493,14 +1515,14 @@ fn host_token_rotate_refuses_a_symlink() {
 
 fn loopback_server(host: Arc<dyn Host>) -> (tempfile::TempDir, String, std::net::SocketAddr) {
     let dir = tempfile::tempdir().unwrap();
-    let token = Arc::new(HostToken::load_or_create(dir.path()).unwrap());
+    HostToken::load_or_create(dir.path()).unwrap();
     let text = std::fs::read_to_string(dir.path().join("host.token"))
         .unwrap()
         .trim()
         .to_owned();
     let listener = bind_loopback(0).unwrap();
     let addr = listener.local_addr().unwrap();
-    serve_loopback(listener, host, token);
+    serve_loopback(listener, host, dir.path().to_path_buf());
     (dir, text, addr)
 }
 
@@ -1518,13 +1540,34 @@ fn connect_target_dials_loopback_v1_with_a_valid_token() {
 #[test]
 fn connect_target_reads_the_token_from_the_data_folder() {
     let dir = tempfile::tempdir().unwrap();
-    let token = Arc::new(HostToken::load_or_create(dir.path()).unwrap());
+    HostToken::load_or_create(dir.path()).unwrap();
     let listener = bind_loopback(0).unwrap();
     let addr = listener.local_addr().unwrap();
     let host: Arc<dyn Host> = Arc::new(TestHost::new(7));
-    serve_loopback(listener, host, token);
+    serve_loopback(listener, host, dir.path().to_path_buf());
     let _data = set_env("KG_DATA_DIR", dir.path().as_os_str());
     let _token = unset_env("KG_HOST_TOKEN");
+    let mut client = Client::connect_target(std::ffi::OsStr::new(&addr.to_string())).unwrap();
+    assert_eq!(client.call(&Op::Sidebar), Ok(OpResult::Done));
+}
+
+#[test]
+fn loopback_listener_checks_the_rotated_token_on_each_connection() {
+    let host: Arc<dyn Host> = Arc::new(TestHost::new(7));
+    let (dir, old_token, addr) = loopback_server(host);
+    let new_token = HostToken::rotate(dir.path()).unwrap();
+    assert_ne!(old_token, new_token.as_str());
+    {
+        let _old = set_env("KG_HOST_TOKEN", std::ffi::OsStr::new(&old_token));
+        let Err(error) = Client::connect_target(std::ffi::OsStr::new(&addr.to_string())) else {
+            panic!("connected with the rotated-out token");
+        };
+        assert!(
+            matches!(error, OpError::Invalid(ref message) if message.contains("invalid host token")),
+            "{error:?}"
+        );
+    }
+    let _new = set_env("KG_HOST_TOKEN", std::ffi::OsStr::new(new_token.as_str()));
     let mut client = Client::connect_target(std::ffi::OsStr::new(&addr.to_string())).unwrap();
     assert_eq!(client.call(&Op::Sidebar), Ok(OpResult::Done));
 }

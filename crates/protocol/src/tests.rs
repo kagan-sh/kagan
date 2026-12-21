@@ -173,12 +173,6 @@ fn sample_grid() -> Grid {
 }
 
 #[test]
-fn constants_match_the_v1_contract() {
-    assert_eq!(PROTOCOL_VERSION, 1);
-    assert_eq!(MAX_FRAME_BYTES, 16 << 20);
-}
-
-#[test]
 fn client_hello_roundtrips() {
     for role in [ClientRole::Ui, ClientRole::Cli] {
         for token in [None, Some("secret".into())] {

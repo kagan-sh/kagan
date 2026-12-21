@@ -340,6 +340,8 @@ pub(crate) fn run_with_host_port(
     let data_dir = data_dir_from_env()?;
     let _data_folder = lock_data_dir(&data_dir)?;
     let location = socket::location()?;
+    #[cfg(unix)]
+    let socket_path = std::path::PathBuf::from(&location);
     let Some(listener) = socket::open(&location).context("cannot open the kg socket")? else {
         anyhow::bail!(
             "an app is already listening on {}",
@@ -408,6 +410,10 @@ pub(crate) fn run_with_host_port(
         })
         .detach();
     });
+    #[cfg(unix)]
+    {
+        let _ = std::fs::remove_file(socket_path);
+    }
     Ok(())
 }
 

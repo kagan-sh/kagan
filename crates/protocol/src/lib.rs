@@ -1,9 +1,8 @@
-//! Version 1 wire contract between a kagan host and its clients.
-//!
-//! Frames travel as single JSON lines bounded by [`MAX_FRAME_BYTES`].
+//! Version 1 wire contract between a kagan host and its clients: single JSON
+//! lines bounded by [`MAX_FRAME_BYTES`].
 
 use std::collections::BTreeMap;
-use std::io;
+use std::io::{self, BufRead, Write};
 
 use kg_domain::{
     BrowserOp, Environment, Event, Op, OpError, OpResult, PendingInteraction, PendingInteractionId,
@@ -227,9 +226,7 @@ impl io::Write for BoundedLine {
 }
 
 /// Encodes a frame as one JSON line of at most [`MAX_FRAME_BYTES`] bytes.
-///
 /// # Errors
-///
 /// Returns [`ProtocolError::FrameTooLarge`] when the frame exceeds [`MAX_FRAME_BYTES`], or
 /// [`ProtocolError::Encode`] when the value cannot be serialized as JSON.
 pub fn encode_line(frame: &impl Serialize) -> Result<String, ProtocolError> {
@@ -251,12 +248,9 @@ pub fn encode_line(frame: &impl Serialize) -> Result<String, ProtocolError> {
 }
 
 /// Decodes one JSON frame line of at most [`MAX_FRAME_BYTES`] bytes.
-///
 /// # Errors
-///
-/// Returns [`ProtocolError::InvalidFraming`] when the input contains a line break other than one
-/// trailing `\n` or `\r\n`, [`ProtocolError::FrameTooLarge`] when the line exceeds
-/// [`MAX_FRAME_BYTES`], or [`ProtocolError::Decode`] when the JSON does not match `T`.
+/// Returns [`ProtocolError::InvalidFraming`], [`ProtocolError::FrameTooLarge`], or
+/// [`ProtocolError::Decode`].
 pub fn decode_line<T: DeserializeOwned>(line: &str) -> Result<T, ProtocolError> {
     let line = match line.strip_suffix('\n') {
         Some(rest) => rest.strip_suffix('\r').unwrap_or(rest),
@@ -269,4 +263,56 @@ pub fn decode_line<T: DeserializeOwned>(line: &str) -> Result<T, ProtocolError> 
         return Err(ProtocolError::FrameTooLarge { size: line.len() });
     }
     serde_json::from_str(line).map_err(ProtocolError::Decode)
+}
+
+/// Reads one newline-terminated frame line of at most [`MAX_FRAME_BYTES`] bytes.
+/// # Errors
+/// Returns an I/O error when reading fails, the line is too long, or its bytes are not UTF-8.
+pub fn read_frame_line(reader: &mut impl BufRead) -> io::Result<Option<String>> {
+    let limit = MAX_FRAME_BYTES + 2;
+    let mut bytes = Vec::new();
+    loop {
+        let buf = match reader.fill_buf() {
+            Ok(buf) => buf,
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+            Err(error) => return Err(error),
+        };
+        if buf.is_empty() {
+            if bytes.is_empty() {
+                return Ok(None);
+            }
+            return Err(io::Error::new(
+                io::ErrorKind::UnexpectedEof,
+                "the host closed the connection inside a frame",
+            ));
+        }
+        let (take, ended) = match buf.iter().position(|byte| *byte == b'\n') {
+            Some(index) => (index + 1, true),
+            None => (buf.len(), false),
+        };
+        if bytes.len() + take > limit {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "the frame is over the size limit",
+            ));
+        }
+        bytes.extend_from_slice(&buf[..take]);
+        reader.consume(take);
+        if ended {
+            return String::from_utf8(bytes)
+                .map(Some)
+                .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error));
+        }
+    }
+}
+
+/// Writes one frame as a newline-terminated JSON line and flushes the writer.
+/// # Errors
+/// Returns an I/O error when the frame cannot be encoded, written, or flushed.
+pub fn write_frame_line(writer: &mut impl Write, frame: &impl Serialize) -> io::Result<()> {
+    let mut line = encode_line(frame)
+        .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error.to_string()))?;
+    line.push('\n');
+    writer.write_all(line.as_bytes())?;
+    writer.flush()
 }

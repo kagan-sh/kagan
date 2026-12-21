@@ -1,24 +1,27 @@
 use std::{
     ffi::OsStr,
-    io::{self, BufRead as _, BufReader, Write},
+    io::{self, BufReader, Write},
     net::{IpAddr, SocketAddr, TcpStream},
 };
 
 use kg_domain::{Op, OpError, OpResult};
 use kg_protocol::{
-    ClientFrame, ClientHello, ClientRole, HostFrame, MAX_FRAME_BYTES, PROTOCOL_VERSION,
-    ServerHello, decode_line, encode_line,
+    ClientHello, ClientRole, HostFrame, PROTOCOL_VERSION, ServerHello, decode_line,
+    read_frame_line, write_frame_line,
 };
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 #[cfg(unix)]
 use super::before_connect;
 use super::host_listener::HostToken;
 use super::name;
 use crate::local_socket::Stream;
-use crate::mcp::{CappedLine, read_capped_line};
 
-const LINE_MAX: u64 = MAX_FRAME_BYTES as u64;
+#[derive(Serialize)]
+#[serde(tag = "type", content = "payload", rename_all = "snake_case")]
+enum BorrowedClientFrame<'a> {
+    Dispatch { id: u64, op: &'a Op },
+}
 
 #[derive(Deserialize)]
 #[serde(untagged)]
@@ -177,14 +180,17 @@ impl Loopback {
             token: Some(token),
             client: format!("kg/{}", env!("CARGO_PKG_VERSION")),
         };
-        write_frame(&mut self.reader, &hello)?;
+        write_frame_line(self.reader.get_mut(), &hello)?;
         let line = read_line(&mut self.reader)?;
-        let server: ServerHello = match serde_json::from_str(&line) {
+        let server: ServerHello = match decode_line(&line) {
             Ok(server) => server,
             Err(_) => {
-                return match serde_json::from_str::<OpError>(&line) {
+                return match decode_line::<OpError>(&line) {
                     Ok(error) => Err(error),
-                    Err(_) => Err(OpError::Failed(format!("host refused the session: {line}"))),
+                    Err(_) => Err(OpError::Failed(format!(
+                        "host refused the session: {}",
+                        line.trim_end()
+                    ))),
                 };
             }
         };
@@ -200,12 +206,9 @@ impl Loopback {
     fn call(&mut self, op: &Op, notices: &mut impl Write) -> Result<OpResult, OpError> {
         let id = self.next_id;
         self.next_id = self.next_id.wrapping_add(1);
-        write_frame(
-            &mut self.reader,
-            &ClientFrame::Dispatch {
-                id,
-                op: Box::new(op.clone()),
-            },
+        write_frame_line(
+            self.reader.get_mut(),
+            &BorrowedClientFrame::Dispatch { id, op },
         )?;
         let mut asked = false;
         let result = loop {
@@ -234,24 +237,8 @@ impl Loopback {
     }
 }
 
-fn write_frame(
-    reader: &mut BufReader<TcpStream>,
-    frame: &impl serde::Serialize,
-) -> Result<(), OpError> {
-    let mut line = encode_line(frame).map_err(|error| OpError::Failed(error.to_string()))?;
-    line.push('\n');
-    let stream = reader.get_mut();
-    stream.write_all(line.as_bytes())?;
-    stream.flush()?;
-    Ok(())
-}
-
 fn read_line(reader: &mut BufReader<TcpStream>) -> Result<String, OpError> {
-    match read_capped_line(reader, LINE_MAX, false)? {
-        Some(CappedLine::Text(line)) => Ok(line),
-        Some(CappedLine::TooLong) => Err(OpError::Failed("host sent a frame over 16 MiB".into())),
-        None => Err(OpError::Failed("kagan closed the connection".into())),
-    }
+    read_frame_line(reader)?.ok_or_else(|| OpError::Failed("kagan closed the connection".into()))
 }
 
 fn local_call(
@@ -259,15 +246,11 @@ fn local_call(
     op: &Op,
     notices: &mut impl Write,
 ) -> Result<OpResult, OpError> {
-    let mut out = serde_json::to_vec(op)?;
-    out.push(b'\n');
-    reader.get_mut().write_all(&out)?;
+    write_frame_line(reader.get_mut(), op)?;
     let mut asked = false;
     let result = loop {
-        let mut line = String::new();
-        if reader.read_line(&mut line)? == 0 {
-            return Err(OpError::Failed("kagan closed the connection".into()));
-        }
+        let line = read_frame_line(reader)?
+            .ok_or_else(|| OpError::Failed("kagan closed the connection".into()))?;
         match serde_json::from_str(&line)? {
             LocalLine::Waiting { waiting } => {
                 asked = true;

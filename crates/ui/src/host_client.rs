@@ -88,7 +88,9 @@ impl HostClient {
     ) -> Task<Result<OpResult, OpError>> {
         match &self.transport {
             HostTransport::InProcess(_) => Workspace::dispatch_with_origin(op, origin, cx),
-            HostTransport::Remote(remote) => remote.dispatch(op, cx),
+            HostTransport::Remote(_) => Task::ready(Err(OpError::Invalid(
+                "custom message origins over remote host are not supported yet".into(),
+            ))),
         }
     }
 
