@@ -10,7 +10,7 @@ use async_channel::{Receiver, Sender};
 use futures::FutureExt as _;
 use futures::future::{Either, select};
 use futures::io::{AsyncRead, AsyncReadExt as _};
-use gpui::{BackgroundExecutor, Task};
+use kg_core::{Runtime, RuntimeTask};
 use kg_process::Process;
 
 use crate::Level;
@@ -30,7 +30,7 @@ pub(super) struct Run {
     pub(super) killed: Receiver<()>,
     pub(super) finish: Sender<()>,
     pub(super) spawned: Option<Sender<Result<SidecarStatus, HostError>>>,
-    pub(super) executor: BackgroundExecutor,
+    pub(super) runtime: Runtime,
     pub(super) restarts: u32,
     pub(super) crashes: Vec<Instant>,
     pub(super) previous_status: Option<SidecarStatus>,
@@ -65,7 +65,7 @@ impl Run {
             &self.resolved,
             &self.config.args,
             &self.extra,
-            &self.executor,
+            &self.runtime,
         ) {
             Ok(child) => child,
             Err(error) => {
@@ -159,7 +159,7 @@ impl Run {
                         last_tail.clone(),
                         delay,
                     );
-                    match wait_backoff(&self.executor, delay, &self.killed).await {
+                    match wait_backoff(&self.runtime, delay, &self.killed).await {
                         Backoff::Ready => {
                             let mut inner = self.shared.lock();
                             inner.backoff = None;
@@ -198,7 +198,7 @@ impl Run {
                         &self.resolved,
                         &self.config.args,
                         &self.extra,
-                        &self.executor,
+                        &self.runtime,
                     ) {
                         Ok(child) => {
                             publish_running(&self.shared, &self.config, child.pid, self.restarts);
@@ -356,7 +356,7 @@ pub(crate) fn bind_port(port: u16) -> Result<(), HostError> {
 type Tail = Arc<Mutex<VecDeque<u8>>>;
 
 struct Reader {
-    _task: Task<()>,
+    _task: RuntimeTask<()>,
     drain: Sender<Sender<()>>,
 }
 
@@ -387,7 +387,7 @@ fn spawn_child(
     resolved: &Path,
     args: &[String],
     extra: &[(OsString, OsString)],
-    executor: &BackgroundExecutor,
+    runtime: &Runtime,
 ) -> Result<ChildRun, HostError> {
     let command = crate::process::command(
         resolved,
@@ -407,8 +407,8 @@ fn spawn_child(
     let pid = child.id();
     let tail: Tail = Arc::new(Mutex::new(VecDeque::new()));
     let readers = vec![
-        drain(stdout, tail.clone(), executor),
-        drain(stderr, tail.clone(), executor),
+        drain(stdout, tail.clone(), runtime),
+        drain(stderr, tail.clone(), runtime),
     ];
     Ok(ChildRun {
         process,
@@ -427,10 +427,10 @@ enum DrainEvent {
 fn drain(
     mut pipe: impl AsyncRead + Unpin + Send + 'static,
     tail: Tail,
-    executor: &BackgroundExecutor,
+    runtime: &Runtime,
 ) -> Reader {
     let (drain, requests) = async_channel::unbounded::<Sender<()>>();
-    let task = executor.spawn(async move {
+    let task = runtime.spawn(async move {
         let mut buffer = [0_u8; 4096];
         loop {
             let event = {
@@ -519,14 +519,10 @@ async fn wait_child(process: &mut Process, killed: &Receiver<()>) -> WaitOutcome
     }
 }
 
-async fn wait_backoff(
-    executor: &BackgroundExecutor,
-    delay: Duration,
-    killed: &Receiver<()>,
-) -> Backoff {
+async fn wait_backoff(runtime: &Runtime, delay: Duration, killed: &Receiver<()>) -> Backoff {
     futures::select_biased! {
         message = killed.recv().fuse() => Backoff::Control(control(message)),
-        () = executor.timer(delay).fuse() => Backoff::Ready,
+        () = runtime.timer(delay).fuse() => Backoff::Ready,
     }
 }
 

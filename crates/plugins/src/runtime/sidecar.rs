@@ -330,7 +330,7 @@ impl Sidecar {
                 String::new(),
             ));
             drop(inner);
-            let executor = cx.background_executor().clone();
+            let runtime = crate::runtime::app_runtime(cx);
             let run = Run {
                 shared: shared.clone(),
                 config,
@@ -339,12 +339,12 @@ impl Sidecar {
                 killed,
                 finish,
                 spawned: Some(result_tx),
-                executor: executor.clone(),
+                runtime: runtime.clone(),
                 restarts: 0,
                 crashes: Vec::new(),
                 previous_status,
             };
-            let background = executor.spawn(async move {
+            let background = runtime.spawn(async move {
                 run.run().await;
             });
             let key = format!("sidecar-{}", NEXT.fetch_add(1, Ordering::Relaxed));

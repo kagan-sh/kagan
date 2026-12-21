@@ -46,3 +46,15 @@ pub(crate) fn app_runtime(cx: &gpui::App) -> kg_core::Runtime {
         |workspace| workspace.read(cx).runtime().clone(),
     )
 }
+
+pub(crate) fn async_runtime(cx: &mut gpui::AsyncApp) -> kg_core::Runtime {
+    cx.update(|cx| app_runtime(cx))
+}
+
+pub(crate) fn blocking<T, F>(cx: &mut gpui::AsyncApp, work: F) -> kg_core::RuntimeTask<T>
+where
+    T: Send + 'static,
+    F: FnOnce() -> T + Send + 'static,
+{
+    async_runtime(cx).spawn_blocking(work)
+}

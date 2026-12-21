@@ -8,6 +8,7 @@ use serde_json::Value;
 use crate::Result;
 use crate::ask::{Job, forget_later};
 use crate::jobs::{Ended, Jobs, Reply};
+use crate::runtime::app_runtime;
 
 use super::{MountError, PluginHost};
 
@@ -104,8 +105,9 @@ impl PluginHost {
             "plugin {id} did not answer {panel} within {} s",
             queued.timeout.as_secs()
         );
-        cx.spawn(async move |_, cx| {
-            let timer = cx.background_executor().timer(queued.timeout);
+        let runtime = app_runtime(cx);
+        cx.spawn(async move |_, _| {
+            let timer = runtime.timer(queued.timeout);
             match queued
                 .jobs
                 .settled(&queued.queued.0, &queued.queued.1, timer)

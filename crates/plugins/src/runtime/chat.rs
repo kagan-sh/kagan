@@ -2,6 +2,7 @@ use std::future::Future;
 use std::time::Duration;
 
 use crate::module::{HostArguments, HostError, HostModule, HostValue};
+use crate::runtime::async_runtime;
 use kg_core::{Workspace, WorkspaceEvent};
 use kg_domain::{
     Event, InteractionOption, Link, Op, OpResult, Order, PendingInteraction, PendingInteractionId,
@@ -125,7 +126,7 @@ fn wait_in(
     });
     cx.spawn(async move |cx| {
         let _subscription = subscription;
-        let deadline = cx.background_executor().timer(timeout);
+        let deadline = async_runtime(cx).timer(timeout);
         futures::pin_mut!(deadline);
         loop {
             let read = cx.update(|cx| {
