@@ -418,7 +418,7 @@ pub(crate) async fn forget(this: &WeakEntity<Workspace>, ids: Vec<ThreadId>, cx:
     let Ok((data_dir, rt)) = this.update(cx, |w, _| (w.data_dir.clone(), w.runtime.clone())) else {
         return;
     };
-    let task = rt.spawn_blocking(move || {
+    rt.spawn_blocking(move || {
         for id in ids {
             let dir = files::thread_dir(&data_dir.join("agent"), &id.0);
             if let Err(error) = std::fs::remove_dir_all(&dir)
@@ -427,8 +427,8 @@ pub(crate) async fn forget(this: &WeakEntity<Workspace>, ids: Vec<ThreadId>, cx:
                 crate::log::error(format_args!("could not remove {}: {error}", dir.display()));
             }
         }
-    });
-    task.await;
+    })
+    .await;
 }
 #[cfg(test)]
 mod tests;

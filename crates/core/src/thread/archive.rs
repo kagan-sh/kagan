@@ -1,4 +1,4 @@
-use gpui::{AppContext as _, AsyncApp, WeakEntity};
+use gpui::{AsyncApp, WeakEntity};
 use kg_domain::{Event, OpError, OpResult, ProjectId, ThreadId, Timestamp};
 
 use crate::environment;
@@ -219,8 +219,8 @@ async fn can_auto_delete(
         return Ok(true);
     }
     let path = environment.path;
-    Ok(cx
-        .background_spawn(async move {
+    Ok(runtime(this, cx)?
+        .spawn_blocking(move || {
             crate::host::git::git(&path, &["status", "--porcelain", "-uall"])
                 .is_ok_and(|out| out.trim().is_empty())
         })

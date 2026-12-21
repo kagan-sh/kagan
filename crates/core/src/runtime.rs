@@ -85,6 +85,7 @@ impl Runtime {
 enum TaskInner<T> {
     Tokio(tokio::task::JoinHandle<T>),
     Gpui(gpui::Task<T>),
+    Ready(Option<T>),
 }
 
 #[must_use]
@@ -95,15 +96,20 @@ impl<T> fmt::Debug for RuntimeTask<T> {
         match &self.0 {
             Some(TaskInner::Tokio(_)) => f.write_str("RuntimeTask::Tokio"),
             Some(TaskInner::Gpui(_)) => f.write_str("RuntimeTask::Gpui"),
+            Some(TaskInner::Ready(_)) => f.write_str("RuntimeTask::Ready"),
             None => f.write_str("RuntimeTask::Completed"),
         }
     }
 }
 
 impl<T> RuntimeTask<T> {
+    pub fn ready(value: T) -> Self {
+        Self(Some(TaskInner::Ready(Some(value))))
+    }
+
     pub fn detach(mut self) {
         match self.0.take() {
-            Some(TaskInner::Tokio(_)) | None => {}
+            Some(TaskInner::Tokio(_) | TaskInner::Ready(_)) | None => {}
             Some(TaskInner::Gpui(task)) => task.detach(),
         }
     }
@@ -146,6 +152,13 @@ impl<T: Unpin + 'static> Future for RuntimeTask<T> {
                     Poll::Ready(value)
                 }
             },
+            TaskInner::Ready(value) => match value.take() {
+                Some(value) => {
+                    self.0 = None;
+                    Poll::Ready(value)
+                }
+                None => panic!("RuntimeTask polled after completion"),
+            },
         }
     }
 }
@@ -187,10 +200,24 @@ const _: () = {
 
 #[cfg(test)]
 mod tests {
+    use std::future::Future;
+    use std::pin::Pin;
+    use std::task::{Context, Poll, Waker};
     use std::time::Duration;
 
-    use super::Runtime;
+    use super::{Runtime, RuntimeTask};
     use crate::host::database::Database;
+
+    #[test]
+    fn ready_task_resolves_immediately_and_detach_and_drop_are_clean() {
+        let mut task = RuntimeTask::ready(42);
+        let waker = Waker::noop();
+        let mut cx = Context::from_waker(waker);
+        assert!(matches!(Pin::new(&mut task).poll(&mut cx), Poll::Ready(42)));
+
+        RuntimeTask::ready(Ok::<u8, &str>(7)).detach();
+        drop(RuntimeTask::ready(9u8));
+    }
 
     #[test]
     fn tokio_runtime_spawns_timers_and_database_without_gpui() {
