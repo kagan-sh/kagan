@@ -1,6 +1,4 @@
-use crate::HostClient;
 use gpui::{AppContext as _, Context, Entity, Focusable as _, Window};
-use kg_core::Workspace;
 use kg_domain::{Op, ProjectId, SkillOp};
 use kg_kit::component::input::{InputEvent, InputState};
 
@@ -104,10 +102,7 @@ impl Page {
             template: self.template,
             project_id: self.project.clone(),
         });
-        let made = match HostClient::try_global(cx) {
-            Some(host) => host.dispatch(op, cx),
-            None => Workspace::dispatch(op, cx),
-        };
+        let made = crate::kagan::dispatch::send(op, cx);
         self.detail_task = Some(cx.spawn(async move |this, cx| {
             let result = made.await;
             _ = this.update(cx, |page, cx| {

@@ -95,6 +95,19 @@ impl HostClient {
         }
     }
 
+    pub fn cancel_question(
+        &self,
+        thread_id: &ThreadId,
+        interaction_id: PendingInteractionId,
+        cx: &mut App,
+    ) -> Task<Result<OpResult, OpError>> {
+        match &self.transport {
+            HostTransport::InProcess(_) => {
+                Workspace::cancel_question(thread_id, interaction_id, cx)
+            }
+        }
+    }
+
     #[must_use]
     pub fn grid(&self, thread_id: &ThreadId, terminal: Option<u32>, cx: &App) -> Option<Arc<Grid>> {
         match &self.transport {
@@ -115,10 +128,11 @@ mod tests {
     use std::collections::BTreeMap;
     use std::sync::Arc;
 
-    use gpui::TestAppContext;
+    use gpui::{Task, TestAppContext};
     use kg_core::{ConfirmRole, CoreEvent, CoreEventItem, Workspace};
     use kg_domain::{
-        AskField, MessageOrigin, Op, OpResult, PluginId, PreferenceOp, ThreadId, ThreadOp, prefs,
+        AskField, MessageOrigin, Op, OpError, OpResult, PluginId, PreferenceOp, ThreadId, ThreadOp,
+        prefs,
     };
     use serde_json::json;
 
@@ -243,11 +257,12 @@ mod tests {
         );
     }
 
-    #[gpui::test]
-    fn in_process_client_answers_thread_questions_with_fields(cx: &mut TestAppContext) {
-        let _data = crate::tests::kagan::host_then(cx, |_| {});
-        let thread = crate::tests::kagan::run_shell(cx);
-        let asked = cx.update(|cx| {
+    fn ask(
+        cx: &mut TestAppContext,
+        thread: &ThreadId,
+        fields: Option<Vec<AskField>>,
+    ) -> Task<Result<OpResult, OpError>> {
+        cx.update(|cx| {
             HostClient::global(cx).dispatch(
                 Op::Thread(ThreadOp::Ask {
                     id: thread.clone(),
@@ -255,16 +270,27 @@ mod tests {
                     options: Workspace::confirm_options("Ship", ConfirmRole::Primary),
                     describe: Vec::new(),
                     other: false,
-                    fields: Some(vec![AskField::String {
-                        id: "name".into(),
-                        label: "Name".into(),
-                        placeholder: None,
-                        default: None,
-                    }]),
+                    fields,
                 }),
                 cx,
             )
-        });
+        })
+    }
+
+    #[gpui::test]
+    fn in_process_client_answers_thread_questions_with_fields(cx: &mut TestAppContext) {
+        let _data = crate::tests::kagan::host_then(cx, |_| {});
+        let thread = crate::tests::kagan::run_shell(cx);
+        let asked = ask(
+            cx,
+            &thread,
+            Some(vec![AskField::String {
+                id: "name".into(),
+                label: "Name".into(),
+                placeholder: None,
+                default: None,
+            }]),
+        );
         crate::tests::kagan::wait_until(cx, |cx| !pending(cx, &thread).is_empty());
         let interaction = pending(cx, &thread).remove(0).id;
         let fields = BTreeMap::from([("name".to_owned(), json!("Ada"))]);
@@ -280,6 +306,23 @@ mod tests {
             panic!("answered");
         };
         assert_eq!(option, "approve");
+    }
+
+    #[gpui::test]
+    fn in_process_client_cancels_thread_questions(cx: &mut TestAppContext) {
+        let _data = crate::tests::kagan::host_then(cx, |_| {});
+        let thread = crate::tests::kagan::run_shell(cx);
+        let asked = ask(cx, &thread, None);
+        crate::tests::kagan::wait_until(cx, |cx| !pending(cx, &thread).is_empty());
+        let interaction = pending(cx, &thread).remove(0).id;
+        let cancelled =
+            cx.update(|cx| HostClient::global(cx).cancel_question(&thread, interaction, cx));
+        assert!(matches!(
+            cx.foreground_executor().block_test(cancelled).unwrap(),
+            OpResult::Done
+        ));
+        assert!(pending(cx, &thread).is_empty());
+        asked.detach();
     }
 
     #[gpui::test]

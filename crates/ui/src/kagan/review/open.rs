@@ -3,7 +3,6 @@ use super::text::{layout, notice, renamed_from};
 use std::collections::BTreeSet;
 
 use gpui::{AppContext as _, Context, ScrollHandle, Task, Window};
-use kg_core::Workspace;
 use kg_domain::{DiffOp, Op, OpError, OpResult};
 use kg_kit::component::input::InputState;
 
@@ -165,10 +164,7 @@ impl Kagan {
             ),
             path: expect.path.clone(),
         });
-        let shown = match crate::HostClient::try_global(cx) {
-            Some(client) => client.dispatch(op, cx),
-            None => Workspace::dispatch(op, cx),
-        };
+        let shown = crate::kagan::dispatch::send(op, cx);
         let window = review.window;
         let renamed = review.renamed_from.clone();
         review.load = cx.spawn(async move |this, cx| {

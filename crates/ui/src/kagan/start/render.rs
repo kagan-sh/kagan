@@ -1,4 +1,3 @@
-use crate::HostClient;
 use crate::design::Kbd;
 use crate::design::{self, SpaceScale as _, fixed};
 use crate::theme::{SpaceStep, TypeScale as _, space};
@@ -9,7 +8,6 @@ use gpui::{
     IntoElement, ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _,
     Window, div, px, relative,
 };
-use kg_core::Workspace;
 use kg_domain::{Op, OpResult, ProjectId, ProjectKind, ProjectOp};
 use kg_kit::component::ActiveTheme as _;
 use kg_kit::component::input::Input;
@@ -364,10 +362,7 @@ impl Kagan {
     }
 
     pub(crate) fn add_picked_project(path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
-        let added = match HostClient::try_global(cx) {
-            Some(host) => host.dispatch(Op::Project(ProjectOp::Add { path }), cx),
-            None => Workspace::dispatch(Op::Project(ProjectOp::Add { path }), cx),
-        };
+        let added = crate::kagan::dispatch::send(Op::Project(ProjectOp::Add { path }), cx);
         let window = window.window_handle();
         cx.spawn(async move |this, cx| match added.await {
             Ok(OpResult::Project(project)) => {

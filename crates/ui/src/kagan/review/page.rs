@@ -11,7 +11,6 @@ use gpui::{
     AnyElement, Context, InteractiveElement as _, IntoElement, ParentElement as _,
     StatefulInteractiveElement as _, Styled as _, Window, div, px,
 };
-use kg_core::Workspace;
 use kg_domain::{DiffOp, DiffScope, Op, OpResult};
 
 impl Kagan {
@@ -195,10 +194,7 @@ impl Kagan {
                     ),
                     path,
                 });
-                let task = match crate::HostClient::try_global(cx) {
-                    Some(client) => client.dispatch(op, cx),
-                    None => Workspace::dispatch(op, cx),
-                };
+                let task = crate::kagan::dispatch::send(op, cx);
                 Some((key, mark, task))
             })
             .collect();

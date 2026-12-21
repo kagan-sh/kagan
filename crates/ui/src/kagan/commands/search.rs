@@ -1,6 +1,5 @@
 use std::rc::Rc;
 
-use crate::HostClient;
 use crate::theme::{SpaceStep, TypeScale as _, space};
 use gpui::{
     Context, ElementId, InteractiveElement as _, ParentElement as _, SharedString,
@@ -33,10 +32,7 @@ impl Kagan {
             lines: -10_000,
             terminal: None,
         });
-        let bottom = match HostClient::try_global(cx) {
-            Some(host) => host.dispatch(op, cx),
-            None => Workspace::dispatch(op, cx),
-        };
+        let bottom = crate::kagan::dispatch::send(op, cx);
         cx.spawn(async move |_, cx| {
             if bottom.await.is_ok() {
                 let lines = i32::try_from(snippet.scroll).unwrap_or(i32::MAX);
@@ -46,10 +42,7 @@ impl Kagan {
                         lines,
                         terminal: None,
                     });
-                    match HostClient::try_global(cx) {
-                        Some(host) => host.dispatch(op, cx),
-                        None => Workspace::dispatch(op, cx),
-                    }
+                    crate::kagan::dispatch::send(op, cx)
                 });
                 _ = back.await;
             }
@@ -75,10 +68,7 @@ impl Kagan {
             limit: Some(SEARCH_DEFAULT),
             archived: true,
         });
-        let task = match HostClient::try_global(cx) {
-            Some(host) => host.dispatch(op, cx),
-            None => Workspace::dispatch(op, cx),
-        };
+        let task = crate::kagan::dispatch::send(op, cx);
         // Replacing the task drops the search it waits on, so an older query stops there.
         list.search = cx.spawn_in(window, async move |this, cx| {
             let (found, failed) = match task.await {

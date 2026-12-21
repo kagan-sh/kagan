@@ -203,10 +203,7 @@ impl Kagan {
             thread_id: expect.thread.clone(),
             path: expect.path.clone(),
         });
-        let shown = match crate::HostClient::try_global(cx) {
-            Some(client) => client.dispatch(op, cx),
-            None => Workspace::dispatch(op, cx),
-        };
+        let shown = crate::kagan::dispatch::send(op, cx);
         let handle = preview.window;
         let load = cx.spawn(async move |this, cx| {
             let shown = shown.await;

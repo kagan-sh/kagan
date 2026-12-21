@@ -186,10 +186,7 @@ impl Kagan {
         cx: &mut Context<Kagan>,
     ) {
         let op = Op::Keymap(op);
-        let task = match crate::HostClient::try_global(cx) {
-            Some(client) => client.dispatch(op, cx),
-            None => Workspace::dispatch(op, cx),
-        };
+        let task = crate::kagan::dispatch::send(op, cx);
         cx.spawn(async move |this, cx| {
             let message = say(task.await);
             _ = this.update(cx, |this, cx| {

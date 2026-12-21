@@ -1,12 +1,10 @@
 use std::path::PathBuf;
 
-use crate::HostClient;
 use gpui::{
     AppContext as _, Context, Entity, EventEmitter, FocusHandle, Focusable as _,
     InteractiveElement as _, IntoElement, KeyBinding, ParentElement as _, Render, Styled as _,
     Subscription, Task, Window, actions, div,
 };
-use kg_core::Workspace;
 use kg_domain::{Op, OpResult, ProjectId, Skill, SkillOp, SkillSource, SkillTemplate};
 use kg_kit::component::input::{InputEvent, InputState, TextareaState};
 
@@ -152,10 +150,7 @@ impl Page {
         let op = Op::Skill(SkillOp::List {
             project_id: self.project.clone(),
         });
-        let listed = match HostClient::try_global(cx) {
-            Some(host) => host.dispatch(op, cx),
-            None => Workspace::dispatch(op, cx),
-        };
+        let listed = crate::kagan::dispatch::send(op, cx);
         self.list_task = Some(cx.spawn(async move |this, cx| {
             let result = listed.await;
             _ = this.update(cx, |page, cx| {
@@ -183,10 +178,7 @@ impl Page {
             name,
             project_id: self.project.clone(),
         });
-        let shown = match HostClient::try_global(cx) {
-            Some(host) => host.dispatch(op, cx),
-            None => Workspace::dispatch(op, cx),
-        };
+        let shown = crate::kagan::dispatch::send(op, cx);
         self.detail_task = Some(cx.spawn(async move |this, cx| {
             let result = shown.await;
             _ = this.update(cx, |page, cx| {
@@ -284,10 +276,7 @@ impl Page {
             name: shown.skill.name.clone(),
             project_id: self.project.clone(),
         });
-        let removed = match HostClient::try_global(cx) {
-            Some(host) => host.dispatch(op, cx),
-            None => Workspace::dispatch(op, cx),
-        };
+        let removed = crate::kagan::dispatch::send(op, cx);
         self.detail_task = Some(cx.spawn_in(window, async move |this, cx| {
             let result = removed.await;
             _ = this.update_in(cx, |page, window, cx| {
@@ -358,10 +347,7 @@ impl Page {
             expected: Some(self.expected.clone()),
             project_id: self.project.clone(),
         });
-        let updated = match HostClient::try_global(cx) {
-            Some(host) => host.dispatch(op, cx),
-            None => Workspace::dispatch(op, cx),
-        };
+        let updated = crate::kagan::dispatch::send(op, cx);
         let name = shown.skill.name.clone();
         self.detail_task = Some(cx.spawn(async move |this, cx| {
             let result = updated.await;

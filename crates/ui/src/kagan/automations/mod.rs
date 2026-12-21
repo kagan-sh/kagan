@@ -24,7 +24,6 @@ use kg_kit::component::{ActiveTheme as _, WindowExt as _, v_flex};
 
 use super::Kagan;
 use super::screen::{Center, FocusReturn};
-use crate::HostClient;
 use crate::design::{PageClose, PageHeader, almanac as geometry};
 use crate::theme::{SpaceStep, TypeScale as _, space};
 use crate::ui_observe::UiObserveExt as _;
@@ -360,10 +359,7 @@ impl Page {
         let Ok(op) = open.edit.op(cx) else {
             return;
         };
-        let task = match HostClient::try_global(cx) {
-            Some(host) => host.dispatch(op, cx),
-            None => Workspace::dispatch(op, cx),
-        };
+        let task = crate::kagan::dispatch::send(op, cx);
         self.change = Some(cx.spawn_in(window, async move |this, cx| {
             let result = task.await;
             _ = this.update_in(cx, |this, _, cx| {
@@ -455,10 +451,7 @@ impl Page {
     }
 
     fn send(&mut self, op: Op, window: &mut Window, cx: &mut Context<Self>) {
-        let task = match HostClient::try_global(cx) {
-            Some(host) => host.dispatch(op, cx),
-            None => Workspace::dispatch(op, cx),
-        };
+        let task = crate::kagan::dispatch::send(op, cx);
         self.change = Some(cx.spawn_in(window, async move |this, cx| {
             let result = task.await;
             _ = this.update_in(cx, |this, _, cx| {

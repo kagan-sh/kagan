@@ -9,7 +9,6 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use super::{Kagan, Shown, ToggleStartFold};
-use crate::HostClient;
 
 pub(super) const NO_AGENT: &str =
     "No agent is installed, so kagan cannot start a thread. Install an agent, then try again.";
@@ -282,10 +281,7 @@ async fn pinned_setup(project: ProjectId, rev: String, cx: &mut AsyncApp) -> Opt
             project_id: project,
             rev,
         });
-        match HostClient::try_global(cx) {
-            Some(host) => host.dispatch(op, cx),
-            None => Workspace::dispatch(op, cx),
-        }
+        crate::kagan::dispatch::send(op, cx)
     });
     match read.await {
         Ok(OpResult::Setup(setup)) => setup,
@@ -317,7 +313,7 @@ async fn follow_prompt(id: ThreadId, text: String, cx: &mut AsyncApp) -> bool {
         cx.background_executor()
             .timer(Duration::from_millis(100))
             .await;
-        let grid = cx.update(|cx| Workspace::global(cx).read(cx).grid(&id, None));
+        let grid = cx.update(|cx| crate::kagan::dispatch::grid(&id, None, cx));
         if let Some(grid) = grid
             && grid
                 .lines
@@ -336,10 +332,7 @@ async fn follow_prompt(id: ThreadId, text: String, cx: &mut AsyncApp) -> bool {
                         file: None,
                         terminal: None,
                     });
-                    match HostClient::try_global(cx) {
-                        Some(host) => host.dispatch(op, cx),
-                        None => Workspace::dispatch(op, cx),
-                    }
+                    crate::kagan::dispatch::send(op, cx)
                 });
                 return task.await.is_ok();
             }
