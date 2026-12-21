@@ -117,11 +117,16 @@ pub(crate) fn sink(
     let (sender, queue) = async_channel::bounded::<(Level, String)>(LOG_QUEUE);
     let queued = Arc::new(AtomicUsize::new(0));
     let drained = queued.clone();
-    crate::runtime::app_runtime(cx)
+    let runtime = crate::runtime::app_runtime(cx);
+    let writer = runtime.clone();
+    runtime
         .spawn(async move {
             while let Ok((level, message)) = queue.recv().await {
                 drained.fetch_sub(message.len(), Ordering::Relaxed);
-                secrets.note(&id, level, &message);
+                let (secrets, id) = (secrets.clone(), id.clone());
+                writer
+                    .spawn_blocking(move || secrets.note(&id, level, &message))
+                    .await;
             }
         })
         .detach();
