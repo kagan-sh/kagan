@@ -2,10 +2,10 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use kg_domain::{
-    ApprovalDetail, BrowserOp, Environment, EnvironmentId, EnvironmentProvider, EnvironmentStatus,
-    Event, EventKind, InteractionOption, Link, Op, OpError, OpResult, PendingInteraction,
-    PendingInteractionId, PluginId, Project, ProjectId, ProjectKind, SurfaceOp, Thread, ThreadId,
-    ThreadMark, ThreadNotify, ThreadStatus, Timestamp, UiOp, Visibility,
+    ApprovalDetail, BrowserOp, DiffOp, Environment, EnvironmentId, EnvironmentProvider,
+    EnvironmentStatus, Event, EventKind, InteractionOption, Link, Op, OpError, OpResult,
+    PendingInteraction, PendingInteractionId, PluginId, Project, ProjectId, ProjectKind, SurfaceOp,
+    Thread, ThreadId, ThreadMark, ThreadNotify, ThreadStatus, Timestamp, UiOp, Visibility,
 };
 use kg_terminal::{Ansi, Cell, Color, Cursor, Grid, Motion, Mouse, Weight, ZeroWidth};
 use serde::{Serialize, de::DeserializeOwned};
@@ -391,6 +391,16 @@ fn host_ui_jobs_roundtrip() {
             url: "https://example.com".into(),
             tab: Some(1),
             thread_id: ThreadId("t1".into()),
+        }),
+        HostUiJob::Diff(DiffOp::Annotate {
+            thread_id: ThreadId("t1".into()),
+            scope: kg_domain::DiffScope::Uncommitted,
+            path: "notes.txt".into(),
+            line: 2,
+            end: Some(3),
+            side: kg_domain::DiffSide::New,
+            kind: kg_domain::AnnotationKind::Warn,
+            body: "Check this".into(),
         }),
         HostUiJob::NewTheme {
             id: "midnight".into(),

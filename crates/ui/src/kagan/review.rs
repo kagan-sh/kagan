@@ -1,4 +1,5 @@
 mod actions;
+mod annotations;
 mod comment;
 mod lines;
 mod page;
@@ -11,6 +12,7 @@ pub(crate) mod tests;
 mod text;
 pub(super) mod tree;
 
+pub(super) use annotations::AgentAnnotations;
 pub(super) use comment::Drafts;
 
 use rows::{ReviewRow, SplitRow};
@@ -19,7 +21,7 @@ use text::renamed_from;
 use std::collections::BTreeSet;
 
 use gpui::{AnyWindowHandle, Entity, FocusHandle, ScrollHandle, Subscription, Task, actions};
-use kg_domain::{DiffScope, ThreadId};
+use kg_domain::{DiffScope, DiffSide, ThreadId};
 use kg_kit::component::input::InputState;
 
 use super::{Kagan, ThreadKey};
@@ -100,6 +102,7 @@ pub(super) struct Review {
     // The line the keyboard last moved to, and where a range started.
     pub(super) cursor: Option<(kg_domain::DiffSide, u32)>,
     pub(super) anchor: Option<(kg_domain::DiffSide, u32)>,
+    pub(super) pending_scroll: Option<(DiffSide, u32)>,
     scroll: ScrollHandle,
 }
 
@@ -133,6 +136,7 @@ impl Review {
         self.split.clear();
         self.cursor = None;
         self.anchor = None;
+        self.pending_scroll = None;
         self.clear_syntax();
         self.expanded.clear();
         self.loading = false;

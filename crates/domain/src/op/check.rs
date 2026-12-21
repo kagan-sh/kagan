@@ -144,10 +144,7 @@ fn validate(op: &Op) -> Result<(), String> {
             SectionOp::Delete { .. } => Ok(()),
         },
         Op::SavedPrompt(op) => saved_prompt(op),
-        Op::Diff(op) => match op {
-            DiffOp::List { query } | DiffOp::Show { query, .. } => plain(&query.thread_id),
-            DiffOp::Commits { thread_id } => plain(thread_id),
-        },
+        Op::Diff(op) => diff_check(op),
         Op::Preview(op) => match op {
             PreviewOp::Show { thread_id, path } => plain_opt(thread_id.as_ref()).and_then(|()| {
                 printable(path).ok_or_else(|| "preview path must be a plain path".into())
@@ -498,6 +495,70 @@ fn thread_ids(op: &ThreadOp) -> Vec<&ThreadId> {
             id,
             parent_thread_id,
         } => parent_thread_id.iter().chain(std::iter::once(id)).collect(),
+    }
+}
+
+fn diff_check(op: &DiffOp) -> Result<(), String> {
+    match op {
+        DiffOp::List { query } | DiffOp::Show { query, .. } => plain(&query.thread_id),
+        DiffOp::Commits { thread_id } | DiffOp::Annotations { thread_id, .. } => plain(thread_id),
+        DiffOp::Open {
+            thread_id, line, ..
+        } => {
+            plain(thread_id)?;
+            if line.is_some_and(|line| line == 0) {
+                return Err("line must be at least 1".into());
+            }
+            Ok(())
+        }
+        DiffOp::Annotate {
+            thread_id,
+            path,
+            line,
+            end,
+            body,
+            ..
+        } => {
+            plain(thread_id)?;
+            if path.trim().is_empty() {
+                return Err("an annotation needs a path".into());
+            }
+            if body.trim().is_empty() {
+                return Err("an annotation needs a body".into());
+            }
+            if body.len() > crate::ANNOTATION_BODY_MAX {
+                return Err(format!(
+                    "an annotation body is longer than {} bytes",
+                    crate::ANNOTATION_BODY_MAX
+                ));
+            }
+            if *line == 0 {
+                return Err("line must be at least 1".into());
+            }
+            if end.is_some_and(|end| end < *line) {
+                return Err("the end line must not be before the start line".into());
+            }
+            Ok(())
+        }
+        DiffOp::Clear {
+            thread_id,
+            id,
+            path,
+            all,
+        } => {
+            plain(thread_id)?;
+            if id.is_none() && path.is_none() && !all {
+                return Err("a clear needs --id, --path or --all".into());
+            }
+            if id
+                .iter()
+                .chain(path.iter())
+                .any(|value| value.trim().is_empty())
+            {
+                return Err("a clear target must not be empty".into());
+            }
+            Ok(())
+        }
     }
 }
 

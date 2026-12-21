@@ -64,7 +64,11 @@ impl Kagan {
                 label,
                 self.changes.scope == scope,
                 move |_, _, cx| {
-                    kagan.update(cx, |this, cx| this.set_scope(scope, cx));
+                    kagan.update(cx, |this, cx| {
+                        if this.set_scope(scope) {
+                            this.load_changes(cx);
+                        }
+                    });
                 },
             ));
         }

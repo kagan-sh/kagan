@@ -92,6 +92,7 @@ impl Kagan {
                 drag: None,
                 cursor: None,
                 anchor: None,
+                pending_scroll: None,
                 scroll: ScrollHandle::new(),
             })),
             window,
@@ -141,6 +142,8 @@ impl Kagan {
 
     pub(in crate::kagan) fn refresh_review(&mut self, cx: &mut Context<Self>) {
         self.deliver_review(cx);
+        let base = self.changes.base.clone();
+        let rev = self.changes.rev.clone();
         let Some(review) = self.screen.review_mut() else {
             return;
         };
@@ -161,6 +164,8 @@ impl Kagan {
                 expect.thread.clone(),
                 expect.scope,
                 expect.worktree.clone().into_iter().collect(),
+                base,
+                rev,
             ),
             path: expect.path.clone(),
         });
@@ -238,6 +243,7 @@ impl Kagan {
             Err(error) => review.notice = Some(format!("Could not read this file: {error}")),
         }
         review.loading = false;
+        self.resolve_review_scroll(cx);
         self.invalidate_viewed(cx);
         cx.notify();
     }

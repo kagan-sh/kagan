@@ -5272,10 +5272,14 @@ A thread environment's diff. Reads git and never writes the worktree
 Usage: kg diff [OPTIONS] <COMMAND>
 
 Commands:
-  list     Changed files in a scope
-  show     One file's diff and its new side
-  commits  Commits that can be reviewed, newest first
-  help     Print this message or the help of the given subcommand(s)
+  list         Changed files in a scope
+  show         One file's diff and its new side
+  commits      Commits that can be reviewed, newest first
+  open         Open the Changes/Review view in the window
+  annotate     Attach an inline annotation to a diff line or range
+  annotations  List active agent annotations
+  clear        Remove agent annotations by id, path or all
+  help         Print this message or the help of the given subcommand(s)
 
 Options:
       --json
@@ -5362,6 +5366,130 @@ Arguments:
           [env: KG_THREAD_ID=]
 
 Options:
+  -h, --help
+          Print help
+```
+
+## `kg diff open`
+
+```text
+Open the Changes/Review view in the window
+
+Usage: kg diff open [OPTIONS] <THREAD_ID> [PATH]
+
+Arguments:
+  <THREAD_ID>
+          [env: KG_THREAD_ID=]
+
+  [PATH]
+          
+
+Options:
+      --scope <SCOPE>
+          [possible values: uncommitted, branch, commit]
+
+      --base <BASE>
+          
+
+      --rev <REV>
+          
+
+      --worktree <PATH>
+          
+
+      --line <LINE>
+          
+
+      --side <SIDE>
+          [possible values: old, new]
+
+  -h, --help
+          Print help
+```
+
+## `kg diff annotate`
+
+```text
+Attach an inline annotation to a diff line or range
+
+Usage: kg diff annotate [OPTIONS] --line <LINE> <THREAD_ID> <PATH> <BODY>
+
+Arguments:
+  <THREAD_ID>
+          [env: KG_THREAD_ID=]
+
+  <PATH>
+          
+
+  <BODY>
+          
+
+Options:
+      --scope <SCOPE>
+          [default: uncommitted]
+          [possible values: uncommitted, branch, commit]
+
+      --line <LINE>
+          
+
+      --end <END>
+          
+
+      --side <SIDE>
+          [default: new]
+          [possible values: old, new]
+
+      --kind <KIND>
+          [default: note]
+          [possible values: note, warn, issue]
+
+  -h, --help
+          Print help
+```
+
+## `kg diff annotations`
+
+```text
+List active agent annotations
+
+Usage: kg diff annotations [OPTIONS] <THREAD_ID> [PATH]
+
+Arguments:
+  <THREAD_ID>
+          [env: KG_THREAD_ID=]
+
+  [PATH]
+          
+
+Options:
+      --scope <SCOPE>
+          [possible values: uncommitted, branch, commit]
+
+  -h, --help
+          Print help
+```
+
+## `kg diff clear`
+
+```text
+Remove agent annotations by id, path or all
+
+Usage: kg diff clear [OPTIONS] <THREAD_ID>
+
+Arguments:
+  <THREAD_ID>
+          [env: KG_THREAD_ID=]
+
+Options:
+      --id <ID>
+          
+
+      --path <PATH>
+          
+
+      --all
+          
+
   -h, --help
           Print help
 ```

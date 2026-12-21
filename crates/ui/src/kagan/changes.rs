@@ -96,6 +96,9 @@ enum LoadState {
 pub(super) struct Changes {
     pub(super) key: Option<ThreadKey>,
     pub(super) scope: DiffScope,
+    pub(super) base: Option<String>,
+    pub(super) rev: Option<String>,
+    pub(super) worktree: Option<PathBuf>,
     pub(super) sections: Vec<Section>,
     pub(super) single: bool,
     pub(super) repository: bool,
@@ -119,6 +122,9 @@ impl Changes {
         Self {
             key: None,
             scope: DiffScope::Uncommitted,
+            base: None,
+            rev: None,
+            worktree: None,
             sections: Vec::new(),
             single: true,
             repository: true,
@@ -200,10 +206,41 @@ impl Changes {
     }
 }
 
-pub(super) fn query(thread: ThreadId, scope: DiffScope, worktrees: Vec<PathBuf>) -> DiffQuery {
+pub(super) fn query(
+    thread: ThreadId,
+    scope: DiffScope,
+    worktrees: Vec<PathBuf>,
+    base: Option<String>,
+    rev: Option<String>,
+) -> DiffQuery {
     let mut query = DiffQuery::new(thread, scope);
     query.worktrees = worktrees;
+    if base.is_some() {
+        query.base = base;
+    }
+    if rev.is_some() {
+        query.rev = rev;
+    }
     query
+}
+
+impl Changes {
+    pub(super) fn file_target(&self, path: &str) -> FileRef {
+        for section in &self.sections {
+            if section.files.iter().any(|file| file.path == path) {
+                return FileRef {
+                    repo: (!self.single).then(|| section.name.clone()),
+                    worktree: section.worktree.clone(),
+                    path: path.to_owned(),
+                };
+            }
+        }
+        FileRef {
+            repo: None,
+            worktree: self.worktree.clone(),
+            path: path.to_owned(),
+        }
+    }
 }
 
 pub(super) fn line(
@@ -361,6 +398,9 @@ impl Kagan {
                 self.changes.scope = DiffScope::Uncommitted;
                 self.right.worktrees.clear();
             }
+            self.changes.base = None;
+            self.changes.rev = None;
+            self.changes.worktree = None;
             self.changes.sections.clear();
             self.changes.selected = None;
             self.changes.error = None;
@@ -376,9 +416,18 @@ impl Kagan {
         }
         self.changes.loading = LoadState::Reading;
         let scope = self.changes.scope;
-        let worktrees: Vec<PathBuf> = self.right.worktrees.values().cloned().collect();
+        let worktrees: Vec<PathBuf> = self.changes.worktree.clone().map_or_else(
+            || self.right.worktrees.values().cloned().collect(),
+            |worktree| vec![worktree],
+        );
         let op = Op::Diff(DiffOp::List {
-            query: query(key.thread.clone(), scope, worktrees),
+            query: query(
+                key.thread.clone(),
+                scope,
+                worktrees,
+                self.changes.base.clone(),
+                self.changes.rev.clone(),
+            ),
         });
         let listed = crate::kagan::dispatch::send(op, cx);
         let request = key.clone();
@@ -568,11 +617,14 @@ impl Kagan {
         cx.notify();
     }
 
-    pub(super) fn set_scope(&mut self, scope: DiffScope, cx: &mut Context<Self>) {
+    pub(super) fn set_scope(&mut self, scope: DiffScope) -> bool {
         if self.changes.scope == scope {
-            return;
+            return false;
         }
         self.changes.scope = scope;
+        self.changes.base = None;
+        self.changes.rev = None;
+        self.changes.worktree = None;
         for section in &mut self.changes.sections {
             section.files.clear();
             section.added = 0;
@@ -587,7 +639,7 @@ impl Kagan {
             let renamed_from = review.renamed_from.clone();
             review.retarget(scope, path, renamed_from, draft);
         }
-        self.load_changes(cx);
+        true
     }
 
     pub(super) fn open_selected_review(&mut self, window: &mut Window, cx: &mut Context<Self>) {

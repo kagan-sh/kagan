@@ -32,6 +32,7 @@ kg guide
 | Drive, click, or screenshot the kagan window | `kg ui snapshot`, `kg ui click <id>`, `kg ui screenshot <path>` (skill `kg-ui`) | `cliclick`, `osascript`, or `screencapture` |
 | Paste into or read an extra terminal | `kg thread terminal list $KG_THREAD_ID`, then `kg thread paste $KG_THREAD_ID --terminal 1 <text>` or `kg thread screen $KG_THREAD_ID --terminal 1` | `kg ui` for terminal input or output |
 | Inspect reviewable file diffs or commits | `kg diff list $KG_THREAD_ID --scope uncommitted`, `kg diff show $KG_THREAD_ID <path> --scope uncommitted`, `kg diff commits $KG_THREAD_ID` | Guessing which files kagan's Review panel shows |
+| Open the review view or leave inline annotations | `kg diff open $KG_THREAD_ID <path> --line <n>`, `kg diff annotate $KG_THREAD_ID <path> --line <n> <body>`, `kg diff annotations`, `kg diff clear --all` | Guessing what the review shows or leaving notes in the chat instead of the diff |
 | Toggle review layout or activity log | `kg window toggle-review-split`, `kg window toggle-review-wrap`, `kg window toggle-activity-log` | Hand-editing preferences or resizing blindly |
 | Preview a file as the Preview tab reads it | `kg preview show <path>` (e.g. `kg preview show README.md`) | Assuming binary/size rendering rules |
 | Search threads by title or terminal text | `kg thread search <text>` | Scanning folders manually |

@@ -71,6 +71,15 @@ impl Drafts {
             .iter()
             .rposition(|draft| draft.note.scope == scope && draft.note.path == path)
     }
+
+    #[cfg(test)]
+    pub(in crate::kagan) fn pending(&self, thread: &ThreadId) -> Option<DiffNote> {
+        self.0
+            .get(thread)?
+            .pending
+            .last()
+            .map(|draft| draft.note.clone())
+    }
 }
 
 fn line_label(note: &DiffNote) -> String {

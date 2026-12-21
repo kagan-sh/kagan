@@ -89,6 +89,12 @@ pub(crate) async fn execute(
         Op::Ui(op) => crate::dispatch::ui::drive(this, crate::UiJob::Op(op), cx).await,
         Op::Browser(op) => crate::dispatch::ui::drive(this, crate::UiJob::Browser(op), cx).await,
         Op::Surface(op) => crate::dispatch::ui::drive(this, crate::UiJob::Surface(op), cx).await,
+        Op::Diff(
+            op @ (kg_domain::DiffOp::Open { .. }
+            | kg_domain::DiffOp::Annotate { .. }
+            | kg_domain::DiffOp::Annotations { .. }
+            | kg_domain::DiffOp::Clear { .. }),
+        ) => crate::dispatch::ui::drive(this, crate::UiJob::Diff(op), cx).await,
         Op::Diff(op) => {
             let (cache, runtime) = this
                 .update(cx, |workspace, _| {

@@ -1,13 +1,19 @@
+use clap::ValueEnum;
 use serde::{Deserialize, Serialize};
 
 use crate::DiffScope;
+
+/// The largest annotation body, in bytes.
+pub const ANNOTATION_BODY_MAX: usize = 4096;
+/// The most active annotations one thread holds.
+pub const ANNOTATIONS_PER_THREAD_MAX: usize = 200;
 
 /// One review note on a line or a range. Line numbers are 1-based.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DiffNote {
     pub scope: DiffScope,
-    /// The commit, when the scope is a commit.
+    #[doc = "The commit, when the scope is a commit."]
     pub rev: Option<String>,
     pub path: String,
     #[serde(default)]
@@ -17,15 +23,42 @@ pub struct DiffNote {
     pub text: String,
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Default, Hash, PartialEq, Eq, Serialize, Deserialize, ValueEnum)]
 #[serde(rename_all = "lowercase")]
+#[value(rename_all = "kebab-case")]
 pub enum DiffSide {
     Old,
     #[default]
     New,
 }
 
-/// Formats notes as one user message.
+/// How an agent annotation is styled.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, ValueEnum)]
+#[serde(rename_all = "kebab-case")]
+#[value(rename_all = "kebab-case")]
+pub enum AnnotationKind {
+    #[default]
+    Note,
+    Warn,
+    Issue,
+}
+
+/// An agent's inline note attached to one side of a changed file.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DiffAnnotation {
+    pub id: String,
+    pub scope: DiffScope,
+    pub path: String,
+    pub side: DiffSide,
+    pub start: u32,
+    pub end: u32,
+    #[serde(default)]
+    pub kind: AnnotationKind,
+    pub body: String,
+}
+
+#[doc = "Formats notes as one user message."]
 #[must_use]
 pub fn format_notes(notes: &[DiffNote]) -> String {
     let mut text = String::from("Review notes\n");
@@ -123,14 +156,14 @@ pub struct RepoChanges {
     pub note: Option<RepoNote>,
 }
 
-/// Changed files for one scope.
+#[doc = "Changed files for one scope."]
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DiffList {
     pub files: Vec<DiffFile>,
     pub added: u32,
     pub removed: u32,
-    /// The base branch, when the scope is the branch.
+    #[doc = "The base branch, when the scope is the branch."]
     pub base: Option<String>,
     /// Whether the folder is a git repository. A folder that is not has no changes to list.
     pub repository: bool,

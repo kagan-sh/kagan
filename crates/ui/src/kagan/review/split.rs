@@ -6,7 +6,7 @@ use gpui::{
 use kg_domain::{DiffLine, DiffSide};
 use kg_kit::component::{ActiveTheme as _, h_flex, v_flex};
 
-use super::lines::{gutter, line_fade, line_key, line_width, owns_comment, row_height};
+use super::lines::{gutter, line_fade, line_has_key, line_width, row_height};
 use super::rows::{ReviewRow, SplitRow, split_rows};
 use crate::design::geometry::review;
 use crate::kagan::Kagan;
@@ -20,13 +20,6 @@ struct SideLine<'a> {
     number: u32,
     line: &'a DiffLine,
     changed: Option<&'a Range<usize>>,
-}
-
-impl SideLine<'_> {
-    // Only a line's canonical side takes a comment, so a note always has a half in both layouts.
-    fn commentable(self) -> bool {
-        owns_comment(self.line, self.side, self.number)
-    }
 }
 
 impl Kagan {
@@ -187,10 +180,8 @@ impl Kagan {
                     ))
                     .children(fade),
             )
-            .children(
-                line.commentable()
-                    .then(|| self.comments_under(line.side, line.number, cx)),
-            )
+            .child(self.comments_under(line.side, line.number, cx))
+            .child(self.annotations_under(line.side, line.number, cx))
             .into_any_element()
     }
 
@@ -212,9 +203,9 @@ impl Kagan {
             return false;
         };
         [old, new].into_iter().flatten().any(|at| {
-            rows.get(at).is_some_and(
-                |row| matches!(row, ReviewRow::Line { line, .. } if line_key(line) == Some(cursor)),
-            )
+            rows.get(at).is_some_and(|row| {
+                matches!(row, ReviewRow::Line { line, .. } if line_has_key(line, cursor.0, cursor.1))
+            })
         })
     }
 
@@ -222,7 +213,7 @@ impl Kagan {
         self.screen.review().is_some_and(|review| {
             review
                 .cursor
-                .is_some_and(|cursor| line_key(line) == Some(cursor))
+                .is_some_and(|(side, number)| line_has_key(line, side, number))
         })
     }
 }
@@ -244,7 +235,11 @@ fn side_of(rows: &[ReviewRow], index: usize, side: DiffSide) -> Option<SideLine<
 }
 
 pub(super) fn split_row_of(rows: &[ReviewRow], canonical: usize) -> Option<usize> {
-    split_rows(rows).iter().position(|row| match row {
+    split_row_in(&split_rows(rows), canonical)
+}
+
+pub(super) fn split_row_in(split: &[SplitRow], canonical: usize) -> Option<usize> {
+    split.iter().position(|row| match row {
         SplitRow::Fold(at) => *at == canonical,
         SplitRow::Pair { old, new } => *old == Some(canonical) || *new == Some(canonical),
     })
