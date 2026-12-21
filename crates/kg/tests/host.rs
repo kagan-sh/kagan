@@ -269,6 +269,21 @@ fn connect_flag_reports_an_invalid_token() {
 }
 
 #[test]
+fn connect_flag_is_refused_for_host_commands() {
+    let dir = tempfile::tempdir().unwrap();
+    let output = kg(
+        &["--connect", "127.0.0.1:4312", "host", "status", "--json"],
+        dir.path(),
+        Some(dir.path()),
+    )
+    .output()
+    .unwrap();
+    assert!(!output.status.success());
+    let value: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(value["error"]["kind"], "invalid");
+}
+
+#[test]
 fn connect_flag_refuses_non_loopback_tcp_targets() {
     let dir = tempfile::tempdir().unwrap();
     let output = kg(

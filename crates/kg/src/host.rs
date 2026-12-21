@@ -270,8 +270,11 @@ fn systemd_quote(text: &str) -> String {
     } else {
         let escaped = text
             .replace('\\', "\\\\")
+            .replace('\n', "\\n")
+            .replace('\r', "\\r")
             .replace('"', "\\\"")
-            .replace('%', "%%");
+            .replace('%', "%%")
+            .replace('$', "$$");
         format!("\"{escaped}\"")
     }
 }

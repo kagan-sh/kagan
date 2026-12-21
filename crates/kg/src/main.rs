@@ -376,22 +376,26 @@ fn main() -> ExitCode {
     let connect = cli.connect.as_deref();
     let reply = match cli.command.unwrap_or(Command::Op(Box::new(Op::Open))) {
         Command::Mcp { thread } => match connect {
-            Some(target) => socket::Client::connect_target(target).and_then(|mut client| {
-                mcp::run(&thread, io::stdin().lock(), io::stdout().lock(), |op| {
-                    client.call(&op)
-                })
-                .map_err(OpError::from)
-            }),
+            Some(target) => socket::Client::connect_target(target),
             None => socket::location()
                 .and_then(|location| socket::Client::open(&location))
-                .and_then(|mut client| {
-                    mcp::run(&thread, io::stdin().lock(), io::stdout().lock(), |op| {
-                        client.call(&op)
-                    })
-                })
                 .map_err(OpError::from),
-        },
-        Command::Host { command } => host::run(&command, cli.json, cli.safe_mode),
+        }
+        .and_then(|mut client| {
+            mcp::run(&thread, io::stdin().lock(), io::stdout().lock(), |op| {
+                client.call(&op)
+            })
+            .map_err(OpError::from)
+        }),
+        Command::Host { command } => {
+            if connect.is_some() {
+                Err(OpError::Invalid(
+                    "--connect cannot be used with `kg host`".into(),
+                ))
+            } else {
+                host::run(&command, cli.json, cli.safe_mode)
+            }
+        }
         Command::Op(op) => cli::run(*op, cli.json, cli.safe_mode, connect),
         Command::Plugin(arguments) => {
             let typed = arguments.clone();

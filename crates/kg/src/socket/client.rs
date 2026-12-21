@@ -6,8 +6,8 @@ use std::{
 
 use kg_domain::{Op, OpError, OpResult};
 use kg_protocol::{
-    ClientFrame, ClientHello, ClientRole, HostFrame, PROTOCOL_VERSION, ServerHello, decode_line,
-    encode_line,
+    ClientFrame, ClientHello, ClientRole, HostFrame, MAX_FRAME_BYTES, PROTOCOL_VERSION,
+    ServerHello, decode_line, encode_line,
 };
 use serde::Deserialize;
 
@@ -18,7 +18,7 @@ use super::name;
 use crate::local_socket::Stream;
 use crate::mcp::{CappedLine, read_capped_line};
 
-const LINE_MAX: u64 = 16 << 20;
+const LINE_MAX: u64 = MAX_FRAME_BYTES as u64;
 
 #[derive(Deserialize)]
 #[serde(untagged)]
@@ -111,7 +111,7 @@ fn tcp_target(target: &OsStr) -> Result<Option<SocketAddr>, OpError> {
         .strip_prefix('[')
         .and_then(|host| host.strip_suffix(']'))
         .unwrap_or(host);
-    if host == "localhost" || host.parse::<IpAddr>().is_ok() {
+    if host.eq_ignore_ascii_case("localhost") || host.parse::<IpAddr>().is_ok() {
         return Err(OpError::Invalid(format!(
             "--connect needs a loopback TCP address like 127.0.0.1:<port>, got {text}"
         )));

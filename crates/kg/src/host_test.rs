@@ -41,6 +41,15 @@ fn systemd_unit_quotes_paths_and_names_exec_start() {
 }
 
 #[test]
+fn systemd_unit_escapes_variables_and_control_characters() {
+    let unit = systemd_unit(Path::new("/opt/$VAR/a\nb\rc%"), &service_args(Some(4312)));
+    assert!(
+        unit.contains(r#"ExecStart="/opt/$$VAR/a\nb\rc%%" host run --listen 4312"#),
+        "{unit}"
+    );
+}
+
+#[test]
 fn windows_task_create_uses_logon_and_quoted_command() {
     let args = windows_task_create_args(
         WINDOWS_TASK,
