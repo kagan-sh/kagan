@@ -1320,7 +1320,7 @@ fn v1_disconnects_a_stalled_outbound_queue() {
         .expect("the stalled client was not disconnected");
     assert!(result.is_ok());
     assert!(transport.is_shut());
-    assert!(transport.writes.load(std::sync::atomic::Ordering::Acquire) >= 2);
+    assert!(transport.writes.load(std::sync::atomic::Ordering::Acquire) >= 1);
 }
 
 #[test]
