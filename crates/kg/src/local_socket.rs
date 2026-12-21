@@ -202,12 +202,6 @@ impl Stream {
         inner.write(buf)
     }
 
-    #[cfg(unix)]
-    fn flush_inner(&self) -> io::Result<()> {
-        let mut inner = &self.0;
-        inner.flush()
-    }
-
     #[cfg(windows)]
     fn read_inner(&self, buf: &mut [u8]) -> io::Result<usize> {
         if self.closed.load(Ordering::Acquire) {
@@ -219,11 +213,6 @@ impl Stream {
     #[cfg(windows)]
     fn write_inner(&self, buf: &[u8]) -> io::Result<usize> {
         write_pipe(&self.handle, buf)
-    }
-
-    #[cfg(windows)]
-    fn flush_inner(&self) -> io::Result<()> {
-        Ok(())
     }
 }
 
@@ -241,7 +230,7 @@ macro_rules! stream_io {
             }
 
             fn flush(&mut self) -> io::Result<()> {
-                self.flush_inner()
+                Ok(())
             }
         }
     };
