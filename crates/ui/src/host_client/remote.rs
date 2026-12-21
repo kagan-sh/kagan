@@ -207,7 +207,7 @@ impl RemoteInner {
                 state.snapshot.generation
             } else {
                 state.pending = pending;
-                let generation = state.snapshot.generation + 1;
+                let generation = state.snapshot.generation.saturating_add(1);
                 let mut snapshot = (*state.snapshot).clone();
                 snapshot.generation = generation;
                 state.snapshot = Arc::new(snapshot);

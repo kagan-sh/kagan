@@ -401,10 +401,18 @@ pub(crate) fn run_with_host_port(
         })
         .detach();
     });
+    #[cfg(unix)]
+    let quit_socket_path = socket_path.clone();
     app.run(move |cx| {
         kg_ui::set_presentation(cx, presentation);
         #[cfg(target_os = "macos")]
         crate::icon::install();
+        #[cfg(unix)]
+        cx.on_app_quit(move |_| {
+            let _ = std::fs::remove_file(&quit_socket_path);
+            async {}
+        })
+        .detach();
         cx.spawn(async move |cx| {
             run_session(data_dir, cli, location, incoming, safe_mode, cx).await;
         })

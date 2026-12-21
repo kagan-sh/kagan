@@ -157,6 +157,62 @@ fn host_status_reports_stopped_and_running() {
     );
 }
 
+#[cfg(unix)]
+#[test]
+fn host_run_removes_its_socket_on_sigterm() {
+    use std::{
+        process::{Child, Stdio},
+        time::{Duration, Instant},
+    };
+
+    struct Host(Child);
+
+    impl Drop for Host {
+        fn drop(&mut self) {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+
+    let dir = tempfile::tempdir().unwrap();
+    let data = dir.path().join("data");
+    let socket = data.join("kg.sock");
+    let mut host = Host(
+        kg(&["host", "run", "--listen", "0"], dir.path(), Some(&data))
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap(),
+    );
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while !socket.exists() {
+        assert!(
+            Instant::now() < deadline,
+            "kg host run never opened {}",
+            socket.display()
+        );
+        assert!(
+            host.0.try_wait().unwrap().is_none(),
+            "kg host run exited early"
+        );
+        thread::sleep(Duration::from_millis(50));
+    }
+    let pid = libc::c_int::try_from(host.0.id()).unwrap();
+    // SAFETY: `pid` is this test's live child process and SIGTERM is a valid signal number.
+    assert_eq!(unsafe { libc::kill(pid, libc::SIGTERM) }, 0);
+    let deadline = Instant::now() + Duration::from_secs(30);
+    let status = loop {
+        if let Some(status) = host.0.try_wait().unwrap() {
+            break status;
+        }
+        assert!(Instant::now() < deadline, "kg host run ignored SIGTERM");
+        thread::sleep(Duration::from_millis(50));
+    };
+    assert!(status.success(), "{status}");
+    assert!(!socket.exists(), "kg.sock was left behind");
+}
+
 fn must<T, E: std::fmt::Display>(result: Result<T, E>, what: &str) -> T {
     result.unwrap_or_else(|error| panic!("{what}: {error}"))
 }

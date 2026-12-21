@@ -473,10 +473,15 @@ fn handle_frame(
             let non_empty = !topics.is_empty();
             let allowed = {
                 let mut set = kg_process::lock(&session.topics);
+                let mut allowed = true;
                 for topic in topics {
                     set.insert(topic);
+                    if set.total() > MAX_TOPICS {
+                        allowed = false;
+                        break;
+                    }
                 }
-                set.total() <= MAX_TOPICS
+                allowed
             };
             if !allowed {
                 session.disconnect();

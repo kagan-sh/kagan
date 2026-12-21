@@ -283,7 +283,7 @@ pub fn read_frame_line(reader: &mut impl BufRead) -> io::Result<Option<String>> 
             }
             return Err(io::Error::new(
                 io::ErrorKind::UnexpectedEof,
-                "the host closed the connection inside a frame",
+                "the peer closed the connection inside a frame",
             ));
         }
         let (take, ended) = match buf.iter().position(|byte| *byte == b'\n') {
