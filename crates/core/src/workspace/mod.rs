@@ -480,6 +480,11 @@ impl Workspace {
         cx.try_global::<WorkspaceGlobal>()
             .map(|global| global.0.clone())
     }
+
+    #[must_use]
+    pub fn runtime(&self) -> &Runtime {
+        &self.runtime
+    }
     /// Finds this workspace's programs on `path` and starts them with `shell`, instead of the login
     /// PATH and the shell. A test calls this so its program list does not depend on the machine.
     #[cfg(any(test, feature = "test"))]

@@ -3,7 +3,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use gpui::{AppContext as _, AsyncApp, Entity};
+use gpui::{AsyncApp, Entity};
 use kg_core::{Requester, seed_preview, seed_preview_interactive};
 use kg_domain::{OpError, OpResult, Plugin, PluginPreview, PluginPreviewOp, PreviewId, ThreadId};
 use kg_process::Process;
@@ -44,8 +44,9 @@ async fn start(
     cx: &mut AsyncApp,
 ) -> Result<OpResult> {
     refuse_in_preview(cx)?;
-    let root = cx
-        .background_spawn(async move { dunce::canonicalize(path) })
+    let runtime = cx.update(|cx| crate::runtime::app_runtime(cx));
+    let root = runtime
+        .spawn_blocking(move || dunce::canonicalize(path))
         .await?;
     let fetched = fetch_local(host, root, cx).await?;
     let manifest = &fetched.discovered.manifest;
@@ -114,11 +115,7 @@ async fn start(
         (exe, old)
     });
     if let Some(old) = old {
-        drop(preview::shut_down_later(
-            old,
-            &exe,
-            cx.background_executor(),
-        ));
+        drop(preview::shut_down_later(old, &exe, &runtime));
     }
     Ok(OpResult::PluginPreview(info))
 }
@@ -155,18 +152,19 @@ async fn prepare(
     });
     let folder = folder.to_path_buf();
     let preview_data = info.data_dir.clone();
-    cx.background_spawn(async move {
-        preview::sweep(&exe, &data_dir, &keep)?;
-        std::fs::create_dir_all(&folder)?;
-        #[cfg(unix)]
-        std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o700))?;
-        if interactive_approvals {
-            seed_preview_interactive(&preview_data, &plugin)
-        } else {
-            seed_preview(&preview_data, &plugin)
-        }
-    })
-    .await
+    cx.update(|cx| crate::runtime::app_runtime(cx))
+        .spawn_blocking(move || -> Result<()> {
+            preview::sweep(&exe, &data_dir, &keep)?;
+            std::fs::create_dir_all(&folder)?;
+            #[cfg(unix)]
+            std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o700))?;
+            if interactive_approvals {
+                seed_preview_interactive(&preview_data, &plugin)
+            } else {
+                seed_preview(&preview_data, &plugin)
+            }
+        })
+        .await
 }
 
 // Starts the app, waits for it to answer `kg open`, then starts the reload watch. The watch must
@@ -178,17 +176,18 @@ async fn boot(
     cx: &mut AsyncApp,
 ) -> Result<(Process, Process)> {
     hold(host, Hold::PreviewStart, cx).await;
+    let runtime = cx.update(|cx| crate::runtime::app_runtime(cx));
     let exe = host.read_with(cx, |host, _| host.previews.exe.clone());
     let app = preview::spawn_app(&exe, folder, &info.data_dir, &info.socket)?;
-    let (app, ready) = cx
-        .background_spawn({
+    let (app, ready) = runtime
+        .spawn_blocking({
             let (exe, data, socket, log) = (
                 exe.clone(),
                 info.data_dir.clone(),
                 info.socket.clone(),
                 folder.to_path_buf(),
             );
-            async move {
+            move || {
                 let mut app = app;
                 let ready = preview::wait_ready(&exe, &data, &socket, &log, &mut app);
                 (app, ready)
@@ -197,9 +196,7 @@ async fn boot(
         .await;
     ready?;
     let mut watch = preview::spawn_watch(&exe, &info.path, folder, &info.data_dir, &info.socket)?;
-    cx.background_executor()
-        .timer(Duration::from_millis(500))
-        .await;
+    runtime.timer(Duration::from_millis(500)).await;
     if watch.child().try_status()?.is_some() {
         return Err(preview::stopped_message(
             "the preview's reload watch stopped at once",
@@ -231,7 +228,8 @@ async fn stop(host: &Entity<PluginHost>, id: PreviewId, cx: &mut AsyncApp) -> Re
         };
         return Err(OpError::NotFound(format!("no preview {id}; {listed}")));
     };
-    cx.background_spawn(async move { preview::shut_down(running, &exe) })
+    cx.update(|cx| crate::runtime::app_runtime(cx))
+        .spawn_blocking(move || preview::shut_down(running, &exe))
         .await?;
     Ok(OpResult::Done)
 }
@@ -244,12 +242,13 @@ fn list(host: &Entity<PluginHost>, cx: &mut AsyncApp) -> OpResult {
         (host.previews.take_where(exited), exe)
     });
     if !dead.is_empty() {
-        cx.background_spawn(async move {
-            for running in dead {
-                drop(preview::shut_down(running, &exe));
-            }
-        })
-        .detach();
+        cx.update(|cx| crate::runtime::app_runtime(cx))
+            .spawn_blocking(move || {
+                for running in dead {
+                    drop(preview::shut_down(running, &exe));
+                }
+            })
+            .detach();
     }
     OpResult::PluginPreviews(host.read_with(cx, |host, _| host.previews.infos()))
 }

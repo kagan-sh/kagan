@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
 
-use gpui::{App, AppContext as _, Entity};
+use gpui::{App, Entity};
 use kg_core::Workspace;
 use kg_domain::{MessageOrigin, Op, OpError, PluginId, ThreadOp};
 use serde::Deserialize;
@@ -291,9 +291,9 @@ pub(crate) fn spawn<T, E>(
     work: impl FnOnce() -> Result<T, E> + Send + 'static,
 ) -> Result<impl Future<Output = Result<T, E>> + Send, HostError>
 where
-    T: Send + 'static,
-    E: Send + 'static,
+    T: Send + Unpin + 'static,
+    E: Send + Unpin + 'static,
 {
-    let task = with_app(|cx| cx.background_spawn(async move { work() }))?;
+    let task = with_app(|cx| crate::runtime::app_runtime(cx).spawn_blocking(work))?;
     Ok(task)
 }

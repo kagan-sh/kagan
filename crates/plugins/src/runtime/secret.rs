@@ -160,9 +160,10 @@ impl Store {
         message: &str,
         cx: &gpui::App,
     ) {
+        let runtime = crate::runtime::app_runtime(cx);
         let (store, id, message) = (self.clone(), id.clone(), message.to_owned());
-        cx.background_executor()
-            .spawn(async move { store.note(&id, level, &message) })
+        runtime
+            .spawn_blocking(move || store.note(&id, level, &message))
             .detach();
     }
 

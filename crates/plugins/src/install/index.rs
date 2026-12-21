@@ -3,7 +3,7 @@ use std::ffi::OsStr;
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
 
-use gpui::{AppContext as _, AsyncApp, Entity};
+use gpui::{AsyncApp, Entity};
 use kg_domain::{GIT_SOURCE, IndexEntry, IndexOp, Listing, OpError, OpResult, is_git_source};
 
 use crate::manifest::inside;
@@ -377,25 +377,26 @@ pub(crate) async fn run(
             return Err(already(location));
         }
         let (location, saved) = (location.clone(), saved.clone());
-        cx.background_spawn(async move {
-            if !is_git_source(&location) && !Path::new(&location).exists() {
-                return Err(OpError::Invalid(format!(
-                    "{location} is not a folder, a file, or a git address"
-                )));
-            }
-            let (_keep, never) = async_channel::bounded::<()>(1);
-            let (name, _) = read(&location, &never)?;
-            for known in &saved {
-                if read(known, &never).is_ok_and(|(other, _)| other == name) {
+        cx.update(|cx| crate::runtime::app_runtime(cx))
+            .spawn_blocking(move || {
+                if !is_git_source(&location) && !Path::new(&location).exists() {
                     return Err(OpError::Invalid(format!(
-                        "index {} is already named {name}; two indexes cannot share a name",
-                        shown(known)
+                        "{location} is not a folder, a file, or a git address"
                     )));
                 }
-            }
-            Ok(())
-        })
-        .await?;
+                let (_keep, never) = async_channel::bounded::<()>(1);
+                let (name, _) = read(&location, &never)?;
+                for known in &saved {
+                    if read(known, &never).is_ok_and(|(other, _)| other == name) {
+                        return Err(OpError::Invalid(format!(
+                            "index {} is already named {name}; two indexes cannot share a name",
+                            shown(known)
+                        )));
+                    }
+                }
+                Ok(())
+            })
+            .await?;
     }
     host.update(cx, |host, cx| {
         let mut saved = locations(&host.indexes)?;
@@ -436,7 +437,8 @@ pub(crate) async fn search(
     let saved = host.read_with(cx, |host, _| locations(&host.indexes))?;
     let text = text.to_lowercase();
     let (listings, warnings) = cx
-        .background_spawn(async move {
+        .update(|cx| crate::runtime::app_runtime(cx))
+        .spawn_blocking(move || {
             let (_keep, never) = async_channel::bounded::<()>(1);
             let mut names = BTreeSet::new();
             let mut listings = Vec::new();
