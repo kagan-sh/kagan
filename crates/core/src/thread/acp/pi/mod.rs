@@ -7,6 +7,7 @@ use serde_json::Value;
 use crate::runtime::Runtime;
 
 use super::client::{AcpCommand, AcpEvent, Launch};
+use super::startup::Progress;
 use super::transport::{self, READ_BACKLOG};
 
 mod map;
@@ -41,16 +42,21 @@ pub(super) async fn run(
         }
     };
     let reader_tail = Arc::clone(&tail);
+    let progress = Progress::new();
+    let stderr_progress = progress.clone();
     let stderr = transport::worker("kg-pi-stderr", move || {
-        transport::read_lines(errors, |line| transport::remember(&reader_tail, line));
+        transport::read_lines(errors, stderr_progress, |line| {
+            transport::remember(&reader_tail, line);
+        });
     });
     if let Err(error) = stderr {
         fail(&events, error).await;
         return;
     }
     let (received, lines) = async_channel::bounded::<String>(READ_BACKLOG);
+    let reader_progress = progress.clone();
     let reader = transport::worker("kg-pi-read", move || {
-        let mut lines = transport::Lines::new(output);
+        let mut lines = transport::Lines::new(output).with_progress(reader_progress);
         while let Some(line) = lines.next() {
             if received.send_blocking(line).is_err() {
                 break;
@@ -71,9 +77,11 @@ pub(super) async fn run(
     let (records_tx, records) = async_channel::unbounded::<wire::Record>();
     let pending = Arc::clone(&rpc.pending);
     let task = runtime.spawn(async move { rpc::read_records(lines, records_tx, pending).await });
-    let failure = serve::serve(&rpc, &launch, records, commands, &events, &runtime)
-        .await
-        .err();
+    let failure = serve::serve(
+        &rpc, &launch, records, commands, &events, &runtime, progress,
+    )
+    .await
+    .err();
     drop(rpc);
     let exit = transport::exit_status(&mut process, &runtime).await;
     let tail = transport::tail_text(&tail).filter(|_| exit != Some(Exit::Code(0)));

@@ -59,13 +59,65 @@ pub struct ChatCommand {
     pub protocol: ChatProtocol,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct NpmAdapter {
+    pub package: &'static str,
+    pub floor: &'static str,
+    pub max_major_exclusive: u64,
+}
+
+impl NpmAdapter {
+    #[must_use]
+    pub fn requirement(&self) -> String {
+        format!(">={} <{}.0.0", self.floor, self.max_major_exclusive)
+    }
+
+    #[must_use]
+    pub fn accepts(&self, version: &str) -> bool {
+        let Ok(version) = crate::semver::Version::parse(version) else {
+            return false;
+        };
+        let Ok(floor) = crate::semver::Version::parse(self.floor) else {
+            return false;
+        };
+        !version.is_prerelease() && version >= floor && version.major < self.max_major_exclusive
+    }
+}
+
+const NPM_ADAPTERS: &[(&str, NpmAdapter)] = &[
+    (
+        "claude",
+        NpmAdapter {
+            package: "@agentclientprotocol/claude-agent-acp",
+            floor: "0.119.0",
+            max_major_exclusive: 1,
+        },
+    ),
+    (
+        "codex",
+        NpmAdapter {
+            package: "@agentclientprotocol/codex-acp",
+            floor: "2.10.0",
+            max_major_exclusive: 3,
+        },
+    ),
+];
+
+#[must_use]
+pub fn npm_adapter(stem: &str) -> Option<NpmAdapter> {
+    NPM_ADAPTERS
+        .iter()
+        .find(|(known, _)| *known == stem)
+        .map(|(_, adapter)| *adapter)
+}
+
 /// The chat command of each known agent that opens as a chat.
 pub const CHAT_COMMANDS: &[(&str, ChatCommand)] = &[
     (
         "claude",
         ChatCommand {
             program: "npx",
-            args: &["-y", "@agentclientprotocol/claude-agent-acp@0.110.1"],
+            args: &["-y", "@agentclientprotocol/claude-agent-acp@0.119.0"],
             protocol: ChatProtocol::Acp,
         },
     ),
