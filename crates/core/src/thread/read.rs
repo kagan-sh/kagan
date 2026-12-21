@@ -84,7 +84,10 @@ fn wait_event_in(
             EventKind::LIVE_TYPES.join(", ")
         ))));
     };
-    let database = workspace.read(cx).database.clone();
+    let (database, runtime) = {
+        let workspace = workspace.read(cx);
+        (workspace.database.clone(), workspace.runtime.clone())
+    };
     let (sent, received) = async_channel::unbounded();
     let watched = id.clone();
     // Subscribe before reading the log so no event falls between the two.
@@ -96,7 +99,7 @@ fn wait_event_in(
             let _ = sent.try_send(event.as_ref().clone());
         }
     });
-    cx.spawn(async move |cx| {
+    cx.spawn(async move |_| {
         let _subscription = subscription;
         let lookup = id.clone();
         let logged = database
@@ -126,9 +129,7 @@ fn wait_event_in(
                 return Ok(OpResult::Event(Some(event)));
             }
         }
-        let deadline = cx
-            .background_executor()
-            .timer(Duration::from_millis(timeout_ms));
+        let deadline = runtime.timer(Duration::from_millis(timeout_ms));
         futures::pin_mut!(deadline);
         loop {
             let next = received.recv();
@@ -159,6 +160,7 @@ fn wait_in(
     let Some(thread) = workspace.read(cx).threads.get(&id).cloned() else {
         return Task::ready(Err(missing("thread", &id)));
     };
+    let runtime = workspace.read(cx).runtime.clone();
     let (events_tx, events_rx) = async_channel::unbounded();
     let watched = id.clone();
     let events = cx.subscribe(workspace, move |_, event, _| {
@@ -195,10 +197,8 @@ fn wait_in(
             return Ok(OpResult::Wait(reason));
         }
         let mut arming = !busy;
-        let deadline = cx
-            .background_executor()
-            .timer(Duration::from_millis(timeout_ms));
-        let arm = cx.background_executor().timer(ARM);
+        let deadline = runtime.timer(Duration::from_millis(timeout_ms));
+        let arm = runtime.timer(ARM);
         futures::pin_mut!(deadline, arm);
         loop {
             let hit = if arming {

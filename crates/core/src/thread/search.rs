@@ -1,4 +1,4 @@
-use gpui::{App, AppContext as _, Entity, Task};
+use gpui::{App, Entity, Task};
 use kg_domain::{Found, OpResult, SEARCH_DEFAULT, Snippet, Visibility};
 use kg_terminal::View;
 
@@ -23,6 +23,7 @@ pub(crate) fn search(
     let needle = fold(text.trim());
     let limit = usize::try_from(limit.unwrap_or(SEARCH_DEFAULT)).unwrap_or(usize::MAX);
     cx.spawn(async move |cx| {
+        let runtime = crate::workspace::runtime(&this, cx)?;
         let (threads, projects) = database
             .call(move |store| {
                 let threads = store.threads(None, (!archived).then_some(false), None, None)?;
@@ -55,8 +56,7 @@ pub(crate) fn search(
             let snippet = match lines {
                 Some(lines) if !all => {
                     let needle = needle.clone();
-                    cx.background_spawn(async move { find(&lines, &needle) })
-                        .await
+                    runtime.spawn_blocking(move || find(&lines, &needle)).await
                 }
                 _ => None,
             };

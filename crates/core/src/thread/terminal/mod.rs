@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use gpui::{App, AppContext, AsyncApp, Entity, WeakEntity};
+use gpui::{App, AsyncApp, Entity, WeakEntity};
 use kg_domain::{
     EventKind, MessageOrigin, OpError, OpResult, SelectMode, ThreadId, ThreadOp, ThreadStatus,
 };
@@ -110,7 +110,8 @@ async fn spawn(
     .map_err(closed)?;
     let args = integration.args.into_iter().chain(program.args).collect();
     let mut env = integration.env;
-    if let Some(locale) = cx.background_spawn(async { utf8_locale() }).await {
+    let runtime = crate::workspace::runtime(this, cx)?;
+    if let Some(locale) = runtime.spawn_blocking(utf8_locale).await {
         env.push(("LANG".into(), locale.into()));
     }
     let launch = Launch {
@@ -206,22 +207,24 @@ pub(crate) async fn submit(
         .map_err(closed)??;
     // A blocking recv would pin a background worker and starve Stop and the DB.
     // Park on the executor timer; the writer must not wake GPUI tasks (the test scheduler forbids it).
-    let executor = cx.background_executor().clone();
-    cx.background_spawn(async move {
-        loop {
-            match written.try_recv() {
-                Ok(result) => break result,
-                Err(std::sync::mpsc::TryRecvError::Empty) => {
-                    executor.timer(Duration::from_millis(2)).await;
-                }
-                Err(std::sync::mpsc::TryRecvError::Disconnected) => {
-                    break Err(std::io::Error::other("terminal is closed"));
+    let runtime = crate::workspace::runtime(this, cx)?;
+    let timer = runtime.clone();
+    runtime
+        .spawn(async move {
+            loop {
+                match written.try_recv() {
+                    Ok(result) => break result,
+                    Err(std::sync::mpsc::TryRecvError::Empty) => {
+                        timer.timer(Duration::from_millis(2)).await;
+                    }
+                    Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                        break Err(std::io::Error::other("terminal is closed"));
+                    }
                 }
             }
-        }
-    })
-    .await
-    .map_err(|error| OpError::Invalid(error.to_string()))?;
+        })
+        .await
+        .map_err(|error| OpError::Invalid(error.to_string()))?;
     Ok(typed)
 }
 
@@ -234,7 +237,7 @@ pub(crate) async fn send(
 ) -> Result<OpResult> {
     let typed = submit(this, &id, text, cx).await?;
     this.update(cx, |workspace, cx| {
-        let now = cx.background_executor().now();
+        let now = workspace.runtime.now();
         turn::note_submit(workspace, &id, now, cx);
     })
     .map_err(closed)?;
@@ -276,7 +279,7 @@ pub(crate) fn run(
             workspace.run_mut(id).size = Some((*cols, *rows));
         }
         if number.is_none() {
-            let now = cx.background_executor().now();
+            let now = workspace.runtime.now();
             match &op {
                 ThreadOp::Input { text, .. } => {
                     super::notify::typed(workspace, id, text, now);

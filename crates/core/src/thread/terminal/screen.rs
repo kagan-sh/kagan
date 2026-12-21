@@ -43,13 +43,16 @@ pub(super) async fn persist(
     keep: Vec<(ThreadId, u64, Finished)>,
     cx: &mut AsyncApp,
 ) -> bool {
+    if keep.is_empty() {
+        return false;
+    }
+    let Ok(runtime) = crate::workspace::runtime(this, cx) else {
+        return true;
+    };
     let mut failed = false;
     for (id, seq, finished) in keep {
         crate::workspace::hold(this, crate::workspace::Hold::Screen, cx).await;
-        let snapshot = cx
-            .background_executor()
-            .spawn(async move { finished.snapshot() })
-            .await;
+        let snapshot = runtime.spawn_blocking(move || finished.snapshot()).await;
         let Ok(database) = this.update(cx, |workspace, _| workspace.database.clone()) else {
             failed = true;
             break;
@@ -220,7 +223,7 @@ fn watch_pass(
     {
         workspace.watch.ticks += 1;
     }
-    let now = cx.background_executor().now();
+    let now = workspace.runtime.now();
     let announce = last_screen.is_none_or(|at| now.saturating_duration_since(at) >= STREAM_TICK);
     let mut pass = Pass::default();
     for (id, run) in &workspace.runs {
@@ -287,6 +290,9 @@ async fn settle(this: &WeakEntity<Workspace>, pass: Pass, cx: &mut AsyncApp) -> 
 
 fn watch(wake: async_channel::Receiver<()>, cx: &mut Context<Workspace>) {
     cx.spawn(async move |this, cx| {
+        let Ok(runtime) = crate::workspace::runtime(&this, cx) else {
+            return;
+        };
         let mut last_screen: Option<std::time::Instant> = None;
         loop {
             let Ok((pass, hold_until, idle)) = this.update(cx, |workspace, cx| {
@@ -308,13 +314,13 @@ fn watch(wake: async_channel::Receiver<()>, cx: &mut Context<Workspace>) {
             if worked && !retry {
                 continue;
             }
-            let retry_at = retry.then(|| cx.background_executor().now() + STREAM_TICK);
+            let retry_at = retry.then(|| runtime.now() + STREAM_TICK);
             let wait_at = [deadline, hold_until, retry_at].into_iter().flatten().min();
             if let Some(at) = wait_at {
-                let now = cx.background_executor().now();
+                let now = runtime.now();
                 let delay = at.saturating_duration_since(now) + DEADLINE_SLACK;
                 if !delay.is_zero() {
-                    let timer = cx.background_executor().timer(delay);
+                    let timer = runtime.timer(delay);
                     let receive = wake.recv();
                     futures::pin_mut!(timer, receive);
                     let _ = futures::future::select(receive, timer).await;

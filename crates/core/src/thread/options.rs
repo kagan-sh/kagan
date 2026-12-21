@@ -188,7 +188,8 @@ async fn wait_for(
     if wanted(&logged) {
         return Ok(Some(logged));
     }
-    let deadline = cx.background_executor().timer(within);
+    let runtime = crate::workspace::runtime(this, cx)?;
+    let deadline = runtime.timer(within);
     futures::pin_mut!(deadline);
     loop {
         let next = received.recv();

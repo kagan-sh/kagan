@@ -27,24 +27,26 @@ pub(super) async fn consume(
     events: async_channel::Receiver<AcpEvent>,
     cx: &mut AsyncApp,
 ) {
-    let executor = cx.background_executor().clone();
+    let Ok(runtime) = crate::workspace::runtime(this, cx) else {
+        return;
+    };
     let mut pending = None;
     let mut thoughts = ChunkBatcher::new(THOUGHT_FLUSH_AFTER);
     let mut messages = ChunkBatcher::new(MESSAGE_FLUSH_AFTER);
     loop {
         let event = match pending.take() {
             Some(event) => event,
-            None => match next_wait(&thoughts, &messages, executor.now()) {
+            None => match next_wait(&thoughts, &messages, runtime.now()) {
                 Some(wait) => {
                     let receive = Box::pin(events.recv());
-                    let timeout = Box::pin(executor.timer(wait));
+                    let timeout = Box::pin(runtime.timer(wait));
                     match futures::future::select(receive, timeout).await {
                         futures::future::Either::Left((received, _)) => match received {
                             Ok(event) => event,
                             Err(_) => break,
                         },
                         futures::future::Either::Right(_) => {
-                            let now = executor.now();
+                            let now = runtime.now();
                             if thoughts.waits(now) == Some(Duration::ZERO) {
                                 flush_chunks(
                                     this,
@@ -86,7 +88,7 @@ pub(super) async fn consume(
                 message_id,
             } => {
                 flush_chunks(this, &id, false, messages.end(), again, at, cx).await;
-                let writes = thoughts.push(message_id, text, executor.now());
+                let writes = thoughts.push(message_id, text, runtime.now());
                 flush_chunks(this, &id, true, writes, again, at, cx).await;
                 continue;
             }
@@ -97,7 +99,7 @@ pub(super) async fn consume(
             } => {
                 flush_chunks(this, &id, true, thoughts.end(), again, at, cx).await;
                 let text = joined(text, message_id.as_deref(), &events, &mut pending);
-                let writes = messages.push(message_id, text, executor.now());
+                let writes = messages.push(message_id, text, runtime.now());
                 flush_chunks(this, &id, false, writes, again, at, cx).await;
                 continue;
             }

@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use gpui::{AppContext as _, AsyncApp, WeakEntity};
+use gpui::{AsyncApp, WeakEntity};
 use kg_domain::{Conversation, ThreadId};
 
 use crate::Workspace;
@@ -18,13 +18,14 @@ pub(super) fn note_when_written(
     let id = record.id.clone();
     let folder = folder.to_owned();
     cx.spawn(async move |cx| {
+        let Ok(runtime) = crate::workspace::runtime(&this, cx) else {
+            return;
+        };
         let Ok(database) = crate::workspace::database(&this, cx) else {
             return;
         };
         loop {
-            cx.background_executor()
-                .timer(std::time::Duration::from_secs(1))
-                .await;
+            runtime.timer(std::time::Duration::from_secs(1)).await;
             if !running(&this, &id, cx) {
                 return;
             }
@@ -53,8 +54,8 @@ pub(super) fn note_when_written(
             };
             let folder = folder.clone();
             let kept = stored.clone();
-            let look = cx
-                .background_spawn(async move {
+            let look = runtime
+                .spawn_blocking(move || {
                     if kimi {
                         let Some(root) = root else {
                             return Look::Missing;
