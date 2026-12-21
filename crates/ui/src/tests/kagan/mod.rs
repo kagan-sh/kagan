@@ -36,6 +36,7 @@ mod review;
 mod review_comments;
 mod review_split;
 mod review_wrap;
+mod right_panel_page;
 mod setup;
 mod setup_guide;
 mod sidebar;

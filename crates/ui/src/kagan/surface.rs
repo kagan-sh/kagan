@@ -2,7 +2,7 @@ use gpui::{
     App, AppContext as _, Entity, FocusHandle, KeyBinding, Subscription, Task, Window, actions,
 };
 use kg_domain::{OpError, OpResult, PluginId, SurfaceOp, SurfacePlacement};
-use kg_plugins::{Placement, PluginHost};
+use kg_plugins::{Follows, Placement, PluginHost};
 use serde_json::Value;
 
 use super::Kagan;
@@ -44,6 +44,7 @@ pub(super) struct Slot {
     pub(super) contribution: String,
     pub(super) title: String,
     pub(super) details: bool,
+    pub(super) follows_thread: bool,
     pub(super) web: Option<String>,
     pub(super) error: Option<String>,
     pub(super) generation: u64,
@@ -59,6 +60,7 @@ impl Clone for Slot {
             contribution: self.contribution.clone(),
             title: self.title.clone(),
             details: self.details,
+            follows_thread: self.follows_thread,
             web: self.web.clone(),
             error: self.error.clone(),
             generation: self.generation,
@@ -80,6 +82,7 @@ impl Slot {
             contribution: declared.id.clone(),
             title: declared.title.clone(),
             details,
+            follows_thread: declared.follows_thread,
             _mount: None,
             web: None,
             error: None,
@@ -204,6 +207,7 @@ pub(super) struct Declared {
     pub(super) id: String,
     pub(super) title: String,
     placement: SurfacePlacement,
+    follows_thread: bool,
 }
 
 impl Declared {
@@ -213,6 +217,7 @@ impl Declared {
             id: panel.id.clone(),
             title: panel.title.clone(),
             placement: drawn(panel.placement)?,
+            follows_thread: matches!(panel.follows, Some(Follows::Thread)),
         })
     }
 
