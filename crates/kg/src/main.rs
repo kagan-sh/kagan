@@ -5,6 +5,7 @@
 
 mod app;
 mod cli;
+mod host;
 #[cfg(target_os = "macos")]
 mod icon;
 mod local_socket;
@@ -28,14 +29,19 @@ use clap::parser::ValueSource;
 use clap::{CommandFactory, FromArgMatches, Parser, Subcommand};
 use kg_domain::{OWN_THREAD, Op, OpError, PluginOp, ProjectId, ThreadId, invalid_json};
 
-use crate::socket::Client;
-
 #[derive(Parser)]
 #[command(name = "kg", version, about = "kagan")]
 struct Cli {
     /// Print compact JSON; failures print the error envelope
     #[arg(long, global = true)]
     json: bool,
+    #[arg(
+        long,
+        global = true,
+        value_name = "TARGET",
+        help = "Send commands to a socket path or 127.0.0.1:<port>"
+    )]
+    connect: Option<OsString>,
     #[command(flatten)]
     launch: Launch,
     #[arg(
@@ -63,6 +69,11 @@ enum Command {
     Mcp {
         #[arg(long)]
         thread: ThreadId,
+    },
+    #[command(about = "Run and manage the local host service")]
+    Host {
+        #[command(subcommand)]
+        command: host::HostCommand,
     },
     #[command(flatten)]
     Op(Box<Op>),
@@ -362,20 +373,34 @@ fn main() -> ExitCode {
     if let Err(error) = thread_target(&matches).and_then(|()| parent_target(&matches)) {
         return report(&error, cli.json);
     }
+    let connect = cli.connect.as_deref();
     let reply = match cli.command.unwrap_or(Command::Op(Box::new(Op::Open))) {
-        Command::Mcp { thread } => socket::location()
-            .and_then(|location| Client::open(&location))
-            .and_then(|mut client| {
-                mcp::run(&thread, io::stdin().lock(), io::stdout().lock(), |op| {
-                    client.call(&op)
-                })
+        Command::Mcp { thread } => match connect {
+            Some(target) => socket::Client::connect_target(target),
+            None => socket::location()
+                .and_then(|location| socket::Client::open(&location))
+                .map_err(OpError::from),
+        }
+        .and_then(|mut client| {
+            mcp::run(&thread, io::stdin().lock(), io::stdout().lock(), |op| {
+                client.call(&op)
             })
-            .map_err(OpError::from),
-        Command::Op(op) => cli::run(*op, cli.json, cli.safe_mode),
+            .map_err(OpError::from)
+        }),
+        Command::Host { command } => {
+            if connect.is_some() {
+                Err(OpError::Invalid(
+                    "--connect cannot be used with `kg host`".into(),
+                ))
+            } else {
+                host::run(&command, cli.json, cli.safe_mode)
+            }
+        }
+        Command::Op(op) => cli::run(*op, cli.json, cli.safe_mode, connect),
         Command::Plugin(arguments) => {
             let typed = arguments.clone();
             plugin_cli(arguments)
-                .and_then(|op| cli::run(op, cli.json, cli.safe_mode))
+                .and_then(|op| cli::run(op, cli.json, cli.safe_mode, connect))
                 .map_err(|error| match error {
                     OpError::NotFound(message) => OpError::NotFound(match suggestion(&typed) {
                         Some(name) => format!("{message}; did you mean {name}?"),

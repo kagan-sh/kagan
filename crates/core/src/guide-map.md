@@ -56,6 +56,7 @@ diagnostics: `kg diagnostics export`.
 
 usage: `kg usage show` reads each signed-in provider's usage limits now, if the `usage-limits` preference is on (on when unset); `kg usage refresh` asks again. Nothing is saved.
 update: `kg update check` reads the GitHub release list now; `kg update status` prints the version, the install kind and what the last check found. Only a person installs, from the window.
+host: `kg host run`, `kg host install`, `kg host uninstall`, `kg host start`, `kg host stop`, `kg host status`, `kg host token`.
 
 Preferences and keys: `kg guide customize`.
 

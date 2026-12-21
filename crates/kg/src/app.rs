@@ -325,6 +325,14 @@ fn holder_text(data_dir: &Path) -> String {
 }
 
 pub(crate) fn run(presentation: kg_ui::Presentation, safe_mode: bool) -> Result<()> {
+    run_with_host_port(presentation, safe_mode, None)
+}
+
+pub(crate) fn run_with_host_port(
+    presentation: kg_ui::Presentation,
+    safe_mode: bool,
+    host_port: Option<u16>,
+) -> Result<()> {
     #[cfg(target_os = "linux")]
     if presentation == kg_ui::Presentation::Window {
         prepare_window_env();
@@ -355,12 +363,19 @@ pub(crate) fn run(presentation: kg_ui::Presentation, safe_mode: bool) -> Result<
     let host: Arc<dyn socket::v1::Host> = Arc::new(AppHost {
         requests: requests.clone(),
     });
-    if let Some(port) = socket::non_empty(std::env::var_os("KG_HOST_PORT")) {
-        let port: u16 = port
-            .to_str()
-            .context("KG_HOST_PORT must be UTF-8")?
-            .parse()
-            .context("KG_HOST_PORT must be a port from 0 to 65535")?;
+    let port = match host_port {
+        Some(port) => Some(port),
+        None => match socket::non_empty(std::env::var_os("KG_HOST_PORT")) {
+            Some(port) => Some(
+                port.to_str()
+                    .context("KG_HOST_PORT must be UTF-8")?
+                    .parse()
+                    .context("KG_HOST_PORT must be a port from 0 to 65535")?,
+            ),
+            None => None,
+        },
+    };
+    if let Some(port) = port {
         let addr = socket::host_listener::start(&data_dir, port, Arc::clone(&host))
             .context("cannot start the loopback listener")?;
         eprintln!("kg: host protocol listening on {addr}");

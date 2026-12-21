@@ -1,5 +1,5 @@
 use std::{
-    io::{self, BufRead as _, BufReader, Write},
+    io::{self, BufReader, Write},
     process::{Command, Stdio},
     sync::{
         Arc,
@@ -12,13 +12,14 @@ use std::{
 
 #[cfg(test)]
 use async_channel::Receiver;
-use serde::Deserialize;
 
-use kg_domain::{Op, OpError, OpResult};
+use kg_domain::{Op, OpError};
 use kg_protocol::ClientHello;
 
 #[cfg(test)]
 use kg_core::CoreEventSubscription;
+#[cfg(test)]
+use kg_domain::OpResult;
 #[cfg(test)]
 use kg_domain::ThreadId;
 #[cfg(test)]
@@ -34,27 +35,19 @@ use crate::local_socket::{Listener, Stream};
 
 const START_TIMEOUT: Duration = Duration::from_secs(10);
 
+mod client;
 pub(crate) mod host_listener;
 mod location;
 pub(crate) mod v1;
+pub(crate) use client::Client;
 
-#[cfg(test)]
-pub(crate) use location::name;
-#[cfg(not(test))]
-use location::name;
-#[cfg(all(not(test), unix))]
-use location::{before_connect, effective_uid};
 #[cfg(all(test, unix))]
-pub(crate) use location::{before_connect, effective_uid, location_in};
+pub(crate) use location::location_in;
+#[cfg(not(unix))]
+pub(crate) use location::name;
+#[cfg(unix)]
+pub(crate) use location::{before_connect, effective_uid, name};
 pub(crate) use location::{location, non_empty, open};
-
-#[derive(Deserialize)]
-#[serde(untagged)]
-enum Line {
-    Waiting { waiting: String },
-    Failed(OpError),
-    Done(Box<OpResult>),
-}
 
 const CONNECTIONS: usize = 64;
 
@@ -264,85 +257,6 @@ fn answer(stream: Stream, host: &Arc<dyn v1::Host>) -> io::Result<()> {
         send.write_all(&out)?;
     }
     Ok(())
-}
-
-pub(crate) struct Client(BufReader<Stream>);
-
-impl Client {
-    pub(crate) fn connect(name: &std::ffi::OsStr) -> io::Result<Self> {
-        Stream::connect(name).map(|stream| Self(BufReader::new(stream)))
-    }
-
-    /// Connects to the app listening at `location`, after checking a fallback folder there.
-    pub(crate) fn open(location: &std::ffi::OsStr) -> io::Result<Self> {
-        #[cfg(unix)]
-        before_connect(location)?;
-        Self::connect(name(location)?)
-    }
-
-    pub(crate) fn connect_or_start(safe_mode: bool) -> io::Result<Self> {
-        let location = location()?;
-        match Self::open(&location) {
-            Ok(client) => return Ok(client),
-            Err(error) if error.kind() == io::ErrorKind::PermissionDenied => return Err(error),
-            Err(_) => {}
-        }
-        if non_empty(std::env::var_os("KG_NO_START")).is_some() {
-            return Err(io::Error::new(
-                io::ErrorKind::NotFound,
-                format!(
-                    "no kagan app is listening on {}; start it first",
-                    location.to_string_lossy()
-                ),
-            ));
-        }
-        start_headless(&location, safe_mode)?;
-        wait_for_socket(&location, START_TIMEOUT).map_err(|error| start_failed(&location, error))
-    }
-
-    pub(crate) fn call(&mut self, op: &Op) -> Result<OpResult, OpError> {
-        self.call_to(op, &mut io::stderr())
-    }
-
-    /// Sends `op` and reads frames until its reply. A question is written to `notices` as it
-    /// arrives, and an approved reply says so after it. Control characters are dropped from the
-    /// question, since it can come from thread output or a plugin.
-    pub(crate) fn call_to(
-        &mut self,
-        op: &Op,
-        notices: &mut impl Write,
-    ) -> Result<OpResult, OpError> {
-        let mut out = serde_json::to_vec(op)?;
-        out.push(b'\n');
-        self.0.get_mut().write_all(&out)?;
-        let mut asked = false;
-        let result = loop {
-            let mut line = String::new();
-            if self.0.read_line(&mut line)? == 0 {
-                return Err(OpError::Failed("kagan closed the connection".into()));
-            }
-            match serde_json::from_str(&line)? {
-                Line::Waiting { waiting } => {
-                    asked = true;
-                    let shown: String = waiting
-                        .chars()
-                        .map(|ch| if matches!(ch, '\n' | '\t') { ' ' } else { ch })
-                        .filter(|ch| !kg_domain::unsafe_char(*ch))
-                        .collect();
-                    _ = writeln!(
-                        notices,
-                        "kg: waiting for the person to answer in kagan: {shown}"
-                    );
-                }
-                Line::Done(result) => break Ok(*result),
-                Line::Failed(error) => break Err(error),
-            }
-        };
-        if asked && result.is_ok() {
-            _ = writeln!(notices, "kg: the person answered in kagan.");
-        }
-        result
-    }
 }
 
 pub(crate) fn wait_for_socket(location: &std::ffi::OsStr, timeout: Duration) -> io::Result<Client> {

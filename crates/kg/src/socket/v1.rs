@@ -98,7 +98,7 @@ pub(crate) fn serve(
         present: Mutex::new(Some(present)),
         event_stop: Mutex::new(Some(event_stop)),
         gone,
-        topics: Mutex::new(HashSet::new()),
+        topics: Mutex::new(Topics::default()),
         dirty: Arc::new(DirtyScreens::new()),
         in_flight: AtomicUsize::new(0),
     });
@@ -136,6 +136,47 @@ pub(crate) fn accept_tcp(
     serve(conn, reader, &hello, host, Some(token))
 }
 
+#[derive(Default)]
+struct Topics {
+    events: HashSet<Topic>,
+    screens: HashSet<ThreadId>,
+}
+
+impl Topics {
+    fn insert(&mut self, topic: Topic) {
+        match topic {
+            Topic::TerminalScreen { thread_id } => {
+                self.screens.insert(thread_id);
+            }
+            topic => {
+                self.events.insert(topic);
+            }
+        }
+    }
+
+    fn remove(&mut self, topic: Topic) {
+        match topic {
+            Topic::TerminalScreen { thread_id } => {
+                self.screens.remove(&thread_id);
+            }
+            topic => {
+                self.events.remove(&topic);
+            }
+        }
+    }
+
+    fn contains(&self, topic: &Topic) -> bool {
+        match topic {
+            Topic::TerminalScreen { thread_id } => self.screens.contains(thread_id),
+            topic => self.events.contains(topic),
+        }
+    }
+
+    fn screen(&self, thread_id: &ThreadId) -> bool {
+        self.screens.contains(thread_id)
+    }
+}
+
 struct Session {
     conn: Conn,
     frames_tx: Sender<HostFrame>,
@@ -144,7 +185,7 @@ struct Session {
     present: Mutex<Option<Sender<()>>>,
     event_stop: Mutex<Option<Sender<()>>>,
     gone: Receiver<()>,
-    topics: Mutex<HashSet<Topic>>,
+    topics: Mutex<Topics>,
     dirty: Arc<DirtyScreens>,
     in_flight: AtomicUsize,
 }
@@ -249,10 +290,7 @@ impl DirtyScreens {
                     if session.is_closed() {
                         return;
                     }
-                    let topic = Topic::TerminalScreen {
-                        thread_id: thread_id.clone(),
-                    };
-                    if subscribed(&session, &topic) {
+                    if screen_subscribed(&session, &thread_id) {
                         let _ =
                             session.send(HostFrame::Event(HostEvent::ScreenDirty { thread_id }));
                     }
@@ -365,10 +403,7 @@ fn on_event(
             }
         }
         CoreEvent::ScreenDirty { thread_id, .. } => {
-            let topic = Topic::TerminalScreen {
-                thread_id: thread_id.clone(),
-            };
-            if subscribed(session, &topic) {
+            if screen_subscribed(session, thread_id) {
                 session.dirty.mark(thread_id.clone());
             }
         }
@@ -377,6 +412,10 @@ fn on_event(
 
 fn subscribed(session: &Session, topic: &Topic) -> bool {
     kg_process::lock(&session.topics).contains(topic)
+}
+
+fn screen_subscribed(session: &Session, thread_id: &ThreadId) -> bool {
+    kg_process::lock(&session.topics).screen(thread_id)
 }
 
 fn send_snapshot(session: &Session, host: &dyn Host) {
@@ -399,6 +438,9 @@ fn read_frames(
     hello: &ClientHello,
 ) -> io::Result<()> {
     loop {
+        if session.is_closed() {
+            return Ok(());
+        }
         let Some(line) = read_capped_line(reader, LINE_MAX, false)? else {
             return Ok(());
         };
@@ -439,7 +481,7 @@ fn handle_frame(
         }
         ClientFrame::Unsubscribe { topics } => {
             let mut set = kg_process::lock(&session.topics);
-            for topic in &topics {
+            for topic in topics {
                 set.remove(topic);
             }
         }
