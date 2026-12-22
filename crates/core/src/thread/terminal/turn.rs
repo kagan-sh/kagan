@@ -77,7 +77,7 @@ pub(crate) async fn hook(
         TurnOp::Start { id } => (id, Signal::HookStart),
         TurnOp::End { id } => (id, Signal::HookEnd),
     };
-    let thread = crate::thread::thread(this, &id, cx)?;
+    let thread = crate::workspace::thread(this, &id, cx)?;
     let now = crate::workspace::runtime(this, cx)?.now();
     let change = thread.update(cx, |thread, cx| {
         if thread.record.link != kg_domain::Link::Terminal {
@@ -179,7 +179,7 @@ pub(crate) async fn waiting(
     turn: Option<(TurnOutcome, Option<String>)>,
     cx: &mut AsyncApp,
 ) -> Result<()> {
-    let thread = crate::thread::thread(this, &id, cx)?;
+    let thread = crate::workspace::thread(this, &id, cx)?;
     done(this, &thread, cx).await?;
     let mut kinds = vec![EventKind::Waiting];
     if let Some((outcome, error)) = turn {

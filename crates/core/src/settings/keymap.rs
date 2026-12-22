@@ -554,3 +554,22 @@ pub fn keymap_warnings(
     }
     found
 }
+
+impl Workspace {
+    /// Reads the keymap file again after something outside the window edited it. A file it cannot
+    /// read keeps the last map and its error, which Settings shows; a deleted file means defaults.
+    pub fn reload_keymap(&mut self, cx: &mut gpui::Context<Self>) {
+        let path = keymap_file(&self.data_dir);
+        let (keymap, error) = match read_keymap_file(&path) {
+            Ok(Some(keymap)) => (keymap, None),
+            Ok(None) => (kg_domain::Keymap::default(), None),
+            Err(error) => (self.keymap().clone(), Some(error.to_string())),
+        };
+        if keymap == *self.keymap() && error.as_deref() == self.keymap_error() {
+            return;
+        }
+        self.set_keymap(keymap, error);
+        cx.emit(crate::WorkspaceEvent::Changed);
+        cx.notify();
+    }
+}

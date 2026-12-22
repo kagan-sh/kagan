@@ -7,7 +7,7 @@ use crate::workspace::time;
 use crate::{Thread, Workspace};
 
 use super::interaction::{clear_interactions, take_thread_replies};
-use super::link;
+use crate::workspace::link;
 
 pub(crate) async fn status(
     this: &WeakEntity<Workspace>,

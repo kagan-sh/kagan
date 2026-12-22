@@ -11,6 +11,7 @@ mod environment;
 mod host;
 pub mod http;
 mod instructions;
+mod lifecycle;
 mod plugin_folder;
 mod preview;
 mod private_data_folder;
@@ -45,8 +46,8 @@ pub use usage::{
     advance_usage_clock, use_agy_path, use_agy_timeout, use_claude_path, use_claude_timeout,
     use_codex_source, use_codex_timeout,
 };
-pub use workspace::approval::{Approval, Requester};
 pub use workspace::entity::{Environment, Project, Thread};
+pub use workspace::waiting::{Approval, Requester};
 
 pub use workspace::{
     ConfirmRole, NO_ONE_HERE, Permit, PluginDispatch, PluginRequest, Workspace, WorkspaceEvent,

@@ -1,4 +1,3 @@
-use async_channel::Sender;
 use gpui::{App, AsyncApp, Context, Task};
 
 use crate::host::database::Result;
@@ -7,28 +6,9 @@ use kg_domain::{
     ThreadId,
 };
 
-use crate::Requester;
-
-use super::approval::Approval;
-use super::{Request, Workspace, WorkspaceGlobal};
-
-/// What an answer carries back: the chosen option, and the values of a question's fields.
-pub(crate) struct Reply {
-    pub(crate) option: String,
-    pub(crate) fields: std::collections::BTreeMap<String, serde_json::Value>,
-}
-
-/// A question that waits for an answer: on a thread, or standalone with an `Approval`.
-pub(crate) enum WaitingKind {
-    Thread(ThreadId),
-    Standalone(Approval),
-}
-
-pub(crate) struct Waiting {
-    pub(crate) kind: WaitingKind,
-    pub(crate) answer: Sender<Reply>,
-    pub(crate) for_a_person: bool,
-}
+use super::raise::{Question, raise, withdraw};
+use super::waiting::{Reply, await_reply};
+use super::{Request, Requester, Workspace, WorkspaceGlobal, thread};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ConfirmRole {
@@ -164,26 +144,23 @@ impl Workspace {
         let this = global.0.downgrade();
         let thread_id = thread_id.clone();
         cx.spawn(async move |cx| {
-            let thread = crate::thread::thread(&this, &thread_id, cx)?;
+            let thread = thread(&this, &thread_id, cx)?;
             if thread.read_with(cx, |thread, _| thread.record.archived_at.is_some()) {
                 return Err(OpError::Invalid(format!(
                     "thread {thread_id} is archived; ask from an active thread"
                 )));
             }
             let (answer, answered) = async_channel::bounded(1);
-            let asked = crate::thread::Question {
+            let asked = Question {
                 title,
                 detail,
                 options,
                 fields: None,
                 other: false,
             };
-            let raised =
-                crate::thread::raise(&this, &thread, asked, answer, for_a_person, cx).await?;
-            let reply = await_reply(requester.as_ref(), answered, || {
-                crate::thread::withdraw(&this, raised, cx)
-            })
-            .await?;
+            let raised = raise(&this, &thread, asked, answer, for_a_person, cx).await?;
+            let reply =
+                await_reply(requester.as_ref(), answered, || withdraw(&this, raised, cx)).await?;
             reply.map(|reply| reply.option).map_err(|_| {
                 OpError::Failed(format!("the question on thread {thread_id} was cancelled"))
             })
@@ -236,22 +213,6 @@ impl Workspace {
             }
         })
     }
-}
-
-pub(crate) async fn await_reply<F, Fut>(
-    requester: Option<&Requester>,
-    answered: async_channel::Receiver<Reply>,
-    on_gone: F,
-) -> Result<std::result::Result<Reply, async_channel::RecvError>>
-where
-    F: FnOnce() -> Fut,
-    Fut: std::future::Future<Output = Result<()>>,
-{
-    let Some(reply) = Requester::unless_gone(requester, answered.recv()).await else {
-        on_gone().await?;
-        return Err(Requester::stopped());
-    };
-    Ok(reply)
 }
 
 /// What a question in a preview says: no one can see it there, so it is refused where it starts.

@@ -27,8 +27,7 @@ pub(crate) use archive::sweep_archived;
 
 pub(crate) use gitdir::linked_git_common_dir;
 pub(crate) use halt::{retire, stop};
-pub(crate) use interaction::Raised;
-pub(crate) use interaction::{Ask, Question, answer, cancel, clear_pending, raise, withdraw};
+pub(crate) use interaction::{Ask, answer, cancel, clear_pending};
 pub(crate) use options::choose as choose_options;
 pub(crate) use program::{AcpForwardedOptions, resolve_program};
 #[cfg(test)]
@@ -50,7 +49,7 @@ use kg_domain::{
 
 use crate::common::{closed, missing};
 use crate::host::database::{Database, Result};
-use crate::workspace::{runtime, time};
+use crate::workspace::{link, runtime, thread, time};
 use crate::{Requester, Thread, Workspace};
 
 use archive::{archive, delete, delete_archived, delete_archived_many, unarchive};
@@ -493,14 +492,6 @@ async fn move_thread(
     ))
 }
 
-pub(crate) fn link(
-    this: &WeakEntity<Workspace>,
-    id: &ThreadId,
-    cx: &mut AsyncApp,
-) -> Result<kg_domain::Link> {
-    Ok(thread(this, id, cx)?.read_with(cx, |thread, _| thread.record.link))
-}
-
 pub(crate) async fn type_text(
     this: &WeakEntity<Workspace>,
     id: &ThreadId,
@@ -572,16 +563,6 @@ pub(crate) async fn start_program(
     terminal::start(this, thread, start, cx).await
 }
 
-pub(crate) fn thread(
-    this: &WeakEntity<Workspace>,
-    id: &ThreadId,
-    cx: &mut AsyncApp,
-) -> Result<Entity<Thread>> {
-    this.update(cx, |workspace, _| workspace.threads.get(id).cloned())
-        .map_err(closed)?
-        .ok_or_else(|| missing("thread", id))
-}
-
 pub(crate) fn child_notice(title: &str, error: Option<&str>, before_turn: bool) -> String {
     let because = error.map_or_default(|error| format!(": {error}"));
     if before_turn {
@@ -589,22 +570,6 @@ pub(crate) fn child_notice(title: &str, error: Option<&str>, before_turn: bool) 
     } else {
         format!("Child thread \"{title}\" failed{because}.")
     }
-}
-
-pub(crate) fn thread_folder(
-    this: &WeakEntity<Workspace>,
-    thread: &Entity<Thread>,
-    cx: &mut AsyncApp,
-) -> Result<std::path::PathBuf> {
-    let environment = thread.read_with(cx, |thread, _| thread.record.environment_id.clone());
-    this.update(cx, |workspace, cx| {
-        environment
-            .as_ref()
-            .and_then(|id| workspace.environments.get(id))
-            .map(|environment| environment.read(cx).record.path.clone())
-    })
-    .map_err(closed)?
-    .ok_or_else(|| OpError::Invalid("the thread has no folder".into()))
 }
 
 pub(crate) async fn record_start_failure(

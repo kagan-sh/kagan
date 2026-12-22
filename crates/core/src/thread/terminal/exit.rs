@@ -47,7 +47,7 @@ pub(crate) async fn start_again(
     id: ThreadId,
     cx: &mut AsyncApp,
 ) -> Result<OpResult> {
-    let thread = crate::thread::thread(this, &id, cx)?;
+    let thread = crate::workspace::thread(this, &id, cx)?;
     let record = thread.read_with(cx, |thread, _| thread.record.clone());
     if record.archived_at.is_some() {
         return Err(OpError::Invalid(

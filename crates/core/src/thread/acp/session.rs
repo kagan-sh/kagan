@@ -224,7 +224,7 @@ async fn named(
         pinned,
         seeded,
     } = opened;
-    let thread = crate::thread::thread(this, id, cx)?;
+    let thread = crate::workspace::thread(this, id, cx)?;
     Workspace::events_at(this, id.clone(), at, vec![EventKind::Started], cx).await?;
     status(this, &thread, ThreadStatus::Active, cx).await?;
     // A fresh session starts on the model, effort, and non-risky mode the parent or agent last

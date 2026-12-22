@@ -11,7 +11,7 @@ use super::Fixture;
 use super::{
     claude_line, events, fake_agent, op, open_at, ran, started, stop_and_wait, wait_for_status,
 };
-use crate::workspace::recovery::{remember_resume, resume_threads, set_resume_threads};
+use crate::lifecycle::recovery::{remember_resume, resume_threads, set_resume_threads};
 
 #[cfg(unix)]
 fn claude_config(fixture: &Fixture, cx: &mut TestAppContext) -> PathBuf {

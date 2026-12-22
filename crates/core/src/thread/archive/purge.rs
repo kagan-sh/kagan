@@ -115,7 +115,7 @@ async fn commit_archived(
     let outcome = async {
         let deleted = deleted?;
         let ids = forget(this, deleted, cx)?;
-        Workspace::remove(this, folders, cx)?;
+        crate::environment::remove(this, folders, cx)?;
         Workspace::refresh(this, cx).await?;
         crate::thread::agent::forget(this, ids, cx).await;
         shrink(this, database, cx).await

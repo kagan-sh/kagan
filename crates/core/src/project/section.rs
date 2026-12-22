@@ -5,7 +5,7 @@ use crate::Workspace;
 use crate::common::id;
 use crate::host::database::{Database, Result};
 
-use crate::thread::thread;
+use crate::workspace::thread;
 
 fn named(name: &str) -> Result<String> {
     let name = name.trim();

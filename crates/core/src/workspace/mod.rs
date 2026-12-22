@@ -20,33 +20,33 @@ use crate::host::database::{Database, DatabaseTask, Result};
 use crate::runtime::Runtime;
 use crate::{Environment, Project, Requester, Thread};
 
-pub(crate) mod approval;
+mod approval;
 mod clock;
 mod data;
 mod events;
 pub use data::{seed_preview, seed_preview_interactive};
+mod drivers;
 pub(crate) mod entity;
 mod keymap;
-mod lifecycle;
 mod plugins;
 mod programs;
-pub(crate) mod questions;
+mod questions;
+mod raise;
+pub(crate) mod waiting;
 pub use questions::{ConfirmRole, NO_ONE_HERE};
-pub(crate) mod recovery;
 mod screens;
 mod state;
 
 pub(crate) use clock::{changed, database, runtime, time};
 pub(crate) use data::{PreviewMode, open_data};
-pub(crate) use lifecycle::drive;
+pub(crate) use drivers::drive;
+pub(crate) use entity::{link, thread, thread_folder};
 pub use plugins::Permit;
 pub(crate) use plugins::forward;
 pub(crate) use programs::{program_environment_of, program_home_of};
-pub(crate) use questions::{
-    DeleteAnswer, Reply, Waiting, WaitingKind, approve, ask_archived_delete,
-};
-
-use recovery::interrupted;
+pub(crate) use questions::{DeleteAnswer, approve, ask_archived_delete};
+pub(crate) use raise::{Question, Raised, raise, take_reply, withdraw};
+pub(crate) use waiting::{Reply, Waiting, WaitingKind};
 
 /// A step that waits in tests until a value is sent; outside tests `hold` returns at once.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -81,7 +81,6 @@ pub(crate) fn hold(_: &WeakEntity<Workspace>, _: Hold, _: &mut AsyncApp) -> std:
     std::future::ready(())
 }
 
-const QUIT_DEADLINE: Duration = Duration::from_secs(3);
 pub(crate) enum Request {
     Op(Op, Option<MessageOrigin>),
     RemoveProject {
@@ -171,6 +170,14 @@ pub enum PluginRequest {
     SafeModeActive,
 }
 
+#[derive(Clone, Copy)]
+pub(crate) enum News<'a> {
+    Asked(&'a str),
+    Events(&'a [Event]),
+}
+
+type TellParent = fn(&mut Workspace, &ThreadId, News<'_>, &mut Context<Workspace>);
+
 /// Lets the plugin host serve its operations without core depending on it.
 pub type PluginDispatch = Rc<dyn Fn(PluginRequest, &mut App) -> Task<Result<OpResult>>>;
 
@@ -221,6 +228,7 @@ pub struct Workspace {
     /// Where a test says a program keeps its files, by the variable that names the folder.
     #[cfg(any(test, feature = "test"))]
     pub(crate) homes: BTreeMap<&'static str, PathBuf>,
+    pub(crate) tell_parent: TellParent,
     pub(crate) ui: Option<crate::dispatch::ui::UiDispatch>,
     sections: Vec<kg_domain::Section>,
     requests: Sender<Envelope>,
@@ -309,7 +317,9 @@ impl Workspace {
         cx.spawn(async move |cx| {
             let (store, data_dir) = opened.await?;
             let (database, database_task) = Database::new(store, &runtime);
-            database.call(interrupted).await?;
+            database
+                .call(crate::lifecycle::recovery::interrupted)
+                .await?;
             let preview_setting = database.call(|store| store.setting(prefs::PREVIEW)).await?;
             let preview = data::preview_mode(preview_setting.as_ref());
             let workspace = cx.update(|cx| {
@@ -376,6 +386,7 @@ impl Workspace {
                         program_environment: None,
                         #[cfg(any(test, feature = "test"))]
                         homes: BTreeMap::new(),
+                        tell_parent: crate::thread::notify::tell_parent,
                         ui: None,
                         requests,
                         refresh: state::Refresh::default(),
@@ -449,8 +460,8 @@ impl Workspace {
                 thread_id,
                 interaction_id,
             } => crate::thread::cancel(this, thread_id, interaction_id, cx).await,
-            Request::Sweep => Self::sweep(this, cx).await,
-            Request::Leftovers => Self::leftovers(this, cx).await,
+            Request::Sweep => crate::lifecycle::recovery::sweep(this, cx).await,
+            Request::Leftovers => crate::lifecycle::recovery::leftovers(this, cx).await,
             Request::RemovalDone {
                 environment,
                 outcome,
@@ -473,7 +484,7 @@ impl Workspace {
             .map_err(closed)?;
         submitted.await?;
         crate::thread::queue::recover(this, cx).await?;
-        recovery::resume_programs(this, cx).await
+        crate::lifecycle::recovery::resume_programs(this, cx).await
     }
     #[must_use]
     pub fn global(cx: &App) -> Entity<Self> {

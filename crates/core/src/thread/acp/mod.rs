@@ -60,7 +60,7 @@ pub(super) async fn start(
     cx: &mut AsyncApp,
 ) -> Result<()> {
     let record = thread.read_with(cx, |thread, _| thread.record.clone());
-    let folder = crate::thread::thread_folder(this, thread, cx)?;
+    let folder = crate::workspace::thread_folder(this, thread, cx)?;
     crate::workspace::hold(this, crate::workspace::Hold::Start, cx).await;
     // Taken before the program starts, so what it begins in that moment counts as after the start.
     let at = crate::workspace::time(this, cx)?;
@@ -219,8 +219,8 @@ pub(super) async fn cancel(
     id: &ThreadId,
     cx: &mut AsyncApp,
 ) -> Result<OpResult> {
-    let thread = crate::thread::thread(this, id, cx)?;
-    if crate::thread::link(this, id, cx)? != Link::Acp {
+    let thread = crate::workspace::thread(this, id, cx)?;
+    if crate::workspace::link(this, id, cx)? != Link::Acp {
         return Err(OpError::Invalid(
             "this is a terminal thread; stop it instead".into(),
         ));

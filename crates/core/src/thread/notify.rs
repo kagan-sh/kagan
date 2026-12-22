@@ -1,11 +1,10 @@
 use std::time::{Duration, Instant};
 
 use gpui::Context;
-use kg_domain::{
-    Event, EventKind, Link, NotifyReason, OpResult, ThreadId, TurnOutcome, WaitOutcome,
-};
+use kg_domain::{EventKind, Link, NotifyReason, OpResult, ThreadId, TurnOutcome, WaitOutcome};
 
 use super::run_state::Shown;
+use crate::workspace::News;
 use crate::{Workspace, WorkspaceEvent};
 
 // A parent that just got a line may still be starting its turn; hold the next line this long.
@@ -23,29 +22,25 @@ enum Report {
     Failed(Option<String>),
 }
 
-pub(crate) fn after(
+pub(crate) fn tell_parent(
     workspace: &mut Workspace,
     id: &ThreadId,
-    events: &[Event],
+    news: News<'_>,
     cx: &mut Context<Workspace>,
 ) {
-    let kinds: Vec<&EventKind> = events.iter().map(|event| &event.kind).collect();
-    if let Some(report) = report(&kinds) {
-        if !matches!(report, Report::Finished) {
-            cx.emit(WorkspaceEvent::Notice(id.clone(), NotifyReason::Failed));
+    match news {
+        News::Asked(title) => tell(workspace, id, &Report::Asked(title.to_owned()), cx),
+        News::Events(events) => {
+            let kinds: Vec<&EventKind> = events.iter().map(|event| &event.kind).collect();
+            if let Some(report) = report(&kinds) {
+                if !matches!(report, Report::Finished) {
+                    cx.emit(WorkspaceEvent::Notice(id.clone(), NotifyReason::Failed));
+                }
+                tell(workspace, id, &report, cx);
+            }
+            schedule(workspace, id, cx);
         }
-        tell(workspace, id, &report, cx);
     }
-    schedule(workspace, id, cx);
-}
-
-pub(crate) fn asked(
-    workspace: &mut Workspace,
-    id: &ThreadId,
-    title: &str,
-    cx: &mut Context<Workspace>,
-) {
-    tell(workspace, id, &Report::Asked(title.to_owned()), cx);
 }
 
 pub(crate) fn typed(workspace: &mut Workspace, id: &ThreadId, text: &str, now: Instant) {

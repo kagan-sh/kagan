@@ -3,7 +3,7 @@ use kg_domain::{Attachment, Conversation, Cursor};
 use super::client::{AcpCommand, FileSupport};
 use super::map;
 use crate::runtime::RuntimeTask;
-use crate::thread::Raised;
+use crate::workspace::Raised;
 
 pub(crate) enum EditOutcome {
     Opened,

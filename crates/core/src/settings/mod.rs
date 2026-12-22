@@ -2,9 +2,11 @@ mod keymap;
 pub(crate) mod keys;
 
 #[cfg(test)]
+pub(crate) use keymap::read_keymap_file;
+#[cfg(test)]
 pub(crate) use keymap::{chord_at, collisions, keymap_conflict};
 pub use keymap::{fixed_owner, keymap_file, keymap_warnings};
-pub(crate) use keymap::{keymap, read_keymap_file, remember_keymap};
+pub(crate) use keymap::{keymap, remember_keymap};
 
 use gpui::{AsyncApp, WeakEntity};
 use kg_domain::{OpError, OpResult, PreferenceOp, Slot, ThemeOp, ThemeSettings, prefs};

@@ -121,7 +121,8 @@ pub(crate) async fn steer(
     cx: &mut AsyncApp,
 ) -> Result<OpResult> {
     chat(this, id, cx)?;
-    let open = crate::thread::thread(this, id, cx)?.read_with(cx, |thread, _| thread.turn.open());
+    let open =
+        crate::workspace::thread(this, id, cx)?.read_with(cx, |thread, _| thread.turn.open());
     if !open && !draining(this, id, cx) {
         // No reply to cancel, so this is an ordinary send.
         return match (text, message) {
@@ -168,7 +169,7 @@ pub(crate) fn begin_drain(this: &WeakEntity<Workspace>, id: &ThreadId, cx: &mut 
 pub(crate) async fn drain(this: &WeakEntity<Workspace>, id: &ThreadId, cx: &mut AsyncApp) {
     // The turn that runs owns the next message, and its end drains it. A drain from a session
     // that opens, or from a turn end that arrives late, must not take a row while a prompt runs.
-    let open = crate::thread::thread(this, id, cx)
+    let open = crate::workspace::thread(this, id, cx)
         .is_ok_and(|thread| thread.read_with(cx, |thread, _| thread.turn.open()));
     if open {
         return;
@@ -231,7 +232,7 @@ async fn send_row(
 }
 
 fn chat(this: &WeakEntity<Workspace>, id: &ThreadId, cx: &mut AsyncApp) -> Result<Entity<Thread>> {
-    let thread = crate::thread::thread(this, id, cx)?;
+    let thread = crate::workspace::thread(this, id, cx)?;
     if thread.read_with(cx, |thread, _| thread.record.link) == Link::Acp {
         Ok(thread)
     } else {

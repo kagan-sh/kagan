@@ -5,7 +5,7 @@ use crate::Workspace;
 use crate::common::missing;
 use crate::host::database::{Database, Result};
 
-use super::thread;
+use crate::workspace::thread;
 
 pub(super) async fn set_parent(
     this: &WeakEntity<Workspace>,

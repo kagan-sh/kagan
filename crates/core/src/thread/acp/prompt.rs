@@ -107,7 +107,7 @@ pub(crate) async fn prompt(
     origin: Option<MessageOrigin>,
     cx: &mut AsyncApp,
 ) -> Result<OpResult> {
-    let thread = crate::thread::thread(this, id, cx)?;
+    let thread = crate::workspace::thread(this, id, cx)?;
     if !running(this, id, cx)? {
         return Err(OpError::Invalid(NO_AGENT.into()));
     }
@@ -166,7 +166,7 @@ async fn prepare_turn(
     origin: Option<MessageOrigin>,
     cx: &mut AsyncApp,
 ) -> Result<PreparedTurn> {
-    let thread = crate::thread::thread(this, id, cx)?;
+    let thread = crate::workspace::thread(this, id, cx)?;
     let support = checked_files(this, id, &attachments, cx)?;
     let attached: Vec<String> = attachments
         .iter()
@@ -224,7 +224,7 @@ pub(super) async fn send_turn(
                 prepared,
             } => (thread, attached, prepared),
         };
-    let folder = crate::thread::thread_folder(this, &thread, cx)?;
+    let folder = crate::workspace::thread_folder(this, &thread, cx)?;
     let mut targets = mention::find(&folder, text);
     for id in &attached {
         if !targets.contains(&mention::Target::Thread(id.clone())) {

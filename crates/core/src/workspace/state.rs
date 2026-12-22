@@ -18,7 +18,7 @@ use crate::workspace::clock::time;
 use crate::workspace::screens::{remember, restore_unshown};
 use crate::{Environment, Project, Thread, bus::WorkspaceSnapshot};
 
-use super::{Workspace, WorkspaceEvent};
+use super::{News, Workspace, WorkspaceEvent};
 
 const STALE_SETTLE: Duration = Duration::from_millis(100);
 
@@ -382,7 +382,7 @@ impl Workspace {
             if let Some(end) = crate::end::End::from_newest_events(&events) {
                 workspace.run_mut(&thread_id).end = Some(end);
             }
-            crate::thread::notify::after(workspace, &thread_id, &events, cx);
+            (workspace.tell_parent)(workspace, &thread_id, News::Events(&events), cx);
             for event in events {
                 cx.emit(WorkspaceEvent::Event {
                     event: Box::new(event),
@@ -552,9 +552,7 @@ async fn saved_icons(
         .spawn_blocking(move || {
             let mut map = BTreeMap::new();
             for path in icon_paths {
-                if let Ok((canonical, bytes)) =
-                    crate::host::saved_program::read_validated_icon(&path)
-                {
+                if let Ok((canonical, bytes)) = crate::host::disk::read_validated_icon(&path) {
                     let bytes: Arc<[u8]> = Arc::from(bytes.into_boxed_slice());
                     map.insert(canonical.clone(), bytes.clone());
                     map.insert(path, bytes);

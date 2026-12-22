@@ -101,7 +101,7 @@ pub(crate) async fn edit_sent(
     requester: Option<Requester>,
     cx: &mut AsyncApp,
 ) -> Result<OpResult> {
-    let thread = super::thread(this, &id, cx)?;
+    let thread = crate::workspace::thread(this, &id, cx)?;
     let record = thread.read_with(cx, |thread, _| thread.record.clone());
     if record.link != Link::Acp {
         return Err(OpError::Invalid(
@@ -262,7 +262,7 @@ async fn abandon_edit(
     super::queue::release(this, id, cx);
     if was_running {
         let _ = super::terminal::start_again(this, id.clone(), cx).await;
-    } else if let Ok(thread) = super::thread(this, id, cx) {
+    } else if let Ok(thread) = crate::workspace::thread(this, id, cx) {
         let _ = super::halt::status(this, &thread, ThreadStatus::Idle, cx).await;
     }
     Err(match reason {
@@ -346,8 +346,8 @@ async fn fork_start(
             if let Some(cursor) = cursor {
                 Some(cursor)
             } else {
-                let forks =
-                    super::thread(this, id, cx)?.read_with(cx, |thread, _| thread.forks().clone());
+                let forks = crate::workspace::thread(this, id, cx)?
+                    .read_with(cx, |thread, _| thread.forks().clone());
                 if matches!(forks, kg_domain::Forks::Session { .. }) {
                     return Err(OpError::Invalid(
                         "this agent cannot fork before that message".into(),
@@ -368,7 +368,7 @@ pub(crate) async fn continue_in_new(
     title: Option<String>,
     cx: &mut AsyncApp,
 ) -> Result<OpResult> {
-    let thread = super::thread(this, &id, cx)?;
+    let thread = crate::workspace::thread(this, &id, cx)?;
     let record = thread.read_with(cx, |thread, _| thread.record.clone());
     if record.link != Link::Acp {
         return Err(OpError::Invalid(

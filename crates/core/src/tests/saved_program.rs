@@ -229,7 +229,7 @@ fn an_icon_is_valid_only_as_a_small_safe_svg_file() {
     let valid = dir.path().join("agent.svg");
     std::fs::write(&valid, "<svg xmlns=\"http://www.w3.org/2000/svg\"></svg>").unwrap();
     assert!(crate::host::saved_program::validate_icon(&valid).is_ok());
-    let (canonical, bytes) = crate::host::saved_program::read_validated_icon(&valid).unwrap();
+    let (canonical, bytes) = crate::host::disk::read_validated_icon(&valid).unwrap();
     assert_eq!(canonical, dunce::canonicalize(&valid).unwrap());
     assert!(!bytes.is_empty());
 

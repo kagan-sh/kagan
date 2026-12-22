@@ -181,7 +181,7 @@ pub(super) async fn turn_done(
     error: Option<String>,
     cx: &mut AsyncApp,
 ) -> Result<()> {
-    let thread = crate::thread::thread(this, id, cx)?;
+    let thread = crate::workspace::thread(this, id, cx)?;
     // A response that arrives after Stop or the end must not write a turn or a wait on a stopped
     // thread, and a run the agent started by itself has no open turn to end.
     let (status, open) =
@@ -238,7 +238,7 @@ pub(super) async fn withdraw_questions(
         })
         .map_err(closed)?;
     for raised in raised {
-        crate::thread::withdraw(this, raised, cx).await?;
+        crate::workspace::withdraw(this, raised, cx).await?;
     }
     Ok(())
 }

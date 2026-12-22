@@ -8,7 +8,7 @@ use crate::workspace::{runtime, time};
 use crate::{Requester, Workspace, WorkspaceEvent};
 
 use super::interaction::{remove_interactions, take_thread_replies};
-use super::thread;
+use crate::workspace::thread;
 
 const NAMED: usize = 3;
 
@@ -172,7 +172,7 @@ pub(super) async fn delete(
         .call(move |store| store.delete_threads(std::slice::from_ref(&lookup), at, &expected))
         .await?;
     let ids = forget(this, deleted, cx)?;
-    Workspace::remove(this, folders, cx)?;
+    crate::environment::remove(this, folders, cx)?;
     Workspace::refresh(this, cx).await?;
     super::agent::forget(this, ids, cx).await;
     Ok(OpResult::Done)

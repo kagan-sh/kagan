@@ -182,7 +182,8 @@ pub(crate) async fn commit(
         .into_iter()
         .flatten()
     {
-        let record = super::thread(this, id, cx)?.read_with(cx, |thread, _| thread.record.clone());
+        let record = crate::workspace::thread(this, id, cx)?
+            .read_with(cx, |thread, _| thread.record.clone());
         if record.project_id != project.id || record.archived_at.is_some() {
             return Err(OpError::Invalid(
                 "parent and lifecycle owner must be unarchived and in this project".into(),
@@ -251,7 +252,7 @@ pub(crate) async fn commit(
     })
     .map_err(crate::common::closed)?;
     Workspace::refresh(this, cx).await?;
-    let entity = super::thread(this, &record.id, cx)?;
+    let entity = crate::workspace::thread(this, &record.id, cx)?;
     super::start_program(this, &entity, super::agent::Start::First, cx).await?;
     Ok(OpResult::Thread(
         entity.read_with(cx, |thread, _| thread.record.clone()),

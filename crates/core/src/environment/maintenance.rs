@@ -256,6 +256,44 @@ pub(crate) async fn remove_again(
     Ok(result)
 }
 
+pub(crate) fn remove(
+    this: &WeakEntity<Workspace>,
+    retirements: Vec<Retirement>,
+    cx: &mut AsyncApp,
+) -> Result<()> {
+    for retirement in retirements {
+        let environment = retirement.environment.clone();
+        this.update(cx, |workspace, cx| {
+            workspace.removing.insert(environment.id.clone());
+            cx.spawn(async move |this, cx| {
+                crate::workspace::hold(&this, crate::workspace::Hold::Removal, cx).await;
+                let outcome = remove_folder(&this, retirement, cx).await;
+                let submitted = this
+                    .update(cx, |workspace, _| {
+                        workspace.submit(crate::workspace::Request::RemovalDone {
+                            environment,
+                            outcome,
+                        })
+                    })
+                    .map_err(closed);
+                if let Ok(submitted) = submitted
+                    && let Err(error) = submitted.await
+                {
+                    crate::log::error(format_args!("could not record a folder removal: {error}"));
+                }
+                if let Err(error) = Workspace::refresh(&this, cx).await {
+                    crate::log::error(format_args!(
+                        "could not refresh after a folder removal: {error}"
+                    ));
+                }
+            })
+            .detach();
+        })
+        .map_err(closed)?;
+    }
+    Ok(())
+}
+
 pub(crate) async fn remove_folder(
     this: &WeakEntity<Workspace>,
     retirement: Retirement,

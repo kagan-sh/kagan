@@ -110,7 +110,7 @@ pub(super) async fn cursor_event(
     if let Some(seq) = placed {
         return place_cursor(this, id, seq, &cursor, cx).await;
     }
-    let thread = crate::thread::thread(this, id, cx)?;
+    let thread = crate::workspace::thread(this, id, cx)?;
     if !thread.read_with(cx, |thread, _| thread.turn.open()) {
         return Ok(());
     }

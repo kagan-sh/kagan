@@ -29,7 +29,7 @@ pub(crate) async fn ended(
     end: End,
     cx: &mut AsyncApp,
 ) -> Result<OpResult> {
-    let Ok(thread) = crate::thread::thread(this, &id, cx) else {
+    let Ok(thread) = crate::workspace::thread(this, &id, cx) else {
         return Ok(OpResult::Done);
     };
     let (current, turn_open) =

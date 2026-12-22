@@ -14,7 +14,8 @@ use kg_store::SeqRange;
 
 use crate::workspace::forward;
 
-use super::{notify, thread};
+use super::notify;
+use crate::workspace::thread;
 
 const ARM: Duration = Duration::from_secs(2);
 
