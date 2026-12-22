@@ -77,8 +77,9 @@ pub(super) fn scan_nested(
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
 pub(super) enum Expect {
+    #[default]
     None,
     Function,
     Type,
@@ -94,6 +95,36 @@ pub(super) fn emit(
     if start < end {
         out.push((base + start..base + end, name));
     }
+}
+
+#[derive(Default)]
+pub(super) struct State {
+    pub(super) expect: Expect,
+    pub(super) after_dot: bool,
+}
+
+pub(super) fn value(
+    out: &mut Vec<Token>,
+    base: usize,
+    start: usize,
+    end: usize,
+    name: &'static str,
+    state: &mut State,
+) {
+    emit(out, base, start, end, name);
+    *state = State::default();
+}
+
+pub(super) fn binding(
+    out: &mut Vec<Token>,
+    base: usize,
+    start: usize,
+    end: usize,
+    name: &'static str,
+    state: &mut State,
+) {
+    emit(out, base, start, end, name);
+    state.after_dot = false;
 }
 
 pub(super) fn step(text: &str, i: usize) -> usize {
@@ -165,47 +196,35 @@ pub(super) fn ident_end(text: &str, start: usize) -> usize {
     i
 }
 
+pub(super) fn run_end(bytes: &[u8], start: usize, keep: impl Fn(u8) -> bool) -> usize {
+    start + bytes.iter().skip(start).take_while(|b| keep(**b)).count()
+}
+
 pub(super) fn number_end(text: &str, start: usize) -> usize {
     let bytes = text.as_bytes();
-    let len = bytes.len();
-    let mut i = start;
-    if bytes.get(i) == Some(&b'0')
+    let digits_end = |from| run_end(bytes, from, |b| b.is_ascii_digit() || b == b'_');
+    let digit_at = |i: usize| bytes.get(i).is_some_and(u8::is_ascii_digit);
+    let mut end = digits_end(start);
+    if byte(text, start) == Some(b'0')
         && matches!(
-            bytes.get(i + 1),
+            byte(text, start + 1),
             Some(b'x' | b'X' | b'b' | b'B' | b'o' | b'O')
         )
     {
-        i += 2;
-        while i < len && (bytes[i].is_ascii_hexdigit() || bytes[i] == b'_') {
-            i += 1;
-        }
+        end = run_end(bytes, start + 2, |b| b.is_ascii_hexdigit() || b == b'_');
     } else {
-        while i < len && (bytes[i].is_ascii_digit() || bytes[i] == b'_') {
-            i += 1;
+        if byte(text, end) == Some(b'.') && digit_at(end + 1) {
+            end = digits_end(end + 1);
         }
-        if i + 1 < len && bytes[i] == b'.' && bytes[i + 1].is_ascii_digit() {
-            i += 1;
-            while i < len && (bytes[i].is_ascii_digit() || bytes[i] == b'_') {
-                i += 1;
-            }
-        }
-        if i < len && matches!(bytes[i], b'e' | b'E') {
-            let mut j = i + 1;
-            if j < len && matches!(bytes[j], b'+' | b'-') {
-                j += 1;
-            }
-            if j < len && bytes[j].is_ascii_digit() {
-                i = j + 1;
-                while i < len && (bytes[i].is_ascii_digit() || bytes[i] == b'_') {
-                    i += 1;
-                }
+        if matches!(byte(text, end), Some(b'e' | b'E')) {
+            let signed = matches!(byte(text, end + 1), Some(b'+' | b'-'));
+            let exponent = end + 1 + usize::from(signed);
+            if digit_at(exponent) {
+                end = digits_end(exponent);
             }
         }
     }
-    while i < len && (bytes[i].is_ascii_alphanumeric() || bytes[i] == b'_') {
-        i += 1;
-    }
-    i
+    run_end(bytes, end, |b| b.is_ascii_alphanumeric() || b == b'_')
 }
 
 pub(super) fn quoted_end(text: &str, start: usize, quote: u8, multiline: bool) -> usize {
@@ -276,7 +295,7 @@ pub(super) fn block_comment_end(text: &str, start: usize, open: &str, close: &st
         .map_or(text.len(), |offset| from + offset + close.len())
 }
 
-pub(super) fn nested_block_comment_end(text: &str, start: usize, open: &str, close: &str) -> usize {
+pub(super) fn nested_end(text: &str, start: usize, open: &str, close: &str) -> usize {
     let mut i = start + open.len();
     let mut depth = 1usize;
     while i < text.len() {
@@ -320,6 +339,18 @@ pub(super) fn comment_token(
 ) -> Option<usize> {
     let end = comment_end(spec, text, i)?;
     emit(out, base, i, end, "comment");
+    Some(end)
+}
+
+pub(super) fn tag_close(text: &str, i: usize, base: usize, out: &mut Vec<Token>) -> Option<usize> {
+    let end = if starts(text, i, "/>") {
+        i + 2
+    } else if byte(text, i) == Some(b'>') {
+        i + 1
+    } else {
+        return None;
+    };
+    emit(out, base, i, end, "punctuation.bracket");
     Some(end)
 }
 

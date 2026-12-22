@@ -1,6 +1,6 @@
 use super::code::attribute_end;
 use super::{
-    Token, byte, emit, ident_end, is_ident_start, punctuation_or_step, quoted_end, starts,
+    Token, byte, emit, ident_end, is_ident_start, punctuation_or_step, quoted_end, tag_close,
 };
 
 pub(super) fn looks_like_jsx(text: &str, i: usize) -> bool {
@@ -47,13 +47,8 @@ pub(super) fn jsx_tag(text: &str, start: usize, base: usize, out: &mut Vec<Token
     emit(out, base, i, name_end, "tag");
     i = name_end;
     while i < len {
-        if starts(text, i, "/>") {
-            emit(out, base, i, i + 2, "punctuation.bracket");
-            return i + 2;
-        }
-        if bytes[i] == b'>' {
-            emit(out, base, i, i + 1, "punctuation.bracket");
-            return i + 1;
+        if let Some(end) = tag_close(text, i, base, out) {
+            return end;
         }
         if bytes[i].is_ascii_whitespace() {
             i += 1;

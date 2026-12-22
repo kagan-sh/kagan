@@ -4,7 +4,7 @@ use std::path::PathBuf;
 use kg_domain::{
     AutomationId, AutomationOp, ConfigOp, DiffOp, DiffQuery, DiffScope, EnvironmentSpec, Metadata,
     Op, OpError, OpResult, PluginId, PluginOp, ProgramOp, ProjectId, SavedPromptId, SavedPromptOp,
-    SectionId, SectionOp, SettingsOp, SkillOp, TerminalOp, ThreadId, ThreadOp,
+    SectionId, SectionOp, SettingsOp, SkillOp, TerminalOp, ThreadId, ThreadOp, TimeFlags,
 };
 use serde_json::{Value, json};
 
@@ -917,11 +917,10 @@ fn cli_automations_parse_next_to_thread() {
             project_id: project,
             program: "claude".into(),
             link: kg_domain::Link::Terminal,
-            every: Some(15),
-            daily: None,
-            weekdays: None,
-            cron: None,
-            in_minutes: None,
+            time: TimeFlags {
+                every: Some(15),
+                ..TimeFlags::default()
+            },
             environment: kg_domain::EnvironmentSpec::ProjectDefault,
             options: Vec::new(),
         })
@@ -964,11 +963,10 @@ fn cli_automations_parse_next_to_thread() {
             project_id: ProjectId("prj_1".into()),
             program: "codex".into(),
             link: kg_domain::Link::Terminal,
-            every: None,
-            daily: None,
-            weekdays: None,
-            cron: None,
-            in_minutes: Some(5),
+            time: TimeFlags {
+                in_minutes: Some(5),
+                ..TimeFlags::default()
+            },
             environment: kg_domain::EnvironmentSpec::ProjectDefault,
             options: Vec::new(),
         })

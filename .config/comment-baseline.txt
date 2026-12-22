@@ -94,7 +94,7 @@ crates/domain/src/id.rs 7
 crates/domain/src/layout.rs 8
 crates/domain/src/lib.rs 1
 crates/domain/src/notify.rs 6
-crates/domain/src/op/automation.rs 65
+crates/domain/src/op/automation.rs 62
 crates/domain/src/op/browser.rs 26
 crates/domain/src/op/check.rs 23
 crates/domain/src/op/config.rs 5
@@ -136,8 +136,9 @@ crates/domain/src/theme.rs 36
 crates/domain/src/update.rs 10
 crates/domain/src/usage.rs 14
 crates/kg/build.rs 4
-crates/kg/src/app.rs 14
+crates/kg/src/app.rs 6
 crates/kg/src/cli.rs 15
+crates/kg/src/data_folder.rs 7
 crates/kg/src/icon.rs 5
 crates/kg/src/local_socket.rs 15
 crates/kg/src/main.rs 15
@@ -146,7 +147,7 @@ crates/kg/src/pipe.rs 13
 crates/kg/src/preview.rs 5
 crates/kg/src/prompt.rs 7
 crates/kg/src/signal.rs 4
-crates/kg/src/socket.rs 13
+crates/kg/src/socket.rs 6
 crates/kg/src/socket/location.rs 11
 crates/plugins/src/authoring/contributions.rs 18
 crates/plugins/src/authoring/development.rs 3
@@ -158,7 +159,7 @@ crates/plugins/src/authoring/manifest/roots.rs 1
 crates/plugins/src/authoring/manifest/settings.rs 3
 crates/plugins/src/authoring/script.rs 2
 crates/plugins/src/authoring/share.rs 2
-crates/plugins/src/install/index.rs 24
+crates/plugins/src/install/index.rs 22
 crates/plugins/src/install/source.rs 20
 crates/plugins/src/lib.rs 11
 crates/plugins/src/runtime/area.rs 8
@@ -213,7 +214,8 @@ crates/script/src/response.rs 1
 crates/script/src/script.rs 28
 crates/script/src/value.rs 30
 crates/store/src/lib.rs 2
-crates/store/src/store.rs 27
+crates/store/src/schema.rs 15
+crates/store/src/store.rs 12
 crates/store/src/store/automation.rs 5
 crates/store/src/store/environment.rs 11
 crates/store/src/store/event.rs 26
@@ -391,7 +393,7 @@ crates/ui/src/kagan/shown/move_card.rs 17
 crates/ui/src/kagan/shown/title.rs 2
 crates/ui/src/kagan/shown/view.rs 8
 crates/ui/src/kagan/sidebar.rs 27
-crates/ui/src/kagan/sidebar/list.rs 14
+crates/ui/src/kagan/sidebar/list.rs 13
 crates/ui/src/kagan/sidebar/marks.rs 6
 crates/ui/src/kagan/sidebar/rail.rs 1
 crates/ui/src/kagan/sidebar/rows.rs 7

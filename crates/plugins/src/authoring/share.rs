@@ -48,7 +48,7 @@ pub(crate) fn share(path: &Path, data_dir: &Path) -> Result<OpResult> {
                 "push commit {commit} first; no remote branch holds it"
             ))
         })?;
-    let url = crate::index::public(&run(&["remote", "get-url", remote])?);
+    let url = crate::source::public(&run(&["remote", "get-url", remote])?);
     let folder = dunce::canonicalize(path)?;
     let plugin = folder
         .strip_prefix(dunce::canonicalize(top)?)

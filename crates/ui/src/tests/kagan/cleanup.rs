@@ -2,7 +2,9 @@
 use gpui::Entity;
 use gpui::{AnyWindowHandle, AppContext as _, TestAppContext, px, size};
 use kg_core::Workspace;
-use kg_domain::{AutomationOp, EnvironmentSpec, Link, Op, OpResult, ProjectId, ThreadId, ThreadOp};
+use kg_domain::{
+    AutomationOp, EnvironmentSpec, Link, Op, OpResult, ProjectId, ThreadId, ThreadOp, TimeFlags,
+};
 #[cfg(unix)]
 use kg_domain::{EnvironmentStatus, Run, ThreadStatus};
 
@@ -666,11 +668,10 @@ fn an_automation_delete_modal_cancels_without_removing(cx: &mut TestAppContext) 
         project_id: ProjectId("prj_kagan".into()),
         program: "sh".into(),
         link: Link::Terminal,
-        every: Some(60),
-        daily: None,
-        weekdays: None,
-        cron: None,
-        in_minutes: None,
+        time: TimeFlags {
+            every: Some(60),
+            ..TimeFlags::default()
+        },
         environment: EnvironmentSpec::ProjectDefault,
         options: Vec::new(),
     });

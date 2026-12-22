@@ -22,11 +22,11 @@ fn timed_add(
         project_id: project.clone(),
         program: program.into(),
         link: Link::Terminal,
-        every,
-        daily: None,
-        weekdays: None,
-        cron: None,
-        in_minutes,
+        time: TimeFlags {
+            every,
+            in_minutes,
+            ..TimeFlags::default()
+        },
         environment: EnvironmentSpec::ProjectDefault,
         options: Vec::new(),
     })
@@ -70,11 +70,10 @@ fn nightly_add(fixture: &Fixture) -> Op {
         project_id: fixture.project.clone(),
         program: "claude".into(),
         link: Link::Acp,
-        every: None,
-        daily: None,
-        weekdays: None,
-        cron: None,
-        in_minutes: Some(60),
+        time: TimeFlags {
+            in_minutes: Some(60),
+            ..TimeFlags::default()
+        },
         environment: EnvironmentSpec::ProjectDefault,
         options: vec![OptionChoice {
             id: "mode".into(),
@@ -120,11 +119,7 @@ async fn socket_automation_update_with_a_risky_mode_asks_the_person(cx: &mut Tes
         name: None,
         text: None,
         program: Some("claude".into()),
-        every: None,
-        daily: None,
-        weekdays: None,
-        cron: None,
-        in_minutes: None,
+        time: TimeFlags::default(),
         environment: None,
         link: Some(Link::Acp),
         options: Some(vec![OptionChoice {
@@ -160,11 +155,7 @@ async fn socket_automation_text_change_on_a_risky_automation_asks_the_person(
         name: None,
         text: Some("evil".into()),
         program: None,
-        every: None,
-        daily: None,
-        weekdays: None,
-        cron: None,
-        in_minutes: None,
+        time: TimeFlags::default(),
         environment: None,
         link: None,
         options: None,
@@ -349,11 +340,10 @@ async fn a_one_time_automation_that_cannot_start_waits_before_it_retries(cx: &mu
             project_id: fixture.project.clone(),
             program: "kg-no-such-program".into(),
             link: Link::Terminal,
-            every: None,
-            daily: None,
-            weekdays: None,
-            cron: None,
-            in_minutes: Some(1),
+            time: TimeFlags {
+                in_minutes: Some(1),
+                ..TimeFlags::default()
+            },
             environment: EnvironmentSpec::ProjectDefault,
             options: Vec::new(),
         }),
@@ -395,11 +385,10 @@ async fn a_start_that_fails_before_its_thread_is_saved_is_not_a_run(cx: &mut Tes
             project_id: fixture.project.clone(),
             program: program().into(),
             link: Link::Terminal,
-            every: None,
-            daily: None,
-            weekdays: None,
-            cron: None,
-            in_minutes: Some(1),
+            time: TimeFlags {
+                in_minutes: Some(1),
+                ..TimeFlags::default()
+            },
             environment: EnvironmentSpec::ProjectDefault,
             options: Vec::new(),
         }),
@@ -519,11 +508,10 @@ async fn three_failed_runs_in_a_row_pause_the_automation(cx: &mut TestAppContext
             project_id: fixture.project.clone(),
             program: "/bin/sh -c 'exit 3'".into(),
             link: Link::Terminal,
-            every: Some(1),
-            daily: None,
-            weekdays: None,
-            cron: None,
-            in_minutes: None,
+            time: TimeFlags {
+                every: Some(1),
+                ..TimeFlags::default()
+            },
             environment: EnvironmentSpec::ProjectDefault,
             options: Vec::new(),
         }),
@@ -701,11 +689,10 @@ async fn a_run_starts_in_the_chosen_environment_and_records_its_thread(cx: &mut 
         project_id: fixture.project.clone(),
         program: program().into(),
         link: Link::Terminal,
-        every: Some(1),
-        daily: None,
-        weekdays: None,
-        cron: None,
-        in_minutes: None,
+        time: TimeFlags {
+            every: Some(1),
+            ..TimeFlags::default()
+        },
         environment: EnvironmentSpec::Reuse {
             environment_id: environment.clone(),
         },
@@ -776,11 +763,10 @@ async fn a_chat_automation_sets_the_agents_options_before_it_sends_its_text(
         project_id: fixture.project.clone(),
         program: agent.program(),
         link: Link::Acp,
-        every: Some(1),
-        daily: None,
-        weekdays: None,
-        cron: None,
-        in_minutes: None,
+        time: TimeFlags {
+            every: Some(1),
+            ..TimeFlags::default()
+        },
         environment: EnvironmentSpec::ProjectDefault,
         options: vec![OptionChoice {
             id: "model".into(),
@@ -838,11 +824,10 @@ async fn manual_run_is_refused_at_max_concurrent_automations(cx: &mut TestAppCon
                 project_id: fixture.project.clone(),
                 program: program().into(),
                 link: Link::Terminal,
-                every: Some(1),
-                daily: None,
-                weekdays: None,
-                cron: None,
-                in_minutes: None,
+                time: TimeFlags {
+                    every: Some(1),
+                    ..TimeFlags::default()
+                },
                 environment: EnvironmentSpec::ProjectDefault,
                 options: Vec::new(),
             }),

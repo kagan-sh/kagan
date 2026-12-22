@@ -10,8 +10,10 @@ use kg_domain::{
 };
 use serde::Deserialize;
 
-use crate::area::{argument, awaited, dispatch, dispatch_plugin, error, to_host, with_app};
-use crate::threads::{EventsOptions, optional, shown_thread};
+use crate::area::{
+    argument, awaited, dispatch, dispatch_plugin, error, optional, to_host, with_app,
+};
+use crate::threads::{EventsOptions, shown_thread};
 
 // `items` reads 100 a call when the caller names no limit, and refuses more than 200.
 const ITEMS: u32 = 100;

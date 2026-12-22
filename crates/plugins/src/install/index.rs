@@ -7,7 +7,7 @@ use gpui::{AsyncApp, Entity};
 use kg_domain::{GIT_SOURCE, IndexEntry, IndexOp, Listing, OpError, OpResult, is_git_source};
 
 use crate::manifest::inside;
-use crate::source::{Index, Source, clone, git};
+use crate::source::{Index, Source, clone, git, public};
 use crate::{PluginHost, Result};
 
 const FILE: &str = ".kagan/index.json";
@@ -101,21 +101,6 @@ pub(crate) fn origin(
         source: from,
         path: None,
         caution,
-    }
-}
-
-/// `url` without a password, which may be a token. An http or https user name goes too; an ssh
-/// user name such as `git` is part of the address.
-pub(crate) fn public(url: &str) -> String {
-    match url::Url::parse(url) {
-        Ok(mut parsed) if parsed.has_host() => {
-            _ = parsed.set_password(None);
-            if matches!(parsed.scheme(), "http" | "https") {
-                _ = parsed.set_username("");
-            }
-            String::from(parsed)
-        }
-        _ => url.to_owned(),
     }
 }
 

@@ -1,8 +1,8 @@
 use std::collections::HashMap;
 
 use super::super::{
-    Token, byte, count_work, emit, is_ident_start, line_end, punctuation_or_step, quoted_end,
-    scan_nested, starts, step,
+    Token, block_comment_end, byte, count_work, emit, is_ident_start, line_end, nested_end,
+    punctuation_or_step, quoted_end, run_end, scan_nested, starts, step, tag_close,
 };
 use super::{next_nonspace_pos_within, trim_end_range};
 
@@ -106,6 +106,9 @@ fn markdown_link(
     out: &mut Vec<Token>,
     links: &mut LinkState,
 ) -> Option<usize> {
+    if links.no_close || links.no_paren || start < links.skip_until {
+        return None;
+    }
     count_work(end.saturating_sub(start));
     let Some(close_label) = text.get(start + 1..end)?.find(']') else {
         links.no_close = true;
@@ -162,130 +165,108 @@ fn backtick_closes(text: &str, start: usize, end: usize) -> HashMap<usize, usize
     closes
 }
 
+fn emphasis(text: &str, start: usize, end: usize) -> Option<(&'static str, usize)> {
+    let closed = |marker: &str| {
+        count_work(end.saturating_sub(start));
+        let from = start + marker.len();
+        let offset = text.get(from..end)?.find(marker)?;
+        Some(from + offset + marker.len())
+    };
+    if let Some(marker @ ("**" | "__")) = text.get(start..start + 2)
+        && let Some(close) = closed(marker)
+    {
+        return Some(("emphasis.strong", close));
+    }
+    closed(text.get(start..=start)?).map(|close| ("emphasis", close))
+}
+
 fn markdown_inline(text: &str, start: usize, end: usize, base: usize, out: &mut Vec<Token>) {
-    let bytes = text.as_bytes();
+    let line = &text.as_bytes()[..end];
     let backticks = backtick_closes(text, start, end);
     let mut links = LinkState::default();
     let mut i = start;
     while i < end {
         count_work(1);
-        let b = bytes[i];
-        if b == b'\\' && i + 1 < end {
-            let next = step(text, i + 1).min(end);
-            emit(out, base, i, next, "string.escape");
-            i = next;
-            continue;
-        }
-        if b == b'`' {
-            let mut run = 1;
-            while i + run < end && bytes[i + run] == b'`' {
-                run += 1;
+        let token = match line[i] {
+            b'\\' if i + 1 < end => Some(("string.escape", step(text, i + 1).min(end))),
+            b'`' => {
+                let run = run_end(line, i, |b| b == b'`') - i;
+                let Some(close) = backticks.get(&i) else {
+                    i += run;
+                    continue;
+                };
+                Some(("string", close + run))
             }
-            if let Some(&close) = backticks.get(&i) {
-                let close_end = close + run;
-                emit(out, base, i, close_end, "string");
-                i = close_end;
-            } else {
-                i += run;
+            b'<' if starts(text, i, "<!--") => {
+                count_work(end.saturating_sub(i));
+                let close = block_comment_end(&text[..end], i, "<!--", "-->");
+                Some(("comment", close))
             }
-            continue;
-        }
-        if starts(text, i, "<!--") {
-            count_work(end.saturating_sub(i));
-            let close = text
-                .get(i + 4..end)
-                .and_then(|rest| rest.find("-->"))
-                .map_or(end, |offset| i + 4 + offset + 3);
-            emit(out, base, i, close, "comment");
-            i = close;
-            continue;
-        }
-        if b == b'['
-            && !links.no_close
-            && !links.no_paren
-            && i >= links.skip_until
-            && let Some(next) = markdown_link(text, i, end, base, out, &mut links)
-        {
-            i = next;
-            continue;
-        }
-        if starts(text, i, "**") || starts(text, i, "__") {
-            count_work(end.saturating_sub(i));
-            let marker = &text[i..i + 2];
-            if let Some(offset) = text.get(i + 2..end).and_then(|rest| rest.find(marker)) {
-                let close_end = i + 2 + offset + 2;
-                emit(out, base, i, close_end, "emphasis.strong");
-                i = close_end;
-                continue;
+            b'[' => {
+                if let Some(next) = markdown_link(text, i, end, base, out, &mut links) {
+                    i = next;
+                    continue;
+                }
+                None
             }
-        }
-        if (b == b'*' || b == b'_') && i + 1 < end {
-            count_work(end.saturating_sub(i));
-            if let Some(offset) = text.get(i + 1..end).and_then(|rest| rest.find(b as char)) {
-                let close_end = i + 1 + offset + 1;
-                emit(out, base, i, close_end, "emphasis");
-                i = close_end;
-                continue;
-            }
-        }
-        i = step(text, i);
+            b'*' | b'_' => emphasis(text, i, end),
+            _ => None,
+        };
+        i = if let Some((name, close)) = token {
+            emit(out, base, i, close, name);
+            close
+        } else {
+            step(text, i)
+        };
     }
 }
 
+fn heading_marker_end(line: &[u8], start: usize) -> Option<usize> {
+    let end = run_end(line, start, |b| b == b'#');
+    let closed = line.get(end).is_none_or(|b| *b == b' ');
+    ((1..=6).contains(&(end - start)) && closed).then_some(end)
+}
+
+fn is_thematic_break(line: &[u8]) -> bool {
+    line.len() >= 3
+        && line.iter().all(|b| matches!(b, b'-' | b'*' | b'_' | b' '))
+        && line.iter().any(|b| *b != b' ')
+}
+
+fn list_marker_end(line: &[u8], start: usize) -> Option<usize> {
+    let digits = run_end(line, start, |b| b.is_ascii_digit());
+    let marked = if digits > start {
+        matches!(line.get(digits), Some(b'.' | b')'))
+    } else {
+        matches!(line.get(start), Some(b'-' | b'*' | b'+'))
+    };
+    (marked && line.get(digits + 1).is_none_or(|b| *b == b' ')).then_some(digits + 1)
+}
+
 fn scan_markdown_line(text: &str, start: usize, end: usize, base: usize, out: &mut Vec<Token>) {
-    let bytes = text.as_bytes();
-    let mut i = start;
-    while i < end && bytes[i] == b' ' {
-        i += 1;
-    }
-    if i >= end {
+    let line = &text.as_bytes()[..end];
+    let mut i = run_end(line, start, |b| b == b' ');
+    if let Some(marker) = heading_marker_end(line, i) {
+        emit(out, base, i, marker, "punctuation.special");
+        let title = next_nonspace_pos_within(text, marker, end);
+        emit(out, base, title, end, "title");
         return;
     }
-    if bytes[i] == b'#' {
-        let mut j = i;
-        while j < end && bytes[j] == b'#' {
-            j += 1;
-        }
-        if j - i <= 6 && (j == end || bytes[j] == b' ') {
-            emit(out, base, i, j, "punctuation.special");
-            let content_start = next_nonspace_pos_within(text, j, end);
-            if content_start < end {
-                emit(out, base, content_start, end, "title");
-            }
-            return;
-        }
-    }
-    let trimmed = trim_end_range(bytes, i, end);
-    let rule = &bytes[i..trimmed];
-    if rule.len() >= 3
-        && rule
-            .iter()
-            .all(|&b| b == b'-' || b == b'*' || b == b'_' || b == b' ')
-        && rule.iter().any(|&b| b != b' ')
-    {
+    let trimmed = trim_end_range(line, i, end);
+    if is_thematic_break(&line[i..trimmed]) {
         emit(out, base, i, trimmed, "punctuation.list_marker");
         return;
     }
-    while i < end && bytes[i] == b'>' {
+    while line.get(i) == Some(&b'>') {
         emit(out, base, i, i + 1, "punctuation.special");
         i += 1;
-        if i < end && bytes[i] == b' ' {
+        if line.get(i) == Some(&b' ') {
             i += 1;
         }
     }
-    if i < end && matches!(bytes[i], b'-' | b'*' | b'+') && (i + 1 == end || bytes[i + 1] == b' ') {
-        emit(out, base, i, i + 1, "punctuation.list_marker");
-        i += 1;
-        i = next_nonspace_pos_within(text, i, end);
-    } else if i < end && bytes[i].is_ascii_digit() {
-        let mut j = i;
-        while j < end && bytes[j].is_ascii_digit() {
-            j += 1;
-        }
-        if j < end && matches!(bytes[j], b'.' | b')') && (j + 1 == end || bytes[j + 1] == b' ') {
-            emit(out, base, i, j + 1, "punctuation.list_marker");
-            i = next_nonspace_pos_within(text, j + 1, end);
-        }
+    if let Some(marker) = list_marker_end(line, i) {
+        emit(out, base, i, marker, "punctuation.list_marker");
+        i = next_nonspace_pos_within(text, marker, end);
     }
     markdown_inline(text, i, end, base, out);
 }
@@ -307,11 +288,7 @@ pub(crate) fn scan_markdown(text: &str, base: usize, out: &mut Vec<Token>, depth
             if !info.is_empty() {
                 emit(out, base, info_start, end, "attribute");
             }
-            let content_start = if end < text.len() {
-                end + 1
-            } else {
-                text.len()
-            };
+            let content_start = (end + 1).min(text.len());
             let mut scan_pos = content_start;
             let mut close_line = None;
             while scan_pos < text.len() {
@@ -320,11 +297,7 @@ pub(crate) fn scan_markdown(text: &str, base: usize, out: &mut Vec<Token>, depth
                     close_line = Some((scan_pos, line_stop));
                     break;
                 }
-                scan_pos = if line_stop < text.len() {
-                    line_stop + 1
-                } else {
-                    text.len()
-                };
+                scan_pos = (line_stop + 1).min(text.len());
             }
             let content_end = close_line.map_or(text.len(), |(start, _)| start);
             if content_start < content_end
@@ -344,22 +317,14 @@ pub(crate) fn scan_markdown(text: &str, base: usize, out: &mut Vec<Token>, depth
                     p += 1;
                 }
                 emit(out, base, p, p + count, "punctuation.delimiter");
-                pos = if close_end < text.len() {
-                    close_end + 1
-                } else {
-                    text.len()
-                };
+                pos = (close_end + 1).min(text.len());
             } else {
                 pos = text.len();
             }
             continue;
         }
         scan_markdown_line(text, pos, end, base, out);
-        pos = if end < text.len() {
-            end + 1
-        } else {
-            text.len()
-        };
+        pos = (end + 1).min(text.len());
     }
 }
 
@@ -385,63 +350,47 @@ fn html_attrs(text: &str, start: usize, base: usize, out: &mut Vec<Token>) -> (u
     let bytes = text.as_bytes();
     let mut i = start;
     while i < bytes.len() {
-        if starts(text, i, "/>") {
-            emit(out, base, i, i + 2, "punctuation.bracket");
-            return (i + 2, true);
+        if let Some(end) = tag_close(text, i, base, out) {
+            return (end, bytes[i] == b'/');
         }
-        if bytes[i] == b'>' {
-            emit(out, base, i, i + 1, "punctuation.bracket");
-            return (i + 1, false);
-        }
-        if bytes[i].is_ascii_whitespace() {
-            i += 1;
-            continue;
-        }
-        if bytes[i] == b'"' || bytes[i] == b'\'' {
-            let end = quoted_end(text, i, bytes[i], true);
-            emit(out, base, i, end, "string");
-            i = end;
-            continue;
-        }
-        if bytes[i] == b'=' {
-            emit(out, base, i, i + 1, "operator");
-            i += 1;
-            continue;
-        }
-        if bytes[i] == b'{' {
-            let mut depth = 1usize;
-            let begin = i;
-            i += 1;
-            while i < bytes.len() && depth > 0 {
-                if bytes[i] == b'{' {
-                    depth += 1;
-                } else if bytes[i] == b'}' {
-                    depth -= 1;
-                }
-                i = step(text, i);
+        let (name, end) = match bytes[i] {
+            b if b.is_ascii_whitespace() => {
+                i += 1;
+                continue;
             }
-            emit(out, base, begin, i, "punctuation.bracket");
-            continue;
-        }
-        if is_ident_start(bytes[i]) || matches!(bytes[i], b'@' | b':' | b'.' | b'-' | b'#') {
-            let begin = i;
-            while i < bytes.len() {
-                let c = bytes[i];
-                if c.is_ascii_alphanumeric() || matches!(c, b'-' | b'_' | b':' | b'.' | b'@' | b'#')
-                {
-                    i += 1;
-                } else if c >= 0x80 {
-                    i = step(text, i);
-                } else {
-                    break;
-                }
+            quote @ (b'"' | b'\'') => ("string", quoted_end(text, i, quote, true)),
+            b'=' => ("operator", i + 1),
+            b'{' => ("punctuation.bracket", nested_end(text, i, "{", "}")),
+            b if is_ident_start(b) || matches!(b, b'@' | b':' | b'.' | b'-' | b'#') => {
+                let name_byte = |b: u8| {
+                    b.is_ascii_alphanumeric()
+                        || b >= 0x80
+                        || matches!(b, b'-' | b'_' | b':' | b'.' | b'@' | b'#')
+                };
+                ("attribute", run_end(bytes, i, name_byte))
             }
-            emit(out, base, begin, i, "attribute");
-            continue;
-        }
-        i = punctuation_or_step(text, i, bytes[i], base, out);
+            b => {
+                i = punctuation_or_step(text, i, b, base, out);
+                continue;
+            }
+        };
+        emit(out, base, i, end, name);
+        i = end;
     }
     (bytes.len(), false)
+}
+
+fn html_declaration(text: &str, i: usize) -> Option<(&'static str, usize)> {
+    let (name, open, close) = if starts(text, i, "<!--") {
+        ("comment", "<!--", "-->")
+    } else if starts(text, i, "<![CDATA[") {
+        ("string", "<![CDATA[", "]]>")
+    } else if starts(text, i, "<!") || starts(text, i, "<?") {
+        ("tag.doctype", "<", ">")
+    } else {
+        return None;
+    };
+    Some((name, block_comment_end(text, i, open, close)))
 }
 
 fn find_ci(text: &str, from: usize, needle: &str) -> Option<usize> {
@@ -470,30 +419,8 @@ pub(crate) fn scan_html(text: &str, base: usize, out: &mut Vec<Token>, depth: u8
             scan_html_text(text, i, i + offset, base, out);
         }
         i += offset;
-        if starts(text, i, "<!--") {
-            let end = text
-                .get(i + 4..)
-                .and_then(|rest| rest.find("-->"))
-                .map_or(bytes.len(), |offset| i + 4 + offset + 3);
-            emit(out, base, i, end, "comment");
-            i = end;
-            continue;
-        }
-        if starts(text, i, "<![CDATA[") {
-            let end = text
-                .get(i + 9..)
-                .and_then(|rest| rest.find("]]>"))
-                .map_or(bytes.len(), |offset| i + 9 + offset + 3);
-            emit(out, base, i, end, "string");
-            i = end;
-            continue;
-        }
-        if starts(text, i, "<!") || starts(text, i, "<?") {
-            let end = text
-                .get(i..)
-                .and_then(|rest| rest.find('>'))
-                .map_or(bytes.len(), |offset| i + offset + 1);
-            emit(out, base, i, end, "tag.doctype");
+        if let Some((name, end)) = html_declaration(text, i) {
+            emit(out, base, i, end, name);
             i = end;
             continue;
         }

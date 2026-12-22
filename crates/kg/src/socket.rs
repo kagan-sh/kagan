@@ -47,7 +47,7 @@ pub(crate) use location::location_in;
 pub(crate) use location::name;
 #[cfg(unix)]
 pub(crate) use location::{before_connect, effective_uid, name};
-pub(crate) use location::{location, non_empty, open};
+pub(crate) use location::{location, open};
 
 const CONNECTIONS: usize = 64;
 
@@ -211,8 +211,8 @@ pub(crate) fn wait_for_socket(location: &std::ffi::OsStr, timeout: Duration) -> 
 // The app we started may have died on the data folder lock, because another app holds it. Say so,
 // rather than a plain timeout.
 fn start_failed(location: &std::ffi::OsStr, error: io::Error) -> io::Error {
-    let holder = crate::app::data_dir_from_env()
-        .and_then(|dir| crate::app::folder_holder(&dir))
+    let holder = crate::data_folder::data_dir_from_env()
+        .and_then(|dir| crate::data_folder::folder_holder(&dir))
         .ok()
         .flatten();
     match holder {

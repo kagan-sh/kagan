@@ -5,6 +5,7 @@
 
 mod app;
 mod cli;
+mod data_folder;
 mod folder;
 mod host;
 #[cfg(target_os = "macos")]

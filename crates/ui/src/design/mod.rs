@@ -133,44 +133,40 @@ pub(crate) mod prose {
         if text.trim().is_empty() {
             return Ending::Words;
         }
-        let mut fence: Option<(u8, usize)> = None;
-        let mut last_was_closed_fence = false;
-        let mut last_block_start = 0usize;
-        let mut starts_block = true;
-        let mut offset = 0usize;
-        for line in text.split_inclusive('\n') {
+        let mut offset = 0;
+        let mut lines = text.split_inclusive('\n').map(|line| {
             let start = offset;
             offset += line.len();
-            let trimmed_end = line.trim_end_matches(['\n', '\r']);
-            let bytes = trimmed_end.as_bytes();
-            let indent = bytes.iter().take_while(|&&b| b == b' ').count();
-            let rest = &bytes[indent..];
-            if let Some((ch, min_len)) = fence {
-                if indent <= 3 && is_closing_fence(rest, ch, min_len) {
-                    fence = None;
-                    last_was_closed_fence = true;
-                    starts_block = true;
-                }
-                continue;
-            }
+            let line = line.trim_end_matches(['\n', '\r']);
+            let rest = line.trim_start_matches(' ');
+            (start, line.len() - rest.len(), rest.as_bytes())
+        });
+        let mut last_block_start = 0;
+        let mut starts_block = true;
+        let mut ends_in_fence = false;
+        while let Some((start, indent, rest)) = lines.next() {
             if rest.iter().all(|&b| b == b' ' || b == b'\t') {
                 starts_block = true;
                 continue;
             }
-            let opened = fence_opener(rest);
-            if indent <= 3 && (rest.starts_with(b"<") || (indent > 0 && opened.is_some())) {
+            let fence = fence_opener(rest);
+            if indent <= 3 && (rest.starts_with(b"<") || (indent > 0 && fence.is_some())) {
                 return ending_mdast(text);
             }
-            if indent == 0 && (opened.is_some() || (starts_block && !rest.starts_with(b"\t"))) {
+            let fence = fence.filter(|_| indent == 0);
+            if fence.is_some() || (indent == 0 && starts_block && !rest.starts_with(b"\t")) {
                 last_block_start = start;
             }
-            if indent == 0 {
-                fence = opened;
+            ends_in_fence = fence.is_some();
+            starts_block = ends_in_fence;
+            if let Some((ch, min_len)) = fence
+                && !lines
+                    .any(|(_, indent, rest)| indent <= 3 && is_closing_fence(rest, ch, min_len))
+            {
+                return Ending::Block;
             }
-            last_was_closed_fence = false;
-            starts_block = false;
         }
-        if fence.is_some() || last_was_closed_fence {
+        if ends_in_fence {
             return Ending::Block;
         }
         let tail = &text[last_block_start..];

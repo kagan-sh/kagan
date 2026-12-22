@@ -44,7 +44,7 @@ use crate::{
 
 pub use automation::{
     Automation, AutomationOp, AutomationRun, AutomationTime, Clock, FAILED_RUNS_LIMIT,
-    INTERVAL_MAX, LinkError, RunKind, link_valid,
+    INTERVAL_MAX, LinkError, RunKind, TimeFlags, link_valid,
 };
 pub use browser::{
     BrowserConsoleEntry, BrowserControl, BrowserOp, BrowserSnapshot, BrowserTabView, BrowserView,
@@ -53,7 +53,7 @@ pub use browser::{
 pub use check::{CheckError, check};
 pub use config::ConfigOp;
 pub use diagnostics::DiagnosticsOp;
-pub use diff::{DiffOp, DiffQuery, DiffScope};
+pub use diff::{DiffOp, DiffQuery};
 pub use env::{EnvOp, refused_env_name};
 pub use environment::{
     BranchList, EnvironmentOp, EnvironmentSpec, FOLDER_IN_USE, PinnedSetup, ProjectBranch,

@@ -435,30 +435,30 @@ pub(super) fn sidebar_rows(sidebar: &Sidebar, shows: &Shows, cx: &App) -> Vec<Ro
             continue;
         }
         options::sort_threads(&mut threads, sidebar.options);
-        let ids: BTreeSet<_> = threads.iter().map(|thread| &thread.id).collect();
-        let mut children: BTreeMap<&ThreadId, Vec<&Thread>> = BTreeMap::new();
-        for &thread in &threads {
-            if let Some(parent) = &thread.parent_thread_id {
-                children.entry(parent).or_default().push(thread);
-            }
-        }
-        let mut visited = BTreeSet::new();
-        for thread in &threads {
-            if thread
-                .parent_thread_id
-                .as_ref()
-                .is_none_or(|parent| !ids.contains(parent))
-            {
-                append_thread(&mut rows, thread, &children, &mut visited, 0, &scope);
-            }
-        }
-        for thread in &threads {
-            if !visited.contains(&thread.id) {
-                append_thread(&mut rows, thread, &children, &mut visited, 0, &scope);
-            }
-        }
+        append_threads(&mut rows, &threads, &scope);
     }
     rows
+}
+
+fn append_threads(rows: &mut Vec<Row>, threads: &[&Thread], scope: &Scope) {
+    let ids: BTreeSet<_> = threads.iter().map(|thread| &thread.id).collect();
+    let mut children: BTreeMap<&ThreadId, Vec<&Thread>> = BTreeMap::new();
+    for &thread in threads {
+        if let Some(parent) = &thread.parent_thread_id {
+            children.entry(parent).or_default().push(thread);
+        }
+    }
+    let roots = threads.iter().filter(|thread| {
+        thread
+            .parent_thread_id
+            .as_ref()
+            .is_none_or(|parent| !ids.contains(parent))
+    });
+    let mut visited = BTreeSet::new();
+    // Threads whose parents form a loop have no root, so every thread is offered after the roots.
+    for thread in roots.chain(threads) {
+        append_thread(rows, thread, &children, &mut visited, 0, scope);
+    }
 }
 
 fn append_thread(

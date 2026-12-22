@@ -135,6 +135,16 @@ pub(crate) fn argument<T: for<'de> Deserialize<'de>>(
     serde_json::from_value(from_host(args.value(ix)?)).map_err(error)
 }
 
+pub(crate) fn optional<T: for<'de> Deserialize<'de> + Default>(
+    args: &HostArguments,
+    ix: usize,
+) -> Result<T, HostError> {
+    args.get(ix).map_or_else(
+        || Ok(T::default()),
+        |value| serde_json::from_value(from_host(value)).map_err(error),
+    )
+}
+
 pub(crate) fn error(error: impl std::fmt::Display) -> HostError {
     HostError::new(error.to_string())
 }
