@@ -7,7 +7,7 @@ mod runtime;
 mod schedule;
 mod schema;
 
-pub(crate) use authoring::{command, contributions, development, icon, manifest, share};
+pub(crate) use authoring::{command, contributions, development, discover, icon, manifest, share};
 pub(crate) use install::{index, migrate, source};
 pub use runtime::keys;
 pub(crate) use runtime::log;
@@ -29,7 +29,8 @@ use kg_domain::{OpError, PluginId, ThemeFile};
 use serde_json::Value;
 
 pub use contributions::{Contributions, Follows, PanelContribution, Placement, StatusContribution};
-pub(crate) use host::{Discovered, PluginHostGlobal, discover};
+pub(crate) use discover::{Discovered, discover};
+pub(crate) use host::PluginHostGlobal;
 pub use host::{MountError, PluginHost, init, init_safe_mode};
 pub use index::shown;
 pub use manifest::{AgentChoice, OLD_UI_SENTENCE, Setting, ViewGrant, ViewScheme, WEB_UI_SINCE};

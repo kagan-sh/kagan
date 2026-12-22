@@ -77,7 +77,7 @@ fn the_log_queue_drops_messages_past_its_byte_budget(cx: &mut TestAppContext) {
     let store = crate::secret::Store::new(None, data.path().to_path_buf());
     let message = "x".repeat(64 * 1024);
     cx.update(|cx| {
-        let sink = crate::log::sink(cx, id.clone(), store);
+        let sink = crate::secret::sink(cx, id.clone(), store);
         for _ in 0..64 {
             sink(kg_script::LogLevel::Info, &message);
         }

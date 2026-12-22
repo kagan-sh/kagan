@@ -5,7 +5,7 @@ use crate::module::{HostArguments, HostError, HostModule, HostValue};
 use crate::runtime::async_runtime;
 use kg_core::{Workspace, WorkspaceEvent};
 use kg_domain::{
-    Event, InteractionOption, Link, Op, OpResult, Order, PendingInteraction, PendingInteractionId,
+    Event, InteractionOption, Op, OpResult, Order, PendingInteraction, PendingInteractionId,
     PluginId, ThreadId, ThreadOp,
 };
 use serde::Deserialize;
@@ -13,7 +13,7 @@ use serde::Deserialize;
 use crate::area::{
     argument, awaited, dispatch, dispatch_plugin, error, optional, to_host, with_app,
 };
-use crate::threads::{EventsOptions, shown_thread};
+use crate::threads::{EventsOptions, chat};
 
 // `items` reads 100 a call when the caller names no limit, and refuses more than 200.
 const ITEMS: u32 = 100;
@@ -31,21 +31,6 @@ pub(crate) fn module(plugin: &PluginId) -> HostModule {
         .async_function("cancel", cancel)
         .async_function("draft", crate::ui_host::draft)
         .async_function("setDraft", crate::ui_host::set_draft)
-}
-
-pub(crate) fn chat(id: &ThreadId, cx: &gpui::App) -> Result<(), HostError> {
-    shown_thread(id, cx)?;
-    let acp = Workspace::global(cx)
-        .read(cx)
-        .thread(id)
-        .is_some_and(|thread| thread.read(cx).record().link == Link::Acp);
-    if acp {
-        Ok(())
-    } else {
-        Err(HostError::new(format!(
-            "thread {id} is not a chat; its transcript is its terminal"
-        )))
-    }
 }
 
 fn items(

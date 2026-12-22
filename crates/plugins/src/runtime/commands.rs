@@ -5,8 +5,9 @@ use kg_core::Workspace;
 use kg_domain::{KeyPlatform, KeymapAction, OpResult, PluginId, PluginKeymap, ProjectId, ThreadId};
 use serde_json::{Map, Value, json};
 
-use crate::ask::{Job, ask};
+use crate::ask::ask;
 use crate::command::{BINDINGS, Command, CommandKind, CommandWhen};
+use crate::jobs::Job;
 use crate::module::HostError;
 use crate::{PluginHost, Result};
 

@@ -8,8 +8,9 @@ use kg_domain::{
 };
 use serde_json::Value;
 
-use crate::ask::{Job, ask};
+use crate::ask::ask;
 use crate::host::activate;
+use crate::jobs::Job;
 use crate::{Discovered, PluginHost, Result};
 
 use approve::{choose, options};
@@ -20,6 +21,7 @@ use install::{install, outdated, update, update_all};
 mod approve;
 mod config;
 mod develop;
+mod index;
 mod install;
 mod preview;
 mod rail;
@@ -96,8 +98,8 @@ pub(crate) async fn run(
             ..
         } => update_all(host, cx).await,
         PluginOp::Outdated => outdated(host, cx).await,
-        PluginOp::Index { op } => crate::index::run(host, op, cx).await,
-        PluginOp::Search { text } => crate::index::search(host, text, cx).await,
+        PluginOp::Index { op } => index::run(host, op, cx).await,
+        PluginOp::Search { text } => index::search(host, text, cx).await,
         PluginOp::Enable { id } => enable(host, id, cx).await,
         PluginOp::Disable { id } => disable(host, id, cx).await,
         PluginOp::Rail { id, action } => rail::rail(host, id, action, cx).await,

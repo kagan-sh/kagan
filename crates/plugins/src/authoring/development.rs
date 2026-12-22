@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use kg_domain::{OpError, OpResult};
 use tree_sitter::Node;
 
+use super::script::javascript_parser;
 use crate::{Result, discover};
 
 fn folder_error(path: &Path, error: std::io::Error) -> OpError {
@@ -141,45 +142,6 @@ pub(crate) fn check(root: &Path, data_dir: &Path) -> Result<Vec<String>> {
         }
     }
     Ok(warnings)
-}
-
-/// Every `.js` file under the plugin folder, sorted. Hidden folders and `node_modules` are skipped.
-pub(crate) fn plugin_scripts(root: &Path) -> Result<Vec<PathBuf>> {
-    let mut scripts = Vec::new();
-    let mut folders = vec![root.to_path_buf()];
-    while let Some(folder) = folders.pop() {
-        for entry in std::fs::read_dir(&folder)? {
-            let entry = entry?;
-            let file_type = entry.file_type()?;
-            if file_type.is_symlink() {
-                continue;
-            }
-            let path = entry.path();
-            let name = path
-                .file_name()
-                .unwrap_or_default()
-                .to_string_lossy()
-                .into_owned();
-            if file_type.is_dir() {
-                if !name.starts_with('.') && name != "node_modules" {
-                    folders.push(path);
-                }
-            } else if file_type.is_file()
-                && path.extension().is_some_and(|extension| extension == "js")
-            {
-                scripts.push(path);
-            }
-        }
-    }
-    scripts.sort();
-    Ok(scripts)
-}
-
-pub(crate) fn javascript_parser()
--> std::result::Result<tree_sitter::Parser, tree_sitter::LanguageError> {
-    let mut parser = tree_sitter::Parser::new();
-    parser.set_language(&tree_sitter_javascript::LANGUAGE.into())?;
-    Ok(parser)
 }
 
 fn walk(node: Node<'_>, mut visit: impl FnMut(Node<'_>) -> bool) -> bool {

@@ -11,7 +11,7 @@ mod calls;
 mod view;
 
 use calls::CALLS;
-pub(crate) use calls::{EventsOptions, shown_thread};
+pub(crate) use calls::{EventsOptions, chat, shown_thread};
 use view::PluginSidebar;
 pub(crate) use view::shown;
 

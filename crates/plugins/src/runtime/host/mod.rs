@@ -11,8 +11,9 @@ use kg_domain::{
 };
 use serde_json::{Map, Value};
 
-use crate::ask::{Job, post};
-use crate::jobs::Jobs;
+use crate::ask::post;
+use crate::discover::Schema;
+use crate::jobs::{Job, Jobs};
 use crate::manifest::{self, AgentChoice, Grant, Manifest};
 use crate::runtime::{async_runtime, blocking};
 use crate::secret;
@@ -31,7 +32,7 @@ mod views;
 
 pub(crate) use engine::{Bridge, Runtime as ScriptRuntime};
 
-pub(crate) use activation::{activate, discover};
+pub(crate) use activation::activate;
 pub(crate) use status::load_status;
 pub(crate) use tools::instruct;
 
@@ -383,17 +384,6 @@ pub(crate) struct Loading {
 }
 // Kept apart from the other settings so `host.settings()` never shows them. `None` until picked.
 pub(crate) type Agents = Rc<RefCell<BTreeMap<String, Option<AgentChoice>>>>;
-pub(crate) struct Discovered {
-    pub(crate) manifest: Manifest,
-    pub(crate) schemas: Vec<Schema>,
-    pub(crate) icon: Vec<u8>,
-    pub(crate) icons: BTreeMap<String, Vec<u8>>,
-    pub(crate) themes: Vec<(String, ThemeFile)>,
-}
-pub(crate) struct Schema {
-    pub(crate) value: Value,
-    pub(crate) validator: crate::schema::Validator,
-}
 pub(crate) struct Loaded {
     pub(crate) _runtime: ScriptRuntime,
     pub(crate) jobs: Rc<Jobs>,

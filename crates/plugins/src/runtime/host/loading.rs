@@ -5,7 +5,8 @@ use gpui::{App, AppContext as _, AsyncApp, Context, Entity, Task, WeakEntity};
 use kg_domain::{OpError, PluginId};
 use serde_json::Value;
 
-use super::{Active, Bridge, Loaded, Loading, PluginHost, Schema, ScriptRuntime, failed_earlier};
+use super::{Active, Bridge, Loaded, Loading, PluginHost, ScriptRuntime, failed_earlier};
+use crate::discover::Schema;
 use crate::jobs::Jobs;
 use crate::manifest::{self, Setting, Tool};
 use crate::module::HostModule;
@@ -186,7 +187,7 @@ fn start_script(
         secrets,
     } = in_flight;
     let (bridge, wakeup) = Bridge::new();
-    let log = crate::log::sink(cx, id.clone(), secrets.clone());
+    let log = secret::sink(cx, id.clone(), secrets.clone());
     let mut script_modules = kg_script::HostModules::new().data_dir(&data).log(log);
     for module in modules {
         script_modules = script_modules.module(module.bind(&bridge));

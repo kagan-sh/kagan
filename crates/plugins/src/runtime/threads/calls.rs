@@ -269,3 +269,18 @@ fn ask_person(args: &HostArguments) -> Result<Op, HostError> {
         fields: Some(fields),
     }))
 }
+
+pub(crate) fn chat(id: &ThreadId, cx: &gpui::App) -> Result<(), HostError> {
+    shown_thread(id, cx)?;
+    let acp = Workspace::global(cx)
+        .read(cx)
+        .thread(id)
+        .is_some_and(|thread| thread.read(cx).record().link == Link::Acp);
+    if acp {
+        Ok(())
+    } else {
+        Err(HostError::new(format!(
+            "thread {id} is not a chat; its transcript is its terminal"
+        )))
+    }
+}

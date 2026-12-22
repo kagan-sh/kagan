@@ -172,7 +172,7 @@ fn prompt(
     text: Option<String>,
 ) -> Result<impl Future<Output = Result<HostValue, HostError>> + Send + use<>, HostError> {
     let thread = ThreadId(arguments.string(0)?.to_owned());
-    with_app(|cx| crate::chat::chat(&thread, cx))??;
+    with_app(|cx| crate::threads::chat(&thread, cx))??;
     let writing = text.is_some();
     let replied = emit_ui(|reply, _| {
         Ok(HostUiEvent::ChatDraft {

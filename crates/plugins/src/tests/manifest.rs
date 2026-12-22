@@ -1262,7 +1262,7 @@ fn plugin_scripts_skip_symlinked_folders() {
     let outside = tempfile::tempdir().unwrap();
     std::fs::write(outside.path().join("evil.js"), "new Button()").unwrap();
     symlink(outside.path(), dir.path().join("linked")).unwrap();
-    let scripts = crate::development::plugin_scripts(dir.path()).unwrap();
+    let scripts = crate::authoring::script::plugin_scripts(dir.path()).unwrap();
     assert!(scripts.iter().any(|script| script.ends_with("main.js")));
     let root = dunce::canonicalize(dir.path()).unwrap();
     for script in &scripts {

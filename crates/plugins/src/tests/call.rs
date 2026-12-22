@@ -274,7 +274,7 @@ fn a_call_that_is_never_answered_times_out(cx: &mut TestAppContext) {
     let _pair = open_call_pair(cx, exporting(&["hang"]), CALLEE_MAIN, CALLER_MAIN);
     let pending = ask_pending(cx, "hang");
     cx.executor()
-        .advance_clock(crate::ask::CALL_TIMEOUT + Duration::from_secs(1));
+        .advance_clock(crate::jobs::CALL_TIMEOUT + Duration::from_secs(1));
     cx.run_until_parked();
     match cx.foreground_executor().block_test(pending).unwrap() {
         OpResult::ToolReply { text, is_error } => {
