@@ -1399,7 +1399,7 @@ fn a_manifest_key_reads_secondary_and_primary_as_a_shortcut_does() {
         ("primary-alt-z", KeyPlatform::Mac, "alt-cmd-z"),
     ] {
         assert_eq!(
-            crate::commands::checked_key(key, platform).unwrap(),
+            crate::command::checked_key(key, platform).unwrap(),
             want,
             "{key} on {platform:?}"
         );

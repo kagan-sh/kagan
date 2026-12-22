@@ -1,5 +1,5 @@
 use super::{CliGroup, Error};
-use crate::runtime::strip::forbidden_status_char;
+use crate::contributions::forbidden_status_char;
 
 const USAGE_CAP: usize = 200;
 

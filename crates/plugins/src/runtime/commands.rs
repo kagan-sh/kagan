@@ -3,91 +3,18 @@ use std::collections::BTreeMap;
 use gpui::{App, AsyncApp, Entity, Task};
 use kg_core::Workspace;
 use kg_domain::{KeyPlatform, KeymapAction, OpResult, PluginId, PluginKeymap, ProjectId, ThreadId};
-use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
 use crate::ask::{Job, ask};
+use crate::command::{BINDINGS, Command, CommandKind, CommandWhen};
 use crate::module::HostError;
 use crate::{PluginHost, Result};
-
-#[derive(Clone, Debug, PartialEq, gpui::Action)]
-#[action(no_json)]
-pub struct RunCommand {
-    plugin: PluginId,
-    command: String,
-}
-
-impl RunCommand {
-    #[must_use]
-    pub fn new(plugin: PluginId, command: String) -> Self {
-        Self { plugin, command }
-    }
-
-    #[must_use]
-    pub fn plugin(&self) -> &PluginId {
-        &self.plugin
-    }
-    #[must_use]
-    pub fn command(&self) -> &str {
-        &self.command
-    }
-}
 
 pub(crate) struct StartedCommand {
     pub(crate) activation: Option<u64>,
 }
 
-pub(crate) const BINDINGS: &str = "$hotkeys";
-
-pub(crate) const DESCRIPTION_CAP: usize = 200;
-
 pub(crate) const TITLE_CAP: usize = 40;
-
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum CommandKind {
-    #[default]
-    Action,
-    Toggle,
-}
-
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum CommandWhen {
-    #[default]
-    Always,
-    Thread,
-    Project,
-}
-
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-#[expect(
-    clippy::struct_excessive_bools,
-    reason = "each placement flag is an independent manifest key"
-)]
-pub(crate) struct Command {
-    pub(crate) id: String,
-    pub(crate) title: String,
-    #[serde(default)]
-    pub(crate) kind: CommandKind,
-    #[serde(default)]
-    pub(crate) description: Option<String>,
-    #[serde(default)]
-    pub(crate) icon: Option<String>,
-    #[serde(default)]
-    pub(crate) key: Option<String>,
-    #[serde(default)]
-    pub(crate) when: CommandWhen,
-    #[serde(default)]
-    pub(crate) header: bool,
-    #[serde(default)]
-    pub(crate) menu: bool,
-    #[serde(default)]
-    pub(crate) prompt: bool,
-    #[serde(default)]
-    pub(crate) settings: bool,
-}
 
 /// Where a command's key comes from. A key the person saved is bound before any manifest's.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -201,7 +128,10 @@ pub(crate) fn checked_command_title(text: &str) -> std::result::Result<String, H
             "command title is {count} characters; the cap is {TITLE_CAP}"
         )));
     }
-    if text.chars().any(crate::strip::forbidden_status_char) {
+    if text
+        .chars()
+        .any(crate::contributions::forbidden_status_char)
+    {
         return Err(HostError::new(format!(
             "command title must be one plain line of at most {TITLE_CAP} characters, with no control or bidi/format characters"
         )));
@@ -447,20 +377,6 @@ impl PluginHost {
             result
         })
     }
-}
-
-pub(crate) fn checked_key(key: &str, platform: KeyPlatform) -> Result<String> {
-    if key.trim().is_empty() {
-        return Err(kg_domain::OpError::Invalid("key cannot be empty".into()));
-    }
-    key.split_whitespace()
-        .map(|key| {
-            kg_core::parse_chord(key, platform)
-                .map(|key| key.unparse(kg_core::os(platform)))
-                .map_err(|error| kg_domain::OpError::Invalid(error.to_string()))
-        })
-        .collect::<Result<Vec<_>>>()
-        .map(|keys| keys.join(" "))
 }
 
 /// The plugin half of `kg keymap`: a command is `<plugin-id>:<command>`. Core checked the key.

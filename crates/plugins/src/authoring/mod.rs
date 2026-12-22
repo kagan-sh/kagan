@@ -1,3 +1,4 @@
+pub(crate) mod command;
 pub(crate) mod contributions;
 pub(crate) mod development;
 pub(crate) mod icon;

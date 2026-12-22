@@ -713,7 +713,7 @@ fn downloads_need_a_remote_hostname_and_a_byte_cap() {
         let error = read_manifest(dir.path()).unwrap_err().to_string();
         assert!(error.contains(expected), "host {host:?}: {error}");
     };
-    let hard = crate::downloads::HARD_MAX_DOWNLOAD_BYTES;
+    let hard = crate::manifest::fetch::HARD_MAX_DOWNLOAD_BYTES;
     rejected("http://127.0.0.1:3847", 1024, "remote hostname");
     rejected("http://localhost:3847", 1024, "remote hostname");
     rejected("localhost", 1024, "remote hostname");

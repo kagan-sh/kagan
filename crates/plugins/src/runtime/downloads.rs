@@ -14,11 +14,10 @@ use crate::area::{from_host, to_host};
 use crate::files::{self, Root};
 use crate::manifest::Download;
 use crate::manifest::Grant;
-use crate::manifest::fetch::{LocalHost, local_host};
+use crate::manifest::fetch::{HARD_MAX_DOWNLOAD_BYTES, LocalHost, local_host};
 use crate::module::{HostError, HostModule, HostValue};
 use crate::runtime::atomic::{AtomicStage, write_atomic};
 
-pub(crate) const HARD_MAX_DOWNLOAD_BYTES: u64 = 512 * 1024 * 1024;
 pub(crate) const MAX_CONCURRENT_NETWORK: usize = 4;
 const MAX_REDIRECTS: usize = 10;
 

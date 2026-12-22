@@ -86,7 +86,7 @@ fn a_command_description_is_optional_and_one_short_line() {
         ok.commands[0].description.as_deref(),
         Some("Rewrites the draft in place")
     );
-    let longest = "a".repeat(crate::commands::DESCRIPTION_CAP);
+    let longest = "a".repeat(crate::command::DESCRIPTION_CAP);
     let longest = parsed(&json!({
         "commands": [{ "id": "improve", "title": "Improve", "description": longest }]
     }));
@@ -94,7 +94,7 @@ fn a_command_description_is_optional_and_one_short_line() {
     for description in [
         " ".to_owned(),
         "two\nlines".to_owned(),
-        "a".repeat(crate::commands::DESCRIPTION_CAP + 1),
+        "a".repeat(crate::command::DESCRIPTION_CAP + 1),
     ] {
         let manifest = parsed(&json!({
             "commands": [{ "id": "improve", "title": "Improve", "description": description }]
@@ -252,8 +252,8 @@ fn a_secret_key_may_be_exactly_the_maximum() {
         );
         parsed(&json!({ "settings": settings }))
     };
-    let longest = "k".repeat(crate::secret::MAX_KEY);
-    let too_long = "k".repeat(crate::secret::MAX_KEY + 1);
+    let longest = "k".repeat(super::settings::MAX_KEY);
+    let too_long = "k".repeat(super::settings::MAX_KEY + 1);
     assert!(build(&longest).check_options().is_ok());
     assert!(matches!(
         build(&too_long).check_options(),

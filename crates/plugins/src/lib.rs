@@ -7,7 +7,7 @@ mod runtime;
 mod schedule;
 mod schema;
 
-pub(crate) use authoring::{contributions, development, icon, manifest, share};
+pub(crate) use authoring::{command, contributions, development, icon, manifest, share};
 pub(crate) use install::{index, migrate, source};
 pub use runtime::keys;
 pub(crate) use runtime::log;
@@ -73,30 +73,11 @@ pub fn contributions(cx: &App) -> Result<Vec<(PluginId, Contributions)>> {
         .collect())
 }
 
-pub use commands::{CommandContribution, CommandKind, CommandWhen, KeySource, RunCommand};
-
+pub use command::{CommandKind, CommandWhen};
+pub use commands::{CommandContribution, KeySource};
+pub use keys::RunCommand;
 #[cfg(any(test, feature = "test"))]
-#[must_use]
-pub fn fixture_approved(root: &std::path::Path, data: &std::path::Path, approved: Value) -> Value {
-    let Ok(read) = manifest::read(root, data) else {
-        return approved;
-    };
-    let grant = manifest::Grant::of(&read);
-    let Value::Object(mut fields) = approved else {
-        return approved;
-    };
-    if !fields.contains_key("tools")
-        && let Ok(tools) = serde_json::to_value(&grant.tools)
-    {
-        fields.insert("tools".to_owned(), tools);
-    }
-    if !fields.contains_key("text_hash")
-        && let Some(hash) = grant.text_hash
-    {
-        fields.insert("text_hash".to_owned(), Value::String(hash));
-    }
-    Value::Object(fields)
-}
+pub use manifest::fixture_approved;
 
 /// A theme an enabled plugin ships.
 #[derive(Clone, Copy, Debug)]

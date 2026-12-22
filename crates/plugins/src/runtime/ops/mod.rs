@@ -10,7 +10,6 @@ use serde_json::Value;
 
 use crate::ask::{Job, ask};
 use crate::host::activate;
-use crate::manifest::Grant;
 use crate::{Discovered, PluginHost, Result};
 
 use approve::{choose, options};
@@ -24,15 +23,6 @@ mod develop;
 mod install;
 mod preview;
 mod rail;
-
-pub(crate) fn approved(record: &Plugin) -> Result<Grant> {
-    serde_json::from_value(record.approved.clone()).map_err(|error| {
-        OpError::Invalid(format!(
-            "plugin {}: the stored approval cannot be read; approve it again ({error})",
-            record.id
-        ))
-    })
-}
 
 pub(crate) async fn run(
     host: &Entity<PluginHost>,

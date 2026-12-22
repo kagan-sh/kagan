@@ -4,13 +4,13 @@ use gpui::{AsyncApp, Entity};
 use kg_core::{Requester, Workspace};
 use kg_domain::{OpError, OpResult, Plugin, PluginId, ThreadId};
 
-use crate::manifest::Grant;
+use crate::manifest::{Grant, approved};
 use crate::source::{Fetched, Source, fetch};
 use crate::{PluginHost, Result};
 
 use super::approve::{approve, choose, options};
 use super::install::keep;
-use super::{approved, record, start};
+use super::{record, start};
 use crate::host::{Hold, hold};
 
 pub(in crate::runtime::ops) async fn new(

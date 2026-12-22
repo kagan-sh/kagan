@@ -4,12 +4,33 @@
 use std::rc::Rc;
 
 use gpui::{App, KeyBinding, KeyBindingContextPredicate, is_unbind};
-use kg_domain::KeyPlatform;
-
-use crate::commands::RunCommand;
+use kg_domain::{KeyPlatform, PluginId};
 
 /// The context the window's keys are bound in. They apply while the window has focus.
 pub const WINDOW_CONTEXT: &str = "Kagan";
+
+#[derive(Clone, Debug, PartialEq, gpui::Action)]
+#[action(no_json)]
+pub struct RunCommand {
+    plugin: PluginId,
+    command: String,
+}
+
+impl RunCommand {
+    #[must_use]
+    pub fn new(plugin: PluginId, command: String) -> Self {
+        Self { plugin, command }
+    }
+
+    #[must_use]
+    pub fn plugin(&self) -> &PluginId {
+        &self.plugin
+    }
+    #[must_use]
+    pub fn command(&self) -> &str {
+        &self.command
+    }
+}
 
 /// A key sequence that is taken, and what takes it, by its `kg keymap` name.
 pub type Taken = (Vec<String>, String);

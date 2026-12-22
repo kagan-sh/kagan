@@ -17,8 +17,6 @@ const HIDDEN: &str = "[secret]";
 /// Windows Credential Manager keeps at most 2560 bytes of UTF-16, so every system takes
 /// the same 1024 bytes.
 pub(crate) const MAX_BYTES: usize = 1024;
-/// The account names the key, and Windows Credential Manager caps it at 513 characters.
-pub(crate) const MAX_KEY: usize = 64;
 
 #[derive(Debug, thiserror::Error)]
 pub(crate) enum Error {

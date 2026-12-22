@@ -4,7 +4,7 @@ use crate::module::{HostArguments, HostError, HostValue};
 use gpui::{App, AppContext as _, Context, Entity, Global};
 
 use crate::area::with_app;
-use crate::authoring::contributions::StatusContribution;
+use crate::authoring::contributions::{StatusContribution, forbidden_status_char};
 use kg_domain::PluginId;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -143,19 +143,6 @@ fn status_text(text: &str) -> Result<String, HostError> {
         )));
     }
     Ok(text.to_owned())
-}
-
-pub(crate) fn forbidden_status_char(ch: char) -> bool {
-    ch.is_control()
-        || matches!(
-            ch,
-            '\u{061C}'
-                | '\u{200B}'..='\u{200F}'
-                | '\u{2028}'..='\u{202E}'
-                | '\u{2060}'..='\u{2064}'
-                | '\u{2066}'..='\u{2069}'
-                | '\u{FEFF}'
-        )
 }
 
 struct Options {

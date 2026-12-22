@@ -5,11 +5,11 @@ use kg_core::{Requester, Workspace};
 use kg_domain::{ConfigOp, OpError, OpResult, PluginId, ProjectId, ThreadId};
 use serde_json::Value;
 
-use crate::manifest::{self, AgentChoice, Setting};
+use crate::manifest::{self, AgentChoice, Setting, approved};
 use crate::{PluginHost, Result};
 
 use super::approve::approve_folder;
-use super::{approved, record};
+use super::record;
 use crate::host::{Hold, hold};
 
 pub(in crate::runtime::ops) async fn config(

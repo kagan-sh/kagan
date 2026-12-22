@@ -9,7 +9,7 @@ use kg_domain::{OpError, PluginId};
 use serde_json::{Map, Value};
 
 use crate::manifest::{self, AgentChoice, Grant, Setting};
-use crate::{Level, Result, commands, runtime::blocking, schedule};
+use crate::{Level, Result, command, runtime::blocking, schedule};
 
 use super::{Active, Discovered, Hold, PluginHost, Schema, hold};
 
@@ -103,7 +103,7 @@ pub(crate) async fn activate(
         });
         return Ok(());
     }
-    let approved = crate::ops::approved(record)?;
+    let approved = crate::manifest::approved(record)?;
     let asked = Grant::of(&discovered.manifest);
     if !asked.within(&approved) {
         host.update(cx, |host, cx| {
@@ -124,7 +124,7 @@ pub(crate) async fn activate(
     let (settings, agents) =
         stored_settings(&record.id, &discovered.manifest.settings, &workspace, cx).await?;
     load_secrets(host, &record.id, discovered.manifest.settings.secrets(), cx).await;
-    let bindings = plugin_setting(&record.id, &workspace, commands::BINDINGS, cx).await?;
+    let bindings = plugin_setting(&record.id, &workspace, command::BINDINGS, cx).await?;
     let bindings = bindings
         .map(serde_json::from_value)
         .transpose()

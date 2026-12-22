@@ -1,6 +1,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 
+use kg_domain::{OpError, Plugin};
 use serde::{Deserialize, Serialize};
+#[cfg(any(test, feature = "test"))]
+use serde_json::Value;
 
 use super::fetch::{
     Clipboard, Download, Env, Fetch, FetchKind, Method, Powers, Program, ProgramSource, Sidecar,
@@ -408,4 +411,36 @@ fn megabytes(max_bytes: u64) -> String {
         return "< 1 MB".into();
     }
     format!("{} MB", max_bytes.div_ceil(1024 * 1024))
+}
+
+pub(crate) fn approved(record: &Plugin) -> crate::Result<Grant> {
+    serde_json::from_value(record.approved.clone()).map_err(|error| {
+        OpError::Invalid(format!(
+            "plugin {}: the stored approval cannot be read; approve it again ({error})",
+            record.id
+        ))
+    })
+}
+
+#[cfg(any(test, feature = "test"))]
+#[must_use]
+pub fn fixture_approved(root: &std::path::Path, data: &std::path::Path, approved: Value) -> Value {
+    let Ok(read) = super::read(root, data) else {
+        return approved;
+    };
+    let grant = Grant::of(&read);
+    let Value::Object(mut fields) = approved else {
+        return approved;
+    };
+    if !fields.contains_key("tools")
+        && let Ok(tools) = serde_json::to_value(&grant.tools)
+    {
+        fields.insert("tools".to_owned(), tools);
+    }
+    if !fields.contains_key("text_hash")
+        && let Some(hash) = grant.text_hash
+    {
+        fields.insert("text_hash".to_owned(), Value::String(hash));
+    }
+    Value::Object(fields)
 }
