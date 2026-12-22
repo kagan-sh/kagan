@@ -3,6 +3,7 @@ use kg_domain::OpError;
 use kg_store::Store;
 use tokio::sync::oneshot;
 
+use crate::common::missing;
 use crate::runtime::{Runtime, RuntimeTask};
 
 pub(crate) type Result<T> = std::result::Result<T, OpError>;
@@ -77,6 +78,29 @@ impl Database {
         self.call(move |store| store.project(&lookup))
             .await?
             .ok_or_else(|| OpError::NotFound(format!("project {id} not found")))
+    }
+
+    pub(crate) async fn ready_environment(
+        &self,
+        id: &kg_domain::ThreadId,
+    ) -> Result<kg_domain::Environment> {
+        let lookup = id.clone();
+        let record = self
+            .call(move |store| store.thread(&lookup))
+            .await?
+            .ok_or_else(|| missing("thread", id))?;
+        let environment_id = record
+            .environment_id
+            .ok_or_else(|| OpError::Invalid("thread has no environment".into()))?;
+        let lookup = environment_id.clone();
+        let environment = self
+            .call(move |store| store.environment(&lookup))
+            .await?
+            .ok_or_else(|| missing("environment", &environment_id))?;
+        if environment.status != kg_domain::EnvironmentStatus::Ready {
+            return Err(OpError::Failed("environment is not ready".into()));
+        }
+        Ok(environment)
     }
 
     pub(crate) async fn conversation(

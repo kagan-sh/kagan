@@ -23,11 +23,13 @@ use crate::{Environment, Project, Requester, Thread};
 pub(crate) mod approval;
 mod clock;
 mod data;
+mod events;
 pub use data::{seed_preview, seed_preview_interactive};
 pub(crate) mod entity;
 mod keymap;
 mod lifecycle;
 mod plugins;
+mod programs;
 pub(crate) mod questions;
 pub use questions::{ConfirmRole, NO_ONE_HERE};
 pub(crate) mod recovery;
@@ -36,8 +38,10 @@ mod state;
 
 pub(crate) use clock::{changed, database, runtime, time};
 pub(crate) use data::{PreviewMode, open_data};
+pub(crate) use lifecycle::drive;
 pub use plugins::Permit;
 pub(crate) use plugins::forward;
+pub(crate) use programs::{program_environment_of, program_home_of};
 pub(crate) use questions::{
     DeleteAnswer, Reply, Waiting, WaitingKind, approve, ask_archived_delete,
 };
@@ -620,7 +624,7 @@ fn shown_preview(
         let result =
             crate::dispatch::execute(&this, Op::Preview(preview), requester, None, cx).await?;
         // Without a window there is no tab to show; the read itself still succeeded.
-        let _ = crate::dispatch::ui::drive(
+        let _ = crate::workspace::drive(
             &this,
             crate::UiJob::Preview {
                 thread: thread_id,

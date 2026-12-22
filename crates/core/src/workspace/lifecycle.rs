@@ -1,8 +1,11 @@
 use std::path::Path;
 use std::time::Duration;
 
-use gpui::{App, Task};
-use kg_domain::{Op, OpError};
+use gpui::{App, AsyncApp, Task, WeakEntity};
+use kg_domain::{Op, OpError, OpResult, UI_UNAVAILABLE};
+
+use crate::common::closed;
+use crate::dispatch::ui::{UiDispatch, UiJob};
 
 use crate::host::database::Result;
 
@@ -12,7 +15,7 @@ impl Workspace {
     pub fn set_plugin_host(&mut self, dispatch: PluginDispatch) {
         self.plugins = Some(dispatch);
     }
-    pub fn set_ui_driver(&mut self, dispatch: crate::dispatch::ui::UiDispatch) {
+    pub fn set_ui_driver(&mut self, dispatch: UiDispatch) {
         self.ui = Some(dispatch);
     }
     pub(crate) fn end_programs(&mut self) {
@@ -147,5 +150,22 @@ impl Workspace {
     #[must_use]
     pub fn data_dir(&self) -> &Path {
         &self.data_dir
+    }
+}
+
+pub(crate) async fn drive(
+    this: &WeakEntity<Workspace>,
+    job: UiJob,
+    cx: &mut AsyncApp,
+) -> Result<OpResult> {
+    let driver = this
+        .update(cx, |workspace, _| workspace.ui.clone())
+        .map_err(closed)?;
+    match driver {
+        Some(driver) => cx.update(|cx| driver(job, cx)).await,
+        None => match job {
+            UiJob::Diff(_) => Err(OpError::NotFound("no open window".into())),
+            _ => Err(OpError::Failed(UI_UNAVAILABLE.into())),
+        },
     }
 }

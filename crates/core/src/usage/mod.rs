@@ -1,4 +1,5 @@
 mod agy;
+mod ask;
 mod claude;
 mod codex;
 mod http;
@@ -8,13 +9,16 @@ use std::ffi::OsString;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use gpui::{AsyncApp, WeakEntity};
-use kg_domain::{OpResult, UsageAccount, UsageOp, UsageProvider, UsageStatus, UsageView, prefs};
+use kg_domain::{UsageAccount, UsageOp, UsageProvider, UsageStatus};
 
-use crate::Workspace;
-use crate::common::closed;
-use crate::host::database::{Database, Result};
 use crate::runtime::Runtime;
+
+pub(crate) use ask::run;
+#[cfg(any(test, feature = "test"))]
+pub use ask::{
+    advance_usage_clock, use_agy_path, use_agy_timeout, use_claude_path, use_claude_timeout,
+    use_codex_source, use_codex_timeout,
+};
 
 const FRESH_FOR: Duration = Duration::from_secs(120);
 const FLOOR: Duration = Duration::from_secs(30);
@@ -271,121 +275,4 @@ pub(super) fn as_time(value: &serde_json::Value) -> Option<i64> {
         .parse::<jiff::Timestamp>()
         .ok()
         .map(jiff::Timestamp::as_second)
-}
-
-#[cfg(any(test, feature = "test"))]
-pub fn use_codex_source(
-    cx: &mut gpui::App,
-    codex_home: Option<std::path::PathBuf>,
-    codex_url: String,
-) {
-    let workspace = Workspace::global(cx);
-    workspace.update(cx, |workspace, _| {
-        workspace.usage.use_source(codex_home, codex_url);
-    });
-}
-
-/// Where the Claude Code CLI is searched for: a PATH, or `None` for no PATH.
-#[cfg(any(test, feature = "test"))]
-pub fn use_claude_path(cx: &mut gpui::App, path: Option<std::ffi::OsString>) {
-    let workspace = Workspace::global(cx);
-    workspace.update(cx, |workspace, _| workspace.usage.use_claude_path(path));
-}
-
-#[cfg(any(test, feature = "test"))]
-pub fn use_claude_timeout(cx: &mut gpui::App, timeout: Duration) {
-    let workspace = Workspace::global(cx);
-    workspace.update(cx, |workspace, _| {
-        workspace.usage.use_claude_timeout(timeout);
-    });
-}
-
-#[cfg(any(test, feature = "test"))]
-pub fn use_codex_timeout(cx: &mut gpui::App, timeout: Duration) {
-    let workspace = Workspace::global(cx);
-    workspace.update(cx, |workspace, _| workspace.usage.use_timeout(timeout));
-}
-
-#[cfg(any(test, feature = "test"))]
-pub fn use_agy_path(
-    cx: &mut gpui::App,
-    path: Option<std::ffi::OsString>,
-    home: Option<std::path::PathBuf>,
-) {
-    let workspace = Workspace::global(cx);
-    workspace.update(cx, |workspace, _| workspace.usage.use_agy_path(path, home));
-}
-
-#[cfg(any(test, feature = "test"))]
-pub fn use_agy_timeout(cx: &mut gpui::App, timeout: Duration) {
-    let workspace = Workspace::global(cx);
-    workspace.update(cx, |workspace, _| workspace.usage.use_agy_timeout(timeout));
-}
-
-#[cfg(any(test, feature = "test"))]
-pub fn advance_usage_clock(cx: &mut gpui::App, by: Duration) {
-    let workspace = Workspace::global(cx);
-    workspace.update(cx, |workspace, _| workspace.usage.advance(by));
-}
-
-async fn enabled(database: &Database) -> bool {
-    database
-        .call(|store| store.setting(prefs::USAGE_LIMITS))
-        .await
-        .ok()
-        .flatten()
-        .and_then(|value| value.as_bool())
-        .unwrap_or(prefs::USAGE_LIMITS_DEFAULT)
-}
-
-pub(crate) async fn run(
-    this: &WeakEntity<Workspace>,
-    database: &Database,
-    op: UsageOp,
-    cx: &mut AsyncApp,
-) -> Result<OpResult> {
-    if !enabled(database).await {
-        this.update(cx, |workspace, _| workspace.usage.clear())
-            .map_err(closed)?;
-        return Ok(OpResult::Usage(UsageView {
-            enabled: false,
-            accounts: Vec::new(),
-        }));
-    }
-    let (asks, sources, started, runtime) = this
-        .update(cx, |workspace, _| {
-            let now = workspace.usage.now();
-            (
-                workspace.usage.plan(op, now),
-                workspace.usage.sources.clone(),
-                now,
-                workspace.runtime.clone(),
-            )
-        })
-        .map_err(closed)?;
-    let now = kg_domain::unix_now();
-    let reads: Vec<_> = asks
-        .into_iter()
-        .map(|provider| {
-            let sources = sources.clone();
-            let task = runtime.spawn(async move {
-                crate::blocking::off_thread(move || read(provider, &sources, now)).await
-            });
-            (provider, task)
-        })
-        .collect();
-    for (provider, task) in reads {
-        let answer = task.await;
-        this.update(cx, |workspace, _| {
-            workspace.usage.apply(provider, answer, started);
-        })
-        .map_err(closed)?;
-    }
-    let accounts = this
-        .update(cx, |workspace, _| workspace.usage.accounts())
-        .map_err(closed)?;
-    Ok(OpResult::Usage(UsageView {
-        enabled: true,
-        accounts,
-    }))
 }

@@ -7,7 +7,8 @@ use kg_terminal::Exit;
 use crate::Workspace;
 use crate::common::closed;
 use crate::host::database::Result;
-use crate::thread::finish::{End, StopReason, ended, stopped};
+use crate::thread::StopReason;
+use crate::thread::finish::{End, ended, stopped};
 
 use super::Run;
 use super::Shown;

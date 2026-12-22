@@ -28,8 +28,8 @@ pub(super) async fn launch(
     opening: Opening,
     cx: &mut AsyncApp,
 ) -> Result<Launch> {
-    let environment = crate::host::program::program_environment_of(this, cx);
-    let home = crate::host::program::program_home_of(this, cx);
+    let environment = crate::workspace::program_environment_of(this, cx);
+    let home = crate::workspace::program_home_of(this, cx);
     let provider = record.provider.trim().to_owned();
     let direct_acp = crate::workspace::database(this, cx)?
         .call(move |store| {

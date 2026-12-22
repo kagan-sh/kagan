@@ -8,7 +8,7 @@ use kg_terminal::Grid;
 
 use crate::common::closed;
 use crate::host::database::Result;
-use crate::thread::finish::StopReason;
+use crate::thread::StopReason;
 use crate::thread::turn_state::{Change, Signal, Source, TurnState};
 use crate::{Thread, Workspace, WorkspaceEvent};
 

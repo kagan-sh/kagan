@@ -17,6 +17,7 @@ mod program;
 pub(crate) mod queue;
 mod read;
 mod run;
+mod run_state;
 mod search;
 pub(crate) mod terminal;
 pub(crate) mod turn_state;
@@ -24,8 +25,6 @@ pub(crate) mod turn_state;
 pub(crate) use agent::note_with;
 pub(crate) use archive::sweep_archived;
 
-pub(crate) use extra::Extras;
-pub(crate) use finish::StopReason;
 pub(crate) use gitdir::linked_git_common_dir;
 pub(crate) use halt::{retire, stop};
 pub(crate) use interaction::Raised;
@@ -36,12 +35,12 @@ pub(crate) use program::{AcpForwardedOptions, resolve_program};
 pub(crate) use program::{ResolveError, resolve_acp};
 pub(crate) use read::{wait, wait_event};
 pub(crate) use run::{PreparedRun, commit as commit_run, start_run};
+pub(crate) use run_state::{Extras, Run, Shown, StopReason, Watch};
 pub(crate) use search::search;
 pub(crate) use terminal::exited;
 #[cfg(test)]
 pub(crate) use terminal::remember;
 pub(crate) use terminal::start_again;
-pub(crate) use terminal::{Run, Shown, Watch};
 
 use gpui::{App, AsyncApp, Entity, Task, WeakEntity};
 use kg_domain::{
@@ -581,29 +580,6 @@ pub(crate) fn thread(
     this.update(cx, |workspace, _| workspace.threads.get(id).cloned())
         .map_err(closed)?
         .ok_or_else(|| missing("thread", id))
-}
-
-pub(crate) async fn ready_environment(
-    database: &Database,
-    id: &ThreadId,
-) -> Result<kg_domain::Environment> {
-    let lookup = id.clone();
-    let record = database
-        .call(move |store| store.thread(&lookup))
-        .await?
-        .ok_or_else(|| missing("thread", id))?;
-    let environment_id = record
-        .environment_id
-        .ok_or_else(|| OpError::Invalid("thread has no environment".into()))?;
-    let lookup = environment_id.clone();
-    let environment = database
-        .call(move |store| store.environment(&lookup))
-        .await?
-        .ok_or_else(|| missing("environment", &environment_id))?;
-    if environment.status != kg_domain::EnvironmentStatus::Ready {
-        return Err(OpError::Failed("environment is not ready".into()));
-    }
-    Ok(environment)
 }
 
 pub(crate) fn child_notice(title: &str, error: Option<&str>, before_turn: bool) -> String {

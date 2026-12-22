@@ -1,6 +1,6 @@
 use async_channel::Sender;
 use gpui::{AsyncApp, Entity, WeakEntity};
-use kg_domain::{OpError, OpResult, PendingInteractionId, ThreadId, Timestamp};
+use kg_domain::{OpError, OpResult, PendingInteractionId, ThreadId};
 
 use crate::common::{closed, id};
 use crate::host::database::Result;
@@ -12,8 +12,10 @@ use fields::{trim_label, validate_fields};
 
 mod answer;
 mod fields;
+mod raised;
 
 pub(crate) use answer::{answer, cancel};
+pub(crate) use raised::Raised;
 
 pub(crate) struct Ask {
     pub(crate) id: ThreadId,
@@ -30,14 +32,6 @@ pub(crate) struct Question {
     pub(crate) options: Vec<kg_domain::InteractionOption>,
     pub(crate) fields: Option<Vec<kg_domain::AskField>>,
     pub(crate) other: bool,
-}
-
-#[derive(Clone)]
-pub(crate) struct Raised {
-    pub(crate) id: PendingInteractionId,
-    thread_id: ThreadId,
-    asked_at: Timestamp,
-    attention_before: Timestamp,
 }
 
 pub(crate) async fn raise(

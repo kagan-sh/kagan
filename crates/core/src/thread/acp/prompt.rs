@@ -394,7 +394,7 @@ async fn prepare(
     cx: &mut AsyncApp,
 ) -> Result<Prepared> {
     let folder = crate::workspace::database(this, cx)?;
-    let folder = crate::thread::ready_environment(&folder, id).await?.path;
+    let folder = folder.ready_environment(id).await?.path;
     let data_dir = this
         .update(cx, |workspace, _| workspace.data_dir().to_path_buf())
         .map_err(closed)?;

@@ -5,7 +5,7 @@ use kg_domain::{
     Event, EventKind, Link, NotifyReason, OpResult, ThreadId, TurnOutcome, WaitOutcome,
 };
 
-use super::terminal::Shown;
+use super::run_state::Shown;
 use crate::{Workspace, WorkspaceEvent};
 
 // A parent that just got a line may still be starting its turn; hold the next line this long.

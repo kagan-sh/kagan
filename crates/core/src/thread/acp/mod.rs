@@ -1,13 +1,12 @@
 use gpui::{AsyncApp, Entity, WeakEntity};
-use kg_domain::{Attachment, Conversation, Cursor, ForkSource, Link, OpError, OpResult, ThreadId};
+use kg_domain::{Conversation, ForkSource, Link, OpError, OpResult, ThreadId};
 
 use crate::Thread;
+use crate::Workspace;
 use crate::common::closed;
 use crate::host::database::Result;
-use crate::runtime::RuntimeTask;
 use crate::thread::agent::Start;
 use crate::thread::turn_state::Source;
-use crate::{Workspace, thread::Raised};
 
 pub(super) mod adapter;
 mod attach;
@@ -19,6 +18,7 @@ mod end;
 pub(crate) mod fake;
 mod guard;
 mod launch;
+mod link;
 mod map;
 mod mention;
 mod option;
@@ -36,9 +36,10 @@ mod wire;
 #[path = "acp_test.rs"]
 mod tests;
 
-use client::{AcpCommand, FileSupport, Opening};
+use client::{AcpCommand, Opening};
 use consume::consume;
 use end::withdraw_questions;
+pub(crate) use link::{Acp, Edit, EditOutcome};
 pub(crate) use option::last_options;
 pub(super) use prompt::prompt;
 
@@ -49,52 +50,6 @@ const NOT_A_TERMINAL: &str =
 pub(crate) enum Open {
     Stored,
     Edit(Edit),
-}
-
-pub(crate) enum EditOutcome {
-    Opened,
-    FailedBeforeRewind(String),
-    FailedAfterRewind(String),
-}
-
-pub(crate) struct Edit {
-    pub(crate) source: Conversation,
-    pub(crate) cursor: Option<Cursor>,
-    pub(crate) history: String,
-    pub(crate) seq: u64,
-    pub(crate) text: String,
-    pub(crate) attachments: Vec<Attachment>,
-    pub(crate) opened: async_channel::Sender<EditOutcome>,
-}
-
-pub(crate) struct Acp {
-    commands: async_channel::Sender<AcpCommand>,
-    pub(super) raised: Vec<Raised>,
-    // The capabilities the agent advertised, once its session opened: before that nothing is
-    // known, and a prompt with files waits rather than claiming the agent cannot take them.
-    files: Option<FileSupport>,
-    // The session's request carried the note; before it opens, the `kg mcp` server keeps it.
-    pub(crate) note: bool,
-    edit: Option<Edit>,
-    placed: std::collections::HashMap<String, u64>,
-    prompted: Option<u64>,
-    unplaced: Option<map::Cursor>,
-    _connection: RuntimeTask<()>,
-}
-
-impl Acp {
-    fn send(&self, command: AcpCommand) -> bool {
-        self.commands.try_send(command).is_ok()
-    }
-
-    pub(super) fn editing(&self) -> bool {
-        self.edit.is_some()
-    }
-
-    #[cfg(test)]
-    pub(crate) fn close(&self) {
-        self.commands.close();
-    }
 }
 
 pub(super) async fn start(

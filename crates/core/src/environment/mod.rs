@@ -11,17 +11,21 @@ use crate::Workspace;
 use crate::common::{closed, id, missing};
 use crate::host::database::{Database, Result};
 
+mod branch;
 mod checkout;
 mod maintenance;
 mod personal;
+mod prepared;
 mod restore;
 mod script;
 
+pub(crate) use branch::{branches, set_base, setup};
 pub(crate) use maintenance::{
     Retirement, drop_expired_screens, finish_removal, leftovers, removal_refusal, remove_again,
     remove_folder, sweep,
 };
 pub(crate) use personal::{describe, personal_folders};
+pub(crate) use prepared::{Prepared, Provisioned};
 pub(crate) use restore::restore;
 pub(crate) use script::consent_key;
 pub(crate) use script::pinned_setup;
@@ -29,18 +33,6 @@ pub(crate) use script::pinned_setup;
 pub(crate) use script::run_script;
 #[cfg(test)]
 pub(crate) use script::{SetupEnd, become_ready, shell_from};
-
-pub(crate) enum Prepared {
-    Reuse(EnvironmentId),
-    Inherit(EnvironmentId),
-    Checkout(PathBuf),
-    Managed(Provisioned),
-}
-
-pub(crate) struct Provisioned {
-    pub(crate) environment: Environment,
-    notices: Vec<String>,
-}
 
 enum ProvisionMiss {
     Discard(OpError),

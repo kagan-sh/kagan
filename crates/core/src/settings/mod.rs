@@ -52,7 +52,7 @@ pub(crate) async fn theme(
             Ok(OpResult::Theme(settings))
         }
         ThemeOp::New { id, from } => {
-            crate::dispatch::ui::drive(this, crate::UiJob::NewTheme { id, from }, cx).await
+            crate::workspace::drive(this, crate::UiJob::NewTheme { id, from }, cx).await
         }
         ThemeOp::Folder => {
             let dir = this

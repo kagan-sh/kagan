@@ -15,29 +15,6 @@ use super::turn::{Spin, ended_turn, follow, screen_hash, waiting};
 const STREAM_TICK: Duration = Duration::from_millis(33);
 const DEADLINE_SLACK: Duration = Duration::from_millis(1);
 
-pub(crate) struct Watch {
-    pub(crate) tx: async_channel::Sender<()>,
-    pub(crate) rx: async_channel::Receiver<()>,
-    #[cfg(any(test, feature = "test"))]
-    pub(crate) ticks: usize,
-}
-
-impl Watch {
-    pub(crate) fn new() -> Self {
-        let (tx, rx) = async_channel::bounded(1);
-        Self {
-            tx,
-            rx,
-            #[cfg(any(test, feature = "test"))]
-            ticks: 0,
-        }
-    }
-
-    pub(crate) fn wake(&self) {
-        let _ = self.tx.try_send(());
-    }
-}
-
 pub(super) async fn persist(
     this: &WeakEntity<Workspace>,
     keep: Vec<(ThreadId, u64, Finished)>,

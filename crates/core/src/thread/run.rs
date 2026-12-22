@@ -4,6 +4,10 @@ use kg_domain::{
     ThreadStatus, program_label,
 };
 
+mod prepared;
+
+pub(crate) use prepared::PreparedRun;
+
 use super::program::resolve_acp_in;
 use super::{clean_title, resolve_program};
 use crate::Workspace;
@@ -44,29 +48,6 @@ pub(crate) fn worktree_branch(
     }
 }
 
-pub(crate) struct PreparedRun {
-    thread_id: ThreadId,
-    project: kg_domain::Project,
-    pub(crate) environment: crate::environment::Prepared,
-    title: String,
-    pub(crate) title_locked: bool,
-    program: String,
-    link: kg_domain::Link,
-    visibility: kg_domain::Visibility,
-    parent_thread_id: Option<ThreadId>,
-    quiet: bool,
-    lifecycle_owner_thread_id: Option<ThreadId>,
-    metadata: Option<kg_domain::Metadata>,
-    pub(crate) seed: Option<kg_store::Seed>,
-    pub(crate) seed_notice: Option<EventKind>,
-}
-
-impl PreparedRun {
-    pub(crate) fn thread_id(&self) -> &ThreadId {
-        &self.thread_id
-    }
-}
-
 // The name of the one saved program whose line is `line`. Two names can share a line, and then
 // the line does not say which one was picked, so the program's own name is used instead.
 async fn saved_name(database: &Database, line: &str) -> Result<Option<String>> {
@@ -87,8 +68,8 @@ pub(crate) async fn prepare(
     run: Run,
     cx: &mut AsyncApp,
 ) -> Result<PreparedRun> {
-    let environment = crate::host::program::program_environment_of(this, cx);
-    let home = crate::host::program::program_home_of(this, cx);
+    let environment = crate::workspace::program_environment_of(this, cx);
+    let home = crate::workspace::program_home_of(this, cx);
     let data_dir = this
         .read_with(cx, |workspace, _| workspace.data_dir.clone())
         .map_err(closed)?;

@@ -4,15 +4,10 @@ use kg_domain::{EventKind, OpResult, ThreadId, ThreadStatus, TurnOutcome};
 use crate::Workspace;
 use crate::common::closed;
 use crate::host::database::Result;
+use crate::thread::StopReason;
 use crate::thread::halt::{settle, status};
 use crate::thread::terminal::done;
 use crate::thread::turn_state::Signal;
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum StopReason {
-    Stop,
-    Quit,
-}
 
 pub(crate) fn stopped(reason: StopReason) -> End {
     End {
