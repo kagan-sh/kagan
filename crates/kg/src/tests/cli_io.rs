@@ -395,8 +395,8 @@ fn browser_fill_reads_a_file_or_stdin_and_sends_the_text() {
 
 #[test]
 fn install_sends_a_bare_name_to_the_indexes_and_a_folder_as_its_path() {
-    use crate::cli::paths;
-    let source = |args: &[&str]| match paths(parse(args)).unwrap() {
+    use crate::cli::paths::absolute;
+    let source = |args: &[&str]| match absolute(parse(args)).unwrap() {
         Op::Plugin(PluginOp::Install { source, .. }) => source,
         Op::Plugin(PluginOp::Index {
             op: IndexOp::Add { location },
@@ -426,10 +426,10 @@ fn install_sends_a_bare_name_to_the_indexes_and_a_folder_as_its_path() {
 
 #[test]
 fn a_browser_screenshot_path_is_absolute_from_the_cli_cwd() {
-    use crate::cli::paths;
+    use crate::cli::paths::absolute;
     let Op::Browser(BrowserOp::Screenshot {
         path: Some(path), ..
-    }) = paths(parse(&[
+    }) = absolute(parse(&[
         "browser",
         "screenshot",
         "--path",
