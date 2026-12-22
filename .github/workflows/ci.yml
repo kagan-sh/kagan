@@ -15,7 +15,7 @@ on:
         type: string
         default: ""
       skip_macos:
-        description: Skip the macOS jobs (a branch check that proves Linux and Windows without taking the five macOS runners)
+        description: Skip the macOS jobs (a branch check that proves Linux and Windows without waiting for a macOS runner)
         type: boolean
         default: false
 
@@ -406,25 +406,8 @@ jobs:
       - name: ARM build
         run: cargo build -p kg --locked
 
-  macos-clippy:
-    needs: scope
-    if: needs.scope.outputs.skip != 'true' && !inputs.skip_macos && (github.event_name != 'pull_request' || github.base_ref == 'main')
-    runs-on: macos-latest
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - run: rustup toolchain install --profile minimal
-      - run: rustup target add x86_64-apple-darwin
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          save-if: ${{ github.ref == 'refs/heads/main' }}
-      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
-      - name: Intel Mac build check
-        run: cargo check -p kg --target x86_64-apple-darwin --locked
-
-  macos-build:
+  # One job: GitHub gave no runner to 1 in 4 macOS jobs, and each loss costs 15 minutes and a rerun.
+  macos-checks:
     needs: scope
     if: needs.scope.outputs.skip != 'true' && !inputs.skip_macos && (github.event_name != 'pull_request' || github.base_ref == 'main')
     runs-on: macos-latest
@@ -434,6 +417,7 @@ jobs:
         with:
           persist-credentials: false
       - run: rustup toolchain install --profile minimal
+      - run: rustup target add x86_64-apple-darwin
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           shared-key: macos
@@ -444,56 +428,23 @@ jobs:
       - uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c # v2.91.3
         with:
           tool: cargo-nextest@${{ steps.nextest.outputs.version }}
-      - name: Archive the tests
-        run: cargo nextest archive --workspace --all-targets --locked --archive-file nextest-archive.tar.zst
-      # This test runs `cargo tree`, so it needs Cargo and the crate index, which the test
-      # jobs have neither of; here the build has already fetched both.
-      - name: The dependency-tree test
-        run: >-
-          cargo nextest run --workspace --all-targets --locked --profile ci
-          -E 'test(release_ms_does_not_enable_kg_kit_test_support_on_kg_ui)'
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: nextest-macos
-          path: nextest-archive.tar.zst
-          retention-days: 1
-          # The archive is already a zstd tarball.
-          compression-level: 0
-
-  macos-tests:
-    needs: [scope, macos-build]
-    if: needs.scope.outputs.skip != 'true' && !inputs.skip_macos && (github.event_name != 'pull_request' || github.base_ref == 'main')
-    runs-on: macos-latest
-    timeout-minutes: 20
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [1, 2]
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - id: nextest
-        run: echo "version=$(sed -n 's/^cargo-nextest = { version = "=\([^"]*\)".*/\1/p' Cargo.toml)" >> "$GITHUB_OUTPUT"
-      - uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c # v2.91.3
-        with:
-          tool: cargo-nextest@${{ steps.nextest.outputs.version }}
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: nextest-macos
-      # Extract into the workspace's own target, the path the build job compiled in,
-      # so a test's compiled-in paths (CARGO_BIN_EXE_kg, CARGO_MANIFEST_DIR) exist here.
+      - name: Build the tests
+        id: build
+        run: cargo nextest run --workspace --all-targets --locked --profile ci --no-run
+      # Most tests wait on a child process, so a 3-core runner has room for more than three.
       - name: Tests
-        env:
-          SHARD: ${{ matrix.shard }}
         run: >-
-          cargo-nextest nextest run --archive-file nextest-archive.tar.zst --extract-to . --extract-overwrite
-          --workspace-remap . --partition "hash:$SHARD/2" --profile ci
+          cargo nextest run --workspace --all-targets --locked --profile ci --test-threads 6
           --failure-output=immediate --status-level=all
-          -E 'not test(release_ms_does_not_enable_kg_kit_test_support_on_kg_ui)'
       - name: Browser page
-        if: '!cancelled() && matrix.shard == 1'
+        if: '!cancelled() && steps.build.outcome == ''success'''
         run: sh scripts/browser.sh
+      - name: Clippy
+        if: '!cancelled()'
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - name: Intel Mac build check
+        if: '!cancelled()'
+        run: cargo check -p kg --target x86_64-apple-darwin --locked
 
   windows-build:
     needs: scope
@@ -636,7 +587,7 @@ jobs:
         run: for result in $RESULTS; do echo "$result"; [ "$result" = success ] || exit 1; done
 
   macos:
-    needs: [scope, macos-clippy, macos-build, macos-tests]
+    needs: [scope, macos-checks]
     if: always() && needs.scope.outputs.skip != 'true' && !inputs.skip_macos && (github.event_name != 'pull_request' || github.base_ref == 'main')
     runs-on: ubuntu-latest
     timeout-minutes: 5
