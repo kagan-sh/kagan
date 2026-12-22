@@ -21,21 +21,17 @@ use windows::{
     core::{HSTRING, Interface as _, PWSTR},
 };
 
-use crate::builder::Allowed;
+use crate::builder::{Allowed, PageHandlers};
 use crate::{Error, IpcRequest, PageLoadEvent};
 
 use super::page::url_from_webview;
 use super::protocol::add_protocol;
 
 pub(super) struct Wire {
-    pub(super) navigation_handler: Option<Box<dyn Fn(String) -> bool>>,
-    pub(super) new_window_handler: Option<Box<dyn Fn(String) -> crate::NewWindowResponse>>,
-    pub(super) page_load_handler: Option<Box<dyn Fn(PageLoadEvent, String)>>,
+    pub(super) handlers: PageHandlers,
     pub(super) ipc_handler: Option<Box<dyn Fn(IpcRequest)>>,
     pub(super) custom_protocol: Option<crate::request::CustomProtocol>,
     pub(super) initialization_scripts: Vec<String>,
-    pub(super) file_dialog: Allowed,
-    pub(super) termination_handler: Option<Box<dyn Fn()>>,
     pub(super) loading: Rc<Cell<bool>>,
 }
 
@@ -45,36 +41,32 @@ pub(super) fn wire(
     wire: Wire,
 ) -> Result<(), Error> {
     let Wire {
-        navigation_handler,
-        new_window_handler,
-        page_load_handler,
+        handlers,
         ipc_handler,
         custom_protocol,
         initialization_scripts,
-        file_dialog,
-        termination_handler,
         loading,
     } = wire;
-    if let Some(handler) = navigation_handler {
+    if let Some(handler) = handlers.navigation {
         add_navigation_handler(webview, handler)?;
     }
-    if let Some(handler) = new_window_handler {
+    if let Some(handler) = handlers.new_window {
         add_new_window_handler(webview, handler)?;
     }
-    add_page_load_handlers(webview, page_load_handler, loading)?;
+    add_page_load_handlers(webview, handlers.page_load, loading)?;
     if let Some(handler) = ipc_handler {
         add_ipc(webview, handler)?;
     }
     if let Some((name, handler)) = custom_protocol {
         add_protocol(webview, env, &name, handler)?;
     }
-    if file_dialog == Allowed::No {
+    if handlers.file_dialog == Allowed::No {
         add_script(webview, FILE_DIALOG_BLOCK_SCRIPT.to_owned())?;
     }
     for script in initialization_scripts {
         add_script(webview, script)?;
     }
-    add_permission_and_download_handlers(webview, termination_handler)?;
+    add_permission_and_download_handlers(webview, handlers.termination)?;
     Ok(())
 }
 

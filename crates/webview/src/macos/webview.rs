@@ -22,6 +22,7 @@ use objc2_web_kit::{
 };
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
+use crate::builder::Page;
 use crate::pending::{Eval, Pending};
 use crate::{Error, Theme, WebViewBuilder};
 
@@ -60,24 +61,18 @@ impl RawWebView {
         // SAFETY: the AppKit window handle is a live NSView on the main thread.
         let window_view = unsafe { Retained::retain(ns_view) }
             .ok_or_else(|| Error::io("the window has no view"))?;
-        let builder = builder;
         let WebViewBuilder {
-            url,
-            html,
+            page,
             transparent,
             background_color,
             drag_drop,
             incognito,
             data_directory: _,
             data_store_identifier,
-            navigation_handler,
-            file_dialog,
+            handlers,
             initialization_scripts,
             ipc_handler,
             custom_protocol,
-            new_window_handler,
-            page_load_handler,
-            termination_handler,
             host_key_handler,
         } = builder;
 
@@ -119,12 +114,12 @@ impl RawWebView {
         let pending_scripts = Pending::new();
         let navigation_delegate = KaganNavigationDelegate::new(
             mtm,
-            navigation_handler,
-            page_load_handler,
-            termination_handler,
+            handlers.navigation,
+            handlers.page_load,
+            handlers.termination,
             pending_scripts.clone(),
         );
-        let ui_delegate = KaganUIDelegate::new(mtm, file_dialog, new_window_handler);
+        let ui_delegate = KaganUIDelegate::new(mtm, handlers.file_dialog, handlers.new_window);
         // SAFETY: the webview and delegates are live main-thread objects.
         unsafe {
             webview.setNavigationDelegate(Some(ProtocolObject::from_ref(&*navigation_delegate)));
@@ -152,10 +147,10 @@ impl RawWebView {
         if let Some(ns_window) = raw.window_view.window() {
             ns_window.setTitlebarSeparatorStyle(NSTitlebarSeparatorStyle::None);
         }
-        if let Some(url) = url {
-            raw.load_url(&url);
-        } else if let Some(html) = html {
-            raw.load_html(&html);
+        match page {
+            Some(Page::Url(url)) => raw.load_url(&url),
+            Some(Page::Html(html)) => raw.load_html(&html),
+            None => {}
         }
         Ok(raw)
     }
@@ -388,12 +383,11 @@ fn create_configuration(
     let data_store = unsafe {
         if options.incognito {
             WKWebsiteDataStore::nonPersistentDataStore(mtm)
-        } else if version.majorVersion >= 14 {
-            if let Some(identifier) = options.data_store_identifier {
-                WKWebsiteDataStore::dataStoreForIdentifier(&NSUUID::from_bytes(identifier), mtm)
-            } else {
-                WKWebsiteDataStore::defaultDataStore(mtm)
-            }
+        } else if let Some(identifier) = options
+            .data_store_identifier
+            .filter(|_| version.majorVersion >= 14)
+        {
+            WKWebsiteDataStore::dataStoreForIdentifier(&NSUUID::from_bytes(identifier), mtm)
         } else {
             WKWebsiteDataStore::defaultDataStore(mtm)
         }

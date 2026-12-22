@@ -26,7 +26,7 @@ use windows::{
     core::{HSTRING, IUnknown, Interface, PCWSTR},
 };
 
-use crate::builder::Allowed;
+use crate::builder::{Allowed, Page};
 use crate::{Error, Theme, WebViewBuilder};
 
 use super::handlers::{Wire, configure_settings, wire};
@@ -55,21 +55,16 @@ impl RawWebView {
         // SAFETY: COM is initialized as an STA on this UI thread; a repeated call returns S_FALSE.
         let _ = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
         let WebViewBuilder {
-            url,
-            html,
+            page,
             transparent,
             background_color,
             drag_drop,
             incognito,
             data_directory,
-            navigation_handler,
-            file_dialog,
+            handlers,
             initialization_scripts,
             ipc_handler,
             custom_protocol,
-            new_window_handler,
-            page_load_handler,
-            termination_handler,
             host_key_handler,
         } = builder;
         let protocol = custom_protocol.as_ref().map(|(name, _)| name.clone());
@@ -92,24 +87,24 @@ impl RawWebView {
             &webview,
             &env,
             Wire {
-                navigation_handler,
-                new_window_handler,
-                page_load_handler,
+                handlers,
                 ipc_handler,
                 custom_protocol,
                 initialization_scripts,
-                file_dialog,
-                termination_handler,
                 loading: Rc::clone(&loading),
             },
         )?;
-        if let Some(url) = url {
-            let url = workaround_for_protocol(&url, protocol.as_deref());
-            // SAFETY: the webview is live on this UI thread.
-            unsafe { webview.Navigate(&HSTRING::from(url)) }.map_err(Error::io)?;
-        } else if let Some(html) = html {
-            // SAFETY: the webview is live on this UI thread.
-            unsafe { webview.NavigateToString(&HSTRING::from(html)) }.map_err(Error::io)?;
+        match page {
+            Some(Page::Url(url)) => {
+                let url = workaround_for_protocol(&url, protocol.as_deref());
+                // SAFETY: the webview is live on this UI thread.
+                unsafe { webview.Navigate(&HSTRING::from(url)) }.map_err(Error::io)?;
+            }
+            Some(Page::Html(html)) => {
+                // SAFETY: the webview is live on this UI thread.
+                unsafe { webview.NavigateToString(&HSTRING::from(html)) }.map_err(Error::io)?;
+            }
+            None => {}
         }
         let view = Self {
             hwnd: parent,
