@@ -11,6 +11,7 @@ use crate::runtime::Runtime;
 fn runtime() -> (tokio::runtime::Runtime, Runtime) {
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_time()
+        .start_paused(true)
         .build()
         .unwrap();
     let handle = Runtime::tokio(runtime.handle().clone());
