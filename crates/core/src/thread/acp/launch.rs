@@ -2,17 +2,22 @@ use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 
 use gpui::{AsyncApp, WeakEntity};
+use kg_domain::semver::Version;
 use kg_domain::{ChatProtocol, OpError, ThreadId};
 
-use super::super::program::resolve_acp_in;
+use super::super::program::{AdapterRun, resolve_acp_in};
 use crate::Workspace;
 use crate::host::database::Result;
+use crate::host::program::{ProgramEnvironment, locate, search_path, version_of};
 use crate::thread::agent::{self, Start};
 use crate::thread::terminal::utf8_locale;
 use crate::workspace::{closed, runtime};
 
 use super::client::{Launch, Opening, Session};
 use super::wire::{EnvVariable, McpServerStdio};
+
+const CLAUDE_CODE_EXECUTABLE: &str = "CLAUDE_CODE_EXECUTABLE";
+const MIN_CLAUDE_CLI_VERSION: &str = "2.1.327";
 
 pub(super) async fn launch(
     this: &WeakEntity<Workspace>,
@@ -74,6 +79,19 @@ pub(super) async fn launch(
     let mut env = integration.env;
     if let Some(locale) = runtime(this, cx)?.spawn_blocking(utf8_locale).await {
         env.push(("LANG".into(), locale.into()));
+    }
+    if let Some(path) = resolve_claude_cli(
+        this,
+        &record.provider,
+        program.adapter.as_ref(),
+        &env,
+        environment,
+        home,
+        cx,
+    )
+    .await?
+    {
+        env.push((CLAUDE_CODE_EXECUTABLE.into(), path));
     }
     let mut args = program.args;
     if protocol == ChatProtocol::PiRpc {
@@ -184,3 +202,115 @@ fn same_dir(folder: &Path, value: &OsStr, dir: &Path) -> bool {
 #[cfg(test)]
 #[path = "launch_test.rs"]
 mod tests;
+
+async fn resolve_claude_cli(
+    this: &WeakEntity<Workspace>,
+    provider: &str,
+    adapter: Option<&AdapterRun>,
+    env: &[(OsString, OsString)],
+    environment: Option<ProgramEnvironment>,
+    home: Option<PathBuf>,
+    cx: &mut AsyncApp,
+) -> Result<Option<OsString>> {
+    let Some(adapter) = adapter.filter(|run| run.stem == "claude").cloned() else {
+        return Ok(None);
+    };
+    let process_override = std::env::var_os(CLAUDE_CODE_EXECUTABLE);
+    if has_claude_override(env, process_override.as_deref()) {
+        return Ok(None);
+    }
+    let provider = provider.to_owned();
+    Ok(runtime(this, cx)?
+        .spawn_blocking(move || {
+            claude_cli_executable(
+                &provider,
+                Some(&adapter),
+                &[],
+                None,
+                environment.as_ref(),
+                home.as_deref(),
+            )
+        })
+        .await)
+}
+
+fn has_claude_override(env: &[(OsString, OsString)], process_override: Option<&OsStr>) -> bool {
+    process_override.is_some_and(|value| !value.is_empty())
+        || env.iter().any(|(key, value)| {
+            key.to_str()
+                .is_some_and(|name| name.eq_ignore_ascii_case(CLAUDE_CODE_EXECUTABLE))
+                && !value.is_empty()
+        })
+}
+
+fn claude_cli_executable(
+    line: &str,
+    adapter: Option<&AdapterRun>,
+    env: &[(OsString, OsString)],
+    process_override: Option<&OsStr>,
+    environment: Option<&ProgramEnvironment>,
+    home: Option<&Path>,
+) -> Option<OsString> {
+    let adapter = adapter.filter(|run| run.stem == "claude")?;
+    if has_claude_override(env, process_override) {
+        return None;
+    }
+    let (name, _) = kg_domain::split_program(line).ok()?;
+    let path = locate(
+        Path::new(&name),
+        search_path(environment).as_deref(),
+        kg_process::pathext().as_deref(),
+        home,
+    )?;
+    if is_unsupported_batch(&path) {
+        return None;
+    }
+    let local = version_of(&path)
+        .as_deref()
+        .and_then(parse_leading_version)?;
+    let minimum = minimum_claude_cli_version(adapter)?;
+    (local >= minimum).then(|| path.into_os_string())
+}
+
+fn is_unsupported_batch(path: &Path) -> bool {
+    let Some(ext) = path.extension().and_then(OsStr::to_str) else {
+        return false;
+    };
+    if !ext.eq_ignore_ascii_case("bat") && !ext.eq_ignore_ascii_case("cmd") {
+        return false;
+    }
+    !path
+        .file_name()
+        .and_then(OsStr::to_str)
+        .is_some_and(|name| name.eq_ignore_ascii_case("claude.cmd"))
+}
+
+fn parse_leading_version(output: &str) -> Option<Version> {
+    let token = output.split_whitespace().next()?;
+    Version::parse(token.trim_start_matches('v')).ok()
+}
+
+fn minimum_claude_cli_version(adapter: &AdapterRun) -> Option<Version> {
+    if let (Some(data_dir), Some(version)) =
+        (adapter.data_dir.as_deref(), adapter.version.as_deref())
+    {
+        let package_json = data_dir
+            .join("adapters")
+            .join(&adapter.stem)
+            .join("versions")
+            .join(version)
+            .join("node_modules")
+            .join(adapter.adapter.package)
+            .join("package.json");
+        if let Ok(text) = std::fs::read_to_string(package_json)
+            && let Ok(meta) = serde_json::from_str::<serde_json::Value>(&text)
+            && let Some(min) = meta
+                .get("minimumClaudeCodeVersion")
+                .and_then(serde_json::Value::as_str)
+            && let Ok(parsed) = Version::parse(min)
+        {
+            return Some(parsed);
+        }
+    }
+    Version::parse(MIN_CLAUDE_CLI_VERSION).ok()
+}
