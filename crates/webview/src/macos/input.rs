@@ -8,8 +8,6 @@ use objc2_app_kit::{
 use objc2_foundation::{NSObjectProtocol, NSString};
 use objc2_web_kit::WKWebView;
 
-use super::delegates::KaganWebView;
-
 pub(super) fn keystroke_from_event(event: &NSEvent) -> Option<gpui::Keystroke> {
     if event.r#type() != NSEventType::KeyDown {
         return None;
@@ -37,10 +35,9 @@ pub(crate) fn key_from_parts(
 ) -> gpui::Keystroke {
     let key = match named_key(code) {
         Some(key) => key.to_owned(),
-        None => characters
-            .chars()
-            .next()
-            .map_or_else(String::new, |key| crate::unshifted_char(key).to_string()),
+        None => characters.chars().next().map_or_else(String::new, |key| {
+            crate::keyboard::unshifted_char(key).to_string()
+        }),
     };
     gpui::Keystroke {
         modifiers,
@@ -91,7 +88,7 @@ fn named_key(code: u32) -> Option<&'static str> {
     })
 }
 
-pub(super) fn other_mouse_event(view: &KaganWebView, event: &NSEvent, down: bool) -> bool {
+pub(super) fn other_mouse_event(view: &WKWebView, event: &NSEvent, down: bool) -> bool {
     let expected = if down {
         NSEventType::OtherMouseDown
     } else {
@@ -113,7 +110,7 @@ pub(super) fn other_mouse_event(view: &KaganWebView, event: &NSEvent, down: bool
     true
 }
 
-fn mouse_button_script(view: &KaganWebView, event: &NSEvent, down: bool, back: bool) -> String {
+fn mouse_button_script(view: &WKWebView, event: &NSEvent, down: bool, back: bool) -> String {
     let name = if down { "mousedown" } else { "mouseup" };
     let button = if back { 3 } else { 4 };
     let flags = event.modifierFlags();

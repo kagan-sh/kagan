@@ -64,7 +64,7 @@ fn keystroke_from_key(key: &gdk::EventKey) -> Option<Keystroke> {
     let name = named_key(keyval).or_else(|| {
         keyval
             .to_unicode()
-            .map(|character| crate::unshifted_char(character).to_string())
+            .map(|character| crate::keyboard::unshifted_char(character).to_string())
     })?;
     Some(Keystroke {
         modifiers,

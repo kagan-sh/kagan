@@ -23,10 +23,12 @@ use webkit2gtk::{
 };
 use x11::xlib;
 
+use crate::builder::Allowed;
 use crate::pending::{Eval, Pending};
-use crate::{Allowed, CustomProtocol, Error, PageLoadEvent, Theme, WebViewBuilder};
+use crate::request::CustomProtocol;
+use crate::{Error, PageLoadEvent, Theme, WebViewBuilder};
 
-use super::X11Parent;
+use super::parent::X11Parent;
 use super::protocol::{attach_ipc, ipc_shim, ipc_token, register_protocol};
 
 struct X11Data {
@@ -62,7 +64,7 @@ impl RawWebView {
         if self.webview.window().is_some() {
             Ok(())
         } else {
-            Err(crate::not_attached())
+            Err(crate::error::not_attached())
         }
     }
 
@@ -109,7 +111,7 @@ impl RawWebView {
             .build();
         apply_background(
             &webview,
-            crate::painted_background(transparent, background_color),
+            crate::builder::painted_background(transparent, background_color),
         );
         configure_settings(&webview);
         if let Some(input_context) = webview.input_method_context() {
@@ -169,7 +171,7 @@ impl RawWebView {
         self.require_window()?;
         apply_background(
             &self.webview,
-            crate::painted_background(self.transparent, Some(color)),
+            crate::builder::painted_background(self.transparent, Some(color)),
         );
         Ok(())
     }
@@ -578,7 +580,7 @@ fn connect_loads(
             return false;
         };
         let status = u16::try_from(response.status_code()).unwrap_or(0);
-        if crate::failed_response(status) {
+        if crate::load::failed_response(status) {
             handler(
                 PageLoadEvent::Failed,
                 response.uri().map_or_default(|uri| uri.to_string()),
@@ -597,7 +599,7 @@ fn error_is_cancelled(error: &glib::Error) -> bool {
     } else {
         0
     };
-    crate::linux_error_is_cancelled(error.domain().as_str().as_str(), code)
+    crate::load::linux_error_is_cancelled(error.domain().as_str().as_str(), code)
 }
 
 fn add_script(manager: &UserContentManager, script: &str) {

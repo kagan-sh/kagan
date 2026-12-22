@@ -14,14 +14,16 @@ use raw_window_handle::RawWindowHandle;
 use windows::Win32::Foundation::HWND;
 
 mod capture;
+mod deliver;
 mod handlers;
 mod input;
 pub(crate) mod keys;
+mod page;
 pub(crate) mod pointer;
 pub(crate) mod protocol;
 mod webview;
 
-use input::deliver;
+use deliver::deliver;
 use pointer::{PageCursor, set_cursor, style_for};
 use webview::RawWebView;
 

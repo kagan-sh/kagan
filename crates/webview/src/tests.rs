@@ -7,7 +7,7 @@ use gpui::{Bounds, point, px, size};
 
 use crate::pending::{Eval, Pending, Queued};
 use crate::view::visible_bounds;
-use crate::{WebViewBuilder, painted_background};
+use crate::{WebViewBuilder, builder::painted_background};
 
 #[test]
 fn a_page_paints_its_background_until_its_content_arrives() {
@@ -30,48 +30,69 @@ fn a_page_paints_its_background_until_its_content_arrives() {
 
 #[test]
 fn a_server_error_response_fails_the_page_load() {
-    assert!(crate::failed_response(500));
-    assert!(crate::failed_response(503));
-    assert!(crate::failed_response(599));
-    assert!(!crate::failed_response(404));
-    assert!(!crate::failed_response(200));
-    assert!(!crate::failed_response(0));
+    assert!(crate::load::failed_response(500));
+    assert!(crate::load::failed_response(503));
+    assert!(crate::load::failed_response(599));
+    assert!(!crate::load::failed_response(404));
+    assert!(!crate::load::failed_response(200));
+    assert!(!crate::load::failed_response(0));
 }
 
 #[test]
 fn macos_cancelled_errors_do_not_fail_the_page_load() {
-    assert!(crate::macos_error_is_cancelled(-999, "NSURLErrorDomain"));
-    assert!(!crate::macos_error_is_cancelled(-1004, "NSURLErrorDomain"));
-    assert!(!crate::macos_error_is_cancelled(-999, "kagan"));
+    assert!(crate::load::macos_error_is_cancelled(
+        -999,
+        "NSURLErrorDomain"
+    ));
+    assert!(!crate::load::macos_error_is_cancelled(
+        -1004,
+        "NSURLErrorDomain"
+    ));
+    assert!(!crate::load::macos_error_is_cancelled(-999, "kagan"));
 }
 
 #[test]
 fn linux_cancelled_errors_do_not_fail_the_page_load() {
-    assert!(crate::linux_error_is_cancelled("WebKitNetworkError", 302));
-    assert!(crate::linux_error_is_cancelled("WebKitPolicyError", 102));
-    assert!(!crate::linux_error_is_cancelled("WebKitNetworkError", 301));
-    assert!(!crate::linux_error_is_cancelled("WebKitPolicyError", 101));
-    assert!(!crate::linux_error_is_cancelled("WebKitNetworkError", 102));
+    assert!(crate::load::linux_error_is_cancelled(
+        "WebKitNetworkError",
+        302
+    ));
+    assert!(crate::load::linux_error_is_cancelled(
+        "WebKitPolicyError",
+        102
+    ));
+    assert!(!crate::load::linux_error_is_cancelled(
+        "WebKitNetworkError",
+        301
+    ));
+    assert!(!crate::load::linux_error_is_cancelled(
+        "WebKitPolicyError",
+        101
+    ));
+    assert!(!crate::load::linux_error_is_cancelled(
+        "WebKitNetworkError",
+        102
+    ));
 }
 
 #[test]
 fn windows_cancelled_navigations_do_not_fail_the_page_load() {
-    assert!(!crate::windows_failure(false, None, 14));
-    assert!(!crate::windows_failure(false, None, 9));
-    assert!(!crate::windows_failure(false, Some(404), 0));
-    assert!(!crate::windows_failure(false, Some(204), 0));
-    assert!(!crate::windows_failure(false, Some(200), 0));
+    assert!(!crate::load::windows_failure(false, None, 14));
+    assert!(!crate::load::windows_failure(false, None, 9));
+    assert!(!crate::load::windows_failure(false, Some(404), 0));
+    assert!(!crate::load::windows_failure(false, Some(204), 0));
+    assert!(!crate::load::windows_failure(false, Some(200), 0));
 }
 
 #[test]
 fn windows_server_errors_fail_and_connection_failures_still_fail() {
-    assert!(crate::windows_failure(false, Some(500), 0));
-    assert!(crate::windows_failure(true, Some(503), 0));
-    assert!(crate::windows_failure(false, None, 12));
-    assert!(crate::windows_failure(false, None, 13));
-    assert!(!crate::windows_failure(true, Some(404), 0));
-    assert!(!crate::windows_failure(false, Some(204), 0));
-    assert!(!crate::windows_failure(true, None, 0));
+    assert!(crate::load::windows_failure(false, Some(500), 0));
+    assert!(crate::load::windows_failure(true, Some(503), 0));
+    assert!(crate::load::windows_failure(false, None, 12));
+    assert!(crate::load::windows_failure(false, None, 13));
+    assert!(!crate::load::windows_failure(true, Some(404), 0));
+    assert!(!crate::load::windows_failure(false, Some(204), 0));
+    assert!(!crate::load::windows_failure(true, None, 0));
 }
 
 #[test]
@@ -596,10 +617,10 @@ fn composite_scales_the_page_into_its_bounds() {
 
 #[test]
 fn shifted_symbols_keep_the_key_a_binding_names() {
-    assert_eq!(crate::unshifted_char('}'), ']');
-    assert_eq!(crate::unshifted_char('+'), '=');
-    assert_eq!(crate::unshifted_char('B'), 'b');
-    assert_eq!(crate::unshifted_char('n'), 'n');
+    assert_eq!(crate::keyboard::unshifted_char('}'), ']');
+    assert_eq!(crate::keyboard::unshifted_char('+'), '=');
+    assert_eq!(crate::keyboard::unshifted_char('B'), 'b');
+    assert_eq!(crate::keyboard::unshifted_char('n'), 'n');
 }
 
 #[cfg(target_os = "macos")]

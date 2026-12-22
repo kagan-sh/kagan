@@ -5,32 +5,32 @@ use webview2_com::Microsoft::Web::WebView2::Win32::{
     COREWEBVIEW2_BOUNDS_MODE_USE_RAW_PIXELS, COREWEBVIEW2_COLOR,
     COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC, COREWEBVIEW2_PREFERRED_COLOR_SCHEME_DARK,
     COREWEBVIEW2_PREFERRED_COLOR_SCHEME_LIGHT, CreateCoreWebView2EnvironmentWithOptions,
-    ICoreWebView2, ICoreWebView2_13, ICoreWebView2_21, ICoreWebView2CompositionController,
-    ICoreWebView2Controller, ICoreWebView2Controller2, ICoreWebView2Controller3,
-    ICoreWebView2Controller4, ICoreWebView2ControllerOptions3, ICoreWebView2Environment,
-    ICoreWebView2Environment5, ICoreWebView2Environment10, ICoreWebView2EnvironmentOptions,
-    ICoreWebView2Profile2,
+    ICoreWebView2, ICoreWebView2_13, ICoreWebView2CompositionController, ICoreWebView2Controller,
+    ICoreWebView2Controller2, ICoreWebView2Controller3, ICoreWebView2Controller4,
+    ICoreWebView2ControllerOptions3, ICoreWebView2Environment, ICoreWebView2Environment5,
+    ICoreWebView2Environment10, ICoreWebView2EnvironmentOptions, ICoreWebView2Profile2,
 };
 use webview2_com::{
     BrowserProcessExitedEventHandler, ClearBrowsingDataCompletedHandler,
     CoreWebView2EnvironmentOptions, CreateCoreWebView2CompositionControllerCompletedHandler,
     CreateCoreWebView2EnvironmentCompletedHandler, CursorChangedEventHandler,
-    ExecuteScriptCompletedHandler, ExecuteScriptWithResultCompletedHandler, take_pwstr,
 };
 use windows::{
     Win32::{
-        Foundation::{E_UNEXPECTED, FALSE, HWND, RECT},
+        Foundation::{E_UNEXPECTED, HWND, RECT},
         System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx},
         UI::{
             HiDpi::GetDpiForWindow, Input::KeyboardAndMouse::SetFocus, WindowsAndMessaging::HCURSOR,
         },
     },
-    core::{HSTRING, IUnknown, Interface, PCWSTR, PWSTR},
+    core::{HSTRING, IUnknown, Interface, PCWSTR},
 };
 
-use crate::{Allowed, Error, Theme, WebViewBuilder};
+use crate::builder::Allowed;
+use crate::{Error, Theme, WebViewBuilder};
 
 use super::handlers::{Wire, configure_settings, wire};
+use super::page::{execute_script, url_from_webview};
 use super::pointer::{self, PagePointer};
 use super::protocol::workaround_for_protocol;
 
@@ -74,7 +74,7 @@ impl RawWebView {
         } = builder;
         let protocol = custom_protocol.as_ref().map(|(name, _)| name.clone());
         let env = create_environment(data_directory.as_deref())?;
-        let background = crate::painted_background(transparent, background_color);
+        let background = crate::builder::painted_background(transparent, background_color);
         let controller =
             create_composition_controller(parent, &env, incognito, background, root_visual)?;
         // SAFETY: the controller is live on this UI thread.
@@ -215,7 +215,7 @@ impl RawWebView {
     pub(super) fn set_background_color(&self, color: [u8; 4]) -> Result<(), Error> {
         apply_controller_background(
             &self.controller,
-            crate::painted_background(self.transparent, Some(color)),
+            crate::builder::painted_background(self.transparent, Some(color)),
         )
     }
 
@@ -352,51 +352,6 @@ impl Drop for RawWebView {
         // SAFETY: the controller belongs to this page and closes on the UI thread.
         let _ = unsafe { self.controller.Close() };
     }
-}
-
-fn execute_script(
-    webview: &ICoreWebView2,
-    js: &str,
-    callback: Box<dyn FnOnce(String) + Send>,
-) -> windows::core::Result<()> {
-    let js = HSTRING::from(js);
-    // SAFETY: the webview is live on this UI thread.
-    unsafe {
-        if let Ok(webview21) = webview.cast::<ICoreWebView2_21>() {
-            webview21.ExecuteScriptWithResult(
-                &js,
-                &ExecuteScriptWithResultCompletedHandler::create(Box::new(move |error, result| {
-                    let Some(result) = result else {
-                        return error;
-                    };
-                    let mut succeeded = FALSE;
-                    if result.Succeeded(&raw mut succeeded).is_ok() && succeeded.as_bool() {
-                        let mut json = PWSTR::null();
-                        let _ = result.ResultAsJson(&raw mut json);
-                        callback(take_pwstr(json));
-                    } else {
-                        callback(String::new());
-                    }
-                    Ok(())
-                })),
-            )
-        } else {
-            webview.ExecuteScript(
-                &js,
-                &ExecuteScriptCompletedHandler::create(Box::new(move |_, result| {
-                    callback(result);
-                    Ok(())
-                })),
-            )
-        }
-    }
-}
-
-pub(super) fn url_from_webview(webview: &ICoreWebView2) -> windows::core::Result<String> {
-    let mut source = PWSTR::null();
-    // SAFETY: the webview is live on this UI thread.
-    unsafe { webview.Source(&raw mut source)? };
-    Ok(take_pwstr(source))
 }
 
 fn create_environment(data_directory: Option<&Path>) -> Result<ICoreWebView2Environment, Error> {

@@ -4,7 +4,7 @@ use std::sync::Once;
 
 use block2::RcBlock;
 use objc2::{
-    AllocAnyThread, MainThreadMarker, MainThreadOnly, class, msg_send,
+    MainThreadMarker, MainThreadOnly, class, msg_send,
     rc::Retained,
     runtime::{AnyObject, ProtocolObject},
 };
@@ -13,9 +13,8 @@ use objc2_app_kit::{
     NSColor, NSTitlebarSeparatorStyle, NSView,
 };
 use objc2_foundation::{
-    NSDate, NSError, NSJSONSerialization, NSJSONWritingOptions, NSNumber,
-    NSObjectNSKeyValueCoding as _, NSProcessInfo, NSString, NSURL, NSURLRequest,
-    NSUTF8StringEncoding, NSUUID, ns_string,
+    NSDate, NSError, NSNumber, NSObjectNSKeyValueCoding as _, NSProcessInfo, NSString, NSURL,
+    NSURLRequest, NSUUID, ns_string,
 };
 use objc2_web_kit::{
     WKAudiovisualMediaTypes, WKUserContentController, WKUserScript, WKUserScriptInjectionTime,
@@ -31,6 +30,7 @@ use super::delegates::{
 };
 use super::input::{release_keyboard, restore_window_keyboard};
 use super::keys::KaganWebViewHost;
+use super::page::{run_eval, url_from_webview};
 use super::scheme::{KaganSchemeHandler, make_scheme_handler};
 
 pub(super) struct RawWebView {
@@ -82,7 +82,7 @@ impl RawWebView {
         } = builder;
 
         let version = NSProcessInfo::processInfo().operatingSystemVersion();
-        let background = crate::painted_background(transparent, background_color);
+        let background = crate::builder::painted_background(transparent, background_color);
         let config = create_configuration(
             mtm,
             version,
@@ -181,7 +181,7 @@ impl RawWebView {
         if self.webview.window().is_some() {
             Ok(())
         } else {
-            Err(crate::not_attached())
+            Err(crate::error::not_attached())
         }
     }
 
@@ -215,7 +215,7 @@ impl RawWebView {
         paint_background(
             &self.webview,
             NSProcessInfo::processInfo().operatingSystemVersion(),
-            crate::painted_background(self.transparent, Some(color)),
+            crate::builder::painted_background(self.transparent, Some(color)),
         );
         Ok(())
     }
@@ -450,69 +450,6 @@ fn add_script(mtm: MainThreadMarker, manager: &WKUserContentController, script: 
     };
     // SAFETY: the manager and script are live main-thread objects.
     unsafe { manager.addUserScript(&script) };
-}
-
-fn run_eval(webview: &WKWebView, eval: Eval) {
-    let Eval { script, callback } = eval;
-    let script = NSString::from_str(&script);
-    match callback {
-        Some(callback) => {
-            let callback = RefCell::new(Some(callback));
-            let handler = RcBlock::new(move |value: *mut AnyObject, _error: *mut NSError| {
-                let mut result = String::new();
-                if !value.is_null() {
-                    // SAFETY: WebKit passes a live object pointer to the completion handler.
-                    let object = unsafe { &*value };
-                    // SAFETY: the object may be any JSON value and the call runs on the main thread.
-                    let data = unsafe {
-                        NSJSONSerialization::dataWithJSONObject_options_error(
-                            object,
-                            NSJSONWritingOptions::FragmentsAllowed,
-                        )
-                    }
-                    .ok();
-                    if let Some(data) = data {
-                        let string = NSString::initWithData_encoding(
-                            NSString::alloc(),
-                            &data,
-                            NSUTF8StringEncoding,
-                        );
-                        if let Some(string) = string {
-                            result = string.to_string();
-                        }
-                    }
-                }
-                if let Some(callback) = callback.borrow_mut().take() {
-                    callback(result);
-                }
-            });
-            // SAFETY: the webview is live on the main thread; the block stays alive for the call.
-            unsafe {
-                webview.evaluateJavaScript_completionHandler(&script, Some(&handler));
-            }
-        }
-        None => {
-            // SAFETY: the webview is live on the main thread.
-            unsafe {
-                webview.evaluateJavaScript_completionHandler(&script, None);
-            }
-        }
-    }
-}
-
-pub(super) fn eval_pending_scripts(webview: &WKWebView, pending_scripts: &Pending) {
-    let scripts = pending_scripts.take();
-    if let Some(scripts) = scripts {
-        for eval in scripts {
-            run_eval(webview, eval);
-        }
-    }
-}
-
-pub(super) fn url_from_webview(webview: &WKWebView) -> Option<String> {
-    // SAFETY: the webview is queried on the main thread.
-    let url = unsafe { webview.URL() }?;
-    url.absoluteString().map(|url| url.to_string())
 }
 
 impl Drop for RawWebView {

@@ -21,17 +21,18 @@ use windows::{
     core::{HSTRING, Interface as _, PWSTR},
 };
 
-use crate::{Allowed, Error, IpcRequest, PageLoadEvent};
+use crate::builder::Allowed;
+use crate::{Error, IpcRequest, PageLoadEvent};
 
+use super::page::url_from_webview;
 use super::protocol::add_protocol;
-use super::webview::url_from_webview;
 
 pub(super) struct Wire {
     pub(super) navigation_handler: Option<Box<dyn Fn(String) -> bool>>,
     pub(super) new_window_handler: Option<Box<dyn Fn(String) -> crate::NewWindowResponse>>,
     pub(super) page_load_handler: Option<Box<dyn Fn(PageLoadEvent, String)>>,
     pub(super) ipc_handler: Option<Box<dyn Fn(IpcRequest)>>,
-    pub(super) custom_protocol: Option<crate::CustomProtocol>,
+    pub(super) custom_protocol: Option<crate::request::CustomProtocol>,
     pub(super) initialization_scripts: Vec<String>,
     pub(super) file_dialog: Allowed,
     pub(super) termination_handler: Option<Box<dyn Fn()>>,
@@ -188,7 +189,7 @@ fn add_page_load_handlers(
             None => (true, None, COREWEBVIEW2_WEB_ERROR_STATUS_UNKNOWN.0),
         };
         handler(
-            if crate::windows_failure(success, status, error) {
+            if crate::load::windows_failure(success, status, error) {
                 PageLoadEvent::Failed
             } else {
                 PageLoadEvent::Finished
