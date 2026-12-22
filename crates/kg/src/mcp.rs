@@ -43,7 +43,7 @@ pub(crate) fn run(
     mut output: impl Write,
     mut call: impl FnMut(Op) -> Result<OpResult, OpError>,
 ) -> io::Result<()> {
-    while let Some(line) = read_capped_line(&mut input, LINE_MAX, true)? {
+    while let Some(line) = read_capped_line(&mut input, LINE_MAX)? {
         let (id, reply) = match line {
             CappedLine::TooLong => (
                 Value::Null,
@@ -85,28 +85,22 @@ pub(crate) fn run(
     Ok(())
 }
 
-pub(crate) enum CappedLine {
+enum CappedLine {
     Text(String),
     TooLong,
 }
 
-pub(crate) fn read_capped_line(
-    reader: &mut impl BufRead,
-    max: u64,
-    discard_overflow: bool,
-) -> io::Result<Option<CappedLine>> {
+fn read_capped_line(reader: &mut impl BufRead, max: u64) -> io::Result<Option<CappedLine>> {
     let mut line = Vec::new();
     if reader.by_ref().take(max + 1).read_until(b'\n', &mut line)? == 0 {
         return Ok(None);
     }
     if line.len() as u64 > max && !line.ends_with(b"\n") {
-        if discard_overflow {
-            let mut chunk = Vec::new();
-            while reader.by_ref().take(8192).read_until(b'\n', &mut chunk)? > 0
-                && !chunk.ends_with(b"\n")
-            {
-                chunk.clear();
-            }
+        let mut chunk = Vec::new();
+        while reader.by_ref().take(8192).read_until(b'\n', &mut chunk)? > 0
+            && !chunk.ends_with(b"\n")
+        {
+            chunk.clear();
         }
         return Ok(Some(CappedLine::TooLong));
     }

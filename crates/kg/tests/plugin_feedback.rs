@@ -4,9 +4,22 @@
     expect(clippy::unwrap_used, reason = "a test stops at the first broken step")
 )]
 
-use std::io::{BufRead as _, BufReader, Write as _};
+use std::io::{BufRead as _, BufReader, Write};
 use std::os::unix::net::UnixListener;
 use std::process::Command;
+
+use kg_domain::OpResult;
+use kg_protocol::{
+    ClientFrame, ClientHello, FrameResult, HostFrame, PROTOCOL_VERSION, ServerHello, decode_line,
+    encode_line,
+};
+
+fn write_frame(writer: &mut impl Write, frame: &impl serde::Serialize) {
+    let mut line = encode_line(frame).unwrap();
+    line.push('\n');
+    writer.write_all(line.as_bytes()).unwrap();
+    writer.flush().unwrap();
+}
 
 fn call(args: &[&str]) -> std::process::Output {
     let dir = tempfile::tempdir().unwrap();
@@ -14,11 +27,31 @@ fn call(args: &[&str]) -> std::process::Output {
     let listener = UnixListener::bind(&socket).unwrap();
     let server = std::thread::spawn(move || {
         let (mut stream, _) = listener.accept().unwrap();
-        let mut request = String::new();
-        BufReader::new(stream.try_clone().unwrap())
-            .read_line(&mut request)
-            .unwrap();
-        stream.write_all(b"\"done\"\n").unwrap();
+        let mut reader = BufReader::new(stream.try_clone().unwrap());
+        let mut line = String::new();
+        reader.read_line(&mut line).unwrap();
+        let _: ClientHello = decode_line(&line).unwrap();
+        write_frame(
+            &mut stream,
+            &ServerHello {
+                protocol: PROTOCOL_VERSION,
+                host_id: "test".into(),
+                version: "1".into(),
+                capabilities: Vec::new(),
+            },
+        );
+        line.clear();
+        reader.read_line(&mut line).unwrap();
+        let ClientFrame::Dispatch { id, .. } = decode_line(&line).unwrap() else {
+            panic!("expected a dispatch frame");
+        };
+        write_frame(
+            &mut stream,
+            &HostFrame::Reply {
+                id,
+                result: FrameResult::Ok(Box::new(OpResult::Done)),
+            },
+        );
     });
     let output = Command::new(env!("CARGO_BIN_EXE_kg"))
         .args(args)

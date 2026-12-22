@@ -1,21 +1,15 @@
 use std::sync::Arc;
 
 use gpui::{App, AppContext as _, Task};
-use kg_core::{Grid, Workspace};
+use kg_core::Grid;
 use kg_domain::{Op, OpError, OpResult, ThreadId};
 
 pub(crate) fn send(op: Op, cx: &mut App) -> Task<Result<OpResult, OpError>> {
-    match crate::HostClient::try_global(cx) {
-        Some(host) => host.dispatch(op, cx),
-        None => Workspace::dispatch(op, cx),
-    }
+    crate::HostClient::global(cx).dispatch(op, cx)
 }
 
 pub(crate) fn grid(thread: &ThreadId, terminal: Option<u32>, cx: &App) -> Option<Arc<Grid>> {
-    match crate::HostClient::try_global(cx) {
-        Some(host) => host.grid(thread, terminal, cx),
-        None => Workspace::global(cx).read(cx).grid(thread, terminal),
-    }
+    crate::HostClient::global(cx).grid(thread, terminal, cx)
 }
 
 /// Runs `op` for a control that cannot show the result. A failure goes to stderr, since nothing

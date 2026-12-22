@@ -1,6 +1,6 @@
 use std::{
     ffi::OsStr,
-    io::{self, BufReader, Write},
+    io::{self, BufReader, Read, Write},
     net::{IpAddr, SocketAddr, TcpStream},
 };
 
@@ -9,7 +9,7 @@ use kg_protocol::{
     ClientHello, ClientRole, HostFrame, PROTOCOL_VERSION, ServerHello, decode_line,
     read_frame_line, write_frame_line,
 };
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 
 #[cfg(unix)]
 use super::before_connect;
@@ -23,24 +23,23 @@ enum BorrowedClientFrame<'a> {
     Dispatch { id: u64, op: &'a Op },
 }
 
-#[derive(Deserialize)]
-#[serde(untagged)]
-enum LocalLine {
-    Waiting { waiting: String },
-    Failed(OpError),
-    Done(Box<OpResult>),
-}
-
 pub(crate) struct Client(Inner);
 
 enum Inner {
-    Local(BufReader<Stream>),
-    Loopback(Loopback),
+    Local {
+        session: Session<Stream>,
+        connected: bool,
+    },
+    Loopback(Session<TcpStream>),
 }
 
 impl Client {
     pub(crate) fn connect(name: &OsStr) -> io::Result<Self> {
-        Stream::connect(name).map(|stream| Self(Inner::Local(BufReader::new(stream))))
+        let stream = Stream::connect(name)?;
+        Ok(Self(Inner::Local {
+            session: Session::new(BufReader::new(stream)),
+            connected: false,
+        }))
     }
 
     pub(crate) fn open(location: &OsStr) -> io::Result<Self> {
@@ -79,7 +78,12 @@ impl Client {
 
     pub(crate) fn connect_target(target: &OsStr) -> Result<Self, OpError> {
         if let Some(addr) = tcp_target(target)? {
-            return Loopback::connect(addr).map(|client| Self(Inner::Loopback(client)));
+            let stream = TcpStream::connect(addr)
+                .map_err(|error| OpError::Failed(format!("cannot connect to {addr}: {error}")))?;
+            stream.set_nodelay(true)?;
+            let mut session = Session::new(BufReader::new(stream));
+            session.handshake(Some(host_token()?))?;
+            return Ok(Self(Inner::Loopback(session)));
         }
         Self::open(target).map_err(OpError::from)
     }
@@ -94,8 +98,14 @@ impl Client {
         notices: &mut impl Write,
     ) -> Result<OpResult, OpError> {
         match &mut self.0 {
-            Inner::Local(reader) => local_call(reader, op, notices),
-            Inner::Loopback(client) => client.call(op, notices),
+            Inner::Local { session, connected } => {
+                if !*connected {
+                    session.handshake(None)?;
+                    *connected = true;
+                }
+                session.call(op, notices)
+            }
+            Inner::Loopback(session) => session.call(op, notices),
         }
     }
 }
@@ -154,30 +164,21 @@ fn host_token() -> Result<String, OpError> {
         })
 }
 
-struct Loopback {
-    reader: BufReader<TcpStream>,
+struct Session<R> {
+    reader: BufReader<R>,
     next_id: u64,
 }
 
-impl Loopback {
-    fn connect(addr: SocketAddr) -> Result<Self, OpError> {
-        let stream = TcpStream::connect(addr)
-            .map_err(|error| OpError::Failed(format!("cannot connect to {addr}: {error}")))?;
-        stream.set_nodelay(true)?;
-        let mut client = Self {
-            reader: BufReader::new(stream),
-            next_id: 1,
-        };
-        client.handshake()?;
-        Ok(client)
+impl<R: Read + Write> Session<R> {
+    fn new(reader: BufReader<R>) -> Self {
+        Self { reader, next_id: 1 }
     }
 
-    fn handshake(&mut self) -> Result<(), OpError> {
-        let token = host_token()?;
+    fn handshake(&mut self, token: Option<String>) -> Result<(), OpError> {
         let hello = ClientHello {
             protocol: PROTOCOL_VERSION,
             role: ClientRole::Cli,
-            token: Some(token),
+            token,
             client: format!("kg/{}", env!("CARGO_PKG_VERSION")),
         };
         write_frame_line(self.reader.get_mut(), &hello)?;
@@ -237,30 +238,8 @@ impl Loopback {
     }
 }
 
-fn read_line(reader: &mut BufReader<TcpStream>) -> Result<String, OpError> {
+fn read_line<R: Read>(reader: &mut BufReader<R>) -> Result<String, OpError> {
     read_frame_line(reader)?.ok_or_else(|| OpError::Failed("kagan closed the connection".into()))
-}
-
-fn local_call(
-    reader: &mut BufReader<Stream>,
-    op: &Op,
-    notices: &mut impl Write,
-) -> Result<OpResult, OpError> {
-    write_frame_line(reader.get_mut(), op)?;
-    let mut asked = false;
-    let result = loop {
-        let line = read_frame_line(reader)?
-            .ok_or_else(|| OpError::Failed("kagan closed the connection".into()))?;
-        match serde_json::from_str(&line)? {
-            LocalLine::Waiting { waiting } => {
-                asked = true;
-                waiting_notice(notices, &waiting);
-            }
-            LocalLine::Done(result) => break Ok(*result),
-            LocalLine::Failed(error) => break Err(error),
-        }
-    };
-    finish(asked, result, notices)
 }
 
 fn waiting_notice(notices: &mut impl Write, waiting: &str) {

@@ -1,10 +1,9 @@
 use std::{
-    io::{self, BufReader, Write},
+    io::{self, Write},
     process::{Command, Stdio},
     sync::{
         Arc,
         atomic::{AtomicUsize, Ordering},
-        mpsc,
     },
     thread,
     time::{Duration, Instant},
@@ -13,11 +12,12 @@ use std::{
 #[cfg(test)]
 use async_channel::Receiver;
 
-use kg_domain::{Op, OpError};
-use kg_protocol::ClientHello;
+use kg_domain::OpError;
 
 #[cfg(test)]
 use kg_core::CoreEventSubscription;
+#[cfg(test)]
+use kg_domain::Op;
 #[cfg(test)]
 use kg_domain::OpResult;
 #[cfg(test)]
@@ -51,8 +51,6 @@ pub(crate) use location::{location, non_empty, open};
 
 const CONNECTIONS: usize = 64;
 
-const REQUESTS: usize = 16;
-
 #[cfg(test)]
 struct DispatchHost<F>(F);
 
@@ -80,9 +78,7 @@ where
     }
 
     fn subscribe(&self) -> Result<CoreEventSubscription, OpError> {
-        Err(OpError::Failed(
-            "workspace events are not available on this host".into(),
-        ))
+        Ok(kg_core::CoreEventBus::new(1).subscribe())
     }
 
     fn dispatch(
@@ -196,67 +192,8 @@ fn refuse(mut stream: Stream) -> io::Result<()> {
     stream.write_all(&line)
 }
 
-use crate::mcp::{CappedLine, read_capped_line};
-
-// One request is one JSON line. A longer one is refused and its connection closed, so a client
-// cannot make the app hold an unbounded line.
-const LINE_MAX: u64 = 16 << 20;
-
-// A reader thread sees the client leave while an op still waits for a person.
 fn answer(stream: Stream, host: &Arc<dyn v1::Host>) -> io::Result<()> {
-    let conn = v1::Conn::local(stream);
-    let mut reader = BufReader::new(conn.clone());
-    let Some(first) = read_capped_line(&mut reader, LINE_MAX, false)? else {
-        return Ok(());
-    };
-    if let CappedLine::Text(line) = &first
-        && let Ok(hello) = serde_json::from_str::<ClientHello>(line)
-    {
-        return v1::serve(conn, reader, &hello, host, None);
-    }
-    let (lines, incoming) = mpsc::sync_channel(REQUESTS);
-    let (present, gone) = async_channel::bounded::<()>(1);
-    let first_stop = !matches!(first, CappedLine::Text(_));
-    thread::spawn(move || {
-        let _present = present;
-        if lines.send(Ok(first)).is_err() || first_stop {
-            return;
-        }
-        while let Some(request) = read_capped_line(&mut reader, LINE_MAX, false).transpose() {
-            let stop = !matches!(request, Ok(CappedLine::Text(_)));
-            if lines.send(request).is_err() || stop {
-                return;
-            }
-        }
-    });
-    let mut send = conn.clone();
-    for request in incoming {
-        let reply = match request? {
-            CappedLine::Text(line) => match serde_json::from_str::<Op>(&line) {
-                Ok(op) => {
-                    let waiting_conn = conn.clone();
-                    host.dispatch(op, &gone, &mut |question| {
-                        let mut frame = serde_json::json!({ "waiting": question }).to_string();
-                        frame.push('\n');
-                        let mut writer = waiting_conn.clone();
-                        let _ = writer.write_all(frame.as_bytes());
-                    })
-                }
-                Err(error) => Err(OpError::Invalid(error.to_string())),
-            },
-            CappedLine::TooLong => Err(OpError::Invalid(format!(
-                "the request is over {} MiB",
-                LINE_MAX >> 20
-            ))),
-        };
-        let mut out = match reply {
-            Ok(result) => serde_json::to_vec(&result),
-            Err(error) => serde_json::to_vec(&error),
-        }?;
-        out.push(b'\n');
-        send.write_all(&out)?;
-    }
-    Ok(())
+    v1::accept(v1::Conn::local(stream), host, None)
 }
 
 pub(crate) fn wait_for_socket(location: &std::ffi::OsStr, timeout: Duration) -> io::Result<Client> {

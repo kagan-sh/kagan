@@ -54,7 +54,7 @@ pub(super) fn row_element(
     let now = weak
         .read_with(cx, ChatView::busy)
         .unwrap_or(false)
-        .then(|| kg_core::Workspace::global(cx).read(cx).clock_now(cx));
+        .then(|| kg_core::Workspace::global(cx).read(cx).clock_now());
     let at = cx.background_executor().now();
     let settle = matches!(&row.kind, RowKind::Work(_) | RowKind::Thought(_))
         && weak

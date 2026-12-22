@@ -8,7 +8,7 @@ use gpui::{
     ParentElement as _, Stateful, StatefulInteractiveElement as _, Styled as _, WeakEntity, Window,
     div, px,
 };
-use kg_core::{Approval, Workspace};
+use kg_core::Approval;
 use kg_domain::{
     ApprovalDetail, InteractionOption, OptionRole, PendingInteraction, PendingInteractionId,
     ThreadId,
@@ -533,11 +533,10 @@ fn answer(
     if crate::synthetic::refuse_for_person() {
         return;
     }
-    let answered = match (thread, crate::HostClient::try_global(cx)) {
-        (Some(thread), Some(client)) => client.answer(&thread, id, option, BTreeMap::new(), cx),
-        (Some(thread), None) => Workspace::answer(&thread, id, option, cx),
-        (None, Some(client)) => client.answer_standalone(id, option, cx),
-        (None, None) => Workspace::answer_standalone(id, option, cx),
+    let client = crate::HostClient::global(cx);
+    let answered = match thread {
+        Some(thread) => client.answer(&thread, id, option, BTreeMap::new(), cx),
+        None => client.answer_standalone(id, option, cx),
     };
     let failed = Rc::clone(failed);
     cx.spawn(async move |cx| {

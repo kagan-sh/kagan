@@ -583,10 +583,8 @@ pub(super) fn answer_with_fields(
             draft.clear_errors();
         }
     });
-    let answered = match crate::HostClient::try_global(cx) {
-        Some(client) => client.answer(thread, asked.id.clone(), option, fields, cx),
-        None => kg_core::Workspace::answer_fields(thread, asked.id.clone(), option, fields, cx),
-    };
+    let answered =
+        crate::HostClient::global(cx).answer(thread, asked.id.clone(), option, fields, cx);
     cx.spawn(async move |cx| {
         if let Err(error) = answered.await {
             cx.update(|cx| {
