@@ -104,7 +104,9 @@ impl Process {
                 self.kill();
                 return Ok(None);
             }
-            std::thread::sleep(Duration::from_millis(20));
+            std::thread::sleep(
+                (started.elapsed() / 4).clamp(Duration::from_millis(1), Duration::from_millis(20)),
+            );
         }
     }
 }

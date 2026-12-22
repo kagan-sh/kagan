@@ -27,7 +27,7 @@ mod workspace;
 
 pub use bus::{CoreEvent, CoreEventBus, CoreEventItem, CoreEventSubscription, WorkspaceSnapshot};
 pub use dispatch::ui::{UiDispatch, UiJob};
-pub use kg_process::{lock, log};
+pub use kg_process::{capture, lock, log};
 pub use kg_terminal::{
     Ansi, Cell, Color, Cursor, Grid, LinkScheme, Motion, Mouse, Weight, ZeroWidth, link_scheme,
 };
