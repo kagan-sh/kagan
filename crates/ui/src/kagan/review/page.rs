@@ -164,7 +164,7 @@ impl Kagan {
             .is_some_and(|mark| mark != &review.revision)
         {
             self.changes.viewed.remove(&key);
-            super::super::layout::save(kg_domain::prefs::REVIEW_VIEWED, &self.changes.viewed, cx);
+            crate::kagan::layout::save(kg_domain::prefs::REVIEW_VIEWED, &self.changes.viewed, cx);
         }
     }
 
@@ -190,7 +190,7 @@ impl Kagan {
                 let key = self.viewed_key(&path, cx)?;
                 let mark = self.changes.viewed.get(&key)?.clone();
                 let op = Op::Diff(DiffOp::Show {
-                    query: super::super::changes::query(
+                    query: crate::kagan::changes::query(
                         thread.clone(),
                         scope,
                         worktree.clone().into_iter().collect(),
@@ -226,7 +226,7 @@ impl Kagan {
                     }
                 }
                 if dirty {
-                    super::super::layout::save(
+                    crate::kagan::layout::save(
                         kg_domain::prefs::REVIEW_VIEWED,
                         &this.changes.viewed,
                         cx,
@@ -250,7 +250,7 @@ impl Kagan {
         if self.changes.viewed.remove(&key).is_none() {
             self.changes.viewed.insert(key, review.revision.clone());
         }
-        super::super::layout::save(kg_domain::prefs::REVIEW_VIEWED, &self.changes.viewed, cx);
+        crate::kagan::layout::save(kg_domain::prefs::REVIEW_VIEWED, &self.changes.viewed, cx);
         cx.notify();
     }
 
@@ -303,7 +303,7 @@ impl Kagan {
             .active(&review.thread, review.scope, &file.path);
         review.pane = Pane::File;
         review.retarget(review.scope, file.path.clone(), renamed_from(&file), draft);
-        self.changes.selected = Some(super::super::changes::file_key(repo.as_deref(), &file.path));
+        self.changes.selected = Some(crate::kagan::changes::file_key(repo.as_deref(), &file.path));
         self.refresh_review(cx);
         cx.notify();
     }

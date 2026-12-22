@@ -2,25 +2,25 @@ use std::path::PathBuf;
 
 use futures::channel::mpsc;
 
-use super::super::active::Active;
-use super::super::adapter;
-use super::super::event::{AcpError, AcpEvent, Replay, Restored, SessionSupport};
-use super::super::guard;
-use super::super::link::AcpCommand;
-use super::super::link::FileSupport;
-use super::super::map;
-use super::super::option::Options;
-use super::super::proto::{Connection, RpcError, SessionEvent};
-use super::super::start::{Opening, Session};
-use super::super::startup::{self, Stop, Timing};
-use super::super::transport::Progress;
-use super::super::wire::{
+use crate::runtime::Runtime;
+use crate::thread::acp::active::Active;
+use crate::thread::acp::adapter;
+use crate::thread::acp::event::{AcpError, AcpEvent, Replay, Restored, SessionSupport};
+use crate::thread::acp::guard;
+use crate::thread::acp::link::AcpCommand;
+use crate::thread::acp::link::FileSupport;
+use crate::thread::acp::map;
+use crate::thread::acp::option::Options;
+use crate::thread::acp::proto::{Connection, RpcError, SessionEvent};
+use crate::thread::acp::start::{Opening, Session};
+use crate::thread::acp::startup::{self, Stop, Timing};
+use crate::thread::acp::transport::Progress;
+use crate::thread::acp::wire::{
     ClientCapabilities, ClientSessionCapabilities, ForkSessionRequest, ForkSessionResponse,
     InitializeRequest, InitializeResponse, LoadSessionRequest, LoadSessionResponse, McpServerStdio,
     Meta, NewSessionRequest, NewSessionResponse, ProtocolVersion, SessionCursorsCapabilities,
     SystemPrompt,
 };
-use crate::runtime::Runtime;
 use crate::thread::program::AdapterRun;
 
 use super::serve::serve;

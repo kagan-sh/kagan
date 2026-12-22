@@ -65,7 +65,7 @@ impl Kagan {
                 review.worktree = worktree;
                 review.renamed_from = renamed_from(&file);
                 self.changes.selected =
-                    Some(super::super::changes::file_key(repo.as_deref(), &file.path));
+                    Some(crate::kagan::changes::file_key(repo.as_deref(), &file.path));
             }
         } else {
             self.close_center(cx);

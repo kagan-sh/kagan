@@ -486,7 +486,7 @@ pub(super) fn worktree_item(
         .clone()
         .unwrap_or_else(|| "Detached".to_owned());
     let full = worktree.path.display().to_string();
-    let hint = super::super::start::folder::short_path(&full);
+    let hint = crate::kagan::start::folder::short_path(&full);
     let on = selected == Some(worktree.path.as_path());
     let path = worktree.path.clone();
     let repo = repo.to_owned();

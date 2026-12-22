@@ -1,14 +1,14 @@
 use kg_domain::{EventKind, ThreadCommand, TurnOutcome};
 
-use super::super::active::Active;
-use super::super::event::{AcpError, AcpEvent};
-use super::super::link::AcpCommand;
-use super::super::map;
-use super::super::option::{Options, choose};
-use super::super::permission::Asking;
-use super::super::proto::{RpcError, SessionEvent};
-use super::super::seen::{Repeats, Unread};
-use super::super::transport::send;
+use crate::thread::acp::active::Active;
+use crate::thread::acp::event::{AcpError, AcpEvent};
+use crate::thread::acp::link::AcpCommand;
+use crate::thread::acp::map;
+use crate::thread::acp::option::{Options, choose};
+use crate::thread::acp::permission::Asking;
+use crate::thread::acp::proto::{RpcError, SessionEvent};
+use crate::thread::acp::seen::{Repeats, Unread};
+use crate::thread::acp::transport::send;
 
 #[cfg(test)]
 #[path = "serve_test.rs"]

@@ -1,5 +1,5 @@
-use super::super::languages::{Family, Features, Spec};
 use super::js::{jsx_tag, looks_like_jsx};
+use crate::kagan::review::syntax::languages::{Family, Features, Spec};
 use crate::kagan::review::syntax::tokenizer::js::attribute_end;
 use crate::kagan::review::syntax::tokenizer::lex::{
     Expect, State, Token, binding, byte, classify, comment_token, emit, ident_end, is_dot_token,

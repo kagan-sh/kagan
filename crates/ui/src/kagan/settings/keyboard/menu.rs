@@ -5,9 +5,9 @@ use gpui::{
 use kg_kit::component::menu::{PopupMenu, PopupMenuItem};
 use kg_kit::icons::IconName;
 
-use super::super::Kagan;
 use crate::design;
 use crate::kagan::controls::control;
+use crate::kagan::settings::Kagan;
 use crate::kagan::settings::keyboard::shortcut::Save;
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;

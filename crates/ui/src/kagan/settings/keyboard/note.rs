@@ -4,9 +4,9 @@ use gpui::{
 };
 use kg_kit::component::ActiveTheme as _;
 
-use super::super::Kagan;
 use super::caps::{parse, taken};
 use crate::kagan::controls::{action_row, keys_text};
+use crate::kagan::settings::Kagan;
 use crate::kagan::settings::keyboard::shortcut::{
     Labels, Recording, Save, Shortcut, button, label,
 };

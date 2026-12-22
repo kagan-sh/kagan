@@ -213,7 +213,7 @@ pub(super) fn theme_actions(window: &mut Window, cx: &mut App) -> AnyElement {
                 design::Button::secondary("theme-new", copy.clone())
                     .tooltip(copy)
                     .focus(&new_focus)
-                    .on_click(super::super::controls::dispatch(
+                    .on_click(crate::kagan::controls::dispatch(
                         crate::kagan::actions::NewTheme,
                     )),
             ),
@@ -222,7 +222,7 @@ pub(super) fn theme_actions(window: &mut Window, cx: &mut App) -> AnyElement {
             div().flex_shrink_0().child(
                 design::Button::secondary("theme-folder", "Open themes folder")
                     .focus(&folder_focus)
-                    .on_click(super::super::controls::dispatch(
+                    .on_click(crate::kagan::controls::dispatch(
                         crate::kagan::actions::OpenThemes,
                     )),
             ),
@@ -424,7 +424,7 @@ pub(super) fn terminal_size(kagan: &Kagan, cx: &App) -> Row {
     let mut smaller = design::Button::secondary("terminal-size-smaller", "−")
         .accessible_name("Smaller terminal text")
         .tooltip("Smaller terminal text")
-        .on_click(super::super::controls::dispatch(
+        .on_click(crate::kagan::controls::dispatch(
             crate::kagan::actions::Smaller,
         ));
     if size <= kg_domain::prefs::TERMINAL_FONT_MIN {
@@ -433,7 +433,7 @@ pub(super) fn terminal_size(kagan: &Kagan, cx: &App) -> Row {
     let mut bigger = design::Button::secondary("terminal-size-bigger", "+")
         .accessible_name("Larger terminal text")
         .tooltip("Larger terminal text")
-        .on_click(super::super::controls::dispatch(
+        .on_click(crate::kagan::controls::dispatch(
             crate::kagan::actions::Bigger,
         ));
     if size >= kg_domain::prefs::TERMINAL_FONT_MAX {

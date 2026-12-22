@@ -386,7 +386,7 @@ impl Kagan {
         selected: bool,
         cx: &App,
     ) -> AnyElement {
-        let (folder, base) = super::super::super::files::directory_and_name(name);
+        let (folder, base) = crate::kagan::files::directory_and_name(name);
         h_flex()
             .flex_1()
             .min_w_0()

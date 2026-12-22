@@ -6,7 +6,6 @@ use kg_terminal::Exit;
 
 use crate::runtime::Runtime;
 
-use super::super::program::AdapterRun;
 use super::adapter;
 use super::event::{AcpError, AcpEvent};
 use super::link::AcpCommand;
@@ -15,6 +14,7 @@ use super::start::Launch;
 use super::transport::{
     Progress, Transport, carry, exit_status, join, pump, send, spawn, tail_text,
 };
+use crate::thread::program::AdapterRun;
 
 mod open;
 mod serve;

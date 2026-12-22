@@ -1,10 +1,10 @@
-use super::super::languages::Spec;
-use super::super::scan_nested;
 use super::{next_nonspace_pos_within, trim_end_range};
+use crate::kagan::review::syntax::tokenizer::languages::Spec;
 use crate::kagan::review::syntax::tokenizer::lex::{
     Expect, MAX_DEPTH, Token, byte, classify, count_work, emit, ident_end, is_ident_start,
     line_end, number_end, punctuation, quoted_end, step,
 };
+use crate::kagan::review::syntax::tokenizer::scan_nested;
 
 pub(crate) fn scan_diff(text: &str, base: usize, out: &mut Vec<Token>) {
     let mut pos = 0;

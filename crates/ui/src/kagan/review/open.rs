@@ -42,7 +42,7 @@ impl Kagan {
             cx.notify();
         });
         let focus = cx.focus_handle().tab_stop(true);
-        self.changes.selected = Some(super::super::changes::file_key(repo.as_deref(), &path));
+        self.changes.selected = Some(crate::kagan::changes::file_key(repo.as_deref(), &path));
         let renamed = self
             .changes
             .files(repo.as_deref())

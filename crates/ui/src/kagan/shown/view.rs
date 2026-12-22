@@ -12,11 +12,11 @@ use kg_kit::component::ActiveTheme as _;
 use kg_kit::component::menu::PopupMenuItem;
 use kg_kit::component::{h_flex, v_flex};
 
-use super::super::Kagan;
-use super::super::controls::{bound_keys, control, dispatch, menu_item};
 use super::ended_text;
 use crate::design::{Empty, IconButton, SpaceStep, fixed, geometry::review, space};
+use crate::kagan::Kagan;
 use crate::kagan::actions::{AddProject, NewThread, SaveDiagnostics, StartAgain};
+use crate::kagan::controls::{bound_keys, control, dispatch, menu_item};
 use crate::terminal::TerminalView;
 use crate::theme::{SpaceScale as _, TypeScale as _, terminal_color};
 use crate::ui_observe::UiObserveExt as _;

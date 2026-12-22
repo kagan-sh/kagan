@@ -28,7 +28,7 @@ pub(super) fn group(kagan: &Kagan, window: &mut Window, cx: &mut App) -> Group {
         UpdateState::Available { version, .. } => format!("kagan {version} is available."),
         UpdateState::Failed { reason } => format!("Could not check: {reason}"),
         UpdateState::Downloading { .. } | UpdateState::Ready { .. } => {
-            super::super::update::progress_sentence(updater.state()).unwrap_or_default()
+            crate::kagan::update::progress_sentence(updater.state()).unwrap_or_default()
         }
     };
     let state = v_flex()
@@ -40,7 +40,7 @@ pub(super) fn group(kagan: &Kagan, window: &mut Window, cx: &mut App) -> Group {
         UpdateState::Checking | UpdateState::Downloading { .. }
     );
     let mut check = design::Button::secondary("update-check-now", "Check now")
-        .on_click(|_, _, cx| super::super::update::check(cx));
+        .on_click(|_, _, cx| crate::kagan::update::check(cx));
     if busy {
         check = check.disabled("Checking for updates");
     }
@@ -54,7 +54,7 @@ pub(super) fn group(kagan: &Kagan, window: &mut Window, cx: &mut App) -> Group {
     ) {
         actions = actions.child(
             design::Button::primary("update-open", "Review update…")
-                .on_click(|_, window, cx| super::super::update::open_update(window, cx)),
+                .on_click(|_, window, cx| crate::kagan::update::open_update(window, cx)),
         );
     }
     let mut group = row_group(

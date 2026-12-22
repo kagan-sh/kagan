@@ -118,7 +118,7 @@ fn handoff_label(handoff: &Handoff, cx: &App) -> AnyElement {
         .min_w_0()
         .items_center()
         .gap(px(space(SpaceStep::Xs, cx)))
-        .child(super::super::handoff::mark(&handoff.provider, cx))
+        .child(crate::kagan::chat::handoff::mark(&handoff.provider, cx))
         .child(
             div()
                 .min_w_0()

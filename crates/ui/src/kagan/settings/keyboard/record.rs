@@ -2,10 +2,10 @@ use crate::kagan::settings::state::Recorder;
 use gpui::{Context, Keystroke, Subscription, Window};
 use kg_domain::{FIXED_KEYS, KeymapAction, KeymapOp, Op, OpError};
 
-use super::super::Kagan;
 use super::caps::{parse, taken};
 use super::labels;
 use crate::kagan::controls::keys_text;
+use crate::kagan::settings::Kagan;
 use crate::kagan::settings::keyboard::shortcut::{Save, label};
 
 // The recorded key is already spelled for this machine, and so is the default.

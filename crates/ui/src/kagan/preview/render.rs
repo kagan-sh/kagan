@@ -12,8 +12,8 @@ use kg_kit::component::{ActiveTheme as _, IconName, h_flex, v_flex};
 
 use crate::kagan::preview::state::{Content, Preview, Scripts};
 
-use super::super::Kagan;
 use crate::design::{IconButton, SpaceScale as _, SpaceStep, fixed, geometry::review, space};
+use crate::kagan::Kagan;
 use crate::kagan::browser::address::is_web;
 use crate::kagan::controls::control;
 use crate::theme::{TypeScale as _, radius, type_body, type_mono};
@@ -145,7 +145,7 @@ impl Preview {
         };
         let file = match content {
             Content::Prototype(text) => {
-                return super::super::chat::prototype::panel(text, self.scripts, window, cx);
+                return crate::kagan::chat::prototype::panel(text, self.scripts, window, cx);
             }
             Content::File(file) => file,
         };

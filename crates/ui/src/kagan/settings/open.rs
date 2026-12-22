@@ -43,7 +43,7 @@ impl Kagan {
     }
 
     pub(crate) fn open_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        super::super::layout::presets::refresh(cx);
+        crate::kagan::layout::presets::refresh(cx);
         if !self.in_settings() {
             self.screen.remember_center(window, cx);
             self.return_row = self

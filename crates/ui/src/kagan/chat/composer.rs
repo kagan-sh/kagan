@@ -626,7 +626,7 @@ impl ChatView {
         let workspace = workspace.read(cx);
         let thread = workspace.thread(&self.thread)?;
         let thread = thread.read(cx);
-        let place = super::super::place::of(thread.record(), cx)?;
+        let place = crate::kagan::place::of(thread.record(), cx)?;
         Some((place.folder(), place.branch()))
     }
 

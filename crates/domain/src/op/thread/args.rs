@@ -9,7 +9,7 @@ use serde_json::Value;
 
 use crate::{InteractionOption, Link, PluginId, ProjectId, ThreadId, Visibility};
 
-use super::super::{EnvironmentSpec, environment::environment_spec, text::json};
+use crate::op::{EnvironmentSpec, environment::environment_spec, text::json};
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Args)]
 #[serde(rename_all = "camelCase")]

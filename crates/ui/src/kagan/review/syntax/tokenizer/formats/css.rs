@@ -1,5 +1,5 @@
-use super::super::languages::Spec;
 use super::prev_nonspace;
+use crate::kagan::review::syntax::tokenizer::languages::Spec;
 use crate::kagan::review::syntax::tokenizer::lex::{
     Expect, Token, byte, classify, emit, ident_end, is_ident_start, next_nonspace_byte, number_end,
     punctuation_or_step, skip_trivia, string_token,

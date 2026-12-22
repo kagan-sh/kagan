@@ -1,4 +1,4 @@
-use super::super::languages::{Family, Spec};
+use crate::kagan::review::syntax::languages::{Family, Spec};
 use crate::kagan::review::syntax::tokenizer::lex::{
     Expect, State, Token, binding, block_comment_end, byte, classify, comment_token,
     doubling_quote_end, emit, ident_end, is_ident_start, line_end, next_nonspace_byte, number_end,

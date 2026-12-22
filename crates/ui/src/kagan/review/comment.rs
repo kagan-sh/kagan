@@ -272,7 +272,7 @@ impl Kagan {
                             .text_ellipsis()
                             .child(format!("{label}: {}", note.text)),
                     )
-                    .child(super::super::controls::control(
+                    .child(crate::kagan::controls::control(
                         gpui::ElementId::Name(format!("review-remove-{index}").into()),
                         Facts::button("Remove comment"),
                         IconButton::new(
