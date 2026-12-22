@@ -29,7 +29,7 @@ impl Kagan {
             self.right.fill = Fill::Column;
         }
         self.hide_browser(cx);
-        let (left_width, right_width) = (self.layout.left_width, self.right_fit() + px(PAGE_INSET));
+        let (left_width, right_width) = (self.left_fit(), self.right_fit() + px(PAGE_INSET));
         let seed_left = if !held.left && !held.right && want.left && want.right {
             let container = f32::from(self.columns.read(cx).container_size());
             let total = f32::from(left_width) + f32::from(right_width);
@@ -70,7 +70,7 @@ impl Kagan {
         // Restoring makes resize events that are not the person's choice, so they are ignored.
         self.hold_resizes(cx);
         let index = self.panes.drawer();
-        let (left_width, right_width) = (self.layout.left_width, self.right_fit() + px(PAGE_INSET));
+        let (left_width, right_width) = (self.left_fit(), self.right_fit() + px(PAGE_INSET));
         self.columns.update(cx, |state, cx| {
             if kept.left {
                 state.resize_panel(0, left_width, window, cx);

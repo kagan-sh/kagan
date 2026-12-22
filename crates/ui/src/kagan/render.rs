@@ -349,9 +349,7 @@ impl Kagan {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let layout = self.layout;
-        let room = (f32::from(self.viewport) - layout::CENTER_PANEL_MIN).max(layout::LEFT_RANGE.0);
-        let width = px(f32::from(layout.left_width).min(room));
+        let width = self.left_fit();
         // The drawer's column is the group's last panel, so its left edge is a seam the person
         // drags, 8 points of sky from the page and the window.
         let drawer = self.panes.right.then(|| {

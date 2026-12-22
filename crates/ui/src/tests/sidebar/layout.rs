@@ -2166,6 +2166,43 @@ fn the_left_width_survives_resizes_and_settings(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn a_narrow_window_clamps_a_wide_left_sidebar_so_header_actions_do_not_overlap(
+    cx: &mut TestAppContext,
+) {
+    let (_kagan, window, _data) = open(cx);
+    set_preference(cx, "main.left-width", json!(340.));
+    cx.simulate_window_resize(window, size(px(1312.), px(720.)));
+    cx.run_until_parked();
+    let wide = span(cx, window, "sidebar-pane").expect("wide sidebar").1;
+    assert!((wide - 340.).abs() < 2., "wide sidebar {wide}");
+
+    cx.simulate_window_resize(window, size(px(720.), px(720.)));
+    cx.run_until_parked();
+    let (header_x, header_w) = span(cx, window, "page-header").expect("page header");
+    assert!(
+        header_x + header_w <= 720. + 1.,
+        "page header overflowed 720px window: {header_x} + {header_w}"
+    );
+    let (actions_x, actions_w) = span(cx, window, "header-actions").expect("header actions");
+    let (door_x, _) = span(cx, window, "right-sidebar-toggle").expect("right drawer door");
+    assert!(
+        actions_x + actions_w <= door_x + 1.,
+        "header actions ({actions_x} + {actions_w}) overlapped right drawer door ({door_x})"
+    );
+
+    cx.simulate_window_resize(window, size(px(680.), px(720.)));
+    cx.run_until_parked();
+    assert!(!shows(cx, window, "sidebar-pane"));
+
+    cx.simulate_window_resize(window, size(px(1312.), px(720.)));
+    cx.run_until_parked();
+    let restored = span(cx, window, "sidebar-pane")
+        .expect("restored sidebar")
+        .1;
+    assert!((restored - 340.).abs() < 2., "restored sidebar {restored}");
+}
+
+#[gpui::test]
 fn a_chosen_minimum_width_stays_when_the_window_is_wide(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
     cx.simulate_window_resize(window, size(px(1312.), px(720.)));

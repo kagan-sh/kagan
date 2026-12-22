@@ -65,10 +65,11 @@ impl Kagan {
         }
         let held = self.panes;
         let list_held = self.sidebar.read(cx).holds_focus(window, cx);
+        let left_width = self.left_fit();
         let right_width = self.right_fit() + px(PAGE_INSET);
         self.columns.update(cx, |state, cx| {
             if held.left && next.left_width != was.left_width {
-                state.resize_panel(0, next.left_width, window, cx);
+                state.resize_panel(0, left_width, window, cx);
             }
             if held.right && next.right_width != was.right_width {
                 state.resize_panel(held.drawer(), right_width, window, cx);
@@ -115,10 +116,15 @@ impl Kagan {
         f32::from(self.right_fit())
     }
 
+    pub(in crate::kagan) fn left_fit(&self) -> Pixels {
+        let room = (f32::from(self.viewport) - CENTER_PANEL_MIN).max(LEFT_RANGE.0);
+        px(f32::from(self.layout.left_width).min(room))
+    }
+
     // The right sidebar narrows to the room it has, down to its minimum, before it hides.
     pub(in crate::kagan) fn right_fit(&self) -> Pixels {
         let left = if self.panes.left {
-            f32::from(self.layout.left_width)
+            f32::from(self.left_fit())
         } else {
             0.
         };
@@ -129,9 +135,8 @@ impl Kagan {
     }
 
     pub(in crate::kagan) fn drawer_fits(&self) -> bool {
-        let room = (f32::from(self.viewport) - CENTER_PANEL_MIN).max(LEFT_RANGE.0);
         let left = if self.panes.left {
-            f32::from(self.layout.left_width).min(room)
+            f32::from(self.left_fit())
         } else {
             0.
         };
