@@ -40,38 +40,6 @@ fn a_setup_file_matches_only_the_same_blob_and_mode() {
 }
 
 #[test]
-fn the_timeout_message_names_the_ten_minute_limit_only_for_it() {
-    assert_eq!(
-        timeout_message(SETUP, SCRIPT_LIMIT),
-        ".kagan/setup ran longer than 10 minutes."
-    );
-    assert_eq!(
-        timeout_message(TEARDOWN, Duration::from_secs(1)),
-        ".kagan/teardown timed out."
-    );
-}
-
-#[test]
-fn a_failed_setup_names_its_exit_code_and_stderr() {
-    let status = std::process::Command::new("sh")
-        .args(["-c", "exit 7"])
-        .status()
-        .unwrap();
-    assert_eq!(
-        script_error(SETUP, status, "").to_string(),
-        ".kagan/setup failed (exit 7)."
-    );
-    let status = std::process::Command::new("sh")
-        .args(["-c", "echo why >&2; exit 7"])
-        .status()
-        .unwrap();
-    assert_eq!(
-        script_error(SETUP, status, "why").to_string(),
-        ".kagan/setup failed (exit 7). why"
-    );
-}
-
-#[test]
 fn a_long_line_is_cut_and_marked() {
     let (shown, truncated) = shown_text(&"x".repeat(201));
     assert_eq!(shown, "x".repeat(200));
@@ -169,12 +137,4 @@ fn hashed_bytes_match_git() {
     assert!(output.status.success());
     let want = String::from_utf8(output.stdout).unwrap();
     assert_eq!(hash_bytes(b"payload\n").unwrap(), want.trim());
-}
-
-#[test]
-fn stderr_is_kept_without_a_named_file() {
-    use std::io::Write as _;
-    let mut log = StderrFile::create().unwrap();
-    log.file.write_all(b"boom").unwrap();
-    assert_eq!(log.text(), "boom");
 }

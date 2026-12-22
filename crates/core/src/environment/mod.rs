@@ -1,5 +1,5 @@
 use std::ffi::OsString;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use gpui::{App, AsyncApp, Task, WeakEntity};
 use kg_domain::{
@@ -8,22 +8,26 @@ use kg_domain::{
 };
 
 use crate::Workspace;
-use crate::common::{closed, id, missing};
+use crate::common::{closed, id};
 use crate::host::database::{Database, Result};
 
 mod branch;
 mod checkout;
+mod commit;
+mod folder;
 mod maintenance;
 mod personal;
 mod prepared;
 mod restore;
 mod script;
+mod sweep;
 
 pub(crate) use branch::{branches, set_base, setup};
 pub(crate) use checkout::Retirement;
+pub(crate) use commit::commit;
+use folder::{reserve_path, slug};
 pub(crate) use maintenance::{
-    drop_expired_screens, finish_removal, leftovers, removal_refusal, remove, remove_again,
-    remove_folder, sweep,
+    drop_expired_screens, finish_removal, removal_refusal, remove, remove_again, remove_folder,
 };
 pub(crate) use personal::{describe, personal_folders};
 pub(crate) use prepared::{Prepared, Provisioned};
@@ -34,6 +38,7 @@ pub(crate) use script::pinned_setup;
 pub(crate) use script::run_script;
 #[cfg(test)]
 pub(crate) use script::{SetupEnd, become_ready, shell_from};
+pub(crate) use sweep::{leftovers, sweep};
 
 enum ProvisionMiss {
     Discard(OpError),
@@ -209,63 +214,6 @@ async fn discard_failed(
     Err(error)
 }
 
-async fn reserve_path(database: &Database, mut environment: Environment) -> Result<Environment> {
-    database
-        .call(move |store| {
-            let mut occupied = Vec::new();
-            for project in store.projects()? {
-                occupied.extend(
-                    store
-                        .environments(&project.id)?
-                        .into_iter()
-                        .map(|env| env.path),
-                );
-            }
-            environment.path = available_path(&environment.path, &occupied);
-            store.put_environment(&environment)?;
-            Ok(environment)
-        })
-        .await
-}
-
-fn slug(value: &str, fallback: &str) -> String {
-    let slug: String = value
-        .chars()
-        .flat_map(char::to_lowercase)
-        .map(|c| {
-            if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
-                c
-            } else {
-                '-'
-            }
-        })
-        .take(80)
-        .collect();
-    let slug = slug.trim_matches('-');
-    let reserved = matches!(slug, "con" | "prn" | "aux" | "nul")
-        || (slug.len() == 4
-            && (slug.starts_with("com") || slug.starts_with("lpt"))
-            && slug.ends_with(|c: char| ('1'..='9').contains(&c)));
-    if slug.is_empty() || reserved {
-        fallback.to_owned()
-    } else {
-        slug.to_owned()
-    }
-}
-
-fn available_path(path: &Path, occupied: &[PathBuf]) -> PathBuf {
-    let mut candidate = path.to_path_buf();
-    let mut suffix = 2;
-    while candidate.exists() || occupied.contains(&candidate) {
-        candidate = path.with_file_name(format!(
-            "{}-{suffix}",
-            path.file_name().unwrap_or_default().to_string_lossy()
-        ));
-        suffix += 1;
-    }
-    candidate
-}
-
 // A failed setup has no thread, so the next worktree start runs the script there again.
 async fn reusable_setup(database: &Database, project: &ProjectId) -> Result<Option<Environment>> {
     let project = project.clone();
@@ -343,82 +291,6 @@ async fn retry_setup(
                 })
                 .await;
             discard_failed(this, database, leftover, error, cx).await
-        }
-    }
-}
-
-pub(crate) async fn commit(
-    database: &Database,
-    project: &Project,
-    prepared: Prepared,
-) -> Result<(Environment, Vec<String>)> {
-    match prepared {
-        Prepared::Reuse(id) => {
-            let lookup = id.clone();
-            let environment = database
-                .call(move |store| store.environment(&lookup))
-                .await?
-                .ok_or_else(|| missing("environment", &id))?;
-            if environment.project_id != project.id
-                || environment.status != EnvironmentStatus::Ready
-            {
-                return Err(OpError::Invalid(
-                    "environment must be ready and belong to this project".into(),
-                ));
-            }
-            Ok((environment, Vec::new()))
-        }
-        Prepared::Inherit(id) => {
-            let lookup = id.clone();
-            let environment = database
-                .call(move |store| store.environment(&lookup))
-                .await?
-                .ok_or_else(|| missing("environment", &id))?;
-            if environment.status != EnvironmentStatus::Ready {
-                return Err(OpError::Invalid(
-                    "its folder is not ready; restore it with kg environment restore".into(),
-                ));
-            }
-            Ok((environment, Vec::new()))
-        }
-        Prepared::Checkout(path) => {
-            let project_id = project.id.clone();
-            database
-                .call(move |store| {
-                    if let Some(environment) =
-                        store
-                            .environments(&project_id)?
-                            .into_iter()
-                            .find(|environment| {
-                                environment.provider == Provider::Project
-                                    && environment.path == path
-                                    && environment.status == EnvironmentStatus::Ready
-                            })
-                    {
-                        return Ok((environment, Vec::new()));
-                    }
-                    let environment = Environment {
-                        id: EnvironmentId(id("env")),
-                        project_id,
-                        path,
-                        status: EnvironmentStatus::Ready,
-                        provider: Provider::Project,
-                        branch: None,
-                        base_branch: None,
-                        retire_at: None,
-                        error: None,
-                    };
-                    store.put_environment(&environment)?;
-                    Ok((environment, Vec::new()))
-                })
-                .await
-        }
-        Prepared::Managed(done) => {
-            let saved = done.environment.clone();
-            database
-                .call(move |store| store.put_environment(&saved))
-                .await?;
-            Ok((done.environment, done.notices))
         }
     }
 }

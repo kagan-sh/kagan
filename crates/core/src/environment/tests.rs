@@ -1,3 +1,4 @@
+use super::folder::available_path;
 use super::*;
 
 #[test]
