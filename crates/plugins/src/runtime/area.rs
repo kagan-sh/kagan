@@ -1,44 +1,14 @@
-use std::cell::{Cell, RefCell};
+use std::cell::Cell;
 use std::future::Future;
-use std::path::{Path, PathBuf};
-use std::rc::Rc;
-use std::sync::Arc;
 
-use gpui::{App, Entity};
+use gpui::App;
 use kg_core::Workspace;
-use kg_domain::{MessageOrigin, Op, OpError, PluginId, ThreadOp};
+use kg_domain::{MessageOrigin, Op, PluginId, ThreadOp};
 use serde::Deserialize;
-use serde_json::{Map, Number, Value};
+use serde_json::{Number, Value};
 
-use crate::manifest::{Area, Grant};
-use crate::module::{HostArguments, HostError, HostModule, HostValue};
+use crate::module::{HostArguments, HostError, HostValue};
 use crate::runtime::error_kind::UNLOADED;
-
-pub(crate) struct Bound<'a> {
-    pub grant: &'a Grant,
-    pub root: &'a Path,
-    pub read_roots: &'a [PathBuf],
-    pub processes: &'a Entity<crate::process::Processes>,
-    pub downloads: Arc<crate::downloads::Network>,
-    pub watcher: &'a kg_watch::Watcher,
-    pub watches: &'a crate::runtime::watch::Watches,
-    pub sidecar: &'a crate::sidecar::Sidecar,
-}
-
-/// What `host.settings()` reads.
-pub(crate) struct Values {
-    pub settings: Rc<RefCell<Map<String, Value>>>,
-    pub secrets: crate::secret::Store,
-    /// The declared activity strip item, if the plugin has one.
-    pub status: Option<crate::authoring::contributions::StatusContribution>,
-}
-
-pub(crate) enum Gate {
-    Always,
-    Area(Area),
-    Downloads,
-    Sidecar,
-}
 
 thread_local! {
     static CURRENT_APP: Cell<*mut App> = const { Cell::new(std::ptr::null_mut()) };
@@ -147,108 +117,6 @@ pub(crate) fn optional<T: for<'de> Deserialize<'de> + Default>(
 
 pub(crate) fn error(error: impl std::fmt::Display) -> HostError {
     HostError::new(error.to_string())
-}
-
-pub(crate) fn modules(
-    id: &PluginId,
-    values: Values,
-    jobs: &Rc<crate::jobs::Jobs>,
-    bound: Option<&Bound<'_>>,
-    data: &Path,
-) -> Vec<(Gate, HostModule)> {
-    let process = match bound {
-        Some(bound) => crate::process::module(bound.processes, bound.grant, bound.root, data),
-        None => HostModule::new("kagan/process").declarations(crate::process::DECLARATIONS),
-    };
-    let downloads = match bound {
-        Some(bound) => {
-            crate::downloads::module(&bound.downloads, bound.grant, data, id, &values.secrets)
-        }
-        None => HostModule::new("kagan/downloads").declarations(crate::downloads::DECLARATIONS),
-    };
-    let sidecar = match bound {
-        Some(bound) => crate::sidecar::module(bound.sidecar),
-        None => HostModule::new("kagan/sidecar").declarations(crate::sidecar::DECLARATIONS),
-    };
-    let files = crate::files::module(
-        bound.map(|bound| bound.read_roots),
-        bound.map(|bound| (bound.watcher, bound.watches)),
-        id,
-        &values.secrets,
-        data,
-    );
-    let status = values.status.clone();
-    let secrets = values.secrets.clone();
-    let filesystem = crate::fs::module(id, &secrets, data, bound);
-    vec![
-        (Gate::Always, jobs.module()),
-        (Gate::Always, crate::page::module(id)),
-        (
-            Gate::Always,
-            crate::ui_host::extend(host(id, values), id, status.as_ref(), &secrets),
-        ),
-        (Gate::Always, filesystem),
-        (Gate::Always, files),
-        (Gate::Area(Area::Process), process),
-        (Gate::Downloads, downloads),
-        (Gate::Sidecar, sidecar),
-        (Gate::Area(Area::Threads), crate::threads::module(id)),
-        (Gate::Area(Area::Chat), crate::chat::module(id)),
-        (
-            Gate::Area(Area::Database),
-            crate::database::module(&data.join("database.sqlite3")),
-        ),
-        (Gate::Area(Area::Browser), crate::browser::module()),
-        (Gate::Area(Area::Programs), crate::programs::module(data)),
-    ]
-}
-
-/// `kagan/host`, always granted.
-pub(crate) fn host(id: &PluginId, values: Values) -> HostModule {
-    let named = id.0.clone();
-    let (logged, read, caller) = (id.clone(), id.clone(), id.clone());
-    let Values {
-        settings, secrets, ..
-    } = values;
-    let hidden = secrets.clone();
-    HostModule::new("kagan/host")
-        .declarations(
-            "export function pluginId(): string;\n\
-             export function log(level: \"debug\" | \"info\" | \"warn\" | \"error\", message: string): void;\n\
-             /** Each declared setting by key. A `secret` setting is its text, or null until a person sets it. */\n\
-             export function settings(): Record<string, unknown>;\n\
-             /** Runs `name`, which another plugin lists in its `exports`, and resolves to its reply. */\n\
-             export function call(plugin: string, name: string, input?: unknown): Promise<unknown>;",
-        )
-        .async_function("call", move |arguments| {
-            crate::call::call(arguments, &caller)
-        })
-        .function("pluginId", move |_| Ok(named.as_str().into()))
-        .function("log", move |arguments| {
-            write_log(&hidden, &logged, arguments)
-        })
-        .function("settings", move |_| {
-            let mut values = settings.borrow().clone();
-            for (key, secret) in secrets.texts(&read) {
-                values.insert(key, secret.into());
-            }
-            Ok(to_host(Value::Object(values)))
-        })
-}
-
-fn write_log(
-    secrets: &crate::secret::Store,
-    plugin: &PluginId,
-    arguments: &HostArguments,
-) -> Result<HostValue, HostError> {
-    let level: crate::Level = arguments
-        .string(0)?
-        .parse()
-        .map_err(|error: OpError| HostError::new(error.to_string()))?;
-    secrets
-        .log(plugin, level, arguments.string(1)?)
-        .map_err(|error| HostError::new(error.to_string()))?;
-    Ok(HostValue::Null)
 }
 
 pub(crate) fn to_host(value: Value) -> HostValue {

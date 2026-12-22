@@ -11,7 +11,7 @@ use kg_script::{CallId, Response, Script, ScriptError, ScriptErrorKind};
 
 use crate::area::{enter_app, with_app};
 use crate::host::PluginHost;
-use crate::module::{HostError, HostFuture, HostValue};
+use crate::module::{HostError, HostFuture, HostModule, HostValue};
 use crate::runtime::{app_runtime, async_runtime};
 
 pub(crate) const FOREGROUND_WINDOW: Duration = Duration::from_secs(5);
@@ -91,6 +91,27 @@ impl Bridge {
 
     fn pop(&self) -> Option<Delivery> {
         self.state.borrow_mut().deliveries.pop_front()
+    }
+}
+
+impl HostModule {
+    pub(crate) fn bind(self, bridge: &Bridge) -> kg_script::HostModule {
+        let mut module = kg_script::HostModule::new(self.name);
+        for (name, body) in self.functions {
+            module = module.function(name, move |args| body(&args));
+        }
+        for (name, body) in self.async_functions {
+            let bridge = bridge.clone();
+            module = module.async_function(name, move |args, call| {
+                let future = body(&args)?;
+                bridge.resolve_value(call, future);
+                Ok(())
+            });
+        }
+        if let Some(declarations) = self.declarations {
+            module = module.declarations(declarations);
+        }
+        module
     }
 }
 

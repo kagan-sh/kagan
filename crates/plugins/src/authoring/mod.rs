@@ -11,9 +11,9 @@ use crate::module::HostModule;
 
 pub(crate) fn type_modules(root: &Path) -> Vec<HostModule> {
     let jobs = crate::jobs::Jobs::new();
-    crate::area::modules(
+    crate::runtime::modules::modules(
         &kg_domain::PluginId("dev.kagan.types".into()),
-        crate::area::Values {
+        crate::runtime::modules::Values {
             settings: std::rc::Rc::default(),
             secrets: crate::secret::Store::new(None, root.to_path_buf()),
             status: None,
