@@ -300,7 +300,7 @@ fn a_callback_cannot_watch_or_unwatch_from_the_watch_thread() {
 #[test]
 fn a_transient_arm_error_retries_within_the_bound() {
     let mut calls = 0;
-    let retried = crate::retry_arm(
+    let retried = crate::retry::retry_arm(
         4,
         || {
             calls += 1;
@@ -316,7 +316,7 @@ fn a_transient_arm_error_retries_within_the_bound() {
     assert_eq!(calls, 3);
 
     calls = 0;
-    let exhausted = crate::retry_arm(
+    let exhausted = crate::retry::retry_arm(
         4,
         || {
             calls += 1;
@@ -328,7 +328,7 @@ fn a_transient_arm_error_retries_within_the_bound() {
     assert_eq!(calls, 4);
 
     calls = 0;
-    let fatal = crate::retry_arm(
+    let fatal = crate::retry::retry_arm(
         4,
         || {
             calls += 1;

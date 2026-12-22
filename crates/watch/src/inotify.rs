@@ -11,7 +11,7 @@ use rustix::fs::inotify::{self, CreateFlags, ReadFlags, WatchFlags};
 use rustix::io::Errno;
 use std::mem::MaybeUninit;
 
-use crate::{Filter, Folder, SourceEvent};
+use crate::source::{Filter, Folder, SourceEvent};
 
 pub(crate) struct Platform {
     inotify: OwnedFd,

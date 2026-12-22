@@ -29,7 +29,8 @@ use windows_sys::Win32::System::IO::{
 use windows_sys::Win32::System::Threading::INFINITE;
 
 use crate::names::Names;
-use crate::{Filter, Fingerprint, Folder, SourceEvent, retry_arm};
+use crate::retry::retry_arm;
+use crate::source::{Filter, Fingerprint, Folder, SourceEvent};
 
 const BUFFER_BYTES: usize = 16 * 1024;
 const REARM_ATTEMPTS: usize = 4;

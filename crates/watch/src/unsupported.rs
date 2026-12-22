@@ -4,7 +4,7 @@ use std::io;
 use std::path::Path;
 use std::time::Duration;
 
-use crate::{Filter, Fingerprint, Folder, SourceEvent};
+use crate::source::{Filter, Fingerprint, Folder, SourceEvent};
 
 pub(crate) struct Platform;
 pub(crate) struct Wake;

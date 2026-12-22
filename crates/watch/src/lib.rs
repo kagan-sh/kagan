@@ -3,12 +3,10 @@
 use std::ffi::OsString;
 use std::fs::File;
 use std::io;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::mpsc::SyncSender;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread::{self, JoinHandle, ThreadId};
-use std::time::Duration;
 
 #[cfg(target_os = "macos")]
 mod kqueue;
@@ -26,13 +24,19 @@ use windows as platform;
 mod unsupported;
 #[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
 use unsupported as platform;
+mod command;
 mod folder;
 #[cfg(any(windows, test))]
 mod names;
+#[cfg(any(windows, test))]
+mod retry;
+mod source;
 mod state;
 
-pub(crate) use folder::{Filter, FolderNotify};
+pub use command::{Change, Notify};
+use command::{Command, Target};
 pub use folder::{FolderEvent, FolderEventKind};
+pub use source::{Folder, WatchId};
 use state::run;
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -53,35 +57,6 @@ use windows as host_fs;
 #[cfg(test)]
 mod tests;
 
-const SETTLE: Duration = Duration::from_millis(100);
-const MAX_SETTLE: Duration = Duration::from_secs(1);
-
-#[cfg(any(windows, test))]
-fn retry_arm(
-    attempts: usize,
-    mut arm: impl FnMut() -> io::Result<()>,
-    retryable: impl Fn(&io::Error) -> bool,
-) -> io::Result<()> {
-    let mut remaining = attempts.max(1);
-    loop {
-        let error = match arm() {
-            Ok(()) => return Ok(()),
-            Err(error) => error,
-        };
-        remaining -= 1;
-        if remaining == 0 || !retryable(&error) {
-            return Err(error);
-        }
-    }
-}
-
-#[derive(Debug)]
-pub struct Folder {
-    pub(crate) path: PathBuf,
-    #[cfg(any(unix, windows))]
-    pub(crate) dir: File,
-}
-
 impl Folder {
     /// Opens the folder at `relative` inside `root` without following links.
     /// # Errors
@@ -91,39 +66,9 @@ impl Folder {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct Fingerprint {
-    dev: u64,
-    ino: u64,
-    size: u64,
-    mtime_ns: i128,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct WatchId(u64);
-
-#[derive(Debug)]
-pub struct Change {
-    pub path: PathBuf,
-    pub ended: bool,
-}
-
-pub type Notify = Arc<dyn Fn(Change) + Send + Sync>;
-
-pub(crate) enum SourceEvent {
-    Activity(u64),
-    Gone(u64),
-}
-
 #[derive(Clone)]
 pub struct Watcher {
     inner: Arc<Inner>,
-}
-
-pub(crate) struct Registration {
-    pub(crate) id: WatchId,
-    pub(crate) notify: Notify,
-    pub(crate) baseline: Option<Fingerprint>,
 }
 
 struct Inner {
@@ -142,24 +87,6 @@ struct Control {
     commands: std::sync::mpsc::Sender<Command>,
     wake: platform::Wake,
     thread: ThreadId,
-}
-
-enum Command {
-    Watch {
-        folder: Folder,
-        target: Target,
-        reply: SyncSender<io::Result<WatchId>>,
-    },
-    Unwatch {
-        id: WatchId,
-        reply: SyncSender<()>,
-    },
-    Shutdown,
-}
-
-enum Target {
-    File { name: OsString, notify: Notify },
-    Folder(FolderNotify),
 }
 
 impl std::fmt::Debug for Watcher {
