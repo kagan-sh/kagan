@@ -12,10 +12,10 @@ use rquickjs::{
 };
 
 use crate::{
-    ScriptError,
+    HostError, ScriptError,
     budget::{self, SharedBudget},
     builtins,
-    host::{HostError, HostModules, HostState},
+    host::{HostModules, HostState},
     resolver::{self, ScriptLoader},
     response::{Reply, Response},
     timers::SharedTimers,

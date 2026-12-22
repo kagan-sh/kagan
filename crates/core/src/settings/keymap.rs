@@ -33,7 +33,7 @@ pub(crate) async fn keymap(
         KeymapOp::Get => {
             let mut value = serde_json::to_value(load_keymap(this, cx).await?)?;
             let OpResult::Setting(plugins) =
-                crate::dispatch::forward(this, PluginRequest::Keymap(PluginKeymap::Get), cx)
+                crate::workspace::forward(this, PluginRequest::Keymap(PluginKeymap::Get), cx)
                     .await?
             else {
                 return Err(OpError::Failed("plugin shortcuts could not be read".into()));
@@ -82,7 +82,7 @@ pub(crate) async fn keymap(
                     sequence(&key, KeyContext::Window)?
                 };
                 let op = PluginKeymap::Set { action, key, reset };
-                crate::dispatch::forward(this, PluginRequest::Keymap(op), cx).await
+                crate::workspace::forward(this, PluginRequest::Keymap(op), cx).await
             }
             KeymapAction::BuiltIn(shortcut) => {
                 set_built_in(this, shortcut, &key, reset, replace, cx).await
@@ -90,7 +90,7 @@ pub(crate) async fn keymap(
         },
         KeymapOp::Remove { action } => match KeymapAction::parse(&action)? {
             KeymapAction::Plugin { .. } => {
-                crate::dispatch::forward(
+                crate::workspace::forward(
                     this,
                     PluginRequest::Keymap(PluginKeymap::Remove { action }),
                     cx,
@@ -159,7 +159,7 @@ async fn plugin_conflict(
     cx: &mut AsyncApp,
 ) -> Result<Option<String>> {
     let keys = key.split_whitespace().map(str::to_owned).collect();
-    let OpResult::Text(owner) = crate::dispatch::forward(
+    let OpResult::Text(owner) = crate::workspace::forward(
         this,
         PluginRequest::Keymap(PluginKeymap::Conflict { keys }),
         cx,

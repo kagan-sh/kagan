@@ -8,63 +8,11 @@ use std::{
 
 use rquickjs::{Ctx, Exception, Function, Persistent, Result as JsResult};
 
-use crate::{Args, Value};
+use crate::{Args, HostError, Value};
 
 /// Identifies one pending asynchronous host call; ids start at 1 in each [`Script`](crate::Script).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct CallId(u64);
-
-/// A host function or global registration said no.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct HostError {
-    message: String,
-    kind: Option<&'static str>,
-}
-
-impl HostError {
-    pub fn new(message: impl Into<String>) -> Self {
-        Self {
-            message: message.into(),
-            kind: None,
-        }
-    }
-
-    #[must_use]
-    pub fn with_kind(mut self, kind: &'static str) -> Self {
-        self.kind = Some(kind);
-        self
-    }
-
-    #[must_use]
-    pub fn message(&self) -> &str {
-        &self.message
-    }
-
-    #[must_use]
-    pub fn kind(&self) -> Option<&'static str> {
-        self.kind
-    }
-}
-
-impl fmt::Display for HostError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&self.message)
-    }
-}
-
-impl std::error::Error for HostError {}
-
-impl From<String> for HostError {
-    fn from(message: String) -> Self {
-        Self::new(message)
-    }
-}
-
-impl From<&str> for HostError {
-    fn from(message: &str) -> Self {
-        Self::new(message)
-    }
-}
 
 /// The level a script logged at.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

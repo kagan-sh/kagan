@@ -381,7 +381,7 @@ async fn collect_instruct(
     record: &kg_domain::Thread,
     cx: &mut AsyncApp,
 ) -> String {
-    let text = match crate::dispatch::forward(
+    let text = match crate::workspace::forward(
         this,
         PluginRequest::Instruct {
             thread_id: record.id.clone(),

@@ -285,7 +285,7 @@ pub(crate) async fn preference(
                     .map_err(crate::workspace::closed)?;
             }
             if let Some(on) = safe_mode {
-                crate::dispatch::forward(this, crate::PluginRequest::SafeMode(on), cx).await?;
+                crate::workspace::forward(this, crate::PluginRequest::SafeMode(on), cx).await?;
             }
             crate::workspace::changed(this, cx)?;
             Ok(OpResult::Setting(value))
