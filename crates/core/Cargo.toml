@@ -50,3 +50,4 @@ proptest.workspace = true
 minisign = "=0.10.0"
 gpui-fast = { workspace = true, features = ["test-support"] }
 rusqlite.workspace = true
+tokio = { workspace = true, features = ["test-util"] }
