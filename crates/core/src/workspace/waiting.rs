@@ -1,6 +1,8 @@
 use async_channel::{Receiver, Sender};
 use futures::future::{Either, select};
-use kg_domain::{ApprovalDetail, InteractionOption, OpError, PendingInteractionId, ThreadId};
+use kg_domain::{
+    ApprovalDetail, InteractionOption, OpError, PendingInteractionId, ThreadId, Timestamp,
+};
 
 use crate::host::database::Result;
 
@@ -82,6 +84,14 @@ pub(crate) struct Waiting {
     pub(crate) kind: WaitingKind,
     pub(crate) answer: Sender<Reply>,
     pub(crate) for_a_person: bool,
+}
+
+#[derive(Clone)]
+pub(crate) struct Raised {
+    pub(crate) id: PendingInteractionId,
+    pub(super) thread_id: ThreadId,
+    pub(super) asked_at: Timestamp,
+    pub(super) attention_before: Timestamp,
 }
 
 pub(crate) async fn await_reply<F, Fut>(

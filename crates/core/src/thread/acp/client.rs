@@ -12,6 +12,7 @@ use crate::runtime::Runtime;
 
 use super::super::program::AdapterRun;
 use super::adapter;
+use super::link::{AcpCommand, FileSupport};
 use super::map;
 use super::proto::{self, Connection, RpcError, SessionEvent};
 use super::startup::{Progress, Timeout};
@@ -79,12 +80,6 @@ pub(super) enum AcpEvent {
     },
 }
 
-#[derive(Clone, Copy, Debug)]
-pub(super) struct FileSupport {
-    pub(super) images: bool,
-    pub(super) embedded: bool,
-}
-
 // What a session's handshake settled: the files the agent takes, whether its request carried
 // the note, so the `kg mcp` instructions leave the note out, and whether it can fork.
 #[derive(Clone, Copy, Debug)]
@@ -92,13 +87,6 @@ pub(super) struct SessionSupport {
     pub(super) files: FileSupport,
     pub(super) note: bool,
     pub(super) forks: bool,
-}
-
-#[derive(Debug)]
-pub(super) enum AcpCommand {
-    Prompt(Vec<ContentBlock>),
-    Cancel,
-    SetOption { option: String, value: String },
 }
 
 #[derive(Debug)]

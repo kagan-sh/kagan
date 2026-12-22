@@ -1,21 +1,13 @@
 use async_channel::Sender;
 use gpui::{AsyncApp, Entity, WeakEntity};
-use kg_domain::{PendingInteractionId, ThreadId, Timestamp};
+use kg_domain::PendingInteractionId;
 
 use super::{
-    News, Reply, Waiting, WaitingKind, Workspace, WorkspaceEvent, changed, database, time,
+    News, Raised, Reply, Waiting, WaitingKind, Workspace, WorkspaceEvent, changed, database, time,
 };
 use crate::Thread;
 use crate::common::{closed, id};
 use crate::host::database::Result;
-
-#[derive(Clone)]
-pub(crate) struct Raised {
-    pub(crate) id: PendingInteractionId,
-    thread_id: ThreadId,
-    asked_at: Timestamp,
-    attention_before: Timestamp,
-}
 
 pub(crate) struct Question {
     pub(crate) title: String,

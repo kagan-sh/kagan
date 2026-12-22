@@ -2,8 +2,8 @@ use gpui::{AsyncApp, Entity, WeakEntity};
 use kg_domain::{EventKind, MessageOrigin, OpError, OpResult, Role, ThreadId};
 
 use super::attach::{self, Prepared};
-use super::client::{AcpCommand, FileSupport};
 use super::cursor::place_cursor;
+use super::link::{AcpCommand, FileSupport};
 use super::mention;
 use super::wire;
 use super::{NO_AGENT, running, send};

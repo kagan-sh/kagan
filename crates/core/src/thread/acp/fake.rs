@@ -3,7 +3,7 @@
 use crate::runtime::Runtime;
 
 use super::Acp;
-use super::client::AcpCommand;
+use super::link::AcpCommand;
 
 pub(crate) fn connect(runtime: &Runtime) -> Acp {
     let (commands, prompts) = async_channel::unbounded::<AcpCommand>();
@@ -11,7 +11,7 @@ pub(crate) fn connect(runtime: &Runtime) -> Acp {
     Acp {
         commands,
         raised: Vec::new(),
-        files: Some(super::client::FileSupport {
+        files: Some(super::link::FileSupport {
             images: true,
             embedded: true,
         }),

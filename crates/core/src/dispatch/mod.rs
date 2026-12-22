@@ -1,6 +1,9 @@
 mod diagnostics;
 mod guide;
+mod requests;
 pub(crate) mod ui;
+
+pub(crate) use requests::handle;
 
 use gpui::{AsyncApp, WeakEntity};
 use kg_domain::{

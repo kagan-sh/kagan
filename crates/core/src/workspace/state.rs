@@ -22,16 +22,6 @@ use super::{News, Workspace, WorkspaceEvent};
 
 const STALE_SETTLE: Duration = Duration::from_millis(100);
 
-#[derive(Default)]
-pub(crate) struct Refresh {
-    pub(crate) generation: u64,
-    running: bool,
-    calls: u64,
-    waiters: Vec<(u64, oneshot::Sender<Result<()>>)>,
-    #[cfg(any(test, feature = "test"))]
-    pub(crate) hold_reached: BTreeMap<super::Hold, async_channel::Sender<()>>,
-}
-
 impl Workspace {
     #[must_use]
     pub fn sections(&self) -> &[kg_domain::Section] {

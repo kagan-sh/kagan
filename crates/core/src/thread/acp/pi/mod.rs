@@ -6,7 +6,8 @@ use serde_json::Value;
 
 use crate::runtime::Runtime;
 
-use super::client::{AcpCommand, AcpEvent, Launch};
+use super::client::{AcpEvent, Launch};
+use super::link::AcpCommand;
 use super::startup::Progress;
 use super::transport::{self, READ_BACKLOG};
 

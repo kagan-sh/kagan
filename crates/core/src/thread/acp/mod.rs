@@ -36,9 +36,10 @@ mod wire;
 #[path = "acp_test.rs"]
 mod tests;
 
-use client::{AcpCommand, Opening};
+use client::Opening;
 use consume::consume;
 use end::withdraw_questions;
+use link::AcpCommand;
 pub(crate) use link::{Acp, Edit, EditOutcome};
 pub(crate) use option::last_options;
 pub(super) use prompt::prompt;

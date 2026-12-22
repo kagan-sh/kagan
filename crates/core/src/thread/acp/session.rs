@@ -1,8 +1,9 @@
 use gpui::{AsyncApp, Entity, WeakEntity};
 use kg_domain::{Conversation, EventKind, NoticeSeverity, ThreadId, ThreadStatus};
 
-use super::client::{AcpCommand, Replay, Restored, SessionSupport};
+use super::client::{Replay, Restored, SessionSupport};
 use super::cursor::align;
+use super::link::AcpCommand;
 use super::option::{agent_options, carried, default_mode, kept, last_options, mode_name, settled};
 use super::prompt::send_turn;
 use super::{Edit, EditOutcome, send};

@@ -33,7 +33,7 @@ pub(crate) use program::{AcpForwardedOptions, resolve_program};
 #[cfg(test)]
 pub(crate) use program::{ResolveError, resolve_acp};
 pub(crate) use read::{wait, wait_event};
-pub(crate) use run::{PreparedRun, commit as commit_run, start_run};
+pub(crate) use run::{PreparedRun, commit as commit_run};
 pub(crate) use run_state::{Extras, Run, Shown, StopReason, Watch};
 pub(crate) use search::search;
 pub(crate) use terminal::exited;

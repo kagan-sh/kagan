@@ -1,8 +1,10 @@
-use gpui::{AsyncApp, WeakEntity};
+use gpui::{AsyncApp, Context, Task, WeakEntity};
 use kg_domain::{
-    EventKind, Link, MAX_THREAD_HIERARCHY_DEPTH, NoticeSeverity, OpError, OpResult, Run, ThreadId,
-    ThreadStatus, program_label,
+    EventKind, Link, MAX_THREAD_HIERARCHY_DEPTH, NoticeSeverity, OpError, OpResult, ProjectId, Run,
+    ThreadId, ThreadStatus, program_label,
 };
+
+use tokio::sync::oneshot;
 
 mod prepared;
 
@@ -13,7 +15,7 @@ use super::{clean_title, resolve_program};
 use crate::Workspace;
 use crate::common::{closed, id};
 use crate::host::database::{Database, Result};
-use crate::workspace::{Request, RunOutcome, time};
+use crate::workspace::{Request, time};
 
 pub(crate) fn worktree_branch(
     environment: &kg_domain::EnvironmentSpec,
@@ -134,11 +136,49 @@ pub(crate) async fn prepare(
     })
 }
 
-pub(crate) async fn start_run(
-    this: &WeakEntity<Workspace>,
-    run: Run,
-    cx: &mut AsyncApp,
-) -> RunOutcome {
+/// A run's result, and the thread it made. The thread is known once the run has been prepared,
+/// so a run that then fails still names the thread it left behind.
+pub(crate) type RunOutcome = (Option<kg_domain::ThreadId>, Result<OpResult>);
+
+impl Workspace {
+    /// Starts a run in its project. It prepares until committed or failed, so removing the project
+    /// waits for it. The run finishes even if the caller stops waiting.
+    pub(crate) fn start_run(
+        &mut self,
+        run: Run,
+        cx: &mut Context<Self>,
+    ) -> Result<Task<RunOutcome>> {
+        let project = run.project_id.clone();
+        if self.removing_projects.contains(&project) {
+            return Err(OpError::Invalid("this project is being removed".into()));
+        }
+        *self.preparing_projects.entry(project.clone()).or_default() += 1;
+        let (reply, receive) = oneshot::channel();
+        cx.spawn(async move |this, cx| {
+            let outcome = start_run(&this, run, cx).await;
+            let _ = this.update(cx, |workspace, _| workspace.finish_preparing(&project));
+            let _ = reply.send(outcome);
+        })
+        .detach();
+        Ok(cx.spawn(async move |_, _| {
+            receive
+                .await
+                .unwrap_or((None, Err(closed("workspace closed"))))
+        }))
+    }
+
+    fn finish_preparing(&mut self, project: &ProjectId) {
+        let Some(count) = self.preparing_projects.get_mut(project) else {
+            return;
+        };
+        *count = count.saturating_sub(1);
+        if *count == 0 {
+            self.preparing_projects.remove(project);
+        }
+    }
+}
+
+async fn start_run(this: &WeakEntity<Workspace>, run: Run, cx: &mut AsyncApp) -> RunOutcome {
     let prepared = match prepare(this, run, cx).await {
         Ok(prepared) => prepared,
         Err(error) => return (None, Err(error)),

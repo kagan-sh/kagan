@@ -1,9 +1,22 @@
 use kg_domain::{Attachment, Conversation, Cursor};
 
-use super::client::{AcpCommand, FileSupport};
 use super::map;
+use super::wire::ContentBlock;
 use crate::runtime::RuntimeTask;
 use crate::workspace::Raised;
+
+#[derive(Clone, Copy, Debug)]
+pub(super) struct FileSupport {
+    pub(super) images: bool,
+    pub(super) embedded: bool,
+}
+
+#[derive(Debug)]
+pub(super) enum AcpCommand {
+    Prompt(Vec<ContentBlock>),
+    Cancel,
+    SetOption { option: String, value: String },
+}
 
 pub(crate) enum EditOutcome {
     Opened,

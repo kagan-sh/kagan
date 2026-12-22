@@ -674,7 +674,6 @@ fn hold_refresh(
                 .holds
                 .insert(crate::workspace::Hold::Refresh, hold);
             workspace
-                .refresh
                 .hold_reached
                 .insert(crate::workspace::Hold::Refresh, reached);
         });
@@ -691,7 +690,6 @@ fn release_refresh(
         fixture.workspace.update(cx, |workspace, _| {
             workspace.holds.remove(&crate::workspace::Hold::Refresh);
             workspace
-                .refresh
                 .hold_reached
                 .remove(&crate::workspace::Hold::Refresh);
         });

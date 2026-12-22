@@ -4,6 +4,7 @@ crates/core/src/diff/mod.rs 3
 crates/core/src/diff/snapshot/mod.rs 3
 crates/core/src/dispatch/diagnostics.rs 2
 crates/core/src/dispatch/mod.rs 5
+crates/core/src/dispatch/requests.rs 5
 crates/core/src/end.rs 2
 crates/core/src/environment/maintenance.rs 10
 crates/core/src/environment/mod.rs 12
@@ -19,6 +20,7 @@ crates/core/src/host/saved_program.rs 3
 crates/core/src/host/variables.rs 13
 crates/core/src/instructions.rs 2
 crates/core/src/lib.rs 3
+crates/core/src/lifecycle/open.rs 9
 crates/core/src/lifecycle/recovery.rs 5
 crates/core/src/preview.rs 5
 crates/core/src/private_data_folder.rs 8
@@ -31,7 +33,7 @@ crates/core/src/skill/catalog.rs 5
 crates/core/src/skill/hash_tree.rs 4
 crates/core/src/skill/mod.rs 4
 crates/core/src/thread/acp/attach.rs 11
-crates/core/src/thread/acp/client.rs 4
+crates/core/src/thread/acp/client.rs 3
 crates/core/src/thread/acp/client/open.rs 7
 crates/core/src/thread/acp/client/serve.rs 6
 crates/core/src/thread/acp/consume.rs 7
@@ -65,7 +67,7 @@ crates/core/src/thread/program.rs 6
 crates/core/src/thread/queue.rs 24
 crates/core/src/thread/queue/rows.rs 2
 crates/core/src/thread/read.rs 7
-crates/core/src/thread/run.rs 2
+crates/core/src/thread/run.rs 6
 crates/core/src/thread/run_state.rs 11
 crates/core/src/thread/search.rs 5
 crates/core/src/thread/terminal/exit.rs 6
@@ -85,7 +87,7 @@ crates/core/src/workspace/data.rs 4
 crates/core/src/workspace/drivers.rs 1
 crates/core/src/workspace/entity.rs 2
 crates/core/src/workspace/keymap.rs 2
-crates/core/src/workspace/mod.rs 49
+crates/core/src/workspace/mod.rs 31
 crates/core/src/workspace/plugins.rs 30
 crates/core/src/workspace/programs.rs 1
 crates/core/src/workspace/questions.rs 20
