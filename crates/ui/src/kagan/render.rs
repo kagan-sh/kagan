@@ -1,8 +1,9 @@
-use super::{
-    AddProject, CONTEXT, ChatView, CloseActivityLog, DismissLeftOverlay, DismissRightOverlay,
-    Kagan, NewTheme, OpenThemes, Shown, commands, controls, settings, web_panel,
-};
+use super::{ChatView, Kagan, Shown, commands, controls, settings, web_panel};
 use super::{archived, browser, layout, right, screen, surface};
+use crate::kagan::actions::{
+    AddProject, CONTEXT, CloseActivityLog, DismissLeftOverlay, DismissRightOverlay, NewTheme,
+    OpenThemes,
+};
 use crate::theme::{SpaceStep, TypeScale as _, space};
 
 use crate::design::IconButton;
@@ -53,7 +54,7 @@ impl Kagan {
         let Some(key) = self.focus_card_on_paint.take() else {
             return;
         };
-        let focus = super::tab_stop(window, cx, gpui::ElementId::Name(key.into()));
+        let focus = crate::design::tab_stop(window, cx, gpui::ElementId::Name(key.into()));
         window.focus(&focus, cx);
     }
 
@@ -221,19 +222,25 @@ impl Render for Kagan {
                 this.dismiss_overlay(screen::Side::Left, window, cx);
             }))
             .on_action(cx.listener(Self::toggle_settings))
-            .on_action(cx.listener(|_, _: &super::OpenSkills, _, cx| {
-                super::dispatch::logged(kg_domain::Op::Skill(kg_domain::SkillOp::Open), cx);
-            }))
-            .on_action(cx.listener(|_, _: &super::OpenAutomations, _, cx| {
-                super::dispatch::logged(
-                    Op::Automation(AutomationOp::Open { project_id: None }),
-                    cx,
-                );
-            }))
-            .on_action(cx.listener(|this, _: &super::OpenUsage, _, cx| {
-                let usage = this.sidebar.read(cx).usage.clone();
-                usage.update(cx, super::usage::Usage::toggle);
-            }))
+            .on_action(
+                cx.listener(|_, _: &crate::kagan::actions::OpenSkills, _, cx| {
+                    super::dispatch::logged(kg_domain::Op::Skill(kg_domain::SkillOp::Open), cx);
+                }),
+            )
+            .on_action(
+                cx.listener(|_, _: &crate::kagan::actions::OpenAutomations, _, cx| {
+                    super::dispatch::logged(
+                        Op::Automation(AutomationOp::Open { project_id: None }),
+                        cx,
+                    );
+                }),
+            )
+            .on_action(
+                cx.listener(|this, _: &crate::kagan::actions::OpenUsage, _, cx| {
+                    let usage = this.sidebar.read(cx).usage.clone();
+                    usage.update(cx, super::usage::Usage::toggle);
+                }),
+            )
             .on_action(cx.listener(Self::use_project_folder))
             .on_action(cx.listener(Self::use_terminal_link))
             .on_action(cx.listener(Self::use_chat_link))

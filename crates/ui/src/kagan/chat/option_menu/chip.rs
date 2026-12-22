@@ -186,7 +186,7 @@ pub(in crate::kagan::chat) fn model_chip(
         (None, Some(primary)) => headline(primary, rest),
         (None, None) => no_model_headline(&view.who(cx)),
     };
-    let focus = crate::kagan::tab_stop(window, cx, "chat-model-chip-focus");
+    let focus = crate::design::tab_stop(window, cx, "chat-model-chip-focus");
     let muted = cx.theme().muted_foreground;
     let label: AnyElement = match (view.handoff.as_ref(), primary) {
         (Some(handoff), _) => handoff_label(handoff, cx),

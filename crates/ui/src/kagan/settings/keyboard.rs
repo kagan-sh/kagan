@@ -321,7 +321,7 @@ fn shortcut_row(
         },
         _ => Recording::Off,
     };
-    let focus = crate::kagan::tab_stop(window, cx, format!("shortcut-{}-focus", shortcut.id));
+    let focus = crate::design::tab_stop(window, cx, format!("shortcut-{}-focus", shortcut.id));
     let line = note_for(kagan, shortcut, recording, refused, labels);
     let menu = RowMenu {
         id: shortcut.id.clone(),

@@ -210,10 +210,11 @@ impl Kagan {
         } else {
             format!("needs-in-chat-queue-{}", card.id.0)
         };
-        let focus = super::tab_stop(window, cx, ElementId::Name(format!("{key}-focus").into()));
+        let focus =
+            crate::design::tab_stop(window, cx, ElementId::Name(format!("{key}-focus").into()));
         let answer = question::opening_option(&card.options, card.is_permission()).map(|option| {
             let answer = question::answer_focus(&format!("chat-{}", card.id.0), &option.id);
-            super::tab_stop(window, cx, ElementId::Name(answer.into()))
+            crate::design::tab_stop(window, cx, ElementId::Name(answer.into()))
         });
         let click = answer.clone();
         let keyed = answer;

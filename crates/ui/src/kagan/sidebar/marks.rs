@@ -14,8 +14,10 @@ use kg_kit::component::{Icon, IconName, Sizable as _, h_flex};
 
 use super::rows::icon_command;
 use crate::design::{Glyph as SealGlyph, Seal};
+use crate::kagan::actions::{
+    ArchiveThread, CopyThreadId, MoveThread, NewThread, RenameThread, ThreadActions, TogglePinned,
+};
 use crate::kagan::shown::ThreadPick;
-use crate::kagan::{ArchiveThread, CopyThreadId, RenameThread, ThreadActions, TogglePinned};
 
 use crate::kagan::controls::{menu_popup, state_mark, tip};
 use crate::theme::Tone;
@@ -107,7 +109,7 @@ pub(super) fn row_actions<E: gpui::StatefulInteractiveElement + gpui::prelude::F
         .on_action(cx.listener(move |_, _: &CopyThreadId, _, cx| {
             cx.emit(Event::RowPick(copy.clone(), ThreadPick::CopyId));
         }))
-        .on_action(cx.listener(move |_, _: &crate::kagan::MoveThread, _, cx| {
+        .on_action(cx.listener(move |_, _: &MoveThread, _, cx| {
             cx.emit(Event::MoveThread(move_row.clone()));
         }))
     })
@@ -121,7 +123,7 @@ pub(super) fn row_actions<E: gpui::StatefulInteractiveElement + gpui::prelude::F
         }))
     })
     .when_some(project_id, |line, project| {
-        line.on_action(cx.listener(move |_, _: &crate::kagan::NewThread, _, cx| {
+        line.on_action(cx.listener(move |_, _: &NewThread, _, cx| {
             cx.emit(Event::Project(project.clone()));
         }))
     })

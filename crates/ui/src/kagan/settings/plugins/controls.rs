@@ -364,7 +364,7 @@ pub(super) fn folder_control(
 ) -> AnyElement {
     let (plugin, setting, scope) = (id.clone(), key.to_owned(), scope.to_owned());
     let weak = weak.clone();
-    let focus = crate::kagan::tab_stop(window, cx, format!("choose-focus-{}/{key}", id.0));
+    let focus = crate::design::tab_stop(window, cx, format!("choose-focus-{}/{key}", id.0));
     h_flex()
         .gap_sm(cx)
         .child(div().type_caption(cx).child(SharedString::from(shown)))

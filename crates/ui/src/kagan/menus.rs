@@ -5,7 +5,7 @@ use kg_kit::component::input::{Copy, Cut, Paste, Redo, SelectAll, Undo};
 
 use super::Kagan;
 use super::window;
-use super::{
+use crate::kagan::actions::{
     ActualSize, AddProject, ArchiveThread, Bigger, NewThread, OpenSettings, RenameThread, Smaller,
     StartAgain, StopThread, ToggleActivityLog, ToggleRightSidebar, ToggleSidebar,
 };
@@ -33,8 +33,8 @@ pub(crate) fn bind(cx: &mut App) {
     window::bind::<Zoom>(cx, WindowOp::Zoom);
     window::bind::<Close>(cx, WindowOp::Close);
     window::bind::<ToggleActivityLog>(cx, WindowOp::ToggleActivityLog);
-    window::bind::<super::FocusNextSection>(cx, WindowOp::FocusNextSection);
-    window::bind::<super::FocusPreviousSection>(cx, WindowOp::FocusPreviousSection);
+    window::bind::<crate::kagan::actions::FocusNextSection>(cx, WindowOp::FocusNextSection);
+    window::bind::<crate::kagan::actions::FocusPreviousSection>(cx, WindowOp::FocusPreviousSection);
     let workspace = Workspace::global(cx);
     cx.subscribe(&workspace, |_, event, cx| {
         if let WorkspaceEvent::Window(op) = event {

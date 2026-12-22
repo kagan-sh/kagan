@@ -51,7 +51,7 @@ struct Expect {
 impl Kagan {
     pub(super) fn preview_file(
         &mut self,
-        _: &super::Preview,
+        _: &crate::kagan::actions::Preview,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {

@@ -17,8 +17,8 @@ use super::attach::Staged;
 use super::{composer, work};
 use crate::design::geometry::chat::FILE_CHIP_MAX;
 use crate::design::{IconButton, SpaceStep, prose, space};
+use crate::kagan::actions::{ContinueInNewThread, EditMessage};
 use crate::kagan::controls::{MenuKey, bound_strokes, control, menu_item_with_keys};
-use crate::kagan::{ContinueInNewThread, EditMessage};
 use crate::theme::FOCUS_WIDTH;
 use crate::theme::{TypeScale as _, quiet_ink};
 use crate::ui_observe::UiObserveExt as _;
@@ -643,7 +643,7 @@ fn thread_pill(
     } else {
         format!("{title} · Open thread")
     };
-    let focus = crate::kagan::tab_stop(window, cx, format!("chat-thread-ref-{msg}-{index}-focus"));
+    let focus = crate::design::tab_stop(window, cx, format!("chat-thread-ref-{msg}-{index}-focus"));
     let target = tid.clone();
     let go = kagan.clone();
     let open = move |_: &gpui::ClickEvent, window: &mut Window, cx: &mut App| {

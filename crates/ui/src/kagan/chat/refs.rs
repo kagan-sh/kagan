@@ -84,7 +84,7 @@ fn pill(
     let title = title_of(id, cx);
     let remove_tip = format!("Remove thread reference {title}");
     let remove_focus =
-        crate::kagan::tab_stop(window, cx, format!("chat-thread-ref-{index}-remove-focus"));
+        crate::design::tab_stop(window, cx, format!("chat-thread-ref-{index}-remove-focus"));
     let chrome = h_flex()
         .id(ElementId::Name(
             format!("chat-thread-ref-{index}-chip").into(),

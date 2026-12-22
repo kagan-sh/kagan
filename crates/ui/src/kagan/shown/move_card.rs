@@ -8,10 +8,11 @@ use kg_kit::component::ActiveTheme as _;
 use kg_kit::component::input::InputEvent;
 use kg_kit::component::{Icon, IconName, Sizable as _, h_flex};
 
+use super::super::Kagan;
 use super::super::controls::{action_row, anchored_card, control};
 use super::super::sidebar::{project_name, thread_row};
-use super::super::{AddProject, Kagan};
 use super::{MOVE_CARD, MoveCardNext, MoveCardPrevious, empty_projects, heading_title};
+use crate::kagan::actions::AddProject;
 use crate::theme::TypeScale as _;
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;

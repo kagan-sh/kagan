@@ -135,7 +135,7 @@ fn value_chip(
     let label = SharedString::from(format!("{}: {value}", option.name));
     let tooltip = describe(option, current);
     let id = format!("chat-option-{}", option.id);
-    let focus = crate::kagan::tab_stop(window, cx, format!("{id}-focus"));
+    let focus = crate::design::tab_stop(window, cx, format!("{id}-focus"));
     let muted = cx.theme().muted_foreground;
     let ink = if risky {
         cx.theme().warning
@@ -167,7 +167,7 @@ fn value_chip(
     let handles: Vec<FocusHandle> = option
         .values
         .iter()
-        .map(|value| crate::kagan::tab_stop(window, cx, format!("{id}-{}-focus", value.value)))
+        .map(|value| crate::design::tab_stop(window, cx, format!("{id}-{}-focus", value.value)))
         .collect();
     let chosen = option
         .values
@@ -474,7 +474,7 @@ fn switch_chip(
     let risky = asks_first(option, ends.on);
     let (label, tooltip) = switch_text(option, current, live);
     let id = format!("chat-option-{}", option.id);
-    let focus = crate::kagan::tab_stop(window, cx, format!("{id}-focus"));
+    let focus = crate::design::tab_stop(window, cx, format!("{id}-focus"));
     let weak = cx.weak_entity();
     let (target, confirm) = match clicked(option, live, ends) {
         Click::Send(target) => (target, false),

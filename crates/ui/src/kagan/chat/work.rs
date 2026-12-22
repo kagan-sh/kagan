@@ -84,7 +84,7 @@ pub(super) fn row_element(
             {
                 return ChatView::draw_sent_editor(weak, row.id, window, cx);
             }
-            let focus = crate::kagan::tab_stop(window, cx, named("message", row.id));
+            let focus = crate::design::tab_stop(window, cx, named("message", row.id));
             _ = weak.update(cx, |this, _| {
                 this.message_focus.insert(row.id, focus.clone())
             });

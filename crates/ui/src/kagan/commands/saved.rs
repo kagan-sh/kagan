@@ -449,8 +449,8 @@ pub(super) fn view(
     if let Some(draft) = &list.draft {
         return Content::Draft(draft_view(list, draft, this, window, cx));
     }
-    let new_focus = crate::kagan::tab_stop(window, cx, "saved-prompt-new-focus");
-    let menu_focus = crate::kagan::tab_stop(window, cx, "saved-prompt-menu-focus");
+    let new_focus = crate::design::tab_stop(window, cx, "saved-prompt-new-focus");
+    let menu_focus = crate::design::tab_stop(window, cx, "saved-prompt-menu-focus");
     let selected = list.state.read(cx).selected_index().map(|index| index.row);
     let query = list.query.read(cx).value().clone();
     let (command, page) = prompt_list(list, &query, this, selected, &new_focus, &menu_focus);
@@ -776,7 +776,7 @@ fn draft_header(
     cx: &mut Context<Kagan>,
 ) -> AnyElement {
     let closing = this.clone();
-    let back = crate::kagan::tab_stop(window, cx, "saved-prompt-back-focus");
+    let back = crate::design::tab_stop(window, cx, "saved-prompt-back-focus");
     let gap = px(space(SpaceStep::Sm, cx));
     h_flex()
         .id("saved-prompt-head")
@@ -866,8 +866,8 @@ fn draft_footer(
 ) -> AnyElement {
     let cancelling = this.clone();
     let saving = this.clone();
-    let cancel_focus = crate::kagan::tab_stop(window, cx, "saved-prompt-cancel-focus");
-    let save_focus = crate::kagan::tab_stop(window, cx, "saved-prompt-save-focus");
+    let cancel_focus = crate::design::tab_stop(window, cx, "saved-prompt-cancel-focus");
+    let save_focus = crate::design::tab_stop(window, cx, "saved-prompt-save-focus");
     let tail = h_flex()
         .items_center()
         .gap(px(space(SpaceStep::Sm, cx)))

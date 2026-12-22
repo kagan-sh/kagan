@@ -12,7 +12,7 @@ use kg_domain::{
 use kg_kit::component::{ActiveTheme as _, WindowExt as _};
 use std::time::Duration;
 
-use crate::kagan::{ArchiveThread, FocusLatestToast, FocusSidebar, TogglePinned};
+use crate::kagan::actions::{ArchiveThread, FocusLatestToast, FocusSidebar, TogglePinned};
 use crate::tests::settings::page::saved;
 use crate::tests::sidebar::layout::{hover_row, named_thread};
 
@@ -1770,7 +1770,7 @@ fn the_keyboard_focuses_the_latest_toast_and_escape_gives_it_back(cx: &mut TestA
     click(cx, window, &format!("thread-{}", id.0));
     cx.dispatch_action(window, ArchiveThread);
     wait_until(cx, |cx| shows(cx, window, "toast"));
-    cx.dispatch_action(window, crate::kagan::FocusSidebar);
+    cx.dispatch_action(window, crate::kagan::actions::FocusSidebar);
     wait_until(cx, |cx| focused_name(cx, window).is_some());
     let before = focused_name(cx, window);
     cx.dispatch_action(window, FocusLatestToast);

@@ -148,8 +148,9 @@ fn rooms(
         )
     });
 
-    let auto_key = bound_keys(&crate::kagan::OpenAutomations, cx);
-    let auto_tip: SharedString = tip("Automations", &crate::kagan::OpenAutomations, cx).into();
+    let auto_key = bound_keys(&crate::kagan::actions::OpenAutomations, cx);
+    let auto_tip: SharedString =
+        tip("Automations", &crate::kagan::actions::OpenAutomations, cx).into();
     let automations = room_row(
         sidebar,
         RoomSpec {
@@ -167,8 +168,8 @@ fn rooms(
         cx,
     );
 
-    let skills_key = bound_keys(&crate::kagan::OpenSkills, cx);
-    let skills_tip: SharedString = tip("Skills", &crate::kagan::OpenSkills, cx).into();
+    let skills_key = bound_keys(&crate::kagan::actions::OpenSkills, cx);
+    let skills_tip: SharedString = tip("Skills", &crate::kagan::actions::OpenSkills, cx).into();
     let skills = room_row(
         sidebar,
         RoomSpec {
@@ -233,7 +234,7 @@ fn room_row(
     window: &mut Window,
     cx: &mut Context<Sidebar>,
 ) -> AnyElement {
-    let focus = crate::kagan::tab_stop(window, cx, spec.focus_id);
+    let focus = crate::design::tab_stop(window, cx, spec.focus_id);
     sidebar.row_focus.insert(spec.id.to_owned(), focus.clone());
     let group_name = match spec.id {
         "automations-door" => "automations-room",
@@ -327,7 +328,7 @@ pub(super) fn door(
     window: &mut Window,
     cx: &mut Context<Sidebar>,
 ) -> AnyElement {
-    let focus = crate::kagan::tab_stop(
+    let focus = crate::design::tab_stop(
         window,
         cx,
         SharedString::from(format!("{}-focus", super::PLUGINS_DOOR)),
@@ -447,13 +448,13 @@ fn settings_door(
     cx: &mut Context<Sidebar>,
 ) -> AnyElement {
     let id = "settings-door";
-    let focus = crate::kagan::tab_stop(window, cx, "settings-door-focus");
+    let focus = crate::design::tab_stop(window, cx, "settings-door-focus");
     sidebar.row_focus.insert(id.to_owned(), focus.clone());
     let selected = sidebar
         .shown
         .as_ref()
         .is_some_and(|shows| shows.in_settings);
-    let hint: SharedString = tip("Settings", &crate::kagan::OpenSettings, cx).into();
+    let hint: SharedString = tip("Settings", &crate::kagan::actions::OpenSettings, cx).into();
     let muted = cx.theme().muted_foreground;
     let button = crate::design::Button::quiet("settings-door-button", "Settings")
         .tooltip(hint.clone())

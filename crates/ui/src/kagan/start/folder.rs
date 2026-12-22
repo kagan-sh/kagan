@@ -11,8 +11,9 @@ use kg_kit::component::tooltip::Tooltip;
 use kg_kit::component::{h_flex, v_flex};
 
 use super::{BranchPick, Branches, StartFolder, base_label};
+use crate::kagan::Kagan;
+use crate::kagan::actions::{RetryBranches, UseProjectFolder, UseWorktreeFolder};
 use crate::kagan::controls::{dispatch, note};
-use crate::kagan::{Kagan, RetryBranches, UseProjectFolder, UseWorktreeFolder};
 use kg_domain::{BranchList, ProjectKind};
 use std::path::{Path, PathBuf};
 

@@ -125,8 +125,8 @@ pub(super) fn plus(
     if shown.archived {
         return None;
     }
-    let focus = crate::kagan::tab_stop(window, cx, "chat-attach-focus");
-    let item_focus = crate::kagan::tab_stop(window, cx, "chat-attach-files-focus");
+    let focus = crate::design::tab_stop(window, cx, "chat-attach-focus");
+    let item_focus = crate::design::tab_stop(window, cx, "chat-attach-files-focus");
     let open = matches!(
         view.popover,
         Some(super::ActivePopover::Composer(ComposerMenu::Attach))
@@ -314,7 +314,7 @@ fn staged_card(
         return card.into_any_element();
     };
     let remove_id = format!("chat-attach-remove-{index}");
-    let focus = crate::kagan::tab_stop(window, cx, format!("{remove_id}-focus"));
+    let focus = crate::design::tab_stop(window, cx, format!("{remove_id}-focus"));
     let tip = format!("Remove {name}");
     // Video's play mark sits at center, so the remove control uses a compact 20pt chip at the corner.
     let (mark, inset) = if staged.video() {

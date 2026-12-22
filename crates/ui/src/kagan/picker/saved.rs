@@ -12,7 +12,7 @@ use kg_kit::icons::IconName;
 
 use super::list::custom_command;
 use super::{Mode, Picker};
-use crate::kagan::SaveSavedProgram;
+use crate::kagan::actions::SaveSavedProgram;
 use crate::kagan::controls::{control, dispatch, program_key};
 use crate::theme::TypeScale as _;
 use crate::theme::fixed::PROGRAM_ACTION;

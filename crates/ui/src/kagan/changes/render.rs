@@ -341,7 +341,7 @@ fn section_header(
     } else {
         IconName::ChevronDown
     };
-    let focus = crate::kagan::tab_stop(window, cx, ElementId::Name(button_id.clone().into()));
+    let focus = crate::design::tab_stop(window, cx, ElementId::Name(button_id.clone().into()));
     let toggle_name = name.clone();
     let chevron = control(
         toggle_id.clone(),
@@ -568,7 +568,7 @@ fn cut_clean(names: &[String], max_width: f32, window: &mut Window, cx: &App) ->
     let size = crate::theme::type_caption(cx);
     let family = cx.theme().font_family.clone();
     let measure = |text: &str, window: &mut Window| {
-        crate::kagan::controls::text_width(text, &family, size, FontWeight::NORMAL, window)
+        crate::design::text_width(text, &family, size, FontWeight::NORMAL, window)
     };
     if measure(&full, window) <= max_width {
         return (full, false);

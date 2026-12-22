@@ -188,8 +188,8 @@ pub(super) fn control_for(usage: &Entity<Usage>, window: &mut Window, cx: &mut A
     let max_pct = state.max_percent();
     let owner = usage.clone();
     let content = usage.clone();
-    let focus = crate::kagan::tab_stop(window, cx, "usage-focus");
-    let label = tip("Provider usage", &crate::kagan::OpenUsage, cx);
+    let focus = crate::design::tab_stop(window, cx, "usage-focus");
+    let label = tip("Provider usage", &crate::kagan::actions::OpenUsage, cx);
     let muted = cx.theme().muted_foreground;
     let track = cx.theme().border;
     let fill = max_pct.map(|pct| {

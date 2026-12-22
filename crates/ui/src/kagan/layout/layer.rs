@@ -5,8 +5,9 @@ use gpui::{
 
 use kg_kit::component::ActiveTheme as _;
 
+use crate::kagan::actions::ToggleRightSidebar;
 use crate::kagan::screen::{Activation, Side};
-use crate::kagan::{Kagan, Shown, ToggleRightSidebar, right};
+use crate::kagan::{Kagan, Shown, right};
 use crate::ui_observe::UiObserveExt as _;
 
 use crate::design::fixed::PAGE_INSET;
@@ -22,7 +23,7 @@ enum Placement {
 impl Kagan {
     pub(in crate::kagan) fn toggle_sidebar(
         &mut self,
-        _: &crate::kagan::ToggleSidebar,
+        _: &crate::kagan::actions::ToggleSidebar,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -192,7 +193,7 @@ impl Kagan {
             match self.overlay_focus(cx) {
                 crate::kagan::needs::OverlayFocus::Answer(key) => {
                     let answer =
-                        crate::kagan::tab_stop(window, cx, gpui::ElementId::Name(key.into()));
+                        crate::design::tab_stop(window, cx, gpui::ElementId::Name(key.into()));
                     window.focus(&answer, cx);
                 }
                 crate::kagan::needs::OverlayFocus::Panel => self.focus_right_panel(window, cx),

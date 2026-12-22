@@ -140,7 +140,7 @@ fn row(
     let event = event_text(&entry.what);
     let event_tip = SharedString::from(event.clone());
     let mark = tone(&entry.what);
-    let focus = crate::kagan::tab_stop(
+    let focus = crate::design::tab_stop(
         window,
         cx,
         ElementId::Name(format!("activity-row-{seq}-focus").into()),

@@ -263,7 +263,7 @@ pub(super) fn program_group(kagan: &Kagan, window: &mut Window, cx: &mut App) ->
         .read(cx)
         .project(&project)
         .map_or_default(|project| project.name.clone());
-    let focus = crate::kagan::tab_stop(window, cx, "program-door-focus");
+    let focus = crate::design::tab_stop(window, cx, "program-door-focus");
     let opened = project.clone();
     let door = design::Button::secondary("program-door", "Open the project")
         .focus(&focus)

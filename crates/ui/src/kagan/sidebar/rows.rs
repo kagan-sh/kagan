@@ -263,7 +263,7 @@ fn row_controls(controls: RowControls, focused: bool, cx: &mut Context<Sidebar>)
         .child(icon_command(
             format!("project-new-{id}"),
             started.clone(),
-            tip(&started, &crate::kagan::NewThread, cx),
+            tip(&started, &crate::kagan::actions::NewThread, cx),
             IconName::Plus,
             cx.listener(move |_, _, _, cx| {
                 cx.emit(Event::Project(start_id.clone()));
@@ -349,7 +349,7 @@ pub(super) fn row_line(
     cx: &mut Context<Sidebar>,
 ) -> AnyElement {
     let id = row_identity(&row.kind);
-    let focus = crate::kagan::tab_stop(window, cx, SharedString::from(id.clone()));
+    let focus = crate::design::tab_stop(window, cx, SharedString::from(id.clone()));
     sidebar.add_row(id.clone(), focus.clone());
     let focused = focus.is_focused(window);
     let popup = match &row.kind {

@@ -136,7 +136,7 @@ fn link(
     action: impl Fn(&mut Window, &mut App) + 'static,
 ) -> AnyElement {
     let id = format!("chat-link-{name}-{row}");
-    let focus = crate::kagan::tab_stop(window, cx, id.clone());
+    let focus = crate::design::tab_stop(window, cx, id.clone());
     let muted = cx.theme().muted_foreground;
     div()
         .id(gpui::ElementId::Name(id.into()))

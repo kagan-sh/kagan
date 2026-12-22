@@ -1,6 +1,7 @@
 use changes::Changes;
 use layout::Layout;
 use plugin_actions::Plugins;
+pub(crate) mod actions;
 mod activity;
 #[cfg(test)]
 pub(crate) use activity::Part as ActivityPart;
@@ -96,19 +97,13 @@ use std::collections::BTreeSet;
 use crate::terminal::TerminalView;
 
 use chat::ChatView;
-use gpui::{
-    AnyWindowHandle, App, ElementId, Entity, FocusHandle, SharedString, Subscription, Task, Window,
-    actions,
-};
+use gpui::{AnyWindowHandle, Entity, FocusHandle, SharedString, Subscription, Task};
 use kg_kit::component::resizable::ResizableState;
 
 use kg_domain::{EnvironmentSpec, Link, PendingInteractionId, ProjectId, Run, Thread, ThreadId};
 
 pub(crate) const TITLE: &str = "Kagan";
 pub(super) use crate::design::geometry::shell::MIN_HEIGHT;
-pub(crate) const CONTEXT: &str = kg_plugins::keys::WINDOW_CONTEXT;
-
-pub(crate) use controls::text_width;
 
 pub(super) fn personal_terminal_run(program: String, title: String) -> Run {
     Run {
@@ -127,76 +122,6 @@ pub(super) fn personal_terminal_run(program: String, title: String) -> Run {
         metadata: None,
     }
 }
-
-pub(crate) fn tab_stop(
-    window: &mut Window,
-    cx: &mut App,
-    key: impl Into<ElementId>,
-) -> FocusHandle {
-    window
-        .use_keyed_state(key, cx, |_, cx| cx.focus_handle().tab_stop(true))
-        .read(cx)
-        .clone()
-}
-
-actions!(
-    kagan,
-    [
-        NewThread,
-        StopThread,
-        CancelTurn,
-        SendChat,
-        EditMessage,
-        ContinueInNewThread,
-        ArchiveThread,
-        TogglePinned,
-        StartAgain,
-        SaveDiagnostics,
-        CopyThreadId,
-        AddProject,
-        FocusSidebar,
-        FocusNextSection,
-        FocusPreviousSection,
-        RestoreThread,
-        ToggleSidebar,
-        ToggleRightSidebar,
-        ToggleActivityLog,
-        CloseActivityLog,
-        DismissRightOverlay,
-        DismissLeftOverlay,
-        OpenSettings,
-        OpenSkills,
-        OpenAutomations,
-        OpenUsage,
-        UseProjectFolder,
-        UseWorktreeFolder,
-        UseTerminalLink,
-        UseChatLink,
-        RetryBranches,
-        RetryPrograms,
-        ToggleStartFold,
-        StartNextField,
-        StartPreviousField,
-        SelectCard,
-        ToggleCustomCommand,
-        CloseCustomCommand,
-        PinSavedProgram,
-        RenameSavedProgram,
-        DeleteSavedProgram,
-        SaveSavedProgram,
-        ThreadActions,
-        RenameThread,
-        MoveThread,
-        Bigger,
-        Smaller,
-        ActualSize,
-        NewTheme,
-        OpenThemes,
-        Preview,
-        FocusLatestToast,
-        DismissToast
-    ]
-);
 
 #[derive(Clone)]
 enum Shown {

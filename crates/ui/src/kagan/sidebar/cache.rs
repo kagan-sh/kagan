@@ -76,7 +76,7 @@ pub(super) fn rows_and_layout(
         .map(str::to_owned)
         .collect();
     for id in missing {
-        let focus = crate::kagan::tab_stop(window, cx, SharedString::from(id.as_str()));
+        let focus = crate::design::tab_stop(window, cx, SharedString::from(id.as_str()));
         sidebar.row_focus.insert(id, focus);
     }
     sidebar.cache = Some(RowCache {

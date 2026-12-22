@@ -4,7 +4,7 @@ use kg_domain::{Thread, ThreadId, ThreadNotify};
 use kg_kit::component::input::InputState;
 use kg_kit::component::menu::PopupMenu;
 
-use super::{Kagan, MoveThread};
+use super::{Kagan, actions::MoveThread};
 
 mod menu;
 mod move_card;

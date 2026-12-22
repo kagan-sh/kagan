@@ -9,7 +9,9 @@ use kg_domain::{
 use kg_domain::{EnvironmentStatus, Run, ThreadStatus};
 
 #[cfg(unix)]
-use crate::kagan::{ArchiveThread, Kagan, StopThread};
+use crate::kagan::Kagan;
+#[cfg(unix)]
+use crate::kagan::actions::{ArchiveThread, StopThread};
 
 use super::approvals_waiting;
 use super::{

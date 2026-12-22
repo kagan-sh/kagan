@@ -250,7 +250,7 @@ impl RenderOnce for Button {
         let height = self.height_px(cx);
         let accessible_name = self.accessible_name.unwrap_or_else(|| self.label.clone());
         let focus = self.focus.clone().unwrap_or_else(|| {
-            crate::kagan::tab_stop(window, cx, ElementId::Name(self.id.clone()))
+            crate::design::tab_stop(window, cx, ElementId::Name(self.id.clone()))
         });
         let disabled = self.reason.is_some();
         let child = if let Some(content) = self.content {

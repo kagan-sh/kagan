@@ -46,7 +46,7 @@ impl Kagan {
                 window.focus(&focus, cx);
             }
             Center::Skills(_) => {
-                let focus = super::super::tab_stop(window, cx, "skills-close-focus");
+                let focus = crate::design::tab_stop(window, cx, "skills-close-focus");
                 window.focus(&focus, cx);
             }
             Center::Project(page) => {

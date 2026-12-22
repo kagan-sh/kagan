@@ -157,7 +157,7 @@ impl Page {
         let page = cx.entity().downgrade();
         let current = self.program.clone();
         let (picked, programs) = (current.clone(), self.programs.clone());
-        let focus = crate::kagan::tab_stop(window, cx, "project-program-choice-focus");
+        let focus = crate::design::tab_stop(window, cx, "project-program-choice-focus");
         let choice = choice_trigger(
             &focus,
             "project-program-choice",

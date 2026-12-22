@@ -4,10 +4,10 @@ use crate::design::Kbd;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     Action, Anchor, AnyElement, App, Bounds, ClickEvent, Context, Edges, Element, ElementId,
-    Entity, FocusHandle, Font, GlobalElementId, Hsla, InspectorElementId, InteractiveElement,
+    Entity, FocusHandle, GlobalElementId, Hsla, InspectorElementId, InteractiveElement,
     IntoElement, Keystroke, LayoutId, ParentElement as _, Pixels, Point, Position, Role,
-    SharedString, Size, StatefulInteractiveElement as _, Style, Styled as _, TextRun, Window,
-    anchored, deferred, div, point, px,
+    SharedString, Size, StatefulInteractiveElement as _, Style, Styled as _, Window, anchored,
+    deferred, div, point, px,
 };
 use kg_domain::{PluginId, Program, ProgramSource};
 use kg_kit::base::actions::{Cancel, Confirm};
@@ -616,32 +616,6 @@ pub(super) fn answer<A: Action, E: InteractiveElement>(
 ) -> E {
     let id = id.clone();
     row.on_action(cx.listener(move |this, _: &A, _, cx| run(this, &id, cx)))
-}
-
-pub(crate) fn text_width(
-    text: &str,
-    family: &SharedString,
-    size: f32,
-    weight: gpui::FontWeight,
-    window: &mut Window,
-) -> f32 {
-    let run = TextRun {
-        len: text.len(),
-        font: Font {
-            family: family.clone(),
-            weight,
-            ..Default::default()
-        },
-        color: Hsla::default(),
-        background_color: None,
-        underline: None,
-        strikethrough: None,
-    };
-    window
-        .text_system()
-        .shape_line(SharedString::from(text), px(size), &[run], None)
-        .width()
-        .as_f32()
 }
 
 // The footer a confirm dialog opens on. The filled commit holds the keyboard, so its focus ring is

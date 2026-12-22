@@ -23,8 +23,8 @@ use kg_kit::component::{Icon, Sizable as _, h_flex};
 use kg_kit::icons::IconName;
 
 use super::pick;
+use crate::design::text_width;
 use crate::kagan::chat::kind::cut;
-use crate::kagan::controls::text_width;
 
 // The points a row's body sets its steps in from the row's own edge: the rail's 10-point margin,
 // its 1-point bar and its 13-point padding, or a nested body's own 12-point padding.
@@ -279,7 +279,7 @@ pub(super) fn face(
     window: &mut Window,
     cx: &mut App,
 ) -> AnyElement {
-    let focus = crate::kagan::tab_stop(window, cx, face.id.clone());
+    let focus = crate::design::tab_stop(window, cx, face.id.clone());
     let toggle: Rc<dyn Fn(&mut App)> = {
         let weak = weak.clone();
         let key = face.key;

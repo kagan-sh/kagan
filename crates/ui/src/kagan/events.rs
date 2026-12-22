@@ -1,7 +1,8 @@
 use super::screen::Center;
 use super::sidebar::{Event, Shows};
 use super::surface::ClosePage;
-use super::{FocusSidebar, FocusWalk, Kagan, OpenSettings};
+use super::{FocusWalk, Kagan};
+use crate::kagan::actions::{FocusSidebar, OpenSettings};
 use kg_domain::ProjectOp;
 
 use gpui::{App, Context, Focusable as _, Window};

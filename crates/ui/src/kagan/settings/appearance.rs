@@ -74,7 +74,7 @@ pub(super) fn theme_cards(window: &mut Window, cx: &mut App) -> AnyElement {
     for entry in catalog {
         match &entry.file {
             Ok(file) => {
-                let focus = super::super::tab_stop(
+                let focus = crate::design::tab_stop(
                     window,
                     cx,
                     SharedString::from(format!("theme-focus-{}", entry.id)),
@@ -148,7 +148,7 @@ fn broken_notice(
         .flex_shrink_0();
     if let Some(path) = ThemeState::global(cx).read(cx).file_of(id) {
         let url = url::Url::from_file_path(path).ok();
-        let focus = super::super::tab_stop(window, cx, "theme-open-file-focus");
+        let focus = crate::design::tab_stop(window, cx, "theme-open-file-focus");
         actions = actions.child(
             design::Button::secondary("theme-open-file", "Open the file")
                 .focus(&focus)
@@ -159,7 +159,7 @@ fn broken_notice(
                 }),
         );
     }
-    let focus = super::super::tab_stop(window, cx, "theme-choose-another-focus");
+    let focus = crate::design::tab_stop(window, cx, "theme-choose-another-focus");
     actions = actions.child(
         design::Button::secondary("theme-choose-another", "Choose another theme")
             .focus(&focus)
@@ -197,8 +197,8 @@ fn broken_notice(
 }
 
 pub(super) fn theme_actions(window: &mut Window, cx: &mut App) -> AnyElement {
-    let new_focus = super::super::tab_stop(window, cx, "theme-new-focus");
-    let folder_focus = super::super::tab_stop(window, cx, "theme-folder-focus");
+    let new_focus = crate::design::tab_stop(window, cx, "theme-new-focus");
+    let folder_focus = crate::design::tab_stop(window, cx, "theme-folder-focus");
     let copy = format!("Copy {}", crate::theme::theme_summary(cx).0);
     h_flex()
         .min_w_0()
@@ -211,14 +211,18 @@ pub(super) fn theme_actions(window: &mut Window, cx: &mut App) -> AnyElement {
                 design::Button::secondary("theme-new", copy.clone())
                     .tooltip(copy)
                     .focus(&new_focus)
-                    .on_click(super::super::controls::dispatch(super::super::NewTheme)),
+                    .on_click(super::super::controls::dispatch(
+                        crate::kagan::actions::NewTheme,
+                    )),
             ),
         )
         .child(
             div().flex_shrink_0().child(
                 design::Button::secondary("theme-folder", "Open themes folder")
                     .focus(&folder_focus)
-                    .on_click(super::super::controls::dispatch(super::super::OpenThemes)),
+                    .on_click(super::super::controls::dispatch(
+                        crate::kagan::actions::OpenThemes,
+                    )),
             ),
         )
         .into_any_element()
@@ -418,14 +422,18 @@ pub(super) fn terminal_size(kagan: &Kagan, cx: &App) -> Row {
     let mut smaller = design::Button::secondary("terminal-size-smaller", "−")
         .accessible_name("Smaller terminal text")
         .tooltip("Smaller terminal text")
-        .on_click(super::super::controls::dispatch(super::super::Smaller));
+        .on_click(super::super::controls::dispatch(
+            crate::kagan::actions::Smaller,
+        ));
     if size <= kg_domain::prefs::TERMINAL_FONT_MIN {
         smaller = smaller.disabled("Minimum terminal text size");
     }
     let mut bigger = design::Button::secondary("terminal-size-bigger", "+")
         .accessible_name("Larger terminal text")
         .tooltip("Larger terminal text")
-        .on_click(super::super::controls::dispatch(super::super::Bigger));
+        .on_click(super::super::controls::dispatch(
+            crate::kagan::actions::Bigger,
+        ));
     if size >= kg_domain::prefs::TERMINAL_FONT_MAX {
         bigger = bigger.disabled("Maximum terminal text size");
     }

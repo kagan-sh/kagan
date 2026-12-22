@@ -234,7 +234,7 @@ fn more_seal(
                 .into_any_element(),
         )
     };
-    let focus = crate::kagan::tab_stop(window, cx, "program-more-focus");
+    let focus = crate::design::tab_stop(window, cx, "program-more-focus");
     let button = design::Button::secondary("program-more", name.clone())
         .round(PROGRAM_SEAL)
         .focus(&focus)
@@ -535,7 +535,7 @@ impl Render for Picker {
                 }
             }))
             .on_action(
-                cx.listener(|this, _: &crate::kagan::SelectCard, window, cx| {
+                cx.listener(|this, _: &crate::kagan::actions::SelectCard, window, cx| {
                     let row = this.cards.search.cursor;
                     this.pick_row(row, window, cx);
                 }),

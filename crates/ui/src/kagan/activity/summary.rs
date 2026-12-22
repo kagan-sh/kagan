@@ -14,7 +14,7 @@ use super::plugins::{more_part, plugin_item};
 use super::{Kagan, Part};
 use crate::design::geometry::pages;
 use crate::design::{self, SpaceStep, space};
-use crate::kagan::ToggleActivityLog;
+use crate::kagan::actions::ToggleActivityLog;
 use crate::kagan::controls::{keys_text, tip};
 use crate::kagan::update;
 use crate::theme::TypeScale as _;

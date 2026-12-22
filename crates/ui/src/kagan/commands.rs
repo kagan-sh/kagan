@@ -305,20 +305,20 @@ fn layer_keys(list: &CommandList, window: &mut Window, cx: &mut App) -> LayerKey
         (Mode::Saved, Some(draft)) => {
             let mut entries = vec![
                 (
-                    super::tab_stop(window, cx, "saved-prompt-back-focus"),
+                    crate::design::tab_stop(window, cx, "saved-prompt-back-focus"),
                     Some(EnterAction::Back),
                 ),
                 (draft.title.read(cx).focus_handle(cx), None),
                 (draft.body.read(cx).focus_handle(cx), None),
                 (
-                    super::tab_stop(window, cx, "saved-prompt-cancel-focus"),
+                    crate::design::tab_stop(window, cx, "saved-prompt-cancel-focus"),
                     Some(EnterAction::Cancel),
                 ),
             ];
             // A Save the draft still waits on takes no Tab: Enter there would do nothing.
             if list.draft_waiting(draft, cx).is_none() {
                 entries.push((
-                    super::tab_stop(window, cx, "saved-prompt-save-focus"),
+                    crate::design::tab_stop(window, cx, "saved-prompt-save-focus"),
                     Some(EnterAction::Save),
                 ));
             }
@@ -327,7 +327,7 @@ fn layer_keys(list: &CommandList, window: &mut Window, cx: &mut App) -> LayerKey
         (Mode::Saved, None) => {
             let mut entries = vec![
                 (
-                    super::tab_stop(window, cx, "saved-prompt-new-focus"),
+                    crate::design::tab_stop(window, cx, "saved-prompt-new-focus"),
                     Some(EnterAction::New),
                 ),
                 (field, None),
@@ -335,7 +335,7 @@ fn layer_keys(list: &CommandList, window: &mut Window, cx: &mut App) -> LayerKey
             // No row is selected on an empty list, so there is no `…` to stop on.
             if list.state.read(cx).selected_index().is_some() {
                 entries.push((
-                    super::tab_stop(window, cx, "saved-prompt-menu-focus"),
+                    crate::design::tab_stop(window, cx, "saved-prompt-menu-focus"),
                     Some(EnterAction::Menu),
                 ));
             }

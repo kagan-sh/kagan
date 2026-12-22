@@ -136,7 +136,7 @@ impl IconButton {
 impl RenderOnce for IconButton {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let focus = self.focus.clone().unwrap_or_else(|| {
-            crate::kagan::tab_stop(window, cx, ElementId::Name(self.id.clone()))
+            crate::design::tab_stop(window, cx, ElementId::Name(self.id.clone()))
         });
         let mut button = Button::new(ElementId::Name(self.id))
             .small()

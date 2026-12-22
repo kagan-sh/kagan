@@ -65,7 +65,7 @@ impl Parts {
     fn new(asked: &PendingInteraction, draft: &Draft, window: &mut Window, cx: &mut App) -> Self {
         let id = asked.id.0.clone();
         let stop = |key: String, window: &mut Window, cx: &mut App| {
-            crate::kagan::tab_stop(window, cx, ElementId::Name(key.into()))
+            crate::design::tab_stop(window, cx, ElementId::Name(key.into()))
         };
         Self {
             body: stop(format!("ask-body-{id}"), window, cx),

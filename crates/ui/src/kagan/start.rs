@@ -8,7 +8,8 @@ use kg_kit::component::input::InputState;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use super::{Kagan, Shown, ToggleStartFold};
+use super::{Kagan, Shown};
+use crate::kagan::actions::ToggleStartFold;
 
 pub(super) const NO_AGENT: &str =
     "No agent is installed, so kagan cannot start a thread. Install an agent, then try again.";

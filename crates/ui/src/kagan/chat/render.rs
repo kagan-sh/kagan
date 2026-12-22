@@ -13,9 +13,9 @@ use kg_kit::component::v_flex;
 use super::{CONTEXT, ChatView, composer, embed, meridian, work};
 use crate::design::geometry::chat::TRANSCRIPT_ROW_INSET;
 use crate::design::{IconButton, SpaceStep, fixed, space};
+use crate::kagan::actions::{CancelTurn, ContinueInNewThread, EditMessage, SendChat};
 use crate::kagan::attention;
 use crate::kagan::controls::reported;
-use crate::kagan::{CancelTurn, ContinueInNewThread, EditMessage, SendChat};
 use crate::theme::TypeScale as _;
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
@@ -262,7 +262,7 @@ fn jump_to_latest(
     window: &mut Window,
     cx: &mut App,
 ) -> AnyElement {
-    let focus = crate::kagan::tab_stop(window, cx, "chat-jump-focus");
+    let focus = crate::design::tab_stop(window, cx, "chat-jump-focus");
     div()
         .absolute()
         .left_0()

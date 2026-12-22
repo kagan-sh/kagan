@@ -4,7 +4,8 @@ use super::nav::Category;
 use gpui::Focusable as _;
 
 use super::{CloseSettings, plugins};
-use crate::kagan::{Kagan, OpenSettings as OpenSettingsAction};
+use crate::kagan::Kagan;
+use crate::kagan::actions::OpenSettings as OpenSettingsAction;
 use crate::theme::ThemeState;
 
 // Tab and Shift+Tab stay on the page, from any control in Settings.

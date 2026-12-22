@@ -15,7 +15,7 @@ use super::composer::interactive_chip;
 use super::option_menu;
 use crate::design::popover::PopoverTrigger;
 use crate::design::{self, SpaceStep, geometry::composer as geo, space};
-use crate::kagan::AddProject;
+use crate::kagan::actions::AddProject;
 use crate::kagan::controls::reported;
 use crate::kagan::project_picker;
 use crate::theme::TypeScale as _;
@@ -52,7 +52,7 @@ pub(super) fn chip(
         IconName::Boxes
     };
     let label = name.clone();
-    let focus = crate::kagan::tab_stop(window, cx, "chat-project-focus");
+    let focus = crate::design::tab_stop(window, cx, "chat-project-focus");
     view.project_focus = Some(focus);
     if archived {
         return Some(archived_chip(&name, &tip, icon, &label, cx));

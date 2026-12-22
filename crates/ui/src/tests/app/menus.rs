@@ -35,11 +35,11 @@ fn the_menu_bar_lists_the_standard_commands(cx: &mut TestAppContext) {
     );
     assert_app_menu(&menus[0]);
     assert_eq!(labels(&menus[1]), ["New Thread", "Add Project…", "Close"]);
-    assert!(is_action::<crate::kagan::NewThread>(item(
+    assert!(is_action::<crate::kagan::actions::NewThread>(item(
         &menus[1],
         "New Thread"
     )));
-    assert!(is_action::<crate::kagan::AddProject>(item(
+    assert!(is_action::<crate::kagan::actions::AddProject>(item(
         &menus[1],
         "Add Project…"
     )));

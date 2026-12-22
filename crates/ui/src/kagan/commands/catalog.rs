@@ -403,7 +403,7 @@ fn menu_keys() -> [Keyless; 8] {
             "FocusLatestToast",
             "Focus latest toast",
             ShortcutWhen::Always,
-            Rc::new(crate::kagan::FocusLatestToast),
+            Rc::new(crate::kagan::actions::FocusLatestToast),
         ),
         (
             "Window",

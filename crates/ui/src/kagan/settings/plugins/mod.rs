@@ -312,7 +312,8 @@ fn plugin_row(
             (title, note, control)
         }
         Setting::Select { title, options, .. } => {
-            let focus = crate::kagan::tab_stop(window, cx, format!("setting-select-{scope}-focus"));
+            let focus =
+                crate::design::tab_stop(window, cx, format!("setting-select-{scope}-focus"));
             (
                 title,
                 fault,

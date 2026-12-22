@@ -192,7 +192,7 @@ impl Kagan {
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         let pending = self.pending_strip(cx)?;
-        let focus = super::tab_stop(window, cx, ElementId::Name("approval-strip-focus".into()));
+        let focus = crate::design::tab_stop(window, cx, "approval-strip-focus");
         let amber = crate::theme::Tone::Needs.color(cx);
         let name = if pending.ask {
             "Question waiting"

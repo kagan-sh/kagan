@@ -77,7 +77,7 @@ pub(super) fn font_row(
     } else {
         current.clone()
     };
-    let focus = crate::kagan::tab_stop(window, cx, format!("{id}-focus"));
+    let focus = crate::design::tab_stop(window, cx, format!("{id}-focus"));
     let items = font_items(cx, kind.monospace_only());
     let entity = state.clone();
     let menu_id = id.to_owned();

@@ -5,9 +5,9 @@ use gpui::{
 use kg_core::{Workspace, keymap_file};
 use kg_domain::{KeyPlatform, Keymap, SHORTCUTS, ShortcutScope, expand_secondary};
 
-use super::{
-    CONTEXT, CloseCustomCommand, DismissLeftOverlay, DismissRightOverlay, DismissToast, settings,
-    sidebar,
+use super::{settings, sidebar};
+use crate::kagan::actions::{
+    CONTEXT, CloseCustomCommand, DismissLeftOverlay, DismissRightOverlay, DismissToast,
 };
 use crate::terminal;
 
@@ -202,7 +202,7 @@ fn screen_bindings() -> Vec<KeyBinding> {
         KeyBinding::new("escape", CloseCustomCommand, Some(super::picker::CONTEXT)),
         KeyBinding::new(
             "escape",
-            super::CloseActivityLog,
+            crate::kagan::actions::CloseActivityLog,
             Some(super::activity::CONTEXT),
         ),
         KeyBinding::new(
@@ -222,16 +222,20 @@ fn screen_bindings() -> Vec<KeyBinding> {
         ),
         KeyBinding::new(
             "tab",
-            super::StartNextField,
+            crate::kagan::actions::StartNextField,
             Some(super::start::START_CONTEXT),
         ),
         KeyBinding::new(
             "shift-tab",
-            super::StartPreviousField,
+            crate::kagan::actions::StartPreviousField,
             Some(super::start::START_CONTEXT),
         ),
         KeyBinding::new("enter", NoAction, Some(super::start::CONTROLS_CONTEXT)),
-        KeyBinding::new("escape", super::ToggleRightSidebar, Some("RightDrawer")),
+        KeyBinding::new(
+            "escape",
+            crate::kagan::actions::ToggleRightSidebar,
+            Some("RightDrawer"),
+        ),
         KeyBinding::new("escape", DismissToast, Some(super::toast::CONTEXT)),
         KeyBinding::new(
             if cfg!(target_os = "macos") {

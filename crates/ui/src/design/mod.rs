@@ -10,6 +10,7 @@ pub(crate) mod checkbox;
 pub(crate) mod choice;
 mod diamond;
 mod field;
+mod focus;
 pub(crate) mod geometry;
 mod icon_button;
 pub(crate) mod kbd;
@@ -23,6 +24,7 @@ mod port;
 mod row;
 pub(crate) mod seal;
 mod segmented;
+mod text_width;
 
 pub(crate) use button::{Button, Height, quiet, quiet_as};
 pub(crate) use checkbox::Checkbox;
@@ -43,6 +45,7 @@ pub(crate) fn display_serif(cx: &gpui::App) -> gpui::Div {
     line.text_style().font_style = Some(gpui::FontStyle::Italic);
     line
 }
+pub(crate) use focus::tab_stop;
 pub(crate) use icon_button::IconButton;
 pub(crate) use kbd::Kbd;
 pub(crate) use keycap::{Keycap, Ring, keycaps};
@@ -51,6 +54,7 @@ pub(crate) use port::scroll_port;
 pub(crate) use row::Row;
 pub(crate) use seal::{Glyph, Seal};
 pub(crate) use segmented::{Segment, Segmented};
+pub(crate) use text_width::text_width;
 
 pub(crate) fn activation_key(stroke: &gpui::Keystroke) -> bool {
     !stroke.modifiers.modified() && matches!(stroke.key.as_str(), "enter" | "space")

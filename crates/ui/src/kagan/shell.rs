@@ -6,9 +6,9 @@ use gpui::{
 use kg_kit::component::ActiveTheme as _;
 use kg_kit::component::{Icon, IconName, Sizable as _, h_flex, v_flex};
 
-use super::screen::Center;
-use super::{Kagan, Shown, ToggleRightSidebar};
+use super::{Kagan, Shown, screen::Center};
 use crate::design::{self, SpaceScale as _, TypeScale as _, radius, space};
+use crate::kagan::actions::{ToggleRightSidebar, ToggleSidebar};
 use crate::theme::SpaceStep;
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
@@ -79,9 +79,9 @@ impl Kagan {
             });
         if let Some(thread) = thread.as_ref() {
             let first = if thread.archived_at.is_some() {
-                super::tab_stop(window, cx, "restore-focus")
+                crate::design::tab_stop(window, cx, "restore-focus")
             } else {
-                super::tab_stop(window, cx, "thread-actions-focus")
+                crate::design::tab_stop(window, cx, "thread-actions-focus")
             };
             self.header_first = Some(first);
         }
@@ -150,7 +150,7 @@ impl Kagan {
         let size = crate::theme::type_caption(cx);
         design::fixed::ICON_SLOT
             + design::fixed::GAP_ICON
-            + crate::kagan::text_width(&line, &family, size, gpui::FontWeight::NORMAL, window)
+            + crate::design::text_width(&line, &family, size, gpui::FontWeight::NORMAL, window)
             + space(SpaceStep::Sm, cx)
     }
 
@@ -193,7 +193,7 @@ impl Kagan {
         let tip = if disabled {
             "Settings hides the list. Close Settings to see it.".to_owned()
         } else {
-            crate::kagan::controls::tip(label, &crate::kagan::ToggleSidebar, cx)
+            crate::kagan::controls::tip(label, &ToggleSidebar, cx)
         };
         let mut door = div()
             .id("left-sidebar-toggle")
@@ -211,11 +211,11 @@ impl Kagan {
             door = door
                 .on_action(
                     cx.listener(|_, _: &crate::kagan::sidebar::ActivateRow, window, cx| {
-                        window.dispatch_action(Box::new(crate::kagan::ToggleSidebar), cx);
+                        window.dispatch_action(Box::new(ToggleSidebar), cx);
                     }),
                 )
                 .on_click(cx.listener(|_, _, window, cx| {
-                    window.dispatch_action(Box::new(crate::kagan::ToggleSidebar), cx);
+                    window.dispatch_action(Box::new(ToggleSidebar), cx);
                 }));
         }
         door.child(

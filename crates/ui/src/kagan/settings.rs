@@ -479,7 +479,7 @@ fn settings_section_heading(
     cx: &mut Context<Kagan>,
 ) -> AnyElement {
     let action = (*section == Category::Installed).then(|| {
-        let focus = super::tab_stop(window, cx, "settings-new-plugin-focus");
+        let focus = crate::design::tab_stop(window, cx, "settings-new-plugin-focus");
         design::Button::quiet("settings-new-plugin", "New plugin…")
             .tooltip("New plugin…")
             .focus(&focus)
@@ -505,7 +505,7 @@ fn settings_section_heading(
 }
 
 fn settings_header(window: &mut Window, cx: &mut Context<Kagan>) -> AnyElement {
-    let close = super::tab_stop(window, cx, "settings-close-focus");
+    let close = crate::design::tab_stop(window, cx, "settings-close-focus");
     PageHeader::new("settings-title", "Settings")
         .close(PageClose::action("settings-close", close, CloseSettings))
         .into_any_element()

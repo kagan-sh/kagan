@@ -16,12 +16,13 @@ use kg_domain::{
 };
 use kg_kit::component::ActiveTheme as _;
 
-use crate::kagan::{
-    ActualSize, AddProject, ArchiveThread, Bigger, FocusSidebar, Kagan, NewThread, OpenSettings,
+use crate::kagan::actions::{
+    ActualSize, AddProject, ArchiveThread, Bigger, FocusSidebar, NewThread, OpenSettings,
     RestoreThread, RetryBranches, RetryPrograms, Smaller, StartAgain, StopThread, ThreadActions,
     ToggleCustomCommand, TogglePinned, ToggleRightSidebar, ToggleSidebar, UseProjectFolder,
-    UseWorktreeFolder, chord_for, is_chord,
+    UseWorktreeFolder,
 };
+use crate::kagan::{Kagan, chord_for, is_chord};
 use crate::theme::{Source, SpaceStep, ThemeState, space};
 
 use super::{

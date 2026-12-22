@@ -122,12 +122,12 @@ pub(crate) fn bindings() -> Vec<KeyBinding> {
         KeyBinding::new("space", ActivatePanelHeader, Some("PanelHeader")),
         KeyBinding::new(
             "enter",
-            crate::kagan::ToggleRightSidebar,
+            crate::kagan::actions::ToggleRightSidebar,
             Some(DOOR_CONTEXT),
         ),
         KeyBinding::new(
             "space",
-            crate::kagan::ToggleRightSidebar,
+            crate::kagan::actions::ToggleRightSidebar,
             Some(DOOR_CONTEXT),
         ),
         KeyBinding::new("enter", ToggleFill, Some(FULL_CONTEXT)),

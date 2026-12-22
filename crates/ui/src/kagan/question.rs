@@ -302,7 +302,7 @@ fn number_focuses(
     answers
         .iter()
         .map(|(option, _)| {
-            super::tab_stop(
+            crate::design::tab_stop(
                 window,
                 cx,
                 ElementId::Name(answer_focus(question, &option.id).into()),

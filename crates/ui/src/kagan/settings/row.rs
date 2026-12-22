@@ -99,7 +99,7 @@ pub(super) fn switch(
     cx: &mut App,
     set: impl Fn(bool, &mut Window, &mut App) + 'static,
 ) -> AnyElement {
-    let focus = crate::kagan::tab_stop(window, cx, format!("{id}-switch-focus"));
+    let focus = crate::design::tab_stop(window, cx, format!("{id}-switch-focus"));
     let ring = crate::design::FOCUS_WIDTH;
     let ring_color = cx.theme().ring;
     let set = std::rc::Rc::new(set);

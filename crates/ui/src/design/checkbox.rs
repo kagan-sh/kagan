@@ -67,7 +67,7 @@ impl Checkbox {
 
 impl RenderOnce for Checkbox {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let focus = crate::kagan::tab_stop(
+        let focus = crate::design::tab_stop(
             window,
             cx,
             ElementId::Name(format!("{}-focus", self.id).into()),

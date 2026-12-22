@@ -30,7 +30,7 @@ use super::{
 };
 #[cfg(unix)]
 use super::{use_environment, use_fake_providers};
-use crate::kagan::{ContinueInNewThread, EditMessage};
+use crate::kagan::actions::{ContinueInNewThread, EditMessage};
 use crate::tests::sidebar::layout::span;
 
 fn seed_thread(data: &std::path::Path, events: Vec<EventKind>) -> ThreadId {
@@ -1904,7 +1904,7 @@ fn escape_leaves_a_card_it_cannot_cancel(cx: &mut TestAppContext) {
     let asked = first_pending(cx, &id);
     let card = format!("chat-approval-{}", asked.0);
     wait_until(cx, |cx| shows(cx, window, &card));
-    cx.dispatch_action(window, crate::kagan::CancelTurn);
+    cx.dispatch_action(window, crate::kagan::actions::CancelTurn);
     cx.run_until_parked();
     assert!(
         shows(cx, window, &card),
@@ -3206,7 +3206,7 @@ fn hover_meridian(cx: &mut TestAppContext, window: AnyWindowHandle) {
 #[gpui::test]
 fn escape_with_no_reply_open_says_nothing(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = show_chat(cx);
-    cx.dispatch_action(window, crate::kagan::CancelTurn);
+    cx.dispatch_action(window, crate::kagan::actions::CancelTurn);
     cx.run_until_parked();
     assert!(!shows(cx, window, "note"));
 }
@@ -3772,7 +3772,7 @@ fn an_archived_chat_offers_no_way_on(cx: &mut TestAppContext) {
         shows(cx, window, "chat-more"),
         "a stopped chat keeps its quiet ways behind one menu"
     );
-    cx.dispatch_action(window, crate::kagan::ArchiveThread);
+    cx.dispatch_action(window, crate::kagan::actions::ArchiveThread);
     wait_until(cx, |cx| thread_record(cx, &id).archived_at.is_some());
     // An archived row is only reachable from the archived list, and opening it shows the chat
     // again, read only.
@@ -8758,7 +8758,7 @@ fn a_toast_stays_off_the_composer_and_the_approval_card(cx: &mut TestAppContext)
         .unwrap();
     cx.run_until_parked();
     wait_until(cx, |cx| focused_name(cx, window).is_some());
-    cx.dispatch_action(window, crate::kagan::SaveDiagnostics);
+    cx.dispatch_action(window, crate::kagan::actions::SaveDiagnostics);
     wait_until(cx, |cx| shows(cx, window, "toast"));
     let toast = bounds_of(cx, window, "toast");
     assert!(
@@ -8775,7 +8775,7 @@ fn a_toast_stays_off_the_composer_and_the_approval_card(cx: &mut TestAppContext)
 fn a_toast_stays_off_a_question_docked_in_the_composer(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = show_chat(cx);
     let id = ThreadId("thr_chat".into());
-    cx.dispatch_action(window, crate::kagan::SaveDiagnostics);
+    cx.dispatch_action(window, crate::kagan::actions::SaveDiagnostics);
     wait_until(cx, |cx| shows(cx, window, "toast"));
     let _ask = super::ask_yes_no(cx, &id, "Ship it?");
     wait_until(cx, |cx| !pending(cx, &id).is_empty());

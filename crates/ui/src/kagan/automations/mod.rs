@@ -530,7 +530,7 @@ impl Page {
         self.runs_opens = opened
             .into_iter()
             .map(|thread| {
-                crate::kagan::tab_stop(
+                crate::design::tab_stop(
                     window,
                     cx,
                     gpui::ElementId::Name(format!("automation-open-focus-{thread}").into()),

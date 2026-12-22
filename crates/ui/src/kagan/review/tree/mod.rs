@@ -120,7 +120,8 @@ fn tree_order(
         paths
             .into_iter()
             .map(|(path, folder)| {
-                let focus = super::super::tab_stop(window, cx, format!("review-tree-focus-{path}"));
+                let focus =
+                    crate::design::tab_stop(window, cx, format!("review-tree-focus-{path}"));
                 TreeRow {
                     tab: active.as_ref() == Some(&path),
                     path,

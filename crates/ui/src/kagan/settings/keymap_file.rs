@@ -18,7 +18,7 @@ fn context_picker(
     window: &mut Window,
     cx: &mut Context<Kagan>,
 ) -> gpui::AnyElement {
-    let focus = crate::kagan::tab_stop(window, cx, "keymap-reset-context-focus");
+    let focus = crate::design::tab_stop(window, cx, "keymap-reset-context-focus");
     let selected = contexts.read(cx).selected;
     let shown = selected.map_or_else(
         || "Choose a context".to_owned(),

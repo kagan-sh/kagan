@@ -40,7 +40,7 @@ fn toggle_row(
         (ends.on, false)
     };
     let (target_value, option_id) = (target.value.clone(), option.id.clone());
-    let focus = crate::kagan::tab_stop(
+    let focus = crate::design::tab_stop(
         window,
         cx,
         ElementId::Name(format!("chat-toggle-{}-switch", option.id).into()),
@@ -114,7 +114,7 @@ fn section(
         .children(option.values.iter().map(|value| {
             let (chosen, pill) = (value.value == option.value, format!("{id}-{}", value.value));
             let toggle_id = ElementId::Name(format!("{pill}-button").into());
-            let focus = crate::kagan::tab_stop(window, cx, toggle_id.clone());
+            let focus = crate::design::tab_stop(window, cx, toggle_id.clone());
             let picked = weak.clone();
             let option_id = option.id.clone();
             let picked_value = value.value.clone();
@@ -221,7 +221,7 @@ fn provider_tabs(
             let active = tab.command == active_tab;
             let id = format!("chat-option-provider-{}", tab.command);
             let focus =
-                crate::kagan::tab_stop(window, cx, ElementId::Name(format!("{id}-focus").into()));
+                crate::design::tab_stop(window, cx, ElementId::Name(format!("{id}-focus").into()));
             let command = tab.command.clone();
             let tip = if tab.current {
                 tab.label.clone()

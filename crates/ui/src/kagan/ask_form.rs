@@ -96,7 +96,7 @@ impl Kagan {
             match open {
                 Some(id) => {
                     if asks.card.is_none() {
-                        let focus = crate::kagan::tab_stop(
+                        let focus = crate::design::tab_stop(
                             window,
                             cx,
                             ElementId::Name(super::ask_card::body_id(&id).into()),
@@ -377,7 +377,7 @@ fn flag_field(
     let ask_id = asked.id.clone();
     let scope = format!("ask-field-{}-{}", asked.id.0, id);
     let switch_id = ElementId::Name(format!("ask-switch-{}-{}", asked.id.0, id).into());
-    let focus = crate::kagan::tab_stop(window, cx, switch_id.clone());
+    let focus = crate::design::tab_stop(window, cx, switch_id.clone());
     let toggle = std::rc::Rc::new(move |cx: &mut App| {
         global(cx).update(cx, |asks, cx| {
             if let Some(draft) = asks.drafts.get_mut(&ask_id) {

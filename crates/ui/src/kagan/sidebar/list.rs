@@ -132,7 +132,7 @@ fn top_row(
     window: &mut Window,
     cx: &mut Context<Sidebar>,
 ) -> impl IntoElement + use<> {
-    let new_tip = crate::kagan::controls::tip("New thread", &crate::kagan::NewThread, cx);
+    let new_tip = crate::kagan::controls::tip("New thread", &crate::kagan::actions::NewThread, cx);
     let search_tip =
         crate::kagan::controls::tip("Search threads", &crate::kagan::commands::SearchThreads, cx);
     h_flex()
@@ -152,13 +152,13 @@ fn top_row(
             div()
                 .id("sidebar-new-thread")
                 .ui_observe_as(Facts::button("New thread"))
-                .track_focus(&crate::kagan::tab_stop(window, cx, "new-thread-focus"))
+                .track_focus(&crate::design::tab_stop(window, cx, "new-thread-focus"))
                 .key_context("SidebarRow")
                 .on_action(cx.listener(|_, _: &super::ActivateRow, window, cx| {
-                    window.dispatch_action(Box::new(crate::kagan::NewThread), cx);
+                    window.dispatch_action(Box::new(crate::kagan::actions::NewThread), cx);
                 }))
                 .on_click(|_, window, cx| {
-                    window.dispatch_action(Box::new(crate::kagan::NewThread), cx);
+                    window.dispatch_action(Box::new(crate::kagan::actions::NewThread), cx);
                 })
                 .child(
                     IconButton::new("sidebar-new-thread-button", IconName::Plus, "New thread")
@@ -170,7 +170,7 @@ fn top_row(
             div()
                 .id("sidebar-search")
                 .ui_observe_as(Facts::button("Search threads"))
-                .track_focus(&crate::kagan::tab_stop(window, cx, "search-threads-focus"))
+                .track_focus(&crate::design::tab_stop(window, cx, "search-threads-focus"))
                 .key_context("SidebarRow")
                 .on_action(cx.listener(|_, _: &super::ActivateRow, window, cx| {
                     window.dispatch_action(Box::new(crate::kagan::commands::SearchThreads), cx);
@@ -278,7 +278,7 @@ fn add_project_row(
     window: &mut Window,
     cx: &mut Context<Sidebar>,
 ) -> AnyElement {
-    let focus = crate::kagan::tab_stop(window, cx, "add-project-focus");
+    let focus = crate::design::tab_stop(window, cx, "add-project-focus");
     sidebar.add_tail_row("add-project".to_owned(), focus.clone());
     let muted = cx.theme().muted_foreground;
     let fg = cx.theme().foreground;
@@ -318,13 +318,13 @@ fn add_project_row(
             ..Facts::button("Add project")
         })
         .on_action(cx.listener(|_, _: &super::ActivateRow, window, cx| {
-            window.dispatch_action(Box::new(crate::kagan::AddProject), cx);
+            window.dispatch_action(Box::new(crate::kagan::actions::AddProject), cx);
         }))
         .on_action(cx.listener(|_, _: &super::EnterRow, window, cx| {
-            window.dispatch_action(Box::new(crate::kagan::AddProject), cx);
+            window.dispatch_action(Box::new(crate::kagan::actions::AddProject), cx);
         }))
         .on_click(|_, window, cx| {
-            window.dispatch_action(Box::new(crate::kagan::AddProject), cx);
+            window.dispatch_action(Box::new(crate::kagan::actions::AddProject), cx);
         })
         .child(face)
         .into_any_element()

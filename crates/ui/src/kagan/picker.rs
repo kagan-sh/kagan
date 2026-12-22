@@ -6,8 +6,8 @@ use kg_domain::{Program, split_program};
 use kg_kit::component::FocusableExt as _;
 use kg_kit::component::input::{Input, InputState};
 
-use super::{CloseCustomCommand, RetryPrograms};
 use crate::design::fixed::FORM_CONTROL_HEIGHT;
+use crate::kagan::actions::{CloseCustomCommand, RetryPrograms};
 use crate::kagan::controls::dispatch;
 use crate::ui_registry::Facts;
 
@@ -27,10 +27,14 @@ pub(crate) fn bindings() -> [gpui::KeyBinding; 7] {
         KeyBinding::new("left", SelectLeft, Some(CONTEXT)),
         KeyBinding::new("right", SelectRight, Some(CONTEXT)),
         KeyBinding::new("enter", Confirm { secondary: false }, Some(GRID_CONTEXT)),
-        KeyBinding::new("space", crate::kagan::SelectCard, Some(GRID_CONTEXT)),
+        KeyBinding::new(
+            "space",
+            crate::kagan::actions::SelectCard,
+            Some(GRID_CONTEXT),
+        ),
         KeyBinding::new(
             "enter",
-            crate::kagan::ToggleCustomCommand,
+            crate::kagan::actions::ToggleCustomCommand,
             Some(CUSTOM_CONTEXT),
         ),
     ]
@@ -226,7 +230,7 @@ impl Picker {
             )
         };
         let cancel = crate::design::Button::quiet("custom-cancel", "Cancel")
-            .on_click(dispatch(crate::kagan::CloseCustomCommand))
+            .on_click(dispatch(crate::kagan::actions::CloseCustomCommand))
             .into_any_element();
         if self.editing.is_some() {
             return crate::design::inline_form(

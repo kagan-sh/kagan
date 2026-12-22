@@ -184,7 +184,7 @@ fn busy_program() -> String {
 // The quiet line is the log's door at rest, so a test opens the log without a busy program.
 #[cfg(unix)]
 fn open_log(cx: &mut TestAppContext, window: AnyWindowHandle) {
-    cx.dispatch_action(window, crate::kagan::ToggleActivityLog);
+    cx.dispatch_action(window, crate::kagan::actions::ToggleActivityLog);
     cx.run_until_parked();
     wait_until(cx, |cx| shows(cx, window, "activity-log"));
 }
@@ -236,7 +236,7 @@ fn the_foot_stays_quiet_until_an_agent_works(cx: &mut TestAppContext) {
     assert!(!shows(cx, window, "activity-needs"));
     assert!(!shows(cx, window, "activity-update"));
 
-    cx.dispatch_action(window, crate::kagan::ToggleActivityLog);
+    cx.dispatch_action(window, crate::kagan::actions::ToggleActivityLog);
     wait_until(cx, |cx| shows(cx, window, "activity-log"));
     crate::tests::kagan::press_key(cx, window, "escape");
     wait_until(cx, |cx| !shows(cx, window, "activity-log"));
@@ -327,7 +327,7 @@ fn ended(cx: &mut TestAppContext, id: &ThreadId, seq: u64) {
 #[gpui::test]
 fn the_log_keeps_eight_rows_and_scrolls_the_rest(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
-    cx.dispatch_action(window, crate::kagan::ToggleActivityLog);
+    cx.dispatch_action(window, crate::kagan::actions::ToggleActivityLog);
     cx.run_until_parked();
     wait_until(cx, |cx| shows(cx, window, "activity-log"));
     let id = ThreadId("thr_log".into());
@@ -942,7 +942,7 @@ fn the_log_stays_open_when_the_count_falls_to_zero(cx: &mut TestAppContext) {
     wait_until(cx, |cx| {
         value_of(cx, window, "activity-summary").as_deref() == Some("1 working")
     });
-    cx.dispatch_action(window, crate::kagan::ToggleActivityLog);
+    cx.dispatch_action(window, crate::kagan::actions::ToggleActivityLog);
     cx.run_until_parked();
     wait_until(cx, |cx| shows(cx, window, "activity-log"));
 

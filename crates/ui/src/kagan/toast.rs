@@ -265,7 +265,7 @@ impl Kagan {
 
     pub(super) fn focus_latest_toast(
         &mut self,
-        _: &super::FocusLatestToast,
+        _: &crate::kagan::actions::FocusLatestToast,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -281,7 +281,7 @@ impl Kagan {
 
     pub(super) fn dismiss_toast(
         &mut self,
-        _: &super::DismissToast,
+        _: &crate::kagan::actions::DismissToast,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {

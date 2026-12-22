@@ -8,8 +8,8 @@ use kg_kit::component::h_flex;
 use kg_kit::component::menu::{PopupMenu, PopupMenuItem};
 
 use super::super::controls::{MenuKey, bound_strokes, control, menu_item_with_keys};
-use super::super::{ArchiveThread, CopyThreadId, MoveThread, RenameThread, TogglePinned};
 use super::{ThreadPick, menu_cap};
+use crate::kagan::actions::{ArchiveThread, CopyThreadId, MoveThread, RenameThread, TogglePinned};
 use crate::theme::TypeScale as _;
 use crate::ui_registry::Facts;
 

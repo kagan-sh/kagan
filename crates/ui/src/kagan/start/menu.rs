@@ -41,7 +41,7 @@ impl Kagan {
             };
             Some(branch)
         };
-        let focus = crate::kagan::tab_stop(window, cx, "branch-from-focus");
+        let focus = crate::design::tab_stop(window, cx, "branch-from-focus");
         let starting = self.start.starting;
         let mut content = h_flex()
             .w_full()

@@ -446,24 +446,24 @@ fn archived_body(
                 _ => None,
             };
             let retry = removal.as_ref().map(|(environment, _)| {
-                super::tab_stop(
+                crate::design::tab_stop(
                     window,
                     cx,
                     SharedString::from(format!("retry-removal-{environment}")),
                 )
             });
             let controls = RowControls {
-                row: super::tab_stop(
+                row: crate::design::tab_stop(
                     window,
                     cx,
                     SharedString::from(format!("archived-row-{}", thread.id)),
                 ),
-                restore: super::tab_stop(
+                restore: crate::design::tab_stop(
                     window,
                     cx,
                     SharedString::from(format!("archived-restore-{}", thread.id)),
                 ),
-                delete: super::tab_stop(
+                delete: crate::design::tab_stop(
                     window,
                     cx,
                     SharedString::from(format!("archived-thread-delete-{}", thread.id)),

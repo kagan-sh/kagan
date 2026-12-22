@@ -262,7 +262,7 @@ pub(super) fn bar(
     cx: &mut Context<ChatView>,
 ) -> Option<AnyElement> {
     let handoff = view.handoff.clone()?;
-    let focus = crate::kagan::tab_stop(window, cx, "chat-handoff-dismiss-focus");
+    let focus = crate::design::tab_stop(window, cx, "chat-handoff-dismiss-focus");
     let weak = cx.weak_entity();
     let mut caption = format!("· {}", handoff.provider_label);
     if let Some(model) = &handoff.model {
@@ -325,7 +325,7 @@ pub(super) fn submit_button(
     let ready = !view.prompt.read(cx).value().trim().is_empty()
         || !view.attachments.is_empty()
         || !view.thread_refs.is_empty();
-    let focus = crate::kagan::tab_stop(window, cx, "chat-handoff-submit-focus");
+    let focus = crate::design::tab_stop(window, cx, "chat-handoff-submit-focus");
     let tip = handoff_tip(view);
     let button = if view.sending.is_some() {
         design::Button::primary("chat-handoff-submit", "New thread")

@@ -12,9 +12,11 @@ use crate::theme::{SpaceStep, TypeScale as _, fixed, space};
 
 use super::tabs::{self, CloseTab};
 use super::{ActivatePanelHeader, BUILT_IN, Fill, Tab, ToggleFill, plugin_body};
-use crate::kagan::controls::{menu_popup, text_width};
+use crate::design::tab_stop;
+use crate::design::text_width;
+use crate::kagan::Kagan;
+use crate::kagan::controls::menu_popup;
 use crate::kagan::surface::{Slot, body_id, fills};
-use crate::kagan::{Kagan, tab_stop};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 pub(super) fn tab_body(

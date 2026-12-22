@@ -10,11 +10,12 @@ use super::{
     BranchPick, Branches, ProjectIntent, StartFolder, base_of, pinned_setup, project_kind,
     project_path,
 };
-use crate::kagan::{
-    DeleteSavedProgram, Kagan, PinSavedProgram, RenameSavedProgram, RetryBranches, RetryPrograms,
-    SaveSavedProgram, Shown, ToggleCustomCommand, UseChatLink, UseProjectFolder, UseTerminalLink,
+use crate::kagan::actions::{
+    DeleteSavedProgram, PinSavedProgram, RenameSavedProgram, RetryBranches, RetryPrograms,
+    SaveSavedProgram, ToggleCustomCommand, UseChatLink, UseProjectFolder, UseTerminalLink,
     UseWorktreeFolder,
 };
+use crate::kagan::{Kagan, Shown};
 impl Kagan {
     pub(in crate::kagan) fn load_branches(&mut self, project: ProjectId, cx: &mut Context<Self>) {
         let epoch = self.start.setup_epoch;

@@ -1,10 +1,8 @@
+use super::actions::{self, SaveDiagnostics, StartAgain};
 use super::archive_prompt::confirm_archive;
 use super::screen;
 use super::shown::ThreadPick;
-use super::{
-    ArchiveThread, CopyThreadId, Kagan, NewThread, RenameThread, RestoreThread, SaveDiagnostics,
-    Shown, StartAgain, StopThread, TogglePinned, toast::Toast,
-};
+use super::{Kagan, Shown, toast::Toast};
 use crate::kagan::controls::picked_path;
 use crate::kagan::dispatch;
 use std::collections::BTreeSet;
@@ -333,7 +331,7 @@ impl Kagan {
 
     pub(super) fn new_thread(
         &mut self,
-        _: &NewThread,
+        _: &actions::NewThread,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -342,7 +340,7 @@ impl Kagan {
         }
     }
 
-    pub(super) fn stop(&mut self, _: &StopThread, _: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn stop(&mut self, _: &actions::StopThread, _: &mut Window, cx: &mut Context<Self>) {
         match self.shown_thread(cx) {
             Some(id) => self.run(Op::Thread(ThreadOp::Stop { id }), "stop the thread", cx),
             None => self.say("Open a thread first.", cx),
@@ -394,7 +392,7 @@ impl Kagan {
 
     pub(super) fn toggle_pinned(
         &mut self,
-        _: &TogglePinned,
+        _: &actions::TogglePinned,
         _: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -468,7 +466,7 @@ impl Kagan {
         cx: &mut Context<Self>,
     ) {
         match pick {
-            ThreadPick::Stop => self.stop(&StopThread, window, cx),
+            ThreadPick::Stop => self.stop(&actions::StopThread, window, cx),
             ThreadPick::Pin => self.set_pinned(id, cx),
             ThreadPick::Notify(level) => self.run(
                 Op::Thread(ThreadOp::Notify {
@@ -483,7 +481,7 @@ impl Kagan {
                 if self.shown_thread(cx).as_ref() != Some(id) {
                     self.select(id.clone(), window, cx);
                 }
-                self.begin_rename(&RenameThread, window, cx);
+                self.begin_rename(&actions::RenameThread, window, cx);
             }
             ThreadPick::CopyId => self.copy_thread_id(id, cx),
             ThreadPick::OpenMove => {
@@ -516,7 +514,7 @@ impl Kagan {
 
     pub(super) fn copy_shown_thread_id(
         &mut self,
-        _: &CopyThreadId,
+        _: &actions::CopyThreadId,
         _: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -539,7 +537,7 @@ impl Kagan {
 
     pub(super) fn restore_thread(
         &mut self,
-        _: &RestoreThread,
+        _: &actions::RestoreThread,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -548,7 +546,7 @@ impl Kagan {
 
     pub(super) fn archive(
         &mut self,
-        _: &ArchiveThread,
+        _: &actions::ArchiveThread,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {

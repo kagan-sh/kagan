@@ -31,7 +31,7 @@ pub(super) fn panel(usage: &Entity<Usage>, window: &mut Window, cx: &mut App) ->
                 .iter()
                 .any(|a| matches!(a.status, UsageStatus::Stale | UsageStatus::Error { .. }))
         });
-    let refresh = crate::kagan::tab_stop(window, cx, "usage-refresh-focus");
+    let refresh = crate::design::tab_stop(window, cx, "usage-refresh-focus");
     // A render cannot move the keyboard; the frame after the card opens can, and the handle is
     // this card's own, so the control the person lands on is the one that reports the focus.
     if usage.update(cx, |usage, _| usage.settle()) {
@@ -50,7 +50,7 @@ pub(super) fn panel(usage: &Entity<Usage>, window: &mut Window, cx: &mut App) ->
         .map(|account| {
             (
                 account.provider,
-                crate::kagan::tab_stop(
+                crate::design::tab_stop(
                     window,
                     cx,
                     format!("usage-sign-in-{}-focus", account.provider.label()),

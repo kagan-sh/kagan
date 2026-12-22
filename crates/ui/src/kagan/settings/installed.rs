@@ -335,7 +335,7 @@ fn plugin_head(
 ) -> (AnyElement, FocusHandle) {
     let id = status.id.clone();
     let open = kagan.plugins.expanded.as_ref() == Some(&id);
-    let focus = super::super::tab_stop(
+    let focus = crate::design::tab_stop(
         window,
         cx,
         ElementId::Name(format!("plugin-row-focus-{}", id.0).into()),

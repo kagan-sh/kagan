@@ -19,7 +19,7 @@ use super::card;
 use super::embed;
 pub(super) use crate::design::geometry::composer::COLUMN;
 use crate::design::{self, SpaceStep, alpha, geometry::composer as geo, note::ComposerNote, space};
-use crate::kagan::SaveDiagnostics;
+use crate::kagan::actions::SaveDiagnostics;
 use crate::kagan::controls::{control, dispatch, menu_item, reported};
 use crate::theme::{SpaceScale as _, TypeScale as _};
 use crate::ui_observe::UiObserveExt as _;
@@ -477,7 +477,7 @@ fn more(view: &ChatView, window: &mut Window, cx: &mut App) -> Option<AnyElement
     if !reuse && !recovery {
         return None;
     }
-    let focus = crate::kagan::tab_stop(window, cx, "chat-more-focus");
+    let focus = crate::design::tab_stop(window, cx, "chat-more-focus");
     let kagan = view.kagan.clone();
     Some(
         design::Button::quiet("chat-more", "More")
@@ -530,7 +530,7 @@ fn action(
         return Some(super::handoff::submit_button(view, window, cx));
     }
     if matches!(view.thread_state(cx), Some((ThreadStatus::Stopping, _))) {
-        let focus = crate::kagan::tab_stop(window, cx, "chat-stopping-focus");
+        let focus = crate::design::tab_stop(window, cx, "chat-stopping-focus");
         return Some(
             design::Button::secondary("chat-stopping", "Stopping…")
                 .disabled("Stopping…")
@@ -539,7 +539,7 @@ fn action(
         );
     }
     if matches!(shown.turn, Turn::Answering) {
-        let cancel_focus = crate::kagan::tab_stop(window, cx, "chat-cancel-focus");
+        let cancel_focus = crate::design::tab_stop(window, cx, "chat-cancel-focus");
         return Some(
             h_flex()
                 .items_center()
@@ -560,7 +560,7 @@ fn action(
         );
     }
     if !shown.turn.running() {
-        let focus = crate::kagan::tab_stop(window, cx, "chat-start-again-focus");
+        let focus = crate::design::tab_stop(window, cx, "chat-start-again-focus");
         return Some(
             design::Button::primary("chat-start-again", "Start again")
                 .tooltip("Start the agent again in this thread")
@@ -588,7 +588,7 @@ fn send(
     } else {
         "Send (Enter). Shift+Enter adds a line.".to_owned()
     };
-    let focus = crate::kagan::tab_stop(window, cx, "chat-send-focus");
+    let focus = crate::design::tab_stop(window, cx, "chat-send-focus");
     // Ready, the button takes the theme's action; with nothing to send it keeps a 1-point `line`
     // ring and its arrow in the disabled ink, so the quiet slot never reads as the box.
     let button = if view.sending.is_some() {
