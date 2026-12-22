@@ -243,7 +243,7 @@ pub(crate) fn versions(list: &mut ProgramList) {
     }
 }
 
-fn version_of(path: &Path) -> Option<String> {
+pub(crate) fn version_of(path: &Path) -> Option<String> {
     let mut command = std::process::Command::new(path);
     command.arg("--version");
     kg_process::capture(command, VERSION_LIMIT, || false)
