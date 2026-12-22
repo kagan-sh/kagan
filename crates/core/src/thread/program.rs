@@ -30,12 +30,21 @@ impl AcpForwardedOptions {
     }
 }
 
+#[derive(Clone, Debug)]
+pub(crate) struct AdapterRun {
+    pub(crate) stem: String,
+    pub(crate) adapter: kg_domain::NpmAdapter,
+    pub(crate) data_dir: Option<PathBuf>,
+    pub(crate) version: Option<String>,
+}
+
 pub(crate) struct ResolvedProgram {
     pub(crate) path: PathBuf,
     pub(crate) args: Vec<OsString>,
     pub(crate) forwarded: AcpForwardedOptions,
     pub(crate) unmapped: Vec<String>,
     pub(crate) protocol: kg_domain::ChatProtocol,
+    pub(crate) adapter: Option<AdapterRun>,
 }
 
 /// The program named by `line`: words split on spaces, where single or double quotes keep spaces
@@ -63,14 +72,26 @@ pub(crate) fn resolve_program(
         forwarded: AcpForwardedOptions::default(),
         unmapped: Vec::new(),
         protocol: kg_domain::ChatProtocol::Acp,
+        adapter: None,
     })
 }
 
+#[cfg(test)]
 pub(crate) fn resolve_acp(
     line: &str,
     direct_acp: bool,
     environment: Option<&crate::host::program::ProgramEnvironment>,
     home: Option<&Path>,
+) -> std::result::Result<ResolvedProgram, ResolveError> {
+    resolve_acp_in(line, direct_acp, environment, home, None)
+}
+
+pub(crate) fn resolve_acp_in(
+    line: &str,
+    direct_acp: bool,
+    environment: Option<&crate::host::program::ProgramEnvironment>,
+    home: Option<&Path>,
+    data_dir: Option<&Path>,
 ) -> std::result::Result<ResolvedProgram, ResolveError> {
     let (name, person_args) = kg_domain::split_program(line)?;
     if let Some(command) = kg_domain::chat_command(line) {
@@ -91,15 +112,35 @@ pub(crate) fn resolve_acp(
                 forwarded: AcpForwardedOptions::default(),
                 unmapped: Vec::new(),
                 protocol: command.protocol,
+                adapter: None,
             });
         }
         if !direct_acp {
-            let found = resolve_program(command.program, environment, home)?;
-            let mut args: Vec<OsString> = command.args.iter().map(OsString::from).collect();
             let stem = Path::new(&name)
                 .file_stem()
                 .and_then(|s| s.to_str())
                 .unwrap_or_default();
+            if let Some(adapter) = kg_domain::npm_adapter(stem) {
+                let launch =
+                    super::acp::adapter::resolve(stem, adapter, environment, home, data_dir)?;
+                let mut args = launch.args;
+                let (forwarded, unmapped) = extract_acp_options(stem, &person_args, &mut args);
+                return Ok(ResolvedProgram {
+                    path: launch.path,
+                    args,
+                    forwarded,
+                    unmapped,
+                    protocol: command.protocol,
+                    adapter: Some(AdapterRun {
+                        stem: stem.to_owned(),
+                        adapter,
+                        data_dir: data_dir.map(Path::to_path_buf),
+                        version: launch.version,
+                    }),
+                });
+            }
+            let found = resolve_program(command.program, environment, home)?;
+            let mut args: Vec<OsString> = command.args.iter().map(OsString::from).collect();
             let (forwarded, unmapped) = extract_acp_options(stem, &person_args, &mut args);
             return Ok(ResolvedProgram {
                 path: found.path,
@@ -107,6 +148,7 @@ pub(crate) fn resolve_acp(
                 forwarded,
                 unmapped,
                 protocol: command.protocol,
+                adapter: None,
             });
         }
     }

@@ -31,9 +31,9 @@ pub(crate) use halt::{retire, stop};
 pub(crate) use interaction::Raised;
 pub(crate) use interaction::{Ask, Question, answer, cancel, clear_pending, raise, withdraw};
 pub(crate) use options::choose as choose_options;
+pub(crate) use program::{AcpForwardedOptions, resolve_program};
 #[cfg(test)]
-pub(crate) use program::ResolveError;
-pub(crate) use program::{AcpForwardedOptions, resolve_acp, resolve_program};
+pub(crate) use program::{ResolveError, resolve_acp};
 pub(crate) use read::{wait, wait_event};
 pub(crate) use run::{PreparedRun, commit as commit_run, start_run};
 pub(crate) use search::search;

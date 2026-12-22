@@ -302,7 +302,7 @@ fn the_working_line_is_status_and_its_only_door(cx: &mut TestAppContext) {
 // One ended turn, as the workspace announces the ends the log keeps.
 fn ended(cx: &mut TestAppContext, id: &ThreadId, seq: u64) {
     cx.update(|cx| {
-        let now = Workspace::global(cx).read(cx).clock_now(cx);
+        let now = Workspace::global(cx).read(cx).clock_now();
         let at = Timestamp(now.0 + i64::try_from(seq).unwrap_or(i64::MAX));
         Workspace::global(cx).update(cx, |_, cx| {
             cx.emit(WorkspaceEvent::Event {

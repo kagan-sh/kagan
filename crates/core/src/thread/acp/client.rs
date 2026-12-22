@@ -2,7 +2,6 @@ use std::collections::VecDeque;
 use std::ffi::OsString;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
 
 use futures::StreamExt as _;
 use futures::channel::mpsc;
@@ -11,8 +10,11 @@ use kg_terminal::Exit;
 
 use crate::runtime::Runtime;
 
+use super::super::program::AdapterRun;
+use super::adapter;
 use super::map;
 use super::proto::{self, Connection, RpcError, SessionEvent};
+use super::startup::{Progress, Timeout};
 use super::transport::{Transport, carry, exit_status, join, pump, send, spawn, tail_text};
 use super::wire::{ContentBlock, McpServerStdio};
 
@@ -35,8 +37,8 @@ pub(super) enum AcpError {
     NoPipes,
     #[error("could not set up the agent's pipes: {0}")]
     Pipes(#[source] std::io::Error),
-    #[error("the agent did not answer in {} s", .0.as_secs())]
-    Handshake(Duration),
+    #[error("{0}")]
+    Handshake(Timeout),
     #[error(transparent)]
     Protocol(#[from] RpcError),
     #[error("the agent could not fork the conversation: {0}")]
@@ -176,6 +178,17 @@ pub(super) struct Launch {
     pub(super) env: Vec<(OsString, OsString)>,
     pub(super) session: Session,
     pub(super) protocol: ChatProtocol,
+    pub(super) adapter: Option<AdapterRun>,
+}
+
+pub(super) struct Wiring<'a> {
+    pub(super) folder: PathBuf,
+    pub(super) session: Session,
+    pub(super) adapter: Option<AdapterRun>,
+    pub(super) events: &'a async_channel::Sender<AcpEvent>,
+    pub(super) commands: async_channel::Receiver<AcpCommand>,
+    pub(super) runtime: &'a Runtime,
+    pub(super) progress: Progress,
 }
 
 pub(super) async fn run(
@@ -187,29 +200,16 @@ pub(super) async fn run(
     let mut process = match spawn(&launch) {
         Ok(process) => process,
         Err(error) => {
-            send(
-                &events,
-                AcpEvent::Ended {
-                    exit: None,
-                    error: Some(error.to_string()),
-                },
-            )
-            .await;
+            ended(&events, launch.adapter.as_ref(), error).await;
             return;
         }
     };
     let tail = Arc::new(Mutex::new(VecDeque::new()));
-    let transport = match carry(&mut process, &tail) {
+    let progress = Progress::new();
+    let transport = match carry(&mut process, &tail, &progress) {
         Ok(transport) => transport,
         Err(error) => {
-            send(
-                &events,
-                AcpEvent::Ended {
-                    exit: None,
-                    error: Some(error.to_string()),
-                },
-            )
-            .await;
+            ended(&events, launch.adapter.as_ref(), error).await;
             return;
         }
     };
@@ -222,11 +222,15 @@ pub(super) async fn run(
     let connection = connect(
         inbound,
         outbound,
-        launch.cwd.clone(),
-        launch.session,
-        &events,
-        commands,
-        &runtime,
+        Wiring {
+            folder: launch.cwd.clone(),
+            session: launch.session,
+            adapter: launch.adapter,
+            events: &events,
+            commands,
+            runtime: &runtime,
+            progress,
+        },
     );
     let failure = pump(lines, frames, connection, &runtime)
         .await
@@ -245,25 +249,31 @@ pub(super) async fn run(
     .await;
 }
 
+async fn ended(
+    events: &async_channel::Sender<AcpEvent>,
+    adapter: Option<&AdapterRun>,
+    error: impl ToString,
+) {
+    if let Some(adapter) = adapter {
+        adapter::failed(adapter);
+    }
+    send(
+        events,
+        AcpEvent::Ended {
+            exit: None,
+            error: Some(error.to_string()),
+        },
+    )
+    .await;
+}
+
 async fn connect(
     inbound: mpsc::UnboundedReceiver<proto::Message>,
     outbound: mpsc::UnboundedSender<proto::Message>,
-    folder: PathBuf,
-    session: Session,
-    events: &async_channel::Sender<AcpEvent>,
-    commands: async_channel::Receiver<AcpCommand>,
-    runtime: &Runtime,
+    wiring: Wiring<'_>,
 ) -> Result<(), AcpError> {
     let (connection, session_events, driver) = proto::link(inbound, outbound);
-    let talk = open::talk(
-        connection,
-        session_events,
-        folder,
-        session,
-        events,
-        commands,
-        runtime,
-    );
+    let talk = open::talk(connection, session_events, wiring);
     match futures::future::select(Box::pin(talk), Box::pin(driver)).await {
         futures::future::Either::Left((result, _)) => result,
         futures::future::Either::Right(((), talk)) => talk.await,

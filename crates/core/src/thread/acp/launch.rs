@@ -4,10 +4,10 @@ use std::path::{Path, PathBuf};
 use gpui::{AsyncApp, WeakEntity};
 use kg_domain::{ChatProtocol, OpError, ThreadId};
 
+use super::super::program::resolve_acp_in;
 use crate::Workspace;
 use crate::host::database::Result;
 use crate::thread::agent::{self, Start};
-use crate::thread::resolve_acp;
 use crate::thread::terminal::utf8_locale;
 use crate::workspace::{closed, runtime};
 
@@ -33,13 +33,20 @@ pub(super) async fn launch(
                 .any(|saved| saved.acp && saved.line.trim() == provider))
         })
         .await?;
-    let mut program = resolve_acp(
+    let data_dir = this
+        .update(cx, |workspace, _| workspace.data_dir.clone())
+        .map_err(closed)?;
+    let mut program = resolve_acp_in(
         &record.provider,
         direct_acp,
         environment.as_ref(),
         home.as_deref(),
+        Some(&data_dir),
     )
     .map_err(|error| OpError::Invalid(error.to_string()))?;
+    if let Some(adapter) = &program.adapter {
+        super::adapter::schedule(adapter, environment.as_ref(), &runtime(this, cx)?);
+    }
     let protocol = program.protocol;
     mount_worktree_git_dir(&record.provider, folder, &mut program.args);
     if !program.unmapped.is_empty() {
@@ -95,6 +102,7 @@ pub(super) async fn launch(
             forwarded: program.forwarded,
         },
         protocol,
+        adapter: program.adapter,
     })
 }
 

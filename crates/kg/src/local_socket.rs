@@ -32,9 +32,8 @@ use windows_sys::Win32::{
     Security::SECURITY_ATTRIBUTES,
     Storage::FileSystem::{
         CreateFileW, FILE_FLAG_FIRST_PIPE_INSTANCE, FILE_FLAG_OVERLAPPED,
-        FILE_FLAGS_AND_ATTRIBUTES, FILE_SHARE_READ, FILE_SHARE_WRITE, FlushFileBuffers,
-        OPEN_EXISTING, PIPE_ACCESS_DUPLEX, ReadFile, SECURITY_IDENTIFICATION,
-        SECURITY_SQOS_PRESENT, WriteFile,
+        FILE_FLAGS_AND_ATTRIBUTES, FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING,
+        PIPE_ACCESS_DUPLEX, ReadFile, SECURITY_IDENTIFICATION, SECURITY_SQOS_PRESENT, WriteFile,
     },
     System::{
         IO::{CancelIoEx, GetOverlappedResult, OVERLAPPED},
@@ -203,12 +202,6 @@ impl Stream {
         inner.write(buf)
     }
 
-    #[cfg(unix)]
-    fn flush_inner(&self) -> io::Result<()> {
-        let mut inner = &self.0;
-        inner.flush()
-    }
-
     #[cfg(windows)]
     fn read_inner(&self, buf: &mut [u8]) -> io::Result<usize> {
         if self.closed.load(Ordering::Acquire) {
@@ -220,11 +213,6 @@ impl Stream {
     #[cfg(windows)]
     fn write_inner(&self, buf: &[u8]) -> io::Result<usize> {
         write_pipe(&self.handle, buf)
-    }
-
-    #[cfg(windows)]
-    fn flush_inner(&self) -> io::Result<()> {
-        flush_pipe(&self.handle)
     }
 }
 
@@ -242,7 +230,7 @@ macro_rules! stream_io {
             }
 
             fn flush(&mut self) -> io::Result<()> {
-                self.flush_inner()
+                Ok(())
             }
         }
     };
@@ -301,6 +289,9 @@ fn peer_uid(fd: std::os::fd::RawFd) -> io::Result<libc::uid_t> {
 
 #[cfg(windows)]
 const OVERLAPPED_DUPLEX: FILE_FLAGS_AND_ATTRIBUTES = PIPE_ACCESS_DUPLEX | FILE_FLAG_OVERLAPPED;
+
+#[cfg(windows)]
+const PIPE_BUFFER: u32 = 64 * 1024;
 
 #[cfg(any(windows, test))]
 fn pipe_path(name: &[u16]) -> io::Result<Vec<u16>> {
@@ -384,8 +375,8 @@ fn create_instance(
             open_mode,
             PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_WAIT | PIPE_REJECT_REMOTE_CLIENTS,
             PIPE_UNLIMITED_INSTANCES,
-            0,
-            0,
+            PIPE_BUFFER,
+            PIPE_BUFFER,
             0,
             &raw const attributes,
         )
@@ -514,15 +505,6 @@ fn write_pipe(handle: &OwnedHandle, buf: &[u8]) -> io::Result<usize> {
         return transfer_count(wait_operation(raw, &raw const overlapped)?);
     }
     Err(error)
-}
-
-#[cfg(windows)]
-fn flush_pipe(handle: &OwnedHandle) -> io::Result<()> {
-    // SAFETY: `handle` is an open pipe handle owned by this stream.
-    if unsafe { FlushFileBuffers(handle.as_raw_handle()) } == 0 {
-        return Err(io::Error::last_os_error());
-    }
-    Ok(())
 }
 
 #[cfg(windows)]

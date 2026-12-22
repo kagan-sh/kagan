@@ -2342,12 +2342,11 @@ async fn acp_a_hung_handshake_ends_with_a_reason(cx: &mut TestAppContext) {
     let started = expect_thread(fixture.run_acp(&agent.program()), cx).await;
     let pid = agent.pid("pid", cx);
     assert_eq!(thread(&started.id, cx).await.status, ThreadStatus::Starting);
-    // The agent never answers initialize, so the one handshake deadline passes.
     cx.executor()
-        .advance_clock(std::time::Duration::from_secs(40));
+        .advance_clock(std::time::Duration::from_secs(50));
     wait_for_status(&started.id, ThreadStatus::Error, cx).await;
     let error = failed(&kinds_of(&started.id, cx).await).expect("the person is told why");
-    assert!(error.contains("did not answer"), "{error}");
+    assert!(error.contains("stopped responding"), "{error}");
     assert!(gone(pid), "the agent that never answered is gone");
 }
 
@@ -3383,7 +3382,7 @@ async fn a_recorded_claude_conversation_replays(cx: &mut TestAppContext) {
     assert_eq!(conversation(&fixture, &id), recorded_session(recording));
     assert_eq!(
         std::fs::read_to_string(agent.path("args")).unwrap(),
-        "-y\n@agentclientprotocol/claude-agent-acp@0.110.1\n"
+        "-y\n@agentclientprotocol/claude-agent-acp@0.119.0\n"
     );
     stop(&id, cx).await;
 }

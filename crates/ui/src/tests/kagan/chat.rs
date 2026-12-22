@@ -3241,7 +3241,7 @@ fn emit(cx: &mut TestAppContext, event: Event) {
 // The workspace's clock, the one the events are stamped with, so a live row's time can be read
 // from the same clock the view reads it with.
 fn now(cx: &mut TestAppContext) -> Timestamp {
-    cx.update(|cx| Workspace::global(cx).read(cx).clock_now(cx))
+    cx.update(|cx| Workspace::global(cx).read(cx).clock_now())
 }
 
 fn agent_said(id: &ThreadId, seq: u64, text: &str) -> Event {

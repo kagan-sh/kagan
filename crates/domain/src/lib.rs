@@ -77,9 +77,9 @@ pub use op::{
 pub use preview::{PreviewCut, PreviewFile, PreviewImageFormat, PreviewKind, PreviewOp};
 pub use program::{
     AGENT_MARKS, CHAT_COMMANDS, ChatCommand, ChatProtocol, KNOWN_PROGRAMS, LISTED_WHEN_MISSING,
-    PROGRAM_INSTALL_FOLDERS, Program, ProgramList, ProgramSource, ProviderCatalog,
+    NpmAdapter, PROGRAM_INSTALL_FOLDERS, Program, ProgramList, ProgramSource, ProviderCatalog,
     SAVED_ICON_MAX_BYTES, SAVED_NAME_MAX, SavedNameError, SavedProgram, SplitProgramError,
-    agent_mark, chat_command, program_label, saved_name, split_program,
+    agent_mark, chat_command, npm_adapter, program_label, saved_name, split_program,
 };
 pub use queue::QueuedMessage;
 pub use record::{

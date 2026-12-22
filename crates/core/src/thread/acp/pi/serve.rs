@@ -1,5 +1,4 @@
 use std::collections::BTreeSet;
-use std::time::Duration;
 
 use futures::FutureExt as _;
 use kg_domain::{EventKind, NoticeSeverity, ThreadOption, ToolCall, ToolStatus, TurnOutcome};
@@ -9,14 +8,13 @@ use crate::runtime::Runtime;
 
 use super::super::client::{AcpCommand, AcpEvent, FileSupport, Launch, Replay, SessionSupport};
 use super::super::seen::{Repeats, Unread};
+use super::super::startup::{self, Progress, Stop, Timing};
 use super::super::transport;
 use super::super::wire::ContentBlock;
 use super::map;
 use super::open::{Opened, parse};
 use super::rpc::Rpc;
 use super::wire;
-
-const STARTUP: Duration = Duration::from_secs(30);
 
 struct Session {
     models: Vec<wire::Model>,
@@ -37,8 +35,9 @@ pub(super) async fn serve(
     commands: async_channel::Receiver<AcpCommand>,
     events: &async_channel::Sender<AcpEvent>,
     runtime: &Runtime,
+    progress: Progress,
 ) -> Result<(), String> {
-    let mut session = open_session(rpc, launch, events, runtime).await?;
+    let mut session = open_session(rpc, launch, events, runtime, progress).await?;
     loop {
         let step = futures::select_biased! {
             command = commands.recv().fuse() => Step::Command(command),
@@ -71,19 +70,22 @@ async fn open_session(
     launch: &Launch,
     events: &async_channel::Sender<AcpEvent>,
     runtime: &Runtime,
+    progress: Progress,
 ) -> Result<Session, String> {
-    let opened =
-        match futures::future::select(Box::pin(super::open::open(rpc)), runtime.timer(STARTUP))
-            .await
-        {
-            futures::future::Either::Left((result, _)) => result?,
-            futures::future::Either::Right(_) => {
-                return Err(format!(
-                    "the agent did not answer in {} s",
-                    STARTUP.as_secs()
-                ));
-            }
-        };
+    let work_progress = progress.clone();
+    let opened = match startup::watch(
+        super::open::open(rpc, &work_progress),
+        progress,
+        events,
+        runtime,
+        Timing::from_env(),
+    )
+    .await
+    {
+        Ok(opened) => opened,
+        Err(Stop::Failed(error)) => return Err(error),
+        Err(Stop::Timeout(timeout)) => return Err(timeout.to_string()),
+    };
     let pinned = super::open::pinned_options(&launch.args);
     let Opened {
         state,

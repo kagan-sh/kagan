@@ -4,6 +4,7 @@ use serde::de::DeserializeOwned;
 use serde_json::Value;
 
 use super::super::client::{Opening, Restored};
+use super::super::startup::Progress;
 use super::map;
 use super::rpc::Rpc;
 use super::wire::{self};
@@ -15,14 +16,21 @@ pub(super) struct Opened {
     pub(super) commands: Vec<wire::CommandInfo>,
 }
 
-pub(super) async fn open(rpc: &Rpc) -> Result<Opened, String> {
-    let state = parse(rpc.request(wire::Command::GetState).await?)?;
-    let models: wire::Models = parse(rpc.request(wire::Command::GetAvailableModels).await?)?;
-    let levels: wire::Levels = parse(
-        rpc.request(wire::Command::GetAvailableThinkingLevels)
-            .await?,
-    )?;
-    let commands: wire::Commands = parse(rpc.request(wire::Command::GetCommands).await?)?;
+pub(super) async fn open(rpc: &Rpc, progress: &Progress) -> Result<Opened, String> {
+    let state = rpc.request(wire::Command::GetState).await?;
+    progress.bump();
+    let state = parse(state)?;
+    let models = rpc.request(wire::Command::GetAvailableModels).await?;
+    progress.bump();
+    let models: wire::Models = parse(models)?;
+    let levels = rpc
+        .request(wire::Command::GetAvailableThinkingLevels)
+        .await?;
+    progress.bump();
+    let levels: wire::Levels = parse(levels)?;
+    let commands = rpc.request(wire::Command::GetCommands).await?;
+    progress.bump();
+    let commands: wire::Commands = parse(commands)?;
     Ok(Opened {
         state,
         models: models.models,

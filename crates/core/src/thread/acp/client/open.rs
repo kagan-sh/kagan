@@ -1,14 +1,13 @@
 use std::path::PathBuf;
-use std::time::Duration;
 
 use futures::channel::mpsc;
 
-use crate::runtime::Runtime;
-
+use super::super::adapter;
 use super::super::guard;
 use super::super::map;
 use super::super::option::Options;
 use super::super::proto::{Connection, RpcError, SessionEvent};
+use super::super::startup::{self, Progress, Stop, Timing};
 use super::super::wire::{
     ClientCapabilities, ClientSessionCapabilities, ForkSessionRequest, ForkSessionResponse,
     InitializeRequest, InitializeResponse, LoadSessionRequest, LoadSessionResponse, McpServerStdio,
@@ -17,11 +16,9 @@ use super::super::wire::{
 };
 use super::serve::serve;
 use super::{
-    AcpCommand, AcpError, AcpEvent, Active, FileSupport, Opening, Replay, Restored, Session,
-    SessionSupport,
+    AcpError, AcpEvent, Active, FileSupport, Opening, Replay, Restored, Session, SessionSupport,
+    Wiring,
 };
-
-const STARTUP: Duration = Duration::from_secs(30);
 
 struct Handshake {
     files: FileSupport,
@@ -30,7 +27,7 @@ struct Handshake {
     prompt_advertised: bool,
 }
 
-async fn handshake(connection: &Connection) -> Result<Handshake, AcpError> {
+async fn handshake(connection: &Connection, progress: &Progress) -> Result<Handshake, AcpError> {
     let initialized: InitializeResponse = connection
         .request(
             "initialize",
@@ -44,6 +41,7 @@ async fn handshake(connection: &Connection) -> Result<Handshake, AcpError> {
             },
         )
         .await?;
+    progress.bump();
     let agent = initialized.agent_capabilities;
     let capabilities = agent.prompt_capabilities;
     Ok(Handshake {
@@ -69,6 +67,7 @@ async fn open_session<'a>(
     events: &'a mut mpsc::UnboundedReceiver<SessionEvent>,
     folder: PathBuf,
     session: Session,
+    progress: &Progress,
 ) -> Result<(Active<'a>, Restored, Options, SessionSupport, Replay), AcpError> {
     let Session {
         opening,
@@ -83,7 +82,7 @@ async fn open_session<'a>(
         forks,
         load_session,
         prompt_advertised,
-    } = handshake(connection).await?;
+    } = handshake(connection, progress).await?;
     let prompt = guard::prompt(note.as_deref(), prompt_advertised);
     let meta = guard::meta(
         note.is_some(),
@@ -147,6 +146,7 @@ async fn open_session<'a>(
         note: open.prompt.is_some(),
         forks,
     };
+    progress.bump();
     Ok((session, restored, options, support, replay))
 }
 
@@ -227,17 +227,44 @@ async fn attach<'a>(
 pub(super) async fn talk(
     connection: Connection,
     mut session_events: mpsc::UnboundedReceiver<SessionEvent>,
-    folder: PathBuf,
-    session: Session,
-    events: &async_channel::Sender<AcpEvent>,
-    commands: async_channel::Receiver<AcpCommand>,
-    runtime: &Runtime,
+    wiring: Wiring<'_>,
 ) -> Result<(), AcpError> {
-    let handshake = open_session(&connection, &mut session_events, folder.clone(), session);
-    let setup = match futures::future::select(Box::pin(handshake), runtime.timer(STARTUP)).await {
-        futures::future::Either::Left((result, _)) => result?,
-        futures::future::Either::Right(_) => return Err(AcpError::Handshake(STARTUP)),
+    let Wiring {
+        folder,
+        session,
+        adapter,
+        events,
+        commands,
+        runtime,
+        progress,
+    } = wiring;
+    let work_progress = progress.clone();
+    let handshake = open_session(
+        &connection,
+        &mut session_events,
+        folder.clone(),
+        session,
+        &work_progress,
+    );
+    let timing = Timing::from_env();
+    let setup = match startup::watch(handshake, progress, events, runtime, timing).await {
+        Ok(setup) => setup,
+        Err(Stop::Failed(error)) => {
+            if let Some(adapter) = &adapter {
+                adapter::failed(adapter);
+            }
+            return Err(error);
+        }
+        Err(Stop::Timeout(timeout)) => {
+            if let Some(adapter) = &adapter {
+                adapter::failed(adapter);
+            }
+            return Err(AcpError::Handshake(timeout));
+        }
     };
+    if let Some(adapter) = &adapter {
+        adapter::succeeded(adapter);
+    }
     let (mut session, restored, options, support, replay) = setup;
     let id = session.session_id().to_owned();
     if events
