@@ -4,9 +4,9 @@ pub(crate) mod ui;
 
 use gpui::{AsyncApp, WeakEntity};
 use kg_domain::{
-    AutomationOp, EnvironmentOp, KeymapOp, MessageOrigin, NotifyOp, Op, OpError, OpResult,
-    PluginKeymap, PreferenceOp, ProgramOp, ProjectOp, SettingsOp, Sidebar, TerminalOp, ThemeOp,
-    ThreadOp, order_sidebar_projects,
+    AutomationOp, EnvironmentOp, KeymapOp, MessageOrigin, NotifyOp, Op, OpResult, PreferenceOp,
+    ProgramOp, ProjectOp, SettingsOp, Sidebar, TerminalOp, ThemeOp, ThreadOp,
+    order_sidebar_projects,
 };
 
 use crate::host::database::{Database, Result};
@@ -14,7 +14,7 @@ use crate::project::section::section;
 use crate::project::{add_project, remove as remove_project};
 use crate::settings::{keymap, preference, theme};
 use crate::thread::dispatch_thread;
-use crate::workspace::{closed, missing};
+use crate::workspace::{closed, forward, missing};
 use crate::{PluginRequest, Requester, Workspace};
 
 fn read_sidebar(store: &mut kg_store::Store) -> kg_store::Result<OpResult> {
@@ -389,40 +389,5 @@ pub(crate) fn serialized(op: &Op) -> bool {
         }
         Op::Surface(op) => !matches!(op, kg_domain::SurfaceOp::List),
         Op::Thread(op) => thread_serialized(op),
-    }
-}
-
-pub(crate) async fn forward(
-    this: &WeakEntity<Workspace>,
-    request: PluginRequest,
-    cx: &mut AsyncApp,
-) -> Result<OpResult> {
-    let host = this
-        .update(cx, |workspace, _| workspace.plugins.clone())
-        .map_err(closed)?;
-    match (host, request) {
-        (Some(host), request) => cx.update(|cx| host(request, cx)).await,
-        (None, PluginRequest::Warnings) => Ok(OpResult::Warnings(Vec::new())),
-        (None, PluginRequest::Commands) => Ok(OpResult::PluginCommands(Vec::new())),
-        (None, PluginRequest::Tools { .. }) => Ok(OpResult::Tools {
-            instructions: None,
-            tools: Vec::new(),
-        }),
-        (None, PluginRequest::CallTool { name, .. }) => Err(OpError::NotFound(format!(
-            "agent tool {name} is unavailable; no plugin host is loaded"
-        ))),
-        (None, PluginRequest::Instruct { .. }) => Ok(OpResult::Output(Some(String::new()))),
-        (None, PluginRequest::Logs) => Ok(OpResult::PluginLogs(Vec::new())),
-        (None, PluginRequest::Keymap(PluginKeymap::Get)) => {
-            Ok(OpResult::Setting(serde_json::json!({})))
-        }
-        (None, PluginRequest::Keymap(PluginKeymap::Conflict { .. })) => {
-            Ok(OpResult::Text(String::new()))
-        }
-        (None, PluginRequest::SafeMode(_)) => Ok(OpResult::Done),
-        (None, PluginRequest::SafeModeActive) => Ok(OpResult::Setting(serde_json::Value::Null)),
-        (None, PluginRequest::Plugin(..) | PluginRequest::Keymap(_)) => {
-            Err(OpError::Invalid("plugin host is not available".into()))
-        }
     }
 }

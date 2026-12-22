@@ -12,7 +12,7 @@ use crate::workspace::{closed, missing};
 use crate::{PluginRequest, Workspace};
 use kg_store::SeqRange;
 
-use crate::dispatch::forward;
+use crate::workspace::forward;
 
 use super::{notify, thread};
 

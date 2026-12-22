@@ -197,17 +197,14 @@ pub(super) async fn run(
     events: async_channel::Sender<AcpEvent>,
     commands: async_channel::Receiver<AcpCommand>,
 ) {
-    let mut process = match spawn(&launch) {
-        Ok(process) => process,
-        Err(error) => {
-            ended(&events, launch.adapter.as_ref(), error).await;
-            return;
-        }
-    };
     let tail = Arc::new(Mutex::new(VecDeque::new()));
     let progress = Progress::new();
-    let transport = match carry(&mut process, &tail, &progress) {
-        Ok(transport) => transport,
+    let started = spawn(&launch).and_then(|mut process| {
+        let transport = carry(&mut process, &tail, &progress)?;
+        Ok((process, transport))
+    });
+    let (mut process, transport) = match started {
+        Ok(started) => started,
         Err(error) => {
             ended(&events, launch.adapter.as_ref(), error).await;
             return;

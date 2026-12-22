@@ -72,29 +72,7 @@ fn parse_request(args: &HostArguments) -> Result<Request, HostError> {
                 .as_str()
                 .ok_or_else(|| HostError::new("fetch(url, options).method expects a string"))?;
             let upper = text.to_ascii_uppercase();
-            if upper.is_empty()
-                || !upper.bytes().all(|byte| {
-                    byte.is_ascii_uppercase()
-                        || byte.is_ascii_digit()
-                        || matches!(
-                            byte,
-                            b'!' | b'#'
-                                | b'$'
-                                | b'%'
-                                | b'&'
-                                | b'\''
-                                | b'*'
-                                | b'+'
-                                | b'-'
-                                | b'.'
-                                | b'^'
-                                | b'_'
-                                | b'`'
-                                | b'|'
-                                | b'~'
-                        )
-                })
-            {
+            if upper.is_empty() || !upper.bytes().all(http::is_token_byte) {
                 return Err(HostError::new(format!(
                     "fetch(url, options).method `{text}` is not an HTTP method"
                 )));

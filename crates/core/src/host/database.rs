@@ -76,7 +76,7 @@ impl Database {
         let lookup = id.clone();
         self.call(move |store| store.project(&lookup))
             .await?
-            .ok_or_else(|| crate::workspace::missing("project", id))
+            .ok_or_else(|| OpError::NotFound(format!("project {id} not found")))
     }
 
     pub(crate) async fn conversation(

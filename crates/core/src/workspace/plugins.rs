@@ -1,13 +1,51 @@
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
-use kg_domain::{Plugin, PluginId};
+use gpui::{AsyncApp, WeakEntity};
+use kg_domain::{OpError, OpResult, Plugin, PluginId, PluginKeymap};
 use kg_store::Store;
 use serde_json::Value;
 
 use crate::host::database::Result;
 
 use super::Workspace;
+use super::clock::closed;
+use crate::PluginRequest;
+
+pub(crate) async fn forward(
+    this: &WeakEntity<Workspace>,
+    request: PluginRequest,
+    cx: &mut AsyncApp,
+) -> Result<OpResult> {
+    let host = this
+        .update(cx, |workspace, _| workspace.plugins.clone())
+        .map_err(closed)?;
+    match (host, request) {
+        (Some(host), request) => cx.update(|cx| host(request, cx)).await,
+        (None, PluginRequest::Warnings) => Ok(OpResult::Warnings(Vec::new())),
+        (None, PluginRequest::Commands) => Ok(OpResult::PluginCommands(Vec::new())),
+        (None, PluginRequest::Tools { .. }) => Ok(OpResult::Tools {
+            instructions: None,
+            tools: Vec::new(),
+        }),
+        (None, PluginRequest::CallTool { name, .. }) => Err(OpError::NotFound(format!(
+            "agent tool {name} is unavailable; no plugin host is loaded"
+        ))),
+        (None, PluginRequest::Instruct { .. }) => Ok(OpResult::Output(Some(String::new()))),
+        (None, PluginRequest::Logs) => Ok(OpResult::PluginLogs(Vec::new())),
+        (None, PluginRequest::Keymap(PluginKeymap::Get)) => {
+            Ok(OpResult::Setting(serde_json::json!({})))
+        }
+        (None, PluginRequest::Keymap(PluginKeymap::Conflict { .. })) => {
+            Ok(OpResult::Text(String::new()))
+        }
+        (None, PluginRequest::SafeMode(_)) => Ok(OpResult::Done),
+        (None, PluginRequest::SafeModeActive) => Ok(OpResult::Setting(serde_json::Value::Null)),
+        (None, PluginRequest::Plugin(..) | PluginRequest::Keymap(_)) => {
+            Err(OpError::Invalid("plugin host is not available".into()))
+        }
+    }
+}
 
 /// The activation a plugin setting write belongs to, and the gate that can revoke it.
 impl std::fmt::Debug for Permit {

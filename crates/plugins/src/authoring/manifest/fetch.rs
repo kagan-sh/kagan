@@ -25,6 +25,35 @@ pub(crate) struct Powers {
     pub(crate) sidecar: Vec<Sidecar>,
 }
 
+impl Powers {
+    pub(crate) fn within(&self, approved: &Self) -> bool {
+        self.run
+            .iter()
+            .all(|asked| approved.run.iter().any(|had| asked.within(had)))
+            && self
+                .sidecar
+                .iter()
+                .all(|asked| approved.sidecar.iter().any(|had| asked.within(had)))
+            && self.fetch.iter().all(|asked| {
+                approved.fetch.iter().any(|had| {
+                    had.host.eq_ignore_ascii_case(&asked.host)
+                        && asked.methods.is_subset(&had.methods)
+                })
+            })
+            && self.downloads.iter().all(|asked| {
+                approved.downloads.iter().any(|had| {
+                    had.host.eq_ignore_ascii_case(&asked.host) && asked.max_bytes <= had.max_bytes
+                })
+            })
+            && (!self.clipboard.read || approved.clipboard.read)
+            && (!self.clipboard.write || approved.clipboard.write)
+            && (!self.open_url || approved.open_url)
+            && self.areas.is_subset(&approved.areas)
+            && self.calls.is_subset(&approved.calls)
+            && self.read.iter().all(|entry| approved.read.contains(entry))
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Sidecar {

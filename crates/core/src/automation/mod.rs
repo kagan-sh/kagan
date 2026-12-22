@@ -66,11 +66,13 @@ pub(crate) async fn run(
                     name,
                     body,
                     program,
-                    every,
-                    daily,
-                    weekdays,
-                    cron,
-                    in_minutes,
+                    when: When {
+                        every,
+                        daily,
+                        weekdays,
+                        cron,
+                        in_minutes,
+                    },
                     environment,
                     link,
                     options,
@@ -102,11 +104,13 @@ pub(crate) async fn run(
                     name,
                     text,
                     program,
-                    every,
-                    daily,
-                    weekdays,
-                    cron,
-                    in_minutes,
+                    when: When {
+                        every,
+                        daily,
+                        weekdays,
+                        cron,
+                        in_minutes,
+                    },
                     environment,
                     link,
                     options,
@@ -136,15 +140,41 @@ pub(crate) async fn run(
     Ok(result)
 }
 
-struct New {
-    name: String,
-    body: String,
-    program: String,
+struct When {
     every: Option<u16>,
     daily: Option<Clock>,
     weekdays: Option<Clock>,
     cron: Option<String>,
     in_minutes: Option<u16>,
+}
+
+impl When {
+    fn is_named(&self) -> bool {
+        self.every.is_some()
+            || self.daily.is_some()
+            || self.weekdays.is_some()
+            || self.cron.is_some()
+            || self.in_minutes.is_some()
+    }
+
+    fn time(&self, now: Timestamp) -> Result<AutomationTime> {
+        AutomationTime::from_flags(
+            self.every,
+            self.daily,
+            self.weekdays,
+            self.cron.as_deref(),
+            self.in_minutes,
+            now,
+        )
+        .map_err(OpError::Invalid)
+    }
+}
+
+struct New {
+    name: String,
+    body: String,
+    program: String,
+    when: When,
     environment: EnvironmentSpec,
     link: Link,
     options: Vec<OptionChoice>,
@@ -154,24 +184,10 @@ struct Change {
     name: Option<String>,
     text: Option<String>,
     program: Option<String>,
-    every: Option<u16>,
-    daily: Option<Clock>,
-    weekdays: Option<Clock>,
-    cron: Option<String>,
-    in_minutes: Option<u16>,
+    when: When,
     environment: Option<EnvironmentSpec>,
     link: Option<Link>,
     options: Option<Vec<OptionChoice>>,
-}
-
-impl Change {
-    fn names_a_time(&self) -> bool {
-        self.every.is_some()
-            || self.daily.is_some()
-            || self.weekdays.is_some()
-            || self.cron.is_some()
-            || self.in_minutes.is_some()
-    }
 }
 
 // A page for a named project would silently fall back to another one, so the id is checked here.
@@ -274,14 +290,7 @@ async fn add(
         .map_err(|error| OpError::Invalid(error.to_string()))?;
     approve_risky(requester, new.name.trim(), &new.options, cx).await?;
     let now = time(this, cx)?;
-    let when = time_of(
-        new.every,
-        new.daily,
-        new.weekdays,
-        new.cron.as_deref(),
-        new.in_minutes,
-        now,
-    )?;
+    let when = new.when.time(now)?;
     let automation = Automation {
         id: AutomationId(id("auto")),
         project_id,
@@ -314,7 +323,6 @@ async fn update(
     cx: &mut AsyncApp,
 ) -> Result<OpResult> {
     let mut automation = load(database, &id).await?;
-    let named_time = change.names_a_time();
     let replaces_options = change.options.is_some();
     let touches_run = change.text.is_some()
         || change.program.is_some()
@@ -339,16 +347,9 @@ async fn update(
     if let Some(options) = change.options {
         automation.options = options;
     }
-    if named_time {
+    if change.when.is_named() {
         let now = time(this, cx)?;
-        let when = time_of(
-            change.every,
-            change.daily,
-            change.weekdays,
-            change.cron.as_deref(),
-            change.in_minutes,
-            now,
-        )?;
+        let when = change.when.time(now)?;
         automation.next_at = Some(due(&when, now)?);
         automation.time = when;
     }
@@ -388,18 +389,6 @@ async fn run_now(
         .detach();
     let automation = load(database, &id).await?;
     Ok(OpResult::Automation(automation))
-}
-
-fn time_of(
-    every: Option<u16>,
-    daily: Option<Clock>,
-    weekdays: Option<Clock>,
-    cron: Option<&str>,
-    in_minutes: Option<u16>,
-    now: Timestamp,
-) -> Result<AutomationTime> {
-    AutomationTime::from_flags(every, daily, weekdays, cron, in_minutes, now)
-        .map_err(OpError::Invalid)
 }
 
 fn due(when: &AutomationTime, now: Timestamp) -> Result<Timestamp> {

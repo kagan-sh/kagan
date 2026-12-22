@@ -27,44 +27,6 @@ pub struct GridCell {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum GridColor {
-    Foreground,
-    Background,
-    Ansi(GridAnsi),
-    Rgb(u8, u8, u8),
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum GridAnsi {
-    Black,
-    Red,
-    Green,
-    Yellow,
-    Blue,
-    Magenta,
-    Cyan,
-    White,
-    BrightBlack,
-    BrightRed,
-    BrightGreen,
-    BrightYellow,
-    BrightBlue,
-    BrightMagenta,
-    BrightCyan,
-    BrightWhite,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum GridWeight {
-    Normal,
-    Bold,
-    Dim,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct GridCursor {
     pub line: usize,
     pub column: usize,
@@ -74,14 +36,6 @@ pub struct GridCursor {
 pub struct GridMouse {
     pub motion: GridMotion,
     pub sgr: bool,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum GridMotion {
-    Click,
-    Drag,
-    All,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -202,28 +156,31 @@ impl From<GridCell> for Cell {
     }
 }
 
-macro_rules! mirror_enum {
-    ($left:ident => $right:ident { $($variant:ident $(($($field:ident),+))?),+ $(,)? }) => {
-        impl From<$left> for $right {
-            fn from(value: $left) -> Self { match value { $($left::$variant $(($($field),+))? => $right::$variant $(($($field.into()),+))?,)+ } }
+macro_rules! wire_enum {
+    ($wire:ident => $own:ident { $($variant:ident $(($($field:ident: $type:ty),+))?),+ $(,)? }) => {
+        #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+        #[serde(rename_all = "snake_case")]
+        pub enum $wire { $($variant $(($($type),+))?),+ }
+        impl From<$wire> for $own {
+            fn from(value: $wire) -> Self { match value { $($wire::$variant $(($($field),+))? => $own::$variant $(($($field.into()),+))?,)+ } }
         }
-        impl From<$right> for $left {
-            fn from(value: $right) -> Self { match value { $($right::$variant $(($($field),+))? => $left::$variant $(($($field.into()),+))?,)+ } }
+        impl From<$own> for $wire {
+            fn from(value: $own) -> Self { match value { $($own::$variant $(($($field),+))? => $wire::$variant $(($($field.into()),+))?,)+ } }
         }
     };
 }
 
-mirror_enum!(GridColor => Color {
-    Foreground, Background, Ansi(ansi), Rgb(r, g, b),
+wire_enum!(GridColor => Color {
+    Foreground, Background, Ansi(ansi: GridAnsi), Rgb(r: u8, g: u8, b: u8),
 });
 
-mirror_enum!(GridAnsi => Ansi {
+wire_enum!(GridAnsi => Ansi {
     Black, Red, Green, Yellow, Blue, Magenta, Cyan, White, BrightBlack, BrightRed, BrightGreen,
     BrightYellow, BrightBlue, BrightMagenta, BrightCyan, BrightWhite,
 });
 
-mirror_enum!(GridWeight => Weight { Normal, Bold, Dim });
-mirror_enum!(GridMotion => Motion { Click, Drag, All });
+wire_enum!(GridWeight => Weight { Normal, Bold, Dim });
+wire_enum!(GridMotion => Motion { Click, Drag, All });
 
 impl From<Cursor> for GridCursor {
     fn from(cursor: Cursor) -> Self {

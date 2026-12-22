@@ -122,7 +122,7 @@ pub(crate) async fn catalog(
             ))
         })
         .map_err(closed)??;
-    let active = crate::dispatch::forward(this, crate::PluginRequest::SafeModeActive, cx).await?;
+    let active = crate::workspace::forward(this, crate::PluginRequest::SafeModeActive, cx).await?;
     let safe_mode = match active {
         OpResult::Setting(serde_json::Value::Bool(on)) => on,
         _ => matches!(
@@ -138,7 +138,7 @@ pub(crate) async fn catalog(
         database.call(|store| store.plugins()).await?
     };
     let OpResult::PluginCommands(commands) =
-        crate::dispatch::forward(this, crate::PluginRequest::Commands, cx).await?
+        crate::workspace::forward(this, crate::PluginRequest::Commands, cx).await?
     else {
         return Err(OpError::Failed("plugin host returned no commands".into()));
     };
@@ -448,7 +448,7 @@ pub(crate) async fn tools(
         })
         .map_err(closed)?;
     let result =
-        crate::dispatch::forward(this, crate::PluginRequest::Tools { thread_id: id }, cx).await?;
+        crate::workspace::forward(this, crate::PluginRequest::Tools { thread_id: id }, cx).await?;
     let OpResult::Tools {
         instructions,
         mut tools,

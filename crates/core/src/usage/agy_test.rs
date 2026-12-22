@@ -1,6 +1,7 @@
 use kg_domain::{UsageProvider, UsageStatus};
 
-use super::{Search, Source, TIMEOUT, answer, read};
+use super::super::Search;
+use super::{Cli, TIMEOUT, answer, read};
 
 const FIXTURE: &str = r#"{"status":"SUCCESS","command":{"name":"usage","data":{"groups":[{"name":"Gemini Models","buckets":[{"id":"gemini-weekly","window":"weekly","remaining_fraction":0.9252,"reset_time":"2026-12-18T16:25:06Z"},{"id":"gemini-5h","window":"5h","remaining_fraction":0.7308,"reset_time":"2026-12-11T21:25:06Z"}]},{"name":"Claude and GPT models","buckets":[{"id":"3p-weekly","window":"weekly","remaining_fraction":1},{"id":"3p-5h","window":"5h","remaining_fraction":1}]}]}}}"#;
 
@@ -169,7 +170,7 @@ fn a_missing_binary_returns_none() {
     let empty_home = dir.path().join("empty-home");
     std::fs::create_dir_all(&empty_path).unwrap();
     std::fs::create_dir_all(&empty_home).unwrap();
-    let source = Source {
+    let source = Cli {
         search: Search::Path {
             path: Some(empty_path.into_os_string()),
             home: Some(empty_home),
@@ -198,7 +199,7 @@ fn agy_is_found_in_local_bin_when_absent_from_path() {
     std::fs::write(&binary, script).unwrap();
     std::fs::set_permissions(&binary, std::fs::Permissions::from_mode(0o755)).unwrap();
 
-    let source = Source {
+    let source = Cli {
         search: Search::Path {
             path: Some(empty_path.into_os_string()),
             home: Some(home),

@@ -11,6 +11,7 @@ use super::map;
 use super::session::{Opened, session_opened};
 use crate::Workspace;
 use crate::host::database::Result;
+use crate::runtime::Runtime;
 use crate::thread::finish;
 use crate::thread::terminal::exit_end;
 use crate::workspace::closed;
@@ -34,52 +35,26 @@ pub(super) async fn consume(
     let mut thoughts = ChunkBatcher::new(THOUGHT_FLUSH_AFTER);
     let mut messages = ChunkBatcher::new(MESSAGE_FLUSH_AFTER);
     loop {
-        let event = match pending.take() {
-            Some(event) => event,
-            None => match next_wait(&thoughts, &messages, runtime.now()) {
-                Some(wait) => {
-                    let receive = Box::pin(events.recv());
-                    let timeout = Box::pin(runtime.timer(wait));
-                    match futures::future::select(receive, timeout).await {
-                        futures::future::Either::Left((received, _)) => match received {
-                            Ok(event) => event,
-                            Err(_) => break,
-                        },
-                        futures::future::Either::Right(_) => {
-                            let now = runtime.now();
-                            if thoughts.waits(now) == Some(Duration::ZERO) {
-                                flush_chunks(
-                                    this,
-                                    &id,
-                                    true,
-                                    thoughts.take_buffered(),
-                                    again,
-                                    at,
-                                    cx,
-                                )
-                                .await;
-                            }
-                            if messages.waits(now) == Some(Duration::ZERO) {
-                                flush_chunks(
-                                    this,
-                                    &id,
-                                    false,
-                                    messages.take_buffered(),
-                                    again,
-                                    at,
-                                    cx,
-                                )
-                                .await;
-                            }
-                            continue;
-                        }
-                    }
-                }
-                None => match events.recv().await {
-                    Ok(event) => event,
-                    Err(_) => break,
-                },
-            },
+        let received = match pending.take() {
+            Some(event) => Some(Ok(event)),
+            None => {
+                receive(
+                    &events,
+                    next_wait(&thoughts, &messages, runtime.now()),
+                    &runtime,
+                )
+                .await
+            }
+        };
+        let event = match received {
+            Some(Ok(event)) => event,
+            Some(Err(_)) => break,
+            None => {
+                let now = runtime.now();
+                flush_chunks(this, &id, true, thoughts.take_due(now), again, at, cx).await;
+                flush_chunks(this, &id, false, messages.take_due(now), again, at, cx).await;
+                continue;
+            }
         };
         let event = match event {
             AcpEvent::Chunk {
@@ -123,6 +98,22 @@ pub(super) async fn consume(
 const THOUGHT_FLUSH_AFTER: Duration = Duration::from_millis(1500);
 const MESSAGE_FLUSH_AFTER: Duration = Duration::from_millis(40);
 const CHUNK_FLUSH_BYTES: usize = 4096;
+
+async fn receive(
+    events: &async_channel::Receiver<AcpEvent>,
+    wait: Option<Duration>,
+    runtime: &Runtime,
+) -> Option<std::result::Result<AcpEvent, async_channel::RecvError>> {
+    let Some(wait) = wait else {
+        return Some(events.recv().await);
+    };
+    let receive = Box::pin(events.recv());
+    let timeout = Box::pin(runtime.timer(wait));
+    match futures::future::select(receive, timeout).await {
+        futures::future::Either::Left((received, _)) => Some(received),
+        futures::future::Either::Right(_) => None,
+    }
+}
 
 fn next_wait(thoughts: &ChunkBatcher, messages: &ChunkBatcher, now: Instant) -> Option<Duration> {
     match (thoughts.waits(now), messages.waits(now)) {
@@ -188,6 +179,14 @@ impl ChunkBatcher {
         let since = held.since?;
         let held_for = now.saturating_duration_since(since);
         Some(self.flush_after.saturating_sub(held_for))
+    }
+
+    fn take_due(&mut self, now: Instant) -> Vec<(Option<String>, String)> {
+        if self.waits(now) == Some(Duration::ZERO) {
+            self.take_buffered()
+        } else {
+            Vec::new()
+        }
     }
 
     fn take_buffered(&mut self) -> Vec<(Option<String>, String)> {

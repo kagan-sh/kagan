@@ -4,6 +4,8 @@ mod codex;
 mod http;
 
 use std::collections::BTreeMap;
+use std::ffi::OsString;
+use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use gpui::{AsyncApp, WeakEntity};
@@ -31,10 +33,38 @@ pub(super) struct Answer {
 }
 
 #[derive(Clone)]
+enum Search {
+    Off,
+    Login,
+    #[cfg(any(test, feature = "test"))]
+    Path {
+        path: Option<OsString>,
+        home: Option<PathBuf>,
+    },
+}
+
+impl Search {
+    fn folders(&self) -> Option<(Option<OsString>, Option<PathBuf>)> {
+        match self {
+            Self::Off => None,
+            Self::Login => Some((kg_process::user_path(), crate::host::program::user_home())),
+            #[cfg(any(test, feature = "test"))]
+            Self::Path { path, home } => Some((path.clone(), home.clone())),
+        }
+    }
+}
+
+#[derive(Clone)]
+struct Cli {
+    search: Search,
+    timeout: Duration,
+}
+
+#[derive(Clone)]
 pub(super) struct Sources {
-    claude: claude::Source,
+    claude: Cli,
     codex: codex::Source,
-    agy: agy::Source,
+    agy: Cli,
 }
 
 pub(crate) struct Cache {
@@ -52,15 +82,27 @@ impl Cache {
             waiting: BTreeMap::new(),
             sources: if cfg!(any(test, feature = "test")) {
                 Sources {
-                    claude: claude::Source::dead(),
+                    claude: Cli {
+                        search: Search::Off,
+                        timeout: claude::TIMEOUT,
+                    },
                     codex: codex::Source::dead(),
-                    agy: agy::Source::off(),
+                    agy: Cli {
+                        search: Search::Off,
+                        timeout: agy::TIMEOUT,
+                    },
                 }
             } else {
                 Sources {
-                    claude: claude::Source::live(),
+                    claude: Cli {
+                        search: Search::Login,
+                        timeout: claude::TIMEOUT,
+                    },
                     codex: codex::Source::live(),
-                    agy: agy::Source::live(),
+                    agy: Cli {
+                        search: Search::Login,
+                        timeout: agy::TIMEOUT,
+                    },
                 }
             },
             skew: Duration::ZERO,
@@ -164,7 +206,7 @@ impl Cache {
 
     #[cfg(any(test, feature = "test"))]
     fn use_claude_path(&mut self, path: Option<std::ffi::OsString>) {
-        self.sources.claude.search = claude::Search::Path(path);
+        self.sources.claude.search = Search::Path { path, home: None };
     }
 
     #[cfg(any(test, feature = "test"))]
@@ -174,7 +216,7 @@ impl Cache {
 
     #[cfg(any(test, feature = "test"))]
     fn use_agy_path(&mut self, path: Option<std::ffi::OsString>, home: Option<std::path::PathBuf>) {
-        self.sources.agy.search = agy::Search::Path { path, home };
+        self.sources.agy.search = Search::Path { path, home };
     }
 
     #[cfg(any(test, feature = "test"))]
