@@ -131,14 +131,22 @@ impl ChatView {
         }
     }
 
-    // Rebuilds the rows from the whole log held. The list keeps the row the person was reading at
-    // the top, so the page that arrives above it never moves the words under the pointer.
+    // Rebuilds the rows from the whole log held, keeping the row the person was reading at the top.
     pub(super) fn refold(&mut self, cx: &mut Context<Self>) {
         let anchor = self.scroller.read(cx).logical_scroll_top();
         let held = self.transcript.rows.get(anchor.item_ix).map(|row| row.id);
-        let shown = self.scroller.read(cx).item_count();
+        let old = self.transcript.rows.clone();
         self.transcript.fold_from(&self.events);
         let rows = self.transcript.rows.len();
+        // The unchanged suffix keeps its rows, so the list keeps their heights and the reading position.
+        let kept = old
+            .iter()
+            .rev()
+            .zip(self.transcript.rows.iter().rev())
+            .take_while(|(old, new)| old.same_shape(new))
+            .count();
+        let old_changed = old.len() - kept;
+        let new_changed = rows - kept;
         // The row an event seq sits in: the first row whose own first event is not after it.
         let at = held.map(|id| {
             self.transcript
@@ -147,7 +155,12 @@ impl ChatView {
                 .saturating_sub(1)
         });
         self.scroller.update(cx, |state, cx| {
-            state.splice(0..shown, rows, cx);
+            if old_changed == 0 && new_changed == 0 {
+                cx.notify();
+            } else {
+                let old_end = old_changed.min(state.item_count());
+                state.splice(0..old_end, new_changed, cx);
+            }
             // A scroll still landing after the list was rebuilt reaches a row no longer here, so
             // the list stays where it is until a row names its place.
             if let Some(at) = at {

@@ -238,6 +238,11 @@ impl ChatView {
         )
     }
 
+    #[cfg(test)]
+    pub(crate) fn following_tail(&self, cx: &App) -> bool {
+        self.scroller.read(cx).is_following_tail()
+    }
+
     // How often the meridian's marks have been built, for the test that a frame reads them.
     #[cfg(test)]
     pub(crate) fn mark_builds(&self) -> usize {
