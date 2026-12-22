@@ -7,9 +7,9 @@ use kg_domain::{
 };
 use serde_json::Value;
 
+use crate::common::{closed, now};
 use crate::host::database::Result;
 use crate::thread::clear_pending;
-use crate::workspace::clock::{closed, now};
 use kg_store::{OpenTurn, Store};
 
 use super::{Request, Workspace};

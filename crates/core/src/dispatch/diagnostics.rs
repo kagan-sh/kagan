@@ -11,9 +11,10 @@ use kg_store::{ScreenRow, Store};
 use kg_terminal::SNAPSHOT_MAX;
 
 use crate::PluginRequest;
+use crate::common::closed;
 use crate::end::End;
 use crate::host::database::Result;
-use crate::workspace::{Workspace, closed};
+use crate::workspace::Workspace;
 
 pub(crate) async fn export(
     this: &WeakEntity<Workspace>,

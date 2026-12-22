@@ -8,9 +8,9 @@ use super::prompt::send_turn;
 use super::{Edit, EditOutcome, send};
 use crate::Thread;
 use crate::Workspace;
+use crate::common::closed;
 use crate::host::database::Result;
 use crate::thread::halt::status;
-use crate::workspace::closed;
 
 const NOT_RESTORED: &str =
     "This is a new chat with the agent; the earlier conversation is not restored.";

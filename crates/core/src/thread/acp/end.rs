@@ -2,11 +2,11 @@ use gpui::{AsyncApp, WeakEntity};
 use kg_domain::{ThreadId, ThreadStatus, TurnOutcome};
 
 use crate::Workspace;
+use crate::common::closed;
 use crate::host::database::Result;
 use crate::thread::queue;
 use crate::thread::terminal::waiting;
 use crate::thread::turn_state::Signal;
-use crate::workspace::closed;
 
 #[cfg(test)]
 #[path = "end_test.rs"]

@@ -10,11 +10,11 @@ use super::end::turn_done;
 use super::map;
 use super::session::{Opened, session_opened};
 use crate::Workspace;
+use crate::common::closed;
 use crate::host::database::Result;
 use crate::runtime::Runtime;
 use crate::thread::finish;
 use crate::thread::terminal::exit_end;
-use crate::workspace::closed;
 
 #[cfg(test)]
 #[path = "consume_test.rs"]

@@ -7,8 +7,9 @@ use kg_domain::{
 use super::program::resolve_acp_in;
 use super::{clean_title, resolve_program};
 use crate::Workspace;
+use crate::common::{closed, id};
 use crate::host::database::{Database, Result};
-use crate::workspace::{Request, RunOutcome, closed, id, time};
+use crate::workspace::{Request, RunOutcome, time};
 
 pub(crate) fn worktree_branch(
     environment: &kg_domain::EnvironmentSpec,
@@ -267,7 +268,7 @@ pub(crate) async fn commit(
         }
         cx.notify();
     })
-    .map_err(crate::workspace::closed)?;
+    .map_err(crate::common::closed)?;
     Workspace::refresh(this, cx).await?;
     let entity = super::thread(this, &record.id, cx)?;
     super::start_program(this, &entity, super::agent::Start::First, cx).await?;

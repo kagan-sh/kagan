@@ -3,6 +3,7 @@
 mod automation;
 mod blocking;
 mod bus;
+mod common;
 mod diff;
 mod dispatch;
 mod end;

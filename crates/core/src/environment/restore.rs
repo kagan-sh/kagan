@@ -6,8 +6,8 @@ use kg_domain::{
 };
 
 use crate::Workspace;
+use crate::common::{closed, missing};
 use crate::host::database::Result;
-use crate::workspace::{closed, missing};
 
 use super::{git, provision};
 

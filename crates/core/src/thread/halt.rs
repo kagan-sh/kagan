@@ -1,8 +1,9 @@
 use gpui::{AsyncApp, Entity, WeakEntity};
 use kg_domain::{EventKind, ThreadStatus, TurnOutcome};
 
+use crate::common::closed;
 use crate::host::database::Result;
-use crate::workspace::{closed, time};
+use crate::workspace::time;
 use crate::{Thread, Workspace};
 
 use super::interaction::{clear_interactions, take_thread_replies};

@@ -2,8 +2,9 @@ use async_channel::Sender;
 use gpui::{AsyncApp, Entity, WeakEntity};
 use kg_domain::{OpError, OpResult, PendingInteractionId, ThreadId, Timestamp};
 
+use crate::common::{closed, id};
 use crate::host::database::Result;
-use crate::workspace::{Reply, Waiting, WaitingKind, closed, id, time};
+use crate::workspace::{Reply, Waiting, WaitingKind, time};
 use crate::{Requester, Thread, Workspace};
 
 use super::thread;

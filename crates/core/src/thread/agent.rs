@@ -5,8 +5,9 @@ use gpui::{AsyncApp, WeakEntity};
 use kg_domain::{EventKind, Link, NoticeSeverity, OpError, OpResult, ThreadId};
 use serde_json::Value;
 
+use crate::common::closed;
 use crate::host::database::Result;
-use crate::workspace::{closed, runtime};
+use crate::workspace::runtime;
 use crate::{PluginRequest, Workspace, skill};
 
 use super::conversation;

@@ -5,9 +5,9 @@ use kg_domain::{
 use kg_terminal::Exit;
 
 use crate::Workspace;
+use crate::common::closed;
 use crate::host::database::Result;
 use crate::thread::finish::{End, StopReason, ended, stopped};
-use crate::workspace::closed;
 
 use super::Run;
 use super::Shown;

@@ -4,9 +4,9 @@ use gpui::AsyncApp;
 use kg_domain::{OpError, OpResult, SavedProgram, saved_name, split_program};
 
 use crate::Requester;
+use crate::common::missing;
 use crate::host::database::{Database, Result};
 use crate::runtime::Runtime;
-use crate::workspace::missing;
 
 // Each change is one database call, so a name is never taken twice and a rename is all or nothing.
 

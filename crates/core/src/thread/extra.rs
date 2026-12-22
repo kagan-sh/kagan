@@ -5,8 +5,8 @@ use gpui::{AsyncApp, Context, WeakEntity};
 use kg_domain::{EnvironmentStatus, ExtraTerminal, OpError, OpResult, TerminalOp, ThreadId};
 use kg_terminal::{Launch, Terminal, View};
 
+use crate::common::{closed, missing};
 use crate::host::database::Result;
-use crate::workspace::{closed, missing};
 use crate::{Workspace, WorkspaceEvent};
 
 pub(crate) const MAX_EXTRA_TERMINALS: usize = 8;

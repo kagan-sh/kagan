@@ -12,9 +12,9 @@ use gpui::{AsyncApp, WeakEntity};
 use kg_domain::{OpResult, UsageAccount, UsageOp, UsageProvider, UsageStatus, UsageView, prefs};
 
 use crate::Workspace;
+use crate::common::closed;
 use crate::host::database::{Database, Result};
 use crate::runtime::Runtime;
-use crate::workspace::closed;
 
 const FRESH_FOR: Duration = Duration::from_secs(120);
 const FLOOR: Duration = Duration::from_secs(30);

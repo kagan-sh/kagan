@@ -8,11 +8,11 @@ use kg_domain::{
     PluginKeymap, SHORTCUTS, Shortcut, expand_secondary,
 };
 
+use crate::common::closed;
 use crate::host::database::Result;
 use crate::runtime::Runtime;
 use crate::settings::function_key;
 use crate::settings::keys::{PROGRAM_KEY, for_window, os, parse_chord};
-use crate::workspace::closed;
 use crate::{PluginRequest, Workspace};
 
 const KEYMAP_FILE: &str = "keymap.json";

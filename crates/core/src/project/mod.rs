@@ -4,8 +4,8 @@ use std::collections::BTreeSet;
 
 use kg_domain::{EnvironmentStatus, OpError, Project, ProjectId, ProjectKind};
 
+use crate::common::{closed, id};
 use crate::host::database::{Database, Result};
-use crate::workspace::{closed, id};
 
 pub(crate) fn add_project(store: &kg_store::Store, path: &std::path::Path) -> Result<Project> {
     let path = dunce::canonicalize(path).map_err(|error| {
@@ -103,7 +103,7 @@ pub(crate) async fn remove(
             ))
         })
         .await?;
-    let project = project.ok_or_else(|| crate::workspace::missing("project", &id))?;
+    let project = project.ok_or_else(|| crate::common::missing("project", &id))?;
     removable(&project, &threads)?;
     moved_away(&database, &id, &project).await?;
     let preparing = this
@@ -154,7 +154,7 @@ pub(crate) async fn remove_project(
             ))
         })
         .await?;
-    let project = project.ok_or_else(|| crate::workspace::missing("project", &id))?;
+    let project = project.ok_or_else(|| crate::common::missing("project", &id))?;
     removable(&project, &threads)?;
     moved_away(&database, &id, &project).await?;
     let mut found: Vec<_> = threads.iter().map(|thread| thread.id.clone()).collect();

@@ -2,8 +2,8 @@ use gpui::{AsyncApp, WeakEntity};
 use kg_domain::{OpError, OpResult, Section, SectionId, SectionOp};
 
 use crate::Workspace;
+use crate::common::id;
 use crate::host::database::{Database, Result};
-use crate::workspace::id;
 
 use crate::thread::thread;
 

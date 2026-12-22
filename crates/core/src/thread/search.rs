@@ -3,8 +3,8 @@ use kg_domain::{Found, OpResult, SEARCH_DEFAULT, Snippet, Visibility};
 use kg_terminal::View;
 
 use crate::Workspace;
+use crate::common::closed;
 use crate::host::database::Result;
-use crate::workspace::closed;
 
 const BEFORE: usize = 40;
 const WIDTH: usize = 120;

@@ -10,8 +10,8 @@ use gpui::{AsyncApp, WeakEntity};
 use kg_domain::{OpError, OpResult, PreferenceOp, Slot, ThemeOp, ThemeSettings, prefs};
 
 use crate::Workspace;
+use crate::common::closed;
 use crate::host::database::{Database, Result};
-use crate::workspace::closed;
 
 fn function_key(name: &str) -> bool {
     name.strip_prefix('f').is_some_and(|number| {
@@ -282,7 +282,7 @@ pub(crate) async fn preference(
                 .await?;
             if usage_off {
                 this.update(cx, |workspace, _| workspace.usage.clear())
-                    .map_err(crate::workspace::closed)?;
+                    .map_err(crate::common::closed)?;
             }
             if let Some(on) = safe_mode {
                 crate::workspace::forward(this, crate::PluginRequest::SafeMode(on), cx).await?;

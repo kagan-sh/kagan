@@ -5,9 +5,10 @@ use gpui::{AsyncApp, Entity, WeakEntity};
 use kg_domain::{OpError, OpResult, ProjectId, Skill, SkillOp, SkillSource};
 
 use crate::Workspace;
+use crate::common::{closed, missing};
 use crate::host::database::Result;
 use crate::runtime::Runtime;
-use crate::workspace::{WorkspaceEvent, closed, missing};
+use crate::workspace::WorkspaceEvent;
 
 mod template;
 

@@ -7,8 +7,8 @@ use kg_domain::{
 };
 use kg_terminal::{Finished, Launch, Terminal, View};
 
+use crate::common::{closed, missing};
 use crate::host::database::Result;
-use crate::workspace::{closed, missing};
 use crate::{Thread, Workspace, WorkspaceEvent};
 
 use super::agent::{self, Start};

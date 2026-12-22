@@ -12,8 +12,8 @@ use kg_domain::{
 };
 
 use crate::Workspace;
+use crate::common::missing;
 use crate::host::database::{Database, Result};
-use crate::workspace::missing;
 
 pub(crate) const GIT_LIMIT: Duration = Duration::from_secs(20);
 

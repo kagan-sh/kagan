@@ -87,7 +87,7 @@ impl Workspace {
         requester: Option<Requester>,
         cx: &mut App,
     ) -> (PendingInteractionId, Task<Result<String, OpError>>) {
-        let id = PendingInteractionId(crate::workspace::id("approval"));
+        let id = PendingInteractionId(crate::common::id("approval"));
         if requester.as_ref().is_some_and(Requester::is_gone) {
             return (id, Task::ready(Err(Requester::stopped())));
         }

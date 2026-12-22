@@ -11,9 +11,10 @@ use kg_domain::{
 use kg_store::ScreenRow;
 use tokio::sync::oneshot;
 
+use crate::common::closed;
 use crate::host::database::{Database, Result};
 use crate::runtime::Runtime;
-use crate::workspace::clock::{closed, time};
+use crate::workspace::clock::time;
 use crate::workspace::screens::{remember, restore_unshown};
 use crate::{Environment, Project, Thread, bus::WorkspaceSnapshot};
 

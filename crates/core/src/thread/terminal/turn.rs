@@ -6,10 +6,10 @@ use gpui::{App, AsyncApp, Entity, WeakEntity};
 use kg_domain::{EventKind, KNOWN_PROGRAMS, OpResult, ThreadId, TurnOp, TurnOutcome};
 use kg_terminal::Grid;
 
+use crate::common::closed;
 use crate::host::database::Result;
 use crate::thread::finish::StopReason;
 use crate::thread::turn_state::{Change, Signal, Source, TurnState};
-use crate::workspace::closed;
 use crate::{Thread, Workspace, WorkspaceEvent};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

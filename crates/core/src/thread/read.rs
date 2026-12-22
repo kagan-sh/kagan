@@ -7,8 +7,8 @@ use kg_domain::{
     WaitOutcome,
 };
 
+use crate::common::{closed, missing};
 use crate::host::database::{Database, Result};
-use crate::workspace::{closed, missing};
 use crate::{PluginRequest, Workspace};
 use kg_store::SeqRange;
 
@@ -344,7 +344,7 @@ pub(super) async fn call_tool(
     cx: &mut AsyncApp,
 ) -> Result<OpResult> {
     let entity = thread(this, &id, cx)?;
-    let tool = crate::workspace::id("tool");
+    let tool = crate::common::id("tool");
     record(
         this,
         &id,

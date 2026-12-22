@@ -4,8 +4,8 @@ use gpui::{App, AsyncApp, Task, WeakEntity};
 use kg_domain::{BrowserOp, DiffOp, OpError, OpResult, SurfaceOp, ThreadId, UI_UNAVAILABLE, UiOp};
 
 use crate::Workspace;
+use crate::common::closed;
 use crate::host::database::Result;
-use crate::workspace::closed;
 
 #[derive(Clone, Debug)]
 pub enum UiJob {

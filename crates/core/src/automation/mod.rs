@@ -11,9 +11,10 @@ use kg_domain::{
 };
 
 use crate::Requester;
+use crate::common::{closed, id, missing};
 use crate::host::database::{Database, Result};
 use crate::thread::dispatch_thread;
-use crate::workspace::{self, Workspace, id, missing, time};
+use crate::workspace::{self, Workspace, time};
 use time::next_run;
 
 const MINUTE_MS: i64 = 60_000;
@@ -154,7 +155,7 @@ async fn open(
         cx.emit(crate::WorkspaceEvent::Automations(project_id));
         cx.notify();
     })
-    .map_err(workspace::closed)?;
+    .map_err(closed)?;
     Ok(OpResult::Done)
 }
 
@@ -409,7 +410,7 @@ async fn halt(
     this.update(cx, |_, cx| {
         cx.emit(crate::WorkspaceEvent::AutomationPaused(name, reason));
     })
-    .map_err(workspace::closed)
+    .map_err(closed)
 }
 
 fn running(

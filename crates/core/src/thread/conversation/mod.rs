@@ -9,8 +9,8 @@ use kg_domain::{Conversation, Timestamp};
 use serde::Deserialize;
 
 use crate::Workspace;
+use crate::common::closed;
 use crate::host::database::Result;
-use crate::workspace::closed;
 
 use super::agent::{Known, Start};
 

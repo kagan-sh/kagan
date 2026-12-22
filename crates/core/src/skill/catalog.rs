@@ -2,8 +2,8 @@ use kg_domain::{OpError, Skill, SkillSource};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
+use crate::common::closed;
 use crate::host::database::Result;
-use crate::workspace::closed;
 
 pub(super) struct Loaded {
     pub(super) skill: Skill,

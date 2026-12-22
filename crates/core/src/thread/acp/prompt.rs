@@ -8,9 +8,9 @@ use super::mention;
 use super::wire;
 use super::{NO_AGENT, running, send};
 use crate::Workspace;
+use crate::common::closed;
 use crate::host::database::Result;
 use crate::thread::turn_state::Signal;
-use crate::workspace::closed;
 
 async fn fallback_history(
     this: &WeakEntity<Workspace>,

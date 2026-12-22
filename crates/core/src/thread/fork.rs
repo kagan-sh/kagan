@@ -4,8 +4,8 @@ use kg_domain::{
     ThreadId, ThreadStatus,
 };
 
+use crate::common::closed;
 use crate::host::database::Result;
-use crate::workspace::closed;
 use crate::{Requester, Workspace};
 
 use super::acp::{Edit, EditOutcome, Open};

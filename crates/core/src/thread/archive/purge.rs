@@ -8,10 +8,11 @@ use kg_domain::{
 
 use super::{forget, names, refused, room_to_vacuum};
 
+use crate::common::closed;
 use crate::environment;
 use crate::host::database::{Database, Result};
 use crate::runtime::Runtime;
-use crate::workspace::{DeleteAnswer, closed, time};
+use crate::workspace::{DeleteAnswer, time};
 use crate::{Requester, Workspace, WorkspaceEvent};
 
 const DAY_MILLIS: i64 = 86_400_000;

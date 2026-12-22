@@ -2,8 +2,8 @@ use gpui::{AsyncApp, WeakEntity};
 use kg_domain::{MAX_THREAD_HIERARCHY_DEPTH, OpError, OpResult, Thread, ThreadId};
 
 use crate::Workspace;
+use crate::common::missing;
 use crate::host::database::{Database, Result};
-use crate::workspace::missing;
 
 use super::thread;
 

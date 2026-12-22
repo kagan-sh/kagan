@@ -9,12 +9,13 @@ use kg_domain::{
     order_sidebar_projects,
 };
 
+use crate::common::{closed, missing};
 use crate::host::database::{Database, Result};
 use crate::project::section::section;
 use crate::project::{add_project, remove as remove_project};
 use crate::settings::{keymap, preference, theme};
 use crate::thread::dispatch_thread;
-use crate::workspace::{closed, forward, missing};
+use crate::workspace::forward;
 use crate::{PluginRequest, Requester, Workspace};
 
 fn read_sidebar(store: &mut kg_store::Store) -> kg_store::Result<OpResult> {

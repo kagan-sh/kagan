@@ -4,8 +4,8 @@ use kg_domain::{Cursor, EventKind, Role, ThreadId};
 use super::client::Replay;
 use super::map;
 use crate::Workspace;
+use crate::common::closed;
 use crate::host::database::Result;
-use crate::workspace::closed;
 
 pub(super) async fn align(
     this: &WeakEntity<Workspace>,

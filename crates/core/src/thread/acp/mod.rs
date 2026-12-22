@@ -2,11 +2,11 @@ use gpui::{AsyncApp, Entity, WeakEntity};
 use kg_domain::{Attachment, Conversation, Cursor, ForkSource, Link, OpError, OpResult, ThreadId};
 
 use crate::Thread;
+use crate::common::closed;
 use crate::host::database::Result;
 use crate::runtime::RuntimeTask;
 use crate::thread::agent::Start;
 use crate::thread::turn_state::Source;
-use crate::workspace::closed;
 use crate::{Workspace, thread::Raised};
 
 pub(super) mod adapter;

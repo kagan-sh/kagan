@@ -1,9 +1,10 @@
 use gpui::{AsyncApp, WeakEntity};
 use kg_domain::{Event, OpError, OpResult, ProjectId, ThreadId, Timestamp};
 
+use crate::common::closed;
 use crate::environment;
 use crate::host::database::{Database, Result};
-use crate::workspace::{closed, runtime, time};
+use crate::workspace::{runtime, time};
 use crate::{Requester, Workspace, WorkspaceEvent};
 
 use super::interaction::{remove_interactions, take_thread_replies};
