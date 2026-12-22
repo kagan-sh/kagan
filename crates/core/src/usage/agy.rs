@@ -10,54 +10,16 @@ use std::time::Duration;
 use kg_domain::{UsageAccount, UsageProvider, UsageStatus, UsageWindow};
 use serde_json::Value;
 
-use super::{Answer, as_text, as_time, error, plain};
+use super::{Answer, Cli, as_text, as_time, error, plain};
 
 const PROGRAM: &str = "agy";
 const ARGS: &[&str] = &["usage", "--json"];
 const INSTALL_FOLDER: &str = ".local/bin";
-const TIMEOUT: Duration = Duration::from_secs(10);
+pub(super) const TIMEOUT: Duration = Duration::from_secs(10);
 const UNREADABLE: &str = "Antigravity sent a reply kagan could not read.";
 
-#[derive(Clone)]
-pub(super) enum Search {
-    Off,
-    Login,
-    #[cfg(any(test, feature = "test"))]
-    Path {
-        path: Option<std::ffi::OsString>,
-        home: Option<PathBuf>,
-    },
-}
-
-#[derive(Clone)]
-pub(super) struct Source {
-    pub(super) search: Search,
-    pub(super) timeout: Duration,
-}
-
-impl Source {
-    pub(super) fn live() -> Self {
-        Self {
-            search: Search::Login,
-            timeout: TIMEOUT,
-        }
-    }
-
-    pub(super) fn off() -> Self {
-        Self {
-            search: Search::Off,
-            timeout: TIMEOUT,
-        }
-    }
-}
-
-pub(super) fn read(source: &Source, now: i64) -> Option<Answer> {
-    let (path, home) = match &source.search {
-        Search::Off => return None,
-        Search::Login => (kg_process::user_path(), crate::host::program::user_home()),
-        #[cfg(any(test, feature = "test"))]
-        Search::Path { path, home } => (path.clone(), home.clone()),
-    };
+pub(super) fn read(source: &Cli, now: i64) -> Option<Answer> {
+    let (path, home) = source.search.folders()?;
     let program = locate(
         path.as_deref(),
         kg_process::pathext().as_deref(),

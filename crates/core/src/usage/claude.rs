@@ -6,7 +6,7 @@ use std::time::Duration;
 use kg_domain::{UsageAccount, UsageProvider, UsageStatus, UsageWindow};
 use serde_json::{Value, json};
 
-use super::{Answer, as_text, as_time, error, plain};
+use super::{Answer, Cli, as_text, as_time, error, plain};
 
 const PROGRAM: &str = "claude";
 const ARGS: &[&str] = &[
@@ -22,45 +22,10 @@ const ARGS: &[&str] = &[
 ];
 const INITIALIZE: &str = "initialize";
 const USAGE: &str = "usage";
-const TIMEOUT: Duration = Duration::from_secs(20);
+pub(super) const TIMEOUT: Duration = Duration::from_secs(20);
 
-#[derive(Clone)]
-pub(super) enum Search {
-    Off,
-    Login,
-    #[cfg(any(test, feature = "test"))]
-    Path(Option<std::ffi::OsString>),
-}
-
-#[derive(Clone)]
-pub(super) struct Source {
-    pub(super) search: Search,
-    pub(super) timeout: Duration,
-}
-
-impl Source {
-    pub(super) fn live() -> Self {
-        Self {
-            search: Search::Login,
-            timeout: TIMEOUT,
-        }
-    }
-
-    pub(super) fn dead() -> Self {
-        Self {
-            search: Search::Off,
-            timeout: TIMEOUT,
-        }
-    }
-}
-
-pub(super) fn read(source: &Source, now: i64) -> Option<Answer> {
-    let path = match &source.search {
-        Search::Off => return None,
-        Search::Login => kg_process::user_path(),
-        #[cfg(any(test, feature = "test"))]
-        Search::Path(path) => path.clone(),
-    };
+pub(super) fn read(source: &Cli, now: i64) -> Option<Answer> {
+    let (path, _) = source.search.folders()?;
     let Some(program) = kg_process::find_program(
         Path::new(PROGRAM),
         path.as_deref(),
