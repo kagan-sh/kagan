@@ -3,9 +3,10 @@ use std::path::Path;
 use kg_domain::npm_adapter;
 use serde_json::{Value, json};
 
+use super::registry::{Candidate, pick_version, trusted_tarball};
 use super::{
-    AdapterState, Candidate, DAY_MS, failed, pick_version, preferred_version, read_state,
-    refresh_once, resolve, succeeded, trusted_tarball, write_state,
+    AdapterState, DAY_MS, failed, preferred_version, read_state, refresh_once, resolve, succeeded,
+    write_state,
 };
 use crate::host::program::ProgramEnvironment;
 use crate::thread::program::AdapterRun;
