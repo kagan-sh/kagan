@@ -332,16 +332,22 @@ impl Kagan {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Entity<Page> {
-        if !matches!(self.screen.current(), Center::Project(_)) {
+        if !matches!(self.screen.current(), Center::Project { .. }) {
             self.screen.remember_center(window, cx);
         }
         let page = cx.new(|cx| Page::new(project, window, cx));
-        cx.subscribe_in(&page, window, |this, _, _: &DismissEvent, window, cx| {
+        let leave = cx.subscribe_in(&page, window, |this, _, _: &DismissEvent, window, cx| {
             this.leave_project_page(window, cx);
-        })
-        .detach();
+        });
         let focus = page.read(cx).focus.clone();
-        self.open_center(Center::Project(page.clone()), window, cx);
+        self.open_center(
+            Center::Project {
+                page: page.clone(),
+                _leave: leave,
+            },
+            window,
+            cx,
+        );
         window.focus(&focus, cx);
         cx.notify();
         page

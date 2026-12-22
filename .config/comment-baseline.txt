@@ -171,7 +171,7 @@ crates/plugins/src/authoring/script.rs 2
 crates/plugins/src/authoring/share.rs 2
 crates/plugins/src/install/index.rs 22
 crates/plugins/src/install/source.rs 20
-crates/plugins/src/lib.rs 11
+crates/plugins/src/lib.rs 9
 crates/plugins/src/runtime/area.rs 8
 crates/plugins/src/runtime/ask.rs 9
 crates/plugins/src/runtime/chat.rs 2
@@ -180,8 +180,9 @@ crates/plugins/src/runtime/commands.rs 4
 crates/plugins/src/runtime/database.rs 5
 crates/plugins/src/runtime/files.rs 6
 crates/plugins/src/runtime/host/activation.rs 3
+crates/plugins/src/runtime/host/boot.rs 8
 crates/plugins/src/runtime/host/loading.rs 1
-crates/plugins/src/runtime/host/mod.rs 26
+crates/plugins/src/runtime/host/mod.rs 20
 crates/plugins/src/runtime/host/status.rs 16
 crates/plugins/src/runtime/host/views.rs 19
 crates/plugins/src/runtime/jobs.rs 10

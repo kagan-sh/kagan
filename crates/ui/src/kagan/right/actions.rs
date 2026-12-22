@@ -45,8 +45,8 @@ impl Kagan {
             self.screen.current(),
             Center::Archived(_)
                 | Center::Skills(_)
-                | Center::Project(_)
-                | Center::Automations(_)
+                | Center::Project { .. }
+                | Center::Automations { .. }
                 | Center::Design(_)
                 | Center::Settings
         )

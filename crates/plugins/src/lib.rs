@@ -31,11 +31,7 @@ use serde_json::Value;
 pub use contributions::{Contributions, Follows, PanelContribution, Placement, StatusContribution};
 pub(crate) use discover::{Discovered, discover};
 pub(crate) use host::PluginHostGlobal;
-/// Starts the plugin host without running installed plugins. Call after `Workspace::open`.
-pub use host::init;
-/// Starts the plugin host with safe mode forced for this run.
-pub use host::init_safe_mode;
-pub use host::{MountError, PluginHost, contributions};
+pub use host::{MountError, PluginHost, contributions, init, init_safe_mode};
 pub use index::shown;
 pub use manifest::{AgentChoice, OLD_UI_SENTENCE, Setting, ViewGrant, ViewScheme, WEB_UI_SINCE};
 pub use page::{MESSAGE_CAP, PageFileError, SCHEME, parse_message, read_plugin_file};

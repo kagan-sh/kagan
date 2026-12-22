@@ -185,16 +185,13 @@ impl TerminalView {
             }),
             cx,
         );
-        let view = cx.entity();
-        cx.spawn(async move |_, cx| {
+        cx.spawn(async move |view, cx| {
             let in_tab = matches!(setting.await, Ok(OpResult::Setting(Value::Bool(true))));
-            cx.update(|cx| {
-                if in_tab {
-                    view.update(cx, |_, cx| cx.emit(TerminalEvent::OpenLink(link)));
-                } else {
-                    cx.open_url(&link);
-                }
-            });
+            if in_tab {
+                let _ = view.update(cx, |_, cx| cx.emit(TerminalEvent::OpenLink(link)));
+            } else {
+                cx.update(|cx| cx.open_url(&link));
+            }
         })
         .detach();
     }
@@ -221,8 +218,7 @@ impl TerminalView {
         );
         let thread = self.thread.clone();
         let terminal = self.terminal;
-        let view = cx.entity();
-        cx.spawn(async move |_, cx| {
+        cx.spawn(async move |view, cx| {
             let on = !matches!(setting.await, Ok(OpResult::Setting(Value::Bool(false))));
             if select.await.is_err() || !on {
                 return;

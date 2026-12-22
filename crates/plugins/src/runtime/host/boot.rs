@@ -14,10 +14,18 @@ use crate::runtime::preview::Previews;
 use crate::source::clear_staging;
 use crate::{HostUi, Result, index, manifest, secret, web_store};
 
+/// Starts the plugin host without running installed plugins. Call after `Workspace::open`.
+///
+/// # Errors
+/// When the workspace has not been initialized or plugin discovery fails.
 pub fn init(cx: &mut App) -> Task<Result<()>> {
     init_inner(cx, false)
 }
 
+/// Starts the plugin host with safe mode forced for this run.
+///
+/// # Errors
+/// When the workspace has not been initialized or plugin discovery fails.
 pub fn init_safe_mode(cx: &mut App) -> Task<Result<()>> {
     init_inner(cx, true)
 }

@@ -1509,7 +1509,7 @@ fn plugin_request(
     cx: &mut TestAppContext,
     request: PluginRequest,
 ) -> async_channel::Receiver<Result<OpResult, OpError>> {
-    let task = cx.update(|cx| crate::host::dispatch::dispatch(request, cx));
+    let task = cx.update(|cx| crate::host::dispatch(request, cx));
     super::answered_task(cx, task)
 }
 

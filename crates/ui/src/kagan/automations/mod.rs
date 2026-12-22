@@ -605,23 +605,29 @@ impl Kagan {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if !matches!(self.screen.current(), Center::Automations(_)) {
+        if !matches!(self.screen.current(), Center::Automations { .. }) {
             self.screen.remember_center(window, cx);
         }
         self.cancel_build_start();
         self.dismiss_thread_menus(cx);
         self.close_rename();
         let page = cx.new(|cx| Page::new(seed, window, cx));
-        cx.subscribe_in(
+        let leave = cx.subscribe_in(
             &page,
             window,
             |this, _, _: &gpui::DismissEvent, window, cx| {
                 this.leave_automations(window, cx);
             },
-        )
-        .detach();
+        );
         let focus = page.read(cx).focus(cx);
-        self.open_center(Center::Automations(page), window, cx);
+        self.open_center(
+            Center::Automations {
+                page,
+                _leave: leave,
+            },
+            window,
+            cx,
+        );
         window.focus(&focus, cx);
         cx.notify();
     }

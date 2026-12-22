@@ -15,7 +15,7 @@ use crate::{Contributions, DropPages, HostUi, Result, downloads, index, process,
 
 mod activation;
 mod boot;
-pub(crate) mod dispatch;
+mod dispatch;
 pub(crate) mod engine;
 mod events;
 mod loading;
@@ -26,6 +26,8 @@ mod views;
 
 pub(crate) use activation::{activate, start};
 pub use boot::{init, init_safe_mode};
+#[cfg(test)]
+pub(crate) use dispatch::dispatch;
 pub(crate) use engine::Bridge;
 pub(crate) use status::load_status;
 pub(crate) use tools::instruct;

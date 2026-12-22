@@ -500,8 +500,10 @@ impl Kagan {
             crate::kagan::screen::state::Center::Skills(open) => {
                 open.page.clone().into_any_element()
             }
-            crate::kagan::screen::state::Center::Project(page) => page.clone().into_any_element(),
-            crate::kagan::screen::state::Center::Automations(page) => {
+            crate::kagan::screen::state::Center::Project { page, .. } => {
+                page.clone().into_any_element()
+            }
+            crate::kagan::screen::state::Center::Automations { page, .. } => {
                 page.clone().into_any_element()
             }
             crate::kagan::screen::state::Center::Design(page) => page.clone().into_any_element(),

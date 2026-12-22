@@ -171,12 +171,12 @@ impl Kagan {
                 window.focus(&focus, cx);
                 true
             }
-            Center::Project(page) => {
+            Center::Project { page, .. } => {
                 let focus = page.read(cx).close_focus();
                 window.focus(&focus, cx);
                 true
             }
-            Center::Automations(page) => {
+            Center::Automations { page, .. } => {
                 let focus = page.read(cx).focus(cx);
                 window.focus(&focus, cx);
                 true

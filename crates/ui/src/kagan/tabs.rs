@@ -21,7 +21,6 @@ use super::throttle::Throttle;
 use super::{Kagan, Shown};
 use crate::kagan::right::state::ActivatePanelHeader;
 use crate::terminal::TerminalView;
-use crate::terminal::events::Typed;
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 
@@ -122,10 +121,8 @@ impl Kagan {
             if self.tabs.view(*number).is_none() {
                 let size = self.terminal_font_size;
                 let view = cx.new(|cx| TerminalView::new(id.clone(), Some(*number), size, cx));
-                cx.subscribe_in(&view, window, Self::heard_terminal)
-                    .detach();
-                let typed = cx.subscribe(&view, |this, _, _: &Typed, cx| this.typed(cx));
-                self.tabs.views.push((*number, view, typed));
+                let watch = cx.subscribe_in(&view, window, Self::heard_terminal);
+                self.tabs.views.push((*number, view, watch));
             }
         }
         if self.right.tab.as_ref().is_some_and(

@@ -320,7 +320,7 @@ fn saved_program_change(op: &ProgramOp) -> bool {
     )
 }
 
-/// `Workspace::handle` awaits it before the loop reads the next envelope. An op that asks
+/// `dispatch::handle` awaits it before the loop reads the next envelope. An op that asks
 /// (`ProjectOp::Remove`, `ThreadOp::Delete`, `AutomationOp::Delete`, `ProgramOp::Remove`, `SavedPromptOp::Delete`, and the plugin ops that approve powers or a
 /// removal) is detached, and a detached handler submits its request only after the person
 /// answers. UI ops are detached so a pending page action does not hold a person's answer.

@@ -45,11 +45,11 @@ impl Kagan {
                 let focus = crate::design::tab_stop(window, cx, "skills-close-focus");
                 window.focus(&focus, cx);
             }
-            Center::Project(page) => {
+            Center::Project { page, .. } => {
                 let focus = page.read(cx).close_focus();
                 window.focus(&focus, cx);
             }
-            Center::Automations(page) => {
+            Center::Automations { page, .. } => {
                 let focus = page.read(cx).close_focus();
                 window.focus(&focus, cx);
             }

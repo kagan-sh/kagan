@@ -2,7 +2,7 @@ use crate::kagan::Shown;
 use crate::kagan::archived::state::List;
 use crate::kagan::skills::state::Open;
 use crate::kagan::surface::slot::Slot;
-use gpui::{Entity, WeakFocusHandle};
+use gpui::{Entity, Subscription, WeakFocusHandle};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(in crate::kagan) enum Side {
@@ -31,8 +31,14 @@ pub(in crate::kagan) enum Center {
     Settings,
     Archived(List),
     Skills(Open),
-    Project(Entity<crate::kagan::settings::project::state::Page>),
-    Automations(Entity<crate::kagan::automations::state::Page>),
+    Project {
+        page: Entity<crate::kagan::settings::project::state::Page>,
+        _leave: Subscription,
+    },
+    Automations {
+        page: Entity<crate::kagan::automations::state::Page>,
+        _leave: Subscription,
+    },
     Design(Entity<crate::kagan::design::state::Page>),
 }
 

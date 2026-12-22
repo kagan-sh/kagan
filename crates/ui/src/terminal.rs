@@ -1,4 +1,4 @@
-use crate::terminal::events::{TerminalEvent, Typed, share_copy};
+use crate::terminal::events::{TerminalEvent, share_copy};
 use crate::theme::{SpaceStep, TypeScale as _, space, terminal_color};
 mod keys;
 mod mouse;
@@ -115,8 +115,6 @@ pub(crate) struct TerminalView {
     reads: usize,
 }
 
-impl EventEmitter<Typed> for TerminalView {}
-
 impl EventEmitter<TerminalEvent> for TerminalView {}
 
 impl TerminalView {
@@ -228,7 +226,7 @@ impl TerminalView {
     fn paste(&mut self, _: &Paste, _: &mut Window, cx: &mut Context<Self>) {
         if let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) {
             Self::submit(self.paste_op(text), cx).detach();
-            cx.emit(Typed);
+            cx.emit(TerminalEvent::Typed);
         }
     }
 
@@ -265,8 +263,7 @@ impl TerminalView {
             }),
             cx,
         );
-        let view = cx.entity();
-        cx.spawn(async move |_, cx| share_copy(copied.await, &view, cx))
+        cx.spawn(async move |view, cx| share_copy(copied.await, &view, cx))
             .detach();
     }
 
@@ -303,7 +300,7 @@ impl TerminalView {
             cx,
         )
         .detach();
-        cx.emit(Typed);
+        cx.emit(TerminalEvent::Typed);
     }
 
     // Input and paste can be refused, for example by a program that has ended. The person is told why.

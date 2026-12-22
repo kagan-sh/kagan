@@ -10,7 +10,7 @@ use crate::kagan::toast::state::Toast;
 use std::collections::BTreeSet;
 
 use crate::terminal::TerminalView;
-use crate::terminal::events::{TerminalEvent, Typed};
+use crate::terminal::events::TerminalEvent;
 use gpui::{App, AppContext as _, Context, Focusable as _, PathPromptOptions, Window};
 use kg_core::Workspace;
 use kg_domain::{
@@ -178,9 +178,7 @@ impl Kagan {
             let view =
                 cx.new(|cx| TerminalView::new(id.clone(), None, self.terminal_font_size, cx));
             self.show_work(Shown::Thread(view.clone()), window, cx);
-            cx.subscribe_in(&view, window, Self::heard_terminal)
-                .detach();
-            self.typed_watch = Some(cx.subscribe(&view, |this, _, _: &Typed, cx| this.typed(cx)));
+            self.typed_watch = Some(cx.subscribe_in(&view, window, Self::heard_terminal));
         }
         self.focus_work(window, cx);
         self.sidebar.update(cx, |sidebar, _| sidebar.choose(None));
@@ -198,6 +196,7 @@ impl Kagan {
         cx: &mut Context<Self>,
     ) {
         match event {
+            TerminalEvent::Typed => self.typed(cx),
             TerminalEvent::Copied(text) => self.copy(text.clone(), None, cx),
             TerminalEvent::OpenLink(link) => self.open_link(link, true, window, cx),
         }
