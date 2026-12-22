@@ -4,10 +4,11 @@ use super::automation::valid;
 use super::browser::{browser_check, check_page_action};
 use super::env::{shell_name, variable_name, variable_value};
 use super::instructions::InstructionsOp;
+use super::text::{TEXT_MAX, carried_text, over_cap};
 use super::{
     DiffOp, EVENTS_PAGE_MAX, EnvOp, EnvironmentOp, Op, PluginOp, PluginPreviewOp, PreviewOp,
     ProgramOp, ProjectOp, SEARCH_LIMIT, SEARCH_TEXT_MAX, SavedPromptOp, SectionOp, SurfaceOp,
-    TERMINAL_COLS, TERMINAL_ROWS, TEXT_MAX, TerminalOp, ThreadOp, TurnOp, UiOp, WindowOp,
+    TERMINAL_COLS, TERMINAL_ROWS, TerminalOp, ThreadOp, TurnOp, UiOp, WindowOp,
 };
 use crate::{
     ATTACHMENT_LIMIT, ATTACHMENT_MAX_BYTES, Attachment, Link, TITLE_MAX, saved_name, split_program,
@@ -196,21 +197,6 @@ fn terminal_size(op: &ThreadOp) -> Result<(), String> {
         }
         _ => Ok(()),
     }
-}
-
-// Text a paste or a fill carries. A client reads `--file` and sends the text, never the path.
-pub(super) fn carried_text<P>(text: Option<&String>, file: Option<&P>) -> Result<(), String> {
-    match (text, file) {
-        (Some(_), Some(_)) => Err("pass the text or --file, not both".into()),
-        (None, None) => Err("pass the text or --file".into()),
-        (None, Some(_)) => Err("send the text, not a path".into()),
-        (Some(text), None) if text.len() > TEXT_MAX => Err(over_cap()),
-        (Some(_), None) => Ok(()),
-    }
-}
-
-fn over_cap() -> String {
-    format!("text is over {} MiB", TEXT_MAX >> 20)
 }
 
 fn ui_check(op: &UiOp) -> Result<(), String> {
@@ -620,7 +606,7 @@ fn prompt_body(body: &str) -> Result<(), String> {
     if body.trim().is_empty() || !body.chars().any(|c| !c.is_control()) {
         Err("a saved prompt needs text".into())
     } else if body.len() > TEXT_MAX {
-        Err(format!("text is over {} MiB", TEXT_MAX >> 20))
+        Err(over_cap())
     } else {
         Ok(())
     }

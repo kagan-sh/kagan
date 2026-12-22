@@ -1,6 +1,6 @@
 use serde_json::{Number, Value};
 
-use super::FrontmatterError;
+use super::error::FrontmatterError;
 
 pub(super) fn strip_plain_comment(text: &str) -> &str {
     for (index, byte) in text.bytes().enumerate() {

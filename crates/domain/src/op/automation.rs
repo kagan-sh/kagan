@@ -4,8 +4,8 @@ use std::str::FromStr;
 use clap::{Args, Subcommand};
 use serde::{Deserialize, Serialize};
 
-use super::TEXT_MAX;
 use super::environment::environment_spec;
+use super::text::{TEXT_MAX, over_cap};
 use super::thread::parse_choice;
 use crate::{
     AutomationId, Cron, EnvironmentSpec, Link, OptionChoice, ProjectId, ThreadId, Timestamp,
@@ -387,7 +387,7 @@ fn text(body: &str) -> Result<(), String> {
         return Err("an automation needs text".into());
     }
     if body.len() > TEXT_MAX {
-        return Err(format!("text is over {} MiB", TEXT_MAX >> 20));
+        return Err(over_cap());
     }
     Ok(())
 }

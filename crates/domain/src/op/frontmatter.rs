@@ -1,30 +1,15 @@
 use serde_json::{Map, Value};
 
+mod error;
 mod flow;
 mod scalar;
 
+pub(super) use error::FrontmatterError;
+use flow::{check_depth, insert};
 use scalar::{
     find_quote_close, parse_double_quoted, parse_plain_scalar, parse_quoted_body,
     parse_single_quoted, strip_plain_comment,
 };
-
-const MAX_DEPTH: usize = 128;
-
-#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
-#[error("line {line}: {kind}")]
-pub(super) struct FrontmatterError {
-    pub(super) line: usize,
-    pub(super) kind: String,
-}
-
-impl FrontmatterError {
-    fn at(line: usize, kind: impl Into<String>) -> Self {
-        Self {
-            line: line + 1,
-            kind: kind.into(),
-        }
-    }
-}
 
 pub(super) fn parse(input: &str) -> Result<Value, FrontmatterError> {
     let input = input.strip_suffix('\n').unwrap_or(input);
@@ -406,17 +391,6 @@ impl<'a> Parser<'a> {
     }
 }
 
-pub(super) fn check_depth(depth: usize, line: usize) -> Result<(), FrontmatterError> {
-    if depth > MAX_DEPTH {
-        Err(FrontmatterError::at(
-            line,
-            "frontmatter nesting is too deep",
-        ))
-    } else {
-        Ok(())
-    }
-}
-
 fn line_info(line: &str, line_no: usize) -> Result<(usize, &str), FrontmatterError> {
     let spaces = line.bytes().take_while(|byte| *byte == b' ').count();
     if line.as_bytes().get(spaces) == Some(&b'\t') {
@@ -485,22 +459,6 @@ fn split_key_value(
         }
     }
     Ok(None)
-}
-
-pub(super) fn insert(
-    map: &mut Map<String, Value>,
-    key: String,
-    value: Value,
-    line_no: usize,
-) -> Result<(), FrontmatterError> {
-    if map.contains_key(&key) {
-        return Err(FrontmatterError::at(
-            line_no,
-            format!("duplicate key {key}"),
-        ));
-    }
-    map.insert(key, value);
-    Ok(())
 }
 
 fn ensure_trailing(rest: &str, line_no: usize) -> Result<(), FrontmatterError> {

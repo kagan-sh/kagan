@@ -6,6 +6,7 @@ mod diagnostics;
 mod diff;
 mod env;
 mod environment;
+mod error;
 mod frontmatter;
 mod guide;
 mod index;
@@ -24,6 +25,7 @@ mod skill;
 mod skill_test;
 mod surface;
 mod terminal;
+mod text;
 mod theme;
 mod thread;
 mod turn;
@@ -59,6 +61,7 @@ pub use environment::{
     BranchList, EnvironmentOp, EnvironmentSpec, FOLDER_IN_USE, PinnedSetup, ProjectBranch,
     SetupConsent, SetupFile,
 };
+pub use error::{OpError, invalid_json};
 pub use guide::GuideChapter;
 pub use index::IndexOp;
 pub use instructions::{INSTRUCTIONS_MAX, InstructionsOp};
@@ -86,13 +89,14 @@ pub use surface::{
 pub use terminal::{
     ExtraTerminal, SCREEN_MAX_BYTES, SelectMode, TERMINAL_COLS, TERMINAL_ROWS, TerminalOp,
 };
+pub use text::TEXT_MAX;
 pub use theme::{
     Appearance, DEFAULT_THEME, ThemeOp, ThemeSettings, valid_theme_choice, valid_theme_id,
 };
 pub use thread::{
     EVENTS_PAGE, EVENTS_PAGE_MAX, MAX_THREAD_HIERARCHY_DEPTH, Metadata, OWN_THREAD, OptionChoice,
-    Order, Run, SEARCH_DEFAULT, SEARCH_LIMIT, SEARCH_TEXT_MAX, TEXT_MAX, ThreadOp, WaitOutcome,
-    branch_slug, valid_branch, with_parent_clear, with_self,
+    Order, Run, SEARCH_DEFAULT, SEARCH_LIMIT, SEARCH_TEXT_MAX, ThreadOp, WaitOutcome, branch_slug,
+    valid_branch, with_parent_clear, with_self,
 };
 pub use turn::TurnOp;
 pub use ui::{
@@ -329,125 +333,4 @@ pub enum OpResult {
     Links(Vec<String>),
     Update(crate::UpdateStatus),
     Usage(crate::UsageView),
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
-pub enum OpError {
-    #[error("{0}")]
-    NotFound(String),
-    #[error("{0}")]
-    Invalid(String),
-    #[error("{0}")]
-    Failed(String),
-    #[error("{0}")]
-    SetupChanged(String),
-    #[error("{0}")]
-    Changed(String),
-    #[error("{0}")]
-    Full(String),
-    /// A keymap chord is already bound to the named action.
-    #[error("the chord is already bound to {0}")]
-    Conflict(String),
-}
-
-impl From<std::io::Error> for OpError {
-    fn from(error: std::io::Error) -> Self {
-        Self::Failed(error.to_string())
-    }
-}
-
-impl From<serde_json::Error> for OpError {
-    fn from(error: serde_json::Error) -> Self {
-        Self::Failed(error.to_string())
-    }
-}
-
-#[derive(Serialize, Deserialize)]
-#[serde(rename_all = "kebab-case")]
-enum ErrorKind {
-    NotFound,
-    Invalid,
-    Failed,
-    SetupChanged,
-    Changed,
-    Full,
-    Conflict,
-}
-
-#[derive(Serialize, Deserialize)]
-struct ErrorBody<M> {
-    kind: ErrorKind,
-    message: M,
-}
-
-#[derive(Serialize, Deserialize)]
-struct Wire<M> {
-    error: ErrorBody<M>,
-}
-
-impl Serialize for OpError {
-    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        let (kind, message) = match self {
-            Self::NotFound(message) => (ErrorKind::NotFound, message.as_str()),
-            Self::Invalid(message) => (ErrorKind::Invalid, message.as_str()),
-            Self::Failed(message) => (ErrorKind::Failed, message.as_str()),
-            Self::SetupChanged(message) => (ErrorKind::SetupChanged, message.as_str()),
-            Self::Changed(message) => (ErrorKind::Changed, message.as_str()),
-            Self::Full(message) => (ErrorKind::Full, message.as_str()),
-            Self::Conflict(message) => (ErrorKind::Conflict, message.as_str()),
-        };
-        Wire {
-            error: ErrorBody { kind, message },
-        }
-        .serialize(serializer)
-    }
-}
-
-impl<'de> Deserialize<'de> for OpError {
-    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        let Wire {
-            error: ErrorBody { kind, message },
-        } = Wire::<String>::deserialize(deserializer)?;
-        Ok(match kind {
-            ErrorKind::NotFound => Self::NotFound(message),
-            ErrorKind::Invalid => Self::Invalid(message),
-            ErrorKind::Failed => Self::Failed(message),
-            ErrorKind::SetupChanged => Self::SetupChanged(message),
-            ErrorKind::Changed => Self::Changed(message),
-            ErrorKind::Full => Self::Full(message),
-            ErrorKind::Conflict => Self::Conflict(message),
-        })
-    }
-}
-
-#[derive(Serialize)]
-struct InvalidWire<'a> {
-    error: InvalidBody<'a>,
-}
-
-#[derive(Serialize)]
-struct InvalidBody<'a> {
-    kind: &'static str,
-    message: &'a str,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    hint: Option<&'a str>,
-}
-
-#[must_use]
-pub fn invalid_json(message: &str, hint: &str) -> String {
-    let hint = (!hint.is_empty()).then_some(hint);
-    serde_json::to_string(&InvalidWire {
-        error: InvalidBody {
-            kind: "invalid",
-            message,
-            hint,
-        },
-    })
-    .unwrap_or_else(|_| {
-        "{\"error\":{\"kind\":\"invalid\",\"message\":\"could not format the error\"}}".to_owned()
-    })
-}
-
-fn json(text: String) -> Value {
-    serde_json::from_str(&text).unwrap_or(Value::String(text))
 }

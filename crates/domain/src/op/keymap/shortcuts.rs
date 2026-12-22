@@ -1,3 +1,5 @@
+use super::context::{KeyContext, KeyPlatform};
+
 /// Where a shortcut is bound. Sending a review also works inside its inputs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ShortcutScope {
@@ -15,13 +17,13 @@ pub enum ShortcutScope {
 impl ShortcutScope {
     /// The context this scope saves and checks bindings in.
     #[must_use]
-    pub fn context(self) -> super::KeyContext {
+    pub fn context(self) -> KeyContext {
         match self {
-            Self::Window => super::KeyContext::Window,
-            Self::Chat => super::KeyContext::Chat,
-            Self::Review | Self::ReviewSend => super::KeyContext::Review,
-            Self::Start => super::KeyContext::Start,
-            Self::SavedPrompts => super::KeyContext::SavedPrompts,
+            Self::Window => KeyContext::Window,
+            Self::Chat => KeyContext::Chat,
+            Self::Review | Self::ReviewSend => KeyContext::Review,
+            Self::Start => KeyContext::Start,
+            Self::SavedPrompts => KeyContext::SavedPrompts,
         }
     }
 }
@@ -231,8 +233,8 @@ pub struct FixedKey {
 
 impl FixedKey {
     #[must_use]
-    pub fn chord(&self, platform: crate::KeyPlatform) -> &'static str {
-        if platform == crate::KeyPlatform::Mac {
+    pub fn chord(&self, platform: KeyPlatform) -> &'static str {
+        if platform == KeyPlatform::Mac {
             self.mac
         } else {
             self.other
