@@ -1,23 +1,9 @@
+use crate::leader::Exit;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 #[cfg(windows)]
 use super::shared::lock;
-
-// Whether a process has finished, given whether its handle has signalled and the code it reads.
-// A running Windows process reads `259` (`STILL_ACTIVE`), and a program can exit with that code too,
-// so a code counts only once the handle has signalled.
-#[cfg(any(windows, test))]
-pub(super) fn finished_exit(signalled: bool, code: u32) -> Option<Exit> {
-    signalled.then_some(Exit::Code(code))
-}
-
-/// How a program ended: its exit code, or the signal that ended it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Exit {
-    Code(u32),
-    Signal(i32),
-}
 
 pub(super) const DRAIN: Duration = Duration::from_millis(500);
 
@@ -73,36 +59,8 @@ impl super::Terminal {
         }
     }
 
-    #[cfg(unix)]
     fn observe(&self) -> Option<Exit> {
-        crate::tree::exit(self.process_id)
-    }
-
-    #[cfg(windows)]
-    fn observe(&self) -> Option<Exit> {
-        use windows_sys::Win32::Foundation::{CloseHandle, WAIT_OBJECT_0};
-        use windows_sys::Win32::Storage::FileSystem::SYNCHRONIZE;
-        use windows_sys::Win32::System::Threading::{
-            GetExitCodeProcess, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, WaitForSingleObject,
-        };
-        // The child handle stays open until the terminal ends, so the pid
-        // cannot be reused while this runs.
-        // SAFETY: the handle is opened here and closed on every path below; the out pointer is valid for the call.
-        unsafe {
-            let handle = OpenProcess(
-                SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION,
-                0,
-                self.process_id,
-            );
-            if handle.is_null() {
-                return None;
-            }
-            let signalled = WaitForSingleObject(handle, 0) == WAIT_OBJECT_0;
-            let mut code = 0_u32;
-            let read = signalled && GetExitCodeProcess(handle, &raw mut code) != 0;
-            CloseHandle(handle);
-            finished_exit(read, code)
-        }
+        crate::leader::exit(self.process_id)
     }
 
     /// Whether the program has ended. A background job it left can keep the pty open, so the
@@ -111,39 +69,5 @@ impl super::Terminal {
     pub fn exited(&self) -> bool {
         // ConPTY keeps the output open after the program exits, so ask the process too.
         self.observe().is_some() || self.ended.load(Ordering::Acquire)
-    }
-}
-
-#[cfg(unix)]
-pub(super) fn wait_exit(raw: u32) {
-    let Some(pid) = kg_process::pid_of(raw) else {
-        return;
-    };
-    loop {
-        match rustix::process::waitid(
-            rustix::process::WaitId::Pid(pid),
-            rustix::process::WaitIdOptions::EXITED | rustix::process::WaitIdOptions::NOWAIT,
-        ) {
-            Err(rustix::io::Errno::INTR) => {}
-            Ok(_) | Err(_) => return,
-        }
-    }
-}
-
-#[cfg(windows)]
-pub(super) fn wait_exit(raw: u32) {
-    use windows_sys::Win32::Foundation::CloseHandle;
-    use windows_sys::Win32::Storage::FileSystem::SYNCHRONIZE;
-    use windows_sys::Win32::System::Threading::{
-        INFINITE, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, WaitForSingleObject,
-    };
-    // SAFETY: the handle is opened here and closed on every path; waiting on it does not read process memory.
-    unsafe {
-        let handle = OpenProcess(SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, 0, raw);
-        if handle.is_null() {
-            return;
-        }
-        WaitForSingleObject(handle, INFINITE);
-        CloseHandle(handle);
     }
 }

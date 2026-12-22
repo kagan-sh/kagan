@@ -6,24 +6,8 @@ use std::sync::mpsc::Sender;
 use super::Screen;
 use super::shared::{Shared, lock, try_lock};
 use super::stream::Outgoing;
-use crate::Grid;
 use crate::screen::{Edit, SelectMode};
-
-/// The kept text as lines, oldest first, with the grid's row count and how many of the last rows are on screen.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Kept {
-    pub lines: Vec<KeptLine>,
-    pub rows: usize,
-    pub on_screen: usize,
-}
-
-/// One line as the program printed it: rows the terminal wrapped are joined, and `row` is the
-/// first of them, counted from the oldest kept row.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct KeptLine {
-    pub text: String,
-    pub row: usize,
-}
+use crate::{Grid, Kept};
 
 /// A terminal's screen, read and moved from any thread. A running program and an ended one give the same type.
 #[derive(Clone)]

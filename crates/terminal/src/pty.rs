@@ -1,66 +1,11 @@
-use std::ffi::{OsStr, OsString};
-use std::path::PathBuf;
-
-#[derive(Clone, Copy)]
-pub(crate) struct PtySize {
-    pub(crate) rows: u16,
-    pub(crate) cols: u16,
-}
-
-pub(crate) struct CommandBuilder {
-    program: OsString,
-    args: Vec<OsString>,
-    cwd: Option<PathBuf>,
-    env_remove: Vec<OsString>,
-    env: Vec<(OsString, OsString)>,
-}
-
-impl CommandBuilder {
-    pub(crate) fn new(program: impl AsRef<OsStr>) -> Self {
-        Self {
-            program: program.as_ref().to_owned(),
-            args: Vec::new(),
-            cwd: None,
-            env_remove: Vec::new(),
-            env: Vec::new(),
-        }
-    }
-
-    pub(crate) fn args<I, S>(&mut self, args: I)
-    where
-        I: IntoIterator<Item = S>,
-        S: AsRef<OsStr>,
-    {
-        self.args
-            .extend(args.into_iter().map(|arg| arg.as_ref().to_owned()));
-    }
-
-    pub(crate) fn cwd(&mut self, dir: PathBuf) {
-        self.cwd = Some(dir);
-    }
-
-    pub(crate) fn env(&mut self, key: impl AsRef<OsStr>, value: impl AsRef<OsStr>) {
-        self.env
-            .push((key.as_ref().to_owned(), value.as_ref().to_owned()));
-    }
-
-    pub(crate) fn env_remove(&mut self, key: impl AsRef<OsStr>) {
-        self.env_remove.push(key.as_ref().to_owned());
-    }
-}
-
+pub(crate) use command::{CommandBuilder, PtySize};
 #[cfg(unix)]
-pub(crate) use unix::{Child, MasterPty, SlavePty, openpty};
+pub(crate) use unix::{Child, MasterPty, openpty};
 
 #[cfg(windows)]
 pub(crate) use windows::{Child, MasterPty, openpty};
 
-pub(crate) struct PtyPair {
-    pub(crate) master: MasterPty,
-    #[cfg(unix)]
-    pub(crate) slave: SlavePty,
-}
-
+mod command;
 #[cfg(unix)]
 mod unix;
 #[cfg(windows)]
@@ -70,7 +15,10 @@ mod windows_launch;
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use std::ffi::{OsStr, OsString};
+    #[cfg(unix)]
+    use std::path::PathBuf;
+
     use crate::pty::windows_launch::{
         check_batch_arguments, command_line, env_value, environment_block, launch_line,
         resolve_application,

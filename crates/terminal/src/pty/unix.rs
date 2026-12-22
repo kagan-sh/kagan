@@ -5,7 +5,12 @@ use std::os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd};
 use std::os::unix::process::CommandExt;
 use std::process::{Child as ProcessChild, Command};
 
-use super::{CommandBuilder, PtyPair, PtySize};
+use super::command::{CommandBuilder, PtySize};
+
+pub(crate) struct PtyPair {
+    pub(crate) master: MasterPty,
+    pub(crate) slave: SlavePty,
+}
 
 pub(crate) struct MasterPty {
     fd: OwnedFd,

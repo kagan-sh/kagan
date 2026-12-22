@@ -7,6 +7,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::thread::JoinHandle;
 use std::time::Instant;
 
+use crate::leader::Exit;
 use crate::pty::{Child, CommandBuilder, MasterPty};
 use crate::screen::{Edit, Screen};
 use kg_process::UNSET_ENV;
@@ -22,14 +23,13 @@ mod tests;
 mod view;
 
 use ending::Ending;
-pub use exit::Exit;
 pub use finished::Finished;
 use shared::lock;
 use stream::{Outgoing, is_unsafe_control, paste_text, pty_size, reserve};
 #[cfg(unix)]
 use stream::{dup_fd, set_nonblocking};
 use stream::{thread_read, thread_write};
-pub use view::{Kept, KeptLine, View};
+pub use view::View;
 
 #[derive(Debug)]
 pub struct Launch {
@@ -158,7 +158,7 @@ impl Terminal {
         if let Err(error) = std::thread::Builder::new()
             .name("kg-terminal-exit".into())
             .spawn(move || {
-                exit::wait_exit(process_id);
+                crate::leader::wait_exit(process_id);
                 exit_watch.wake();
             })
         {
