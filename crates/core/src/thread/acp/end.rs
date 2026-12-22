@@ -1,6 +1,7 @@
 use gpui::{AsyncApp, WeakEntity};
 use kg_domain::{ThreadId, ThreadStatus, TurnOutcome};
 
+use super::control::withdraw_questions;
 use crate::Workspace;
 use crate::common::closed;
 use crate::host::database::Result;
@@ -217,28 +218,4 @@ pub(super) async fn turn_done(
     // The turn is over, so the oldest message written during it goes now, once.
     queue::drain(this, id, cx).await;
     ended
-}
-
-pub(super) async fn withdraw_questions(
-    this: &WeakEntity<Workspace>,
-    id: &ThreadId,
-    cx: &mut AsyncApp,
-) -> Result<()> {
-    let raised = this
-        .update(cx, |workspace, _| {
-            let open: std::collections::BTreeSet<_> = workspace.pending.keys().cloned().collect();
-            workspace
-                .runs
-                .get_mut(id)
-                .and_then(|run| run.acp.as_mut())
-                .map_or_default(|acp| std::mem::take(&mut acp.raised))
-                .into_iter()
-                .filter(|raised| open.contains(&raised.id))
-                .collect::<Vec<_>>()
-        })
-        .map_err(closed)?;
-    for raised in raised {
-        crate::workspace::withdraw(this, raised, cx).await?;
-    }
-    Ok(())
 }

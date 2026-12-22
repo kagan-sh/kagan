@@ -2,11 +2,11 @@ use gpui::{AsyncApp, Entity, WeakEntity};
 use kg_domain::{EventKind, MessageOrigin, OpError, OpResult, Role, ThreadId};
 
 use super::attach::{self, Prepared};
+use super::control::{NO_AGENT, running, send};
 use super::cursor::place_cursor;
 use super::link::{AcpCommand, FileSupport};
 use super::mention;
 use super::wire;
-use super::{NO_AGENT, running, send};
 use crate::Workspace;
 use crate::common::closed;
 use crate::host::database::Result;
@@ -34,7 +34,7 @@ async fn fallback_history(
         .next();
     let mut notices = latest_notice.into_iter().collect::<Vec<_>>();
     if !notices.iter().any(|event| match &event.kind {
-        EventKind::Notice { text, .. } => crate::thread::fork::is_fallback_notice(text),
+        EventKind::Notice { text, .. } => crate::thread::history::is_fallback_notice(text),
         _ => false,
     }) {
         let lookup = id.clone();
@@ -51,7 +51,7 @@ async fn fallback_history(
             .await?;
     }
     let Some(marker) = notices.iter().find_map(|event| match &event.kind {
-        EventKind::Notice { text, .. } if crate::thread::fork::is_fallback_notice(text) => {
+        EventKind::Notice { text, .. } if crate::thread::history::is_fallback_notice(text) => {
             Some(event.seq)
         }
         _ => None,
@@ -92,7 +92,7 @@ async fn fallback_history(
         })
         .await?;
     prior.reverse();
-    let history = crate::thread::fork::bounded_history(prior);
+    let history = crate::thread::history::bounded_history(prior);
     if history.is_empty() {
         return Ok(None);
     }

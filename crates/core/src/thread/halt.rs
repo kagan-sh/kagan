@@ -1,61 +1,13 @@
 use gpui::{AsyncApp, Entity, WeakEntity};
-use kg_domain::{EventKind, ThreadStatus, TurnOutcome};
+use kg_domain::{EventKind, ThreadId, ThreadStatus, TurnOutcome};
 
 use crate::common::closed;
 use crate::host::database::Result;
-use crate::workspace::time;
 use crate::{Thread, Workspace};
 
-use super::interaction::{clear_interactions, take_thread_replies};
+use super::run_state::{Run, Shown, StopReason};
+use super::status::{settle, status};
 use crate::workspace::link;
-
-pub(crate) async fn status(
-    this: &WeakEntity<Workspace>,
-    thread: &Entity<Thread>,
-    status: ThreadStatus,
-    cx: &mut AsyncApp,
-) -> Result<()> {
-    let at = time(this, cx)?;
-    let record = thread.update(cx, |thread, cx| {
-        if status == ThreadStatus::Error && thread.record.status.live() {
-            thread.record.latest_attention_at = at;
-        }
-        thread.record.status = status;
-        thread.record.updated_at = at;
-        cx.notify();
-        thread.record.clone()
-    });
-    this.update(cx, |workspace, _| workspace.touch())
-        .map_err(closed)?;
-    let database = crate::workspace::database(this, cx)?;
-    database
-        .call(move |store| store.set_thread_status(&record.id, record.status, record.updated_at))
-        .await?;
-    crate::workspace::changed(this, cx)
-}
-
-pub(super) async fn settle(
-    this: &WeakEntity<Workspace>,
-    thread: &Entity<Thread>,
-    cx: &mut AsyncApp,
-) -> Result<()> {
-    thread.update(cx, |thread, _| thread.busy = false);
-    drop_questions(this, thread, cx).await?;
-    crate::workspace::changed(this, cx)
-}
-
-async fn drop_questions(
-    this: &WeakEntity<Workspace>,
-    thread: &Entity<Thread>,
-    cx: &mut AsyncApp,
-) -> Result<()> {
-    let thread_id = thread.read_with(cx, |thread, _| thread.record.id.clone());
-    this.update(cx, |workspace, _| {
-        take_thread_replies(workspace, &thread_id)
-    })
-    .map_err(closed)?;
-    clear_interactions(this, thread, cx).await
-}
 
 pub(crate) async fn stop(
     this: &WeakEntity<Workspace>,
@@ -78,16 +30,14 @@ pub(crate) async fn stop(
         this.update(cx, |workspace, _| {
             workspace.tasks.remove(&thread_id);
             // The program is running even though the thread is not: Stop ends it here too.
-            super::terminal::request_stop(workspace, &thread_id);
+            request_stop(workspace, &thread_id);
         })
         .map_err(closed)?;
         close_open_turn(this, thread, &thread_id, turn_open, cx).await?;
         return status(this, thread, ThreadStatus::Idle, cx).await;
     }
     let ending = this
-        .update(cx, |workspace, _| {
-            super::terminal::request_stop(workspace, &thread_id)
-        })
+        .update(cx, |workspace, _| request_stop(workspace, &thread_id))
         .map_err(closed)?;
     if ending {
         let acp = link(this, &thread_id, cx)? == kg_domain::Link::Acp;
@@ -100,7 +50,7 @@ pub(crate) async fn stop(
                         .and_then(|run| run.stopping.take())
                 })
                 .map_err(closed)?
-                .unwrap_or(super::StopReason::Stop);
+                .unwrap_or(StopReason::Stop);
             // An ACP thread has no watcher to report the end, so the stop records it here.
             crate::thread::finish::ended(this, thread_id, super::finish::stopped(reason), cx)
                 .await?;
@@ -133,7 +83,7 @@ async fn close_open_turn(
     let quit = this
         .update(cx, |workspace, _| {
             workspace.watch.wake();
-            workspace.runs.get(id).and_then(|run| run.stopping) == Some(super::StopReason::Quit)
+            workspace.runs.get(id).and_then(|run| run.stopping) == Some(StopReason::Quit)
         })
         .map_err(closed)?;
     let now = crate::workspace::runtime(this, cx)?.now();
@@ -168,4 +118,27 @@ pub(crate) async fn retire(
         workspace.tasks.remove(&id);
     })
     .map_err(closed)
+}
+
+pub(crate) fn request_stop(workspace: &mut Workspace, id: &ThreadId) -> bool {
+    let Some(run) = workspace.runs.get_mut(id) else {
+        return false;
+    };
+    if !release(run) {
+        return false;
+    }
+    run.stopping.get_or_insert(StopReason::Stop);
+    true
+}
+
+fn release(run: &mut Run) -> bool {
+    if run.acp.take().is_some() {
+        run.acp_task = None;
+        return true;
+    }
+    let Some(Shown::Running(terminal)) = &run.shown else {
+        return false;
+    };
+    terminal.stop();
+    true
 }

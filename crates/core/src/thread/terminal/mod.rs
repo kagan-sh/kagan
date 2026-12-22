@@ -1,5 +1,5 @@
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use gpui::{App, AsyncApp, Entity, WeakEntity};
 use kg_domain::{
@@ -13,29 +13,18 @@ use crate::{Thread, Workspace, WorkspaceEvent};
 
 use super::agent;
 use super::conversation::Start;
-use super::halt::status;
 use super::resolve_program;
 use super::run_state::{Run, Shown};
+use super::status::{record_start_failure, status};
 
 mod exit;
+mod host;
 mod screen;
 mod turn;
 
-pub(super) fn wake_sender(
-    this: &WeakEntity<Workspace>,
-    cx: &mut AsyncApp,
-) -> Option<async_channel::Sender<()>> {
-    this.read_with(cx, |workspace, _| workspace.watch.tx.clone())
-        .ok()
-}
-
-pub(crate) fn wake_on(view: &View, wake: async_channel::Sender<()>) {
-    view.on_wake(move || {
-        let _ = wake.try_send(());
-    });
-}
-
-pub(crate) use exit::{exit_end, exited, request_stop, start_again};
+pub(crate) use exit::exited;
+pub(crate) use host::wake_on;
+pub(super) use host::{COLS, ROWS, utf8_locale, wake_sender};
 pub(crate) use screen::follow_terminals;
 #[cfg(test)]
 pub(crate) use screen::remember;
@@ -43,10 +32,6 @@ pub(crate) use turn::{begin_run, done, hook as turn_hook, waiting};
 
 #[cfg(test)]
 pub(super) use turn::{Spin, busy, follow};
-
-pub(crate) const EXIT_RECHECK: Duration = Duration::from_millis(50);
-pub(super) const COLS: u16 = 80;
-pub(super) const ROWS: u16 = 24;
 
 pub(crate) async fn start(
     this: &WeakEntity<Workspace>,
@@ -81,7 +66,7 @@ pub(crate) async fn start(
             Workspace::events_at(this, record.id, at, vec![EventKind::Started], cx).await?;
             status(this, thread, ThreadStatus::Active, cx).await
         }
-        Err(error) => crate::thread::record_start_failure(this, thread, error, cx).await,
+        Err(error) => record_start_failure(this, thread, error, cx).await,
     }
 }
 
@@ -134,59 +119,6 @@ fn start_failure(program: &Path, folder: &Path, error: &std::io::Error) -> Strin
         program.display(),
         folder.display()
     )
-}
-
-#[cfg(not(unix))]
-pub(super) fn utf8_locale() -> Option<String> {
-    None
-}
-
-#[cfg(unix)]
-pub(super) fn utf8_locale() -> Option<String> {
-    static INSTALLED: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
-    if ["LC_ALL", "LC_CTYPE", "LANG"]
-        .iter()
-        .any(|key| std::env::var(key).is_ok_and(|value| is_utf8(&value)))
-    {
-        return None;
-    }
-    INSTALLED.get_or_init(installed_utf8_locale).clone()
-}
-
-#[cfg(unix)]
-fn installed_utf8_locale() -> Option<String> {
-    let output = std::process::Command::new("locale")
-        .arg("-a")
-        .output()
-        .ok()?;
-    if !output.status.success() {
-        return None;
-    }
-    let locales = String::from_utf8_lossy(&output.stdout);
-    let preferred = if cfg!(target_os = "macos") {
-        "en_US"
-    } else {
-        "C"
-    };
-    locales
-        .lines()
-        .find(|locale| {
-            locale
-                .split('.')
-                .next()
-                .is_some_and(|name| name.eq_ignore_ascii_case(preferred))
-                && is_utf8(locale)
-        })
-        .or_else(|| locales.lines().find(|locale| is_utf8(locale)))
-        .map(str::to_owned)
-}
-
-#[cfg(unix)]
-fn is_utf8(locale: &str) -> bool {
-    locale
-        .to_ascii_lowercase()
-        .replace('-', "")
-        .contains("utf8")
 }
 
 pub(crate) async fn submit(
@@ -281,12 +213,12 @@ pub(crate) fn run(
             let now = workspace.runtime.now();
             match &op {
                 ThreadOp::Input { text, .. } => {
-                    super::notify::typed(workspace, id, text, now);
+                    typed(workspace, id, text, now);
                     if text.ends_with('\r') {
                         turn::note_submit(workspace, id, now, cx);
                     }
                 }
-                ThreadOp::Paste { .. } => super::notify::typed(workspace, id, "", now),
+                ThreadOp::Paste { .. } => typed(workspace, id, "", now),
                 _ => {}
             }
         }
@@ -475,3 +407,19 @@ pub(crate) fn kill(workspace: &mut Workspace, id: &ThreadId) {
 
 #[cfg(test)]
 mod tests;
+
+// Text the person has not sent yet may still be a draft; wait this long after its last key.
+const DRAFT_HOLD: Duration = Duration::from_secs(30);
+
+fn typed(workspace: &mut Workspace, id: &ThreadId, text: &str, now: Instant) {
+    if text.ends_with('\r') {
+        workspace.run_mut(id).held_until = Some(now + crate::TYPING_QUIET);
+    } else {
+        hold(workspace, id, now + DRAFT_HOLD);
+    }
+}
+
+fn hold(workspace: &mut Workspace, id: &ThreadId, until: Instant) {
+    let run = workspace.run_mut(id);
+    run.held_until = Some(run.held_until.map_or(until, |held| held.max(until)));
+}

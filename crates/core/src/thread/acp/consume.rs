@@ -14,7 +14,7 @@ use crate::common::closed;
 use crate::host::database::Result;
 use crate::runtime::Runtime;
 use crate::thread::finish;
-use crate::thread::terminal::exit_end;
+use crate::thread::finish::exit_end;
 
 #[cfg(test)]
 #[path = "consume_test.rs"]

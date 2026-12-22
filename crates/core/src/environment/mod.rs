@@ -20,9 +20,10 @@ mod restore;
 mod script;
 
 pub(crate) use branch::{branches, set_base, setup};
+pub(crate) use checkout::Retirement;
 pub(crate) use maintenance::{
-    Retirement, drop_expired_screens, finish_removal, leftovers, removal_refusal, remove,
-    remove_again, remove_folder, sweep,
+    drop_expired_screens, finish_removal, leftovers, removal_refusal, remove, remove_again,
+    remove_folder, sweep,
 };
 pub(crate) use personal::{describe, personal_folders};
 pub(crate) use prepared::{Prepared, Provisioned};

@@ -1,4 +1,4 @@
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use gpui::{AsyncApp, Context, WeakEntity};
 use kg_domain::{EventKind, ThreadId, TurnOutcome};
@@ -7,10 +7,9 @@ use kg_terminal::Finished;
 use crate::workspace::Request;
 use crate::{Workspace, WorkspaceEvent};
 
-use super::EXIT_RECHECK;
-use super::Run;
-use super::Shown;
+use super::host::EXIT_RECHECK;
 use super::turn::{Spin, ended_turn, follow, screen_hash, waiting};
+use crate::thread::run_state::{Run, Shown};
 
 const STREAM_TICK: Duration = Duration::from_millis(33);
 const DEADLINE_SLACK: Duration = Duration::from_millis(1);
@@ -103,11 +102,11 @@ struct Pass {
     ended: Vec<EndedRun>,
     following: bool,
     emitted: bool,
-    next: Option<std::time::Instant>,
+    next: Option<Instant>,
 }
 
 impl Pass {
-    fn wake_at(&mut self, at: std::time::Instant) {
+    fn wake_at(&mut self, at: Instant) {
         self.next = Some(self.next.map_or(at, |current| current.min(at)));
     }
 
@@ -116,7 +115,7 @@ impl Pass {
         workspace: &Workspace,
         id: &ThreadId,
         run: &Run,
-        now: std::time::Instant,
+        now: Instant,
         announce: bool,
         cx: &mut Context<Workspace>,
     ) {
@@ -193,9 +192,9 @@ impl Pass {
 
 fn watch_pass(
     workspace: &mut Workspace,
-    last_screen: &mut Option<std::time::Instant>,
+    last_screen: &mut Option<Instant>,
     cx: &mut Context<Workspace>,
-) -> (Pass, Option<std::time::Instant>) {
+) -> (Pass, Option<Instant>) {
     #[cfg(any(test, feature = "test"))]
     {
         workspace.watch.ticks += 1;
@@ -209,7 +208,7 @@ fn watch_pass(
     for (id, _) in &pass.ended {
         workspace.run_mut(id).exiting = true;
     }
-    let (extra, extra_changed, recheck) = crate::thread::extra::poll(workspace, cx, announce, now);
+    let (extra, extra_changed, recheck) = poll_extras(workspace, cx, announce, now);
     pass.following |= extra;
     pass.emitted |= extra_changed;
     if let Some(at) = recheck {
@@ -270,7 +269,7 @@ fn watch(wake: async_channel::Receiver<()>, cx: &mut Context<Workspace>) {
         let Ok(runtime) = crate::workspace::runtime(&this, cx) else {
             return;
         };
-        let mut last_screen: Option<std::time::Instant> = None;
+        let mut last_screen: Option<Instant> = None;
         loop {
             let Ok((pass, hold_until, idle)) = this.update(cx, |workspace, cx| {
                 let (pass, hold) = watch_pass(workspace, &mut last_screen, cx);
@@ -326,5 +325,67 @@ pub(crate) fn follow_terminals(workspace: &mut Workspace, cx: &mut Context<Works
         workspace.watching = true;
         let wake = workspace.watch.rx.clone();
         watch(wake, cx);
+    }
+}
+
+fn after_exit(
+    exit: Option<kg_terminal::Exit>,
+    exited: bool,
+    now: Instant,
+) -> (bool, Option<Instant>) {
+    match exit {
+        Some(_) => (false, None),
+        None => (true, exited.then_some(now + EXIT_RECHECK)),
+    }
+}
+
+fn poll_extras(
+    workspace: &mut Workspace,
+    cx: &mut Context<Workspace>,
+    announce: bool,
+    now: Instant,
+) -> (bool, bool, Option<Instant>) {
+    let mut closed = false;
+    let mut changed = false;
+    let mut recheck = None;
+    for (id, run) in &mut workspace.runs {
+        run.extras.open.retain(|(number, terminal)| {
+            if announce && terminal.view().take_changed() {
+                cx.emit(WorkspaceEvent::Screen(id.clone(), Some(*number)));
+                changed = true;
+            }
+            let (open, at) = after_exit(terminal.exit(), terminal.exited(), now);
+            if let Some(at) = at {
+                recheck = Some(recheck.map_or(at, |current: Instant| current.min(at)));
+            }
+            closed |= !open;
+            open
+        });
+    }
+    if closed {
+        cx.emit(WorkspaceEvent::Changed);
+    }
+    let following = workspace
+        .runs
+        .values()
+        .any(|run| !run.extras.open.is_empty());
+    (following, changed, recheck)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::after_exit;
+    use kg_terminal::Exit;
+    use std::time::Instant;
+
+    #[test]
+    fn an_extra_program_that_exits_with_its_pty_still_open_rechecks() {
+        let now = Instant::now();
+        assert_eq!(
+            after_exit(None, true, now),
+            (true, Some(now + super::EXIT_RECHECK))
+        );
+        assert_eq!(after_exit(None, false, now), (true, None));
+        assert_eq!(after_exit(Some(Exit::Code(0)), true, now), (false, None));
     }
 }

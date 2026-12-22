@@ -12,14 +12,10 @@ use crate::common::{closed, missing};
 use crate::host::database::Result;
 use crate::workspace::time;
 
+use super::checkout::Retirement;
 use super::{git, personal, script};
 
 const GRACE: i64 = 10_000;
-
-pub(crate) struct Retirement {
-    pub(crate) environment: Environment,
-    pub(crate) project: PathBuf,
-}
 
 // Called once at startup for unreleased saved screens; later sweeps delete only what they release.
 pub(crate) async fn drop_expired_screens(

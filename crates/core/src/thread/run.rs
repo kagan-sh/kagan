@@ -11,7 +11,7 @@ mod prepared;
 pub(crate) use prepared::PreparedRun;
 
 use super::acp::command::resolve_acp_in;
-use super::{clean_title, resolve_program};
+use super::resolve_program;
 use crate::Workspace;
 use crate::common::{closed, id};
 use crate::host::database::{Database, Result};
@@ -293,7 +293,7 @@ pub(crate) async fn commit(
     .map_err(crate::common::closed)?;
     Workspace::refresh(this, cx).await?;
     let entity = crate::workspace::thread(this, &record.id, cx)?;
-    super::start_program(this, &entity, super::conversation::Start::First, cx).await?;
+    super::start::start_program(this, &entity, super::conversation::Start::First, cx).await?;
     Ok(OpResult::Thread(
         entity.read_with(cx, |thread, _| thread.record.clone()),
     ))
@@ -332,6 +332,24 @@ fn created_with(notices: Vec<String>) -> Vec<EventKind> {
         text,
     }));
     kinds
+}
+
+pub(crate) fn clean_title(title: &str) -> Result<String> {
+    let title: String = title
+        .chars()
+        .filter(|ch| !kg_domain::unsafe_char(*ch))
+        .collect();
+    let title = title.trim();
+    if title.is_empty() {
+        return Err(OpError::Invalid("a thread needs a title".into()));
+    }
+    if title.chars().count() > kg_domain::TITLE_MAX {
+        return Err(OpError::Invalid(format!(
+            "a thread title is longer than {} characters",
+            kg_domain::TITLE_MAX
+        )));
+    }
+    Ok(title.to_owned())
 }
 
 #[cfg(test)]

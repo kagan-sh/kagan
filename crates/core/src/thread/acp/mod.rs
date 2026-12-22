@@ -1,5 +1,5 @@
 use gpui::{AsyncApp, Entity, WeakEntity};
-use kg_domain::{Conversation, ForkSource, Link, OpError, OpResult, ThreadId};
+use kg_domain::{Conversation, ForkSource, OpError, OpResult, ThreadId};
 
 use crate::Thread;
 use crate::Workspace;
@@ -14,6 +14,7 @@ mod attach;
 mod client;
 pub(super) mod command;
 mod consume;
+mod control;
 mod cursor;
 mod end;
 mod event;
@@ -41,14 +42,14 @@ mod wire;
 mod tests;
 
 use consume::consume;
-use end::withdraw_questions;
+pub(super) use control::cancel;
+use control::{running, send};
 use link::AcpCommand;
 pub(crate) use link::{Acp, Edit, EditOutcome};
 pub(crate) use option::last_options;
 pub(super) use prompt::prompt;
 use start::Opening;
 
-const NO_AGENT: &str = "the agent is not running; start the thread again";
 const NOT_A_TERMINAL: &str =
     "this is an ACP thread, not a terminal; read the transcript with kg thread events";
 
@@ -103,7 +104,7 @@ pub(super) async fn start(
                     .await;
                 return Ok(());
             }
-            return crate::thread::record_start_failure(this, thread, error, cx).await;
+            return crate::thread::status::record_start_failure(this, thread, error, cx).await;
         }
     };
     let (events, received) = async_channel::unbounded();
@@ -217,57 +218,6 @@ pub(super) async fn option(
         cx,
     )?;
     Ok(OpResult::Done)
-}
-
-pub(super) async fn cancel(
-    this: &WeakEntity<Workspace>,
-    id: &ThreadId,
-    cx: &mut AsyncApp,
-) -> Result<OpResult> {
-    let thread = crate::workspace::thread(this, id, cx)?;
-    if crate::workspace::link(this, id, cx)? != Link::Acp {
-        return Err(OpError::Invalid(
-            "this is a terminal thread; stop it instead".into(),
-        ));
-    }
-    if !thread.read_with(cx, |thread, _| thread.turn.open()) {
-        return Err(OpError::Invalid("the agent is not answering".into()));
-    }
-    send(this, id, AcpCommand::Cancel, cx)?;
-    // The agent's approval goes the moment the person cancels; the agent's own prompt response
-    // would otherwise leave the card up. A question the agent raised through `kg thread ask` is
-    // not this connection's, so it stays.
-    withdraw_questions(this, id, cx).await?;
-    Ok(OpResult::Done)
-}
-
-fn running(this: &WeakEntity<Workspace>, id: &ThreadId, cx: &mut AsyncApp) -> Result<bool> {
-    this.update(cx, |workspace, _| {
-        workspace.runs.get(id).is_some_and(|run| run.acp.is_some())
-    })
-    .map_err(closed)
-}
-
-fn send(
-    this: &WeakEntity<Workspace>,
-    id: &ThreadId,
-    command: AcpCommand,
-    cx: &mut AsyncApp,
-) -> Result<()> {
-    let sent = this
-        .update(cx, |workspace, _| {
-            workspace
-                .runs
-                .get(id)
-                .and_then(|run| run.acp.as_ref())
-                .is_some_and(|acp| acp.send(command))
-        })
-        .map_err(closed)?;
-    if sent {
-        Ok(())
-    } else {
-        Err(OpError::Invalid(NO_AGENT.into()))
-    }
 }
 
 pub(crate) fn not_a_terminal() -> OpError {

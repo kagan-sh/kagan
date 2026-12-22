@@ -3,10 +3,17 @@ use std::path::{Path, PathBuf};
 use gpui::{AsyncApp, WeakEntity};
 use kg_domain::{EnvironmentStatus, OpError, Project, ProjectBranch, ProjectId, ProjectKind};
 
+use kg_domain::Environment;
+
 use super::Prepared;
 use crate::Workspace;
 use crate::host::database::{Database, Result};
 use crate::host::git::{branch_moves, place_project_branch};
+
+pub(crate) struct Retirement {
+    pub(crate) environment: Environment,
+    pub(crate) project: PathBuf,
+}
 
 pub(super) async fn project_on(
     this: &WeakEntity<Workspace>,

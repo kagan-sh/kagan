@@ -217,7 +217,7 @@ async fn failed(
     cx: &mut AsyncApp,
 ) -> Result<()> {
     let _ = this.update(cx, |workspace, _| {
-        crate::thread::terminal::request_stop(workspace, id);
+        crate::thread::halt::request_stop(workspace, id);
     });
     super::finish::ended(
         this,
