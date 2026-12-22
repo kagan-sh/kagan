@@ -17,8 +17,7 @@ use crate::{PluginRequest, Workspace};
 
 const KEYMAP_FILE: &str = "keymap.json";
 
-/// The keymap file in a data folder. One data directory is one machine, so the file is not
-/// scoped to a platform.
+/// The keymap file in a data folder. One folder is one machine, so it names no platform.
 #[must_use]
 pub fn keymap_file(data_dir: &Path) -> PathBuf {
     data_dir.join(KEYMAP_FILE)
@@ -556,8 +555,7 @@ pub fn keymap_warnings(
 }
 
 impl Workspace {
-    /// Reads the keymap file again after something outside the window edited it. A file it cannot
-    /// read keeps the last map and its error, which Settings shows; a deleted file means defaults.
+    /// Rereads an edited keymap file. One it cannot read keeps the last map, and Settings shows why.
     pub fn reload_keymap(&mut self, cx: &mut gpui::Context<Self>) {
         let path = keymap_file(&self.data_dir);
         let (keymap, error) = match read_keymap_file(&path) {

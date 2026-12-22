@@ -7,10 +7,8 @@ use serde_json::Value;
 
 use crate::common::closed;
 use crate::host::database::Result;
-use crate::workspace::runtime;
+use crate::workspace::{forward, runtime};
 use crate::{PluginRequest, Workspace, skill};
-
-use super::conversation;
 
 const CLAUDE_PERMISSION_FLAGS: &[&str] = &[
     "--dangerously-skip-permissions",
@@ -294,7 +292,7 @@ async fn configure(input: Setup<'_>, cx: &mut AsyncApp) -> Result<Configured> {
     let mut notice = None;
     if record.link == Link::Terminal {
         let (conversation, picked) =
-            conversation::args(this, known, record, typed, folder, start, cx).await?;
+            super::conversation::args(this, known, record, typed, folder, start, cx).await?;
         args.extend(conversation);
         notice = picked;
     }
@@ -382,7 +380,7 @@ async fn collect_instruct(
     record: &kg_domain::Thread,
     cx: &mut AsyncApp,
 ) -> String {
-    let text = match crate::workspace::forward(
+    let text = match forward(
         this,
         PluginRequest::Instruct {
             thread_id: record.id.clone(),
