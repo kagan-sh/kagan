@@ -2190,7 +2190,7 @@ fn a_narrow_window_clamps_a_wide_left_sidebar_so_header_actions_do_not_overlap(
         "header actions ({actions_x} + {actions_w}) overlapped right drawer door ({door_x})"
     );
 
-    cx.simulate_window_resize(window, size(px(690.), px(720.)));
+    cx.simulate_window_resize(window, size(px(680.), px(720.)));
     cx.run_until_parked();
     assert!(!shows(cx, window, "sidebar-pane"));
 

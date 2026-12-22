@@ -3,7 +3,9 @@ use gpui::{App, Context, Pixels, Window, px};
 use crate::design::fixed::PAGE_INSET;
 use crate::kagan::{Kagan, right};
 
-use super::{CENTER_PANEL_MIN, LEFT_RANGE, Layout, Panes, clamp_width, key, read, save, saved_or};
+use super::{
+    CENTER_MIN, CENTER_PANEL_MIN, LEFT_RANGE, Layout, Panes, clamp_width, key, read, save, saved_or,
+};
 
 impl Kagan {
     pub(in crate::kagan) fn load_layout(cx: &mut Context<Self>) {
@@ -150,7 +152,8 @@ impl Kagan {
         if panes.right && !self.drawer_fits() {
             panes.right = false;
         }
-        if panes.left && f32::from(self.viewport) < LEFT_RANGE.0 + CENTER_PANEL_MIN {
+        if panes.left && f32::from(self.viewport) < LEFT_RANGE.0 + CENTER_MIN + PAGE_INSET * 2. - 8.
+        {
             panes.left = false;
         }
         panes
