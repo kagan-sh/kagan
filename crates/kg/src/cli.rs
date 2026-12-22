@@ -1,17 +1,15 @@
-use std::collections::BTreeMap;
 use std::ffi::OsStr;
-use std::hash::{Hash as _, Hasher as _};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use kg_domain::{
     AnnotationKind, BrowserConsoleEntry, BrowserOp, BrowserSnapshot, ConfigOp, DiffAnnotation,
-    DiffScope, DiffSide, EnvOp, InstructionsOp, Op, OpError, OpResult, PluginOp, PluginPreviewOp,
-    SavedPromptOp, TEXT_MAX, ThreadOp, UiSnapshot, is_git_source,
+    DiffScope, DiffSide, EnvOp, InstructionsOp, Op, OpError, OpResult, PluginId, PluginOp,
+    PluginPreviewOp, SavedPromptOp, TEXT_MAX, ThreadId, ThreadOp, UiSnapshot, is_git_source,
 };
 
-use crate::out;
 use crate::socket::Client;
+use crate::{folder, out};
 
 pub(crate) fn run(
     op: Op,
@@ -44,66 +42,13 @@ pub(crate) fn run(
     crate::preview::check_start(&mut client, &op)?;
     match op {
         Op::Plugin(PluginOp::Dev { path, thread_id }) => {
-            let result = client.call(&Op::Plugin(PluginOp::Dev {
-                path,
-                thread_id: thread_id.clone(),
-            }))?;
-            let OpResult::Plugins(mut plugins) = result else {
-                return Err(OpError::Failed("plugin dev returned no plugin".into()));
-            };
-            let plugin = plugins
-                .pop()
-                .ok_or_else(|| OpError::Failed("plugin dev returned no plugin".into()))?;
-            let mut before = snapshot(&plugin.root)?;
-            // shortcut: dev follows until the person stops it; the CLI has nothing to tear down.
-            loop {
-                std::thread::sleep(Duration::from_millis(500));
-                let after = snapshot(&plugin.root)?;
-                if after != before {
-                    before = after;
-                    let result = client.call(&Op::Plugin(PluginOp::Reload {
-                        id: plugin.id.clone(),
-                        thread_id: thread_id.clone(),
-                    }));
-                    match result {
-                        Ok(result) => print(&result, json)?,
-                        Err(error) if json => out::line(serde_json::to_string(&error)?)?,
-                        Err(error) => eprintln!("kg: {error}"),
-                    }
-                }
-            }
+            dev(&mut client, path, thread_id.as_ref(), json)
         }
         Op::Plugin(PluginOp::Logs {
             id,
             follow: true,
             after,
-        }) => {
-            let mut after = after;
-            // shortcut: logs follow until the person stops it; the CLI has nothing to tear down.
-            loop {
-                let result = client.call(&Op::Plugin(PluginOp::Logs {
-                    id: id.clone(),
-                    follow: false,
-                    after,
-                }))?;
-                let OpResult::Logs {
-                    text,
-                    after: next,
-                    reset,
-                } = &result
-                else {
-                    return Err(OpError::Failed("plugin logs returned no logs".into()));
-                };
-                if *reset && !json {
-                    eprintln!("plugin log rotated; restarting at 0");
-                }
-                if !text.is_empty() || *reset {
-                    print(&result, json)?;
-                }
-                after = Some(*next);
-                std::thread::sleep(Duration::from_millis(500));
-            }
-        }
+        }) => follow_logs(&mut client, &id, after, json),
         op @ Op::Thread(ThreadOp::Ask { .. } | ThreadOp::Wait { .. }) if !json => {
             match client.call(&op)? {
                 OpResult::Text(text) => out::line(text)?,
@@ -119,6 +64,74 @@ pub(crate) fn run(
             let result = client.call(&op)?;
             print_result(&result, next, json)
         }
+    }
+}
+
+fn dev(
+    client: &mut Client,
+    path: PathBuf,
+    thread_id: Option<&ThreadId>,
+    json: bool,
+) -> Result<(), OpError> {
+    let result = client.call(&Op::Plugin(PluginOp::Dev {
+        path,
+        thread_id: thread_id.cloned(),
+    }))?;
+    let OpResult::Plugins(mut plugins) = result else {
+        return Err(OpError::Failed("plugin dev returned no plugin".into()));
+    };
+    let plugin = plugins
+        .pop()
+        .ok_or_else(|| OpError::Failed("plugin dev returned no plugin".into()))?;
+    let mut before = folder::hashes(&plugin.root)?;
+    // shortcut: dev follows until the person stops it; the CLI has nothing to tear down.
+    loop {
+        std::thread::sleep(Duration::from_millis(500));
+        let after = folder::hashes(&plugin.root)?;
+        if after != before {
+            before = after;
+            let result = client.call(&Op::Plugin(PluginOp::Reload {
+                id: plugin.id.clone(),
+                thread_id: thread_id.cloned(),
+            }));
+            match result {
+                Ok(result) => print(&result, json)?,
+                Err(error) if json => out::line(serde_json::to_string(&error)?)?,
+                Err(error) => eprintln!("kg: {error}"),
+            }
+        }
+    }
+}
+
+fn follow_logs(
+    client: &mut Client,
+    id: &PluginId,
+    mut after: Option<u64>,
+    json: bool,
+) -> Result<(), OpError> {
+    // shortcut: logs follow until the person stops it; the CLI has nothing to tear down.
+    loop {
+        let result = client.call(&Op::Plugin(PluginOp::Logs {
+            id: id.clone(),
+            follow: false,
+            after,
+        }))?;
+        let OpResult::Logs {
+            text,
+            after: next,
+            reset,
+        } = &result
+        else {
+            return Err(OpError::Failed("plugin logs returned no logs".into()));
+        };
+        if *reset && !json {
+            eprintln!("plugin log rotated; restarting at 0");
+        }
+        if !text.is_empty() || *reset {
+            print(&result, json)?;
+        }
+        after = Some(*next);
+        std::thread::sleep(Duration::from_millis(500));
     }
 }
 
@@ -552,38 +565,6 @@ fn exit_with(code: i32) {
     if code != 0 {
         std::process::exit(code);
     }
-}
-
-fn snapshot(root: &Path) -> Result<BTreeMap<PathBuf, u64>, OpError> {
-    fn visit(folder: &Path, files: &mut BTreeMap<PathBuf, u64>) -> Result<(), OpError> {
-        let entries = match std::fs::read_dir(folder) {
-            Ok(entries) => entries,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
-            Err(error) => return Err(error.into()),
-        };
-        for entry in entries {
-            let entry = entry?;
-            let kind = entry.file_type()?;
-            if kind.is_dir() {
-                if !matches!(entry.file_name().to_str(), Some(".git" | "node_modules")) {
-                    visit(&entry.path(), files)?;
-                }
-            } else if kind.is_file() {
-                let mut hash = std::collections::hash_map::DefaultHasher::new();
-                let bytes = match std::fs::read(entry.path()) {
-                    Ok(bytes) => bytes,
-                    Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
-                    Err(error) => return Err(error.into()),
-                };
-                bytes.hash(&mut hash);
-                files.insert(entry.path(), hash.finish());
-            }
-        }
-        Ok(())
-    }
-    let mut files = BTreeMap::new();
-    visit(root, &mut files)?;
-    Ok(files)
 }
 
 pub(crate) fn paths(mut op: Op) -> Result<Op, OpError> {

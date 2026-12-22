@@ -136,9 +136,11 @@ pub(crate) mod prose {
         let mut fence: Option<(u8, usize)> = None;
         let mut last_was_closed_fence = false;
         let mut last_block_start = 0usize;
-        let mut prev_blank = true;
+        let mut starts_block = true;
         let mut offset = 0usize;
         for line in text.split_inclusive('\n') {
+            let start = offset;
+            offset += line.len();
             let trimmed_end = line.trim_end_matches(['\n', '\r']);
             let bytes = trimmed_end.as_bytes();
             let indent = bytes.iter().take_while(|&&b| b == b' ').count();
@@ -147,36 +149,26 @@ pub(crate) mod prose {
                 if indent <= 3 && is_closing_fence(rest, ch, min_len) {
                     fence = None;
                     last_was_closed_fence = true;
-                    prev_blank = false;
+                    starts_block = true;
                 }
-            } else if rest.is_empty() || rest.iter().all(|&b| b == b' ' || b == b'\t') {
-                prev_blank = true;
-            } else {
-                if indent <= 3 && rest.first() == Some(&b'<') {
-                    return ending_mdast(text);
-                }
-                if (1..=3).contains(&indent) && fence_opener(rest).is_some() {
-                    return ending_mdast(text);
-                }
-                if indent == 0
-                    && let Some(opened) = fence_opener(rest)
-                {
-                    fence = Some(opened);
-                    last_was_closed_fence = false;
-                    last_block_start = offset;
-                    prev_blank = false;
-                } else {
-                    if (prev_blank || last_was_closed_fence)
-                        && indent == 0
-                        && rest.first() != Some(&b'\t')
-                    {
-                        last_block_start = offset;
-                    }
-                    last_was_closed_fence = false;
-                    prev_blank = false;
-                }
+                continue;
             }
-            offset += line.len();
+            if rest.iter().all(|&b| b == b' ' || b == b'\t') {
+                starts_block = true;
+                continue;
+            }
+            let opened = fence_opener(rest);
+            if indent <= 3 && (rest.starts_with(b"<") || (indent > 0 && opened.is_some())) {
+                return ending_mdast(text);
+            }
+            if indent == 0 && (opened.is_some() || (starts_block && !rest.starts_with(b"\t"))) {
+                last_block_start = start;
+            }
+            if indent == 0 {
+                fence = opened;
+            }
+            last_was_closed_fence = false;
+            starts_block = false;
         }
         if fence.is_some() || last_was_closed_fence {
             return Ending::Block;

@@ -216,34 +216,7 @@ impl Grant {
 
     /// Whether everything this asks for was already approved in `approved`.
     pub(crate) fn within(&self, approved: &Self) -> bool {
-        let (new, old) = (&self.powers, &approved.powers);
-        new.run
-            .iter()
-            .all(|program| old.run.iter().any(|approved| program.within(approved)))
-            && new
-                .sidecar
-                .iter()
-                .all(|asked| old.sidecar.iter().any(|approved| asked.within(approved)))
-            && new.fetch.iter().all(|fetch| {
-                old.fetch.iter().any(|had| {
-                    had.host.eq_ignore_ascii_case(&fetch.host)
-                        && fetch.methods.is_subset(&had.methods)
-                })
-            })
-            && new.downloads.iter().all(|asked| {
-                old.downloads.iter().any(|had| {
-                    had.host.eq_ignore_ascii_case(&asked.host) && asked.max_bytes <= had.max_bytes
-                })
-            })
-            && (!new.clipboard.read || old.clipboard.read)
-            && (!new.clipboard.write || old.clipboard.write)
-            && (!new.open_url || old.open_url)
-            && new.areas.is_subset(&old.areas)
-            && new.calls.is_subset(&old.calls)
-            && new
-                .read
-                .iter()
-                .all(|entry| old.read.iter().any(|approved| approved == entry))
+        self.powers.within(&approved.powers)
             && self
                 .folders
                 .keys()
