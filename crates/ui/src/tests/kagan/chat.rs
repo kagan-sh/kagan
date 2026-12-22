@@ -2965,6 +2965,52 @@ fn scrolling_to_the_top_loads_the_page_above(cx: &mut TestAppContext) {
     );
 }
 
+// The page that joins above the row the person reached leaves the reading position on that row,
+// even when the wheel keeps turning before the merged rows are laid out.
+#[gpui::test]
+fn an_older_page_keeps_the_top_row_in_view(cx: &mut TestAppContext) {
+    let (kagan, window, _data) = show_chat_with(cx, turns(300));
+    wait_until(cx, |cx| shows(cx, window, "chat-message-600"));
+    let held = chat_rows(cx, &kagan);
+    while chat_top(cx, &kagan) > 0 {
+        scroll_transcript(cx, window, 20_000.);
+    }
+    // Leave the merged rows unmeasured: no frame lays them out before the wheel lands.
+    cx.skip_drawing();
+    let transcript = bounds_of(cx, window, "chat-transcript");
+    wait_until(cx, |cx| chat_rows(cx, &kagan) > held);
+    let added = chat_rows(cx, &kagan) - held;
+    let (_, loaded_top, _) = chat_state(cx, &kagan);
+    assert_eq!(loaded_top, added, "the page above moved the top row");
+    cx.update_window(window, |_, window, cx| {
+        window.dispatch_event(
+            gpui::ScrollEvent {
+                position: transcript.center(),
+                delta: gpui::ScrollDelta::Pixels(point(px(0.), px(10.))),
+                ..Default::default()
+            }
+            .to_platform_input(),
+            cx,
+        );
+    })
+    .unwrap();
+    let (count, top, scrolled_up) = chat_state(cx, &kagan);
+    let following = cx.update(|cx| {
+        kagan
+            .read(cx)
+            .chat_view()
+            .expect("chat")
+            .read(cx)
+            .following_tail(cx)
+    });
+    assert!(!following, "the transcript went back to following the tail");
+    assert!(scrolled_up, "the transcript left the reading position");
+    assert!(
+        top <= added && top >= added.saturating_sub(4),
+        "the top row jumped from {added} to {top} of {count}"
+    );
+}
+
 // A page starts at its oldest turn's first event, so a turn cut by a page boundary does not change
 // shape when the page above joins: a 260-event turn opens as the one row the whole log folds to.
 #[gpui::test]

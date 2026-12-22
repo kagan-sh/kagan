@@ -9,13 +9,13 @@ const CONTEXT: usize = 3;
 const LINE_CAP: usize = 100_000;
 const EDIT_CAP: usize = 1024;
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(in crate::kagan::chat) struct DiffBody {
     pub(in crate::kagan::chat) files: Vec<DiffFile>,
     pub(in crate::kagan::chat) more: bool,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(in crate::kagan::chat) struct DiffFile {
     pub(in crate::kagan::chat) path: String,
     pub(in crate::kagan::chat) lines: Vec<String>,

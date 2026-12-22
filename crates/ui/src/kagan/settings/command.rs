@@ -1,7 +1,7 @@
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
-use std::time::{Duration, Instant};
+use std::process::Command;
+use std::time::Duration;
 
 use gpui::{ClipboardItem, Context, IntoElement as _, ParentElement as _, Styled as _, div};
 use kg_kit::component::{ActiveTheme as _, h_flex};
@@ -53,26 +53,10 @@ pub(in crate::kagan) struct Check {
 
 // Runs a program and waits at most `limit`. `None` when it could not start or ran too long.
 fn within(program: &OsStr, args: &[&str], limit: Duration) -> Option<bool> {
-    let mut child = Command::new(program)
-        .args(args)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .ok()?;
-    let started = Instant::now();
-    loop {
-        match child.try_wait() {
-            Ok(Some(status)) => return Some(status.success()),
-            Ok(None) if started.elapsed() < limit => std::thread::sleep(Duration::from_millis(20)),
-            Ok(None) => {
-                _ = child.kill();
-                _ = child.wait();
-                return None;
-            }
-            Err(_) => return None,
-        }
-    }
+    let mut command = Command::new(program);
+    command.args(args);
+    let output = kg_core::capture(command, limit, || false).ok()?;
+    Some(output.code == 0)
 }
 
 // Asks the login shell, which sees the PATH a GUI app does not inherit.
