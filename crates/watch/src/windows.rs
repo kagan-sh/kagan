@@ -29,7 +29,6 @@ use windows_sys::Win32::System::IO::{
 use windows_sys::Win32::System::Threading::INFINITE;
 
 use crate::names::Names;
-use crate::retry::retry_arm;
 use crate::source::{Filter, Fingerprint, Folder, SourceEvent};
 
 const BUFFER_BYTES: usize = 16 * 1024;
@@ -304,7 +303,7 @@ impl FolderWatch {
     fn read_failed(&mut self, id: u64, error: &io::Error, events: &mut Vec<SourceEvent>) {
         if is_error(error, ERROR_NOTIFY_ENUM_DIR) {
             events.push(SourceEvent::Activity(id));
-            if retry_arm(
+            if crate::retry::retry_arm(
                 REARM_ATTEMPTS,
                 || self.start_read(),
                 |error| is_error(error, ERROR_NOTIFY_ENUM_DIR),

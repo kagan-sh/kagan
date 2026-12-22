@@ -10,8 +10,6 @@ use gpui::{
     HitboxBehavior, MouseDownEvent, Pixels, PlatformInput, Point, Task, Window,
     WindowCompositionSurface,
 };
-use raw_window_handle::RawWindowHandle;
-use windows::Win32::Foundation::HWND;
 
 mod capture;
 mod deliver;
@@ -19,11 +17,13 @@ mod handlers;
 mod input;
 pub(crate) mod keys;
 mod page;
+mod parent;
 pub(crate) mod pointer;
 pub(crate) mod protocol;
 mod webview;
 
 use deliver::deliver;
+use parent::raw_hwnd;
 use pointer::{PageCursor, set_cursor, style_for};
 use webview::RawWebView;
 
@@ -330,15 +330,6 @@ impl Drop for Platform {
 
 pub(crate) fn placed_bounds(bounds: Bounds<Pixels>, scale: f32) -> Bounds<gpui::DevicePixels> {
     bounds.to_device_pixels(scale)
-}
-
-fn raw_hwnd(window: &Window) -> Result<HWND, Error> {
-    use raw_window_handle::HasWindowHandle;
-    let handle = HasWindowHandle::window_handle(window).map_err(Error::io)?;
-    let RawWindowHandle::Win32(handle) = handle.as_raw() else {
-        return Err(Error::UnsupportedWindowHandle);
-    };
-    Ok(HWND(handle.hwnd.get() as _))
 }
 
 fn composed_visual(handle: Box<dyn std::any::Any>) -> Result<windows::core::IUnknown, Error> {

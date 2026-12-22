@@ -52,8 +52,8 @@ crates/core/src/thread/acp/session.rs 8
 crates/core/src/thread/acp/transport.rs 8
 crates/core/src/thread/agent.rs 18
 crates/core/src/thread/agent/files.rs 8
+crates/core/src/thread/agent/line.rs 4
 crates/core/src/thread/agent/note.rs 2
-crates/core/src/thread/agent/spec.rs 4
 crates/core/src/thread/archive.rs 11
 crates/core/src/thread/archive/purge.rs 11
 crates/core/src/thread/conversation/mod.rs 1

@@ -335,6 +335,7 @@ async fn collect_instruct(
 }
 
 mod files;
+mod line;
 pub(crate) mod note;
 mod spec;
 
@@ -342,8 +343,8 @@ pub(crate) use note::{note_in_mcp, note_with};
 
 use super::conversation::Start;
 use files::{environment, flags, write_agent_files};
+use line::{known, subcommand};
 pub(super) use spec::Known;
-use spec::{known, subcommand};
 
 pub(crate) async fn forget(this: &WeakEntity<Workspace>, ids: Vec<ThreadId>, cx: &mut AsyncApp) {
     let Ok((data_dir, rt)) = this.update(cx, |w, _| (w.data_dir.clone(), w.runtime.clone())) else {

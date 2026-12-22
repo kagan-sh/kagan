@@ -1,5 +1,5 @@
 use super::files::toml;
-use super::spec::AGENTS;
+use super::line::AGENTS;
 use super::*;
 
 #[test]

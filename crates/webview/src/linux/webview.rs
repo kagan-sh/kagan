@@ -23,7 +23,7 @@ use webkit2gtk::{
 };
 use x11::xlib;
 
-use crate::builder::Allowed;
+use crate::builder::{Allowed, painted_background};
 use crate::pending::{Eval, Pending};
 use crate::request::CustomProtocol;
 use crate::{Error, PageLoadEvent, Theme, WebViewBuilder};
@@ -109,10 +109,7 @@ impl RawWebView {
             .web_context(&context)
             .website_policies(&policies)
             .build();
-        apply_background(
-            &webview,
-            crate::builder::painted_background(transparent, background_color),
-        );
+        apply_background(&webview, painted_background(transparent, background_color));
         configure_settings(&webview);
         if let Some(input_context) = webview.input_method_context() {
             input_context.set_enable_preedit(false);
@@ -171,7 +168,7 @@ impl RawWebView {
         self.require_window()?;
         apply_background(
             &self.webview,
-            crate::builder::painted_background(self.transparent, Some(color)),
+            painted_background(self.transparent, Some(color)),
         );
         Ok(())
     }
