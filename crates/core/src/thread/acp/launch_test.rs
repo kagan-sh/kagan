@@ -355,3 +355,139 @@ fn a_symlinked_add_dir_is_not_repeated() {
     mount_worktree_git_dir("agy", &folder, &mut args);
     assert_eq!(args.len(), 2);
 }
+
+fn claude_adapter(data_dir: Option<PathBuf>, version: Option<&str>) -> AdapterRun {
+    AdapterRun {
+        stem: "claude".to_owned(),
+        adapter: kg_domain::npm_adapter("claude").unwrap(),
+        data_dir,
+        version: version.map(str::to_owned),
+    }
+}
+
+#[cfg(unix)]
+fn write_fake_claude(dir: &Path, version_output: &str) -> PathBuf {
+    use std::os::unix::fs::PermissionsExt as _;
+    let path = dir.join("claude");
+    std::fs::write(&path, format!("#!/bin/sh\necho '{version_output}'\n")).unwrap();
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    path
+}
+
+#[cfg(unix)]
+fn env_with_path(dir: &Path) -> ProgramEnvironment {
+    ProgramEnvironment {
+        path: dir.as_os_str().to_os_string(),
+        shell: OsString::from("/bin/sh"),
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn claude_cli_executable_passes_compatible_local_cli() {
+    let root = tempfile::tempdir().unwrap();
+    let claude = write_fake_claude(root.path(), "2.1.355 (Claude Code)");
+    let env = env_with_path(root.path());
+    let adapter = claude_adapter(None, None);
+    assert_eq!(
+        claude_cli_executable(
+            "claude --model opus",
+            Some(&adapter),
+            &[],
+            None,
+            Some(&env),
+            None
+        ),
+        Some(claude.into_os_string())
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn claude_cli_executable_skips_outdated_local_cli() {
+    let root = tempfile::tempdir().unwrap();
+    write_fake_claude(root.path(), "2.1.326 (Claude Code)");
+    let env = env_with_path(root.path());
+    let adapter = claude_adapter(None, None);
+    assert_eq!(
+        claude_cli_executable("claude", Some(&adapter), &[], None, Some(&env), None),
+        None
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn claude_cli_executable_reads_minimum_from_adapter_package_json() {
+    let root = tempfile::tempdir().unwrap();
+    let bin = root.path().join("bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    let pkg_dir = root.path().join(
+        "data/adapters/claude/versions/0.120.0/node_modules/@agentclientprotocol/claude-agent-acp",
+    );
+    std::fs::create_dir_all(&pkg_dir).unwrap();
+    std::fs::write(
+        pkg_dir.join("package.json"),
+        r#"{"minimumClaudeCodeVersion": "2.1.350"}"#,
+    )
+    .unwrap();
+    let env = env_with_path(&bin);
+    let adapter = claude_adapter(Some(root.path().join("data")), Some("0.120.0"));
+    write_fake_claude(&bin, "2.1.349 (Claude Code)");
+    assert_eq!(
+        claude_cli_executable("claude", Some(&adapter), &[], None, Some(&env), None),
+        None
+    );
+    let claude = write_fake_claude(&bin, "2.1.350 (Claude Code)");
+    assert_eq!(
+        claude_cli_executable("claude", Some(&adapter), &[], None, Some(&env), None),
+        Some(claude.into_os_string())
+    );
+}
+
+#[test]
+fn claude_cli_executable_respects_existing_overrides_and_adapter_stem() {
+    let adapter = claude_adapter(None, None);
+    let custom_env = vec![(
+        OsString::from(CLAUDE_CODE_EXECUTABLE),
+        OsString::from("/custom/claude"),
+    )];
+    assert_eq!(
+        claude_cli_executable("claude", Some(&adapter), &custom_env, None, None, None),
+        None
+    );
+    assert_eq!(
+        claude_cli_executable(
+            "claude",
+            Some(&adapter),
+            &[],
+            Some(OsStr::new("/env/claude")),
+            None,
+            None,
+        ),
+        None
+    );
+    let codex = AdapterRun {
+        stem: "codex".to_owned(),
+        adapter: kg_domain::npm_adapter("codex").unwrap(),
+        data_dir: None,
+        version: None,
+    };
+    assert_eq!(
+        claude_cli_executable("codex", Some(&codex), &[], None, None, None),
+        None
+    );
+    assert_eq!(
+        claude_cli_executable("claude", None, &[], None, None, None),
+        None
+    );
+}
+
+#[test]
+fn unsupported_batch_check_allows_claude_cmd_only() {
+    assert!(!is_unsupported_batch(Path::new("claude")));
+    assert!(!is_unsupported_batch(Path::new("bin/claude.exe")));
+    assert!(!is_unsupported_batch(Path::new("npm/claude.cmd")));
+    assert!(!is_unsupported_batch(Path::new("npm/CLAUDE.CMD")));
+    assert!(is_unsupported_batch(Path::new("bin/claude.bat")));
+    assert!(is_unsupported_batch(Path::new("bin/wrapper.cmd")));
+}
