@@ -13,7 +13,7 @@ use serde::Serialize;
 
 #[cfg(unix)]
 use super::before_connect;
-use super::host_listener::HostToken;
+use super::host_token::HostToken;
 use super::name;
 use crate::data_folder::{data_dir_from_env, non_empty};
 use crate::local_socket::Stream;
@@ -47,34 +47,6 @@ impl Client {
         #[cfg(unix)]
         before_connect(location)?;
         Self::connect(name(location)?)
-    }
-
-    pub(crate) fn connect_or_start(safe_mode: bool) -> io::Result<Self> {
-        let location = super::location()?;
-        match Self::open(&location) {
-            Ok(client) => return Ok(client),
-            Err(error) if error.kind() == io::ErrorKind::PermissionDenied => return Err(error),
-            Err(_) => {}
-        }
-        if non_empty(std::env::var_os("KG_NO_START")).is_some() {
-            return Err(io::Error::new(
-                io::ErrorKind::NotFound,
-                format!(
-                    "no kagan app is listening on {}; start it first",
-                    location.to_string_lossy()
-                ),
-            ));
-        }
-        super::start_headless(&location, safe_mode)?;
-        super::wait_for_socket(&location, super::START_TIMEOUT)
-            .map_err(|error| super::start_failed(&location, error))
-    }
-
-    pub(crate) fn connect_cli(safe_mode: bool, target: Option<&OsStr>) -> Result<Self, OpError> {
-        match target {
-            Some(target) => Self::connect_target(target),
-            None => Self::connect_or_start(safe_mode).map_err(OpError::from),
-        }
     }
 
     pub(crate) fn connect_target(target: &OsStr) -> Result<Self, OpError> {

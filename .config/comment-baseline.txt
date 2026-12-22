@@ -160,8 +160,9 @@ crates/kg/src/pipe.rs 13
 crates/kg/src/preview.rs 5
 crates/kg/src/prompt.rs 7
 crates/kg/src/signal.rs 4
-crates/kg/src/socket.rs 6
+crates/kg/src/socket.rs 4
 crates/kg/src/socket/location.rs 11
+crates/kg/src/socket/start.rs 2
 crates/plugins/src/authoring/contributions.rs 18
 crates/plugins/src/authoring/development.rs 3
 crates/plugins/src/authoring/manifest/check.rs 1

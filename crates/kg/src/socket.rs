@@ -1,12 +1,10 @@
 use std::{
     io::{self, Write},
-    process::{Command, Stdio},
     sync::{
         Arc,
         atomic::{AtomicUsize, Ordering},
     },
     thread,
-    time::{Duration, Instant},
 };
 
 #[cfg(test)]
@@ -33,11 +31,11 @@ use std::collections::BTreeMap;
 pub(crate) use crate::local_socket::bind;
 use crate::local_socket::{Listener, Stream};
 
-const START_TIMEOUT: Duration = Duration::from_secs(10);
-
 mod client;
 pub(crate) mod host_listener;
+pub(crate) mod host_token;
 mod location;
+pub(crate) mod start;
 pub(crate) mod v1;
 pub(crate) use client::Client;
 
@@ -194,59 +192,6 @@ fn refuse(mut stream: Stream) -> io::Result<()> {
 
 fn answer(stream: Stream, host: &Arc<dyn v1::Host>) -> io::Result<()> {
     v1::accept(v1::Conn::local(stream), host, None)
-}
-
-pub(crate) fn wait_for_socket(location: &std::ffi::OsStr, timeout: Duration) -> io::Result<Client> {
-    let deadline = Instant::now() + timeout;
-    loop {
-        match Client::open(location) {
-            Ok(client) => return Ok(client),
-            Err(error) if error.kind() == io::ErrorKind::PermissionDenied => return Err(error),
-            Err(error) if Instant::now() > deadline => return Err(error),
-            Err(_) => thread::sleep(Duration::from_millis(50)),
-        }
-    }
-}
-
-// The app we started may have died on the data folder lock, because another app holds it. Say so,
-// rather than a plain timeout.
-fn start_failed(location: &std::ffi::OsStr, error: io::Error) -> io::Error {
-    let holder = crate::data_folder::data_dir_from_env()
-        .and_then(|dir| crate::data_folder::folder_holder(&dir))
-        .ok()
-        .flatten();
-    match holder {
-        Some(holder) => io::Error::other(format!(
-            "this data folder is in use by {holder}, and no app answers on {}",
-            location.to_string_lossy()
-        )),
-        None => error,
-    }
-}
-
-fn start_headless(location: &std::ffi::OsStr, safe_mode: bool) -> io::Result<()> {
-    let mut command = Command::new(std::env::current_exe()?);
-    if safe_mode {
-        command.arg("--safe-mode");
-    }
-    command
-        .arg("--headless")
-        .env("KG_SOCKET", location)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null());
-    #[cfg(unix)]
-    std::os::unix::process::CommandExt::process_group(&mut command, 0);
-    #[cfg(windows)]
-    {
-        use windows_sys::Win32::System::Threading::{CREATE_NO_WINDOW, DETACHED_PROCESS};
-        crate::pipe::stop_inheriting_std_handles();
-        std::os::windows::process::CommandExt::creation_flags(
-            &mut command,
-            DETACHED_PROCESS | CREATE_NO_WINDOW,
-        );
-    }
-    command.spawn().map(drop)
 }
 
 #[cfg(test)]

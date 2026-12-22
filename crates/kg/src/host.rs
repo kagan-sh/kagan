@@ -9,7 +9,7 @@ use clap::Subcommand;
 use kg_domain::OpError;
 use serde::Serialize;
 
-use crate::{app, out, socket::host_listener::HostToken};
+use crate::{app, out, socket::host_token::HostToken};
 
 const MACOS_LABEL: &str = "sh.kagan.host";
 const LINUX_UNIT: &str = "kagan-host.service";

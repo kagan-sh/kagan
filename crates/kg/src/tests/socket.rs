@@ -335,7 +335,7 @@ fn connect_or_start_uses_the_socket_that_is_already_listening() {
 fn a_socket_that_appears_is_accepted_and_a_missed_deadline_is_not() {
     let dir = tempfile::tempdir().unwrap();
     let location = socket::location_in(dir.path()).unwrap();
-    let Err(missed) = socket::wait_for_socket(&location, std::time::Duration::ZERO) else {
+    let Err(missed) = socket::start::wait_for_socket(&location, std::time::Duration::ZERO) else {
         panic!("a missing socket answered");
     };
     assert!(missed.raw_os_error().is_some() || missed.kind() == std::io::ErrorKind::NotFound);
@@ -347,7 +347,7 @@ fn a_socket_that_appears_is_accepted_and_a_missed_deadline_is_not() {
             .unwrap()
             .unwrap()
     });
-    let client = socket::wait_for_socket(&location, std::time::Duration::from_secs(2))
+    let client = socket::start::wait_for_socket(&location, std::time::Duration::from_secs(2))
         .unwrap_or_else(|error| panic!("{error}"));
     drop(client);
     drop(ready.join().unwrap());
@@ -643,7 +643,7 @@ fn wait_for_socket_stops_at_once_on_a_refused_socket() {
     std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o777)).unwrap();
     let started = std::time::Instant::now();
     let Err(error) =
-        socket::wait_for_socket(located.as_os_str(), std::time::Duration::from_secs(10))
+        socket::start::wait_for_socket(located.as_os_str(), std::time::Duration::from_secs(10))
     else {
         panic!("a refused socket answered");
     };
@@ -839,9 +839,12 @@ use kg_protocol::{
     HostFrame, PROTOCOL_VERSION, ServerHello, Topic, encode_line,
 };
 
-use crate::socket::host_listener::{HostToken, bind_loopback, serve_loopback};
 use crate::socket::v1::transport::Transport;
 use crate::socket::v1::{self, Conn, Host, HostSnapshot};
+use crate::socket::{
+    host_listener::{bind_loopback, serve_loopback},
+    host_token::HostToken,
+};
 
 struct TestHost {
     bus: CoreEventBus,
