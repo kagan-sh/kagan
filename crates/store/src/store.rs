@@ -5,6 +5,7 @@ use std::path::Path;
 use rusqlite::{Connection, OpenFlags};
 
 mod automation;
+mod deletion;
 mod environment;
 mod event;
 mod interaction;

@@ -228,13 +228,14 @@ crates/store/src/lib.rs 2
 crates/store/src/schema.rs 15
 crates/store/src/store.rs 12
 crates/store/src/store/automation.rs 5
-crates/store/src/store/environment.rs 11
+crates/store/src/store/deletion.rs 14
+crates/store/src/store/environment.rs 1
 crates/store/src/store/event.rs 26
 crates/store/src/store/interaction.rs 1
 crates/store/src/store/queue.rs 2
 crates/store/src/store/saved_program.rs 1
 crates/store/src/store/screen.rs 8
-crates/store/src/store/thread.rs 14
+crates/store/src/store/thread.rs 10
 crates/terminal/src/grid.rs 16
 crates/terminal/src/leader.rs 10
 crates/terminal/src/lib.rs 1
