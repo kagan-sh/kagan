@@ -141,24 +141,17 @@ async fn on_worker<R: Send + Unpin + 'static>(
     }
 }
 
-pub(crate) struct Runtime {
-    _driver: Task<()>,
-}
-
-impl Runtime {
-    pub(crate) fn start(
-        cx: &mut Context<PluginHost>,
-        id: PluginId,
-        script: Script,
-        bridge: Bridge,
-        wakeup: async_channel::Receiver<()>,
-    ) -> Self {
-        let script = Rc::new(RefCell::new(script));
-        let driver = cx.spawn(async move |this, cx| {
-            drive(this, cx, &script, &bridge, &wakeup, &id).await;
-        });
-        Self { _driver: driver }
-    }
+pub(crate) fn start(
+    cx: &mut Context<PluginHost>,
+    id: PluginId,
+    script: Script,
+    bridge: Bridge,
+    wakeup: async_channel::Receiver<()>,
+) -> Task<()> {
+    let script = Rc::new(RefCell::new(script));
+    cx.spawn(async move |this, cx| {
+        drive(this, cx, &script, &bridge, &wakeup, &id).await;
+    })
 }
 
 struct Step {

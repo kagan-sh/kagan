@@ -31,7 +31,11 @@ use serde_json::Value;
 pub use contributions::{Contributions, Follows, PanelContribution, Placement, StatusContribution};
 pub(crate) use discover::{Discovered, discover};
 pub(crate) use host::PluginHostGlobal;
-pub use host::{MountError, PluginHost, init, init_safe_mode};
+/// Starts the plugin host without running installed plugins. Call after `Workspace::open`.
+pub use host::init;
+/// Starts the plugin host with safe mode forced for this run.
+pub use host::init_safe_mode;
+pub use host::{MountError, PluginHost, contributions};
 pub use index::shown;
 pub use manifest::{AgentChoice, OLD_UI_SENTENCE, Setting, ViewGrant, ViewScheme, WEB_UI_SINCE};
 pub use page::{MESSAGE_CAP, PageFileError, SCHEME, parse_message, read_plugin_file};
@@ -58,21 +62,6 @@ const INSTRUCT_CAP: usize = 4096;
 const INSTRUCT_TOTAL: usize = 16 * 1024;
 // What every reader but the plugin sees for a secret setting that holds a value.
 const SET: &str = "set";
-
-/// Enabled contributions, discovered without executing plugin code.
-///
-/// # Errors
-/// When the plugin host has not been initialized.
-pub fn contributions(cx: &App) -> Result<Vec<(PluginId, Contributions)>> {
-    let host = PluginHost::try_global(cx)
-        .ok_or_else(|| OpError::Failed("the plugin host is unavailable".into()))?;
-    Ok(host
-        .read(cx)
-        .active
-        .iter()
-        .map(|(id, active)| (id.clone(), active.manifest.ui.clone()))
-        .collect())
-}
 
 pub use command::{CommandKind, CommandWhen};
 pub use commands::{CommandContribution, KeySource};

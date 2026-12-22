@@ -79,44 +79,6 @@ impl CommandContribution {
     }
 }
 
-#[derive(Default)]
-pub(crate) struct CommandState {
-    global_on: Option<bool>,
-    thread_on: BTreeMap<ThreadId, bool>,
-    global_title: Option<String>,
-    thread_titles: BTreeMap<ThreadId, String>,
-}
-
-impl CommandState {
-    fn on(&self, thread: Option<&ThreadId>) -> Option<bool> {
-        thread
-            .and_then(|thread| self.thread_on.get(thread).copied())
-            .or(self.global_on)
-    }
-
-    fn title(&self, thread: Option<&ThreadId>) -> Option<&str> {
-        thread
-            .and_then(|thread| self.thread_titles.get(thread).map(String::as_str))
-            .or(self.global_title.as_deref())
-    }
-
-    fn set_on(&mut self, thread: Option<ThreadId>, on: bool) {
-        if let Some(thread) = thread {
-            self.thread_on.insert(thread, on);
-        } else {
-            self.global_on = Some(on);
-        }
-    }
-
-    fn set_title(&mut self, thread: Option<ThreadId>, title: String) {
-        if let Some(thread) = thread {
-            self.thread_titles.insert(thread, title);
-        } else {
-            self.global_title = Some(title);
-        }
-    }
-}
-
 pub(crate) fn checked_command_title(text: &str) -> std::result::Result<String, HostError> {
     if text.trim().is_empty() {
         return Err(HostError::new(

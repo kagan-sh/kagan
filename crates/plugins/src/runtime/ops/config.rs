@@ -9,8 +9,7 @@ use crate::manifest::{self, AgentChoice, Setting, approved};
 use crate::{PluginHost, Result};
 
 use super::approve::approve_folder;
-use super::record;
-use crate::host::{Hold, hold};
+use crate::host::{Hold, hold, record};
 
 pub(in crate::runtime::ops) async fn config(
     host: &Entity<PluginHost>,

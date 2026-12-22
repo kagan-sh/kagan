@@ -8,12 +8,12 @@ use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
 use async_channel::Receiver;
-use gpui::{Context, Entity, Subscription};
-use kg_core::{Runtime, Workspace, WorkspaceEvent};
+use gpui::App;
+use kg_core::{Runtime, WorkspaceEvent};
 use kg_domain::{EventKind, OpError, PluginPreview, PreviewId};
 use kg_process::Process;
 
-use crate::{PluginHost, Result};
+use crate::Result;
 
 const READY_WITHIN: Duration = Duration::from_secs(20);
 const QUIT_WITHIN: Duration = Duration::from_secs(3);
@@ -54,25 +54,14 @@ pub(crate) struct Previews {
     running: BTreeMap<PreviewId, Running>,
     starting: BTreeSet<PreviewId>,
     pub(crate) exe: PathBuf,
-    _events: Subscription,
-    _quit: Subscription,
 }
 
 impl Previews {
-    pub(crate) fn new(workspace: &Entity<Workspace>, cx: &mut Context<PluginHost>) -> Self {
+    pub(crate) fn new() -> Self {
         Self {
             running: BTreeMap::new(),
             starting: BTreeSet::new(),
             exe: std::env::current_exe().unwrap_or_default(),
-            _events: cx.subscribe(workspace, |host, _, event: &WorkspaceEvent, cx| {
-                end_on(&mut host.previews, event, cx);
-            }),
-            // The app is quitting and cannot wait, so each preview is asked to quit and its
-            // watch ends at once. Each preview's own quit ends its programs.
-            _quit: cx.on_app_quit(|host, _| {
-                host.previews.quit_all();
-                std::future::ready(())
-            }),
         }
     }
 
@@ -127,6 +116,21 @@ impl Previews {
         old.into_iter().next()
     }
 
+    pub(crate) fn end_on(&mut self, event: &WorkspaceEvent, cx: &App) {
+        let WorkspaceEvent::Event { event, .. } = event else {
+            return;
+        };
+        if !matches!(event.kind, EventKind::Archived | EventKind::Deleted) {
+            return;
+        }
+        let exe = self.exe.clone();
+        let thread = event.thread_id.clone();
+        let runtime = crate::runtime::app_runtime(cx);
+        for running in self.take_where(|running| running.info.thread_id.as_ref() == Some(&thread)) {
+            drop(shut_down_later(running, &exe, &runtime));
+        }
+    }
+
     // Ends every preview's watch at once and asks each app to quit, without waiting for it.
     pub(crate) fn quit_all(&mut self) {
         let exe = self.exe.clone();
@@ -134,21 +138,6 @@ impl Previews {
             running.watch.kill();
             drop(ask_quit_detached(&exe, &running.info));
         }
-    }
-}
-
-fn end_on(previews: &mut Previews, event: &WorkspaceEvent, cx: &mut Context<PluginHost>) {
-    let WorkspaceEvent::Event { event, .. } = event else {
-        return;
-    };
-    if !matches!(event.kind, EventKind::Archived | EventKind::Deleted) {
-        return;
-    }
-    let exe = previews.exe.clone();
-    let thread = event.thread_id.clone();
-    let runtime = crate::runtime::app_runtime(cx);
-    for running in previews.take_where(|running| running.info.thread_id.as_ref() == Some(&thread)) {
-        drop(shut_down_later(running, &exe, &runtime));
     }
 }
 

@@ -3,15 +3,14 @@ use std::path::PathBuf;
 use gpui::{AsyncApp, Entity};
 use kg_core::{Requester, Workspace};
 use kg_domain::{
-    Op, OpError, OpResult, Plugin, PluginId, PluginOp, PreferenceOp, ProjectId, ProjectOp, Slot,
-    SlotChoice, ThreadId, ThreadOp, UpdateTarget,
+    Op, OpError, OpResult, Plugin, PluginOp, PreferenceOp, ProjectId, ProjectOp, Slot, SlotChoice,
+    ThreadId, ThreadOp, UpdateTarget,
 };
 use serde_json::Value;
 
 use crate::ask::ask;
-use crate::host::activate;
 use crate::jobs::Job;
-use crate::{Discovered, PluginHost, Result};
+use crate::{PluginHost, Result};
 
 use approve::{choose, options};
 use config::config;
@@ -270,30 +269,4 @@ async fn cli(host: &Entity<PluginHost>, call: CliCall, cx: &mut AsyncApp) -> Res
         stdout: text("stdout"),
         stderr: text("stderr"),
     })
-}
-
-// Starts a plugin. A start that fails leaves its reason on the plugin, in place of any older one.
-async fn start(
-    host: &Entity<PluginHost>,
-    record: &Plugin,
-    discovered: Option<Discovered>,
-    cx: &mut AsyncApp,
-) -> Result<()> {
-    let started = activate(host, record, discovered, cx).await;
-    if let Err(error) = &started {
-        let (id, reason) = (record.id.clone(), error.to_string());
-        host.update(cx, |host, _| {
-            host.warnings.insert(id, reason);
-        });
-    }
-    if started.is_ok() {
-        host.update(cx, |host, _| host.clear_runtime_failure(&record.id));
-        crate::host::load_status(host, &record.id, cx).await;
-    }
-    started
-}
-
-fn record(host: &Entity<PluginHost>, id: &PluginId, cx: &mut AsyncApp) -> Result<Plugin> {
-    host.read_with(cx, |host, _| host.records.get(id).cloned())
-        .ok_or_else(|| OpError::NotFound(format!("plugin {id} is not installed")))
 }

@@ -10,7 +10,7 @@ use serde_json::{Map, Value};
 use crate::manifest::{self, AgentChoice, Grant, Setting};
 use crate::{Discovered, Level, Result, command, discover, runtime::blocking, schedule};
 
-use super::{Active, Hold, PluginHost, hold};
+use super::{Active, Hold, PluginHost, hold, load_status};
 
 pub(crate) async fn activate(
     host: &Entity<PluginHost>,
@@ -113,6 +113,26 @@ pub(crate) async fn activate(
     paused.commit();
     hold(host, Hold::Activation, cx).await;
     Ok(())
+}
+
+pub(crate) async fn start(
+    host: &Entity<PluginHost>,
+    record: &kg_domain::Plugin,
+    discovered: Option<Discovered>,
+    cx: &mut AsyncApp,
+) -> Result<()> {
+    let started = activate(host, record, discovered, cx).await;
+    if let Err(error) = &started {
+        let (id, reason) = (record.id.clone(), error.to_string());
+        host.update(cx, |host, _| {
+            host.warnings.insert(id, reason);
+        });
+    }
+    if started.is_ok() {
+        host.update(cx, |host, _| host.clear_runtime_failure(&record.id));
+        load_status(host, &record.id, cx).await;
+    }
+    started
 }
 
 async fn stored_grant(

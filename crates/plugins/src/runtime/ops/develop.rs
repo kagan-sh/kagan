@@ -10,8 +10,7 @@ use crate::{PluginHost, Result};
 
 use super::approve::{approve, choose, options};
 use super::install::keep;
-use super::{record, start};
-use crate::host::{Hold, hold};
+use crate::host::{Hold, hold, record, start};
 
 pub(in crate::runtime::ops) async fn new(
     _host: &Entity<PluginHost>,

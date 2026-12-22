@@ -5,7 +5,7 @@ use gpui::{App, AppContext as _, AsyncApp, Context, Entity, Task, WeakEntity};
 use kg_domain::{OpError, PluginId};
 use serde_json::Value;
 
-use super::{Active, Bridge, Loaded, Loading, PluginHost, ScriptRuntime, failed_earlier};
+use super::{Active, Bridge, Loaded, Loading, PluginHost, engine, failed_earlier};
 use crate::discover::Schema;
 use crate::jobs::Jobs;
 use crate::manifest::{self, Setting, Tool};
@@ -438,7 +438,7 @@ impl PluginHost {
             sidecar,
             watches,
         } = loaded;
-        let runtime = ScriptRuntime::start(cx, id.clone(), script, bridge, wakeup);
+        let driver = engine::start(cx, id.clone(), script, bridge, wakeup);
         let Some(active) = self.active.get_mut(id).filter(|active| {
             active
                 .loading
@@ -454,7 +454,7 @@ impl PluginHost {
             return Err(unloaded());
         };
         active.loaded = Some(Loaded {
-            _runtime: runtime,
+            _driver: driver,
             jobs: jobs.clone(),
             processes,
             downloads,

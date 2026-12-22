@@ -15,8 +15,7 @@ use crate::source::{Fetched, Named, Source, checkout, fetch, redact, remote_comm
 use crate::{PluginHost, Result, migrate};
 
 use super::approve::approve;
-use super::{record, start};
-use crate::host::{Hold, hold};
+use crate::host::{Hold, hold, record, start};
 
 // Holds the install slot. Dropping it frees the slot, even when the install is cancelled, and
 // tells the windows, which read the slot from the host.

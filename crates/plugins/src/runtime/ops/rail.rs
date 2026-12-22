@@ -3,7 +3,7 @@ use kg_core::Workspace;
 use kg_domain::{Op, OpError, OpResult, PluginId, PreferenceOp, RailAction, prefs};
 use serde_json::Value;
 
-use super::record;
+use crate::host::record;
 use crate::{PluginHost, Result};
 
 // Hiding only moves an icon, and undoing it is one command, so no person is asked. Only hiding
