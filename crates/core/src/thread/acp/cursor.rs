@@ -1,7 +1,7 @@
 use gpui::{AsyncApp, WeakEntity};
 use kg_domain::{Cursor, EventKind, Role, ThreadId};
 
-use super::client::Replay;
+use super::event::Replay;
 use super::map;
 use crate::Workspace;
 use crate::common::closed;

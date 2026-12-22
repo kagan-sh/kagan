@@ -10,17 +10,6 @@ use crate::host::database::Result;
 use crate::workspace::{forward, runtime};
 use crate::{PluginRequest, Workspace, skill};
 
-const CLAUDE_PERMISSION_FLAGS: &[&str] = &[
-    "--dangerously-skip-permissions",
-    "--allow-dangerously-skip-permissions",
-];
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Start {
-    First,
-    Again,
-}
-
 pub(crate) struct Integration {
     pub(crate) env: Vec<(OsString, OsString)>,
     pub(crate) args: Vec<OsString>,
@@ -32,15 +21,6 @@ pub(crate) struct Integration {
     /// `--plugin-dir` flag.
     pub(crate) plugin: Option<PathBuf>,
     pub(crate) allow_native_subagents: bool,
-}
-
-#[derive(Clone, Copy)]
-pub(super) enum Known {
-    Claude,
-    Codex,
-    Kimi,
-    OpenCode,
-    Pi,
 }
 
 pub(super) async fn variables(
@@ -324,57 +304,6 @@ fn joined(warning: Option<String>, text: String) -> String {
     }
 }
 
-const AGENTS: &[(&str, Known)] = &[
-    ("claude", Known::Claude),
-    ("codex", Known::Codex),
-    ("kimi", Known::Kimi),
-    ("opencode", Known::OpenCode),
-    ("pi", Known::Pi),
-];
-
-fn known(program: &Path) -> Option<Known> {
-    let stem = program.file_stem()?.to_str()?;
-    AGENTS
-        .iter()
-        .find(|(name, _)| *name == stem)
-        .map(|(_, kind)| *kind)
-}
-
-// Claude takes no flag before a subcommand, so kagan adds nothing to a line that names one. Codex
-// takes its flags before a subcommand, so its overrides always apply. The other programs take flags
-// before a subcommand, and a subcommand line is not a conversation.
-fn subcommand(known: Known, args: &[String]) -> bool {
-    let spec = known.spec();
-    if spec.subcommands.is_empty() {
-        return false;
-    }
-    if matches!(known, Known::Claude) {
-        return args
-            .iter()
-            .find(|arg| !CLAUDE_PERMISSION_FLAGS.iter().any(|flag| arg == flag))
-            .is_some_and(|arg| spec.subcommands.contains(&arg.as_str()));
-    }
-    first_word(args, spec.value_flags).is_some_and(|arg| spec.subcommands.contains(&arg))
-}
-
-// The first argument that is not a flag, past the values of `value_flags`.
-fn first_word<'a>(args: &'a [String], value_flags: &[&str]) -> Option<&'a str> {
-    let mut args = args.iter();
-    while let Some(text) = args.next() {
-        if text == "--" {
-            return args.next().map(String::as_str);
-        }
-        if text.starts_with('-') {
-            if !text.contains('=') && value_flags.contains(&text.as_str()) {
-                args.next();
-            }
-            continue;
-        }
-        return Some(text);
-    }
-    None
-}
-
 async fn collect_instruct(
     this: &WeakEntity<Workspace>,
     record: &kg_domain::Thread,
@@ -411,7 +340,10 @@ mod spec;
 
 pub(crate) use note::{note_in_mcp, note_with};
 
+use super::conversation::Start;
 use files::{environment, flags, write_agent_files};
+pub(super) use spec::Known;
+use spec::{known, subcommand};
 
 pub(crate) async fn forget(this: &WeakEntity<Workspace>, ids: Vec<ThreadId>, cx: &mut AsyncApp) {
     let Ok((data_dir, rt)) = this.update(cx, |w, _| (w.data_dir.clone(), w.runtime.clone())) else {

@@ -4,7 +4,7 @@ use std::time::{Duration, Instant};
 
 use kg_domain::{ToolCall, ToolKind, ToolLocation};
 
-use super::super::client::AcpEvent;
+use super::super::event::AcpEvent;
 use super::{
     ChunkBatcher, MESSAGE_FLUSH_AFTER, THOUGHT_FLUSH_AFTER, joined, unattended_read_allowed,
 };

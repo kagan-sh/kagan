@@ -171,7 +171,7 @@ pub(crate) async fn edit_sent(
     if super::acp::start(
         this,
         &thread,
-        super::agent::Start::Again,
+        super::conversation::Start::Again,
         Open::Edit(edit),
         cx,
     )

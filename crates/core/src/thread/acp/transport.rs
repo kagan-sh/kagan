@@ -2,6 +2,7 @@ use std::collections::VecDeque;
 #[cfg(unix)]
 use std::fs::File;
 use std::process::{ExitStatus, Stdio};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -11,9 +12,26 @@ use kg_terminal::Exit;
 
 use crate::runtime::Runtime;
 
-use super::client::{AcpError, AcpEvent, Launch};
+use super::event::{AcpError, AcpEvent};
 use super::proto::{self, Message};
-use super::startup::Progress;
+use super::start::Launch;
+
+#[derive(Clone, Default)]
+pub(super) struct Progress(Arc<AtomicU64>);
+
+impl Progress {
+    pub(super) fn new() -> Self {
+        Self::default()
+    }
+
+    pub(super) fn bump(&self) {
+        self.0.fetch_add(1, Ordering::Relaxed);
+    }
+
+    pub(super) fn generation(&self) -> u64 {
+        self.0.load(Ordering::Relaxed)
+    }
+}
 
 pub(super) const EXIT_GRACE: Duration = Duration::from_secs(2);
 const EXIT_POLL: Duration = Duration::from_millis(20);

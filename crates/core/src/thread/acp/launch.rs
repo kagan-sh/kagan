@@ -5,16 +5,18 @@ use gpui::{AsyncApp, WeakEntity};
 use kg_domain::semver::Version;
 use kg_domain::{ChatProtocol, OpError, ThreadId};
 
-use super::super::program::{AdapterRun, resolve_acp_in};
+use super::command::resolve_acp_in;
 use crate::Workspace;
 use crate::common::closed;
 use crate::host::database::Result;
 use crate::host::program::{ProgramEnvironment, locate, search_path, version_of};
-use crate::thread::agent::{self, Start};
+use crate::thread::agent;
+use crate::thread::conversation::Start;
+use crate::thread::program::AdapterRun;
 use crate::thread::terminal::utf8_locale;
 use crate::workspace::runtime;
 
-use super::client::{Launch, Opening, Session};
+use super::start::{Launch, Opening, Session};
 use super::wire::{EnvVariable, McpServerStdio};
 
 const CLAUDE_CODE_EXECUTABLE: &str = "CLAUDE_CODE_EXECUTABLE";

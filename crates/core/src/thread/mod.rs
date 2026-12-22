@@ -25,13 +25,15 @@ pub(crate) mod turn_state;
 pub(crate) use agent::note_with;
 pub(crate) use archive::sweep_archived;
 
+#[cfg(test)]
+pub(crate) use acp::command::resolve_acp;
 pub(crate) use gitdir::linked_git_common_dir;
 pub(crate) use halt::{retire, stop};
 pub(crate) use interaction::{Ask, answer, cancel, clear_pending};
 pub(crate) use options::choose as choose_options;
-pub(crate) use program::{AcpForwardedOptions, resolve_program};
 #[cfg(test)]
-pub(crate) use program::{ResolveError, resolve_acp};
+pub(crate) use program::ResolveError;
+pub(crate) use program::{AcpForwardedOptions, resolve_program};
 pub(crate) use read::{wait, wait_event};
 pub(crate) use run::{PreparedRun, commit as commit_run};
 pub(crate) use run_state::{Extras, Run, Shown, StopReason, Watch};
@@ -553,7 +555,7 @@ async fn terminal_op(
 pub(crate) async fn start_program(
     this: &WeakEntity<Workspace>,
     thread: &Entity<Thread>,
-    start: agent::Start,
+    start: conversation::Start,
     cx: &mut AsyncApp,
 ) -> Result<()> {
     let id = thread.read_with(cx, |thread, _| thread.record.id.clone());

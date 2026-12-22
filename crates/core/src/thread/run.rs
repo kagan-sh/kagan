@@ -10,7 +10,7 @@ mod prepared;
 
 pub(crate) use prepared::PreparedRun;
 
-use super::program::resolve_acp_in;
+use super::acp::command::resolve_acp_in;
 use super::{clean_title, resolve_program};
 use crate::Workspace;
 use crate::common::{closed, id};
@@ -293,7 +293,7 @@ pub(crate) async fn commit(
     .map_err(crate::common::closed)?;
     Workspace::refresh(this, cx).await?;
     let entity = crate::workspace::thread(this, &record.id, cx)?;
-    super::start_program(this, &entity, super::agent::Start::First, cx).await?;
+    super::start_program(this, &entity, super::conversation::Start::First, cx).await?;
     Ok(OpResult::Thread(
         entity.read_with(cx, |thread, _| thread.record.clone()),
     ))

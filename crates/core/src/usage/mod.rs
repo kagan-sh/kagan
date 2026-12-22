@@ -1,15 +1,18 @@
 mod agy;
+mod answer;
 mod ask;
 mod claude;
+mod cli;
 mod codex;
 mod http;
 
 use std::collections::BTreeMap;
-use std::ffi::OsString;
-use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use kg_domain::{UsageAccount, UsageOp, UsageProvider, UsageStatus};
+
+use answer::Answer;
+use cli::{Cli, Search};
 
 use crate::runtime::Runtime;
 
@@ -29,39 +32,6 @@ struct Entry {
     read_at: Instant,
     next_ask: Instant,
     busy_runs: usize,
-}
-
-pub(super) struct Answer {
-    pub(super) account: UsageAccount,
-    pub(super) busy: bool,
-}
-
-#[derive(Clone)]
-enum Search {
-    Off,
-    Login,
-    #[cfg(any(test, feature = "test"))]
-    Path {
-        path: Option<OsString>,
-        home: Option<PathBuf>,
-    },
-}
-
-impl Search {
-    fn folders(&self) -> Option<(Option<OsString>, Option<PathBuf>)> {
-        match self {
-            Self::Off => None,
-            Self::Login => Some((kg_process::user_path(), crate::host::program::user_home())),
-            #[cfg(any(test, feature = "test"))]
-            Self::Path { path, home } => Some((path.clone(), home.clone())),
-        }
-    }
-}
-
-#[derive(Clone)]
-struct Cli {
-    search: Search,
-    timeout: Duration,
 }
 
 #[derive(Clone)]
@@ -240,39 +210,4 @@ fn read(provider: UsageProvider, sources: &Sources, now: i64) -> Option<Answer> 
         UsageProvider::Codex => codex::read(&sources.codex, now),
         UsageProvider::Agy => agy::read(&sources.agy, now),
     }
-}
-
-pub(super) fn plain(provider: UsageProvider, status: UsageStatus, now: i64) -> Answer {
-    Answer {
-        account: UsageAccount {
-            provider,
-            email: None,
-            plan: None,
-            windows: Vec::new(),
-            status,
-            fetched_at: Some(now),
-        },
-        busy: false,
-    }
-}
-
-pub(super) fn error(message: &str) -> UsageStatus {
-    UsageStatus::Error {
-        message: message.to_owned(),
-    }
-}
-
-pub(super) fn as_text(value: &serde_json::Value) -> Option<String> {
-    value
-        .as_str()
-        .filter(|text| !text.is_empty())
-        .map(str::to_owned)
-}
-
-pub(super) fn as_time(value: &serde_json::Value) -> Option<i64> {
-    value
-        .as_str()?
-        .parse::<jiff::Timestamp>()
-        .ok()
-        .map(jiff::Timestamp::as_second)
 }

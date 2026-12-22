@@ -4,9 +4,9 @@ use gpui::{AsyncApp, WeakEntity};
 use kg_domain::{EventKind, NoticeSeverity, OpError, Role, ThreadId};
 
 use super::EditOutcome;
-use super::client::AcpEvent;
 use super::cursor::cursor_event;
 use super::end::turn_done;
+use super::event::AcpEvent;
 use super::map;
 use super::session::{Opened, session_opened};
 use crate::Workspace;

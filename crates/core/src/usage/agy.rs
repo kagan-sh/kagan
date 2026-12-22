@@ -10,7 +10,8 @@ use std::time::Duration;
 use kg_domain::{UsageAccount, UsageProvider, UsageStatus, UsageWindow};
 use serde_json::Value;
 
-use super::{Answer, Cli, as_text, as_time, error, plain};
+use super::answer::{Answer, as_text, as_time, error, plain};
+use super::cli::Cli;
 
 const PROGRAM: &str = "agy";
 const ARGS: &[&str] = &["usage", "--json"];

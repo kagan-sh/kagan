@@ -89,7 +89,7 @@ pub(crate) async fn prepare(
         EnvironmentSpec::ProjectDefault => {
             let runtime = crate::workspace::runtime(this, cx)?;
             return Ok(Prepared::Checkout(
-                canonical(project.path.clone(), &runtime).await?,
+                checkout::canonical(project.path.clone(), &runtime).await?,
             ));
         }
         EnvironmentSpec::ProjectOn { branch: requested } => {
@@ -225,12 +225,6 @@ async fn reserve_path(database: &Database, mut environment: Environment) -> Resu
             Ok(environment)
         })
         .await
-}
-
-async fn canonical(path: PathBuf, runtime: &crate::runtime::Runtime) -> Result<PathBuf> {
-    Ok(runtime
-        .spawn_blocking(move || dunce::canonicalize(path))
-        .await?)
 }
 
 fn slug(value: &str, fallback: &str) -> String {
@@ -505,20 +499,11 @@ fn provision(
             return settle_setup(project, environment, variables, consent);
         }
     }
-    make_ready(&mut environment)?;
+    script::make_ready(&mut environment)?;
     Ok(Provisioned {
         environment,
         notices: Vec::new(),
     })
-}
-
-// Points the environment at its canonical folder and marks it ready; on failure it is unchanged.
-fn make_ready(environment: &mut Environment) -> std::io::Result<()> {
-    environment.path = dunce::canonicalize(&environment.path)?;
-    environment.status = EnvironmentStatus::Ready;
-    environment.retire_at = None;
-    environment.error = None;
-    Ok(())
 }
 
 fn settle_setup(

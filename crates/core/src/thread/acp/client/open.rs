@@ -2,23 +2,38 @@ use std::path::PathBuf;
 
 use futures::channel::mpsc;
 
+use super::super::active::Active;
 use super::super::adapter;
+use super::super::event::{AcpError, AcpEvent, Replay, Restored, SessionSupport};
 use super::super::guard;
+use super::super::link::AcpCommand;
+use super::super::link::FileSupport;
 use super::super::map;
 use super::super::option::Options;
 use super::super::proto::{Connection, RpcError, SessionEvent};
-use super::super::startup::{self, Progress, Stop, Timing};
+use super::super::start::{Opening, Session};
+use super::super::startup::{self, Stop, Timing};
+use super::super::transport::Progress;
 use super::super::wire::{
     ClientCapabilities, ClientSessionCapabilities, ForkSessionRequest, ForkSessionResponse,
     InitializeRequest, InitializeResponse, LoadSessionRequest, LoadSessionResponse, McpServerStdio,
     Meta, NewSessionRequest, NewSessionResponse, ProtocolVersion, SessionCursorsCapabilities,
     SystemPrompt,
 };
+use crate::runtime::Runtime;
+use crate::thread::program::AdapterRun;
+
 use super::serve::serve;
-use super::{
-    AcpError, AcpEvent, Active, FileSupport, Opening, Replay, Restored, Session, SessionSupport,
-    Wiring,
-};
+
+pub(super) struct Wiring<'a> {
+    pub(super) folder: PathBuf,
+    pub(super) session: Session,
+    pub(super) adapter: Option<AdapterRun>,
+    pub(super) events: &'a async_channel::Sender<AcpEvent>,
+    pub(super) commands: async_channel::Receiver<AcpCommand>,
+    pub(super) runtime: &'a Runtime,
+    pub(super) progress: Progress,
+}
 
 struct Handshake {
     files: FileSupport,

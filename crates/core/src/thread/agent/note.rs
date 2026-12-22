@@ -2,7 +2,7 @@ use std::path::Path;
 
 use kg_domain::Link;
 
-use super::{Known, known, subcommand};
+use super::spec::{Known, known, subcommand};
 
 pub(crate) fn note_with(id: &str, instructions: &str, extra: &str) -> String {
     let mut text = format!(

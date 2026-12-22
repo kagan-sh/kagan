@@ -1,4 +1,4 @@
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use gpui::{AsyncApp, WeakEntity};
 use kg_domain::{EnvironmentStatus, OpError, Project, ProjectBranch, ProjectId, ProjectKind};
@@ -21,7 +21,7 @@ pub(super) async fn project_on(
         ));
     }
     let runtime = crate::workspace::runtime(this, cx)?;
-    let path = super::canonical(project.path.clone(), &runtime).await?;
+    let path = canonical(project.path.clone(), &runtime).await?;
     let moves = {
         let path = path.clone();
         let requested = requested.clone();
@@ -68,4 +68,10 @@ fn same_folder(left: &Path, right: &Path) -> bool {
         (Ok(left), Ok(right)) => left == right,
         _ => left == right,
     }
+}
+
+pub(super) async fn canonical(path: PathBuf, runtime: &crate::runtime::Runtime) -> Result<PathBuf> {
+    Ok(runtime
+        .spawn_blocking(move || dunce::canonicalize(path))
+        .await?)
 }

@@ -11,7 +11,8 @@ use crate::common::{closed, missing};
 use crate::host::database::Result;
 use crate::{Thread, Workspace, WorkspaceEvent};
 
-use super::agent::{self, Start};
+use super::agent;
+use super::conversation::Start;
 use super::halt::status;
 use super::resolve_program;
 use super::run_state::{Run, Shown};

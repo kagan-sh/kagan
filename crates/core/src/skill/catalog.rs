@@ -265,8 +265,7 @@ impl Catalog {
                 .push(format!("duplicate {source:?} skill {name}; both dropped"));
         }
         for (name, loaded) in tier {
-            if matches!(source, SkillSource::User | SkillSource::Project) && super::reserved(&name)
-            {
+            if matches!(source, SkillSource::User | SkillSource::Project) && reserved(&name) {
                 self.errors.push(format!(
                     "{source:?} skill {name} uses the reserved kg- prefix; dropped"
                 ));
@@ -353,4 +352,8 @@ fn files_in(root: &Path, folder: &Path, files: &mut Vec<PathBuf>) -> Result<()> 
         }
     }
     Ok(())
+}
+
+pub(super) fn reserved(name: &str) -> bool {
+    name.starts_with("kg-")
 }

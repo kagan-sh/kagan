@@ -1,5 +1,6 @@
 mod install;
 mod notes;
+mod whats_new;
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -14,6 +15,7 @@ use serde::Deserialize;
 use crate::host::database::{Database, Result};
 use crate::runtime::Runtime;
 pub use install::Target;
+pub use whats_new::WhatsNew;
 
 // A test build can name its own key. Nothing at runtime can replace it.
 const KEY: &str = match option_env!("KG_UPDATE_KEY") {
@@ -32,13 +34,6 @@ struct Manifest {
     #[serde(default)]
     notes_markdown: Option<String>,
     platforms: HashMap<String, Asset>,
-}
-
-/// Release notes cached from the manifest for a version.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct WhatsNew {
-    pub version: String,
-    pub markdown: String,
 }
 
 #[derive(Clone, Deserialize)]
@@ -119,7 +114,18 @@ impl Updater {
             let load_database = database.clone();
             let automatic_database = database.clone();
             let automatic_runtime = runtime.clone();
-            let load = notes::load(load_database, cx);
+            let load = cx.spawn(async move |this: gpui::WeakEntity<Self>, cx| {
+                let (notes, seen) = notes::saved(&load_database).await;
+                _ = this.update(cx, |this, cx| {
+                    if this.notes.is_none() {
+                        this.notes = notes;
+                    }
+                    if this.seen.is_none() {
+                        this.seen = seen;
+                    }
+                    cx.notify();
+                });
+            });
             Self {
                 version: current(),
                 target,

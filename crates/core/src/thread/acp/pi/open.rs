@@ -3,8 +3,9 @@ use std::ffi::OsString;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 
-use super::super::client::{Opening, Restored};
-use super::super::startup::Progress;
+use super::super::event::Restored;
+use super::super::start::Opening;
+use super::super::transport::Progress;
 use super::map;
 use super::rpc::Rpc;
 use super::wire::{self};

@@ -1,6 +1,6 @@
 use kg_domain::{UsageProvider, UsageStatus};
 
-use super::super::Search;
+use super::super::cli::Search;
 use super::{Cli, TIMEOUT, answer, read};
 
 const FIXTURE: &str = r#"{"status":"SUCCESS","command":{"name":"usage","data":{"groups":[{"name":"Gemini Models","buckets":[{"id":"gemini-weekly","window":"weekly","remaining_fraction":0.9252,"reset_time":"2026-12-18T16:25:06Z"},{"id":"gemini-5h","window":"5h","remaining_fraction":0.7308,"reset_time":"2026-12-11T21:25:06Z"}]},{"name":"Claude and GPT models","buckets":[{"id":"3p-weekly","window":"weekly","remaining_fraction":1},{"id":"3p-5h","window":"5h","remaining_fraction":1}]}]}}}"#;

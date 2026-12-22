@@ -84,7 +84,7 @@ pub(crate) async fn restore(
                 }
             }
             let mut environment = environment;
-            super::make_ready(&mut environment)?;
+            super::script::make_ready(&mut environment)?;
             Ok(environment)
         })
         .await?;

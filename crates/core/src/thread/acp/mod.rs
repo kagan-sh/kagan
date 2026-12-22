@@ -5,15 +5,18 @@ use crate::Thread;
 use crate::Workspace;
 use crate::common::closed;
 use crate::host::database::Result;
-use crate::thread::agent::Start;
+use crate::thread::conversation::Start;
 use crate::thread::turn_state::Source;
 
+mod active;
 pub(super) mod adapter;
 mod attach;
 mod client;
+pub(super) mod command;
 mod consume;
 mod cursor;
 mod end;
+mod event;
 #[cfg(any(test, feature = "test"))]
 pub(crate) mod fake;
 mod guard;
@@ -28,6 +31,7 @@ mod prompt;
 mod proto;
 mod seen;
 mod session;
+mod start;
 mod startup;
 mod transport;
 mod wire;
@@ -36,13 +40,13 @@ mod wire;
 #[path = "acp_test.rs"]
 mod tests;
 
-use client::Opening;
 use consume::consume;
 use end::withdraw_questions;
 use link::AcpCommand;
 pub(crate) use link::{Acp, Edit, EditOutcome};
 pub(crate) use option::last_options;
 pub(super) use prompt::prompt;
+use start::Opening;
 
 const NO_AGENT: &str = "the agent is not running; start the thread again";
 const NOT_A_TERMINAL: &str =

@@ -12,8 +12,8 @@ use crate::thread::finish::{End, ended, stopped};
 
 use super::Run;
 use super::Shown;
-use super::agent::Start;
 use super::screen::keep_screen;
+use crate::thread::conversation::Start;
 use crate::thread::halt::status;
 
 /// Asks a running program to end and marks the thread stopping. Its exit records the stop and keeps

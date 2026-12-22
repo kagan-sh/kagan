@@ -1,7 +1,8 @@
 use gpui::{AsyncApp, WeakEntity};
 use kg_domain::{EventKind, MODE_CATEGORY, NoticeSeverity, ThreadId, ThreadOption};
 
-use super::client::{AcpEvent, Active};
+use super::active::Active;
+use super::event::AcpEvent;
 use super::map;
 use super::wire::{
     SessionConfigOption, SessionModeState, SetSessionConfigOptionRequest, SetSessionModeRequest,
