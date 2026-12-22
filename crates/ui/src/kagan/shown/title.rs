@@ -12,9 +12,10 @@ use super::super::Kagan;
 use super::super::controls::{
     MenuKey, bound_strokes, dispatch, menu_item_with_keys, menu_popup, reported, state_mark, tip,
 };
-use super::{ThreadPick, thread_menu_with_head};
+use super::thread_menu_with_head;
 use crate::design::{IconButton, SpaceStep, space};
 use crate::kagan::actions::{RenameThread, StopThread, ThreadActions};
+use crate::kagan::shown::state::ThreadPick;
 use crate::theme::{SpaceScale as _, TypeScale as _};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;

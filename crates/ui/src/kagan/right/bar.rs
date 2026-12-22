@@ -1,3 +1,4 @@
+use crate::kagan::right::state::{ActivatePanelHeader, BUILT_IN, FULL_CONTEXT, Fill, ToggleFill};
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, Context, ElementId, FontWeight, InteractiveElement as _, IntoElement,
@@ -11,12 +12,11 @@ use kg_kit::icons::IconName;
 use crate::theme::{SpaceStep, TypeScale as _, fixed, space};
 
 use super::tabs::{self, CloseTab};
-use super::{ActivatePanelHeader, BUILT_IN, Fill, Tab, ToggleFill, plugin_body};
-use crate::design::tab_stop;
-use crate::design::text_width;
+use super::{Tab, plugin_body};
+use crate::design::{tab_stop, text_width};
 use crate::kagan::Kagan;
 use crate::kagan::controls::menu_popup;
-use crate::kagan::surface::{Slot, body_id, fills};
+use crate::kagan::surface::slot::{Slot, body_id, fills};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 pub(super) fn tab_body(
@@ -161,7 +161,7 @@ fn full_button(kagan: &Kagan, window: &mut Window, cx: &mut Context<Kagan>) -> A
     let focus = tab_stop(window, cx, "right-full-focus");
     div()
         .id("right-full")
-        .key_context(super::FULL_CONTEXT)
+        .key_context(FULL_CONTEXT)
         .on_action(cx.listener(|this, _: &ToggleFill, window, cx| this.toggle_fill(window, cx)))
         .ui_observe_as(Facts {
             selected: Some(kagan.right.fill == Fill::Window),
@@ -297,7 +297,11 @@ fn built_in_tab(
     cx: &mut Context<Kagan>,
 ) -> AnyElement {
     let id = tab.id().into_owned();
-    let focus = tab_stop(window, cx, ElementId::Name(super::header_focus(&id).into()));
+    let focus = tab_stop(
+        window,
+        cx,
+        ElementId::Name(crate::kagan::right::state::header_focus(&id).into()),
+    );
     kagan.right.headers.insert(id.clone(), focus.clone());
     let active = selected == Some(tab);
     let header = format!("{id}-header");

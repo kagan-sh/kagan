@@ -1,9 +1,9 @@
+use crate::theme::palette::token_color;
 #[cfg(test)]
 use std::cell::Cell;
 use std::time::Duration;
 
-use gpui::{Animation, App, Font, Hsla, Styled, px, rgb};
-use kg_domain::Color;
+use gpui::{Animation, App, Font, Hsla, Styled, px};
 use kg_kit::component::ActiveTheme as _;
 
 mod terminal;
@@ -43,7 +43,7 @@ pub(crate) enum SpaceStep {
     Xxl,
 }
 
-pub(crate) use catalog::look;
+pub(crate) use crate::theme::state::look;
 
 pub(crate) fn space(step: SpaceStep, cx: &App) -> f32 {
     let space = look(cx).space;
@@ -217,35 +217,29 @@ pub(crate) fn load_fonts(cx: &mut App) {
     }
 }
 
-pub(crate) fn token_color(color: Color) -> Hsla {
-    rgb(color.rgb()).into()
-}
-
 mod catalog;
 mod colors;
-mod palette;
+pub(super) mod palette;
 mod tokens;
 mod watch;
 
 pub(crate) use tokens::{FOCUS_WIDTH, disabled_ink, fixed, scrim};
 
+pub(crate) use crate::theme::state::Families;
+pub(crate) use crate::theme::state::{CatalogEntry, Density, Notice, Source, ThemeState};
+#[cfg(test)]
+use crate::theme::watch::read_user;
 #[cfg(test)]
 pub(crate) use catalog::follow_system;
 #[cfg(test)]
-use catalog::read_user;
-#[cfg(test)]
 pub(crate) use catalog::set_look_for_test;
-pub(crate) use catalog::{
-    CatalogEntry, Density, Notice, Source, ThemeState, copy_id, follow_plugins, init_in, new_theme,
-    swatches, watch_system,
-};
+pub(crate) use catalog::{copy_id, follow_plugins, init_in, new_theme, swatches, watch_system};
 #[cfg(all(test, unix))]
 pub(crate) use colors::brand_color;
 #[cfg(test)]
 use colors::config;
 pub(crate) use colors::{
-    Families, Tone, added, cursor_color, quiet_ink, terminal_color, terminal_ground,
-    terminal_selection,
+    Tone, added, cursor_color, quiet_ink, terminal_color, terminal_ground, terminal_selection,
 };
 #[cfg(test)]
 use kg_domain::ThemeFile;
@@ -253,5 +247,6 @@ use kg_domain::ThemeFile;
 use kg_kit::component::ThemeMode;
 #[cfg(test)]
 use palette::{FJORD_DARK, FJORD_LIGHT, builtins, default_theme, fjord, palette};
+mod state;
 #[cfg(test)]
 mod tests;

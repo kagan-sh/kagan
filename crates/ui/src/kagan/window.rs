@@ -1,32 +1,18 @@
 #[cfg(target_os = "macos")]
 use super::dock;
-use super::{Kagan, MIN_HEIGHT, TITLE, attention, layout, notify, web_panel};
-use crate::kagan::dispatch;
+use super::{Kagan, MIN_HEIGHT, attention, layout, notify, web_panel};
+use crate::kagan::actions::TITLE;
+use crate::kagan::main_window::{MainWindow, Pending, front};
 
 use gpui::{
-    Action, AnyWindowHandle, App, AppContext as _, Context, Entity, Global, Task, WeakEntity,
-    Window, WindowBounds, WindowOptions, px, size,
+    AnyWindowHandle, App, AppContext as _, Entity, Task, WindowBounds, WindowOptions, px, size,
 };
-use kg_domain::{Op, ProjectId, ThreadId, WindowOp};
+use kg_domain::ProjectId;
 use kg_plugins::HostUi;
-
-type Pending = Box<dyn FnOnce(&mut Kagan, &mut Window, &mut Context<Kagan>)>;
-
-enum MainWindow {
-    Opening {
-        waiters: Vec<async_channel::Sender<gpui::Result<()>>>,
-        pending: Vec<Pending>,
-    },
-    Open {
-        handle: AnyWindowHandle,
-        kagan: WeakEntity<Kagan>,
-    },
-}
-impl Global for MainWindow {}
 
 #[cfg(test)]
 pub(crate) fn open(cx: &mut App) -> Task<gpui::Result<Entity<Kagan>>> {
-    let opening = crate::open_root_window(window_options(cx), cx, |window, cx| {
+    let opening = crate::presentation::open_root_window(window_options(cx), cx, |window, cx| {
         cx.new(|cx| Kagan::new(window, cx))
     });
     cx.spawn(async move |cx| {
@@ -78,7 +64,7 @@ fn show_then(cx: &mut App, mut act: Option<Pending>) -> Task<gpui::Result<()>> {
         };
         waiters.push(starter);
     }
-    let opening = crate::open_root_window(window_options(cx), cx, |window, cx| {
+    let opening = crate::presentation::open_root_window(window_options(cx), cx, |window, cx| {
         cx.new(|cx| Kagan::new(window, cx))
     });
     cx.spawn(async move |cx| {
@@ -195,23 +181,6 @@ pub(crate) fn watch_waiting(cx: &mut App) {
     notify::watch(cx);
 }
 
-pub(crate) fn shows(id: &ThreadId, cx: &App) -> bool {
-    cx.try_global::<MainWindow>()
-        .and_then(|open| match open {
-            MainWindow::Open { kagan, .. } => kagan.upgrade(),
-            MainWindow::Opening { .. } => None,
-        })
-        .is_some_and(|kagan| kagan.read(cx).shown_thread(cx).as_ref() == Some(id))
-}
-
-pub(crate) fn front(cx: &App) -> Option<(AnyWindowHandle, Entity<Kagan>)> {
-    let open = cx.try_global::<MainWindow>()?;
-    match open {
-        MainWindow::Open { handle, kagan } => Some((*handle, kagan.upgrade()?)),
-        MainWindow::Opening { .. } => None,
-    }
-}
-
 // Kagan's own windows: the main window and the About window, sorted by WindowId. A plugin's
 // windows are never among them, hidden or not.
 pub(crate) fn kagan_windows(cx: &App) -> Vec<AnyWindowHandle> {
@@ -260,51 +229,12 @@ pub(crate) fn show_plugin_settings(cx: &mut App) -> Task<gpui::Result<()>> {
     show_then(cx, Some(Box::new(Kagan::manage_plugins)))
 }
 
-pub(crate) fn open_thread(id: &ThreadId, cx: &mut App) {
-    with_front(cx, |kagan, window, cx| kagan.open_thread(id, window, cx));
-}
-
-pub(crate) fn show_preview(thread: Option<ThreadId>, path: String, cx: &mut App) {
-    if front(cx).is_none() {
-        return;
-    }
-    crate::presentation::activate(cx);
-    with_front(cx, |kagan, window, cx| {
-        if let Some(id) = thread.as_ref()
-            && kagan.shown_thread(cx).as_ref() != Some(id)
-        {
-            kagan.select(id.clone(), window, cx);
-        }
-        kagan.show_preview(thread, path, window, cx);
-    });
-}
-
 pub(crate) fn start_plugin(cx: &mut App) -> Task<gpui::Result<()>> {
     show_then(cx, Some(Box::new(Kagan::add_plugin)))
 }
 
 pub(crate) fn start_skill(cx: &mut App) -> Task<gpui::Result<()>> {
     show_then(cx, Some(Box::new(Kagan::ask_for_skill)))
-}
-
-pub(crate) fn with_front(
-    cx: &mut App,
-    act: impl FnOnce(&mut Kagan, &mut Window, &mut Context<Kagan>),
-) {
-    let Some((handle, kagan)) = front(cx) else {
-        return;
-    };
-    _ = cx.update_window(handle, |_, window, cx| {
-        kagan.update(cx, |kagan, cx| act(kagan, window, cx));
-    });
-}
-
-pub(super) fn dispatch(op: WindowOp, cx: &mut App) {
-    dispatch::logged(Op::Window(op), cx);
-}
-
-pub(super) fn bind<A: Action>(cx: &mut App, op: WindowOp) {
-    cx.on_action(move |_: &A, cx| dispatch(op, cx));
 }
 
 pub(crate) fn release_window(this: &mut Kagan, cx: &mut App) {

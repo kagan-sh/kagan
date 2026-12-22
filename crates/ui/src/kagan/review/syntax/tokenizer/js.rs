@@ -1,6 +1,5 @@
-use super::code::attribute_end;
-use super::{
-    Token, byte, emit, ident_end, is_ident_start, punctuation_or_step, quoted_end, tag_close,
+use crate::kagan::review::syntax::tokenizer::lex::{
+    Token, byte, emit, ident_end, is_ident_start, punctuation_or_step, quoted_end, step, tag_close,
 };
 
 pub(super) fn looks_like_jsx(text: &str, i: usize) -> bool {
@@ -75,4 +74,30 @@ pub(super) fn jsx_tag(text: &str, start: usize, base: usize, out: &mut Vec<Token
         i = punctuation_or_step(text, i, bytes[i], base, out);
     }
     len
+}
+
+pub(super) fn attribute_end(text: &str, start: usize) -> usize {
+    let mut i = start;
+    while byte(text, i) == Some(b'[') {
+        i += 1;
+    }
+    let mut depth = 1usize;
+    while i < text.len() {
+        match byte(text, i) {
+            Some(b'[') => {
+                depth += 1;
+                i += 1;
+            }
+            Some(b']') => {
+                depth -= 1;
+                i += 1;
+                if depth == 0 {
+                    return i;
+                }
+            }
+            Some(b'"') => i = quoted_end(text, i, b'"', true),
+            _ => i = step(text, i),
+        }
+    }
+    text.len()
 }

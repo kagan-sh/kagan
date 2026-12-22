@@ -7,9 +7,11 @@ use kg_domain::{
 use kg_kit::component::theme::HighlightTheme;
 use kg_plugins::HostUi;
 
-use super::colors::{Families, highlight};
+use super::colors::highlight;
 use super::*;
 use crate::tests::kagan::{host_then, wait_until};
+use crate::theme::state::Families;
+use kg_domain::Color;
 
 const NAMES: [Ansi; 16] = [
     Ansi::Black,

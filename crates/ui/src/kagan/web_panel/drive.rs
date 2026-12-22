@@ -1,11 +1,10 @@
+use crate::kagan::web_panel::frame;
+use crate::kagan::web_panel::native::pages::{Pages, SlotMeta, own_origin};
 use std::time::Duration;
 
 use gpui::{AnyWindowHandle, App, AsyncApp, Entity};
 use kg_core::Workspace;
 use kg_domain::{OpError, PluginId};
-
-use super::native::Pages;
-use crate::kagan::browser::chrome;
 
 const WAIT: Duration = Duration::from_secs(10);
 const REMOTE_PAGE: &str =
@@ -23,7 +22,7 @@ fn held<'a>(
     plugin: &PluginId,
     panel: &str,
     cx: &'a App,
-) -> Option<&'a crate::web_page::Held<String, super::native::SlotMeta>> {
+) -> Option<&'a crate::web_page::Held<String, SlotMeta>> {
     cx.try_global::<Pages>()?
         .pages
         .iter()
@@ -37,7 +36,7 @@ pub(crate) fn panels(cx: &App) -> Vec<(String, PluginId, String)> {
             .iter()
             .map(|page| {
                 (
-                    super::node_id(&page.key),
+                    frame::node_id(&page.key),
                     page.meta.plugin.clone(),
                     page.meta.panel.clone(),
                 )
@@ -66,10 +65,6 @@ fn has_fake(_plugin: &PluginId, _panel: &str) -> bool {
 pub(crate) fn has_page(plugin: &PluginId, panel: &str, cx: &App) -> bool {
     held(plugin, panel, cx)
         .is_some_and(|page| has_fake(plugin, panel) || page.state.view().is_some())
-}
-
-pub(super) fn own_origin(plugin: &PluginId, url: &str) -> bool {
-    url.is_empty() || crate::web::allows_navigation(&plugin.0, url)
 }
 
 fn is_remote(plugin: &PluginId, url: &str) -> bool {
@@ -148,7 +143,9 @@ async fn evaluate(
         })
     })?;
     match target {
-        Target::View(view) => chrome::evaluate_view(&view, script, handle, WAIT, cx).await,
+        Target::View(view) => {
+            crate::kagan::browser::evaluate::evaluate_view(&view, script, handle, WAIT, cx).await
+        }
         #[cfg(test)]
         Target::Fake => {
             if let Some(hold) = super::tests::take_hold(plugin, panel) {

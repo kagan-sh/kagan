@@ -9,10 +9,10 @@ use kg_domain::ProjectKind;
 use kg_kit::component::ActiveTheme as _;
 use kg_kit::component::{h_flex, v_flex};
 
-use super::{BranchPick, Branches, Fold, StartFolder, base_label};
 use crate::kagan::Kagan;
 use crate::kagan::actions::{ToggleStartFold, UseChatLink, UseTerminalLink};
 use crate::kagan::controls::dispatch;
+use crate::kagan::start::state::{BranchPick, Branches, Fold, StartFolder, base_label};
 use crate::ui_observe::UiObserveExt as _;
 
 impl Kagan {

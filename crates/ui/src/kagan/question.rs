@@ -550,3 +550,7 @@ fn answer(
 #[cfg(test)]
 #[path = "question_test.rs"]
 mod tests;
+
+pub(super) fn body_id(id: &str) -> String {
+    format!("ask-body-{id}")
+}

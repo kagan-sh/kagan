@@ -1,3 +1,6 @@
+use crate::kagan::skills::state::{
+    LeaveSkills, OpenRow, Page, ROW_CONTEXT, Save, Sort, source_label,
+};
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, Context, ElementId, Focusable as _, InteractiveElement as _, IntoElement,
@@ -9,7 +12,7 @@ use kg_kit::component::menu::PopupMenuItem;
 use kg_kit::component::tooltip::Tooltip;
 use kg_kit::component::{FocusableExt as _, Icon, IconName, Sizable as _, h_flex, v_flex};
 
-use super::{LeaveSkills, New, Page, Save, Sort};
+use super::New;
 use crate::design;
 use crate::design::{Empty, PageClose, PageHeader};
 use crate::kagan::controls::note;
@@ -305,15 +308,6 @@ fn filter_label(filter: Option<SkillSource>) -> &'static str {
     }
 }
 
-pub(super) fn source_label(source: SkillSource) -> &'static str {
-    match source {
-        SkillSource::Bundled => "Built in",
-        SkillSource::Plugin => "Plugin",
-        SkillSource::User => "Yours",
-        SkillSource::Project => "Project",
-    }
-}
-
 fn source_icon(source: SkillSource) -> IconName {
     match source {
         SkillSource::Bundled => IconName::Cpu,
@@ -461,7 +455,7 @@ fn row(skill: &Skill, window: &mut Window, cx: &mut Context<Page>) -> impl IntoE
         .id(gpui::ElementId::Name(
             format!("skill-row-{}", skill.name).into(),
         ))
-        .key_context(super::ROW_CONTEXT)
+        .key_context(ROW_CONTEXT)
         .track_focus(&focus)
         .focus_visible(|line| line.border_1().border_color(cx.theme().ring))
         .w_full()
@@ -483,7 +477,7 @@ fn row(skill: &Skill, window: &mut Window, cx: &mut Context<Page>) -> impl IntoE
             hint: Some(skill.description.clone().into()),
             ..Facts::button(skill.name.clone())
         })
-        .on_action(cx.listener(move |this, _: &super::OpenRow, _, cx| {
+        .on_action(cx.listener(move |this, _: &OpenRow, _, cx| {
             this.open(opened.clone(), cx);
         }))
         .on_click(cx.listener(move |this, _, _, cx| this.open(name.clone(), cx)))

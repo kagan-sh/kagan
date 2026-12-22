@@ -8,8 +8,9 @@ use kg_kit::component::ActiveTheme as _;
 use kg_kit::component::tooltip::Tooltip;
 
 use super::super::part::MessageMark;
-use super::{ChatView, Plot, share};
+use super::ChatView;
 use crate::design::{Diamond, SpaceStep, fixed, space};
+use crate::kagan::chat::meridian::plot::{Plot, share};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 

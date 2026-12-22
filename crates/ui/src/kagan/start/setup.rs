@@ -9,9 +9,10 @@ use kg_domain::{ProjectId, SetupFile};
 use kg_kit::component::ActiveTheme as _;
 use kg_kit::component::v_flex;
 
-use super::{StartFolder, setup_announcement, setup_script};
+use super::{setup_announcement, setup_script};
 use crate::kagan::Kagan;
 use crate::kagan::controls::note;
+use crate::kagan::start::state::StartFolder;
 use crate::ui_observe::UiObserveExt as _;
 
 // The lines the consent card draws. A longer script says the rest is not shown, the same note as

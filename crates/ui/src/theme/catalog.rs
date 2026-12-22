@@ -1,4 +1,7 @@
-use std::path::{Path, PathBuf};
+use crate::theme::state::{
+    CatalogEntry, Density, Families, FontPrefs, Notice, Source, ThemeOwner, ThemeState,
+};
+use std::path::PathBuf;
 use std::time::Duration;
 
 use gpui::SharedString;
@@ -7,83 +10,23 @@ use gpui::{
     Task, Window, px,
 };
 use kg_domain::{
-    Appearance, DEFAULT_THEME, Look, Op, OpError, OpResult, Palette, PreferenceOp, Space,
-    ThemeFile, ThemeOp, ThemeSettings, prefs,
+    Appearance, DEFAULT_THEME, Look, Op, OpError, OpResult, PreferenceOp, Space, ThemeFile,
+    ThemeOp, ThemeSettings, prefs,
 };
 use kg_kit::component::ThemeMode;
 use kg_plugins::PluginHost;
 
 use kg_core::{Workspace, WorkspaceEvent};
 
-use super::colors::{Families, apply};
+use super::colors::apply;
 use super::palette::{builtins, default_theme, palette, reserved};
-use crate::theme::token_color;
+use crate::theme::palette::token_color;
 
 const HOVER_INTENT: Duration = Duration::from_millis(120);
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) enum Source {
-    Builtin,
-    User,
-    Plugin(String),
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct CatalogEntry {
-    pub(crate) id: String,
-    pub(crate) source: Source,
-    pub(crate) file: Result<ThemeFile, String>,
-}
-
-pub(crate) struct Notice(pub(crate) String);
-
-pub(crate) struct ThemeState {
-    pub(crate) catalog: Vec<CatalogEntry>,
-    pub(crate) settings: ThemeSettings,
-    pub(crate) density: Density,
-    /// Families that can set Latin text: symbol and emoji faces are left out.
-    pub(crate) installed_fonts: Vec<String>,
-    /// The text families whose letters all share one width.
-    pub(crate) monospace_fonts: Vec<String>,
-    all_fonts: Vec<String>,
-    // Built when the fonts or the preferences load, not per frame.
-    icon_fonts: Option<FontFallbacks>,
-    font_prefs: FontPrefs,
-    // The card's id and theme while a card previews; the saved theme is `applied`.
-    preview: Option<(String, ThemeFile)>,
-    focus_preview: bool,
-    hover: Option<String>,
-    hover_task: Option<Task<()>>,
-    pub(crate) palette: Palette,
-    pub(crate) error: Option<String>,
-    dir: PathBuf,
-    user: Vec<CatalogEntry>,
-    plugins: Vec<CatalogEntry>,
-    applied: ThemeFile,
-    pub(crate) applied_id: Option<String>,
-    builtins: Vec<CatalogEntry>,
-    system: ThemeMode,
-    pub(crate) mode: ThemeMode,
-    _watch: Task<()>,
-    _changed: Subscription,
-    plugins_changed: Option<Subscription>,
-    load: Task<()>,
-    fonts_load: Task<()>,
-}
-
 impl EventEmitter<Notice> for ThemeState {}
 
-struct ThemeOwner(Entity<ThemeState>);
 impl Global for ThemeOwner {}
-
-/// How close the rows and the spacing sit. The theme file sets the default; this scales it.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(crate) enum Density {
-    Compact,
-    #[default]
-    Default,
-    Roomy,
-}
 
 impl Density {
     pub(crate) fn parse(text: &str) -> Self {
@@ -121,11 +64,6 @@ impl Density {
         look.control = by(look.control);
         look
     }
-}
-
-pub(crate) fn look(cx: &App) -> Look {
-    cx.try_global::<ThemeOwner>()
-        .map_or_else(Look::default, |owner| owner.0.read(cx).look())
 }
 
 #[cfg(test)]
@@ -505,12 +443,6 @@ impl ThemeState {
         Ok(file)
     }
 }
-/// The font names the person saved. An empty name is the theme's own font.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub(crate) struct FontPrefs {
-    pub(crate) ui: String,
-    pub(crate) terminal: String,
-}
 
 fn text_of(result: Result<OpResult, OpError>) -> String {
     match result {
@@ -519,7 +451,7 @@ fn text_of(result: Result<OpResult, OpError>) -> String {
     }
 }
 
-fn icon_fonts(installed: &[String], mono: &str) -> Vec<String> {
+pub(super) fn icon_fonts(installed: &[String], mono: &str) -> Vec<String> {
     let mono = bare(mono);
     let mut fonts: Vec<String> = installed
         .iter()
@@ -656,32 +588,6 @@ pub(crate) fn copy_id(cx: &App) -> String {
 pub(crate) fn init_in(dir: PathBuf, cx: &mut App) {
     let state = cx.new(|cx| ThemeState::new(dir, cx));
     cx.set_global(ThemeOwner(state));
-}
-
-pub(super) fn read_user(dir: &Path) -> Vec<CatalogEntry> {
-    let mut user = Vec::new();
-    if let Ok(entries) = std::fs::read_dir(dir) {
-        for entry in entries.flatten() {
-            let path = entry.path();
-            if path.extension().is_none_or(|ext| ext != "json") {
-                continue;
-            }
-            let Some(id) = path.file_stem().and_then(|id| id.to_str()) else {
-                continue;
-            };
-            if reserved(id) || !kg_domain::valid_theme_id(id) {
-                continue;
-            }
-            let file = ThemeFile::read(&path).map_err(|error| error.to_string());
-            user.push(CatalogEntry {
-                id: id.into(),
-                source: Source::User,
-                file,
-            });
-        }
-    }
-    user.sort_by(|a, b| a.id.cmp(&b.id));
-    user
 }
 
 #[cfg(test)]

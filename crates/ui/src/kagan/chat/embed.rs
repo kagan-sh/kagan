@@ -5,20 +5,12 @@ use gpui::{
 use kg_domain::ThreadId;
 use kg_kit::component::v_flex;
 
-use super::ChatView;
 use super::composer::COLUMN;
 use crate::design;
 use crate::design::geometry::chat::EMBED_INSET;
-use crate::kagan::Kagan;
-use crate::kagan::Shown;
-use crate::kagan::screen::Center;
-
-// Where a chat is drawn. The center's chat owns the window's keyboard; an embed never takes it.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Place {
-    Center,
-    Embedded,
-}
+use crate::kagan::chat::view::ChatView;
+use crate::kagan::screen::state::Center;
+use crate::kagan::{Kagan, Shown};
 
 // The embedded chats on screen, oldest first. The center's chat is not here: the screen owns it.
 #[derive(Default)]

@@ -1,3 +1,5 @@
+use crate::kagan::usage::limit::mono;
+use crate::kagan::usage::state::{CONTEXT, Next, Previous, Usage};
 use gpui::{
     AnyElement, App, ElementId, Entity, FocusHandle, Hsla, InteractiveElement as _, IntoElement,
     ParentElement as _, Styled as _, Window, div, px,
@@ -5,7 +7,6 @@ use gpui::{
 use kg_domain::{UsageAccount, UsageOp, UsageProvider, UsageStatus, UsageWindow};
 use kg_kit::component::{ActiveTheme as _, StyledExt as _, h_flex, v_flex};
 
-use super::Usage;
 use super::limit::{elapsed, limit_row};
 use crate::design::IconButton;
 use crate::kagan::controls::control;
@@ -137,11 +138,11 @@ fn panel_body(stops: Vec<FocusHandle>, body: impl IntoElement) -> AnyElement {
     div()
         .id("usage-body")
         .w(px(WIDTH))
-        .key_context(super::CONTEXT)
-        .on_action(move |_: &super::Next, window, cx| {
+        .key_context(CONTEXT)
+        .on_action(move |_: &Next, window, cx| {
             crate::kagan::focus_ring::step(&forward, false, window, cx);
         })
-        .on_action(move |_: &super::Previous, window, cx| {
+        .on_action(move |_: &Previous, window, cx| {
             crate::kagan::focus_ring::step(&backward, true, window, cx);
         })
         .child(body)
@@ -367,15 +368,6 @@ fn issue_line(id: impl Into<ElementId>, text: String, tone: Hsla, cx: &App) -> A
         .px(px(space(SpaceStep::Sm, cx)))
         .pb(px(space(SpaceStep::Xs, cx)))
         .type_caption(cx)
-        .text_color(tone)
-        .child(text)
-        .into_any_element()
-}
-
-pub(super) fn mono(text: String, tone: Hsla, cx: &App) -> AnyElement {
-    div()
-        .type_caption(cx)
-        .font_family(cx.theme().mono_font_family.clone())
         .text_color(tone)
         .child(text)
         .into_any_element()

@@ -12,7 +12,7 @@ use kg_domain::{Op, SelectMode, ThreadOp, WindowOp};
 use kg_kit::component::WindowExt as _;
 use kg_kit::component::input::{Copy, Cut, Paste, Redo, SelectAll, Undo};
 
-use crate::kagan::menus::{About, Close, Docs, Hide, HideOthers, Minimize, Quit, ShowAll, Zoom};
+use crate::kagan::actions::{About, Close, Docs, Hide, HideOthers, Minimize, Quit, ShowAll, Zoom};
 
 use super::activity::install_timer_status;
 #[cfg(unix)]

@@ -1,9 +1,11 @@
+pub(super) mod state;
+use crate::kagan::toast::state::{ShownToast, Toast, Toasts};
 use std::time::Duration;
 
 use super::Kagan;
 use super::controls;
-use super::screen::Center;
 use crate::design::geometry::pages::TOAST_MAX_WIDTH;
+use crate::kagan::screen::state::Center;
 use crate::theme::{SpaceStep, TypeScale as _, space};
 
 use crate::ui_observe::UiObserveExt as _;
@@ -11,9 +13,8 @@ use crate::ui_registry::Facts;
 use gpui::{
     Animation, AnimationExt as _, AnyElement, App, ClickEvent, Context, ElementId, FocusHandle,
     InteractiveElement as _, IntoElement, ParentElement as _, SharedString,
-    StatefulInteractiveElement as _, Styled as _, Subscription, Window, div, ease_in_out, px,
+    StatefulInteractiveElement as _, Styled as _, Window, div, ease_in_out, px,
 };
-use kg_domain::ThreadId;
 use kg_kit::component::ActiveTheme as _;
 use kg_kit::component::tooltip::Tooltip;
 use kg_kit::component::{h_flex, v_flex};
@@ -46,13 +47,6 @@ struct Place {
     covered: f32,
 }
 
-#[derive(Clone)]
-pub(super) struct Toast {
-    pub(super) message: SharedString,
-    pub(super) action: Option<ToastCommand>,
-    pub(super) undo: Vec<ThreadId>,
-}
-
 impl Toast {
     pub(super) fn said(message: String) -> Self {
         Self {
@@ -61,35 +55,6 @@ impl Toast {
             undo: Vec::new(),
         }
     }
-}
-
-#[derive(Clone)]
-struct ShownToast {
-    toast: Toast,
-    id: u64,
-    timer: u64,
-    timeout: Duration,
-    hovered: bool,
-}
-
-#[derive(Clone)]
-pub(super) struct ToastCommand {
-    pub(super) plugin: kg_domain::PluginId,
-    pub(super) command: String,
-    pub(super) label: SharedString,
-}
-
-pub(super) struct Toasts {
-    shown: Vec<ShownToast>,
-    seq: u64,
-    focus: FocusHandle,
-    back: Option<FocusHandle>,
-    focused: bool,
-    visible: bool,
-    // None while the current screen's band has not painted: the stack waits for the frame that
-    // measures it instead of reusing the previous screen's top.
-    top: Option<f32>,
-    watch: Vec<Subscription>,
 }
 
 impl Toasts {

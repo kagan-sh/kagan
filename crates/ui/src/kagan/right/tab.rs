@@ -1,20 +1,9 @@
+use crate::kagan::right::state::Tab;
 use std::borrow::Cow;
 
 use gpui::{App, Context, FocusHandle, Focusable as _, Window};
 
-use super::selected_tab;
 use crate::kagan::Kagan;
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(in crate::kagan) enum Tab {
-    Questions,
-    Changes,
-    Details,
-    Browser,
-    Terminal(u32),
-    Preview,
-    Plugin(String),
-}
 
 impl Tab {
     pub(in crate::kagan) fn id(&self) -> Cow<'_, str> {
@@ -66,7 +55,7 @@ impl Tab {
                 .tabs
                 .preview
                 .as_ref()
-                .map(crate::kagan::preview::Preview::focus_handle),
+                .map(crate::kagan::preview::state::Preview::focus_handle),
             Self::Plugin(id) => kagan
                 .right
                 .slots
@@ -139,5 +128,18 @@ impl Kagan {
         self.hide_browser(cx);
         self.supersede_surface();
         cx.notify();
+    }
+}
+
+pub(in crate::kagan) fn selected_tab(kagan: &Kagan, cx: &App) -> Option<Tab> {
+    let want = kagan
+        .right
+        .tab
+        .clone()
+        .or_else(|| kagan.default_right_tab(cx))?;
+    if want.available(kagan, cx) {
+        Some(want)
+    } else {
+        kagan.default_right_tab(cx)
     }
 }

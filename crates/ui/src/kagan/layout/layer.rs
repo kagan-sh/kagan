@@ -1,3 +1,4 @@
+use crate::kagan::right::state::Fill;
 use gpui::{
     AnyElement, App, BoxShadow, Context, InteractiveElement as _, IntoElement, ParentElement as _,
     StatefulInteractiveElement as _, Styled, Window, div, px,
@@ -6,7 +7,7 @@ use gpui::{
 use kg_kit::component::ActiveTheme as _;
 
 use crate::kagan::actions::ToggleRightSidebar;
-use crate::kagan::screen::{Activation, Side};
+use crate::kagan::screen::state::{Activation, Side};
 use crate::kagan::{Kagan, Shown, right};
 use crate::ui_observe::UiObserveExt as _;
 
@@ -203,11 +204,11 @@ impl Kagan {
     }
 
     pub(in crate::kagan) fn center_drawn(&self) -> bool {
-        self.right.fill != right::Fill::Window
+        self.right.fill != Fill::Window
     }
 
     pub(in crate::kagan) fn full_screen(&self) -> bool {
-        self.right.fill == right::Fill::Window && self.right_drawn()
+        self.right.fill == Fill::Window && self.right_drawn()
     }
 
     pub(in crate::kagan) fn right_drawn(&self) -> bool {

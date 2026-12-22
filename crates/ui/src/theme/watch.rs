@@ -3,7 +3,12 @@ use std::path::{Path, PathBuf};
 use gpui::{AppContext as _, Context, Task};
 use kg_watch::{Folder, FolderEvent, FolderEventKind, WatchId, Watcher};
 
-use super::catalog::{ThemeState, read_user};
+use crate::theme::state::ThemeState;
+use crate::theme::{
+    palette::reserved,
+    state::{CatalogEntry, Source},
+};
+use kg_domain::ThemeFile;
 
 struct Armed {
     watcher: Watcher,
@@ -118,4 +123,30 @@ pub(super) fn spawn(dir: PathBuf, cx: &mut Context<ThemeState>) -> Task<()> {
             }
         }
     })
+}
+
+pub(super) fn read_user(dir: &Path) -> Vec<CatalogEntry> {
+    let mut user = Vec::new();
+    if let Ok(entries) = std::fs::read_dir(dir) {
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.extension().is_none_or(|ext| ext != "json") {
+                continue;
+            }
+            let Some(id) = path.file_stem().and_then(|id| id.to_str()) else {
+                continue;
+            };
+            if reserved(id) || !kg_domain::valid_theme_id(id) {
+                continue;
+            }
+            let file = ThemeFile::read(&path).map_err(|error| error.to_string());
+            user.push(CatalogEntry {
+                id: id.into(),
+                source: Source::User,
+                file,
+            });
+        }
+    }
+    user.sort_by(|a, b| a.id.cmp(&b.id));
+    user
 }

@@ -1,3 +1,4 @@
+use crate::kagan::commands::state::{CommandList, Mode};
 use gpui::{
     Context, InteractiveElement as _, ParentElement as _, SharedString, Styled as _, WeakEntity,
     div, px,
@@ -8,11 +9,11 @@ use kg_kit::component::StyledExt as _;
 use kg_kit::component::command::{Command, CommandGroup, CommandItem};
 use kg_kit::component::{ActiveTheme as _, IndexPath, v_flex};
 
-use super::{CommandList, holds, key_item, strokes};
+use super::{holds, key_item, strokes};
 use crate::design::geometry::pages;
 use crate::kagan::Kagan;
+use crate::kagan::chord::chord_for;
 use crate::kagan::controls::search_words;
-use crate::kagan::keys::chord_for;
 use crate::theme::{SpaceStep, TypeScale as _, fixed, space};
 use crate::ui_observe::UiObserveExt as _;
 
@@ -98,7 +99,7 @@ pub(super) fn view(
                             .pb(px(space(SpaceStep::Sm, cx)))
                             .child(crate::design::search_field(
                                 "command-search",
-                                super::Mode::Sheet.search_name(),
+                                Mode::Sheet.search_name(),
                                 &query,
                                 window,
                                 cx,

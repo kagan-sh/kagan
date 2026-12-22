@@ -1,15 +1,10 @@
-use gpui::{
-    App, AppContext as _, Entity, FocusHandle, KeyBinding, Subscription, Task, Window, actions,
-};
+use crate::kagan::surface::slot::{Declared, Slot, find_declared, panels};
+use crate::kagan::surface::state::ClosePage;
+use gpui::{App, AppContext as _, Entity, KeyBinding, Task, Window};
 use kg_domain::{OpError, OpResult, PluginId, SurfaceOp, SurfacePlacement};
 use kg_plugins::{Follows, Placement, PluginHost};
-use serde_json::Value;
 
 use super::Kagan;
-use super::replace;
-use super::right::{self};
-
-actions!(surface, [ClosePage]);
 
 pub(crate) fn warm_surface(op: &SurfaceOp, cx: &mut App) -> Option<Task<Result<(), String>>> {
     let SurfaceOp::Open { plugin, id } = op else {
@@ -18,38 +13,6 @@ pub(crate) fn warm_surface(op: &SurfaceOp, cx: &mut App) -> Option<Task<Result<(
     find_declared(plugin, id, cx)?;
     let host = PluginHost::try_global(cx)?;
     host.update(cx, |host, cx| host.ensure_loaded(plugin, cx))
-}
-
-#[derive(Clone)]
-pub(super) struct OpenSurface {
-    pub plugin: PluginId,
-    pub id: String,
-}
-
-#[derive(Default)]
-pub(super) struct SlotState {
-    pub(super) tool: Option<Slot>,
-    pub(super) replaced: replace::Replaced,
-    pub(super) surface_check: Option<Check>,
-    pub(super) surface_epoch: u64,
-    // While a surface open or close waits for its frame, sidebar and collapse preferences stay as they were.
-    pub(super) surface_hold: bool,
-    pub(super) plugin_watch: Option<Subscription>,
-    pub(super) host_events: Vec<Subscription>,
-}
-
-pub(super) struct Slot {
-    pub(super) id: String,
-    pub(super) plugin: PluginId,
-    pub(super) contribution: String,
-    pub(super) title: String,
-    pub(super) details: bool,
-    pub(super) follows_thread: bool,
-    pub(super) web: Option<String>,
-    pub(super) error: Option<String>,
-    pub(super) generation: u64,
-    pub(super) focus: FocusHandle,
-    _mount: Option<Task<()>>,
 }
 
 impl Clone for Slot {
@@ -93,20 +56,6 @@ impl Slot {
             focus: cx.focus_handle(),
         }
     }
-}
-
-struct Hold {
-    tool: Option<Slot>,
-    slots: Vec<Slot>,
-    tab: Option<right::Tab>,
-    open: bool,
-    layout: super::layout::Layout,
-}
-
-pub(super) struct Check {
-    hold: Hold,
-    expect: Expect,
-    epoch: u64,
 }
 
 pub(crate) enum Commit {
@@ -173,26 +122,6 @@ impl Kagan {
     }
 }
 
-struct Expect {
-    id: String,
-    present: bool,
-    plugin: Option<PluginId>,
-    props: Option<Value>,
-    focus: Focus,
-}
-
-enum Focus {
-    Page,
-    Tool,
-    Right,
-    Work,
-}
-
-// A web page fills its panel: no padding and no scroll of its own.
-pub(in crate::kagan) fn fills(slot: &Slot, _cx: &App) -> bool {
-    slot.web.is_some()
-}
-
 pub(crate) fn bindings() -> Vec<KeyBinding> {
     let mut keys = Vec::new();
     for key in ["enter", "space"] {
@@ -200,14 +129,6 @@ pub(crate) fn bindings() -> Vec<KeyBinding> {
     }
     keys.push(KeyBinding::new("escape", ClosePage, Some("Page")));
     keys
-}
-
-pub(super) struct Declared {
-    pub(super) plugin: PluginId,
-    pub(super) id: String,
-    pub(super) title: String,
-    placement: SurfacePlacement,
-    follows_thread: bool,
 }
 
 impl Declared {
@@ -222,7 +143,7 @@ impl Declared {
     }
 
     fn surface_id(&self) -> String {
-        right::plugin_panel_id(&self.plugin, &self.id)
+        crate::kagan::right::state::plugin_panel_id(&self.plugin, &self.id)
     }
 }
 
@@ -294,21 +215,6 @@ pub(super) fn plugin_title(plugin: &PluginId, cx: &App) -> String {
         .unwrap_or_else(|| plugin.0.clone())
 }
 
-fn panels(cx: &App) -> Vec<Declared> {
-    let Ok(list) = kg_plugins::contributions(cx) else {
-        return Vec::new();
-    };
-    list.into_iter()
-        .flat_map(|(plugin, ui)| {
-            ui.panels
-                .iter()
-                .filter(|panel| panel.replaces.is_none())
-                .filter_map(|panel| Declared::from(plugin.clone(), panel))
-                .collect::<Vec<_>>()
-        })
-        .collect()
-}
-
 fn drawn(placement: Placement) -> Option<SurfacePlacement> {
     match placement {
         Placement::Left => Some(SurfacePlacement::Left),
@@ -324,20 +230,12 @@ fn reuse(slot: &Slot, declared: &Declared, cx: &App) -> bool {
     slot.is(declared) && generation == Some(slot.generation)
 }
 
-pub(super) fn find_declared(plugin: &PluginId, id: &str, cx: &App) -> Option<Declared> {
-    panels(cx)
-        .into_iter()
-        .find(|item| item.plugin == *plugin && item.id == id)
-}
-
-pub(super) fn body_id(id: &str) -> String {
-    format!("{id}-body")
-}
-
 mod commit;
 mod focus;
 mod mount;
 mod ops;
+pub(super) mod slot;
+pub(super) mod state;
 mod sync;
 
 pub(super) use mount::{mount, page, tool_region};

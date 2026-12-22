@@ -1,3 +1,4 @@
+use crate::theme::state::Families;
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -13,7 +14,8 @@ use kg_kit::icons::IconName;
 use super::ThemeState;
 use super::palette::palette;
 use super::terminal;
-use crate::theme::{MARK_IDLE, REM_BASE, spin, token_color};
+use crate::theme::palette::token_color;
+use crate::theme::{MARK_IDLE, REM_BASE, spin};
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Shape {
     Spinner,
@@ -183,13 +185,6 @@ pub(super) fn highlight(file: &ThemeFile, mode: ThemeMode) -> Arc<HighlightTheme
             },
             Arc::new,
         )
-}
-
-/// The families the window draws with: the UI text, and the mono text (terminal, code and diffs).
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct Families {
-    pub(crate) ui: SharedString,
-    pub(crate) mono: SharedString,
 }
 
 impl Default for Families {

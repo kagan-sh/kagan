@@ -1,3 +1,4 @@
+use crate::kagan::settings::state::FontSelect;
 use gpui::{App, Context, Entity, IntoElement, Role, SharedString, Window, px};
 
 use super::row::{Row, row};
@@ -5,11 +6,6 @@ use crate::kagan::Kagan;
 use crate::kagan::controls::{choice_button, choice_item, control};
 use crate::theme::ThemeState;
 use crate::ui_registry::Facts;
-
-#[derive(Default)]
-pub(in crate::kagan) struct FontSelect {
-    selected: String,
-}
 
 impl FontSelect {
     pub(super) fn selected_value(&self) -> Option<&String> {

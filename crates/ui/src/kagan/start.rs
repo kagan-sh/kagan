@@ -1,10 +1,12 @@
-use gpui::{App, AsyncApp, Context, Entity, FocusHandle, Subscription, Task, Window, actions};
+use crate::kagan::start::state::{
+    Ask, AskBack, BranchPick, Branches, Fold, FolderUse, Panel, ProjectIntent, Reuse, StartState,
+};
+use gpui::{App, AsyncApp, Context, FocusHandle, Window, actions};
 use kg_core::Workspace;
 use kg_domain::{
-    BranchList, EnvironmentId, EnvironmentOp, EnvironmentStatus, Op, OpError, OpResult,
-    PinnedSetup, ProjectId, ProjectKind, SetupFile, ThreadId, ThreadOp,
+    EnvironmentOp, EnvironmentStatus, Op, OpError, OpResult, PinnedSetup, ProjectId, ProjectKind,
+    SetupFile, ThreadId, ThreadOp,
 };
-use kg_kit::component::input::InputState;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
@@ -13,51 +15,6 @@ use crate::kagan::actions::ToggleStartFold;
 
 pub(super) const NO_AGENT: &str =
     "No agent is installed, so kagan cannot start a thread. Install an agent, then try again.";
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) enum StartFolder {
-    Project,
-    Worktree,
-}
-
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub(super) enum BranchPick {
-    #[default]
-    Current,
-    Named(String),
-    NewFrom(String),
-}
-
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(super) enum ProjectIntent {
-    #[default]
-    Current,
-    New,
-    Checkout,
-}
-
-#[derive(Clone, Copy, Default, PartialEq, Eq)]
-enum Panel {
-    #[default]
-    Closed,
-    Open,
-}
-
-// The form's rest, folded into one sentence until the person asks for its controls.
-#[derive(Clone, Copy, Default, PartialEq, Eq)]
-pub(super) enum Fold {
-    #[default]
-    Closed,
-    Open,
-}
-
-#[derive(Default)]
-enum Branches {
-    #[default]
-    Loading,
-    Loaded(BranchList),
-    Failed(String),
-}
 
 fn setup_announcement(setup: &PinnedSetup) -> Option<&'static str> {
     setup.mode.map(|mode| match mode {
@@ -68,17 +25,6 @@ fn setup_announcement(setup: &PinnedSetup) -> Option<&'static str> {
 
 fn setup_script(setup: &PinnedSetup) -> Option<(&str, bool)> {
     (!setup.text.is_empty()).then_some((setup.text.as_str(), setup.truncated))
-}
-
-// A new thread that runs in the folder of an ended thread. Its folder is not chosen here.
-#[derive(Clone)]
-pub(super) struct Reuse {
-    project: ProjectId,
-    thread: ThreadId,
-    environment: EnvironmentId,
-    title: String,
-    name: String,
-    shown: String,
 }
 
 impl Reuse {
@@ -112,13 +58,6 @@ impl Reuse {
     }
 }
 
-#[derive(Default, Clone, Copy, PartialEq, Eq)]
-pub(super) enum FolderUse {
-    #[default]
-    Free,
-    Busy,
-}
-
 impl FolderUse {
     pub(super) fn of(busy: bool) -> Self {
         if busy { Self::Busy } else { Self::Free }
@@ -127,57 +66,6 @@ impl FolderUse {
     pub(super) fn is_busy(self) -> bool {
         self == Self::Busy
     }
-}
-
-#[derive(Default)]
-pub(super) struct StartState {
-    reuse: Option<Reuse>,
-    // The thread that was shown when the screen opened, so Escape returns to it.
-    pub(super) return_to: Option<ThreadId>,
-    pub(super) link: Option<kg_domain::Link>,
-    // The data folder's worktrees, as the line under "Runs in" shows it. Set once when the screen opens.
-    pub(super) worktree_root: String,
-    folder: Option<StartFolder>,
-    pick: BranchPick,
-    intent: ProjectIntent,
-    panel: Panel,
-    fold: Fold,
-    // The thread's own name, typed first. Empty keeps the program's name.
-    pub(super) title: Option<Entity<InputState>>,
-    pub(super) title_watch: Option<Subscription>,
-    pub(super) branch_focus: Option<FocusHandle>,
-    pub(super) segments_focus: Option<FocusHandle>,
-    pub(super) form_focus: Option<FocusHandle>,
-    pub(super) project_focus: Option<FocusHandle>,
-    pub(super) project_picker: Option<super::project_picker::ProjectPicker>,
-    pub(super) scroll: gpui::ScrollHandle,
-    branch_query: Option<Entity<InputState>>,
-    branch_watch: Option<Subscription>,
-    branches: Branches,
-    pub(super) busy: FolderUse,
-    busy_epoch: u64,
-    setup_epoch: u64,
-    setup_task: Option<Task<()>>,
-    setup: Option<PinnedSetup>,
-    setup_open: bool,
-    setup_failure: Option<OpError>,
-    starting: bool,
-    load: Option<Task<()>>,
-    run: Option<Task<()>>,
-    // The words a new plugin asks for, and the title its thread takes. Both set only by `+`.
-    ask: Option<build::Ask>,
-    // Why Build plugin did nothing, said under the field until the person types again.
-    pub(super) ask_note: Option<&'static str>,
-    ask_title: Option<String>,
-    // The thread the person was on, so Cancel returns to it.
-    pub(super) back: Option<ThreadId>,
-    pub(super) build_opening: bool,
-    pub(super) build_start: Option<Task<()>>,
-    pub(super) build_thread: Option<kg_domain::ThreadId>,
-    // Text to type into the new thread's program after Start, such as a skill's fork prompt.
-    pub(super) prompt: Option<String>,
-    // Types the fork prompt once its thread is up. Kept apart from build_start.
-    pub(super) fork_follow: Option<Task<()>>,
 }
 
 impl StartState {
@@ -229,14 +117,14 @@ impl StartState {
     }
 
     pub(super) fn ask_focus(&self) -> Option<&FocusHandle> {
-        self.ask.as_ref().map(build::Ask::focus)
+        self.ask.as_ref().map(Ask::focus)
     }
 
     // Where the ask leads when it is left: the welcome window unless Settings opened it.
-    pub(super) fn ask_back(&self) -> build::AskBack {
+    pub(super) fn ask_back(&self) -> AskBack {
         self.ask
             .as_ref()
-            .map_or(build::AskBack::Welcome, |ask| ask.back_to)
+            .map_or(AskBack::Welcome, |ask| ask.back_to)
     }
 
     // The ask is the start screen's, so leaving that screen drops its words and title too.
@@ -259,20 +147,6 @@ impl StartState {
         self.setup_open = false;
         self.setup_epoch = self.setup_epoch.wrapping_add(1);
         self.setup_failure = None;
-    }
-}
-
-fn base_of(branches: &BranchList) -> Option<String> {
-    branches.current.clone().or_else(|| branches.head.clone())
-}
-
-fn base_label(branches: &BranchList) -> String {
-    match &branches.current {
-        Some(current) => current.clone(),
-        None => branches
-            .head
-            .as_deref()
-            .map_or_else(|| "HEAD".into(), |head| head.chars().take(7).collect()),
     }
 }
 
@@ -439,7 +313,7 @@ impl Kagan {
         }
         // The page the ask left is the one the person was reading, and its section list keeps the
         // keyboard. Deferred, so the start screen's own focus restore no longer applies.
-        if ask_back == build::AskBack::Installed {
+        if ask_back == AskBack::Installed {
             cx.defer_in(window, |this, window, cx| {
                 this.manage_plugins(window, cx);
             });
@@ -536,6 +410,7 @@ impl Kagan {
     }
 }
 
+pub(super) mod state;
 #[cfg(test)]
 #[path = "start_test.rs"]
 mod tests;

@@ -1,15 +1,13 @@
 use super::Kagan;
-use gpui::FocusHandle;
+use crate::kagan::browser::state::{Browser, ThreadBrowser};
 #[cfg(target_os = "linux")]
 use gpui::Task;
-use gpui::{App, AppContext as _, Context, Entity, Focusable as _, Subscription, Window};
+use gpui::{App, AppContext as _, Context, Entity, Focusable as _, Window};
 use kg_domain::ThreadId;
 use kg_kit::component::input::{InputEvent, InputState};
-use kg_kit::component::menu::PopupMenu;
 use std::collections::{BTreeSet, HashMap};
 #[cfg(target_os = "linux")]
 use std::time::Duration;
-use std::time::Instant;
 
 use crate::web_page::WebPage;
 
@@ -20,19 +18,14 @@ mod tab;
 mod tabs_ops;
 mod view;
 
+use crate::kagan::browser::address::{LinkTarget, is_web, link_target, page_url};
 use page::BrowserPage;
-use tab::{BrowserTab, BrowserTabs};
+use tab::BrowserTab;
 
 pub(crate) mod act;
 pub(crate) mod agent;
 pub(crate) mod chrome;
 pub(crate) mod snapshot;
-
-pub(super) struct Agent {
-    pub(super) thread: ThreadId,
-    pub(super) url: String,
-    pub(super) used: Instant,
-}
 
 #[derive(Clone, PartialEq, Eq)]
 pub(super) enum SessionKey {
@@ -47,13 +40,6 @@ impl SessionKey {
             Self::Scratch => shown.is_none(),
         }
     }
-}
-
-#[derive(Default)]
-pub(super) struct ThreadBrowser {
-    pub(super) tabs: BrowserTabs,
-    pub(super) agent: Option<Agent>,
-    pub(super) follow: u64,
 }
 
 impl ThreadBrowser {
@@ -253,10 +239,10 @@ impl ThreadBrowser {
         if let Some(tab) = self.tabs.find_mut(id) {
             tab.url = url.to_owned();
         }
-        self.agent = Some(Agent {
+        self.agent = Some(state::Agent {
             thread,
             url: url.to_owned(),
-            used: Instant::now(),
+            used: std::time::Instant::now(),
         });
     }
 
@@ -290,22 +276,6 @@ fn watch_page(page: &Entity<WebPage>, cx: &mut Context<Kagan>) {
         }
     })
     .detach();
-}
-
-pub(super) struct Browser {
-    address: Entity<InputState>,
-    // Whether the page was last told to show. Tests read it, since they build no native page.
-    #[cfg(test)]
-    pub(super) shown: bool,
-    #[cfg(test)]
-    pub(super) active: Option<ThreadId>,
-    driven_focus: FocusHandle,
-    pub(super) menu: Option<(Entity<PopupMenu>, Subscription)>,
-    _enter: Subscription,
-    pub(super) sessions: HashMap<ThreadId, ThreadBrowser>,
-    pub(super) scratch: ThreadBrowser,
-    clock: u64,
-    touched: HashMap<ThreadId, u64>,
 }
 
 impl Browser {
@@ -526,20 +496,6 @@ impl Browser {
     }
 }
 
-pub(super) fn page_url(typed: &str) -> Option<url::Url> {
-    let typed = typed.trim();
-    let text = if typed.contains("://") {
-        typed.to_owned()
-    } else if super::tabs::local_host(&format!("http://{typed}")).is_some() {
-        format!("http://{typed}")
-    } else {
-        format!("https://{typed}")
-    };
-    url::Url::parse(&text)
-        .ok()
-        .filter(|url| is_web(url.as_str()))
-}
-
 // What the Linux load retry does on one tick.
 #[cfg(any(test, target_os = "linux"))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -563,10 +519,6 @@ fn ask(first: u64, requests: u64, committed: bool, in_flight: bool) -> Retry {
     } else {
         Retry::Ask
     }
-}
-
-pub(super) fn is_web(url: &str) -> bool {
-    url::Url::parse(url).is_ok_and(|url| matches!(url.scheme(), "http" | "https"))
 }
 
 fn may_navigate(url: &str) -> bool {
@@ -598,7 +550,7 @@ impl Kagan {
 
     pub(super) fn browser_drawn(&self, cx: &App) -> bool {
         self.right_drawn()
-            && super::right::selected_tab(self, cx) == Some(super::right::Tab::Browser)
+            && crate::kagan::right::tab::selected_tab(self, cx) == Some(super::right::Tab::Browser)
     }
 
     pub(super) fn sync_browser(&mut self, cx: &mut App) {
@@ -703,6 +655,9 @@ impl Kagan {
     }
 }
 
+pub(crate) mod address;
+pub(super) mod evaluate;
+pub(super) mod state;
 #[cfg(test)]
 mod tests;
 
@@ -711,27 +666,9 @@ mod tests;
 pub(crate) static TAB_OPENS: std::sync::atomic::AtomicUsize =
     std::sync::atomic::AtomicUsize::new(0);
 
-#[derive(Debug, PartialEq, Eq)]
-pub(crate) enum LinkTarget {
-    Blocked,
-    System,
-    Tab(url::Url),
-}
-
-pub(crate) fn link_target(link: &str, in_tab: bool) -> LinkTarget {
-    let Ok(url) = url::Url::parse(link) else {
-        return LinkTarget::Blocked;
-    };
-    match (kg_core::link_scheme(link), in_tab) {
-        (kg_core::LinkScheme::Web, true) => LinkTarget::Tab(url),
-        (kg_core::LinkScheme::Blocked, _) => LinkTarget::Blocked,
-        _ => LinkTarget::System,
-    }
-}
-
 #[cfg(test)]
 mod link_tests {
-    use super::{LinkTarget, link_target};
+    use crate::kagan::browser::address::{LinkTarget, link_target};
 
     #[test]
     fn a_web_link_goes_to_the_tab_when_the_switch_is_on() {

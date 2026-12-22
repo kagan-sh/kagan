@@ -3,8 +3,7 @@ use std::rc::Rc;
 use gpui::SharedString;
 use kg_domain::{Role, Timestamp};
 
-use super::super::attach::Staged;
-use super::{Row, RowKind};
+use crate::kagan::chat::part::model::{Row, RowKind, Staged};
 
 // A message as the meridian's ledger reads it: the row it sits at, who spoke, when, and the line
 // its row carries.

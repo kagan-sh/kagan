@@ -5,14 +5,11 @@ use gpui::{
 use kg_kit::component::ActiveTheme as _;
 
 use super::super::Kagan;
-use super::Labels;
-use super::Recording;
-use super::Save;
-use super::Shortcut;
-use super::button;
 use super::caps::{parse, taken};
-use super::label;
 use crate::kagan::controls::{action_row, keys_text};
+use crate::kagan::settings::keyboard::shortcut::{
+    Labels, Recording, Save, Shortcut, button, label,
+};
 use crate::plugins::{Refused, Why};
 use crate::theme::TypeScale as _;
 use crate::ui_observe::UiObserveExt as _;

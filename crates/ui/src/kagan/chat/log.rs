@@ -1,35 +1,11 @@
+use crate::kagan::chat::view::{Above, ChatView, Pages};
 use gpui::{App, Context};
 use kg_domain::{
     EVENTS_PAGE, EVENTS_PAGE_MAX, Event, EventKind, Op, OpError, OpResult, Order, ThreadCommand,
     ThreadId, ThreadOp, ThreadOption,
 };
 
-use super::ChatView;
 use super::part;
-
-// How much of a chat's log it holds: nothing until its newest page arrives, and then what waits
-// above the oldest event held.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(super) enum Pages {
-    #[default]
-    Waiting,
-    // The newest page did not come: the live events alone are drawn, and showing the thread again
-    // reads it.
-    Unread,
-    Held {
-        above: Above,
-    },
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Above {
-    // A page waits above the oldest event held.
-    More,
-    // The log starts at the oldest event held, or a page above came back empty.
-    End,
-    // The page above did not come: the next reach of the top asks for it again.
-    Failed,
-}
 
 // One page of a thread's log, oldest first, and what waits above it.
 struct Page {

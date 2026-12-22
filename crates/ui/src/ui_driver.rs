@@ -1,4 +1,7 @@
-use std::path::{Path, PathBuf};
+use crate::ui_driver::png::write_png;
+#[cfg(not(target_os = "macos"))]
+use std::path::Path;
+use std::path::PathBuf;
 use std::rc::Rc;
 #[cfg(not(target_os = "macos"))]
 use std::sync::Arc;
@@ -23,7 +26,7 @@ pub(crate) fn install(cx: &mut App) {
         workspace.set_ui_driver(Rc::new(|job, cx| match job {
             UiJob::NewTheme { id, from } => crate::theme::new_theme(&id, from.as_deref(), cx),
             UiJob::Preview { thread, path } => {
-                crate::show_preview(thread, path, cx);
+                crate::kagan::show_preview(thread, path, cx);
                 Task::ready(Ok(OpResult::Done))
             }
             UiJob::Browser(op) => browser(op, cx),
@@ -516,54 +519,6 @@ fn composite_pages(scene: &mut image::RgbaImage, pages: &[PagePixels], scale: f3
     }
 }
 
-#[cfg(any(target_os = "windows", test))]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct WindowRect {
-    left: i32,
-    top: i32,
-    right: i32,
-    bottom: i32,
-}
-
-#[cfg(any(target_os = "windows", test))]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct ClientCrop {
-    x: u32,
-    y: u32,
-    width: u32,
-    height: u32,
-}
-
-// `PrintWindow` paints the whole window rect, frame included; page bounds are client coordinates.
-#[cfg(any(target_os = "windows", test))]
-fn client_crop(
-    window: WindowRect,
-    client_origin: (i32, i32),
-    client_size: (i32, i32),
-) -> Option<ClientCrop> {
-    let window_width = i64::from(window.right) - i64::from(window.left);
-    let window_height = i64::from(window.bottom) - i64::from(window.top);
-    let x = i64::from(client_origin.0) - i64::from(window.left);
-    let y = i64::from(client_origin.1) - i64::from(window.top);
-    let width = i64::from(client_size.0);
-    let height = i64::from(client_size.1);
-    if x < 0
-        || y < 0
-        || width <= 0
-        || height <= 0
-        || x + width > window_width
-        || y + height > window_height
-    {
-        return None;
-    }
-    Some(ClientCrop {
-        x: u32::try_from(x).ok()?,
-        y: u32::try_from(y).ok()?,
-        width: u32::try_from(width).ok()?,
-        height: u32::try_from(height).ok()?,
-    })
-}
-
 // The native id is read on the window's thread; the capture itself runs off it.
 #[cfg(not(target_os = "macos"))]
 fn target_in(handle: AnyWindowHandle, cx: &mut gpui::AsyncApp) -> Result<Target, OpError> {
@@ -637,30 +592,6 @@ async fn capture_scene(
         path: path.display().to_string(),
         current: true,
     })
-}
-
-// The image is staged beside the destination and renamed over it only once it is written, as the
-// window capture does, so an older file is never reported as the new capture.
-pub(crate) fn write_png(image: &image::RgbaImage, path: &Path) -> Result<(), OpError> {
-    use std::time::{SystemTime, UNIX_EPOCH};
-
-    let folder = match path.parent() {
-        Some(parent) if !parent.as_os_str().is_empty() => parent,
-        _ => Path::new("."),
-    };
-    std::fs::create_dir_all(folder)?;
-    let nanos = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |elapsed| elapsed.as_nanos());
-    let staged = folder.join(format!("kg-capture-{}-{nanos}.png", std::process::id()));
-    let written = image
-        .save_with_format(&staged, image::ImageFormat::Png)
-        .map_err(|error| OpError::Failed(error.to_string()));
-    if written.is_err() {
-        let _ = std::fs::remove_file(&staged); // Best effort: the error to report is `written`.
-        return written;
-    }
-    std::fs::rename(&staged, path).map_err(OpError::from)
 }
 
 fn window_index(op: &UiOp) -> u32 {
@@ -827,5 +758,7 @@ fn capture_target(target: Target, path: &Path) -> Result<(), OpError> {
     }
 }
 
+mod crop;
+pub(super) mod png;
 #[cfg(target_os = "windows")]
 mod windows;

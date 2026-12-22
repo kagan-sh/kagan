@@ -12,8 +12,7 @@ use kg_kit::icons::IconName;
 
 use super::list::custom_command;
 use super::{Mode, Picker};
-use crate::kagan::actions::SaveSavedProgram;
-use crate::kagan::controls::{control, dispatch, program_key};
+use crate::kagan::controls::{control, program_key};
 use crate::theme::TypeScale as _;
 use crate::theme::fixed::PROGRAM_ACTION;
 use crate::ui_observe::UiObserveExt as _;
@@ -142,12 +141,6 @@ impl Picker {
         self.notice = Some(message.into());
         cx.notify();
     }
-}
-
-pub(super) fn save_control(editing: bool) -> impl IntoElement {
-    let label = if editing { "Rename" } else { "Save program" };
-    crate::design::Button::secondary("saved-program-save", label)
-        .on_click(dispatch(SaveSavedProgram))
 }
 
 pub(super) fn notice(text: SharedString, cx: &gpui::App) -> impl IntoElement {

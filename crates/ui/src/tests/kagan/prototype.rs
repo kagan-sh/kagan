@@ -8,7 +8,7 @@ use super::{
     reveal_chat as reveal, scroll_transcript, set_preference, show_panels, shows, value_of,
     wait_until,
 };
-use crate::kagan::chat::prototype::Scripts;
+use crate::kagan::preview::state::Scripts;
 
 const PAGE: &str = "<section><p>Hello</p></section>";
 

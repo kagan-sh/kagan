@@ -1,3 +1,4 @@
+use crate::kagan::question::body_id;
 use std::collections::{BTreeMap, BTreeSet};
 
 use gpui::{
@@ -15,8 +16,9 @@ use kg_kit::component::menu::PopupMenuItem;
 use kg_kit::component::{h_flex, v_flex};
 use serde_json::{Value, json};
 
-use super::{Kagan, Shown, controls::control, screen::Center};
+use super::{Kagan, Shown, controls::control};
 use crate::design::geometry::pages;
+use crate::kagan::screen::state::Center;
 use crate::theme::{SpaceScale as _, SpaceStep, TypeScale as _, space};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
@@ -99,7 +101,7 @@ impl Kagan {
                         let focus = crate::design::tab_stop(
                             window,
                             cx,
-                            ElementId::Name(super::ask_card::body_id(&id).into()),
+                            ElementId::Name(body_id(&id).into()),
                         );
                         asks.card = Some(focus.clone());
                         cx.defer_in(window, move |_, window, cx| {

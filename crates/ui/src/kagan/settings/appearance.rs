@@ -1,5 +1,7 @@
 use crate::design::{self, FOCUS_WIDTH, SpaceScale as _, geometry::forms};
-use crate::theme::TypeScale as _;
+use crate::theme::{
+    CatalogEntry, Density, Source, SpaceStep, ThemeState, TypeScale as _, space, swatches,
+};
 
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
@@ -12,10 +14,10 @@ use kg_kit::component::ThemeMode;
 use kg_kit::component::{ActiveTheme as _, h_flex, v_flex};
 use serde_json::json;
 
+use super::Kagan;
 use super::row::{Group, Row, group, row, save};
-use super::{ActivateItem, ITEM, Kagan};
 use crate::design::choice::ChoiceExt as _;
-use crate::theme::{CatalogEntry, Density, Source, SpaceStep, ThemeState, space, swatches};
+use crate::kagan::settings::state::{ActivateItem, ITEM};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 

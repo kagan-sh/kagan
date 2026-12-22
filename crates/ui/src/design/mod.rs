@@ -1,6 +1,7 @@
+pub(crate) use crate::theme::palette::token_color;
 pub(crate) use crate::theme::{
     FOCUS_WIDTH, SpaceScale, SpaceStep, TypeScale, control_height, disabled_ink, fixed,
-    palette_tokens, radius, scrim, sky, space, terminal_ground, theme_summary, token_color,
+    palette_tokens, radius, scrim, sky, space, terminal_ground, theme_summary,
 };
 
 pub(crate) mod alpha;

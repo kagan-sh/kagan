@@ -1,32 +1,23 @@
+use crate::kagan::shown::state::MoveCard;
 use gpui::{
     AnyElement, App, Context, ElementId, FocusHandle, InteractiveElement as _, IntoElement,
     ParentElement as _, StatefulInteractiveElement as _, Styled as _, Window, div, px,
 };
 use kg_core::Workspace;
-use kg_domain::{EnvironmentProvider, ProjectKind, Thread, ThreadId};
+use kg_domain::{EnvironmentProvider, ProjectKind, Thread};
 use kg_kit::component::ActiveTheme as _;
 use kg_kit::component::input::InputEvent;
 use kg_kit::component::{Icon, IconName, Sizable as _, h_flex};
 
 use super::super::Kagan;
 use super::super::controls::{action_row, anchored_card, control};
-use super::super::sidebar::{project_name, thread_row};
+use super::super::sidebar::project_name;
 use super::{MOVE_CARD, MoveCardNext, MoveCardPrevious, empty_projects, heading_title};
 use crate::kagan::actions::AddProject;
+use crate::kagan::sidebar::state::thread_row;
 use crate::theme::TypeScale as _;
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
-
-// The one Move to project card: a search over every project, then each as a row. It opens
-// from the thread menu, a sidebar row's menu and the MoveThread shortcut alike.
-pub(in crate::kagan) struct MoveCard {
-    thread: ThreadId,
-    title: String,
-    picker: crate::kagan::project_picker::ProjectPicker,
-    from_personal: bool,
-    // The control the keyboard goes back to on close; `None` hands it to the terminal.
-    back: Option<FocusHandle>,
-}
 
 impl Kagan {
     pub(in crate::kagan) fn open_move_menu_for(

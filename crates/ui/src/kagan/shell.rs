@@ -1,3 +1,8 @@
+use crate::kagan::actions::{TITLE, ToggleRightSidebar, ToggleSidebar};
+use crate::kagan::right::state::DOOR_CONTEXT;
+use crate::kagan::sidebar::state::ActivateRow;
+pub(super) mod ground;
+use crate::kagan::shell::ground::{corner_masks, page_ground};
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, Context, Hsla, InteractiveElement as _, IntoElement, ParentElement as _, Role,
@@ -6,9 +11,9 @@ use gpui::{
 use kg_kit::component::ActiveTheme as _;
 use kg_kit::component::{Icon, IconName, Sizable as _, h_flex, v_flex};
 
-use super::{Kagan, Shown, screen::Center};
+use super::{Kagan, Shown};
 use crate::design::{self, SpaceScale as _, TypeScale as _, radius, space};
-use crate::kagan::actions::{ToggleRightSidebar, ToggleSidebar};
+use crate::kagan::screen::state::Center;
 use crate::theme::SpaceStep;
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
@@ -209,11 +214,9 @@ impl Kagan {
             });
         if !disabled {
             door = door
-                .on_action(
-                    cx.listener(|_, _: &crate::kagan::sidebar::ActivateRow, window, cx| {
-                        window.dispatch_action(Box::new(ToggleSidebar), cx);
-                    }),
-                )
+                .on_action(cx.listener(|_, _: &ActivateRow, window, cx| {
+                    window.dispatch_action(Box::new(ToggleSidebar), cx);
+                }))
                 .on_click(cx.listener(|_, _, window, cx| {
                     window.dispatch_action(Box::new(ToggleSidebar), cx);
                 }));
@@ -358,7 +361,7 @@ impl Kagan {
             .occlude()
             .ui_observe_as(facts)
             .flex_shrink_0()
-            .key_context(crate::kagan::right::DOOR_CONTEXT)
+            .key_context(DOOR_CONTEXT)
             .on_action(cx.listener(|this, _: &ToggleRightSidebar, window, cx| {
                 cx.stop_propagation();
                 this.toggle_right(&ToggleRightSidebar, window, cx);
@@ -378,7 +381,7 @@ impl Kagan {
             .and_then(|thread| self.sidebar.read(cx).project(&thread.project_id))
             .map(|project| project.name.clone());
         let title = thread.as_ref().map_or_else(
-            || super::TITLE.to_owned(),
+            || TITLE.to_owned(),
             |thread| {
                 project.as_ref().map_or_else(
                     || thread.title.clone(),
@@ -408,7 +411,7 @@ impl Kagan {
         // One waiting thread that is already in view is its own banner; only a row scrolled out
         // of sight, or two or more waiting, needs the line.
         if count == 1 {
-            let row = super::sidebar::thread_row(&threads[0].id);
+            let row = crate::kagan::sidebar::state::thread_row(&threads[0].id);
             if self.sidebar.read(cx).row_in_view(&row, cx) == Some(true) {
                 return None;
             }
@@ -569,44 +572,4 @@ pub(super) fn page_frame(header: AnyElement, work: AnyElement, cx: &App) -> AnyE
         )
         .child(div().flex_1().min_h_0().px(inset).pb(inset).child(surface))
         .into_any_element()
-}
-
-pub(super) fn corner_masks(id: &'static str, cx: &App) -> AnyElement {
-    let r = radius(cx);
-    let step = crate::design::fixed::CORNER_STEP;
-    let mut masks = Vec::new();
-    for (top, left) in [(true, true), (true, false), (false, true), (false, false)] {
-        let mut row = 0u16;
-        while f32::from(row) * step < r {
-            let y = f32::from(row) * step;
-            let width = r - (r * r - (r - y - step / 2.).powi(2)).max(0.).sqrt();
-            row += 1;
-            if width < 0.2 {
-                continue;
-            }
-            let strip = div()
-                .absolute()
-                .h(px(step))
-                .w(px(width + 0.7))
-                .bg(crate::theme::sky(cx));
-            let strip = match (top, left) {
-                (true, true) => strip.top(px(y)).left_0(),
-                (true, false) => strip.top(px(y)).right_0(),
-                (false, true) => strip.bottom(px(y)).left_0(),
-                (false, false) => strip.bottom(px(y)).right_0(),
-            };
-            masks.push(strip);
-        }
-    }
-    div()
-        .id(id)
-        .ui_container()
-        .absolute()
-        .inset_0()
-        .children(masks)
-        .into_any_element()
-}
-
-pub(super) fn page_ground(cx: &App) -> Hsla {
-    cx.theme().background
 }

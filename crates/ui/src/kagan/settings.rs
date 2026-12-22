@@ -1,5 +1,9 @@
 use crate::design::{self, PageClose, PageHeader, geometry::forms};
-use crate::theme::{SpaceScale as _, SpaceStep, TypeScale as _, space};
+use crate::kagan::settings::state::{
+    ActivateItem, CONTEXT_SECTIONS, CloseSettings, EscapeSettings, FontSelect, ITEM, NextControl,
+    NextItem, OpenSection, Prefs, PreviousControl, PreviousItem, SettingsState, ShortcutFilter,
+};
+use crate::theme::{SpaceScale as _, SpaceStep, ThemeState, TypeScale as _, space};
 
 mod appearance;
 mod command;
@@ -8,7 +12,7 @@ mod general;
 mod indexes;
 mod installed;
 mod render;
-pub(in crate::kagan) use installed::update_outcome;
+pub(in crate::kagan) use crate::kagan::plugin_actions::state::update_outcome;
 mod keyboard;
 mod keymap_file;
 mod layout;
@@ -20,13 +24,14 @@ pub(super) mod plugins;
 pub(super) mod project;
 mod row;
 mod slots;
+pub(super) mod state;
 mod suggested;
 mod updates;
 
 use gpui::{
-    AnyElement, App, AppContext as _, Context, Entity, FocusHandle, InteractiveElement as _,
-    IntoElement, KeyBinding, ParentElement as _, ScrollHandle, SharedString,
-    StatefulInteractiveElement as _, Styled as _, Subscription, Window, actions, div, px,
+    AnyElement, App, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement,
+    KeyBinding, ParentElement as _, ScrollHandle, StatefulInteractiveElement as _, Styled as _,
+    Subscription, Window, div, px,
 };
 use kg_core::{Approval, Workspace};
 use kg_domain::{NotifyLevel, PluginId};
@@ -38,33 +43,14 @@ use super::Kagan;
 use super::question;
 use super::rules::RulesEditor;
 use super::variables::Variables;
-use crate::theme::ThemeState;
 use crate::ui_observe::UiObserveExt as _;
 
-use fonts::FontSelect;
+use crate::kagan::settings::nav::state::Category;
+pub(super) use crate::kagan::settings::plugins::state::Drafts;
 pub(super) use keyboard::{Recorder, plugin_commands};
-use nav::Category;
-pub(super) use plugins::Drafts;
 use render::group_block;
 
-actions!(
-    settings,
-    [
-        CloseSettings,
-        EscapeSettings,
-        ActivateItem,
-        NextItem,
-        PreviousItem,
-        OpenSection,
-        NextControl,
-        PreviousControl
-    ]
-);
-
 pub(super) const CONTEXT: &str = "KaganSettings";
-
-pub(super) const ITEM: &str = "SettingsItem";
-const CONTEXT_SECTIONS: &str = "SettingsSections";
 
 pub(crate) fn bindings() -> Vec<KeyBinding> {
     vec![
@@ -78,63 +64,6 @@ pub(crate) fn bindings() -> Vec<KeyBinding> {
         KeyBinding::new("tab", NextControl, Some(CONTEXT)),
         KeyBinding::new("shift-tab", PreviousControl, Some(CONTEXT)),
     ]
-}
-
-#[expect(
-    clippy::struct_excessive_bools,
-    reason = "each flag is an independent settings row or a read marker"
-)]
-pub(super) struct Prefs {
-    pub(super) agent_integration: bool,
-    pub(super) confirm_archive: bool,
-    pub(super) notify: NotifyLevel,
-    pub(super) plugin_status: bool,
-    pub(super) usage_limits: bool,
-    pub(super) update_check: bool,
-    pub(super) copy_on_select: bool,
-    pub(super) links_in_tab: bool,
-    pub(super) chat_links_in_browser: bool,
-    pub(super) setup_guide: Option<bool>,
-    pub(super) delete_archived: bool,
-    pub(super) agent_ready: Option<bool>,
-    pub(super) kg_check: Option<command::Check>,
-    pub(super) loaded: bool,
-}
-
-#[derive(Default)]
-pub(super) struct ShortcutFilter {
-    pub(super) changed: bool,
-}
-
-pub(super) struct SettingsState {
-    pub(super) scroll: ScrollHandle,
-    // The row a search result jumped to, until the search or the section changes.
-    pub(super) marked: Option<SharedString>,
-    pub(super) approvals: usize,
-    pub(super) drafts: Drafts,
-    pub(super) keyboard: Recorder,
-    pub(super) advanced: bool,
-    section: Category,
-    // The center Settings covered: Close puts it back.
-    pub(super) covered: Option<crate::kagan::screen::Center>,
-    pub(super) cursor: usize,
-    pub(super) query: Entity<InputState>,
-    _query_watch: Subscription,
-    pub(super) shortcuts: Entity<InputState>,
-    pub(super) shortcuts_filter: Entity<ShortcutFilter>,
-    _shortcuts_watch: [Subscription; 2],
-    pub(super) list: FocusHandle,
-    // The whole page: Tab keeps the keyboard inside it.
-    pub(super) page: FocusHandle,
-    pub(super) branch_prefix: Entity<InputState>,
-    _branch_watch: Subscription,
-    pub(super) archive_days: Entity<InputState>,
-    _archive_days_watch: Subscription,
-    pub(super) ui_font: Entity<FontSelect>,
-    pub(super) terminal_font: Entity<FontSelect>,
-    _font_watch: [Subscription; 2],
-    pub(super) variables: Entity<Variables>,
-    pub(super) rules: Entity<RulesEditor>,
 }
 
 impl SettingsState {

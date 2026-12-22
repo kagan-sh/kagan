@@ -1,8 +1,13 @@
 use super::{Kagan, layout, picker, right, settings};
+use crate::kagan::browser::state::ThreadBrowser;
+#[cfg(unix)]
+use crate::kagan::changes::state::FileRef;
+use crate::kagan::chat::view::ChatView;
+use crate::kagan::screen::state::{Activation, Center, Side};
 use gpui::{App, Context, Entity, Window};
 
 pub(crate) use super::archive_prompt::{SCREEN_LOST, archive_line};
-pub(crate) use super::keys::{chord_for, is_chord};
+pub(crate) use super::keys::is_chord;
 pub(crate) use super::layout::read as layout_read;
 pub(crate) use super::replace::tests as replace_read;
 pub(crate) use super::review::tests as review_read;
@@ -20,6 +25,7 @@ pub(crate) use super::web_panel::{
 #[cfg(target_os = "macos")]
 pub(crate) use super::web_panel::{mark_stale, queue_page};
 pub(crate) use super::window::{open, window_options};
+pub(crate) use crate::kagan::chord::chord_for;
 
 impl Kagan {
     pub(crate) fn question_titles(&self, cx: &App) -> Vec<String> {
@@ -31,9 +37,9 @@ impl Kagan {
             .collect()
     }
 
-    pub(crate) fn chat_view(&self) -> Option<Entity<super::chat::ChatView>> {
+    pub(crate) fn chat_view(&self) -> Option<Entity<ChatView>> {
         match self.screen.current() {
-            super::screen::Center::Work(super::Shown::Chat(view)) => Some(view.clone()),
+            Center::Work(super::Shown::Chat(view)) => Some(view.clone()),
             _ => None,
         }
     }
@@ -117,7 +123,7 @@ impl Kagan {
     }
 
     pub(crate) fn open_settings_for_test(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.open_center(super::screen::Center::Settings, window, cx);
+        self.open_center(Center::Settings, window, cx);
     }
 
     pub(crate) fn install_source_for_test(
@@ -143,12 +149,7 @@ impl Kagan {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.open_overlay(
-            super::screen::Side::Right,
-            super::screen::Activation::Quiet,
-            window,
-            cx,
-        );
+        self.open_overlay(Side::Right, Activation::Quiet, window, cx);
     }
 
     pub(crate) fn dismiss_right_overlay_for_test(
@@ -156,7 +157,7 @@ impl Kagan {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.dismiss_overlay(super::screen::Side::Right, window, cx);
+        self.dismiss_overlay(Side::Right, window, cx);
     }
 
     pub(crate) fn leave_browser_thread_for_test(
@@ -193,7 +194,7 @@ impl Kagan {
         self.browser
             .sessions
             .get(id)
-            .map_or_else(Vec::new, super::browser::ThreadBrowser::tabs_for_test)
+            .map_or_else(Vec::new, ThreadBrowser::tabs_for_test)
     }
 
     fn shown_browser_driver(&self) -> Option<kg_domain::ThreadId> {
@@ -226,7 +227,7 @@ impl Kagan {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.open_review(super::changes::FileRef::from(path), window, cx);
+        self.open_review(FileRef::from(path), window, cx);
     }
 
     #[cfg(unix)]

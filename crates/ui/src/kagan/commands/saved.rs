@@ -1,3 +1,6 @@
+use crate::kagan::{Kagan, chord, controls};
+pub(super) mod state;
+use crate::kagan::commands::saved::state::Draft;
 use std::rc::Rc;
 
 use crate::design;
@@ -23,9 +26,7 @@ use kg_kit::component::{
 };
 use kg_kit::icons::IconName;
 
-use super::{CommandList, Content, Mode};
-use crate::kagan::Kagan;
-use crate::kagan::controls;
+use crate::kagan::commands::state::{CommandList, Content, Mode};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 
@@ -33,14 +34,6 @@ pub(crate) const CONTEXT: &str = "SavedPrompts";
 const UNEXPECTED: &str = "Saved prompts gave an unexpected answer.";
 const NO_THREAD: &str = "No thread is shown.";
 const DUPLICATE: &str = "A saved prompt with this title already exists.";
-
-#[derive(Clone)]
-pub(super) struct Draft {
-    pub(super) title: Entity<InputState>,
-    pub(super) body: Entity<TextareaState>,
-    // The prompt this form edits. Empty for a new one.
-    editing: Option<SavedPromptId>,
-}
 
 impl Kagan {
     pub(super) fn search_saved(
@@ -370,8 +363,7 @@ impl Kagan {
         let kagan = cx.entity().downgrade();
         let keymap = Workspace::global(cx).read(cx).keymap().clone();
         let platform = KeyPlatform::host();
-        let keys =
-            |name: &str| super::strokes(&crate::kagan::keys::chord_for(name, &keymap, platform));
+        let keys = |name: &str| super::strokes(&chord::chord_for(name, &keymap, platform));
         let star_keys = keys("StarSavedPrompt");
         let edit_keys = keys("EditSavedPrompt");
         let delete_keys = keys("DeleteSavedPrompt");

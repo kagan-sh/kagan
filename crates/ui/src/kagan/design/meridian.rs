@@ -7,8 +7,9 @@ use gpui::{
 use kg_kit::component::ActiveTheme as _;
 use kg_kit::component::{h_flex, v_flex};
 
-use super::{MERIDIAN_LEDGER, MERIDIAN_TICKS, Page, section};
+use super::{MERIDIAN_LEDGER, MERIDIAN_TICKS, section};
 use crate::design::{self, SpaceStep, TypeScale as _, fixed, radius, space};
+use crate::kagan::design::state::Page;
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 

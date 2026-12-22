@@ -1,7 +1,8 @@
 use gpui::{App, Bounds, Pixels, Point, px};
 
-use super::{ChatView, visible};
+use super::ChatView;
 use crate::design::{self, SpaceStep, fixed, space};
+use crate::kagan::chat::meridian::plot::visible;
 
 // The ledger's card once: its right edge is a gap left of the aim band, its height is the room it
 // opened with, and its top centres it on the point the person hovered or pressed, inside the

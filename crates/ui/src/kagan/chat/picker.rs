@@ -1,3 +1,4 @@
+use crate::kagan::chat::picker::state::{Choice, Files, Kind, Line, Picker, Trigger};
 use std::collections::BTreeSet;
 use std::ops::Range;
 
@@ -5,16 +6,10 @@ use gpui::{App, Context, Focusable as _, ScrollStrategy, UniformListScrollHandle
 use kg_kit::icons::IconName;
 
 use super::draft;
-use super::{ActivePopover, ChatView};
+use crate::kagan::chat::view::{ActivePopover, ChatView};
 use crate::kagan::search::Search;
 mod rows;
 pub(super) use rows::card;
-
-pub(super) enum Files {
-    Idle,
-    Loading { _task: gpui::Task<()> },
-    Loaded(Vec<String>),
-}
 
 impl Files {
     fn list(&self) -> &[String] {
@@ -23,12 +18,6 @@ impl Files {
             _ => &[],
         }
     }
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) enum Trigger {
-    Command,
-    File,
 }
 
 impl Trigger {
@@ -53,15 +42,6 @@ impl Trigger {
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) enum Kind {
-    Command,
-    Thread,
-    Project,
-    Folder,
-    File,
-}
-
 impl Kind {
     fn spec(self) -> (&'static str, IconName, &'static str) {
         match self {
@@ -72,17 +52,6 @@ impl Kind {
             Self::File => ("Files", IconName::FileText, "file"),
         }
     }
-}
-
-#[derive(Clone)]
-pub(super) struct Choice {
-    kind: Kind,
-    key: String,
-    label: String,
-    detail: Option<String>,
-    badge: Option<&'static str>,
-    insert: String,
-    hint: Option<String>,
 }
 
 impl Choice {
@@ -97,21 +66,6 @@ impl Choice {
             hint: None,
         }
     }
-}
-
-#[derive(Clone, Copy)]
-pub(super) enum Line {
-    Header(&'static str),
-    Row(usize),
-    Note(&'static str),
-}
-
-pub(super) struct Picker {
-    pub(super) trigger: Trigger,
-    pub(super) search: Search<Choice>,
-    pub(super) lines: Vec<Line>,
-    pub(super) scroll: UniformListScrollHandle,
-    pub(super) note: Option<&'static str>,
 }
 
 fn keeps(choice: &Choice, needle: &str) -> bool {
@@ -572,6 +526,7 @@ fn mention(path: &str) -> String {
     }
 }
 
+pub(super) mod state;
 #[cfg(test)]
 #[path = "picker_test.rs"]
 mod tests;

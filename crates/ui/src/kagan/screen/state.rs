@@ -1,0 +1,54 @@
+use crate::kagan::Shown;
+use crate::kagan::archived::state::List;
+use crate::kagan::skills::state::Open;
+use crate::kagan::surface::slot::Slot;
+use gpui::{Entity, WeakFocusHandle};
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(in crate::kagan) enum Side {
+    Left,
+    Right,
+}
+
+#[derive(Clone, Copy)]
+pub(in crate::kagan) enum Activation {
+    Focus,
+    Quiet,
+}
+
+pub(super) struct Overlay {
+    pub(super) side: Side,
+    pub(super) activation: Option<Activation>,
+    // The question rule takes its overlay down when nothing waits; any other drawing stays until
+    // it is dismissed.
+    pub(super) question: bool,
+}
+
+pub(in crate::kagan) enum Center {
+    Work(Shown),
+    Review(Box<crate::kagan::review::model::Review>),
+    Page(Box<Slot>),
+    Settings,
+    Archived(List),
+    Skills(Open),
+    Project(Entity<crate::kagan::settings::project::state::Page>),
+    Automations(Entity<crate::kagan::automations::state::Page>),
+    Design(Entity<crate::kagan::design::state::Page>),
+}
+
+pub(super) struct Pending {
+    pub(super) previous: Option<Center>,
+    pub(super) focus: Option<WeakFocusHandle>,
+}
+
+pub(in crate::kagan) struct Screen {
+    pub(super) draw: Option<Overlay>,
+    pub(super) current: Center,
+    pub(super) work: Shown,
+    pub(super) pending: Option<Pending>,
+    pub(super) center_focus: Option<WeakFocusHandle>,
+    pub(super) overlay_focus: Option<WeakFocusHandle>,
+    // A page op the person started with its own button may ask: the question it raises is the
+    // one the keyboard goes to. Cleared when the op ends, or when the question takes it.
+    pub(super) page_asks: bool,
+}

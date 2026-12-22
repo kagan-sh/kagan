@@ -1,13 +1,15 @@
-use gpui::{AppContext as _, Context, Entity, FocusHandle, Subscription, Window};
+pub(super) mod state;
+use crate::kagan::automations::draft::state::{Draft, Folder, Kind, Picked};
+use gpui::{AppContext as _, Context, Entity, Window};
 use kg_core::Workspace;
 use kg_domain::{
     Automation, AutomationId, AutomationTime, Clock, EnvironmentId, INTERVAL_MAX, Link,
-    OptionChoice, Project, ProjectId, Timestamp,
+    OptionChoice, Project, Timestamp,
 };
 use kg_kit::component::input::{InputEvent, InputState, TextareaState};
 
-use super::Page;
-use super::words::{Folder, Kind, Missing};
+use super::words::Missing;
+use crate::kagan::automations::state::Page;
 
 pub(super) struct Opening<'a> {
     pub name: &'a str,
@@ -21,49 +23,6 @@ pub(super) struct Opening<'a> {
     pub thread: Option<EnvironmentId>,
     pub editing: Option<AutomationId>,
     pub origin: Option<&'a Automation>,
-}
-
-#[derive(Clone, Copy)]
-pub(super) enum Picked {
-    Hour(u8),
-    Minute(u8),
-}
-
-// The page's own modules open its fields: `op` reads them to build the op, and the sentence draws
-// them; nothing outside `automations` reaches them.
-pub(super) struct Draft {
-    pub(super) editing: Option<AutomationId>,
-    pub(super) project: ProjectId,
-    pub(super) name: Entity<InputState>,
-    pub(super) text: Entity<TextareaState>,
-    pub(super) value: Entity<InputState>,
-    pub(super) program: Entity<InputState>,
-    pub(super) options: Entity<InputState>,
-    pub(super) kind: Kind,
-    pub(super) seeded: Option<(Kind, String)>,
-    pub(super) origin: Option<Automation>,
-    pub(super) link: Link,
-    pub(super) folder: Folder,
-    pub(super) thread: Option<EnvironmentId>,
-    pub(super) custom: bool,
-    pub(super) program_seeded: bool,
-    half: Option<Picked>,
-    pub(super) kind_focus: FocusHandle,
-    pub(super) hour_focus: FocusHandle,
-    pub(super) minute_focus: FocusHandle,
-    pub(super) minutes_focus: FocusHandle,
-    pub(super) program_focus: FocusHandle,
-    pub(super) program_pick_focus: FocusHandle,
-    pub(super) folder_focus: FocusHandle,
-    pub(super) link_focus: FocusHandle,
-    pub(super) project_focus: FocusHandle,
-    pub(super) save_focus: FocusHandle,
-    pub(super) cancel_focus: FocusHandle,
-    pub(super) back_focus: FocusHandle,
-    pub(super) runs_focus: FocusHandle,
-    pub(super) switch_focus: FocusHandle,
-    pub(super) menu_focus: FocusHandle,
-    watch: Vec<Subscription>,
 }
 
 impl Draft {

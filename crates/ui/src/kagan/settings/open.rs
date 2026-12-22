@@ -1,9 +1,10 @@
+use crate::kagan::settings::state::{CloseSettings, EscapeSettings, NextControl, PreviousControl};
 use gpui::{Context, Window};
 
-use super::nav::Category;
+use crate::kagan::settings::nav::state::Category;
 use gpui::Focusable as _;
 
-use super::{CloseSettings, plugins};
+use super::plugins;
 use crate::kagan::Kagan;
 use crate::kagan::actions::OpenSettings as OpenSettingsAction;
 use crate::theme::ThemeState;
@@ -11,7 +12,7 @@ use crate::theme::ThemeState;
 // Tab and Shift+Tab stay on the page, from any control in Settings.
 pub(in crate::kagan) fn next_control(
     this: &mut Kagan,
-    _: &super::NextControl,
+    _: &NextControl,
     window: &mut Window,
     cx: &mut Context<Kagan>,
 ) {
@@ -20,7 +21,7 @@ pub(in crate::kagan) fn next_control(
 
 pub(in crate::kagan) fn previous_control(
     this: &mut Kagan,
-    _: &super::PreviousControl,
+    _: &PreviousControl,
     window: &mut Window,
     cx: &mut Context<Kagan>,
 ) {
@@ -54,9 +55,9 @@ impl Kagan {
             self.settings.covered = self
                 .screen
                 .lay_aside()
-                .filter(|center| !matches!(center, crate::kagan::screen::Center::Review(_)));
+                .filter(|center| !matches!(center, crate::kagan::screen::state::Center::Review(_)));
         }
-        self.open_center(crate::kagan::screen::Center::Settings, window, cx);
+        self.open_center(crate::kagan::screen::state::Center::Settings, window, cx);
         self.dismiss_thread_menus(cx);
         // A search from the last visit is not carried into this one.
         self.settings.marked = None;
@@ -113,7 +114,7 @@ impl Kagan {
 
     pub(in crate::kagan) fn escape_settings(
         &mut self,
-        _: &super::EscapeSettings,
+        _: &EscapeSettings,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -142,7 +143,7 @@ impl Kagan {
             self.open_center(center, window, cx);
         } else {
             let work = self.screen.shown().clone();
-            self.open_center(crate::kagan::screen::Center::Work(work), window, cx);
+            self.open_center(crate::kagan::screen::state::Center::Work(work), window, cx);
         }
         self.announce_questions(window, cx);
         match self.return_row.take() {

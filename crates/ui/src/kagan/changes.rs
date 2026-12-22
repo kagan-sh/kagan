@@ -1,56 +1,25 @@
-use crate::theme::TypeScale as _;
+use crate::kagan::changes::state::{ActivateChange, Changes, FileRef, LoadState, Section};
+use crate::kagan::right::tab;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 use std::time::Duration;
 
-use gpui::prelude::FluentBuilder as _;
-use gpui::{
-    App, Context, DismissEvent, Entity, FocusHandle, Focusable as _, Hsla, InteractiveElement as _,
-    IntoElement, KeyBinding, ParentElement as _, SharedString, Styled as _, Subscription, Task,
-    Window, actions, div, px,
-};
-use kg_domain::{
-    DiffFile, DiffOp, DiffQuery, DiffScope, DiffStatus, Op, OpResult, RepoNote, RepoWorktree,
-    ThreadId,
-};
+use gpui::{Context, DismissEvent, Focusable as _, KeyBinding, Task, Window};
+use kg_domain::{DiffFile, DiffOp, DiffQuery, DiffScope, Op, OpResult, ThreadId};
 use kg_kit::component::menu::PopupMenu;
-use kg_kit::component::{ActiveTheme as _, h_flex};
 
 use super::Kagan;
 use super::ThreadKey;
-use super::right::{self, Tab};
+use super::right::Tab;
 use super::throttle::Throttle;
-use crate::design::{SpaceStep, space};
-use crate::theme;
-use crate::ui_observe::UiObserveExt as _;
 
 pub(crate) const POLL: Duration = Duration::from_secs(2);
-
-actions!(changes, [ActivateChange]);
 
 pub(crate) fn bindings() -> Vec<KeyBinding> {
     vec![
         KeyBinding::new("enter", ActivateChange, Some("ChangeRow")),
         KeyBinding::new("space", ActivateChange, Some("ChangeRow")),
     ]
-}
-
-#[derive(Clone, PartialEq, Eq)]
-pub(super) struct Section {
-    pub(super) name: String,
-    pub(super) worktree: Option<PathBuf>,
-    pub(super) worktrees: Vec<RepoWorktree>,
-    pub(super) files: Vec<DiffFile>,
-    pub(super) added: u32,
-    pub(super) removed: u32,
-    pub(super) note: Option<RepoNote>,
-}
-
-#[derive(Clone, PartialEq, Eq)]
-pub(crate) struct FileRef {
-    pub(super) repo: Option<String>,
-    pub(super) worktree: Option<PathBuf>,
-    pub(super) path: String,
 }
 
 impl From<String> for FileRef {
@@ -84,37 +53,6 @@ pub(super) fn file_key(repo: Option<&str>, path: &str) -> String {
         Some(name) => format!("{name}/{path}"),
         None => path.to_owned(),
     }
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum LoadState {
-    Idle,
-    Reading,
-    Reload,
-}
-
-pub(super) struct Changes {
-    pub(super) key: Option<ThreadKey>,
-    pub(super) scope: DiffScope,
-    pub(super) base: Option<String>,
-    pub(super) rev: Option<String>,
-    pub(super) worktree: Option<PathBuf>,
-    pub(super) sections: Vec<Section>,
-    pub(super) single: bool,
-    pub(super) repository: bool,
-    pub(super) error: Option<String>,
-    pub(super) selected: Option<String>,
-    pub(super) viewed: BTreeMap<String, String>,
-    pub(super) viewed_checking: Option<bool>,
-    pub(super) viewed_check: Task<()>,
-    // Reusing handles across list reloads preserves keyboard focus.
-    focus: BTreeMap<String, FocusHandle>,
-    folded: BTreeSet<String>,
-    pub(super) menu: Option<(String, Entity<PopupMenu>, Subscription)>,
-    loading: LoadState,
-    load: Task<()>,
-    badge_thread: Option<ThreadId>,
-    badge: Throttle,
 }
 
 impl Changes {
@@ -201,7 +139,7 @@ impl Changes {
     }
 
     #[cfg(test)]
-    pub(super) fn focus_of(&self, path: &str) -> Option<&FocusHandle> {
+    pub(super) fn focus_of(&self, path: &str) -> Option<&gpui::FocusHandle> {
         self.focus.get(path)
     }
 }
@@ -243,86 +181,6 @@ impl Changes {
     }
 }
 
-pub(super) fn line(
-    id: &'static str,
-    text: impl Into<SharedString>,
-    color: Hsla,
-    cx: &App,
-) -> impl IntoElement {
-    div()
-        .id(id)
-        .ui_container()
-        .type_body(cx)
-        .text_color(color)
-        .child(text.into())
-}
-
-pub(crate) fn note_color(note: &RepoNote, cx: &App) -> Hsla {
-    match note {
-        RepoNote::NoBase => cx.theme().muted_foreground,
-        RepoNote::Failed(_) => cx.theme().danger,
-    }
-}
-
-pub(super) fn kind(status: DiffStatus) -> &'static str {
-    match status {
-        DiffStatus::Added => "A",
-        DiffStatus::Modified => "M",
-        DiffStatus::Deleted => "D",
-        DiffStatus::Renamed => "R",
-    }
-}
-
-fn count_text(count: u32, added: bool) -> String {
-    if count == 0 {
-        String::new()
-    } else if added {
-        format!("+{count}")
-    } else {
-        format!("−{count}")
-    }
-}
-
-pub(super) fn files_label(count: usize) -> String {
-    if count == 1 {
-        "1 file".to_owned()
-    } else {
-        format!("{count} files")
-    }
-}
-
-pub(super) fn counts(added: u32, removed: u32, cx: &App) -> impl IntoElement {
-    h_flex()
-        .gap(px(space(SpaceStep::Xs, cx)))
-        .type_caption(cx)
-        .font_family(cx.theme().mono_font_family.clone())
-        .when(added > 0, |line| {
-            line.child(
-                div()
-                    .text_color(theme::added(cx))
-                    .child(format!("+{added}")),
-            )
-        })
-        .when(removed > 0, |line| {
-            line.child(
-                div()
-                    .text_color(cx.theme().danger)
-                    .child(format!("−{removed}")),
-            )
-        })
-}
-
-fn row_counts(file: &DiffFile) -> Option<SharedString> {
-    let added = count_text(file.added, true);
-    let removed = count_text(file.removed, false);
-    match (added.is_empty(), removed.is_empty()) {
-        (true, true) => None,
-        (false, true) => Some(added.into()),
-        (true, false) => Some(removed.into()),
-        (false, false) => Some(format!("{added} {removed}").into()),
-    }
-}
-
 pub(super) fn poll_open_changes(cx: &mut Context<Kagan>) -> Task<()> {
     cx.spawn(async move |this, cx| {
         loop {
@@ -333,7 +191,7 @@ pub(super) fn poll_open_changes(cx: &mut Context<Kagan>) -> Task<()> {
                 }
                 if this.screen.review().is_some() {
                     this.load_changes(cx);
-                    if this.right_mounted() && right::selected_tab(this, cx) == Some(Tab::Details) {
+                    if this.right_mounted() && tab::selected_tab(this, cx) == Some(Tab::Details) {
                         this.load_details(cx);
                     }
                     return;
@@ -341,7 +199,7 @@ pub(super) fn poll_open_changes(cx: &mut Context<Kagan>) -> Task<()> {
                 if !this.right_mounted() {
                     return;
                 }
-                match right::selected_tab(this, cx) {
+                match tab::selected_tab(this, cx) {
                     Some(Tab::Changes) => this.load_changes(cx),
                     Some(Tab::Details) => this.load_details(cx),
                     _ => {}
@@ -649,7 +507,7 @@ impl Kagan {
     }
 
     #[cfg(test)]
-    pub(crate) fn change_focus(&self, path: &str) -> Option<FocusHandle> {
+    pub(crate) fn change_focus(&self, path: &str) -> Option<gpui::FocusHandle> {
         self.changes.focus_of(path).cloned()
     }
 
@@ -668,4 +526,18 @@ impl Kagan {
     }
 }
 
+pub(super) mod counts;
 mod render;
+pub(crate) mod state;
+
+impl Kagan {
+    #[cfg(all(test, unix))]
+    pub(crate) fn details_branch_for_test(&self, cx: &gpui::App) -> Option<String> {
+        self.details.read(cx).branch()
+    }
+
+    pub(super) fn load_details(&mut self, cx: &mut Context<Self>) {
+        let key = self.shown_key(cx);
+        self.details.update(cx, |details, cx| details.load(key, cx));
+    }
+}

@@ -1,26 +1,23 @@
+use crate::kagan::browser::agent::session::{
+    ENDED, IDLE_ENDED, NEEDS_WINDOW, NO_SESSION, WAIT, idle, on_window, require_page, target_tab,
+    touch, typed_url, wait_for_load,
+};
+use crate::kagan::screen::state::{Activation, Side};
+use crate::ui_driver::png;
 use std::path::{Path, PathBuf};
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use gpui::{AnyWindowHandle, App, AppContext as _, AsyncApp, Context, Entity, Window};
 use kg_domain::{BrowserOp, BrowserView, OpError, OpResult, ThreadId};
 
-use super::Agent;
-use super::ThreadBrowser;
 use super::snapshot::{INFO, SNAPSHOT, parse_info, parse_snapshot};
 use super::tab::BrowserTab;
+use crate::kagan::browser::state::{Agent, ThreadBrowser};
 
 mod script;
 mod tabs;
 use crate::kagan::Kagan;
 use crate::web_page::WebPage;
-
-const NEEDS_WINDOW: &str = "browser control needs a kagan window";
-const NO_SESSION: &str = "no browser session; run kg browser open <url> first";
-pub(super) const ENDED: &str = "the browser session ended";
-const IDLE_ENDED: &str = "the browser session ended after 30 idle minutes";
-const BAD_URL: &str = "type a web address, such as example.com";
-const IDLE: Duration = Duration::from_mins(30);
-const WAIT: Duration = Duration::from_secs(10);
 
 pub(crate) async fn run(op: BrowserOp, cx: &mut AsyncApp) -> Result<OpResult, OpError> {
     let Some((handle, kagan)) = cx.update(|cx| crate::kagan::front(cx)) else {
@@ -73,10 +70,6 @@ pub(crate) async fn run(op: BrowserOp, cx: &mut AsyncApp) -> Result<OpResult, Op
     }
 }
 
-fn typed_url(typed: &str) -> Result<url::Url, OpError> {
-    super::page_url(typed).ok_or_else(|| OpError::Invalid(BAD_URL.into()))
-}
-
 async fn open(
     kagan: &Entity<Kagan>,
     handle: AnyWindowHandle,
@@ -108,18 +101,6 @@ async fn status(
     ))
 }
 
-fn require_page(
-    kagan: &Entity<Kagan>,
-    handle: AnyWindowHandle,
-    thread_id: &ThreadId,
-    tab: Option<u32>,
-    cx: &mut AsyncApp,
-) -> Result<Entity<WebPage>, OpError> {
-    on_window(kagan, handle, cx, |kagan, window, cx| {
-        kagan.require(thread_id, tab, Instant::now(), window, cx)
-    })?
-}
-
 async fn info_view(
     kagan: &Entity<Kagan>,
     handle: AnyWindowHandle,
@@ -127,7 +108,7 @@ async fn info_view(
     page: &Entity<WebPage>,
     cx: &mut AsyncApp,
 ) -> Result<BrowserView, OpError> {
-    let text = super::chrome::evaluate(page, INFO, handle, WAIT, cx).await?;
+    let text = crate::kagan::browser::evaluate::evaluate(page, INFO, handle, WAIT, cx).await?;
     let (url, title, _) = parse_info(&text)?;
     on_window(kagan, handle, cx, |kagan, _, cx| {
         kagan.view(thread_id, page, (url, title), cx)
@@ -142,7 +123,7 @@ async fn snapshot(
     cx: &mut AsyncApp,
 ) -> Result<OpResult, OpError> {
     let page = require_page(kagan, handle, thread_id, tab, cx)?;
-    let text = super::chrome::evaluate(&page, SNAPSHOT, handle, WAIT, cx).await?;
+    let text = crate::kagan::browser::evaluate::evaluate(&page, SNAPSHOT, handle, WAIT, cx).await?;
     let snapshot = parse_snapshot(&text)?;
     on_window(kagan, handle, cx, |kagan, _, cx| {
         kagan.touch(thread_id, &page, cx)?;
@@ -262,7 +243,7 @@ async fn screenshot(
                 Some(path) => path,
                 None => default_path(&data_dir, &thread_id)?,
             };
-            crate::ui_driver::write_png(&image, &path)?;
+            png::write_png(&image, &path)?;
             Ok::<PathBuf, OpError>(path)
         })
         .await?;
@@ -323,57 +304,10 @@ async fn act(
         .action()
         .ok_or_else(|| OpError::Invalid("this browser verb does not act on the page".into()))?;
     let script = super::act::script(&action).map_err(OpError::Invalid)?;
-    let text = super::chrome::evaluate(&page, &script, handle, WAIT, cx).await?;
+    let text = crate::kagan::browser::evaluate::evaluate(&page, &script, handle, WAIT, cx).await?;
     parse_info(&text)?; // Checks the answer's shape; its value is not used.
     touch(kagan, handle, thread_id, &page, cx)?;
     Ok(OpResult::Done)
-}
-
-fn on_window<R>(
-    kagan: &Entity<Kagan>,
-    handle: AnyWindowHandle,
-    cx: &mut AsyncApp,
-    job: impl FnOnce(&mut Kagan, &mut Window, &mut Context<Kagan>) -> R,
-) -> Result<R, OpError> {
-    cx.update_window(handle, |_, window, cx| {
-        kagan.update(cx, |kagan, cx| job(kagan, window, cx))
-    })
-    .map_err(|_| OpError::NotFound(ENDED.into()))
-}
-
-async fn wait_for_load(
-    kagan: &Entity<Kagan>,
-    handle: AnyWindowHandle,
-    page: &Entity<WebPage>,
-    cx: &mut AsyncApp,
-) {
-    let Ok((signal, wait, epoch)) =
-        on_window(kagan, handle, cx, |_, _, cx| page.read(cx).loading())
-    else {
-        return;
-    };
-    cx.spawn(async move |cx| {
-        cx.background_executor().timer(WAIT).await;
-        let _ = signal.try_send(epoch); // The waiter may have stopped listening; then there is nothing to signal.
-    })
-    .detach();
-    while let Ok(got) = wait.recv().await {
-        if got == epoch {
-            return;
-        }
-    }
-}
-
-fn touch(
-    kagan: &Entity<Kagan>,
-    handle: AnyWindowHandle,
-    thread_id: &ThreadId,
-    page: &Entity<WebPage>,
-    cx: &mut AsyncApp,
-) -> Result<(), OpError> {
-    on_window(kagan, handle, cx, |kagan, _, cx| {
-        kagan.touch(thread_id, page, cx)
-    })?
 }
 
 impl Kagan {
@@ -641,12 +575,7 @@ impl Kagan {
         if self.screen.review().is_none() && self.room_panes(self.layout.left_open, true).right {
             self.force_sidebar(false, true, window, cx);
         } else {
-            self.open_overlay(
-                crate::kagan::screen::Side::Right,
-                crate::kagan::screen::Activation::Quiet,
-                window,
-                cx,
-            );
+            self.open_overlay(Side::Right, Activation::Quiet, window, cx);
         }
     }
 }
@@ -734,17 +663,6 @@ fn open_in_session(
     Ok(page)
 }
 
-fn target_tab(session: &ThreadBrowser, tab: Option<u32>) -> Result<u32, OpError> {
-    let id = tab.unwrap_or_else(|| session.tabs.active_id());
-    if session.tabs.index_of(id).is_none() {
-        return Err(OpError::NotFound(format!("tab {id} does not exist")));
-    }
-    Ok(id)
-}
-
-fn idle(used: Instant, now: Instant) -> bool {
-    now.saturating_duration_since(used) > IDLE
-}
-
+pub(super) mod session;
 #[cfg(test)]
 mod tests;

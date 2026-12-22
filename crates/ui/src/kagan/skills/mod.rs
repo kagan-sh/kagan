@@ -1,88 +1,30 @@
-use std::path::PathBuf;
+use crate::kagan::skills::state::{
+    Back, Land, LeaveSkills, New, Open, OpenRow, Page, ROW_CONTEXT, Save, Shown, Sort,
+};
 
 use gpui::{
-    AppContext as _, Context, Entity, EventEmitter, FocusHandle, Focusable as _,
-    InteractiveElement as _, IntoElement, KeyBinding, ParentElement as _, Render, Styled as _,
-    Subscription, Task, Window, actions, div,
+    AppContext as _, Context, EventEmitter, FocusHandle, Focusable as _, InteractiveElement as _,
+    IntoElement, KeyBinding, ParentElement as _, Render, Styled as _, Window, div,
 };
 use kg_domain::{Op, OpResult, ProjectId, Skill, SkillOp, SkillSource, SkillTemplate};
 use kg_kit::component::input::{InputEvent, InputState, TextareaState};
 
 use super::Kagan;
-use super::screen::{Center, FocusReturn};
+use super::screen::FocusReturn;
+use crate::kagan::screen::state::Center;
 
 mod detail;
 mod list;
 mod new;
-
-use new::New;
+pub(super) mod state;
 
 pub(in crate::kagan) const CONTEXT: &str = "SkillsPage";
-pub(in crate::kagan) const ROW_CONTEXT: &str = "SkillRow";
-
-actions!(skills, [Back, OpenRow]);
 
 pub(in crate::kagan) fn bindings() -> Vec<KeyBinding> {
     vec![
         KeyBinding::new("escape", Back, Some(CONTEXT)),
         KeyBinding::new("enter", OpenRow, Some(ROW_CONTEXT)),
     ]
-}
-
-pub(in crate::kagan) struct Page {
-    project: Option<ProjectId>,
-    listing: Option<Vec<Skill>>,
-    errors: Vec<String>,
-    notice: Option<String>,
-    query: Entity<InputState>,
-    filter: Option<SkillSource>,
-    sort: Sort,
-    descending: bool,
-    template: SkillTemplate,
-    save: Save,
-    selected: Option<Shown>,
-    editor: Option<Entity<TextareaState>>,
-    // The SKILL.md text the editor was opened on; Save refuses if the file changed since.
-    expected: String,
-    new: Option<New>,
-    // Typing in the new-skill box clears the error from the last Create.
-    new_watch: Option<Subscription>,
-    confirming: bool,
-    list_task: Option<Task<()>>,
-    detail_task: Option<Task<()>>,
-    // A render cannot move the keyboard; it hands the frame after to the control named here.
-    land: Option<Land>,
-    _watch: Subscription,
-}
-
-// The control the frame after a render gives the keyboard to, when the one that held it is gone.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Land {
-    // The detail's `Skills` back link.
-    Back,
-    // The question's safe answer, first in its row.
-    ConfirmCancel,
-    // The `Delete` the question opened from, or the one left after it fails.
-    Delete,
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(in crate::kagan) enum Sort {
-    Name,
-    Source,
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(in crate::kagan) enum Save {
-    Yours,
-    Project,
-}
-
-pub(in crate::kagan) struct Open {
-    pub(super) page: Entity<Page>,
-    _fork: Subscription,
-    _build: Subscription,
-    _leave: Subscription,
 }
 
 pub(crate) struct ForkSkill {
@@ -95,18 +37,9 @@ pub(crate) struct BuildSkill {
     prompt: String,
 }
 
-// The page's header Close: leaving the page is not one of `back`'s layers.
-pub(crate) struct LeaveSkills;
-
 impl EventEmitter<ForkSkill> for Page {}
 impl EventEmitter<BuildSkill> for Page {}
 impl EventEmitter<LeaveSkills> for Page {}
-
-pub(super) struct Shown {
-    skill: Skill,
-    body: String,
-    files: Vec<PathBuf>,
-}
 
 impl Page {
     pub(in crate::kagan) fn new(

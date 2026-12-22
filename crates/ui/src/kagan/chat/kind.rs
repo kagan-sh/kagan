@@ -4,7 +4,7 @@ use std::time::Duration;
 use kg_domain::{Timestamp, ToolCall, ToolKind, ToolStatus, WorkKind};
 use kg_kit::icons::IconName;
 
-use crate::kagan::chat::part::{ToolRow, ToolStage};
+use crate::kagan::chat::part::model::{ToolRow, ToolStage};
 
 pub(super) fn icon(kind: &WorkKind) -> IconName {
     match kind {

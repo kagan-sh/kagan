@@ -1,3 +1,5 @@
+use crate::kagan::chat::view::ChatView;
+use crate::kagan::start::state::Reuse;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     Action, AnyElement, App, Context, Entity, InteractiveElement as _, IntoElement,
@@ -25,7 +27,7 @@ impl Kagan {
         let line = ended_text(id, cx);
         let recovery = Workspace::global(cx).read(cx).recovery(id);
         // Offered only where the new-thread screen can run in the folder, by the same test.
-        let reusable = crate::kagan::start::Reuse::of(id, cx).is_some();
+        let reusable = Reuse::of(id, cx).is_some();
         let tip = line.clone();
         h_flex()
             .id("ended")
@@ -115,7 +117,7 @@ impl Kagan {
 
     pub(in crate::kagan) fn render_chat(
         &self,
-        view: &Entity<crate::kagan::chat::ChatView>,
+        view: &Entity<ChatView>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {

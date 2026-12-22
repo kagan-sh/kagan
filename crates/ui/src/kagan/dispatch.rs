@@ -2,6 +2,7 @@ use std::sync::Arc;
 
 use gpui::{App, AppContext as _, Task};
 use kg_core::Grid;
+use kg_domain::{EnvironmentSpec, Link, ProjectId, Run};
 use kg_domain::{Op, OpError, OpResult, ThreadId};
 
 pub(crate) fn send(op: Op, cx: &mut App) -> Task<Result<OpResult, OpError>> {
@@ -22,4 +23,22 @@ pub(crate) fn logged(op: Op, cx: &mut App) {
         }
     })
     .detach();
+}
+
+pub(crate) fn personal_terminal_run(program: String, title: String) -> Run {
+    Run {
+        link: Link::Terminal,
+        project_id: ProjectId::personal(),
+        program,
+        title: Some(title),
+        environment: EnvironmentSpec::Personal,
+        visibility: None,
+        parent_thread_id: None,
+        quiet: false,
+        lifecycle_owner_thread_id: None,
+        options: Vec::new(),
+        prompt: None,
+        prompt_file: None,
+        metadata: None,
+    }
 }

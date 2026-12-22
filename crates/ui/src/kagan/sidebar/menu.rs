@@ -13,7 +13,7 @@ use kg_kit::component::menu::{PopupMenu, PopupMenuItem};
 use serde_json::{Value, json};
 
 use super::options::ThreadOrder;
-use super::{ActivateRow, EnterRow, Sidebar};
+use crate::kagan::sidebar::state::{ActivateRow, EnterRow, Sidebar};
 
 impl Sidebar {
     fn open_list_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {

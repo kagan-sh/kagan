@@ -1,3 +1,5 @@
+pub(super) mod state;
+use crate::kagan::settings::nav::state::Category;
 use gpui::Focusable as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
@@ -6,28 +8,17 @@ use gpui::{
     Styled as _, Window, div, point, px,
 };
 use kg_core::Workspace;
-use kg_domain::PluginId;
 use kg_kit::component::scroll::ScrollableElement as _;
 use kg_kit::component::{ActiveTheme as _, Icon, StyledExt as _, h_flex, v_flex};
 use kg_kit::icons::IconName;
 
 use super::row::Group;
-use super::{CONTEXT_SECTIONS, Kagan, OpenSection, pages};
+use super::{Kagan, pages};
 use crate::kagan::controls::note;
+use crate::kagan::settings::state::{CONTEXT_SECTIONS, OpenSection};
 use crate::theme::{SpaceStep, ThemeState, TypeScale as _, space};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
-
-#[derive(Clone, PartialEq, Eq, Default)]
-pub(super) enum Category {
-    #[default]
-    General,
-    Appearance,
-    Keyboard,
-    Installed,
-    Updates,
-    Plugin(PluginId),
-}
 
 impl Category {
     pub(super) fn key(&self) -> String {

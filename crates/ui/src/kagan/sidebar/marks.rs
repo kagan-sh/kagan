@@ -1,33 +1,30 @@
-use std::collections::{BTreeMap, BTreeSet};
-use std::path::Component;
-
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, Context, ElementId, Entity, InteractiveElement as _, IntoElement,
     ParentElement as _, Role, SharedString, StatefulInteractiveElement as _, Styled as _,
     WeakEntity, div, px,
 };
-use kg_domain::{AutomationOp, Op, Project, ProjectId, ProjectKind, SettingsOp};
+use kg_domain::{AutomationOp, Op, ProjectId, ProjectKind, SettingsOp};
 use kg_kit::component::ActiveTheme as _;
 use kg_kit::component::menu::{PopupMenu, PopupMenuItem, ShowContextMenu};
 use kg_kit::component::{Icon, IconName, Sizable as _, h_flex};
 
-use super::rows::icon_command;
-use crate::design::{Glyph as SealGlyph, Seal};
+use crate::design::{Glyph as SealGlyph, IconButton, Seal};
 use crate::kagan::actions::{
     ArchiveThread, CopyThreadId, MoveThread, NewThread, RenameThread, ThreadActions, TogglePinned,
 };
-use crate::kagan::shown::ThreadPick;
+use crate::kagan::shown::state::ThreadPick;
 
-use crate::kagan::controls::{menu_popup, state_mark, tip};
+use crate::kagan::controls::{control, menu_popup, state_mark, tip};
 use crate::theme::Tone;
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 
-use super::{
+use crate::kagan::sidebar::state::{
     ActivateRow, Collapse, EnterRow, Event, Expand, FocusNextRow, FocusPreviousRow, Fold, Kind,
     Row, Sidebar,
 };
+use gpui::{ClickEvent, Window};
 
 pub(super) fn activate_event(kind: &Kind) -> Event {
     match kind {
@@ -500,72 +497,30 @@ pub(super) fn row_text(
         })
 }
 
-// When no suffix tells same-named projects apart, the group gets none.
-pub(in crate::kagan) fn parent_suffixes(projects: &[Project]) -> BTreeMap<ProjectId, String> {
-    let mut groups: BTreeMap<&str, Vec<usize>> = BTreeMap::new();
-    for (index, project) in projects.iter().enumerate() {
-        groups.entry(project.name.as_str()).or_default().push(index);
-    }
-    let mut suffixes = BTreeMap::new();
-    for indexes in groups.values() {
-        if indexes.len() < 2 {
-            continue;
-        }
-        let parents: Vec<Vec<String>> = indexes
-            .iter()
-            .map(|index| parent_parts(&projects[*index].path))
-            .collect();
-        let longest = parents.iter().map(Vec::len).max().unwrap_or(0);
-        let Some(length) = (1..=longest).find(|length| {
-            let mut seen = BTreeSet::new();
-            parents.iter().all(|parts| {
-                let suffix = suffix_of(parts, *length);
-                !suffix.is_empty() && seen.insert(suffix)
-            })
-        }) else {
-            continue;
-        };
-        for (index, parts) in indexes.iter().zip(parents) {
-            suffixes.insert(projects[*index].id.clone(), suffix_of(&parts, length));
-        }
-    }
-    suffixes
+pub(super) fn icon_command(
+    id: String,
+    name: String,
+    tooltip: String,
+    icon: impl Into<Icon>,
+    on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+) -> impl IntoElement {
+    let facts = Facts::button(name.clone());
+    let button = icon_button(&id, name, tooltip, icon, on_click);
+    control(ElementId::Name(id.into()), facts, button)
 }
 
-pub(super) fn parent_parts(path: &std::path::Path) -> Vec<String> {
-    let mut parts: Vec<String> = path
-        .components()
-        .filter_map(|component| match component {
-            Component::Normal(part) => Some(part.to_string_lossy().into_owned()),
-            Component::Prefix(_)
-            | Component::RootDir
-            | Component::CurDir
-            | Component::ParentDir => None,
-        })
-        .collect();
-    parts.pop();
-    parts
-}
-
-pub(super) fn suffix_of(parts: &[String], length: usize) -> String {
-    if length == 0 || parts.len() < length {
-        return String::new();
-    }
-    parts[parts.len() - length..].join("/")
-}
-
-pub(in crate::kagan) fn project_name(
-    projects: &[Project],
-    suffixes: &BTreeMap<ProjectId, String>,
-    id: &ProjectId,
-) -> String {
-    let Some(project) = projects.iter().find(|project| &project.id == id) else {
-        return id.0.clone();
-    };
-    match suffixes.get(id) {
-        Some(suffix) => format!("{} · {suffix}", project.name),
-        None => project.name.clone(),
-    }
+pub(super) fn icon_button(
+    id: &str,
+    name: String,
+    tooltip: String,
+    icon: impl Into<Icon>,
+    on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+) -> IconButton {
+    IconButton::new(format!("{id}-control"), icon, name)
+        .tooltip(tooltip)
+        // A row is the one Tab stop; its hover controls are reached by hover, click or keys.
+        .skip_tab()
+        .on_click(on_click)
 }
 
 #[cfg(test)]

@@ -1,20 +1,20 @@
+use crate::kagan::settings::plugins::state::{Change, FieldInput, FieldKind, TextField};
 #[cfg(test)]
 use std::collections::BTreeMap;
 
 use gpui::{
     AnyElement, App, AppContext as _, Context, ElementId, Entity, Focusable as _,
-    InteractiveElement as _, IntoElement, ParentElement as _, Styled as _, Subscription,
-    WeakEntity, Window, div, px,
+    InteractiveElement as _, IntoElement, ParentElement as _, Styled as _, WeakEntity, Window, div,
+    px,
 };
 use kg_domain::{OpError, OpResult, PluginId};
 use kg_kit::component::input::{Input, InputEvent, InputState, Textarea, TextareaState};
 use kg_kit::component::{Sizable as _, h_flex, v_flex};
 use serde_json::{Value, json};
 
-use super::Change;
-use super::forget_queued;
 use crate::design::{self, SpaceScale as _, geometry::forms};
 use crate::kagan::Kagan;
+use crate::kagan::settings::plugins::save::forget_queued;
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 use gpui::Role;
@@ -108,19 +108,6 @@ pub(super) fn string_control(
     (note, control)
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum FieldKind {
-    Text,
-    Multiline,
-    Number,
-}
-
-#[derive(Clone)]
-pub(super) enum FieldInput {
-    Line(Entity<InputState>),
-    Area(Entity<TextareaState>),
-}
-
 impl FieldInput {
     fn value(&self, cx: &App) -> String {
         match self {
@@ -167,19 +154,6 @@ impl FieldInput {
             }
         }
     }
-}
-
-pub(super) struct TextField {
-    pub(super) input: FieldInput,
-    pub(super) kind: FieldKind,
-    pub(super) committed: String,
-    pub(super) sent: Option<String>,
-    pub(super) error: Option<String>,
-    pub(super) request: Option<u64>,
-    pub(super) plugin: PluginId,
-    pub(super) key: String,
-    pub(super) kagan: WeakEntity<Kagan>,
-    pub(super) _save: Subscription,
 }
 
 impl TextField {

@@ -8,11 +8,10 @@ use kg_kit::component::input::Input;
 use kg_kit::component::menu::{DropdownMenu as _, PopupMenu};
 use kg_kit::component::{FocusableExt as _, h_flex};
 
-use super::Page;
 use super::doors::{bracket, word};
-use super::draft::{Draft, Picked};
-use super::words::Kind;
 use crate::design::{almanac, quiet};
+use crate::kagan::automations::draft::state::{Draft, Kind, Picked};
+use crate::kagan::automations::state::Page;
 use crate::kagan::controls::choice_item;
 use crate::theme::{control_height, mono_font};
 use crate::ui_observe::UiObserveExt as _;

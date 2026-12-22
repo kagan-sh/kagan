@@ -1,3 +1,4 @@
+use crate::kagan::actions::{Close, Docs, Hide, HideOthers, Minimize, Quit, Zoom};
 use std::rc::Rc;
 
 use crate::design::Kbd;
@@ -12,9 +13,9 @@ use kg_kit::component::{ActiveTheme as _, Disableable as _, IndexPath, h_flex, v
 use kg_plugins::{CommandWhen, RunCommand};
 
 use super::page::{page_rows, search_row};
-use super::{CommandList, Entry, Run};
 use crate::design;
 use crate::design::geometry::pages;
+use crate::kagan::commands::state::{CommandList, Entry, Run};
 use crate::kagan::{Kagan, Shown};
 use crate::theme::{SpaceScale as _, SpaceStep, TypeScale as _, space};
 use crate::ui_observe::UiObserveExt as _;
@@ -32,7 +33,7 @@ pub(super) fn commands(
     let back = list.back.clone().unwrap_or_else(|| kagan.focus.clone());
     let keymap = kg_core::Workspace::global(cx).read(cx).keymap().clone();
     let open =
-        crate::kagan::keys::chord_for("OpenCommandList", &keymap, kg_domain::KeyPlatform::host());
+        crate::kagan::chord::chord_for("OpenCommandList", &keymap, kg_domain::KeyPlatform::host());
     // Built from the rows the field leaves, because the kit confirms by the drawn row's path.
     let runs: Rc<Vec<Vec<Run>>> = Rc::new(
         groups
@@ -277,7 +278,7 @@ fn entries(kagan: &Kagan, query: &str, cx: &mut Context<Kagan>) -> Vec<(String, 
         let Ok(action) = cx.build_action(shortcut.action, None) else {
             continue;
         };
-        let chord = crate::kagan::keys::chord_for(shortcut.name, &keymap, platform);
+        let chord = crate::kagan::chord::chord_for(shortcut.name, &keymap, platform);
         add(
             shortcut.command_group.title(),
             shortcut.name,
@@ -396,7 +397,7 @@ fn menu_keys() -> [Keyless; 8] {
             "Docs",
             "kagan Docs",
             ShortcutWhen::Always,
-            Rc::new(crate::kagan::menus::Docs),
+            Rc::new(Docs),
         ),
         (
             "Window",
@@ -410,42 +411,42 @@ fn menu_keys() -> [Keyless; 8] {
             "Minimize",
             "Minimize",
             ShortcutWhen::Always,
-            Rc::new(crate::kagan::menus::Minimize),
+            Rc::new(Minimize),
         ),
         (
             "Window",
             "Zoom",
             "Zoom",
             ShortcutWhen::Always,
-            Rc::new(crate::kagan::menus::Zoom),
+            Rc::new(Zoom),
         ),
         (
             "Window",
             "Hide",
             "Hide kagan",
             ShortcutWhen::Always,
-            Rc::new(crate::kagan::menus::Hide),
+            Rc::new(Hide),
         ),
         (
             "Window",
             "HideOthers",
             "Hide others",
             ShortcutWhen::Always,
-            Rc::new(crate::kagan::menus::HideOthers),
+            Rc::new(HideOthers),
         ),
         (
             "Window",
             "Close",
             "Close window",
             ShortcutWhen::Always,
-            Rc::new(crate::kagan::menus::Close),
+            Rc::new(Close),
         ),
         (
             "Window",
             "Quit",
             "Quit kagan",
             ShortcutWhen::Always,
-            Rc::new(crate::kagan::menus::Quit),
+            Rc::new(Quit),
         ),
     ]
 }

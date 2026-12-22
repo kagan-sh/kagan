@@ -4,10 +4,10 @@ use std::rc::Rc;
 
 use gpui::WeakEntity;
 
-use super::super::ChatView;
-use super::super::part::RowKey;
 use crate::design::geometry::chat as geo;
-use crate::design::{SpaceScale as _, SpaceStep, fixed, space};
+use crate::design::{SpaceScale as _, SpaceStep, fixed, space, text_width};
+use crate::kagan::chat::part::model::RowKey;
+use crate::kagan::chat::view::ChatView;
 use crate::theme::{Tone, TypeScale as _, row_height};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
@@ -23,7 +23,6 @@ use kg_kit::component::{Icon, Sizable as _, h_flex};
 use kg_kit::icons::IconName;
 
 use super::pick;
-use crate::design::text_width;
 use crate::kagan::chat::kind::cut;
 
 // The points a row's body sets its steps in from the row's own edge: the rail's 10-point margin,

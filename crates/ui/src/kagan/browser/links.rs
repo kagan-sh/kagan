@@ -1,10 +1,10 @@
+use crate::kagan::browser::state::LinkMenu;
 use std::path::PathBuf;
 
 use gpui::{
-    Anchor, AnyElement, App, ClickEvent, Context, DismissEvent, Edges, Entity, Focusable as _,
+    Anchor, AnyElement, App, ClickEvent, Context, DismissEvent, Edges, Focusable as _,
     InteractiveElement as _, IntoElement, ParentElement as _, Pixels, Point, Role,
-    StatefulInteractiveElement as _, Styled as _, Subscription, WeakEntity, Window, anchored,
-    deferred, div, px,
+    StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, anchored, deferred, div, px,
 };
 use kg_kit::base::TextView;
 use kg_kit::component::menu::{PopupMenu, PopupMenuItem};
@@ -13,12 +13,6 @@ use super::Kagan;
 use crate::design::{SpaceStep, space};
 use crate::kagan::controls::{control, menu_item};
 use crate::ui_registry::Facts;
-
-pub(in crate::kagan) struct LinkMenu {
-    menu: Entity<PopupMenu>,
-    at: Point<Pixels>,
-    _dismiss: Subscription,
-}
 
 pub(crate) fn chat_links(view: TextView, kagan: &WeakEntity<Kagan>) -> TextView {
     let kagan = kagan.clone();

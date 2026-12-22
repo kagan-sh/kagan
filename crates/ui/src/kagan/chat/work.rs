@@ -1,3 +1,4 @@
+use crate::kagan::chat::ids::named;
 use std::path::Path;
 use std::rc::Rc;
 
@@ -12,10 +13,12 @@ use kg_kit::icons::IconName;
 
 use crate::design::geometry::chat::LIVE_PREVIEW_INDENT;
 use crate::design::{SpaceStep, space};
-use crate::kagan::chat::ChatView;
 use crate::kagan::chat::body;
 use crate::kagan::chat::kind::{self, pick, plural, span_text};
-use crate::kagan::chat::part::{GroupState, Row, RowKind, ThoughtRow, ToolRow, ToolStage, TurnRow};
+use crate::kagan::chat::part::model::{
+    GroupState, Row, RowKind, ThoughtRow, ToolRow, ToolStage, TurnRow,
+};
+use crate::kagan::chat::view::ChatView;
 use crate::theme::{Tone, TypeScale as _};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
@@ -25,10 +28,6 @@ mod row;
 pub(super) use row::{chevron, disclosure};
 
 use row::{Face, Fold, body_indent, face, state_of};
-
-pub(super) fn named(part: &'static str, id: impl std::fmt::Display) -> gpui::ElementId {
-    gpui::ElementId::Name(format!("chat-{part}-{id}").into())
-}
 
 #[derive(Clone, Copy)]
 pub(super) struct Frame {

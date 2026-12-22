@@ -1,51 +1,29 @@
+use crate::kagan::screen::state::{Center, Side};
+use crate::kagan::web_panel::frame;
+use crate::kagan::web_panel::native::pages::{
+    Pages, SlotHeld, SlotMeta, evaluate, find, next_seen, panel_view, release_page,
+};
 use gpui::{AnyElement, App, Entity, Window};
 use kg_domain::{PluginId, Slot as HostSlot};
 use kg_plugins::PluginHost;
 
-use super::{page_watch, sentence};
-use crate::kagan::surface::Slot;
-use crate::kagan::{Kagan, Shown as CenterShown, right, screen};
+use super::page_watch;
+use crate::kagan::surface::slot::Slot;
+use crate::kagan::web_panel::frame::sentence;
+use crate::kagan::{Kagan, Shown as CenterShown, right::state::Tab};
 use crate::web;
-use crate::web_page::{SyncAction, WebViewPool, sync_global_visibility};
+use crate::web_page::{SyncAction, sync_global_visibility};
 
 pub(super) mod ipc;
 mod page;
+pub(super) mod pages;
 
-use ipc::{BusyReplies, PageIpc, PageSignal};
 use page::{close_page, page_live, place};
-
-pub(super) type Pages = WebViewPool<String, SlotMeta>;
-pub(super) type SlotHeld = crate::web_page::Held<String, SlotMeta>;
-
-const NOT_LOADED_NOTE: &str =
-    "This plugin is not loaded. Enable or reload it in Settings → Plugins.";
-
-pub(super) struct SlotMeta {
-    pub(super) plugin: PluginId,
-    pub(super) panel: String,
-    pub(super) file: String,
-    pub(super) generation: u64,
-    pub(super) seen: u64,
-    pub(super) theme: web::ThemeCss,
-    pub(super) _drain: gpui::Task<()>,
-    pub(super) focus: Option<gpui::Subscription>,
-    pub(super) ipc: async_channel::Sender<PageIpc>,
-    pub(super) replies: BusyReplies,
-    pub(super) signals: PageSignal,
-    pub(super) life: std::sync::Arc<()>,
-    pub(super) shown: Option<bool>,
-    pub(super) keyboard_focused: std::cell::Cell<bool>,
-}
-
-pub(super) fn next_seen() -> u64 {
-    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
-    NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-}
 
 pub(super) fn body(slot: &Slot, file: &str, window: &mut Window, cx: &mut App) -> AnyElement {
     let shown = place(slot, file, window, cx);
     if shown.loading {
-        return super::loading(&slot.id, cx);
+        return frame::loading(&slot.id, cx);
     }
     let has_page = shown.page.is_some();
     #[cfg(test)]
@@ -103,15 +81,6 @@ fn bind_keyboard(slot: &Slot, window: &mut Window, cx: &mut App) {
     }
 }
 
-fn panel_view(plugin: &PluginId, panel: &str, cx: &App) -> Option<Entity<kg_webview::WebView>> {
-    cx.try_global::<Pages>()?
-        .pages
-        .iter()
-        .find(|page| page.meta.plugin == *plugin && page.meta.panel == panel)?
-        .state
-        .view_cloned()
-}
-
 fn focus_page(plugin: &PluginId, panel: &str, cx: &mut App) {
     #[cfg(test)]
     if super::tests::fake_known(plugin, panel) {
@@ -125,38 +94,6 @@ fn focus_page(plugin: &PluginId, panel: &str, cx: &mut App) {
         kg_core::log::error(format_args!(
             "a web panel could not take keyboard focus: {error}"
         ));
-    }
-}
-
-pub(super) fn page_holds_keyboard(
-    kagan: &Kagan,
-    plugin: &PluginId,
-    panel: &str,
-    window: &Window,
-    cx: &App,
-) -> bool {
-    kagan
-        .slots
-        .tool
-        .iter()
-        .chain(kagan.screen.page())
-        .chain(kagan.right.slots.iter())
-        .chain(kagan.slots.replaced.mounted.values())
-        .any(|slot| {
-            slot.plugin == *plugin
-                && slot.contribution == panel
-                && slot.focus.contains_focused(window, cx)
-        })
-}
-
-pub(super) fn release_page(plugin: &PluginId, panel: &str, cx: &App) {
-    #[cfg(test)]
-    if super::tests::fake_known(plugin, panel) {
-        super::tests::record_blur(plugin, panel);
-        return;
-    }
-    if let Some(view) = panel_view(plugin, panel, cx) {
-        view.read(cx).release_keyboard();
     }
 }
 
@@ -180,59 +117,6 @@ pub(crate) fn deliver(
 ) -> Result<(), String> {
     let script = web::page_event(message).ok_or("a page message must be JSON")?;
     evaluate(plugin, panel, &script, cx)
-}
-
-pub(crate) fn reply(
-    plugin: &PluginId,
-    panel: &str,
-    id: &str,
-    reply: &std::result::Result<serde_json::Value, String>,
-    cx: &mut App,
-) -> Result<(), String> {
-    let script = web::page_reply(id, reply).ok_or("a page reply must be JSON")?;
-    evaluate(plugin, panel, &script, cx)
-}
-
-pub(super) fn evaluate(
-    plugin: &PluginId,
-    panel: &str,
-    script: &str,
-    cx: &mut App,
-) -> Result<(), String> {
-    let Some(held) = cx.try_global::<Pages>().and_then(|pages| {
-        pages
-            .pages
-            .iter()
-            .find(|page| page.meta.plugin == *plugin && page.meta.panel == panel)
-    }) else {
-        return Err("the web panel is not on screen".into());
-    };
-    #[cfg(test)]
-    if super::tests::fake_known(plugin, panel) {
-        let url = super::tests::fake_url(plugin, panel);
-        if !super::drive::own_origin(plugin, &url) {
-            kg_core::log::error(format_args!(
-                "a web panel message was dropped: the page is not the plugin's own"
-            ));
-            return Ok(());
-        }
-        super::tests::record_script(plugin, panel, script);
-        return Ok(());
-    }
-    let Some(view) = held.state.view_cloned() else {
-        return Err("the page could not take the message: it is not open".into());
-    };
-    let url = view.read(cx).url();
-    if !super::drive::own_origin(plugin, &url) {
-        kg_core::log::error(format_args!(
-            "a web panel message for {plugin} {panel} was dropped: the page is not the plugin's own"
-        ));
-        return Ok(());
-    }
-    view.update(cx, |view, _| {
-        view.evaluate_script(script)
-            .map_err(|error| format!("the page could not take the message: {error}"))
-    })
 }
 
 pub(crate) fn load(
@@ -406,18 +290,18 @@ pub(crate) fn make_room(cx: &mut App) {
 fn listed(kagan: &Kagan, cx: &App) -> Vec<(String, bool)> {
     let mut open = Vec::new();
     let full = kagan.full_screen();
-    let tab = right::selected_tab(kagan, cx);
+    let tab = crate::kagan::right::tab::selected_tab(kagan, cx);
     let right_on = kagan.right_drawn();
     for slot in &kagan.right.slots {
         if slot.web.is_some() {
             open.push((
                 slot.id.clone(),
-                right_on && tab.as_ref() == Some(&right::Tab::Plugin(slot.id.clone())),
+                right_on && tab.as_ref() == Some(&Tab::Plugin(slot.id.clone())),
             ));
         }
     }
-    let left = !full
-        && (kagan.panes.left || (kagan.screen.drawn(screen::Side::Left) && !kagan.in_settings()));
+    let left =
+        !full && (kagan.panes.left || (kagan.screen.drawn(Side::Left) && !kagan.in_settings()));
     if let Some(slot) = &kagan.slots.tool
         && slot.web.is_some()
     {
@@ -432,15 +316,11 @@ fn listed(kagan: &Kagan, cx: &App) -> Vec<(String, bool)> {
         (HostSlot::Threads, left),
         (
             HostSlot::Review,
-            !full && matches!(kagan.screen.current(), screen::Center::Review(_)),
+            !full && matches!(kagan.screen.current(), Center::Review(_)),
         ),
         (
             HostSlot::Chat,
-            !full
-                && matches!(
-                    kagan.screen.current(),
-                    screen::Center::Work(CenterShown::Chat(_))
-                ),
+            !full && matches!(kagan.screen.current(), Center::Work(CenterShown::Chat(_))),
         ),
     ] {
         if let Some(mounted) = kagan.slots.replaced.mounted.get(&slot)
@@ -450,15 +330,6 @@ fn listed(kagan: &Kagan, cx: &App) -> Vec<(String, bool)> {
         }
     }
     open
-}
-
-pub(super) fn failure(slot: &str, cx: &App) -> Option<String> {
-    let pages = cx.try_global::<Pages>()?;
-    let held = pages.pages.iter().find(|page| page.key == slot)?;
-    if held.state.view().is_some() {
-        return None;
-    }
-    held.state.note().map(str::to_owned)
 }
 
 fn paint_theme(view: &Entity<kg_webview::WebView>, cx: &mut App) {
@@ -485,13 +356,6 @@ fn paint_theme(view: &Entity<kg_webview::WebView>, cx: &mut App) {
             ));
         }
     });
-}
-
-pub(super) fn find(cx: &App, slot: &str) -> Option<usize> {
-    cx.try_global::<Pages>()?
-        .pages
-        .iter()
-        .position(|page| page.key == slot)
 }
 
 #[cfg(test)]

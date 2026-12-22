@@ -1,3 +1,4 @@
+use crate::kagan::activity::state::{Entry, Install, Strip, Subject, What};
 use std::collections::{BTreeMap, VecDeque};
 
 use gpui::{
@@ -22,31 +23,6 @@ pub(super) const CONTEXT: &str = "ActivityStrip";
 const KEEP: usize = 100;
 pub(super) const VISIBLE: usize = 8;
 const PLUGIN_ITEMS: usize = 4;
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(super) enum What {
-    Finished,
-    Stopped,
-    NeedsYou,
-    Failed(String),
-    Installed,
-    Command,
-    Paused(String),
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(super) enum Subject {
-    Thread { id: ThreadId, title: String },
-    Named(String),
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(super) struct Entry {
-    pub(super) seq: u64,
-    pub(super) at: Timestamp,
-    pub(super) subject: Subject,
-    pub(super) what: What,
-}
 
 impl Entry {
     fn thread(&self) -> Option<&ThreadId> {
@@ -73,28 +49,6 @@ pub(crate) enum Part {
     Update,
     Install,
     Log,
-}
-
-pub(super) struct Strip {
-    open: bool,
-    update_focus: FocusHandle,
-    install_focus: FocusHandle,
-    log_focus: FocusHandle,
-    plugins: BTreeMap<PluginId, FocusHandle>,
-    next: u64,
-    entries: VecDeque<Entry>,
-    update: Option<SharedString>,
-    install: Option<Install>,
-    // Where the keyboard was when the log opened, so Escape puts it back.
-    back: Option<FocusHandle>,
-    scroll: ScrollHandle,
-}
-
-// The install line and the source it names move together: one value while an install runs.
-#[derive(Clone)]
-struct Install {
-    line: SharedString,
-    source: SharedString,
 }
 
 impl Strip {
@@ -459,6 +413,7 @@ impl Kagan {
     }
 }
 
+pub(super) mod state;
 #[cfg(test)]
 #[path = "activity/tests.rs"]
 mod tests;

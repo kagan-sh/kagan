@@ -9,9 +9,9 @@ use kg_kit::component::ActiveTheme as _;
 use kg_kit::component::tooltip::Tooltip;
 use kg_kit::component::{h_flex, v_flex};
 
-use super::Page;
 use crate::design::{Diamond, almanac};
-use crate::kagan::window::open_thread;
+use crate::kagan::automations::state::Page;
+use crate::kagan::main_window::open_thread;
 use crate::theme::{SpaceStep, TypeScale as _, space};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;

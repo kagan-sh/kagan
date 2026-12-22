@@ -8,9 +8,9 @@ use kg_kit::component::ActiveTheme as _;
 use kg_kit::component::tooltip::Tooltip;
 use kg_kit::component::{Icon, Sizable as _, h_flex};
 
-use super::super::{ChatView, option_menu};
-use super::{Choice, Kind, Line, Picker, Trigger};
 use crate::design::{self, SpaceStep, control_height, geometry::composer as geo, radius, space};
+use crate::kagan::chat::picker::state::{Choice, Kind, Line, Picker, Trigger};
+use crate::kagan::chat::view::ChatView;
 use crate::theme::TypeScale as _;
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
@@ -68,7 +68,11 @@ pub(crate) fn card(
     let mut children = Vec::new();
     children.extend(count);
     children.push(body);
-    Some(option_menu::overlay("chat-picker-overlay", cx, children))
+    Some(crate::kagan::chat::option_menu::state::overlay(
+        "chat-picker-overlay",
+        cx,
+        children,
+    ))
 }
 
 fn count(picker: &Picker, cx: &App) -> AnyElement {
@@ -92,7 +96,7 @@ fn count(picker: &Picker, cx: &App) -> AnyElement {
             picker.search.all.len()
         )
     };
-    option_menu::count_line("chat-picker-count", "Count", text, cx)
+    crate::kagan::chat::option_menu::state::count_line("chat-picker-count", "Count", text, cx)
 }
 
 // Keeps the uniform_list row height assumed of every line.

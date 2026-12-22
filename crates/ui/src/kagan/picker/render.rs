@@ -1,6 +1,7 @@
 use crate::design::{
     self, FOCUS_WIDTH, SpaceScale as _, alpha, fixed, geometry::forms, search_field,
 };
+use crate::kagan::picker::row::seal_detail;
 use crate::theme::{SpaceStep, TypeScale as _, space};
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
@@ -8,20 +9,18 @@ use gpui::{
     IntoElement, ParentElement as _, Render, RenderOnce, Role, SharedString,
     StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, anchored, deferred, div, px,
 };
-use kg_domain::{Program, ProgramSource};
+use kg_domain::Program;
 use kg_kit::base::actions::{Confirm, SelectDown, SelectLeft, SelectRight, SelectUp};
 use kg_kit::component::ActiveTheme as _;
 use kg_kit::component::tooltip::Tooltip;
 use kg_kit::component::{Icon, IconName, Sizable as _, h_flex, v_flex};
 
-use super::list::version_of;
 use super::mark::program_mark;
 use super::row::ProgramRow;
 use super::saved;
 use super::{CONTEXT, CUSTOM_CONTEXT, GRID_CONTEXT, Mode, Picker, Programs};
 use super::{CloseCustomCommand, RetryPrograms};
-use crate::kagan::controls::program_key;
-use crate::kagan::controls::{dispatch, note};
+use crate::kagan::controls::{dispatch, note, program_key};
 use crate::theme::fixed::{
     PROGRAM_CELL, PROGRAM_CELL_HEIGHT, PROGRAM_MARK, PROGRAM_MENU, PROGRAM_SEAL,
 };
@@ -29,26 +28,6 @@ use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 
 const VISIBLE_ROWS: u16 = 4;
-
-pub(super) struct Detail {
-    pub(super) value: String,
-    pub(super) tip: String,
-}
-
-pub(super) fn seal_detail(program: &Program) -> Option<Detail> {
-    match program.source {
-        ProgramSource::Known => {
-            let version = version_of(program);
-            let value = version.shown?;
-            let tip = version.full.unwrap_or_else(|| value.clone());
-            Some(Detail { value, tip })
-        }
-        ProgramSource::Shell | ProgramSource::Saved => Some(Detail {
-            value: program.command.clone(),
-            tip: program.command.clone(),
-        }),
-    }
-}
 
 #[derive(IntoElement)]
 struct ProgramSeal {

@@ -2,7 +2,8 @@ use crate::web_page::{BrowserEvent, WebPage};
 use gpui::{App, Context, Entity, EntityId, Focusable as _, Window};
 
 use super::tab::LinkTab;
-use super::{BrowserTab, Kagan, ThreadBrowser};
+use super::{BrowserTab, Kagan};
+use crate::kagan::browser::state::ThreadBrowser;
 
 impl ThreadBrowser {
     pub(super) fn open_link(

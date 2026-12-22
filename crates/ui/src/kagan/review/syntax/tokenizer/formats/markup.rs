@@ -1,10 +1,11 @@
 use std::collections::HashMap;
 
-use super::super::{
-    Token, block_comment_end, byte, count_work, emit, is_ident_start, line_end, nested_end,
-    punctuation_or_step, quoted_end, run_end, scan_nested, starts, step, tag_close,
-};
+use super::super::scan_nested;
 use super::{next_nonspace_pos_within, trim_end_range};
+use crate::kagan::review::syntax::tokenizer::lex::{
+    Token, block_comment_end, byte, count_work, emit, is_ident_start, line_end, nested_end,
+    punctuation_or_step, quoted_end, run_end, starts, step, tag_close,
+};
 
 fn fence_indent(bytes: &[u8], start: usize, end: usize) -> Option<usize> {
     let mut i = start;

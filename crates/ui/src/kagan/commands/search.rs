@@ -1,3 +1,4 @@
+use crate::kagan::commands::state::{CommandList, Mode};
 use std::rc::Rc;
 
 use crate::theme::{SpaceStep, TypeScale as _, space};
@@ -10,7 +11,6 @@ use kg_domain::{Found, Op, OpResult, SEARCH_DEFAULT, ThreadOp};
 use kg_kit::component::command::{Command, CommandGroup, CommandItem};
 use kg_kit::component::{ActiveTheme as _, IndexPath, h_flex, v_flex};
 
-use super::CommandList;
 use crate::design::geometry::pages;
 use crate::kagan::Kagan;
 use crate::ui_observe::UiObserveExt as _;
@@ -140,7 +140,7 @@ pub(super) fn threads(
         .searchable(false)
         .bordered(false)
         .max_h(px(pages::COMMAND_HEIGHT))
-        .header(move |_, window, cx| super::search_row(super::Mode::Threads, &query, window, cx))
+        .header(move |_, window, cx| super::search_row(Mode::Threads, &query, window, cx))
         .empty(move |_, _, cx| {
             div()
                 .id("command-threads-empty")

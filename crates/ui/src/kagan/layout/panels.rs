@@ -2,8 +2,8 @@ use gpui::{Context, Window, px};
 
 use crate::design::fixed::PAGE_INSET;
 use crate::kagan::Kagan;
-use crate::kagan::right::Fill;
-use crate::kagan::screen::Side;
+use crate::kagan::right::state::Fill;
+use crate::kagan::screen::state::Side;
 
 use super::{Panes, key, save};
 

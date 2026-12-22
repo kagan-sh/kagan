@@ -1,7 +1,7 @@
 use kg_domain::{AutomationOp, Clock, Cron, INTERVAL_MAX, Link, Op, OptionChoice, TimeFlags};
 
-use super::draft::Draft;
-use super::words::{Kind, Missing};
+use super::words::Missing;
+use crate::kagan::automations::draft::state::{Draft, Kind};
 
 impl Draft {
     pub(super) fn op(&self, cx: &gpui::App) -> Result<Op, Missing> {

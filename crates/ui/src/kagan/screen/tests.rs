@@ -1,3 +1,5 @@
+#[cfg(unix)]
+use crate::kagan::right::tab;
 use gpui::{App, Entity, Window};
 use kg_domain::ProjectId;
 
@@ -72,7 +74,7 @@ pub(crate) fn tab_numbers(kagan: &Kagan) -> Vec<u32> {
 /// The extra terminal the right sidebar shows, if it shows one.
 #[cfg(unix)]
 pub(crate) fn shown_tab(kagan: &Kagan, cx: &App) -> Option<u32> {
-    match right::selected_tab(kagan, cx) {
+    match tab::selected_tab(kagan, cx) {
         Some(right::Tab::Terminal(number)) => Some(number),
         _ => None,
     }

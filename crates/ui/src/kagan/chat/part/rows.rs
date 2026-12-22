@@ -2,7 +2,7 @@ use std::rc::Rc;
 
 use kg_domain::ToolStatus;
 
-use super::{Row, RowKind};
+use crate::kagan::chat::part::model::{Row, RowKind};
 
 impl Row {
     pub(in crate::kagan::chat) fn same_shape(&self, other: &Self) -> bool {

@@ -7,13 +7,14 @@ use kg_kit::component::input::{Input, InputState};
 use kg_kit::component::{ActiveTheme as _, h_flex, v_flex};
 
 use super::{
-    ALPHAS, FIXED_TOKENS, PALETTE, Page, RADII, ROW_STATES, SPACES, TYPES, control, labeled_row,
+    ALPHAS, FIXED_TOKENS, PALETTE, RADII, ROW_STATES, SPACES, TYPES, control, labeled_row,
     sample_label, sample_label_at, sample_row, section, specimen_rows, swatch_grid,
 };
 use crate::design::{
     self, SpaceScale as _, SpaceStep, TypeScale as _, fixed, prose, radius, space,
 };
-use crate::kagan::activity::{Entry, Subject, What};
+use crate::kagan::activity::state::{Entry, Subject, What};
+use crate::kagan::design::state::Page;
 use crate::ui_registry::Facts;
 
 impl Page {

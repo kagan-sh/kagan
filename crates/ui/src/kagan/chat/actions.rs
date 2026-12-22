@@ -1,20 +1,22 @@
+use crate::kagan::toast::state::Toast;
 use gpui::{Context, Focusable as _, Window};
 use kg_domain::{Attachment, Op, ThreadOp};
 use kg_kit::component::input::InputEvent;
 
-use super::{ActivePopover, ChatView, ComposerMenu, draft, picker};
+use super::draft;
 use crate::design::note::ComposerNote;
 use crate::kagan::Kagan;
+use crate::kagan::chat::view::{ActivePopover, ChatView, ComposerMenu};
 
 impl ChatView {
-    pub(super) fn picker(&self) -> Option<&picker::Picker> {
+    pub(super) fn picker(&self) -> Option<&crate::kagan::chat::picker::state::Picker> {
         match &self.popover {
             Some(ActivePopover::Picker(p)) => Some(p),
             _ => None,
         }
     }
 
-    pub(super) fn picker_mut(&mut self) -> Option<&mut picker::Picker> {
+    pub(super) fn picker_mut(&mut self) -> Option<&mut crate::kagan::chat::picker::state::Picker> {
         match &mut self.popover {
             Some(ActivePopover::Picker(p)) => Some(p),
             _ => None,
@@ -192,7 +194,7 @@ impl Kagan {
     pub(in crate::kagan) fn said_copied(&mut self, cx: &mut Context<Self>) {
         // A copy never covers an Undo waiting where the toast would sit.
         if !self.toasts.holds_undo() {
-            self.show_toast(crate::kagan::toast::Toast::said("Copied".to_owned()), cx);
+            self.show_toast(Toast::said("Copied".to_owned()), cx);
         }
     }
 }

@@ -46,10 +46,6 @@ pub(super) fn bindings() -> Vec<KeyBinding> {
     ]
 }
 
-pub(super) fn body_id(id: &str) -> String {
-    format!("ask-body-{id}")
-}
-
 #[derive(Clone)]
 struct Parts {
     id: String,

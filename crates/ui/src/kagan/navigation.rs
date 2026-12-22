@@ -1,8 +1,10 @@
+use crate::kagan::archived::state::List;
+use crate::kagan::main_window;
 use gpui::{App, Context, Focusable as _, Window, actions};
 use kg_domain::WindowOp;
 
-use super::screen::Center;
-use super::{Kagan, Shown, right, window};
+use super::{Kagan, Shown};
+use crate::kagan::screen::state::Center;
 
 actions!(
     kagan,
@@ -24,23 +26,26 @@ actions!(
 );
 
 pub(super) fn bind(cx: &mut App) {
-    window::bind::<NextThread>(cx, WindowOp::NextThread);
-    window::bind::<PreviousThread>(cx, WindowOp::PreviousThread);
-    window::bind::<NextThreadNeedingYou>(cx, WindowOp::NextThreadNeedingYou);
-    window::bind::<PreviousThreadNeedingYou>(cx, WindowOp::PreviousThreadNeedingYou);
-    window::bind::<Thread1>(cx, WindowOp::Thread { index: 1 });
-    window::bind::<Thread2>(cx, WindowOp::Thread { index: 2 });
-    window::bind::<Thread3>(cx, WindowOp::Thread { index: 3 });
-    window::bind::<Thread4>(cx, WindowOp::Thread { index: 4 });
-    window::bind::<Thread5>(cx, WindowOp::Thread { index: 5 });
-    window::bind::<Thread6>(cx, WindowOp::Thread { index: 6 });
-    window::bind::<Thread7>(cx, WindowOp::Thread { index: 7 });
-    window::bind::<Thread8>(cx, WindowOp::Thread { index: 8 });
-    window::bind::<Thread9>(cx, WindowOp::Thread { index: 9 });
+    crate::kagan::main_window::bind::<NextThread>(cx, WindowOp::NextThread);
+    crate::kagan::main_window::bind::<PreviousThread>(cx, WindowOp::PreviousThread);
+    crate::kagan::main_window::bind::<NextThreadNeedingYou>(cx, WindowOp::NextThreadNeedingYou);
+    crate::kagan::main_window::bind::<PreviousThreadNeedingYou>(
+        cx,
+        WindowOp::PreviousThreadNeedingYou,
+    );
+    crate::kagan::main_window::bind::<Thread1>(cx, WindowOp::Thread { index: 1 });
+    crate::kagan::main_window::bind::<Thread2>(cx, WindowOp::Thread { index: 2 });
+    crate::kagan::main_window::bind::<Thread3>(cx, WindowOp::Thread { index: 3 });
+    crate::kagan::main_window::bind::<Thread4>(cx, WindowOp::Thread { index: 4 });
+    crate::kagan::main_window::bind::<Thread5>(cx, WindowOp::Thread { index: 5 });
+    crate::kagan::main_window::bind::<Thread6>(cx, WindowOp::Thread { index: 6 });
+    crate::kagan::main_window::bind::<Thread7>(cx, WindowOp::Thread { index: 7 });
+    crate::kagan::main_window::bind::<Thread8>(cx, WindowOp::Thread { index: 8 });
+    crate::kagan::main_window::bind::<Thread9>(cx, WindowOp::Thread { index: 9 });
 }
 
 pub(super) fn perform(op: WindowOp, cx: &mut App) {
-    window::with_front(cx, |this, window, cx| this.navigate(op, window, cx));
+    main_window::with_front(cx, |this, window, cx| this.navigate(op, window, cx));
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -151,7 +156,7 @@ impl Kagan {
                 }
                 true
             }
-            Center::Archived(super::archived::List::Listed(threads)) if threads.is_empty() => {
+            Center::Archived(List::Listed(threads)) if threads.is_empty() => {
                 let focus = self.archived.read(cx).close_focus();
                 window.focus(&focus, cx);
                 true
@@ -220,7 +225,8 @@ impl Kagan {
     }
 
     fn focus_right_header(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let selected = right::selected_tab(self, cx).map(|tab| tab.id().into_owned());
+        let selected =
+            crate::kagan::right::tab::selected_tab(self, cx).map(|tab| tab.id().into_owned());
         let handle = selected
             .and_then(|id| self.right.headers.get(&id).cloned())
             .unwrap_or_else(|| self.door_focus(cx));

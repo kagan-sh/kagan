@@ -1,13 +1,15 @@
+use crate::kagan::screen::state::Center;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{App, Context, DismissEvent, ElementId, Focusable as _, Window};
 use kg_core::Workspace;
 use kg_domain::{Op, SurfaceOp};
 use kg_kit::component::menu::{PopupMenu, PopupMenuItem};
 
+use super::Tab;
 use super::tabs::NewTerminal;
-use super::{BUILT_IN, Fill, Tab, ToggleDetails};
 use crate::kagan::Kagan;
 use crate::kagan::controls::menu_item;
+use crate::kagan::right::state::{BUILT_IN, Fill, ToggleDetails};
 impl Kagan {
     pub(in crate::kagan) fn thread_visible(&self, cx: &App) -> bool {
         self.shown_thread(cx).is_some()
@@ -24,10 +26,8 @@ impl Kagan {
     // its thread's page too: its file list and preview share the drawer.
     pub(in crate::kagan) fn shows_a_thread(&self, cx: &App) -> bool {
         self.shown_thread(cx).is_some()
-            && (matches!(
-                self.screen.current(),
-                crate::kagan::screen::Center::Work(_) | crate::kagan::screen::Center::Review(_)
-            ) || self.page_follows_thread(cx))
+            && (matches!(self.screen.current(), Center::Work(_) | Center::Review(_))
+                || self.page_follows_thread(cx))
     }
 
     // The drawer belongs to a thread: it is drawn beside that thread's page and leaves every page
@@ -43,12 +43,12 @@ impl Kagan {
     fn on_a_page(&self) -> bool {
         matches!(
             self.screen.current(),
-            crate::kagan::screen::Center::Archived(_)
-                | crate::kagan::screen::Center::Skills(_)
-                | crate::kagan::screen::Center::Project(_)
-                | crate::kagan::screen::Center::Automations(_)
-                | crate::kagan::screen::Center::Design(_)
-                | crate::kagan::screen::Center::Settings
+            Center::Archived(_)
+                | Center::Skills(_)
+                | Center::Project(_)
+                | Center::Automations(_)
+                | Center::Design(_)
+                | Center::Settings
         )
     }
     pub(in crate::kagan) fn right_panel_door(&self, cx: &App) -> bool {

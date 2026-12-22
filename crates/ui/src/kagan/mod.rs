@@ -1,6 +1,17 @@
-use changes::Changes;
+use crate::kagan::activity::state::Strip;
+use crate::kagan::archived::state::Page;
+use crate::kagan::browser::state::{Browser, LinkMenu};
+use crate::kagan::changes::state::Changes;
+use crate::kagan::commands::state::CommandList;
+use crate::kagan::plugin_actions::state::Plugins;
+use crate::kagan::screen::state::Screen;
+use crate::kagan::settings::state::{Prefs, SettingsState};
+use crate::kagan::shown::state::TitleState;
+use crate::kagan::start::state::StartState;
+use crate::kagan::surface::state::SlotState;
+use crate::kagan::tabs::state::Tabs;
+use crate::kagan::toast::state::{Toast, Toasts};
 use layout::Layout;
-use plugin_actions::Plugins;
 pub(crate) mod actions;
 mod activity;
 #[cfg(test)]
@@ -34,7 +45,7 @@ pub(crate) mod parent;
 pub(crate) mod picker;
 mod place;
 mod plugin_actions;
-mod preview;
+pub(super) mod preview;
 mod project_picker;
 mod question;
 pub(crate) mod quit;
@@ -70,58 +81,42 @@ mod startup;
 #[cfg(test)]
 mod tests;
 mod threads;
+pub(crate) use crate::kagan::thread_key::ThreadKey;
 #[cfg(test)]
 pub(crate) use tests::*;
-pub(crate) use threads::ThreadKey;
 mod toast;
-use toast::Toast;
 
-pub(crate) use keys::bind;
+pub(crate) use crate::kagan::chord::bind;
+pub(crate) use crate::kagan::host_key::page_host_key;
 pub(crate) use keys::install_keys;
-pub(crate) use keys::page_host_key;
 pub(crate) use surface::Commit as SurfaceCommit;
 pub(crate) use surface::paint_then_settle;
 pub(crate) use surface::warm_surface;
 pub(crate) use update::WhatsNew;
+mod chord;
+mod host_key;
+mod main_window;
+mod thread_key;
 mod window;
 
-pub(crate) use window::shows;
+pub(crate) use crate::kagan::main_window::shows;
+pub(crate) use crate::kagan::main_window::{front, show_preview, with_front};
 pub(crate) use window::{
-    front, kagan_windows, show, show_automations, show_design, show_plugin_settings, show_preview,
+    kagan_windows, show, show_automations, show_design, show_plugin_settings,
     show_project_settings, show_settings, show_skills, start_plugin, start_skill, watch_waiting,
-    with_front,
 };
 
 use std::collections::BTreeSet;
 
 use crate::terminal::TerminalView;
 
-use chat::ChatView;
+use crate::kagan::chat::view::ChatView;
 use gpui::{AnyWindowHandle, Entity, FocusHandle, SharedString, Subscription, Task};
 use kg_kit::component::resizable::ResizableState;
 
-use kg_domain::{EnvironmentSpec, Link, PendingInteractionId, ProjectId, Run, Thread, ThreadId};
+use kg_domain::{PendingInteractionId, ProjectId, Thread, ThreadId};
 
-pub(crate) const TITLE: &str = "Kagan";
 pub(super) use crate::design::geometry::shell::MIN_HEIGHT;
-
-pub(super) fn personal_terminal_run(program: String, title: String) -> Run {
-    Run {
-        link: Link::Terminal,
-        project_id: ProjectId::personal(),
-        program,
-        title: Some(title),
-        environment: EnvironmentSpec::Personal,
-        visibility: None,
-        parent_thread_id: None,
-        quiet: false,
-        lifecycle_owner_thread_id: None,
-        options: Vec::new(),
-        prompt: None,
-        prompt_file: None,
-        metadata: None,
-    }
-}
 
 #[derive(Clone)]
 enum Shown {
@@ -132,13 +127,13 @@ enum Shown {
 }
 
 pub(crate) struct Kagan {
-    screen: screen::Screen,
+    screen: Screen,
     terminal_font_size: u8,
     terminal_font_epoch: u64,
     window_title: String,
-    sidebar: Entity<sidebar::Sidebar>,
+    sidebar: Entity<crate::kagan::sidebar::state::Sidebar>,
     picker: Entity<picker::Picker>,
-    start: start::StartState,
+    start: StartState,
     questions: Entity<attention::Attention>,
     note: Option<SharedString>,
     // A prompt the program did not take, with the thread it belongs to, for the person to copy.
@@ -152,7 +147,7 @@ pub(crate) struct Kagan {
     // The header's own focus path, so F6 reads a focused header control as the page.
     header_group: FocusHandle,
     surface_close_focus: FocusHandle,
-    slots: surface::SlotState,
+    slots: SlotState,
     typing: bool,
     quiet: Task<()>,
     on_screen: BTreeSet<PendingInteractionId>,
@@ -160,33 +155,33 @@ pub(crate) struct Kagan {
     typed_watch: Option<Subscription>,
     changes: Changes,
     details: Entity<details::Details>,
-    tabs: tabs::Tabs,
+    tabs: Tabs,
     review_drafts: review::Drafts,
     agent_annotations: review::AgentAnnotations,
     plugins: Plugins,
-    right: right::Sidebar,
+    right: crate::kagan::right::state::Sidebar,
     layout: Layout,
     viewport: gpui::Pixels,
-    prefs: Entity<settings::Prefs>,
+    prefs: Entity<Prefs>,
     panes: layout::Panes,
     left_overlay_focus: FocusHandle,
     start_on_load: Option<ProjectId>,
-    settings: settings::SettingsState,
+    settings: SettingsState,
     settling: bool,
     columns: Entity<ResizableState>,
     window: AnyWindowHandle,
-    title: shown::TitleState,
+    title: TitleState,
     open_thread: Option<Thread>,
-    archived: Entity<archived::Page>,
-    browser: browser::Browser,
-    link_menu: Option<browser::links::LinkMenu>,
+    archived: Entity<Page>,
+    browser: Browser,
+    link_menu: Option<LinkMenu>,
     _subscriptions: Vec<Subscription>,
     setup_replay: bool,
     agent_scan: Option<Task<()>>,
-    toasts: toast::Toasts,
-    activity: activity::Strip,
+    toasts: Toasts,
+    activity: Strip,
     _poll: Task<()>,
-    commands: Option<commands::CommandList>,
+    commands: Option<CommandList>,
     // The first frame focuses this named row, once the sidebar or rail has drawn it.
     focus_row_on_paint: Option<String>,
     // The list row that opened Settings, so closing it puts the keyboard back there.

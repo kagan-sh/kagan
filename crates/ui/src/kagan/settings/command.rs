@@ -1,5 +1,6 @@
+use crate::kagan::settings::state::{Check, Located, PathCheck};
 use std::ffi::OsStr;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::Command;
 use std::time::Duration;
 
@@ -28,27 +29,6 @@ pub(super) fn platform() -> Platform {
     } else {
         Platform::Linux
     }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(in crate::kagan) enum PathCheck {
-    OnPath,
-    Missing,
-    Unknown,
-}
-
-// Where kg sits next to kagan. The AppImage carries no kg, so it gets its own answer.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(in crate::kagan) enum Located {
-    Beside(PathBuf),
-    AppImage,
-    Nowhere,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(in crate::kagan) struct Check {
-    pub(in crate::kagan) path: PathCheck,
-    pub(in crate::kagan) located: Located,
 }
 
 // Runs a program and waits at most `limit`. `None` when it could not start or ran too long.
@@ -245,7 +225,8 @@ mod tests {
 
     #[cfg(unix)]
     use super::within;
-    use super::{Check, Located, PathCheck, Platform, install_command, locate, shown};
+    use super::{Platform, install_command, locate, shown};
+    use crate::kagan::settings::state::{Check, Located, PathCheck};
 
     #[test]
     fn the_macos_command_quotes_a_path_with_spaces_and_quotes() {

@@ -9,10 +9,9 @@ use kg_kit::component::tooltip::Tooltip;
 use kg_kit::component::{Icon, Sizable as _, h_flex, v_flex};
 use kg_kit::icons::IconName;
 
-use super::ChatView;
-use super::edit::Editing;
 use crate::design::note::ComposerNote;
 use crate::design::{IconButton, SpaceStep, space};
+use crate::kagan::chat::view::{ChatView, Editing};
 use crate::kagan::controls::control;
 use crate::theme::{TypeScale as _, row_height};
 use crate::ui_observe::UiObserveExt as _;

@@ -14,7 +14,7 @@ pub(crate) struct Row {
     leading: Option<AnyElement>,
     title: AnyElement,
     trailing: Option<AnyElement>,
-    selected: bool,
+    pub(crate) selected: bool,
     focused: bool,
     hovered: bool,
 }

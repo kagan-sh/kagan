@@ -1,46 +1,20 @@
+use crate::kagan::preview::state::{Content, Preview, Scripts};
 use std::path::PathBuf;
 use std::sync::Arc;
 
 use gpui::{
-    AnyWindowHandle, App, AppContext as _, Context, FocusHandle, Image, ImageFormat,
-    PathPromptOptions, ScrollHandle, SharedString, Task, Window,
+    App, AppContext as _, Context, FocusHandle, Image, ImageFormat, PathPromptOptions,
+    ScrollHandle, Task, Window,
 };
 use kg_core::Workspace;
-use kg_domain::{
-    Op, OpError, OpResult, PreviewFile, PreviewImageFormat, PreviewKind, PreviewOp, ThreadId,
-};
+use kg_domain::{Op, OpError, OpResult, PreviewImageFormat, PreviewKind, PreviewOp, ThreadId};
 
 use super::Kagan;
 use super::ThreadKey;
-use super::chat::prototype::Scripts;
 use super::controls::picked_path;
 
 mod render;
-
-pub(super) struct Preview {
-    key: Option<ThreadKey>,
-    thread: Option<ThreadId>,
-    path: String,
-    content: Option<Content>,
-    image: Option<Arc<Image>>,
-    notice: Option<SharedString>,
-    loading: bool,
-    // Only the Preview tab can let a page's own script run, and only after the person's press.
-    scripts: Scripts,
-    generation: u64,
-    load: Task<()>,
-    read: Task<()>,
-    focus: FocusHandle,
-    scripts_focus: FocusHandle,
-    scroll: ScrollHandle,
-    window: AnyWindowHandle,
-}
-
-// What the tab shows: a file it read, or a prototype an agent wrote in a reply.
-pub(super) enum Content {
-    File(PreviewFile),
-    Prototype(String),
-}
+pub(crate) mod state;
 
 struct Expect {
     generation: u64,

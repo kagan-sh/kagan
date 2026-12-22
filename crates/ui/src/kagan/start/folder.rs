@@ -10,10 +10,10 @@ use kg_kit::component::ActiveTheme as _;
 use kg_kit::component::tooltip::Tooltip;
 use kg_kit::component::{h_flex, v_flex};
 
-use super::{BranchPick, Branches, StartFolder, base_label};
 use crate::kagan::Kagan;
 use crate::kagan::actions::{RetryBranches, UseProjectFolder, UseWorktreeFolder};
 use crate::kagan::controls::{dispatch, note};
+use crate::kagan::start::state::{BranchPick, Branches, StartFolder, base_label};
 use kg_domain::{BranchList, ProjectKind};
 use std::path::{Path, PathBuf};
 

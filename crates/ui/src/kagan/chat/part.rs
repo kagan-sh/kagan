@@ -1,3 +1,6 @@
+use crate::kagan::chat::part::model::{
+    GroupState, Row, RowKey, RowKind, Staged, ThoughtRow, ToolRow, ToolStage, TurnRow,
+};
 use gpui::SharedString;
 use std::{
     collections::BTreeMap,
@@ -14,27 +17,11 @@ mod diff;
 mod messages;
 mod rows;
 
-use super::attach::Staged;
 use super::kind;
 use crate::design::prose;
-use diff::DiffBody;
 pub(in crate::kagan::chat) use messages::MessageMark;
 
 const SETTLE_ROWS: usize = 32;
-
-// id is the seq of the first event the row came from, so it is stable across appends.
-#[derive(Clone, Debug)]
-pub(super) struct Row {
-    pub(super) id: u64,
-    pub(super) kind: RowKind,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub(super) enum RowKey {
-    Row(u64),
-    Bundle(u64),
-    Turn(u64),
-}
 
 impl Row {
     // A turn's group is keyed apart from its steps, because its own id is its first step's.
@@ -47,45 +34,6 @@ impl Row {
     }
 }
 
-#[derive(Clone, Debug)]
-pub(super) enum RowKind {
-    Message {
-        role: Role,
-        text: String,
-        shared: SharedString,
-        message_id: Option<String>,
-        staged: Vec<Staged>,
-        at: Timestamp,
-        // What the text's last block is, taken when it arrives: reading it in a frame would parse
-        // the whole message again on every frame.
-        ending: prose::Ending,
-    },
-    Thought(Box<ThoughtRow>),
-    Work(Box<ToolRow>),
-    Bundle(Vec<Rc<Row>>),
-    Notice(String),
-    Turn(Box<TurnRow>),
-}
-
-#[derive(Clone, Debug)]
-pub(super) struct TurnRow {
-    pub(super) from: Timestamp,
-    pub(super) to: Timestamp,
-    pub(super) state: GroupState,
-    pub(super) members: Vec<Rc<Row>>,
-}
-
-// How a turn's group ended. Only the turn's last group can still be open.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum GroupState {
-    // The turn is open: the group takes its work as it comes, and says `Working`.
-    Open,
-    // A message or a notice ended this run of work, and the turn goes on. Work after it opens a
-    // group of its own, below the message, so the rows stay in time order.
-    RunEnded,
-    Ended(TurnOutcome),
-}
-
 impl TurnRow {
     // A closed run keeps its end, so only a chunk of an open run stretches the span.
     fn touch(&mut self, at: Timestamp) {
@@ -93,36 +41,6 @@ impl TurnRow {
             self.to = at;
         }
     }
-}
-
-#[derive(Clone, Debug)]
-pub(super) struct ThoughtRow {
-    pub(super) text: String,
-    pub(super) message_id: Option<String>,
-    pub(super) from: Timestamp,
-    pub(super) to: Timestamp,
-}
-
-#[derive(Clone, Debug)]
-pub(super) struct ToolRow {
-    pub(super) call: ToolCall,
-    pub(super) counts: (usize, usize),
-    // The lines the call's output holds, taken when the output arrives: a read's row says them on
-    // every frame, and counting them there would read the whole output on every frame.
-    pub(super) lines: Option<usize>,
-    // The diff its body shows, taken when the diff arrives: diffing the file in a frame would read
-    // it whole on every frame.
-    pub(super) diff_body: Option<DiffBody>,
-    pub(super) mcp_items: Option<usize>,
-    pub(super) from: Timestamp,
-    pub(super) to: Timestamp,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum ToolStage {
-    Waiting,
-    Running,
-    Settled,
 }
 
 impl ToolRow {
@@ -990,5 +908,6 @@ fn merge(seen: &mut ToolRow, delta: ToolRow) {
     seen.to = to;
 }
 
+pub(super) mod model;
 #[cfg(test)]
 mod tests;

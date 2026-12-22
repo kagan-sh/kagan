@@ -12,8 +12,9 @@ use kg_plugins::PluginHost;
 use serde_json::json;
 
 use super::native::ipc::{BusyReplies, PageIpc, PageSignal, PageStop, ipc_channel};
-use super::native::{Pages, SlotHeld, SlotMeta, find, next_seen, save};
+use super::native::save;
 use super::page_watch;
+use crate::kagan::web_panel::native::pages::{Pages, SlotHeld, SlotMeta, find, next_seen};
 
 #[derive(Clone, Debug)]
 pub(crate) struct FakeControl {
@@ -745,7 +746,7 @@ fn host_messages_are_dropped_on_a_foreign_page_origin(cx: &mut gpui::TestAppCont
         );
         let reply = Ok(json!({"thread": "t"}));
         assert_eq!(
-            super::native::reply(&plugin, "board", "7", &reply, cx),
+            crate::kagan::web_panel::native::pages::reply(&plugin, "board", "7", &reply, cx),
             Ok(())
         );
         assert_eq!(

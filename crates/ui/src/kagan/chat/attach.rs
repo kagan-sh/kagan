@@ -1,3 +1,7 @@
+use crate::kagan::actions::CHAT_MENU;
+use crate::kagan::chat::part::model::Staged;
+use crate::kagan::chat::view::{ActivePopover, ChatView, ComposerMenu, PickComposerRow};
+use crate::kagan::main_window;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -16,24 +20,17 @@ use kg_kit::component::tooltip::Tooltip;
 use kg_kit::component::{Icon, Sizable as _, h_flex, v_flex};
 use kg_kit::icons::IconName;
 
-use super::composer::{Shown, interactive_chip};
-use super::{ChatView, ComposerMenu, PickComposerRow};
 use crate::design::popover::PopoverTrigger;
 use crate::design::{
     self, SpaceStep, control_height, fixed, geometry::composer as geo, note::ComposerNote, radius,
     space,
 };
+use crate::kagan::chat::chip::interactive_chip;
+use crate::kagan::chat::composer::state::Shown;
 use crate::kagan::controls::reported;
 use crate::theme::{TypeScale as _, row_height};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
-
-#[derive(Clone)]
-pub(super) struct Staged {
-    pub(super) attachment: Attachment,
-    pub(super) image: Option<ImageSource>,
-    pub(super) size: u64,
-}
 
 impl std::fmt::Debug for Staged {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -129,7 +126,7 @@ pub(super) fn plus(
     let item_focus = crate::design::tab_stop(window, cx, "chat-attach-files-focus");
     let open = matches!(
         view.popover,
-        Some(super::ActivePopover::Composer(ComposerMenu::Attach))
+        Some(ActivePopover::Composer(ComposerMenu::Attach))
     );
     let weak = cx.weak_entity();
     let opened = weak.clone();
@@ -242,7 +239,7 @@ fn attach_menu(
         design::popover::Width::At(design::popover::NARROW),
         cx,
     )
-    .key_context(crate::kagan::keys::CHAT_MENU)
+    .key_context(CHAT_MENU)
     .on_action(move |_: &PickComposerRow, window, cx| {
         cx.stop_propagation();
         pick_attachments(&action_weak, window, cx);
@@ -366,7 +363,7 @@ fn staged_card(
 
 // Click fires inside window's update, so it reads the front entity rather than reopening.
 fn preview_file(path: String, window: &mut Window, cx: &mut App) {
-    let Some((_, kagan)) = crate::kagan::window::front(cx) else {
+    let Some((_, kagan)) = main_window::front(cx) else {
         return;
     };
     kagan.update(cx, |kagan, cx| {

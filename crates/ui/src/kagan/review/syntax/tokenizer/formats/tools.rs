@@ -1,9 +1,10 @@
 use super::super::languages::Spec;
-use super::super::{
-    Expect, Token, byte, classify, count_work, emit, ident_end, is_ident_start, line_end,
-    number_end, punctuation, quoted_end, scan_nested, step,
-};
+use super::super::scan_nested;
 use super::{next_nonspace_pos_within, trim_end_range};
+use crate::kagan::review::syntax::tokenizer::lex::{
+    Expect, MAX_DEPTH, Token, byte, classify, count_work, emit, ident_end, is_ident_start,
+    line_end, number_end, punctuation, quoted_end, step,
+};
 
 pub(crate) fn scan_diff(text: &str, base: usize, out: &mut Vec<Token>) {
     let mut pos = 0;
@@ -141,7 +142,7 @@ pub(crate) fn scan_make(spec: &Spec, text: &str, base: usize, out: &mut Vec<Toke
     while pos < text.len() {
         count_work(1);
         let end = line_end(text, pos);
-        if bytes[pos] == b'\t' && depth < super::super::MAX_DEPTH {
+        if bytes[pos] == b'\t' && depth < MAX_DEPTH {
             emit(out, base, pos, pos + 1, "punctuation.delimiter");
             if pos + 1 < end {
                 scan_nested("bash", &text[pos + 1..end], base + pos + 1, out, depth);

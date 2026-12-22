@@ -6,8 +6,8 @@ use kg_kit::component::ActiveTheme as _;
 use kg_kit::component::{Icon, Sizable as _, h_flex};
 use kg_kit::icons::IconName;
 
-use super::ChatView;
 use crate::design::{IconButton, SpaceStep, control_height, space};
+use crate::kagan::chat::view::ChatView;
 use crate::kagan::controls::{control, reported};
 use crate::theme::TypeScale as _;
 use crate::ui_observe::UiObserveExt as _;
@@ -56,7 +56,7 @@ pub(super) fn resolve(id: &ThreadId, cx: &App) -> Option<(String, bool)> {
 pub(super) fn row(
     refs: &[ThreadId],
     window: &mut Window,
-    cx: &mut Context<super::ChatView>,
+    cx: &mut Context<ChatView>,
 ) -> Option<AnyElement> {
     if refs.is_empty() {
         return None;
@@ -79,7 +79,7 @@ fn pill(
     id: &ThreadId,
     index: usize,
     window: &mut Window,
-    cx: &mut Context<super::ChatView>,
+    cx: &mut Context<ChatView>,
 ) -> AnyElement {
     let title = title_of(id, cx);
     let remove_tip = format!("Remove thread reference {title}");

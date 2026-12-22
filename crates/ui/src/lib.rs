@@ -21,7 +21,7 @@ mod ui_registry;
 mod web;
 mod web_page;
 
-use gpui::{App, AppContext as _, Task};
+use gpui::{App, Task};
 
 pub use brand::{Assets, prepare_window};
 pub use host_client::{HostClient, RemoteHostClient, RemoteTarget};
@@ -75,30 +75,6 @@ pub fn init(cx: &mut App) {
     hooks::install(cx);
 }
 
-pub(crate) fn open_root_window<V: gpui::Render>(
-    options: gpui::WindowOptions,
-    cx: &mut App,
-    build: impl FnOnce(&mut gpui::Window, &mut App) -> gpui::Entity<V> + 'static,
-) -> Task<gpui::Result<(gpui::AnyWindowHandle, gpui::Entity<V>)>> {
-    let slot = std::rc::Rc::new(std::cell::RefCell::new(None));
-    let window = cx.open_window(options, {
-        let slot = slot.clone();
-        move |window, cx| {
-            let view = build(window, cx);
-            *slot.borrow_mut() = Some(view.clone());
-            cx.new(|cx| kg_kit::base::Root::new(view, window, cx))
-        }
-    });
-    cx.spawn(async move |_| {
-        let window = window.await?;
-        let view = slot
-            .borrow_mut()
-            .take()
-            .ok_or_else(|| std::io::Error::other("open_root_window built no view"))?;
-        Ok((window.into(), view))
-    })
-}
-
 /// Installs plugin command bindings. Call once `kg_plugins::init` has made the host global, so
 /// plugin commands work before the first window opens.
 pub fn plugins_ready(cx: &mut App) {
@@ -117,12 +93,6 @@ pub fn plugins_ready(cx: &mut App) {
 /// When the platform cannot open a window.
 pub fn open_window(cx: &mut App) -> Task<gpui::Result<()>> {
     kagan::show(cx)
-}
-
-/// Shows one file in the Preview tab of the open window, selecting the thread first when one is
-/// named. Does nothing when no window is open.
-pub(crate) fn show_preview(thread: Option<kg_domain::ThreadId>, path: String, cx: &mut App) {
-    kagan::show_preview(thread, path, cx);
 }
 
 /// Shows why kagan could not start in a small window. Quit, or closing it, ends the app.

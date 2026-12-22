@@ -1,3 +1,4 @@
+use crate::kagan::chat::ids;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, ClipboardItem, ElementId, FocusHandle, InteractiveElement as _, IntoElement,
@@ -12,15 +13,14 @@ use kg_kit::component::tooltip::Tooltip;
 use kg_kit::component::{Icon, Sizable as _, h_flex, v_flex};
 use kg_kit::icons::IconName;
 
-use super::ChatView;
-use super::attach::Staged;
-use super::{composer, work};
+use super::composer;
 use crate::design::geometry::chat::FILE_CHIP_MAX;
 use crate::design::{IconButton, SpaceStep, prose, space};
 use crate::kagan::actions::{ContinueInNewThread, EditMessage};
+use crate::kagan::chat::part::model::Staged;
+use crate::kagan::chat::view::ChatView;
 use crate::kagan::controls::{MenuKey, bound_strokes, control, menu_item_with_keys};
-use crate::theme::FOCUS_WIDTH;
-use crate::theme::{TypeScale as _, quiet_ink};
+use crate::theme::{FOCUS_WIDTH, TypeScale as _, quiet_ink};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 
@@ -157,7 +157,7 @@ pub(super) fn message_view(
         ..
     } = said;
     let user = role == Role::User;
-    let element = work::named("message", id);
+    let element = ids::named("message", id);
     let focused = focus.is_focused(window);
     let copied = text.clone();
     let wording = words(said, available, cx);
@@ -242,7 +242,7 @@ fn words(said: Said<'_>, available: Option<f32>, cx: &mut App) -> Option<AnyElem
     };
     Some(
         div()
-            .id(work::named("message-words", id))
+            .id(ids::named("message-words", id))
             // The column sizes this box to the bubble's width, never to the paragraph's longest
             // line: a width only the content decides would let a long line paint past the bubble.
             .relative()
@@ -270,7 +270,7 @@ fn words_view(
     let view = prose::view(
         format!("chat-message-md-{id}"),
         text.clone(),
-        super::order(id, 0, 0),
+        ids::order(id, 0, 0),
         blocks,
         cx,
     );
@@ -322,7 +322,7 @@ fn bubble(
     let hover = hover_actions(id, hover, cx);
     let radius = crate::theme::radius(cx);
     let bubble = div()
-        .id(work::named("message-bubble", id))
+        .id(ids::named("message-bubble", id))
         .relative()
         .bg(cx.theme().secondary)
         .rounded(px(radius))
@@ -661,7 +661,7 @@ fn thread_pill(
     };
     let label = format!("Thread {title}");
     let chip = thread_chip_style(
-        composer::interactive_chip(
+        crate::kagan::chat::chip::interactive_chip(
             ElementId::Name(format!("chat-thread-ref-{msg}-{index}-chip").into()),
             &focus,
             cx,
@@ -717,7 +717,7 @@ fn chip(index: usize, id: u64, name: &str, kind: &str, icon: IconName, cx: &App)
 
 pub(super) fn notice_view(id: u64, text: &str, cx: &mut App) -> AnyElement {
     div()
-        .id(work::named("notice", id))
+        .id(ids::named("notice", id))
         .ui_observe_as(Facts::label(text.to_owned(), text.to_owned()))
         .type_caption(cx)
         .text_color(quiet_ink(cx))
@@ -726,7 +726,7 @@ pub(super) fn notice_view(id: u64, text: &str, cx: &mut App) -> AnyElement {
                 gpui::ElementId::Name(format!("chat-notice-text-{id}").into()),
                 text.to_owned(),
             )
-            .document_order(super::order(id, 0, 0)),
+            .document_order(ids::order(id, 0, 0)),
         )
         .into_any_element()
 }

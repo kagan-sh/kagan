@@ -8,10 +8,9 @@ use kg_kit::base::TextView;
 use kg_kit::component::input::Textarea;
 use kg_kit::component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex, v_flex};
 
-use super::list::source_label;
-use super::{Land, Page, Shown};
 use crate::design::geometry::pages::SKILL_BODY_MAX_HEIGHT;
 use crate::kagan::controls::note;
+use crate::kagan::skills::state::{Land, Page, Shown, source_label};
 use crate::theme::{SpaceStep, TypeScale as _, space};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;

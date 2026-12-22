@@ -1,3 +1,4 @@
+use crate::kagan::chat::view::Cards;
 use std::collections::BTreeSet;
 use std::rc::Rc;
 
@@ -19,13 +20,6 @@ use crate::design::{SpaceStep, space};
 use crate::theme::{Tone, TypeScale as _, control_height};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
-
-pub(super) struct Cards {
-    open: BTreeSet<&'static str>,
-    children: Vec<(ThreadId, SharedString)>,
-    plan: Option<(u64, Vec<PlanEntry>)>,
-    kagan: WeakEntity<crate::kagan::Kagan>,
-}
 
 impl Cards {
     pub(super) fn new(kagan: WeakEntity<crate::kagan::Kagan>) -> Self {

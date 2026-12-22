@@ -10,7 +10,7 @@ use gpui::{
 use kg_kit::component::tooltip::Tooltip;
 use kg_kit::component::{ActiveTheme as _, h_flex, v_flex};
 
-use crate::kagan::menus::Close;
+use crate::kagan::actions::Close;
 use crate::theme::{SpaceStep, TypeScale as _, fixed, space};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
@@ -78,7 +78,7 @@ pub(crate) fn show(cx: &mut App) -> Task<gpui::Result<()>> {
         };
         waiters.push(starter);
     }
-    let opening = crate::open_root_window(options(cx), cx, |window, cx| {
+    let opening = crate::presentation::open_root_window(options(cx), cx, |window, cx| {
         cx.new(|cx| AboutWindow::new(window, cx))
     });
     cx.spawn(async move |cx| {

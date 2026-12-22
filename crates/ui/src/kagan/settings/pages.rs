@@ -1,7 +1,6 @@
 use gpui::{App, Context, Window};
-use kg_domain::{Op, PluginId, PreferenceOp, Slot};
+use kg_domain::{PluginId, Slot};
 use kg_plugins::{PluginHost, Setting};
-use serde_json::json;
 
 use super::Kagan;
 use super::appearance::{density_row, mode_group, terminal_size, theme_group};
@@ -12,9 +11,9 @@ use super::general::{
 };
 use super::indexes;
 use super::installed;
-use super::nav::Category;
 use super::plugins;
-use super::row::{Group, group, save};
+use super::row::{Group, group};
+use crate::kagan::settings::nav::state::Category;
 
 pub(super) fn groups(kagan: &Kagan, window: &mut Window, cx: &mut Context<Kagan>) -> Vec<Group> {
     let prefs = kagan.prefs.read(cx);
@@ -127,16 +126,6 @@ fn appearance_group(kagan: &Kagan, window: &mut Window, cx: &mut Context<Kagan>)
     ));
     appearance.rows.push(terminal_size(kagan, cx));
     appearance
-}
-
-pub(super) fn set_flag(key: &str, on: bool, cx: &mut App) {
-    save(
-        Op::Preference(PreferenceOp::Set {
-            key: key.into(),
-            value: json!(on),
-        }),
-        cx,
-    );
 }
 
 fn within(mut group: Group, section: Category) -> Group {

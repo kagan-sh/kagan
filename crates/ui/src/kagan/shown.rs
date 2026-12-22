@@ -1,19 +1,17 @@
-use gpui::{App, Context, Entity, KeyBinding, Subscription, Window, actions, px};
+use gpui::{App, Context, KeyBinding, Window, actions};
 use kg_core::Workspace;
-use kg_domain::{Thread, ThreadId, ThreadNotify};
-use kg_kit::component::input::InputState;
-use kg_kit::component::menu::PopupMenu;
+use kg_domain::{Thread, ThreadId};
 
 use super::{Kagan, actions::MoveThread};
 
 mod menu;
 mod move_card;
+pub(super) mod state;
 mod title;
 mod view;
 
 use menu::thread_menu_with_head;
 pub(super) use menu::{menu_group, thread_menu};
-use move_card::MoveCard;
 
 actions!(shown, [MoveCardNext, MoveCardPrevious]);
 
@@ -24,11 +22,6 @@ pub(in crate::kagan) fn bindings() -> Vec<KeyBinding> {
         KeyBinding::new("tab", MoveCardNext, Some(MOVE_CARD)),
         KeyBinding::new("shift-tab", MoveCardPrevious, Some(MOVE_CARD)),
     ]
-}
-
-// A menu is as tall as its rows; past the window's own inset it scrolls rather than reaching off.
-fn menu_cap(window: &Window) -> gpui::Pixels {
-    window.viewport_size().height - px(2. * crate::design::fixed::PAGE_INSET)
 }
 
 pub(in crate::kagan) fn ended_text(id: &ThreadId, cx: &gpui::App) -> String {
@@ -42,31 +35,6 @@ pub(in crate::kagan) fn ended_text(id: &ThreadId, cx: &gpui::App) -> String {
         line.push_str(note);
     }
     line
-}
-
-#[derive(Default)]
-pub(super) struct TitleState {
-    pub(super) menu: Option<(Entity<PopupMenu>, Subscription)>,
-    pub(super) move_card: Option<MoveCard>,
-    pub(super) parent_card: Option<super::parent::ParentCard>,
-    pub(super) rename: Option<Entity<InputState>>,
-    pub(super) rename_watch: Option<Subscription>,
-}
-
-#[derive(Clone)]
-pub(super) enum ThreadPick {
-    Stop,
-    Pin,
-    Notify(ThreadNotify),
-    Archive,
-    Rename,
-    OpenMove,
-    OpenParent(ThreadId),
-    AttachParent,
-    DetachParent,
-    CopyId,
-    NewAutomation,
-    SaveDiagnostics,
 }
 
 impl Kagan {

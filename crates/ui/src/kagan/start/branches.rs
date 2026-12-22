@@ -1,4 +1,7 @@
-use super::{FolderUse, follow_prompt};
+use super::follow_prompt;
+use crate::kagan::start::state::{
+    BranchPick, Branches, FolderUse, Panel, ProjectIntent, StartFolder, base_of,
+};
 use gpui::{AppContext as _, Context, Window};
 use kg_core::Workspace;
 use kg_domain::{
@@ -6,10 +9,7 @@ use kg_domain::{
     ProjectKind, Run, ThreadOp,
 };
 
-use super::{
-    BranchPick, Branches, ProjectIntent, StartFolder, base_of, pinned_setup, project_kind,
-    project_path,
-};
+use super::{pinned_setup, project_kind, project_path};
 use crate::kagan::actions::{
     DeleteSavedProgram, PinSavedProgram, RenameSavedProgram, RetryBranches, RetryPrograms,
     SaveSavedProgram, ToggleCustomCommand, UseChatLink, UseProjectFolder, UseTerminalLink,
@@ -257,7 +257,7 @@ impl Kagan {
             return;
         }
         self.start.pick = pick;
-        self.start.panel = super::Panel::Closed;
+        self.start.panel = Panel::Closed;
         self.start.setup_failure = None;
         if self.chosen_folder() == Some(StartFolder::Worktree) {
             self.reload_setup(cx);
@@ -280,7 +280,7 @@ impl Kagan {
             if current != folder {
                 self.start.pick = BranchPick::Current;
                 self.start.intent = ProjectIntent::Current;
-                self.start.panel = super::Panel::Closed;
+                self.start.panel = Panel::Closed;
                 self.start.setup_failure = None;
                 if folder == StartFolder::Worktree {
                     self.reload_setup(cx);
@@ -295,7 +295,7 @@ impl Kagan {
     }
 
     pub(in crate::kagan) fn branch_menu_open(&self) -> bool {
-        self.start.panel == super::Panel::Open
+        self.start.panel == Panel::Open
     }
 
     pub(in crate::kagan) fn close_branch_menu(
@@ -303,10 +303,10 @@ impl Kagan {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        if self.start.panel == super::Panel::Closed {
+        if self.start.panel == Panel::Closed {
             return false;
         }
-        self.start.panel = super::Panel::Closed;
+        self.start.panel = Panel::Closed;
         self.picker
             .update(cx, |picker, cx| picker.focus(window, cx));
         true

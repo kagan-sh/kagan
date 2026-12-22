@@ -1,15 +1,19 @@
-use crate::kagan::dispatch;
-use std::rc::Rc;
+use crate::kagan::commands::state::{
+    CommandList, Content, DeleteSavedPrompt, EditSavedPrompt, LayerNext, LayerPrevious, Mode,
+    NewSavedPrompt, OpenCommandList, OpenSavedPrompts, Run, SaveSavedPrompt, SavedPromptEnter,
+    SearchThreads, ShortcutSheet, StarSavedPrompt,
+};
+use crate::kagan::{dispatch, main_window};
 
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    Action, AnyElement, App, AppContext as _, Context, Entity, FocusHandle, Focusable as _,
-    InteractiveElement as _, IntoElement, KeyDownEvent, ParentElement as _, SharedString,
-    Styled as _, Task, Window, actions, div,
+    Action, AnyElement, App, AppContext as _, Context, FocusHandle, Focusable as _,
+    InteractiveElement as _, IntoElement, KeyDownEvent, ParentElement as _, Styled as _, Task,
+    Window, div,
 };
-use kg_domain::{Found, Op, WindowOp};
+use kg_domain::WindowOp;
 use kg_kit::base::actions::Cancel;
-use kg_kit::component::command::{Command, CommandState};
+use kg_kit::component::command::CommandState;
 use kg_kit::component::input::{Escape, InputEvent, InputState};
 use kg_kit::component::{ActiveTheme as _, h_flex};
 
@@ -24,6 +28,7 @@ mod page;
 pub(crate) mod saved;
 mod search;
 mod sheet;
+pub(super) mod state;
 
 use catalog::{commands, holds, key_item, strokes};
 use page::{page, page_rows, search_row};
@@ -31,32 +36,6 @@ use page::{page, page_rows, search_row};
 #[cfg(test)]
 #[cfg(unix)]
 pub(crate) use search::found;
-
-actions!(
-    kagan,
-    [
-        OpenCommandList,
-        ShortcutSheet,
-        SearchThreads,
-        OpenSavedPrompts,
-        StarSavedPrompt,
-        NewSavedPrompt,
-        EditSavedPrompt,
-        DeleteSavedPrompt,
-        SaveSavedPrompt,
-        LayerNext,
-        LayerPrevious,
-        SavedPromptEnter,
-    ]
-);
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) enum Mode {
-    Commands,
-    Threads,
-    Saved,
-    Sheet,
-}
 
 impl Mode {
     fn placeholder(self) -> &'static str {
@@ -78,41 +57,6 @@ impl Mode {
     }
 }
 
-pub(super) struct CommandList {
-    state: Entity<CommandState>,
-    query: Entity<InputState>,
-    changes: gpui::Subscription,
-    mode: Mode,
-    back: Option<FocusHandle>,
-    found: Vec<Found>,
-    prompts: Vec<kg_domain::SavedPrompt>,
-    draft: Option<saved::Draft>,
-    // The search the draft hid, so cancelling the draft puts it back.
-    query_before: Option<String>,
-    failed: Option<SharedString>,
-    search: Task<()>,
-    menu: Option<(
-        Entity<kg_kit::component::menu::PopupMenu>,
-        gpui::Subscription,
-        kg_domain::SavedPromptId,
-    )>,
-}
-
-#[derive(Clone)]
-enum Run {
-    Action(Rc<dyn Action>),
-    Op(Rc<Op>),
-}
-
-struct Entry {
-    id: String,
-    label: String,
-    run: Run,
-    off: Option<&'static str>,
-    plugin: Option<String>,
-    chord: Option<String>,
-}
-
 pub(super) fn perform(op: WindowOp, cx: &mut App) {
     let mode = match op {
         WindowOp::SearchThreads => Mode::Threads,
@@ -126,26 +70,26 @@ pub(super) fn perform(op: WindowOp, cx: &mut App) {
             return;
         }
         cx.update(|cx| {
-            super::window::with_front(cx, |this, window, cx| this.open_commands(mode, window, cx));
+            main_window::with_front(cx, |this, window, cx| this.open_commands(mode, window, cx));
         });
     })
     .detach();
 }
 
 pub(super) fn open_list(_: &OpenCommandList, _: &mut Window, cx: &mut App) {
-    super::window::dispatch(WindowOp::CommandList, cx);
+    main_window::dispatch(WindowOp::CommandList, cx);
 }
 
 pub(super) fn open_sheet(_: &ShortcutSheet, _: &mut Window, cx: &mut App) {
-    super::window::dispatch(WindowOp::ShortcutSheet, cx);
+    main_window::dispatch(WindowOp::ShortcutSheet, cx);
 }
 
 pub(super) fn search_threads(_: &SearchThreads, _: &mut Window, cx: &mut App) {
-    super::window::dispatch(WindowOp::SearchThreads, cx);
+    main_window::dispatch(WindowOp::SearchThreads, cx);
 }
 
 pub(super) fn open_saved_prompts(_: &OpenSavedPrompts, _: &mut Window, cx: &mut App) {
-    super::window::dispatch(WindowOp::SavedPrompts, cx);
+    main_window::dispatch(WindowOp::SavedPrompts, cx);
 }
 
 // The two keys the welcome buttons do not already print, looked up from the live bindings.
@@ -276,11 +220,6 @@ impl Kagan {
             Run::Op(op) => dispatch::logged((*op).clone(), cx),
         }
     }
-}
-
-pub(super) enum Content {
-    List(Box<Command>, usize),
-    Draft(AnyElement),
 }
 
 #[derive(Clone, Copy)]
@@ -504,11 +443,11 @@ pub(super) fn layer(
 }
 
 #[cfg(test)]
-pub(crate) fn state(kagan: &Kagan) -> Option<Entity<CommandState>> {
+pub(crate) fn state(kagan: &Kagan) -> Option<gpui::Entity<CommandState>> {
     kagan.commands.as_ref().map(|list| list.state.clone())
 }
 
 #[cfg(test)]
-pub(crate) fn search(kagan: &Kagan) -> Option<Entity<InputState>> {
+pub(crate) fn search(kagan: &Kagan) -> Option<gpui::Entity<InputState>> {
     kagan.commands.as_ref().map(|list| list.query.clone())
 }

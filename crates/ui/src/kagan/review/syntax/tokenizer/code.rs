@@ -1,6 +1,7 @@
 use super::super::languages::{Family, Features, Spec};
 use super::js::{jsx_tag, looks_like_jsx};
-use super::{
+use crate::kagan::review::syntax::tokenizer::js::attribute_end;
+use crate::kagan::review::syntax::tokenizer::lex::{
     Expect, State, Token, binding, byte, classify, comment_token, emit, ident_end, is_dot_token,
     is_ident_start, line_end, nested_end, next_nonspace_byte, number_end, punctuation, quoted_end,
     starts, step, value,
@@ -216,30 +217,4 @@ fn rust_char_end(text: &str, start: usize) -> Option<usize> {
     }
     let j = step(text, i);
     (bytes.get(j) == Some(&b'\'')).then_some(j + 1)
-}
-
-pub(super) fn attribute_end(text: &str, start: usize) -> usize {
-    let mut i = start;
-    while byte(text, i) == Some(b'[') {
-        i += 1;
-    }
-    let mut depth = 1usize;
-    while i < text.len() {
-        match byte(text, i) {
-            Some(b'[') => {
-                depth += 1;
-                i += 1;
-            }
-            Some(b']') => {
-                depth -= 1;
-                i += 1;
-                if depth == 0 {
-                    return i;
-                }
-            }
-            Some(b'"') => i = quoted_end(text, i, b'"', true),
-            _ => i = step(text, i),
-        }
-    }
-    text.len()
 }

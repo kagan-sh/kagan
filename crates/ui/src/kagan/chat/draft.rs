@@ -3,7 +3,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use gpui::{App, Global};
 use kg_domain::{Attachment, ThreadId};
 
-use super::handoff::Handoff;
+use crate::kagan::chat::view::Handoff;
 
 // Each thread's prompt while the app runs: the center drops a chat's box when it shows another
 // thread, so the draft waits here between visits.

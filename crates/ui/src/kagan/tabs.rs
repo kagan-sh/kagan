@@ -1,3 +1,7 @@
+use crate::kagan::main_window;
+pub(super) mod state;
+use crate::kagan::browser::address::local_host;
+use crate::kagan::tabs::state::Tabs;
 use std::time::Duration;
 
 use crate::theme::{FOCUS_WIDTH, SpaceStep, TypeScale as _, radius, space};
@@ -5,17 +9,19 @@ use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, AppContext as _, Context, Entity, FocusHandle, Focusable as _, FontWeight,
     InteractiveElement as _, IntoElement, ParentElement as _, Role, SharedString,
-    StatefulInteractiveElement as _, Styled as _, Subscription, Task, Window, actions, div, px,
+    StatefulInteractiveElement as _, Styled as _, Window, actions, div, px,
 };
 use kg_core::Workspace;
 use kg_domain::{Op, OpResult, SurfaceOp, TerminalOp, ThreadId, ThreadOp, WindowOp};
 use kg_kit::component::{ActiveTheme as _, IconName, h_flex};
 
 use super::controls::{control, dispatch, tip};
-use super::right::{ActivatePanelHeader, Tab};
+use super::right::Tab;
 use super::throttle::Throttle;
-use super::{Kagan, Shown, window};
-use crate::terminal::{TerminalView, Typed};
+use super::{Kagan, Shown};
+use crate::kagan::right::state::ActivatePanelHeader;
+use crate::terminal::TerminalView;
+use crate::terminal::events::Typed;
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 
@@ -32,14 +38,14 @@ actions!(
 );
 
 pub(super) fn bind(cx: &mut App) {
-    window::bind::<NextTerminal>(cx, WindowOp::NextTerminal);
-    window::bind::<PreviousTerminal>(cx, WindowOp::PreviousTerminal);
-    window::bind::<FocusTerminal>(cx, WindowOp::FocusTerminal);
-    window::bind::<OpenLocalLink>(cx, WindowOp::OpenLocalLink);
+    crate::kagan::main_window::bind::<NextTerminal>(cx, WindowOp::NextTerminal);
+    crate::kagan::main_window::bind::<PreviousTerminal>(cx, WindowOp::PreviousTerminal);
+    crate::kagan::main_window::bind::<FocusTerminal>(cx, WindowOp::FocusTerminal);
+    crate::kagan::main_window::bind::<OpenLocalLink>(cx, WindowOp::OpenLocalLink);
 }
 
 pub(super) fn perform(op: WindowOp, cx: &mut App) {
-    window::with_front(cx, |this, window, cx| match (op, this.tabs.local.clone()) {
+    main_window::with_front(cx, |this, window, cx| match (op, this.tabs.local.clone()) {
         (WindowOp::OpenLocalLink, Some(link)) => cx.open_url(&link),
         (WindowOp::OpenLocalLink, None) => {
             this.say("This thread has not printed a local link.", cx);
@@ -50,18 +56,6 @@ pub(super) fn perform(op: WindowOp, cx: &mut App) {
 }
 
 const LINK_REFRESH: Duration = Duration::from_millis(100);
-
-pub(super) struct Tabs {
-    thread: Option<ThreadId>,
-    views: Vec<(u32, Entity<TerminalView>, Subscription)>,
-    pub(super) browser: bool,
-    pub(super) preview: Option<super::preview::Preview>,
-    local: Option<String>,
-    looking: Option<Task<()>>,
-    link_throttle: Throttle,
-    #[cfg(all(test, unix))]
-    pub(super) link_loads: usize,
-}
 
 impl Tabs {
     pub(super) fn new(thread: Option<ThreadId>) -> Self {
@@ -128,6 +122,8 @@ impl Kagan {
             if self.tabs.view(*number).is_none() {
                 let size = self.terminal_font_size;
                 let view = cx.new(|cx| TerminalView::new(id.clone(), Some(*number), size, cx));
+                cx.subscribe_in(&view, window, Self::heard_terminal)
+                    .detach();
                 let typed = cx.subscribe(&view, |this, _, _: &Typed, cx| this.typed(cx));
                 self.tabs.views.push((*number, view, typed));
             }
@@ -466,20 +462,6 @@ impl Kagan {
                 .into_any_element(),
         )
     }
-}
-
-pub(super) fn local_host(link: &str) -> Option<&str> {
-    let (_, rest) = link.split_once("://")?;
-    let host = rest.split(['/', '?', '#']).next()?;
-    let name = match host.strip_prefix('[') {
-        Some(inner) => &host[..inner.find(']')? + 2],
-        None => host.split(':').next()?,
-    };
-    matches!(
-        name,
-        "localhost" | "127.0.0.1" | "0.0.0.0" | "[::1]" | "[::]"
-    )
-    .then_some(host)
 }
 
 pub(super) type CloseTab = (

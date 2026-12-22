@@ -2,8 +2,9 @@ use gpui::{App, Context, Window};
 use kg_domain::{SurfaceItem, SurfaceOp};
 
 use super::mount::{matching_slot, painted};
-use super::{ClosePage, body_id, panels};
 use crate::kagan::Kagan;
+use crate::kagan::surface::slot::{body_id, panels};
+use crate::kagan::surface::state::ClosePage;
 
 impl Kagan {
     pub(in crate::kagan) fn supersede_surface(&mut self) {

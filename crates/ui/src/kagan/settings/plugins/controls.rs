@@ -14,9 +14,10 @@ use kg_kit::component::tooltip::Tooltip;
 use kg_kit::component::{Sizable as _, h_flex};
 use serde_json::{Value, json};
 
-use super::{Change, Secret, save_value};
 use crate::kagan::Kagan;
 use crate::kagan::controls::{choice_item, choice_trigger, picked_path};
+use crate::kagan::settings::plugins::save::save_value;
+use crate::kagan::settings::plugins::state::{Change, Secret};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 use gpui::Role;

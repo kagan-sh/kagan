@@ -1,7 +1,6 @@
+use crate::kagan::automations::state::{Page, RowFocus};
 use gpui::{Context, Window};
 use kg_domain::{AutomationOp, Link, Op, OpResult, Program, ProgramOp, ProjectOp};
-
-use super::Page;
 
 impl Page {
     pub(super) fn reload(&mut self, cx: &mut Context<Self>) {
@@ -74,7 +73,7 @@ impl Page {
                 // A tracked handle keeps whatever `tab_stop` it was made with, so the three are
                 // made as stops; a hidden control is never painted, so it is never inserted.
                 let stop = || cx.focus_handle().tab_stop(true);
-                super::RowFocus {
+                RowFocus {
                     row: kept.map_or_else(&stop, |row| row.row.clone()),
                     switch: kept.map_or_else(&stop, |row| row.switch.clone()),
                     menu: kept.map_or_else(&stop, |row| row.menu.clone()),

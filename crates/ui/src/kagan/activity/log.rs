@@ -6,10 +6,11 @@ use kg_kit::component::ActiveTheme as _;
 use kg_kit::component::tooltip::Tooltip;
 use kg_kit::component::{h_flex, v_flex};
 
-use super::{CONTEXT, Entry, VISIBLE, What};
+use super::{CONTEXT, VISIBLE};
 use crate::design::geometry::pages;
 use crate::design::{self, SpaceStep, TypeScale as _, fixed, radius, space};
 use crate::kagan::Kagan;
+use crate::kagan::activity::state::{Entry, What};
 use crate::theme::Tone;
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;

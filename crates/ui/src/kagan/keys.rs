@@ -1,14 +1,16 @@
-use gpui::{
-    Action, App, AppContext as _, Global, KeyBinding, KeyBindingContextPredicate, Keystroke,
-    NoAction, Subscription, Window, is_unbind,
+use crate::kagan::actions::{
+    CHAT_MENU, CONTEXT, CloseCustomCommand, DismissLeftOverlay, DismissRightOverlay, DismissToast,
+    NAV_CONTEXT,
 };
+use crate::kagan::chat::view::PickComposerRow;
+use crate::kagan::chord::{bind, chord_for};
+use crate::kagan::commands::state::{LayerNext, LayerPrevious, SavedPromptEnter};
+use crate::kagan::usage::state::{Next, Previous};
+use gpui::{Action, App, AppContext as _, Global, KeyBinding, NoAction, Subscription, is_unbind};
 use kg_core::{Workspace, keymap_file};
-use kg_domain::{KeyPlatform, Keymap, SHORTCUTS, ShortcutScope, expand_secondary};
+use kg_domain::{KeyPlatform, Keymap, SHORTCUTS, ShortcutScope};
 
 use super::{settings, sidebar};
-use crate::kagan::actions::{
-    CONTEXT, CloseCustomCommand, DismissLeftOverlay, DismissRightOverlay, DismissToast,
-};
 use crate::terminal;
 
 const COPY: &str = if cfg!(target_os = "macos") {
@@ -16,9 +18,6 @@ const COPY: &str = if cfg!(target_os = "macos") {
 } else {
     "ctrl-shift-c"
 };
-pub(crate) const NAV_CONTEXT: &str = "ReviewNav";
-// A composer card closes on Tab instead of walking out and leaving itself open.
-pub(crate) const CHAT_MENU: &str = "ChatMenu";
 
 fn contextual_bindings() -> Vec<KeyBinding> {
     terminal_bindings()
@@ -29,24 +28,20 @@ fn contextual_bindings() -> Vec<KeyBinding> {
         .chain([
             KeyBinding::new(
                 "enter",
-                super::commands::SavedPromptEnter,
+                SavedPromptEnter,
                 Some(super::commands::saved::CONTEXT),
             ),
-            KeyBinding::new("tab", super::commands::LayerNext, Some("CommandList")),
+            KeyBinding::new("tab", LayerNext, Some("CommandList")),
+            KeyBinding::new("shift-tab", LayerPrevious, Some("CommandList")),
+            KeyBinding::new("tab", Next, Some(crate::kagan::usage::state::CONTEXT)),
             KeyBinding::new(
                 "shift-tab",
-                super::commands::LayerPrevious,
-                Some("CommandList"),
-            ),
-            KeyBinding::new("tab", super::usage::Next, Some(super::usage::CONTEXT)),
-            KeyBinding::new(
-                "shift-tab",
-                super::usage::Previous,
-                Some(super::usage::CONTEXT),
+                Previous,
+                Some(crate::kagan::usage::state::CONTEXT),
             ),
             KeyBinding::new("tab", NoAction, Some(CHAT_MENU)),
             KeyBinding::new("shift-tab", NoAction, Some(CHAT_MENU)),
-            KeyBinding::new("enter", super::chat::PickComposerRow, Some(CHAT_MENU)),
+            KeyBinding::new("enter", PickComposerRow, Some(CHAT_MENU)),
         ])
         .collect()
 }
@@ -74,23 +69,6 @@ fn terminal_bindings() -> Vec<KeyBinding> {
             Some(terminal::CONTEXT),
         ),
     ]
-}
-
-pub(crate) fn chord_for(action: &str, keymap: &Keymap, platform: KeyPlatform) -> String {
-    // An empty saved chord is a shortcut the person took the key off. A saved chord that does not
-    // parse would panic when bound, and one a fixed key owns can never run, so both count as no
-    // override; Settings says so on the row. A saved chord reads as kagan writes one, so
-    // `secondary` is Ctrl+Shift and `primary` is Ctrl off macOS.
-    if let Some(saved) = keymap.binding(action).filter(|saved| {
-        saved.is_empty()
-            || (saved
-                .split_whitespace()
-                .all(|key| kg_core::parse_key(&expand_secondary(key, platform)).is_ok())
-                && kg_core::fixed_owner(saved, platform).is_none())
-    }) {
-        return expand_secondary(saved, platform);
-    }
-    kg_domain::default_chord(action, platform).unwrap_or_default()
 }
 
 fn chord_bindings(keymap: &Keymap, cx: &App) -> Vec<KeyBinding> {
@@ -132,59 +110,6 @@ fn chord_bindings(keymap: &Keymap, cx: &App) -> Vec<KeyBinding> {
 pub(crate) fn is_chord(action: &dyn Action) -> bool {
     let name = action.name();
     SHORTCUTS.iter().any(|shortcut| shortcut.action == name)
-}
-
-fn is_use_built_in(action: &str) -> bool {
-    matches!(
-        action,
-        "kagan::UseBuiltInSidebar" | "kagan::UseBuiltInReview" | "kagan::UseBuiltInChat"
-    )
-}
-
-fn is_window_binding(binding: &KeyBinding) -> bool {
-    let action = binding.action();
-    SHORTCUTS
-        .iter()
-        .any(|shortcut| shortcut.action == action.name() && shortcut.scope == ShortcutScope::Window)
-        || kg_domain::FIXED_KEYS
-            .iter()
-            .any(|key| key.action == action.name())
-        || action.as_any().is::<kg_plugins::RunCommand>()
-}
-
-fn host_modifier(keystroke: &Keystroke) -> bool {
-    if cfg!(target_os = "macos") {
-        keystroke.modifiers.platform
-    } else {
-        keystroke.modifiers.control && keystroke.modifiers.shift
-    }
-}
-
-fn is_host_chord(keystroke: &Keystroke, window: &Window, cx: &App) -> bool {
-    let context = window.context_stack();
-    let keymap = cx.key_bindings();
-    let keymap = keymap.borrow();
-    let host_modifier = host_modifier(keystroke);
-    keymap.bindings().any(|binding| {
-        if !is_window_binding(binding)
-            || binding
-                .predicate()
-                .is_some_and(|predicate| predicate.depth_of(&context).is_none())
-        {
-            return false;
-        }
-        let keys = binding.keystrokes();
-        keys.len() == 1
-            && keystroke.should_match(&keys[0])
-            && (host_modifier || is_use_built_in(binding.action().name()))
-    })
-}
-
-pub(crate) fn page_host_key(keystroke: Keystroke, window: &mut Window, cx: &mut App) -> bool {
-    if !is_host_chord(&keystroke, window, cx) {
-        return false;
-    }
-    window.dispatch_keystroke(keystroke, cx)
 }
 
 fn screen_bindings() -> Vec<KeyBinding> {
@@ -430,23 +355,6 @@ fn watch_keymap(cx: &mut App) {
 fn file_stamp(path: &std::path::Path) -> Option<(std::time::SystemTime, u64)> {
     let metadata = std::fs::metadata(path).ok()?;
     Some((metadata.modified().ok()?, metadata.len()))
-}
-
-// A binding for a key known only at run time, read the way this host spells it. GPUI's
-// `KeyBinding::new` panics on a key it cannot parse, such as `secondary-` without a host. `None`
-// binds in every context.
-pub(crate) fn bind(
-    key: &str,
-    action: Box<dyn Action>,
-    context: Option<&str>,
-    cx: &App,
-) -> Result<KeyBinding, String> {
-    let context = context
-        .map(KeyBindingContextPredicate::parse)
-        .transpose()
-        .map_err(|error| error.to_string())?;
-    KeyBinding::load(key, action, context.map(Into::into), false, None, cx)
-        .map_err(|error| error.to_string())
 }
 
 #[cfg(test)]

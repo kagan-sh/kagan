@@ -7,7 +7,7 @@ use kg_kit::component::FocusableExt as _;
 use kg_kit::component::input::{Input, InputState};
 
 use crate::design::fixed::FORM_CONTROL_HEIGHT;
-use crate::kagan::actions::{CloseCustomCommand, RetryPrograms};
+use crate::kagan::actions::{CloseCustomCommand, RetryPrograms, SaveSavedProgram};
 use crate::kagan::controls::dispatch;
 use crate::ui_registry::Facts;
 
@@ -236,7 +236,7 @@ impl Picker {
             return crate::design::inline_form(
                 "custom-form",
                 vec![field("custom-name", "Name", &self.name, None)],
-                vec![cancel, saved::save_control(true).into_any_element()],
+                vec![cancel, save_control(true).into_any_element()],
                 cx,
             );
         }
@@ -268,8 +268,14 @@ impl Picker {
                 ),
                 field("custom-name", "Name", &self.name, None),
             ],
-            vec![cancel, saved::save_control(false).into_any_element()],
+            vec![cancel, save_control(false).into_any_element()],
             cx,
         )
     }
+}
+
+pub(in crate::kagan::picker) fn save_control(editing: bool) -> impl IntoElement {
+    let label = if editing { "Rename" } else { "Save program" };
+    crate::design::Button::secondary("saved-program-save", label)
+        .on_click(dispatch(SaveSavedProgram))
 }

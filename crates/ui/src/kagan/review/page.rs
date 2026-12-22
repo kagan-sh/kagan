@@ -1,6 +1,7 @@
 use super::{Kagan, renamed_from};
 use crate::design::{ROW_TWO_LINE, SpaceScale as _, SpaceStep, space};
-use crate::kagan::changes::{counts, files_label};
+use crate::kagan::changes::counts::{counts, files_label};
+use crate::kagan::review::model::{Pane, Review};
 use crate::theme::TypeScale as _;
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
@@ -17,7 +18,7 @@ impl Kagan {
     // The three segments are one shared segmented choice; each segment is its own named stop.
     fn review_scope_row(
         window: &mut Window,
-        review: &super::Review,
+        review: &Review,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let kagan = cx.entity();
@@ -293,14 +294,14 @@ impl Kagan {
             return;
         };
         if review.path == file.path {
-            review.pane = super::Pane::File;
+            review.pane = Pane::File;
             cx.notify();
             return;
         }
         let draft = self
             .review_drafts
             .active(&review.thread, review.scope, &file.path);
-        review.pane = super::Pane::File;
+        review.pane = Pane::File;
         review.retarget(review.scope, file.path.clone(), renamed_from(&file), draft);
         self.changes.selected = Some(super::super::changes::file_key(repo.as_deref(), &file.path));
         self.refresh_review(cx);

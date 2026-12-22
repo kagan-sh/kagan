@@ -60,3 +60,17 @@ actions!(
         DismissToast
     ]
 );
+
+pub(crate) const TITLE: &str = "Kagan";
+
+pub(crate) const NAV_CONTEXT: &str = "ReviewNav";
+
+// A composer card closes on Tab instead of walking out and leaving itself open.
+pub(crate) const CHAT_MENU: &str = "ChatMenu";
+
+actions!(
+    kagan,
+    [
+        About, Docs, Hide, HideOthers, ShowAll, Quit, Minimize, Zoom, Close
+    ]
+);

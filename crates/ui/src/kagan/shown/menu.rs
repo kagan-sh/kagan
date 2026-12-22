@@ -8,8 +8,8 @@ use kg_kit::component::h_flex;
 use kg_kit::component::menu::{PopupMenu, PopupMenuItem};
 
 use super::super::controls::{MenuKey, bound_strokes, control, menu_item_with_keys};
-use super::{ThreadPick, menu_cap};
 use crate::kagan::actions::{ArchiveThread, CopyThreadId, MoveThread, RenameThread, TogglePinned};
+use crate::kagan::shown::state::ThreadPick;
 use crate::theme::TypeScale as _;
 use crate::ui_registry::Facts;
 
@@ -46,7 +46,7 @@ pub(super) fn thread_menu_with_head(
 ) -> Entity<PopupMenu> {
     let pin = if thread.pinned { "Unpin" } else { "Pin" };
     let notify = thread.notify;
-    let max_height = menu_cap(window);
+    let max_height = window.viewport_size().height - px(2. * crate::design::fixed::PAGE_INSET);
     PopupMenu::build(window, cx, move |menu, _window, cx| {
         let height = crate::theme::row_height(cx);
         let gap = crate::theme::space(crate::theme::SpaceStep::Lg, cx);

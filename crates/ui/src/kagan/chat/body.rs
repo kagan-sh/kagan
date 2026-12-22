@@ -1,3 +1,4 @@
+use crate::kagan::chat::{ids, kind};
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, Hsla, InteractiveElement as _, IntoElement, ParentElement as _,
@@ -13,9 +14,8 @@ use crate::design::geometry::chat::BODY_MAX;
 use crate::design::{
     Button as DesignButton, IconButton, SpaceStep, control_height, fixed, space, terminal_ground,
 };
-use crate::kagan::chat::ChatView;
-use crate::kagan::chat::kind;
-use crate::kagan::chat::part::ToolRow;
+use crate::kagan::chat::part::model::ToolRow;
+use crate::kagan::chat::view::ChatView;
 use crate::kagan::controls::control;
 use crate::theme::{
     Tone, TypeScale as _, added, quiet_ink, terminal_color, terminal_selection, type_mono,
@@ -227,7 +227,7 @@ pub(super) fn thought_body(
                     crate::design::prose::view(
                         format!("chat-thought-md-{row}"),
                         text.to_owned(),
-                        super::order(row, 0, 0),
+                        ids::order(row, 0, 0),
                         crate::design::prose::Blocks::Box,
                         cx,
                     ),
@@ -443,7 +443,7 @@ fn output_block(block: Block<'_>, lines: Vec<Line>, text: String, cx: &mut App) 
     }
     .children(lines.into_iter().enumerate().map(|(index, (line, color))| {
         let id = gpui::ElementId::Name(format!("{name}-line-{index}").into());
-        let run = SelectableText::new(id, line).document_order(super::order(
+        let run = SelectableText::new(id, line).document_order(ids::order(
             row,
             place,
             u32::try_from(index).unwrap_or(u32::MAX),

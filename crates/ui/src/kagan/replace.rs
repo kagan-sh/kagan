@@ -1,7 +1,10 @@
+use crate::kagan::screen::state::{Activation, Center};
+use crate::kagan::surface::slot::Declared;
 #[cfg(test)]
 pub(crate) mod tests;
 
 use crate::kagan::dispatch;
+use crate::kagan::surface::state::Replaced;
 use std::collections::BTreeMap;
 
 use gpui::{
@@ -15,9 +18,7 @@ use kg_kit::component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex, 
 use kg_plugins::{HostUi, PluginHost, ReviewComment};
 use serde_json::json;
 
-use super::{
-    Kagan, Shown, ask_card, ask_form, attention, question, right, screen, surface, web_panel,
-};
+use super::{Kagan, Shown, ask_form, attention, question, right, surface, web_panel};
 use crate::theme::{SpaceStep, TypeScale as _, space};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
@@ -25,17 +26,6 @@ use crate::ui_registry::Facts;
 actions!(kagan, [UseBuiltInSidebar, UseBuiltInReview, UseBuiltInChat]);
 
 const MAX_COMMENT: usize = 4096;
-
-// Which plugin fills each slot. Only the person's choice fills one; any failure empties it and
-// saves the built-in, so a later install, update, enable or reload never brings the plugin back.
-#[derive(Default)]
-pub(super) struct Replaced {
-    chosen: BTreeMap<Slot, PluginId>,
-    pub(super) mounted: BTreeMap<Slot, surface::Slot>,
-    // A choice made here wins over a saved one still being read.
-    epoch: u64,
-    delivered: Option<(PluginId, serde_json::Value)>,
-}
 
 impl Replaced {
     pub(super) fn chosen(&self, slot: Slot) -> Option<&PluginId> {
@@ -70,17 +60,15 @@ struct PendingStrip {
 impl Kagan {
     fn center_web_panel_shown(&self) -> bool {
         match self.screen.current() {
-            screen::Center::Page(_) => true,
-            screen::Center::Work(Shown::Chat(_)) => {
-                self.slots.replaced.mounted.contains_key(&Slot::Chat)
-            }
-            screen::Center::Review(_) => self.slots.replaced.mounted.contains_key(&Slot::Review),
+            Center::Page(_) => true,
+            Center::Work(Shown::Chat(_)) => self.slots.replaced.mounted.contains_key(&Slot::Chat),
+            Center::Review(_) => self.slots.replaced.mounted.contains_key(&Slot::Review),
             _ => false,
         }
     }
 
     fn pending_strip(&self, cx: &App) -> Option<PendingStrip> {
-        let in_chat = matches!(self.screen.current(), screen::Center::Work(Shown::Chat(_)));
+        let in_chat = matches!(self.screen.current(), Center::Work(Shown::Chat(_)));
         let thread = self.shown_thread(cx);
         let mut items = Vec::new();
         {
@@ -111,7 +99,7 @@ impl Kagan {
                     (true, true) => PendingFocus::Chat(if collapsed.contains(&asked.id) {
                         format!("ask-header-{}", asked.id.0)
                     } else {
-                        ask_card::body_id(&asked.id.0)
+                        question::body_id(&asked.id.0)
                     }),
                     (true, false) => question::opening_option(&asked.options, true).map_or(
                         PendingFocus::Panel,
@@ -122,7 +110,7 @@ impl Kagan {
                             ))
                         },
                     ),
-                    (false, true) => PendingFocus::Drawer(ask_card::body_id(&asked.id.0)),
+                    (false, true) => PendingFocus::Drawer(question::body_id(&asked.id.0)),
                     (false, false) => question::opening_option(&asked.options, true).map_or(
                         PendingFocus::Panel,
                         |option| {
@@ -147,7 +135,7 @@ impl Kagan {
     fn show_questions(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.select_right_tab(right::Tab::Questions, cx);
         if !self.right_drawn() {
-            self.open_question_overlay(screen::Activation::Quiet, window, cx);
+            self.open_question_overlay(Activation::Quiet, window, cx);
         }
     }
 
@@ -366,7 +354,7 @@ impl Kagan {
         {
             return Ok(());
         }
-        let Some(declared) = surface::Declared::from(plugin.clone(), &panel) else {
+        let Some(declared) = Declared::from(plugin.clone(), &panel) else {
             return Err(Lost::Unoffered);
         };
         let mounted = surface::mount(&declared, false, window, cx, None);
@@ -401,7 +389,11 @@ impl Kagan {
         self.note = Some(format!("{line} ({plugin})").into());
     }
 
-    fn take_mounted(&mut self, slot: Slot, cx: &mut App) -> Option<surface::Slot> {
+    fn take_mounted(
+        &mut self,
+        slot: Slot,
+        cx: &mut App,
+    ) -> Option<crate::kagan::surface::slot::Slot> {
         let mounted = self.slots.replaced.mounted.remove(&slot)?;
         if mounted.web.is_some() {
             web_panel::forget(&mounted.id, cx);

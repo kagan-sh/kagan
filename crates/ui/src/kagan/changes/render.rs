@@ -13,12 +13,13 @@ use kg_kit::component::tooltip::Tooltip;
 use kg_kit::component::{ActiveTheme as _, Icon, Sizable as _, h_flex, v_flex};
 use kg_kit::icons::IconName;
 
-use super::{ActivateChange, FileRef, Section, counts, kind, line, note_color, row_counts};
 use crate::design::{
     Empty, IconButton, ROW_ONE_LINE, SpaceScale as _, SpaceStep, control_height, fixed, space,
 };
 use crate::kagan::Kagan;
-use crate::kagan::controls::{control, menu_popup};
+use crate::kagan::changes::counts::{counts, kind, row_counts};
+use crate::kagan::changes::state::{ActivateChange, FileRef, Section, note_color};
+use crate::kagan::controls::{control, line, menu_popup};
 use crate::theme::TypeScale as _;
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
@@ -142,7 +143,7 @@ impl Kagan {
                         div()
                             .type_caption(cx)
                             .text_color(cx.theme().muted_foreground)
-                            .child(super::files_label(files.len())),
+                            .child(crate::kagan::changes::counts::files_label(files.len())),
                     )
                     .child(counts(added, removed, cx)),
             )
@@ -360,7 +361,7 @@ fn section_header(
     let chip = worktree_chip(section, menu, cx);
     let counts_text = stats_text(section.added, section.removed, section.files.len());
     let stats_id = format!("changes-repo-stats-{name}");
-    let files_tip = super::files_label(section.files.len());
+    let files_tip = crate::kagan::changes::counts::files_label(section.files.len());
     let mut stats = h_flex()
         .id(ElementId::Name(stats_id.into()))
         .ui_observe_as(Facts::label(format!("Changes in {name}"), counts_text))

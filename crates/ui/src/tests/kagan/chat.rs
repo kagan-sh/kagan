@@ -1,3 +1,4 @@
+use crate::kagan::chat::view::ChatView;
 use std::time::Duration;
 
 use gpui::{
@@ -3341,7 +3342,7 @@ fn a_closed_embedded_chat_is_not_a_shown_thread(cx: &mut TestAppContext) {
     let chat = cx
         .update_window(window, |_, window, cx| {
             cx.new(|cx| {
-                crate::kagan::chat::ChatView::new(
+                ChatView::new(
                     thread.clone(),
                     kagan.downgrade(),
                     crate::kagan::chat::Place::Embedded,
@@ -4489,13 +4490,7 @@ fn height_of(cx: &mut TestAppContext, window: AnyWindowHandle, name: &str) -> f3
 }
 
 // A chat whose box takes typing, drawn on its own so the box has the window's keyboard.
-fn typing_chat(
-    cx: &mut TestAppContext,
-) -> (
-    Entity<crate::kagan::chat::ChatView>,
-    AnyWindowHandle,
-    tempfile::TempDir,
-) {
+fn typing_chat(cx: &mut TestAppContext) -> (Entity<ChatView>, AnyWindowHandle, tempfile::TempDir) {
     let (kagan, _window, data) = open(cx);
     let id = run_shell(cx);
     let (chat, window) = standalone_chat(cx, &kagan, &id);
@@ -5579,7 +5574,7 @@ fn send_shows_loading_while_a_send_is_in_flight(cx: &mut TestAppContext) {
             && disabled(cx, window, "chat-send") == Some(false)
     });
 
-    cx.update(|cx| chat.update(cx, crate::kagan::chat::ChatView::pretend_sending));
+    cx.update(|cx| chat.update(cx, ChatView::pretend_sending));
     wait_until(cx, |cx| disabled(cx, window, "chat-send") == Some(true));
     let has_fill = cx
         .update_window(window, |_, window, _| {
@@ -6875,10 +6870,7 @@ fn draft_chat(cx: &mut TestAppContext) -> (AnyWindowHandle, tempfile::TempDir) {
     (window, data)
 }
 
-fn chat_view(
-    cx: &mut TestAppContext,
-    kagan: &Entity<crate::kagan::Kagan>,
-) -> Entity<crate::kagan::chat::ChatView> {
+fn chat_view(cx: &mut TestAppContext, kagan: &Entity<crate::kagan::Kagan>) -> Entity<ChatView> {
     cx.update(|cx| kagan.read(cx).chat_view())
         .expect("the chat on screen")
 }
@@ -7010,9 +7002,9 @@ fn standalone_chat(
     cx: &mut TestAppContext,
     kagan: &Entity<crate::kagan::Kagan>,
     id: &ThreadId,
-) -> (Entity<crate::kagan::chat::ChatView>, AnyWindowHandle) {
+) -> (Entity<ChatView>, AnyWindowHandle) {
     let handle = cx.add_window(|window, cx| {
-        crate::kagan::chat::ChatView::new(
+        ChatView::new(
             id.clone(),
             kagan.downgrade(),
             crate::kagan::chat::Place::Center,

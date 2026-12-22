@@ -1,3 +1,4 @@
+use crate::kagan::review::model::Review;
 use std::collections::BTreeMap;
 
 use gpui::{Context, FocusHandle, Window, actions};
@@ -94,7 +95,7 @@ fn compact_folder<'a>(
 fn tree_order(
     root: &Folder<'_>,
     files: &[&DiffFile],
-    review: &super::Review,
+    review: &Review,
     window: &mut Window,
     cx: &mut Context<Kagan>,
 ) -> std::rc::Rc<Vec<TreeRow>> {

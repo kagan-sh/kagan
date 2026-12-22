@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use kg_domain::{ProjectId, ProjectKind};
 
 use super::marks::row_tip;
-use super::{Kind, Row};
+use crate::kagan::sidebar::state::{Kind, Row};
 
 fn project(kind: ProjectKind) -> Row {
     Row {

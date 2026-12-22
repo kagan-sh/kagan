@@ -1,14 +1,14 @@
+use crate::kagan::right::state::{Fill, Tab};
 use gpui::{Context, Window};
 use kg_domain::{OpError, OpResult, SurfaceOp, SurfacePlacement};
 use serde_json::Value;
 
 use super::mount::{expect_of, matching_slot, painted};
-use super::{
-    Check, Commit, Declared, Expect, Focus, Hold, find_declared, mount, reuse, row_id,
-    schedule_settle,
-};
+use super::{Commit, mount, reuse, row_id, schedule_settle};
 use crate::kagan::Kagan;
-use crate::kagan::screen::Center;
+use crate::kagan::screen::state::Center;
+use crate::kagan::surface::slot::{Declared, find_declared};
+use crate::kagan::surface::state::{Check, Expect, Focus, Hold};
 
 impl Kagan {
     pub(crate) fn commit(
@@ -189,7 +189,7 @@ impl Kagan {
                 SurfacePlacement::Right => {
                     let surface = declared.surface_id();
                     self.right.slots.retain(|slot| !slot.is(&declared));
-                    if self.right.tab.as_ref() == Some(&super::right::Tab::Plugin(surface)) {
+                    if self.right.tab.as_ref() == Some(&Tab::Plugin(surface)) {
                         self.right.tab = self.default_right_tab(cx);
                     }
                 }
@@ -211,7 +211,7 @@ impl Kagan {
             declared.placement,
             SurfacePlacement::Left | SurfacePlacement::Center
         ) {
-            self.right.fill = super::right::Fill::Column;
+            self.right.fill = Fill::Column;
         }
         if declared.placement == SurfacePlacement::Left {
             if self.in_settings() {
@@ -251,11 +251,10 @@ impl Kagan {
                         let details = self.right.slots[ix].details;
                         self.right.slots[ix] = mount(&declared, details, window, cx, warm);
                     }
-                    self.right.tab =
-                        Some(super::right::Tab::Plugin(self.right.slots[ix].id.clone()));
+                    self.right.tab = Some(Tab::Plugin(self.right.slots[ix].id.clone()));
                 } else {
                     let slot = mount(&declared, false, window, cx, warm);
-                    self.right.tab = Some(super::right::Tab::Plugin(slot.id.clone()));
+                    self.right.tab = Some(Tab::Plugin(slot.id.clone()));
                     self.right.slots.push(slot);
                 }
             }

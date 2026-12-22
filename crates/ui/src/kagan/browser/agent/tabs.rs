@@ -3,9 +3,9 @@ use std::time::Instant;
 use gpui::{AnyWindowHandle, AsyncApp, Entity};
 use kg_domain::{BrowserTabView, OpError, OpResult, ThreadId};
 
-use super::{on_window, typed_url, wait_for_load};
 use crate::kagan::Kagan;
-use crate::kagan::browser::ThreadBrowser;
+use crate::kagan::browser::agent::session::{on_window, typed_url, wait_for_load};
+use crate::kagan::browser::state::ThreadBrowser;
 
 pub(super) fn list(
     kagan: &Entity<Kagan>,

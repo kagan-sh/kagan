@@ -1,4 +1,5 @@
-use crate::theme::{SpaceStep, TypeScale as _, space};
+use crate::terminal::events::{TerminalEvent, Typed, share_copy};
+use crate::theme::{SpaceStep, TypeScale as _, space, terminal_color};
 mod keys;
 mod mouse;
 mod pointer;
@@ -13,20 +14,17 @@ use gpui::{
     Window, actions, canvas, div, fill, outline, point, px, size,
 };
 use kg_core::{Cell, Color, Grid, Weight, Workspace, WorkspaceEvent};
-use kg_domain::{Op, OpResult, TERMINAL_COLS, TERMINAL_ROWS, TerminalColors, ThreadId, ThreadOp};
+use kg_domain::{Op, TERMINAL_COLS, TERMINAL_ROWS, TerminalColors, ThreadId, ThreadOp};
 use kg_kit::component::ActiveTheme as _;
 
-use crate::theme::terminal_color;
+use crate::terminal::pointer::state::{Geometry, Pointer};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
-use pointer::{Geometry, Pointer};
 
 actions!(
     terminal,
     [Paste, CopySelection, ScrollPageUp, ScrollPageDown]
 );
-
-pub(crate) struct Typed;
 
 pub(crate) const CONTEXT: &str = "Terminal";
 // A window thinner than this keeps the program's size. The host shrinks the program to any size
@@ -118,6 +116,8 @@ pub(crate) struct TerminalView {
 }
 
 impl EventEmitter<Typed> for TerminalView {}
+
+impl EventEmitter<TerminalEvent> for TerminalView {}
 
 impl TerminalView {
     pub(crate) fn new(
@@ -265,7 +265,8 @@ impl TerminalView {
             }),
             cx,
         );
-        cx.spawn(async move |_, cx| share_copy(copied.await, cx))
+        let view = cx.entity();
+        cx.spawn(async move |_, cx| share_copy(copied.await, &view, cx))
             .detach();
     }
 
@@ -479,14 +480,6 @@ impl Render for TerminalView {
                     .text_color(cx.theme().muted_foreground)
                     .child(format!("Not sent: {notice}."))
             }))
-    }
-}
-
-pub(super) fn share_copy(result: Result<OpResult, kg_domain::OpError>, cx: &mut gpui::AsyncApp) {
-    if let Ok(OpResult::Text(text)) = result
-        && !text.is_empty()
-    {
-        cx.update(|cx| crate::kagan::with_front(cx, |k, _, cx| k.copy(text, None, cx)));
     }
 }
 
@@ -720,5 +713,6 @@ impl TerminalView {
     }
 }
 
+pub(super) mod events;
 #[cfg(test)]
 mod tests;

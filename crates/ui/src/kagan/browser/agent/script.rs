@@ -3,10 +3,9 @@ use std::time::{Duration, Instant};
 use gpui::{AnyWindowHandle, AsyncApp, Entity};
 use kg_domain::{BrowserOp, OpError, OpResult, ThreadId};
 
-use super::{ENDED, WAIT, require_page, touch};
 use crate::kagan::Kagan;
 use crate::kagan::browser::act;
-use crate::kagan::browser::chrome;
+use crate::kagan::browser::agent::session::{ENDED, WAIT, require_page, touch};
 use crate::kagan::browser::snapshot::{parse_console, parse_eval, parse_info};
 use crate::web_page::WebPage;
 
@@ -115,7 +114,7 @@ async fn evaluate(
     }
     #[cfg(not(test))]
     let _ = thread_id;
-    chrome::evaluate(page, script, handle, wait, cx).await
+    crate::kagan::browser::evaluate::evaluate(page, script, handle, wait, cx).await
 }
 
 async fn console(

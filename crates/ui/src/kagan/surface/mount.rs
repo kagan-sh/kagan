@@ -9,9 +9,10 @@ use kg_kit::component::{ActiveTheme as _, h_flex, v_flex};
 use kg_plugins::{MountError, PluginHost};
 use serde_json::Value;
 
-use super::right::plugin_body;
-use super::{ClosePage, Declared, Expect, Focus, Slot, body_id};
 use crate::kagan::Kagan;
+use crate::kagan::right::plugin_body;
+use crate::kagan::surface::slot::{Declared, Slot, body_id};
+use crate::kagan::surface::state::{ClosePage, Expect, Focus};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::{Facts, Located, locate};
 
@@ -195,7 +196,7 @@ pub(in crate::kagan) fn tool_region(
 pub(super) fn center_body(slot: &Slot, window: &mut Window, cx: &mut Context<Kagan>) -> AnyElement {
     let id = ElementId::Name(format!("surface-scroll-{}", slot.id).into());
     let body = plugin_body(slot, true, window, cx);
-    if super::fills(slot, cx) {
+    if crate::kagan::surface::slot::fills(slot, cx) {
         div()
             .size_full()
             .overflow_hidden()

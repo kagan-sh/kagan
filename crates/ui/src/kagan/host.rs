@@ -1,8 +1,6 @@
-use super::{
-    Kagan, Shown, SurfaceCommit,
-    screen::Center,
-    toast::{Toast, ToastCommand},
-};
+use super::{Kagan, Shown, SurfaceCommit};
+use crate::kagan::screen::state::Center;
+use crate::kagan::toast::state::{Toast, ToastCommand};
 
 use super::{surface, web_panel};
 use async_channel::Sender;

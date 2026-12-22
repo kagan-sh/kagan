@@ -1,33 +1,21 @@
+use crate::kagan::chat::part::model::{RowKind, Staged};
+use crate::kagan::chat::view::{ChatView, EditTarget, Editing};
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, AppContext as _, Context, Entity, Focusable as _, InteractiveElement as _,
-    IntoElement, ParentElement as _, SharedString, Styled as _, Subscription, WeakEntity, Window,
-    div, px,
+    IntoElement, ParentElement as _, SharedString, Styled as _, WeakEntity, Window, div, px,
 };
 use kg_core::Workspace;
 use kg_domain::{EventKind, Link, Op, OpResult, Role, ThreadOp};
 use kg_kit::component::input::{InputEvent, Textarea, TextareaState};
 use kg_kit::component::{ActiveTheme as _, Sizable as _, WindowExt as _, h_flex, v_flex};
 
-use super::ChatView;
-use super::attach::Staged;
 use crate::design::note::ComposerNote;
 use crate::design::{Button, SpaceStep, space};
 use crate::kagan::controls::confirm_footer;
 use crate::theme::TypeScale as _;
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
-
-pub(super) enum EditTarget {
-    Queued(u64),
-    Sent { seq: u64, staged: Vec<Staged> },
-}
-
-pub(super) struct Editing {
-    pub(super) target: EditTarget,
-    pub(super) text: Entity<TextareaState>,
-    pub(super) _watch: Subscription,
-}
 
 impl Editing {
     pub(super) fn queued_id(&self) -> Option<u64> {
@@ -308,7 +296,7 @@ impl ChatView {
         cx: &mut Context<Self>,
     ) {
         let found = self.transcript.rows.iter().find_map(|row| match &row.kind {
-            super::part::RowKind::Message {
+            RowKind::Message {
                 role, text, staged, ..
             } if row.id == seq && *role == kg_domain::Role::User => {
                 Some((text.clone(), staged.clone()))
@@ -470,7 +458,7 @@ impl ChatView {
             .iter()
             .filter(|row| {
                 row.id > seq
-                    && matches!(&row.kind, super::part::RowKind::Message { role, .. } if *role == Role::Agent)
+                    && matches!(&row.kind, RowKind::Message { role, .. } if *role == Role::Agent)
             })
             .count();
         let replies = if turns > 0 { turns } else { agent_replies };
@@ -478,9 +466,7 @@ impl ChatView {
             row.id > seq
                 && matches!(
                     &row.kind,
-                    super::part::RowKind::Turn(_)
-                        | super::part::RowKind::Work(_)
-                        | super::part::RowKind::Bundle(_)
+                    RowKind::Turn(_) | RowKind::Work(_) | RowKind::Bundle(_)
                 )
         });
         let waiting = Workspace::global(cx).read(cx).queued(&self.thread).len();

@@ -1,5 +1,6 @@
 use crate::design::{IconButton, SpaceStep, fixed, space};
-use crate::kagan::dispatch;
+use crate::kagan::actions::NAV_CONTEXT;
+use crate::kagan::{Kagan, dispatch};
 use crate::theme::TypeScale as _;
 
 use gpui::prelude::FluentBuilder as _;
@@ -13,10 +14,10 @@ use kg_kit::component::{ActiveTheme as _, Sizable as _, h_flex, v_flex};
 
 use super::{
     AddComment, CONTEXT, CloseReview, ExtendNextLine, ExtendPrevLine, FindInDiff, NextChange,
-    NextFile, NextLine, NextMatch, Pane, PrevChange, PrevFile, PrevLine, PrevMatch, Review,
-    SendReview, ToggleSplit, ToggleViewed, ToggleWrap, change_position,
+    NextFile, NextLine, NextMatch, PrevChange, PrevFile, PrevLine, PrevMatch, SendReview,
+    ToggleSplit, ToggleViewed, ToggleWrap, change_position,
 };
-use crate::kagan::Kagan;
+use crate::kagan::review::model::{Pane, Review};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 impl Kagan {
@@ -141,7 +142,7 @@ impl Kagan {
             .ui_container()
             .flex_1()
             .min_h_0()
-            .key_context(crate::kagan::keys::NAV_CONTEXT)
+            .key_context(NAV_CONTEXT)
             .track_focus(&review.focus)
             .tab_stop(true)
             // The gutter's 2-point bar is the pane's focus mark: a frame around the whole patch
