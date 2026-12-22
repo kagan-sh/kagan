@@ -10,93 +10,15 @@ use crate::host::database::Result;
 use crate::runtime::Runtime;
 use crate::workspace::WorkspaceEvent;
 
+mod bundled;
 mod template;
-
-const BUNDLED: &[(&str, &[(&str, &str)])] = &[
-    (
-        "kg-browser",
-        &[("SKILL.md", include_str!("../../skills/kg-browser/SKILL.md"))],
-    ),
-    (
-        "kg-cli",
-        &[("SKILL.md", include_str!("../../skills/kg-cli/SKILL.md"))],
-    ),
-    (
-        "kg-automations",
-        &[(
-            "SKILL.md",
-            include_str!("../../skills/kg-automations/SKILL.md"),
-        )],
-    ),
-    (
-        "kg-customize",
-        &[(
-            "SKILL.md",
-            include_str!("../../skills/kg-customize/SKILL.md"),
-        )],
-    ),
-    (
-        "kg-plugin-authoring",
-        &[
-            (
-                "SKILL.md",
-                include_str!("../../skills/kg-plugin-authoring/SKILL.md"),
-            ),
-            (
-                "references/check.md",
-                include_str!("../../skills/kg-plugin-authoring/references/check.md"),
-            ),
-            (
-                "references/chat.md",
-                include_str!("../../skills/kg-plugin-authoring/references/chat.md"),
-            ),
-            (
-                "references/host-and-jobs.md",
-                include_str!("../../skills/kg-plugin-authoring/references/host-and-jobs.md"),
-            ),
-            (
-                "references/manifest.md",
-                include_str!("../../skills/kg-plugin-authoring/references/manifest.md"),
-            ),
-            (
-                "references/share.md",
-                include_str!("../../skills/kg-plugin-authoring/references/share.md"),
-            ),
-            (
-                "references/ui-controls.md",
-                include_str!("../../skills/kg-plugin-authoring/references/ui-controls.md"),
-            ),
-        ],
-    ),
-    (
-        "kg-skill-creator",
-        &[(
-            "SKILL.md",
-            include_str!("../../skills/kg-skill-creator/SKILL.md"),
-        )],
-    ),
-    (
-        "kg-prototype",
-        &[(
-            "SKILL.md",
-            include_str!("../../skills/kg-prototype/SKILL.md"),
-        )],
-    ),
-    (
-        "kg-threads",
-        &[("SKILL.md", include_str!("../../skills/kg-threads/SKILL.md"))],
-    ),
-    (
-        "kg-ui",
-        &[("SKILL.md", include_str!("../../skills/kg-ui/SKILL.md"))],
-    ),
-];
 
 mod catalog;
 mod hash_tree;
 mod plugin_commands;
 pub use hash_tree::hash_tree;
 
+use bundled::BUNDLED;
 use catalog::{Catalog, Loaded, materialize, read, reserved, shared, valid_name, write};
 
 pub(crate) async fn catalog(
@@ -228,10 +150,6 @@ fn page_event(op: &SkillOp) -> Option<WorkspaceEvent> {
     }
 }
 
-#[expect(
-    clippy::too_many_lines,
-    reason = "one arm per SkillOp variant; the router is a flat table"
-)]
 pub(crate) async fn run(
     this: &WeakEntity<Workspace>,
     op: SkillOp,
@@ -285,46 +203,12 @@ pub(crate) async fn run(
                         .into(),
                 ));
             }
-            let root = destination(this, project, project_id.as_ref(), cx)?.join(&name);
-            runtime
-                .spawn_blocking(move || {
-                    std::fs::create_dir_all(
-                        root.parent()
-                            .ok_or_else(|| OpError::Invalid("skill parent is missing".into()))?,
-                    )?;
-                    std::fs::create_dir(&root)?;
-                    std::fs::write(root.join("SKILL.md"), template::text(&name, template))?;
-                    Ok(OpResult::Files(vec![root.join("SKILL.md")]))
-                })
-                .await
+            let folder = destination(this, project, project_id.as_ref(), cx)?;
+            create(folder, name, template, &runtime).await
         }
         SkillOp::Add { path, project, .. } => {
-            let target = destination(this, project, project_id.as_ref(), cx)?;
-            runtime
-                .spawn_blocking(move || {
-                    let loaded = read(&path, SkillSource::User)?;
-                    if reserved(&loaded.skill.name) {
-                        return Err(OpError::Invalid(
-                            "a skill name must not start with kg-".into(),
-                        ));
-                    }
-                    let target = target.join(&loaded.skill.name);
-                    std::fs::create_dir_all(
-                        target
-                            .parent()
-                            .ok_or_else(|| OpError::Invalid("skill parent is missing".into()))?,
-                    )?;
-                    std::fs::create_dir(&target)?;
-                    for file in loaded.files {
-                        let destination = target.join(&file);
-                        if let Some(parent) = destination.parent() {
-                            std::fs::create_dir_all(parent)?;
-                        }
-                        std::fs::copy(path.join(file), destination)?;
-                    }
-                    Ok(OpResult::Done)
-                })
-                .await
+            let folder = destination(this, project, project_id.as_ref(), cx)?;
+            add(folder, path, &runtime).await
         }
         SkillOp::Update {
             name,
@@ -337,6 +221,48 @@ pub(crate) async fn run(
         }
         SkillOp::Remove { name, .. } => remove(catalog.get(&name)?, &runtime).await,
     }
+}
+
+async fn create(
+    folder: PathBuf,
+    name: String,
+    template: kg_domain::SkillTemplate,
+    runtime: &Runtime,
+) -> Result<OpResult> {
+    runtime
+        .spawn_blocking(move || {
+            let root = folder.join(&name);
+            std::fs::create_dir_all(&folder)?;
+            std::fs::create_dir(&root)?;
+            let file = root.join("SKILL.md");
+            std::fs::write(&file, template::text(&name, template))?;
+            Ok(OpResult::Files(vec![file]))
+        })
+        .await
+}
+
+async fn add(folder: PathBuf, path: PathBuf, runtime: &Runtime) -> Result<OpResult> {
+    runtime
+        .spawn_blocking(move || {
+            let loaded = read(&path, SkillSource::User)?;
+            if reserved(&loaded.skill.name) {
+                return Err(OpError::Invalid(
+                    "a skill name must not start with kg-".into(),
+                ));
+            }
+            let target = folder.join(&loaded.skill.name);
+            std::fs::create_dir_all(&folder)?;
+            std::fs::create_dir(&target)?;
+            for file in loaded.files {
+                let destination = target.join(&file);
+                if let Some(parent) = destination.parent() {
+                    std::fs::create_dir_all(parent)?;
+                }
+                std::fs::copy(path.join(file), destination)?;
+            }
+            Ok(OpResult::Done)
+        })
+        .await
 }
 
 async fn update(
