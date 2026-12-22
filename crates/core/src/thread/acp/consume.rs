@@ -4,17 +4,17 @@ use gpui::{AsyncApp, WeakEntity};
 use kg_domain::{EventKind, NoticeSeverity, OpError, Role, ThreadId};
 
 use super::EditOutcome;
-use super::client::AcpEvent;
 use super::cursor::cursor_event;
 use super::end::turn_done;
+use super::event::AcpEvent;
 use super::map;
 use super::session::{Opened, session_opened};
 use crate::Workspace;
+use crate::common::closed;
 use crate::host::database::Result;
 use crate::runtime::Runtime;
 use crate::thread::finish;
-use crate::thread::terminal::exit_end;
-use crate::workspace::closed;
+use crate::thread::finish::exit_end;
 
 #[cfg(test)]
 #[path = "consume_test.rs"]
@@ -391,7 +391,7 @@ async fn permission(
     answer: async_channel::Sender<crate::workspace::Reply>,
     cx: &mut AsyncApp,
 ) -> Result<()> {
-    let thread = crate::thread::thread(this, id, cx)?;
+    let thread = crate::workspace::thread(this, id, cx)?;
     let (provider, record) = thread.read_with(cx, |thread, _| {
         (
             kg_domain::program_label(&thread.record.provider).clone(),
@@ -406,7 +406,7 @@ async fn permission(
             .await?
     };
     if record.visibility == kg_domain::Visibility::Hidden || is_automation {
-        let folder = crate::thread::thread_folder(this, &thread, cx).ok();
+        let folder = crate::workspace::thread_folder(this, &thread, cx).ok();
         if let Some(folder) = folder.as_deref()
             && unattended_read_allowed(&call, folder)
             && let Some(allow) = options
@@ -425,14 +425,14 @@ async fn permission(
         return tool_event(this, id, call, cx).await;
     }
     let title = format!("{provider} wants to {}", map::phrase(call.kind));
-    let asked = crate::thread::Question {
+    let asked = crate::workspace::Question {
         title,
         detail: map::detail(&call),
         options,
         fields: None,
         other: false,
     };
-    let raised = crate::thread::raise(this, &thread, asked, answer, true, cx).await;
+    let raised = crate::workspace::raise(this, &thread, asked, answer, true, cx).await;
     let approval = match raised {
         Ok(raised) => {
             let asked = raised.id.clone();

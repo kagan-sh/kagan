@@ -1680,10 +1680,10 @@ fn the_drawer_overlay_opens_and_closes_without_the_list(cx: &mut TestAppContext)
         cx.update(|cx| Workspace::ask_for_person(None, None, "Waiting?".into(), vec![], cx));
     cx.run_until_parked();
     assert!(shows(cx, window, "right-overlay-panel"));
-    cx.dispatch_action(window, crate::kagan::ToggleRightSidebar);
+    cx.dispatch_action(window, crate::kagan::actions::ToggleRightSidebar);
     cx.run_until_parked();
     assert!(!shows(cx, window, "right-overlay-panel"));
-    cx.dispatch_action(window, crate::kagan::ToggleSidebar);
+    cx.dispatch_action(window, crate::kagan::actions::ToggleSidebar);
     cx.run_until_parked();
     assert!(shows(cx, window, "page"));
 }
@@ -3343,7 +3343,7 @@ fn every_page_kind_keeps_its_corner_clear_of_the_window_buttons(cx: &mut TestApp
 
     cx.simulate_keystrokes(window, &chord("ToggleSidebar"));
     cx.run_until_parked();
-    cx.dispatch_action(window, crate::kagan::ArchiveThread);
+    cx.dispatch_action(window, crate::kagan::actions::ArchiveThread);
     wait_until(cx, |cx| thread_record(cx, &id).archived_at.is_some());
     click(cx, window, "archived");
     wait_until(cx, |cx| shows(cx, window, "archived-title"));

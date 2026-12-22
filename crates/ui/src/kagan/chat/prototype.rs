@@ -1,5 +1,7 @@
 //! A `prototype` fence in a reply: a live page, inert, drawn where the fence sits.
 
+use crate::kagan::main_window;
+use crate::kagan::preview::state::Scripts;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, ElementId, Entity, FocusHandle, InteractiveElement as _, IntoElement,
@@ -23,14 +25,6 @@ const OVER_LIMIT: &str = "This prototype is over the 64 KB limit, so it stays as
 
 // The page is the person's ground: no background of its own, and no network to reach.
 const PAGE_CSS: &str = "html,body{background:transparent}body{overflow:auto}";
-
-// A reply's page runs no script; only the Preview tab, after the person's press, lets its own
-// inline script run, and nothing else in the policy changes.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Scripts {
-    Inert,
-    Run,
-}
 
 fn policy(scripts: Scripts) -> String {
     let scripts = match scripts {
@@ -437,7 +431,7 @@ fn element_id(key: &Key, part: &str) -> ElementId {
 }
 
 fn open_in_preview(text: String, window: &mut Window, cx: &mut App) {
-    let Some((_, kagan)) = crate::kagan::window::front(cx) else {
+    let Some((_, kagan)) = main_window::front(cx) else {
         return;
     };
     kagan.update(cx, |kagan, cx| kagan.show_prototype(text, window, cx));

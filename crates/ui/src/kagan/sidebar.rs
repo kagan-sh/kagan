@@ -1,13 +1,17 @@
+use crate::kagan::sidebar::state::{
+    ActivateRow, Collapse, EnterRow, Event, Expand, FocusNextRow, FocusPreviousRow, Fold, Kind,
+    Layout, Row, Shows, Sidebar, thread_row,
+};
+use crate::kagan::usage::state::Usage;
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::PathBuf;
 
 use gpui::AppContext as _;
 use gpui::{
     App, Context, DismissEvent, Entity, EventEmitter, FocusHandle, Focusable as _, KeyBinding,
-    ScrollHandle, SharedString, Subscription, Window, actions, px,
+    ScrollHandle, Window, px,
 };
 use kg_core::Workspace;
-use kg_domain::{PluginId, Project, ProjectId, ProjectKind, Thread, ThreadId, ThreadIndicator};
+use kg_domain::{PluginId, Project, ProjectId, Thread, ThreadId};
 use kg_kit::component::menu::PopupMenu;
 
 mod menu;
@@ -15,32 +19,8 @@ mod options;
 mod order;
 mod shelf;
 
-use super::shown::{ThreadPick, thread_menu};
-use super::surface::OpenSurface;
+use super::shown::thread_menu;
 use options::ListOptions;
-use order::Place;
-
-pub(in crate::kagan) const PLUGINS_DOOR: &str = "plugins-door";
-const THREAD_ROW: &str = "thread-";
-pub(in crate::kagan) const PROJECT_ROW: &str = "project-";
-
-pub(in crate::kagan) fn thread_row(id: &ThreadId) -> String {
-    format!("{THREAD_ROW}{id}")
-}
-
-actions!(
-    sidebar,
-    [
-        ActivateRow,
-        EnterRow,
-        FocusPreviousRow,
-        FocusNextRow,
-        Collapse,
-        Expand,
-        Threads,
-        ManagePlugins
-    ]
-);
 
 pub(super) fn bindings() -> Vec<KeyBinding> {
     vec![
@@ -51,95 +31,6 @@ pub(super) fn bindings() -> Vec<KeyBinding> {
         KeyBinding::new("left", Collapse, Some("SidebarRow")),
         KeyBinding::new("right", Expand, Some("SidebarRow")),
     ]
-}
-
-pub(super) enum Event {
-    Thread(ThreadId),
-    Project(ProjectId),
-    Start(ProjectId),
-    ThreadActions(ThreadId),
-    MoveThread(ThreadId),
-    RemoveProject(ProjectId),
-    AgentRules(ProjectId),
-    Reorder {
-        id: ProjectId,
-        before: Option<ProjectId>,
-    },
-    RowPick(ThreadId, ThreadPick),
-    OpenSurface(OpenSurface),
-    ClosePage,
-    Threads,
-    ManagePlugins,
-    Settings,
-    Archived,
-    Automations,
-}
-
-#[derive(Default, Clone, Copy)]
-pub(super) struct Pages {
-    pub(super) archived: bool,
-    pub(super) skills: bool,
-    pub(super) automations: bool,
-}
-
-// What the window shows, read for each frame. A door opened between frames keeps the frame's
-// copy, so its rows know what is already open.
-#[derive(Clone)]
-pub(super) struct Shows {
-    pub(super) thread: Option<ThreadId>,
-    pub(super) page: Option<(PluginId, String)>,
-    pub(super) project: Option<ProjectId>,
-    pub(super) tool: Option<PluginId>,
-    pub(super) pages: Pages,
-    pub(super) in_settings: bool,
-}
-
-pub(super) fn surface_event(page: bool, selected: bool, open: &OpenSurface) -> Event {
-    match (selected, page) {
-        (false, _) => Event::OpenSurface(open.clone()),
-        (true, true) => Event::ClosePage,
-        (true, false) => Event::Threads,
-    }
-}
-
-pub(super) struct Sidebar {
-    pub(super) listing: kg_domain::Sidebar,
-    // Archived threads the list's tail offers, and where they are.
-    archived: usize,
-    // The frame's shown state, so a door opened between frames builds its rows from it.
-    shown: Option<Shows>,
-    // The open plugins shelf, and the width the foot last measured.
-    shelf: Option<Entity<shelf::Shelf>>,
-    room: Option<gpui::Pixels>,
-    chosen: Option<ProjectId>,
-    // Projects whose threads are hidden. Kept on this window only, and not saved.
-    closed: BTreeSet<ProjectId>,
-    closed_threads: BTreeSet<ThreadId>,
-    focus: FocusHandle,
-    thread_scroll: ScrollHandle,
-    scroll_thread: Option<String>,
-    // The left tool row to focus after its body closes, when that row is still shown.
-    return_tool: Option<String>,
-    // The rows of the last frame in draw order, with where each one sits. Arrow keys follow this
-    // list, so it matches the rows on screen even when the frame drew only some of them.
-    layout: Layout,
-    cache: Option<cache::RowCache>,
-    // The list's tail rows (Archived, Add project). They sit under the scrolling list, not in it,
-    // so the arrow keys take them after the last row without moving the scroll.
-    tail_order: Vec<String>,
-    row_focus: BTreeMap<String, FocusHandle>,
-    row_menu: Option<(Entity<PopupMenu>, Subscription, ThreadId)>,
-    options: ListOptions,
-    pub(super) hidden_rail: BTreeSet<PluginId>,
-    list_focus: FocusHandle,
-    // The strip's door back to the list. It outlives the list's drawing, so a hidden list can hand
-    // the keyboard to it.
-    show_list_focus: FocusHandle,
-    list_menu: Option<(Entity<PopupMenu>, Subscription)>,
-    drag: Option<ProjectId>,
-    drop: Option<(ProjectId, Place)>,
-    drag_keys: Option<Subscription>,
-    pub(super) usage: Entity<crate::kagan::usage::Usage>,
 }
 
 impl EventEmitter<Event> for Sidebar {}
@@ -171,7 +62,7 @@ impl Sidebar {
             list_menu: None,
             drag: None,
             drop: None,
-            usage: cx.new(|_| crate::kagan::usage::Usage::default()),
+            usage: cx.new(|_| Usage::default()),
             drag_keys: None,
         }
     }
@@ -549,54 +440,15 @@ impl Sidebar {
     }
 }
 
-#[derive(Clone)]
-enum Kind {
-    Project {
-        id: ProjectId,
-        name: SharedString,
-        path: PathBuf,
-        open: bool,
-        kind: ProjectKind,
-    },
-    Thread {
-        id: ThreadId,
-        indicator: ThreadIndicator,
-        pinned: bool,
-        muted: bool,
-        depth: u16,
-        children: bool,
-        expanded: bool,
-        agent: Option<(&'static str, &'static str)>,
-        link: kg_domain::Link,
-        provider: String,
-        custom_icon: Option<std::sync::Arc<[u8]>>,
-    },
-}
-
-#[derive(Clone)]
-struct Row {
-    kind: Kind,
-    label: SharedString,
-    detail: Option<SharedString>,
-    selected: bool,
-    open: bool,
-}
-
-#[derive(Clone)]
-enum Fold {
-    Project(ProjectId),
-    Thread(ThreadId),
-}
-
 mod cache;
 mod list;
 mod marks;
 mod rail;
 mod rows;
 
-pub(in crate::kagan) use marks::{parent_suffixes, project_name};
+pub(in crate::kagan) use crate::kagan::sidebar::names::{parent_suffixes, project_name};
 
-use list::{Layout, sidebar_rows};
+use crate::kagan::sidebar::tree::sidebar_rows;
 
 pub(in crate::kagan) use list::Shell;
 pub(super) use list::list;
@@ -606,10 +458,13 @@ pub(super) use list::list;
 pub(in crate::kagan) fn archived_count(records: &[Thread]) -> usize {
     records
         .iter()
-        .filter(|thread| crate::kagan::archived::in_archived_list(thread))
+        .filter(|thread| crate::kagan::archived::state::in_archived_list(thread))
         .count()
 }
+mod names;
 #[cfg(test)]
 mod options_test;
+pub(super) mod state;
 #[cfg(test)]
 mod tests;
+mod tree;

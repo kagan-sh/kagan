@@ -5,7 +5,8 @@ use kg_core::Workspace;
 #[cfg(unix)]
 use kg_domain::ProjectId;
 
-use crate::kagan::{ArchiveThread, FocusSidebar, Kagan, TogglePinned};
+use crate::kagan::Kagan;
+use crate::kagan::actions::{ArchiveThread, FocusSidebar, TogglePinned};
 
 use crate::tests::kagan::{
     bounds_of, click, dispatch_key, focused_of, grid_text, label, open, present, press_key,

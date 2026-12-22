@@ -1,11 +1,11 @@
 use std::fmt;
 use std::str::FromStr;
 
-use clap::Subcommand;
+use clap::{Args, Subcommand};
 use serde::{Deserialize, Serialize};
 
-use super::TEXT_MAX;
 use super::environment::environment_spec;
+use super::text::{TEXT_MAX, over_cap};
 use super::thread::parse_choice;
 use crate::{
     AutomationId, Cron, EnvironmentSpec, Link, OptionChoice, ProjectId, ThreadId, Timestamp,
@@ -123,67 +123,6 @@ pub enum AutomationTime {
 }
 
 impl AutomationTime {
-    /// The time one set of CLI flags names, or why the flags do not name exactly one.
-    ///
-    /// # Errors
-    ///
-    /// No time flag, more than one, an interval outside 1 to 1440, or a cron expression that does
-    /// not parse.
-    pub fn from_flags(
-        every: Option<u16>,
-        daily: Option<Clock>,
-        weekdays: Option<Clock>,
-        cron: Option<&str>,
-        in_minutes: Option<u16>,
-        now: Timestamp,
-    ) -> Result<Self, String> {
-        let chosen = chosen_time_flags(every, daily, weekdays, cron, in_minutes);
-        if chosen != 1 {
-            return Err(
-                "an automation needs a time: --every, --daily, --weekdays, --cron, or --in".into(),
-            );
-        }
-        let interval = |minutes: u16, flag: &str| -> Result<u16, String> {
-            if (1..=INTERVAL_MAX).contains(&minutes) {
-                Ok(minutes)
-            } else {
-                Err(format!(
-                    "{flag} must be whole minutes from 1 to {INTERVAL_MAX}"
-                ))
-            }
-        };
-        if let Some(minutes) = every {
-            return Ok(Self::Every {
-                minutes: interval(minutes, "--every")?,
-            });
-        }
-        if let Some(clock) = daily {
-            return Ok(Self::Daily {
-                hour: clock.hour,
-                minute: clock.minute,
-            });
-        }
-        if let Some(clock) = weekdays {
-            return Ok(Self::Weekdays {
-                hour: clock.hour,
-                minute: clock.minute,
-            });
-        }
-        if let Some(expression) = cron {
-            Cron::parse(expression).map_err(|error| error.to_string())?;
-            return Ok(Self::Cron {
-                expression: expression.trim().to_owned(),
-            });
-        }
-        let minutes = in_minutes.ok_or("an automation needs a time")?;
-        Ok(Self::Once {
-            at: Timestamp(
-                now.0
-                    .saturating_add(i64::from(interval(minutes, "--in")?).saturating_mul(60_000)),
-            ),
-        })
-    }
-
     /// Plain words for the time, without a zone: `Every 30 minutes`, `Every day at 09:00`.
     #[must_use]
     pub fn describe(&self) -> String {
@@ -200,6 +139,90 @@ impl AutomationTime {
             }
             Self::Cron { expression } => format!("Cron {expression}"),
             Self::Once { .. } => "Once".into(),
+        }
+    }
+}
+
+/// When an automation runs, as its command names it: one flag to save it, one or none to change it.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, Args)]
+#[serde(rename_all = "camelCase")]
+pub struct TimeFlags {
+    /// Whole minutes between runs, from 1 to 1440
+    #[arg(long)]
+    pub every: Option<u16>,
+    /// Every day at this local clock time, such as 09:00
+    #[arg(long)]
+    pub daily: Option<Clock>,
+    /// Monday to Friday at this local clock time
+    #[arg(long)]
+    pub weekdays: Option<Clock>,
+    /// A five-field cron expression, in local time
+    #[arg(long)]
+    pub cron: Option<String>,
+    /// Run once, this many minutes from now, from 1 to 1440
+    #[arg(long = "in")]
+    pub in_minutes: Option<u16>,
+}
+
+impl TimeFlags {
+    /// How many flags are set.
+    #[must_use]
+    pub fn count(&self) -> usize {
+        usize::from(self.every.is_some())
+            + usize::from(self.daily.is_some())
+            + usize::from(self.weekdays.is_some())
+            + usize::from(self.cron.is_some())
+            + usize::from(self.in_minutes.is_some())
+    }
+
+    /// The one time the flags name, counted from now.
+    ///
+    /// # Errors
+    ///
+    /// No time flag, more than one, an interval outside 1 to 1440, or a cron expression that does
+    /// not parse.
+    pub fn time(&self, now: Timestamp) -> Result<AutomationTime, String> {
+        let interval = |minutes: u16, flag: &str| {
+            if (1..=INTERVAL_MAX).contains(&minutes) {
+                Ok(minutes)
+            } else {
+                Err(format!(
+                    "{flag} must be whole minutes from 1 to {INTERVAL_MAX}"
+                ))
+            }
+        };
+        match (
+            self.every,
+            self.daily,
+            self.weekdays,
+            self.cron.as_deref(),
+            self.in_minutes,
+        ) {
+            (Some(minutes), None, None, None, None) => Ok(AutomationTime::Every {
+                minutes: interval(minutes, "--every")?,
+            }),
+            (None, Some(Clock { hour, minute }), None, None, None) => {
+                Ok(AutomationTime::Daily { hour, minute })
+            }
+            (None, None, Some(Clock { hour, minute }), None, None) => {
+                Ok(AutomationTime::Weekdays { hour, minute })
+            }
+            (None, None, None, Some(expression), None) => {
+                Cron::parse(expression).map_err(|error| error.to_string())?;
+                Ok(AutomationTime::Cron {
+                    expression: expression.trim().to_owned(),
+                })
+            }
+            (None, None, None, None, Some(minutes)) => {
+                Ok(AutomationTime::Once {
+                    at: Timestamp(now.0.saturating_add(
+                        i64::from(interval(minutes, "--in")?).saturating_mul(60_000),
+                    )),
+                })
+            }
+            _ => Err(
+                "an automation needs a time: --every, --daily, --weekdays, --cron, or --in".into(),
+            ),
         }
     }
 }
@@ -223,21 +246,9 @@ pub enum AutomationOp {
         /// The program line, such as `claude` or `codex`
         #[arg(long)]
         program: String,
-        /// Whole minutes between runs, from 1 to 1440
-        #[arg(long)]
-        every: Option<u16>,
-        /// Every day at this local clock time, such as 09:00
-        #[arg(long)]
-        daily: Option<Clock>,
-        /// Monday to Friday at this local clock time
-        #[arg(long)]
-        weekdays: Option<Clock>,
-        /// A five-field cron expression, in local time
-        #[arg(long)]
-        cron: Option<String>,
-        /// Run once, this many minutes from now, from 1 to 1440
-        #[arg(long = "in")]
-        in_minutes: Option<u16>,
+        #[command(flatten)]
+        #[serde(flatten)]
+        time: TimeFlags,
         /// The folder each run starts in: project-default, personal, worktree[:<base>[:<branch>]], project-on:checkout:<branch>, or reuse:<environment-id>
         #[arg(long, value_parser = environment_spec, default_value = "project-default")]
         environment: EnvironmentSpec,
@@ -262,21 +273,9 @@ pub enum AutomationOp {
         /// The program line it runs
         #[arg(long)]
         program: Option<String>,
-        /// Whole minutes between runs, from 1 to 1440
-        #[arg(long)]
-        every: Option<u16>,
-        /// Every day at this local clock time, such as 09:00
-        #[arg(long)]
-        daily: Option<Clock>,
-        /// Monday to Friday at this local clock time
-        #[arg(long)]
-        weekdays: Option<Clock>,
-        /// A five-field cron expression, in local time
-        #[arg(long)]
-        cron: Option<String>,
-        /// Run once, this many minutes from now, from 1 to 1440
-        #[arg(long = "in")]
-        in_minutes: Option<u16>,
+        #[command(flatten)]
+        #[serde(flatten)]
+        time: TimeFlags,
         /// The folder each run starts in: project-default, personal, worktree[:<base>[:<branch>]], project-on:checkout:<branch>, or reuse:<environment-id>
         #[arg(long, value_parser = environment_spec)]
         environment: Option<EnvironmentSpec>,
@@ -316,25 +315,6 @@ pub enum AutomationOp {
     },
 }
 
-fn chosen_time_flags(
-    every: Option<u16>,
-    daily: Option<Clock>,
-    weekdays: Option<Clock>,
-    cron: Option<&str>,
-    in_minutes: Option<u16>,
-) -> usize {
-    [
-        every.is_some(),
-        daily.is_some(),
-        weekdays.is_some(),
-        cron.is_some(),
-        in_minutes.is_some(),
-    ]
-    .into_iter()
-    .filter(|chosen| *chosen)
-    .count()
-}
-
 const NAME_MAX: usize = 120;
 
 pub(super) fn valid(op: &AutomationOp) -> Result<(), String> {
@@ -344,11 +324,7 @@ pub(super) fn valid(op: &AutomationOp) -> Result<(), String> {
             body,
             program,
             link,
-            every,
-            daily,
-            weekdays,
-            cron,
-            in_minutes,
+            time,
             options,
             ..
         } => {
@@ -356,25 +332,13 @@ pub(super) fn valid(op: &AutomationOp) -> Result<(), String> {
             text(body)?;
             program_line(program)?;
             link_valid(*link, program, options).map_err(|error| error.to_string())?;
-            AutomationTime::from_flags(
-                *every,
-                *daily,
-                *weekdays,
-                cron.as_deref(),
-                *in_minutes,
-                Timestamp(0),
-            )?;
-            Ok(())
+            time.time(Timestamp(0)).map(drop)
         }
         AutomationOp::Update {
             name,
             text: body,
             program,
-            every,
-            daily,
-            weekdays,
-            cron,
-            in_minutes,
+            time,
             ..
         } => {
             if let Some(name) = name {
@@ -386,24 +350,14 @@ pub(super) fn valid(op: &AutomationOp) -> Result<(), String> {
             if let Some(program) = program {
                 program_line(program)?;
             }
-            let times = chosen_time_flags(*every, *daily, *weekdays, cron.as_deref(), *in_minutes);
-            if times > 1 {
-                return Err(
+            match time.count() {
+                0 => Ok(()),
+                1 => time.time(Timestamp(0)).map(drop),
+                _ => Err(
                     "an update takes one time: --every, --daily, --weekdays, --cron, or --in"
                         .into(),
-                );
+                ),
             }
-            if times == 1 {
-                AutomationTime::from_flags(
-                    *every,
-                    *daily,
-                    *weekdays,
-                    cron.as_deref(),
-                    *in_minutes,
-                    Timestamp(0),
-                )?;
-            }
-            Ok(())
         }
         AutomationOp::Run { .. }
         | AutomationOp::Pause { .. }
@@ -433,7 +387,7 @@ fn text(body: &str) -> Result<(), String> {
         return Err("an automation needs text".into());
     }
     if body.len() > TEXT_MAX {
-        return Err(format!("text is over {} MiB", TEXT_MAX >> 20));
+        return Err(over_cap());
     }
     Ok(())
 }

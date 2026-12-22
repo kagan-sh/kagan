@@ -1,30 +1,13 @@
-use std::time::{SystemTime, UNIX_EPOCH};
+use gpui::{AsyncApp, Entity, WeakEntity};
+use kg_domain::{OpError, ThreadId};
 
-use gpui::{AsyncApp, WeakEntity};
-use kg_domain::OpError;
-
+use crate::Thread;
+use crate::common::{closed, missing};
 use crate::host::database::{Database, Result};
 use crate::runtime::Runtime;
 
 use super::Workspace;
 
-pub(crate) fn now() -> kg_domain::Timestamp {
-    let millis = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_millis();
-    kg_domain::Timestamp(i64::try_from(millis).unwrap_or(i64::MAX))
-}
-
-pub(crate) fn id(prefix: &str) -> String {
-    format!("{prefix}_{}", uuid::Uuid::new_v4().simple())
-}
-pub(crate) fn closed(error: impl std::fmt::Display) -> OpError {
-    OpError::Failed(error.to_string())
-}
-pub(crate) fn missing(what: &str, id: &impl std::fmt::Display) -> OpError {
-    OpError::NotFound(format!("{what} {id} not found"))
-}
 pub(crate) fn changed(this: &WeakEntity<Workspace>, cx: &mut AsyncApp) -> Result<()> {
     this.update(cx, |_, cx| {
         cx.emit(super::WorkspaceEvent::Changed);
@@ -47,6 +30,40 @@ pub(crate) fn time(
 ) -> Result<kg_domain::Timestamp> {
     this.update(cx, |workspace, _| workspace.clock_now())
         .map_err(closed)
+}
+
+pub(crate) fn thread(
+    this: &WeakEntity<Workspace>,
+    id: &ThreadId,
+    cx: &mut AsyncApp,
+) -> Result<Entity<Thread>> {
+    this.update(cx, |workspace, _| workspace.threads.get(id).cloned())
+        .map_err(closed)?
+        .ok_or_else(|| missing("thread", id))
+}
+
+pub(crate) fn link(
+    this: &WeakEntity<Workspace>,
+    id: &ThreadId,
+    cx: &mut AsyncApp,
+) -> Result<kg_domain::Link> {
+    Ok(thread(this, id, cx)?.read_with(cx, |thread, _| thread.record.link))
+}
+
+pub(crate) fn thread_folder(
+    this: &WeakEntity<Workspace>,
+    thread: &Entity<Thread>,
+    cx: &mut AsyncApp,
+) -> Result<std::path::PathBuf> {
+    let environment = thread.read_with(cx, |thread, _| thread.record.environment_id.clone());
+    this.update(cx, |workspace, cx| {
+        environment
+            .as_ref()
+            .and_then(|id| workspace.environments.get(id))
+            .map(|environment| environment.read(cx).record.path.clone())
+    })
+    .map_err(closed)?
+    .ok_or_else(|| OpError::Invalid("the thread has no folder".into()))
 }
 
 impl Workspace {

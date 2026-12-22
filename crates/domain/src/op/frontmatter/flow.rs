@@ -1,7 +1,9 @@
 use serde_json::{Map, Value};
 
+use super::error::FrontmatterError;
 use super::scalar::{parse_double_quoted, parse_plain_scalar, parse_single_quoted};
-use super::{FrontmatterError, check_depth, insert};
+
+const MAX_DEPTH: usize = 128;
 
 pub(super) fn parse_value(
     text: &str,
@@ -138,4 +140,31 @@ fn skip_spaces(text: &str, mut at: usize) -> usize {
         at += 1;
     }
     at
+}
+
+pub(super) fn check_depth(depth: usize, line: usize) -> Result<(), FrontmatterError> {
+    if depth > MAX_DEPTH {
+        Err(FrontmatterError::at(
+            line,
+            "frontmatter nesting is too deep",
+        ))
+    } else {
+        Ok(())
+    }
+}
+
+pub(super) fn insert(
+    map: &mut Map<String, Value>,
+    key: String,
+    value: Value,
+    line_no: usize,
+) -> Result<(), FrontmatterError> {
+    if map.contains_key(&key) {
+        return Err(FrontmatterError::at(
+            line_no,
+            format!("duplicate key {key}"),
+        ));
+    }
+    map.insert(key, value);
+    Ok(())
 }

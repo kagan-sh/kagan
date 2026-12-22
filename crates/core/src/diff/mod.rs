@@ -106,7 +106,7 @@ async fn locate(database: Database, op: DiffOp) -> Result<(PathBuf, Option<Strin
             return Err(OpError::Invalid("this diff op needs the window".into()));
         }
     };
-    let environment = crate::thread::ready_environment(&database, thread_id).await?;
+    let environment = database.ready_environment(thread_id).await?;
     Ok((environment.path, environment.base_branch, op))
 }
 

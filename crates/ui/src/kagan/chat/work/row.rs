@@ -4,10 +4,10 @@ use std::rc::Rc;
 
 use gpui::WeakEntity;
 
-use super::super::ChatView;
-use super::super::part::RowKey;
 use crate::design::geometry::chat as geo;
-use crate::design::{SpaceScale as _, SpaceStep, fixed, space};
+use crate::design::{SpaceScale as _, SpaceStep, fixed, space, text_width};
+use crate::kagan::chat::part::model::RowKey;
+use crate::kagan::chat::view::ChatView;
 use crate::theme::{Tone, TypeScale as _, row_height};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
@@ -24,7 +24,6 @@ use kg_kit::icons::IconName;
 
 use super::pick;
 use crate::kagan::chat::kind::cut;
-use crate::kagan::controls::text_width;
 
 // The points a row's body sets its steps in from the row's own edge: the rail's 10-point margin,
 // its 1-point bar and its 13-point padding, or a nested body's own 12-point padding.
@@ -279,7 +278,7 @@ pub(super) fn face(
     window: &mut Window,
     cx: &mut App,
 ) -> AnyElement {
-    let focus = crate::kagan::tab_stop(window, cx, face.id.clone());
+    let focus = crate::design::tab_stop(window, cx, face.id.clone());
     let toggle: Rc<dyn Fn(&mut App)> = {
         let weak = weak.clone();
         let key = face.key;

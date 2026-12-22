@@ -1,3 +1,4 @@
+use crate::kagan::screen::state::{Activation, Center, Side};
 use crate::theme::{SpaceScale as _, SpaceStep, TypeScale as _, space};
 use std::collections::BTreeSet;
 
@@ -16,9 +17,8 @@ use kg_domain::{InteractionOption, PendingInteraction, PendingInteractionId, Thr
 use kg_kit::component::ActiveTheme as _;
 use kg_kit::component::{h_flex, v_flex};
 
-use super::changes::line;
-use super::screen::Side;
 use super::{Kagan, Shown, question};
+use crate::kagan::controls::line;
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 
@@ -210,10 +210,11 @@ impl Kagan {
         } else {
             format!("needs-in-chat-queue-{}", card.id.0)
         };
-        let focus = super::tab_stop(window, cx, ElementId::Name(format!("{key}-focus").into()));
+        let focus =
+            crate::design::tab_stop(window, cx, ElementId::Name(format!("{key}-focus").into()));
         let answer = question::opening_option(&card.options, card.is_permission()).map(|option| {
             let answer = question::answer_focus(&format!("chat-{}", card.id.0), &option.id);
-            super::tab_stop(window, cx, ElementId::Name(answer.into()))
+            crate::design::tab_stop(window, cx, ElementId::Name(answer.into()))
         });
         let click = answer.clone();
         let keyed = answer;
@@ -269,9 +270,7 @@ impl Kagan {
     // A question's chat draws the card in the composer, so that card is the one place to answer it.
     fn drawn_in_a_chat(&self, asked: &PendingInteraction, cx: &App) -> bool {
         let center = match self.screen.current() {
-            crate::kagan::screen::Center::Work(Shown::Chat(view)) => {
-                Some(view.read(cx).thread().clone())
-            }
+            Center::Work(Shown::Chat(view)) => Some(view.read(cx).thread().clone()),
             _ => None,
         };
         crate::kagan::chat::shown_threads(center.as_ref(), cx).contains(&asked.thread_id)
@@ -351,9 +350,9 @@ impl Kagan {
             self.select_right_tab(crate::kagan::right::Tab::Questions, cx);
             if !self.screen.drawn(Side::Right) {
                 let activation = if self.screen.take_page_question() {
-                    super::screen::Activation::Focus
+                    Activation::Focus
                 } else {
-                    super::screen::Activation::Quiet
+                    Activation::Quiet
                 };
                 self.open_question_overlay(activation, window, cx);
             }

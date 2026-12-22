@@ -1,3 +1,4 @@
+use crate::kagan::chat::view::Cards;
 use std::collections::BTreeSet;
 use std::rc::Rc;
 
@@ -19,13 +20,6 @@ use crate::design::{SpaceStep, space};
 use crate::theme::{Tone, TypeScale as _, control_height};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
-
-pub(super) struct Cards {
-    open: BTreeSet<&'static str>,
-    children: Vec<(ThreadId, SharedString)>,
-    plan: Option<(u64, Vec<PlanEntry>)>,
-    kagan: WeakEntity<crate::kagan::Kagan>,
-}
 
 impl Cards {
     pub(super) fn new(kagan: WeakEntity<crate::kagan::Kagan>) -> Self {
@@ -136,7 +130,7 @@ fn children_body(view: &Cards, window: &mut Window, cx: &mut Context<Cards>) -> 
                 .thread(id)
                 .is_some_and(|child| child.read(cx).busy());
             let row = ElementId::Name(format!("chat-card-child-{}", id.0).into());
-            let focus = crate::kagan::tab_stop(window, cx, row.clone());
+            let focus = crate::design::tab_stop(window, cx, row.clone());
             let open_name = format!("Open {title}");
             let tip = title.clone();
             let child = id.clone();
@@ -192,7 +186,7 @@ fn card(
     cx: &mut Context<Cards>,
 ) -> gpui::Div {
     let id = ElementId::Name(head.id.into());
-    let focus = crate::kagan::tab_stop(window, cx, ElementId::Name(head.id.into()));
+    let focus = crate::design::tab_stop(window, cx, ElementId::Name(head.id.into()));
     let muted = cx.theme().muted_foreground;
     let value = format!(
         "{}, {}",

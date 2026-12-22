@@ -1,44 +1,23 @@
+use super::actions::{self, SaveDiagnostics, StartAgain};
 use super::archive_prompt::confirm_archive;
-use super::screen;
-use super::shown::ThreadPick;
-use super::{
-    ArchiveThread, CopyThreadId, Kagan, NewThread, RenameThread, RestoreThread, SaveDiagnostics,
-    Shown, StartAgain, StopThread, TogglePinned, toast::Toast,
-};
+use super::{Kagan, Shown};
+use crate::kagan::chat::view::ChatView;
 use crate::kagan::controls::picked_path;
 use crate::kagan::dispatch;
+use crate::kagan::shown::state::ThreadPick;
+use crate::kagan::thread_key::ThreadKey;
+use crate::kagan::toast::state::Toast;
 use std::collections::BTreeSet;
 
-use crate::terminal::{TerminalView, Typed};
+use crate::terminal::TerminalView;
+use crate::terminal::events::TerminalEvent;
 use gpui::{App, AppContext as _, Context, Focusable as _, PathPromptOptions, Window};
 use kg_core::Workspace;
 use kg_domain::{
-    EnvironmentId, Op, OpError, OpResult, PreferenceOp, ProjectId, Thread, ThreadId, ThreadOp,
-    archive_span,
+    Op, OpError, OpResult, PreferenceOp, ProjectId, Thread, ThreadId, ThreadOp, archive_span,
 };
 
 const MAX_CACHED_CHATS: usize = 8;
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct ThreadKey {
-    pub(crate) thread: ThreadId,
-    pub(crate) project: ProjectId,
-    pub(crate) environment: Option<EnvironmentId>,
-}
-
-impl ThreadKey {
-    pub(crate) fn of(thread: ThreadId, cx: &App) -> Option<Self> {
-        let workspace = Workspace::global(cx);
-        let workspace = workspace.read(cx);
-        let entity = workspace.thread(&thread)?;
-        let record = entity.read(cx).record();
-        Some(Self {
-            thread,
-            project: record.project_id.clone(),
-            environment: record.environment_id.clone(),
-        })
-    }
-}
 
 impl Kagan {
     #[cfg(test)]
@@ -116,8 +95,8 @@ impl Kagan {
     }
 
     pub(super) fn waited(&mut self, id: &ThreadId, window: &mut Window, cx: &mut Context<Self>) {
-        if matches!(self.screen.current(), screen::Center::Work(Shown::Thread(view)) if view.read(cx).thread() == id)
-            || matches!(self.screen.current(), screen::Center::Work(Shown::Chat(view)) if view.read(cx).thread() == id)
+        if matches!(self.screen.current(), crate::kagan::screen::state::Center::Work(Shown::Thread(view)) if view.read(cx).thread() == id)
+            || matches!(self.screen.current(), crate::kagan::screen::state::Center::Work(Shown::Chat(view)) if view.read(cx).thread() == id)
         {
             dispatch::logged(Op::Thread(ThreadOp::MarkRead { id: id.clone() }), cx);
         } else {
@@ -127,8 +106,12 @@ impl Kagan {
 
     pub(super) fn read_shown(&self, cx: &mut Context<Self>) {
         let shown = match self.screen.current() {
-            screen::Center::Work(Shown::Thread(view)) => Some(view.read(cx).thread().clone()),
-            screen::Center::Work(Shown::Chat(view)) => Some(view.read(cx).thread().clone()),
+            crate::kagan::screen::state::Center::Work(Shown::Thread(view)) => {
+                Some(view.read(cx).thread().clone())
+            }
+            crate::kagan::screen::state::Center::Work(Shown::Chat(view)) => {
+                Some(view.read(cx).thread().clone())
+            }
             _ => None,
         };
         if let Some(id) = shown
@@ -175,7 +158,7 @@ impl Kagan {
                 view
             } else {
                 let view = cx.new(|cx| {
-                    crate::kagan::chat::ChatView::new(
+                    ChatView::new(
                         id.clone(),
                         entity,
                         crate::kagan::chat::Place::Center,
@@ -195,7 +178,7 @@ impl Kagan {
             let view =
                 cx.new(|cx| TerminalView::new(id.clone(), None, self.terminal_font_size, cx));
             self.show_work(Shown::Thread(view.clone()), window, cx);
-            self.typed_watch = Some(cx.subscribe(&view, |this, _, _: &Typed, cx| this.typed(cx)));
+            self.typed_watch = Some(cx.subscribe_in(&view, window, Self::heard_terminal));
         }
         self.focus_work(window, cx);
         self.sidebar.update(cx, |sidebar, _| sidebar.choose(None));
@@ -203,6 +186,20 @@ impl Kagan {
         self.note_shown(cx);
         dispatch::logged(Op::Thread(ThreadOp::MarkRead { id }), cx);
         cx.notify();
+    }
+
+    pub(super) fn heard_terminal(
+        &mut self,
+        _: &gpui::Entity<TerminalView>,
+        event: &TerminalEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match event {
+            TerminalEvent::Typed => self.typed(cx),
+            TerminalEvent::Copied(text) => self.copy(text.clone(), None, cx),
+            TerminalEvent::OpenLink(link) => self.open_link(link, true, window, cx),
+        }
     }
 
     pub(super) fn shown_changed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -333,7 +330,7 @@ impl Kagan {
 
     pub(super) fn new_thread(
         &mut self,
-        _: &NewThread,
+        _: &actions::NewThread,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -342,7 +339,7 @@ impl Kagan {
         }
     }
 
-    pub(super) fn stop(&mut self, _: &StopThread, _: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn stop(&mut self, _: &actions::StopThread, _: &mut Window, cx: &mut Context<Self>) {
         match self.shown_thread(cx) {
             Some(id) => self.run(Op::Thread(ThreadOp::Stop { id }), "stop the thread", cx),
             None => self.say("Open a thread first.", cx),
@@ -394,7 +391,7 @@ impl Kagan {
 
     pub(super) fn toggle_pinned(
         &mut self,
-        _: &TogglePinned,
+        _: &actions::TogglePinned,
         _: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -468,7 +465,7 @@ impl Kagan {
         cx: &mut Context<Self>,
     ) {
         match pick {
-            ThreadPick::Stop => self.stop(&StopThread, window, cx),
+            ThreadPick::Stop => self.stop(&actions::StopThread, window, cx),
             ThreadPick::Pin => self.set_pinned(id, cx),
             ThreadPick::Notify(level) => self.run(
                 Op::Thread(ThreadOp::Notify {
@@ -483,7 +480,7 @@ impl Kagan {
                 if self.shown_thread(cx).as_ref() != Some(id) {
                     self.select(id.clone(), window, cx);
                 }
-                self.begin_rename(&RenameThread, window, cx);
+                self.begin_rename(&actions::RenameThread, window, cx);
             }
             ThreadPick::CopyId => self.copy_thread_id(id, cx),
             ThreadPick::OpenMove => {
@@ -516,7 +513,7 @@ impl Kagan {
 
     pub(super) fn copy_shown_thread_id(
         &mut self,
-        _: &CopyThreadId,
+        _: &actions::CopyThreadId,
         _: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -539,7 +536,7 @@ impl Kagan {
 
     pub(super) fn restore_thread(
         &mut self,
-        _: &RestoreThread,
+        _: &actions::RestoreThread,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -548,7 +545,7 @@ impl Kagan {
 
     pub(super) fn archive(
         &mut self,
-        _: &ArchiveThread,
+        _: &actions::ArchiveThread,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -648,7 +645,7 @@ impl Kagan {
                         window.focus(&this.focus, cx);
                     }
                 } else if let Some(next) = next {
-                    let row = super::sidebar::thread_row(&next);
+                    let row = crate::kagan::sidebar::state::thread_row(&next);
                     this.sidebar
                         .update(cx, |sidebar, cx| sidebar.reveal_row(&row, window, cx));
                 } else {

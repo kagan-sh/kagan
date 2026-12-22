@@ -1,3 +1,9 @@
+use crate::kagan::chat::part::model::{RowKey, Staged};
+use crate::kagan::chat::picker::state::Files;
+use crate::kagan::chat::view::{
+    ActivePopover, BOX_ROWS, Cards, ChatView, Handoff, Pages, Place, TICK, Ticker,
+};
+use crate::kagan::{Kagan, Shown, attention, main_window};
 use std::collections::{BTreeMap, BTreeSet};
 
 use gpui::{
@@ -10,14 +16,9 @@ use kg_kit::base::TextSelection;
 use kg_kit::component::input::TextareaState;
 use kg_kit::component::message_scroller::MessageScrollerState;
 
-use super::handoff::Handoff;
-use super::log::Pages;
 use super::part;
-use super::{ActivePopover, BOX_ROWS, ChatView, TICK, Ticker};
-use super::{above, attach, draft, embed, meridian, picker};
+use super::{draft, embed, meridian};
 use crate::design::note::ComposerNote;
-use crate::kagan::attention;
-use crate::kagan::{Kagan, Shown, screen};
 
 // The box's own keys, taken before the text area's bindings and the window's Escape: lists take
 // arrows and Enter while open, and Backspace at caret 0 pops the last thread reference pill.
@@ -74,7 +75,7 @@ fn box_keys(window: &Window, cx: &mut Context<ChatView>) -> Subscription {
 }
 
 struct Restored {
-    attachments: Vec<attach::Staged>,
+    attachments: Vec<Staged>,
     thread_refs: Vec<ThreadId>,
     handoff: Option<Handoff>,
 }
@@ -94,12 +95,7 @@ fn restore_draft(
     };
     let end = found.text.len();
     let restored = Restored {
-        attachments: found
-            .attachments
-            .iter()
-            .cloned()
-            .map(attach::Staged::new)
-            .collect(),
+        attachments: found.attachments.iter().cloned().map(Staged::new).collect(),
         thread_refs: found.thread_refs.clone(),
         handoff: found.handoff.clone(),
     };
@@ -114,7 +110,7 @@ impl ChatView {
     pub(crate) fn new(
         thread: ThreadId,
         kagan: gpui::WeakEntity<Kagan>,
-        place: embed::Place,
+        place: Place,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -134,7 +130,7 @@ impl ChatView {
             cx.notify();
         });
         let keys = box_keys(window, cx);
-        let cards = cx.new(|_| above::Cards::new(kagan.clone()));
+        let cards = cx.new(|_| Cards::new(kagan.clone()));
         // A permission this thread waits on takes the box's place, so the card comes and goes
         // with the questions, not with the transcript.
         let attention = attention::global(cx);
@@ -189,7 +185,7 @@ impl ChatView {
             popover: None,
             composer_scroll: ScrollHandle::new(),
             dismissed: None,
-            files: picker::Files::Idle,
+            files: Files::Idle,
             folder_key,
             command_hint: None,
             editing: None,
@@ -214,7 +210,7 @@ impl ChatView {
             _questions: questions,
             _keys: keys,
         };
-        if place == embed::Place::Embedded {
+        if place == Place::Embedded {
             let chat = cx.weak_entity();
             embed::register(&this.thread, chat, cx);
         }
@@ -400,7 +396,7 @@ impl ChatView {
             .update(cx, |cards, cx| cards.set_children(children, cx));
     }
 
-    pub(super) fn toggle(&mut self, key: part::RowKey, cx: &mut Context<Self>) {
+    pub(super) fn toggle(&mut self, key: RowKey, cx: &mut Context<Self>) {
         let answering = self.answering(cx);
         if let Some(index) = self.transcript.toggle(key, answering) {
             self.row_changed(index, cx);
@@ -439,7 +435,7 @@ impl ChatView {
         // text is read first, because focusing can clear the selection, and the move waits for
         // the release's own handlers so nothing later in the dispatch can take it back. An embed
         // never takes the window's keyboard.
-        if self.place == embed::Place::Center {
+        if self.place == Place::Center {
             cx.defer_in(window, |this, window, cx| {
                 let focus = this.prompt.read(cx).focus_handle(cx);
                 focus.focus(window, cx);
@@ -502,7 +498,7 @@ impl Kagan {
     // The chat on screen, for the UI driver's attach step; a terminal thread has none.
     pub(crate) fn shown_chat(&self) -> Option<gpui::Entity<ChatView>> {
         match self.screen.current() {
-            screen::Center::Work(Shown::Chat(view)) => Some(view.clone()),
+            crate::kagan::screen::state::Center::Work(Shown::Chat(view)) => Some(view.clone()),
             _ => None,
         }
     }
@@ -516,7 +512,7 @@ pub(crate) fn attach_file(
     window: &mut Window,
     cx: &mut App,
 ) -> Result<(), kg_domain::OpError> {
-    let Some((handle, kagan)) = crate::kagan::window::front(cx) else {
+    let Some((handle, kagan)) = main_window::front(cx) else {
         return Err(kg_domain::OpError::NotFound("no window has a chat".into()));
     };
     if handle != window.window_handle() {

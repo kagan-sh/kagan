@@ -1,4 +1,5 @@
 use crate::kagan::screen_read;
+use crate::kagan::web_panel::frame;
 
 use gpui::{AnyWindowHandle, AppContext as _, TestAppContext, px, size};
 use kg_core::Workspace;
@@ -162,7 +163,7 @@ fn opening_the_same_surface_again_keeps_its_view(cx: &mut TestAppContext) {
         cx.update(|cx| crate::kagan::web_panel::testing_pages(cx)[0].file.clone()),
         "ui/tool.html"
     );
-    let node = crate::kagan::web_panel::node_id(&slot);
+    let node = frame::node_id(&slot);
     assert_eq!(
         run(
             cx,

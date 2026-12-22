@@ -10,7 +10,7 @@ use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 
 pub(crate) fn show(message: SharedString, cx: &mut App) -> Task<gpui::Result<()>> {
-    let opening = crate::open_root_window(options(cx), cx, |_, cx| {
+    let opening = crate::presentation::open_root_window(options(cx), cx, |_, cx| {
         cx.new(|cx| StartFailed {
             message,
             _quit: cx.on_release(|_, cx| cx.quit()),

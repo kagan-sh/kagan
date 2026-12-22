@@ -1,11 +1,17 @@
+use crate::kagan::right::state::{
+    ActivatePanelHeader, DOOR_CONTEXT, FULL_CONTEXT, Fill, OpenPanel, Panel, Sidebar, ToggleFill,
+};
+use crate::kagan::right::tab::selected_tab;
+use crate::kagan::screen::state::Side;
+use crate::kagan::shell::ground;
 use std::collections::BTreeMap;
 
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    Action, AnyElement, App, Context, InteractiveElement as _, IntoElement, KeyBinding,
-    ParentElement as _, Styled as _, Window, actions, div, px,
+    AnyElement, App, Context, InteractiveElement as _, IntoElement, KeyBinding, ParentElement as _,
+    Styled as _, Window, div, px,
 };
-use kg_domain::{PluginId, ThreadId};
+use kg_domain::ThreadId;
 use kg_kit::component::ActiveTheme as _;
 use kg_kit::component::v_flex;
 
@@ -14,61 +20,10 @@ use super::surface;
 use super::tabs;
 use crate::ui_observe::UiObserveExt as _;
 
-mod tab;
-pub(super) use tab::Tab;
+pub(super) mod tab;
+pub(super) use crate::kagan::right::state::Tab;
 
 pub(super) const WIDTH_RANGE: (f32, f32) = kg_domain::prefs::RIGHT_WIDTH_RANGE;
-
-pub(super) struct Sidebar {
-    pub(super) slots: Vec<super::surface::Slot>,
-    pub(super) tab: Option<Tab>,
-    // Whether the column is drawn for the shown thread. A thread starts at `default_open`, and the
-    // toggle opens or closes it for that thread alone.
-    pub(super) open: bool,
-    pub(super) default_open: bool,
-    pub(super) worktrees: BTreeMap<String, std::path::PathBuf>,
-    // The thread the live record belongs to, and the records of the threads left behind.
-    thread: Option<ThreadId>,
-    parked: BTreeMap<Option<ThreadId>, Panel>,
-    pub(super) menu: Option<(
-        gpui::Entity<kg_kit::component::menu::PopupMenu>,
-        gpui::Subscription,
-    )>,
-    pub(super) scroll: gpui::ScrollHandle,
-    pub(super) fill: Fill,
-    pub(super) panels: Vec<super::surface::Declared>,
-    pub(super) toggle_focus: gpui::FocusHandle,
-    pub(super) overflow_menu: Option<(
-        gpui::Entity<kg_kit::component::menu::PopupMenu>,
-        gpui::Subscription,
-    )>,
-    pub(super) overflow_focus: gpui::FocusHandle,
-    pub(super) add_focus: gpui::FocusHandle,
-    // The whole panel, for the section keys, and the tab headers the keyboard can land on.
-    pub(super) panel_focus: gpui::FocusHandle,
-    pub(super) headers: std::collections::BTreeMap<String, gpui::FocusHandle>,
-}
-
-// One thread's right panel. Only its descriptors are kept while another thread is shown: the
-// mounted views go with the thread, so no view is ever handed another thread's context, and a
-// thread that comes back mounts its tabs again with its own.
-#[derive(Default)]
-struct Panel {
-    open: bool,
-    tab: Option<Tab>,
-    tabs: Vec<OpenPanel>,
-    worktrees: BTreeMap<String, std::path::PathBuf>,
-}
-
-struct OpenPanel {
-    plugin: PluginId,
-    contribution: String,
-    details: bool,
-}
-
-pub(super) fn header_focus(id: &str) -> String {
-    format!("{id}-header-focus")
-}
 
 impl Sidebar {
     pub(super) fn new(cx: &mut gpui::App) -> Self {
@@ -104,51 +59,23 @@ impl Sidebar {
     }
 }
 
-#[derive(Clone, PartialEq, Eq, Action)]
-#[action(namespace = right, no_json)]
-pub(super) struct ToggleDetails {
-    pub(super) panel: String,
-}
-
-actions!(right, [ActivatePanelHeader, ToggleFill]);
-
-pub(in crate::kagan) const DOOR_CONTEXT: &str = "PanelsDoor";
-
-pub(in crate::kagan) const FULL_CONTEXT: &str = "FullScreenDoor";
-
 pub(crate) fn bindings() -> Vec<KeyBinding> {
     vec![
         KeyBinding::new("enter", ActivatePanelHeader, Some("PanelHeader")),
         KeyBinding::new("space", ActivatePanelHeader, Some("PanelHeader")),
         KeyBinding::new(
             "enter",
-            crate::kagan::ToggleRightSidebar,
+            crate::kagan::actions::ToggleRightSidebar,
             Some(DOOR_CONTEXT),
         ),
         KeyBinding::new(
             "space",
-            crate::kagan::ToggleRightSidebar,
+            crate::kagan::actions::ToggleRightSidebar,
             Some(DOOR_CONTEXT),
         ),
         KeyBinding::new("enter", ToggleFill, Some(FULL_CONTEXT)),
         KeyBinding::new("space", ToggleFill, Some(FULL_CONTEXT)),
     ]
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) enum Fill {
-    Column,
-    Window,
-}
-
-pub(super) const BUILT_IN: [(Tab, &str); 3] = [
-    (Tab::Questions, "Questions"),
-    (Tab::Changes, "Changes"),
-    (Tab::Details, "Details"),
-];
-
-pub(super) fn plugin_panel_id(plugin: &PluginId, panel: &str) -> String {
-    format!("panel-{}-{panel}", plugin.0)
 }
 
 pub(super) fn render(
@@ -205,7 +132,7 @@ pub(super) fn render(
         .id("right-sidebar")
         .when(fill != Fill::Window, |panel| {
             panel
-                .bg(super::shell::page_ground(cx))
+                .bg(ground::page_ground(cx))
                 .rounded(px(crate::design::radius(cx)))
                 .border_1()
                 .border_color(cx.theme().border)
@@ -213,29 +140,16 @@ pub(super) fn render(
         .child(tab_bar(kagan, selected.as_ref(), window, cx))
         .child(body_row)
         .when(
-            fill != Fill::Window && !kagan.screen.drawn(super::screen::Side::Right),
-            |panel| panel.child(super::shell::corner_masks("right-corners", cx)),
+            fill != Fill::Window && !kagan.screen.drawn(Side::Right),
+            |panel| panel.child(ground::corner_masks("right-corners", cx)),
         )
-}
-
-pub(super) fn selected_tab(kagan: &Kagan, cx: &App) -> Option<Tab> {
-    let want = kagan
-        .right
-        .tab
-        .clone()
-        .or_else(|| kagan.default_right_tab(cx))?;
-    if want.available(kagan, cx) {
-        Some(want)
-    } else {
-        kagan.default_right_tab(cx)
-    }
 }
 
 impl Kagan {
     pub(in crate::kagan) fn right_pane_width(&self, cx: &App) -> f32 {
         if self.full_screen() {
             f32::from(self.viewport) - crate::design::geometry::shell::RAIL_WIDTH
-        } else if self.screen.drawn(super::screen::Side::Right) && !self.panes.right {
+        } else if self.screen.drawn(Side::Right) && !self.panes.right {
             crate::design::geometry::shell::RIGHT_DEFAULT_WIDTH
         } else {
             self.drawer_width(cx)
@@ -289,7 +203,11 @@ impl Kagan {
             .tabs
             .into_iter()
             .filter_map(|open| {
-                let declared = surface::find_declared(&open.plugin, &open.contribution, cx)?;
+                let declared = crate::kagan::surface::slot::find_declared(
+                    &open.plugin,
+                    &open.contribution,
+                    cx,
+                )?;
                 Some(surface::mount(&declared, open.details, window, cx, None))
             })
             .collect();
@@ -300,7 +218,8 @@ impl Kagan {
 mod actions;
 mod bar;
 mod plugin;
+pub(super) mod state;
 
-use super::surface::fills;
+use crate::kagan::surface::slot::fills;
 use bar::{tab_bar, tab_body};
 pub(super) use plugin::plugin_body;

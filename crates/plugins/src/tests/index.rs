@@ -5,8 +5,8 @@ use kg_domain::{IndexEntry, IndexOp, Op, OpError, OpResult, PluginId, PluginOp};
 use serde_json::{Value, json};
 use tempfile::TempDir;
 
-use crate::index::{names_an_index, origin, parse, public, read, shown, source_place};
-use crate::source;
+use crate::index::{names_an_index, origin, parse, read, shown, source_place};
+use crate::source::{self, public};
 
 use super::{
     ID, Indexed, answer, git, index_op, indexed, install, local_index, open, open_kept, plugin_op,

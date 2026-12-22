@@ -96,6 +96,9 @@ const MODES: [(TermMode, u16); 8] = [
 ];
 
 mod change;
+mod feed;
+mod kept;
+pub use kept::{Kept, KeptLine};
 
 struct Events(Sender<Event>);
 
@@ -259,36 +262,6 @@ impl Screen {
             Point::new(Line(-history), Column(0)),
             Point::new(Line(last_row), Column(last_column)),
         )
-    }
-
-    // A row whose last cell wraps continues on the next row, so the two are one line.
-    pub(crate) fn kept(&self) -> crate::Kept {
-        let grid = self.term.grid();
-        let history = grid.history_size();
-        let screen = self.term.screen_lines();
-        let first = -i32::try_from(history).unwrap_or(i32::MAX);
-        let last_row = i32::try_from(screen).unwrap_or(i32::MAX) - 1;
-        let last_column = Column(self.term.columns().saturating_sub(1));
-        let mut lines: Vec<crate::KeptLine> = Vec::new();
-        let mut wrapped = false;
-        for (row, line) in (first..=last_row).enumerate() {
-            let text = self.term.bounds_to_string(
-                Point::new(Line(line), Column(0)),
-                Point::new(Line(line), last_column),
-            );
-            match lines.last_mut() {
-                Some(open) if wrapped => open.text.push_str(&text),
-                _ => lines.push(crate::KeptLine { text, row }),
-            }
-            wrapped = grid[Line(line)][last_column]
-                .flags
-                .contains(Flags::WRAPLINE);
-        }
-        crate::Kept {
-            lines,
-            rows: history + screen,
-            on_screen: screen,
-        }
     }
 
     pub(crate) fn grid(&self) -> crate::Grid {

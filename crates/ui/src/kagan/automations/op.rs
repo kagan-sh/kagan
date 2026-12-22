@@ -1,16 +1,7 @@
-use kg_domain::{AutomationOp, Clock, Cron, INTERVAL_MAX, Link, Op, OptionChoice};
+use kg_domain::{AutomationOp, Clock, Cron, INTERVAL_MAX, Link, Op, OptionChoice, TimeFlags};
 
-use super::draft::Draft;
-use super::words::{Kind, Missing};
-
-#[derive(Default)]
-struct TimeFlags {
-    every: Option<u16>,
-    daily: Option<Clock>,
-    weekdays: Option<Clock>,
-    cron: Option<String>,
-    in_minutes: Option<u16>,
-}
+use super::words::Missing;
+use crate::kagan::automations::draft::state::{Draft, Kind};
 
 impl Draft {
     pub(super) fn op(&self, cx: &gpui::App) -> Result<Op, Missing> {
@@ -18,7 +9,7 @@ impl Draft {
         if name.is_empty() {
             return Err(Missing::Name);
         }
-        let flags = self.time_flags(cx)?;
+        let time = self.time_flags(cx)?;
         let program = self.program.read(cx).value().trim().to_owned();
         if program.is_empty() {
             return Err(Missing::Program);
@@ -41,11 +32,7 @@ impl Draft {
                 name: Some(name),
                 text: Some(body),
                 program: Some(program),
-                every: flags.every,
-                daily: flags.daily,
-                weekdays: flags.weekdays,
-                cron: flags.cron,
-                in_minutes: flags.in_minutes,
+                time,
                 environment: Some(environment),
                 link: Some(link),
                 options: Some(options),
@@ -56,11 +43,7 @@ impl Draft {
                 project_id: self.project.clone(),
                 program,
                 link,
-                every: flags.every,
-                daily: flags.daily,
-                weekdays: flags.weekdays,
-                cron: flags.cron,
-                in_minutes: flags.in_minutes,
+                time,
                 environment,
                 options,
             }),

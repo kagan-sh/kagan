@@ -1,13 +1,15 @@
 use gpui::{App, Entity, Window};
 use kg_plugins::{PluginHost, SCHEME};
 
-use super::super::page_watch;
 use super::ipc::{
     BusyReplies, PageIpc, PageProtocol, PageSignal, PageStop, accept_ipc, defer_busy, ipc_channel,
     stop_page,
 };
-use super::{NOT_LOADED_NOTE, Pages, SlotHeld, SlotMeta, find, next_seen};
-use crate::kagan::surface::Slot;
+use crate::kagan::surface::slot::Slot;
+use crate::kagan::web_panel::native::pages::{
+    NOT_LOADED_NOTE, Pages, SlotHeld, SlotMeta, find, next_seen,
+};
+use crate::kagan::web_panel::page_watch;
 use crate::web::{self, BRIDGE};
 use crate::web_page::{WebSurfaceState, reveal_view};
 

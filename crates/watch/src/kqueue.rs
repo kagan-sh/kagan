@@ -10,7 +10,7 @@ use rustix::event::kqueue::{
 };
 use rustix::fs::{AtFlags, FileType, Mode, OFlags, fstat, openat, statat};
 
-use crate::{Filter, Folder, SourceEvent};
+use crate::source::{Filter, Folder, SourceEvent};
 
 const WAKE_IDENT: usize = 1;
 const SYNC_ATTEMPTS: usize = 4;
@@ -321,7 +321,7 @@ mod tests {
     use std::path::PathBuf;
     use std::time::Duration;
 
-    use crate::{Filter, Folder, SourceEvent};
+    use crate::source::{Filter, Folder, SourceEvent};
 
     use super::new;
 

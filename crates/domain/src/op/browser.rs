@@ -3,8 +3,8 @@ use std::path::PathBuf;
 use clap::Subcommand;
 use serde::{Deserialize, Serialize};
 
-use super::check::carried_text;
-use super::{TEXT_MAX, ThreadId};
+use super::text::{TEXT_MAX, carried_text, over_cap};
+use crate::ThreadId;
 
 /// One fixed DOM action on a page, as the Browser tab and a web panel both run it.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -416,7 +416,7 @@ pub struct BrowserControl {
 pub(super) fn check_page_action(action: &PageAction<'_>) -> Result<(), String> {
     match action {
         PageAction::Fill { text, .. } | PageAction::Type { text } if text.len() > TEXT_MAX => {
-            Err(format!("text is over {} MiB", TEXT_MAX >> 20))
+            Err(over_cap())
         }
         PageAction::Type { text: "" } => Err("text must not be empty".into()),
         PageAction::Press { key } if key.trim().is_empty() => Err("key must not be empty".into()),
@@ -435,9 +435,7 @@ pub(super) fn browser_check(op: &BrowserOp) -> Result<(), String> {
             Err("type a web address, such as example.com".into())
         }
         BrowserOp::Fill { text, file, .. } => carried_text(text.as_ref(), file.as_ref()),
-        BrowserOp::Eval { js, .. } if js.len() > TEXT_MAX => {
-            Err(format!("text is over {} MiB", TEXT_MAX >> 20))
-        }
+        BrowserOp::Eval { js, .. } if js.len() > TEXT_MAX => Err(over_cap()),
         _ => op.action().as_ref().map_or(Ok(()), check_page_action),
     }
 }

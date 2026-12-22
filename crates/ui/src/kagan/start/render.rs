@@ -16,8 +16,9 @@ use kg_kit::component::{FocusableExt as _, Icon, Sizable as _, h_flex, v_flex};
 use std::path::PathBuf;
 
 use super::{CONTROLS_CONTEXT, LeaveStart, START_CONTEXT, StartThread, project_kind};
+use crate::kagan::Kagan;
+use crate::kagan::actions::{StartNextField, StartPreviousField};
 use crate::kagan::controls::{bound_strokes, keys_text, note};
-use crate::kagan::{Kagan, StartNextField, StartPreviousField};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 
@@ -322,7 +323,7 @@ impl Kagan {
         let keys = bound_strokes(&StartThread, cx);
         let key_label = keys_text(&keys);
         let enter = matches!(keys.as_slice(), [key] if key.key == "enter");
-        let focus = crate::kagan::tab_stop(window, cx, "start-focus");
+        let focus = crate::design::tab_stop(window, cx, "start-focus");
         let content = h_flex()
             .gap(px(fixed::GAP_ICON))
             .items_center()
@@ -384,7 +385,7 @@ impl Kagan {
 
 fn cancel_control(window: &mut Window, cx: &mut Context<Kagan>) -> AnyElement {
     let cancel_key = bound_strokes(&LeaveStart, cx).into_iter().next();
-    let focus = crate::kagan::tab_stop(window, cx, "start-cancel-focus");
+    let focus = crate::design::tab_stop(window, cx, "start-cancel-focus");
     let content = h_flex()
         .gap(px(fixed::GAP_ICON))
         .items_center()

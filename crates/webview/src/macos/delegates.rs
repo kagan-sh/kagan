@@ -19,12 +19,13 @@ use objc2_web_kit::{
     WKUserContentController, WKWebView, WKWebViewConfiguration, WKWindowFeatures,
 };
 
-use crate::{Allowed, IpcRequest, NewWindowResponse, PageLoadEvent};
+use crate::builder::Allowed;
+use crate::{IpcRequest, NewWindowResponse, PageLoadEvent};
 
 use super::input::{
     keyboard_in_page, keystroke_from_event, other_mouse_event, route_key_equivalent,
 };
-use super::webview::{eval_pending_scripts, url_from_webview};
+use super::page::{eval_pending_scripts, url_from_webview};
 
 pub(super) struct KaganWebViewIvars {
     drag_drop: Allowed,
@@ -201,7 +202,7 @@ define_class!(
                 unsafe { (response.canShowMIMEType(), response.response()) };
             if let Some(http) = url_response.downcast_ref::<NSHTTPURLResponse>() {
                 let status = http.statusCode();
-                if u16::try_from(status).is_ok_and(crate::failed_response) {
+                if u16::try_from(status).is_ok_and(crate::load::failed_response) {
                     report_failure(self.ivars().page_load_handler.as_deref(), webview);
                 }
             }
@@ -261,7 +262,7 @@ define_class!(
 );
 
 fn error_is_cancelled(error: &NSError) -> bool {
-    crate::macos_error_is_cancelled(error.code(), &error.domain().to_string())
+    crate::load::macos_error_is_cancelled(error.code(), &error.domain().to_string())
 }
 
 fn report_failure_if_not_cancelled(

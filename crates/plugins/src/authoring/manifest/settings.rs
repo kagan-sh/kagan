@@ -2,6 +2,9 @@ use indexmap::IndexMap;
 use serde::Deserialize;
 use serde_json::Value;
 
+/// The account names the key, and Windows Credential Manager caps it at 513 characters.
+pub(crate) const MAX_KEY: usize = 64;
+
 #[derive(Clone, Debug, Default, Deserialize)]
 #[serde(transparent)]
 pub(crate) struct Settings(IndexMap<String, Setting>);
@@ -75,8 +78,7 @@ pub enum Setting {
     },
 }
 
-/// The person's pick for a `provider` setting. Only kagan reads it; the plugin never
-/// sees the value.
+/// The person's pick for a `provider` setting. Only kagan reads it, never the plugin.
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct AgentChoice {

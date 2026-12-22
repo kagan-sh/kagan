@@ -1,38 +1,22 @@
+pub(super) mod state;
+use crate::kagan::plugin_actions::state::{
+    AddIndex, CheckPluginUpdates, InstallPlugin, Plugins, ReloadPlugin, RemovePlugin,
+    SearchIndexes, ShowPluginLogs, ToggleInstallForm, TogglePluginDetails, TogglePluginEnabled,
+    UpdateAllPlugins, UpdatePlugin, Updates,
+};
 use std::path::Path;
 
-use gpui::{
-    AppContext as _, Context, Entity, KeyBinding, PathPromptOptions, Subscription, Task, Window,
-    actions,
-};
-use kg_domain::{
-    Listing, Op, OpError, OpResult, OutdatedPlugin, PluginId, PluginOp, RailAction, is_git_source,
-};
+use gpui::{AppContext as _, Context, KeyBinding, PathPromptOptions, Task, Window};
+use kg_domain::{Op, OpError, OpResult, PluginId, PluginOp, is_git_source};
 use kg_kit::component::input::{InputEvent, InputState};
 use kg_plugins::PluginHost;
 
 use super::Kagan;
 use crate::kagan::controls::picked_path;
+use gpui::{Action, InteractiveElement};
 
 const LOG_LINES: usize = 8;
 const MANIFEST: &str = "kagan.json";
-
-actions!(
-    plugins,
-    [
-        InstallPlugin,
-        UpdatePlugin,
-        ReloadPlugin,
-        ShowPluginLogs,
-        RemovePlugin,
-        TogglePluginEnabled,
-        TogglePluginDetails,
-        ToggleInstallForm,
-        AddIndex,
-        SearchIndexes,
-        CheckPluginUpdates,
-        UpdateAllPlugins,
-    ]
-);
 
 pub(crate) fn bindings() -> Vec<KeyBinding> {
     vec![
@@ -46,35 +30,6 @@ pub(crate) fn bindings() -> Vec<KeyBinding> {
         KeyBinding::new("enter", AddIndex, Some("PluginIndex")),
         KeyBinding::new("enter", SearchIndexes, Some("PluginSearch")),
     ]
-}
-
-// Hiding and showing move a plugin's rail icons only. The plugin keeps running, and its surfaces
-// still open from menus, kg and the command palette.
-pub(crate) fn set_rail(plugin: PluginId, action: RailAction, cx: &mut gpui::App) {
-    crate::kagan::dispatch::logged(Op::Plugin(PluginOp::Rail { id: plugin, action }), cx);
-}
-
-pub(super) struct Updates {
-    pub(super) plugins: Vec<OutdatedPlugin>,
-    pub(super) failed: Vec<String>,
-}
-
-pub(super) struct Plugins {
-    pub(super) updates: Option<Updates>,
-    pub(super) note: Option<String>,
-    pub(super) busy: bool,
-    pub(super) source: Entity<InputState>,
-    pub(super) form: bool,
-    pub(super) expanded: Option<PluginId>,
-    pub(super) logs: Option<(PluginId, String)>,
-    pub(super) focus: Option<PluginId>,
-    pub(super) index: Entity<InputState>,
-    pub(super) index_error: Option<String>,
-    pub(super) query: Entity<InputState>,
-    pub(super) found: Option<(Vec<Listing>, Vec<String>)>,
-    load: Task<()>,
-    ops: Vec<Task<()>>,
-    _index_watch: Subscription,
 }
 
 impl Plugins {
@@ -417,4 +372,14 @@ impl Kagan {
             cx,
         );
     }
+}
+
+pub(super) fn answer<A: Action, E: InteractiveElement>(
+    row: E,
+    id: &PluginId,
+    cx: &mut Context<Kagan>,
+    run: fn(&mut Kagan, &PluginId, &mut Context<Kagan>),
+) -> E {
+    let id = id.clone();
+    row.on_action(cx.listener(move |this, _: &A, _, cx| run(this, &id, cx)))
 }

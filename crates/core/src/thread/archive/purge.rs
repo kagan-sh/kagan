@@ -8,10 +8,11 @@ use kg_domain::{
 
 use super::{forget, names, refused, room_to_vacuum};
 
+use crate::common::closed;
 use crate::environment;
 use crate::host::database::{Database, Result};
 use crate::runtime::Runtime;
-use crate::workspace::{DeleteAnswer, closed, time};
+use crate::workspace::{DeleteAnswer, time};
 use crate::{Requester, Workspace, WorkspaceEvent};
 
 const DAY_MILLIS: i64 = 86_400_000;
@@ -114,7 +115,7 @@ async fn commit_archived(
     let outcome = async {
         let deleted = deleted?;
         let ids = forget(this, deleted, cx)?;
-        Workspace::remove(this, folders, cx)?;
+        crate::environment::remove(this, folders, cx)?;
         Workspace::refresh(this, cx).await?;
         crate::thread::agent::forget(this, ids, cx).await;
         shrink(this, database, cx).await

@@ -54,21 +54,21 @@ pub(super) fn preset_row(window: &mut Window, cx: &mut App) -> Row {
             catalog.skipped.join(", ")
         )
     };
-    let focus = crate::kagan::tab_stop(window, cx, "layout-preset-focus");
+    let focus = crate::design::tab_stop(window, cx, "layout-preset-focus");
     let presets_for_menu = catalog.presets;
     let selected = catalog.selected;
     let built_in = selected.is_none();
     let trigger = choice_trigger(&focus, "layout-preset", shown, move |menu, _, _| {
         preset_menu(menu, presets_for_menu.clone(), selected.as_deref())
     });
-    let reset_focus = crate::kagan::tab_stop(window, cx, "layout-reset-focus");
+    let reset_focus = crate::design::tab_stop(window, cx, "layout-reset-focus");
     let mut reset = design::Button::secondary("layout-reset", "Reset to built-in")
         .focus(&reset_focus)
         .on_click(move |_, _, cx| apply_built_in(cx));
     if built_in {
         reset = reset.disabled("Already using the built-in layout.");
     }
-    let folder_focus = crate::kagan::tab_stop(window, cx, "layout-folder-focus");
+    let folder_focus = crate::design::tab_stop(window, cx, "layout-folder-focus");
     let folder = design::Button::secondary("layout-folder", "Open layouts folder")
         .focus(&folder_focus)
         .on_click(|_, _, cx| {

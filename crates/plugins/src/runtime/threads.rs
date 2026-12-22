@@ -2,30 +2,21 @@ use std::future::Future;
 
 use crate::module::{HostArguments, HostError, HostModule, HostValue};
 use kg_core::Workspace;
-use kg_domain::{Order, PluginId, ThreadId};
-use serde::Deserialize;
+use kg_domain::{PluginId, ThreadId};
 use serde_json::json;
 
-use crate::area::{awaited, dispatch_plugin, error, from_host, to_host, with_app};
+use crate::area::{awaited, dispatch_plugin, error, to_host, with_app};
 
 mod calls;
 mod view;
 
 use calls::CALLS;
-pub(crate) use calls::shown_thread;
+pub(crate) use calls::{EventsOptions, chat, shown_thread};
 use view::PluginSidebar;
 pub(crate) use view::shown;
 
 /// Must match the 256 KiB ceiling published for `threads.output`.
 pub(crate) const OUTPUT_CAP: usize = 256 * 1024;
-
-#[derive(Deserialize, Default)]
-#[serde(rename_all = "camelCase")]
-pub(super) struct EventsOptions {
-    pub(super) after_seq: Option<u64>,
-    pub(super) limit: Option<u32>,
-    pub(super) order: Option<Order>,
-}
 
 pub(crate) fn module(plugin: &PluginId) -> HostModule {
     let mut module = HostModule::new("kagan/threads")
@@ -60,16 +51,6 @@ fn read_output(
         let text = output.await?.map_err(error)?;
         Ok(to_host(json!({ "output": text })))
     })
-}
-
-pub(super) fn optional<T: serde::de::DeserializeOwned + Default>(
-    args: &HostArguments,
-    ix: usize,
-) -> Result<T, HostError> {
-    args.get(ix).map_or_else(
-        || Ok(T::default()),
-        |value| serde_json::from_value(from_host(value)).map_err(error),
-    )
 }
 
 #[cfg(test)]

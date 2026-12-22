@@ -1,281 +1,60 @@
 use std::cell::RefCell;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::{Arc, Mutex};
 
-use gpui::{App, AppContext as _, AsyncApp, Context, Entity, Global, Subscription, Task};
-use kg_core::{PluginRequest, Workspace};
-use kg_domain::{
-    Event, Op, OpError, OpResult, PluginId, PluginLog, PreferenceOp, ThemeFile, prefs,
-};
+use gpui::{App, AsyncApp, Context, Entity, Global, Subscription, Task};
+use kg_domain::{OpError, PluginId, ThemeFile, ThreadId};
 use serde_json::{Map, Value};
 
-use crate::ask::{Job, post};
+use crate::discover::Schema;
 use crate::jobs::Jobs;
-use crate::manifest::{self, AgentChoice, Grant, Manifest};
-use crate::runtime::{async_runtime, blocking};
-use crate::secret;
-use crate::source::clear_staging;
-use crate::{
-    DropPages, HostUi, Result, commands, downloads, event_data, index, ops, process, web_store,
-};
+use crate::manifest::{AgentChoice, Grant, Manifest};
+use crate::{Contributions, DropPages, HostUi, Result, downloads, index, process, secret};
 
 mod activation;
+mod boot;
+mod dispatch;
 pub(crate) mod engine;
+mod events;
 mod loading;
 mod plugin_commands;
 mod status;
 mod tools;
 mod views;
 
-pub(crate) use engine::{Bridge, Runtime as ScriptRuntime};
-
-pub(crate) use activation::{activate, discover};
+pub(crate) use activation::{activate, start};
+pub use boot::{init, init_safe_mode};
+#[cfg(test)]
+pub(crate) use dispatch::dispatch;
+pub(crate) use engine::Bridge;
 pub(crate) use status::load_status;
 pub(crate) use tools::instruct;
 
-use tools::{call_tool, tools};
-
 pub(crate) struct PluginHostGlobal(pub(crate) Entity<PluginHost>);
 impl Global for PluginHostGlobal {}
-
-/// Starts the plugin host without running installed plugins. Call after `Workspace::open`.
-///
-/// # Errors
-/// When the installed plugin records cannot be read.
-pub fn init(cx: &mut App) -> Task<Result<()>> {
-    init_inner(cx, false)
-}
-
-/// Starts the plugin host with safe mode forced for this run.
-///
-/// # Errors
-/// When the installed plugin records cannot be read.
-pub fn init_safe_mode(cx: &mut App) -> Task<Result<()>> {
-    init_inner(cx, true)
-}
-
-fn init_inner(cx: &mut App, safe_mode: bool) -> Task<Result<()>> {
-    // Tests keep secrets in files, so they never touch the person's keychain.
-    #[cfg(not(any(test, feature = "test")))]
-    crate::runtime::keychain::use_keychain();
-    HostUi::init(cx);
-    crate::PluginStrip::init(cx);
-    let workspace = Workspace::global(cx);
-    let records = workspace.read(cx).plugins();
-    let data_dir = workspace.read(cx).data_dir().to_owned();
-    let host = cx.new(|cx: &mut Context<PluginHost>| PluginHost {
-        safe: SafeMode {
-            flag: safe_mode,
-            ..SafeMode::default()
-        },
-        secrets: secret::Store::new(keyring_core::get_default_store(), data_dir.clone()),
-        data_dir: data_dir.clone(),
-        installing: Rc::default(),
-        indexes: Ok(Vec::new()),
-        install_stop: Rc::default(),
-        identities: BTreeMap::new(),
-        warnings: BTreeMap::new(),
-        outdated: BTreeMap::new(),
-        records: BTreeMap::new(),
-        running_commands: BTreeMap::new(),
-        command_states: BTreeMap::new(),
-        started: false,
-        started_waiters: Vec::new(),
-        watcher: kg_watch::Watcher::default(),
-        active: BTreeMap::new(),
-        previews: crate::runtime::preview::Previews::new(&workspace, cx),
-        next_activation: 0,
-        next_generation: 0,
-        permits: BTreeMap::new(),
-        drop_pages: None,
-        _events: cx.subscribe(&workspace, |host, _, event, cx| {
-            host.deliver_workspace_event(event, cx);
-        }),
-        _quit: cx.on_app_quit(PluginHost::stop_programs),
-        #[cfg(test)]
-        holds: BTreeMap::new(),
-    });
-    cx.set_global(PluginHostGlobal(host.clone()));
-    workspace.update(cx, |workspace, _| {
-        workspace.set_plugin_host(Rc::new(dispatch));
-    });
-    let booted = host.clone();
-    cx.spawn(async move |cx| {
-        let result = boot(host, records, data_dir, cx).await;
-        if result.is_err() {
-            booted.update(cx, |host, cx| {
-                if !host.started {
-                    host.mark_started(cx);
-                }
-            });
-        }
-        result
-    })
-}
-
-async fn boot(
-    host: Entity<PluginHost>,
-    records: impl std::future::Future<Output = Result<Vec<kg_domain::Plugin>>>,
-    data_dir: PathBuf,
-    cx: &mut AsyncApp,
-) -> Result<()> {
-    let dir = kg_core::plugins_dir(&data_dir);
-    let data = data_dir.clone();
-    let runtime = async_runtime(cx);
-    let indexes = runtime.spawn_blocking(move || index::load(&data));
-    runtime.spawn_blocking(move || clear_staging(&dir)).await;
-    let indexes = indexes.await;
-    host.update(cx, |host, cx| {
-        host.indexes = indexes;
-        cx.notify();
-    });
-    let saved = cx
-        .update(|cx| {
-            Workspace::dispatch(
-                Op::Preference(PreferenceOp::Get {
-                    key: prefs::PLUGIN_SAFE_MODE.into(),
-                }),
-                cx,
-            )
-        })
-        .await;
-    let safe_mode = matches!(saved, Ok(OpResult::Setting(Value::Bool(true))));
-    host.update(cx, |host, cx| {
-        host.set_safe_mode_preference(safe_mode, cx);
-    });
-    let records = records.await?;
-    let known: BTreeSet<_> = records.iter().map(|record| record.id.clone()).collect();
-    if !host.read_with(cx, |host, _| host.safe_mode()) {
-        web_store::retry_orphan_stores(&data_dir, &known, cx).await;
-    }
-    let reads = records.iter().map(|record| {
-        let root = record.root.clone();
-        let data = data_dir.clone();
-        runtime.spawn_blocking(move || manifest::read(&root, &data))
-    });
-    let manifests = futures::future::join_all(reads).await;
-    for (mut record, manifest) in records.into_iter().zip(manifests) {
-        let mut outdated = false;
-        if let Ok(manifest) = manifest {
-            let reason = manifest.outdated();
-            let skills = if reason.is_some() {
-                Vec::new()
-            } else {
-                manifest.skills.clone()
-            };
-            if record.skills != skills && !host.read_with(cx, |host, _| host.safe_mode()) {
-                let (id, skills) = (record.id.clone(), skills.clone());
-                let workspace = cx.update(|cx| Workspace::global(cx));
-                match workspace
-                    .read_with(cx, |workspace, _| {
-                        workspace.set_plugin_skills(id, skills.clone())
-                    })
-                    .await
-                {
-                    Ok(()) => record.skills = skills,
-                    Err(error) => host.update(cx, |host, _| {
-                        host.warnings.insert(record.id.clone(), error.to_string());
-                    }),
-                }
-            }
-            host.update(cx, |host, _| {
-                host.identities
-                    .insert(manifest.id.clone(), (manifest.name, manifest.version));
-            });
-            if let Some(reason) = reason {
-                let id = record.id.clone();
-                let message = reason.clone();
-                host.update(cx, |host, cx| {
-                    host.outdated.insert(id.clone(), reason);
-                    host.secrets
-                        .note_later(&id, crate::Level::Warn, &message, cx);
-                });
-                outdated = true;
-            }
-        }
-        host.update(cx, |host, _| {
-            host.records.insert(record.id.clone(), record.clone());
-        });
-        if record.enabled && !outdated {
-            start_record(&host, &record, cx).await;
-        }
-    }
-    host.update(cx, PluginHost::mark_started);
-    let with_status: Vec<PluginId> = host.read_with(cx, |host, _| {
-        host.active
-            .iter()
-            .filter(|(_, active)| active.manifest.ui.status.is_some())
-            .map(|(id, _)| id.clone())
-            .collect()
-    });
-    for id in with_status {
-        load_status(&host, &id, cx).await;
-    }
-    Ok(())
-}
-
-async fn start_record(host: &Entity<PluginHost>, record: &kg_domain::Plugin, cx: &mut AsyncApp) {
-    if let Err(error) = activate(host, record, None, cx).await {
-        host.update(cx, |host, _| {
-            host.warnings.insert(record.id.clone(), error.to_string());
-        });
-    }
-    if let Some(reason) = host.read_with(cx, |host, _| host.runtime_failure(&record.id)) {
-        let message = failed_earlier(&record.id, &reason);
-        host.update(cx, |host, _| {
-            host.warnings
-                .entry(record.id.clone())
-                .and_modify(|warning| {
-                    warning.push_str("; ");
-                    warning.push_str(&message);
-                })
-                .or_insert(message);
-        });
-    }
-}
-
-async fn resume_enabled(host: &Entity<PluginHost>, cx: &mut AsyncApp) {
-    let records: Vec<kg_domain::Plugin> = host.read_with(cx, |host, _| {
-        host.records
-            .values()
-            .filter(|record| record.enabled && !host.outdated.contains_key(&record.id))
-            .cloned()
-            .collect()
-    });
-    for record in records {
-        if host.read_with(cx, |host, _| host.safe_mode()) {
-            break;
-        }
-        start_record(host, &record, cx).await;
-    }
-    if !host.read_with(cx, |host, _| host.safe_mode()) {
-        let with_status: Vec<PluginId> = host.read_with(cx, |host, _| {
-            host.active
-                .iter()
-                .filter(|(_, active)| active.manifest.ui.status.is_some())
-                .map(|(id, _)| id.clone())
-                .collect()
-        });
-        for id in with_status {
-            if host.read_with(cx, |host, _| host.safe_mode()) {
-                break;
-            }
-            load_status(host, &id, cx).await;
-        }
-    }
-    host.update(cx, |host, cx| {
-        host.safe.restore = None;
-        cx.notify();
-    });
-}
 
 #[derive(Default)]
 struct SafeMode {
     flag: bool,
     preference: bool,
     restore: Option<Task<()>>,
+}
+
+/// Enabled contributions, discovered without executing plugin code.
+///
+/// # Errors
+/// When the plugin host has not been initialized.
+pub fn contributions(cx: &App) -> Result<Vec<(PluginId, Contributions)>> {
+    let host = PluginHost::try_global(cx)
+        .ok_or_else(|| OpError::Failed("the plugin host is unavailable".into()))?;
+    Ok(host
+        .read(cx)
+        .active
+        .iter()
+        .map(|(id, active)| (id.clone(), active.manifest.ui.clone()))
+        .collect())
 }
 
 impl std::fmt::Debug for PluginHost {
@@ -303,7 +82,7 @@ pub struct PluginHost {
     pub(crate) outdated: BTreeMap<PluginId, String>,
     pub(crate) records: BTreeMap<PluginId, kg_domain::Plugin>,
     pub(crate) running_commands: BTreeMap<PluginId, BTreeMap<String, RunningCommand>>,
-    pub(crate) command_states: BTreeMap<PluginId, BTreeMap<String, commands::CommandState>>,
+    pub(crate) command_states: BTreeMap<PluginId, BTreeMap<String, CommandState>>,
     pub(crate) started: bool,
     started_waiters: Vec<futures::channel::oneshot::Sender<()>>,
     pub(crate) watcher: kg_watch::Watcher,
@@ -343,9 +122,56 @@ pub(crate) async fn hold(_host: &Entity<PluginHost>, _which: Hold, _cx: &mut Asy
     false
 }
 
+pub(crate) fn record(
+    host: &Entity<PluginHost>,
+    id: &PluginId,
+    cx: &mut AsyncApp,
+) -> Result<kg_domain::Plugin> {
+    host.read_with(cx, |host, _| host.records.get(id).cloned())
+        .ok_or_else(|| OpError::NotFound(format!("plugin {id} is not installed")))
+}
+
 pub(crate) struct RunningCommand {
     pub(crate) activation: Option<u64>,
     pub(crate) count: usize,
+}
+
+#[derive(Default)]
+pub(crate) struct CommandState {
+    global_on: Option<bool>,
+    thread_on: BTreeMap<ThreadId, bool>,
+    global_title: Option<String>,
+    thread_titles: BTreeMap<ThreadId, String>,
+}
+
+impl CommandState {
+    pub(crate) fn on(&self, thread: Option<&ThreadId>) -> Option<bool> {
+        thread
+            .and_then(|thread| self.thread_on.get(thread).copied())
+            .or(self.global_on)
+    }
+
+    pub(crate) fn title(&self, thread: Option<&ThreadId>) -> Option<&str> {
+        thread
+            .and_then(|thread| self.thread_titles.get(thread).map(String::as_str))
+            .or(self.global_title.as_deref())
+    }
+
+    pub(crate) fn set_on(&mut self, thread: Option<ThreadId>, on: bool) {
+        if let Some(thread) = thread {
+            self.thread_on.insert(thread, on);
+        } else {
+            self.global_on = Some(on);
+        }
+    }
+
+    pub(crate) fn set_title(&mut self, thread: Option<ThreadId>, title: String) {
+        if let Some(thread) = thread {
+            self.thread_titles.insert(thread, title);
+        } else {
+            self.global_title = Some(title);
+        }
+    }
 }
 
 pub(crate) struct Active {
@@ -383,19 +209,8 @@ pub(crate) struct Loading {
 }
 // Kept apart from the other settings so `host.settings()` never shows them. `None` until picked.
 pub(crate) type Agents = Rc<RefCell<BTreeMap<String, Option<AgentChoice>>>>;
-pub(crate) struct Discovered {
-    pub(crate) manifest: Manifest,
-    pub(crate) schemas: Vec<Schema>,
-    pub(crate) icon: Vec<u8>,
-    pub(crate) icons: BTreeMap<String, Vec<u8>>,
-    pub(crate) themes: Vec<(String, ThemeFile)>,
-}
-pub(crate) struct Schema {
-    pub(crate) value: Value,
-    pub(crate) validator: crate::schema::Validator,
-}
 pub(crate) struct Loaded {
-    pub(crate) _runtime: ScriptRuntime,
+    pub(crate) _driver: Task<()>,
     pub(crate) jobs: Rc<Jobs>,
     pub(crate) processes: Entity<process::Processes>,
     pub(crate) downloads: downloads::Downloads,
@@ -418,81 +233,6 @@ pub enum MountError {
     Failed(String),
 }
 
-fn after_boot(
-    host: &Entity<PluginHost>,
-    cx: &mut App,
-    run: impl AsyncFnOnce(Entity<PluginHost>, &mut AsyncApp) -> Result<OpResult> + 'static,
-) -> Task<Result<OpResult>> {
-    let host = host.clone();
-    let wait = host.update(cx, |host, _| host.wait_started());
-    cx.spawn(async move |cx| {
-        if let Some(wait) = wait {
-            let _ = wait.await;
-        }
-        run(host, cx).await
-    })
-}
-
-pub(crate) fn dispatch(request: PluginRequest, cx: &mut App) -> Task<Result<OpResult>> {
-    let host = cx.global::<PluginHostGlobal>().0.clone();
-    match request {
-        PluginRequest::Warnings => after_boot(&host, cx, async move |host, cx| {
-            Ok(OpResult::Warnings(host.read_with(cx, |host, _| {
-                let tool_notes = host.tool_notes();
-                host.records
-                    .keys()
-                    .filter_map(|id| {
-                        host.outdated
-                            .get(id)
-                            .map(|reason| format!("plugin {id}: outdated: {reason}"))
-                            .or_else(|| {
-                                host.failure(id)
-                                    .or_else(|| tool_notes.get(id).cloned())
-                                    .map(|error| format!("plugin {id}: {error}"))
-                            })
-                    })
-                    .collect()
-            })))
-        }),
-        PluginRequest::Commands => after_boot(&host, cx, async move |host, cx| {
-            Ok(OpResult::PluginCommands(
-                host.read_with(cx, |host, _| plugin_commands::running(host)),
-            ))
-        }),
-        PluginRequest::Tools { thread_id } => after_boot(&host, cx, async move |host, cx| {
-            tools(&host, &thread_id, cx).await
-        }),
-        PluginRequest::CallTool {
-            thread_id,
-            name,
-            input,
-        } => after_boot(&host, cx, async move |host, cx| {
-            call_tool(&host, &thread_id, &name, input, cx).await
-        }),
-        PluginRequest::Instruct {
-            thread_id,
-            project_id,
-        } => after_boot(&host, cx, async move |host, cx| {
-            instruct(&host, &thread_id, &project_id, cx).await
-        }),
-        PluginRequest::Logs => after_boot(&host, cx, async move |host, cx| logs(&host, cx).await),
-        PluginRequest::Plugin(op, requester) => after_boot(&host, cx, async move |host, cx| {
-            ops::run(&host, op, requester, cx).await
-        }),
-        PluginRequest::Keymap(op) => after_boot(&host, cx, async move |host, cx| {
-            commands::keymap(&host, op, cx).await
-        }),
-        PluginRequest::SafeMode(on) => after_boot(&host, cx, async move |host, cx| {
-            host.update(cx, |host, cx| host.set_safe_mode_preference(on, cx));
-            Ok(OpResult::Done)
-        }),
-        PluginRequest::SafeModeActive => after_boot(&host, cx, async move |host, cx| {
-            Ok(OpResult::Setting(Value::Bool(
-                host.read_with(cx, |host, _| host.safe_mode()),
-            )))
-        }),
-    }
-}
 impl PluginHost {
     pub(crate) fn mark_started(&mut self, cx: &mut Context<Self>) {
         self.started = true;
@@ -529,27 +269,6 @@ impl PluginHost {
         self.safe_mode() || self.safe.restore.is_some()
     }
 
-    pub(crate) fn set_safe_mode_preference(&mut self, on: bool, cx: &mut Context<Self>) {
-        let was = self.safe_mode();
-        self.safe.preference = on;
-        let now = self.safe_mode();
-        if now && !was {
-            self.safe.restore = None;
-            let ids: Vec<PluginId> = self.active.keys().cloned().collect();
-            for id in ids {
-                self.disable_loaded(&id, cx);
-            }
-        } else if was && !now {
-            self.safe.restore = Some(cx.spawn(async move |host, cx| {
-                if let Some(host) = host.upgrade() {
-                    resume_enabled(&host, cx).await;
-                }
-            }));
-        }
-        if now != was {
-            cx.notify();
-        }
-    }
     /// Registers a UI hook that drops a plugin's native pages when it stops or is removed.
     pub fn set_drop_pages(&mut self, drop_pages: DropPages) {
         self.drop_pages = Some(drop_pages);
@@ -648,54 +367,6 @@ impl PluginHost {
             .or_insert_with(|| Arc::new(Mutex::new(None)));
         *kg_process::lock(permit) = activation;
     }
-    pub(crate) fn has_event_subscriber(&self, kind: &str) -> bool {
-        self.active.values().any(|active| active.subscribes(kind))
-    }
-    fn deliver_event(
-        &mut self,
-        event: &Event,
-        project_id: &kg_domain::ProjectId,
-        cx: &mut Context<Self>,
-    ) {
-        let kind = event.kind.type_name();
-        let plugins: Vec<PluginId> = self
-            .active
-            .iter()
-            .filter(|(_, active)| active.subscribes(kind))
-            .map(|(id, _)| id.clone())
-            .collect();
-        if plugins.is_empty() {
-            return;
-        }
-        let data = event_data(&event.kind);
-        let job = Job::Event {
-            type_name: kind,
-            thread_id: &event.thread_id,
-            project_id,
-            data: &data,
-        };
-        for plugin in plugins {
-            post(self, &plugin, &job, cx);
-        }
-    }
-    pub(crate) fn deliver_workspace_event(
-        &self,
-        event: &kg_core::WorkspaceEvent,
-        cx: &mut Context<Self>,
-    ) {
-        let kg_core::WorkspaceEvent::Event { event, project_id } = event else {
-            return;
-        };
-        if !self.has_event_subscriber(event.kind.type_name()) {
-            return;
-        }
-        let (event, project_id) = (event.clone(), project_id.clone());
-        cx.spawn(async move |host, cx| {
-            // The host is gone when kagan is closing.
-            let _ = host.update(cx, |host, cx| host.deliver_event(&event, &project_id, cx));
-        })
-        .detach();
-    }
     pub(crate) fn stop_programs(
         &mut self,
         cx: &mut Context<Self>,
@@ -741,23 +412,4 @@ impl PluginHost {
             }
         }
     }
-}
-
-async fn logs(host: &Entity<PluginHost>, cx: &mut AsyncApp) -> Result<OpResult> {
-    let (data_dir, ids) = host.read_with(cx, |host, _| {
-        (
-            host.data_dir.clone(),
-            host.records.keys().cloned().collect::<Vec<PluginId>>(),
-        )
-    });
-    let logs = blocking(cx, move || {
-        ids.into_iter()
-            .map(|id| {
-                let counts = crate::log::counts(&data_dir, &id);
-                PluginLog { id, counts }
-            })
-            .collect()
-    })
-    .await;
-    Ok(OpResult::PluginLogs(logs))
 }

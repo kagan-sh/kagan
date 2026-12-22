@@ -3,6 +3,7 @@
 mod automation;
 mod blocking;
 mod bus;
+mod common;
 mod diff;
 mod dispatch;
 mod end;
@@ -10,6 +11,7 @@ mod environment;
 mod host;
 pub mod http;
 mod instructions;
+mod lifecycle;
 mod plugin_folder;
 mod preview;
 mod private_data_folder;
@@ -32,7 +34,7 @@ pub use kg_terminal::{
     Ansi, Cell, Color, Cursor, Grid, LinkScheme, Motion, Mouse, Weight, ZeroWidth, link_scheme,
 };
 pub use plugin_folder::{plugin_data_dir, plugin_dir, plugin_log_file, plugins_dir, previews_dir};
-pub use preview::{human_size, image_size, preview_image, preview_note, preview_supports};
+pub use preview::{grouped, human_size, image_size, preview_image, preview_note, preview_supports};
 pub use private_data_folder::private_data_folder;
 pub use runtime::{Runtime, RuntimeTask, RuntimeTimer};
 pub use settings::keys::{host_os, is_known_key, os, parse_chord, parse_key};
@@ -44,8 +46,8 @@ pub use usage::{
     advance_usage_clock, use_agy_path, use_agy_timeout, use_claude_path, use_claude_timeout,
     use_codex_source, use_codex_timeout,
 };
-pub use workspace::approval::{Approval, Requester};
 pub use workspace::entity::{Environment, Project, Thread};
+pub use workspace::waiting::{Approval, Requester};
 
 pub use workspace::{
     ConfirmRole, NO_ONE_HERE, Permit, PluginDispatch, PluginRequest, Workspace, WorkspaceEvent,

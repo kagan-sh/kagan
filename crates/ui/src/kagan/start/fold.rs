@@ -9,9 +9,10 @@ use kg_domain::ProjectKind;
 use kg_kit::component::ActiveTheme as _;
 use kg_kit::component::{h_flex, v_flex};
 
-use super::{BranchPick, Branches, Fold, StartFolder, base_label};
+use crate::kagan::Kagan;
+use crate::kagan::actions::{ToggleStartFold, UseChatLink, UseTerminalLink};
 use crate::kagan::controls::dispatch;
-use crate::kagan::{Kagan, ToggleStartFold, UseChatLink, UseTerminalLink};
+use crate::kagan::start::state::{BranchPick, Branches, Fold, StartFolder, base_label};
 use crate::ui_observe::UiObserveExt as _;
 
 impl Kagan {
@@ -145,7 +146,7 @@ impl Kagan {
     fn change_control(&self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let open = self.start.fold == Fold::Open;
         let label = if open { "Done" } else { "Change" };
-        let focus = crate::kagan::tab_stop(window, cx, "start-change-focus");
+        let focus = crate::design::tab_stop(window, cx, "start-change-focus");
         h_flex()
             .flex_shrink_0()
             .child(

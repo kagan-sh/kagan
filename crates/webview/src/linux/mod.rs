@@ -4,15 +4,17 @@ use gpui::{
     App, BackgroundExecutor, Bounds, FocusHandle, Global, Modifiers, MouseButton, MouseDownEvent,
     MouseUpEvent, Pixels, PlatformInput, Point, Subscription, Task, Window, point,
 };
-use raw_window_handle::{HasWindowHandle, RawWindowHandle, XlibWindowHandle};
+use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
 mod capture;
 mod composition;
 mod keyboard;
+mod parent;
 pub(crate) mod protocol;
 pub(crate) mod webview;
 
 use composition::NativeWebViewSurface;
+use parent::X11Parent;
 use webview::RawWebView;
 
 use crate::{CaptureError, Error, Image, Theme, WebViewBuilder};
@@ -205,46 +207,6 @@ impl Drop for Platform {
 
 pub(crate) fn set_theme(theme: Theme) -> Result<(), Error> {
     webview::set_theme(theme)
-}
-
-pub(super) struct X11Parent(XlibWindowHandle);
-
-impl X11Parent {
-    fn new(window: &Window) -> Result<Self, Error> {
-        let handle = HasWindowHandle::window_handle(window).map_err(|error| {
-            Error::io(format!(
-                "WebView on Linux requires an X11 window; start the application where DISPLAY is set: {error}"
-            ))
-        })?;
-        Self::from_raw(handle.as_raw())
-    }
-
-    pub(super) fn from_raw(handle: RawWindowHandle) -> Result<Self, Error> {
-        match handle {
-            RawWindowHandle::Xcb(handle) => {
-                let mut xlib = XlibWindowHandle::new(handle.window.get().into());
-                xlib.visual_id = handle.visual_id.map_or(0, |id| id.get().into());
-                Ok(Self(xlib))
-            }
-            RawWindowHandle::Xlib(handle) => Ok(Self(handle)),
-            _ => Err(Error::io(
-                "WebView on Linux requires an X11 window; start the application where DISPLAY is set",
-            )),
-        }
-    }
-
-    pub(super) fn window(&self) -> c_ulong {
-        self.0.window
-    }
-}
-
-impl raw_window_handle::HasWindowHandle for X11Parent {
-    fn window_handle(
-        &self,
-    ) -> Result<raw_window_handle::WindowHandle<'_>, raw_window_handle::HandleError> {
-        // SAFETY: The X11 window outlives the webview, which is destroyed with the GPUI window.
-        Ok(unsafe { raw_window_handle::WindowHandle::borrow_raw(RawWindowHandle::Xlib(self.0)) })
-    }
 }
 
 fn ensure_display(window: &Window) -> Result<(), Error> {

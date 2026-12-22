@@ -163,11 +163,11 @@ fn a_no_base_note_is_muted_and_a_read_failure_is_danger(cx: &mut TestAppContext)
     let _opened = open(cx);
     cx.update(|cx| {
         assert_eq!(
-            crate::kagan::changes::note_color(&RepoNote::NoBase, cx),
+            crate::kagan::changes::state::note_color(&RepoNote::NoBase, cx),
             cx.theme().muted_foreground
         );
         assert_eq!(
-            crate::kagan::changes::note_color(&RepoNote::Failed("broken".into()), cx),
+            crate::kagan::changes::state::note_color(&RepoNote::Failed("broken".into()), cx),
             cx.theme().danger
         );
     });

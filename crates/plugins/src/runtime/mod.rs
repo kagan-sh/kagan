@@ -25,6 +25,7 @@ pub mod keys;
 pub(crate) mod local_storage;
 pub(crate) mod log;
 pub(crate) mod module;
+pub(crate) mod modules;
 pub(crate) mod net;
 pub(crate) mod ops;
 pub(crate) mod page;

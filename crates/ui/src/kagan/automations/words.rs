@@ -1,13 +1,5 @@
-use kg_domain::{EnvironmentId, EnvironmentSpec};
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Kind {
-    Every,
-    Daily,
-    Weekdays,
-    Cron,
-    Once,
-}
+use crate::kagan::automations::draft::state::{Folder, Kind};
+use kg_domain::EnvironmentSpec;
 
 impl Kind {
     pub(super) const ALL: [Self; 5] = [
@@ -50,15 +42,6 @@ impl Kind {
             Self::Once => ("Once in", "minutes,"),
         }
     }
-}
-
-#[derive(Clone, PartialEq, Eq)]
-pub(super) enum Folder {
-    Project,
-    Worktree,
-    Personal,
-    Thread(EnvironmentId),
-    Kept(EnvironmentSpec),
 }
 
 impl Folder {

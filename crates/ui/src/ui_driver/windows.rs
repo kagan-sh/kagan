@@ -1,3 +1,4 @@
+use crate::ui_driver::crop::{ClientCrop, WindowRect};
 use std::path::Path;
 
 use gpui::Window;
@@ -36,7 +37,7 @@ pub(super) fn capture(target: isize, path: &Path) -> Result<(), OpError> {
     Ok(())
 }
 
-fn window_bounds(hwnd: HWND) -> Result<(super::WindowRect, super::ClientCrop), OpError> {
+fn window_bounds(hwnd: HWND) -> Result<(WindowRect, ClientCrop), OpError> {
     use windows::Win32::Foundation::{POINT, RECT};
     use windows::Win32::Graphics::Gdi::ClientToScreen;
     use windows::Win32::UI::WindowsAndMessaging::{GetClientRect, GetWindowRect};
@@ -52,13 +53,13 @@ fn window_bounds(hwnd: HWND) -> Result<(super::WindowRect, super::ClientCrop), O
             .ok()
             .map_err(|error| OpError::Failed(error.to_string()))?;
     }
-    let window = super::WindowRect {
+    let window = WindowRect {
         left: rect.left,
         top: rect.top,
         right: rect.right,
         bottom: rect.bottom,
     };
-    let crop = super::client_crop(
+    let crop = crate::ui_driver::crop::client_crop(
         window,
         (client_origin.x, client_origin.y),
         (client.right - client.left, client.bottom - client.top),

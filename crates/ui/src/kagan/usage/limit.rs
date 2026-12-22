@@ -6,7 +6,6 @@ use gpui::{
 use kg_kit::component::tooltip::Tooltip;
 use kg_kit::component::{ActiveTheme as _, h_flex};
 
-use super::view::mono;
 use crate::theme::{SpaceStep, Tone, TypeScale as _, fixed, space};
 use crate::ui_observe::UiObserveExt as _;
 use fixed::{USAGE_LABEL, USAGE_LEFT, USAGE_METER as METER, USAGE_PERCENT, USAGE_ROW as LIMIT_ROW};
@@ -218,4 +217,13 @@ pub(super) fn reset_text(at: i64, zone: jiff::tz::TimeZone) -> String {
                 .to_string()
         },
     )
+}
+
+pub(super) fn mono(text: String, tone: Hsla, cx: &App) -> AnyElement {
+    div()
+        .type_caption(cx)
+        .font_family(cx.theme().mono_font_family.clone())
+        .text_color(tone)
+        .child(text)
+        .into_any_element()
 }

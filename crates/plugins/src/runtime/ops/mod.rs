@@ -3,15 +3,14 @@ use std::path::PathBuf;
 use gpui::{AsyncApp, Entity};
 use kg_core::{Requester, Workspace};
 use kg_domain::{
-    Op, OpError, OpResult, Plugin, PluginId, PluginOp, PreferenceOp, ProjectId, ProjectOp, Slot,
-    SlotChoice, ThreadId, ThreadOp, UpdateTarget,
+    Op, OpError, OpResult, Plugin, PluginOp, PreferenceOp, ProjectId, ProjectOp, Slot, SlotChoice,
+    ThreadId, ThreadOp, UpdateTarget,
 };
 use serde_json::Value;
 
-use crate::ask::{Job, ask};
-use crate::host::activate;
-use crate::manifest::Grant;
-use crate::{Discovered, PluginHost, Result};
+use crate::ask::ask;
+use crate::jobs::Job;
+use crate::{PluginHost, Result};
 
 use approve::{choose, options};
 use config::config;
@@ -21,18 +20,10 @@ use install::{install, outdated, update, update_all};
 mod approve;
 mod config;
 mod develop;
+mod index;
 mod install;
 mod preview;
 mod rail;
-
-pub(crate) fn approved(record: &Plugin) -> Result<Grant> {
-    serde_json::from_value(record.approved.clone()).map_err(|error| {
-        OpError::Invalid(format!(
-            "plugin {}: the stored approval cannot be read; approve it again ({error})",
-            record.id
-        ))
-    })
-}
 
 pub(crate) async fn run(
     host: &Entity<PluginHost>,
@@ -106,8 +97,8 @@ pub(crate) async fn run(
             ..
         } => update_all(host, cx).await,
         PluginOp::Outdated => outdated(host, cx).await,
-        PluginOp::Index { op } => crate::index::run(host, op, cx).await,
-        PluginOp::Search { text } => crate::index::search(host, text, cx).await,
+        PluginOp::Index { op } => index::run(host, op, cx).await,
+        PluginOp::Search { text } => index::search(host, text, cx).await,
         PluginOp::Enable { id } => enable(host, id, cx).await,
         PluginOp::Disable { id } => disable(host, id, cx).await,
         PluginOp::Rail { id, action } => rail::rail(host, id, action, cx).await,
@@ -278,30 +269,4 @@ async fn cli(host: &Entity<PluginHost>, call: CliCall, cx: &mut AsyncApp) -> Res
         stdout: text("stdout"),
         stderr: text("stderr"),
     })
-}
-
-// Starts a plugin. A start that fails leaves its reason on the plugin, in place of any older one.
-async fn start(
-    host: &Entity<PluginHost>,
-    record: &Plugin,
-    discovered: Option<Discovered>,
-    cx: &mut AsyncApp,
-) -> Result<()> {
-    let started = activate(host, record, discovered, cx).await;
-    if let Err(error) = &started {
-        let (id, reason) = (record.id.clone(), error.to_string());
-        host.update(cx, |host, _| {
-            host.warnings.insert(id, reason);
-        });
-    }
-    if started.is_ok() {
-        host.update(cx, |host, _| host.clear_runtime_failure(&record.id));
-        crate::host::load_status(host, &record.id, cx).await;
-    }
-    started
-}
-
-fn record(host: &Entity<PluginHost>, id: &PluginId, cx: &mut AsyncApp) -> Result<Plugin> {
-    host.read_with(cx, |host, _| host.records.get(id).cloned())
-        .ok_or_else(|| OpError::NotFound(format!("plugin {id} is not installed")))
 }

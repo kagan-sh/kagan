@@ -8,7 +8,7 @@ use kg_core::Workspace;
 use kg_domain::KNOWN_PROGRAMS;
 use kg_domain::{
     Automation, AutomationOp, AutomationTime, EnvironmentSpec, Link, Op, OpResult, OptionChoice,
-    ProjectBranch, ProjectId, ProjectOp, program_label,
+    ProjectBranch, ProjectId, ProjectOp, TimeFlags, program_label,
 };
 use kg_kit::component::ActiveTheme as _;
 
@@ -44,11 +44,10 @@ fn add(project: &ProjectId, name: &str, every: u16) -> Op {
         project_id: project.clone(),
         program: program().into(),
         link: Link::Terminal,
-        every: Some(every),
-        daily: None,
-        weekdays: None,
-        cron: None,
-        in_minutes: None,
+        time: TimeFlags {
+            every: Some(every),
+            ..TimeFlags::default()
+        },
         environment: EnvironmentSpec::ProjectDefault,
         options: Vec::new(),
     })
@@ -61,11 +60,10 @@ fn add_once(project: &ProjectId, name: &str, program: &str, in_minutes: u16) -> 
         project_id: project.clone(),
         program: program.into(),
         link: Link::Terminal,
-        every: None,
-        daily: None,
-        weekdays: None,
-        cron: None,
-        in_minutes: Some(in_minutes),
+        time: TimeFlags {
+            in_minutes: Some(in_minutes),
+            ..TimeFlags::default()
+        },
         environment: EnvironmentSpec::ProjectDefault,
         options: Vec::new(),
     })
@@ -1755,11 +1753,10 @@ fn the_cron_reader_says_weekday_clocks_and_keeps_other_cron_as_written(cx: &mut 
             project_id: ProjectId("prj_kagan".into()),
             program: program().into(),
             link: Link::Terminal,
-            every: None,
-            daily: None,
-            weekdays: None,
-            cron: Some(expression.into()),
-            in_minutes: None,
+            time: TimeFlags {
+                cron: Some(expression.into()),
+                ..TimeFlags::default()
+            },
             environment: EnvironmentSpec::ProjectDefault,
             options: Vec::new(),
         });

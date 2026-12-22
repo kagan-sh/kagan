@@ -41,7 +41,7 @@ pub(super) fn row(kagan: &Kagan, slot: Slot, window: &mut Window, cx: &mut App) 
         .find(|(choice, _)| choice == &chosen)
         .map_or_else(|| chosen.to_string(), |(_, name)| name.clone());
     let id = format!("slot-{}", slot.id());
-    let focus = crate::kagan::tab_stop(window, cx, format!("{id}-focus"));
+    let focus = crate::design::tab_stop(window, cx, format!("{id}-focus"));
     let control = choice_trigger(&focus, &id, shown, move |menu, _, _| {
         slot_menu(menu, slot, &chosen, &choices)
     });

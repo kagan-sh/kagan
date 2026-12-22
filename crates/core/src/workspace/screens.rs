@@ -2,9 +2,9 @@ use gpui::{App, AsyncApp, WeakEntity};
 use kg_domain::ThreadId;
 use kg_store::ScreenRow;
 
+use crate::common::{closed, missing};
 use crate::host::database::Result;
 use crate::runtime::RuntimeTask;
-use crate::workspace::clock::{closed, missing};
 
 use super::{Workspace, WorkspaceEvent};
 

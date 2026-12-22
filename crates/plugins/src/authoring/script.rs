@@ -1,19 +1,17 @@
 //! Static checks for scripts: imports from `kagan/*` must name host exports the app declares.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use kg_domain::OpError;
 use tree_sitter::Node;
 
 use crate::Result;
 
-use super::development::javascript_parser;
-
 pub(crate) fn check(root: &Path) -> Result<()> {
     let exports = host_exports(root)?;
     let mut problems = Vec::new();
-    for script in super::development::plugin_scripts(root)? {
+    for script in plugin_scripts(root)? {
         let source = std::fs::read_to_string(&script)?;
         let shown = shown(root, &script);
         problems.extend(scan(&source, &shown, &exports)?);
@@ -23,6 +21,44 @@ pub(crate) fn check(root: &Path) -> Result<()> {
     } else {
         Err(OpError::Invalid(problems.join("\n")))
     }
+}
+
+pub(crate) fn plugin_scripts(root: &Path) -> Result<Vec<PathBuf>> {
+    let mut scripts = Vec::new();
+    let mut folders = vec![root.to_path_buf()];
+    while let Some(folder) = folders.pop() {
+        for entry in std::fs::read_dir(&folder)? {
+            let entry = entry?;
+            let file_type = entry.file_type()?;
+            if file_type.is_symlink() {
+                continue;
+            }
+            let path = entry.path();
+            let name = path
+                .file_name()
+                .unwrap_or_default()
+                .to_string_lossy()
+                .into_owned();
+            if file_type.is_dir() {
+                if !name.starts_with('.') && name != "node_modules" {
+                    folders.push(path);
+                }
+            } else if file_type.is_file()
+                && path.extension().is_some_and(|extension| extension == "js")
+            {
+                scripts.push(path);
+            }
+        }
+    }
+    scripts.sort();
+    Ok(scripts)
+}
+
+pub(crate) fn javascript_parser()
+-> std::result::Result<tree_sitter::Parser, tree_sitter::LanguageError> {
+    let mut parser = tree_sitter::Parser::new();
+    parser.set_language(&tree_sitter_javascript::LANGUAGE.into())?;
+    Ok(parser)
 }
 
 fn host_exports(root: &Path) -> Result<BTreeMap<String, BTreeSet<String>>> {

@@ -681,7 +681,7 @@ async fn a_screen_of_a_long_archived_thread_is_dropped_at_start(cx: &mut TestApp
     let dir = fixture.dir.path().to_path_buf();
     let fixture = fixture
         .restart(cx, move |store| {
-            let now = crate::workspace::now();
+            let now = crate::common::now();
             for (id, archived) in [("thr_long_ago", Timestamp(1)), ("thr_just_now", now)] {
                 let mut record = idle_thread(id, project.clone());
                 record.archived_at = Some(archived);

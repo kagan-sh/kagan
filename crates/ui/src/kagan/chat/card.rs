@@ -1,3 +1,4 @@
+use crate::kagan::chat::{ids, kind};
 use std::rc::Rc;
 
 use gpui::prelude::FluentBuilder as _;
@@ -11,12 +12,8 @@ use kg_kit::component::ActiveTheme as _;
 use kg_kit::component::tooltip::Tooltip;
 
 use crate::design::{SpaceStep, space};
-use crate::kagan::ask_form;
-use crate::kagan::attention;
-use crate::kagan::chat::ChatView;
-use crate::kagan::chat::kind;
-use crate::kagan::chat::work;
-use crate::kagan::question;
+use crate::kagan::chat::view::ChatView;
+use crate::kagan::{ask_form, attention, question};
 use crate::theme::TypeScale as _;
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
@@ -125,7 +122,7 @@ pub(super) fn approval_card(
         })
     };
     div()
-        .id(work::named("approval", &asked.id.0))
+        .id(ids::named("approval", &asked.id.0))
         .child(question::permission_card(
             asked,
             Some(detail),

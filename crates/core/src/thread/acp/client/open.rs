@@ -2,23 +2,38 @@ use std::path::PathBuf;
 
 use futures::channel::mpsc;
 
-use super::super::adapter;
-use super::super::guard;
-use super::super::map;
-use super::super::option::Options;
-use super::super::proto::{Connection, RpcError, SessionEvent};
-use super::super::startup::{self, Progress, Stop, Timing};
-use super::super::wire::{
+use crate::runtime::Runtime;
+use crate::thread::acp::active::Active;
+use crate::thread::acp::adapter;
+use crate::thread::acp::event::{AcpError, AcpEvent, Replay, Restored, SessionSupport};
+use crate::thread::acp::guard;
+use crate::thread::acp::link::AcpCommand;
+use crate::thread::acp::link::FileSupport;
+use crate::thread::acp::map;
+use crate::thread::acp::option::Options;
+use crate::thread::acp::proto::{Connection, RpcError, SessionEvent};
+use crate::thread::acp::start::{Opening, Session};
+use crate::thread::acp::startup::{self, Stop, Timing};
+use crate::thread::acp::transport::Progress;
+use crate::thread::acp::wire::{
     ClientCapabilities, ClientSessionCapabilities, ForkSessionRequest, ForkSessionResponse,
     InitializeRequest, InitializeResponse, LoadSessionRequest, LoadSessionResponse, McpServerStdio,
     Meta, NewSessionRequest, NewSessionResponse, ProtocolVersion, SessionCursorsCapabilities,
     SystemPrompt,
 };
+use crate::thread::program::AdapterRun;
+
 use super::serve::serve;
-use super::{
-    AcpError, AcpEvent, Active, FileSupport, Opening, Replay, Restored, Session, SessionSupport,
-    Wiring,
-};
+
+pub(super) struct Wiring<'a> {
+    pub(super) folder: PathBuf,
+    pub(super) session: Session,
+    pub(super) adapter: Option<AdapterRun>,
+    pub(super) events: &'a async_channel::Sender<AcpEvent>,
+    pub(super) commands: async_channel::Receiver<AcpCommand>,
+    pub(super) runtime: &'a Runtime,
+    pub(super) progress: Progress,
+}
 
 struct Handshake {
     files: FileSupport,

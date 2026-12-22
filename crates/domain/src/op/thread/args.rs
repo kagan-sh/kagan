@@ -9,7 +9,7 @@ use serde_json::Value;
 
 use crate::{InteractionOption, Link, PluginId, ProjectId, ThreadId, Visibility};
 
-use super::super::{EnvironmentSpec, environment::environment_spec, json};
+use crate::op::{EnvironmentSpec, environment::environment_spec, text::json};
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Args)]
 #[serde(rename_all = "camelCase")]
@@ -181,8 +181,6 @@ pub const EVENTS_PAGE: u32 = 200;
 pub const EVENTS_PAGE_MAX: u32 = 1000;
 /// The longest search text, in characters. Its refusal names this number.
 pub const SEARCH_TEXT_MAX: usize = 256;
-/// The most bytes a paste, a send, a steer, a queued edit, an input, a report or a browser fill carries.
-pub const TEXT_MAX: usize = 1024 * 1024;
 
 fn split_kv(raw: &str, trim: bool, usage: &'static str) -> Result<(String, String), &'static str> {
     let (key, value) = raw.split_once('=').ok_or(usage)?;

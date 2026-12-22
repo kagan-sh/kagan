@@ -1,8 +1,10 @@
-use crate::theme::TypeScale as _;
+use crate::kagan::sidebar::marks::{icon_button, icon_command};
+use crate::kagan::sidebar::state::{Event, Kind, PROJECT_ROW, Row, Sidebar};
+use crate::theme::{FOCUS_WIDTH, SpaceStep, TypeScale as _, control_height, fixed, radius, space};
 
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, App, ClickEvent, Context, DragMoveEvent, ElementId, Entity, FocusHandle,
+    AnyElement, App, Context, DragMoveEvent, ElementId, Entity, FocusHandle,
     InteractiveElement as _, IntoElement, ParentElement as _, Role, SharedString, Styled as _,
     WeakEntity, Window, div, px,
 };
@@ -10,13 +12,12 @@ use kg_domain::{ProjectId, ProjectKind};
 use kg_kit::component::ActiveTheme as _;
 use kg_kit::component::menu::{ContextMenuExt as _, PopupMenu};
 use kg_kit::component::tooltip::Tooltip;
-use kg_kit::component::{Icon, IconName, h_flex};
+use kg_kit::component::{IconName, h_flex};
 
 use super::order::{DragProject, Place};
 
 use crate::design::{IconButton, Row as DesignRow};
 use crate::kagan::controls::{control, tip};
-use crate::theme::{FOCUS_WIDTH, SpaceStep, control_height, fixed, radius, space};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 
@@ -24,7 +25,6 @@ use super::marks::{
     project_menu, project_text_ids, row_actions, row_marks, row_text, row_tip, thread_controls,
     thread_indent,
 };
-use super::{Event, Kind, Row, Sidebar};
 
 pub(super) fn project_line(
     row: &Row,
@@ -263,7 +263,7 @@ fn row_controls(controls: RowControls, focused: bool, cx: &mut Context<Sidebar>)
         .child(icon_command(
             format!("project-new-{id}"),
             started.clone(),
-            tip(&started, &crate::kagan::NewThread, cx),
+            tip(&started, &crate::kagan::actions::NewThread, cx),
             IconName::Plus,
             cx.listener(move |_, _, _, cx| {
                 cx.emit(Event::Project(start_id.clone()));
@@ -308,36 +308,10 @@ fn row_controls(controls: RowControls, focused: bool, cx: &mut Context<Sidebar>)
         .into_any_element()
 }
 
-pub(super) fn icon_command(
-    id: String,
-    name: String,
-    tooltip: String,
-    icon: impl Into<Icon>,
-    on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
-) -> impl IntoElement {
-    let facts = Facts::button(name.clone());
-    let button = icon_button(&id, name, tooltip, icon, on_click);
-    control(ElementId::Name(id.into()), facts, button)
-}
-
-pub(super) fn icon_button(
-    id: &str,
-    name: String,
-    tooltip: String,
-    icon: impl Into<Icon>,
-    on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
-) -> IconButton {
-    IconButton::new(format!("{id}-control"), icon, name)
-        .tooltip(tooltip)
-        // A row is the one Tab stop; its hover controls are reached by hover, click or keys.
-        .skip_tab()
-        .on_click(on_click)
-}
-
 pub(super) fn row_identity(kind: &Kind) -> String {
     match kind {
-        Kind::Project { id, .. } => format!("{}{id}", super::PROJECT_ROW),
-        Kind::Thread { id, .. } => super::thread_row(id),
+        Kind::Project { id, .. } => format!("{PROJECT_ROW}{id}"),
+        Kind::Thread { id, .. } => crate::kagan::sidebar::state::thread_row(id),
     }
 }
 
@@ -349,7 +323,7 @@ pub(super) fn row_line(
     cx: &mut Context<Sidebar>,
 ) -> AnyElement {
     let id = row_identity(&row.kind);
-    let focus = crate::kagan::tab_stop(window, cx, SharedString::from(id.clone()));
+    let focus = crate::design::tab_stop(window, cx, SharedString::from(id.clone()));
     sidebar.add_row(id.clone(), focus.clone());
     let focused = focus.is_focused(window);
     let popup = match &row.kind {
@@ -506,7 +480,7 @@ mod tests {
     use kg_domain::{ProjectId, ProjectKind};
 
     use super::row_face;
-    use crate::kagan::sidebar::{Kind, Row, Sidebar};
+    use crate::kagan::sidebar::state::{Kind, Row, Sidebar};
     use crate::tests::kagan::open;
     use crate::theme::{Density, ThemeState};
 

@@ -5,9 +5,10 @@ use gpui::{AsyncApp, Entity, WeakEntity};
 use kg_domain::{OpError, OpResult, ProjectId, Skill, SkillOp, SkillSource};
 
 use crate::Workspace;
+use crate::common::{closed, missing};
 use crate::host::database::Result;
 use crate::runtime::Runtime;
-use crate::workspace::{WorkspaceEvent, closed, missing};
+use crate::workspace::WorkspaceEvent;
 
 mod template;
 
@@ -96,7 +97,7 @@ mod hash_tree;
 mod plugin_commands;
 pub use hash_tree::hash_tree;
 
-use catalog::{Catalog, Loaded, materialize, read, shared, valid_name, write};
+use catalog::{Catalog, Loaded, materialize, read, reserved, shared, valid_name, write};
 
 pub(crate) async fn catalog(
     this: &WeakEntity<Workspace>,
@@ -169,11 +170,6 @@ pub(crate) async fn catalog(
 }
 /// The tool core serves itself, so a thread can read a skill without the plugin host.
 pub(crate) const SKILL_LOAD: &str = "skill_load";
-
-/// Skills named `kg-…` are kagan's own; a person's or a project's skill cannot take the name.
-pub(crate) fn reserved(name: &str) -> bool {
-    name.starts_with("kg-")
-}
 
 static MIRROR: OnceLock<Arc<tokio::sync::Mutex<()>>> = OnceLock::new();
 

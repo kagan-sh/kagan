@@ -11,7 +11,7 @@ use kg_script::{CallId, Response, Script, ScriptError, ScriptErrorKind};
 
 use crate::area::{enter_app, with_app};
 use crate::host::PluginHost;
-use crate::module::{HostError, HostFuture, HostValue};
+use crate::module::{HostError, HostFuture, HostModule, HostValue};
 use crate::runtime::{app_runtime, async_runtime};
 
 pub(crate) const FOREGROUND_WINDOW: Duration = Duration::from_secs(5);
@@ -94,6 +94,27 @@ impl Bridge {
     }
 }
 
+impl HostModule {
+    pub(crate) fn bind(self, bridge: &Bridge) -> kg_script::HostModule {
+        let mut module = kg_script::HostModule::new(self.name);
+        for (name, body) in self.functions {
+            module = module.function(name, move |args| body(&args));
+        }
+        for (name, body) in self.async_functions {
+            let bridge = bridge.clone();
+            module = module.async_function(name, move |args, call| {
+                let future = body(&args)?;
+                bridge.resolve_value(call, future);
+                Ok(())
+            });
+        }
+        if let Some(declarations) = self.declarations {
+            module = module.declarations(declarations);
+        }
+        module
+    }
+}
+
 async fn on_worker<R: Send + Unpin + 'static>(
     runtime: &kg_core::Runtime,
     future: impl Future<Output = R> + Send + 'static,
@@ -120,24 +141,17 @@ async fn on_worker<R: Send + Unpin + 'static>(
     }
 }
 
-pub(crate) struct Runtime {
-    _driver: Task<()>,
-}
-
-impl Runtime {
-    pub(crate) fn start(
-        cx: &mut Context<PluginHost>,
-        id: PluginId,
-        script: Script,
-        bridge: Bridge,
-        wakeup: async_channel::Receiver<()>,
-    ) -> Self {
-        let script = Rc::new(RefCell::new(script));
-        let driver = cx.spawn(async move |this, cx| {
-            drive(this, cx, &script, &bridge, &wakeup, &id).await;
-        });
-        Self { _driver: driver }
-    }
+pub(crate) fn start(
+    cx: &mut Context<PluginHost>,
+    id: PluginId,
+    script: Script,
+    bridge: Bridge,
+    wakeup: async_channel::Receiver<()>,
+) -> Task<()> {
+    let script = Rc::new(RefCell::new(script));
+    cx.spawn(async move |this, cx| {
+        drive(this, cx, &script, &bridge, &wakeup, &id).await;
+    })
 }
 
 struct Step {

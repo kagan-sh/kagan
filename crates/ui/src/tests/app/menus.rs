@@ -12,7 +12,7 @@ use kg_domain::{Op, SelectMode, ThreadOp, WindowOp};
 use kg_kit::component::WindowExt as _;
 use kg_kit::component::input::{Copy, Cut, Paste, Redo, SelectAll, Undo};
 
-use crate::kagan::menus::{About, Close, Docs, Hide, HideOthers, Minimize, Quit, ShowAll, Zoom};
+use crate::kagan::actions::{About, Close, Docs, Hide, HideOthers, Minimize, Quit, ShowAll, Zoom};
 
 use super::activity::install_timer_status;
 #[cfg(unix)]
@@ -35,11 +35,11 @@ fn the_menu_bar_lists_the_standard_commands(cx: &mut TestAppContext) {
     );
     assert_app_menu(&menus[0]);
     assert_eq!(labels(&menus[1]), ["New Thread", "Add Project…", "Close"]);
-    assert!(is_action::<crate::kagan::NewThread>(item(
+    assert!(is_action::<crate::kagan::actions::NewThread>(item(
         &menus[1],
         "New Thread"
     )));
-    assert!(is_action::<crate::kagan::AddProject>(item(
+    assert!(is_action::<crate::kagan::actions::AddProject>(item(
         &menus[1],
         "Add Project…"
     )));

@@ -2,15 +2,13 @@ use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard};
-use std::time::{Duration, Instant};
+use std::sync::{Arc, Mutex};
 
 use async_channel::{Sender, TrySendError};
 use gpui::Entity;
 use kg_domain::PluginId;
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 
-use crate::Level;
 use crate::area::{error, from_host, to_host, with_app};
 use crate::manifest::{Grant, Sidecar as SidecarGrant};
 use crate::module::{HostArguments, HostError, HostFuture, HostModule, HostValue};
@@ -19,150 +17,24 @@ use crate::runtime::error_kind::{HostErrorKind, unloaded};
 use crate::secret::Store;
 
 static NEXT: AtomicU64 = AtomicU64::new(1);
-const CRASH_WINDOW: Duration = Duration::from_secs(600);
-const GIVE_UP_CRASHES: usize = 3;
-const OUTPUT_TAIL: usize = 16 * 1024;
-const RESTART_DELAYS: [Duration; 2] = [Duration::from_secs(1), Duration::from_secs(5)];
 
 pub(crate) const DECLARATIONS: &str = include_str!("sidecar.d.ts");
 
+mod state;
 mod supervisor;
 
+use state::{Active, Inner, RunConfig, Shared, crash_limit_summary, program_label};
+#[cfg(test)]
+pub(crate) use state::{Restart, restart_policy};
+pub(crate) use state::{SidecarState, SidecarStatus};
 #[cfg(test)]
 pub(crate) use supervisor::bind_port;
 use supervisor::{Run, make_status};
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "lowercase")]
-pub(crate) enum SidecarState {
-    Starting,
-    Running,
-    Restarting,
-    Stopped,
-    Failed,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "kebab-case")]
-pub(crate) enum SidecarReason {
-    Crashed,
-    PortBusy,
-    Invalid,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct SidecarStatus {
-    pub(crate) seq: u64,
-    pub(crate) program: String,
-    pub(crate) state: SidecarState,
-    pub(crate) port: u16,
-    pub(crate) pid: Option<u32>,
-    pub(crate) restarts: u32,
-    pub(crate) exit_code: Option<i32>,
-    pub(crate) reason: Option<SidecarReason>,
-    pub(crate) tail: String,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Restart {
-    After(Duration),
-    GiveUp,
-}
-
-pub(crate) fn restart_policy(crashes: &[Instant], now: Instant) -> Restart {
-    let recent = crashes
-        .iter()
-        .filter(|at| now.saturating_duration_since(**at) <= CRASH_WINDOW)
-        .count();
-    if recent <= 1 {
-        Restart::After(RESTART_DELAYS[0])
-    } else if recent < GIVE_UP_CRASHES {
-        Restart::After(RESTART_DELAYS[1])
-    } else {
-        Restart::GiveUp
-    }
-}
-
-pub(super) fn crash_limit_summary(program: &str) -> String {
-    format!(
-        "{program} stopped {GIVE_UP_CRASHES} times in {} minutes",
-        CRASH_WINDOW.as_secs() / 60
-    )
-}
 
 #[derive(Clone)]
 pub(crate) struct Sidecar {
     shared: Arc<Shared>,
     processes: Entity<Processes>,
-}
-
-struct Shared {
-    id: PluginId,
-    data_dir: PathBuf,
-    grant: Vec<SidecarGrant>,
-    secrets: Store,
-    inner: Mutex<Inner>,
-}
-
-struct Inner {
-    status: Option<SidecarStatus>,
-    seq: u64,
-    closed: bool,
-    active: Option<Active>,
-    backoff: Option<Instant>,
-    waiters: Vec<(u64, Sender<()>)>,
-    next_waiter: u64,
-}
-
-impl Inner {
-    fn notify(&mut self) {
-        for (_, sender) in std::mem::take(&mut self.waiters) {
-            let _ = sender.try_send(());
-        }
-    }
-
-    fn publish(&mut self, status: SidecarStatus) -> SidecarStatus {
-        self.seq += 1;
-        let status = SidecarStatus {
-            seq: self.seq,
-            ..status
-        };
-        self.status = Some(status.clone());
-        self.notify();
-        status
-    }
-}
-
-struct Active {
-    kill: Sender<()>,
-    config: RunConfig,
-    stop_requested: bool,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-struct RunConfig {
-    program: String,
-    args: Vec<String>,
-    port: u16,
-    env: BTreeMap<String, String>,
-}
-
-impl Shared {
-    fn lock(&self) -> MutexGuard<'_, Inner> {
-        kg_process::lock(&self.inner)
-    }
-
-    fn log(&self, level: Level, message: &str) {
-        self.secrets.note(&self.id, level, message);
-    }
-}
-
-fn program_label(program: &str) -> &str {
-    Path::new(program)
-        .file_name()
-        .and_then(|name| name.to_str())
-        .unwrap_or(program)
 }
 
 impl Sidecar {
@@ -236,7 +108,7 @@ impl Sidecar {
     }
 
     #[cfg(all(test, unix))]
-    pub(crate) fn backoff_deadline(&self) -> Option<Instant> {
+    pub(crate) fn backoff_deadline(&self) -> Option<std::time::Instant> {
         self.shared.lock().backoff
     }
 

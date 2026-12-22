@@ -7,10 +7,11 @@ use kg_domain::Role;
 use kg_kit::component::ActiveTheme as _;
 use kg_kit::component::tooltip::Tooltip;
 
-use super::super::part::MessageMark;
+use super::ChatView;
 use super::card::Card;
-use super::{ChatView, visible};
 use crate::design::{self, Diamond, SpaceStep, TypeScale as _, fixed, radius, space};
+use crate::kagan::chat::meridian::plot::visible;
+use crate::kagan::chat::part::MessageMark;
 use crate::theme::mono_width;
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
@@ -148,7 +149,7 @@ fn row(
                 .font_family(mono)
                 .type_caption(cx)
                 .text_color(cx.theme().muted_foreground)
-                .child(super::super::message::clock(mark.at)),
+                .child(crate::kagan::chat::message::clock(mark.at)),
         )
         .child(if user {
             Diamond::Ran.mark(fixed::MERIDIAN_TICK, cx)

@@ -2,7 +2,7 @@ use std::path::{Path, PathBuf};
 
 use kg_domain::ThreadId;
 
-use super::Retirement;
+use super::checkout::Retirement;
 use crate::host::database::{Database, Result};
 use crate::runtime::Runtime;
 

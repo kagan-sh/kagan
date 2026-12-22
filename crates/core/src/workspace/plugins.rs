@@ -9,8 +9,8 @@ use serde_json::Value;
 use crate::host::database::Result;
 
 use super::Workspace;
-use super::clock::closed;
 use crate::PluginRequest;
+use crate::common::closed;
 
 pub(crate) async fn forward(
     this: &WeakEntity<Workspace>,

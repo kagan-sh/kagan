@@ -1,15 +1,41 @@
 use std::collections::BTreeSet;
 use std::path::Path;
 
+use kg_domain::OpError;
 use serde_json::Value;
 
 use super::{
-    Area, Error, FetchKind, LOCAL_FETCH_CAP, MAX_EVERY, MAX_SIDECAR, MAX_SIDECAR_PORTS, Manifest,
-    Setting, cli, fetch, inside, parse_fetch_host, read_root, settings,
+    Area, Error, FILE, FetchKind, LOCAL_FETCH_CAP, MAX_EVERY, MAX_SIDECAR, MAX_SIDECAR_PORTS,
+    Manifest, Setting, agent_text, cli, fetch, inside, parse_fetch_host, programs, read_root,
+    settings,
 };
 
+pub(crate) fn read(root: &Path, data_dir: &Path) -> Result<Manifest, OpError> {
+    let invalid = |error: Error| OpError::Invalid(format!("{FILE} in {}: {error}", root.display()));
+    let text = std::fs::read_to_string(root.join(FILE))
+        .map_err(|source| invalid(Error::Read { source }))?;
+    let value: Value = serde_json::from_str(&text).map_err(|error| invalid(error.into()))?;
+    let Value::Object(_) = &value else {
+        return Err(invalid(Error::Invalid("must be a JSON object".into())));
+    };
+    check_setting_fields(&value).map_err(invalid)?;
+    let mut manifest: Manifest =
+        serde_json::from_value(value).map_err(|error| invalid(error.into()))?;
+    for key in manifest
+        .commands
+        .iter_mut()
+        .filter_map(|command| command.key.as_mut())
+    {
+        *key = crate::command::checked_key(key, kg_domain::KeyPlatform::host())
+            .map_err(|error| invalid(Error::Invalid(error.to_string())))?;
+    }
+    manifest.check(root, data_dir).map_err(invalid)?;
+    manifest.text_hash = agent_text::hash(&manifest, root).map_err(invalid)?;
+    Ok(manifest)
+}
+
 // Serde refuses an unknown field without naming the setting key, so the check runs on the raw JSON.
-pub(super) fn check_setting_fields(value: &Value) -> Result<(), Error> {
+fn check_setting_fields(value: &Value) -> Result<(), Error> {
     let Some(settings) = value.get("settings").and_then(Value::as_object) else {
         return Ok(());
     };
@@ -32,7 +58,7 @@ pub(super) fn check_setting_fields(value: &Value) -> Result<(), Error> {
 }
 
 impl Manifest {
-    pub(super) fn check(&self, root: &Path, data_dir: &Path) -> Result<(), Error> {
+    fn check(&self, root: &Path, data_dir: &Path) -> Result<(), Error> {
         self.ui.check()?;
         for panel in &self.ui.panels {
             if let Some(web) = panel.web.as_deref() {
@@ -128,10 +154,14 @@ impl Manifest {
         else {
             return Ok(());
         };
-        let plain = |text: &str| !text.chars().any(crate::strip::forbidden_status_char);
+        let plain = |text: &str| {
+            !text
+                .chars()
+                .any(crate::contributions::forbidden_status_char)
+        };
         match self.commands.iter().find(|command| command.id == id) {
             Some(command)
-                if command.when == crate::commands::CommandWhen::Always
+                if command.when == crate::command::CommandWhen::Always
                     && plain(&command.id)
                     && plain(&command.title) =>
             {
@@ -154,16 +184,16 @@ impl Manifest {
                     "commands need unique nonempty ids and titles".into(),
                 ));
             }
-            if command.header && command.when != crate::commands::CommandWhen::Thread {
+            if command.header && command.when != crate::command::CommandWhen::Thread {
                 return Err(Error::Invalid("a header command needs when thread".into()));
             }
-            if command.menu && command.when != crate::commands::CommandWhen::Thread {
+            if command.menu && command.when != crate::command::CommandWhen::Thread {
                 return Err(Error::Invalid("a menu command needs when thread".into()));
             }
-            if command.prompt && command.when != crate::commands::CommandWhen::Thread {
+            if command.prompt && command.when != crate::command::CommandWhen::Thread {
                 return Err(Error::Invalid("a prompt command needs when thread".into()));
             }
-            if command.settings && command.when != crate::commands::CommandWhen::Always {
+            if command.settings && command.when != crate::command::CommandWhen::Always {
                 return Err(Error::Invalid(
                     "a settings command needs when always".into(),
                 ));
@@ -175,13 +205,13 @@ impl Manifest {
             }
             if command.description.as_ref().is_some_and(|description| {
                 description.trim().is_empty()
-                    || description.chars().count() > crate::commands::DESCRIPTION_CAP
+                    || description.chars().count() > crate::command::DESCRIPTION_CAP
                     || description.chars().any(kg_domain::unsafe_char)
             }) {
                 return Err(Error::Invalid(format!(
                     "command {:?} description must be one plain line of at most {} characters",
                     command.id,
-                    crate::commands::DESCRIPTION_CAP
+                    crate::command::DESCRIPTION_CAP
                 )));
             }
         }
@@ -224,7 +254,7 @@ impl Manifest {
     }
 
     pub(super) fn check_hotkeys(&self) -> Result<(), Error> {
-        if self.settings.contains_key(crate::commands::BINDINGS) {
+        if self.settings.contains_key(crate::command::BINDINGS) {
             return Err(Error::Invalid(
                 "$hotkeys is reserved for keyboard shortcuts".into(),
             ));
@@ -305,10 +335,10 @@ impl Manifest {
                     return Err(Error::Invalid(failure));
                 }
             }
-            if matches!(setting, Setting::Secret { .. }) && key.len() > crate::secret::MAX_KEY {
+            if matches!(setting, Setting::Secret { .. }) && key.len() > settings::MAX_KEY {
                 return Err(Error::Invalid(format!(
                     "secret setting {key} needs a key of at most {} bytes",
-                    crate::secret::MAX_KEY
+                    settings::MAX_KEY
                 )));
             }
         }
@@ -348,7 +378,7 @@ impl Manifest {
 
     pub(super) fn check_native(&self, data_dir: &Path) -> Result<(), Error> {
         for program in &self.powers.run {
-            fetch::check_program(program, data_dir)?;
+            programs::check_program(program, data_dir)?;
         }
         Ok(())
     }
@@ -389,7 +419,7 @@ impl Manifest {
                     entry.program
                 )));
             }
-            fetch::check_sidecar_program(entry, data_dir)?;
+            programs::check_sidecar_program(entry, data_dir)?;
         }
         Ok(())
     }
@@ -409,11 +439,11 @@ impl Manifest {
                     download.host
                 )));
             }
-            if !(1..=crate::downloads::HARD_MAX_DOWNLOAD_BYTES).contains(&download.max_bytes) {
+            if !(1..=fetch::HARD_MAX_DOWNLOAD_BYTES).contains(&download.max_bytes) {
                 return Err(Error::Invalid(format!(
                     "downloads from {} allows 1 to {} bytes, not {}",
                     download.host,
-                    crate::downloads::HARD_MAX_DOWNLOAD_BYTES,
+                    fetch::HARD_MAX_DOWNLOAD_BYTES,
                     download.max_bytes
                 )));
             }

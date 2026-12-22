@@ -1,4 +1,5 @@
-use super::{ClientCrop, WindowRect, client_crop, no_window_message};
+use super::no_window_message;
+use crate::ui_driver::crop::{ClientCrop, WindowRect, client_crop};
 
 #[test]
 fn a_missing_window_says_how_to_get_one() {

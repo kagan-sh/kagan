@@ -71,14 +71,48 @@ fn automation_add(project_id: crate::ProjectId, name: &str, body: &str) -> Op {
         project_id,
         program: "claude".into(),
         link: crate::Link::Terminal,
-        every: Some(5),
-        daily: None,
-        weekdays: None,
-        cron: None,
-        in_minutes: None,
+        time: crate::TimeFlags {
+            every: Some(5),
+            ..crate::TimeFlags::default()
+        },
         environment: crate::EnvironmentSpec::ProjectDefault,
         options: Vec::new(),
     })
+}
+
+#[test]
+fn an_automation_op_keeps_its_time_flags_beside_its_other_fields() {
+    let op = automation_add(crate::ProjectId("prj_1".into()), "Morning", "ping");
+    let mut wire = serde_json::to_value(&op).unwrap();
+    let fields = wire.pointer_mut("/automation/add").unwrap();
+    assert_eq!(fields["every"], 5);
+    assert!(
+        fields
+            .get("inMinutes")
+            .is_some_and(serde_json::Value::is_null)
+    );
+    let fields = fields.as_object_mut().unwrap();
+    fields.retain(|_, value| !value.is_null());
+    assert_eq!(serde_json::from_value::<Op>(wire).unwrap(), op);
+}
+
+#[test]
+fn time_flags_name_exactly_one_time() {
+    let now = crate::Timestamp(1_000);
+    let every = crate::TimeFlags {
+        every: Some(5),
+        ..crate::TimeFlags::default()
+    };
+    let twice = crate::TimeFlags {
+        in_minutes: Some(5),
+        ..every.clone()
+    };
+    assert_eq!(
+        every.time(now),
+        Ok(crate::AutomationTime::Every { minutes: 5 })
+    );
+    assert!(twice.time(now).is_err());
+    assert!(crate::TimeFlags::default().time(now).is_err());
 }
 
 fn default_off_macos_keys(mut check: impl FnMut(&str, crate::KeyPlatform, &str, &str)) {

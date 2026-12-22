@@ -1,9 +1,9 @@
-use super::super::languages::Spec;
-use super::super::{
+use super::prev_nonspace;
+use crate::kagan::review::syntax::tokenizer::languages::Spec;
+use crate::kagan::review::syntax::tokenizer::lex::{
     Expect, Token, byte, classify, emit, ident_end, is_ident_start, next_nonspace_byte, number_end,
     punctuation_or_step, skip_trivia, string_token,
 };
-use super::prev_nonspace;
 
 fn css_hash(text: &str, i: usize, in_value: bool, base: usize, out: &mut Vec<Token>) -> usize {
     let bytes = text.as_bytes();

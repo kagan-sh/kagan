@@ -1,8 +1,17 @@
-use super::{Changes, Kagan, Layout, Plugins, Shown, TITLE, window::release_window};
+use super::{Changes, Kagan, Layout, Plugins, Shown, window::release_window};
 use super::{
-    activity, archived, attention, browser, changes, chat, details, layout, picker, review, right,
-    screen, settings, shown, sidebar, start, surface, tabs,
+    activity, attention, changes, chat, details, layout, picker, review, settings, sidebar, surface,
 };
+use crate::kagan::actions::TITLE;
+use crate::kagan::activity::state::Strip;
+use crate::kagan::archived::state::Page;
+use crate::kagan::browser::state::Browser;
+use crate::kagan::settings::state::SettingsState;
+use crate::kagan::shown::state::TitleState;
+use crate::kagan::start::state::StartState;
+use crate::kagan::surface::state::SlotState;
+use crate::kagan::tabs::state::Tabs;
+use crate::kagan::toast::state::Toasts;
 use std::collections::BTreeSet;
 
 use gpui::{AnyElement, AppContext as _, Context, Entity, Subscription, Task, Window};
@@ -17,8 +26,10 @@ impl Kagan {
         let picker = cx.new(|cx| picker::Picker::new(window, cx));
         let columns = cx.new(|_| ResizableState::default());
         let prefs = settings::state(cx);
-        let archived = cx.new(|cx| archived::Page::new(window, cx));
-        let sidebar = cx.new(|cx| sidebar::Sidebar::new(workspace.read(cx).sidebar(cx), cx));
+        let archived = cx.new(|cx| Page::new(window, cx));
+        let sidebar = cx.new(|cx| {
+            crate::kagan::sidebar::state::Sidebar::new(workspace.read(cx).sidebar(cx), cx)
+        });
         // A chord's first key draws in the activity strip; redraw when pending input changes.
         let mut last_pending: Vec<gpui::Keystroke> = Vec::new();
         let mut subscriptions = Vec::from(listen(&workspace, &picker, &columns, window, cx));
@@ -46,8 +57,8 @@ impl Kagan {
             cx.on_release(release_window),
         ]);
         let mut this = Self {
-            start: start::StartState::default(),
-            screen: screen::Screen::new(),
+            start: StartState::default(),
+            screen: crate::kagan::screen::state::Screen::new(),
             terminal_font_size: kg_domain::prefs::TERMINAL_FONT_DEFAULT,
             terminal_font_epoch: 0,
             window_title: TITLE.to_owned(),
@@ -62,7 +73,7 @@ impl Kagan {
             header_first: None,
             header_group: cx.focus_handle(),
             surface_close_focus: cx.focus_handle().tab_stop(true),
-            slots: surface::SlotState::default(),
+            slots: SlotState::default(),
             typing: false,
             quiet: Task::ready(()),
             on_screen: BTreeSet::new(),
@@ -70,11 +81,11 @@ impl Kagan {
             typed_watch: None,
             changes: Changes::new(),
             details: cx.new(|_| details::Details::default()),
-            tabs: tabs::Tabs::new(None),
+            tabs: Tabs::new(None),
             review_drafts: review::Drafts::default(),
             agent_annotations: review::AgentAnnotations::default(),
             plugins: Plugins::new(window, cx),
-            right: right::Sidebar::new(cx),
+            right: crate::kagan::right::state::Sidebar::new(cx),
             layout: Layout::default(),
             viewport: window.viewport_size().width,
             prefs,
@@ -84,20 +95,20 @@ impl Kagan {
             },
             left_overlay_focus: cx.focus_handle().tab_stop(true),
             start_on_load: None,
-            settings: settings::SettingsState::new(window, cx),
+            settings: SettingsState::new(window, cx),
             settling: false,
             columns,
             window: window.window_handle(),
-            title: shown::TitleState::default(),
+            title: TitleState::default(),
             open_thread: None,
             archived,
-            browser: browser::Browser::new(window, cx),
+            browser: Browser::new(window, cx),
             link_menu: None,
             _subscriptions: subscriptions,
             setup_replay: false,
             agent_scan: None,
-            toasts: super::toast::Toasts::new(cx.focus_handle()),
-            activity: activity::Strip::new(cx),
+            toasts: Toasts::new(cx.focus_handle()),
+            activity: Strip::new(cx),
             _poll: changes::poll_open_changes(cx),
             commands: None,
             focus_row_on_paint: None,
@@ -140,7 +151,7 @@ impl Kagan {
         let newest = self.listed(cx).next().map(|thread| thread.id.clone());
         match newest {
             Some(newest) => {
-                let row = sidebar::thread_row(&newest);
+                let row = crate::kagan::sidebar::state::thread_row(&newest);
                 self.select(newest, window, cx);
                 // The keyboard starts on the row, a named control, not in a program: a reader has
                 // an anchor, and a stray keystroke cannot reach a shell. Enter opens the thread.
@@ -246,7 +257,7 @@ impl Kagan {
 }
 
 fn watch_sidebar(
-    sidebar: &Entity<sidebar::Sidebar>,
+    sidebar: &Entity<crate::kagan::sidebar::state::Sidebar>,
     window: &mut Window,
     cx: &mut Context<Kagan>,
 ) -> [Subscription; 2] {
@@ -255,7 +266,7 @@ fn watch_sidebar(
         cx.subscribe_in(
             sidebar,
             window,
-            |this, _, event: &sidebar::Event, window, cx| {
+            |this, _, event: &crate::kagan::sidebar::state::Event, window, cx| {
                 this.sidebar_event(event, window, cx);
             },
         ),

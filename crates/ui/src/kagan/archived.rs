@@ -1,16 +1,16 @@
 use crate::design::{Empty, PageClose, PageHeader, scroll_port};
+use crate::kagan::archived::state::{List, Page, in_archived_list};
 use crate::theme::{SpaceScale as _, SpaceStep, TypeScale as _, fixed, row_height, space};
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, App, AppContext as _, Context, ElementId, Entity, FocusHandle, Focusable as _,
+    AnyElement, App, AppContext as _, Context, ElementId, FocusHandle, Focusable as _,
     InteractiveElement as _, IntoElement, KeyBinding, ParentElement as _, Role, ScrollHandle,
-    SharedString, StatefulInteractiveElement as _, Styled as _, Subscription, Task, Window,
-    actions, div, px,
+    SharedString, StatefulInteractiveElement as _, Styled as _, Task, Window, actions, div, px,
 };
 use kg_core::Workspace;
 use kg_domain::{
     EnvironmentId, EnvironmentOp, EnvironmentProvider, Op, OpResult, Thread, ThreadId, ThreadOp,
-    Visibility, newest_first,
+    newest_first,
 };
 use kg_kit::component::ActiveTheme as _;
 use kg_kit::component::input::{Escape, Input, InputEvent, InputState};
@@ -19,7 +19,7 @@ use kg_kit::component::{IconName, StyledExt as _, h_flex, v_flex};
 
 use super::Kagan;
 use super::sidebar::{parent_suffixes, project_name};
-use super::toast::Toast;
+use crate::kagan::toast::state::Toast;
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 
@@ -34,15 +34,6 @@ actions!(
     ]
 );
 
-pub(in crate::kagan) fn in_archived_list(thread: &Thread) -> bool {
-    thread.visibility == Visibility::Visible && thread.archived_at.is_some()
-}
-
-pub(super) enum List {
-    Loading,
-    Listed(Vec<Thread>),
-}
-
 pub(crate) fn bindings() -> Vec<KeyBinding> {
     vec![
         KeyBinding::new("enter", OpenArchivedRow, Some("ArchivedRow")),
@@ -55,19 +46,6 @@ pub(crate) fn bindings() -> Vec<KeyBinding> {
         KeyBinding::new("tab", NextField, Some("ArchivedPage")),
         KeyBinding::new("shift-tab", PreviousField, Some("ArchivedPage")),
     ]
-}
-
-pub(in crate::kagan) struct Page {
-    close_focus: FocusHandle,
-    delete_focus: FocusHandle,
-    load: Task<()>,
-    query: Entity<InputState>,
-    rows: Vec<FocusHandle>,
-    scroll: ScrollHandle,
-    focus_on_load: bool,
-    was_empty: bool,
-    deleting: bool,
-    _watch: Subscription,
 }
 
 impl Page {
@@ -107,7 +85,11 @@ impl Kagan {
         self.cancel_build_start();
         self.dismiss_thread_menus(cx);
         self.close_rename();
-        self.open_center(super::screen::Center::Archived(List::Loading), window, cx);
+        self.open_center(
+            crate::kagan::screen::state::Center::Archived(List::Loading),
+            window,
+            cx,
+        );
         self.load_retired(cx);
         // Once the rows arrive, an empty list keeps the keyboard on Close; a filled one moves it
         // into the search, which only exists while there is something to search.
@@ -138,7 +120,7 @@ impl Kagan {
                 }
                 let was_empty = matches!(
                     this.screen.current(),
-                    super::screen::Center::Archived(List::Listed(listed)) if listed.is_empty()
+                    crate::kagan::screen::state::Center::Archived(List::Listed(listed)) if listed.is_empty()
                 );
                 let now_empty = threads.is_empty();
                 this.screen.list_archived(threads);
@@ -154,13 +136,16 @@ impl Kagan {
     }
 
     pub(super) fn shows_archived(&self) -> bool {
-        matches!(self.screen.current(), super::screen::Center::Archived(_))
+        matches!(
+            self.screen.current(),
+            crate::kagan::screen::state::Center::Archived(_)
+        )
     }
 
     // The archived set the page lists, borrowed: a frame draws it without a copy.
     fn archived_listed(&self) -> Option<&[Thread]> {
         match self.screen.current() {
-            super::screen::Center::Archived(List::Listed(threads)) => Some(threads),
+            crate::kagan::screen::state::Center::Archived(List::Listed(threads)) => Some(threads),
             _ => None,
         }
     }
@@ -446,24 +431,24 @@ fn archived_body(
                 _ => None,
             };
             let retry = removal.as_ref().map(|(environment, _)| {
-                super::tab_stop(
+                crate::design::tab_stop(
                     window,
                     cx,
                     SharedString::from(format!("retry-removal-{environment}")),
                 )
             });
             let controls = RowControls {
-                row: super::tab_stop(
+                row: crate::design::tab_stop(
                     window,
                     cx,
                     SharedString::from(format!("archived-row-{}", thread.id)),
                 ),
-                restore: super::tab_stop(
+                restore: crate::design::tab_stop(
                     window,
                     cx,
                     SharedString::from(format!("archived-restore-{}", thread.id)),
                 ),
-                delete: super::tab_stop(
+                delete: crate::design::tab_stop(
                     window,
                     cx,
                     SharedString::from(format!("archived-thread-delete-{}", thread.id)),
@@ -762,6 +747,7 @@ fn removal_line(
         .into_any_element()
 }
 
+pub(super) mod state;
 #[cfg(test)]
 #[path = "archived_test.rs"]
 mod tests;

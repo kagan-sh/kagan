@@ -22,7 +22,7 @@ const JPEG: [u8; 3] = [0xff, 0xd8, 0xff];
 pub(crate) async fn run(database: Database, op: PreviewOp, runtime: &Runtime) -> Result<OpResult> {
     let PreviewOp::Show { thread_id, path } = op;
     let root = match &thread_id {
-        Some(id) => Some(crate::thread::ready_environment(&database, id).await?.path),
+        Some(id) => Some(database.ready_environment(id).await?.path),
         None => None,
     };
     runtime
@@ -314,8 +314,8 @@ pub fn preview_note(kind: &PreviewKind) -> Option<String> {
             cut.as_ref().map(|cut| {
                 format!(
                     "Showing the first {} of {} lines.",
-                    count(cut.shown),
-                    count(cut.total)
+                    grouped(cut.shown),
+                    grouped(cut.total)
                 )
             })
         }
@@ -331,15 +331,15 @@ pub fn preview_note(kind: &PreviewKind) -> Option<String> {
             if rows_shown < *rows_total {
                 parts.push(format!(
                     "Showing the first {} of {} rows.",
-                    count(rows_shown),
-                    count(*rows_total)
+                    grouped(rows_shown),
+                    grouped(*rows_total)
                 ));
             }
             if columns_shown < *columns_total {
                 parts.push(format!(
                     "Showing the first {} of {} columns.",
-                    count(columns_shown),
-                    count(*columns_total)
+                    grouped(columns_shown),
+                    grouped(*columns_total)
                 ));
             }
             (!parts.is_empty()).then(|| parts.join(" "))
@@ -348,7 +348,8 @@ pub fn preview_note(kind: &PreviewKind) -> Option<String> {
     }
 }
 
-fn count(n: usize) -> String {
+#[must_use]
+pub fn grouped(n: usize) -> String {
     let digits = n.to_string();
     let mut out = String::with_capacity(digits.len() + digits.len() / 3);
     for (index, digit) in digits.chars().enumerate() {

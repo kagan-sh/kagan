@@ -1,5 +1,5 @@
 use super::shelf::{self, FocusReturn};
-use super::{ActivateRow, EnterRow, Event, Sidebar};
+use crate::kagan::sidebar::state::{ActivateRow, EnterRow, Event, PLUGINS_DOOR, Sidebar};
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, Context, ElementId, InteractiveElement as _, IntoElement, ParentElement as _,
@@ -148,8 +148,9 @@ fn rooms(
         )
     });
 
-    let auto_key = bound_keys(&crate::kagan::OpenAutomations, cx);
-    let auto_tip: SharedString = tip("Automations", &crate::kagan::OpenAutomations, cx).into();
+    let auto_key = bound_keys(&crate::kagan::actions::OpenAutomations, cx);
+    let auto_tip: SharedString =
+        tip("Automations", &crate::kagan::actions::OpenAutomations, cx).into();
     let automations = room_row(
         sidebar,
         RoomSpec {
@@ -167,8 +168,8 @@ fn rooms(
         cx,
     );
 
-    let skills_key = bound_keys(&crate::kagan::OpenSkills, cx);
-    let skills_tip: SharedString = tip("Skills", &crate::kagan::OpenSkills, cx).into();
+    let skills_key = bound_keys(&crate::kagan::actions::OpenSkills, cx);
+    let skills_tip: SharedString = tip("Skills", &crate::kagan::actions::OpenSkills, cx).into();
     let skills = room_row(
         sidebar,
         RoomSpec {
@@ -233,7 +234,7 @@ fn room_row(
     window: &mut Window,
     cx: &mut Context<Sidebar>,
 ) -> AnyElement {
-    let focus = crate::kagan::tab_stop(window, cx, spec.focus_id);
+    let focus = crate::design::tab_stop(window, cx, spec.focus_id);
     sidebar.row_focus.insert(spec.id.to_owned(), focus.clone());
     let group_name = match spec.id {
         "automations-door" => "automations-room",
@@ -327,14 +328,14 @@ pub(super) fn door(
     window: &mut Window,
     cx: &mut Context<Sidebar>,
 ) -> AnyElement {
-    let focus = crate::kagan::tab_stop(
+    let focus = crate::design::tab_stop(
         window,
         cx,
-        SharedString::from(format!("{}-focus", super::PLUGINS_DOOR)),
+        SharedString::from(format!("{PLUGINS_DOOR}-focus")),
     );
     sidebar
         .row_focus
-        .insert(super::PLUGINS_DOOR.to_owned(), focus.clone());
+        .insert(PLUGINS_DOOR.to_owned(), focus.clone());
     let open = sidebar.shelf.is_some();
     let shelf = sidebar.shelf.clone();
     let tip_text = "Plugin tools and pages";
@@ -355,7 +356,7 @@ pub(super) fn door(
         .child(Icon::new(IconName::ChevronUp).xsmall().text_color(muted))
         .into_any_element();
     let face = room_face(
-        super::PLUGINS_DOOR,
+        PLUGINS_DOOR,
         "plugins-room",
         IconName::Puzzle,
         "Plugins",
@@ -369,23 +370,21 @@ pub(super) fn door(
     };
     let clicked = focus.clone();
     let owner = cx.entity();
-    let mut popover = Popover::new(ElementId::Name(
-        format!("{}-popover", super::PLUGINS_DOOR).into(),
-    ))
-    .anchor(gpui::Anchor::BottomLeft)
-    .appearance(false)
-    .open(open)
-    .trigger(trigger)
-    .on_open_change(move |open, window, cx| {
-        owner.update(cx, |sidebar, cx| {
-            if *open {
-                window.focus(&clicked, cx);
-                sidebar.open_shelf(window, cx);
-            } else {
-                sidebar.close_shelf(FocusReturn::Door, window, cx);
-            }
+    let mut popover = Popover::new(ElementId::Name(format!("{PLUGINS_DOOR}-popover").into()))
+        .anchor(gpui::Anchor::BottomLeft)
+        .appearance(false)
+        .open(open)
+        .trigger(trigger)
+        .on_open_change(move |open, window, cx| {
+            owner.update(cx, |sidebar, cx| {
+                if *open {
+                    window.focus(&clicked, cx);
+                    sidebar.open_shelf(window, cx);
+                } else {
+                    sidebar.close_shelf(FocusReturn::Door, window, cx);
+                }
+            });
         });
-    });
     if let Some(shelf) = shelf {
         popover = popover
             .track_focus(&shelf.read(cx).focus)
@@ -393,7 +392,7 @@ pub(super) fn door(
     }
     let value = (count > 0).then(|| SharedString::from(format!("{count} doors")));
     div()
-        .id(super::PLUGINS_DOOR)
+        .id(PLUGINS_DOOR)
         .flex_shrink_0()
         .w_full()
         .key_context("SidebarRow")
@@ -447,13 +446,13 @@ fn settings_door(
     cx: &mut Context<Sidebar>,
 ) -> AnyElement {
     let id = "settings-door";
-    let focus = crate::kagan::tab_stop(window, cx, "settings-door-focus");
+    let focus = crate::design::tab_stop(window, cx, "settings-door-focus");
     sidebar.row_focus.insert(id.to_owned(), focus.clone());
     let selected = sidebar
         .shown
         .as_ref()
         .is_some_and(|shows| shows.in_settings);
-    let hint: SharedString = tip("Settings", &crate::kagan::OpenSettings, cx).into();
+    let hint: SharedString = tip("Settings", &crate::kagan::actions::OpenSettings, cx).into();
     let muted = cx.theme().muted_foreground;
     let button = crate::design::Button::quiet("settings-door-button", "Settings")
         .tooltip(hint.clone())

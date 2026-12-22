@@ -458,7 +458,7 @@ fn a_buttons_label_is_the_body_size(cx: &mut TestAppContext) {
     let body = cx
         .update_window(window, |_, window, cx| {
             let family = cx.theme().font_family.clone();
-            crate::kagan::text_width(
+            crate::design::text_width(
                 "Button",
                 &family,
                 crate::theme::type_body(cx),

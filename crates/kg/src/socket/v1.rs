@@ -26,7 +26,7 @@ use kg_protocol::{
 use serde::Serialize;
 use serde_json::Value;
 
-use super::host_listener::HostToken;
+use super::host_token::HostToken;
 
 pub(crate) mod transport;
 mod wire;

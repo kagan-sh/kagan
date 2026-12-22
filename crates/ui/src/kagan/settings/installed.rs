@@ -1,5 +1,5 @@
 use crate::design::{self, Empty, SpaceStep, space};
-use crate::theme::TypeScale as _;
+use crate::theme::{SpaceScale as _, Tone, TypeScale as _};
 
 use gpui::{
     AnyElement, App, Context, ElementId, FocusHandle, Focusable as _, InteractiveElement,
@@ -11,15 +11,15 @@ use kg_kit::component::{ActiveTheme as _, Sizable as _, h_flex};
 use kg_plugins::{PluginHost, PluginState, PluginStatus};
 
 use super::Kagan;
-use super::pages::set_flag;
 use super::row::{Group, Row, row, switch};
-use crate::kagan::controls::{act, answer, dispatch};
-use crate::kagan::plugin_actions::{
+use crate::kagan::controls::{act, dispatch};
+use crate::kagan::plugin_actions::answer;
+use crate::kagan::plugin_actions::state::{
     CheckPluginUpdates, InstallPlugin, ReloadPlugin, RemovePlugin, ShowPluginLogs,
     ToggleInstallForm, TogglePluginDetails, TogglePluginEnabled, UpdateAllPlugins, UpdatePlugin,
     set_rail,
 };
-use crate::theme::{SpaceScale as _, Tone};
+use crate::kagan::settings::row::set_flag;
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 
@@ -335,7 +335,7 @@ fn plugin_head(
 ) -> (AnyElement, FocusHandle) {
     let id = status.id.clone();
     let open = kagan.plugins.expanded.as_ref() == Some(&id);
-    let focus = super::super::tab_stop(
+    let focus = crate::design::tab_stop(
         window,
         cx,
         ElementId::Name(format!("plugin-row-focus-{}", id.0).into()),
@@ -544,35 +544,11 @@ fn details_row(status: &PluginStatus, focus: &gpui::FocusHandle, cx: &App) -> Ro
     }
 }
 
-pub(in crate::kagan) fn update_outcome(
-    updated: &[PluginId],
-    failed: &[String],
-    needs_approval: &[PluginId],
-) -> String {
-    let mut parts = Vec::new();
-    if !updated.is_empty() {
-        let names: Vec<&str> = updated.iter().map(|id| id.0.as_str()).collect();
-        parts.push(format!("Updated {}.", names.join(", ")));
-    }
-    parts.extend(failed.iter().map(|line| format!("Not updated: {line}.")));
-    for id in needs_approval {
-        parts.push(format!(
-            "{} needs approval for new powers: update it alone to approve them.",
-            id.0
-        ));
-    }
-    if parts.is_empty() {
-        "Nothing to update.".to_owned()
-    } else {
-        parts.join(" ")
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use kg_domain::PluginId;
 
-    use super::update_outcome;
+    use crate::kagan::plugin_actions::state::update_outcome;
 
     #[test]
     fn an_update_outcome_names_each_failure_and_each_plugin_that_needs_approval() {

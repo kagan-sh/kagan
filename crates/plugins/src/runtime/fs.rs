@@ -5,7 +5,7 @@ use std::time::UNIX_EPOCH;
 
 use kg_domain::PluginId;
 
-use crate::area::{Bound, bytes_from_items, spawn};
+use crate::area::{bytes_from_items, spawn};
 use crate::files::{self, Root};
 use crate::module::{HostArguments, HostError, HostModule, HostValue};
 use crate::runtime::atomic::write_atomic;
@@ -25,13 +25,13 @@ pub(crate) fn module(
     id: &PluginId,
     secrets: &crate::secret::Store,
     data: &Path,
-    bound: Option<&Bound<'_>>,
+    roots: Option<&[PathBuf]>,
 ) -> HostModule {
     let module = HostModule::new("fs/promises").declarations(DECLARATIONS);
-    let Some(bound) = bound else {
+    let Some(roots) = roots else {
         return module;
     };
-    let roots = files::open_roots(bound.read_roots, |error| {
+    let roots = files::open_roots(roots, |error| {
         secrets.note(id, crate::log::Level::Error, &error.to_string());
     });
     let data_root = match files::hold(data) {

@@ -1,39 +1,9 @@
-use super::super::languages::{Family, Spec};
-use super::{
-    Expect, Token, block_comment_end, byte, classify, comment_token, doubling_quote_end, emit,
-    ident_end, is_ident_start, line_end, next_nonspace_byte, number_end, punctuation, quoted_end,
-    starts, step, triple_quoted_end,
+use crate::kagan::review::syntax::languages::{Family, Spec};
+use crate::kagan::review::syntax::tokenizer::lex::{
+    Expect, State, Token, binding, block_comment_end, byte, classify, comment_token,
+    doubling_quote_end, emit, ident_end, is_ident_start, line_end, next_nonspace_byte, number_end,
+    punctuation, quoted_end, starts, step, triple_quoted_end, value,
 };
-
-struct State {
-    expect: Expect,
-    after_dot: bool,
-}
-
-fn value(
-    out: &mut Vec<Token>,
-    base: usize,
-    start: usize,
-    end: usize,
-    name: &'static str,
-    state: &mut State,
-) {
-    emit(out, base, start, end, name);
-    state.expect = Expect::None;
-    state.after_dot = false;
-}
-
-fn binding(
-    out: &mut Vec<Token>,
-    base: usize,
-    start: usize,
-    end: usize,
-    name: &'static str,
-    state: &mut State,
-) {
-    emit(out, base, start, end, name);
-    state.after_dot = false;
-}
 
 fn python_prefix(word: &str) -> bool {
     !word.is_empty()
@@ -353,10 +323,7 @@ fn special(
 pub(super) fn scan_script(spec: &Spec, text: &str, base: usize, out: &mut Vec<Token>) {
     let bytes = text.as_bytes();
     let mut i = 0;
-    let mut state = State {
-        expect: Expect::None,
-        after_dot: false,
-    };
+    let mut state = State::default();
     while i < bytes.len() {
         let b = bytes[i];
         if b.is_ascii_whitespace() {

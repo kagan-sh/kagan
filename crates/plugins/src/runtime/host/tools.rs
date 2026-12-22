@@ -5,7 +5,8 @@ use kg_core::Workspace;
 use kg_domain::{AgentTool, Op, OpError, OpResult, PluginId, ProjectId, ThreadId, ThreadOp};
 use serde_json::Value;
 
-use crate::ask::{Job, ask};
+use crate::ask::ask;
+use crate::jobs::Job;
 use crate::manifest::Scope;
 use crate::{INSTRUCT_CAP, INSTRUCT_TOTAL, Result};
 

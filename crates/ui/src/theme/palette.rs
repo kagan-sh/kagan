@@ -1,7 +1,8 @@
 use kg_domain::{Color, DEFAULT_THEME, Look, Palette, TerminalColors, ThemeFile};
 use kg_kit::component::ThemeMode;
 
-use super::catalog::{CatalogEntry, Source};
+use crate::theme::state::{CatalogEntry, Source};
+use gpui::{Hsla, rgb};
 
 pub(super) fn palette(file: &ThemeFile, mode: ThemeMode) -> &Palette {
     match mode {
@@ -179,4 +180,8 @@ pub(super) fn builtin(id: &str, bytes: &[u8]) -> CatalogEntry {
 
 pub(super) fn reserved(id: &str) -> bool {
     matches!(id, "fjord" | "ember" | "grey" | "night")
+}
+
+pub(crate) fn token_color(color: Color) -> Hsla {
+    rgb(color.rgb()).into()
 }

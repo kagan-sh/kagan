@@ -8,10 +8,9 @@ use kg_kit::base::TextView;
 use kg_kit::component::input::Textarea;
 use kg_kit::component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex, v_flex};
 
-use super::list::source_label;
-use super::{Land, Page, Shown};
 use crate::design::geometry::pages::SKILL_BODY_MAX_HEIGHT;
 use crate::kagan::controls::note;
+use crate::kagan::skills::state::{Land, Page, Shown, source_label};
 use crate::theme::{SpaceStep, TypeScale as _, space};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
@@ -23,13 +22,13 @@ pub(super) fn render(page: &mut Page, window: &mut Window, cx: &mut Context<Page
         return div().into_any_element();
     };
     let editable = matches!(shown.skill.source, SkillSource::User | SkillSource::Project);
-    let back = crate::kagan::tab_stop(window, cx, "skills-back-focus");
+    let back = crate::design::tab_stop(window, cx, "skills-back-focus");
     // A render cannot move the keyboard; the frame after a layer closes can, so the control the
     // layer hands it to is drawn by then.
     if let Some(target) = land.map(|land| match land {
         Land::Back => back.clone(),
-        Land::ConfirmCancel => crate::kagan::tab_stop(window, cx, "skills-confirm-cancel-focus"),
-        Land::Delete => crate::kagan::tab_stop(window, cx, "skills-delete-focus"),
+        Land::ConfirmCancel => crate::design::tab_stop(window, cx, "skills-confirm-cancel-focus"),
+        Land::Delete => crate::design::tab_stop(window, cx, "skills-delete-focus"),
     }) {
         window.defer(cx, move |window, cx| window.focus(&target, cx));
     }
@@ -143,8 +142,8 @@ fn title(
 
 // The delete question stands in for the page's actions while the person answers it.
 fn confirm_row(window: &mut Window, cx: &mut Context<Page>) -> AnyElement {
-    let cancel = crate::kagan::tab_stop(window, cx, "skills-confirm-cancel-focus");
-    let delete = crate::kagan::tab_stop(window, cx, "skills-confirm-delete-focus");
+    let cancel = crate::design::tab_stop(window, cx, "skills-confirm-cancel-focus");
+    let delete = crate::design::tab_stop(window, cx, "skills-confirm-delete-focus");
     h_flex()
         .flex_wrap()
         .gap(gpui::px(space(SpaceStep::Sm, cx)))
@@ -189,8 +188,8 @@ fn actions(
         .gap(gpui::px(space(SpaceStep::Sm, cx)))
         .items_center();
     if editable {
-        let edit = crate::kagan::tab_stop(window, cx, "skills-edit-focus");
-        let delete = crate::kagan::tab_stop(window, cx, "skills-delete-focus");
+        let edit = crate::design::tab_stop(window, cx, "skills-edit-focus");
+        let delete = crate::design::tab_stop(window, cx, "skills-delete-focus");
         row = row
             .child(
                 crate::design::Button::secondary("skills-edit", "Edit")
@@ -219,7 +218,7 @@ fn actions(
         ));
     }
     let ready = page.project.is_some();
-    let fork = crate::kagan::tab_stop(window, cx, "skills-fork-focus");
+    let fork = crate::design::tab_stop(window, cx, "skills-fork-focus");
     row = row.child({
         let mut fork = crate::design::Button::secondary("skills-fork", "Fork")
             .focus(&fork)
@@ -245,8 +244,8 @@ fn editor_view(
     window: &mut Window,
     cx: &mut Context<Page>,
 ) -> impl IntoElement {
-    let save = crate::kagan::tab_stop(window, cx, "skills-save-focus");
-    let cancel = crate::kagan::tab_stop(window, cx, "skills-cancel-edit-focus");
+    let save = crate::design::tab_stop(window, cx, "skills-save-focus");
+    let cancel = crate::design::tab_stop(window, cx, "skills-cancel-edit-focus");
     v_flex()
         .gap(gpui::px(space(SpaceStep::Sm, cx)))
         .child(

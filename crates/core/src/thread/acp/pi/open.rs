@@ -3,11 +3,12 @@ use std::ffi::OsString;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 
-use super::super::client::{Opening, Restored};
-use super::super::startup::Progress;
 use super::map;
 use super::rpc::Rpc;
 use super::wire::{self};
+use crate::thread::acp::event::Restored;
+use crate::thread::acp::start::Opening;
+use crate::thread::acp::transport::Progress;
 
 pub(super) struct Opened {
     pub(super) state: wire::State,

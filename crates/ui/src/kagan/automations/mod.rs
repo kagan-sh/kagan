@@ -6,14 +6,18 @@ mod list;
 mod op;
 mod runs;
 mod sentence;
+pub(super) mod state;
 mod store;
 mod when;
 mod words;
 
+use crate::kagan::automations::state::{
+    Back, Close, NextField, Open, OpenRow, Page, PreviousField, ROW_CONTEXT, RowFocus,
+};
 use gpui::{
     AnyElement, AppContext as _, Context, FocusHandle, Focusable as _, InteractiveElement as _,
     IntoElement, KeyBinding, ParentElement as _, Render, SharedString,
-    StatefulInteractiveElement as _, Styled as _, Subscription, Task, Window, actions, div, px,
+    StatefulInteractiveElement as _, Styled as _, Window, div, px,
 };
 use kg_core::{Workspace, WorkspaceEvent};
 use kg_domain::{
@@ -23,21 +27,15 @@ use kg_kit::component::scroll::{Scrollbar, ScrollbarMode};
 use kg_kit::component::{ActiveTheme as _, WindowExt as _, v_flex};
 
 use super::Kagan;
-use super::screen::{Center, FocusReturn};
+use super::screen::FocusReturn;
 use crate::design::{PageClose, PageHeader, almanac as geometry};
+use crate::kagan::automations::draft::state::{Draft, Kind};
+use crate::kagan::screen::state::Center;
 use crate::theme::{SpaceStep, TypeScale as _, space};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
-use draft::Draft;
-use words::Kind;
-
-actions!(
-    automations,
-    [Close, Back, NextField, PreviousField, OpenRow]
-);
 
 const CONTEXT: &str = "AutomationsPage";
-pub(super) const ROW_CONTEXT: &str = "AutomationRow";
 
 pub(in crate::kagan) fn bindings() -> Vec<KeyBinding> {
     vec![
@@ -54,19 +52,6 @@ pub(in crate::kagan) struct Seed {
     pub program: Option<String>,
     pub link: Link,
     pub environment: Option<EnvironmentId>,
-}
-
-pub(super) struct RowFocus {
-    pub id: AutomationId,
-    pub row: FocusHandle,
-    pub switch: FocusHandle,
-    pub menu: FocusHandle,
-}
-
-pub(super) struct Open {
-    automation: Option<Automation>,
-    edit: Draft,
-    runs: bool,
 }
 
 impl Open {
@@ -132,32 +117,9 @@ impl Open {
     }
 }
 
-pub(in crate::kagan) struct Page {
-    pub(super) rows: Vec<Automation>,
-    projects: Vec<Project>,
-    programs: Vec<String>,
-    pub(super) open: Option<Open>,
-    pub(super) focuses: Vec<RowFocus>,
-    note: Option<SharedString>,
-    focus: FocusHandle,
-    pub(super) close_focus: FocusHandle,
-    // The header's New automation, so the page's keyboard ring holds it too.
-    pub(super) new_focus: FocusHandle,
-    // The empty state's one action, so an empty page's keyboard ring holds both of its controls.
-    pub(super) empty_focus: FocusHandle,
-    // The `Open` button of each run listed under `All runs`, so the page's ring holds them.
-    pub(super) runs_opens: Vec<FocusHandle>,
-    pub(super) scroll: gpui::ScrollHandle,
-    load: Option<Task<()>>,
-    change: Option<Task<()>>,
-    kagan: gpui::WeakEntity<Kagan>,
-    _watch: Subscription,
-}
-
 impl Page {
     pub(in crate::kagan) fn new(
         seed: Option<Seed>,
-        kagan: gpui::WeakEntity<Kagan>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -177,7 +139,6 @@ impl Page {
             scroll: gpui::ScrollHandle::new(),
             load: None,
             change: None,
-            kagan,
             _watch: cx.subscribe(&Workspace::global(cx), |this, _, event, cx| {
                 if matches!(event, WorkspaceEvent::Changed) {
                     this.reload(cx);
@@ -336,7 +297,7 @@ impl Page {
 
     pub(super) fn back(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.open.take().is_none() {
-            self.close(window, cx);
+            cx.emit(gpui::DismissEvent);
             return;
         }
         self.note = None;
@@ -468,12 +429,6 @@ impl Page {
         self.scroll.set_offset(gpui::point(px(0.), px(0.)));
     }
 
-    fn close(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(kagan) = self.kagan.upgrade() {
-            kagan.update(cx, |kagan, cx| kagan.leave_automations(window, cx));
-        }
-    }
-
     pub(super) fn project_name(&self, id: &ProjectId) -> String {
         crate::kagan::sidebar::project_name(
             &self.projects,
@@ -530,7 +485,7 @@ impl Page {
         self.runs_opens = opened
             .into_iter()
             .map(|thread| {
-                crate::kagan::tab_stop(
+                crate::design::tab_stop(
                     window,
                     cx,
                     gpui::ElementId::Name(format!("automation-open-focus-{thread}").into()),
@@ -615,7 +570,7 @@ impl Render for Page {
         v_flex()
             .key_context(CONTEXT)
             .track_focus(&self.focus)
-            .on_action(cx.listener(|this, _: &Close, window, cx| this.close(window, cx)))
+            .on_action(cx.listener(|_, _: &Close, _, cx| cx.emit(gpui::DismissEvent)))
             .on_action(cx.listener(|this, _: &Back, window, cx| this.back(window, cx)))
             .on_action(cx.listener(|this, _: &OpenRow, window, cx| {
                 this.open_focused(window, cx);
@@ -650,16 +605,29 @@ impl Kagan {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if !matches!(self.screen.current(), Center::Automations(_)) {
+        if !matches!(self.screen.current(), Center::Automations { .. }) {
             self.screen.remember_center(window, cx);
         }
         self.cancel_build_start();
         self.dismiss_thread_menus(cx);
         self.close_rename();
-        let kagan = cx.entity().downgrade();
-        let page = cx.new(|cx| Page::new(seed, kagan, window, cx));
+        let page = cx.new(|cx| Page::new(seed, window, cx));
+        let leave = cx.subscribe_in(
+            &page,
+            window,
+            |this, _, _: &gpui::DismissEvent, window, cx| {
+                this.leave_automations(window, cx);
+            },
+        );
         let focus = page.read(cx).focus(cx);
-        self.open_center(Center::Automations(page), window, cx);
+        self.open_center(
+            Center::Automations {
+                page,
+                _leave: leave,
+            },
+            window,
+            cx,
+        );
         window.focus(&focus, cx);
         cx.notify();
     }

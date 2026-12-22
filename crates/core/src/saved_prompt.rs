@@ -2,8 +2,8 @@ use gpui::{AsyncApp, WeakEntity};
 use kg_domain::{OpError, OpResult, SavedPrompt, SavedPromptId, SavedPromptOp};
 
 use crate::Workspace;
+use crate::common::{id, missing};
 use crate::host::database::{Database, Result};
-use crate::workspace::{id, missing};
 
 pub(crate) async fn run(
     this: &WeakEntity<Workspace>,

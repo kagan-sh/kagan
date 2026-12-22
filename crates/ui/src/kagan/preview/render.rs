@@ -10,12 +10,11 @@ use kg_domain::{PreviewImageFormat, PreviewKind};
 use kg_kit::base::TextView;
 use kg_kit::component::{ActiveTheme as _, IconName, h_flex, v_flex};
 
-use super::super::chat::prototype::Scripts;
+use crate::kagan::preview::state::{Content, Preview, Scripts};
 
-use super::super::Kagan;
-use super::{Content, Preview};
 use crate::design::{IconButton, SpaceScale as _, SpaceStep, fixed, geometry::review, space};
-use crate::kagan::browser::is_web;
+use crate::kagan::Kagan;
+use crate::kagan::browser::address::is_web;
 use crate::kagan::controls::control;
 use crate::theme::{TypeScale as _, radius, type_body, type_mono};
 use crate::ui_observe::UiObserveExt as _;
@@ -146,7 +145,7 @@ impl Preview {
         };
         let file = match content {
             Content::Prototype(text) => {
-                return super::super::chat::prototype::panel(text, self.scripts, window, cx);
+                return crate::kagan::chat::prototype::panel(text, self.scripts, window, cx);
             }
             Content::File(file) => file,
         };

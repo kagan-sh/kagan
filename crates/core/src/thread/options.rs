@@ -6,8 +6,8 @@ use kg_domain::{EventKind, OpError, OptionChoice, ThreadId, ThreadOption, Thread
 use crate::Requester;
 use crate::Workspace;
 use crate::WorkspaceEvent;
+use crate::common::closed;
 use crate::host::database::Result;
-use crate::workspace::closed;
 
 // The agent names its session, and its options, before the first prompt. A start that never
 // answers is already failed by its own 30 s deadline; this is the backstop for everything after it.
@@ -217,7 +217,7 @@ async fn failed(
     cx: &mut AsyncApp,
 ) -> Result<()> {
     let _ = this.update(cx, |workspace, _| {
-        crate::thread::terminal::request_stop(workspace, id);
+        crate::thread::halt::request_stop(workspace, id);
     });
     super::finish::ended(
         this,

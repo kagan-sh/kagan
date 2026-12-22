@@ -1,11 +1,11 @@
 use gpui::{AsyncApp, WeakEntity};
 use kg_domain::{Cursor, EventKind, Role, ThreadId};
 
-use super::client::Replay;
+use super::event::Replay;
 use super::map;
 use crate::Workspace;
+use crate::common::closed;
 use crate::host::database::Result;
-use crate::workspace::closed;
 
 pub(super) async fn align(
     this: &WeakEntity<Workspace>,
@@ -110,7 +110,7 @@ pub(super) async fn cursor_event(
     if let Some(seq) = placed {
         return place_cursor(this, id, seq, &cursor, cx).await;
     }
-    let thread = crate::thread::thread(this, id, cx)?;
+    let thread = crate::workspace::thread(this, id, cx)?;
     if !thread.read_with(cx, |thread, _| thread.turn.open()) {
         return Ok(());
     }

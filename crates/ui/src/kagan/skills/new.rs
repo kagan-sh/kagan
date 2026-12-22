@@ -1,15 +1,9 @@
-use gpui::{AppContext as _, Context, Entity, Focusable as _, Window};
+use crate::kagan::skills::state::{New, Page, Save};
+use gpui::{AppContext as _, Context, Focusable as _, Window};
 use kg_domain::{Op, ProjectId, SkillOp};
 use kg_kit::component::input::{InputEvent, InputState};
 
-use super::{BuildSkill, Page, Save};
-
-// The one new-skill row on screen: the agent's, or the blank file's.
-#[derive(Clone)]
-pub(super) enum New {
-    Ask(Entity<InputState>),
-    Blank(Entity<InputState>),
-}
+use super::BuildSkill;
 
 impl Page {
     fn open_new(&mut self, blank: bool, window: &mut Window, cx: &mut Context<Self>) {

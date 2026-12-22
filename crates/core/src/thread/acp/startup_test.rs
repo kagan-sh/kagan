@@ -2,10 +2,9 @@ use std::time::Duration;
 
 use kg_domain::{EventKind, NoticeSeverity};
 
-use super::super::client::AcpEvent;
-use super::{
-    IDLE_BUDGET, MAX_STARTUP, Progress, SLOW_START, Stop, Timeout, Timing, max_startup_secs, watch,
-};
+use super::super::event::{AcpEvent, Timeout};
+use super::super::transport::Progress;
+use super::{IDLE_BUDGET, MAX_STARTUP, SLOW_START, Stop, Timing, max_startup_secs, watch};
 use crate::runtime::Runtime;
 
 fn runtime() -> (tokio::runtime::Runtime, Runtime) {

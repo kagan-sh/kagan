@@ -1,7 +1,8 @@
-use super::super::controls::{bound_keys, bound_strokes, control};
 use super::{
-    FindInDiff, Kagan, NextChange, NextFile, PrevChange, PrevFile, Review, ToggleSplit, ToggleWrap,
+    FindInDiff, Kagan, NextChange, NextFile, PrevChange, PrevFile, ToggleSplit, ToggleWrap,
 };
+use crate::kagan::controls::{bound_keys, bound_strokes, control};
+use crate::kagan::review::model::Review;
 
 use crate::design::{Checkbox, IconButton, SpaceScale as _, fixed};
 use crate::ui_registry::Facts;

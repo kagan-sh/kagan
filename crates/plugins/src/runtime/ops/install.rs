@@ -10,13 +10,12 @@ use kg_domain::{
     is_git_source,
 };
 
-use crate::manifest::{Grant, OLD_UI_SENTENCE, WEB_UI_SINCE};
+use crate::manifest::{Grant, OLD_UI_SENTENCE, WEB_UI_SINCE, approved};
 use crate::source::{Fetched, Named, Source, checkout, fetch, redact, remote_commit, remote_tags};
 use crate::{PluginHost, Result, migrate};
 
 use super::approve::approve;
-use super::{approved, record, start};
-use crate::host::{Hold, hold};
+use crate::host::{Hold, hold, record, start};
 
 // Holds the install slot. Dropping it frees the slot, even when the install is cancelled, and
 // tells the windows, which read the slot from the host.

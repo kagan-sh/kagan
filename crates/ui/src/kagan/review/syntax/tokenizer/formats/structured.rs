@@ -1,10 +1,10 @@
-use super::super::languages::Spec;
-use super::super::{
+use super::{next_nonspace_pos_within, trim_end_range};
+use crate::kagan::review::syntax::tokenizer::languages::Spec;
+use crate::kagan::review::syntax::tokenizer::lex::{
     Expect, Token, byte, classify, emit, ident_end, is_ident_start, line_end, next_nonspace_byte,
-    number_end, punctuation_or_step, quoted_end, skip_trivia, starts, string_token,
+    number_end, punctuation_or_step, quoted_end, run_end, skip_trivia, starts, string_token,
     triple_quoted_end,
 };
-use super::{next_nonspace_pos_within, trim_end_range};
 
 pub(crate) fn scan_json(spec: &Spec, text: &str, base: usize, out: &mut Vec<Token>) {
     let bytes = text.as_bytes();
@@ -55,44 +55,19 @@ pub(crate) fn scan_json(spec: &Spec, text: &str, base: usize, out: &mut Vec<Toke
 }
 
 fn yaml_key_colon(text: &str, start: usize, end: usize) -> Option<usize> {
-    let bytes = text.as_bytes();
-    let mut j = start;
-    if j < end && matches!(bytes[j], b'"' | b'\'') {
-        let quote = bytes[j];
-        j += 1;
-        while j < end {
-            if bytes[j] == b'\\' && quote == b'"' {
-                j += 2;
-                continue;
-            }
-            if bytes[j] == quote {
-                if quote == b'\'' && j + 1 < end && bytes[j + 1] == b'\'' {
-                    j += 2;
-                    continue;
-                }
-                j += 1;
-                break;
-            }
-            j += 1;
-        }
-        while j < end && bytes[j] == b' ' {
-            j += 1;
-        }
-        if j < end && bytes[j] == b':' && (j + 1 == end || bytes[j + 1].is_ascii_whitespace()) {
-            return Some(j);
-        }
-        return None;
+    let line = &text.as_bytes()[..end];
+    let ends_key = |i: usize| {
+        line.get(i) == Some(&b':') && line.get(i + 1).is_none_or(u8::is_ascii_whitespace)
+    };
+    if let Some(&quote @ (b'"' | b'\'')) = line.get(start) {
+        let quoted = yaml_quoted_end(text, start, end, quote);
+        let colon = run_end(line, quoted, |b| b == b' ');
+        return ends_key(colon).then_some(colon);
     }
-    while j < end {
-        if bytes[j] == b'#' && j > start && bytes[j - 1].is_ascii_whitespace() {
-            return None;
-        }
-        if bytes[j] == b':' && (j + 1 == end || bytes[j + 1].is_ascii_whitespace()) {
-            return Some(j);
-        }
-        j += 1;
-    }
-    None
+    let comment = |i: usize| line[i] == b'#' && i > start && line[i - 1].is_ascii_whitespace();
+    (start..end)
+        .take_while(|&i| !comment(i))
+        .find(|&i| ends_key(i))
 }
 
 fn yaml_quoted_end(text: &str, start: usize, limit: usize, quote: u8) -> usize {
@@ -114,6 +89,47 @@ fn yaml_quoted_end(text: &str, start: usize, limit: usize, quote: u8) -> usize {
     limit
 }
 
+fn yaml_scalar(spec: &Spec, text: &str, start: usize, end: usize) -> (&'static str, usize) {
+    let line = &text.as_bytes()[..end];
+    let word_end = ident_end(text, start);
+    let word = text.get(start..word_end).unwrap_or("");
+    if classify(spec, word, Expect::None, false, false).0 == "constant.builtin"
+        && line
+            .get(word_end)
+            .is_none_or(|b| b.is_ascii_whitespace() || *b == b'#')
+    {
+        return ("constant.builtin", word_end);
+    }
+    let comment = (start + 1..end)
+        .find(|&i| line[i] == b'#' && line[i - 1].is_ascii_whitespace())
+        .unwrap_or(end);
+    ("string", trim_end_range(line, start, comment))
+}
+
+fn yaml_token(spec: &Spec, text: &str, start: usize, end: usize) -> (&'static str, usize) {
+    let line = &text.as_bytes()[..end];
+    let next = start + 1;
+    let alone = line.get(next).is_none_or(u8::is_ascii_whitespace);
+    match line[start] {
+        b'#' => ("comment", end),
+        quote @ (b'"' | b'\'') => ("string", yaml_quoted_end(text, start, end, quote)),
+        b'[' | b']' | b'{' | b'}' => ("punctuation.bracket", next),
+        b',' => ("punctuation.delimiter", next),
+        b'&' | b'*' => ("variable.special", ident_end(text, next)),
+        b'!' => (
+            "attribute",
+            run_end(line, next, |b| !b.is_ascii_whitespace()),
+        ),
+        b'|' | b'>' if alone => ("operator", next),
+        b'~' if alone => ("constant.builtin", next),
+        b'0'..=b'9' => ("number", number_end(text, start).min(end)),
+        b'-' if line.get(next).is_some_and(u8::is_ascii_digit) => {
+            ("number", number_end(text, next).min(end))
+        }
+        _ => yaml_scalar(spec, text, start, end),
+    }
+}
+
 fn scan_yaml_value(
     spec: &Spec,
     text: &str,
@@ -122,94 +138,15 @@ fn scan_yaml_value(
     base: usize,
     out: &mut Vec<Token>,
 ) {
-    let bytes = text.as_bytes();
     let mut i = start;
-    while i < end {
-        let b = bytes[i];
-        if b == b' ' || b == b'\t' {
-            i += 1;
-            continue;
-        }
-        if b == b'#' {
-            emit(out, base, i, end, "comment");
+    loop {
+        i = next_nonspace_pos_within(text, i, end);
+        if i >= end {
             return;
         }
-        if b == b'"' || b == b'\'' {
-            let qend = yaml_quoted_end(text, i, end, b);
-            emit(out, base, i, qend, "string");
-            i = qend;
-            continue;
-        }
-        if matches!(b, b'[' | b']' | b'{' | b'}') {
-            emit(out, base, i, i + 1, "punctuation.bracket");
-            i += 1;
-            continue;
-        }
-        if b == b',' {
-            emit(out, base, i, i + 1, "punctuation.delimiter");
-            i += 1;
-            continue;
-        }
-        if b == b'&' || b == b'*' {
-            let v_end = ident_end(text, i + 1);
-            emit(out, base, i, v_end.max(i + 1), "variable.special");
-            i = v_end.max(i + 1);
-            continue;
-        }
-        if b == b'!' {
-            let mut j = i + 1;
-            while j < end && !bytes[j].is_ascii_whitespace() {
-                j += 1;
-            }
-            emit(out, base, i, j, "attribute");
-            i = j;
-            continue;
-        }
-        if (b == b'|' || b == b'>') && (i + 1 == end || bytes[i + 1].is_ascii_whitespace()) {
-            emit(out, base, i, i + 1, "operator");
-            i += 1;
-            continue;
-        }
-        if b.is_ascii_digit()
-            || (b == b'-' && i + 1 < end && byte(text, i + 1).is_some_and(|c| c.is_ascii_digit()))
-        {
-            let n_start = i;
-            if b == b'-' {
-                i += 1;
-            }
-            let n_end = number_end(text, i);
-            emit(out, base, n_start, n_end.min(end), "number");
-            i = n_end.min(end);
-            continue;
-        }
-        if b == b'~' && (i + 1 == end || bytes[i + 1].is_ascii_whitespace()) {
-            emit(out, base, i, i + 1, "constant.builtin");
-            i += 1;
-            continue;
-        }
-        if is_ident_start(b) {
-            let w_end = ident_end(text, i);
-            let word = text.get(i..w_end).unwrap_or("");
-            let name = classify(spec, word, Expect::None, false, false).0;
-            if name == "constant.builtin"
-                && (w_end == end || bytes[w_end].is_ascii_whitespace() || bytes[w_end] == b'#')
-            {
-                emit(out, base, i, w_end, name);
-                i = w_end;
-                continue;
-            }
-        }
-        let mut j = i;
-        while j < end && !(bytes[j] == b'#' && j > i && bytes[j - 1].is_ascii_whitespace()) {
-            j += 1;
-        }
-        let v_end = trim_end_range(bytes, i, j);
-        if v_end > i {
-            emit(out, base, i, v_end, "string");
-            i = v_end;
-        } else {
-            i = j;
-        }
+        let (name, stop) = yaml_token(spec, text, i, end);
+        emit(out, base, i, stop, name);
+        i = stop;
     }
 }
 
@@ -222,10 +159,7 @@ fn scan_yaml_line(
     out: &mut Vec<Token>,
 ) {
     let bytes = text.as_bytes();
-    let mut i = start;
-    while i < end && matches!(bytes[i], b' ' | b'\t') {
-        i += 1;
-    }
+    let mut i = run_end(&bytes[..end], start, |b| matches!(b, b' ' | b'\t'));
     if i >= end {
         return;
     }
@@ -239,10 +173,7 @@ fn scan_yaml_line(
     }
     if bytes[i] == b'-' && (i + 1 == end || bytes[i + 1] == b' ') {
         emit(out, base, i, i + 1, "punctuation.list_marker");
-        i += 1;
-        while i < end && bytes[i] == b' ' {
-            i += 1;
-        }
+        i = run_end(&bytes[..end], i + 1, |b| b == b' ');
         if i >= end {
             return;
         }
@@ -265,11 +196,7 @@ pub(crate) fn scan_yaml(spec: &Spec, text: &str, base: usize, out: &mut Vec<Toke
     while pos < text.len() {
         let end = line_end(text, pos);
         scan_yaml_line(spec, text, pos, end, base, out);
-        pos = if end < text.len() {
-            end + 1
-        } else {
-            text.len()
-        };
+        pos = (end + 1).min(text.len());
     }
 }
 
@@ -297,80 +224,55 @@ fn toml_header(text: &str, i: usize, base: usize, out: &mut Vec<Token>) -> usize
     close_end
 }
 
-pub(crate) fn scan_toml(spec: &Spec, text: &str, base: usize, out: &mut Vec<Token>) {
+fn toml_line_head(text: &str, i: usize, base: usize, out: &mut Vec<Token>) -> Option<usize> {
     let bytes = text.as_bytes();
-    let mut i = 0;
-    let mut line_start = true;
-    while i < bytes.len() {
-        let b = bytes[i];
-        if b == b'\n' {
-            line_start = true;
-            i += 1;
-            continue;
+    if bytes[i] == b'[' {
+        return Some(toml_header(text, i, base, out));
+    }
+    let equals = run_end(bytes, i, |b| !matches!(b, b'=' | b'#' | b'\n'));
+    if bytes.get(equals) != Some(&b'=') {
+        return None;
+    }
+    emit(out, base, i, trim_end_range(bytes, i, equals), "property");
+    emit(out, base, equals, equals + 1, "operator");
+    Some(equals + 1)
+}
+
+fn toml_token(spec: &Spec, text: &str, i: usize, base: usize, out: &mut Vec<Token>) -> usize {
+    let (name, end) = match text.as_bytes()[i] {
+        b'#' => ("comment", line_end(text, i)),
+        quote @ (b'"' | b'\'') if starts(text, i, "\"\"\"") || starts(text, i, "'''") => {
+            ("string", triple_quoted_end(text, i, quote))
         }
-        if b.is_ascii_whitespace() {
-            i += 1;
-            continue;
-        }
-        if b == b'#' {
-            let end = line_end(text, i);
-            emit(out, base, i, end, "comment");
-            i = end;
-            line_start = false;
-            continue;
-        }
-        if line_start && b == b'[' {
-            i = toml_header(text, i, base, out);
-            line_start = false;
-            continue;
-        }
-        if line_start {
-            let mut j = i;
-            while j < bytes.len() && !matches!(bytes[j], b'=' | b'#' | b'\n') {
-                j += 1;
-            }
-            if j < bytes.len() && bytes[j] == b'=' {
-                let key_end = trim_end_range(bytes, i, j);
-                if key_end > i {
-                    emit(out, base, i, key_end, "property");
-                }
-                emit(out, base, j, j + 1, "operator");
-                i = j + 1;
-                line_start = false;
-                continue;
-            }
-            line_start = false;
-        }
-        if starts(text, i, "\"\"\"") || starts(text, i, "'''") {
-            let quote = bytes[i];
-            let end = triple_quoted_end(text, i, quote);
-            emit(out, base, i, end, "string");
-            i = end;
-            continue;
-        }
-        if b == b'"' || b == b'\'' {
-            i = string_token(text, i, b, base, out);
-            continue;
-        }
-        if b == b'=' {
-            emit(out, base, i, i + 1, "operator");
-            i += 1;
-            continue;
-        }
-        if b.is_ascii_digit() {
-            let end = number_end(text, i);
-            emit(out, base, i, end, "number");
-            i = end;
-            continue;
-        }
-        if is_ident_start(b) {
+        quote @ (b'"' | b'\'') => return string_token(text, i, quote, base, out),
+        b'=' => ("operator", i + 1),
+        b'0'..=b'9' => ("number", number_end(text, i)),
+        b if is_ident_start(b) => {
             let end = ident_end(text, i);
             let word = text.get(i..end).unwrap_or("");
-            let name = classify(spec, word, Expect::None, false, false).0;
-            emit(out, base, i, end, name);
-            i = end;
+            (classify(spec, word, Expect::None, false, false).0, end)
+        }
+        b => return punctuation_or_step(text, i, b, base, out),
+    };
+    emit(out, base, i, end, name);
+    end
+}
+
+pub(crate) fn scan_toml(spec: &Spec, text: &str, base: usize, out: &mut Vec<Token>) {
+    let mut i = 0;
+    let mut line_start = true;
+    while let Some(b) = byte(text, i) {
+        if b.is_ascii_whitespace() {
+            line_start |= b == b'\n';
+            i += 1;
             continue;
         }
-        i = punctuation_or_step(text, i, b, base, out);
+        let head = if line_start {
+            toml_line_head(text, i, base, out)
+        } else {
+            None
+        };
+        i = head.unwrap_or_else(|| toml_token(spec, text, i, base, out));
+        line_start = false;
     }
 }

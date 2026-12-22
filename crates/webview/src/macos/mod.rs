@@ -8,6 +8,7 @@ pub(crate) mod composition;
 mod delegates;
 pub(crate) mod input;
 pub(crate) mod keys;
+mod page;
 pub(crate) mod scheme;
 mod webview;
 

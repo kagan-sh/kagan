@@ -1,7 +1,8 @@
-use super::screen::Center;
-use super::sidebar::{Event, Shows};
-use super::surface::ClosePage;
-use super::{FocusSidebar, FocusWalk, Kagan, OpenSettings};
+use super::{FocusWalk, Kagan};
+use crate::kagan::actions::{FocusSidebar, OpenSettings};
+use crate::kagan::screen::state::Center;
+use crate::kagan::sidebar::state::{Event, PROJECT_ROW, Pages, Shows};
+use crate::kagan::surface::state::ClosePage;
 use kg_domain::ProjectOp;
 
 use gpui::{App, Context, Focusable as _, Window};
@@ -101,14 +102,14 @@ impl Kagan {
                 .page()
                 .map(|slot| (slot.plugin.clone(), slot.contribution.clone())),
             project: match self.screen.current() {
-                Center::Project(page) => Some(page.read(cx).project().clone()),
+                Center::Project { page, .. } => Some(page.read(cx).project().clone()),
                 _ => None,
             },
             tool: self.slots.tool.as_ref().map(|slot| slot.plugin.clone()),
-            pages: super::sidebar::Pages {
+            pages: Pages {
                 archived: self.shows_archived(),
                 skills: self.shows_skills(),
-                automations: matches!(self.screen.current(), Center::Automations(_)),
+                automations: matches!(self.screen.current(), Center::Automations { .. }),
             },
             in_settings: self.in_settings(),
         }
@@ -190,11 +191,11 @@ impl Kagan {
             Some("archived".to_owned())
         } else {
             self.shown_thread(cx)
-                .map(|id| super::sidebar::thread_row(&id))
+                .map(|id| crate::kagan::sidebar::state::thread_row(&id))
                 .or_else(|| {
                     sidebar
                         .chosen()
-                        .map(|project| format!("{}{project}", super::sidebar::PROJECT_ROW))
+                        .map(|project| format!("{PROJECT_ROW}{project}"))
                 })
         };
         sidebar.row_or_first(candidate)

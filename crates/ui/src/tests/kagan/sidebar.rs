@@ -5,7 +5,7 @@ use gpui::{AppContext as _, TestAppContext};
 use kg_core::Workspace;
 use kg_domain::{Op, ProjectId, ThreadOp};
 
-use crate::kagan::{ArchiveThread, FocusSidebar, TogglePinned, ToggleSidebar};
+use crate::kagan::actions::{ArchiveThread, FocusSidebar, TogglePinned, ToggleSidebar};
 
 use super::{
     click, focused_of, label, open, pending, press_key, run_child, run_shell, selected_of,

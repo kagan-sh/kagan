@@ -7,11 +7,15 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, TryRecvError};
 use std::time::{Duration, Instant};
 
+use crate::command::{Change, Command, Notify, Registration, Target};
+use crate::folder::FolderEvent;
 use crate::folder::{FolderNotify, FolderWatches};
-use crate::{
-    Change, Command, Filter, Folder, FolderEvent, MAX_SETTLE, Notify, Registration, SETTLE,
-    SourceEvent, Target, WatchId, host_fs, platform,
-};
+use crate::source::{Filter, Folder, SourceEvent, WatchId};
+use crate::{host_fs, platform};
+
+const SETTLE: Duration = Duration::from_millis(100);
+
+const MAX_SETTLE: Duration = Duration::from_secs(1);
 
 struct FolderState {
     id: u64,
@@ -350,7 +354,7 @@ mod tests {
     use std::time::{Duration, Instant};
 
     use super::next_deadline;
-    use crate::{MAX_SETTLE, SETTLE};
+    use super::{MAX_SETTLE, SETTLE};
 
     #[test]
     fn a_steady_stream_of_events_settles_within_max_settle() {

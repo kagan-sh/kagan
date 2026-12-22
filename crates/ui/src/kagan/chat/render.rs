@@ -1,3 +1,4 @@
+use crate::kagan::chat::view::{ChatView, Place};
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, Bounds, Context, InteractiveElement as _, IntoElement, MouseButton,
@@ -10,12 +11,12 @@ use kg_kit::component::message_scroller::{MessageScroller, MessageScrollerState}
 use kg_kit::component::scroll::Scrollbar;
 use kg_kit::component::v_flex;
 
-use super::{CONTEXT, ChatView, composer, embed, meridian, work};
+use super::{CONTEXT, composer, meridian, work};
 use crate::design::geometry::chat::TRANSCRIPT_ROW_INSET;
 use crate::design::{IconButton, SpaceStep, fixed, space};
+use crate::kagan::actions::{CancelTurn, ContinueInNewThread, EditMessage, SendChat};
 use crate::kagan::attention;
 use crate::kagan::controls::reported;
-use crate::kagan::{CancelTurn, ContinueInNewThread, EditMessage, SendChat};
 use crate::theme::TypeScale as _;
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
@@ -41,7 +42,7 @@ impl ChatView {
         };
         let below = composer::bottom(self, answering, running, window, cx);
         // An embed names its thread: two panels can show the same agent's two transcripts.
-        let title = (self.place == embed::Place::Embedded).then(|| {
+        let title = (self.place == Place::Embedded).then(|| {
             Workspace::global(cx)
                 .read(cx)
                 .thread(&self.thread)
@@ -262,7 +263,7 @@ fn jump_to_latest(
     window: &mut Window,
     cx: &mut App,
 ) -> AnyElement {
-    let focus = crate::kagan::tab_stop(window, cx, "chat-jump-focus");
+    let focus = crate::design::tab_stop(window, cx, "chat-jump-focus");
     div()
         .absolute()
         .left_0()

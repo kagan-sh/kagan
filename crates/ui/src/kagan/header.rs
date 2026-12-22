@@ -133,7 +133,7 @@ fn command_button(
     let run = RunCommand::new(command.plugin.clone(), command.id.clone());
     let tip = command.description.as_deref().unwrap_or(&title);
     let tooltip = super::controls::tip(tip, &run, cx);
-    let focus = super::tab_stop(window, cx, id.clone());
+    let focus = crate::design::tab_stop(window, cx, id.clone());
     let name = match id {
         ElementId::Name(name) => name,
         other => SharedString::from(format!("{other:?}")),

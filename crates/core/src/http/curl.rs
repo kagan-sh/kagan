@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 
 use url::Url;
 
-use super::{
+use super::message::{
     HttpError, MAX_HEAD, Proxy, Request, Response, io_error, is_forbidden_control,
     parse_content_length, parse_head, remaining,
 };

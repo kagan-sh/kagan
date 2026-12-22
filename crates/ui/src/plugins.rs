@@ -3,7 +3,7 @@ use kg_domain::{PluginId, conflict};
 use kg_plugins::keys::{sequence, window_keys};
 use kg_plugins::{CommandWhen, PluginHost, RunCommand};
 
-use crate::kagan::CONTEXT;
+use crate::kagan::actions::CONTEXT;
 
 struct Bindings {
     host: Entity<PluginHost>,

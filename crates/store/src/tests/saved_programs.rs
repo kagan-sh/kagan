@@ -107,11 +107,11 @@ fn an_upsert_takes_the_acp_flag_and_icon_and_keeps_the_pin() {
 fn a_database_without_acp_columns_gains_them_on_open() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("kagan.sqlite3");
-    let before = crate::store::MIGRATIONS.len() - 2;
+    let before = crate::schema::MIGRATIONS.len() - 2;
     let mut conn = rusqlite::Connection::open(&path).unwrap();
-    crate::migrate(
+    crate::schema::migrate(
         &mut conn,
-        crate::store::MIGRATIONS[..before].iter().copied(),
+        crate::schema::MIGRATIONS[..before].iter().copied(),
     )
     .unwrap();
     conn.execute(
@@ -124,7 +124,7 @@ fn a_database_without_acp_columns_gains_them_on_open() {
     let store = crate::Store::open(&path).unwrap();
     assert_eq!(
         store.schema_version().unwrap(),
-        i64::try_from(crate::store::MIGRATIONS.len()).unwrap()
+        i64::try_from(crate::schema::MIGRATIONS.len()).unwrap()
     );
     let plain = store.saved_program("Plain").unwrap().unwrap();
     assert!(!plain.acp);

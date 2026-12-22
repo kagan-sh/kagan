@@ -1,3 +1,5 @@
+use crate::terminal::events;
+pub(super) mod state;
 use gpui::{
     Context, Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point,
     ScrollEvent, Window, px,
@@ -6,24 +8,11 @@ use kg_core::Motion;
 use kg_domain::{Op, OpResult, PreferenceOp, SelectMode, ThreadOp, prefs};
 use serde_json::Value;
 
-use crate::kagan::browser::LinkTarget;
+use crate::kagan::browser::address::{LinkTarget, link_target};
 
 use super::mouse::{Button, Phase, Spot};
 use super::{TerminalView, dispatch, steps};
-
-#[derive(Clone, Copy)]
-pub(super) struct Geometry {
-    pub(super) origin: Point<Pixels>,
-    pub(super) cell: gpui::Size<Pixels>,
-}
-
-pub(super) struct Pointer {
-    pub(super) geometry: Option<Geometry>,
-    pub(super) held: Option<Button>,
-    pub(super) selecting: bool,
-    pub(super) last: Option<(Spot, bool)>,
-    pub(super) wheel: Pixels,
-}
+use crate::terminal::events::TerminalEvent;
 
 impl TerminalView {
     // A program that asked for mouse reports gets the press, unless Shift is held: then the press
@@ -187,10 +176,7 @@ impl TerminalView {
 
     // A link opens in the Browser tab when the person turned that on; otherwise the system browser.
     fn open_link(link: String, cx: &mut Context<Self>) {
-        if matches!(
-            crate::kagan::browser::link_target(&link, false),
-            LinkTarget::Blocked
-        ) {
+        if matches!(link_target(&link, false), LinkTarget::Blocked) {
             return;
         }
         let setting = crate::kagan::dispatch::send(
@@ -199,17 +185,13 @@ impl TerminalView {
             }),
             cx,
         );
-        cx.spawn(async move |_, cx| {
+        cx.spawn(async move |view, cx| {
             let in_tab = matches!(setting.await, Ok(OpResult::Setting(Value::Bool(true))));
-            cx.update(|cx| {
-                if in_tab {
-                    crate::kagan::with_front(cx, |kagan, window, cx| {
-                        kagan.open_link(&link, true, window, cx);
-                    });
-                } else {
-                    cx.open_url(&link);
-                }
-            });
+            if in_tab {
+                let _ = view.update(cx, |_, cx| cx.emit(TerminalEvent::OpenLink(link)));
+            } else {
+                cx.update(|cx| cx.open_url(&link));
+            }
         })
         .detach();
     }
@@ -236,7 +218,7 @@ impl TerminalView {
         );
         let thread = self.thread.clone();
         let terminal = self.terminal;
-        cx.spawn(async move |_, cx| {
+        cx.spawn(async move |view, cx| {
             let on = !matches!(setting.await, Ok(OpResult::Setting(Value::Bool(false))));
             if select.await.is_err() || !on {
                 return;
@@ -250,7 +232,7 @@ impl TerminalView {
                     cx,
                 )
             });
-            super::share_copy(copied.await, cx);
+            events::share_copy(copied.await, &view, cx);
         })
         .detach();
     }

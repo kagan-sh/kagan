@@ -1,3 +1,6 @@
+use crate::kagan::start::state::{
+    BranchPick, Branches, Panel, ProjectIntent, StartFolder, base_label,
+};
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     Anchor, AnyElement, App, AppContext as _, Context, Edges, Focusable as _,
@@ -8,7 +11,6 @@ use kg_kit::component::ActiveTheme as _;
 use kg_kit::component::input::{Input, InputEvent, InputState};
 use kg_kit::component::{Icon, IconName, Sizable as _, h_flex, v_flex};
 
-use super::{BranchPick, Branches, ProjectIntent, StartFolder, base_label};
 use crate::design::{self, SpaceScale as _, fixed};
 use crate::kagan::Kagan;
 use crate::kagan::controls::{control, note};
@@ -29,7 +31,7 @@ impl Kagan {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let label = self.branch_label(branches);
-        let open = self.start.panel == super::Panel::Open;
+        let open = self.start.panel == Panel::Open;
         let muted = cx.theme().muted_foreground;
         // The label is muted and the branch in ink, so the value is what the eye lands on.
         let value = if self.chosen_folder() == Some(StartFolder::Project) {
@@ -41,7 +43,7 @@ impl Kagan {
             };
             Some(branch)
         };
-        let focus = crate::kagan::tab_stop(window, cx, "branch-from-focus");
+        let focus = crate::design::tab_stop(window, cx, "branch-from-focus");
         let starting = self.start.starting;
         let mut content = h_flex()
             .w_full()
@@ -151,10 +153,10 @@ impl Kagan {
             return;
         }
         self.start.panel = match self.start.panel {
-            super::Panel::Open => super::Panel::Closed,
-            super::Panel::Closed => super::Panel::Open,
+            Panel::Open => Panel::Closed,
+            Panel::Closed => Panel::Open,
         };
-        if self.start.panel == super::Panel::Open {
+        if self.start.panel == Panel::Open {
             self.start.intent = match (&self.start.pick, self.chosen_folder()) {
                 (BranchPick::NewFrom(_), Some(StartFolder::Project)) => ProjectIntent::New,
                 (BranchPick::Named(_), Some(StartFolder::Project)) => ProjectIntent::Checkout,

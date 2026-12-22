@@ -1,40 +1,40 @@
-use gpui::{App, KeyBinding, Menu, MenuItem, OsAction, Window, actions};
+use crate::kagan::actions::{
+    About, ActualSize, AddProject, ArchiveThread, Bigger, Close, Docs, Hide, HideOthers, Minimize,
+    NewThread, OpenSettings, Quit, RenameThread, ShowAll, Smaller, StartAgain, StopThread,
+    ToggleActivityLog, ToggleRightSidebar, ToggleSidebar, Zoom,
+};
+use crate::kagan::main_window;
+use gpui::{App, KeyBinding, Menu, MenuItem, OsAction, Window};
 use kg_core::{Workspace, WorkspaceEvent};
 use kg_domain::WindowOp;
 use kg_kit::component::input::{Copy, Cut, Paste, Redo, SelectAll, Undo};
 
 use super::Kagan;
-use super::window;
-use super::{
-    ActualSize, AddProject, ArchiveThread, Bigger, NewThread, OpenSettings, RenameThread, Smaller,
-    StartAgain, StopThread, ToggleActivityLog, ToggleRightSidebar, ToggleSidebar,
-};
-
-actions!(
-    kagan,
-    [
-        About, Docs, Hide, HideOthers, ShowAll, Quit, Minimize, Zoom, Close
-    ]
-);
 
 pub(crate) fn bind(cx: &mut App) {
     super::navigation::bind(cx);
     super::tabs::bind(cx);
     cx.bind_keys(menu_keys());
     cx.bind_keys(crate::about::bindings());
-    window::bind::<About>(cx, WindowOp::About);
+    crate::kagan::main_window::bind::<About>(cx, WindowOp::About);
     cx.on_action(|_: &Docs, cx| cx.open_url(crate::about::DOCS));
-    window::bind::<Hide>(cx, WindowOp::Hide);
-    window::bind::<HideOthers>(cx, WindowOp::HideOthers);
-    window::bind::<ShowAll>(cx, WindowOp::ShowAll);
+    crate::kagan::main_window::bind::<Hide>(cx, WindowOp::Hide);
+    crate::kagan::main_window::bind::<HideOthers>(cx, WindowOp::HideOthers);
+    crate::kagan::main_window::bind::<ShowAll>(cx, WindowOp::ShowAll);
     cx.on_action(|_: &Quit, cx| super::quit::ask(cx));
     super::quit::prepare(cx);
-    window::bind::<Minimize>(cx, WindowOp::Minimize);
-    window::bind::<Zoom>(cx, WindowOp::Zoom);
-    window::bind::<Close>(cx, WindowOp::Close);
-    window::bind::<ToggleActivityLog>(cx, WindowOp::ToggleActivityLog);
-    window::bind::<super::FocusNextSection>(cx, WindowOp::FocusNextSection);
-    window::bind::<super::FocusPreviousSection>(cx, WindowOp::FocusPreviousSection);
+    crate::kagan::main_window::bind::<Minimize>(cx, WindowOp::Minimize);
+    crate::kagan::main_window::bind::<Zoom>(cx, WindowOp::Zoom);
+    crate::kagan::main_window::bind::<Close>(cx, WindowOp::Close);
+    crate::kagan::main_window::bind::<ToggleActivityLog>(cx, WindowOp::ToggleActivityLog);
+    crate::kagan::main_window::bind::<crate::kagan::actions::FocusNextSection>(
+        cx,
+        WindowOp::FocusNextSection,
+    );
+    crate::kagan::main_window::bind::<crate::kagan::actions::FocusPreviousSection>(
+        cx,
+        WindowOp::FocusPreviousSection,
+    );
     let workspace = Workspace::global(cx);
     cx.subscribe(&workspace, |_, event, cx| {
         if let WorkspaceEvent::Window(op) = event {
@@ -83,7 +83,7 @@ fn perform(op: WindowOp, cx: &mut App) {
         | WindowOp::FocusTerminal
         | WindowOp::OpenLocalLink => super::tabs::perform(op, cx),
         WindowOp::FocusNextSection | WindowOp::FocusPreviousSection => {
-            window::with_front(cx, |this, window, cx| {
+            main_window::with_front(cx, |this, window, cx| {
                 this.focus_section(op == WindowOp::FocusNextSection, window, cx);
             });
         }
@@ -95,8 +95,8 @@ fn perform(op: WindowOp, cx: &mut App) {
         WindowOp::Minimize => on_window(cx, |window| window.minimize_window()),
         WindowOp::Zoom => on_window(cx, |window| window.zoom_window()),
         WindowOp::Close => on_window(cx, Window::remove_window),
-        WindowOp::ToggleActivityLog => window::with_front(cx, Kagan::toggle_log),
-        WindowOp::ToggleReviewWrap => window::with_front(cx, |this, _, cx| {
+        WindowOp::ToggleActivityLog => main_window::with_front(cx, Kagan::toggle_log),
+        WindowOp::ToggleReviewWrap => main_window::with_front(cx, |this, _, cx| {
             if this.screen.review().is_some() {
                 this.layout.review.wrap = !this.layout.review.wrap;
                 super::layout::save(
@@ -107,7 +107,7 @@ fn perform(op: WindowOp, cx: &mut App) {
                 cx.notify();
             }
         }),
-        WindowOp::ToggleReviewSplit => window::with_front(cx, |this, _, cx| {
+        WindowOp::ToggleReviewSplit => main_window::with_front(cx, |this, _, cx| {
             if this.screen.review().is_some() {
                 this.layout.review.split = !this.layout.review.split;
                 super::layout::save(
@@ -122,7 +122,7 @@ fn perform(op: WindowOp, cx: &mut App) {
 }
 
 fn on_window(cx: &mut App, f: impl FnOnce(&mut Window)) {
-    window::with_front(cx, |_, window, _| f(window));
+    main_window::with_front(cx, |_, window, _| f(window));
 }
 
 fn menus() -> Vec<Menu> {

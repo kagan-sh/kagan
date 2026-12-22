@@ -2,11 +2,12 @@ use gpui::{AsyncApp, WeakEntity};
 use kg_domain::{OpError, OpResult, ThreadId};
 
 use super::fields::{capped_answer, check_answer_fields};
-use super::take_reply;
 use crate::Workspace;
+use crate::common::{closed, missing};
 use crate::host::database::Result;
-use crate::thread::thread;
-use crate::workspace::{WaitingKind, closed, missing};
+use crate::workspace::WaitingKind;
+use crate::workspace::take_reply;
+use crate::workspace::thread;
 
 pub(crate) async fn answer(
     this: &WeakEntity<Workspace>,

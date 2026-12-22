@@ -1,12 +1,14 @@
-use std::collections::{BTreeMap, BTreeSet};
+use crate::kagan::commands::state::SearchThreads;
+use crate::kagan::sidebar::state::{
+    ActivateRow, EnterRow, Kind, Layout, Row, Shows, Sidebar, Span,
+};
 use std::ops::Range;
 
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, Context, InteractiveElement as _, IntoElement, ParentElement as _, Role,
-    SharedString, StatefulInteractiveElement as _, Styled as _, Window, div, px,
+    StatefulInteractiveElement as _, Styled as _, Window, div, px,
 };
-use kg_domain::{ProjectId, Thread, ThreadId};
 use kg_kit::component::ActiveTheme as _;
 use kg_kit::component::{Icon, IconName, Sizable as _, h_flex, v_flex};
 
@@ -14,11 +16,8 @@ use crate::theme::{FOCUS_WIDTH, SpaceStep, TypeScale as _, control_height, row_h
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 
-use super::marks::parent_suffixes;
-use super::options;
 use super::rail::foot;
 use super::rows::{project_line, row_identity, row_line};
-use super::{Kind, Row, Shows, Sidebar};
 use crate::design::{IconButton, fixed};
 
 pub(in crate::kagan) struct Shell {
@@ -132,9 +131,8 @@ fn top_row(
     window: &mut Window,
     cx: &mut Context<Sidebar>,
 ) -> impl IntoElement + use<> {
-    let new_tip = crate::kagan::controls::tip("New thread", &crate::kagan::NewThread, cx);
-    let search_tip =
-        crate::kagan::controls::tip("Search threads", &crate::kagan::commands::SearchThreads, cx);
+    let new_tip = crate::kagan::controls::tip("New thread", &crate::kagan::actions::NewThread, cx);
+    let search_tip = crate::kagan::controls::tip("Search threads", &SearchThreads, cx);
     h_flex()
         .id("sidebar-top")
         .w_full()
@@ -152,13 +150,13 @@ fn top_row(
             div()
                 .id("sidebar-new-thread")
                 .ui_observe_as(Facts::button("New thread"))
-                .track_focus(&crate::kagan::tab_stop(window, cx, "new-thread-focus"))
+                .track_focus(&crate::design::tab_stop(window, cx, "new-thread-focus"))
                 .key_context("SidebarRow")
-                .on_action(cx.listener(|_, _: &super::ActivateRow, window, cx| {
-                    window.dispatch_action(Box::new(crate::kagan::NewThread), cx);
+                .on_action(cx.listener(|_, _: &ActivateRow, window, cx| {
+                    window.dispatch_action(Box::new(crate::kagan::actions::NewThread), cx);
                 }))
                 .on_click(|_, window, cx| {
-                    window.dispatch_action(Box::new(crate::kagan::NewThread), cx);
+                    window.dispatch_action(Box::new(crate::kagan::actions::NewThread), cx);
                 })
                 .child(
                     IconButton::new("sidebar-new-thread-button", IconName::Plus, "New thread")
@@ -170,13 +168,13 @@ fn top_row(
             div()
                 .id("sidebar-search")
                 .ui_observe_as(Facts::button("Search threads"))
-                .track_focus(&crate::kagan::tab_stop(window, cx, "search-threads-focus"))
+                .track_focus(&crate::design::tab_stop(window, cx, "search-threads-focus"))
                 .key_context("SidebarRow")
-                .on_action(cx.listener(|_, _: &super::ActivateRow, window, cx| {
-                    window.dispatch_action(Box::new(crate::kagan::commands::SearchThreads), cx);
+                .on_action(cx.listener(|_, _: &ActivateRow, window, cx| {
+                    window.dispatch_action(Box::new(SearchThreads), cx);
                 }))
                 .on_click(|_, window, cx| {
-                    window.dispatch_action(Box::new(crate::kagan::commands::SearchThreads), cx);
+                    window.dispatch_action(Box::new(SearchThreads), cx);
                 })
                 .child(
                     IconButton::new("sidebar-search-button", IconName::Search, "Search threads")
@@ -187,25 +185,10 @@ fn top_row(
         .child(super::menu::button(sidebar, cx))
 }
 
-#[derive(Clone, Copy)]
-pub(super) struct Span {
-    pub(super) top: f32,
-    pub(super) gap: f32,
-    pub(super) height: f32,
-}
-
 impl Span {
     pub(super) fn end(self) -> f32 {
         self.top + self.gap + self.height
     }
-}
-
-// The rows a frame laid out, in draw order, and where each one sits. Held by the sidebar between
-// frames: the keyboard, the reveal and the needs banner read rows the frame did not draw.
-#[derive(Default)]
-pub(super) struct Layout {
-    rows: Vec<(String, Span)>,
-    total: f32,
 }
 
 impl Layout {
@@ -278,7 +261,7 @@ fn add_project_row(
     window: &mut Window,
     cx: &mut Context<Sidebar>,
 ) -> AnyElement {
-    let focus = crate::kagan::tab_stop(window, cx, "add-project-focus");
+    let focus = crate::design::tab_stop(window, cx, "add-project-focus");
     sidebar.add_tail_row("add-project".to_owned(), focus.clone());
     let muted = cx.theme().muted_foreground;
     let fg = cx.theme().foreground;
@@ -317,14 +300,14 @@ fn add_project_row(
             focus: Some(focus),
             ..Facts::button("Add project")
         })
-        .on_action(cx.listener(|_, _: &super::ActivateRow, window, cx| {
-            window.dispatch_action(Box::new(crate::kagan::AddProject), cx);
+        .on_action(cx.listener(|_, _: &ActivateRow, window, cx| {
+            window.dispatch_action(Box::new(crate::kagan::actions::AddProject), cx);
         }))
-        .on_action(cx.listener(|_, _: &super::EnterRow, window, cx| {
-            window.dispatch_action(Box::new(crate::kagan::AddProject), cx);
+        .on_action(cx.listener(|_, _: &EnterRow, window, cx| {
+            window.dispatch_action(Box::new(crate::kagan::actions::AddProject), cx);
         }))
         .on_click(|_, window, cx| {
-            window.dispatch_action(Box::new(crate::kagan::AddProject), cx);
+            window.dispatch_action(Box::new(crate::kagan::actions::AddProject), cx);
         })
         .child(face)
         .into_any_element()
@@ -370,161 +353,4 @@ fn thread_lines(
 // The blank line over or under the rows a frame draws, holding their place in the scroll.
 fn filler(height: f32) -> AnyElement {
     div().h(px(height)).flex_shrink_0().into_any_element()
-}
-
-struct Scope<'a> {
-    sidebar: &'a Sidebar,
-    cx: &'a App,
-    shown: Option<ThreadId>,
-    asked: BTreeSet<&'a ThreadId>,
-}
-
-pub(super) fn sidebar_rows(sidebar: &Sidebar, shows: &Shows, cx: &App) -> Vec<Row> {
-    let listing = &sidebar.listing;
-    let suffixes = parent_suffixes(&listing.projects);
-    let on_screen = if shows.page.is_some() || shows.pages.archived {
-        None
-    } else {
-        shows.thread.clone()
-    };
-    let workspace = kg_core::Workspace::global(cx);
-    let workspace_ref = workspace.read(cx);
-    let scope = Scope {
-        sidebar,
-        cx,
-        shown: on_screen,
-        asked: workspace_ref.asked_threads(),
-    };
-    let mut by_project: BTreeMap<&ProjectId, Vec<&Thread>> = BTreeMap::new();
-    for thread in &listing.threads {
-        if thread.archived_at.is_none() {
-            by_project
-                .entry(&thread.project_id)
-                .or_default()
-                .push(thread);
-        }
-    }
-    let mut rows = Vec::new();
-    for project in &listing.projects {
-        let mut threads = by_project.remove(&project.id).unwrap_or_default();
-        let kept =
-            sidebar.chosen() == Some(&project.id) || shows.project.as_ref() == Some(&project.id);
-        if threads.is_empty() && sidebar.options.hide_empty_projects && !kept {
-            continue;
-        }
-        let open = !sidebar.closed.contains(&project.id);
-        let suffix = suffixes.get(&project.id).cloned();
-        let label = match &suffix {
-            Some(suffix) => format!("{} · {suffix}", project.name),
-            None => project.name.clone(),
-        };
-        rows.push(Row {
-            kind: Kind::Project {
-                id: project.id.clone(),
-                name: project.name.clone().into(),
-                path: project.path.clone(),
-                open,
-                kind: project.kind,
-            },
-            label: label.into(),
-            detail: suffix.map(SharedString::from),
-            selected: project_selected(sidebar, shows, &project.id),
-            open: false,
-        });
-        if !open {
-            continue;
-        }
-        options::sort_threads(&mut threads, sidebar.options);
-        let ids: BTreeSet<_> = threads.iter().map(|thread| &thread.id).collect();
-        let mut children: BTreeMap<&ThreadId, Vec<&Thread>> = BTreeMap::new();
-        for &thread in &threads {
-            if let Some(parent) = &thread.parent_thread_id {
-                children.entry(parent).or_default().push(thread);
-            }
-        }
-        let mut visited = BTreeSet::new();
-        for thread in &threads {
-            if thread
-                .parent_thread_id
-                .as_ref()
-                .is_none_or(|parent| !ids.contains(parent))
-            {
-                append_thread(&mut rows, thread, &children, &mut visited, 0, &scope);
-            }
-        }
-        for thread in &threads {
-            if !visited.contains(&thread.id) {
-                append_thread(&mut rows, thread, &children, &mut visited, 0, &scope);
-            }
-        }
-    }
-    rows
-}
-
-fn append_thread(
-    rows: &mut Vec<Row>,
-    thread: &Thread,
-    children_of: &BTreeMap<&ThreadId, Vec<&Thread>>,
-    visited: &mut BTreeSet<ThreadId>,
-    depth: u16,
-    scope: &Scope,
-) {
-    if !visited.insert(thread.id.clone()) {
-        return;
-    }
-    let children = children_of.contains_key(&thread.id);
-    let expanded = !scope.sidebar.closed_threads.contains(&thread.id);
-    let workspace = kg_core::Workspace::global(scope.cx);
-    let workspace = workspace.read(scope.cx);
-    let custom_icon = workspace.saved_icon_for_line(&thread.provider);
-    rows.push(Row {
-        kind: Kind::Thread {
-            id: thread.id.clone(),
-            indicator: workspace.thread_indicator_with(
-                thread,
-                scope.asked.contains(&thread.id),
-                scope.cx,
-            ),
-            pinned: thread.pinned,
-            muted: thread.notify == kg_domain::ThreadNotify::Muted,
-            depth,
-            children,
-            expanded,
-            agent: kg_domain::agent_mark(&thread.provider),
-            link: thread.link,
-            provider: thread.provider.clone(),
-            custom_icon,
-        },
-        label: thread.title.clone().into(),
-        detail: None,
-        selected: scope.shown.as_ref() == Some(&thread.id),
-        open: false,
-    });
-    for &child in children_of.get(&thread.id).into_iter().flatten() {
-        if expanded {
-            append_thread(rows, child, children_of, visited, depth + 1, scope);
-        } else {
-            mark_descendants(child, children_of, visited);
-        }
-    }
-}
-
-fn mark_descendants(
-    thread: &Thread,
-    children_of: &BTreeMap<&ThreadId, Vec<&Thread>>,
-    visited: &mut BTreeSet<ThreadId>,
-) {
-    if !visited.insert(thread.id.clone()) {
-        return;
-    }
-    for &child in children_of.get(&thread.id).into_iter().flatten() {
-        mark_descendants(child, children_of, visited);
-    }
-}
-
-fn project_selected(sidebar: &Sidebar, shows: &Shows, id: &ProjectId) -> bool {
-    if shows.page.is_some() || shows.pages.archived || shows.thread.is_some() {
-        return false;
-    }
-    sidebar.chosen() == Some(id)
 }

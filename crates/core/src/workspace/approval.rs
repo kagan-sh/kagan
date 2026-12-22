@@ -1,72 +1,9 @@
-use async_channel::{Receiver, Sender};
-use futures::future::{Either, select};
 use gpui::{App, Context, Task};
 use kg_domain::{ApprovalDetail, InteractionOption, OpError, OpResult, PendingInteractionId};
 
-use crate::workspace::{Request, Waiting, WaitingKind};
+use super::waiting::{Approval, Requester, Waiting, WaitingKind, await_reply};
+use super::{Reply, Request};
 use crate::{Workspace, WorkspaceEvent};
-
-#[derive(Clone, Debug)]
-pub struct Approval {
-    pub id: PendingInteractionId,
-    pub title: String,
-    pub detail: Option<ApprovalDetail>,
-    pub options: Vec<InteractionOption>,
-}
-
-/// The socket connection an op came from. `gone` closes when the connection does. `waiting` hears
-/// each question the op puts to the person, so the caller can say what it waits for.
-#[derive(Clone, Debug)]
-pub struct Requester {
-    gone: Receiver<()>,
-    waiting: Option<Sender<String>>,
-}
-
-impl Requester {
-    #[must_use]
-    pub fn new(gone: Receiver<()>) -> Self {
-        Self {
-            gone,
-            waiting: None,
-        }
-    }
-
-    #[must_use]
-    pub fn waiting_on(mut self, notices: Sender<String>) -> Self {
-        self.waiting = Some(notices);
-        self
-    }
-
-    pub(crate) fn waiting_for(&self, question: &str) {
-        if let Some(notices) = &self.waiting {
-            _ = notices.try_send(question.to_owned());
-        }
-    }
-
-    pub(crate) fn is_gone(&self) -> bool {
-        self.gone.is_closed()
-    }
-
-    /// `None` when the requester went away first.
-    pub(crate) async fn unless_gone<T>(
-        requester: Option<&Self>,
-        work: impl Future<Output = T>,
-    ) -> Option<T> {
-        let Some(requester) = requester else {
-            return Some(work.await);
-        };
-        let gone = requester.gone.recv();
-        futures::pin_mut!(gone, work);
-        match select(gone, work).await {
-            Either::Left(_) => None,
-            Either::Right((done, _)) => Some(done),
-        }
-    }
-
-    pub(crate) fn stopped() -> OpError {
-        OpError::Failed("the command that asked has stopped".into())
-    }
-}
 
 impl Workspace {
     pub fn approvals(&self) -> impl Iterator<Item = &Approval> {
@@ -87,7 +24,7 @@ impl Workspace {
         requester: Option<Requester>,
         cx: &mut App,
     ) -> (PendingInteractionId, Task<Result<String, OpError>>) {
-        let id = PendingInteractionId(crate::workspace::id("approval"));
+        let id = PendingInteractionId(crate::common::id("approval"));
         if requester.as_ref().is_some_and(Requester::is_gone) {
             return (id, Task::ready(Err(Requester::stopped())));
         }
@@ -114,7 +51,7 @@ impl Workspace {
         let workspace = workspace.downgrade();
         let asked_id = id.clone();
         let answer = cx.spawn(async move |cx| {
-            let reply = super::questions::await_reply(requester.as_ref(), answered, || async {
+            let reply = await_reply(requester.as_ref(), answered, || async {
                 // The workspace is gone, so there is nothing left to withdraw from.
                 let _ = workspace.update(cx, |workspace, cx| {
                     workspace.pending.remove(&asked_id);
@@ -165,7 +102,7 @@ impl Workspace {
             )));
         }
         if let Some(waiting) = self.pending.remove(id) {
-            let reply = super::Reply {
+            let reply = Reply {
                 option,
                 fields: std::collections::BTreeMap::new(),
             };

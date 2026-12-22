@@ -6,7 +6,7 @@ use serde_json::json;
 use crate::host::database::Result;
 use crate::runtime::Runtime;
 
-use super::Known;
+use super::spec::Known;
 
 #[derive(Clone, Copy)]
 pub(super) struct AgentFiles<'a> {

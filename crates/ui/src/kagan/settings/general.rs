@@ -8,10 +8,10 @@ use kg_kit::component::{ActiveTheme as _, FocusableExt as _, Sizable as _, h_fle
 use serde_json::json;
 
 use super::Kagan;
-use super::pages::set_flag;
 use super::row::{Group, Row, group, row, save, switch};
 use crate::design::{self, geometry::forms};
 use crate::kagan::controls::control;
+use crate::kagan::settings::row::set_flag;
 use crate::theme::{SpaceStep, TypeScale as _, radius, space};
 use crate::ui_registry::Facts;
 
@@ -263,7 +263,7 @@ pub(super) fn program_group(kagan: &Kagan, window: &mut Window, cx: &mut App) ->
         .read(cx)
         .project(&project)
         .map_or_default(|project| project.name.clone());
-    let focus = crate::kagan::tab_stop(window, cx, "program-door-focus");
+    let focus = crate::design::tab_stop(window, cx, "program-door-focus");
     let opened = project.clone();
     let door = design::Button::secondary("program-door", "Open the project")
         .focus(&focus)

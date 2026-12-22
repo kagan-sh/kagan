@@ -7,9 +7,9 @@ use kg_kit::component::IndexPath;
 use kg_kit::component::command::CommandState;
 use kg_kit::component::input::InputState;
 
-use super::Mode;
 use crate::design;
 use crate::design::geometry::pages;
+use crate::kagan::commands::state::Mode;
 
 // The kit's `SelectUp` and `SelectDown` wrap around the list, so a page of steps would turn
 // PageUp on a fresh list into a jump to its last row. Page one row at a time and give back the

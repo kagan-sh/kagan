@@ -6,7 +6,7 @@ use raw_window_handle::RawWindowHandle;
 use crate::Error;
 use crate::composition::Composition;
 
-use super::X11Parent;
+use super::parent::X11Parent;
 use super::webview::RawWebView;
 
 pub(super) struct NativeWebViewSurface {

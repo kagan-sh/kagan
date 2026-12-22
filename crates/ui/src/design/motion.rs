@@ -7,7 +7,6 @@ use gpui::{
 };
 use kg_kit::component::ActiveTheme as _;
 
-use super::seal::SEAL_TURN;
 use crate::design::geometry::chat as geo;
 use crate::theme::{Tone, row_height};
 
@@ -173,3 +172,5 @@ pub(crate) fn settle_row(id: ElementId, row: Div, cx: &App) -> AnyElement {
     )
     .into_any_element()
 }
+
+pub(crate) const SEAL_TURN: Duration = Duration::from_secs(3);

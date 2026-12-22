@@ -130,7 +130,7 @@ pub(crate) fn become_ready(
             return SetupEnd::Failed(Box::new((environment, error)));
         }
     };
-    if let Err(error) = super::make_ready(&mut environment) {
+    if let Err(error) = make_ready(&mut environment) {
         environment.status = EnvironmentStatus::Error;
         return SetupEnd::Failed(Box::new((
             environment,
@@ -533,3 +533,11 @@ impl StderrFile {
 #[cfg(test)]
 #[path = "script_test.rs"]
 mod tests;
+
+pub(super) fn make_ready(environment: &mut Environment) -> std::io::Result<()> {
+    environment.path = dunce::canonicalize(&environment.path)?;
+    environment.status = EnvironmentStatus::Ready;
+    environment.retire_at = None;
+    environment.error = None;
+    Ok(())
+}

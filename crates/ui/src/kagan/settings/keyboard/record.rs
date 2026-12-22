@@ -1,12 +1,12 @@
+use crate::kagan::settings::state::Recorder;
 use gpui::{Context, Keystroke, Subscription, Window};
 use kg_domain::{FIXED_KEYS, KeymapAction, KeymapOp, Op, OpError};
 
-use super::super::Kagan;
-use super::Save;
 use super::caps::{parse, taken};
-use super::label;
 use super::labels;
 use crate::kagan::controls::keys_text;
+use crate::kagan::settings::Kagan;
+use crate::kagan::settings::keyboard::shortcut::{Save, label};
 
 // The recorded key is already spelled for this machine, and so is the default.
 fn is_default(action: &str, key: &str) -> bool {
@@ -16,16 +16,6 @@ fn is_default(action: &str, key: &str) -> bool {
     let default =
         kg_domain::default_chord(shortcut.name, kg_domain::KeyPlatform::host()).unwrap_or_default();
     !default.is_empty() && parse(key) == parse(&default)
-}
-
-#[derive(Default)]
-pub(in crate::kagan) struct Recorder {
-    pub(super) recording: Option<(String, Subscription)>,
-    pub(super) first: Option<String>,
-    pub(super) epoch: u64,
-    pub(super) fault: Option<(String, String)>,
-    pub(super) replace: Option<(String, String, String)>,
-    pub(super) freed: Option<(String, String)>,
 }
 
 impl Recorder {

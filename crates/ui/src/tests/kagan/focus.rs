@@ -94,13 +94,13 @@ fn f6_reaches_the_archived_search_from_the_sidebar(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let id = run_shell(cx);
     click(cx, window, &format!("thread-{}", id.0));
-    cx.dispatch_action(window, crate::kagan::ArchiveThread);
+    cx.dispatch_action(window, crate::kagan::actions::ArchiveThread);
     wait_until(cx, |cx| thread_record(cx, &id).archived_at.is_some());
     click(cx, window, "archived");
     wait_until(cx, |cx| shows(cx, window, &format!("thread-{}", id.0)));
     assert_eq!(focused_of(cx, window, "archived-search"), Some(true));
 
-    cx.dispatch_action(window, crate::kagan::FocusSidebar);
+    cx.dispatch_action(window, crate::kagan::actions::FocusSidebar);
     cx.run_until_parked();
     assert_eq!(focused_of(cx, window, "archived-search"), Some(false));
     cx.simulate_keystrokes(window, "f6");
@@ -116,7 +116,7 @@ fn f6_reaches_the_skills_search_from_the_sidebar(cx: &mut TestAppContext) {
     })
     .unwrap();
     cx.run_until_parked();
-    cx.dispatch_action(window, crate::kagan::FocusSidebar);
+    cx.dispatch_action(window, crate::kagan::actions::FocusSidebar);
     cx.run_until_parked();
 
     cx.simulate_keystrokes(window, "f6");
@@ -140,7 +140,7 @@ fn f6_reaches_the_project_page_close_from_the_sidebar(cx: &mut TestAppContext) {
     })
     .detach();
     cx.run_until_parked();
-    cx.dispatch_action(window, crate::kagan::FocusSidebar);
+    cx.dispatch_action(window, crate::kagan::actions::FocusSidebar);
     cx.run_until_parked();
 
     cx.simulate_keystrokes(window, "f6");
@@ -446,12 +446,12 @@ fn hiding_the_list_on_a_page_lands_on_that_pages_close(cx: &mut TestAppContext) 
     let (_kagan, window, _data) = open(cx);
     let id = run_shell(cx);
     click(cx, window, &format!("thread-{}", id.0));
-    cx.dispatch_action(window, crate::kagan::ArchiveThread);
+    cx.dispatch_action(window, crate::kagan::actions::ArchiveThread);
     wait_until(cx, |cx| thread_record(cx, &id).archived_at.is_some());
     click(cx, window, "archived");
     wait_until(cx, |cx| shows(cx, window, "archived-title"));
 
-    cx.dispatch_action(window, crate::kagan::FocusSidebar);
+    cx.dispatch_action(window, crate::kagan::actions::FocusSidebar);
     cx.run_until_parked();
     cx.simulate_keystrokes(window, &chord("ToggleSidebar"));
     cx.run_until_parked();

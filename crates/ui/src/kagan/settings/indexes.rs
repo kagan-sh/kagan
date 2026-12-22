@@ -10,7 +10,7 @@ use kg_plugins::PluginHost;
 use super::Kagan;
 use super::row::{Group, Row, group as row_group, row};
 use crate::design::{self, SpaceScale as _, SpaceStep, geometry::forms, space};
-use crate::kagan::plugin_actions::{AddIndex, SearchIndexes};
+use crate::kagan::plugin_actions::state::{AddIndex, SearchIndexes};
 use crate::theme::TypeScale as _;
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;

@@ -2,25 +2,28 @@ mod caps;
 mod menu;
 mod note;
 mod record;
+pub(super) mod shortcut;
 
+use crate::kagan::settings::keyboard::shortcut::{Labels, Recording, Shortcut};
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, Context, ElementId, FocusHandle, InteractiveElement as _, IntoElement,
-    Keystroke, ParentElement as _, Role, SharedString, StatefulInteractiveElement as _,
-    Styled as _, Window, div, px,
+    ParentElement as _, Role, SharedString, StatefulInteractiveElement as _, Styled as _, Window,
+    div, px,
 };
 use kg_core::Workspace;
 use kg_domain::{FIXED_KEYS, Keymap, KeymapAction, PluginId, SHORTCUTS, ShortcutGroup};
 use kg_kit::component::menu::ContextMenuExt as _;
 use kg_kit::component::{ActiveTheme as _, h_flex, v_flex};
 use kg_plugins::{CommandContribution, KeySource, PluginHost};
-use std::collections::BTreeMap;
 
+use super::Kagan;
 use super::row::{Group, Row, group, row};
-use super::{ActivateItem, ITEM, Kagan};
 use crate::design::{Keycap, Ring, keycaps};
+use crate::kagan::chord::chord_for;
 use crate::kagan::controls::{keys_text, search_words};
-use crate::kagan::keys::chord_for;
+pub(in crate::kagan) use crate::kagan::settings::state::Recorder;
+use crate::kagan::settings::state::{ActivateItem, ITEM};
 use crate::plugins::{Refused, refused};
 use crate::theme::{SpaceScale as _, SpaceStep, TypeScale as _, space};
 use crate::ui_observe::UiObserveExt as _;
@@ -28,40 +31,14 @@ use crate::ui_registry::Facts;
 use caps::{caps, parse};
 use menu::{RowMenu, menu_button};
 use note::{note_for, note_line};
-pub(in crate::kagan) use record::Recorder;
 
 const NOT_SET: &str = "Not set";
-
-#[derive(Clone, Copy)]
-enum Recording<'a> {
-    Off,
-    Start,
-    Next(&'a str),
-}
 
 impl Recording<'_> {
     fn is_off(&self) -> bool {
         matches!(self, Self::Off)
     }
 }
-
-enum Save {
-    Key(String),
-    Remove,
-    Take { key: String, owner: String },
-}
-
-struct Shortcut {
-    target: KeymapAction,
-    id: String,
-    title: String,
-    keys: Vec<Keystroke>,
-    changed: bool,
-    fixed: Option<String>,
-    shadowed: Vec<String>,
-}
-
-type Labels = BTreeMap<String, String>;
 
 const TITLES: [&str; 5] = ["Window", "Thread", "New thread", "Review", "Saved prompts"];
 
@@ -278,13 +255,6 @@ fn labels(cx: &App) -> Labels {
     built_in.chain(plugins).collect()
 }
 
-fn label(labels: &Labels, action: &str) -> String {
-    labels
-        .get(action)
-        .cloned()
-        .unwrap_or_else(|| action.to_owned())
-}
-
 fn fixed_note(action: &str, keymap: &Keymap) -> Option<String> {
     let platform = kg_domain::KeyPlatform::host();
     let owner = kg_core::fixed_owner(keymap.binding(action)?, platform)?;
@@ -321,7 +291,7 @@ fn shortcut_row(
         },
         _ => Recording::Off,
     };
-    let focus = crate::kagan::tab_stop(window, cx, format!("shortcut-{}-focus", shortcut.id));
+    let focus = crate::design::tab_stop(window, cx, format!("shortcut-{}-focus", shortcut.id));
     let line = note_for(kagan, shortcut, recording, refused, labels);
     let menu = RowMenu {
         id: shortcut.id.clone(),
@@ -432,35 +402,6 @@ fn keys_control(
         }))
         .context_menu(move |menu, _, _| opened.build(menu))
         .child(keycaps(caps, ring, cx))
-        .into_any_element()
-}
-
-pub(super) fn button(
-    id: &str,
-    name: &str,
-    label: &str,
-    window: &mut Window,
-    cx: &mut Context<Kagan>,
-    act: impl Fn(&mut Kagan, &mut Window, &mut Context<Kagan>) + 'static,
-) -> AnyElement {
-    let control_id = format!("shortcut-{id}-{name}");
-    // The button holds the one handle the wrapper reports, so the page knows where the keyboard
-    // is and `reveal_focus` finds the bounds of the control it reached.
-    let scope = window
-        .use_keyed_state(
-            ElementId::Name(format!("{control_id}-focus").into()),
-            cx,
-            |_, cx| cx.focus_handle(),
-        )
-        .read(cx)
-        .clone();
-    div()
-        .flex_shrink_0()
-        .child(
-            crate::design::Button::quiet(control_id, label.to_owned())
-                .focus(&scope)
-                .on_click(cx.listener(move |this, _, window, cx| act(this, window, cx))),
-        )
         .into_any_element()
 }
 

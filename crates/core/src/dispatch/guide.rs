@@ -52,7 +52,7 @@ pub(crate) async fn status(
         .update(cx, |workspace, _| {
             (workspace.cli.clone(), workspace.data_dir.clone())
         })
-        .map_err(crate::workspace::closed)?;
+        .map_err(crate::common::closed)?;
     let OpResult::Warnings(warnings) =
         crate::workspace::forward(this, crate::PluginRequest::Warnings, cx).await?
     else {

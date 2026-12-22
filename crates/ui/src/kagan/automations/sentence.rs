@@ -7,12 +7,11 @@ use kg_kit::component::ActiveTheme as _;
 use kg_kit::component::menu::{DropdownMenu as _, PopupMenu, PopupMenuItem};
 use kg_kit::component::{h_flex, v_flex};
 
-use super::Page;
 use super::doors::{bracket, word};
-use super::draft::Draft;
 use super::runs::when;
 use super::when::{kind_bracket, time_controls};
-use super::words::Folder;
+use crate::kagan::automations::draft::state::{Draft, Folder};
+use crate::kagan::automations::state::Page;
 
 use crate::design::{Field, almanac, flush_input, quiet};
 use crate::kagan::controls::{choice_item, reported};

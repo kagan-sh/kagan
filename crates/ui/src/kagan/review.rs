@@ -12,19 +12,16 @@ pub(crate) mod tests;
 mod text;
 pub(super) mod tree;
 
-pub(super) use annotations::AgentAnnotations;
-pub(super) use comment::Drafts;
+pub(super) use crate::kagan::review::model::AgentAnnotations;
+pub(super) use crate::kagan::review::model::Drafts;
+use crate::kagan::review::model::Review;
 
-use rows::{ReviewRow, SplitRow};
 use text::renamed_from;
 
-use std::collections::BTreeSet;
+use gpui::actions;
+use kg_domain::{DiffScope, ThreadId};
 
-use gpui::{AnyWindowHandle, Entity, FocusHandle, ScrollHandle, Subscription, Task, actions};
-use kg_domain::{DiffScope, DiffSide, ThreadId};
-use kg_kit::component::input::InputState;
-
-use super::{Kagan, ThreadKey};
+use super::Kagan;
 
 pub(crate) const CONTEXT: &str = "Review";
 // A comment's box: deeper than the patch, so its own typing and arrows keep their keys.
@@ -52,59 +49,6 @@ actions!(
         AddComment
     ]
 );
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Pane {
-    File,
-    Files,
-}
-
-pub(super) struct Review {
-    pub(super) key: Option<ThreadKey>,
-    pub(super) thread: ThreadId,
-    pub(super) scope: DiffScope,
-    pub(super) path: String,
-    pub(super) repo: Option<String>,
-    pub(super) worktree: Option<std::path::PathBuf>,
-    window: AnyWindowHandle,
-    search: Entity<InputState>,
-    _search_watch: Subscription,
-    match_at: Option<usize>,
-    match_row: Option<usize>,
-    searching: Option<()>,
-    selecting: Option<()>,
-    focus: FocusHandle,
-    pub(super) renamed_from: Option<String>,
-    notice: Option<String>,
-    hunks: Vec<u32>,
-    at: Option<usize>,
-    // Unchanged text must not reset the editor's cursor during a poll.
-    pub(super) shown: String,
-    revision: String,
-    pub(super) loading: bool,
-    load: Task<()>,
-    pub(super) generation: u64,
-    pub(super) rows: Vec<ReviewRow>,
-    split: Vec<SplitRow>,
-    syntax: syntax::Syntax,
-    syntax_revision: String,
-    expanded: BTreeSet<u32>,
-    filter: Entity<InputState>,
-    _filter_watch: Subscription,
-    tree: bool,
-    // The file list's column: drawn until the person hides it from the review's `…`.
-    pub(super) tree_shown: bool,
-    pane: Pane,
-    collapsed: BTreeSet<String>,
-    tree_focus: Option<String>,
-    pub(super) draft: Option<usize>,
-    drag: Option<(kg_domain::DiffSide, u32)>,
-    // The line the keyboard last moved to, and where a range started.
-    pub(super) cursor: Option<(kg_domain::DiffSide, u32)>,
-    pub(super) anchor: Option<(kg_domain::DiffSide, u32)>,
-    pub(super) pending_scroll: Option<(DiffSide, u32)>,
-    scroll: ScrollHandle,
-}
 
 struct ReadExpect {
     generation: u64,
@@ -144,9 +88,10 @@ impl Review {
     }
 }
 
+pub(super) mod model;
 mod open;
 mod render;
-mod state;
+pub(super) mod state;
 fn change_position(review: &Review) -> String {
     match (review.hunks.len(), review.at) {
         (0, _) => "No line changes".to_owned(),

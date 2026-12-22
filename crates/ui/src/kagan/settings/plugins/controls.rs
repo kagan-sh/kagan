@@ -14,9 +14,10 @@ use kg_kit::component::tooltip::Tooltip;
 use kg_kit::component::{Sizable as _, h_flex};
 use serde_json::{Value, json};
 
-use super::{Change, Secret, save_value};
 use crate::kagan::Kagan;
 use crate::kagan::controls::{choice_item, choice_trigger, picked_path};
+use crate::kagan::settings::plugins::save::save_value;
+use crate::kagan::settings::plugins::state::{Change, Secret};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 use gpui::Role;
@@ -364,7 +365,7 @@ pub(super) fn folder_control(
 ) -> AnyElement {
     let (plugin, setting, scope) = (id.clone(), key.to_owned(), scope.to_owned());
     let weak = weak.clone();
-    let focus = crate::kagan::tab_stop(window, cx, format!("choose-focus-{}/{key}", id.0));
+    let focus = crate::design::tab_stop(window, cx, format!("choose-focus-{}/{key}", id.0));
     h_flex()
         .gap_sm(cx)
         .child(div().type_caption(cx).child(SharedString::from(shown)))

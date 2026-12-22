@@ -6,10 +6,10 @@ use gpui::{App, AsyncApp, Entity, WeakEntity};
 use kg_domain::{EventKind, KNOWN_PROGRAMS, OpResult, ThreadId, TurnOp, TurnOutcome};
 use kg_terminal::Grid;
 
+use crate::common::closed;
 use crate::host::database::Result;
-use crate::thread::finish::StopReason;
+use crate::thread::StopReason;
 use crate::thread::turn_state::{Change, Signal, Source, TurnState};
-use crate::workspace::closed;
 use crate::{Thread, Workspace, WorkspaceEvent};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -77,7 +77,7 @@ pub(crate) async fn hook(
         TurnOp::Start { id } => (id, Signal::HookStart),
         TurnOp::End { id } => (id, Signal::HookEnd),
     };
-    let thread = crate::thread::thread(this, &id, cx)?;
+    let thread = crate::workspace::thread(this, &id, cx)?;
     let now = crate::workspace::runtime(this, cx)?.now();
     let change = thread.update(cx, |thread, cx| {
         if thread.record.link != kg_domain::Link::Terminal {
@@ -179,7 +179,7 @@ pub(crate) async fn waiting(
     turn: Option<(TurnOutcome, Option<String>)>,
     cx: &mut AsyncApp,
 ) -> Result<()> {
-    let thread = crate::thread::thread(this, &id, cx)?;
+    let thread = crate::workspace::thread(this, &id, cx)?;
     done(this, &thread, cx).await?;
     let mut kinds = vec![EventKind::Waiting];
     if let Some((outcome, error)) = turn {

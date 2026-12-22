@@ -1,29 +1,15 @@
-use std::path::Path;
 use std::time::Duration;
 
 use gpui::{App, Task};
 use kg_domain::{Op, OpError};
 
+use super::recovery::remember_resume;
+use crate::Workspace;
 use crate::host::database::Result;
 
-use super::{PluginDispatch, QUIT_DEADLINE, Workspace};
+const QUIT_DEADLINE: Duration = Duration::from_secs(3);
 
 impl Workspace {
-    pub fn set_plugin_host(&mut self, dispatch: PluginDispatch) {
-        self.plugins = Some(dispatch);
-    }
-    pub fn set_ui_driver(&mut self, dispatch: crate::dispatch::ui::UiDispatch) {
-        self.ui = Some(dispatch);
-    }
-    pub(crate) fn end_programs(&mut self) {
-        self.touch();
-        for run in self.runs.values_mut() {
-            run.extras = crate::thread::Extras::default();
-            run.shown = None;
-            run.acp = None;
-            run.acp_task = None;
-        }
-    }
     pub fn stop_for_quit(cx: &mut App) -> Task<Result<()>> {
         let workspace = Self::global(cx);
         let resume: Vec<_> = workspace
@@ -47,7 +33,7 @@ impl Workspace {
             let work = async {
                 if !resume.is_empty() {
                     database
-                        .call(move |store| super::recovery::remember_resume(store, &resume))
+                        .call(move |store| remember_resume(store, &resume))
                         .await?;
                 }
                 let stops: Vec<_> = cx.update(|cx| {
@@ -99,53 +85,5 @@ impl Workspace {
                 }
             }
         })
-    }
-    #[cfg(any(test, feature = "test"))]
-    pub fn hold_screen_save(&mut self, hold: async_channel::Receiver<()>) {
-        self.holds.insert(crate::workspace::Hold::Screen, hold);
-    }
-    #[cfg(any(test, feature = "test"))]
-    pub fn hold_queue(&mut self, hold: async_channel::Receiver<()>) {
-        self.holds.insert(crate::workspace::Hold::Queue, hold);
-    }
-    #[cfg(any(test, feature = "test"))]
-    pub fn hold_archive(&mut self, hold: async_channel::Receiver<()>) {
-        self.holds.insert(crate::workspace::Hold::Archive, hold);
-    }
-    #[cfg(any(test, feature = "test"))]
-    pub fn hold_read(&mut self, hold: async_channel::Receiver<()>) {
-        self.holds.insert(crate::workspace::Hold::Read, hold);
-    }
-    #[cfg(any(test, feature = "test"))]
-    pub fn hold_vacuum(&mut self, hold: async_channel::Receiver<()>) {
-        self.holds.insert(crate::workspace::Hold::Vacuum, hold);
-    }
-    #[must_use]
-    pub fn running_programs(&self, cx: &App) -> usize {
-        self.threads
-            .values()
-            .filter(|thread| thread.read(cx).running())
-            .count()
-    }
-
-    /// Counts threads whose program title says it is busy with a reply.
-    #[must_use]
-    pub fn busy_threads(&self, cx: &App) -> usize {
-        self.threads
-            .values()
-            .filter(|thread| thread.read(cx).busy())
-            .count()
-    }
-    #[cfg(any(test, feature = "test"))]
-    #[must_use]
-    pub fn terminal_process_id(&self, id: &kg_domain::ThreadId) -> Option<u32> {
-        match self.shown(id)? {
-            crate::thread::Shown::Running(terminal) => Some(terminal.process_id()),
-            crate::thread::Shown::Ended(_) => None,
-        }
-    }
-    #[must_use]
-    pub fn data_dir(&self) -> &Path {
-        &self.data_dir
     }
 }

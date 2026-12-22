@@ -2,11 +2,11 @@ use std::path::Path;
 
 use kg_domain::{BaseBranch, GitDetails, OpError, OpResult, ThreadDetails, ThreadId, ThreadRepo};
 
+use crate::common::missing;
 use crate::diff::Cache;
 use crate::host::database::{Database, Result};
 use crate::host::git::{current_branch, git};
 use crate::runtime::Runtime;
-use crate::workspace::missing;
 
 const COMMITS: &str = "5";
 

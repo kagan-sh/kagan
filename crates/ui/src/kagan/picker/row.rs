@@ -10,13 +10,14 @@ use kg_kit::component::tooltip::Tooltip;
 
 use super::Picker;
 use super::mark::program_mark;
-use super::render::{Detail, seal_detail};
 use crate::design::ROW_ONE_LINE;
 use crate::kagan::controls::program_key;
+use crate::kagan::picker::list::version_of;
 use crate::theme::fixed::{PROGRAM_DETAIL, PROGRAM_ROW_MARK, PROGRAM_ROW_SEAL};
 use crate::theme::{SpaceStep, TypeScale as _, space};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
+use kg_domain::ProgramSource;
 
 // One program in the searchable card: its mark in a small circle, its name, and its version or
 // command in mono at the row's end.
@@ -117,4 +118,24 @@ fn row_detail(detail: Option<Detail>, cx: &App) -> Option<AnyElement> {
             .child(detail.value)
             .into_any_element(),
     )
+}
+
+pub(super) struct Detail {
+    pub(super) value: String,
+    pub(super) tip: String,
+}
+
+pub(super) fn seal_detail(program: &Program) -> Option<Detail> {
+    match program.source {
+        ProgramSource::Known => {
+            let version = version_of(program);
+            let value = version.shown?;
+            let tip = version.full.unwrap_or_else(|| value.clone());
+            Some(Detail { value, tip })
+        }
+        ProgramSource::Shell | ProgramSource::Saved => Some(Detail {
+            value: program.command.clone(),
+            tip: program.command.clone(),
+        }),
+    }
 }

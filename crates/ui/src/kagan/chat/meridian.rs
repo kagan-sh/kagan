@@ -1,22 +1,25 @@
+use crate::kagan::chat::meridian::plot::{plot, share, visible};
+use crate::kagan::chat::meridian::state::{Meridian, Opened};
 use std::time::Duration;
 
 use gpui::{
-    AnyElement, App, AppContext as _, Bounds, Context, Entity, FocusHandle, Focusable as _,
-    InteractiveElement as _, IntoElement, ParentElement as _, Pixels, Point, ScrollHandle,
-    Styled as _, Subscription, Task, WeakEntity, Window, div, px,
+    AnyElement, App, AppContext as _, Bounds, Context, Focusable as _, InteractiveElement as _,
+    IntoElement, ParentElement as _, Pixels, Point, ScrollHandle, Styled as _, WeakEntity, Window,
+    div, px,
 };
 use kg_domain::Role;
 use kg_kit::component::input::{InputEvent, InputState};
 
 mod card;
 mod ledger;
+mod plot;
 mod rail;
+pub(super) mod state;
 
-use super::ChatView;
 use super::composer;
-use super::part::MessageMark;
 use crate::design::geometry::chat::TRANSCRIPT_ROW_INSET;
 use crate::design::{SpaceStep, fixed, space};
+use crate::kagan::chat::view::ChatView;
 use crate::ui_observe::UiObserveExt as _;
 use card::{card_box, opened_list};
 
@@ -26,46 +29,6 @@ const HOVER: Duration = Duration::from_millis(150);
 // How long a hover-opened ledger waits after the pointer leaves both the rail and the card, so a
 // path that slips outside the two for a frame does not close it.
 const LINGER: Duration = Duration::from_millis(250);
-
-// How the ledger was opened: a hover closes with the pointer after a moment, a press or the
-// keyboard stays.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Opened {
-    Hover,
-    Pinned,
-}
-
-pub(super) struct Meridian {
-    focus: FocusHandle,
-    search: Entity<InputState>,
-    open: Option<Opened>,
-    // The message the keyboard stands on, by its row's event seq.
-    selected: Option<u64>,
-    // Escape closed the ledger and put the keyboard back here: the focus event that follows must
-    // not open it again.
-    dismissed: bool,
-    // The point on the rail the card stands beside, from the transcript's top edge, in points.
-    anchor: f32,
-    // The list's room when the ledger opened, kept while it is open so a query that narrows the
-    // list never moves the field above it.
-    list: f32,
-    // The pointer is on the margin, and the timer that opens the ledger after `HOVER`.
-    hot: bool,
-    timer: Option<Task<()>>,
-    // The wait after the pointer leaves before a hover-opened ledger closes.
-    linger: Option<Task<()>>,
-    scroll: ScrollHandle,
-    focus_watch: Option<Subscription>,
-    keys_watch: Option<Subscription>,
-    search_watch: Option<Subscription>,
-}
-
-// One merged group of the person's messages on the line.
-pub(super) struct Plot<'a> {
-    first: &'a MessageMark,
-    count: usize,
-    top: f32,
-}
 
 pub(super) fn new(window: &mut Window, cx: &mut Context<ChatView>) -> Meridian {
     let focus = cx.focus_handle().tab_stop(true);
@@ -222,7 +185,7 @@ impl ChatView {
     }
 
     #[cfg(test)]
-    pub(crate) fn meridian_search_focus(&self, cx: &App) -> FocusHandle {
+    pub(crate) fn meridian_search_focus(&self, cx: &App) -> gpui::FocusHandle {
         self.meridian.search.read(cx).focus_handle(cx)
     }
 
@@ -465,15 +428,6 @@ impl ChatView {
     }
 }
 
-fn visible<'a>(chat: &'a ChatView, query: &str) -> Vec<(usize, &'a MessageMark)> {
-    chat.transcript
-        .messages
-        .iter()
-        .enumerate()
-        .filter(|(_, mark)| query.is_empty() || mark.line.to_lowercase().contains(query))
-        .collect()
-}
-
 // The aim band: a press anywhere in it pins the ledger at that point.
 fn on_rail(position: Point<Pixels>, bounds: Bounds<Pixels>) -> bool {
     let right = bounds.right();
@@ -489,32 +443,6 @@ fn over_ledger(chat: &ChatView, position: Point<Pixels>, bounds: Bounds<Pixels>,
         return true;
     }
     card_box(chat, bounds.size.height.as_f32(), cx).holds(position, bounds)
-}
-
-// The person's messages at their row's share of the transcript, merged where the marks would
-// touch: the line holds at most one mark per 8 points, however long the thread.
-fn plot<'a>(marks: &'a [MessageMark], rows: usize, span: f32) -> Vec<Plot<'a>> {
-    let mut plots: Vec<Plot<'a>> = Vec::new();
-    for mark in marks.iter().filter(|mark| mark.role == Role::User) {
-        let top = (span * share(mark.index, rows)).min((span - fixed::MERIDIAN_TICK).max(0.));
-        match plots.last_mut() {
-            Some(plot) if top - plot.top < fixed::MERIDIAN_GAP => plot.count += 1,
-            _ => plots.push(Plot {
-                first: mark,
-                count: 1,
-                top,
-            }),
-        }
-    }
-    plots
-}
-
-#[expect(
-    clippy::cast_precision_loss,
-    reason = "a list longer than f32 counts exactly draws fewer marks than the line holds"
-)]
-pub(super) fn share(index: usize, rows: usize) -> f32 {
-    index as f32 / rows.max(1) as f32
 }
 
 pub(super) fn render(

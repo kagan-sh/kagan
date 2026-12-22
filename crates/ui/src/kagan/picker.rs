@@ -6,8 +6,8 @@ use kg_domain::{Program, split_program};
 use kg_kit::component::FocusableExt as _;
 use kg_kit::component::input::{Input, InputState};
 
-use super::{CloseCustomCommand, RetryPrograms};
 use crate::design::fixed::FORM_CONTROL_HEIGHT;
+use crate::kagan::actions::{CloseCustomCommand, RetryPrograms, SaveSavedProgram};
 use crate::kagan::controls::dispatch;
 use crate::ui_registry::Facts;
 
@@ -27,10 +27,14 @@ pub(crate) fn bindings() -> [gpui::KeyBinding; 7] {
         KeyBinding::new("left", SelectLeft, Some(CONTEXT)),
         KeyBinding::new("right", SelectRight, Some(CONTEXT)),
         KeyBinding::new("enter", Confirm { secondary: false }, Some(GRID_CONTEXT)),
-        KeyBinding::new("space", crate::kagan::SelectCard, Some(GRID_CONTEXT)),
+        KeyBinding::new(
+            "space",
+            crate::kagan::actions::SelectCard,
+            Some(GRID_CONTEXT),
+        ),
         KeyBinding::new(
             "enter",
-            crate::kagan::ToggleCustomCommand,
+            crate::kagan::actions::ToggleCustomCommand,
             Some(CUSTOM_CONTEXT),
         ),
     ]
@@ -226,13 +230,13 @@ impl Picker {
             )
         };
         let cancel = crate::design::Button::quiet("custom-cancel", "Cancel")
-            .on_click(dispatch(crate::kagan::CloseCustomCommand))
+            .on_click(dispatch(crate::kagan::actions::CloseCustomCommand))
             .into_any_element();
         if self.editing.is_some() {
             return crate::design::inline_form(
                 "custom-form",
                 vec![field("custom-name", "Name", &self.name, None)],
-                vec![cancel, saved::save_control(true).into_any_element()],
+                vec![cancel, save_control(true).into_any_element()],
                 cx,
             );
         }
@@ -264,8 +268,14 @@ impl Picker {
                 ),
                 field("custom-name", "Name", &self.name, None),
             ],
-            vec![cancel, saved::save_control(false).into_any_element()],
+            vec![cancel, save_control(false).into_any_element()],
             cx,
         )
     }
+}
+
+pub(in crate::kagan::picker) fn save_control(editing: bool) -> impl IntoElement {
+    let label = if editing { "Rename" } else { "Save program" };
+    crate::design::Button::secondary("saved-program-save", label)
+        .on_click(dispatch(SaveSavedProgram))
 }

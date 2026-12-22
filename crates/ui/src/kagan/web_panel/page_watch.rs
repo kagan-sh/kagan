@@ -1,3 +1,4 @@
+use crate::kagan::surface::state::ClosePage;
 use std::cell::Cell;
 use std::rc::Rc;
 use std::sync::Weak;
@@ -7,7 +8,7 @@ use kg_domain::PluginId;
 use kg_plugins::PluginHost;
 
 use super::native::ipc::{PageIpc, PageSignal, PageStop};
-use super::native::{self, Pages, SlotMeta};
+use crate::kagan::web_panel::native::pages::{Pages, SlotMeta};
 use crate::web::{self, PageMessage};
 
 pub(super) fn watch(
@@ -102,7 +103,7 @@ fn escape(plugin: &PluginId, panel: &str, cx: &mut App) {
             .page()
             .is_some_and(|slot| slot.plugin == *plugin && slot.contribution == panel);
         if center {
-            kagan.close_page(&crate::kagan::surface::ClosePage, window, cx);
+            kagan.close_page(&ClosePage, window, cx);
         }
     });
 }
@@ -114,10 +115,12 @@ fn leave_page(
     cx: &mut App,
 ) {
     crate::kagan::with_front(cx, |kagan, window, cx| {
-        if !super::native::page_holds_keyboard(kagan, plugin, panel, window, cx) {
+        if !crate::kagan::web_panel::native::pages::page_holds_keyboard(
+            kagan, plugin, panel, window, cx,
+        ) {
             return;
         }
-        super::native::release_page(plugin, panel, cx);
+        crate::kagan::web_panel::native::pages::release_page(plugin, panel, cx);
         advance(window, cx);
     });
 }
@@ -137,7 +140,9 @@ fn drain_busy(plugin: &PluginId, panel: &str, generation: u64, cx: &mut App) {
         std::mem::take(&mut *page.meta.replies.borrow_mut())
     };
     for script in scripts {
-        if let Err(error) = native::evaluate(plugin, panel, &script, cx) {
+        if let Err(error) =
+            crate::kagan::web_panel::native::pages::evaluate(plugin, panel, &script, cx)
+        {
             kg_core::log::error(format_args!(
                 "a busy reply to a web panel was not delivered: {error}"
             ));
@@ -202,7 +207,8 @@ fn reply(
     reply: &Result<serde_json::Value, String>,
     cx: &mut App,
 ) {
-    if let Err(error) = native::reply(plugin, panel, id, reply, cx) {
+    if let Err(error) = crate::kagan::web_panel::native::pages::reply(plugin, panel, id, reply, cx)
+    {
         kg_core::log::error(format_args!("the page reply was not delivered: {error}"));
     }
 }

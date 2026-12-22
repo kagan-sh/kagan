@@ -8,7 +8,6 @@ use kg_domain::{
 use rusqlite::{Connection, OptionalExtension as _, Row, named_params, params};
 use serde_json::Value;
 
-use super::environment::personal_folders;
 use super::event::append_events;
 use super::{found, not_found};
 use crate::column::{Json, Text};
@@ -17,10 +16,6 @@ use crate::{Error, Result};
 const THREAD_COLUMNS: &str = "id, project_id, environment_id, title, provider, link, status, \
     visibility, parent_thread_id, lifecycle_owner_thread_id, section_id, pinned, last_read_at, \
     latest_attention_at, archived_at, created_at, updated_at, title_locked, done, quiet, notify";
-
-const OWNED_THREADS: &str = "WITH RECURSIVE owned(id) AS ( \
-    SELECT id FROM threads WHERE id = ?1 \
-    UNION SELECT threads.id FROM threads JOIN owned ON threads.lifecycle_owner_thread_id = owned.id)";
 
 // A parent thread is archived with the threads nested under it, which the sidebar draws, and
 // with its lifecycle dependents. Delete keeps its narrower OWNED_THREADS.
@@ -563,59 +558,6 @@ impl super::Store {
         Ok(events)
     }
 
-    pub fn owned_threads(&self, id: &ThreadId) -> Result<Vec<ThreadId>> {
-        owned_threads(&self.conn, id)
-    }
-
-    /// Deletes every thread of `roots`, their lifecycle dependents and all their history in one
-    /// commit, and marks the personal folders the batch destroys. `folders` must be what
-    /// `personal_folders` returned for the same batch; if it changed, nothing is deleted. Returns a
-    /// `Deleted` event per thread and that thread's project, read before the row goes.
-    pub fn delete_threads(
-        &mut self,
-        roots: &[ThreadId],
-        at: Timestamp,
-        folders: &[EnvironmentId],
-    ) -> Result<Vec<(Event, ProjectId)>> {
-        let Some(first) = roots.first() else {
-            return Ok(Vec::new());
-        };
-        let tx = self.conn.transaction()?;
-        let mut owned: Vec<ThreadId> = Vec::new();
-        for root in roots {
-            for id in owned_threads(&tx, root)? {
-                if !owned.contains(&id) {
-                    owned.push(id);
-                }
-            }
-        }
-        if owned.is_empty() {
-            return Err(not_found("thread", first));
-        }
-        let found: BTreeSet<EnvironmentId> = personal_folders(&tx, roots)?
-            .into_iter()
-            .map(|folder| folder.id)
-            .collect();
-        let expected: BTreeSet<EnvironmentId> = folders.iter().cloned().collect();
-        if found != expected {
-            return Err(Error::Conflict(
-                "a folder changed while you decided; delete again".into(),
-            ));
-        }
-        let events = super::event::append_deleted(&tx, &owned, at)?;
-        for root in roots {
-            tx.execute("DELETE FROM threads WHERE id = ?1", [Text(root)])?;
-        }
-        for folder in &found {
-            tx.execute(
-                "UPDATE environments SET status = ?2 WHERE id = ?1",
-                params![Text(folder), Text(EnvironmentStatus::Destroyed)],
-            )?;
-        }
-        tx.commit()?;
-        Ok(events)
-    }
-
     pub fn thread_metadata(&self, id: &ThreadId, plugin_id: &PluginId) -> Result<Option<Value>> {
         Ok(self
             .conn
@@ -649,14 +591,6 @@ fn set_thread_metadata(
         params![Text(id), Text(plugin_id), Json(value)],
     )?;
     Ok(())
-}
-
-pub(super) fn owned_threads(conn: &Connection, id: &ThreadId) -> Result<Vec<ThreadId>> {
-    let mut statement = conn.prepare_cached(&format!("{OWNED_THREADS} SELECT id FROM owned"))?;
-    let owned = statement
-        .query_map([Text(id)], |row| Ok(row.get::<_, Text<_>>("id")?.0))?
-        .collect::<Result<_, _>>()?;
-    Ok(owned)
 }
 
 fn thread_row(row: &Row) -> rusqlite::Result<Thread> {

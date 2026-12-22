@@ -142,7 +142,7 @@ impl Segmented {
                 + 2. * FRAME_EDGE));
         }
         for item in self.segments {
-            let focus = crate::kagan::tab_stop(window, cx, format!("{}-focus", item.id));
+            let focus = crate::design::tab_stop(window, cx, format!("{}-focus", item.id));
             let name = item.name();
             let click = item.click.clone();
             let mut toggle = segment(
@@ -223,7 +223,7 @@ fn widest(segments: &[Segment], pad: f32, window: &mut Window, cx: &App) -> f32 
             let mut width = if segment.icon.is_some() {
                 16.
             } else {
-                crate::kagan::text_width(
+                crate::design::text_width(
                     &segment.label,
                     &cx.theme().font_family,
                     crate::theme::type_body(cx),
@@ -233,7 +233,7 @@ fn widest(segments: &[Segment], pad: f32, window: &mut Window, cx: &App) -> f32 
             };
             if let Some(detail) = &segment.detail {
                 width += space(SpaceStep::Xs, cx)
-                    + crate::kagan::text_width(
+                    + crate::design::text_width(
                         detail,
                         &cx.theme().font_family,
                         crate::theme::type_caption(cx),

@@ -1,8 +1,11 @@
+use crate::kagan::settings::plugins::save::{forget_queued, save_value};
+use crate::kagan::settings::plugins::state::{
+    Change, Drafts, Fault, FieldInput, FieldKind, Kept, Lane, Save, TextField,
+};
 use std::collections::{BTreeMap, BTreeSet};
 
-use gpui::{App, Context, Entity, IntoElement as _, Subscription, WeakEntity, Window};
+use gpui::{App, Context, Entity, IntoElement as _, Window};
 use kg_domain::{ConfigOp, Op, OpError, OpResult, PluginId, PluginOp};
-use kg_kit::component::input::InputState;
 use kg_plugins::{CommandContribution, PluginHost, RunCommand, Setting};
 use serde_json::{Value, json};
 
@@ -10,58 +13,14 @@ use super::row::{Group, Row, group, row, switch};
 use crate::kagan::Kagan;
 
 mod controls;
+mod save;
+pub(super) mod state;
 mod text;
 
 use controls::{folder_control, project_control, secret_control, secret_field, select_control};
 #[cfg(test)]
 pub(crate) use text::text_for_test;
-use text::{FieldInput, FieldKind, TextField, string_control, sync_one, text_field};
-
-#[derive(Default)]
-pub(crate) struct Drafts {
-    text: BTreeMap<String, Kept>,
-    secret: BTreeMap<String, Secret>,
-    fault: BTreeMap<String, Fault>,
-    lane: BTreeMap<String, Lane>,
-}
-
-struct Fault {
-    message: String,
-    life: Option<u64>,
-    saved: Value,
-}
-
-struct Lane {
-    next: u64,
-    plugin: PluginId,
-    key: String,
-    flight: Option<Save>,
-    queued: Option<Save>,
-}
-
-struct Save {
-    request: u64,
-    life: Option<u64>,
-    baseline: Option<String>,
-    change: Change,
-}
-
-pub(super) enum Change {
-    Set(Value),
-    Clear,
-}
-
-// A secret's field starts empty and empties after each save: it never holds a saved value.
-pub(super) struct Secret {
-    input: Entity<InputState>,
-    _enter: Subscription,
-}
-
-struct Kept {
-    field: Entity<TextField>,
-    _watch: Subscription,
-    life: Option<u64>,
-}
+use text::{string_control, sync_one, text_field};
 
 pub(in crate::kagan) fn sync(drafts: &mut Drafts, window: &mut Window, cx: &mut Context<Kagan>) {
     let Some(host) = PluginHost::try_global(cx) else {
@@ -312,7 +271,8 @@ fn plugin_row(
             (title, note, control)
         }
         Setting::Select { title, options, .. } => {
-            let focus = crate::kagan::tab_stop(window, cx, format!("setting-select-{scope}-focus"));
+            let focus =
+                crate::design::tab_stop(window, cx, format!("setting-select-{scope}-focus"));
             (
                 title,
                 fault,
@@ -351,22 +311,6 @@ fn plugin_row(
         }
     );
     Some(entry)
-}
-
-pub(super) fn save_value(
-    kagan: &WeakEntity<Kagan>,
-    scope: String,
-    plugin: PluginId,
-    key: String,
-    change: Change,
-    cx: &mut App,
-) {
-    let _ = kagan.update(cx, |kagan, cx| {
-        kagan
-            .settings
-            .drafts
-            .begin(scope, plugin, key, change, None, cx);
-    });
 }
 
 impl Drafts {
@@ -542,12 +486,6 @@ impl Drafts {
                 field.drop_pending(cx);
             }
         });
-    }
-}
-
-pub(super) fn forget_queued(drafts: &mut Drafts, scope: &str) {
-    if let Some(lane) = drafts.lane.get_mut(scope) {
-        lane.queued = None;
     }
 }
 

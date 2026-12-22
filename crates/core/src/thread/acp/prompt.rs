@@ -2,15 +2,15 @@ use gpui::{AsyncApp, Entity, WeakEntity};
 use kg_domain::{EventKind, MessageOrigin, OpError, OpResult, Role, ThreadId};
 
 use super::attach::{self, Prepared};
-use super::client::{AcpCommand, FileSupport};
+use super::control::{NO_AGENT, running, send};
 use super::cursor::place_cursor;
+use super::link::{AcpCommand, FileSupport};
 use super::mention;
 use super::wire;
-use super::{NO_AGENT, running, send};
 use crate::Workspace;
+use crate::common::closed;
 use crate::host::database::Result;
 use crate::thread::turn_state::Signal;
-use crate::workspace::closed;
 
 async fn fallback_history(
     this: &WeakEntity<Workspace>,
@@ -34,7 +34,7 @@ async fn fallback_history(
         .next();
     let mut notices = latest_notice.into_iter().collect::<Vec<_>>();
     if !notices.iter().any(|event| match &event.kind {
-        EventKind::Notice { text, .. } => crate::thread::fork::is_fallback_notice(text),
+        EventKind::Notice { text, .. } => crate::thread::history::is_fallback_notice(text),
         _ => false,
     }) {
         let lookup = id.clone();
@@ -51,7 +51,7 @@ async fn fallback_history(
             .await?;
     }
     let Some(marker) = notices.iter().find_map(|event| match &event.kind {
-        EventKind::Notice { text, .. } if crate::thread::fork::is_fallback_notice(text) => {
+        EventKind::Notice { text, .. } if crate::thread::history::is_fallback_notice(text) => {
             Some(event.seq)
         }
         _ => None,
@@ -92,7 +92,7 @@ async fn fallback_history(
         })
         .await?;
     prior.reverse();
-    let history = crate::thread::fork::bounded_history(prior);
+    let history = crate::thread::history::bounded_history(prior);
     if history.is_empty() {
         return Ok(None);
     }
@@ -107,7 +107,7 @@ pub(crate) async fn prompt(
     origin: Option<MessageOrigin>,
     cx: &mut AsyncApp,
 ) -> Result<OpResult> {
-    let thread = crate::thread::thread(this, id, cx)?;
+    let thread = crate::workspace::thread(this, id, cx)?;
     if !running(this, id, cx)? {
         return Err(OpError::Invalid(NO_AGENT.into()));
     }
@@ -166,7 +166,7 @@ async fn prepare_turn(
     origin: Option<MessageOrigin>,
     cx: &mut AsyncApp,
 ) -> Result<PreparedTurn> {
-    let thread = crate::thread::thread(this, id, cx)?;
+    let thread = crate::workspace::thread(this, id, cx)?;
     let support = checked_files(this, id, &attachments, cx)?;
     let attached: Vec<String> = attachments
         .iter()
@@ -224,7 +224,7 @@ pub(super) async fn send_turn(
                 prepared,
             } => (thread, attached, prepared),
         };
-    let folder = crate::thread::thread_folder(this, &thread, cx)?;
+    let folder = crate::workspace::thread_folder(this, &thread, cx)?;
     let mut targets = mention::find(&folder, text);
     for id in &attached {
         if !targets.contains(&mention::Target::Thread(id.clone())) {
@@ -394,7 +394,7 @@ async fn prepare(
     cx: &mut AsyncApp,
 ) -> Result<Prepared> {
     let folder = crate::workspace::database(this, cx)?;
-    let folder = crate::thread::ready_environment(&folder, id).await?.path;
+    let folder = folder.ready_environment(id).await?.path;
     let data_dir = this
         .update(cx, |workspace, _| workspace.data_dir().to_path_buf())
         .map_err(closed)?;

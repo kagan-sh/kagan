@@ -1,17 +1,14 @@
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use gpui::Context;
-use kg_domain::{
-    Event, EventKind, Link, NotifyReason, OpResult, ThreadId, TurnOutcome, WaitOutcome,
-};
+use kg_domain::{EventKind, Link, NotifyReason, OpResult, ThreadId, TurnOutcome, WaitOutcome};
 
-use super::terminal::Shown;
+use super::run_state::Shown;
+use crate::workspace::News;
 use crate::{Workspace, WorkspaceEvent};
 
 // A parent that just got a line may still be starting its turn; hold the next line this long.
 const SETTLE: Duration = Duration::from_secs(2);
-// Text the person has not sent yet may still be a draft; wait this long after its last key.
-const DRAFT_HOLD: Duration = Duration::from_secs(30);
 
 enum Report {
     Finished,
@@ -23,36 +20,24 @@ enum Report {
     Failed(Option<String>),
 }
 
-pub(crate) fn after(
+pub(crate) fn tell_parent(
     workspace: &mut Workspace,
     id: &ThreadId,
-    events: &[Event],
+    news: News<'_>,
     cx: &mut Context<Workspace>,
 ) {
-    let kinds: Vec<&EventKind> = events.iter().map(|event| &event.kind).collect();
-    if let Some(report) = report(&kinds) {
-        if !matches!(report, Report::Finished) {
-            cx.emit(WorkspaceEvent::Notice(id.clone(), NotifyReason::Failed));
+    match news {
+        News::Asked(title) => tell(workspace, id, &Report::Asked(title.to_owned()), cx),
+        News::Events(events) => {
+            let kinds: Vec<&EventKind> = events.iter().map(|event| &event.kind).collect();
+            if let Some(report) = report(&kinds) {
+                if !matches!(report, Report::Finished) {
+                    cx.emit(WorkspaceEvent::Notice(id.clone(), NotifyReason::Failed));
+                }
+                tell(workspace, id, &report, cx);
+            }
+            schedule(workspace, id, cx);
         }
-        tell(workspace, id, &report, cx);
-    }
-    schedule(workspace, id, cx);
-}
-
-pub(crate) fn asked(
-    workspace: &mut Workspace,
-    id: &ThreadId,
-    title: &str,
-    cx: &mut Context<Workspace>,
-) {
-    tell(workspace, id, &Report::Asked(title.to_owned()), cx);
-}
-
-pub(crate) fn typed(workspace: &mut Workspace, id: &ThreadId, text: &str, now: Instant) {
-    if text.ends_with('\r') {
-        workspace.run_mut(id).held_until = Some(now + crate::TYPING_QUIET);
-    } else {
-        hold(workspace, id, now + DRAFT_HOLD);
     }
 }
 
@@ -253,11 +238,6 @@ fn push(
     run.held_until = Some(until);
     run.notes.insert(child.clone(), line);
     schedule(workspace, parent, cx);
-}
-
-fn hold(workspace: &mut Workspace, id: &ThreadId, until: Instant) {
-    let run = workspace.run_mut(id);
-    run.held_until = Some(run.held_until.map_or(until, |held| held.max(until)));
 }
 
 // Delivers the held lines once the settle window has passed and the parent can take them: a chat

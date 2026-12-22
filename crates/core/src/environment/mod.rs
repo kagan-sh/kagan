@@ -8,20 +8,25 @@ use kg_domain::{
 };
 
 use crate::Workspace;
+use crate::common::{closed, id, missing};
 use crate::host::database::{Database, Result};
-use crate::workspace::{closed, id, missing};
 
+mod branch;
 mod checkout;
 mod maintenance;
 mod personal;
+mod prepared;
 mod restore;
 mod script;
 
+pub(crate) use branch::{branches, set_base, setup};
+pub(crate) use checkout::Retirement;
 pub(crate) use maintenance::{
-    Retirement, drop_expired_screens, finish_removal, leftovers, removal_refusal, remove_again,
+    drop_expired_screens, finish_removal, leftovers, removal_refusal, remove, remove_again,
     remove_folder, sweep,
 };
 pub(crate) use personal::{describe, personal_folders};
+pub(crate) use prepared::{Prepared, Provisioned};
 pub(crate) use restore::restore;
 pub(crate) use script::consent_key;
 pub(crate) use script::pinned_setup;
@@ -29,18 +34,6 @@ pub(crate) use script::pinned_setup;
 pub(crate) use script::run_script;
 #[cfg(test)]
 pub(crate) use script::{SetupEnd, become_ready, shell_from};
-
-pub(crate) enum Prepared {
-    Reuse(EnvironmentId),
-    Inherit(EnvironmentId),
-    Checkout(PathBuf),
-    Managed(Provisioned),
-}
-
-pub(crate) struct Provisioned {
-    pub(crate) environment: Environment,
-    notices: Vec<String>,
-}
 
 enum ProvisionMiss {
     Discard(OpError),
@@ -97,7 +90,7 @@ pub(crate) async fn prepare(
         EnvironmentSpec::ProjectDefault => {
             let runtime = crate::workspace::runtime(this, cx)?;
             return Ok(Prepared::Checkout(
-                canonical(project.path.clone(), &runtime).await?,
+                checkout::canonical(project.path.clone(), &runtime).await?,
             ));
         }
         EnvironmentSpec::ProjectOn { branch: requested } => {
@@ -233,12 +226,6 @@ async fn reserve_path(database: &Database, mut environment: Environment) -> Resu
             Ok(environment)
         })
         .await
-}
-
-async fn canonical(path: PathBuf, runtime: &crate::runtime::Runtime) -> Result<PathBuf> {
-    Ok(runtime
-        .spawn_blocking(move || dunce::canonicalize(path))
-        .await?)
 }
 
 fn slug(value: &str, fallback: &str) -> String {
@@ -513,20 +500,11 @@ fn provision(
             return settle_setup(project, environment, variables, consent);
         }
     }
-    make_ready(&mut environment)?;
+    script::make_ready(&mut environment)?;
     Ok(Provisioned {
         environment,
         notices: Vec::new(),
     })
-}
-
-// Points the environment at its canonical folder and marks it ready; on failure it is unchanged.
-fn make_ready(environment: &mut Environment) -> std::io::Result<()> {
-    environment.path = dunce::canonicalize(&environment.path)?;
-    environment.status = EnvironmentStatus::Ready;
-    environment.retire_at = None;
-    environment.error = None;
-    Ok(())
 }
 
 fn settle_setup(

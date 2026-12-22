@@ -8,14 +8,15 @@ use kg_kit::component::menu::PopupMenuItem;
 use kg_kit::component::{IconName, StyledExt as _, h_flex, v_flex};
 
 use super::{
-    DIAMONDS, DISABLED_REASON, FORM_STOP, ICON_STOP, IconKind, Kind, MARKS, MENU_STOP, Page,
-    labeled_row, section, specimen_rows, state_matrix, swatch_grid,
+    DIAMONDS, DISABLED_REASON, FORM_STOP, ICON_STOP, IconKind, Kind, MARKS, MENU_STOP, labeled_row,
+    section, specimen_rows, state_matrix, swatch_grid,
 };
 use crate::design::Diamond;
 use crate::design::choice::ChoiceExt as _;
 use crate::design::note::ComposerNote;
 use crate::design::{self, SpaceScale as _, SpaceStep, TypeScale as _, fixed, space};
 use crate::kagan::controls::control;
+use crate::kagan::design::state::Page;
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 

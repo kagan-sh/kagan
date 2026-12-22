@@ -1,7 +1,7 @@
 use std::ffi::OsString;
 use std::path::Path;
 
-use crate::app::{data_dir_of, lock_data_dir};
+use crate::data_folder::{data_dir_of, lock_data_dir};
 
 fn os(value: &str) -> OsString {
     OsString::from(value)
@@ -47,15 +47,16 @@ fn no_home_or_user_profile_is_an_error() {
 #[test]
 fn a_data_folder_refuses_a_second_owner_until_the_first_lets_go() {
     let dir = tempfile::tempdir().unwrap();
-    let owner = lock_data_dir(dir.path()).unwrap();
-    let error = lock_data_dir(dir.path()).unwrap_err();
+    let error = {
+        let _owner = lock_data_dir(dir.path()).unwrap();
+        lock_data_dir(dir.path()).unwrap_err()
+    };
     assert!(
         error
             .to_string()
             .contains(&format!("in use by pid {}", std::process::id())),
         "{error}"
     );
-    drop(owner);
     lock_data_dir(dir.path()).unwrap();
 }
 

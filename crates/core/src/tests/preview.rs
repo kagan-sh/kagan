@@ -647,3 +647,11 @@ fn the_cut_note_names_only_the_dimension_that_was_cut() {
         Some("Showing the first 100 of 151 rows. Showing the first 20 of 30 columns.")
     );
 }
+
+#[test]
+fn grouped_puts_a_comma_between_thousands() {
+    assert_eq!(crate::grouped(0), "0");
+    assert_eq!(crate::grouped(999), "999");
+    assert_eq!(crate::grouped(16_384), "16,384");
+    assert_eq!(crate::grouped(1_234_567), "1,234,567");
+}

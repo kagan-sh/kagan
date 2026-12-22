@@ -8,10 +8,9 @@ use kg_domain::{
 };
 use kg_kit::component::{ActiveTheme as _, IconName, h_flex, v_flex};
 
-use super::Kagan;
 use super::ThreadKey;
-use super::changes::line;
 use super::controls::control;
+use crate::kagan::controls::line;
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 
@@ -36,7 +35,7 @@ impl Default for Details {
 }
 
 impl Details {
-    fn load(&mut self, key: Option<ThreadKey>, cx: &mut Context<Self>) {
+    pub(super) fn load(&mut self, key: Option<ThreadKey>, cx: &mut Context<Self>) {
         let Some(key) = key else {
             if self.key.is_some() || self.read.is_some() {
                 *self = Self::default();
@@ -85,7 +84,7 @@ impl Details {
     }
 
     #[cfg(all(test, unix))]
-    fn branch(&self) -> Option<String> {
+    pub(super) fn branch(&self) -> Option<String> {
         let details = self.read.as_ref()?.as_ref().ok()?;
         Some(
             details
@@ -143,18 +142,6 @@ impl Render for Details {
                     .into_any_element()
             }
         }
-    }
-}
-
-impl Kagan {
-    #[cfg(all(test, unix))]
-    pub(crate) fn details_branch_for_test(&self, cx: &App) -> Option<String> {
-        self.details.read(cx).branch()
-    }
-
-    pub(super) fn load_details(&mut self, cx: &mut Context<Self>) {
-        let key = self.shown_key(cx);
-        self.details.update(cx, |details, cx| details.load(key, cx));
     }
 }
 

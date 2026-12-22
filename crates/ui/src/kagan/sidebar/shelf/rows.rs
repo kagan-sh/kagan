@@ -6,12 +6,12 @@ use kg_domain::PluginId;
 use kg_kit::component::ActiveTheme as _;
 use kg_kit::component::{Icon, Sizable as _};
 
-use super::Mark;
+use crate::kagan::sidebar::state::Mark;
 use crate::theme::{SpaceStep, TypeScale as _, fixed, radius, row_height, space};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 
-pub(super) fn mark(mark: &Mark, id: &str, cx: &App) -> AnyElement {
+pub(in crate::kagan::sidebar) fn mark(mark: &Mark, id: &str, cx: &App) -> AnyElement {
     match mark {
         Mark::Icon(icon) => div()
             .flex_shrink(0.)

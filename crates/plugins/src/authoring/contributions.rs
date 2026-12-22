@@ -128,10 +128,7 @@ impl Contributions {
         if let Some(status) = &self.status
             && (status.title.trim().is_empty()
                 || status.title.chars().count() > 40
-                || status
-                    .title
-                    .chars()
-                    .any(crate::strip::forbidden_status_char))
+                || status.title.chars().any(forbidden_status_char))
         {
             return Err(Error::StatusTitle);
         }
@@ -206,6 +203,19 @@ impl Contributions {
         }
         Ok(())
     }
+}
+
+pub(crate) fn forbidden_status_char(ch: char) -> bool {
+    ch.is_control()
+        || matches!(
+            ch,
+            '\u{061C}'
+                | '\u{200B}'..='\u{200F}'
+                | '\u{2028}'..='\u{202E}'
+                | '\u{2060}'..='\u{2064}'
+                | '\u{2066}'..='\u{2069}'
+                | '\u{FEFF}'
+        )
 }
 
 fn check_id<'a>(id: &'a str, ids: &mut BTreeSet<&'a str>) -> Result<(), Error> {

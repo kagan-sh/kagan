@@ -13,16 +13,15 @@ use crate::{
 
 use super::TurnOp;
 
-use super::json;
 use super::terminal::{SelectMode, TerminalOp};
+use super::text::json;
 
 mod args;
 
 pub(super) use args::parse_choice;
 pub use args::{
     EVENTS_PAGE, EVENTS_PAGE_MAX, MAX_THREAD_HIERARCHY_DEPTH, Metadata, OptionChoice, Order, Run,
-    SEARCH_DEFAULT, SEARCH_LIMIT, SEARCH_TEXT_MAX, TEXT_MAX, WaitOutcome, branch_slug,
-    valid_branch,
+    SEARCH_DEFAULT, SEARCH_LIMIT, SEARCH_TEXT_MAX, WaitOutcome, branch_slug, valid_branch,
 };
 use args::{parse_detail, parse_option};
 

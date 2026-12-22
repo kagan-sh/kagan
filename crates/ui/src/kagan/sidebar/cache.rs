@@ -1,21 +1,13 @@
+use crate::kagan::sidebar::state::{
+    HeightsKey, Kind, Layout, Row, RowCache, Shows, ShowsKey, Sidebar,
+};
+use crate::kagan::sidebar::tree::sidebar_rows;
 use std::rc::Rc;
 
 use gpui::{App, SharedString, Window};
 use kg_core::Workspace;
-use kg_domain::{ProjectId, ThreadId};
 
 use crate::theme::{SpaceStep, control_height, space};
-
-use super::list::{Layout, sidebar_rows};
-use super::{Kind, Row, Shows, Sidebar};
-
-#[derive(PartialEq, Eq)]
-struct ShowsKey {
-    thread: Option<ThreadId>,
-    project: Option<ProjectId>,
-    chosen: Option<ProjectId>,
-    hides_thread: bool,
-}
 
 impl ShowsKey {
     fn of(sidebar: &Sidebar, shows: &Shows) -> Self {
@@ -28,13 +20,6 @@ impl ShowsKey {
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-struct HeightsKey {
-    gap: u32,
-    project: u32,
-    thread: u32,
-}
-
 impl HeightsKey {
     fn of(cx: &App) -> Self {
         Self {
@@ -43,12 +28,6 @@ impl HeightsKey {
             thread: crate::kagan::layout::presets::thread_row_height(cx).to_bits(),
         }
     }
-}
-
-pub(super) struct RowCache {
-    shows: ShowsKey,
-    heights: HeightsKey,
-    rows: Rc<Vec<Row>>,
 }
 
 pub(super) fn rows_and_layout(
@@ -76,7 +55,7 @@ pub(super) fn rows_and_layout(
         .map(str::to_owned)
         .collect();
     for id in missing {
-        let focus = crate::kagan::tab_stop(window, cx, SharedString::from(id.as_str()));
+        let focus = crate::design::tab_stop(window, cx, SharedString::from(id.as_str()));
         sidebar.row_focus.insert(id, focus);
     }
     sidebar.cache = Some(RowCache {

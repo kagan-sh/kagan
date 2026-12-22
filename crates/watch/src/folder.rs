@@ -1,9 +1,10 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use crate::{Fingerprint, Folder, WatchId, host_fs};
+use crate::host_fs;
+use crate::source::{Fingerprint, Folder, WatchId};
 
 /// What happened to one entry in a watched folder.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -18,12 +19,6 @@ pub enum FolderEventKind {
 pub struct FolderEvent {
     pub path: PathBuf,
     pub kind: FolderEventKind,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) enum Filter {
-    Names(BTreeSet<OsString>),
-    All,
 }
 
 pub(crate) type FolderNotify = Arc<dyn Fn(FolderEvent) + Send + Sync>;

@@ -1,12 +1,13 @@
+use crate::kagan::usage::state::{Card, Usage};
 use std::time::Duration;
 
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    Anchor, AnyElement, App, Context, Entity, IntoElement, ParentElement as _, ScrollHandle,
-    SharedString, Styled as _, Task, Window, actions, div, px, relative,
+    Anchor, AnyElement, App, Context, Entity, IntoElement, ParentElement as _, SharedString,
+    Styled as _, Window, div, px, relative,
 };
 use kg_core::Workspace;
-use kg_domain::{Op, OpError, OpResult, ThreadOp, UsageOp, UsageProvider, UsageStatus, UsageView};
+use kg_domain::{Op, OpError, OpResult, ThreadOp, UsageOp, UsageProvider, UsageStatus};
 use kg_kit::component::ActiveTheme as _;
 use kg_kit::component::{Icon, Sizable as _, h_flex};
 
@@ -18,42 +19,12 @@ use view::panel;
 mod limit;
 mod view;
 
-pub(crate) const CONTEXT: &str = "UsageCard";
 const FRESH_FOR: Duration = Duration::from_secs(120);
-
-// Tab and Shift-Tab walk the popover's own controls and stop there, so the window behind the card
-// is never reached. The bindings live with the app's keys, as the command list's do.
-actions!(usage, [Next, Previous]);
-
-// The card's own state: closed, just opened (so the next frame hands the keyboard over), or open.
-#[derive(Clone, Copy, Default, PartialEq, Eq)]
-enum Card {
-    #[default]
-    Closed,
-    Opening,
-    Open,
-}
 
 impl Card {
     fn open(self) -> bool {
         self != Self::Closed
     }
-}
-
-#[derive(Default)]
-pub(crate) struct Usage {
-    enabled: bool,
-    card: Card,
-    view: Option<UsageView>,
-    failure: Option<String>,
-    loading: bool,
-    // The reading in flight, and the sign-in a door started. They are separate slots so one
-    // cannot drop the other's task and cancel it.
-    reading: Option<Task<()>>,
-    door: Option<Task<()>>,
-    timer: Option<Task<()>>,
-    // The list's own scroll port, so its rows end before the same gutter as the thread list.
-    scroll: ScrollHandle,
 }
 
 impl Usage {
@@ -164,7 +135,7 @@ impl Usage {
         let title = format!("Sign in to {}", provider.label());
         let task = Workspace::dispatch(
             Op::Thread(ThreadOp::Run(Box::new(
-                crate::kagan::personal_terminal_run(program, title),
+                crate::kagan::dispatch::personal_terminal_run(program, title),
             ))),
             cx,
         );
@@ -188,8 +159,8 @@ pub(super) fn control_for(usage: &Entity<Usage>, window: &mut Window, cx: &mut A
     let max_pct = state.max_percent();
     let owner = usage.clone();
     let content = usage.clone();
-    let focus = crate::kagan::tab_stop(window, cx, "usage-focus");
-    let label = tip("Provider usage", &crate::kagan::OpenUsage, cx);
+    let focus = crate::design::tab_stop(window, cx, "usage-focus");
+    let label = tip("Provider usage", &crate::kagan::actions::OpenUsage, cx);
     let muted = cx.theme().muted_foreground;
     let track = cx.theme().border;
     let fill = max_pct.map(|pct| {
@@ -264,6 +235,7 @@ pub(super) fn control_for(usage: &Entity<Usage>, window: &mut Window, cx: &mut A
     .into_any_element()
 }
 
+pub(super) mod state;
 #[cfg(test)]
 #[path = "usage_test.rs"]
 mod usage_test;

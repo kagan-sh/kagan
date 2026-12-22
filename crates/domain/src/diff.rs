@@ -1,12 +1,19 @@
 use clap::ValueEnum;
 use serde::{Deserialize, Serialize};
 
-use crate::DiffScope;
-
 /// The largest annotation body, in bytes.
 pub const ANNOTATION_BODY_MAX: usize = 4096;
 /// The most active annotations one thread holds.
 pub const ANNOTATIONS_PER_THREAD_MAX: usize = 200;
+
+#[derive(Clone, Copy, Debug, Hash, PartialEq, Eq, Serialize, Deserialize, ValueEnum)]
+#[serde(rename_all = "kebab-case")]
+#[value(rename_all = "kebab-case")]
+pub enum DiffScope {
+    Uncommitted,
+    Branch,
+    Commit,
+}
 
 /// One review note on a line or a range. Line numbers are 1-based.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

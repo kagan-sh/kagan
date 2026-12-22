@@ -3,9 +3,9 @@ use kg_domain::SurfacePlacement;
 use kg_plugins::PluginHost;
 
 use super::mount::{holds_focus, mount};
-use super::{find_declared, panels};
 use crate::kagan::Kagan;
-use crate::kagan::screen::Center;
+use crate::kagan::screen::state::Center;
+use crate::kagan::surface::slot::{find_declared, panels};
 
 impl Kagan {
     pub(in crate::kagan) fn in_settings(&self) -> bool {

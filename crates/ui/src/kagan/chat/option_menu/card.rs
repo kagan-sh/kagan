@@ -1,3 +1,5 @@
+use crate::kagan::chat::option_menu::toggle::toggle_row;
+use crate::kagan::chat::thread_option;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, Context, ElementId, InteractiveElement as _, IntoElement, KeyDownEvent,
@@ -12,92 +14,17 @@ use kg_kit::component::scroll::ScrollableElement as _;
 use kg_kit::component::tooltip::Tooltip;
 use kg_kit::component::{FocusableExt as _, Icon, Sizable as _, h_flex, v_flex};
 
-use super::super::ChatView;
-use super::super::composer::interactive_chip;
-use super::super::handoff::Handoff;
-use super::super::mode;
-use super::{Menu, ModelEntry, SEARCH, count_line, place};
 use crate::design::{
     self, SpaceStep, choice::ChoiceExt as _, fixed, geometry::composer as geo, radius, space,
 };
+use crate::kagan::chat::chip::interactive_chip;
+use crate::kagan::chat::option_menu::state::{Menu, ModelEntry, SEARCH, count_line, place};
+use crate::kagan::chat::view::{ChatView, Handoff};
 use crate::kagan::controls::reported;
 use crate::kagan::search::CardAction;
 use crate::theme::TypeScale as _;
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
-
-fn toggle_row(
-    option: &ThreadOption,
-    ends: &mode::Ends<'_>,
-    weak: &WeakEntity<ChatView>,
-    window: &mut Window,
-    cx: &mut Context<ChatView>,
-) -> AnyElement {
-    let value = mode::current(option);
-    let (target, live) = if value.value == ends.on.value {
-        (ends.off, true)
-    } else {
-        (ends.on, false)
-    };
-    let (target_value, option_id) = (target.value.clone(), option.id.clone());
-    let focus = crate::kagan::tab_stop(
-        window,
-        cx,
-        ElementId::Name(format!("chat-toggle-{}-switch", option.id).into()),
-    );
-    let weak = weak.clone();
-    let label = SharedString::from(format!("{}: {}", option.name, value.name));
-    let tip = format!(
-        "{}. {}",
-        mode::describe(option, &value),
-        if live { "Turn it off." } else { "Turn it on." }
-    );
-    let muted = cx.theme().muted_foreground;
-    let toggle = interactive_chip(
-        ElementId::Name(format!("chat-toggle-{}-switch", option.id).into()),
-        &focus,
-        cx,
-    )
-    .rounded_full()
-    .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
-    .on_click(move |_, _, cx| mode::send(&weak, &option_id, &target_value, cx))
-    .child(design::popover::switch(
-        if live {
-            design::popover::Switch::On
-        } else {
-            design::popover::Switch::Off
-        },
-        cx,
-    ));
-    h_flex()
-        .id(format!("chat-toggle-row-{}", option.id))
-        .min_h(px(design::ROW_ONE_LINE))
-        .px(px(space(SpaceStep::Sm, cx)))
-        .items_center()
-        .gap(px(space(SpaceStep::Sm, cx)))
-        .child(Icon::new(mode::icon(option)).xsmall().text_color(muted))
-        .child(
-            div()
-                .flex_1()
-                .min_w_0()
-                .overflow_hidden()
-                .text_ellipsis()
-                .whitespace_nowrap()
-                .child(option.name.clone()),
-        )
-        .child(reported(
-            format!("chat-toggle-{}", option.id),
-            Facts {
-                role: Role::Switch,
-                selected: Some(live),
-                value: Some(value.name.clone().into()),
-                focus: Some(focus),
-                ..Facts::button(label)
-            },
-            toggle,
-        ))
-        .into_any_element()
-}
 
 fn section(
     option: &ThreadOption,
@@ -114,7 +41,7 @@ fn section(
         .children(option.values.iter().map(|value| {
             let (chosen, pill) = (value.value == option.value, format!("{id}-{}", value.value));
             let toggle_id = ElementId::Name(format!("{pill}-button").into());
-            let focus = crate::kagan::tab_stop(window, cx, toggle_id.clone());
+            let focus = crate::design::tab_stop(window, cx, toggle_id.clone());
             let picked = weak.clone();
             let option_id = option.id.clone();
             let picked_value = value.value.clone();
@@ -137,7 +64,9 @@ fn section(
                 })
                 .when(!chosen, |b| b.hover(|b| b.bg(cx.theme().list_hover)))
                 .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
-                .on_click(move |_, _, cx| mode::send(&picked, &option_id, &picked_value, cx))
+                .on_click(move |_, _, cx| {
+                    thread_option::send(&picked, &option_id, &picked_value, cx);
+                })
                 .child(name);
             reported(
                 pill,
@@ -221,7 +150,7 @@ fn provider_tabs(
             let active = tab.command == active_tab;
             let id = format!("chat-option-provider-{}", tab.command);
             let focus =
-                crate::kagan::tab_stop(window, cx, ElementId::Name(format!("{id}-focus").into()));
+                crate::design::tab_stop(window, cx, ElementId::Name(format!("{id}-focus").into()));
             let command = tab.command.clone();
             let tip = if tab.current {
                 tab.label.clone()
@@ -327,11 +256,13 @@ pub(super) fn card(
         let secondary: Vec<_> = options
             .iter()
             .filter(|option| {
-                !option.is_mode() && !option.is(mode::MODEL) && option.current().is_some()
+                !option.is_mode()
+                    && !option.is(crate::kagan::chat::thread_option::MODEL)
+                    && option.current().is_some()
             })
             .collect();
         for (idx, option) in secondary.into_iter().enumerate() {
-            let row_el = match mode::switch(option) {
+            let row_el = match thread_option::switch(option) {
                 Some(ends) => div()
                     .border_t_1()
                     .border_color(border)
@@ -583,7 +514,12 @@ fn row(
                 .ui_container()
                 .flex_1()
                 .min_w_0()
-                .child(mode::value_line(&shown, false, &format!("{id}-risk"), cx)),
+                .child(thread_option::value_line(
+                    &shown,
+                    false,
+                    &format!("{id}-risk"),
+                    cx,
+                )),
         )
         .child(design::choice::slot(
             chosen.then(|| design::choice::check(format!("{id}-check"), cx)),

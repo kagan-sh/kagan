@@ -1,3 +1,4 @@
+use crate::kagan::web_panel::frame;
 use std::path::Path;
 
 use gpui::{AnyWindowHandle, AppContext as _, TestAppContext};
@@ -469,7 +470,7 @@ fn publish_board_and_stage(cx: &mut TestAppContext, window: AnyWindowHandle) {
 }
 
 fn panel_node_id(plugin: &str, panel: &str) -> String {
-    crate::kagan::web_panel::node_id(&format!("panel-{plugin}-{panel}"))
+    frame::node_id(&format!("panel-{plugin}-{panel}"))
 }
 
 fn click_board_send(cx: &mut TestAppContext, page: &crate::kagan::web_panel::FakePage) -> String {

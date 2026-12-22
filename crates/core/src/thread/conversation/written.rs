@@ -5,7 +5,7 @@ use kg_domain::{Conversation, ThreadId};
 
 use crate::Workspace;
 
-use super::{codex_kept, codex_matches, kimi_kept, kimi_matches};
+use super::saved::{codex_kept, codex_matches, kimi_kept, kimi_matches};
 
 pub(super) fn note_when_written(
     this: &WeakEntity<Workspace>,

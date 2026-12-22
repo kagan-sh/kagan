@@ -6,15 +6,18 @@ use serde_json::Value;
 
 use crate::runtime::Runtime;
 
-use super::super::client::{AcpCommand, AcpEvent, FileSupport, Launch, Replay, SessionSupport};
-use super::super::seen::{Repeats, Unread};
-use super::super::startup::{self, Progress, Stop, Timing};
-use super::super::transport;
-use super::super::wire::ContentBlock;
 use super::map;
 use super::open::{Opened, parse};
 use super::rpc::Rpc;
 use super::wire;
+use crate::thread::acp::event::{AcpEvent, Replay, SessionSupport};
+use crate::thread::acp::link::{AcpCommand, FileSupport};
+use crate::thread::acp::seen::{Repeats, Unread};
+use crate::thread::acp::start::Launch;
+use crate::thread::acp::startup::{self, Stop, Timing};
+use crate::thread::acp::transport;
+use crate::thread::acp::transport::Progress;
+use crate::thread::acp::wire::ContentBlock;
 
 struct Session {
     models: Vec<wire::Model>,

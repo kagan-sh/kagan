@@ -4,8 +4,6 @@ use std::sync::Arc;
 use kg_domain::{Environment, Event, Project, ProjectId, SavedProgram, Section, Thread, ThreadId};
 use tokio::sync::broadcast;
 
-use crate::workspace::{Workspace, WorkspaceEvent};
-
 const EVENT_CAPACITY: usize = 256;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -96,38 +94,6 @@ impl CoreEventSubscription {
             Ok(event) => CoreEventItem::Event(event),
             Err(broadcast::error::RecvError::Lagged(skipped)) => CoreEventItem::Lagged(skipped),
             Err(broadcast::error::RecvError::Closed) => CoreEventItem::Closed,
-        }
-    }
-}
-
-impl Workspace {
-    #[must_use]
-    pub fn subscribe_events(&self) -> CoreEventSubscription {
-        self.bus.subscribe()
-    }
-
-    pub(crate) fn mirror(&self, event: &WorkspaceEvent) {
-        if !self.bus.has_subscribers() {
-            return;
-        }
-        match event {
-            WorkspaceEvent::Changed => {
-                let generation = self.snapshot_generation;
-                let _ = self.bus.publish(CoreEvent::WorkspaceChanged { generation });
-            }
-            WorkspaceEvent::Event { event, project_id } => {
-                let _ = self.bus.publish(CoreEvent::ThreadEvent {
-                    project_id: project_id.clone(),
-                    event: event.clone(),
-                });
-            }
-            WorkspaceEvent::Screen(thread_id, extra) => {
-                let _ = self.bus.publish(CoreEvent::ScreenDirty {
-                    thread_id: thread_id.clone(),
-                    extra: *extra,
-                });
-            }
-            _ => {}
         }
     }
 }

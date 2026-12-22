@@ -1,4 +1,5 @@
-use std::collections::{BTreeMap, HashMap};
+use crate::kagan::review::model::{AgentAnnotations, FileAnnotations, ThreadAnnotations};
+use std::collections::HashMap;
 
 use gpui::{
     AnyElement, Context, ElementId, InteractiveElement as _, IntoElement, ParentElement as _,
@@ -18,24 +19,6 @@ use crate::kagan::right::Tab;
 use crate::theme::TypeScale as _;
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
-
-#[derive(Default)]
-pub(in crate::kagan) struct AgentAnnotations {
-    by_thread: BTreeMap<ThreadId, ThreadAnnotations>,
-    next: u64,
-}
-
-#[derive(Default)]
-struct ThreadAnnotations {
-    annotations: Vec<DiffAnnotation>,
-    by_file: HashMap<DiffScope, HashMap<String, FileAnnotations>>,
-}
-
-#[derive(Default)]
-struct FileAnnotations {
-    count: usize,
-    by_line: HashMap<(DiffSide, u32), Vec<usize>>,
-}
 
 impl FileAnnotations {
     fn add(&mut self, annotation: &DiffAnnotation, index: usize) {

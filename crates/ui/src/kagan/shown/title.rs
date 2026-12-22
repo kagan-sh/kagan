@@ -8,12 +8,14 @@ use kg_kit::component::h_flex;
 use kg_kit::component::input::{Escape, Input, InputEvent, InputState};
 use kg_kit::component::menu::{PopupMenu, PopupMenuItem};
 
-use super::super::controls::{
+use super::thread_menu_with_head;
+use crate::design::{IconButton, SpaceStep, space};
+use crate::kagan::Kagan;
+use crate::kagan::actions::{RenameThread, StopThread, ThreadActions};
+use crate::kagan::controls::{
     MenuKey, bound_strokes, dispatch, menu_item_with_keys, menu_popup, reported, state_mark, tip,
 };
-use super::super::{Kagan, RenameThread, StopThread, ThreadActions};
-use super::{ThreadPick, thread_menu_with_head};
-use crate::design::{IconButton, SpaceStep, space};
+use crate::kagan::shown::state::ThreadPick;
 use crate::theme::{SpaceScale as _, TypeScale as _};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
@@ -277,7 +279,7 @@ impl Kagan {
     }
 
     fn actions_trigger(&self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let focus = crate::kagan::tab_stop(window, cx, "thread-actions-focus");
+        let focus = crate::design::tab_stop(window, cx, "thread-actions-focus");
         div()
             .relative()
             .child(reported(
@@ -326,7 +328,7 @@ impl Kagan {
                 header.child(self.parent_card_element(window, cx))
             })
             .when(archived, |header| {
-                let focus = crate::kagan::tab_stop(window, cx, "restore-focus");
+                let focus = crate::design::tab_stop(window, cx, "restore-focus");
                 header.child(
                     crate::design::Button::quiet("restore", "Restore")
                         .focus(&focus)

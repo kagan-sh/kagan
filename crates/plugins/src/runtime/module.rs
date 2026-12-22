@@ -4,8 +4,6 @@ use std::rc::Rc;
 
 pub(crate) use kg_script::{Args as HostArguments, HostError, Value as HostValue};
 
-use crate::host::Bridge;
-
 pub(crate) type HostFuture =
     Pin<Box<dyn Future<Output = Result<HostValue, HostError>> + Send + 'static>>;
 
@@ -14,10 +12,10 @@ type AsyncFn = Rc<dyn Fn(&HostArguments) -> Result<HostFuture, HostError>>;
 
 #[derive(Clone)]
 pub(crate) struct HostModule {
-    name: String,
-    declarations: Option<String>,
-    functions: Vec<(String, SyncFn)>,
-    async_functions: Vec<(String, AsyncFn)>,
+    pub(super) name: String,
+    pub(super) declarations: Option<String>,
+    pub(super) functions: Vec<(String, SyncFn)>,
+    pub(super) async_functions: Vec<(String, AsyncFn)>,
 }
 
 impl HostModule {
@@ -70,25 +68,6 @@ impl HostModule {
             Rc::new(move |args| body(args).map(|future| Box::pin(future) as HostFuture));
         self.async_functions.push((name, body));
         self
-    }
-
-    pub(crate) fn bind(self, bridge: &Bridge) -> kg_script::HostModule {
-        let mut module = kg_script::HostModule::new(self.name);
-        for (name, body) in self.functions {
-            module = module.function(name, move |args| body(&args));
-        }
-        for (name, body) in self.async_functions {
-            let bridge = bridge.clone();
-            module = module.async_function(name, move |args, call| {
-                let future = body(&args)?;
-                bridge.resolve_value(call, future);
-                Ok(())
-            });
-        }
-        if let Some(declarations) = self.declarations {
-            module = module.declarations(declarations);
-        }
-        module
     }
 
     #[cfg(test)]

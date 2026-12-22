@@ -4,7 +4,7 @@ use gpui::{
     ParentElement as _, Render, Role, StatefulInteractiveElement as _, Styled as _, Subscription,
     Task, Window, div, px,
 };
-use kg_core::{Workspace, WorkspaceEvent};
+use kg_core::{Workspace, WorkspaceEvent, grouped};
 use kg_domain::{INSTRUCTIONS_MAX, InstructionsOp, Op, OpError, OpResult, ProjectId};
 use kg_kit::component::input::{InputEvent, Textarea, TextareaState};
 use kg_kit::component::{ActiveTheme as _, Sizable as _, WindowExt as _, h_flex, v_flex};
@@ -197,21 +197,24 @@ impl Render for RulesEditor {
         let can_save = matches!(self.state, Loaded::Ready { .. }) && over == 0 && !on_disk;
         let (status, status_color) = if over == 0 {
             (
-                format!("{} of {} bytes", count(bytes), count(INSTRUCTIONS_MAX)),
+                format!("{} of {} bytes", grouped(bytes), grouped(INSTRUCTIONS_MAX)),
                 cx.theme().muted_foreground,
             )
         } else if on_disk {
             (
                 format!(
                     "This file is over the limit, so agents read only the first {} bytes. Remove {} bytes to save.",
-                    count(INSTRUCTIONS_MAX),
-                    count(over)
+                    grouped(INSTRUCTIONS_MAX),
+                    grouped(over)
                 ),
                 cx.theme().danger,
             )
         } else {
             (
-                format!("{} bytes over the limit. Remove them to save.", count(over)),
+                format!(
+                    "{} bytes over the limit. Remove them to save.",
+                    grouped(over)
+                ),
                 cx.theme().danger,
             )
         };
@@ -298,29 +301,4 @@ pub(super) fn open_project(project: ProjectId, window: &mut Window, cx: &mut App
     });
     let handle = editor.read(cx).text.read(cx).focus_handle(cx);
     window.focus(&handle, cx);
-}
-
-fn count(value: usize) -> String {
-    let digits = value.to_string();
-    let mut out = String::new();
-    for (index, digit) in digits.chars().enumerate() {
-        if index > 0 && (digits.len() - index).is_multiple_of(3) {
-            out.push(',');
-        }
-        out.push(digit);
-    }
-    out
-}
-
-#[cfg(test)]
-mod tests {
-    use super::count;
-
-    #[test]
-    fn count_groups_thousands() {
-        assert_eq!(count(0), "0");
-        assert_eq!(count(999), "999");
-        assert_eq!(count(16_384), "16,384");
-        assert_eq!(count(1_234_567), "1,234,567");
-    }
 }

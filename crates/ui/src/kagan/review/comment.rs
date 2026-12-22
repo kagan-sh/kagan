@@ -1,11 +1,10 @@
+use crate::kagan::review::model::{Draft, Drafts};
 use crate::theme::TypeScale as _;
-use std::collections::BTreeMap;
 
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, AppContext as _, Context, Focusable as _, InteractiveElement as _, IntoElement,
-    ParentElement as _, StatefulInteractiveElement as _, Styled as _, Subscription, Window, div,
-    px,
+    ParentElement as _, StatefulInteractiveElement as _, Styled as _, Window, div, px,
 };
 use kg_domain::{DiffNote, DiffScope, DiffSide, ThreadId, format_notes};
 use kg_kit::component::input::{InputEvent, Textarea, TextareaState};
@@ -19,24 +18,8 @@ use crate::kagan::Shown;
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 
-#[derive(Default)]
-pub(in crate::kagan) struct Drafts(BTreeMap<ThreadId, Notes>);
-
-#[derive(Default)]
-struct Notes {
-    saved: Vec<DiffNote>,
-    discarded: Vec<DiffNote>,
-    pending: Vec<Draft>,
-}
-
 fn comment_row() -> gpui::Rems {
     gpui::rems(review::COMMENT_ROW_REMS)
-}
-
-struct Draft {
-    input: gpui::Entity<TextareaState>,
-    _watch: Subscription,
-    note: DiffNote,
 }
 
 impl Drafts {
@@ -289,7 +272,7 @@ impl Kagan {
                             .text_ellipsis()
                             .child(format!("{label}: {}", note.text)),
                     )
-                    .child(super::super::controls::control(
+                    .child(crate::kagan::controls::control(
                         gpui::ElementId::Name(format!("review-remove-{index}").into()),
                         Facts::button("Remove comment"),
                         IconButton::new(

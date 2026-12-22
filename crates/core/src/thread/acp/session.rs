@@ -1,16 +1,18 @@
 use gpui::{AsyncApp, Entity, WeakEntity};
 use kg_domain::{Conversation, EventKind, NoticeSeverity, ThreadId, ThreadStatus};
 
-use super::client::{AcpCommand, Replay, Restored, SessionSupport};
+use super::control::send;
 use super::cursor::align;
+use super::event::{Replay, Restored, SessionSupport};
+use super::link::AcpCommand;
+use super::link::{Edit, EditOutcome};
 use super::option::{agent_options, carried, default_mode, kept, last_options, mode_name, settled};
 use super::prompt::send_turn;
-use super::{Edit, EditOutcome, send};
 use crate::Thread;
 use crate::Workspace;
+use crate::common::closed;
 use crate::host::database::Result;
-use crate::thread::halt::status;
-use crate::workspace::closed;
+use crate::thread::status::status;
 
 const NOT_RESTORED: &str =
     "This is a new chat with the agent; the earlier conversation is not restored.";
@@ -224,7 +226,7 @@ async fn named(
         pinned,
         seeded,
     } = opened;
-    let thread = crate::thread::thread(this, id, cx)?;
+    let thread = crate::workspace::thread(this, id, cx)?;
     Workspace::events_at(this, id.clone(), at, vec![EventKind::Started], cx).await?;
     status(this, &thread, ThreadStatus::Active, cx).await?;
     // A fresh session starts on the model, effort, and non-risky mode the parent or agent last

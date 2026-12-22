@@ -1,8 +1,11 @@
+use crate::kagan::actions::CHAT_MENU;
+use crate::kagan::chat::thread_option::{Ends, current, describe, icon, send, switch, value_line};
+use crate::kagan::chat::view::{ActivePopover, ChatView, ComposerMenu, PickComposerRow};
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    Anchor, AnyElement, App, ClickEvent, Context, ElementId, FocusHandle, FontWeight,
-    InteractiveElement as _, IntoElement, KeyDownEvent, ParentElement as _, Role, ScrollHandle,
-    SharedString, StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, div, px,
+    Anchor, AnyElement, App, ClickEvent, Context, ElementId, FocusHandle, InteractiveElement as _,
+    IntoElement, KeyDownEvent, ParentElement as _, Role, ScrollHandle, SharedString,
+    StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, div, px,
 };
 use kg_domain::{ModeRisk, ThreadOption, ThreadOptionValue};
 use kg_kit::component::ActiveTheme as _;
@@ -13,21 +16,15 @@ use kg_kit::component::tooltip::Tooltip;
 use kg_kit::component::{Icon, Sizable as _, h_flex};
 use kg_kit::icons::IconName;
 
-use super::composer::{Shown, interactive_chip};
-use super::{ChatView, ComposerMenu, PickComposerRow};
 use crate::design::choice::ChoiceExt as _;
 use crate::design::popover::PopoverTrigger;
 use crate::design::{self, SpaceStep, control_height, geometry::composer as geo, radius, space};
+use crate::kagan::chat::chip::interactive_chip;
+use crate::kagan::chat::composer::state::Shown;
 use crate::kagan::controls::reported;
 use crate::theme::TypeScale as _;
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
-
-pub(super) const MODEL: &str = "model";
-pub(super) const EFFORT: &str = "thought_level";
-
-const OFF_WORDS: [&str; 3] = ["off", "false", "disabled"];
-const ON_WORDS: [&str; 3] = ["on", "true", "enabled"];
 
 // Mode keeps its visibility while a long model chip gives way.
 pub(super) fn controls(
@@ -54,7 +51,7 @@ pub(super) fn controls(
                 .map(|option| {
                     let open = matches!(
                         &view.popover,
-                        Some(super::ActivePopover::Composer(menu)) if menu.is_mode(&option.id)
+                        Some(ActivePopover::Composer(menu)) if menu.is_mode(&option.id)
                     );
                     value_chip(option, &current(option), open, window, cx)
                 }),
@@ -67,7 +64,7 @@ pub(super) fn controls(
         .collect();
     if !rest.is_empty() || view.handoff.is_some() || (!shown.chip() && offered.is_empty()) {
         let menu = match &view.popover {
-            Some(super::ActivePopover::Option(m)) => Some(m),
+            Some(ActivePopover::Option(m)) => Some(m),
             _ => None,
         };
         controls.push(super::option_menu::model_chip(
@@ -75,38 +72,6 @@ pub(super) fn controls(
         ));
     }
     controls
-}
-
-pub(super) fn current(option: &ThreadOption) -> ThreadOptionValue {
-    option
-        .current()
-        .cloned()
-        .unwrap_or_else(|| ThreadOptionValue {
-            value: option.value.clone(),
-            name: option.value.clone(),
-            description: None,
-        })
-}
-
-pub(super) fn icon(option: &ThreadOption) -> IconName {
-    if option.is_mode() {
-        IconName::Bot
-    } else if option.is(MODEL) {
-        IconName::Cpu
-    } else if option.is(EFFORT) {
-        IconName::Gauge
-    } else {
-        IconName::SlidersHorizontal
-    }
-}
-
-pub(super) fn describe(option: &ThreadOption, current: &ThreadOptionValue) -> String {
-    match (&current.description, &option.description) {
-        (Some(description), _) | (None, Some(description)) => {
-            format!("{}: {}. {description}", option.name, current.name)
-        }
-        (None, None) => format!("{}: {}", option.name, current.name),
-    }
 }
 
 fn mode_chip(chip: gpui::Stateful<gpui::Div>, cx: &App) -> gpui::Stateful<gpui::Div> {
@@ -135,7 +100,7 @@ fn value_chip(
     let label = SharedString::from(format!("{}: {value}", option.name));
     let tooltip = describe(option, current);
     let id = format!("chat-option-{}", option.id);
-    let focus = crate::kagan::tab_stop(window, cx, format!("{id}-focus"));
+    let focus = crate::design::tab_stop(window, cx, format!("{id}-focus"));
     let muted = cx.theme().muted_foreground;
     let ink = if risky {
         cx.theme().warning
@@ -167,7 +132,7 @@ fn value_chip(
     let handles: Vec<FocusHandle> = option
         .values
         .iter()
-        .map(|value| crate::kagan::tab_stop(window, cx, format!("{id}-{}-focus", value.value)))
+        .map(|value| crate::design::tab_stop(window, cx, format!("{id}-{}-focus", value.value)))
         .collect();
     let chosen = option
         .values
@@ -343,7 +308,7 @@ fn mode_menu(
         design::popover::Width::At(design::popover::NARROW),
         cx,
     )
-    .key_context(crate::kagan::keys::CHAT_MENU)
+    .key_context(CHAT_MENU)
     .track_scroll(scroll)
     .overflow_y_scroll()
     // Past 320 a long mode list ran off the window, and rows the keyboard reached were never on screen.
@@ -395,45 +360,6 @@ fn mode_menu(
     .into_any_element()
 }
 
-pub(super) struct Ends<'a> {
-    pub(super) off: &'a ThreadOptionValue,
-    pub(super) on: &'a ThreadOptionValue,
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum End {
-    Off,
-    On,
-}
-
-pub(super) fn switch(option: &ThreadOption) -> Option<Ends<'_>> {
-    let [first, second] = option.values.as_slice() else {
-        return None;
-    };
-    match (end(first), end(second)) {
-        (Some(End::Off), Some(End::On)) => Some(Ends {
-            off: first,
-            on: second,
-        }),
-        (Some(End::On), Some(End::Off)) => Some(Ends {
-            off: second,
-            on: first,
-        }),
-        _ => None,
-    }
-}
-
-fn end(value: &ThreadOptionValue) -> Option<End> {
-    let words = [value.value.to_lowercase(), value.name.to_lowercase()];
-    if words.iter().any(|word| OFF_WORDS.contains(&word.as_str())) {
-        Some(End::Off)
-    } else if words.iter().any(|word| ON_WORDS.contains(&word.as_str())) {
-        Some(End::On)
-    } else {
-        None
-    }
-}
-
 enum Click<'a> {
     Send(&'a ThreadOptionValue),
     Confirm(&'a ThreadOptionValue),
@@ -474,7 +400,7 @@ fn switch_chip(
     let risky = asks_first(option, ends.on);
     let (label, tooltip) = switch_text(option, current, live);
     let id = format!("chat-option-{}", option.id);
-    let focus = crate::kagan::tab_stop(window, cx, format!("{id}-focus"));
+    let focus = crate::design::tab_stop(window, cx, format!("{id}-focus"));
     let weak = cx.weak_entity();
     let (target, confirm) = match clicked(option, live, ends) {
         Click::Send(target) => (target, false),
@@ -569,13 +495,6 @@ fn pick_mode(
     }
 }
 
-pub(super) fn send(weak: &WeakEntity<ChatView>, option: &str, value: &str, cx: &mut App) {
-    weak.update(cx, |this, cx| {
-        this.choose(option.to_owned(), value.to_owned(), cx);
-    })
-    .ok();
-}
-
 // Modal dialog unmounts the row, so closing returns focus to the chip.
 pub(super) fn ask(
     weak: &WeakEntity<ChatView>,
@@ -607,63 +526,6 @@ pub(super) fn ask(
             })
             .on_close(move |_, window, cx| window.focus(&close_chip, cx))
     });
-}
-
-pub(super) fn value_line(
-    value: &ThreadOptionValue,
-    risky: bool,
-    mark: &str,
-    cx: &App,
-) -> gpui::Div {
-    let muted = cx.theme().muted_foreground;
-    let color = if risky {
-        cx.theme().warning
-    } else {
-        cx.theme().foreground
-    };
-    let mut line = h_flex()
-        .min_w_0()
-        .w_full()
-        .items_center()
-        .gap(px(space(SpaceStep::Xs, cx)))
-        .child(
-            div()
-                .min_w_0()
-                .overflow_hidden()
-                .text_ellipsis()
-                .whitespace_nowrap()
-                .font_weight(FontWeight::MEDIUM)
-                .text_color(color)
-                .child(value.name.clone()),
-        );
-    if risky {
-        line = line.child(
-            div()
-                .id(ElementId::Name(mark.to_owned().into()))
-                .flex_none()
-                .ui_observe_as(Facts::label("Risk", "asks nothing"))
-                .child(
-                    Icon::new(IconName::TriangleAlert)
-                        .xsmall()
-                        .text_color(color),
-                ),
-        );
-    }
-    div().flex().flex_col().min_w_0().child(line).when_some(
-        value.description.clone(),
-        |row, description| {
-            row.child(
-                div()
-                    .min_w_0()
-                    .overflow_hidden()
-                    .text_ellipsis()
-                    .whitespace_nowrap()
-                    .type_caption(cx)
-                    .text_color(muted)
-                    .child(description),
-            )
-        },
-    )
 }
 
 #[cfg(test)]

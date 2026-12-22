@@ -2,16 +2,18 @@ mod keymap;
 pub(crate) mod keys;
 
 #[cfg(test)]
+pub(crate) use keymap::read_keymap_file;
+#[cfg(test)]
 pub(crate) use keymap::{chord_at, collisions, keymap_conflict};
 pub use keymap::{fixed_owner, keymap_file, keymap_warnings};
-pub(crate) use keymap::{keymap, read_keymap_file, remember_keymap};
+pub(crate) use keymap::{keymap, remember_keymap};
 
 use gpui::{AsyncApp, WeakEntity};
 use kg_domain::{OpError, OpResult, PreferenceOp, Slot, ThemeOp, ThemeSettings, prefs};
 
 use crate::Workspace;
+use crate::common::closed;
 use crate::host::database::{Database, Result};
-use crate::workspace::closed;
 
 fn function_key(name: &str) -> bool {
     name.strip_prefix('f').is_some_and(|number| {
@@ -52,7 +54,7 @@ pub(crate) async fn theme(
             Ok(OpResult::Theme(settings))
         }
         ThemeOp::New { id, from } => {
-            crate::dispatch::ui::drive(this, crate::UiJob::NewTheme { id, from }, cx).await
+            crate::workspace::drive(this, crate::UiJob::NewTheme { id, from }, cx).await
         }
         ThemeOp::Folder => {
             let dir = this
@@ -282,7 +284,7 @@ pub(crate) async fn preference(
                 .await?;
             if usage_off {
                 this.update(cx, |workspace, _| workspace.usage.clear())
-                    .map_err(crate::workspace::closed)?;
+                    .map_err(crate::common::closed)?;
             }
             if let Some(on) = safe_mode {
                 crate::workspace::forward(this, crate::PluginRequest::SafeMode(on), cx).await?;

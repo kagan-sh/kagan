@@ -5,8 +5,8 @@ use gpui::{
 use kg_domain::PluginId;
 use kg_kit::component::{ActiveTheme as _, v_flex};
 
-use super::super::Kagan;
-use super::super::row::{Row, row};
+use crate::kagan::settings::Kagan;
+use crate::kagan::settings::row::{Row, row};
 use crate::theme::TypeScale as _;
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;

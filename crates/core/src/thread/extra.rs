@@ -1,22 +1,14 @@
 use std::ffi::OsString;
-use std::time::Instant;
 
-use gpui::{AsyncApp, Context, WeakEntity};
+use gpui::{AsyncApp, WeakEntity};
 use kg_domain::{EnvironmentStatus, ExtraTerminal, OpError, OpResult, TerminalOp, ThreadId};
 use kg_terminal::{Launch, Terminal, View};
 
+use crate::common::{closed, missing};
 use crate::host::database::Result;
-use crate::workspace::{closed, missing};
 use crate::{Workspace, WorkspaceEvent};
 
 pub(crate) const MAX_EXTRA_TERMINALS: usize = 8;
-
-/// The shells a person opened beside one thread's program. `last` only grows, so a number is never reused.
-#[derive(Default)]
-pub(crate) struct Extras {
-    pub(super) open: Vec<(u32, Terminal)>,
-    last: u32,
-}
 
 pub(super) async fn run(
     this: &WeakEntity<Workspace>,
@@ -55,7 +47,7 @@ pub(super) async fn run(
 }
 
 async fn open(this: &WeakEntity<Workspace>, id: ThreadId, cx: &mut AsyncApp) -> Result<OpResult> {
-    let thread = super::thread(this, &id, cx)?;
+    let thread = crate::workspace::thread(this, &id, cx)?;
     let record = thread.read_with(cx, |thread, _| thread.record.clone());
     if record.archived_at.is_some() {
         return Err(OpError::Invalid(
@@ -86,7 +78,7 @@ async fn open(this: &WeakEntity<Workspace>, id: ThreadId, cx: &mut AsyncApp) -> 
     }
     let folder = folder.ok_or_else(|| OpError::Invalid("its folder is not ready".into()))?;
     let shell = crate::host::program::login_shell(
-        crate::host::program::program_environment_of(this, cx).as_ref(),
+        crate::workspace::program_environment_of(this, cx).as_ref(),
     );
     let mut env = super::agent::variables(this, &record, cx).await?;
     let runtime = crate::workspace::runtime(this, cx)?;
@@ -204,66 +196,4 @@ pub(super) async fn links(
         })
         .await;
     Ok(OpResult::Links(found))
-}
-
-fn after_exit(
-    exit: Option<kg_terminal::Exit>,
-    exited: bool,
-    now: Instant,
-) -> (bool, Option<Instant>) {
-    match exit {
-        Some(_) => (false, None),
-        None => (true, exited.then_some(now + super::terminal::EXIT_RECHECK)),
-    }
-}
-
-pub(super) fn poll(
-    workspace: &mut Workspace,
-    cx: &mut Context<Workspace>,
-    announce: bool,
-    now: Instant,
-) -> (bool, bool, Option<Instant>) {
-    let mut closed = false;
-    let mut changed = false;
-    let mut recheck = None;
-    for (id, run) in &mut workspace.runs {
-        run.extras.open.retain(|(number, terminal)| {
-            if announce && terminal.view().take_changed() {
-                cx.emit(WorkspaceEvent::Screen(id.clone(), Some(*number)));
-                changed = true;
-            }
-            let (open, at) = after_exit(terminal.exit(), terminal.exited(), now);
-            if let Some(at) = at {
-                recheck = Some(recheck.map_or(at, |current: Instant| current.min(at)));
-            }
-            closed |= !open;
-            open
-        });
-    }
-    if closed {
-        cx.emit(WorkspaceEvent::Changed);
-    }
-    let following = workspace
-        .runs
-        .values()
-        .any(|run| !run.extras.open.is_empty());
-    (following, changed, recheck)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::after_exit;
-    use kg_terminal::Exit;
-    use std::time::Instant;
-
-    #[test]
-    fn an_extra_program_that_exits_with_its_pty_still_open_rechecks() {
-        let now = Instant::now();
-        assert_eq!(
-            after_exit(None, true, now),
-            (true, Some(now + super::super::terminal::EXIT_RECHECK))
-        );
-        assert_eq!(after_exit(None, false, now), (true, None));
-        assert_eq!(after_exit(Some(Exit::Code(0)), true, now), (false, None));
-    }
 }

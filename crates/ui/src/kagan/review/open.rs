@@ -1,4 +1,5 @@
 use super::text::{layout, notice, renamed_from};
+use crate::kagan::screen::state::Center;
 
 use std::collections::BTreeSet;
 
@@ -8,9 +9,11 @@ use kg_kit::component::input::InputState;
 
 use super::rows::{ReviewRow, review_rows};
 
-use super::{Pane, ReadExpect, Review};
+use super::ReadExpect;
 use crate::kagan::Kagan;
-use crate::kagan::changes::{FileRef, query};
+use crate::kagan::changes::query;
+use crate::kagan::changes::state::FileRef;
+use crate::kagan::review::model::{Pane, Review};
 impl Kagan {
     pub(crate) fn open_review(
         &mut self,
@@ -39,7 +42,7 @@ impl Kagan {
             cx.notify();
         });
         let focus = cx.focus_handle().tab_stop(true);
-        self.changes.selected = Some(super::super::changes::file_key(repo.as_deref(), &path));
+        self.changes.selected = Some(crate::kagan::changes::file_key(repo.as_deref(), &path));
         let renamed = self
             .changes
             .files(repo.as_deref())
@@ -52,7 +55,7 @@ impl Kagan {
             .review_drafts
             .active(&thread, self.changes.scope, &path);
         self.open_center(
-            crate::kagan::screen::Center::Review(Box::new(Review {
+            Center::Review(Box::new(Review {
                 key: Some(key),
                 thread,
                 scope: self.changes.scope,

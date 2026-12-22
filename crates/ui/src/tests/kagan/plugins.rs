@@ -1,4 +1,5 @@
-use crate::kagan::review_read;
+use crate::kagan::web_panel::frame;
+use crate::kagan::{Kagan, review_read};
 use crate::tests::kagan::open_settings;
 use std::path::Path;
 
@@ -7,8 +8,6 @@ use kg_core::Workspace;
 use kg_domain::{
     Op, OpResult, PluginId, PluginOp, Project, ProjectId, Run, ThreadId, UiOp, Visibility,
 };
-
-use crate::kagan::Kagan;
 
 use super::{
     approvals_waiting, click, focused_of, git, host_safe_mode_then, host_then, label,
@@ -87,7 +86,7 @@ fn click_starter_count(cx: &mut TestAppContext, window: AnyWindowHandle, id: &Pl
         crate::ui_dispatch::render_frame(window, cx);
     })
     .unwrap();
-    let node = crate::kagan::web_panel::node_id(slot);
+    let node = frame::node_id(slot);
     let clicked = run_op(
         cx,
         Op::Ui(UiOp::Click {

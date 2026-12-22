@@ -1,7 +1,8 @@
+use crate::kagan::shown::state::{ParentCard, ThreadPick};
 use std::collections::BTreeSet;
 
 use gpui::{
-    AnyElement, App, Context, ElementId, FocusHandle, InteractiveElement as _, IntoElement as _,
+    AnyElement, App, Context, ElementId, InteractiveElement as _, IntoElement as _,
     ParentElement as _, Role, StatefulInteractiveElement as _, Styled as _, Window, div, px,
 };
 use kg_domain::{MAX_THREAD_HIERARCHY_DEPTH, Op, Thread, ThreadId, ThreadOp, Visibility};
@@ -12,7 +13,6 @@ use kg_kit::component::{ActiveTheme as _, h_flex};
 use super::Kagan;
 use super::controls::{action_row, anchored_card, control, menu_item};
 use super::search::{CardAction, SearchCard};
-use super::shown::ThreadPick;
 use crate::design::fixed;
 use crate::theme::TypeScale as _;
 use crate::ui_observe::UiObserveExt as _;
@@ -155,13 +155,6 @@ pub(super) fn section(
         })
         .on_click(move |_, window, cx| detach_row(ThreadPick::DetachParent, window, cx)),
     )
-}
-
-pub(super) struct ParentCard {
-    thread: ThreadId,
-    title: String,
-    card: SearchCard<Thread>,
-    back: Option<FocusHandle>,
 }
 
 fn parent_match(thread: &Thread, needle: &str) -> bool {

@@ -9,7 +9,6 @@ use serde::Deserialize;
 use kg_domain::{GIT_SOURCE, OpError, PluginId};
 use tempfile::TempDir;
 
-use crate::index::public;
 use crate::manifest::inside;
 use crate::{Discovered, Result, discover};
 
@@ -66,6 +65,20 @@ pub(crate) struct Fetched {
     /// For local sources the plugin folder itself; the source string records it.
     pub(crate) root: PathBuf,
     staging: Option<(TempDir, PathBuf)>,
+}
+
+/// `url` without a password or http user name; an ssh user such as `git` is part of the address.
+pub(crate) fn public(url: &str) -> String {
+    match url::Url::parse(url) {
+        Ok(mut parsed) if parsed.has_host() => {
+            _ = parsed.set_password(None);
+            if matches!(parsed.scheme(), "http" | "https") {
+                _ = parsed.set_username("");
+            }
+            String::from(parsed)
+        }
+        _ => url.to_owned(),
+    }
 }
 
 /// Reads the plugin at `source`, in the `plugin` subfolder if given. Git sources are
@@ -302,7 +315,6 @@ fn git_config(key: &str) -> bool {
 
 impl Fetched {
     /// Keeps approved code: a git checkout moves to `<plugins>/<id>/<commit>`.
-    /// Returns the plugin root and what was discovered there.
     pub(crate) fn keep(self, plugins: &Path) -> Result<(PathBuf, Discovered)> {
         let Self {
             discovered,

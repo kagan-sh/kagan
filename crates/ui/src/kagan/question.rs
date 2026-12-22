@@ -302,7 +302,7 @@ fn number_focuses(
     answers
         .iter()
         .map(|(option, _)| {
-            super::tab_stop(
+            crate::design::tab_stop(
                 window,
                 cx,
                 ElementId::Name(answer_focus(question, &option.id).into()),
@@ -550,3 +550,7 @@ fn answer(
 #[cfg(test)]
 #[path = "question_test.rs"]
 mod tests;
+
+pub(super) fn body_id(id: &str) -> String {
+    format!("ask-body-{id}")
+}

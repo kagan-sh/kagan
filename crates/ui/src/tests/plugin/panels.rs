@@ -129,7 +129,7 @@ fn a_plugin_panel_sits_below_the_threads_and_its_button_works(cx: &mut TestAppCo
         crate::ui_dispatch::render_frame(window, cx);
     })
     .unwrap();
-    let node = crate::kagan::web_panel::node_id(slot);
+    let node = crate::kagan::web_panel::frame::node_id(slot);
     assert_eq!(
         run_op(
             cx,

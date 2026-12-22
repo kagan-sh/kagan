@@ -1,68 +1,21 @@
+use crate::kagan::archived::state::List;
+use crate::kagan::right::state::Fill;
+use crate::kagan::surface::slot::Slot;
+pub(super) mod state;
 #[cfg(test)]
 pub(crate) mod tests;
-use gpui::{App, Context, Entity, WeakFocusHandle, Window};
+use crate::kagan::screen::state::{Activation, Center, Overlay, Pending, Screen, Side};
+use gpui::{App, Context, Entity, Window};
 
-use super::settings;
-use super::{
-    Kagan, Shown, archived, automations, changes::Changes, design, layout::Panes, review, skills,
-    surface,
-};
+use super::{Kagan, Shown, layout::Panes};
+use crate::kagan::changes::state::Changes;
 use kg_domain::ThreadId;
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) enum Side {
-    Left,
-    Right,
-}
-
-#[derive(Clone, Copy)]
-pub(super) enum Activation {
-    Focus,
-    Quiet,
-}
-
-struct Overlay {
-    side: Side,
-    activation: Option<Activation>,
-    // The question rule takes its overlay down when nothing waits; any other drawing stays until
-    // it is dismissed.
-    question: bool,
-}
-
-pub(super) enum Center {
-    Work(Shown),
-    Review(Box<review::Review>),
-    Page(Box<surface::Slot>),
-    Settings,
-    Archived(archived::List),
-    Skills(skills::Open),
-    Project(Entity<settings::project::Page>),
-    Automations(Entity<automations::Page>),
-    Design(Entity<design::Page>),
-}
-
-struct Pending {
-    previous: Option<Center>,
-    focus: Option<WeakFocusHandle>,
-}
 
 #[derive(Clone, Copy)]
 pub(super) enum FocusReturn {
     Center,
     LeftOverlay,
     RightOverlay,
-}
-
-pub(super) struct Screen {
-    draw: Option<Overlay>,
-    current: Center,
-    work: Shown,
-    pending: Option<Pending>,
-    center_focus: Option<WeakFocusHandle>,
-    overlay_focus: Option<WeakFocusHandle>,
-    // A page op the person started with its own button may ask: the question it raises is the
-    // one the keyboard goes to. Cleared when the op ends, or when the question takes it.
-    page_asks: bool,
 }
 
 impl Screen {
@@ -158,28 +111,28 @@ impl Screen {
         (!matches!(old, Center::Work(_))).then_some(old)
     }
 
-    pub(super) fn review(&self) -> Option<&review::Review> {
+    pub(super) fn review(&self) -> Option<&crate::kagan::review::model::Review> {
         match &self.current {
             Center::Review(review) => Some(review),
             _ => None,
         }
     }
 
-    pub(super) fn review_mut(&mut self) -> Option<&mut review::Review> {
+    pub(super) fn review_mut(&mut self) -> Option<&mut crate::kagan::review::model::Review> {
         match &mut self.current {
             Center::Review(review) => Some(review),
             _ => None,
         }
     }
 
-    pub(super) fn page(&self) -> Option<&surface::Slot> {
+    pub(super) fn page(&self) -> Option<&Slot> {
         match &self.current {
             Center::Page(page) => Some(page),
             _ => None,
         }
     }
 
-    pub(super) fn committed_page(&self) -> Option<&surface::Slot> {
+    pub(super) fn committed_page(&self) -> Option<&Slot> {
         match self
             .pending
             .as_ref()
@@ -191,7 +144,7 @@ impl Screen {
         }
     }
 
-    pub(super) fn page_mut(&mut self) -> Option<&mut surface::Slot> {
+    pub(super) fn page_mut(&mut self) -> Option<&mut Slot> {
         match &mut self.current {
             Center::Page(page) => Some(page),
             _ => None,
@@ -204,7 +157,7 @@ impl Screen {
 
     pub(super) fn list_archived(&mut self, threads: Vec<kg_domain::Thread>) {
         if let Center::Archived(list) = &mut self.current {
-            *list = archived::List::Listed(threads);
+            *list = List::Listed(threads);
         }
     }
 
@@ -279,11 +232,8 @@ impl Kagan {
     ) {
         if self.screen.drawn(side) {
             self.screen.draw = None;
-            if side == Side::Right
-                && !self.panes.right
-                && self.right.fill == super::right::Fill::Window
-            {
-                self.right.fill = super::right::Fill::Column;
+            if side == Side::Right && !self.panes.right && self.right.fill == Fill::Window {
+                self.right.fill = Fill::Column;
             }
             self.hide_browser(cx);
             self.return_focus(

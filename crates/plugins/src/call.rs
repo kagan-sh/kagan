@@ -5,7 +5,8 @@ use serde_json::Value;
 use std::future::Future;
 
 use crate::area::{awaited, from_host, to_host, with_app};
-use crate::ask::{Job, ask};
+use crate::ask::ask;
+use crate::jobs::Job;
 use crate::{PluginHost, PluginHostGlobal};
 
 pub(crate) const CALL_CAP: usize = 64 * 1024;

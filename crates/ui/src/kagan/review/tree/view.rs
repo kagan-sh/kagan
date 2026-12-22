@@ -1,3 +1,5 @@
+use crate::kagan::actions::NAV_CONTEXT;
+use crate::kagan::changes::counts;
 use std::collections::BTreeMap;
 
 use gpui::prelude::FluentBuilder as _;
@@ -239,7 +241,7 @@ impl Kagan {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         div()
-            .key_context(crate::kagan::keys::NAV_CONTEXT)
+            .key_context(NAV_CONTEXT)
             .flex_1()
             .min_h_0()
             .child(
@@ -384,7 +386,7 @@ impl Kagan {
         selected: bool,
         cx: &App,
     ) -> AnyElement {
-        let (folder, base) = super::super::super::files::directory_and_name(name);
+        let (folder, base) = crate::kagan::files::directory_and_name(name);
         h_flex()
             .flex_1()
             .min_w_0()
@@ -438,7 +440,7 @@ impl Kagan {
             self.agent_annotations
                 .count(&review.thread, review.scope, &path)
         });
-        let kind = crate::kagan::changes::kind(file.status);
+        let kind = counts::kind(file.status);
         let viewed = self.is_viewed(&file.path, cx);
         h_flex()
             .id(ElementId::Name(format!("review-file-{path}").into()))

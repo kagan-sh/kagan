@@ -4,97 +4,12 @@ use std::time::Duration;
 use async_channel::Receiver;
 use gpui::{AsyncApp, Context, Entity};
 use kg_domain::{OpError, PluginId, ProjectId, ThreadId};
-use serde::Serialize;
-use serde_json::{Map, Value};
+use serde_json::Value;
 
 use crate::PluginHost;
-use crate::jobs::{Ended, Jobs, Reply};
+use crate::jobs::{Ended, Job, Jobs, Reply};
 use crate::runtime::async_runtime;
 use crate::secret;
-
-pub(crate) const TOOL_TIMEOUT: Duration = Duration::from_mins(2);
-pub(crate) const CALL_TIMEOUT: Duration = Duration::from_secs(30);
-pub(crate) const INSTRUCT_TIMEOUT: Duration = Duration::from_secs(2);
-const OTHER_TIMEOUT: Duration = Duration::from_secs(10);
-
-/// What a plugin's `next()` receives, tagged by `kind`.
-#[derive(Serialize)]
-#[serde(
-    tag = "kind",
-    rename_all = "lowercase",
-    rename_all_fields = "camelCase"
-)]
-pub(crate) enum Job<'a> {
-    Call {
-        name: &'a str,
-        input: &'a Value,
-        caller: &'a PluginId,
-    },
-    Schedule {
-        name: &'a str,
-    },
-    Tool {
-        name: &'a str,
-        input: &'a Value,
-        thread_id: &'a ThreadId,
-    },
-    Instruct {
-        thread_id: &'a ThreadId,
-        project_id: &'a ProjectId,
-    },
-    Event {
-        #[serde(rename = "type")]
-        type_name: &'a str,
-        thread_id: &'a ThreadId,
-        project_id: &'a ProjectId,
-        data: &'a Value,
-    },
-    Command {
-        command: &'a str,
-        thread_id: &'a Option<ThreadId>,
-        project_id: &'a Option<ProjectId>,
-    },
-    Cli {
-        command: &'a str,
-        argv: &'a [String],
-        cwd: String,
-        thread_id: &'a Option<ThreadId>,
-        project_id: &'a Option<ProjectId>,
-    },
-    Page {
-        panel_id: &'a str,
-        message: &'a Value,
-    },
-}
-
-impl Job<'_> {
-    pub(crate) fn fields(&self) -> Map<String, Value> {
-        match serde_json::to_value(self) {
-            Ok(Value::Object(fields)) => fields,
-            _ => Map::new(),
-        }
-    }
-
-    /// The timeouts in `docs/plugin-api.md`.
-    pub(crate) fn timeout(&self) -> Duration {
-        match self {
-            Self::Tool { .. } | Self::Cli { .. } | Self::Schedule { .. } => TOOL_TIMEOUT,
-            Self::Call { .. } => CALL_TIMEOUT,
-            Self::Instruct { .. } => INSTRUCT_TIMEOUT,
-            Self::Event { .. } | Self::Command { .. } | Self::Page { .. } => OTHER_TIMEOUT,
-        }
-    }
-
-    fn name(&self) -> &str {
-        match self {
-            Self::Call { name, .. } | Self::Tool { name, .. } | Self::Schedule { name } => name,
-            Self::Cli { command, .. } | Self::Command { command, .. } => command,
-            Self::Instruct { .. } => "instruct",
-            Self::Event { type_name, .. } => type_name,
-            Self::Page { panel_id, .. } => panel_id,
-        }
-    }
-}
 
 pub(crate) enum Unanswered {
     NotLoaded(OpError),

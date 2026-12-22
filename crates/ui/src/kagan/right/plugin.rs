@@ -6,12 +6,13 @@ use gpui::{
 use kg_domain::PluginOp;
 use kg_kit::component::{ActiveTheme as _, h_flex, v_flex};
 
-use super::ToggleDetails;
+use crate::design::tab_stop;
 use crate::kagan::Kagan;
-use crate::kagan::controls::{answer, send};
-use crate::kagan::plugin_actions::{ReloadPlugin, ShowPluginLogs, TogglePluginEnabled};
-use crate::kagan::surface::Slot;
-use crate::kagan::tab_stop;
+use crate::kagan::controls::send;
+use crate::kagan::plugin_actions::answer;
+use crate::kagan::plugin_actions::state::{ReloadPlugin, ShowPluginLogs, TogglePluginEnabled};
+use crate::kagan::right::state::ToggleDetails;
+use crate::kagan::surface::slot::Slot;
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 fn recovery_row(id: &str, details: bool, focus: &FocusHandle, cx: &App) -> AnyElement {

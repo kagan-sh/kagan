@@ -1,10 +1,11 @@
+use crate::kagan::screen::state::{Activation, Center, Side};
+use crate::kagan::sidebar::state::PLUGINS_DOOR;
 use gpui::{Context, Focusable as _, Window};
 use kg_domain::SurfacePlacement;
 
-use super::{Declared, panels, row_id};
-use crate::kagan::Kagan;
-use crate::kagan::Shown;
-use crate::kagan::screen::Center;
+use super::row_id;
+use crate::kagan::surface::slot::{Declared, panels};
+use crate::kagan::{Kagan, Shown};
 
 impl Kagan {
     pub(in crate::kagan) fn closed_right_panels(&self) -> impl Iterator<Item = &Declared> {
@@ -18,12 +19,7 @@ impl Kagan {
         if self.screen.review().is_none() && self.room_panes(self.layout.left_open, true).right {
             self.force_sidebar(false, true, window, cx);
         } else {
-            self.open_overlay(
-                crate::kagan::screen::Side::Right,
-                crate::kagan::screen::Activation::Focus,
-                window,
-                cx,
-            );
+            self.open_overlay(Side::Right, Activation::Focus, window, cx);
         }
     }
 
@@ -46,14 +42,14 @@ impl Kagan {
                 window.focus(&focus, cx);
             }
             Center::Skills(_) => {
-                let focus = super::super::tab_stop(window, cx, "skills-close-focus");
+                let focus = crate::design::tab_stop(window, cx, "skills-close-focus");
                 window.focus(&focus, cx);
             }
-            Center::Project(page) => {
+            Center::Project { page, .. } => {
                 let focus = page.read(cx).close_focus();
                 window.focus(&focus, cx);
             }
-            Center::Automations(page) => {
+            Center::Automations { page, .. } => {
                 let focus = page.read(cx).close_focus();
                 window.focus(&focus, cx);
             }
@@ -67,7 +63,7 @@ impl Kagan {
     }
 
     pub(crate) fn focus_work(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(card) = super::super::ask_form::global(cx).read(cx).card.clone()
+        if let Some(card) = crate::kagan::ask_form::global(cx).read(cx).card.clone()
             && self.terminal_thread(cx).is_some()
         {
             window.focus(&card, cx);
@@ -131,10 +127,7 @@ impl Kagan {
 
     pub(super) fn focus_tool_or_work(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         // A narrow overlay is drawn over the center, so its keys (Escape first) must reach it.
-        if self.screen.drawn(crate::kagan::screen::Side::Left)
-            && !self.panes.left
-            && !self.in_settings()
-        {
+        if self.screen.drawn(Side::Left) && !self.panes.left && !self.in_settings() {
             window.focus(&self.left_overlay_focus, cx);
             return;
         }
@@ -157,7 +150,7 @@ impl Kagan {
             })
             .filter(|id| sidebar.row_focus(id).is_some())
             // The doors are the foot's triggers now, so a closed tool returns to the shelf.
-            .or_else(|| Some(crate::kagan::sidebar::PLUGINS_DOOR.to_owned()))
+            .or_else(|| Some(PLUGINS_DOOR.to_owned()))
             .filter(|id| sidebar.row_focus(id).is_some());
         let handle = row.and_then(|id| sidebar.row_focus(&id).cloned());
         if self.panes.left

@@ -139,7 +139,7 @@ impl PluginHost {
         self.records
             .iter()
             .map(|(id, record)| {
-                let approved = crate::ops::approved(record).unwrap_or_else(|error| {
+                let approved = crate::manifest::approved(record).unwrap_or_else(|error| {
                     kg_core::log::error(format_args!("{error}"));
                     Grant::default()
                 });

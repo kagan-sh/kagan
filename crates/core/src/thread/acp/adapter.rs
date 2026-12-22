@@ -16,7 +16,7 @@ use url::Url;
 use crate::host::program::{ProgramEnvironment, locate, search_path};
 use crate::runtime::Runtime;
 
-use super::super::program::{AdapterRun, ResolveError, resolve_program};
+use crate::thread::program::{AdapterRun, ResolveError, resolve_program};
 
 const DAY_MS: u64 = 24 * 60 * 60 * 1000;
 const REGISTRY_LIMIT: u64 = 32 * 1024 * 1024;

@@ -1,6 +1,9 @@
 mod diagnostics;
 mod guide;
+mod requests;
 pub(crate) mod ui;
+
+pub(crate) use requests::handle;
 
 use gpui::{AsyncApp, WeakEntity};
 use kg_domain::{
@@ -9,12 +12,13 @@ use kg_domain::{
     order_sidebar_projects,
 };
 
+use crate::common::{closed, missing};
 use crate::host::database::{Database, Result};
 use crate::project::section::section;
 use crate::project::{add_project, remove as remove_project};
 use crate::settings::{keymap, preference, theme};
 use crate::thread::dispatch_thread;
-use crate::workspace::{closed, forward, missing};
+use crate::workspace::forward;
 use crate::{PluginRequest, Requester, Workspace};
 
 fn read_sidebar(store: &mut kg_store::Store) -> kg_store::Result<OpResult> {
@@ -69,15 +73,15 @@ pub(crate) async fn execute(
             Ok(OpResult::Environment(result))
         }
         Op::Environment(EnvironmentOp::Branches { project_id }) => {
-            crate::host::git::branches(this, &database, project_id, cx).await
+            crate::environment::branches(this, &database, project_id, cx).await
         }
         Op::Environment(EnvironmentOp::Setup { project_id, rev }) => {
-            crate::host::git::setup(this, &database, project_id, rev, cx).await
+            crate::environment::setup(this, &database, project_id, rev, cx).await
         }
         Op::Program(op) => program_op(this, &database, op, requester, cx).await,
         Op::Env(op) => crate::host::variables::run(this, op, requester, cx).await,
         Op::Environment(EnvironmentOp::SetBase { id, base }) => {
-            crate::host::git::set_base(this, &database, id, base, cx).await
+            crate::environment::set_base(this, &database, id, base, cx).await
         }
         Op::Environment(EnvironmentOp::Remove { id }) => {
             crate::environment::remove_again(this, id, cx).await
@@ -86,15 +90,15 @@ pub(crate) async fn execute(
         Op::Keymap(op) => keymap(this, op, cx).await,
         Op::Preference(op) => preference(this, database, op, cx).await,
         Op::Instructions(op) => crate::instructions::run(this, op, cx).await,
-        Op::Ui(op) => crate::dispatch::ui::drive(this, crate::UiJob::Op(op), cx).await,
-        Op::Browser(op) => crate::dispatch::ui::drive(this, crate::UiJob::Browser(op), cx).await,
-        Op::Surface(op) => crate::dispatch::ui::drive(this, crate::UiJob::Surface(op), cx).await,
+        Op::Ui(op) => crate::workspace::drive(this, crate::UiJob::Op(op), cx).await,
+        Op::Browser(op) => crate::workspace::drive(this, crate::UiJob::Browser(op), cx).await,
+        Op::Surface(op) => crate::workspace::drive(this, crate::UiJob::Surface(op), cx).await,
         Op::Diff(
             op @ (kg_domain::DiffOp::Open { .. }
             | kg_domain::DiffOp::Annotate { .. }
             | kg_domain::DiffOp::Annotations { .. }
             | kg_domain::DiffOp::Clear { .. }),
-        ) => crate::dispatch::ui::drive(this, crate::UiJob::Diff(op), cx).await,
+        ) => crate::workspace::drive(this, crate::UiJob::Diff(op), cx).await,
         Op::Diff(op) => {
             let (cache, runtime) = this
                 .update(cx, |workspace, _| {
@@ -316,7 +320,7 @@ fn saved_program_change(op: &ProgramOp) -> bool {
     )
 }
 
-/// `Workspace::handle` awaits it before the loop reads the next envelope. An op that asks
+/// `dispatch::handle` awaits it before the loop reads the next envelope. An op that asks
 /// (`ProjectOp::Remove`, `ThreadOp::Delete`, `AutomationOp::Delete`, `ProgramOp::Remove`, `SavedPromptOp::Delete`, and the plugin ops that approve powers or a
 /// removal) is detached, and a detached handler submits its request only after the person
 /// answers. UI ops are detached so a pending page action does not hold a person's answer.

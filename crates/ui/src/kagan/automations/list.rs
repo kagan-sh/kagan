@@ -1,3 +1,4 @@
+use crate::kagan::automations::state::{Page, ROW_CONTEXT};
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, Context, ElementId, FontWeight, InteractiveElement as _, IntoElement,
@@ -11,10 +12,9 @@ use kg_kit::component::tooltip::Tooltip;
 use kg_kit::component::{Icon, Sizable as _, h_flex, v_flex};
 use kg_kit::icons::IconName;
 
-use super::Page;
 use super::sentence;
-use super::words::Folder;
 use crate::design::{Empty, almanac, popover};
+use crate::kagan::automations::draft::state::Folder;
 use crate::kagan::controls::control;
 use crate::theme::{SpaceStep, TypeScale as _, space};
 use crate::ui_observe::UiObserveExt as _;
@@ -72,7 +72,7 @@ fn row(
     let said = sentence_text(automation, &project);
     let mut face = h_flex()
         .id(ElementId::Name(format!("automation-{id}").into()))
-        .key_context(super::ROW_CONTEXT)
+        .key_context(ROW_CONTEXT)
         .group("automation-row")
         .w_full()
         .h(px(almanac::ROW))

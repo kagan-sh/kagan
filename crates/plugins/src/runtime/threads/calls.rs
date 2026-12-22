@@ -1,15 +1,13 @@
-use crate::area::{argument, from_host, with_app};
+use crate::area::{argument, from_host, optional, with_app};
 use crate::module::{HostArguments, HostError};
 use kg_core::Workspace;
 use kg_domain::{
     AskField, DiffOp, DiffQuery, DiffScope, EnvironmentOp, EnvironmentSpec, InteractionOption,
-    Link, Metadata, Op, OptionChoice, PluginId, ProjectId, ProjectOp, Run, ThreadId, ThreadOp,
-    Timestamp, Visibility,
+    Link, Metadata, Op, OptionChoice, Order, PluginId, ProjectId, ProjectOp, Run, ThreadId,
+    ThreadOp, Timestamp, Visibility,
 };
 use serde::Deserialize;
 use serde_json::Value;
-
-use super::{EventsOptions, optional};
 
 type Build = fn(&HostArguments, &PluginId) -> Result<Op, HostError>;
 
@@ -20,6 +18,14 @@ struct ListOptions {
     archived: Option<bool>,
     limit: Option<u32>,
     before: Option<Timestamp>,
+}
+
+#[derive(Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct EventsOptions {
+    pub(crate) after_seq: Option<u64>,
+    pub(crate) limit: Option<u32>,
+    pub(crate) order: Option<Order>,
 }
 
 fn thread(op: ThreadOp) -> Op {
@@ -262,4 +268,19 @@ fn ask_person(args: &HostArguments) -> Result<Op, HostError> {
         other,
         fields: Some(fields),
     }))
+}
+
+pub(crate) fn chat(id: &ThreadId, cx: &gpui::App) -> Result<(), HostError> {
+    shown_thread(id, cx)?;
+    let acp = Workspace::global(cx)
+        .read(cx)
+        .thread(id)
+        .is_some_and(|thread| thread.read(cx).record().link == Link::Acp);
+    if acp {
+        Ok(())
+    } else {
+        Err(HostError::new(format!(
+            "thread {id} is not a chat; its transcript is its terminal"
+        )))
+    }
 }

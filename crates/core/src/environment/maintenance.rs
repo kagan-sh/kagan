@@ -8,17 +8,14 @@ use kg_domain::{
 };
 
 use crate::Workspace;
+use crate::common::{closed, missing};
 use crate::host::database::Result;
-use crate::workspace::{closed, missing, time};
+use crate::workspace::time;
 
+use super::checkout::Retirement;
 use super::{git, personal, script};
 
 const GRACE: i64 = 10_000;
-
-pub(crate) struct Retirement {
-    pub(crate) environment: Environment,
-    pub(crate) project: PathBuf,
-}
 
 // Called once at startup for unreleased saved screens; later sweeps delete only what they release.
 pub(crate) async fn drop_expired_screens(
@@ -253,6 +250,44 @@ pub(crate) async fn remove_again(
         return Err(OpError::Failed(reason));
     }
     Ok(result)
+}
+
+pub(crate) fn remove(
+    this: &WeakEntity<Workspace>,
+    retirements: Vec<Retirement>,
+    cx: &mut AsyncApp,
+) -> Result<()> {
+    for retirement in retirements {
+        let environment = retirement.environment.clone();
+        this.update(cx, |workspace, cx| {
+            workspace.removing.insert(environment.id.clone());
+            cx.spawn(async move |this, cx| {
+                crate::workspace::hold(&this, crate::workspace::Hold::Removal, cx).await;
+                let outcome = remove_folder(&this, retirement, cx).await;
+                let submitted = this
+                    .update(cx, |workspace, _| {
+                        workspace.submit(crate::workspace::Request::RemovalDone {
+                            environment,
+                            outcome,
+                        })
+                    })
+                    .map_err(closed);
+                if let Ok(submitted) = submitted
+                    && let Err(error) = submitted.await
+                {
+                    crate::log::error(format_args!("could not record a folder removal: {error}"));
+                }
+                if let Err(error) = Workspace::refresh(&this, cx).await {
+                    crate::log::error(format_args!(
+                        "could not refresh after a folder removal: {error}"
+                    ));
+                }
+            })
+            .detach();
+        })
+        .map_err(closed)?;
+    }
+    Ok(())
 }
 
 pub(crate) async fn remove_folder(

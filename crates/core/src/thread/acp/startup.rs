@@ -1,6 +1,4 @@
 use std::future::Future;
-use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use futures::future::{Either, select};
@@ -8,8 +6,9 @@ use kg_domain::{EventKind, NoticeSeverity};
 
 use crate::runtime::Runtime;
 
-use super::client::AcpEvent;
-use super::transport;
+use super::event::AcpEvent;
+use super::event::Timeout;
+use super::transport::{self, Progress};
 
 pub(super) const SLOW_START: Duration = Duration::from_secs(10);
 pub(super) const IDLE_BUDGET: Duration = Duration::from_secs(45);
@@ -18,23 +17,6 @@ const MIN_MAX_STARTUP_SECS: u64 = 10;
 const MAX_MAX_STARTUP_SECS: u64 = 600;
 const TIMEOUT_ENV: &str = "KG_AGENT_STARTUP_TIMEOUT_SECS";
 const SLOW_NOTICE: &str = "Agent is still starting…";
-
-#[derive(Clone, Default)]
-pub(super) struct Progress(Arc<AtomicU64>);
-
-impl Progress {
-    pub(super) fn new() -> Self {
-        Self::default()
-    }
-
-    pub(super) fn bump(&self) {
-        self.0.fetch_add(1, Ordering::Relaxed);
-    }
-
-    fn generation(&self) -> u64 {
-        self.0.load(Ordering::Relaxed)
-    }
-}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct Timing {
@@ -61,29 +43,6 @@ fn max_startup_secs(value: Option<&str>) -> u64 {
         .map_or(MAX_STARTUP.as_secs(), |seconds| {
             seconds.clamp(MIN_MAX_STARTUP_SECS, MAX_MAX_STARTUP_SECS)
         })
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Timeout {
-    Idle(Duration),
-    Max(Duration),
-}
-
-impl std::fmt::Display for Timeout {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::Idle(duration) => write!(
-                formatter,
-                "the agent stopped responding during startup ({} s without progress)",
-                duration.as_secs()
-            ),
-            Self::Max(duration) => write!(
-                formatter,
-                "the agent did not finish starting in {} s",
-                duration.as_secs()
-            ),
-        }
-    }
 }
 
 pub(super) enum Stop<E> {

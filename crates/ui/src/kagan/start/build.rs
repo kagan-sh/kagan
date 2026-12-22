@@ -1,7 +1,8 @@
+use crate::kagan::start::state::{Ask, AskBack};
+use crate::kagan::{Kagan, dispatch};
 use gpui::{
-    AnyElement, App, AppContext as _, Context, Entity, FocusHandle, Focusable as _,
-    InteractiveElement as _, IntoElement, ParentElement as _, Styled as _, Subscription, Window,
-    px,
+    AnyElement, App, AppContext as _, Context, FocusHandle, Focusable as _,
+    InteractiveElement as _, IntoElement, ParentElement as _, Styled as _, Window, px,
 };
 use kg_domain::{Op, OpResult, ProgramOp, ProjectId, ThreadOp};
 use kg_kit::component::input::{InputEvent, Textarea, TextareaState};
@@ -9,28 +10,12 @@ use kg_kit::component::{Sizable as _, h_flex};
 
 use super::{NO_AGENT, follow_prompt};
 use crate::design::{self, SpaceStep, fixed::FORM_CONTROL_HEIGHT, space};
-use crate::kagan::Kagan;
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 
 const PLUGIN_TITLE: &str = "New plugin";
 const ASK: &str = "What should the plugin do?";
 const EMPTY: &str = "Say what the plugin should do first.";
-
-// Where leaving the ask returns to: the welcome window, or the page that opened it.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(in crate::kagan) enum AskBack {
-    Welcome,
-    Installed,
-}
-
-// The words the person typed for a new plugin, in the field that holds them.
-pub(super) struct Ask {
-    text: Entity<TextareaState>,
-    focus: FocusHandle,
-    pub(super) back_to: AskBack,
-    _watch: Subscription,
-}
 
 impl Ask {
     pub(super) fn focus(&self) -> &FocusHandle {
@@ -185,9 +170,9 @@ impl Kagan {
                 }
             };
             let task = cx.update(|cx| {
-                let op = Op::Thread(ThreadOp::Run(Box::new(
-                    crate::kagan::personal_terminal_run(program, title),
-                )));
+                let op = Op::Thread(ThreadOp::Run(Box::new(dispatch::personal_terminal_run(
+                    program, title,
+                ))));
                 crate::kagan::dispatch::send(op, cx)
             });
             let id = match task.await {

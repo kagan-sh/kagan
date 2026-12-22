@@ -4,8 +4,8 @@ use std::time::Duration;
 use kg_domain::{UsageAccount, UsageProvider, UsageStatus, UsageWindow};
 use serde_json::Value;
 
+use super::answer::{Answer, as_text, error, plain};
 use super::http::{self, Refused};
-use super::{Answer, as_text, error, plain};
 
 pub(super) const HOST: &str = "chatgpt.com";
 pub(super) const URL: &str = "https://chatgpt.com/backend-api/wham/usage";

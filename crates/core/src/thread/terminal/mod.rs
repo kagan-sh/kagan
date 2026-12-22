@@ -1,53 +1,37 @@
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use gpui::{App, AsyncApp, Entity, WeakEntity};
 use kg_domain::{
     EventKind, MessageOrigin, OpError, OpResult, SelectMode, ThreadId, ThreadOp, ThreadStatus,
 };
-use kg_terminal::{Finished, Launch, Terminal, View};
+use kg_terminal::{Launch, Terminal, View};
 
+use crate::common::{closed, missing};
 use crate::host::database::Result;
-use crate::workspace::{closed, missing};
 use crate::{Thread, Workspace, WorkspaceEvent};
 
-use super::agent::{self, Start};
-use super::extra::Extras;
-use super::finish::StopReason;
-use super::halt::status;
+use super::agent;
+use super::conversation::Start;
 use super::resolve_program;
-use crate::end::{End, Loss};
+use super::run_state::{Run, Shown};
+use super::status::{record_start_failure, status};
 
 mod exit;
+mod host;
 mod screen;
 mod turn;
 
-pub(super) fn wake_sender(
-    this: &WeakEntity<Workspace>,
-    cx: &mut AsyncApp,
-) -> Option<async_channel::Sender<()>> {
-    this.read_with(cx, |workspace, _| workspace.watch.tx.clone())
-        .ok()
-}
-
-pub(crate) fn wake_on(view: &View, wake: async_channel::Sender<()>) {
-    view.on_wake(move || {
-        let _ = wake.try_send(());
-    });
-}
-
-pub(crate) use exit::{exit_end, exited, request_stop, start_again};
+pub(crate) use exit::exited;
+pub(crate) use host::wake_on;
+pub(super) use host::{COLS, ROWS, utf8_locale, wake_sender};
+pub(crate) use screen::follow_terminals;
 #[cfg(test)]
 pub(crate) use screen::remember;
-pub(crate) use screen::{Watch, follow_terminals};
 pub(crate) use turn::{begin_run, done, hook as turn_hook, waiting};
 
 #[cfg(test)]
 pub(super) use turn::{Spin, busy, follow};
-
-pub(crate) const EXIT_RECHECK: Duration = Duration::from_millis(50);
-pub(super) const COLS: u16 = 80;
-pub(super) const ROWS: u16 = 24;
 
 pub(crate) async fn start(
     this: &WeakEntity<Workspace>,
@@ -68,7 +52,7 @@ pub(crate) async fn start(
     crate::workspace::hold(this, crate::workspace::Hold::Start, cx).await;
     // Taken before the program starts, so what it begins in that moment counts as after the start.
     let at = crate::workspace::time(this, cx)?;
-    let spawned = match crate::thread::thread_folder(this, thread, cx) {
+    let spawned = match crate::workspace::thread_folder(this, thread, cx) {
         Ok(folder) => spawn(this, &record, folder, size, start, cx).await,
         Err(error) => Err(error),
     };
@@ -82,7 +66,7 @@ pub(crate) async fn start(
             Workspace::events_at(this, record.id, at, vec![EventKind::Started], cx).await?;
             status(this, thread, ThreadStatus::Active, cx).await
         }
-        Err(error) => crate::thread::record_start_failure(this, thread, error, cx).await,
+        Err(error) => record_start_failure(this, thread, error, cx).await,
     }
 }
 
@@ -94,8 +78,8 @@ async fn spawn(
     start: Start,
     cx: &mut AsyncApp,
 ) -> Result<Terminal> {
-    let environment = crate::host::program::program_environment_of(this, cx);
-    let home = crate::host::program::program_home_of(this, cx);
+    let environment = crate::workspace::program_environment_of(this, cx);
+    let home = crate::workspace::program_home_of(this, cx);
     let program = resolve_program(&record.provider, environment.as_ref(), home.as_deref())
         .map_err(|error| OpError::Invalid(error.to_string()))?;
     let integration = agent::integrate(this, record, &folder, start, cx).await?;
@@ -135,59 +119,6 @@ fn start_failure(program: &Path, folder: &Path, error: &std::io::Error) -> Strin
         program.display(),
         folder.display()
     )
-}
-
-#[cfg(not(unix))]
-pub(super) fn utf8_locale() -> Option<String> {
-    None
-}
-
-#[cfg(unix)]
-pub(super) fn utf8_locale() -> Option<String> {
-    static INSTALLED: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
-    if ["LC_ALL", "LC_CTYPE", "LANG"]
-        .iter()
-        .any(|key| std::env::var(key).is_ok_and(|value| is_utf8(&value)))
-    {
-        return None;
-    }
-    INSTALLED.get_or_init(installed_utf8_locale).clone()
-}
-
-#[cfg(unix)]
-fn installed_utf8_locale() -> Option<String> {
-    let output = std::process::Command::new("locale")
-        .arg("-a")
-        .output()
-        .ok()?;
-    if !output.status.success() {
-        return None;
-    }
-    let locales = String::from_utf8_lossy(&output.stdout);
-    let preferred = if cfg!(target_os = "macos") {
-        "en_US"
-    } else {
-        "C"
-    };
-    locales
-        .lines()
-        .find(|locale| {
-            locale
-                .split('.')
-                .next()
-                .is_some_and(|name| name.eq_ignore_ascii_case(preferred))
-                && is_utf8(locale)
-        })
-        .or_else(|| locales.lines().find(|locale| is_utf8(locale)))
-        .map(str::to_owned)
-}
-
-#[cfg(unix)]
-fn is_utf8(locale: &str) -> bool {
-    locale
-        .to_ascii_lowercase()
-        .replace('-', "")
-        .contains("utf8")
 }
 
 pub(crate) async fn submit(
@@ -282,12 +213,12 @@ pub(crate) fn run(
             let now = workspace.runtime.now();
             match &op {
                 ThreadOp::Input { text, .. } => {
-                    super::notify::typed(workspace, id, text, now);
+                    typed(workspace, id, text, now);
                     if text.ends_with('\r') {
                         turn::note_submit(workspace, id, now, cx);
                     }
                 }
-                ThreadOp::Paste { .. } => super::notify::typed(workspace, id, "", now),
+                ThreadOp::Paste { .. } => typed(workspace, id, "", now),
                 _ => {}
             }
         }
@@ -308,80 +239,6 @@ pub(crate) fn run(
         result
     })
     .map_err(closed)?
-}
-
-/// Everything the workspace keeps for one thread's program. Forgetting the thread is one `remove`.
-#[derive(Default)]
-pub(crate) struct Run {
-    pub(crate) shown: Option<Shown>,
-    pub(crate) acp: Option<crate::thread::acp::Acp>,
-    pub(crate) acp_task: Option<gpui::Task<()>>,
-    pub(crate) extras: Extras,
-    pub(crate) size: Option<(u16, u16)>,
-    pub(crate) started_seq: Option<u64>,
-    /// Whether the run's settled screen was already offered to the store.
-    pub(crate) saved: bool,
-    pub(crate) end: Option<End>,
-    pub(crate) loss: Option<Loss>,
-    /// The program was asked to stop, and why. Quit skips `turn.ended` only.
-    pub(crate) stopping: Option<StopReason>,
-    /// Its exit is queued for the request loop, so the watcher reports each once.
-    pub(crate) exiting: bool,
-    /// Lines for this thread's parent wait until this instant, so they do not land mid-keystroke.
-    pub(crate) held_until: Option<std::time::Instant>,
-    /// Lines queued for this thread, by child, to type into it once it is idle.
-    pub(crate) notes: std::collections::BTreeMap<ThreadId, String>,
-    /// Messages the person sent while a reply ran, sent one at a time when it ends.
-    pub(crate) queue: crate::thread::queue::Queue,
-}
-
-impl Run {
-    pub(crate) fn begin(&mut self, seq: u64) {
-        self.started_seq = Some(seq);
-        self.saved = false;
-        self.loss = None;
-        self.end = None;
-    }
-
-    pub(crate) fn unsaved(&self) -> Option<u64> {
-        if matches!(self.shown, Some(Shown::Ended(_))) && !self.saved {
-            self.started_seq
-        } else {
-            None
-        }
-    }
-
-    /// Past the archive grace: drops the screen an ended program left and ends the extra terminals,
-    /// keeping their numbers so none is reused. Returns whether any extra terminal ended.
-    pub(crate) fn release(&mut self) -> bool {
-        if matches!(self.shown, Some(Shown::Ended(_))) {
-            self.shown = None;
-            self.loss = None;
-        }
-        !std::mem::take(&mut self.extras.open).is_empty()
-    }
-}
-
-/// A thread's terminal: the program while it runs, or the screen it left when it ended.
-pub(crate) enum Shown {
-    Running(Box<Terminal>),
-    Ended(Finished),
-}
-
-impl Shown {
-    pub(crate) fn view(&self) -> &View {
-        match self {
-            Self::Running(terminal) => terminal.view(),
-            Self::Ended(finished) => finished.view(),
-        }
-    }
-
-    fn running(&self) -> Option<&Terminal> {
-        match self {
-            Self::Running(terminal) => Some(terminal),
-            Self::Ended(_) => None,
-        }
-    }
 }
 
 // `full` is not `invalid`: a client can tell a program that is not reading from a bad request.
@@ -550,3 +407,19 @@ pub(crate) fn kill(workspace: &mut Workspace, id: &ThreadId) {
 
 #[cfg(test)]
 mod tests;
+
+// Text the person has not sent yet may still be a draft; wait this long after its last key.
+const DRAFT_HOLD: Duration = Duration::from_secs(30);
+
+fn typed(workspace: &mut Workspace, id: &ThreadId, text: &str, now: Instant) {
+    if text.ends_with('\r') {
+        workspace.run_mut(id).held_until = Some(now + crate::TYPING_QUIET);
+    } else {
+        hold(workspace, id, now + DRAFT_HOLD);
+    }
+}
+
+fn hold(workspace: &mut Workspace, id: &ThreadId, until: Instant) {
+    let run = workspace.run_mut(id);
+    run.held_until = Some(run.held_until.map_or(until, |held| held.max(until)));
+}

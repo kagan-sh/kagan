@@ -1,12 +1,13 @@
 use gpui::{AsyncApp, WeakEntity};
 use kg_domain::{ThreadId, ThreadStatus, TurnOutcome};
 
+use super::control::withdraw_questions;
 use crate::Workspace;
+use crate::common::closed;
 use crate::host::database::Result;
 use crate::thread::queue;
 use crate::thread::terminal::waiting;
 use crate::thread::turn_state::Signal;
-use crate::workspace::closed;
 
 #[cfg(test)]
 #[path = "end_test.rs"]
@@ -181,7 +182,7 @@ pub(super) async fn turn_done(
     error: Option<String>,
     cx: &mut AsyncApp,
 ) -> Result<()> {
-    let thread = crate::thread::thread(this, id, cx)?;
+    let thread = crate::workspace::thread(this, id, cx)?;
     // A response that arrives after Stop or the end must not write a turn or a wait on a stopped
     // thread, and a run the agent started by itself has no open turn to end.
     let (status, open) =
@@ -217,28 +218,4 @@ pub(super) async fn turn_done(
     // The turn is over, so the oldest message written during it goes now, once.
     queue::drain(this, id, cx).await;
     ended
-}
-
-pub(super) async fn withdraw_questions(
-    this: &WeakEntity<Workspace>,
-    id: &ThreadId,
-    cx: &mut AsyncApp,
-) -> Result<()> {
-    let raised = this
-        .update(cx, |workspace, _| {
-            let open: std::collections::BTreeSet<_> = workspace.pending.keys().cloned().collect();
-            workspace
-                .runs
-                .get_mut(id)
-                .and_then(|run| run.acp.as_mut())
-                .map_or_default(|acp| std::mem::take(&mut acp.raised))
-                .into_iter()
-                .filter(|raised| open.contains(&raised.id))
-                .collect::<Vec<_>>()
-        })
-        .map_err(closed)?;
-    for raised in raised {
-        crate::thread::withdraw(this, raised, cx).await?;
-    }
-    Ok(())
 }

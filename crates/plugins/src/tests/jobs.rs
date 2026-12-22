@@ -5,7 +5,7 @@ use kg_domain::{Op, OpError, OpResult, PluginId, PluginOp, ProjectId, ThreadOp};
 use serde_json::json;
 
 use crate::PluginHostGlobal;
-use crate::ask::{INSTRUCT_TIMEOUT, TOOL_TIMEOUT};
+use crate::jobs::{INSTRUCT_TIMEOUT, TOOL_TIMEOUT};
 
 use super::{
     CLI_PROBE, COMMAND_PROBE, ID, THREAD, answered, ask_instruct, call, cli_plugin, hanging_calls,

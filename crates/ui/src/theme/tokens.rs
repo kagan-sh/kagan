@@ -1,7 +1,8 @@
 use gpui::{App, Hsla};
 use kg_domain::Color;
 
-use super::{ThemeState, token_color};
+use super::ThemeState;
+use crate::theme::palette::token_color;
 
 /// The sizes look.md keeps off the six-step space scale, so a view spells none of them as a number.
 pub(crate) mod fixed {

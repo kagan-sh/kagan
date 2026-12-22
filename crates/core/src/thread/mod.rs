@@ -9,6 +9,7 @@ pub(crate) mod finish;
 mod fork;
 mod gitdir;
 mod halt;
+mod history;
 mod interaction;
 pub(crate) mod notify;
 mod options;
@@ -17,31 +18,35 @@ mod program;
 pub(crate) mod queue;
 mod read;
 mod run;
+mod run_state;
 mod search;
+mod send;
+mod start;
+mod status;
 pub(crate) mod terminal;
 pub(crate) mod turn_state;
 
 pub(crate) use agent::note_with;
 pub(crate) use archive::sweep_archived;
 
-pub(crate) use extra::Extras;
-pub(crate) use finish::StopReason;
+#[cfg(test)]
+pub(crate) use acp::command::resolve_acp;
 pub(crate) use gitdir::linked_git_common_dir;
 pub(crate) use halt::{retire, stop};
-pub(crate) use interaction::Raised;
-pub(crate) use interaction::{Ask, Question, answer, cancel, clear_pending, raise, withdraw};
+pub(crate) use interaction::{Ask, answer, cancel, clear_pending};
 pub(crate) use options::choose as choose_options;
-pub(crate) use program::{AcpForwardedOptions, resolve_program};
 #[cfg(test)]
-pub(crate) use program::{ResolveError, resolve_acp};
+pub(crate) use program::ResolveError;
+pub(crate) use program::{AcpForwardedOptions, resolve_program};
 pub(crate) use read::{wait, wait_event};
-pub(crate) use run::{PreparedRun, commit as commit_run, start_run};
+pub(crate) use run::{PreparedRun, clean_title, commit as commit_run};
+pub(crate) use run_state::{Extras, Run, Shown, StopReason, Watch};
 pub(crate) use search::search;
+pub(crate) use send::type_text;
+pub(crate) use start::start_again;
 pub(crate) use terminal::exited;
 #[cfg(test)]
 pub(crate) use terminal::remember;
-pub(crate) use terminal::start_again;
-pub(crate) use terminal::{Run, Shown, Watch};
 
 use gpui::{App, AsyncApp, Entity, Task, WeakEntity};
 use kg_domain::{
@@ -49,9 +54,12 @@ use kg_domain::{
     Run as RunOp, ThreadId, ThreadOp,
 };
 
+use crate::common::{closed, missing};
 use crate::host::database::{Database, Result};
-use crate::workspace::{closed, missing, runtime, time};
-use crate::{Requester, Thread, Workspace};
+use crate::workspace::{runtime, thread, time};
+use crate::{Requester, Workspace};
+
+use send::terminal_op;
 
 use archive::{archive, delete, delete_archived, delete_archived_many, unarchive};
 
@@ -294,7 +302,7 @@ pub(crate) async fn dispatch_thread(
             plugin_id,
             value,
         } => set_metadata(this, database, id, plugin_id, value, cx).await,
-        ThreadOp::StartAgain { id } => terminal::start_again(this, id, cx).await,
+        ThreadOp::StartAgain { id } => start_again(this, id, cx).await,
         ThreadOp::Get { id } => read::get(this, &id, cx),
         ThreadOp::List {
             project_id,
@@ -342,24 +350,6 @@ pub(crate) async fn rename_once(
 ) -> Result<OpResult> {
     let database = crate::workspace::database(this, cx)?;
     rename(this, database, id, title, false, cx).await
-}
-
-pub(crate) fn clean_title(title: &str) -> Result<String> {
-    let title: String = title
-        .chars()
-        .filter(|ch| !kg_domain::unsafe_char(*ch))
-        .collect();
-    let title = title.trim();
-    if title.is_empty() {
-        return Err(OpError::Invalid("a thread needs a title".into()));
-    }
-    if title.chars().count() > kg_domain::TITLE_MAX {
-        return Err(OpError::Invalid(format!(
-            "a thread title is longer than {} characters",
-            kg_domain::TITLE_MAX
-        )));
-    }
-    Ok(title.to_owned())
 }
 
 async fn rename(
@@ -493,118 +483,6 @@ async fn move_thread(
     ))
 }
 
-pub(crate) fn link(
-    this: &WeakEntity<Workspace>,
-    id: &ThreadId,
-    cx: &mut AsyncApp,
-) -> Result<kg_domain::Link> {
-    Ok(thread(this, id, cx)?.read_with(cx, |thread, _| thread.record.link))
-}
-
-pub(crate) async fn type_text(
-    this: &WeakEntity<Workspace>,
-    id: &ThreadId,
-    text: &str,
-    origin: Option<MessageOrigin>,
-    cx: &mut AsyncApp,
-) -> Result<OpResult> {
-    if text.is_empty() {
-        return Err(OpError::Invalid("send needs text".into()));
-    }
-    if text.len() > kg_domain::TEXT_MAX {
-        return Err(OpError::Invalid(format!(
-            "send is {} bytes; the cap is {} MiB",
-            text.len(),
-            kg_domain::TEXT_MAX >> 20
-        )));
-    }
-    if link(this, id, cx)? == kg_domain::Link::Acp {
-        return acp::prompt(this, id, text, Vec::new(), origin, cx).await;
-    }
-    terminal::send(this, id.clone(), text, origin, cx).await
-}
-
-async fn terminal_op(
-    this: &WeakEntity<Workspace>,
-    op: ThreadOp,
-    origin: Option<MessageOrigin>,
-    cx: &mut AsyncApp,
-) -> Result<OpResult> {
-    let (id, terminal) = match &op {
-        ThreadOp::Input { id, terminal, .. }
-        | ThreadOp::Resize { id, terminal, .. }
-        | ThreadOp::Screen { id, terminal, .. }
-        | ThreadOp::Scroll { id, terminal, .. }
-        | ThreadOp::Select { id, terminal, .. }
-        | ThreadOp::Copy { id, terminal }
-        | ThreadOp::Paste { id, terminal, .. }
-        | ThreadOp::Report { id, terminal, .. } => (id.clone(), *terminal),
-        _ => return Err(OpError::Invalid("not a terminal operation".into())),
-    };
-    if terminal.is_none() && link(this, &id, cx)? == kg_domain::Link::Acp {
-        return match &op {
-            ThreadOp::Input {
-                text, attachments, ..
-            } => acp::prompt(this, &id, text, attachments.clone(), origin, cx).await,
-            _ => Err(acp::not_a_terminal()),
-        };
-    }
-    if let ThreadOp::Input { attachments, .. } = &op
-        && !attachments.is_empty()
-    {
-        return Err(OpError::Invalid(
-            "files ride an agent prompt; a terminal thread takes text only".into(),
-        ));
-    }
-    terminal::run(this, &id, terminal, op, cx)
-}
-
-pub(crate) async fn start_program(
-    this: &WeakEntity<Workspace>,
-    thread: &Entity<Thread>,
-    start: agent::Start,
-    cx: &mut AsyncApp,
-) -> Result<()> {
-    let id = thread.read_with(cx, |thread, _| thread.record.id.clone());
-    if link(this, &id, cx)? == kg_domain::Link::Acp {
-        return acp::start(this, thread, start, acp::Open::Stored, cx).await;
-    }
-    terminal::start(this, thread, start, cx).await
-}
-
-pub(crate) fn thread(
-    this: &WeakEntity<Workspace>,
-    id: &ThreadId,
-    cx: &mut AsyncApp,
-) -> Result<Entity<Thread>> {
-    this.update(cx, |workspace, _| workspace.threads.get(id).cloned())
-        .map_err(closed)?
-        .ok_or_else(|| missing("thread", id))
-}
-
-pub(crate) async fn ready_environment(
-    database: &Database,
-    id: &ThreadId,
-) -> Result<kg_domain::Environment> {
-    let lookup = id.clone();
-    let record = database
-        .call(move |store| store.thread(&lookup))
-        .await?
-        .ok_or_else(|| missing("thread", id))?;
-    let environment_id = record
-        .environment_id
-        .ok_or_else(|| OpError::Invalid("thread has no environment".into()))?;
-    let lookup = environment_id.clone();
-    let environment = database
-        .call(move |store| store.environment(&lookup))
-        .await?
-        .ok_or_else(|| missing("environment", &environment_id))?;
-    if environment.status != kg_domain::EnvironmentStatus::Ready {
-        return Err(OpError::Failed("environment is not ready".into()));
-    }
-    Ok(environment)
-}
-
 pub(crate) fn child_notice(title: &str, error: Option<&str>, before_turn: bool) -> String {
     let because = error.map_or_default(|error| format!(": {error}"));
     if before_turn {
@@ -612,35 +490,4 @@ pub(crate) fn child_notice(title: &str, error: Option<&str>, before_turn: bool) 
     } else {
         format!("Child thread \"{title}\" failed{because}.")
     }
-}
-
-pub(crate) fn thread_folder(
-    this: &WeakEntity<Workspace>,
-    thread: &Entity<Thread>,
-    cx: &mut AsyncApp,
-) -> Result<std::path::PathBuf> {
-    let environment = thread.read_with(cx, |thread, _| thread.record.environment_id.clone());
-    this.update(cx, |workspace, cx| {
-        environment
-            .as_ref()
-            .and_then(|id| workspace.environments.get(id))
-            .map(|environment| environment.read(cx).record.path.clone())
-    })
-    .map_err(closed)?
-    .ok_or_else(|| OpError::Invalid("the thread has no folder".into()))
-}
-
-pub(crate) async fn record_start_failure(
-    this: &WeakEntity<Workspace>,
-    thread: &Entity<Thread>,
-    error: OpError,
-    cx: &mut AsyncApp,
-) -> Result<()> {
-    let id = thread.read_with(cx, |thread, _| thread.record.id.clone());
-    let kinds = vec![kg_domain::EventKind::Failed {
-        error: Some(error.to_string()),
-    }];
-    Workspace::events(this, id, kinds, cx).await?;
-    halt::status(this, thread, kg_domain::ThreadStatus::Error, cx).await?;
-    Err(error)
 }

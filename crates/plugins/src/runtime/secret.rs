@@ -4,6 +4,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::Write as _;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use keyring_core::{CredentialStore, Entry};
@@ -14,11 +15,11 @@ type IoGuard<'a> = MutexGuard<'a, ()>;
 
 const SERVICE: &str = "kagan";
 const HIDDEN: &str = "[secret]";
+const LOG_QUEUE: usize = 64;
+const LOG_QUEUE_BYTES: usize = 1024 * 1024;
 /// Windows Credential Manager keeps at most 2560 bytes of UTF-16, so every system takes
 /// the same 1024 bytes.
 pub(crate) const MAX_BYTES: usize = 1024;
-/// The account names the key, and Windows Credential Manager caps it at 513 characters.
-pub(crate) const MAX_KEY: usize = 64;
 
 #[derive(Debug, thiserror::Error)]
 pub(crate) enum Error {
@@ -348,5 +349,50 @@ impl Store {
         temporary.as_file().sync_all()?;
         temporary.persist(&file).map_err(|error| error.error)?;
         Ok(())
+    }
+}
+
+pub(crate) fn sink(
+    cx: &mut gpui::App,
+    id: PluginId,
+    secrets: Store,
+) -> impl Fn(kg_script::LogLevel, &str) + 'static {
+    let (sender, queue) = async_channel::bounded::<(crate::Level, String)>(LOG_QUEUE);
+    let queued = Arc::new(AtomicUsize::new(0));
+    let drained = queued.clone();
+    let runtime = crate::runtime::app_runtime(cx);
+    let writer = runtime.clone();
+    runtime
+        .spawn(async move {
+            while let Ok((level, message)) = queue.recv().await {
+                drained.fetch_sub(message.len(), Ordering::Relaxed);
+                let (secrets, id) = (secrets.clone(), id.clone());
+                writer
+                    .spawn_blocking(move || secrets.note(&id, level, &message))
+                    .await;
+            }
+        })
+        .detach();
+    move |level, message| {
+        let level = match level {
+            kg_script::LogLevel::Debug => crate::Level::Debug,
+            kg_script::LogLevel::Info => crate::Level::Info,
+            kg_script::LogLevel::Warn => crate::Level::Warn,
+            kg_script::LogLevel::Error => crate::Level::Error,
+        };
+        let len = message.len();
+        if len > LOG_QUEUE_BYTES
+            || queued
+                .try_update(Ordering::Relaxed, Ordering::Relaxed, |used| {
+                    used.checked_add(len)
+                        .filter(|total| *total <= LOG_QUEUE_BYTES)
+                })
+                .is_err()
+        {
+            return;
+        }
+        if sender.try_send((level, message.to_owned())).is_err() {
+            queued.fetch_sub(len, Ordering::Relaxed);
+        }
     }
 }

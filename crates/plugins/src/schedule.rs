@@ -4,7 +4,8 @@ use gpui::{AsyncApp, Context, Task, WeakEntity};
 use kg_domain::PluginId;
 
 use crate::PluginHost;
-use crate::ask::{Job, TOOL_TIMEOUT, Unanswered, ask};
+use crate::ask::{Unanswered, ask};
+use crate::jobs::{Job, TOOL_TIMEOUT};
 use crate::manifest::Schedule;
 use crate::runtime::app_runtime;
 

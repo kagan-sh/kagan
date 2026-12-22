@@ -1,8 +1,12 @@
+use crate::kagan::chat::view::{ActivePopover, BOX_ROWS, ChatView, ComposerMenu};
+use crate::kagan::start::state::Reuse;
+pub(super) mod state;
+use crate::kagan::chat::composer::state::{Shown, Turn};
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, App, Bounds, Context, ElementId, FocusHandle, Focusable as _,
-    InteractiveElement as _, IntoElement, ParentElement as _, Pixels, Role, SharedString, Stateful,
-    StatefulInteractiveElement as _, Styled as _, Window, div, px,
+    AnyElement, App, Bounds, Context, Focusable as _, InteractiveElement as _, IntoElement,
+    ParentElement as _, Pixels, Role, SharedString, StatefulInteractiveElement as _, Styled as _,
+    Window, div, px,
 };
 use kg_core::Workspace;
 use kg_domain::{Op, PendingInteraction, ThreadOp, ThreadStatus};
@@ -14,33 +18,15 @@ use kg_kit::component::{Icon, Sizable as _, h_flex, v_flex};
 use kg_kit::icons::IconName;
 use std::path::PathBuf;
 
-use super::ChatView;
 use super::card;
 use super::embed;
 pub(super) use crate::design::geometry::composer::COLUMN;
 use crate::design::{self, SpaceStep, alpha, geometry::composer as geo, note::ComposerNote, space};
-use crate::kagan::SaveDiagnostics;
+use crate::kagan::actions::SaveDiagnostics;
 use crate::kagan::controls::{control, dispatch, menu_item, reported};
 use crate::theme::{SpaceScale as _, TypeScale as _};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
-
-// Permanent 1pt transparent border keeps keyboard focus from shifting layout by 1pt.
-pub(super) fn interactive_chip(
-    id: impl Into<ElementId>,
-    focus: &FocusHandle,
-    cx: &App,
-) -> Stateful<gpui::Div> {
-    let ring = cx.theme().ring;
-    h_flex()
-        .id(id)
-        .cursor_pointer()
-        .items_center()
-        .border_1()
-        .border_color(gpui::transparent_black())
-        .focus_visible(move |chip| chip.border_color(ring))
-        .track_focus(focus)
-}
 
 impl ChatView {
     pub(super) fn choose(&mut self, option: String, value: String, cx: &mut Context<Self>) {
@@ -85,24 +71,10 @@ impl ChatView {
 
 const ARCHIVED: &str = "This thread is archived";
 
-pub(super) struct Shown {
-    turn: Turn,
-    ready: bool,
-    focused: bool,
-    pub(super) archived: bool,
-}
-
 impl Shown {
     pub(super) fn chip(&self) -> bool {
         self.turn.running() && !self.archived
     }
-}
-
-#[derive(Clone, Copy)]
-enum Turn {
-    Waiting,
-    Answering,
-    Stopped,
 }
 
 impl Turn {
@@ -130,7 +102,7 @@ pub(super) fn bottom(
     window: &mut Window,
     cx: &mut Context<ChatView>,
 ) -> AnyElement {
-    if view.place == embed::Place::Center {
+    if view.place == crate::kagan::chat::view::Place::Center {
         return composer(view, answering, running, window, cx);
     }
     if embed::boxed(&view.thread, cx).is_some_and(|owner| owner != cx.entity()) {
@@ -193,7 +165,7 @@ pub(super) fn composer(
                 }
                 this.column = width;
                 prompt.update(cx, |prompt, cx| {
-                    prompt.set_auto_grow(1, super::BOX_ROWS, cx);
+                    prompt.set_auto_grow(1, BOX_ROWS, cx);
                 });
                 let view = cx.entity_id();
                 cx.defer(move |cx| cx.notify(view));
@@ -227,13 +199,11 @@ fn drop_popover(
     let asked = view.asked(cx).is_some();
     let question = view.question(cx).is_some();
     let drop = match &view.popover {
-        Some(super::ActivePopover::Option(_)) => asked || question || shown.archived,
-        Some(super::ActivePopover::Composer(super::ComposerMenu::Mode(_))) => {
-            asked || question || !shown.chip()
-        }
-        Some(super::ActivePopover::Composer(super::ComposerMenu::Attach)) => question,
-        Some(super::ActivePopover::Project(_)) => asked || question,
-        Some(super::ActivePopover::Picker(_)) | None => false,
+        Some(ActivePopover::Option(_)) => asked || question || shown.archived,
+        Some(ActivePopover::Composer(ComposerMenu::Mode(_))) => asked || question || !shown.chip(),
+        Some(ActivePopover::Composer(ComposerMenu::Attach)) => question,
+        Some(ActivePopover::Project(_)) => asked || question,
+        Some(ActivePopover::Picker(_)) | None => false,
     };
     if drop {
         view.popover = None;
@@ -472,12 +442,12 @@ fn controls_revealed(view: &ChatView, window: &mut Window, cx: &mut Context<Chat
 
 fn more(view: &ChatView, window: &mut Window, cx: &mut App) -> Option<AnyElement> {
     let thread = view.thread.clone();
-    let reuse = crate::kagan::start::Reuse::of(&thread, cx).is_some();
+    let reuse = Reuse::of(&thread, cx).is_some();
     let recovery = Workspace::global(cx).read(cx).recovery(&thread);
     if !reuse && !recovery {
         return None;
     }
-    let focus = crate::kagan::tab_stop(window, cx, "chat-more-focus");
+    let focus = crate::design::tab_stop(window, cx, "chat-more-focus");
     let kagan = view.kagan.clone();
     Some(
         design::Button::quiet("chat-more", "More")
@@ -530,7 +500,7 @@ fn action(
         return Some(super::handoff::submit_button(view, window, cx));
     }
     if matches!(view.thread_state(cx), Some((ThreadStatus::Stopping, _))) {
-        let focus = crate::kagan::tab_stop(window, cx, "chat-stopping-focus");
+        let focus = crate::design::tab_stop(window, cx, "chat-stopping-focus");
         return Some(
             design::Button::secondary("chat-stopping", "Stopping…")
                 .disabled("Stopping…")
@@ -539,7 +509,7 @@ fn action(
         );
     }
     if matches!(shown.turn, Turn::Answering) {
-        let cancel_focus = crate::kagan::tab_stop(window, cx, "chat-cancel-focus");
+        let cancel_focus = crate::design::tab_stop(window, cx, "chat-cancel-focus");
         return Some(
             h_flex()
                 .items_center()
@@ -560,7 +530,7 @@ fn action(
         );
     }
     if !shown.turn.running() {
-        let focus = crate::kagan::tab_stop(window, cx, "chat-start-again-focus");
+        let focus = crate::design::tab_stop(window, cx, "chat-start-again-focus");
         return Some(
             design::Button::primary("chat-start-again", "Start again")
                 .tooltip("Start the agent again in this thread")
@@ -588,7 +558,7 @@ fn send(
     } else {
         "Send (Enter). Shift+Enter adds a line.".to_owned()
     };
-    let focus = crate::kagan::tab_stop(window, cx, "chat-send-focus");
+    let focus = crate::design::tab_stop(window, cx, "chat-send-focus");
     // Ready, the button takes the theme's action; with nothing to send it keeps a 1-point `line`
     // ring and its arrow in the disabled ink, so the quiet slot never reads as the box.
     let button = if view.sending.is_some() {
@@ -656,7 +626,7 @@ impl ChatView {
         let workspace = workspace.read(cx);
         let thread = workspace.thread(&self.thread)?;
         let thread = thread.read(cx);
-        let place = super::super::place::of(thread.record(), cx)?;
+        let place = crate::kagan::place::of(thread.record(), cx)?;
         Some((place.folder(), place.branch()))
     }
 

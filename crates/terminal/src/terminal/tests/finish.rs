@@ -11,11 +11,11 @@ use std::time::{Duration, Instant};
 
 #[cfg(unix)]
 use super::super::exit::DRAIN;
-use super::super::exit::finished_exit;
 #[cfg(unix)]
 use super::{Reap, sh};
 #[cfg(unix)]
 use crate::Terminal;
+use crate::leader::finished_exit;
 use crate::{Exit, Finished};
 
 #[test]

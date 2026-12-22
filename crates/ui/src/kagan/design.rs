@@ -1,7 +1,8 @@
+use crate::kagan::design::state::{Page, Stop};
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, App, AppContext as _, Context, Entity, FocusHandle, FontWeight,
-    InteractiveElement as _, IntoElement, KeyBinding, ParentElement as _, Render, ScrollHandle,
+    AnyElement, App, AppContext as _, Context, FocusHandle, FontWeight, InteractiveElement as _,
+    IntoElement, KeyBinding, ParentElement as _, Render, ScrollHandle,
     StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, actions, div, px,
 };
 use kg_domain::{Color, Palette};
@@ -11,11 +12,12 @@ use kg_kit::component::{ActiveTheme as _, IconName, h_flex, v_flex};
 use super::Kagan;
 use super::controls::control;
 use super::focus_ring;
-use super::screen::{Center, FocusReturn};
+use super::screen::FocusReturn;
 use crate::design::{
     self, Diamond, FOCUS_WIDTH, Glyph as SealGlyph, SpaceScale as _, SpaceStep, TypeScale as _,
     fixed,
 };
+use crate::kagan::screen::state::Center;
 use crate::theme::Tone;
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
@@ -23,6 +25,7 @@ use crate::ui_registry::Facts;
 mod controls;
 mod gallery;
 mod meridian;
+pub(super) mod state;
 
 actions!(design, [Close, NextControl, PreviousControl]);
 
@@ -304,21 +307,6 @@ const MERIDIAN_LEDGER: [(&str, bool, &str, bool); 3] = [
     ("09:42", false, "answer 1", true),
     ("09:44", true, "question 2", false),
 ];
-
-pub(in crate::kagan) struct Page {
-    stops: Vec<Stop>,
-    scroll: ScrollHandle,
-    kagan: WeakEntity<Kagan>,
-    field: Entity<InputState>,
-    error_field: Entity<InputState>,
-    search: Entity<InputState>,
-}
-
-struct Stop {
-    focus: FocusHandle,
-    // The body control whose bounds design-scroll holds; Close is in the header, so None.
-    reveal: Option<String>,
-}
 
 impl Page {
     pub(in crate::kagan) fn new(

@@ -4,19 +4,18 @@ use crate::design::Kbd;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     Action, Anchor, AnyElement, App, Bounds, ClickEvent, Context, Edges, Element, ElementId,
-    Entity, FocusHandle, Font, GlobalElementId, Hsla, InspectorElementId, InteractiveElement,
+    Entity, FocusHandle, GlobalElementId, Hsla, InspectorElementId, InteractiveElement,
     IntoElement, Keystroke, LayoutId, ParentElement as _, Pixels, Point, Position, Role,
-    SharedString, Size, StatefulInteractiveElement as _, Style, Styled as _, TextRun, Window,
-    anchored, deferred, div, point, px,
+    SharedString, Size, StatefulInteractiveElement as _, Style, Styled as _, Window, anchored,
+    deferred, div, point, px,
 };
-use kg_domain::{PluginId, Program, ProgramSource};
+use kg_domain::{Program, ProgramSource};
 use kg_kit::base::actions::{Cancel, Confirm};
 use kg_kit::component::h_flex;
 use kg_kit::component::menu::{PopupMenu, PopupMenuItem};
 use kg_kit::component::tooltip::Tooltip;
 use kg_kit::component::{ActiveTheme as _, Sizable as _};
 
-use super::Kagan;
 use crate::design::{self, SpaceScale as _, SpaceStep, control_height, geometry::forms, space};
 use crate::theme::{TypeScale as _, fixed};
 use crate::ui_observe::UiObserveExt as _;
@@ -608,42 +607,6 @@ pub(super) fn send<A: Action + Clone>(
         .into_any_element()
 }
 
-pub(super) fn answer<A: Action, E: InteractiveElement>(
-    row: E,
-    id: &PluginId,
-    cx: &mut Context<Kagan>,
-    run: fn(&mut Kagan, &PluginId, &mut Context<Kagan>),
-) -> E {
-    let id = id.clone();
-    row.on_action(cx.listener(move |this, _: &A, _, cx| run(this, &id, cx)))
-}
-
-pub(crate) fn text_width(
-    text: &str,
-    family: &SharedString,
-    size: f32,
-    weight: gpui::FontWeight,
-    window: &mut Window,
-) -> f32 {
-    let run = TextRun {
-        len: text.len(),
-        font: Font {
-            family: family.clone(),
-            weight,
-            ..Default::default()
-        },
-        color: Hsla::default(),
-        background_color: None,
-        underline: None,
-        strikethrough: None,
-    };
-    window
-        .text_system()
-        .shape_line(SharedString::from(text), px(size), &[run], None)
-        .width()
-        .as_f32()
-}
-
 // The footer a confirm dialog opens on. The filled commit holds the keyboard, so its focus ring is
 // drawn two points inside the fill in the label's colour; at the element's edge the ring would be
 // the dialog's own surface, which is that colour, and the focused button would look unfocused.
@@ -696,4 +659,18 @@ pub(super) fn confirm_footer(
         .gap_sm(cx)
         .child(cancel)
         .child(confirm)
+}
+
+pub(super) fn line(
+    id: &'static str,
+    text: impl Into<SharedString>,
+    color: Hsla,
+    cx: &App,
+) -> impl IntoElement {
+    div()
+        .id(id)
+        .ui_container()
+        .type_body(cx)
+        .text_color(color)
+        .child(text.into())
 }

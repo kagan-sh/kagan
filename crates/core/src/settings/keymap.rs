@@ -8,17 +8,16 @@ use kg_domain::{
     PluginKeymap, SHORTCUTS, Shortcut, expand_secondary,
 };
 
+use crate::common::closed;
 use crate::host::database::Result;
 use crate::runtime::Runtime;
 use crate::settings::function_key;
 use crate::settings::keys::{PROGRAM_KEY, for_window, os, parse_chord};
-use crate::workspace::closed;
 use crate::{PluginRequest, Workspace};
 
 const KEYMAP_FILE: &str = "keymap.json";
 
-/// The keymap file in a data folder. One data directory is one machine, so the file is not
-/// scoped to a platform.
+/// The keymap file in a data folder. One folder is one machine, so it names no platform.
 #[must_use]
 pub fn keymap_file(data_dir: &Path) -> PathBuf {
     data_dir.join(KEYMAP_FILE)
@@ -553,4 +552,22 @@ pub fn keymap_warnings(
         }
     }
     found
+}
+
+impl Workspace {
+    /// Rereads an edited keymap file. One it cannot read keeps the last map, and Settings shows why.
+    pub fn reload_keymap(&mut self, cx: &mut gpui::Context<Self>) {
+        let path = keymap_file(&self.data_dir);
+        let (keymap, error) = match read_keymap_file(&path) {
+            Ok(Some(keymap)) => (keymap, None),
+            Ok(None) => (kg_domain::Keymap::default(), None),
+            Err(error) => (self.keymap().clone(), Some(error.to_string())),
+        };
+        if keymap == *self.keymap() && error.as_deref() == self.keymap_error() {
+            return;
+        }
+        self.set_keymap(keymap, error);
+        cx.emit(crate::WorkspaceEvent::Changed);
+        cx.notify();
+    }
 }

@@ -3,7 +3,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use kg_domain::{ATTACHMENT_EMBED_MAX_BYTES, ATTACHMENT_MAX_BYTES, Attachment, ThreadId};
 
-use super::client::FileSupport;
+use super::link::FileSupport;
 use super::wire::{
     ContentBlock, EmbeddedResource, EmbeddedResourceResource, ImageContent, ResourceLink,
     TextContent, TextResourceContents,
@@ -316,7 +316,7 @@ fn file_uri(path: &Path) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::super::client::FileSupport;
+    use super::super::link::FileSupport;
     use super::super::wire::ContentBlock;
     use super::{copy, file_uri, prepare};
     use kg_domain::{Attachment, ThreadId};

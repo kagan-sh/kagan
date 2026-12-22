@@ -7,7 +7,7 @@ mod runtime;
 mod schedule;
 mod schema;
 
-pub(crate) use authoring::{contributions, development, icon, manifest, share};
+pub(crate) use authoring::{command, contributions, development, discover, icon, manifest, share};
 pub(crate) use install::{index, migrate, source};
 pub use runtime::keys;
 pub(crate) use runtime::log;
@@ -29,8 +29,9 @@ use kg_domain::{OpError, PluginId, ThemeFile};
 use serde_json::Value;
 
 pub use contributions::{Contributions, Follows, PanelContribution, Placement, StatusContribution};
-pub(crate) use host::{Discovered, PluginHostGlobal, discover};
-pub use host::{MountError, PluginHost, init, init_safe_mode};
+pub(crate) use discover::{Discovered, discover};
+pub(crate) use host::PluginHostGlobal;
+pub use host::{MountError, PluginHost, contributions, init, init_safe_mode};
 pub use index::shown;
 pub use manifest::{AgentChoice, OLD_UI_SENTENCE, Setting, ViewGrant, ViewScheme, WEB_UI_SINCE};
 pub use page::{MESSAGE_CAP, PageFileError, SCHEME, parse_message, read_plugin_file};
@@ -58,45 +59,11 @@ const INSTRUCT_TOTAL: usize = 16 * 1024;
 // What every reader but the plugin sees for a secret setting that holds a value.
 const SET: &str = "set";
 
-/// Enabled contributions, discovered without executing plugin code.
-///
-/// # Errors
-/// When the plugin host has not been initialized.
-pub fn contributions(cx: &App) -> Result<Vec<(PluginId, Contributions)>> {
-    let host = PluginHost::try_global(cx)
-        .ok_or_else(|| OpError::Failed("the plugin host is unavailable".into()))?;
-    Ok(host
-        .read(cx)
-        .active
-        .iter()
-        .map(|(id, active)| (id.clone(), active.manifest.ui.clone()))
-        .collect())
-}
-
-pub use commands::{CommandContribution, CommandKind, CommandWhen, KeySource, RunCommand};
-
+pub use command::{CommandKind, CommandWhen};
+pub use commands::{CommandContribution, KeySource};
+pub use keys::RunCommand;
 #[cfg(any(test, feature = "test"))]
-#[must_use]
-pub fn fixture_approved(root: &std::path::Path, data: &std::path::Path, approved: Value) -> Value {
-    let Ok(read) = manifest::read(root, data) else {
-        return approved;
-    };
-    let grant = manifest::Grant::of(&read);
-    let Value::Object(mut fields) = approved else {
-        return approved;
-    };
-    if !fields.contains_key("tools")
-        && let Ok(tools) = serde_json::to_value(&grant.tools)
-    {
-        fields.insert("tools".to_owned(), tools);
-    }
-    if !fields.contains_key("text_hash")
-        && let Some(hash) = grant.text_hash
-    {
-        fields.insert("text_hash".to_owned(), Value::String(hash));
-    }
-    Value::Object(fields)
-}
+pub use manifest::fixture_approved;
 
 /// A theme an enabled plugin ships.
 #[derive(Clone, Copy, Debug)]

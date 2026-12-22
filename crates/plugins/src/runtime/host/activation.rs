@@ -1,6 +1,5 @@
 use std::cell::RefCell;
 use std::collections::BTreeMap;
-use std::path::Path;
 use std::rc::Rc;
 
 use gpui::{AsyncApp, Entity};
@@ -9,64 +8,9 @@ use kg_domain::{OpError, PluginId};
 use serde_json::{Map, Value};
 
 use crate::manifest::{self, AgentChoice, Grant, Setting};
-use crate::{Level, Result, commands, runtime::blocking, schedule};
+use crate::{Discovered, Level, Result, command, discover, runtime::blocking, schedule};
 
-use super::{Active, Discovered, Hold, PluginHost, Schema, hold};
-
-pub(crate) fn discover(root: &Path, data_dir: &Path) -> Result<Discovered> {
-    let manifest = manifest::read(root, data_dir)?;
-    let icon = manifest
-        .icon
-        .as_ref()
-        .and_then(|path| {
-            let root = dunce::canonicalize(root).ok()?;
-            let path = dunce::canonicalize(root.join(path)).ok()?;
-            path.starts_with(&root)
-                .then_some(path)
-                .and_then(|path| std::fs::read(path).ok())
-        })
-        .unwrap_or_default();
-    let icons = crate::icon::assets(root, &manifest).map_err(|error| {
-        OpError::Invalid(format!("{} in {}: {error}", manifest::FILE, root.display()))
-    })?;
-    let schemas = manifest
-        .tools
-        .iter()
-        .map(|tool| {
-            let invalid = |message: String| {
-                OpError::Invalid(format!(
-                    "plugin {} tool {} input {}: {message}",
-                    manifest.id,
-                    tool.name,
-                    tool.input.display()
-                ))
-            };
-            let text = std::fs::read_to_string(root.join(&tool.input))
-                .map_err(|error| invalid(error.to_string()))?;
-            let value: Value =
-                serde_json::from_str(&text).map_err(|error| invalid(error.to_string()))?;
-            if value["type"] != "object" {
-                return Err(invalid("the schema must have type object".into()));
-            }
-            let validator = crate::schema::Validator::compile(&value).map_err(invalid)?;
-            Ok(Schema { value, validator })
-        })
-        .collect::<Result<_>>()?;
-    let themes = manifest.themes(root).map_err(|message| {
-        OpError::Invalid(format!(
-            "{} in {}: {message}",
-            manifest::FILE,
-            root.display()
-        ))
-    })?;
-    Ok(Discovered {
-        manifest,
-        schemas,
-        icon,
-        icons,
-        themes,
-    })
-}
+use super::{Active, Hold, PluginHost, hold, load_status};
 
 pub(crate) async fn activate(
     host: &Entity<PluginHost>,
@@ -103,7 +47,7 @@ pub(crate) async fn activate(
         });
         return Ok(());
     }
-    let approved = crate::ops::approved(record)?;
+    let approved = crate::manifest::approved(record)?;
     let asked = Grant::of(&discovered.manifest);
     if !asked.within(&approved) {
         host.update(cx, |host, cx| {
@@ -124,7 +68,7 @@ pub(crate) async fn activate(
     let (settings, agents) =
         stored_settings(&record.id, &discovered.manifest.settings, &workspace, cx).await?;
     load_secrets(host, &record.id, discovered.manifest.settings.secrets(), cx).await;
-    let bindings = plugin_setting(&record.id, &workspace, commands::BINDINGS, cx).await?;
+    let bindings = plugin_setting(&record.id, &workspace, command::BINDINGS, cx).await?;
     let bindings = bindings
         .map(serde_json::from_value)
         .transpose()
@@ -169,6 +113,26 @@ pub(crate) async fn activate(
     paused.commit();
     hold(host, Hold::Activation, cx).await;
     Ok(())
+}
+
+pub(crate) async fn start(
+    host: &Entity<PluginHost>,
+    record: &kg_domain::Plugin,
+    discovered: Option<Discovered>,
+    cx: &mut AsyncApp,
+) -> Result<()> {
+    let started = activate(host, record, discovered, cx).await;
+    if let Err(error) = &started {
+        let (id, reason) = (record.id.clone(), error.to_string());
+        host.update(cx, |host, _| {
+            host.warnings.insert(id, reason);
+        });
+    }
+    if started.is_ok() {
+        host.update(cx, |host, _| host.clear_runtime_failure(&record.id));
+        load_status(host, &record.id, cx).await;
+    }
+    started
 }
 
 async fn stored_grant(

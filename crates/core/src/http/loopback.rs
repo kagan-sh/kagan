@@ -6,9 +6,9 @@ use std::time::{Duration, Instant};
 
 use url::{Host, Url};
 
-use super::{
-    HttpError, MAX_CHUNK_LINE, MAX_HEAD, Request, Response, io_error, parse_content_length,
-    parse_head, remaining,
+use super::message::{
+    HttpError, MAX_CHUNK_LINE, MAX_HEAD, Request, Response, cancelled, io_error,
+    is_forbidden_control, parse_content_length, parse_head, remaining,
 };
 
 const CANCEL_POLL: Duration = Duration::from_millis(50);
@@ -63,7 +63,7 @@ fn request_target(url: &Url) -> Result<String, HttpError> {
         target.push('?');
         target.push_str(query);
     }
-    if target.bytes().any(super::is_forbidden_control) {
+    if target.bytes().any(is_forbidden_control) {
         return Err(HttpError::UnsupportedUrl);
     }
     Ok(target)
@@ -111,7 +111,7 @@ impl<'a> Reader<'a> {
     }
 
     fn timed_out(&self) -> Result<(), HttpError> {
-        if super::cancelled(self.cancel) {
+        if cancelled(self.cancel) {
             return Err(HttpError::Cancelled);
         }
         if Instant::now() >= self.deadline {
@@ -331,7 +331,7 @@ fn write_all_cancelled(
 ) -> Result<(), HttpError> {
     let mut offset = 0;
     while offset < bytes.len() {
-        if super::cancelled(cancel) {
+        if cancelled(cancel) {
             return Err(HttpError::Cancelled);
         }
         let mut wait = remaining(deadline)?;
@@ -353,7 +353,7 @@ fn write_all_cancelled(
                     io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock
                 ) =>
             {
-                if super::cancelled(cancel) {
+                if cancelled(cancel) {
                     return Err(HttpError::Cancelled);
                 }
                 if Instant::now() >= deadline {
@@ -375,7 +375,7 @@ pub(super) fn request(
     deadline: Instant,
     limit: u64,
 ) -> Result<Response, HttpError> {
-    if super::cancelled(request.cancel) {
+    if cancelled(request.cancel) {
         return Err(HttpError::Cancelled);
     }
     let mut stream = connect(url, deadline, request.connect_timeout)?;
@@ -399,7 +399,7 @@ pub(super) fn request(
         write_all_cancelled(&mut stream, body, deadline, request.cancel)?;
     }
     stream.flush().map_err(io_error)?;
-    if super::cancelled(request.cancel) {
+    if cancelled(request.cancel) {
         return Err(HttpError::Cancelled);
     }
     let mut reader = Reader::new(stream, deadline, request);

@@ -1,4 +1,4 @@
-use std::time::Duration;
+use crate::design::motion::SEAL_TURN;
 
 use gpui::{
     Animation, AnimationExt as _, AnyElement, App, BoxShadow, ElementId, Hsla,
@@ -15,7 +15,6 @@ use crate::ui_observe::UiObserveExt as _;
 
 const SEAL: f32 = 16.;
 const GLYPH: f32 = 10.;
-pub(crate) const SEAL_TURN: Duration = Duration::from_secs(3);
 
 /// What a thread runs, as its seal draws it.
 #[derive(Clone)]

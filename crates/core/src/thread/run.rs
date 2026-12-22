@@ -1,14 +1,21 @@
-use gpui::{AsyncApp, WeakEntity};
+use gpui::{AsyncApp, Context, Task, WeakEntity};
 use kg_domain::{
-    EventKind, Link, MAX_THREAD_HIERARCHY_DEPTH, NoticeSeverity, OpError, OpResult, Run, ThreadId,
-    ThreadStatus, program_label,
+    EventKind, Link, MAX_THREAD_HIERARCHY_DEPTH, NoticeSeverity, OpError, OpResult, ProjectId, Run,
+    ThreadId, ThreadStatus, program_label,
 };
 
-use super::program::resolve_acp_in;
-use super::{clean_title, resolve_program};
+use tokio::sync::oneshot;
+
+mod prepared;
+
+pub(crate) use prepared::PreparedRun;
+
+use super::acp::command::resolve_acp_in;
+use super::resolve_program;
 use crate::Workspace;
+use crate::common::{closed, id};
 use crate::host::database::{Database, Result};
-use crate::workspace::{Request, RunOutcome, closed, id, time};
+use crate::workspace::{Request, time};
 
 pub(crate) fn worktree_branch(
     environment: &kg_domain::EnvironmentSpec,
@@ -43,29 +50,6 @@ pub(crate) fn worktree_branch(
     }
 }
 
-pub(crate) struct PreparedRun {
-    thread_id: ThreadId,
-    project: kg_domain::Project,
-    pub(crate) environment: crate::environment::Prepared,
-    title: String,
-    pub(crate) title_locked: bool,
-    program: String,
-    link: kg_domain::Link,
-    visibility: kg_domain::Visibility,
-    parent_thread_id: Option<ThreadId>,
-    quiet: bool,
-    lifecycle_owner_thread_id: Option<ThreadId>,
-    metadata: Option<kg_domain::Metadata>,
-    pub(crate) seed: Option<kg_store::Seed>,
-    pub(crate) seed_notice: Option<EventKind>,
-}
-
-impl PreparedRun {
-    pub(crate) fn thread_id(&self) -> &ThreadId {
-        &self.thread_id
-    }
-}
-
 // The name of the one saved program whose line is `line`. Two names can share a line, and then
 // the line does not say which one was picked, so the program's own name is used instead.
 async fn saved_name(database: &Database, line: &str) -> Result<Option<String>> {
@@ -86,8 +70,8 @@ pub(crate) async fn prepare(
     run: Run,
     cx: &mut AsyncApp,
 ) -> Result<PreparedRun> {
-    let environment = crate::host::program::program_environment_of(this, cx);
-    let home = crate::host::program::program_home_of(this, cx);
+    let environment = crate::workspace::program_environment_of(this, cx);
+    let home = crate::workspace::program_home_of(this, cx);
     let data_dir = this
         .read_with(cx, |workspace, _| workspace.data_dir.clone())
         .map_err(closed)?;
@@ -152,11 +136,49 @@ pub(crate) async fn prepare(
     })
 }
 
-pub(crate) async fn start_run(
-    this: &WeakEntity<Workspace>,
-    run: Run,
-    cx: &mut AsyncApp,
-) -> RunOutcome {
+/// A run's result, and the thread it made. The thread is known once the run has been prepared,
+/// so a run that then fails still names the thread it left behind.
+pub(crate) type RunOutcome = (Option<kg_domain::ThreadId>, Result<OpResult>);
+
+impl Workspace {
+    /// Starts a run in its project. It prepares until committed or failed, so removing the project
+    /// waits for it. The run finishes even if the caller stops waiting.
+    pub(crate) fn start_run(
+        &mut self,
+        run: Run,
+        cx: &mut Context<Self>,
+    ) -> Result<Task<RunOutcome>> {
+        let project = run.project_id.clone();
+        if self.removing_projects.contains(&project) {
+            return Err(OpError::Invalid("this project is being removed".into()));
+        }
+        *self.preparing_projects.entry(project.clone()).or_default() += 1;
+        let (reply, receive) = oneshot::channel();
+        cx.spawn(async move |this, cx| {
+            let outcome = start_run(&this, run, cx).await;
+            let _ = this.update(cx, |workspace, _| workspace.finish_preparing(&project));
+            let _ = reply.send(outcome);
+        })
+        .detach();
+        Ok(cx.spawn(async move |_, _| {
+            receive
+                .await
+                .unwrap_or((None, Err(closed("workspace closed"))))
+        }))
+    }
+
+    fn finish_preparing(&mut self, project: &ProjectId) {
+        let Some(count) = self.preparing_projects.get_mut(project) else {
+            return;
+        };
+        *count = count.saturating_sub(1);
+        if *count == 0 {
+            self.preparing_projects.remove(project);
+        }
+    }
+}
+
+async fn start_run(this: &WeakEntity<Workspace>, run: Run, cx: &mut AsyncApp) -> RunOutcome {
     let prepared = match prepare(this, run, cx).await {
         Ok(prepared) => prepared,
         Err(error) => return (None, Err(error)),
@@ -200,7 +222,8 @@ pub(crate) async fn commit(
         .into_iter()
         .flatten()
     {
-        let record = super::thread(this, id, cx)?.read_with(cx, |thread, _| thread.record.clone());
+        let record = crate::workspace::thread(this, id, cx)?
+            .read_with(cx, |thread, _| thread.record.clone());
         if record.project_id != project.id || record.archived_at.is_some() {
             return Err(OpError::Invalid(
                 "parent and lifecycle owner must be unarchived and in this project".into(),
@@ -267,10 +290,10 @@ pub(crate) async fn commit(
         }
         cx.notify();
     })
-    .map_err(crate::workspace::closed)?;
+    .map_err(crate::common::closed)?;
     Workspace::refresh(this, cx).await?;
-    let entity = super::thread(this, &record.id, cx)?;
-    super::start_program(this, &entity, super::agent::Start::First, cx).await?;
+    let entity = crate::workspace::thread(this, &record.id, cx)?;
+    super::start::start_program(this, &entity, super::conversation::Start::First, cx).await?;
     Ok(OpResult::Thread(
         entity.read_with(cx, |thread, _| thread.record.clone()),
     ))
@@ -309,6 +332,24 @@ fn created_with(notices: Vec<String>) -> Vec<EventKind> {
         text,
     }));
     kinds
+}
+
+pub(crate) fn clean_title(title: &str) -> Result<String> {
+    let title: String = title
+        .chars()
+        .filter(|ch| !kg_domain::unsafe_char(*ch))
+        .collect();
+    let title = title.trim();
+    if title.is_empty() {
+        return Err(OpError::Invalid("a thread needs a title".into()));
+    }
+    if title.chars().count() > kg_domain::TITLE_MAX {
+        return Err(OpError::Invalid(format!(
+            "a thread title is longer than {} characters",
+            kg_domain::TITLE_MAX
+        )));
+    }
+    Ok(title.to_owned())
 }
 
 #[cfg(test)]

@@ -1,3 +1,5 @@
+use crate::kagan::chat::thread_option;
+use crate::kagan::chat::thread_option::{EFFORT, MODEL};
 use gpui::{
     Anchor, AnyElement, App, Bounds, Context, InteractiveElement as _, IntoElement, KeyDownEvent,
     ParentElement as _, StatefulInteractiveElement as _, Styled as _, Window, div, point, px,
@@ -8,13 +10,11 @@ use kg_kit::component::popover::Popover;
 use kg_kit::component::tooltip::Tooltip;
 use kg_kit::component::{Icon, Sizable as _, h_flex};
 
-use super::super::composer::interactive_chip;
-use super::super::handoff::Handoff;
-use super::super::mode;
-use super::super::{ActivePopover, ChatView};
 use super::card::card;
-use super::{Menu, place};
 use crate::design::{SpaceStep, control_height, popover::PopoverTrigger, radius, space};
+use crate::kagan::chat::chip::interactive_chip;
+use crate::kagan::chat::option_menu::state::{Menu, place};
+use crate::kagan::chat::view::{ActivePopover, ChatView, Handoff};
 use crate::theme::TypeScale as _;
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
@@ -29,14 +29,14 @@ fn headline(
     String,
     String,
 ) {
-    let value = mode::current(primary);
+    let value = thread_option::current(primary);
     let mut name = format!("{}: {}", primary.name, value.name);
     let mut shown = value.name.clone();
-    let mut tip = mode::describe(primary, &value);
+    let mut tip = thread_option::describe(primary, &value);
     let effort = rest
         .iter()
         .copied()
-        .find(|option| option.is(mode::EFFORT) && option.id != primary.id)
+        .find(|option| option.is(EFFORT) && option.id != primary.id)
         .and_then(|option| {
             let picked = option.current()?.clone();
             name = format!("{name}, {}: {}", option.name, picked.name);
@@ -59,7 +59,11 @@ fn chip_label(
         .min_w_0()
         .items_center()
         .gap(px(space(SpaceStep::Xs, cx)))
-        .child(Icon::new(mode::icon(primary)).xsmall().text_color(muted))
+        .child(
+            Icon::new(thread_option::icon(primary))
+                .xsmall()
+                .text_color(muted),
+        )
         .child(
             div()
                 .min_w_0()
@@ -114,7 +118,7 @@ fn handoff_label(handoff: &Handoff, cx: &App) -> AnyElement {
         .min_w_0()
         .items_center()
         .gap(px(space(SpaceStep::Xs, cx)))
-        .child(super::super::handoff::mark(&handoff.provider, cx))
+        .child(crate::kagan::chat::handoff::mark(&handoff.provider, cx))
         .child(
             div()
                 .min_w_0()
@@ -179,14 +183,14 @@ pub(in crate::kagan::chat) fn model_chip(
     let primary = rest
         .iter()
         .copied()
-        .find(|option| option.is(mode::MODEL))
+        .find(|option| option.is(MODEL))
         .or_else(|| rest.first().copied());
     let (value, effort, name, shown, tip) = match (view.handoff.as_ref(), primary) {
         (Some(handoff), _) => handoff_headline(handoff),
         (None, Some(primary)) => headline(primary, rest),
         (None, None) => no_model_headline(&view.who(cx)),
     };
-    let focus = crate::kagan::tab_stop(window, cx, "chat-model-chip-focus");
+    let focus = crate::design::tab_stop(window, cx, "chat-model-chip-focus");
     let muted = cx.theme().muted_foreground;
     let label: AnyElement = match (view.handoff.as_ref(), primary) {
         (Some(handoff), _) => handoff_label(handoff, cx),

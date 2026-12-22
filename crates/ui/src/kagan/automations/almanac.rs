@@ -1,3 +1,4 @@
+use crate::kagan::automations::state::{Close, Open, Page};
 use gpui::{
     AnyElement, Context, ElementId, Focusable as _, FontWeight, InteractiveElement as _,
     IntoElement, ParentElement as _, SharedString, Styled as _, Window, div, px,
@@ -7,9 +8,8 @@ use kg_kit::component::ActiveTheme as _;
 use kg_kit::component::menu::{DropdownMenu as _, PopupMenu};
 use kg_kit::component::{h_flex, v_flex};
 
-use super::Page;
 use super::list::Pick;
-use super::{Open, sentence};
+use super::sentence;
 use crate::design::{
     Field, FieldNote, PageClose, PageHeader, almanac as geometry, flush_body, flush_input, prose,
     quiet_as,
@@ -33,7 +33,7 @@ pub(super) fn header(
         .close(PageClose::action(
             "automations-close",
             view.close_focus(),
-            super::Close,
+            Close,
         ))
         .into_any_element()
 }

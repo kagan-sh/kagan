@@ -21,10 +21,14 @@ use windows_sys::Win32::System::Threading::{
     TerminateProcess, UpdateProcThreadAttribute, WaitForSingleObject,
 };
 
+use super::command::{CommandBuilder, PtySize};
 use super::windows_launch::{
     check_batch_arguments, env_value, environment_block, is_batch, launch_line, resolve_application,
 };
-use super::{CommandBuilder, PtyPair, PtySize};
+
+pub(crate) struct PtyPair {
+    pub(crate) master: MasterPty,
+}
 
 pub(crate) struct MasterPty {
     con: HPCON,

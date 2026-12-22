@@ -14,7 +14,7 @@ use super::{
     stop, stop_and_wait, thread, thread_list, wait_for, wait_for_status,
 };
 use crate::Workspace;
-use crate::workspace::recovery::resume_threads;
+use crate::lifecycle::recovery::resume_threads;
 
 fn turn(chunks: &[&str], stop: &str) -> Value {
     json!({ "chunks": chunks, "stopReason": stop })

@@ -7,7 +7,7 @@ use std::path::{Component, Path};
 
 use rustix::fs::{AtFlags, Mode, OFlags, openat, statat};
 
-use crate::{Fingerprint, Folder};
+use crate::source::{Fingerprint, Folder};
 
 pub(crate) fn open_folder(root: &File, relative: &Path, absolute: &Path) -> io::Result<Folder> {
     let mut current = OwnedFd::from(root.try_clone()?);

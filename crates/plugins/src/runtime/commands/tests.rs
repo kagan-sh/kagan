@@ -3,7 +3,8 @@ use std::collections::BTreeMap;
 use kg_domain::{OpError, PluginId};
 use serde_json::{Value, json};
 
-use super::{Command, CommandContribution, CommandKind, CommandState, CommandWhen};
+use super::{Command, CommandContribution, CommandKind, CommandWhen};
+use crate::host::CommandState;
 
 fn read(commands: &Value) -> Result<crate::manifest::Manifest, OpError> {
     let dir = tempfile::tempdir().unwrap();

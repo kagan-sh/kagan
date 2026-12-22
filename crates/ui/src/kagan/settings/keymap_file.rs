@@ -7,10 +7,10 @@ use kg_domain::{KeyContext, KeymapOp, Op};
 use kg_kit::component::ActiveTheme as _;
 
 use super::Kagan;
-use super::keyboard::button;
 use super::row::{Group, Row, group as row_group, row};
 use crate::kagan::controls::{choice_button_above, choice_item, control, picked_path};
-use crate::kagan::toast::Toast;
+use crate::kagan::settings::keyboard::shortcut::button;
+use crate::kagan::toast::state::Toast;
 use crate::ui_registry::Facts;
 
 fn context_picker(
@@ -18,7 +18,7 @@ fn context_picker(
     window: &mut Window,
     cx: &mut Context<Kagan>,
 ) -> gpui::AnyElement {
-    let focus = crate::kagan::tab_stop(window, cx, "keymap-reset-context-focus");
+    let focus = crate::design::tab_stop(window, cx, "keymap-reset-context-focus");
     let selected = contexts.read(cx).selected;
     let shown = selected.map_or_else(
         || "Choose a context".to_owned(),

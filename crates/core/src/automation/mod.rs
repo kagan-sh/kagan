@@ -5,15 +5,16 @@ use std::time::Duration;
 use gpui::{AsyncApp, Context, Task, WeakEntity};
 use jiff::tz::TimeZone;
 use kg_domain::{
-    Automation, AutomationId, AutomationOp, AutomationTime, Clock, EnvironmentSpec,
-    FAILED_RUNS_LIMIT, Link, OpError, OpResult, OptionChoice, ProjectId, Run, RunKind, ThreadId,
-    ThreadOp, Timestamp, link_valid,
+    Automation, AutomationId, AutomationOp, AutomationTime, EnvironmentSpec, FAILED_RUNS_LIMIT,
+    Link, OpError, OpResult, OptionChoice, ProjectId, Run, RunKind, ThreadId, ThreadOp, TimeFlags,
+    Timestamp, link_valid,
 };
 
 use crate::Requester;
+use crate::common::{closed, id, missing};
 use crate::host::database::{Database, Result};
 use crate::thread::dispatch_thread;
-use crate::workspace::{self, Workspace, id, missing, time};
+use crate::workspace::{self, Workspace, time};
 use time::next_run;
 
 const MINUTE_MS: i64 = 60_000;
@@ -49,11 +50,7 @@ pub(crate) async fn run(
             body,
             project_id,
             program,
-            every,
-            daily,
-            weekdays,
-            cron,
-            in_minutes,
+            time,
             environment,
             link,
             options,
@@ -66,13 +63,7 @@ pub(crate) async fn run(
                     name,
                     body,
                     program,
-                    when: When {
-                        every,
-                        daily,
-                        weekdays,
-                        cron,
-                        in_minutes,
-                    },
+                    when: time,
                     environment,
                     link,
                     options,
@@ -87,11 +78,7 @@ pub(crate) async fn run(
             name,
             text,
             program,
-            every,
-            daily,
-            weekdays,
-            cron,
-            in_minutes,
+            time,
             environment,
             link,
             options,
@@ -104,13 +91,7 @@ pub(crate) async fn run(
                     name,
                     text,
                     program,
-                    when: When {
-                        every,
-                        daily,
-                        weekdays,
-                        cron,
-                        in_minutes,
-                    },
+                    when: time,
                     environment,
                     link,
                     options,
@@ -140,41 +121,11 @@ pub(crate) async fn run(
     Ok(result)
 }
 
-struct When {
-    every: Option<u16>,
-    daily: Option<Clock>,
-    weekdays: Option<Clock>,
-    cron: Option<String>,
-    in_minutes: Option<u16>,
-}
-
-impl When {
-    fn is_named(&self) -> bool {
-        self.every.is_some()
-            || self.daily.is_some()
-            || self.weekdays.is_some()
-            || self.cron.is_some()
-            || self.in_minutes.is_some()
-    }
-
-    fn time(&self, now: Timestamp) -> Result<AutomationTime> {
-        AutomationTime::from_flags(
-            self.every,
-            self.daily,
-            self.weekdays,
-            self.cron.as_deref(),
-            self.in_minutes,
-            now,
-        )
-        .map_err(OpError::Invalid)
-    }
-}
-
 struct New {
     name: String,
     body: String,
     program: String,
-    when: When,
+    when: TimeFlags,
     environment: EnvironmentSpec,
     link: Link,
     options: Vec<OptionChoice>,
@@ -184,7 +135,7 @@ struct Change {
     name: Option<String>,
     text: Option<String>,
     program: Option<String>,
-    when: When,
+    when: TimeFlags,
     environment: Option<EnvironmentSpec>,
     link: Option<Link>,
     options: Option<Vec<OptionChoice>>,
@@ -204,7 +155,7 @@ async fn open(
         cx.emit(crate::WorkspaceEvent::Automations(project_id));
         cx.notify();
     })
-    .map_err(workspace::closed)?;
+    .map_err(closed)?;
     Ok(OpResult::Done)
 }
 
@@ -290,7 +241,7 @@ async fn add(
         .map_err(|error| OpError::Invalid(error.to_string()))?;
     approve_risky(requester, new.name.trim(), &new.options, cx).await?;
     let now = time(this, cx)?;
-    let when = new.when.time(now)?;
+    let when = new.when.time(now).map_err(OpError::Invalid)?;
     let automation = Automation {
         id: AutomationId(id("auto")),
         project_id,
@@ -347,9 +298,9 @@ async fn update(
     if let Some(options) = change.options {
         automation.options = options;
     }
-    if change.when.is_named() {
+    if change.when.count() > 0 {
         let now = time(this, cx)?;
-        let when = change.when.time(now)?;
+        let when = change.when.time(now).map_err(OpError::Invalid)?;
         automation.next_at = Some(due(&when, now)?);
         automation.time = when;
     }
@@ -459,7 +410,7 @@ async fn halt(
     this.update(cx, |_, cx| {
         cx.emit(crate::WorkspaceEvent::AutomationPaused(name, reason));
     })
-    .map_err(workspace::closed)
+    .map_err(closed)
 }
 
 fn running(

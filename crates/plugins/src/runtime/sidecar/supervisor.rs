@@ -16,7 +16,7 @@ use kg_process::Process;
 use crate::Level;
 use crate::module::HostError;
 
-use super::{
+use super::state::{
     OUTPUT_TAIL, Restart, RunConfig, Shared, SidecarReason, SidecarState, SidecarStatus,
     crash_limit_summary, program_label, restart_policy,
 };

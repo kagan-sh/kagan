@@ -9,7 +9,7 @@ use clap::Subcommand;
 use kg_domain::OpError;
 use serde::Serialize;
 
-use crate::{app, out, socket::host_listener::HostToken};
+use crate::{app, out, socket::host_token::HostToken};
 
 const MACOS_LABEL: &str = "sh.kagan.host";
 const LINUX_UNIT: &str = "kagan-host.service";
@@ -155,7 +155,7 @@ fn host_status() -> Result<HostStatus, OpError> {
 }
 
 fn data_dir() -> Result<PathBuf, OpError> {
-    app::data_dir_from_env().map_err(|error| OpError::Failed(format!("{error:#}")))
+    crate::data_folder::data_dir_from_env().map_err(|error| OpError::Failed(format!("{error:#}")))
 }
 
 fn platform() -> Platform {
@@ -181,8 +181,8 @@ fn user_id() -> u32 {
 }
 
 fn home_dir() -> Result<PathBuf, OpError> {
-    let home = crate::socket::non_empty(std::env::var_os("HOME"))
-        .or_else(|| crate::socket::non_empty(std::env::var_os("USERPROFILE")))
+    let home = crate::data_folder::non_empty(std::env::var_os("HOME"))
+        .or_else(|| crate::data_folder::non_empty(std::env::var_os("USERPROFILE")))
         .ok_or_else(|| OpError::Failed("HOME or USERPROFILE is not set".into()))?;
     Ok(PathBuf::from(home))
 }

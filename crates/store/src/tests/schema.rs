@@ -2,13 +2,13 @@ use kg_domain::ProjectId;
 use rusqlite::OptionalExtension as _;
 
 use super::{id, store, thread};
-use crate::store::Migration;
+use crate::schema::Migration;
 use crate::{Error, Store};
 
 // The migrations the release branch shipped before the ask card: the prefix before the Other
 // column. Migrations apply by position, so a released database is a prefix, not a filtered list.
 fn released() -> Vec<Migration<'static>> {
-    let other = crate::store::MIGRATIONS
+    let other = crate::schema::MIGRATIONS
         .iter()
         .position(|migration| {
             matches!(
@@ -17,7 +17,7 @@ fn released() -> Vec<Migration<'static>> {
             )
         })
         .expect("the Other column migration");
-    crate::store::MIGRATIONS[..other].to_vec()
+    crate::schema::MIGRATIONS[..other].to_vec()
 }
 
 fn insert_project(conn: &rusqlite::Connection) {
@@ -31,7 +31,7 @@ fn insert_project(conn: &rusqlite::Connection) {
 fn assert_current(store: &Store) {
     assert_eq!(
         store.schema_version().unwrap(),
-        i64::try_from(crate::store::MIGRATIONS.len()).unwrap()
+        i64::try_from(crate::schema::MIGRATIONS.len()).unwrap()
     );
 }
 
@@ -61,7 +61,7 @@ fn the_released_schema_upgrades_and_keeps_a_pending_interaction() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("kagan.sqlite3");
     let mut conn = rusqlite::Connection::open(&path).unwrap();
-    crate::migrate(&mut conn, released()).unwrap();
+    crate::schema::migrate(&mut conn, released()).unwrap();
     insert_project(&conn);
     conn.execute(
         "INSERT INTO threads (id, project_id, title, provider, status, visibility, pinned, latest_attention_at, created_at, updated_at) VALUES ('thr_1', 'prj_1', 't', 'claude-code', 'idle', 'visible', 0, 1, 1, 1)",
@@ -96,7 +96,7 @@ fn conflicting_schema_five_keeps_threads_and_accepts_new_ones() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("kagan.sqlite3");
     let mut conn = rusqlite::Connection::open(&path).unwrap();
-    let migrations = &crate::store::MIGRATIONS;
+    let migrations = &crate::schema::MIGRATIONS;
     let Migration::Sql(first) = migrations[0] else {
         panic!("the first migration is SQL");
     };
@@ -106,7 +106,7 @@ fn conflicting_schema_five_keeps_threads_and_accepts_new_ones() {
             "reasoning_level TEXT NOT NULL DEFAULT ''",
             "reasoning_level TEXT NOT NULL",
         );
-    crate::migrate(
+    crate::schema::migrate(
         &mut conn,
         [
             Migration::Sql(&initial),
@@ -135,7 +135,7 @@ fn conflicting_schema_five_keeps_threads_and_accepts_new_ones() {
 
 #[test]
 fn conflicting_earlier_schemas_upgrade_without_repeating_columns() {
-    let migrations = &crate::store::MIGRATIONS;
+    let migrations = &crate::schema::MIGRATIONS;
     for (name, earlier) in [
         ("sort", vec![migrations[0], migrations[1], migrations[3]]),
         ("fields", vec![migrations[0], migrations[1], migrations[4]]),
@@ -147,7 +147,7 @@ fn conflicting_earlier_schemas_upgrade_without_repeating_columns() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join(format!("{name}.sqlite3"));
         let mut conn = rusqlite::Connection::open(&path).unwrap();
-        crate::migrate(&mut conn, earlier).unwrap();
+        crate::schema::migrate(&mut conn, earlier).unwrap();
         drop(conn);
         let store = Store::open(&path).unwrap();
         assert_current(&store);
@@ -162,7 +162,7 @@ fn a_schema_one_database_gains_the_conversation_and_keeps_its_threads() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("kagan.sqlite3");
     let mut conn = rusqlite::Connection::open(&path).unwrap();
-    crate::migrate(&mut conn, crate::store::MIGRATIONS[..1].iter().copied()).unwrap();
+    crate::schema::migrate(&mut conn, crate::schema::MIGRATIONS[..1].iter().copied()).unwrap();
     conn.execute(
         "INSERT INTO projects (id, kind, name, path, git_remote_url) VALUES (?1, ?2, ?3, ?4, ?5)",
         rusqlite::params![
@@ -205,7 +205,7 @@ fn a_future_schema_is_refused_before_anything_is_written() {
     let conn = rusqlite::Connection::open(&path).unwrap();
     conn.execute_batch("CREATE TABLE canary (id INTEGER); INSERT INTO canary VALUES (1);")
         .unwrap();
-    conn.pragma_update(None, "application_id", crate::store::APPLICATION_ID)
+    conn.pragma_update(None, "application_id", crate::schema::APPLICATION_ID)
         .unwrap();
     conn.pragma_update(None, "user_version", 999i64).unwrap();
     drop(conn);
@@ -245,7 +245,7 @@ fn a_new_database_is_current_schema_and_marked_as_kagan() {
         .conn
         .pragma_query_value(None, "application_id", |row| row.get(0))
         .unwrap();
-    assert_eq!(application, crate::store::APPLICATION_ID);
+    assert_eq!(application, crate::schema::APPLICATION_ID);
 }
 
 #[test]
@@ -279,8 +279,8 @@ fn a_new_database_commits_with_normal_sync_and_lookup_indexes() {
 #[test]
 fn the_fork_migration_adds_columns_table_and_index() {
     let store = store();
-    assert!(crate::has_column(&store.conn, "threads", "forks").unwrap());
-    assert!(crate::has_column(&store.conn, "threads", "fork_from").unwrap());
+    assert!(crate::schema::has_column(&store.conn, "threads", "forks").unwrap());
+    assert!(crate::schema::has_column(&store.conn, "threads", "fork_from").unwrap());
     for name in ["fork_points", "events_rewinds"] {
         let found: Option<String> = store
             .conn
@@ -356,7 +356,7 @@ fn another_file_is_refused_unchanged_and_an_empty_one_is_built() {
     std::fs::write(&empty, "").unwrap();
     assert_eq!(
         Store::open(&empty).unwrap().schema_version().unwrap(),
-        i64::try_from(crate::store::MIGRATIONS.len()).unwrap()
+        i64::try_from(crate::schema::MIGRATIONS.len()).unwrap()
     );
 }
 
@@ -365,7 +365,7 @@ fn a_failed_migration_leaves_the_previous_schema() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("kagan.sqlite3");
     let mut conn = rusqlite::Connection::open(&path).unwrap();
-    let error = crate::migrate(
+    let error = crate::schema::migrate(
         &mut conn,
         [
             Migration::Sql("CREATE TABLE keep_me (id INTEGER);"),
@@ -392,15 +392,15 @@ fn an_old_notify_switch_becomes_a_level_and_threads_default() {
     fn migrated(stored: Option<&str>) -> (Option<String>, String) {
         use rusqlite::OptionalExtension as _;
         let mut conn = rusqlite::Connection::open_in_memory().unwrap();
-        let before = crate::store::MIGRATIONS
+        let before = crate::schema::MIGRATIONS
             .iter()
             .position(|migration| {
                 matches!(migration, Migration::Sql(sql) if sql.contains("ADD COLUMN notify"))
             })
             .unwrap();
-        crate::migrate(
+        crate::schema::migrate(
             &mut conn,
-            crate::store::MIGRATIONS[..before].iter().copied(),
+            crate::schema::MIGRATIONS[..before].iter().copied(),
         )
         .unwrap();
         conn.execute(
@@ -420,7 +420,7 @@ fn an_old_notify_switch_becomes_a_level_and_threads_default() {
             )
             .unwrap();
         }
-        crate::migrate(&mut conn, crate::store::MIGRATIONS.iter().copied()).unwrap();
+        crate::schema::migrate(&mut conn, crate::schema::MIGRATIONS.iter().copied()).unwrap();
         let value = conn
             .query_row(
                 "SELECT value FROM settings WHERE key = 'notify'",
@@ -452,7 +452,7 @@ fn a_main_line_version_three_database_reaches_the_latest_schema() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("kagan.sqlite3");
     let mut conn = rusqlite::Connection::open(&path).unwrap();
-    crate::migrate(&mut conn, crate::store::MIGRATIONS[..3].iter().copied()).unwrap();
+    crate::schema::migrate(&mut conn, crate::schema::MIGRATIONS[..3].iter().copied()).unwrap();
     conn.execute(
         "INSERT INTO projects (id, kind, name, path, git_remote_url) VALUES ('prj_1', 'standard', 'kagan', '/code/kagan', NULL)",
         [],
@@ -487,13 +487,13 @@ fn an_old_automation_gains_its_time_environment_and_run_kind() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("kagan.sqlite3");
     let mut conn = rusqlite::Connection::open(&path).unwrap();
-    let migrations = crate::store::MIGRATIONS;
+    let migrations = crate::schema::MIGRATIONS;
     // The schema just before the automations table is rebuilt.
     let rebuild = migrations
         .iter()
         .rposition(|migration| matches!(migration, Migration::Step(_)))
         .unwrap();
-    crate::migrate(&mut conn, migrations[..rebuild].iter().copied()).unwrap();
+    crate::schema::migrate(&mut conn, migrations[..rebuild].iter().copied()).unwrap();
     insert_project(&conn);
     conn.execute(
         "INSERT INTO automations (id, project_id, name, body, program, minutes, paused, next_at)
@@ -562,7 +562,7 @@ fn a_release_database_gains_the_automations_rebuild() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("kagan.sqlite3");
     let mut conn = rusqlite::Connection::open(&path).unwrap();
-    crate::migrate(&mut conn, released()).unwrap();
+    crate::schema::migrate(&mut conn, released()).unwrap();
     insert_project(&conn);
     conn.execute(
         "INSERT INTO automations (id, project_id, name, body, program, minutes, paused, next_at)
@@ -584,7 +584,7 @@ fn a_database_with_a_rebuilt_automations_table_is_left_alone() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("kagan.sqlite3");
     let mut conn = rusqlite::Connection::open(&path).unwrap();
-    crate::migrate(&mut conn, crate::store::MIGRATIONS.iter().copied()).unwrap();
+    crate::schema::migrate(&mut conn, crate::schema::MIGRATIONS.iter().copied()).unwrap();
     insert_project(&conn);
     let time = serde_json::to_string(&kg_domain::AutomationTime::Every { minutes: 30 }).unwrap();
     conn.execute(
@@ -614,7 +614,7 @@ fn a_pre_fork_database_gains_fork_support_and_keeps_rewind_filtering() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("kagan.sqlite3");
     let mut conn = rusqlite::Connection::open(&path).unwrap();
-    let migrations = crate::store::MIGRATIONS;
+    let migrations = crate::schema::MIGRATIONS;
     let cut = migrations
         .iter()
         .position(|migration| {
@@ -624,7 +624,7 @@ fn a_pre_fork_database_gains_fork_support_and_keeps_rewind_filtering() {
             )
         })
         .expect("the rewind drop migration");
-    crate::migrate(&mut conn, migrations[..=cut].iter().copied()).unwrap();
+    crate::schema::migrate(&mut conn, migrations[..=cut].iter().copied()).unwrap();
     insert_project(&conn);
     conn.execute(
         "INSERT INTO threads (id, project_id, title, provider, status, visibility, pinned, latest_attention_at, created_at, updated_at) VALUES ('thr_1', 'prj_1', 't', 'claude-code', 'idle', 'visible', 0, 1, 1, 1)",
@@ -649,8 +649,8 @@ fn a_pre_fork_database_gains_fork_support_and_keeps_rewind_filtering() {
 
     let store = Store::open(&path).unwrap();
     assert_current(&store);
-    assert!(crate::has_column(&store.conn, "threads", "forks").unwrap());
-    assert!(crate::has_column(&store.conn, "threads", "fork_from").unwrap());
+    assert!(crate::schema::has_column(&store.conn, "threads", "forks").unwrap());
+    assert!(crate::schema::has_column(&store.conn, "threads", "fork_from").unwrap());
     assert_events_rewinds_index(&store);
     assert_eq!(store.fork_from(&id("thr_1")).unwrap(), None);
     assert_eq!(

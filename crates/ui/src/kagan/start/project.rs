@@ -129,17 +129,17 @@ impl Kagan {
             cx.stop_propagation();
         }))
         .on_action(
-            cx.listener(|this, _: &crate::kagan::StartNextField, _, cx| {
+            cx.listener(|this, _: &crate::kagan::actions::StartNextField, _, cx| {
                 this.project_picker_step(1, cx);
                 cx.stop_propagation();
             }),
         )
-        .on_action(
-            cx.listener(|this, _: &crate::kagan::StartPreviousField, _, cx| {
+        .on_action(cx.listener(
+            |this, _: &crate::kagan::actions::StartPreviousField, _, cx| {
                 this.project_picker_step(-1, cx);
                 cx.stop_propagation();
-            }),
-        )
+            },
+        ))
         .on_mouse_down_out(cx.listener(|this, _, window, cx| {
             this.close_project_picker(window, cx);
         }))

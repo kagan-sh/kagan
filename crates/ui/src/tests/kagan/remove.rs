@@ -11,7 +11,7 @@ use kg_domain::Op;
 use kg_domain::{EnvironmentStatus, ThreadStatus};
 
 #[cfg(unix)]
-use crate::kagan::{ArchiveThread, StopThread};
+use crate::kagan::actions::{ArchiveThread, StopThread};
 
 use super::{
     add_project, approvals_waiting, approve_removal, click, open, send, shows, wait_until,

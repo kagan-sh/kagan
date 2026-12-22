@@ -44,7 +44,7 @@ impl Kagan {
         } else {
             0.
         };
-        let centre = f32::from(self.viewport) - super::super::layout::RAIL_WIDTH - left - right;
+        let centre = f32::from(self.viewport) - crate::kagan::layout::RAIL_WIDTH - left - right;
         let tree =
             !self.review_narrow() && self.screen.review().is_some_and(|review| review.tree_shown);
         centre - if tree { review::TREE_WIDTH } else { 0. }

@@ -1,9 +1,11 @@
+use crate::kagan::settings::project::state::Page;
 use crate::theme::{SpaceStep, TypeScale as _, radius, space};
 
 use gpui::{
-    AppContext as _, Context, Entity, FocusHandle, InteractiveElement as _, IntoElement,
-    KeyBinding, ParentElement as _, Render, Role, ScrollHandle, SharedString,
-    StatefulInteractiveElement as _, Styled as _, Task, WeakEntity, Window, actions, div, px,
+    AppContext as _, Context, DismissEvent, Entity, EventEmitter, FocusHandle,
+    InteractiveElement as _, IntoElement, KeyBinding, ParentElement as _, Render, Role,
+    ScrollHandle, SharedString, StatefulInteractiveElement as _, Styled as _, Window, actions, div,
+    px,
 };
 use kg_domain::{Op, OpResult, Program, ProgramOp, ProjectId, ProjectOp};
 use kg_kit::component::menu::PopupMenu;
@@ -14,7 +16,8 @@ use super::row::{Group, Row, group, row};
 use crate::kagan::Kagan;
 use crate::kagan::controls::{choice_item, choice_trigger, program_key, reported};
 use crate::kagan::rules::RulesEditor;
-use crate::kagan::screen::{Center, FocusReturn};
+use crate::kagan::screen::FocusReturn;
+use crate::kagan::screen::state::Center;
 use crate::kagan::variables::Variables;
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
@@ -27,29 +30,11 @@ pub(crate) fn bindings() -> Vec<KeyBinding> {
     vec![KeyBinding::new("escape", Close, Some(CONTEXT))]
 }
 
-pub(in crate::kagan) struct Page {
-    project: ProjectId,
-    name: SharedString,
-    program: Option<String>,
-    programs: Vec<Program>,
-    // The program list has come back, so an unknown stored program can be named as missing.
-    programs_loaded: bool,
-    focus: FocusHandle,
-    close_focus: FocusHandle,
-    variables: Entity<Variables>,
-    rules: Entity<RulesEditor>,
-    scroll: ScrollHandle,
-    kagan: WeakEntity<Kagan>,
-    note: Option<SharedString>,
-    // Each task is kept while it runs; dropping one cancels it.
-    load: Option<Task<()>>,
-    change: Option<Task<()>>,
-}
+impl EventEmitter<DismissEvent> for Page {}
 
 impl Page {
     pub(in crate::kagan) fn new(
         project: ProjectId,
-        kagan: WeakEntity<Kagan>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -67,7 +52,6 @@ impl Page {
             variables,
             rules,
             scroll: ScrollHandle::new(),
-            kagan,
             note: None,
             load: None,
             change: None,
@@ -135,12 +119,6 @@ impl Page {
         }));
     }
 
-    fn done(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(kagan) = self.kagan.upgrade() {
-            kagan.update(cx, |kagan, cx| kagan.leave_project_page(window, cx));
-        }
-    }
-
     fn program_label(&self) -> String {
         match &self.program {
             Some(stored) => self
@@ -157,7 +135,7 @@ impl Page {
         let page = cx.entity().downgrade();
         let current = self.program.clone();
         let (picked, programs) = (current.clone(), self.programs.clone());
-        let focus = crate::kagan::tab_stop(window, cx, "project-program-choice-focus");
+        let focus = crate::design::tab_stop(window, cx, "project-program-choice-focus");
         let choice = choice_trigger(
             &focus,
             "project-program-choice",
@@ -246,7 +224,7 @@ pub(crate) fn marked_program(programs: &[Program], current: Option<&String>) -> 
 
 fn program_menu(
     menu: PopupMenu,
-    page: &WeakEntity<Page>,
+    page: &gpui::WeakEntity<Page>,
     current: Option<&String>,
     programs: &[Program],
 ) -> PopupMenu {
@@ -287,7 +265,7 @@ impl Render for Page {
         v_flex()
             .key_context(CONTEXT)
             .track_focus(&self.focus)
-            .on_action(cx.listener(|this, _: &Close, window, cx| this.done(window, cx)))
+            .on_action(cx.listener(|_, _: &Close, _, cx| cx.emit(DismissEvent)))
             .size_full()
             .p(px(space(SpaceStep::Xl, cx)))
             .gap(px(space(SpaceStep::Xl, cx)))
@@ -321,7 +299,7 @@ impl Render for Page {
                             .rounded(radius)
                             .type_body(cx)
                             .focus(|close| close.border_1().border_color(cx.theme().ring))
-                            .on_click(cx.listener(|this, _, window, cx| this.done(window, cx)))
+                            .on_click(cx.listener(|_, _, _, cx| cx.emit(DismissEvent)))
                             .child("Close"),
                     )),
             )
@@ -354,13 +332,22 @@ impl Kagan {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Entity<Page> {
-        if !matches!(self.screen.current(), Center::Project(_)) {
+        if !matches!(self.screen.current(), Center::Project { .. }) {
             self.screen.remember_center(window, cx);
         }
-        let kagan = cx.entity().downgrade();
-        let page = cx.new(|cx| Page::new(project, kagan, window, cx));
+        let page = cx.new(|cx| Page::new(project, window, cx));
+        let leave = cx.subscribe_in(&page, window, |this, _, _: &DismissEvent, window, cx| {
+            this.leave_project_page(window, cx);
+        });
         let focus = page.read(cx).focus.clone();
-        self.open_center(Center::Project(page.clone()), window, cx);
+        self.open_center(
+            Center::Project {
+                page: page.clone(),
+                _leave: leave,
+            },
+            window,
+            cx,
+        );
         window.focus(&focus, cx);
         cx.notify();
         page
@@ -378,6 +365,7 @@ impl Kagan {
     }
 }
 
+pub(in crate::kagan) mod state;
 #[cfg(test)]
 #[path = "project_test.rs"]
 mod tests;

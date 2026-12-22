@@ -5,10 +5,12 @@ use gpui::{App, AppContext as _, AsyncApp, Context, Entity, Task, WeakEntity};
 use kg_domain::{OpError, PluginId};
 use serde_json::Value;
 
-use super::{Active, Bridge, Loaded, Loading, PluginHost, Schema, ScriptRuntime, failed_earlier};
+use super::{Active, Bridge, Loaded, Loading, PluginHost, engine, failed_earlier};
+use crate::discover::Schema;
 use crate::jobs::Jobs;
 use crate::manifest::{self, Setting, Tool};
 use crate::module::HostModule;
+use crate::runtime::modules;
 use crate::{Level, Result, area, downloads, process, secret, sidecar};
 
 struct Prepared {
@@ -82,7 +84,7 @@ impl Active {
             secrets.clone(),
             processes.clone(),
         );
-        let bound = area::Bound {
+        let bound = modules::Bound {
             grant: &self.grant,
             root: &self.root,
             read_roots: &read,
@@ -92,9 +94,9 @@ impl Active {
             watches: &registry,
             sidecar: &sidecar,
         };
-        let modules = area::modules(
+        let modules = modules::modules(
             id,
-            area::Values {
+            modules::Values {
                 settings: self.settings.clone(),
                 secrets: secrets.clone(),
                 status: self.manifest.ui.status.clone(),
@@ -105,10 +107,10 @@ impl Active {
         )
         .into_iter()
         .filter(|(gate, _)| match gate {
-            area::Gate::Always => true,
-            area::Gate::Area(area) => powers.areas.contains(area),
-            area::Gate::Downloads => !powers.downloads.is_empty(),
-            area::Gate::Sidecar => !powers.sidecar.is_empty(),
+            modules::Gate::Always => true,
+            modules::Gate::Area(area) => powers.areas.contains(area),
+            modules::Gate::Downloads => !powers.downloads.is_empty(),
+            modules::Gate::Sidecar => !powers.sidecar.is_empty(),
         })
         .map(|(_, module)| module)
         .collect();
@@ -185,7 +187,7 @@ fn start_script(
         secrets,
     } = in_flight;
     let (bridge, wakeup) = Bridge::new();
-    let log = crate::log::sink(cx, id.clone(), secrets.clone());
+    let log = secret::sink(cx, id.clone(), secrets.clone());
     let mut script_modules = kg_script::HostModules::new().data_dir(&data).log(log);
     for module in modules {
         script_modules = script_modules.module(module.bind(&bridge));
@@ -436,7 +438,7 @@ impl PluginHost {
             sidecar,
             watches,
         } = loaded;
-        let runtime = ScriptRuntime::start(cx, id.clone(), script, bridge, wakeup);
+        let driver = engine::start(cx, id.clone(), script, bridge, wakeup);
         let Some(active) = self.active.get_mut(id).filter(|active| {
             active
                 .loading
@@ -452,7 +454,7 @@ impl PluginHost {
             return Err(unloaded());
         };
         active.loaded = Some(Loaded {
-            _runtime: runtime,
+            _driver: driver,
             jobs: jobs.clone(),
             processes,
             downloads,

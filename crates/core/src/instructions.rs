@@ -5,7 +5,7 @@ use gpui::{AsyncApp, WeakEntity};
 use kg_domain::{INSTRUCTIONS_MAX, InstructionsOp, OpError, OpResult, ProjectId};
 
 use crate::Workspace;
-use crate::workspace::{closed, missing};
+use crate::common::{closed, missing};
 
 const GLOBAL_HEADING: &str = "Instructions from your kagan instructions file:";
 const PROJECT_HEADING: &str = "Instructions from this project's kagan instructions file:";

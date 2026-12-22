@@ -7,68 +7,29 @@ use kg_domain::{
 };
 use serde_json::Value;
 
+use crate::common::{closed, now};
 use crate::host::database::Result;
 use crate::thread::clear_pending;
-use crate::workspace::clock::{closed, now};
 use kg_store::{OpenTurn, Store};
 
-use super::{Request, Workspace};
+use crate::Workspace;
 
-impl Workspace {
-    pub(super) async fn sweep(this: &WeakEntity<Self>, cx: &mut AsyncApp) -> Result<OpResult> {
-        let (changed, retirements) = crate::environment::sweep(this, cx).await?;
-        let cleaned = crate::thread::sweep_archived(this, cx).await?;
-        if changed || cleaned {
-            Self::refresh(this, cx).await?;
-        }
-        Self::remove(this, retirements, cx)?;
-        Ok(OpResult::Done)
+pub(crate) async fn sweep(this: &WeakEntity<Workspace>, cx: &mut AsyncApp) -> Result<OpResult> {
+    let (changed, retirements) = crate::environment::sweep(this, cx).await?;
+    let cleaned = crate::thread::sweep_archived(this, cx).await?;
+    if changed || cleaned {
+        Workspace::refresh(this, cx).await?;
     }
-    pub(super) async fn leftovers(this: &WeakEntity<Self>, cx: &mut AsyncApp) -> Result<OpResult> {
-        let leftovers = crate::environment::leftovers(this, cx).await?;
-        Self::remove(this, leftovers, cx)?;
-        Ok(OpResult::Done)
-    }
-    pub(crate) fn remove(
-        this: &WeakEntity<Self>,
-        retirements: Vec<crate::environment::Retirement>,
-        cx: &mut AsyncApp,
-    ) -> Result<()> {
-        for retirement in retirements {
-            let environment = retirement.environment.clone();
-            this.update(cx, |workspace, cx| {
-                workspace.removing.insert(environment.id.clone());
-                cx.spawn(async move |this, cx| {
-                    crate::workspace::hold(&this, crate::workspace::Hold::Removal, cx).await;
-                    let outcome = crate::environment::remove_folder(&this, retirement, cx).await;
-                    let submitted = this
-                        .update(cx, |workspace, _| {
-                            workspace.submit(Request::RemovalDone {
-                                environment,
-                                outcome,
-                            })
-                        })
-                        .map_err(closed);
-                    if let Ok(submitted) = submitted
-                        && let Err(error) = submitted.await
-                    {
-                        crate::log::error(format_args!(
-                            "could not record a folder removal: {error}"
-                        ));
-                    }
-                    if let Err(error) = Self::refresh(&this, cx).await {
-                        crate::log::error(format_args!(
-                            "could not refresh after a folder removal: {error}"
-                        ));
-                    }
-                })
-                .detach();
-            })
-            .map_err(closed)?;
-        }
-        Ok(())
-    }
+    crate::environment::remove(this, retirements, cx)?;
+    Ok(OpResult::Done)
 }
+
+pub(crate) async fn leftovers(this: &WeakEntity<Workspace>, cx: &mut AsyncApp) -> Result<OpResult> {
+    let leftovers = crate::environment::leftovers(this, cx).await?;
+    crate::environment::remove(this, leftovers, cx)?;
+    Ok(OpResult::Done)
+}
+
 const RESUME_THREADS: &str = "resume-threads";
 
 /// Threads a quit left running, so the next open starts them again. Not a preference.
@@ -96,7 +57,7 @@ pub(crate) fn remember_resume(store: &Store, ids: &[ThreadId]) -> kg_store::Resu
     set_resume_threads(store, &remembered)
 }
 
-pub(super) fn interrupted(store: &mut Store) -> kg_store::Result<()> {
+pub(crate) fn interrupted(store: &mut Store) -> kg_store::Result<()> {
     let at = now();
     let resume = resume_threads(store)?;
     for mut record in store.all_threads()? {
@@ -163,7 +124,7 @@ fn interrupted_turn(open: OpenTurn) -> impl Iterator<Item = EventKind> {
     calls.chain(end)
 }
 
-pub(super) async fn resume_programs(this: &WeakEntity<Workspace>, cx: &mut AsyncApp) -> Result<()> {
+pub(crate) async fn resume_programs(this: &WeakEntity<Workspace>, cx: &mut AsyncApp) -> Result<()> {
     let database = crate::workspace::database(this, cx)?;
     let remembered = database.call(|store| resume_threads(store)).await?;
     let chosen = this
@@ -248,7 +209,7 @@ async fn note_unresumed(
     starting: bool,
     cx: &mut AsyncApp,
 ) -> Result<()> {
-    let thread = crate::thread::thread(this, id, cx)?;
+    let thread = crate::workspace::thread(this, id, cx)?;
     let mut record = thread.read_with(cx, |thread, _| thread.record.clone());
     let at = crate::workspace::time(this, cx)?;
     let database = crate::workspace::database(this, cx)?;

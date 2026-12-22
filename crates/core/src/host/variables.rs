@@ -13,7 +13,8 @@ use kg_domain::{EnvOp, OpError, OpResult, ProjectId};
 use serde::{Deserialize, Serialize};
 
 use crate::Workspace;
-use crate::workspace::{closed, database};
+use crate::common::closed;
+use crate::workspace::database;
 
 const FILE: &str = "environment.json";
 const KEPT: &str = "environment.json.unreadable";

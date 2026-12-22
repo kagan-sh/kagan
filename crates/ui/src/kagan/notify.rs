@@ -1,3 +1,4 @@
+use crate::kagan::main_window;
 use gpui::{App, SystemNotification};
 use kg_core::{Workspace, WorkspaceEvent};
 use kg_domain::{NotifyLevel, NotifyReason, Op, OpResult, PreferenceOp, ThreadId, ThreadNotify};
@@ -26,7 +27,7 @@ pub(super) fn init(cx: &mut App) {
         let opened = Workspace::dispatch(Op::Open, cx);
         cx.spawn(async move |cx| {
             if opened.await.is_ok() {
-                cx.update(|cx| super::window::open_thread(&id, cx));
+                cx.update(|cx| main_window::open_thread(&id, cx));
             }
         })
         .detach();

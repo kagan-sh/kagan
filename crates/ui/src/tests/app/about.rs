@@ -3,7 +3,7 @@ use std::time::Duration;
 use gpui::{AnyWindowHandle, AppContext as _, Role, TestAppContext, px};
 
 use crate::about::{DOCS, LICENSE, NOTICES_ONLINE, REPO, notices, version};
-use crate::kagan::menus::{About, Close};
+use crate::kagan::actions::{About, Close};
 
 use crate::tests::kagan::{
     bounds_of, click, label, open, press_key, role_of, value_of, wait_until,

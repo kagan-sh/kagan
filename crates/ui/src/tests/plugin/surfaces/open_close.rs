@@ -86,7 +86,7 @@ fn a_pending_surface_yields_to_archived(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open_with_plugins_then(cx, install_pair);
     let thread = run_shell(cx);
     click(cx, window, &format!("thread-{thread}"));
-    cx.dispatch_action(window, crate::kagan::ArchiveThread);
+    cx.dispatch_action(window, crate::kagan::actions::ArchiveThread);
     wait_until(cx, |cx| thread_record(cx, &thread).archived_at.is_some());
     let _asked =
         cx.update(|cx| Workspace::ask_for_person(None, None, "Waiting?".into(), vec![], cx));

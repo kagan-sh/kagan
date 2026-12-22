@@ -1,4 +1,11 @@
-use super::Known;
+#[derive(Clone, Copy)]
+pub(in crate::thread) enum Known {
+    Claude,
+    Codex,
+    Kimi,
+    OpenCode,
+    Pi,
+}
 
 pub(in crate::thread) struct AgentSpec {
     pub(in crate::thread) subcommands: &'static [&'static str],

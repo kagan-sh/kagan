@@ -1,8 +1,12 @@
-use super::{
-    AddProject, CONTEXT, ChatView, CloseActivityLog, DismissLeftOverlay, DismissRightOverlay,
-    Kagan, NewTheme, OpenThemes, Shown, commands, controls, settings, web_panel,
+use super::{ChatView, Kagan, Shown, commands, controls, settings, web_panel};
+use super::{archived, browser, layout, right, surface};
+use crate::kagan::actions::{
+    AddProject, CONTEXT, CloseActivityLog, DismissLeftOverlay, DismissRightOverlay, NewTheme,
+    OpenThemes,
 };
-use super::{archived, browser, layout, right, screen, surface};
+use crate::kagan::screen::state::Side;
+use crate::kagan::settings::state::{NextItem, PreviousItem};
+use crate::kagan::usage::state::Usage;
 use crate::theme::{SpaceStep, TypeScale as _, space};
 
 use crate::design::IconButton;
@@ -38,7 +42,7 @@ impl Kagan {
         let Some(focus) = focus else {
             // A hidden sidebar never draws the row, so the keyboard falls back to the rail's
             // Threads icon, the named control that is always drawn.
-            if self.panes.left || self.screen.drawn(screen::Side::Left) {
+            if self.panes.left || self.screen.drawn(Side::Left) {
                 return;
             }
             self.focus_threads_icon(window, cx);
@@ -53,7 +57,7 @@ impl Kagan {
         let Some(key) = self.focus_card_on_paint.take() else {
             return;
         };
-        let focus = super::tab_stop(window, cx, gpui::ElementId::Name(key.into()));
+        let focus = crate::design::tab_stop(window, cx, gpui::ElementId::Name(key.into()));
         window.focus(&focus, cx);
     }
 
@@ -67,7 +71,10 @@ impl Kagan {
     fn copy_selection(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         // A chat's transcript and box end their own selection, on either side of their edges;
         // the window's release is what copies a page that has no box of its own.
-        if matches!(self.screen.current(), screen::Center::Work(Shown::Chat(_))) {
+        if matches!(
+            self.screen.current(),
+            crate::kagan::screen::state::Center::Work(Shown::Chat(_))
+        ) {
             return;
         }
         if TextSelection::has_selection(window, cx) {
@@ -88,7 +95,7 @@ impl Kagan {
         }
         let text = TextSelection::selected_text(window, cx);
         let note = match self.screen.current() {
-            screen::Center::Work(Shown::Chat(view)) => Some(view.downgrade()),
+            crate::kagan::screen::state::Center::Work(Shown::Chat(view)) => Some(view.downgrade()),
             _ => None,
         };
         self.copy(text, note, cx);
@@ -215,25 +222,31 @@ impl Render for Kagan {
                 Self::open_answer(Op::Theme(ThemeOp::Folder), window, cx);
             }))
             .on_action(cx.listener(|this, _: &DismissRightOverlay, window, cx| {
-                this.dismiss_overlay(screen::Side::Right, window, cx);
+                this.dismiss_overlay(Side::Right, window, cx);
             }))
             .on_action(cx.listener(|this, _: &DismissLeftOverlay, window, cx| {
-                this.dismiss_overlay(screen::Side::Left, window, cx);
+                this.dismiss_overlay(Side::Left, window, cx);
             }))
             .on_action(cx.listener(Self::toggle_settings))
-            .on_action(cx.listener(|_, _: &super::OpenSkills, _, cx| {
-                super::dispatch::logged(kg_domain::Op::Skill(kg_domain::SkillOp::Open), cx);
-            }))
-            .on_action(cx.listener(|_, _: &super::OpenAutomations, _, cx| {
-                super::dispatch::logged(
-                    Op::Automation(AutomationOp::Open { project_id: None }),
-                    cx,
-                );
-            }))
-            .on_action(cx.listener(|this, _: &super::OpenUsage, _, cx| {
-                let usage = this.sidebar.read(cx).usage.clone();
-                usage.update(cx, super::usage::Usage::toggle);
-            }))
+            .on_action(
+                cx.listener(|_, _: &crate::kagan::actions::OpenSkills, _, cx| {
+                    super::dispatch::logged(kg_domain::Op::Skill(kg_domain::SkillOp::Open), cx);
+                }),
+            )
+            .on_action(
+                cx.listener(|_, _: &crate::kagan::actions::OpenAutomations, _, cx| {
+                    super::dispatch::logged(
+                        Op::Automation(AutomationOp::Open { project_id: None }),
+                        cx,
+                    );
+                }),
+            )
+            .on_action(
+                cx.listener(|this, _: &crate::kagan::actions::OpenUsage, _, cx| {
+                    let usage = this.sidebar.read(cx).usage.clone();
+                    usage.update(cx, Usage::toggle);
+                }),
+            )
             .on_action(cx.listener(Self::use_project_folder))
             .on_action(cx.listener(Self::use_terminal_link))
             .on_action(cx.listener(Self::use_chat_link))
@@ -269,8 +282,8 @@ impl Render for Kagan {
                 this.close_commands(window, cx);
                 cx.stop_propagation();
             }))
-            .on_action(|_: &settings::NextItem, window, cx| window.focus_next(cx))
-            .on_action(|_: &settings::PreviousItem, window, cx| window.focus_prev(cx))
+            .on_action(|_: &NextItem, window, cx| window.focus_next(cx))
+            .on_action(|_: &PreviousItem, window, cx| window.focus_prev(cx))
             .on_action(cx.listener(Self::copy_window_selection))
             .on_mouse_up(
                 MouseButton::Left,
@@ -473,27 +486,39 @@ impl Kagan {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         match self.screen.current() {
-            screen::Center::Settings => settings::main(self, window, cx).into_any_element(),
-            screen::Center::Page(_) => surface::page(self, window, cx),
-            screen::Center::Review(_) => {
+            crate::kagan::screen::state::Center::Settings => {
+                settings::main(self, window, cx).into_any_element()
+            }
+            crate::kagan::screen::state::Center::Page(_) => surface::page(self, window, cx),
+            crate::kagan::screen::state::Center::Review(_) => {
                 let replaced = self.replaced_body(kg_domain::Slot::Review, window, cx);
                 self.render_review(replaced, window, cx)
             }
-            screen::Center::Archived(_) => archived::list(self, window, cx).into_any_element(),
-            screen::Center::Skills(open) => open.page.clone().into_any_element(),
-            screen::Center::Project(page) => page.clone().into_any_element(),
-            screen::Center::Automations(page) => page.clone().into_any_element(),
-            screen::Center::Design(page) => page.clone().into_any_element(),
-            screen::Center::Work(Shown::Thread(view)) => {
+            crate::kagan::screen::state::Center::Archived(_) => {
+                archived::list(self, window, cx).into_any_element()
+            }
+            crate::kagan::screen::state::Center::Skills(open) => {
+                open.page.clone().into_any_element()
+            }
+            crate::kagan::screen::state::Center::Project { page, .. } => {
+                page.clone().into_any_element()
+            }
+            crate::kagan::screen::state::Center::Automations { page, .. } => {
+                page.clone().into_any_element()
+            }
+            crate::kagan::screen::state::Center::Design(page) => page.clone().into_any_element(),
+            crate::kagan::screen::state::Center::Work(Shown::Thread(view)) => {
                 self.render_thread(view, cx).into_any_element()
             }
-            screen::Center::Work(Shown::Chat(view)) => {
+            crate::kagan::screen::state::Center::Work(Shown::Chat(view)) => {
                 self.render_chat(view, window, cx).into_any_element()
             }
-            screen::Center::Work(Shown::Start(project)) => {
+            crate::kagan::screen::state::Center::Work(Shown::Start(project)) => {
                 self.render_start(project, window, cx).into_any_element()
             }
-            screen::Center::Work(Shown::Nothing) => self.render_welcome(cx).into_any_element(),
+            crate::kagan::screen::state::Center::Work(Shown::Nothing) => {
+                self.render_welcome(cx).into_any_element()
+            }
         }
     }
 }
@@ -509,7 +534,7 @@ fn window_context(kagan: &Kagan, cx: &App) -> String {
     if kagan.shown_project(cx).is_some() {
         context = format!("{context} {}=true", crate::plugins::PROJECT);
     }
-    if kagan.screen.drawn(screen::Side::Right) {
+    if kagan.screen.drawn(Side::Right) {
         context.push(' ');
         context.push_str(layout::RIGHT_OVERLAY);
     }

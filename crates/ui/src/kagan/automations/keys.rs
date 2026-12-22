@@ -1,6 +1,6 @@
 use gpui::{Context, FocusHandle, Focusable as _, Window};
 
-use super::Page;
+use crate::kagan::automations::state::Page;
 use crate::kagan::focus_ring;
 use crate::theme::SpaceStep;
 

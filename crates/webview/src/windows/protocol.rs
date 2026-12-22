@@ -17,7 +17,7 @@ pub(super) fn add_protocol(
     webview: &ICoreWebView2,
     env: &ICoreWebView2Environment,
     name: &str,
-    handler: crate::ProtocolHandler,
+    handler: crate::request::ProtocolHandler,
 ) -> Result<(), Error> {
     let filter = HSTRING::from(format!("http://{name}.*"));
     // SAFETY: the webview is live on this UI thread.

@@ -1,9 +1,12 @@
+use crate::kagan::sidebar::state::{
+    Door, Event, Mark, Opens, PLUGINS_DOOR, Shelf, Sidebar, surface_event,
+};
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, App, AppContext as _, Context, DismissEvent, ElementId, Entity, FocusHandle,
-    Focusable as _, InteractiveElement as _, IntoElement, KeyDownEvent, ParentElement as _, Render,
-    Role, ScrollHandle, SharedString, StatefulInteractiveElement as _, Styled as _, Subscription,
-    WeakEntity, Window, div, px,
+    AnyElement, App, AppContext as _, Context, DismissEvent, ElementId, Focusable as _,
+    InteractiveElement as _, IntoElement, KeyDownEvent, ParentElement as _, Render, Role,
+    ScrollHandle, SharedString, StatefulInteractiveElement as _, Styled as _, WeakEntity, Window,
+    div, px,
 };
 use kg_domain::{PluginId, RailAction};
 use kg_kit::component::ActiveTheme as _;
@@ -13,61 +16,22 @@ use kg_kit::component::tooltip::Tooltip;
 use kg_kit::component::{Icon, h_flex, v_flex};
 use kg_kit::icons::IconName;
 
-use super::{Event, Sidebar, surface_event};
 use crate::design::{self, TypeScale as _};
 
-use crate::kagan::surface::{self, OpenSurface};
+use crate::kagan::surface;
+use crate::kagan::surface::state::OpenSurface;
 use crate::theme::{SpaceStep, fixed, radius, row_height, space};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 
-mod rows;
+pub(super) mod rows;
 
 use rows::{empty_row, mark, plugin_mark};
-
-#[derive(Clone)]
-pub(super) enum Mark {
-    Icon(Box<Icon>),
-    Letter(SharedString),
-}
-
-#[derive(Clone)]
-pub(super) enum Opens {
-    ManagePlugins,
-    Surface { open: OpenSurface, page: bool },
-}
-
-#[derive(Clone)]
-pub(super) struct Door {
-    pub(super) id: SharedString,
-    pub(super) title: SharedString,
-    pub(super) mark: Mark,
-    // `Tool` or `Page` on plugin doors, or None on the manage row.
-    pub(super) kind: Option<&'static str>,
-    pub(super) opens: Opens,
-    pub(super) selected: bool,
-    pub(super) plugin: Option<PluginId>,
-    pub(super) hint: SharedString,
-    // Built once with the row; the value a reader hears does not change while it is open.
-    pub(super) value: Option<SharedString>,
-}
 
 #[derive(Clone, Copy)]
 pub(super) enum FocusReturn {
     Door,
     Leave,
-}
-
-pub(super) struct Shelf {
-    // The shelf's rows; the manage row is its footer, one more row in the cursor's list.
-    doors: Vec<Door>,
-    footer: Option<Door>,
-    cursor: usize,
-    width: f32,
-    pub(super) focus: FocusHandle,
-    scroll: ScrollHandle,
-    sidebar: WeakEntity<Sidebar>,
-    hide: Option<(Entity<PopupMenu>, Subscription)>,
 }
 
 impl Shelf {
@@ -120,7 +84,7 @@ impl Shelf {
         };
         sidebar.update(cx, |sidebar, cx| {
             sidebar.close_shelf(FocusReturn::Door, window, cx);
-            super::Sidebar::run_door(&door.opens, door.selected, cx);
+            Sidebar::run_door(&door.opens, door.selected, cx);
         });
     }
 
@@ -129,7 +93,7 @@ impl Shelf {
             return;
         };
         sidebar.update(cx, |sidebar, cx| {
-            let focus = sidebar.row_focus.get(super::PLUGINS_DOOR).cloned();
+            let focus = sidebar.row_focus.get(PLUGINS_DOOR).cloned();
             sidebar.close_shelf(FocusReturn::Leave, window, cx);
             // The popover moves focus back to whatever was focused before it opened, so the door
             // takes the keyboard after the frame rather than losing it to nothing.
@@ -337,7 +301,7 @@ impl Shelf {
             .on_click(move |_, window, cx| {
                 _ = weak.update(cx, |sidebar, cx| {
                     sidebar.close_shelf(FocusReturn::Door, window, cx);
-                    super::Sidebar::run_door(&opens, selected, cx);
+                    Sidebar::run_door(&opens, selected, cx);
                 });
             })
             .when_some(menu, |row, menu| {
@@ -371,7 +335,7 @@ fn hide_menu(menu: PopupMenu, plugin: PluginId, sidebar: WeakEntity<Sidebar>) ->
             _ = sidebar.update(cx, |sidebar, cx| {
                 sidebar.shelf = None;
                 window.focus(sidebar.focus(), cx);
-                crate::kagan::plugin_actions::set_rail(plugin.clone(), RailAction::Hide, cx);
+                crate::kagan::plugin_actions::state::set_rail(plugin.clone(), RailAction::Hide, cx);
                 cx.notify();
             });
         }),
@@ -474,7 +438,7 @@ impl Sidebar {
             return;
         };
         if let FocusReturn::Door = focus
-            && let Some(focus) = self.row_focus.get(super::PLUGINS_DOOR).cloned()
+            && let Some(focus) = self.row_focus.get(PLUGINS_DOOR).cloned()
         {
             window.focus(&focus, cx);
         }

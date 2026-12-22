@@ -1,24 +1,28 @@
 use gpui::{AsyncApp, Entity, WeakEntity};
-use kg_domain::{Attachment, Conversation, Cursor, ForkSource, Link, OpError, OpResult, ThreadId};
+use kg_domain::{Conversation, ForkSource, OpError, OpResult, ThreadId};
 
 use crate::Thread;
+use crate::Workspace;
+use crate::common::closed;
 use crate::host::database::Result;
-use crate::runtime::RuntimeTask;
-use crate::thread::agent::Start;
+use crate::thread::conversation::Start;
 use crate::thread::turn_state::Source;
-use crate::workspace::closed;
-use crate::{Workspace, thread::Raised};
 
+mod active;
 pub(super) mod adapter;
 mod attach;
 mod client;
+pub(super) mod command;
 mod consume;
+mod control;
 mod cursor;
 mod end;
+mod event;
 #[cfg(any(test, feature = "test"))]
 pub(crate) mod fake;
 mod guard;
 mod launch;
+mod link;
 mod map;
 mod mention;
 mod option;
@@ -28,6 +32,7 @@ mod prompt;
 mod proto;
 mod seen;
 mod session;
+mod start;
 mod startup;
 mod transport;
 mod wire;
@@ -36,65 +41,21 @@ mod wire;
 #[path = "acp_test.rs"]
 mod tests;
 
-use client::{AcpCommand, FileSupport, Opening};
 use consume::consume;
-use end::withdraw_questions;
+pub(super) use control::cancel;
+use control::{running, send};
+use link::AcpCommand;
+pub(crate) use link::{Acp, Edit, EditOutcome};
 pub(crate) use option::last_options;
 pub(super) use prompt::prompt;
+use start::Opening;
 
-const NO_AGENT: &str = "the agent is not running; start the thread again";
 const NOT_A_TERMINAL: &str =
     "this is an ACP thread, not a terminal; read the transcript with kg thread events";
 
 pub(crate) enum Open {
     Stored,
     Edit(Edit),
-}
-
-pub(crate) enum EditOutcome {
-    Opened,
-    FailedBeforeRewind(String),
-    FailedAfterRewind(String),
-}
-
-pub(crate) struct Edit {
-    pub(crate) source: Conversation,
-    pub(crate) cursor: Option<Cursor>,
-    pub(crate) history: String,
-    pub(crate) seq: u64,
-    pub(crate) text: String,
-    pub(crate) attachments: Vec<Attachment>,
-    pub(crate) opened: async_channel::Sender<EditOutcome>,
-}
-
-pub(crate) struct Acp {
-    commands: async_channel::Sender<AcpCommand>,
-    pub(super) raised: Vec<Raised>,
-    // The capabilities the agent advertised, once its session opened: before that nothing is
-    // known, and a prompt with files waits rather than claiming the agent cannot take them.
-    files: Option<FileSupport>,
-    // The session's request carried the note; before it opens, the `kg mcp` server keeps it.
-    pub(crate) note: bool,
-    edit: Option<Edit>,
-    placed: std::collections::HashMap<String, u64>,
-    prompted: Option<u64>,
-    unplaced: Option<map::Cursor>,
-    _connection: RuntimeTask<()>,
-}
-
-impl Acp {
-    fn send(&self, command: AcpCommand) -> bool {
-        self.commands.try_send(command).is_ok()
-    }
-
-    pub(super) fn editing(&self) -> bool {
-        self.edit.is_some()
-    }
-
-    #[cfg(test)]
-    pub(crate) fn close(&self) {
-        self.commands.close();
-    }
 }
 
 pub(super) async fn start(
@@ -105,7 +66,7 @@ pub(super) async fn start(
     cx: &mut AsyncApp,
 ) -> Result<()> {
     let record = thread.read_with(cx, |thread, _| thread.record.clone());
-    let folder = crate::thread::thread_folder(this, thread, cx)?;
+    let folder = crate::workspace::thread_folder(this, thread, cx)?;
     crate::workspace::hold(this, crate::workspace::Hold::Start, cx).await;
     // Taken before the program starts, so what it begins in that moment counts as after the start.
     let at = crate::workspace::time(this, cx)?;
@@ -143,7 +104,7 @@ pub(super) async fn start(
                     .await;
                 return Ok(());
             }
-            return crate::thread::record_start_failure(this, thread, error, cx).await;
+            return crate::thread::status::record_start_failure(this, thread, error, cx).await;
         }
     };
     let (events, received) = async_channel::unbounded();
@@ -257,57 +218,6 @@ pub(super) async fn option(
         cx,
     )?;
     Ok(OpResult::Done)
-}
-
-pub(super) async fn cancel(
-    this: &WeakEntity<Workspace>,
-    id: &ThreadId,
-    cx: &mut AsyncApp,
-) -> Result<OpResult> {
-    let thread = crate::thread::thread(this, id, cx)?;
-    if crate::thread::link(this, id, cx)? != Link::Acp {
-        return Err(OpError::Invalid(
-            "this is a terminal thread; stop it instead".into(),
-        ));
-    }
-    if !thread.read_with(cx, |thread, _| thread.turn.open()) {
-        return Err(OpError::Invalid("the agent is not answering".into()));
-    }
-    send(this, id, AcpCommand::Cancel, cx)?;
-    // The agent's approval goes the moment the person cancels; the agent's own prompt response
-    // would otherwise leave the card up. A question the agent raised through `kg thread ask` is
-    // not this connection's, so it stays.
-    withdraw_questions(this, id, cx).await?;
-    Ok(OpResult::Done)
-}
-
-fn running(this: &WeakEntity<Workspace>, id: &ThreadId, cx: &mut AsyncApp) -> Result<bool> {
-    this.update(cx, |workspace, _| {
-        workspace.runs.get(id).is_some_and(|run| run.acp.is_some())
-    })
-    .map_err(closed)
-}
-
-fn send(
-    this: &WeakEntity<Workspace>,
-    id: &ThreadId,
-    command: AcpCommand,
-    cx: &mut AsyncApp,
-) -> Result<()> {
-    let sent = this
-        .update(cx, |workspace, _| {
-            workspace
-                .runs
-                .get(id)
-                .and_then(|run| run.acp.as_ref())
-                .is_some_and(|acp| acp.send(command))
-        })
-        .map_err(closed)?;
-    if sent {
-        Ok(())
-    } else {
-        Err(OpError::Invalid(NO_AGENT.into()))
-    }
 }
 
 pub(crate) fn not_a_terminal() -> OpError {

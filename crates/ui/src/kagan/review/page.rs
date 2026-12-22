@@ -1,6 +1,7 @@
 use super::{Kagan, renamed_from};
 use crate::design::{ROW_TWO_LINE, SpaceScale as _, SpaceStep, space};
-use crate::kagan::changes::{counts, files_label};
+use crate::kagan::changes::counts::{counts, files_label};
+use crate::kagan::review::model::{Pane, Review};
 use crate::theme::TypeScale as _;
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
@@ -17,7 +18,7 @@ impl Kagan {
     // The three segments are one shared segmented choice; each segment is its own named stop.
     fn review_scope_row(
         window: &mut Window,
-        review: &super::Review,
+        review: &Review,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let kagan = cx.entity();
@@ -163,7 +164,7 @@ impl Kagan {
             .is_some_and(|mark| mark != &review.revision)
         {
             self.changes.viewed.remove(&key);
-            super::super::layout::save(kg_domain::prefs::REVIEW_VIEWED, &self.changes.viewed, cx);
+            crate::kagan::layout::save(kg_domain::prefs::REVIEW_VIEWED, &self.changes.viewed, cx);
         }
     }
 
@@ -189,7 +190,7 @@ impl Kagan {
                 let key = self.viewed_key(&path, cx)?;
                 let mark = self.changes.viewed.get(&key)?.clone();
                 let op = Op::Diff(DiffOp::Show {
-                    query: super::super::changes::query(
+                    query: crate::kagan::changes::query(
                         thread.clone(),
                         scope,
                         worktree.clone().into_iter().collect(),
@@ -225,7 +226,7 @@ impl Kagan {
                     }
                 }
                 if dirty {
-                    super::super::layout::save(
+                    crate::kagan::layout::save(
                         kg_domain::prefs::REVIEW_VIEWED,
                         &this.changes.viewed,
                         cx,
@@ -249,7 +250,7 @@ impl Kagan {
         if self.changes.viewed.remove(&key).is_none() {
             self.changes.viewed.insert(key, review.revision.clone());
         }
-        super::super::layout::save(kg_domain::prefs::REVIEW_VIEWED, &self.changes.viewed, cx);
+        crate::kagan::layout::save(kg_domain::prefs::REVIEW_VIEWED, &self.changes.viewed, cx);
         cx.notify();
     }
 
@@ -293,16 +294,16 @@ impl Kagan {
             return;
         };
         if review.path == file.path {
-            review.pane = super::Pane::File;
+            review.pane = Pane::File;
             cx.notify();
             return;
         }
         let draft = self
             .review_drafts
             .active(&review.thread, review.scope, &file.path);
-        review.pane = super::Pane::File;
+        review.pane = Pane::File;
         review.retarget(review.scope, file.path.clone(), renamed_from(&file), draft);
-        self.changes.selected = Some(super::super::changes::file_key(repo.as_deref(), &file.path));
+        self.changes.selected = Some(crate::kagan::changes::file_key(repo.as_deref(), &file.path));
         self.refresh_review(cx);
         cx.notify();
     }

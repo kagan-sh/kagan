@@ -11,7 +11,8 @@ use kg_domain::{EnvironmentProvider, ProjectId, ThreadId, ThreadStatus};
 use kg_domain::{InteractionOption, Op, ProjectOp};
 use kg_kit::component::ActiveTheme as _;
 
-use crate::kagan::{Kagan, NewThread, StopThread};
+use crate::kagan::Kagan;
+use crate::kagan::actions::{NewThread, StopThread};
 
 #[cfg(unix)]
 use super::open_change;
@@ -1259,14 +1260,14 @@ fn long_branch_fits_in_its_half(cx: &mut TestAppContext, window: AnyWindowHandle
         .update_window(window, |_, window, cx| {
             let family = cx.theme().font_family.clone();
             (
-                crate::kagan::text_width(
+                crate::design::text_width(
                     "Project folder",
                     &family,
                     crate::theme::type_body(cx),
                     gpui::FontWeight::SEMIBOLD,
                     window,
                 ),
-                crate::kagan::text_width(
+                crate::design::text_width(
                     &format!("· {branch}"),
                     &family,
                     crate::theme::type_caption(cx),

@@ -10,11 +10,11 @@ use kg_kit::component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex, 
 use kg_plugins::PluginHost;
 use serde_json::json;
 
-use super::AddProject;
 use super::Kagan;
-use super::toast::Toast;
 use crate::design::SpaceScale as _;
+use crate::kagan::actions::AddProject;
 use crate::kagan::controls::dispatch;
+use crate::kagan::toast::state::Toast;
 use crate::theme::TypeScale as _;
 use crate::ui_observe::UiObserveExt as _;
 

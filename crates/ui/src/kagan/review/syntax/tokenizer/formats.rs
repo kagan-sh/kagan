@@ -3,7 +3,7 @@ mod markup;
 mod structured;
 mod tools;
 
-use super::count_work;
+use crate::kagan::review::syntax::tokenizer::lex::count_work;
 
 pub(super) use css::scan_css;
 pub(super) use markup::{scan_html, scan_markdown};

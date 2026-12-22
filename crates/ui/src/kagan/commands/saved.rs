@@ -1,3 +1,6 @@
+use crate::kagan::{Kagan, chord, controls};
+pub(super) mod state;
+use crate::kagan::commands::saved::state::Draft;
 use std::rc::Rc;
 
 use crate::design;
@@ -23,9 +26,7 @@ use kg_kit::component::{
 };
 use kg_kit::icons::IconName;
 
-use super::{CommandList, Content, Mode};
-use crate::kagan::Kagan;
-use crate::kagan::controls;
+use crate::kagan::commands::state::{CommandList, Content, Mode};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 
@@ -33,14 +34,6 @@ pub(crate) const CONTEXT: &str = "SavedPrompts";
 const UNEXPECTED: &str = "Saved prompts gave an unexpected answer.";
 const NO_THREAD: &str = "No thread is shown.";
 const DUPLICATE: &str = "A saved prompt with this title already exists.";
-
-#[derive(Clone)]
-pub(super) struct Draft {
-    pub(super) title: Entity<InputState>,
-    pub(super) body: Entity<TextareaState>,
-    // The prompt this form edits. Empty for a new one.
-    editing: Option<SavedPromptId>,
-}
 
 impl Kagan {
     pub(super) fn search_saved(
@@ -370,8 +363,7 @@ impl Kagan {
         let kagan = cx.entity().downgrade();
         let keymap = Workspace::global(cx).read(cx).keymap().clone();
         let platform = KeyPlatform::host();
-        let keys =
-            |name: &str| super::strokes(&crate::kagan::keys::chord_for(name, &keymap, platform));
+        let keys = |name: &str| super::strokes(&chord::chord_for(name, &keymap, platform));
         let star_keys = keys("StarSavedPrompt");
         let edit_keys = keys("EditSavedPrompt");
         let delete_keys = keys("DeleteSavedPrompt");
@@ -449,8 +441,8 @@ pub(super) fn view(
     if let Some(draft) = &list.draft {
         return Content::Draft(draft_view(list, draft, this, window, cx));
     }
-    let new_focus = crate::kagan::tab_stop(window, cx, "saved-prompt-new-focus");
-    let menu_focus = crate::kagan::tab_stop(window, cx, "saved-prompt-menu-focus");
+    let new_focus = crate::design::tab_stop(window, cx, "saved-prompt-new-focus");
+    let menu_focus = crate::design::tab_stop(window, cx, "saved-prompt-menu-focus");
     let selected = list.state.read(cx).selected_index().map(|index| index.row);
     let query = list.query.read(cx).value().clone();
     let (command, page) = prompt_list(list, &query, this, selected, &new_focus, &menu_focus);
@@ -776,7 +768,7 @@ fn draft_header(
     cx: &mut Context<Kagan>,
 ) -> AnyElement {
     let closing = this.clone();
-    let back = crate::kagan::tab_stop(window, cx, "saved-prompt-back-focus");
+    let back = crate::design::tab_stop(window, cx, "saved-prompt-back-focus");
     let gap = px(space(SpaceStep::Sm, cx));
     h_flex()
         .id("saved-prompt-head")
@@ -866,8 +858,8 @@ fn draft_footer(
 ) -> AnyElement {
     let cancelling = this.clone();
     let saving = this.clone();
-    let cancel_focus = crate::kagan::tab_stop(window, cx, "saved-prompt-cancel-focus");
-    let save_focus = crate::kagan::tab_stop(window, cx, "saved-prompt-save-focus");
+    let cancel_focus = crate::design::tab_stop(window, cx, "saved-prompt-cancel-focus");
+    let save_focus = crate::design::tab_stop(window, cx, "saved-prompt-save-focus");
     let tail = h_flex()
         .items_center()
         .gap(px(space(SpaceStep::Sm, cx)))

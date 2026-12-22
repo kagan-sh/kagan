@@ -6,8 +6,8 @@ use kg_domain::{
 };
 
 use crate::Workspace;
+use crate::common::{closed, missing};
 use crate::host::database::Result;
-use crate::workspace::{closed, missing};
 
 use super::{git, provision};
 
@@ -84,7 +84,7 @@ pub(crate) async fn restore(
                 }
             }
             let mut environment = environment;
-            super::make_ready(&mut environment)?;
+            super::script::make_ready(&mut environment)?;
             Ok(environment)
         })
         .await?;

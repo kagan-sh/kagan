@@ -1,3 +1,4 @@
+use crate::kagan::chat::view::ChatView;
 use std::time::Duration;
 
 use gpui::{
@@ -30,7 +31,7 @@ use super::{
 };
 #[cfg(unix)]
 use super::{use_environment, use_fake_providers};
-use crate::kagan::{ContinueInNewThread, EditMessage};
+use crate::kagan::actions::{ContinueInNewThread, EditMessage};
 use crate::tests::sidebar::layout::span;
 
 fn seed_thread(data: &std::path::Path, events: Vec<EventKind>) -> ThreadId {
@@ -1904,7 +1905,7 @@ fn escape_leaves_a_card_it_cannot_cancel(cx: &mut TestAppContext) {
     let asked = first_pending(cx, &id);
     let card = format!("chat-approval-{}", asked.0);
     wait_until(cx, |cx| shows(cx, window, &card));
-    cx.dispatch_action(window, crate::kagan::CancelTurn);
+    cx.dispatch_action(window, crate::kagan::actions::CancelTurn);
     cx.run_until_parked();
     assert!(
         shows(cx, window, &card),
@@ -3206,7 +3207,7 @@ fn hover_meridian(cx: &mut TestAppContext, window: AnyWindowHandle) {
 #[gpui::test]
 fn escape_with_no_reply_open_says_nothing(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = show_chat(cx);
-    cx.dispatch_action(window, crate::kagan::CancelTurn);
+    cx.dispatch_action(window, crate::kagan::actions::CancelTurn);
     cx.run_until_parked();
     assert!(!shows(cx, window, "note"));
 }
@@ -3341,7 +3342,7 @@ fn a_closed_embedded_chat_is_not_a_shown_thread(cx: &mut TestAppContext) {
     let chat = cx
         .update_window(window, |_, window, cx| {
             cx.new(|cx| {
-                crate::kagan::chat::ChatView::new(
+                ChatView::new(
                     thread.clone(),
                     kagan.downgrade(),
                     crate::kagan::chat::Place::Embedded,
@@ -3772,7 +3773,7 @@ fn an_archived_chat_offers_no_way_on(cx: &mut TestAppContext) {
         shows(cx, window, "chat-more"),
         "a stopped chat keeps its quiet ways behind one menu"
     );
-    cx.dispatch_action(window, crate::kagan::ArchiveThread);
+    cx.dispatch_action(window, crate::kagan::actions::ArchiveThread);
     wait_until(cx, |cx| thread_record(cx, &id).archived_at.is_some());
     // An archived row is only reachable from the archived list, and opening it shows the chat
     // again, read only.
@@ -4489,13 +4490,7 @@ fn height_of(cx: &mut TestAppContext, window: AnyWindowHandle, name: &str) -> f3
 }
 
 // A chat whose box takes typing, drawn on its own so the box has the window's keyboard.
-fn typing_chat(
-    cx: &mut TestAppContext,
-) -> (
-    Entity<crate::kagan::chat::ChatView>,
-    AnyWindowHandle,
-    tempfile::TempDir,
-) {
+fn typing_chat(cx: &mut TestAppContext) -> (Entity<ChatView>, AnyWindowHandle, tempfile::TempDir) {
     let (kagan, _window, data) = open(cx);
     let id = run_shell(cx);
     let (chat, window) = standalone_chat(cx, &kagan, &id);
@@ -5579,7 +5574,7 @@ fn send_shows_loading_while_a_send_is_in_flight(cx: &mut TestAppContext) {
             && disabled(cx, window, "chat-send") == Some(false)
     });
 
-    cx.update(|cx| chat.update(cx, crate::kagan::chat::ChatView::pretend_sending));
+    cx.update(|cx| chat.update(cx, ChatView::pretend_sending));
     wait_until(cx, |cx| disabled(cx, window, "chat-send") == Some(true));
     let has_fill = cx
         .update_window(window, |_, window, _| {
@@ -6875,10 +6870,7 @@ fn draft_chat(cx: &mut TestAppContext) -> (AnyWindowHandle, tempfile::TempDir) {
     (window, data)
 }
 
-fn chat_view(
-    cx: &mut TestAppContext,
-    kagan: &Entity<crate::kagan::Kagan>,
-) -> Entity<crate::kagan::chat::ChatView> {
+fn chat_view(cx: &mut TestAppContext, kagan: &Entity<crate::kagan::Kagan>) -> Entity<ChatView> {
     cx.update(|cx| kagan.read(cx).chat_view())
         .expect("the chat on screen")
 }
@@ -7010,9 +7002,9 @@ fn standalone_chat(
     cx: &mut TestAppContext,
     kagan: &Entity<crate::kagan::Kagan>,
     id: &ThreadId,
-) -> (Entity<crate::kagan::chat::ChatView>, AnyWindowHandle) {
+) -> (Entity<ChatView>, AnyWindowHandle) {
     let handle = cx.add_window(|window, cx| {
-        crate::kagan::chat::ChatView::new(
+        ChatView::new(
             id.clone(),
             kagan.downgrade(),
             crate::kagan::chat::Place::Center,
@@ -8758,7 +8750,7 @@ fn a_toast_stays_off_the_composer_and_the_approval_card(cx: &mut TestAppContext)
         .unwrap();
     cx.run_until_parked();
     wait_until(cx, |cx| focused_name(cx, window).is_some());
-    cx.dispatch_action(window, crate::kagan::SaveDiagnostics);
+    cx.dispatch_action(window, crate::kagan::actions::SaveDiagnostics);
     wait_until(cx, |cx| shows(cx, window, "toast"));
     let toast = bounds_of(cx, window, "toast");
     assert!(
@@ -8775,7 +8767,7 @@ fn a_toast_stays_off_the_composer_and_the_approval_card(cx: &mut TestAppContext)
 fn a_toast_stays_off_a_question_docked_in_the_composer(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = show_chat(cx);
     let id = ThreadId("thr_chat".into());
-    cx.dispatch_action(window, crate::kagan::SaveDiagnostics);
+    cx.dispatch_action(window, crate::kagan::actions::SaveDiagnostics);
     wait_until(cx, |cx| shows(cx, window, "toast"));
     let _ask = super::ask_yes_no(cx, &id, "Ship it?");
     wait_until(cx, |cx| !pending(cx, &id).is_empty());

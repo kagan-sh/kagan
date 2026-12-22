@@ -8,7 +8,7 @@ use crate::runtime::Runtime;
 const LIMIT: usize = 2000;
 
 pub(super) async fn files(database: Database, id: ThreadId, runtime: &Runtime) -> Result<OpResult> {
-    let root = crate::thread::ready_environment(&database, &id).await?.path;
+    let root = database.ready_environment(&id).await?.path;
     Ok(OpResult::Files(
         runtime.spawn_blocking(move || paths(&root)).await,
     ))

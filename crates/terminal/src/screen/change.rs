@@ -1,53 +1,24 @@
 use alacritty_terminal::event::EventListener;
 use alacritty_terminal::grid::Dimensions;
 use alacritty_terminal::grid::Scroll;
-use alacritty_terminal::index::{Column, Line, Point};
-use alacritty_terminal::selection::SelectionRange;
+use alacritty_terminal::index::{Column, Line};
 use alacritty_terminal::term::cell::Cell as TermCell;
 use alacritty_terminal::term::color::{COUNT, Colors};
-use alacritty_terminal::term::{LineDamageBounds, Term, TermDamage, TermMode};
-
-use super::{Events, Screen};
-
-const SMALL_INPUT: usize = 64;
+use alacritty_terminal::term::{LineDamageBounds, Term};
 
 fn colors_match(before: &Colors, after: &Colors) -> bool {
     (0..COUNT).all(|index| before[index] == after[index])
 }
 
-#[derive(PartialEq, Eq)]
-struct Fields {
-    title_rev: u64,
-    cursor: Point,
-    shown_cursor: Point,
-    modes: TermMode,
-    offset: usize,
-    selection: Option<SelectionRange>,
-}
-
-impl Fields {
-    fn now(screen: &Screen) -> Self {
-        let content = screen.term.renderable_content();
-        Self {
-            title_rev: screen.change.title_rev,
-            cursor: screen.term.grid().cursor.point,
-            shown_cursor: content.cursor.point,
-            modes: content.mode,
-            offset: content.display_offset,
-            selection: content.selection,
-        }
-    }
-}
-
 pub(super) struct Change {
     pub(super) title_rev: u64,
-    shadow: Shadow,
-    valid: bool,
-    damage: Vec<LineDamageBounds>,
+    pub(super) shadow: Shadow,
+    pub(super) valid: bool,
+    pub(super) damage: Vec<LineDamageBounds>,
 }
 
 impl Change {
-    pub(super) fn new(term: &Term<Events>) -> Self {
+    pub(super) fn new(term: &Term<impl EventListener>) -> Self {
         Self {
             title_rev: 0,
             shadow: Shadow::capture(term),
@@ -64,7 +35,7 @@ impl Change {
         self.title_rev = self.title_rev.wrapping_add(1);
     }
 
-    pub(super) fn scroll(&mut self, term: &mut Term<Events>, scroll: Scroll) {
+    pub(super) fn scroll(&mut self, term: &mut Term<impl EventListener>, scroll: Scroll) {
         term.scroll_display(scroll);
         self.valid = false;
     }
@@ -77,7 +48,7 @@ impl Change {
 pub(super) struct Shadow {
     cols: usize,
     rows: usize,
-    offset: usize,
+    pub(super) offset: usize,
     cells: Vec<TermCell>,
     colors: Colors,
 }
@@ -107,7 +78,7 @@ impl Shadow {
         }
     }
 
-    fn capture_into<T: EventListener>(&mut self, term: &Term<T>) {
+    pub(super) fn capture_into<T: EventListener>(&mut self, term: &Term<T>) {
         self.cols = term.columns();
         self.rows = term.screen_lines();
         let grid = term.grid();
@@ -121,7 +92,7 @@ impl Shadow {
         self.colors = *term.colors();
     }
 
-    fn same_colors<T: EventListener>(&self, term: &Term<T>) -> bool {
+    pub(super) fn same_colors<T: EventListener>(&self, term: &Term<T>) -> bool {
         colors_match(&self.colors, term.colors())
     }
 
@@ -139,12 +110,12 @@ impl Shadow {
             || crate::grid::same_cell(before, after, &self.colors, term.colors())
     }
 
-    fn changed_all<T: EventListener>(&self, term: &Term<T>, colors: bool) -> bool {
+    pub(super) fn changed_all<T: EventListener>(&self, term: &Term<T>, colors: bool) -> bool {
         (0..self.rows)
             .any(|row| (0..self.cols).any(|column| !self.same_at(term, row, column, colors)))
     }
 
-    fn changed_bounds<T: EventListener>(
+    pub(super) fn changed_bounds<T: EventListener>(
         &self,
         term: &Term<T>,
         bounds: &[LineDamageBounds],
@@ -159,7 +130,7 @@ impl Shadow {
         })
     }
 
-    fn refresh<T: EventListener>(
+    pub(super) fn refresh<T: EventListener>(
         &mut self,
         term: &Term<T>,
         full: bool,
@@ -190,7 +161,7 @@ impl Shadow {
         self.colors = colors;
     }
 
-    fn reconcile<T: EventListener>(&mut self, term: &Term<T>) -> bool {
+    pub(super) fn reconcile<T: EventListener>(&mut self, term: &Term<T>) -> bool {
         let before_colors = self.colors;
         let after_colors = *term.colors();
         let same_colors = colors_match(&before_colors, &after_colors);
@@ -217,82 +188,10 @@ impl Shadow {
     }
 }
 
-impl Screen {
-    pub(crate) fn feed(&mut self, bytes: &[u8]) -> Vec<u8> {
-        self.feed_changed(bytes).0
-    }
-
-    pub(crate) fn feed_changed(&mut self, bytes: &[u8]) -> (Vec<u8>, bool) {
-        if !self.change.valid && bytes.len() <= SMALL_INPUT {
-            self.sync_shadow();
-        }
-        let before = Fields::now(self);
-        self.term.reset_damage();
-        self.processor.advance(&mut self.term, bytes);
-        let reply = self.replies();
-        let after = Fields::now(self);
-        if before != after {
-            self.refresh_cheap(before.offset, &after);
-            return (reply, true);
-        }
-        if !self.change.valid || self.change.shadow.offset != after.offset {
-            self.sync_shadow();
-            return (reply, true);
-        }
-        let full = self.take_damage();
-        let change = &mut self.change;
-        let shadow = &mut change.shadow;
-        let colors = shadow.same_colors(&self.term);
-        let changed = if full || after.offset != 0 {
-            shadow.changed_all(&self.term, colors)
-        } else {
-            shadow.changed_bounds(&self.term, &change.damage, colors)
-        };
-        if changed {
-            shadow.refresh(&self.term, full || after.offset != 0, &change.damage);
-            return (reply, true);
-        }
-        let changed = shadow.reconcile(&self.term);
-        (reply, changed)
-    }
-
-    fn refresh_cheap(&mut self, offset: usize, after: &Fields) {
-        if !self.change.valid || offset != after.offset || after.offset != 0 {
-            self.change.valid = false;
-            return;
-        }
-        if self.change.shadow.offset != after.offset {
-            self.change.valid = false;
-            return;
-        }
-        if self.take_damage() {
-            self.change.valid = false;
-            return;
-        }
-        let change = &mut self.change;
-        change.shadow.refresh(&self.term, false, &change.damage);
-    }
-
-    fn sync_shadow(&mut self) {
-        self.change.shadow.capture_into(&self.term);
-        self.change.valid = true;
-    }
-
-    fn take_damage(&mut self) -> bool {
-        match self.term.damage() {
-            TermDamage::Full => true,
-            TermDamage::Partial(lines) => {
-                self.change.damage.clear();
-                self.change.damage.extend(lines);
-                false
-            }
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::screen::Screen;
 
     #[test]
     fn syncing_reuses_the_shadow_buffer() {

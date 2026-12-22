@@ -1,5 +1,6 @@
 use std::io;
 
+use crate::data_folder::non_empty;
 use crate::local_socket::{Listener, bind};
 
 #[cfg(unix)]
@@ -7,10 +8,6 @@ use crate::local_socket::Stream;
 
 #[cfg(unix)]
 use kg_domain::SOCKET_PATH_MAX;
-
-pub(crate) fn non_empty(value: Option<std::ffi::OsString>) -> Option<std::ffi::OsString> {
-    value.filter(|value| !value.is_empty())
-}
 
 fn socket_id(bytes: &[u8]) -> String {
     use sha2::{Digest, Sha256};

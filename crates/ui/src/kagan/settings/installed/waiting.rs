@@ -3,9 +3,9 @@ use kg_core::Workspace;
 use kg_domain::{Op, PluginOp};
 use kg_plugins::PluginHost;
 
-use super::super::row::{Row, row};
 use crate::design;
 use crate::kagan::dispatch;
+use crate::kagan::settings::row::{Row, row};
 
 // What the install that holds the slot is doing. The person is the one thing it can wait for
 // that the row has to name, because the request sits in the Questions above this page.

@@ -1,42 +1,19 @@
-use gpui::{
-    AnyElement, App, Bounds, Context, Focusable as _, InteractiveElement as _, IntoElement,
-    ParentElement as _, Pixels, Styled as _, Window, div, point, px, size,
-};
+use crate::kagan::chat::option_menu::state::{Menu, ModelEntry, ProviderTab, SEARCH};
+use crate::kagan::chat::thread_option::MODEL;
+use gpui::{Context, Focusable as _, Window};
 use kg_core::Workspace;
-use kg_domain::{Op, OpResult, ProgramOp, ProviderCatalog, ThreadOption, ThreadOptionValue};
-use kg_kit::component::ActiveTheme as _;
+use kg_domain::{Op, OpResult, ProgramOp, ProviderCatalog, ThreadOption};
 use kg_kit::component::input::InputEvent;
 
-use super::handoff::Handoff;
-use super::mode;
-use super::{ActivePopover, ChatView};
-use crate::design::{self, SpaceStep, geometry::composer as geo, space};
+use crate::kagan::chat::view::{ActivePopover, ChatView, Handoff};
 use crate::kagan::search::SearchCard;
-use crate::theme::TypeScale as _;
-use crate::ui_observe::UiObserveExt as _;
-use crate::ui_registry::Facts;
 
 mod card;
 mod chip;
+pub(super) mod state;
+mod toggle;
 
 pub(super) use chip::model_chip;
-
-const SEARCH: &str = "Search models";
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(super) struct ProviderTab {
-    pub(super) command: String,
-    pub(super) label: String,
-    pub(super) current: bool,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(super) struct ModelEntry {
-    pub(super) provider: String,
-    pub(super) provider_label: String,
-    pub(super) current_provider: bool,
-    pub(super) value: Option<ThreadOptionValue>,
-}
 
 fn keeps(entry: &ModelEntry, needle: &str) -> bool {
     entry.provider_label.to_lowercase().contains(needle)
@@ -130,28 +107,6 @@ fn build_entries(
     entries
 }
 
-// Clamped to the composer's column so a narrow pane never puts the card over the right sidebar.
-pub(super) fn place(window: &Window) -> Bounds<Pixels> {
-    let whole = Bounds::new(point(px(0.), px(0.)), window.viewport_size());
-    let Some(column) = crate::ui_registry::bounds(window, "chat-column") else {
-        return whole;
-    };
-    Bounds::new(
-        point(column.origin.x, whole.origin.y),
-        size(column.size.width, whole.size.height),
-    )
-}
-
-pub(super) struct Menu {
-    // The model group the field filters, when the agent offers one.
-    model: Option<ThreadOption>,
-    card: SearchCard<ModelEntry>,
-    stem: String,
-    label: String,
-    providers: Vec<ProviderTab>,
-    active_provider: String,
-}
-
 impl Menu {
     pub(super) fn new(
         options: &[ThreadOption],
@@ -162,10 +117,7 @@ impl Menu {
         window: &mut Window,
         cx: &mut Context<ChatView>,
     ) -> Self {
-        let model = options
-            .iter()
-            .find(|option| option.is(mode::MODEL))
-            .cloned();
+        let model = options.iter().find(|option| option.is(MODEL)).cloned();
         let providers = build_providers(&stem, &label, model.as_ref(), catalog);
         let active_provider = handoff
             .map(|h| h.provider.clone())
@@ -429,7 +381,7 @@ impl ChatView {
                 .iter()
                 .find(|known| Some(&known.id) == option.as_ref())
                 .is_none_or(|known| known.value != value.value);
-            let (option, value) = (option.unwrap_or_else(|| mode::MODEL.into()), value.value);
+            let (option, value) = (option.unwrap_or_else(|| MODEL.into()), value.value);
             let live = self.running(cx);
             self.close_option_menu(window, cx);
             if self.handoff.is_some() {
@@ -448,31 +400,4 @@ impl ChatView {
             cx,
         );
     }
-}
-
-pub(super) fn overlay(id: &'static str, cx: &App, children: Vec<AnyElement>) -> AnyElement {
-    design::popover::card(id, design::popover::Width::Column, cx)
-        .flex()
-        .flex_col()
-        .max_h(px(geo::OPTION_HEIGHT))
-        .children(children)
-        .ui_container()
-        .into_any_element()
-}
-
-pub(super) fn count_line(
-    id: impl Into<gpui::ElementId>,
-    name: &str,
-    text: String,
-    cx: &App,
-) -> AnyElement {
-    div()
-        .id(id)
-        .ui_observe_as(Facts::label(name.to_owned(), text.clone()))
-        .px(px(space(SpaceStep::Sm, cx)))
-        .pb(px(space(SpaceStep::Xs, cx)))
-        .type_caption(cx)
-        .text_color(cx.theme().muted_foreground)
-        .child(text)
-        .into_any_element()
 }

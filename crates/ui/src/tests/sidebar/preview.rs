@@ -170,7 +170,7 @@ fn a_preview_for_a_named_thread_opens_that_thread_and_its_tab(cx: &mut TestAppCo
         cx.update(|cx| kagan.read(cx).shown_thread(cx)) == Some(other.clone())
     });
 
-    cx.update(|cx| crate::show_preview(Some(thread.clone()), "notes.txt".into(), cx));
+    cx.update(|cx| crate::kagan::show_preview(Some(thread.clone()), "notes.txt".into(), cx));
 
     wait_until(cx, |cx| shows(cx, window, "right-tab-preview"));
     wait_until(cx, |cx| shows(cx, window, "preview-text-rows"));

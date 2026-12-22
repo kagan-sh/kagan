@@ -5,7 +5,7 @@ use clap::{
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use super::json;
+use super::text::json;
 
 #[derive(Clone, PartialEq, Serialize, Deserialize, Subcommand)]
 #[serde(rename_all = "kebab-case")]

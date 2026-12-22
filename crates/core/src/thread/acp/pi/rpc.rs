@@ -5,9 +5,9 @@ use std::sync::{Arc, Mutex};
 use futures::channel::{mpsc, oneshot};
 use serde_json::Value;
 
-use super::super::seen::Unread;
-use super::super::transport;
 use super::wire;
+use crate::thread::acp::seen::Unread;
+use crate::thread::acp::transport;
 
 type Pending = Arc<Mutex<HashMap<String, oneshot::Sender<Result<Value, String>>>>>;
 

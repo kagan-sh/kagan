@@ -1,17 +1,16 @@
+use crate::kagan::chat::view::{ChatView, Handoff};
 use gpui::{
     AnyElement, App, Context, Focusable as _, InteractiveElement as _, IntoElement,
     ParentElement as _, Styled as _, WeakEntity, Window, div, px, svg,
 };
 use kg_core::Workspace;
 use kg_domain::{
-    EnvironmentSpec, Link, Op, OptionChoice, ProjectKind, Run, ThreadId, ThreadOp,
-    ThreadOptionValue,
+    EnvironmentSpec, Link, Op, OptionChoice, ProjectKind, Run, ThreadOp, ThreadOptionValue,
 };
 use kg_kit::component::ActiveTheme as _;
 use kg_kit::component::{Icon, Sizable as _, h_flex};
 use kg_kit::icons::IconName;
 
-use super::ChatView;
 use crate::design::note::ComposerNote;
 use crate::design::{self, IconButton, SpaceStep, control_height, space};
 use crate::kagan::controls::reported;
@@ -20,15 +19,6 @@ use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 
 const SEED: &str = "Continue from ";
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct Handoff {
-    pub(super) provider: String,
-    pub(super) provider_label: String,
-    pub(super) model: Option<ThreadOptionValue>,
-    pub(super) source_thread: ThreadId,
-    pub(super) auto_seeded_prefix: bool,
-}
 
 impl ChatView {
     pub(super) fn enter_handoff(
@@ -262,7 +252,7 @@ pub(super) fn bar(
     cx: &mut Context<ChatView>,
 ) -> Option<AnyElement> {
     let handoff = view.handoff.clone()?;
-    let focus = crate::kagan::tab_stop(window, cx, "chat-handoff-dismiss-focus");
+    let focus = crate::design::tab_stop(window, cx, "chat-handoff-dismiss-focus");
     let weak = cx.weak_entity();
     let mut caption = format!("· {}", handoff.provider_label);
     if let Some(model) = &handoff.model {
@@ -325,7 +315,7 @@ pub(super) fn submit_button(
     let ready = !view.prompt.read(cx).value().trim().is_empty()
         || !view.attachments.is_empty()
         || !view.thread_refs.is_empty();
-    let focus = crate::kagan::tab_stop(window, cx, "chat-handoff-submit-focus");
+    let focus = crate::design::tab_stop(window, cx, "chat-handoff-submit-focus");
     let tip = handoff_tip(view);
     let button = if view.sending.is_some() {
         design::Button::primary("chat-handoff-submit", "New thread")

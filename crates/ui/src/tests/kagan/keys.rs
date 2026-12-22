@@ -13,7 +13,8 @@ use kg_domain::{ThreadId, ThreadOp, ThreadStatus};
 
 #[cfg(unix)]
 use crate::kagan::Kagan;
-use crate::kagan::{ArchiveThread, StopThread, chord_for};
+use crate::kagan::actions::{ArchiveThread, StopThread};
+use crate::kagan::chord_for;
 
 use super::present;
 use super::value_of;

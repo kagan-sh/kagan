@@ -1,3 +1,6 @@
+use crate::kagan::skills::state::{
+    LeaveSkills, OpenRow, Page, ROW_CONTEXT, Save, Sort, source_label,
+};
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, Context, ElementId, Focusable as _, InteractiveElement as _, IntoElement,
@@ -9,7 +12,7 @@ use kg_kit::component::menu::PopupMenuItem;
 use kg_kit::component::tooltip::Tooltip;
 use kg_kit::component::{FocusableExt as _, Icon, IconName, Sizable as _, h_flex, v_flex};
 
-use super::{LeaveSkills, New, Page, Save, Sort};
+use super::New;
 use crate::design;
 use crate::design::{Empty, PageClose, PageHeader};
 use crate::kagan::controls::note;
@@ -105,7 +108,7 @@ pub(super) fn render(page: &Page, window: &mut Window, cx: &mut Context<Page>) -
 }
 
 fn header(window: &mut Window, cx: &mut Context<Page>) -> impl IntoElement {
-    let close = crate::kagan::tab_stop(window, cx, "skills-close-focus");
+    let close = crate::design::tab_stop(window, cx, "skills-close-focus");
     let page = cx.entity().downgrade();
     PageHeader::new("skills-title", "Skills")
         .subtitle(
@@ -141,7 +144,7 @@ const TEMPLATES: [SkillTemplate; 4] = [
 
 fn toolbar(page: &Page, window: &mut Window, cx: &mut Context<Page>) -> impl IntoElement {
     // While a row is open, its own action is the filled one; this button only reopens it.
-    let focus = crate::kagan::tab_stop(window, cx, "skills-new-focus");
+    let focus = crate::design::tab_stop(window, cx, "skills-new-focus");
     let mut new = design::Button::secondary("skills-new", "New skill");
     if page.new.is_none() {
         new = design::Button::primary("skills-new", "New skill");
@@ -171,8 +174,8 @@ fn ask_form(
     window: &mut Window,
     cx: &mut Context<Page>,
 ) -> AnyElement {
-    let blank_focus = crate::kagan::tab_stop(window, cx, "skills-blank-focus");
-    let build_focus = crate::kagan::tab_stop(window, cx, "skills-build-focus");
+    let blank_focus = crate::design::tab_stop(window, cx, "skills-blank-focus");
+    let build_focus = crate::design::tab_stop(window, cx, "skills-build-focus");
     let actions = vec![
         design::Button::quiet("skills-blank", "Create blank")
             .focus(&blank_focus)
@@ -212,7 +215,7 @@ fn filter_menu(page: &Page, window: &mut Window, cx: &mut Context<Page>) -> impl
     let current = page.filter;
     let counts = FILTERS.map(|filter| page.count(filter));
     let weak = cx.entity().downgrade();
-    let focus = crate::kagan::tab_stop(window, cx, "skills-filter-focus");
+    let focus = crate::design::tab_stop(window, cx, "skills-filter-focus");
     design::Button::secondary("skills-filter", label)
         .focus(&focus)
         .menu(move |menu, _, _| {
@@ -237,7 +240,7 @@ fn sort_menu(page: &Page, window: &mut Window, cx: &mut Context<Page>) -> impl I
     let label = format!("Sort: {}", sort_label(page.sort, page.descending));
     let (current, descending) = (page.sort, page.descending);
     let weak = cx.entity().downgrade();
-    let focus = crate::kagan::tab_stop(window, cx, "skills-sort-focus");
+    let focus = crate::design::tab_stop(window, cx, "skills-sort-focus");
     design::Button::secondary("skills-sort", label)
         .focus(&focus)
         .menu(move |menu, _, _| {
@@ -305,15 +308,6 @@ fn filter_label(filter: Option<SkillSource>) -> &'static str {
     }
 }
 
-pub(super) fn source_label(source: SkillSource) -> &'static str {
-    match source {
-        SkillSource::Bundled => "Built in",
-        SkillSource::Plugin => "Plugin",
-        SkillSource::User => "Yours",
-        SkillSource::Project => "Project",
-    }
-}
-
 fn source_icon(source: SkillSource) -> IconName {
     match source {
         SkillSource::Bundled => IconName::Cpu,
@@ -329,7 +323,7 @@ fn create_form(
     window: &mut Window,
     cx: &mut Context<Page>,
 ) -> AnyElement {
-    let create_focus = crate::kagan::tab_stop(window, cx, "skills-create-focus");
+    let create_focus = crate::design::tab_stop(window, cx, "skills-create-focus");
     let actions = vec![
         design::Button::primary("skills-create", "Create skill")
             .focus(&create_focus)
@@ -396,7 +390,7 @@ fn template_menu(page: &Page, window: &mut Window, cx: &mut Context<Page>) -> im
     let name = format!("Template: {label}");
     let current = page.template;
     let weak = cx.entity().downgrade();
-    let focus = crate::kagan::tab_stop(window, cx, "skills-template-focus");
+    let focus = crate::design::tab_stop(window, cx, "skills-template-focus");
     design::Button::secondary("skills-template", label)
         .accessible_name(name)
         .height(design::Height::Form)
@@ -428,7 +422,7 @@ fn scope_menu(page: &Page, window: &mut Window, cx: &mut Context<Page>) -> impl 
     let name = format!("Save in: {label}");
     let has_project = page.project.is_some();
     let weak = cx.entity().downgrade();
-    let focus = crate::kagan::tab_stop(window, cx, "skills-scope-focus");
+    let focus = crate::design::tab_stop(window, cx, "skills-scope-focus");
     design::Button::secondary("skills-scope", label)
         .accessible_name(name)
         .height(design::Height::Form)
@@ -452,7 +446,7 @@ fn scope_menu(page: &Page, window: &mut Window, cx: &mut Context<Page>) -> impl 
 fn row(skill: &Skill, window: &mut Window, cx: &mut Context<Page>) -> impl IntoElement {
     let name = skill.name.clone();
     let opened = name.clone();
-    let focus = crate::kagan::tab_stop(
+    let focus = crate::design::tab_stop(
         window,
         cx,
         gpui::ElementId::Name(format!("skill-focus-{}", skill.name).into()),
@@ -461,7 +455,7 @@ fn row(skill: &Skill, window: &mut Window, cx: &mut Context<Page>) -> impl IntoE
         .id(gpui::ElementId::Name(
             format!("skill-row-{}", skill.name).into(),
         ))
-        .key_context(super::ROW_CONTEXT)
+        .key_context(ROW_CONTEXT)
         .track_focus(&focus)
         .focus_visible(|line| line.border_1().border_color(cx.theme().ring))
         .w_full()
@@ -483,7 +477,7 @@ fn row(skill: &Skill, window: &mut Window, cx: &mut Context<Page>) -> impl IntoE
             hint: Some(skill.description.clone().into()),
             ..Facts::button(skill.name.clone())
         })
-        .on_action(cx.listener(move |this, _: &super::OpenRow, _, cx| {
+        .on_action(cx.listener(move |this, _: &OpenRow, _, cx| {
             this.open(opened.clone(), cx);
         }))
         .on_click(cx.listener(move |this, _, _, cx| this.open(name.clone(), cx)))

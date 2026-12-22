@@ -5,8 +5,8 @@ use gpui::{
 use kg_kit::component::ActiveTheme as _;
 use kg_kit::component::menu::{DropdownMenu as _, PopupMenu};
 
-use super::Page;
 use crate::design::quiet;
+use crate::kagan::automations::state::Page;
 use crate::theme::control_height;
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;

@@ -6,11 +6,13 @@ use gpui::{
 use kg_domain::Op;
 use kg_kit::component::ActiveTheme as _;
 
-use super::nav::Category;
+use crate::kagan::settings::nav::state::Category;
 
-use super::{ActivateItem, ITEM};
 use crate::kagan::controls::reported;
+use crate::kagan::settings::state::{ActivateItem, ITEM};
 use crate::ui_registry::Facts;
+use kg_domain::PreferenceOp;
+use serde_json::json;
 
 pub(super) struct Row {
     pub(super) id: SharedString,
@@ -99,7 +101,7 @@ pub(super) fn switch(
     cx: &mut App,
     set: impl Fn(bool, &mut Window, &mut App) + 'static,
 ) -> AnyElement {
-    let focus = crate::kagan::tab_stop(window, cx, format!("{id}-switch-focus"));
+    let focus = crate::design::tab_stop(window, cx, format!("{id}-switch-focus"));
     let ring = crate::design::FOCUS_WIDTH;
     let ring_color = cx.theme().ring;
     let set = std::rc::Rc::new(set);
@@ -140,4 +142,14 @@ pub(super) fn switch(
 
 pub(super) fn save(op: Op, cx: &mut App) {
     dispatch::logged(op, cx);
+}
+
+pub(super) fn set_flag(key: &str, on: bool, cx: &mut App) {
+    save(
+        Op::Preference(PreferenceOp::Set {
+            key: key.into(),
+            value: json!(on),
+        }),
+        cx,
+    );
 }

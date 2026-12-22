@@ -3,7 +3,7 @@ use gpui::TestAppContext;
 use kg_core::Workspace;
 use kg_domain::{ApprovalDetail, InteractionOption, OpError, OpResult, UI_PERSON_ONLY, UiOp};
 
-use crate::kagan::AddProject;
+use crate::kagan::actions::AddProject;
 
 use super::{
     approval_answer, approvals_waiting, ask_delete_plugin, click, decline_install, focused_of,

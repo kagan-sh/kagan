@@ -6,8 +6,8 @@ use kg_domain::{OpError, PluginId};
 use serde_json::Value;
 
 use crate::Result;
-use crate::ask::{Job, forget_later};
-use crate::jobs::{Ended, Jobs, Reply};
+use crate::ask::forget_later;
+use crate::jobs::{Ended, Job, Jobs, Reply};
 use crate::runtime::app_runtime;
 
 use super::{MountError, PluginHost};

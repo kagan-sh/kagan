@@ -1,9 +1,10 @@
-use super::{Agent, idle, reuses_existing_page};
+use super::{Agent, reuses_existing_page};
 use crate::kagan::Kagan;
-use crate::kagan::browser::ThreadBrowser;
 use crate::kagan::browser::act::EVAL_ASYNC;
+use crate::kagan::browser::address::page_url;
+use crate::kagan::browser::agent::session::idle;
 use crate::kagan::browser::page::BrowserPage;
-use crate::kagan::browser::page_url;
+use crate::kagan::browser::state::ThreadBrowser;
 use crate::tests::kagan::with_sh;
 use crate::web_page::WebPage;
 use gpui::{AnyWindowHandle, AppContext as _, Entity, TestAppContext};
