@@ -224,14 +224,16 @@ pub(crate) fn sync(kagan: &Kagan, cx: &mut App) {
     }
     page_watch::drop_stale(cx);
     let open = listed(kagan, cx);
+    let covered = crate::web_page::window_covered(kagan.window.window_id(), cx);
     sync_global_visibility::<String, SlotMeta>(cx, |page| {
         match open.iter().find(|(id, _)| id == &page.key) {
             Some((_, drawn)) => {
-                if *drawn && page.meta.shown != Some(true) {
+                let visible = *drawn && !covered;
+                if visible && page.meta.shown != Some(true) {
                     page.meta.seen = next_seen();
                 }
-                page.meta.shown = Some(*drawn);
-                SyncAction::Keep { visible: *drawn }
+                page.meta.shown = Some(visible);
+                SyncAction::Keep { visible }
             }
             None => SyncAction::Evict,
         }
@@ -267,6 +269,9 @@ pub(crate) fn repaint(cx: &mut App) {
 }
 
 pub(crate) fn make_room(cx: &mut App) {
+    if crate::web_page::is_covered(cx) {
+        return;
+    }
     let limit = crate::web_page::MAX_LIVE_PAGES;
     let over = cx
         .try_global::<Pages>()

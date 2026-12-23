@@ -152,6 +152,7 @@ Load-bearing "why" rules that stay true when the code around them changes.
 
 - The window runs on GPUI Fast on macOS, Windows and Linux. Plugin JavaScript runs in `kg-script`, and the UI draws every plugin page below through `kg-webview`.
 - The Browser is one page owned by the UI and driven through `UiJob::Browser`; core only forwards. Its profile is persistent inside the data folder with clear-browsing-data support, so logins survive tab closes and restarts.
+- A dialog or command list over the window hides every covered web page and shows it again when it closes; the cover only toggles native visibility, so page state stays.
 - Plugin pages stay isolated from that profile: web panels run private by default with a per-plugin store, serve the plugin folder on `kagan-plugin://`, carry no address bar, and open no popups, downloads or pickers.
 - A plugin web panel opens only an allowed grant: scheme, case-insensitive host and effective port must match exactly, except that a loopback `127.0.0.1` grant also covers `localhost` and `*.localhost` names on its port; remote grants stay on HTTPS and loopback grants on HTTP to their own port, and the panel policy never downgrades to plaintext. `load` requires a granted http or https address, while in-panel navigation also permits `about:blank`, `about:srcdoc` or a `blob:` URL of an allowed origin; no other scheme or host is allowed.
 - Prototypes and previews are inert: no scripts, no network, no storage, policy before markup, navigation and windows refused.

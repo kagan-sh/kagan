@@ -5,7 +5,7 @@ use gpui::{AnyWindowHandle, AppContext as _, Bounds, Entity, Pixels, TestAppCont
 
 use crate::kagan::Kagan;
 use crate::tests::kagan::{
-    click, label, open, open_panel_menu, present, run_shell, show_panels, shows, wait_until,
+    chord, click, label, open, open_panel_menu, present, run_shell, show_panels, shows, wait_until,
     with_sh,
 };
 
@@ -196,6 +196,60 @@ fn dismissing_the_right_overlay_hides_the_page_in_that_step(cx: &mut TestAppCont
         })
     });
     assert!(!shown.unwrap());
+}
+
+#[gpui::test]
+fn opening_the_command_list_hides_the_browser_page_and_restores_it(cx: &mut TestAppContext) {
+    let (kagan, window, _data) = open(cx);
+    driven_browser(cx, window, &kagan);
+    assert!(kagan.read_with(cx, |kagan, _| kagan.browser_shown_for_test()));
+
+    cx.simulate_keystrokes(window, &chord("SearchThreads"));
+    wait_until(cx, |cx| shows(cx, window, "command-list"));
+    draw(cx, window);
+    assert!(
+        !kagan.read_with(cx, |kagan, _| kagan.browser_shown_for_test()),
+        "the browser page paints over the command list"
+    );
+
+    cx.simulate_keystrokes(window, "escape");
+    wait_until(cx, |cx| !shows(cx, window, "command-list"));
+    draw(cx, window);
+    assert!(
+        kagan.read_with(cx, |kagan, _| kagan.browser_shown_for_test()),
+        "the browser page was not restored"
+    );
+}
+
+#[gpui::test]
+fn a_confirmation_dialog_hides_the_browser_page_and_restores_it(cx: &mut TestAppContext) {
+    use kg_kit::component::WindowExt as _;
+
+    let (kagan, window, _data) = open(cx);
+    driven_browser(cx, window, &kagan);
+    cx.update_window(window, |_, window, cx| {
+        window.open_alert_dialog(cx, |dialog, _, _| {
+            dialog
+                .title("Archive thread?")
+                .description("A dialog over the window.")
+        });
+    })
+    .unwrap();
+    cx.run_until_parked();
+    paint(cx, window);
+    assert!(
+        !kagan.read_with(cx, |kagan, _| kagan.browser_shown_for_test()),
+        "the browser page paints over the confirmation dialog"
+    );
+
+    cx.update_window(window, |_, window, cx| window.close_dialog(cx))
+        .unwrap();
+    cx.run_until_parked();
+    paint(cx, window);
+    assert!(
+        kagan.read_with(cx, |kagan, _| kagan.browser_shown_for_test()),
+        "the browser page was not restored"
+    );
 }
 
 #[gpui::test]
@@ -398,6 +452,14 @@ fn open_empty_browser(
 fn draw(cx: &mut TestAppContext, window: AnyWindowHandle) {
     cx.update_window(window, |_, window, cx| {
         crate::ui_dispatch::render_frame(window, cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+}
+
+fn paint(cx: &mut TestAppContext, window: AnyWindowHandle) {
+    cx.update_window(window, |_, window, cx| {
+        window.draw(cx).clear(cx);
     })
     .unwrap();
     cx.run_until_parked();

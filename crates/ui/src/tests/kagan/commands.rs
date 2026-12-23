@@ -8,8 +8,9 @@ use gpui::{TestAppContext, px, size};
 use kg_domain::{KeymapOp, Op, OpError, OpResult, PluginId, PluginOp, ProjectId};
 
 use super::{
-    add_project, click, grid_text, install_navigator, open_surface, open_with_plugins_then,
-    plugin_log, pressed, run_op, run_shell, shows, wait_for_screen, wait_until,
+    add_project, click, draw_frame, grid_text, install_navigator, open_surface,
+    open_with_plugins_then, plugin_log, pressed, run_op, run_shell, shows, wait_for_screen,
+    wait_until,
 };
 use crate::tests::plugin::{command_plugin_source, insert_plugin, plugin};
 
@@ -267,6 +268,48 @@ fn a_plugin_panel_leaves_settings_and_is_on_screen_when_its_call_returns(cx: &mu
     );
     assert!(shows(cx, window, "panel-dev.kagan.navigator-notes-body"));
     assert!(plugin_log(cx, NAVIGATOR).contains("panel ran"));
+}
+
+#[gpui::test]
+fn a_command_list_hides_a_web_panel_without_evicting_it(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open_with_plugins_then(cx, install_navigator);
+    cx.run_until_parked();
+    run_navigator(cx, "panel");
+    let plugin = PluginId(NAVIGATOR.into());
+    let slot = "panel-dev.kagan.navigator-notes";
+    cx.update(|cx| crate::kagan::testing_page(&plugin, "notes", "ui/notes.html", slot, true, cx));
+    draw_frame(cx, window);
+    let shown = |cx: &mut TestAppContext| {
+        cx.update(|cx| {
+            crate::kagan::web_panel::testing_pages(cx)
+                .into_iter()
+                .find(|page| page.slot == slot)
+                .map(|page| page.shown)
+        })
+    };
+    assert_eq!(shown(cx), Some(Some(true)));
+
+    cx.simulate_keystrokes(window, &chord("SearchThreads"));
+    wait_until(cx, |cx| shows(cx, window, "command-list"));
+    draw_frame(cx, window);
+    assert_eq!(
+        shown(cx),
+        Some(Some(false)),
+        "the web panel paints over the command list"
+    );
+    assert!(
+        cx.update(|cx| crate::kagan::page_held(slot, cx)),
+        "the web panel was evicted"
+    );
+
+    cx.simulate_keystrokes(window, "escape");
+    wait_until(cx, |cx| !shows(cx, window, "command-list"));
+    draw_frame(cx, window);
+    assert_eq!(
+        shown(cx),
+        Some(Some(true)),
+        "the web panel was not restored"
+    );
 }
 
 #[gpui::test]

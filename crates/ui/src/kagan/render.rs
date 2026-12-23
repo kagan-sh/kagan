@@ -24,12 +24,12 @@ use gpui::{
 use kg_domain::{AutomationOp, Op, ThemeOp};
 use kg_kit::base::{ResizeHandleContext, ResizeHandleState};
 use kg_kit::base::{TextSelection, TextSelectionLayer};
-use kg_kit::component::ActiveTheme as _;
 use kg_kit::component::h_flex;
 use kg_kit::component::resizable::{
     ResizablePanel, h_resizable, resizable_panel, resize_handle_appearance,
 };
 use kg_kit::component::v_flex;
+use kg_kit::component::{ActiveTheme as _, WindowExt as _};
 use kg_kit::icons::IconName;
 
 impl Kagan {
@@ -154,6 +154,8 @@ impl Render for Kagan {
     )]
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         super::update::offer_whats_new(window, cx);
+        let covered = self.commands.is_some() || window.has_active_dialog(cx);
+        crate::web_page::set_covered(window.window_handle(), covered, cx);
         self.sync_ask_drafts(window, cx);
         self.sync_window_title(window, cx);
         let main = self.center_body(window, cx);

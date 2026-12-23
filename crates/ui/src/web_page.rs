@@ -82,37 +82,6 @@ fn sweep_page_dirs(data: &std::path::Path) {
     }
 }
 
-#[derive(Default)]
-struct Views(Vec<gpui::WeakEntity<kg_webview::WebView>>);
-
-impl gpui::Global for Views {}
-
-fn new_view(view: kg_webview::WebView, cx: &mut App) -> Entity<kg_webview::WebView> {
-    let entity = cx.new(|_| view);
-    let views = cx.default_global::<Views>();
-    views.0.retain(|weak| weak.upgrade().is_some());
-    views.0.push(entity.downgrade());
-    entity
-}
-
-pub(crate) fn visible_views(
-    cx: &App,
-    window: gpui::AnyWindowHandle,
-) -> Vec<Entity<kg_webview::WebView>> {
-    let Some(views) = cx.try_global::<Views>() else {
-        return Vec::new();
-    };
-    views
-        .0
-        .iter()
-        .filter_map(gpui::WeakEntity::upgrade)
-        .filter(|view| {
-            let view = view.read(cx);
-            view.visible() && view.window_handle() == window && !view.clip().is_empty()
-        })
-        .collect()
-}
-
 pub(crate) struct WebPage {
     #[cfg(not(test))]
     view: Entity<kg_webview::WebView>,
@@ -580,8 +549,8 @@ mod pool;
 pub(crate) use browser_events::BrowserEvent;
 
 pub(crate) use pool::{
-    Held, SyncAction, WebSurfaceState, WebViewPool, conceal_global_at, conceal_view, reveal_view,
-    sync_global_visibility,
+    Held, SyncAction, WebSurfaceState, WebViewPool, conceal_global_at, conceal_view, is_covered,
+    new_view, reveal_view, set_covered, sync_global_visibility, visible_views, window_covered,
 };
 
 #[cfg(test)]
