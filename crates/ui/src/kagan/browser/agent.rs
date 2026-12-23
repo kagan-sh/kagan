@@ -206,6 +206,11 @@ enum CaptureTarget {
     Fake(kg_webview::Image),
 }
 
+enum ShotPath {
+    Explicit(PathBuf),
+    Default(PathBuf),
+}
+
 async fn screenshot(
     kagan: &Entity<Kagan>,
     handle: AnyWindowHandle,
@@ -221,6 +226,18 @@ async fn screenshot(
     let target = on_window(kagan, handle, cx, |kagan, window, cx| {
         kagan.capture_target(thread_id, tab, Instant::now(), window, cx)
     })??;
+    let destination = match path {
+        Some(path) => ShotPath::Explicit(path),
+        None => ShotPath::Default(
+            cx.update(|cx| crate::HostClient::global(cx).data_dir(cx))
+                .ok_or_else(|| {
+                    OpError::Invalid(
+                        "default browser screenshot paths over a remote host are not supported yet"
+                            .into(),
+                    )
+                })?,
+        ),
+    };
     let image = match target {
         CaptureTarget::View(view) => cx
             .update(|cx| view.read(cx).capture())
@@ -229,17 +246,12 @@ async fn screenshot(
         #[cfg(test)]
         CaptureTarget::Fake(image) => image,
     };
-    let data_dir = cx
-        .update(|cx| crate::HostClient::global(cx).data_dir(cx))
-        .ok_or_else(|| {
-            OpError::Invalid("browser screenshots over a remote host are not supported yet".into())
-        })?;
     let thread_id = thread_id.clone();
     let written = cx
         .background_spawn(async move {
-            let path = match path {
-                Some(path) => path,
-                None => default_path(&data_dir, &thread_id)?,
+            let path = match destination {
+                ShotPath::Explicit(path) => path,
+                ShotPath::Default(data_dir) => default_path(&data_dir, &thread_id)?,
             };
             png::write_png(&image, &path)?;
             Ok::<PathBuf, OpError>(path)
