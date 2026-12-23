@@ -10,8 +10,8 @@ use gpui::{Task, TestAppContext};
 use kg_core::CoreEventItem;
 use kg_domain::{
     Event, EventKind, Link, MessageOrigin, Op, OpError, OpResult, PendingInteraction,
-    PendingInteractionId, PluginId, PreferenceOp, ProjectId, Thread, ThreadId, ThreadMark,
-    ThreadNotify, ThreadStatus, Timestamp, Visibility, prefs,
+    PendingInteractionId, PluginId, PreferenceOp, ProjectId, Thread, ThreadId, ThreadIndicator,
+    ThreadMark, ThreadNotify, ThreadStatus, Timestamp, Visibility, prefs,
 };
 use kg_protocol::{
     AnswerTarget, ClientFrame, ClientHello, ClientRole, FrameResult, GridSnapshot, HostEvent,
@@ -190,6 +190,19 @@ async fn remote_client_handshakes_and_caches_initial_snapshot(cx: &mut TestAppCo
         assert!(Arc::ptr_eq(&first, &second));
         assert_eq!(first.threads.len(), 1);
         assert_eq!(first.threads[0].id, ThreadId("thr_one".into()));
+        let id = ThreadId("thr_one".into());
+        let thread = client.thread(&id, cx).expect("thread from snapshot");
+        assert_eq!(thread.id, id);
+        assert!(client.project(&thread.project_id, cx).is_none());
+        assert!(
+            client
+                .environment(&kg_domain::EnvironmentId("env_missing".into()), cx)
+                .is_none()
+        );
+        assert_eq!(
+            client.thread_indicator(&thread, cx),
+            ThreadIndicator::Unread
+        );
     });
     server.join().unwrap();
 }

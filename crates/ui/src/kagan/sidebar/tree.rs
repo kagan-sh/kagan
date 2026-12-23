@@ -9,9 +9,9 @@ use std::collections::{BTreeMap, BTreeSet};
 
 struct Scope<'a> {
     sidebar: &'a Sidebar,
+    client: crate::HostClient,
     cx: &'a App,
     shown: Option<ThreadId>,
-    asked: BTreeSet<&'a ThreadId>,
 }
 
 pub(super) fn sidebar_rows(sidebar: &Sidebar, shows: &Shows, cx: &App) -> Vec<Row> {
@@ -22,13 +22,11 @@ pub(super) fn sidebar_rows(sidebar: &Sidebar, shows: &Shows, cx: &App) -> Vec<Ro
     } else {
         shows.thread.clone()
     };
-    let workspace = kg_core::Workspace::global(cx);
-    let workspace_ref = workspace.read(cx);
     let scope = Scope {
         sidebar,
+        client: crate::HostClient::global(cx),
         cx,
         shown: on_screen,
-        asked: workspace_ref.asked_threads(),
     };
     let mut by_project: BTreeMap<&ProjectId, Vec<&Thread>> = BTreeMap::new();
     for thread in &listing.threads {
@@ -109,17 +107,11 @@ fn append_thread(
     }
     let children = children_of.contains_key(&thread.id);
     let expanded = !scope.sidebar.closed_threads.contains(&thread.id);
-    let workspace = kg_core::Workspace::global(scope.cx);
-    let workspace = workspace.read(scope.cx);
-    let custom_icon = workspace.saved_icon_for_line(&thread.provider);
+    let custom_icon = scope.client.saved_icon_for_line(&thread.provider, scope.cx);
     rows.push(Row {
         kind: Kind::Thread {
             id: thread.id.clone(),
-            indicator: workspace.thread_indicator_with(
-                thread,
-                scope.asked.contains(&thread.id),
-                scope.cx,
-            ),
+            indicator: scope.client.thread_indicator(thread, scope.cx),
             pinned: thread.pinned,
             muted: thread.notify == kg_domain::ThreadNotify::Muted,
             depth,

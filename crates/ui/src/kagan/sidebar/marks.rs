@@ -442,9 +442,10 @@ fn seal_name(
 }
 
 fn saved_program_name(provider: &str, cx: &App) -> Option<String> {
-    let workspace = kg_core::Workspace::try_global(cx)?;
-    let programs = &workspace.read(cx).saved_programs();
-    let mut names = programs
+    let client = crate::HostClient::try_global(cx)?;
+    let snapshot = client.snapshot(cx);
+    let mut names = snapshot
+        .saved_programs
         .iter()
         .filter(|program| program.line.trim() == provider.trim())
         .map(|program| &program.name);

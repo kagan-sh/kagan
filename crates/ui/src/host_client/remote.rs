@@ -19,6 +19,8 @@ use kg_protocol::{
 };
 use serde_json::Value;
 
+mod records;
+
 const OUTBOUND: usize = 64;
 
 type ReplySender = Sender<Result<OpResult, OpError>>;
