@@ -15,7 +15,8 @@ use crate::{PluginHost, Result};
 use approve::{choose, options};
 use config::config;
 use develop::{check, dev, disable, enable, logs, new, reload_enabled, remove, share, types};
-use install::{install, outdated, update, update_all};
+use install::install;
+use update::{outdated, update, update_all};
 
 mod approve;
 mod config;
@@ -24,6 +25,7 @@ mod index;
 mod install;
 mod preview;
 mod rail;
+mod update;
 
 pub(crate) async fn run(
     host: &Entity<PluginHost>,
