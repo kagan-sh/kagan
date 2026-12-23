@@ -6,8 +6,8 @@ use std::time::Instant;
 use async_channel::Sender;
 use gpui::{App, AsyncApp, Context, Entity, EventEmitter, Global, Subscription, Task, WeakEntity};
 use kg_domain::{
-    EnvironmentId, Event, MessageOrigin, Op, OpResult, PendingInteractionId, PluginKeymap,
-    PluginOp, ProjectId, ThreadId,
+    EnvironmentId, Event, MessageOrigin, Op, OpResult, OptionRole, PendingInteractionId,
+    PluginKeymap, PluginOp, ProjectId, ThreadId,
 };
 use serde_json::Value;
 use tokio::sync::oneshot;
@@ -33,7 +33,7 @@ mod raise;
 pub(crate) mod refresh;
 mod reload;
 pub(crate) mod waiting;
-pub use questions::{ConfirmRole, NO_ONE_HERE};
+pub use questions::NO_ONE_HERE;
 mod screens;
 mod state;
 
@@ -42,14 +42,13 @@ pub use clock::{
     advance_usage_clock, use_agy_path, use_agy_timeout, use_claude_path, use_claude_timeout,
     use_codex_source, use_codex_timeout,
 };
-pub(crate) use clock::{changed, database, link, runtime, thread, thread_folder, time};
+pub(crate) use clock::{changed, database, link, runtime, thread_folder};
 pub(crate) use data::{PreviewMode, open_data, preview_mode};
 pub(crate) use drivers::drive;
-pub(crate) use handle::WorkspaceHandle;
+pub(crate) use handle::{WorkspaceHandle, detached};
 pub use plugins::Permit;
-pub(crate) use plugins::forward;
-pub(crate) use questions::{DeleteAnswer, approve, ask_archived_delete};
-pub(crate) use raise::{Question, raise, take_reply, withdraw};
+pub(crate) use questions::{DeleteAnswer, ask_archived_delete};
+pub(crate) use raise::{Question, take_reply};
 pub(crate) use waiting::{Raised, Reply, Waiting, WaitingKind};
 
 /// A step that waits in tests until a value is sent; outside tests `hold` returns at once.
@@ -83,6 +82,21 @@ pub(crate) async fn hold(this: &WeakEntity<Workspace>, which: Hold, cx: &mut Asy
 #[cfg(not(any(test, feature = "test")))]
 pub(crate) fn hold(_: &WeakEntity<Workspace>, _: Hold, _: &mut AsyncApp) -> std::future::Ready<()> {
     std::future::ready(())
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ConfirmRole {
+    Primary,
+    Destructive,
+}
+
+impl ConfirmRole {
+    fn option_role(self) -> OptionRole {
+        match self {
+            Self::Primary => OptionRole::Primary,
+            Self::Destructive => OptionRole::Destructive,
+        }
+    }
 }
 
 pub(crate) enum Request {

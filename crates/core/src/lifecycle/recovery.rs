@@ -1,34 +1,30 @@
 use std::collections::BTreeSet;
 
-use gpui::{AsyncApp, WeakEntity};
 use kg_domain::{
     EventKind, OpResult, Thread, ThreadId, ThreadStatus, Timestamp, ToolCall, ToolStatus,
     TurnOutcome,
 };
 use serde_json::Value;
 
-use crate::common::{closed, now};
+use crate::common::now;
 use crate::host::database::Result;
 use crate::thread::clear_pending;
+use crate::workspace::WorkspaceHandle;
 use kg_store::{OpenTurn, Store};
 
-use crate::Workspace;
-
-pub(crate) async fn sweep(this: &WeakEntity<Workspace>, cx: &mut AsyncApp) -> Result<OpResult> {
-    let handle = crate::workspace::WorkspaceHandle::new(this, cx);
-    let (changed, retirements) = crate::environment::sweep(&handle).await?;
-    let cleaned = crate::thread::sweep_archived(&handle).await?;
+pub(crate) async fn sweep(handle: &WorkspaceHandle) -> Result<OpResult> {
+    let (changed, retirements) = crate::environment::sweep(handle).await?;
+    let cleaned = crate::thread::sweep_archived(handle).await?;
     if changed || cleaned {
-        Workspace::refresh(this, cx).await?;
+        handle.refresh().await?;
     }
-    crate::environment::remove(&handle, retirements)?;
+    crate::environment::remove(handle, retirements)?;
     Ok(OpResult::Done)
 }
 
-pub(crate) async fn leftovers(this: &WeakEntity<Workspace>, cx: &mut AsyncApp) -> Result<OpResult> {
-    let handle = crate::workspace::WorkspaceHandle::new(this, cx);
-    let leftovers = crate::environment::leftovers(&handle).await?;
-    crate::environment::remove(&handle, leftovers)?;
+pub(crate) async fn leftovers(handle: &WorkspaceHandle) -> Result<OpResult> {
+    let leftovers = crate::environment::leftovers(handle).await?;
+    crate::environment::remove(handle, leftovers)?;
     Ok(OpResult::Done)
 }
 
@@ -126,14 +122,33 @@ fn interrupted_turn(open: OpenTurn) -> impl Iterator<Item = EventKind> {
     calls.chain(end)
 }
 
-pub(crate) async fn resume_programs(this: &WeakEntity<Workspace>, cx: &mut AsyncApp) -> Result<()> {
-    let database = crate::workspace::database(this, cx)?;
+pub(crate) async fn resume_programs(handle: &WorkspaceHandle) -> Result<()> {
+    let database = handle.database()?;
     let remembered = database.call(|store| resume_threads(store)).await?;
-    let chosen = this
-        .update(cx, |workspace, cx| {
-            threads_to_resume(workspace, &remembered, cx)
-        })
-        .map_err(closed)?;
+    let chosen = handle.update(|workspace, cx| {
+        let mut chosen: Vec<_> = workspace
+            .threads
+            .iter()
+            .filter_map(|(id, thread)| {
+                let record = &thread.read(cx).record;
+                if record.archived_at.is_some() {
+                    return None;
+                }
+                let starting = record.status == ThreadStatus::Starting;
+                let resume = match record.status {
+                    ThreadStatus::Active | ThreadStatus::Starting => true,
+                    ThreadStatus::Idle | ThreadStatus::Stopping => remembered.contains(id),
+                    ThreadStatus::Pending | ThreadStatus::Error => false,
+                };
+                resume.then(|| (record.created_at, id.clone(), starting))
+            })
+            .collect();
+        chosen.sort_by(|left, right| left.0.cmp(&right.0).then(left.1.cmp(&right.1)));
+        chosen
+            .into_iter()
+            .map(|(_, id, starting)| (id, starting))
+            .collect::<Vec<_>>()
+    })?;
     if chosen.is_empty() {
         if !remembered.is_empty() {
             database
@@ -149,26 +164,22 @@ pub(crate) async fn resume_programs(this: &WeakEntity<Workspace>, cx: &mut Async
             .call(move |store| set_resume_threads(store, &keep))
             .await?;
     }
-    let handle = crate::workspace::WorkspaceHandle::new(this, cx);
     for (id, starting) in &chosen {
-        if crate::thread::start_again(&handle, id.clone())
+        if crate::thread::start_again(handle, id.clone())
             .await
             .is_err()
         {
             // Idle already has the stop, and maybe the screen, from the quit. Leave it.
-            let failed = this
-                .update(cx, |workspace, cx| {
-                    let status = workspace
-                        .threads
-                        .get(id)
-                        .map(|thread| thread.read(cx).record.status);
-                    let live =
-                        matches!(workspace.shown(id), Some(crate::thread::Shown::Running(_)));
-                    !live && status.is_some_and(ThreadStatus::running)
-                })
-                .map_err(closed)?;
+            let failed = handle.update(|workspace, cx| {
+                let status = workspace
+                    .threads
+                    .get(id)
+                    .map(|thread| thread.read(cx).record.status);
+                let live = matches!(workspace.shown(id), Some(crate::thread::Shown::Running(_)));
+                !live && status.is_some_and(ThreadStatus::running)
+            })?;
             if failed {
-                note_unresumed(this, id, *starting, cx).await?;
+                note_unresumed(handle, id, *starting).await?;
             }
         }
     }
@@ -177,62 +188,28 @@ pub(crate) async fn resume_programs(this: &WeakEntity<Workspace>, cx: &mut Async
         .await
 }
 
-fn threads_to_resume(
-    workspace: &Workspace,
-    remembered: &BTreeSet<ThreadId>,
-    cx: &gpui::App,
-) -> Vec<(ThreadId, bool)> {
-    let mut chosen: Vec<_> = workspace
-        .threads
-        .iter()
-        .filter_map(|(id, thread)| {
-            let record = &thread.read(cx).record;
-            if record.archived_at.is_some() {
-                return None;
-            }
-            let starting = record.status == ThreadStatus::Starting;
-            let resume = match record.status {
-                ThreadStatus::Active | ThreadStatus::Starting => true,
-                ThreadStatus::Idle | ThreadStatus::Stopping => remembered.contains(id),
-                ThreadStatus::Pending | ThreadStatus::Error => false,
-            };
-            resume.then(|| (record.created_at, id.clone(), starting))
-        })
-        .collect();
-    chosen.sort_by(|left, right| left.0.cmp(&right.0).then(left.1.cmp(&right.1)));
-    chosen
-        .into_iter()
-        .map(|(_, id, starting)| (id, starting))
-        .collect()
-}
-
-async fn note_unresumed(
-    this: &WeakEntity<Workspace>,
-    id: &ThreadId,
-    starting: bool,
-    cx: &mut AsyncApp,
-) -> Result<()> {
-    let thread = crate::workspace::thread(this, id, cx)?;
-    let mut record = thread.read_with(cx, |thread, _| thread.record.clone());
-    let at = crate::workspace::time(this, cx)?;
-    let database = crate::workspace::database(this, cx)?;
+async fn note_unresumed(handle: &WorkspaceHandle, id: &ThreadId, starting: bool) -> Result<()> {
+    let thread = handle.thread(id)?;
+    let mut record = handle.read_entity(&thread, |thread, _| thread.record.clone());
+    let at = handle.time()?;
+    let database = handle.database()?;
     let (record, end) = database
         .call(move |store| {
             let end = fail_left(store, &mut record, at, starting)?;
             Ok((record, end))
         })
         .await?;
-    thread.update(cx, |thread, cx| {
+    handle.update_entity(&thread, |thread, cx| {
         thread.record = record;
         cx.notify();
     });
-    this.update(cx, |workspace, cx| {
+    handle.update(|workspace, cx| {
         workspace.touch();
         workspace.run_mut(id).end = Some(end);
         cx.emit(crate::WorkspaceEvent::Changed);
         cx.notify();
-    })
-    .map_err(closed)
+    })?;
+    Ok(())
 }
 
 fn fail_left(

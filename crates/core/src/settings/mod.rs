@@ -47,13 +47,7 @@ pub(crate) async fn theme(
             Ok(OpResult::Theme(settings))
         }
         ThemeOp::New { id, from } => {
-            handle
-                .run(move |this, cx| async move {
-                    let mut cx = cx;
-                    crate::workspace::drive(&this, crate::UiJob::NewTheme { id, from }, &mut cx)
-                        .await
-                })
-                .await
+            crate::workspace::drive(handle, crate::UiJob::NewTheme { id, from }).await
         }
         ThemeOp::Folder => {
             let dir = handle.update(|workspace, _| workspace.data_dir().join("themes"))?;

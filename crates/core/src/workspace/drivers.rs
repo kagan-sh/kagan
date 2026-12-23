@@ -1,14 +1,12 @@
 use std::path::Path;
 
-use gpui::{App, AsyncApp, WeakEntity};
 use kg_domain::{OpError, OpResult, UI_UNAVAILABLE};
 
-use crate::common::closed;
 use crate::dispatch::ui::{UiDispatch, UiJob};
 
 use crate::host::database::Result;
 
-use super::{PluginDispatch, Workspace};
+use super::{PluginDispatch, Workspace, WorkspaceHandle};
 
 impl Workspace {
     pub fn set_plugin_host(&mut self, dispatch: PluginDispatch) {
@@ -47,7 +45,7 @@ impl Workspace {
         self.holds.insert(crate::workspace::Hold::Vacuum, hold);
     }
     #[must_use]
-    pub fn running_programs(&self, cx: &App) -> usize {
+    pub fn running_programs(&self, cx: &gpui::App) -> usize {
         self.threads
             .values()
             .filter(|thread| thread.read(cx).running())
@@ -56,7 +54,7 @@ impl Workspace {
 
     /// Counts threads whose program title says it is busy with a reply.
     #[must_use]
-    pub fn busy_threads(&self, cx: &App) -> usize {
+    pub fn busy_threads(&self, cx: &gpui::App) -> usize {
         self.threads
             .values()
             .filter(|thread| thread.read(cx).busy())
@@ -76,16 +74,10 @@ impl Workspace {
     }
 }
 
-pub(crate) async fn drive(
-    this: &WeakEntity<Workspace>,
-    job: UiJob,
-    cx: &mut AsyncApp,
-) -> Result<OpResult> {
-    let driver = this
-        .update(cx, |workspace, _| workspace.ui.clone())
-        .map_err(closed)?;
+pub(crate) async fn drive(handle: &WorkspaceHandle, job: UiJob) -> Result<OpResult> {
+    let driver = handle.update(|workspace, _| workspace.ui.clone())?;
     match driver {
-        Some(driver) => cx.update(|cx| driver(job, cx)).await,
+        Some(driver) => handle.app(|cx| driver(job, cx)).await,
         None => match job {
             UiJob::Diff(_) => Err(OpError::NotFound("no open window".into())),
             _ => Err(OpError::Failed(UI_UNAVAILABLE.into())),

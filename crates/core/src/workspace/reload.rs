@@ -77,7 +77,8 @@ impl Workspace {
                 continue;
             };
             retried = false;
-            restore_unshown(this, unshown, cx).await?;
+            let handle = super::WorkspaceHandle::new(this, cx);
+            restore_unshown(&handle, unshown).await?;
             let done = this
                 .update(cx, |workspace, _| {
                     reply(workspace, target);

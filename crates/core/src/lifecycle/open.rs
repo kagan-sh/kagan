@@ -143,7 +143,8 @@ async fn serve_requests(
     cx: &mut AsyncApp,
 ) {
     while let Ok((request, reply)) = incoming.recv().await {
-        let result = crate::dispatch::handle(this, request, cx).await;
+        let handle = crate::workspace::WorkspaceHandle::new(this, cx);
+        let result = crate::dispatch::handle(&handle, request).await;
         // The caller dropped its task, so nobody reads the reply.
         let _ = reply.send(result);
     }
@@ -179,5 +180,5 @@ async fn resume(this: &WeakEntity<Workspace>, cx: &mut AsyncApp) -> Result<()> {
         .map_err(closed)?;
     submitted.await?;
     crate::thread::queue::recover(&handle).await?;
-    recovery::resume_programs(this, cx).await
+    recovery::resume_programs(&handle).await
 }

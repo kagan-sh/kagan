@@ -56,12 +56,8 @@ async fn delete_archived_in(
         let question = question(&set, &runtime).await;
         let ask_question = question.clone();
         let ask_requester = requester.clone();
-        let answer = handle
-            .run(move |_, cx| async move {
-                let mut cx = cx;
-                crate::workspace::ask_archived_delete(ask_question, ask_requester, &mut cx).await
-            })
-            .await;
+        let answer =
+            crate::workspace::ask_archived_delete(ask_question, ask_requester, handle).await;
         // A restore, an archive, or a folder change leaves the set behind: ask again with the
         // words the set now has. The commit passes the asked set's folders, so `delete_threads`
         // refuses a folder that changed after the question.

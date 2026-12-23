@@ -1,14 +1,18 @@
 use gpui::{App, AsyncApp, Context, Entity, WeakEntity};
-use kg_domain::{EventKind, Link, OpResult, ThreadId, Timestamp};
+use kg_domain::{EventKind, Link, OpError, OpResult, PluginKeymap, ThreadId, Timestamp};
+use tokio::sync::oneshot;
 
-use crate::common::closed;
+use crate::common::{closed, id};
 use crate::host::database::{Database, Result};
 use crate::host::program::ProgramEnvironment;
 use crate::runtime::{Runtime, RuntimeTask};
 use crate::{PluginRequest, Requester, Thread, Workspace};
 
-use super::Hold;
 use super::clock;
+use super::{
+    ConfirmRole, Hold, News, Question, Raised, Reply, Waiting, WaitingKind, WorkspaceEvent,
+    take_reply,
+};
 
 pub(crate) struct WorkspaceHandle {
     this: WeakEntity<Workspace>,
@@ -33,6 +37,10 @@ impl WorkspaceHandle {
 
     pub(crate) fn read<R>(&self, read: impl FnOnce(&Workspace, &App) -> R) -> Result<R> {
         self.this.read_with(&self.cx, read).map_err(closed)
+    }
+
+    pub(crate) fn app<R>(&self, work: impl FnOnce(&mut App) -> R) -> R {
+        self.cx.update(work)
     }
 
     pub(crate) fn database(&self) -> Result<Database> {
@@ -81,8 +89,18 @@ impl WorkspaceHandle {
         question: String,
         verb: &str,
     ) -> Result<()> {
-        let mut cx = self.cx.clone();
-        super::approve(thread_id, requester, question, verb, &mut cx).await
+        self.app(|cx| {
+            Workspace::confirm(
+                thread_id.as_ref(),
+                requester,
+                question,
+                None,
+                verb,
+                ConfirmRole::Destructive,
+                cx,
+            )
+        })
+        .await
     }
 
     pub(crate) async fn run<R, Fut>(
@@ -197,24 +215,121 @@ impl WorkspaceHandle {
     }
 
     pub(crate) async fn forward(&self, request: PluginRequest) -> Result<OpResult> {
-        let mut cx = self.cx.clone();
-        super::forward(&self.this, request, &mut cx).await
+        let host = self.update(|workspace, _| workspace.plugins.clone())?;
+        match (host, request) {
+            (Some(host), request) => self.app(|cx| host(request, cx)).await,
+            (None, PluginRequest::Warnings) => Ok(OpResult::Warnings(Vec::new())),
+            (None, PluginRequest::Commands) => Ok(OpResult::PluginCommands(Vec::new())),
+            (None, PluginRequest::Tools { .. }) => Ok(OpResult::Tools {
+                instructions: None,
+                tools: Vec::new(),
+            }),
+            (None, PluginRequest::CallTool { name, .. }) => Err(OpError::NotFound(format!(
+                "agent tool {name} is unavailable; no plugin host is loaded"
+            ))),
+            (None, PluginRequest::Instruct { .. }) => Ok(OpResult::Output(Some(String::new()))),
+            (None, PluginRequest::Logs) => Ok(OpResult::PluginLogs(Vec::new())),
+            (None, PluginRequest::Keymap(PluginKeymap::Get)) => {
+                Ok(OpResult::Setting(serde_json::json!({})))
+            }
+            (None, PluginRequest::Keymap(PluginKeymap::Conflict { .. })) => {
+                Ok(OpResult::Text(String::new()))
+            }
+            (None, PluginRequest::SafeMode(_)) => Ok(OpResult::Done),
+            (None, PluginRequest::SafeModeActive) => Ok(OpResult::Setting(serde_json::Value::Null)),
+            (None, PluginRequest::Plugin(..) | PluginRequest::Keymap(_)) => {
+                Err(OpError::Invalid("plugin host is not available".into()))
+            }
+        }
     }
 
     pub(crate) async fn raise(
         &self,
         thread: &Entity<Thread>,
-        question: super::Question,
-        answer: async_channel::Sender<super::Reply>,
+        question: Question,
+        answer: async_channel::Sender<Reply>,
         for_a_person: bool,
-    ) -> Result<super::Raised> {
-        let mut cx = self.cx.clone();
-        super::raise(&self.this, thread, question, answer, for_a_person, &mut cx).await
+    ) -> Result<Raised> {
+        let interaction = kg_domain::PendingInteraction {
+            id: kg_domain::PendingInteractionId(id("interaction")),
+            thread_id: self.read_entity(thread, |thread, _| thread.record.id.clone()),
+            title: question.title,
+            options: question.options,
+            fields: question.fields,
+            detail: question.detail,
+            other: question.other,
+            created_at: self.time()?,
+        };
+        let saved = interaction.clone();
+        let database = self.database()?;
+        let attention_before = database
+            .call(move |store| {
+                let before = store
+                    .thread(&saved.thread_id)?
+                    .map_or(saved.created_at, |thread| thread.latest_attention_at);
+                store.put_pending_interaction(&saved)?;
+                store.set_attention(&saved.thread_id, saved.created_at)?;
+                Ok(before)
+            })
+            .await?;
+        let thread_id = interaction.thread_id.clone();
+        let interaction_id = interaction.id.clone();
+        let created_at = interaction.created_at;
+        let asked_title = interaction.title.clone();
+        let raised = Raised {
+            id: interaction_id.clone(),
+            thread_id: thread_id.clone(),
+            asked_at: created_at,
+            attention_before,
+        };
+        self.update(|workspace, cx| {
+            (workspace.tell_parent)(workspace, &thread_id, News::Asked(&asked_title), cx);
+            if for_a_person {
+                cx.emit(WorkspaceEvent::Notice(
+                    thread_id.clone(),
+                    kg_domain::NotifyReason::Asked,
+                ));
+            }
+            let waiting = Waiting {
+                kind: WaitingKind::Thread(thread_id),
+                answer,
+                for_a_person,
+            };
+            workspace.pending.insert(interaction_id, waiting);
+            thread.update(cx, |thread, cx| {
+                thread.record.latest_attention_at = created_at;
+                cx.notify();
+            });
+            workspace.touch();
+            cx.emit(WorkspaceEvent::Changed);
+            cx.notify();
+        })?;
+        Ok(raised)
     }
 
-    pub(crate) async fn withdraw(&self, raised: super::Raised) -> Result<()> {
-        let mut cx = self.cx.clone();
-        super::withdraw(&self.this, raised, &mut cx).await
+    pub(crate) async fn withdraw(&self, raised: Raised) -> Result<()> {
+        let database = self.update(|workspace, _| {
+            take_reply(workspace, &raised.id);
+            workspace.database.clone()
+        })?;
+        database
+            .call(move |store| {
+                if let Err(error) = store.delete_pending_interaction(&raised.id)
+                    && !matches!(error, kg_store::Error::NotFound { .. })
+                {
+                    return Err(error);
+                }
+                if store
+                    .thread(&raised.thread_id)?
+                    .is_some_and(|thread| thread.latest_attention_at == raised.asked_at)
+                {
+                    store.set_attention(&raised.thread_id, raised.attention_before)?;
+                }
+                Ok(())
+            })
+            .await?;
+        self.refresh().await?;
+        self.changed()
     }
 
     pub(crate) fn subscribe(
@@ -241,4 +356,18 @@ impl WorkspaceHandle {
             })
         })
     }
+}
+
+pub(crate) fn detached(
+    cx: &mut App,
+    this: WeakEntity<Workspace>,
+    work: impl AsyncFnOnce(WorkspaceHandle) -> Result<OpResult> + 'static,
+) -> gpui::Task<Result<OpResult>> {
+    let (reply, receive) = oneshot::channel();
+    cx.spawn(async move |cx| {
+        let handle = WorkspaceHandle::new(&this, cx);
+        let _ = reply.send(work(handle).await);
+    })
+    .detach();
+    cx.spawn(async move |_| receive.await.map_err(|_| closed("workspace closed"))?)
 }

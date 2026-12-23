@@ -1,12 +1,11 @@
-use gpui::{App, AsyncApp, WeakEntity};
 use kg_domain::ThreadId;
 use kg_store::ScreenRow;
 
-use crate::common::{closed, missing};
+use crate::common::missing;
 use crate::host::database::Result;
 use crate::runtime::RuntimeTask;
 
-use super::{Workspace, WorkspaceEvent};
+use super::{Workspace, WorkspaceEvent, WorkspaceHandle};
 
 impl Workspace {
     fn end(&self, id: &ThreadId) -> Option<&crate::end::End> {
@@ -35,7 +34,11 @@ impl Workspace {
     }
     /// Clones `View` on the foreground and builds the newest `cap` bytes of plain text on
     /// the runtime.
-    pub fn thread_output(id: &ThreadId, cap: usize, cx: &mut App) -> RuntimeTask<Result<String>> {
+    pub fn thread_output(
+        id: &ThreadId,
+        cap: usize,
+        cx: &mut gpui::App,
+    ) -> RuntimeTask<Result<String>> {
         let (lines, runtime) = {
             let workspace = Self::global(cx).read(cx);
             (
@@ -79,14 +82,13 @@ pub(super) fn remember(workspace: &mut Workspace, screens: Vec<ScreenRow>) -> Ve
 }
 
 pub(super) async fn restore_unshown(
-    this: &WeakEntity<Workspace>,
+    handle: &WorkspaceHandle,
     screens: Vec<ScreenRow>,
-    cx: &mut AsyncApp,
 ) -> Result<()> {
     if screens.is_empty() {
         return Ok(());
     }
-    let database = crate::workspace::database(this, cx)?;
+    let database = handle.database()?;
     let replays = database
         .call(move |store| {
             let mut replays = Vec::new();
@@ -98,7 +100,7 @@ pub(super) async fn restore_unshown(
             Ok(replays)
         })
         .await?;
-    let runtime = crate::workspace::runtime(this, cx)?;
+    let runtime = handle.runtime()?;
     let restored = runtime
         .spawn_blocking(move || {
             replays
@@ -117,7 +119,7 @@ pub(super) async fn restore_unshown(
                 .collect::<Vec<_>>()
         })
         .await;
-    this.update(cx, |workspace, cx| {
+    handle.update(|workspace, cx| {
         let mut shown = false;
         for (id, started_seq, finished) in restored {
             let Some(run) = workspace.runs.get_mut(&id) else {
@@ -133,5 +135,4 @@ pub(super) async fn restore_unshown(
             cx.notify();
         }
     })
-    .map_err(closed)
 }

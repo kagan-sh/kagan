@@ -2,7 +2,6 @@ use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use gpui::{AsyncApp, WeakEntity};
 use kg_domain::{
     DiagnosticsOp, EventKind, LogCounts, OpError, OpResult, Plugin, PluginLog, Thread, ThreadId,
     ThreadStatus, is_git_source,
@@ -11,34 +10,25 @@ use kg_store::{ScreenRow, Store};
 use kg_terminal::SNAPSHOT_MAX;
 
 use crate::PluginRequest;
-use crate::common::closed;
 use crate::end::End;
 use crate::host::database::Result;
-use crate::workspace::Workspace;
+use crate::workspace::WorkspaceHandle;
 
-pub(crate) async fn export(
-    this: &WeakEntity<Workspace>,
-    op: DiagnosticsOp,
-    cx: &mut AsyncApp,
-) -> Result<OpResult> {
+pub(crate) async fn export(handle: &WorkspaceHandle, op: DiagnosticsOp) -> Result<OpResult> {
     let DiagnosticsOp::Export { path } = op;
-    let (database, data_dir, terminals) = this
-        .update(cx, |workspace, _| {
-            (
-                workspace.database.clone(),
-                workspace.data_dir.clone(),
-                workspace.live_containments(),
-            )
-        })
-        .map_err(closed)?;
+    let (database, data_dir, terminals) = handle.update(|workspace, _| {
+        (
+            workspace.database.clone(),
+            workspace.data_dir.clone(),
+            workspace.live_containments(),
+        )
+    })?;
     let facts = database.call(|store| Facts::read(store)).await?;
-    let OpResult::PluginLogs(logs) =
-        crate::workspace::forward(this, PluginRequest::Logs, cx).await?
-    else {
+    let OpResult::PluginLogs(logs) = handle.forward(PluginRequest::Logs).await? else {
         return Err(OpError::Failed("plugin host returned no logs".into()));
     };
     let text = render(&facts, &data_dir, &terminals, &logs);
-    let runtime = crate::workspace::runtime(this, cx)?;
+    let runtime = handle.runtime()?;
     let path = runtime
         .spawn_blocking(move || {
             let path = match path {
