@@ -5,9 +5,10 @@ use std::path::{Path, PathBuf};
 
 use kg_domain::{GIT_SOURCE, IndexEntry, Listing, OpError, is_git_source};
 
+use super::repository::Index;
 use crate::Result;
 use crate::manifest::inside;
-use crate::source::{Index, Source, clone, git, public};
+use crate::source::{Source, clone, git, public};
 
 const FILE: &str = ".kagan/index.json";
 const SAVED: &str = "indexes.json";
