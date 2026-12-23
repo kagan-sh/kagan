@@ -72,7 +72,11 @@ pub(super) fn preset_row(window: &mut Window, cx: &mut App) -> Row {
     let folder = design::Button::secondary("layout-folder", "Open layouts folder")
         .focus(&folder_focus)
         .on_click(|_, _, cx| {
-            let dir = crate::HostClient::global(cx).data_dir(cx).join("layouts");
+            let Some(data_dir) = crate::HostClient::global(cx).data_dir(cx) else {
+                kg_core::log::error(format_args!("a remote host has no local layouts folder"));
+                return;
+            };
+            let dir = data_dir.join("layouts");
             if let Err(error) = std::fs::create_dir_all(&dir) {
                 kg_core::log::error(format_args!("could not make the layouts folder: {error}"));
                 return;

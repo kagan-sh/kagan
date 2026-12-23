@@ -364,6 +364,40 @@ fn replacing_remote_host_client_releases_previous_events_bridge(cx: &mut TestApp
     server.join().unwrap();
 }
 
+#[gpui::test]
+fn remote_client_falls_back_for_host_only_seams(cx: &mut TestAppContext) {
+    let _data = crate::tests::kagan::theme_only(cx);
+    cx.executor().allow_parking();
+    let (done_tx, done_rx) = std::sync::mpsc::channel::<()>();
+    let (addr, server) = spawn_server(None, move |_, _| {
+        let _ = done_rx.recv();
+    });
+    let remote = RemoteHostClient::connect(loopback(addr, None)).unwrap();
+    cx.update(|cx| HostClient::install_remote(remote, cx));
+    let approve = cx.update(|cx| {
+        let client = HostClient::global(cx);
+        let missing_thread = ThreadId("thr_missing".into());
+        assert!(client.workspace().is_none());
+        assert!(client.data_dir(cx).is_none());
+        assert!(client.keymap_error(cx).is_none());
+        assert!(client.approvals(cx).is_empty());
+        assert!(client.grid(&missing_thread, None, cx).is_none());
+        assert!(!client.recovery(&missing_thread, cx));
+        assert!(client.end_line(&missing_thread, cx).is_none());
+        assert!(client.stopped_line(&missing_thread, cx).is_none());
+        assert!(client.saved_icon_for_line("missing", cx).is_none());
+        assert_eq!(client.sidebar(cx).threads.len(), 0);
+        client.approve_setup(ProjectId("prj_missing".into()), "hash", true, cx)
+    });
+    let error = cx
+        .foreground_executor()
+        .block_test(approve)
+        .expect_err("remote approve_setup");
+    assert!(matches!(error, OpError::Invalid(_)));
+    done_tx.send(()).unwrap();
+    server.join().unwrap();
+}
+
 #[test]
 fn core_events_map_to_workspace_events() {
     let project = ProjectId("prj_test".into());

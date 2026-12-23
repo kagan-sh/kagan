@@ -388,8 +388,9 @@ impl Kagan {
     }
 
     pub(super) fn remember_worktree_root(&mut self, cx: &App) {
-        let root = crate::HostClient::global(cx).data_dir(cx).join("worktrees");
-        self.start.worktree_root = folder::shown_path(&root);
+        self.start.worktree_root = crate::HostClient::global(cx)
+            .data_dir(cx)
+            .map_or_default(|data_dir| folder::shown_path(&data_dir.join("worktrees")));
     }
 
     pub(in crate::kagan) fn new_thread_here(

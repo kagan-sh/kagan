@@ -377,10 +377,12 @@ impl HostClient {
     }
 
     #[must_use]
-    pub fn data_dir(&self, cx: &App) -> PathBuf {
+    pub fn data_dir(&self, cx: &App) -> Option<PathBuf> {
         match &self.transport {
-            HostTransport::InProcess(workspace) => workspace.read(cx).data_dir().to_path_buf(),
-            HostTransport::Remote(_) => PathBuf::new(),
+            HostTransport::InProcess(workspace) => {
+                Some(workspace.read(cx).data_dir().to_path_buf())
+            }
+            HostTransport::Remote(_) => None,
         }
     }
 
