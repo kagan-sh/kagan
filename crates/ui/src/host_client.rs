@@ -1,11 +1,15 @@
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
-use gpui::{App, Entity, Global, Task};
-use kg_core::{Approval, CoreEventSubscription, Grid, Workspace, WorkspaceSnapshot};
+use gpui::{App, AppContext as _, Context, Entity, EventEmitter, Global, Subscription, Task};
+use kg_core::{
+    Approval, CoreEvent, CoreEventItem, CoreEventSubscription, Grid, Workspace, WorkspaceEvent,
+    WorkspaceSnapshot,
+};
 use kg_domain::{
-    Environment, EnvironmentId, MessageOrigin, Op, OpError, OpResult, PendingInteractionId,
-    Project, ProjectId, Thread, ThreadId, ThreadIndicator,
+    Environment, EnvironmentId, Forks, MessageOrigin, Op, OpError, OpResult, PendingInteractionId,
+    Project, ProjectId, QueuedMessage, Sidebar, Thread, ThreadId, ThreadIndicator, ThreadStatus,
+    Timestamp,
 };
 use kg_protocol::GridSnapshot;
 use serde_json::Value;
@@ -16,9 +20,27 @@ mod remote_test;
 
 pub use remote::{RemoteHostClient, RemoteTarget};
 
+struct HostEvents;
+
+impl EventEmitter<WorkspaceEvent> for HostEvents {}
+
+fn workspace_event(event: &CoreEvent) -> WorkspaceEvent {
+    match event {
+        CoreEvent::WorkspaceChanged { .. } => WorkspaceEvent::Changed,
+        CoreEvent::ThreadEvent { project_id, event } => WorkspaceEvent::Event {
+            event: event.clone(),
+            project_id: project_id.clone(),
+        },
+        CoreEvent::ScreenDirty { thread_id, extra } => {
+            WorkspaceEvent::Screen(thread_id.clone(), *extra)
+        }
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct HostClient {
     transport: HostTransport,
+    events: Entity<HostEvents>,
 }
 
 #[derive(Clone, Debug)]
@@ -32,14 +54,38 @@ impl Global for HostClient {}
 impl HostClient {
     pub fn install_in_process(cx: &mut App) {
         let workspace = Workspace::global(cx);
+        let events = cx.new(|_| HostEvents);
+        let sink = events.clone();
+        cx.subscribe(&workspace, move |_, event: &WorkspaceEvent, cx| {
+            sink.update(cx, |_, cx| cx.emit(event.clone()));
+        })
+        .detach();
         cx.set_global(Self {
             transport: HostTransport::InProcess(workspace),
+            events,
         });
     }
 
     pub fn install_remote(remote: RemoteHostClient, cx: &mut App) {
+        let events = cx.new(|_| HostEvents);
+        let sink = events.clone();
+        let mut subscription = remote.subscribe_events();
+        cx.spawn(async move |cx| {
+            loop {
+                match subscription.recv().await {
+                    CoreEventItem::Event(event) => {
+                        let event = workspace_event(&event);
+                        cx.update(|cx| sink.update(cx, |_, cx| cx.emit(event)));
+                    }
+                    CoreEventItem::Lagged(_) => {}
+                    CoreEventItem::Closed => break,
+                }
+            }
+        })
+        .detach();
         cx.set_global(Self {
             transport: HostTransport::Remote(remote),
+            events,
         });
     }
 
@@ -177,6 +223,16 @@ impl HostClient {
         }
     }
 
+    pub fn subscribe_workspace<T, F>(&self, cx: &mut Context<T>, mut on_event: F) -> Subscription
+    where
+        T: 'static,
+        F: FnMut(&mut T, &WorkspaceEvent, &mut Context<T>) + 'static,
+    {
+        cx.subscribe(&self.events, move |this, _, event, cx| {
+            on_event(this, event, cx);
+        })
+    }
+
     #[must_use]
     pub fn approvals(&self, cx: &App) -> Vec<Approval> {
         match &self.transport {
@@ -229,6 +285,85 @@ impl HostClient {
     }
 
     #[must_use]
+    pub fn sidebar(&self, cx: &App) -> Sidebar {
+        match &self.transport {
+            HostTransport::InProcess(workspace) => workspace.read(cx).sidebar(cx),
+            HostTransport::Remote(remote) => {
+                let snapshot = remote.snapshot();
+                Sidebar::new(
+                    snapshot.projects.clone(),
+                    snapshot.sections.clone(),
+                    snapshot.threads.clone(),
+                )
+            }
+        }
+    }
+
+    #[must_use]
+    pub fn thread_state(&self, id: &ThreadId, cx: &App) -> Option<(ThreadStatus, bool)> {
+        match &self.transport {
+            HostTransport::InProcess(workspace) => workspace.read(cx).thread(id).map(|thread| {
+                let thread = thread.read(cx);
+                (thread.record().status, thread.busy())
+            }),
+            HostTransport::Remote(remote) => remote
+                .thread(id)
+                .map(|thread| (thread.status, thread.status.live())),
+        }
+    }
+
+    #[must_use]
+    pub fn forks(&self, id: &ThreadId, cx: &App) -> Forks {
+        match &self.transport {
+            HostTransport::InProcess(workspace) => workspace
+                .read(cx)
+                .thread(id)
+                .map_or(Forks::None, |thread| thread.read(cx).forks().clone()),
+            HostTransport::Remote(_) => Forks::None,
+        }
+    }
+
+    #[must_use]
+    pub fn queued(&self, id: &ThreadId, cx: &App) -> Vec<QueuedMessage> {
+        match &self.transport {
+            HostTransport::InProcess(workspace) => workspace.read(cx).queued(id).to_vec(),
+            HostTransport::Remote(_) => Vec::new(),
+        }
+    }
+
+    #[must_use]
+    pub fn clock_now(&self, cx: &App) -> Timestamp {
+        match &self.transport {
+            HostTransport::InProcess(workspace) => workspace.read(cx).clock_now(),
+            HostTransport::Remote(_) => Timestamp(kg_domain::unix_now().saturating_mul(1000)),
+        }
+    }
+
+    #[must_use]
+    pub fn recovery(&self, id: &ThreadId, cx: &App) -> bool {
+        match &self.transport {
+            HostTransport::InProcess(workspace) => workspace.read(cx).recovery(id),
+            HostTransport::Remote(_) => false,
+        }
+    }
+
+    #[must_use]
+    pub fn end_line(&self, id: &ThreadId, cx: &App) -> Option<String> {
+        match &self.transport {
+            HostTransport::InProcess(workspace) => workspace.read(cx).end_line(id),
+            HostTransport::Remote(_) => None,
+        }
+    }
+
+    #[must_use]
+    pub fn stopped_line(&self, id: &ThreadId, cx: &App) -> Option<String> {
+        match &self.transport {
+            HostTransport::InProcess(workspace) => workspace.read(cx).stopped_line(id),
+            HostTransport::Remote(_) => None,
+        }
+    }
+
+    #[must_use]
     pub fn thread_indicator(&self, thread: &Thread, cx: &App) -> ThreadIndicator {
         match &self.transport {
             HostTransport::InProcess(workspace) => workspace.read(cx).thread_indicator(thread, cx),
@@ -254,271 +389,4 @@ impl HostClient {
 }
 
 #[cfg(test)]
-mod tests {
-    use std::collections::BTreeMap;
-    use std::sync::Arc;
-
-    use gpui::{Task, TestAppContext};
-    use kg_core::{ConfirmRole, CoreEvent, CoreEventItem, Workspace};
-    use kg_domain::{
-        AskField, MessageOrigin, Op, OpError, OpResult, PluginId, PreferenceOp, ThreadId, ThreadOp,
-        prefs,
-    };
-    use serde_json::json;
-
-    use super::HostClient;
-
-    fn pending(cx: &mut TestAppContext, id: &ThreadId) -> Vec<kg_domain::PendingInteraction> {
-        let task = cx.update(|cx| {
-            HostClient::global(cx)
-                .dispatch(Op::Thread(ThreadOp::Interactions { id: id.clone() }), cx)
-        });
-        let OpResult::Interactions(list) = cx.foreground_executor().block_test(task).unwrap()
-        else {
-            panic!("interactions");
-        };
-        list
-    }
-
-    #[gpui::test]
-    fn in_process_client_installs_as_global_and_caches_snapshots(cx: &mut TestAppContext) {
-        let _data = crate::tests::kagan::theme_only(cx);
-        assert!(cx.update(|cx| cx.has_global::<HostClient>()));
-        cx.update(|cx| {
-            assert_eq!(
-                HostClient::global(cx).workspace().cloned(),
-                Some(Workspace::global(cx))
-            );
-        });
-        let first = cx.update(|cx| HostClient::global(cx).snapshot(cx));
-        let second = cx.update(|cx| HostClient::global(cx).snapshot(cx));
-        let direct = cx.update(|cx| Workspace::global(cx).read(cx).snapshot(cx));
-        assert!(Arc::ptr_eq(&first, &second));
-        assert!(Arc::ptr_eq(&first, &direct));
-    }
-
-    #[gpui::test]
-    fn in_process_client_dispatches_ops_and_reads_grids(cx: &mut TestAppContext) {
-        let _data = crate::tests::kagan::theme_only(cx);
-        let get = cx.update(|cx| {
-            HostClient::global(cx).dispatch(
-                Op::Preference(PreferenceOp::Get {
-                    key: prefs::DENSITY.into(),
-                }),
-                cx,
-            )
-        });
-        let OpResult::Setting(value) = cx.foreground_executor().block_test(get).unwrap() else {
-            panic!("setting");
-        };
-        assert_eq!(value, json!(null));
-        let set = cx.update(|cx| {
-            HostClient::global(cx).dispatch(
-                Op::Preference(PreferenceOp::Set {
-                    key: prefs::CONFIRM_ARCHIVE.into(),
-                    value: json!(true),
-                }),
-                cx,
-            )
-        });
-        let OpResult::Setting(value) = cx.foreground_executor().block_test(set).unwrap() else {
-            panic!("setting");
-        };
-        assert_eq!(value, json!(true));
-        let origin = MessageOrigin::Plugin {
-            plugin_id: PluginId("dev.test.plugin".into()),
-            user_gesture: true,
-        };
-        let get = cx.update(|cx| {
-            HostClient::global(cx).dispatch_with_origin(
-                Op::Preference(PreferenceOp::Get {
-                    key: prefs::CONFIRM_ARCHIVE.into(),
-                }),
-                origin,
-                cx,
-            )
-        });
-        let OpResult::Setting(value) = cx.foreground_executor().block_test(get).unwrap() else {
-            panic!("setting");
-        };
-        assert_eq!(value, json!(true));
-        let id = ThreadId("thr_missing".into());
-        assert!(cx.update(|cx| HostClient::global(cx).grid(&id, None, cx).is_none()));
-    }
-
-    #[gpui::test]
-    fn in_process_client_answers_standalone_approvals(cx: &mut TestAppContext) {
-        let _data = crate::tests::kagan::theme_only(cx);
-        let asked = cx.update(|cx| {
-            Workspace::ask_for_person(
-                None,
-                None,
-                "Install?".into(),
-                Workspace::confirm_options("Install", ConfirmRole::Primary),
-                cx,
-            )
-        });
-        let id = cx.update(|cx| {
-            let client = HostClient::global(cx);
-            let approvals = client.approvals(cx);
-            let approval = approvals.first().expect("approval waiting");
-            assert!(client.needs_a_person(&approval.id, cx));
-            approval.id.clone()
-        });
-        let answered = cx.update(|cx| {
-            HostClient::global(cx).answer_standalone(id.clone(), "approve".into(), cx)
-        });
-        assert!(matches!(
-            cx.foreground_executor().block_test(answered).unwrap(),
-            OpResult::Done
-        ));
-        cx.update(|cx| {
-            let client = HostClient::global(cx);
-            assert!(client.approvals(cx).is_empty());
-            assert!(!client.needs_a_person(&id, cx));
-        });
-        assert_eq!(
-            cx.foreground_executor().block_test(asked).unwrap(),
-            "approve"
-        );
-    }
-
-    fn ask(
-        cx: &mut TestAppContext,
-        thread: &ThreadId,
-        fields: Option<Vec<AskField>>,
-    ) -> Task<Result<OpResult, OpError>> {
-        cx.update(|cx| {
-            HostClient::global(cx).dispatch(
-                Op::Thread(ThreadOp::Ask {
-                    id: thread.clone(),
-                    title: "Ship it?".into(),
-                    options: Workspace::confirm_options("Ship", ConfirmRole::Primary),
-                    describe: Vec::new(),
-                    other: false,
-                    fields,
-                }),
-                cx,
-            )
-        })
-    }
-
-    #[gpui::test]
-    fn in_process_client_answers_thread_questions_with_fields(cx: &mut TestAppContext) {
-        let _data = crate::tests::kagan::host_then(cx, |_| {});
-        let thread = crate::tests::kagan::run_shell(cx);
-        let asked = ask(
-            cx,
-            &thread,
-            Some(vec![AskField::String {
-                id: "name".into(),
-                label: "Name".into(),
-                placeholder: None,
-                default: None,
-            }]),
-        );
-        crate::tests::kagan::wait_until(cx, |cx| !pending(cx, &thread).is_empty());
-        let interaction = pending(cx, &thread).remove(0).id;
-        let fields = BTreeMap::from([("name".to_owned(), json!("Ada"))]);
-        let answered = cx.update(|cx| {
-            HostClient::global(cx).answer(&thread, interaction, "approve".into(), fields, cx)
-        });
-        assert!(matches!(
-            cx.foreground_executor().block_test(answered).unwrap(),
-            OpResult::Done
-        ));
-        let OpResult::Answered { option, .. } = cx.foreground_executor().block_test(asked).unwrap()
-        else {
-            panic!("answered");
-        };
-        assert_eq!(option, "approve");
-    }
-
-    #[gpui::test]
-    fn in_process_client_cancels_thread_questions(cx: &mut TestAppContext) {
-        let _data = crate::tests::kagan::host_then(cx, |_| {});
-        let thread = crate::tests::kagan::run_shell(cx);
-        let asked = ask(cx, &thread, None);
-        crate::tests::kagan::wait_until(cx, |cx| !pending(cx, &thread).is_empty());
-        let interaction = pending(cx, &thread).remove(0).id;
-        let cancelled =
-            cx.update(|cx| HostClient::global(cx).cancel_question(&thread, interaction, cx));
-        assert!(matches!(
-            cx.foreground_executor().block_test(cancelled).unwrap(),
-            OpResult::Done
-        ));
-        let asked = cx.foreground_executor().block_test(asked).unwrap();
-        assert!(matches!(
-            asked,
-            OpResult::Answered { option, .. } if option == "cancel"
-        ));
-        assert!(pending(cx, &thread).is_empty());
-    }
-
-    #[gpui::test]
-    fn in_process_client_delegates_grid_reads(cx: &mut TestAppContext) {
-        let _data = crate::tests::kagan::host_then(cx, |_| {});
-        let thread = crate::tests::kagan::run_shell(cx);
-        let program = cx.update(|cx| HostClient::global(cx).grid(&thread, None, cx));
-        let direct = cx.update(|cx| Workspace::global(cx).read(cx).grid(&thread, None));
-        assert!(Arc::ptr_eq(
-            program.as_ref().expect("program grid"),
-            direct.as_ref().expect("workspace grid")
-        ));
-        assert!(
-            cx.update(|cx| HostClient::global(cx).grid(&thread, Some(0), cx))
-                .is_none()
-        );
-        let missing = ThreadId("thr_missing".into());
-        assert!(
-            cx.update(|cx| HostClient::global(cx).grid(&missing, None, cx))
-                .is_none()
-        );
-    }
-
-    #[gpui::test]
-    async fn in_process_client_receives_bus_events(cx: &mut TestAppContext) {
-        let _data = crate::tests::kagan::theme_only(cx);
-        let mut events = cx.update(|cx| HostClient::global(cx).subscribe_events(cx));
-        let set = cx.update(|cx| {
-            HostClient::global(cx).dispatch(
-                Op::Preference(PreferenceOp::Set {
-                    key: prefs::CONFIRM_ARCHIVE.into(),
-                    value: json!(false),
-                }),
-                cx,
-            )
-        });
-        cx.foreground_executor().block_test(set).unwrap();
-        let CoreEventItem::Event(event) = events.recv().await else {
-            panic!("expected a core event");
-        };
-        assert!(matches!(event.as_ref(), CoreEvent::WorkspaceChanged { .. }));
-    }
-
-    #[gpui::test]
-    fn in_process_client_reads_records_by_id(cx: &mut TestAppContext) {
-        let _data = crate::tests::kagan::host_then(cx, |_| {});
-        let thread = crate::tests::kagan::run_shell(cx);
-        let (record, project, environment) = cx.update(|cx| {
-            let client = HostClient::global(cx);
-            let record = client.thread(&thread, cx).expect("thread");
-            let project = client.project(&record.project_id, cx).expect("project");
-            let environment = client
-                .environment(record.environment_id.as_ref().expect("environment id"), cx)
-                .expect("environment");
-            (record, project, environment)
-        });
-        assert_eq!(record.id, thread);
-        assert_eq!(project.id, record.project_id);
-        assert_eq!(environment.project_id, record.project_id);
-        cx.update(|cx| {
-            let client = HostClient::global(cx);
-            let missing = kg_domain::ThreadId("thr_missing".into());
-            assert!(client.thread(&missing, cx).is_none());
-            let missing = kg_domain::ProjectId("prj_missing".into());
-            assert!(client.project(&missing, cx).is_none());
-            assert!(client.saved_icon_for_line("missing", cx).is_none());
-        });
-    }
-}
+mod tests;

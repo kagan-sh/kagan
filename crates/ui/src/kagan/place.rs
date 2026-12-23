@@ -1,5 +1,4 @@
 use gpui::{App, SharedString};
-use kg_core::Workspace;
 use kg_domain::{EnvironmentProvider, Thread};
 
 pub(super) struct Place {
@@ -31,19 +30,17 @@ impl Place {
 }
 
 pub(super) fn of(thread: &Thread, cx: &App) -> Option<Place> {
-    let workspace = Workspace::global(cx);
-    let workspace = workspace.read(cx);
+    let client = crate::HostClient::global(cx);
     let Some(id) = thread.environment_id.as_ref() else {
-        let project = workspace.project(&thread.project_id)?;
-        let path = &project.read(cx).record().path;
+        let project = client.project(&thread.project_id, cx)?;
+        let path = &project.path;
         return Some(Place {
             provider: None,
             folder: path.file_name()?.to_string_lossy().into_owned().into(),
             branch: None,
         });
     };
-    let environment = workspace.environment(id)?;
-    let environment = environment.read(cx).record();
+    let environment = client.environment(id, cx)?;
     let folder = environment.path.file_name()?.to_string_lossy().into_owned();
     let branch = (environment.provider == EnvironmentProvider::Worktree)
         .then(|| environment.branch.clone().unwrap_or_else(|| folder.clone()));

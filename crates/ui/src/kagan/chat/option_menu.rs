@@ -1,7 +1,6 @@
 use crate::kagan::chat::option_menu::state::{Menu, ModelEntry, ProviderTab, SEARCH};
 use crate::kagan::chat::thread_option::MODEL;
 use gpui::{Context, Focusable as _, Window};
-use kg_core::Workspace;
 use kg_domain::{Op, OpResult, ProgramOp, ProviderCatalog, ThreadOption};
 use kg_kit::component::input::InputEvent;
 
@@ -184,14 +183,12 @@ impl Menu {
 
 impl ChatView {
     pub(super) fn open_option_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let (stem, label) = Workspace::global(cx)
-            .read(cx)
-            .thread(&self.thread)
+        let (stem, label) = crate::HostClient::global(cx)
+            .thread(&self.thread, cx)
             .map_or_default(|thread| {
-                let record = thread.read(cx).record();
-                let stem = kg_domain::split_program(&record.provider)
-                    .map_or_else(|_| record.provider.clone(), |(command, _)| command);
-                (stem, kg_domain::program_label(&record.provider))
+                let stem = kg_domain::split_program(&thread.provider)
+                    .map_or_else(|_| thread.provider.clone(), |(command, _)| command);
+                (stem, kg_domain::program_label(&thread.provider))
             });
         let menu = Menu::new(
             &self.transcript.options,

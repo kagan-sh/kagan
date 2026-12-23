@@ -3,7 +3,6 @@ use gpui::{
     Anchor, AnyElement, App, Context, Focusable as _, InteractiveElement as _, IntoElement,
     ParentElement as _, StatefulInteractiveElement as _, Styled as _, Window, div, px,
 };
-use kg_core::Workspace;
 use kg_domain::ProjectId;
 use kg_kit::component::ActiveTheme as _;
 use kg_kit::component::popover::Popover;
@@ -26,13 +25,11 @@ pub(super) fn chip(
     window: &mut Window,
     cx: &mut Context<ChatView>,
 ) -> Option<AnyElement> {
-    let workspace = Workspace::global(cx);
-    let workspace = workspace.read(cx);
-    let thread = workspace.thread(view.thread())?;
-    let record = thread.read(cx).record();
-    let project_id = record.project_id.clone();
-    let archived = record.archived_at.is_some();
-    let projects: Vec<kg_domain::Project> = workspace.sidebar(cx).projects;
+    let client = crate::HostClient::global(cx);
+    let thread = client.thread(view.thread(), cx)?;
+    let project_id = thread.project_id;
+    let archived = thread.archived_at.is_some();
+    let projects: Vec<kg_domain::Project> = client.sidebar(cx).projects;
     let suffixes = crate::kagan::sidebar::parent_suffixes(&projects);
     let name = crate::kagan::sidebar::project_name(&projects, &suffixes, &project_id);
     let path = projects
@@ -282,13 +279,12 @@ impl ChatView {
         if self.archived(cx) {
             return;
         }
-        let workspace = Workspace::global(cx);
-        let (projects, current) = workspace.read(cx).thread(&self.thread).map_or_else(
+        let client = crate::HostClient::global(cx);
+        let (projects, current) = client.thread(&self.thread, cx).map_or_else(
             || (Vec::new(), ProjectId::personal()),
             |thread| {
-                let record = thread.read(cx).record();
-                let projects: Vec<kg_domain::Project> = workspace.read(cx).sidebar(cx).projects;
-                (projects, record.project_id.clone())
+                let projects: Vec<kg_domain::Project> = client.sidebar(cx).projects;
+                (projects, thread.project_id)
             },
         );
         if projects.is_empty() {

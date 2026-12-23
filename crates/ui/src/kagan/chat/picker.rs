@@ -263,12 +263,11 @@ impl ChatView {
     // The things `@` offers, in the order the list groups them: this project's threads with the
     // child threads first, every project, the folders the files sit in, then the files.
     fn mention_choices(&self, cx: &App) -> Vec<Choice> {
-        let workspace = kg_core::Workspace::global(cx);
-        let workspace = workspace.read(cx);
-        let sidebar = workspace.sidebar(cx);
-        let project_id = workspace
-            .thread(&self.thread)
-            .map(|thread| thread.read(cx).record().project_id.clone());
+        let client = crate::HostClient::global(cx);
+        let sidebar = client.sidebar(cx);
+        let project_id = client
+            .thread(&self.thread, cx)
+            .map(|thread| thread.project_id);
         let mut choices = Vec::new();
         let mut threads: Vec<&kg_domain::Thread> = sidebar
             .threads

@@ -13,7 +13,6 @@ use gpui::{
     AnyElement, Context, Focusable as _, InteractiveElement as _, IntoElement, ParentElement as _,
     Role, Styled as _, Window, div, px,
 };
-use kg_core::Workspace;
 use kg_kit::component::ActiveTheme as _;
 use kg_kit::component::input::{Paste, Textarea};
 use kg_kit::component::menu::PopupMenuItem;
@@ -189,7 +188,7 @@ pub(super) fn controls_revealed(
 
 fn more(view: &ChatView, window: &mut Window, cx: &mut Context<ChatView>) -> Option<AnyElement> {
     let reuse = Reuse::of(&view.thread, cx).is_some();
-    let recovery = Workspace::global(cx).read(cx).recovery(&view.thread);
+    let recovery = crate::HostClient::global(cx).recovery(&view.thread, cx);
     if !reuse && !recovery {
         return None;
     }

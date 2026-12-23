@@ -3,7 +3,6 @@ use gpui::{
     AnyElement, App, Context, Focusable as _, InteractiveElement as _, IntoElement,
     ParentElement as _, Styled as _, WeakEntity, Window, div, px, svg,
 };
-use kg_core::Workspace;
 use kg_domain::{
     EnvironmentSpec, Link, Op, OptionChoice, ProjectKind, Run, ThreadOp, ThreadOptionValue,
 };
@@ -166,15 +165,12 @@ impl ChatView {
     }
 
     fn handoff_target(&self, cx: &App) -> Option<(kg_domain::ProjectId, EnvironmentSpec)> {
-        let workspace = Workspace::global(cx);
-        workspace.read(cx).thread(&self.thread).map(|thread| {
-            let record = thread.read(cx).record().clone();
+        let client = crate::HostClient::global(cx);
+        client.thread(&self.thread, cx).map(|record| {
             let reuse = record.environment_id.as_ref().and_then(|environment_id| {
-                workspace
-                    .read(cx)
-                    .environment(environment_id)
+                client
+                    .environment(environment_id, cx)
                     .filter(|env| {
-                        let env = env.read(cx).record();
                         env.project_id == record.project_id
                             && env.status == kg_domain::EnvironmentStatus::Ready
                     })
@@ -183,10 +179,9 @@ impl ChatView {
                     })
             });
             let environment = reuse.unwrap_or_else(|| {
-                let personal = workspace
-                    .read(cx)
-                    .project(&record.project_id)
-                    .is_some_and(|project| project.read(cx).record().kind == ProjectKind::Personal);
+                let personal = client
+                    .project(&record.project_id, cx)
+                    .is_some_and(|project| project.kind == ProjectKind::Personal);
                 if personal {
                     EnvironmentSpec::Personal
                 } else {

@@ -13,7 +13,7 @@ use gpui::{
     StrikethroughStyle, Styled as _, Subscription, Task, TextAlign, TextRun, UnderlineStyle,
     Window, actions, canvas, div, fill, outline, point, px, size,
 };
-use kg_core::{Cell, Color, Grid, Weight, Workspace, WorkspaceEvent};
+use kg_core::{Cell, Color, Grid, Weight, WorkspaceEvent};
 use kg_domain::{Op, TERMINAL_COLS, TERMINAL_ROWS, TerminalColors, ThreadId, ThreadOp};
 use kg_kit::component::ActiveTheme as _;
 
@@ -124,7 +124,7 @@ impl TerminalView {
         font_size: u8,
         cx: &mut Context<Self>,
     ) -> Self {
-        let screens = cx.subscribe(&Workspace::global(cx), |this, _, event, cx| {
+        let screens = crate::HostClient::global(cx).subscribe_workspace(cx, |this, event, cx| {
             if let WorkspaceEvent::Screen(id, terminal) = event
                 && *id == this.thread
                 && *terminal == this.terminal
@@ -363,10 +363,9 @@ impl TerminalView {
         let focus = self.focus.clone();
         // An extra terminal closes when its shell ends, so it is live while it is shown.
         let live = self.terminal.is_some()
-            || Workspace::global(cx)
-                .read(cx)
-                .thread(&self.thread)
-                .is_some_and(|thread| thread.read(cx).running());
+            || crate::HostClient::global(cx)
+                .thread(&self.thread, cx)
+                .is_some_and(|thread| thread.status.running());
         let font = crate::theme::mono_font(cx);
         let font_size = px(f32::from(self.font_size));
         div()

@@ -7,7 +7,6 @@ use gpui::{
     AnyElement, App, Context, InteractiveElement as _, IntoElement, ParentElement as _,
     StatefulInteractiveElement as _, Styled as _, Window, div, px,
 };
-use kg_core::Workspace;
 use kg_domain::ThreadStatus;
 use kg_kit::component::ActiveTheme as _;
 use kg_kit::component::tooltip::Tooltip;
@@ -27,12 +26,11 @@ pub(in crate::kagan::chat) fn empty_text(view: &ChatView, cx: &App) -> String {
 
 pub(super) fn end_line(view: &ChatView, cx: &App) -> String {
     let who = view.who(cx);
-    let workspace = Workspace::global(cx);
-    let workspace = workspace.read(cx);
-    match workspace.stopped_line(&view.thread) {
+    let client = crate::HostClient::global(cx);
+    match client.stopped_line(&view.thread, cx) {
         Some(line) => format!("{who} {line}"),
-        None => workspace
-            .end_line(&view.thread)
+        None => client
+            .end_line(&view.thread, cx)
             .unwrap_or_else(|| format!("{who} is not running.")),
     }
 }

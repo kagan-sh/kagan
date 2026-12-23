@@ -124,10 +124,9 @@ fn children_body(view: &Cards, window: &mut Window, cx: &mut Context<Cards>) -> 
         .children
         .iter()
         .map(|(id, title)| {
-            let busy = kg_core::Workspace::global(cx)
-                .read(cx)
-                .thread(id)
-                .is_some_and(|child| child.read(cx).busy());
+            let busy = crate::HostClient::global(cx)
+                .thread_state(id, cx)
+                .is_some_and(|(_, busy)| busy);
             let row = ElementId::Name(format!("chat-card-child-{}", id.0).into());
             let focus = crate::design::tab_stop(window, cx, row.clone());
             let open_name = format!("Open {title}");

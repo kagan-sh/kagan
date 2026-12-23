@@ -1,7 +1,6 @@
 use crate::design::note::ComposerNote;
 use crate::kagan::chat::view::{ChatRequest, ChatView};
 use gpui::{App, Context, Window};
-use kg_core::Workspace;
 use kg_domain::{Link, Op, OpResult, ThreadOp};
 
 impl ChatView {
@@ -32,42 +31,34 @@ impl ChatView {
     }
 
     fn has_fork_point(&self, seq: u64, cx: &App) -> bool {
-        let Some(thread) = Workspace::global(cx).read(cx).thread(&self.thread) else {
-            return false;
-        };
-        match thread.read(cx).forks() {
+        match crate::HostClient::global(cx).forks(&self.thread, cx) {
             kg_domain::Forks::Session { before } => before.contains(&seq),
             kg_domain::Forks::None => false,
         }
     }
 
     fn is_acp_thread(&self, cx: &App) -> bool {
-        Workspace::global(cx)
-            .read(cx)
-            .thread(&self.thread)
-            .is_some_and(|thread| thread.read(cx).record().link == Link::Acp)
+        crate::HostClient::global(cx)
+            .thread(&self.thread, cx)
+            .is_some_and(|thread| thread.link == Link::Acp)
     }
 
     fn is_fork_session(&self, cx: &App) -> bool {
-        Workspace::global(cx)
-            .read(cx)
-            .thread(&self.thread)
-            .is_some_and(|thread| {
-                matches!(thread.read(cx).forks(), kg_domain::Forks::Session { .. })
-            })
+        matches!(
+            crate::HostClient::global(cx).forks(&self.thread, cx),
+            kg_domain::Forks::Session { .. }
+        )
     }
 
     fn thread_busy(&self, cx: &App) -> bool {
-        Workspace::global(cx)
-            .read(cx)
-            .thread(&self.thread)
-            .is_some_and(|thread| thread.read(cx).busy())
+        crate::HostClient::global(cx)
+            .thread_state(&self.thread, cx)
+            .is_some_and(|(_, busy)| busy)
     }
 
     fn queue_empty(&self, cx: &App) -> bool {
-        Workspace::global(cx)
-            .read(cx)
-            .queued(&self.thread)
+        crate::HostClient::global(cx)
+            .queued(&self.thread, cx)
             .is_empty()
     }
 

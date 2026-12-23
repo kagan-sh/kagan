@@ -10,7 +10,6 @@ use gpui::{
     AppContext as _, Context, InteractiveElement as _, IntoElement, ParentElement as _,
     Styled as _, Window, div, px,
 };
-use kg_core::Workspace;
 use kg_domain::{EventKind, Op, Role, ThreadOp};
 use kg_kit::component::{ActiveTheme as _, WindowExt as _, v_flex};
 
@@ -57,7 +56,7 @@ impl ChatView {
                     RowKind::Turn(_) | RowKind::Work(_) | RowKind::Bundle(_)
                 )
         });
-        let waiting = Workspace::global(cx).read(cx).queued(&self.thread).len();
+        let waiting = crate::HostClient::global(cx).queued(&self.thread, cx).len();
         let weak = cx.weak_entity();
         let prompt = cx.new(|_| ConfirmPrompt {
             replies: (replies > 0).then(|| {
