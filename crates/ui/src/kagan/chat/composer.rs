@@ -1,30 +1,30 @@
-use crate::kagan::chat::view::{ActivePopover, BOX_ROWS, ChatRequest, ChatView, ComposerMenu};
-use crate::kagan::start::state::Reuse;
+mod field;
 pub(super) mod state;
+mod words;
+
 use crate::kagan::chat::composer::state::{Shown, Turn};
-use gpui::prelude::FluentBuilder as _;
+use crate::kagan::chat::view::{ActivePopover, BOX_ROWS, ChatView, ComposerMenu};
+use field::{boxed, controls_revealed};
 use gpui::{
     AnyElement, App, Bounds, Context, Focusable as _, InteractiveElement as _, IntoElement,
-    ParentElement as _, Pixels, Role, SharedString, StatefulInteractiveElement as _, Styled as _,
-    Window, div, px,
+    ParentElement as _, Pixels, SharedString, StatefulInteractiveElement as _, Styled as _, Window,
+    div, px,
 };
 use kg_core::Workspace;
 use kg_domain::{Op, PendingInteraction, ThreadOp, ThreadStatus};
 use kg_kit::component::ActiveTheme as _;
-use kg_kit::component::input::{Paste, Textarea};
-use kg_kit::component::menu::PopupMenuItem;
 use kg_kit::component::tooltip::Tooltip;
 use kg_kit::component::{Icon, Sizable as _, h_flex, v_flex};
 use kg_kit::icons::IconName;
 use std::path::PathBuf;
+pub(super) use words::empty_text;
+use words::{context_row, end_line};
 
 use super::card;
 use super::embed;
 pub(super) use crate::design::geometry::composer::COLUMN;
-use crate::design::{self, SpaceStep, alpha, geometry::composer as geo, note::ComposerNote, space};
-use crate::kagan::actions::SaveDiagnostics;
-use crate::kagan::controls::{control, dispatch, menu_item, reported};
-use crate::theme::{SpaceScale as _, TypeScale as _};
+use crate::design::{self, SpaceStep, note::ComposerNote, space};
+use crate::kagan::controls::reported;
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 
@@ -245,14 +245,11 @@ fn place(
                 cx,
             )
         }
-        _ => boxed(
-            view,
-            shown,
-            hint,
-            controls_revealed(view, window, cx),
-            window,
-            cx,
-        ),
+        _ => {
+            let revealed = controls_revealed(view, window, cx);
+            let action = action(view, shown, window, cx);
+            boxed(view, shown, hint, revealed, action, window, cx)
+        }
     }
 }
 
@@ -274,210 +271,6 @@ fn asked_card(
         &cx.weak_entity(),
         window,
         cx,
-    )
-}
-
-fn boxed(
-    view: &mut ChatView,
-    shown: &Shown,
-    hint: &str,
-    revealed: bool,
-    window: &mut Window,
-    cx: &mut Context<ChatView>,
-) -> AnyElement {
-    let border = if shown.focused {
-        cx.theme().ring
-    } else {
-        cx.theme().input
-    };
-    let empty = view.prompt.read(cx).value().trim().is_empty();
-    let stopped = (!shown.turn.running() && !empty).then(|| {
-        if shown.archived {
-            "This thread is archived.".to_owned()
-        } else {
-            end_line(view, cx)
-        }
-    });
-    let note = view
-        .notice
-        .clone()
-        .or_else(|| view.page_problem().map(ComposerNote::failed))
-        .or_else(|| stopped.map(ComposerNote::needs))
-        .or_else(|| {
-            view.command_hint(&view.prompt.read(cx).value())
-                .map(ComposerNote::hint)
-        });
-    let refs = super::refs::row(&view.thread_refs, window, cx);
-    let handoff = super::handoff::bar(view, window, cx);
-    v_flex()
-        .id("chat-box")
-        .group("chat-box")
-        .ui_container()
-        .w_full()
-        .p(px(space(SpaceStep::Md, cx)))
-        .border_1()
-        .border_color(border)
-        .rounded(cx.theme().radius)
-        .bg(cx.theme().secondary)
-        .capture_action(cx.listener(|this, _: &Paste, window, cx| this.paste_files(window, cx)))
-        .capture_key_down(cx.listener(|this, event: &gpui::KeyDownEvent, window, cx| {
-            if event.keystroke.key.eq_ignore_ascii_case("v")
-                && event.keystroke.modifiers.secondary(cx)
-            {
-                this.paste_files(window, cx);
-            }
-        }))
-        .on_drop(
-            cx.listener(|this, paths: &gpui::ExternalPaths, window, cx| {
-                this.take_drop(paths, window, cx);
-            }),
-        )
-        .children(handoff)
-        .children(refs)
-        .child(area(
-            view,
-            shown.archived || (!shown.turn.running() && view.handoff.is_none()),
-            hint,
-            cx,
-        ))
-        .children(super::attach::row(view, window, cx))
-        .children(note.map(|note| {
-            let facts = crate::ui_registry::Facts::label(note.tone().word(), note.text());
-            control(
-                "chat-note",
-                facts,
-                crate::design::note::line("chat-note-line", &note, cx),
-            )
-            .into_any_element()
-        }))
-        .child(toolbar(view, shown, revealed, window, cx))
-        .into_any_element()
-}
-
-fn area(
-    view: &ChatView,
-    stopped: bool,
-    hint: &str,
-    cx: &mut Context<ChatView>,
-) -> impl IntoElement {
-    let value = view.prompt.read(cx).value().to_string();
-    div()
-        .relative()
-        .overflow_hidden()
-        .pb(px(space(SpaceStep::Sm, cx)))
-        .child(
-            div()
-                .id("chat-prompt")
-                .ui_observe_as(Facts {
-                    role: Role::TextInput,
-                    name: "Prompt".into(),
-                    value: Some(value.into()),
-                    disabled: stopped,
-                    selected: None,
-                    focus: Some(view.prompt.read(cx).focus_handle(cx)),
-                    hint: Some(hint.into()),
-                })
-                .child(
-                    Textarea::new(&view.prompt)
-                        .bordered(false)
-                        .appearance(false)
-                        .readonly(stopped)
-                        .text_size(px(crate::theme::type_body(cx)))
-                        .small(),
-                ),
-        )
-}
-
-fn toolbar(
-    view: &mut ChatView,
-    shown: &Shown,
-    revealed: bool,
-    window: &mut Window,
-    cx: &mut Context<ChatView>,
-) -> AnyElement {
-    let menu = if shown.turn.running() || shown.archived {
-        None
-    } else {
-        more(view, window, cx)
-    };
-    let action = action(view, shown, window, cx);
-    let controls_focus = view.controls_focus.clone();
-    h_flex()
-        .items_center()
-        .gap(px(space(SpaceStep::Sm, cx)))
-        .min_w_0()
-        .child(
-            div()
-                .id("chat-controls")
-                .track_focus(&controls_focus)
-                .flex()
-                .items_center()
-                .gap_sm(cx)
-                .min_w_0()
-                .when(!revealed, |row| row.opacity(0.))
-                .group_hover("chat-box", |row| row.opacity(alpha::SHOWN))
-                .children(super::attach::plus(view, shown, window, cx))
-                .children(super::mode::controls(view, shown, window, cx))
-                .children(crate::kagan::header::prompt(window, cx))
-                .children(menu)
-                .ui_observe_as(Facts {
-                    role: Role::Group,
-                    value: Some(if revealed { "shown" } else { "hidden" }.into()),
-                    ..Facts::button("Composer controls")
-                }),
-        )
-        .child(div().flex_1())
-        .children(action)
-        .into_any_element()
-}
-
-fn controls_revealed(view: &ChatView, window: &mut Window, cx: &mut Context<ChatView>) -> bool {
-    if view.popover.is_some() {
-        return true;
-    }
-    view.prompt.read(cx).focus_handle(cx).is_focused(window)
-        || view.controls_focus.contains_focused(window, cx)
-}
-
-fn more(view: &ChatView, window: &mut Window, cx: &mut Context<ChatView>) -> Option<AnyElement> {
-    let reuse = Reuse::of(&view.thread, cx).is_some();
-    let recovery = Workspace::global(cx).read(cx).recovery(&view.thread);
-    if !reuse && !recovery {
-        return None;
-    }
-    let focus = crate::design::tab_stop(window, cx, "chat-more-focus");
-    let chat = cx.weak_entity();
-    Some(
-        design::Button::quiet("chat-more", "More")
-            .icon(IconName::Ellipsis)
-            .tooltip("More")
-            .focus(&focus)
-            .menu(move |menu, _, _| {
-                let menu = if reuse {
-                    let chat = chat.clone();
-                    menu.item(
-                        PopupMenuItem::element(|_, _| {
-                            menu_item("chat-new-thread", "New thread here…")
-                        })
-                        .on_click(move |_, _, cx| {
-                            _ = chat.update(cx, |_, cx| cx.emit(ChatRequest::NewThreadHere));
-                        }),
-                    )
-                } else {
-                    menu
-                };
-                if recovery {
-                    menu.item(
-                        PopupMenuItem::element(|_, _| {
-                            menu_item("chat-save-diagnostics", "Save diagnostics")
-                        })
-                        .on_click(dispatch(SaveDiagnostics)),
-                    )
-                } else {
-                    menu
-                }
-            })
-            .into_any_element(),
     )
 }
 
@@ -629,85 +422,4 @@ impl ChatView {
         self.sending = Some(cx.spawn(async move |_, _| std::future::pending::<()>().await));
         cx.notify();
     }
-}
-
-pub(super) fn empty_text(view: &ChatView, cx: &App) -> String {
-    let who = view.who(cx);
-    if matches!(view.thread_state(cx), Some((ThreadStatus::Starting, _))) {
-        return format!("Starting {who}…");
-    }
-    view.place(cx).map_or_else(
-        || format!("{who} is ready."),
-        |(folder, _)| format!("{who} is ready in {folder}."),
-    )
-}
-
-fn end_line(view: &ChatView, cx: &App) -> String {
-    let who = view.who(cx);
-    let workspace = Workspace::global(cx);
-    let workspace = workspace.read(cx);
-    match workspace.stopped_line(&view.thread) {
-        Some(line) => format!("{who} {line}"),
-        None => workspace
-            .end_line(&view.thread)
-            .unwrap_or_else(|| format!("{who} is not running.")),
-    }
-}
-
-fn context_row(
-    view: &mut ChatView,
-    window: &mut Window,
-    cx: &mut Context<ChatView>,
-) -> Option<AnyElement> {
-    let branch = view.place(cx).and_then(|(_, branch)| branch);
-    let usage = view.transcript.usage;
-    let project = super::project::chip(view, window, cx);
-    if branch.is_none() && usage.is_none() && project.is_none() {
-        return None;
-    }
-    Some(
-        h_flex()
-            .id("chat-context")
-            .ui_container()
-            .items_center()
-            .gap(px(space(SpaceStep::Sm, cx)))
-            .px(px(space(SpaceStep::Xs, cx)))
-            .type_caption(cx)
-            .text_color(cx.theme().muted_foreground)
-            .children(project)
-            .children(branch.map(|branch| {
-                h_flex()
-                    .id("chat-branch")
-                    .ui_observe_as(Facts::label("Branch", branch.clone()))
-                    .items_center()
-                    .gap(px(space(SpaceStep::Xs, cx)))
-                    .child(Icon::new(IconName::GitBranch).xsmall())
-                    .child(
-                        div()
-                            .max_w(px(geo::BRANCH_MAX))
-                            .text_ellipsis()
-                            .child(branch),
-                    )
-                    .into_any_element()
-            }))
-            .child(div().flex_1())
-            .children(usage.map(|(used, size)| usage_gauge(used, size)))
-            .into_any_element(),
-    )
-}
-
-fn usage_gauge(used: u64, size: u64) -> AnyElement {
-    let text = format!("{} / {}", ChatView::compact(used), ChatView::compact(size));
-    let sentence = format!(
-        "{} of {} tokens in context",
-        ChatView::compact(used),
-        ChatView::compact(size)
-    );
-    let tip = sentence.clone();
-    div()
-        .id("chat-usage")
-        .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
-        .ui_observe_as(Facts::label(sentence, text.clone()))
-        .child(text)
-        .into_any_element()
 }

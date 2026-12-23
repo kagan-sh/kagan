@@ -1,18 +1,20 @@
+mod branch;
+mod confirm;
+
 use crate::kagan::chat::part::model::{RowKind, Staged};
-use crate::kagan::chat::view::{ChatRequest, ChatView, EditTarget, Editing};
+use crate::kagan::chat::view::{ChatView, EditTarget, Editing};
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, AppContext as _, Context, Entity, Focusable as _, InteractiveElement as _,
     IntoElement, ParentElement as _, SharedString, Styled as _, WeakEntity, Window, div, px,
 };
 use kg_core::Workspace;
-use kg_domain::{EventKind, Link, Op, OpResult, Role, ThreadOp};
+use kg_domain::{Op, ThreadOp};
 use kg_kit::component::input::{InputEvent, Textarea, TextareaState};
-use kg_kit::component::{ActiveTheme as _, Sizable as _, WindowExt as _, h_flex, v_flex};
+use kg_kit::component::{ActiveTheme as _, Sizable as _, h_flex, v_flex};
 
 use crate::design::note::ComposerNote;
 use crate::design::{Button, SpaceStep, space};
-use crate::kagan::controls::confirm_footer;
 use crate::theme::TypeScale as _;
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
@@ -426,237 +428,6 @@ impl ChatView {
         );
     }
 
-    fn open_confirm(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.editing_loading() {
-            return;
-        }
-        let Some(seq) = self.editing_sent_seq() else {
-            return;
-        };
-        let (text, holds_files) = match self.editing.as_ref() {
-            Some(editing) => {
-                let text = editing.text.read(cx).value().trim().to_owned();
-                let holds_files = matches!(&editing.target, EditTarget::Sent { staged, .. } if !staged.is_empty());
-                (text, holds_files)
-            }
-            None => return,
-        };
-        if text.is_empty() && !holds_files {
-            self.notice = Some(ComposerNote::hint("A message needs text or a file."));
-            cx.notify();
-            return;
-        }
-        let turns = self
-            .events
-            .iter()
-            .filter(|event| event.seq >= seq && matches!(event.kind, EventKind::TurnStarted))
-            .count();
-        let agent_replies = self
-            .transcript
-            .rows
-            .iter()
-            .filter(|row| {
-                row.id > seq
-                    && matches!(&row.kind, RowKind::Message { role, .. } if *role == Role::Agent)
-            })
-            .count();
-        let replies = if turns > 0 { turns } else { agent_replies };
-        let has_work = self.transcript.rows.iter().any(|row| {
-            row.id > seq
-                && matches!(
-                    &row.kind,
-                    RowKind::Turn(_) | RowKind::Work(_) | RowKind::Bundle(_)
-                )
-        });
-        let waiting = Workspace::global(cx).read(cx).queued(&self.thread).len();
-        let weak = cx.weak_entity();
-        let prompt = cx.new(|_| ConfirmPrompt {
-            replies: (replies > 0).then(|| {
-                if replies == 1 {
-                    "1 reply after it leaves this thread.".to_owned()
-                } else {
-                    format!("{replies} replies after it leave this thread.")
-                }
-            }),
-            files: replies > 0 || has_work,
-            waiting,
-        });
-        let focus = cx.focus_handle().tab_stop(true);
-        let confirm_focus = focus.clone();
-        let cancel_weak = weak.clone();
-        let ok_weak = weak.clone();
-        window.open_alert_dialog(cx, move |dialog, _, cx| {
-            let ok = ok_weak.clone();
-            let cancel = cancel_weak.clone();
-            dialog
-                .title("Edit and rerun this message?")
-                .description(prompt.clone())
-                .footer(confirm_footer(
-                    "edit-rerun",
-                    "Edit and rerun",
-                    &confirm_focus,
-                    cx.theme().danger,
-                    cx.theme().danger_foreground,
-                    cx,
-                ))
-                .on_ok(move |_, window, cx| {
-                    _ = ok.update(cx, |this, cx| this.confirm_sent(window, cx));
-                    true
-                })
-                .on_cancel(move |_, window, cx| {
-                    _ = cancel.update(cx, |this, cx| this.refocus_editor(window, cx));
-                    true
-                })
-        });
-        drop(focus);
-    }
-
-    fn confirm_sent(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(seq) = self.editing_sent_seq() else {
-            return;
-        };
-        let Some(editing) = self.editing.as_ref() else {
-            return;
-        };
-        let text = editing.text.read(cx).value().trim().to_owned();
-        let holds_files =
-            matches!(&editing.target, EditTarget::Sent { staged, .. } if !staged.is_empty());
-        if text.is_empty() && !holds_files {
-            self.notice = Some(ComposerNote::hint("A message needs text or a file."));
-            cx.notify();
-            return;
-        }
-        self.run(
-            Op::Thread(ThreadOp::EditSent {
-                id: self.thread.clone(),
-                seq,
-                text,
-            }),
-            window,
-            cx,
-            |this, result, _, cx| match result {
-                Ok(_) => {
-                    let finished = this.editing_sent_seq();
-                    this.notice = None;
-                    this.editing = None;
-                    if let Some(finished) = finished {
-                        this.remeasure_row(finished, cx);
-                    }
-                    cx.notify();
-                }
-                Err(error) => this.notice = Some(ComposerNote::failed(format!("{error}"))),
-            },
-        );
-    }
-
-    pub(super) fn continue_from(
-        &mut self,
-        reply: u64,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let id = self.thread.clone();
-        self.run(
-            Op::Thread(ThreadOp::Continue {
-                id,
-                after: Some(reply),
-                title: None,
-            }),
-            window,
-            cx,
-            |this, result, _, cx| match result {
-                Ok(OpResult::Thread(record)) => {
-                    this.notice = None;
-                    cx.emit(ChatRequest::Select(record.id));
-                }
-                Ok(_) => {}
-                Err(error) => this.notice = Some(ComposerNote::failed(format!("{error}"))),
-            },
-        );
-    }
-
-    fn has_fork_point(&self, seq: u64, cx: &App) -> bool {
-        let Some(thread) = Workspace::global(cx).read(cx).thread(&self.thread) else {
-            return false;
-        };
-        match thread.read(cx).forks() {
-            kg_domain::Forks::Session { before } => before.contains(&seq),
-            kg_domain::Forks::None => false,
-        }
-    }
-
-    fn is_acp_thread(&self, cx: &App) -> bool {
-        Workspace::global(cx)
-            .read(cx)
-            .thread(&self.thread)
-            .is_some_and(|thread| thread.read(cx).record().link == Link::Acp)
-    }
-
-    fn is_fork_session(&self, cx: &App) -> bool {
-        Workspace::global(cx)
-            .read(cx)
-            .thread(&self.thread)
-            .is_some_and(|thread| {
-                matches!(thread.read(cx).forks(), kg_domain::Forks::Session { .. })
-            })
-    }
-
-    fn thread_busy(&self, cx: &App) -> bool {
-        Workspace::global(cx)
-            .read(cx)
-            .thread(&self.thread)
-            .is_some_and(|thread| thread.read(cx).busy())
-    }
-
-    fn queue_empty(&self, cx: &App) -> bool {
-        Workspace::global(cx)
-            .read(cx)
-            .queued(&self.thread)
-            .is_empty()
-    }
-
-    pub(super) fn can_edit(&self, seq: u64, role: kg_domain::Role, cx: &App) -> bool {
-        if role != kg_domain::Role::User || self.archived(cx) || !self.is_acp_thread(cx) {
-            return false;
-        }
-        self.transcript
-            .messages
-            .iter()
-            .any(|message| message.key == seq && message.role == kg_domain::Role::User)
-    }
-
-    pub(super) fn continue_after(&self, seq: u64, cx: &App) -> Option<u64> {
-        if self.archived(cx) || !self.is_acp_thread(cx) {
-            return None;
-        }
-        let next = self
-            .transcript
-            .messages
-            .iter()
-            .filter(|message| message.key > seq && message.role == kg_domain::Role::User)
-            .map(|message| message.key)
-            .min()?;
-        if !self.has_fork_point(next, cx) && self.is_fork_session(cx) {
-            return None;
-        }
-        Some(next)
-    }
-
-    pub(super) fn can_continue_here(&self, seq: u64, cx: &App) -> bool {
-        if self.archived(cx) || !self.is_acp_thread(cx) {
-            return false;
-        }
-        if self.continue_after(seq, cx).is_some() {
-            return true;
-        }
-        let tail = !self
-            .transcript
-            .messages
-            .iter()
-            .any(|message| message.key > seq && message.role == kg_domain::Role::User);
-        tail && !self.thread_busy(cx) && self.queue_empty(cx)
-    }
-
     fn edited(&mut self, event: &InputEvent, cx: &mut Context<Self>) {
         if matches!(event, InputEvent::Change) {
             self.notice = None;
@@ -710,54 +481,5 @@ impl ChatView {
             return;
         };
         self.continue_from(target, window, cx);
-    }
-}
-
-struct ConfirmPrompt {
-    replies: Option<String>,
-    files: bool,
-    waiting: usize,
-}
-
-impl gpui::Render for ConfirmPrompt {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let waiting = (self.waiting > 0).then(|| {
-            if self.waiting == 1 {
-                "1 waiting message sends after it.".to_owned()
-            } else {
-                format!("{} waiting messages send after it.", self.waiting)
-            }
-        });
-        v_flex()
-            .id("edit-rerun-prompt")
-            .gap(px(space(SpaceStep::Xs, cx)))
-            .when_some(self.replies.clone(), |column, line| {
-                column.child(
-                    div()
-                        .id("edit-rerun-replies")
-                        .ui_observe_as(Facts::label(line.clone(), line.clone()))
-                        .child(line),
-                )
-            })
-            .when(self.files, |column| {
-                column.child(
-                    div()
-                        .id("edit-rerun-files")
-                        .ui_observe_as(Facts::label(
-                            "Files the agent changed stay in the folder.",
-                            "Files the agent changed stay in the folder.",
-                        ))
-                        .child("Files the agent changed stay in the folder."),
-                )
-            })
-            .when_some(waiting, |column, line| {
-                column.child(
-                    div()
-                        .id("edit-rerun-waiting")
-                        .ui_observe_as(Facts::label(line.clone(), line.clone()))
-                        .child(line),
-                )
-            })
-            .into_any_element()
     }
 }
