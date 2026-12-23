@@ -68,6 +68,16 @@ fn reply_done(writer: &mut impl Write, id: u64) {
     );
 }
 
+fn snapshot(generation: u64, threads: Vec<Thread>, pending: Vec<PendingInteraction>) -> HostFrame {
+    HostFrame::Snapshot {
+        generation,
+        projects: Vec::new(),
+        threads,
+        environments: Vec::new(),
+        pending,
+    }
+}
+
 fn two_dispatches(cx: &mut TestAppContext) -> (OpTask, OpTask) {
     let first = cx.update(|cx| {
         HostClient::global(cx).dispatch(
@@ -180,16 +190,7 @@ fn remote_client_thread_indicators_follow_sidebar_precedence(cx: &mut TestAppCon
         created_at: Timestamp(0),
     }];
     let (addr, server) = spawn_server(None, move |mut stream, _reader| {
-        write_frame(
-            &mut stream,
-            &HostFrame::Snapshot {
-                generation: 1,
-                projects: Vec::new(),
-                threads,
-                environments: Vec::new(),
-                pending,
-            },
-        );
+        write_frame(&mut stream, &snapshot(1, threads, pending));
     });
     let remote = RemoteHostClient::connect(loopback(addr, None)).unwrap();
     cx.update(|cx| HostClient::install_remote(remote.clone(), cx));
@@ -217,6 +218,76 @@ fn remote_client_thread_indicators_follow_sidebar_precedence(cx: &mut TestAppCon
             assert_eq!(indicators.get(&id), Some(&want), "{name}");
             assert_eq!(remote_indicators.get(&id), Some(&want), "{name}");
         }
+    });
+    server.join().unwrap();
+}
+
+#[gpui::test]
+fn remote_client_reads_snapshot_seams(cx: &mut TestAppContext) {
+    let _data = setup(cx);
+    let pending = |thread: &str| PendingInteraction {
+        id: PendingInteractionId(format!("int_{thread}")),
+        thread_id: ThreadId(thread.into()),
+        title: "Allow?".into(),
+        options: Vec::new(),
+        fields: None,
+        detail: None,
+        other: false,
+        created_at: Timestamp(0),
+    };
+    let mut needs = sample_thread("thr_needs", "prj");
+    needs.status = ThreadStatus::Idle;
+    let mut archived = sample_thread("thr_archived", "prj");
+    archived.status = ThreadStatus::Active;
+    archived.archived_at = Some(Timestamp(1));
+    let mut hidden = sample_thread("thr_hidden", "prj");
+    hidden.status = ThreadStatus::Starting;
+    hidden.visibility = Visibility::Hidden;
+    let mut stopping = sample_thread("thr_stopping", "prj");
+    stopping.status = ThreadStatus::Stopping;
+    let mut idle = sample_thread("thr_idle", "prj");
+    idle.last_read_at = Some(Timestamp(0));
+    idle.latest_attention_at = Timestamp(0);
+    let threads = vec![needs, archived, hidden, stopping, idle];
+    let pending = vec![
+        pending("thr_needs"),
+        pending("thr_archived"),
+        pending("thr_hidden"),
+    ];
+    let (addr, server) = spawn_server(None, move |mut stream, _reader| {
+        write_frame(&mut stream, &snapshot(1, threads, pending));
+    });
+    cx.update(|cx| HostClient::connect_remote(loopback(addr, None), cx).unwrap());
+    crate::tests::kagan::wait_until(cx, |cx| {
+        cx.update(|cx| HostClient::global(cx).snapshot(cx).generation == 1)
+    });
+    let records = cx.update(|cx| HostClient::global(cx).thread_records(cx));
+    assert_eq!(records.len(), 5);
+    for id in [
+        "thr_needs",
+        "thr_archived",
+        "thr_hidden",
+        "thr_stopping",
+        "thr_idle",
+    ] {
+        let id = ThreadId(id.into());
+        assert!(records.iter().any(|thread| thread.id == id), "{id}");
+    }
+    let asked = cx.update(|cx| HostClient::global(cx).active_pending_interactions(cx));
+    let asked = cx
+        .foreground_executor()
+        .block_test(asked)
+        .expect("pending interactions");
+    assert_eq!(asked.len(), 3);
+    for thread in ["thr_needs", "thr_archived", "thr_hidden"] {
+        let id = ThreadId(thread.into());
+        assert!(asked.iter().any(|pending| pending.thread_id == id), "{id}");
+    }
+    cx.update(|cx| {
+        let client = HostClient::global(cx);
+        assert_eq!(client.needs_count(cx), 1);
+        assert_eq!(client.busy_threads(cx), 2);
+        assert_eq!(client.running_programs(cx), 3);
     });
     server.join().unwrap();
 }

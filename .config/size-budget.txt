@@ -125,5 +125,3 @@ crates/kg/src/app.rs 607
 crates/kg/src/socket/v1.rs 610
 # Cost: bidirectional agent diff annotations add window diff ops and validation to crates/domain/src/op/check.rs (ceiling 675), routing and window dispatch to crates/ui/src/ui_driver.rs (ceiling 831), output formatting to crates/kg/src/cli.rs (ceiling 650), and scope/base/rev/worktree filters to crates/ui/src/kagan/changes.rs (ceiling 671).
 # Cost: fix round 1 rejects a blank clear id or path in crates/domain/src/op/check.rs (ceiling 681).
-# Cost: Wave 3F-2 routes the last UI seams through HostClient: crates/ui/src/host_client.rs carries thread records, extras, pending interactions, counts, keymap reload, UI driver and quit stop (ceiling 614).
-crates/ui/src/host_client.rs 614

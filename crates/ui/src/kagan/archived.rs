@@ -22,6 +22,8 @@ use crate::HostClient;
 use crate::kagan::toast::state::Toast;
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
+use kg_core::WorkspaceSnapshot;
+use std::collections::{HashMap, HashSet};
 
 actions!(
     archived,
@@ -416,20 +418,24 @@ fn archived_body(
         let suffixes = parent_suffixes(&projects);
         (projects, suffixes)
     };
+    let snapshot = HostClient::global(cx).snapshot(cx);
+    let failed = failed_removals(&snapshot);
     let mut focuses = Vec::with_capacity(matched.len() * 3);
-    let mut shown_removal: Vec<EnvironmentId> = Vec::new();
+    let mut shown_removal: HashSet<EnvironmentId> = HashSet::new();
     let rows: Vec<AnyElement> = matched
         .iter()
         .map(|thread| {
             let project = project_name(&projects, &suffixes, &thread.project_id);
             // Rows that share one failed environment show its line once, on the first of them.
-            let removal = match removal_of(thread, cx) {
-                Some((environment, message)) if !shown_removal.contains(&environment) => {
-                    shown_removal.push(environment.clone());
-                    Some((environment, message))
-                }
-                _ => None,
-            };
+            let removal = thread
+                .environment_id
+                .as_ref()
+                .and_then(|id| {
+                    failed
+                        .get(id)
+                        .map(|error| (id.clone(), (*error).to_owned()))
+                })
+                .filter(|(environment, _)| shown_removal.insert(environment.clone()));
             let retry = removal.as_ref().map(|(environment, _)| {
                 crate::design::tab_stop(
                     window,
@@ -697,13 +703,18 @@ fn retired_row(
         )
 }
 
-fn removal_of(thread: &Thread, cx: &App) -> Option<(EnvironmentId, String)> {
-    let id = thread.environment_id.as_ref()?;
-    let environment = HostClient::global(cx).environment(id, cx)?;
-    if environment.provider != EnvironmentProvider::Worktree {
-        return None;
-    }
-    environment.error.map(|error| (environment.id, error))
+fn failed_removals(snapshot: &WorkspaceSnapshot) -> HashMap<&EnvironmentId, &str> {
+    snapshot
+        .environments
+        .iter()
+        .filter(|environment| environment.provider == EnvironmentProvider::Worktree)
+        .filter_map(|environment| {
+            environment
+                .error
+                .as_deref()
+                .map(|error| (&environment.id, error))
+        })
+        .collect()
 }
 
 // A failed folder removal: one muted line in the thread's row. The git text goes to its tooltip.

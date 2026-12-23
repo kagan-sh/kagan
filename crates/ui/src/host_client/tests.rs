@@ -9,10 +9,9 @@ use kg_domain::{
 };
 use serde_json::json;
 
+use super::events::{Bridge, HostEvents, spawn_events, workspace_event};
 use super::support_test::{loopback, spawn_server};
-use super::{
-    Bridge, HostClient, HostEvents, HostTransport, RemoteHostClient, spawn_events, workspace_event,
-};
+use super::{HostClient, HostTransport, RemoteHostClient};
 
 struct Listener {
     events: Vec<WorkspaceEvent>,
@@ -374,7 +373,7 @@ fn remote_client_falls_back_for_host_only_seams(cx: &mut TestAppContext) {
     });
     let remote = RemoteHostClient::connect(loopback(addr, None)).unwrap();
     cx.update(|cx| HostClient::install_remote(remote, cx));
-    let approve = cx.update(|cx| {
+    let (approve, stop) = cx.update(|cx| {
         let client = HostClient::global(cx);
         let missing_thread = ThreadId("thr_missing".into());
         assert!(client.workspace().is_none());
@@ -382,17 +381,34 @@ fn remote_client_falls_back_for_host_only_seams(cx: &mut TestAppContext) {
         assert!(client.keymap_error(cx).is_none());
         assert!(client.approvals(cx).is_empty());
         assert!(client.grid(&missing_thread, None, cx).is_none());
+        assert!(client.extras(&missing_thread, cx).is_none());
+        assert!(client.freeing_space(cx).is_none());
+        assert!(matches!(client.reload_keymap(cx), Err(OpError::Invalid(_))));
+        let driver: kg_core::UiDispatch = std::rc::Rc::new(|_, _| Task::ready(Ok(OpResult::Done)));
+        assert!(matches!(
+            client.set_ui_driver(driver, cx),
+            Err(OpError::Invalid(_))
+        ));
         assert!(!client.recovery(&missing_thread, cx));
         assert!(client.end_line(&missing_thread, cx).is_none());
         assert!(client.stopped_line(&missing_thread, cx).is_none());
         assert!(client.saved_icon_for_line("missing", cx).is_none());
         assert_eq!(client.sidebar(cx).threads.len(), 0);
-        client.approve_setup(ProjectId("prj_missing".into()), "hash", true, cx)
+        let stop = client.stop_for_quit(cx);
+        (
+            client.approve_setup(ProjectId("prj_missing".into()), "hash", true, cx),
+            stop,
+        )
     });
     let error = cx
         .foreground_executor()
         .block_test(approve)
         .expect_err("remote approve_setup");
+    assert!(matches!(error, OpError::Invalid(_)));
+    let error = cx
+        .foreground_executor()
+        .block_test(stop)
+        .expect_err("remote stop_for_quit");
     assert!(matches!(error, OpError::Invalid(_)));
     done_tx.send(()).unwrap();
     server.join().unwrap();
