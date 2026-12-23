@@ -18,3 +18,4 @@ run-wrapper = 'seal'
 [profile.ci]
 fail-fast = false
 slow-timeout = { period = "60s", terminate-after = 2 }
+retries = { backoff = "fixed", count = 1, delay = "2s" }
