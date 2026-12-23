@@ -32,7 +32,7 @@ pub(super) fn commands(
     let query = list.query.read(cx).value().to_string();
     let groups = entries(kagan, &query, cx);
     let back = list.back.clone().unwrap_or_else(|| kagan.focus.clone());
-    let keymap = kg_core::Workspace::global(cx).read(cx).keymap().clone();
+    let keymap = crate::HostClient::global(cx).keymap(cx);
     let open =
         crate::kagan::chord::chord_for("OpenCommandList", &keymap, kg_domain::KeyPlatform::host());
     // Built from the rows the field leaves, because the kit confirms by the drawn row's path.
@@ -273,7 +273,7 @@ fn entries(kagan: &Kagan, query: &str, cx: &mut Context<Kagan>) -> Vec<(String, 
             });
         }
     };
-    let keymap = kg_core::Workspace::global(cx).read(cx).keymap().clone();
+    let keymap = crate::HostClient::global(cx).keymap(cx);
     let platform = kg_domain::KeyPlatform::host();
     for shortcut in SHORTCUTS {
         let Ok(action) = cx.build_action(shortcut.action, None) else {

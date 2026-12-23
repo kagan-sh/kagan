@@ -1,5 +1,5 @@
 use std::collections::{BTreeMap, HashMap};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use gpui::{
@@ -255,6 +255,13 @@ impl HostClient {
         })
     }
 
+    pub fn subscribe_workspace_app<F>(&self, cx: &mut App, mut on_event: F) -> Subscription
+    where
+        F: FnMut(&WorkspaceEvent, &mut App) + 'static,
+    {
+        cx.subscribe(&self.events, move |_, event, cx| on_event(event, cx))
+    }
+
     pub fn subscribe_workspace_in<T, F>(
         &self,
         window: &mut Window,
@@ -412,7 +419,10 @@ impl HostClient {
         cx: &mut App,
     ) -> Task<Result<(), OpError>> {
         match &self.transport {
-            HostTransport::InProcess(_) => Workspace::approve_setup(project_id, hash, run, cx),
+            HostTransport::InProcess(_) => {
+                let task = Workspace::approve_setup(project_id, hash, run, cx);
+                cx.spawn(async move |_| task.await)
+            }
             HostTransport::Remote(_) => Task::ready(Err(OpError::Invalid(
                 "approving a setup script over a remote host is not supported yet".into(),
             ))),
@@ -463,6 +473,43 @@ impl HostClient {
     pub fn saved_icon_for_line(&self, line: &str, cx: &App) -> Option<Arc<[u8]>> {
         match &self.transport {
             HostTransport::InProcess(workspace) => workspace.read(cx).saved_icon_for_line(line),
+            HostTransport::Remote(_) => None,
+        }
+    }
+
+    #[must_use]
+    pub fn saved_icon(&self, path: &Path, cx: &App) -> Option<Arc<[u8]>> {
+        match &self.transport {
+            HostTransport::InProcess(workspace) => workspace.read(cx).saved_icon(path),
+            HostTransport::Remote(_) => None,
+        }
+    }
+
+    #[must_use]
+    pub fn is_saved_acp(&self, line: &str, cx: &App) -> bool {
+        let line = line.trim();
+        match &self.transport {
+            HostTransport::InProcess(workspace) => workspace.read(cx).is_saved_acp(line),
+            HostTransport::Remote(remote) => remote
+                .snapshot()
+                .saved_programs
+                .iter()
+                .any(|saved| saved.acp && saved.line.trim() == line),
+        }
+    }
+
+    #[must_use]
+    pub fn is_preview(&self, cx: &App) -> Option<bool> {
+        match &self.transport {
+            HostTransport::InProcess(workspace) => Some(workspace.read(cx).is_preview()),
+            HostTransport::Remote(_) => None,
+        }
+    }
+
+    #[must_use]
+    pub fn screen_note(&self, id: &ThreadId, cx: &App) -> Option<&'static str> {
+        match &self.transport {
+            HostTransport::InProcess(workspace) => workspace.read(cx).screen_note(id),
             HostTransport::Remote(_) => None,
         }
     }

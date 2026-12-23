@@ -229,12 +229,11 @@ async fn screenshot(
         #[cfg(test)]
         CaptureTarget::Fake(image) => image,
     };
-    let data_dir = cx.update(|cx| {
-        kg_core::Workspace::global(cx)
-            .read(cx)
-            .data_dir()
-            .to_owned()
-    });
+    let data_dir = cx
+        .update(|cx| crate::HostClient::global(cx).data_dir(cx))
+        .ok_or_else(|| {
+            OpError::Invalid("browser screenshots over a remote host are not supported yet".into())
+        })?;
     let thread_id = thread_id.clone();
     let written = cx
         .background_spawn(async move {

@@ -1,7 +1,6 @@
 use crate::kagan::screen::state::Center;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{App, Context, DismissEvent, ElementId, Focusable as _, Window};
-use kg_core::Workspace;
 use kg_domain::{Op, SurfaceOp};
 use kg_kit::component::menu::{PopupMenu, PopupMenuItem};
 
@@ -114,7 +113,7 @@ impl Kagan {
                         menu_item(ElementId::Name(item_id.clone().into()), title.clone())
                     })
                     .on_click(move |_, _, cx| {
-                        Workspace::dispatch(
+                        crate::kagan::dispatch::send(
                             Op::Surface(SurfaceOp::Open {
                                 plugin: plugin.clone(),
                                 id: id.clone(),

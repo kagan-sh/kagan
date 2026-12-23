@@ -44,9 +44,9 @@ pub fn init(cx: &mut App) {
         gpui::NoAction,
         Some("List > Input"),
     )]);
+    HostClient::install_in_process(cx);
     kagan::install_keys(cx);
     let workspace = kg_core::Workspace::global(cx);
-    HostClient::install_in_process(cx);
     cx.subscribe(&workspace, |_, event, cx| {
         let task = match event {
             kg_core::WorkspaceEvent::Settings => kagan::show_settings(cx),

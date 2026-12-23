@@ -3,7 +3,6 @@ use gpui::{
     ParentElement as _, Role, SharedString, StatefulInteractiveElement as _, Styled as _, Task,
     WeakEntity, Window, div, px,
 };
-use kg_core::Workspace;
 use kg_domain::{Op, OpError, OpResult, Program, ProgramOp, ProgramSource};
 use kg_kit::component::ActiveTheme as _;
 use kg_kit::component::menu::PopupMenuItem;
@@ -45,7 +44,7 @@ impl Picker {
                 }
             }
         };
-        let task = Workspace::dispatch(Op::Program(op), cx);
+        let task = crate::kagan::dispatch::send(Op::Program(op), cx);
         self.saving = true;
         self.after_change(task, window, cx);
     }
@@ -95,7 +94,7 @@ impl Picker {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let task = Workspace::dispatch(Op::Program(ProgramOp::Pin { name, pinned }), cx);
+        let task = crate::kagan::dispatch::send(Op::Program(ProgramOp::Pin { name, pinned }), cx);
         self.after_change(task, window, cx);
     }
 
@@ -105,7 +104,7 @@ impl Picker {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let task = Workspace::dispatch(Op::Program(ProgramOp::Remove { name }), cx);
+        let task = crate::kagan::dispatch::send(Op::Program(ProgramOp::Remove { name }), cx);
         self.after_change(task, window, cx);
     }
 

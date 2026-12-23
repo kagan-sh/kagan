@@ -3,7 +3,6 @@ use std::rc::Rc;
 
 use super::attention;
 use gpui::{App, Global, Subscription};
-use kg_core::Workspace;
 use objc2::MainThreadMarker;
 use objc2_app_kit::NSApplication;
 use objc2_foundation::NSString;
@@ -23,14 +22,13 @@ fn label(count: usize) -> String {
 }
 pub(super) fn watch(cx: &mut App) {
     let attention = attention::global(cx);
-    let workspace = Workspace::global(cx);
     let last = Rc::new(Cell::new(None));
     let q_last = Rc::clone(&last);
     let questions = cx.observe(&attention, move |_, cx| {
         update(attention::count(cx), &q_last);
     });
     let w_last = Rc::clone(&last);
-    let workspace = cx.subscribe(&workspace, move |_, event, cx| {
+    let workspace = crate::HostClient::global(cx).subscribe_workspace_app(cx, move |event, cx| {
         if attention::refreshes(event) {
             update(attention::count(cx), &w_last);
         }

@@ -6,7 +6,6 @@ use gpui::{
     Context, ElementId, InteractiveElement as _, ParentElement as _, SharedString,
     StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, div, px, relative,
 };
-use kg_core::Workspace;
 use kg_domain::{Found, Op, OpResult, SEARCH_DEFAULT, ThreadOp};
 use kg_kit::component::command::{Command, CommandGroup, CommandItem};
 use kg_kit::component::{ActiveTheme as _, IndexPath, h_flex, v_flex};
@@ -108,8 +107,7 @@ pub(super) fn threads(
     );
     // The folder a name collides on, in the same words the sidebar gives a project.
     let suffixes = {
-        let workspace = Workspace::global(cx);
-        let sidebar = workspace.read(cx).sidebar(cx);
+        let sidebar = crate::HostClient::global(cx).sidebar(cx);
         crate::kagan::sidebar::parent_suffixes(&sidebar.projects)
     };
     let fade = if 48.

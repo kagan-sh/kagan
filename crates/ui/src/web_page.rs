@@ -386,10 +386,9 @@ fn open_browser_surface(
     configure: impl FnOnce(kg_webview::WebViewBuilder) -> kg_webview::WebViewBuilder,
     loads: Option<LoadSignal>,
 ) -> Result<Entity<kg_webview::WebView>, String> {
-    let data = kg_core::Workspace::global(cx)
-        .read(cx)
-        .data_dir()
-        .to_owned();
+    let data = crate::HostClient::global(cx)
+        .data_dir(cx)
+        .ok_or_else(|| failure("a remote host has no local data folder"))?;
     let storage = browser_profile_dir(&data);
     #[cfg(not(target_os = "macos"))]
     std::fs::create_dir_all(&storage).map_err(|error| failure(&error.to_string()))?;
@@ -408,10 +407,9 @@ fn open_windows(
     configure: impl FnOnce(kg_webview::WebViewBuilder) -> kg_webview::WebViewBuilder,
     loads: Option<LoadSignal>,
 ) -> Result<Entity<kg_webview::WebView>, String> {
-    let data = kg_core::Workspace::global(cx)
-        .read(cx)
-        .data_dir()
-        .to_owned();
+    let data = crate::HostClient::global(cx)
+        .data_dir(cx)
+        .ok_or_else(|| failure("a remote host has no local data folder"))?;
     let storage = page_dir(&data).map_err(|error| failure(&error.to_string()))?;
     let builder = configure(private_builder(
         kind,
