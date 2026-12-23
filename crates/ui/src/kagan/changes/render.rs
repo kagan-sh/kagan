@@ -6,7 +6,6 @@ use gpui::{
     ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, WeakEntity,
     Window, div, px,
 };
-use kg_core::Workspace;
 use kg_domain::{DiffFile, DiffScope, RepoNote, RepoWorktree};
 use kg_kit::component::menu::{PopupMenu, PopupMenuItem};
 use kg_kit::component::tooltip::Tooltip;
@@ -78,10 +77,9 @@ impl Kagan {
 
     fn changes_body(&self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let archived = self.changes.thread().is_some_and(|id| {
-            Workspace::global(cx)
-                .read(cx)
-                .thread(id)
-                .is_some_and(|thread| thread.read(cx).record().archived_at.is_some())
+            crate::HostClient::global(cx)
+                .thread(id, cx)
+                .is_some_and(|thread| thread.archived_at.is_some())
         });
         if archived {
             return line(

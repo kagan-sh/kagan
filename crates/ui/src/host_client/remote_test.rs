@@ -504,6 +504,7 @@ async fn remote_client_bumps_generation_when_pending_changes(cx: &mut TestAppCon
         other: false,
         created_at: Timestamp(0),
     };
+    let pending_id = pending.id.clone();
     let (go_tx, go_rx) = mpsc::channel::<()>();
     let (addr, server) = spawn_server(None, move |mut stream, _reader| {
         write_frame(
@@ -541,6 +542,7 @@ async fn remote_client_bumps_generation_when_pending_changes(cx: &mut TestAppCon
         cx.update(|cx| HostClient::global(cx).snapshot(cx).generation),
         4
     );
+    assert!(cx.update(|cx| HostClient::global(cx).needs_a_person(&pending_id, cx)));
     server.join().unwrap();
 }
 

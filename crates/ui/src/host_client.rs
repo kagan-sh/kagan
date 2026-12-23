@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
 use gpui::{App, Entity, Global, Task};
-use kg_core::{CoreEventSubscription, Grid, Workspace, WorkspaceSnapshot};
+use kg_core::{Approval, CoreEventSubscription, Grid, Workspace, WorkspaceSnapshot};
 use kg_domain::{
     Environment, EnvironmentId, MessageOrigin, Op, OpError, OpResult, PendingInteractionId,
     Project, ProjectId, Thread, ThreadId, ThreadIndicator,
@@ -178,6 +178,24 @@ impl HostClient {
     }
 
     #[must_use]
+    pub fn approvals(&self, cx: &App) -> Vec<Approval> {
+        match &self.transport {
+            HostTransport::InProcess(workspace) => {
+                workspace.read(cx).approvals().cloned().collect()
+            }
+            HostTransport::Remote(_) => Vec::new(),
+        }
+    }
+
+    #[must_use]
+    pub fn needs_a_person(&self, id: &PendingInteractionId, cx: &App) -> bool {
+        match &self.transport {
+            HostTransport::InProcess(workspace) => workspace.read(cx).needs_a_person(id),
+            HostTransport::Remote(remote) => remote.needs_a_person(id),
+        }
+    }
+
+    #[must_use]
     pub fn thread(&self, id: &ThreadId, cx: &App) -> Option<Thread> {
         match &self.transport {
             HostTransport::InProcess(workspace) => workspace
@@ -341,20 +359,24 @@ mod tests {
             )
         });
         let id = cx.update(|cx| {
-            Workspace::global(cx)
-                .read(cx)
-                .approvals()
-                .next()
-                .expect("approval waiting")
-                .id
-                .clone()
+            let client = HostClient::global(cx);
+            let approvals = client.approvals(cx);
+            let approval = approvals.first().expect("approval waiting");
+            assert!(client.needs_a_person(&approval.id, cx));
+            approval.id.clone()
         });
-        let answered =
-            cx.update(|cx| HostClient::global(cx).answer_standalone(id, "approve".into(), cx));
+        let answered = cx.update(|cx| {
+            HostClient::global(cx).answer_standalone(id.clone(), "approve".into(), cx)
+        });
         assert!(matches!(
             cx.foreground_executor().block_test(answered).unwrap(),
             OpResult::Done
         ));
+        cx.update(|cx| {
+            let client = HostClient::global(cx);
+            assert!(client.approvals(cx).is_empty());
+            assert!(!client.needs_a_person(&id, cx));
+        });
         assert_eq!(
             cx.foreground_executor().block_test(asked).unwrap(),
             "approve"

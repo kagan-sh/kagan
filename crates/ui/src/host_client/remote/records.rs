@@ -2,8 +2,8 @@ use std::collections::{HashMap, HashSet};
 
 use super::{RemoteHostClient, read_lock};
 use kg_domain::{
-    Environment, EnvironmentId, Project, ProjectId, Thread, ThreadActivity, ThreadId,
-    ThreadIndicator,
+    Environment, EnvironmentId, PendingInteractionId, Project, ProjectId, Thread, ThreadActivity,
+    ThreadId, ThreadIndicator,
 };
 
 fn indicator(thread: &Thread, asked: bool) -> ThreadIndicator {
@@ -46,6 +46,14 @@ impl RemoteHostClient {
             .iter()
             .find(|environment| &environment.id == id)
             .cloned()
+    }
+
+    #[must_use]
+    pub fn needs_a_person(&self, id: &PendingInteractionId) -> bool {
+        read_lock(&self.handle.inner.state)
+            .pending
+            .iter()
+            .any(|pending| &pending.id == id && pending.is_permission())
     }
 
     #[must_use]
