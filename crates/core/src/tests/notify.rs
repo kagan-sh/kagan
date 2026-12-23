@@ -358,7 +358,10 @@ async fn a_title_that_lands_before_its_wake_is_set_still_opens_a_turn(cx: &mut T
             panic!("the child terminal is running");
         };
         crate::thread::terminal::wake_on(terminal.view(), wake);
-        crate::thread::terminal::follow_terminals(workspace, cx);
+        crate::thread::terminal::follow_terminals(
+            workspace,
+            &mut crate::workspace::WorkspaceCx::new(cx),
+        );
     });
     wait_until_busy(&fixture, &child_id, cx);
     std::fs::write(&ready, "").unwrap();

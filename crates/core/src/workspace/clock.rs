@@ -56,14 +56,15 @@ pub(crate) fn link(
 
 pub(crate) fn thread_folder(
     this: &WeakEntity<Workspace>,
-    thread: &Entity<Thread>,
+    id: &ThreadId,
     cx: &mut AsyncApp,
 ) -> Result<std::path::PathBuf> {
-    let environment = thread.read_with(cx, |thread, _| thread.record.environment_id.clone());
     this.update(cx, |workspace, cx| {
-        environment
-            .as_ref()
-            .and_then(|id| workspace.environments.get(id))
+        let thread = workspace.threads.get(id)?;
+        let environment = thread.read(cx).record.environment_id.clone()?;
+        workspace
+            .environments
+            .get(&environment)
             .map(|environment| environment.read(cx).record.path.clone())
     })
     .map_err(closed)?

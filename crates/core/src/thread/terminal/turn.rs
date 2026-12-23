@@ -2,14 +2,13 @@ use std::hash::{Hash, Hasher};
 use std::path::Path;
 use std::time::Instant;
 
-use gpui::{App, Entity};
 use kg_domain::{EventKind, KNOWN_PROGRAMS, OpResult, ThreadId, TurnOp, TurnOutcome};
 use kg_terminal::Grid;
 
 use crate::host::database::Result;
 use crate::thread::StopReason;
 use crate::thread::turn_state::{Change, Signal, Source, TurnState};
-use crate::workspace::WorkspaceHandle;
+use crate::workspace::{WorkspaceCx, WorkspaceHandle};
 use crate::{Thread, Workspace, WorkspaceEvent};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -23,38 +22,33 @@ pub(crate) enum Spin {
 /// One watch tick. `changed` is the terminal's cheap redraw flag; `screen` reads the visible text,
 /// and is called only when a quiet turn or a submit is waiting on it.
 pub(crate) fn follow(
-    thread: &Entity<Thread>,
+    thread: &mut Thread,
     title: Option<&str>,
     changed: bool,
     screen: impl FnOnce() -> u64,
     now: Instant,
-    cx: &mut App,
 ) -> Option<Spin> {
-    thread.update(cx, |thread, cx| {
-        let busy_before = thread.busy;
-        let mut change = None;
-        if changed {
-            let signal = if thread.turn.wants_text() {
-                Signal::Screen(screen())
-            } else {
-                Signal::Output
-            };
-            change = step(thread, signal, now).or(change);
-        }
-        let title = Signal::Title {
-            busy: title.is_some_and(busy),
+    let busy_before = thread.busy;
+    let mut change = None;
+    if changed {
+        let signal = if thread.turn.wants_text() {
+            Signal::Screen(screen())
+        } else {
+            Signal::Output
         };
-        change = step(thread, title, now).or(change);
-        change = step(thread, Signal::Tick, now).or(change);
-        let spin = match change {
-            Some(Change::Opened) => Spin::Opened,
-            Some(Change::Closed) => Spin::Closed,
-            None if thread.busy != busy_before => Spin::Resumed,
-            None => return None,
-        };
-        cx.notify();
-        Some(spin)
-    })
+        change = step(thread, signal, now).or(change);
+    }
+    let title = Signal::Title {
+        busy: title.is_some_and(busy),
+    };
+    change = step(thread, title, now).or(change);
+    change = step(thread, Signal::Tick, now).or(change);
+    match change {
+        Some(Change::Opened) => Some(Spin::Opened),
+        Some(Change::Closed) => Some(Spin::Closed),
+        None if thread.busy != busy_before => Some(Spin::Resumed),
+        None => None,
+    }
 }
 
 /// A hash of the visible rows. A repaint with the same text hashes the same.
@@ -73,9 +67,8 @@ pub(crate) async fn hook(handle: &WorkspaceHandle, op: TurnOp) -> Result<OpResul
         TurnOp::Start { id } => (id, Signal::HookStart),
         TurnOp::End { id } => (id, Signal::HookEnd),
     };
-    let thread = handle.thread(&id)?;
     let now = handle.runtime()?.now();
-    let change = handle.update_entity(&thread, |thread, cx| {
+    let change = handle.update_thread(&id, |thread, cx| {
         if thread.record.link != kg_domain::Link::Terminal {
             return None;
         }
@@ -85,7 +78,7 @@ pub(crate) async fn hook(handle: &WorkspaceHandle, op: TurnOp) -> Result<OpResul
         let change = step(thread, signal, now);
         cx.notify();
         change
-    });
+    })?;
     handle.wake_watch()?;
     match change {
         Some(Change::Opened) => {
@@ -106,32 +99,44 @@ fn step(thread: &mut Thread, signal: Signal, now: Instant) -> Option<Change> {
     change
 }
 
-pub(crate) fn begin_run(workspace: &mut Workspace, id: &ThreadId, source: Source, cx: &mut App) {
-    let Some(thread) = workspace.threads.get(id) else {
+pub(crate) fn begin_run(
+    workspace: &mut Workspace,
+    id: &ThreadId,
+    source: Source,
+    cx: &mut WorkspaceCx<'_, '_>,
+) {
+    if cx
+        .thread_mut(workspace, id, |thread, _| {
+            thread.turn = TurnState::new(source);
+            thread.busy = false;
+        })
+        .is_none()
+    {
         return;
-    };
-    thread.update(cx, |thread, _| {
-        thread.turn = TurnState::new(source);
-        thread.busy = false;
-    });
+    }
     workspace.watch.wake();
     // A fresh start is not the stop that ended the last one.
     workspace.run_mut(id).stopping = None;
 }
 
 // Only a known agent's line can start a quiet turn, so a shell never reports one.
-pub(crate) fn note_submit(workspace: &Workspace, id: &ThreadId, now: Instant, cx: &mut App) {
-    let Some(thread) = workspace.threads.get(id) else {
+pub(crate) fn note_submit(
+    workspace: &Workspace,
+    id: &ThreadId,
+    now: Instant,
+    cx: &mut WorkspaceCx<'_, '_>,
+) {
+    let Some(provider) = cx.thread(workspace, id, |thread| thread.record.provider.clone()) else {
         return;
     };
-    if !known_agent(&thread.read(cx).record.provider) {
+    if !known_agent(&provider) {
         return;
     }
     let screen = workspace
         .shown(id)
         .and_then(|shown| shown.running())
         .map_or(0, |terminal| screen_hash(&terminal.view().grid()));
-    thread.update(cx, |thread, _| {
+    cx.thread_mut(workspace, id, |thread, _| {
         thread.turn.apply(Signal::Submit { screen }, now);
     });
     workspace.watch.wake();
@@ -171,8 +176,7 @@ pub(crate) async fn waiting(
     id: ThreadId,
     turn: Option<(TurnOutcome, Option<String>)>,
 ) -> Result<()> {
-    let thread = handle.thread(&id)?;
-    done(handle, &thread).await?;
+    done(handle, &id).await?;
     let mut kinds = vec![EventKind::Waiting];
     if let Some((outcome, error)) = turn {
         kinds.insert(0, EventKind::TurnEnded { outcome, error });
@@ -188,18 +192,17 @@ pub(crate) async fn waiting(
     Ok(())
 }
 
-pub(crate) async fn done(handle: &WorkspaceHandle, thread: &Entity<Thread>) -> Result<()> {
+pub(crate) async fn done(handle: &WorkspaceHandle, id: &ThreadId) -> Result<()> {
     let database = handle.database()?;
-    let id = handle.read_entity(thread, |thread, _| thread.record.id.clone());
     let saved = id.clone();
     database.call(move |store| store.mark_done(&saved)).await?;
-    handle.update_entity(thread, |thread, cx| {
+    handle.update_thread(id, |thread, cx| {
         thread.record.mark = kg_domain::ThreadMark::Done;
         cx.notify();
-    });
+    })?;
     handle.update(|workspace, cx| {
         workspace.touch();
-        cx.emit(WorkspaceEvent::Finished(id));
+        cx.emit(WorkspaceEvent::Finished(id.clone()));
         cx.emit(WorkspaceEvent::Changed);
     })?;
     Ok(())

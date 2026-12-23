@@ -90,11 +90,11 @@ pub(crate) async fn edit_sent(
     };
     super::queue::hold_for_edit(handle, &id)?;
     let was_running = handle.read_entity(&thread, |thread, _| thread.running());
-    if was_running && let Err(error) = super::halt::stop(handle, &thread).await {
+    if was_running && let Err(error) = super::halt::stop(handle, &id).await {
         super::queue::release(handle, &id);
         return Err(error);
     }
-    if let Err(error) = super::status::status(handle, &thread, ThreadStatus::Starting).await {
+    if let Err(error) = super::status::status(handle, &id, ThreadStatus::Starting).await {
         super::queue::release(handle, &id);
         return Err(error);
     }
@@ -110,7 +110,7 @@ pub(crate) async fn edit_sent(
     };
     if super::acp::start(
         handle,
-        &thread,
+        &id,
         super::conversation::Start::Again,
         Open::Edit(edit),
     )
@@ -197,8 +197,8 @@ async fn abandon_edit(
     super::queue::release(handle, id);
     if was_running {
         let _ = super::start::start_again(handle, id.clone()).await;
-    } else if let Ok(thread) = handle.thread(id) {
-        let _ = super::status::status(handle, &thread, ThreadStatus::Idle).await;
+    } else if handle.thread(id).is_ok() {
+        let _ = super::status::status(handle, id, ThreadStatus::Idle).await;
     }
     Err(match reason {
         Some(reason) => OpError::Failed(format!(

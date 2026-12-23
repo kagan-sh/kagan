@@ -243,7 +243,7 @@ impl Workspace {
         records: &[kg_domain::Thread],
         archived_before: i64,
         cx: &mut Context<Self>,
-    ) -> (Vec<Entity<Thread>>, bool) {
+    ) -> (Vec<ThreadId>, bool) {
         let mut retiring = Vec::new();
         let mut dropped = false;
         for record in records {
@@ -266,7 +266,7 @@ impl Workspace {
             if let Some(thread) = self.threads.get(&record.id)
                 && thread.read(cx).running()
             {
-                retiring.push(thread.clone());
+                retiring.push(record.id.clone());
             }
         }
         (retiring, dropped)
@@ -368,5 +368,42 @@ impl Workspace {
         })
         .map_err(closed)?;
         Ok(seqs)
+    }
+}
+
+#[cfg(any(test, feature = "test"))]
+impl Workspace {
+    fn pretend_turn(
+        &mut self,
+        id: &ThreadId,
+        signal: crate::thread::turn_state::Signal,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(thread) = self.threads.get(id) {
+            let now = self.runtime.now();
+            thread.update(cx, |thread, cx| {
+                thread.turn.apply(signal, now);
+                thread.busy = thread.turn.open();
+                cx.notify();
+            });
+        }
+    }
+
+    pub fn pretend_chat(&mut self, id: &ThreadId, cx: &mut Context<Self>) {
+        self.run_mut(id).acp = Some(crate::thread::fake::connect(&self.runtime));
+        self.pretend_turn(id, crate::thread::turn_state::Signal::Prompt, cx);
+        self.watch.wake();
+    }
+
+    pub fn pretend_idle_chat(&mut self, id: &ThreadId, cx: &mut Context<Self>) {
+        self.run_mut(id).acp = Some(crate::thread::fake::connect(&self.runtime));
+        self.pretend_turn(id, crate::thread::turn_state::Signal::PromptDone, cx);
+        let id = id.clone();
+        cx.spawn(async move |this, cx| {
+            let handle = crate::workspace::WorkspaceHandle::new(&this, cx);
+            crate::thread::queue::drain(&handle, &id).await;
+        })
+        .detach();
+        self.watch.wake();
     }
 }

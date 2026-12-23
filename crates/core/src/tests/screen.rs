@@ -400,14 +400,13 @@ async fn an_omission_is_announced_when_the_screen_settles(cx: &mut TestAppContex
             .read_with(cx, |workspace, _| workspace.recovery(&id))
     );
     cx.update(|cx| {
-        Workspace::global(cx).update(cx, |workspace, cx| {
+        Workspace::global(cx).update(cx, |workspace, _| {
             let seq = workspace.runs[&id].started_seq.expect("current run");
             crate::thread::remember(
                 workspace,
                 &id,
                 seq.wrapping_add(1),
                 Some(crate::end::Loss::History),
-                cx,
             );
             assert_eq!(workspace.screen_note(&id), Some(note));
         });

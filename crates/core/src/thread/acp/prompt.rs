@@ -1,4 +1,3 @@
-use gpui::Entity;
 use kg_domain::{EventKind, MessageOrigin, OpError, OpResult, Role, ThreadId};
 
 use super::attach::{self, Prepared};
@@ -101,7 +100,7 @@ pub(crate) async fn prompt(
     attachments: Vec<kg_domain::Attachment>,
     origin: Option<MessageOrigin>,
 ) -> Result<OpResult> {
-    let thread = handle.thread(id)?;
+    handle.thread(id)?;
     if !running(handle, id)? {
         return Err(OpError::Invalid(NO_AGENT.into()));
     }
@@ -111,7 +110,7 @@ pub(crate) async fn prompt(
     // The session's open names what the agent takes. Before it, a prompt with files says so
     // rather than claiming a capability the agent has not spoken about yet.
     checked_files(handle, id, &attachments)?;
-    if handle.read_entity(&thread, |thread, _| thread.turn.open())
+    if handle.read_thread(id, |thread| thread.turn.open())?
         || crate::thread::queue::draining(handle, id)
     {
         // One prompt runs at a time: a message sent while it does waits its turn.
@@ -143,7 +142,7 @@ pub(super) enum Opening<'a> {
 enum PreparedTurn {
     Queued(OpResult),
     Ready {
-        thread: Entity<crate::Thread>,
+        thread: ThreadId,
         attached: Vec<String>,
         prepared: Prepared,
     },
@@ -157,7 +156,7 @@ async fn prepare_turn(
     opening: &Opening<'_>,
     origin: Option<MessageOrigin>,
 ) -> Result<PreparedTurn> {
-    let thread = handle.thread(id)?;
+    handle.thread(id)?;
     let support = checked_files(handle, id, &attachments)?;
     let attached: Vec<String> = attachments
         .iter()
@@ -181,7 +180,7 @@ async fn prepare_turn(
     };
     // A turn that opened while the files were read takes this one as a waiting message too.
     if !matches!(opening, Opening::Edit(_))
-        && (handle.read_entity(&thread, |thread, _| thread.turn.open())
+        && (handle.read_thread(id, |thread| thread.turn.open())?
             || crate::thread::queue::draining(handle, id))
     {
         let mut queued = prepared.stored;
@@ -190,7 +189,7 @@ async fn prepare_turn(
         return Ok(PreparedTurn::Queued(done));
     }
     Ok(PreparedTurn::Ready {
-        thread,
+        thread: id.clone(),
         attached,
         prepared,
     })
@@ -245,11 +244,11 @@ pub(super) async fn send_turn(
     }
     send(handle, id, AcpCommand::Prompt(blocks))?;
     let now = handle.runtime()?.now();
-    handle.update_entity(&thread, |thread, cx| {
+    handle.update_thread(&thread, |thread, cx| {
         thread.turn.apply(Signal::Prompt, now);
         thread.busy = thread.turn.open();
         cx.notify();
-    });
+    })?;
     handle.update(|workspace, _| {
         workspace.watch.wake();
         if let Some(acp) = workspace.runs.get_mut(id).and_then(|run| run.acp.as_mut()) {

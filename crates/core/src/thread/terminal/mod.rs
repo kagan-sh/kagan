@@ -1,7 +1,6 @@
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use gpui::Entity;
 use kg_domain::{
     EventKind, MessageOrigin, OpError, OpResult, SelectMode, ThreadId, ThreadOp, ThreadStatus,
 };
@@ -10,7 +9,7 @@ use kg_terminal::{Launch, Terminal, View};
 use crate::common::missing;
 use crate::host::database::Result;
 use crate::workspace::WorkspaceHandle;
-use crate::{Thread, Workspace, WorkspaceEvent};
+use crate::{Workspace, WorkspaceEvent};
 
 use super::agent;
 use super::conversation::Start;
@@ -34,12 +33,8 @@ pub(crate) use turn::{begin_run, done, hook as turn_hook, waiting};
 #[cfg(test)]
 pub(super) use turn::{Spin, busy, follow};
 
-pub(crate) async fn start(
-    handle: &WorkspaceHandle,
-    thread: &Entity<Thread>,
-    start: Start,
-) -> Result<()> {
-    let record = handle.read_entity(thread, |thread, _| thread.record.clone());
+pub(crate) async fn start(handle: &WorkspaceHandle, id: &ThreadId, start: Start) -> Result<()> {
+    let record = handle.read_thread(id, |thread| thread.record.clone())?;
     let size = handle.update(|workspace, _| {
         workspace
             .runs
@@ -50,22 +45,22 @@ pub(crate) async fn start(
     handle.hold(crate::workspace::Hold::Start).await;
     // Taken before the program starts, so what it begins in that moment counts as after the start.
     let at = handle.time()?;
-    let spawned = match handle.thread_folder(thread) {
+    let spawned = match handle.thread_folder(id) {
         Ok(folder) => spawn(handle, &record, folder, size, start).await,
         Err(error) => Err(error),
     };
     match spawned {
         Ok(terminal) => {
-            handle.update(|workspace, cx| {
+            handle.update_cx(|workspace, cx| {
                 workspace.run_mut(&record.id).shown = Some(Shown::Running(Box::new(terminal)));
                 follow_terminals(workspace, cx);
             })?;
             handle
                 .events_at(record.id, at, vec![EventKind::Started])
                 .await?;
-            status(handle, thread, ThreadStatus::Active).await
+            status(handle, id, ThreadStatus::Active).await
         }
-        Err(error) => record_start_failure(handle, thread, error).await,
+        Err(error) => record_start_failure(handle, id, error).await,
     }
 }
 
@@ -81,7 +76,7 @@ async fn spawn(
     let program = resolve_program(&record.provider, environment.as_ref(), home.as_deref())
         .map_err(|error| OpError::Invalid(error.to_string()))?;
     let integration = agent::integrate(handle, record, &folder, start).await?;
-    handle.update(|workspace, cx| {
+    handle.update_cx(|workspace, cx| {
         let source = if integration.hooks {
             crate::thread::turn_state::Source::Hook
         } else {
@@ -119,13 +114,15 @@ fn start_failure(program: &Path, folder: &Path, error: &std::io::Error) -> Strin
 }
 
 pub(crate) async fn submit(handle: &WorkspaceHandle, id: &ThreadId, text: &str) -> Result<String> {
-    let (typed, written) = handle.update(|workspace, cx| match workspace.shown(id) {
+    let (typed, written) = handle.update_cx(|workspace, cx| match workspace.shown(id) {
         Some(Shown::Running(terminal)) => terminal.submit(text).map_err(|error| refused(&error)),
         Some(Shown::Ended(_)) => Err(OpError::Invalid("the program has ended".into())),
         None => {
-            let archived = workspace
-                .thread(id)
-                .is_some_and(|thread| thread.read(cx).record().archived_at.is_some());
+            let archived = cx
+                .thread(workspace, id, |thread| {
+                    thread.record().archived_at.is_some()
+                })
+                .unwrap_or(false);
             Err(no_screen(id, archived))
         }
     })??;
@@ -159,7 +156,7 @@ pub(crate) async fn send(
     origin: Option<MessageOrigin>,
 ) -> Result<OpResult> {
     let typed = submit(handle, &id, text).await?;
-    handle.update(|workspace, cx| {
+    handle.update_cx(|workspace, cx| {
         let now = workspace.runtime.now();
         turn::note_submit(workspace, &id, now, cx);
     })?;
@@ -186,10 +183,12 @@ pub(crate) fn run(
 ) -> Result<OpResult> {
     // Scrolling and selecting move the view, so the window redraws even when nothing else changed.
     let moves_view = matches!(op, ThreadOp::Scroll { .. } | ThreadOp::Select { .. });
-    handle.update(|workspace, cx| {
-        let archived = workspace
-            .thread(id)
-            .is_some_and(|thread| thread.read(cx).record().archived_at.is_some());
+    handle.update_cx(|workspace, cx| {
+        let archived = cx
+            .thread(workspace, id, |thread| {
+                thread.record().archived_at.is_some()
+            })
+            .unwrap_or(false);
         if number.is_none()
             && matches!(&op, ThreadOp::Input { .. } | ThreadOp::Paste { .. })
             && workspace.shown(id).is_none()

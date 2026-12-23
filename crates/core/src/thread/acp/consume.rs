@@ -400,7 +400,7 @@ async fn permission(
             .await?
     };
     if visibility == kg_domain::Visibility::Hidden || is_automation {
-        let folder = handle.thread_folder(&thread).ok();
+        let folder = handle.thread_folder(id).ok();
         if let Some(folder) = folder.as_deref()
             && unattended_read_allowed(&call, folder)
             && let Some(allow) = options
@@ -426,7 +426,7 @@ async fn permission(
         fields: None,
         other: false,
     };
-    let raised = handle.raise(&thread, asked, answer, true).await;
+    let raised = handle.raise(id, asked, answer, true).await;
     let approval = match raised {
         Ok(raised) => {
             let asked = raised.id.clone();

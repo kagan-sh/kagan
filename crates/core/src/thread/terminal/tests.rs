@@ -1,5 +1,3 @@
-use gpui::AppContext;
-
 use super::busy;
 
 // Claude 2.1.308 shows U+25D0 and U+25D1. U+25D2 and U+25D3 are in the same half-circle range and are absent from that capture.
@@ -39,67 +37,61 @@ fn a_spinner_that_is_not_first_is_not_busy() {
     assert!(!busy("project \u{23f3} Working"));
 }
 
-#[gpui::test]
-fn a_plain_title_waits_only_after_one_second(cx: &mut gpui::TestAppContext) {
-    let thread = cx.update(|cx| cx.new(|_| crate::Thread::new(running())));
+#[test]
+fn a_plain_title_waits_only_after_one_second() {
+    let mut thread = crate::Thread::new(running());
     let now = std::time::Instant::now();
-    cx.update(|cx| {
-        assert!(matches!(
-            super::follow(&thread, Some("\u{2819} work"), false, || 0, now, cx),
-            Some(super::Spin::Opened)
-        ));
-        assert!(thread.read(cx).turn.open());
-        assert_eq!(
-            super::follow(&thread, Some("work"), false, || 0, now, cx),
-            None
-        );
-        assert!(thread.read(cx).busy(), "the title just went plain");
-        assert!(thread.read(cx).turn.open());
-        assert_eq!(
-            super::follow(
-                &thread,
-                Some("work"),
-                false,
-                || 0,
-                now + std::time::Duration::from_millis(999),
-                cx,
-            ),
-            None
-        );
-        assert!(thread.read(cx).busy(), "one second has not passed");
-        assert_eq!(
-            super::follow(
-                &thread,
-                Some("work"),
-                false,
-                || 0,
-                now + std::time::Duration::from_secs(1),
-                cx,
-            ),
-            Some(super::Spin::Closed)
-        );
-        assert!(!thread.read(cx).busy());
-        assert!(!thread.read(cx).turn.open());
-    });
+    assert!(matches!(
+        super::follow(&mut thread, Some("\u{2819} work"), false, || 0, now),
+        Some(super::Spin::Opened)
+    ));
+    assert!(thread.turn.open());
+    assert_eq!(
+        super::follow(&mut thread, Some("work"), false, || 0, now),
+        None
+    );
+    assert!(thread.busy(), "the title just went plain");
+    assert!(thread.turn.open());
+    assert_eq!(
+        super::follow(
+            &mut thread,
+            Some("work"),
+            false,
+            || 0,
+            now + std::time::Duration::from_millis(999),
+        ),
+        None
+    );
+    assert!(thread.busy(), "one second has not passed");
+    assert_eq!(
+        super::follow(
+            &mut thread,
+            Some("work"),
+            false,
+            || 0,
+            now + std::time::Duration::from_secs(1),
+        ),
+        Some(super::Spin::Closed)
+    );
+    assert!(!thread.busy());
+    assert!(!thread.turn.open());
 }
 
-#[gpui::test]
-fn a_spinner_after_stop_clears_busy_does_not_open_another_turn(cx: &mut gpui::TestAppContext) {
-    let thread = cx.update(|cx| cx.new(|_| crate::Thread::new(running())));
+#[test]
+fn a_spinner_after_stop_clears_busy_does_not_open_another_turn() {
+    let mut thread = crate::Thread::new(running());
     let now = std::time::Instant::now();
-    cx.update(|cx| {
-        assert!(matches!(
-            super::follow(&thread, Some("\u{2819} work"), false, || 0, now, cx),
-            Some(super::Spin::Opened)
-        ));
-        thread.update(cx, |thread, _| thread.busy = false);
-        assert!(matches!(
-            super::follow(&thread, Some("\u{2819} work"), false, || 0, now, cx),
-            Some(super::Spin::Resumed)
-        ));
-        assert!(thread.read(cx).busy());
-        assert!(thread.read(cx).turn.open());
-    });
+    assert!(matches!(
+        super::follow(&mut thread, Some("\u{2819} work"), false, || 0, now),
+        Some(super::Spin::Opened)
+    ));
+    thread.busy = false;
+    assert!(matches!(
+        super::follow(&mut thread, Some("\u{2819} work"), false, || 0, now),
+        Some(super::Spin::Resumed)
+    ));
+    assert!(thread.busy());
+    assert!(thread.turn.open());
 }
 
 #[test]
@@ -141,28 +133,26 @@ fn running() -> kg_domain::Thread {
     }
 }
 
-#[gpui::test]
-fn a_hook_turn_is_not_closed_by_a_plain_title_from_an_earlier_turn(cx: &mut gpui::TestAppContext) {
+#[test]
+fn a_hook_turn_is_not_closed_by_a_plain_title_from_an_earlier_turn() {
     use crate::thread::turn_state::{Signal, Source, TurnState};
-    let thread = cx.update(|cx| cx.new(|_| crate::Thread::new(running())));
+    let mut thread = crate::Thread::new(running());
     let first = std::time::Instant::now();
     let later = first + std::time::Duration::from_secs(60);
-    cx.update(|cx| {
-        thread.update(cx, |thread, _| thread.turn = TurnState::new(Source::Hook));
-        thread.update(cx, |thread, _| thread.turn.apply(Signal::HookStart, first));
-        assert_ne!(
-            super::follow(&thread, Some("work"), false, || 0, first, cx),
-            Some(super::Spin::Closed)
-        );
-        thread.update(cx, |thread, _| thread.turn.apply(Signal::HookEnd, first));
-        thread.update(cx, |thread, _| thread.turn.apply(Signal::HookStart, later));
-        assert_ne!(
-            super::follow(&thread, Some("work"), false, || 0, later, cx),
-            Some(super::Spin::Closed),
-            "a second hook turn closed on its first tick"
-        );
-        assert!(thread.read(cx).turn.open());
-    });
+    thread.turn = TurnState::new(Source::Hook);
+    thread.turn.apply(Signal::HookStart, first);
+    assert_ne!(
+        super::follow(&mut thread, Some("work"), false, || 0, first),
+        Some(super::Spin::Closed)
+    );
+    thread.turn.apply(Signal::HookEnd, first);
+    thread.turn.apply(Signal::HookStart, later);
+    assert_ne!(
+        super::follow(&mut thread, Some("work"), false, || 0, later),
+        Some(super::Spin::Closed),
+        "a second hook turn closed on its first tick"
+    );
+    assert!(thread.turn.open());
 }
 
 #[test]

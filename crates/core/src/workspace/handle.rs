@@ -14,6 +14,53 @@ use super::{
     take_reply,
 };
 
+pub(crate) struct WorkspaceCx<'a, 'b> {
+    cx: &'a mut Context<'b, Workspace>,
+}
+
+impl<'a, 'b> WorkspaceCx<'a, 'b> {
+    pub(crate) fn new(cx: &'a mut Context<'b, Workspace>) -> Self {
+        Self { cx }
+    }
+
+    pub(crate) fn emit(&mut self, event: WorkspaceEvent) {
+        self.cx.emit(event);
+    }
+
+    pub(crate) fn thread<R>(
+        &self,
+        workspace: &Workspace,
+        id: &ThreadId,
+        read: impl FnOnce(&Thread) -> R,
+    ) -> Option<R> {
+        let thread = workspace.threads.get(id)?;
+        let app: &App = self.cx;
+        Some(read(thread.read(app)))
+    }
+
+    pub(crate) fn thread_mut<R>(
+        &mut self,
+        workspace: &Workspace,
+        id: &ThreadId,
+        update: impl FnOnce(&mut Thread, &mut Context<Thread>) -> R,
+    ) -> Option<R> {
+        let thread = workspace.threads.get(id)?;
+        Some(thread.update(self.cx, update))
+    }
+
+    pub(crate) fn spawn<F, Fut>(&self, work: F)
+    where
+        F: FnOnce(WorkspaceHandle) -> Fut + 'static,
+        Fut: std::future::Future<Output = ()> + 'static,
+    {
+        self.cx
+            .spawn(async move |this, cx| {
+                let handle = WorkspaceHandle::new(&this, cx);
+                work(handle).await;
+            })
+            .detach();
+    }
+}
 pub(crate) struct WorkspaceHandle {
     this: WeakEntity<Workspace>,
     cx: AsyncApp,
@@ -33,6 +80,13 @@ impl WorkspaceHandle {
     ) -> Result<R> {
         let mut cx = self.cx.clone();
         self.this.update(&mut cx, update).map_err(closed)
+    }
+
+    pub(crate) fn update_cx<R>(
+        &self,
+        update: impl FnOnce(&mut Workspace, &mut WorkspaceCx<'_, '_>) -> R,
+    ) -> Result<R> {
+        self.update(|workspace, cx| update(workspace, &mut WorkspaceCx::new(cx)))
     }
 
     pub(crate) fn read<R>(&self, read: impl FnOnce(&Workspace, &App) -> R) -> Result<R> {
@@ -70,6 +124,15 @@ impl WorkspaceHandle {
     ) -> Result<R> {
         let thread = self.thread(id)?;
         Ok(thread.read_with(&self.cx, |thread, _| read(thread)))
+    }
+
+    pub(crate) fn update_thread<R>(
+        &self,
+        id: &ThreadId,
+        update: impl FnOnce(&mut Thread, &mut Context<Thread>) -> R,
+    ) -> Result<R> {
+        let thread = self.thread(id)?;
+        Ok(self.update_entity(&thread, update))
     }
 
     pub(crate) async fn refresh(&self) -> Result<()> {
@@ -171,9 +234,9 @@ impl WorkspaceHandle {
         super::link(&self.this, id, &mut cx)
     }
 
-    pub(crate) fn thread_folder(&self, thread: &Entity<Thread>) -> Result<std::path::PathBuf> {
+    pub(crate) fn thread_folder(&self, id: &ThreadId) -> Result<std::path::PathBuf> {
         let mut cx = self.cx.clone();
-        super::thread_folder(&self.this, thread, &mut cx)
+        super::thread_folder(&self.this, id, &mut cx)
     }
 
     #[cfg(any(test, feature = "test"))]
@@ -245,14 +308,14 @@ impl WorkspaceHandle {
 
     pub(crate) async fn raise(
         &self,
-        thread: &Entity<Thread>,
+        thread_id: &ThreadId,
         question: Question,
         answer: async_channel::Sender<Reply>,
         for_a_person: bool,
     ) -> Result<Raised> {
         let interaction = kg_domain::PendingInteraction {
             id: kg_domain::PendingInteractionId(id("interaction")),
-            thread_id: self.read_entity(thread, |thread, _| thread.record.id.clone()),
+            thread_id: thread_id.clone(),
             title: question.title,
             options: question.options,
             fields: question.fields,
@@ -296,10 +359,13 @@ impl WorkspaceHandle {
                 for_a_person,
             };
             workspace.pending.insert(interaction_id, waiting);
-            thread.update(cx, |thread, cx| {
-                thread.record.latest_attention_at = created_at;
-                cx.notify();
-            });
+            {
+                let mut ctx = WorkspaceCx::new(cx);
+                ctx.thread_mut(workspace, &raised.thread_id, |thread, cx| {
+                    thread.record.latest_attention_at = created_at;
+                    cx.notify();
+                });
+            }
             workspace.touch();
             cx.emit(WorkspaceEvent::Changed);
             cx.notify();

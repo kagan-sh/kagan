@@ -1,4 +1,3 @@
-use gpui::Entity;
 use kg_domain::{Conversation, EventKind, NoticeSeverity, ThreadId, ThreadStatus};
 
 use super::control::send;
@@ -8,7 +7,6 @@ use super::link::AcpCommand;
 use super::link::{Edit, EditOutcome};
 use super::option::{agent_options, carried, default_mode, kept, last_options, mode_name, settled};
 use super::prompt::send_turn;
-use crate::Thread;
 use crate::host::database::Result;
 use crate::thread::status::status;
 use crate::workspace::WorkspaceHandle;
@@ -129,7 +127,6 @@ async fn send_edit(handle: &WorkspaceHandle, id: &ThreadId, edit: Edit) -> Resul
 async fn initial_options(
     handle: &WorkspaceHandle,
     id: &ThreadId,
-    thread: &Entity<Thread>,
     options: &[kg_domain::ThreadOption],
     again: bool,
     pinned: &[String],
@@ -140,12 +137,12 @@ async fn initial_options(
             pinned,
         ));
     }
-    let (provider, mut parent_id) = handle.read_entity(thread, |thread, _| {
+    let (provider, mut parent_id) = handle.read_thread(id, |thread| {
         (
             thread.record().provider.clone(),
             thread.record().parent_thread_id.clone(),
         )
-    });
+    })?;
     if parent_id.is_none() {
         let database = handle.database()?;
         let lookup = id.clone();
@@ -220,14 +217,14 @@ async fn named(
         pinned,
         seeded,
     } = opened;
-    let thread = handle.thread(id)?;
+    handle.thread(id)?;
     handle
         .events_at(id.clone(), at, vec![EventKind::Started])
         .await?;
-    status(handle, &thread, ThreadStatus::Active).await?;
+    status(handle, id, ThreadStatus::Active).await?;
     // A fresh session starts on the model, effort, and non-risky mode the parent or agent last
     // used. Start again asks for what this thread recorded, which includes the mode.
-    let asked = initial_options(handle, id, &thread, options, again, pinned).await?;
+    let asked = initial_options(handle, id, options, again, pinned).await?;
     if !options.is_empty() {
         let kinds = vec![EventKind::Options {
             options: options.to_vec(),

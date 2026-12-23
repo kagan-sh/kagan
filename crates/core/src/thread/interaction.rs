@@ -1,10 +1,9 @@
-use gpui::Entity;
 use kg_domain::{OpError, OpResult, PendingInteractionId, ThreadId};
 
+use crate::Requester;
 use crate::host::database::Result;
 use crate::workspace::waiting::await_reply;
 use crate::workspace::{Question, WaitingKind, WorkspaceHandle};
-use crate::{Requester, Thread};
 
 use fields::{trim_label, validate_fields};
 
@@ -122,8 +121,7 @@ pub(crate) async fn ask(
         labels,
         other,
     } = prepare(ask)?;
-    let thread = handle.thread(&id)?;
-    if handle.read_entity(&thread, |thread, _| thread.record.archived_at.is_some()) {
+    if handle.read_thread(&id, |thread| thread.record.archived_at.is_some())? {
         return Err(OpError::Invalid(format!(
             "thread {id} is archived; ask from an active thread"
         )));
@@ -159,7 +157,7 @@ pub(crate) async fn ask(
         fields,
         other,
     };
-    let raised = handle.raise(&thread, question, answer, true).await?;
+    let raised = handle.raise(&id, question, answer, true).await?;
     let reply = await_reply(requester.as_ref(), receiver, || {
         handle.withdraw(raised.clone())
     })
@@ -220,11 +218,8 @@ pub(crate) async fn remove_interactions(
         .await
 }
 
-pub(crate) async fn clear_interactions(
-    handle: &WorkspaceHandle,
-    thread: &Entity<Thread>,
-) -> Result<()> {
-    let id = handle.read_entity(thread, |thread, _| thread.record.id.clone());
+pub(crate) async fn clear_interactions(handle: &WorkspaceHandle, id: &ThreadId) -> Result<()> {
+    let id = id.clone();
     let database = handle.database()?;
     database.call(move |store| clear_pending(store, &id)).await
 }

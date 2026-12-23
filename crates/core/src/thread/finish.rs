@@ -24,12 +24,11 @@ pub(crate) struct End {
 }
 
 pub(crate) async fn ended(handle: &WorkspaceHandle, id: ThreadId, end: End) -> Result<OpResult> {
-    let Ok(thread) = handle.thread(&id) else {
+    let Ok((current, turn_open)) =
+        handle.read_thread(&id, |thread| (thread.record.status, thread.turn.open()))
+    else {
         return Ok(OpResult::Done);
     };
-    let (current, turn_open) = handle.read_entity(&thread, |thread, _| {
-        (thread.record.status, thread.turn.open())
-    });
     // An agent can end before it names its session, while the thread is still Starting; a
     // terminal is Active before its watcher can report an exit.
     if !matches!(
@@ -39,17 +38,17 @@ pub(crate) async fn ended(handle: &WorkspaceHandle, id: ThreadId, end: End) -> R
         return Ok(OpResult::Done);
     }
     let now = handle.runtime()?.now();
-    handle.update_entity(&thread, |thread, _| thread.turn.apply(Signal::Ended, now));
+    handle.update_thread(&id, |thread, _| thread.turn.apply(Signal::Ended, now))?;
     handle.wake_watch()?;
-    settle(handle, &thread).await?;
+    settle(handle, &id).await?;
     let mut kinds = end.events;
     if turn_open && let Some((outcome, error)) = end.turn {
         kinds.insert(0, EventKind::TurnEnded { outcome, error });
     }
-    handle.events(id, kinds).await?;
-    status(handle, &thread, end.status).await?;
+    handle.events(id.clone(), kinds).await?;
+    status(handle, &id, end.status).await?;
     if end.status == ThreadStatus::Idle {
-        done(handle, &thread).await?;
+        done(handle, &id).await?;
     }
     Ok(OpResult::Done)
 }

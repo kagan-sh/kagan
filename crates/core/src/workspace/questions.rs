@@ -128,8 +128,7 @@ impl Workspace {
         let thread_id = thread_id.clone();
         cx.spawn(async move |cx| {
             let handle = WorkspaceHandle::new(&this, cx);
-            let thread = handle.thread(&thread_id)?;
-            if handle.read_entity(&thread, |thread, _| thread.record.archived_at.is_some()) {
+            if handle.read_thread(&thread_id, |thread| thread.record.archived_at.is_some())? {
                 return Err(OpError::Invalid(format!(
                     "thread {thread_id} is archived; ask from an active thread"
                 )));
@@ -142,7 +141,9 @@ impl Workspace {
                 fields: None,
                 other: false,
             };
-            let raised = handle.raise(&thread, asked, answer, for_a_person).await?;
+            let raised = handle
+                .raise(&thread_id, asked, answer, for_a_person)
+                .await?;
             let reply =
                 await_reply(requester.as_ref(), answered, || handle.withdraw(raised)).await?;
             reply.map(|reply| reply.option).map_err(|_| {

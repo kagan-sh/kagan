@@ -49,15 +49,13 @@ pub(crate) use terminal::exited;
 pub(crate) use terminal::remember;
 
 #[cfg(any(test, feature = "test"))]
-use gpui::Context;
+pub(crate) use acp::fake;
 use kg_domain::{
     EnvironmentProvider, MessageOrigin, OpError, OpResult, PluginId, ProjectId, ProjectKind,
     Run as RunOp, ThreadId, ThreadOp,
 };
 
 use crate::Requester;
-#[cfg(any(test, feature = "test"))]
-use crate::Workspace;
 use crate::common::missing;
 use crate::host::database::{Database, Result};
 use crate::runtime::RuntimeTask;
@@ -200,8 +198,7 @@ pub(crate) async fn dispatch_thread(
             "this operation must use Workspace::dispatch".into(),
         )),
         ThreadOp::Stop { id } => {
-            let thread = handle.thread(&id)?;
-            stop(handle, &thread).await?;
+            stop(handle, &id).await?;
             Ok(OpResult::Done)
         }
         op @ (ThreadOp::Input { .. }
@@ -425,9 +422,8 @@ async fn move_thread(
             .runtime()?
             .spawn_blocking(move || dunce::canonicalize(path))
             .await?;
-        let moved = handle.thread(&id)?;
-        if handle.read_entity(&moved, |thread, _| thread.running()) {
-            stop(handle, &moved).await?;
+        if handle.read_thread(&id, crate::Thread::running)? {
+            stop(handle, &id).await?;
         }
         let (folder, _) = crate::environment::commit(
             &database,
@@ -467,37 +463,5 @@ pub(crate) fn child_notice(title: &str, error: Option<&str>, before_turn: bool) 
         format!("Child thread \"{title}\" failed before its first turn{because}.")
     } else {
         format!("Child thread \"{title}\" failed{because}.")
-    }
-}
-
-#[cfg(any(test, feature = "test"))]
-impl Workspace {
-    fn pretend_turn(&mut self, id: &ThreadId, signal: turn_state::Signal, cx: &mut Context<Self>) {
-        if let Some(thread) = self.threads.get(id) {
-            let now = self.runtime.now();
-            thread.update(cx, |thread, cx| {
-                thread.turn.apply(signal, now);
-                thread.busy = thread.turn.open();
-                cx.notify();
-            });
-        }
-    }
-
-    pub fn pretend_chat(&mut self, id: &ThreadId, cx: &mut Context<Self>) {
-        self.run_mut(id).acp = Some(acp::fake::connect(&self.runtime));
-        self.pretend_turn(id, turn_state::Signal::Prompt, cx);
-        self.watch.wake();
-    }
-
-    pub fn pretend_idle_chat(&mut self, id: &ThreadId, cx: &mut Context<Self>) {
-        self.run_mut(id).acp = Some(acp::fake::connect(&self.runtime));
-        self.pretend_turn(id, turn_state::Signal::PromptDone, cx);
-        let id = id.clone();
-        cx.spawn(async move |this, cx| {
-            let handle = crate::workspace::WorkspaceHandle::new(&this, cx);
-            queue::drain(&handle, &id).await;
-        })
-        .detach();
-        self.watch.wake();
     }
 }

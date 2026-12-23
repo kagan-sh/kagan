@@ -1,7 +1,5 @@
-use gpui::Entity;
 use kg_domain::{EnvironmentStatus, Link, OpError, OpResult, ThreadId, ThreadStatus};
 
-use crate::Thread;
 use crate::host::database::Result;
 use crate::workspace::WorkspaceHandle;
 
@@ -12,21 +10,19 @@ use super::{acp, terminal};
 
 pub(crate) async fn start_program(
     handle: &WorkspaceHandle,
-    thread: &Entity<Thread>,
+    id: &ThreadId,
     start: Start,
 ) -> Result<()> {
-    let id = handle.read_entity(thread, |thread, _| thread.record.id.clone());
-    if handle.link(&id)? == Link::Acp {
-        return acp::start(handle, thread, start, acp::Open::Stored).await;
+    if handle.link(id)? == Link::Acp {
+        return acp::start(handle, id, start, acp::Open::Stored).await;
     }
-    terminal::start(handle, thread, start).await
+    terminal::start(handle, id, start).await
 }
 
 /// Runs a stopped or recovered thread's program again, in the folder it had.
 /// Opening the app calls this for a thread the last process left running.
 pub(crate) async fn start_again(handle: &WorkspaceHandle, id: ThreadId) -> Result<OpResult> {
-    let thread = handle.thread(&id)?;
-    let record = handle.read_entity(&thread, |thread, _| thread.record.clone());
+    let record = handle.read_thread(&id, |thread| thread.record.clone())?;
     if record.archived_at.is_some() {
         return Err(OpError::Invalid(
             "restore the thread before starting it again".into(),
@@ -50,10 +46,10 @@ pub(crate) async fn start_again(handle: &WorkspaceHandle, id: ThreadId) -> Resul
             "its folder is not ready; restore it with kg environment restore first".into(),
         ));
     }
-    status(handle, &thread, ThreadStatus::Starting).await?;
-    start_program(handle, &thread, Start::Again).await?;
+    status(handle, &id, ThreadStatus::Starting).await?;
+    start_program(handle, &id, Start::Again).await?;
     Ok(OpResult::Thread(
-        handle.read_entity(&thread, |thread, _| thread.record.clone()),
+        handle.read_thread(&id, |thread| thread.record.clone())?,
     ))
 }
 

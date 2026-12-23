@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use gpui::{App, AppContext, AsyncApp, Context, Entity, Task, WeakEntity};
-use kg_domain::prefs;
+use kg_domain::{ThreadId, prefs};
 use tokio::sync::oneshot;
 
 use super::recovery;
@@ -11,7 +11,18 @@ use crate::Workspace;
 use crate::common::{closed, now};
 use crate::host::database::{Database, Result};
 use crate::runtime::Runtime;
-use crate::workspace::{Envelope, Request, WorkspaceGlobal, open_data, preview_mode};
+use crate::workspace::{
+    Envelope, News, Request, WorkspaceCx, WorkspaceGlobal, open_data, preview_mode,
+};
+
+fn tell_parent(
+    workspace: &mut Workspace,
+    id: &ThreadId,
+    news: News<'_>,
+    cx: &mut Context<Workspace>,
+) {
+    crate::thread::notify::tell_parent(workspace, id, news, &mut WorkspaceCx::new(cx));
+}
 
 impl Workspace {
     /// Opens the database and installs the workspace global. I/O runs in the background.
@@ -97,7 +108,7 @@ impl Workspace {
                         program_environment: None,
                         #[cfg(any(test, feature = "test"))]
                         homes: BTreeMap::new(),
-                        tell_parent: crate::thread::notify::tell_parent,
+                        tell_parent,
                         ui: None,
                         requests,
                         refresh: crate::workspace::refresh::Refresh::default(),

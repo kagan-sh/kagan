@@ -45,7 +45,7 @@ pub use clock::{
 pub(crate) use clock::{changed, database, link, runtime, thread_folder};
 pub(crate) use data::{PreviewMode, open_data, preview_mode};
 pub(crate) use drivers::drive;
-pub(crate) use handle::{WorkspaceHandle, detached};
+pub(crate) use handle::{WorkspaceCx, WorkspaceHandle, detached};
 pub use plugins::Permit;
 pub(crate) use questions::{DeleteAnswer, ask_archived_delete};
 pub(crate) use raise::{Question, take_reply};

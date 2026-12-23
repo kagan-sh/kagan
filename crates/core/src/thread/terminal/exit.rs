@@ -15,7 +15,7 @@ pub(crate) async fn exited(handle: &WorkspaceHandle, id: ThreadId, exit: Exit) -
             run.stopping.take()
         })
     })?;
-    handle.update(|workspace, cx| keep_screen(workspace, &id, cx))?;
+    handle.update_cx(|workspace, cx| keep_screen(workspace, &id, cx))?;
     let end = match reason {
         Some(reason) => stopped(reason),
         None => exit_end(Some(exit), None),

@@ -248,10 +248,9 @@ pub(crate) async fn commit(handle: &WorkspaceHandle, prepared: PreparedRun) -> R
         cx.notify();
     })?;
     handle.refresh().await?;
-    let entity = handle.thread(&record.id)?;
-    super::start::start_program(handle, &entity, super::conversation::Start::First).await?;
+    super::start::start_program(handle, &record.id, super::conversation::Start::First).await?;
     Ok(OpResult::Thread(
-        handle.read_entity(&entity, |thread, _| thread.record.clone()),
+        handle.read_thread(&record.id, |thread| thread.record.clone())?,
     ))
 }
 

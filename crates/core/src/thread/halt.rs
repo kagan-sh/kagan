@@ -1,67 +1,60 @@
-use gpui::Entity;
 use kg_domain::{EventKind, ThreadId, ThreadStatus, TurnOutcome};
 
-use crate::Thread;
 use crate::host::database::Result;
 use crate::workspace::WorkspaceHandle;
 
 use super::run_state::{Run, Shown, StopReason};
 use super::status::{settle, status};
 
-pub(crate) async fn stop(handle: &WorkspaceHandle, thread: &Entity<Thread>) -> Result<()> {
-    let (thread_id, running, starting, turn_open) = handle.read_entity(thread, |thread, _| {
+pub(crate) async fn stop(handle: &WorkspaceHandle, id: &ThreadId) -> Result<()> {
+    let (running, starting, turn_open) = handle.read_thread(id, |thread| {
         (
-            thread.record.id.clone(),
             thread.running(),
             thread.record.status == ThreadStatus::Starting,
             thread.turn.open(),
         )
-    });
-    settle(handle, thread).await?;
+    })?;
+    settle(handle, id).await?;
     if !running {
         return Ok(());
     }
     if starting {
         handle.update(|workspace, _| {
-            workspace.tasks.remove(&thread_id);
+            workspace.tasks.remove(id);
             // The program is running even though the thread is not: Stop ends it here too.
-            request_stop(workspace, &thread_id);
+            request_stop(workspace, id);
         })?;
-        close_open_turn(handle, thread, &thread_id, turn_open).await?;
-        return status(handle, thread, ThreadStatus::Idle).await;
+        close_open_turn(handle, id, turn_open).await?;
+        return status(handle, id, ThreadStatus::Idle).await;
     }
-    let ending = handle.update(|workspace, _| request_stop(workspace, &thread_id))?;
+    let ending = handle.update(|workspace, _| request_stop(workspace, id))?;
     if ending {
-        let acp = handle.link(&thread_id)? == kg_domain::Link::Acp;
+        let acp = handle.link(id)? == kg_domain::Link::Acp;
         if acp {
             let reason = handle
                 .update(|workspace, _| {
                     workspace
                         .runs
-                        .get_mut(&thread_id)
+                        .get_mut(id)
                         .and_then(|run| run.stopping.take())
                 })?
                 .unwrap_or(StopReason::Stop);
             // An ACP thread has no watcher to report the end, so the stop records it here.
-            crate::thread::finish::ended(handle, thread_id, super::finish::stopped(reason)).await?;
+            crate::thread::finish::ended(handle, id.clone(), super::finish::stopped(reason))
+                .await?;
             return Ok(());
         }
         // The program is ending now. Its exit records the stop and sets the thread idle.
-        return status(handle, thread, ThreadStatus::Stopping).await;
+        return status(handle, id, ThreadStatus::Stopping).await;
     }
-    close_open_turn(handle, thread, &thread_id, turn_open).await?;
+    close_open_turn(handle, id, turn_open).await?;
     handle
-        .events(thread_id, vec![EventKind::Stopped, EventKind::Idle])
+        .events(id.clone(), vec![EventKind::Stopped, EventKind::Idle])
         .await?;
-    status(handle, thread, ThreadStatus::Idle).await
+    status(handle, id, ThreadStatus::Idle).await
 }
 
-async fn close_open_turn(
-    handle: &WorkspaceHandle,
-    thread: &Entity<Thread>,
-    id: &kg_domain::ThreadId,
-    open: bool,
-) -> Result<()> {
+async fn close_open_turn(handle: &WorkspaceHandle, id: &ThreadId, open: bool) -> Result<()> {
     if !open {
         return Ok(());
     }
@@ -70,11 +63,11 @@ async fn close_open_turn(
         workspace.runs.get(id).and_then(|run| run.stopping) == Some(StopReason::Quit)
     })?;
     let now = handle.runtime()?.now();
-    handle.update_entity(thread, |thread, _| {
+    handle.update_thread(id, |thread, _| {
         thread
             .turn
             .apply(crate::thread::turn_state::Signal::Ended, now)
-    });
+    })?;
     if quit {
         return Ok(());
     }
@@ -89,11 +82,10 @@ async fn close_open_turn(
         .await
 }
 
-pub(crate) async fn retire(handle: &WorkspaceHandle, thread: &Entity<Thread>) -> Result<()> {
-    stop(handle, thread).await?;
-    let id = handle.read_entity(thread, |thread, _| thread.record.id.clone());
+pub(crate) async fn retire(handle: &WorkspaceHandle, id: &ThreadId) -> Result<()> {
+    stop(handle, id).await?;
     handle.update(|workspace, _| {
-        workspace.tasks.remove(&id);
+        workspace.tasks.remove(id);
     })
 }
 

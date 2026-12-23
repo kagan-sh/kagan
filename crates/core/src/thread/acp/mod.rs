@@ -1,7 +1,5 @@
-use gpui::Entity;
 use kg_domain::{Conversation, ForkSource, OpError, OpResult, ThreadId};
 
-use crate::Thread;
 use crate::host::database::Result;
 use crate::thread::conversation::Start;
 use crate::thread::turn_state::Source;
@@ -59,12 +57,12 @@ pub(crate) enum Open {
 
 pub(super) async fn start(
     handle: &WorkspaceHandle,
-    thread: &Entity<Thread>,
+    id: &ThreadId,
     start: Start,
     open: Open,
 ) -> Result<()> {
-    let record = handle.read_entity(thread, |thread, _| thread.record.clone());
-    let folder = handle.thread_folder(thread)?;
+    let record = handle.read_thread(id, |thread| thread.record.clone())?;
+    let folder = handle.thread_folder(id)?;
     handle.hold(crate::workspace::Hold::Start).await;
     // Taken before the program starts, so what it begins in that moment counts as after the start.
     let at = handle.time()?;
@@ -102,7 +100,7 @@ pub(super) async fn start(
                     .await;
                 return Ok(());
             }
-            return crate::thread::status::record_start_failure(handle, thread, error).await;
+            return crate::thread::status::record_start_failure(handle, id, error).await;
         }
     };
     let (events, received) = async_channel::unbounded();
@@ -127,7 +125,7 @@ pub(super) async fn start(
     let consumer = handle.spawn(move |handle| async move {
         consume(&handle, id, at, again, received).await;
     });
-    handle.update(|workspace, cx| {
+    handle.update_cx(|workspace, cx| {
         crate::thread::terminal::begin_run(workspace, &record.id, Source::Acp, cx);
         let run = workspace.run_mut(&record.id);
         run.acp = Some(Acp {
