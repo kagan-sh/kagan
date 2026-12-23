@@ -163,12 +163,7 @@ pub(super) async fn delete(
         .call(move |store| store.delete_threads(std::slice::from_ref(&id), at, &expected))
         .await?;
     let ids = forget(handle, deleted)?;
-    handle
-        .run(move |this, cx| async move {
-            let mut cx = cx;
-            crate::environment::remove(&this, folders, &mut cx)
-        })
-        .await?;
+    crate::environment::remove(handle, folders)?;
     handle.refresh().await?;
     forget_agent(handle, ids).await;
     Ok(OpResult::Done)

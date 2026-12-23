@@ -1,38 +1,32 @@
 use std::path::{Path, PathBuf};
 
-use gpui::{AsyncApp, WeakEntity};
 use kg_domain::{
     Environment, EnvironmentId, EnvironmentProvider as Provider, EnvironmentStatus, EventKind,
     NoticeSeverity, OpError,
 };
 
-use crate::Workspace;
-use crate::common::{closed, missing};
+use crate::common::missing;
 use crate::host::database::Result;
-use crate::workspace::time;
+use crate::workspace::WorkspaceHandle;
 
 use super::checkout::Retirement;
 use super::sweep::GRACE;
 use super::{git, personal, script};
 
 // Called once at startup for unreleased saved screens; later sweeps delete only what they release.
-pub(crate) async fn drop_expired_screens(
-    this: &WeakEntity<Workspace>,
-    cx: &mut AsyncApp,
-) -> Result<()> {
-    let database = crate::workspace::database(this, cx)?;
-    let archived_before = time(this, cx)?.0.saturating_sub(GRACE);
+pub(crate) async fn drop_expired_screens(handle: &WorkspaceHandle) -> Result<()> {
+    let database = handle.database()?;
+    let archived_before = handle.time()?.0.saturating_sub(GRACE);
     database
         .call(move |store| store.delete_archived_screens(archived_before))
         .await
 }
 
 pub(crate) async fn remove_again(
-    this: &WeakEntity<Workspace>,
+    handle: &WorkspaceHandle,
     id: EnvironmentId,
-    cx: &mut AsyncApp,
 ) -> Result<kg_domain::OpResult> {
-    let database = crate::workspace::database(this, cx)?;
+    let database = handle.database()?;
     let lookup = id.clone();
     let found = database
         .call(move |store| {
@@ -66,74 +60,62 @@ pub(crate) async fn remove_again(
     environment.status = EnvironmentStatus::Destroyed;
     environment.retire_at = None;
     let environment = database.put_environment(environment).await?;
-    this.update(cx, |workspace, _| {
+    handle.update(|workspace, _| {
         workspace.removing.insert(id);
-    })
-    .map_err(closed)?;
+    })?;
     let outcome = remove_folder(
-        this,
+        handle,
         Retirement {
             environment: environment.clone(),
             project: project.path,
         },
-        cx,
     )
     .await;
     let refusal = outcome
         .as_ref()
         .err()
         .map(|error| removal_refusal(&environment.path, error, RETRY));
-    let result = finish_removal(this, environment, outcome, cx).await?;
-    Workspace::refresh(this, cx).await?;
+    let result = finish_removal(handle, environment, outcome).await?;
+    handle.refresh().await?;
     if let Some(reason) = refusal {
         return Err(OpError::Failed(reason));
     }
     Ok(result)
 }
 
-pub(crate) fn remove(
-    this: &WeakEntity<Workspace>,
-    retirements: Vec<Retirement>,
-    cx: &mut AsyncApp,
-) -> Result<()> {
+pub(crate) fn remove(handle: &WorkspaceHandle, retirements: Vec<Retirement>) -> Result<()> {
     for retirement in retirements {
         let environment = retirement.environment.clone();
-        this.update(cx, |workspace, cx| {
+        handle.update(|workspace, _| {
             workspace.removing.insert(environment.id.clone());
-            cx.spawn(async move |this, cx| {
-                crate::workspace::hold(&this, crate::workspace::Hold::Removal, cx).await;
-                let outcome = remove_folder(&this, retirement, cx).await;
-                let submitted = this
-                    .update(cx, |workspace, _| {
-                        workspace.submit(crate::workspace::Request::RemovalDone {
-                            environment,
-                            outcome,
-                        })
+        })?;
+        handle
+            .spawn(move |handle| async move {
+                handle.hold(crate::workspace::Hold::Removal).await;
+                let outcome = remove_folder(&handle, retirement).await;
+                let submitted = handle.update(|workspace, _| {
+                    workspace.submit(crate::workspace::Request::RemovalDone {
+                        environment,
+                        outcome,
                     })
-                    .map_err(closed);
+                });
                 if let Ok(submitted) = submitted
                     && let Err(error) = submitted.await
                 {
                     crate::log::error(format_args!("could not record a folder removal: {error}"));
                 }
-                if let Err(error) = Workspace::refresh(&this, cx).await {
+                if let Err(error) = handle.refresh().await {
                     crate::log::error(format_args!(
                         "could not refresh after a folder removal: {error}"
                     ));
                 }
             })
             .detach();
-        })
-        .map_err(closed)?;
     }
     Ok(())
 }
 
-pub(crate) async fn remove_folder(
-    this: &WeakEntity<Workspace>,
-    retirement: Retirement,
-    cx: &mut AsyncApp,
-) -> Result<()> {
+pub(crate) async fn remove_folder(handle: &WorkspaceHandle, retirement: Retirement) -> Result<()> {
     let Retirement {
         environment,
         project,
@@ -146,14 +128,12 @@ pub(crate) async fn remove_folder(
         base_branch: base,
         ..
     } = environment;
-    let data_dir = this
-        .update(cx, |workspace, _| workspace.data_dir.clone())
-        .map_err(closed)?;
+    let data_dir = handle.update(|workspace, _| workspace.data_dir.clone())?;
     // A variables file that cannot be read must not block a removal, so the teardown runs without them.
     let variables = crate::host::variables::for_project(&data_dir, &project_id).unwrap_or_default();
     let consent = {
         let key = script::consent_key(&project_id);
-        match this.update(cx, |workspace, _| workspace.database.clone()) {
+        match handle.database() {
             Ok(database) => database
                 .call(move |store| store.setting(&key))
                 .await
@@ -189,7 +169,7 @@ pub(crate) async fn remove_folder(
     })
     .await;
     if !notices.is_empty() {
-        tell_removal(this, &id, notices, cx).await;
+        tell_removal(handle, &id, notices).await;
     }
     outcome
 }
@@ -245,13 +225,8 @@ fn is_tool_leftover(entry: &std::fs::DirEntry) -> bool {
     name.to_string_lossy().starts_with('.') && kind.as_ref().is_ok_and(std::fs::FileType::is_dir)
 }
 
-async fn tell_removal(
-    this: &WeakEntity<Workspace>,
-    id: &EnvironmentId,
-    notices: Vec<String>,
-    cx: &mut AsyncApp,
-) {
-    let Ok(database) = this.update(cx, |workspace, _| workspace.database.clone()) else {
+async fn tell_removal(handle: &WorkspaceHandle, id: &EnvironmentId, notices: Vec<String>) {
+    let Ok(database) = handle.database() else {
         return;
     };
     let lookup = id.clone();
@@ -277,27 +252,25 @@ async fn tell_removal(
             text,
         })
         .collect();
-    if let Err(error) = Workspace::events(this, thread, kinds, cx).await {
+    if let Err(error) = handle.events(thread, kinds).await {
         crate::log::error(format_args!("could not record the removal notice: {error}"));
     }
 }
 
 pub(crate) async fn finish_removal(
-    this: &WeakEntity<Workspace>,
+    handle: &WorkspaceHandle,
     mut environment: Environment,
     outcome: Result<()>,
-    cx: &mut AsyncApp,
 ) -> Result<kg_domain::OpResult> {
     let id = environment.id.clone();
-    this.update(cx, |workspace, _| {
+    handle.update(|workspace, _| {
         workspace.removing.remove(&id);
-    })
-    .map_err(closed)?;
-    let database = crate::workspace::database(this, cx)?;
+    })?;
+    let database = handle.database()?;
     if let Err(error) = &outcome {
         let reason = removal_refusal(&environment.path, error, RETRY);
         let notice = reason.clone();
-        tell_removal(this, &id, vec![notice], cx).await;
+        tell_removal(handle, &id, vec![notice]).await;
         database
             .call(move |store| {
                 let Some(current) = store.environment(&id)? else {

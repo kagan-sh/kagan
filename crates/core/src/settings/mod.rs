@@ -10,19 +10,17 @@ pub(crate) use keymap::{chord_at, collisions, keymap_conflict};
 pub use keymap::{fixed_owner, keymap_file, keymap_warnings};
 pub(crate) use keymap_ops::keymap;
 
-use gpui::{AsyncApp, WeakEntity};
 use kg_domain::{OpError, OpResult, PreferenceOp, Slot, ThemeOp, ThemeSettings, prefs};
 use serde::Deserialize as _;
 
 use crate::Workspace;
-use crate::common::closed;
 use crate::host::database::{Database, Result};
+use crate::workspace::WorkspaceHandle;
 
 pub(crate) async fn theme(
-    this: &WeakEntity<Workspace>,
+    handle: &WorkspaceHandle,
     database: Database,
     op: ThemeOp,
-    cx: &mut AsyncApp,
 ) -> Result<OpResult> {
     match op {
         ThemeOp::Get => {
@@ -45,17 +43,21 @@ pub(crate) async fn theme(
             database
                 .call(move |store| store.set_setting("theme", &value))
                 .await?;
-            crate::workspace::changed(this, cx)?;
+            handle.changed()?;
             Ok(OpResult::Theme(settings))
         }
         ThemeOp::New { id, from } => {
-            crate::workspace::drive(this, crate::UiJob::NewTheme { id, from }, cx).await
+            handle
+                .run(move |this, cx| async move {
+                    let mut cx = cx;
+                    crate::workspace::drive(&this, crate::UiJob::NewTheme { id, from }, &mut cx)
+                        .await
+                })
+                .await
         }
         ThemeOp::Folder => {
-            let dir = this
-                .update(cx, |workspace, _| workspace.data_dir().join("themes"))
-                .map_err(closed)?;
-            let runtime = crate::workspace::runtime(this, cx)?;
+            let dir = handle.update(|workspace, _| workspace.data_dir().join("themes"))?;
+            let runtime = handle.runtime()?;
             runtime
                 .spawn_blocking(move || {
                     std::fs::create_dir_all(&dir)?;
@@ -251,10 +253,9 @@ fn safe_acp_mode(key: &str, value: &serde_json::Value) -> Result<()> {
 }
 
 pub(crate) async fn preference(
-    this: &WeakEntity<Workspace>,
+    handle: &WorkspaceHandle,
     database: Database,
     op: PreferenceOp,
-    cx: &mut AsyncApp,
 ) -> Result<OpResult> {
     match op {
         PreferenceOp::Get { key } => {
@@ -277,13 +278,12 @@ pub(crate) async fn preference(
                 .call(move |store| store.set_setting(&key, &saved))
                 .await?;
             if usage_off {
-                this.update(cx, |workspace, _| workspace.usage.clear())
-                    .map_err(crate::common::closed)?;
+                handle.update(|workspace, _| workspace.usage.clear())?;
             }
             if let Some(on) = safe_mode {
-                crate::workspace::forward(this, crate::PluginRequest::SafeMode(on), cx).await?;
+                handle.forward(crate::PluginRequest::SafeMode(on)).await?;
             }
-            crate::workspace::changed(this, cx)?;
+            handle.changed()?;
             Ok(OpResult::Setting(value))
         }
     }

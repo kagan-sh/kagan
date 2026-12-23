@@ -114,13 +114,7 @@ async fn commit_archived(
     let outcome = async {
         let deleted = deleted?;
         let ids = forget(handle, deleted)?;
-        let removal_handle = handle;
-        removal_handle
-            .run(move |this, cx| async move {
-                let mut cx = cx;
-                crate::environment::remove(&this, folders, &mut cx)
-            })
-            .await?;
+        crate::environment::remove(handle, folders)?;
         handle.refresh().await?;
         crate::thread::agent::forget(handle, ids).await;
         shrink(handle, database).await

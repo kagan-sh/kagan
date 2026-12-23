@@ -1,12 +1,12 @@
 use std::path::{Path, PathBuf};
 
-use gpui::AsyncApp;
 use kg_domain::{OpError, OpResult, SavedProgram, saved_name, split_program};
 
 use crate::Requester;
 use crate::common::missing;
 use crate::host::database::{Database, Result};
 use crate::runtime::Runtime;
+use crate::workspace::WorkspaceHandle;
 
 // Each change is one database call, so a name is never taken twice and a rename is all or nothing.
 
@@ -75,10 +75,10 @@ pub(crate) async fn rename(database: Database, name: String, to: String) -> Resu
 
 // A name that is not saved is refused before anyone is asked; the person approves the delete in the app.
 pub(crate) async fn remove(
+    handle: &WorkspaceHandle,
     database: Database,
     requester: Option<Requester>,
     name: String,
-    cx: &mut AsyncApp,
 ) -> Result<OpResult> {
     let name = name.trim().to_owned();
     let lookup = name.clone();
@@ -89,14 +89,14 @@ pub(crate) async fn remove(
     {
         return Err(missing("saved program", &name));
     }
-    crate::workspace::approve(
-        None,
-        requester,
-        format!("Delete the saved program “{name}”?"),
-        "Delete",
-        cx,
-    )
-    .await?;
+    handle
+        .approve(
+            None,
+            requester,
+            format!("Delete the saved program “{name}”?"),
+            "Delete",
+        )
+        .await?;
     database
         .call(move |store| store.delete_saved_program(&name))
         .await?;

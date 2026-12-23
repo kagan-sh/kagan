@@ -57,7 +57,7 @@ pub(crate) async fn handle(
         Request::RemovalDone {
             environment,
             outcome,
-        } => crate::environment::finish_removal(this, environment, outcome, cx).await,
+        } => crate::environment::finish_removal(&handle, environment, outcome).await,
         Request::Exited { thread_id, exit } => {
             crate::thread::exited(&handle, thread_id, exit).await
         }

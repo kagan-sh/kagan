@@ -48,7 +48,6 @@ pub(crate) use drivers::drive;
 pub(crate) use handle::WorkspaceHandle;
 pub use plugins::Permit;
 pub(crate) use plugins::forward;
-pub(crate) use programs::{program_environment_of, program_home_of};
 pub(crate) use questions::{DeleteAnswer, approve, ask_archived_delete};
 pub(crate) use raise::{Question, raise, take_reply, withdraw};
 pub(crate) use waiting::{Raised, Reply, Waiting, WaitingKind};

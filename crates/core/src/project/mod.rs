@@ -226,12 +226,7 @@ async fn remove_worktrees(
             environment: environment.clone(),
             project: project.to_path_buf(),
         };
-        let outcome = handle
-            .run(move |this, cx| async move {
-                let mut cx = cx;
-                crate::environment::remove_folder(&this, retirement, &mut cx).await
-            })
-            .await;
+        let outcome = crate::environment::remove_folder(handle, retirement).await;
         if let Err(error) = &outcome {
             let next = format!(
                 "Commit, delete, or git-ignore them, then run `git worktree remove {}` in the project folder.",
@@ -240,12 +235,7 @@ async fn remove_worktrees(
             let reason = crate::environment::removal_refusal(&environment.path, error, &next);
             failures.push(format!("{}: {reason}", environment.path.display()));
         }
-        handle
-            .run(move |this, cx| async move {
-                let mut cx = cx;
-                crate::environment::finish_removal(&this, environment, outcome, &mut cx).await
-            })
-            .await?;
+        crate::environment::finish_removal(handle, environment, outcome).await?;
     }
     Ok(failures)
 }

@@ -335,7 +335,6 @@ pub(super) async fn call_tool(
     name: String,
     input: serde_json::Value,
 ) -> Result<OpResult> {
-    let entity = handle.thread(&id)?;
     let tool = crate::common::id("tool");
     record(
         handle,
@@ -347,13 +346,7 @@ pub(super) async fn call_tool(
     )
     .await;
     let result = if name == crate::skill::SKILL_LOAD {
-        let entity = entity.clone();
-        handle
-            .run(move |this, cx| async move {
-                let mut cx = cx;
-                crate::skill::load(&this, &entity, &input, &mut cx).await
-            })
-            .await
+        crate::skill::load(handle, &id, &input).await
     } else {
         handle
             .forward(PluginRequest::CallTool {

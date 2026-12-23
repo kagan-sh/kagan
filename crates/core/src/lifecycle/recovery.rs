@@ -21,14 +21,14 @@ pub(crate) async fn sweep(this: &WeakEntity<Workspace>, cx: &mut AsyncApp) -> Re
     if changed || cleaned {
         Workspace::refresh(this, cx).await?;
     }
-    crate::environment::remove(this, retirements, cx)?;
+    crate::environment::remove(&handle, retirements)?;
     Ok(OpResult::Done)
 }
 
 pub(crate) async fn leftovers(this: &WeakEntity<Workspace>, cx: &mut AsyncApp) -> Result<OpResult> {
     let handle = crate::workspace::WorkspaceHandle::new(this, cx);
     let leftovers = crate::environment::leftovers(&handle).await?;
-    crate::environment::remove(this, leftovers, cx)?;
+    crate::environment::remove(&handle, leftovers)?;
     Ok(OpResult::Done)
 }
 

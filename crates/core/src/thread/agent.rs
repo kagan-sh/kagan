@@ -208,25 +208,13 @@ async fn configure(input: Setup<'_>) -> Result<Configured> {
     } = input;
     let id = record.id.0.as_str();
     let extra = collect_instruct(handle, record).await;
-    let project_id = record.project_id.clone();
-    let instructions = handle
-        .run(move |this, cx| async move {
-            let mut cx = cx;
-            crate::instructions::for_thread(&this, &project_id, &mut cx).await
-        })
-        .await?;
+    let instructions = crate::instructions::for_thread(handle, &record.project_id).await?;
     let note = note_with(id, &instructions, &extra);
     let agent = data_dir.join("agent");
     let kimi_home = handle.update(|workspace, _| workspace.home_set("KIMI_CODE_HOME"))?;
     let rt = handle.runtime()?;
-    let agent_root = agent.clone();
-    let project_id = record.project_id.clone();
-    let (skills_root, skills, skill_errors) = handle
-        .run(move |this, cx| async move {
-            let mut cx = cx;
-            crate::skill::mirror(&this, agent_root, project_id, &mut cx).await
-        })
-        .await?;
+    let (skills_root, skills, skill_errors) =
+        crate::skill::mirror(handle, agent.clone(), record.project_id.clone()).await?;
     let hooks = record.link == Link::Terminal && sets_hooks(*known, typed);
     let files = files::AgentFiles {
         hooks,

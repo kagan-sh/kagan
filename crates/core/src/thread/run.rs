@@ -101,23 +101,8 @@ pub(crate) async fn prepare(handle: &WorkspaceHandle, run: Run) -> Result<Prepar
         .and_then(serde_json::Value::as_str)
         .unwrap_or_default();
     let branch = worktree_branch(&run.environment, &title, &thread_id, prefix)?;
-    let prepared_project = project.clone();
-    let environment_spec = run.environment;
-    let prepared_title = title.clone();
-    let environment = handle
-        .run(move |this, cx| async move {
-            let mut cx = cx;
-            crate::environment::prepare(
-                &this,
-                &prepared_project,
-                environment_spec,
-                branch,
-                &prepared_title,
-                &mut cx,
-            )
-            .await
-        })
-        .await?;
+    let environment =
+        crate::environment::prepare(handle, &project, run.environment, branch, &title).await?;
     Ok(PreparedRun {
         thread_id,
         project,

@@ -171,8 +171,8 @@ async fn sweep_each_second(this: &WeakEntity<Workspace>, runtime: &Runtime, cx: 
 // Picks up what the previous process left: interrupted removals, then programs it left running.
 async fn resume(this: &WeakEntity<Workspace>, cx: &mut AsyncApp) -> Result<()> {
     Workspace::refresh(this, cx).await?;
-    crate::environment::drop_expired_screens(this, cx).await?;
     let handle = crate::workspace::WorkspaceHandle::new(this, cx);
+    crate::environment::drop_expired_screens(&handle).await?;
     crate::settings::remember_keymap(&handle).await?;
     let submitted = this
         .update(cx, |workspace, _| workspace.submit(Request::Leftovers))

@@ -313,15 +313,7 @@ pub(crate) async fn dispatch_thread(
             };
             read::events(handle, database, id, log).await
         }
-        ThreadOp::Tools { id } => {
-            let entity = handle.thread(&id)?;
-            handle
-                .run(move |this, cx| async move {
-                    let mut cx = cx;
-                    crate::skill::tools(&this, &entity, &mut cx).await
-                })
-                .await
-        }
+        ThreadOp::Tools { id } => crate::skill::tools(handle, &id).await,
         ThreadOp::Files { id } => files::files(database, id, &handle.runtime()?).await,
         ThreadOp::CallTool { id, name, input } => read::call_tool(handle, id, name, input).await,
         ThreadOp::Interactions { id } => read::interactions(handle, database, id).await,

@@ -1,15 +1,16 @@
 use std::ffi::OsString;
 use std::path::Path;
 
-use gpui::{App, AsyncApp, Task, WeakEntity};
 use kg_domain::{
     Environment, EnvironmentId, EnvironmentProvider as Provider, EnvironmentSpec,
     EnvironmentStatus, OpError, Project, ProjectId, ProjectKind,
 };
 
 use crate::Workspace;
-use crate::common::{closed, id};
+use crate::common::id;
 use crate::host::database::{Database, Result};
+use crate::runtime::RuntimeTask;
+use crate::workspace::WorkspaceHandle;
 
 mod branch;
 mod checkout;
@@ -83,24 +84,23 @@ impl ProvisionMiss {
 }
 
 pub(crate) async fn prepare(
-    this: &WeakEntity<Workspace>,
+    handle: &WorkspaceHandle,
     project: &Project,
     spec: EnvironmentSpec,
     branch: Option<String>,
     title: &str,
-    cx: &mut AsyncApp,
 ) -> Result<Prepared> {
     let (provider, base) = match spec {
         EnvironmentSpec::Reuse { environment_id } => return Ok(Prepared::Reuse(environment_id)),
         EnvironmentSpec::ProjectDefault => {
-            let runtime = crate::workspace::runtime(this, cx)?;
+            let runtime = handle.runtime()?;
             return Ok(Prepared::Checkout(
                 checkout::canonical(project.path.clone(), &runtime).await?,
             ));
         }
         EnvironmentSpec::ProjectOn { branch: requested } => {
-            let database = crate::workspace::database(this, cx)?;
-            let runtime = crate::workspace::runtime(this, cx)?;
+            let database = handle.database()?;
+            let runtime = handle.runtime()?;
             return checkout::project_on(&database, &runtime, project, &requested, branch).await;
         }
         EnvironmentSpec::Personal if project.kind == ProjectKind::Personal => {
@@ -121,18 +121,15 @@ pub(crate) async fn prepare(
             ));
         }
     };
-    let (database, data_dir) = this
-        .update(cx, |workspace, _| {
-            (workspace.database.clone(), workspace.data_dir.clone())
-        })
-        .map_err(closed)?;
+    let (database, data_dir) =
+        handle.update(|workspace, _| (workspace.database.clone(), workspace.data_dir.clone()))?;
     // The setup and teardown scripts get the same variables as a program in this project.
     let variables = crate::host::variables::for_project(&data_dir, &project.id)?;
     let consent = setup_consent(&database, &project.id).await;
     if provider == Provider::Worktree
         && let Some(existing) = reusable_setup(&database, &project.id).await?
     {
-        return retry_setup(this, &database, existing, &variables, consent, cx).await;
+        return retry_setup(handle, &database, existing, &variables, consent).await;
     }
     let environment_id = EnvironmentId(id("env"));
     let branch = (provider == Provider::Worktree).then(|| branch.unwrap_or_else(|| id("kg")));
@@ -158,10 +155,10 @@ pub(crate) async fn prepare(
         error: None,
     };
     let environment = reserve_path(&database, environment).await?;
-    Workspace::refresh(this, cx).await?;
+    handle.refresh().await?;
     let project_path = project.path.clone();
     let pending = environment.clone();
-    let runtime = crate::workspace::runtime(this, cx)?;
+    let runtime = handle.runtime()?;
     match runtime
         .spawn_blocking(move || provision(&project_path, pending, &variables, consent.as_ref()))
         .await
@@ -169,34 +166,32 @@ pub(crate) async fn prepare(
         Ok(done) => Ok(Prepared::Managed(done)),
         Err(ProvisionMiss::Keep(kept)) => {
             let (environment, error) = *kept;
-            keep_failed(this, &database, environment, error, cx).await
+            keep_failed(handle, &database, environment, error).await
         }
         Err(ProvisionMiss::Discard(error)) => {
-            discard_failed(this, &database, environment, error, cx).await
+            discard_failed(handle, &database, environment, error).await
         }
     }
 }
 
 // Saves an environment whose setup failed, so the person can retry it, and reports why.
 async fn keep_failed(
-    this: &WeakEntity<Workspace>,
+    handle: &WorkspaceHandle,
     database: &Database,
     environment: Environment,
     error: OpError,
-    cx: &mut AsyncApp,
 ) -> Result<Prepared> {
     database.put_environment(environment).await?;
-    Workspace::refresh(this, cx).await?;
+    handle.refresh().await?;
     Err(error)
 }
 
 // Drops an environment whose setup cannot be retried, and reports why.
 async fn discard_failed(
-    this: &WeakEntity<Workspace>,
+    handle: &WorkspaceHandle,
     database: &Database,
     mut environment: Environment,
     error: OpError,
-    cx: &mut AsyncApp,
 ) -> Result<Prepared> {
     if environment.path.exists() {
         // The folder could not be removed, so keep the row for the next sweep.
@@ -208,7 +203,7 @@ async fn discard_failed(
             .call(move |store| store.delete_environment(&environment.id))
             .await?;
     }
-    Workspace::refresh(this, cx).await?;
+    handle.refresh().await?;
     Err(error)
 }
 
@@ -248,16 +243,15 @@ async fn reusable_setup(database: &Database, project: &ProjectId) -> Result<Opti
 }
 
 async fn retry_setup(
-    this: &WeakEntity<Workspace>,
+    handle: &WorkspaceHandle,
     database: &Database,
     existing: Environment,
     variables: &[(OsString, OsString)],
     consent: Option<kg_domain::SetupConsent>,
-    cx: &mut AsyncApp,
 ) -> Result<Prepared> {
     let variables = variables.to_vec();
     let leftover = existing.clone();
-    let runtime = crate::workspace::runtime(this, cx)?;
+    let runtime = handle.runtime()?;
     match runtime
         .spawn_blocking(move || script::become_ready(existing, &variables, consent.as_ref()))
         .await
@@ -265,7 +259,7 @@ async fn retry_setup(
         script::SetupEnd::Ready(done) => Ok(Prepared::Managed(done)),
         script::SetupEnd::Failed(kept) => {
             let (environment, error) = *kept;
-            keep_failed(this, database, environment, error, cx).await
+            keep_failed(handle, database, environment, error).await
         }
         script::SetupEnd::Mismatch(error) => {
             let lookup = leftover.project_id.clone();
@@ -286,7 +280,7 @@ async fn retry_setup(
                     }
                 })
                 .await;
-            discard_failed(this, database, leftover, error, cx).await
+            discard_failed(handle, database, leftover, error).await
         }
     }
 }
@@ -462,16 +456,16 @@ impl Workspace {
         project_id: ProjectId,
         hash: &str,
         run: bool,
-        cx: &mut App,
-    ) -> Task<Result<()>> {
+        cx: &mut gpui::App,
+    ) -> RuntimeTask<Result<()>> {
         let database = Self::global(cx).read(cx).database.clone();
         let value = serde_json::json!({ "hash": hash, "run": run });
-        cx.spawn(async move |_| {
+        RuntimeTask::from_gpui(cx.spawn(async move |_| {
             let key = consent_key(&project_id);
             database
                 .call(move |store| store.set_setting(&key, &value))
                 .await?;
             Ok(())
-        })
+        }))
     }
 }
