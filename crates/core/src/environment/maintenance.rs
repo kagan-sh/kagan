@@ -65,10 +65,7 @@ pub(crate) async fn remove_again(
     }
     environment.status = EnvironmentStatus::Destroyed;
     environment.retire_at = None;
-    let saved = environment.clone();
-    database
-        .call(move |store| store.put_environment(&saved))
-        .await?;
+    let environment = database.put_environment(environment).await?;
     this.update(cx, |workspace, _| {
         workspace.removing.insert(id);
     })
@@ -141,17 +138,21 @@ pub(crate) async fn remove_folder(
         environment,
         project,
     } = retirement;
-    let environment_id = environment.id.clone();
-    let provider = environment.provider;
-    let path = environment.path.clone();
+    let Environment {
+        id,
+        project_id,
+        provider,
+        path,
+        base_branch: base,
+        ..
+    } = environment;
     let data_dir = this
         .update(cx, |workspace, _| workspace.data_dir.clone())
         .map_err(closed)?;
     // A variables file that cannot be read must not block a removal, so the teardown runs without them.
-    let variables =
-        crate::host::variables::for_project(&data_dir, &environment.project_id).unwrap_or_default();
+    let variables = crate::host::variables::for_project(&data_dir, &project_id).unwrap_or_default();
     let consent = {
-        let key = script::consent_key(&environment.project_id);
+        let key = script::consent_key(&project_id);
         match this.update(cx, |workspace, _| workspace.database.clone()) {
             Ok(database) => database
                 .call(move |store| store.setting(&key))
@@ -162,7 +163,6 @@ pub(crate) async fn remove_folder(
             Err(_) => None,
         }
     };
-    let base = environment.base_branch.clone();
     let (outcome, notices) = crate::blocking::off_thread(move || {
         let mut notices = Vec::new();
         let outcome = match provider {
@@ -189,7 +189,7 @@ pub(crate) async fn remove_folder(
     })
     .await;
     if !notices.is_empty() {
-        tell_removal(this, &environment_id, notices, cx).await;
+        tell_removal(this, &id, notices, cx).await;
     }
     outcome
 }
@@ -298,10 +298,9 @@ pub(crate) async fn finish_removal(
         let reason = removal_refusal(&environment.path, error, RETRY);
         let notice = reason.clone();
         tell_removal(this, &id, vec![notice], cx).await;
-        let lookup = id.clone();
         database
             .call(move |store| {
-                let Some(current) = store.environment(&lookup)? else {
+                let Some(current) = store.environment(&id)? else {
                     return Ok(());
                 };
                 if current.status != EnvironmentStatus::Destroyed {
@@ -314,10 +313,9 @@ pub(crate) async fn finish_removal(
             })
             .await?;
     } else if environment.error.is_some() {
-        let lookup = id.clone();
         database
             .call(move |store| {
-                let Some(mut current) = store.environment(&lookup)? else {
+                let Some(mut current) = store.environment(&id)? else {
                     return Ok(());
                 };
                 current.status = EnvironmentStatus::Destroyed;

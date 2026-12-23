@@ -51,10 +51,7 @@ pub(crate) async fn sweep(
         }
         if environment.provider == Provider::Personal {
             if environment.retire_at.take().is_some() {
-                let saved = environment.clone();
-                database
-                    .call(move |store| store.put_environment(&saved))
-                    .await?;
+                database.put_environment(environment).await?;
                 changed = true;
             }
             continue;
@@ -69,10 +66,7 @@ pub(crate) async fn sweep(
             Some(retire) if retire <= at => environment.status = EnvironmentStatus::Destroyed,
             Some(_) => continue,
         }
-        let saved = environment.clone();
-        database
-            .call(move |store| store.put_environment(&saved))
-            .await?;
+        let environment = database.put_environment(environment).await?;
         changed = true;
         if environment.status == EnvironmentStatus::Destroyed {
             retirements.push(Retirement {

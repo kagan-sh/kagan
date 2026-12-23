@@ -183,9 +183,7 @@ async fn keep_failed(
     error: OpError,
     cx: &mut AsyncApp,
 ) -> Result<Prepared> {
-    database
-        .call(move |store| store.put_environment(&environment))
-        .await?;
+    database.put_environment(environment).await?;
     Workspace::refresh(this, cx).await?;
     Err(error)
 }
@@ -202,9 +200,7 @@ async fn discard_failed(
         // The folder could not be removed, so keep the row for the next sweep.
         environment.status = EnvironmentStatus::Destroyed;
         environment.error = Some(error.to_string());
-        database
-            .call(move |store| store.put_environment(&environment))
-            .await?;
+        database.put_environment(environment).await?;
     } else {
         database
             .call(move |store| store.delete_environment(&environment.id))
@@ -258,9 +254,6 @@ async fn retry_setup(
     cx: &mut AsyncApp,
 ) -> Result<Prepared> {
     let variables = variables.to_vec();
-    let path = existing.path.clone();
-    let branch = existing.branch.clone().unwrap_or_default();
-    let project_id = existing.project_id.clone();
     let leftover = existing.clone();
     let runtime = crate::workspace::runtime(this, cx)?;
     match runtime
@@ -273,9 +266,10 @@ async fn retry_setup(
             keep_failed(this, database, environment, error, cx).await
         }
         script::SetupEnd::Mismatch(error) => {
-            let lookup = project_id;
+            let lookup = leftover.project_id.clone();
             let project = database.call(move |store| store.project(&lookup)).await?;
-            let doomed = path.clone();
+            let doomed = leftover.path.clone();
+            let branch = leftover.branch.clone().unwrap_or_default();
             runtime
                 .spawn_blocking(move || {
                     if let Some(project) = project {
@@ -314,9 +308,9 @@ fn provision(
             }
             let requested = environment
                 .branch
-                .clone()
+                .as_deref()
                 .ok_or_else(|| OpError::Invalid("worktree has no branch".into()))?;
-            if !kg_domain::valid_branch(&requested) {
+            if !kg_domain::valid_branch(requested) {
                 return Err(
                     OpError::Invalid(format!("branch name {requested} is not allowed")).into(),
                 );
@@ -351,12 +345,8 @@ fn provision(
             } else {
                 environment.base_branch = branches.current;
             }
-            let base = environment
-                .base_branch
-                .clone()
-                .unwrap_or_else(|| "HEAD".into());
-            let branch = unique_branch(project, &requested)?;
-            environment.branch = Some(branch.clone());
+            let base = environment.base_branch.as_deref().unwrap_or("HEAD");
+            let branch = unique_branch(project, requested)?;
             if let Some(parent) = environment.path.parent() {
                 std::fs::create_dir_all(parent)?;
             }
@@ -364,11 +354,12 @@ fn provision(
                 project,
                 &["worktree", "add", "-b", &branch, "--no-track"],
                 Some(&environment.path),
-                Some(&base),
+                Some(base),
             ) {
                 abandon_worktree(project, &environment.path, &branch);
                 return Err(error.into());
             }
+            environment.branch = Some(branch);
             return settle_setup(project, environment, variables, consent);
         }
     }

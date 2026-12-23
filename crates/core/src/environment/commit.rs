@@ -4,7 +4,7 @@ use kg_domain::{
 };
 
 use super::prepared::Prepared;
-use crate::common::{id, missing};
+use crate::common::id;
 use crate::host::database::{Database, Result};
 
 pub(crate) async fn commit(
@@ -14,11 +14,7 @@ pub(crate) async fn commit(
 ) -> Result<(Environment, Vec<String>)> {
     match prepared {
         Prepared::Reuse(id) => {
-            let lookup = id.clone();
-            let environment = database
-                .call(move |store| store.environment(&lookup))
-                .await?
-                .ok_or_else(|| missing("environment", &id))?;
+            let environment = database.environment(&id).await?;
             if environment.project_id != project.id
                 || environment.status != EnvironmentStatus::Ready
             {
@@ -29,11 +25,7 @@ pub(crate) async fn commit(
             Ok((environment, Vec::new()))
         }
         Prepared::Inherit(id) => {
-            let lookup = id.clone();
-            let environment = database
-                .call(move |store| store.environment(&lookup))
-                .await?
-                .ok_or_else(|| missing("environment", &id))?;
+            let environment = database.environment(&id).await?;
             if environment.status != EnvironmentStatus::Ready {
                 return Err(OpError::Invalid(
                     "its folder is not ready; restore it with kg environment restore".into(),
@@ -74,11 +66,8 @@ pub(crate) async fn commit(
                 .await
         }
         Prepared::Managed(done) => {
-            let saved = done.environment.clone();
-            database
-                .call(move |store| store.put_environment(&saved))
-                .await?;
-            Ok((done.environment, done.notices))
+            let environment = database.put_environment(done.environment).await?;
+            Ok((environment, done.notices))
         }
     }
 }

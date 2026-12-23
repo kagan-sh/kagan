@@ -77,26 +77,47 @@ impl Database {
         let lookup = id.clone();
         self.call(move |store| store.project(&lookup))
             .await?
-            .ok_or_else(|| OpError::NotFound(format!("project {id} not found")))
+            .ok_or_else(|| missing("project", id))
+    }
+
+    pub(crate) async fn thread(&self, id: &kg_domain::ThreadId) -> Result<kg_domain::Thread> {
+        let lookup = id.clone();
+        self.call(move |store| store.thread(&lookup))
+            .await?
+            .ok_or_else(|| missing("thread", id))
+    }
+
+    pub(crate) async fn environment(
+        &self,
+        id: &kg_domain::EnvironmentId,
+    ) -> Result<kg_domain::Environment> {
+        let lookup = id.clone();
+        self.call(move |store| store.environment(&lookup))
+            .await?
+            .ok_or_else(|| missing("environment", id))
+    }
+
+    pub(crate) async fn put_environment(
+        &self,
+        environment: kg_domain::Environment,
+    ) -> Result<kg_domain::Environment> {
+        self.call(move |store| {
+            store.put_environment(&environment)?;
+            Ok(environment)
+        })
+        .await
     }
 
     pub(crate) async fn ready_environment(
         &self,
         id: &kg_domain::ThreadId,
     ) -> Result<kg_domain::Environment> {
-        let lookup = id.clone();
-        let record = self
-            .call(move |store| store.thread(&lookup))
+        let environment_id = self
+            .thread(id)
             .await?
-            .ok_or_else(|| missing("thread", id))?;
-        let environment_id = record
             .environment_id
             .ok_or_else(|| OpError::Invalid("thread has no environment".into()))?;
-        let lookup = environment_id.clone();
-        let environment = self
-            .call(move |store| store.environment(&lookup))
-            .await?
-            .ok_or_else(|| missing("environment", &environment_id))?;
+        let environment = self.environment(&environment_id).await?;
         if environment.status != kg_domain::EnvironmentStatus::Ready {
             return Err(OpError::Failed("environment is not ready".into()));
         }

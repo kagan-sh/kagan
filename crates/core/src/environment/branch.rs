@@ -1,8 +1,7 @@
 use gpui::{AsyncApp, WeakEntity};
-use kg_domain::{Environment, EnvironmentId, EnvironmentStatus, OpError, OpResult, ProjectId};
+use kg_domain::{EnvironmentId, EnvironmentStatus, OpError, OpResult, ProjectId};
 
 use crate::Workspace;
-use crate::common::missing;
 use crate::host::database::{Database, Result};
 use crate::host::git::branch_list;
 use crate::workspace::runtime;
@@ -57,7 +56,7 @@ pub(crate) async fn set_base(
             "base branch {base} is not allowed"
         )));
     }
-    let mut environment = load(database, &id).await?;
+    let mut environment = database.environment(&id).await?;
     if environment.status != EnvironmentStatus::Destroyed && environment.path.exists() {
         let path = environment.path.clone();
         let runtime = runtime(this, cx)?;
@@ -69,18 +68,7 @@ pub(crate) async fn set_base(
         }
     }
     environment.base_branch = Some(base);
-    let saved = environment.clone();
-    database
-        .call(move |store| store.put_environment(&saved))
-        .await?;
+    let environment = database.put_environment(environment).await?;
     Workspace::refresh(this, cx).await?;
     Ok(OpResult::Environment(environment))
-}
-
-async fn load(database: &Database, id: &EnvironmentId) -> Result<Environment> {
-    let lookup = id.clone();
-    database
-        .call(move |store| store.environment(&lookup))
-        .await?
-        .ok_or_else(|| missing("environment", id))
 }

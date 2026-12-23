@@ -182,13 +182,12 @@ pub(crate) async fn remove_project(
             environment
         })
         .collect();
-    let recorded = worktrees.clone();
-    database
+    let worktrees = database
         .call(move |store| {
-            for environment in &recorded {
+            for environment in &worktrees {
                 store.put_environment(environment)?;
             }
-            Ok(())
+            Ok(worktrees)
         })
         .await?;
     this.update(cx, |workspace, _| {
@@ -232,7 +231,6 @@ async fn remove_worktrees(
     let mut failures = Vec::new();
     for environment in worktrees {
         crate::workspace::hold(this, crate::workspace::Hold::Removal, cx).await;
-        let path = environment.path.clone();
         let retirement = crate::environment::Retirement {
             environment: environment.clone(),
             project: project.to_path_buf(),
@@ -241,10 +239,10 @@ async fn remove_worktrees(
         if let Err(error) = &outcome {
             let next = format!(
                 "Commit, delete, or git-ignore them, then run `git worktree remove {}` in the project folder.",
-                path.display()
+                environment.path.display()
             );
-            let reason = crate::environment::removal_refusal(&path, error, &next);
-            failures.push(format!("{}: {reason}", path.display()));
+            let reason = crate::environment::removal_refusal(&environment.path, error, &next);
+            failures.push(format!("{}: {reason}", environment.path.display()));
         }
         crate::environment::finish_removal(this, environment, outcome, cx).await?;
     }
