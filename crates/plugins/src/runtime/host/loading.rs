@@ -142,12 +142,7 @@ fn setting_holds(setting: Option<&Value>, path: &Path) -> bool {
 struct Prepare<'a>(&'a PluginId, &'a Path, &'a Path);
 
 struct InFlight {
-    modules: Vec<HostModule>,
-    fetch: Vec<manifest::Fetch>,
-    processes: Entity<process::Processes>,
-    downloads: downloads::Downloads,
-    sidecar: sidecar::Sidecar,
-    watches: crate::runtime::watch::Watches,
+    prepared: Prepared,
     watcher: kg_watch::Watcher,
     jobs: Rc<Jobs>,
     root: PathBuf,
@@ -173,12 +168,15 @@ fn start_script(
     in_flight: InFlight,
 ) -> std::result::Result<ScriptLoaded, String> {
     let InFlight {
-        modules,
-        fetch,
-        processes,
-        downloads,
-        sidecar,
-        watches,
+        prepared:
+            Prepared {
+                modules,
+                fetch,
+                processes,
+                downloads,
+                sidecar,
+                watches,
+            },
         watcher,
         jobs,
         root,
@@ -301,14 +299,7 @@ impl PluginHost {
         };
         let jobs = Jobs::new();
         let load = Prepare(id, &data, &self.data_dir);
-        let Prepared {
-            modules,
-            fetch,
-            processes,
-            downloads,
-            sidecar,
-            watches,
-        } = match active.prepare(&load, &jobs, &self.secrets, &watcher, cx) {
+        let prepared = match active.prepare(&load, &jobs, &self.secrets, &watcher, cx) {
             Ok(prepared) => prepared,
             Err(error) => return Task::ready(Err(error)),
         };
@@ -321,12 +312,7 @@ impl PluginHost {
             waiters: vec![starter],
         });
         let in_flight = InFlight {
-            modules,
-            fetch,
-            processes,
-            downloads,
-            sidecar,
-            watches,
+            prepared,
             watcher,
             jobs,
             root: active.root.clone(),
