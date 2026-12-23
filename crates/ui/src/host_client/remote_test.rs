@@ -2,7 +2,9 @@ use std::collections::BTreeMap;
 use std::io::{BufReader, Write};
 use std::sync::Arc;
 use std::sync::mpsc;
+#[cfg(unix)]
 use std::thread;
+#[cfg(unix)]
 use std::time::Duration;
 
 use gpui::{Task, TestAppContext};
@@ -18,7 +20,9 @@ use kg_protocol::{
 };
 use serde_json::{Value, json};
 
-use super::test_support::{handshake, loopback, read_frame, spawn_server, write_frame};
+#[cfg(unix)]
+use super::support_test::handshake;
+use super::support_test::{loopback, read_frame, spawn_server, write_frame};
 use super::{HostClient, RemoteHostClient, RemoteTarget};
 
 type OpTask = Task<Result<OpResult, OpError>>;

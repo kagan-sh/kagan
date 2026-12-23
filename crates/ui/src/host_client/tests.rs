@@ -9,7 +9,7 @@ use kg_domain::{
 };
 use serde_json::json;
 
-use super::test_support::{loopback, spawn_server};
+use super::support_test::{loopback, spawn_server};
 use super::{
     Bridge, HostClient, HostEvents, HostTransport, RemoteHostClient, spawn_events, workspace_event,
 };

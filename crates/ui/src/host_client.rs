@@ -18,7 +18,7 @@ mod remote;
 #[cfg(test)]
 mod remote_test;
 #[cfg(test)]
-mod test_support;
+mod support_test;
 
 pub use remote::{RemoteHostClient, RemoteTarget};
 
