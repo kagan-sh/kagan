@@ -16,9 +16,10 @@ use kg_kit::component::menu::PopupMenuItem;
 use kg_kit::component::{h_flex, v_flex};
 use serde_json::{Value, json};
 
-use super::{Kagan, Shown, controls::control};
+use super::{Kagan, controls::control};
 use crate::design::geometry::pages;
 use crate::kagan::screen::state::Center;
+use crate::kagan::screen::state::Shown;
 use crate::theme::{SpaceScale as _, SpaceStep, TypeScale as _, space};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;

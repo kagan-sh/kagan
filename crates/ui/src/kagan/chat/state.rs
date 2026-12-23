@@ -1,9 +1,9 @@
+use crate::kagan::attention;
 use crate::kagan::chat::part::model::{RowKey, Staged};
 use crate::kagan::chat::picker::state::Files;
 use crate::kagan::chat::view::{
-    ActivePopover, BOX_ROWS, Cards, ChatView, Handoff, Pages, Place, TICK, Ticker,
+    ActivePopover, BOX_ROWS, Cards, ChatRequest, ChatView, Handoff, Pages, Place, TICK, Ticker,
 };
-use crate::kagan::{Kagan, Shown, attention, main_window};
 use std::collections::{BTreeMap, BTreeSet};
 
 use gpui::{
@@ -109,7 +109,6 @@ fn restore_draft(
 impl ChatView {
     pub(crate) fn new(
         thread: ThreadId,
-        kagan: gpui::WeakEntity<Kagan>,
         place: Place,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -130,7 +129,8 @@ impl ChatView {
             cx.notify();
         });
         let keys = box_keys(window, cx);
-        let cards = cx.new(|_| Cards::new(kagan.clone()));
+        let chat = cx.weak_entity();
+        let cards = cx.new(|_| Cards::new(chat));
         // A permission this thread waits on takes the box's place, so the card comes and goes
         // with the questions, not with the transcript.
         let attention = attention::global(cx);
@@ -167,7 +167,6 @@ impl ChatView {
         let folder_key = crate::kagan::ThreadKey::of(thread.clone(), cx);
         let mut this = Self {
             thread,
-            kagan,
             place,
             transcript: part::Transcript::default(),
             pages: Pages::Waiting,
@@ -441,9 +440,7 @@ impl ChatView {
                 focus.focus(window, cx);
             });
         }
-        let note = cx.weak_entity();
-        let kagan = self.kagan.clone();
-        _ = kagan.update(cx, |_, cx| Kagan::copied(text, Some(note), cx));
+        cx.emit(ChatRequest::Copied(text));
     }
 
     // A copy made elsewhere drops the box's highlight, and the caret stays where the selection
@@ -492,41 +489,6 @@ impl ChatView {
                 |thread| program_label(&thread.read(cx).record().provider).into(),
             )
     }
-}
-
-impl Kagan {
-    // The chat on screen, for the UI driver's attach step; a terminal thread has none.
-    pub(crate) fn shown_chat(&self) -> Option<gpui::Entity<ChatView>> {
-        match self.screen.current() {
-            crate::kagan::screen::state::Center::Work(Shown::Chat(view)) => Some(view.clone()),
-            _ => None,
-        }
-    }
-}
-
-// The UI driver's attach step: the same path a drop takes, on the chat in the window the driver
-// named. It runs inside that window's own update, so it reads the window rather than reopening
-// one, and a window that is not kagan's own (About) has no chat to attach to.
-pub(crate) fn attach_file(
-    path: std::path::PathBuf,
-    window: &mut Window,
-    cx: &mut App,
-) -> Result<(), kg_domain::OpError> {
-    let Some((handle, kagan)) = main_window::front(cx) else {
-        return Err(kg_domain::OpError::NotFound("no window has a chat".into()));
-    };
-    if handle != window.window_handle() {
-        return Err(kg_domain::OpError::NotFound(
-            "this window has no chat".into(),
-        ));
-    }
-    let chat = kagan
-        .update(cx, |kagan, _| kagan.shown_chat())
-        .ok_or_else(|| kg_domain::OpError::NotFound("this screen has no chat".into()))?;
-    chat.update(cx, |chat, cx| {
-        chat.attach_paths(vec![path], window, cx);
-    });
-    Ok(())
 }
 
 impl Focusable for ChatView {

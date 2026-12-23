@@ -1,4 +1,6 @@
 use crate::kagan::chat::ids;
+use std::rc::Rc;
+
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, ClipboardItem, ElementId, FocusHandle, InteractiveElement as _, IntoElement,
@@ -18,7 +20,7 @@ use crate::design::geometry::chat::FILE_CHIP_MAX;
 use crate::design::{IconButton, SpaceStep, prose, space};
 use crate::kagan::actions::{ContinueInNewThread, EditMessage};
 use crate::kagan::chat::part::model::Staged;
-use crate::kagan::chat::view::ChatView;
+use crate::kagan::chat::view::{ChatRequest, ChatView};
 use crate::kagan::controls::{MenuKey, bound_strokes, control, menu_item_with_keys};
 use crate::theme::{FOCUS_WIDTH, TypeScale as _, quiet_ink};
 use crate::ui_observe::UiObserveExt as _;
@@ -35,7 +37,7 @@ pub(super) struct Said<'a> {
     pub(super) who: &'a str,
     pub(super) thread: &'a ThreadId,
     pub(super) ending: prose::Ending,
-    pub(super) kagan: &'a WeakEntity<crate::kagan::Kagan>,
+    pub(super) chat: &'a WeakEntity<ChatView>,
 }
 
 #[derive(Clone)]
@@ -161,7 +163,7 @@ pub(super) fn message_view(
     let focused = focus.is_focused(window);
     let copied = text.clone();
     let wording = words(said, available, cx);
-    let files = file_chips(id, text, staged, said.kagan, window, cx);
+    let files = file_chips(id, text, staged, said.chat, window, cx);
     let cards: Vec<&Staged> = staged
         .iter()
         .filter(|item| match &item.attachment {
@@ -229,7 +231,7 @@ fn words(said: Said<'_>, available: Option<f32>, cx: &mut App) -> Option<AnyElem
         role,
         text,
         thread,
-        kagan,
+        chat,
         ..
     } = said;
     if text.trim().is_empty() {
@@ -252,7 +254,7 @@ fn words(said: Said<'_>, available: Option<f32>, cx: &mut App) -> Option<AnyElem
             .type_body(cx)
             .line_height(relative(prose::LINE_HEIGHT))
             .text_color(cx.theme().foreground)
-            .child(words_view(id, text, thread, kagan, blocks, cx))
+            .child(words_view(id, text, thread, chat, blocks, cx))
             .ui_container()
             .into_any_element(),
     )
@@ -263,7 +265,7 @@ fn words_view(
     id: u64,
     text: &SharedString,
     thread: &ThreadId,
-    kagan: &WeakEntity<crate::kagan::Kagan>,
+    chat: &WeakEntity<ChatView>,
     blocks: prose::Blocks,
     cx: &App,
 ) -> AnyElement {
@@ -274,7 +276,7 @@ fn words_view(
         blocks,
         cx,
     );
-    let view = crate::kagan::browser::links::chat_links(view, kagan);
+    let view = crate::kagan::browser::links::chat_links(view, chat);
     let column = match blocks {
         // A person's words are a bubble's text, not a reply that can hold a page.
         prose::Blocks::Box => return view.into_any_element(),
@@ -513,7 +515,7 @@ pub(super) fn file_chips(
     id: u64,
     text: &str,
     staged: &[Staged],
-    kagan: &WeakEntity<crate::kagan::Kagan>,
+    chat: &WeakEntity<ChatView>,
     window: &mut Window,
     cx: &mut App,
 ) -> Option<AnyElement> {
@@ -567,7 +569,7 @@ pub(super) fn file_chips(
         })
         .collect();
     for (offset, (tid, fallback)) in refs.iter().enumerate() {
-        files.push(thread_pill(id, offset, tid, fallback, kagan, window, cx));
+        files.push(thread_pill(id, offset, tid, fallback, chat, window, cx));
     }
     (!files.is_empty()).then(|| {
         h_flex()
@@ -610,7 +612,7 @@ fn thread_pill(
     index: usize,
     tid: &ThreadId,
     fallback: &str,
-    kagan: &WeakEntity<crate::kagan::Kagan>,
+    chat: &WeakEntity<ChatView>,
     window: &mut Window,
     cx: &mut App,
 ) -> AnyElement {
@@ -644,18 +646,17 @@ fn thread_pill(
         format!("{title} · Open thread")
     };
     let focus = crate::design::tab_stop(window, cx, format!("chat-thread-ref-{msg}-{index}-focus"));
-    let target = tid.clone();
-    let go = kagan.clone();
-    let open = move |_: &gpui::ClickEvent, window: &mut Window, cx: &mut App| {
-        let target = target.clone();
-        _ = go.update(cx, |kagan, cx| kagan.select(target, window, cx));
+    let go: Rc<dyn Fn(&mut App)> = {
+        let (chat, target) = (chat.clone(), tid.clone());
+        Rc::new(move |cx| {
+            _ = chat.update(cx, |_, cx| cx.emit(ChatRequest::Select(target.clone())));
+        })
     };
-    let key_target = tid.clone();
-    let key_go = kagan.clone();
-    let key_open = move |event: &gpui::KeyDownEvent, window: &mut Window, cx: &mut App| {
+    let key_go = go.clone();
+    let open = move |_: &gpui::ClickEvent, _: &mut Window, cx: &mut App| go(cx);
+    let key_open = move |event: &gpui::KeyDownEvent, _: &mut Window, cx: &mut App| {
         if matches!(event.keystroke.key.as_str(), "enter" | "space") {
-            let target = key_target.clone();
-            _ = key_go.update(cx, |kagan, cx| kagan.select(target, window, cx));
+            key_go(cx);
             cx.stop_propagation();
         }
     };

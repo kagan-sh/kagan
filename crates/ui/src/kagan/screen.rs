@@ -7,8 +7,9 @@ pub(crate) mod tests;
 use crate::kagan::screen::state::{Activation, Center, Overlay, Pending, Screen, Side};
 use gpui::{App, Context, Entity, Window};
 
-use super::{Kagan, Shown, layout::Panes};
+use super::{Kagan, layout::Panes};
 use crate::kagan::changes::state::Changes;
+use crate::kagan::screen::state::Shown;
 use kg_domain::ThreadId;
 
 #[derive(Clone, Copy)]

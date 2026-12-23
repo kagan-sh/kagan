@@ -1,9 +1,9 @@
 use crate::kagan::design::state::{Page, Stop};
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, App, AppContext as _, Context, FocusHandle, FontWeight, InteractiveElement as _,
-    IntoElement, KeyBinding, ParentElement as _, Render, ScrollHandle,
-    StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, actions, div, px,
+    AnyElement, App, AppContext as _, Context, DismissEvent, FocusHandle, FontWeight,
+    InteractiveElement as _, IntoElement, KeyBinding, ParentElement as _, Render, ScrollHandle,
+    StatefulInteractiveElement as _, Styled as _, Window, actions, div, px,
 };
 use kg_domain::{Color, Palette};
 use kg_kit::component::input::InputState;
@@ -309,11 +309,7 @@ const MERIDIAN_LEDGER: [(&str, bool, &str, bool); 3] = [
 ];
 
 impl Page {
-    pub(in crate::kagan) fn new(
-        kagan: WeakEntity<Kagan>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Self {
+    pub(in crate::kagan) fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let mut stops = vec![Stop {
             focus: cx.focus_handle().tab_stop(true),
             reveal: None,
@@ -334,7 +330,6 @@ impl Page {
         }));
         Self {
             scroll: ScrollHandle::new(),
-            kagan,
             field: cx
                 .new(|cx| InputState::new(window, cx).placeholder("Name this thread (optional)")),
             error_field: cx.new(|cx| InputState::new(window, cx).placeholder("claude")),
@@ -345,12 +340,6 @@ impl Page {
 
     pub(in crate::kagan) fn focus(&self) -> FocusHandle {
         self.stops[0].focus.clone()
-    }
-
-    fn close(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(kagan) = self.kagan.upgrade() {
-            kagan.update(cx, |kagan, cx| kagan.leave_design(window, cx));
-        }
     }
 
     fn step(&mut self, next: bool, window: &mut Window, cx: &mut Context<Self>) {
@@ -520,14 +509,14 @@ impl Render for Page {
             .child(Self::choice_section(window, cx))
             .child(Self::components_section(cx))
             .child(Self::overlays_section(cx))
-            .child(self.activity_section(window, cx))
+            .child(Self::activity_section(window, cx))
             .child(Self::note_section(cx))
             .child(Self::tokens_section(cx));
         v_flex()
             .id("design-page")
             .ui_container()
             .key_context(CONTEXT)
-            .on_action(cx.listener(|this, _: &Close, window, cx| this.close(window, cx)))
+            .on_action(cx.listener(|_, _: &Close, _, cx| cx.emit(DismissEvent)))
             .on_action(cx.listener(|this, _: &NextControl, window, cx| {
                 this.step(true, window, cx);
             }))
@@ -591,7 +580,7 @@ impl Page {
 
 impl Kagan {
     pub(super) fn open_design(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if !matches!(self.screen.current(), Center::Design(_)) {
+        if !matches!(self.screen.current(), Center::Design { .. }) {
             self.screen.remember_center(window, cx);
         }
         self.cancel_build_start();
@@ -599,15 +588,24 @@ impl Kagan {
         self.close_rename();
         // A window opened by this command would otherwise paint the first thread row over Close.
         self.focus_row_on_paint = None;
-        let kagan = cx.entity().downgrade();
-        let page = cx.new(|cx| Page::new(kagan, window, cx));
+        let page = cx.new(|cx| Page::new(window, cx));
+        let leave = cx.subscribe_in(&page, window, |this, _, _: &DismissEvent, window, cx| {
+            this.leave_design(window, cx);
+        });
         let focus = page.read(cx).focus();
-        self.open_center(Center::Design(page), window, cx);
+        self.open_center(
+            Center::Design {
+                page,
+                _leave: leave,
+            },
+            window,
+            cx,
+        );
         window.focus(&focus, cx);
         cx.notify();
     }
 
-    pub(in crate::kagan) fn leave_design(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    fn leave_design(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.close_center(cx);
         self.return_focus(FocusReturn::Center, window, cx);
         cx.notify();

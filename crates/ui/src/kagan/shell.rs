@@ -11,9 +11,10 @@ use gpui::{
 use kg_kit::component::ActiveTheme as _;
 use kg_kit::component::{Icon, IconName, Sizable as _, h_flex, v_flex};
 
-use super::{Kagan, Shown};
+use super::Kagan;
 use crate::design::{self, SpaceScale as _, TypeScale as _, radius, space};
 use crate::kagan::screen::state::Center;
+use crate::kagan::screen::state::Shown;
 use crate::theme::SpaceStep;
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;

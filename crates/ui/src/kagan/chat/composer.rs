@@ -1,4 +1,4 @@
-use crate::kagan::chat::view::{ActivePopover, BOX_ROWS, ChatView, ComposerMenu};
+use crate::kagan::chat::view::{ActivePopover, BOX_ROWS, ChatRequest, ChatView, ComposerMenu};
 use crate::kagan::start::state::Reuse;
 pub(super) mod state;
 use crate::kagan::chat::composer::state::{Shown, Turn};
@@ -108,8 +108,8 @@ pub(super) fn bottom(
     if embed::boxed(&view.thread, cx).is_some_and(|owner| owner != cx.entity()) {
         return div().into_any_element();
     }
-    if embed::centered(view, cx).is_some() {
-        return embed::reply_in_center(&view.kagan);
+    if embed::centered(view, cx) {
+        return embed::reply_in_center(cx.weak_entity());
     }
     composer(view, answering, running, window, cx)
 }
@@ -240,8 +240,7 @@ fn place(
                 &asked,
                 &draft,
                 collapsed,
-                &view.kagan,
-                crate::kagan::ask_card::Place::Dock,
+                crate::kagan::ask_card::Host::Chat(&cx.weak_entity()),
                 window,
                 cx,
             )
@@ -440,15 +439,14 @@ fn controls_revealed(view: &ChatView, window: &mut Window, cx: &mut Context<Chat
         || view.controls_focus.contains_focused(window, cx)
 }
 
-fn more(view: &ChatView, window: &mut Window, cx: &mut App) -> Option<AnyElement> {
-    let thread = view.thread.clone();
-    let reuse = Reuse::of(&thread, cx).is_some();
-    let recovery = Workspace::global(cx).read(cx).recovery(&thread);
+fn more(view: &ChatView, window: &mut Window, cx: &mut Context<ChatView>) -> Option<AnyElement> {
+    let reuse = Reuse::of(&view.thread, cx).is_some();
+    let recovery = Workspace::global(cx).read(cx).recovery(&view.thread);
     if !reuse && !recovery {
         return None;
     }
     let focus = crate::design::tab_stop(window, cx, "chat-more-focus");
-    let kagan = view.kagan.clone();
+    let chat = cx.weak_entity();
     Some(
         design::Button::quiet("chat-more", "More")
             .icon(IconName::Ellipsis)
@@ -456,17 +454,13 @@ fn more(view: &ChatView, window: &mut Window, cx: &mut App) -> Option<AnyElement
             .focus(&focus)
             .menu(move |menu, _, _| {
                 let menu = if reuse {
-                    let thread = thread.clone();
-                    let kagan = kagan.clone();
+                    let chat = chat.clone();
                     menu.item(
                         PopupMenuItem::element(|_, _| {
                             menu_item("chat-new-thread", "New thread here…")
                         })
-                        .on_click(move |_, window, cx| {
-                            let thread = thread.clone();
-                            _ = kagan.update(cx, |kagan, cx| {
-                                kagan.new_thread_here(&thread, window, cx);
-                            });
+                        .on_click(move |_, _, cx| {
+                            _ = chat.update(cx, |_, cx| cx.emit(ChatRequest::NewThreadHere));
                         }),
                     )
                 } else {

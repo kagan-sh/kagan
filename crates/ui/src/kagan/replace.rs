@@ -18,7 +18,8 @@ use kg_kit::component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex, 
 use kg_plugins::{HostUi, PluginHost, ReviewComment};
 use serde_json::json;
 
-use super::{Kagan, Shown, ask_form, attention, question, right, surface, web_panel};
+use super::{Kagan, ask_form, attention, question, right, surface, web_panel};
+use crate::kagan::screen::state::Shown;
 use crate::theme::{SpaceStep, TypeScale as _, space};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;

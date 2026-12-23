@@ -1,6 +1,6 @@
 use gpui::{
     AnyElement, App, Context, Entity, IntoElement, ParentElement as _, ScrollHandle, Styled as _,
-    Window, div, px, relative,
+    WeakEntity, Window, div, px, relative,
 };
 use kg_kit::component::FocusableExt as _;
 use kg_kit::component::input::{Input, InputState};
@@ -15,14 +15,11 @@ use crate::design::{
 };
 use crate::kagan::activity::state::{Entry, Subject, What};
 use crate::kagan::design::state::Page;
+use crate::kagan::main_window;
 use crate::ui_registry::Facts;
 
 impl Page {
-    pub(super) fn activity_section(
-        &self,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
+    pub(super) fn activity_section(window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let now = crate::kagan::activity::now();
         let rows = [
             (
@@ -56,11 +53,13 @@ impl Page {
                 what,
             })
             .collect();
+        let kagan = main_window::front(cx)
+            .map_or_else(WeakEntity::new_invalid, |(_, kagan)| kagan.downgrade());
         let card = crate::kagan::activity::log::card(
             &entries,
             now,
             &ScrollHandle::new(),
-            &self.kagan,
+            &kagan,
             window,
             cx,
         );

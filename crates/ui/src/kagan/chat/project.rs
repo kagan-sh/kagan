@@ -1,4 +1,4 @@
-use crate::kagan::chat::view::{ActivePopover, ChatView};
+use crate::kagan::chat::view::{ActivePopover, ChatRequest, ChatView};
 use gpui::{
     Anchor, AnyElement, App, Context, Focusable as _, InteractiveElement as _, IntoElement,
     ParentElement as _, StatefulInteractiveElement as _, Styled as _, Window, div, px,
@@ -348,11 +348,9 @@ impl ChatView {
             self.close_project(window, cx);
             return;
         }
-        let id = self.thread.clone();
         self.popover = None;
         cx.notify();
-        let kagan = self.kagan.clone();
-        _ = kagan.update(cx, |kagan, cx| kagan.move_thread(&id, project, cx));
+        cx.emit(ChatRequest::MoveTo(project));
         window.focus(&self.prompt.read(cx).focus_handle(cx), cx);
     }
 

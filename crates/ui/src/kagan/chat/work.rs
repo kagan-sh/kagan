@@ -87,12 +87,8 @@ pub(super) fn row_element(
             _ = weak.update(cx, |this, _| {
                 this.message_focus.insert(row.id, focus.clone())
             });
-            let Ok((who, thread, kagan)) = weak.read_with(cx, |this, cx| {
-                (
-                    ChatView::who(this, cx),
-                    this.thread.clone(),
-                    this.kagan.clone(),
-                )
+            let Ok((who, thread)) = weak.read_with(cx, |this, cx| {
+                (ChatView::who(this, cx), this.thread.clone())
             }) else {
                 return div().into_any_element();
             };
@@ -113,7 +109,7 @@ pub(super) fn row_element(
                     who: if *role == Role::User { "You" } else { &who },
                     thread: &thread,
                     ending: *ending,
-                    kagan: &kagan,
+                    chat: weak,
                 },
                 menu,
                 focus,
@@ -255,9 +251,7 @@ pub(super) fn thought_row(
     };
     let body = frame
         .open
-        .then(|| weak.read_with(cx, |this, _| this.kagan.clone()).ok())
-        .flatten()
-        .map(|kagan| body::thought_body(row.id, &thought.text, &kagan, cx).into_any_element());
+        .then(|| body::thought_body(row.id, &thought.text, weak, cx).into_any_element());
     let tone = if frame.live { Tone::Busy } else { Tone::Done };
     face(
         Face {

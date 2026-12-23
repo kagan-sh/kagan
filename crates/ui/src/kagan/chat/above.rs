@@ -1,4 +1,4 @@
-use crate::kagan::chat::view::Cards;
+use crate::kagan::chat::view::{Cards, ChatRequest, ChatView};
 use std::collections::BTreeSet;
 use std::rc::Rc;
 
@@ -22,12 +22,12 @@ use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 
 impl Cards {
-    pub(super) fn new(kagan: WeakEntity<crate::kagan::Kagan>) -> Self {
+    pub(super) fn new(chat: WeakEntity<ChatView>) -> Self {
         Self {
             open: BTreeSet::new(),
             children: Vec::new(),
             plan: None,
-            kagan,
+            chat,
         }
     }
 
@@ -120,7 +120,6 @@ impl Render for Cards {
 }
 
 fn children_body(view: &Cards, window: &mut Window, cx: &mut Context<Cards>) -> AnyElement {
-    let kagan = view.kagan.clone();
     let rows: Vec<AnyElement> = view
         .children
         .iter()
@@ -134,7 +133,7 @@ fn children_body(view: &Cards, window: &mut Window, cx: &mut Context<Cards>) -> 
             let open_name = format!("Open {title}");
             let tip = title.clone();
             let child = id.clone();
-            let kagan = kagan.clone();
+            let chat = view.chat.clone();
             h_flex()
                 .id(row)
                 .track_focus(&focus)
@@ -151,8 +150,8 @@ fn children_body(view: &Cards, window: &mut Window, cx: &mut Context<Cards>) -> 
                     focus: Some(focus),
                     ..Facts::button(open_name)
                 })
-                .on_click(move |_, window, cx| {
-                    _ = kagan.update(cx, |kagan, cx| kagan.select(child.clone(), window, cx));
+                .on_click(move |_, _, cx| {
+                    _ = chat.update(cx, |_, cx| cx.emit(ChatRequest::Select(child.clone())));
                 })
                 .child(if busy {
                     Tone::Busy.mark(cx)

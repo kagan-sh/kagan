@@ -3337,14 +3337,13 @@ fn a_failed_load_says_why_and_a_second_showing_reads_again(cx: &mut TestAppConte
 // the pane's "drawn in a chat" rule.
 #[gpui::test]
 fn a_closed_embedded_chat_is_not_a_shown_thread(cx: &mut TestAppContext) {
-    let (kagan, window, _data) = open(cx);
+    let (_kagan, window, _data) = open(cx);
     let thread = ThreadId("thr_embed_closed".into());
     let chat = cx
         .update_window(window, |_, window, cx| {
             cx.new(|cx| {
                 ChatView::new(
                     thread.clone(),
-                    kagan.downgrade(),
                     crate::kagan::chat::Place::Embedded,
                     window,
                     cx,
@@ -7004,15 +7003,16 @@ fn standalone_chat(
     id: &ThreadId,
 ) -> (Entity<ChatView>, AnyWindowHandle) {
     let handle = cx.add_window(|window, cx| {
-        ChatView::new(
-            id.clone(),
-            kagan.downgrade(),
-            crate::kagan::chat::Place::Center,
-            window,
-            cx,
-        )
+        ChatView::new(id.clone(), crate::kagan::chat::Place::Center, window, cx)
     });
     let chat = handle.root(cx).unwrap();
+    cx.update_window(handle.into(), |_, window, cx| {
+        kagan.update(cx, |_, cx| {
+            cx.subscribe_in(&chat, window, crate::kagan::Kagan::heard_chat)
+                .detach();
+        });
+    })
+    .unwrap();
     (chat, handle.into())
 }
 

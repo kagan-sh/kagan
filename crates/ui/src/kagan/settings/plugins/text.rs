@@ -1,11 +1,10 @@
-use crate::kagan::settings::plugins::state::{Change, FieldInput, FieldKind, TextField};
+use crate::kagan::settings::plugins::state::{FieldEvent, FieldInput, FieldKind, TextField};
 #[cfg(test)]
 use std::collections::BTreeMap;
 
 use gpui::{
     AnyElement, App, AppContext as _, Context, ElementId, Entity, Focusable as _,
-    InteractiveElement as _, IntoElement, ParentElement as _, Styled as _, WeakEntity, Window, div,
-    px,
+    InteractiveElement as _, IntoElement, ParentElement as _, Styled as _, Window, div, px,
 };
 use kg_domain::{OpError, OpResult, PluginId};
 use kg_kit::component::input::{Input, InputEvent, InputState, Textarea, TextareaState};
@@ -14,7 +13,6 @@ use serde_json::{Value, json};
 
 use crate::design::{self, SpaceScale as _, geometry::forms};
 use crate::kagan::Kagan;
-use crate::kagan::settings::plugins::save::forget_queued;
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 use gpui::Role;
@@ -174,15 +172,15 @@ impl TextField {
         if value == self.committed && self.error.is_none() && self.sent.is_none() {
             return;
         }
-        let (change, sent) = match self.kind {
-            FieldKind::Text | FieldKind::Multiline => (Change::Set(json!(value.clone())), value),
+        let (value, sent) = match self.kind {
+            FieldKind::Text | FieldKind::Multiline => (json!(value), value),
             FieldKind::Number => match parse_number(&value) {
                 Ok(number) => {
                     let sent = number.to_string();
                     if sent != value {
                         self.input.set_value(sent.clone(), window, cx);
                     }
-                    (Change::Set(Value::Number(number)), sent)
+                    (Value::Number(number), sent)
                 }
                 Err(message) => {
                     self.error = Some(message);
@@ -194,18 +192,11 @@ impl TextField {
         };
         self.error = None;
         self.sent = Some(sent);
-        let plugin = self.plugin.clone();
-        let key = self.key.clone();
-        let kagan = self.kagan.clone();
-        let baseline = self.committed.clone();
-        let scope = format!("{}/{key}", plugin.0);
-        let request = kagan.update(cx, |kagan, cx| {
-            kagan
-                .settings
-                .drafts
-                .begin(scope, plugin, key, change, Some(baseline), cx)
+        self.request = None;
+        cx.emit(FieldEvent::Submit {
+            value,
+            baseline: self.committed.clone(),
         });
-        self.request = request.ok();
         cx.notify();
     }
 
@@ -263,7 +254,6 @@ fn shown_value(value: &Value) -> Option<String> {
 }
 
 pub(super) fn text_field(
-    kagan: &WeakEntity<Kagan>,
     id: &PluginId,
     key: &str,
     kind: FieldKind,
@@ -271,7 +261,7 @@ pub(super) fn text_field(
     window: &mut Window,
     cx: &mut Context<Kagan>,
 ) -> Entity<TextField> {
-    let (plugin, setting, owner) = (id.clone(), key.to_owned(), kagan.clone());
+    let (plugin, setting) = (id.clone(), key.to_owned());
     cx.new(move |cx| {
         let (input, save) = if kind == FieldKind::Multiline {
             let state = cx.new(|cx| {
@@ -308,7 +298,6 @@ pub(super) fn text_field(
             request: None,
             plugin,
             key: setting,
-            kagan: owner,
             _save: save,
         }
     })
@@ -346,11 +335,7 @@ pub(super) fn revert(field: &Entity<TextField>, window: &mut Window, cx: &mut Ap
         field.sent = None;
         field.error = None;
         field.request = None;
-        let scope = format!("{}/{}", field.plugin.0, field.key);
-        let kagan = field.kagan.clone();
-        let _ = kagan.update(cx, |kagan, _| {
-            forget_queued(&mut kagan.settings.drafts, &scope);
-        });
+        cx.emit(FieldEvent::Revert);
         let committed = field.committed.clone();
         field.input.set_value(committed, window, cx);
         cx.notify();

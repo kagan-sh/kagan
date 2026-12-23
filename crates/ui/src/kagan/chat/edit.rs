@@ -1,5 +1,5 @@
 use crate::kagan::chat::part::model::{RowKind, Staged};
-use crate::kagan::chat::view::{ChatView, EditTarget, Editing};
+use crate::kagan::chat::view::{ChatRequest, ChatView, EditTarget, Editing};
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, AppContext as _, Context, Entity, Focusable as _, InteractiveElement as _,
@@ -170,7 +170,7 @@ impl ChatView {
         window: &mut Window,
         cx: &mut App,
     ) -> AnyElement {
-        let Some((text, staged, kagan)) = weak
+        let Some((text, staged)) = weak
             .read_with(cx, |this, _| {
                 this.editing.as_ref().and_then(|editing| {
                     (editing.sent_seq() == Some(seq)).then(|| {
@@ -180,7 +180,6 @@ impl ChatView {
                                 EditTarget::Sent { staged, .. } => staged.clone(),
                                 EditTarget::Queued(_) => Vec::new(),
                             },
-                            this.kagan.clone(),
                         )
                     })
                 })
@@ -194,7 +193,7 @@ impl ChatView {
             .read_with(cx, |this, _| this.editing_loading())
             .unwrap_or(false);
         let words = text.read(cx).value().to_string();
-        let files = super::message::file_chips(seq, &words, &staged, &kagan, window, cx);
+        let files = super::message::file_chips(seq, &words, &staged, weak, window, cx);
         let cancel_weak = weak.clone();
         let cancel = if loading {
             Button::quiet("chat-edit-cancel", "Cancel")
@@ -565,13 +564,10 @@ impl ChatView {
             }),
             window,
             cx,
-            |this, result, window, cx| match result {
+            |this, result, _, cx| match result {
                 Ok(OpResult::Thread(record)) => {
                     this.notice = None;
-                    let id = record.id.clone();
-                    if let Some(kagan) = this.kagan.upgrade() {
-                        kagan.update(cx, |kagan, cx| kagan.select(id, window, cx));
-                    }
+                    cx.emit(ChatRequest::Select(record.id));
                 }
                 Ok(_) => {}
                 Err(error) => this.notice = Some(ComposerNote::failed(format!("{error}"))),

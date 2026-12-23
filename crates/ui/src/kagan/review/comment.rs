@@ -14,7 +14,7 @@ use kg_kit::icons::IconName;
 
 use super::Kagan;
 use crate::design::{IconButton, SpaceScale as _, SpaceStep, geometry::review, space};
-use crate::kagan::Shown;
+use crate::kagan::screen::state::Shown;
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 

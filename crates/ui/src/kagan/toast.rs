@@ -280,7 +280,7 @@ impl Kagan {
             Center::Project { .. } => Some(&["project-settings-close"]),
             Center::Skills(_) => Some(&["skills-new", "skills-search", "skills-ask"]),
             Center::Automations { .. } => Some(&["automation-new", "automations-close"]),
-            Center::Design(_) => Some(&["design-close"]),
+            Center::Design { .. } => Some(&["design-close"]),
         };
         let Some(names) = names else {
             return Band::Thread;

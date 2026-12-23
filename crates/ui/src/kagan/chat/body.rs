@@ -15,7 +15,7 @@ use crate::design::{
     Button as DesignButton, IconButton, SpaceStep, control_height, fixed, space, terminal_ground,
 };
 use crate::kagan::chat::part::model::ToolRow;
-use crate::kagan::chat::view::ChatView;
+use crate::kagan::chat::view::{ChatRequest, ChatView};
 use crate::kagan::controls::control;
 use crate::theme::{
     Tone, TypeScale as _, added, quiet_ink, terminal_color, terminal_selection, type_mono,
@@ -104,17 +104,15 @@ fn review_link(
         return None;
     }
     let path = tool.call.diff.first()?.path.clone();
-    let kagan = weak.read_with(cx, |this, _| this.kagan.clone()).ok()?;
+    let chat = weak.clone();
     Some(link(
         row,
         "review",
         "Open in review",
         window,
         cx,
-        move |window, cx| {
-            _ = kagan.update(cx, |kagan, cx| {
-                kagan.open_review(path.clone().into(), window, cx);
-            });
+        move |_, cx| {
+            _ = chat.update(cx, |_, cx| cx.emit(ChatRequest::Review(path.clone())));
         },
     ))
 }
@@ -203,7 +201,7 @@ fn mcp_out(row: u64, tool: &ToolRow, cx: &mut App) -> Option<AnyElement> {
 pub(super) fn thought_body(
     row: u64,
     text: &str,
-    kagan: &WeakEntity<crate::kagan::Kagan>,
+    chat: &WeakEntity<ChatView>,
     cx: &mut App,
 ) -> impl IntoElement {
     // The scroll area needs its own id: the kit keys one scroll handle per element id, so a
@@ -231,7 +229,7 @@ pub(super) fn thought_body(
                         crate::design::prose::Blocks::Box,
                         cx,
                     ),
-                    kagan,
+                    chat,
                 )),
         )
 }
@@ -597,8 +595,7 @@ fn thought_text(
     weak: &WeakEntity<ChatView>,
     cx: &mut App,
 ) -> Option<AnyElement> {
-    let kagan = weak.read_with(cx, |this, _| this.kagan.clone()).ok()?;
-    (!text.trim().is_empty()).then(|| thought_body(row, text, &kagan, cx).into_any_element())
+    (!text.trim().is_empty()).then(|| thought_body(row, text, weak, cx).into_any_element())
 }
 
 // A diff reads as one card per file: its 28-point header names the file and copies its path, and

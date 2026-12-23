@@ -15,11 +15,12 @@ use kg_core::Workspace;
 use kg_domain::{Op, OpResult, SurfaceOp, TerminalOp, ThreadId, ThreadOp, WindowOp};
 use kg_kit::component::{ActiveTheme as _, IconName, h_flex};
 
+use super::Kagan;
 use super::controls::{control, dispatch, tip};
 use super::right::Tab;
 use super::throttle::Throttle;
-use super::{Kagan, Shown};
 use crate::kagan::right::state::ActivatePanelHeader;
+use crate::kagan::screen::state::Shown;
 use crate::terminal::TerminalView;
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;

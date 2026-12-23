@@ -1,4 +1,4 @@
-use crate::kagan::chat::view::{ChatView, Handoff};
+use crate::kagan::chat::view::{ChatRequest, ChatView, Handoff};
 use gpui::{
     AnyElement, App, Context, Focusable as _, InteractiveElement as _, IntoElement,
     ParentElement as _, Styled as _, WeakEntity, Window, div, px, svg,
@@ -130,7 +130,6 @@ impl ChatView {
             prompt_file: None,
         })));
         let sent = crate::kagan::dispatch::send(run, cx);
-        let kagan = self.kagan.clone();
         let source = self.thread.clone();
         self.sending = Some(cx.spawn_in(window, async move |this, cx| {
             let launched = sent.await;
@@ -161,7 +160,7 @@ impl ChatView {
             };
             let result = sent.await;
             _ = this.update_in(cx, |this, window, cx| {
-                this.settle_handoff(id, result, &kagan, &source, window, cx);
+                this.settle_handoff(id, result, &source, window, cx);
             });
         }));
     }
@@ -202,7 +201,6 @@ impl ChatView {
         &mut self,
         id: kg_domain::ThreadId,
         result: Result<kg_domain::OpResult, kg_domain::OpError>,
-        kagan: &WeakEntity<crate::kagan::Kagan>,
         source: &kg_domain::ThreadId,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -217,7 +215,7 @@ impl ChatView {
                 self.prompt
                     .update(cx, |prompt, cx| prompt.set_value("", window, cx));
                 super::draft::clear(source, cx);
-                _ = kagan.update(cx, |kagan, cx| kagan.select(id, window, cx));
+                cx.emit(ChatRequest::Select(id));
             }
             Err(error) => {
                 self.notice = Some(ComposerNote::failed(format!("{error}")));

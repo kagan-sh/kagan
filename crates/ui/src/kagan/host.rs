@@ -1,5 +1,6 @@
-use super::{Kagan, Shown, SurfaceCommit};
+use super::{Kagan, SurfaceCommit};
 use crate::kagan::screen::state::Center;
+use crate::kagan::screen::state::Shown;
 use crate::kagan::toast::state::{Toast, ToastCommand};
 
 use super::{surface, web_panel};

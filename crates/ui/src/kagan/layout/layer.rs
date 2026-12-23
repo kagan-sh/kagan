@@ -7,8 +7,9 @@ use gpui::{
 use kg_kit::component::ActiveTheme as _;
 
 use crate::kagan::actions::ToggleRightSidebar;
+use crate::kagan::screen::state::Shown;
 use crate::kagan::screen::state::{Activation, Side};
-use crate::kagan::{Kagan, Shown, right};
+use crate::kagan::{Kagan, right};
 use crate::ui_observe::UiObserveExt as _;
 
 use crate::design::fixed::PAGE_INSET;

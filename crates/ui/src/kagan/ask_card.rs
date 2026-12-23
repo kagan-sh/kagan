@@ -16,9 +16,10 @@ use kg_kit::icons::IconName;
 
 use super::Kagan;
 use super::ask_form::{self, Draft};
-use super::question::{CardStyle, card_chrome, number_key};
+use super::question::{CardStyle, Failed, card_chrome, number_key};
 use crate::design::Keycap;
 use crate::design::choice::ChoiceExt as _;
+use crate::kagan::chat::view::{ChatRequest, ChatView};
 use crate::theme::{SpaceStep, TypeScale as _, control_height, fixed, space};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
@@ -27,9 +28,36 @@ const OTHER: &str = "Other…";
 const DRAWER_OTHER: &str = "Something else";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Place {
+enum Place {
     Dock,
     Drawer,
+}
+
+#[derive(Clone, Copy)]
+pub(super) enum Host<'a> {
+    Chat(&'a WeakEntity<ChatView>),
+    Window(&'a WeakEntity<Kagan>),
+}
+
+impl Host<'_> {
+    fn place(self) -> Place {
+        match self {
+            Self::Chat(_) => Place::Dock,
+            Self::Window(_) => Place::Drawer,
+        }
+    }
+
+    fn failed(self) -> Failed {
+        match self {
+            Self::Chat(chat) => {
+                let chat = chat.clone();
+                Rc::new(move |cx, text| {
+                    _ = chat.update(cx, |_, cx| cx.emit(ChatRequest::Note(text)));
+                })
+            }
+            Self::Window(kagan) => super::question::failed(kagan),
+        }
+    }
 }
 
 pub(super) const CONTEXT: &str = "AskCard";
@@ -102,11 +130,11 @@ pub(super) fn card(
     asked: &PendingInteraction,
     draft: &Draft,
     collapsed: bool,
-    kagan: &WeakEntity<Kagan>,
-    place: Place,
+    host: Host<'_>,
     window: &mut Window,
     cx: &mut App,
 ) -> AnyElement {
+    let place = host.place();
     let parts = Parts::new(asked, draft, window, cx);
     let rows = rows(asked, draft, &parts.body, place, cx);
     let extra = (asked
@@ -121,7 +149,7 @@ pub(super) fn card(
         },
         cancel: {
             let asked = asked.clone();
-            let failed = super::question::failed(kagan);
+            let failed = host.failed();
             Rc::new(move |cx: &mut App| dismiss(&asked, &failed, cx))
         },
     };
@@ -144,8 +172,8 @@ pub(super) fn card(
     .tab_stop(true)
     .key_context(CONTEXT)
     .capture_key_down(keys);
-    card = match place {
-        Place::Dock => {
+    card = match host {
+        Host::Chat(_) => {
             let reason = (!ready).then_some(hint_text);
             let flip: Flip = {
                 let parts = parts.clone();
@@ -171,7 +199,7 @@ pub(super) fn card(
                 card.child(body(asked, &parts, reason, rows, extra, moves, cx))
             })
         }
-        Place::Drawer => card
+        Host::Window(kagan) => card
             .child(
                 v_flex()
                     .id(ElementId::Name(format!("ask-scroll-{}", parts.id).into()))
@@ -889,7 +917,7 @@ fn send(asked: &PendingInteraction, cx: &mut App) {
     ask_form::answer_with_fields(&asked.thread_id, asked, choice, &draft, cx);
 }
 
-fn dismiss(asked: &PendingInteraction, failed: &super::question::Failed, cx: &mut App) {
+fn dismiss(asked: &PendingInteraction, failed: &Failed, cx: &mut App) {
     if crate::synthetic::refuse_for_person() {
         return;
     }

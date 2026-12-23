@@ -1,9 +1,10 @@
 use super::actions::{self, SaveDiagnostics, StartAgain};
 use super::archive_prompt::confirm_archive;
-use super::{Kagan, Shown};
+use super::{Kagan, OpenChat};
 use crate::kagan::chat::view::ChatView;
 use crate::kagan::controls::picked_path;
 use crate::kagan::dispatch;
+use crate::kagan::screen::state::Shown;
 use crate::kagan::shown::state::ThreadPick;
 use crate::kagan::thread_key::ThreadKey;
 use crate::kagan::toast::state::Toast;
@@ -134,39 +135,31 @@ impl Kagan {
         }
         // A chat of a thread that is gone is not shown again, so it is let go here.
         let mut stale = Vec::new();
-        for (cached_id, _) in &self.chats {
-            if self.record(cached_id, cx).is_none() {
-                stale.push(cached_id.clone());
+        for chat in &self.chats {
+            if self.record(&chat.id, cx).is_none() {
+                stale.push(chat.id.clone());
             }
         }
-        self.chats
-            .retain(|(cached_id, _)| !stale.contains(cached_id));
+        self.chats.retain(|chat| !stale.contains(&chat.id));
         let chat = self
             .record(&id, cx)
             .is_some_and(|thread| thread.link == kg_domain::Link::Acp);
         if chat {
-            let entity = cx.entity().downgrade();
-            let view = if let Some(pos) = self
-                .chats
-                .iter()
-                .position(|(cached_id, _)| cached_id == &id)
-            {
-                let entry = self.chats.remove(pos);
-                entry.1.update(cx, |view, cx| view.reshown(window, cx));
-                let view = entry.1.clone();
-                self.chats.push(entry);
+            let view = if let Some(pos) = self.chats.iter().position(|chat| chat.id == id) {
+                let chat = self.chats.remove(pos);
+                chat.view.update(cx, |view, cx| view.reshown(window, cx));
+                let view = chat.view.clone();
+                self.chats.push(chat);
                 view
             } else {
                 let view = cx.new(|cx| {
-                    ChatView::new(
-                        id.clone(),
-                        entity,
-                        crate::kagan::chat::Place::Center,
-                        window,
-                        cx,
-                    )
+                    ChatView::new(id.clone(), crate::kagan::chat::Place::Center, window, cx)
                 });
-                self.chats.push((id.clone(), view.clone()));
+                self.chats.push(OpenChat {
+                    id: id.clone(),
+                    view: view.clone(),
+                    _requests: cx.subscribe_in(&view, window, Self::heard_chat),
+                });
                 while self.chats.len() > MAX_CACHED_CHATS {
                     self.chats.remove(0);
                 }

@@ -1,8 +1,18 @@
-use crate::kagan::Shown;
 use crate::kagan::archived::state::List;
+use crate::kagan::chat::view::ChatView;
 use crate::kagan::skills::state::Open;
 use crate::kagan::surface::slot::Slot;
+use crate::terminal::TerminalView;
 use gpui::{Entity, Subscription, WeakFocusHandle};
+use kg_domain::ProjectId;
+
+#[derive(Clone)]
+pub(in crate::kagan) enum Shown {
+    Nothing,
+    Start(ProjectId),
+    Thread(Entity<TerminalView>),
+    Chat(Entity<ChatView>),
+}
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(in crate::kagan) enum Side {
@@ -39,7 +49,10 @@ pub(in crate::kagan) enum Center {
         page: Entity<crate::kagan::automations::state::Page>,
         _leave: Subscription,
     },
-    Design(Entity<crate::kagan::design::state::Page>),
+    Design {
+        page: Entity<crate::kagan::design::state::Page>,
+        _leave: Subscription,
+    },
 }
 
 pub(super) struct Pending {
