@@ -1,34 +1,28 @@
-use gpui::{AsyncApp, WeakEntity};
 use kg_domain::{EnvironmentId, EnvironmentStatus, OpError, OpResult, ProjectId};
 
-use crate::Workspace;
 use crate::host::database::{Database, Result};
 use crate::host::git::branch_list;
-use crate::workspace::runtime;
+use crate::runtime::Runtime;
 
 pub(crate) async fn branches(
-    this: &WeakEntity<Workspace>,
     database: &Database,
+    runtime: &Runtime,
     id: ProjectId,
-    cx: &mut AsyncApp,
 ) -> Result<OpResult> {
     let project = database.project(&id).await?;
     let path = project.path;
-    let runtime = runtime(this, cx)?;
     let list = runtime.spawn_blocking(move || branch_list(&path)).await?;
     Ok(OpResult::Branches(list))
 }
 
 pub(crate) async fn setup(
-    this: &WeakEntity<Workspace>,
     database: &Database,
+    runtime: &Runtime,
     id: ProjectId,
     rev: String,
-    cx: &mut AsyncApp,
 ) -> Result<OpResult> {
     let project = database.project(&id).await?;
     let path = project.path;
-    let runtime = runtime(this, cx)?;
     let mut setup = runtime
         .spawn_blocking(move || super::pinned_setup(&path, &rev))
         .await;
@@ -45,11 +39,10 @@ pub(crate) async fn setup(
 }
 
 pub(crate) async fn set_base(
-    this: &WeakEntity<Workspace>,
     database: &Database,
+    runtime: &Runtime,
     id: EnvironmentId,
     base: String,
-    cx: &mut AsyncApp,
 ) -> Result<OpResult> {
     if !kg_domain::valid_branch(&base) {
         return Err(OpError::Invalid(format!(
@@ -59,7 +52,6 @@ pub(crate) async fn set_base(
     let mut environment = database.environment(&id).await?;
     if environment.status != EnvironmentStatus::Destroyed && environment.path.exists() {
         let path = environment.path.clone();
-        let runtime = runtime(this, cx)?;
         let known = runtime.spawn_blocking(move || branch_list(&path)).await?;
         if !known.names.iter().any(|branch| branch == &base) {
             return Err(OpError::Invalid(format!(
@@ -69,6 +61,5 @@ pub(crate) async fn set_base(
     }
     environment.base_branch = Some(base);
     let environment = database.put_environment(environment).await?;
-    Workspace::refresh(this, cx).await?;
     Ok(OpResult::Environment(environment))
 }

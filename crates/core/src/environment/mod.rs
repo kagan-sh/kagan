@@ -99,7 +99,9 @@ pub(crate) async fn prepare(
             ));
         }
         EnvironmentSpec::ProjectOn { branch: requested } => {
-            return checkout::project_on(this, project, &requested, branch, cx).await;
+            let database = crate::workspace::database(this, cx)?;
+            let runtime = crate::workspace::runtime(this, cx)?;
+            return checkout::project_on(&database, &runtime, project, &requested, branch).await;
         }
         EnvironmentSpec::Personal if project.kind == ProjectKind::Personal => {
             (Provider::Personal, None)

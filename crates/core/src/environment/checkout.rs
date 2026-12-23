@@ -1,14 +1,13 @@
 use std::path::{Path, PathBuf};
 
-use gpui::{AsyncApp, WeakEntity};
 use kg_domain::{EnvironmentStatus, OpError, Project, ProjectBranch, ProjectId, ProjectKind};
 
 use kg_domain::Environment;
 
 use super::Prepared;
-use crate::Workspace;
 use crate::host::database::{Database, Result};
 use crate::host::git::{branch_moves, place_project_branch};
+use crate::runtime::Runtime;
 
 pub(crate) struct Retirement {
     pub(crate) environment: Environment,
@@ -16,19 +15,18 @@ pub(crate) struct Retirement {
 }
 
 pub(super) async fn project_on(
-    this: &WeakEntity<Workspace>,
+    database: &Database,
+    runtime: &Runtime,
     project: &Project,
     requested: &ProjectBranch,
     new_name: Option<String>,
-    cx: &mut AsyncApp,
 ) -> Result<Prepared> {
     if project.kind != ProjectKind::Standard {
         return Err(OpError::Invalid(
             "Changing branches needs a standard project.".into(),
         ));
     }
-    let runtime = crate::workspace::runtime(this, cx)?;
-    let path = canonical(project.path.clone(), &runtime).await?;
+    let path = canonical(project.path.clone(), runtime).await?;
     let moves = {
         let path = path.clone();
         let requested = requested.clone();
@@ -37,8 +35,7 @@ pub(super) async fn project_on(
             .await
     };
     if moves {
-        let database = crate::workspace::database(this, cx)?;
-        let occupied = checkout_in_use(&database, &project.id, &path).await?;
+        let occupied = checkout_in_use(database, &project.id, &path).await?;
         let path = path.clone();
         let requested = requested.clone();
         runtime
@@ -77,7 +74,7 @@ fn same_folder(left: &Path, right: &Path) -> bool {
     }
 }
 
-pub(super) async fn canonical(path: PathBuf, runtime: &crate::runtime::Runtime) -> Result<PathBuf> {
+pub(super) async fn canonical(path: PathBuf, runtime: &Runtime) -> Result<PathBuf> {
     Ok(runtime
         .spawn_blocking(move || dunce::canonicalize(path))
         .await?)

@@ -63,20 +63,30 @@ pub(crate) async fn execute(
             database.environment(&id).await.map(OpResult::Environment)
         }
         Op::Environment(EnvironmentOp::Restore { thread_id }) => {
-            let result = crate::environment::restore(this, thread_id, cx).await?;
+            let runtime = crate::workspace::runtime(this, cx)?;
+            let removing = this
+                .update(cx, |workspace, _| workspace.removing.clone())
+                .map_err(closed)?;
+            let result =
+                crate::environment::restore(&database, &runtime, &removing, thread_id).await?;
             Workspace::refresh(this, cx).await?;
             Ok(OpResult::Environment(result))
         }
         Op::Environment(EnvironmentOp::Branches { project_id }) => {
-            crate::environment::branches(this, &database, project_id, cx).await
+            let runtime = crate::workspace::runtime(this, cx)?;
+            crate::environment::branches(&database, &runtime, project_id).await
         }
         Op::Environment(EnvironmentOp::Setup { project_id, rev }) => {
-            crate::environment::setup(this, &database, project_id, rev, cx).await
+            let runtime = crate::workspace::runtime(this, cx)?;
+            crate::environment::setup(&database, &runtime, project_id, rev).await
         }
         Op::Program(op) => program_op(this, &database, op, requester, cx).await,
         Op::Env(op) => crate::host::variables::run(this, op, requester, cx).await,
         Op::Environment(EnvironmentOp::SetBase { id, base }) => {
-            crate::environment::set_base(this, &database, id, base, cx).await
+            let runtime = crate::workspace::runtime(this, cx)?;
+            let result = crate::environment::set_base(&database, &runtime, id, base).await?;
+            Workspace::refresh(this, cx).await?;
+            Ok(result)
         }
         Op::Environment(EnvironmentOp::Remove { id }) => {
             crate::environment::remove_again(this, id, cx).await
@@ -129,12 +139,25 @@ async fn program_op(
 ) -> Result<OpResult> {
     match op {
         ProgramOp::List { project_id } => {
-            crate::host::program::list(this, database, true, project_id, cx).await
+            let environment = crate::workspace::program_environment_of(this, cx);
+            let home = crate::workspace::program_home_of(this, cx);
+            let runtime = crate::workspace::runtime(this, cx)?;
+            crate::host::program::list(database, &runtime, environment, home, true, project_id)
+                .await
         }
         ProgramOp::Discover { project_id } => {
-            crate::host::program::list(this, database, false, project_id, cx).await
+            let environment = crate::workspace::program_environment_of(this, cx);
+            let home = crate::workspace::program_home_of(this, cx);
+            let runtime = crate::workspace::runtime(this, cx)?;
+            crate::host::program::list(database, &runtime, environment, home, false, project_id)
+                .await
         }
-        ProgramOp::AcpCatalog => crate::host::program::acp_catalog(this, database, cx).await,
+        ProgramOp::AcpCatalog => {
+            let environment = crate::workspace::program_environment_of(this, cx);
+            let home = crate::workspace::program_home_of(this, cx);
+            let runtime = crate::workspace::runtime(this, cx)?;
+            crate::host::program::acp_catalog(database, &runtime, environment, home).await
+        }
         ProgramOp::Save {
             name,
             line,
