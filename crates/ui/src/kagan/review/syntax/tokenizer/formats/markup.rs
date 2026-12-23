@@ -2,10 +2,9 @@ use std::collections::HashMap;
 
 use super::{next_nonspace_pos_within, trim_end_range};
 use crate::kagan::review::syntax::tokenizer::lex::{
-    Token, block_comment_end, byte, count_work, emit, is_ident_start, line_end, nested_end,
+    Nested, Token, block_comment_end, byte, count_work, emit, is_ident_start, line_end, nested_end,
     punctuation_or_step, quoted_end, run_end, starts, step, tag_close,
 };
-use crate::kagan::review::syntax::tokenizer::scan_nested;
 
 fn fence_indent(bytes: &[u8], start: usize, end: usize) -> Option<usize> {
     let mut i = start;
@@ -272,7 +271,7 @@ fn scan_markdown_line(text: &str, start: usize, end: usize, base: usize, out: &m
     markdown_inline(text, i, end, base, out);
 }
 
-pub(crate) fn scan_markdown(text: &str, base: usize, out: &mut Vec<Token>, depth: u8) {
+pub(crate) fn scan_markdown(text: &str, base: usize, out: &mut Vec<Token>, nested: Nested<'_>) {
     let bytes = text.as_bytes();
     let mut pos = 0;
     while pos < text.len() {
@@ -304,12 +303,11 @@ pub(crate) fn scan_markdown(text: &str, base: usize, out: &mut Vec<Token>, depth
             if content_start < content_end
                 && let Some(language) = fence_language(info)
             {
-                scan_nested(
+                nested(
                     language,
                     &text[content_start..content_end],
                     base + content_start,
                     out,
-                    depth,
                 );
             }
             if let Some((close_start, close_end)) = close_line {
@@ -407,7 +405,7 @@ fn find_ci(text: &str, from: usize, needle: &str) -> Option<usize> {
     None
 }
 
-pub(crate) fn scan_html(text: &str, base: usize, out: &mut Vec<Token>, depth: u8) {
+pub(crate) fn scan_html(text: &str, base: usize, out: &mut Vec<Token>, nested: Nested<'_>) {
     let bytes = text.as_bytes();
     let mut i = 0;
     while i < bytes.len() {
@@ -463,7 +461,7 @@ pub(crate) fn scan_html(text: &str, base: usize, out: &mut Vec<Token>, depth: u8
         let close = find_ci(text, i, &format!("</{tag_name}"));
         let content_end = close.unwrap_or(bytes.len());
         if i < content_end {
-            scan_nested(language, &text[i..content_end], base + i, out, depth);
+            nested(language, &text[i..content_end], base + i, out);
         }
         i = content_end;
     }

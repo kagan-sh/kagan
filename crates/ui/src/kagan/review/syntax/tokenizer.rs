@@ -1,6 +1,6 @@
 #[cfg(test)]
 use crate::kagan::review::syntax::tokenizer::lex::WORK;
-use crate::kagan::review::syntax::tokenizer::lex::{MAX_DEPTH, Token};
+use crate::kagan::review::syntax::tokenizer::lex::{MAX_DEPTH, Nested, Token};
 #[cfg(test)]
 use std::sync::atomic::Ordering;
 
@@ -36,6 +36,11 @@ fn scan(spec: &Spec, text: &str, base: usize, out: &mut Vec<Token>, depth: u8) {
     if depth > MAX_DEPTH || text.is_empty() {
         return;
     }
+    let nested: Nested<'_> = &|language, text, base, out| {
+        if let Some(spec) = languages::spec(language) {
+            scan(&spec, text, base, out, depth + 1);
+        }
+    };
     match spec.family {
         Family::Code | Family::Rust | Family::Js => code::scan_code(spec, text, base, out),
         Family::Python
@@ -47,22 +52,13 @@ fn scan(spec: &Spec, text: &str, base: usize, out: &mut Vec<Token>, depth: u8) {
         Family::Json => formats::scan_json(spec, text, base, out),
         Family::Yaml => formats::scan_yaml(spec, text, base, out),
         Family::Toml => formats::scan_toml(spec, text, base, out),
-        Family::Markdown => formats::scan_markdown(text, base, out, depth),
-        Family::Html => formats::scan_html(text, base, out, depth),
+        Family::Markdown => formats::scan_markdown(text, base, out, nested),
+        Family::Html => formats::scan_html(text, base, out, nested),
         Family::Css => formats::scan_css(spec, text, base, out),
         Family::Diff => formats::scan_diff(text, base, out),
-        Family::Make => formats::scan_make(spec, text, base, out, depth),
-    }
-}
-
-pub(super) fn scan_nested(
-    language: &str,
-    text: &str,
-    base: usize,
-    out: &mut Vec<Token>,
-    depth: u8,
-) {
-    if let Some(spec) = languages::spec(language) {
-        scan(&spec, text, base, out, depth + 1);
+        Family::Make => {
+            let recipe: Option<Nested<'_>> = (depth < MAX_DEPTH).then_some(nested);
+            formats::scan_make(spec, text, base, out, recipe);
+        }
     }
 }

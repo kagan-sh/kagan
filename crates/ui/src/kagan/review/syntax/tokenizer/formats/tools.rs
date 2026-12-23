@@ -1,10 +1,9 @@
 use super::{next_nonspace_pos_within, trim_end_range};
 use crate::kagan::review::syntax::tokenizer::languages::Spec;
 use crate::kagan::review::syntax::tokenizer::lex::{
-    Expect, MAX_DEPTH, Token, byte, classify, count_work, emit, ident_end, is_ident_start,
-    line_end, number_end, punctuation, quoted_end, step,
+    Expect, Nested, Token, byte, classify, count_work, emit, ident_end, is_ident_start, line_end,
+    number_end, punctuation, quoted_end, step,
 };
-use crate::kagan::review::syntax::tokenizer::scan_nested;
 
 pub(crate) fn scan_diff(text: &str, base: usize, out: &mut Vec<Token>) {
     let mut pos = 0;
@@ -136,16 +135,24 @@ fn scan_make_line(
     }
 }
 
-pub(crate) fn scan_make(spec: &Spec, text: &str, base: usize, out: &mut Vec<Token>, depth: u8) {
+pub(crate) fn scan_make(
+    spec: &Spec,
+    text: &str,
+    base: usize,
+    out: &mut Vec<Token>,
+    recipe: Option<Nested<'_>>,
+) {
     let bytes = text.as_bytes();
     let mut pos = 0;
     while pos < text.len() {
         count_work(1);
         let end = line_end(text, pos);
-        if bytes[pos] == b'\t' && depth < MAX_DEPTH {
+        if bytes[pos] == b'\t'
+            && let Some(nested) = recipe
+        {
             emit(out, base, pos, pos + 1, "punctuation.delimiter");
             if pos + 1 < end {
-                scan_nested("bash", &text[pos + 1..end], base + pos + 1, out, depth);
+                nested("bash", &text[pos + 1..end], base + pos + 1, out);
             }
         } else {
             scan_make_line(spec, text, pos, end, base, out);
