@@ -108,8 +108,6 @@ pub(crate) use window::{
 
 use std::collections::BTreeSet;
 
-use crate::terminal::TerminalView;
-
 use crate::kagan::chat::view::ChatView;
 use gpui::{AnyWindowHandle, Entity, FocusHandle, SharedString, Subscription, Task};
 use kg_kit::component::resizable::ResizableState;
@@ -118,12 +116,10 @@ use kg_domain::{PendingInteractionId, ProjectId, Thread, ThreadId};
 
 pub(super) use crate::design::geometry::shell::MIN_HEIGHT;
 
-#[derive(Clone)]
-enum Shown {
-    Nothing,
-    Start(ProjectId),
-    Thread(Entity<TerminalView>),
-    Chat(Entity<ChatView>),
+struct OpenChat {
+    id: ThreadId,
+    view: Entity<ChatView>,
+    _requests: Subscription,
 }
 
 pub(crate) struct Kagan {
@@ -138,7 +134,7 @@ pub(crate) struct Kagan {
     note: Option<SharedString>,
     // A prompt the program did not take, with the thread it belongs to, for the person to copy.
     prompt_notice: Option<(ThreadId, String)>,
-    chats: Vec<(ThreadId, Entity<ChatView>)>,
+    chats: Vec<OpenChat>,
     focus: FocusHandle,
     center_focus: FocusHandle,
     // The shown terminal header's first Tab stop, so F6 (which cannot make a keyed state outside a

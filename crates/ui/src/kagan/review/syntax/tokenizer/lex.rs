@@ -8,6 +8,8 @@ pub(super) static WORK: AtomicUsize = AtomicUsize::new(0);
 
 pub(super) type Token = (Range<usize>, &'static str);
 
+pub(super) type Nested<'a> = &'a dyn Fn(&str, &str, usize, &mut Vec<Token>);
+
 pub(super) const MAX_DEPTH: u8 = 3;
 
 pub(super) fn count_work(steps: usize) {

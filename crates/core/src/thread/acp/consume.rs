@@ -2,6 +2,7 @@ use std::time::{Duration, Instant};
 
 use gpui::{AsyncApp, WeakEntity};
 use kg_domain::{EventKind, NoticeSeverity, OpError, Role, ThreadId};
+use kg_terminal::Exit;
 
 use super::EditOutcome;
 use super::cursor::cursor_event;
@@ -287,57 +288,58 @@ async fn record(
         } => permission(this, id, tool, options, answer, cx).await,
         AcpEvent::TurnDone { outcome, error } => turn_done(this, id, outcome, error, cx).await,
         AcpEvent::Cursor(cursor) => cursor_event(this, id, cursor, cx).await,
-        AcpEvent::Ended { exit, error } => {
-            let edit = this
-                .update(cx, |workspace, _| {
-                    workspace
-                        .runs
-                        .get_mut(id)
-                        .and_then(|run| run.acp.as_mut())
-                        .and_then(|acp| acp.edit.take())
-                })
-                .map_err(|error| OpError::Invalid(error.to_string()))?;
-            // The agent is gone: the next prompt starts it again rather than writing to a
-            // connection that has ended.
-            let cleared = this
-                .update(cx, |workspace, _| workspace.run_mut(id).acp = None)
-                .map_err(|error| OpError::Invalid(error.to_string()));
-            if let Some(edit) = edit {
-                let reason = error
-                    .clone()
-                    .unwrap_or_else(|| "the agent ended".to_owned());
-                let _ = edit
-                    .opened
-                    .send(EditOutcome::FailedBeforeRewind(reason))
-                    .await;
-                return cleared;
-            }
-            let forked = {
-                let database = crate::workspace::database(this, cx)?;
-                let lookup = id.clone();
-                database.call(move |store| store.fork_from(&lookup)).await?
-            };
-            let mut kinds = Vec::new();
-            if let Some(_from) = forked {
-                kinds.push(EventKind::Notice {
-                    severity: NoticeSeverity::Info,
-                    text: format!(
-                        "The agent could not continue the conversation: {}.",
-                        error.as_deref().unwrap_or("the agent ended")
-                    ),
-                });
-            }
-            let recorded = if kinds.is_empty() {
-                Ok(())
-            } else {
-                Workspace::events(this, id.clone(), kinds, cx).await
-            };
-            let ended = finish::ended(this, id.clone(), exit_end(exit, error), cx)
-                .await
-                .map(|_| ());
-            cleared.and(recorded).and(ended)
-        }
+        AcpEvent::Ended { exit, error } => agent_ended(this, id, exit, error, cx).await,
     }
+}
+
+async fn agent_ended(
+    this: &WeakEntity<Workspace>,
+    id: &ThreadId,
+    exit: Option<Exit>,
+    error: Option<String>,
+    cx: &mut AsyncApp,
+) -> Result<()> {
+    let held_edit = this
+        .update(cx, |workspace, _| {
+            workspace
+                .runs
+                .get_mut(id)
+                .and_then(|run| run.acp.as_mut())
+                .and_then(|acp| acp.edit.take())
+        })
+        .map_err(|error| OpError::Invalid(error.to_string()))?;
+    // The agent is gone: the next prompt starts it again rather than writing to a
+    // connection that has ended.
+    let cleared = this
+        .update(cx, |workspace, _| workspace.run_mut(id).acp = None)
+        .map_err(|error| OpError::Invalid(error.to_string()));
+    if let Some(edit) = held_edit {
+        let reason = error.unwrap_or_else(|| "the agent ended".to_owned());
+        let _ = edit
+            .opened
+            .send(EditOutcome::FailedBeforeRewind(reason))
+            .await;
+        return cleared;
+    }
+    let database = crate::workspace::database(this, cx)?;
+    let lookup = id.clone();
+    let forked = database.call(move |store| store.fork_from(&lookup)).await?;
+    let recorded = if forked.is_some() {
+        let notice = EventKind::Notice {
+            severity: NoticeSeverity::Info,
+            text: format!(
+                "The agent could not continue the conversation: {}.",
+                error.as_deref().unwrap_or("the agent ended")
+            ),
+        };
+        Workspace::events(this, id.clone(), vec![notice], cx).await
+    } else {
+        Ok(())
+    };
+    let ended = finish::ended(this, id.clone(), exit_end(exit, error), cx)
+        .await
+        .map(|_| ());
+    cleared.and(recorded).and(ended)
 }
 
 // A burst for one message is one write and one event row; anything else stays queued.
@@ -392,10 +394,10 @@ async fn permission(
     cx: &mut AsyncApp,
 ) -> Result<()> {
     let thread = crate::workspace::thread(this, id, cx)?;
-    let (provider, record) = thread.read_with(cx, |thread, _| {
+    let (provider, visibility) = thread.read_with(cx, |thread, _| {
         (
-            kg_domain::program_label(&thread.record.provider).clone(),
-            thread.record.clone(),
+            kg_domain::program_label(&thread.record.provider),
+            thread.record.visibility,
         )
     });
     let is_automation = {
@@ -405,7 +407,7 @@ async fn permission(
             .call(move |store| store.is_automation_thread(&lookup))
             .await?
     };
-    if record.visibility == kg_domain::Visibility::Hidden || is_automation {
+    if visibility == kg_domain::Visibility::Hidden || is_automation {
         let folder = crate::workspace::thread_folder(this, &thread, cx).ok();
         if let Some(folder) = folder.as_deref()
             && unattended_read_allowed(&call, folder)

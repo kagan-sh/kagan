@@ -87,7 +87,7 @@ pub(super) fn font_row(
         },
         choice_button(
             id,
-            shown.clone(),
+            shown,
             &focus,
             crate::design::Height::Form,
             move |menu, _, _| {

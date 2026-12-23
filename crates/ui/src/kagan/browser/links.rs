@@ -1,4 +1,5 @@
 use crate::kagan::browser::state::LinkMenu;
+use crate::kagan::chat::view::{ChatRequest, ChatView};
 use std::path::PathBuf;
 
 use gpui::{
@@ -14,14 +15,17 @@ use crate::design::{SpaceStep, space};
 use crate::kagan::controls::{control, menu_item};
 use crate::ui_registry::Facts;
 
-pub(crate) fn chat_links(view: TextView, kagan: &WeakEntity<Kagan>) -> TextView {
-    let kagan = kagan.clone();
-    view.on_link_click(move |url, event, window, cx| {
-        kagan
-            .update(cx, |kagan, cx| {
-                kagan.activate_chat_link(url, event, window, cx)
-            })
-            .unwrap_or(false)
+pub(crate) fn chat_links(view: TextView, chat: &WeakEntity<ChatView>) -> TextView {
+    let chat = chat.clone();
+    view.on_link_click(move |url, event, _, cx| {
+        if event.is_secondary() && file_link_path(url).is_none() {
+            return false;
+        }
+        let request = ChatRequest::Link {
+            url: url.clone(),
+            event: event.clone(),
+        };
+        chat.update(cx, |_, cx| cx.emit(request)).is_ok()
     })
 }
 
@@ -85,22 +89,18 @@ impl Kagan {
         event: &ClickEvent,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> bool {
+    ) {
         if let Some(path) = file_link_path(link) {
             if event.is_secondary() {
                 let at = event.mouse_position().unwrap_or_default();
                 self.open_file_link_menu(path, at, window, cx);
-                return true;
+            } else {
+                self.open_file_link(&path, window, cx);
             }
-            self.open_file_link(&path, window, cx);
-            return true;
-        }
-        if event.is_secondary() {
-            return false;
+            return;
         }
         let in_tab = self.prefs.read(cx).chat_links_in_browser;
         self.open_link(link, in_tab, window, cx);
-        true
     }
 
     fn open_file_link(

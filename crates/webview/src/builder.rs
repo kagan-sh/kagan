@@ -26,9 +26,21 @@ pub(crate) enum Allowed {
     No,
 }
 
+pub(crate) enum Page {
+    Url(String),
+    Html(String),
+}
+
+pub(crate) struct PageHandlers {
+    pub(crate) navigation: Option<Box<dyn Fn(String) -> bool>>,
+    pub(crate) new_window: Option<Box<dyn Fn(String) -> NewWindowResponse>>,
+    pub(crate) file_dialog: Allowed,
+    pub(crate) page_load: Option<Box<dyn Fn(PageLoadEvent, String)>>,
+    pub(crate) termination: Option<Box<dyn Fn()>>,
+}
+
 pub struct WebViewBuilder {
-    pub(crate) url: Option<String>,
-    pub(crate) html: Option<String>,
+    pub(crate) page: Option<Page>,
     pub(crate) transparent: bool,
     pub(crate) background_color: Option<[u8; 4]>,
     pub(crate) drag_drop: Allowed,
@@ -36,27 +48,28 @@ pub struct WebViewBuilder {
     pub(crate) data_directory: Option<PathBuf>,
     #[cfg(target_os = "macos")]
     pub(crate) data_store_identifier: Option<[u8; 16]>,
-    pub(crate) navigation_handler: Option<Box<dyn Fn(String) -> bool>>,
-    pub(crate) file_dialog: Allowed,
+    pub(crate) handlers: PageHandlers,
     pub(crate) initialization_scripts: Vec<String>,
     pub(crate) ipc_handler: Option<Box<dyn Fn(IpcRequest)>>,
     pub(crate) custom_protocol: Option<CustomProtocol>,
-    pub(crate) new_window_handler: Option<Box<dyn Fn(String) -> NewWindowResponse>>,
-    pub(crate) page_load_handler: Option<Box<dyn Fn(PageLoadEvent, String)>>,
-    pub(crate) termination_handler: Option<Box<dyn Fn()>>,
     pub(crate) host_key_handler: Option<Box<dyn Fn(gpui::Keystroke) -> bool>>,
 }
 
 impl fmt::Debug for WebViewBuilder {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let (url, html) = match &self.page {
+            Some(Page::Url(url)) => (Some(url), None),
+            Some(Page::Html(html)) => (None, Some(html.len())),
+            None => (None, None),
+        };
         f.debug_struct("WebViewBuilder")
-            .field("url", &self.url)
-            .field("html", &self.html.as_ref().map(String::len))
+            .field("url", &url)
+            .field("html", &html)
             .field("transparent", &self.transparent)
             .field("background_color", &self.background_color)
             .field("drag_drop", &self.drag_drop)
             .field("incognito", &self.incognito)
-            .field("file_dialog", &self.file_dialog)
+            .field("file_dialog", &self.handlers.file_dialog)
             .field("data_directory", &self.data_directory)
             .field("initialization_scripts", &self.initialization_scripts.len())
             .finish_non_exhaustive()
@@ -73,8 +86,7 @@ impl WebViewBuilder {
     #[must_use]
     pub fn new() -> Self {
         Self {
-            url: None,
-            html: None,
+            page: None,
             transparent: false,
             background_color: None,
             drag_drop: Allowed::Yes,
@@ -82,27 +94,29 @@ impl WebViewBuilder {
             data_directory: None,
             #[cfg(target_os = "macos")]
             data_store_identifier: None,
-            navigation_handler: None,
-            file_dialog: Allowed::Yes,
+            handlers: PageHandlers {
+                navigation: None,
+                new_window: None,
+                file_dialog: Allowed::Yes,
+                page_load: None,
+                termination: None,
+            },
             initialization_scripts: Vec::new(),
             ipc_handler: None,
             custom_protocol: None,
-            new_window_handler: None,
-            page_load_handler: None,
-            termination_handler: None,
             host_key_handler: None,
         }
     }
 
     #[must_use]
     pub fn with_url(mut self, url: impl Into<String>) -> Self {
-        self.url = Some(url.into());
+        self.page = Some(Page::Url(url.into()));
         self
     }
 
     #[must_use]
     pub fn with_html(mut self, html: impl Into<String>) -> Self {
-        self.html = Some(html.into());
+        self.page = Some(Page::Html(html.into()));
         self
     }
 
@@ -150,13 +164,13 @@ impl WebViewBuilder {
 
     #[must_use]
     pub fn with_navigation_handler(mut self, handler: impl Fn(String) -> bool + 'static) -> Self {
-        self.navigation_handler = Some(Box::new(handler));
+        self.handlers.navigation = Some(Box::new(handler));
         self
     }
 
     #[must_use]
     pub fn with_file_dialog(mut self, file_dialog: bool) -> Self {
-        self.file_dialog = if file_dialog {
+        self.handlers.file_dialog = if file_dialog {
             Allowed::Yes
         } else {
             Allowed::No
@@ -191,7 +205,7 @@ impl WebViewBuilder {
         mut self,
         handler: impl Fn(String) -> NewWindowResponse + 'static,
     ) -> Self {
-        self.new_window_handler = Some(Box::new(handler));
+        self.handlers.new_window = Some(Box::new(handler));
         self
     }
 
@@ -200,13 +214,13 @@ impl WebViewBuilder {
         mut self,
         handler: impl Fn(PageLoadEvent, String) + 'static,
     ) -> Self {
-        self.page_load_handler = Some(Box::new(handler));
+        self.handlers.page_load = Some(Box::new(handler));
         self
     }
 
     #[must_use]
     pub fn with_termination_handler(mut self, handler: impl Fn() + 'static) -> Self {
-        self.termination_handler = Some(Box::new(handler));
+        self.handlers.termination = Some(Box::new(handler));
         self
     }
 

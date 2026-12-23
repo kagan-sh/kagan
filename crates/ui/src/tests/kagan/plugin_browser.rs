@@ -133,7 +133,7 @@ fn a_plugin_with_the_browser_area_adds_no_panel_and_reaches_the_session(cx: &mut
     let OpResult::ToolReply { text, is_error } = answer(
         cx,
         Op::Thread(ThreadOp::CallTool {
-            id: id.clone(),
+            id,
             name: "drive".into(),
             input: json!({}),
         }),

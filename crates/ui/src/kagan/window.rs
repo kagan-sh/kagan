@@ -211,7 +211,7 @@ pub(crate) fn show_automations(project: Option<ProjectId>, cx: &mut App) -> Task
     show_then(
         cx,
         Some(Box::new(move |kagan, window, cx| {
-            kagan.show_automations(project.clone(), window, cx);
+            kagan.show_automations(project, window, cx);
         })),
     )
 }

@@ -39,7 +39,7 @@ impl Kagan {
 
     pub(crate) fn chat_view(&self) -> Option<Entity<ChatView>> {
         match self.screen.current() {
-            Center::Work(super::Shown::Chat(view)) => Some(view.clone()),
+            Center::Work(crate::kagan::screen::state::Shown::Chat(view)) => Some(view.clone()),
             _ => None,
         }
     }

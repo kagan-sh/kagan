@@ -3276,7 +3276,7 @@ fn an_event_the_load_already_read_is_drawn_once(cx: &mut TestAppContext) {
     emit(
         cx,
         Event {
-            thread_id: id.clone(),
+            thread_id: id,
             seq: 3,
             at: Timestamp(3),
             kind: EventKind::Notice {
@@ -3337,14 +3337,13 @@ fn a_failed_load_says_why_and_a_second_showing_reads_again(cx: &mut TestAppConte
 // the pane's "drawn in a chat" rule.
 #[gpui::test]
 fn a_closed_embedded_chat_is_not_a_shown_thread(cx: &mut TestAppContext) {
-    let (kagan, window, _data) = open(cx);
+    let (_kagan, window, _data) = open(cx);
     let thread = ThreadId("thr_embed_closed".into());
     let chat = cx
         .update_window(window, |_, window, cx| {
             cx.new(|cx| {
                 ChatView::new(
                     thread.clone(),
-                    kagan.downgrade(),
                     crate::kagan::chat::Place::Embedded,
                     window,
                     cx,
@@ -3756,7 +3755,7 @@ fn a_child_row_in_the_card_opens_from_the_keys(cx: &mut TestAppContext) {
         "{row} never took focus"
     );
     press_key(cx, window, "enter");
-    assert_eq!(shown(cx, &kagan), Some(child.clone()));
+    assert_eq!(shown(cx, &kagan), Some(child));
 }
 
 #[gpui::test]
@@ -4149,7 +4148,7 @@ fn the_attach_pick_hands_the_keyboard_back_to_the_box(cx: &mut TestAppContext) {
         "Enter on the row opens the picker"
     );
     assert!(!shows(cx, window, "chat-attach-files"));
-    cx.simulate_path_prompt_response(move |_| Some(vec![file.clone()]));
+    cx.simulate_path_prompt_response(move |_| Some(vec![file]));
     cx.run_until_parked();
     wait_until(cx, |cx| shows(cx, window, "chat-attach-item-0"));
     assert_eq!(
@@ -7004,15 +7003,16 @@ fn standalone_chat(
     id: &ThreadId,
 ) -> (Entity<ChatView>, AnyWindowHandle) {
     let handle = cx.add_window(|window, cx| {
-        ChatView::new(
-            id.clone(),
-            kagan.downgrade(),
-            crate::kagan::chat::Place::Center,
-            window,
-            cx,
-        )
+        ChatView::new(id.clone(), crate::kagan::chat::Place::Center, window, cx)
     });
     let chat = handle.root(cx).unwrap();
+    cx.update_window(handle.into(), |_, window, cx| {
+        kagan.update(cx, |_, cx| {
+            cx.subscribe_in(&chat, window, crate::kagan::Kagan::heard_chat)
+                .detach();
+        });
+    })
+    .unwrap();
     (chat, handle.into())
 }
 
@@ -7093,7 +7093,7 @@ fn attach_files(cx: &mut TestAppContext, window: AnyWindowHandle, data: &std::pa
         .collect();
     click(cx, window, "chat-attach");
     click(cx, window, "chat-attach-files");
-    cx.simulate_path_prompt_response(move |_| Some(files.clone()));
+    cx.simulate_path_prompt_response(move |_| Some(files));
     cx.run_until_parked();
 }
 
@@ -7570,7 +7570,7 @@ fn moving_a_shown_thread_refreshes_the_at_file_picker(cx: &mut TestAppContext) {
 
     let op = Op::Thread(ThreadOp::Move {
         id: id.clone(),
-        project_id: second_project.id.clone(),
+        project_id: second_project.id,
     });
     let moved = cx.update(|cx| Workspace::dispatch(op, cx));
     cx.foreground_executor().block_test(moved).unwrap();
@@ -7908,7 +7908,7 @@ fn a_picked_mention_keeps_the_boxes_files(cx: &mut TestAppContext) {
     std::fs::write(&file, "note\n").unwrap();
     click(cx, window, "chat-attach");
     click(cx, window, "chat-attach-files");
-    cx.simulate_path_prompt_response(move |_| Some(vec![file.clone()]));
+    cx.simulate_path_prompt_response(move |_| Some(vec![file]));
     wait_until(cx, |cx| shows(cx, window, "chat-attach-item-0"));
     type_text(cx, "@src");
     wait_until(cx, |cx| shows(cx, window, "chat-file-row-src.rs"));
@@ -7966,7 +7966,7 @@ fn a_file_over_the_limit_is_refused_with_its_size(cx: &mut TestAppContext) {
         .unwrap();
     click(cx, window, "chat-attach");
     click(cx, window, "chat-attach-files");
-    cx.simulate_path_prompt_response(move |_| Some(vec![file.clone()]));
+    cx.simulate_path_prompt_response(move |_| Some(vec![file]));
     cx.run_until_parked();
     let notice = value_of(cx, window, "chat-note").unwrap_or_default();
     assert!(notice.contains("the limit is 35 MB"), "{notice}");
@@ -7985,7 +7985,7 @@ fn an_image_attached_from_disk_renders_its_thumbnail(cx: &mut TestAppContext) {
     let expected = format!("shot.png, {}", kg_core::human_size(png.len() as u64));
     click(cx, window, "chat-attach");
     click(cx, window, "chat-attach-files");
-    cx.simulate_path_prompt_response(move |_| Some(vec![file.clone()]));
+    cx.simulate_path_prompt_response(move |_| Some(vec![file]));
     wait_until(cx, |cx| shows(cx, window, "chat-attach-item-0"));
     assert_eq!(
         value_of(cx, window, "chat-attach-item-0").as_deref(),
@@ -8063,7 +8063,7 @@ fn a_long_name_ends_before_its_remove_control(cx: &mut TestAppContext) {
     std::fs::write(&file, "hello\n").unwrap();
     click(cx, window, "chat-attach");
     click(cx, window, "chat-attach-files");
-    cx.simulate_path_prompt_response(move |_| Some(vec![file.clone()]));
+    cx.simulate_path_prompt_response(move |_| Some(vec![file]));
     cx.run_until_parked();
     wait_until(cx, |cx| shows(cx, window, "chat-attach-item-0"));
     let name = bounds_of(cx, window, "chat-attach-item-0-name");
@@ -8207,7 +8207,7 @@ fn a_videos_play_mark_sits_at_the_tile_centre_clear_of_its_remove_control(cx: &m
     std::fs::write(&file, b"fake video").unwrap();
     click(cx, window, "chat-attach");
     click(cx, window, "chat-attach-files");
-    cx.simulate_path_prompt_response(move |_| Some(vec![file.clone()]));
+    cx.simulate_path_prompt_response(move |_| Some(vec![file]));
     cx.run_until_parked();
     wait_until(cx, |cx| shows(cx, window, "chat-attach-item-0"));
     let check = |cx: &mut TestAppContext, density: &str| {
@@ -8270,7 +8270,7 @@ fn a_waiting_message_keeps_its_files_and_an_edit_keeps_them(cx: &mut TestAppCont
     std::fs::write(&file, "one\n").unwrap();
     click(cx, window, "chat-attach");
     click(cx, window, "chat-attach-files");
-    cx.simulate_path_prompt_response(move |_| Some(vec![file.clone()]));
+    cx.simulate_path_prompt_response(move |_| Some(vec![file]));
     cx.run_until_parked();
     wait_until(cx, |cx| shows(cx, window, "chat-attach-item-0"));
     click(cx, window, "chat-send");
@@ -8544,7 +8544,7 @@ fn the_attachment_row_keeps_a_gap_above_the_bar(cx: &mut TestAppContext) {
     std::fs::write(&file, "hello\n").unwrap();
     click(cx, window, "chat-attach");
     click(cx, window, "chat-attach-files");
-    cx.simulate_path_prompt_response(move |_| Some(vec![file.clone()]));
+    cx.simulate_path_prompt_response(move |_| Some(vec![file]));
     cx.run_until_parked();
     wait_until(cx, |cx| shows(cx, window, "chat-attach-item-0"));
     let card = bounds_of(cx, window, "chat-attach-item-0");
@@ -8574,7 +8574,7 @@ fn the_plus_menu_attaches_a_file_and_the_x_removes_it(cx: &mut TestAppContext) {
     click(cx, window, "chat-attach");
     click(cx, window, "chat-attach-files");
     assert!(cx.did_prompt_for_paths());
-    cx.simulate_path_prompt_response(move |_| Some(vec![file.clone()]));
+    cx.simulate_path_prompt_response(move |_| Some(vec![file]));
     cx.run_until_parked();
     wait_until(cx, |cx| shows(cx, window, "chat-attach-item-0"));
     assert_eq!(
@@ -8601,7 +8601,7 @@ fn the_plus_menu_opens_on_its_button_with_a_wrapped_row(cx: &mut TestAppContext)
     for (index, file) in files.into_iter().enumerate() {
         click(cx, window, "chat-attach");
         click(cx, window, "chat-attach-files");
-        cx.simulate_path_prompt_response(move |_| Some(vec![file.clone()]));
+        cx.simulate_path_prompt_response(move |_| Some(vec![file]));
         cx.run_until_parked();
         wait_until(cx, |cx| {
             shows(cx, window, &format!("chat-attach-item-{index}"))
@@ -9703,7 +9703,7 @@ fn a_live_event_arriving_with_a_rewound_reload_is_kept(cx: &mut TestAppContext) 
     emit(
         cx,
         Event {
-            thread_id: id.clone(),
+            thread_id: id,
             seq: 4,
             at: Timestamp(4),
             kind: said(Role::User, "after rewind"),

@@ -1332,16 +1332,16 @@ fn cli_browser_console_formats_entries_as_lines() {
         },
     ];
     assert_eq!(
-        crate::cli::format_browser_console(&entries),
+        crate::cli::format::browser_console(&entries),
         "[log] hello\n[error] boom\n"
     );
-    assert_eq!(crate::cli::format_browser_console(&[]), "");
+    assert_eq!(crate::cli::format::browser_console(&[]), "");
 }
 
 #[test]
 fn cli_diff_annotations_prints_no_json_when_empty() {
     assert_eq!(
-        crate::cli::format_diff_result(&OpResult::DiffAnnotations(Vec::new())),
+        crate::cli::format::diff_result(&OpResult::DiffAnnotations(Vec::new())),
         Some(String::new())
     );
 }
@@ -1364,7 +1364,7 @@ fn cli_browser_text_omits_an_empty_title_and_text() {
         truncated: false,
     };
     assert_eq!(
-        crate::cli::format_browser_snapshot(&snapshot),
+        crate::cli::format::browser_snapshot(&snapshot),
         "https://example.com/login\n[2] textbox \"Email\" value=\"ada@example.com\"\n"
     );
 }

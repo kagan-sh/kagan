@@ -310,7 +310,7 @@ fn plugin_rows(
             div()
                 .type_caption(cx)
                 .text_color(Tone::Needs.color(cx))
-                .child(note.clone())
+                .child(note)
                 .into_any_element(),
         );
     }

@@ -10,10 +10,11 @@ use kg_kit::component::popover::Popover;
 use kg_kit::component::{Icon, IconName, Sizable as _, h_flex};
 
 use crate::design::{self, popover::PopoverTrigger};
+use crate::kagan::Kagan;
 use crate::kagan::controls::reported;
 use crate::kagan::project_picker::{self, ProjectPicker};
+use crate::kagan::screen::state::Shown;
 use crate::kagan::search::CardAction;
-use crate::kagan::{Kagan, Shown};
 use crate::theme::{SpaceStep, radius, space};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;

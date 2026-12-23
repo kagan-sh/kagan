@@ -9,25 +9,20 @@ use gtk::{
     },
     prelude::*,
 };
-use javascriptcore::ValueExt as _;
 use webkit2gtk::{
     AutoplayPolicy, CookieManagerExt as _, CookiePersistentStorage, DownloadExt as _,
-    FileChooserRequestExt as _, InputMethodContextExt as _, LoadEvent,
-    NavigationPolicyDecisionExt as _, PermissionRequestExt as _, PolicyDecisionExt as _,
-    PolicyDecisionType, ResponsePolicyDecisionExt, ScriptDialogType, SettingsExt as _,
-    URIRequestExt as _, URIResponseExt as _, UserContentInjectedFrames, UserContentManager,
-    UserContentManagerExt as _, UserScript, UserScriptInjectionTime, WebContext,
-    WebContextExt as _, WebView, WebViewExt as _, WebViewSessionState, WebsiteDataManager,
-    WebsiteDataManagerExt as _, WebsiteDataManagerExtManual as _, WebsiteDataTypes,
-    WebsitePolicies,
+    InputMethodContextExt as _, UserContentManager, WebContext, WebContextExt as _, WebView,
+    WebViewExt as _, WebViewSessionState, WebsiteDataManager, WebsiteDataManagerExt as _,
+    WebsiteDataManagerExtManual as _, WebsiteDataTypes, WebsitePolicies,
 };
 use x11::xlib;
 
-use crate::builder::{Allowed, painted_background};
+use crate::builder::{Allowed, Page, painted_background};
 use crate::pending::{Eval, Pending};
 use crate::request::CustomProtocol;
-use crate::{Error, PageLoadEvent, Theme, WebViewBuilder};
+use crate::{Error, Theme, WebViewBuilder};
 
+use super::handlers::{add_script, configure_settings, connect_drag_block, run_eval, wire};
 use super::parent::X11Parent;
 use super::protocol::{attach_ipc, ipc_shim, ipc_token, register_protocol};
 
@@ -70,21 +65,16 @@ impl RawWebView {
 
     pub(super) fn build(builder: WebViewBuilder, parent: &X11Parent) -> Result<Self, Error> {
         let WebViewBuilder {
-            url,
-            html,
+            page,
             transparent,
             background_color,
             drag_drop,
             incognito,
             data_directory,
-            navigation_handler,
-            file_dialog,
+            handlers,
             initialization_scripts,
             ipc_handler,
             custom_protocol,
-            new_window_handler,
-            page_load_handler,
-            termination_handler,
             host_key_handler: _,
         } = builder;
         let (display, xdisplay) = display_and_xdisplay()?;
@@ -114,19 +104,18 @@ impl RawWebView {
         if let Some(input_context) = webview.input_method_context() {
             input_context.set_enable_preedit(false);
         }
+        let close_view = webview.clone();
+        webview.connect_close(move |_| {
+            // SAFETY: the view is valid for the duration of the signal.
+            unsafe { close_view.destroy() };
+        });
         let pending_scripts = Pending::new();
         wire(
             &webview,
             &manager,
-            Handlers {
-                navigation: navigation_handler,
-                new_window: new_window_handler,
-                page_load: page_load_handler,
-                termination: termination_handler,
-            },
+            handlers,
             &initialization_scripts,
             pending_scripts.clone(),
-            file_dialog,
         );
         if drag_drop == Allowed::No {
             connect_drag_block(&webview);
@@ -147,10 +136,10 @@ impl RawWebView {
             transparent,
             pending_scripts,
         };
-        if let Some(url) = url {
-            view.webview.load_uri(&url);
-        } else if let Some(html) = html {
-            view.webview.load_html(&html, None);
+        match page {
+            Some(Page::Url(url)) => view.load_url(&url),
+            Some(Page::Html(html)) => view.load_html(&html),
+            None => {}
         }
         gtk_window.show_all();
         Ok(view)
@@ -398,220 +387,4 @@ fn create_context(
         register_protocol(&context, &name, handler)?;
     }
     Ok(context)
-}
-
-fn configure_settings(webview: &WebView) {
-    if let Some(settings) = webkit2gtk::WebViewExt::settings(webview) {
-        settings.set_enable_webgl(true);
-        settings.set_enable_webaudio(true);
-        settings.set_enable_page_cache(true);
-        settings.set_allow_modal_dialogs(false);
-        settings.set_enable_media_stream(false);
-        settings.set_enable_webrtc(false);
-        settings.set_javascript_can_open_windows_automatically(false);
-        #[cfg(debug_assertions)]
-        settings.set_enable_developer_extras(true);
-    }
-}
-
-struct Handlers {
-    navigation: Option<Box<dyn Fn(String) -> bool>>,
-    new_window: Option<Box<dyn Fn(String) -> crate::NewWindowResponse>>,
-    page_load: Option<Box<dyn Fn(PageLoadEvent, String)>>,
-    termination: Option<Box<dyn Fn()>>,
-}
-
-fn wire(
-    webview: &WebView,
-    manager: &UserContentManager,
-    handlers: Handlers,
-    initialization_scripts: &[String],
-    pending_scripts: Pending,
-    file_dialog: Allowed,
-) {
-    let Handlers {
-        navigation: navigation_handler,
-        new_window: new_window_handler,
-        page_load: page_load_handler,
-        termination: termination_handler,
-    } = handlers;
-    let close_view = webview.clone();
-    webview.connect_close(move |_| {
-        // SAFETY: the view is valid for the duration of the signal.
-        unsafe { close_view.destroy() };
-    });
-    let page_load_handler =
-        page_load_handler.map(std::rc::Rc::<dyn Fn(PageLoadEvent, String)>::from);
-    connect_loads(webview, page_load_handler, pending_scripts);
-    if let Some(handler) = navigation_handler {
-        webview.connect_decide_policy(move |_view, decision, decision_type| {
-            if decision_type != PolicyDecisionType::NavigationAction {
-                return false;
-            }
-            let Some(policy) = decision.dynamic_cast_ref::<webkit2gtk::NavigationPolicyDecision>()
-            else {
-                return false;
-            };
-            let Some(uri) = navigation_uri(policy) else {
-                return false;
-            };
-            if handler(uri) {
-                policy.use_();
-            } else {
-                policy.ignore();
-            }
-            true
-        });
-    }
-    if let Some(handler) = termination_handler {
-        webview.connect_web_process_terminated(move |_, _| handler());
-    }
-    if let Some(handler) = new_window_handler {
-        webview.connect_create(move |_view, action| {
-            let url = action
-                .request()
-                .and_then(|request| request.uri())
-                .map_or_default(|uri| uri.to_string());
-            let _ = handler(url);
-            None
-        });
-    }
-    webview.connect_permission_request(|_view, request| {
-        request.deny();
-        true
-    });
-    webview.connect_script_dialog(|_view, dialog| {
-        match dialog.dialog_type() {
-            ScriptDialogType::Confirm | ScriptDialogType::BeforeUnloadConfirm => {
-                dialog.confirm_set_confirmed(false);
-            }
-            ScriptDialogType::Prompt => dialog.prompt_set_text(""),
-            _ => {}
-        }
-        true
-    });
-    webview.connect_run_file_chooser(move |_view, request| {
-        if file_dialog == Allowed::No {
-            request.cancel();
-            true
-        } else {
-            false
-        }
-    });
-    for script in initialization_scripts {
-        add_script(manager, script);
-    }
-}
-
-fn navigation_uri(policy: &webkit2gtk::NavigationPolicyDecision) -> Option<String> {
-    let action = policy.navigation_action()?;
-    let request = action.request()?;
-    request.uri().map(|uri| uri.to_string())
-}
-
-fn run_eval(webview: &WebView, eval: Eval) {
-    let Eval { script, callback } = eval;
-    match callback {
-        Some(callback) => {
-            webview.run_javascript(&script, None::<&Cancellable>, move |result| {
-                let value = result
-                    .ok()
-                    .and_then(|result| result.js_value())
-                    .and_then(|value| value.to_json(0))
-                    .map_or_default(|value| value.to_string());
-                callback(value);
-            });
-        }
-        None => {
-            webview.run_javascript(&script, None::<&Cancellable>, |_| {});
-        }
-    }
-}
-
-fn connect_loads(
-    webview: &WebView,
-    page_load_handler: Option<std::rc::Rc<dyn Fn(PageLoadEvent, String)>>,
-    pending_scripts: Pending,
-) {
-    let changed = page_load_handler.clone();
-    webview.connect_load_changed(move |webview, event| {
-        let url = webview.uri().map_or_default(|uri| uri.to_string());
-        match event {
-            LoadEvent::Committed => {
-                if let Some(handler) = &changed {
-                    handler(PageLoadEvent::Started, url);
-                }
-                if let Some(scripts) = pending_scripts.take() {
-                    for eval in scripts {
-                        run_eval(webview, eval);
-                    }
-                }
-            }
-            LoadEvent::Finished => {
-                if let Some(handler) = &changed {
-                    handler(PageLoadEvent::Finished, url);
-                }
-            }
-            _ => {}
-        }
-    });
-    let Some(handler) = page_load_handler else {
-        return;
-    };
-    let failed = handler.clone();
-    webview.connect_load_failed(move |_webview, _event, uri, error| {
-        if error_is_cancelled(error) {
-            return false;
-        }
-        failed(PageLoadEvent::Failed, uri.to_owned());
-        false
-    });
-    webview.connect_decide_policy(move |_view, decision, decision_type| {
-        if decision_type != PolicyDecisionType::Response {
-            return false;
-        }
-        let Some(policy) = decision.dynamic_cast_ref::<webkit2gtk::ResponsePolicyDecision>() else {
-            return false;
-        };
-        let Some(response) = policy.response() else {
-            return false;
-        };
-        let status = u16::try_from(response.status_code()).unwrap_or(0);
-        if crate::load::failed_response(status) {
-            handler(
-                PageLoadEvent::Failed,
-                response.uri().map_or_default(|uri| uri.to_string()),
-            );
-        }
-        false
-    });
-}
-
-fn error_is_cancelled(error: &glib::Error) -> bool {
-    use glib::error::ErrorDomain as _;
-    let code = if let Some(kind) = error.kind::<webkit2gtk::NetworkError>() {
-        kind.code()
-    } else if let Some(kind) = error.kind::<webkit2gtk::PolicyError>() {
-        kind.code()
-    } else {
-        0
-    };
-    crate::load::linux_error_is_cancelled(error.domain().as_str().as_str(), code)
-}
-
-fn add_script(manager: &UserContentManager, script: &str) {
-    let script = UserScript::new(
-        script,
-        UserContentInjectedFrames::TopFrame,
-        UserScriptInjectionTime::Start,
-        &[],
-        &[],
-    );
-    manager.add_script(&script);
-}
-
-fn connect_drag_block(webview: &WebView) {
-    webview.connect_drag_data_received(|_, _, _, _, _, _, _| {});
-    webview.connect_drag_motion(|_, _, _, _, _| true);
-    webview.connect_drag_drop(|_, _, _, _, _| true);
 }

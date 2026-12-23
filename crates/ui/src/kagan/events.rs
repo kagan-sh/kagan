@@ -177,9 +177,14 @@ impl Kagan {
             return true;
         }
         match self.screen.shown() {
-            super::Shown::Thread(view) => view.focus_handle(cx).contains_focused(window, cx),
-            super::Shown::Chat(view) => view.read(cx).focus_handle(cx).contains_focused(window, cx),
-            super::Shown::Nothing | super::Shown::Start(_) => {
+            crate::kagan::screen::state::Shown::Thread(view) => {
+                view.focus_handle(cx).contains_focused(window, cx)
+            }
+            crate::kagan::screen::state::Shown::Chat(view) => {
+                view.read(cx).focus_handle(cx).contains_focused(window, cx)
+            }
+            crate::kagan::screen::state::Shown::Nothing
+            | crate::kagan::screen::state::Shown::Start(_) => {
                 self.focus.contains_focused(window, cx)
             }
         }

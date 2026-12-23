@@ -647,7 +647,7 @@ impl Kagan {
                 name: thread.title.clone(),
                 program: Some(thread.provider.clone()),
                 link: thread.link,
-                environment: thread.environment_id.clone(),
+                environment: thread.environment_id,
             }),
             window,
             cx,

@@ -60,12 +60,7 @@ pub(crate) async fn execute(
         Op::Sidebar => database.call(read_sidebar).await,
         Op::Project(op) => project_op(this, &database, op, requester, cx).await,
         Op::Environment(EnvironmentOp::Get { id }) => {
-            let lookup = id.clone();
-            database
-                .call(move |store| store.environment(&lookup))
-                .await?
-                .map(OpResult::Environment)
-                .ok_or_else(|| missing("environment", &id))
+            database.environment(&id).await.map(OpResult::Environment)
         }
         Op::Environment(EnvironmentOp::Restore { thread_id }) => {
             let result = crate::environment::restore(this, thread_id, cx).await?;
@@ -197,14 +192,7 @@ async fn project_op(
                 })
                 .await
         }
-        ProjectOp::Get { id } => {
-            let lookup = id.clone();
-            database
-                .call(move |store| store.project(&lookup))
-                .await?
-                .map(OpResult::Project)
-                .ok_or_else(|| missing("project", &id))
-        }
+        ProjectOp::Get { id } => database.project(&id).await.map(OpResult::Project),
         ProjectOp::Add { path } => {
             let project = database
                 .call(move |store| Ok(add_project(store, &path)))
@@ -242,11 +230,7 @@ async fn project_page(
     id: kg_domain::ProjectId,
     cx: &mut AsyncApp,
 ) -> Result<OpResult> {
-    let lookup = id.clone();
-    database
-        .call(move |store| store.project(&lookup))
-        .await?
-        .ok_or_else(|| missing("project", &id))?;
+    database.project(&id).await?;
     announce(this, crate::WorkspaceEvent::ProjectSettings(id), cx)
 }
 

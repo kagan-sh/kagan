@@ -86,7 +86,7 @@ pub(super) fn toggle_row(
             Facts {
                 role: Role::Switch,
                 selected: Some(live),
-                value: Some(value.name.clone().into()),
+                value: Some(value.name.into()),
                 focus: Some(focus),
                 ..Facts::button(label)
             },

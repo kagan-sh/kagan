@@ -1,4 +1,4 @@
-use super::{Changes, Kagan, Layout, Plugins, Shown, window::release_window};
+use super::{Changes, Kagan, Layout, Plugins, window::release_window};
 use super::{
     activity, attention, changes, chat, details, layout, picker, review, settings, sidebar, surface,
 };
@@ -6,6 +6,7 @@ use crate::kagan::actions::TITLE;
 use crate::kagan::activity::state::Strip;
 use crate::kagan::archived::state::Page;
 use crate::kagan::browser::state::Browser;
+use crate::kagan::screen::state::Shown;
 use crate::kagan::settings::state::SettingsState;
 use crate::kagan::shown::state::TitleState;
 use crate::kagan::start::state::StartState;

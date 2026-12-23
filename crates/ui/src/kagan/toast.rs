@@ -280,7 +280,7 @@ impl Kagan {
             Center::Project { .. } => Some(&["project-settings-close"]),
             Center::Skills(_) => Some(&["skills-new", "skills-search", "skills-ask"]),
             Center::Automations { .. } => Some(&["automation-new", "automations-close"]),
-            Center::Design(_) => Some(&["design-close"]),
+            Center::Design { .. } => Some(&["design-close"]),
         };
         let Some(names) = names else {
             return Band::Thread;
@@ -431,13 +431,9 @@ impl Kagan {
         });
         let action = action.clone().map(|action| {
             let run = RunCommand::new(action.plugin.clone(), action.command.clone());
-            toast_button(
-                &name("toast-action"),
-                action.label.clone(),
-                move |_, window, cx| {
-                    window.dispatch_action(Box::new(run.clone()), cx);
-                },
-            )
+            toast_button(&name("toast-action"), action.label, move |_, window, cx| {
+                window.dispatch_action(Box::new(run.clone()), cx);
+            })
         });
         let close = controls::control(
             name("toast-dismiss"),

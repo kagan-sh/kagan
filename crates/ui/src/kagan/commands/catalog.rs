@@ -15,8 +15,9 @@ use kg_plugins::{CommandWhen, RunCommand};
 use super::page::{page_rows, search_row};
 use crate::design;
 use crate::design::geometry::pages;
+use crate::kagan::Kagan;
 use crate::kagan::commands::state::{CommandList, Entry, Run};
-use crate::kagan::{Kagan, Shown};
+use crate::kagan::screen::state::Shown;
 use crate::theme::{SpaceScale as _, SpaceStep, TypeScale as _, space};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
@@ -332,7 +333,7 @@ fn entries(kagan: &Kagan, query: &str, cx: &mut Context<Kagan>) -> Vec<(String, 
                         CommandWhen::Project if !project => Some("Choose a project first."),
                         _ => None,
                     },
-                    run: Run::Action(Rc::new(RunCommand::new(plugin.clone(), command.id.clone()))),
+                    run: Run::Action(Rc::new(RunCommand::new(plugin.clone(), command.id))),
                     plugin: Some(name.clone()),
                     chord: key,
                 }
@@ -360,7 +361,7 @@ fn add_doors(groups: &mut Vec<(String, Vec<Entry>)>, cx: &App) {
             off: None,
             run: Run::Op(Rc::new(Op::Surface(SurfaceOp::Open {
                 plugin: item.plugin.clone(),
-                id: item.id.clone(),
+                id: item.id,
             }))),
             plugin: Some(name.clone()),
             chord: None,

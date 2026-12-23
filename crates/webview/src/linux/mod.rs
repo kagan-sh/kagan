@@ -8,6 +8,7 @@ use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
 mod capture;
 mod composition;
+mod handlers;
 mod keyboard;
 mod parent;
 pub(crate) mod protocol;

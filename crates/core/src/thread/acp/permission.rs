@@ -70,7 +70,7 @@ impl Asking {
             let _ = responder.respond(cancelled());
             return;
         }
-        let tool = map::tool_delta(request.tool_call.id.clone(), &request.tool_call.fields);
+        let tool = map::tool_delta(request.tool_call);
         let grant_key = grant_key(&tool);
         if let Some(allow_id) = self.auto_allow_option(&tool, grant_key.as_ref(), &request.options)
         {

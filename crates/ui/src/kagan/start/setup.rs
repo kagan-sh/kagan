@@ -21,7 +21,7 @@ const CONSENT_LINES: usize = 200;
 
 impl Kagan {
     pub(super) fn setup_pending(&self) -> Option<(ProjectId, String)> {
-        let crate::kagan::Shown::Start(project) = self.screen.shown() else {
+        let crate::kagan::screen::state::Shown::Start(project) = self.screen.shown() else {
             return None;
         };
         if self.start.reuse.is_some() {
@@ -211,7 +211,7 @@ impl Kagan {
                 );
             if skipped
                 && let Some(hash) = setup.hash.clone()
-                && let crate::kagan::Shown::Start(project) = self.screen.shown()
+                && let crate::kagan::screen::state::Shown::Start(project) = self.screen.shown()
             {
                 rows.push(Self::setup_skipped(project.clone(), hash, cx));
             } else if let Some(message) = setup_announcement(setup) {

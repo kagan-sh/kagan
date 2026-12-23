@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 
 mod agent_text;
 mod check;
+mod check_powers;
 mod cli;
 pub(crate) mod fetch;
 mod grant;
@@ -16,13 +17,12 @@ pub(crate) use settings::schema_failure;
 
 pub(crate) use check::read;
 
-#[cfg(test)]
-pub(crate) use fetch::Method;
 pub(crate) use fetch::{
-    Area, Download, Env, Fetch, FetchKind, KG_REFUSAL, LOCAL_FETCH_CAP, MAX_SIDECAR,
-    MAX_SIDECAR_PORTS, Powers, Program, ProgramSource, Sidecar, is_forbidden_child_env, is_kg,
-    parse_fetch_host,
+    Area, Download, Env, Fetch, FetchKind, KG_REFUSAL, Powers, Program, ProgramSource, Sidecar,
+    is_forbidden_child_env, is_kg,
 };
+#[cfg(test)]
+pub(crate) use fetch::{LOCAL_FETCH_CAP, Method};
 pub use fetch::{ViewGrant, ViewScheme};
 #[cfg(any(test, feature = "test"))]
 pub use grant::fixture_approved;

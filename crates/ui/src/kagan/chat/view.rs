@@ -1,17 +1,17 @@
+use crate::design::note::ComposerNote;
 use crate::kagan::chat::meridian::state::Meridian;
 use crate::kagan::chat::option_menu::state::Menu;
 use crate::kagan::chat::part::Transcript;
 use crate::kagan::chat::part::model::Staged;
 use crate::kagan::chat::picker::state::Files;
 use crate::kagan::project_picker::ProjectPicker;
-use crate::{design::note::ComposerNote, kagan::Kagan};
-use gpui::Entity;
 use gpui::actions;
+use gpui::{ClickEvent, Entity, EventEmitter};
 use gpui::{FocusHandle, ScrollHandle, Subscription};
 use gpui::{SharedString, WeakEntity};
 use kg_domain::PlanEntry;
 use kg_domain::ThreadOptionValue;
-use kg_domain::{Event, ProviderCatalog, ThreadId};
+use kg_domain::{Event, ProjectId, ProviderCatalog, ThreadId};
 use kg_kit::component::{input::TextareaState, message_scroller::MessageScrollerState};
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
@@ -45,7 +45,6 @@ pub(super) struct Ticker {
 
 pub(crate) struct ChatView {
     pub(super) thread: ThreadId,
-    pub(super) kagan: gpui::WeakEntity<Kagan>,
     pub(super) place: Place,
     pub(super) transcript: Transcript,
     pub(super) pages: Pages,
@@ -102,11 +101,27 @@ pub(crate) struct ChatView {
     pub(super) _keys: Subscription,
 }
 
+pub(crate) enum ChatRequest {
+    Select(ThreadId),
+    Review(String),
+    Link {
+        url: SharedString,
+        event: ClickEvent,
+    },
+    NewThreadHere,
+    MoveTo(ProjectId),
+    FocusWork,
+    Copied(String),
+    Note(String),
+}
+
+impl EventEmitter<ChatRequest> for ChatView {}
+
 pub(super) struct Cards {
     pub(super) open: BTreeSet<&'static str>,
     pub(super) children: Vec<(ThreadId, SharedString)>,
     pub(super) plan: Option<(u64, Vec<PlanEntry>)>,
-    pub(super) kagan: WeakEntity<crate::kagan::Kagan>,
+    pub(super) chat: WeakEntity<ChatView>,
 }
 
 pub(super) enum EditTarget {

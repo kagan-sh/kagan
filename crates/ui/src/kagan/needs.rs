@@ -17,8 +17,9 @@ use kg_domain::{InteractionOption, PendingInteraction, PendingInteractionId, Thr
 use kg_kit::component::ActiveTheme as _;
 use kg_kit::component::{h_flex, v_flex};
 
-use super::{Kagan, Shown, question};
+use super::{Kagan, question};
 use crate::kagan::controls::line;
+use crate::kagan::screen::state::Shown;
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 
@@ -110,8 +111,7 @@ impl Kagan {
                 asked,
                 &draft,
                 collapsed,
-                &weak,
-                super::ask_card::Place::Drawer,
+                super::ask_card::Host::Window(&weak),
                 window,
                 cx,
             ));

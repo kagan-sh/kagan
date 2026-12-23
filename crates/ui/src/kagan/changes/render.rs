@@ -345,7 +345,7 @@ fn section_header(
     let focus = crate::design::tab_stop(window, cx, ElementId::Name(button_id.clone().into()));
     let toggle_name = name.clone();
     let chevron = control(
-        toggle_id.clone(),
+        toggle_id,
         Facts {
             focus: Some(focus.clone()),
             ..Facts::button(action.clone())
@@ -399,7 +399,7 @@ fn section_header(
                 .whitespace_nowrap()
                 .type_body(cx)
                 .font_weight(FontWeight::SEMIBOLD)
-                .child(menu_name.clone()),
+                .child(menu_name),
         )
         .child(chip)
         .child(div().flex_1());

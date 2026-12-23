@@ -1,15 +1,18 @@
 mod keymap;
+mod keymap_ops;
 pub(crate) mod keys;
 
 #[cfg(test)]
 pub(crate) use keymap::read_keymap_file;
+pub(crate) use keymap::remember_keymap;
 #[cfg(test)]
 pub(crate) use keymap::{chord_at, collisions, keymap_conflict};
 pub use keymap::{fixed_owner, keymap_file, keymap_warnings};
-pub(crate) use keymap::{keymap, remember_keymap};
+pub(crate) use keymap_ops::keymap;
 
 use gpui::{AsyncApp, WeakEntity};
 use kg_domain::{OpError, OpResult, PreferenceOp, Slot, ThemeOp, ThemeSettings, prefs};
+use serde::Deserialize as _;
 
 use crate::Workspace;
 use crate::common::closed;
@@ -143,7 +146,7 @@ fn kind(key: &str) -> Option<Kind> {
 
 // A sidebar width is refused, not clamped, outside its range, so the value read back is the one saved.
 fn width(key: &str, value: &serde_json::Value, (min, max): (f32, f32)) -> Result<()> {
-    serde_json::from_value::<f32>(value.clone())
+    f32::deserialize(value)
         .ok()
         .filter(|pixels| (min..=max).contains(pixels))
         .map(|_| ())
@@ -156,7 +159,7 @@ fn width(key: &str, value: &serde_json::Value, (min, max): (f32, f32)) -> Result
 
 fn accepts(kind: Kind, key: &str, value: &serde_json::Value) -> Result<()> {
     match kind {
-        Kind::Flag => serde_json::from_value::<bool>(value.clone())
+        Kind::Flag => bool::deserialize(value)
             .map(|_| ())
             .map_err(|_| OpError::Invalid(format!("{key} must be true or false"))),
         Kind::FontSize => value
@@ -171,10 +174,10 @@ fn accepts(kind: Kind, key: &str, value: &serde_json::Value) -> Result<()> {
                     prefs::TERMINAL_FONT_MAX
                 ))
             }),
-        Kind::Slot => serde_json::from_value::<kg_domain::SlotChoice>(value.clone())
+        Kind::Slot => kg_domain::SlotChoice::deserialize(value)
             .map(|_| ())
             .map_err(|_| OpError::Invalid(format!("{key} must be a plugin id or kagan"))),
-        Kind::Notify => serde_json::from_value::<kg_domain::NotifyLevel>(value.clone())
+        Kind::Notify => kg_domain::NotifyLevel::deserialize(value)
             .map(|_| ())
             .map_err(|_| OpError::Invalid(format!("{key} must be all, asks or off"))),
         Kind::LeftWidth => width(key, value, prefs::LEFT_WIDTH_RANGE),
@@ -210,11 +213,9 @@ fn accepts(kind: Kind, key: &str, value: &serde_json::Value) -> Result<()> {
                     prefs::BRANCH_PREFIX_RULE
                 ))
             }),
-        Kind::Map => {
-            serde_json::from_value::<std::collections::BTreeMap<String, String>>(value.clone())
-                .map(|_| ())
-                .map_err(|_| OpError::Invalid(format!("{key} must be a map")))
-        }
+        Kind::Map => std::collections::BTreeMap::<String, String>::deserialize(value)
+            .map(|_| ())
+            .map_err(|_| OpError::Invalid(format!("{key} must be a map"))),
         Kind::Days => value
             .as_u64()
             .and_then(prefs::delete_archived_days)
@@ -226,7 +227,7 @@ fn accepts(kind: Kind, key: &str, value: &serde_json::Value) -> Result<()> {
                     prefs::DELETE_ARCHIVED_DAYS_MAX
                 ))
             }),
-        Kind::PluginIds => serde_json::from_value::<Vec<kg_domain::PluginId>>(value.clone())
+        Kind::PluginIds => Vec::<kg_domain::PluginId>::deserialize(value)
             .ok()
             .filter(|ids| ids.iter().all(kg_domain::PluginId::valid))
             .map(|_| ())
@@ -235,25 +236,26 @@ fn accepts(kind: Kind, key: &str, value: &serde_json::Value) -> Result<()> {
                     "{key} must be a list of plugin ids, such as [\"hello\"]"
                 ))
             }),
-        Kind::SafeAcpMode => {
-            let text = value
-                .as_str()
-                .filter(|text| {
-                    text.len() <= prefs::DEFAULT_ACP_MODE_MAX
-                        && !text.chars().any(kg_domain::unsafe_char)
-                })
-                .ok_or_else(|| {
-                    OpError::Invalid(format!(
-                        "{key} must be a mode name of up to {} bytes, or empty",
-                        prefs::DEFAULT_ACP_MODE_MAX
-                    ))
-                })?;
-            if !text.is_empty() && kg_domain::ModeRisk::of(text, text) {
-                return Err(OpError::Invalid(format!("{key} cannot be a risky mode")));
-            }
-            Ok(())
-        }
+        Kind::SafeAcpMode => safe_acp_mode(key, value),
     }
+}
+
+fn safe_acp_mode(key: &str, value: &serde_json::Value) -> Result<()> {
+    let text = value
+        .as_str()
+        .filter(|text| {
+            text.len() <= prefs::DEFAULT_ACP_MODE_MAX && !text.chars().any(kg_domain::unsafe_char)
+        })
+        .ok_or_else(|| {
+            OpError::Invalid(format!(
+                "{key} must be a mode name of up to {} bytes, or empty",
+                prefs::DEFAULT_ACP_MODE_MAX
+            ))
+        })?;
+    if !text.is_empty() && kg_domain::ModeRisk::of(text, text) {
+        return Err(OpError::Invalid(format!("{key} cannot be a risky mode")));
+    }
+    Ok(())
 }
 
 pub(crate) async fn preference(

@@ -382,7 +382,7 @@ fn plugin_doors(sidebar: &Sidebar, cx: &App) -> Vec<Door> {
             };
             let kind = if item.page { "Page" } else { "Tool" };
             Door {
-                id: id.clone().into(),
+                id: id.into(),
                 title: item.title.clone().into(),
                 mark: plugin_mark(&item.plugin, &item.id, &item.title, cx),
                 kind: Some(kind),

@@ -282,7 +282,7 @@ impl ThemeState {
         let (file, applied_id, error) = match chosen {
             Some(Ok(file)) => (file.clone(), Some(id.clone()), None),
             Some(Err(_)) if held => (self.applied.clone(), Some(id.clone()), None),
-            Some(Err(_)) => (fallback.clone(), Some(DEFAULT_THEME.into()), None),
+            Some(Err(_)) => (fallback, Some(DEFAULT_THEME.into()), None),
             None => (
                 fallback.clone(),
                 Some(DEFAULT_THEME.into()),

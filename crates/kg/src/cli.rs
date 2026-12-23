@@ -3,13 +3,15 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use kg_domain::{
-    AnnotationKind, BrowserConsoleEntry, BrowserOp, BrowserSnapshot, ConfigOp, DiffAnnotation,
-    DiffScope, DiffSide, EnvOp, InstructionsOp, Op, OpError, OpResult, PluginId, PluginOp,
-    PluginPreviewOp, SavedPromptOp, TEXT_MAX, ThreadId, ThreadOp, UiSnapshot, is_git_source,
+    BrowserOp, ConfigOp, EnvOp, InstructionsOp, Op, OpError, OpResult, PluginId, PluginOp,
+    SavedPromptOp, TEXT_MAX, ThreadId, ThreadOp,
 };
 
 use crate::socket::Client;
 use crate::{folder, out};
+
+pub(crate) mod format;
+pub(crate) mod paths;
 
 pub(crate) fn run(
     op: Op,
@@ -37,7 +39,7 @@ pub(crate) fn run(
         Op::Project(kg_domain::ProjectOp::Remove { id, .. }) => Some(format!("Removing {id}")),
         _ => None,
     };
-    let op = paths(op)?;
+    let op = paths::absolute(op)?;
     let mut client = Client::connect_cli(safe_mode, connect)?;
     crate::preview::check_start(&mut client, &op)?;
     match op {
@@ -233,18 +235,18 @@ fn print(result: &OpResult, json: bool) -> Result<(), OpError> {
                 use std::io::Write as _;
                 std::io::stdout()
                     .lock()
-                    .write_all(format_ui_snapshot(snapshot).as_bytes())?;
+                    .write_all(format::ui_snapshot(snapshot).as_bytes())?;
                 return Ok(());
             }
             OpResult::BrowserSnapshot(snapshot) | OpResult::SurfaceSnapshot(snapshot) => {
                 use std::io::Write as _;
                 std::io::stdout()
                     .lock()
-                    .write_all(format_browser_snapshot(snapshot).as_bytes())?;
+                    .write_all(format::browser_snapshot(snapshot).as_bytes())?;
                 return Ok(());
             }
             OpResult::BrowserConsole(entries) => {
-                out::bytes(format_browser_console(entries).as_bytes())?;
+                out::bytes(format::browser_console(entries).as_bytes())?;
                 return Ok(());
             }
             OpResult::BrowserEval(value) => {
@@ -255,7 +257,7 @@ fn print(result: &OpResult, json: bool) -> Result<(), OpError> {
             _ => {}
         }
     }
-    if !json && let Some(text) = format_diff_result(result) {
+    if !json && let Some(text) = format::diff_result(result) {
         out::bytes(text.as_bytes())?;
         return Ok(());
     }
@@ -449,171 +451,11 @@ fn read_capped(mut reader: impl std::io::Read, noun: &str) -> Result<Vec<u8>, Op
     Ok(bytes)
 }
 
-pub(crate) fn format_diff_result(result: &OpResult) -> Option<String> {
-    match result {
-        OpResult::DiffAnnotation(annotation) => Some(format_diff_annotation(annotation)),
-        OpResult::DiffAnnotations(annotations) => {
-            Some(annotations.iter().map(format_diff_annotation).collect())
-        }
-        _ => None,
-    }
-}
-
-fn format_diff_annotation(annotation: &DiffAnnotation) -> String {
-    let scope = match annotation.scope {
-        DiffScope::Uncommitted => "uncommitted",
-        DiffScope::Branch => "branch",
-        DiffScope::Commit => "commit",
-    };
-    let side = match annotation.side {
-        DiffSide::Old => "old",
-        DiffSide::New => "new",
-    };
-    let kind = match annotation.kind {
-        AnnotationKind::Note => "note",
-        AnnotationKind::Warn => "warn",
-        AnnotationKind::Issue => "issue",
-    };
-    let lines = if annotation.start == annotation.end {
-        annotation.start.to_string()
-    } else {
-        format!("{}-{}", annotation.start, annotation.end)
-    };
-    format!(
-        "{}  {}  {}:{}  {}  {}  {}\n",
-        annotation.id, scope, annotation.path, lines, side, kind, annotation.body
-    )
-}
-
-pub(crate) fn format_browser_snapshot(snapshot: &BrowserSnapshot) -> String {
-    use std::fmt::Write as _;
-
-    let mut out = String::new();
-    let _ = writeln!(out, "{}", snapshot.url);
-    if !snapshot.title.is_empty() {
-        let _ = writeln!(out, "{}", snapshot.title);
-    }
-    for control in &snapshot.controls {
-        let _ = write!(
-            out,
-            "[{}] {} {:?}",
-            control.ref_id, control.role, control.name
-        );
-        if let Some(value) = &control.value {
-            let _ = write!(out, " value={value:?}");
-        }
-        out.push('\n');
-    }
-    if !snapshot.text.is_empty() {
-        out.push_str("text:\n");
-        out.push_str(&snapshot.text);
-        out.push('\n');
-    }
-    out
-}
-
-pub(crate) fn format_browser_console(entries: &[BrowserConsoleEntry]) -> String {
-    use std::fmt::Write as _;
-
-    let mut out = String::new();
-    for entry in entries {
-        let _ = writeln!(out, "[{}] {}", entry.level, entry.message);
-    }
-    out
-}
-
-fn format_ui_snapshot(snapshot: &UiSnapshot) -> String {
-    use std::fmt::Write as _;
-
-    let mut out = String::new();
-    for element in &snapshot.elements {
-        let _ = writeln!(
-            out,
-            "{} role={} label={:?} value={:?} bounds=({:.1},{:.1},{:.1},{:.1}) focused={} disabled={} selected={} visible={} hint={:?}",
-            element.id,
-            element.role.as_deref().unwrap_or("-"),
-            element.label,
-            element.value,
-            element.bounds.x,
-            element.bounds.y,
-            element.bounds.width,
-            element.bounds.height,
-            element
-                .focused
-                .map(|focused| focused.to_string())
-                .as_deref()
-                .unwrap_or("-"),
-            element
-                .disabled
-                .map(|disabled| disabled.to_string())
-                .as_deref()
-                .unwrap_or("-"),
-            element
-                .selected
-                .map(|selected| selected.to_string())
-                .as_deref()
-                .unwrap_or("-"),
-            element.visible,
-            element.hint,
-        );
-    }
-    out
-}
-
 // shortcut: exit skips destructors; the CLI holds no state that needs dropping.
 fn exit_with(code: i32) {
     if code != 0 {
         std::process::exit(code);
     }
-}
-
-pub(crate) fn paths(mut op: Op) -> Result<Op, OpError> {
-    let cwd = std::env::current_dir()?;
-    let absolute = |path: &mut PathBuf| {
-        if path.is_relative() {
-            *path = cwd.join(&*path);
-        }
-    };
-    match &mut op {
-        Op::Plugin(
-            PluginOp::Check { path }
-            | PluginOp::Share { path }
-            | PluginOp::Dev { path, .. }
-            | PluginOp::Types { path }
-            | PluginOp::Preview {
-                op: PluginPreviewOp::Start { path, .. },
-            },
-        )
-        | Op::Skill(kg_domain::SkillOp::Add { path, .. })
-        | Op::Project(kg_domain::ProjectOp::Add { path })
-        | Op::Diagnostics(kg_domain::DiagnosticsOp::Export { path: Some(path) })
-        | Op::Browser(BrowserOp::Screenshot {
-            path: Some(path), ..
-        }) => {
-            absolute(path);
-        }
-        Op::Plugin(PluginOp::New { name, dir }) => {
-            let path = dir.get_or_insert_with(|| PathBuf::from(name.as_str()));
-            absolute(path);
-        }
-        Op::Plugin(
-            PluginOp::Install { source, .. }
-            | PluginOp::Index {
-                op:
-                    kg_domain::IndexOp::Add { location: source }
-                    | kg_domain::IndexOp::Remove { location: source },
-            },
-        ) if !is_git_source(source) && Path::new(source.as_str()).exists() => {
-            let mut path = PathBuf::from(&*source);
-            absolute(&mut path);
-            *source = path
-                .to_str()
-                .ok_or_else(|| OpError::Invalid("plugin path needs UTF-8".into()))?
-                .into();
-        }
-        _ => {}
-    }
-    Ok(op)
 }
 
 // An agent's hook calls this on every turn. It sends to a running app and otherwise does nothing:

@@ -1,4 +1,4 @@
-use crate::kagan::chat::view::{ActivePopover, ChatView};
+use crate::kagan::chat::view::{ActivePopover, ChatRequest, ChatView};
 use gpui::{
     Anchor, AnyElement, App, Context, Focusable as _, InteractiveElement as _, IntoElement,
     ParentElement as _, StatefulInteractiveElement as _, Styled as _, Window, div, px,
@@ -32,7 +32,7 @@ pub(super) fn chip(
     let record = thread.read(cx).record();
     let project_id = record.project_id.clone();
     let archived = record.archived_at.is_some();
-    let projects: Vec<kg_domain::Project> = workspace.sidebar(cx).projects.clone();
+    let projects: Vec<kg_domain::Project> = workspace.sidebar(cx).projects;
     let suffixes = crate::kagan::sidebar::parent_suffixes(&projects);
     let name = crate::kagan::sidebar::project_name(&projects, &suffixes, &project_id);
     let path = projects
@@ -146,7 +146,7 @@ fn open_chip(
     reported(
         "chat-project",
         Facts {
-            focus: Some(focus.clone()),
+            focus: Some(focus),
             ..Facts::button(label)
         },
         div()
@@ -287,8 +287,7 @@ impl ChatView {
             || (Vec::new(), ProjectId::personal()),
             |thread| {
                 let record = thread.read(cx).record();
-                let projects: Vec<kg_domain::Project> =
-                    workspace.read(cx).sidebar(cx).projects.clone();
+                let projects: Vec<kg_domain::Project> = workspace.read(cx).sidebar(cx).projects;
                 (projects, record.project_id.clone())
             },
         );
@@ -348,11 +347,9 @@ impl ChatView {
             self.close_project(window, cx);
             return;
         }
-        let id = self.thread.clone();
         self.popover = None;
         cx.notify();
-        let kagan = self.kagan.clone();
-        _ = kagan.update(cx, |kagan, cx| kagan.move_thread(&id, project, cx));
+        cx.emit(ChatRequest::MoveTo(project));
         window.focus(&self.prompt.read(cx).focus_handle(cx), cx);
     }
 

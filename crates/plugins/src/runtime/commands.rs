@@ -52,6 +52,12 @@ impl CommandContribution {
         format!("{}:{}", self.plugin, self.id)
     }
 
+    fn overlaps(&self, keys: &[String], platform: KeyPlatform) -> bool {
+        self.key.as_deref().is_some_and(|key| {
+            kg_domain::overlaps(&crate::keys::text_sequence(key, platform), keys)
+        })
+    }
+
     fn of(
         plugin: &PluginId,
         command: &Command,
@@ -349,19 +355,6 @@ pub(crate) async fn keymap(
     cx: &mut AsyncApp,
 ) -> Result<OpResult> {
     let platform = KeyPlatform::host();
-    if let PluginKeymap::Conflict { keys } = &op {
-        let owner = host.read_with(cx, |host, _| {
-            host.commands()
-                .into_iter()
-                .find(|command| {
-                    command.key.as_deref().is_some_and(|key| {
-                        kg_domain::overlaps(&crate::keys::text_sequence(key, platform), keys)
-                    })
-                })
-                .map_or_else(String::new, |command| command.action())
-        });
-        return Ok(OpResult::Text(owner));
-    }
     let (action, key) = match op {
         PluginKeymap::Get => {
             let keys: Map<String, Value> = host.read_with(cx, |host, _| {
@@ -377,7 +370,15 @@ pub(crate) async fn keymap(
             });
             return Ok(OpResult::Setting(Value::Object(keys)));
         }
-        PluginKeymap::Conflict { .. } => return Ok(OpResult::Text(String::new())),
+        PluginKeymap::Conflict { keys } => {
+            let owner = host.read_with(cx, |host, _| {
+                host.commands()
+                    .iter()
+                    .find(|command| command.overlaps(&keys, platform))
+                    .map_or_else(String::new, CommandContribution::action)
+            });
+            return Ok(OpResult::Text(owner));
+        }
         PluginKeymap::Set {
             action,
             reset: true,
@@ -421,14 +422,7 @@ pub(crate) async fn keymap(
                         commands
                             .iter()
                             .filter(|item| item.plugin != plugin || item.id != command)
-                            .find(|item| {
-                                item.key.as_deref().is_some_and(|other| {
-                                    kg_domain::overlaps(
-                                        &entered,
-                                        &crate::keys::text_sequence(other, platform),
-                                    )
-                                })
-                            })
+                            .find(|item| item.overlaps(&entered, platform))
                             .map(CommandContribution::action)
                     });
                 if let Some(conflict) = taken {

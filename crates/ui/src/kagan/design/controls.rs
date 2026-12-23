@@ -7,9 +7,10 @@ use kg_kit::component::ActiveTheme as _;
 use kg_kit::component::menu::PopupMenuItem;
 use kg_kit::component::{IconName, StyledExt as _, h_flex, v_flex};
 
+use super::specimens::{DIAMONDS, IconKind, Kind, MARKS};
 use super::{
-    DIAMONDS, DISABLED_REASON, FORM_STOP, ICON_STOP, IconKind, Kind, MARKS, MENU_STOP, labeled_row,
-    section, specimen_rows, state_matrix, swatch_grid,
+    DISABLED_REASON, FORM_STOP, ICON_STOP, MENU_STOP, labeled_row, section, specimen_rows,
+    state_matrix, swatch_grid,
 };
 use crate::design::Diamond;
 use crate::design::choice::ChoiceExt as _;
@@ -332,7 +333,7 @@ impl Page {
                     kind.id().to_owned(),
                     vec![
                         div()
-                            .id(id.clone())
+                            .id(id)
                             .ui_report_as(Facts {
                                 focus: Some(focus.clone()),
                                 ..facts(false)

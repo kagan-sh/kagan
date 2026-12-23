@@ -8,9 +8,8 @@ use kg_kit::component::v_flex;
 use super::composer::COLUMN;
 use crate::design;
 use crate::design::geometry::chat::EMBED_INSET;
-use crate::kagan::chat::view::ChatView;
-use crate::kagan::screen::state::Center;
-use crate::kagan::{Kagan, Shown};
+use crate::kagan::chat::view::{ChatRequest, ChatView};
+use crate::kagan::main_window;
 
 // The embedded chats on screen, oldest first. The center's chat is not here: the screen owns it.
 #[derive(Default)]
@@ -50,19 +49,13 @@ pub(crate) fn shown_threads(center: Option<&ThreadId>, cx: &App) -> Vec<ThreadId
     threads
 }
 
-pub(super) fn centered(chat: &ChatView, cx: &App) -> Option<Entity<ChatView>> {
-    chat.kagan
-        .upgrade()
-        .and_then(|kagan| match kagan.read(cx).screen.current() {
-            Center::Work(Shown::Chat(view)) if view.read(cx).thread() == &chat.thread => {
-                Some(view.clone())
-            }
-            _ => None,
-        })
+pub(super) fn centered(chat: &ChatView, cx: &App) -> bool {
+    main_window::front(cx)
+        .and_then(|(_, kagan)| kagan.read(cx).shown_chat())
+        .is_some_and(|center| center.read(cx).thread() == &chat.thread)
 }
 
-pub(super) fn reply_in_center(kagan: &WeakEntity<Kagan>) -> AnyElement {
-    let kagan = kagan.clone();
+pub(super) fn reply_in_center(chat: WeakEntity<ChatView>) -> AnyElement {
     v_flex()
         .flex_none()
         .px(px(EMBED_INSET))
@@ -71,8 +64,8 @@ pub(super) fn reply_in_center(kagan: &WeakEntity<Kagan>) -> AnyElement {
             div().max_w(px(COLUMN)).mx_auto().w_full().child(
                 design::Button::secondary("chat-reply-in-center", "Reply in the center")
                     .tooltip("Focus the prompt box in the center")
-                    .on_click(move |_, window, cx| {
-                        _ = kagan.update(cx, |kagan, cx| kagan.focus_work(window, cx));
+                    .on_click(move |_, _, cx| {
+                        _ = chat.update(cx, |_, cx| cx.emit(ChatRequest::FocusWork));
                     }),
             ),
         )

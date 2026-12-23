@@ -94,7 +94,6 @@ fn more_menu(kagan: &Kagan, review: &Review, cx: &mut Context<Kagan>) -> AnyElem
     let owner = cx.entity().downgrade();
     let find_focus = focus.clone();
     let wrap_focus = focus.clone();
-    let tree_focus = focus.clone();
     control(
         "review-more",
         Facts::button("More review options"),
@@ -121,7 +120,7 @@ fn more_menu(kagan: &Kagan, review: &Review, cx: &mut Context<Kagan>) -> AnyElem
             };
             let open_files = {
                 let owner = owner.clone();
-                let focus = tree_focus.clone();
+                let focus = focus.clone();
                 move |_: &ClickEvent, window: &mut Window, cx: &mut App| {
                     _ = owner.update(cx, |this, cx| {
                         if let Some(review) = this.screen.review_mut() {

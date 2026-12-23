@@ -117,7 +117,7 @@ pub(crate) fn show(cx: &mut App) -> Task<gpui::Result<()>> {
                     let _ = sender.try_send(Err(std::io::Error::other(message.clone()).into()));
                 }
                 kg_core::log::error(format_args!("the About window could not open: {message}"));
-                Err(std::io::Error::other(message.clone()).into())
+                Err(std::io::Error::other(message).into())
             }
         };
         let _ = settled;

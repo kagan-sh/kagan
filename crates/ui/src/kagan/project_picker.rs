@@ -132,7 +132,7 @@ pub(crate) fn project_row(
         .max_w(px(crate::design::fixed::MOVE_NAME))
         .min_w_0()
         .text_ellipsis()
-        .child(name.clone());
+        .child(name);
     let current = project.id == picker.current;
     let mark = current.then(|| {
         div()

@@ -10,8 +10,9 @@ use kg_domain::{
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use super::{Kagan, Shown};
+use super::Kagan;
 use crate::kagan::actions::ToggleStartFold;
+use crate::kagan::screen::state::Shown;
 
 pub(super) const NO_AGENT: &str =
     "No agent is installed, so kagan cannot start a thread. Install an agent, then try again.";

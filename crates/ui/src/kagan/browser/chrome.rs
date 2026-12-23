@@ -360,7 +360,7 @@ impl Kagan {
         self.shown_browser_mut(cx).tabs.active_mut().note = None;
         page.read(cx).arm();
         self.show_toast(Toast::said("Browser data cleared.".to_owned()), cx);
-        self.follow_address(page.clone(), cx);
+        self.follow_address(page, cx);
         cx.spawn(async move |this, cx| {
             const WIPE_SETTLE: Duration = Duration::from_secs(1);
             cx.background_executor().timer(WIPE_SETTLE).await;

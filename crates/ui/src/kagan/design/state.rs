@@ -1,15 +1,15 @@
-use crate::kagan::Kagan;
-use gpui::{Entity, FocusHandle, ScrollHandle, WeakEntity};
+use gpui::{DismissEvent, Entity, EventEmitter, FocusHandle, ScrollHandle};
 use kg_kit::component::input::InputState;
 
 pub(in crate::kagan) struct Page {
     pub(super) stops: Vec<Stop>,
     pub(in crate::kagan) scroll: ScrollHandle,
-    pub(in crate::kagan) kagan: WeakEntity<Kagan>,
     pub(super) field: Entity<InputState>,
     pub(super) error_field: Entity<InputState>,
     pub(super) search: Entity<InputState>,
 }
+
+impl EventEmitter<DismissEvent> for Page {}
 
 pub(super) struct Stop {
     pub(super) focus: FocusHandle,

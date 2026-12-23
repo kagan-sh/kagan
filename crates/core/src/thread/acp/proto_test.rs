@@ -394,7 +394,11 @@ fn wire_forward_compatibility_and_set_config_shape() {
     .unwrap();
     assert!(matches!(option.kind, SessionConfigKind::Other));
 
-    let request = SetSessionConfigOptionRequest::new("ses_1", "model", "opus");
+    let request = SetSessionConfigOptionRequest {
+        session_id: "ses_1",
+        config_id: "model",
+        value: "opus",
+    };
     let params = serde_json::to_value(&request).unwrap();
     assert_eq!(
         params,

@@ -126,7 +126,7 @@ impl Kagan {
                 value: Some(if open { "shown" } else { "hidden" }.into()),
                 disabled: false,
                 selected: None,
-                focus: Some(toggle_focus.clone()),
+                focus: Some(toggle_focus),
                 hint: None,
             })
             .flex_none()
@@ -183,7 +183,7 @@ impl Kagan {
                 .max_w(px(pages::ACTIVITY_INSTALL_MAX))
                 .child(
                     design::Button::secondary("activity-install", install.line.clone())
-                        .tooltip(install.source.clone())
+                        .tooltip(install.source)
                         .focus(focus)
                         .on_click(
                             cx.listener(|this, _, window, cx| this.manage_plugins(window, cx)),

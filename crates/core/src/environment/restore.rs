@@ -17,12 +17,9 @@ pub(crate) async fn restore(
     cx: &mut AsyncApp,
 ) -> Result<Environment> {
     let database = crate::workspace::database(this, cx)?;
-    let lookup = thread_id.clone();
-    let record = database
-        .call(move |store| store.thread(&lookup))
+    let environment_id = database
+        .thread(&thread_id)
         .await?
-        .ok_or_else(|| missing("thread", &thread_id))?;
-    let environment_id = record
         .environment_id
         .ok_or_else(|| OpError::Invalid("thread has no environment".into()))?;
     if this
@@ -88,11 +85,7 @@ pub(crate) async fn restore(
             Ok(environment)
         })
         .await?;
-    let saved = ready.clone();
-    database
-        .call(move |store| store.put_environment(&saved))
-        .await?;
-    Ok(ready)
+    database.put_environment(ready).await
 }
 
 fn check_kept_worktree(

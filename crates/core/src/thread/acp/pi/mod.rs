@@ -14,6 +14,7 @@ use super::transport::{self, READ_BACKLOG};
 
 mod map;
 mod open;
+mod record;
 mod rpc;
 mod serve;
 mod wire;

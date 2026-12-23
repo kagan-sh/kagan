@@ -10,7 +10,7 @@ use super::wire::{
     PlanEntry as AcpPlanEntry, PlanEntryStatus, SessionConfigKind, SessionConfigOption,
     SessionConfigOptionCategory, SessionConfigSelectOptions, SessionModeState, SessionUpdate,
     StopReason, TextContent, ToolCall as AcpToolCall, ToolCallContent, ToolCallLocation,
-    ToolCallStatus, ToolCallUpdateFields, ToolKind as AcpToolKind,
+    ToolCallStatus, ToolCallUpdate, ToolKind as AcpToolKind,
 };
 
 const TOOL_TEXT_MAX: usize = 64 * 1024;
@@ -46,35 +46,33 @@ pub(super) struct Cursor {
     pub(super) fork: bool,
 }
 
-pub(super) fn read(update: &SessionUpdate) -> Option<Update> {
+pub(super) fn read(update: SessionUpdate) -> Option<Update> {
     match update {
         SessionUpdate::AgentMessageChunk(content) => Some(Update::Message(chunk(content)?)),
         SessionUpdate::AgentThoughtChunk(content) => Some(Update::Thought(chunk(content)?)),
         SessionUpdate::ToolCall(call) => Some(Update::Tool(tool_call(call))),
-        SessionUpdate::ToolCallUpdate(update) => {
-            Some(Update::Tool(tool_delta(update.id.clone(), &update.fields)))
+        SessionUpdate::ToolCallUpdate(update) => Some(Update::Tool(tool_delta(update))),
+        SessionUpdate::Plan(plan) => {
+            Some(Update::Plan(plan.entries.into_iter().map(entry).collect()))
         }
-        SessionUpdate::Plan(plan) => Some(Update::Plan(plan.entries.iter().map(entry).collect())),
         SessionUpdate::UsageUpdate(usage) => Some(Update::Usage {
             used: usage.used,
             size: usage.size,
         }),
-        SessionUpdate::CurrentModeUpdate(update) => {
-            Some(Update::Mode(update.current_mode_id.clone()))
-        }
+        SessionUpdate::CurrentModeUpdate(update) => Some(Update::Mode(update.current_mode_id)),
         SessionUpdate::ConfigOptionUpdate(update) => {
-            Some(Update::Config(config_options(&update.config_options)))
+            Some(Update::Config(config_options(update.config_options)))
         }
         SessionUpdate::AvailableCommandsUpdate(update) => Some(Update::Commands(
-            update.available_commands.iter().map(command).collect(),
+            update.available_commands.into_iter().map(command).collect(),
         )),
         SessionUpdate::CursorUpdate(update) => cursor(update).map(Update::Cursor),
         _ => None,
     }
 }
 
-fn cursor(update: &AcpCursor) -> Option<Cursor> {
-    let CursorAnchor::UserMessage(anchor) = update.anchor.as_ref()? else {
+fn cursor(update: AcpCursor) -> Option<Cursor> {
+    let CursorAnchor::UserMessage(anchor) = update.anchor? else {
         return None;
     };
     if anchor.position != CursorAnchorPosition::Before {
@@ -82,35 +80,28 @@ fn cursor(update: &AcpCursor) -> Option<Cursor> {
     }
     let fork = matches!(
         update.capabilities,
-        MaybeUndefined::Value(ref capabilities) if capabilities.fork.is_some()
+        MaybeUndefined::Value(capabilities) if capabilities.fork.is_some()
     );
     let point = update.cursor_id.parse().ok()?;
     Some(Cursor {
-        message: anchor.message_id.clone(),
+        message: anchor.message_id,
         point,
         fork,
     })
 }
 
-pub(super) fn user_message(update: &SessionUpdate) -> Option<Chunk> {
-    let SessionUpdate::UserMessageChunk(content) = update else {
-        return None;
-    };
-    chunk(content)
-}
-
-fn command(command: &AvailableCommand) -> ThreadCommand {
+fn command(command: AvailableCommand) -> ThreadCommand {
     ThreadCommand {
-        name: command.name.clone(),
-        description: command.description.clone(),
-        hint: command.input.as_ref().and_then(|input| input.hint.clone()),
+        name: command.name,
+        description: command.description,
+        hint: command.input.and_then(|input| input.hint),
     }
 }
 
 // The session answer's `modes` and `configOptions`, as the chip and its menu draw them. `modes`
 // becomes the option `mode`, and a configuration option that names itself `mode` replaces it.
 pub(super) fn session_options(
-    modes: Option<&SessionModeState>,
+    modes: Option<SessionModeState>,
     config: Vec<ThreadOption>,
 ) -> Vec<ThreadOption> {
     let mut options: Vec<ThreadOption> = modes.map(mode_state).into_iter().collect();
@@ -123,81 +114,80 @@ pub(super) fn session_options(
     options
 }
 
-pub(super) fn config_options(config: &[SessionConfigOption]) -> Vec<ThreadOption> {
-    config.iter().filter_map(option).collect()
+pub(super) fn config_options(config: Vec<SessionConfigOption>) -> Vec<ThreadOption> {
+    config.into_iter().filter_map(option).collect()
 }
 
-fn mode_state(modes: &SessionModeState) -> ThreadOption {
+fn mode_state(modes: SessionModeState) -> ThreadOption {
     ThreadOption {
         id: MODE_CATEGORY.to_owned(),
         name: "Mode".to_owned(),
         category: Some(MODE_CATEGORY.to_owned()),
         description: None,
-        value: modes.current_mode_id.clone(),
+        value: modes.current_mode_id,
         values: modes
             .available_modes
-            .iter()
+            .into_iter()
             .map(|mode| ThreadOptionValue {
-                value: mode.id.clone(),
-                name: mode.name.clone(),
-                description: mode.description.clone(),
+                value: mode.id,
+                name: mode.name,
+                description: mode.description,
             })
             .collect(),
     }
 }
 
-fn option(option: &SessionConfigOption) -> Option<ThreadOption> {
-    let SessionConfigKind::Select(select) = &option.kind else {
+fn option(option: SessionConfigOption) -> Option<ThreadOption> {
+    let SessionConfigKind::Select(select) = option.kind else {
         return None;
     };
-    let values = match &select.options {
-        SessionConfigSelectOptions::Ungrouped(values) => values.iter().collect::<Vec<_>>(),
-        SessionConfigSelectOptions::Grouped(groups) => groups
-            .iter()
-            .flat_map(|group| &group.options)
-            .collect::<Vec<_>>(),
+    let values = match select.options {
+        SessionConfigSelectOptions::Ungrouped(values) => values,
+        SessionConfigSelectOptions::Grouped(groups) => {
+            groups.into_iter().flat_map(|group| group.options).collect()
+        }
     };
     Some(ThreadOption {
-        id: option.id.clone(),
-        name: option.name.clone(),
-        category: option.category.as_ref().map(category),
-        description: option.description.clone(),
-        value: select.current_value.clone(),
+        id: option.id,
+        name: option.name,
+        category: option.category.map(category),
+        description: option.description,
+        value: select.current_value,
         values: values
             .into_iter()
             .map(|value| ThreadOptionValue {
-                value: value.value.clone(),
-                name: value.name.clone(),
-                description: value.description.clone(),
+                value: value.value,
+                name: value.name,
+                description: value.description,
             })
             .collect(),
     })
 }
 
-fn category(category: &SessionConfigOptionCategory) -> String {
+fn category(category: SessionConfigOptionCategory) -> String {
     match category {
         SessionConfigOptionCategory::Mode => MODE_CATEGORY.to_owned(),
         SessionConfigOptionCategory::Model => "model".to_owned(),
         SessionConfigOptionCategory::ModelConfig => "model_config".to_owned(),
         SessionConfigOptionCategory::ThoughtLevel => "thought_level".to_owned(),
         SessionConfigOptionCategory::Speed => "other".to_owned(),
-        SessionConfigOptionCategory::Other(other) => other.clone(),
+        SessionConfigOptionCategory::Other(other) => other,
     }
 }
 
-fn chunk(content: &ContentChunk) -> Option<Chunk> {
-    let ContentBlock::Text(TextContent { text }) = &content.content else {
+pub(super) fn chunk(content: ContentChunk) -> Option<Chunk> {
+    let ContentBlock::Text(TextContent { text }) = content.content else {
         return None;
     };
     Some(Chunk {
-        text: text.clone(),
-        message_id: content.message_id.clone(),
+        text,
+        message_id: content.message_id,
     })
 }
 
-fn entry(entry: &AcpPlanEntry) -> PlanEntry {
+fn entry(entry: AcpPlanEntry) -> PlanEntry {
     PlanEntry {
-        text: entry.content.clone(),
+        text: entry.content,
         status: match entry.status {
             PlanEntryStatus::Completed => PlanStatus::Completed,
             PlanEntryStatus::InProgress => PlanStatus::InProgress,
@@ -206,14 +196,14 @@ fn entry(entry: &AcpPlanEntry) -> PlanEntry {
     }
 }
 
-fn tool_call(call: &AcpToolCall) -> ToolCall {
+fn tool_call(call: AcpToolCall) -> ToolCall {
     ToolCall {
-        id: call.id.clone(),
-        name: call.name.clone(),
+        id: call.id,
+        name: call.name,
         kind: Some(kind(call.kind)),
-        title: Some(call.title.clone()),
+        title: Some(call.title),
         status: Some(status(call.status)),
-        input: call.raw_input.as_ref().map(input),
+        input: call.raw_input.map(input),
         output: output(&call.content, call.raw_output.as_ref()),
         diff: diffs(&call.content),
         locations: call.locations.iter().map(location).collect(),
@@ -221,14 +211,15 @@ fn tool_call(call: &AcpToolCall) -> ToolCall {
     }
 }
 
-pub(super) fn tool_delta(id: String, fields: &ToolCallUpdateFields) -> ToolCall {
+pub(super) fn tool_delta(update: ToolCallUpdate) -> ToolCall {
+    let fields = update.fields;
     ToolCall {
-        id,
-        name: fields.name.clone(),
+        id: update.id,
+        name: fields.name,
         kind: fields.kind.map(kind),
-        title: fields.title.clone(),
+        title: fields.title,
         status: fields.status.map(status),
-        input: fields.raw_input.as_ref().map(input),
+        input: fields.raw_input.map(input),
         output: fields
             .content
             .as_deref()
@@ -245,12 +236,12 @@ pub(super) fn tool_delta(id: String, fields: &ToolCallUpdateFields) -> ToolCall 
 }
 
 fn output(content: &[ToolCallContent], raw: Option<&serde_json::Value>) -> Option<String> {
-    let parts: Vec<String> = content
+    let parts: Vec<&str> = content
         .iter()
         .filter_map(|content| match content {
             ToolCallContent::Content(Content {
                 content: ContentBlock::Text(TextContent { text }),
-            }) => Some(text.clone()),
+            }) => Some(text.as_str()),
             _ => None,
         })
         .collect();
@@ -265,10 +256,10 @@ fn output(content: &[ToolCallContent], raw: Option<&serde_json::Value>) -> Optio
     (!text.trim().is_empty()).then(|| cap(text))
 }
 
-fn input(value: &serde_json::Value) -> serde_json::Value {
+fn input(value: serde_json::Value) -> serde_json::Value {
     let text = value.to_string();
     if text.len() <= TOOL_INPUT_MAX {
-        return value.clone();
+        return value;
     }
     serde_json::Value::String(cut(&text, TOOL_INPUT_MAX))
 }
@@ -449,10 +440,6 @@ pub(super) fn phrase(kind: Option<ToolKind>) -> &'static str {
         Some(ToolKind::Fetch) => "fetch a page",
         _ => "use a tool",
     }
-}
-
-pub(super) fn name(update: &SessionUpdate) -> String {
-    update.kind().to_owned()
 }
 
 pub(super) fn outcome(reason: StopReason) -> (TurnOutcome, Option<String>) {

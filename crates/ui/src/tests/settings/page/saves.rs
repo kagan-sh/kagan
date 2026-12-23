@@ -50,7 +50,7 @@ fn cancelling_a_folder_picker_and_a_file_path_do_not_change_the_setting(cx: &mut
     })
     .unwrap();
     assert!(cx.did_prompt_for_paths());
-    cx.simulate_path_prompt_response(move |_| Some(vec![file.clone()]));
+    cx.simulate_path_prompt_response(move |_| Some(vec![file]));
     cx.run_until_parked();
     assert_eq!(plugin_config(cx, "folder"), serde_json::Value::Null);
     let note = aria_label(cx, window, "setting-row-dev.test.prefs/folder-note").unwrap_or_default();

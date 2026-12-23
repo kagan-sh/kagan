@@ -2538,7 +2538,7 @@ fn new_thread_on_a_focused_project_starts_it_there(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert_eq!(
         cx.update(|cx| screen_read::start_project(kagan.read(cx))),
-        Some(other.id.clone())
+        Some(other.id)
     );
 }
 

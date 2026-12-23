@@ -2087,7 +2087,7 @@ fn eligible_parents_lists_attachable_threads_with_parents_first(cx: &mut TestApp
         away,
         first.clone(),
         second.clone(),
-        third.clone(),
+        third,
         fourth,
     ];
     let ids = |threads: Vec<Thread>| {
@@ -2102,7 +2102,7 @@ fn eligible_parents_lists_attachable_threads_with_parents_first(cx: &mut TestApp
     );
     assert_eq!(
         ids(eligible_parents(&kid, &threads)),
-        [first.id.clone(), second.id.clone(), solo.id]
+        [first.id, second.id, solo.id]
     );
 }
 

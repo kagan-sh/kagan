@@ -36,13 +36,12 @@ pub(super) fn confirm_archive(
     });
     let focus = cx.focus_handle().tab_stop(true);
     let shown = prompt.clone();
-    let read = prompt.clone();
     let id = thread.id.clone();
     let footer_focus = focus.clone();
     window.open_alert_dialog(cx, move |dialog, _, cx| {
         let kagan = kagan.clone();
         let id = id.clone();
-        let read = read.clone();
+        let prompt = prompt.clone();
         dialog
             .title(title.clone())
             .description(shown.clone())
@@ -55,7 +54,7 @@ pub(super) fn confirm_archive(
                 cx,
             ))
             .on_ok(move |_, _window, cx| {
-                if read.read(cx).dont_ask {
+                if prompt.read(cx).dont_ask {
                     dispatch::logged(
                         Op::Preference(PreferenceOp::Set {
                             key: prefs::CONFIRM_ARCHIVE.into(),

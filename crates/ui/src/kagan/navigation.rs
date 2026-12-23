@@ -3,8 +3,9 @@ use crate::kagan::main_window;
 use gpui::{App, Context, Focusable as _, Window, actions};
 use kg_domain::WindowOp;
 
-use super::{Kagan, Shown};
+use super::Kagan;
 use crate::kagan::screen::state::Center;
+use crate::kagan::screen::state::Shown;
 
 actions!(
     kagan,
@@ -181,7 +182,7 @@ impl Kagan {
                 window.focus(&focus, cx);
                 true
             }
-            Center::Design(page) => {
+            Center::Design { page, .. } => {
                 let focus = page.read(cx).focus();
                 window.focus(&focus, cx);
                 true

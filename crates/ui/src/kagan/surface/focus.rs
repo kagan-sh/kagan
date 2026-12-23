@@ -4,8 +4,9 @@ use gpui::{Context, Focusable as _, Window};
 use kg_domain::SurfacePlacement;
 
 use super::row_id;
+use crate::kagan::Kagan;
+use crate::kagan::screen::state::Shown;
 use crate::kagan::surface::slot::{Declared, panels};
-use crate::kagan::{Kagan, Shown};
 
 impl Kagan {
     pub(in crate::kagan) fn closed_right_panels(&self) -> impl Iterator<Item = &Declared> {
@@ -53,7 +54,7 @@ impl Kagan {
                 let focus = page.read(cx).close_focus();
                 window.focus(&focus, cx);
             }
-            Center::Design(page) => {
+            Center::Design { page, .. } => {
                 let focus = page.read(cx).focus();
                 window.focus(&focus, cx);
             }

@@ -128,7 +128,7 @@ pub(super) async fn delete(
 ) -> Result<OpResult> {
     let (record, running) =
         thread(this, &id, cx)?.read_with(cx, |thread, _| (thread.record.clone(), thread.running()));
-    let title = record.title.clone();
+    let title = &record.title;
     let lookup = id.clone();
     let blocked = database.call(move |store| refused(store, &lookup)).await?;
     if blocked {
@@ -166,10 +166,9 @@ pub(super) async fn delete(
         .iter()
         .map(|folder| folder.environment.id.clone())
         .collect::<Vec<_>>();
-    let lookup = id.clone();
     let at = time(this, cx)?;
     let deleted = database
-        .call(move |store| store.delete_threads(std::slice::from_ref(&lookup), at, &expected))
+        .call(move |store| store.delete_threads(std::slice::from_ref(&id), at, &expected))
         .await?;
     let ids = forget(this, deleted, cx)?;
     crate::environment::remove(this, folders, cx)?;

@@ -281,13 +281,7 @@ fn project_menu(
                     .child(shown.clone())
             })
             .checked(selected)
-            .on_click(set_pick(
-                weak.clone(),
-                scope.clone(),
-                plugin.clone(),
-                key.clone(),
-                pick.clone(),
-            )),
+            .on_click(set_pick(weak, scope, plugin, key, pick)),
         )
     })
 }

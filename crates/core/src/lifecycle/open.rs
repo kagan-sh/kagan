@@ -58,30 +58,10 @@ impl Workspace {
                 let workspace = cx.new(|cx: &mut Context<Self>| {
                     let retire_runtime = runtime.clone();
                     let usage = crate::usage::Cache::new(runtime.clone());
-                    let requests_task = cx.spawn(async move |this, cx| {
-                        while let Ok((request, reply)) = incoming.recv().await {
-                            let result = crate::dispatch::handle(&this, request, cx).await;
-                            // The caller dropped its task, so nobody reads the reply.
-                            let _ = reply.send(result);
-                        }
-                    });
+                    let requests_task =
+                        cx.spawn(async move |this, cx| serve_requests(&this, incoming, cx).await);
                     let retire_task = cx.spawn(async move |this, cx| {
-                        loop {
-                            retire_runtime.timer(Duration::from_secs(1)).await;
-                            let Some(workspace) = this.upgrade() else {
-                                break;
-                            };
-                            let task = workspace.update(cx, |workspace, _| {
-                                let (reply, receive) = oneshot::channel();
-                                // The next sweep waits for this reply, so sweeps never pile up.
-                                // A closed queue means the workspace is going.
-                                let _ = workspace.requests.try_send((Request::Sweep, reply));
-                                receive
-                            });
-                            if task.await.is_err() {
-                                break;
-                            }
-                        }
+                        sweep_each_second(&this, &retire_runtime, cx).await;
                     });
                     Self {
                         pending: BTreeMap::new(),
@@ -145,6 +125,37 @@ impl Workspace {
             resume(&workspace.downgrade(), cx).await?;
             Ok(workspace)
         })
+    }
+}
+
+async fn serve_requests(
+    this: &WeakEntity<Workspace>,
+    incoming: async_channel::Receiver<Envelope>,
+    cx: &mut AsyncApp,
+) {
+    while let Ok((request, reply)) = incoming.recv().await {
+        let result = crate::dispatch::handle(this, request, cx).await;
+        // The caller dropped its task, so nobody reads the reply.
+        let _ = reply.send(result);
+    }
+}
+
+async fn sweep_each_second(this: &WeakEntity<Workspace>, runtime: &Runtime, cx: &mut AsyncApp) {
+    loop {
+        runtime.timer(Duration::from_secs(1)).await;
+        let Some(workspace) = this.upgrade() else {
+            break;
+        };
+        let task = workspace.update(cx, |workspace, _| {
+            let (reply, receive) = oneshot::channel();
+            // The next sweep waits for this reply, so sweeps never pile up.
+            // A closed queue means the workspace is going.
+            let _ = workspace.requests.try_send((Request::Sweep, reply));
+            receive
+        });
+        if task.await.is_err() {
+            break;
+        }
     }
 }
 

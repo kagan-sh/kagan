@@ -1,28 +1,26 @@
 use gpui::{
     AnyElement, App, Context, Entity, IntoElement, ParentElement as _, ScrollHandle, Styled as _,
-    Window, div, px, relative,
+    WeakEntity, Window, div, px, relative,
 };
 use kg_kit::component::FocusableExt as _;
 use kg_kit::component::input::{Input, InputState};
 use kg_kit::component::{ActiveTheme as _, h_flex, v_flex};
 
+use super::specimens::{ALPHAS, FIXED_TOKENS, PALETTE, RADII, ROW_STATES, SPACES, TYPES};
 use super::{
-    ALPHAS, FIXED_TOKENS, PALETTE, RADII, ROW_STATES, SPACES, TYPES, control, labeled_row,
-    sample_label, sample_label_at, sample_row, section, specimen_rows, swatch_grid,
+    control, labeled_row, sample_label, sample_label_at, sample_row, section, specimen_rows,
+    swatch_grid,
 };
 use crate::design::{
     self, SpaceScale as _, SpaceStep, TypeScale as _, fixed, prose, radius, space,
 };
 use crate::kagan::activity::state::{Entry, Subject, What};
 use crate::kagan::design::state::Page;
+use crate::kagan::main_window;
 use crate::ui_registry::Facts;
 
 impl Page {
-    pub(super) fn activity_section(
-        &self,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
+    pub(super) fn activity_section(window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let now = crate::kagan::activity::now();
         let rows = [
             (
@@ -56,11 +54,13 @@ impl Page {
                 what,
             })
             .collect();
+        let kagan = main_window::front(cx)
+            .map_or_else(WeakEntity::new_invalid, |(_, kagan)| kagan.downgrade());
         let card = crate::kagan::activity::log::card(
             &entries,
             now,
             &ScrollHandle::new(),
-            &self.kagan,
+            &kagan,
             window,
             cx,
         );

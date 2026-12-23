@@ -8,9 +8,10 @@ use kg_domain::{PluginId, Slot as HostSlot};
 use kg_plugins::PluginHost;
 
 use super::page_watch;
+use crate::kagan::screen::state::Shown as CenterShown;
 use crate::kagan::surface::slot::Slot;
 use crate::kagan::web_panel::frame::sentence;
-use crate::kagan::{Kagan, Shown as CenterShown, right::state::Tab};
+use crate::kagan::{Kagan, right::state::Tab};
 use crate::web;
 use crate::web_page::{SyncAction, sync_global_visibility};
 

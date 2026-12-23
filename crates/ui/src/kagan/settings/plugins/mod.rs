@@ -1,6 +1,6 @@
 use crate::kagan::settings::plugins::save::{forget_queued, save_value};
 use crate::kagan::settings::plugins::state::{
-    Change, Drafts, Fault, FieldInput, FieldKind, Kept, Lane, Save, TextField,
+    Change, Drafts, Fault, FieldEvent, FieldInput, FieldKind, Kept, Lane, Save, TextField,
 };
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -31,7 +31,7 @@ pub(in crate::kagan) fn sync(drafts: &mut Drafts, window: &mut Window, cx: &mut 
         let enabled = host.status().into_iter().filter(|status| status.enabled);
         enabled
             .flat_map(|status| {
-                let id = status.id.clone();
+                let id = status.id;
                 let settings = host.settings(&id).into_iter();
                 settings.filter_map(move |(key, setting, _)| {
                     matches!(setting, Setting::Secret { .. }).then(|| (id.clone(), key))
@@ -62,7 +62,7 @@ fn text_rows(host: &PluginHost) -> Vec<(PluginId, String, FieldKind, String)> {
         .into_iter()
         .filter(|status| status.enabled)
         .flat_map(|status| {
-            let id = status.id.clone();
+            let id = status.id;
             host.settings(&id)
                 .into_iter()
                 .filter_map(|(key, setting, value)| match setting {
@@ -89,6 +89,31 @@ fn text_rows(host: &PluginHost) -> Vec<(PluginId, String, FieldKind, String)> {
         .collect()
 }
 
+fn keep(field: Entity<TextField>, life: Option<u64>, cx: &mut Context<Kagan>) -> Kept {
+    let redraw = cx.observe(&field, |_, _, cx| cx.notify());
+    let events = cx.subscribe(&field, |kagan, field, event, cx| {
+        let drafts = &mut kagan.settings.drafts;
+        let (plugin, key) = {
+            let field = field.read(cx);
+            (field.plugin.clone(), field.key.clone())
+        };
+        let scope = format!("{}/{key}", plugin.0);
+        match event {
+            FieldEvent::Submit { value, baseline } => {
+                let change = Change::Set(value.clone());
+                let request = drafts.begin(scope, plugin, key, change, Some(baseline.clone()), cx);
+                field.update(cx, |field, _| field.request = Some(request));
+            }
+            FieldEvent::Revert => forget_queued(drafts, &scope),
+        }
+    });
+    Kept {
+        field,
+        _watch: [redraw, events],
+        life,
+    }
+}
+
 fn sync_text(
     drafts: &mut Drafts,
     host: &Entity<PluginHost>,
@@ -100,7 +125,6 @@ fn sync_text(
         let host = host.read(cx);
         text_rows(host)
     };
-    let weak = cx.entity().downgrade();
     let mut present = BTreeSet::new();
     for (id, key, kind, text) in rows {
         let scope = format!("{}/{key}", id.0);
@@ -116,16 +140,8 @@ fn sync_text(
                     FieldInput::Line(_) => kind == FieldKind::Multiline,
                 };
                 if stale {
-                    let fresh = text_field(&weak, &id, &key, kind, text, window, cx);
-                    let watch = cx.observe(&fresh, |_, _, cx| cx.notify());
-                    drafts.text.insert(
-                        scope,
-                        Kept {
-                            field: fresh,
-                            _watch: watch,
-                            life,
-                        },
-                    );
+                    let field = text_field(&id, &key, kind, text, window, cx);
+                    drafts.text.insert(scope, keep(field, life, cx));
                     continue;
                 }
                 field.update(cx, |field, cx| {
@@ -135,16 +151,8 @@ fn sync_text(
             }
             sync_one(&field, &text, window, cx);
         } else {
-            let field = text_field(&weak, &id, &key, kind, text, window, cx);
-            let watch = cx.observe(&field, |_, _, cx| cx.notify());
-            drafts.text.insert(
-                scope,
-                Kept {
-                    field,
-                    _watch: watch,
-                    life,
-                },
-            );
+            let field = text_field(&id, &key, kind, text, window, cx);
+            drafts.text.insert(scope, keep(field, life, cx));
         }
     }
     let mut gone = Vec::new();
@@ -176,7 +184,7 @@ pub(super) fn groups(
             .status()
             .into_iter()
             .find(|status| &status.id == id)
-            .map_or_else(|| id.0.clone(), |status| status.name.clone());
+            .map_or_else(|| id.0.clone(), |status| status.name);
         let actions: Vec<CommandContribution> = host
             .commands()
             .into_iter()
@@ -498,7 +506,7 @@ fn live_scopes(cx: &App) -> BTreeMap<String, (Option<u64>, Value)> {
         .into_iter()
         .filter(|status| status.enabled)
         .flat_map(|status| {
-            let id = status.id.clone();
+            let id = status.id;
             let life = host.activation(&id);
             host.settings(&id)
                 .into_iter()

@@ -1,6 +1,4 @@
-use crate::kagan::Kagan;
-use gpui::WeakEntity;
-use gpui::{Entity, Subscription};
+use gpui::{Entity, EventEmitter, Subscription};
 use kg_domain::PluginId;
 use kg_kit::component::input::InputState;
 use kg_kit::component::input::TextareaState;
@@ -49,7 +47,7 @@ pub(in crate::kagan::settings) struct Secret {
 
 pub(super) struct Kept {
     pub(super) field: Entity<TextField>,
-    pub(super) _watch: Subscription,
+    pub(super) _watch: [Subscription; 2],
     pub(super) life: Option<u64>,
 }
 
@@ -75,6 +73,12 @@ pub(super) struct TextField {
     pub(super) request: Option<u64>,
     pub(super) plugin: PluginId,
     pub(super) key: String,
-    pub(super) kagan: WeakEntity<Kagan>,
     pub(super) _save: Subscription,
 }
+
+pub(super) enum FieldEvent {
+    Submit { value: Value, baseline: String },
+    Revert,
+}
+
+impl EventEmitter<FieldEvent> for TextField {}

@@ -8,6 +8,7 @@ mod actions;
 mod attach;
 mod body;
 mod card;
+mod center;
 mod chip;
 mod composer;
 pub(crate) mod draft;
@@ -35,7 +36,7 @@ mod work;
 
 use message::{message_view, notice_view};
 
-pub(crate) use state::attach_file;
+pub(crate) use center::attach_file;
 
 pub(crate) use crate::kagan::chat::view::Place;
 pub(crate) use embed::{boxed, shown_threads};

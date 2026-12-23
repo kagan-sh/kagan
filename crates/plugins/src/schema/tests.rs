@@ -1,6 +1,6 @@
 use serde_json::{Value, json};
 
-use super::{MAX_DEPTH, Validator};
+use super::{Validator, compile::MAX_DEPTH};
 
 fn compiles(schema: &Value) -> bool {
     Validator::compile(schema).is_ok()

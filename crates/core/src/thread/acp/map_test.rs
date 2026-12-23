@@ -13,7 +13,7 @@ fn an_answers_modes_and_options_become_one_list() {
             SessionMode::new("yolo", "YOLO").description("Runs anything"),
         ],
     );
-    let options = session_options(Some(&modes), Vec::new());
+    let options = session_options(Some(modes.clone()), Vec::new());
     assert_eq!(options.len(), 1, "{options:?}");
     assert!(options[0].is_mode());
     assert_eq!(options[0].id, MODE_CATEGORY);
@@ -30,7 +30,7 @@ fn an_answers_modes_and_options_become_one_list() {
         vec![SessionConfigSelectOption::new("opus", "Opus 5.5")],
     );
     config.category = Some(SessionConfigOptionCategory::Model);
-    let options = session_options(Some(&modes), config_options(&[config]));
+    let options = session_options(Some(modes.clone()), config_options(vec![config]));
     let ids: Vec<&str> = options.iter().map(|option| option.id.as_str()).collect();
     assert_eq!(ids, ["mode", "model"], "{options:?}");
     assert_eq!(options[1].category.as_deref(), Some("model"));
@@ -41,7 +41,7 @@ fn an_answers_modes_and_options_become_one_list() {
         "yolo",
         vec![SessionConfigSelectOption::new("yolo", "YOLO")],
     );
-    let options = session_options(Some(&modes), config_options(&[mode]));
+    let options = session_options(Some(modes), config_options(vec![mode]));
     assert_eq!(
         options.len(),
         1,
@@ -57,7 +57,7 @@ fn a_boolean_option_is_left_to_a_later_slice() {
         "Fast mode",
         SessionConfigKind::Boolean(SessionConfigBoolean::new(true)),
     );
-    assert!(config_options(&[fast]).is_empty(), "no values to name");
+    assert!(config_options(vec![fast]).is_empty(), "no values to name");
 }
 
 #[test]
@@ -97,14 +97,14 @@ fn many_text_blocks_are_capped_together() {
 #[test]
 fn an_input_too_large_to_carry_reads_as_a_marker() {
     let big = serde_json::json!({"file_path": "a.ts", "content": "x".repeat(TOOL_INPUT_MAX)});
-    let kept = input(&big);
+    let kept = input(big);
     let serde_json::Value::String(text) = &kept else {
         panic!("a marker: {kept:?}");
     };
     assert!(text.ends_with(CUT), "{}", &text[text.len() - 40..]);
     assert!(text.len() <= TOOL_INPUT_MAX + CUT.len());
     assert_eq!(
-        input(&serde_json::json!({"path": "a.ts"})),
+        input(serde_json::json!({"path": "a.ts"})),
         serde_json::json!({"path": "a.ts"})
     );
 }

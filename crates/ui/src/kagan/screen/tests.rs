@@ -3,9 +3,10 @@ use crate::kagan::right::tab;
 use gpui::{App, Entity, Window};
 use kg_domain::ProjectId;
 
+use crate::kagan::Kagan;
 #[cfg(unix)]
 use crate::kagan::right;
-use crate::kagan::{Kagan, Shown};
+use crate::kagan::screen::state::Shown;
 use crate::terminal::TerminalView;
 
 pub(crate) fn start_project(kagan: &Kagan) -> Option<ProjectId> {

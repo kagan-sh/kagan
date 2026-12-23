@@ -1,9 +1,10 @@
-use super::{ChatView, Kagan, Shown, commands, controls, settings, web_panel};
+use super::{ChatView, Kagan, commands, controls, settings, web_panel};
 use super::{archived, browser, layout, right, surface};
 use crate::kagan::actions::{
     AddProject, CONTEXT, CloseActivityLog, DismissLeftOverlay, DismissRightOverlay, NewTheme,
     OpenThemes,
 };
+use crate::kagan::screen::state::Shown;
 use crate::kagan::screen::state::Side;
 use crate::kagan::settings::state::{NextItem, PreviousItem};
 use crate::kagan::usage::state::Usage;
@@ -504,7 +505,9 @@ impl Kagan {
             crate::kagan::screen::state::Center::Automations { page, .. } => {
                 page.clone().into_any_element()
             }
-            crate::kagan::screen::state::Center::Design(page) => page.clone().into_any_element(),
+            crate::kagan::screen::state::Center::Design { page, .. } => {
+                page.clone().into_any_element()
+            }
             crate::kagan::screen::state::Center::Work(Shown::Thread(view)) => {
                 self.render_thread(view, cx).into_any_element()
             }

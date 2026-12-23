@@ -104,28 +104,8 @@ pub(super) fn review_rows(view: &DiffFileView) -> Vec<ReviewRow> {
                 });
                 index += 1;
             } else {
-                let removed = &hunk.lines[start..middle];
-                let added = &hunk.lines[middle..index];
-                for (offset, line) in removed.iter().enumerate() {
-                    let changed = added
-                        .get(offset)
-                        .and_then(|other| similar_change(&line.text, &other.text))
-                        .map(|(old, _)| old);
-                    rows.push(ReviewRow::Line {
-                        line: line.clone(),
-                        changed,
-                    });
-                }
-                for (offset, line) in added.iter().enumerate() {
-                    let changed = removed
-                        .get(offset)
-                        .and_then(|other| similar_change(&other.text, &line.text))
-                        .map(|(_, new)| new);
-                    rows.push(ReviewRow::Line {
-                        line: line.clone(),
-                        changed,
-                    });
-                }
+                let (removed, added) = (&hunk.lines[start..middle], &hunk.lines[middle..index]);
+                rows.extend(replaced_rows(removed, added));
             }
         }
         for line in &hunk.lines {
@@ -142,6 +122,28 @@ pub(super) fn review_rows(view: &DiffFileView) -> Vec<ReviewRow> {
         rows.push(fold(&file, start, file.len(), next_old, next_new));
     }
     rows
+}
+
+fn replaced_rows<'a>(
+    removed: &'a [DiffLine],
+    added: &'a [DiffLine],
+) -> impl Iterator<Item = ReviewRow> + 'a {
+    let changes: Vec<_> = removed
+        .iter()
+        .zip(added)
+        .map(|(old, new)| similar_change(&old.text, &new.text).unzip())
+        .collect();
+    let (old, new): (Vec<_>, Vec<_>) = changes.into_iter().unzip();
+    let side = |lines: &'a [DiffLine], changes: Vec<Option<Range<usize>>>| {
+        lines
+            .iter()
+            .zip(changes.into_iter().chain(std::iter::repeat(None)))
+            .map(|(line, changed)| ReviewRow::Line {
+                line: line.clone(),
+                changed,
+            })
+    };
+    side(removed, old).chain(side(added, new))
 }
 
 fn fold(file: &[&str], start: usize, end: usize, next_old: u32, next_new: u32) -> ReviewRow {

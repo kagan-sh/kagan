@@ -1,5 +1,6 @@
-use super::{Kagan, Shown, layout, web_panel};
+use super::{Kagan, layout, web_panel};
 use crate::kagan::actions::{ActualSize, Bigger, Smaller};
+use crate::kagan::screen::state::Shown;
 use crate::kagan::toast::state::Toast;
 
 use gpui::{Context, Subscription, Window};

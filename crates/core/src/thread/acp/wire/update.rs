@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::fmt;
 use std::path::PathBuf;
 
@@ -335,8 +336,8 @@ pub(crate) enum SessionUpdate {
 }
 
 impl SessionUpdate {
-    pub(crate) fn kind(&self) -> &str {
-        match self {
+    pub(crate) fn kind(&self) -> Cow<'static, str> {
+        Cow::Borrowed(match self {
             Self::UserMessageChunk(_) => "user_message_chunk",
             Self::AgentMessageChunk(_) => "agent_message_chunk",
             Self::AgentThoughtChunk(_) => "agent_thought_chunk",
@@ -348,8 +349,8 @@ impl SessionUpdate {
             Self::ConfigOptionUpdate(_) => "config_option_update",
             Self::AvailableCommandsUpdate(_) => "available_commands_update",
             Self::CursorUpdate(_) => "cursor_update",
-            Self::Other(kind) => kind,
-        }
+            Self::Other(kind) => return Cow::Owned(kind.clone()),
+        })
     }
 }
 

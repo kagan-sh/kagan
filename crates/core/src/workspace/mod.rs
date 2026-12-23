@@ -30,6 +30,7 @@ mod programs;
 mod questions;
 mod raise;
 pub(crate) mod refresh;
+mod reload;
 pub(crate) mod waiting;
 pub use questions::{ConfirmRole, NO_ONE_HERE};
 mod screens;

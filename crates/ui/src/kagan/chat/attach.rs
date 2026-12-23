@@ -133,7 +133,6 @@ pub(super) fn plus(
     let closed = weak.clone();
     let escaped = weak.clone();
     let escape_focus = focus.clone();
-    let content = weak.clone();
     let content_item = item_focus.clone();
     let content_chip = focus.clone();
     let button = design::IconButton::new("chat-attach-button", IconName::Plus, "Add files")
@@ -143,7 +142,7 @@ pub(super) fn plus(
         reported(
             "chat-attach",
             Facts {
-                focus: Some(focus.clone()),
+                focus: Some(focus),
                 ..Facts::button("Add files")
             },
             div()
@@ -171,11 +170,10 @@ pub(super) fn plus(
                         })
                         .trigger(PopoverTrigger(button))
                         .content(move |_, _window, cx| {
-                            content
-                                .update(cx, |_, cx| {
-                                    attach_menu(&content, &content_item, &content_chip, cx)
-                                })
-                                .unwrap_or_else(|_| div().into_any_element())
+                            weak.update(cx, |_, cx| {
+                                attach_menu(&weak, &content_item, &content_chip, cx)
+                            })
+                            .unwrap_or_else(|_| div().into_any_element())
                         }),
                 ),
         )
@@ -1044,7 +1042,7 @@ mod tests {
         );
         assert_eq!(
             parse_pasted_paths(&format!("'{}'\n\"{}\"", spaced.display(), second.display())),
-            vec![spaced.clone(), second.clone()]
+            vec![spaced.clone(), second]
         );
         let url = url::Url::from_file_path(&spaced).unwrap();
         assert_eq!(parse_pasted_paths(url.as_str()), vec![spaced.clone()]);

@@ -78,7 +78,7 @@ fn the_header_names_the_personal_folder(cx: &mut TestAppContext) {
         let workspace = Workspace::global(cx);
         let workspace = workspace.read(cx);
         let thread = workspace.thread(&id).unwrap().read(cx).record().clone();
-        let id = thread.environment_id.clone().unwrap();
+        let id = thread.environment_id.unwrap();
         let environment = workspace.environment(&id).unwrap();
         let path = environment.read(cx).record().path.clone();
         path.file_name().unwrap().to_string_lossy().into_owned()
@@ -420,7 +420,7 @@ fn the_copy_key_copies_the_selected_word(cx: &mut TestAppContext) {
     let text: String = line.iter().map(|cell| cell.c).collect();
     let column = text.find("picked").unwrap() + 1;
     let select = ThreadOp::Select {
-        id: id.clone(),
+        id,
         mode: kg_domain::SelectMode::Word,
         column: u16::try_from(column).unwrap(),
         row: u16::try_from(row).unwrap(),

@@ -68,12 +68,7 @@ pub(crate) async fn activate(
     let (settings, agents) =
         stored_settings(&record.id, &discovered.manifest.settings, &workspace, cx).await?;
     load_secrets(host, &record.id, discovered.manifest.settings.secrets(), cx).await;
-    let bindings = plugin_setting(&record.id, &workspace, command::BINDINGS, cx).await?;
-    let bindings = bindings
-        .map(serde_json::from_value)
-        .transpose()
-        .map_err(|error| OpError::Failed(error.to_string()))?
-        .unwrap_or_default();
+    let bindings = stored_bindings(&record.id, &workspace, cx).await?;
     if host.read_with(cx, |host, _| host.safe_mode()) {
         return Ok(());
     }
@@ -148,6 +143,19 @@ async fn stored_grant(
         return Ok(Grant::default());
     };
     Ok(serde_json::from_value(plugin.approved).unwrap_or_default())
+}
+
+async fn stored_bindings(
+    id: &PluginId,
+    workspace: &Entity<Workspace>,
+    cx: &mut AsyncApp,
+) -> Result<BTreeMap<String, Option<String>>> {
+    plugin_setting(id, workspace, command::BINDINGS, cx)
+        .await?
+        .map(serde_json::from_value)
+        .transpose()
+        .map_err(|error| OpError::Failed(error.to_string()))
+        .map(Option::unwrap_or_default)
 }
 
 // The stored settings, with the agent picks kept apart from them.
