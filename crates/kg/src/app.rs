@@ -5,8 +5,6 @@ use std::sync::Arc;
 use anyhow::{Context as _, Result};
 use async_channel::Receiver;
 use gpui::QuitMode;
-#[cfg(unix)]
-use kg_domain::Op;
 
 use crate::data_folder::{data_dir_from_env, lock_data_dir, non_empty};
 use crate::socket;
@@ -156,7 +154,7 @@ pub(crate) fn run_with_host_port(
         crate::signal::install(move || {
             let (reply, _) = async_channel::bounded(1);
             let _ = requests.send_blocking(Request::Dispatch {
-                op: Op::Window(kg_domain::WindowOp::Quit),
+                op: kg_domain::Op::Window(kg_domain::WindowOp::Quit),
                 requester: None,
                 reply,
             });
