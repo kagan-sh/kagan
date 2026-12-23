@@ -10,7 +10,7 @@ mod prepared;
 
 pub(crate) use prepared::PreparedRun;
 
-use super::acp::command::resolve_acp_in;
+use super::acp::command::{resolve_acp_in, saved_as_acp};
 use super::resolve_program;
 use crate::Workspace;
 use crate::common::{closed, id};
@@ -79,15 +79,7 @@ pub(crate) async fn prepare(
     resolve_program(&run.program, environment.as_ref(), home.as_deref())
         .map_err(|error| OpError::Invalid(error.to_string()))?;
     if run.link == Link::Acp {
-        let line = run.program.trim().to_owned();
-        let direct_acp = database
-            .call(move |store| {
-                Ok(store
-                    .saved_programs()?
-                    .into_iter()
-                    .any(|saved| saved.acp && saved.line.trim() == line))
-            })
-            .await?;
+        let direct_acp = saved_as_acp(&database, &run.program).await?;
         resolve_acp_in(
             &run.program,
             direct_acp,
@@ -97,7 +89,6 @@ pub(crate) async fn prepare(
         )
         .map_err(|error| OpError::Invalid(error.to_string()))?;
     }
-    let program = run.program.clone();
     let project = database.project(&run.project_id).await?;
     let thread_id = ThreadId(id("thr"));
     let title_locked = run.title.is_some();
@@ -124,7 +115,7 @@ pub(crate) async fn prepare(
         environment,
         title,
         title_locked,
-        program,
+        program: run.program,
         link: run.link,
         visibility: run.visibility.unwrap_or_default(),
         parent_thread_id: run.parent_thread_id,
@@ -218,33 +209,14 @@ pub(crate) async fn commit(
         seed_notice,
     } = prepared;
     let database = crate::workspace::database(this, cx)?;
-    for id in [&parent_thread_id, &lifecycle_owner_thread_id]
-        .into_iter()
-        .flatten()
-    {
-        let record = crate::workspace::thread(this, id, cx)?
-            .read_with(cx, |thread, _| thread.record.clone());
-        if record.project_id != project.id || record.archived_at.is_some() {
-            return Err(OpError::Invalid(
-                "parent and lifecycle owner must be unarchived and in this project".into(),
-            ));
-        }
-    }
-    if let Some(parent_id) = &parent_thread_id {
-        this.update(cx, |workspace, cx| {
-            check_thread_hierarchy(
-                |id| {
-                    workspace
-                        .threads
-                        .get(id)
-                        .and_then(|thread| thread.read(cx).record.parent_thread_id.clone())
-                },
-                parent_id,
-                &thread_id,
-            )
-        })
-        .map_err(closed)??;
-    }
+    check_relatives(
+        this,
+        &project.id,
+        &thread_id,
+        parent_thread_id.as_ref(),
+        lifecycle_owner_thread_id.as_ref(),
+        cx,
+    )?;
     let (environment, notices) =
         crate::environment::commit(&database, &project, environment).await?;
     crate::workspace::hold(this, crate::workspace::Hold::Run, cx).await;
@@ -297,6 +269,43 @@ pub(crate) async fn commit(
     Ok(OpResult::Thread(
         entity.read_with(cx, |thread, _| thread.record.clone()),
     ))
+}
+
+fn check_relatives(
+    this: &WeakEntity<Workspace>,
+    project_id: &ProjectId,
+    new_id: &ThreadId,
+    parent: Option<&ThreadId>,
+    lifecycle_owner: Option<&ThreadId>,
+    cx: &mut AsyncApp,
+) -> Result<()> {
+    for id in [parent, lifecycle_owner].into_iter().flatten() {
+        let fits = crate::workspace::thread(this, id, cx)?.read_with(cx, |thread, _| {
+            thread.record.project_id == *project_id && thread.record.archived_at.is_none()
+        });
+        if !fits {
+            return Err(OpError::Invalid(
+                "parent and lifecycle owner must be unarchived and in this project".into(),
+            ));
+        }
+    }
+    let Some(parent_id) = parent else {
+        return Ok(());
+    };
+    this.update(cx, |workspace, cx| {
+        check_thread_hierarchy(
+            |id| {
+                workspace
+                    .threads
+                    .get(id)
+                    .and_then(|thread| thread.read(cx).record.parent_thread_id.clone())
+            },
+            parent_id,
+            new_id,
+        )
+    })
+    .map_err(closed)?
+    .map(|_| ())
 }
 
 fn check_thread_hierarchy(

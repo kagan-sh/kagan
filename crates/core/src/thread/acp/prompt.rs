@@ -226,9 +226,9 @@ pub(super) async fn send_turn(
         };
     let folder = crate::workspace::thread_folder(this, &thread, cx)?;
     let mut targets = mention::find(&folder, text);
-    for id in &attached {
-        if !targets.contains(&mention::Target::Thread(id.clone())) {
-            targets.push(mention::Target::Thread(id.clone()));
+    for target in attached.into_iter().map(mention::Target::Thread) {
+        if !targets.contains(&target) {
+            targets.push(target);
         }
     }
     let mentions: Vec<mention::Mention> = targets
@@ -252,18 +252,7 @@ pub(super) async fn send_turn(
     blocks.extend(mentions.iter().map(mention::Mention::block));
     stored.extend(mentions.iter().map(mention::Mention::attachment));
     if let Some(note) = mention::prompt_note(&mentions) {
-        let mut done = false;
-        for block in &mut blocks {
-            if let wire::ContentBlock::Text(text_block) = block {
-                text_block.text.push_str("\n\n");
-                text_block.text.push_str(&note);
-                done = true;
-                break;
-            }
-        }
-        if !done {
-            blocks.push(wire::ContentBlock::Text(wire::TextContent::new(note)));
-        }
+        append_note(&mut blocks, note);
     }
     send(this, id, AcpCommand::Prompt(blocks), cx)?;
     let now = crate::workspace::runtime(this, cx)?.now();
@@ -310,6 +299,20 @@ pub(super) async fn send_turn(
         place_cursor(this, id, seq, &cursor, cx).await?;
     }
     Ok(OpResult::Done)
+}
+
+fn append_note(blocks: &mut Vec<wire::ContentBlock>, note: String) {
+    let first_text = blocks.iter_mut().find_map(|block| match block {
+        wire::ContentBlock::Text(content) => Some(&mut content.text),
+        _ => None,
+    });
+    match first_text {
+        Some(text) => {
+            text.push_str("\n\n");
+            text.push_str(&note);
+        }
+        None => blocks.push(wire::ContentBlock::Text(wire::TextContent::new(note))),
+    }
 }
 
 // What one named thing becomes on the wire: a file or folder is its own address, and a thread or

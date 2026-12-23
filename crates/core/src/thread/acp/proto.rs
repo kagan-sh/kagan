@@ -178,6 +178,31 @@ enum Waiter {
     Prompt,
 }
 
+impl Waiter {
+    fn settle(
+        self,
+        result: Result<Value, RpcError>,
+        session_tx: &mpsc::UnboundedSender<SessionEvent>,
+    ) {
+        match self {
+            Self::Request { tx, .. } => {
+                let _ = tx.send(result);
+            }
+            Self::Prompt => {
+                let response = result.and_then(|value| {
+                    serde_json::from_value::<PromptResponse>(value).map_err(|error| {
+                        RpcError::new(
+                            ErrorCode::INTERNAL_ERROR,
+                            format!("the agent sent a bad prompt answer: {error}"),
+                        )
+                    })
+                });
+                let _ = session_tx.unbounded_send(SessionEvent::PromptResponse(response));
+            }
+        }
+    }
+}
+
 #[derive(Clone)]
 pub(super) struct Connection {
     outbound: mpsc::UnboundedSender<Message>,
@@ -377,22 +402,7 @@ async fn drive(
                 let Some(waiter) = waiter else {
                     continue;
                 };
-                match waiter {
-                    Waiter::Request { tx, .. } => {
-                        let _ = tx.send(result);
-                    }
-                    Waiter::Prompt => {
-                        let response = result.and_then(|value| {
-                            serde_json::from_value::<PromptResponse>(value).map_err(|error| {
-                                RpcError::new(
-                                    ErrorCode::INTERNAL_ERROR,
-                                    format!("the agent sent a bad prompt answer: {error}"),
-                                )
-                            })
-                        });
-                        let _ = session_tx.unbounded_send(SessionEvent::PromptResponse(response));
-                    }
-                }
+                waiter.settle(result, &session_tx);
             }
             Message::Notification { method, params } => {
                 if method == "session/update" {
@@ -441,16 +451,11 @@ async fn drive(
         Err(_) => HashMap::new(),
     };
     for (_, waiter) in waiters {
-        match waiter {
-            Waiter::Request { method, tx } => {
-                let _ = tx.send(Err(RpcError::incoming_closed(&method)));
-            }
-            Waiter::Prompt => {
-                let _ = session_tx.unbounded_send(SessionEvent::PromptResponse(Err(
-                    RpcError::incoming_closed("session/prompt"),
-                )));
-            }
-        }
+        let closed = RpcError::incoming_closed(match &waiter {
+            Waiter::Request { method, .. } => method,
+            Waiter::Prompt => "session/prompt",
+        });
+        waiter.settle(Err(closed), &session_tx);
     }
 }
 

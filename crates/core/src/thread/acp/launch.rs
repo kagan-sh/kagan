@@ -5,7 +5,7 @@ use gpui::{AsyncApp, WeakEntity};
 use kg_domain::semver::Version;
 use kg_domain::{ChatProtocol, OpError, ThreadId};
 
-use super::command::resolve_acp_in;
+use super::command::{resolve_acp_in, saved_as_acp};
 use crate::Workspace;
 use crate::common::closed;
 use crate::host::database::Result;
@@ -32,15 +32,8 @@ pub(super) async fn launch(
 ) -> Result<Launch> {
     let environment = crate::workspace::program_environment_of(this, cx);
     let home = crate::workspace::program_home_of(this, cx);
-    let provider = record.provider.trim().to_owned();
-    let direct_acp = crate::workspace::database(this, cx)?
-        .call(move |store| {
-            Ok(store
-                .saved_programs()?
-                .into_iter()
-                .any(|saved| saved.acp && saved.line.trim() == provider))
-        })
-        .await?;
+    let database = crate::workspace::database(this, cx)?;
+    let direct_acp = saved_as_acp(&database, &record.provider).await?;
     let data_dir = this
         .update(cx, |workspace, _| workspace.data_dir.clone())
         .map_err(closed)?;

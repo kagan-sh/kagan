@@ -37,27 +37,7 @@ pub(crate) async fn answer(
         return Err(OpError::Invalid("unknown interaction option".into()));
     }
     let mut fields = fields;
-    let typed = fields.remove(kg_domain::InteractionOption::OTHER);
-    let typed = match (other, typed) {
-        (true, Some(serde_json::Value::String(text))) => {
-            let text = text.trim().to_owned();
-            if text.is_empty() {
-                return Err(OpError::Invalid("an Other answer needs some text".into()));
-            }
-            Some(capped_answer(text)?)
-        }
-        (true, _) => {
-            return Err(OpError::Invalid(
-                "an Other answer needs the other field".into(),
-            ));
-        }
-        (false, Some(_)) => {
-            return Err(OpError::Invalid(
-                "ask answer has unknown field other".into(),
-            ));
-        }
-        (false, None) => None,
-    };
+    let typed = typed_answer(other, fields.remove(kg_domain::InteractionOption::OTHER))?;
     let mut fields = match &interaction.fields {
         Some(declared) => check_answer_fields(declared, fields)?,
         None if fields.is_empty() => fields,
@@ -115,6 +95,25 @@ pub(crate) async fn answer(
     }
     crate::workspace::changed(this, cx)?;
     Ok(OpResult::Done)
+}
+
+fn typed_answer(other: bool, typed: Option<serde_json::Value>) -> Result<Option<String>> {
+    match (other, typed) {
+        (true, Some(serde_json::Value::String(text))) => {
+            let text = text.trim().to_owned();
+            if text.is_empty() {
+                return Err(OpError::Invalid("an Other answer needs some text".into()));
+            }
+            capped_answer(text).map(Some)
+        }
+        (true, _) => Err(OpError::Invalid(
+            "an Other answer needs the other field".into(),
+        )),
+        (false, Some(_)) => Err(OpError::Invalid(
+            "ask answer has unknown field other".into(),
+        )),
+        (false, None) => Ok(None),
+    }
 }
 
 /// Resolves a question as dismissed: its row goes, and the asking command is told it was

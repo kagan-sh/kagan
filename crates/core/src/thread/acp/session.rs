@@ -102,6 +102,15 @@ pub(super) async fn session_opened(
         crate::thread::queue::drain(this, id, cx).await;
         return Ok(());
     };
+    send_edit(this, id, edit, cx).await
+}
+
+async fn send_edit(
+    this: &WeakEntity<Workspace>,
+    id: &ThreadId,
+    edit: Edit,
+    cx: &mut AsyncApp,
+) -> Result<()> {
     let lead = edit_lead(&edit);
     let result = send_turn(
         this,
@@ -144,13 +153,12 @@ async fn initial_options(
             pinned,
         ));
     }
-    let (provider, parent_id) = thread.read_with(cx, |thread, _| {
+    let (provider, mut parent_id) = thread.read_with(cx, |thread, _| {
         (
             thread.record().provider.clone(),
             thread.record().parent_thread_id.clone(),
         )
     });
-    let mut parent_id = parent_id;
     if parent_id.is_none() {
         let database = crate::workspace::database(this, cx)?;
         let lookup = id.clone();
@@ -262,18 +270,12 @@ async fn named(
             return Workspace::events(this, id.clone(), kinds, cx).await;
         }
     };
+    let previous = database.conversation(id).await?;
     let thread_id = id.clone();
-    let previous = database
-        .call({
-            let thread_id = thread_id.clone();
-            move |store| store.conversation(&thread_id)
-        })
-        .await?;
-    let claimed = conversation.clone();
     // One claim for both starts: an id another thread holds is never stored, and a late answer
     // from a start the thread has left is not stored either.
     let saved = database
-        .call(move |store| store.claim_conversation(&thread_id, &claimed, previous, at))
+        .call(move |store| store.claim_conversation(&thread_id, &conversation, previous, at))
         .await?;
     if !saved {
         let kinds = vec![EventKind::Notice {

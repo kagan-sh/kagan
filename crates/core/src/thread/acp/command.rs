@@ -2,6 +2,7 @@ use std::ffi::OsString;
 use std::path::Path;
 
 use super::adapter;
+use crate::host::database::{Database, Result};
 use crate::thread::program::{
     AcpForwardedOptions, AdapterRun, ResolveError, ResolvedProgram, resolve_program,
 };
@@ -18,6 +19,18 @@ pub(crate) fn resolve_acp(
     home: Option<&Path>,
 ) -> std::result::Result<ResolvedProgram, ResolveError> {
     resolve_acp_in(line, direct_acp, environment, home, None)
+}
+
+pub(crate) async fn saved_as_acp(database: &Database, line: &str) -> Result<bool> {
+    let line = line.trim().to_owned();
+    database
+        .call(move |store| {
+            Ok(store
+                .saved_programs()?
+                .into_iter()
+                .any(|saved| saved.acp && saved.line.trim() == line))
+        })
+        .await
 }
 
 pub(crate) fn resolve_acp_in(
