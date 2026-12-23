@@ -50,7 +50,7 @@ pub(crate) struct Bridge {
 
 impl Bridge {
     pub(crate) fn new() -> (Self, async_channel::Receiver<()>) {
-        let (wake, wakeup) = async_channel::unbounded();
+        let (wake, wakeup) = async_channel::bounded(1);
         let (deliver, incoming) = async_channel::unbounded();
         (
             Self {

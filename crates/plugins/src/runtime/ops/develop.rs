@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use gpui::{AsyncApp, Entity};
+use gpui::{AsyncApp, Context, Entity};
 use kg_core::{Requester, Workspace};
 use kg_domain::{OpError, OpResult, Plugin, PluginId, ThreadId};
 
@@ -115,7 +115,7 @@ pub(in crate::runtime::ops) async fn disable(
     cx: &mut AsyncApp,
 ) -> Result<OpResult> {
     record(host, &id, cx)?;
-    let stop = |host: &mut PluginHost, cx: &mut gpui::Context<PluginHost>| {
+    let stop = |host: &mut PluginHost, cx: &mut Context<PluginHost>| {
         host.disable_loaded(&id, cx);
         if let Some(record) = host.records.get_mut(&id) {
             record.enabled = false;
@@ -176,12 +176,8 @@ pub(in crate::runtime::ops) async fn remove(
     });
     // The native view and its frame mouse listener hold the store until the next draw. Refresh
     // so they let go. A store that is still held keeps its `store.id` file.
-    cx.update(gpui::App::refresh_windows);
-    let cleared = cx
-        .spawn(async move |cx| {
-            crate::web_store::remove_web_stores_after_release(store_ids, cx).await
-        })
-        .await;
+    cx.refresh();
+    let cleared = crate::web_store::remove_web_stores_after_release(store_ids, cx).await;
     crate::web_store::clear_removed_stores(&data, &cleared.removed);
     let mut warnings = cleared.warnings;
     if let Err(error) = super::rail::forget(&id, cx).await {

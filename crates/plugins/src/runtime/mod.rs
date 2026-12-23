@@ -41,7 +41,9 @@ pub(crate) mod watch;
 pub(crate) mod watchdog;
 pub(crate) mod web_store;
 
-pub(crate) fn app_runtime(cx: &gpui::App) -> kg_core::Runtime {
+use gpui::{App, AsyncApp};
+
+pub(crate) fn app_runtime(cx: &App) -> kg_core::Runtime {
     kg_core::Workspace::try_global(cx).map_or_else(
         || {
             static FALLBACK: std::sync::OnceLock<tokio::runtime::Runtime> =
@@ -63,11 +65,11 @@ pub(crate) fn app_runtime(cx: &gpui::App) -> kg_core::Runtime {
     )
 }
 
-pub(crate) fn async_runtime(cx: &mut gpui::AsyncApp) -> kg_core::Runtime {
+pub(crate) fn async_runtime(cx: &mut AsyncApp) -> kg_core::Runtime {
     cx.update(|cx| app_runtime(cx))
 }
 
-pub(crate) fn blocking<T, F>(cx: &mut gpui::AsyncApp, work: F) -> kg_core::RuntimeTask<T>
+pub(crate) fn blocking<T, F>(cx: &mut AsyncApp, work: F) -> kg_core::RuntimeTask<T>
 where
     T: Send + 'static,
     F: FnOnce() -> T + Send + 'static,

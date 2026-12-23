@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use gpui::{App, AsyncApp, Entity, Task};
+use gpui::{App, AsyncApp, Context, Entity, Task};
 use kg_core::Workspace;
 use kg_domain::{KeyPlatform, KeymapAction, OpResult, PluginId, PluginKeymap, ProjectId, ThreadId};
 use serde_json::{Map, Value, json};
@@ -228,7 +228,7 @@ impl PluginHost {
         &mut self,
         plugin: &PluginId,
         command: &str,
-        cx: &mut gpui::Context<Self>,
+        cx: &mut Context<Self>,
     ) -> Option<StartedCommand> {
         let known = self.active.get(plugin).is_some_and(|active| {
             active
@@ -265,7 +265,7 @@ impl PluginHost {
         plugin: &PluginId,
         command: &str,
         activation: Option<u64>,
-        cx: &mut gpui::Context<Self>,
+        cx: &mut Context<Self>,
     ) {
         if let Some(commands) = self.running_commands.get_mut(plugin) {
             if let Some(running) = commands.get_mut(command)

@@ -99,7 +99,7 @@ fn wait_in(
     after_seq: u64,
     timeout: Duration,
     cx: &mut gpui::App,
-) -> gpui::Task<Result<Option<Event>, HostError>> {
+) -> impl Future<Output = Result<Option<Event>, HostError>> + 'static + use<> {
     let (sender, receiver) = async_channel::unbounded();
     let watched = id.clone();
     // Subscribe before reading the log, so nothing logged between the two is missed.
@@ -111,9 +111,10 @@ fn wait_in(
         };
         let _ = sender.try_send(wake);
     });
-    cx.spawn(async move |cx| {
+    let mut cx = cx.to_async();
+    async move {
         let _subscription = subscription;
-        let deadline = async_runtime(cx).timer(timeout);
+        let deadline = async_runtime(&mut cx).timer(timeout);
         futures::pin_mut!(deadline);
         loop {
             let read = cx.update(|cx| {
@@ -146,7 +147,7 @@ fn wait_in(
                 futures::future::Either::Right((Ok(Wake::Logged), _)) => {}
             }
         }
-    })
+    }
 }
 
 fn approvals(
