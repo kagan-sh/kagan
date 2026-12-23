@@ -1,8 +1,9 @@
 use super::{Kagan, Toast};
 
 use gpui::{Context, Window};
-use kg_core::Workspace;
 use kg_domain::{Op, OpResult};
+
+use crate::HostClient;
 
 // Git paths use `/`. A `\` stays in the name.
 pub(super) fn directory_and_name(path: &str) -> (&str, &str) {
@@ -12,7 +13,7 @@ pub(super) fn directory_and_name(path: &str) -> (&str, &str) {
 
 impl Kagan {
     pub(super) fn open_answer(op: Op, window: &mut Window, cx: &mut Context<Self>) {
-        let task = Workspace::dispatch(op, cx);
+        let task = HostClient::global(cx).dispatch(op, cx);
         cx.spawn_in(window, async move |this, cx| {
             let result = task.await;
             _ = this.update(cx, |this, cx| match result {

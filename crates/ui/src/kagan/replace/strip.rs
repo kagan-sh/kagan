@@ -8,9 +8,10 @@ use gpui::{
     AnyElement, App, Context, InteractiveElement as _, IntoElement, KeyDownEvent,
     ParentElement as _, StatefulInteractiveElement as _, Styled as _, Window, div, px,
 };
-use kg_core::Workspace;
 use kg_domain::Slot;
 use kg_kit::component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex};
+
+use crate::HostClient;
 
 #[derive(Clone)]
 enum PendingFocus {
@@ -40,19 +41,17 @@ impl Kagan {
         let in_chat = matches!(self.screen.current(), Center::Work(Shown::Chat(_)));
         let thread = self.shown_thread(cx);
         let mut items = Vec::new();
-        {
-            let workspace = Workspace::global(cx);
-            for approval in workspace.read(cx).approvals() {
-                let Some(option) = question::opening_option(&approval.options, true) else {
-                    continue;
-                };
-                items.push(PendingStrip {
-                    focus: PendingFocus::Drawer(question::answer_focus(&approval.id.0, &option.id)),
-                    title: approval.title.clone(),
-                    more: 0,
-                    ask: false,
-                });
-            }
+        let client = HostClient::global(cx);
+        for approval in client.approvals(cx) {
+            let Some(option) = question::opening_option(&approval.options, true) else {
+                continue;
+            };
+            items.push(PendingStrip {
+                focus: PendingFocus::Drawer(question::answer_focus(&approval.id.0, &option.id)),
+                title: approval.title.clone(),
+                more: 0,
+                ask: false,
+            });
         }
         if let Some(thread) = &thread {
             let attention = attention::global(cx);

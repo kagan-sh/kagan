@@ -6,11 +6,14 @@ use crate::kagan::chat::view::PickComposerRow;
 use crate::kagan::chord::{bind, chord_for};
 use crate::kagan::commands::state::{LayerNext, LayerPrevious, SavedPromptEnter};
 use crate::kagan::usage::state::{Next, Previous};
-use gpui::{Action, App, AppContext as _, Global, KeyBinding, NoAction, Subscription, is_unbind};
-use kg_core::{Workspace, keymap_file};
+use gpui::{
+    Action, App, AppContext as _, Global, KeyBinding, NoAction, Subscription, Task, is_unbind,
+};
+use kg_core::{WorkspaceEvent, keymap_file};
 use kg_domain::{KeyPlatform, Keymap, SHORTCUTS, ShortcutScope};
 
 use super::{settings, sidebar};
+use crate::HostClient;
 use crate::terminal;
 
 const COPY: &str = if cfg!(target_os = "macos") {
@@ -262,6 +265,7 @@ fn tree_bindings() -> Vec<KeyBinding> {
 // Keeps the saved watch alive for the app's lifetime.
 struct ChordWatch {
     _watch: Subscription,
+    _keymap: Option<Task<()>>,
 }
 impl Global for ChordWatch {}
 
@@ -285,19 +289,18 @@ pub(crate) fn install_keys(cx: &mut App) {
     cx.bind_keys(screen_bindings());
     cx.bind_keys(comment_bindings());
     cx.bind_keys(draft_bindings());
-    let workspace = Workspace::global(cx);
-    let mut applied = workspace.read(cx).keymap().clone();
+    let host = HostClient::global(cx);
+    let mut applied = host.keymap(cx);
     cx.bind_keys(chord_bindings(&applied, cx));
     super::menus::refresh(cx);
-    let watch = cx.observe(&workspace, move |workspace, cx| {
-        let keymap = {
-            let workspace = workspace.read(cx);
-            let keymap = workspace.keymap();
-            if *keymap == applied {
-                return;
-            }
-            keymap.clone()
-        };
+    let watch = host.subscribe_workspace_app(cx, move |event, cx| {
+        if !matches!(event, WorkspaceEvent::Changed) {
+            return;
+        }
+        let keymap = HostClient::global(cx).keymap(cx);
+        if keymap == applied {
+            return;
+        }
         let mut kept: Vec<KeyBinding> = cx
             .key_bindings()
             .borrow()
@@ -313,17 +316,18 @@ pub(crate) fn install_keys(cx: &mut App) {
         crate::plugins::rebind(cx);
         super::menus::refresh(cx);
     });
-    cx.set_global(ChordWatch { _watch: watch });
-    watch_keymap(cx);
+    let keymap = watch_keymap(cx);
+    cx.set_global(ChordWatch {
+        _watch: watch,
+        _keymap: keymap,
+    });
 }
 
 // The keymap file is the store, so an edit outside the window lands without a restart. The file is
 // written by rename, so a reader never sees half of one.
-fn watch_keymap(cx: &mut App) {
-    let workspace = Workspace::global(cx);
-    let path = keymap_file(workspace.read(cx).data_dir());
-    let workspace = workspace.downgrade();
-    cx.spawn(async move |cx| {
+fn watch_keymap(cx: &mut App) -> Option<Task<()>> {
+    let path = keymap_file(&HostClient::global(cx).data_dir(cx)?);
+    Some(cx.spawn(async move |cx| {
         let mut last = cx
             .background_spawn({
                 let path = path.clone();
@@ -344,12 +348,14 @@ fn watch_keymap(cx: &mut App) {
                 continue;
             }
             last = now;
-            if workspace.update(cx, Workspace::reload_keymap).is_err() {
+            if cx
+                .update(|cx| HostClient::global(cx).reload_keymap(cx))
+                .is_err()
+            {
                 return;
             }
         }
-    })
-    .detach();
+    }))
 }
 
 fn file_stamp(path: &std::path::Path) -> Option<(std::time::SystemTime, u64)> {

@@ -6,8 +6,9 @@ use crate::kagan::toast::state::{Toast, ToastCommand};
 use super::{surface, web_panel};
 use async_channel::Sender;
 use gpui::{App, Context, Window};
-use kg_core::Workspace;
 use kg_domain::{PluginId, SurfaceOp};
+
+use crate::HostClient;
 use kg_plugins::{Follows, HostUi, HostUiEvent, PluginHost, RunCommand};
 use serde_json::Value;
 
@@ -205,12 +206,9 @@ impl Kagan {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let listed = Workspace::global(cx)
-            .read(cx)
-            .thread(id)
-            .is_some_and(|thread| {
-                thread.read(cx).record().visibility == kg_domain::Visibility::Visible
-            });
+        let listed = HostClient::global(cx)
+            .thread(id, cx)
+            .is_some_and(|thread| thread.visibility == kg_domain::Visibility::Visible);
         if listed {
             self.select(id.clone(), window, cx);
         }

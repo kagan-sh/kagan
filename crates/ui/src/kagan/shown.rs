@@ -38,7 +38,7 @@ pub(in crate::kagan) fn ended_text(id: &ThreadId, cx: &gpui::App) -> String {
 impl Kagan {
     pub(super) fn shown_open_thread(&self, cx: &App) -> Option<Thread> {
         let id = self.shown_thread(cx)?;
-        let thread = self.record(&id, cx)?.clone();
+        let thread = self.record(&id, cx)?;
         thread.archived_at.is_none().then_some(thread)
     }
 

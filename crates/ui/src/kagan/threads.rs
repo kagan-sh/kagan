@@ -10,10 +10,10 @@ use crate::kagan::thread_key::ThreadKey;
 use crate::kagan::toast::state::Toast;
 use std::collections::BTreeSet;
 
+use crate::HostClient;
 use crate::terminal::TerminalView;
 use crate::terminal::events::TerminalEvent;
 use gpui::{App, AppContext as _, Context, Focusable as _, PathPromptOptions, Window};
-use kg_core::Workspace;
 use kg_domain::{
     Op, OpError, OpResult, PreferenceOp, ProjectId, Thread, ThreadId, ThreadOp, archive_span,
 };
@@ -53,23 +53,25 @@ impl Kagan {
             return None;
         }
         match (self.shown_thread(cx), self.screen.shown()) {
-            (Some(id), _) => self.record(&id, cx).map(|thread| thread.project_id.clone()),
+            (Some(id), _) => self.record(&id, cx).map(|thread| thread.project_id),
             (None, Shown::Start(project)) => Some(project.clone()),
             (None, Shown::Nothing | Shown::Thread(_) | Shown::Chat(_)) => None,
         }
     }
-    pub(super) fn record<'a>(&'a self, id: &ThreadId, cx: &'a App) -> Option<&'a Thread> {
-        // An archived thread is in no list, so its record comes from the workspace.
-        let workspace = Workspace::global(cx);
-        let workspace = workspace.read(cx);
-        self.sidebar
+    pub(super) fn record(&self, id: &ThreadId, cx: &App) -> Option<Thread> {
+        if let Some(thread) = self
+            .sidebar
             .read(cx)
             .listing
             .threads
             .iter()
             .find(|thread| thread.id == *id)
             .or(self.open_thread.as_ref().filter(|thread| thread.id == *id))
-            .or_else(|| workspace.thread(id).map(|t| t.read(cx).record()))
+        {
+            return Some(thread.clone());
+        }
+        // An archived thread is in no list, so its record comes from the host.
+        HostClient::global(cx).thread(id, cx)
     }
 
     pub(super) fn note_shown(&mut self, cx: &App) {
@@ -88,10 +90,8 @@ impl Kagan {
             self.open_thread = None;
             return;
         }
-        self.open_thread = Workspace::global(cx)
-            .read(cx)
-            .thread(&id)
-            .map(|thread| thread.read(cx).record().clone())
+        self.open_thread = HostClient::global(cx)
+            .thread(&id, cx)
             .filter(|thread| thread.visibility == kg_domain::Visibility::Visible);
     }
 
@@ -116,10 +116,9 @@ impl Kagan {
             _ => None,
         };
         if let Some(id) = shown
-            && Workspace::global(cx)
-                .read(cx)
-                .thread(&id)
-                .is_some_and(|thread| thread.read(cx).record().mark == kg_domain::ThreadMark::Done)
+            && HostClient::global(cx)
+                .thread(&id, cx)
+                .is_some_and(|thread| thread.mark == kg_domain::ThreadMark::Done)
         {
             dispatch::logged(Op::Thread(ThreadOp::MarkRead { id }), cx);
         }
@@ -395,7 +394,7 @@ impl Kagan {
     }
 
     fn set_pinned(&self, id: &ThreadId, cx: &mut Context<Self>) {
-        let Some(thread) = self.record(id, cx).cloned() else {
+        let Some(thread) = self.record(id, cx) else {
             return;
         };
         let pin = ThreadOp::SetPinned {
@@ -411,11 +410,11 @@ impl Kagan {
             let suffixes = super::sidebar::parent_suffixes(projects);
             let record = self.record(id, cx);
             (
-                record.map(|thread| {
+                record.as_ref().map(|thread| {
                     super::sidebar::project_name(projects, &suffixes, &thread.project_id)
                 }),
                 super::sidebar::project_name(projects, &suffixes, &project),
-                record.and_then(|thread| thread.environment_id.clone()),
+                record.and_then(|thread| thread.environment_id),
             )
         };
         let op = ThreadOp::Move {
@@ -477,7 +476,7 @@ impl Kagan {
             }
             ThreadPick::CopyId => self.copy_thread_id(id, cx),
             ThreadPick::OpenMove => {
-                if let Some(thread) = self.record(id, cx).cloned() {
+                if let Some(thread) = self.record(id, cx) {
                     self.open_move_menu_for(&thread, window, cx);
                 }
             }
@@ -486,7 +485,7 @@ impl Kagan {
                 self.select(parent, window, cx);
             }
             ThreadPick::AttachParent => {
-                if let Some(thread) = self.record(id, cx).cloned() {
+                if let Some(thread) = self.record(id, cx) {
                     self.open_parent_picker_for(&thread, window, cx);
                 }
             }
@@ -554,12 +553,12 @@ impl Kagan {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(thread) = self.record(id, cx).cloned() else {
+        let Some(thread) = self.record(id, cx) else {
             return;
         };
         // The dialog takes the keyboard, so the row it was opened from is remembered now.
         let from_row = self.sidebar.read(cx).holds_row(id, window, cx);
-        let records = Workspace::global(cx).read(cx).thread_records(cx);
+        let records = HostClient::global(cx).thread_records(cx);
         let children = archive_span(&records, &thread.id);
         if children == 0 {
             self.archive_now(&thread, from_row, cx);
@@ -593,7 +592,8 @@ impl Kagan {
 
     pub(super) fn archive_now(&mut self, thread: &Thread, from_row: bool, cx: &mut Context<Self>) {
         let id = thread.id.clone();
-        let leaving = archived_with(&Workspace::global(cx).read(cx).thread_records(cx), &id);
+        let records = HostClient::global(cx).thread_records(cx);
+        let leaving = archived_with(&records, &id);
         let shown_leaves = self
             .shown_thread(cx)
             .is_some_and(|shown| leaving.contains(&shown));

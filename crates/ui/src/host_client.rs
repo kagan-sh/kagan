@@ -6,13 +6,13 @@ use gpui::{
     App, AppContext as _, Context, Entity, EventEmitter, Global, Subscription, Task, Window,
 };
 use kg_core::{
-    Approval, CoreEvent, CoreEventItem, CoreEventSubscription, Grid, Workspace, WorkspaceEvent,
-    WorkspaceSnapshot,
+    Approval, CoreEvent, CoreEventItem, CoreEventSubscription, Grid, UiDispatch, Workspace,
+    WorkspaceEvent, WorkspaceSnapshot,
 };
 use kg_domain::{
-    Environment, EnvironmentId, Forks, Keymap, MessageOrigin, Op, OpError, OpResult,
-    PendingInteractionId, Project, ProjectId, QueuedMessage, Sidebar, Thread, ThreadId,
-    ThreadIndicator, ThreadStatus, Timestamp,
+    Environment, EnvironmentId, ExtraTerminal, Forks, Keymap, MessageOrigin, Op, OpError, OpResult,
+    PendingInteraction, PendingInteractionId, Project, ProjectId, QueuedMessage, Sidebar, Thread,
+    ThreadId, ThreadIndicator, ThreadStatus, Timestamp,
 };
 use kg_protocol::GridSnapshot;
 use serde_json::Value;
@@ -307,6 +307,34 @@ impl HostClient {
     }
 
     #[must_use]
+    pub fn thread_records(&self, cx: &App) -> Vec<Thread> {
+        match &self.transport {
+            HostTransport::InProcess(workspace) => workspace.read(cx).thread_records(cx),
+            HostTransport::Remote(remote) => remote.snapshot().threads.clone(),
+        }
+    }
+
+    pub fn active_pending_interactions(
+        &self,
+        cx: &mut App,
+    ) -> Task<Option<Vec<PendingInteraction>>> {
+        match &self.transport {
+            HostTransport::InProcess(workspace) => {
+                cx.background_spawn(workspace.read(cx).active_pending_interactions())
+            }
+            HostTransport::Remote(remote) => Task::ready(Some(remote.pending_interactions())),
+        }
+    }
+
+    #[must_use]
+    pub fn extras(&self, id: &ThreadId, cx: &App) -> Option<Vec<ExtraTerminal>> {
+        match &self.transport {
+            HostTransport::InProcess(workspace) => Some(workspace.read(cx).extras(id)),
+            HostTransport::Remote(_) => None,
+        }
+    }
+
+    #[must_use]
     pub fn project(&self, id: &ProjectId, cx: &App) -> Option<Project> {
         match &self.transport {
             HostTransport::InProcess(workspace) => workspace
@@ -384,6 +412,38 @@ impl HostClient {
     }
 
     #[must_use]
+    pub fn needs_count(&self, cx: &App) -> usize {
+        match &self.transport {
+            HostTransport::InProcess(workspace) => workspace.read(cx).needs_count(cx),
+            HostTransport::Remote(remote) => remote.needs_count(),
+        }
+    }
+
+    #[must_use]
+    pub fn busy_threads(&self, cx: &App) -> usize {
+        match &self.transport {
+            HostTransport::InProcess(workspace) => workspace.read(cx).busy_threads(cx),
+            HostTransport::Remote(remote) => remote.busy_threads(),
+        }
+    }
+
+    #[must_use]
+    pub fn running_programs(&self, cx: &App) -> usize {
+        match &self.transport {
+            HostTransport::InProcess(workspace) => workspace.read(cx).running_programs(cx),
+            HostTransport::Remote(remote) => remote.running_programs(),
+        }
+    }
+
+    #[must_use]
+    pub fn freeing_space(&self, cx: &App) -> Option<bool> {
+        match &self.transport {
+            HostTransport::InProcess(workspace) => Some(workspace.read(cx).freeing_space()),
+            HostTransport::Remote(_) => None,
+        }
+    }
+
+    #[must_use]
     pub fn data_dir(&self, cx: &App) -> Option<PathBuf> {
         match &self.transport {
             HostTransport::InProcess(workspace) => {
@@ -398,6 +458,41 @@ impl HostClient {
         match &self.transport {
             HostTransport::InProcess(workspace) => workspace.read(cx).keymap().clone(),
             HostTransport::Remote(_) => Keymap::default(),
+        }
+    }
+
+    #[doc = "# Errors\n\nReturns an error when the host is remote."]
+    pub fn reload_keymap(&self, cx: &mut App) -> Result<(), OpError> {
+        match &self.transport {
+            HostTransport::InProcess(workspace) => {
+                workspace.update(cx, Workspace::reload_keymap);
+                Ok(())
+            }
+            HostTransport::Remote(_) => Err(OpError::Invalid(
+                "reloading the keymap over a remote host is not supported yet".into(),
+            )),
+        }
+    }
+
+    #[doc = "# Errors\n\nReturns an error when the host is remote."]
+    pub fn set_ui_driver(&self, dispatch: UiDispatch, cx: &mut App) -> Result<(), OpError> {
+        match &self.transport {
+            HostTransport::InProcess(workspace) => {
+                workspace.update(cx, |workspace, _| workspace.set_ui_driver(dispatch));
+                Ok(())
+            }
+            HostTransport::Remote(_) => Err(OpError::Invalid(
+                "installing a UI driver over a remote host is not supported yet".into(),
+            )),
+        }
+    }
+
+    pub fn stop_for_quit(&self, cx: &mut App) -> Task<Result<(), OpError>> {
+        match &self.transport {
+            HostTransport::InProcess(_) => Workspace::stop_for_quit(cx),
+            HostTransport::Remote(_) => Task::ready(Err(OpError::Invalid(
+                "stopping running programs for quit over a remote host is not supported yet".into(),
+            ))),
         }
     }
 

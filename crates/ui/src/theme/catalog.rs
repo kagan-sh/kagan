@@ -16,10 +16,11 @@ use kg_domain::{
 use kg_kit::component::ThemeMode;
 use kg_plugins::PluginHost;
 
-use kg_core::{Workspace, WorkspaceEvent};
+use kg_core::WorkspaceEvent;
 
 use super::colors::apply;
 use super::palette::{builtins, default_theme, palette, reserved};
+use crate::HostClient;
 use crate::theme::palette::token_color;
 
 const HOVER_INTENT: Duration = Duration::from_millis(120);
@@ -96,7 +97,7 @@ impl ThemeState {
         let palette = palette(&file, mode).clone();
         apply(&file, mode, &Families::default(), cx);
         let watch = super::watch::spawn(dir.clone(), cx);
-        let changed = cx.subscribe(&Workspace::global(cx), |this, _, event, cx| {
+        let changed = HostClient::global(cx).subscribe_workspace(cx, |this, event, cx| {
             if matches!(event, WorkspaceEvent::Changed) {
                 this.load_settings(cx);
             }
@@ -168,6 +169,7 @@ impl ThemeState {
                 }
             });
         });
+        state.load_settings(cx);
         state
     }
 
@@ -205,11 +207,12 @@ impl ThemeState {
     }
 
     pub(super) fn load_settings(&mut self, cx: &mut Context<Self>) {
-        let task = Workspace::dispatch(Op::Theme(ThemeOp::Get), cx);
+        let task = HostClient::global(cx).dispatch(Op::Theme(ThemeOp::Get), cx);
         let [ui, terminal] = [prefs::FONT_UI, prefs::FONT_TERMINAL].map(|key| {
-            Workspace::dispatch(Op::Preference(PreferenceOp::Get { key: key.into() }), cx)
+            HostClient::global(cx)
+                .dispatch(Op::Preference(PreferenceOp::Get { key: key.into() }), cx)
         });
-        let density = Workspace::dispatch(
+        let density = HostClient::global(cx).dispatch(
             Op::Preference(PreferenceOp::Get {
                 key: prefs::DENSITY.into(),
             }),

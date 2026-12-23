@@ -99,7 +99,7 @@ impl Kagan {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let id = view.read(cx).thread().clone();
-        let Some(thread) = self.record(&id, cx).cloned() else {
+        let Some(thread) = self.record(&id, cx) else {
             return Self::missing_thread();
         };
         let archived = thread.archived_at.is_some();

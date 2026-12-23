@@ -2,8 +2,8 @@ use std::collections::{HashMap, HashSet};
 
 use super::{RemoteHostClient, read_lock};
 use kg_domain::{
-    Environment, EnvironmentId, PendingInteractionId, Project, ProjectId, Thread, ThreadActivity,
-    ThreadId, ThreadIndicator,
+    Environment, EnvironmentId, PendingInteraction, PendingInteractionId, Project, ProjectId,
+    Thread, ThreadActivity, ThreadId, ThreadIndicator, Visibility,
 };
 
 fn indicator(thread: &Thread, asked: bool) -> ThreadIndicator {
@@ -15,6 +15,14 @@ fn indicator(thread: &Thread, asked: bool) -> ThreadIndicator {
             asked,
         },
     )
+}
+
+fn asked(state: &super::RemoteState) -> HashSet<&ThreadId> {
+    state
+        .pending
+        .iter()
+        .map(|pending| &pending.thread_id)
+        .collect()
 }
 
 impl RemoteHostClient {
@@ -68,11 +76,7 @@ impl RemoteHostClient {
     #[must_use]
     pub fn thread_indicators(&self) -> HashMap<ThreadId, ThreadIndicator> {
         let state = read_lock(&self.handle.inner.state);
-        let asked: HashSet<&ThreadId> = state
-            .pending
-            .iter()
-            .map(|pending| &pending.thread_id)
-            .collect();
+        let asked = asked(&state);
         state
             .snapshot
             .threads
@@ -84,5 +88,46 @@ impl RemoteHostClient {
                 )
             })
             .collect()
+    }
+
+    #[must_use]
+    pub fn pending_interactions(&self) -> Vec<PendingInteraction> {
+        read_lock(&self.handle.inner.state).pending.clone()
+    }
+
+    #[must_use]
+    pub fn needs_count(&self) -> usize {
+        let state = read_lock(&self.handle.inner.state);
+        let asked = asked(&state);
+        state
+            .snapshot
+            .threads
+            .iter()
+            .filter(|thread| {
+                thread.archived_at.is_none()
+                    && thread.visibility == Visibility::Visible
+                    && indicator(thread, asked.contains(&thread.id)) == ThreadIndicator::Needs
+            })
+            .count()
+    }
+
+    #[must_use]
+    pub fn busy_threads(&self) -> usize {
+        read_lock(&self.handle.inner.state)
+            .snapshot
+            .threads
+            .iter()
+            .filter(|thread| thread.status.live())
+            .count()
+    }
+
+    #[must_use]
+    pub fn running_programs(&self) -> usize {
+        read_lock(&self.handle.inner.state)
+            .snapshot
+            .threads
+            .iter()
+            .filter(|thread| thread.status.running())
+            .count()
     }
 }

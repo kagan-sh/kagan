@@ -638,7 +638,7 @@ impl Kagan {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(thread) = self.record(id, cx).cloned() else {
+        let Some(thread) = self.record(id, cx) else {
             return;
         };
         self.open_automations(

@@ -13,41 +13,43 @@ use std::time::Duration;
 use gpui::{
     AnyWindowHandle, App, AppContext as _, Bounds, ElementId, Pixels, ScrollDelta, Task, point, px,
 };
-use kg_core::{UiJob, Workspace};
+use kg_core::{UiDispatch, UiJob};
 use kg_domain::{
     BrowserOp, BrowserSnapshot, DiffOp, DropSide, OpError, OpResult, PageAction, PluginId,
     SurfaceOp, UI_PERSON_ONLY, UI_UNAVAILABLE, UiElement, UiOp, UiSnapshot,
 };
 
+use crate::HostClient;
 use crate::kagan::browser::{act, snapshot};
 
 pub(crate) fn install(cx: &mut App) {
-    Workspace::global(cx).update(cx, |workspace, _| {
-        workspace.set_ui_driver(Rc::new(|job, cx| match job {
-            UiJob::NewTheme { id, from } => crate::theme::new_theme(&id, from.as_deref(), cx),
-            UiJob::Preview { thread, path } => {
-                crate::kagan::show_preview(thread, path, cx);
-                Task::ready(Ok(OpResult::Done))
-            }
-            UiJob::Browser(op) => browser(op, cx),
-            UiJob::Diff(op) => diff(op, cx),
-            UiJob::Op(UiOp::Screenshot { window, path }) => screenshot(window, path, cx),
-            UiJob::Op(UiOp::Design) => {
-                let shown = crate::kagan::show_design(cx);
-                cx.spawn(async move |_| {
-                    shown
-                        .await
-                        .map(|()| OpResult::Done)
-                        .map_err(|error| OpError::Failed(error.to_string()))
-                })
-            }
-            UiJob::Op(op) => cx.spawn(async move |cx| drive(op, cx).await),
-            UiJob::Surface(op) if op.act().is_some() => {
-                cx.spawn(async move |cx| crate::kagan::web_panel::agent::run(op, cx).await)
-            }
-            UiJob::Surface(op) => cx.spawn(async move |cx| drive_surface(op, cx).await),
-        }));
+    let driver: UiDispatch = Rc::new(|job, cx| match job {
+        UiJob::NewTheme { id, from } => crate::theme::new_theme(&id, from.as_deref(), cx),
+        UiJob::Preview { thread, path } => {
+            crate::kagan::show_preview(thread, path, cx);
+            Task::ready(Ok(OpResult::Done))
+        }
+        UiJob::Browser(op) => browser(op, cx),
+        UiJob::Diff(op) => diff(op, cx),
+        UiJob::Op(UiOp::Screenshot { window, path }) => screenshot(window, path, cx),
+        UiJob::Op(UiOp::Design) => {
+            let shown = crate::kagan::show_design(cx);
+            cx.spawn(async move |_| {
+                shown
+                    .await
+                    .map(|()| OpResult::Done)
+                    .map_err(|error| OpError::Failed(error.to_string()))
+            })
+        }
+        UiJob::Op(op) => cx.spawn(async move |cx| drive(op, cx).await),
+        UiJob::Surface(op) if op.act().is_some() => {
+            cx.spawn(async move |cx| crate::kagan::web_panel::agent::run(op, cx).await)
+        }
+        UiJob::Surface(op) => cx.spawn(async move |cx| drive_surface(op, cx).await),
     });
+    if let Err(error) = HostClient::global(cx).set_ui_driver(driver, cx) {
+        kg_core::log::error(format_args!("could not install the UI driver: {error}"));
+    }
 }
 
 fn browser(op: BrowserOp, cx: &mut App) -> Task<Result<OpResult, OpError>> {

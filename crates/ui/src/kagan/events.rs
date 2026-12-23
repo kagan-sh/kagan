@@ -24,7 +24,6 @@ impl Kagan {
                 let Some(thread) = self
                     .record(id, cx)
                     .filter(|thread| thread.archived_at.is_none())
-                    .cloned()
                 else {
                     return;
                 };
@@ -52,8 +51,7 @@ impl Kagan {
             Event::MoveThread(id) => {
                 let thread = self
                     .record(id, cx)
-                    .filter(|thread| thread.archived_at.is_none())
-                    .cloned();
+                    .filter(|thread| thread.archived_at.is_none());
                 if let Some(thread) = thread {
                     self.open_move_menu_for(&thread, window, cx);
                 }

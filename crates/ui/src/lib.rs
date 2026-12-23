@@ -32,6 +32,7 @@ pub use presentation::{Presentation, set_presentation};
 pub fn init(cx: &mut App) {
     #[cfg(target_os = "linux")]
     kg_kit::base::set_popups_beyond_window(false, cx);
+    HostClient::install_in_process(cx);
     theme::load_fonts(cx);
     let themes = kg_core::Workspace::global(cx)
         .read(cx)
@@ -44,7 +45,6 @@ pub fn init(cx: &mut App) {
         gpui::NoAction,
         Some("List > Input"),
     )]);
-    HostClient::install_in_process(cx);
     kagan::install_keys(cx);
     let workspace = kg_core::Workspace::global(cx);
     cx.subscribe(&workspace, |_, event, cx| {

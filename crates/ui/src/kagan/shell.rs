@@ -32,7 +32,7 @@ impl Kagan {
             _ => None,
         };
         let thread = id
-            .and_then(|id| self.record(&id, cx).cloned())
+            .and_then(|id| self.record(&id, cx))
             .filter(|_| self.thread_visible(cx));
         let project = thread
             .as_ref()
@@ -376,7 +376,7 @@ impl Kagan {
             .thread_visible(cx)
             .then(|| self.shown_thread(cx))
             .flatten()
-            .and_then(|id| self.record(&id, cx).cloned());
+            .and_then(|id| self.record(&id, cx));
         let project = thread
             .as_ref()
             .and_then(|thread| self.sidebar.read(cx).project(&thread.project_id))

@@ -1,7 +1,9 @@
 use crate::theme::Tone;
 use gpui::{App, AppContext as _, Context, Entity, Global, Subscription, Task};
-use kg_core::{Workspace, WorkspaceEvent};
+use kg_core::WorkspaceEvent;
 use kg_domain::{EventKind, PendingInteraction, Thread, ThreadIndicator};
+
+use crate::HostClient;
 
 pub(crate) struct Attention {
     pub(crate) questions: Vec<PendingInteraction>,
@@ -36,9 +38,8 @@ pub(super) fn refreshes(event: &WorkspaceEvent) -> bool {
 }
 
 pub(crate) fn init(cx: &mut App) {
-    let workspace = Workspace::global(cx);
     let attention = cx.new(|cx: &mut Context<Attention>| {
-        let watch = cx.subscribe(&workspace, |this, _, event, cx| {
+        let watch = HostClient::global(cx).subscribe_workspace(cx, |this, event, cx| {
             if refreshes(event) {
                 this.load(cx);
             }
@@ -70,7 +71,7 @@ impl Attention {
             return;
         }
         self.loading = true;
-        let query = Workspace::global(cx).read(cx).active_pending_interactions();
+        let query = HostClient::global(cx).active_pending_interactions(cx);
         self.load = cx.spawn(async move |this, cx| {
             let result = query.await;
             _ = this.update(cx, |this, cx| {
@@ -91,7 +92,7 @@ impl Attention {
 
 #[cfg(any(target_os = "macos", test))]
 pub(crate) fn count(cx: &App) -> usize {
-    Workspace::global(cx).read(cx).needs_count(cx)
+    HostClient::global(cx).needs_count(cx)
 }
 
 pub(crate) fn tone(indicator: ThreadIndicator) -> Tone {
