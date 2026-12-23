@@ -335,6 +335,7 @@ pub(super) async fn call_tool(
     name: String,
     input: serde_json::Value,
 ) -> Result<OpResult> {
+    handle.thread(&id)?;
     let tool = crate::common::id("tool");
     record(
         handle,
