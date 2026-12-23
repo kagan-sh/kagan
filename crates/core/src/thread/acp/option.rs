@@ -19,8 +19,8 @@ pub(super) struct Options {
 
 impl Options {
     pub(super) fn new(
-        modes: Option<&SessionModeState>,
-        config: Option<&[SessionConfigOption]>,
+        modes: Option<SessionModeState>,
+        config: Option<Vec<SessionConfigOption>>,
     ) -> Self {
         let config = map::config_options(config.unwrap_or_default());
         Self {
@@ -47,23 +47,23 @@ impl Options {
     }
 
     // A `config_option_update` carries its own options whole, so each replaces the one it names.
-    fn config(&mut self, options: &[ThreadOption]) -> bool {
+    fn config(&mut self, options: Vec<ThreadOption>) -> bool {
         let before = self.list.clone();
         for option in options {
             if !self.config.contains(&option.id) {
                 self.config.push(option.id.clone());
             }
             match self.list.iter_mut().find(|known| known.id == option.id) {
-                Some(slot) => option.clone_into(slot),
-                None => self.list.push(option.clone()),
+                Some(slot) => *slot = option,
+                None => self.list.push(option),
             }
         }
         self.list != before
     }
 
-    pub(super) fn changed(&mut self, update: &map::Update) -> bool {
+    pub(super) fn changed(&mut self, update: map::Update) -> bool {
         match update {
-            map::Update::Mode(id) => self.mode(id),
+            map::Update::Mode(id) => self.mode(&id),
             map::Update::Config(options) => self.config(options),
             _ => false,
         }
@@ -88,13 +88,16 @@ pub(super) async fn choose(
         return;
     }
     let mode = known.is_mode() && !options.config.contains(&known.id);
-    let session_id = session.session_id().to_owned();
+    let session_id = session.session_id();
     let sent = if mode {
         session
             .connection()
             .request_value(
                 "session/set_mode",
-                SetSessionModeRequest::new(session_id, value.clone()),
+                SetSessionModeRequest {
+                    session_id,
+                    mode_id: &value,
+                },
             )
             .await
             .map(|_| ())
@@ -103,7 +106,11 @@ pub(super) async fn choose(
             .connection()
             .request_value(
                 "session/set_config_option",
-                SetSessionConfigOptionRequest::new(session_id, option.clone(), value.clone()),
+                SetSessionConfigOptionRequest {
+                    session_id,
+                    config_id: &option,
+                    value: &value,
+                },
             )
             .await
             .map(|_| ())

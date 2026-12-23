@@ -119,71 +119,73 @@ async fn answer(
     commands: &mut Option<Vec<ThreadCommand>>,
 ) {
     match event {
-        SessionEvent::Notification(notification) => match map::read(&notification.update) {
-            Some(map::Update::Message(chunk)) => {
-                send(
-                    events,
-                    AcpEvent::Chunk {
-                        thought: false,
-                        text: chunk.text,
-                        message_id: chunk.message_id,
-                    },
-                )
-                .await;
-            }
-            Some(map::Update::Thought(chunk)) => {
-                send(
-                    events,
-                    AcpEvent::Chunk {
-                        thought: true,
-                        text: chunk.text,
-                        message_id: chunk.message_id,
-                    },
-                )
-                .await;
-            }
-            Some(map::Update::Tool(tool)) => {
-                if !repeats.repeats(&tool) {
-                    send(events, AcpEvent::Log(EventKind::Tool(tool))).await;
-                }
-            }
-            Some(map::Update::Plan(entries)) => {
-                send(events, AcpEvent::Log(EventKind::Plan { entries })).await;
-            }
-            Some(map::Update::Usage { used, size }) => {
-                send(events, AcpEvent::Log(EventKind::Usage { used, size })).await;
-            }
-            Some(update @ (map::Update::Mode(_) | map::Update::Config(_))) => {
-                if options.changed(&update) {
+        SessionEvent::Notification(notification) => {
+            let name = notification.update.kind();
+            match map::read(notification.update) {
+                Some(map::Update::Message(chunk)) => {
                     send(
                         events,
-                        AcpEvent::Log(EventKind::Options {
-                            options: options.list.clone(),
-                        }),
+                        AcpEvent::Chunk {
+                            thought: false,
+                            text: chunk.text,
+                            message_id: chunk.message_id,
+                        },
                     )
                     .await;
                 }
-            }
-            Some(map::Update::Commands(next)) => {
-                if emit_commands(commands.as_deref(), &next) {
-                    *commands = Some(next.clone());
+                Some(map::Update::Thought(chunk)) => {
                     send(
                         events,
-                        AcpEvent::Log(EventKind::Commands { commands: next }),
+                        AcpEvent::Chunk {
+                            thought: true,
+                            text: chunk.text,
+                            message_id: chunk.message_id,
+                        },
                     )
                     .await;
                 }
+                Some(map::Update::Tool(tool)) => {
+                    if !repeats.repeats(&tool) {
+                        send(events, AcpEvent::Log(EventKind::Tool(tool))).await;
+                    }
+                }
+                Some(map::Update::Plan(entries)) => {
+                    send(events, AcpEvent::Log(EventKind::Plan { entries })).await;
+                }
+                Some(map::Update::Usage { used, size }) => {
+                    send(events, AcpEvent::Log(EventKind::Usage { used, size })).await;
+                }
+                Some(update @ (map::Update::Mode(_) | map::Update::Config(_))) => {
+                    if options.changed(update) {
+                        send(
+                            events,
+                            AcpEvent::Log(EventKind::Options {
+                                options: options.list.clone(),
+                            }),
+                        )
+                        .await;
+                    }
+                }
+                Some(map::Update::Commands(next)) => {
+                    if emit_commands(commands.as_deref(), &next) {
+                        *commands = Some(next.clone());
+                        send(
+                            events,
+                            AcpEvent::Log(EventKind::Commands { commands: next }),
+                        )
+                        .await;
+                    }
+                }
+                Some(map::Update::Cursor(cursor)) => {
+                    send(events, AcpEvent::Cursor(cursor)).await;
+                }
+                None => {
+                    unread.once(&name, || {
+                        format!("the agent sent {name}, which kagan does not draw yet")
+                    });
+                }
             }
-            Some(map::Update::Cursor(cursor)) => {
-                send(events, AcpEvent::Cursor(cursor)).await;
-            }
-            None => {
-                let name = map::name(&notification.update);
-                unread.once(&name, || {
-                    format!("the agent sent {name}, which kagan does not draw yet")
-                });
-            }
-        },
+        }
         SessionEvent::Request(request, responder) => {
             asking.ask(request, responder, events).await;
         }

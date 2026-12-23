@@ -19,7 +19,7 @@ use crate::thread::acp::wire::{
     ClientCapabilities, ClientSessionCapabilities, ForkSessionRequest, ForkSessionResponse,
     InitializeRequest, InitializeResponse, LoadSessionRequest, LoadSessionResponse, McpServerStdio,
     Meta, NewSessionRequest, NewSessionResponse, ProtocolVersion, SessionCursorsCapabilities,
-    SystemPrompt,
+    SessionUpdate, SystemPrompt,
 };
 use crate::thread::program::AdapterRun;
 
@@ -115,19 +115,18 @@ async fn open_session<'a>(
         Opening::Load(conversation) if load_session => {
             let session_id = conversation.to_string();
             let request = LoadSessionRequest {
-                session_id: session_id.clone(),
-                cwd: open.folder.clone(),
-                mcp_servers: open.servers.clone(),
-                system_prompt: open.prompt.clone(),
-                meta: open.meta.clone(),
+                session_id: &session_id,
+                cwd: &open.folder,
+                mcp_servers: &open.servers,
+                system_prompt: open.prompt.as_ref(),
+                meta: open.meta.as_ref(),
             };
             match connection
                 .request::<LoadSessionResponse>("session/load", request)
                 .await
             {
                 Ok(response) => {
-                    let options =
-                        Options::new(response.modes.as_ref(), response.config_options.as_deref());
+                    let options = Options::new(response.modes, response.config_options);
                     let mut session = Active::new(session_id, connection, events);
                     let replay = harvest(&mut session);
                     (session, Restored::Loaded, options, replay)
@@ -174,27 +173,21 @@ async fn fork_session<'a>(
     source: kg_domain::Conversation,
     cursor: Option<kg_domain::Cursor>,
 ) -> Result<(Active<'a>, Restored, Options, Replay), AcpError> {
+    let source = source.to_string();
     let request = ForkSessionRequest {
-        session_id: source.to_string(),
-        cursor_id: cursor.map(|cursor| cursor.as_str().to_owned()),
-        cwd: open.folder.clone(),
-        mcp_servers: open.servers.clone(),
-        system_prompt: open.prompt.clone(),
-        meta: open.meta.clone(),
+        session_id: &source,
+        cursor_id: cursor.as_ref().map(kg_domain::Cursor::as_str),
+        cwd: &open.folder,
+        mcp_servers: &open.servers,
+        system_prompt: open.prompt.as_ref(),
+        meta: open.meta.as_ref(),
     };
     let forked: ForkSessionResponse = connection
         .request("session/fork", request)
         .await
         .map_err(AcpError::Fork)?;
-    let options = Options::new(forked.modes.as_ref(), forked.config_options.as_deref());
-    let request = LoadSessionRequest {
-        session_id: forked.session_id,
-        cwd: open.folder.clone(),
-        mcp_servers: open.servers.clone(),
-        system_prompt: open.prompt.clone(),
-        meta: open.meta.clone(),
-    };
-    match attach(connection, events, request).await {
+    let options = Options::new(forked.modes, forked.config_options);
+    match attach(connection, events, open, forked.session_id).await {
         Ok((session, load, replay)) => {
             let options = if options.list.is_empty() {
                 load
@@ -214,13 +207,13 @@ async fn new_session<'a>(
     open: &OpenContext,
 ) -> Result<(Active<'a>, Options), RpcError> {
     let request = NewSessionRequest {
-        cwd: open.folder.clone(),
-        mcp_servers: open.servers.clone(),
-        system_prompt: open.prompt.clone(),
-        meta: open.meta.clone(),
+        cwd: &open.folder,
+        mcp_servers: &open.servers,
+        system_prompt: open.prompt.as_ref(),
+        meta: open.meta.as_ref(),
     };
     let response: NewSessionResponse = connection.request("session/new", request).await?;
-    let options = Options::new(response.modes.as_ref(), response.config_options.as_deref());
+    let options = Options::new(response.modes, response.config_options);
     let session = Active::new(response.session_id, connection, events);
     Ok((session, options))
 }
@@ -229,11 +222,18 @@ async fn new_session<'a>(
 async fn attach<'a>(
     connection: &'a Connection,
     events: &'a mut mpsc::UnboundedReceiver<SessionEvent>,
-    request: LoadSessionRequest,
+    open: &OpenContext,
+    session_id: String,
 ) -> Result<(Active<'a>, Options, Replay), RpcError> {
-    let session_id = request.session_id.clone();
+    let request = LoadSessionRequest {
+        session_id: &session_id,
+        cwd: &open.folder,
+        mcp_servers: &open.servers,
+        system_prompt: open.prompt.as_ref(),
+        meta: open.meta.as_ref(),
+    };
     let response: LoadSessionResponse = connection.request("session/load", request).await?;
-    let options = Options::new(response.modes.as_ref(), response.config_options.as_deref());
+    let options = Options::new(response.modes, response.config_options);
     let mut session = Active::new(session_id, connection, events);
     let replay = harvest(&mut session);
     Ok((session, options, replay))
@@ -257,7 +257,7 @@ pub(super) async fn talk(
     let handshake = open_session(
         &connection,
         &mut session_events,
-        folder.clone(),
+        folder,
         session,
         &work_progress,
     );
@@ -306,8 +306,11 @@ fn harvest(session: &mut Active<'_>) -> Replay {
     let mut replay = Replay::default();
     while let Ok(event) = session.events.try_recv() {
         match event {
-            SessionEvent::Notification(notification) => {
-                if let Some(chunk) = map::user_message(&notification.update) {
+            SessionEvent::Notification(notification) => match notification.update {
+                SessionUpdate::UserMessageChunk(content) => {
+                    let Some(chunk) = map::chunk(content) else {
+                        continue;
+                    };
                     match replay.messages.last_mut() {
                         Some((last_id, text))
                             if last_id.is_some() && *last_id == chunk.message_id =>
@@ -316,10 +319,13 @@ fn harvest(session: &mut Active<'_>) -> Replay {
                         }
                         _ => replay.messages.push((chunk.message_id, chunk.text)),
                     }
-                } else if let Some(map::Update::Cursor(cursor)) = map::read(&notification.update) {
-                    replay.cursors.push(cursor);
                 }
-            }
+                update => {
+                    if let Some(map::Update::Cursor(cursor)) = map::read(update) {
+                        replay.cursors.push(cursor);
+                    }
+                }
+            },
             SessionEvent::Request(_, responder)
             | SessionEvent::UnknownRequest { responder, .. } => {
                 let _ = responder.respond_error(RpcError::method_not_found());

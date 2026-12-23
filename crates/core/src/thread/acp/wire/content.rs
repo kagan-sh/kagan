@@ -1,4 +1,4 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -282,40 +282,40 @@ impl McpServerStdio {
 
 #[derive(Serialize, Debug)]
 #[serde(rename_all = "camelCase")]
-pub(crate) struct NewSessionRequest {
-    pub(crate) cwd: PathBuf,
-    pub(crate) mcp_servers: Vec<McpServerStdio>,
+pub(crate) struct NewSessionRequest<'a> {
+    pub(crate) cwd: &'a Path,
+    pub(crate) mcp_servers: &'a [McpServerStdio],
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub(crate) system_prompt: Option<SystemPrompt>,
+    pub(crate) system_prompt: Option<&'a SystemPrompt>,
     #[serde(rename = "_meta", skip_serializing_if = "Option::is_none")]
-    pub(crate) meta: Option<Meta>,
+    pub(crate) meta: Option<&'a Meta>,
 }
 
 #[derive(Serialize, Debug)]
 #[serde(rename_all = "camelCase")]
-pub(crate) struct LoadSessionRequest {
-    pub(crate) session_id: String,
-    pub(crate) cwd: PathBuf,
-    pub(crate) mcp_servers: Vec<McpServerStdio>,
+pub(crate) struct LoadSessionRequest<'a> {
+    pub(crate) session_id: &'a str,
+    pub(crate) cwd: &'a Path,
+    pub(crate) mcp_servers: &'a [McpServerStdio],
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub(crate) system_prompt: Option<SystemPrompt>,
+    pub(crate) system_prompt: Option<&'a SystemPrompt>,
     #[serde(rename = "_meta", skip_serializing_if = "Option::is_none")]
-    pub(crate) meta: Option<Meta>,
+    pub(crate) meta: Option<&'a Meta>,
 }
 
 #[derive(Serialize, Debug)]
 #[serde(rename_all = "camelCase")]
-pub(crate) struct ForkSessionRequest {
-    pub(crate) session_id: String,
+pub(crate) struct ForkSessionRequest<'a> {
+    pub(crate) session_id: &'a str,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub(crate) cursor_id: Option<String>,
-    pub(crate) cwd: PathBuf,
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub(crate) mcp_servers: Vec<McpServerStdio>,
+    pub(crate) cursor_id: Option<&'a str>,
+    pub(crate) cwd: &'a Path,
+    #[serde(skip_serializing_if = "<[_]>::is_empty")]
+    pub(crate) mcp_servers: &'a [McpServerStdio],
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub(crate) system_prompt: Option<SystemPrompt>,
+    pub(crate) system_prompt: Option<&'a SystemPrompt>,
     #[serde(rename = "_meta", skip_serializing_if = "Option::is_none")]
-    pub(crate) meta: Option<Meta>,
+    pub(crate) meta: Option<&'a Meta>,
 }
 
 #[derive(Deserialize, Debug, Clone)]
@@ -349,40 +349,17 @@ pub(crate) struct LoadSessionResponse {
 
 #[derive(Serialize, Debug)]
 #[serde(rename_all = "camelCase")]
-pub(crate) struct SetSessionModeRequest {
-    pub(crate) session_id: String,
-    pub(crate) mode_id: String,
-}
-
-impl SetSessionModeRequest {
-    pub(crate) fn new(session_id: impl Into<String>, mode_id: impl Into<String>) -> Self {
-        Self {
-            session_id: session_id.into(),
-            mode_id: mode_id.into(),
-        }
-    }
+pub(crate) struct SetSessionModeRequest<'a> {
+    pub(crate) session_id: &'a str,
+    pub(crate) mode_id: &'a str,
 }
 
 #[derive(Serialize, Debug)]
 #[serde(rename_all = "camelCase")]
-pub(crate) struct SetSessionConfigOptionRequest {
-    pub(crate) session_id: String,
-    pub(crate) config_id: String,
-    pub(crate) value: String,
-}
-
-impl SetSessionConfigOptionRequest {
-    pub(crate) fn new(
-        session_id: impl Into<String>,
-        config_id: impl Into<String>,
-        value: impl Into<String>,
-    ) -> Self {
-        Self {
-            session_id: session_id.into(),
-            config_id: config_id.into(),
-            value: value.into(),
-        }
-    }
+pub(crate) struct SetSessionConfigOptionRequest<'a> {
+    pub(crate) session_id: &'a str,
+    pub(crate) config_id: &'a str,
+    pub(crate) value: &'a str,
 }
 
 #[derive(Serialize, Debug)]
