@@ -65,12 +65,12 @@ pub(super) fn rows_and_layout(
 }
 
 fn refresh_indicators(rows: &mut [Row], cx: &App) {
-    let client = crate::HostClient::global(cx);
+    let indicators = crate::HostClient::global(cx).thread_indicators(cx);
     for row in rows {
         if let Kind::Thread { id, indicator, .. } = &mut row.kind
-            && let Some(record) = client.thread(id, cx)
+            && let Some(next) = indicators.get(id)
         {
-            *indicator = client.thread_indicator(&record, cx);
+            *indicator = *next;
         }
     }
 }

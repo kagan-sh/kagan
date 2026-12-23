@@ -1,4 +1,4 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -77,6 +77,38 @@ impl Workspace {
             |waiting| matches!(&waiting.kind, super::WaitingKind::Thread(id) if id == &thread.id),
         );
         self.thread_indicator_with(thread, asked, cx)
+    }
+    #[must_use]
+    pub fn thread_indicators(&self, cx: &App) -> HashMap<ThreadId, ThreadIndicator> {
+        let asked: HashSet<&ThreadId> = self
+            .pending
+            .values()
+            .filter_map(|waiting| match &waiting.kind {
+                super::WaitingKind::Thread(id) => Some(id),
+                super::WaitingKind::Standalone(_) => None,
+            })
+            .collect();
+        let ended: HashSet<&ThreadId> = self
+            .runs
+            .iter()
+            .filter(|(_, run)| run.end.as_ref().is_some_and(crate::end::End::shows_mark))
+            .map(|(id, _)| id)
+            .collect();
+        self.threads
+            .iter()
+            .map(|(id, thread)| {
+                let thread = thread.read(cx);
+                let indicator = ThreadIndicator::of(
+                    thread.record(),
+                    ThreadActivity {
+                        busy: thread.busy(),
+                        ended: ended.contains(id),
+                        asked: asked.contains(id),
+                    },
+                );
+                (id.clone(), indicator)
+            })
+            .collect()
     }
     #[must_use]
     pub fn thread_indicator_with(

@@ -24,7 +24,7 @@ mod web_page;
 use gpui::{App, Task};
 
 pub use brand::{Assets, prepare_window};
-pub use host_client::{HostClient, InProcessHost, RemoteHostClient, RemoteTarget};
+pub use host_client::{HostClient, RemoteHostClient, RemoteTarget};
 pub use presentation::{Presentation, set_presentation};
 
 /// Sets up the Workbench theme. Call once, after `kg_core::Workspace::open`

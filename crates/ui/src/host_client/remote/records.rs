@@ -1,8 +1,21 @@
+use std::collections::{HashMap, HashSet};
+
 use super::{RemoteHostClient, read_lock};
 use kg_domain::{
     Environment, EnvironmentId, Project, ProjectId, Thread, ThreadActivity, ThreadId,
     ThreadIndicator,
 };
+
+fn indicator(thread: &Thread, asked: bool) -> ThreadIndicator {
+    ThreadIndicator::of(
+        thread,
+        ThreadActivity {
+            busy: thread.status.live(),
+            ended: false,
+            asked,
+        },
+    )
+}
 
 impl RemoteHostClient {
     #[must_use]
@@ -41,13 +54,27 @@ impl RemoteHostClient {
             .pending
             .iter()
             .any(|pending| pending.thread_id == thread.id);
-        ThreadIndicator::of(
-            thread,
-            ThreadActivity {
-                busy: false,
-                ended: false,
-                asked,
-            },
-        )
+        indicator(thread, asked)
+    }
+
+    #[must_use]
+    pub fn thread_indicators(&self) -> HashMap<ThreadId, ThreadIndicator> {
+        let state = read_lock(&self.handle.inner.state);
+        let asked: HashSet<&ThreadId> = state
+            .pending
+            .iter()
+            .map(|pending| &pending.thread_id)
+            .collect();
+        state
+            .snapshot
+            .threads
+            .iter()
+            .map(|thread| {
+                (
+                    thread.id.clone(),
+                    indicator(thread, asked.contains(&thread.id)),
+                )
+            })
+            .collect()
     }
 }

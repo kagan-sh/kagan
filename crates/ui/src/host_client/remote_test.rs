@@ -208,6 +208,84 @@ async fn remote_client_handshakes_and_caches_initial_snapshot(cx: &mut TestAppCo
 }
 
 #[gpui::test]
+fn remote_client_thread_indicators_follow_sidebar_precedence(cx: &mut TestAppContext) {
+    let _data = setup(cx);
+    let mut threads = Vec::new();
+    let mut thread = sample_thread("thr_asked", "prj");
+    thread.status = ThreadStatus::Error;
+    threads.push(thread);
+    let mut thread = sample_thread("thr_failed", "prj");
+    thread.status = ThreadStatus::Error;
+    threads.push(thread);
+    let mut thread = sample_thread("thr_stopping", "prj");
+    thread.status = ThreadStatus::Stopping;
+    threads.push(thread);
+    let mut thread = sample_thread("thr_active", "prj");
+    thread.status = ThreadStatus::Active;
+    threads.push(thread);
+    let mut thread = sample_thread("thr_starting", "prj");
+    thread.status = ThreadStatus::Starting;
+    threads.push(thread);
+    let mut thread = sample_thread("thr_unread", "prj");
+    thread.latest_attention_at = Timestamp(1);
+    threads.push(thread);
+    let mut thread = sample_thread("thr_idle", "prj");
+    thread.last_read_at = Some(Timestamp(0));
+    thread.latest_attention_at = Timestamp(0);
+    threads.push(thread);
+    let pending = vec![PendingInteraction {
+        id: PendingInteractionId("int_asked".into()),
+        thread_id: ThreadId("thr_asked".into()),
+        title: "Allow?".into(),
+        options: Vec::new(),
+        fields: None,
+        detail: None,
+        other: false,
+        created_at: Timestamp(0),
+    }];
+    let (addr, server) = spawn_server(None, move |mut stream, _reader| {
+        write_frame(
+            &mut stream,
+            &HostFrame::Snapshot {
+                generation: 1,
+                projects: Vec::new(),
+                threads,
+                environments: Vec::new(),
+                pending,
+            },
+        );
+    });
+    let remote = RemoteHostClient::connect(loopback(addr, None)).unwrap();
+    cx.update(|cx| HostClient::install_remote(remote.clone(), cx));
+    crate::tests::kagan::wait_until(cx, |cx| {
+        cx.update(|cx| HostClient::global(cx).snapshot(cx).generation == 1)
+    });
+    let expected = [
+        ("thr_asked", ThreadIndicator::Needs),
+        ("thr_failed", ThreadIndicator::Failed),
+        ("thr_stopping", ThreadIndicator::Working),
+        ("thr_active", ThreadIndicator::Working),
+        ("thr_starting", ThreadIndicator::Working),
+        ("thr_unread", ThreadIndicator::Unread),
+        ("thr_idle", ThreadIndicator::Idle),
+    ];
+    cx.update(|cx| {
+        let client = HostClient::global(cx);
+        let indicators = client.thread_indicators(cx);
+        let remote_indicators = remote.thread_indicators();
+        for (name, want) in expected {
+            let id = ThreadId(name.into());
+            let thread = client.thread(&id, cx).expect("thread in snapshot");
+            assert_eq!(client.thread_indicator(&thread, cx), want, "{name}");
+            assert_eq!(remote.thread_indicator(&thread), want, "{name}");
+            assert_eq!(indicators.get(&id), Some(&want), "{name}");
+            assert_eq!(remote_indicators.get(&id), Some(&want), "{name}");
+        }
+    });
+    server.join().unwrap();
+}
+
+#[gpui::test]
 fn remote_client_multiplexes_dispatch_replies_out_of_order(cx: &mut TestAppContext) {
     let _data = setup(cx);
     let (addr, server) = spawn_server(None, |mut stream, mut reader| {

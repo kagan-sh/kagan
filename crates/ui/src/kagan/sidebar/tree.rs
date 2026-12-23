@@ -4,12 +4,13 @@ use crate::kagan::sidebar::{
     state::{Kind, Row, Shows, Sidebar},
 };
 use gpui::{App, SharedString};
-use kg_domain::{ProjectId, Thread, ThreadId};
-use std::collections::{BTreeMap, BTreeSet};
+use kg_domain::{ProjectId, Thread, ThreadActivity, ThreadId, ThreadIndicator};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 struct Scope<'a> {
     sidebar: &'a Sidebar,
     client: crate::HostClient,
+    indicators: HashMap<ThreadId, ThreadIndicator>,
     cx: &'a App,
     shown: Option<ThreadId>,
 }
@@ -22,9 +23,12 @@ pub(super) fn sidebar_rows(sidebar: &Sidebar, shows: &Shows, cx: &App) -> Vec<Ro
     } else {
         shows.thread.clone()
     };
+    let client = crate::HostClient::global(cx);
+    let indicators = client.thread_indicators(cx);
     let scope = Scope {
         sidebar,
-        client: crate::HostClient::global(cx),
+        client,
+        indicators,
         cx,
         shown: on_screen,
     };
@@ -111,7 +115,11 @@ fn append_thread(
     rows.push(Row {
         kind: Kind::Thread {
             id: thread.id.clone(),
-            indicator: scope.client.thread_indicator(thread, scope.cx),
+            indicator: scope
+                .indicators
+                .get(&thread.id)
+                .copied()
+                .unwrap_or_else(|| ThreadIndicator::of(thread, ThreadActivity::default())),
             pinned: thread.pinned,
             muted: thread.notify == kg_domain::ThreadNotify::Muted,
             depth,

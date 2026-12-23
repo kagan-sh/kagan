@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
 use gpui::{App, Entity, Global, Task};
@@ -10,12 +10,10 @@ use kg_domain::{
 use kg_protocol::GridSnapshot;
 use serde_json::Value;
 
-mod in_process;
 mod remote;
 #[cfg(test)]
 mod remote_test;
 
-pub use in_process::InProcessHost;
 pub use remote::{RemoteHostClient, RemoteTarget};
 
 #[derive(Clone, Debug)]
@@ -25,7 +23,7 @@ pub struct HostClient {
 
 #[derive(Clone, Debug)]
 enum HostTransport {
-    InProcess(InProcessHost),
+    InProcess(Entity<Workspace>),
     Remote(RemoteHostClient),
 }
 
@@ -35,7 +33,7 @@ impl HostClient {
     pub fn install_in_process(cx: &mut App) {
         let workspace = Workspace::global(cx);
         cx.set_global(Self {
-            transport: HostTransport::InProcess(InProcessHost::new(workspace)),
+            transport: HostTransport::InProcess(workspace),
         });
     }
 
@@ -65,7 +63,7 @@ impl HostClient {
     #[must_use]
     pub fn workspace(&self) -> Option<&Entity<Workspace>> {
         match &self.transport {
-            HostTransport::InProcess(host) => Some(host.workspace()),
+            HostTransport::InProcess(workspace) => Some(workspace),
             HostTransport::Remote(_) => None,
         }
     }
@@ -73,14 +71,14 @@ impl HostClient {
     #[must_use]
     pub fn snapshot(&self, cx: &App) -> Arc<WorkspaceSnapshot> {
         match &self.transport {
-            HostTransport::InProcess(host) => host.snapshot(cx),
+            HostTransport::InProcess(workspace) => workspace.read(cx).snapshot(cx),
             HostTransport::Remote(remote) => remote.snapshot(),
         }
     }
 
     pub fn dispatch(&self, op: Op, cx: &mut App) -> Task<Result<OpResult, OpError>> {
         match &self.transport {
-            HostTransport::InProcess(host) => host.dispatch(op, cx),
+            HostTransport::InProcess(_) => Workspace::dispatch(op, cx),
             HostTransport::Remote(remote) => remote.dispatch(op, cx),
         }
     }
@@ -92,7 +90,7 @@ impl HostClient {
         cx: &mut App,
     ) -> Task<Result<OpResult, OpError>> {
         match &self.transport {
-            HostTransport::InProcess(host) => host.dispatch_with_origin(op, origin, cx),
+            HostTransport::InProcess(_) => Workspace::dispatch_with_origin(op, origin, cx),
             HostTransport::Remote(_) => Task::ready(Err(OpError::Invalid(
                 "custom message origins over remote host are not supported yet".into(),
             ))),
@@ -108,8 +106,8 @@ impl HostClient {
         cx: &mut App,
     ) -> Task<Result<OpResult, OpError>> {
         match &self.transport {
-            HostTransport::InProcess(host) => {
-                host.answer(thread_id, interaction_id, option_id, fields, cx)
+            HostTransport::InProcess(_) => {
+                Workspace::answer_fields(thread_id, interaction_id, option_id, fields, cx)
             }
             HostTransport::Remote(remote) => {
                 remote.answer(thread_id, interaction_id, option_id, fields, cx)
@@ -124,7 +122,9 @@ impl HostClient {
         cx: &mut App,
     ) -> Task<Result<OpResult, OpError>> {
         match &self.transport {
-            HostTransport::InProcess(host) => host.answer_standalone(interaction_id, option_id, cx),
+            HostTransport::InProcess(_) => {
+                Workspace::answer_standalone(interaction_id, option_id, cx)
+            }
             HostTransport::Remote(remote) => {
                 remote.answer_standalone(interaction_id, option_id, cx)
             }
@@ -138,7 +138,9 @@ impl HostClient {
         cx: &mut App,
     ) -> Task<Result<OpResult, OpError>> {
         match &self.transport {
-            HostTransport::InProcess(host) => host.cancel_question(thread_id, interaction_id, cx),
+            HostTransport::InProcess(_) => {
+                Workspace::cancel_question(thread_id, interaction_id, cx)
+            }
             HostTransport::Remote(_) => Task::ready(Err(OpError::Invalid(
                 "cancelling a question over remote host is not supported yet".into(),
             ))),
@@ -148,7 +150,7 @@ impl HostClient {
     #[must_use]
     pub fn grid(&self, thread_id: &ThreadId, terminal: Option<u32>, cx: &App) -> Option<Arc<Grid>> {
         match &self.transport {
-            HostTransport::InProcess(host) => host.grid(thread_id, terminal, cx),
+            HostTransport::InProcess(workspace) => workspace.read(cx).grid(thread_id, terminal),
             HostTransport::Remote(_) => None,
         }
     }
@@ -159,7 +161,10 @@ impl HostClient {
         cx: &mut App,
     ) -> Task<Result<Option<GridSnapshot>, OpError>> {
         match &self.transport {
-            HostTransport::InProcess(host) => host.grid_snapshot(thread_id, cx),
+            HostTransport::InProcess(workspace) => Task::ready(Ok(workspace
+                .read(cx)
+                .grid(thread_id, None)
+                .map(|grid| GridSnapshot::from(grid.as_ref())))),
             HostTransport::Remote(remote) => remote.grid_snapshot(thread_id, cx),
         }
     }
@@ -167,7 +172,7 @@ impl HostClient {
     #[must_use]
     pub fn subscribe_events(&self, cx: &App) -> CoreEventSubscription {
         match &self.transport {
-            HostTransport::InProcess(host) => host.subscribe_events(cx),
+            HostTransport::InProcess(workspace) => workspace.read(cx).subscribe_events(),
             HostTransport::Remote(remote) => remote.subscribe_events(),
         }
     }
@@ -175,7 +180,10 @@ impl HostClient {
     #[must_use]
     pub fn thread(&self, id: &ThreadId, cx: &App) -> Option<Thread> {
         match &self.transport {
-            HostTransport::InProcess(host) => host.thread(id, cx),
+            HostTransport::InProcess(workspace) => workspace
+                .read(cx)
+                .thread(id)
+                .map(|thread| thread.read(cx).record().clone()),
             HostTransport::Remote(remote) => remote.thread(id),
         }
     }
@@ -183,7 +191,10 @@ impl HostClient {
     #[must_use]
     pub fn project(&self, id: &ProjectId, cx: &App) -> Option<Project> {
         match &self.transport {
-            HostTransport::InProcess(host) => host.project(id, cx),
+            HostTransport::InProcess(workspace) => workspace
+                .read(cx)
+                .project(id)
+                .map(|project| project.read(cx).record().clone()),
             HostTransport::Remote(remote) => remote.project(id),
         }
     }
@@ -191,7 +202,10 @@ impl HostClient {
     #[must_use]
     pub fn environment(&self, id: &EnvironmentId, cx: &App) -> Option<Environment> {
         match &self.transport {
-            HostTransport::InProcess(host) => host.environment(id, cx),
+            HostTransport::InProcess(workspace) => workspace
+                .read(cx)
+                .environment(id)
+                .map(|environment| environment.read(cx).record().clone()),
             HostTransport::Remote(remote) => remote.environment(id),
         }
     }
@@ -199,15 +213,23 @@ impl HostClient {
     #[must_use]
     pub fn thread_indicator(&self, thread: &Thread, cx: &App) -> ThreadIndicator {
         match &self.transport {
-            HostTransport::InProcess(host) => host.thread_indicator(thread, cx),
+            HostTransport::InProcess(workspace) => workspace.read(cx).thread_indicator(thread, cx),
             HostTransport::Remote(remote) => remote.thread_indicator(thread),
+        }
+    }
+
+    #[must_use]
+    pub fn thread_indicators(&self, cx: &App) -> HashMap<ThreadId, ThreadIndicator> {
+        match &self.transport {
+            HostTransport::InProcess(workspace) => workspace.read(cx).thread_indicators(cx),
+            HostTransport::Remote(remote) => remote.thread_indicators(),
         }
     }
 
     #[must_use]
     pub fn saved_icon_for_line(&self, line: &str, cx: &App) -> Option<Arc<[u8]>> {
         match &self.transport {
-            HostTransport::InProcess(host) => host.saved_icon_for_line(line, cx),
+            HostTransport::InProcess(workspace) => workspace.read(cx).saved_icon_for_line(line),
             HostTransport::Remote(_) => None,
         }
     }
