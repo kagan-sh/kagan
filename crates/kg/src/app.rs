@@ -163,9 +163,7 @@ pub(crate) fn run_with_host_port(
         })
         .context("cannot install signal handler")?;
     }
-    let host: Arc<dyn socket::v1::Host> = Arc::new(AppHost {
-        requests: requests.clone(),
-    });
+    let host: Arc<dyn socket::v1::Host> = Arc::new(AppHost { requests });
     let port = match host_port {
         Some(port) => Some(port),
         None => match non_empty(std::env::var_os("KG_HOST_PORT")) {
