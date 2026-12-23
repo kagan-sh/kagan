@@ -146,10 +146,17 @@ impl Workspace {
                 let handle = crate::workspace::WorkspaceHandle::new(&this, cx);
                 crate::thread::search(&handle, &text, limit, archived).await
             }),
-            Op::Thread(kg_domain::ThreadOp::Run(run)) => cx.spawn(async move |cx| {
-                let handle = crate::workspace::WorkspaceHandle::new(&this, cx);
-                crate::thread::run_with_options(&handle, run, requester, origin).await
-            }),
+            Op::Thread(kg_domain::ThreadOp::Run(run)) => {
+                if let Err(error) = workspace.update(cx, |workspace, _| {
+                    workspace.reserve_preparing(&run.project_id)
+                }) {
+                    return Task::ready(Err(error));
+                }
+                detached(cx, async move |cx| {
+                    let handle = crate::workspace::WorkspaceHandle::new(&this, cx);
+                    crate::thread::run_with_options(&handle, run, requester, origin).await
+                })
+            }
             Op::Automation(op @ (AutomationOp::Add { .. } | AutomationOp::Update { .. }))
                 if requester.is_some()
                     && (matches!(op, AutomationOp::Update { .. })

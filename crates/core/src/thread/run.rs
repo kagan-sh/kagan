@@ -136,20 +136,9 @@ pub(crate) async fn prepare(handle: &WorkspaceHandle, run: Run) -> Result<Prepar
     })
 }
 
-pub(crate) fn start(handle: &WorkspaceHandle, run: Run) -> Result<RuntimeTask<RunOutcome>> {
-    let project = run.project_id.clone();
-    let removing = handle.read(|workspace, _| workspace.removing_projects.contains(&project))?;
-    if removing {
-        return Err(OpError::Invalid("this project is being removed".into()));
-    }
-    handle.update(|workspace, _| {
-        *workspace
-            .preparing_projects
-            .entry(project.clone())
-            .or_default() += 1;
-    })?;
+pub(crate) fn start(handle: &WorkspaceHandle, run: Run) -> RuntimeTask<RunOutcome> {
+    let task_project = run.project_id.clone();
     let (reply, receive) = oneshot::channel();
-    let task_project = project.clone();
     handle
         .spawn(move |handle| async move {
             let outcome = start_run(&handle, run).await;
@@ -157,14 +146,22 @@ pub(crate) fn start(handle: &WorkspaceHandle, run: Run) -> Result<RuntimeTask<Ru
             let _ = reply.send(outcome);
         })
         .detach();
-    Ok(handle.spawn(move |_| async move {
+    handle.spawn(move |_| async move {
         receive
             .await
             .unwrap_or((None, Err(closed("workspace closed"))))
-    }))
+    })
 }
 
 impl Workspace {
+    pub(crate) fn reserve_preparing(&mut self, project: &ProjectId) -> Result<()> {
+        if self.removing_projects.contains(project) {
+            return Err(OpError::Invalid("this project is being removed".into()));
+        }
+        *self.preparing_projects.entry(project.clone()).or_default() += 1;
+        Ok(())
+    }
+
     fn finish_preparing(&mut self, project: &ProjectId) {
         let Some(count) = self.preparing_projects.get_mut(project) else {
             return;

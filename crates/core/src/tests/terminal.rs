@@ -782,6 +782,18 @@ async fn an_archived_terminal_says_to_restore_it_instead_of_naming_its_id(cx: &m
         pasted.to_string(),
         "this thread is archived; restore it to type"
     );
+
+    let scrolled = op(
+        Op::Thread(ThreadOp::Scroll {
+            id: started.id.clone(),
+            terminal: None,
+            lines: 1,
+        }),
+        cx,
+    )
+    .await
+    .unwrap_err();
+    assert!(matches!(scrolled, OpError::NotFound(_)), "{scrolled}");
 }
 
 #[cfg(unix)]

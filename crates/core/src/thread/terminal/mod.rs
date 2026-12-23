@@ -221,7 +221,7 @@ pub(crate) fn run(
         } else {
             workspace
                 .shown(id)
-                .ok_or_else(|| no_screen(id, archived))
+                .ok_or_else(|| missing("thread", id))
                 .map(|shown| act(shown.running(), shown.view(), op))
         }?
         .map_err(|error| refused(&error));

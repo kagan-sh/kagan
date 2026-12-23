@@ -105,6 +105,17 @@ impl WorkspaceHandle {
         entity.read_with(&self.cx, read)
     }
 
+    pub(crate) fn read_weak<T, R>(
+        &self,
+        entity: &WeakEntity<T>,
+        read: impl FnOnce(&T, &App) -> R,
+    ) -> Result<R>
+    where
+        T: 'static,
+    {
+        entity.read_with(&self.cx, read).map_err(closed)
+    }
+
     pub(crate) fn update_entity<T, R>(
         &self,
         entity: &Entity<T>,

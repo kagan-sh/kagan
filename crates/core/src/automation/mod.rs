@@ -236,7 +236,13 @@ async fn fire(
         prompt_file: None,
         metadata: None,
     };
-    let result = crate::thread::run_with_options(handle, Box::new(run), None, None).await;
+    let reserved = handle
+        .update(|workspace, _| workspace.reserve_preparing(&run.project_id))
+        .and_then(|result| result);
+    let result = match reserved {
+        Ok(()) => crate::thread::run_with_options(handle, Box::new(run), None, None).await,
+        Err(error) => Err(error),
+    };
     let named = match &result {
         Ok(OpResult::Thread(record)) => Some(record.id.clone()),
         _ => None,

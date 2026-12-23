@@ -100,22 +100,20 @@ pub(crate) fn run_with_options(
 ) -> RuntimeTask<Result<OpResult>> {
     let options = run.options.clone();
     let prompt = run.prompt.clone();
-    match run::start(handle, *run) {
-        Ok(started) => handle.spawn(move |handle| async move {
-            let (thread, result) = started.await;
-            let result = result?;
-            if let Some(id) = &thread {
-                if !options.is_empty() {
-                    choose_options(&handle, id, &options, requester).await?;
-                }
-                if let Some(text) = &prompt {
-                    acp::prompt(&handle, id, text, Vec::new(), origin).await?;
-                }
+    let started = run::start(handle, *run);
+    handle.spawn(move |handle| async move {
+        let (thread, result) = started.await;
+        let result = result?;
+        if let Some(id) = &thread {
+            if !options.is_empty() {
+                choose_options(&handle, id, &options, requester).await?;
             }
-            Ok(result)
-        }),
-        Err(error) => RuntimeTask::ready(Err(error)),
-    }
+            if let Some(text) = &prompt {
+                acp::prompt(&handle, id, text, Vec::new(), origin).await?;
+            }
+        }
+        Ok(result)
+    })
 }
 
 async fn set_notify(

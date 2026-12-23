@@ -151,7 +151,7 @@ fn wait_in(
     id: ThreadId,
     timeout_ms: u64,
 ) -> RuntimeTask<Result<OpResult>> {
-    let Ok(thread) = handle.thread(&id) else {
+    let Ok(entity) = handle.thread(&id) else {
         return RuntimeTask::ready(Err(missing("thread", &id)));
     };
     let Ok(runtime) = handle.runtime() else {
@@ -171,7 +171,7 @@ fn wait_in(
     let (wake_tx, wake_rx) = async_channel::unbounded();
     let mut saw_busy = false;
     let mut saw_end = false;
-    let busy_watch = handle.observe_thread(&thread, move |thread| {
+    let busy_watch = handle.observe_thread(&entity, move |thread| {
         // A stop while starting writes no event. An end logged before subscribe still changes the row.
         if let Some(reason) = ended(thread.record.status) {
             if !saw_end {
@@ -183,11 +183,12 @@ fn wait_in(
             let _ = wake_tx.try_send(Wake::Busy);
         }
     });
+    let thread = entity.downgrade();
     handle.spawn(move |handle| async move {
         let _events = events;
         let _busy_watch = busy_watch;
         let (status, busy) =
-            handle.read_entity(&thread, |thread, _| (thread.record.status, thread.busy));
+            handle.read_weak(&thread, |thread, _| (thread.record.status, thread.busy))?;
         if let Some(reason) = ended(status) {
             return Ok(OpResult::Wait(reason));
         }
@@ -203,13 +204,13 @@ fn wait_in(
             };
             match hit {
                 Hit::Timeout => {
-                    let status = handle.read_entity(&thread, |thread, _| thread.record.status);
+                    let status = handle.read_weak(&thread, |thread, _| thread.record.status)?;
                     let reason = ended(status).unwrap_or(WaitOutcome::Timeout);
                     return Ok(OpResult::Wait(reason));
                 }
                 Hit::Armed => {
                     let (status, still) = handle
-                        .read_entity(&thread, |thread, _| (thread.record.status, thread.busy));
+                        .read_weak(&thread, |thread, _| (thread.record.status, thread.busy))?;
                     if let Some(reason) = ended(status) {
                         return Ok(OpResult::Wait(reason));
                     }
