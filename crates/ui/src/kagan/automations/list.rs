@@ -161,8 +161,8 @@ fn seal(program: &str, id: &kg_domain::AutomationId, cx: &App) -> AnyElement {
             .size(px(almanac::SEAL_MARK))
             .text_color(muted)
             .into_any_element()
-    } else if let Some(bytes) = kg_core::Workspace::try_global(cx)
-        .and_then(|workspace| workspace.read(cx).saved_icon_for_line(program))
+    } else if let Some(bytes) =
+        crate::HostClient::try_global(cx).and_then(|client| client.saved_icon_for_line(program, cx))
     {
         Icon::default()
             .data(bytes.as_ref())
@@ -378,7 +378,7 @@ fn action_item(id: &'static str, label: &'static str) -> PopupMenuItem {
 }
 
 fn threads(cx: &App) -> Vec<Thread> {
-    kg_core::Workspace::global(cx).read(cx).sidebar(cx).threads
+    crate::HostClient::global(cx).sidebar(cx).threads
 }
 
 // The sentence as one string, for the row's reported value.

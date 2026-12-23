@@ -1,15 +1,18 @@
 use std::collections::{BTreeMap, HashMap};
+use std::path::PathBuf;
 use std::sync::Arc;
 
-use gpui::{App, AppContext as _, Context, Entity, EventEmitter, Global, Subscription, Task};
+use gpui::{
+    App, AppContext as _, Context, Entity, EventEmitter, Global, Subscription, Task, Window,
+};
 use kg_core::{
     Approval, CoreEvent, CoreEventItem, CoreEventSubscription, Grid, Workspace, WorkspaceEvent,
     WorkspaceSnapshot,
 };
 use kg_domain::{
-    Environment, EnvironmentId, Forks, MessageOrigin, Op, OpError, OpResult, PendingInteractionId,
-    Project, ProjectId, QueuedMessage, Sidebar, Thread, ThreadId, ThreadIndicator, ThreadStatus,
-    Timestamp,
+    Environment, EnvironmentId, Forks, Keymap, MessageOrigin, Op, OpError, OpResult,
+    PendingInteractionId, Project, ProjectId, QueuedMessage, Sidebar, Thread, ThreadId,
+    ThreadIndicator, ThreadStatus, Timestamp,
 };
 use kg_protocol::GridSnapshot;
 use serde_json::Value;
@@ -252,6 +255,21 @@ impl HostClient {
         })
     }
 
+    pub fn subscribe_workspace_in<T, F>(
+        &self,
+        window: &mut Window,
+        cx: &mut Context<T>,
+        mut on_event: F,
+    ) -> Subscription
+    where
+        T: 'static,
+        F: FnMut(&mut T, &WorkspaceEvent, &mut Window, &mut Context<T>) + 'static,
+    {
+        cx.subscribe_in(&self.events, window, move |this, _, event, window, cx| {
+            on_event(this, event, window, cx);
+        })
+    }
+
     #[must_use]
     pub fn approvals(&self, cx: &App) -> Vec<Approval> {
         match &self.transport {
@@ -355,6 +373,47 @@ impl HostClient {
         match &self.transport {
             HostTransport::InProcess(workspace) => workspace.read(cx).clock_now(),
             HostTransport::Remote(_) => Timestamp(kg_domain::unix_now().saturating_mul(1000)),
+        }
+    }
+
+    #[must_use]
+    pub fn data_dir(&self, cx: &App) -> PathBuf {
+        match &self.transport {
+            HostTransport::InProcess(workspace) => workspace.read(cx).data_dir().to_path_buf(),
+            HostTransport::Remote(_) => PathBuf::new(),
+        }
+    }
+
+    #[must_use]
+    pub fn keymap(&self, cx: &App) -> Keymap {
+        match &self.transport {
+            HostTransport::InProcess(workspace) => workspace.read(cx).keymap().clone(),
+            HostTransport::Remote(_) => Keymap::default(),
+        }
+    }
+
+    #[must_use]
+    pub fn keymap_error(&self, cx: &App) -> Option<String> {
+        match &self.transport {
+            HostTransport::InProcess(workspace) => {
+                workspace.read(cx).keymap_error().map(str::to_owned)
+            }
+            HostTransport::Remote(_) => None,
+        }
+    }
+
+    pub fn approve_setup(
+        &self,
+        project_id: ProjectId,
+        hash: &str,
+        run: bool,
+        cx: &mut App,
+    ) -> Task<Result<(), OpError>> {
+        match &self.transport {
+            HostTransport::InProcess(_) => Workspace::approve_setup(project_id, hash, run, cx),
+            HostTransport::Remote(_) => Task::ready(Err(OpError::Invalid(
+                "approving a setup script over a remote host is not supported yet".into(),
+            ))),
         }
     }
 

@@ -5,7 +5,7 @@ use gpui::{
     AppContext as _, Context, InteractiveElement as _, IntoElement, ParentElement as _, Render,
     SharedString, Styled as _, Subscription, Task, Window, div, px,
 };
-use kg_core::{Workspace, WorkspaceEvent};
+use kg_core::WorkspaceEvent;
 use kg_domain::{EnvOp, Op, OpResult, ProjectId};
 use kg_kit::component::input::{Input, InputState};
 use kg_kit::component::{ActiveTheme as _, Sizable as _, h_flex, v_flex};
@@ -36,15 +36,11 @@ impl Variables {
                 .masked(true)
                 .placeholder("Value (hidden)")
         });
-        let stored = cx.subscribe_in(
-            &Workspace::global(cx),
-            window,
-            |this, _, event: &WorkspaceEvent, _, cx| {
-                if matches!(event, WorkspaceEvent::Changed) {
-                    this.reload(cx);
-                }
-            },
-        );
+        let stored = crate::HostClient::global(cx).subscribe_workspace(cx, |this, event, cx| {
+            if matches!(event, WorkspaceEvent::Changed) {
+                this.reload(cx);
+            }
+        });
         let mut variables = Self {
             scope,
             names: Vec::new(),
@@ -60,7 +56,7 @@ impl Variables {
     }
 
     pub(super) fn reload(&mut self, cx: &mut Context<Self>) {
-        let task = Workspace::dispatch(
+        let task = crate::kagan::dispatch::send(
             Op::Env(EnvOp::List {
                 project_id: self.scope.clone(),
             }),
@@ -100,7 +96,7 @@ impl Variables {
     }
 
     fn send(&mut self, op: Op, window: &mut Window, cx: &mut Context<Self>) {
-        let task = Workspace::dispatch(op, cx);
+        let task = crate::kagan::dispatch::send(op, cx);
         self.change = Some(cx.spawn_in(window, async move |this, cx| {
             let result = task.await;
             _ = this.update_in(cx, |this, window, cx| {

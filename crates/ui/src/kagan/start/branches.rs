@@ -3,7 +3,6 @@ use crate::kagan::start::state::{
     BranchPick, Branches, FolderUse, Panel, ProjectIntent, StartFolder, base_of,
 };
 use gpui::{AppContext as _, Context, Window};
-use kg_core::Workspace;
 use kg_domain::{
     EnvironmentOp, EnvironmentSpec, EnvironmentStatus, Op, OpResult, ProjectBranch, ProjectId,
     ProjectKind, Run, ThreadOp,
@@ -176,20 +175,18 @@ impl Kagan {
             self.start.busy = FolderUse::Free;
             return;
         };
-        let paths: Vec<_> = {
-            let workspace = Workspace::global(cx).read(cx);
-            workspace
-                .thread_records(cx)
-                .into_iter()
-                .filter(|thread| thread.project_id == project && thread.archived_at.is_none())
-                .filter_map(|thread| thread.environment_id)
-                .filter_map(|id| {
-                    let environment = workspace.environment(&id)?;
-                    let record = environment.read(cx).record();
-                    (record.status != EnvironmentStatus::Destroyed).then(|| record.path.clone())
-                })
-                .collect()
-        };
+        let snapshot = crate::HostClient::global(cx).snapshot(cx);
+        let paths: Vec<_> = snapshot
+            .threads
+            .iter()
+            .filter(|thread| thread.project_id == project && thread.archived_at.is_none())
+            .filter_map(|thread| thread.environment_id.as_ref())
+            .filter_map(|id| {
+                let environment = snapshot.environments.iter().find(|env| &env.id == id)?;
+                (environment.status != EnvironmentStatus::Destroyed)
+                    .then(|| environment.path.clone())
+            })
+            .collect();
         cx.spawn(async move |this, cx| {
             let busy = cx
                 .background_spawn(async move {

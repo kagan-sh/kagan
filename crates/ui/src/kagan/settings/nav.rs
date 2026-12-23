@@ -7,7 +7,6 @@ use gpui::{
     KeyDownEvent, ParentElement as _, Pixels, Role, SharedString, StatefulInteractiveElement as _,
     Styled as _, Window, div, point, px,
 };
-use kg_core::Workspace;
 use kg_kit::component::scroll::ScrollableElement as _;
 use kg_kit::component::{ActiveTheme as _, Icon, StyledExt as _, h_flex, v_flex};
 use kg_kit::icons::IconName;
@@ -262,7 +261,7 @@ impl Kagan {
                 // Questions, when it is shown, is child 0 of the content column; the section
                 // heading is always next, the Keyboard page's tools follow it, and then groups.
                 let questions =
-                    usize::from(Workspace::global(cx).read(cx).approvals().next().is_some());
+                    usize::from(!crate::HostClient::global(cx).approvals(cx).is_empty());
                 let tools = usize::from(section == Category::Keyboard);
                 self.select_section(section, window, cx);
                 self.settings.marked = Some(row.clone());

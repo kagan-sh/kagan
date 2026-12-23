@@ -2,7 +2,6 @@ use gpui::{
     AnyElement, App, Context, InteractiveElement as _, IntoElement, ParentElement as _,
     StatefulInteractiveElement as _, Styled as _, div,
 };
-use kg_core::Workspace;
 use kg_domain::{
     Op, OpResult, PreferenceOp, ProgramOp, ProjectId, ProjectKind, SettingsOp, ThreadId,
 };
@@ -67,7 +66,7 @@ impl Kagan {
             prefs.setup_guide = Some(show);
             cx.notify();
         });
-        Workspace::dispatch(
+        crate::kagan::dispatch::send(
             Op::Preference(PreferenceOp::Set {
                 key: kg_domain::prefs::SETUP_GUIDE.into(),
                 value: json!(show),
@@ -87,7 +86,7 @@ impl Kagan {
         if !loaded || !unset {
             return;
         }
-        let listing = Workspace::global(cx).read(cx).sidebar(cx);
+        let listing = crate::HostClient::global(cx).sidebar(cx);
         let used = !listing.threads.is_empty()
             || listing
                 .projects
@@ -112,7 +111,8 @@ impl Kagan {
         if self.agent_scan.is_some() {
             return;
         }
-        let listed = Workspace::dispatch(Op::Program(ProgramOp::Discover { project_id: None }), cx);
+        let listed =
+            crate::kagan::dispatch::send(Op::Program(ProgramOp::Discover { project_id: None }), cx);
         self.agent_scan = Some(cx.spawn(async move |this, cx| {
             let agent_ready = match listed.await {
                 Ok(OpResult::Programs(list)) => Some(list.agent().is_some()),
@@ -302,7 +302,7 @@ fn step(
                 this.show_start(project, window, cx);
             })),
             _ => button.on_click(cx.listener(|_, _, _, cx| {
-                Workspace::dispatch(Op::Settings(SettingsOp::Plugins), cx).detach();
+                crate::kagan::dispatch::send(Op::Settings(SettingsOp::Plugins), cx).detach();
             })),
         };
         button.into_any_element()

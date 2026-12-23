@@ -11,7 +11,6 @@ use gpui::{
     ParentElement as _, Role, SharedString, StatefulInteractiveElement as _, Styled as _, Window,
     div, px,
 };
-use kg_core::Workspace;
 use kg_domain::{FIXED_KEYS, Keymap, KeymapAction, PluginId, SHORTCUTS, ShortcutGroup};
 use kg_kit::component::menu::ContextMenuExt as _;
 use kg_kit::component::{ActiveTheme as _, h_flex, v_flex};
@@ -50,7 +49,7 @@ struct Showing {
 pub(super) fn groups(kagan: &Kagan, window: &mut Window, cx: &mut Context<Kagan>) -> Vec<Group> {
     let refused = refused(cx);
     let labels = labels(cx);
-    let keymap = Workspace::global(cx).read(cx).keymap().clone();
+    let keymap = crate::HostClient::global(cx).keymap(cx);
     let showing = Showing {
         query: kagan
             .settings

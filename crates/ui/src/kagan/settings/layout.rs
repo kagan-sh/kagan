@@ -72,10 +72,7 @@ pub(super) fn preset_row(window: &mut Window, cx: &mut App) -> Row {
     let folder = design::Button::secondary("layout-folder", "Open layouts folder")
         .focus(&folder_focus)
         .on_click(|_, _, cx| {
-            let dir = kg_core::Workspace::global(cx)
-                .read(cx)
-                .data_dir()
-                .join("layouts");
+            let dir = crate::HostClient::global(cx).data_dir(cx).join("layouts");
             if let Err(error) = std::fs::create_dir_all(&dir) {
                 kg_core::log::error(format_args!("could not make the layouts folder: {error}"));
                 return;

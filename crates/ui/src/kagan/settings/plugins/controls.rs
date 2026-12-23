@@ -6,7 +6,6 @@ use gpui::{
     InteractiveElement as _, IntoElement, ParentElement as _, PathPromptOptions, SharedString,
     StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, div, px,
 };
-use kg_core::Workspace;
 use kg_domain::PluginId;
 use kg_kit::component::input::{Input, InputEvent, InputState};
 use kg_kit::component::menu::{PopupMenu, PopupMenuItem};
@@ -131,8 +130,7 @@ pub(super) fn project_control(
     cx: &App,
 ) -> (String, AnyElement) {
     let current = value.as_str().unwrap_or_default().to_owned();
-    let projects: Vec<(String, String)> = Workspace::global(cx)
-        .read(cx)
+    let projects: Vec<(String, String)> = crate::HostClient::global(cx)
         .sidebar(cx)
         .projects
         .into_iter()

@@ -2,7 +2,6 @@ use crate::kagan::start::state::{
     Ask, AskBack, BranchPick, Branches, Fold, FolderUse, Panel, ProjectIntent, Reuse, StartState,
 };
 use gpui::{App, AsyncApp, Context, FocusHandle, Window, actions};
-use kg_core::Workspace;
 use kg_domain::{
     EnvironmentOp, EnvironmentStatus, Op, OpError, OpResult, PinnedSetup, ProjectId, ProjectKind,
     SetupFile, ThreadId, ThreadOp,
@@ -32,13 +31,13 @@ impl Reuse {
     // The ended thread's folder, when core would run a new thread in it: the thread is not
     // archived, and the folder must exist, belong to the thread's project, and be ready.
     pub(super) fn of(thread: &ThreadId, cx: &App) -> Option<Self> {
-        let workspace = Workspace::global(cx).read(cx);
-        let record = workspace.thread(thread)?.read(cx).record().clone();
+        let client = crate::HostClient::global(cx);
+        let record = client.thread(thread, cx)?;
         if record.archived_at.is_some() {
             return None;
         }
         let environment_id = record.environment_id.clone()?;
-        let environment = workspace.environment(&environment_id)?.read(cx).record();
+        let environment = client.environment(&environment_id, cx)?;
         if environment.project_id != record.project_id
             || environment.status != EnvironmentStatus::Ready
         {
@@ -166,17 +165,15 @@ async fn pinned_setup(project: ProjectId, rev: String, cx: &mut AsyncApp) -> Opt
 }
 
 fn project_path(project: &ProjectId, cx: &App) -> Option<PathBuf> {
-    Workspace::global(cx)
-        .read(cx)
-        .project(project)
-        .map(|project| project.read(cx).record().path.clone())
+    crate::HostClient::global(cx)
+        .project(project, cx)
+        .map(|project| project.path)
 }
 
 fn project_kind(project: &ProjectId, cx: &App) -> Option<ProjectKind> {
-    Workspace::global(cx)
-        .read(cx)
-        .project(project)
-        .map(|project| project.read(cx).record().kind)
+    crate::HostClient::global(cx)
+        .project(project, cx)
+        .map(|project| project.kind)
 }
 
 // Waits for the new thread to show its prompt, then pastes the text once the screen settles.
@@ -391,7 +388,7 @@ impl Kagan {
     }
 
     pub(super) fn remember_worktree_root(&mut self, cx: &App) {
-        let root = Workspace::global(cx).read(cx).data_dir().join("worktrees");
+        let root = crate::HostClient::global(cx).data_dir(cx).join("worktrees");
         self.start.worktree_root = folder::shown_path(&root);
     }
 

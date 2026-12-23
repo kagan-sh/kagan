@@ -52,7 +52,7 @@ impl Kagan {
         }
         self.start.starting = true;
         let window = window.window_handle();
-        let approve = kg_core::Workspace::approve_setup(project, &hash, run, cx);
+        let approve = crate::HostClient::global(cx).approve_setup(project, &hash, run, cx);
         let task = cx.spawn(async move |this, cx| {
             let wrote = approve.await;
             _ = cx.update_window(window, |_, window, cx| {
