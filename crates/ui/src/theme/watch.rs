@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 
-use gpui::{AppContext as _, Context, Task};
+use gpui::{AppContext as _, AsyncApp, Context, Task, WeakEntity};
 use kg_watch::{Folder, FolderEvent, FolderEventKind, WatchId, Watcher};
 
 use crate::theme::state::ThemeState;
@@ -66,33 +66,18 @@ pub(super) fn spawn(dir: PathBuf, cx: &mut Context<ThemeState>) -> Task<()> {
                 .is_none_or(|armed| armed.target != target || armed.folder != folder)
             {
                 current = None;
-                let (sender, events) = async_channel::unbounded();
-                let armed = open_folder(&target).and_then(|target_folder| {
-                    watcher.watch_folder(target_folder, move |event| {
-                        let _ = sender.try_send(event);
-                    })
-                });
-                let id = match armed {
-                    Ok(id) => id,
+                current = match arm(&watcher, target, folder) {
+                    Ok(armed) => Some(armed),
                     Err(error) if error.kind() == std::io::ErrorKind::NotFound && folder => {
                         continue;
                     }
                     Err(_) => return,
                 };
-                current = Some(Armed {
-                    watcher: watcher.clone(),
-                    id,
-                    target,
-                    folder,
-                    events,
-                });
                 if !folder && dir.is_dir() {
                     current = None;
                     continue;
                 }
-                let read = dir.clone();
-                let user = cx.background_spawn(async move { read_user(&read) }).await;
-                if this.update(cx, |this, cx| this.set_user(user, cx)).is_err() {
+                if reload_user(&this, dir.clone(), cx).await.is_none() {
                     return;
                 }
             }
@@ -111,18 +96,35 @@ pub(super) fn spawn(dir: PathBuf, cx: &mut Context<ThemeState>) -> Task<()> {
                     current = None;
                     continue;
                 }
-                if event.path.extension().is_some_and(|ext| ext == "json") {
-                    let read = dir.clone();
-                    let user = cx.background_spawn(async move { read_user(&read) }).await;
-                    if this.update(cx, |this, cx| this.set_user(user, cx)).is_err() {
-                        return;
-                    }
+                if event.path.extension().is_some_and(|ext| ext == "json")
+                    && reload_user(&this, dir.clone(), cx).await.is_none()
+                {
+                    return;
                 }
             } else if event.path == dir && dir.is_dir() {
                 current = None;
             }
         }
     })
+}
+
+fn arm(watcher: &Watcher, target: PathBuf, folder: bool) -> std::io::Result<Armed> {
+    let (sender, events) = async_channel::unbounded();
+    let id = watcher.watch_folder(open_folder(&target)?, move |event| {
+        let _ = sender.try_send(event);
+    })?;
+    Ok(Armed {
+        watcher: watcher.clone(),
+        id,
+        target,
+        folder,
+        events,
+    })
+}
+
+async fn reload_user(this: &WeakEntity<ThemeState>, dir: PathBuf, cx: &mut AsyncApp) -> Option<()> {
+    let user = cx.background_spawn(async move { read_user(&dir) }).await;
+    this.update(cx, |this, cx| this.set_user(user, cx)).ok()
 }
 
 pub(super) fn read_user(dir: &Path) -> Vec<CatalogEntry> {
