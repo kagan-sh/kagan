@@ -158,10 +158,9 @@ async fn run_now(
             "at most {MAX_CONCURRENT_AUTOMATIONS} automations can run at once"
         )));
     }
-    let firing = automation.clone();
     let saved = database.clone();
     let this = this.clone();
-    cx.spawn(async move |cx| fire(&this, &saved, &firing, RunKind::Manual, cx).await)
+    cx.spawn(async move |cx| fire(&this, &saved, &automation, RunKind::Manual, cx).await)
         .detach();
     let automation = load(database, &id).await?;
     Ok(OpResult::Automation(automation))

@@ -81,8 +81,7 @@ pub(crate) async fn edit_sent(
             cx,
         )
         .await?;
-        let record = thread.read_with(cx, |thread, _| thread.record.clone());
-        if record.archived_at.is_some() {
+        if thread.read_with(cx, |thread, _| thread.record.archived_at.is_some()) {
             return Err(OpError::Invalid(
                 "restore the thread before editing it".into(),
             ));
@@ -167,20 +166,18 @@ async fn edit_target(
         })
         .await?;
     let original = events
-        .iter()
+        .into_iter()
         .find(|event| event.seq == seq)
         .ok_or_else(|| OpError::NotFound(format!("event {seq} not found")))?;
-    let attachments = match &original.kind {
-        EventKind::Message {
-            role: Role::User,
-            attachments,
-            ..
-        } => attachments.clone(),
-        _ => {
-            return Err(OpError::NotFound(format!(
-                "event {seq} is not one of your messages"
-            )));
-        }
+    let EventKind::Message {
+        role: Role::User,
+        attachments,
+        ..
+    } = original.kind
+    else {
+        return Err(OpError::NotFound(format!(
+            "event {seq} is not one of your messages"
+        )));
     };
     let conversation = database
         .conversation(id)
@@ -236,8 +233,8 @@ async fn fork_start(
         .conversation(id)
         .await?
         .ok_or_else(|| OpError::Invalid("the thread has no conversation yet".into()))?;
-    let lookup = id.clone();
     if let Some(after) = after {
+        let lookup = id.clone();
         let found = database
             .call(move |store| {
                 store.events(
@@ -292,9 +289,11 @@ async fn fork_start(
             if let Some(cursor) = cursor {
                 Some(cursor)
             } else {
-                let forks = crate::workspace::thread(this, id, cx)?
-                    .read_with(cx, |thread, _| thread.forks().clone());
-                if matches!(forks, kg_domain::Forks::Session { .. }) {
+                let whole_session = crate::workspace::thread(this, id, cx)?
+                    .read_with(cx, |thread, _| {
+                        matches!(thread.forks(), kg_domain::Forks::Session { .. })
+                    });
+                if whole_session {
                     return Err(OpError::Invalid(
                         "this agent cannot fork before that message".into(),
                     ));
@@ -326,7 +325,9 @@ pub(crate) async fn continue_in_new(
             "restore the thread before continuing it".into(),
         ));
     }
-    let forks = thread.read_with(cx, |thread, _| thread.forks().clone());
+    let cannot_fork = thread.read_with(cx, |thread, _| {
+        matches!(thread.forks(), kg_domain::Forks::None)
+    });
     let (conversation, next, cursor) = fork_start(this, &id, after, cx).await?;
     if next.is_none() {
         let open = thread.read_with(cx, |thread, _| thread.turn.open());
@@ -341,12 +342,12 @@ pub(crate) async fn continue_in_new(
         let cut: String = continued.chars().take(kg_domain::TITLE_MAX).collect();
         (super::run::clean_title(&cut)?, false)
     };
-    let environment = record.environment_id.clone().ok_or_else(|| {
+    let environment = record.environment_id.ok_or_else(|| {
         OpError::Invalid("its folder is not ready; restore it with kg environment restore".into())
     })?;
     let run = kg_domain::Run {
-        project_id: record.project_id.clone(),
-        program: record.provider.clone(),
+        project_id: record.project_id,
+        program: record.provider,
         link: Link::Acp,
         title: Some(name.0),
         environment: EnvironmentSpec::Reuse {
@@ -364,12 +365,12 @@ pub(crate) async fn continue_in_new(
     let mut prepared = super::run::prepare(this, run, cx).await?;
     prepared.environment = crate::environment::Prepared::Inherit(environment);
     prepared.title_locked = name.1;
-    let fallback = cursor.is_none() && matches!(forks, kg_domain::Forks::None);
+    let fallback = cursor.is_none() && cannot_fork;
     prepared.seed = Some(kg_store::Seed {
         from: id.clone(),
         before: next,
         fork: ForkSource {
-            thread: id.clone(),
+            thread: id,
             conversation,
             cursor,
         },

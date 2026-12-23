@@ -130,9 +130,11 @@ pub(super) async fn add(
         runs: Vec::new(),
         failing: false,
     };
-    let saved = automation.clone();
-    database
-        .call(move |store| store.insert_automation(&saved))
+    let automation = database
+        .call(move |store| {
+            store.insert_automation(&automation)?;
+            Ok(automation)
+        })
         .await?;
     Ok(OpResult::Automation(automation))
 }
@@ -181,9 +183,11 @@ pub(super) async fn update(
     if touches_run {
         approve_risky(requester, &automation.name, &automation.options, cx).await?;
     }
-    let saved = automation.clone();
-    database
-        .call(move |store| store.update_automation(&saved))
+    let automation = database
+        .call(move |store| {
+            store.update_automation(&automation)?;
+            Ok(automation)
+        })
         .await?;
     Ok(OpResult::Automation(automation))
 }

@@ -152,8 +152,7 @@ impl Updater {
         let key = self.key.clone();
         let database = self.database.clone();
         let current = self.version.clone();
-        let runtime = self.runtime.clone();
-        let fetch = runtime.spawn(async move {
+        let fetch = self.runtime.spawn(async move {
             crate::blocking::off_thread(move || signed_manifest(&endpoint, &key)).await
         });
         cx.spawn(async move |this, cx| {
@@ -221,21 +220,11 @@ impl Updater {
     pub fn download(&mut self, when: InstallWhen, cx: &mut Context<Self>) -> Task<Result<()>> {
         let at_quit = matches!(when, InstallWhen::AtQuit);
         if let UpdateState::Ready {
-            version,
-            notes,
-            notes_markdown,
-            ..
-        } = self.state.clone()
+            at_quit: chosen, ..
+        } = &mut self.state
         {
-            self.set(
-                UpdateState::Ready {
-                    version,
-                    notes,
-                    notes_markdown,
-                    at_quit,
-                },
-                cx,
-            );
+            *chosen = at_quit;
+            cx.notify();
             return Task::ready(Ok(()));
         }
         let UpdateState::Available {
@@ -262,8 +251,7 @@ impl Updater {
         );
         let key = self.key.clone();
         let mut target = self.target.clone();
-        let runtime = self.runtime.clone();
-        let work = runtime.spawn(async move {
+        let work = self.runtime.spawn(async move {
             crate::blocking::off_thread(move || {
                 target
                     .prepare()
@@ -318,8 +306,7 @@ impl Updater {
             return Task::ready(Err(OpError::Invalid("no update is downloaded".into())));
         };
         let target = self.target.clone();
-        let runtime = self.runtime.clone();
-        let work = runtime.spawn_blocking(move || {
+        let work = self.runtime.spawn_blocking(move || {
             if target.install == InstallKind::Installer {
                 return Ok(());
             }
@@ -342,8 +329,7 @@ impl Updater {
         let at_quit = matches!(self.state, UpdateState::Ready { at_quit: true, .. });
         let staged = self.staged.take().filter(|_| at_quit);
         let restart = self.restart;
-        let runtime = self.runtime.clone();
-        runtime.spawn_blocking(move || {
+        self.runtime.spawn_blocking(move || {
             if let Some(staged) = staged
                 && let Err(error) = target.replace(&staged)
             {
