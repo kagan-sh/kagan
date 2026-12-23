@@ -5,6 +5,8 @@ pub(crate) mod ui;
 
 pub(crate) use requests::handle;
 
+use std::path::PathBuf;
+
 use gpui::{AsyncApp, WeakEntity};
 use kg_domain::{
     AutomationOp, EnvironmentOp, KeymapOp, MessageOrigin, NotifyOp, Op, OpResult, PreferenceOp,
@@ -14,11 +16,13 @@ use kg_domain::{
 
 use crate::common::{closed, missing};
 use crate::host::database::{Database, Result};
+use crate::host::program::ProgramEnvironment;
 use crate::project::section::section;
 use crate::project::{add_project, remove as remove_project};
+use crate::runtime::Runtime;
 use crate::settings::{keymap, preference, theme};
 use crate::thread::dispatch_thread;
-use crate::workspace::forward;
+use crate::workspace::{WorkspaceHandle, forward};
 use crate::{PluginRequest, Requester, Workspace};
 
 fn read_sidebar(store: &mut kg_store::Store) -> kg_store::Result<OpResult> {
@@ -41,6 +45,7 @@ pub(crate) async fn execute(
     cx: &mut AsyncApp,
 ) -> Result<OpResult> {
     let database = crate::workspace::database(this, cx)?;
+    let handle = WorkspaceHandle::new(this, cx);
     match op {
         Op::Guide { chapter } => Ok(crate::dispatch::guide::read(chapter)),
         Op::Skill(op) => crate::skill::run(this, op, cx).await,
@@ -58,7 +63,7 @@ pub(crate) async fn execute(
         Op::Settings(SettingsOp::Project { id }) => project_page(this, &database, id, cx).await,
         Op::Window(op) => announce(this, crate::WorkspaceEvent::Window(op), cx),
         Op::Sidebar => database.call(read_sidebar).await,
-        Op::Project(op) => project_op(this, &database, op, requester, cx).await,
+        Op::Project(op) => project_op(&handle, this, &database, op, requester, cx).await,
         Op::Environment(EnvironmentOp::Get { id }) => {
             database.environment(&id).await.map(OpResult::Environment)
         }
@@ -117,8 +122,8 @@ pub(crate) async fn execute(
             crate::preview::run(database, op, &runtime).await
         }
         Op::Diagnostics(op) => crate::dispatch::diagnostics::export(this, op, cx).await,
-        Op::Update(op) => crate::update::run(&database, op, cx).await,
-        Op::Usage(op) => crate::usage::run(this, &database, op, cx).await,
+        Op::Update(op) => crate::update::run(&handle, op).await,
+        Op::Usage(op) => crate::usage::run(&handle, &database, op).await,
         Op::Thread(op) => dispatch_thread(this, database, op, requester, origin, cx).await,
         Op::Automation(op) => crate::automation::run(this, database, op, requester, cx).await,
         Op::Section(op) => section(this, database, op, cx).await,
@@ -139,24 +144,38 @@ async fn program_op(
 ) -> Result<OpResult> {
     match op {
         ProgramOp::List { project_id } => {
-            let environment = crate::workspace::program_environment_of(this, cx);
-            let home = crate::workspace::program_home_of(this, cx);
-            let runtime = crate::workspace::runtime(this, cx)?;
-            crate::host::program::list(database, &runtime, environment, home, true, project_id)
-                .await
+            let setup = program_setup(this, cx)?;
+            crate::host::program::list(
+                database,
+                &setup.runtime,
+                setup.environment,
+                setup.home,
+                true,
+                project_id,
+            )
+            .await
         }
         ProgramOp::Discover { project_id } => {
-            let environment = crate::workspace::program_environment_of(this, cx);
-            let home = crate::workspace::program_home_of(this, cx);
-            let runtime = crate::workspace::runtime(this, cx)?;
-            crate::host::program::list(database, &runtime, environment, home, false, project_id)
-                .await
+            let setup = program_setup(this, cx)?;
+            crate::host::program::list(
+                database,
+                &setup.runtime,
+                setup.environment,
+                setup.home,
+                false,
+                project_id,
+            )
+            .await
         }
         ProgramOp::AcpCatalog => {
-            let environment = crate::workspace::program_environment_of(this, cx);
-            let home = crate::workspace::program_home_of(this, cx);
-            let runtime = crate::workspace::runtime(this, cx)?;
-            crate::host::program::acp_catalog(database, &runtime, environment, home).await
+            let setup = program_setup(this, cx)?;
+            crate::host::program::acp_catalog(
+                database,
+                &setup.runtime,
+                setup.environment,
+                setup.home,
+            )
+            .await
         }
         ProgramOp::Save {
             name,
@@ -198,7 +217,22 @@ async fn program_op(
     }
 }
 
+struct ProgramSetup {
+    environment: Option<ProgramEnvironment>,
+    home: Option<PathBuf>,
+    runtime: Runtime,
+}
+
+fn program_setup(this: &WeakEntity<Workspace>, cx: &mut AsyncApp) -> Result<ProgramSetup> {
+    Ok(ProgramSetup {
+        environment: crate::workspace::program_environment_of(this, cx),
+        home: crate::workspace::program_home_of(this, cx),
+        runtime: crate::workspace::runtime(this, cx)?,
+    })
+}
+
 async fn project_op(
+    handle: &WorkspaceHandle,
     this: &WeakEntity<Workspace>,
     database: &Database,
     op: ProjectOp,
@@ -223,7 +257,7 @@ async fn project_op(
             Workspace::refresh(this, cx).await?;
             Ok(OpResult::Project(project))
         }
-        ProjectOp::Remove { id } => remove_project(this, id, requester, cx).await,
+        ProjectOp::Remove { id } => remove_project(handle, id, requester).await,
         ProjectOp::SetProgram { id, program } => {
             let lookup = id.clone();
             let project = database

@@ -99,7 +99,8 @@ pub(super) async fn session_opened(
     Workspace::refresh(this, cx).await?;
     align(this, id, &replay, cx).await?;
     let Some(edit) = edit else {
-        crate::thread::queue::drain(this, id, cx).await;
+        let handle = crate::workspace::WorkspaceHandle::new(this, cx);
+        crate::thread::queue::drain(&handle, id).await;
         return Ok(());
     };
     send_edit(this, id, edit, cx).await
@@ -122,7 +123,7 @@ async fn send_edit(
         cx,
     )
     .await;
-    crate::thread::queue::release(this, id, cx);
+    crate::thread::queue::release(&crate::workspace::WorkspaceHandle::new(this, cx), id);
     match result {
         Ok(_) => {
             let _ = edit.opened.send(EditOutcome::Opened).await;

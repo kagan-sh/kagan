@@ -1,14 +1,11 @@
-use gpui::{AsyncApp, WeakEntity};
 use kg_domain::{Event, OpError, OpResult, ProjectId, ThreadId, Timestamp};
 
-use crate::common::closed;
 use crate::environment;
 use crate::host::database::{Database, Result};
-use crate::workspace::{runtime, time};
-use crate::{Requester, Workspace, WorkspaceEvent};
+use crate::workspace::{Hold, WorkspaceHandle};
+use crate::{Requester, Workspace};
 
 use super::interaction::{remove_interactions, take_thread_replies};
-use crate::workspace::thread;
 
 const NAMED: usize = 3;
 
@@ -33,44 +30,50 @@ pub(crate) use purge::sweep_archived;
 pub(super) use purge::{delete_archived, delete_archived_many};
 
 pub(super) async fn archive(
-    this: &WeakEntity<Workspace>,
+    handle: &WorkspaceHandle,
     database: Database,
     id: ThreadId,
-    cx: &mut AsyncApp,
 ) -> Result<OpResult> {
-    thread(this, &id, cx)?;
-    let at = time(this, cx)?;
+    handle.thread(&id)?;
+    let at = handle.time()?;
     let archived = database
         .call(move |store| store.archive_thread(&id, at))
         .await?;
-    let approvals: Vec<_> = this
-        .update(cx, |workspace, _| {
-            archived
-                .iter()
-                .flat_map(|event| take_thread_replies(workspace, &event.thread_id))
-                .collect()
+    let approvals: Vec<_> = handle.update(|workspace, _| {
+        archived
+            .iter()
+            .flat_map(|event| take_thread_replies(workspace, &event.thread_id))
+            .collect()
+    })?;
+    handle
+        .run(move |this, cx| async move {
+            let mut cx = cx;
+            remove_interactions(&this, approvals, &mut cx).await
         })
-        .map_err(closed)?;
-    remove_interactions(this, approvals, cx).await?;
+        .await?;
     let ids = archived
         .iter()
         .map(|event| event.thread_id.clone())
         .collect();
-    set_archived(this, archived, Some(at), cx)?;
-    crate::workspace::hold(this, crate::workspace::Hold::Archive, cx).await;
-    super::agent::forget(this, ids, cx).await;
+    set_archived(handle, archived, Some(at))?;
+    handle.hold(Hold::Archive).await;
+    forget_agent(handle, ids).await;
     Ok(OpResult::Done)
+}
+
+async fn forget_agent(handle: &WorkspaceHandle, ids: Vec<ThreadId>) {
+    handle
+        .run(move |this, cx| async move {
+            let mut cx = cx;
+            super::agent::forget(&this, ids, &mut cx).await;
+        })
+        .await;
 }
 
 // The sidebar draws the row from this record, so the archive must land here before the tail
 // (the agent files and a worktree's retirement) that the person does not wait for.
-fn set_archived(
-    this: &WeakEntity<Workspace>,
-    events: Vec<Event>,
-    at: Option<Timestamp>,
-    cx: &mut AsyncApp,
-) -> Result<()> {
-    this.update(cx, |workspace, cx| {
+fn set_archived(handle: &WorkspaceHandle, events: Vec<Event>, at: Option<Timestamp>) -> Result<()> {
+    handle.update(|workspace, cx| {
         workspace.touch();
         for event in events {
             if let Some(thread) = workspace.threads.get(&event.thread_id) {
@@ -79,59 +82,53 @@ fn set_archived(
                     cx.notify();
                     thread.record.project_id.clone()
                 });
-                cx.emit(WorkspaceEvent::Event {
+                cx.emit(crate::WorkspaceEvent::Event {
                     event: Box::new(event),
                     project_id,
                 });
             }
         }
         workspace.withdraw_delete_questions(cx);
-        cx.emit(WorkspaceEvent::Changed);
+        cx.emit(crate::WorkspaceEvent::Changed);
         cx.notify();
     })
-    .map_err(closed)
 }
 
 pub(super) async fn unarchive(
-    this: &WeakEntity<Workspace>,
+    handle: &WorkspaceHandle,
     database: Database,
     id: ThreadId,
-    cx: &mut AsyncApp,
 ) -> Result<OpResult> {
-    let record = thread(this, &id, cx)?.read_with(cx, |thread, _| thread.record.clone());
-    if let Some(owner) = &record.lifecycle_owner_thread_id {
-        let owner = thread(this, owner, cx)?;
-        if owner.read_with(cx, |thread, _| thread.record.archived_at.is_some()) {
-            return Err(OpError::Invalid(
-                "unarchive the lifecycle owner first".into(),
-            ));
-        }
+    let record = handle.read_thread(&id, |thread| thread.record.clone())?;
+    if let Some(owner) = &record.lifecycle_owner_thread_id
+        && handle.read_thread(owner, |thread| thread.record.archived_at.is_some())?
+    {
+        return Err(OpError::Invalid(
+            "unarchive the lifecycle owner first".into(),
+        ));
     }
     if record.environment_id.is_some() {
-        let runtime = runtime(this, cx)?;
-        let removing = this
-            .update(cx, |workspace, _| workspace.removing.clone())
-            .map_err(closed)?;
+        let runtime = handle.runtime()?;
+        let removing = handle.update(|workspace, _| workspace.removing.clone())?;
         crate::environment::restore(&database, &runtime, &removing, id.clone()).await?;
     }
-    let at = time(this, cx)?;
+    let at = handle.time()?;
     let events = database
         .call(move |store| store.unarchive_thread(&id, at))
         .await?;
-    set_archived(this, events, None, cx)?;
+    set_archived(handle, events, None)?;
     Ok(OpResult::Done)
 }
 
 pub(super) async fn delete(
-    this: &WeakEntity<Workspace>,
+    handle: &WorkspaceHandle,
     database: Database,
     id: ThreadId,
     approval_thread_id: Option<ThreadId>,
     requester: Option<Requester>,
-    cx: &mut AsyncApp,
 ) -> Result<OpResult> {
     let (record, running) =
-        thread(this, &id, cx)?.read_with(cx, |thread, _| (thread.record.clone(), thread.running()));
+        handle.read_thread(&id, |thread| (thread.record.clone(), thread.running()))?;
     let title = &record.title;
     let lookup = id.clone();
     let blocked = database.call(move |store| refused(store, &lookup)).await?;
@@ -142,13 +139,12 @@ pub(super) async fn delete(
     }
     let folders = environment::personal_folders(&database, id.clone()).await?;
     let auto_cleanup = can_auto_delete(
-        this,
+        handle,
         &database,
         &record,
         running,
         &folders,
         approval_thread_id.as_ref(),
-        cx,
     )
     .await?;
     if !auto_cleanup {
@@ -157,38 +153,44 @@ pub(super) async fn delete(
                 "Delete “{title}”? Uncommitted work refuses the delete until the worktree is removed again."
             )
         } else {
-            let described = environment::describe(&folders, &runtime(this, cx)?).await;
+            let described = environment::describe(&folders, &handle.runtime()?).await;
             format!(
                 "Delete “{title}” and permanently delete {described}? Its files cannot be recovered. Uncommitted work refuses the delete until the worktree is removed again."
             )
         };
-        crate::workspace::approve(approval_thread_id, requester, question, "Delete", cx).await?;
+        handle
+            .approve(approval_thread_id, requester, question, "Delete")
+            .await?;
     }
-    crate::workspace::hold(this, crate::workspace::Hold::Delete, cx).await;
-    thread(this, &id, cx)?;
+    handle.hold(Hold::Delete).await;
+    handle.thread(&id)?;
     let expected = folders
         .iter()
         .map(|folder| folder.environment.id.clone())
         .collect::<Vec<_>>();
-    let at = time(this, cx)?;
+    let at = handle.time()?;
     let deleted = database
         .call(move |store| store.delete_threads(std::slice::from_ref(&id), at, &expected))
         .await?;
-    let ids = forget(this, deleted, cx)?;
-    crate::environment::remove(this, folders, cx)?;
-    Workspace::refresh(this, cx).await?;
-    super::agent::forget(this, ids, cx).await;
+    let ids = forget(handle, deleted)?;
+    handle
+        .run(move |this, cx| async move {
+            let mut cx = cx;
+            crate::environment::remove(&this, folders, &mut cx)
+        })
+        .await?;
+    handle.refresh().await?;
+    forget_agent(handle, ids).await;
     Ok(OpResult::Done)
 }
 
 async fn can_auto_delete(
-    this: &WeakEntity<Workspace>,
+    handle: &WorkspaceHandle,
     database: &Database,
     record: &kg_domain::Thread,
     running: bool,
     folders: &[crate::environment::Retirement],
     caller: Option<&ThreadId>,
-    cx: &mut AsyncApp,
 ) -> Result<bool> {
     if record.visibility != kg_domain::Visibility::Hidden
         || running
@@ -205,14 +207,12 @@ async fn can_auto_delete(
     let Some(env_id) = record.environment_id.as_ref() else {
         return Ok(true);
     };
-    let environment = this
-        .update(cx, |workspace, cx| {
-            workspace
-                .environments
-                .get(env_id)
-                .map(|env| env.read(cx).record.clone())
-        })
-        .map_err(closed)?;
+    let environment = handle.update(|workspace, cx| {
+        workspace
+            .environments
+            .get(env_id)
+            .map(|env| env.read(cx).record.clone())
+    })?;
     let Some(environment) = environment else {
         return Ok(false);
     };
@@ -223,7 +223,8 @@ async fn can_auto_delete(
         return Ok(true);
     }
     let path = environment.path;
-    Ok(runtime(this, cx)?
+    Ok(handle
+        .runtime()?
         .spawn_blocking(move || {
             crate::host::git::git(&path, &["status", "--porcelain", "-uall"])
                 .is_ok_and(|out| out.trim().is_empty())
@@ -231,28 +232,42 @@ async fn can_auto_delete(
         .await)
 }
 
-// Forgets the deleted threads in the window: their attachments, their rows, their runs and their
-// files, in the one place both deletes use.
-fn forget(
-    this: &WeakEntity<Workspace>,
-    deleted: Vec<(Event, ProjectId)>,
-    cx: &mut AsyncApp,
-) -> Result<Vec<ThreadId>> {
+fn forget(handle: &WorkspaceHandle, deleted: Vec<(Event, ProjectId)>) -> Result<Vec<ThreadId>> {
     let ids: Vec<ThreadId> = deleted
         .iter()
         .map(|(event, _)| event.thread_id.clone())
         .collect();
-    let data_dir = this
-        .update(cx, |workspace, _| workspace.data_dir().to_path_buf())
-        .map_err(closed)?;
+    let data_dir = handle.update(|workspace, _| workspace.data_dir().to_path_buf())?;
     // A thread's copies go with the thread the person approved deleting; a copy that cannot be
     // removed must not fail a delete that has already happened.
     for id in &ids {
         _ = std::fs::remove_dir_all(data_dir.join("attachments").join(&id.0));
     }
-    this.update(cx, |workspace, cx| forget_deleted(workspace, deleted, cx))
-        .map_err(closed)?;
+    handle.update(|workspace, cx| {
+        forget_deleted(workspace, deleted, |event, project_id| {
+            cx.emit(crate::WorkspaceEvent::Event {
+                event: Box::new(event),
+                project_id,
+            });
+        });
+        cx.notify();
+    })?;
     Ok(ids)
+}
+
+pub(crate) fn forget_deleted(
+    workspace: &mut Workspace,
+    deleted: Vec<(Event, ProjectId)>,
+    mut emit: impl FnMut(Event, ProjectId),
+) {
+    workspace.touch();
+    for (event, project_id) in deleted {
+        take_thread_replies(workspace, &event.thread_id);
+        super::terminal::kill(workspace, &event.thread_id);
+        workspace.threads.remove(&event.thread_id);
+        workspace.tasks.remove(&event.thread_id);
+        emit(event, project_id);
+    }
 }
 
 /// Whether there is room to rewrite the file, which needs about its own size in free disk.
@@ -278,25 +293,6 @@ fn names(titles: &[String]) -> String {
         Some((last, [])) => last.clone(),
         Some((last, first)) => format!("{} and {last}", first.join(", ")),
     }
-}
-
-pub(crate) fn forget_deleted(
-    workspace: &mut Workspace,
-    deleted: Vec<(kg_domain::Event, kg_domain::ProjectId)>,
-    cx: &mut gpui::Context<Workspace>,
-) {
-    workspace.touch();
-    for (event, project_id) in deleted {
-        take_thread_replies(workspace, &event.thread_id);
-        super::terminal::kill(workspace, &event.thread_id);
-        workspace.threads.remove(&event.thread_id);
-        workspace.tasks.remove(&event.thread_id);
-        cx.emit(crate::WorkspaceEvent::Event {
-            event: Box::new(event),
-            project_id,
-        });
-    }
-    cx.notify();
 }
 
 #[cfg(test)]

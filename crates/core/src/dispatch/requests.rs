@@ -25,7 +25,8 @@ pub(crate) async fn handle(
                 Ok(())
             })
             .map_err(closed)??;
-            let result = crate::project::remove_project(this, id.clone(), threads, cx).await;
+            let handle = crate::workspace::WorkspaceHandle::new(this, cx);
+            let result = crate::project::remove_project(&handle, id.clone(), threads).await;
             this.update(cx, |workspace, _| {
                 workspace.removing_projects.remove(&id);
             })

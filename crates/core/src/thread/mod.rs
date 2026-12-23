@@ -48,6 +48,8 @@ pub(crate) use terminal::exited;
 #[cfg(test)]
 pub(crate) use terminal::remember;
 
+#[cfg(any(test, feature = "test"))]
+use gpui::Context;
 use gpui::{App, AsyncApp, Entity, Task, WeakEntity};
 use kg_domain::{
     EnvironmentProvider, MessageOrigin, OpError, OpResult, PluginId, ProjectId, ProjectKind,
@@ -205,6 +207,7 @@ pub(crate) async fn dispatch_thread(
     origin: Option<MessageOrigin>,
     cx: &mut AsyncApp,
 ) -> Result<OpResult> {
+    let handle = crate::workspace::WorkspaceHandle::new(this, cx);
     match op {
         ThreadOp::Run(_)
         | ThreadOp::Wait { .. }
@@ -241,12 +244,12 @@ pub(crate) async fn dispatch_thread(
             text,
             message,
             attachments,
-        } => queue::steer(this, &id, text, attachments, message, cx).await,
-        ThreadOp::Queue { id } => queue::list(this, &id, cx),
+        } => queue::steer(&handle, &id, text, attachments, message).await,
+        ThreadOp::Queue { id } => queue::list(&handle, &id),
         ThreadOp::EditQueued { id, message, text } => {
-            queue::edit(this, &id, message, text, cx).await
+            queue::edit(&handle, &id, message, text).await
         }
-        ThreadOp::Unqueue { id, message } => queue::remove(this, &id, message, cx).await,
+        ThreadOp::Unqueue { id, message } => queue::remove(&handle, &id, message).await,
         ThreadOp::Cancel { id } => acp::cancel(this, &id, cx).await,
         ThreadOp::Option { id, option, value } => {
             acp::option(this, &id, &option, &value, requester, cx).await
@@ -260,12 +263,12 @@ pub(crate) async fn dispatch_thread(
             details::read(database, cache, id, &runtime).await
         }
         ThreadOp::Links { id } => extra::links(this, id, cx).await,
-        ThreadOp::Archive { id } => archive(this, database, id, cx).await,
-        ThreadOp::Unarchive { id } => unarchive(this, database, id, cx).await,
+        ThreadOp::Archive { id } => archive(&handle, database, id).await,
+        ThreadOp::Unarchive { id } => unarchive(&handle, database, id).await,
         ThreadOp::Delete {
             id,
             approval_thread_id,
-        } => delete(this, database, id, approval_thread_id, requester, cx).await,
+        } => delete(&handle, database, id, approval_thread_id, requester).await,
         ThreadOp::DeleteArchived => delete_archived(this, database, requester, cx).await,
         ThreadOp::DeleteArchivedMany { ids } => {
             delete_archived_many(this, database, ids, requester, cx).await
@@ -489,5 +492,37 @@ pub(crate) fn child_notice(title: &str, error: Option<&str>, before_turn: bool) 
         format!("Child thread \"{title}\" failed before its first turn{because}.")
     } else {
         format!("Child thread \"{title}\" failed{because}.")
+    }
+}
+
+#[cfg(any(test, feature = "test"))]
+impl Workspace {
+    fn pretend_turn(&mut self, id: &ThreadId, signal: turn_state::Signal, cx: &mut Context<Self>) {
+        if let Some(thread) = self.threads.get(id) {
+            let now = self.runtime.now();
+            thread.update(cx, |thread, cx| {
+                thread.turn.apply(signal, now);
+                thread.busy = thread.turn.open();
+                cx.notify();
+            });
+        }
+    }
+
+    pub fn pretend_chat(&mut self, id: &ThreadId, cx: &mut Context<Self>) {
+        self.run_mut(id).acp = Some(acp::fake::connect(&self.runtime));
+        self.pretend_turn(id, turn_state::Signal::Prompt, cx);
+        self.watch.wake();
+    }
+
+    pub fn pretend_idle_chat(&mut self, id: &ThreadId, cx: &mut Context<Self>) {
+        self.run_mut(id).acp = Some(acp::fake::connect(&self.runtime));
+        self.pretend_turn(id, turn_state::Signal::PromptDone, cx);
+        let id = id.clone();
+        cx.spawn(async move |this, cx| {
+            let handle = crate::workspace::WorkspaceHandle::new(&this, cx);
+            queue::drain(&handle, &id).await;
+        })
+        .detach();
+        self.watch.wake();
     }
 }

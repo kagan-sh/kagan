@@ -2,7 +2,7 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use gpui::{App, AsyncApp, Entity, WeakEntity};
+use gpui::{App, AsyncApp, Context, Entity, WeakEntity};
 use kg_domain::{
     EnvironmentId, ProjectId, SavedProgram, ThreadActivity, ThreadId, ThreadIndicator,
 };
@@ -205,6 +205,39 @@ impl Workspace {
     pub(crate) fn touch(&mut self) {
         self.refresh.generation += 1;
         self.invalidate_snapshot();
+    }
+    pub(crate) fn release_archived(
+        &mut self,
+        records: &[kg_domain::Thread],
+        archived_before: i64,
+        cx: &mut Context<Self>,
+    ) -> (Vec<Entity<Thread>>, bool) {
+        let mut retiring = Vec::new();
+        let mut dropped = false;
+        for record in records {
+            if record
+                .archived_at
+                .is_none_or(|archived| archived.0 > archived_before)
+            {
+                continue;
+            }
+            if let Some(run) = self.runs.get_mut(&record.id) {
+                let ended = matches!(run.shown, Some(crate::thread::Shown::Ended(_)));
+                dropped |= ended;
+                if run.release() {
+                    cx.emit(WorkspaceEvent::Changed);
+                    self.touch();
+                } else if ended {
+                    self.touch();
+                }
+            }
+            if let Some(thread) = self.threads.get(&record.id)
+                && thread.read(cx).running()
+            {
+                retiring.push(thread.clone());
+            }
+        }
+        (retiring, dropped)
     }
     #[cfg(test)]
     pub(crate) fn refresh_generation(&self) -> u64 {

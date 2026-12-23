@@ -6,12 +6,13 @@ mod whats_new;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use gpui::{App, AppContext as _, AsyncApp, Context, Entity, Global, Subscription, Task};
+use gpui::{App, AppContext as _, Context, Entity, Global, Subscription, Task};
 use kg_domain::semver::Version;
 use kg_domain::{InstallKind, OpError, OpResult, UpdateOp, UpdateState, UpdateStatus};
 
 use crate::host::database::{Database, Result};
 use crate::runtime::Runtime;
+use crate::workspace::WorkspaceHandle;
 use fetch::{Asset, MANIFEST, UpdateError, get, signed_manifest, verify};
 pub use install::Target;
 pub use whats_new::WhatsNew;
@@ -69,7 +70,7 @@ impl Updater {
             let load_database = database.clone();
             let automatic_database = database.clone();
             let automatic_runtime = runtime.clone();
-            let load = cx.spawn(async move |this: gpui::WeakEntity<Self>, cx| {
+            let load = cx.spawn(async move |this, cx| {
                 let (notes, seen) = notes::saved(&load_database).await;
                 _ = this.update(cx, |this, cx| {
                     if this.notes.is_none() {
@@ -100,7 +101,22 @@ impl Updater {
                 notes: None,
                 seen: None,
                 _automatic: cx.spawn(async move |this, cx| {
-                    automatic(this, automatic_database, automatic_runtime, cx).await;
+                    loop {
+                        let on = automatic_on(&automatic_database).await;
+                        let now = automatic_runtime.now();
+                        let checked = this.update(cx, |this, cx| {
+                            let due = this
+                                .checked
+                                .is_none_or(|checked| now.duration_since(checked) >= DAY);
+                            (on && due).then(|| this.check(cx))
+                        });
+                        match checked {
+                            Ok(Some(task)) => drop(task.await),
+                            Ok(None) => {}
+                            Err(_) => return,
+                        }
+                        automatic_runtime.timer(TICK).await;
+                    }
                 }),
                 _load: load,
                 _quit: cx.on_app_quit(Self::quit),
@@ -360,15 +376,21 @@ impl Updater {
     }
 }
 
-pub(crate) async fn run(database: &Database, op: UpdateOp, cx: &mut AsyncApp) -> Result<OpResult> {
-    let updater = cx.update(|cx| Updater::global(cx));
-    if op == UpdateOp::Check {
-        updater.update(cx, Updater::check).await?;
-    }
-    let automatic = automatic_on(database).await;
-    Ok(OpResult::Update(
-        updater.read_with(cx, |updater, _| updater.status(automatic)),
-    ))
+pub(crate) async fn run(handle: &WorkspaceHandle, op: UpdateOp) -> Result<OpResult> {
+    let database = handle.database()?;
+    handle
+        .run(move |_, cx| async move {
+            let mut cx = cx;
+            let updater = cx.update(|cx| Updater::global(cx));
+            if op == UpdateOp::Check {
+                updater.update(&mut cx, Updater::check).await?;
+            }
+            let automatic = automatic_on(&database).await;
+            Ok(OpResult::Update(
+                updater.read_with(&cx, |updater, _| updater.status(automatic)),
+            ))
+        })
+        .await
 }
 
 async fn automatic_on(database: &Database) -> bool {
@@ -379,30 +401,6 @@ async fn automatic_on(database: &Database) -> bool {
         .flatten()
         .and_then(|value| value.as_bool())
         .unwrap_or(false)
-}
-
-async fn automatic(
-    this: gpui::WeakEntity<Updater>,
-    database: Database,
-    runtime: Runtime,
-    cx: &mut AsyncApp,
-) {
-    loop {
-        let on = automatic_on(&database).await;
-        let now = runtime.now();
-        let checked = this.update(cx, |this, cx| {
-            let due = this
-                .checked
-                .is_none_or(|checked| now.duration_since(checked) >= DAY);
-            (on && due).then(|| this.check(cx))
-        });
-        match checked {
-            Ok(Some(task)) => drop(task.await),
-            Ok(None) => {}
-            Err(_) => return,
-        }
-        runtime.timer(TICK).await;
-    }
 }
 
 fn current() -> Version {

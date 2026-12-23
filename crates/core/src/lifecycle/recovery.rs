@@ -15,7 +15,8 @@ use kg_store::{OpenTurn, Store};
 use crate::Workspace;
 
 pub(crate) async fn sweep(this: &WeakEntity<Workspace>, cx: &mut AsyncApp) -> Result<OpResult> {
-    let (changed, retirements) = crate::environment::sweep(this, cx).await?;
+    let handle = crate::workspace::WorkspaceHandle::new(this, cx);
+    let (changed, retirements) = crate::environment::sweep(&handle).await?;
     let cleaned = crate::thread::sweep_archived(this, cx).await?;
     if changed || cleaned {
         Workspace::refresh(this, cx).await?;
@@ -25,7 +26,8 @@ pub(crate) async fn sweep(this: &WeakEntity<Workspace>, cx: &mut AsyncApp) -> Re
 }
 
 pub(crate) async fn leftovers(this: &WeakEntity<Workspace>, cx: &mut AsyncApp) -> Result<OpResult> {
-    let leftovers = crate::environment::leftovers(this, cx).await?;
+    let handle = crate::workspace::WorkspaceHandle::new(this, cx);
+    let leftovers = crate::environment::leftovers(&handle).await?;
     crate::environment::remove(this, leftovers, cx)?;
     Ok(OpResult::Done)
 }

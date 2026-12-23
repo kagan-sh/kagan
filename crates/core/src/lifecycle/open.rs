@@ -168,6 +168,7 @@ async fn resume(this: &WeakEntity<Workspace>, cx: &mut AsyncApp) -> Result<()> {
         .update(cx, |workspace, _| workspace.submit(Request::Leftovers))
         .map_err(closed)?;
     submitted.await?;
-    crate::thread::queue::recover(this, cx).await?;
+    let handle = crate::workspace::WorkspaceHandle::new(this, cx);
+    crate::thread::queue::recover(&handle).await?;
     recovery::resume_programs(this, cx).await
 }

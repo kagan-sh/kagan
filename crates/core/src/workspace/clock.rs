@@ -1,5 +1,9 @@
+#[cfg(any(test, feature = "test"))]
+use gpui::App;
 use gpui::{AsyncApp, Entity, WeakEntity};
 use kg_domain::{OpError, ThreadId};
+#[cfg(any(test, feature = "test"))]
+use std::time::Duration;
 
 use crate::Thread;
 use crate::common::{closed, missing};
@@ -72,4 +76,54 @@ impl Workspace {
         let millis = i64::try_from(elapsed.as_millis()).unwrap_or(i64::MAX);
         kg_domain::Timestamp(self.clock.0.0.saturating_add(millis))
     }
+}
+
+#[cfg(any(test, feature = "test"))]
+pub fn use_codex_source(cx: &mut App, codex_home: Option<std::path::PathBuf>, codex_url: String) {
+    let workspace = Workspace::global(cx);
+    workspace.update(cx, |workspace, _| {
+        workspace.usage.use_source(codex_home, codex_url);
+    });
+}
+
+#[cfg(any(test, feature = "test"))]
+pub fn use_claude_path(cx: &mut App, path: Option<std::ffi::OsString>) {
+    let workspace = Workspace::global(cx);
+    workspace.update(cx, |workspace, _| workspace.usage.use_claude_path(path));
+}
+
+#[cfg(any(test, feature = "test"))]
+pub fn use_claude_timeout(cx: &mut App, timeout: Duration) {
+    let workspace = Workspace::global(cx);
+    workspace.update(cx, |workspace, _| {
+        workspace.usage.use_claude_timeout(timeout);
+    });
+}
+
+#[cfg(any(test, feature = "test"))]
+pub fn use_codex_timeout(cx: &mut App, timeout: Duration) {
+    let workspace = Workspace::global(cx);
+    workspace.update(cx, |workspace, _| workspace.usage.use_timeout(timeout));
+}
+
+#[cfg(any(test, feature = "test"))]
+pub fn use_agy_path(
+    cx: &mut App,
+    path: Option<std::ffi::OsString>,
+    home: Option<std::path::PathBuf>,
+) {
+    let workspace = Workspace::global(cx);
+    workspace.update(cx, |workspace, _| workspace.usage.use_agy_path(path, home));
+}
+
+#[cfg(any(test, feature = "test"))]
+pub fn use_agy_timeout(cx: &mut App, timeout: Duration) {
+    let workspace = Workspace::global(cx);
+    workspace.update(cx, |workspace, _| workspace.usage.use_agy_timeout(timeout));
+}
+
+#[cfg(any(test, feature = "test"))]
+pub fn advance_usage_clock(cx: &mut App, by: Duration) {
+    let workspace = Workspace::global(cx);
+    workspace.update(cx, |workspace, _| workspace.usage.advance(by));
 }

@@ -93,14 +93,15 @@ pub(crate) async fn edit_sent(
         Some(_) => String::new(),
         None => history_before(this, &id, seq, cx).await?,
     };
-    super::queue::hold_for_edit(this, &id, cx)?;
+    let handle = crate::workspace::WorkspaceHandle::new(this, cx);
+    super::queue::hold_for_edit(&handle, &id)?;
     let was_running = thread.read_with(cx, |thread, _| thread.running());
     if was_running && let Err(error) = super::halt::stop(this, &thread, cx).await {
-        super::queue::release(this, &id, cx);
+        super::queue::release(&handle, &id);
         return Err(error);
     }
     if let Err(error) = super::status::status(this, &thread, ThreadStatus::Starting, cx).await {
-        super::queue::release(this, &id, cx);
+        super::queue::release(&handle, &id);
         return Err(error);
     }
     let (opened, waited) = async_channel::bounded(1);
@@ -202,7 +203,8 @@ async fn abandon_edit(
     reason: Option<String>,
     cx: &mut AsyncApp,
 ) -> Result<OpResult> {
-    super::queue::release(this, id, cx);
+    let handle = crate::workspace::WorkspaceHandle::new(this, cx);
+    super::queue::release(&handle, id);
     if was_running {
         let _ = super::start::start_again(this, id.clone(), cx).await;
     } else if let Ok(thread) = crate::workspace::thread(this, id, cx) {
@@ -331,7 +333,7 @@ pub(crate) async fn continue_in_new(
     let (conversation, next, cursor) = fork_start(this, &id, after, cx).await?;
     if next.is_none() {
         let open = thread.read_with(cx, |thread, _| thread.turn.open());
-        if open || queue::draining(this, &id, cx) {
+        if open || queue::draining(&crate::workspace::WorkspaceHandle::new(this, cx), &id) {
             return Err(OpError::Invalid("wait for the reply to end".into()));
         }
     }

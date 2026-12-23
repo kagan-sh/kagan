@@ -112,9 +112,10 @@ async fn commit_archived(
     let deleted = database
         .call(move |store| store.delete_threads(&roots, at, &expected))
         .await;
+    let handle = crate::workspace::WorkspaceHandle::new(this, cx);
     let outcome = async {
         let deleted = deleted?;
-        let ids = forget(this, deleted, cx)?;
+        let ids = forget(&handle, deleted)?;
         crate::environment::remove(this, folders, cx)?;
         Workspace::refresh(this, cx).await?;
         crate::thread::agent::forget(this, ids, cx).await;
@@ -303,7 +304,8 @@ pub(crate) async fn sweep_archived(
     if deleted.is_empty() {
         return Ok(false);
     }
-    let ids = forget(this, deleted, cx)?;
+    let handle = crate::workspace::WorkspaceHandle::new(this, cx);
+    let ids = forget(&handle, deleted)?;
     crate::thread::agent::forget(this, ids, cx).await;
     this.update(cx, Workspace::withdraw_delete_questions)
         .map_err(closed)?;

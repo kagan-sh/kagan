@@ -117,12 +117,12 @@ pub(crate) async fn prompt(
     // The session's open names what the agent takes. Before it, a prompt with files says so
     // rather than claiming a capability the agent has not spoken about yet.
     checked_files(this, id, &attachments, cx)?;
+    let handle = crate::workspace::WorkspaceHandle::new(this, cx);
     if thread.read_with(cx, |thread, _| thread.turn.open())
-        || crate::thread::queue::draining(this, id, cx)
+        || crate::thread::queue::draining(&handle, id)
     {
         // One prompt runs at a time: a message sent while it does waits its turn.
-        return crate::thread::queue::send(this, id, text.to_owned(), attachments, origin, cx)
-            .await;
+        return crate::thread::queue::send(&handle, id, text.to_owned(), attachments, origin).await;
     }
     let seeded = fallback_history(this, id, cx).await?;
     match seeded {
@@ -189,14 +189,14 @@ async fn prepare_turn(
         None => attach::text_only(text.to_owned()),
     };
     // A turn that opened while the files were read takes this one as a waiting message too.
+    let handle = crate::workspace::WorkspaceHandle::new(this, cx);
     if !matches!(opening, Opening::Edit(_))
         && (thread.read_with(cx, |thread, _| thread.turn.open())
-            || crate::thread::queue::draining(this, id, cx))
+            || crate::thread::queue::draining(&handle, id))
     {
         let mut queued = prepared.stored;
         queued.extend(carried);
-        let done =
-            crate::thread::queue::send(this, id, text.to_owned(), queued, origin, cx).await?;
+        let done = crate::thread::queue::send(&handle, id, text.to_owned(), queued, origin).await?;
         return Ok(PreparedTurn::Queued(done));
     }
     Ok(PreparedTurn::Ready {

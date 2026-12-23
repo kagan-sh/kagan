@@ -24,6 +24,7 @@ mod events;
 pub use data::{seed_preview, seed_preview_interactive};
 mod drivers;
 pub(crate) mod entity;
+mod handle;
 mod keymap;
 mod plugins;
 mod programs;
@@ -36,9 +37,15 @@ pub use questions::{ConfirmRole, NO_ONE_HERE};
 mod screens;
 mod state;
 
+#[cfg(any(test, feature = "test"))]
+pub use clock::{
+    advance_usage_clock, use_agy_path, use_agy_timeout, use_claude_path, use_claude_timeout,
+    use_codex_source, use_codex_timeout,
+};
 pub(crate) use clock::{changed, database, link, runtime, thread, thread_folder, time};
 pub(crate) use data::{PreviewMode, open_data, preview_mode};
 pub(crate) use drivers::drive;
+pub(crate) use handle::WorkspaceHandle;
 pub use plugins::Permit;
 pub(crate) use plugins::forward;
 pub(crate) use programs::{program_environment_of, program_home_of};
