@@ -20,6 +20,7 @@ static NEXT: AtomicU64 = AtomicU64::new(1);
 
 pub(crate) const DECLARATIONS: &str = include_str!("sidecar.d.ts");
 
+mod child;
 mod state;
 mod supervisor;
 
