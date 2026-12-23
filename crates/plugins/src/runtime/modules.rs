@@ -3,7 +3,6 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
 
-use gpui::Entity;
 use kg_domain::{OpError, PluginId};
 use serde_json::{Map, Value};
 
@@ -15,7 +14,7 @@ pub(crate) struct Bound<'a> {
     pub grant: &'a Grant,
     pub root: &'a Path,
     pub read_roots: &'a [PathBuf],
-    pub processes: &'a Entity<crate::process::Processes>,
+    pub processes: &'a Arc<crate::process::Processes>,
     pub downloads: Arc<crate::downloads::Network>,
     pub watcher: &'a kg_watch::Watcher,
     pub watches: &'a crate::runtime::watch::Watches,

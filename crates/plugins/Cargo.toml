@@ -23,6 +23,7 @@ serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
 thiserror.workspace = true
+tokio.workspace = true
 tempfile.workspace = true
 uuid.workspace = true
 tree-sitter = "=0.27.3"
@@ -47,7 +48,6 @@ test = []
 gpui-fast = { workspace = true, features = ["test-support"] }
 kg-core = { workspace = true, features = ["test"] }
 kg-store.workspace = true
-tokio.workspace = true
 
 [lints]
 workspace = true

@@ -320,9 +320,10 @@ pub(in crate::runtime::ops) async fn reload(
         ));
     }
     let result = keep(host, fetched, record.source, grant, &plugins, false, cx).await?;
-    host.update(cx, |host, cx| {
+    let runtime = crate::runtime::async_runtime(cx);
+    host.update(cx, |host, _| {
         host.secrets
-            .note_later(&record.id, crate::Level::Info, "reloaded", cx);
+            .note_later(&record.id, crate::Level::Info, "reloaded", &runtime);
     });
     Ok(result)
 }

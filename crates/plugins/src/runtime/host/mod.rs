@@ -42,6 +42,8 @@ struct SafeMode {
     restore: Option<Task<()>>,
 }
 
+type Schedules = Vec<async_channel::Sender<()>>;
+
 /// Enabled contributions, discovered without executing plugin code.
 ///
 /// # Errors
@@ -192,7 +194,7 @@ pub(crate) struct Active {
     /// Counts each load of this plugin, so a view from an older load can be told apart.
     pub(crate) generation: u64,
     /// Dropping these stops the plugin's schedules.
-    pub(crate) _schedules: Vec<Task<()>>,
+    pub(crate) _schedules: Schedules,
 }
 
 impl Active {
@@ -212,7 +214,7 @@ pub(crate) type Agents = Rc<RefCell<BTreeMap<String, Option<AgentChoice>>>>;
 pub(crate) struct Loaded {
     pub(crate) _driver: Task<()>,
     pub(crate) jobs: Rc<Jobs>,
-    pub(crate) processes: Entity<process::Processes>,
+    pub(crate) processes: Arc<process::Processes>,
     pub(crate) downloads: downloads::Downloads,
     pub(crate) watches: crate::runtime::watch::Watches,
     pub(crate) sidecar: crate::sidecar::Sidecar,
@@ -367,19 +369,14 @@ impl PluginHost {
             .or_insert_with(|| Arc::new(Mutex::new(None)));
         *kg_process::lock(permit) = activation;
     }
-    pub(crate) fn stop_programs(
-        &mut self,
-        cx: &mut Context<Self>,
-    ) -> impl std::future::Future<Output = ()> + use<> {
+    pub(crate) fn stop_programs(&mut self) -> impl std::future::Future<Output = ()> + use<> {
         let finished: Vec<_> = self
             .active
             .values()
             .filter_map(|active| active.loaded.as_ref())
             .flat_map(|loaded| {
                 loaded.downloads.close();
-                loaded
-                    .processes
-                    .update(cx, |processes, _| processes.close())
+                loaded.processes.close()
             })
             .collect();
         async move {
@@ -406,9 +403,7 @@ impl PluginHost {
                 loaded.jobs.close();
                 loaded.downloads.close();
                 loaded.watches.close(&watcher);
-                loaded
-                    .processes
-                    .update(cx, |processes, _| processes.close());
+                loaded.processes.close();
             }
         }
     }

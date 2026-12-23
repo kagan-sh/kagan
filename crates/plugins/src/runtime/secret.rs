@@ -159,9 +159,8 @@ impl Store {
         id: &PluginId,
         level: crate::Level,
         message: &str,
-        cx: &gpui::App,
+        runtime: &kg_core::Runtime,
     ) {
-        let runtime = crate::runtime::app_runtime(cx);
         let (store, id, message) = (self.clone(), id.clone(), message.to_owned());
         runtime
             .spawn_blocking(move || store.note(&id, level, &message))
@@ -353,14 +352,13 @@ impl Store {
 }
 
 pub(crate) fn sink(
-    cx: &mut gpui::App,
+    runtime: &kg_core::Runtime,
     id: PluginId,
     secrets: Store,
 ) -> impl Fn(kg_script::LogLevel, &str) + 'static {
     let (sender, queue) = async_channel::bounded::<(crate::Level, String)>(LOG_QUEUE);
     let queued = Arc::new(AtomicUsize::new(0));
     let drained = queued.clone();
-    let runtime = crate::runtime::app_runtime(cx);
     let writer = runtime.clone();
     runtime
         .spawn(async move {

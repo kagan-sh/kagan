@@ -160,7 +160,6 @@ mod tests {
     use std::task::{Context, Poll};
 
     use futures::io::AsyncRead;
-    use gpui::TestAppContext;
 
     struct HeldPipe {
         bytes: Vec<u8>,
@@ -197,13 +196,13 @@ mod tests {
         }
     }
 
-    #[gpui::test]
-    fn a_drain_reads_buffered_bytes_until_the_held_open_pipe_pends(cx: &mut TestAppContext) {
+    #[test]
+    fn a_drain_reads_buffered_bytes_until_the_held_open_pipe_pends() {
         let tail: super::Tail = Arc::new(Mutex::new(VecDeque::new()));
         let mut pipe = HeldPipe {
             bytes: b"ready\n".to_vec(),
         };
-        let (eof, tail) = cx.foreground_executor().block_test(async move {
+        let (eof, tail) = futures::executor::block_on(async move {
             let mut buffer = [0_u8; 4096];
             let eof = super::drain_ready(&mut pipe, &tail, &mut buffer).await;
             let ring = tail.lock().unwrap();
@@ -216,11 +215,11 @@ mod tests {
         assert_eq!(tail, "ready\n");
     }
 
-    #[gpui::test]
-    fn a_drain_stops_at_its_byte_budget_when_the_writer_never_stops(cx: &mut TestAppContext) {
+    #[test]
+    fn a_drain_stops_at_its_byte_budget_when_the_writer_never_stops() {
         let tail: super::Tail = Arc::new(Mutex::new(VecDeque::new()));
         let mut pipe = EndlessPipe(0);
-        let (eof, len) = cx.foreground_executor().block_test(async move {
+        let (eof, len) = futures::executor::block_on(async move {
             let mut buffer = [0_u8; 4096];
             let eof = super::drain_ready(&mut pipe, &tail, &mut buffer).await;
             let ring = tail.lock().unwrap();

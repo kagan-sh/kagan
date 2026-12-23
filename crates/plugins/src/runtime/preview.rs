@@ -8,7 +8,6 @@ use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
 use async_channel::Receiver;
-use gpui::App;
 use kg_core::{Runtime, WorkspaceEvent};
 use kg_domain::{EventKind, OpError, PluginPreview, PreviewId};
 use kg_process::Process;
@@ -116,7 +115,7 @@ impl Previews {
         old.into_iter().next()
     }
 
-    pub(crate) fn end_on(&mut self, event: &WorkspaceEvent, cx: &App) {
+    pub(crate) fn end_on(&mut self, event: &WorkspaceEvent, runtime: &Runtime) {
         let WorkspaceEvent::Event { event, .. } = event else {
             return;
         };
@@ -125,9 +124,8 @@ impl Previews {
         }
         let exe = self.exe.clone();
         let thread = event.thread_id.clone();
-        let runtime = crate::runtime::app_runtime(cx);
         for running in self.take_where(|running| running.info.thread_id.as_ref() == Some(&thread)) {
-            drop(shut_down_later(running, &exe, &runtime));
+            drop(shut_down_later(running, &exe, runtime));
         }
     }
 

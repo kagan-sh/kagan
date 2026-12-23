@@ -70,24 +70,26 @@ fn shared_logs_escape_messages_and_resume_after_complete_lines() {
     assert!("unknown".parse::<crate::Level>().is_err());
 }
 
-#[gpui::test]
-fn the_log_queue_drops_messages_past_its_byte_budget(cx: &mut TestAppContext) {
+#[test]
+fn the_log_queue_drops_messages_past_its_byte_budget() {
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_time()
+        .build()
+        .unwrap();
+    let runtime = kg_core::Runtime::tokio(rt.handle().clone());
     let data = tempfile::tempdir().unwrap();
     let id = PluginId(ID.into());
     let store = crate::secret::Store::new(None, data.path().to_path_buf());
     let message = "x".repeat(64 * 1024);
-    cx.update(|cx| {
-        let sink = crate::secret::sink(cx, id.clone(), store);
-        for _ in 0..64 {
-            sink(kg_script::LogLevel::Info, &message);
-        }
-    });
+    let sink = crate::secret::sink(&runtime, id.clone(), store);
+    for _ in 0..64 {
+        sink(kg_script::LogLevel::Info, &message);
+    }
     let path = kg_core::plugin_log_file(data.path(), &id);
     let mut last = 0;
     let mut stable = 0;
     for _ in 0..200 {
-        cx.run_until_parked();
-        std::thread::sleep(Duration::from_millis(5));
+        rt.block_on(async { tokio::time::sleep(Duration::from_millis(5)).await });
         let lines = std::fs::read_to_string(&path)
             .unwrap_or_default()
             .lines()

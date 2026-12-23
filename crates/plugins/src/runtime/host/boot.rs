@@ -64,12 +64,13 @@ fn init_inner(cx: &mut App, safe_mode: bool) -> Task<Result<()>> {
         permits: BTreeMap::new(),
         drop_pages: None,
         _events: cx.subscribe(&workspace, |host, _, event, cx| {
-            host.previews.end_on(event, cx);
+            let runtime = crate::runtime::app_runtime(cx);
+            host.previews.end_on(event, &runtime);
             host.deliver_workspace_event(event, cx);
         }),
-        _quit: cx.on_app_quit(|host, cx| {
+        _quit: cx.on_app_quit(|host, _| {
             host.previews.quit_all();
-            host.stop_programs(cx)
+            host.stop_programs()
         }),
         #[cfg(test)]
         holds: BTreeMap::new(),
@@ -164,10 +165,10 @@ async fn boot(
             if let Some(reason) = reason {
                 let id = record.id.clone();
                 let message = reason.clone();
-                host.update(cx, |host, cx| {
+                host.update(cx, |host, _| {
                     host.outdated.insert(id.clone(), reason);
                     host.secrets
-                        .note_later(&id, crate::Level::Warn, &message, cx);
+                        .note_later(&id, crate::Level::Warn, &message, &runtime);
                 });
                 outdated = true;
             }

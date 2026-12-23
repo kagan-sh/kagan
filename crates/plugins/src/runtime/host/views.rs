@@ -162,8 +162,12 @@ impl PluginHost {
     /// Writes a line to the plugin's log: something kagan did with the plugin's request, such as
     /// refusing a key the window already uses.
     pub fn report(&self, plugin: &PluginId, message: &str, cx: &App) {
-        self.secrets
-            .note_later(plugin, crate::Level::Warn, message, cx);
+        self.secrets.note_later(
+            plugin,
+            crate::Level::Warn,
+            message,
+            &crate::runtime::app_runtime(cx),
+        );
     }
 
     /// Bytes of page payloads still held for `next()` on this plugin.

@@ -29,30 +29,62 @@ struct BridgeState {
 }
 
 #[derive(Clone)]
+struct DeliverySender {
+    deliver: async_channel::Sender<Delivery>,
+    wake: async_channel::Sender<()>,
+}
+
+impl DeliverySender {
+    fn send(&self, delivery: Delivery) {
+        let _ = self.deliver.try_send(delivery);
+        let _ = self.wake.try_send(());
+    }
+}
+
+#[derive(Clone)]
 pub(crate) struct Bridge {
     state: Rc<RefCell<BridgeState>>,
-    wake: async_channel::Sender<()>,
+    sender: DeliverySender,
+    incoming: async_channel::Receiver<Delivery>,
 }
 
 impl Bridge {
     pub(crate) fn new() -> (Self, async_channel::Receiver<()>) {
         let (wake, wakeup) = async_channel::unbounded();
+        let (deliver, incoming) = async_channel::unbounded();
         (
             Self {
                 state: Rc::default(),
-                wake,
+                sender: DeliverySender { deliver, wake },
+                incoming,
             },
             wakeup,
         )
     }
 
+    #[cfg(test)]
     fn push(&self, delivery: Delivery) {
         self.state.borrow_mut().deliveries.push_back(delivery);
-        let _ = self.wake.try_send(());
+    }
+
+    fn collect(&self) {
+        let mut state = self.state.borrow_mut();
+        while let Ok(delivery) = self.incoming.try_recv() {
+            state.deliveries.push_back(delivery);
+        }
     }
 
     pub(crate) fn resolve_value(&self, call: CallId, future: HostFuture) {
-        self.spawn(future, move |outcome| Delivery::Value(call, outcome));
+        let sender = self.sender.clone();
+        let _ = with_app(move |cx| {
+            let runtime = app_runtime(cx);
+            runtime
+                .spawn(async move {
+                    let outcome = future.await;
+                    sender.send(Delivery::Value(call, outcome));
+                })
+                .detach();
+        });
     }
 
     pub(crate) fn resolve_response(
@@ -60,30 +92,14 @@ impl Bridge {
         call: CallId,
         future: impl Future<Output = Result<Response, HostError>> + Send + 'static,
     ) {
-        let bridge = self.clone();
+        let sender = self.sender.clone();
         let _ = with_app(move |cx| {
             let runtime = app_runtime(cx);
-            cx.foreground_executor()
+            let worker = runtime.clone();
+            runtime
                 .spawn(async move {
-                    let outcome = on_worker(&runtime, future).await;
-                    bridge.push(Delivery::Response(call, outcome));
-                })
-                .detach();
-        });
-    }
-
-    fn spawn<T: Send + Unpin + 'static>(
-        &self,
-        future: impl Future<Output = Result<T, HostError>> + Send + 'static,
-        deliver: impl FnOnce(Result<T, HostError>) -> Delivery + 'static,
-    ) {
-        let bridge = self.clone();
-        let _ = with_app(move |cx| {
-            let runtime = app_runtime(cx);
-            cx.foreground_executor()
-                .spawn(async move {
-                    let outcome = runtime.spawn(future).await;
-                    bridge.push(deliver(outcome));
+                    let outcome = on_worker(&worker, future).await;
+                    sender.send(Delivery::Response(call, outcome));
                 })
                 .detach();
         });
@@ -171,6 +187,7 @@ async fn drive(
     let mut pending_jobs = true;
     let mut foreground: VecDeque<(Instant, Duration)> = VecDeque::new();
     loop {
+        bridge.collect();
         let started = Instant::now();
         let step = cx.update(|app| step_once(app, script, bridge, &mut pending_jobs));
         let spent = started.elapsed();

@@ -40,7 +40,7 @@ impl PluginHost {
     }
 
     pub(crate) fn deliver_workspace_event(
-        &self,
+        &mut self,
         event: &kg_core::WorkspaceEvent,
         cx: &mut Context<Self>,
     ) {
@@ -50,10 +50,6 @@ impl PluginHost {
         if !self.has_event_subscriber(event.kind.type_name()) {
             return;
         }
-        let (event, project_id) = (event.clone(), project_id.clone());
-        cx.spawn(async move |host, cx| {
-            let _ = host.update(cx, |host, cx| host.deliver_event(&event, &project_id, cx));
-        })
-        .detach();
+        self.deliver_event(event, project_id, cx);
     }
 }

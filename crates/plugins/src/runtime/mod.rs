@@ -43,7 +43,22 @@ pub(crate) mod web_store;
 
 pub(crate) fn app_runtime(cx: &gpui::App) -> kg_core::Runtime {
     kg_core::Workspace::try_global(cx).map_or_else(
-        || kg_core::Runtime::gpui(cx.background_executor().clone()),
+        || {
+            static FALLBACK: std::sync::OnceLock<tokio::runtime::Runtime> =
+                std::sync::OnceLock::new();
+            let runtime = FALLBACK.get_or_init(|| {
+                tokio::runtime::Builder::new_multi_thread()
+                    .worker_threads(1)
+                    .enable_time()
+                    .thread_name("kg-plugins")
+                    .build()
+                    .unwrap_or_else(|error| {
+                        kg_core::log::error(format_args!("plugin runtime: {error}"));
+                        std::process::abort()
+                    })
+            });
+            kg_core::Runtime::tokio(runtime.handle().clone())
+        },
         |workspace| workspace.read(cx).runtime().clone(),
     )
 }

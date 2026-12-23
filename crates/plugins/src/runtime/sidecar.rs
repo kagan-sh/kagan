@@ -5,14 +5,14 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use async_channel::{Sender, TrySendError};
-use gpui::Entity;
+use kg_core::Runtime;
 use kg_domain::PluginId;
 use serde::Deserialize;
 
-use crate::area::{error, from_host, to_host, with_app};
+use crate::area::{error, from_host, to_host};
 use crate::manifest::{Grant, Sidecar as SidecarGrant};
 use crate::module::{HostArguments, HostError, HostFuture, HostModule, HostValue};
-use crate::process::{Processes, Running};
+use crate::process::Processes;
 use crate::runtime::error_kind::{HostErrorKind, unloaded};
 use crate::secret::Store;
 
@@ -35,7 +35,8 @@ use supervisor::{Run, make_status};
 #[derive(Clone)]
 pub(crate) struct Sidecar {
     shared: Arc<Shared>,
-    processes: Entity<Processes>,
+    processes: Arc<Processes>,
+    runtime: Runtime,
 }
 
 impl Sidecar {
@@ -44,7 +45,8 @@ impl Sidecar {
         data_dir: PathBuf,
         grant: &Grant,
         secrets: Store,
-        processes: Entity<Processes>,
+        processes: Arc<Processes>,
+        runtime: Runtime,
     ) -> Self {
         Self {
             shared: Arc::new(Shared {
@@ -63,6 +65,7 @@ impl Sidecar {
                 }),
             }),
             processes,
+            runtime,
         }
     }
 
@@ -168,78 +171,58 @@ impl Sidecar {
             extra,
         } = plan;
         let shared = self.shared.clone();
-        let processes = self.processes.clone();
-        let setup = with_app(|cx| {
-            let mut inner = shared.lock();
-            if inner.closed {
-                return Err(unloaded());
+        let mut inner = shared.lock();
+        if inner.closed {
+            return Err(unloaded());
+        }
+        if let Some(active) = &inner.active {
+            if active.config == config
+                && let Some(status) = &inner.status
+            {
+                let _ = result_tx.try_send(Ok(status.clone()));
+                return Ok(());
             }
-            if let Some(active) = &inner.active {
-                if active.config == config
-                    && let Some(status) = &inner.status
-                {
-                    let _ = result_tx.try_send(Ok(status.clone()));
-                    return Ok(());
-                }
-                return Err(HostErrorKind::ProgramRunning
-                    .error("another kept program is running; stop it first"));
-            }
-            let previous_status = inner.status.clone();
-            let (kill, killed) = async_channel::bounded(1);
-            let (finish, finished) = async_channel::bounded(1);
-            inner.backoff = None;
-            inner.active = Some(Active {
-                kill: kill.clone(),
-                config: config.clone(),
-                stop_requested: false,
-            });
-            inner.publish(make_status(
-                &config,
-                SidecarState::Starting,
-                None,
-                0,
-                None,
-                None,
-                String::new(),
-            ));
-            drop(inner);
-            let runtime = crate::runtime::app_runtime(cx);
-            let run = Run {
-                shared: shared.clone(),
-                config,
-                resolved,
-                extra,
-                killed,
-                finish,
-                spawned: Some(result_tx),
-                runtime: runtime.clone(),
-                restarts: 0,
-                crashes: Vec::new(),
-                previous_status,
-            };
-            let background = runtime.spawn(async move {
+            return Err(HostErrorKind::ProgramRunning
+                .error("another kept program is running; stop it first"));
+        }
+        let previous_status = inner.status.clone();
+        let (kill, killed) = async_channel::bounded(1);
+        let (finish, finished) = async_channel::bounded(1);
+        inner.backoff = None;
+        inner.active = Some(Active {
+            kill: kill.clone(),
+            config: config.clone(),
+            stop_requested: false,
+        });
+        inner.publish(make_status(
+            &config,
+            SidecarState::Starting,
+            None,
+            0,
+            None,
+            None,
+            String::new(),
+        ));
+        drop(inner);
+        let run = Run {
+            shared: shared.clone(),
+            config,
+            resolved,
+            extra,
+            killed,
+            finish,
+            spawned: Some(result_tx),
+            runtime: self.runtime.clone(),
+            restarts: 0,
+            crashes: Vec::new(),
+            previous_status,
+        };
+        let key = format!("sidecar-{}", NEXT.fetch_add(1, Ordering::Relaxed));
+        self.processes
+            .spawn(&self.runtime, key, kill, finished, async move {
                 run.run().await;
             });
-            let key = format!("sidecar-{}", NEXT.fetch_add(1, Ordering::Relaxed));
-            let cleanup_key = key.clone();
-            let owner = processes.downgrade();
-            let task = cx.spawn(async move |cx| {
-                background.await;
-                let _ = owner.update(cx, |processes, _| processes.untrack(&cleanup_key));
-            });
-            processes.update(cx, |processes, _| {
-                processes.track(
-                    key,
-                    Running {
-                        kill,
-                        finished,
-                        task,
-                    },
-                );
-            });
-            Ok(())
-        });
-        setup?
+        Ok(())
     }
 
     fn stop(&self) -> HostFuture {
