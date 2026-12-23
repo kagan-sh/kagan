@@ -431,13 +431,9 @@ impl Kagan {
         });
         let action = action.clone().map(|action| {
             let run = RunCommand::new(action.plugin.clone(), action.command.clone());
-            toast_button(
-                &name("toast-action"),
-                action.label.clone(),
-                move |_, window, cx| {
-                    window.dispatch_action(Box::new(run.clone()), cx);
-                },
-            )
+            toast_button(&name("toast-action"), action.label, move |_, window, cx| {
+                window.dispatch_action(Box::new(run.clone()), cx);
+            })
         });
         let close = controls::control(
             name("toast-dismiss"),

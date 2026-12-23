@@ -171,7 +171,7 @@ fn one_page_action_serves_the_browser_and_a_surface() {
         },
         BrowserOp::Scroll {
             dy: -240.0,
-            thread_id: thread.clone(),
+            thread_id: thread,
             tab: None,
         },
     ];

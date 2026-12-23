@@ -46,7 +46,7 @@ pub(in crate::kagan::commands) fn view(
     let new_focus = crate::design::tab_stop(window, cx, "saved-prompt-new-focus");
     let menu_focus = crate::design::tab_stop(window, cx, "saved-prompt-menu-focus");
     let selected = list.state.read(cx).selected_index().map(|index| index.row);
-    let query = list.query.read(cx).value().clone();
+    let query = list.query.read(cx).value();
     let (command, page) = prompt_list(list, &query, this, selected, &new_focus, &menu_focus);
     Content::List(Box::new(command), page)
 }

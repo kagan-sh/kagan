@@ -193,7 +193,7 @@ impl Kagan {
             .whitespace_nowrap()
             .type_caption(cx)
             .text_color(cx.theme().muted_foreground)
-            .aria_label(text.clone())
+            .aria_label(text)
             .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
             .child(
                 div()

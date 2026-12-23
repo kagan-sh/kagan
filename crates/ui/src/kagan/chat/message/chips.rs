@@ -178,13 +178,13 @@ fn thread_pill(
     .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
     .on_click(open)
     .on_key_down(key_open)
-    .children(thread_chip_contents(title.clone().into(), cx));
+    .children(thread_chip_contents(title.into(), cx));
     crate::kagan::controls::control(
         ElementId::Name(format!("chat-thread-ref-{msg}-{index}").into()),
         Facts {
             focus: Some(focus),
             hint: Some("Open thread".into()),
-            ..Facts::button(label.clone())
+            ..Facts::button(label)
         },
         chip,
     )

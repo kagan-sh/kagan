@@ -87,16 +87,14 @@ pub(super) fn section(
 ) -> PopupMenu {
     let menu = super::shown::menu_group(menu.separator(), "thread-menu-parent", "Parent", height);
     let Some(parent) = parent_id else {
-        let attach = on_pick.clone();
         return menu.item(
             PopupMenuItem::element(move |_, _| {
                 menu_item("thread-parent-attach", "Attach to parent…")
             })
-            .on_click(move |_, window, cx| attach(ThreadPick::AttachParent, window, cx)),
+            .on_click(move |_, window, cx| on_pick(ThreadPick::AttachParent, window, cx)),
         );
     };
     let title = parent_title.unwrap_or_else(|| parent.to_string());
-    let opener = parent.clone();
     let open = on_pick.clone();
     let detach = on_pick.clone();
     let detach_row = detach.clone();
@@ -143,7 +141,7 @@ pub(super) fn section(
                         ),
                 )
         })
-        .on_click(move |_, window, cx| open(ThreadPick::OpenParent(opener.clone()), window, cx)),
+        .on_click(move |_, window, cx| open(ThreadPick::OpenParent(parent.clone()), window, cx)),
     )
     .item(
         PopupMenuItem::element(move |_, _| menu_item("thread-parent-change", "Change parent…"))

@@ -193,10 +193,7 @@ fn card(
         head.detail
     );
     let view = cx.weak_entity();
-    let toggle: Rc<dyn Fn(&mut App)> = {
-        let view = view.clone();
-        Rc::new(move |cx| flip(&view, head.id, cx))
-    };
+    let toggle: Rc<dyn Fn(&mut App)> = Rc::new(move |cx| flip(&view, head.id, cx));
     v_flex()
         .border_1()
         .border_color(cx.theme().border)

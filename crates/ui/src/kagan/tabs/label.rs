@@ -111,7 +111,7 @@ pub(in crate::kagan) fn tab(
                     FontWeight::NORMAL
                 })
                 .text_color(if selected { ink } else { muted })
-                .child(title.clone()),
+                .child(title),
         )
         .children(count.map(|count| {
             div()

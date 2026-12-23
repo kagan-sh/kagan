@@ -333,7 +333,7 @@ fn entries(kagan: &Kagan, query: &str, cx: &mut Context<Kagan>) -> Vec<(String, 
                         CommandWhen::Project if !project => Some("Choose a project first."),
                         _ => None,
                     },
-                    run: Run::Action(Rc::new(RunCommand::new(plugin.clone(), command.id.clone()))),
+                    run: Run::Action(Rc::new(RunCommand::new(plugin.clone(), command.id))),
                     plugin: Some(name.clone()),
                     chord: key,
                 }
@@ -361,7 +361,7 @@ fn add_doors(groups: &mut Vec<(String, Vec<Entry>)>, cx: &App) {
             off: None,
             run: Run::Op(Rc::new(Op::Surface(SurfaceOp::Open {
                 plugin: item.plugin.clone(),
-                id: item.id.clone(),
+                id: item.id,
             }))),
             plugin: Some(name.clone()),
             chord: None,

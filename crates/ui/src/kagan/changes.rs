@@ -288,11 +288,10 @@ impl Kagan {
             ),
         });
         let listed = crate::kagan::dispatch::send(op, cx);
-        let request = key.clone();
         self.changes.load = cx.spawn(async move |this, cx| {
             let listed = listed.await;
             _ = this.update(cx, |this, cx| {
-                this.finish_list_read(request, scope, listed, cx);
+                this.finish_list_read(key, scope, listed, cx);
             });
         });
     }
@@ -439,7 +438,7 @@ impl Kagan {
         let owner = cx.entity().downgrade();
         let menu_repo = repo.clone();
         let worktrees = section.worktrees.clone();
-        let selected = section.worktree.clone();
+        let selected = section.worktree;
         let menu = PopupMenu::build(window, cx, move |menu, _, _| {
             worktrees
                 .iter()

@@ -293,7 +293,6 @@ pub(super) fn door(
     cx: &mut Context<Page>,
 ) -> AnyElement {
     let run = std::rc::Rc::new(run);
-    let keyed = run.clone();
     div()
         .on_key_down(
             cx.listener(move |this, event: &gpui::KeyDownEvent, window, cx| {
@@ -302,7 +301,7 @@ pub(super) fn door(
                 }
                 window.prevent_default();
                 cx.stop_propagation();
-                keyed(this, window, cx);
+                run(this, window, cx);
             }),
         )
         .child(button)

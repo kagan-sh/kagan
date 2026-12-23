@@ -170,7 +170,6 @@ fn mode_opener(
     let closed = weak.clone();
     let escaped = weak.clone();
     let escape_focus = chip.clone();
-    let content = weak.clone();
     let content_option = option.clone();
     let content_handles = handles.to_vec();
     div()
@@ -199,18 +198,17 @@ fn mode_opener(
                 })
                 .trigger(PopoverTrigger(button))
                 .content(move |_, _window, cx| {
-                    content
-                        .update(cx, |this, cx| {
-                            mode_menu(
-                                &content_option,
-                                &content,
-                                &content_handles,
-                                &chip,
-                                &this.composer_scroll,
-                                cx,
-                            )
-                        })
-                        .unwrap_or_else(|_| div().into_any_element())
+                    weak.update(cx, |this, cx| {
+                        mode_menu(
+                            &content_option,
+                            &weak,
+                            &content_handles,
+                            &chip,
+                            &this.composer_scroll,
+                            cx,
+                        )
+                    })
+                    .unwrap_or_else(|_| div().into_any_element())
                 }),
         )
 }

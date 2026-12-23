@@ -280,7 +280,7 @@ fn a_diff_is_counted_once_as_it_arrives() {
             status: Some(ToolStatus::InProgress),
             input: Some(serde_json::json!({"file_path": "a.ts"})),
             output: None,
-            diff: diff.clone(),
+            diff,
             locations: Vec::new(),
             approval: None,
         }),

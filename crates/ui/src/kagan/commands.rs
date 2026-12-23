@@ -397,14 +397,12 @@ pub(super) fn layer(
     .on_action(move |_: &LayerPrevious, window, cx| {
         super::focus_ring::step(&stops, true, window, cx);
     })
-    .on_action({
-        let targets = enter.clone();
-        let this = enter_this.clone();
+    .on_action(
         move |_: &SavedPromptEnter, window: &mut Window, cx: &mut App| {
             let Some(focused) = window.focused(cx) else {
                 return;
             };
-            let Some(action) = targets
+            let Some(action) = enter
                 .iter()
                 .find(|(handle, _)| *handle == focused)
                 .map(|(_, action)| *action)
@@ -412,14 +410,14 @@ pub(super) fn layer(
                 return;
             };
             cx.stop_propagation();
-            _ = this.update(cx, |this, cx| match action {
+            _ = enter_this.update(cx, |this, cx| match action {
                 EnterAction::New => this.new_saved(window, cx),
                 EnterAction::Menu => this.open_selected_menu(window, cx),
                 EnterAction::Back | EnterAction::Cancel => this.cancel_draft(window, cx),
                 EnterAction::Save => this.save_draft(window, cx),
             });
-        }
-    })
+        },
+    )
     .ui_container();
     let body = match content {
         Content::List(command, _) => (*command).into_any_element(),

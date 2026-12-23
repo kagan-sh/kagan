@@ -872,7 +872,7 @@ fn a_normal_window_refuses_page_actions_but_reads_the_snapshot(cx: &mut TestAppC
     let refused = run(
         cx,
         Op::Surface(SurfaceOp::Click {
-            plugin: plugin.clone(),
+            plugin,
             id: "board".into(),
             ref_id: 1,
         }),

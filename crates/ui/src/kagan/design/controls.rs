@@ -333,7 +333,7 @@ impl Page {
                     kind.id().to_owned(),
                     vec![
                         div()
-                            .id(id.clone())
+                            .id(id)
                             .ui_report_as(Facts {
                                 focus: Some(focus.clone()),
                                 ..facts(false)

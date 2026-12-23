@@ -111,7 +111,6 @@ fn tick(plot: &Plot<'_>, inset: f32, active: Option<u64>, cx: &App) -> AnyElemen
     let top = inset + plot.top - (fixed::MERIDIAN_GAP - fixed::MERIDIAN_TICK) / 2.;
     let picked = active == Some(key);
     let tooltip = label.clone();
-    let hit = label.clone();
     div()
         .id(ElementId::Name(
             format!("chat-meridian-tick-band-{key}").into(),
@@ -129,7 +128,7 @@ fn tick(plot: &Plot<'_>, inset: f32, active: Option<u64>, cx: &App) -> AnyElemen
                 .id(ElementId::Name(format!("chat-meridian-tick-{key}").into()))
                 .ui_observe_as(Facts {
                     selected: Some(picked),
-                    ..Facts::button(hit)
+                    ..Facts::button(label)
                 })
                 .absolute()
                 .top(px((fixed::MERIDIAN_GAP - fixed::MERIDIAN_TICK) / 2.))
@@ -186,10 +185,9 @@ pub(super) fn pointer(weak: &WeakEntity<ChatView>) -> AnyElement {
                     });
                 }
             });
-            let pressed = pointer.clone();
             window.on_mouse_event(move |event: &MouseDownEvent, phase, window, cx| {
                 if phase.bubble() && event.button == MouseButton::Left {
-                    _ = pressed.update(cx, |view, cx| {
+                    _ = pointer.update(cx, |view, cx| {
                         view.meridian_pressed(event.position, bounds, window, cx);
                     });
                 }

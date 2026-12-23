@@ -240,7 +240,7 @@ fn archiving_a_child_moves_to_the_next_row_on_screen(cx: &mut TestAppContext) {
     tick(cx);
     let child = run_child(cx, &first);
     click(cx, window, &format!("thread-{child}"));
-    assert_eq!(shown(cx, &kagan), Some(child.clone()));
+    assert_eq!(shown(cx, &kagan), Some(child));
     cx.simulate_keystrokes(window, &chord("ArchiveThread"));
     cx.run_until_parked();
     assert_eq!(shown(cx, &kagan), Some(second));

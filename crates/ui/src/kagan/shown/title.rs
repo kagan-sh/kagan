@@ -58,7 +58,6 @@ impl Kagan {
             _ = kagan.update(cx, |kagan, cx| kagan.thread_pick(&id, pick, window, cx));
         };
         let height = crate::theme::row_height(cx);
-        let head_focus = focus.clone();
         let stop_pick = pick.clone();
         let head = move |menu: PopupMenu, cx: &mut App| {
             let height = crate::theme::row_height(cx);
@@ -93,7 +92,7 @@ impl Kagan {
             let has_top = stop || has_header;
             let menu = rows.into_iter().fold(menu, PopupMenu::item);
             let menu = if has_top { menu.separator() } else { menu };
-            menu.action_context(head_focus)
+            menu.action_context(focus)
         };
         let menu = thread_menu_with_head(
             &thread,
@@ -158,7 +157,7 @@ impl Kagan {
             return;
         };
         self.dismiss_thread_menus(cx);
-        let title = thread.title.clone();
+        let title = thread.title;
         let input = cx.new(|cx| InputState::new(window, cx).default_value(title));
         input.update(cx, |input, cx| input.select_all(window, cx));
         let watch = cx.subscribe_in(

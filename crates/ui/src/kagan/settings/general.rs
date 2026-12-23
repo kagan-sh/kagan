@@ -264,12 +264,13 @@ pub(super) fn program_group(kagan: &Kagan, window: &mut Window, cx: &mut App) ->
         .project(&project)
         .map_or_default(|project| project.name.clone());
     let focus = crate::design::tab_stop(window, cx, "program-door-focus");
-    let opened = project.clone();
     let door = design::Button::secondary("program-door", "Open the project")
         .focus(&focus)
         .on_click(move |_, _, cx| {
             save(
-                Op::Settings(kg_domain::SettingsOp::Project { id: opened.clone() }),
+                Op::Settings(kg_domain::SettingsOp::Project {
+                    id: project.clone(),
+                }),
                 cx,
             );
         });

@@ -272,7 +272,7 @@ pub(crate) mod prose {
                 let button = format!("{id}-button");
                 row.child(
                     div()
-                        .id(ElementId::Name(id.clone().into()))
+                        .id(ElementId::Name(id.into()))
                         .ui_observe_as(Facts::button(name))
                         .child(IconButton::new(button, icon, name).skip_tab().on_click(
                             move |_, _, cx| {

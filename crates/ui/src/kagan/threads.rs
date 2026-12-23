@@ -483,7 +483,7 @@ impl Kagan {
             }
             ThreadPick::OpenParent(parent) => {
                 self.dismiss_thread_menus(cx);
-                self.select(parent.clone(), window, cx);
+                self.select(parent, window, cx);
             }
             ThreadPick::AttachParent => {
                 if let Some(thread) = self.record(id, cx).cloned() {

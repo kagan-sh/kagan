@@ -92,7 +92,7 @@ impl Kagan {
                     .child(
                         div()
                             .id("review-title")
-                            .ui_observe_as(Facts::button(path.clone()))
+                            .ui_observe_as(Facts::button(path))
                             .min_w_0()
                             .overflow_hidden()
                             .text_ellipsis()

@@ -133,7 +133,7 @@ fn row(
             cx,
         ));
     let facts = Facts {
-        name: name.clone().into(),
+        name: name.into(),
         value: Some(said.into()),
         focus: focus.map(|focus| focus.row.clone()),
         ..Facts::button("Open automation")

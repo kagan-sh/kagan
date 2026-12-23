@@ -218,7 +218,7 @@ fn a_drawer_permission_jumps_to_the_thread_it_came_from(cx: &mut TestAppContext)
     let asked = pending(cx, &second).remove(0).id.0;
     let jump = format!("needs-thread-{asked}");
     wait_until(cx, |cx| shows(cx, window, &jump));
-    let title = thread_record(cx, &second).title.clone();
+    let title = thread_record(cx, &second).title;
     assert_eq!(
         label(cx, window, &jump),
         title,

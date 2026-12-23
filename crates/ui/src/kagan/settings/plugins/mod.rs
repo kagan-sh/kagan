@@ -31,7 +31,7 @@ pub(in crate::kagan) fn sync(drafts: &mut Drafts, window: &mut Window, cx: &mut 
         let enabled = host.status().into_iter().filter(|status| status.enabled);
         enabled
             .flat_map(|status| {
-                let id = status.id.clone();
+                let id = status.id;
                 let settings = host.settings(&id).into_iter();
                 settings.filter_map(move |(key, setting, _)| {
                     matches!(setting, Setting::Secret { .. }).then(|| (id.clone(), key))
@@ -62,7 +62,7 @@ fn text_rows(host: &PluginHost) -> Vec<(PluginId, String, FieldKind, String)> {
         .into_iter()
         .filter(|status| status.enabled)
         .flat_map(|status| {
-            let id = status.id.clone();
+            let id = status.id;
             host.settings(&id)
                 .into_iter()
                 .filter_map(|(key, setting, value)| match setting {
@@ -184,7 +184,7 @@ pub(super) fn groups(
             .status()
             .into_iter()
             .find(|status| &status.id == id)
-            .map_or_else(|| id.0.clone(), |status| status.name.clone());
+            .map_or_else(|| id.0.clone(), |status| status.name);
         let actions: Vec<CommandContribution> = host
             .commands()
             .into_iter()
@@ -506,7 +506,7 @@ fn live_scopes(cx: &App) -> BTreeMap<String, (Option<u64>, Value)> {
         .into_iter()
         .filter(|status| status.enabled)
         .flat_map(|status| {
-            let id = status.id.clone();
+            let id = status.id;
             let life = host.activation(&id);
             host.settings(&id)
                 .into_iter()

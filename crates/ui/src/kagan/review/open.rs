@@ -61,7 +61,7 @@ impl Kagan {
                 scope: self.changes.scope,
                 path,
                 repo,
-                worktree: worktree.clone(),
+                worktree,
                 window: window.window_handle(),
                 search,
                 _search_watch: search_watch,

@@ -328,7 +328,7 @@ fn thread_lines(
         lines.push(filler(first.top));
     }
     let mut end = first.top;
-    for (index, row) in (visible.start..visible.end).zip(rows[visible.clone()].iter()) {
+    for (index, row) in (visible.start..visible.end).zip(rows[visible].iter()) {
         let span = sidebar.layout.span(index);
         let line = match &row.kind {
             Kind::Project { id, open, .. } => project_line(row, sidebar, id, *open, window, cx),

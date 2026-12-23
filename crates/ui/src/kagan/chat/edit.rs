@@ -46,7 +46,7 @@ struct Card {
 }
 
 fn card(text: &Entity<TextareaState>, card: Card, cx: &mut App) -> AnyElement {
-    let value: SharedString = text.read(cx).value().clone();
+    let value: SharedString = text.read(cx).value();
     let focus = text.read(cx).focus_handle(cx);
     v_flex()
         .id(card.id)

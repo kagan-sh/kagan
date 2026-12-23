@@ -116,7 +116,7 @@ impl Kagan {
             .status()
             .into_iter()
             .find(|status| &status.id == plugin)
-            .and_then(|status| status.error.clone())
+            .and_then(|status| status.error)
         {
             return Err(Lost::Stopped(error));
         }

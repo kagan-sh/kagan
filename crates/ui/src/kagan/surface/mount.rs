@@ -249,7 +249,7 @@ pub(in crate::kagan) fn page(
                         .type_title(cx)
                         .font_weight(gpui::FontWeight::SEMIBOLD)
                         .text_ellipsis()
-                        .child(title.clone()),
+                        .child(title),
                 )
                 .child(
                     div()
@@ -266,7 +266,7 @@ pub(in crate::kagan) fn page(
                         }))
                         .child("Close")
                         .ui_observe_as(Facts {
-                            focus: Some(focus.clone()),
+                            focus: Some(focus),
                             ..Facts::button("Close")
                         }),
                 ),

@@ -116,7 +116,7 @@ impl ChatView {
             .collect::<Vec<_>>();
         let run = Op::Thread(ThreadOp::Run(Box::new(Run {
             project_id,
-            program: handoff.provider.clone(),
+            program: handoff.provider,
             link: Link::Acp,
             title: None,
             environment,

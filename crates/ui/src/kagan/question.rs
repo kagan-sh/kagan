@@ -340,7 +340,7 @@ fn parts(question: &Question, cx: &App) -> Vec<AnyElement> {
                 .id(id("approval-path"))
                 .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
                 .ui_observe_as(Facts {
-                    hint: Some(full.clone().into()),
+                    hint: Some(full.into()),
                     ..Facts::label("Folder", shown.clone())
                 })
                 .type_caption(cx)
@@ -358,7 +358,7 @@ fn parts(question: &Question, cx: &App) -> Vec<AnyElement> {
                 .id(id("approval-command"))
                 .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
                 .ui_observe_as(Facts {
-                    hint: Some(full.clone().into()),
+                    hint: Some(full.into()),
                     ..Facts::label("Command", shown.clone())
                 })
                 .px(px(space(SpaceStep::Sm, cx)))

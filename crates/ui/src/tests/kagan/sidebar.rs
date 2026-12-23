@@ -155,10 +155,7 @@ fn focus_sidebar_lands_on_the_open_thread_and_opens_nothing(cx: &mut TestAppCont
         cx.update(|cx| screen_read::start_project(kagan.read(cx))),
         None
     );
-    assert_eq!(
-        cx.update(|cx| kagan.read(cx).shown_thread(cx)),
-        Some(id.clone())
-    );
+    assert_eq!(cx.update(|cx| kagan.read(cx).shown_thread(cx)), Some(id));
     assert_eq!(
         cx.update(|cx| screen_read::terminal_view(kagan.read(cx))),
         view

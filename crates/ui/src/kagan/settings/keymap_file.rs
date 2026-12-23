@@ -35,7 +35,7 @@ fn context_picker(
         },
         choice_button_above(
             "keymap-reset-context-select",
-            shown.clone(),
+            shown,
             &focus,
             crate::design::Height::Control,
             move |menu, _, _| {

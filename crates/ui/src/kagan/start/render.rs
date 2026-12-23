@@ -244,7 +244,7 @@ impl Kagan {
         let line = div()
             .id("start-prompt")
             .ui_container()
-            .aria_label(heading.clone())
+            .aria_label(heading)
             .flex()
             .w_full()
             .min_w_0()

@@ -172,7 +172,7 @@ impl Kagan {
             host.read(cx)
                 .status()
                 .into_iter()
-                .map(|status| status.id.clone())
+                .map(|status| status.id)
                 .collect()
         });
         self.run_plugin_op(
@@ -189,7 +189,7 @@ impl Kagan {
                         .status()
                         .into_iter()
                         .find(|status| !before.contains(&status.id))
-                        .map(|status| status.id.clone())
+                        .map(|status| status.id)
                 });
                 this.plugins.focus = id;
                 let window = this.window;

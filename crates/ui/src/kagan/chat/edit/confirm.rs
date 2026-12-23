@@ -73,9 +73,8 @@ impl ChatView {
         let focus = cx.focus_handle().tab_stop(true);
         let confirm_focus = focus.clone();
         let cancel_weak = weak.clone();
-        let ok_weak = weak.clone();
         window.open_alert_dialog(cx, move |dialog, _, cx| {
-            let ok = ok_weak.clone();
+            let ok = weak.clone();
             let cancel = cancel_weak.clone();
             dialog
                 .title("Edit and rerun this message?")

@@ -216,7 +216,7 @@ fn live_preview(row: u64, tool: &ToolRow, cx: &mut App) -> Option<AnyElement> {
             .id(gpui::ElementId::Name(format!("chat-preview-{row}").into()))
             .ui_observe_as(Facts {
                 role: gpui::Role::Label,
-                value: Some(text.clone().into()),
+                value: Some(text.into()),
                 ..Facts::button("Preview")
             })
             .pl(px(LIVE_PREVIEW_INDENT))

@@ -390,7 +390,7 @@ impl Kagan {
                 menu_item(
                     format!("saved-prompt-delete-{}", opened.id.0),
                     "Delete",
-                    delete_keys.clone(),
+                    delete_keys,
                 )
                 .on_click(move |_, window, cx| {
                     _ = delete_weak.update(cx, |this, cx| {
