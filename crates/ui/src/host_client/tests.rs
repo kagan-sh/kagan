@@ -1,15 +1,23 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use gpui::{Task, TestAppContext};
-use kg_core::{ConfirmRole, CoreEvent, CoreEventItem, Workspace};
+use gpui::{AppContext as _, Subscription, Task, TestAppContext};
+use kg_core::{ConfirmRole, CoreEvent, CoreEventBus, CoreEventItem, Workspace, WorkspaceEvent};
 use kg_domain::{
     AskField, Event, EventKind, MessageOrigin, Op, OpError, OpResult, PluginId, PreferenceOp,
     ProjectId, ThreadId, ThreadOp, Timestamp, prefs,
 };
 use serde_json::json;
 
-use super::{HostClient, workspace_event};
+use super::test_support::{loopback, spawn_server};
+use super::{
+    Bridge, HostClient, HostEvents, HostTransport, RemoteHostClient, spawn_events, workspace_event,
+};
+
+struct Listener {
+    events: Vec<WorkspaceEvent>,
+    _subscription: Subscription,
+}
 
 fn pending(cx: &mut TestAppContext, id: &ThreadId) -> Vec<kg_domain::PendingInteraction> {
     let task = cx.update(|cx| {
@@ -268,6 +276,92 @@ fn in_process_client_reads_records_by_id(cx: &mut TestAppContext) {
         assert!(client.project(&missing, cx).is_none());
         assert!(client.saved_icon_for_line("missing", cx).is_none());
     });
+}
+
+#[gpui::test]
+fn subscribe_workspace_resyncs_after_lagged_core_events(cx: &mut TestAppContext) {
+    let _data = crate::tests::kagan::theme_only(cx);
+    cx.executor().allow_parking();
+    let bus = CoreEventBus::new(1);
+    let subscription = bus.subscribe();
+    let client = cx.update(|cx| {
+        let events = cx.new(|cx| HostEvents {
+            _bridge: Bridge::Remote {
+                _task: spawn_events(subscription, cx),
+            },
+        });
+        HostClient {
+            transport: HostTransport::InProcess(Workspace::global(cx)),
+            events,
+        }
+    });
+    let listener = cx.update(|cx| {
+        let client = client.clone();
+        cx.new(move |cx| {
+            let subscription = client.subscribe_workspace(cx, |this: &mut Listener, event, _| {
+                this.events.push(event.clone());
+            });
+            Listener {
+                events: Vec::new(),
+                _subscription: subscription,
+            }
+        })
+    });
+    let thread = ThreadId("thr_lagged".into());
+    assert!(bus.publish(CoreEvent::ScreenDirty {
+        thread_id: thread.clone(),
+        extra: None,
+    }));
+    assert!(bus.publish(CoreEvent::ScreenDirty {
+        thread_id: thread.clone(),
+        extra: Some(1),
+    }));
+    drop(bus);
+    cx.run_until_parked();
+    cx.update(|cx| {
+        let events = &listener.read(cx).events;
+        assert_eq!(events.len(), 2, "{events:?}");
+        assert!(matches!(events[0], WorkspaceEvent::Changed), "{events:?}");
+        assert!(
+            matches!(&events[1], WorkspaceEvent::Screen(seen, Some(1)) if seen == &thread),
+            "{events:?}"
+        );
+    });
+}
+
+#[gpui::test]
+fn replacing_in_process_host_client_releases_previous_events_bridge(cx: &mut TestAppContext) {
+    let _data = crate::tests::kagan::theme_only(cx);
+    let (old, weak) = cx.update(|cx| {
+        let old = HostClient::global(cx);
+        let weak = old.events.downgrade();
+        (old, weak)
+    });
+    cx.update(HostClient::install_in_process);
+    drop(old);
+    assert!(weak.upgrade().is_none());
+}
+
+#[gpui::test]
+fn replacing_remote_host_client_releases_previous_events_bridge(cx: &mut TestAppContext) {
+    let _data = crate::tests::kagan::theme_only(cx);
+    cx.executor().allow_parking();
+    let (done_tx, done_rx) = std::sync::mpsc::channel::<()>();
+    let (addr, server) = spawn_server(None, move |_, _| {
+        let _ = done_rx.recv();
+    });
+    let remote = RemoteHostClient::connect(loopback(addr, None)).unwrap();
+    cx.update(|cx| HostClient::install_remote(remote, cx));
+    let (old, weak) = cx.update(|cx| {
+        let old = HostClient::global(cx);
+        let weak = old.events.downgrade();
+        (old, weak)
+    });
+    cx.update(HostClient::install_in_process);
+    drop(old);
+    assert!(weak.upgrade().is_none());
+    done_tx.send(()).unwrap();
+    server.join().unwrap();
 }
 
 #[test]

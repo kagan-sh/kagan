@@ -17,12 +17,37 @@ use serde_json::Value;
 mod remote;
 #[cfg(test)]
 mod remote_test;
+#[cfg(test)]
+mod test_support;
 
 pub use remote::{RemoteHostClient, RemoteTarget};
 
-struct HostEvents;
+enum Bridge {
+    InProcess { _subscription: Subscription },
+    Remote { _task: Task<()> },
+}
+
+struct HostEvents {
+    _bridge: Bridge,
+}
 
 impl EventEmitter<WorkspaceEvent> for HostEvents {}
+
+fn spawn_events(subscription: CoreEventSubscription, cx: &mut Context<HostEvents>) -> Task<()> {
+    let mut subscription = subscription;
+    cx.spawn(async move |this, cx| {
+        loop {
+            let event = match subscription.recv().await {
+                CoreEventItem::Event(event) => workspace_event(&event),
+                CoreEventItem::Lagged(_) => WorkspaceEvent::Changed,
+                CoreEventItem::Closed => break,
+            };
+            if this.update(cx, |_, cx| cx.emit(event)).is_err() {
+                break;
+            }
+        }
+    })
+}
 
 fn workspace_event(event: &CoreEvent) -> WorkspaceEvent {
     match event {
@@ -54,12 +79,16 @@ impl Global for HostClient {}
 impl HostClient {
     pub fn install_in_process(cx: &mut App) {
         let workspace = Workspace::global(cx);
-        let events = cx.new(|_| HostEvents);
-        let sink = events.clone();
-        cx.subscribe(&workspace, move |_, event: &WorkspaceEvent, cx| {
-            sink.update(cx, |_, cx| cx.emit(event.clone()));
-        })
-        .detach();
+        let events = cx.new(|cx| {
+            let subscription = cx.subscribe(&workspace, |_, _, event: &WorkspaceEvent, cx| {
+                cx.emit(event.clone());
+            });
+            HostEvents {
+                _bridge: Bridge::InProcess {
+                    _subscription: subscription,
+                },
+            }
+        });
         cx.set_global(Self {
             transport: HostTransport::InProcess(workspace),
             events,
@@ -67,22 +96,12 @@ impl HostClient {
     }
 
     pub fn install_remote(remote: RemoteHostClient, cx: &mut App) {
-        let events = cx.new(|_| HostEvents);
-        let sink = events.clone();
-        let mut subscription = remote.subscribe_events();
-        cx.spawn(async move |cx| {
-            loop {
-                match subscription.recv().await {
-                    CoreEventItem::Event(event) => {
-                        let event = workspace_event(&event);
-                        cx.update(|cx| sink.update(cx, |_, cx| cx.emit(event)));
-                    }
-                    CoreEventItem::Lagged(_) => {}
-                    CoreEventItem::Closed => break,
-                }
-            }
-        })
-        .detach();
+        let subscription = remote.subscribe_events();
+        let events = cx.new(|cx| HostEvents {
+            _bridge: Bridge::Remote {
+                _task: spawn_events(subscription, cx),
+            },
+        });
         cx.set_global(Self {
             transport: HostTransport::Remote(remote),
             events,
