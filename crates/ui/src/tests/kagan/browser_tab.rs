@@ -5,8 +5,8 @@ use gpui::{AnyWindowHandle, AppContext as _, Bounds, Entity, Pixels, TestAppCont
 
 use crate::kagan::Kagan;
 use crate::tests::kagan::{
-    chord, click, label, open, open_panel_menu, present, run_shell, show_panels, shows, wait_until,
-    with_sh,
+    chord, click, draw_frame, label, open, open_panel_menu, present, run_shell, show_panels, shows,
+    wait_until, with_sh,
 };
 
 fn driven_browser(cx: &mut TestAppContext, window: AnyWindowHandle, kagan: &Entity<Kagan>) {
@@ -206,7 +206,7 @@ fn opening_the_command_list_hides_the_browser_page_and_restores_it(cx: &mut Test
 
     cx.simulate_keystrokes(window, &chord("SearchThreads"));
     wait_until(cx, |cx| shows(cx, window, "command-list"));
-    draw(cx, window);
+    draw_frame(cx, window);
     assert!(
         !kagan.read_with(cx, |kagan, _| kagan.browser_shown_for_test()),
         "the browser page paints over the command list"
@@ -214,7 +214,7 @@ fn opening_the_command_list_hides_the_browser_page_and_restores_it(cx: &mut Test
 
     cx.simulate_keystrokes(window, "escape");
     wait_until(cx, |cx| !shows(cx, window, "command-list"));
-    draw(cx, window);
+    draw_frame(cx, window);
     assert!(
         kagan.read_with(cx, |kagan, _| kagan.browser_shown_for_test()),
         "the browser page was not restored"
@@ -227,6 +227,13 @@ fn a_confirmation_dialog_hides_the_browser_page_and_restores_it(cx: &mut TestApp
 
     let (kagan, window, _data) = open(cx);
     driven_browser(cx, window, &kagan);
+    let paint = |cx: &mut TestAppContext| {
+        cx.update_window(window, |_, window, cx| {
+            window.draw(cx).clear(cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+    };
     cx.update_window(window, |_, window, cx| {
         window.open_alert_dialog(cx, |dialog, _, _| {
             dialog
@@ -236,7 +243,7 @@ fn a_confirmation_dialog_hides_the_browser_page_and_restores_it(cx: &mut TestApp
     })
     .unwrap();
     cx.run_until_parked();
-    paint(cx, window);
+    paint(cx);
     assert!(
         !kagan.read_with(cx, |kagan, _| kagan.browser_shown_for_test()),
         "the browser page paints over the confirmation dialog"
@@ -245,7 +252,7 @@ fn a_confirmation_dialog_hides_the_browser_page_and_restores_it(cx: &mut TestApp
     cx.update_window(window, |_, window, cx| window.close_dialog(cx))
         .unwrap();
     cx.run_until_parked();
-    paint(cx, window);
+    paint(cx);
     assert!(
         kagan.read_with(cx, |kagan, _| kagan.browser_shown_for_test()),
         "the browser page was not restored"
@@ -429,7 +436,7 @@ fn switching_threads_keeps_each_threads_tabs_without_rendering_held(cx: &mut Tes
 
     click(cx, window, &format!("thread-{}", first.0));
     cx.run_until_parked();
-    draw(cx, window);
+    draw_frame(cx, window);
     let address = cx.update(|cx| crate::kagan::screen_read::browser_address(kagan.read(cx), cx));
     assert_eq!(address, "https://alpha.example/");
     assert!(!present(cx, window, "browser-held"));
@@ -449,29 +456,13 @@ fn open_empty_browser(
     (kagan, window, id)
 }
 
-fn draw(cx: &mut TestAppContext, window: AnyWindowHandle) {
-    cx.update_window(window, |_, window, cx| {
-        crate::ui_dispatch::render_frame(window, cx);
-    })
-    .unwrap();
-    cx.run_until_parked();
-}
-
-fn paint(cx: &mut TestAppContext, window: AnyWindowHandle) {
-    cx.update_window(window, |_, window, cx| {
-        window.draw(cx).clear(cx);
-    })
-    .unwrap();
-    cx.run_until_parked();
-}
-
 #[gpui::test]
 fn a_blocked_passkey_banner_continues_in_the_system_browser(cx: &mut TestAppContext) {
     let (kagan, window, _thread) = open_empty_browser(cx);
     cx.simulate_input(window, "https://example.com/login");
     cx.run_until_parked();
     cx.update(|cx| kagan.update(cx, Kagan::block_browser_passkey_for_test));
-    draw(cx, window);
+    draw_frame(cx, window);
     assert!(shows(cx, window, "browser-passkey"));
     assert!(shows(cx, window, "browser-passkey-text"));
     assert_eq!(
@@ -493,14 +484,14 @@ fn a_blocked_passkey_banner_continues_in_the_system_browser(cx: &mut TestAppCont
 fn a_passkey_banner_clears_on_dismiss_and_navigation(cx: &mut TestAppContext) {
     let (kagan, window, _thread) = open_empty_browser(cx);
     cx.update(|cx| kagan.update(cx, Kagan::block_browser_passkey_for_test));
-    draw(cx, window);
+    draw_frame(cx, window);
     assert!(shows(cx, window, "browser-passkey"));
     click(cx, window, "browser-passkey-dismiss");
     assert!(!present(cx, window, "browser-passkey"));
     assert!(!cx.update(|cx| kagan.read(cx).browser_passkey_blocked_for_test()));
 
     cx.update(|cx| kagan.update(cx, Kagan::block_browser_passkey_for_test));
-    draw(cx, window);
+    draw_frame(cx, window);
     assert!(shows(cx, window, "browser-passkey"));
     cx.update_window(window, |_, window, cx| {
         kagan.update(cx, |kagan, cx| {
@@ -511,7 +502,7 @@ fn a_passkey_banner_clears_on_dismiss_and_navigation(cx: &mut TestAppContext) {
     cx.simulate_input(window, "https://example.com/next");
     cx.simulate_keystrokes(window, "enter");
     cx.run_until_parked();
-    draw(cx, window);
+    draw_frame(cx, window);
     assert!(!present(cx, window, "browser-passkey"));
     assert!(!cx.update(|cx| kagan.read(cx).browser_passkey_blocked_for_test()));
 }
@@ -556,7 +547,7 @@ fn a_second_unopenable_link_leaves_no_dead_tab_behind(cx: &mut TestAppContext) {
 fn a_failed_link_to_a_closed_tab_restores_the_active_tab(cx: &mut TestAppContext) {
     let (kagan, window, thread) = open_empty_browser(cx);
     click(cx, window, "browser-tab-add");
-    draw(cx, window);
+    draw_frame(cx, window);
     click(cx, window, "browser-tab-1");
     cx.update_window(window, |_, window, cx| {
         kagan.update(cx, |kagan, cx| {
@@ -568,7 +559,7 @@ fn a_failed_link_to_a_closed_tab_restores_the_active_tab(cx: &mut TestAppContext
     cx.simulate_keystrokes(window, "enter");
     cx.run_until_parked();
     click(cx, window, "browser-tab-2");
-    draw(cx, window);
+    draw_frame(cx, window);
     let before = tabs_for(cx, &kagan, &thread);
     assert_eq!(
         before,

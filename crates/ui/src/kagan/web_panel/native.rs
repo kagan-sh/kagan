@@ -268,8 +268,8 @@ pub(crate) fn repaint(cx: &mut App) {
     }
 }
 
-pub(crate) fn make_room(cx: &mut App) {
-    if crate::web_page::is_covered(cx) {
+pub(crate) fn make_room(window: gpui::WindowId, cx: &mut App) {
+    if crate::web_page::window_covered(window, cx) {
         return;
     }
     let limit = crate::web_page::MAX_LIVE_PAGES;

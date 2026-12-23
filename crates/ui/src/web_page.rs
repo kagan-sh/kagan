@@ -549,8 +549,8 @@ mod pool;
 pub(crate) use browser_events::BrowserEvent;
 
 pub(crate) use pool::{
-    Held, SyncAction, WebSurfaceState, WebViewPool, conceal_global_at, conceal_view, is_covered,
-    new_view, reveal_view, set_covered, sync_global_visibility, visible_views, window_covered,
+    Held, SyncAction, WebSurfaceState, WebViewPool, conceal_global_at, conceal_view, new_view,
+    reveal_view, set_covered, sync_global_visibility, visible_views, window_covered,
 };
 
 #[cfg(test)]

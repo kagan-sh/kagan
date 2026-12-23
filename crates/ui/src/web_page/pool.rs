@@ -1,3 +1,5 @@
+use std::collections::HashSet;
+
 use gpui::{AnyWindowHandle, App, AppContext as _, Entity, WindowId};
 
 #[derive(Default)]
@@ -6,26 +8,27 @@ struct Views(Vec<gpui::WeakEntity<kg_webview::WebView>>);
 impl gpui::Global for Views {}
 
 #[derive(Default)]
-struct Covered(Option<WindowId>);
+struct Covered(HashSet<WindowId>);
 
 impl gpui::Global for Covered {}
 
-pub(crate) fn set_covered(window: AnyWindowHandle, covered: bool, cx: &mut App) {
-    let next = covered.then(|| window.window_id());
-    let current = cx.try_global::<Covered>().and_then(|cover| cover.0);
-    if current != next {
-        cx.default_global::<Covered>().0 = next;
+pub(crate) fn set_covered(window: WindowId, covered: bool, cx: &mut App) {
+    let current = cx
+        .try_global::<Covered>()
+        .is_some_and(|cover| cover.0.contains(&window));
+    if current != covered {
+        let windows = &mut cx.default_global::<Covered>().0;
+        if covered {
+            windows.insert(window);
+        } else {
+            windows.remove(&window);
+        }
     }
 }
 
 pub(crate) fn window_covered(window: WindowId, cx: &App) -> bool {
     cx.try_global::<Covered>()
-        .is_some_and(|cover| cover.0 == Some(window))
-}
-
-pub(crate) fn is_covered(cx: &App) -> bool {
-    cx.try_global::<Covered>()
-        .is_some_and(|cover| cover.0.is_some())
+        .is_some_and(|cover| cover.0.contains(&window))
 }
 
 pub(crate) fn new_view(mut view: kg_webview::WebView, cx: &mut App) -> Entity<kg_webview::WebView> {

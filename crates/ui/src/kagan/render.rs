@@ -155,7 +155,7 @@ impl Render for Kagan {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         super::update::offer_whats_new(window, cx);
         let covered = self.commands.is_some() || window.has_active_dialog(cx);
-        crate::web_page::set_covered(window.window_handle(), covered, cx);
+        crate::web_page::set_covered(window.window_handle().window_id(), covered, cx);
         self.sync_ask_drafts(window, cx);
         self.sync_window_title(window, cx);
         let main = self.center_body(window, cx);
@@ -174,7 +174,7 @@ impl Render for Kagan {
         } else {
             self.columns(main, window, cx)
         };
-        web_panel::make_room(cx);
+        web_panel::make_room(window.window_handle().window_id(), cx);
         // The list built its rows above, so its row handles are this frame's.
         self.focus_first_row(window, cx);
         v_flex()
