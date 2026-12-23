@@ -1,6 +1,5 @@
 use std::collections::BTreeSet;
 
-use gpui::{AsyncApp, WeakEntity};
 use kg_domain::{
     EnvironmentId, Event, InteractionOption, OpError, OpResult, ProjectId, Thread, ThreadId,
     Timestamp, prefs,
@@ -8,46 +7,42 @@ use kg_domain::{
 
 use super::{forget, names, refused, room_to_vacuum};
 
-use crate::common::closed;
 use crate::environment;
 use crate::host::database::{Database, Result};
 use crate::runtime::Runtime;
-use crate::workspace::{DeleteAnswer, time};
-use crate::{Requester, Workspace, WorkspaceEvent};
+use crate::workspace::{DeleteAnswer, WorkspaceHandle};
+use crate::{Requester, WorkspaceEvent};
 
 const DAY_MILLIS: i64 = 86_400_000;
 
 pub(in crate::thread) async fn delete_archived(
-    this: &WeakEntity<Workspace>,
+    handle: &WorkspaceHandle,
     database: Database,
     requester: Option<Requester>,
-    cx: &mut AsyncApp,
 ) -> Result<OpResult> {
-    delete_archived_in(this, &database, None, requester, cx).await
+    delete_archived_in(handle, &database, None, requester).await
 }
 
 pub(in crate::thread) async fn delete_archived_many(
-    this: &WeakEntity<Workspace>,
+    handle: &WorkspaceHandle,
     database: Database,
     ids: Vec<ThreadId>,
     requester: Option<Requester>,
-    cx: &mut AsyncApp,
 ) -> Result<OpResult> {
     let want: BTreeSet<ThreadId> = ids.into_iter().collect();
     if want.is_empty() {
         return Ok(OpResult::Text("No archived threads.".into()));
     }
-    delete_archived_in(this, &database, Some(want), requester, cx).await
+    delete_archived_in(handle, &database, Some(want), requester).await
 }
 
 async fn delete_archived_in(
-    this: &WeakEntity<Workspace>,
+    handle: &WorkspaceHandle,
     database: &Database,
     want: Option<BTreeSet<ThreadId>>,
     requester: Option<Requester>,
-    cx: &mut AsyncApp,
 ) -> Result<OpResult> {
-    let runtime = crate::workspace::runtime(this, cx)?;
+    let runtime = handle.runtime()?;
     loop {
         let set = selected(database, want.as_ref()).await?;
         if set.count == 0 && set.skipped == 0 {
@@ -59,8 +54,14 @@ async fn delete_archived_in(
             ));
         }
         let question = question(&set, &runtime).await;
-        let answer =
-            crate::workspace::ask_archived_delete(question.clone(), requester.clone(), cx).await;
+        let ask_question = question.clone();
+        let ask_requester = requester.clone();
+        let answer = handle
+            .run(move |_, cx| async move {
+                let mut cx = cx;
+                crate::workspace::ask_archived_delete(ask_question, ask_requester, &mut cx).await
+            })
+            .await;
         // A restore, an archive, or a folder change leaves the set behind: ask again with the
         // words the set now has. The commit passes the asked set's folders, so `delete_threads`
         // refuses a folder that changed after the question.
@@ -71,7 +72,7 @@ async fn delete_archived_in(
         match answer? {
             DeleteAnswer::Chosen(option) if option == InteractionOption::APPROVE => {
                 let (count, history, skipped, space) =
-                    commit_archived(this, database, set, cx).await?;
+                    commit_archived(handle, database, set).await?;
                 return Ok(OpResult::Text(format!(
                     "{}{}",
                     line(count, history, space),
@@ -87,18 +88,16 @@ async fn delete_archived_in(
 }
 
 async fn commit_archived(
-    this: &WeakEntity<Workspace>,
+    handle: &WorkspaceHandle,
     database: &Database,
     archived: Archived,
-    cx: &mut AsyncApp,
 ) -> Result<(usize, u64, usize, Space)> {
-    crate::workspace::hold(this, crate::workspace::Hold::Delete, cx).await;
-    this.update(cx, |workspace, cx| {
+    handle.hold(crate::workspace::Hold::Delete).await;
+    handle.update(|workspace, cx| {
         workspace.freeing_space = true;
         cx.emit(WorkspaceEvent::Changed);
         cx.notify();
-    })
-    .map_err(closed)?;
+    })?;
     let Archived {
         count,
         history,
@@ -108,26 +107,30 @@ async fn commit_archived(
         folders,
         ..
     } = archived;
-    let at = time(this, cx)?;
+    let at = handle.time()?;
     let deleted = database
         .call(move |store| store.delete_threads(&roots, at, &expected))
         .await;
-    let handle = crate::workspace::WorkspaceHandle::new(this, cx);
     let outcome = async {
         let deleted = deleted?;
-        let ids = forget(&handle, deleted)?;
-        crate::environment::remove(this, folders, cx)?;
-        Workspace::refresh(this, cx).await?;
-        crate::thread::agent::forget(this, ids, cx).await;
-        shrink(this, database, cx).await
+        let ids = forget(handle, deleted)?;
+        let removal_handle = handle;
+        removal_handle
+            .run(move |this, cx| async move {
+                let mut cx = cx;
+                crate::environment::remove(&this, folders, &mut cx)
+            })
+            .await?;
+        handle.refresh().await?;
+        crate::thread::agent::forget(handle, ids).await;
+        shrink(handle, database).await
     }
     .await;
-    this.update(cx, |workspace, cx| {
+    handle.update(|workspace, cx| {
         workspace.freeing_space = false;
         cx.emit(WorkspaceEvent::Changed);
         cx.notify();
-    })
-    .map_err(closed)?;
+    })?;
     outcome.map(|space| (count, history, skipped, space))
 }
 
@@ -270,11 +273,8 @@ async fn append_folders(text: &mut String, archived: &Archived, runtime: &Runtim
 /// Deletes what the age limit covers: archived threads older than the saved number of days, never
 /// a thread in a personal folder the batch would destroy or one that would leave a refused
 /// worktree, and never a tree with a younger thread.
-pub(crate) async fn sweep_archived(
-    this: &WeakEntity<Workspace>,
-    cx: &mut AsyncApp,
-) -> Result<bool> {
-    let database = crate::workspace::database(this, cx)?;
+pub(crate) async fn sweep_archived(handle: &WorkspaceHandle) -> Result<bool> {
+    let database = handle.database()?;
     let days = database
         .call(|store| {
             let on = store
@@ -296,7 +296,7 @@ pub(crate) async fn sweep_archived(
     let Some(days) = days else {
         return Ok(false);
     };
-    let at = time(this, cx)?;
+    let at = handle.time()?;
     let before = Timestamp(at.0.saturating_sub(days.saturating_mul(DAY_MILLIS)));
     let deleted = database
         .call(move |store| delete_old(store, before, at))
@@ -304,11 +304,9 @@ pub(crate) async fn sweep_archived(
     if deleted.is_empty() {
         return Ok(false);
     }
-    let handle = crate::workspace::WorkspaceHandle::new(this, cx);
-    let ids = forget(&handle, deleted)?;
-    crate::thread::agent::forget(this, ids, cx).await;
-    this.update(cx, Workspace::withdraw_delete_questions)
-        .map_err(closed)?;
+    let ids = forget(handle, deleted)?;
+    crate::thread::agent::forget(handle, ids).await;
+    handle.update(crate::workspace::Workspace::withdraw_delete_questions)?;
     Ok(true)
 }
 
@@ -369,19 +367,13 @@ enum Space {
     Kept { needs: u64 },
 }
 
-async fn shrink(
-    this: &WeakEntity<Workspace>,
-    database: &Database,
-    cx: &mut AsyncApp,
-) -> Result<Space> {
+async fn shrink(handle: &WorkspaceHandle, database: &Database) -> Result<Space> {
     let needs = database.call(|store| store.bytes()).await?;
-    let data_dir = this
-        .update(cx, |workspace, _| workspace.data_dir().to_path_buf())
-        .map_err(closed)?;
+    let data_dir = handle.update(|workspace, _| workspace.data_dir().to_path_buf())?;
     if !room_to_vacuum(needs, crate::host::disk::free_bytes(&data_dir)) {
         return Ok(Space::Kept { needs });
     }
-    crate::workspace::hold(this, crate::workspace::Hold::Vacuum, cx).await;
+    handle.hold(crate::workspace::Hold::Vacuum).await;
     database.call(kg_store::Store::vacuum).await?;
     Ok(Space::Shrunk(database.call(|store| store.bytes()).await?))
 }

@@ -1,4 +1,3 @@
-use gpui::{AsyncApp, WeakEntity};
 use jiff::tz::TimeZone;
 use kg_domain::{
     Automation, AutomationId, AutomationOp, AutomationTime, EnvironmentSpec, Link, OpError,
@@ -9,7 +8,7 @@ use super::time::next_run;
 use crate::Requester;
 use crate::common::{id, missing};
 use crate::host::database::{Database, Result};
-use crate::workspace::{Workspace, time};
+use crate::workspace::WorkspaceHandle;
 
 pub(super) struct New {
     pub(super) name: String,
@@ -43,10 +42,10 @@ pub(crate) fn risky_options(op: &AutomationOp) -> bool {
 }
 
 async fn approve_risky(
+    handle: &WorkspaceHandle,
     requester: Option<Requester>,
     name: &str,
     options: &[OptionChoice],
-    cx: &mut AsyncApp,
 ) -> Result<()> {
     let risky = options
         .iter()
@@ -54,17 +53,17 @@ async fn approve_risky(
     let (Some(choice), Some(requester)) = (risky, requester) else {
         return Ok(());
     };
-    crate::workspace::approve(
-        None,
-        Some(requester),
-        format!(
-            "Allow the automation “{name}” to switch to “{}” when it runs?",
-            choice.value
-        ),
-        "Allow",
-        cx,
-    )
-    .await
+    handle
+        .approve(
+            None,
+            Some(requester),
+            format!(
+                "Allow the automation “{name}” to switch to “{}” when it runs?",
+                choice.value
+            ),
+            "Allow",
+        )
+        .await
 }
 
 pub(super) async fn load(database: &Database, id: &AutomationId) -> Result<Automation> {
@@ -76,22 +75,22 @@ pub(super) async fn load(database: &Database, id: &AutomationId) -> Result<Autom
 }
 
 pub(super) async fn delete(
+    handle: &WorkspaceHandle,
     database: &Database,
     id: AutomationId,
     confirmed: bool,
     requester: Option<Requester>,
-    cx: &mut AsyncApp,
 ) -> Result<OpResult> {
     let automation = load(database, &id).await?;
     if !confirmed || requester.is_some() {
-        crate::workspace::approve(
-            None,
-            requester,
-            format!("Delete the automation “{}”?", automation.name),
-            "Delete",
-            cx,
-        )
-        .await?;
+        handle
+            .approve(
+                None,
+                requester,
+                format!("Delete the automation “{}”?", automation.name),
+                "Delete",
+            )
+            .await?;
     }
     let deleted = automation.id;
     database
@@ -101,18 +100,17 @@ pub(super) async fn delete(
 }
 
 pub(super) async fn add(
-    this: &WeakEntity<Workspace>,
+    handle: &WorkspaceHandle,
     database: &Database,
     project_id: ProjectId,
     new: New,
     requester: Option<Requester>,
-    cx: &mut AsyncApp,
 ) -> Result<OpResult> {
     database.project(&project_id).await?;
     link_valid(new.link, &new.program, &new.options)
         .map_err(|error| OpError::Invalid(error.to_string()))?;
-    approve_risky(requester, new.name.trim(), &new.options, cx).await?;
-    let now = time(this, cx)?;
+    approve_risky(handle, requester, new.name.trim(), &new.options).await?;
+    let now = handle.time()?;
     let when = new.when.time(now).map_err(OpError::Invalid)?;
     let automation = Automation {
         id: AutomationId(id("auto")),
@@ -140,12 +138,11 @@ pub(super) async fn add(
 }
 
 pub(super) async fn update(
-    this: &WeakEntity<Workspace>,
+    handle: &WorkspaceHandle,
     database: &Database,
     id: AutomationId,
     change: Change,
     requester: Option<Requester>,
-    cx: &mut AsyncApp,
 ) -> Result<OpResult> {
     let mut automation = load(database, &id).await?;
     let replaces_options = change.options.is_some();
@@ -173,7 +170,7 @@ pub(super) async fn update(
         automation.options = options;
     }
     if change.when.count() > 0 {
-        let now = time(this, cx)?;
+        let now = handle.time()?;
         let when = change.when.time(now).map_err(OpError::Invalid)?;
         automation.next_at = Some(due(&when, now)?);
         automation.time = when;
@@ -181,7 +178,7 @@ pub(super) async fn update(
     link_valid(automation.link, &automation.program, &automation.options)
         .map_err(|error| OpError::Invalid(error.to_string()))?;
     if touches_run {
-        approve_risky(requester, &automation.name, &automation.options, cx).await?;
+        approve_risky(handle, requester, &automation.name, &automation.options).await?;
     }
     let automation = database
         .call(move |store| {

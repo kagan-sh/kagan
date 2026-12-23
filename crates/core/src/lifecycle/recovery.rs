@@ -17,7 +17,7 @@ use crate::Workspace;
 pub(crate) async fn sweep(this: &WeakEntity<Workspace>, cx: &mut AsyncApp) -> Result<OpResult> {
     let handle = crate::workspace::WorkspaceHandle::new(this, cx);
     let (changed, retirements) = crate::environment::sweep(&handle).await?;
-    let cleaned = crate::thread::sweep_archived(this, cx).await?;
+    let cleaned = crate::thread::sweep_archived(&handle).await?;
     if changed || cleaned {
         Workspace::refresh(this, cx).await?;
     }
@@ -149,8 +149,9 @@ pub(crate) async fn resume_programs(this: &WeakEntity<Workspace>, cx: &mut Async
             .call(move |store| set_resume_threads(store, &keep))
             .await?;
     }
+    let handle = crate::workspace::WorkspaceHandle::new(this, cx);
     for (id, starting) in &chosen {
-        if crate::thread::start_again(this, id.clone(), cx)
+        if crate::thread::start_again(&handle, id.clone())
             .await
             .is_err()
         {

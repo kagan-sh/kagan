@@ -1,4 +1,3 @@
-use gpui::{AsyncApp, Context, Task, WeakEntity};
 use kg_domain::{
     EventKind, Link, MAX_THREAD_HIERARCHY_DEPTH, NoticeSeverity, OpError, OpResult, ProjectId, Run,
     ThreadId, ThreadStatus, program_label,
@@ -15,7 +14,8 @@ use super::resolve_program;
 use crate::Workspace;
 use crate::common::{closed, id};
 use crate::host::database::{Database, Result};
-use crate::workspace::{Request, time};
+use crate::runtime::RuntimeTask;
+use crate::workspace::{Request, WorkspaceHandle};
 
 pub(crate) fn worktree_branch(
     environment: &kg_domain::EnvironmentSpec,
@@ -65,17 +65,11 @@ async fn saved_name(database: &Database, line: &str) -> Result<Option<String>> {
     })
 }
 
-pub(crate) async fn prepare(
-    this: &WeakEntity<Workspace>,
-    run: Run,
-    cx: &mut AsyncApp,
-) -> Result<PreparedRun> {
-    let environment = crate::workspace::program_environment_of(this, cx);
-    let home = crate::workspace::program_home_of(this, cx);
-    let data_dir = this
-        .read_with(cx, |workspace, _| workspace.data_dir.clone())
-        .map_err(closed)?;
-    let database = crate::workspace::database(this, cx)?;
+pub(crate) async fn prepare(handle: &WorkspaceHandle, run: Run) -> Result<PreparedRun> {
+    let environment = handle.program_environment();
+    let home = handle.program_home();
+    let data_dir = handle.read(|workspace, _| workspace.data_dir.clone())?;
+    let database = handle.database()?;
     resolve_program(&run.program, environment.as_ref(), home.as_deref())
         .map_err(|error| OpError::Invalid(error.to_string()))?;
     if run.link == Link::Acp {
@@ -107,8 +101,23 @@ pub(crate) async fn prepare(
         .and_then(serde_json::Value::as_str)
         .unwrap_or_default();
     let branch = worktree_branch(&run.environment, &title, &thread_id, prefix)?;
-    let environment =
-        crate::environment::prepare(this, &project, run.environment, branch, &title, cx).await?;
+    let prepared_project = project.clone();
+    let environment_spec = run.environment;
+    let prepared_title = title.clone();
+    let environment = handle
+        .run(move |this, cx| async move {
+            let mut cx = cx;
+            crate::environment::prepare(
+                &this,
+                &prepared_project,
+                environment_spec,
+                branch,
+                &prepared_title,
+                &mut cx,
+            )
+            .await
+        })
+        .await?;
     Ok(PreparedRun {
         thread_id,
         project,
@@ -127,37 +136,35 @@ pub(crate) async fn prepare(
     })
 }
 
-/// A run's result, and the thread it made. The thread is known once the run has been prepared,
-/// so a run that then fails still names the thread it left behind.
-pub(crate) type RunOutcome = (Option<kg_domain::ThreadId>, Result<OpResult>);
-
-impl Workspace {
-    /// Starts a run in its project. It prepares until committed or failed, so removing the project
-    /// waits for it. The run finishes even if the caller stops waiting.
-    pub(crate) fn start_run(
-        &mut self,
-        run: Run,
-        cx: &mut Context<Self>,
-    ) -> Result<Task<RunOutcome>> {
-        let project = run.project_id.clone();
-        if self.removing_projects.contains(&project) {
-            return Err(OpError::Invalid("this project is being removed".into()));
-        }
-        *self.preparing_projects.entry(project.clone()).or_default() += 1;
-        let (reply, receive) = oneshot::channel();
-        cx.spawn(async move |this, cx| {
-            let outcome = start_run(&this, run, cx).await;
-            let _ = this.update(cx, |workspace, _| workspace.finish_preparing(&project));
+pub(crate) fn start(handle: &WorkspaceHandle, run: Run) -> Result<RuntimeTask<RunOutcome>> {
+    let project = run.project_id.clone();
+    let removing = handle.read(|workspace, _| workspace.removing_projects.contains(&project))?;
+    if removing {
+        return Err(OpError::Invalid("this project is being removed".into()));
+    }
+    handle.update(|workspace, _| {
+        *workspace
+            .preparing_projects
+            .entry(project.clone())
+            .or_default() += 1;
+    })?;
+    let (reply, receive) = oneshot::channel();
+    let task_project = project.clone();
+    handle
+        .spawn(move |handle| async move {
+            let outcome = start_run(&handle, run).await;
+            let _ = handle.update(|workspace, _| workspace.finish_preparing(&task_project));
             let _ = reply.send(outcome);
         })
         .detach();
-        Ok(cx.spawn(async move |_, _| {
-            receive
-                .await
-                .unwrap_or((None, Err(closed("workspace closed"))))
-        }))
-    }
+    Ok(handle.spawn(move |_| async move {
+        receive
+            .await
+            .unwrap_or((None, Err(closed("workspace closed"))))
+    }))
+}
 
+impl Workspace {
     fn finish_preparing(&mut self, project: &ProjectId) {
         let Some(count) = self.preparing_projects.get_mut(project) else {
             return;
@@ -169,17 +176,14 @@ impl Workspace {
     }
 }
 
-async fn start_run(this: &WeakEntity<Workspace>, run: Run, cx: &mut AsyncApp) -> RunOutcome {
-    let prepared = match prepare(this, run, cx).await {
+async fn start_run(handle: &WorkspaceHandle, run: Run) -> RunOutcome {
+    let prepared = match prepare(handle, run).await {
         Ok(prepared) => prepared,
         Err(error) => return (None, Err(error)),
     };
     let thread_id = prepared.thread_id().clone();
-    let submitted = this
-        .update(cx, |workspace, _| {
-            workspace.submit(Request::Run(Box::new(prepared)))
-        })
-        .map_err(closed);
+    let submitted =
+        handle.update(|workspace, _| workspace.submit(Request::Run(Box::new(prepared))));
     let result = match submitted {
         Ok(submitted) => submitted.await,
         Err(error) => Err(error),
@@ -187,11 +191,11 @@ async fn start_run(this: &WeakEntity<Workspace>, run: Run, cx: &mut AsyncApp) ->
     (Some(thread_id), result)
 }
 
-pub(crate) async fn commit(
-    this: &WeakEntity<Workspace>,
-    prepared: PreparedRun,
-    cx: &mut AsyncApp,
-) -> Result<OpResult> {
+/// A run's result, and the thread it made. The thread is known once the run has been prepared,
+/// so a run that then fails still names the thread it left behind.
+pub(crate) type RunOutcome = (Option<kg_domain::ThreadId>, Result<OpResult>);
+
+pub(crate) async fn commit(handle: &WorkspaceHandle, prepared: PreparedRun) -> Result<OpResult> {
     let PreparedRun {
         thread_id,
         project,
@@ -208,19 +212,18 @@ pub(crate) async fn commit(
         seed,
         seed_notice,
     } = prepared;
-    let database = crate::workspace::database(this, cx)?;
+    let database = handle.database()?;
     check_relatives(
-        this,
+        handle,
         &project.id,
         &thread_id,
         parent_thread_id.as_ref(),
         lifecycle_owner_thread_id.as_ref(),
-        cx,
     )?;
     let (environment, notices) =
         crate::environment::commit(&database, &project, environment).await?;
-    crate::workspace::hold(this, crate::workspace::Hold::Run, cx).await;
-    let at = time(this, cx)?;
+    handle.hold(crate::workspace::Hold::Run).await;
+    let at = handle.time()?;
     let record = kg_domain::Thread {
         id: thread_id,
         project_id: project.id,
@@ -253,7 +256,7 @@ pub(crate) async fn commit(
     let events = database
         .call(move |store| store.create_thread(&saved, metadata.as_ref(), kinds, seed.as_ref()))
         .await?;
-    this.update(cx, |_, cx| {
+    handle.update(|_, cx| {
         for event in events {
             cx.emit(crate::WorkspaceEvent::Event {
                 event: Box::new(event),
@@ -261,26 +264,25 @@ pub(crate) async fn commit(
             });
         }
         cx.notify();
-    })
-    .map_err(crate::common::closed)?;
-    Workspace::refresh(this, cx).await?;
-    let entity = crate::workspace::thread(this, &record.id, cx)?;
-    super::start::start_program(this, &entity, super::conversation::Start::First, cx).await?;
+    })?;
+    handle.refresh().await?;
+    let entity = handle.thread(&record.id)?;
+    super::start::start_program(handle, &entity, super::conversation::Start::First).await?;
     Ok(OpResult::Thread(
-        entity.read_with(cx, |thread, _| thread.record.clone()),
+        handle.read_entity(&entity, |thread, _| thread.record.clone()),
     ))
 }
 
 fn check_relatives(
-    this: &WeakEntity<Workspace>,
+    handle: &WorkspaceHandle,
     project_id: &ProjectId,
     new_id: &ThreadId,
     parent: Option<&ThreadId>,
     lifecycle_owner: Option<&ThreadId>,
-    cx: &mut AsyncApp,
 ) -> Result<()> {
     for id in [parent, lifecycle_owner].into_iter().flatten() {
-        let fits = crate::workspace::thread(this, id, cx)?.read_with(cx, |thread, _| {
+        let thread = handle.thread(id)?;
+        let fits = handle.read_entity(&thread, |thread, _| {
             thread.record.project_id == *project_id && thread.record.archived_at.is_none()
         });
         if !fits {
@@ -292,20 +294,20 @@ fn check_relatives(
     let Some(parent_id) = parent else {
         return Ok(());
     };
-    this.update(cx, |workspace, cx| {
-        check_thread_hierarchy(
-            |id| {
-                workspace
-                    .threads
-                    .get(id)
-                    .and_then(|thread| thread.read(cx).record.parent_thread_id.clone())
-            },
-            parent_id,
-            new_id,
-        )
-    })
-    .map_err(closed)?
-    .map(|_| ())
+    handle
+        .update(|workspace, cx| {
+            check_thread_hierarchy(
+                |id| {
+                    workspace
+                        .threads
+                        .get(id)
+                        .and_then(|thread| thread.read(cx).record.parent_thread_id.clone())
+                },
+                parent_id,
+                new_id,
+            )
+        })?
+        .map(|_| ())
 }
 
 fn check_thread_hierarchy(

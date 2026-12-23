@@ -1,15 +1,12 @@
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
 
-use gpui::{AsyncApp, WeakEntity};
 use kg_domain::{KeyContext, KeyPlatform, OpError, SHORTCUTS};
 
-use crate::Workspace;
-use crate::common::closed;
 use crate::host::database::Result;
 use crate::runtime::Runtime;
-use crate::settings::function_key;
-use crate::settings::keys::{PROGRAM_KEY, for_window, os, parse_chord};
+use crate::settings::keys::{PROGRAM_KEY, for_window, function_key, os, parse_chord};
+use crate::workspace::WorkspaceHandle;
 
 const KEYMAP_FILE: &str = "keymap.json";
 
@@ -20,56 +17,47 @@ pub fn keymap_file(data_dir: &Path) -> PathBuf {
 }
 
 pub(super) async fn save_keymap(
-    this: &WeakEntity<Workspace>,
+    handle: &WorkspaceHandle,
     overrides: &kg_domain::Keymap,
-    cx: &mut AsyncApp,
 ) -> Result<()> {
-    let path = keymap_path(this, cx)?;
-    let runtime = crate::workspace::runtime(this, cx)?;
+    let path = keymap_path(handle)?;
+    let runtime = handle.runtime()?;
     let keymap = overrides.clone();
     runtime
         .spawn_blocking(move || write_keymap(&path, &keymap))
         .await?;
-    remember_keymap(this, cx).await
+    remember_keymap(handle).await
 }
 
-fn keymap_path(this: &WeakEntity<Workspace>, cx: &mut AsyncApp) -> Result<PathBuf> {
-    let dir = this
-        .update(cx, |workspace, _| workspace.data_dir.clone())
-        .map_err(closed)?;
+fn keymap_path(handle: &WorkspaceHandle) -> Result<PathBuf> {
+    let dir = handle.update(|workspace, _| workspace.data_dir.clone())?;
     Ok(keymap_file(&dir))
 }
 
-pub(crate) async fn remember_keymap(this: &WeakEntity<Workspace>, cx: &mut AsyncApp) -> Result<()> {
-    let path = keymap_path(this, cx)?;
-    let runtime = crate::workspace::runtime(this, cx)?;
+pub(crate) async fn remember_keymap(handle: &WorkspaceHandle) -> Result<()> {
+    let path = keymap_path(handle)?;
+    let runtime = handle.runtime()?;
     let (overrides, error) = match read_keymap(path, &runtime).await {
         Ok(Some(keymap)) => (keymap, None),
         Ok(None) => (kg_domain::Keymap::default(), None),
         // A file the person edited by hand is reported by the keymap ops and Settings; the window
         // keeps the last map it read and still starts.
         Err(error) => {
-            let kept = this
-                .update(cx, |workspace, _| workspace.keymap().clone())
-                .map_err(closed)?;
+            let kept = handle.update(|workspace, _| workspace.keymap().clone())?;
             (kept, Some(error.to_string()))
         }
     };
-    this.update(cx, |workspace, cx| {
+    handle.update(|workspace, cx| {
         workspace.set_keymap(overrides, error);
         cx.emit(crate::WorkspaceEvent::Changed);
         cx.notify();
-    })
-    .map_err(closed)?;
+    })?;
     Ok(())
 }
 
-pub(super) async fn load_keymap(
-    this: &WeakEntity<Workspace>,
-    cx: &mut AsyncApp,
-) -> Result<kg_domain::Keymap> {
-    let path = keymap_path(this, cx)?;
-    let runtime = crate::workspace::runtime(this, cx)?;
+pub(super) async fn load_keymap(handle: &WorkspaceHandle) -> Result<kg_domain::Keymap> {
+    let path = keymap_path(handle)?;
+    let runtime = handle.runtime()?;
     Ok(read_keymap(path, &runtime).await?.unwrap_or_default())
 }
 
@@ -296,22 +284,4 @@ pub fn keymap_warnings(
         }
     }
     found
-}
-
-impl Workspace {
-    /// Rereads an edited keymap file. One it cannot read keeps the last map, and Settings shows why.
-    pub fn reload_keymap(&mut self, cx: &mut gpui::Context<Self>) {
-        let path = keymap_file(&self.data_dir);
-        let (keymap, error) = match read_keymap_file(&path) {
-            Ok(Some(keymap)) => (keymap, None),
-            Ok(None) => (kg_domain::Keymap::default(), None),
-            Err(error) => (self.keymap().clone(), Some(error.to_string())),
-        };
-        if keymap == *self.keymap() && error.as_deref() == self.keymap_error() {
-            return;
-        }
-        self.set_keymap(keymap, error);
-        cx.emit(crate::WorkspaceEvent::Changed);
-        cx.notify();
-    }
 }

@@ -53,7 +53,7 @@ pub(crate) async fn execute(
             thread_id,
             project_id,
             environment_id,
-        } => crate::dispatch::guide::status(this, thread_id, project_id, environment_id, cx).await,
+        } => crate::dispatch::guide::status(&handle, thread_id, project_id, environment_id).await,
         Op::Open => announce(this, crate::WorkspaceEvent::Open, cx),
         Op::Settings(SettingsOp::Open) => announce(this, crate::WorkspaceEvent::Settings, cx),
         Op::Notify(NotifyOp::Test) => announce(this, crate::WorkspaceEvent::NotifyTest, cx),
@@ -97,7 +97,7 @@ pub(crate) async fn execute(
             crate::environment::remove_again(this, id, cx).await
         }
         Op::Theme(op) => theme(this, database, op, cx).await,
-        Op::Keymap(op) => keymap(this, op, cx).await,
+        Op::Keymap(op) => keymap(&handle, op).await,
         Op::Preference(op) => preference(this, database, op, cx).await,
         Op::Instructions(op) => crate::instructions::run(this, op, cx).await,
         Op::Ui(op) => crate::workspace::drive(this, crate::UiJob::Op(op), cx).await,
@@ -124,8 +124,8 @@ pub(crate) async fn execute(
         Op::Diagnostics(op) => crate::dispatch::diagnostics::export(this, op, cx).await,
         Op::Update(op) => crate::update::run(&handle, op).await,
         Op::Usage(op) => crate::usage::run(&handle, &database, op).await,
-        Op::Thread(op) => dispatch_thread(this, database, op, requester, origin, cx).await,
-        Op::Automation(op) => crate::automation::run(this, database, op, requester, cx).await,
+        Op::Thread(op) => dispatch_thread(&handle, database, op, requester, origin).await,
+        Op::Automation(op) => crate::automation::run(&handle, database, op, requester).await,
         Op::Section(op) => section(this, database, op, cx).await,
         Op::SavedPrompt(op) => crate::saved_prompt::run(this, database, op, requester, cx).await,
         Op::Plugin(kg_domain::PluginOp::Start) => {

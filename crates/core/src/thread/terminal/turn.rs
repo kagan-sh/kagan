@@ -2,14 +2,14 @@ use std::hash::{Hash, Hasher};
 use std::path::Path;
 use std::time::Instant;
 
-use gpui::{App, AsyncApp, Entity, WeakEntity};
+use gpui::{App, Entity};
 use kg_domain::{EventKind, KNOWN_PROGRAMS, OpResult, ThreadId, TurnOp, TurnOutcome};
 use kg_terminal::Grid;
 
-use crate::common::closed;
 use crate::host::database::Result;
 use crate::thread::StopReason;
 use crate::thread::turn_state::{Change, Signal, Source, TurnState};
+use crate::workspace::WorkspaceHandle;
 use crate::{Thread, Workspace, WorkspaceEvent};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -68,18 +68,14 @@ pub(crate) fn screen_hash(grid: &Grid) -> u64 {
 }
 
 /// An agent's own hook reports a turn boundary. A start from a program that is not running is ignored.
-pub(crate) async fn hook(
-    this: &WeakEntity<Workspace>,
-    op: TurnOp,
-    cx: &mut AsyncApp,
-) -> Result<OpResult> {
+pub(crate) async fn hook(handle: &WorkspaceHandle, op: TurnOp) -> Result<OpResult> {
     let (id, signal) = match op {
         TurnOp::Start { id } => (id, Signal::HookStart),
         TurnOp::End { id } => (id, Signal::HookEnd),
     };
-    let thread = crate::workspace::thread(this, &id, cx)?;
-    let now = crate::workspace::runtime(this, cx)?.now();
-    let change = thread.update(cx, |thread, cx| {
+    let thread = handle.thread(&id)?;
+    let now = handle.runtime()?.now();
+    let change = handle.update_entity(&thread, |thread, cx| {
         if thread.record.link != kg_domain::Link::Terminal {
             return None;
         }
@@ -90,17 +86,14 @@ pub(crate) async fn hook(
         cx.notify();
         change
     });
-    this.update(cx, |workspace, _| workspace.watch.wake())
-        .map_err(closed)?;
+    handle.wake_watch()?;
     match change {
         Some(Change::Opened) => {
-            Workspace::events(this, id, vec![EventKind::TurnStarted], cx).await?;
+            handle.events(id, vec![EventKind::TurnStarted]).await?;
         }
         Some(Change::Closed) => {
-            let turn = this
-                .update(cx, |workspace, _| ended_turn(workspace, &id))
-                .map_err(closed)?;
-            waiting(this, id, turn, cx).await?;
+            let turn = handle.update(|workspace, _| ended_turn(workspace, &id))?;
+            waiting(handle, id, turn).await?;
         }
         None => {}
     }
@@ -174,45 +167,40 @@ pub(super) fn ended_turn(
 }
 
 pub(crate) async fn waiting(
-    this: &WeakEntity<Workspace>,
+    handle: &WorkspaceHandle,
     id: ThreadId,
     turn: Option<(TurnOutcome, Option<String>)>,
-    cx: &mut AsyncApp,
 ) -> Result<()> {
-    let thread = crate::workspace::thread(this, &id, cx)?;
-    done(this, &thread, cx).await?;
+    let thread = handle.thread(&id)?;
+    done(handle, &thread).await?;
     let mut kinds = vec![EventKind::Waiting];
     if let Some((outcome, error)) = turn {
         kinds.insert(0, EventKind::TurnEnded { outcome, error });
     }
-    Workspace::events(this, id.clone(), kinds, cx).await?;
-    this.update(cx, |_, cx| {
+    handle.events(id.clone(), kinds).await?;
+    handle.update(|_, cx| {
         cx.emit(WorkspaceEvent::Notice(
             id.clone(),
             kg_domain::NotifyReason::TurnEnded,
         ));
         cx.emit(WorkspaceEvent::Waiting(id));
-    })
-    .map_err(closed)
+    })?;
+    Ok(())
 }
 
-pub(crate) async fn done(
-    this: &WeakEntity<Workspace>,
-    thread: &Entity<Thread>,
-    cx: &mut AsyncApp,
-) -> Result<()> {
-    let database = crate::workspace::database(this, cx)?;
-    let id = thread.read_with(cx, |thread, _| thread.record.id.clone());
+pub(crate) async fn done(handle: &WorkspaceHandle, thread: &Entity<Thread>) -> Result<()> {
+    let database = handle.database()?;
+    let id = handle.read_entity(thread, |thread, _| thread.record.id.clone());
     let saved = id.clone();
     database.call(move |store| store.mark_done(&saved)).await?;
-    thread.update(cx, |thread, cx| {
+    handle.update_entity(thread, |thread, cx| {
         thread.record.mark = kg_domain::ThreadMark::Done;
         cx.notify();
     });
-    this.update(cx, |workspace, cx| {
+    handle.update(|workspace, cx| {
         workspace.touch();
         cx.emit(WorkspaceEvent::Finished(id));
         cx.emit(WorkspaceEvent::Changed);
-    })
-    .map_err(closed)
+    })?;
+    Ok(())
 }

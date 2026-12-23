@@ -1,6 +1,5 @@
 use std::time::{Duration, Instant};
 
-use gpui::{AsyncApp, WeakEntity};
 use kg_domain::{EventKind, NoticeSeverity, OpError, Role, ThreadId};
 use kg_terminal::Exit;
 
@@ -10,26 +9,24 @@ use super::end::turn_done;
 use super::event::AcpEvent;
 use super::map;
 use super::session::{Opened, session_opened};
-use crate::Workspace;
-use crate::common::closed;
 use crate::host::database::Result;
 use crate::runtime::Runtime;
 use crate::thread::finish;
 use crate::thread::finish::exit_end;
+use crate::workspace::WorkspaceHandle;
 
 #[cfg(test)]
 #[path = "consume_test.rs"]
 mod tests;
 
 pub(super) async fn consume(
-    this: &WeakEntity<Workspace>,
+    handle: &WorkspaceHandle,
     id: ThreadId,
     at: kg_domain::Timestamp,
     again: bool,
     events: async_channel::Receiver<AcpEvent>,
-    cx: &mut AsyncApp,
 ) {
-    let Ok(runtime) = crate::workspace::runtime(this, cx) else {
+    let Ok(runtime) = handle.runtime() else {
         return;
     };
     let mut pending = None;
@@ -52,8 +49,8 @@ pub(super) async fn consume(
             Some(Err(_)) => break,
             None => {
                 let now = runtime.now();
-                flush_chunks(this, &id, true, thoughts.take_due(now), again, at, cx).await;
-                flush_chunks(this, &id, false, messages.take_due(now), again, at, cx).await;
+                flush_chunks(handle, &id, true, thoughts.take_due(now), again, at).await;
+                flush_chunks(handle, &id, false, messages.take_due(now), again, at).await;
                 continue;
             }
         };
@@ -63,9 +60,9 @@ pub(super) async fn consume(
                 text,
                 message_id,
             } => {
-                flush_chunks(this, &id, false, messages.end(), again, at, cx).await;
+                flush_chunks(handle, &id, false, messages.end(), again, at).await;
                 let writes = thoughts.push(message_id, text, runtime.now());
-                flush_chunks(this, &id, true, writes, again, at, cx).await;
+                flush_chunks(handle, &id, true, writes, again, at).await;
                 continue;
             }
             AcpEvent::Chunk {
@@ -73,27 +70,27 @@ pub(super) async fn consume(
                 text,
                 message_id,
             } => {
-                flush_chunks(this, &id, true, thoughts.end(), again, at, cx).await;
+                flush_chunks(handle, &id, true, thoughts.end(), again, at).await;
                 let text = joined(text, message_id.as_deref(), &events, &mut pending);
                 let writes = messages.push(message_id, text, runtime.now());
-                flush_chunks(this, &id, false, writes, again, at, cx).await;
+                flush_chunks(handle, &id, false, writes, again, at).await;
                 continue;
             }
             other => {
-                flush_chunks(this, &id, true, thoughts.end(), again, at, cx).await;
-                flush_chunks(this, &id, false, messages.end(), again, at, cx).await;
+                flush_chunks(handle, &id, true, thoughts.end(), again, at).await;
+                flush_chunks(handle, &id, false, messages.end(), again, at).await;
                 other
             }
         };
-        let outcome = record(this, &id, event, again, at, cx).await;
+        let outcome = record(handle, &id, event, again, at).await;
         if let Err(error) = outcome {
             crate::log::error(format_args!(
                 "could not record what the agent said: {error}"
             ));
         }
     }
-    flush_chunks(this, &id, true, thoughts.end(), again, at, cx).await;
-    flush_chunks(this, &id, false, messages.end(), again, at, cx).await;
+    flush_chunks(handle, &id, true, thoughts.end(), again, at).await;
+    flush_chunks(handle, &id, false, messages.end(), again, at).await;
 }
 
 const THOUGHT_FLUSH_AFTER: Duration = Duration::from_millis(1500);
@@ -209,13 +206,12 @@ impl ChunkBatcher {
 }
 
 async fn flush_chunks(
-    this: &WeakEntity<Workspace>,
+    handle: &WorkspaceHandle,
     id: &ThreadId,
     thought: bool,
     writes: Vec<(Option<String>, String)>,
     again: bool,
     at: kg_domain::Timestamp,
-    cx: &mut AsyncApp,
 ) {
     for (message_id, text) in writes {
         let event = AcpEvent::Chunk {
@@ -223,7 +219,7 @@ async fn flush_chunks(
             text,
             message_id,
         };
-        if let Err(error) = record(this, id, event, again, at, cx).await {
+        if let Err(error) = record(handle, id, event, again, at).await {
             crate::log::error(format_args!(
                 "could not record what the agent said: {error}"
             ));
@@ -232,12 +228,11 @@ async fn flush_chunks(
 }
 
 async fn record(
-    this: &WeakEntity<Workspace>,
+    handle: &WorkspaceHandle,
     id: &ThreadId,
     event: AcpEvent,
     again: bool,
     at: kg_domain::Timestamp,
-    cx: &mut AsyncApp,
 ) -> Result<()> {
     match event {
         AcpEvent::Session {
@@ -255,10 +250,10 @@ async fn record(
                 replay,
                 pinned,
             };
-            session_opened(this, id, at, again, opened, support, cx).await
+            session_opened(handle, id, at, again, opened, support).await
         }
-        AcpEvent::Log(EventKind::Tool(call)) => tool_event(this, id, call, cx).await,
-        AcpEvent::Log(kind) => Workspace::events(this, id.clone(), vec![kind], cx).await,
+        AcpEvent::Log(EventKind::Tool(call)) => tool_event(handle, id, call).await,
+        AcpEvent::Log(kind) => handle.events(id.clone(), vec![kind]).await,
         AcpEvent::Chunk {
             thought: false,
             text,
@@ -271,7 +266,7 @@ async fn record(
                 origin: None,
                 attachments: Vec::new(),
             }];
-            Workspace::events(this, id.clone(), kinds, cx).await
+            handle.events(id.clone(), kinds).await
         }
         AcpEvent::Chunk {
             thought: true,
@@ -279,28 +274,27 @@ async fn record(
             message_id,
         } => {
             let kinds = vec![EventKind::Thought { text, message_id }];
-            Workspace::events(this, id.clone(), kinds, cx).await
+            handle.events(id.clone(), kinds).await
         }
         AcpEvent::Permission {
             tool,
             options,
             answer,
-        } => permission(this, id, tool, options, answer, cx).await,
-        AcpEvent::TurnDone { outcome, error } => turn_done(this, id, outcome, error, cx).await,
-        AcpEvent::Cursor(cursor) => cursor_event(this, id, cursor, cx).await,
-        AcpEvent::Ended { exit, error } => agent_ended(this, id, exit, error, cx).await,
+        } => permission(handle, id, tool, options, answer).await,
+        AcpEvent::TurnDone { outcome, error } => turn_done(handle, id, outcome, error).await,
+        AcpEvent::Cursor(cursor) => cursor_event(handle, id, cursor).await,
+        AcpEvent::Ended { exit, error } => agent_ended(handle, id, exit, error).await,
     }
 }
 
 async fn agent_ended(
-    this: &WeakEntity<Workspace>,
+    handle: &WorkspaceHandle,
     id: &ThreadId,
     exit: Option<Exit>,
     error: Option<String>,
-    cx: &mut AsyncApp,
 ) -> Result<()> {
-    let held_edit = this
-        .update(cx, |workspace, _| {
+    let held_edit = handle
+        .update(|workspace, _| {
             workspace
                 .runs
                 .get_mut(id)
@@ -310,8 +304,8 @@ async fn agent_ended(
         .map_err(|error| OpError::Invalid(error.to_string()))?;
     // The agent is gone: the next prompt starts it again rather than writing to a
     // connection that has ended.
-    let cleared = this
-        .update(cx, |workspace, _| workspace.run_mut(id).acp = None)
+    let cleared = handle
+        .update(|workspace, _| workspace.run_mut(id).acp = None)
         .map_err(|error| OpError::Invalid(error.to_string()));
     if let Some(edit) = held_edit {
         let reason = error.unwrap_or_else(|| "the agent ended".to_owned());
@@ -321,7 +315,7 @@ async fn agent_ended(
             .await;
         return cleared;
     }
-    let database = crate::workspace::database(this, cx)?;
+    let database = handle.database()?;
     let lookup = id.clone();
     let forked = database.call(move |store| store.fork_from(&lookup)).await?;
     let recorded = if forked.is_some() {
@@ -332,11 +326,11 @@ async fn agent_ended(
                 error.as_deref().unwrap_or("the agent ended")
             ),
         };
-        Workspace::events(this, id.clone(), vec![notice], cx).await
+        handle.events(id.clone(), vec![notice]).await
     } else {
         Ok(())
     };
-    let ended = finish::ended(this, id.clone(), exit_end(exit, error), cx)
+    let ended = finish::ended(handle, id.clone(), exit_end(exit, error))
         .await
         .map(|_| ());
     cleared.and(recorded).and(ended)
@@ -377,38 +371,36 @@ fn joined(
 }
 
 async fn tool_event(
-    this: &WeakEntity<Workspace>,
+    handle: &WorkspaceHandle,
     id: &ThreadId,
     call: kg_domain::ToolCall,
-    cx: &mut AsyncApp,
 ) -> Result<()> {
-    Workspace::events(this, id.clone(), vec![EventKind::Tool(call)], cx).await
+    handle.events(id.clone(), vec![EventKind::Tool(call)]).await
 }
 
 async fn permission(
-    this: &WeakEntity<Workspace>,
+    handle: &WorkspaceHandle,
     id: &ThreadId,
     mut call: kg_domain::ToolCall,
     options: Vec<kg_domain::InteractionOption>,
     answer: async_channel::Sender<crate::workspace::Reply>,
-    cx: &mut AsyncApp,
 ) -> Result<()> {
-    let thread = crate::workspace::thread(this, id, cx)?;
-    let (provider, visibility) = thread.read_with(cx, |thread, _| {
+    let thread = handle.thread(id)?;
+    let (provider, visibility) = handle.read_entity(&thread, |thread, _| {
         (
             kg_domain::program_label(&thread.record.provider),
             thread.record.visibility,
         )
     });
     let is_automation = {
-        let database = crate::workspace::database(this, cx)?;
+        let database = handle.database()?;
         let lookup = id.clone();
         database
             .call(move |store| store.is_automation_thread(&lookup))
             .await?
     };
     if visibility == kg_domain::Visibility::Hidden || is_automation {
-        let folder = crate::workspace::thread_folder(this, &thread, cx).ok();
+        let folder = handle.thread_folder(&thread).ok();
         if let Some(folder) = folder.as_deref()
             && unattended_read_allowed(&call, folder)
             && let Some(allow) = options
@@ -420,11 +412,11 @@ async fn permission(
                 fields: std::collections::BTreeMap::new(),
             });
             call.status = Some(kg_domain::ToolStatus::InProgress);
-            return tool_event(this, id, call, cx).await;
+            return tool_event(handle, id, call).await;
         }
         drop(answer);
         call.status = Some(kg_domain::ToolStatus::Failed);
-        return tool_event(this, id, call, cx).await;
+        return tool_event(handle, id, call).await;
     }
     let title = format!("{provider} wants to {}", map::phrase(call.kind));
     let asked = crate::workspace::Question {
@@ -434,7 +426,7 @@ async fn permission(
         fields: None,
         other: false,
     };
-    let raised = crate::workspace::raise(this, &thread, asked, answer, true, cx).await;
+    let raised = handle.raise(&thread, asked, answer, true).await;
     let approval = match raised {
         Ok(raised) => {
             let asked = raised.id.clone();
@@ -442,12 +434,11 @@ async fn permission(
             // only its own questions. A connection that is already gone leaves the question to
             // the end that settles the thread; when that end has already run, the card stays
             // until the next Stop or a restart.
-            this.update(cx, |workspace, _| {
+            handle.update(|workspace, _| {
                 let acp = workspace.runs.get_mut(id)?.acp.as_mut()?;
                 acp.raised.push(raised);
                 Some(asked)
-            })
-            .map_err(closed)?
+            })?
         }
         Err(error) => {
             crate::log::error(format_args!(
@@ -458,7 +449,7 @@ async fn permission(
     };
     call.status = Some(kg_domain::ToolStatus::Pending);
     call.approval = approval;
-    tool_event(this, id, call, cx).await
+    tool_event(handle, id, call).await
 }
 
 fn unattended_read_allowed(call: &kg_domain::ToolCall, folder: &std::path::Path) -> bool {

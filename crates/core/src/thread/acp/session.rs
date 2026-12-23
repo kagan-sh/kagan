@@ -1,4 +1,4 @@
-use gpui::{AsyncApp, Entity, WeakEntity};
+use gpui::Entity;
 use kg_domain::{Conversation, EventKind, NoticeSeverity, ThreadId, ThreadStatus};
 
 use super::control::send;
@@ -9,10 +9,9 @@ use super::link::{Edit, EditOutcome};
 use super::option::{agent_options, carried, default_mode, kept, last_options, mode_name, settled};
 use super::prompt::send_turn;
 use crate::Thread;
-use crate::Workspace;
-use crate::common::closed;
 use crate::host::database::Result;
 use crate::thread::status::status;
+use crate::workspace::WorkspaceHandle;
 
 const NOT_RESTORED: &str =
     "This is a new chat with the agent; the earlier conversation is not restored.";
@@ -28,37 +27,33 @@ fn edit_lead(edit: &Edit) -> String {
 
 // A session's open is also where a message held while the agent was away goes.
 pub(super) async fn session_opened(
-    this: &WeakEntity<Workspace>,
+    handle: &WorkspaceHandle,
     id: &ThreadId,
     at: kg_domain::Timestamp,
     again: bool,
     opened: Opened,
     support: SessionSupport,
-    cx: &mut AsyncApp,
 ) -> Result<()> {
-    let edit = this
-        .update(cx, |workspace, _| {
-            workspace
-                .runs
-                .get_mut(id)
-                .and_then(|run| run.acp.as_mut())
-                .and_then(|acp| {
-                    acp.files = Some(support.files);
-                    acp.note = support.note;
-                    acp.edit.take()
-                })
-        })
-        .map_err(closed)?;
+    let edit = handle.update(|workspace, _| {
+        workspace
+            .runs
+            .get_mut(id)
+            .and_then(|run| run.acp.as_mut())
+            .and_then(|acp| {
+                acp.files = Some(support.files);
+                acp.note = support.note;
+                acp.edit.take()
+            })
+    })?;
     if let Some(edit) = &edit {
-        Workspace::events(
-            this,
-            id.clone(),
-            vec![EventKind::Rewound {
-                before_seq: edit.seq,
-            }],
-            cx,
-        )
-        .await?;
+        handle
+            .events(
+                id.clone(),
+                vec![EventKind::Rewound {
+                    before_seq: edit.seq,
+                }],
+            )
+            .await?;
     }
     let Opened {
         session,
@@ -68,7 +63,7 @@ pub(super) async fn session_opened(
         pinned,
     } = opened;
     let named = named(
-        this,
+        handle,
         id,
         at,
         again,
@@ -79,7 +74,6 @@ pub(super) async fn session_opened(
             pinned: &pinned,
             seeded: edit.as_ref().is_some_and(|edit| edit.cursor.is_none()),
         },
-        cx,
     )
     .await;
     if let Err(error) = named {
@@ -91,39 +85,32 @@ pub(super) async fn session_opened(
         }
         return Err(error);
     }
-    let database = crate::workspace::database(this, cx)?;
+    let database = handle.database()?;
     let lookup = id.clone();
     database
         .call(move |store| store.set_forks(&lookup, support.forks))
         .await?;
-    Workspace::refresh(this, cx).await?;
-    align(this, id, &replay, cx).await?;
+    handle.refresh().await?;
+    align(handle, id, &replay).await?;
     let Some(edit) = edit else {
-        let handle = crate::workspace::WorkspaceHandle::new(this, cx);
-        crate::thread::queue::drain(&handle, id).await;
+        crate::thread::queue::drain(handle, id).await;
         return Ok(());
     };
-    send_edit(this, id, edit, cx).await
+    send_edit(handle, id, edit).await
 }
 
-async fn send_edit(
-    this: &WeakEntity<Workspace>,
-    id: &ThreadId,
-    edit: Edit,
-    cx: &mut AsyncApp,
-) -> Result<()> {
+async fn send_edit(handle: &WorkspaceHandle, id: &ThreadId, edit: Edit) -> Result<()> {
     let lead = edit_lead(&edit);
     let result = send_turn(
-        this,
+        handle,
         id,
         &edit.text,
         edit.attachments,
         super::prompt::Opening::Edit(&lead),
         None,
-        cx,
     )
     .await;
-    crate::thread::queue::release(&crate::workspace::WorkspaceHandle::new(this, cx), id);
+    crate::thread::queue::release(handle, id);
     match result {
         Ok(_) => {
             let _ = edit.opened.send(EditOutcome::Opened).await;
@@ -140,28 +127,27 @@ async fn send_edit(
 }
 
 async fn initial_options(
-    this: &WeakEntity<Workspace>,
+    handle: &WorkspaceHandle,
     id: &ThreadId,
     thread: &Entity<Thread>,
     options: &[kg_domain::ThreadOption],
     again: bool,
     pinned: &[String],
-    cx: &mut AsyncApp,
 ) -> Result<Vec<(String, String)>> {
     if again {
         return Ok(without_pinned(
-            kept(&last_options(this, id, cx).await?, options),
+            kept(&last_options(handle, id).await?, options),
             pinned,
         ));
     }
-    let (provider, mut parent_id) = thread.read_with(cx, |thread, _| {
+    let (provider, mut parent_id) = handle.read_entity(thread, |thread, _| {
         (
             thread.record().provider.clone(),
             thread.record().parent_thread_id.clone(),
         )
     });
     if parent_id.is_none() {
-        let database = crate::workspace::database(this, cx)?;
+        let database = handle.database()?;
         let lookup = id.clone();
         parent_id = database
             .call(move |store| store.fork_from(&lookup))
@@ -169,11 +155,11 @@ async fn initial_options(
             .map(|from| from.thread);
     }
     let parent_options = match parent_id {
-        Some(parent_id) => last_options(this, &parent_id, cx).await?,
+        Some(parent_id) => last_options(handle, &parent_id).await?,
         None => Vec::new(),
     };
     let mut asked = if parent_options.is_empty() {
-        carried(&agent_options(this, provider, cx).await?, options)
+        carried(&agent_options(handle, provider).await?, options)
     } else {
         carried(&parent_options, options)
     };
@@ -184,7 +170,7 @@ async fn initial_options(
             .is_some_and(kg_domain::ThreadOption::is_mode)
     });
     if !has_mode {
-        let database = crate::workspace::database(this, cx)?;
+        let database = handle.database()?;
         let preferred = database
             .call(|store| store.setting(kg_domain::prefs::DEFAULT_ACP_MODE))
             .await?;
@@ -221,12 +207,11 @@ struct Named<'a> {
 }
 
 async fn named(
-    this: &WeakEntity<Workspace>,
+    handle: &WorkspaceHandle,
     id: &ThreadId,
     at: kg_domain::Timestamp,
     again: bool,
     opened: Named<'_>,
-    cx: &mut AsyncApp,
 ) -> Result<()> {
     let Named {
         session,
@@ -235,17 +220,19 @@ async fn named(
         pinned,
         seeded,
     } = opened;
-    let thread = crate::workspace::thread(this, id, cx)?;
-    Workspace::events_at(this, id.clone(), at, vec![EventKind::Started], cx).await?;
-    status(this, &thread, ThreadStatus::Active, cx).await?;
+    let thread = handle.thread(id)?;
+    handle
+        .events_at(id.clone(), at, vec![EventKind::Started])
+        .await?;
+    status(handle, &thread, ThreadStatus::Active).await?;
     // A fresh session starts on the model, effort, and non-risky mode the parent or agent last
     // used. Start again asks for what this thread recorded, which includes the mode.
-    let asked = initial_options(this, id, &thread, options, again, pinned, cx).await?;
+    let asked = initial_options(handle, id, &thread, options, again, pinned).await?;
     if !options.is_empty() {
         let kinds = vec![EventKind::Options {
             options: options.to_vec(),
         }];
-        Workspace::events(this, id.clone(), kinds, cx).await?;
+        handle.events(id.clone(), kinds).await?;
     }
     // The log keeps the person's last choice; a fresh session comes back in the agent's own first
     // mode, so Start again asks for what the thread already recorded, and names the mode it brings
@@ -255,12 +242,12 @@ async fn named(
             continue;
         }
         let named = mode_name(options, &option, &value);
-        let _ = send(this, id, AcpCommand::SetOption { option, value }, cx);
+        let _ = send(handle, id, AcpCommand::SetOption { option, value });
         if let Some(name) = named {
-            notice(this, id, &format!("Mode restored: {name}"), cx).await?;
+            notice(handle, id, &format!("Mode restored: {name}")).await?;
         }
     }
-    let database = crate::workspace::database(this, cx)?;
+    let database = handle.database()?;
     let conversation = match session.parse::<Conversation>() {
         Ok(conversation) => conversation,
         Err(error) => {
@@ -268,7 +255,7 @@ async fn named(
                 severity: NoticeSeverity::Warning,
                 text: format!("the agent named a session kagan cannot store: {error}"),
             }];
-            return Workspace::events(this, id.clone(), kinds, cx).await;
+            return handle.events(id.clone(), kinds).await;
         }
     };
     let previous = database.conversation(id).await?;
@@ -284,30 +271,25 @@ async fn named(
             text: "the agent named a session another thread holds, so kagan did not store it"
                 .into(),
         }];
-        Workspace::events(this, id.clone(), kinds, cx).await?;
+        handle.events(id.clone(), kinds).await?;
     }
     match restored {
         Restored::Loaded | Restored::Forked => Ok(()),
         Restored::New if !again || seeded => Ok(()),
-        Restored::New => notice(this, id, NOT_RESTORED, cx).await,
+        Restored::New => notice(handle, id, NOT_RESTORED).await,
         Restored::Refused(error) => {
             let text = format!(
                 "the agent could not load the earlier conversation, so this is a new chat: {error}"
             );
-            notice(this, id, &text, cx).await
+            notice(handle, id, &text).await
         }
     }
 }
 
-async fn notice(
-    this: &WeakEntity<Workspace>,
-    id: &ThreadId,
-    text: &str,
-    cx: &mut AsyncApp,
-) -> Result<()> {
+async fn notice(handle: &WorkspaceHandle, id: &ThreadId, text: &str) -> Result<()> {
     let kinds = vec![EventKind::Notice {
         severity: NoticeSeverity::Info,
         text: text.to_owned(),
     }];
-    Workspace::events(this, id.clone(), kinds, cx).await
+    handle.events(id.clone(), kinds).await
 }

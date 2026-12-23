@@ -1,6 +1,6 @@
 use std::time::{Duration, Instant};
 
-use gpui::{AsyncApp, Context, WeakEntity};
+use gpui::Context;
 use kg_domain::{EventKind, ThreadId, TurnOutcome};
 use kg_terminal::Finished;
 
@@ -10,26 +10,26 @@ use crate::{Workspace, WorkspaceEvent};
 use super::host::EXIT_RECHECK;
 use super::turn::{Spin, ended_turn, follow, screen_hash, waiting};
 use crate::thread::run_state::{Run, Shown};
+use crate::workspace::WorkspaceHandle;
 
 const STREAM_TICK: Duration = Duration::from_millis(33);
 const DEADLINE_SLACK: Duration = Duration::from_millis(1);
 
 pub(super) async fn persist(
-    this: &WeakEntity<Workspace>,
+    handle: &WorkspaceHandle,
     keep: Vec<(ThreadId, u64, Finished)>,
-    cx: &mut AsyncApp,
 ) -> bool {
     if keep.is_empty() {
         return false;
     }
-    let Ok(runtime) = crate::workspace::runtime(this, cx) else {
+    let Ok(runtime) = handle.runtime() else {
         return true;
     };
     let mut failed = false;
     for (id, seq, finished) in keep {
-        crate::workspace::hold(this, crate::workspace::Hold::Screen, cx).await;
+        handle.hold(crate::workspace::Hold::Screen).await;
         let snapshot = runtime.spawn_blocking(move || finished.snapshot()).await;
-        let Ok(database) = this.update(cx, |workspace, _| workspace.database.clone()) else {
+        let Ok(database) = handle.update(|workspace, _| workspace.database.clone()) else {
             failed = true;
             break;
         };
@@ -46,14 +46,14 @@ pub(super) async fn persist(
         match database.call(move |store| store.put_screen(&row)).await {
             Ok(true) => {
                 // A closed workspace has nothing to remember it in.
-                let _ = this.update(cx, |workspace, cx| {
+                let _ = handle.update(|workspace, cx| {
                     remember(workspace, &id, seq, loss, cx);
                     mark_saved(workspace, &id, seq);
                     workspace.touch();
                 });
             }
             Ok(false) => {
-                let _ = this.update(cx, |workspace, _| {
+                let _ = handle.update(|workspace, _| {
                     mark_saved(workspace, &id, seq);
                     workspace.touch();
                 });
@@ -226,7 +226,7 @@ fn watch_pass(
     (pass, hold)
 }
 
-async fn settle(this: &WeakEntity<Workspace>, pass: Pass, cx: &mut AsyncApp) -> bool {
+async fn settle(handle: &WorkspaceHandle, pass: Pass) -> bool {
     let Pass {
         started,
         waited,
@@ -235,24 +235,23 @@ async fn settle(this: &WeakEntity<Workspace>, pass: Pass, cx: &mut AsyncApp) -> 
         ..
     } = pass;
     for id in started {
-        if let Err(error) = Workspace::events(this, id, vec![EventKind::TurnStarted], cx).await {
+        if let Err(error) = handle.events(id, vec![EventKind::TurnStarted]).await {
             crate::log::error(format_args!(
                 "could not record that a turn started: {error}"
             ));
         }
     }
     for (id, turn) in waited {
-        if let Err(error) = waiting(this, id, turn, cx).await {
+        if let Err(error) = waiting(handle, id, turn).await {
             crate::log::error(format_args!(
                 "could not record that a thread is waiting: {error}"
             ));
         }
     }
-    let failed = persist(this, keep, cx).await;
+    let failed = persist(handle, keep).await;
     for (thread_id, exit) in ended {
-        let submitted = this.update(cx, |workspace, _| {
-            workspace.submit(Request::Exited { thread_id, exit })
-        });
+        let submitted =
+            handle.update(|workspace, _| workspace.submit(Request::Exited { thread_id, exit }));
         if let Ok(submitted) = submitted
             && let Err(error) = submitted.await
         {
@@ -283,7 +282,10 @@ fn watch(wake: async_channel::Receiver<()>, cx: &mut Context<Workspace>) {
                 || !pass.keep.is_empty()
                 || !pass.ended.is_empty();
             let deadline = pass.next;
-            let retry = settle(&this, pass, cx).await;
+            let retry = {
+                let handle = crate::workspace::WorkspaceHandle::new(&this, cx);
+                settle(&handle, pass).await
+            };
             if idle {
                 break;
             }

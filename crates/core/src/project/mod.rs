@@ -206,12 +206,7 @@ pub(crate) async fn remove_project(
         cx.notify();
     })?;
     handle.refresh().await?;
-    handle
-        .run(move |this, cx| async move {
-            let mut cx = cx;
-            crate::thread::agent::forget(&this, found, &mut cx).await;
-        })
-        .await;
+    crate::thread::agent::forget(handle, found).await;
     if failures.is_empty() {
         Ok(kg_domain::OpResult::Done)
     } else {

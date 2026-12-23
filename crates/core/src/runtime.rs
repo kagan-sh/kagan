@@ -102,6 +102,10 @@ impl<T> RuntimeTask<T> {
         Self(Some(TaskInner::Ready(Some(value))))
     }
 
+    pub(crate) fn from_gpui(task: gpui::Task<T>) -> Self {
+        Self(Some(TaskInner::Gpui(task)))
+    }
+
     pub fn detach(mut self) {
         match self.0.take() {
             Some(TaskInner::Tokio(_) | TaskInner::Ready(_)) | None => {}

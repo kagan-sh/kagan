@@ -374,6 +374,24 @@ impl Updater {
         self.key = key;
         self.target = target;
     }
+
+    /// Marks this version's release notes as seen and remembers that choice.
+    pub fn mark_whats_new_seen(&mut self, cx: &mut Context<Self>) {
+        if self.mark_seen() {
+            cx.notify();
+        }
+    }
+
+    #[cfg(any(test, feature = "test"))]
+    pub fn use_whats_new(
+        &mut self,
+        markdown: Option<String>,
+        seen: Option<String>,
+        cx: &mut Context<Self>,
+    ) {
+        self.set_whats_new(markdown, seen);
+        cx.notify();
+    }
 }
 
 pub(crate) async fn run(handle: &WorkspaceHandle, op: UpdateOp) -> Result<OpResult> {

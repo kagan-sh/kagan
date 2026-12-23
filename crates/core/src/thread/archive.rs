@@ -45,12 +45,7 @@ pub(super) async fn archive(
             .flat_map(|event| take_thread_replies(workspace, &event.thread_id))
             .collect()
     })?;
-    handle
-        .run(move |this, cx| async move {
-            let mut cx = cx;
-            remove_interactions(&this, approvals, &mut cx).await
-        })
-        .await?;
+    remove_interactions(handle, approvals).await?;
     let ids = archived
         .iter()
         .map(|event| event.thread_id.clone())
@@ -62,12 +57,7 @@ pub(super) async fn archive(
 }
 
 async fn forget_agent(handle: &WorkspaceHandle, ids: Vec<ThreadId>) {
-    handle
-        .run(move |this, cx| async move {
-            let mut cx = cx;
-            super::agent::forget(&this, ids, &mut cx).await;
-        })
-        .await;
+    super::agent::forget(handle, ids).await;
 }
 
 // The sidebar draws the row from this record, so the archive must land here before the tail

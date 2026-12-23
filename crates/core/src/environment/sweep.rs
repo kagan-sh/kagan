@@ -32,12 +32,7 @@ pub(crate) async fn sweep(handle: &WorkspaceHandle) -> Result<(bool, Vec<Retirem
     let (retiring, dropped) =
         handle.update(|workspace, cx| workspace.release_archived(&records, archived_before, cx))?;
     for thread in retiring {
-        handle
-            .run(move |this, cx| async move {
-                let mut cx = cx;
-                crate::thread::retire(&this, &thread, &mut cx).await
-            })
-            .await?;
+        crate::thread::retire(handle, &thread).await?;
         changed = true;
     }
     let mut retirements = Vec::new();

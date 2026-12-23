@@ -18,14 +18,6 @@ use crate::Workspace;
 use crate::common::closed;
 use crate::host::database::{Database, Result};
 
-fn function_key(name: &str) -> bool {
-    name.strip_prefix('f').is_some_and(|number| {
-        !number.starts_with('0')
-            && number.bytes().all(|byte| byte.is_ascii_digit())
-            && matches!(number.parse::<u8>(), Ok(1..=35))
-    })
-}
-
 pub(crate) async fn theme(
     this: &WeakEntity<Workspace>,
     database: Database,
@@ -325,3 +317,20 @@ mod limits_tests;
 #[cfg(test)]
 #[path = "review_wrap_test.rs"]
 mod review_wrap_tests;
+
+impl Workspace {
+    pub fn reload_keymap(&mut self, cx: &mut gpui::Context<Self>) {
+        let path = keymap_file(&self.data_dir);
+        let (keymap, error) = match keymap::read_keymap_file(&path) {
+            Ok(Some(keymap)) => (keymap, None),
+            Ok(None) => (kg_domain::Keymap::default(), None),
+            Err(error) => (self.keymap().clone(), Some(error.to_string())),
+        };
+        if keymap == *self.keymap() && error.as_deref() == self.keymap_error() {
+            return;
+        }
+        self.set_keymap(keymap, error);
+        cx.emit(crate::WorkspaceEvent::Changed);
+        cx.notify();
+    }
+}

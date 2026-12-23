@@ -291,7 +291,8 @@ fn schedule(workspace: &mut Workspace, parent: &ThreadId, cx: &mut Context<Works
     run.held_until = Some(now + SETTLE);
     let parent = parent.clone();
     cx.spawn(async move |this, cx| {
-        if let Err(error) = crate::thread::type_text(&this, &parent, &text, None, cx).await {
+        let handle = crate::workspace::WorkspaceHandle::new(&this, cx);
+        if let Err(error) = crate::thread::type_text(&handle, &parent, &text, None).await {
             crate::log::error(format_args!(
                 "could not tell a parent about its child: {error}"
             ));

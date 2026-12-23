@@ -1,20 +1,17 @@
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 
-use gpui::{AsyncApp, WeakEntity};
 use kg_domain::semver::Version;
 use kg_domain::{ChatProtocol, OpError, ThreadId};
 
 use super::command::{resolve_acp_in, saved_as_acp};
-use crate::Workspace;
-use crate::common::closed;
 use crate::host::database::Result;
 use crate::host::program::{ProgramEnvironment, locate, search_path, version_of};
 use crate::thread::agent;
 use crate::thread::conversation::Start;
 use crate::thread::program::AdapterRun;
 use crate::thread::terminal::utf8_locale;
-use crate::workspace::runtime;
+use crate::workspace::WorkspaceHandle;
 
 use super::start::{Launch, Opening, Session};
 use super::wire::{EnvVariable, McpServerStdio};
@@ -23,20 +20,17 @@ const CLAUDE_CODE_EXECUTABLE: &str = "CLAUDE_CODE_EXECUTABLE";
 const MIN_CLAUDE_CLI_VERSION: &str = "2.1.327";
 
 pub(super) async fn launch(
-    this: &WeakEntity<Workspace>,
+    handle: &WorkspaceHandle,
     record: &kg_domain::Thread,
     folder: &Path,
     start: Start,
     opening: Opening,
-    cx: &mut AsyncApp,
 ) -> Result<Launch> {
-    let environment = crate::workspace::program_environment_of(this, cx);
-    let home = crate::workspace::program_home_of(this, cx);
-    let database = crate::workspace::database(this, cx)?;
+    let environment = handle.program_environment();
+    let home = handle.program_home();
+    let database = handle.database()?;
     let direct_acp = saved_as_acp(&database, &record.provider).await?;
-    let data_dir = this
-        .update(cx, |workspace, _| workspace.data_dir.clone())
-        .map_err(closed)?;
+    let data_dir = handle.update(|workspace, _| workspace.data_dir.clone())?;
     let mut program = resolve_acp_in(
         &record.provider,
         direct_acp,
@@ -46,7 +40,7 @@ pub(super) async fn launch(
     )
     .map_err(|error| OpError::Invalid(error.to_string()))?;
     if let Some(adapter) = &program.adapter {
-        super::adapter::schedule(adapter, environment.as_ref(), &runtime(this, cx)?);
+        super::adapter::schedule(adapter, environment.as_ref(), &handle.runtime()?);
     }
     let protocol = program.protocol;
     mount_worktree_git_dir(&record.provider, folder, &mut program.args);
@@ -55,35 +49,30 @@ pub(super) async fn launch(
             "Some saved program flags are not forwarded in Chat (ACP) mode: {}",
             program.unmapped.join(" ")
         );
-        let _ = Workspace::events(
-            this,
-            record.id.clone(),
-            vec![kg_domain::EventKind::Notice {
-                severity: kg_domain::NoticeSeverity::Warning,
-                text,
-            }],
-            cx,
-        )
-        .await;
+        let _ = handle
+            .events(
+                record.id.clone(),
+                vec![kg_domain::EventKind::Notice {
+                    severity: kg_domain::NoticeSeverity::Warning,
+                    text,
+                }],
+            )
+            .await;
     }
-    let integration = agent::integrate(this, record, folder, start, cx).await?;
-    let (cli, socket) = this
-        .update(cx, |workspace, _| {
-            (workspace.cli.clone(), workspace.socket.clone())
-        })
-        .map_err(closed)?;
+    let integration = agent::integrate(handle, record, folder, start).await?;
+    let (cli, socket) =
+        handle.update(|workspace, _| (workspace.cli.clone(), workspace.socket.clone()))?;
     let mut env = integration.env;
-    if let Some(locale) = runtime(this, cx)?.spawn_blocking(utf8_locale).await {
+    if let Some(locale) = handle.runtime()?.spawn_blocking(utf8_locale).await {
         env.push(("LANG".into(), locale.into()));
     }
     if let Some(path) = resolve_claude_cli(
-        this,
+        handle,
         &record.provider,
         program.adapter.as_ref(),
         &env,
         environment,
         home,
-        cx,
     )
     .await?
     {
@@ -200,13 +189,12 @@ fn same_dir(folder: &Path, value: &OsStr, dir: &Path) -> bool {
 mod tests;
 
 async fn resolve_claude_cli(
-    this: &WeakEntity<Workspace>,
+    handle: &WorkspaceHandle,
     provider: &str,
     adapter: Option<&AdapterRun>,
     env: &[(OsString, OsString)],
     environment: Option<ProgramEnvironment>,
     home: Option<PathBuf>,
-    cx: &mut AsyncApp,
 ) -> Result<Option<OsString>> {
     let Some(adapter) = adapter.filter(|run| run.stem == "claude").cloned() else {
         return Ok(None);
@@ -216,7 +204,8 @@ async fn resolve_claude_cli(
         return Ok(None);
     }
     let provider = provider.to_owned();
-    Ok(runtime(this, cx)?
+    Ok(handle
+        .runtime()?
         .spawn_blocking(move || {
             claude_cli_executable(
                 &provider,

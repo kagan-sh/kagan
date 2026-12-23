@@ -1,13 +1,11 @@
-use gpui::{AsyncApp, WeakEntity};
 use kg_domain::{ThreadId, ThreadStatus, TurnOutcome};
 
 use super::control::withdraw_questions;
-use crate::Workspace;
-use crate::common::closed;
 use crate::host::database::Result;
 use crate::thread::queue;
 use crate::thread::terminal::waiting;
 use crate::thread::turn_state::Signal;
+use crate::workspace::WorkspaceHandle;
 
 #[cfg(test)]
 #[path = "end_test.rs"]
@@ -176,47 +174,37 @@ pub(super) fn tagged(outcome: TurnOutcome, error: Option<String>) -> Option<Stri
 }
 
 pub(super) async fn turn_done(
-    this: &WeakEntity<Workspace>,
+    handle: &WorkspaceHandle,
     id: &ThreadId,
     outcome: TurnOutcome,
     error: Option<String>,
-    cx: &mut AsyncApp,
 ) -> Result<()> {
-    let thread = crate::workspace::thread(this, id, cx)?;
+    let thread = handle.thread(id)?;
     // A response that arrives after Stop or the end must not write a turn or a wait on a stopped
     // thread, and a run the agent started by itself has no open turn to end.
-    let (status, open) =
-        thread.read_with(cx, |thread, _| (thread.record.status, thread.turn.open()));
+    let (status, open) = handle.read_entity(&thread, |thread, _| {
+        (thread.record.status, thread.turn.open())
+    });
     if status != ThreadStatus::Active || !open {
         return Ok(());
     }
-    let now = crate::workspace::runtime(this, cx)?.now();
-    thread.update(cx, |thread, cx| {
+    let now = handle.runtime()?.now();
+    handle.update_entity(&thread, |thread, cx| {
         thread.turn.apply(Signal::PromptDone, now);
         thread.busy = thread.turn.open();
         cx.notify();
     });
-    this.update(cx, |workspace, _| workspace.watch.wake())
-        .map_err(closed)?;
+    handle.wake_watch()?;
     // The turn is closed, and the front row stays put until it goes, so a send that lands now waits
     // behind it instead of opening the next turn first.
-    let handle = crate::workspace::WorkspaceHandle::new(this, cx);
-    queue::begin_drain(&handle, id);
+    queue::begin_drain(handle, id);
     // A question the agent asked and left behind is about a turn that is over: the card goes.
-    let ended = withdraw_questions(this, id, cx).await;
+    let ended = withdraw_questions(handle, id).await;
     let ended = match ended {
-        Ok(()) => {
-            waiting(
-                this,
-                id.clone(),
-                Some((outcome, tagged(outcome, error))),
-                cx,
-            )
-            .await
-        }
+        Ok(()) => waiting(handle, id.clone(), Some((outcome, tagged(outcome, error)))).await,
         Err(error) => Err(error),
     };
     // The turn is over, so the oldest message written during it goes now, once.
-    queue::drain(&handle, id).await;
+    queue::drain(handle, id).await;
     ended
 }

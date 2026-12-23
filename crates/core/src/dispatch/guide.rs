@@ -42,20 +42,14 @@ pub(crate) fn read(chapter: Option<GuideChapter>) -> OpResult {
 }
 
 pub(crate) async fn status(
-    this: &gpui::WeakEntity<crate::Workspace>,
+    handle: &crate::workspace::WorkspaceHandle,
     thread_id: Option<kg_domain::ThreadId>,
     project_id: Option<kg_domain::ProjectId>,
     environment_id: Option<kg_domain::EnvironmentId>,
-    cx: &mut gpui::AsyncApp,
 ) -> crate::host::database::Result<OpResult> {
-    let (cli, data_dir) = this
-        .update(cx, |workspace, _| {
-            (workspace.cli.clone(), workspace.data_dir.clone())
-        })
-        .map_err(crate::common::closed)?;
-    let OpResult::Warnings(warnings) =
-        crate::workspace::forward(this, crate::PluginRequest::Warnings, cx).await?
-    else {
+    let (cli, data_dir) =
+        handle.read(|workspace, _| (workspace.cli.clone(), workspace.data_dir.clone()))?;
+    let OpResult::Warnings(warnings) = handle.forward(crate::PluginRequest::Warnings).await? else {
         return Err(kg_domain::OpError::Failed(
             "plugin host returned no warnings".into(),
         ));

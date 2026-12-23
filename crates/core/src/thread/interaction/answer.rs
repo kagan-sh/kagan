@@ -1,24 +1,21 @@
-use gpui::{AsyncApp, WeakEntity};
 use kg_domain::{OpError, OpResult, ThreadId};
 
 use super::fields::{capped_answer, check_answer_fields};
-use crate::Workspace;
 use crate::common::{closed, missing};
 use crate::host::database::Result;
 use crate::workspace::WaitingKind;
+use crate::workspace::WorkspaceHandle;
 use crate::workspace::take_reply;
-use crate::workspace::thread;
 
 pub(crate) async fn answer(
-    this: &WeakEntity<Workspace>,
+    handle: &WorkspaceHandle,
     id: ThreadId,
     interaction_id: kg_domain::PendingInteractionId,
     option_id: String,
     fields: std::collections::BTreeMap<String, serde_json::Value>,
-    cx: &mut AsyncApp,
 ) -> Result<OpResult> {
-    thread(this, &id, cx)?;
-    let database = crate::workspace::database(this, cx)?;
+    handle.thread(&id)?;
+    let database = handle.database()?;
     let pending_id = id.clone();
     let pending = database
         .call(move |store| store.pending_interactions(&pending_id))
@@ -65,7 +62,7 @@ pub(crate) async fn answer(
         option: option_id,
         fields: fields.clone(),
     };
-    this.update(cx, |workspace, _| {
+    handle.update(|workspace, _| {
         if let Some(waiting) = take_reply(workspace, &interaction_id) {
             waiting.answer.try_send(reply).map_err(closed)
         } else {
@@ -73,27 +70,25 @@ pub(crate) async fn answer(
                 "nothing is waiting for this answer any more".into(),
             ))
         }
-    })
-    .map_err(closed)??;
+    })??;
     database
         .call(move |store| store.delete_pending_interaction(&interaction_id))
         .await?;
     // An approval is answered on its card, so only a question leaves the transcript's one line.
     if interaction.fields.is_some() {
-        Workspace::events(
-            this,
-            id,
-            vec![kg_domain::EventKind::Answered {
-                title,
-                option: chosen,
-                fields,
-                text,
-            }],
-            cx,
-        )
-        .await?;
+        handle
+            .events(
+                id,
+                vec![kg_domain::EventKind::Answered {
+                    title,
+                    option: chosen,
+                    fields,
+                    text,
+                }],
+            )
+            .await?;
     }
-    crate::workspace::changed(this, cx)?;
+    handle.changed()?;
     Ok(OpResult::Done)
 }
 
@@ -120,14 +115,13 @@ fn typed_answer(other: bool, typed: Option<serde_json::Value>) -> Result<Option<
 /// cancelled. No `answered` event is written, because the person chose nothing. The question
 /// must be this thread's, so a stale id cannot dismiss another thread's ask.
 pub(crate) async fn cancel(
-    this: &WeakEntity<Workspace>,
+    handle: &WorkspaceHandle,
     id: ThreadId,
     interaction_id: kg_domain::PendingInteractionId,
-    cx: &mut AsyncApp,
 ) -> Result<OpResult> {
-    thread(this, &id, cx)?;
-    let database = crate::workspace::database(this, cx)?;
-    this.update(cx, |workspace, cx| {
+    handle.thread(&id)?;
+    let database = handle.database()?;
+    handle.update(|workspace, cx| {
         let Some(waiting) = workspace.pending.remove(&interaction_id) else {
             return Err(missing("pending interaction", &interaction_id));
         };
@@ -140,11 +134,10 @@ pub(crate) async fn cancel(
         cx.emit(crate::WorkspaceEvent::Changed);
         cx.notify();
         Ok(())
-    })
-    .map_err(closed)??;
+    })??;
     database
         .call(move |store| store.delete_pending_interaction(&interaction_id))
         .await?;
-    crate::workspace::changed(this, cx)?;
+    handle.changed()?;
     Ok(OpResult::Done)
 }

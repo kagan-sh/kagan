@@ -1,12 +1,11 @@
-use gpui::{AsyncApp, Entity, WeakEntity};
+use gpui::Entity;
 use kg_domain::{Conversation, ForkSource, OpError, OpResult, ThreadId};
 
 use crate::Thread;
-use crate::Workspace;
-use crate::common::closed;
 use crate::host::database::Result;
 use crate::thread::conversation::Start;
 use crate::thread::turn_state::Source;
+use crate::workspace::WorkspaceHandle;
 
 mod active;
 pub(super) mod adapter;
@@ -59,18 +58,17 @@ pub(crate) enum Open {
 }
 
 pub(super) async fn start(
-    this: &WeakEntity<Workspace>,
+    handle: &WorkspaceHandle,
     thread: &Entity<Thread>,
     start: Start,
     open: Open,
-    cx: &mut AsyncApp,
 ) -> Result<()> {
-    let record = thread.read_with(cx, |thread, _| thread.record.clone());
-    let folder = crate::workspace::thread_folder(this, thread, cx)?;
-    crate::workspace::hold(this, crate::workspace::Hold::Start, cx).await;
+    let record = handle.read_entity(thread, |thread, _| thread.record.clone());
+    let folder = handle.thread_folder(thread)?;
+    handle.hold(crate::workspace::Hold::Start).await;
     // Taken before the program starts, so what it begins in that moment counts as after the start.
-    let at = crate::workspace::time(this, cx)?;
-    let (conversation, fork_from) = stored(this, &record.id, cx).await?;
+    let at = handle.time()?;
+    let (conversation, fork_from) = stored(handle, &record.id).await?;
     let (opening, edit) = match open {
         Open::Stored => (
             match (conversation, fork_from) {
@@ -94,7 +92,7 @@ pub(super) async fn start(
             Some(edit),
         ),
     };
-    let launch = match launch::launch(this, &record, &folder, start, opening, cx).await {
+    let launch = match launch::launch(handle, &record, &folder, start, opening).await {
         Ok(launch) => launch,
         Err(error) => {
             if let Some(edit) = edit {
@@ -104,12 +102,12 @@ pub(super) async fn start(
                     .await;
                 return Ok(());
             }
-            return crate::thread::status::record_start_failure(this, thread, error, cx).await;
+            return crate::thread::status::record_start_failure(handle, thread, error).await;
         }
     };
     let (events, received) = async_channel::unbounded();
     let (commands, sent) = async_channel::unbounded();
-    let runtime = crate::workspace::runtime(this, cx)?;
+    let runtime = handle.runtime()?;
     let protocol = launch.protocol;
     let connection = {
         let run_runtime = runtime.clone();
@@ -126,13 +124,10 @@ pub(super) async fn start(
     };
     let id = record.id.clone();
     let again = matches!(start, Start::Again);
-    let consumer = {
-        let this = this.clone();
-        cx.spawn(async move |cx| {
-            consume(&this, id, at, again, received, cx).await;
-        })
-    };
-    this.update(cx, |workspace, cx| {
+    let consumer = handle.spawn(move |handle| async move {
+        consume(&handle, id, at, again, received).await;
+    });
+    handle.update(|workspace, cx| {
         crate::thread::terminal::begin_run(workspace, &record.id, Source::Acp, cx);
         let run = workspace.run_mut(&record.id);
         run.acp = Some(Acp {
@@ -147,17 +142,15 @@ pub(super) async fn start(
             _connection: connection,
         });
         run.acp_task = Some(consumer);
-    })
-    .map_err(closed)?;
+    })?;
     Ok(())
 }
 
 async fn stored(
-    this: &WeakEntity<Workspace>,
+    handle: &WorkspaceHandle,
     id: &ThreadId,
-    cx: &mut AsyncApp,
 ) -> Result<(Option<Conversation>, Option<ForkSource>)> {
-    let database = crate::workspace::database(this, cx)?;
+    let database = handle.database()?;
     let id = id.clone();
     database
         .call(move |store| Ok((store.conversation(&id)?, store.fork_from(&id)?)))
@@ -165,17 +158,16 @@ async fn stored(
 }
 
 pub(super) async fn option(
-    this: &WeakEntity<Workspace>,
+    handle: &WorkspaceHandle,
     id: &ThreadId,
     option: &str,
     value: &str,
     requester: Option<crate::Requester>,
-    cx: &mut AsyncApp,
 ) -> Result<OpResult> {
-    if !running(this, id, cx)? {
+    if !running(handle, id)? {
         return Err(OpError::Failed("the agent is not running".into()));
     }
-    let offered = last_options(this, id, cx).await?;
+    let offered = last_options(handle, id).await?;
     let chosen = offered
         .iter()
         .find(|offered| offered.id == option)
@@ -195,27 +187,26 @@ pub(super) async fn option(
             .find(|offered| offered.value == value)
             .map_or(value, |offered| offered.name.as_str());
         if kg_domain::ModeRisk::of(value, offered_name) {
-            crate::workspace::approve(
-                Some(id.clone()),
-                requester,
-                format!("Switch mode to “{offered_name}”?"),
-                "Switch mode",
-                cx,
-            )
-            .await?;
-            if !running(this, id, cx)? {
+            handle
+                .approve(
+                    Some(id.clone()),
+                    requester,
+                    format!("Switch mode to “{offered_name}”?"),
+                    "Switch mode",
+                )
+                .await?;
+            if !running(handle, id)? {
                 return Err(OpError::Failed("the agent is not running".into()));
             }
         }
     }
     send(
-        this,
+        handle,
         id,
         AcpCommand::SetOption {
             option: option.to_owned(),
             value: value.to_owned(),
         },
-        cx,
     )?;
     Ok(OpResult::Done)
 }

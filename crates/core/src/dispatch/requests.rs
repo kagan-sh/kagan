@@ -12,6 +12,7 @@ pub(crate) async fn handle(
     request: Request,
     cx: &mut AsyncApp,
 ) -> Result<OpResult> {
+    let handle = crate::workspace::WorkspaceHandle::new(this, cx);
     match request {
         Request::Op(op, origin) => crate::dispatch::execute(this, op, None, origin, cx).await,
         Request::RemoveProject { id, threads } => {
@@ -25,7 +26,6 @@ pub(crate) async fn handle(
                 Ok(())
             })
             .map_err(closed)??;
-            let handle = crate::workspace::WorkspaceHandle::new(this, cx);
             let result = crate::project::remove_project(&handle, id.clone(), threads).await;
             this.update(cx, |workspace, _| {
                 workspace.removing_projects.remove(&id);
@@ -33,13 +33,13 @@ pub(crate) async fn handle(
             .map_err(closed)?;
             result
         }
-        Request::Run(prepared) => crate::thread::commit_run(this, *prepared, cx).await,
+        Request::Run(prepared) => crate::thread::commit_run(&handle, *prepared).await,
         Request::Answer {
             thread_id,
             interaction_id,
             option_id,
             fields,
-        } => crate::thread::answer(this, thread_id, interaction_id, option_id, fields, cx).await,
+        } => crate::thread::answer(&handle, thread_id, interaction_id, option_id, fields).await,
         Request::AnswerStandalone {
             interaction_id,
             option_id,
@@ -51,7 +51,7 @@ pub(crate) async fn handle(
         Request::CancelQuestion {
             thread_id,
             interaction_id,
-        } => crate::thread::cancel(this, thread_id, interaction_id, cx).await,
+        } => crate::thread::cancel(&handle, thread_id, interaction_id).await,
         Request::Sweep => crate::lifecycle::recovery::sweep(this, cx).await,
         Request::Leftovers => crate::lifecycle::recovery::leftovers(this, cx).await,
         Request::RemovalDone {
@@ -59,9 +59,9 @@ pub(crate) async fn handle(
             outcome,
         } => crate::environment::finish_removal(this, environment, outcome, cx).await,
         Request::Exited { thread_id, exit } => {
-            crate::thread::exited(this, thread_id, exit, cx).await
+            crate::thread::exited(&handle, thread_id, exit).await
         }
-        Request::RenameOnce { id, title } => crate::thread::rename_once(this, id, title, cx).await,
+        Request::RenameOnce { id, title } => crate::thread::rename_once(&handle, id, title).await,
     }
 }
 
@@ -134,15 +134,22 @@ impl Workspace {
                 | kg_domain::ThreadOp::Wait { .. }
                 | kg_domain::ThreadOp::EditSent { .. }
                 | kg_domain::ThreadOp::Continue { .. }),
-            ) => crate::thread::blocking(&workspace, op, requester, cx),
+            ) => cx.spawn(async move |cx| {
+                let handle = crate::workspace::WorkspaceHandle::new(&this, cx);
+                crate::thread::blocking(&handle, op, requester).await
+            }),
             Op::Thread(kg_domain::ThreadOp::Search {
                 text,
                 limit,
                 archived,
-            }) => crate::thread::search(&workspace, &text, limit, archived, cx),
-            Op::Thread(kg_domain::ThreadOp::Run(run)) => {
-                crate::thread::run_with_options(&workspace, run, requester, origin, cx)
-            }
+            }) => cx.spawn(async move |cx| {
+                let handle = crate::workspace::WorkspaceHandle::new(&this, cx);
+                crate::thread::search(&handle, &text, limit, archived).await
+            }),
+            Op::Thread(kg_domain::ThreadOp::Run(run)) => cx.spawn(async move |cx| {
+                let handle = crate::workspace::WorkspaceHandle::new(&this, cx);
+                crate::thread::run_with_options(&handle, run, requester, origin).await
+            }),
             Op::Automation(op @ (AutomationOp::Add { .. } | AutomationOp::Update { .. }))
                 if requester.is_some()
                     && (matches!(op, AutomationOp::Update { .. })

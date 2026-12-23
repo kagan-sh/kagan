@@ -1,13 +1,11 @@
 use std::time::Duration;
 
-use gpui::{AsyncApp, WeakEntity};
 use kg_domain::{EventKind, OpError, OptionChoice, ThreadId, ThreadOption, ThreadStatus};
 
 use crate::Requester;
-use crate::Workspace;
 use crate::WorkspaceEvent;
-use crate::common::closed;
 use crate::host::database::Result;
+use crate::workspace::WorkspaceHandle;
 
 // The agent names its session, and its options, before the first prompt. A start that never
 // answers is already failed by its own 30 s deadline; this is the backstop for everything after it.
@@ -21,32 +19,30 @@ const OPTION_GRACE: Duration = Duration::from_secs(5);
 // cannot race the choice. An option or value the agent does not offer ends the run here, with the
 // agent's own list in the error.
 pub(crate) async fn choose(
-    this: &WeakEntity<Workspace>,
+    handle: &WorkspaceHandle,
     id: &ThreadId,
     wanted: &[OptionChoice],
     requester: Option<Requester>,
-    cx: &mut AsyncApp,
 ) -> Result<()> {
-    let mut offered = match offered(this, id, cx).await {
+    let mut offered = match offered(handle, id).await {
         Ok(offered) => offered,
-        Err(error) => return failed(this, id, error, cx).await,
+        Err(error) => return failed(handle, id, error).await,
     };
     if !every_wanted(&offered, wanted) {
         offered = match wait_for(
-            this,
+            handle,
             id,
-            cx,
             |options| every_wanted(options, wanted),
             OPTION_GRACE,
         )
         .await
         {
             Ok(Some(later)) => later,
-            Ok(None) => match super::acp::last_options(this, id, cx).await {
+            Ok(None) => match super::acp::last_options(handle, id).await {
                 Ok(options) => options,
-                Err(error) => return failed(this, id, error, cx).await,
+                Err(error) => return failed(handle, id, error).await,
             },
-            Err(error) => return failed(this, id, error, cx).await,
+            Err(error) => return failed(handle, id, error).await,
         };
     }
     for choice in wanted {
@@ -60,7 +56,7 @@ pub(crate) async fn choose(
                 "the agent offers no option {}; it offers {ids}",
                 choice.id
             ));
-            return failed(this, id, error, cx).await;
+            return failed(handle, id, error).await;
         };
         if !option.offers(&choice.value) {
             let values = option
@@ -73,7 +69,7 @@ pub(crate) async fn choose(
                 "the agent offers no {} for {}; it offers {values}",
                 choice.value, choice.id
             ));
-            return failed(this, id, error, cx).await;
+            return failed(handle, id, error).await;
         }
     }
     let mut changed = Vec::new();
@@ -85,9 +81,9 @@ pub(crate) async fn choose(
             continue;
         }
         if let Err(error) =
-            super::acp::option(this, id, &choice.id, &choice.value, requester.clone(), cx).await
+            super::acp::option(handle, id, &choice.id, &choice.value, requester.clone()).await
         {
-            return failed(this, id, error, cx).await;
+            return failed(handle, id, error).await;
         }
         changed.push(choice.clone());
     }
@@ -95,9 +91,8 @@ pub(crate) async fn choose(
         return Ok(());
     }
     let settled = wait_for(
-        this,
+        handle,
         id,
-        cx,
         |options: &[ThreadOption]| all_set(options, &changed),
         OPTIONS_WAIT,
     )
@@ -110,7 +105,7 @@ pub(crate) async fn choose(
         "the agent did not change {} to {}",
         choice.id, choice.value
     ));
-    failed(this, id, error, cx).await
+    failed(handle, id, error).await
 }
 
 // A choice is in force only when its own option has the value: two options can share a value, such
@@ -131,15 +126,10 @@ fn every_wanted(options: &[ThreadOption], wanted: &[OptionChoice]) -> bool {
     })
 }
 
-async fn offered(
-    this: &WeakEntity<Workspace>,
-    id: &ThreadId,
-    cx: &mut AsyncApp,
-) -> Result<Vec<ThreadOption>> {
+async fn offered(handle: &WorkspaceHandle, id: &ThreadId) -> Result<Vec<ThreadOption>> {
     wait_for(
-        this,
+        handle,
         id,
-        cx,
         |options: &[ThreadOption]| !options.is_empty(),
         OPTIONS_WAIT,
     )
@@ -148,9 +138,8 @@ async fn offered(
 }
 
 async fn wait_for(
-    this: &WeakEntity<Workspace>,
+    handle: &WorkspaceHandle,
     id: &ThreadId,
-    cx: &mut AsyncApp,
     wanted: impl Fn(&[ThreadOption]) -> bool,
     within: Duration,
 ) -> Result<Option<Vec<ThreadOption>>> {
@@ -160,35 +149,31 @@ async fn wait_for(
     }
     let (sent, received) = async_channel::unbounded();
     let watched = id.clone();
-    let _subscription = this
-        .update(cx, |_, cx| {
-            cx.subscribe_self(move |_, event, _| {
-                let WorkspaceEvent::Event { event, .. } = event else {
-                    return;
-                };
-                if event.thread_id != watched {
-                    return;
-                }
-                let seen = match &event.kind {
-                    EventKind::Options { options } => Seen::Options(options.clone()),
-                    EventKind::Failed { error } => Seen::Ended(OpError::Failed(
-                        error.clone().unwrap_or_else(|| "the agent failed".into()),
-                    )),
-                    EventKind::Exited { .. } => Seen::Ended(OpError::Failed(
-                        "the agent ended before it offered its options".into(),
-                    )),
-                    _ => return,
-                };
-                let _ = sent.try_send(seen);
-            })
-        })
-        .map_err(closed)?;
+    let _subscription = handle.subscribe(move |event| {
+        let WorkspaceEvent::Event { event, .. } = event else {
+            return;
+        };
+        if event.thread_id != watched {
+            return;
+        }
+        let seen = match &event.kind {
+            EventKind::Options { options } => Seen::Options(options.clone()),
+            EventKind::Failed { error } => Seen::Ended(OpError::Failed(
+                error.clone().unwrap_or_else(|| "the agent failed".into()),
+            )),
+            EventKind::Exited { .. } => Seen::Ended(OpError::Failed(
+                "the agent ended before it offered its options".into(),
+            )),
+            _ => return,
+        };
+        let _ = sent.try_send(seen);
+    })?;
     // The event may have landed between the start and this subscription, so the log is read too.
-    let logged = super::acp::last_options(this, id, cx).await?;
+    let logged = super::acp::last_options(handle, id).await?;
     if wanted(&logged) {
         return Ok(Some(logged));
     }
-    let runtime = crate::workspace::runtime(this, cx)?;
+    let runtime = handle.runtime()?;
     let deadline = runtime.timer(within);
     futures::pin_mut!(deadline);
     loop {
@@ -210,17 +195,12 @@ async fn wait_for(
 
 // Ends a run whose options were refused, the way a start that fails ends: the agent is gone and
 // the thread is `failed` with the reason.
-async fn failed(
-    this: &WeakEntity<Workspace>,
-    id: &ThreadId,
-    error: OpError,
-    cx: &mut AsyncApp,
-) -> Result<()> {
-    let _ = this.update(cx, |workspace, _| {
+async fn failed(handle: &WorkspaceHandle, id: &ThreadId, error: OpError) -> Result<()> {
+    let _ = handle.update(|workspace, _| {
         crate::thread::halt::request_stop(workspace, id);
     });
     super::finish::ended(
-        this,
+        handle,
         id.clone(),
         super::finish::End {
             turn: None,
@@ -229,7 +209,6 @@ async fn failed(
             }],
             status: ThreadStatus::Error,
         },
-        cx,
     )
     .await?;
     Err(error)

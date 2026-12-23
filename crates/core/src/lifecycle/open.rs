@@ -57,6 +57,7 @@ impl Workspace {
                 let (requests, incoming) = async_channel::unbounded::<Envelope>();
                 let workspace = cx.new(|cx: &mut Context<Self>| {
                     let retire_runtime = runtime.clone();
+                    let automation_runtime = runtime.clone();
                     let usage = crate::usage::Cache::new(runtime.clone());
                     let requests_task =
                         cx.spawn(async move |this, cx| serve_requests(&this, incoming, cx).await);
@@ -110,7 +111,15 @@ impl Workspace {
                         _database_task: database_task,
                         _requests_task: requests_task,
                         _retire_task: retire_task,
-                        _automation_task: crate::automation::watch(cx),
+                        _automation_task: cx.spawn(async move |this, cx| {
+                            loop {
+                                automation_runtime.timer(Duration::from_secs(1)).await;
+                                let handle = crate::workspace::WorkspaceHandle::new(&this, cx);
+                                if crate::automation::tick(&handle).await.is_none() {
+                                    break;
+                                }
+                            }
+                        }),
                         _bus: cx.subscribe_self(|workspace, event, _| workspace.mirror(event)),
                         _quit: cx.on_app_quit(|workspace, _| {
                             workspace.end_programs();
@@ -163,12 +172,12 @@ async fn sweep_each_second(this: &WeakEntity<Workspace>, runtime: &Runtime, cx: 
 async fn resume(this: &WeakEntity<Workspace>, cx: &mut AsyncApp) -> Result<()> {
     Workspace::refresh(this, cx).await?;
     crate::environment::drop_expired_screens(this, cx).await?;
-    crate::settings::remember_keymap(this, cx).await?;
+    let handle = crate::workspace::WorkspaceHandle::new(this, cx);
+    crate::settings::remember_keymap(&handle).await?;
     let submitted = this
         .update(cx, |workspace, _| workspace.submit(Request::Leftovers))
         .map_err(closed)?;
     submitted.await?;
-    let handle = crate::workspace::WorkspaceHandle::new(this, cx);
     crate::thread::queue::recover(&handle).await?;
     recovery::resume_programs(this, cx).await
 }

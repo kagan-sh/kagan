@@ -21,14 +21,7 @@ pub(crate) async fn steer(
     if !open && !draining(handle, id) {
         // No reply to cancel, so this is an ordinary send.
         return match (text, message) {
-            (Some(text), _) => {
-                handle
-                    .run(move |this, cx| async move {
-                        let mut cx = cx;
-                        prompt(&this, id, &text, attachments, None, &mut cx).await
-                    })
-                    .await
-            }
+            (Some(text), _) => prompt(handle, id, &text, attachments, None).await,
             (None, Some(message)) => {
                 let (at, row) = take_for_send(handle, id, message)?;
                 send_row(handle, id, at, row).await
@@ -45,15 +38,7 @@ pub(crate) async fn steer(
     changed(handle, id)?;
     // A reply that ended between the check above and this cancel drained on its own way out, so a
     // refused cancel is the one case where the front still waits for a turn end.
-    if open
-        && handle
-            .run(move |this, cx| async move {
-                let mut cx = cx;
-                cancel(&this, id, &mut cx).await
-            })
-            .await
-            .is_err()
-    {
+    if open && cancel(handle, id).await.is_err() {
         drain(handle, id).await;
     }
     Ok(OpResult::Text(if open {
@@ -112,13 +97,7 @@ async fn send_row(
     let text = row.text.clone();
     let attachments = row.attachments.clone();
     let origin = row.origin.clone();
-    match handle
-        .run(move |this, cx| async move {
-            let mut cx = cx;
-            prompt(&this, id, &text, attachments, origin, &mut cx).await
-        })
-        .await
-    {
+    match prompt(handle, id, &text, attachments, origin).await {
         Ok(result) => Ok(result),
         Err(error) => {
             restore(handle, id, at, row);

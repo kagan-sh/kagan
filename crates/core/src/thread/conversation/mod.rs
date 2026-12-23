@@ -1,12 +1,11 @@
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
-use gpui::{AsyncApp, WeakEntity};
 use kg_domain::{Conversation, Timestamp};
 
 use crate::Workspace;
-use crate::common::closed;
 use crate::host::database::Result;
+use crate::workspace::WorkspaceHandle;
 
 use super::agent::Known;
 
@@ -40,13 +39,12 @@ enum Last {
 }
 
 pub(super) async fn args(
-    this: &WeakEntity<Workspace>,
+    handle: &WorkspaceHandle,
     known: &Known,
     record: &kg_domain::Thread,
     args: &[String],
     folder: &Path,
     start: Start,
-    cx: &mut AsyncApp,
 ) -> Result<(Vec<OsString>, Option<&'static str>)> {
     let flags = known.spec().resume_flags;
     match known {
@@ -54,7 +52,7 @@ pub(super) async fn args(
         Known::Claude => {
             let folder = folder.to_owned();
             resume_checked(
-                this,
+                handle,
                 record,
                 "--session-id",
                 start,
@@ -63,20 +61,19 @@ pub(super) async fn args(
                     let _ = &folder;
                     claude_kept(config, conversation)
                 },
-                cx,
             )
             .await
         }
         Known::Codex if picks_codex(args, flags) || start == Start::First => {
             if start == Start::First && !picks_codex(args, flags) {
-                written::note_when_written(this, record, folder, false, cx);
+                written::note_when_written(handle, record, folder, false);
             }
             Ok((Vec::new(), None))
         }
         Known::Codex if !args.is_empty() => Ok((Vec::new(), Some(CODEX_FRESH))),
         Known::Codex => {
             resume_discovered(
-                this,
+                handle,
                 record,
                 folder,
                 Discover {
@@ -92,21 +89,20 @@ pub(super) async fn args(
                     kept: codex_kept,
                     started: codex_started,
                 },
-                cx,
             )
             .await
         }
-        Known::OpenCode => named(this, record, "--session", "ses_", start, cx).await,
-        Known::Pi => named(this, record, "--session-id", "", start, cx).await,
+        Known::OpenCode => named(handle, record, "--session", "ses_", start).await,
+        Known::Pi => named(handle, record, "--session-id", "", start).await,
         Known::Kimi if picks(args, flags) || start == Start::First => {
             if start == Start::First && !picks(args, flags) {
-                written::note_when_written(this, record, folder, true, cx);
+                written::note_when_written(handle, record, folder, true);
             }
             Ok((Vec::new(), None))
         }
         Known::Kimi => {
             resume_discovered(
-                this,
+                handle,
                 record,
                 folder,
                 Discover {
@@ -124,7 +120,6 @@ pub(super) async fn args(
                     kept: kimi_kept,
                     started: kimi_started,
                 },
-                cx,
             )
             .await
         }
@@ -132,21 +127,17 @@ pub(super) async fn args(
 }
 
 async fn resume_checked(
-    this: &WeakEntity<Workspace>,
+    handle: &WorkspaceHandle,
     record: &kg_domain::Thread,
     flag: &str,
     start: Start,
     config_dir: impl FnOnce(&Workspace) -> Option<PathBuf>,
     kept: impl FnOnce(&Path, &Conversation) -> bool + Send + 'static,
-    cx: &mut AsyncApp,
 ) -> Result<(Vec<OsString>, Option<&'static str>)> {
-    let (database, config) = this
-        .update(cx, |workspace, _| {
-            (workspace.database.clone(), config_dir(workspace))
-        })
-        .map_err(closed)?;
+    let (database, config) =
+        handle.update(|workspace, _| (workspace.database.clone(), config_dir(workspace)))?;
     let stored = database.conversation(&record.id).await?;
-    let runtime = crate::workspace::runtime(this, cx)?;
+    let runtime = handle.runtime()?;
     let last = match stored {
         None => Last::None,
         Some(conversation) => {
@@ -175,22 +166,18 @@ struct Discover {
 }
 
 async fn resume_discovered(
-    this: &WeakEntity<Workspace>,
+    handle: &WorkspaceHandle,
     record: &kg_domain::Thread,
     folder: &Path,
     spec: Discover,
-    cx: &mut AsyncApp,
 ) -> Result<(Vec<OsString>, Option<&'static str>)> {
-    let (database, root) = this
-        .update(cx, |workspace, _| {
-            (workspace.database.clone(), (spec.root_dir)(workspace))
-        })
-        .map_err(closed)?;
+    let (database, root) =
+        handle.update(|workspace, _| (workspace.database.clone(), (spec.root_dir)(workspace)))?;
     let id = record.id.clone();
     let (stored, since) = database
         .call(move |store| Ok((store.conversation(&id)?, store.last_started(&id)?)))
         .await?;
-    let runtime = crate::workspace::runtime(this, cx)?;
+    let runtime = handle.runtime()?;
     let folder = folder.to_owned();
     let scan = folder.clone();
     let kept = stored.clone();
@@ -204,7 +191,7 @@ async fn resume_discovered(
         })
         .await;
     let Some(conversation) = found else {
-        written::note_when_written(this, record, &folder, spec.is_kimi, cx);
+        written::note_when_written(handle, record, &folder, spec.is_kimi);
         return Ok((Vec::new(), Some((spec.fresh_notice)(stored.is_some()))));
     };
     if stored.as_ref() != Some(&conversation) {
@@ -240,14 +227,13 @@ async fn remember(
 }
 
 async fn named(
-    this: &WeakEntity<Workspace>,
+    handle: &WorkspaceHandle,
     record: &kg_domain::Thread,
     flag: &str,
     prefix: &str,
     start: Start,
-    cx: &mut AsyncApp,
 ) -> Result<(Vec<OsString>, Option<&'static str>)> {
-    let database = crate::workspace::database(this, cx)?;
+    let database = handle.database()?;
     let stored = database.conversation(&record.id).await?;
     let conversation = stored.clone().unwrap_or_else(Conversation::fresh);
     if stored.is_none() {
