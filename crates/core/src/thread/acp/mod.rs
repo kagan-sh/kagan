@@ -64,7 +64,7 @@ pub(super) async fn start(
     let record = handle.read_thread(id, |thread| thread.record.clone())?;
     let folder = handle.thread_folder(id)?;
     let stops = match &open {
-        Open::Stored => crate::thread::halt::stops(handle, id)?,
+        Open::Stored => handle.update(|workspace, _| workspace.run_mut(id).stops)?,
         Open::Edit(edit) => edit.stops,
     };
     let wanted = |workspace: &mut crate::Workspace| {
@@ -134,10 +134,10 @@ pub(super) async fn start(
             }
         })
     };
-    let consumed = record.id.clone();
+    let reader = record.id.clone();
     let again = matches!(start, Start::Again);
     let consumer = handle.spawn(move |handle| async move {
-        consume(&handle, consumed, at, again, received).await;
+        consume(&handle, reader, at, again, received).await;
     });
     handle.update(|workspace, cx| {
         if !wanted(workspace) {
