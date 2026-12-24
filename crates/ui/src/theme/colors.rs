@@ -1,11 +1,9 @@
 use crate::theme::state::Families;
 use std::rc::Rc;
 use std::sync::Arc;
+use std::time::Duration;
 
-use gpui::{
-    AnimationExt as _, App, Hsla, IntoElement, ParentElement as _, SharedString, Styled as _,
-    Transformation, div, percentage, rgb,
-};
+use gpui::{App, Hsla, IntoElement, ParentElement as _, SharedString, Styled as _, div, rgb};
 use kg_domain::{Color, ThemeFile};
 use kg_kit::component::theme::{HighlightTheme, HighlightThemeStyle};
 use kg_kit::component::{ActiveTheme as _, Icon, Theme, ThemeConfig, ThemeConfigColors, ThemeMode};
@@ -15,7 +13,7 @@ use super::ThemeState;
 use super::palette::palette;
 use super::terminal;
 use crate::theme::palette::token_color;
-use crate::theme::{MARK_IDLE, REM_BASE, spin};
+use crate::theme::{MARK_IDLE, REM_BASE, turning};
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Shape {
     Spinner,
@@ -86,9 +84,7 @@ impl Tone {
                     Icon::new(IconName::Loader)
                         .xsmall()
                         .text_color(cx.theme().foreground)
-                        .with_animation("busy-spin", spin(), |icon, delta| {
-                            icon.transform(Transformation::rotate(percentage(delta)))
-                        }),
+                        .transform(turning(Duration::from_millis(800))),
                 )
                 .into_any_element(),
             Shape::Dot => div()

@@ -26,6 +26,27 @@ fn agent_integration_saved_as_off_shows_off_at_start(cx: &mut TestAppContext) {
     assert!(!cx.update(|cx| kagan.read(cx).agent_integration(cx)));
 }
 
+// The check starts a login shell. Every turn that starts or ends changes the workspace, so a check per
+// change ran a shell per turn of every agent while the machine was already short of cores.
+#[gpui::test]
+fn only_opening_settings_looks_for_kg_on_the_path(cx: &mut TestAppContext) {
+    let (kagan, window, _data) = open(cx);
+    for _ in 0..20 {
+        cx.update(|cx| {
+            Workspace::global(cx).update(cx, |_, cx| cx.emit(kg_core::WorkspaceEvent::Changed));
+        });
+        cx.run_until_parked();
+    }
+    assert!(
+        !cx.update(|cx| kagan.read(cx).checked_kg_on_path(cx)),
+        "a workspace change started a login shell with Settings closed"
+    );
+    open_settings(cx, window);
+    wait_until(cx, |cx| {
+        cx.update(|cx| kagan.read(cx).checked_kg_on_path(cx))
+    });
+}
+
 #[gpui::test]
 fn a_theme_card_reports_whether_it_is_the_chosen_theme(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);

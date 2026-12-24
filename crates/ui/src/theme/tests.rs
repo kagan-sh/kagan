@@ -74,14 +74,6 @@ fn the_default_theme_is_night_engraving() {
 }
 
 #[test]
-fn the_busy_spinner_runs_at_a_linear_rate() {
-    let spin = super::spin();
-    assert_eq!(spin.duration, std::time::Duration::from_millis(800));
-    assert!(((spin.easing)(0.25) - 0.25).abs() < 1e-6);
-    assert!(((spin.easing)(0.5) - 0.5).abs() < 1e-6);
-}
-
-#[test]
 fn popovers_are_raised_above_the_surfaces_they_cover() {
     for entry in builtins() {
         let file = entry.file.unwrap();

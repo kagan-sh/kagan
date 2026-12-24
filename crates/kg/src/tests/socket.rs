@@ -354,6 +354,126 @@ fn a_socket_that_appears_is_accepted_and_a_missed_deadline_is_not() {
 }
 
 #[cfg(unix)]
+fn linked_bundle(root: &std::path::Path) -> (std::path::PathBuf, std::path::PathBuf) {
+    let app = root.join("kagan.app");
+    let macos = app.join("Contents/MacOS");
+    std::fs::create_dir_all(&macos).unwrap();
+    std::fs::write(macos.join("kg"), "").unwrap();
+    let link = root.join("kg");
+    std::os::unix::fs::symlink(macos.join("kg"), &link).unwrap();
+    (link, app)
+}
+
+fn envs(
+    command: &std::process::Command,
+) -> std::collections::BTreeMap<std::ffi::OsString, Option<std::ffi::OsString>> {
+    command
+        .get_envs()
+        .map(|(key, value)| (key.to_os_string(), value.map(std::ffi::OsStr::to_os_string)))
+        .collect()
+}
+
+// The window lives in the process the CLI starts. Started as a child of an agent's shell it keeps that
+// shell's priority ceiling for life, so a bundle is started by launchd instead.
+#[cfg(unix)]
+#[test]
+fn a_linked_kg_starts_its_bundle_outside_the_callers_shell() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    let (link, app) = linked_bundle(&root);
+
+    let started = socket::start::headless(&link, true);
+    assert_eq!(started.command().get_program(), "/usr/bin/open");
+    let args: Vec<_> = started.command().get_args().collect();
+    assert_eq!(
+        args,
+        [
+            "-g".as_ref(),
+            "-n".as_ref(),
+            app.as_os_str(),
+            "--args".as_ref(),
+            "--safe-mode".as_ref(),
+            "--headless".as_ref(),
+        ]
+    );
+
+    let bare = root.join("bare-kg");
+    std::fs::write(&bare, "").unwrap();
+    let started = socket::start::headless(&bare, false);
+    assert_eq!(started.command().get_program(), bare);
+    assert_eq!(
+        started.command().get_args().collect::<Vec<_>>(),
+        ["--headless"]
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn a_bundle_start_gets_absolute_data_and_socket_paths() {
+    let _cwd = Cwd::stay();
+    let dir = tempfile::tempdir().unwrap();
+    std::env::set_current_dir(dir.path()).unwrap();
+    let _data = set_env("KG_DATA_DIR", std::ffi::OsStr::new("data"));
+    let root = std::env::current_dir().unwrap();
+    let (link, _app) = linked_bundle(&root);
+    let start = socket::start::start_command(&link, std::ffi::OsStr::new("kg.sock"), false)
+        .unwrap_or_else(|error| panic!("{error}"));
+    let envs = envs(start.command());
+    assert_eq!(
+        envs.get(std::ffi::OsStr::new("KG_DATA_DIR"))
+            .cloned()
+            .flatten(),
+        Some(root.join("data").into_os_string())
+    );
+    assert_eq!(
+        envs.get(std::ffi::OsStr::new("KG_SOCKET"))
+            .cloned()
+            .flatten(),
+        Some(root.join("kg.sock").into_os_string())
+    );
+}
+
+#[test]
+fn a_bare_start_keeps_the_socket_name_and_inherits_the_data_folder() {
+    let _data = set_env("KG_DATA_DIR", std::ffi::OsStr::new("data"));
+    let exe = std::env::current_exe().unwrap_or_else(|error| panic!("{error}"));
+    let start = socket::start::start_command(&exe, std::ffi::OsStr::new("kagan-test"), false)
+        .unwrap_or_else(|error| panic!("{error}"));
+    let envs = envs(start.command());
+    assert_eq!(
+        envs.get(std::ffi::OsStr::new("KG_SOCKET"))
+            .cloned()
+            .flatten(),
+        Some(std::ffi::OsString::from("kagan-test"))
+    );
+    assert!(
+        !envs.contains_key(std::ffi::OsStr::new("KG_DATA_DIR")),
+        "a bare start overrides KG_DATA_DIR instead of inheriting it"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn a_failed_open_reports_its_stderr() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let dir = tempfile::tempdir().unwrap();
+    let fake = dir.path().join("open");
+    std::fs::write(
+        &fake,
+        "#!/bin/sh\necho 'the bundle cannot be opened' >&2\nexit 1\n",
+    )
+    .unwrap();
+    std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let mut command = std::process::Command::new(&fake);
+    command
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null());
+    let error = socket::start::wait_open(command).unwrap_err();
+    assert_eq!(error.to_string(), "the bundle cannot be opened");
+}
+
+#[cfg(unix)]
 #[test]
 fn no_start_refuses_to_spawn_an_app() {
     let dir = tempfile::tempdir().unwrap();

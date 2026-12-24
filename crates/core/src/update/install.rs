@@ -294,7 +294,8 @@ fn powershell() -> PathBuf {
         .join("powershell.exe")
 }
 
-fn bundle(exe: &Path) -> Option<PathBuf> {
+#[must_use]
+pub fn bundle(exe: &Path) -> Option<PathBuf> {
     let macos = exe.parent()?;
     let contents = macos.parent()?;
     let app = contents.parent()?;

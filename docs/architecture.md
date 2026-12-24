@@ -4,7 +4,7 @@ Terms follow [CONTEXT.md](CONTEXT.md). Plugin shape: [plugin-api.md](plugin-api.
 
 ## One program
 
-One process per user holds the window, the database, and the plugin host. With no window open it keeps running; opening the app shows a window in that same process. `kg` run from a shell connects over a local socket (a Unix socket, or a Windows named pipe) and starts the process headless when none is running. The local socket and opt-in loopback TCP listener both speak the version 1 `kg-protocol` session (`ClientHello` → `ServerHello`, `Dispatch`, `Subscribe`, `Grid`, `PersonAnswer`, `UiDriverReply`, `Reply`, `Waiting`, `Snapshot`, `Event`); the loopback listener on `127.0.0.1` requires the token in `<data>/host.token`. The desktop shell still calls in-process `Workspace::dispatch`.
+One process per user holds the window, the database, and the plugin host. With no window open it keeps running; opening the app shows a window in that same process. `kg` run from a shell connects over a local socket (a Unix socket, or a Windows named pipe) and starts the process headless when none is running; on macOS launchd starts it from the app bundle, because a child of an agent's shell keeps that shell's priority ceiling for life and its window would compete with compilers. The local socket and opt-in loopback TCP listener both speak the version 1 `kg-protocol` session (`ClientHello` → `ServerHello`, `Dispatch`, `Subscribe`, `Grid`, `PersonAnswer`, `UiDriverReply`, `Reply`, `Waiting`, `Snapshot`, `Event`); the loopback listener on `127.0.0.1` requires the token in `<data>/host.token`. The desktop shell still calls in-process `Workspace::dispatch`.
 
 ## Async
 
@@ -150,6 +150,7 @@ Load-bearing "why" rules that stay true when the code around them changes.
 
 ### UI and WebView
 
+- A mark that shows a program at work never redraws the window on every display frame: a turning mark is turned by the scene it is already painted in, and a loop that must redraw its view steps on one clock the whole app shares, so any number of marks redraw it at most 20 times a second. A thread can work for hours, and each redraw lays out the whole window on the thread that also takes the keys.
 - The window runs on GPUI Fast on macOS, Windows and Linux. Plugin JavaScript runs in `kg-script`, and the UI draws every plugin page below through `kg-webview`.
 - The Browser is one page owned by the UI and driven through `UiJob::Browser`; core only forwards. Its profile is persistent inside the data folder with clear-browsing-data support, so logins survive tab closes and restarts.
 - Plugin pages stay isolated from that profile: web panels run private by default with a per-plugin store, serve the plugin folder on `kagan-plugin://`, carry no address bar, and open no popups, downloads or pickers.

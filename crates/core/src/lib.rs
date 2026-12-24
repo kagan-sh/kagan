@@ -40,7 +40,7 @@ pub use runtime::{Runtime, RuntimeTask, RuntimeTimer};
 pub use settings::keys::{host_os, is_known_key, os, parse_chord, parse_key};
 pub use settings::{fixed_owner, keymap_file, keymap_warnings};
 pub use skill::hash_tree;
-pub use update::{InstallWhen, Target, Updater, WhatsNew};
+pub use update::{InstallWhen, Target, Updater, WhatsNew, bundle};
 #[cfg(any(test, feature = "test"))]
 pub use usage::{
     advance_usage_clock, use_agy_path, use_agy_timeout, use_claude_path, use_claude_timeout,
