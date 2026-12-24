@@ -64,7 +64,7 @@ pub(in crate::runtime::ops) async fn install(
 ) -> Result<OpResult> {
     let claim = Claim::take(host, &source, cx)?;
     if let Some(thread_id) = &thread_id {
-        super::dispatch_workspace(
+        crate::runtime::dispatch_workspace(
             cx,
             Op::Thread(ThreadOp::Get {
                 id: thread_id.clone(),

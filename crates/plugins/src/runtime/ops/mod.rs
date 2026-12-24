@@ -170,7 +170,7 @@ async fn use_slot(
             .await?;
         }
     }
-    dispatch_workspace(
+    crate::runtime::dispatch_workspace(
         cx,
         Op::Preference(PreferenceOp::Set {
             key: slot.preference().to_owned(),
@@ -187,15 +187,6 @@ struct CliCall {
     cwd: PathBuf,
     thread_id: Option<ThreadId>,
     project_id: Option<ProjectId>,
-}
-
-fn dispatch_workspace(cx: &mut AsyncApp, op: Op) -> kg_core::RuntimeTask<Result<OpResult>> {
-    cx.update(|cx| match crate::runtime::workspace(cx) {
-        Some(workspace) => workspace.dispatch(op),
-        None => kg_core::RuntimeTask::ready(Err(OpError::Failed(
-            "the plugin host is unavailable".into(),
-        ))),
-    })
 }
 
 async fn cli(host: &Entity<PluginHost>, call: CliCall, cx: &mut AsyncApp) -> Result<OpResult> {
@@ -231,15 +222,19 @@ async fn cli(host: &Entity<PluginHost>, call: CliCall, cx: &mut AsyncApp) -> Res
     let project_id = match (project_id, &thread_id) {
         (Some(project), _) => Some(project),
         (None, Some(id)) => {
-            let thread =
-                dispatch_workspace(cx, Op::Thread(ThreadOp::Get { id: id.clone() })).await?;
+            let thread = crate::runtime::dispatch_workspace(
+                cx,
+                Op::Thread(ThreadOp::Get { id: id.clone() }),
+            )
+            .await?;
             let OpResult::Thread(thread) = thread else {
                 return Err(OpError::Failed("thread get returned no thread".into()));
             };
             Some(thread.project_id)
         }
         (None, None) => {
-            let projects = dispatch_workspace(cx, Op::Project(ProjectOp::List)).await?;
+            let projects =
+                crate::runtime::dispatch_workspace(cx, Op::Project(ProjectOp::List)).await?;
             let OpResult::Projects(projects) = projects else {
                 return Err(OpError::Failed("project list returned no projects".into()));
             };

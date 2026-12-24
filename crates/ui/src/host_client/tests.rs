@@ -18,6 +18,21 @@ struct Listener {
     _subscription: Subscription,
 }
 
+fn listen(cx: &mut TestAppContext) -> gpui::Entity<Listener> {
+    cx.update(|cx| {
+        let client = HostClient::global(cx);
+        cx.new(move |cx| {
+            let subscription = client.subscribe_workspace(cx, |this: &mut Listener, event, _| {
+                this.events.push(event.clone());
+            });
+            Listener {
+                events: Vec::new(),
+                _subscription: subscription,
+            }
+        })
+    })
+}
+
 fn pending(cx: &mut TestAppContext, id: &ThreadId) -> Vec<kg_domain::PendingInteraction> {
     let task = cx.update(|cx| {
         HostClient::global(cx).dispatch(Op::Thread(ThreadOp::Interactions { id: id.clone() }), cx)
@@ -324,18 +339,7 @@ fn subscribe_workspace_resyncs_after_lagged_core_events(cx: &mut TestAppContext)
 #[gpui::test]
 fn in_process_window_keeps_events_without_dropping_and_merges_screens(cx: &mut TestAppContext) {
     let _data = crate::tests::kagan::theme_only(cx);
-    let listener = cx.update(|cx| {
-        let client = HostClient::global(cx);
-        cx.new(move |cx| {
-            let subscription = client.subscribe_workspace(cx, |this: &mut Listener, event, _| {
-                this.events.push(event.clone());
-            });
-            Listener {
-                events: Vec::new(),
-                _subscription: subscription,
-            }
-        })
-    });
+    let listener = listen(cx);
     let thread = ThreadId("thr_lossless".into());
     cx.update(|cx| {
         Workspace::global(cx).update(cx, |_, cx| {
@@ -389,18 +393,7 @@ fn in_process_window_keeps_events_without_dropping_and_merges_screens(cx: &mut T
 #[gpui::test]
 fn in_process_window_sees_earlier_events_before_an_operation_result(cx: &mut TestAppContext) {
     let _data = crate::tests::kagan::theme_only(cx);
-    let listener = cx.update(|cx| {
-        let client = HostClient::global(cx);
-        cx.new(move |cx| {
-            let subscription = client.subscribe_workspace(cx, |this: &mut Listener, event, _| {
-                this.events.push(event.clone());
-            });
-            Listener {
-                events: Vec::new(),
-                _subscription: subscription,
-            }
-        })
-    });
+    let listener = listen(cx);
     let set = cx.update(|cx| {
         HostClient::global(cx).dispatch(
             Op::Preference(PreferenceOp::Set {

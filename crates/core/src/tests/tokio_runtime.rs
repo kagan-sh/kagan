@@ -3,9 +3,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use kg_domain::{
-    EnvironmentSpec, Link, Op, OpResult, Project, ProjectId, ProjectKind, Run, ThreadOp,
-};
+use kg_domain::{Op, Project, ProjectId, ProjectKind, ThreadOp};
 
 use crate::workspace::compat::{TestWorkspace, reset};
 use crate::{Runtime, WorkspaceEvent, WorkspaceHandle};
@@ -44,21 +42,7 @@ fn open(runtime: &tokio::runtime::Runtime, dir: &Path) -> Open {
 }
 
 fn run(project_id: ProjectId, program: &str) -> Op {
-    Op::Thread(ThreadOp::Run(Box::new(Run {
-        link: Link::Terminal,
-        project_id,
-        program: program.into(),
-        title: None,
-        environment: EnvironmentSpec::ProjectDefault,
-        visibility: None,
-        parent_thread_id: None,
-        quiet: false,
-        lifecycle_owner_thread_id: None,
-        options: Vec::new(),
-        prompt: None,
-        prompt_file: None,
-        metadata: None,
-    })))
+    Op::Thread(ThreadOp::Run(Box::new(super::run_in(project_id, program))))
 }
 
 struct Open(TestWorkspace);
@@ -96,7 +80,7 @@ fn tokio_dispatch_keeps_typed_key_order() {
     std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755))
         .expect("script runs");
 
-    let OpResult::Thread(thread) = runtime
+    let kg_domain::OpResult::Thread(thread) = runtime
         .block_on(handle.dispatch(run(project, &program.display().to_string())))
         .expect("run dispatches")
     else {
@@ -124,7 +108,7 @@ fn tokio_dispatch_keeps_typed_key_order() {
 
     let deadline = Instant::now() + Duration::from_secs(5);
     loop {
-        let OpResult::Screen(screen) = runtime
+        let kg_domain::OpResult::Screen(screen) = runtime
             .block_on(handle.dispatch(Op::Thread(ThreadOp::Screen {
                 id: id.clone(),
                 scrollback: false,

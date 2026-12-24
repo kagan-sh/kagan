@@ -25,7 +25,7 @@ pub(in crate::runtime::ops) async fn forget(id: &PluginId, cx: &mut AsyncApp) ->
 }
 
 async fn edit(id: &PluginId, action: RailAction, cx: &mut AsyncApp) -> Result<OpResult> {
-    let read = super::dispatch_workspace(
+    let read = crate::runtime::dispatch_workspace(
         cx,
         Op::Preference(PreferenceOp::Get {
             key: prefs::RAIL_HIDDEN.to_owned(),
@@ -41,7 +41,7 @@ async fn edit(id: &PluginId, action: RailAction, cx: &mut AsyncApp) -> Result<Op
         hidden.push(id.clone());
     }
     let value = serde_json::to_value(&hidden)?;
-    super::dispatch_workspace(
+    crate::runtime::dispatch_workspace(
         cx,
         Op::Preference(PreferenceOp::Set {
             key: prefs::RAIL_HIDDEN.to_owned(),

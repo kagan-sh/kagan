@@ -52,6 +52,18 @@ pub(crate) fn workspace(cx: &App) -> Option<WorkspaceHandle> {
         .map(|binding| binding.0.clone())
 }
 
+pub(crate) fn dispatch_workspace(
+    cx: &mut AsyncApp,
+    op: kg_domain::Op,
+) -> kg_core::RuntimeTask<crate::Result<kg_domain::OpResult>> {
+    cx.update(|cx| match workspace(cx) {
+        Some(workspace) => workspace.dispatch(op),
+        None => kg_core::RuntimeTask::ready(Err(kg_domain::OpError::Failed(
+            "the plugin host is unavailable".into(),
+        ))),
+    })
+}
+
 pub(crate) fn app_runtime(cx: &App) -> kg_core::Runtime {
     workspace(cx)
         .and_then(|workspace| {
