@@ -6170,6 +6170,40 @@ fn drop_step(fixture: &Fixture, which: crate::workspace::Hold, cx: &mut TestAppC
     });
 }
 
+async fn queued_edit_refused_by_fork(
+    fixture: &Fixture,
+    agent: &Agent,
+    cx: &mut TestAppContext,
+) -> (ThreadId, String) {
+    let id = started(fixture, agent, cx).await;
+    send(&id, "one", cx).await;
+    wait_for_turn(&id, cx).await;
+    let OpResult::Text(told) = said(&id, "later", cx).await else {
+        panic!("a send while a reply runs queues")
+    };
+    assert!(told.contains("Queued"), "{told}");
+    wait_for_condition(cx, "the agent never took its turn", || {
+        agent.path("turns-taken").exists()
+    });
+    wait_for_points(fixture, &id, cx);
+    std::fs::write(agent.path("modes"), "fork\ncursors\nrefuse_fork\n").unwrap();
+    let (release, entered) = hold_step(fixture, crate::workspace::Hold::Start, cx);
+    let edit = user_rows(&id, cx).await[0].0;
+    let editing = dispatch_edit_sent(&id, edit, "one edited", cx);
+    wait_step(cx, &entered, &editing, "the edit start hold");
+    release.send(()).await.unwrap();
+    wait_step(cx, &entered, &editing, "the old session start hold");
+    assert_eq!(thread(&id, cx).await.status, ThreadStatus::Starting);
+    assert_eq!(waiting(&rows(&id, cx).await), ["later"]);
+    drop_step(fixture, crate::workspace::Hold::Start, cx);
+    release.send(()).await.unwrap();
+    drive(&editing, cx);
+    let Err(OpError::Failed(error)) = editing.await else {
+        panic!("a refused fork fails the edit")
+    };
+    (id, error)
+}
+
 #[gpui::test]
 async fn an_edit_refused_while_a_message_waits_sends_it_once_and_frees_the_thread(
     cx: &mut TestAppContext,
@@ -6183,32 +6217,7 @@ async fn an_edit_refused_while_a_message_waits_sends_it_once_and_frees_the_threa
             turn(&["edited reply"], "end_turn"),
         ],
     );
-    let id = started(&fixture, &agent, cx).await;
-    send(&id, "one", cx).await;
-    wait_for_turn(&id, cx).await;
-    let OpResult::Text(told) = said(&id, "later", cx).await else {
-        panic!("a send while a reply runs queues")
-    };
-    assert!(told.contains("Queued"), "{told}");
-    wait_for_condition(cx, "the agent never took its turn", || {
-        agent.path("turns-taken").exists()
-    });
-    wait_for_points(&fixture, &id, cx);
-    std::fs::write(agent.path("modes"), "fork\ncursors\nrefuse_fork\n").unwrap();
-    let (release, entered) = hold_step(&fixture, crate::workspace::Hold::Start, cx);
-    let edit = user_rows(&id, cx).await[0].0;
-    let editing = dispatch_edit_sent(&id, edit, "one edited", cx);
-    wait_step(cx, &entered, &editing, "the edit start hold");
-    release.send(()).await.unwrap();
-    wait_step(cx, &entered, &editing, "the old session start hold");
-    assert_eq!(thread(&id, cx).await.status, ThreadStatus::Starting);
-    assert_eq!(waiting(&rows(&id, cx).await), ["later"]);
-    drop_step(&fixture, crate::workspace::Hold::Start, cx);
-    release.send(()).await.unwrap();
-    drive(&editing, cx);
-    let Err(OpError::Failed(error)) = editing.await else {
-        panic!("a refused fork fails the edit")
-    };
+    let (id, error) = queued_edit_refused_by_fork(&fixture, &agent, cx).await;
     assert!(error.contains("could not edit"), "{error}");
     wait_for(&id, |kinds| agent_said(kinds).contains("later reply"), cx).await;
     assert_eq!(users(&kinds_of(&id, cx).await), ["one", "later"]);
@@ -6334,8 +6343,7 @@ async fn stop_during_an_edit_before_the_rewind_keeps_the_agent_stopped(cx: &mut 
     let editing = dispatch_edit_sent(&id, edit, "one edited", cx);
     wait_for_condition(cx, "the edit never started a new agent", || {
         std::fs::read_to_string(agent.path("pid"))
-            .ok()
-            .is_some_and(|text| text.trim().parse::<u32>().is_ok())
+            .is_ok_and(|text| text.trim().parse::<u32>().is_ok())
             && handle
                 .update(|workspace, _| workspace.runs.get(&id).is_some_and(|run| run.acp.is_some()))
                 .unwrap_or(false)
