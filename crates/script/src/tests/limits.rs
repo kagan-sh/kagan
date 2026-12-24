@@ -1,6 +1,6 @@
 use std::time::{Duration, Instant};
 
-use crate::{HostModule, Limits, ScriptError, Value};
+use crate::{HostModule, Limits, ScriptError, Value, thread_cpu_time};
 
 use super::support::{Probe, limits, load, short_load, short_slice};
 
@@ -37,19 +37,23 @@ Promise.resolve().then(() => {
 }
 
 #[test]
-fn a_spinning_slice_is_stopped_after_its_cpu_budget() {
-    let (probe, _records) = Probe::new();
-    let source = "Promise.resolve().then(() => { for (;;) {} });";
-    let (_root, mut script) =
-        load(&[("main.js", source)], probe.modules(), limits()).expect("load");
-    let started = Instant::now();
-    let result = script.run_pending();
-    assert!(matches!(result, Err(ScriptError::Budget)), "{result:?}");
-    assert!(
-        started.elapsed() >= Duration::from_millis(25),
-        "the slice stopped after {:?}",
-        started.elapsed()
-    );
+fn a_load_that_waits_off_cpu_is_not_stopped() {
+    let (probe, records) = Probe::new();
+    let source = r#"
+import { sleep } from "sleeper";
+import { record } from "probe";
+sleep();
+let total = 0;
+for (let i = 0; i < 50000; i++) total += i;
+record(String(total));
+"#;
+    let (_root, _script) = load(
+        &[("main.js", source)],
+        probe.modules().module(sleeper(80)),
+        short_load(),
+    )
+    .expect("off-CPU waiting is not load work");
+    assert_eq!(&*records.borrow(), &["1249975000"]);
 }
 
 #[test]
@@ -107,11 +111,19 @@ Promise.resolve().then(() => { record("alive"); });
 "#;
     let (_root, mut script) = load(&[("main.js", source)], probe.modules(), short_slice())
         .expect("load returns at the first suspension");
+    let started = thread_cpu_time().expect("thread CPU clock");
     match script.run_pending() {
         Err(ScriptError::Budget) => {}
         Err(other) => panic!("expected Budget, got {other:?}"),
         Ok(()) => panic!("the job loop was not cut"),
     }
+    let spent = thread_cpu_time()
+        .expect("thread CPU clock")
+        .saturating_sub(started);
+    assert!(
+        spent >= Duration::from_millis(25) && spent <= Duration::from_millis(500),
+        "the slice spent {spent:?} of CPU time"
+    );
     script
         .run_pending()
         .expect("the next job still runs after a budget stop");

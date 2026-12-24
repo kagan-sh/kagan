@@ -37,7 +37,7 @@ impl Default for Limits {
         Self {
             load: Duration::from_secs(5),
             slice: Duration::from_millis(50),
-            wall: Duration::from_secs(5),
+            wall: Duration::from_secs(30),
             memory: 64 * 1024 * 1024,
             stack: 1024 * 1024,
         }
