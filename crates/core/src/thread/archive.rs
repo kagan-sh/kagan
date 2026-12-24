@@ -62,12 +62,9 @@ fn set_archived(handle: &WorkspaceHandle, events: Vec<Event>, at: Option<Timesta
     handle.update(|workspace, cx| {
         workspace.touch();
         for event in events {
-            if let Some(thread) = workspace.threads.get(&event.thread_id) {
-                let project_id = thread.update(cx, |thread, cx| {
-                    thread.record.archived_at = at;
-                    cx.notify();
-                    thread.record.project_id.clone()
-                });
+            if let Some(thread) = workspace.threads.get_mut(&event.thread_id) {
+                thread.record.archived_at = at;
+                let project_id = thread.record.project_id.clone();
                 cx.emit(crate::WorkspaceEvent::Event {
                     event: Box::new(event),
                     project_id,
@@ -76,7 +73,6 @@ fn set_archived(handle: &WorkspaceHandle, events: Vec<Event>, at: Option<Timesta
         }
         workspace.withdraw_delete_questions(cx);
         cx.emit(crate::WorkspaceEvent::Changed);
-        cx.notify();
     })
 }
 
@@ -186,11 +182,11 @@ async fn can_auto_delete(
     let Some(env_id) = record.environment_id.as_ref() else {
         return Ok(true);
     };
-    let environment = handle.update(|workspace, cx| {
+    let environment = handle.update(|workspace, _| {
         workspace
             .environments
             .get(env_id)
-            .map(|env| env.read(cx).record.clone())
+            .map(|env| env.record.clone())
     })?;
     let Some(environment) = environment else {
         return Ok(false);
@@ -229,7 +225,6 @@ fn forget(handle: &WorkspaceHandle, deleted: Vec<(Event, ProjectId)>) -> Result<
                 project_id,
             });
         });
-        cx.notify();
     })?;
     Ok(ids)
 }
@@ -244,7 +239,6 @@ pub(crate) fn forget_deleted(
         take_thread_replies(workspace, &event.thread_id);
         super::terminal::kill(workspace, &event.thread_id);
         workspace.threads.remove(&event.thread_id);
-        workspace.tasks.remove(&event.thread_id);
         emit(event, project_id);
     }
 }

@@ -11,13 +11,12 @@ pub(crate) async fn status(
     status: ThreadStatus,
 ) -> Result<()> {
     let at = handle.time()?;
-    let record = handle.update_thread(id, |thread, cx| {
+    let record = handle.update_thread(id, |thread| {
         if status == ThreadStatus::Error && thread.record.status.live() {
             thread.record.latest_attention_at = at;
         }
         thread.record.status = status;
         thread.record.updated_at = at;
-        cx.notify();
         thread.record.clone()
     })?;
     handle.update(|workspace, _| workspace.touch())?;
@@ -29,7 +28,7 @@ pub(crate) async fn status(
 }
 
 pub(super) async fn settle(handle: &WorkspaceHandle, id: &ThreadId) -> Result<()> {
-    handle.update_thread(id, |thread, _| thread.busy = false)?;
+    handle.update_thread(id, |thread| thread.busy = false)?;
     drop_questions(handle, id).await?;
     handle.changed()
 }

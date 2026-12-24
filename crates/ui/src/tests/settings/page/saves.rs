@@ -66,9 +66,9 @@ fn an_older_text_save_cannot_overwrite_a_newer_one(cx: &mut TestAppContext) {
     click(cx, window, &field);
     cx.simulate_input(window, "!");
     cx.run_until_parked();
-    cx.dispatch_keystroke(window, kg_core::parse_key("enter").unwrap());
-    cx.dispatch_keystroke(window, kg_core::parse_key("x").unwrap());
-    cx.dispatch_keystroke(window, kg_core::parse_key("enter").unwrap());
+    cx.dispatch_keystroke(window, crate::keys::parse_key("enter").unwrap());
+    cx.dispatch_keystroke(window, crate::keys::parse_key("x").unwrap());
+    cx.dispatch_keystroke(window, crate::keys::parse_key("enter").unwrap());
     until_saved(cx, "label", &json!("hi!"));
     assert!(
         cx.background_executor.tick(),

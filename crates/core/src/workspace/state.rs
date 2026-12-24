@@ -1,21 +1,17 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
-use std::hash::Hash;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use gpui::{App, AppContext as _, AsyncApp, Context, Entity, WeakEntity};
 use kg_domain::{
     EnvironmentId, ProjectId, SavedProgram, ThreadActivity, ThreadId, ThreadIndicator,
 };
 
-use super::handle::{database, time};
-use crate::common::closed;
-use crate::host::database::Result;
+use crate::workspace::WorkspaceCx;
 use crate::workspace::screens::remember;
 use crate::{Environment, Project, Thread, bus::WorkspaceSnapshot};
 use kg_store::ScreenRow;
 
-use super::{News, Workspace, WorkspaceEvent};
+use super::{Workspace, WorkspaceEvent};
 
 impl Workspace {
     #[must_use]
@@ -23,7 +19,7 @@ impl Workspace {
         &self.sections
     }
     #[must_use]
-    pub fn snapshot(&self, cx: &App) -> Arc<WorkspaceSnapshot> {
+    pub fn snapshot(&self) -> Arc<WorkspaceSnapshot> {
         let generation = self.snapshot_generation;
         let mut cached = kg_process::lock(&self.snapshot);
         if let Some(hit) = cached.as_ref().filter(|s| s.generation == generation) {
@@ -34,17 +30,17 @@ impl Workspace {
             projects: self
                 .projects
                 .values()
-                .map(|project| project.read(cx).record().clone())
+                .map(|project| project.record().clone())
                 .collect(),
             environments: self
                 .environments
                 .values()
-                .map(|environment| environment.read(cx).record().clone())
+                .map(|environment| environment.record().clone())
                 .collect(),
             threads: self
                 .threads
                 .values()
-                .map(|thread| thread.read(cx).record().clone())
+                .map(|thread| thread.record().clone())
                 .collect(),
             sections: self.sections.clone(),
             saved_programs: self.saved_programs.clone(),
@@ -53,36 +49,36 @@ impl Workspace {
         snapshot
     }
     #[must_use]
-    pub fn sidebar(&self, cx: &App) -> kg_domain::Sidebar {
+    pub fn sidebar(&self) -> kg_domain::Sidebar {
         kg_domain::Sidebar::new(
             self.projects
                 .values()
-                .map(|project| project.read(cx).record().clone())
+                .map(|project| project.record().clone())
                 .collect(),
             self.sections.clone(),
             self.threads
                 .values()
-                .map(|thread| thread.read(cx).record().clone())
+                .map(|thread| thread.record().clone())
                 .collect(),
         )
     }
     #[must_use]
-    pub fn project(&self, id: &ProjectId) -> Option<&Entity<Project>> {
+    pub fn project(&self, id: &ProjectId) -> Option<&Project> {
         self.projects.get(id)
     }
     #[must_use]
-    pub fn thread(&self, id: &ThreadId) -> Option<&Entity<Thread>> {
+    pub fn thread(&self, id: &ThreadId) -> Option<&Thread> {
         self.threads.get(id)
     }
     #[must_use]
-    pub fn thread_indicator(&self, thread: &kg_domain::Thread, cx: &App) -> ThreadIndicator {
+    pub fn thread_indicator(&self, thread: &kg_domain::Thread) -> ThreadIndicator {
         let asked = self.pending.values().any(
             |waiting| matches!(&waiting.kind, super::WaitingKind::Thread(id) if id == &thread.id),
         );
-        self.thread_indicator_with(thread, asked, cx)
+        self.thread_indicator_with(thread, asked)
     }
     #[must_use]
-    pub fn thread_indicators(&self, cx: &App) -> HashMap<ThreadId, ThreadIndicator> {
+    pub fn thread_indicators(&self) -> HashMap<ThreadId, ThreadIndicator> {
         let asked: HashSet<&ThreadId> = self
             .pending
             .values()
@@ -100,7 +96,6 @@ impl Workspace {
         self.threads
             .iter()
             .map(|(id, thread)| {
-                let thread = thread.read(cx);
                 let indicator = ThreadIndicator::of(
                     thread.record(),
                     ThreadActivity {
@@ -118,14 +113,11 @@ impl Workspace {
         &self,
         thread: &kg_domain::Thread,
         asked: bool,
-        cx: &App,
     ) -> ThreadIndicator {
         ThreadIndicator::of(
             thread,
             ThreadActivity {
-                busy: self
-                    .thread(&thread.id)
-                    .is_some_and(|thread| thread.read(cx).busy()),
+                busy: self.thread(&thread.id).is_some_and(crate::Thread::busy),
                 ended: self.program_ended(&thread.id),
                 asked,
             },
@@ -142,12 +134,12 @@ impl Workspace {
             .collect()
     }
     #[must_use]
-    pub fn needs_count(&self, cx: &App) -> usize {
+    pub fn needs_count(&self) -> usize {
         let asked = (!self.pending.is_empty()).then(|| self.asked_threads());
         self.threads
             .values()
             .filter(|thread| {
-                let record = thread.read(cx).record();
+                let record = thread.record();
                 record.archived_at.is_none()
                     && record.visibility == kg_domain::Visibility::Visible
                     && self.thread_indicator_with(
@@ -155,7 +147,6 @@ impl Workspace {
                         asked
                             .as_ref()
                             .is_some_and(|asked| asked.contains(&record.id)),
-                        cx,
                     ) == ThreadIndicator::Needs
             })
             .count()
@@ -171,14 +162,11 @@ impl Workspace {
                 .ok()
         }
     }
-    pub fn thread_entities(&self) -> impl Iterator<Item = &Entity<Thread>> {
-        self.threads.values()
-    }
     #[must_use]
-    pub fn thread_records(&self, cx: &App) -> Vec<kg_domain::Thread> {
+    pub fn thread_records(&self) -> Vec<kg_domain::Thread> {
         self.threads
             .values()
-            .map(|thread| thread.read(cx).record().clone())
+            .map(|thread| thread.record().clone())
             .collect()
     }
     /// Whether the archived delete is removing threads and shrinking the file.
@@ -187,13 +175,11 @@ impl Workspace {
         self.freeing_space
     }
     #[cfg(any(test, feature = "test"))]
-    pub fn pretend_forks(&mut self, id: &ThreadId, forks: kg_domain::Forks, cx: &mut App) {
+    pub fn pretend_forks(&mut self, id: &ThreadId, forks: kg_domain::Forks, cx: &mut WorkspaceCx) {
+        let _ = cx;
         self.touch();
-        if let Some(thread) = self.threads.get(id) {
-            thread.update(cx, |thread, cx| {
-                thread.forks = forks;
-                cx.notify();
-            });
+        if let Some(thread) = self.threads.get_mut(id) {
+            thread.forks = forks;
         }
     }
     #[must_use]
@@ -221,19 +207,19 @@ impl Workspace {
         self.saved_icons.get(path).cloned()
     }
     #[must_use]
-    pub fn environment(&self, id: &EnvironmentId) -> Option<&Entity<Environment>> {
+    pub fn environment(&self, id: &EnvironmentId) -> Option<&Environment> {
         self.environments.get(id)
     }
     /// The folders kagan works in: each project's, and each environment's.
     #[must_use]
-    pub fn folders(&self, cx: &App) -> Vec<PathBuf> {
+    pub fn folders(&self) -> Vec<PathBuf> {
         self.projects
             .values()
-            .map(|project| project.read(cx).record().path.clone())
+            .map(|project| project.record().path.clone())
             .chain(
                 self.environments
                     .values()
-                    .map(|environment| environment.read(cx).record().path.clone()),
+                    .map(|environment| environment.record().path.clone()),
             )
             .collect()
     }
@@ -245,7 +231,7 @@ impl Workspace {
         &mut self,
         records: &[kg_domain::Thread],
         archived_before: i64,
-        cx: &mut Context<Self>,
+        cx: &mut WorkspaceCx,
     ) -> (Vec<ThreadId>, bool) {
         let mut retiring = Vec::new();
         let mut dropped = false;
@@ -267,7 +253,7 @@ impl Workspace {
                 }
             }
             if let Some(thread) = self.threads.get(&record.id)
-                && thread.read(cx).running()
+                && thread.running()
             {
                 retiring.push(record.id.clone());
             }
@@ -278,136 +264,34 @@ impl Workspace {
     pub(crate) fn refresh_generation(&self) -> u64 {
         self.refresh.generation
     }
-    pub(crate) async fn events(
-        this: &WeakEntity<Self>,
-        id: ThreadId,
-        kinds: Vec<kg_domain::EventKind>,
-        cx: &mut AsyncApp,
-    ) -> Result<()> {
-        let at = time(this, cx)?;
-        Self::events_at(this, id, at, kinds, cx).await.map(|_| ())
-    }
-    pub(crate) async fn events_at(
-        this: &WeakEntity<Self>,
-        id: ThreadId,
-        at: kg_domain::Timestamp,
-        kinds: Vec<kg_domain::EventKind>,
-        cx: &mut AsyncApp,
-    ) -> Result<Vec<u64>> {
-        let database = database(this, cx)?;
-        let started = kinds
-            .iter()
-            .any(|kind| matches!(kind, kg_domain::EventKind::Started));
-        let thread_id = id.clone();
-        let (project_id, events) = database
-            .call(move |store| {
-                let project_id =
-                    store
-                        .thread_project_id(&id)?
-                        .ok_or(kg_store::Error::NotFound {
-                            what: "thread",
-                            id: id.to_string(),
-                        })?;
-                let events = store.append_events(&id, at, kinds)?;
-                if started {
-                    store.delete_screen(&id)?;
-                }
-                Ok((project_id, events))
-            })
-            .await?;
-        let seqs: Vec<u64> = events.iter().map(|event| event.seq).collect();
-        let structural = events.iter().any(|event| {
-            matches!(
-                event.kind,
-                kg_domain::EventKind::Created
-                    | kg_domain::EventKind::Started
-                    | kg_domain::EventKind::Stopped
-                    | kg_domain::EventKind::Idle
-                    | kg_domain::EventKind::Waiting
-                    | kg_domain::EventKind::Exited { .. }
-                    | kg_domain::EventKind::Failed { .. }
-                    | kg_domain::EventKind::Archived
-                    | kg_domain::EventKind::Unarchived
-                    | kg_domain::EventKind::Deleted
-                    | kg_domain::EventKind::TurnStarted
-                    | kg_domain::EventKind::TurnEnded { .. }
-                    | kg_domain::EventKind::Rewound { .. }
-                    | kg_domain::EventKind::Answered { .. }
-            )
-        });
-        this.update(cx, |workspace, cx| {
-            if structural {
-                workspace.touch();
-            } else {
-                workspace.invalidate_snapshot();
-            }
-            // A thread's own clock is its log's, so a watcher reading `updatedAt` sees a stall.
-            if let Some(thread) = workspace.threads.get(&thread_id) {
-                thread.update(cx, |thread, _| {
-                    thread.record.updated_at = thread.record.updated_at.max(at);
-                });
-            }
-            let run = events
-                .iter()
-                .rev()
-                .find(|event| matches!(event.kind, kg_domain::EventKind::Started))
-                .map(|event| event.seq);
-            if let Some(seq) = run {
-                workspace.run_mut(&thread_id).begin(seq);
-            }
-            if let Some(end) = crate::end::End::from_newest_events(&events) {
-                workspace.run_mut(&thread_id).end = Some(end);
-            }
-            (workspace.tell_parent)(workspace, &thread_id, News::Events(&events), cx);
-            for event in events {
-                cx.emit(WorkspaceEvent::Event {
-                    event: Box::new(event),
-                    project_id: project_id.clone(),
-                });
-            }
-            if structural {
-                cx.notify();
-            }
-        })
-        .map_err(closed)?;
-        Ok(seqs)
-    }
 }
 
 #[cfg(any(test, feature = "test"))]
 impl Workspace {
-    fn pretend_turn(
-        &mut self,
-        id: &ThreadId,
-        signal: crate::thread::turn_state::Signal,
-        cx: &mut Context<Self>,
-    ) {
-        if let Some(thread) = self.threads.get(id) {
+    fn pretend_turn(&mut self, id: &ThreadId, signal: crate::thread::turn_state::Signal) {
+        if let Some(thread) = self.threads.get_mut(id) {
             let now = self.runtime.now();
-            thread.update(cx, |thread, cx| {
-                thread.turn.apply(signal, now);
-                thread.busy = thread.turn.open();
-                cx.notify();
-            });
+            thread.turn.apply(signal, now);
+            thread.busy = thread.turn.open();
         }
     }
 
-    pub fn pretend_chat(&mut self, id: &ThreadId, cx: &mut Context<Self>) {
+    pub fn pretend_chat(&mut self, id: &ThreadId, cx: &mut WorkspaceCx) {
         self.run_mut(id).acp = Some(crate::thread::fake::connect(&self.runtime));
-        self.pretend_turn(id, crate::thread::turn_state::Signal::Prompt, cx);
+        self.pretend_turn(id, crate::thread::turn_state::Signal::Prompt);
         self.watch.wake();
+        cx.emit(crate::WorkspaceEvent::Changed);
     }
 
-    pub fn pretend_idle_chat(&mut self, id: &ThreadId, cx: &mut Context<Self>) {
+    pub fn pretend_idle_chat(&mut self, id: &ThreadId, cx: &mut WorkspaceCx) {
         self.run_mut(id).acp = Some(crate::thread::fake::connect(&self.runtime));
-        self.pretend_turn(id, crate::thread::turn_state::Signal::PromptDone, cx);
+        self.pretend_turn(id, crate::thread::turn_state::Signal::PromptDone);
         let id = id.clone();
-        cx.spawn(async move |this, cx| {
-            let handle = crate::workspace::WorkspaceHandle::new(&this, cx);
+        cx.spawn(move |handle| async move {
             crate::thread::queue::drain(&handle, &id).await;
-        })
-        .detach();
+        });
         self.watch.wake();
+        cx.emit(crate::WorkspaceEvent::Changed);
     }
 }
 
@@ -426,7 +310,7 @@ pub(super) struct Loaded {
 pub(super) fn apply(
     workspace: &mut Workspace,
     loaded: Loaded,
-    cx: &mut Context<Workspace>,
+    cx: &mut WorkspaceCx,
 ) -> Vec<ScreenRow> {
     let Loaded {
         projects,
@@ -442,7 +326,7 @@ pub(super) fn apply(
     workspace.sections = sections;
     workspace.saved_programs = saved;
     workspace.saved_icons = icons;
-    sync_entities(
+    sync_map(
         &mut workspace.projects,
         projects,
         |record: &kg_domain::Project| &record.id,
@@ -454,9 +338,8 @@ pub(super) fn apply(
             true
         },
         |record| Project { record },
-        cx,
     );
-    sync_entities(
+    sync_map(
         &mut workspace.environments,
         environments,
         |record: &kg_domain::Environment| &record.id,
@@ -468,9 +351,8 @@ pub(super) fn apply(
             true
         },
         |record| Environment { record },
-        cx,
     );
-    sync_entities(
+    sync_map(
         &mut workspace.threads,
         threads,
         |record: &kg_domain::Thread| &record.id,
@@ -483,16 +365,10 @@ pub(super) fn apply(
             true
         },
         Thread::new,
-        cx,
     );
-    for (id, thread) in &workspace.threads {
+    for (id, thread) in &mut workspace.threads {
         let forks = forks.get(id).cloned().unwrap_or_default();
-        if thread.read(cx).forks != forks {
-            thread.update(cx, |thread, cx| {
-                thread.forks = forks;
-                cx.notify();
-            });
-        }
+        thread.forks = forks;
     }
     for run in workspace.runs.values_mut() {
         run.end = None;
@@ -506,34 +382,28 @@ pub(super) fn apply(
     let unshown = remember(workspace, screens);
     workspace.invalidate_snapshot();
     cx.emit(WorkspaceEvent::Changed);
-    cx.notify();
     unshown
 }
 
-fn sync_entities<K, R, E: 'static>(
-    map: &mut BTreeMap<K, Entity<E>>,
+fn sync_map<K, R, E>(
+    map: &mut BTreeMap<K, E>,
     records: Vec<R>,
     id_of: impl Fn(&R) -> &K,
     update: impl Fn(&mut E, R) -> bool,
     create: impl Fn(R) -> E,
-    cx: &mut App,
 ) where
-    K: Ord + Hash + Clone,
+    K: Ord + Clone + std::hash::Hash,
 {
     {
         let ids: HashSet<&K> = records.iter().map(&id_of).collect();
         map.retain(|id, _| ids.contains(id));
     }
     for record in records {
-        if let Some(entity) = map.get(id_of(&record)) {
-            entity.update(cx, |entity, cx| {
-                if update(entity, record) {
-                    cx.notify();
-                }
-            });
+        if let Some(entity) = map.get_mut(id_of(&record)) {
+            update(entity, record);
         } else {
             let id = id_of(&record).clone();
-            map.insert(id, cx.new(|_| create(record)));
+            map.insert(id, create(record));
         }
     }
 }

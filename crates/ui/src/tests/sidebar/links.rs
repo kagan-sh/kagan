@@ -4,10 +4,10 @@ use gpui::{Modifiers, TestAppContext};
 use kg_core::{Workspace, WorkspaceEvent};
 
 use crate::kagan::changes::POLL;
-use crate::kagan::{NewTerminal, OpenLocalLink};
+use crate::kagan::{NewTerminal, OpenLocalLink, screen_read};
 use crate::tests::kagan::{
-    cell_point, click, grid_text, label, open, present, press, release, run_shell, shown_row,
-    wait_for_output, wait_for_screen, wait_until,
+    cell_point, click, grid_text, host_dimensions, label, open, present, press, release, run_shell,
+    shown_row, wait_for_output, wait_for_screen, wait_until,
 };
 
 #[gpui::test]
@@ -169,4 +169,35 @@ fn screen_events_throttle_the_local_link_read(cx: &mut TestAppContext) {
     });
     cx.run_until_parked();
     assert_eq!(loads(cx) - before, 3);
+}
+
+#[gpui::test]
+fn a_local_link_bar_tells_the_program_it_has_fewer_rows(cx: &mut TestAppContext) {
+    let (kagan, window, _data) = open(cx);
+    let id = run_shell(cx);
+    click(cx, window, &format!("thread-{}", id.0));
+    wait_until(cx, |cx| {
+        let fitted = cx.update(|cx| screen_read::terminal_fitted(kagan.read(cx), cx));
+        fitted == Some(host_dimensions(cx, &id))
+    });
+    let before = host_dimensions(cx, &id);
+    cx.simulate_input(window, "printf 'Local: http%s\\n' '://localhost:3000/'\n");
+    wait_for_output(cx, &kagan, |cx| {
+        cx.executor().advance_clock(POLL);
+        present(cx, window, "open-local-link")
+    });
+    wait_until(cx, |cx| {
+        let fitted = cx.update(|cx| screen_read::terminal_fitted(kagan.read(cx), cx));
+        let now = host_dimensions(cx, &id);
+        fitted == Some(now) && now.1 < before.1
+    });
+    let after = host_dimensions(cx, &id);
+    assert_eq!(
+        after.0, before.0,
+        "the link bar changed the columns: {before:?} -> {after:?}"
+    );
+    assert!(
+        after.1 < before.1,
+        "the program kept its old rows: {before:?} -> {after:?}"
+    );
 }

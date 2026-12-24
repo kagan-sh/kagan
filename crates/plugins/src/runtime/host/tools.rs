@@ -1,7 +1,6 @@
 use std::collections::BTreeSet;
 
 use gpui::{AsyncApp, Entity};
-use kg_core::Workspace;
 use kg_domain::{AgentTool, Op, OpError, OpResult, PluginId, ProjectId, ThreadId, ThreadOp};
 use serde_json::Value;
 
@@ -37,13 +36,15 @@ async fn offered(
         let tagged = if tools.iter().any(|(_, scope)| *scope == Scope::Tagged) {
             let metadata = cx
                 .update(|cx| {
-                    Workspace::dispatch(
-                        Op::Thread(ThreadOp::Metadata {
-                            id: thread_id.clone(),
-                            plugin_id: plugin.clone(),
-                        }),
-                        cx,
-                    )
+                    let Some(workspace) = crate::runtime::workspace(cx) else {
+                        return kg_core::RuntimeTask::ready(Err(OpError::Failed(
+                            "the plugin host is unavailable".into(),
+                        )));
+                    };
+                    workspace.dispatch(Op::Thread(ThreadOp::Metadata {
+                        id: thread_id.clone(),
+                        plugin_id: plugin.clone(),
+                    }))
                 })
                 .await?;
             !matches!(metadata, OpResult::Metadata(Value::Null))

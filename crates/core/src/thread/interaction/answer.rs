@@ -132,7 +132,6 @@ pub(crate) async fn cancel(
             )));
         }
         cx.emit(crate::WorkspaceEvent::Changed);
-        cx.notify();
         Ok(())
     })??;
     database

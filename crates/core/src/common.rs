@@ -19,3 +19,6 @@ pub(crate) fn closed(error: impl std::fmt::Display) -> OpError {
 pub(crate) fn missing(what: &str, id: &impl std::fmt::Display) -> OpError {
     OpError::NotFound(format!("{what} {id} not found"))
 }
+
+#[doc = "How long the person must stop typing before held questions show, and before a child's line\nfollows their Enter. A design value, not a number from the research."]
+pub const TYPING_QUIET: std::time::Duration = std::time::Duration::from_millis(1500);

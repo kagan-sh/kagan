@@ -1,6 +1,4 @@
 use crate::kagan::{Kagan, screen_read};
-use std::cell::RefCell;
-use std::rc::Rc;
 
 use gpui::Entity;
 use gpui::{
@@ -194,7 +192,7 @@ fn command_keys_reach_the_window_while_the_terminal_is_focused(cx: &mut TestAppC
     cx.simulate_keystrokes(window, quit_chord());
     cx.run_until_parked();
     assert!(dialog(cx, window), "a running program did not ask");
-    assert!(seen.borrow().is_empty());
+    assert!(seen.is_empty());
 }
 
 #[cfg(target_os = "macos")]
@@ -208,7 +206,8 @@ fn command_w_closes_the_window_and_leaves_the_workspace(cx: &mut TestAppContext)
 
     cx.simulate_keystrokes(window, "cmd-w");
     cx.run_until_parked();
-    assert_eq!(seen.borrow().as_slice(), &[WindowOp::Close]);
+    assert_eq!(seen.try_recv().unwrap(), WindowOp::Close);
+    assert!(seen.is_empty());
     assert!(cx.update(|cx| cx.windows().is_empty()));
 }
 
@@ -228,7 +227,7 @@ fn command_comma_and_quit_work_outside_the_terminal(cx: &mut TestAppContext) {
         "nothing running still asked"
     );
     assert_eq!(crate::kagan::quit::quit_requests(), before + 1);
-    assert!(seen.borrow().is_empty());
+    assert!(seen.is_empty());
 }
 
 #[gpui::test]
@@ -626,19 +625,17 @@ fn quit_chord() -> &'static str {
     }
 }
 
-fn record(cx: &mut TestAppContext) -> Rc<RefCell<Vec<WindowOp>>> {
-    let seen = Rc::new(RefCell::new(Vec::new()));
-    let record = seen.clone();
-    cx.update(|cx| {
-        let workspace = Workspace::global(cx);
-        cx.subscribe(&workspace, move |_, event, _| {
+fn record(cx: &mut TestAppContext) -> async_channel::Receiver<WindowOp> {
+    let (sender, receiver) = async_channel::unbounded();
+    let subscription = cx.update(|cx| {
+        Workspace::global(cx).handle().subscribe(move |event| {
             if let WorkspaceEvent::Window(op) = event {
-                record.borrow_mut().push(*op);
+                let _ = sender.try_send(*op);
             }
         })
-        .detach();
     });
-    seen
+    std::mem::forget(subscription);
+    receiver
 }
 
 fn platform_key(

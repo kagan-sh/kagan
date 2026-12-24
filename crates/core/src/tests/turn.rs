@@ -234,15 +234,8 @@ async fn a_quit_while_a_plain_title_settles_does_not_end_the_turn(cx: &mut TestA
             .advance_clock(std::time::Duration::from_millis(50));
         cx.run_until_parked();
         let pending = cx.read(|cx| {
-            fixture
-                .workspace
-                .read(cx)
-                .thread(&id)
-                .unwrap()
-                .read(cx)
-                .turn
-                .plain_since()
-                .is_some()
+            let read = fixture.workspace.read(cx);
+            read.thread(&id).unwrap().turn.plain_since().is_some()
         });
         if pending {
             break;
@@ -251,8 +244,9 @@ async fn a_quit_while_a_plain_title_settles_does_not_end_the_turn(cx: &mut TestA
     }
     assert!(
         cx.read(|cx| {
-            let thread = fixture.workspace.read(cx).thread(&id).unwrap();
-            thread.read(cx).busy() && thread.read(cx).turn.plain_since().is_some()
+            let read = fixture.workspace.read(cx);
+            let thread = read.thread(&id).unwrap();
+            thread.busy() && thread.turn.plain_since().is_some()
         }),
         "the plain title never started its quiet wait"
     );

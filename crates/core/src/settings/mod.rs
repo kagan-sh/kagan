@@ -313,7 +313,7 @@ mod limits_tests;
 mod review_wrap_tests;
 
 impl Workspace {
-    pub fn reload_keymap(&mut self, cx: &mut gpui::Context<Self>) {
+    pub fn reload_keymap(&mut self, cx: &mut crate::workspace::WorkspaceCx) {
         let path = keymap_file(&self.data_dir);
         let (keymap, error) = match keymap::read_keymap_file(&path) {
             Ok(Some(keymap)) => (keymap, None),
@@ -325,6 +325,5 @@ impl Workspace {
         }
         self.set_keymap(keymap, error);
         cx.emit(crate::WorkspaceEvent::Changed);
-        cx.notify();
     }
 }

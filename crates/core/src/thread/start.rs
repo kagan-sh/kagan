@@ -56,16 +56,13 @@ pub(crate) async fn start_again(handle: &WorkspaceHandle, id: ThreadId) -> Resul
 // A recovered thread has the status of a running program and no terminal in this process.
 fn program_is_live(handle: &WorkspaceHandle, id: &ThreadId) -> bool {
     let (running, acp, has_shown, status) = handle
-        .read(|workspace, cx| {
+        .read(|workspace, _| {
             let shown = workspace.shown(id);
             (
                 matches!(shown, Some(Shown::Running(_))),
                 workspace.runs.get(id).is_some_and(|run| run.acp.is_some()),
                 shown.is_some(),
-                workspace
-                    .threads
-                    .get(id)
-                    .map(|thread| thread.read(cx).record.status),
+                workspace.threads.get(id).map(|thread| thread.record.status),
             )
         })
         .unwrap_or((false, false, false, None));

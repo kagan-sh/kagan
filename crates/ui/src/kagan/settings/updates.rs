@@ -1,5 +1,5 @@
+use crate::updater::Updater;
 use gpui::{App, IntoElement, ParentElement as _, Styled as _, Window, px};
-use kg_core::Updater;
 use kg_domain::{InstallKind, Op, PreferenceOp, UpdateState};
 use kg_kit::component::{h_flex, v_flex};
 use serde_json::json;
@@ -28,7 +28,7 @@ pub(super) fn group(kagan: &Kagan, window: &mut Window, cx: &mut App) -> Group {
         UpdateState::Available { version, .. } => format!("kagan {version} is available."),
         UpdateState::Failed { reason } => format!("Could not check: {reason}"),
         UpdateState::Downloading { .. } | UpdateState::Ready { .. } => {
-            crate::kagan::update::progress_sentence(updater.state()).unwrap_or_default()
+            crate::kagan::update::progress_sentence(&updater.state()).unwrap_or_default()
         }
     };
     let state = v_flex()

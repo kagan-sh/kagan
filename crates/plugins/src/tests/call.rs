@@ -131,7 +131,10 @@ fn open_call_pair(
     (target, asker)
 }
 
-fn ask_pending(cx: &mut TestAppContext, name: &str) -> gpui::Task<Result<OpResult, OpError>> {
+fn ask_pending(
+    cx: &mut TestAppContext,
+    name: &str,
+) -> kg_core::RuntimeTask<Result<OpResult, OpError>> {
     let pending = cx.update(|cx| {
         Workspace::dispatch(
             Op::Thread(ThreadOp::CallTool {

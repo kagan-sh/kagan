@@ -131,7 +131,7 @@ impl FakePage {
         if fake_state(&self.plugin, &self.panel).is_none() {
             return false;
         }
-        let keystroke = kg_core::parse_key(key).expect("a test key");
+        let keystroke = crate::keys::parse_key(key).expect("a test key");
         crate::kagan::page_host_key(keystroke, window, cx)
     }
 

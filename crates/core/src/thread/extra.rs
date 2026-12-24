@@ -39,19 +39,18 @@ pub(super) async fn run(handle: &WorkspaceHandle, op: TerminalOp) -> Result<OpRe
 }
 
 async fn open(handle: &WorkspaceHandle, id: ThreadId) -> Result<OpResult> {
-    let thread = handle.thread(&id)?;
-    let record = handle.read_entity(&thread, |thread, _| thread.record.clone());
+    let record = handle.read_thread(&id, |thread| thread.record.clone())?;
     if record.archived_at.is_some() {
         return Err(OpError::Invalid(
             "restore the thread before opening a terminal".into(),
         ));
     }
-    let (folder, size, open_count) = handle.update(|workspace, cx| {
+    let (folder, size, open_count) = handle.update(|workspace, _| {
         let folder = record
             .environment_id
             .as_ref()
             .and_then(|id| workspace.environments.get(id))
-            .map(|environment| environment.read(cx).record.clone())
+            .map(|environment| environment.record.clone())
             .filter(|environment| environment.status == EnvironmentStatus::Ready)
             .map(|environment| environment.path);
         let run = workspace.runs.get(&id);
@@ -94,7 +93,7 @@ async fn open(handle: &WorkspaceHandle, id: ThreadId) -> Result<OpResult> {
     if let Some(wake) = wake {
         super::terminal::wake_on(terminal.view(), wake);
     }
-    handle.update_cx(|workspace, cx| {
+    handle.update(|workspace, cx| {
         let extras = &mut workspace.run_mut(&id).extras;
         extras.last += 1;
         let number = extras.last;

@@ -12,9 +12,9 @@ use crate::tests::sidebar::layout::span;
 
 // A key as the recorder keeps it: what the person pressed, spelled by this machine.
 fn recorded(key: &str) -> String {
-    kg_core::parse_key(key)
+    crate::keys::parse_key(key)
         .expect("the key parses")
-        .unparse(kg_core::host_os())
+        .unparse(crate::keys::host_os())
 }
 
 fn binding(cx: &mut TestAppContext, action: &str) -> Option<String> {

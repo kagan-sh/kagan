@@ -1,5 +1,6 @@
+use crate::updater::Updater;
 use gpui::{AnyWindowHandle, AppContext as _, ElementId, TestAppContext, px, size};
-use kg_core::{Target, Updater, Workspace, WorkspaceEvent};
+use kg_core::{Target, Workspace, WorkspaceEvent};
 use kg_domain::{
     Event, EventKind, Op, PluginId, PluginOp, ProjectId, ThreadId, ThreadOp, Timestamp,
     TurnOutcome, UpdateState,
@@ -46,7 +47,7 @@ fn mark_read(cx: &mut TestAppContext, id: &ThreadId) {
     cx.run_until_parked();
 }
 
-fn raise(cx: &mut TestAppContext, id: &ThreadId, title: &str) -> gpui::Task<TestAnswer> {
+fn raise(cx: &mut TestAppContext, id: &ThreadId, title: &str) -> kg_core::RuntimeTask<TestAnswer> {
     let options = vec![crate::tests::kagan::yes_option()];
     let asked = cx.update(|cx| Workspace::ask(id, title.into(), options, cx));
     cx.run_until_parked();
@@ -569,7 +570,7 @@ fn the_log_button_opens_the_log_and_escape_closes_it(cx: &mut TestAppContext) {
 fn start_install(
     cx: &mut TestAppContext,
     folder: &std::path::Path,
-) -> gpui::Task<Result<OpResult, kg_domain::OpError>> {
+) -> kg_core::RuntimeTask<Result<OpResult, kg_domain::OpError>> {
     let created = cx.update(|cx| {
         Workspace::dispatch(
             Op::Plugin(PluginOp::New {

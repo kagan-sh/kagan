@@ -1,4 +1,4 @@
-use gpui::{AnyWindowHandle, AppContext as _, Task, TestAppContext, px, size};
+use gpui::{AnyWindowHandle, AppContext as _, TestAppContext, px, size};
 use kg_core::Workspace;
 use kg_domain::{
     AskField, InteractionOption, Op, OpError, OpResult, OptionRole, ThreadId, ThreadOp,
@@ -28,7 +28,7 @@ fn install_options() -> Vec<InteractionOption> {
     ]
 }
 
-fn ask_install(cx: &mut TestAppContext) -> Task<Result<String, OpError>> {
+fn ask_install(cx: &mut TestAppContext) -> kg_core::RuntimeTask<Result<String, OpError>> {
     let asked = cx.update(|cx| {
         Workspace::ask_for_person(None, None, "Install hello?".into(), install_options(), cx)
     });
@@ -36,7 +36,7 @@ fn ask_install(cx: &mut TestAppContext) -> Task<Result<String, OpError>> {
     asked
 }
 
-fn decline(cx: &mut TestAppContext, asked: Task<Result<String, OpError>>) {
+fn decline(cx: &mut TestAppContext, asked: kg_core::RuntimeTask<Result<String, OpError>>) {
     let id = next_approval(cx);
     let answered = cx.update(|cx| Workspace::answer_standalone(id, "decline".into(), cx));
     cx.foreground_executor().block_test(answered).unwrap();
@@ -467,7 +467,7 @@ fn ask_card(
     title: &str,
     options: Vec<InteractionOption>,
     other: bool,
-) -> (Task<Result<OpResult, OpError>>, String) {
+) -> (kg_core::RuntimeTask<Result<OpResult, OpError>>, String) {
     let ask = cx.update(|cx| {
         Workspace::dispatch(
             Op::Thread(ThreadOp::Ask {

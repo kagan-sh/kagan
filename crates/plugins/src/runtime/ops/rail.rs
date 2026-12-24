@@ -1,5 +1,4 @@
 use gpui::{AsyncApp, Entity};
-use kg_core::Workspace;
 use kg_domain::{Op, OpError, OpResult, PluginId, PreferenceOp, RailAction, prefs};
 use serde_json::Value;
 
@@ -26,14 +25,12 @@ pub(in crate::runtime::ops) async fn forget(id: &PluginId, cx: &mut AsyncApp) ->
 }
 
 async fn edit(id: &PluginId, action: RailAction, cx: &mut AsyncApp) -> Result<OpResult> {
-    let read = cx.update(|cx| {
-        Workspace::dispatch(
-            Op::Preference(PreferenceOp::Get {
-                key: prefs::RAIL_HIDDEN.to_owned(),
-            }),
-            cx,
-        )
-    });
+    let read = crate::runtime::dispatch_workspace(
+        cx,
+        Op::Preference(PreferenceOp::Get {
+            key: prefs::RAIL_HIDDEN.to_owned(),
+        }),
+    );
     let mut hidden: Vec<PluginId> = match read.await? {
         OpResult::Setting(Value::Null) => Vec::new(),
         OpResult::Setting(value) => serde_json::from_value(value)?,
@@ -44,14 +41,12 @@ async fn edit(id: &PluginId, action: RailAction, cx: &mut AsyncApp) -> Result<Op
         hidden.push(id.clone());
     }
     let value = serde_json::to_value(&hidden)?;
-    let set = cx.update(|cx| {
-        Workspace::dispatch(
-            Op::Preference(PreferenceOp::Set {
-                key: prefs::RAIL_HIDDEN.to_owned(),
-                value,
-            }),
-            cx,
-        )
-    });
-    set.await
+    crate::runtime::dispatch_workspace(
+        cx,
+        Op::Preference(PreferenceOp::Set {
+            key: prefs::RAIL_HIDDEN.to_owned(),
+            value,
+        }),
+    )
+    .await
 }

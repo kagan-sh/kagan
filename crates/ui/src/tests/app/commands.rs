@@ -206,7 +206,7 @@ fn hint_of(cx: &mut TestAppContext, window: AnyWindowHandle, name: &str) -> Opti
 fn keys(chord: &str) -> String {
     chord
         .split_whitespace()
-        .map(|key| Kbd::format(&kg_core::parse_chord(key, KeyPlatform::host()).unwrap()))
+        .map(|key| Kbd::format(&crate::keys::parse_chord(key, KeyPlatform::host()).unwrap()))
         .collect::<Vec<_>>()
         .join(" ")
 }

@@ -236,7 +236,7 @@ async fn a_killed_resume_pass_brings_back_a_thread_that_exited_cleanly(cx: &mut 
         project,
         workspace,
     } = fixture;
-    cx.update(gpui::App::remove_global::<crate::workspace::WorkspaceGlobal>);
+    crate::workspace::compat::reset();
     drop(workspace);
     cx.run_until_parked();
     // One token lets the first start through; the second start waits on the hold.
@@ -250,7 +250,7 @@ async fn a_killed_resume_pass_brings_back_a_thread_that_exited_cleanly(cx: &mut 
     super::stop_and_wait(&first, cx).await;
     // The app is killed mid-pass: the pass is dropped before it finishes.
     drop(pass);
-    cx.update(gpui::App::remove_global::<crate::workspace::WorkspaceGlobal>);
+    crate::workspace::compat::reset();
     cx.run_until_parked();
     let workspace = open_at(&dir, cx, |_| {}).await.unwrap();
     wait_for_status(&first, ThreadStatus::Active, cx).await;

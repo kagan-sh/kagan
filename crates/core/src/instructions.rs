@@ -60,11 +60,11 @@ pub(crate) async fn for_thread(
     handle: &WorkspaceHandle,
     project_id: &ProjectId,
 ) -> Result<String, OpError> {
-    let (global, project) = handle.update(|workspace, cx| {
+    let (global, project) = handle.update(|workspace, _| {
         let folder = workspace
             .projects
             .get(project_id)
-            .map(|project| project.read(cx).record.path.clone());
+            .map(|project| project.record.path.clone());
         (
             global_file(&workspace.data_dir),
             folder.map(|folder| project_file(&folder)),
@@ -80,12 +80,12 @@ pub(crate) async fn for_thread(
 }
 
 fn file_for(handle: &WorkspaceHandle, project: Option<&ProjectId>) -> Result<PathBuf, OpError> {
-    handle.update(|workspace, cx| match project {
+    handle.update(|workspace, _| match project {
         None => Ok(global_file(&workspace.data_dir)),
         Some(id) => workspace
             .projects
             .get(id)
-            .map(|project| project_file(&project.read(cx).record.path))
+            .map(|project| project_file(&project.record.path))
             .ok_or_else(|| missing("project", id)),
     })?
 }

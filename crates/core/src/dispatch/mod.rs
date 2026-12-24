@@ -3,13 +3,13 @@ mod guide;
 mod requests;
 pub(crate) mod ui;
 
-pub(crate) use requests::handle;
+pub(crate) use requests::{contained, handle};
 
 use std::path::PathBuf;
 
 use kg_domain::{
     AutomationOp, EnvironmentOp, KeymapOp, MessageOrigin, NotifyOp, Op, OpResult, PreferenceOp,
-    ProgramOp, ProjectOp, SettingsOp, Sidebar, TerminalOp, ThemeOp, ThreadOp,
+    ProgramOp, ProjectOp, SettingsOp, Sidebar, TerminalOp, ThemeOp, ThreadOp, UpdateOp,
     order_sidebar_projects,
 };
 
@@ -111,7 +111,7 @@ pub(crate) async fn execute(
             crate::preview::run(database, op, &runtime).await
         }
         Op::Diagnostics(op) => crate::dispatch::diagnostics::export(handle, op).await,
-        Op::Update(op) => crate::update::run(handle, op).await,
+        Op::Update(op) => update_op(handle, op).await,
         Op::Usage(op) => crate::usage::run(handle, &database, op).await,
         Op::Thread(op) => dispatch_thread(handle, database, op, requester, origin).await,
         Op::Automation(op) => crate::automation::run(handle, database, op, requester).await,
@@ -122,6 +122,16 @@ pub(crate) async fn execute(
         }
         Op::Plugin(op) => handle.forward(PluginRequest::Plugin(op, requester)).await,
     }
+}
+
+async fn update_op(handle: &WorkspaceHandle, op: UpdateOp) -> Result<OpResult> {
+    let database = handle.database()?;
+    let updater = handle.read(|workspace, _| workspace.updater.clone())?;
+    if op == UpdateOp::Check {
+        updater.check().await?;
+    }
+    let automatic = crate::update::automatic_on(&database).await;
+    Ok(OpResult::Update(updater.status(automatic)))
 }
 
 async fn program_op(
@@ -342,10 +352,21 @@ fn saved_program_change(op: &ProgramOp) -> bool {
     )
 }
 
-/// `dispatch::handle` awaits it before the loop reads the next envelope. An op that asks
-/// (`ProjectOp::Remove`, `ThreadOp::Delete`, `AutomationOp::Delete`, `ProgramOp::Remove`, `SavedPromptOp::Delete`, and the plugin ops that approve powers or a
-/// removal) is detached, and a detached handler submits its request only after the person
-/// answers. UI ops are detached so a pending page action does not hold a person's answer.
+pub(crate) fn inline(op: &Op, requester: Option<&Requester>) -> bool {
+    match op {
+        Op::Automation(automation @ (AutomationOp::Add { .. } | AutomationOp::Update { .. }))
+            if requester.is_some()
+                && (matches!(automation, AutomationOp::Update { .. })
+                    || crate::automation::risky_options(automation)) =>
+        {
+            false
+        }
+        _ => serialized(op),
+    }
+}
+
+/// Whether the ordered intake awaits the op before reading the next request. An op that asks a
+/// person, waits on a page, or may run long runs detached and answers on its own oneshot.
 pub(crate) fn serialized(op: &Op) -> bool {
     match op {
         Op::Env(_)

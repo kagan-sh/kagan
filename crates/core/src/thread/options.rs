@@ -167,7 +167,7 @@ async fn wait_for(
             _ => return,
         };
         let _ = sent.try_send(seen);
-    })?;
+    });
     // The event may have landed between the start and this subscription, so the log is read too.
     let logged = super::acp::last_options(handle, id).await?;
     if wanted(&logged) {

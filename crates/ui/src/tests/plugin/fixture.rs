@@ -66,7 +66,7 @@ pub(in crate::tests) fn write_plugin(
 pub(in crate::tests) fn install_plugin(
     cx: &mut TestAppContext,
     source: &str,
-) -> gpui::Task<Result<OpResult, OpError>> {
+) -> kg_core::RuntimeTask<Result<OpResult, OpError>> {
     let source = source.to_owned();
     cx.update(|cx| {
         Workspace::dispatch(

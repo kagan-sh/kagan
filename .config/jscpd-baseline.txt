@@ -3,4 +3,4 @@
 # Regenerate after a dedup with: python3 -I scripts/check.py jscpd --baseline
 # Cost: HostUiJob mirrors UiJob so the protocol crate keeps its own wire enum; Diff(DiffOp) adds one deliberate 14-line clone between crates/core/src/dispatch/ui.rs and crates/protocol/src/lib.rs.
 clones 135
-duplicated_lines 1683
+duplicated_lines 1682

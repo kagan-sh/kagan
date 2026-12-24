@@ -45,20 +45,17 @@ impl Workspace {
         self.holds.insert(crate::workspace::Hold::Vacuum, hold);
     }
     #[must_use]
-    pub fn running_programs(&self, cx: &gpui::App) -> usize {
+    pub fn running_programs(&self) -> usize {
         self.threads
             .values()
-            .filter(|thread| thread.read(cx).running())
+            .filter(|thread| thread.running())
             .count()
     }
 
     /// Counts threads whose program title says it is busy with a reply.
     #[must_use]
-    pub fn busy_threads(&self, cx: &gpui::App) -> usize {
-        self.threads
-            .values()
-            .filter(|thread| thread.read(cx).busy())
-            .count()
+    pub fn busy_threads(&self) -> usize {
+        self.threads.values().filter(|thread| thread.busy()).count()
     }
     #[cfg(any(test, feature = "test"))]
     #[must_use]
@@ -77,7 +74,7 @@ impl Workspace {
 pub(crate) async fn drive(handle: &WorkspaceHandle, job: UiJob) -> Result<OpResult> {
     let driver = handle.update(|workspace, _| workspace.ui.clone())?;
     match driver {
-        Some(driver) => handle.app(|cx| driver(job, cx)).await,
+        Some(driver) => driver(job).await,
         None => match job {
             UiJob::Diff(_) => Err(OpError::NotFound("no open window".into())),
             _ => Err(OpError::Failed(UI_UNAVAILABLE.into())),

@@ -78,7 +78,7 @@ type WaitingApp = (
     kg_domain::ThreadId,
     kg_domain::ThreadId,
 );
-type AskTask = gpui::Task<Result<String, kg_domain::OpError>>;
+type AskTask = kg_core::RuntimeTask<Result<String, kg_domain::OpError>>;
 
 fn three_threads_waiting(
     cx: &mut TestAppContext,

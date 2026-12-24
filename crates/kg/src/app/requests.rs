@@ -166,45 +166,73 @@ pub(super) async fn refuse_requests(
 }
 
 pub(super) async fn handle_request(request: Request, cx: &mut gpui::AsyncApp) {
+    let workspace = cx.update(|cx| kg_ui::HostClient::global(cx).workspace().cloned());
     match request {
         Request::Dispatch {
             op,
             requester,
             reply,
         } => {
-            let task = cx.update(|cx| kg_core::Workspace::dispatch_for(op, requester, cx));
+            let Some(workspace) = workspace else {
+                let _ = reply
+                    .send(Err(OpError::Failed("workspace is not open".into())))
+                    .await;
+                return;
+            };
             cx.spawn(async move |_| {
-                let _ = reply.send(task.await).await;
+                let result = workspace.dispatch_for(op, requester).await;
+                let _ = reply.send(result).await;
             })
             .detach();
         }
         Request::Snapshot { reply } => {
-            let (workspace, pending) = cx.update(|cx| {
-                let workspace = kg_core::Workspace::global(cx);
-                let workspace = workspace.read(cx);
-                (
-                    workspace.snapshot(cx),
-                    workspace.active_pending_interactions(),
-                )
-            });
-            cx.spawn(async move |_| {
-                let pending = pending.await.unwrap_or_default();
+            let Some(workspace) = workspace else {
                 let _ = reply
-                    .send(Ok(v1::HostSnapshot { workspace, pending }))
+                    .send(Err(OpError::Failed("workspace is not open".into())))
+                    .await;
+                return;
+            };
+            let snapshot = workspace.read(|workspace, _| workspace.snapshot());
+            let pending = workspace.read(|workspace, _| workspace.active_pending_interactions());
+            cx.spawn(async move |_| {
+                let Ok(snapshot) = snapshot else {
+                    let _ = reply
+                        .send(Err(OpError::Failed("workspace is not open".into())))
+                        .await;
+                    return;
+                };
+                let pending = match pending {
+                    Ok(future) => future.await.unwrap_or_default(),
+                    Err(_) => Vec::new(),
+                };
+                let _ = reply
+                    .send(Ok(v1::HostSnapshot {
+                        workspace: snapshot,
+                        pending,
+                    }))
                     .await;
             })
             .detach();
         }
         Request::Subscribe { reply } => {
-            let events = cx.update(|cx| kg_core::Workspace::global(cx).read(cx).subscribe_events());
-            let _ = reply.send(Ok(events)).await;
+            let events = workspace.map(|workspace| workspace.subscribe_events());
+            match events {
+                Some(events) => {
+                    let _ = reply.send(Ok(events)).await;
+                }
+                None => {
+                    let _ = reply
+                        .send(Err(OpError::Failed("workspace is not open".into())))
+                        .await;
+                }
+            }
         }
         Request::Grid { thread_id, reply } => {
-            let grid = cx.update(|cx| {
-                let workspace = kg_core::Workspace::global(cx);
-                let workspace = workspace.read(cx);
+            let grid = workspace.and_then(|workspace| {
                 workspace
-                    .grid(&thread_id, None)
+                    .read(|workspace, _| workspace.grid(&thread_id, None))
+                    .ok()
+                    .flatten()
                     .map(|grid| GridSnapshot::from(&*grid))
             });
             let _ = reply.send(grid).await;
@@ -215,21 +243,21 @@ pub(super) async fn handle_request(request: Request, cx: &mut gpui::AsyncApp) {
             fields,
             reply,
         } => {
-            let task = cx.update(|cx| match target {
+            let Some(workspace) = workspace else {
+                let _ = reply
+                    .send(Err(OpError::Failed("workspace is not open".into())))
+                    .await;
+                return;
+            };
+            let task = match target {
                 AnswerTarget::Thread {
                     thread_id,
                     interaction_id,
-                } => kg_core::Workspace::answer_fields(
-                    &thread_id,
-                    interaction_id,
-                    option_id,
-                    fields,
-                    cx,
-                ),
+                } => workspace.answer_fields(&thread_id, interaction_id, option_id, fields),
                 AnswerTarget::Standalone { interaction_id } => {
-                    kg_core::Workspace::answer_standalone(interaction_id, option_id, cx)
+                    workspace.answer_standalone(interaction_id, option_id)
                 }
-            });
+            };
             cx.spawn(async move |_| {
                 let _ = reply.send(task.await).await;
             })

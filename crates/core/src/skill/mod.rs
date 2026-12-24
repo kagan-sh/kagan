@@ -23,14 +23,14 @@ pub(crate) async fn catalog(
     handle: &WorkspaceHandle,
     project_id: Option<ProjectId>,
 ) -> Result<Catalog> {
-    let (data_dir, project, database) = handle.update(|workspace, cx| -> Result<_> {
+    let (data_dir, project, database) = handle.update(|workspace, _| -> Result<_> {
         let project = project_id
             .as_ref()
             .map(|id| {
                 workspace
                     .projects
                     .get(id)
-                    .map(|entity| entity.read(cx).record.path.clone())
+                    .map(|entity| entity.record.path.clone())
                     .ok_or_else(|| missing("project", id))
             })
             .transpose()?;
@@ -310,7 +310,7 @@ async fn remove(loaded: Loaded, runtime: &Runtime) -> Result<OpResult> {
 }
 
 fn destination(handle: &WorkspaceHandle, project: bool, id: Option<&ProjectId>) -> Result<PathBuf> {
-    handle.update(|workspace, cx| {
+    handle.update(|workspace, _| {
         if project {
             let id = id.ok_or_else(|| {
                 OpError::Invalid("--project needs KG_PROJECT_ID or --project-id".into())
@@ -319,7 +319,7 @@ fn destination(handle: &WorkspaceHandle, project: bool, id: Option<&ProjectId>) 
                 .projects
                 .get(id)
                 .ok_or_else(|| missing("project", id))?;
-            Ok(project.read(cx).record.path.join(".kagan/skills"))
+            Ok(project.record.path.join(".kagan/skills"))
         } else {
             Ok(workspace.data_dir.join("skills"))
         }

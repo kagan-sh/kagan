@@ -1,11 +1,11 @@
 use crate::kagan::activity::state::{Entry, Install, Strip, Subject, What};
 use std::collections::{BTreeMap, VecDeque};
 
+use crate::updater::Updater;
 use gpui::{
     AnyElement, App, Context, FocusHandle, InteractiveElement as _, IntoElement,
     ParentElement as _, Role, ScrollHandle, SharedString, Styled as _, Subscription, Window,
 };
-use kg_core::Updater;
 use kg_domain::{Event, EventKind, PluginId, ThreadId, Timestamp, TurnOutcome, UpdateState};
 use kg_kit::component::v_flex;
 use kg_plugins::{PluginStrip, StatusItem};

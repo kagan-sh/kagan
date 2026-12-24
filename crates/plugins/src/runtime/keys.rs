@@ -77,10 +77,15 @@ pub fn text_sequence(key: &str, platform: KeyPlatform) -> Vec<String> {
 /// The keys a binding presses, in order, as text.
 #[must_use]
 pub fn sequence(binding: &KeyBinding) -> Vec<String> {
+    let os = match KeyPlatform::host() {
+        KeyPlatform::Mac => gpui::OperatingSystem::Mac,
+        KeyPlatform::Windows => gpui::OperatingSystem::Windows,
+        KeyPlatform::Linux => gpui::OperatingSystem::Linux,
+    };
     binding
         .keystrokes()
         .iter()
-        .map(|key| key.unparse(kg_core::host_os()))
+        .map(|key| key.unparse(os))
         .collect()
 }
 

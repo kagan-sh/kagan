@@ -9,13 +9,28 @@ use kg_domain::{
 };
 use serde_json::json;
 
-use super::events::{Bridge, HostEvents, spawn_events, workspace_event};
+use super::events::{HostEvents, workspace_event};
 use super::support_test::{loopback, spawn_server};
 use super::{HostClient, HostTransport, RemoteHostClient};
 
 struct Listener {
     events: Vec<WorkspaceEvent>,
     _subscription: Subscription,
+}
+
+fn listen(cx: &mut TestAppContext) -> gpui::Entity<Listener> {
+    cx.update(|cx| {
+        let client = HostClient::global(cx);
+        cx.new(move |cx| {
+            let subscription = client.subscribe_workspace(cx, |this: &mut Listener, event, _| {
+                this.events.push(event.clone());
+            });
+            Listener {
+                events: Vec::new(),
+                _subscription: subscription,
+            }
+        })
+    })
 }
 
 fn pending(cx: &mut TestAppContext, id: &ThreadId) -> Vec<kg_domain::PendingInteraction> {
@@ -33,10 +48,7 @@ fn in_process_client_installs_as_global_and_caches_snapshots(cx: &mut TestAppCon
     let _data = crate::tests::kagan::theme_only(cx);
     assert!(cx.update(|cx| cx.has_global::<HostClient>()));
     cx.update(|cx| {
-        assert_eq!(
-            HostClient::global(cx).workspace().cloned(),
-            Some(Workspace::global(cx))
-        );
+        assert!(HostClient::global(cx).workspace().is_some());
     });
     let first = cx.update(|cx| HostClient::global(cx).snapshot(cx));
     let second = cx.update(|cx| HostClient::global(cx).snapshot(cx));
@@ -284,13 +296,9 @@ fn subscribe_workspace_resyncs_after_lagged_core_events(cx: &mut TestAppContext)
     let bus = CoreEventBus::new(1);
     let subscription = bus.subscribe();
     let client = cx.update(|cx| {
-        let events = cx.new(|cx| HostEvents {
-            _bridge: Bridge::Remote {
-                _task: spawn_events(subscription, cx),
-            },
-        });
+        let events = cx.new(|cx| HostEvents::remote(subscription, cx));
         HostClient {
-            transport: HostTransport::InProcess(Workspace::global(cx)),
+            transport: HostTransport::InProcess(Workspace::global(cx).handle()),
             events,
         }
     });
@@ -329,6 +337,88 @@ fn subscribe_workspace_resyncs_after_lagged_core_events(cx: &mut TestAppContext)
 }
 
 #[gpui::test]
+fn in_process_window_keeps_events_without_dropping_and_merges_screens(cx: &mut TestAppContext) {
+    let _data = crate::tests::kagan::theme_only(cx);
+    let listener = listen(cx);
+    let thread = ThreadId("thr_lossless".into());
+    cx.update(|cx| {
+        Workspace::global(cx).update(cx, |_, cx| {
+            cx.emit(WorkspaceEvent::Notice(
+                thread.clone(),
+                kg_domain::NotifyReason::Asked,
+            ));
+            for _ in 0..300 {
+                cx.emit(WorkspaceEvent::Screen(thread.clone(), None));
+            }
+            cx.emit(WorkspaceEvent::Queue(thread.clone()));
+        });
+    });
+    cx.run_until_parked();
+    cx.update(|cx| {
+        let events = &listener.read(cx).events;
+        let relevant: Vec<_> = events
+            .iter()
+            .filter(|event| match event {
+                WorkspaceEvent::Notice(id, _)
+                | WorkspaceEvent::Screen(id, _)
+                | WorkspaceEvent::Queue(id) => id == &thread,
+                _ => false,
+            })
+            .collect();
+        assert!(
+            relevant
+                .iter()
+                .any(|event| matches!(event, WorkspaceEvent::Notice(..))),
+            "the notice was lost: {relevant:?}"
+        );
+        assert!(
+            relevant
+                .iter()
+                .any(|event| matches!(event, WorkspaceEvent::Queue(..))),
+            "the queue event was lost: {relevant:?}"
+        );
+        let screens = relevant
+            .iter()
+            .filter(|event| matches!(event, WorkspaceEvent::Screen(..)))
+            .count();
+        assert_eq!(screens, 1, "repeated screens are merged: {relevant:?}");
+        assert!(
+            matches!(relevant.first(), Some(WorkspaceEvent::Notice(..)))
+                && matches!(relevant.last(), Some(WorkspaceEvent::Queue(..))),
+            "events arrived out of order: {relevant:?}"
+        );
+    });
+}
+
+#[gpui::test]
+fn in_process_window_sees_earlier_events_before_an_operation_result(cx: &mut TestAppContext) {
+    let _data = crate::tests::kagan::theme_only(cx);
+    let listener = listen(cx);
+    let set = cx.update(|cx| {
+        HostClient::global(cx).dispatch(
+            Op::Preference(PreferenceOp::Set {
+                key: prefs::CONFIRM_ARCHIVE.into(),
+                value: json!(true),
+            }),
+            cx,
+        )
+    });
+    assert!(matches!(
+        cx.foreground_executor().block_test(set).unwrap(),
+        OpResult::Setting(serde_json::Value::Bool(true))
+    ));
+    cx.update(|cx| {
+        let events = &listener.read(cx).events;
+        assert!(
+            events
+                .iter()
+                .any(|event| matches!(event, WorkspaceEvent::Changed)),
+            "the result arrived before the change event: {events:?}"
+        );
+    });
+}
+
+#[gpui::test]
 fn replacing_in_process_host_client_releases_previous_events_bridge(cx: &mut TestAppContext) {
     let _data = crate::tests::kagan::theme_only(cx);
     let (old, weak) = cx.update(|cx| {
@@ -336,7 +426,7 @@ fn replacing_in_process_host_client_releases_previous_events_bridge(cx: &mut Tes
         let weak = old.events.downgrade();
         (old, weak)
     });
-    cx.update(HostClient::install_in_process);
+    cx.update(|cx| HostClient::install_in_process(cx, Workspace::global(cx).handle()));
     drop(old);
     assert!(weak.upgrade().is_none());
 }
@@ -356,7 +446,7 @@ fn replacing_remote_host_client_releases_previous_events_bridge(cx: &mut TestApp
         let weak = old.events.downgrade();
         (old, weak)
     });
-    cx.update(HostClient::install_in_process);
+    cx.update(|cx| HostClient::install_in_process(cx, Workspace::global(cx).handle()));
     drop(old);
     assert!(weak.upgrade().is_none());
     done_tx.send(()).unwrap();
@@ -384,7 +474,8 @@ fn remote_client_falls_back_for_host_only_seams(cx: &mut TestAppContext) {
         assert!(client.extras(&missing_thread, cx).is_none());
         assert!(client.freeing_space(cx).is_none());
         assert!(matches!(client.reload_keymap(cx), Err(OpError::Invalid(_))));
-        let driver: kg_core::UiDispatch = std::rc::Rc::new(|_, _| Task::ready(Ok(OpResult::Done)));
+        let driver: kg_core::UiDispatch =
+            Arc::new(|_| Box::pin(std::future::ready(Ok(OpResult::Done))));
         assert!(matches!(
             client.set_ui_driver(driver, cx),
             Err(OpError::Invalid(_))

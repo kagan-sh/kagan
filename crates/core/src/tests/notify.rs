@@ -358,10 +358,7 @@ async fn a_title_that_lands_before_its_wake_is_set_still_opens_a_turn(cx: &mut T
             panic!("the child terminal is running");
         };
         crate::thread::terminal::wake_on(terminal.view(), wake);
-        crate::thread::terminal::follow_terminals(
-            workspace,
-            &mut crate::workspace::WorkspaceCx::new(cx),
-        );
+        crate::thread::terminal::follow_terminals(workspace, cx);
     });
     wait_until_busy(&fixture, &child_id, cx);
     std::fs::write(&ready, "").unwrap();
@@ -561,18 +558,16 @@ async fn a_busy_parent_is_not_told_while_its_turn_is_open_or_busy(cx: &mut TestA
     );
     let (parent, _parent_run) = started(&fixture, &parent_program, cx).await;
     wait_until_busy(&fixture, &parent, cx);
-    let parent_thread = cx.update(|cx| {
-        Workspace::global(cx)
-            .read(cx)
-            .thread(&parent)
-            .cloned()
-            .expect("thread")
-    });
     let now = cx.executor().now();
-    parent_thread.update(cx, |thread, _| {
-        thread
-            .turn
-            .apply(crate::thread::turn_state::Signal::Ended, now)
+    cx.update(|cx| {
+        Workspace::global(cx).update(cx, |workspace, _| {
+            workspace
+                .threads
+                .get_mut(&parent)
+                .expect("thread")
+                .turn
+                .apply(crate::thread::turn_state::Signal::Ended, now);
+        });
     });
     let program = finishing(fixture.dir.path(), "done");
     let (child_id, _child_run) = child(&fixture, &program, &parent, false, cx).await;

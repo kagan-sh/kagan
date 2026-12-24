@@ -44,8 +44,7 @@ pub(crate) async fn edit_sent(
     text: String,
     requester: Option<Requester>,
 ) -> Result<OpResult> {
-    let thread = handle.thread(&id)?;
-    let record = handle.read_entity(&thread, |thread, _| thread.record.clone());
+    let record = handle.read_thread(&id, |thread| thread.record.clone())?;
     if record.link != Link::Acp {
         return Err(OpError::Invalid(
             "only a chat message can be edited and rerun".into(),
@@ -76,7 +75,7 @@ pub(crate) async fn edit_sent(
                 "Edit and rerun",
             )
             .await?;
-        if handle.read_entity(&thread, |thread, _| thread.record.archived_at.is_some()) {
+        if handle.read_thread(&id, |thread| thread.record.archived_at.is_some())? {
             return Err(OpError::Invalid(
                 "restore the thread before editing it".into(),
             ));
@@ -89,7 +88,7 @@ pub(crate) async fn edit_sent(
         None => history_before(handle, &id, seq).await?,
     };
     super::queue::hold_for_edit(handle, &id)?;
-    let was_running = handle.read_entity(&thread, |thread, _| thread.running());
+    let was_running = handle.read_thread(&id, crate::Thread::running)?;
     if was_running && let Err(error) = super::halt::stop(handle, &id).await {
         super::queue::release(handle, &id);
         return Err(error);
@@ -280,10 +279,9 @@ async fn fork_start(
             if let Some(cursor) = cursor {
                 Some(cursor)
             } else {
-                let thread = handle.thread(id)?;
-                let whole_session = handle.read_entity(&thread, |thread, _| {
+                let whole_session = handle.read_thread(id, |thread| {
                     matches!(thread.forks(), kg_domain::Forks::Session { .. })
-                });
+                })?;
                 if whole_session {
                     return Err(OpError::Invalid(
                         "this agent cannot fork before that message".into(),
@@ -303,8 +301,7 @@ pub(crate) async fn continue_in_new(
     after: Option<u64>,
     title: Option<String>,
 ) -> Result<OpResult> {
-    let thread = handle.thread(&id)?;
-    let record = handle.read_entity(&thread, |thread, _| thread.record.clone());
+    let record = handle.read_thread(&id, |thread| thread.record.clone())?;
     if record.link != Link::Acp {
         return Err(OpError::Invalid(
             "only a chat can continue in a new thread".into(),
@@ -315,12 +312,12 @@ pub(crate) async fn continue_in_new(
             "restore the thread before continuing it".into(),
         ));
     }
-    let cannot_fork = handle.read_entity(&thread, |thread, _| {
+    let cannot_fork = handle.read_thread(&id, |thread| {
         matches!(thread.forks(), kg_domain::Forks::None)
-    });
+    })?;
     let (conversation, next, cursor) = fork_start(handle, &id, after).await?;
     if next.is_none() {
-        let open = handle.read_entity(&thread, |thread, _| thread.turn.open());
+        let open = handle.read_thread(&id, |thread| thread.turn.open())?;
         if open || queue::draining(handle, &id) {
             return Err(OpError::Invalid("wait for the reply to end".into()));
         }

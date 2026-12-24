@@ -23,7 +23,7 @@ pub(crate) fn tell_parent(
     workspace: &mut Workspace,
     id: &ThreadId,
     news: News<'_>,
-    cx: &mut WorkspaceCx<'_, '_>,
+    cx: &mut WorkspaceCx,
 ) {
     match news {
         News::Asked(title) => tell(workspace, id, &Report::Asked(title.to_owned()), cx),
@@ -159,9 +159,9 @@ fn named(child: &ThreadId, title: &str) -> String {
 fn parent_of(
     workspace: &Workspace,
     child: &ThreadId,
-    cx: &WorkspaceCx<'_, '_>,
+    _cx: &WorkspaceCx,
 ) -> Option<(ThreadId, String)> {
-    cx.thread(workspace, child, |thread| {
+    WorkspaceCx::thread(workspace, child, |thread| {
         let record = &thread.record;
         if record.quiet {
             return None;
@@ -170,18 +170,13 @@ fn parent_of(
     })?
 }
 
-fn link_of(workspace: &Workspace, id: &ThreadId, cx: &WorkspaceCx<'_, '_>) -> Option<Link> {
-    cx.thread(workspace, id, |thread| thread.record.link)
+fn link_of(workspace: &Workspace, id: &ThreadId, _cx: &WorkspaceCx) -> Option<Link> {
+    WorkspaceCx::thread(workspace, id, |thread| thread.record.link)
 }
 
 // A terminal parent is typed a line, because its program cannot read a message; a chat parent is
 // sent one, the way `kg thread send` sends a prompt.
-fn tell(
-    workspace: &mut Workspace,
-    child: &ThreadId,
-    report: &Report,
-    cx: &mut WorkspaceCx<'_, '_>,
-) {
+fn tell(workspace: &mut Workspace, child: &ThreadId, report: &Report, cx: &mut WorkspaceCx) {
     let Some((parent, title)) = parent_of(workspace, child, cx) else {
         return;
     };
@@ -203,7 +198,7 @@ fn type_line(
     child: &ThreadId,
     title: &str,
     report: &Report,
-    cx: &mut WorkspaceCx<'_, '_>,
+    cx: &mut WorkspaceCx,
 ) {
     let line = format!(
         "[kagan] child {} {}. Read it: kg thread screen {child}",
@@ -227,7 +222,7 @@ fn push(
     parent: &ThreadId,
     child: &ThreadId,
     line: String,
-    cx: &mut WorkspaceCx<'_, '_>,
+    cx: &mut WorkspaceCx,
 ) {
     let Some(run) = workspace.runs.get_mut(parent) else {
         return;
@@ -249,14 +244,13 @@ fn push(
 // Delivers the held lines once the settle window has passed and the parent can take them: a chat
 // parent's message queues rather than steering, and a terminal parent is typed only while it runs
 // and is not mid-draft. Each chat line is its own paragraph, so the transcript does not fuse them.
-fn schedule(workspace: &mut Workspace, parent: &ThreadId, cx: &mut WorkspaceCx<'_, '_>) {
+fn schedule(workspace: &mut Workspace, parent: &ThreadId, cx: &mut WorkspaceCx) {
     let chat = matches!(link_of(workspace, parent, cx), Some(Link::Acp));
     let busy = !chat
-        && cx
-            .thread(workspace, parent, |thread| {
-                thread.busy || thread.turn.open()
-            })
-            .unwrap_or(false);
+        && WorkspaceCx::thread(workspace, parent, |thread| {
+            thread.busy || thread.turn.open()
+        })
+        .unwrap_or(false);
     let Some(run) = workspace.runs.get_mut(parent) else {
         return;
     };
@@ -286,7 +280,7 @@ fn schedule(workspace: &mut Workspace, parent: &ThreadId, cx: &mut WorkspaceCx<'
         let runtime = workspace.runtime.clone();
         cx.spawn(move |handle| async move {
             runtime.timer(wait).await;
-            let _ = handle.update_cx(|workspace, cx| schedule(workspace, &parent, cx));
+            let _ = handle.update(|workspace, cx| schedule(workspace, &parent, cx));
         });
         return;
     }

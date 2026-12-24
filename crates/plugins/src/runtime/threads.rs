@@ -1,7 +1,6 @@
 use std::future::Future;
 
 use crate::module::{HostArguments, HostError, HostModule, HostValue};
-use kg_core::Workspace;
 use kg_domain::{PluginId, ThreadId};
 use serde_json::json;
 
@@ -22,14 +21,14 @@ pub(crate) fn module(plugin: &PluginId) -> HostModule {
     let mut module = HostModule::new("kagan/threads")
         .declarations(include_str!("threads.d.ts"))
         .function("sidebar", |_| {
-            with_app(|cx| {
+            with_app(|cx| -> Result<HostValue, HostError> {
                 let workspace = crate::runtime::workspace(cx)
                     .ok_or_else(|| HostError::new("the plugin host is unavailable"))?;
                 workspace
-                    .read_in(cx, |workspace, app| {
-                        let sidebar = workspace.sidebar(app);
+                    .read(|workspace, _| {
+                        let sidebar = workspace.sidebar();
                         let view = PluginSidebar::new(&sidebar, |thread| {
-                            workspace.thread_indicator(thread, app)
+                            workspace.thread_indicator(thread)
                         });
                         serde_json::to_value(view).map(to_host).map_err(error)
                     })
@@ -51,7 +50,11 @@ fn read_output(
     args: &HostArguments,
 ) -> Result<impl Future<Output = Result<HostValue, HostError>> + Send + use<>, HostError> {
     let id = ThreadId(args.string(0)?.to_owned());
-    let output = with_app(|cx| awaited(Workspace::thread_output(&id, OUTPUT_CAP, cx), cx))?;
+    let output = with_app(|cx| {
+        let workspace = crate::runtime::workspace(cx)
+            .ok_or_else(|| HostError::new("the plugin host is unavailable"))?;
+        Ok::<_, HostError>(awaited(workspace.thread_output(&id, OUTPUT_CAP), cx))
+    })??;
     Ok(async move {
         let text = output.await?.map_err(error)?;
         Ok(to_host(json!({ "output": text })))

@@ -1,6 +1,6 @@
 use crate::thread::turn_state::{Source, TurnState};
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct Project {
     pub(crate) record: kg_domain::Project,
 }
@@ -12,7 +12,7 @@ impl Project {
     }
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct Environment {
     pub(crate) record: kg_domain::Environment,
 }
@@ -24,7 +24,7 @@ impl Environment {
     }
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct Thread {
     pub(crate) record: kg_domain::Thread,
     pub(crate) busy: bool,
@@ -64,5 +64,29 @@ impl Thread {
     #[must_use]
     pub fn running(&self) -> bool {
         self.record.status.running()
+    }
+}
+
+#[cfg(any(test, feature = "test"))]
+impl Thread {
+    pub fn read<C: ?Sized>(&self, _cx: &C) -> &Self {
+        self
+    }
+    pub fn read_with<C: ?Sized, R>(&self, cx: &C, read: impl FnOnce(&Self, &C) -> R) -> R {
+        read(self, cx)
+    }
+}
+
+#[cfg(any(test, feature = "test"))]
+impl Project {
+    pub fn read<C: ?Sized>(&self, _cx: &C) -> &Self {
+        self
+    }
+}
+
+#[cfg(any(test, feature = "test"))]
+impl Environment {
+    pub fn read<C: ?Sized>(&self, _cx: &C) -> &Self {
+        self
     }
 }

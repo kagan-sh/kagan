@@ -203,7 +203,6 @@ pub(crate) async fn remove_project(
                 project_id,
             });
         });
-        cx.notify();
     })?;
     handle.refresh().await?;
     crate::thread::agent::forget(handle, found).await;

@@ -122,9 +122,9 @@ fn allowed_folder(
     let workspace =
         crate::runtime::workspace(cx).ok_or_else(|| "the plugin host is unavailable".to_owned())?;
     let listed = workspace
-        .read_in(cx, |workspace, app| {
+        .read(|workspace, _| {
             workspace
-                .folders(app)
+                .folders()
                 .into_iter()
                 .any(|folder| dunce::canonicalize(folder).is_ok_and(|folder| folder == wanted))
         })

@@ -7,6 +7,7 @@ mod failed;
 mod hooks;
 mod host_client;
 mod kagan;
+pub(crate) mod keys;
 mod plugins;
 mod presentation;
 mod synthetic;
@@ -18,6 +19,7 @@ mod ui_dispatch;
 mod ui_driver;
 mod ui_observe;
 mod ui_registry;
+pub(crate) mod updater;
 mod web;
 mod web_page;
 
@@ -26,18 +28,19 @@ use gpui::{App, Task};
 pub use brand::{Assets, prepare_window};
 pub use host_client::{HostClient, RemoteHostClient, RemoteTarget};
 pub use presentation::{Presentation, set_presentation};
+pub(crate) use updater::Updater;
 
-/// Sets up the Workbench theme. Call once, after `kg_core::Workspace::open`
-/// and `kg_kit::init`, before the first [`open_window`]; on Linux popups stay inside the window.
+/// Sets up the Workbench theme. Call once after [`HostClient::install_in_process`] and
+/// `kg_kit::init`, before the first [`open_window`]; on Linux popups stay inside the window.
+#[doc = "# Panics\n\nPanics when the workspace is not open."]
 pub fn init(cx: &mut App) {
     #[cfg(target_os = "linux")]
     kg_kit::base::set_popups_beyond_window(false, cx);
-    HostClient::install_in_process(cx);
     theme::load_fonts(cx);
-    let themes = kg_core::Workspace::global(cx)
-        .read(cx)
-        .data_dir()
-        .join("themes");
+    if let Some(core) = HostClient::global(cx).updater() {
+        Updater::install(cx, core);
+    }
+    let themes = HostClient::global(cx).themes_dir(cx);
     theme::init_in(themes, cx);
     // A popover binds space to confirm, which would swallow it while typing in a list's search.
     cx.bind_keys([gpui::KeyBinding::new(
@@ -46,30 +49,30 @@ pub fn init(cx: &mut App) {
         Some("List > Input"),
     )]);
     kagan::install_keys(cx);
-    let workspace = kg_core::Workspace::global(cx);
-    cx.subscribe(&workspace, |_, event, cx| {
-        let task = match event {
-            kg_core::WorkspaceEvent::Settings => kagan::show_settings(cx),
-            kg_core::WorkspaceEvent::SettingsPlugins => kagan::show_plugin_settings(cx),
-            kg_core::WorkspaceEvent::Skills => kagan::show_skills(cx),
-            kg_core::WorkspaceEvent::Automations(project) => {
-                kagan::show_automations(project.clone(), cx)
-            }
-            kg_core::WorkspaceEvent::ProjectSettings(id) => {
-                kagan::show_project_settings(id.clone(), cx)
-            }
-            kg_core::WorkspaceEvent::NewPlugin => kagan::start_plugin(cx),
-            kg_core::WorkspaceEvent::NewSkill => kagan::start_skill(cx),
-            _ => return,
-        };
-        cx.spawn(async move |_| {
-            if let Err(error) = task.await {
-                kg_core::log::error(format_args!("{error}"));
-            }
+    HostClient::global(cx)
+        .subscribe_workspace_app(cx, |event, cx| {
+            let task = match event {
+                kg_core::WorkspaceEvent::Settings => kagan::show_settings(cx),
+                kg_core::WorkspaceEvent::SettingsPlugins => kagan::show_plugin_settings(cx),
+                kg_core::WorkspaceEvent::Skills => kagan::show_skills(cx),
+                kg_core::WorkspaceEvent::Automations(project) => {
+                    kagan::show_automations(project.clone(), cx)
+                }
+                kg_core::WorkspaceEvent::ProjectSettings(id) => {
+                    kagan::show_project_settings(id.clone(), cx)
+                }
+                kg_core::WorkspaceEvent::NewPlugin => kagan::start_plugin(cx),
+                kg_core::WorkspaceEvent::NewSkill => kagan::start_skill(cx),
+                _ => return,
+            };
+            cx.spawn(async move |_| {
+                if let Err(error) = task.await {
+                    kg_core::log::error(format_args!("{error}"));
+                }
+            })
+            .detach();
         })
         .detach();
-    })
-    .detach();
     kagan::watch_waiting(cx);
     ui_driver::install(cx);
     hooks::install(cx);

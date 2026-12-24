@@ -1,7 +1,6 @@
 //! The agent's lines as they arrive, and the frames the pump reads once the agent stops writing.
 
 use super::{LINE_MAX, Lines, Output, pump};
-use crate::runtime::Runtime;
 
 struct Bytes(std::io::Cursor<Vec<u8>>);
 
@@ -78,7 +77,11 @@ async fn pumped_frames(lines: &[String], capacity: usize, cx: &mut gpui::TestApp
         }
         Ok(())
     };
-    let runtime = Runtime::gpui(cx.background_executor.clone());
+    let runtime = crate::test_runtime!(
+        gpui,
+        cx.background_executor.clone(),
+        cx.foreground_executor.to_send()
+    );
     pump(read, frames, connection, &runtime).await.unwrap();
     seen.load(Ordering::Relaxed)
 }
@@ -105,7 +108,7 @@ fn an_idle_pump_wakes_nothing(cx: &mut gpui::TestAppContext) {
     }
 
     let executor = cx.executor();
-    let runtime = Runtime::gpui(executor.clone());
+    let runtime = crate::test_runtime!(gpui, executor.clone(), cx.foreground_executor.to_send());
     let (lines, read) = async_channel::bounded(1);
     let (frames, _inbound) = futures::channel::mpsc::unbounded();
     let mut pumping = Box::pin(pump(

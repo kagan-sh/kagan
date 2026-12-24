@@ -3,7 +3,7 @@ use std::path::Path;
 use std::rc::Rc;
 
 use gpui::{AsyncApp, Entity};
-use kg_core::{Requester, Workspace};
+use kg_core::Requester;
 use kg_domain::{Op, OpError, OpResult, Plugin, ThreadId, ThreadOp, is_git_source};
 
 use crate::manifest::{Grant, OLD_UI_SENTENCE};
@@ -64,14 +64,12 @@ pub(in crate::runtime::ops) async fn install(
 ) -> Result<OpResult> {
     let claim = Claim::take(host, &source, cx)?;
     if let Some(thread_id) = &thread_id {
-        cx.update(|cx| {
-            Workspace::dispatch(
-                Op::Thread(ThreadOp::Get {
-                    id: thread_id.clone(),
-                }),
-                cx,
-            )
-        })
+        crate::runtime::dispatch_workspace(
+            cx,
+            Op::Thread(ThreadOp::Get {
+                id: thread_id.clone(),
+            }),
+        )
         .await?;
     }
     let (data_dir, indexes) =

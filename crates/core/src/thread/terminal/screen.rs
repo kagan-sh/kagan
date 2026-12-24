@@ -7,7 +7,7 @@ use crate::workspace::{Request, WorkspaceCx};
 use crate::{Workspace, WorkspaceEvent};
 
 use super::host::EXIT_RECHECK;
-use super::turn::{Spin, ended_turn, follow, screen_hash, waiting};
+use super::turn::{Spin, follow, screen_hash, waiting};
 use crate::thread::run_state::{Run, Shown};
 use crate::workspace::WorkspaceHandle;
 
@@ -45,7 +45,7 @@ pub(super) async fn persist(
         match database.call(move |store| store.put_screen(&row)).await {
             Ok(true) => {
                 // A closed workspace has nothing to remember it in.
-                let _ = handle.update_cx(|workspace, cx| {
+                let _ = handle.update(|workspace, cx| {
                     if remember(workspace, &id, seq, loss) {
                         cx.emit(WorkspaceEvent::Changed);
                     }
@@ -112,12 +112,12 @@ impl Pass {
 
     fn run(
         &mut self,
-        workspace: &Workspace,
+        workspace: &mut Workspace,
         id: &ThreadId,
         run: &Run,
         now: Instant,
         announce: bool,
-        cx: &mut WorkspaceCx<'_, '_>,
+        cx: &mut WorkspaceCx,
     ) {
         let Some(shown) = &run.shown else {
             return;
@@ -157,7 +157,7 @@ impl Pass {
         } else {
             false
         };
-        let updated = cx.thread_mut(workspace, id, |thread, tcx| {
+        let updated = WorkspaceCx::thread_mut(workspace, id, |thread| {
             let spin = follow(
                 thread,
                 terminal.title().as_deref(),
@@ -165,9 +165,6 @@ impl Pass {
                 || screen_hash(&terminal.view().grid()),
                 now,
             );
-            if spin.is_some() {
-                tcx.notify();
-            }
             (spin, thread.turn.deadline())
         });
         if let Some((spin, deadline)) = updated {
@@ -178,7 +175,8 @@ impl Pass {
                 }
                 Some(Spin::Resumed) => cx.emit(WorkspaceEvent::Changed),
                 Some(Spin::Closed) => {
-                    self.waited.push((id.clone(), ended_turn(workspace, id)));
+                    self.waited
+                        .push((id.clone(), super::turn::ended(run.stopping)));
                 }
                 None => {}
             }
@@ -199,7 +197,7 @@ impl Pass {
 fn watch_pass(
     workspace: &mut Workspace,
     last_screen: &mut Option<Instant>,
-    cx: &mut WorkspaceCx<'_, '_>,
+    cx: &mut WorkspaceCx,
 ) -> (Pass, Option<Instant>) {
     #[cfg(any(test, feature = "test"))]
     {
@@ -208,9 +206,11 @@ fn watch_pass(
     let now = workspace.runtime.now();
     let announce = last_screen.is_none_or(|at| now.saturating_duration_since(at) >= STREAM_TICK);
     let mut pass = Pass::default();
-    for (id, run) in &workspace.runs {
+    let runs = std::mem::take(&mut workspace.runs);
+    for (id, run) in &runs {
         pass.run(workspace, id, run, now, announce, cx);
     }
+    workspace.runs = runs;
     for (id, _) in &pass.ended {
         workspace.run_mut(id).exiting = true;
     }
@@ -269,14 +269,14 @@ async fn settle(handle: &WorkspaceHandle, pass: Pass) -> bool {
     failed
 }
 
-fn watch(wake: async_channel::Receiver<()>, cx: &mut WorkspaceCx<'_, '_>) {
+fn watch(wake: async_channel::Receiver<()>, cx: &mut WorkspaceCx) {
     cx.spawn(move |handle| async move {
         let Ok(runtime) = handle.runtime() else {
             return;
         };
         let mut last_screen: Option<Instant> = None;
         loop {
-            let Ok((pass, hold_until, idle)) = handle.update_cx(|workspace, cx| {
+            let Ok((pass, hold_until, idle)) = handle.update(|workspace, cx| {
                 let (pass, hold) = watch_pass(workspace, &mut last_screen, cx);
                 let idle = !workspace.watching;
                 (pass, hold, idle)
@@ -313,7 +313,7 @@ fn watch(wake: async_channel::Receiver<()>, cx: &mut WorkspaceCx<'_, '_>) {
     });
 }
 
-pub(super) fn keep_screen(workspace: &mut Workspace, id: &ThreadId, cx: &mut WorkspaceCx<'_, '_>) {
+pub(super) fn keep_screen(workspace: &mut Workspace, id: &ThreadId, cx: &mut WorkspaceCx) {
     let run = workspace.run_mut(id);
     if let Some(Shown::Running(terminal)) = run.shown.take() {
         run.shown = Some(Shown::Ended(terminal.finish()));
@@ -322,7 +322,7 @@ pub(super) fn keep_screen(workspace: &mut Workspace, id: &ThreadId, cx: &mut Wor
     follow_terminals(workspace, cx);
 }
 
-pub(crate) fn follow_terminals(workspace: &mut Workspace, cx: &mut WorkspaceCx<'_, '_>) {
+pub(crate) fn follow_terminals(workspace: &mut Workspace, cx: &mut WorkspaceCx) {
     if workspace.watching {
         workspace.watch.wake();
     } else {
@@ -345,7 +345,7 @@ fn after_exit(
 
 fn poll_extras(
     workspace: &mut Workspace,
-    cx: &mut WorkspaceCx<'_, '_>,
+    cx: &mut WorkspaceCx,
     announce: bool,
     now: Instant,
 ) -> (bool, bool, Option<Instant>) {

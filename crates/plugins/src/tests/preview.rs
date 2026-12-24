@@ -6,7 +6,7 @@ use std::time::Duration;
 #[cfg(unix)]
 use std::time::Instant;
 
-use gpui::{Entity, Task, TestAppContext};
+use gpui::{Entity, TestAppContext};
 use kg_core::{previews_dir, seed_preview};
 #[cfg(unix)]
 use kg_domain::{Op, ThreadOp};
@@ -56,9 +56,9 @@ fn host_of(cx: &mut TestAppContext) -> Entity<PluginHost> {
 }
 
 // Waits `wait` of test time. Gives None when the task has not finished by then.
-pub(super) fn within<T: 'static>(
+pub(super) fn within<T: Unpin + 'static>(
     cx: &mut TestAppContext,
-    task: Task<T>,
+    task: impl std::future::Future<Output = T> + 'static,
     wait: Duration,
 ) -> Option<T> {
     let timeout = cx.executor().timer(wait);

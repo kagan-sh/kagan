@@ -99,8 +99,7 @@ pub(super) async fn cursor_event(
     if let Some(seq) = placed {
         return place_cursor(handle, id, seq, &cursor).await;
     }
-    let thread = handle.thread(id)?;
-    if !handle.read_entity(&thread, |thread, _| thread.turn.open()) {
+    if !handle.read_thread(id, |thread| thread.turn.open())? {
         return Ok(());
     }
     let prompted = handle.update(|workspace, _| {

@@ -80,9 +80,9 @@ pub(crate) async fn integrate(
     let Some(known) = known(Path::new(&name)).filter(|&known| on && !subcommand(known, &args))
     else {
         // A closed workspace has no thread to clear.
-        let _ = handle.update(|workspace, cx| {
-            if let Some(thread) = workspace.threads.get(&record.id) {
-                thread.update(cx, |thread, _| thread.instruct = None);
+        let _ = handle.update(|workspace, _| {
+            if let Some(thread) = workspace.threads.get_mut(&record.id) {
+                thread.instruct = None;
             }
         });
         return Ok(Integration {
@@ -305,11 +305,9 @@ async fn collect_instruct(handle: &WorkspaceHandle, record: &kg_domain::Thread) 
     };
     let instruct = (!text.is_empty()).then(|| text.clone());
     // A closed workspace has no thread to record it on.
-    let _ = handle.update(|workspace, cx| {
-        if let Some(thread) = workspace.threads.get(&record.id) {
-            thread.update(cx, |thread, _| {
-                thread.instruct = instruct;
-            });
+    let _ = handle.update(|workspace, _| {
+        if let Some(thread) = workspace.threads.get_mut(&record.id) {
+            thread.instruct = instruct;
         }
     });
     text

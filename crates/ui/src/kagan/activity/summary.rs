@@ -1,8 +1,8 @@
+use crate::updater::Updater;
 use gpui::{
     Anchor, AnyElement, Context, FocusHandle, InteractiveElement as _, IntoElement,
     ParentElement as _, Role, SharedString, Styled as _, div, px,
 };
-use kg_core::Updater;
 use kg_domain::UpdateState;
 use kg_kit::component::ActiveTheme as _;
 use kg_kit::component::popover::Popover;
@@ -206,7 +206,7 @@ fn update_part(focus: &FocusHandle, cx: &Context<Kagan>) -> Option<AnyElement> {
                 };
                 (shown.then_some(label), None)
             }
-            state => (None, update::progress_sentence(state)),
+            state => (None, update::progress_sentence(&state)),
         }
     };
     let pad = px(space(SpaceStep::Sm, cx));

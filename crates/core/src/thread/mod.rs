@@ -147,13 +147,10 @@ async fn mark_read(handle: &WorkspaceHandle, database: Database, id: ThreadId) -
         .call(move |store| store.mark_read(&lookup, at))
         .await?;
     handle.hold(crate::workspace::Hold::Read).await;
-    handle.update(|workspace, cx| {
-        if let Some(thread) = workspace.threads.get(&id) {
-            thread.update(cx, |thread, cx| {
-                thread.record.last_read_at = Some(at);
-                thread.record.mark = kg_domain::ThreadMark::None;
-                cx.notify();
-            });
+    handle.update(|workspace, _| {
+        if let Some(thread) = workspace.threads.get_mut(&id) {
+            thread.record.last_read_at = Some(at);
+            thread.record.mark = kg_domain::ThreadMark::None;
         }
         workspace.touch();
     })?;
@@ -351,9 +348,7 @@ async fn rename(
         ));
     }
     handle.refresh().await?;
-    Ok(OpResult::Thread(
-        handle.read_thread(&id, |thread| thread.record.clone())?,
-    ))
+    Ok(OpResult::Thread(database.thread(&id).await?))
 }
 
 async fn move_thread(
@@ -443,18 +438,14 @@ async fn move_thread(
             })
             .await?;
         handle.refresh().await?;
-        return Ok(OpResult::Thread(
-            handle.read_thread(&id, |thread| thread.record.clone())?,
-        ));
+        return Ok(OpResult::Thread(database.thread(&id).await?));
     }
     let (stored_id, stored_project) = (id.clone(), project_id);
     database
         .call(move |store| store.set_thread_project(&stored_id, &stored_project, at))
         .await?;
     handle.refresh().await?;
-    Ok(OpResult::Thread(
-        handle.read_thread(&id, |thread| thread.record.clone())?,
-    ))
+    Ok(OpResult::Thread(database.thread(&id).await?))
 }
 
 pub(crate) fn child_notice(title: &str, error: Option<&str>, before_turn: bool) -> String {

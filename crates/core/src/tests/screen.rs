@@ -343,24 +343,23 @@ async fn an_omission_is_announced_when_the_screen_settles(cx: &mut TestAppContex
     };
     let started = expect_thread(fixture.run(line), cx).await;
     let id = started.id.clone();
-    let announced = std::rc::Rc::new(std::cell::Cell::new(false));
-    let workspace = fixture.workspace.clone();
-    let _subscription = cx.update({
+    let announced = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let _subscription = {
         let announced = announced.clone();
         let id = id.clone();
-        move |cx| {
-            cx.subscribe(
-                &workspace,
-                move |workspace, event: &crate::WorkspaceEvent, cx| {
-                    if matches!(event, crate::WorkspaceEvent::Changed)
-                        && workspace.read(cx).screen_note(&id) == Some(note)
-                    {
-                        announced.set(true);
-                    }
-                },
-            )
-        }
-    });
+        let weak = fixture.workspace.downgrade();
+        fixture.workspace.handle().subscribe(move |event| {
+            if matches!(event, crate::WorkspaceEvent::Changed)
+                && weak
+                    .handle()
+                    .and_then(|handle| handle.read(|workspace, _| workspace.screen_note(&id)).ok())
+                    .flatten()
+                    == Some(note)
+            {
+                announced.store(true, std::sync::atomic::Ordering::SeqCst);
+            }
+        })
+    };
     cx.run_until_parked();
     let bound = std::time::Instant::now() + std::time::Duration::from_secs(2);
     loop {
@@ -378,7 +377,7 @@ async fn an_omission_is_announced_when_the_screen_settles(cx: &mut TestAppContex
         std::thread::sleep(std::time::Duration::from_millis(20));
     }
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(8);
-    while !announced.get() {
+    while !announced.load(std::sync::atomic::Ordering::SeqCst) {
         cx.executor()
             .advance_clock(std::time::Duration::from_millis(50));
         cx.run_until_parked();

@@ -726,9 +726,9 @@ fn a_second_create_submit_while_the_first_is_in_flight_is_ignored(cx: &mut TestA
     click(cx, window, "skills-blank");
     cx.run_until_parked();
     cx.simulate_input(window, "fresh-one");
-    cx.dispatch_keystroke(window, kg_core::parse_key("enter").unwrap());
-    cx.dispatch_keystroke(window, kg_core::parse_key("x").unwrap());
-    cx.dispatch_keystroke(window, kg_core::parse_key("enter").unwrap());
+    cx.dispatch_keystroke(window, crate::keys::parse_key("enter").unwrap());
+    cx.dispatch_keystroke(window, crate::keys::parse_key("x").unwrap());
+    cx.dispatch_keystroke(window, crate::keys::parse_key("enter").unwrap());
     wait_until(cx, |cx| shows(cx, window, "skills-back"));
     assert!(data.path().join("skills/fresh-one/SKILL.md").exists());
     assert!(!data.path().join("skills/fresh-onex").exists());

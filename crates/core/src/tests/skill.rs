@@ -3,7 +3,6 @@ use crate::PluginRequest;
 use gpui::TestAppContext;
 use kg_domain::{Op, OpError, OpResult, PluginCommand, PluginId, Skill, SkillOp};
 use std::path::Path;
-use std::rc::Rc;
 
 #[cfg(unix)]
 use super::install_plugin;
@@ -64,7 +63,7 @@ async fn plugin_commands_become_a_generated_skill(cx: &mut TestAppContext) {
             .all(|skill| skill.name != "kg-plugin-commands")
     );
     fixture.workspace.update(cx, |workspace, _| {
-        workspace.plugins = Some(Rc::new(|request: PluginRequest, _cx: &mut gpui::App| {
+        workspace.plugins = Some(std::sync::Arc::new(|request: PluginRequest| {
             let result = match request {
                 PluginRequest::Commands => OpResult::PluginCommands(vec![PluginCommand {
                     plugin: PluginId("dev.test.probe".into()),
@@ -74,7 +73,10 @@ async fn plugin_commands_become_a_generated_skill(cx: &mut TestAppContext) {
                 }]),
                 _ => OpResult::Warnings(Vec::new()),
             };
-            gpui::Task::ready(Ok(result))
+            let ready: std::pin::Pin<
+                Box<dyn std::future::Future<Output = Result<OpResult, OpError>> + Send>,
+            > = Box::pin(std::future::ready(Ok(result)));
+            ready
         }));
     });
     let OpResult::Skill { body, .. } = op(
@@ -315,21 +317,21 @@ async fn update_refuses_text_with_another_name(cx: &mut TestAppContext) {
 #[gpui::test]
 async fn open_asks_the_window_for_the_skills_page(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
-    let asked = std::rc::Rc::new(std::cell::Cell::new(0));
-    let _asks = cx.update(|cx| {
+    let asked = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let _asks = {
         let asked = asked.clone();
-        cx.subscribe(&fixture.workspace, move |_, event, _| {
+        fixture.workspace.handle().subscribe(move |event| {
             if matches!(event, crate::WorkspaceEvent::Skills) {
-                asked.set(asked.get() + 1);
+                asked.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
             }
         })
-    });
+    };
     assert!(matches!(
         op(Op::Skill(SkillOp::Open), cx).await,
         Ok(OpResult::Done)
     ));
     cx.run_until_parked();
-    assert_eq!(asked.get(), 1);
+    assert_eq!(asked.load(std::sync::atomic::Ordering::SeqCst), 1);
 }
 
 #[gpui::test]

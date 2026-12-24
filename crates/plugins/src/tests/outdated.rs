@@ -193,7 +193,7 @@ trait WaitErr {
     fn wait_err(self, cx: &mut TestAppContext) -> String;
 }
 
-impl WaitErr for gpui::Task<Result<OpResult, OpError>> {
+impl WaitErr for kg_core::RuntimeTask<Result<OpResult, OpError>> {
     fn wait_err(self, cx: &mut TestAppContext) -> String {
         cx.run_until_parked();
         cx.foreground_executor()
@@ -381,7 +381,7 @@ fn open_record(cx: &mut TestAppContext, data: tempfile::TempDir, record: Plugin)
 fn update_one(
     cx: &mut TestAppContext,
     thread_id: Option<kg_domain::ThreadId>,
-) -> gpui::Task<Result<OpResult, OpError>> {
+) -> kg_core::RuntimeTask<Result<OpResult, OpError>> {
     plugin_op(
         cx,
         PluginOp::Update {

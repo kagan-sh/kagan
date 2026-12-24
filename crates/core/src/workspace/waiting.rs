@@ -109,3 +109,11 @@ where
     };
     Ok(reply)
 }
+
+pub(crate) struct Question {
+    pub(crate) title: String,
+    pub(crate) detail: Option<kg_domain::ApprovalDetail>,
+    pub(crate) options: Vec<kg_domain::InteractionOption>,
+    pub(crate) fields: Option<Vec<kg_domain::AskField>>,
+    pub(crate) other: bool,
+}

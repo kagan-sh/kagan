@@ -1073,7 +1073,7 @@ fn the_start_key_badge_shows_the_key_that_starts_the_thread(cx: &mut TestAppCont
     let (_kagan, window, _data) = open_git_form(cx);
     assert_eq!(
         label(cx, window, "start-key"),
-        Kbd::format(&kg_core::parse_key("enter").unwrap())
+        Kbd::format(&crate::keys::parse_key("enter").unwrap())
     );
 }
 

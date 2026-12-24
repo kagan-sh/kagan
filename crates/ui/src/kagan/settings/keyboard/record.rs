@@ -71,7 +71,7 @@ impl Kagan {
         if !self.in_settings() {
             return false;
         }
-        let text = key.unparse(kg_core::host_os());
+        let text = key.unparse(crate::keys::host_os());
         if text == "escape" {
             self.recording_off();
             cx.notify();

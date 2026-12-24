@@ -337,8 +337,8 @@ async fn an_extra_program_that_exits_while_the_pty_stays_open_closes_its_tab(
     cx.update(|cx| {
         let workspace = Workspace::global(cx);
         let workspace = workspace.read(cx);
-        let terminal =
-            crate::thread::extra::find(workspace, &id, number).expect("the extra terminal is open");
+        let terminal = crate::thread::extra::find(&workspace, &id, number)
+            .expect("the extra terminal is open");
         terminal.hold_eof(gate);
     });
     let marker = fixture.dir.path().join("detached");

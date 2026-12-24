@@ -15,7 +15,7 @@ fn ask_install_detail(
     cx: &mut TestAppContext,
     detail: ApprovalDetail,
     options: Vec<InteractionOption>,
-) -> gpui::Task<Result<String, OpError>> {
+) -> kg_core::RuntimeTask<Result<String, OpError>> {
     cx.update(|cx| {
         Workspace::ask_for_person_detail(
             None,

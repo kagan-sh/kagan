@@ -1,150 +1,126 @@
-use gpui::{App, AsyncApp, Context, Entity, WeakEntity};
-use kg_domain::{EventKind, Link, OpError, OpResult, PluginKeymap, ThreadId, Timestamp};
-use tokio::sync::oneshot;
+use std::future::Future;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
 
+use kg_domain::{EventKind, Link, OpError, OpResult, PluginKeymap, ThreadId, Timestamp};
+
+use crate::bus::WorkspaceEvent;
 use crate::common::{closed, id, missing};
 use crate::host::database::{Database, Result};
 use crate::host::program::ProgramEnvironment;
-use crate::runtime::{Runtime, RuntimeTask};
-use crate::{PluginRequest, Requester, Thread, Workspace};
+use crate::runtime::{OrderedRuntime, Runtime, RuntimeTask};
+use crate::workspace::entity::Thread;
 
-use super::{
-    ConfirmRole, Hold, News, Question, Raised, Reply, Waiting, WaitingKind, WorkspaceEvent,
-    take_reply,
+use super::model::{
+    ConfirmRole, EventSubscription, Hold, News, PluginRequest, Request, Shared, WeakWorkspace,
+    Workspace, WorkspaceCx, WorkspaceHandle, take_reply,
 };
-
-pub(crate) struct WorkspaceCx<'a, 'b> {
-    cx: &'a mut Context<'b, Workspace>,
-}
-
-impl<'a, 'b> WorkspaceCx<'a, 'b> {
-    pub(crate) fn new(cx: &'a mut Context<'b, Workspace>) -> Self {
-        Self { cx }
-    }
-
-    pub(crate) fn emit(&mut self, event: WorkspaceEvent) {
-        self.cx.emit(event);
-    }
-
-    pub(crate) fn thread<R>(
-        &self,
-        workspace: &Workspace,
-        id: &ThreadId,
-        read: impl FnOnce(&Thread) -> R,
-    ) -> Option<R> {
-        let thread = workspace.threads.get(id)?;
-        let app: &App = self.cx;
-        Some(read(thread.read(app)))
-    }
-
-    pub(crate) fn thread_mut<R>(
-        &mut self,
-        workspace: &Workspace,
-        id: &ThreadId,
-        update: impl FnOnce(&mut Thread, &mut Context<Thread>) -> R,
-    ) -> Option<R> {
-        let thread = workspace.threads.get(id)?;
-        Some(thread.update(self.cx, update))
-    }
-
-    pub(crate) fn spawn<F, Fut>(&self, work: F)
-    where
-        F: FnOnce(WorkspaceHandle) -> Fut + 'static,
-        Fut: std::future::Future<Output = ()> + 'static,
-    {
-        self.cx
-            .spawn(async move |this, cx| {
-                let handle = WorkspaceHandle::new(&this, cx);
-                work(handle).await;
-            })
-            .detach();
-    }
-}
-#[derive(Clone)]
-pub struct WorkspaceHandle {
-    this: WeakEntity<Workspace>,
-    cx: AsyncApp,
-}
-
-impl std::fmt::Debug for WorkspaceHandle {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("WorkspaceHandle").finish_non_exhaustive()
-    }
-}
-
-impl Workspace {
-    #[must_use]
-    pub fn handle(cx: &App) -> WorkspaceHandle {
-        let workspace = Self::global(cx);
-        WorkspaceHandle::new(&workspace.downgrade(), &cx.to_async())
-    }
-}
+use super::waiting::{Question, Raised, Reply, Requester, Waiting, WaitingKind};
 
 impl WorkspaceHandle {
-    pub(crate) fn new(this: &WeakEntity<Workspace>, cx: &AsyncApp) -> Self {
+    pub(crate) fn open_state(state: Workspace, operations: OrderedRuntime) -> Self {
+        let bus = state.bus.clone();
+        let shared = Shared {
+            state: Mutex::new(state),
+            bus,
+            operations,
+            closed: AtomicBool::new(false),
+            watchers: Mutex::new(Vec::new()),
+            next_watcher: AtomicU64::new(0),
+            pending_events: Mutex::new(std::collections::VecDeque::new()),
+            publisher: Mutex::new(()),
+        };
         Self {
-            this: this.clone(),
-            cx: cx.clone(),
+            shared: Arc::new(shared),
+        }
+    }
+
+    pub(crate) fn weak(&self) -> WeakWorkspace {
+        WeakWorkspace(Arc::downgrade(&self.shared))
+    }
+
+    #[cfg(any(test, feature = "test"))]
+    pub(crate) fn close(&self) {
+        self.shared.closed.store(true, Ordering::Release);
+        let mut state = kg_process::lock(&self.shared.state);
+        state.close();
+    }
+
+    pub fn end_programs(&self) {
+        let _ = self.update(|workspace, _| workspace.end_programs());
+    }
+
+    #[must_use]
+    pub fn subscribe(
+        &self,
+        on_event: impl FnMut(&WorkspaceEvent) + Send + 'static,
+    ) -> EventSubscription {
+        let id = self.shared.next_watcher.fetch_add(1, Ordering::Relaxed);
+        kg_process::lock(&self.shared.watchers)
+            .push((id, Arc::new(Mutex::new(Box::new(on_event)))));
+        EventSubscription {
+            shared: Arc::downgrade(&self.shared),
+            id,
         }
     }
 
     #[doc = "# Errors\n\nReturns an error when the workspace has closed."]
     pub fn update<R>(
         &self,
-        update: impl FnOnce(&mut Workspace, &mut Context<Workspace>) -> R,
+        update: impl FnOnce(&mut Workspace, &mut WorkspaceCx) -> R,
     ) -> Result<R> {
-        let mut cx = self.cx.clone();
-        self.this.update(&mut cx, update).map_err(closed)
+        let mut state = kg_process::lock(&self.shared.state);
+        if self.shared.closed.load(Ordering::Acquire) {
+            return Err(closed("workspace closed"));
+        }
+        let mut cx = WorkspaceCx::new(self.shared.clone());
+        let result = update(&mut state, &mut cx);
+        let events = std::mem::take(&mut cx.events);
+        let generation = state.snapshot_generation;
+        if !events.is_empty() {
+            self.shared.queue(generation, events);
+        }
+        drop(state);
+        self.shared.publish_pending();
+        #[cfg(any(test, feature = "test"))]
+        crate::workspace::compat::pump_events();
+        Ok(result)
     }
 
     #[doc = "# Errors\n\nReturns an error when the workspace has closed."]
-    pub fn update_in<R>(
-        &self,
-        cx: &mut App,
-        update: impl FnOnce(&mut Workspace, &mut Context<Workspace>) -> R,
-    ) -> Result<R> {
-        self.this.update(cx, update).map_err(closed)
+    pub fn read<R>(&self, read: impl FnOnce(&Workspace, &WorkspaceCx) -> R) -> Result<R> {
+        let state = kg_process::lock(&self.shared.state);
+        if self.shared.closed.load(Ordering::Acquire) {
+            return Err(closed("workspace closed"));
+        }
+        let cx = WorkspaceCx::new(self.shared.clone());
+        Ok(read(&state, &cx))
     }
 
-    pub(crate) fn update_cx<R>(
-        &self,
-        update: impl FnOnce(&mut Workspace, &mut WorkspaceCx<'_, '_>) -> R,
-    ) -> Result<R> {
-        self.update(|workspace, cx| update(workspace, &mut WorkspaceCx::new(cx)))
-    }
-
-    #[doc = "# Errors\n\nReturns an error when the workspace has closed."]
-    pub fn read<R>(&self, read: impl FnOnce(&Workspace, &App) -> R) -> Result<R> {
-        self.this.read_with(&self.cx, read).map_err(closed)
-    }
-
-    #[doc = "# Errors\n\nReturns an error when the workspace has closed."]
-    pub fn read_in<R>(&self, cx: &App, read: impl FnOnce(&Workspace, &App) -> R) -> Result<R> {
-        self.this.read_with(cx, read).map_err(closed)
-    }
-
-    pub(crate) fn app<R>(&self, work: impl FnOnce(&mut App) -> R) -> R {
-        self.cx.update(work)
+    #[doc = "# Panics\n\nPanics when the workspace has closed."]
+    #[must_use]
+    pub fn subscribe_events(&self) -> crate::bus::CoreEventSubscription {
+        match self.read(|workspace, _| workspace.subscribe_events()) {
+            Ok(subscription) => subscription,
+            Err(error) => panic!("workspace closed: {error}"),
+        }
     }
 
     pub(crate) fn database(&self) -> Result<Database> {
-        let mut cx = self.cx.clone();
-        database(&self.this, &mut cx)
+        self.read(|workspace, _| workspace.database.clone())
     }
 
     pub(crate) fn runtime(&self) -> Result<Runtime> {
-        let mut cx = self.cx.clone();
-        runtime(&self.this, &mut cx)
+        self.read(|workspace, _| workspace.runtime.clone())
     }
 
     pub(crate) fn time(&self) -> Result<Timestamp> {
-        let mut cx = self.cx.clone();
-        time(&self.this, &mut cx)
+        self.read(|workspace, _| workspace.clock_now())
     }
 
-    pub(crate) fn thread(&self, id: &ThreadId) -> Result<Entity<Thread>> {
-        let mut cx = self.cx.clone();
-        thread(&self.this, id, &mut cx)
+    pub(crate) fn thread(&self, id: &ThreadId) -> Result<Thread> {
+        self.read(|workspace, _| workspace.threads.get(id).cloned())?
+            .ok_or_else(|| missing("thread", id))
     }
 
     pub(crate) fn read_thread<R>(
@@ -152,27 +128,46 @@ impl WorkspaceHandle {
         id: &ThreadId,
         read: impl FnOnce(&Thread) -> R,
     ) -> Result<R> {
-        let thread = self.thread(id)?;
-        Ok(thread.read_with(&self.cx, |thread, _| read(thread)))
+        self.read(|workspace, _| workspace.threads.get(id).map(read))?
+            .ok_or_else(|| missing("thread", id))
     }
 
     pub(crate) fn update_thread<R>(
         &self,
         id: &ThreadId,
-        update: impl FnOnce(&mut Thread, &mut Context<Thread>) -> R,
+        update: impl FnOnce(&mut Thread) -> R,
     ) -> Result<R> {
-        let thread = self.thread(id)?;
-        Ok(self.update_entity(&thread, update))
-    }
-
-    pub(crate) async fn refresh(&self) -> Result<()> {
-        let mut cx = self.cx.clone();
-        Workspace::refresh(&self.this, &mut cx).await
+        self.update(|workspace, _| {
+            let thread = workspace
+                .threads
+                .get_mut(id)
+                .ok_or_else(|| missing("thread", id))?;
+            Ok(update(thread))
+        })?
     }
 
     pub(crate) async fn hold(&self, which: Hold) {
-        let mut cx = self.cx.clone();
-        super::hold(&self.this, which, &mut cx).await;
+        super::model::hold(self, which).await;
+    }
+
+    pub(crate) fn submit(
+        &self,
+        request: Request,
+    ) -> impl Future<Output = Result<OpResult>> + Send + 'static {
+        let (reply, receive) = tokio::sync::oneshot::channel();
+        let sent = self
+            .read(|workspace, _| {
+                workspace
+                    .requests
+                    .try_send((request, reply))
+                    .map_err(|_| closed("workspace closed"))
+            })
+            .map_err(|_| closed("workspace closed"))
+            .and_then(|sent| sent);
+        async move {
+            sent?;
+            receive.await.map_err(|_| closed("workspace closed"))?
+        }
     }
 
     pub(crate) async fn approve(
@@ -182,91 +177,38 @@ impl WorkspaceHandle {
         question: String,
         verb: &str,
     ) -> Result<()> {
-        self.app(|cx| {
-            Workspace::confirm(
-                thread_id.as_ref(),
-                requester,
-                question,
-                None,
-                verb,
-                ConfirmRole::Destructive,
-                cx,
-            )
-        })
-        .await
-    }
-
-    pub(crate) async fn run<R, Fut>(
-        &self,
-        work: impl FnOnce(WeakEntity<Workspace>, AsyncApp) -> Fut,
-    ) -> R
-    where
-        Fut: std::future::Future<Output = R>,
-    {
-        work(self.this.clone(), self.cx.clone()).await
-    }
-    pub(crate) fn read_entity<T, R>(
-        &self,
-        entity: &Entity<T>,
-        read: impl FnOnce(&T, &App) -> R,
-    ) -> R
-    where
-        T: 'static,
-    {
-        entity.read_with(&self.cx, read)
-    }
-
-    pub(crate) fn read_weak<T, R>(
-        &self,
-        entity: &WeakEntity<T>,
-        read: impl FnOnce(&T, &App) -> R,
-    ) -> Result<R>
-    where
-        T: 'static,
-    {
-        entity.read_with(&self.cx, read).map_err(closed)
-    }
-
-    pub(crate) fn update_entity<T, R>(
-        &self,
-        entity: &Entity<T>,
-        update: impl FnOnce(&mut T, &mut Context<T>) -> R,
-    ) -> R
-    where
-        T: 'static,
-    {
-        let mut cx = self.cx.clone();
-        entity.update(&mut cx, update)
-    }
-
-    pub(crate) fn spawn<R, Fut>(
-        &self,
-        work: impl FnOnce(WorkspaceHandle) -> Fut + 'static,
-    ) -> RuntimeTask<R>
-    where
-        Fut: std::future::Future<Output = R> + 'static,
-        R: 'static,
-    {
-        let this = self.this.clone();
-        let task = self
-            .cx
-            .spawn(async move |cx| work(WorkspaceHandle::new(&this, cx)).await);
-        RuntimeTask::from_gpui(task)
+        let options = Workspace::confirm_options(verb, ConfirmRole::Destructive);
+        let refusal = format!("declined: {question}");
+        let asked =
+            self.ask_for_person_detail(thread_id.as_ref(), requester, question, None, options);
+        if asked.await? == kg_domain::InteractionOption::APPROVE {
+            Ok(())
+        } else {
+            Err(OpError::Invalid(refusal))
+        }
     }
 
     pub(crate) fn changed(&self) -> Result<()> {
-        let mut cx = self.cx.clone();
-        changed(&self.this, &mut cx)
+        self.update(|workspace, cx| {
+            workspace.touch();
+            cx.emit(WorkspaceEvent::Changed);
+        })
     }
 
     pub(crate) fn link(&self, id: &ThreadId) -> Result<Link> {
-        let mut cx = self.cx.clone();
-        link(&self.this, id, &mut cx)
+        self.read_thread(id, |thread| thread.record.link)
     }
 
     pub(crate) fn thread_folder(&self, id: &ThreadId) -> Result<std::path::PathBuf> {
-        let mut cx = self.cx.clone();
-        thread_folder(&self.this, id, &mut cx)
+        self.read(|workspace, _| {
+            let thread = workspace.threads.get(id)?;
+            let environment = thread.record.environment_id.as_ref()?;
+            workspace
+                .environments
+                .get(environment)
+                .map(|environment| environment.record.path.clone())
+        })?
+        .ok_or_else(|| OpError::Invalid("the thread has no folder".into()))
     }
 
     #[cfg(any(test, feature = "test"))]
@@ -289,12 +231,12 @@ impl WorkspaceHandle {
     }
 
     pub(crate) fn wake_watch(&self) -> Result<()> {
-        self.update(|workspace, _| workspace.watch.wake()).map(drop)
+        self.update(|workspace, _| workspace.watch.wake())
     }
 
     pub(crate) async fn events(&self, id: ThreadId, kinds: Vec<EventKind>) -> Result<()> {
-        let mut cx = self.cx.clone();
-        Workspace::events(&self.this, id, kinds, &mut cx).await
+        let at = self.time()?;
+        self.events_at(id, at, kinds).await.map(|_| ())
     }
 
     pub(crate) async fn events_at(
@@ -303,14 +245,82 @@ impl WorkspaceHandle {
         at: Timestamp,
         kinds: Vec<EventKind>,
     ) -> Result<Vec<u64>> {
-        let mut cx = self.cx.clone();
-        Workspace::events_at(&self.this, id, at, kinds, &mut cx).await
+        let database = self.database()?;
+        let started = kinds
+            .iter()
+            .any(|kind| matches!(kind, kg_domain::EventKind::Started));
+        let thread_id = id.clone();
+        let (project_id, events) = database
+            .call(move |store| {
+                let project_id =
+                    store
+                        .thread_project_id(&id)?
+                        .ok_or(kg_store::Error::NotFound {
+                            what: "thread",
+                            id: id.to_string(),
+                        })?;
+                let events = store.append_events(&id, at, kinds)?;
+                if started {
+                    store.delete_screen(&id)?;
+                }
+                Ok((project_id, events))
+            })
+            .await?;
+        let seqs: Vec<u64> = events.iter().map(|event| event.seq).collect();
+        let structural = events.iter().any(|event| {
+            matches!(
+                event.kind,
+                kg_domain::EventKind::Created
+                    | kg_domain::EventKind::Started
+                    | kg_domain::EventKind::Stopped
+                    | kg_domain::EventKind::Idle
+                    | kg_domain::EventKind::Waiting
+                    | kg_domain::EventKind::Exited { .. }
+                    | kg_domain::EventKind::Failed { .. }
+                    | kg_domain::EventKind::Archived
+                    | kg_domain::EventKind::Unarchived
+                    | kg_domain::EventKind::Deleted
+                    | kg_domain::EventKind::TurnStarted
+                    | kg_domain::EventKind::TurnEnded { .. }
+                    | kg_domain::EventKind::Rewound { .. }
+                    | kg_domain::EventKind::Answered { .. }
+            )
+        });
+        self.update(|workspace, cx| {
+            if structural {
+                workspace.touch();
+            } else {
+                workspace.invalidate_snapshot();
+            }
+            if let Some(thread) = workspace.threads.get_mut(&thread_id) {
+                thread.record.updated_at = thread.record.updated_at.max(at);
+            }
+            let run = events
+                .iter()
+                .rev()
+                .find(|event| matches!(event.kind, kg_domain::EventKind::Started))
+                .map(|event| event.seq);
+            if let Some(seq) = run {
+                workspace.run_mut(&thread_id).begin(seq);
+            }
+            if let Some(end) = crate::end::End::from_newest_events(&events) {
+                workspace.run_mut(&thread_id).end = Some(end);
+            }
+            (workspace.tell_parent)(workspace, &thread_id, News::Events(&events), cx);
+            for event in events {
+                cx.emit(WorkspaceEvent::Event {
+                    event: Box::new(event),
+                    project_id: project_id.clone(),
+                });
+            }
+        })?;
+        Ok(seqs)
     }
 
     pub(crate) async fn forward(&self, request: PluginRequest) -> Result<OpResult> {
         let host = self.update(|workspace, _| workspace.plugins.clone())?;
         match (host, request) {
-            (Some(host), request) => self.app(|cx| host(request, cx)).await,
+            (Some(host), request) => host(request).await,
             (None, PluginRequest::Warnings) => Ok(OpResult::Warnings(Vec::new())),
             (None, PluginRequest::Commands) => Ok(OpResult::PluginCommands(Vec::new())),
             (None, PluginRequest::Tools { .. }) => Ok(OpResult::Tools {
@@ -389,16 +399,11 @@ impl WorkspaceHandle {
                 for_a_person,
             };
             workspace.pending.insert(interaction_id, waiting);
-            {
-                let mut ctx = WorkspaceCx::new(cx);
-                ctx.thread_mut(workspace, &raised.thread_id, |thread, cx| {
-                    thread.record.latest_attention_at = created_at;
-                    cx.notify();
-                });
+            if let Some(thread) = workspace.threads.get_mut(&raised.thread_id) {
+                thread.record.latest_attention_at = created_at;
             }
             workspace.touch();
             cx.emit(WorkspaceEvent::Changed);
-            cx.notify();
         })?;
         Ok(raised)
     }
@@ -428,103 +433,17 @@ impl WorkspaceHandle {
         self.changed()
     }
 
-    pub(crate) fn subscribe(
+    pub(crate) fn spawn<R, Fut>(
         &self,
-        mut on_event: impl FnMut(&crate::WorkspaceEvent) + 'static,
-    ) -> Result<gpui::Subscription> {
-        let workspace = self
-            .this
-            .upgrade()
-            .ok_or_else(|| closed("workspace closed"))?;
-        let mut cx = self.cx.clone();
-        Ok(cx.subscribe(&workspace, move |_, event, _| on_event(event)))
+        work: impl FnOnce(WorkspaceHandle) -> Fut + Send + 'static,
+    ) -> RuntimeTask<R>
+    where
+        Fut: Future<Output = R> + Send + 'static,
+        R: Send + 'static,
+    {
+        let handle = self.clone();
+        self.shared
+            .operations
+            .spawn(async move { work(handle).await })
     }
-
-    #[doc = "# Errors\n\nReturns an error when the workspace has closed."]
-    pub fn subscribe_in(
-        &self,
-        cx: &mut App,
-        mut on_event: impl FnMut(&crate::WorkspaceEvent) + 'static,
-    ) -> Result<gpui::Subscription> {
-        let workspace = self
-            .this
-            .upgrade()
-            .ok_or_else(|| closed("workspace closed"))?;
-        Ok(cx.subscribe(&workspace, move |_, event, _| on_event(event)))
-    }
-
-    pub(crate) fn observe_thread(
-        &self,
-        thread: &Entity<Thread>,
-        mut on_notify: impl FnMut(&Thread) + 'static,
-    ) -> gpui::Subscription {
-        let cx = self.cx.clone();
-        cx.update(|app| {
-            app.observe(thread, move |thread, app| {
-                on_notify(thread.read(app));
-            })
-        })
-    }
-}
-
-pub(crate) fn detached(
-    cx: &mut App,
-    this: WeakEntity<Workspace>,
-    work: impl AsyncFnOnce(WorkspaceHandle) -> Result<OpResult> + 'static,
-) -> gpui::Task<Result<OpResult>> {
-    let (reply, receive) = oneshot::channel();
-    cx.spawn(async move |cx| {
-        let handle = WorkspaceHandle::new(&this, cx);
-        let _ = reply.send(work(handle).await);
-    })
-    .detach();
-    cx.spawn(async move |_| receive.await.map_err(|_| closed("workspace closed"))?)
-}
-
-pub(crate) fn changed(this: &WeakEntity<Workspace>, cx: &mut AsyncApp) -> Result<()> {
-    this.update(cx, |_, cx| {
-        cx.emit(super::WorkspaceEvent::Changed);
-        cx.notify();
-    })
-    .map_err(closed)
-}
-pub(crate) fn database(this: &WeakEntity<Workspace>, cx: &mut AsyncApp) -> Result<Database> {
-    this.update(cx, |workspace, _| workspace.database.clone())
-        .map_err(closed)
-}
-pub(crate) fn runtime(this: &WeakEntity<Workspace>, cx: &mut AsyncApp) -> Result<Runtime> {
-    this.update(cx, |workspace, _| workspace.runtime.clone())
-        .map_err(closed)
-}
-pub(crate) fn time(this: &WeakEntity<Workspace>, cx: &mut AsyncApp) -> Result<Timestamp> {
-    this.update(cx, |workspace, _| workspace.clock_now())
-        .map_err(closed)
-}
-pub(crate) fn thread(
-    this: &WeakEntity<Workspace>,
-    id: &ThreadId,
-    cx: &mut AsyncApp,
-) -> Result<Entity<Thread>> {
-    this.update(cx, |workspace, _| workspace.threads.get(id).cloned())
-        .map_err(closed)?
-        .ok_or_else(|| missing("thread", id))
-}
-pub(crate) fn link(this: &WeakEntity<Workspace>, id: &ThreadId, cx: &mut AsyncApp) -> Result<Link> {
-    Ok(thread(this, id, cx)?.read_with(cx, |thread, _| thread.record.link))
-}
-pub(crate) fn thread_folder(
-    this: &WeakEntity<Workspace>,
-    id: &ThreadId,
-    cx: &mut AsyncApp,
-) -> Result<std::path::PathBuf> {
-    this.update(cx, |workspace, cx| {
-        let thread = workspace.threads.get(id)?;
-        let environment = thread.read(cx).record.environment_id.clone()?;
-        workspace
-            .environments
-            .get(&environment)
-            .map(|environment| environment.read(cx).record.path.clone())
-    })
-    .map_err(closed)?
-    .ok_or_else(|| OpError::Invalid("the thread has no folder".into()))
 }

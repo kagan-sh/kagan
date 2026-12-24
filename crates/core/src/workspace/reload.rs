@@ -153,3 +153,9 @@ async fn saved_icons(
         .await;
     Ok((saved, icons))
 }
+
+impl WorkspaceHandle {
+    pub(crate) async fn refresh(&self) -> Result<()> {
+        refresh(self).await
+    }
+}

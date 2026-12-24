@@ -93,11 +93,10 @@ crates/core/src/workspace/data.rs 4
 crates/core/src/workspace/drivers.rs 1
 crates/core/src/workspace/entity.rs 2
 crates/core/src/workspace/keymap.rs 2
-crates/core/src/workspace/mod.rs 31
+crates/core/src/workspace/model.rs 24
 crates/core/src/workspace/plugins.rs 30
 crates/core/src/workspace/programs.rs 1
 crates/core/src/workspace/questions.rs 20
-crates/core/src/workspace/raise.rs 3
 crates/core/src/workspace/screens.rs 7
 crates/core/src/workspace/state.rs 3
 crates/core/src/workspace/waiting.rs 5

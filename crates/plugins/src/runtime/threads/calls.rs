@@ -226,9 +226,9 @@ pub(crate) fn shown_thread(id: &ThreadId, cx: &App) -> Result<(), HostError> {
     let workspace = crate::runtime::workspace(cx)
         .ok_or_else(|| HostError::new("the plugin host is unavailable"))?;
     let listed = workspace
-        .read_in(cx, |workspace, app| {
+        .read(|workspace, _| {
             workspace.thread(id).is_some_and(|thread| {
-                let record = thread.read(app).record();
+                let record = thread.record();
                 record.visibility == Visibility::Visible && record.archived_at.is_none()
             })
         })
@@ -278,10 +278,10 @@ pub(crate) fn chat(id: &ThreadId, cx: &App) -> Result<(), HostError> {
     let workspace = crate::runtime::workspace(cx)
         .ok_or_else(|| HostError::new("the plugin host is unavailable"))?;
     let acp = workspace
-        .read_in(cx, |workspace, app| {
+        .read(|workspace, _| {
             workspace
                 .thread(id)
-                .is_some_and(|thread| thread.read(app).record().link == Link::Acp)
+                .is_some_and(|thread| thread.record().link == Link::Acp)
         })
         .map_err(error)?;
     if acp {
