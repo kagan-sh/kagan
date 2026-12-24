@@ -970,8 +970,6 @@ struct TestHost {
     bus: CoreEventBus,
     snapshot: Mutex<Arc<WorkspaceSnapshot>>,
     pending: Mutex<Vec<PendingInteraction>>,
-    answers: Mutex<Vec<(AnswerTarget, String)>>,
-    ui_replies: Mutex<Vec<u64>>,
     calls: AtomicUsize,
     entered: Mutex<Option<mpsc::Sender<()>>>,
     release: Mutex<Option<mpsc::Sender<()>>>,
@@ -991,8 +989,6 @@ impl TestHost {
                 saved_programs: Vec::new(),
             })),
             pending: Mutex::new(Vec::new()),
-            answers: Mutex::new(Vec::new()),
-            ui_replies: Mutex::new(Vec::new()),
             calls: AtomicUsize::new(0),
             entered: Mutex::new(None),
             release: Mutex::new(None),
@@ -1058,24 +1054,86 @@ impl Host for TestHost {
     fn grid(&self, _thread_id: &ThreadId) -> Option<GridSnapshot> {
         Some(GridSnapshot::default())
     }
+}
 
-    fn answer(
+struct WaitingHost {
+    asked: Mutex<Option<mpsc::Sender<()>>>,
+    release: Mutex<Option<mpsc::Receiver<()>>>,
+    answers: AtomicUsize,
+    ui_replies: AtomicUsize,
+}
+
+impl WaitingHost {
+    fn new() -> (Arc<Self>, mpsc::Receiver<()>, mpsc::Sender<()>) {
+        let (asked, asked_rx) = mpsc::channel();
+        let (release, release_rx) = mpsc::channel();
+        (
+            Arc::new(Self {
+                asked: Mutex::new(Some(asked)),
+                release: Mutex::new(Some(release_rx)),
+                answers: AtomicUsize::new(0),
+                ui_replies: AtomicUsize::new(0),
+            }),
+            asked_rx,
+            release,
+        )
+    }
+
+    fn answers(&self) -> usize {
+        self.answers.load(std::sync::atomic::Ordering::Acquire)
+    }
+
+    fn ui_replies(&self) -> usize {
+        self.ui_replies.load(std::sync::atomic::Ordering::Acquire)
+    }
+}
+
+impl Host for WaitingHost {
+    fn hello(&self) -> ServerHello {
+        ServerHello {
+            protocol: PROTOCOL_VERSION,
+            host_id: "test-host".into(),
+            version: "test-version".into(),
+            capabilities: Vec::new(),
+        }
+    }
+
+    fn snapshot(&self) -> Result<HostSnapshot, OpError> {
+        Ok(HostSnapshot {
+            workspace: Arc::new(WorkspaceSnapshot {
+                generation: 0,
+                projects: Vec::new(),
+                environments: Vec::new(),
+                threads: Vec::new(),
+                sections: Vec::new(),
+                saved_programs: Vec::new(),
+            }),
+            pending: Vec::new(),
+        })
+    }
+
+    fn subscribe(&self) -> Result<CoreEventSubscription, OpError> {
+        Ok(CoreEventBus::new(1).subscribe())
+    }
+
+    fn dispatch(
         &self,
-        target: AnswerTarget,
-        option_id: String,
-        _fields: BTreeMap<String, serde_json::Value>,
+        _op: Op,
+        _gone: &async_channel::Receiver<()>,
+        waiting: &mut dyn FnMut(&str),
     ) -> Result<OpResult, OpError> {
-        kg_process::lock(&self.answers).push((target, option_id));
+        waiting("Approve deleting the build folder?");
+        if let Some(asked) = kg_process::lock(&self.asked).take() {
+            let _ = asked.send(());
+        }
+        if let Some(release) = kg_process::lock(&self.release).take() {
+            let _ = release.recv_timeout(Duration::from_secs(5));
+        }
         Ok(OpResult::Done)
     }
 
-    fn ui_reply(
-        &self,
-        job_id: u64,
-        _result: FrameResult<serde_json::Value>,
-    ) -> Result<OpResult, OpError> {
-        kg_process::lock(&self.ui_replies).push(job_id);
-        Ok(OpResult::Done)
+    fn grid(&self, _thread_id: &ThreadId) -> Option<GridSnapshot> {
+        None
     }
 }
 
@@ -1170,11 +1228,11 @@ fn a_raw_op_without_hello_is_refused_and_the_connection_closes() {
 }
 
 #[test]
-fn v1_listener_serves_cli_client_and_ui_session() {
+fn v1_listener_serves_cli_client_and_session() {
     let (_dir, name) = v1_server("v1-handshake", Arc::new(TestHost::new(7)));
     let mut cli = Client::connect(&name).unwrap();
     assert_eq!(cli.call(&Op::Sidebar), Ok(OpResult::Done));
-    let (mut client, hello) = V1Client::open(&name, ClientRole::Ui);
+    let (mut client, hello) = V1Client::open(&name, ClientRole::Cli);
     assert_eq!(hello.protocol, PROTOCOL_VERSION);
     assert_eq!(hello.host_id, "test-host");
     assert_eq!(hello.version, "test-version");
@@ -1195,7 +1253,7 @@ fn v1_listener_serves_cli_client_and_ui_session() {
 fn v1_subscribe_sends_snapshot_and_filtered_events() {
     let host = Arc::new(TestHost::new(7));
     let (_dir, name) = v1_server("v1-subscribe", host.clone());
-    let (mut client, _) = V1Client::open(&name, ClientRole::Ui);
+    let (mut client, _) = V1Client::open(&name, ClientRole::Cli);
     assert!(
         host.bus.has_subscribers(),
         "the host subscribed before sending hello"
@@ -1257,7 +1315,7 @@ fn v1_subscribe_sends_snapshot_and_filtered_events() {
 #[test]
 fn v1_subscribe_caps_topics_per_session() {
     let (_dir, name) = v1_server("v1-topic-cap", Arc::new(TestHost::new(7)));
-    let (mut client, _) = V1Client::open(&name, ClientRole::Ui);
+    let (mut client, _) = V1Client::open(&name, ClientRole::Cli);
     let topics = (0..1024)
         .map(|index| Topic::TerminalScreen {
             thread_id: ThreadId(format!("t{index}")),
@@ -1287,7 +1345,7 @@ fn v1_multiplexes_dispatch_replies_by_id() {
     let host = Arc::new(TestHost::new(7));
     let entered = host.gate();
     let (_dir, name) = v1_server("v1-multiplex", host.clone());
-    let (mut client, _) = V1Client::open(&name, ClientRole::Ui);
+    let (mut client, _) = V1Client::open(&name, ClientRole::Cli);
     client.send(&ClientFrame::Dispatch {
         id: 1,
         op: Box::new(Op::Sidebar),
@@ -1308,52 +1366,162 @@ fn v1_multiplexes_dispatch_replies_by_id() {
     assert_eq!(second, 1);
 }
 
-#[test]
-fn v1_person_answer_requires_the_ui_role() {
-    let host = Arc::new(TestHost::new(7));
-    let (_dir, name) = v1_server("v1-person", host.clone());
-    let target = AnswerTarget::Thread {
-        thread_id: ThreadId("t1".into()),
-        interaction_id: PendingInteractionId("i1".into()),
+fn attempt_ui_approval(writer: &mut impl Write, reader: &mut impl BufRead, token: Option<String>) {
+    let mut bytes = Vec::new();
+    for line in [
+        encode_line(&ClientHello {
+            protocol: PROTOCOL_VERSION,
+            role: ClientRole::Ui,
+            token,
+            client: "kg-test".into(),
+        })
+        .unwrap(),
+        encode_line(&ClientFrame::PersonAnswer {
+            id: 11,
+            target: AnswerTarget::Thread {
+                thread_id: ThreadId("t1".into()),
+                interaction_id: PendingInteractionId("i1".into()),
+            },
+            option_id: "approve".into(),
+            fields: BTreeMap::new(),
+        })
+        .unwrap(),
+    ] {
+        bytes.extend_from_slice(line.as_bytes());
+        bytes.push(b'\n');
+    }
+    writer.write_all(&bytes).unwrap();
+    let line = read_raw(reader);
+    let value: serde_json::Value = serde_json::from_str(&line).unwrap();
+    assert_eq!(value["error"]["kind"], "invalid", "{value}");
+    assert_eq!(reader.read_line(&mut String::new()).unwrap(), 0);
+}
+
+fn wait_for_approval(client: &mut V1Client, asked: &mpsc::Receiver<()>, id: u64) {
+    client.send(&ClientFrame::Dispatch {
+        id,
+        op: Box::new(Op::Sidebar),
+    });
+    let HostFrame::Waiting { id: seen, .. } = client.frame() else {
+        panic!("expected a waiting question");
     };
+    assert_eq!(seen, id);
+    asked.recv_timeout(Duration::from_secs(5)).unwrap();
+}
+
+#[test]
+fn v1_refuses_a_ui_hello_and_leaves_a_waiting_approval_unanswered() {
+    let (host, asked, release) = WaitingHost::new();
+    let (_dir, name) = v1_server("v1-ui-hello", host);
     let (mut cli, _) = V1Client::open(&name, ClientRole::Cli);
+    wait_for_approval(&mut cli, &asked, 1);
+
+    let stream = Stream::connect(&name).unwrap();
+    let mut reader = TestReader::new(&stream);
+    let mut writer = &stream;
+    attempt_ui_approval(&mut writer, &mut reader, None);
+
+    let (frames, waiting) = mpsc::channel();
+    let reader_thread = std::thread::spawn(move || {
+        let _ = frames.send(cli.frame());
+    });
+    assert!(
+        waiting.recv_timeout(Duration::from_millis(200)).is_err(),
+        "the waiting approval was answered"
+    );
+    let _ = release.send(());
+    assert_eq!(
+        waiting.recv_timeout(Duration::from_secs(5)).unwrap(),
+        HostFrame::Reply {
+            id: 1,
+            result: FrameResult::Ok(Box::new(OpResult::Done)),
+        }
+    );
+    reader_thread.join().unwrap();
+}
+
+#[test]
+fn loopback_refuses_a_ui_hello_with_a_valid_token_and_leaves_a_waiting_approval_unanswered() {
+    let (host, asked, release) = WaitingHost::new();
+    let host: Arc<dyn Host> = host;
+    let (_dir, token, addr) = loopback_server(host);
+    let _token = set_env("KG_HOST_TOKEN", std::ffi::OsStr::new(&token));
+    let mut client = Client::connect_target(std::ffi::OsStr::new(&addr.to_string())).unwrap();
+    let (done, finished) = mpsc::channel();
+    let cli_thread = std::thread::spawn(move || {
+        let result = client.call(&Op::Sidebar);
+        let _ = done.send(result);
+    });
+    asked.recv_timeout(Duration::from_secs(5)).unwrap();
+
+    let stream = TcpStream::connect(addr).unwrap();
+    let mut reader = TestReader::new(&stream);
+    let mut writer = &stream;
+    attempt_ui_approval(&mut writer, &mut reader, Some(token));
+
+    assert!(
+        finished.recv_timeout(Duration::from_millis(200)).is_err(),
+        "the waiting approval was answered"
+    );
+    let _ = release.send(());
+    assert_eq!(
+        finished.recv_timeout(Duration::from_secs(5)).unwrap(),
+        Ok(OpResult::Done)
+    );
+    cli_thread.join().unwrap();
+}
+
+#[test]
+fn v1_refuses_answers_from_a_cli_session() {
+    let (host, asked, release) = WaitingHost::new();
+    let (_dir, name) = v1_server("v1-cli-answer", host.clone());
+    let (mut cli, _) = V1Client::open(&name, ClientRole::Cli);
+    wait_for_approval(&mut cli, &asked, 1);
+
     cli.send(&ClientFrame::PersonAnswer {
-        id: 11,
-        target: target.clone(),
+        id: 2,
+        target: AnswerTarget::Thread {
+            thread_id: ThreadId("t1".into()),
+            interaction_id: PendingInteractionId("i1".into()),
+        },
         option_id: "approve".into(),
         fields: BTreeMap::new(),
     });
     let HostFrame::Reply { id, result } = cli.frame() else {
         panic!("expected a rejection");
     };
-    assert_eq!(id, 11);
+    assert_eq!(id, 2);
     let result: Result<Box<OpResult>, OpError> = result.into();
     assert!(matches!(result, Err(OpError::Invalid(_))));
-    assert!(kg_process::lock(&host.answers).is_empty());
-
-    let (mut ui, _) = V1Client::open(&name, ClientRole::Ui);
-    ui.send(&ClientFrame::PersonAnswer {
-        id: 22,
-        target: target.clone(),
-        option_id: "approve".into(),
-        fields: BTreeMap::new(),
+    cli.send(&ClientFrame::UiDriverReply {
+        job_id: 7,
+        result: FrameResult::Ok(serde_json::json!({ "ok": true })),
     });
-    let HostFrame::Reply { id, result } = ui.frame() else {
-        panic!("expected an acceptance");
+    cli.send(&ClientFrame::Grid {
+        id: 3,
+        thread_id: ThreadId("t1".into()),
+    });
+    let HostFrame::Grid { id, grid } = cli.frame() else {
+        panic!("expected a grid");
     };
-    assert_eq!(id, 22);
+    assert_eq!(id, 3);
+    assert!(grid.is_none());
+    assert_eq!(host.answers(), 0);
+    assert_eq!(host.ui_replies(), 0);
+
+    let _ = release.send(());
+    let HostFrame::Reply { id, result } = cli.frame() else {
+        panic!("expected the waiting reply");
+    };
+    assert_eq!(id, 1);
     let result: Result<Box<OpResult>, OpError> = result.into();
     assert_eq!(result, Ok(Box::new(OpResult::Done)));
-    let answers = kg_process::lock(&host.answers);
-    assert_eq!(answers.len(), 1);
-    assert_eq!(answers[0].0, target);
-    assert_eq!(answers[0].1, "approve");
 }
 
 #[test]
-fn v1_grid_and_ui_driver_reply_are_supported() {
+fn v1_grid_is_supported_for_cli_and_ui_driver_reply_is_refused() {
     let host = Arc::new(TestHost::new(7));
-    let (_dir, name) = v1_server("v1-grid", host.clone());
+    let (_dir, name) = v1_server("v1-grid", host);
     let (mut cli, _) = V1Client::open(&name, ClientRole::Cli);
     cli.send(&ClientFrame::UiDriverReply {
         job_id: 8,
@@ -1363,27 +1531,11 @@ fn v1_grid_and_ui_driver_reply_are_supported() {
         id: 4,
         thread_id: ThreadId("t1".into()),
     });
-    let HostFrame::Grid { id, .. } = cli.frame() else {
+    let HostFrame::Grid { id, grid } = cli.frame() else {
         panic!("expected a grid");
     };
     assert_eq!(id, 4);
-    assert!(kg_process::lock(&host.ui_replies).is_empty());
-
-    let (mut client, _) = V1Client::open(&name, ClientRole::Ui);
-    client.send(&ClientFrame::UiDriverReply {
-        job_id: 7,
-        result: FrameResult::Ok(serde_json::json!({ "ok": true })),
-    });
-    client.send(&ClientFrame::Grid {
-        id: 3,
-        thread_id: ThreadId("t1".into()),
-    });
-    let HostFrame::Grid { id, grid } = client.frame() else {
-        panic!("expected a grid");
-    };
-    assert_eq!(id, 3);
     assert_eq!(grid, Some(GridSnapshot::default()));
-    assert_eq!(*kg_process::lock(&host.ui_replies), vec![7]);
 }
 
 #[derive(Clone)]
@@ -1476,7 +1628,7 @@ fn v1_disconnects_a_stalled_outbound_queue() {
     let host: Arc<dyn Host> = Arc::new(TestHost::new(7));
     let hello = ClientHello {
         protocol: PROTOCOL_VERSION,
-        role: ClientRole::Ui,
+        role: ClientRole::Cli,
         token: None,
         client: "kg-slow".into(),
     };
@@ -1569,7 +1721,7 @@ fn loopback_listener_binds_127_0_0_1_and_checks_the_token() {
         &mut writer,
         &ClientHello {
             protocol: PROTOCOL_VERSION,
-            role: ClientRole::Ui,
+            role: ClientRole::Cli,
             token: Some("0".repeat(64)),
             client: "tcp-wrong".into(),
         },

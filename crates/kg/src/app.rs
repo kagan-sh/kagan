@@ -154,7 +154,7 @@ pub(crate) fn run_with_host_port(
         crate::signal::install(move || {
             let (reply, _) = async_channel::bounded(1);
             let _ = requests.send_blocking(Request::Dispatch {
-                op: kg_domain::Op::Window(kg_domain::WindowOp::Quit),
+                op: Box::new(kg_domain::Op::Window(kg_domain::WindowOp::Quit)),
                 requester: None,
                 reply,
             });
