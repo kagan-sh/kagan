@@ -1601,7 +1601,7 @@ fn a_failed_boot_releases_waiting_plugin_requests(cx: &mut TestAppContext) {
 struct Numbered {
     live: super::RealHost,
     id: PluginId,
-    _plugin: tempfile::TempDir,
+    plugin: tempfile::TempDir,
 }
 
 impl Numbered {
@@ -1614,7 +1614,7 @@ impl Numbered {
         Self {
             live: real_host(&[installed_at(plugin.path())]),
             id: PluginId("dev.test.settings".into()),
-            _plugin: plugin,
+            plugin,
         }
     }
 
@@ -1637,8 +1637,9 @@ impl Numbered {
         self.send(self.setting(value))
     }
 
-    fn hold_after_save(
+    fn hold_at(
         &self,
+        which: crate::host::Hold,
         op: PluginOp,
     ) -> (
         async_channel::Sender<()>,
@@ -1647,15 +1648,36 @@ impl Numbered {
         let host = &self.live.host;
         let (release, held) = async_channel::bounded(1);
         host.update(&mut (), |host, _| {
-            host.holds.insert(crate::host::Hold::Saved, held);
+            host.holds.insert(which, held);
         });
         let task = self.send(op);
         let deadline = Instant::now() + Duration::from_secs(10);
-        while host.read(&()).holds.contains_key(&crate::host::Hold::Saved) {
-            assert!(Instant::now() < deadline, "the first save never landed");
+        while host.read(&()).holds.contains_key(&which) {
+            assert!(Instant::now() < deadline, "the pause was never reached");
             std::thread::sleep(Duration::from_millis(2));
         }
         (release, task)
+    }
+
+    fn turn(&self, on: bool) -> Result<OpResult, OpError> {
+        let id = self.id.clone();
+        futures::executor::block_on(self.send(if on {
+            PluginOp::Enable { id }
+        } else {
+            PluginOp::Disable { id }
+        }))
+    }
+
+    fn database(&self) -> rusqlite::Connection {
+        rusqlite::Connection::open(self.live.host.read(&()).data_dir.join("kagan.sqlite3")).unwrap()
+    }
+
+    fn on(&self) -> (bool, bool) {
+        let saved = self
+            .database()
+            .query_row("SELECT enabled FROM plugins", [], |row| row.get(0))
+            .unwrap();
+        (self.live.host.read(&()).records[&self.id].enabled, saved)
     }
 
     fn remembered(&self) -> Value {
@@ -1677,7 +1699,7 @@ fn setting_writes_keep_the_order_they_were_sent_in() {
 #[test]
 fn a_setting_saved_second_is_not_remembered_first() {
     let plugin = Numbered::open();
-    let (release, one) = plugin.hold_after_save(plugin.setting(1));
+    let (release, one) = plugin.hold_at(crate::host::Hold::Saved, plugin.setting(1));
     let two = plugin.set(2);
     let passed = Instant::now() + Duration::from_millis(200);
     while plugin.remembered() != json!(2) && Instant::now() < passed {
@@ -1691,18 +1713,43 @@ fn a_setting_saved_second_is_not_remembered_first() {
 
 #[test]
 fn a_plugin_turned_off_while_turning_on_stays_off() {
-    let plugin = Numbered::open();
-    let off = || {
+    use crate::host::Hold;
+    for pause in [Hold::Activation, Hold::Saved] {
+        let plugin = Numbered::open();
+        plugin.turn(false).unwrap();
         let id = plugin.id.clone();
-        futures::executor::block_on(plugin.send(PluginOp::Disable { id })).unwrap();
-    };
-    off();
-    let id = plugin.id.clone();
-    let (release, on) = plugin.hold_after_save(PluginOp::Enable { id });
-    off();
-    drop(release);
-    futures::executor::block_on(on).unwrap();
-    assert!(!plugin.live.host.read(&()).records[&plugin.id].enabled);
+        let (release, on) = plugin.hold_at(pause, PluginOp::Enable { id });
+        plugin.turn(false).unwrap();
+        drop(release);
+        futures::executor::block_on(on).unwrap();
+        assert_eq!(plugin.on(), (false, false));
+        assert!(!plugin.live.host.read(&()).active.contains_key(&plugin.id));
+    }
+}
+
+#[test]
+fn a_plugin_that_cannot_start_stays_off() {
+    let plugin = Numbered::open();
+    plugin.turn(false).unwrap();
+    std::fs::remove_dir_all(plugin.plugin.path()).unwrap();
+    plugin.turn(true).unwrap_err();
+    assert_eq!(plugin.on(), (false, false));
+}
+
+#[test]
+fn turning_a_plugin_on_again_after_a_failed_save_saves_it() {
+    let plugin = Numbered::open();
+    plugin.turn(false).unwrap();
+    let database = plugin.database();
+    database
+        .execute_batch(
+            "CREATE TRIGGER full BEFORE UPDATE ON plugins BEGIN SELECT RAISE(ABORT, 'full'); END",
+        )
+        .unwrap();
+    plugin.turn(true).unwrap_err();
+    database.execute_batch("DROP TRIGGER full").unwrap();
+    plugin.turn(true).unwrap();
+    assert_eq!(plugin.on(), (true, true));
 }
 
 #[test]

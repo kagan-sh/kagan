@@ -563,12 +563,12 @@ A preview runs a local plugin in a hidden kagan of its own, so the person's wind
 ### `Enable`
 
 - **Allowed when**: the plugin is installed and disabled [book:plugins].
-- **Changes**: loads it on next use [docs:plugin-api] [book:plugins]. Discover registers contributions without running the script; load runs on first use [docs:plugin-api].
+- **Changes**: loads it on next use [docs:plugin-api] [book:plugins]. A plugin that cannot start stays off. After a save that failed, enabling it again saves it. Discover registers contributions without running the script; load runs on first use [docs:plugin-api].
 - **Refused when**: a missing id — `not-found` [op/].
 
 ### `Disable`
 
-- **Changes**: the plugin is not loaded [book:plugins]. A plugin turned off while `Enable` is still saving stays off. A failed load is shown on the row with the reason from its log; it is not unloaded on its own. Disabling also stops its sidecar and kills its process tree.
+- **Changes**: the plugin is not loaded [book:plugins]. A plugin turned off while `Enable` is still starting or saving it stays off. A failed load is shown on the row with the reason from its log; it is not unloaded on its own. Disabling also stops its sidecar and kills its process tree.
 - **Refused when**: a missing id — `not-found` [op/].
 
 ### `Config`

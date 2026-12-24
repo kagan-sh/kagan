@@ -83,20 +83,35 @@ pub(in crate::runtime::ops) async fn enable(
     host: &PluginHostHandle,
     id: PluginId,
 ) -> Result<OpResult> {
-    let record = record(host, &id, host)?;
-    if !record.enabled {
-        let mut starting = record;
-        starting.enabled = true;
-        start(host, &starting, None, host).await?;
+    let mut starting = record(host, &id, host)?;
+    let set = |on: bool| {
         host.update(&mut (), |host, _| {
             if let Some(record) = host.records.get_mut(&id) {
-                record.enabled = true;
+                record.enabled = on;
             }
         });
-        let workspace = host.workspace();
-        set_enabled(&workspace, &id, true).await?;
-        hold(host, Hold::Saved, host).await;
+    };
+    let workspace = host.workspace();
+    if !starting.enabled {
+        starting.enabled = true;
+        set(true);
+        if let Err(error) = start(host, &starting, None, host).await {
+            set(false);
+            set_enabled(&workspace, &id, false).await?;
+            return Err(error);
+        }
+        let wanted = host
+            .read(&())
+            .records
+            .get(&id)
+            .is_some_and(|record| record.enabled);
+        if !wanted {
+            host.update(&mut (), |host, cx| host.disable_loaded(&id, cx));
+            return Ok(OpResult::Done);
+        }
     }
+    set_enabled(&workspace, &id, true).await?;
+    hold(host, Hold::Saved, host).await;
     Ok(OpResult::Done)
 }
 
