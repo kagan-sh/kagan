@@ -1,6 +1,7 @@
 use std::{
     ffi::OsStr,
     io,
+    path::Path,
     process::{Command, Stdio},
     thread,
     time::{Duration, Instant},
@@ -70,13 +71,29 @@ fn start_failed(location: &OsStr, error: io::Error) -> io::Error {
     }
 }
 
-fn start_headless(location: &OsStr, safe_mode: bool) -> io::Result<()> {
-    let mut command = Command::new(std::env::current_exe()?);
+pub(crate) fn headless(exe: &Path, safe_mode: bool) -> Command {
+    let bundle = exe
+        .canonicalize()
+        .ok()
+        .and_then(|exe| kg_core::bundle(&exe));
+    let mut command = match bundle {
+        Some(app) => {
+            let mut open = Command::new("/usr/bin/open");
+            open.args(["-g", "-n"]).arg(app).arg("--args");
+            open
+        }
+        None => Command::new(exe),
+    };
     if safe_mode {
         command.arg("--safe-mode");
     }
+    command.arg("--headless");
     command
-        .arg("--headless")
+}
+
+fn start_headless(location: &OsStr, safe_mode: bool) -> io::Result<()> {
+    let mut command = headless(&std::env::current_exe()?, safe_mode);
+    command
         .env("KG_SOCKET", location)
         .stdin(Stdio::null())
         .stdout(Stdio::null())

@@ -4,8 +4,8 @@ use crate::component::{ActiveTheme, Sizable, Size};
 pub use crate::icons::{IconName, IconNamed};
 use gpui::{
     AnyElement, App, AppContext, Context, Entity, Global, Hsla, IntoElement, Pixels, Radians,
-    Render, RenderOnce, SharedString, StyleRefinement, Styled, Svg, Transformation, Window,
-    prelude::FluentBuilder as _, svg,
+    Render, RenderOnce, SharedString, StyleRefinement, Styled, Svg, TimedTransformation,
+    Transformation, Window, prelude::FluentBuilder as _, svg,
 };
 
 impl IconName {
@@ -102,7 +102,7 @@ pub struct Icon {
     source: IconSource,
     text_color: Option<Hsla>,
     size: Option<Size>,
-    transformation: Option<Transformation>,
+    transformation: Option<TimedTransformation>,
 }
 
 impl Default for Icon {
@@ -171,8 +171,8 @@ impl Icon {
     }
 
     /// Set the SVG transformation, replacing any previous transformation or rotation.
-    pub fn transform(mut self, transformation: gpui::Transformation) -> Self {
-        self.transformation = Some(transformation);
+    pub fn transform(mut self, transformation: impl Into<TimedTransformation>) -> Self {
+        self.transformation = Some(transformation.into());
         self
     }
 
@@ -184,7 +184,7 @@ impl Icon {
     ///
     /// Replaces any previous transformation or rotation.
     pub fn rotate(mut self, radians: impl Into<Radians>) -> Self {
-        self.transformation = Some(Transformation::rotate(radians));
+        self.transformation = Some(Transformation::rotate(radians).into());
         self
     }
 
@@ -222,7 +222,7 @@ impl Icon {
                 IconSource::Data(data) => this.data(&data),
             })
             .when_some(self.transformation, |this, transformation| {
-                this.with_transformation(transformation)
+                this.with_timed_transformation(transformation)
             })
     }
 }

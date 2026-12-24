@@ -353,6 +353,42 @@ fn a_socket_that_appears_is_accepted_and_a_missed_deadline_is_not() {
     drop(ready.join().unwrap());
 }
 
+// The window lives in the process the CLI starts. Started as a child of an agent's shell it keeps that
+// shell's priority ceiling for life, so a bundle is started by launchd instead.
+#[cfg(unix)]
+#[test]
+fn a_linked_kg_starts_its_bundle_outside_the_callers_shell() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    let app = root.join("kagan.app");
+    let macos = app.join("Contents/MacOS");
+    std::fs::create_dir_all(&macos).unwrap();
+    std::fs::write(macos.join("kg"), "").unwrap();
+    let link = root.join("kg");
+    std::os::unix::fs::symlink(macos.join("kg"), &link).unwrap();
+
+    let started = socket::start::headless(&link, true);
+    assert_eq!(started.get_program(), "/usr/bin/open");
+    let args: Vec<_> = started.get_args().collect();
+    assert_eq!(
+        args,
+        [
+            "-g".as_ref(),
+            "-n".as_ref(),
+            app.as_os_str(),
+            "--args".as_ref(),
+            "--safe-mode".as_ref(),
+            "--headless".as_ref(),
+        ]
+    );
+
+    let bare = root.join("bare-kg");
+    std::fs::write(&bare, "").unwrap();
+    let started = socket::start::headless(&bare, false);
+    assert_eq!(started.get_program(), bare);
+    assert_eq!(started.get_args().collect::<Vec<_>>(), ["--headless"]);
+}
+
 #[cfg(unix)]
 #[test]
 fn no_start_refuses_to_spawn_an_app() {

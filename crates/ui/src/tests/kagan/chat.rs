@@ -10750,7 +10750,7 @@ fn reduce_motion_keeps_live_busy_labels_and_rows_static(cx: &mut TestAppContext)
     );
     #[cfg(unix)]
     assert!(
-        crate::theme::working_seal_phase().is_none(),
+        crate::theme::turning_marks() == 0,
         "reduce motion must leave the busy seal static"
     );
     emit_chat(
@@ -10771,9 +10771,8 @@ fn reduce_motion_keeps_live_busy_labels_and_rows_static(cx: &mut TestAppContext)
 
 #[cfg(unix)]
 #[gpui::test]
-fn a_live_busy_row_animates_without_notifying_the_chat(cx: &mut TestAppContext) {
-    let (kagan, window, _data) = show_busy_chat(cx, Vec::new());
-    let (repaints, _watch) = watch_chat_repaints(cx, &kagan);
+fn a_live_busy_row_redraws_at_a_bounded_rate(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = show_busy_chat(cx, Vec::new());
     let at = now(cx);
     emit_chat(
         cx,
@@ -10784,16 +10783,32 @@ fn a_live_busy_row_animates_without_notifying_the_chat(cx: &mut TestAppContext) 
     wait_until(cx, |cx| shows(cx, window, "chat-work-1"));
     cx.run_until_parked();
     assert!(
-        crate::theme::working_seal_phase().is_some(),
+        crate::theme::turning_marks() > 0,
         "the live busy row draws the shared working seal"
     );
-    let before = repaints.get();
-    cx.executor().advance_clock(Duration::from_millis(200));
-    cx.run_until_parked();
+    // A new row slides in once, frame by frame, before it settles.
+    for _ in 0..4 {
+        cx.executor().advance_clock(crate::design::motion::SETTLE);
+        frames_requested_by_a_draw(cx, window);
+        cx.run_until_parked();
+    }
+    let marks = crate::theme::turning_marks();
     assert_eq!(
-        repaints.get(),
-        before,
-        "animation frames notified the chat view"
+        frames_requested_by_a_draw(cx, window),
+        0,
+        "a live row redraws the chat on every frame of the display"
+    );
+    let marks = crate::theme::turning_marks() - marks;
+    cx.run_until_parked();
+    let before = crate::theme::turning_marks();
+    for _ in 0..100 {
+        cx.executor().advance_clock(Duration::from_millis(10));
+        cx.run_until_parked();
+    }
+    let redraws = (crate::theme::turning_marks() - before) / marks;
+    assert!(
+        (10..=25).contains(&redraws),
+        "a live row was drawn {redraws} times in one second, {marks} marks a draw"
     );
 }
 
@@ -11020,13 +11035,11 @@ fn a_busy_child_card_animates(cx: &mut TestAppContext) {
     let (window, _data, child) = open_child_card(cx, "thr_child_busy", "A busy child");
     answering(&child, cx);
     cx.run_until_parked();
-    for _ in 0..3 {
-        frames_requested_by_a_draw(cx, window);
-        cx.run_until_parked();
-    }
+    let drawn = crate::theme::turning_marks();
+    frames_requested_by_a_draw(cx, window);
     assert!(
-        frames_requested_by_a_draw(cx, window) > 0,
-        "a busy child card asked for no more frames"
+        crate::theme::turning_marks() > drawn,
+        "a busy child card drew no turning mark"
     );
 }
 

@@ -23,6 +23,10 @@ const NODE_GLOW_PEAK: f32 = 0.5;
 const NODE_GLOW_STILL: f32 = 0.32;
 pub(crate) const SETTLE: Duration = Duration::from_millis(150);
 
+pub(crate) fn ambient(period: Duration) -> Animation {
+    Animation::new(period).repeat_synced().with_max_fps(20.)
+}
+
 pub(crate) fn busy_label(
     id: ElementId,
     label: String,
@@ -33,9 +37,8 @@ pub(crate) fn busy_label(
     if cx.reduce_motion() {
         return label.into_any_element();
     }
-    let sweep = Animation::new(EMBER_SWEEP).repeat_synced();
     StyledText::new(label.clone())
-        .with_animation(id, sweep, move |_, delta| {
+        .with_animation(id, ambient(EMBER_SWEEP), move |_, delta| {
             StyledText::new(label.clone())
                 .with_highlights(ember_highlights(&label, base, ink, delta))
         })
@@ -104,8 +107,7 @@ pub(crate) fn node_glow(id: ElementId, node: Div, color: Hsla, cx: &App) -> AnyE
     if cx.reduce_motion() {
         return node.shadow(glow(NODE_GLOW_STILL)).into_any_element();
     }
-    let breathe = Animation::new(SEAL_TURN).repeat_synced();
-    node.with_animation(id, breathe, move |node, delta| {
+    node.with_animation(id, ambient(SEAL_TURN), move |node, delta| {
         node.shadow(glow(node_glow_alpha(delta)))
     })
     .into_any_element()
@@ -150,8 +152,7 @@ pub(crate) fn rail_bar(id: ElementId, color: Hsla, cx: &App) -> AnyElement {
     if cx.reduce_motion() {
         return bar.bg(color.opacity(RAIL_STILL)).into_any_element();
     }
-    let breathe = Animation::new(SEAL_TURN).repeat_synced();
-    bar.with_animation(id, breathe, move |bar, delta| {
+    bar.with_animation(id, ambient(SEAL_TURN), move |bar, delta| {
         bar.bg(color.opacity(rail_alpha(delta)))
     })
     .into_any_element()

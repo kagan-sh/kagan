@@ -195,7 +195,6 @@ impl Kagan {
     pub(super) fn load_settings(&mut self, cx: &mut Context<Self>) {
         Self::load_layout(cx);
         self.load_prefs(cx);
-        self.load_kg_on_path(cx);
         self.load_slots(cx);
         self.load_terminal_size(cx);
     }
