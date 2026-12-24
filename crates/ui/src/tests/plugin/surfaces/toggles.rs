@@ -1,7 +1,9 @@
 use std::path::Path;
 
 use gpui::{Bounds, Pixels, Role, TestAppContext};
-use kg_domain::{Op, OpResult, PluginId, PluginOp, ThreadId, ThreadOp, ThreadStatus, UiOp};
+use kg_domain::{
+    Op, OpResult, PluginId, PluginOp, Thread, ThreadId, ThreadNotify, ThreadOp, ThreadStatus, UiOp,
+};
 use serde_json::json;
 
 use super::{height_of, narrow, origin_x, run, wide};
@@ -97,14 +99,14 @@ fn install_toggles(data: &Path) {
         ),
     );
     let store = kg_store::Store::open(data.join("kagan.sqlite3")).unwrap();
-    for (id, title) in [("thr_stage_a", "Stage A"), ("thr_stage_b", "Stage B")] {
-        store
-            .put_thread(&crate::tests::kagan::acp_thread(
-                ThreadId(id.into()),
-                title,
-                ThreadStatus::Idle,
-            ))
-            .unwrap();
+    for (id, title, notify) in [
+        ("thr_stage_a", "Stage A", ThreadNotify::Default),
+        ("thr_stage_b", "Stage B", ThreadNotify::Default),
+        ("thr_muted", "Muted", ThreadNotify::Muted),
+    ] {
+        let thread =
+            crate::tests::kagan::acp_thread(ThreadId(id.into()), title, ThreadStatus::Idle);
+        store.put_thread(&Thread { notify, ..thread }).unwrap();
     }
 }
 
@@ -304,11 +306,11 @@ fn assert_header_fits(
 #[gpui::test]
 fn three_header_commands_fit_a_narrow_header_with_the_panels_open(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open_with_plugins_then(cx, install_toggles);
-    let thread = ThreadId("thr_stage_a".into());
+    let thread = ThreadId("thr_muted".into());
     let shortens = "A thread title long enough to shorten";
     rename_thread(cx, &thread, shortens);
     wide(cx, window);
-    open_thread(cx, window, "thr_stage_a");
+    open_thread(cx, window, "thr_muted");
     wait_until(cx, |cx| shows(cx, window, HEADER_FIRST));
     let whole = f32::from(bounds_of(cx, window, "thread-title").size.width);
 

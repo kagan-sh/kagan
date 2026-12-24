@@ -9,6 +9,7 @@ use gpui::{
     ParentElement as _, Role, SharedString, StatefulInteractiveElement as _, Styled as _, Window,
     div, px,
 };
+use kg_domain::{Thread, ThreadNotify};
 use kg_kit::component::ActiveTheme as _;
 use kg_kit::component::{Icon, IconName, Sizable as _, h_flex, v_flex};
 
@@ -78,7 +79,7 @@ impl Kagan {
 
     fn heading(
         &self,
-        thread: Option<&kg_domain::Thread>,
+        thread: Option<&Thread>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -101,8 +102,13 @@ impl Kagan {
         let family = cx.theme().font_family.clone();
         let title_min = thread.map_or(0., |thread| {
             let size = crate::theme::type_body(cx);
-            text_width(&thread.title, &family, size, FontWeight::SEMIBOLD, window)
-                .min(HEADER_TITLE_MIN_W)
+            let words = text_width(&thread.title, &family, size, FontWeight::SEMIBOLD, window);
+            let bell = if thread.notify == ThreadNotify::Muted {
+                space(SpaceStep::Xs, cx) + design::fixed::MARK_SLOT
+            } else {
+                0.
+            };
+            words.min(HEADER_TITLE_MIN_W) + bell
         });
         let place_min = place.as_ref().map_or(0., |place| {
             let size = crate::theme::type_caption(cx);
