@@ -6322,20 +6322,29 @@ async fn a_waiting_message_waits_for_a_turn_end_to_be_saved_before_it_is_release
     stop(&id, cx).await;
 }
 
-#[gpui::test]
-async fn stop_while_an_edit_launches_its_agent_keeps_the_agent_stopped(cx: &mut TestAppContext) {
-    let fixture = Fixture::new(cx).await;
+async fn chat_with_a_reply(
+    fixture: &Fixture,
+    session: &str,
+    cx: &mut TestAppContext,
+) -> (Agent, ThreadId) {
     let agent = fork_agent(
-        &["ses_stop_launch"],
+        &[session],
         &[
             turn(&["first"], "end_turn"),
             turn(&["later reply"], "end_turn"),
         ],
     );
-    let id = started(&fixture, &agent, cx).await;
+    let id = started(fixture, &agent, cx).await;
     send(&id, "one", cx).await;
     wait_for(&id, |kinds| ended(kinds, TurnOutcome::Completed), cx).await;
-    wait_for_points(&fixture, &id, cx);
+    wait_for_points(fixture, &id, cx);
+    (agent, id)
+}
+
+#[gpui::test]
+async fn stop_while_an_edit_launches_its_agent_keeps_the_agent_stopped(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let (_agent, id) = chat_with_a_reply(&fixture, "ses_stop_launch", cx).await;
     let (release, entered) = hold_step(&fixture, crate::workspace::Hold::Start, cx);
     let edit = user_rows(&id, cx).await[0].0;
     let editing = dispatch_edit_sent(&id, edit, "one edited", cx);
@@ -6393,17 +6402,7 @@ async fn a_drain_of_an_empty_queue_keeps_an_edits_claim(cx: &mut TestAppContext)
 #[gpui::test]
 async fn stop_during_an_edit_before_the_rewind_keeps_the_agent_stopped(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
-    let agent = fork_agent(
-        &["ses_stop_before"],
-        &[
-            turn(&["first"], "end_turn"),
-            turn(&["later reply"], "end_turn"),
-        ],
-    );
-    let id = started(&fixture, &agent, cx).await;
-    send(&id, "one", cx).await;
-    wait_for(&id, |kinds| ended(kinds, TurnOutcome::Completed), cx).await;
-    wait_for_points(&fixture, &id, cx);
+    let (agent, id) = chat_with_a_reply(&fixture, "ses_stop_before", cx).await;
     std::fs::write(agent.path("modes"), "hang_init\n").unwrap();
     std::fs::remove_file(agent.path("pid")).ok();
     let handle = fixture.workspace.handle();
@@ -6434,17 +6433,7 @@ async fn stop_during_an_edit_after_the_rewind_says_it_rewound_and_keeps_the_agen
     cx: &mut TestAppContext,
 ) {
     let fixture = Fixture::new(cx).await;
-    let agent = fork_agent(
-        &["ses_stop_after"],
-        &[
-            turn(&["first"], "end_turn"),
-            turn(&["later reply"], "end_turn"),
-        ],
-    );
-    let id = started(&fixture, &agent, cx).await;
-    send(&id, "one", cx).await;
-    wait_for(&id, |kinds| ended(kinds, TurnOutcome::Completed), cx).await;
-    wait_for_points(&fixture, &id, cx);
+    let (_agent, id) = chat_with_a_reply(&fixture, "ses_stop_after", cx).await;
     let (release, entered) = super::hold_refresh(&fixture, cx);
     let edit = user_rows(&id, cx).await[0].0;
     let editing = dispatch_edit_sent(&id, edit, "one edited", cx);
