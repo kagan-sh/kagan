@@ -5,18 +5,19 @@ use kg_domain::{
     Environment, EnvironmentProvider as Provider, EnvironmentStatus, OpError, ThreadId,
 };
 
-use crate::Workspace;
+use crate::environment::types::make_ready;
 use crate::host::database::Result;
-use crate::workspace::{closed, missing};
+use crate::workspace::core::Workspace;
+use crate::workspace::{clock::closed, clock::missing};
 
-use super::{git, provision};
+use crate::environment::provision::{git, provision};
 
 pub(crate) async fn restore(
     this: &WeakEntity<Workspace>,
     thread_id: ThreadId,
     cx: &mut AsyncApp,
 ) -> Result<Environment> {
-    let database = crate::workspace::database(this, cx)?;
+    let database = crate::workspace::clock::database(this, cx)?;
     let lookup = thread_id.clone();
     let record = database
         .call(move |store| store.thread(&lookup))
@@ -54,7 +55,7 @@ pub(crate) async fn restore(
         return Ok(environment);
     }
     let project = project.ok_or_else(|| missing("project", &environment.project_id))?;
-    let runtime = crate::workspace::runtime(this, cx)?;
+    let runtime = crate::workspace::clock::runtime(this, cx)?;
     let ready = runtime
         .spawn_blocking(move || {
             match environment.provider {
@@ -84,7 +85,7 @@ pub(crate) async fn restore(
                 }
             }
             let mut environment = environment;
-            super::make_ready(&mut environment)?;
+            make_ready(&mut environment)?;
             Ok(environment)
         })
         .await?;

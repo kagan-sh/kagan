@@ -63,7 +63,7 @@ async fn add_search_star_and_delete_round_trip(cx: &mut TestAppContext) {
     };
     assert_eq!(all[0].id, notes.id);
     let deleting = cx.update(|cx| {
-        crate::Workspace::dispatch(
+        crate::workspace::core::Workspace::dispatch(
             Op::SavedPrompt(SavedPromptOp::Delete {
                 id: other.id.clone(),
             }),
@@ -299,7 +299,7 @@ async fn deleting_a_saved_prompt_waits_for_the_person(cx: &mut TestAppContext) {
     let _fixture = Fixture::new(cx).await;
     let notes = added("Notes", "text", cx).await;
     let deleting = cx.update(|cx| {
-        crate::Workspace::dispatch(
+        crate::workspace::core::Workspace::dispatch(
             Op::SavedPrompt(SavedPromptOp::Delete {
                 id: notes.id.clone(),
             }),

@@ -3,10 +3,10 @@ use std::path::Path;
 use gpui::{AsyncApp, WeakEntity};
 use kg_domain::{EnvironmentStatus, OpError, Project, ProjectBranch, ProjectId, ProjectKind};
 
-use super::Prepared;
-use crate::Workspace;
+use crate::environment::types::{Prepared, canonical};
 use crate::host::database::{Database, Result};
 use crate::host::git::{branch_moves, place_project_branch};
+use crate::workspace::core::Workspace;
 
 pub(super) async fn project_on(
     this: &WeakEntity<Workspace>,
@@ -20,8 +20,8 @@ pub(super) async fn project_on(
             "Changing branches needs a standard project.".into(),
         ));
     }
-    let runtime = crate::workspace::runtime(this, cx)?;
-    let path = super::canonical(project.path.clone(), &runtime).await?;
+    let runtime = crate::workspace::clock::runtime(this, cx)?;
+    let path = canonical(project.path.clone(), &runtime).await?;
     let moves = {
         let path = path.clone();
         let requested = requested.clone();
@@ -30,7 +30,7 @@ pub(super) async fn project_on(
             .await
     };
     if moves {
-        let database = crate::workspace::database(this, cx)?;
+        let database = crate::workspace::clock::database(this, cx)?;
         let occupied = checkout_in_use(&database, &project.id, &path).await?;
         let path = path.clone();
         let requested = requested.clone();

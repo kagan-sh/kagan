@@ -4,44 +4,40 @@ pub(crate) mod archive;
 mod conversation;
 mod details;
 pub(crate) mod extra;
+mod failure;
 mod files;
 pub(crate) mod finish;
 mod fork;
 mod gitdir;
-mod halt;
-mod interaction;
+pub(crate) mod halt;
+pub(crate) mod input;
+pub(crate) mod interaction;
+pub(crate) mod lookup;
 pub(crate) mod notify;
 mod options;
 mod parent;
-mod program;
+pub(crate) mod program;
 pub(crate) mod queue;
 mod read;
 mod run;
 mod search;
+pub(crate) mod state;
 pub(crate) mod terminal;
 pub(crate) mod turn_state;
 
-pub(crate) use agent::note_with;
-pub(crate) use archive::sweep_archived;
-
-pub(crate) use extra::Extras;
-pub(crate) use finish::StopReason;
-pub(crate) use gitdir::linked_git_common_dir;
-pub(crate) use halt::{retire, stop};
-pub(crate) use interaction::Raised;
-pub(crate) use interaction::{Ask, Question, answer, cancel, clear_pending, raise, withdraw};
+pub(crate) use halt::stop;
+pub(crate) use interaction::{Ask, answer, cancel};
 pub(crate) use options::choose as choose_options;
 #[cfg(test)]
 pub(crate) use program::ResolveError;
-pub(crate) use program::{AcpForwardedOptions, resolve_acp, resolve_program};
 pub(crate) use read::{wait, wait_event};
-pub(crate) use run::{PreparedRun, commit as commit_run, start_run};
+pub(crate) use run::{commit as commit_run, start_run};
 pub(crate) use search::search;
+pub(crate) use state::StopReason;
 pub(crate) use terminal::exited;
 #[cfg(test)]
 pub(crate) use terminal::remember;
 pub(crate) use terminal::start_again;
-pub(crate) use terminal::{Run, Shown, Watch};
 
 use gpui::{App, AsyncApp, Entity, Task, WeakEntity};
 use kg_domain::{
@@ -50,8 +46,13 @@ use kg_domain::{
 };
 
 use crate::host::database::{Database, Result};
-use crate::workspace::{closed, missing, runtime, time};
-use crate::{Requester, Thread, Workspace};
+use crate::thread::acp::ops::{cancel as acp_cancel, option as acp_option};
+use crate::thread::acp::prompt::prompt as acp_prompt;
+use crate::thread::acp::send::not_a_terminal;
+use crate::thread::input::type_text;
+use crate::thread::lookup::{clean_title, link, thread};
+use crate::workspace::{clock::closed, clock::missing, clock::runtime, clock::time};
+use crate::{workspace::core::Workspace, workspace::waiting::Requester};
 
 use archive::{archive, delete, delete_archived, delete_archived_many, unarchive};
 
@@ -103,7 +104,7 @@ pub(crate) fn run_with_options(
                         choose_options(&this, id, &options, requester, cx).await?;
                     }
                     if let Some(text) = &prompt {
-                        acp::prompt(&this, id, text, Vec::new(), origin, cx).await?;
+                        acp_prompt(&this, id, text, Vec::new(), origin, cx).await?;
                     }
                 }
                 Ok(result)
@@ -152,7 +153,7 @@ async fn mark_read(
     database
         .call(move |store| store.mark_read(&lookup, at))
         .await?;
-    crate::workspace::hold(this, crate::workspace::Hold::Read, cx).await;
+    crate::workspace::core::hold(this, crate::workspace::core::Hold::Read, cx).await;
     this.update(cx, |workspace, cx| {
         if let Some(thread) = workspace.threads.get(&id) {
             thread.update(cx, |thread, cx| {
@@ -164,7 +165,7 @@ async fn mark_read(
         workspace.touch();
     })
     .map_err(closed)?;
-    crate::workspace::changed(this, cx)?;
+    crate::workspace::clock::changed(this, cx)?;
     Ok(OpResult::Done)
 }
 
@@ -180,7 +181,7 @@ async fn set_metadata(
     database
         .call(move |store| store.set_thread_metadata(&id, &plugin_id, &value))
         .await?;
-    crate::workspace::changed(this, cx)?;
+    crate::workspace::clock::changed(this, cx)?;
     Ok(OpResult::Done)
 }
 
@@ -239,9 +240,9 @@ pub(crate) async fn dispatch_thread(
             queue::edit(this, &id, message, text, cx).await
         }
         ThreadOp::Unqueue { id, message } => queue::remove(this, &id, message, cx).await,
-        ThreadOp::Cancel { id } => acp::cancel(this, &id, cx).await,
+        ThreadOp::Cancel { id } => acp_cancel(this, &id, cx).await,
         ThreadOp::Option { id, option, value } => {
-            acp::option(this, &id, &option, &value, requester, cx).await
+            acp_option(this, &id, &option, &value, requester, cx).await
         }
         ThreadOp::Turn(op) => terminal::turn_hook(this, op, cx).await,
         ThreadOp::Terminal(op) => extra::run(this, op, cx).await,
@@ -340,26 +341,8 @@ pub(crate) async fn rename_once(
     title: String,
     cx: &mut AsyncApp,
 ) -> Result<OpResult> {
-    let database = crate::workspace::database(this, cx)?;
+    let database = crate::workspace::clock::database(this, cx)?;
     rename(this, database, id, title, false, cx).await
-}
-
-pub(crate) fn clean_title(title: &str) -> Result<String> {
-    let title: String = title
-        .chars()
-        .filter(|ch| !kg_domain::unsafe_char(*ch))
-        .collect();
-    let title = title.trim();
-    if title.is_empty() {
-        return Err(OpError::Invalid("a thread needs a title".into()));
-    }
-    if title.chars().count() > kg_domain::TITLE_MAX {
-        return Err(OpError::Invalid(format!(
-            "a thread title is longer than {} characters",
-            kg_domain::TITLE_MAX
-        )));
-    }
-    Ok(title.to_owned())
 }
 
 async fn rename(
@@ -493,37 +476,6 @@ async fn move_thread(
     ))
 }
 
-pub(crate) fn link(
-    this: &WeakEntity<Workspace>,
-    id: &ThreadId,
-    cx: &mut AsyncApp,
-) -> Result<kg_domain::Link> {
-    Ok(thread(this, id, cx)?.read_with(cx, |thread, _| thread.record.link))
-}
-
-pub(crate) async fn type_text(
-    this: &WeakEntity<Workspace>,
-    id: &ThreadId,
-    text: &str,
-    origin: Option<MessageOrigin>,
-    cx: &mut AsyncApp,
-) -> Result<OpResult> {
-    if text.is_empty() {
-        return Err(OpError::Invalid("send needs text".into()));
-    }
-    if text.len() > kg_domain::TEXT_MAX {
-        return Err(OpError::Invalid(format!(
-            "send is {} bytes; the cap is {} MiB",
-            text.len(),
-            kg_domain::TEXT_MAX >> 20
-        )));
-    }
-    if link(this, id, cx)? == kg_domain::Link::Acp {
-        return acp::prompt(this, id, text, Vec::new(), origin, cx).await;
-    }
-    terminal::send(this, id.clone(), text, origin, cx).await
-}
-
 async fn terminal_op(
     this: &WeakEntity<Workspace>,
     op: ThreadOp,
@@ -545,8 +497,8 @@ async fn terminal_op(
         return match &op {
             ThreadOp::Input {
                 text, attachments, ..
-            } => acp::prompt(this, &id, text, attachments.clone(), origin, cx).await,
-            _ => Err(acp::not_a_terminal()),
+            } => acp_prompt(this, &id, text, attachments.clone(), origin, cx).await,
+            _ => Err(not_a_terminal()),
         };
     }
     if let ThreadOp::Input { attachments, .. } = &op
@@ -557,90 +509,4 @@ async fn terminal_op(
         ));
     }
     terminal::run(this, &id, terminal, op, cx)
-}
-
-pub(crate) async fn start_program(
-    this: &WeakEntity<Workspace>,
-    thread: &Entity<Thread>,
-    start: agent::Start,
-    cx: &mut AsyncApp,
-) -> Result<()> {
-    let id = thread.read_with(cx, |thread, _| thread.record.id.clone());
-    if link(this, &id, cx)? == kg_domain::Link::Acp {
-        return acp::start(this, thread, start, acp::Open::Stored, cx).await;
-    }
-    terminal::start(this, thread, start, cx).await
-}
-
-pub(crate) fn thread(
-    this: &WeakEntity<Workspace>,
-    id: &ThreadId,
-    cx: &mut AsyncApp,
-) -> Result<Entity<Thread>> {
-    this.update(cx, |workspace, _| workspace.threads.get(id).cloned())
-        .map_err(closed)?
-        .ok_or_else(|| missing("thread", id))
-}
-
-pub(crate) async fn ready_environment(
-    database: &Database,
-    id: &ThreadId,
-) -> Result<kg_domain::Environment> {
-    let lookup = id.clone();
-    let record = database
-        .call(move |store| store.thread(&lookup))
-        .await?
-        .ok_or_else(|| missing("thread", id))?;
-    let environment_id = record
-        .environment_id
-        .ok_or_else(|| OpError::Invalid("thread has no environment".into()))?;
-    let lookup = environment_id.clone();
-    let environment = database
-        .call(move |store| store.environment(&lookup))
-        .await?
-        .ok_or_else(|| missing("environment", &environment_id))?;
-    if environment.status != kg_domain::EnvironmentStatus::Ready {
-        return Err(OpError::Failed("environment is not ready".into()));
-    }
-    Ok(environment)
-}
-
-pub(crate) fn child_notice(title: &str, error: Option<&str>, before_turn: bool) -> String {
-    let because = error.map_or_default(|error| format!(": {error}"));
-    if before_turn {
-        format!("Child thread \"{title}\" failed before its first turn{because}.")
-    } else {
-        format!("Child thread \"{title}\" failed{because}.")
-    }
-}
-
-pub(crate) fn thread_folder(
-    this: &WeakEntity<Workspace>,
-    thread: &Entity<Thread>,
-    cx: &mut AsyncApp,
-) -> Result<std::path::PathBuf> {
-    let environment = thread.read_with(cx, |thread, _| thread.record.environment_id.clone());
-    this.update(cx, |workspace, cx| {
-        environment
-            .as_ref()
-            .and_then(|id| workspace.environments.get(id))
-            .map(|environment| environment.read(cx).record.path.clone())
-    })
-    .map_err(closed)?
-    .ok_or_else(|| OpError::Invalid("the thread has no folder".into()))
-}
-
-pub(crate) async fn record_start_failure(
-    this: &WeakEntity<Workspace>,
-    thread: &Entity<Thread>,
-    error: OpError,
-    cx: &mut AsyncApp,
-) -> Result<()> {
-    let id = thread.read_with(cx, |thread, _| thread.record.id.clone());
-    let kinds = vec![kg_domain::EventKind::Failed {
-        error: Some(error.to_string()),
-    }];
-    Workspace::events(this, id, kinds, cx).await?;
-    halt::status(this, thread, kg_domain::ThreadStatus::Error, cx).await?;
-    Err(error)
 }

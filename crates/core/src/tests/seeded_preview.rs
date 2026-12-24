@@ -7,7 +7,9 @@ use kg_domain::{
 use serde_json::json;
 
 use super::{Fixture, idle_thread, open_at};
-use crate::{NO_ONE_HERE, Workspace, seed_preview};
+use crate::{
+    workspace::core::Workspace, workspace::data::seed_preview, workspace::questions::NO_ONE_HERE,
+};
 
 // The same open the app does at start, on a folder made by `seed_preview`.
 #[gpui::test]

@@ -3,11 +3,11 @@ use std::time::Duration;
 use gpui::{AsyncApp, WeakEntity};
 use kg_domain::{EventKind, OpError, OptionChoice, ThreadId, ThreadOption, ThreadStatus};
 
-use crate::Requester;
-use crate::Workspace;
-use crate::WorkspaceEvent;
 use crate::host::database::Result;
-use crate::workspace::closed;
+use crate::workspace::clock::closed;
+use crate::workspace::core::Workspace;
+use crate::workspace::core::WorkspaceEvent;
+use crate::workspace::waiting::Requester;
 
 // The agent names its session, and its options, before the first prompt. A start that never
 // answers is already failed by its own 30 s deadline; this is the backstop for everything after it.
@@ -42,7 +42,7 @@ pub(crate) async fn choose(
         .await
         {
             Ok(Some(later)) => later,
-            Ok(None) => match super::acp::last_options(this, id, cx).await {
+            Ok(None) => match crate::thread::acp::option::last_options(this, id, cx).await {
                 Ok(options) => options,
                 Err(error) => return failed(this, id, error, cx).await,
             },
@@ -84,8 +84,15 @@ pub(crate) async fn choose(
         if current {
             continue;
         }
-        if let Err(error) =
-            super::acp::option(this, id, &choice.id, &choice.value, requester.clone(), cx).await
+        if let Err(error) = crate::thread::acp::ops::option(
+            this,
+            id,
+            &choice.id,
+            &choice.value,
+            requester.clone(),
+            cx,
+        )
+        .await
         {
             return failed(this, id, error, cx).await;
         }
@@ -184,11 +191,11 @@ async fn wait_for(
         })
         .map_err(closed)?;
     // The event may have landed between the start and this subscription, so the log is read too.
-    let logged = super::acp::last_options(this, id, cx).await?;
+    let logged = crate::thread::acp::option::last_options(this, id, cx).await?;
     if wanted(&logged) {
         return Ok(Some(logged));
     }
-    let runtime = crate::workspace::runtime(this, cx)?;
+    let runtime = crate::workspace::clock::runtime(this, cx)?;
     let deadline = runtime.timer(within);
     futures::pin_mut!(deadline);
     loop {

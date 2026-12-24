@@ -6,13 +6,15 @@ use kg_domain::{
     Timestamp, prefs,
 };
 
-use super::{forget, names, refused, room_to_vacuum};
+use super::shared::{forget, names, refused, room_to_vacuum};
 
 use crate::environment;
 use crate::host::database::{Database, Result};
 use crate::runtime::Runtime;
-use crate::workspace::{DeleteAnswer, closed, time};
-use crate::{Requester, Workspace, WorkspaceEvent};
+use crate::workspace::{clock::closed, clock::time, waiting::DeleteAnswer};
+use crate::{
+    workspace::core::Workspace, workspace::core::WorkspaceEvent, workspace::waiting::Requester,
+};
 
 const DAY_MILLIS: i64 = 86_400_000;
 
@@ -46,7 +48,7 @@ async fn delete_archived_in(
     requester: Option<Requester>,
     cx: &mut AsyncApp,
 ) -> Result<OpResult> {
-    let runtime = crate::workspace::runtime(this, cx)?;
+    let runtime = crate::workspace::clock::runtime(this, cx)?;
     loop {
         let set = selected(database, want.as_ref()).await?;
         if set.count == 0 && set.skipped == 0 {
@@ -58,8 +60,12 @@ async fn delete_archived_in(
             ));
         }
         let question = question(&set, &runtime).await;
-        let answer =
-            crate::workspace::ask_archived_delete(question.clone(), requester.clone(), cx).await;
+        let answer = crate::workspace::questions::ask_archived_delete(
+            question.clone(),
+            requester.clone(),
+            cx,
+        )
+        .await;
         // A restore, an archive, or a folder change leaves the set behind: ask again with the
         // words the set now has. The commit passes the asked set's folders, so `delete_threads`
         // refuses a folder that changed after the question.
@@ -91,7 +97,7 @@ async fn commit_archived(
     archived: Archived,
     cx: &mut AsyncApp,
 ) -> Result<(usize, u64, usize, Space)> {
-    crate::workspace::hold(this, crate::workspace::Hold::Delete, cx).await;
+    crate::workspace::core::hold(this, crate::workspace::core::Hold::Delete, cx).await;
     this.update(cx, |workspace, cx| {
         workspace.freeing_space = true;
         cx.emit(WorkspaceEvent::Changed);
@@ -136,7 +142,7 @@ struct Archived {
     roots: Vec<ThreadId>,
     count: usize,
     history: u64,
-    folders: Vec<environment::Retirement>,
+    folders: Vec<environment::types::Retirement>,
     expected: Vec<EnvironmentId>,
     skipped: usize,
 }
@@ -196,7 +202,7 @@ async fn selected(database: &Database, want: Option<&BTreeSet<ThreadId>>) -> Res
             }
             archived.retain(|thread| !kept.contains(&thread.id));
             let mut expected = BTreeSet::new();
-            let mut folders: Vec<environment::Retirement> = Vec::new();
+            let mut folders: Vec<environment::types::Retirement> = Vec::new();
             for (_, found) in store.personal_folders_of(&deletable_roots)? {
                 for folder in found {
                     if !expected.insert(folder.id.clone()) {
@@ -205,7 +211,7 @@ async fn selected(database: &Database, want: Option<&BTreeSet<ThreadId>>) -> Res
                     let project = store
                         .project(&folder.project_id)?
                         .map(|project| project.path);
-                    folders.push(environment::Retirement {
+                    folders.push(environment::types::Retirement {
                         environment: folder,
                         project: project.unwrap_or_default(),
                     });
@@ -272,7 +278,7 @@ pub(crate) async fn sweep_archived(
     this: &WeakEntity<Workspace>,
     cx: &mut AsyncApp,
 ) -> Result<bool> {
-    let database = crate::workspace::database(this, cx)?;
+    let database = crate::workspace::clock::database(this, cx)?;
     let days = database
         .call(|store| {
             let on = store
@@ -378,7 +384,7 @@ async fn shrink(
     if !room_to_vacuum(needs, crate::host::disk::free_bytes(&data_dir)) {
         return Ok(Space::Kept { needs });
     }
-    crate::workspace::hold(this, crate::workspace::Hold::Vacuum, cx).await;
+    crate::workspace::core::hold(this, crate::workspace::core::Hold::Vacuum, cx).await;
     database.call(kg_store::Store::vacuum).await?;
     Ok(Space::Shrunk(database.call(|store| store.bytes()).await?))
 }

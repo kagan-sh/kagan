@@ -4,7 +4,7 @@ use gpui::TestAppContext;
 use kg_domain::*;
 use kg_store::{ScreenRow, Store};
 
-use crate::Workspace;
+use crate::workspace::core::Workspace;
 
 use super::{
     Fixture, archive, expect_thread, finish_quit, idle_thread, op, pid_of, program, screen_of,
@@ -351,8 +351,8 @@ async fn an_omission_is_announced_when_the_screen_settles(cx: &mut TestAppContex
         move |cx| {
             cx.subscribe(
                 &workspace,
-                move |workspace, event: &crate::WorkspaceEvent, cx| {
-                    if matches!(event, crate::WorkspaceEvent::Changed)
+                move |workspace, event: &crate::workspace::core::WorkspaceEvent, cx| {
+                    if matches!(event, crate::workspace::core::WorkspaceEvent::Changed)
                         && workspace.read(cx).screen_note(&id) == Some(note)
                     {
                         announced.set(true);
@@ -681,7 +681,7 @@ async fn a_screen_of_a_long_archived_thread_is_dropped_at_start(cx: &mut TestApp
     let dir = fixture.dir.path().to_path_buf();
     let fixture = fixture
         .restart(cx, move |store| {
-            let now = crate::workspace::now();
+            let now = crate::workspace::clock::now();
             for (id, archived) in [("thr_long_ago", Timestamp(1)), ("thr_just_now", now)] {
                 let mut record = idle_thread(id, project.clone());
                 record.archived_at = Some(archived);

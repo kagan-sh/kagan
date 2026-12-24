@@ -1,31 +1,28 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use gpui::{AsyncApp, WeakEntity};
+use gpui::{AsyncApp, Entity, WeakEntity};
 use kg_domain::{
     Environment, EnvironmentId, EnvironmentProvider as Provider, EnvironmentStatus, EventKind,
     NoticeSeverity, OpError, ProjectId,
 };
 
-use crate::Workspace;
 use crate::host::database::Result;
-use crate::workspace::{closed, missing, time};
+use crate::workspace::core::Workspace;
+use crate::workspace::{clock::closed, clock::missing, clock::time};
 
-use super::{git, personal, script};
+use super::{personal, script};
+use crate::environment::provision::git;
+use crate::environment::types::Retirement;
 
 const GRACE: i64 = 10_000;
-
-pub(crate) struct Retirement {
-    pub(crate) environment: Environment,
-    pub(crate) project: PathBuf,
-}
 
 // Called once at startup for unreleased saved screens; later sweeps delete only what they release.
 pub(crate) async fn drop_expired_screens(
     this: &WeakEntity<Workspace>,
     cx: &mut AsyncApp,
 ) -> Result<()> {
-    let database = crate::workspace::database(this, cx)?;
+    let database = crate::workspace::clock::database(this, cx)?;
     let archived_before = time(this, cx)?.0.saturating_sub(GRACE);
     database
         .call(move |store| store.delete_archived_screens(archived_before))
@@ -35,8 +32,12 @@ pub(crate) async fn drop_expired_screens(
 pub(crate) async fn sweep(
     this: &WeakEntity<Workspace>,
     cx: &mut AsyncApp,
-) -> Result<(bool, Vec<Retirement>)> {
-    let database = crate::workspace::database(this, cx)?;
+) -> Result<(
+    bool,
+    Vec<Retirement>,
+    Vec<Entity<crate::workspace::entity::Thread>>,
+)> {
+    let database = crate::workspace::clock::database(this, cx)?;
     let (records, environments) = database
         .call(|store| {
             let paths: BTreeMap<ProjectId, PathBuf> = store
@@ -60,10 +61,6 @@ pub(crate) async fn sweep(
             release_archived(workspace, &records, archived_before, cx)
         })
         .map_err(closed)?;
-    for thread in retiring {
-        crate::thread::retire(this, &thread, cx).await?;
-        changed = true;
-    }
     let mut retirements = Vec::new();
     for (mut environment, project) in environments {
         if environment.status != EnvironmentStatus::Ready || !environment.provider.managed() {
@@ -106,7 +103,7 @@ pub(crate) async fn sweep(
             .call(move |store| store.delete_archived_screens(archived_before))
             .await?;
     }
-    Ok((changed, retirements))
+    Ok((changed, retirements, retiring))
 }
 
 fn release_archived(
@@ -114,7 +111,7 @@ fn release_archived(
     records: &[kg_domain::Thread],
     archived_before: i64,
     cx: &mut gpui::Context<Workspace>,
-) -> (Vec<gpui::Entity<crate::Thread>>, bool) {
+) -> (Vec<gpui::Entity<crate::workspace::entity::Thread>>, bool) {
     let mut retiring = Vec::new();
     let mut dropped = false;
     for record in records {
@@ -125,10 +122,10 @@ fn release_archived(
             continue;
         }
         if let Some(run) = workspace.runs.get_mut(&record.id) {
-            let ended = matches!(run.shown, Some(crate::thread::Shown::Ended(_)));
+            let ended = matches!(run.shown, Some(crate::thread::state::Shown::Ended(_)));
             dropped |= ended;
             if run.release() {
-                cx.emit(crate::WorkspaceEvent::Changed);
+                cx.emit(crate::workspace::core::WorkspaceEvent::Changed);
                 workspace.touch();
             } else if ended {
                 workspace.touch();
@@ -177,7 +174,7 @@ pub(crate) async fn leftovers(
             Ok(destroyed)
         })
         .await?;
-    let runtime = crate::workspace::runtime(this, cx)?;
+    let runtime = crate::workspace::clock::runtime(this, cx)?;
     Ok(runtime
         .spawn_blocking(move || {
             destroyed
@@ -193,7 +190,7 @@ pub(crate) async fn remove_again(
     id: EnvironmentId,
     cx: &mut AsyncApp,
 ) -> Result<kg_domain::OpResult> {
-    let database = crate::workspace::database(this, cx)?;
+    let database = crate::workspace::clock::database(this, cx)?;
     let lookup = id.clone();
     let found = database
         .call(move |store| {
@@ -416,7 +413,7 @@ pub(crate) async fn finish_removal(
         workspace.removing.remove(&id);
     })
     .map_err(closed)?;
-    let database = crate::workspace::database(this, cx)?;
+    let database = crate::workspace::clock::database(this, cx)?;
     if let Err(error) = &outcome {
         let reason = removal_refusal(&environment.path, error, RETRY);
         let notice = reason.clone();

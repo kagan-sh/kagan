@@ -1,7 +1,7 @@
 use gpui::TestAppContext;
 use kg_domain::*;
 
-use crate::Workspace;
+use crate::workspace::core::Workspace;
 
 use super::{
     Fixture, answer_approve, archive, dispatch_delete, environment_of, hold_delete, hold_removal,

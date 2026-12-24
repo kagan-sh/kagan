@@ -1,7 +1,7 @@
 use gpui::Context;
 use kg_domain::Keymap;
 
-use super::{Workspace, WorkspaceEvent};
+use crate::workspace::core::{Workspace, WorkspaceEvent};
 
 impl Workspace {
     /// Built-in shortcut overrides last read or written by a keymap operation.

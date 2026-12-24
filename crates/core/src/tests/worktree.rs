@@ -4,7 +4,7 @@ use kg_domain::*;
 use serde_json::json;
 
 #[cfg(unix)]
-use crate::Workspace;
+use crate::workspace::core::Workspace;
 
 #[cfg(unix)]
 use super::git_in;
@@ -1646,7 +1646,7 @@ async fn hidden_caller_owned_stopped_clean_thread_deletes_without_approval(
                 id: child.id.clone(),
                 approval_thread_id: Some(caller.id.clone()),
             }),
-            Some(crate::Requester::new(gone)),
+            Some(crate::workspace::waiting::Requester::new(gone)),
             cx,
         )
     });
@@ -1682,7 +1682,7 @@ async fn hidden_caller_owned_thread_with_dependent_requires_approval(cx: &mut Te
     stop_and_wait(&child.id, cx).await;
     let (gone_sender, gone) = async_channel::bounded::<()>(1);
     let (questions, asked) = async_channel::unbounded();
-    let requester = crate::Requester::new(gone).waiting_on(questions);
+    let requester = crate::workspace::waiting::Requester::new(gone).waiting_on(questions);
     let deleting = cx.update(|cx| {
         Workspace::dispatch_for(
             Op::Thread(ThreadOp::Delete {

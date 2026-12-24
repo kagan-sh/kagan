@@ -7,19 +7,24 @@ use kg_domain::{
     EnvironmentStatus, OpError, Project, ProjectId, ProjectKind,
 };
 
-use crate::Workspace;
+use crate::environment::provision::{ProvisionMiss, abandon_worktree, provision};
+use crate::environment::types::canonical;
 use crate::host::database::{Database, Result};
-use crate::workspace::{closed, id, missing};
+use crate::workspace::core::Workspace;
+use crate::workspace::{clock::closed, clock::id, clock::missing};
 
 mod checkout;
 mod maintenance;
 mod personal;
+mod provision;
 mod restore;
 mod script;
+pub(crate) mod types;
+pub(crate) use types::Prepared;
 
 pub(crate) use maintenance::{
-    Retirement, drop_expired_screens, finish_removal, leftovers, removal_refusal, remove_again,
-    remove_folder, sweep,
+    drop_expired_screens, finish_removal, leftovers, removal_refusal, remove_again, remove_folder,
+    sweep,
 };
 pub(crate) use personal::{describe, personal_folders};
 pub(crate) use restore::restore;
@@ -29,35 +34,6 @@ pub(crate) use script::pinned_setup;
 pub(crate) use script::run_script;
 #[cfg(test)]
 pub(crate) use script::{SetupEnd, become_ready, shell_from};
-
-pub(crate) enum Prepared {
-    Reuse(EnvironmentId),
-    Inherit(EnvironmentId),
-    Checkout(PathBuf),
-    Managed(Provisioned),
-}
-
-pub(crate) struct Provisioned {
-    pub(crate) environment: Environment,
-    notices: Vec<String>,
-}
-
-enum ProvisionMiss {
-    Discard(OpError),
-    Keep(Box<(Environment, OpError)>),
-}
-
-impl From<OpError> for ProvisionMiss {
-    fn from(error: OpError) -> Self {
-        Self::Discard(error)
-    }
-}
-
-impl From<std::io::Error> for ProvisionMiss {
-    fn from(error: std::io::Error) -> Self {
-        Self::Discard(error.into())
-    }
-}
 
 async fn setup_consent(
     database: &Database,
@@ -72,18 +48,6 @@ async fn setup_consent(
         .and_then(|value| serde_json::from_value(value).ok())
 }
 
-impl ProvisionMiss {
-    fn into_error(self) -> OpError {
-        match self {
-            Self::Discard(error) => error,
-            Self::Keep(kept) => {
-                let (_, error) = *kept;
-                error
-            }
-        }
-    }
-}
-
 pub(crate) async fn prepare(
     this: &WeakEntity<Workspace>,
     project: &Project,
@@ -95,7 +59,7 @@ pub(crate) async fn prepare(
     let (provider, base) = match spec {
         EnvironmentSpec::Reuse { environment_id } => return Ok(Prepared::Reuse(environment_id)),
         EnvironmentSpec::ProjectDefault => {
-            let runtime = crate::workspace::runtime(this, cx)?;
+            let runtime = crate::workspace::clock::runtime(this, cx)?;
             return Ok(Prepared::Checkout(
                 canonical(project.path.clone(), &runtime).await?,
             ));
@@ -161,7 +125,7 @@ pub(crate) async fn prepare(
     Workspace::refresh(this, cx).await?;
     let project_path = project.path.clone();
     let pending = environment.clone();
-    let runtime = crate::workspace::runtime(this, cx)?;
+    let runtime = crate::workspace::clock::runtime(this, cx)?;
     match runtime
         .spawn_blocking(move || provision(&project_path, pending, &variables, consent.as_ref()))
         .await
@@ -233,12 +197,6 @@ async fn reserve_path(database: &Database, mut environment: Environment) -> Resu
             Ok(environment)
         })
         .await
-}
-
-async fn canonical(path: PathBuf, runtime: &crate::runtime::Runtime) -> Result<PathBuf> {
-    Ok(runtime
-        .spawn_blocking(move || dunce::canonicalize(path))
-        .await?)
 }
 
 fn slug(value: &str, fallback: &str) -> String {
@@ -327,7 +285,7 @@ async fn retry_setup(
     let branch = existing.branch.clone().unwrap_or_default();
     let project_id = existing.project_id.clone();
     let leftover = existing.clone();
-    let runtime = crate::workspace::runtime(this, cx)?;
+    let runtime = crate::workspace::clock::runtime(this, cx)?;
     match runtime
         .spawn_blocking(move || script::become_ready(existing, &variables, consent.as_ref()))
         .await
@@ -436,179 +394,6 @@ pub(crate) async fn commit(
     }
 }
 
-fn provision(
-    project: &Path,
-    mut environment: Environment,
-    variables: &[(OsString, OsString)],
-    consent: Option<&kg_domain::SetupConsent>,
-) -> std::result::Result<Provisioned, ProvisionMiss> {
-    match environment.provider {
-        Provider::Project => {}
-        Provider::Personal => std::fs::create_dir_all(&environment.path)?,
-        Provider::Worktree => {
-            if !crate::host::git::is_repository(project) {
-                return Err(OpError::Invalid(format!(
-                    "{} is not a git repository, so it has no worktree; run in the project folder instead (--environment project-default)",
-                    project.display()
-                ))
-                .into());
-            }
-            let requested = environment
-                .branch
-                .clone()
-                .ok_or_else(|| OpError::Invalid("worktree has no branch".into()))?;
-            if !kg_domain::valid_branch(&requested) {
-                return Err(
-                    OpError::Invalid(format!("branch name {requested} is not allowed")).into(),
-                );
-            }
-            let branches = crate::host::git::branch_list(project)?;
-            if let Some(base) = environment.base_branch.as_deref() {
-                // A branch, or a commit when HEAD is detached.
-                if !kg_domain::valid_branch(base) {
-                    return Err(OpError::Invalid(format!(
-                        "base {base} is not a branch or commit in this repository"
-                    ))
-                    .into());
-                }
-                let known = branches.names.iter().any(|name| name == base)
-                    || crate::host::git::git(
-                        project,
-                        &[
-                            "rev-parse",
-                            "--verify",
-                            "--quiet",
-                            "--end-of-options",
-                            &format!("{base}^{{commit}}"),
-                        ],
-                    )
-                    .is_ok();
-                if !known {
-                    return Err(OpError::Invalid(format!(
-                        "base {base} is not a branch or commit in this repository"
-                    ))
-                    .into());
-                }
-            } else {
-                environment.base_branch = branches.current;
-            }
-            let base = environment
-                .base_branch
-                .clone()
-                .unwrap_or_else(|| "HEAD".into());
-            let branch = unique_branch(project, &requested)?;
-            environment.branch = Some(branch.clone());
-            if let Some(parent) = environment.path.parent() {
-                std::fs::create_dir_all(parent)?;
-            }
-            if let Err(error) = git(
-                project,
-                &["worktree", "add", "-b", &branch, "--no-track"],
-                Some(&environment.path),
-                Some(&base),
-            ) {
-                abandon_worktree(project, &environment.path, &branch);
-                return Err(error.into());
-            }
-            return settle_setup(project, environment, variables, consent);
-        }
-    }
-    make_ready(&mut environment)?;
-    Ok(Provisioned {
-        environment,
-        notices: Vec::new(),
-    })
-}
-
-// Points the environment at its canonical folder and marks it ready; on failure it is unchanged.
-fn make_ready(environment: &mut Environment) -> std::io::Result<()> {
-    environment.path = dunce::canonicalize(&environment.path)?;
-    environment.status = EnvironmentStatus::Ready;
-    environment.retire_at = None;
-    environment.error = None;
-    Ok(())
-}
-
-fn settle_setup(
-    project: &Path,
-    environment: Environment,
-    variables: &[(OsString, OsString)],
-    consent: Option<&kg_domain::SetupConsent>,
-) -> std::result::Result<Provisioned, ProvisionMiss> {
-    let path = environment.path.clone();
-    let branch = environment.branch.clone().unwrap_or_default();
-    match script::become_ready(environment, variables, consent) {
-        script::SetupEnd::Ready(done) => Ok(done),
-        script::SetupEnd::Failed(kept) => Err(ProvisionMiss::Keep(kept)),
-        script::SetupEnd::Mismatch(error) => {
-            abandon_worktree(project, &path, &branch);
-            Err(error.into())
-        }
-    }
-}
-
-fn git(project: &Path, args: &[&str], path: Option<&Path>, trailing: Option<&str>) -> Result<()> {
-    let mut owned: Vec<String> = args.iter().copied().map(str::to_owned).collect();
-    if path.is_some() || trailing.is_some() {
-        owned.push("--".into());
-    }
-    if let Some(path) = path {
-        owned.push(path.display().to_string());
-    }
-    if let Some(trailing) = trailing {
-        owned.push(trailing.to_owned());
-    }
-    let refs: Vec<&str> = owned.iter().map(String::as_str).collect();
-    crate::host::git::git(project, &refs).map(|_| ())
-}
-
-fn unique_branch(project: &Path, name: &str) -> Result<String> {
-    if branch_free(project, name)? {
-        return Ok(name.to_owned());
-    }
-    for suffix in 2..100 {
-        let candidate = format!("{name}-{suffix}");
-        if kg_domain::valid_branch(&candidate) && branch_free(project, &candidate)? {
-            return Ok(candidate);
-        }
-    }
-    Err(OpError::Failed(format!("branch {name} is already used")))
-}
-
-// A name is only free when no branch, tag or pseudo-ref answers to it: git calls such a
-// ref ambiguous, and the opencode CLI leaves a `.git/opencode` file behind.
-fn branch_free(project: &Path, name: &str) -> Result<bool> {
-    let output =
-        crate::host::git::git_captured(project, &["rev-parse", "--verify", "--quiet", name], None)?;
-    match output.code {
-        0 => Ok(false),
-        // `--quiet` exits 1 only when no rev answers to the name.
-        1 => Ok(true),
-        _ => Err(crate::host::git::failed(&output)),
-    }
-}
-
-fn abandon_worktree(project: &Path, path: &Path, branch: &str) {
-    if let Err(error) = git(
-        project,
-        &["worktree", "remove", "--force"],
-        Some(path),
-        None,
-    ) {
-        crate::log::error(format_args!(
-            "could not remove worktree {}: {error}",
-            path.display()
-        ));
-    }
-    if path.exists()
-        && let Err(error) = std::fs::remove_dir_all(path)
-    {
-        crate::log::error(format_args!("could not remove {}: {error}", path.display()));
-    }
-    if let Err(error) = git(project, &["branch", "-D"], None, Some(branch)) {
-        crate::log::error(format_args!("could not delete branch {branch}: {error}"));
-    }
-}
 #[cfg(test)]
 mod tests;
 

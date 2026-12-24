@@ -13,7 +13,7 @@ use kg_domain::{
 use serde_json::{Value, json};
 
 use super::Fixture;
-use crate::Workspace;
+use crate::workspace::core::Workspace;
 
 #[derive(Clone)]
 struct Endpoint {
@@ -142,7 +142,8 @@ fn past() -> i64 {
 }
 
 async fn op(cx: &mut TestAppContext, op: Op) -> Result<OpResult, OpError> {
-    cx.update(|cx| crate::Workspace::dispatch(op, cx)).await
+    cx.update(|cx| crate::workspace::core::Workspace::dispatch(op, cx))
+        .await
 }
 
 async fn set_enabled(cx: &mut TestAppContext, on: bool) {
@@ -166,7 +167,7 @@ async fn show(cx: &mut TestAppContext, usage: UsageOp) -> UsageView {
 
 #[cfg(unix)]
 async fn claude_view(folder: &Path, cx: &mut TestAppContext) -> UsageView {
-    cx.update(|cx| crate::use_claude_path(cx, Some(folder.as_os_str().to_owned())));
+    cx.update(|cx| crate::usage::use_claude_path(cx, Some(folder.as_os_str().to_owned())));
     set_enabled(cx, true).await;
     show(cx, UsageOp::Refresh).await
 }
@@ -181,11 +182,11 @@ fn claude_account(view: &UsageView) -> &UsageAccount {
 
 fn point_at(cx: &mut TestAppContext, home: Option<&Path>, url: &str) {
     let home: Option<PathBuf> = home.map(Path::to_path_buf);
-    cx.update(|cx| crate::use_codex_source(cx, home, url.to_owned()));
+    cx.update(|cx| crate::usage::use_codex_source(cx, home, url.to_owned()));
 }
 
 fn advance(cx: &mut TestAppContext, by: Duration) {
-    cx.update(|cx| crate::advance_usage_clock(cx, by));
+    cx.update(|cx| crate::usage::advance_usage_clock(cx, by));
 }
 
 fn cached(cx: &mut TestAppContext) -> Vec<UsageAccount> {
@@ -457,7 +458,7 @@ async fn a_silent_endpoint_times_out_quickly(cx: &mut TestAppContext) {
     let home = fixture.dir.path().join("codex");
     let token = sign_in(&home, far_future());
     point_at(cx, Some(&home), &silent());
-    cx.update(|cx| crate::use_codex_timeout(cx, Duration::from_millis(300)));
+    cx.update(|cx| crate::usage::use_codex_timeout(cx, Duration::from_millis(300)));
     set_enabled(cx, true).await;
 
     let started = std::time::Instant::now();
@@ -628,8 +629,8 @@ async fn a_slow_claude_is_stopped_and_says_so(cx: &mut TestAppContext) {
     std::fs::write(&path, "#!/bin/sh\ncat > /dev/null\nsleep 30\n").unwrap();
     std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
     cx.update(|cx| {
-        crate::use_claude_path(cx, Some(folder.into_os_string()));
-        crate::use_claude_timeout(cx, Duration::from_secs(1));
+        crate::usage::use_claude_path(cx, Some(folder.into_os_string()));
+        crate::usage::use_claude_timeout(cx, Duration::from_secs(1));
     });
     set_enabled(cx, true).await;
 
@@ -681,7 +682,7 @@ const CLAUDE_ARGS: &[&str] = &[
 async fn two_quick_asks_start_one_claude(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let folder = fake_claude(&fixture.dir.path().join("bin"), CLAUDE_REPLY);
-    cx.update(|cx| crate::use_claude_path(cx, Some(folder.clone().into_os_string())));
+    cx.update(|cx| crate::usage::use_claude_path(cx, Some(folder.clone().into_os_string())));
     set_enabled(cx, true).await;
 
     let first = cx.update(|cx| Workspace::dispatch(Op::Usage(UsageOp::Show), cx));
@@ -708,7 +709,7 @@ async fn antigravity_bars_come_from_agy_when_installed_and_hide_when_absent(
     let empty = fixture.dir.path().join("no-agy");
     std::fs::create_dir_all(&empty).unwrap();
     cx.update(|cx| {
-        crate::use_agy_path(cx, Some(empty.clone().into_os_string()), Some(empty));
+        crate::usage::use_agy_path(cx, Some(empty.clone().into_os_string()), Some(empty));
     });
     set_enabled(cx, true).await;
 
@@ -728,8 +729,8 @@ async fn antigravity_bars_come_from_agy_when_installed_and_hide_when_absent(
     std::fs::write(&program, script).unwrap();
     std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
     cx.update(|cx| {
-        crate::use_agy_path(cx, Some(bin.into_os_string()), None);
-        crate::advance_usage_clock(cx, Duration::from_secs(31));
+        crate::usage::use_agy_path(cx, Some(bin.into_os_string()), None);
+        crate::usage::advance_usage_clock(cx, Duration::from_secs(31));
     });
 
     let view = show(cx, UsageOp::Refresh).await;
@@ -755,8 +756,8 @@ async fn a_slow_agy_is_stopped_and_says_so(cx: &mut TestAppContext) {
     std::fs::write(&path, "#!/bin/sh\nsleep 30\n").unwrap();
     std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
     cx.update(|cx| {
-        crate::use_agy_path(cx, Some(folder.into_os_string()), None);
-        crate::use_agy_timeout(cx, Duration::from_millis(100));
+        crate::usage::use_agy_path(cx, Some(folder.into_os_string()), None);
+        crate::usage::use_agy_timeout(cx, Duration::from_millis(100));
     });
     set_enabled(cx, true).await;
 

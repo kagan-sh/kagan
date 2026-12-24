@@ -3,8 +3,8 @@ use std::path::{Path, PathBuf};
 use kg_domain::{OpError, Plugin, prefs};
 use kg_store::Store;
 
+use crate::error::closed;
 use crate::host::database::Result;
-use crate::workspace::clock::closed;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum PreviewMode {

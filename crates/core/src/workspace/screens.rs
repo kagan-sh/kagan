@@ -6,7 +6,7 @@ use crate::host::database::Result;
 use crate::runtime::RuntimeTask;
 use crate::workspace::clock::{closed, missing};
 
-use super::{Workspace, WorkspaceEvent};
+use crate::workspace::core::{Workspace, WorkspaceEvent};
 
 impl Workspace {
     fn end(&self, id: &ThreadId) -> Option<&crate::end::End> {
@@ -27,7 +27,7 @@ impl Workspace {
     }
     #[cfg(any(test, feature = "test"))]
     pub fn set_snapshot_bound(&mut self, id: &ThreadId, bound: usize) -> bool {
-        let Some(crate::thread::Shown::Running(terminal)) = self.shown(id) else {
+        let Some(crate::thread::state::Shown::Running(terminal)) = self.shown(id) else {
             return false;
         };
         terminal.set_snapshot_bound(bound);
@@ -86,7 +86,7 @@ pub(super) async fn restore_unshown(
     if screens.is_empty() {
         return Ok(());
     }
-    let database = crate::workspace::database(this, cx)?;
+    let database = crate::workspace::clock::database(this, cx)?;
     let replays = database
         .call(move |store| {
             let mut replays = Vec::new();
@@ -98,7 +98,7 @@ pub(super) async fn restore_unshown(
             Ok(replays)
         })
         .await?;
-    let runtime = crate::workspace::runtime(this, cx)?;
+    let runtime = crate::workspace::clock::runtime(this, cx)?;
     let restored = runtime
         .spawn_blocking(move || {
             replays
@@ -124,7 +124,7 @@ pub(super) async fn restore_unshown(
                 continue;
             };
             if run.shown.is_none() && run.started_seq == Some(started_seq) {
-                run.shown = Some(crate::thread::Shown::Ended(finished));
+                run.shown = Some(crate::thread::state::Shown::Ended(finished));
                 shown = true;
             }
         }

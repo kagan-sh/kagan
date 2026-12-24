@@ -466,3 +466,13 @@ crates/webview/src/windows/mod.rs 1
 crates/webview/src/windows/pointer.rs 7
 crates/webview/src/windows/protocol.rs 6
 crates/webview/src/windows/webview.rs 30
+crates/core/src/dispatch/program.rs 2
+crates/core/src/dispatch/saved_program.rs 3
+crates/core/src/environment/provision.rs 5
+crates/core/src/thread/acp/ops.rs 4
+crates/core/src/thread/archive/shared.rs 7
+crates/core/src/thread/state.rs 16
+crates/core/src/usage/cache.rs 2
+crates/core/src/workspace/core.rs 30
+crates/core/src/workspace/program.rs 1
+crates/core/src/workspace/waiting.rs 7

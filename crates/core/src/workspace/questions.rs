@@ -1,4 +1,3 @@
-use async_channel::Sender;
 use gpui::{App, AsyncApp, Context, Task};
 
 use crate::host::database::Result;
@@ -7,28 +6,8 @@ use kg_domain::{
     ThreadId,
 };
 
-use crate::Requester;
-
-use super::approval::Approval;
-use super::{Request, Workspace, WorkspaceGlobal};
-
-/// What an answer carries back: the chosen option, and the values of a question's fields.
-pub(crate) struct Reply {
-    pub(crate) option: String,
-    pub(crate) fields: std::collections::BTreeMap<String, serde_json::Value>,
-}
-
-/// A question that waits for an answer: on a thread, or standalone with an `Approval`.
-pub(crate) enum WaitingKind {
-    Thread(ThreadId),
-    Standalone(Approval),
-}
-
-pub(crate) struct Waiting {
-    pub(crate) kind: WaitingKind,
-    pub(crate) answer: Sender<Reply>,
-    pub(crate) for_a_person: bool,
-}
+use crate::workspace::core::{Request, Workspace, WorkspaceGlobal};
+use crate::workspace::waiting::{DeleteAnswer, Reply, Requester};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ConfirmRole {
@@ -164,14 +143,14 @@ impl Workspace {
         let this = global.0.downgrade();
         let thread_id = thread_id.clone();
         cx.spawn(async move |cx| {
-            let thread = crate::thread::thread(&this, &thread_id, cx)?;
+            let thread = crate::thread::lookup::thread(&this, &thread_id, cx)?;
             if thread.read_with(cx, |thread, _| thread.record.archived_at.is_some()) {
                 return Err(OpError::Invalid(format!(
                     "thread {thread_id} is archived; ask from an active thread"
                 )));
             }
             let (answer, answered) = async_channel::bounded(1);
-            let asked = crate::thread::Question {
+            let asked = crate::thread::interaction::Question {
                 title,
                 detail,
                 options,
@@ -179,9 +158,10 @@ impl Workspace {
                 other: false,
             };
             let raised =
-                crate::thread::raise(&this, &thread, asked, answer, for_a_person, cx).await?;
+                crate::thread::interaction::raise(&this, &thread, asked, answer, for_a_person, cx)
+                    .await?;
             let reply = await_reply(requester.as_ref(), answered, || {
-                crate::thread::withdraw(&this, raised, cx)
+                crate::thread::interaction::withdraw(&this, raised, cx)
             })
             .await?;
             reply.map(|reply| reply.option).map_err(|_| {
@@ -269,17 +249,10 @@ impl Workspace {
                 option: InteractionOption::DECLINE.into(),
                 fields: std::collections::BTreeMap::new(),
             });
-            cx.emit(crate::WorkspaceEvent::Changed);
+            cx.emit(crate::workspace::core::WorkspaceEvent::Changed);
             cx.notify();
         }
     }
-}
-
-// How the archived delete's question ended: a person's choice, or a restore or an archive that
-// withdrew it because it changed the set the question named.
-pub(crate) enum DeleteAnswer {
-    Chosen(String),
-    Withdrawn,
 }
 
 // The archived delete's own question: it keeps its id while it waits, so a restore can withdraw it

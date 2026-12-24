@@ -4,7 +4,7 @@ use kg_domain::*;
 use super::{Fixture, answer_approve, op, pending_delete, remove_project};
 #[cfg(unix)]
 use super::{fake_agent, ran, started};
-use crate::Workspace;
+use crate::workspace::core::Workspace;
 
 fn set(name: &str, project_id: Option<ProjectId>, value: &str) -> Op {
     Op::Env(EnvOp::Set {
@@ -390,7 +390,7 @@ async fn a_stored_loader_variable_is_not_given_to_a_program(cx: &mut TestAppCont
 async fn socket_env_set_requires_person_approval(cx: &mut TestAppContext) {
     let _fixture = Fixture::new(cx).await;
     let (_present, gone) = async_channel::bounded::<()>(1);
-    let requester = crate::Requester::new(gone);
+    let requester = crate::workspace::waiting::Requester::new(gone);
     let setting = cx.update(|cx| {
         Workspace::dispatch_for(set("SOCKET_TOKEN", None, "secret"), Some(requester), cx)
     });

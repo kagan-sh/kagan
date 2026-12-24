@@ -3,8 +3,8 @@ use std::time::Duration;
 use gpui::TestAppContext;
 use kg_domain::*;
 
-use crate::Workspace;
-use crate::thread::Shown;
+use crate::thread::state::Shown;
+use crate::workspace::core::Workspace;
 
 use super::{
     Fixture, Reap, ask_options, begin_wait, busy_of, events, expect_thread, finish_wait, op,

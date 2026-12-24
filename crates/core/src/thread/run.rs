@@ -4,10 +4,13 @@ use kg_domain::{
     ThreadStatus, program_label,
 };
 
-use super::{clean_title, resolve_acp, resolve_program};
-use crate::Workspace;
 use crate::host::database::{Database, Result};
-use crate::workspace::{Request, RunOutcome, closed, id, time};
+use crate::thread::lookup::clean_title;
+use crate::thread::program::{resolve_acp, resolve_program};
+use crate::thread::state::PreparedRun;
+use crate::workspace::clock::{closed, id, time};
+use crate::workspace::core::Workspace;
+use crate::workspace::core::{Request, RunOutcome};
 
 pub(crate) fn worktree_branch(
     environment: &kg_domain::EnvironmentSpec,
@@ -42,29 +45,6 @@ pub(crate) fn worktree_branch(
     }
 }
 
-pub(crate) struct PreparedRun {
-    thread_id: ThreadId,
-    project: kg_domain::Project,
-    pub(crate) environment: crate::environment::Prepared,
-    title: String,
-    pub(crate) title_locked: bool,
-    program: String,
-    link: kg_domain::Link,
-    visibility: kg_domain::Visibility,
-    parent_thread_id: Option<ThreadId>,
-    quiet: bool,
-    lifecycle_owner_thread_id: Option<ThreadId>,
-    metadata: Option<kg_domain::Metadata>,
-    pub(crate) seed: Option<kg_store::Seed>,
-    pub(crate) seed_notice: Option<EventKind>,
-}
-
-impl PreparedRun {
-    pub(crate) fn thread_id(&self) -> &ThreadId {
-        &self.thread_id
-    }
-}
-
 // The name of the one saved program whose line is `line`. Two names can share a line, and then
 // the line does not say which one was picked, so the program's own name is used instead.
 async fn saved_name(database: &Database, line: &str) -> Result<Option<String>> {
@@ -85,9 +65,9 @@ pub(crate) async fn prepare(
     run: Run,
     cx: &mut AsyncApp,
 ) -> Result<PreparedRun> {
-    let environment = crate::host::program::program_environment_of(this, cx);
-    let home = crate::host::program::program_home_of(this, cx);
-    let database = crate::workspace::database(this, cx)?;
+    let environment = crate::workspace::program::program_environment_of(this, cx);
+    let home = crate::workspace::program::program_home_of(this, cx);
+    let database = crate::workspace::clock::database(this, cx)?;
     resolve_program(&run.program, environment.as_ref(), home.as_deref())
         .map_err(|error| OpError::Invalid(error.to_string()))?;
     if run.link == Link::Acp {
@@ -190,12 +170,13 @@ pub(crate) async fn commit(
         seed,
         seed_notice,
     } = prepared;
-    let database = crate::workspace::database(this, cx)?;
+    let database = crate::workspace::clock::database(this, cx)?;
     for id in [&parent_thread_id, &lifecycle_owner_thread_id]
         .into_iter()
         .flatten()
     {
-        let record = super::thread(this, id, cx)?.read_with(cx, |thread, _| thread.record.clone());
+        let record = crate::thread::lookup::thread(this, id, cx)?
+            .read_with(cx, |thread, _| thread.record.clone());
         if record.project_id != project.id || record.archived_at.is_some() {
             return Err(OpError::Invalid(
                 "parent and lifecycle owner must be unarchived and in this project".into(),
@@ -219,7 +200,7 @@ pub(crate) async fn commit(
     }
     let (environment, notices) =
         crate::environment::commit(&database, &project, environment).await?;
-    crate::workspace::hold(this, crate::workspace::Hold::Run, cx).await;
+    crate::workspace::core::hold(this, crate::workspace::core::Hold::Run, cx).await;
     let at = time(this, cx)?;
     let record = kg_domain::Thread {
         id: thread_id,
@@ -255,17 +236,17 @@ pub(crate) async fn commit(
         .await?;
     this.update(cx, |_, cx| {
         for event in events {
-            cx.emit(crate::WorkspaceEvent::Event {
+            cx.emit(crate::workspace::core::WorkspaceEvent::Event {
                 event: Box::new(event),
                 project_id: record.project_id.clone(),
             });
         }
         cx.notify();
     })
-    .map_err(crate::workspace::closed)?;
+    .map_err(crate::workspace::clock::closed)?;
     Workspace::refresh(this, cx).await?;
-    let entity = super::thread(this, &record.id, cx)?;
-    super::start_program(this, &entity, super::agent::Start::First, cx).await?;
+    let entity = crate::thread::lookup::thread(this, &record.id, cx)?;
+    crate::thread::input::start_program(this, &entity, super::agent::Start::First, cx).await?;
     Ok(OpResult::Thread(
         entity.read_with(cx, |thread, _| thread.record.clone()),
     ))

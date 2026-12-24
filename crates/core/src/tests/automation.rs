@@ -4,7 +4,7 @@ use gpui::{Task, TestAppContext};
 use kg_domain::*;
 
 use super::{Fixture, approve_pending, events, expect_thread, op, program, thread_list};
-use crate::{Requester, Workspace};
+use crate::{workspace::core::Workspace, workspace::waiting::Requester};
 
 fn add(project: &ProjectId, minutes: Option<u16>, in_minutes: Option<u16>) -> Op {
     timed_add(project, program(), minutes, in_minutes)
@@ -534,11 +534,11 @@ async fn three_failed_runs_in_a_row_pause_the_automation(cx: &mut TestAppContext
     let _subscription = cx.update(move |cx| {
         cx.subscribe(
             &workspace,
-            move |_, event: &crate::WorkspaceEvent, _| match event {
-                crate::WorkspaceEvent::AutomationPaused(name, reason) => {
+            move |_, event: &crate::workspace::core::WorkspaceEvent, _| match event {
+                crate::workspace::core::WorkspaceEvent::AutomationPaused(name, reason) => {
                     let _ = told.try_send((name.clone(), reason.clone()));
                 }
-                crate::WorkspaceEvent::Changed => {
+                crate::workspace::core::WorkspaceEvent::Changed => {
                     let _ = signals.try_send(());
                 }
                 _ => {}

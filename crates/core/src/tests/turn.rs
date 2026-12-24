@@ -2,7 +2,7 @@ use gpui::TestAppContext;
 use kg_domain::*;
 
 #[cfg(unix)]
-use crate::Workspace;
+use crate::workspace::core::Workspace;
 
 use super::{Fixture, ask_op, ask_options, op};
 #[cfg(unix)]

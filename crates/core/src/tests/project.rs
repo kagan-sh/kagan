@@ -1,7 +1,7 @@
 use gpui::TestAppContext;
 use kg_domain::*;
 
-use crate::Workspace;
+use crate::workspace::core::Workspace;
 
 #[cfg(unix)]
 use super::stopped_worktree;
@@ -320,7 +320,7 @@ async fn a_stopped_command_takes_its_project_removal_question_with_it(cx: &mut T
         |cx: &TestAppContext| cx.read(|cx| Workspace::global(cx).read(cx).approvals().count());
 
     let (present, gone) = async_channel::bounded::<()>(1);
-    let removing = cx.update(remove(crate::Requester::new(gone)));
+    let removing = cx.update(remove(crate::workspace::waiting::Requester::new(gone)));
     cx.run_until_parked();
     assert_eq!(approvals(cx), 1);
     drop(present);
@@ -337,13 +337,13 @@ async fn a_stopped_command_takes_its_project_removal_question_with_it(cx: &mut T
     let _opens = cx.update(|cx| {
         let opened = opened.clone();
         cx.subscribe(&fixture.workspace, move |_, event, _| {
-            if matches!(event, crate::WorkspaceEvent::Open) {
+            if matches!(event, crate::workspace::core::WorkspaceEvent::Open) {
                 opened.set(opened.get() + 1);
             }
         })
     });
     let (present, gone) = async_channel::bounded::<()>(1);
-    let removing = cx.update(remove(crate::Requester::new(gone)));
+    let removing = cx.update(remove(crate::workspace::waiting::Requester::new(gone)));
     drop(present);
     cx.run_until_parked();
     assert_eq!(
@@ -355,7 +355,7 @@ async fn a_stopped_command_takes_its_project_removal_question_with_it(cx: &mut T
     assert!(project(cx).await.is_ok());
 
     let (_present, gone) = async_channel::bounded::<()>(1);
-    let removing = cx.update(remove(crate::Requester::new(gone)));
+    let removing = cx.update(remove(crate::workspace::waiting::Requester::new(gone)));
     cx.run_until_parked();
     let (approval, _) = pending_delete(cx);
     answer_approve(approval, cx).await;

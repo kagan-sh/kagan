@@ -1,11 +1,11 @@
 use gpui::{AsyncApp, WeakEntity};
 use kg_domain::{MAX_THREAD_HIERARCHY_DEPTH, OpError, OpResult, Thread, ThreadId};
 
-use crate::Workspace;
 use crate::host::database::{Database, Result};
-use crate::workspace::missing;
+use crate::workspace::clock::missing;
+use crate::workspace::core::Workspace;
 
-use super::thread;
+use crate::thread::lookup::thread;
 
 pub(super) async fn set_parent(
     this: &WeakEntity<Workspace>,

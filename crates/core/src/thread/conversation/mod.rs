@@ -8,9 +8,9 @@ use jiff::tz::TimeZone;
 use kg_domain::{Conversation, Timestamp};
 use serde::Deserialize;
 
-use crate::Workspace;
 use crate::host::database::Result;
-use crate::workspace::closed;
+use crate::workspace::clock::closed;
+use crate::workspace::core::Workspace;
 
 use super::agent::{Known, Start};
 
@@ -155,7 +155,7 @@ async fn resume_checked(
         })
         .map_err(closed)?;
     let stored = database.conversation(&record.id).await?;
-    let runtime = crate::workspace::runtime(this, cx)?;
+    let runtime = crate::workspace::clock::runtime(this, cx)?;
     let last = match stored {
         None => Last::None,
         Some(conversation) => {
@@ -199,7 +199,7 @@ async fn resume_discovered(
     let (stored, since) = database
         .call(move |store| Ok((store.conversation(&id)?, store.last_started(&id)?)))
         .await?;
-    let runtime = crate::workspace::runtime(this, cx)?;
+    let runtime = crate::workspace::clock::runtime(this, cx)?;
     let folder = folder.to_owned();
     let scan = folder.clone();
     let kept = stored.clone();
@@ -256,7 +256,7 @@ async fn named(
     start: Start,
     cx: &mut AsyncApp,
 ) -> Result<(Vec<OsString>, Option<&'static str>)> {
-    let database = crate::workspace::database(this, cx)?;
+    let database = crate::workspace::clock::database(this, cx)?;
     let stored = database.conversation(&record.id).await?;
     let conversation = stored.clone().unwrap_or_else(Conversation::fresh);
     if stored.is_none() {

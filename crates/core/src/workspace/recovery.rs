@@ -8,17 +8,21 @@ use kg_domain::{
 use serde_json::Value;
 
 use crate::host::database::Result;
-use crate::thread::clear_pending;
+use crate::thread::interaction::clear_pending;
 use crate::workspace::clock::{closed, now};
 use kg_store::{OpenTurn, Store};
 
-use super::{Request, Workspace};
+use crate::workspace::core::{Request, Workspace};
 
 impl Workspace {
     pub(super) async fn sweep(this: &WeakEntity<Self>, cx: &mut AsyncApp) -> Result<OpResult> {
-        let (changed, retirements) = crate::environment::sweep(this, cx).await?;
-        let cleaned = crate::thread::sweep_archived(this, cx).await?;
-        if changed || cleaned {
+        let (changed, retirements, retiring) = crate::environment::sweep(this, cx).await?;
+        let retired = !retiring.is_empty();
+        for thread in retiring {
+            crate::thread::halt::retire(this, &thread, cx).await?;
+        }
+        let cleaned = crate::thread::archive::sweep_archived(this, cx).await?;
+        if changed || retired || cleaned {
             Self::refresh(this, cx).await?;
         }
         Self::remove(this, retirements, cx)?;
@@ -31,7 +35,7 @@ impl Workspace {
     }
     pub(crate) fn remove(
         this: &WeakEntity<Self>,
-        retirements: Vec<crate::environment::Retirement>,
+        retirements: Vec<crate::environment::types::Retirement>,
         cx: &mut AsyncApp,
     ) -> Result<()> {
         for retirement in retirements {
@@ -39,7 +43,8 @@ impl Workspace {
             this.update(cx, |workspace, cx| {
                 workspace.removing.insert(environment.id.clone());
                 cx.spawn(async move |this, cx| {
-                    crate::workspace::hold(&this, crate::workspace::Hold::Removal, cx).await;
+                    crate::workspace::core::hold(&this, crate::workspace::core::Hold::Removal, cx)
+                        .await;
                     let outcome = crate::environment::remove_folder(&this, retirement, cx).await;
                     let submitted = this
                         .update(cx, |workspace, _| {
@@ -164,7 +169,7 @@ fn interrupted_turn(open: OpenTurn) -> impl Iterator<Item = EventKind> {
 }
 
 pub(super) async fn resume_programs(this: &WeakEntity<Workspace>, cx: &mut AsyncApp) -> Result<()> {
-    let database = crate::workspace::database(this, cx)?;
+    let database = crate::workspace::clock::database(this, cx)?;
     let remembered = database.call(|store| resume_threads(store)).await?;
     let chosen = this
         .update(cx, |workspace, cx| {
@@ -198,8 +203,10 @@ pub(super) async fn resume_programs(this: &WeakEntity<Workspace>, cx: &mut Async
                         .threads
                         .get(id)
                         .map(|thread| thread.read(cx).record.status);
-                    let live =
-                        matches!(workspace.shown(id), Some(crate::thread::Shown::Running(_)));
+                    let live = matches!(
+                        workspace.shown(id),
+                        Some(crate::thread::state::Shown::Running(_))
+                    );
                     !live && status.is_some_and(ThreadStatus::running)
                 })
                 .map_err(closed)?;
@@ -248,10 +255,10 @@ async fn note_unresumed(
     starting: bool,
     cx: &mut AsyncApp,
 ) -> Result<()> {
-    let thread = crate::thread::thread(this, id, cx)?;
+    let thread = crate::thread::lookup::thread(this, id, cx)?;
     let mut record = thread.read_with(cx, |thread, _| thread.record.clone());
-    let at = crate::workspace::time(this, cx)?;
-    let database = crate::workspace::database(this, cx)?;
+    let at = crate::workspace::clock::time(this, cx)?;
+    let database = crate::workspace::clock::database(this, cx)?;
     let (record, end) = database
         .call(move |store| {
             let end = fail_left(store, &mut record, at, starting)?;
@@ -265,7 +272,7 @@ async fn note_unresumed(
     this.update(cx, |workspace, cx| {
         workspace.touch();
         workspace.run_mut(id).end = Some(end);
-        cx.emit(crate::WorkspaceEvent::Changed);
+        cx.emit(crate::workspace::core::WorkspaceEvent::Changed);
         cx.notify();
     })
     .map_err(closed)
@@ -323,7 +330,7 @@ fn parent_notice(
     error: &str,
     before_turn: bool,
 ) -> kg_store::Result<Option<(ThreadId, EventKind)>> {
-    let text = crate::thread::child_notice(&child.title, Some(error), before_turn);
+    let text = crate::thread::lookup::child_notice(&child.title, Some(error), before_turn);
     notice_to_parent(store, child, text)
 }
 

@@ -5,18 +5,18 @@ use gpui::{App, AsyncApp, Entity, WeakEntity};
 use kg_domain::{
     EventKind, MessageOrigin, OpError, OpResult, SelectMode, ThreadId, ThreadOp, ThreadStatus,
 };
-use kg_terminal::{Finished, Launch, Terminal, View};
+use kg_terminal::{Launch, Terminal, View};
 
 use crate::host::database::Result;
-use crate::workspace::{closed, missing};
-use crate::{Thread, Workspace, WorkspaceEvent};
+use crate::workspace::{clock::closed, clock::missing};
+use crate::{
+    workspace::core::Workspace, workspace::core::WorkspaceEvent, workspace::entity::Thread,
+};
 
 use super::agent::{self, Start};
-use super::extra::Extras;
-use super::finish::StopReason;
 use super::halt::status;
-use super::resolve_program;
-use crate::end::{End, Loss};
+use crate::thread::program::resolve_program;
+pub(crate) use crate::thread::state::{Run, Shown};
 
 mod exit;
 mod screen;
@@ -37,9 +37,9 @@ pub(crate) fn wake_on(view: &View, wake: async_channel::Sender<()>) {
 }
 
 pub(crate) use exit::{exit_end, exited, request_stop, start_again};
+pub(crate) use screen::follow_terminals;
 #[cfg(test)]
 pub(crate) use screen::remember;
-pub(crate) use screen::{Watch, follow_terminals};
 pub(crate) use turn::{begin_run, done, hook as turn_hook, waiting};
 
 #[cfg(test)]
@@ -65,10 +65,10 @@ pub(crate) async fn start(
                 .unwrap_or((COLS, ROWS))
         })
         .map_err(closed)?;
-    crate::workspace::hold(this, crate::workspace::Hold::Start, cx).await;
+    crate::workspace::core::hold(this, crate::workspace::core::Hold::Start, cx).await;
     // Taken before the program starts, so what it begins in that moment counts as after the start.
-    let at = crate::workspace::time(this, cx)?;
-    let spawned = match crate::thread::thread_folder(this, thread, cx) {
+    let at = crate::workspace::clock::time(this, cx)?;
+    let spawned = match crate::thread::lookup::thread_folder(this, thread, cx) {
         Ok(folder) => spawn(this, &record, folder, size, start, cx).await,
         Err(error) => Err(error),
     };
@@ -82,7 +82,7 @@ pub(crate) async fn start(
             Workspace::events_at(this, record.id, at, vec![EventKind::Started], cx).await?;
             status(this, thread, ThreadStatus::Active, cx).await
         }
-        Err(error) => crate::thread::record_start_failure(this, thread, error, cx).await,
+        Err(error) => crate::thread::failure::record_start_failure(this, thread, error, cx).await,
     }
 }
 
@@ -94,8 +94,8 @@ async fn spawn(
     start: Start,
     cx: &mut AsyncApp,
 ) -> Result<Terminal> {
-    let environment = crate::host::program::program_environment_of(this, cx);
-    let home = crate::host::program::program_home_of(this, cx);
+    let environment = crate::workspace::program::program_environment_of(this, cx);
+    let home = crate::workspace::program::program_home_of(this, cx);
     let program = resolve_program(&record.provider, environment.as_ref(), home.as_deref())
         .map_err(|error| OpError::Invalid(error.to_string()))?;
     let integration = agent::integrate(this, record, &folder, start, cx).await?;
@@ -110,7 +110,7 @@ async fn spawn(
     .map_err(closed)?;
     let args = integration.args.into_iter().chain(program.args).collect();
     let mut env = integration.env;
-    let runtime = crate::workspace::runtime(this, cx)?;
+    let runtime = crate::workspace::clock::runtime(this, cx)?;
     if let Some(locale) = runtime.spawn_blocking(utf8_locale).await {
         env.push(("LANG".into(), locale.into()));
     }
@@ -207,7 +207,7 @@ pub(crate) async fn submit(
         .map_err(closed)??;
     // A blocking recv would pin a background worker and starve Stop and the DB.
     // Park on the executor timer; the writer must not wake GPUI tasks (the test scheduler forbids it).
-    let runtime = crate::workspace::runtime(this, cx)?;
+    let runtime = crate::workspace::clock::runtime(this, cx)?;
     let timer = runtime.clone();
     runtime
         .spawn(async move {
@@ -308,80 +308,6 @@ pub(crate) fn run(
         result
     })
     .map_err(closed)?
-}
-
-/// Everything the workspace keeps for one thread's program. Forgetting the thread is one `remove`.
-#[derive(Default)]
-pub(crate) struct Run {
-    pub(crate) shown: Option<Shown>,
-    pub(crate) acp: Option<crate::thread::acp::Acp>,
-    pub(crate) acp_task: Option<gpui::Task<()>>,
-    pub(crate) extras: Extras,
-    pub(crate) size: Option<(u16, u16)>,
-    pub(crate) started_seq: Option<u64>,
-    /// Whether the run's settled screen was already offered to the store.
-    pub(crate) saved: bool,
-    pub(crate) end: Option<End>,
-    pub(crate) loss: Option<Loss>,
-    /// The program was asked to stop, and why. Quit skips `turn.ended` only.
-    pub(crate) stopping: Option<StopReason>,
-    /// Its exit is queued for the request loop, so the watcher reports each once.
-    pub(crate) exiting: bool,
-    /// Lines for this thread's parent wait until this instant, so they do not land mid-keystroke.
-    pub(crate) held_until: Option<std::time::Instant>,
-    /// Lines queued for this thread, by child, to type into it once it is idle.
-    pub(crate) notes: std::collections::BTreeMap<ThreadId, String>,
-    /// Messages the person sent while a reply ran, sent one at a time when it ends.
-    pub(crate) queue: crate::thread::queue::Queue,
-}
-
-impl Run {
-    pub(crate) fn begin(&mut self, seq: u64) {
-        self.started_seq = Some(seq);
-        self.saved = false;
-        self.loss = None;
-        self.end = None;
-    }
-
-    pub(crate) fn unsaved(&self) -> Option<u64> {
-        if matches!(self.shown, Some(Shown::Ended(_))) && !self.saved {
-            self.started_seq
-        } else {
-            None
-        }
-    }
-
-    /// Past the archive grace: drops the screen an ended program left and ends the extra terminals,
-    /// keeping their numbers so none is reused. Returns whether any extra terminal ended.
-    pub(crate) fn release(&mut self) -> bool {
-        if matches!(self.shown, Some(Shown::Ended(_))) {
-            self.shown = None;
-            self.loss = None;
-        }
-        !std::mem::take(&mut self.extras.open).is_empty()
-    }
-}
-
-/// A thread's terminal: the program while it runs, or the screen it left when it ended.
-pub(crate) enum Shown {
-    Running(Box<Terminal>),
-    Ended(Finished),
-}
-
-impl Shown {
-    pub(crate) fn view(&self) -> &View {
-        match self {
-            Self::Running(terminal) => terminal.view(),
-            Self::Ended(finished) => finished.view(),
-        }
-    }
-
-    fn running(&self) -> Option<&Terminal> {
-        match self {
-            Self::Running(terminal) => Some(terminal),
-            Self::Ended(_) => None,
-        }
-    }
 }
 
 // `full` is not `invalid`: a client can tell a program that is not reading from a bad request.

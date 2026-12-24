@@ -4,10 +4,11 @@ use kg_domain::{
 };
 use kg_terminal::Exit;
 
-use crate::Workspace;
 use crate::host::database::Result;
-use crate::thread::finish::{End, StopReason, ended, stopped};
-use crate::workspace::closed;
+use crate::thread::finish::{End, ended, stopped};
+use crate::thread::state::StopReason;
+use crate::workspace::clock::closed;
+use crate::workspace::core::Workspace;
 
 use super::Run;
 use super::Shown;
@@ -46,7 +47,7 @@ pub(crate) async fn start_again(
     id: ThreadId,
     cx: &mut AsyncApp,
 ) -> Result<OpResult> {
-    let thread = crate::thread::thread(this, &id, cx)?;
+    let thread = crate::thread::lookup::thread(this, &id, cx)?;
     let record = thread.read_with(cx, |thread, _| thread.record.clone());
     if record.archived_at.is_some() {
         return Err(OpError::Invalid(
@@ -59,7 +60,7 @@ pub(crate) async fn start_again(
     if blocked {
         return Err(OpError::Invalid("the program is still running".into()));
     }
-    let database = crate::workspace::database(this, cx)?;
+    let database = crate::workspace::clock::database(this, cx)?;
     let folder = record.environment_id.clone();
     let ready = match folder {
         Some(folder) => database
@@ -74,7 +75,7 @@ pub(crate) async fn start_again(
         ));
     }
     status(this, &thread, ThreadStatus::Starting, cx).await?;
-    crate::thread::start_program(this, &thread, Start::Again, cx).await?;
+    crate::thread::input::start_program(this, &thread, Start::Again, cx).await?;
     Ok(OpResult::Thread(
         thread.read_with(cx, |thread, _| thread.record.clone()),
     ))

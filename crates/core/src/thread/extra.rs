@@ -6,17 +6,10 @@ use kg_domain::{EnvironmentStatus, ExtraTerminal, OpError, OpResult, TerminalOp,
 use kg_terminal::{Launch, Terminal, View};
 
 use crate::host::database::Result;
-use crate::workspace::{closed, missing};
-use crate::{Workspace, WorkspaceEvent};
+use crate::workspace::{clock::closed, clock::missing};
+use crate::{workspace::core::Workspace, workspace::core::WorkspaceEvent};
 
 pub(crate) const MAX_EXTRA_TERMINALS: usize = 8;
-
-/// The shells a person opened beside one thread's program. `last` only grows, so a number is never reused.
-#[derive(Default)]
-pub(crate) struct Extras {
-    pub(super) open: Vec<(u32, Terminal)>,
-    last: u32,
-}
 
 pub(super) async fn run(
     this: &WeakEntity<Workspace>,
@@ -55,7 +48,7 @@ pub(super) async fn run(
 }
 
 async fn open(this: &WeakEntity<Workspace>, id: ThreadId, cx: &mut AsyncApp) -> Result<OpResult> {
-    let thread = super::thread(this, &id, cx)?;
+    let thread = crate::thread::lookup::thread(this, &id, cx)?;
     let record = thread.read_with(cx, |thread, _| thread.record.clone());
     if record.archived_at.is_some() {
         return Err(OpError::Invalid(
@@ -86,10 +79,10 @@ async fn open(this: &WeakEntity<Workspace>, id: ThreadId, cx: &mut AsyncApp) -> 
     }
     let folder = folder.ok_or_else(|| OpError::Invalid("its folder is not ready".into()))?;
     let shell = crate::host::program::login_shell(
-        crate::host::program::program_environment_of(this, cx).as_ref(),
+        crate::workspace::program::program_environment_of(this, cx).as_ref(),
     );
     let mut env = super::agent::variables(this, &record, cx).await?;
-    let runtime = crate::workspace::runtime(this, cx)?;
+    let runtime = crate::workspace::clock::runtime(this, cx)?;
     if let Some(locale) = runtime.spawn_blocking(super::terminal::utf8_locale).await {
         env.push(("LANG".into(), locale.into()));
     }
@@ -179,7 +172,7 @@ pub(super) async fn links(
             Ok(program.into_iter().chain(extras).collect::<Vec<View>>())
         })
         .map_err(closed)??;
-    let runtime = crate::workspace::runtime(this, cx)?;
+    let runtime = crate::workspace::clock::runtime(this, cx)?;
     let found = runtime
         .spawn_blocking(move || {
             let mut all: Vec<String> = Vec::new();

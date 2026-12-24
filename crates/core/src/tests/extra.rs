@@ -4,7 +4,7 @@ use gpui::TestAppContext;
 use kg_domain::*;
 
 use super::{Fixture, archive, op, started, thread, wait_for_status};
-use crate::Workspace;
+use crate::workspace::core::Workspace;
 
 async fn shell_fixture(cx: &mut TestAppContext) -> Fixture {
     let fixture = Fixture::new(cx).await;

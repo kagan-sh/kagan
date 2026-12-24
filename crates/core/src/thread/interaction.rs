@@ -1,16 +1,21 @@
 use async_channel::Sender;
 use gpui::{AsyncApp, Entity, WeakEntity};
-use kg_domain::{OpError, OpResult, PendingInteractionId, ThreadId, Timestamp};
+use kg_domain::{OpError, OpResult, PendingInteractionId, ThreadId};
 
 use crate::host::database::Result;
-use crate::workspace::{Reply, Waiting, WaitingKind, closed, id, time};
-use crate::{Requester, Thread, Workspace};
+use crate::workspace::{
+    clock::closed, clock::id, clock::time, waiting::Reply, waiting::Waiting, waiting::WaitingKind,
+};
+use crate::{workspace::core::Workspace, workspace::entity::Thread, workspace::waiting::Requester};
 
-use super::thread;
+use super::state::Raised;
+use crate::thread::interaction::reply::take_reply;
+use crate::thread::lookup::thread;
 use fields::{trim_label, validate_fields};
 
 mod answer;
 mod fields;
+mod reply;
 
 pub(crate) use answer::{answer, cancel};
 
@@ -29,14 +34,6 @@ pub(crate) struct Question {
     pub(crate) options: Vec<kg_domain::InteractionOption>,
     pub(crate) fields: Option<Vec<kg_domain::AskField>>,
     pub(crate) other: bool,
-}
-
-#[derive(Clone)]
-pub(crate) struct Raised {
-    pub(crate) id: PendingInteractionId,
-    thread_id: ThreadId,
-    asked_at: Timestamp,
-    attention_before: Timestamp,
 }
 
 pub(crate) async fn raise(
@@ -58,7 +55,7 @@ pub(crate) async fn raise(
         created_at: time(this, cx)?,
     };
     let saved = interaction.clone();
-    let database = crate::workspace::database(this, cx)?;
+    let database = crate::workspace::clock::database(this, cx)?;
     let attention_before = database
         .call(move |store| {
             let before = store
@@ -82,7 +79,7 @@ pub(crate) async fn raise(
     this.update(cx, |workspace, cx| {
         super::notify::asked(workspace, &thread_id, &asked_title, cx);
         if for_a_person {
-            cx.emit(crate::WorkspaceEvent::Notice(
+            cx.emit(crate::workspace::core::WorkspaceEvent::Notice(
                 thread_id.clone(),
                 kg_domain::NotifyReason::Asked,
             ));
@@ -98,7 +95,7 @@ pub(crate) async fn raise(
             cx.notify();
         });
         workspace.touch();
-        cx.emit(crate::WorkspaceEvent::Changed);
+        cx.emit(crate::workspace::core::WorkspaceEvent::Changed);
         cx.notify();
     })
     .map_err(closed)?;
@@ -196,7 +193,9 @@ pub(crate) async fn ask(
     cx: &mut AsyncApp,
 ) -> Result<OpResult> {
     if cx.update(|cx| Workspace::global(cx).read(cx).blocks_approvals()) {
-        return Err(OpError::Invalid(crate::NO_ONE_HERE.into()));
+        return Err(OpError::Invalid(
+            crate::workspace::questions::NO_ONE_HERE.into(),
+        ));
     }
     let Prepared {
         id,
@@ -214,7 +213,7 @@ pub(crate) async fn ask(
     }
     // An approval's card and a question's card can wait together: the pane draws both, and only
     // another question would take this one's place.
-    let database = crate::workspace::database(this, cx)?;
+    let database = crate::workspace::clock::database(this, cx)?;
     let claimed = id.clone();
     let open = database
         .call(move |store| {
@@ -273,10 +272,6 @@ pub(crate) async fn ask(
     })
 }
 
-fn take_reply(workspace: &mut Workspace, id: &PendingInteractionId) -> Option<Waiting> {
-    workspace.pending.remove(id)
-}
-
 pub(crate) fn take_thread_replies(
     workspace: &mut Workspace,
     thread_id: &ThreadId,
@@ -324,7 +319,7 @@ pub(crate) async fn withdraw(
         })
         .await?;
     Workspace::refresh(this, cx).await?;
-    crate::workspace::changed(this, cx)
+    crate::workspace::clock::changed(this, cx)
 }
 
 pub(crate) async fn remove_interactions(
@@ -332,7 +327,7 @@ pub(crate) async fn remove_interactions(
     ids: Vec<kg_domain::PendingInteractionId>,
     cx: &mut AsyncApp,
 ) -> Result<()> {
-    let database = crate::workspace::database(this, cx)?;
+    let database = crate::workspace::clock::database(this, cx)?;
     database
         .call(move |store| {
             for id in &ids {
@@ -349,7 +344,7 @@ pub(crate) async fn clear_interactions(
     cx: &mut AsyncApp,
 ) -> Result<()> {
     let id = thread.read_with(cx, |thread, _| thread.record.id.clone());
-    let database = crate::workspace::database(this, cx)?;
+    let database = crate::workspace::clock::database(this, cx)?;
     database.call(move |store| clear_pending(store, &id)).await
 }
 

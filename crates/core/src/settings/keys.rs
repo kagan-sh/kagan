@@ -59,7 +59,7 @@ pub(crate) const PROGRAM_KEY: &str = if cfg!(target_os = "macos") {
 #[must_use]
 pub(crate) fn for_window(key: &Keystroke) -> bool {
     let modifiers = &key.modifiers;
-    super::function_key(&key.key)
+    function_key(&key.key)
         || modifiers.platform
         || modifiers.alt
         || (modifiers.control && modifiers.shift)
@@ -131,3 +131,11 @@ pub fn is_known_key(key: &str) -> bool {
 #[cfg(test)]
 #[path = "keys_test.rs"]
 mod tests;
+
+pub(crate) fn function_key(name: &str) -> bool {
+    name.strip_prefix('f').is_some_and(|number| {
+        !number.starts_with('0')
+            && number.bytes().all(|byte| byte.is_ascii_digit())
+            && matches!(number.parse::<u8>(), Ok(1..=35))
+    })
+}

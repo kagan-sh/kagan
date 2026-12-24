@@ -10,10 +10,10 @@ use kg_domain::{
 use kg_store::{ScreenRow, Store};
 use kg_terminal::SNAPSHOT_MAX;
 
-use crate::PluginRequest;
 use crate::end::End;
 use crate::host::database::Result;
-use crate::workspace::{Workspace, closed};
+use crate::workspace::core::PluginRequest;
+use crate::workspace::{clock::closed, core::Workspace};
 
 pub(crate) async fn export(
     this: &WeakEntity<Workspace>,
@@ -31,11 +31,13 @@ pub(crate) async fn export(
         })
         .map_err(closed)?;
     let facts = database.call(|store| Facts::read(store)).await?;
-    let OpResult::PluginLogs(logs) = super::forward(this, PluginRequest::Logs, cx).await? else {
+    let OpResult::PluginLogs(logs) =
+        crate::workspace::plugins::forward(this, PluginRequest::Logs, cx).await?
+    else {
         return Err(OpError::Failed("plugin host returned no logs".into()));
     };
     let text = render(&facts, &data_dir, &terminals, &logs);
-    let runtime = crate::workspace::runtime(this, cx)?;
+    let runtime = crate::workspace::clock::runtime(this, cx)?;
     let path = runtime
         .spawn_blocking(move || {
             let path = match path {

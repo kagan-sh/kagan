@@ -2,11 +2,11 @@ use gpui::{AsyncApp, Entity, WeakEntity};
 use kg_domain::{EventKind, ThreadStatus, TurnOutcome};
 
 use crate::host::database::Result;
-use crate::workspace::{closed, time};
-use crate::{Thread, Workspace};
+use crate::workspace::{clock::closed, clock::time};
+use crate::{workspace::core::Workspace, workspace::entity::Thread};
 
 use super::interaction::{clear_interactions, take_thread_replies};
-use super::link;
+use crate::thread::lookup::link;
 
 pub(crate) async fn status(
     this: &WeakEntity<Workspace>,
@@ -26,11 +26,11 @@ pub(crate) async fn status(
     });
     this.update(cx, |workspace, _| workspace.touch())
         .map_err(closed)?;
-    let database = crate::workspace::database(this, cx)?;
+    let database = crate::workspace::clock::database(this, cx)?;
     database
         .call(move |store| store.set_thread_status(&record.id, record.status, record.updated_at))
         .await?;
-    crate::workspace::changed(this, cx)
+    crate::workspace::clock::changed(this, cx)
 }
 
 pub(super) async fn settle(
@@ -40,7 +40,7 @@ pub(super) async fn settle(
 ) -> Result<()> {
     thread.update(cx, |thread, _| thread.busy = false);
     drop_questions(this, thread, cx).await?;
-    crate::workspace::changed(this, cx)
+    crate::workspace::clock::changed(this, cx)
 }
 
 async fn drop_questions(
@@ -135,7 +135,7 @@ async fn close_open_turn(
             workspace.runs.get(id).and_then(|run| run.stopping) == Some(super::StopReason::Quit)
         })
         .map_err(closed)?;
-    let now = crate::workspace::runtime(this, cx)?.now();
+    let now = crate::workspace::clock::runtime(this, cx)?.now();
     thread.update(cx, |thread, _| {
         thread
             .turn

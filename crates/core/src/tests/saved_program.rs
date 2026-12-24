@@ -122,7 +122,7 @@ async fn remove_deletes_the_name_and_a_missing_name_is_not_found(cx: &mut TestAp
     let _fixture = Fixture::new(cx).await;
     op(save("Alpha", CAREFUL), cx).await.unwrap();
     let removal = cx.update(|cx| {
-        crate::Workspace::dispatch(
+        crate::workspace::core::Workspace::dispatch(
             Op::Program(ProgramOp::Remove {
                 name: "Alpha".into(),
             }),

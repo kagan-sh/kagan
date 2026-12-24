@@ -1,11 +1,11 @@
 use gpui::{AsyncApp, WeakEntity};
 use kg_domain::{OpError, OpResult, Section, SectionId, SectionOp};
 
-use crate::Workspace;
 use crate::host::database::{Database, Result};
-use crate::workspace::id;
+use crate::workspace::clock::id;
+use crate::workspace::core::Workspace;
 
-use crate::thread::thread;
+use crate::thread::lookup::thread;
 
 fn named(name: &str) -> Result<String> {
     let name = name.trim();

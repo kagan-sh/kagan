@@ -1,18 +1,13 @@
 use gpui::{AsyncApp, WeakEntity};
 use kg_domain::{EventKind, OpResult, ThreadId, ThreadStatus, TurnOutcome};
 
-use crate::Workspace;
 use crate::host::database::Result;
 use crate::thread::halt::{settle, status};
+use crate::thread::state::StopReason;
 use crate::thread::terminal::done;
 use crate::thread::turn_state::Signal;
-use crate::workspace::closed;
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum StopReason {
-    Stop,
-    Quit,
-}
+use crate::workspace::clock::closed;
+use crate::workspace::core::Workspace;
 
 pub(crate) fn stopped(reason: StopReason) -> End {
     End {
@@ -34,7 +29,7 @@ pub(crate) async fn ended(
     end: End,
     cx: &mut AsyncApp,
 ) -> Result<OpResult> {
-    let Ok(thread) = crate::thread::thread(this, &id, cx) else {
+    let Ok(thread) = crate::thread::lookup::thread(this, &id, cx) else {
         return Ok(OpResult::Done);
     };
     let (current, turn_open) =
@@ -47,7 +42,7 @@ pub(crate) async fn ended(
     ) {
         return Ok(OpResult::Done);
     }
-    let now = crate::workspace::runtime(this, cx)?.now();
+    let now = crate::workspace::clock::runtime(this, cx)?.now();
     thread.update(cx, |thread, _| thread.turn.apply(Signal::Ended, now));
     this.update(cx, |workspace, _| workspace.watch.wake())
         .map_err(closed)?;

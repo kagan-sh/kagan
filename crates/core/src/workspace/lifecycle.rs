@@ -6,19 +6,19 @@ use kg_domain::{Op, OpError};
 
 use crate::host::database::Result;
 
-use super::{PluginDispatch, QUIT_DEADLINE, Workspace};
+use crate::workspace::core::{PluginDispatch, QUIT_DEADLINE, Workspace};
 
 impl Workspace {
     pub fn set_plugin_host(&mut self, dispatch: PluginDispatch) {
         self.plugins = Some(dispatch);
     }
-    pub fn set_ui_driver(&mut self, dispatch: crate::dispatch::ui::UiDispatch) {
+    pub fn set_ui_driver(&mut self, dispatch: crate::workspace::ui::UiDispatch) {
         self.ui = Some(dispatch);
     }
     pub(crate) fn end_programs(&mut self) {
         self.touch();
         for run in self.runs.values_mut() {
-            run.extras = crate::thread::Extras::default();
+            run.extras = crate::thread::state::Extras::default();
             run.shown = None;
             run.acp = None;
             run.acp_task = None;
@@ -47,13 +47,16 @@ impl Workspace {
             let work = async {
                 if !resume.is_empty() {
                     database
-                        .call(move |store| super::recovery::remember_resume(store, &resume))
+                        .call(move |store| {
+                            crate::workspace::recovery::remember_resume(store, &resume)
+                        })
                         .await?;
                 }
                 let stops: Vec<_> = cx.update(|cx| {
                     workspace.update(cx, |workspace, _| {
                         for id in &ids {
-                            workspace.run_mut(id).stopping = Some(crate::thread::StopReason::Quit);
+                            workspace.run_mut(id).stopping =
+                                Some(crate::thread::state::StopReason::Quit);
                         }
                     });
                     ids.iter()
@@ -102,23 +105,26 @@ impl Workspace {
     }
     #[cfg(any(test, feature = "test"))]
     pub fn hold_screen_save(&mut self, hold: async_channel::Receiver<()>) {
-        self.holds.insert(crate::workspace::Hold::Screen, hold);
+        self.holds
+            .insert(crate::workspace::core::Hold::Screen, hold);
     }
     #[cfg(any(test, feature = "test"))]
     pub fn hold_queue(&mut self, hold: async_channel::Receiver<()>) {
-        self.holds.insert(crate::workspace::Hold::Queue, hold);
+        self.holds.insert(crate::workspace::core::Hold::Queue, hold);
     }
     #[cfg(any(test, feature = "test"))]
     pub fn hold_archive(&mut self, hold: async_channel::Receiver<()>) {
-        self.holds.insert(crate::workspace::Hold::Archive, hold);
+        self.holds
+            .insert(crate::workspace::core::Hold::Archive, hold);
     }
     #[cfg(any(test, feature = "test"))]
     pub fn hold_read(&mut self, hold: async_channel::Receiver<()>) {
-        self.holds.insert(crate::workspace::Hold::Read, hold);
+        self.holds.insert(crate::workspace::core::Hold::Read, hold);
     }
     #[cfg(any(test, feature = "test"))]
     pub fn hold_vacuum(&mut self, hold: async_channel::Receiver<()>) {
-        self.holds.insert(crate::workspace::Hold::Vacuum, hold);
+        self.holds
+            .insert(crate::workspace::core::Hold::Vacuum, hold);
     }
     #[must_use]
     pub fn running_programs(&self, cx: &App) -> usize {
@@ -140,8 +146,8 @@ impl Workspace {
     #[must_use]
     pub fn terminal_process_id(&self, id: &kg_domain::ThreadId) -> Option<u32> {
         match self.shown(id)? {
-            crate::thread::Shown::Running(terminal) => Some(terminal.process_id()),
-            crate::thread::Shown::Ended(_) => None,
+            crate::thread::state::Shown::Running(terminal) => Some(terminal.process_id()),
+            crate::thread::state::Shown::Ended(_) => None,
         }
     }
     #[must_use]

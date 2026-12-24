@@ -6,8 +6,8 @@ use super::map;
 use super::wire::{
     SessionConfigOption, SessionModeState, SetSessionConfigOptionRequest, SetSessionModeRequest,
 };
-use crate::Workspace;
 use crate::host::database::Result;
+use crate::workspace::core::Workspace;
 
 pub(super) struct Options {
     pub(super) list: Vec<ThreadOption>,
@@ -140,7 +140,7 @@ pub(crate) async fn last_options(
     id: &ThreadId,
     cx: &mut AsyncApp,
 ) -> Result<Vec<ThreadOption>> {
-    let database = crate::workspace::database(this, cx)?;
+    let database = crate::workspace::clock::database(this, cx)?;
     let id = id.clone();
     Ok(database
         .call(move |store| store.last_options(&id))
@@ -230,7 +230,7 @@ pub(super) async fn agent_options(
     provider: String,
     cx: &mut AsyncApp,
 ) -> Result<Vec<ThreadOption>> {
-    let database = crate::workspace::database(this, cx)?;
+    let database = crate::workspace::clock::database(this, cx)?;
     Ok(database
         .call(move |store| store.latest_options(&provider))
         .await?

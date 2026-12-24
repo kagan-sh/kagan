@@ -7,7 +7,7 @@ use kg_domain::*;
 use serde_json::json;
 
 #[cfg(unix)]
-use crate::Workspace;
+use crate::workspace::core::Workspace;
 
 use super::{Fixture, op};
 #[cfg(unix)]
@@ -1132,14 +1132,16 @@ async fn a_plugin_persona_and_its_tools_reach_the_thread(cx: &mut TestAppContext
     fixture.workspace.update(cx, |workspace, _| {
         workspace.set_plugin_host(std::rc::Rc::new(|request, _| {
             let result = match request {
-                crate::PluginRequest::Instruct { .. } => {
+                crate::workspace::core::PluginRequest::Instruct { .. } => {
                     Ok(OpResult::Output(Some("PLUGIN_PERSONA".into())))
                 }
-                crate::PluginRequest::Commands => Ok(OpResult::PluginCommands(Vec::new())),
-                crate::PluginRequest::SafeModeActive => {
+                crate::workspace::core::PluginRequest::Commands => {
+                    Ok(OpResult::PluginCommands(Vec::new()))
+                }
+                crate::workspace::core::PluginRequest::SafeModeActive => {
                     Ok(OpResult::Setting(serde_json::Value::Bool(false)))
                 }
-                crate::PluginRequest::Tools { .. } => Ok(OpResult::Tools {
+                crate::workspace::core::PluginRequest::Tools { .. } => Ok(OpResult::Tools {
                     instructions: None,
                     tools: vec![
                         AgentTool {

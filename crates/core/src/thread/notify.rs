@@ -5,8 +5,8 @@ use kg_domain::{
     Event, EventKind, Link, NotifyReason, OpResult, ThreadId, TurnOutcome, WaitOutcome,
 };
 
-use super::terminal::Shown;
-use crate::{Workspace, WorkspaceEvent};
+use crate::thread::state::Shown;
+use crate::{workspace::core::Workspace, workspace::core::WorkspaceEvent};
 
 // A parent that just got a line may still be starting its turn; hold the next line this long.
 const SETTLE: Duration = Duration::from_secs(2);
@@ -311,7 +311,7 @@ fn schedule(workspace: &mut Workspace, parent: &ThreadId, cx: &mut Context<Works
     run.held_until = Some(now + SETTLE);
     let parent = parent.clone();
     cx.spawn(async move |this, cx| {
-        if let Err(error) = crate::thread::type_text(&this, &parent, &text, None, cx).await {
+        if let Err(error) = crate::thread::input::type_text(&this, &parent, &text, None, cx).await {
             crate::log::error(format_args!(
                 "could not tell a parent about its child: {error}"
             ));

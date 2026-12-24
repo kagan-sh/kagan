@@ -11,7 +11,7 @@ use kg_domain::{InstallKind, Op, OpError, OpResult, PreferenceOp, UpdateOp, Upda
 use serde_json::json;
 
 use super::Fixture;
-use crate::{Target, Updater, Workspace};
+use crate::{update::Target, update::Updater, workspace::core::Workspace};
 
 const PAYLOAD: &[u8] = include_bytes!("update/payload");
 
@@ -176,9 +176,9 @@ fn state(cx: &mut TestAppContext) -> UpdateState {
 
 async fn download(cx: &mut TestAppContext, at_quit: bool) -> Result<(), OpError> {
     let when = if at_quit {
-        crate::InstallWhen::AtQuit
+        crate::update::InstallWhen::AtQuit
     } else {
-        crate::InstallWhen::Now
+        crate::update::InstallWhen::Now
     };
     cx.update(|cx| Updater::global(cx).update(cx, |updater, cx| updater.download(when, cx)))
         .await
@@ -250,7 +250,7 @@ async fn a_stuck_download_does_not_delay_an_unrelated_background_task(cx: &mut T
     let (started, release) = server.stall_next();
     let work = cx.update(|cx| {
         Updater::global(cx).update(cx, |updater, cx| {
-            updater.download(crate::InstallWhen::Now, cx)
+            updater.download(crate::update::InstallWhen::Now, cx)
         })
     });
     let unrelated = cx.executor().spawn(async move {

@@ -13,7 +13,7 @@ use super::{
     events, expect_project, expect_thread, finish_quit, gone, kinds_of, op, outcome, read_json,
     stop, stop_and_wait, thread, thread_list, wait_for, wait_for_status,
 };
-use crate::Workspace;
+use crate::workspace::core::Workspace;
 use crate::workspace::recovery::resume_threads;
 
 fn turn(chunks: &[&str], stop: &str) -> Value {
@@ -315,35 +315,38 @@ async fn send_records_the_user_seq_when_the_agent_answer_lands_first(cx: &mut Te
         let raced = raced.clone();
         let thread = id.clone();
         move |cx| {
-            cx.subscribe(&workspace, move |_, event: &crate::WorkspaceEvent, _| {
-                if let crate::WorkspaceEvent::Event { event, .. } = event
-                    && event.thread_id == thread
-                    && matches!(
-                        &event.kind,
-                        EventKind::Message {
-                            role: Role::User,
-                            ..
-                        }
-                    )
-                    && !raced.get()
-                {
-                    raced.set(true);
-                    let mut store = kg_store::Store::open(&db).unwrap();
-                    store
-                        .append_events(
-                            &thread,
-                            Timestamp(event.at.0 + 1),
-                            vec![EventKind::Message {
-                                role: Role::Agent,
-                                text: "early".into(),
-                                message_id: None,
-                                origin: None,
-                                attachments: Vec::new(),
-                            }],
+            cx.subscribe(
+                &workspace,
+                move |_, event: &crate::workspace::core::WorkspaceEvent, _| {
+                    if let crate::workspace::core::WorkspaceEvent::Event { event, .. } = event
+                        && event.thread_id == thread
+                        && matches!(
+                            &event.kind,
+                            EventKind::Message {
+                                role: Role::User,
+                                ..
+                            }
                         )
-                        .unwrap();
-                }
-            })
+                        && !raced.get()
+                    {
+                        raced.set(true);
+                        let mut store = kg_store::Store::open(&db).unwrap();
+                        store
+                            .append_events(
+                                &thread,
+                                Timestamp(event.at.0 + 1),
+                                vec![EventKind::Message {
+                                    role: Role::Agent,
+                                    text: "early".into(),
+                                    message_id: None,
+                                    origin: None,
+                                    attachments: Vec::new(),
+                                }],
+                            )
+                            .unwrap();
+                    }
+                },
+            )
         }
     });
     op(
@@ -2498,7 +2501,7 @@ async fn socket_risky_mode_change_requires_person_approval(cx: &mut TestAppConte
     let switching = cx.update(|cx| {
         Workspace::dispatch_for(
             choice(&id, "mode", "yolo"),
-            Some(crate::Requester::new(gone)),
+            Some(crate::workspace::waiting::Requester::new(gone)),
             cx,
         )
     });
@@ -2528,7 +2531,7 @@ async fn socket_run_with_risky_options_requires_person_approval(cx: &mut TestApp
     let running = cx.update(|cx| {
         Workspace::dispatch_for(
             Op::Thread(ThreadOp::Run(run)),
-            Some(crate::Requester::new(gone)),
+            Some(crate::workspace::waiting::Requester::new(gone)),
             cx,
         )
     });
@@ -5534,7 +5537,7 @@ async fn a_socket_edit_asks_the_person_and_a_decline_changes_nothing(cx: &mut Te
                 seq: edit,
                 text: "one edited".into(),
             }),
-            Some(crate::Requester::new(gone)),
+            Some(crate::workspace::waiting::Requester::new(gone)),
             cx,
         )
     });

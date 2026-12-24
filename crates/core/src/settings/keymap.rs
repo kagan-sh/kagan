@@ -10,10 +10,10 @@ use kg_domain::{
 
 use crate::host::database::Result;
 use crate::runtime::Runtime;
-use crate::settings::function_key;
+use crate::settings::keys::function_key;
 use crate::settings::keys::{PROGRAM_KEY, for_window, os, parse_chord};
-use crate::workspace::closed;
-use crate::{PluginRequest, Workspace};
+use crate::workspace::clock::closed;
+use crate::{workspace::core::PluginRequest, workspace::core::Workspace};
 
 const KEYMAP_FILE: &str = "keymap.json";
 
@@ -32,9 +32,12 @@ pub(crate) async fn keymap(
     match op {
         KeymapOp::Get => {
             let mut value = serde_json::to_value(load_keymap(this, cx).await?)?;
-            let OpResult::Setting(plugins) =
-                crate::dispatch::forward(this, PluginRequest::Keymap(PluginKeymap::Get), cx)
-                    .await?
+            let OpResult::Setting(plugins) = crate::workspace::plugins::forward(
+                this,
+                PluginRequest::Keymap(PluginKeymap::Get),
+                cx,
+            )
+            .await?
             else {
                 return Err(OpError::Failed("plugin shortcuts could not be read".into()));
             };
@@ -44,7 +47,7 @@ pub(crate) async fn keymap(
         KeymapOp::Export { path } => {
             let keymap = load_keymap(this, cx).await?;
             if let Some(path) = path {
-                let runtime = crate::workspace::runtime(this, cx)?;
+                let runtime = crate::workspace::clock::runtime(this, cx)?;
                 let written = path.clone();
                 runtime
                     .spawn_blocking(move || write_keymap(&written, &keymap))
@@ -82,7 +85,7 @@ pub(crate) async fn keymap(
                     sequence(&key, KeyContext::Window)?
                 };
                 let op = PluginKeymap::Set { action, key, reset };
-                crate::dispatch::forward(this, PluginRequest::Keymap(op), cx).await
+                crate::workspace::plugins::forward(this, PluginRequest::Keymap(op), cx).await
             }
             KeymapAction::BuiltIn(shortcut) => {
                 set_built_in(this, shortcut, &key, reset, replace, cx).await
@@ -90,7 +93,7 @@ pub(crate) async fn keymap(
         },
         KeymapOp::Remove { action } => match KeymapAction::parse(&action)? {
             KeymapAction::Plugin { .. } => {
-                crate::dispatch::forward(
+                crate::workspace::plugins::forward(
                     this,
                     PluginRequest::Keymap(PluginKeymap::Remove { action }),
                     cx,
@@ -159,7 +162,7 @@ async fn plugin_conflict(
     cx: &mut AsyncApp,
 ) -> Result<Option<String>> {
     let keys = key.split_whitespace().map(str::to_owned).collect();
-    let OpResult::Text(owner) = crate::dispatch::forward(
+    let OpResult::Text(owner) = crate::workspace::plugins::forward(
         this,
         PluginRequest::Keymap(PluginKeymap::Conflict { keys }),
         cx,
@@ -178,7 +181,7 @@ async fn import(
     cx: &mut AsyncApp,
 ) -> Result<OpResult> {
     let path = file.ok_or_else(|| OpError::Invalid("give a keymap file".into()))?;
-    let runtime = crate::workspace::runtime(this, cx)?;
+    let runtime = crate::workspace::clock::runtime(this, cx)?;
     let text = read_import(&path, &runtime).await?;
     let imported: kg_domain::Keymap = serde_json::from_str(&text).map_err(|error| {
         OpError::Invalid(format!("{} is not a keymap: {error}", path.display()))
@@ -285,7 +288,7 @@ async fn save_keymap(
     cx: &mut AsyncApp,
 ) -> Result<()> {
     let path = keymap_path(this, cx)?;
-    let runtime = crate::workspace::runtime(this, cx)?;
+    let runtime = crate::workspace::clock::runtime(this, cx)?;
     let keymap = overrides.clone();
     runtime
         .spawn_blocking(move || write_keymap(&path, &keymap))
@@ -302,7 +305,7 @@ fn keymap_path(this: &WeakEntity<Workspace>, cx: &mut AsyncApp) -> Result<PathBu
 
 pub(crate) async fn remember_keymap(this: &WeakEntity<Workspace>, cx: &mut AsyncApp) -> Result<()> {
     let path = keymap_path(this, cx)?;
-    let runtime = crate::workspace::runtime(this, cx)?;
+    let runtime = crate::workspace::clock::runtime(this, cx)?;
     let (overrides, error) = match read_keymap(path, &runtime).await {
         Ok(Some(keymap)) => (keymap, None),
         Ok(None) => (kg_domain::Keymap::default(), None),
@@ -317,7 +320,7 @@ pub(crate) async fn remember_keymap(this: &WeakEntity<Workspace>, cx: &mut Async
     };
     this.update(cx, |workspace, cx| {
         workspace.set_keymap(overrides, error);
-        cx.emit(crate::WorkspaceEvent::Changed);
+        cx.emit(crate::workspace::core::WorkspaceEvent::Changed);
         cx.notify();
     })
     .map_err(closed)?;
@@ -326,7 +329,7 @@ pub(crate) async fn remember_keymap(this: &WeakEntity<Workspace>, cx: &mut Async
 
 async fn load_keymap(this: &WeakEntity<Workspace>, cx: &mut AsyncApp) -> Result<kg_domain::Keymap> {
     let path = keymap_path(this, cx)?;
-    let runtime = crate::workspace::runtime(this, cx)?;
+    let runtime = crate::workspace::clock::runtime(this, cx)?;
     Ok(read_keymap(path, &runtime).await?.unwrap_or_default())
 }
 
@@ -417,7 +420,7 @@ pub(crate) fn chord_at(key: &str, first: bool, context: KeyContext) -> Result<St
     if first && takes_program_key(context) && !for_window(&parsed) {
         return Err(OpError::Invalid(PROGRAM_KEY.into()));
     }
-    Ok(parsed.unparse(crate::host_os()))
+    Ok(parsed.unparse(crate::settings::keys::host_os()))
 }
 
 fn takes_program_key(context: KeyContext) -> bool {

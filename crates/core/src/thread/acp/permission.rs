@@ -19,7 +19,7 @@ pub(super) struct Asking {
 }
 
 struct Held {
-    answer: async_channel::Receiver<crate::workspace::Reply>,
+    answer: async_channel::Receiver<crate::workspace::waiting::Reply>,
     responder: Responder,
     grant_key: Option<(Option<ToolKind>, String)>,
     allow_always_ids: Vec<String>,
@@ -28,13 +28,13 @@ struct Held {
 impl Asking {
     pub(super) fn opening(
         &mut self,
-    ) -> Option<&mut async_channel::Receiver<crate::workspace::Reply>> {
+    ) -> Option<&mut async_channel::Receiver<crate::workspace::waiting::Reply>> {
         self.queue.front_mut().map(|held| &mut held.answer)
     }
 
     pub(super) fn answered(
         &mut self,
-        answer: Result<crate::workspace::Reply, async_channel::RecvError>,
+        answer: Result<crate::workspace::waiting::Reply, async_channel::RecvError>,
     ) {
         let Some(asking) = self.queue.pop_front() else {
             return;

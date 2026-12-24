@@ -27,9 +27,6 @@ pub(crate) use patch::parse_commits;
 use patch::{commits, diff_file, diff_list};
 use snapshot::{DiffError, Snapshot, ends, snapshot_key};
 
-pub(super) const PATCH_LIMIT: usize = 1024 * 1024;
-pub(super) const FILE_LIMIT: u64 = 1024 * 1024;
-
 // Scopes kept at once. Past this the cache starts over, since git can rebuild every diff.
 const MAX_ENTRIES: usize = 64;
 // Bytes of cached file views kept across every scope. A scope of wide files is a patch view of
@@ -99,7 +96,7 @@ async fn locate(database: Database, op: DiffOp) -> Result<(PathBuf, Option<Strin
         DiffOp::List { query } | DiffOp::Show { query, .. } => &query.thread_id,
         DiffOp::Commits { thread_id } => thread_id,
     };
-    let environment = crate::thread::ready_environment(&database, thread_id).await?;
+    let environment = crate::host::database::ready_environment(&database, thread_id).await?;
     Ok((environment.path, environment.base_branch, op))
 }
 

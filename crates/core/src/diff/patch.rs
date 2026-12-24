@@ -6,8 +6,7 @@ use kg_domain::{
 
 use crate::host::database::Result;
 
-use super::git::{diff, git, git_ok, text};
-use super::{FILE_LIMIT, PATCH_LIMIT};
+use super::git::{FILE_LIMIT, PATCH_LIMIT, diff, git, git_ok, text};
 
 pub(super) fn commits(root: &Path) -> Result<Vec<DiffCommit>> {
     if !crate::host::git::is_repository(root) {

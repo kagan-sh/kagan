@@ -8,12 +8,8 @@ use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
 
-use gpui::{AsyncApp, WeakEntity};
 use kg_domain::{EnvOp, OpError, OpResult, ProjectId};
 use serde::{Deserialize, Serialize};
-
-use crate::Workspace;
-use crate::workspace::{closed, database};
 
 const FILE: &str = "environment.json";
 const KEPT: &str = "environment.json.unreadable";
@@ -95,33 +91,7 @@ pub(crate) fn forget_project(data_dir: &Path, project: &ProjectId) -> Result<(),
     Ok(())
 }
 
-pub(crate) async fn run(
-    this: &WeakEntity<Workspace>,
-    op: EnvOp,
-    requester: Option<crate::Requester>,
-    cx: &mut AsyncApp,
-) -> Result<OpResult, OpError> {
-    let data_dir = this
-        .update(cx, |workspace, _| workspace.data_dir.clone())
-        .map_err(closed)?;
-    if let Some(id) = scope_of(&op) {
-        database(this, cx)?.project(id).await?;
-    }
-    if requester.is_some()
-        && let Some((thread_id, question)) = env_approval_question(&op)
-    {
-        crate::workspace::approve(thread_id, requester, question, "Allow", cx).await?;
-    }
-    let writes = !matches!(op, EnvOp::List { .. });
-    let runtime = crate::workspace::runtime(this, cx)?;
-    let listed = runtime.spawn_blocking(move || apply(&data_dir, op)).await?;
-    if writes {
-        crate::workspace::changed(this, cx)?;
-    }
-    Ok(listed)
-}
-
-fn env_approval_question(op: &EnvOp) -> Option<(Option<kg_domain::ThreadId>, String)> {
+pub(crate) fn env_approval_question(op: &EnvOp) -> Option<(Option<kg_domain::ThreadId>, String)> {
     match op {
         EnvOp::List { .. } => None,
         EnvOp::Set {
@@ -158,7 +128,7 @@ fn env_approval_question(op: &EnvOp) -> Option<(Option<kg_domain::ThreadId>, Str
     }
 }
 
-fn scope_of(op: &EnvOp) -> Option<&ProjectId> {
+pub(crate) fn scope_of(op: &EnvOp) -> Option<&ProjectId> {
     match op {
         EnvOp::List { project_id }
         | EnvOp::Set { project_id, .. }
@@ -166,7 +136,7 @@ fn scope_of(op: &EnvOp) -> Option<&ProjectId> {
     }
 }
 
-fn apply(data_dir: &Path, op: EnvOp) -> Result<OpResult, OpError> {
+pub(crate) fn apply(data_dir: &Path, op: EnvOp) -> Result<OpResult, OpError> {
     let _writes = writes();
     let mut notes = Vec::new();
     let mut stored = match read(data_dir) {

@@ -1,12 +1,16 @@
 mod diagnostics;
+mod git;
 mod guide;
+mod program;
+mod saved_program;
 pub(crate) mod ui;
+mod variables;
 
 use gpui::{AsyncApp, WeakEntity};
 use kg_domain::{
-    AutomationOp, EnvironmentOp, KeymapOp, MessageOrigin, NotifyOp, Op, OpError, OpResult,
-    PluginKeymap, PreferenceOp, ProgramOp, ProjectOp, SettingsOp, Sidebar, TerminalOp, ThemeOp,
-    ThreadOp, order_sidebar_projects,
+    AutomationOp, EnvironmentOp, KeymapOp, MessageOrigin, NotifyOp, Op, OpResult, PreferenceOp,
+    ProgramOp, ProjectOp, SettingsOp, Sidebar, TerminalOp, ThemeOp, ThreadOp,
+    order_sidebar_projects,
 };
 
 use crate::host::database::{Database, Result};
@@ -14,8 +18,10 @@ use crate::project::section::section;
 use crate::project::{add_project, remove as remove_project};
 use crate::settings::{keymap, preference, theme};
 use crate::thread::dispatch_thread;
-use crate::workspace::{closed, missing};
-use crate::{PluginRequest, Requester, Workspace};
+use crate::workspace::{clock::closed, clock::missing};
+use crate::{
+    workspace::core::PluginRequest, workspace::core::Workspace, workspace::waiting::Requester,
+};
 
 fn read_sidebar(store: &mut kg_store::Store) -> kg_store::Result<OpResult> {
     Ok(OpResult::Sidebar(Sidebar::new(
@@ -36,7 +42,7 @@ pub(crate) async fn execute(
     origin: Option<MessageOrigin>,
     cx: &mut AsyncApp,
 ) -> Result<OpResult> {
-    let database = crate::workspace::database(this, cx)?;
+    let database = crate::workspace::clock::database(this, cx)?;
     match op {
         Op::Guide { chapter } => Ok(crate::dispatch::guide::read(chapter)),
         Op::Skill(op) => crate::skill::run(this, op, cx).await,
@@ -45,14 +51,20 @@ pub(crate) async fn execute(
             project_id,
             environment_id,
         } => crate::dispatch::guide::status(this, thread_id, project_id, environment_id, cx).await,
-        Op::Open => announce(this, crate::WorkspaceEvent::Open, cx),
-        Op::Settings(SettingsOp::Open) => announce(this, crate::WorkspaceEvent::Settings, cx),
-        Op::Notify(NotifyOp::Test) => announce(this, crate::WorkspaceEvent::NotifyTest, cx),
-        Op::Settings(SettingsOp::Plugins) => {
-            announce(this, crate::WorkspaceEvent::SettingsPlugins, cx)
+        Op::Open => announce(this, crate::workspace::core::WorkspaceEvent::Open, cx),
+        Op::Settings(SettingsOp::Open) => {
+            announce(this, crate::workspace::core::WorkspaceEvent::Settings, cx)
         }
+        Op::Notify(NotifyOp::Test) => {
+            announce(this, crate::workspace::core::WorkspaceEvent::NotifyTest, cx)
+        }
+        Op::Settings(SettingsOp::Plugins) => announce(
+            this,
+            crate::workspace::core::WorkspaceEvent::SettingsPlugins,
+            cx,
+        ),
         Op::Settings(SettingsOp::Project { id }) => project_page(this, &database, id, cx).await,
-        Op::Window(op) => announce(this, crate::WorkspaceEvent::Window(op), cx),
+        Op::Window(op) => announce(this, crate::workspace::core::WorkspaceEvent::Window(op), cx),
         Op::Sidebar => database.call(read_sidebar).await,
         Op::Project(op) => project_op(this, &database, op, requester, cx).await,
         Op::Environment(EnvironmentOp::Get { id }) => {
@@ -69,15 +81,15 @@ pub(crate) async fn execute(
             Ok(OpResult::Environment(result))
         }
         Op::Environment(EnvironmentOp::Branches { project_id }) => {
-            crate::host::git::branches(this, &database, project_id, cx).await
+            crate::dispatch::git::branches(this, &database, project_id, cx).await
         }
         Op::Environment(EnvironmentOp::Setup { project_id, rev }) => {
-            crate::host::git::setup(this, &database, project_id, rev, cx).await
+            crate::dispatch::git::setup(this, &database, project_id, rev, cx).await
         }
         Op::Program(op) => program_op(this, &database, op, requester, cx).await,
-        Op::Env(op) => crate::host::variables::run(this, op, requester, cx).await,
+        Op::Env(op) => crate::dispatch::variables::run(this, op, requester, cx).await,
         Op::Environment(EnvironmentOp::SetBase { id, base }) => {
-            crate::host::git::set_base(this, &database, id, base, cx).await
+            crate::dispatch::git::set_base(this, &database, id, base, cx).await
         }
         Op::Environment(EnvironmentOp::Remove { id }) => {
             crate::environment::remove_again(this, id, cx).await
@@ -86,9 +98,15 @@ pub(crate) async fn execute(
         Op::Keymap(op) => keymap(this, op, cx).await,
         Op::Preference(op) => preference(this, database, op, cx).await,
         Op::Instructions(op) => crate::instructions::run(this, op, cx).await,
-        Op::Ui(op) => crate::dispatch::ui::drive(this, crate::UiJob::Op(op), cx).await,
-        Op::Browser(op) => crate::dispatch::ui::drive(this, crate::UiJob::Browser(op), cx).await,
-        Op::Surface(op) => crate::dispatch::ui::drive(this, crate::UiJob::Surface(op), cx).await,
+        Op::Ui(op) => {
+            crate::dispatch::ui::drive(this, crate::dispatch::ui::UiJob::Op(op), cx).await
+        }
+        Op::Browser(op) => {
+            crate::dispatch::ui::drive(this, crate::dispatch::ui::UiJob::Browser(op), cx).await
+        }
+        Op::Surface(op) => {
+            crate::dispatch::ui::drive(this, crate::dispatch::ui::UiJob::Surface(op), cx).await
+        }
         Op::Diff(op) => {
             let (cache, runtime) = this
                 .update(cx, |workspace, _| {
@@ -98,7 +116,7 @@ pub(crate) async fn execute(
             crate::diff::run(database, cache, op, &runtime).await
         }
         Op::Preview(op) => {
-            let runtime = crate::workspace::runtime(this, cx)?;
+            let runtime = crate::workspace::clock::runtime(this, cx)?;
             crate::preview::run(database, op, &runtime).await
         }
         Op::Diagnostics(op) => crate::dispatch::diagnostics::export(this, op, cx).await,
@@ -109,9 +127,11 @@ pub(crate) async fn execute(
         Op::Section(op) => section(this, database, op, cx).await,
         Op::SavedPrompt(op) => crate::saved_prompt::run(this, database, op, requester, cx).await,
         Op::Plugin(kg_domain::PluginOp::Start) => {
-            announce(this, crate::WorkspaceEvent::NewPlugin, cx)
+            announce(this, crate::workspace::core::WorkspaceEvent::NewPlugin, cx)
         }
-        Op::Plugin(op) => forward(this, PluginRequest::Plugin(op, requester), cx).await,
+        Op::Plugin(op) => {
+            crate::workspace::plugins::forward(this, PluginRequest::Plugin(op, requester), cx).await
+        }
     }
 }
 
@@ -124,29 +144,35 @@ async fn program_op(
 ) -> Result<OpResult> {
     match op {
         ProgramOp::List { project_id } => {
-            crate::host::program::list(this, database, true, project_id, cx).await
+            crate::dispatch::program::list(this, database, true, project_id, cx).await
         }
         ProgramOp::Discover { project_id } => {
-            crate::host::program::list(this, database, false, project_id, cx).await
+            crate::dispatch::program::list(this, database, false, project_id, cx).await
         }
-        ProgramOp::AcpCatalog => crate::host::program::acp_catalog(this, database, cx).await,
+        ProgramOp::AcpCatalog => crate::dispatch::program::acp_catalog(this, database, cx).await,
         ProgramOp::Save {
             name,
             line,
             acp,
             icon,
         } => {
-            let runtime = crate::workspace::runtime(this, cx)?;
-            let result =
-                crate::host::saved_program::save(database.clone(), name, line, acp, icon, &runtime)
-                    .await;
+            let runtime = crate::workspace::clock::runtime(this, cx)?;
+            let result = crate::dispatch::saved_program::save(
+                database.clone(),
+                name,
+                line,
+                acp,
+                icon,
+                &runtime,
+            )
+            .await;
             if result.is_ok() {
                 Workspace::refresh(this, cx).await?;
             }
             result
         }
         ProgramOp::Rename { name, to } => {
-            let result = crate::host::saved_program::rename(database.clone(), name, to).await;
+            let result = crate::dispatch::saved_program::rename(database.clone(), name, to).await;
             if result.is_ok() {
                 Workspace::refresh(this, cx).await?;
             }
@@ -154,14 +180,14 @@ async fn program_op(
         }
         ProgramOp::Remove { name } => {
             let result =
-                crate::host::saved_program::remove(database.clone(), requester, name, cx).await;
+                crate::dispatch::saved_program::remove(database.clone(), requester, name, cx).await;
             if result.is_ok() {
                 Workspace::refresh(this, cx).await?;
             }
             result
         }
         ProgramOp::Pin { name, pinned } => {
-            let result = crate::host::saved_program::pin(database.clone(), name, pinned).await;
+            let result = crate::dispatch::saved_program::pin(database.clone(), name, pinned).await;
             if result.is_ok() {
                 Workspace::refresh(this, cx).await?;
             }
@@ -237,12 +263,16 @@ async fn project_page(
         .call(move |store| store.project(&lookup))
         .await?
         .ok_or_else(|| missing("project", &id))?;
-    announce(this, crate::WorkspaceEvent::ProjectSettings(id), cx)
+    announce(
+        this,
+        crate::workspace::core::WorkspaceEvent::ProjectSettings(id),
+        cx,
+    )
 }
 
 fn announce(
     this: &WeakEntity<Workspace>,
-    event: crate::WorkspaceEvent,
+    event: crate::workspace::core::WorkspaceEvent,
     cx: &mut AsyncApp,
 ) -> Result<OpResult> {
     this.update(cx, |_, cx| cx.emit(event)).map_err(closed)?;
@@ -383,40 +413,5 @@ pub(crate) fn serialized(op: &Op) -> bool {
         }
         Op::Surface(op) => !matches!(op, kg_domain::SurfaceOp::List),
         Op::Thread(op) => thread_serialized(op),
-    }
-}
-
-pub(crate) async fn forward(
-    this: &WeakEntity<Workspace>,
-    request: PluginRequest,
-    cx: &mut AsyncApp,
-) -> Result<OpResult> {
-    let host = this
-        .update(cx, |workspace, _| workspace.plugins.clone())
-        .map_err(closed)?;
-    match (host, request) {
-        (Some(host), request) => cx.update(|cx| host(request, cx)).await,
-        (None, PluginRequest::Warnings) => Ok(OpResult::Warnings(Vec::new())),
-        (None, PluginRequest::Commands) => Ok(OpResult::PluginCommands(Vec::new())),
-        (None, PluginRequest::Tools { .. }) => Ok(OpResult::Tools {
-            instructions: None,
-            tools: Vec::new(),
-        }),
-        (None, PluginRequest::CallTool { name, .. }) => Err(OpError::NotFound(format!(
-            "agent tool {name} is unavailable; no plugin host is loaded"
-        ))),
-        (None, PluginRequest::Instruct { .. }) => Ok(OpResult::Output(Some(String::new()))),
-        (None, PluginRequest::Logs) => Ok(OpResult::PluginLogs(Vec::new())),
-        (None, PluginRequest::Keymap(PluginKeymap::Get)) => {
-            Ok(OpResult::Setting(serde_json::json!({})))
-        }
-        (None, PluginRequest::Keymap(PluginKeymap::Conflict { .. })) => {
-            Ok(OpResult::Text(String::new()))
-        }
-        (None, PluginRequest::SafeMode(_)) => Ok(OpResult::Done),
-        (None, PluginRequest::SafeModeActive) => Ok(OpResult::Setting(serde_json::Value::Null)),
-        (None, PluginRequest::Plugin(..) | PluginRequest::Keymap(_)) => {
-            Err(OpError::Invalid("plugin host is not available".into()))
-        }
     }
 }

@@ -5,12 +5,13 @@ use super::client::{AcpCommand, Replay, Restored, SessionSupport};
 use super::cursor::align;
 use super::option::{agent_options, carried, default_mode, kept, last_options, mode_name, settled};
 use super::prompt::send_turn;
-use super::{Edit, EditOutcome, send};
-use crate::Thread;
-use crate::Workspace;
+use super::send::send;
 use crate::host::database::Result;
 use crate::thread::halt::status;
-use crate::workspace::closed;
+use crate::thread::state::{Edit, EditOutcome};
+use crate::workspace::clock::closed;
+use crate::workspace::core::Workspace;
+use crate::workspace::entity::Thread;
 
 const NOT_RESTORED: &str =
     "This is a new chat with the agent; the earlier conversation is not restored.";
@@ -89,7 +90,7 @@ pub(super) async fn session_opened(
         }
         return Err(error);
     }
-    let database = crate::workspace::database(this, cx)?;
+    let database = crate::workspace::clock::database(this, cx)?;
     let lookup = id.clone();
     database
         .call(move |store| store.set_forks(&lookup, support.forks))
@@ -150,7 +151,7 @@ async fn initial_options(
     });
     let mut parent_id = parent_id;
     if parent_id.is_none() {
-        let database = crate::workspace::database(this, cx)?;
+        let database = crate::workspace::clock::database(this, cx)?;
         let lookup = id.clone();
         parent_id = database
             .call(move |store| store.fork_from(&lookup))
@@ -173,7 +174,7 @@ async fn initial_options(
             .is_some_and(kg_domain::ThreadOption::is_mode)
     });
     if !has_mode {
-        let database = crate::workspace::database(this, cx)?;
+        let database = crate::workspace::clock::database(this, cx)?;
         let preferred = database
             .call(|store| store.setting(kg_domain::prefs::DEFAULT_ACP_MODE))
             .await?;
@@ -224,7 +225,7 @@ async fn named(
         pinned,
         seeded,
     } = opened;
-    let thread = crate::thread::thread(this, id, cx)?;
+    let thread = crate::thread::lookup::thread(this, id, cx)?;
     Workspace::events_at(this, id.clone(), at, vec![EventKind::Started], cx).await?;
     status(this, &thread, ThreadStatus::Active, cx).await?;
     // A fresh session starts on the model, effort, and non-risky mode the parent or agent last
@@ -249,7 +250,7 @@ async fn named(
             notice(this, id, &format!("Mode restored: {name}"), cx).await?;
         }
     }
-    let database = crate::workspace::database(this, cx)?;
+    let database = crate::workspace::clock::database(this, cx)?;
     let conversation = match session.parse::<Conversation>() {
         Ok(conversation) => conversation,
         Err(error) => {

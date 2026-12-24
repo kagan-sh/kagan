@@ -12,7 +12,8 @@ use kg_domain::{EventKind, Op, OpError, OpResult, ProgramOp, ProjectId};
 
 #[test]
 fn a_program_splits_on_spaces_outside_quotes() {
-    let Err(error) = crate::thread::resolve_program("kg-no-such-program trailing", None, None)
+    let Err(error) =
+        crate::thread::program::resolve_program("kg-no-such-program trailing", None, None)
     else {
         panic!("resolved");
     };
@@ -25,7 +26,7 @@ fn a_program_splits_on_spaces_outside_quotes() {
     } else {
         "/bin/sh -c echo"
     };
-    let resolved = crate::thread::resolve_program(line, None, None).unwrap();
+    let resolved = crate::thread::program::resolve_program(line, None, None).unwrap();
     let expected = if cfg!(windows) {
         ["/c", "echo"]
     } else {
@@ -56,7 +57,8 @@ fn an_adapter_launch_finds_npx_on_every_system() {
         path: dir.path().as_os_str().to_owned(),
         shell: String::new().into(),
     };
-    let found = crate::thread::resolve_acp("claude", false, Some(&environment), None).unwrap();
+    let found =
+        crate::thread::program::resolve_acp("claude", false, Some(&environment), None).unwrap();
     let name = if cfg!(windows) { "npx.cmd" } else { "npx" };
     assert_eq!(found.path, dir.path().join(name));
     assert_eq!(
@@ -71,7 +73,7 @@ fn an_adapter_launch_finds_npx_on_every_system() {
 #[cfg(unix)]
 fn quotes_keep_spaces_and_empty_words_and_backslashes_are_plain() {
     let args = |line: &str| {
-        crate::thread::resolve_program(line, None, None)
+        crate::thread::program::resolve_program(line, None, None)
             .unwrap()
             .args
             .into_iter()
@@ -88,13 +90,13 @@ fn quotes_keep_spaces_and_empty_words_and_backslashes_are_plain() {
 #[test]
 fn a_program_with_a_bad_quote_or_no_name_is_refused() {
     assert_eq!(
-        crate::thread::resolve_program("'/bin/sh -c x", None, None)
+        crate::thread::program::resolve_program("'/bin/sh -c x", None, None)
             .err()
             .map(|error| error.to_string()),
         Some("program has an unfinished quote".to_owned())
     );
     assert_eq!(
-        crate::thread::resolve_program("\"\" -c x", None, None)
+        crate::thread::program::resolve_program("\"\" -c x", None, None)
             .err()
             .map(|error| error.to_string()),
         Some("program is empty".to_owned())
@@ -430,7 +432,7 @@ fn pinned_saved_programs_come_first_and_the_rest_keep_their_order() {
 #[test]
 fn a_gemini_thread_has_no_acp_command_any_more() {
     assert_eq!(
-        crate::thread::resolve_acp("gemini --model x", false, None, None).err(),
+        crate::thread::program::resolve_acp("gemini --model x", false, None, None).err(),
         Some(crate::thread::ResolveError::NoCommand("gemini".into())),
     );
 }
@@ -454,9 +456,13 @@ fn a_direct_acp_command_runs_verbatim_without_an_adapter_lookup() {
         path: dir.path().as_os_str().to_owned(),
         shell: String::new().into(),
     };
-    let direct =
-        crate::thread::resolve_acp("tool --fast --model x", true, Some(&environment), None)
-            .unwrap();
+    let direct = crate::thread::program::resolve_acp(
+        "tool --fast --model x",
+        true,
+        Some(&environment),
+        None,
+    )
+    .unwrap();
     assert_eq!(
         direct.args,
         ["--fast", "--model", "x"]
@@ -465,9 +471,10 @@ fn a_direct_acp_command_runs_verbatim_without_an_adapter_lookup() {
     );
     assert!(direct.forwarded.is_empty());
     assert!(direct.unmapped.is_empty());
-    let mapped = crate::thread::resolve_acp("tool --fast", false, Some(&environment), None)
-        .err()
-        .unwrap();
+    let mapped =
+        crate::thread::program::resolve_acp("tool --fast", false, Some(&environment), None)
+            .err()
+            .unwrap();
     assert_eq!(
         mapped,
         crate::thread::ResolveError::NoCommand("tool".into())
@@ -560,11 +567,14 @@ fn a_run_finds_a_known_program_in_its_install_folder() {
         path: empty.as_os_str().to_owned(),
         shell: "/bin/sh".into(),
     };
-    let found =
-        crate::thread::resolve_program("opencode --model x", Some(&environment), Some(&home))
-            .unwrap();
+    let found = crate::thread::program::resolve_program(
+        "opencode --model x",
+        Some(&environment),
+        Some(&home),
+    )
+    .unwrap();
     assert_eq!(found.path, bin.join("opencode"));
-    assert!(crate::thread::resolve_program("opencode", Some(&environment), None).is_err());
+    assert!(crate::thread::program::resolve_program("opencode", Some(&environment), None).is_err());
 }
 
 #[cfg(unix)]
@@ -683,7 +693,10 @@ async fn removing_a_saved_program_waits_for_the_person(cx: &mut TestAppContext) 
     .await
     .unwrap();
     let removal = cx.update(|cx| {
-        crate::Workspace::dispatch(Op::Program(ProgramOp::Remove { name: "Zed".into() }), cx)
+        crate::workspace::core::Workspace::dispatch(
+            Op::Program(ProgramOp::Remove { name: "Zed".into() }),
+            cx,
+        )
     });
     cx.run_until_parked();
     assert_eq!(

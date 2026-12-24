@@ -4,10 +4,10 @@ use std::sync::{Arc, OnceLock};
 use gpui::{AsyncApp, Entity, WeakEntity};
 use kg_domain::{OpError, OpResult, ProjectId, Skill, SkillOp, SkillSource};
 
-use crate::Workspace;
 use crate::host::database::Result;
 use crate::runtime::Runtime;
-use crate::workspace::{WorkspaceEvent, closed, missing};
+use crate::workspace::core::Workspace;
+use crate::workspace::{clock::closed, clock::missing, core::WorkspaceEvent};
 
 mod template;
 
@@ -122,7 +122,12 @@ pub(crate) async fn catalog(
             ))
         })
         .map_err(closed)??;
-    let active = crate::dispatch::forward(this, crate::PluginRequest::SafeModeActive, cx).await?;
+    let active = crate::workspace::plugins::forward(
+        this,
+        crate::workspace::core::PluginRequest::SafeModeActive,
+        cx,
+    )
+    .await?;
     let safe_mode = match active {
         OpResult::Setting(serde_json::Value::Bool(on)) => on,
         _ => matches!(
@@ -137,13 +142,17 @@ pub(crate) async fn catalog(
     } else {
         database.call(|store| store.plugins()).await?
     };
-    let OpResult::PluginCommands(commands) =
-        crate::dispatch::forward(this, crate::PluginRequest::Commands, cx).await?
+    let OpResult::PluginCommands(commands) = crate::workspace::plugins::forward(
+        this,
+        crate::workspace::core::PluginRequest::Commands,
+        cx,
+    )
+    .await?
     else {
         return Err(OpError::Failed("plugin host returned no commands".into()));
     };
     let generated = plugin_commands::skill(&commands);
-    let runtime = crate::workspace::runtime(this, cx)?;
+    let runtime = crate::workspace::clock::runtime(this, cx)?;
     runtime
         .spawn_blocking(move || {
             let mut files: Vec<(&str, &str, &str)> = BUNDLED
@@ -184,7 +193,7 @@ pub(crate) async fn mirror(
     cx: &mut AsyncApp,
 ) -> Result<(PathBuf, Vec<String>, Vec<String>)> {
     let resolved = catalog(this, Some(project_id), cx).await?;
-    let runtime = crate::workspace::runtime(this, cx)?;
+    let runtime = crate::workspace::clock::runtime(this, cx)?;
     let turn = Arc::clone(MIRROR.get_or_init(|| Arc::new(tokio::sync::Mutex::new(()))))
         .lock_owned()
         .await;
@@ -256,7 +265,7 @@ pub(crate) async fn run(
         | SkillOp::Remove { project_id, .. } => project_id.clone(),
     };
     let mut catalog = catalog(this, project_id.clone(), cx).await?;
-    let runtime = crate::workspace::runtime(this, cx)?;
+    let runtime = crate::workspace::clock::runtime(this, cx)?;
     match op {
         SkillOp::Open | SkillOp::Start => Ok(OpResult::Done),
         SkillOp::List { .. } => Ok(OpResult::Skills {
@@ -409,7 +418,7 @@ fn destination(
             let id = id.ok_or_else(|| {
                 OpError::Invalid("--project needs KG_PROJECT_ID or --project-id".into())
             })?;
-            let project: &Entity<crate::Project> = workspace
+            let project: &Entity<crate::workspace::entity::Project> = workspace
                 .projects
                 .get(id)
                 .ok_or_else(|| missing("project", id))?;
@@ -423,7 +432,7 @@ fn destination(
 
 pub(crate) async fn tools(
     this: &WeakEntity<Workspace>,
-    thread: &Entity<crate::Thread>,
+    thread: &Entity<crate::workspace::entity::Thread>,
     cx: &mut AsyncApp,
 ) -> Result<OpResult> {
     let (id, project_id, provider, link) = thread.read_with(cx, |thread, _| {
@@ -437,7 +446,8 @@ pub(crate) async fn tools(
     let catalog = catalog(this, Some(project_id.clone()), cx).await?;
     let instruct = thread.read_with(cx, |thread, _| thread.instruct.clone());
     let instructions = crate::instructions::for_thread(this, &project_id, cx).await?;
-    let note = crate::thread::note_with(&id.0, &instructions, instruct.as_deref().unwrap_or(""));
+    let note =
+        crate::thread::agent::note_with(&id.0, &instructions, instruct.as_deref().unwrap_or(""));
     let note_in_session = this
         .update(cx, |workspace, _| {
             workspace
@@ -447,8 +457,12 @@ pub(crate) async fn tools(
                 .is_some_and(|acp| acp.note)
         })
         .map_err(closed)?;
-    let result =
-        crate::dispatch::forward(this, crate::PluginRequest::Tools { thread_id: id }, cx).await?;
+    let result = crate::workspace::plugins::forward(
+        this,
+        crate::workspace::core::PluginRequest::Tools { thread_id: id },
+        cx,
+    )
+    .await?;
     let OpResult::Tools {
         instructions,
         mut tools,
@@ -491,7 +505,7 @@ pub(crate) fn skill_load_tool(catalog: &Catalog) -> kg_domain::AgentTool {
 
 pub(crate) async fn load(
     this: &WeakEntity<Workspace>,
-    thread: &Entity<crate::Thread>,
+    thread: &Entity<crate::workspace::entity::Thread>,
     input: &serde_json::Value,
     cx: &mut AsyncApp,
 ) -> Result<OpResult> {

@@ -3,9 +3,9 @@ use kg_domain::{Cursor, EventKind, Role, ThreadId};
 
 use super::client::Replay;
 use super::map;
-use crate::Workspace;
 use crate::host::database::Result;
-use crate::workspace::closed;
+use crate::workspace::clock::closed;
+use crate::workspace::core::Workspace;
 
 pub(super) async fn align(
     this: &WeakEntity<Workspace>,
@@ -16,7 +16,7 @@ pub(super) async fn align(
     if replay.cursors.is_empty() {
         return Ok(());
     }
-    let database = crate::workspace::database(this, cx)?;
+    let database = crate::workspace::clock::database(this, cx)?;
     let lookup = id.clone();
     let rows: Vec<(u64, String)> = database
         .call(move |store| {
@@ -110,7 +110,7 @@ pub(super) async fn cursor_event(
     if let Some(seq) = placed {
         return place_cursor(this, id, seq, &cursor, cx).await;
     }
-    let thread = crate::thread::thread(this, id, cx)?;
+    let thread = crate::thread::lookup::thread(this, id, cx)?;
     if !thread.read_with(cx, |thread, _| thread.turn.open()) {
         return Ok(());
     }
@@ -150,7 +150,7 @@ pub(super) async fn place_cursor(
     cursor: &map::Cursor,
     cx: &mut AsyncApp,
 ) -> Result<()> {
-    let database = crate::workspace::database(this, cx)?;
+    let database = crate::workspace::clock::database(this, cx)?;
     let Some(conversation) = database.conversation(id).await? else {
         return Ok(());
     };

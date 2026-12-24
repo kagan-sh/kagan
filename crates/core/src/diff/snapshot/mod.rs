@@ -7,8 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::host::database::Result;
 
-use super::FILE_LIMIT;
-use super::git::{diff, git, git_ok, git_text, text};
+use super::git::{FILE_LIMIT, diff, git, git_ok, git_text, text};
 
 #[derive(Default, Serialize, Deserialize)]
 pub(super) struct Snapshot {

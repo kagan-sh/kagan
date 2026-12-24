@@ -1,7 +1,7 @@
 use gpui::{AppContext as _, TestAppContext};
 use kg_domain::*;
 
-use crate::Workspace;
+use crate::workspace::core::Workspace;
 
 use super::{
     Fixture, Reap, alive, answer_approve, archive, events, expect_thread, first_approval, gone, op,
@@ -871,11 +871,14 @@ async fn a_screen_change_is_announced_to_windows(cx: &mut TestAppContext) {
     let _subscription = cx.update({
         let seen = seen.clone();
         move |cx| {
-            cx.subscribe(&workspace, move |_, event: &crate::WorkspaceEvent, _| {
-                if let crate::WorkspaceEvent::Screen(id, None) = event {
-                    seen.borrow_mut().push(id.clone());
-                }
-            })
+            cx.subscribe(
+                &workspace,
+                move |_, event: &crate::workspace::core::WorkspaceEvent, _| {
+                    if let crate::workspace::core::WorkspaceEvent::Screen(id, None) = event {
+                        seen.borrow_mut().push(id.clone());
+                    }
+                },
+            )
         }
     });
     let (id, _reap) = started(&fixture, program(), cx).await;
@@ -1008,7 +1011,7 @@ async fn quiet_started(fixture: &Fixture, cx: &mut TestAppContext) -> (ThreadId,
         cx.run_until_parked();
         let quiet = cx.update(|cx| {
             let workspace = Workspace::global(cx).read(cx);
-            let Some(crate::thread::Shown::Running(terminal)) = workspace.shown(&id) else {
+            let Some(crate::thread::state::Shown::Running(terminal)) = workspace.shown(&id) else {
                 return false;
             };
             let title = !cfg!(windows) || terminal.title().is_some();
@@ -1051,7 +1054,7 @@ async fn a_screen_change_does_not_schedule_another_wake(cx: &mut TestAppContext)
     let before = watch_ticks(cx);
     cx.update(|cx| {
         let workspace = Workspace::global(cx).read(cx);
-        let Some(crate::thread::Shown::Running(terminal)) = workspace.shown(&id) else {
+        let Some(crate::thread::state::Shown::Running(terminal)) = workspace.shown(&id) else {
             panic!("the terminal is not running");
         };
         terminal.view().scroll(0);
@@ -1108,7 +1111,7 @@ async fn a_deadline_outside_a_running_terminal_does_not_wake_the_watcher(cx: &mu
         cx.new(|_| {
             let mut record = super::idle_thread(&id.0, project);
             record.id = id.clone();
-            let mut thread = crate::Thread::new(record);
+            let mut thread = crate::workspace::entity::Thread::new(record);
             thread.turn = crate::thread::turn_state::TurnState::new(
                 crate::thread::turn_state::Source::Undecided,
             );

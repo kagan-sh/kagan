@@ -5,19 +5,19 @@ use super::attach::{self, Prepared};
 use super::client::{AcpCommand, FileSupport};
 use super::cursor::place_cursor;
 use super::mention;
+use super::send::{NO_AGENT, running, send};
 use super::wire;
-use super::{NO_AGENT, running, send};
-use crate::Workspace;
 use crate::host::database::Result;
 use crate::thread::turn_state::Signal;
-use crate::workspace::closed;
+use crate::workspace::clock::closed;
+use crate::workspace::core::Workspace;
 
 async fn fallback_history(
     this: &WeakEntity<Workspace>,
     id: &ThreadId,
     cx: &mut AsyncApp,
 ) -> Result<Option<String>> {
-    let database = crate::workspace::database(this, cx)?;
+    let database = crate::workspace::clock::database(this, cx)?;
     let lookup = id.clone();
     let latest_notice = database
         .call(move |store| {
@@ -107,7 +107,7 @@ pub(crate) async fn prompt(
     origin: Option<MessageOrigin>,
     cx: &mut AsyncApp,
 ) -> Result<OpResult> {
-    let thread = crate::thread::thread(this, id, cx)?;
+    let thread = crate::thread::lookup::thread(this, id, cx)?;
     if !running(this, id, cx)? {
         return Err(OpError::Invalid(NO_AGENT.into()));
     }
@@ -151,7 +151,7 @@ pub(super) enum Opening<'a> {
 enum PreparedTurn {
     Queued(OpResult),
     Ready {
-        thread: Entity<crate::Thread>,
+        thread: Entity<crate::workspace::entity::Thread>,
         attached: Vec<String>,
         prepared: Prepared,
     },
@@ -166,7 +166,7 @@ async fn prepare_turn(
     origin: Option<MessageOrigin>,
     cx: &mut AsyncApp,
 ) -> Result<PreparedTurn> {
-    let thread = crate::thread::thread(this, id, cx)?;
+    let thread = crate::thread::lookup::thread(this, id, cx)?;
     let support = checked_files(this, id, &attachments, cx)?;
     let attached: Vec<String> = attachments
         .iter()
@@ -224,7 +224,7 @@ pub(super) async fn send_turn(
                 prepared,
             } => (thread, attached, prepared),
         };
-    let folder = crate::thread::thread_folder(this, &thread, cx)?;
+    let folder = crate::thread::lookup::thread_folder(this, &thread, cx)?;
     let mut targets = mention::find(&folder, text);
     for id in &attached {
         if !targets.contains(&mention::Target::Thread(id.clone())) {
@@ -266,7 +266,7 @@ pub(super) async fn send_turn(
         }
     }
     send(this, id, AcpCommand::Prompt(blocks), cx)?;
-    let now = crate::workspace::runtime(this, cx)?.now();
+    let now = crate::workspace::clock::runtime(this, cx)?.now();
     thread.update(cx, |thread, cx| {
         thread.turn.apply(Signal::Prompt, now);
         thread.busy = thread.turn.open();
@@ -289,7 +289,7 @@ pub(super) async fn send_turn(
         },
         EventKind::TurnStarted,
     ];
-    let at = crate::workspace::time(this, cx)?;
+    let at = crate::workspace::clock::time(this, cx)?;
     let seqs = Workspace::events_at(this, id.clone(), at, kinds, cx).await?;
     let seq = seqs
         .first()
@@ -393,14 +393,16 @@ async fn prepare(
     support: FileSupport,
     cx: &mut AsyncApp,
 ) -> Result<Prepared> {
-    let folder = crate::workspace::database(this, cx)?;
-    let folder = crate::thread::ready_environment(&folder, id).await?.path;
+    let folder = crate::workspace::clock::database(this, cx)?;
+    let folder = crate::host::database::ready_environment(&folder, id)
+        .await?
+        .path;
     let data_dir = this
         .update(cx, |workspace, _| workspace.data_dir().to_path_buf())
         .map_err(closed)?;
     let thread = id.clone();
     let text = text.to_owned();
-    let runtime = crate::workspace::runtime(this, cx)?;
+    let runtime = crate::workspace::clock::runtime(this, cx)?;
     runtime
         .spawn_blocking(move || {
             attach::prepare(&thread, text, attachments, support, &folder, &data_dir)

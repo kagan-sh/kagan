@@ -5,11 +5,11 @@ use kg_domain::{
 };
 
 use crate::host::database::Result;
-use crate::workspace::closed;
-use crate::{Requester, Workspace};
+use crate::workspace::clock::closed;
+use crate::{workspace::core::Workspace, workspace::waiting::Requester};
 
-use super::acp::{Edit, EditOutcome, Open};
 use super::queue;
+use crate::thread::state::{Edit, EditOutcome, Open};
 
 pub(crate) const FALLBACK_CONTINUE_SUFFIX: &str =
     " This is a fresh session; the earlier conversation is replayed from the transcript.";
@@ -72,7 +72,7 @@ pub(crate) async fn history_before(
     before: u64,
     cx: &mut AsyncApp,
 ) -> Result<String> {
-    let database = crate::workspace::database(this, cx)?;
+    let database = crate::workspace::clock::database(this, cx)?;
     let lookup = id.clone();
     let events = database
         .call(move |store| {
@@ -101,7 +101,7 @@ pub(crate) async fn edit_sent(
     requester: Option<Requester>,
     cx: &mut AsyncApp,
 ) -> Result<OpResult> {
-    let thread = super::thread(this, &id, cx)?;
+    let thread = crate::thread::lookup::thread(this, &id, cx)?;
     let record = thread.read_with(cx, |thread, _| thread.record.clone());
     if record.link != Link::Acp {
         return Err(OpError::Invalid(
@@ -120,14 +120,14 @@ pub(crate) async fn edit_sent(
                 .runs
                 .get(&id)
                 .and_then(|run| run.acp.as_ref())
-                .is_some_and(super::acp::Acp::editing)
+                .is_some_and(crate::thread::state::Acp::editing)
         })
         .map_err(closed)?;
     if busy {
         return Err(OpError::Invalid("an edit is already starting".into()));
     }
     if requester.is_some() {
-        crate::workspace::approve(
+        crate::workspace::questions::approve(
             Some(id.clone()),
             requester,
             "Edit and rerun this message?".into(),
@@ -168,7 +168,7 @@ pub(crate) async fn edit_sent(
         attachments,
         opened,
     };
-    if super::acp::start(
+    if crate::thread::acp::ops::start(
         this,
         &thread,
         super::agent::Start::Again,
@@ -204,7 +204,7 @@ async fn edit_target(
     u64,
     Vec<kg_domain::Attachment>,
 )> {
-    let database = crate::workspace::database(this, cx)?;
+    let database = crate::workspace::clock::database(this, cx)?;
     let lookup = id.clone();
     let events = database
         .call(move |store| {
@@ -262,7 +262,7 @@ async fn abandon_edit(
     super::queue::release(this, id, cx);
     if was_running {
         let _ = super::terminal::start_again(this, id.clone(), cx).await;
-    } else if let Ok(thread) = super::thread(this, id, cx) {
+    } else if let Ok(thread) = crate::thread::lookup::thread(this, id, cx) {
         let _ = super::halt::status(this, &thread, ThreadStatus::Idle, cx).await;
     }
     Err(match reason {
@@ -285,7 +285,7 @@ async fn fork_start(
     Option<u64>,
     Option<kg_domain::Cursor>,
 )> {
-    let database = crate::workspace::database(this, cx)?;
+    let database = crate::workspace::clock::database(this, cx)?;
     let conversation = database
         .conversation(id)
         .await?
@@ -346,8 +346,8 @@ async fn fork_start(
             if let Some(cursor) = cursor {
                 Some(cursor)
             } else {
-                let forks =
-                    super::thread(this, id, cx)?.read_with(cx, |thread, _| thread.forks().clone());
+                let forks = crate::thread::lookup::thread(this, id, cx)?
+                    .read_with(cx, |thread, _| thread.forks().clone());
                 if matches!(forks, kg_domain::Forks::Session { .. }) {
                     return Err(OpError::Invalid(
                         "this agent cannot fork before that message".into(),
@@ -368,7 +368,7 @@ pub(crate) async fn continue_in_new(
     title: Option<String>,
     cx: &mut AsyncApp,
 ) -> Result<OpResult> {
-    let thread = super::thread(this, &id, cx)?;
+    let thread = crate::thread::lookup::thread(this, &id, cx)?;
     let record = thread.read_with(cx, |thread, _| thread.record.clone());
     if record.link != Link::Acp {
         return Err(OpError::Invalid(
@@ -389,11 +389,11 @@ pub(crate) async fn continue_in_new(
         }
     }
     let name = if let Some(title) = title {
-        (super::clean_title(&title)?, true)
+        (crate::thread::lookup::clean_title(&title)?, true)
     } else {
         let continued = format!("{} (continued)", record.title);
         let cut: String = continued.chars().take(kg_domain::TITLE_MAX).collect();
-        (super::clean_title(&cut)?, false)
+        (crate::thread::lookup::clean_title(&cut)?, false)
     };
     let environment = record.environment_id.clone().ok_or_else(|| {
         OpError::Invalid("its folder is not ready; restore it with kg environment restore".into())

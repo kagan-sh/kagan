@@ -2,6 +2,9 @@ use std::path::Path;
 
 use crate::host::database::Result;
 
+pub(super) const PATCH_LIMIT: usize = 1024 * 1024;
+pub(super) const FILE_LIMIT: u64 = 1024 * 1024;
+
 pub(super) fn diff(root: &Path, args: &[&str]) -> Result<Vec<u8>> {
     let mut all = vec![
         "--literal-pathspecs",

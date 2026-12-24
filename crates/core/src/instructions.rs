@@ -4,8 +4,8 @@ use std::path::{Path, PathBuf};
 use gpui::{AsyncApp, WeakEntity};
 use kg_domain::{INSTRUCTIONS_MAX, InstructionsOp, OpError, OpResult, ProjectId};
 
-use crate::Workspace;
-use crate::workspace::{closed, missing};
+use crate::workspace::core::Workspace;
+use crate::workspace::{clock::closed, clock::missing};
 
 const GLOBAL_HEADING: &str = "Instructions from your kagan instructions file:";
 const PROJECT_HEADING: &str = "Instructions from this project's kagan instructions file:";
@@ -21,7 +21,7 @@ pub(crate) async fn run(
         | InstructionsOp::Clear { project, .. } => project.clone(),
     };
     let path = file_for(this, project.as_ref(), cx)?;
-    let runtime = crate::workspace::runtime(this, cx)?;
+    let runtime = crate::workspace::clock::runtime(this, cx)?;
     match op {
         InstructionsOp::Get { .. } => {
             let text = runtime.spawn_blocking(move || read_text(&path)).await?;
@@ -43,7 +43,7 @@ pub(crate) async fn run(
                     write(&path, &text)
                 })
                 .await?;
-            crate::workspace::changed(this, cx)?;
+            crate::workspace::clock::changed(this, cx)?;
             Ok(OpResult::Done)
         }
         InstructionsOp::Clear { expected, .. } => {
@@ -53,7 +53,7 @@ pub(crate) async fn run(
                     remove(&path)
                 })
                 .await?;
-            crate::workspace::changed(this, cx)?;
+            crate::workspace::clock::changed(this, cx)?;
             Ok(OpResult::Done)
         }
     }
@@ -78,7 +78,7 @@ pub(crate) async fn for_thread(
             )
         })
         .map_err(closed)?;
-    let runtime = crate::workspace::runtime(this, cx)?;
+    let runtime = crate::workspace::clock::runtime(this, cx)?;
     Ok(runtime
         .spawn_blocking(move || {
             let project = project.map_or_default(|path| read_for_start(&path));

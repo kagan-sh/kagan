@@ -3,14 +3,14 @@ use kg_domain::*;
 use serde_json::json;
 
 use super::{Fixture, op};
-use crate::Workspace;
+use crate::workspace::core::Workspace;
 
 // A chord as the save path keeps it on this machine: `secondary` and `primary` expand first,
 // then the key is spelled the way this host does.
 fn host_chord(chord: &str) -> String {
-    crate::parse_key(&expand_secondary(chord, KeyPlatform::host()))
+    crate::settings::keys::parse_key(&expand_secondary(chord, KeyPlatform::host()))
         .expect("the chord parses")
-        .unparse(crate::host_os())
+        .unparse(crate::settings::keys::host_os())
 }
 
 // The key these tests save: no default and no fixed key takes it on any of the three machines.
@@ -636,11 +636,14 @@ async fn a_saved_shortcut_is_kept_and_announced(cx: &mut TestAppContext) {
     let _subscription = cx.update({
         let announced = announced.clone();
         move |cx| {
-            cx.subscribe(&workspace, move |_, event: &crate::WorkspaceEvent, _| {
-                if matches!(event, crate::WorkspaceEvent::Changed) {
-                    announced.set(true);
-                }
-            })
+            cx.subscribe(
+                &workspace,
+                move |_, event: &crate::workspace::core::WorkspaceEvent, _| {
+                    if matches!(event, crate::workspace::core::WorkspaceEvent::Changed) {
+                        announced.set(true);
+                    }
+                },
+            )
         }
     });
     set_new_thread_ok(FREE, cx).await;

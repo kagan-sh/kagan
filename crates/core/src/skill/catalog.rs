@@ -3,7 +3,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use crate::host::database::Result;
-use crate::workspace::closed;
+use crate::workspace::clock::closed;
 
 pub(super) struct Loaded {
     pub(super) skill: Skill,

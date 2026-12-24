@@ -9,17 +9,9 @@ pub(crate) use keymap::{keymap, read_keymap_file, remember_keymap};
 use gpui::{AsyncApp, WeakEntity};
 use kg_domain::{OpError, OpResult, PreferenceOp, Slot, ThemeOp, ThemeSettings, prefs};
 
-use crate::Workspace;
 use crate::host::database::{Database, Result};
-use crate::workspace::closed;
-
-fn function_key(name: &str) -> bool {
-    name.strip_prefix('f').is_some_and(|number| {
-        !number.starts_with('0')
-            && number.bytes().all(|byte| byte.is_ascii_digit())
-            && matches!(number.parse::<u8>(), Ok(1..=35))
-    })
-}
+use crate::workspace::clock::closed;
+use crate::workspace::core::Workspace;
 
 pub(crate) async fn theme(
     this: &WeakEntity<Workspace>,
@@ -48,17 +40,18 @@ pub(crate) async fn theme(
             database
                 .call(move |store| store.set_setting("theme", &value))
                 .await?;
-            crate::workspace::changed(this, cx)?;
+            crate::workspace::clock::changed(this, cx)?;
             Ok(OpResult::Theme(settings))
         }
         ThemeOp::New { id, from } => {
-            crate::dispatch::ui::drive(this, crate::UiJob::NewTheme { id, from }, cx).await
+            crate::dispatch::ui::drive(this, crate::dispatch::ui::UiJob::NewTheme { id, from }, cx)
+                .await
         }
         ThemeOp::Folder => {
             let dir = this
                 .update(cx, |workspace, _| workspace.data_dir().join("themes"))
                 .map_err(closed)?;
-            let runtime = crate::workspace::runtime(this, cx)?;
+            let runtime = crate::workspace::clock::runtime(this, cx)?;
             runtime
                 .spawn_blocking(move || {
                     std::fs::create_dir_all(&dir)?;
@@ -282,12 +275,17 @@ pub(crate) async fn preference(
                 .await?;
             if usage_off {
                 this.update(cx, |workspace, _| workspace.usage.clear())
-                    .map_err(crate::workspace::closed)?;
+                    .map_err(crate::workspace::clock::closed)?;
             }
             if let Some(on) = safe_mode {
-                crate::dispatch::forward(this, crate::PluginRequest::SafeMode(on), cx).await?;
+                crate::workspace::plugins::forward(
+                    this,
+                    crate::workspace::core::PluginRequest::SafeMode(on),
+                    cx,
+                )
+                .await?;
             }
-            crate::workspace::changed(this, cx)?;
+            crate::workspace::clock::changed(this, cx)?;
             Ok(OpResult::Setting(value))
         }
     }

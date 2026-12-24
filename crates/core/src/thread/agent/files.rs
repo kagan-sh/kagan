@@ -341,7 +341,7 @@ fn git_exclude(folder: &Path) -> Option<PathBuf> {
     if git.is_dir() {
         return Some(git.join("info").join("exclude"));
     }
-    let common = crate::thread::linked_git_common_dir(folder)?;
+    let common = crate::thread::gitdir::linked_git_common_dir(folder)?;
     Some(common.join("info").join("exclude"))
 }
 

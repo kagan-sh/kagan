@@ -7,6 +7,7 @@ mod diff;
 mod dispatch;
 mod end;
 mod environment;
+mod error;
 mod host;
 pub mod http;
 mod instructions;

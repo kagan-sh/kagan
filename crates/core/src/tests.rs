@@ -48,7 +48,7 @@ use kg_domain::*;
 
 use serde_json::json;
 
-use crate::Workspace;
+use crate::workspace::core::Workspace;
 
 use crate::host::database::Result;
 use kg_store::SeqRange;
@@ -113,7 +113,7 @@ impl Fixture {
             project,
             workspace,
         } = self;
-        cx.update(gpui::App::remove_global::<crate::workspace::WorkspaceGlobal>);
+        cx.update(gpui::App::remove_global::<crate::workspace::core::WorkspaceGlobal>);
         drop(workspace);
         cx.run_until_parked();
         let mut store = kg_store::Store::open(dir.path().join("kagan.sqlite3")).unwrap();
@@ -636,7 +636,7 @@ fn hold_removal(fixture: &Fixture, cx: &mut TestAppContext) -> async_channel::Se
         fixture.workspace.update(cx, |workspace, _| {
             workspace
                 .holds
-                .insert(crate::workspace::Hold::Removal, hold)
+                .insert(crate::workspace::core::Hold::Removal, hold)
         });
     });
     release
@@ -646,7 +646,9 @@ fn hold_delete(fixture: &Fixture, cx: &mut TestAppContext) -> async_channel::Sen
     let (release, hold) = async_channel::bounded(1);
     cx.update(|cx| {
         fixture.workspace.update(cx, |workspace, _| {
-            workspace.holds.insert(crate::workspace::Hold::Delete, hold)
+            workspace
+                .holds
+                .insert(crate::workspace::core::Hold::Delete, hold)
         });
     });
     release
@@ -656,7 +658,9 @@ fn hold_run(fixture: &Fixture, cx: &mut TestAppContext) -> async_channel::Sender
     let (release, hold) = async_channel::bounded(1);
     cx.update(|cx| {
         fixture.workspace.update(cx, |workspace, _| {
-            workspace.holds.insert(crate::workspace::Hold::Run, hold)
+            workspace
+                .holds
+                .insert(crate::workspace::core::Hold::Run, hold)
         });
     });
     release
@@ -672,11 +676,11 @@ fn hold_refresh(
         fixture.workspace.update(cx, |workspace, _| {
             workspace
                 .holds
-                .insert(crate::workspace::Hold::Refresh, hold);
+                .insert(crate::workspace::core::Hold::Refresh, hold);
             workspace
                 .refresh
                 .hold_reached
-                .insert(crate::workspace::Hold::Refresh, reached);
+                .insert(crate::workspace::core::Hold::Refresh, reached);
         });
     });
     (release, entered)
@@ -689,11 +693,13 @@ fn release_refresh(
 ) {
     cx.update(|cx| {
         fixture.workspace.update(cx, |workspace, _| {
-            workspace.holds.remove(&crate::workspace::Hold::Refresh);
+            workspace
+                .holds
+                .remove(&crate::workspace::core::Hold::Refresh);
             workspace
                 .refresh
                 .hold_reached
-                .remove(&crate::workspace::Hold::Refresh);
+                .remove(&crate::workspace::core::Hold::Refresh);
         });
     });
     release.try_send(()).ok();
@@ -2375,7 +2381,7 @@ fn queue_folder_write(
             "notes".into(),
             json!("/notes"),
             Some("/notes".into()),
-            crate::Permit::new(1, permit),
+            crate::workspace::plugins::Permit::new(1, permit),
         )
     })
 }
@@ -2508,7 +2514,7 @@ fn set_tool_host(
     fixture.workspace.update(cx, |workspace, _| {
         workspace.set_plugin_host(std::rc::Rc::new(move |request, _| {
             let result = match request {
-                crate::PluginRequest::CallTool { name, .. } => reply(&name),
+                crate::workspace::core::PluginRequest::CallTool { name, .. } => reply(&name),
                 _ => Err(OpError::Failed("unexpected plugin request".into())),
             };
             gpui::Task::ready(result)

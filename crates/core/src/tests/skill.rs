@@ -1,5 +1,5 @@
 use super::{Fixture, op};
-use crate::PluginRequest;
+use crate::workspace::core::PluginRequest;
 use gpui::TestAppContext;
 use kg_domain::{Op, OpError, OpResult, PluginCommand, PluginId, Skill, SkillOp};
 use std::path::Path;
@@ -319,7 +319,7 @@ async fn open_asks_the_window_for_the_skills_page(cx: &mut TestAppContext) {
     let _asks = cx.update(|cx| {
         let asked = asked.clone();
         cx.subscribe(&fixture.workspace, move |_, event, _| {
-            if matches!(event, crate::WorkspaceEvent::Skills) {
+            if matches!(event, crate::workspace::core::WorkspaceEvent::Skills) {
                 asked.set(asked.get() + 1);
             }
         })

@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 
 use kg_domain::{Environment, EnvironmentStatus, OpError, PinnedSetup, SetupFile};
 
-use super::Provisioned;
+use crate::environment::types::{Provisioned, make_ready};
 use crate::host::database::Result;
 
 pub(crate) const SCRIPT_LIMIT: Duration = Duration::from_mins(10);
@@ -130,7 +130,7 @@ pub(crate) fn become_ready(
             return SetupEnd::Failed(Box::new((environment, error)));
         }
     };
-    if let Err(error) = super::make_ready(&mut environment) {
+    if let Err(error) = make_ready(&mut environment) {
         environment.status = EnvironmentStatus::Error;
         return SetupEnd::Failed(Box::new((
             environment,

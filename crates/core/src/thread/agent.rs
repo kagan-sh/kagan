@@ -6,8 +6,8 @@ use kg_domain::{EventKind, Link, NoticeSeverity, OpError, OpResult, ThreadId};
 use serde_json::Value;
 
 use crate::host::database::Result;
-use crate::workspace::{closed, runtime};
-use crate::{PluginRequest, Workspace, skill};
+use crate::workspace::{clock::closed, clock::runtime};
+use crate::{skill, workspace::core::PluginRequest, workspace::core::Workspace};
 
 use super::conversation;
 
@@ -381,7 +381,7 @@ async fn collect_instruct(
     record: &kg_domain::Thread,
     cx: &mut AsyncApp,
 ) -> String {
-    let text = match crate::dispatch::forward(
+    let text = match crate::workspace::plugins::forward(
         this,
         PluginRequest::Instruct {
             thread_id: record.id.clone(),

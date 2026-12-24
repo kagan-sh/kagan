@@ -8,13 +8,14 @@ use kg_domain::{
 };
 
 use crate::host::database::{Database, Result};
-use crate::workspace::{closed, missing};
-use crate::{PluginRequest, Workspace};
+use crate::workspace::{clock::closed, clock::missing};
+use crate::{workspace::core::PluginRequest, workspace::core::Workspace};
 use kg_store::SeqRange;
 
-use crate::dispatch::forward;
+use crate::workspace::plugins::forward;
 
-use super::{notify, thread};
+use super::notify;
+use crate::thread::lookup::thread;
 
 const ARM: Duration = Duration::from_secs(2);
 
@@ -92,7 +93,7 @@ fn wait_event_in(
     let watched = id.clone();
     // Subscribe before reading the log so no event falls between the two.
     let subscription = cx.subscribe(workspace, move |_, event, _| {
-        if let crate::WorkspaceEvent::Event { event, .. } = event
+        if let crate::workspace::core::WorkspaceEvent::Event { event, .. } = event
             && event.thread_id == watched
         {
             // The waiter is gone or stopped listening.
@@ -164,7 +165,7 @@ fn wait_in(
     let (events_tx, events_rx) = async_channel::unbounded();
     let watched = id.clone();
     let events = cx.subscribe(workspace, move |_, event, _| {
-        if let crate::WorkspaceEvent::Event { event, .. } = event
+        if let crate::workspace::core::WorkspaceEvent::Event { event, .. } = event
             && event.thread_id == watched
         {
             let _ = events_tx.try_send(event.kind.clone());
@@ -344,7 +345,7 @@ pub(super) async fn call_tool(
     cx: &mut AsyncApp,
 ) -> Result<OpResult> {
     let entity = thread(this, &id, cx)?;
-    let tool = crate::workspace::id("tool");
+    let tool = crate::workspace::clock::id("tool");
     record(
         this,
         &id,

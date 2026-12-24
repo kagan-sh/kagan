@@ -4,12 +4,12 @@ use std::path::{Path, PathBuf};
 use gpui::{AsyncApp, WeakEntity};
 use kg_domain::{ChatProtocol, OpError, ThreadId};
 
-use crate::Workspace;
 use crate::host::database::Result;
 use crate::thread::agent::{self, Start};
-use crate::thread::resolve_acp;
+use crate::thread::program::resolve_acp;
 use crate::thread::terminal::utf8_locale;
-use crate::workspace::{closed, runtime};
+use crate::workspace::core::Workspace;
+use crate::workspace::{clock::closed, clock::runtime};
 
 use super::client::{Launch, Opening, Session};
 use super::wire::{EnvVariable, McpServerStdio};
@@ -22,10 +22,10 @@ pub(super) async fn launch(
     opening: Opening,
     cx: &mut AsyncApp,
 ) -> Result<Launch> {
-    let environment = crate::host::program::program_environment_of(this, cx);
-    let home = crate::host::program::program_home_of(this, cx);
+    let environment = crate::workspace::program::program_environment_of(this, cx);
+    let home = crate::workspace::program::program_home_of(this, cx);
     let provider = record.provider.trim().to_owned();
-    let direct_acp = crate::workspace::database(this, cx)?
+    let direct_acp = crate::workspace::clock::database(this, cx)?
         .call(move |store| {
             Ok(store
                 .saved_programs()?
@@ -128,7 +128,7 @@ fn mount_worktree_git_dir(line: &str, folder: &Path, args: &mut Vec<OsString>) {
 }
 
 fn worktree_common_dir(folder: &Path) -> Option<PathBuf> {
-    let common = crate::thread::linked_git_common_dir(folder)?;
+    let common = crate::thread::gitdir::linked_git_common_dir(folder)?;
     let folder = dunce::canonicalize(folder).unwrap_or_else(|_| folder.to_path_buf());
     if !common.is_dir() || common.starts_with(&folder) {
         return None;

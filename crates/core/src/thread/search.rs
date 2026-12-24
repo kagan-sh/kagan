@@ -2,9 +2,9 @@ use gpui::{App, Entity, Task};
 use kg_domain::{Found, OpResult, SEARCH_DEFAULT, Snippet, Visibility};
 use kg_terminal::View;
 
-use crate::Workspace;
 use crate::host::database::Result;
-use crate::workspace::closed;
+use crate::workspace::clock::closed;
+use crate::workspace::core::Workspace;
 
 const BEFORE: usize = 40;
 const WIDTH: usize = 120;
@@ -23,7 +23,7 @@ pub(crate) fn search(
     let needle = fold(text.trim());
     let limit = usize::try_from(limit.unwrap_or(SEARCH_DEFAULT)).unwrap_or(usize::MAX);
     cx.spawn(async move |cx| {
-        let runtime = crate::workspace::runtime(&this, cx)?;
+        let runtime = crate::workspace::clock::runtime(&this, cx)?;
         let (threads, projects) = database
             .call(move |store| {
                 let threads = store.threads(None, (!archived).then_some(false), None, None)?;

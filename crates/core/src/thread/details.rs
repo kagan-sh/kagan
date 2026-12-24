@@ -6,7 +6,7 @@ use crate::diff::Cache;
 use crate::host::database::{Database, Result};
 use crate::host::git::{current_branch, git};
 use crate::runtime::Runtime;
-use crate::workspace::missing;
+use crate::workspace::clock::missing;
 
 const COMMITS: &str = "5";
 

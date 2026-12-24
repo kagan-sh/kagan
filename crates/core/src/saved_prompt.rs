@@ -1,15 +1,15 @@
 use gpui::{AsyncApp, WeakEntity};
 use kg_domain::{OpError, OpResult, SavedPrompt, SavedPromptId, SavedPromptOp};
 
-use crate::Workspace;
 use crate::host::database::{Database, Result};
-use crate::workspace::{id, missing};
+use crate::workspace::core::Workspace;
+use crate::workspace::{clock::id, clock::missing};
 
 pub(crate) async fn run(
     this: &WeakEntity<Workspace>,
     database: Database,
     op: SavedPromptOp,
-    requester: Option<crate::Requester>,
+    requester: Option<crate::workspace::waiting::Requester>,
     cx: &mut AsyncApp,
 ) -> Result<OpResult> {
     match op {
@@ -74,7 +74,7 @@ pub(crate) async fn run(
                 .call(move |store| store.saved_prompt(&lookup))
                 .await?
                 .ok_or_else(|| missing("saved prompt", &id))?;
-            crate::workspace::approve(
+            crate::workspace::questions::approve(
                 None,
                 requester,
                 format!("Delete the saved prompt “{}”?", prompt.title),
@@ -93,7 +93,7 @@ pub(crate) async fn run(
                 .call(move |store| store.saved_prompt(&lookup))
                 .await?
                 .ok_or_else(|| missing("saved prompt", &id))?;
-            crate::thread::type_text(this, &thread_id, &prompt.body, None, cx).await
+            crate::thread::input::type_text(this, &thread_id, &prompt.body, None, cx).await
         }
     }
 }

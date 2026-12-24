@@ -3,7 +3,7 @@ use std::path::Path;
 use gpui::{AsyncApp, WeakEntity};
 use kg_domain::{Conversation, ThreadId};
 
-use crate::Workspace;
+use crate::workspace::core::Workspace;
 
 use super::{codex_kept, codex_matches, kimi_kept, kimi_matches};
 
@@ -18,10 +18,10 @@ pub(super) fn note_when_written(
     let id = record.id.clone();
     let folder = folder.to_owned();
     cx.spawn(async move |cx| {
-        let Ok(runtime) = crate::workspace::runtime(&this, cx) else {
+        let Ok(runtime) = crate::workspace::clock::runtime(&this, cx) else {
             return;
         };
-        let Ok(database) = crate::workspace::database(&this, cx) else {
+        let Ok(database) = crate::workspace::clock::database(&this, cx) else {
             return;
         };
         loop {

@@ -1,7 +1,7 @@
 use gpui::TestAppContext;
 use kg_domain::*;
 
-use crate::Workspace;
+use crate::workspace::core::Workspace;
 
 use super::{
     Fixture, answer_approve, archive, diff_paths, dispatch_delete, empty_repo, environment_branch,
@@ -774,7 +774,7 @@ async fn a_stopped_command_takes_its_delete_question_off_the_thread(cx: &mut Tes
                 id: victim.id.clone(),
                 approval_thread_id: Some(caller.id.clone()),
             }),
-            Some(crate::Requester::new(gone)),
+            Some(crate::workspace::waiting::Requester::new(gone)),
             cx,
         )
     });
@@ -819,7 +819,7 @@ async fn a_saved_thread_opens_after_a_restart(cx: &mut TestAppContext) {
     )
     .await;
     let Fixture { dir, workspace, .. } = fixture;
-    cx.update(gpui::App::remove_global::<crate::workspace::WorkspaceGlobal>);
+    cx.update(gpui::App::remove_global::<crate::workspace::core::WorkspaceGlobal>);
     drop(workspace);
     cx.run_until_parked();
     let db = dir.path().join("kagan.sqlite3");
@@ -1136,7 +1136,7 @@ async fn an_interrupted_recovery_rolls_back_and_the_next_start_retries(cx: &mut 
     let fixture = Fixture::new(cx).await;
     let (id, _reap) = started(&fixture, program(), cx).await;
     let Fixture { dir, workspace, .. } = fixture;
-    cx.update(gpui::App::remove_global::<crate::workspace::WorkspaceGlobal>);
+    cx.update(gpui::App::remove_global::<crate::workspace::core::WorkspaceGlobal>);
     drop(workspace);
     cx.run_until_parked();
     let db = dir.path().join("kagan.sqlite3");
@@ -1373,7 +1373,7 @@ async fn a_rename_for_a_requester_locks_the_title_after_one(cx: &mut TestAppCont
     let started = expect_thread(worktree_run(&fixture, None, None), cx).await;
     let rename = |title: &str| {
         let (keep, gone) = async_channel::bounded::<()>(1);
-        let requester = crate::Requester::new(gone);
+        let requester = crate::workspace::waiting::Requester::new(gone);
         let op = Op::Thread(ThreadOp::Rename {
             id: started.id.clone(),
             title: title.into(),

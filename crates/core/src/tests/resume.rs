@@ -236,21 +236,23 @@ async fn a_killed_resume_pass_brings_back_a_thread_that_exited_cleanly(cx: &mut 
         project,
         workspace,
     } = fixture;
-    cx.update(gpui::App::remove_global::<crate::workspace::WorkspaceGlobal>);
+    cx.update(gpui::App::remove_global::<crate::workspace::core::WorkspaceGlobal>);
     drop(workspace);
     cx.run_until_parked();
     // One token lets the first start through; the second start waits on the hold.
     let (release, held) = async_channel::bounded(1);
     release.send(()).await.unwrap();
     let pass = open_at(&dir, cx, move |workspace| {
-        workspace.holds.insert(crate::workspace::Hold::Start, held);
+        workspace
+            .holds
+            .insert(crate::workspace::core::Hold::Start, held);
     });
     wait_for_status(&first, ThreadStatus::Active, cx).await;
     wait_for_status(&second, ThreadStatus::Starting, cx).await;
     super::stop_and_wait(&first, cx).await;
     // The app is killed mid-pass: the pass is dropped before it finishes.
     drop(pass);
-    cx.update(gpui::App::remove_global::<crate::workspace::WorkspaceGlobal>);
+    cx.update(gpui::App::remove_global::<crate::workspace::core::WorkspaceGlobal>);
     cx.run_until_parked();
     let workspace = open_at(&dir, cx, |_| {}).await.unwrap();
     wait_for_status(&first, ThreadStatus::Active, cx).await;

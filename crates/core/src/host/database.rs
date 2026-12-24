@@ -76,7 +76,7 @@ impl Database {
         let lookup = id.clone();
         self.call(move |store| store.project(&lookup))
             .await?
-            .ok_or_else(|| crate::workspace::missing("project", id))
+            .ok_or_else(|| crate::error::missing("project", id))
     }
 
     pub(crate) async fn conversation(
@@ -86,6 +86,29 @@ impl Database {
         let lookup = id.clone();
         self.call(move |store| store.conversation(&lookup)).await
     }
+}
+
+pub(crate) async fn ready_environment(
+    database: &Database,
+    id: &kg_domain::ThreadId,
+) -> Result<kg_domain::Environment> {
+    let lookup = id.clone();
+    let record = database
+        .call(move |store| store.thread(&lookup))
+        .await?
+        .ok_or_else(|| crate::error::missing("thread", id))?;
+    let environment_id = record
+        .environment_id
+        .ok_or_else(|| OpError::Invalid("thread has no environment".into()))?;
+    let lookup = environment_id.clone();
+    let environment = database
+        .call(move |store| store.environment(&lookup))
+        .await?
+        .ok_or_else(|| crate::error::missing("environment", &environment_id))?;
+    if environment.status != kg_domain::EnvironmentStatus::Ready {
+        return Err(OpError::Failed("environment is not ready".into()));
+    }
+    Ok(environment)
 }
 
 #[cfg(test)]

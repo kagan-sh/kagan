@@ -2,116 +2,13 @@ use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use gpui::{AsyncApp, WeakEntity};
-
-use crate::Workspace;
 use kg_domain::{
-    KNOWN_PROGRAMS, LISTED_WHEN_MISSING, OpError, OpResult, PROGRAM_INSTALL_FOLDERS, Program,
-    ProgramList, ProgramSource, ProjectId, ProviderCatalog, SavedProgram, split_program,
+    KNOWN_PROGRAMS, LISTED_WHEN_MISSING, PROGRAM_INSTALL_FOLDERS, Program, ProgramList,
+    ProgramSource, SavedProgram, split_program,
 };
 use kg_process::{find_program, pathext, user_path};
 
-use crate::host::database::{Database, Result};
-
 const VERSION_LIMIT: Duration = Duration::from_secs(3);
-
-/// The programs a new thread can run: the known agents, the shell, then the saved programs.
-/// Only the known agents get a version, because only they are safe to run for one.
-pub(crate) async fn list(
-    this: &WeakEntity<Workspace>,
-    database: &Database,
-    include_versions: bool,
-    project_id: Option<ProjectId>,
-    cx: &mut AsyncApp,
-) -> Result<OpResult> {
-    let environment = program_environment_of(this, cx);
-    let home = program_home_of(this, cx);
-    if let Some(environment) = &environment
-        && !Path::new(&environment.shell).is_file()
-    {
-        return Err(OpError::Failed(format!(
-            "the shell {} is missing",
-            Path::new(&environment.shell).display()
-        )));
-    }
-    let project_program = match project_id {
-        Some(id) => database.project(&id).await?.program,
-        None => None,
-    };
-    let saved = database.call(|store| store.saved_programs()).await?;
-    let runtime = crate::workspace::runtime(this, cx)?;
-    let programs = runtime
-        .spawn_blocking(move || {
-            let (path, pathext, shell) = read_environment(environment);
-            let mut list = discover(
-                path.as_deref(),
-                pathext.as_deref(),
-                shell.as_deref(),
-                home.as_deref(),
-                &saved,
-                project_program.as_deref(),
-            );
-            if include_versions {
-                versions(&mut list);
-            }
-            list
-        })
-        .await;
-    Ok(OpResult::Programs(programs))
-}
-
-pub(crate) async fn acp_catalog(
-    this: &WeakEntity<Workspace>,
-    database: &Database,
-    cx: &mut AsyncApp,
-) -> Result<OpResult> {
-    let environment = program_environment_of(this, cx);
-    let home = program_home_of(this, cx);
-    let saved = database.call(|store| store.saved_programs()).await?;
-    let runtime = crate::workspace::runtime(this, cx)?;
-    let programs = runtime
-        .spawn_blocking(move || {
-            let (path, pathext, shell) = read_environment(environment);
-            discover(
-                path.as_deref(),
-                pathext.as_deref(),
-                shell.as_deref(),
-                home.as_deref(),
-                &saved,
-                None,
-            )
-        })
-        .await;
-    let catalog: Vec<(String, String)> = programs
-        .programs
-        .iter()
-        .filter(|program| {
-            program.installed()
-                && program.acp
-                && (program.source == ProgramSource::Known
-                    || program.source == ProgramSource::Saved)
-        })
-        .map(|program| (program.command.clone(), program.label.clone()))
-        .collect();
-    let catalog = database
-        .call(move |store| {
-            let mut out = Vec::with_capacity(catalog.len());
-            for (command, label) in catalog {
-                let models = store
-                    .latest_options(&command)?
-                    .and_then(|options| options.into_iter().find(|option| option.is("model")))
-                    .map_or_default(|option| option.values);
-                out.push(ProviderCatalog {
-                    command,
-                    label,
-                    models,
-                });
-            }
-            Ok(out)
-        })
-        .await?;
-    Ok(OpResult::AcpCatalog(catalog))
-}
 
 /// The programs found with `path`, `pathext` and `home`, the `shell`, and the `saved` programs.
 /// The default is the `project` program when it is installed, else the first installed known
@@ -286,25 +183,7 @@ pub(crate) fn search_path(environment: Option<&ProgramEnvironment>) -> Option<Os
     environment.map_or_else(user_path, |environment| Some(environment.path.clone()))
 }
 
-#[cfg(any(test, feature = "test"))]
-pub(crate) fn program_environment_of(
-    this: &WeakEntity<Workspace>,
-    cx: &mut AsyncApp,
-) -> Option<ProgramEnvironment> {
-    this.read_with(cx, |workspace, _| workspace.program_environment.clone())
-        .ok()
-        .flatten()
-}
-
-#[cfg(not(any(test, feature = "test")))]
-pub(crate) fn program_environment_of(
-    _: &WeakEntity<Workspace>,
-    _: &mut AsyncApp,
-) -> Option<ProgramEnvironment> {
-    None
-}
-
-fn read_environment(
+pub(crate) fn read_environment(
     environment: Option<ProgramEnvironment>,
 ) -> (Option<OsString>, Option<OsString>, Option<OsString>) {
     match environment {
@@ -315,12 +194,6 @@ fn read_environment(
             std::env::var_os(shell_variable()),
         ),
     }
-}
-
-pub(crate) fn program_home_of(this: &WeakEntity<Workspace>, cx: &mut AsyncApp) -> Option<PathBuf> {
-    this.read_with(cx, |workspace, _| workspace.home_set(home_variable()))
-        .ok()
-        .flatten()
 }
 
 pub(crate) fn home_variable() -> &'static str {
@@ -336,26 +209,6 @@ pub(crate) fn home_set(variable: &str) -> Option<PathBuf> {
 
 pub(crate) fn user_home() -> Option<PathBuf> {
     std::env::var_os(home_variable()).map(PathBuf::from)
-}
-
-impl Workspace {
-    /// Where a program keeps its files: a test's folder, else the folder `variable` names.
-    #[cfg_attr(
-        not(any(test, feature = "test")),
-        expect(clippy::unused_self, reason = "only tests keep a folder per workspace")
-    )]
-    pub(crate) fn home_set(&self, variable: &'static str) -> Option<PathBuf> {
-        #[cfg(any(test, feature = "test"))]
-        if let Some(set) = self.homes.get(variable) {
-            return Some(set.clone());
-        }
-        home_set(variable)
-    }
-
-    pub(crate) fn home(&self, variable: &'static str, folder: &str) -> Option<PathBuf> {
-        self.home_set(variable)
-            .or_else(|| user_home().map(|home| home.join(folder)))
-    }
 }
 
 #[cfg(all(test, unix))]

@@ -3,8 +3,8 @@ use std::time::Duration;
 use gpui::TestAppContext;
 use kg_domain::*;
 
-use crate::Workspace;
-use crate::thread::archive::room_to_vacuum;
+use crate::thread::archive::shared::room_to_vacuum;
+use crate::workspace::core::Workspace;
 
 #[cfg(unix)]
 use super::refused_worktree;

@@ -3,144 +3,16 @@
 use gpui::{AsyncApp, Entity, WeakEntity};
 use kg_domain::{Link, MessageOrigin, OpError, OpResult, QueuedMessage, ThreadId};
 
-use crate::Thread;
 use crate::host::database::Result;
-use crate::workspace::{closed, missing};
-use crate::{Workspace, WorkspaceEvent};
+use crate::thread::state::{At, DrainState, LIMIT, Next};
+use crate::workspace::entity::Thread;
+use crate::workspace::{clock::closed, clock::missing};
+use crate::{workspace::core::Workspace, workspace::core::WorkspaceEvent};
 
-use super::acp;
 #[cfg(any(test, feature = "test"))]
 use super::turn_state::Signal;
-
-const LIMIT: usize = 32;
-
-/// What a thread holds until its reply ends, oldest first. A row's id is never reused while it or
-/// a later row is kept.
-#[derive(Default)]
-pub(crate) struct Queue {
-    next: u64,
-    rows: Vec<QueuedMessage>,
-    state: DrainState,
-}
-
-#[derive(Default, Clone, Copy, PartialEq, Eq)]
-enum DrainState {
-    #[default]
-    Idle,
-    Draining,
-    Sending,
-    Held,
-}
-
-enum Next {
-    Row(QueuedMessage),
-    Empty,
-    Busy,
-}
-
-#[derive(Clone, Copy)]
-enum At {
-    End,
-    Front,
-}
-
-impl Queue {
-    pub(crate) fn rows(&self) -> &[QueuedMessage] {
-        &self.rows
-    }
-
-    pub(crate) fn draining(&self) -> bool {
-        self.state != DrainState::Idle
-    }
-
-    fn restored(&mut self, row: QueuedMessage) {
-        self.next = self.next.max(row.id);
-        self.rows.push(row);
-    }
-
-    fn hold(
-        &mut self,
-        text: String,
-        attachments: Vec<kg_domain::Attachment>,
-        origin: Option<MessageOrigin>,
-        at: At,
-    ) -> Option<u64> {
-        if self.rows.len() >= LIMIT {
-            return None;
-        }
-        self.next += 1;
-        let row = QueuedMessage {
-            id: self.next,
-            text,
-            attachments,
-            origin,
-        };
-        match at {
-            At::End => self.rows.push(row),
-            At::Front => self.rows.insert(0, row),
-        }
-        Some(self.next)
-    }
-
-    fn set(&mut self, id: u64, text: String) -> bool {
-        match self.rows.iter_mut().find(|row| row.id == id) {
-            Some(row) => {
-                row.text = text;
-                true
-            }
-            None => false,
-        }
-    }
-
-    fn take(&mut self, id: u64) -> Option<(usize, QueuedMessage)> {
-        let at = self.rows.iter().position(|row| row.id == id)?;
-        Some((at, self.rows.remove(at)))
-    }
-
-    fn take_for_send(&mut self, id: u64) -> Option<(usize, QueuedMessage)> {
-        let taken = self.take(id)?;
-        self.state = DrainState::Sending;
-        Some(taken)
-    }
-
-    fn insert(&mut self, at: usize, row: QueuedMessage) {
-        self.rows.insert(at.min(self.rows.len()), row);
-    }
-
-    fn promote(&mut self, id: u64) -> bool {
-        match self.take(id) {
-            Some((_, row)) => {
-                self.rows.insert(0, row);
-                true
-            }
-            None => false,
-        }
-    }
-
-    fn begin_drain(&mut self) {
-        self.state = if self.rows.is_empty() {
-            DrainState::Idle
-        } else {
-            DrainState::Draining
-        };
-    }
-
-    fn take_front(&mut self) -> Next {
-        if self.state == DrainState::Sending || self.state == DrainState::Held {
-            return Next::Busy;
-        }
-        if self.rows.is_empty() {
-            self.state = DrainState::Idle;
-            return Next::Empty;
-        }
-        self.state = DrainState::Sending;
-        Next::Row(self.rows.remove(0))
-    }
-
-    fn release(&mut self) {
-        self.state = DrainState::Idle;
-    }
-}
+use crate::thread::acp::ops::cancel;
+use crate::thread::acp::prompt::prompt;
 
 /// Holds a message until the running reply ends. Called from the one chat send path.
 pub(crate) async fn send(
@@ -246,11 +118,12 @@ pub(crate) async fn steer(
     cx: &mut AsyncApp,
 ) -> Result<OpResult> {
     chat(this, id, cx)?;
-    let open = crate::thread::thread(this, id, cx)?.read_with(cx, |thread, _| thread.turn.open());
+    let open =
+        crate::thread::lookup::thread(this, id, cx)?.read_with(cx, |thread, _| thread.turn.open());
     if !open && !draining(this, id, cx) {
         // No reply to cancel, so this is an ordinary send.
         return match (text, message) {
-            (Some(text), _) => acp::prompt(this, id, &text, attachments, None, cx).await,
+            (Some(text), _) => prompt(this, id, &text, attachments, None, cx).await,
             (None, Some(message)) => {
                 let (at, row) = take_for_send(this, id, message, cx)?;
                 send_row(this, id, at, row, cx).await
@@ -267,7 +140,7 @@ pub(crate) async fn steer(
     changed(this, id, cx)?;
     // A reply that ended between the check above and this cancel drained on its own way out, so a
     // refused cancel is the one case where the front still waits for a turn end.
-    if open && acp::cancel(this, id, cx).await.is_err() {
+    if open && cancel(this, id, cx).await.is_err() {
         drain(this, id, cx).await;
     }
     Ok(OpResult::Text(if open {
@@ -293,7 +166,7 @@ pub(crate) fn begin_drain(this: &WeakEntity<Workspace>, id: &ThreadId, cx: &mut 
 pub(crate) async fn drain(this: &WeakEntity<Workspace>, id: &ThreadId, cx: &mut AsyncApp) {
     // The turn that runs owns the next message, and its end drains it. A drain from a session
     // that opens, or from a turn end that arrives late, must not take a row while a prompt runs.
-    let open = crate::thread::thread(this, id, cx)
+    let open = crate::thread::lookup::thread(this, id, cx)
         .is_ok_and(|thread| thread.read_with(cx, |thread, _| thread.turn.open()));
     if open {
         return;
@@ -332,10 +205,10 @@ async fn send_row(
         return Err(error);
     }
     // A test pauses here, between the row leaving the queue and its prompt, to send or to crash.
-    crate::workspace::hold(this, crate::workspace::Hold::Queue, cx).await;
+    crate::workspace::core::hold(this, crate::workspace::core::Hold::Queue, cx).await;
     // Nothing may queue behind a row that is about to open the turn itself.
     release(this, id, cx);
-    match acp::prompt(
+    match prompt(
         this,
         id,
         &row.text,
@@ -356,7 +229,7 @@ async fn send_row(
 }
 
 fn chat(this: &WeakEntity<Workspace>, id: &ThreadId, cx: &mut AsyncApp) -> Result<Entity<Thread>> {
-    let thread = crate::thread::thread(this, id, cx)?;
+    let thread = crate::thread::lookup::thread(this, id, cx)?;
     if thread.read_with(cx, |thread, _| thread.record.link) == Link::Acp {
         Ok(thread)
     } else {
@@ -494,7 +367,7 @@ async fn save(this: &WeakEntity<Workspace>, id: &ThreadId, cx: &mut AsyncApp) ->
     let rows = this
         .update(cx, |workspace, _| workspace.queued(id).to_vec())
         .map_err(closed)?;
-    let database = crate::workspace::database(this, cx)?;
+    let database = crate::workspace::clock::database(this, cx)?;
     let id = id.clone();
     database
         .call(move |store| store.save_queued(&id, &rows))
@@ -503,7 +376,7 @@ async fn save(this: &WeakEntity<Workspace>, id: &ThreadId, cx: &mut AsyncApp) ->
 
 /// Puts back what the last process kept, before any program resumes and sends the front row.
 pub(crate) async fn recover(this: &WeakEntity<Workspace>, cx: &mut AsyncApp) -> Result<()> {
-    let database = crate::workspace::database(this, cx)?;
+    let database = crate::workspace::clock::database(this, cx)?;
     let rows = database.call(|store| store.queued_messages()).await?;
     this.update(cx, |workspace, _| {
         for (id, row) in rows {
@@ -563,7 +436,7 @@ impl Workspace {
 
 #[cfg(test)]
 mod tests {
-    use super::{At, Next, Queue};
+    use crate::thread::state::{At, Next, Queue};
 
     #[test]
     fn a_drain_with_a_row_out_takes_nothing_else() {

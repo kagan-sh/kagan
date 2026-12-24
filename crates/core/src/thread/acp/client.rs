@@ -15,6 +15,7 @@ use super::map;
 use super::proto::{self, Connection, RpcError, SessionEvent};
 use super::transport::{Transport, carry, exit_status, join, pump, send, spawn, tail_text};
 use super::wire::{ContentBlock, McpServerStdio};
+pub(super) use crate::thread::state::{AcpCommand, FileSupport};
 
 mod open;
 mod serve;
@@ -64,7 +65,7 @@ pub(super) enum AcpEvent {
     Permission {
         tool: kg_domain::ToolCall,
         options: Vec<kg_domain::InteractionOption>,
-        answer: async_channel::Sender<crate::workspace::Reply>,
+        answer: async_channel::Sender<crate::workspace::waiting::Reply>,
     },
     TurnDone {
         outcome: TurnOutcome,
@@ -78,25 +79,10 @@ pub(super) enum AcpEvent {
 }
 
 #[derive(Clone, Copy, Debug)]
-pub(super) struct FileSupport {
-    pub(super) images: bool,
-    pub(super) embedded: bool,
-}
-
-// What a session's handshake settled: the files the agent takes, whether its request carried
-// the note, so the `kg mcp` instructions leave the note out, and whether it can fork.
-#[derive(Clone, Copy, Debug)]
 pub(super) struct SessionSupport {
     pub(super) files: FileSupport,
     pub(super) note: bool,
     pub(super) forks: bool,
-}
-
-#[derive(Debug)]
-pub(super) enum AcpCommand {
-    Prompt(Vec<ContentBlock>),
-    Cancel,
-    SetOption { option: String, value: String },
 }
 
 #[derive(Debug)]
@@ -130,7 +116,7 @@ pub(super) struct Session {
     pub(super) note: Option<String>,
     pub(super) plugin: Option<PathBuf>,
     pub(super) allow_native_subagents: bool,
-    pub(super) forwarded: crate::thread::AcpForwardedOptions,
+    pub(super) forwarded: crate::thread::program::AcpForwardedOptions,
 }
 
 pub(super) struct Active<'a> {

@@ -15,21 +15,15 @@ use crate::host::database::{Database, Result};
 use crate::runtime::Runtime;
 use crate::workspace::clock::{closed, time};
 use crate::workspace::screens::{remember, restore_unshown};
-use crate::{Environment, Project, Thread, bus::WorkspaceSnapshot};
+use crate::{
+    bus::WorkspaceSnapshot, workspace::entity::Environment, workspace::entity::Project,
+    workspace::entity::Thread,
+};
 
-use super::{Workspace, WorkspaceEvent};
+use crate::workspace::core::{Workspace, WorkspaceEvent};
+use crate::workspace::waiting::WaitingKind;
 
 const STALE_SETTLE: Duration = Duration::from_millis(100);
-
-#[derive(Default)]
-pub(crate) struct Refresh {
-    pub(crate) generation: u64,
-    running: bool,
-    calls: u64,
-    waiters: Vec<(u64, oneshot::Sender<Result<()>>)>,
-    #[cfg(any(test, feature = "test"))]
-    pub(crate) hold_reached: BTreeMap<super::Hold, async_channel::Sender<()>>,
-}
 
 impl Workspace {
     #[must_use]
@@ -90,9 +84,10 @@ impl Workspace {
     }
     #[must_use]
     pub fn thread_indicator(&self, thread: &kg_domain::Thread, cx: &App) -> ThreadIndicator {
-        let asked = self.pending.values().any(
-            |waiting| matches!(&waiting.kind, super::WaitingKind::Thread(id) if id == &thread.id),
-        );
+        let asked = self
+            .pending
+            .values()
+            .any(|waiting| matches!(&waiting.kind, WaitingKind::Thread(id) if id == &thread.id));
         self.thread_indicator_with(thread, asked, cx)
     }
     #[must_use]
@@ -118,8 +113,8 @@ impl Workspace {
         self.pending
             .values()
             .filter_map(|waiting| match &waiting.kind {
-                super::WaitingKind::Thread(id) => Some(id),
-                super::WaitingKind::Standalone(_) => None,
+                WaitingKind::Thread(id) => Some(id),
+                WaitingKind::Standalone(_) => None,
             })
             .collect()
     }
@@ -262,8 +257,8 @@ impl Workspace {
                     (workspace.refresh.calls, workspace.refresh.generation)
                 })
                 .map_err(closed)?;
-            let database = crate::workspace::database(this, cx)?;
-            let runtime = crate::workspace::runtime(this, cx)?;
+            let database = crate::workspace::clock::database(this, cx)?;
+            let runtime = crate::workspace::clock::runtime(this, cx)?;
             let loaded = load(&database, &runtime, this, cx).await?;
             let applied = this
                 .update(cx, |workspace, cx| {
@@ -317,7 +312,7 @@ impl Workspace {
         kinds: Vec<kg_domain::EventKind>,
         cx: &mut AsyncApp,
     ) -> Result<Vec<u64>> {
-        let database = crate::workspace::database(this, cx)?;
+        let database = crate::workspace::clock::database(this, cx)?;
         let started = kinds
             .iter()
             .any(|kind| matches!(kind, kg_domain::EventKind::Started));
@@ -428,7 +423,7 @@ async fn load(
             ))
         })
         .await?;
-    crate::workspace::hold(this, crate::workspace::Hold::Refresh, cx).await;
+    crate::workspace::core::hold(this, crate::workspace::core::Hold::Refresh, cx).await;
     let (saved, icons) = saved_icons(database, runtime).await?;
     Ok(Loaded {
         projects,

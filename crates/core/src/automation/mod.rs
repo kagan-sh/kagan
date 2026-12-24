@@ -10,10 +10,11 @@ use kg_domain::{
     ThreadOp, Timestamp, link_valid,
 };
 
-use crate::Requester;
 use crate::host::database::{Database, Result};
 use crate::thread::dispatch_thread;
-use crate::workspace::{self, Workspace, id, missing, time};
+use crate::workspace::clock::{closed, database, id, missing, runtime, time};
+use crate::workspace::core::Workspace;
+use crate::workspace::waiting::Requester;
 use time::next_run;
 
 const MINUTE_MS: i64 = 60_000;
@@ -23,7 +24,7 @@ pub(crate) const MAX_CONCURRENT_AUTOMATIONS: usize = 4;
 
 pub(crate) fn watch(cx: &mut Context<Workspace>) -> Task<()> {
     cx.spawn(async move |this, cx| {
-        let Ok(runtime) = workspace::runtime(&this, cx) else {
+        let Ok(runtime) = runtime(&this, cx) else {
             return;
         };
         loop {
@@ -185,10 +186,12 @@ async fn open(
         database.project(project_id).await?;
     }
     this.update(cx, |_, cx| {
-        cx.emit(crate::WorkspaceEvent::Automations(project_id));
+        cx.emit(crate::workspace::core::WorkspaceEvent::Automations(
+            project_id,
+        ));
         cx.notify();
     })
-    .map_err(workspace::closed)?;
+    .map_err(closed)?;
     Ok(OpResult::Done)
 }
 
@@ -215,7 +218,7 @@ async fn approve_risky(
     let (Some(choice), Some(requester)) = (risky, requester) else {
         return Ok(());
     };
-    crate::workspace::approve(
+    crate::workspace::questions::approve(
         None,
         Some(requester),
         format!(
@@ -245,7 +248,7 @@ async fn delete(
 ) -> Result<OpResult> {
     let automation = load(database, &id).await?;
     if !confirmed || requester.is_some() {
-        crate::workspace::approve(
+        crate::workspace::questions::approve(
             None,
             requester,
             format!("Delete the automation “{}”?", automation.name),
@@ -424,7 +427,7 @@ async fn set_paused(
 // `None` once the workspace is gone, which ends the watch loop. A store error is reported and
 // the loop goes on, so one failed read does not stop every automation until kagan restarts.
 async fn tick(this: &WeakEntity<Workspace>, cx: &mut AsyncApp) -> Option<()> {
-    let database = workspace::database(this, cx).ok()?;
+    let database = database(this, cx).ok()?;
     let now = time(this, cx).ok()?;
     let due = match database.call(move |store| store.due_automations(now)).await {
         Ok(due) => due,
@@ -468,9 +471,11 @@ async fn halt(
     let reason = format!("{FAILED_RUNS_LIMIT} runs failed in a row");
     let name = automation.name.clone();
     this.update(cx, |_, cx| {
-        cx.emit(crate::WorkspaceEvent::AutomationPaused(name, reason));
+        cx.emit(crate::workspace::core::WorkspaceEvent::AutomationPaused(
+            name, reason,
+        ));
     })
-    .map_err(workspace::closed)
+    .map_err(closed)
 }
 
 fn running(

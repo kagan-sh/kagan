@@ -40,7 +40,7 @@ pub(super) enum Update {
 }
 
 #[derive(Debug)]
-pub(super) struct Cursor {
+pub(crate) struct Cursor {
     pub(super) message: String,
     pub(super) point: kg_domain::Cursor,
     pub(super) fork: bool,

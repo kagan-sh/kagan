@@ -1,12 +1,12 @@
 use gpui::{AsyncApp, WeakEntity};
 use kg_domain::{ThreadId, ThreadStatus, TurnOutcome};
 
-use crate::Workspace;
 use crate::host::database::Result;
 use crate::thread::queue;
 use crate::thread::terminal::waiting;
 use crate::thread::turn_state::Signal;
-use crate::workspace::closed;
+use crate::workspace::clock::closed;
+use crate::workspace::core::Workspace;
 
 #[cfg(test)]
 #[path = "end_test.rs"]
@@ -181,7 +181,7 @@ pub(super) async fn turn_done(
     error: Option<String>,
     cx: &mut AsyncApp,
 ) -> Result<()> {
-    let thread = crate::thread::thread(this, id, cx)?;
+    let thread = crate::thread::lookup::thread(this, id, cx)?;
     // A response that arrives after Stop or the end must not write a turn or a wait on a stopped
     // thread, and a run the agent started by itself has no open turn to end.
     let (status, open) =
@@ -189,7 +189,7 @@ pub(super) async fn turn_done(
     if status != ThreadStatus::Active || !open {
         return Ok(());
     }
-    let now = crate::workspace::runtime(this, cx)?.now();
+    let now = crate::workspace::clock::runtime(this, cx)?.now();
     thread.update(cx, |thread, cx| {
         thread.turn.apply(Signal::PromptDone, now);
         thread.busy = thread.turn.open();
@@ -238,7 +238,7 @@ pub(super) async fn withdraw_questions(
         })
         .map_err(closed)?;
     for raised in raised {
-        crate::thread::withdraw(this, raised, cx).await?;
+        crate::thread::interaction::withdraw(this, raised, cx).await?;
     }
     Ok(())
 }

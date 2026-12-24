@@ -2,8 +2,8 @@
 
 use crate::runtime::Runtime;
 
-use super::Acp;
 use super::client::AcpCommand;
+use crate::thread::state::Acp;
 
 pub(crate) fn connect(runtime: &Runtime) -> Acp {
     let (commands, prompts) = async_channel::unbounded::<AcpCommand>();

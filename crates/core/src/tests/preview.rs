@@ -37,12 +37,14 @@ async fn a_socket_preview_asks_the_window_for_its_tab_and_a_plugin_preview_does_
     let fixture = Fixture::new(cx).await;
     std::fs::write(fixture.dir.path().join("notes.txt"), "one\n").unwrap();
     let thread = started(&fixture, cx).await;
-    let jobs = std::rc::Rc::new(std::cell::RefCell::new(Vec::<crate::UiJob>::new()));
+    let jobs = std::rc::Rc::new(std::cell::RefCell::new(
+        Vec::<crate::dispatch::ui::UiJob>::new(),
+    ));
     let sink = jobs.clone();
     cx.update(|cx| {
         fixture.workspace.update(cx, |workspace, _| {
             workspace.set_ui_driver(std::rc::Rc::new(
-                move |job: crate::UiJob, _: &mut gpui::App| {
+                move |job: crate::dispatch::ui::UiJob, _: &mut gpui::App| {
                     sink.borrow_mut().push(job);
                     gpui::Task::ready(Ok::<_, OpError>(OpResult::Done))
                 },
@@ -54,14 +56,20 @@ async fn a_socket_preview_asks_the_window_for_its_tab_and_a_plugin_preview_does_
         thread_id: Some(thread.clone()),
         path: "notes.txt".into(),
     });
-    cx.update(|cx| crate::Workspace::dispatch_for(socket, Some(crate::Requester::new(gone)), cx))
-        .await
-        .unwrap();
+    cx.update(|cx| {
+        crate::workspace::core::Workspace::dispatch_for(
+            socket,
+            Some(crate::workspace::waiting::Requester::new(gone)),
+            cx,
+        )
+    })
+    .await
+    .unwrap();
     let shown = jobs.borrow().clone();
     assert!(
         matches!(
             shown.as_slice(),
-            [crate::UiJob::Preview { thread: Some(id), path }] if *id == thread && path == "notes.txt"
+            [crate::dispatch::ui::UiJob::Preview { thread: Some(id), path }] if *id == thread && path == "notes.txt"
         ),
         "{shown:?}"
     );
@@ -620,15 +628,15 @@ fn the_cut_note_names_only_the_dimension_that_was_cut() {
         truncated: true,
     };
     assert_eq!(
-        crate::preview_note(&csv(vec![vec!["a"]; 100], 151, 1)).as_deref(),
+        crate::preview::preview_note(&csv(vec![vec!["a"]; 100], 151, 1)).as_deref(),
         Some("Showing the first 100 of 151 rows.")
     );
     assert_eq!(
-        crate::preview_note(&csv(vec![vec!["a"; 20]; 100], 100, 30)).as_deref(),
+        crate::preview::preview_note(&csv(vec![vec!["a"; 20]; 100], 100, 30)).as_deref(),
         Some("Showing the first 20 of 30 columns.")
     );
     assert_eq!(
-        crate::preview_note(&csv(vec![vec!["a"], vec!["a", "b", "c"]], 2, 3)),
+        crate::preview::preview_note(&csv(vec![vec!["a"], vec!["a", "b", "c"]], 2, 3)),
         None
     );
     let cut = PreviewKind::Text {
@@ -639,11 +647,11 @@ fn the_cut_note_names_only_the_dimension_that_was_cut() {
         }),
     };
     assert_eq!(
-        crate::preview_note(&cut).as_deref(),
+        crate::preview::preview_note(&cut).as_deref(),
         Some("Showing the first 2,000 of 2,001 lines.")
     );
     assert_eq!(
-        crate::preview_note(&csv(vec![vec!["a"; 20]; 100], 151, 30)).as_deref(),
+        crate::preview::preview_note(&csv(vec![vec!["a"; 20]; 100], 151, 30)).as_deref(),
         Some("Showing the first 100 of 151 rows. Showing the first 20 of 30 columns.")
     );
 }

@@ -22,7 +22,11 @@ const JPEG: [u8; 3] = [0xff, 0xd8, 0xff];
 pub(crate) async fn run(database: Database, op: PreviewOp, runtime: &Runtime) -> Result<OpResult> {
     let PreviewOp::Show { thread_id, path } = op;
     let root = match &thread_id {
-        Some(id) => Some(crate::thread::ready_environment(&database, id).await?.path),
+        Some(id) => Some(
+            crate::host::database::ready_environment(&database, id)
+                .await?
+                .path,
+        ),
         None => None,
     };
     runtime

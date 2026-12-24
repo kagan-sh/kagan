@@ -1,4 +1,6 @@
 use super::*;
+#[cfg(unix)]
+use crate::environment::provision::branch_free;
 
 #[test]
 fn slugs_are_safe_and_bounded() {

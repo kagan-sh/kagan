@@ -4,39 +4,15 @@ use gpui::{AsyncApp, Context, WeakEntity};
 use kg_domain::{EventKind, ThreadId, TurnOutcome};
 use kg_terminal::Finished;
 
-use crate::workspace::Request;
-use crate::{Workspace, WorkspaceEvent};
+use crate::workspace::core::Request;
+use crate::{workspace::core::Workspace, workspace::core::WorkspaceEvent};
 
 use super::EXIT_RECHECK;
-use super::Run;
-use super::Shown;
 use super::turn::{Spin, ended_turn, follow, screen_hash, waiting};
+use crate::thread::state::{Run, Shown};
 
 const STREAM_TICK: Duration = Duration::from_millis(33);
 const DEADLINE_SLACK: Duration = Duration::from_millis(1);
-
-pub(crate) struct Watch {
-    pub(crate) tx: async_channel::Sender<()>,
-    pub(crate) rx: async_channel::Receiver<()>,
-    #[cfg(any(test, feature = "test"))]
-    pub(crate) ticks: usize,
-}
-
-impl Watch {
-    pub(crate) fn new() -> Self {
-        let (tx, rx) = async_channel::bounded(1);
-        Self {
-            tx,
-            rx,
-            #[cfg(any(test, feature = "test"))]
-            ticks: 0,
-        }
-    }
-
-    pub(crate) fn wake(&self) {
-        let _ = self.tx.try_send(());
-    }
-}
 
 pub(super) async fn persist(
     this: &WeakEntity<Workspace>,
@@ -46,12 +22,12 @@ pub(super) async fn persist(
     if keep.is_empty() {
         return false;
     }
-    let Ok(runtime) = crate::workspace::runtime(this, cx) else {
+    let Ok(runtime) = crate::workspace::clock::runtime(this, cx) else {
         return true;
     };
     let mut failed = false;
     for (id, seq, finished) in keep {
-        crate::workspace::hold(this, crate::workspace::Hold::Screen, cx).await;
+        crate::workspace::core::hold(this, crate::workspace::core::Hold::Screen, cx).await;
         let snapshot = runtime.spawn_blocking(move || finished.snapshot()).await;
         let Ok(database) = this.update(cx, |workspace, _| workspace.database.clone()) else {
             failed = true;
@@ -290,7 +266,7 @@ async fn settle(this: &WeakEntity<Workspace>, pass: Pass, cx: &mut AsyncApp) -> 
 
 fn watch(wake: async_channel::Receiver<()>, cx: &mut Context<Workspace>) {
     cx.spawn(async move |this, cx| {
-        let Ok(runtime) = crate::workspace::runtime(&this, cx) else {
+        let Ok(runtime) = crate::workspace::clock::runtime(&this, cx) else {
             return;
         };
         let mut last_screen: Option<std::time::Instant> = None;

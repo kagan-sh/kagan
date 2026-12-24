@@ -1,28 +1,11 @@
-use std::rc::Rc;
+use gpui::{AsyncApp, WeakEntity};
+use kg_domain::{OpError, OpResult, UI_UNAVAILABLE};
 
-use gpui::{App, AsyncApp, Task, WeakEntity};
-use kg_domain::{BrowserOp, OpError, OpResult, SurfaceOp, ThreadId, UI_UNAVAILABLE, UiOp};
+pub use crate::workspace::ui::{UiDispatch, UiJob};
 
-use crate::Workspace;
 use crate::host::database::Result;
-use crate::workspace::closed;
-
-#[derive(Clone, Debug)]
-pub enum UiJob {
-    Op(UiOp),
-    Surface(SurfaceOp),
-    Browser(BrowserOp),
-    NewTheme {
-        id: String,
-        from: Option<String>,
-    },
-    Preview {
-        thread: Option<ThreadId>,
-        path: String,
-    },
-}
-
-pub type UiDispatch = Rc<dyn Fn(UiJob, &mut App) -> Task<std::result::Result<OpResult, OpError>>>;
+use crate::workspace::clock::closed;
+use crate::workspace::core::Workspace;
 
 pub(crate) async fn drive(
     this: &WeakEntity<Workspace>,

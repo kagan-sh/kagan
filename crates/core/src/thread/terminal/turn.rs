@@ -7,10 +7,12 @@ use kg_domain::{EventKind, KNOWN_PROGRAMS, OpResult, ThreadId, TurnOp, TurnOutco
 use kg_terminal::Grid;
 
 use crate::host::database::Result;
-use crate::thread::finish::StopReason;
+use crate::thread::state::StopReason;
 use crate::thread::turn_state::{Change, Signal, Source, TurnState};
-use crate::workspace::closed;
-use crate::{Thread, Workspace, WorkspaceEvent};
+use crate::workspace::clock::closed;
+use crate::{
+    workspace::core::Workspace, workspace::core::WorkspaceEvent, workspace::entity::Thread,
+};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Spin {
@@ -77,8 +79,8 @@ pub(crate) async fn hook(
         TurnOp::Start { id } => (id, Signal::HookStart),
         TurnOp::End { id } => (id, Signal::HookEnd),
     };
-    let thread = crate::thread::thread(this, &id, cx)?;
-    let now = crate::workspace::runtime(this, cx)?.now();
+    let thread = crate::thread::lookup::thread(this, &id, cx)?;
+    let now = crate::workspace::clock::runtime(this, cx)?.now();
     let change = thread.update(cx, |thread, cx| {
         if thread.record.link != kg_domain::Link::Terminal {
             return None;
@@ -179,7 +181,7 @@ pub(crate) async fn waiting(
     turn: Option<(TurnOutcome, Option<String>)>,
     cx: &mut AsyncApp,
 ) -> Result<()> {
-    let thread = crate::thread::thread(this, &id, cx)?;
+    let thread = crate::thread::lookup::thread(this, &id, cx)?;
     done(this, &thread, cx).await?;
     let mut kinds = vec![EventKind::Waiting];
     if let Some((outcome, error)) = turn {
@@ -201,7 +203,7 @@ pub(crate) async fn done(
     thread: &Entity<Thread>,
     cx: &mut AsyncApp,
 ) -> Result<()> {
-    let database = crate::workspace::database(this, cx)?;
+    let database = crate::workspace::clock::database(this, cx)?;
     let id = thread.read_with(cx, |thread, _| thread.record.id.clone());
     let saved = id.clone();
     database.call(move |store| store.mark_done(&saved)).await?;

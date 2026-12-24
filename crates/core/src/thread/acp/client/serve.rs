@@ -76,7 +76,7 @@ pub(super) async fn serve(
 enum Step {
     Update(Option<Box<SessionEvent>>),
     Command(AcpCommand),
-    Answer(Result<crate::workspace::Reply, async_channel::RecvError>),
+    Answer(Result<crate::workspace::waiting::Reply, async_channel::RecvError>),
     Closed,
 }
 

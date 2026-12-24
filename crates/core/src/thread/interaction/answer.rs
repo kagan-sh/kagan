@@ -2,11 +2,11 @@ use gpui::{AsyncApp, WeakEntity};
 use kg_domain::{OpError, OpResult, ThreadId};
 
 use super::fields::{capped_answer, check_answer_fields};
-use super::take_reply;
-use crate::Workspace;
+use super::reply::take_reply;
 use crate::host::database::Result;
-use crate::thread::thread;
-use crate::workspace::{WaitingKind, closed, missing};
+use crate::thread::lookup::thread;
+use crate::workspace::core::Workspace;
+use crate::workspace::{clock::closed, clock::missing, waiting::WaitingKind};
 
 pub(crate) async fn answer(
     this: &WeakEntity<Workspace>,
@@ -17,7 +17,7 @@ pub(crate) async fn answer(
     cx: &mut AsyncApp,
 ) -> Result<OpResult> {
     thread(this, &id, cx)?;
-    let database = crate::workspace::database(this, cx)?;
+    let database = crate::workspace::clock::database(this, cx)?;
     let pending_id = id.clone();
     let pending = database
         .call(move |store| store.pending_interactions(&pending_id))
@@ -80,7 +80,7 @@ pub(crate) async fn answer(
     }
     let title = interaction.title.clone();
     let chosen = option_id.clone();
-    let reply = crate::workspace::Reply {
+    let reply = crate::workspace::waiting::Reply {
         option: option_id,
         fields: fields.clone(),
     };
@@ -112,7 +112,7 @@ pub(crate) async fn answer(
         )
         .await?;
     }
-    crate::workspace::changed(this, cx)?;
+    crate::workspace::clock::changed(this, cx)?;
     Ok(OpResult::Done)
 }
 
@@ -126,7 +126,7 @@ pub(crate) async fn cancel(
     cx: &mut AsyncApp,
 ) -> Result<OpResult> {
     thread(this, &id, cx)?;
-    let database = crate::workspace::database(this, cx)?;
+    let database = crate::workspace::clock::database(this, cx)?;
     this.update(cx, |workspace, cx| {
         let Some(waiting) = workspace.pending.remove(&interaction_id) else {
             return Err(missing("pending interaction", &interaction_id));
@@ -137,7 +137,7 @@ pub(crate) async fn cancel(
                 "pending interaction {interaction_id} is not on thread {id}"
             )));
         }
-        cx.emit(crate::WorkspaceEvent::Changed);
+        cx.emit(crate::workspace::core::WorkspaceEvent::Changed);
         cx.notify();
         Ok(())
     })
@@ -145,6 +145,6 @@ pub(crate) async fn cancel(
     database
         .call(move |store| store.delete_pending_interaction(&interaction_id))
         .await?;
-    crate::workspace::changed(this, cx)?;
+    crate::workspace::clock::changed(this, cx)?;
     Ok(OpResult::Done)
 }

@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 use kg_domain::{EnvironmentStatus, OpError, Project, ProjectId, ProjectKind};
 
 use crate::host::database::{Database, Result};
-use crate::workspace::{closed, id};
+use crate::workspace::{clock::closed, clock::id};
 
 pub(crate) fn add_project(store: &kg_store::Store, path: &std::path::Path) -> Result<Project> {
     let path = dunce::canonicalize(path).map_err(|error| {
@@ -88,12 +88,12 @@ fn without_credentials(url: &str) -> String {
 }
 
 pub(crate) async fn remove(
-    this: &gpui::WeakEntity<crate::Workspace>,
+    this: &gpui::WeakEntity<crate::workspace::core::Workspace>,
     id: ProjectId,
-    requester: Option<crate::Requester>,
+    requester: Option<crate::workspace::waiting::Requester>,
     cx: &mut gpui::AsyncApp,
 ) -> Result<kg_domain::OpResult> {
-    let database = crate::workspace::database(this, cx)?;
+    let database = crate::workspace::clock::database(this, cx)?;
     let lookup = id.clone();
     let (project, threads) = database
         .call(move |store| {
@@ -103,7 +103,7 @@ pub(crate) async fn remove(
             ))
         })
         .await?;
-    let project = project.ok_or_else(|| crate::workspace::missing("project", &id))?;
+    let project = project.ok_or_else(|| crate::workspace::clock::missing("project", &id))?;
     removable(&project, &threads)?;
     moved_away(&database, &id, &project).await?;
     let preparing = this
@@ -123,18 +123,18 @@ pub(crate) async fn remove(
         count => format!("Remove “{}” and its {count} threads", project.name),
     };
     let question = format!("{subject} from kagan? The folder stays on disk.");
-    crate::workspace::approve(None, requester, question, "Remove", cx).await?;
+    crate::workspace::questions::approve(None, requester, question, "Remove", cx).await?;
     let threads = threads.into_iter().map(|thread| thread.id).collect();
     let submitted = this
         .update(cx, |workspace, _| {
-            workspace.submit(crate::workspace::Request::RemoveProject { id, threads })
+            workspace.submit(crate::workspace::core::Request::RemoveProject { id, threads })
         })
         .map_err(closed)?;
     submitted.await
 }
 
 pub(crate) async fn remove_project(
-    this: &gpui::WeakEntity<crate::Workspace>,
+    this: &gpui::WeakEntity<crate::workspace::core::Workspace>,
     id: ProjectId,
     mut expected: Vec<kg_domain::ThreadId>,
     cx: &mut gpui::AsyncApp,
@@ -154,7 +154,7 @@ pub(crate) async fn remove_project(
             ))
         })
         .await?;
-    let project = project.ok_or_else(|| crate::workspace::missing("project", &id))?;
+    let project = project.ok_or_else(|| crate::workspace::clock::missing("project", &id))?;
     removable(&project, &threads)?;
     moved_away(&database, &id, &project).await?;
     let mut found: Vec<_> = threads.iter().map(|thread| thread.id.clone()).collect();
@@ -198,7 +198,7 @@ pub(crate) async fn remove_project(
     })
     .map_err(closed)?;
     let mut failures = remove_worktrees(this, &project.path, worktrees, cx).await?;
-    let at = crate::workspace::time(this, cx)?;
+    let at = crate::workspace::clock::time(this, cx)?;
     let lookup = id.clone();
     let events = database
         .call(move |store| store.delete_project(&lookup, at))
@@ -214,7 +214,7 @@ pub(crate) async fn remove_project(
         crate::thread::archive::forget_deleted(workspace, events, cx);
     })
     .map_err(closed)?;
-    crate::Workspace::refresh(this, cx).await?;
+    crate::workspace::core::Workspace::refresh(this, cx).await?;
     crate::thread::agent::forget(this, found, cx).await;
     if failures.is_empty() {
         Ok(kg_domain::OpResult::Done)
@@ -224,16 +224,16 @@ pub(crate) async fn remove_project(
 }
 
 async fn remove_worktrees(
-    this: &gpui::WeakEntity<crate::Workspace>,
+    this: &gpui::WeakEntity<crate::workspace::core::Workspace>,
     project: &std::path::Path,
     worktrees: Vec<kg_domain::Environment>,
     cx: &mut gpui::AsyncApp,
 ) -> Result<Vec<String>> {
     let mut failures = Vec::new();
     for environment in worktrees {
-        crate::workspace::hold(this, crate::workspace::Hold::Removal, cx).await;
+        crate::workspace::core::hold(this, crate::workspace::core::Hold::Removal, cx).await;
         let path = environment.path.clone();
-        let retirement = crate::environment::Retirement {
+        let retirement = crate::environment::types::Retirement {
             environment: environment.clone(),
             project: project.to_path_buf(),
         };
