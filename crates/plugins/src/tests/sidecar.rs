@@ -1035,7 +1035,7 @@ fn quitting_during_a_load_kills_the_sidecar_it_started() {
         r#"
 import * as sidecar from "kagan/sidecar";
 sidecar.start("tree.sh", [], {{ port: {number} }}).catch(() => {{}});
-const end = Date.now() + 1500; while (Date.now() < end) {{}}
+const end = Date.now() + 2500; while (Date.now() < end) {{}}
 "#
     );
     let dir = real_script_plugin(
@@ -1065,7 +1065,7 @@ const end = Date.now() + 1500; while (Date.now() < end) {{}}
     };
     let _kill = Kill(pid.clone());
     futures::executor::block_on(live.host.quit());
-    let deadline = Instant::now() + Duration::from_secs(2);
+    let deadline = Instant::now() + Duration::from_millis(500);
     while super::alive(&pid) && Instant::now() < deadline {
         std::thread::sleep(Duration::from_millis(20));
     }
