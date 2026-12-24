@@ -148,22 +148,33 @@ fn plugin_asks_person(op: &PluginOp) -> bool {
             id: SlotChoice::Plugin(_),
             ..
         } => true,
-        PluginOp::Reload { .. } | PluginOp::Dev { .. } => false,
-        PluginOp::Update { target, .. } => match target {
-            UpdateTarget::One(_) | UpdateTarget::All => false,
-        },
-        PluginOp::CancelInstall | PluginOp::Start => false,
-        PluginOp::Cli { .. } | PluginOp::Command { .. } => false,
-        PluginOp::New { .. } | PluginOp::Check { .. } | PluginOp::Share { .. } => false,
-        PluginOp::Preview {
+        PluginOp::CancelInstall
+        | PluginOp::Start
+        | PluginOp::Cli { .. }
+        | PluginOp::Command { .. }
+        | PluginOp::New { .. }
+        | PluginOp::Check { .. }
+        | PluginOp::Share { .. }
+        | PluginOp::Reload { .. }
+        | PluginOp::Dev { .. }
+        | PluginOp::Preview {
             op: PluginPreviewOp::Stop { .. } | PluginPreviewOp::List,
-        } => false,
-        PluginOp::Logs { .. } | PluginOp::Types { .. } | PluginOp::List => false,
-        PluginOp::Outdated => false,
-        PluginOp::Index { .. } | PluginOp::Search { .. } => false,
-        PluginOp::Enable { .. } | PluginOp::Disable { .. } | PluginOp::Rail { .. } => false,
-        PluginOp::Config { .. } => false,
-        PluginOp::Use {
+        }
+        | PluginOp::Logs { .. }
+        | PluginOp::Types { .. }
+        | PluginOp::List
+        | PluginOp::Update {
+            target: UpdateTarget::One(_) | UpdateTarget::All,
+            ..
+        }
+        | PluginOp::Outdated
+        | PluginOp::Index { .. }
+        | PluginOp::Search { .. }
+        | PluginOp::Enable { .. }
+        | PluginOp::Disable { .. }
+        | PluginOp::Rail { .. }
+        | PluginOp::Config { .. }
+        | PluginOp::Use {
             id: SlotChoice::Kagan,
             ..
         } => false,
