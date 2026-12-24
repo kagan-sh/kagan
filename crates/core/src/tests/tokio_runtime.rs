@@ -9,9 +9,10 @@ use kg_domain::{
     Op, OpError, OpResult, Project, ProjectId, ProjectKind, SurfaceOp, ThemeOp, ThreadOp,
 };
 
-use crate::workspace::compat::{TestWorkspace, reset};
+use crate::workspace::Hold;
 #[cfg(unix)]
-use crate::workspace::{Hold, Request};
+use crate::workspace::Request;
+use crate::workspace::compat::{TestWorkspace, reset};
 use crate::{Runtime, UiDispatch, WorkspaceEvent, WorkspaceHandle};
 
 fn seed_project(dir: &Path) -> ProjectId {
@@ -59,6 +60,13 @@ fn threads() -> tokio::runtime::Runtime {
         .expect("tokio runtime builds")
 }
 
+fn self_program() -> String {
+    format!(
+        "\"{}\" --help",
+        std::env::current_exe().expect("test executable").display()
+    )
+}
+
 struct Open(TestWorkspace);
 
 impl Open {
@@ -83,7 +91,6 @@ fn script(dir: &Path, name: &str, body: &str) -> String {
     path.display().to_string()
 }
 
-#[cfg(unix)]
 async fn wait_for(mut ready: impl FnMut() -> bool, what: &str) {
     let deadline = Instant::now() + Duration::from_secs(5);
     loop {
@@ -130,6 +137,69 @@ fn seed_reused_worktree(dir: &Path) -> (ProjectId, EnvironmentId, std::path::Pat
         })
         .expect("environment stores");
     (project, environment, folder)
+}
+
+#[test]
+fn tokio_run_answers_with_its_thread_when_refresh_skips_stale_load() {
+    let runtime = threads();
+    let dir = tempfile::tempdir().expect("temp dir");
+    let project = seed_project(dir.path());
+    let workspace = open(&runtime, dir.path());
+    let handle = workspace.handle();
+    let (run_release, run_held) = async_channel::bounded(1);
+    let (run_reached, run_entered) = async_channel::bounded(1);
+    handle
+        .update(|workspace, _| {
+            workspace.holds.insert(Hold::Run, run_held);
+            workspace.hold_reached.insert(Hold::Run, run_reached);
+        })
+        .expect("holds install");
+    let running = handle.dispatch(run(project, &self_program()));
+    runtime.block_on(wait_for(
+        || run_entered.try_recv().is_ok(),
+        "the run reaches its hold",
+    ));
+    let (refresh_release, refresh_held) = async_channel::bounded(2);
+    let (refresh_reached, refresh_entered) = async_channel::bounded(2);
+    handle
+        .update(|workspace, _| {
+            workspace.holds.insert(Hold::Refresh, refresh_held);
+            workspace
+                .hold_reached
+                .insert(Hold::Refresh, refresh_reached);
+        })
+        .expect("refresh hold installs");
+    let _ = run_release.try_send(());
+    for _ in 0..2 {
+        runtime.block_on(wait_for(
+            || refresh_entered.try_recv().is_ok(),
+            "the run's refresh reaches its hold",
+        ));
+        handle
+            .update(|workspace, _| workspace.touch())
+            .expect("touch");
+        let _ = refresh_release.try_send(());
+    }
+    let outcome = runtime.block_on(async {
+        tokio::time::timeout(Duration::from_secs(10), running)
+            .await
+            .expect("the run answers")
+    });
+    let _ = refresh_release.try_send(());
+    let OpResult::Thread(thread) = outcome.expect("the run keeps its thread") else {
+        panic!("thread");
+    };
+    let seen = runtime.block_on(async {
+        tokio::time::timeout(
+            Duration::from_secs(5),
+            handle.dispatch(Op::Thread(ThreadOp::Get {
+                id: thread.id.clone(),
+            })),
+        )
+        .await
+        .expect("the next operation answers")
+    });
+    assert!(matches!(seen, Ok(OpResult::Thread(_))), "{seen:?}");
 }
 
 #[cfg(unix)]
@@ -221,7 +291,7 @@ fn tokio_dropping_dispatch_task_keeps_accepted_work() {
     let project = seed_project(dir.path());
     let workspace = open(&runtime, dir.path());
     let handle = workspace.handle();
-    let task = handle.dispatch(run(project, "/bin/sh"));
+    let task = handle.dispatch(run(project, &self_program()));
     drop(task);
 
     let deadline = Instant::now() + Duration::from_secs(5);

@@ -209,7 +209,7 @@ pub(crate) async fn commit(handle: &WorkspaceHandle, prepared: PreparedRun) -> R
     let record = kg_domain::Thread {
         id: thread_id,
         project_id: project.id,
-        environment_id: Some(environment.id),
+        environment_id: Some(environment.id.clone()),
         title,
         title_locked,
         provider: program,
@@ -238,18 +238,33 @@ pub(crate) async fn commit(handle: &WorkspaceHandle, prepared: PreparedRun) -> R
     let events = database
         .call(move |store| store.create_thread(&saved, metadata.as_ref(), kinds, seed.as_ref()))
         .await?;
-    handle.update(|_, cx| {
+    let thread_id = record.id.clone();
+    let project_id = record.project_id.clone();
+    let inserted_id = thread_id.clone();
+    let environment_id = environment.id.clone();
+    handle.update(move |workspace, cx| {
+        workspace.environments.insert(
+            environment_id,
+            crate::Environment {
+                record: environment,
+            },
+        );
+        workspace
+            .threads
+            .insert(inserted_id, crate::Thread::new(record));
+        workspace.touch();
         for event in events {
             cx.emit(crate::WorkspaceEvent::Event {
                 event: Box::new(event),
-                project_id: record.project_id.clone(),
+                project_id: project_id.clone(),
             });
         }
+        cx.emit(crate::WorkspaceEvent::Changed);
     })?;
     handle.refresh().await?;
-    super::start::start_program(handle, &record.id, super::conversation::Start::First).await?;
+    super::start::start_program(handle, &thread_id, super::conversation::Start::First).await?;
     Ok(OpResult::Thread(
-        handle.read_thread(&record.id, |thread| thread.record.clone())?,
+        handle.read_thread(&thread_id, |thread| thread.record.clone())?,
     ))
 }
 
