@@ -15,8 +15,9 @@ use crate::kagan::tabs::state::Tabs;
 use crate::kagan::toast::state::Toasts;
 use std::collections::BTreeSet;
 
+use crate::updater::Updater;
 use gpui::{AnyElement, AppContext as _, Context, Entity, Subscription, Task, Window};
-use kg_core::{Updater, WorkspaceEvent};
+use kg_core::WorkspaceEvent;
 use kg_domain::ProjectId;
 use kg_kit::component::input::{InputEvent, InputState};
 use kg_kit::component::resizable::{ResizablePanelEvent, ResizableState};
@@ -145,7 +146,7 @@ impl Kagan {
         self.toasts.watch(window, cx);
         self.load_settings(cx);
         self.activity
-            .update_state(Updater::global(cx).read(cx).state());
+            .update_state(&Updater::global(cx).read(cx).state());
         self.refresh(window, cx);
         self.show_newest(window, cx);
     }

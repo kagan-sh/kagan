@@ -125,12 +125,12 @@ fn interrupted_turn(open: OpenTurn) -> impl Iterator<Item = EventKind> {
 pub(crate) async fn resume_programs(handle: &WorkspaceHandle) -> Result<()> {
     let database = handle.database()?;
     let remembered = database.call(|store| resume_threads(store)).await?;
-    let chosen = handle.update(|workspace, cx| {
+    let chosen = handle.update(|workspace, _| {
         let mut chosen: Vec<_> = workspace
             .threads
             .iter()
             .filter_map(|(id, thread)| {
-                let record = &thread.read(cx).record;
+                let record = &thread.record;
                 if record.archived_at.is_some() {
                     return None;
                 }
@@ -170,11 +170,8 @@ pub(crate) async fn resume_programs(handle: &WorkspaceHandle) -> Result<()> {
             .is_err()
         {
             // Idle already has the stop, and maybe the screen, from the quit. Leave it.
-            let failed = handle.update(|workspace, cx| {
-                let status = workspace
-                    .threads
-                    .get(id)
-                    .map(|thread| thread.read(cx).record.status);
+            let failed = handle.update(|workspace, _| {
+                let status = workspace.threads.get(id).map(|thread| thread.record.status);
                 let live = matches!(workspace.shown(id), Some(crate::thread::Shown::Running(_)));
                 !live && status.is_some_and(ThreadStatus::running)
             })?;
@@ -199,10 +196,9 @@ async fn note_unresumed(handle: &WorkspaceHandle, id: &ThreadId, starting: bool)
             Ok((record, end))
         })
         .await?;
-    handle.update_entity(&thread, |thread, cx| {
+    handle.update_thread(id, |thread, _| {
         thread.record = record;
-        cx.notify();
-    });
+    })?;
     handle.update(|workspace, cx| {
         workspace.touch();
         workspace.run_mut(id).end = Some(end);

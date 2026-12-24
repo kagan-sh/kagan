@@ -54,7 +54,7 @@ async fn the_workspace_lists_the_thread_records_it_loaded(cx: &mut TestAppContex
     let (id, _reap) = started(&fixture, program(), cx).await;
     let records = fixture
         .workspace
-        .read_with(cx, crate::Workspace::thread_records);
+        .read_with(cx, |workspace, _| workspace.thread_records());
     assert!(records.iter().any(|record| record.id == id));
 }
 
@@ -156,8 +156,8 @@ async fn a_thread_created_and_deleted_during_a_load_is_not_resurrected(cx: &mut 
     entered.recv().await.unwrap();
     let this = fixture.workspace.downgrade();
     let swept = cx.update(|cx| {
-        cx.spawn(async move |cx| {
-            let handle = crate::workspace::WorkspaceHandle::new(&this, cx);
+        cx.spawn(async move |_cx| {
+            let handle = this.handle().expect("workspace open");
             crate::thread::archive::sweep_archived(&handle).await
         })
     });
@@ -243,7 +243,9 @@ async fn applying_a_refresh_leaves_the_generation_alone(cx: &mut TestAppContext)
     let mut events = fixture
         .workspace
         .read_with(cx, |workspace, _| workspace.subscribe_events());
-    let before_snapshot = fixture.workspace.read_with(cx, crate::Workspace::snapshot);
+    let before_snapshot = fixture
+        .workspace
+        .read_with(cx, |workspace, _| workspace.snapshot());
     let before = fixture
         .workspace
         .read_with(cx, |workspace, _| workspace.refresh_generation());
@@ -257,7 +259,9 @@ async fn applying_a_refresh_leaves_the_generation_alone(cx: &mut TestAppContext)
         before, after,
         "applying a loaded snapshot must not move the generation"
     );
-    let after_snapshot = fixture.workspace.read_with(cx, crate::Workspace::snapshot);
+    let after_snapshot = fixture
+        .workspace
+        .read_with(cx, |workspace, _| workspace.snapshot());
     assert!(!std::sync::Arc::ptr_eq(&before_snapshot, &after_snapshot));
     assert!(after_snapshot.generation > before_snapshot.generation);
     let crate::CoreEventItem::Event(changed) = events.recv().await else {
@@ -422,16 +426,16 @@ async fn needs_count_matches_thread_indicator(cx: &mut TestAppContext) {
         .await
         .unwrap();
 
-    let (fast, slow) = fixture.workspace.read_with(cx, |workspace, cx| {
+    let (fast, slow) = fixture.workspace.read_with(cx, |workspace, _cx| {
         let slow = workspace
-            .sidebar(cx)
+            .sidebar()
             .threads
             .iter()
             .filter(|thread| {
-                workspace.thread_indicator(thread, cx) == kg_domain::ThreadIndicator::Needs
+                workspace.thread_indicator(thread) == kg_domain::ThreadIndicator::Needs
             })
             .count();
-        (workspace.needs_count(cx), slow)
+        (workspace.needs_count(), slow)
     });
     assert_eq!(fast, slow);
 }
@@ -439,8 +443,12 @@ async fn needs_count_matches_thread_indicator(cx: &mut TestAppContext) {
 #[gpui::test]
 async fn a_snapshot_is_shared_until_the_generation_moves(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
-    let first = fixture.workspace.read_with(cx, crate::Workspace::snapshot);
-    let second = fixture.workspace.read_with(cx, crate::Workspace::snapshot);
+    let first = fixture
+        .workspace
+        .read_with(cx, |workspace, _| workspace.snapshot());
+    let second = fixture
+        .workspace
+        .read_with(cx, |workspace, _| workspace.snapshot());
     assert!(std::sync::Arc::ptr_eq(&first, &second));
     assert!(
         first
@@ -452,7 +460,9 @@ async fn a_snapshot_is_shared_until_the_generation_moves(cx: &mut TestAppContext
     fixture
         .workspace
         .update(cx, |workspace, _| workspace.touch());
-    let third = fixture.workspace.read_with(cx, crate::Workspace::snapshot);
+    let third = fixture
+        .workspace
+        .read_with(cx, |workspace, _| workspace.snapshot());
     assert!(!std::sync::Arc::ptr_eq(&second, &third));
     assert_eq!(third.generation, generation + 1);
 }
@@ -460,7 +470,9 @@ async fn a_snapshot_is_shared_until_the_generation_moves(cx: &mut TestAppContext
 #[gpui::test]
 async fn an_applied_refresh_invalidates_the_cached_snapshot(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
-    let before = fixture.workspace.read_with(cx, crate::Workspace::snapshot);
+    let before = fixture
+        .workspace
+        .read_with(cx, |workspace, _| workspace.snapshot());
     assert!(before.threads.is_empty());
     let id = ThreadId("thr_loaded".into());
     let record = idle_thread(&id.0, fixture.project.clone());
@@ -471,7 +483,9 @@ async fn an_applied_refresh_invalidates_the_cached_snapshot(cx: &mut TestAppCont
     cx.update(|cx| cx.spawn(async move |cx| Workspace::refresh(&this, cx).await))
         .await
         .unwrap();
-    let after = fixture.workspace.read_with(cx, crate::Workspace::snapshot);
+    let after = fixture
+        .workspace
+        .read_with(cx, |workspace, _| workspace.snapshot());
     assert!(!std::sync::Arc::ptr_eq(&before, &after));
     assert!(after.generation > before.generation);
     assert_eq!(after.threads.len(), 1);
@@ -514,7 +528,14 @@ async fn workspace_events_mirror_to_bus_subscribers(cx: &mut TestAppContext) {
     });
     let generation = fixture
         .workspace
-        .read_with(cx, |workspace, cx| workspace.snapshot(cx).generation);
+        .read_with(cx, |workspace, _cx| workspace.snapshot().generation);
+    let crate::CoreEventItem::Event(opened) = events.recv().await else {
+        panic!("expected the mirrored open");
+    };
+    assert_eq!(
+        opened.as_ref(),
+        &crate::CoreEvent::Workspace(crate::WorkspaceEvent::Open)
+    );
     let crate::CoreEventItem::Event(changed) = events.recv().await else {
         panic!("expected a workspace change");
     };
@@ -550,7 +571,9 @@ async fn a_non_structural_thread_event_advances_the_snapshot_generation(cx: &mut
     let id = ThreadId("thr_clock".into());
     let record = idle_thread(&id.0, fixture.project.clone());
     load_thread(&fixture, record, cx).await;
-    let before = fixture.workspace.read_with(cx, crate::Workspace::snapshot);
+    let before = fixture
+        .workspace
+        .read_with(cx, |workspace, _| workspace.snapshot());
     let previous_at = before
         .threads
         .iter()
@@ -583,7 +606,9 @@ async fn a_non_structural_thread_event_advances_the_snapshot_generation(cx: &mut
     })
     .await
     .unwrap();
-    let after = fixture.workspace.read_with(cx, crate::Workspace::snapshot);
+    let after = fixture
+        .workspace
+        .read_with(cx, |workspace, _| workspace.snapshot());
     let updated_at = after
         .threads
         .iter()

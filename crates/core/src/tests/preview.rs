@@ -37,16 +37,18 @@ async fn a_socket_preview_asks_the_window_for_its_tab_and_a_plugin_preview_does_
     let fixture = Fixture::new(cx).await;
     std::fs::write(fixture.dir.path().join("notes.txt"), "one\n").unwrap();
     let thread = started(&fixture, cx).await;
-    let jobs = std::rc::Rc::new(std::cell::RefCell::new(Vec::<crate::UiJob>::new()));
+    let jobs = std::sync::Arc::new(std::sync::Mutex::new(Vec::<crate::UiJob>::new()));
     let sink = jobs.clone();
     cx.update(|cx| {
         fixture.workspace.update(cx, |workspace, _| {
-            workspace.set_ui_driver(std::rc::Rc::new(
-                move |job: crate::UiJob, _: &mut gpui::App| {
-                    sink.borrow_mut().push(job);
-                    gpui::Task::ready(Ok::<_, OpError>(OpResult::Done))
-                },
-            ));
+            let sink = sink.clone();
+            workspace.set_ui_driver(std::sync::Arc::new(move |job: crate::UiJob| {
+                sink.lock().unwrap().push(job);
+                let ready: std::pin::Pin<
+                    Box<dyn std::future::Future<Output = Result<OpResult, OpError>> + Send>,
+                > = Box::pin(std::future::ready(Ok(OpResult::Done)));
+                ready
+            }));
         });
     });
     let (_gone, gone) = async_channel::bounded::<()>(1);
@@ -57,7 +59,7 @@ async fn a_socket_preview_asks_the_window_for_its_tab_and_a_plugin_preview_does_
     cx.update(|cx| crate::Workspace::dispatch_for(socket, Some(crate::Requester::new(gone)), cx))
         .await
         .unwrap();
-    let shown = jobs.borrow().clone();
+    let shown = jobs.lock().unwrap().clone();
     assert!(
         matches!(
             shown.as_slice(),
@@ -66,7 +68,7 @@ async fn a_socket_preview_asks_the_window_for_its_tab_and_a_plugin_preview_does_
         "{shown:?}"
     );
     preview(Some(&thread), "notes.txt", cx).await.unwrap();
-    assert_eq!(jobs.borrow().len(), 1, "a plugin read shows no tab");
+    assert_eq!(jobs.lock().unwrap().len(), 1, "a plugin read shows no tab");
 }
 
 #[gpui::test]

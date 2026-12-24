@@ -8,7 +8,7 @@ use kg_terminal::{Launch, Terminal, View};
 
 use crate::common::missing;
 use crate::host::database::Result;
-use crate::workspace::WorkspaceHandle;
+use crate::workspace::{WorkspaceCx, WorkspaceHandle};
 use crate::{Workspace, WorkspaceEvent};
 
 use super::agent;
@@ -114,15 +114,14 @@ fn start_failure(program: &Path, folder: &Path, error: &std::io::Error) -> Strin
 }
 
 pub(crate) async fn submit(handle: &WorkspaceHandle, id: &ThreadId, text: &str) -> Result<String> {
-    let (typed, written) = handle.update_cx(|workspace, cx| match workspace.shown(id) {
+    let (typed, written) = handle.update_cx(|workspace, _cx| match workspace.shown(id) {
         Some(Shown::Running(terminal)) => terminal.submit(text).map_err(|error| refused(&error)),
         Some(Shown::Ended(_)) => Err(OpError::Invalid("the program has ended".into())),
         None => {
-            let archived = cx
-                .thread(workspace, id, |thread| {
-                    thread.record().archived_at.is_some()
-                })
-                .unwrap_or(false);
+            let archived = WorkspaceCx::thread(workspace, id, |thread| {
+                thread.record().archived_at.is_some()
+            })
+            .unwrap_or(false);
             Err(no_screen(id, archived))
         }
     })??;
@@ -184,11 +183,10 @@ pub(crate) fn run(
     // Scrolling and selecting move the view, so the window redraws even when nothing else changed.
     let moves_view = matches!(op, ThreadOp::Scroll { .. } | ThreadOp::Select { .. });
     handle.update_cx(|workspace, cx| {
-        let archived = cx
-            .thread(workspace, id, |thread| {
-                thread.record().archived_at.is_some()
-            })
-            .unwrap_or(false);
+        let archived = WorkspaceCx::thread(workspace, id, |thread| {
+            thread.record().archived_at.is_some()
+        })
+        .unwrap_or(false);
         if number.is_none()
             && matches!(&op, ThreadOp::Input { .. } | ThreadOp::Paste { .. })
             && workspace.shown(id).is_none()

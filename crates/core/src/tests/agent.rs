@@ -620,13 +620,8 @@ async fn a_non_agent_start_clears_prior_instruct(cx: &mut TestAppContext) {
     let (id, _reap) = started(&fixture, program.to_str().unwrap(), cx).await;
     ran(&run);
     cx.update(|cx| {
-        let entity = Workspace::global(cx)
-            .read(cx)
-            .thread(&id)
-            .cloned()
-            .expect("thread");
-        entity.update(cx, |thread, _| {
-            thread.instruct = Some("old persona".into());
+        Workspace::global(cx).update(cx, |workspace, _| {
+            workspace.threads.get_mut(&id).expect("thread").instruct = Some("old persona".into());
         });
     });
     op(
@@ -1130,7 +1125,7 @@ async fn instructions_set_does_not_recreate_a_missing_project_folder(cx: &mut Te
 async fn a_plugin_persona_and_its_tools_reach_the_thread(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     fixture.workspace.update(cx, |workspace, _| {
-        workspace.set_plugin_host(std::rc::Rc::new(|request, _| {
+        workspace.set_plugin_host(std::sync::Arc::new(|request| {
             let result = match request {
                 crate::PluginRequest::Instruct { .. } => {
                     Ok(OpResult::Output(Some("PLUGIN_PERSONA".into())))
@@ -1156,7 +1151,12 @@ async fn a_plugin_persona_and_its_tools_reach_the_thread(cx: &mut TestAppContext
                 }),
                 _ => Err(OpError::Failed("unexpected plugin request".into())),
             };
-            gpui::Task::ready(result)
+            let ready: std::pin::Pin<
+                Box<
+                    dyn std::future::Future<Output = std::result::Result<OpResult, OpError>> + Send,
+                >,
+            > = Box::pin(std::future::ready(result));
+            ready
         }));
     });
     let run = fixture.dir.path().join("persona-run");

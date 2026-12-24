@@ -333,21 +333,21 @@ async fn a_stopped_command_takes_its_project_removal_question_with_it(cx: &mut T
     assert!(removing.await.is_err());
     assert!(project(cx).await.is_ok());
 
-    let opened = std::rc::Rc::new(std::cell::Cell::new(0));
-    let _opens = cx.update(|cx| {
+    let opened = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let _opens = {
         let opened = opened.clone();
-        cx.subscribe(&fixture.workspace, move |_, event, _| {
+        fixture.workspace.handle().subscribe(move |event| {
             if matches!(event, crate::WorkspaceEvent::Open) {
-                opened.set(opened.get() + 1);
+                opened.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
             }
         })
-    });
+    };
     let (present, gone) = async_channel::bounded::<()>(1);
     let removing = cx.update(remove(crate::Requester::new(gone)));
     drop(present);
     cx.run_until_parked();
     assert_eq!(
-        opened.get(),
+        opened.load(std::sync::atomic::Ordering::SeqCst),
         0,
         "a card was raised for a command already gone"
     );
@@ -672,16 +672,12 @@ async fn a_refresh_keeps_the_project_and_environment_entities(cx: &mut TestAppCo
         .expect("thread environment");
     let before = fixture.workspace.read_with(cx, |workspace, _| {
         (
-            workspace
-                .project(&fixture.project)
-                .map(gpui::Entity::entity_id),
-            workspace
-                .environment(&environment_id)
-                .map(gpui::Entity::entity_id),
-            workspace.thread(&thread_id).map(gpui::Entity::entity_id),
+            workspace.project(&fixture.project).is_some(),
+            workspace.environment(&environment_id).is_some(),
+            workspace.thread(&thread_id).is_some(),
         )
     });
-    assert!(before.0.is_some() && before.1.is_some() && before.2.is_some());
+    assert!(before.0 && before.1 && before.2);
 
     op(
         Op::Project(ProjectOp::Reorder {
@@ -695,13 +691,9 @@ async fn a_refresh_keeps_the_project_and_environment_entities(cx: &mut TestAppCo
 
     let after = fixture.workspace.read_with(cx, |workspace, _| {
         (
-            workspace
-                .project(&fixture.project)
-                .map(gpui::Entity::entity_id),
-            workspace
-                .environment(&environment_id)
-                .map(gpui::Entity::entity_id),
-            workspace.thread(&thread_id).map(gpui::Entity::entity_id),
+            workspace.project(&fixture.project).is_some(),
+            workspace.environment(&environment_id).is_some(),
+            workspace.thread(&thread_id).is_some(),
         )
     });
     assert_eq!(before, after);

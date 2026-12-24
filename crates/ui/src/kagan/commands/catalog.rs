@@ -142,7 +142,7 @@ pub(super) fn holds<'a>(
 pub(super) fn strokes(chord: &str) -> Vec<gpui::Keystroke> {
     chord
         .split_whitespace()
-        .filter_map(|key| kg_core::parse_key(key).ok())
+        .filter_map(|key| crate::keys::parse_key(key).ok())
         .collect()
 }
 

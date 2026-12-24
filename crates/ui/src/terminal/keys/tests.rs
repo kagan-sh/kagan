@@ -6,7 +6,7 @@ use super::{bytes, bytes_on};
 
 fn sent(key: &str) -> Option<String> {
     bytes(
-        &kg_core::parse_key(key).unwrap().with_simulated_ime(),
+        &crate::keys::parse_key(key).unwrap().with_simulated_ime(),
         false,
     )
 }
@@ -22,16 +22,16 @@ fn letters_and_symbols_are_their_text() {
 fn the_composed_character_wins_over_the_key() {
     let typed = Keystroke {
         key_char: Some("é".into()),
-        ..kg_core::parse_key("e").unwrap()
+        ..crate::keys::parse_key("e").unwrap()
     };
     assert_eq!(bytes(&typed, false).as_deref(), Some("é"));
 }
 
 #[test]
 fn a_key_with_no_text_sends_nothing_unless_it_is_one_character() {
-    let bare = kg_core::parse_key("q").unwrap();
+    let bare = crate::keys::parse_key("q").unwrap();
     assert_eq!(bytes(&bare, false).as_deref(), Some("q"));
-    let capslock = kg_core::parse_key("capslock").unwrap();
+    let capslock = crate::keys::parse_key("capslock").unwrap();
     assert_eq!(bytes(&capslock, false), None);
 }
 
@@ -63,7 +63,7 @@ fn control_sends_control_characters() {
     assert_eq!(sent("ctrl-1"), None);
     assert_eq!(sent("ctrl-é"), None);
     // Off macOS, Ctrl+Shift+C is the window's copy.
-    let shifted = kg_core::parse_key("ctrl-shift-c")
+    let shifted = crate::keys::parse_key("ctrl-shift-c")
         .unwrap()
         .with_simulated_ime();
     assert_eq!(
@@ -98,11 +98,11 @@ fn alt_is_meta() {
 fn option_types_the_character() {
     let option_b = Keystroke {
         key_char: Some("∫".into()),
-        ..kg_core::parse_key("alt-b").unwrap()
+        ..crate::keys::parse_key("alt-b").unwrap()
     };
     let option_shift_b = Keystroke {
         key_char: Some("ı".into()),
-        ..kg_core::parse_key("alt-shift-b").unwrap()
+        ..crate::keys::parse_key("alt-shift-b").unwrap()
     };
     assert_eq!(
         bytes_on(&option_b, false, KeyPlatform::Mac).as_deref(),
@@ -146,7 +146,7 @@ fn arrows_follow_the_cursor_mode() {
         ("home", "\x1b[H", "\x1bOH"),
         ("end", "\x1b[F", "\x1bOF"),
     ] {
-        let keystroke = kg_core::parse_key(key).unwrap();
+        let keystroke = crate::keys::parse_key(key).unwrap();
         assert_eq!(bytes(&keystroke, false).as_deref(), Some(normal), "{key}");
         assert_eq!(bytes(&keystroke, true).as_deref(), Some(app), "{key}");
     }
@@ -164,7 +164,7 @@ fn modifiers_on_arrows_are_a_parameter() {
         ("ctrl-alt-shift-end", "\x1b[1;8F"),
         ("ctrl-delete", "\x1b[3;5~"),
     ] {
-        let keystroke = kg_core::parse_key(key).unwrap();
+        let keystroke = crate::keys::parse_key(key).unwrap();
         assert_eq!(bytes(&keystroke, true).as_deref(), Some(want), "{key}");
     }
 }
@@ -204,9 +204,9 @@ fn the_command_key_belongs_to_the_window() {
 fn the_window_keeps_its_scroll_and_copy_and_paste_chords() {
     assert_eq!(sent("shift-pageup"), None);
     assert_eq!(sent("shift-pagedown"), None);
-    let copy = kg_core::parse_key("ctrl-shift-c").unwrap();
+    let copy = crate::keys::parse_key("ctrl-shift-c").unwrap();
     assert_eq!(bytes_on(&copy, false, KeyPlatform::Linux), None);
-    let paste = kg_core::parse_key("ctrl-shift-v").unwrap();
+    let paste = crate::keys::parse_key("ctrl-shift-v").unwrap();
     assert_eq!(bytes_on(&paste, false, KeyPlatform::Windows), None);
     assert_eq!(sent("pageup").as_deref(), Some("\x1b[5~"));
 }
@@ -215,7 +215,7 @@ fn the_window_keeps_its_scroll_and_copy_and_paste_chords() {
 fn option_with_control_is_a_control_code_on_macos() {
     let option_control_q = Keystroke {
         key_char: Some("@".into()),
-        ..kg_core::parse_key("ctrl-alt-q").unwrap()
+        ..crate::keys::parse_key("ctrl-alt-q").unwrap()
     };
     assert_eq!(
         bytes_on(&option_control_q, false, KeyPlatform::Mac).as_deref(),
@@ -227,7 +227,7 @@ fn option_with_control_is_a_control_code_on_macos() {
 fn alt_alone_is_meta_on_windows() {
     let alt_b = Keystroke {
         key_char: Some("∫".into()),
-        ..kg_core::parse_key("alt-b").unwrap()
+        ..crate::keys::parse_key("alt-b").unwrap()
     };
     assert_eq!(
         bytes_on(&alt_b, false, KeyPlatform::Windows).as_deref(),
@@ -239,14 +239,14 @@ fn alt_alone_is_meta_on_windows() {
 fn altgr_types_the_character_it_makes_on_windows() {
     let altgr_at = Keystroke {
         key_char: Some("@".into()),
-        ..kg_core::parse_key("ctrl-alt-q").unwrap()
+        ..crate::keys::parse_key("ctrl-alt-q").unwrap()
     };
     assert_eq!(
         bytes_on(&altgr_at, false, KeyPlatform::Windows).as_deref(),
         Some("@")
     );
     // Ctrl and Alt together without a character is a control code, not text.
-    let ctrl_alt = kg_core::parse_key("ctrl-alt-q").unwrap();
+    let ctrl_alt = crate::keys::parse_key("ctrl-alt-q").unwrap();
     for platform in [KeyPlatform::Linux, KeyPlatform::Windows] {
         assert_eq!(
             bytes_on(&ctrl_alt, false, platform).as_deref(),

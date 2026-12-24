@@ -276,13 +276,13 @@ fn check_relatives(
         return Ok(());
     };
     handle
-        .update(|workspace, cx| {
+        .update(|workspace, _| {
             check_thread_hierarchy(
                 |id| {
                     workspace
                         .threads
                         .get(id)
-                        .and_then(|thread| thread.read(cx).record.parent_thread_id.clone())
+                        .and_then(|thread| thread.record.parent_thread_id.clone())
                 },
                 parent_id,
                 new_id,

@@ -11,13 +11,12 @@ pub(crate) async fn status(
     status: ThreadStatus,
 ) -> Result<()> {
     let at = handle.time()?;
-    let record = handle.update_thread(id, |thread, cx| {
+    let record = handle.update_thread(id, |thread, _| {
         if status == ThreadStatus::Error && thread.record.status.live() {
             thread.record.latest_attention_at = at;
         }
         thread.record.status = status;
         thread.record.updated_at = at;
-        cx.notify();
         thread.record.clone()
     })?;
     handle.update(|workspace, _| workspace.touch())?;

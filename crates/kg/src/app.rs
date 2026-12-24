@@ -230,27 +230,31 @@ async fn run_session(
     safe_mode: bool,
     cx: &mut gpui::AsyncApp,
 ) {
-    let open = cx.update(|cx| kg_core::Workspace::open(data_dir, cli, Some(location), cx));
-    if let Err(error) = open.await {
-        eprintln!("kg: {error}");
-        cx.update(|cx| {
-            let shown = kg_ui::show_start_failure(error.to_string(), cx);
-            cx.spawn(async move |cx| {
-                if let Err(shown) = shown.await {
-                    eprintln!("kg: {shown}");
-                    cx.update(|cx| cx.quit());
-                }
-            })
-            .detach();
-        });
-        refuse_requests(incoming, error, cx).await;
-        return;
-    }
+    let runtime = kg_core::tokio_runtime();
+    let workspace = match kg_core::open_workspace(data_dir, cli, Some(location), runtime).await {
+        Ok(workspace) => workspace,
+        Err(error) => {
+            eprintln!("kg: {error}");
+            cx.update(|cx| {
+                let shown = kg_ui::show_start_failure(error.to_string(), cx);
+                cx.spawn(async move |cx| {
+                    if let Err(shown) = shown.await {
+                        eprintln!("kg: {shown}");
+                        cx.update(|cx| cx.quit());
+                    }
+                })
+                .detach();
+            });
+            refuse_requests(incoming, error, cx).await;
+            return;
+        }
+    };
     let (_open_window, plugins) = cx.update(|cx| {
         cx.set_global(Opened);
         kg_kit::init(cx);
+        kg_ui::HostClient::install_in_process(cx, workspace.clone());
         kg_ui::init(cx);
-        let open_window = cx.subscribe(&kg_core::Workspace::global(cx), |_, event, cx| {
+        let open_window = kg_ui::HostClient::global(cx).subscribe_workspace_app(cx, |event, cx| {
             if matches!(event, kg_core::WorkspaceEvent::Open) {
                 let task = kg_ui::open_window(cx);
                 cx.spawn(async move |_| {
@@ -262,9 +266,9 @@ async fn run_session(
             }
         });
         let plugins = if safe_mode {
-            kg_plugins::init_safe_mode(cx)
+            kg_plugins::init_safe_mode(cx, workspace.clone())
         } else {
-            kg_plugins::init(cx)
+            kg_plugins::init(cx, workspace.clone())
         };
         kg_ui::plugins_ready(cx);
         (open_window, plugins)

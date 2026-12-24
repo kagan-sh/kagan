@@ -34,7 +34,8 @@ impl Database {
                     job(&mut store);
                 }
             }),
-            Runtime::Gpui(_) => runtime.spawn(async move {
+            #[cfg(any(test, feature = "test"))]
+            Runtime::Custom(_) => runtime.spawn(async move {
                 while let Ok(job) = receive.recv().await {
                     job(&mut store);
                 }

@@ -1,9 +1,9 @@
+use crate::updater::Updater;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, ClipboardItem, ElementId, FontWeight, Global, InteractiveElement as _,
     IntoElement, ParentElement as _, Role, SharedString, Styled as _, Window, actions, div, px,
 };
-use kg_core::Updater;
 use kg_domain::{InstallKind, Op, OpResult, UpdateOp, UpdateState};
 use kg_kit::base::TextView;
 use kg_kit::base::actions::Confirm;
@@ -383,7 +383,7 @@ pub(super) fn open_update(window: &mut Window, cx: &mut App) {
                 notes.clone(),
                 notes_markdown.clone(),
                 true,
-                *at_quit,
+                at_quit,
                 updater.version(),
                 updater.kind(),
             ),

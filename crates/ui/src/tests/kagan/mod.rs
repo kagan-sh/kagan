@@ -77,6 +77,7 @@ pub(in crate::tests) use setup::{commit_setup, disabled};
 pub(in crate::tests) use start::{choice_focused, press_key};
 #[cfg(unix)]
 pub(in crate::tests) use support::app_then;
+pub(in crate::tests) use support::open_workspace;
 pub(in crate::tests) use support::setup_with;
 pub(in crate::tests) use support::{
     acp_thread, approval_answer, approvals_waiting, approve_next, approve_removal,

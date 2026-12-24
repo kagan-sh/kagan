@@ -763,16 +763,7 @@ fn an_archived_program_is_not_the_default(cx: &mut TestAppContext) {
     // A program a thread ran never becomes the default: the first installed agent does.
     assert_eq!(default_program(cx), Some("codex".to_owned()));
     // A restart reopens the same data folder, and the archived program is still not the default.
-    let reopened = cx.update(|cx| {
-        Workspace::open(
-            data.as_path().into(),
-            std::env::current_exe().unwrap(),
-            None,
-            cx,
-        )
-    });
-    cx.foreground_executor().block_test(reopened).unwrap();
-    cx.update(crate::HostClient::install_in_process);
+    crate::tests::kagan::open_workspace(cx, data.as_path());
     cx.run_until_parked();
     // The reopened workspace has no fixture PATH yet: give it the same one as before.
     let shell = bin.join("fixture-shell");
@@ -1063,16 +1054,7 @@ fn a_second_workspace_does_not_inherit_the_first_discovery(cx: &mut TestAppConte
     );
     // A second workspace, in its own folder, reads its own PATH and shell.
     let other = tempfile::tempdir().unwrap();
-    let opened = cx.update(|cx| {
-        Workspace::open(
-            other.path().into(),
-            std::env::current_exe().unwrap(),
-            None,
-            cx,
-        )
-    });
-    cx.foreground_executor().block_test(opened).unwrap();
-    cx.update(crate::HostClient::install_in_process);
+    crate::tests::kagan::open_workspace(cx, other.path());
     cx.run_until_parked();
     assert!(
         !programs(cx)

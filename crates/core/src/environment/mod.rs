@@ -6,7 +6,6 @@ use kg_domain::{
     EnvironmentStatus, OpError, Project, ProjectId, ProjectKind,
 };
 
-use crate::Workspace;
 use crate::common::id;
 use crate::host::database::{Database, Result};
 use crate::runtime::RuntimeTask;
@@ -449,23 +448,26 @@ fn abandon_worktree(project: &Path, path: &Path, branch: &str) {
 #[cfg(test)]
 mod tests;
 
-impl Workspace {
+impl WorkspaceHandle {
     /// The window's answer for a repository's setup script: run it for this content, or skip it.
     /// No Op carries this answer, so an agent cannot approve a script that runs as the person.
     pub fn approve_setup(
+        &self,
         project_id: ProjectId,
         hash: &str,
         run: bool,
-        cx: &mut gpui::App,
     ) -> RuntimeTask<Result<()>> {
-        let database = Self::global(cx).read(cx).database.clone();
+        let database = match self.database() {
+            Ok(database) => database,
+            Err(error) => return RuntimeTask::ready(Err(error)),
+        };
         let value = serde_json::json!({ "hash": hash, "run": run });
-        RuntimeTask::from_gpui(cx.spawn(async move |_| {
+        self.spawn(move |_| async move {
             let key = consent_key(&project_id);
             database
                 .call(move |store| store.set_setting(&key, &value))
                 .await?;
             Ok(())
-        }))
+        })
     }
 }

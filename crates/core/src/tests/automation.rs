@@ -1,6 +1,6 @@
 use std::time::{Duration, Instant};
 
-use gpui::{Task, TestAppContext};
+use gpui::TestAppContext;
 use kg_domain::*;
 
 use super::{Fixture, approve_pending, events, expect_thread, op, program, thread_list};
@@ -51,7 +51,10 @@ async fn automations(cx: &mut TestAppContext) -> Vec<Automation> {
     rows
 }
 
-fn delete(id: &AutomationId, cx: &mut TestAppContext) -> Task<Result<OpResult, OpError>> {
+fn delete(
+    id: &AutomationId,
+    cx: &mut TestAppContext,
+) -> crate::RuntimeTask<Result<OpResult, OpError>> {
     cx.update(|cx| {
         Workspace::dispatch(
             Op::Automation(AutomationOp::Delete {
@@ -523,21 +526,18 @@ async fn three_failed_runs_in_a_row_pause_the_automation(cx: &mut TestAppContext
     };
     let (told, paused) = async_channel::unbounded();
     let (signals, changed) = async_channel::unbounded();
-    let workspace = fixture.workspace.clone();
-    let _subscription = cx.update(move |cx| {
-        cx.subscribe(
-            &workspace,
-            move |_, event: &crate::WorkspaceEvent, _| match event {
-                crate::WorkspaceEvent::AutomationPaused(name, reason) => {
-                    let _ = told.try_send((name.clone(), reason.clone()));
-                }
-                crate::WorkspaceEvent::Changed => {
-                    let _ = signals.try_send(());
-                }
-                _ => {}
-            },
-        )
-    });
+    let _subscription = fixture
+        .workspace
+        .handle()
+        .subscribe(move |event| match event {
+            crate::WorkspaceEvent::AutomationPaused(name, reason) => {
+                let _ = told.try_send((name.clone(), reason.clone()));
+            }
+            crate::WorkspaceEvent::Changed => {
+                let _ = signals.try_send(());
+            }
+            _ => {}
+        });
     for run in 1..=3 {
         cx.executor().advance_clock(Duration::from_secs(60));
         assert!(

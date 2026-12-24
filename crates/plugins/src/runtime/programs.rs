@@ -42,11 +42,13 @@ pub(crate) fn module(data: &Path) -> HostModule {
 
 fn list() -> Result<impl Future<Output = Result<HostValue, HostError>> + Send + use<>, HostError> {
     let listed = with_app(|cx| {
-        awaited(
-            kg_core::Workspace::dispatch(Op::Program(ProgramOp::Discover { project_id: None }), cx),
+        let workspace = crate::runtime::workspace(cx)
+            .ok_or_else(|| HostError::new("the plugin host is unavailable"))?;
+        Ok::<_, HostError>(awaited(
+            workspace.dispatch(Op::Program(ProgramOp::Discover { project_id: None })),
             cx,
-        )
-    })?;
+        ))
+    })??;
     Ok(async move {
         let result = listed.await?.map_err(error)?;
         let OpResult::Programs(list) = result else {

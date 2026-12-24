@@ -309,43 +309,40 @@ async fn send_records_the_user_seq_when_the_agent_answer_lands_first(cx: &mut Te
     let agent = Agent::new(&["ses_seq_race"], &[turn(&["hi"], "end_turn")]);
     let id = started(&fixture, &agent, cx).await;
     let db = fixture.dir.path().join("kagan.sqlite3");
-    let workspace = fixture.workspace.clone();
-    let raced = std::rc::Rc::new(std::cell::Cell::new(false));
-    let _subscription = cx.update({
+    let raced = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let _subscription = {
         let raced = raced.clone();
         let thread = id.clone();
-        move |cx| {
-            cx.subscribe(&workspace, move |_, event: &crate::WorkspaceEvent, _| {
-                if let crate::WorkspaceEvent::Event { event, .. } = event
-                    && event.thread_id == thread
-                    && matches!(
-                        &event.kind,
-                        EventKind::Message {
-                            role: Role::User,
-                            ..
-                        }
+        fixture.workspace.handle().subscribe(move |event| {
+            if let crate::WorkspaceEvent::Event { event, .. } = event
+                && event.thread_id == thread
+                && matches!(
+                    &event.kind,
+                    EventKind::Message {
+                        role: Role::User,
+                        ..
+                    }
+                )
+                && !raced.load(std::sync::atomic::Ordering::SeqCst)
+            {
+                raced.store(true, std::sync::atomic::Ordering::SeqCst);
+                let mut store = kg_store::Store::open(&db).unwrap();
+                store
+                    .append_events(
+                        &thread,
+                        Timestamp(event.at.0 + 1),
+                        vec![EventKind::Message {
+                            role: Role::Agent,
+                            text: "early".into(),
+                            message_id: None,
+                            origin: None,
+                            attachments: Vec::new(),
+                        }],
                     )
-                    && !raced.get()
-                {
-                    raced.set(true);
-                    let mut store = kg_store::Store::open(&db).unwrap();
-                    store
-                        .append_events(
-                            &thread,
-                            Timestamp(event.at.0 + 1),
-                            vec![EventKind::Message {
-                                role: Role::Agent,
-                                text: "early".into(),
-                                message_id: None,
-                                origin: None,
-                                attachments: Vec::new(),
-                            }],
-                        )
-                        .unwrap();
-                }
-            })
-        }
-    });
+                    .unwrap();
+            }
+        })
+    };
     op(
         Op::Thread(ThreadOp::Send {
             id: id.clone(),
@@ -2884,9 +2881,9 @@ async fn a_not_busy_wait_keeps_a_chat_parents_message(cx: &mut TestAppContext) {
     let child = under(&fixture, &agent, &parent, false, cx).await;
     // A longer window keeps the message held while the wait below settles, the way a person still
     // choosing something keeps it from landing at once.
-    fixture.workspace.update(cx, |workspace, cx| {
+    fixture.workspace.update(cx, |workspace, _| {
         workspace.run_mut(&parent).held_until =
-            Some(cx.background_executor().now() + std::time::Duration::from_secs(30));
+            Some(workspace.runtime.now() + std::time::Duration::from_secs(30));
     });
     send(&child, "hi", cx).await;
     wait_for(&child, |kinds| ended(kinds, TurnOutcome::Completed), cx).await;
@@ -3880,10 +3877,9 @@ async fn a_turn_that_runs_keeps_the_waiting_messages_in_order(cx: &mut TestAppCo
     said(&id, "three", cx).await;
     // A session that opens, or a turn end that arrives late, drains while "one" still runs.
     let drain = cx.update(|cx| {
-        let this = fixture.workspace.downgrade();
+        let handle = fixture.workspace.handle();
         let id = id.clone();
-        cx.spawn(async move |cx| {
-            let handle = crate::workspace::WorkspaceHandle::new(&this, cx);
+        cx.spawn(async move |_| {
             crate::thread::queue::drain(&handle, &id).await;
         })
     });
@@ -5015,7 +5011,7 @@ fn dispatch_edit_sent(
     seq: u64,
     text: &str,
     cx: &mut TestAppContext,
-) -> gpui::Task<crate::host::database::Result<OpResult>> {
+) -> crate::RuntimeTask<crate::host::database::Result<OpResult>> {
     let id = id.clone();
     let text = text.to_owned();
     cx.update(|cx| Workspace::dispatch(Op::Thread(ThreadOp::EditSent { id, seq, text }), cx))

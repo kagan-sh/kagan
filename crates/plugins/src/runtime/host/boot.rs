@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use std::rc::Rc;
 
 use gpui::{App, AppContext as _, AsyncApp, Context, Entity, Task, WeakEntity};
-use kg_core::{CoreEvent, CoreEventItem, CoreEventSubscription, Workspace};
+use kg_core::{CoreEvent, CoreEventItem, CoreEventSubscription};
 use kg_domain::{Op, OpResult, PluginId, PreferenceOp, prefs};
 use serde_json::Value;
 
@@ -18,25 +18,49 @@ use crate::{HostUi, Result, index, manifest, secret, web_store};
 ///
 /// # Errors
 /// When the workspace has not been initialized or plugin discovery fails.
-pub fn init(cx: &mut App) -> Task<Result<()>> {
-    init_inner(cx, false)
+pub fn init(cx: &mut App, workspace: kg_core::WorkspaceHandle) -> Task<Result<()>> {
+    init_inner(cx, false, workspace)
 }
 
 /// Starts the plugin host with safe mode forced for this run.
 ///
 /// # Errors
 /// When the workspace has not been initialized or plugin discovery fails.
-pub fn init_safe_mode(cx: &mut App) -> Task<Result<()>> {
-    init_inner(cx, true)
+pub fn init_safe_mode(cx: &mut App, workspace: kg_core::WorkspaceHandle) -> Task<Result<()>> {
+    init_inner(cx, true, workspace)
 }
 
-fn init_inner(cx: &mut App, safe_mode: bool) -> Task<Result<()>> {
+type PendingRequest = (
+    kg_core::PluginRequest,
+    tokio::sync::oneshot::Sender<Result<OpResult>>,
+);
+
+fn spawn_dispatch(cx: &mut App, incoming: async_channel::Receiver<PendingRequest>) {
+    cx.spawn(async move |cx| {
+        while let Ok((request, reply)) = incoming.recv().await {
+            cx.update(|cx| {
+                let task = dispatch(request, cx);
+                cx.spawn(async move |_| {
+                    let result = task.await;
+                    let _ = reply.send(result);
+                })
+                .detach();
+            });
+        }
+    })
+    .detach();
+}
+
+fn init_inner(
+    cx: &mut App,
+    safe_mode: bool,
+    workspace: kg_core::WorkspaceHandle,
+) -> Task<Result<()>> {
     #[cfg(not(any(test, feature = "test")))]
     crate::runtime::keychain::use_keychain();
     HostUi::init(cx);
     crate::PluginStrip::init(cx);
-    let workspace = Workspace::handle(cx);
-    let (records, data_dir, events) = match workspace.read_in(cx, |workspace, _| {
+    let (records, data_dir, events) = match workspace.read(|workspace, _| {
         (
             workspace.plugins(),
             workspace.data_dir().to_owned(),
@@ -46,7 +70,6 @@ fn init_inner(cx: &mut App, safe_mode: bool) -> Task<Result<()>> {
         Ok(values) => values,
         Err(error) => return Task::ready(Err(error)),
     };
-    cx.set_global(PluginWorkspace(workspace.clone()));
     let host_workspace = workspace.clone();
     let host_data = data_dir.clone();
     let host = cx.new(move |cx: &mut Context<PluginHost>| PluginHost {
@@ -86,11 +109,27 @@ fn init_inner(cx: &mut App, safe_mode: bool) -> Task<Result<()>> {
         holds: BTreeMap::new(),
     });
     cx.set_global(PluginHostGlobal(host.clone()));
-    if let Err(error) = workspace.update_in(cx, |workspace, _| {
-        workspace.set_plugin_host(Rc::new(dispatch));
+    let (requests, incoming) = async_channel::unbounded::<PendingRequest>();
+    let plugin_dispatch: kg_core::PluginDispatch = std::sync::Arc::new(move |request| {
+        let requests = requests.clone();
+        Box::pin(async move {
+            let (reply, receive) = tokio::sync::oneshot::channel();
+            requests
+                .send((request, reply))
+                .await
+                .map_err(|_| kg_domain::OpError::Failed("plugin host is unavailable".into()))?;
+            receive
+                .await
+                .map_err(|_| kg_domain::OpError::Failed("plugin host is unavailable".into()))?
+        })
+    });
+    if let Err(error) = workspace.update(|workspace, _| {
+        workspace.set_plugin_host(plugin_dispatch);
     }) {
         return Task::ready(Err(error));
     }
+    cx.set_global(PluginWorkspace(workspace));
+    spawn_dispatch(cx, incoming);
     let booted = host.clone();
     cx.spawn(async move |cx| {
         let result = boot(host, records, data_dir, cx).await;
@@ -121,15 +160,11 @@ async fn boot(
         host.indexes = indexes;
         cx.notify();
     });
-    let saved = cx
-        .update(|cx| {
-            Workspace::dispatch(
-                Op::Preference(PreferenceOp::Get {
-                    key: prefs::PLUGIN_SAFE_MODE.into(),
-                }),
-                cx,
-            )
-        })
+    let workspace = host.read_with(cx, |host, _| host.workspace.clone());
+    let saved = workspace
+        .dispatch(Op::Preference(PreferenceOp::Get {
+            key: prefs::PLUGIN_SAFE_MODE.into(),
+        }))
         .await;
     let safe_mode = matches!(saved, Ok(OpResult::Setting(Value::Bool(true))));
     host.update(cx, |host, cx| {
@@ -233,10 +268,10 @@ async fn listen(
                     let ended = host.previews.take_where(|running| {
                         running.info.thread_id.as_ref().is_some_and(|thread| {
                             workspace
-                                .read_in(cx, |workspace, app| {
-                                    workspace.thread(thread).is_none_or(|thread| {
-                                        thread.read(app).record().archived_at.is_some()
-                                    })
+                                .read(|workspace, _| {
+                                    workspace
+                                        .thread(thread)
+                                        .is_none_or(|thread| thread.record().archived_at.is_some())
                                 })
                                 .unwrap_or(true)
                         })

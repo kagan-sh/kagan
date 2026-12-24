@@ -53,7 +53,7 @@ pub(in crate::tests) fn decline_install() -> InteractionOption {
 
 pub(in crate::tests) fn ask_delete_plugin(
     cx: &mut TestAppContext,
-) -> gpui::Task<Result<String, OpError>> {
+) -> kg_core::RuntimeTask<Result<String, OpError>> {
     cx.update(|cx| {
         Workspace::ask_for_person(
             None,
@@ -85,7 +85,7 @@ pub(in crate::tests) fn type_command_search(
 }
 
 pub(in crate::tests) fn dispatch_key(window: &mut gpui::Window, cx: &mut gpui::App, key: &str) {
-    let keystroke = kg_core::parse_key(key).unwrap();
+    let keystroke = crate::keys::parse_key(key).unwrap();
     window.dispatch_event(
         gpui::KeyDownEvent {
             keystroke: keystroke.clone(),
@@ -119,7 +119,7 @@ pub(in crate::tests) fn ask_yes_no(
     cx: &mut TestAppContext,
     id: &ThreadId,
     title: &str,
-) -> gpui::Task<Result<OpResult, OpError>> {
+) -> kg_core::RuntimeTask<Result<OpResult, OpError>> {
     cx.update(|cx| {
         Workspace::dispatch(
             Op::Thread(ThreadOp::Ask {
@@ -286,7 +286,7 @@ pub(in crate::tests) fn approve_next(cx: &mut TestAppContext) {
 
 pub(in crate::tests) fn approve_removal(
     cx: &mut TestAppContext,
-    removal: gpui::Task<Result<OpResult, OpError>>,
+    removal: kg_core::RuntimeTask<Result<OpResult, OpError>>,
 ) {
     approve_next(cx);
     cx.foreground_executor().block_test(removal).unwrap();
@@ -352,7 +352,8 @@ pub(in crate::tests) fn use_fake_providers(cx: &mut TestAppContext, data: &Path,
 
 pub(crate) fn host_then(cx: &mut TestAppContext, install: impl FnOnce(&Path)) -> tempfile::TempDir {
     let data = app_then(cx, install);
-    let started = cx.update(kg_plugins::init);
+    let workspace = cx.update(|cx| kg_core::Workspace::global(cx).handle());
+    let started = cx.update(|cx| kg_plugins::init(cx, workspace));
     cx.foreground_executor().block_test(started).unwrap();
     data
 }
@@ -378,22 +379,23 @@ pub(crate) fn host_safe_mode_then(
     install: impl FnOnce(&Path),
 ) -> tempfile::TempDir {
     let data = app_then(cx, install);
-    let started = cx.update(kg_plugins::init_safe_mode);
+    let workspace = cx.update(|cx| kg_core::Workspace::global(cx).handle());
+    let started = cx.update(|cx| kg_plugins::init_safe_mode(cx, workspace));
     cx.foreground_executor().block_test(started).unwrap();
     data
 }
 
-fn open_workspace(cx: &mut TestAppContext, data: &Path) {
-    let opened = cx.update(|cx| {
-        Workspace::open(
-            data.to_path_buf(),
-            std::env::current_exe().unwrap(),
-            None,
-            cx,
-        )
-    });
-    cx.foreground_executor().block_test(opened).unwrap();
-    cx.update(crate::HostClient::install_in_process);
+pub(in crate::tests) fn open_workspace(cx: &mut TestAppContext, data: &Path) {
+    let runtime = kg_core::test_runtime!(gpui, cx.background_executor.clone());
+    let opened = kg_core::open_test_workspace(
+        data.to_path_buf(),
+        std::env::current_exe().unwrap(),
+        None,
+        runtime,
+        |_| {},
+    );
+    let workspace = cx.foreground_executor().block_test(opened).unwrap();
+    cx.update(|cx| crate::HostClient::install_in_process(cx, workspace.handle()));
 }
 
 /// The workspace, kit and theme alone, for a test that needs a theme but mounts no window.

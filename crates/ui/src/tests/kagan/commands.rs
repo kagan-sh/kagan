@@ -153,9 +153,9 @@ fn a_plugin_key_that_a_window_shortcut_takes_is_not_bound(cx: &mut TestAppContex
     assert!(
         log.contains(&format!(
             "command clash is not bound to {}",
-            kg_core::parse_key(&chord("NewThread"))
+            crate::keys::parse_key(&chord("NewThread"))
                 .unwrap()
-                .unparse(kg_core::host_os())
+                .unparse(crate::keys::host_os())
         )),
         "{log}"
     );

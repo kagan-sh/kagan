@@ -10,7 +10,6 @@ kg-domain.workspace = true
 kg-process.workspace = true
 kg-store.workspace = true
 kg-terminal.workspace = true
-gpui-fast.workspace = true
 async-channel.workspace = true
 url.workspace = true
 jiff = "=1.1.1"

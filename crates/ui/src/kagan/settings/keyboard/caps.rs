@@ -18,7 +18,7 @@ pub(super) fn caps(id: &str, strokes: &[Keystroke]) -> Vec<Keycap> {
 
 pub(super) fn parse(key: &str) -> Vec<Keystroke> {
     key.split_whitespace()
-        .filter_map(|key| kg_core::parse_key(key).ok())
+        .filter_map(|key| crate::keys::parse_key(key).ok())
         .collect()
 }
 

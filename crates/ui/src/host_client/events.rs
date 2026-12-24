@@ -1,8 +1,8 @@
-use gpui::{Context, EventEmitter, Subscription, Task};
+use gpui::{Context, EventEmitter, Task};
 use kg_core::{CoreEvent, CoreEventItem, CoreEventSubscription, WorkspaceEvent};
 
 pub(super) enum Bridge {
-    InProcess { _subscription: Subscription },
+    InProcess { _task: Task<()> },
     Remote { _task: Task<()> },
 }
 
@@ -41,5 +41,6 @@ pub(super) fn workspace_event(event: &CoreEvent) -> WorkspaceEvent {
         CoreEvent::ScreenDirty { thread_id, extra } => {
             WorkspaceEvent::Screen(thread_id.clone(), *extra)
         }
+        CoreEvent::Workspace(event) => event.clone(),
     }
 }

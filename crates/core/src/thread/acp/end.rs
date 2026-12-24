@@ -189,11 +189,10 @@ pub(super) async fn turn_done(
         return Ok(());
     }
     let now = handle.runtime()?.now();
-    handle.update_entity(&thread, |thread, cx| {
+    handle.update_thread(id, |thread, _| {
         thread.turn.apply(Signal::PromptDone, now);
         thread.busy = thread.turn.open();
-        cx.notify();
-    });
+    })?;
     handle.wake_watch()?;
     // The turn is closed, and the front row stays put until it goes, so a send that lands now waits
     // behind it instead of opening the next turn first.

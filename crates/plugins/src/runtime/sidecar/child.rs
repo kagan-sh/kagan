@@ -34,9 +34,10 @@ impl ChildRun {
     pub(super) async fn finish(mut self) -> String {
         self.process.kill();
         let _ = self.process.child().status().await;
-        for reader in &self.readers {
+        let drains: Vec<_> = self.readers.iter().map(|r| r.drain.clone()).collect();
+        for drain in drains {
             let (done, drained) = async_channel::bounded(1);
-            if reader.drain.send(done).await.is_ok() {
+            if drain.send(done).await.is_ok() {
                 let _ = drained.recv().await;
             }
         }

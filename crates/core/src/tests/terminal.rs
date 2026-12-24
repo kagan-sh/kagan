@@ -1,4 +1,4 @@
-use gpui::{AppContext as _, TestAppContext};
+use gpui::TestAppContext;
 use kg_domain::*;
 
 use crate::Workspace;
@@ -878,18 +878,15 @@ async fn a_program_that_exits_inside_an_unfinished_update_keeps_its_text(cx: &mu
 #[gpui::test]
 async fn a_screen_change_is_announced_to_windows(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
-    let seen = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
-    let workspace = fixture.workspace.clone();
-    let _subscription = cx.update({
+    let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let _subscription = {
         let seen = seen.clone();
-        move |cx| {
-            cx.subscribe(&workspace, move |_, event: &crate::WorkspaceEvent, _| {
-                if let crate::WorkspaceEvent::Screen(id, None) = event {
-                    seen.borrow_mut().push(id.clone());
-                }
-            })
-        }
-    });
+        fixture.workspace.handle().subscribe(move |event| {
+            if let crate::WorkspaceEvent::Screen(id, None) = event {
+                seen.lock().unwrap().push(id.clone());
+            }
+        })
+    };
     let (id, _reap) = started(&fixture, program(), cx).await;
     #[cfg(windows)]
     type_in(&id, "echo kagan-out\r\n", cx).await;
@@ -899,13 +896,17 @@ async fn a_screen_change_is_announced_to_windows(cx: &mut TestAppContext) {
     cx.executor()
         .advance_clock(std::time::Duration::from_millis(100));
     cx.run_until_parked();
-    assert!(seen.borrow().contains(&id), "{:?}", seen.borrow());
-    let before = seen.borrow().len();
+    assert!(
+        seen.lock().unwrap().contains(&id),
+        "{:?}",
+        seen.lock().unwrap()
+    );
+    let before = seen.lock().unwrap().len();
     cx.executor()
         .advance_clock(std::time::Duration::from_millis(100));
     cx.run_until_parked();
     assert_eq!(
-        seen.borrow().len(),
+        seen.lock().unwrap().len(),
         before,
         "an unchanged screen was announced"
     );
@@ -1019,7 +1020,8 @@ async fn quiet_started(fixture: &Fixture, cx: &mut TestAppContext) -> (ThreadId,
             .advance_clock(std::time::Duration::from_millis(50));
         cx.run_until_parked();
         let quiet = cx.update(|cx| {
-            let workspace = Workspace::global(cx).read(cx);
+            let global = Workspace::global(cx);
+            let workspace = global.read(cx);
             let Some(crate::thread::Shown::Running(terminal)) = workspace.shown(&id) else {
                 return false;
             };
@@ -1062,7 +1064,8 @@ async fn a_screen_change_does_not_schedule_another_wake(cx: &mut TestAppContext)
     let (id, _reap) = quiet_started(&fixture, cx).await;
     let before = watch_ticks(cx);
     cx.update(|cx| {
-        let workspace = Workspace::global(cx).read(cx);
+        let global = Workspace::global(cx);
+        let workspace = global.read(cx);
         let Some(crate::thread::Shown::Running(terminal)) = workspace.shown(&id) else {
             panic!("the terminal is not running");
         };
@@ -1116,20 +1119,14 @@ async fn a_deadline_outside_a_running_terminal_does_not_wake_the_watcher(cx: &mu
     let id = ThreadId("thr_unfollowed".into());
     let project = fixture.project.clone();
     let now = cx.executor().now();
-    let thread = cx.update(|cx| {
-        cx.new(|_| {
-            let mut record = super::idle_thread(&id.0, project);
-            record.id = id.clone();
-            let mut thread = crate::Thread::new(record);
-            thread.turn = crate::thread::turn_state::TurnState::new(
-                crate::thread::turn_state::Source::Undecided,
-            );
-            thread
-                .turn
-                .apply(crate::thread::turn_state::Signal::Submit { screen: 0 }, now);
-            thread
-        })
-    });
+    let mut record = super::idle_thread(&id.0, project);
+    record.id = id.clone();
+    let mut thread = crate::Thread::new(record);
+    thread.turn =
+        crate::thread::turn_state::TurnState::new(crate::thread::turn_state::Source::Undecided);
+    thread
+        .turn
+        .apply(crate::thread::turn_state::Signal::Submit { screen: 0 }, now);
     cx.update(|cx| {
         Workspace::global(cx).update(cx, |workspace, _| {
             workspace.threads.insert(id.clone(), thread.clone());

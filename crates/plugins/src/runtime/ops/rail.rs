@@ -1,5 +1,4 @@
 use gpui::{AsyncApp, Entity};
-use kg_core::Workspace;
 use kg_domain::{Op, OpError, OpResult, PluginId, PreferenceOp, RailAction, prefs};
 use serde_json::Value;
 
@@ -27,11 +26,17 @@ pub(in crate::runtime::ops) async fn forget(id: &PluginId, cx: &mut AsyncApp) ->
 
 async fn edit(id: &PluginId, action: RailAction, cx: &mut AsyncApp) -> Result<OpResult> {
     let read = cx.update(|cx| {
-        Workspace::dispatch(
-            Op::Preference(PreferenceOp::Get {
-                key: prefs::RAIL_HIDDEN.to_owned(),
-            }),
-            cx,
+        crate::runtime::workspace(cx).map_or_else(
+            || {
+                kg_core::RuntimeTask::ready(Err(kg_domain::OpError::Failed(
+                    "the plugin host is unavailable".into(),
+                )))
+            },
+            |workspace| {
+                workspace.dispatch(Op::Preference(PreferenceOp::Get {
+                    key: prefs::RAIL_HIDDEN.to_owned(),
+                }))
+            },
         )
     });
     let mut hidden: Vec<PluginId> = match read.await? {
@@ -45,12 +50,18 @@ async fn edit(id: &PluginId, action: RailAction, cx: &mut AsyncApp) -> Result<Op
     }
     let value = serde_json::to_value(&hidden)?;
     let set = cx.update(|cx| {
-        Workspace::dispatch(
-            Op::Preference(PreferenceOp::Set {
-                key: prefs::RAIL_HIDDEN.to_owned(),
-                value,
-            }),
-            cx,
+        crate::runtime::workspace(cx).map_or_else(
+            || {
+                kg_core::RuntimeTask::ready(Err(kg_domain::OpError::Failed(
+                    "the plugin host is unavailable".into(),
+                )))
+            },
+            |workspace| {
+                workspace.dispatch(Op::Preference(PreferenceOp::Set {
+                    key: prefs::RAIL_HIDDEN.to_owned(),
+                    value,
+                }))
+            },
         )
     });
     set.await

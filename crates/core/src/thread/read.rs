@@ -46,11 +46,11 @@ fn told_by_wait(
     task: RuntimeTask<Result<OpResult>>,
 ) -> RuntimeTask<Result<OpResult>> {
     let parent = handle
-        .read(|workspace, cx| {
+        .read(|workspace, _| {
             workspace
                 .threads
                 .get(&child)
-                .and_then(|thread| thread.read(cx).record.parent_thread_id.clone())
+                .and_then(|thread| thread.record.parent_thread_id.clone())
         })
         .ok()
         .flatten();
@@ -87,15 +87,14 @@ fn wait_event_in(
         let (sent, received) = async_channel::unbounded();
         let watched = id.clone();
         // Subscribe before reading the log so no event falls between the two.
-        let subscription = handle.subscribe(move |event| {
+        let _subscription = handle.subscribe(move |event| {
             if let crate::WorkspaceEvent::Event { event, .. } = event
                 && event.thread_id == watched
             {
                 // The waiter is gone or stopped listening.
                 let _ = sent.try_send(event.as_ref().clone());
             }
-        })?;
-        let _subscription = subscription;
+        });
         let lookup = id.clone();
         let logged = database
             .call(move |store| {
@@ -151,44 +150,47 @@ fn wait_in(
     id: ThreadId,
     timeout_ms: u64,
 ) -> RuntimeTask<Result<OpResult>> {
-    let Ok(entity) = handle.thread(&id) else {
+    if handle.thread(&id).is_err() {
         return RuntimeTask::ready(Err(missing("thread", &id)));
-    };
+    }
     let Ok(runtime) = handle.runtime() else {
         return RuntimeTask::ready(Err(closed("workspace closed")));
     };
     let (events_tx, events_rx) = async_channel::unbounded();
+    let (wake_tx, wake_rx) = async_channel::unbounded();
     let watched = id.clone();
-    let Ok(events) = handle.subscribe(move |event| {
+    let weak = handle.weak();
+    let mut saw_busy = false;
+    let mut saw_end = false;
+    let watch = handle.subscribe(move |event| {
         if let crate::WorkspaceEvent::Event { event, .. } = event
             && event.thread_id == watched
         {
             let _ = events_tx.try_send(event.kind.clone());
         }
-    }) else {
-        return RuntimeTask::ready(Err(closed("workspace closed")));
-    };
-    let (wake_tx, wake_rx) = async_channel::unbounded();
-    let mut saw_busy = false;
-    let mut saw_end = false;
-    let busy_watch = handle.observe_thread(&entity, move |thread| {
+        let Ok(handle) = weak.upgrade() else {
+            return;
+        };
+        let Ok((status, busy)) =
+            handle.read_thread(&watched, |thread| (thread.record.status, thread.busy))
+        else {
+            return;
+        };
         // A stop while starting writes no event. An end logged before subscribe still changes the row.
-        if let Some(reason) = ended(thread.record.status) {
+        if let Some(reason) = ended(status) {
             if !saw_end {
                 saw_end = true;
                 let _ = wake_tx.try_send(Wake::Ended(reason));
             }
-        } else if thread.busy && !saw_busy {
+        } else if busy && !saw_busy {
             saw_busy = true;
             let _ = wake_tx.try_send(Wake::Busy);
         }
     });
-    let thread = entity.downgrade();
     handle.spawn(move |handle| async move {
-        let _events = events;
-        let _busy_watch = busy_watch;
+        let _watch = watch;
         let (status, busy) =
-            handle.read_weak(&thread, |thread, _| (thread.record.status, thread.busy))?;
+            handle.read_thread(&id, |thread| (thread.record.status, thread.busy))?;
         if let Some(reason) = ended(status) {
             return Ok(OpResult::Wait(reason));
         }
@@ -204,13 +206,13 @@ fn wait_in(
             };
             match hit {
                 Hit::Timeout => {
-                    let status = handle.read_weak(&thread, |thread, _| thread.record.status)?;
+                    let status = handle.read_thread(&id, |thread| thread.record.status)?;
                     let reason = ended(status).unwrap_or(WaitOutcome::Timeout);
                     return Ok(OpResult::Wait(reason));
                 }
                 Hit::Armed => {
-                    let (status, still) = handle
-                        .read_weak(&thread, |thread, _| (thread.record.status, thread.busy))?;
+                    let (status, still) =
+                        handle.read_thread(&id, |thread| (thread.record.status, thread.busy))?;
                     if let Some(reason) = ended(status) {
                         return Ok(OpResult::Wait(reason));
                     }

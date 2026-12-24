@@ -33,10 +33,7 @@ fn in_process_client_installs_as_global_and_caches_snapshots(cx: &mut TestAppCon
     let _data = crate::tests::kagan::theme_only(cx);
     assert!(cx.update(|cx| cx.has_global::<HostClient>()));
     cx.update(|cx| {
-        assert_eq!(
-            HostClient::global(cx).workspace().cloned(),
-            Some(Workspace::global(cx))
-        );
+        assert!(HostClient::global(cx).workspace().is_some());
     });
     let first = cx.update(|cx| HostClient::global(cx).snapshot(cx));
     let second = cx.update(|cx| HostClient::global(cx).snapshot(cx));
@@ -290,7 +287,7 @@ fn subscribe_workspace_resyncs_after_lagged_core_events(cx: &mut TestAppContext)
             },
         });
         HostClient {
-            transport: HostTransport::InProcess(Workspace::global(cx)),
+            transport: HostTransport::InProcess(Workspace::global(cx).handle()),
             events,
         }
     });
@@ -336,7 +333,7 @@ fn replacing_in_process_host_client_releases_previous_events_bridge(cx: &mut Tes
         let weak = old.events.downgrade();
         (old, weak)
     });
-    cx.update(HostClient::install_in_process);
+    cx.update(|cx| HostClient::install_in_process(cx, Workspace::global(cx).handle()));
     drop(old);
     assert!(weak.upgrade().is_none());
 }
@@ -356,7 +353,7 @@ fn replacing_remote_host_client_releases_previous_events_bridge(cx: &mut TestApp
         let weak = old.events.downgrade();
         (old, weak)
     });
-    cx.update(HostClient::install_in_process);
+    cx.update(|cx| HostClient::install_in_process(cx, Workspace::global(cx).handle()));
     drop(old);
     assert!(weak.upgrade().is_none());
     done_tx.send(()).unwrap();
@@ -384,7 +381,8 @@ fn remote_client_falls_back_for_host_only_seams(cx: &mut TestAppContext) {
         assert!(client.extras(&missing_thread, cx).is_none());
         assert!(client.freeing_space(cx).is_none());
         assert!(matches!(client.reload_keymap(cx), Err(OpError::Invalid(_))));
-        let driver: kg_core::UiDispatch = std::rc::Rc::new(|_, _| Task::ready(Ok(OpResult::Done)));
+        let driver: kg_core::UiDispatch =
+            Arc::new(|_| Box::pin(std::future::ready(Ok(OpResult::Done))));
         assert!(matches!(
             client.set_ui_driver(driver, cx),
             Err(OpError::Invalid(_))

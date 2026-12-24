@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 
 use gpui::{AsyncApp, Entity};
-use kg_core::{Requester, Workspace};
+use kg_core::Requester;
 use kg_domain::{
     Op, OpError, OpResult, Plugin, PluginOp, PreferenceOp, ProjectId, ProjectOp, Slot, SlotChoice,
     ThreadId, ThreadOp, UpdateTarget,
@@ -171,12 +171,18 @@ async fn use_slot(
         }
     }
     let set = cx.update(|cx| {
-        Workspace::dispatch(
-            Op::Preference(PreferenceOp::Set {
-                key: slot.preference().to_owned(),
-                value: Value::String(choice.to_string()),
-            }),
-            cx,
+        crate::runtime::workspace(cx).map_or_else(
+            || {
+                kg_core::RuntimeTask::ready(Err(kg_domain::OpError::Failed(
+                    "the plugin host is unavailable".into(),
+                )))
+            },
+            |workspace| {
+                workspace.dispatch(Op::Preference(PreferenceOp::Set {
+                    key: slot.preference().to_owned(),
+                    value: Value::String(choice.to_string()),
+                }))
+            },
         )
     });
     set.await
@@ -189,6 +195,15 @@ struct CliCall {
     cwd: PathBuf,
     thread_id: Option<ThreadId>,
     project_id: Option<ProjectId>,
+}
+
+fn dispatch_workspace(cx: &mut AsyncApp, op: Op) -> kg_core::RuntimeTask<Result<OpResult>> {
+    cx.update(|cx| match crate::runtime::workspace(cx) {
+        Some(workspace) => workspace.dispatch(op),
+        None => kg_core::RuntimeTask::ready(Err(OpError::Failed(
+            "the plugin host is unavailable".into(),
+        ))),
+    })
 }
 
 async fn cli(host: &Entity<PluginHost>, call: CliCall, cx: &mut AsyncApp) -> Result<OpResult> {
@@ -224,18 +239,15 @@ async fn cli(host: &Entity<PluginHost>, call: CliCall, cx: &mut AsyncApp) -> Res
     let project_id = match (project_id, &thread_id) {
         (Some(project), _) => Some(project),
         (None, Some(id)) => {
-            let thread = cx
-                .update(|cx| Workspace::dispatch(Op::Thread(ThreadOp::Get { id: id.clone() }), cx))
-                .await?;
+            let thread =
+                dispatch_workspace(cx, Op::Thread(ThreadOp::Get { id: id.clone() })).await?;
             let OpResult::Thread(thread) = thread else {
                 return Err(OpError::Failed("thread get returned no thread".into()));
             };
             Some(thread.project_id)
         }
         (None, None) => {
-            let projects = cx
-                .update(|cx| Workspace::dispatch(Op::Project(ProjectOp::List), cx))
-                .await?;
+            let projects = dispatch_workspace(cx, Op::Project(ProjectOp::List)).await?;
             let OpResult::Projects(projects) = projects else {
                 return Err(OpError::Failed("project list returned no projects".into()));
             };

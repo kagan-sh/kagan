@@ -183,6 +183,18 @@ fn open_kept(cx: &mut TestAppContext, data: &Path, keep: TempDir, plugins: &[Plu
     open_kept_mode(cx, data, keep, plugins, false);
 }
 
+fn open_test_workspace(cx: &mut TestAppContext, data: &Path) -> kg_core::TestWorkspace {
+    let runtime = kg_core::test_runtime!(gpui, cx.background_executor.clone());
+    let opened = kg_core::open_test_workspace(
+        data.to_path_buf(),
+        std::env::current_exe().unwrap(),
+        None,
+        runtime,
+        |_| {},
+    );
+    cx.foreground_executor().block_test(opened).unwrap()
+}
+
 fn open_kept_mode(
     cx: &mut TestAppContext,
     data: &Path,
@@ -216,20 +228,13 @@ fn open_kept_mode(
     drop(store);
     // A terminal's reader and exit threads wake the workspace from outside the test thread.
     cx.executor().allow_parking();
-    let opened = cx.update(|cx| {
-        Workspace::open(
-            data.to_path_buf(),
-            std::env::current_exe().unwrap(),
-            None,
-            cx,
-        )
-    });
-    cx.foreground_executor().block_test(opened).unwrap();
+    open_test_workspace(cx, data);
+    let workspace = cx.update(|cx| kg_core::Workspace::global(cx).handle());
     let started = cx.update(|cx| {
         if safe_mode {
-            crate::init_safe_mode(cx)
+            crate::init_safe_mode(cx, workspace)
         } else {
-            crate::init(cx)
+            crate::init(cx, workspace)
         }
     });
     cx.foreground_executor().block_test(started).unwrap();
@@ -324,7 +329,10 @@ fn answer_standalone(cx: &mut TestAppContext, option: &str) {
     cx.foreground_executor().block_test(answered).unwrap();
 }
 
-fn plugin_op(cx: &mut TestAppContext, op: PluginOp) -> gpui::Task<Result<OpResult, OpError>> {
+fn plugin_op(
+    cx: &mut TestAppContext,
+    op: PluginOp,
+) -> kg_core::RuntimeTask<Result<OpResult, OpError>> {
     let task = cx.update(|cx| Workspace::dispatch(Op::Plugin(op), cx));
     cx.run_until_parked();
     task
@@ -347,7 +355,7 @@ fn pending_tool(
     cx: &mut TestAppContext,
     name: &str,
     input: Value,
-) -> gpui::Task<Result<OpResult, OpError>> {
+) -> kg_core::RuntimeTask<Result<OpResult, OpError>> {
     cx.update(|cx| {
         Workspace::dispatch(
             Op::Thread(ThreadOp::CallTool {
@@ -406,7 +414,7 @@ fn stored_thread(
 fn set_notes(
     cx: &mut TestAppContext,
     notes: &tempfile::TempDir,
-) -> gpui::Task<Result<OpResult, OpError>> {
+) -> kg_core::RuntimeTask<Result<OpResult, OpError>> {
     plugin_op(
         cx,
         config_set(
@@ -631,7 +639,7 @@ fn cli_plugin() -> TempDir {
     dir
 }
 
-fn hanging_calls(cx: &mut TestAppContext) -> [gpui::Task<Result<OpResult, OpError>>; 2] {
+fn hanging_calls(cx: &mut TestAppContext) -> [kg_core::RuntimeTask<Result<OpResult, OpError>>; 2] {
     let tool = pending_tool(cx, "hang", json!({}));
     let cli = cx.update(|cx| {
         Workspace::dispatch(
@@ -751,7 +759,7 @@ fn queue_folder(
     cx: &mut TestAppContext,
 ) -> (
     async_channel::Sender<()>,
-    gpui::Task<Result<OpResult, OpError>>,
+    kg_core::RuntimeTask<Result<OpResult, OpError>>,
     tempfile::TempDir,
 ) {
     let notes = tempfile::tempdir().unwrap();
@@ -843,10 +851,10 @@ fn dispatched(
     answered_task(cx, task)
 }
 
-fn answered_task(
+fn answered_task<T: 'static>(
     cx: &mut TestAppContext,
-    task: gpui::Task<Result<OpResult, OpError>>,
-) -> async_channel::Receiver<Result<OpResult, OpError>> {
+    task: impl std::future::Future<Output = T> + 'static,
+) -> async_channel::Receiver<T> {
     let (sender, receive) = async_channel::bounded(1);
     cx.foreground_executor()
         .spawn(async move {

@@ -2,7 +2,6 @@ use std::future::Future;
 
 use async_channel::Sender;
 use gpui::{App, WindowId};
-use kg_core::Workspace;
 use kg_domain::{Op, PluginId, ProjectId, ThreadId, ThreadOp};
 use serde::Deserialize;
 use serde_json::Value;
@@ -109,7 +108,7 @@ fn open_thread(
         let workspace = crate::runtime::workspace(cx)
             .ok_or_else(|| HostError::new("the plugin host is unavailable"))?;
         if workspace
-            .read_in(cx, |workspace, _| workspace.thread(&id).is_none())
+            .read(|workspace, _| workspace.thread(&id).is_none())
             .map_err(error)?
         {
             return Err(HostError::new("thread does not exist"));
@@ -139,7 +138,7 @@ fn open_new_thread(
             let workspace = crate::runtime::workspace(cx)
                 .ok_or_else(|| HostError::new("the plugin host is unavailable"))?;
             if workspace
-                .read_in(cx, |workspace, _| workspace.project(project).is_none())
+                .read(|workspace, _| workspace.project(project).is_none())
                 .map_err(error)?
             {
                 return Err(HostError::new("project does not exist"));
@@ -225,15 +224,14 @@ fn paste_into_thread(
             return Err(HostError::new("pasteIntoThread needs the threads area"));
         }
         crate::threads::shown_thread(&id, cx)?;
-        let task = Workspace::dispatch(
-            Op::Thread(ThreadOp::Paste {
-                id,
-                text: Some(text),
-                file: None,
-                terminal: None,
-            }),
-            cx,
-        );
+        let workspace = crate::runtime::workspace(cx)
+            .ok_or_else(|| HostError::new("the plugin host is unavailable"))?;
+        let task = workspace.dispatch(Op::Thread(ThreadOp::Paste {
+            id,
+            text: Some(text),
+            file: None,
+            terminal: None,
+        }));
         Ok(awaited(task, cx))
     })??;
     Ok(async move {

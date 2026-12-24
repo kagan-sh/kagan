@@ -20,7 +20,6 @@ pub(crate) async fn stop(handle: &WorkspaceHandle, id: &ThreadId) -> Result<()> 
     }
     if starting {
         handle.update(|workspace, _| {
-            workspace.tasks.remove(id);
             // The program is running even though the thread is not: Stop ends it here too.
             request_stop(workspace, id);
         })?;
@@ -83,10 +82,7 @@ async fn close_open_turn(handle: &WorkspaceHandle, id: &ThreadId, open: bool) ->
 }
 
 pub(crate) async fn retire(handle: &WorkspaceHandle, id: &ThreadId) -> Result<()> {
-    stop(handle, id).await?;
-    handle.update(|workspace, _| {
-        workspace.tasks.remove(id);
-    })
+    stop(handle, id).await
 }
 
 pub(crate) fn request_stop(workspace: &mut crate::Workspace, id: &ThreadId) -> bool {

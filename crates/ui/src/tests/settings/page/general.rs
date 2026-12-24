@@ -96,7 +96,7 @@ fn a_text_draft_waits_for_enter_and_revert_puts_the_saved_value_back(cx: &mut Te
     );
     assert!(shows(cx, window, "setting-revert-dev.test.prefs/label"));
 
-    cx.dispatch_keystroke(window, kg_core::parse_key("enter").unwrap());
+    cx.dispatch_keystroke(window, crate::keys::parse_key("enter").unwrap());
     assert_eq!(
         aria_label(cx, window, "setting-row-dev.test.prefs/label-note").as_deref(),
         Some("Saving…")
@@ -122,8 +122,8 @@ fn a_newer_draft_survives_the_reply(cx: &mut TestAppContext) {
     click(cx, window, &field);
     cx.simulate_input(window, "!");
     cx.run_until_parked();
-    cx.dispatch_keystroke(window, kg_core::parse_key("enter").unwrap());
-    cx.dispatch_keystroke(window, kg_core::parse_key("x").unwrap());
+    cx.dispatch_keystroke(window, crate::keys::parse_key("enter").unwrap());
+    cx.dispatch_keystroke(window, crate::keys::parse_key("x").unwrap());
     cx.simulate_keystrokes(window, "tab");
     cx.run_until_parked();
     assert_eq!(value_of(cx, window, &field), Some("hi!x".into()));
@@ -140,7 +140,7 @@ fn a_failed_text_save_keeps_the_draft_until_revert(cx: &mut TestAppContext) {
     click(cx, window, &field);
     cx.simulate_input(window, "!");
     cx.run_until_parked();
-    cx.dispatch_keystroke(window, kg_core::parse_key("enter").unwrap());
+    cx.dispatch_keystroke(window, crate::keys::parse_key("enter").unwrap());
     cx.update(|cx| {
         kg_plugins::PluginHost::global(cx).update(cx, |host, cx| {
             host.disable_loaded(&PluginId(PREFS.into()), cx);

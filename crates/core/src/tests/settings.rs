@@ -631,22 +631,19 @@ async fn the_keymap_file_reloads_without_a_restart(cx: &mut TestAppContext) {
 #[gpui::test]
 async fn a_saved_shortcut_is_kept_and_announced(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
-    let announced = std::rc::Rc::new(std::cell::Cell::new(false));
-    let workspace = fixture.workspace.clone();
-    let _subscription = cx.update({
+    let announced = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let _subscription = {
         let announced = announced.clone();
-        move |cx| {
-            cx.subscribe(&workspace, move |_, event: &crate::WorkspaceEvent, _| {
-                if matches!(event, crate::WorkspaceEvent::Changed) {
-                    announced.set(true);
-                }
-            })
-        }
-    });
+        fixture.workspace.handle().subscribe(move |event| {
+            if matches!(event, crate::WorkspaceEvent::Changed) {
+                announced.store(true, std::sync::atomic::Ordering::SeqCst);
+            }
+        })
+    };
     set_new_thread_ok(FREE, cx).await;
     cx.run_until_parked();
     assert!(
-        announced.get(),
+        announced.load(std::sync::atomic::Ordering::SeqCst),
         "the window was not told of the saved shortcut"
     );
     let saved = key_binding("NewThread", cx);

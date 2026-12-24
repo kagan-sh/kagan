@@ -32,25 +32,6 @@ impl Workspace {
         terminal.set_snapshot_bound(bound);
         true
     }
-    /// Clones `View` on the foreground and builds the newest `cap` bytes of plain text on
-    /// the runtime.
-    pub fn thread_output(
-        id: &ThreadId,
-        cap: usize,
-        cx: &mut gpui::App,
-    ) -> RuntimeTask<Result<String>> {
-        let (lines, runtime) = {
-            let workspace = Self::global(cx).read(cx);
-            (
-                workspace.shown(id).map(|shown| shown.view().clone()),
-                workspace.runtime.clone(),
-            )
-        };
-        match lines {
-            None => RuntimeTask::ready(Err(missing("thread", id))),
-            Some(lines) => runtime.spawn_blocking(move || Ok(lines.tail(cap))),
-        }
-    }
     /// A stop or any exit code. A signal, a quit, a failure, or an interrupted start does
     /// not count.
     #[must_use]
@@ -67,6 +48,27 @@ impl Workspace {
             })
     }
 }
+
+impl WorkspaceHandle {
+    /// Clones the shown terminal view and builds the newest `cap` bytes of plain text on the
+    /// runtime.
+    pub fn thread_output(&self, id: &ThreadId, cap: usize) -> RuntimeTask<Result<String>> {
+        let (lines, runtime) = match self.read(|workspace, _| {
+            (
+                workspace.shown(id).map(|shown| shown.view().clone()),
+                workspace.runtime.clone(),
+            )
+        }) {
+            Ok(values) => values,
+            Err(error) => return RuntimeTask::ready(Err(error)),
+        };
+        match lines {
+            None => RuntimeTask::ready(Err(missing("thread", id))),
+            Some(lines) => runtime.spawn_blocking(move || Ok(lines.tail(cap))),
+        }
+    }
+}
+
 pub(super) fn remember(workspace: &mut Workspace, screens: Vec<ScreenRow>) -> Vec<ScreenRow> {
     let mut unshown = Vec::new();
     for screen in screens {

@@ -7,6 +7,36 @@ use tokio::sync::broadcast;
 const EVENT_CAPACITY: usize = 256;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+pub enum WorkspaceEvent {
+    Open,
+    Skills,
+    Settings,
+    ProjectSettings(kg_domain::ProjectId),
+    SettingsPlugins,
+    #[doc = "Show the automations page, with a new automation for this project when one is named"]
+    Automations(Option<kg_domain::ProjectId>),
+    NewPlugin,
+    NewSkill,
+    Window(kg_domain::WindowOp),
+    Event {
+        event: Box<Event>,
+        project_id: ProjectId,
+    },
+    Changed,
+    #[doc = "A terminal's screen changed: the program's, or an extra one by number."]
+    Screen(ThreadId, Option<u32>),
+    Waiting(ThreadId),
+    Finished(ThreadId),
+    #[doc = "A thread may need the person; the window decides whether to post a system notification"]
+    Notice(ThreadId, kg_domain::NotifyReason),
+    #[doc = "A thread's waiting messages changed: the window redraws the rows over its box"]
+    Queue(ThreadId),
+    #[doc = "`kg notify test`: post one test system notification"]
+    NotifyTest,
+    #[doc = "An automation paused itself: its name, and why"]
+    AutomationPaused(String, String),
+}
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct WorkspaceSnapshot {
     pub generation: u64,
     pub projects: Vec<Project>,
@@ -29,6 +59,7 @@ pub enum CoreEvent {
         thread_id: ThreadId,
         extra: Option<u32>,
     },
+    Workspace(WorkspaceEvent),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

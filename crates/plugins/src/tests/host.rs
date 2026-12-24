@@ -25,7 +25,7 @@ fn threads_forward() -> String {
     forward_script("import * as threads from \"kagan/threads\";", "threads")
 }
 
-fn watch_echo(cx: &mut TestAppContext) -> gpui::Task<Result<OpResult, OpError>> {
+fn watch_echo(cx: &mut TestAppContext) -> kg_core::RuntimeTask<Result<OpResult, OpError>> {
     cx.update(|cx| {
         Workspace::dispatch(
             Op::Thread(ThreadOp::CallTool {
@@ -1574,16 +1574,9 @@ fn a_failed_boot_releases_waiting_plugin_requests(cx: &mut TestAppContext) {
         )
         .unwrap();
     cx.executor().allow_parking();
-    let opened = cx.update(|cx| {
-        Workspace::open(
-            data.path().to_path_buf(),
-            std::env::current_exe().unwrap(),
-            None,
-            cx,
-        )
-    });
-    cx.foreground_executor().block_test(opened).unwrap();
-    let init = cx.update(crate::init);
+    super::open_test_workspace(cx, data.path());
+    let workspace = cx.update(|cx| kg_core::Workspace::global(cx).handle());
+    let init = cx.update(|cx| crate::init(cx, workspace));
     let waiting = plugin_request(cx, PluginRequest::Warnings);
     let result = cx.foreground_executor().block_test(init);
     assert!(

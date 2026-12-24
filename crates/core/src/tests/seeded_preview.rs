@@ -107,7 +107,10 @@ async fn preview_with_a_thread(cx: &mut TestAppContext) -> Fixture {
 }
 
 // Gives the answer within five seconds of test time, or None when the question is still open.
-async fn at_once<T: 'static>(cx: &mut TestAppContext, task: gpui::Task<T>) -> Option<T> {
+async fn at_once<T: Unpin + 'static>(
+    cx: &mut TestAppContext,
+    task: crate::RuntimeTask<T>,
+) -> Option<T> {
     let timeout = cx.executor().timer(Duration::from_secs(5));
     match futures::future::select(Box::pin(task), Box::pin(timeout)).await {
         futures::future::Either::Left((value, _)) => Some(value),

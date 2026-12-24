@@ -42,13 +42,14 @@ mod worktree;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use gpui::{Entity, TestAppContext};
+use gpui::TestAppContext;
 
 use kg_domain::*;
 
 use serde_json::json;
 
 use crate::Workspace;
+use crate::workspace::compat::TestWorkspace;
 
 use crate::host::database::Result;
 use kg_store::SeqRange;
@@ -56,7 +57,7 @@ use kg_store::SeqRange;
 struct Fixture {
     dir: tempfile::TempDir,
     project: ProjectId,
-    workspace: Entity<Workspace>,
+    workspace: TestWorkspace,
 }
 
 impl Fixture {
@@ -113,7 +114,7 @@ impl Fixture {
             project,
             workspace,
         } = self;
-        cx.update(gpui::App::remove_global::<crate::workspace::WorkspaceGlobal>);
+        crate::workspace::compat::reset();
         drop(workspace);
         cx.run_until_parked();
         let mut store = kg_store::Store::open(dir.path().join("kagan.sqlite3")).unwrap();
@@ -166,23 +167,31 @@ fn run_in(project: ProjectId, program: impl Into<String>) -> Run {
 fn open_at(
     dir: &tempfile::TempDir,
     cx: &mut TestAppContext,
-    prepare: impl FnOnce(&mut Workspace) + 'static,
-) -> gpui::Task<Result<gpui::Entity<Workspace>>> {
+    prepare: impl FnOnce(&mut Workspace) + Send + 'static,
+) -> crate::RuntimeTask<Result<crate::workspace::compat::TestWorkspace>> {
     // A terminal's reader and exit threads wake the workspace from outside the test thread.
     cx.executor().allow_parking();
     let home = dir.path().to_path_buf();
+    let runtime = crate::test_runtime!(gpui, cx.background_executor.clone());
     cx.update(|cx| {
-        Workspace::open_with(
-            dir.path().into(),
-            std::env::current_exe().unwrap(),
-            Some("/tmp/kagan-test.sock".into()),
-            move |workspace| {
-                insert_homes(&mut workspace.homes, &home);
-                prepare(workspace);
-            },
-            cx,
-        )
-    })
+        cx.on_app_quit(|_| {
+            if let Some(workspace) = crate::workspace::compat::current() {
+                workspace.handle().end_programs();
+            }
+            async {}
+        })
+        .detach();
+    });
+    crate::workspace::compat::open_test(
+        dir.path().into(),
+        std::env::current_exe().unwrap(),
+        Some("/tmp/kagan-test.sock".into()),
+        runtime,
+        move |workspace| {
+            insert_homes(&mut workspace.homes, &home);
+            prepare(workspace);
+        },
+    )
 }
 
 // Points every program's folder into the test's folder, so no test reads the person's own.
@@ -459,12 +468,13 @@ async fn started_personal_note(
 fn pending_delete(cx: &mut TestAppContext) -> (PendingInteractionId, String) {
     cx.read(|cx| {
         let workspace = Workspace::global(cx);
-        let approval = workspace.read(cx).approvals().next().unwrap();
+        let read = workspace.read(cx);
+        let approval = read.approvals().next().unwrap();
         (approval.id.clone(), approval.title.clone())
     })
 }
 
-fn dispatch_delete(id: &ThreadId, cx: &mut TestAppContext) -> gpui::Task<Result<OpResult>> {
+fn dispatch_delete(id: &ThreadId, cx: &mut TestAppContext) -> crate::RuntimeTask<Result<OpResult>> {
     cx.update(|cx| {
         Workspace::dispatch(
             Op::Thread(ThreadOp::Delete {
@@ -596,7 +606,10 @@ async fn project_threads(fixture: &Fixture, cx: &mut TestAppContext) -> Vec<Thre
     threads
 }
 
-fn remove_project(fixture: &Fixture, cx: &mut TestAppContext) -> gpui::Task<Result<OpResult>> {
+fn remove_project(
+    fixture: &Fixture,
+    cx: &mut TestAppContext,
+) -> crate::RuntimeTask<Result<OpResult>> {
     cx.update(|cx| {
         Workspace::dispatch(
             Op::Project(ProjectOp::Remove {
@@ -943,7 +956,7 @@ fn turn_counts(kinds: &[EventKind]) -> (usize, usize) {
     (started, ended)
 }
 
-async fn finish_quit(cx: &mut TestAppContext, quitting: gpui::Task<Result<()>>) {
+async fn finish_quit(cx: &mut TestAppContext, quitting: crate::RuntimeTask<Result<()>>) {
     // stop_for_quit stops every running program and gives up at its 3s test-clock deadline.
     // A stopped program also needs real time: the terminal's exit waits a 500ms drain on the
     // wall clock, and Windows ConPTY keeps the output open until the pty is closed. Advance the
@@ -991,13 +1004,9 @@ fn assert_quit_leaves_the_turn(kinds: &[EventKind]) {
 
 #[cfg(unix)]
 fn set_row_status(fixture: &Fixture, id: &ThreadId, status: ThreadStatus, cx: &mut TestAppContext) {
-    cx.update(|cx| {
-        fixture.workspace.update(cx, |workspace, cx| {
-            workspace.thread(id).unwrap().update(cx, |thread, cx| {
-                thread.record.status = status;
-                cx.notify();
-            });
-        });
+    fixture.workspace.update(cx, |workspace, cx| {
+        workspace.threads.get_mut(id).unwrap().record.status = status;
+        cx.emit(crate::WorkspaceEvent::Changed);
     });
 }
 
@@ -1031,19 +1040,19 @@ fn begin_wait(
     id: &ThreadId,
     timeout_ms: u64,
     cx: &mut TestAppContext,
-) -> gpui::Task<Result<OpResult>> {
+) -> crate::RuntimeTask<Result<OpResult>> {
     let id = id.clone();
     cx.update(|cx| Workspace::dispatch(Op::Thread(ThreadOp::Wait { id, timeout_ms }), cx))
 }
 
 #[cfg(unix)]
-fn finish_wait(task: &gpui::Task<Result<OpResult>>, cx: &mut TestAppContext) {
+fn finish_wait(task: &crate::RuntimeTask<Result<OpResult>>, cx: &mut TestAppContext) {
     drive(task, cx);
     assert!(task.is_ready(), "the wait never settled");
 }
 
 // Polls the app until `task` settles, the way a test's own awaits drive it.
-fn drive(task: &gpui::Task<Result<OpResult>>, cx: &mut TestAppContext) {
+fn drive(task: &crate::RuntimeTask<Result<OpResult>>, cx: &mut TestAppContext) {
     for _ in 0..400 {
         cx.executor()
             .advance_clock(std::time::Duration::from_millis(50));
@@ -1113,7 +1122,7 @@ fn begin_ask(
     fields: Option<Vec<AskField>>,
     other: bool,
     cx: &mut TestAppContext,
-) -> gpui::Task<Result<OpResult>> {
+) -> crate::RuntimeTask<Result<OpResult>> {
     let id = id.clone();
     let title = title.to_owned();
     cx.update(|cx| {
@@ -1146,7 +1155,11 @@ async fn open_ask(id: &ThreadId, cx: &mut TestAppContext) -> PendingInteraction 
 }
 
 #[cfg(unix)]
-async fn answer_ask(ask: gpui::Task<Result<OpResult>>, expected_option: &str, expected_text: &str) {
+async fn answer_ask(
+    ask: crate::RuntimeTask<Result<OpResult>>,
+    expected_option: &str,
+    expected_text: &str,
+) {
     let OpResult::Answered { option, text } = ask.await.unwrap() else {
         panic!("asked");
     };
@@ -1158,7 +1171,7 @@ async fn answer_ask(ask: gpui::Task<Result<OpResult>>, expected_option: &str, ex
 
 #[cfg(unix)]
 async fn answer_fields_yes(
-    ask: gpui::Task<Result<OpResult>>,
+    ask: crate::RuntimeTask<Result<OpResult>>,
     id: &ThreadId,
     open: &PendingInteraction,
     values: std::collections::BTreeMap<String, serde_json::Value>,
@@ -1843,7 +1856,7 @@ fn dispatch_send(
     id: &ThreadId,
     text: &str,
     cx: &mut TestAppContext,
-) -> gpui::Task<Result<OpResult>> {
+) -> crate::RuntimeTask<Result<OpResult>> {
     cx.update(|cx| {
         Workspace::dispatch(
             Op::Thread(ThreadOp::Send {
@@ -2500,16 +2513,20 @@ async fn tool_thread(cx: &mut TestAppContext) -> (Fixture, ThreadId) {
 fn set_tool_host(
     fixture: &Fixture,
     cx: &mut TestAppContext,
-    reply: impl Fn(&str) -> Result<OpResult> + 'static,
+    reply: impl Fn(&str) -> Result<OpResult> + Send + Sync + 'static,
 ) {
-    let reply = std::rc::Rc::new(reply);
+    let reply = std::sync::Arc::new(reply);
     fixture.workspace.update(cx, |workspace, _| {
-        workspace.set_plugin_host(std::rc::Rc::new(move |request, _| {
+        let reply = reply.clone();
+        workspace.set_plugin_host(std::sync::Arc::new(move |request| {
             let result = match request {
                 crate::PluginRequest::CallTool { name, .. } => reply(&name),
                 _ => Err(OpError::Failed("unexpected plugin request".into())),
             };
-            gpui::Task::ready(result)
+            let ready: std::pin::Pin<
+                Box<dyn std::future::Future<Output = Result<OpResult>> + Send>,
+            > = Box::pin(std::future::ready(result));
+            ready
         }));
     });
 }

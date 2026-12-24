@@ -68,16 +68,14 @@ pub(crate) async fn hook(handle: &WorkspaceHandle, op: TurnOp) -> Result<OpResul
         TurnOp::End { id } => (id, Signal::HookEnd),
     };
     let now = handle.runtime()?.now();
-    let change = handle.update_thread(&id, |thread, cx| {
+    let change = handle.update_thread(&id, |thread, _| {
         if thread.record.link != kg_domain::Link::Terminal {
             return None;
         }
         if signal == Signal::HookStart && !thread.running() {
             return None;
         }
-        let change = step(thread, signal, now);
-        cx.notify();
-        change
+        step(thread, signal, now)
     })?;
     handle.wake_watch()?;
     match change {
@@ -103,14 +101,13 @@ pub(crate) fn begin_run(
     workspace: &mut Workspace,
     id: &ThreadId,
     source: Source,
-    cx: &mut WorkspaceCx<'_, '_>,
+    _cx: &mut WorkspaceCx,
 ) {
-    if cx
-        .thread_mut(workspace, id, |thread, _| {
-            thread.turn = TurnState::new(source);
-            thread.busy = false;
-        })
-        .is_none()
+    if WorkspaceCx::thread_mut(workspace, id, |thread, _| {
+        thread.turn = TurnState::new(source);
+        thread.busy = false;
+    })
+    .is_none()
     {
         return;
     }
@@ -121,12 +118,14 @@ pub(crate) fn begin_run(
 
 // Only a known agent's line can start a quiet turn, so a shell never reports one.
 pub(crate) fn note_submit(
-    workspace: &Workspace,
+    workspace: &mut Workspace,
     id: &ThreadId,
     now: Instant,
-    cx: &mut WorkspaceCx<'_, '_>,
+    _cx: &mut WorkspaceCx,
 ) {
-    let Some(provider) = cx.thread(workspace, id, |thread| thread.record.provider.clone()) else {
+    let Some(provider) =
+        WorkspaceCx::thread(workspace, id, |thread| thread.record.provider.clone())
+    else {
         return;
     };
     if !known_agent(&provider) {
@@ -136,7 +135,7 @@ pub(crate) fn note_submit(
         .shown(id)
         .and_then(|shown| shown.running())
         .map_or(0, |terminal| screen_hash(&terminal.view().grid()));
-    cx.thread_mut(workspace, id, |thread, _| {
+    WorkspaceCx::thread_mut(workspace, id, |thread, _| {
         thread.turn.apply(Signal::Submit { screen }, now);
     });
     workspace.watch.wake();
@@ -163,7 +162,11 @@ pub(super) fn ended_turn(
     workspace: &Workspace,
     id: &ThreadId,
 ) -> Option<(TurnOutcome, Option<String>)> {
-    let outcome = match workspace.runs.get(id).and_then(|run| run.stopping) {
+    ended(workspace.runs.get(id).and_then(|run| run.stopping))
+}
+
+pub(super) fn ended(stopping: Option<StopReason>) -> Option<(TurnOutcome, Option<String>)> {
+    let outcome = match stopping {
         Some(StopReason::Quit) => return None,
         Some(StopReason::Stop) => TurnOutcome::Interrupted,
         None => TurnOutcome::Completed,
@@ -196,9 +199,8 @@ pub(crate) async fn done(handle: &WorkspaceHandle, id: &ThreadId) -> Result<()> 
     let database = handle.database()?;
     let saved = id.clone();
     database.call(move |store| store.mark_done(&saved)).await?;
-    handle.update_thread(id, |thread, cx| {
+    handle.update_thread(id, |thread, _| {
         thread.record.mark = kg_domain::ThreadMark::Done;
-        cx.notify();
     })?;
     handle.update(|workspace, cx| {
         workspace.touch();

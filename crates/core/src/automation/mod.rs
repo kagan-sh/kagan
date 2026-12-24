@@ -197,12 +197,12 @@ async fn halt(
 
 fn running(handle: &WorkspaceHandle, automation: &Automation) -> Option<bool> {
     handle
-        .update(|workspace, cx| {
+        .update(|workspace, _| {
             automation
                 .runs
                 .last()
                 .and_then(|run| workspace.threads.get(&run.thread_id))
-                .is_some_and(|thread| thread.read(cx).running())
+                .is_some_and(crate::Thread::running)
         })
         .ok()
 }

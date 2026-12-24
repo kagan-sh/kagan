@@ -74,7 +74,7 @@ async fn preference(key: &str, value: serde_json::Value, cx: &mut TestAppContext
 }
 
 async fn approve_archived_delete(
-    deleting: gpui::Task<crate::host::database::Result<OpResult>>,
+    deleting: crate::RuntimeTask<crate::host::database::Result<OpResult>>,
     approval: PendingInteractionId,
     cx: &mut TestAppContext,
 ) -> String {

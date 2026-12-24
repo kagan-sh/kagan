@@ -6918,7 +6918,7 @@ fn ask_ship_it(
     cx: &mut TestAppContext,
     id: &ThreadId,
     fields: Option<Vec<kg_domain::AskField>>,
-) -> gpui::Task<Result<kg_domain::OpResult, kg_domain::OpError>> {
+) -> kg_core::RuntimeTask<Result<kg_domain::OpResult, kg_domain::OpError>> {
     cx.update(|cx| {
         Workspace::dispatch(
             Op::Thread(ThreadOp::Ask {
@@ -6959,7 +6959,7 @@ fn many_commands() -> EventKind {
 fn ask_permission(
     cx: &mut TestAppContext,
     id: &ThreadId,
-) -> gpui::Task<Result<String, kg_domain::OpError>> {
+) -> kg_core::RuntimeTask<Result<String, kg_domain::OpError>> {
     cx.update(|cx| {
         kg_core::Workspace::ask_for_person(
             Some(id),
@@ -10905,7 +10905,7 @@ fn a_running_chat_stops_from_the_thread_menu(cx: &mut TestAppContext) {
         Some(gpui::Role::MenuItem)
     );
     let stop_key = Kbd::format(
-        &kg_core::parse_chord(&chord("StopThread"), kg_domain::KeyPlatform::host()).unwrap(),
+        &crate::keys::parse_chord(&chord("StopThread"), kg_domain::KeyPlatform::host()).unwrap(),
     );
     assert!(shows(cx, window, "thread-stop-key"));
     assert_eq!(

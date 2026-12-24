@@ -28,18 +28,19 @@ pub(in crate::runtime::ops) async fn approve(
         caution,
         command: None,
     };
-    cx.update(|cx| {
-        Workspace::confirm(
+    let workspace = cx
+        .update(|cx| crate::runtime::workspace(cx))
+        .ok_or_else(|| OpError::Failed("the plugin host is unavailable".into()))?;
+    workspace
+        .confirm(
             thread_id,
             requester,
             question,
             Some(detail),
             verb,
             ConfirmRole::Primary,
-            cx,
         )
-    })
-    .await
+        .await
 }
 
 pub(in crate::runtime::ops) fn options(verb: &str, role: ConfirmRole) -> Vec<InteractionOption> {
@@ -65,10 +66,11 @@ pub(in crate::runtime::ops) async fn choose(
     cx: &mut AsyncApp,
 ) -> Result<()> {
     let refusal = format!("declined: {title}");
-    let answer = cx
-        .update(|cx| {
-            Workspace::ask_for_person_detail(thread_id, requester, title, detail, options, cx)
-        })
+    let workspace = cx
+        .update(|cx| crate::runtime::workspace(cx))
+        .ok_or_else(|| OpError::Failed("the plugin host is unavailable".into()))?;
+    let answer = workspace
+        .ask_for_person_detail(thread_id, requester, title, detail, options)
         .await?;
     if answer == InteractionOption::APPROVE {
         Ok(())

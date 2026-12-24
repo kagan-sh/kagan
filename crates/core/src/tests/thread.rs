@@ -819,22 +819,12 @@ async fn a_saved_thread_opens_after_a_restart(cx: &mut TestAppContext) {
     )
     .await;
     let Fixture { dir, workspace, .. } = fixture;
-    cx.update(gpui::App::remove_global::<crate::workspace::WorkspaceGlobal>);
+    crate::workspace::compat::reset();
     drop(workspace);
     cx.run_until_parked();
     let db = dir.path().join("kagan.sqlite3");
     plant_old_turn(&db, &child.id);
-    let _workspace = cx
-        .update(|cx| {
-            Workspace::open(
-                dir.path().into(),
-                std::env::current_exe().unwrap(),
-                None,
-                cx,
-            )
-        })
-        .await
-        .unwrap();
+    let _workspace = super::open_at(&dir, cx, |_| {}).await.unwrap();
     assert!(events(&child.id, cx).await.iter().any(|event| {
         matches!(&event.kind, EventKind::Message { text, .. } if text == "still here")
     }));
@@ -1136,7 +1126,7 @@ async fn an_interrupted_recovery_rolls_back_and_the_next_start_retries(cx: &mut 
     let fixture = Fixture::new(cx).await;
     let (id, _reap) = started(&fixture, program(), cx).await;
     let Fixture { dir, workspace, .. } = fixture;
-    cx.update(gpui::App::remove_global::<crate::workspace::WorkspaceGlobal>);
+    crate::workspace::compat::reset();
     drop(workspace);
     cx.run_until_parked();
     let db = dir.path().join("kagan.sqlite3");
@@ -1152,16 +1142,7 @@ async fn an_interrupted_recovery_rolls_back_and_the_next_start_retries(cx: &mut 
              BEGIN SELECT RAISE(ABORT, 'disk full'); END;",
         )
         .unwrap();
-    let interrupted = cx
-        .update(|cx| {
-            Workspace::open(
-                dir.path().into(),
-                std::env::current_exe().unwrap(),
-                None,
-                cx,
-            )
-        })
-        .await;
+    let interrupted = super::open_at(&dir, cx, |_| {}).await;
     assert!(interrupted.is_err());
     let check = rusqlite::Connection::open(&db).unwrap();
     let status: String = check
@@ -1183,17 +1164,7 @@ async fn an_interrupted_recovery_rolls_back_and_the_next_start_retries(cx: &mut 
     assert_eq!(failed, 0);
     check.execute_batch("DROP TRIGGER abort_failed").unwrap();
     drop(check);
-    let _workspace = cx
-        .update(|cx| {
-            Workspace::open(
-                dir.path().into(),
-                std::env::current_exe().unwrap(),
-                None,
-                cx,
-            )
-        })
-        .await
-        .unwrap();
+    let _workspace = super::open_at(&dir, cx, |_| {}).await.unwrap();
     cx.run_until_parked();
     assert_eq!(thread(&id, cx).await.status, ThreadStatus::Error);
     assert!(kinds_of(&id, cx).await.iter().any(|kind| matches!(

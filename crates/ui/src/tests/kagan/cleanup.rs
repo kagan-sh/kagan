@@ -38,11 +38,9 @@ fn gone(cx: &mut TestAppContext, id: &ThreadId) -> bool {
 
 fn question(cx: &mut TestAppContext) -> (kg_domain::PendingInteractionId, String) {
     cx.update(|cx| {
-        let approval = Workspace::global(cx)
-            .read(cx)
-            .approvals()
-            .next()
-            .expect("a question");
+        let workspace = Workspace::global(cx);
+        let read = workspace.read(cx);
+        let approval = read.approvals().next().expect("a question");
         (approval.id.clone(), approval.title.clone())
     })
 }

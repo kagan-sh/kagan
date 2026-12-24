@@ -3,7 +3,7 @@ use std::path::Path;
 use std::rc::Rc;
 
 use gpui::{AsyncApp, Entity};
-use kg_core::{Requester, Workspace};
+use kg_core::Requester;
 use kg_domain::{Op, OpError, OpResult, Plugin, ThreadId, ThreadOp, is_git_source};
 
 use crate::manifest::{Grant, OLD_UI_SENTENCE};
@@ -65,11 +65,17 @@ pub(in crate::runtime::ops) async fn install(
     let claim = Claim::take(host, &source, cx)?;
     if let Some(thread_id) = &thread_id {
         cx.update(|cx| {
-            Workspace::dispatch(
-                Op::Thread(ThreadOp::Get {
-                    id: thread_id.clone(),
-                }),
-                cx,
+            crate::runtime::workspace(cx).map_or_else(
+                || {
+                    kg_core::RuntimeTask::ready(Err(kg_domain::OpError::Failed(
+                        "the plugin host is unavailable".into(),
+                    )))
+                },
+                |workspace| {
+                    workspace.dispatch(Op::Thread(ThreadOp::Get {
+                        id: thread_id.clone(),
+                    }))
+                },
             )
         })
         .await?;

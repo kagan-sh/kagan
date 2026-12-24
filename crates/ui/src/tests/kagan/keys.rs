@@ -99,7 +99,7 @@ fn the_saved_prompts_key_opens_the_list_inside_a_panel(cx: &mut TestAppContext) 
 
     let runs = cx
         .update_window(window, |_, window, cx| {
-            let key = kg_core::parse_key(&saved).expect("the saved prompts chord");
+            let key = crate::keys::parse_key(&saved).expect("the saved prompts chord");
             let keymap = cx.key_bindings();
             let (bindings, _) = keymap
                 .borrow()

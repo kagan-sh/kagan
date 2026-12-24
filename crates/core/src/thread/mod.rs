@@ -147,13 +147,10 @@ async fn mark_read(handle: &WorkspaceHandle, database: Database, id: ThreadId) -
         .call(move |store| store.mark_read(&lookup, at))
         .await?;
     handle.hold(crate::workspace::Hold::Read).await;
-    handle.update(|workspace, cx| {
-        if let Some(thread) = workspace.threads.get(&id) {
-            thread.update(cx, |thread, cx| {
-                thread.record.last_read_at = Some(at);
-                thread.record.mark = kg_domain::ThreadMark::None;
-                cx.notify();
-            });
+    handle.update(|workspace, _| {
+        if let Some(thread) = workspace.threads.get_mut(&id) {
+            thread.record.last_read_at = Some(at);
+            thread.record.mark = kg_domain::ThreadMark::None;
         }
         workspace.touch();
     })?;

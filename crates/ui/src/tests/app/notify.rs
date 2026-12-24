@@ -342,8 +342,9 @@ fn screen_has(cx: &mut TestAppContext, id: &ThreadId, text: &str) -> bool {
 
 fn mark(cx: &mut TestAppContext, id: &ThreadId) -> (bool, bool) {
     cx.update(|cx| {
-        let thread = Workspace::global(cx).read(cx).thread(id).unwrap();
-        let thread = thread.read(cx);
+        let workspace = Workspace::global(cx);
+        let read = workspace.read(cx);
+        let thread = read.thread(id).unwrap();
         (thread.busy(), thread.record().unread())
     })
 }

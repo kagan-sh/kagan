@@ -2,7 +2,6 @@ use std::cell::Cell;
 use std::future::Future;
 
 use gpui::App;
-use kg_core::Workspace;
 use kg_domain::{MessageOrigin, Op, PluginId, ThreadOp};
 use serde::Deserialize;
 use serde_json::{Number, Value};
@@ -83,15 +82,17 @@ fn dispatch_in(
     origin: Option<MessageOrigin>,
 ) -> Result<impl Future<Output = Result<HostValue, HostError>> + Send + use<>, HostError> {
     let result = with_app(|cx| {
+        let workspace = crate::runtime::workspace(cx)
+            .ok_or_else(|| HostError::new("the plugin host is unavailable"))?;
         let task = match op {
-            Op::Thread(ThreadOp::Rename { id, title }) => Workspace::rename_once(id, title, cx),
+            Op::Thread(ThreadOp::Rename { id, title }) => workspace.rename_once(id, title),
             op => match origin {
-                Some(origin) => Workspace::dispatch_with_origin(op, origin, cx),
-                None => Workspace::dispatch(op, cx),
+                Some(origin) => workspace.dispatch_with_origin(op, origin),
+                None => workspace.dispatch(op),
             },
         };
-        awaited(task, cx)
-    })?;
+        Ok::<_, HostError>(awaited(task, cx))
+    })??;
     Ok(async move {
         let result = result.await?.map_err(error)?;
         crate::threads::shown(result).map(to_host).map_err(error)

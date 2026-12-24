@@ -4,22 +4,23 @@ use kg_domain::{Op, OpError, ThreadOp};
 
 use super::recovery::remember_resume;
 use crate::host::database::Result;
+use crate::runtime::RuntimeTask;
 use crate::workspace::WorkspaceHandle;
 
 const QUIT_DEADLINE: Duration = Duration::from_secs(3);
 
 pub(crate) async fn stop(handle: &WorkspaceHandle) -> Result<()> {
-    let (resume, ids, database, runtime) = handle.update(|workspace, cx| {
+    let (resume, ids, database, runtime) = handle.update(|workspace, _| {
         let resume = workspace
             .threads
             .iter()
-            .filter(|(_, thread)| thread.read(cx).record.status.live())
+            .filter(|(_, thread)| thread.record.status.live())
             .map(|(id, _)| id.clone())
             .collect::<Vec<_>>();
         let ids = workspace
             .threads
             .iter()
-            .filter(|(_, thread)| thread.read(cx).running())
+            .filter(|(_, thread)| thread.running())
             .map(|(id, _)| id.clone())
             .collect::<Vec<_>>();
         (
@@ -41,13 +42,16 @@ pub(crate) async fn stop(handle: &WorkspaceHandle) -> Result<()> {
                 workspace.run_mut(id).stopping = Some(crate::thread::StopReason::Quit);
             }
         })?;
-        let stops: Vec<_> = handle.app(|cx| {
-            ids.iter()
-                .map(|id| {
-                    crate::Workspace::dispatch(Op::Thread(ThreadOp::Stop { id: id.clone() }), cx)
-                })
-                .collect()
-        });
+        let stops: Vec<_> = ids
+            .iter()
+            .map(|id| {
+                crate::dispatch::dispatch_for(
+                    handle,
+                    Op::Thread(ThreadOp::Stop { id: id.clone() }),
+                    None,
+                )
+            })
+            .collect();
         let mut stopped = Ok(());
         for stop in stops {
             if let Err(error) = stop.await {
@@ -55,12 +59,12 @@ pub(crate) async fn stop(handle: &WorkspaceHandle) -> Result<()> {
             }
         }
         loop {
-            let done = handle.update(|workspace, cx| {
+            let done = handle.update(|workspace, _| {
                 ids.iter().all(|id| {
                     let running = workspace
                         .threads
                         .get(id)
-                        .is_some_and(|thread| thread.read(cx).running());
+                        .is_some_and(crate::Thread::running);
                     !running
                         && workspace
                             .runs
@@ -83,12 +87,8 @@ pub(crate) async fn stop(handle: &WorkspaceHandle) -> Result<()> {
     }
 }
 
-impl crate::Workspace {
-    pub fn stop_for_quit(cx: &mut gpui::App) -> gpui::Task<Result<()>> {
-        let this = Self::global(cx).downgrade();
-        cx.spawn(async move |cx| {
-            let handle = WorkspaceHandle::new(&this, cx);
-            stop(&handle).await
-        })
+impl WorkspaceHandle {
+    pub fn stop_for_quit(&self) -> RuntimeTask<Result<()>> {
+        self.spawn(|handle| async move { stop(&handle).await })
     }
 }

@@ -46,12 +46,12 @@ async fn open(handle: &WorkspaceHandle, id: ThreadId) -> Result<OpResult> {
             "restore the thread before opening a terminal".into(),
         ));
     }
-    let (folder, size, open_count) = handle.update(|workspace, cx| {
+    let (folder, size, open_count) = handle.update(|workspace, _| {
         let folder = record
             .environment_id
             .as_ref()
             .and_then(|id| workspace.environments.get(id))
-            .map(|environment| environment.read(cx).record.clone())
+            .map(|environment| environment.record.clone())
             .filter(|environment| environment.status == EnvironmentStatus::Ready)
             .map(|environment| environment.path);
         let run = workspace.runs.get(&id);

@@ -177,7 +177,7 @@ fn spot(
 }
 
 pub(crate) fn press(window: &mut Window, text: &str, cx: &mut App) -> Result<(), OpError> {
-    let key = kg_core::parse_key(text).map_err(|error| OpError::Invalid(error.to_string()))?;
+    let key = crate::keys::parse_key(text).map_err(OpError::Invalid)?;
     if !kg_core::is_known_key(&key.key) {
         return Err(OpError::Invalid(format!(
             "{text} is not a key name; use one character, or a name such as escape, enter or f5"
@@ -193,8 +193,7 @@ pub(crate) fn input(window: &mut Window, text: &str, cx: &mut App) -> Result<(),
     render_frame(window, cx);
     for character in text.chars() {
         let text = character.to_string();
-        let mut key =
-            kg_core::parse_key(&text).map_err(|error| OpError::Invalid(error.to_string()))?;
+        let mut key = crate::keys::parse_key(&text).map_err(OpError::Invalid)?;
         key.key_char = Some(text);
         window.dispatch_keystroke(key, cx);
         render_frame(window, cx);

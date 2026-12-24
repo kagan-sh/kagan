@@ -206,6 +206,7 @@ fn on_event(
         CoreEvent::ScreenDirty { thread_id, .. } => {
             session.screen_dirty(thread_id);
         }
+        CoreEvent::Workspace(_) => {}
     }
 }
 

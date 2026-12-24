@@ -1523,7 +1523,7 @@ fn a_running_terminal_stops_from_the_thread_menu(cx: &mut TestAppContext) {
         Some(gpui::Role::MenuItem)
     );
     let stop_key = Kbd::format(
-        &kg_core::parse_chord(&chord("StopThread"), kg_domain::KeyPlatform::host()).unwrap(),
+        &crate::keys::parse_chord(&chord("StopThread"), kg_domain::KeyPlatform::host()).unwrap(),
     );
     assert!(shows(cx, window, "thread-stop-key"));
     assert_eq!(

@@ -5,7 +5,7 @@ use kg_domain::{KeyContext, KeyPlatform, OpError, SHORTCUTS};
 
 use crate::host::database::Result;
 use crate::runtime::Runtime;
-use crate::settings::keys::{PROGRAM_KEY, for_window, function_key, os, parse_chord};
+use crate::settings::keys::{PROGRAM_KEY, for_window, function_key, parse_chord};
 use crate::workspace::WorkspaceHandle;
 
 const KEYMAP_FILE: &str = "keymap.json";
@@ -148,7 +148,7 @@ pub(crate) fn chord_at(key: &str, first: bool, context: KeyContext) -> Result<St
     if first && takes_program_key(context) && !for_window(&parsed) {
         return Err(OpError::Invalid(PROGRAM_KEY.into()));
     }
-    Ok(parsed.unparse(crate::host_os()))
+    Ok(parsed.unparse(KeyPlatform::host()))
 }
 
 fn takes_program_key(context: KeyContext) -> bool {
@@ -236,7 +236,7 @@ fn keys_for(chord: &str, platform: KeyPlatform) -> Option<Vec<String>> {
         .map(|key| {
             parse_chord(key, platform)
                 .ok()
-                .map(|key| key.unparse(os(platform)))
+                .map(|key| key.unparse(platform))
         })
         .collect()
 }

@@ -2,7 +2,6 @@ use crate::ui_driver::png::write_png;
 #[cfg(not(target_os = "macos"))]
 use std::path::Path;
 use std::path::PathBuf;
-use std::rc::Rc;
 #[cfg(not(target_os = "macos"))]
 use std::sync::Arc;
 #[cfg(not(target_os = "macos"))]
@@ -23,7 +22,42 @@ use crate::HostClient;
 use crate::kagan::browser::{act, snapshot};
 
 pub(crate) fn install(cx: &mut App) {
-    let driver: UiDispatch = Rc::new(|job, cx| match job {
+    let (requests, incoming) =
+        async_channel::unbounded::<(UiJob, async_channel::Sender<Result<OpResult, OpError>>)>();
+    let driver: UiDispatch = std::sync::Arc::new(move |job| {
+        let requests = requests.clone();
+        Box::pin(async move {
+            let (reply, receive) = async_channel::bounded(1);
+            requests
+                .send((job, reply))
+                .await
+                .map_err(|_| OpError::Failed("the window closed".into()))?;
+            receive
+                .recv()
+                .await
+                .map_err(|_| OpError::Failed("the window closed".into()))?
+        })
+    });
+    if let Err(error) = HostClient::global(cx).set_ui_driver(driver, cx) {
+        kg_core::log::error(format_args!("could not install the UI driver: {error}"));
+    }
+    cx.spawn(async move |cx| {
+        while let Ok((job, reply)) = incoming.recv().await {
+            cx.update(|cx| {
+                let task = dispatch(job, cx);
+                cx.spawn(async move |_| {
+                    let result = task.await;
+                    let _ = reply.send(result).await;
+                })
+                .detach();
+            });
+        }
+    })
+    .detach();
+}
+
+fn dispatch(job: UiJob, cx: &mut App) -> Task<Result<OpResult, OpError>> {
+    match job {
         UiJob::NewTheme { id, from } => crate::theme::new_theme(&id, from.as_deref(), cx),
         UiJob::Preview { thread, path } => {
             crate::kagan::show_preview(thread, path, cx);
@@ -46,9 +80,6 @@ pub(crate) fn install(cx: &mut App) {
             cx.spawn(async move |cx| crate::kagan::web_panel::agent::run(op, cx).await)
         }
         UiJob::Surface(op) => cx.spawn(async move |cx| drive_surface(op, cx).await),
-    });
-    if let Err(error) = HostClient::global(cx).set_ui_driver(driver, cx) {
-        kg_core::log::error(format_args!("could not install the UI driver: {error}"));
     }
 }
 

@@ -115,11 +115,11 @@ enum Look {
 
 fn running(handle: &WorkspaceHandle, id: &ThreadId) -> bool {
     handle
-        .update(|workspace, cx| {
+        .update(|workspace, _| {
             workspace
                 .threads
                 .get(id)
-                .is_some_and(|thread| thread.read(cx).record.status.live())
+                .is_some_and(|thread| thread.record.status.live())
         })
         .unwrap_or(false)
 }

@@ -244,10 +244,9 @@ pub(super) async fn send_turn(
     }
     send(handle, id, AcpCommand::Prompt(blocks))?;
     let now = handle.runtime()?.now();
-    handle.update_thread(&thread, |thread, cx| {
+    handle.update_thread(&thread, |thread, _| {
         thread.turn.apply(Signal::Prompt, now);
         thread.busy = thread.turn.open();
-        cx.notify();
     })?;
     handle.update(|workspace, _| {
         workspace.watch.wake();
@@ -314,10 +313,10 @@ fn described(
         Target::Folder(path) => file(folder, &path, true),
         Target::Thread(id) => {
             let title = handle
-                .update(|workspace, cx| {
+                .update(|workspace, _| {
                     workspace
                         .thread(&ThreadId(id.clone()))
-                        .map(|thread| thread.read(cx).record().title.clone())
+                        .map(|thread| thread.record().title.clone())
                 })
                 .ok()
                 .flatten()?;
@@ -333,10 +332,10 @@ fn described(
         }
         Target::Project(id) => {
             let title = handle
-                .update(|workspace, cx| {
+                .update(|workspace, _| {
                     workspace
                         .project(&kg_domain::ProjectId(id.clone()))
-                        .map(|project| project.read(cx).record().name.clone())
+                        .map(|project| project.record().name.clone())
                 })
                 .ok()
                 .flatten()?;

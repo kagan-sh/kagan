@@ -11,7 +11,7 @@ use kg_domain::{InstallKind, Op, OpError, OpResult, PreferenceOp, UpdateOp, Upda
 use serde_json::json;
 
 use super::Fixture;
-use crate::{Target, Updater, Workspace};
+use crate::{Target, Workspace};
 
 const PAYLOAD: &[u8] = include_bytes!("update/payload");
 
@@ -156,8 +156,8 @@ fn appimage(dir: &Path) -> (Target, PathBuf) {
 fn source(cx: &mut TestAppContext, server: &Server, key: &str, target: Target) {
     let endpoint = server.file("update.json");
     cx.update(|cx| {
-        Updater::global(cx).update(cx, |updater, _| {
-            updater.use_source(endpoint, key.into(), target);
+        Workspace::global(cx).update(cx, |workspace, _| {
+            workspace.updater.use_source(endpoint, key.into(), target);
         });
     });
 }
@@ -171,7 +171,7 @@ async fn check(cx: &mut TestAppContext) -> Result<OpResult, OpError> {
 }
 
 fn state(cx: &mut TestAppContext) -> UpdateState {
-    cx.update(|cx| Updater::global(cx).read(cx).state().clone())
+    cx.update(|cx| Workspace::global(cx).read(cx).updater.state())
 }
 
 async fn download(cx: &mut TestAppContext, at_quit: bool) -> Result<(), OpError> {
@@ -180,13 +180,13 @@ async fn download(cx: &mut TestAppContext, at_quit: bool) -> Result<(), OpError>
     } else {
         crate::InstallWhen::Now
     };
-    cx.update(|cx| Updater::global(cx).update(cx, |updater, cx| updater.download(when, cx)))
-        .await
+    let updater = cx.update(|cx| Workspace::global(cx).handle().updater().expect("updater"));
+    updater.download(when).await
 }
 
 async fn replace(cx: &mut TestAppContext) -> Result<(), OpError> {
-    cx.update(|cx| Updater::global(cx).update(cx, Updater::replace))
-        .await
+    let updater = cx.update(|cx| Workspace::global(cx).handle().updater().expect("updater"));
+    updater.replace().await
 }
 
 #[gpui::test]
@@ -249,9 +249,11 @@ async fn a_stuck_download_does_not_delay_an_unrelated_background_task(cx: &mut T
 
     let (started, release) = server.stall_next();
     let work = cx.update(|cx| {
-        Updater::global(cx).update(cx, |updater, cx| {
-            updater.download(crate::InstallWhen::Now, cx)
-        })
+        Workspace::global(cx)
+            .handle()
+            .updater()
+            .expect("updater")
+            .download(crate::InstallWhen::Now)
     });
     let unrelated = cx.executor().spawn(async move {
         if started.recv().await.is_err() {
@@ -346,8 +348,8 @@ async fn an_update_link_off_https_is_refused(cx: &mut TestAppContext) {
     let signer = Signer::new();
     let target = appimage(fixture.dir.path()).0;
     cx.update(|cx| {
-        Updater::global(cx).update(cx, |updater, _| {
-            updater.use_source(
+        Workspace::global(cx).update(cx, |workspace, _| {
+            workspace.updater.use_source(
                 "http://example.com/update.json".into(),
                 signer.key.clone(),
                 target.clone(),
@@ -659,7 +661,7 @@ async fn cached_notes_for_this_version_wait_for_dismissal(cx: &mut TestAppContex
     })
     .await;
     let deadline = std::time::Instant::now() + Duration::from_secs(5);
-    while !cx.update(|cx| Updater::global(cx).read(cx).whats_new_pending()) {
+    while !cx.update(|cx| Workspace::global(cx).read(cx).updater.whats_new_pending()) {
         cx.run_until_parked();
         assert!(
             std::time::Instant::now() < deadline,
@@ -668,12 +670,16 @@ async fn cached_notes_for_this_version_wait_for_dismissal(cx: &mut TestAppContex
         std::thread::sleep(Duration::from_millis(5));
     }
     cx.update(|cx| {
-        let updater = Updater::global(cx);
-        let notes = updater.read(cx).whats_new().expect("cached notes");
+        let global = Workspace::global(cx);
+        let read = global.read(cx);
+        let notes = read.updater.whats_new().expect("cached notes");
         assert_eq!(notes.version, version);
         assert_eq!(notes.markdown, markdown);
-        updater.update(cx, Updater::mark_whats_new_seen);
-        assert!(!updater.read(cx).whats_new_pending());
+        drop(read);
+        global.update(cx, |workspace, _| {
+            let _ = workspace.updater.mark_seen();
+        });
+        assert!(!global.read(cx).updater.whats_new_pending());
     });
     let database = cx.update(|cx| fixture.workspace.read(cx).database.clone());
     let deadline = std::time::Instant::now() + Duration::from_secs(5);
@@ -698,9 +704,9 @@ async fn cached_notes_for_this_version_wait_for_dismissal(cx: &mut TestAppContex
 async fn a_fresh_install_has_no_whats_new(cx: &mut TestAppContext) {
     let _fresh = Fixture::new(cx).await;
     cx.run_until_parked();
-    assert!(!cx.update(|cx| Updater::global(cx).read(cx).whats_new_pending()));
+    assert!(!cx.update(|cx| Workspace::global(cx).read(cx).updater.whats_new_pending()));
     assert!(
-        cx.update(|cx| Updater::global(cx).read(cx).whats_new())
+        cx.update(|cx| Workspace::global(cx).read(cx).updater.whats_new())
             .is_none()
     );
 }

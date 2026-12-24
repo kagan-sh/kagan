@@ -463,7 +463,7 @@ fn ask(
     cx: &mut TestAppContext,
     thread: &kg_domain::ThreadId,
     title: &str,
-) -> gpui::Task<Result<OpResult, OpError>> {
+) -> kg_core::RuntimeTask<Result<OpResult, OpError>> {
     ask_yes_no(cx, thread, title)
 }
 
