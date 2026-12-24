@@ -2,6 +2,7 @@
 
 mod budget;
 mod builtins;
+mod clock;
 mod error;
 mod host;
 mod host_module;
@@ -13,6 +14,7 @@ mod tests;
 mod timers;
 mod value;
 
+pub use clock::thread_cpu_time;
 pub use error::{HostError, ScriptError, ScriptErrorKind};
 pub use host::{CallId, HostGlobal, HostModule, HostModules, LogLevel};
 pub use response::Response;

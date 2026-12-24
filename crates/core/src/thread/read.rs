@@ -34,9 +34,9 @@ pub(crate) fn wait(
     id: ThreadId,
     timeout_ms: u64,
 ) -> RuntimeTask<Result<OpResult>> {
-    let kind = id.clone();
+    let child = id.clone();
     let task = wait_in(handle, id, timeout_ms);
-    told_by_wait(handle, kind, task)
+    told_by_wait(handle, child, task)
 }
 
 // A wait that returns the child's end already told the parent, so its queued line goes.

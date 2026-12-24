@@ -3,7 +3,7 @@ use crate::kagan::settings::nav::state::Category;
 use crate::kagan::settings::plugins::state::Drafts;
 use crate::kagan::{rules::RulesEditor, variables::Variables};
 use gpui::actions;
-use gpui::{Entity, FocusHandle, ScrollHandle, SharedString, Subscription};
+use gpui::{Entity, FocusHandle, ScrollHandle, SharedString, Subscription, Task};
 use kg_domain::NotifyLevel;
 use kg_kit::component::input::InputState;
 use std::path::PathBuf;
@@ -63,6 +63,7 @@ pub(in crate::kagan) struct SettingsState {
     pub(super) _font_watch: [Subscription; 2],
     pub(in crate::kagan) variables: Entity<Variables>,
     pub(in crate::kagan) rules: Entity<RulesEditor>,
+    pub(super) kg_lookup: Option<Task<()>>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -52,12 +52,8 @@ pub(super) async fn archive(
         .collect();
     set_archived(handle, archived, Some(at))?;
     handle.hold(Hold::Archive).await;
-    forget_agent(handle, ids).await;
-    Ok(OpResult::Done)
-}
-
-async fn forget_agent(handle: &WorkspaceHandle, ids: Vec<ThreadId>) {
     super::agent::forget(handle, ids).await;
+    Ok(OpResult::Done)
 }
 
 // The sidebar draws the row from this record, so the archive must land here before the tail
@@ -94,9 +90,7 @@ pub(super) async fn unarchive(
         ));
     }
     if record.environment_id.is_some() {
-        let runtime = handle.runtime()?;
-        let removing = handle.update(|workspace, _| workspace.removing.clone())?;
-        crate::environment::restore(&database, &runtime, &removing, id.clone()).await?;
+        crate::environment::restore(handle, id.clone()).await?;
     }
     let at = handle.time()?;
     let events = database
@@ -161,7 +155,7 @@ pub(super) async fn delete(
     let ids = forget(handle, deleted)?;
     crate::environment::remove(handle, folders)?;
     handle.refresh().await?;
-    forget_agent(handle, ids).await;
+    super::agent::forget(handle, ids).await;
     Ok(OpResult::Done)
 }
 

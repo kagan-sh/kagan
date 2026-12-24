@@ -103,3 +103,14 @@ pub(in crate::runtime::ops) async fn approve_folder(
     .await?;
     Ok(Some(PathBuf::from(path)))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[gpui::test]
+    fn an_approval_is_refused_without_a_plugin_host(cx: &mut gpui::TestAppContext) {
+        let refused = refuse_in_preview(&mut cx.to_async());
+        assert!(matches!(refused, Err(OpError::Failed(_))), "{refused:?}");
+    }
+}

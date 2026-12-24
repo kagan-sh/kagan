@@ -1,8 +1,88 @@
 use std::time::{Duration, Instant};
 
-use crate::{Limits, ScriptError};
+use crate::{HostModule, Limits, ScriptError, Value, thread_cpu_time};
 
 use super::support::{Probe, limits, load, short_load, short_slice};
+
+fn sleeper(millis: u64) -> HostModule {
+    HostModule::new("sleeper").function("sleep", move |_| {
+        std::thread::sleep(Duration::from_millis(millis));
+        Ok(Value::Null)
+    })
+}
+
+#[test]
+fn a_slice_that_waits_off_cpu_is_not_stopped() {
+    let (probe, records) = Probe::new();
+    let source = r#"
+import { sleep } from "sleeper";
+import { record } from "probe";
+Promise.resolve().then(() => {
+  sleep();
+  let total = 0;
+  for (let i = 0; i < 50000; i++) total += i;
+  record(String(total));
+});
+"#;
+    let (_root, mut script) = load(
+        &[("main.js", source)],
+        probe.modules().module(sleeper(80)),
+        short_slice(),
+    )
+    .expect("load");
+    script
+        .run_pending()
+        .expect("off-CPU waiting is not script work");
+    assert_eq!(records.borrow().len(), 1);
+}
+
+#[test]
+fn a_load_that_waits_off_cpu_is_not_stopped() {
+    let (probe, records) = Probe::new();
+    let source = r#"
+import { sleep } from "sleeper";
+import { record } from "probe";
+sleep();
+let total = 0;
+for (let i = 0; i < 50000; i++) total += i;
+record(String(total));
+"#;
+    let (_root, _script) = load(
+        &[("main.js", source)],
+        probe.modules().module(sleeper(80)),
+        short_load(),
+    )
+    .expect("off-CPU waiting is not load work");
+    assert_eq!(&*records.borrow(), &["1249975000"]);
+}
+
+#[test]
+fn a_slice_that_blocks_past_the_wall_backstop_is_stopped() {
+    let (probe, records) = Probe::new();
+    let source = r#"
+import { sleep } from "sleeper";
+import { record } from "probe";
+Promise.resolve().then(() => {
+  sleep();
+  for (let i = 0; i < 50000; i++) {}
+  record("after");
+});
+"#;
+    let limits = Limits {
+        slice: Duration::from_millis(20),
+        wall: Duration::from_millis(50),
+        ..Limits::default()
+    };
+    let (_root, mut script) = load(
+        &[("main.js", source)],
+        probe.modules().module(sleeper(100)),
+        limits,
+    )
+    .expect("load");
+    let result = script.run_pending();
+    assert!(matches!(result, Err(ScriptError::Budget)), "{result:?}");
+    assert!(records.borrow().is_empty());
+}
 
 #[test]
 fn the_load_budget_cuts_a_runaway_loop() {
@@ -31,11 +111,19 @@ Promise.resolve().then(() => { record("alive"); });
 "#;
     let (_root, mut script) = load(&[("main.js", source)], probe.modules(), short_slice())
         .expect("load returns at the first suspension");
+    let started = thread_cpu_time().expect("thread CPU clock");
     match script.run_pending() {
         Err(ScriptError::Budget) => {}
         Err(other) => panic!("expected Budget, got {other:?}"),
         Ok(()) => panic!("the job loop was not cut"),
     }
+    let spent = thread_cpu_time()
+        .expect("thread CPU clock")
+        .saturating_sub(started);
+    assert!(
+        spent >= Duration::from_millis(25) && spent <= Duration::from_millis(500),
+        "the slice spent {spent:?} of CPU time"
+    );
     script
         .run_pending()
         .expect("the next job still runs after a budget stop");

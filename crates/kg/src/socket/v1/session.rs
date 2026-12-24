@@ -2,7 +2,7 @@ use std::{
     collections::HashSet,
     io::{BufWriter, Write as _},
     sync::{
-        Arc, Condvar, Mutex,
+        Arc, Condvar, Mutex, Once,
         atomic::{AtomicBool, AtomicUsize, Ordering},
     },
     thread,
@@ -71,6 +71,7 @@ pub(super) struct Session {
     frames_tx: Sender<String>,
     frames_rx: Receiver<String>,
     closed: AtomicBool,
+    disconnect_once: Once,
     present: Mutex<Option<Sender<()>>>,
     event_stop: Mutex<Option<Sender<()>>>,
     pub(super) gone: Receiver<()>,
@@ -89,6 +90,7 @@ impl Session {
             frames_tx,
             frames_rx: frames_rx.clone(),
             closed: AtomicBool::new(false),
+            disconnect_once: Once::new(),
             present: Mutex::new(Some(present)),
             event_stop: Mutex::new(Some(event_stop)),
             gone,
@@ -138,14 +140,14 @@ impl Session {
     }
 
     pub(super) fn disconnect(&self) {
-        if self.closed.swap(true, Ordering::AcqRel) {
-            return;
-        }
-        self.frames_rx.close();
-        drop(kg_process::lock(&self.present).take());
-        drop(kg_process::lock(&self.event_stop).take());
-        self.conn.shutdown();
-        self.dirty.close();
+        self.closed.store(true, Ordering::Release);
+        self.disconnect_once.call_once(|| {
+            self.frames_rx.close();
+            drop(kg_process::lock(&self.present).take());
+            drop(kg_process::lock(&self.event_stop).take());
+            self.conn.shutdown();
+            self.dirty.close();
+        });
     }
 }
 
@@ -268,4 +270,82 @@ pub(super) fn spawn_job(
         return false;
     }
     true
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io;
+    use std::sync::mpsc;
+
+    use super::*;
+    use crate::socket::v1::transport::Transport;
+
+    struct PausedShutdown {
+        entered: Mutex<Option<mpsc::Sender<()>>>,
+        release: Mutex<Option<mpsc::Receiver<()>>>,
+        shut: Arc<AtomicBool>,
+    }
+
+    impl Transport for PausedShutdown {
+        fn read(&self, _buf: &mut [u8]) -> io::Result<usize> {
+            Ok(0)
+        }
+
+        fn write(&self, buf: &[u8]) -> io::Result<usize> {
+            Ok(buf.len())
+        }
+
+        fn flush(&self) -> io::Result<()> {
+            Ok(())
+        }
+
+        fn shutdown(&self) {
+            if let Some(entered) = kg_process::lock(&self.entered).take() {
+                let _ = entered.send(());
+            }
+            if let Some(release) = kg_process::lock(&self.release).take() {
+                let _ = release.recv();
+            }
+            self.shut.store(true, Ordering::Release);
+        }
+    }
+
+    #[test]
+    fn concurrent_disconnect_waits_for_transport_shutdown() {
+        let (entered_tx, entered_rx) = mpsc::channel();
+        let (release_tx, release_rx) = mpsc::channel();
+        let shut = Arc::new(AtomicBool::new(false));
+        let conn = Conn::new(PausedShutdown {
+            entered: Mutex::new(Some(entered_tx)),
+            release: Mutex::new(Some(release_rx)),
+            shut: Arc::clone(&shut),
+        });
+        let (session, _stopped) = Session::open(conn);
+        let first = Arc::clone(&session);
+        let first_handle = thread::spawn(move || first.disconnect());
+        entered_rx
+            .recv_timeout(Duration::from_secs(5))
+            .expect("first disconnect entered shutdown");
+
+        let second = Arc::clone(&session);
+        let (second_done_tx, second_done_rx) = mpsc::channel();
+        let second_handle = thread::spawn(move || {
+            second.disconnect();
+            let _ = second_done_tx.send(());
+        });
+
+        assert!(
+            second_done_rx
+                .recv_timeout(Duration::from_millis(50))
+                .is_err(),
+            "second disconnect returned before transport shutdown finished"
+        );
+        let _ = release_tx.send(());
+        second_done_rx
+            .recv_timeout(Duration::from_secs(5))
+            .expect("second disconnect completed");
+        assert!(shut.load(Ordering::Acquire));
+        first_handle.join().expect("first disconnect joined");
+        second_handle.join().expect("second disconnect joined");
+    }
 }

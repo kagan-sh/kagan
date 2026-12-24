@@ -226,6 +226,7 @@ crates/process/src/tree.rs 10
 crates/protocol/src/lib.rs 16
 crates/script/src/budget.rs 1
 crates/script/src/builtins/encoding.rs 5
+crates/script/src/clock.rs 3
 crates/script/src/error.rs 1
 crates/script/src/host.rs 12
 crates/script/src/lib.rs 1

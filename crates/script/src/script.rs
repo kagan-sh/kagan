@@ -27,6 +27,7 @@ use crate::{
 pub struct Limits {
     pub load: Duration,
     pub slice: Duration,
+    pub wall: Duration,
     pub memory: usize,
     pub stack: usize,
 }
@@ -36,6 +37,7 @@ impl Default for Limits {
         Self {
             load: Duration::from_secs(5),
             slice: Duration::from_millis(50),
+            wall: Duration::from_secs(30),
             memory: 64 * 1024 * 1024,
             stack: 1024 * 1024,
         }
@@ -136,7 +138,7 @@ impl Script {
         let loader = ScriptLoader::new(root.clone(), hosts, module_error.clone());
         runtime.set_loader(loader.clone(), loader);
 
-        budget::arm(&budget, limits.load);
+        budget::arm(&budget, limits.load, limits.wall);
         let installed = context.with(|ctx| {
             builtins::install(&ctx, state.clone()).map_err(|error| {
                 budget::classify(
@@ -155,7 +157,7 @@ impl Script {
         let builtins::Installed { timers, run_timer } = installed?;
 
         let entry_name = format!("file:{entry_relative}");
-        budget::arm(&budget, limits.load);
+        budget::arm(&budget, limits.load, limits.wall);
         let evaluated = context.with(|ctx| {
             let (_, promise) = Module::declare(ctx.clone(), entry_name, source)
                 .and_then(Module::eval)
@@ -262,7 +264,7 @@ impl Script {
     ///
     /// Returns the typed reason the next job threw or the queue ran past its time budget.
     pub fn run_pending(&mut self) -> Result<(), ScriptError> {
-        budget::arm(&self.budget, self.limits.slice);
+        budget::arm(&self.budget, self.limits.slice, self.limits.wall);
         let result = self.context.with(|ctx| {
             ctx.drain_jobs().map_err(|error| {
                 budget::classify_job(
@@ -308,7 +310,7 @@ impl Script {
     pub fn fire_timers(&mut self, now: Instant) -> Result<(), ScriptError> {
         let due = self.due_timers(now);
         let mut first_error = None;
-        budget::arm(&self.budget, self.limits.slice);
+        budget::arm(&self.budget, self.limits.slice, self.limits.wall);
         for id in due {
             let Some(repeat) = self.timers.borrow().get(&id).map(|entry| entry.repeat) else {
                 continue;
@@ -380,7 +382,7 @@ impl Script {
         &self,
         body: impl for<'js> FnOnce(&Ctx<'js>) -> rquickjs::Result<T>,
     ) -> Result<T, ScriptError> {
-        budget::arm(&self.budget, self.limits.slice);
+        budget::arm(&self.budget, self.limits.slice, self.limits.wall);
         let result = self.with_armed_slice(body);
         let interrupted = budget::disarm(&self.budget);
         let _ = self.module_error.borrow_mut().take();
