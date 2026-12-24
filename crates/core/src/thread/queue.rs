@@ -1,6 +1,6 @@
 //! Messages a chat thread holds while its reply runs, sent one at a time when it ends.
 
-use kg_domain::{Link, MessageOrigin, OpError, OpResult, QueuedMessage, ThreadId, ThreadStatus};
+use kg_domain::{Link, MessageOrigin, OpError, OpResult, QueuedMessage, ThreadId};
 
 use crate::Workspace;
 use crate::common::missing;
@@ -10,7 +10,7 @@ use crate::workspace::{WorkspaceEvent, WorkspaceHandle};
 mod drain;
 mod rows;
 
-pub(crate) use drain::{drain, steer};
+pub(crate) use drain::{drain, release_edit, steer};
 pub(crate) use rows::Queue;
 use rows::{At, DrainState, LIMIT};
 
@@ -210,18 +210,6 @@ pub(crate) fn hold_for_edit(handle: &WorkspaceHandle, id: &ThreadId) -> Result<(
         run.queue.state = DrainState::Held;
         Ok(())
     })?
-}
-
-pub(crate) async fn release_edit(handle: &WorkspaceHandle, id: &ThreadId) {
-    release(handle, id);
-    let active = handle
-        .read_thread(id, |thread| thread.record.status == ThreadStatus::Active)
-        .unwrap_or(false);
-    if active {
-        drain(handle, id).await;
-    } else {
-        begin_drain(handle, id);
-    }
 }
 
 async fn save(handle: &WorkspaceHandle, id: &ThreadId) -> Result<()> {
