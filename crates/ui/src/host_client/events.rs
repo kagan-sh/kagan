@@ -23,7 +23,7 @@ impl HostEvents {
         });
         let task = cx.spawn(async move |this, cx| {
             while wake_rx.recv().await.is_ok() {
-                if this.update(cx, |host, cx| host.drain(cx)).is_err() {
+                if this.update(cx, HostEvents::drain).is_err() {
                     break;
                 }
             }

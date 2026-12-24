@@ -8,6 +8,7 @@ use super::Target;
 use super::{DownloadStart, InstallWhen, UpdateChanges, Updater, WhatsNew};
 
 impl Updater {
+    #[must_use]
     pub fn changes(&self) -> UpdateChanges {
         UpdateChanges(kg_process::lock(&self.inner).changes.subscribe())
     }

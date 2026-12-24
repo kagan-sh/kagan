@@ -44,12 +44,12 @@ fn install_event_pump(cx: &mut App, events: &Entity<HostEvents>) {
     let weak = events.downgrade();
     let app = cx.to_async();
     kg_core::set_event_pump(std::rc::Rc::new(move || {
-        let _ = app.update(|cx| {
-            let _ = weak.update(cx, |host, cx| host.drain(cx));
+        app.update(|cx| {
+            let _ = weak.update(cx, HostEvents::drain);
         });
         app.background_executor().run_until_parked();
-        let _ = app.update(|cx| {
-            let _ = weak.update(cx, |host, cx| host.drain(cx));
+        app.update(|cx| {
+            let _ = weak.update(cx, HostEvents::drain);
         });
     }));
 }
@@ -128,7 +128,7 @@ impl HostClient {
     }
 
     fn drain(&self, cx: &mut App) {
-        let _ = self.events.update(cx, |host, cx| host.drain(cx));
+        self.events.update(cx, HostEvents::drain);
     }
 
     fn relay<T: 'static>(
@@ -139,7 +139,7 @@ impl HostClient {
         let events = self.events.downgrade();
         cx.spawn(async move |cx| {
             let result = task.await;
-            let _ = cx.update(|cx| events.update(cx, |host, cx| host.drain(cx)));
+            let _ = cx.update(|cx| events.update(cx, HostEvents::drain));
             result
         })
     }

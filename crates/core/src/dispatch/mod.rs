@@ -399,31 +399,34 @@ pub(crate) fn serialized(op: &Op) -> bool {
         | Op::Notify(_)
         | Op::Window(_)
         | Op::Sidebar
-        | Op::Project(ProjectOp::List | ProjectOp::Get { .. })
-        | Op::Environment(EnvironmentOp::Get { .. })
-        | Op::Theme(ThemeOp::Get | ThemeOp::New { .. } | ThemeOp::Folder)
-        | Op::Keymap(KeymapOp::Get | KeymapOp::Check { .. } | KeymapOp::Export { path: None })
-        | Op::Preference(PreferenceOp::Get { .. })
-        | Op::Instructions(kg_domain::InstructionsOp::Get { .. })
         | Op::Project(
-            ProjectOp::Add { .. } | ProjectOp::Reorder { .. } | ProjectOp::SetProgram { .. },
+            ProjectOp::List
+            | ProjectOp::Get { .. }
+            | ProjectOp::Add { .. }
+            | ProjectOp::Reorder { .. }
+            | ProjectOp::SetProgram { .. },
         )
         | Op::Environment(
-            EnvironmentOp::Restore { .. }
+            EnvironmentOp::Get { .. }
+            | EnvironmentOp::Restore { .. }
             | EnvironmentOp::SetBase { .. }
             | EnvironmentOp::Remove { .. },
         )
-        | Op::Theme(ThemeOp::Set { .. })
+        | Op::Theme(ThemeOp::Get | ThemeOp::New { .. } | ThemeOp::Folder | ThemeOp::Set { .. })
         | Op::Keymap(
-            KeymapOp::Set { .. }
+            KeymapOp::Get
+            | KeymapOp::Check { .. }
+            | KeymapOp::Export { .. }
+            | KeymapOp::Set { .. }
             | KeymapOp::Remove { .. }
-            | KeymapOp::Export { path: Some(_) }
             | KeymapOp::Import { .. }
             | KeymapOp::Reset { .. },
         )
-        | Op::Preference(PreferenceOp::Set { .. })
+        | Op::Preference(PreferenceOp::Get { .. } | PreferenceOp::Set { .. })
         | Op::Instructions(
-            kg_domain::InstructionsOp::Set { .. } | kg_domain::InstructionsOp::Clear { .. },
+            kg_domain::InstructionsOp::Get { .. }
+            | kg_domain::InstructionsOp::Set { .. }
+            | kg_domain::InstructionsOp::Clear { .. },
         )
         | Op::Section(_)
         | Op::SavedPrompt(
