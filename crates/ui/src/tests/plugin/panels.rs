@@ -616,7 +616,7 @@ fn kg_ui_reload_with_new_powers_still_asks_the_person(cx: &mut TestAppContext) {
     });
     let approve = format!("answer-{}-approve", id.0);
     wait_until(cx, |cx| shows(cx, window, &approve));
-    assert_person_only(ui(
+    assert_person_only(&ui(
         cx,
         UiOp::Click {
             element_id: approve.clone(),

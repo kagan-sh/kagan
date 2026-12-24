@@ -4445,7 +4445,7 @@ fn a_held_synthetic_key_does_not_answer_on_the_replay_timer(cx: &mut TestAppCont
     cx.foreground_executor().block_test(imported).unwrap();
     cx.run_until_parked();
 
-    assert_person_only(super::ui(
+    assert_person_only(&super::ui(
         cx,
         UiOp::Key {
             keystroke: "enter".into(),
@@ -4484,7 +4484,7 @@ fn a_held_synthetic_key_does_not_answer_on_the_persons_next_key(cx: &mut TestApp
     cx.foreground_executor().block_test(set).unwrap();
     cx.run_until_parked();
 
-    assert_person_only(super::ui(
+    assert_person_only(&super::ui(
         cx,
         UiOp::Key {
             keystroke: "enter".into(),
