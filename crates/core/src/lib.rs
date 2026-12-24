@@ -28,7 +28,7 @@ mod usage;
 mod workspace;
 
 pub use bus::{CoreEvent, CoreEventBus, CoreEventItem, CoreEventSubscription, WorkspaceSnapshot};
-pub use dispatch::ui::{UiDispatch, UiJob};
+pub use dispatch::ui::UiJob;
 pub use kg_process::{capture, lock, log};
 pub use kg_terminal::{
     Ansi, Cell, Color, Cursor, Grid, LinkScheme, Motion, Mouse, Weight, ZeroWidth, link_scheme,
@@ -50,8 +50,8 @@ pub use workspace::{
 };
 
 pub use workspace::{
-    ConfirmRole, NO_ONE_HERE, Permit, PluginDispatch, PluginRequest, Workspace, WorkspaceEvent,
-    seed_preview, seed_preview_interactive,
+    ConfirmRole, NO_ONE_HERE, Permit, PluginDispatch, PluginRequest, UiDispatch, Workspace,
+    WorkspaceEvent, seed_preview, seed_preview_interactive,
 };
 
 // How long the person must stop typing before held questions show, and before a child's line

@@ -2,11 +2,11 @@ use std::path::Path;
 
 use kg_domain::{OpError, OpResult, UI_UNAVAILABLE};
 
-use crate::dispatch::ui::{UiDispatch, UiJob};
+use crate::dispatch::ui::UiJob;
 
 use crate::host::database::Result;
 
-use super::{PluginDispatch, Workspace, WorkspaceHandle};
+use super::{PluginDispatch, UiDispatch, Workspace, WorkspaceHandle};
 
 impl Workspace {
     pub fn set_plugin_host(&mut self, dispatch: PluginDispatch) {

@@ -1,12 +1,14 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 use std::rc::Rc;
+#[cfg(any(test, feature = "test"))]
+use std::time::Duration;
 use std::time::Instant;
 
 use async_channel::Sender;
 use gpui::{App, AsyncApp, Context, Entity, EventEmitter, Global, Subscription, Task, WeakEntity};
 use kg_domain::{
-    EnvironmentId, Event, MessageOrigin, Op, OpResult, OptionRole, PendingInteractionId,
+    EnvironmentId, Event, MessageOrigin, Op, OpError, OpResult, OptionRole, PendingInteractionId,
     PluginKeymap, PluginOp, ProjectId, ThreadId,
 };
 use serde_json::Value;
@@ -16,6 +18,10 @@ use crate::common::closed;
 use crate::host::database::{Database, DatabaseTask, Result};
 use crate::runtime::Runtime;
 use crate::{Environment, Project, Requester, Thread};
+
+pub type UiDispatch = Rc<
+    dyn Fn(crate::dispatch::ui::UiJob, &mut App) -> Task<std::result::Result<OpResult, OpError>>,
+>;
 
 mod approval;
 mod clock;
@@ -31,18 +37,12 @@ mod programs;
 mod questions;
 mod raise;
 pub(crate) mod refresh;
-mod reload;
+pub(crate) mod reload;
 pub(crate) mod waiting;
 pub use questions::NO_ONE_HERE;
 mod screens;
 mod state;
 
-#[cfg(any(test, feature = "test"))]
-pub use clock::{
-    advance_usage_clock, use_agy_path, use_agy_timeout, use_claude_path, use_claude_timeout,
-    use_codex_source, use_codex_timeout,
-};
-pub(crate) use clock::{changed, database, link, runtime, thread_folder};
 pub(crate) use data::{PreviewMode, open_data, preview_mode};
 pub(crate) use drivers::drive;
 pub(crate) use handle::{WorkspaceCx, WorkspaceHandle, detached};
@@ -247,7 +247,7 @@ pub struct Workspace {
     #[cfg(any(test, feature = "test"))]
     pub(crate) homes: BTreeMap<&'static str, PathBuf>,
     pub(crate) tell_parent: TellParent,
-    pub(crate) ui: Option<crate::dispatch::ui::UiDispatch>,
+    pub(crate) ui: Option<UiDispatch>,
     pub(crate) sections: Vec<kg_domain::Section>,
     pub(crate) requests: Sender<Envelope>,
     // Wall time at open plus executor time, so grace deadlines follow GPUI's test clock.
@@ -348,4 +348,54 @@ impl Workspace {
         self.snapshot_generation += 1;
         *kg_process::lock(&self.snapshot) = None;
     }
+}
+
+#[cfg(any(test, feature = "test"))]
+pub fn use_codex_source(cx: &mut App, codex_home: Option<std::path::PathBuf>, codex_url: String) {
+    let workspace = Workspace::global(cx);
+    workspace.update(cx, |workspace, _| {
+        workspace.usage.use_source(codex_home, codex_url);
+    });
+}
+
+#[cfg(any(test, feature = "test"))]
+pub fn use_claude_path(cx: &mut App, path: Option<std::ffi::OsString>) {
+    let workspace = Workspace::global(cx);
+    workspace.update(cx, |workspace, _| workspace.usage.use_claude_path(path));
+}
+
+#[cfg(any(test, feature = "test"))]
+pub fn use_claude_timeout(cx: &mut App, timeout: Duration) {
+    let workspace = Workspace::global(cx);
+    workspace.update(cx, |workspace, _| {
+        workspace.usage.use_claude_timeout(timeout);
+    });
+}
+
+#[cfg(any(test, feature = "test"))]
+pub fn use_codex_timeout(cx: &mut App, timeout: Duration) {
+    let workspace = Workspace::global(cx);
+    workspace.update(cx, |workspace, _| workspace.usage.use_timeout(timeout));
+}
+
+#[cfg(any(test, feature = "test"))]
+pub fn use_agy_path(
+    cx: &mut App,
+    path: Option<std::ffi::OsString>,
+    home: Option<std::path::PathBuf>,
+) {
+    let workspace = Workspace::global(cx);
+    workspace.update(cx, |workspace, _| workspace.usage.use_agy_path(path, home));
+}
+
+#[cfg(any(test, feature = "test"))]
+pub fn use_agy_timeout(cx: &mut App, timeout: Duration) {
+    let workspace = Workspace::global(cx);
+    workspace.update(cx, |workspace, _| workspace.usage.use_agy_timeout(timeout));
+}
+
+#[cfg(any(test, feature = "test"))]
+pub fn advance_usage_clock(cx: &mut App, by: Duration) {
+    let workspace = Workspace::global(cx);
+    workspace.update(cx, |workspace, _| workspace.usage.advance(by));
 }

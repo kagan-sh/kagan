@@ -6,12 +6,11 @@ mod whats_new;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use gpui::{App, AppContext as _, Context, Entity, Global, Subscription, Task};
 use kg_domain::semver::Version;
 use kg_domain::{InstallKind, OpError, OpResult, UpdateOp, UpdateState, UpdateStatus};
 
 use crate::host::database::{Database, Result};
-use crate::runtime::Runtime;
+use crate::runtime::{Runtime, RuntimeTask};
 use crate::workspace::WorkspaceHandle;
 use fetch::{Asset, MANIFEST, UpdateError, get, signed_manifest, verify};
 pub use install::Target;
@@ -23,9 +22,7 @@ const KEY: &str = match option_env!("KG_UPDATE_KEY") {
     None => "RWSUEdbT8kzFInVNdQBN8fW1I4JQT5JiTj3TBCWZOlDbV7Pttvn2cEKu",
 };
 const DAY: Duration = Duration::from_hours(24);
-const TICK: Duration = Duration::from_hours(1);
-struct UpdaterGlobal(Entity<Updater>);
-impl Global for UpdaterGlobal {}
+pub(crate) const TICK: Duration = Duration::from_hours(1);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum InstallWhen {
@@ -56,78 +53,110 @@ pub struct Updater {
     runtime: Runtime,
     notes: Option<notes::CachedNotes>,
     seen: Option<String>,
-    _automatic: Task<()>,
-    _load: Task<()>,
-    _quit: Subscription,
+    _automatic: RuntimeTask<()>,
+    _load: RuntimeTask<()>,
+}
+
+pub(crate) enum DownloadStart {
+    Changed,
+    Error(OpError),
+    Started(Download),
+}
+
+pub(crate) struct Download {
+    context: DownloadContext,
+    task: RuntimeTask<std::result::Result<(Target, PathBuf), String>>,
+}
+
+struct DownloadContext {
+    version: String,
+    notes: String,
+    notes_markdown: Option<String>,
+    at_quit: bool,
+}
+
+pub(crate) struct DownloadDone {
+    context: DownloadContext,
+    staged: std::result::Result<(Target, PathBuf), String>,
+}
+
+impl Download {
+    pub(crate) async fn finish(self) -> DownloadDone {
+        DownloadDone {
+            context: self.context,
+            staged: self.task.await,
+        }
+    }
+}
+
+impl DownloadDone {
+    pub(crate) fn apply(self, updater: &mut Updater) -> Result<()> {
+        match self.staged {
+            Ok((target, path)) => {
+                updater.target = target;
+                updater.staged = Some(path);
+                updater.state = UpdateState::Ready {
+                    version: self.context.version,
+                    notes: self.context.notes,
+                    notes_markdown: self.context.notes_markdown,
+                    at_quit: self.context.at_quit,
+                };
+                Ok(())
+            }
+            Err(reason) => {
+                updater.state = UpdateState::Available {
+                    version: self.context.version,
+                    notes: self.context.notes,
+                    notes_markdown: self.context.notes_markdown,
+                };
+                Err(OpError::Failed(reason))
+            }
+        }
+    }
+}
+
+pub(crate) enum CheckOutcome {
+    Available {
+        version: Version,
+        asset: Asset,
+        notes_markdown: Option<String>,
+        cached: Option<notes::CachedNotes>,
+    },
+    Current,
+    Failed(String),
 }
 
 impl Updater {
-    pub(crate) fn install(database: Database, runtime: Runtime, cx: &mut App) {
-        let updater = cx.new(|cx: &mut Context<Self>| {
-            let target = Target::detect();
-            let cleaning = target.clone();
-            runtime.spawn_blocking(move || cleaning.clean()).detach();
-            let load_database = database.clone();
-            let automatic_database = database.clone();
-            let automatic_runtime = runtime.clone();
-            let load = cx.spawn(async move |this, cx| {
-                let (notes, seen) = notes::saved(&load_database).await;
-                _ = this.update(cx, |this, cx| {
-                    if this.notes.is_none() {
-                        this.notes = notes;
-                    }
-                    if this.seen.is_none() {
-                        this.seen = seen;
-                    }
-                    cx.notify();
-                });
-            });
-            Self {
-                version: current(),
-                target,
-                endpoint: if cfg!(any(test, debug_assertions)) {
-                    std::env::var("KG_UPDATE_URL").unwrap_or_else(|_| MANIFEST.into())
-                } else {
-                    MANIFEST.into()
-                },
-                key: KEY.into(),
-                state: UpdateState::Unchecked,
-                asset: None,
-                staged: None,
-                restart: false,
-                checked: None,
-                database,
-                runtime,
-                notes: None,
-                seen: None,
-                _automatic: cx.spawn(async move |this, cx| {
-                    loop {
-                        let on = automatic_on(&automatic_database).await;
-                        let now = automatic_runtime.now();
-                        let checked = this.update(cx, |this, cx| {
-                            let due = this
-                                .checked
-                                .is_none_or(|checked| now.duration_since(checked) >= DAY);
-                            (on && due).then(|| this.check(cx))
-                        });
-                        match checked {
-                            Ok(Some(task)) => drop(task.await),
-                            Ok(None) => {}
-                            Err(_) => return,
-                        }
-                        automatic_runtime.timer(TICK).await;
-                    }
-                }),
-                _load: load,
-                _quit: cx.on_app_quit(Self::quit),
-            }
-        });
-        cx.set_global(UpdaterGlobal(updater));
-    }
-
-    #[must_use]
-    pub fn global(cx: &App) -> Entity<Self> {
-        cx.global::<UpdaterGlobal>().0.clone()
+    pub(crate) fn new(
+        database: Database,
+        runtime: Runtime,
+        load: RuntimeTask<()>,
+        automatic: RuntimeTask<()>,
+    ) -> Self {
+        let target = Target::detect();
+        let cleaning = target.clone();
+        runtime.spawn_blocking(move || cleaning.clean()).detach();
+        Self {
+            version: current(),
+            target,
+            endpoint: if cfg!(any(test, debug_assertions)) {
+                std::env::var("KG_UPDATE_URL").unwrap_or_else(|_| MANIFEST.into())
+            } else {
+                MANIFEST.into()
+            },
+            key: KEY.into(),
+            state: UpdateState::Unchecked,
+            asset: None,
+            staged: None,
+            restart: false,
+            checked: None,
+            database,
+            runtime,
+            notes: None,
+            seen: None,
+            _automatic: automatic,
+            _load: load,
+        }
     }
 
     #[must_use]
@@ -154,94 +183,106 @@ impl Updater {
         }
     }
 
-    /// Reads the manifest. A version that is not newer, or is a pre-release, is not offered.
-    pub fn check(&mut self, cx: &mut Context<Self>) -> Task<Result<()>> {
+    pub(crate) fn due(&self, now: Instant) -> bool {
+        self.checked
+            .is_none_or(|checked| now.duration_since(checked) >= DAY)
+    }
+
+    pub(crate) fn apply_saved(
+        &mut self,
+        (notes, seen): (Option<notes::CachedNotes>, Option<String>),
+    ) {
+        if self.notes.is_none() {
+            self.notes = notes;
+        }
+        if self.seen.is_none() {
+            self.seen = seen;
+        }
+    }
+
+    pub(crate) fn begin_check(&mut self) -> Option<RuntimeTask<CheckOutcome>> {
         if matches!(
             self.state,
             UpdateState::Checking | UpdateState::Downloading { .. } | UpdateState::Ready { .. }
         ) {
-            return Task::ready(Ok(()));
+            return None;
         }
-        self.set(UpdateState::Checking, cx);
+        self.state = UpdateState::Checking;
         self.checked = Some(self.runtime.now());
         let endpoint = self.endpoint.clone();
         let key = self.key.clone();
         let database = self.database.clone();
         let current = self.version.clone();
-        let fetch = self.runtime.spawn(async move {
-            crate::blocking::off_thread(move || signed_manifest(&endpoint, &key)).await
-        });
-        cx.spawn(async move |this, cx| {
-            let found = fetch.await;
-            let found = match found {
-                Ok(manifest) => {
-                    let offered = newer(&current, &manifest.version)
-                        .zip(manifest.platforms.get(&platform()).cloned());
-                    match offered {
-                        Some((version, asset)) => {
-                            let notes_markdown = manifest
-                                .notes_markdown
-                                .as_deref()
-                                .map(str::trim)
-                                .filter(|markdown| !markdown.is_empty())
-                                .map(str::to_owned);
-                            let cached = match notes_markdown.as_deref() {
-                                Some(markdown) => notes::cache(&database, &version, markdown).await,
-                                None => None,
-                            };
-                            Ok(Some((version, asset, notes_markdown, cached)))
-                        }
-                        None => Ok(None),
-                    }
-                }
-                Err(error) => Err(error),
+        Some(self.runtime.spawn(async move {
+            let found = crate::blocking::off_thread(move || signed_manifest(&endpoint, &key)).await;
+            let manifest = match found {
+                Ok(manifest) => manifest,
+                Err(error) => return CheckOutcome::Failed(error.to_string()),
             };
-            this.update(cx, |this, cx| match found {
-                Ok(Some((version, asset, notes_markdown, cached))) => {
-                    this.asset = Some(asset);
-                    if let Some(cached) = cached {
-                        this.notes = Some(cached);
-                    }
-                    this.set(
-                        UpdateState::Available {
-                            notes: notes(&version),
-                            version: version.to_string(),
-                            notes_markdown,
-                        },
-                        cx,
-                    );
-                    Ok(())
-                }
-                Ok(None) => {
-                    this.set(UpdateState::Current, cx);
-                    Ok(())
-                }
-                Err(error) => {
-                    let reason = error.to_string();
-                    this.set(
-                        UpdateState::Failed {
-                            reason: reason.clone(),
-                        },
-                        cx,
-                    );
-                    Err(OpError::Failed(reason))
-                }
-            })
-            .map_err(|_| OpError::Failed("kagan is quitting".into()))?
-        })
+            let offered = newer(&current, &manifest.version)
+                .zip(manifest.platforms.get(&platform()).cloned());
+            let Some((version, asset)) = offered else {
+                return CheckOutcome::Current;
+            };
+            let notes_markdown = manifest
+                .notes_markdown
+                .as_deref()
+                .map(str::trim)
+                .filter(|markdown| !markdown.is_empty())
+                .map(str::to_owned);
+            let cached = match notes_markdown.as_deref() {
+                Some(markdown) => notes::cache(&database, &version, markdown).await,
+                None => None,
+            };
+            CheckOutcome::Available {
+                version,
+                asset,
+                notes_markdown,
+                cached,
+            }
+        }))
     }
 
-    /// Downloads the offered version and checks its signature; a finished download only
-    /// changes whether it installs at quit. Not an `Op`: only the person installs, from the window.
-    pub fn download(&mut self, when: InstallWhen, cx: &mut Context<Self>) -> Task<Result<()>> {
+    pub(crate) fn finish_check(&mut self, outcome: CheckOutcome) -> Result<()> {
+        match outcome {
+            CheckOutcome::Available {
+                version,
+                asset,
+                notes_markdown,
+                cached,
+            } => {
+                self.asset = Some(asset);
+                if let Some(cached) = cached {
+                    self.notes = Some(cached);
+                }
+                self.state = UpdateState::Available {
+                    notes: notes(&version),
+                    version: version.to_string(),
+                    notes_markdown,
+                };
+                Ok(())
+            }
+            CheckOutcome::Current => {
+                self.state = UpdateState::Current;
+                Ok(())
+            }
+            CheckOutcome::Failed(reason) => {
+                self.state = UpdateState::Failed {
+                    reason: reason.clone(),
+                };
+                Err(OpError::Failed(reason))
+            }
+        }
+    }
+
+    pub(crate) fn begin_download(&mut self, when: InstallWhen) -> DownloadStart {
         let at_quit = matches!(when, InstallWhen::AtQuit);
         if let UpdateState::Ready {
             at_quit: chosen, ..
         } = &mut self.state
         {
             *chosen = at_quit;
-            cx.notify();
-            return Task::ready(Ok(()));
+            return DownloadStart::Changed;
         }
         let UpdateState::Available {
             version,
@@ -249,26 +290,23 @@ impl Updater {
             notes_markdown,
         } = self.state.clone()
         else {
-            return Task::ready(Err(OpError::Invalid("no update is waiting".into())));
+            return DownloadStart::Error(OpError::Invalid("no update is waiting".into()));
         };
         let Some(asset) = self.asset.clone() else {
-            return Task::ready(Err(OpError::Invalid("no update is waiting".into())));
+            return DownloadStart::Error(OpError::Invalid("no update is waiting".into()));
         };
         if !self.target.install.replaces_itself() {
-            return Task::ready(Err(OpError::Invalid(
+            return DownloadStart::Error(OpError::Invalid(
                 "this copy of kagan is updated outside kagan".into(),
-            )));
+            ));
         }
-        self.set(
-            UpdateState::Downloading {
-                version: version.clone(),
-            },
-            cx,
-        );
+        self.state = UpdateState::Downloading {
+            version: version.clone(),
+        };
         let key = self.key.clone();
         let mut target = self.target.clone();
-        let work = self.runtime.spawn(async move {
-            crate::blocking::off_thread(move || {
+        let task = self.runtime.spawn(async move {
+            let staged = crate::blocking::off_thread(move || {
                 target
                     .prepare()
                     .map_err(|error| UpdateError::Step(error.to_string()))?;
@@ -279,68 +317,44 @@ impl Updater {
                     .map_err(|error| UpdateError::Step(error.to_string()))?;
                 Ok::<_, UpdateError>((target, staged))
             })
-            .await
+            .await;
+            staged.map_err(|error| error.to_string())
         });
-        cx.spawn(async move |this, cx| {
-            let staged = work.await;
-            this.update(cx, |this, cx| match staged {
-                Ok((target, path)) => {
-                    this.target = target;
-                    this.staged = Some(path);
-                    this.set(
-                        UpdateState::Ready {
-                            version,
-                            notes,
-                            notes_markdown,
-                            at_quit,
-                        },
-                        cx,
-                    );
-                    Ok(())
-                }
-                Err(error) => {
-                    let reason = error.to_string();
-                    this.set(
-                        UpdateState::Available {
-                            version,
-                            notes,
-                            notes_markdown,
-                        },
-                        cx,
-                    );
-                    Err(OpError::Failed(reason))
-                }
-            })
-            .map_err(|_| OpError::Failed("kagan is quitting".into()))?
+        DownloadStart::Started(Download {
+            context: DownloadContext {
+                version,
+                notes,
+                notes_markdown,
+                at_quit,
+            },
+            task,
         })
     }
 
-    /// Puts the downloaded copy in place of this one, and starts it when kagan quits. The
-    /// Windows installer runs only after kagan has quit.
-    pub fn replace(&mut self, cx: &mut Context<Self>) -> Task<Result<()>> {
+    pub(crate) fn begin_replace(&mut self) -> Result<RuntimeTask<std::result::Result<(), String>>> {
         let Some(staged) = self.staged.clone() else {
-            return Task::ready(Err(OpError::Invalid("no update is downloaded".into())));
+            return Err(OpError::Invalid("no update is downloaded".into()));
         };
         let target = self.target.clone();
-        let work = self.runtime.spawn_blocking(move || {
+        Ok(self.runtime.spawn_blocking(move || {
             if target.install == InstallKind::Installer {
                 return Ok(());
             }
-            target.replace(&staged)
-        });
-        cx.spawn(async move |this, cx| {
-            let replaced = work.await;
-            this.update(cx, |this, _| {
-                replaced.map_err(|error| OpError::Failed(error.to_string()))?;
-                this.staged = None;
-                this.restart = true;
-                Ok(())
-            })
-            .map_err(|_| OpError::Failed("kagan is quitting".into()))?
-        })
+            target.replace(&staged).map_err(|error| error.to_string())
+        }))
     }
 
-    fn quit(&mut self, _cx: &mut Context<Self>) -> impl Future<Output = ()> + use<> {
+    pub(crate) fn finish_replace(
+        &mut self,
+        replaced: std::result::Result<(), String>,
+    ) -> Result<()> {
+        replaced.map_err(OpError::Failed)?;
+        self.staged = None;
+        self.restart = true;
+        Ok(())
+    }
+
+    pub(crate) fn quit_work(&mut self) -> RuntimeTask<()> {
         let target = self.target.clone();
         let at_quit = matches!(self.state, UpdateState::Ready { at_quit: true, .. });
         let staged = self.staged.take().filter(|_| at_quit);
@@ -357,15 +371,10 @@ impl Updater {
         })
     }
 
-    fn set(&mut self, state: UpdateState, cx: &mut Context<Self>) {
-        self.state = state;
-        cx.notify();
-    }
-
     #[cfg(any(test, feature = "test"))]
-    pub fn use_state(&mut self, state: UpdateState, target: Target, cx: &mut Context<Self>) {
+    pub(crate) fn set_for_test(&mut self, state: UpdateState, target: Target) {
         self.target = target;
-        self.set(state, cx);
+        self.state = state;
     }
 
     #[cfg(any(test, feature = "test"))]
@@ -374,24 +383,10 @@ impl Updater {
         self.key = key;
         self.target = target;
     }
+}
 
-    /// Marks this version's release notes as seen and remembers that choice.
-    pub fn mark_whats_new_seen(&mut self, cx: &mut Context<Self>) {
-        if self.mark_seen() {
-            cx.notify();
-        }
-    }
-
-    #[cfg(any(test, feature = "test"))]
-    pub fn use_whats_new(
-        &mut self,
-        markdown: Option<String>,
-        seen: Option<String>,
-        cx: &mut Context<Self>,
-    ) {
-        self.set_whats_new(markdown, seen);
-        cx.notify();
-    }
+pub(crate) async fn saved(database: &Database) -> (Option<notes::CachedNotes>, Option<String>) {
+    notes::saved(database).await
 }
 
 pub(crate) async fn run(handle: &WorkspaceHandle, op: UpdateOp) -> Result<OpResult> {
@@ -411,7 +406,7 @@ pub(crate) async fn run(handle: &WorkspaceHandle, op: UpdateOp) -> Result<OpResu
         .await
 }
 
-async fn automatic_on(database: &Database) -> bool {
+pub(crate) async fn automatic_on(database: &Database) -> bool {
     database
         .call(|store| store.setting(kg_domain::prefs::UPDATE_CHECK))
         .await

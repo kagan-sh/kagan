@@ -33,7 +33,7 @@ impl Updater {
             && self.seen.as_deref() != Some(version.as_str())
     }
 
-    pub(super) fn mark_seen(&mut self) -> bool {
+    pub(crate) fn mark_seen(&mut self) -> bool {
         let version = self.version();
         if self.seen.as_deref() == Some(version.as_str()) {
             return false;
@@ -58,7 +58,7 @@ impl Updater {
     }
 
     #[cfg(any(test, feature = "test"))]
-    pub(super) fn set_whats_new(&mut self, markdown: Option<String>, seen: Option<String>) {
+    pub(crate) fn set_whats_new(&mut self, markdown: Option<String>, seen: Option<String>) {
         let version = self.version();
         self.notes = markdown.map(|markdown| CachedNotes { version, markdown });
         self.seen = seen;

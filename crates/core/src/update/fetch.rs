@@ -18,7 +18,7 @@ pub(super) struct Manifest {
 }
 
 #[derive(Clone, Deserialize)]
-pub(super) struct Asset {
+pub(crate) struct Asset {
     pub(super) url: String,
     pub(super) signature: String,
 }

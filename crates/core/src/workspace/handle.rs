@@ -2,13 +2,12 @@ use gpui::{App, AsyncApp, Context, Entity, WeakEntity};
 use kg_domain::{EventKind, Link, OpError, OpResult, PluginKeymap, ThreadId, Timestamp};
 use tokio::sync::oneshot;
 
-use crate::common::{closed, id};
+use crate::common::{closed, id, missing};
 use crate::host::database::{Database, Result};
 use crate::host::program::ProgramEnvironment;
 use crate::runtime::{Runtime, RuntimeTask};
 use crate::{PluginRequest, Requester, Thread, Workspace};
 
-use super::clock;
 use super::{
     ConfirmRole, Hold, News, Question, Raised, Reply, Waiting, WaitingKind, WorkspaceEvent,
     take_reply,
@@ -99,22 +98,22 @@ impl WorkspaceHandle {
 
     pub(crate) fn database(&self) -> Result<Database> {
         let mut cx = self.cx.clone();
-        clock::database(&self.this, &mut cx)
+        database(&self.this, &mut cx)
     }
 
     pub(crate) fn runtime(&self) -> Result<Runtime> {
         let mut cx = self.cx.clone();
-        clock::runtime(&self.this, &mut cx)
+        runtime(&self.this, &mut cx)
     }
 
     pub(crate) fn time(&self) -> Result<Timestamp> {
         let mut cx = self.cx.clone();
-        clock::time(&self.this, &mut cx)
+        time(&self.this, &mut cx)
     }
 
     pub(crate) fn thread(&self, id: &ThreadId) -> Result<Entity<Thread>> {
         let mut cx = self.cx.clone();
-        clock::thread(&self.this, id, &mut cx)
+        thread(&self.this, id, &mut cx)
     }
 
     pub(crate) fn read_thread<R>(
@@ -226,17 +225,17 @@ impl WorkspaceHandle {
 
     pub(crate) fn changed(&self) -> Result<()> {
         let mut cx = self.cx.clone();
-        super::changed(&self.this, &mut cx)
+        changed(&self.this, &mut cx)
     }
 
     pub(crate) fn link(&self, id: &ThreadId) -> Result<Link> {
         let mut cx = self.cx.clone();
-        super::link(&self.this, id, &mut cx)
+        link(&self.this, id, &mut cx)
     }
 
     pub(crate) fn thread_folder(&self, id: &ThreadId) -> Result<std::path::PathBuf> {
         let mut cx = self.cx.clone();
-        super::thread_folder(&self.this, id, &mut cx)
+        thread_folder(&self.this, id, &mut cx)
     }
 
     #[cfg(any(test, feature = "test"))]
@@ -436,4 +435,52 @@ pub(crate) fn detached(
     })
     .detach();
     cx.spawn(async move |_| receive.await.map_err(|_| closed("workspace closed"))?)
+}
+
+pub(crate) fn changed(this: &WeakEntity<Workspace>, cx: &mut AsyncApp) -> Result<()> {
+    this.update(cx, |_, cx| {
+        cx.emit(super::WorkspaceEvent::Changed);
+        cx.notify();
+    })
+    .map_err(closed)
+}
+pub(crate) fn database(this: &WeakEntity<Workspace>, cx: &mut AsyncApp) -> Result<Database> {
+    this.update(cx, |workspace, _| workspace.database.clone())
+        .map_err(closed)
+}
+pub(crate) fn runtime(this: &WeakEntity<Workspace>, cx: &mut AsyncApp) -> Result<Runtime> {
+    this.update(cx, |workspace, _| workspace.runtime.clone())
+        .map_err(closed)
+}
+pub(crate) fn time(this: &WeakEntity<Workspace>, cx: &mut AsyncApp) -> Result<Timestamp> {
+    this.update(cx, |workspace, _| workspace.clock_now())
+        .map_err(closed)
+}
+pub(crate) fn thread(
+    this: &WeakEntity<Workspace>,
+    id: &ThreadId,
+    cx: &mut AsyncApp,
+) -> Result<Entity<Thread>> {
+    this.update(cx, |workspace, _| workspace.threads.get(id).cloned())
+        .map_err(closed)?
+        .ok_or_else(|| missing("thread", id))
+}
+pub(crate) fn link(this: &WeakEntity<Workspace>, id: &ThreadId, cx: &mut AsyncApp) -> Result<Link> {
+    Ok(thread(this, id, cx)?.read_with(cx, |thread, _| thread.record.link))
+}
+pub(crate) fn thread_folder(
+    this: &WeakEntity<Workspace>,
+    id: &ThreadId,
+    cx: &mut AsyncApp,
+) -> Result<std::path::PathBuf> {
+    this.update(cx, |workspace, cx| {
+        let thread = workspace.threads.get(id)?;
+        let environment = thread.read(cx).record.environment_id.clone()?;
+        workspace
+            .environments
+            .get(&environment)
+            .map(|environment| environment.read(cx).record.path.clone())
+    })
+    .map_err(closed)?
+    .ok_or_else(|| OpError::Invalid("the thread has no folder".into()))
 }
