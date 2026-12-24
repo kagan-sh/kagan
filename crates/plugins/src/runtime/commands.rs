@@ -1,7 +1,6 @@
 use std::collections::BTreeMap;
 
 use gpui::{App, AsyncApp, Context, Entity, Task};
-use kg_core::Workspace;
 use kg_domain::{KeyPlatform, KeymapAction, OpResult, PluginId, PluginKeymap, ProjectId, ThreadId};
 use serde_json::{Map, Value, json};
 
@@ -459,11 +458,11 @@ async fn store_bindings(
         .read_with(cx, |host, _| host.permit(&plugin))
         .ok_or_else(|| PluginHost::changed_while_saving(&plugin))?;
     let value = serde_json::to_value(bindings)?;
-    let workspace = cx.update(|cx| Workspace::global(cx));
+    let workspace = host.read_with(cx, |host, _| host.workspace.clone());
     workspace
-        .read_with(cx, |workspace, _| {
+        .read(|workspace, _| {
             workspace.commit_plugin_config(plugin.clone(), BINDINGS.into(), value, None, permit)
-        })
+        })?
         .await?;
     Ok(())
 }

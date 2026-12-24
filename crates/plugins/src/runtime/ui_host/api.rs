@@ -9,7 +9,7 @@ use serde_json::Value;
 
 use super::theme::host_theme;
 use super::{HostUi, HostUiEvent, ReviewComment, ToastAction, WorkbenchTheme, app};
-use crate::area::{awaited, from_host, to_host, with_app};
+use crate::area::{awaited, error, from_host, to_host, with_app};
 use crate::authoring::contributions::StatusContribution;
 use crate::module::{HostArguments, HostError, HostModule, HostValue};
 use crate::runtime::error_kind::UNLOADED;
@@ -106,10 +106,11 @@ fn open_thread(
 ) -> Result<impl Future<Output = Result<HostValue, HostError>> + Send + use<>, HostError> {
     let id = ThreadId(arguments.string(0)?.to_owned());
     let replied = emit_ui(|reply, cx| {
-        if kg_core::Workspace::global(cx)
-            .read(cx)
-            .thread(&id)
-            .is_none()
+        let workspace = crate::runtime::workspace(cx)
+            .ok_or_else(|| HostError::new("the plugin host is unavailable"))?;
+        if workspace
+            .read_in(cx, |workspace, _| workspace.thread(&id).is_none())
+            .map_err(error)?
         {
             return Err(HostError::new("thread does not exist"));
         }
@@ -134,10 +135,15 @@ fn open_new_thread(
         }
     };
     let replied = emit_ui(|reply, cx| {
-        if let Some(project) = &options.project_id
-            && Workspace::global(cx).read(cx).project(project).is_none()
-        {
-            return Err(HostError::new("project does not exist"));
+        if let Some(project) = &options.project_id {
+            let workspace = crate::runtime::workspace(cx)
+                .ok_or_else(|| HostError::new("the plugin host is unavailable"))?;
+            if workspace
+                .read_in(cx, |workspace, _| workspace.project(project).is_none())
+                .map_err(error)?
+            {
+                return Err(HostError::new("project does not exist"));
+            }
         }
         Ok(HostUiEvent::OpenNewThread {
             project: options.project_id,

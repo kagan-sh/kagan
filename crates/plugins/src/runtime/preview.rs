@@ -8,8 +8,8 @@ use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
 use async_channel::Receiver;
-use kg_core::{Runtime, WorkspaceEvent};
-use kg_domain::{EventKind, OpError, PluginPreview, PreviewId};
+use kg_core::Runtime;
+use kg_domain::{Event, EventKind, OpError, PluginPreview, PreviewId};
 use kg_process::Process;
 
 use crate::Result;
@@ -115,10 +115,7 @@ impl Previews {
         old.into_iter().next()
     }
 
-    pub(crate) fn end_on(&mut self, event: &WorkspaceEvent, runtime: &Runtime) {
-        let WorkspaceEvent::Event { event, .. } = event else {
-            return;
-        };
+    pub(crate) fn end_on(&mut self, event: &Event, runtime: &Runtime) {
         if !matches!(event.kind, EventKind::Archived | EventKind::Deleted) {
             return;
         }

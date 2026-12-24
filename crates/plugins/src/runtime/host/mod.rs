@@ -5,6 +5,7 @@ use std::rc::Rc;
 use std::sync::{Arc, Mutex};
 
 use gpui::{App, AsyncApp, Context, Entity, Global, Subscription, Task};
+use kg_core::WorkspaceHandle;
 use kg_domain::{OpError, PluginId, ThemeFile, ThreadId};
 use serde_json::{Map, Value};
 
@@ -69,6 +70,7 @@ impl std::fmt::Debug for PluginHost {
 
 pub struct PluginHost {
     safe: SafeMode,
+    pub(crate) workspace: WorkspaceHandle,
     pub(crate) data_dir: PathBuf,
     pub(crate) secrets: secret::Store,
     /// The source of the install that runs now, if one does. One install runs at a time.
@@ -94,7 +96,7 @@ pub struct PluginHost {
     pub(crate) next_generation: u64,
     pub(crate) permits: BTreeMap<PluginId, Arc<Mutex<Option<u64>>>>,
     pub(crate) drop_pages: Option<DropPages>,
-    pub(crate) _events: Subscription,
+    pub(crate) _events: Task<()>,
     pub(crate) _quit: Subscription,
     #[cfg(test)]
     pub(crate) holds: BTreeMap<Hold, async_channel::Receiver<()>>,

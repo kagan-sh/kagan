@@ -3,7 +3,7 @@ use std::time::Duration;
 
 use crate::module::{HostArguments, HostError, HostModule, HostValue};
 use crate::runtime::async_runtime;
-use kg_core::{Workspace, WorkspaceEvent};
+use kg_core::{Workspace, WorkspaceEvent, WorkspaceHandle};
 use kg_domain::{
     Event, InteractionOption, Op, OpResult, Order, PendingInteraction, PendingInteractionId,
     PluginId, ThreadId, ThreadOp,
@@ -74,7 +74,15 @@ fn wait_item(
     } = argument(arguments, 1)?;
     let wait = with_app(|cx| {
         chat(&id, cx)?;
-        let task = wait_in(id.clone(), after_seq, wait_duration(timeout_ms), cx);
+        let workspace = crate::runtime::workspace(cx)
+            .ok_or_else(|| HostError::new("the plugin host is unavailable"))?;
+        let task = wait_in(
+            &workspace,
+            id.clone(),
+            after_seq,
+            wait_duration(timeout_ms),
+            cx,
+        )?;
         Ok::<_, HostError>(awaited(task, cx))
     })??;
     Ok(async move {
@@ -95,24 +103,27 @@ pub(crate) fn wait_duration(timeout_ms: u64) -> Duration {
 }
 
 fn wait_in(
+    workspace: &WorkspaceHandle,
     id: ThreadId,
     after_seq: u64,
     timeout: Duration,
     cx: &mut gpui::App,
-) -> impl Future<Output = Result<Option<Event>, HostError>> + 'static + use<> {
+) -> Result<impl Future<Output = Result<Option<Event>, HostError>> + 'static + use<>, HostError> {
     let (sender, receiver) = async_channel::unbounded();
     let watched = id.clone();
     // Subscribe before reading the log, so nothing logged between the two is missed.
-    let subscription = cx.subscribe(&Workspace::global(cx), move |_, event, _| {
-        let wake = match event {
-            WorkspaceEvent::Event { event, .. } if event.thread_id == watched => Wake::Logged,
-            WorkspaceEvent::Notice(thread, _) if *thread == watched => Wake::Asked,
-            _ => return,
-        };
-        let _ = sender.try_send(wake);
-    });
+    let subscription = workspace
+        .subscribe_in(cx, move |event| {
+            let wake = match event {
+                WorkspaceEvent::Event { event, .. } if event.thread_id == watched => Wake::Logged,
+                WorkspaceEvent::Notice(thread, _) if *thread == watched => Wake::Asked,
+                _ => return,
+            };
+            let _ = sender.try_send(wake);
+        })
+        .map_err(error)?;
     let mut cx = cx.to_async();
-    async move {
+    Ok(async move {
         let _subscription = subscription;
         let deadline = async_runtime(&mut cx).timer(timeout);
         futures::pin_mut!(deadline);
@@ -147,7 +158,7 @@ fn wait_in(
                 futures::future::Either::Right((Ok(Wake::Logged), _)) => {}
             }
         }
-    }
+    })
 }
 
 fn approvals(

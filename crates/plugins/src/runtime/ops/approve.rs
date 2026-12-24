@@ -47,7 +47,14 @@ pub(in crate::runtime::ops) fn options(verb: &str, role: ConfirmRole) -> Vec<Int
 }
 
 pub(in crate::runtime::ops) fn refuse_in_preview(cx: &mut AsyncApp) -> Result<()> {
-    if cx.update(|cx| Workspace::global(cx).read(cx).blocks_approvals()) {
+    let blocked = cx
+        .update(|cx| crate::runtime::workspace(cx))
+        .is_some_and(|workspace| {
+            workspace
+                .read(|workspace, _| workspace.blocks_approvals())
+                .unwrap_or(false)
+        });
+    if blocked {
         return Err(OpError::Invalid(kg_core::NO_ONE_HERE.into()));
     }
     Ok(())

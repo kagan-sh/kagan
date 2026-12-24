@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 
 use gpui::{AsyncApp, Context, Entity};
-use kg_core::{Requester, Workspace};
+use kg_core::{Requester, WorkspaceHandle};
 use kg_domain::{OpError, OpResult, Plugin, PluginId, ThreadId};
 
 use crate::manifest::{Grant, approved};
@@ -99,7 +99,8 @@ pub(in crate::runtime::ops) async fn enable(
         let mut starting = record;
         starting.enabled = true;
         start(host, &starting, None, cx).await?;
-        set_enabled(&id, true, cx).await?;
+        let workspace = host.read_with(cx, |host, _| host.workspace.clone());
+        set_enabled(&workspace, &id, true).await?;
         host.update(cx, |host, _| {
             if let Some(record) = host.records.get_mut(&id) {
                 record.enabled = true;
@@ -125,7 +126,8 @@ pub(in crate::runtime::ops) async fn disable(
     if hold(host, Hold::Lifecycle, cx).await {
         host.update(cx, stop);
     }
-    set_enabled(&id, false, cx).await?;
+    let workspace = host.read_with(cx, |host, _| host.workspace.clone());
+    set_enabled(&workspace, &id, false).await?;
     Ok(OpResult::Done)
 }
 
@@ -154,9 +156,9 @@ pub(in crate::runtime::ops) async fn remove(
             .map_or_default(|active| active.manifest.settings.secrets())
     });
     let paused = host.update(cx, |host, _| host.pause_activation(&id));
-    let workspace = cx.update(|cx| Workspace::global(cx));
+    let workspace = host.read_with(cx, |host, _| host.workspace.clone());
     workspace
-        .read_with(cx, |workspace, _| workspace.remove_plugin(id.clone()))
+        .read(|workspace, _| workspace.remove_plugin(id.clone()))?
         .await?;
     paused.commit();
     host.update(cx, |host, _| host.end_activation(&id));
@@ -288,7 +290,8 @@ pub(in crate::runtime::ops) async fn reload(
     let grant = Grant::of(&fetched.discovered.manifest);
     let approved = approved(&record)?;
     if !grant.within(&approved) {
-        let preview = cx.update(|cx| Workspace::global(cx).read(cx).is_preview());
+        let workspace = host.read_with(cx, |host, _| host.workspace.clone());
+        let preview = workspace.read(|workspace, _| workspace.is_preview())?;
         if preview {
             return Err(OpError::Invalid(format!(
                 "powers grew ({}); run kg plugin preview start again so the person can approve them",
@@ -325,13 +328,11 @@ pub(in crate::runtime::ops) async fn reload(
 }
 
 pub(in crate::runtime::ops) async fn set_enabled(
+    workspace: &WorkspaceHandle,
     id: &PluginId,
     enabled: bool,
-    cx: &mut AsyncApp,
 ) -> Result<()> {
-    let id = id.clone();
-    let workspace = cx.update(|cx| Workspace::global(cx));
     workspace
-        .read_with(cx, |workspace, _| workspace.set_plugin_enabled(id, enabled))
+        .read(|workspace, _| workspace.set_plugin_enabled(id.clone(), enabled))?
         .await
 }

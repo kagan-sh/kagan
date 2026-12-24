@@ -119,12 +119,16 @@ fn allowed_folder(
     if dunce::canonicalize(data_dir).is_ok_and(|data| wanted.starts_with(&data)) {
         return Ok(wanted);
     }
-    let workspace = kg_core::Workspace::global(cx);
+    let workspace =
+        crate::runtime::workspace(cx).ok_or_else(|| "the plugin host is unavailable".to_owned())?;
     let listed = workspace
-        .read(cx)
-        .folders(cx)
-        .into_iter()
-        .any(|folder| dunce::canonicalize(folder).is_ok_and(|folder| folder == wanted));
+        .read_in(cx, |workspace, app| {
+            workspace
+                .folders(app)
+                .into_iter()
+                .any(|folder| dunce::canonicalize(folder).is_ok_and(|folder| folder == wanted))
+        })
+        .map_err(|error| error.to_string())?;
     if listed {
         Ok(wanted)
     } else {
