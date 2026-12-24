@@ -60,9 +60,9 @@ impl Sizable for Spinner {
 impl RenderOnce for Spinner {
     fn render(self, _window: &mut Window, _cx: &mut App) -> impl IntoElement {
         let animation = Animation::new(self.speed)
-            .repeat()
+            .repeat_synced()
             .with_easing(self.easing)
-            .with_max_fps(20.);
+            .with_steps(16);
         let icon = self
             .icon
             .with_size(self.size)

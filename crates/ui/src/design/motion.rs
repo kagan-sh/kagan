@@ -10,6 +10,7 @@ use kg_kit::component::ActiveTheme as _;
 use crate::design::geometry::chat as geo;
 use crate::theme::{Tone, row_height};
 
+const REDRAW: Duration = Duration::from_millis(50);
 const EMBER_SWEEP: Duration = Duration::from_millis(1900);
 const SHEEN_BAND: f32 = 0.38;
 const SETTLE_LIFT: f32 = 3.;
@@ -24,7 +25,8 @@ const NODE_GLOW_STILL: f32 = 0.32;
 pub(crate) const SETTLE: Duration = Duration::from_millis(150);
 
 pub(crate) fn ambient(period: Duration) -> Animation {
-    Animation::new(period).repeat_synced().with_max_fps(20.)
+    let steps = usize::try_from(period.as_millis() / REDRAW.as_millis()).unwrap_or(1);
+    Animation::new(period).repeat_synced().with_steps(steps)
 }
 
 pub(crate) fn busy_label(

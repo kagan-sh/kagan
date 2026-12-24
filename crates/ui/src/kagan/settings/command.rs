@@ -184,7 +184,9 @@ fn command_row(command: String, platform: Platform, cx: &mut Context<Kagan>) -> 
     let note = match platform {
         Platform::MacOs => "Paste this into Terminal. kagan does not ask for a password.",
         Platform::Linux => "Paste this into your shell profile, then open a new terminal.",
-        Platform::Windows => "Add this folder to your Path, then open a new terminal.",
+        Platform::Windows => {
+            "Add this folder to your Path, then restart kagan and open a new terminal."
+        }
     };
     v_stack(note, cx)
         .child(

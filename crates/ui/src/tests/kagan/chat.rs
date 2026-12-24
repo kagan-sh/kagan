@@ -10786,6 +10786,30 @@ fn a_live_busy_row_redraws_at_a_bounded_rate(cx: &mut TestAppContext) {
         crate::theme::turning_marks() > 0,
         "the live busy row draws the shared working seal"
     );
+    assert_bounded_redraws(cx, window);
+}
+
+#[cfg(unix)]
+#[gpui::test]
+fn marks_that_started_apart_redraw_together(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = show_busy_chat(cx, Vec::new());
+    let start = now(cx);
+    emit_chat(cx, 1, start, EventKind::TurnStarted);
+    emit_chat(
+        cx,
+        2,
+        start,
+        call_again("t1", "cargo t", ToolStatus::InProgress),
+    );
+    wait_until(cx, |cx| shows(cx, window, "chat-turn-2"));
+    cx.executor().advance_clock(Duration::from_millis(25));
+    click(cx, window, "chat-turn-2");
+    wait_until(cx, |cx| shows(cx, window, "chat-work-2"));
+    assert_bounded_redraws(cx, window);
+}
+
+#[cfg(unix)]
+fn assert_bounded_redraws(cx: &mut TestAppContext, window: AnyWindowHandle) {
     // A new row slides in once, frame by frame, before it settles.
     for _ in 0..4 {
         cx.executor().advance_clock(crate::design::motion::SETTLE);

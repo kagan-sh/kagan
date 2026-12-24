@@ -62,8 +62,8 @@ local changes:
   Tooltips take plain text; menus and the command palette no longer resolve keybinding hints.
 - Icon::transform takes a TimedTransformation too, so an icon can turn in the scene without its view
   being drawn again.
-- Spinner caps its animation at 20 fps (with_max_fps(20.)) so it does not redraw the window every
-  frame.
+- Spinner turns in 16 steps of the app's shared clock, one each 50 ms, so it redraws the window at
+  most 20 times a second and together with kagan's own marks.
 
 dropped upstream tests (151):
 
