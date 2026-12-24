@@ -6445,21 +6445,29 @@ async fn stop_while_a_claimed_edit_reads_its_message_ends_the_edit(cx: &mut Test
     assert_eq!(thread(&id, cx).await.status, ThreadStatus::Idle);
 }
 
-#[gpui::test]
-async fn stop_while_a_waiting_message_is_sent_puts_it_back(cx: &mut TestAppContext) {
-    let fixture = Fixture::new(cx).await;
+async fn sending_a_waiting_message(
+    fixture: &Fixture,
+    cx: &mut TestAppContext,
+) -> (Agent, ThreadId, async_channel::Sender<()>) {
     let agent = Agent::new(
         &["ses_stop_sending"],
         &[holding(), turn(&["two reply"], "end_turn")],
     );
-    let id = started(&fixture, &agent, cx).await;
+    let id = started(fixture, &agent, cx).await;
     send(&id, "one", cx).await;
     said(&id, "two", cx).await;
-    let (release, entered) = hold_step(&fixture, crate::workspace::Hold::Queue, cx);
+    let (release, entered) = hold_step(fixture, crate::workspace::Hold::Queue, cx);
     op(Op::Thread(ThreadOp::Cancel { id: id.clone() }), cx)
         .await
         .unwrap();
     entered.recv().await.unwrap();
+    (agent, id, release)
+}
+
+#[gpui::test]
+async fn stop_while_a_waiting_message_is_sent_puts_it_back(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let (_agent, id, release) = sending_a_waiting_message(&fixture, cx).await;
     stop(&id, cx).await;
     drop_step(&fixture, crate::workspace::Hold::Queue, cx);
     drop(release);
@@ -6473,6 +6481,55 @@ async fn stop_while_a_waiting_message_is_sent_puts_it_back(cx: &mut TestAppConte
     wait_for(&id, |kinds| agent_said(kinds).contains("two reply"), cx).await;
     assert_eq!(users(&kinds_of(&id, cx).await), ["one", "two"]);
     stop(&id, cx).await;
+}
+
+#[gpui::test(iterations = 30)]
+async fn stop_as_a_waiting_message_goes_out_never_loses_it(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let (_agent, id, release) = sending_a_waiting_message(&fixture, cx).await;
+    release.send(()).await.unwrap();
+    stop(&id, cx).await;
+    cx.run_until_parked();
+    let waits = waiting(&rows(&id, cx).await).len();
+    let store = kg_store::Store::open(fixture.dir.path().join("kagan.sqlite3")).unwrap();
+    assert_eq!(store.queued_messages().unwrap().len(), waits);
+    let shown = users(&kinds_of(&id, cx).await).len() - 1;
+    assert_eq!(waits + shown, 1, "waiting {waits}, in the chat {shown}");
+}
+
+#[gpui::test]
+async fn stop_while_a_failed_edit_restarts_the_old_agent_keeps_it_stopped(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let (agent, id) = chat_with_a_reply(&fixture, "ses_stop_restore", cx).await;
+    std::fs::write(agent.path("modes"), "fork\ncursors\nrefuse_fork\n").unwrap();
+    let edit = user_rows(&id, cx).await[0].0;
+    let (editing, release, _entered) =
+        hold_edit(&fixture, crate::workspace::Hold::Restart, &id, edit, cx);
+    stop(&id, cx).await;
+    release.send(()).await.unwrap();
+    drive(&editing, cx);
+    assert!(editing.await.is_err());
+    cx.run_until_parked();
+    assert_eq!(thread(&id, cx).await.status, ThreadStatus::Idle);
+    assert!(!agent_runs(&fixture, &id), "an agent runs after Stop");
+}
+
+#[gpui::test]
+async fn stop_as_the_rewind_is_saved_says_the_chat_rewound(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let (_agent, id) = chat_with_a_reply(&fixture, "ses_stop_rewind", cx).await;
+    let edit = user_rows(&id, cx).await[0].0;
+    let (editing, release, _entered) =
+        hold_edit(&fixture, crate::workspace::Hold::Rewind, &id, edit, cx);
+    release.send(()).await.unwrap();
+    stop(&id, cx).await;
+    drive(&editing, cx);
+    let Err(OpError::Failed(error)) = editing.await else {
+        panic!("stopping the edit fails it")
+    };
+    cx.run_until_parked();
+    let rewound = users(&kinds_of(&id, cx).await).is_empty();
+    assert_eq!(error.contains("rewound"), rewound, "{error}");
 }
 
 #[gpui::test]

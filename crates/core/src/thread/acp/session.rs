@@ -44,16 +44,17 @@ pub(super) async fn session_opened(
             })
     })?;
     if let Some(edit) = &edit {
-        handle
-            .events(
-                id.clone(),
-                vec![EventKind::Rewound {
-                    before_seq: edit.seq,
-                }],
-            )
-            .await?;
         edit.rewound
             .store(true, std::sync::atomic::Ordering::Release);
+        handle.hold(crate::workspace::Hold::Rewind).await;
+        let rewind = vec![EventKind::Rewound {
+            before_seq: edit.seq,
+        }];
+        if let Err(error) = handle.events(id.clone(), rewind).await {
+            edit.rewound
+                .store(false, std::sync::atomic::Ordering::Release);
+            return Err(error);
+        }
     }
     let Opened {
         session,
