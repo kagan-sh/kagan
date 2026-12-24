@@ -369,6 +369,67 @@ fn an_old_copy_does_not_write_local_storage_after_the_reload() {
     assert!(!text.contains("late-value"), "{text}");
 }
 
+const WAITING: &str = r#"
+import { next } from "kagan/jobs";
+import { log, onContextChanged } from "kagan/host";
+log("info", "started");
+(async () => {
+  try { await next(); } catch (error) { log("error", `job loop stopped: ${error}`); }
+})();
+(async () => {
+  try { await onContextChanged(); } catch (error) { log("error", `context loop stopped: ${error}`); }
+})();
+"#;
+
+#[test]
+fn an_unloaded_copy_does_not_run_its_catch_handlers() {
+    let mut dirs = Vec::new();
+    let mut plugins = Vec::new();
+    for n in 0..12 {
+        let id = format!("dev.test.wait{n}");
+        let dir = real_script_plugin(&id, &json!({}), WAITING);
+        plugins.push(installed_at(dir.path()));
+        dirs.push((id, dir));
+    }
+    let live = real_host(&plugins);
+    let data_dir = live.host.read(&()).data_dir.clone();
+    let ids: Vec<PluginId> = dirs.iter().map(|(id, _)| PluginId(id.clone())).collect();
+    let logs: Vec<PathBuf> = ids
+        .iter()
+        .map(|id| kg_core::plugin_log_file(&data_dir, id))
+        .collect();
+    for (id, _) in &dirs {
+        real_load(&live.host, id);
+    }
+    let deadline = Instant::now() + Duration::from_secs(5);
+    for log in &logs {
+        loop {
+            if std::fs::read_to_string(log).is_ok_and(|text| text.contains("started")) {
+                break;
+            }
+            assert!(Instant::now() < deadline, "the plugin never started");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+    std::thread::sleep(Duration::from_millis(100));
+    for id in &ids {
+        futures::executor::block_on(crate::host::dispatch(
+            &live.host,
+            PluginRequest::Plugin(PluginOp::Disable { id: id.clone() }, None),
+        ))
+        .unwrap();
+    }
+    let deadline = Instant::now() + Duration::from_millis(300);
+    while Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    for log in &logs {
+        let text = std::fs::read_to_string(log).unwrap_or_default();
+        assert!(!text.contains("job loop stopped"), "{text}");
+        assert!(!text.contains("context loop stopped"), "{text}");
+    }
+}
+
 #[test]
 fn an_old_copy_does_not_write_files_after_the_reload() {
     let late = start_late(

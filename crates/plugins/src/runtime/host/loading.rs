@@ -306,7 +306,7 @@ impl PluginHost {
             return Err(unloaded());
         };
         active.loaded = Some(Loaded {
-            _driver: driver,
+            driver,
             jobs: jobs.clone(),
             processes,
             downloads,

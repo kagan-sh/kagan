@@ -165,9 +165,11 @@ fn load_and_start(request: LoadRequest, reply: &async_channel::Sender<Result<Sta
                 cancel,
                 stopped,
             } = parts;
-            let driver = Driver { _cancel: cancel };
             let weak = host.weak();
-            tokio::task::spawn_local(drive(weak, script, bridge, wakeup, stopped, id, generation));
+            let task = tokio::task::spawn_local(drive(
+                weak, script, bridge, wakeup, stopped, id, generation,
+            ));
+            let driver = Driver::new(cancel, task);
             let _ = reply
                 .try_send(Ok(Started {
                     jobs,

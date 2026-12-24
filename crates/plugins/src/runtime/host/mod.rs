@@ -212,28 +212,37 @@ impl Loading {
 }
 
 impl Loaded {
-    fn close(&mut self, watcher: &kg_watch::Watcher) {
+    fn close(&mut self, watcher: &kg_watch::Watcher) -> Vec<async_channel::Receiver<()>> {
+        self.driver.stop();
         self.jobs.close();
         self.downloads.close();
         self.watches.close(watcher);
-        self.processes.close();
+        self.processes.close()
     }
 }
 
 impl Active {
-    fn close(&mut self, watcher: &kg_watch::Watcher) {
-        if let Some(loading) = self.loading.take() {
-            loading.close(watcher);
+    fn abort_driver(&mut self) {
+        if let Some(loaded) = self.loaded.as_mut() {
+            loaded.driver.stop();
         }
+    }
+
+    fn close(&mut self, watcher: &kg_watch::Watcher) -> Vec<async_channel::Receiver<()>> {
+        let mut finished = Vec::new();
         if let Some(mut loaded) = self.loaded.take() {
-            loaded.close(watcher);
+            finished.extend(loaded.close(watcher));
         }
+        if let Some(loading) = self.loading.take() {
+            finished.extend(loading.close(watcher));
+        }
+        finished
     }
 }
 // Kept apart from the other settings so `host.settings()` never shows them. `None` until picked.
 pub(crate) type Agents = Arc<Mutex<BTreeMap<String, Option<AgentChoice>>>>;
 pub(crate) struct Loaded {
-    pub(crate) _driver: Driver,
+    pub(crate) driver: Driver,
     pub(crate) jobs: Arc<Jobs>,
     pub(crate) processes: Arc<process::Processes>,
     pub(crate) downloads: downloads::Downloads,
@@ -390,13 +399,7 @@ impl PluginHost {
         let watcher = self.watcher.clone();
         let mut finished = Vec::new();
         for active in self.active.values_mut() {
-            if let Some(loaded) = active.loaded.as_ref() {
-                loaded.downloads.close();
-                finished.extend(loaded.processes.close());
-            }
-            if let Some(loading) = active.loading.take() {
-                finished.extend(loading.close(&watcher));
-            }
+            finished.extend(active.close(&watcher));
         }
         async move {
             futures::future::join_all(finished.into_iter().map(|finished| async move {
