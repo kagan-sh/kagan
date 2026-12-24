@@ -60,13 +60,13 @@ impl Kagan {
             .items_center()
             .gap_sm(cx)
             .when_some(thread.as_ref(), |row, thread| {
-                // The field takes the row while it is open; otherwise the title takes its own width
-                // and the project keeps its cap, so only a title outgrowing its room is cut.
+                // The field takes the row while it is open; otherwise the title and project each
+                // keep a readable minimum and shrink before either erases the other.
                 row.child(
                     div()
                         .when(renaming, |room| room.flex_1().min_w_0())
                         .when(!renaming, |room| {
-                            room.flex_none()
+                            room.flex_initial()
                                 .min_w(px(crate::design::geometry::shell::HEADER_TITLE_MIN_W))
                                 .max_w_full()
                         })
@@ -79,7 +79,7 @@ impl Kagan {
                         .id("thread-place")
                         .ui_observe_as(Facts::label("Place", place.clone()))
                         .flex_initial()
-                        .min_w_0()
+                        .min_w(px(crate::design::geometry::shell::HEADER_PLACE_MIN_W))
                         .max_w(px(crate::design::fixed::HEADER_PROJECT))
                         .text_ellipsis()
                         .type_caption(cx)

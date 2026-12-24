@@ -1517,12 +1517,18 @@ fn a_long_thread_title_is_cut_at_the_row_it_shares_with_the_controls(cx: &mut Te
     cx.simulate_window_resize(window, size(px(800.), px(720.)));
     cx.run_until_parked();
     assert_title_inside_heading(cx, window);
+    let project = bounds_of(cx, window, "thread-place");
+    assert!(
+        project.size.width.as_f32() >= crate::design::geometry::shell::HEADER_PLACE_MIN_W - 0.5,
+        "a long title squeezed the project to {} points, below its readable minimum",
+        project.size.width.as_f32()
+    );
     assert_project_cap(cx, window);
 }
 
-// A long title keeps the row, and a long project shortens before it.
+// A long title and a long project each keep a readable minimum, so neither erases the other.
 #[gpui::test]
-fn a_long_thread_title_keeps_its_room_as_a_long_project_name_gives_way(cx: &mut TestAppContext) {
+fn a_long_thread_title_and_a_long_project_name_keep_their_rooms(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
     let id = named_thread(
         cx,
@@ -1533,13 +1539,11 @@ fn a_long_thread_title_keeps_its_room_as_a_long_project_name_gives_way(cx: &mut 
     cx.run_until_parked();
 
     assert_title_inside_heading(cx, window);
-    let heading = bounds_of(cx, window, "thread-heading");
-    let title = bounds_of(cx, window, "thread-title");
+    let project = bounds_of(cx, window, "thread-place");
     assert!(
-        (title.size.width.as_f32() - heading.size.width.as_f32()).abs() < 1.,
-        "the long title paints {} points in a {} point row",
-        title.size.width.as_f32(),
-        heading.size.width.as_f32()
+        project.size.width.as_f32() >= crate::design::geometry::shell::HEADER_PLACE_MIN_W - 0.5,
+        "the long project narrowed to {} points, below its readable minimum",
+        project.size.width.as_f32()
     );
     assert_project_cap(cx, window);
 }

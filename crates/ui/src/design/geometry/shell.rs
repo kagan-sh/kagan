@@ -1,6 +1,7 @@
 pub(crate) const MIN_HEIGHT: f32 = 360.;
 pub(crate) const HEADER_COMMAND_MAX_W: f32 = 120.;
 pub(crate) const HEADER_TITLE_MIN_W: f32 = 56.;
+pub(crate) const HEADER_PLACE_MIN_W: f32 = 40.;
 pub(crate) const SIDEBAR_ROW_MIN_W: f32 = 40.;
 
 pub(crate) const LEFT_DEFAULT: f32 = 256.;
