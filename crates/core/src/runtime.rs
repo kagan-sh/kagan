@@ -8,9 +8,13 @@ use std::time::{Duration, Instant};
 type BoxFuture<T> = Pin<Box<dyn Future<Output = T> + Send + 'static>>;
 
 #[cfg(any(test, feature = "test"))]
+type LocalFuture = Pin<Box<dyn Future<Output = ()> + 'static>>;
+
+#[cfg(any(test, feature = "test"))]
 pub trait RuntimeExecutor: fmt::Debug + Send + Sync {
     fn spawn(&self, future: BoxFuture<()>) -> Box<dyn RuntimeHandle>;
     fn spawn_ordered(&self, future: BoxFuture<()>) -> Box<dyn RuntimeHandle>;
+    fn spawn_local(&self, future: LocalFuture) -> Box<dyn RuntimeHandle>;
     fn spawn_blocking(&self, work: Box<dyn FnOnce() + Send + 'static>) -> Box<dyn RuntimeHandle>;
     fn timer(&self, duration: Duration) -> BoxFuture<()>;
     fn now(&self) -> Instant;
@@ -89,6 +93,16 @@ impl Runtime {
     #[must_use]
     pub fn custom(executor: std::sync::Arc<dyn RuntimeExecutor>) -> Self {
         Self::Custom(executor)
+    }
+
+    #[cfg(any(test, feature = "test"))]
+    pub fn spawn_local<F>(&self, future: F)
+    where
+        F: Future<Output = ()> + 'static,
+    {
+        if let Self::Custom(executor) = self {
+            executor.spawn_local(Box::pin(future)).detach();
+        }
     }
 
     pub fn spawn<F>(&self, future: F) -> RuntimeTask<F::Output>
@@ -182,9 +196,15 @@ enum TaskInner<T> {
 }
 
 #[derive(Clone)]
-pub(crate) struct OrderedRuntime {
+pub struct OrderedRuntime {
     runtime: Runtime,
     _owner: Option<std::sync::Arc<OrderedOwner>>,
+}
+
+impl fmt::Debug for OrderedRuntime {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.runtime.fmt(f)
+    }
 }
 
 struct OrderedOwner {
@@ -206,7 +226,8 @@ impl Drop for OrderedOwner {
 }
 
 impl OrderedRuntime {
-    pub(crate) fn new(runtime: &Runtime) -> std::io::Result<Self> {
+    #[doc = "# Errors\nWhen the ordered executor thread cannot start."]
+    pub fn new(runtime: &Runtime) -> std::io::Result<Self> {
         match runtime {
             Runtime::Tokio(_) => {
                 let (stop, stopping) = tokio::sync::oneshot::channel();
@@ -248,7 +269,7 @@ impl OrderedRuntime {
         }
     }
 
-    pub(crate) fn spawn<F>(&self, future: F) -> RuntimeTask<F::Output>
+    pub fn spawn<F>(&self, future: F) -> RuntimeTask<F::Output>
     where
         F: Future + Send + 'static,
         F::Output: Send + 'static,
@@ -489,6 +510,41 @@ macro_rules! test_runtime {
                 future: Pin<Box<dyn Future<Output = ()> + Send + 'static>>,
             ) -> Box<dyn RuntimeHandle> {
                 Box::new(Handle(self.ordered.spawn(future)))
+            }
+            fn spawn_local(
+                &self,
+                future: Pin<Box<dyn Future<Output = ()> + 'static>>,
+            ) -> Box<dyn RuntimeHandle> {
+                use std::cell::RefCell;
+                use std::collections::HashMap;
+                use std::sync::atomic::{AtomicU64, Ordering};
+                std::thread_local! {
+                    static LOCAL: RefCell<HashMap<u64, Pin<Box<dyn Future<Output = ()> + 'static>>>> =
+                        RefCell::new(HashMap::new());
+                }
+                static NEXT: AtomicU64 = AtomicU64::new(1);
+                let id = NEXT.fetch_add(1, Ordering::Relaxed);
+                LOCAL.with(|tasks| {
+                    tasks.borrow_mut().insert(id, future);
+                });
+                Box::new(Handle(self.ordered.spawn(async move {
+                    std::future::poll_fn(|cx| {
+                        LOCAL.with(|tasks| {
+                            let future = tasks.borrow_mut().remove(&id);
+                            let Some(mut future) = future else {
+                                return Poll::Ready(());
+                            };
+                            match future.as_mut().poll(cx) {
+                                Poll::Ready(()) => Poll::Ready(()),
+                                Poll::Pending => {
+                                    tasks.borrow_mut().insert(id, future);
+                                    Poll::Pending
+                                }
+                            }
+                        })
+                    })
+                    .await;
+                })))
             }
             fn spawn_blocking(
                 &self,

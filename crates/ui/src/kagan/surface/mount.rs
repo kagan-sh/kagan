@@ -55,7 +55,7 @@ pub(in crate::kagan) fn mount(
     }
     let id = slot.id.clone();
     let weak = cx.weak_entity();
-    let load = PluginHost::global(cx).update(cx, |host, cx| host.load_plugin(&plugin, cx));
+    let load = PluginHost::global(cx).update(&mut **cx, |host, cx| host.load_plugin(&plugin, cx));
     let generation = PluginHost::global(cx)
         .read(cx)
         .load_generation(&plugin)

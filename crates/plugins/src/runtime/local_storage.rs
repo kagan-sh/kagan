@@ -10,6 +10,7 @@ use kg_script::{HostGlobal, HostModules};
 use crate::files::{self, Root};
 use crate::module::{HostError, HostValue};
 use crate::runtime::atomic::write_atomic;
+use crate::runtime::tasks::with_live;
 
 const FILE: &str = ".local-storage.json";
 const CAP: usize = 1024 * 1024;
@@ -131,6 +132,7 @@ pub(crate) fn install(
     modules: HostModules,
     data: &Path,
     id: &PluginId,
+    generation: u64,
     secrets: &crate::secret::Store,
 ) -> HostModules {
     let root = files::hold(data).map_err(|error| {
@@ -142,33 +144,51 @@ pub(crate) fn install(
     let set_storage = storage.clone();
     let remove_storage = storage.clone();
     let clear_storage = storage;
+    let target = id.clone();
     modules.global_object(
         HostGlobal::new("localStorage")
-            .function("getItem", move |args| {
-                let key = args.string(0)?.to_owned();
-                let value = get_storage.borrow_mut().get(&key).map_err(HostError::new)?;
-                Ok(value.map_or(HostValue::Null, HostValue::Str))
+            .function("getItem", {
+                let target = target.clone();
+                move |args| {
+                    with_live(&target, generation, || {
+                        let key = args.string(0)?.to_owned();
+                        let value = get_storage.borrow_mut().get(&key).map_err(HostError::new)?;
+                        Ok(value.map_or(HostValue::Null, HostValue::Str))
+                    })?
+                }
             })
-            .function("setItem", move |args| {
-                let key = args.string(0)?.to_owned();
-                let value = args.string(1)?.to_owned();
-                set_storage
-                    .borrow_mut()
-                    .set(key, value)
-                    .map_err(HostError::new)?;
-                Ok(HostValue::Null)
+            .function("setItem", {
+                let target = target.clone();
+                move |args| {
+                    with_live(&target, generation, || {
+                        let key = args.string(0)?.to_owned();
+                        let value = args.string(1)?.to_owned();
+                        set_storage
+                            .borrow_mut()
+                            .set(key, value)
+                            .map_err(HostError::new)?;
+                        Ok(HostValue::Null)
+                    })?
+                }
             })
-            .function("removeItem", move |args| {
-                let key = args.string(0)?.to_owned();
-                remove_storage
-                    .borrow_mut()
-                    .remove(&key)
-                    .map_err(HostError::new)?;
-                Ok(HostValue::Null)
+            .function("removeItem", {
+                let target = target.clone();
+                move |args| {
+                    with_live(&target, generation, || {
+                        let key = args.string(0)?.to_owned();
+                        remove_storage
+                            .borrow_mut()
+                            .remove(&key)
+                            .map_err(HostError::new)?;
+                        Ok(HostValue::Null)
+                    })?
+                }
             })
             .function("clear", move |_| {
-                clear_storage.borrow_mut().clear().map_err(HostError::new)?;
-                Ok(HostValue::Null)
+                with_live(&target, generation, || {
+                    clear_storage.borrow_mut().clear().map_err(HostError::new)?;
+                    Ok(HostValue::Null)
+                })?
             }),
     )
 }

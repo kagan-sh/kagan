@@ -9,10 +9,10 @@ use url::Url;
 use super::net;
 use crate::area::bytes_from_items;
 use crate::downloads::{Network, http_error};
-use crate::host::Bridge;
 use crate::manifest::fetch::{LocalHost, local_host};
 use crate::manifest::{Fetch, FetchKind};
 use crate::module::{HostArguments, HostError, HostValue};
+use crate::runtime::host::bridge::Bridge;
 
 const MAX_BODY_BYTES: u64 = 8 * 1024 * 1024;
 const MAX_REDIRECTS: usize = 10;
@@ -38,10 +38,12 @@ pub(crate) fn install(
         let grants = grants.clone();
         let bridge = bridge.clone();
         let network = network.clone();
-        bridge.resolve_response(call, async move {
-            let _slot = network.acquire().await;
-            execute(&grants, &request, network.cancel())
-        });
+        bridge.with_live(|| {
+            bridge.resolve_response(call, async move {
+                let _slot = network.acquire().await;
+                execute(&grants, &request, network.cancel())
+            });
+        })?;
         Ok(())
     })
 }

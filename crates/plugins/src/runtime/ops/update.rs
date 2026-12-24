@@ -1,35 +1,34 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use gpui::{AsyncApp, Entity};
+use crate::runtime::host::PluginHostHandle;
 use kg_core::Requester;
 use kg_domain::{GIT_SOURCE, OpError, OpResult, OutdatedPlugin, Plugin, PluginId, ThreadId};
 
 use crate::host::record;
 use crate::manifest::{Grant, OLD_UI_SENTENCE, WEB_UI_SINCE, approved};
 use crate::source::{Fetched, Named, Source, checkout, fetch, redact, remote_commit, remote_tags};
-use crate::{PluginHost, Result, migrate};
+use crate::{Result, migrate};
 
 use super::approve::approve;
 use super::install::keep;
 
-fn git_records(host: &Entity<PluginHost>, cx: &mut AsyncApp) -> Vec<Plugin> {
-    host.read_with(cx, |host, _| {
-        host.records
-            .values()
-            .filter(|record| matches!(Source::parse(&record.source), Ok(Source::Git { .. })))
-            .cloned()
-            .collect()
-    })
+fn git_records(host: &PluginHostHandle) -> Vec<Plugin> {
+    let state = host.read(&());
+    state
+        .records
+        .values()
+        .filter(|record| matches!(Source::parse(&record.source), Ok(Source::Git { .. })))
+        .cloned()
+        .collect()
 }
 
-fn plugin_names(host: &Entity<PluginHost>, cx: &mut AsyncApp) -> BTreeMap<PluginId, String> {
-    host.read_with(cx, |host, _| {
-        host.status()
-            .iter()
-            .map(|status| (status.id.clone(), status.name.as_str().to_owned()))
-            .collect()
-    })
+fn plugin_names(host: &PluginHostHandle) -> BTreeMap<PluginId, String> {
+    host.read(&())
+        .status()
+        .iter()
+        .map(|status| (status.id.clone(), status.name.as_str().to_owned()))
+        .collect()
 }
 
 struct Target {
@@ -60,17 +59,16 @@ impl Target {
     }
 }
 
-async fn latest(host: &Entity<PluginHost>, target: &Target, cx: &mut AsyncApp) -> Result<Fetched> {
-    let data_dir = host.read_with(cx, |host, _| host.data_dir.clone());
+async fn latest(host: &PluginHostHandle, target: &Target) -> Result<Fetched> {
+    let data_dir = host.read(&()).data_dir.clone();
     let plugins = kg_core::plugins_dir(&data_dir);
     let source = target.source.clone();
     let subfolder = target.subfolder.clone();
-    cx.update(|cx| crate::runtime::app_runtime(cx))
-        .spawn_blocking(move || {
-            let (_keep, never) = async_channel::bounded::<()>(1);
-            fetch(&source, subfolder.as_deref(), &plugins, &data_dir, &never)
-        })
-        .await
+    host.spawn_blocking(move || {
+        let (_keep, never) = async_channel::bounded::<()>(1);
+        fetch(&source, subfolder.as_deref(), &plugins, &data_dir, &never)
+    })
+    .await
 }
 
 fn installed_subfolder(record: &Plugin, plugins: &Path) -> Option<PathBuf> {
@@ -103,9 +101,9 @@ fn commit_ref(reference: &str) -> bool {
     (7..=64).contains(&reference.len()) && reference.bytes().all(|byte| byte.is_ascii_hexdigit())
 }
 
-async fn tags(url: &str, cx: &mut AsyncApp) -> Result<Vec<String>> {
+async fn tags(host: &PluginHostHandle, url: &str) -> Result<Vec<String>> {
     let url = url.to_owned();
-    crate::runtime::blocking(cx, move || {
+    host.spawn_blocking(move || {
         let (_keep, never) = async_channel::bounded::<()>(1);
         remote_tags(&url, &never)
     })
@@ -113,13 +111,12 @@ async fn tags(url: &str, cx: &mut AsyncApp) -> Result<Vec<String>> {
 }
 
 async fn newest_fitting_tag(
-    host: &Entity<PluginHost>,
+    host: &PluginHostHandle,
     record: &Plugin,
     url: &str,
     subfolder: Option<&Path>,
-    cx: &mut AsyncApp,
 ) -> Result<(String, Fetched)> {
-    let mut candidates: Vec<_> = tags(url, cx)
+    let mut candidates: Vec<_> = tags(host, url)
         .await?
         .into_iter()
         .filter_map(|tag| tag_version(&tag, subfolder).map(|version| (version, tag)))
@@ -133,7 +130,7 @@ async fn newest_fitting_tag(
             },
             subfolder: subfolder.map(Path::to_path_buf),
         };
-        let Ok(fetched) = latest(host, &target, cx).await else {
+        let Ok(fetched) = latest(host, &target).await else {
             continue;
         };
         if fetched.discovered.manifest.id != record.id
@@ -152,15 +149,12 @@ async fn newest_fitting_tag(
     )))
 }
 
-pub(in crate::runtime::ops) async fn outdated(
-    host: &Entity<PluginHost>,
-    cx: &mut AsyncApp,
-) -> Result<OpResult> {
-    let names = plugin_names(host, cx);
+pub(in crate::runtime::ops) async fn outdated(host: &PluginHostHandle) -> Result<OpResult> {
+    let names = plugin_names(host);
     let mut plugins = Vec::new();
     let mut failed = Vec::new();
-    let runtime = cx.update(|cx| crate::runtime::app_runtime(cx));
-    for record in git_records(host, cx) {
+    let runtime = host.runtime();
+    for record in git_records(host) {
         let Ok(source) = Source::parse(&record.source) else {
             continue;
         };
@@ -192,16 +186,13 @@ pub(in crate::runtime::ops) async fn outdated(
     Ok(OpResult::Outdated { plugins, failed })
 }
 
-pub(in crate::runtime::ops) async fn update_all(
-    host: &Entity<PluginHost>,
-    cx: &mut AsyncApp,
-) -> Result<OpResult> {
-    let data_dir = host.read_with(cx, |host, _| host.data_dir.clone());
+pub(in crate::runtime::ops) async fn update_all(host: &PluginHostHandle) -> Result<OpResult> {
+    let data_dir = host.read(&()).data_dir.clone();
     let plugins = kg_core::plugins_dir(&data_dir);
     let mut updated = Vec::new();
     let mut failed = Vec::new();
     let mut needs_approval = Vec::new();
-    for record in git_records(host, cx) {
+    for record in git_records(host) {
         let target = match Target::of(&record, &plugins) {
             Ok(target) => target,
             Err(error) => {
@@ -209,7 +200,7 @@ pub(in crate::runtime::ops) async fn update_all(
                 continue;
             }
         };
-        let fetched = match latest(host, &target, cx).await {
+        let fetched = match latest(host, &target).await {
             Ok(fetched) => fetched,
             Err(error) => {
                 failed.push(redact(&format!("{}: {error}", record.id)));
@@ -239,7 +230,7 @@ pub(in crate::runtime::ops) async fn update_all(
                 continue;
             }
         }
-        match keep(host, fetched, target.text(), grant, &plugins, false, cx).await {
+        match keep(host, fetched, target.text(), grant, &plugins, false).await {
             Ok(_) => updated.push(record.id.clone()),
             Err(error) => failed.push(redact(&format!("{}: {error}", record.id))),
         }
@@ -252,31 +243,30 @@ pub(in crate::runtime::ops) async fn update_all(
 }
 
 pub(in crate::runtime::ops) async fn update(
-    host: &Entity<PluginHost>,
+    host: &PluginHostHandle,
     id: &PluginId,
     thread_id: Option<ThreadId>,
     requester: Option<Requester>,
-    cx: &mut AsyncApp,
 ) -> Result<OpResult> {
-    let record = record(host, id, cx)?;
-    let data_dir = host.read_with(cx, |host, _| host.data_dir.clone());
+    let record = record(host, id, host)?;
+    let data_dir = host.read(&()).data_dir.clone();
     let plugins = kg_core::plugins_dir(&data_dir);
-    let was_outdated = host.read_with(cx, |host, _| host.outdated.contains_key(id));
+    let was_outdated = host.read(&()).outdated.contains_key(id);
     let target = Target::of(&record, &plugins)?;
     let mut source = target.text();
-    let mut fetched = latest(host, &target, cx).await?;
+    let mut fetched = latest(host, &target).await?;
     let mut resolved_by_tag = false;
     if let Source::Git { url, reference } = &target.source
         && (was_outdated || fetched.discovered.manifest.outdated().is_some())
     {
         let search_tags = fetched.discovered.manifest.outdated().is_some()
             || commit_ref(reference)
-            || tags(url, cx)
+            || tags(host, url)
                 .await
                 .is_ok_and(|tags| tags.contains(reference));
         if search_tags {
             let (tag, candidate) =
-                newest_fitting_tag(host, &record, url, target.subfolder.as_deref(), cx).await?;
+                newest_fitting_tag(host, &record, url, target.subfolder.as_deref()).await?;
             source = format!("{GIT_SOURCE}{url}@{tag}");
             fetched = candidate;
             resolved_by_tag = true;
@@ -304,8 +294,9 @@ pub(in crate::runtime::ops) async fn update(
         return Ok(OpResult::Done);
     }
     if !within || was_outdated || resolved_by_tag {
-        let indexes = host.read_with(cx, |host, _| host.indexes.clone());
+        let indexes = host.read(&()).indexes.clone();
         approve(
+            host,
             thread_id.as_ref(),
             requester,
             format!("Update {} to {} ({id})?", manifest.name, manifest.version),
@@ -318,9 +309,8 @@ pub(in crate::runtime::ops) async fn update(
             )),
             grant.added(&approved),
             "Approve",
-            cx,
         )
         .await?;
     }
-    keep(host, fetched, source, grant, &plugins, false, cx).await
+    keep(host, fetched, source, grant, &plugins, false).await
 }

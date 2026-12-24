@@ -14,6 +14,7 @@ mod install;
 mod jobs;
 mod manifest;
 mod network;
+mod old_load;
 mod outdated;
 mod page;
 mod preview;
@@ -183,6 +184,11 @@ fn open_kept(cx: &mut TestAppContext, data: &Path, keep: TempDir, plugins: &[Plu
     open_kept_mode(cx, data, keep, plugins, false);
 }
 
+fn test_runtime(cx: &mut TestAppContext) -> kg_core::Runtime {
+    let ordered = cx.foreground_executor.to_send();
+    kg_core::test_runtime!(gpui, cx.background_executor.clone(), ordered)
+}
+
 fn open_test_workspace(cx: &mut TestAppContext, data: &Path) -> kg_core::TestWorkspace {
     let ordered = cx.foreground_executor.to_send();
     let runtime = kg_core::test_runtime!(gpui, cx.background_executor.clone(), ordered);
@@ -231,14 +237,28 @@ fn open_kept_mode(
     cx.executor().allow_parking();
     open_test_workspace(cx, data);
     let workspace = cx.update(|cx| kg_core::Workspace::global(cx).handle());
-    let started = cx.update(|cx| {
-        if safe_mode {
-            crate::init_safe_mode(cx, workspace)
-        } else {
-            crate::init(cx, workspace)
-        }
-    });
+    let runtime = test_runtime(cx);
+    let started = if safe_mode {
+        crate::init_safe_mode(workspace, runtime)
+    } else {
+        crate::init(workspace, runtime)
+    };
     cx.foreground_executor().block_test(started).unwrap();
+    cx.update(|cx| {
+        cx.set_global(crate::PluginHostGlobal(crate::PluginHost::global(&())));
+    });
+    // Keep the deterministic test clock for plugin timers and timeouts.
+    cx.update(|cx| {
+        cx.on_app_quit(|_| {
+            let host = crate::PluginHost::try_global(&());
+            async move {
+                if let Some(host) = host {
+                    host.quit().await;
+                }
+            }
+        })
+        .detach();
+    });
     // Previews start a kagan from `kg`; a test has none, so a start fails at once instead.
     cx.update(|cx| {
         let host = cx.global::<PluginHostGlobal>().0.clone();
@@ -247,6 +267,104 @@ fn open_kept_mode(
         });
     });
     cx.update(|cx| cx.set_global(Opened { _data: keep }));
+}
+
+struct RealHost {
+    host: crate::PluginHostHandle,
+    _data: TempDir,
+}
+
+fn real_host(plugins: &[Plugin]) -> RealHost {
+    real_host_inner(plugins, false)
+}
+
+fn real_host_with_thread(plugins: &[Plugin]) -> RealHost {
+    real_host_inner(plugins, true)
+}
+
+fn real_host_inner(plugins: &[Plugin], with_thread: bool) -> RealHost {
+    let data = tempfile::tempdir().unwrap();
+    let store = kg_store::Store::open(data.path().join("kagan.sqlite3")).unwrap();
+    if with_thread {
+        let project = Project {
+            id: ProjectId("prj_test".into()),
+            kind: ProjectKind::Standard,
+            name: "Project".into(),
+            path: dunce::canonicalize(data.path()).unwrap(),
+            git_remote_url: None,
+            sort: 0,
+            program: None,
+        };
+        store.put_project(&project).unwrap();
+        store
+            .put_thread(&stored_thread(
+                THREAD,
+                "Thread",
+                kg_domain::Link::Acp,
+                "claude-code",
+                Visibility::Visible,
+            ))
+            .unwrap();
+    }
+    for plugin in plugins {
+        store.insert_plugin(plugin).unwrap();
+    }
+    drop(store);
+    let runtime = kg_core::tokio_runtime();
+    let workspace = futures::executor::block_on(kg_core::open_workspace(
+        dunce::canonicalize(data.path()).unwrap(),
+        std::env::current_exe().unwrap(),
+        None,
+        runtime.clone(),
+    ))
+    .unwrap();
+    futures::executor::block_on(crate::init(workspace, runtime)).unwrap();
+    RealHost {
+        host: crate::PluginHost::global(&()),
+        _data: data,
+    }
+}
+
+fn real_load(host: &crate::PluginHostHandle, id: &str) {
+    let task = host.update(&mut (), |host, cx| host.load(&PluginId(id.into()), cx));
+    futures::executor::block_on(task)
+        .map_err(|error| error.to_string())
+        .unwrap();
+}
+
+fn real_probe(host: &crate::PluginHostHandle, id: &str) -> String {
+    let input = json!({});
+    let thread = ThreadId("thr_x".into());
+    let job = crate::jobs::Job::Tool {
+        name: "probe",
+        input: &input,
+        thread_id: &thread,
+    };
+    match futures::executor::block_on(crate::ask::ask(host, &PluginId(id.into()), &job, &())) {
+        Ok(Ok(value)) => value["text"].as_str().unwrap().to_owned(),
+        Ok(Err(error)) => panic!("{error}"),
+        Err(error) => panic!("{}", OpError::from(error)),
+    }
+}
+
+fn real_script_plugin(id: &str, extra: &Value, script: &str) -> TempDir {
+    let dir = tempfile::tempdir().unwrap();
+    let mut manifest = json!({
+        "id": id,
+        "name": "R",
+        "version": "1.0.0",
+        "kagan": ">=0.27.0",
+        "entry": "main.js",
+        "instructions": "x",
+        "powers": { "areas": ["threads"] },
+        "tools": [{ "name": "probe", "description": "p", "input": "schemas/any.json", "scope": "all" }]
+    });
+    for (key, value) in extra.as_object().unwrap() {
+        manifest[key] = value.clone();
+    }
+    write_plugin(dir.path(), &manifest);
+    std::fs::write(dir.path().join("main.js"), script).unwrap();
+    dir
 }
 
 fn run(cx: &mut TestAppContext, op: Op) -> Result<OpResult, OpError> {
@@ -1746,7 +1864,7 @@ fn load_page(cx: &mut TestAppContext) {
     let task = cx.update(|cx| {
         handle
             .update(cx, |_, _window, cx| {
-                crate::PluginHost::global(cx).update(cx, |host, cx| {
+                crate::PluginHost::global(cx).update(&mut **cx, |host, cx| {
                     host.load_plugin(&PluginId(PAGE_PLUGIN.into()), cx)
                 })
             })
@@ -1768,7 +1886,7 @@ fn open_page(cx: &mut TestAppContext) -> PageRun {
     let (load_sender, loaded) = async_channel::bounded(4);
     cx.update(|cx| {
         let ui = crate::HostUi::global(cx).unwrap();
-        cx.subscribe(&ui, move |_, event, _| match event {
+        ui.on_event(move |event| match event {
             crate::HostUiEvent::PostPage { message, reply, .. } => {
                 let _ = sender.try_send(message.clone());
                 let _ = reply.try_send(Ok(()));
@@ -1780,8 +1898,7 @@ fn open_page(cx: &mut TestAppContext) -> PageRun {
                 let _ = reply.try_send(Ok(()));
             }
             _ => {}
-        })
-        .detach();
+        });
     });
     load_page(cx);
     PageRun {
@@ -1797,7 +1914,7 @@ fn request_page(
     cx: &mut TestAppContext,
     run: &PageRun,
     raw: &str,
-) -> gpui::Task<Result<serde_json::Value, String>> {
+) -> kg_core::RuntimeTask<Result<serde_json::Value, String>> {
     let alive = std::sync::Arc::downgrade(&run.life);
     cx.update(|cx| {
         crate::PluginHost::global(cx).update(cx, |host, cx| {
@@ -1891,8 +2008,8 @@ fn instruct_plugin_id(id: &str, script: &str) -> TempDir {
 fn ask_instruct(cx: &mut TestAppContext) -> String {
     let host = cx.update(|cx| cx.global::<PluginHostGlobal>().0.clone());
     let task = cx.update(|cx| {
-        cx.spawn(async move |cx| {
-            crate::host::instruct(&host, &thread(), &ProjectId("prj_test".into()), cx).await
+        cx.spawn(async move |_cx| {
+            crate::host::instruct(&host, &thread(), &ProjectId("prj_test".into())).await
         })
     });
     cx.run_until_parked();

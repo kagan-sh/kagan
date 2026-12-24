@@ -1,38 +1,40 @@
 use std::path::PathBuf;
 
-use gpui::{AsyncApp, Context, Entity};
 use kg_core::Requester;
 use kg_domain::{ConfigOp, OpError, OpResult, PluginId, ProjectId, ThreadId};
 use serde_json::Value;
 
+use crate::host::{Hold, HostCx, hold, record};
 use crate::manifest::{self, AgentChoice, Setting, approved};
+use crate::runtime::host::PluginHostHandle;
 use crate::{PluginHost, Result};
 
 use super::approve::approve_folder;
-use crate::host::{Hold, hold, record};
 
 pub(in crate::runtime::ops) async fn config(
-    host: &Entity<PluginHost>,
+    host: &PluginHostHandle,
     id: &PluginId,
     op: ConfigOp,
     thread_id: Option<ThreadId>,
     requester: Option<Requester>,
-    cx: &mut AsyncApp,
 ) -> Result<OpResult> {
-    let record = record(host, id, cx)?;
+    let record = record(host, id, host)?;
     let key = match &op {
         ConfigOp::Get { key } | ConfigOp::Set { key, .. } | ConfigOp::Clear { key } => key.clone(),
     };
-    let found = host.read_with(cx, |host, _| {
-        let permit = host.permit(id)?;
-        let active = host.active.get(id)?;
-        Some((
-            active.manifest.name.clone(),
-            active.manifest.settings.get(&key).cloned(),
-            host.value(id, &key),
-            permit,
-        ))
-    });
+    let found = {
+        let state = host.read(&());
+        let permit = state.permit(id);
+        let active = state.active.get(id);
+        permit.zip(active).map(|(permit, active)| {
+            (
+                active.manifest.name.clone(),
+                active.manifest.settings.get(&key).cloned(),
+                state.value(id, &key),
+                permit,
+            )
+        })
+    };
     let Some((name, setting, current, permit)) = found else {
         return Err(OpError::Invalid(format!(
             "plugin {} is disabled; enable it to change its settings",
@@ -50,13 +52,14 @@ pub(in crate::runtime::ops) async fn config(
             value: Some(value), ..
         } if matches!(setting, Setting::Secret { .. }) => {
             let secret = checked(&key, &setting, value)?;
-            keep_secret(host, id, &key, secret.as_str(), cx).await
+            let secret = secret.as_str().unwrap_or_default().to_owned();
+            keep_secret(host, id, &key, Some(&secret)).await
         }
         ConfigOp::Clear { .. } if matches!(setting, Setting::Secret { .. }) => {
-            keep_secret(host, id, &key, None, cx).await
+            keep_secret(host, id, &key, None).await
         }
         ConfigOp::Clear { .. } if matches!(setting, Setting::Project { .. }) => {
-            write_setting(host, id, &key, Value::Null, None, permit, cx).await
+            write_setting(host, id, &key, Value::Null, None, permit).await
         }
         ConfigOp::Clear { .. } => Err(OpError::Invalid(format!(
             "setting {key} is not a secret or project; set it instead"
@@ -73,36 +76,39 @@ pub(in crate::runtime::ops) async fn config(
                     )));
                 };
                 let project = ProjectId(id_text.into());
-                let workspace = host.read_with(cx, |host, _| host.workspace.clone());
+                let workspace = host.workspace();
                 let found = workspace.read(|workspace, _| workspace.project(&project).is_some())?;
                 if !found {
                     return Err(OpError::Invalid(format!("no project {project}")));
                 }
             }
             let asked = format!("Let {name} ({id}) read a folder?");
-            let folder = approve_folder(&setting, &value, asked, thread_id, requester, cx).await?;
-            host.read_with(cx, |host, _| stage(host, id, &key, folder.as_ref()))?;
-            write_setting(host, id, &key, value, folder.as_ref(), permit, cx).await
+            let folder =
+                approve_folder(host, &setting, &value, asked, thread_id, requester).await?;
+            {
+                let state = host.read(&());
+                stage(&state, id, &key, folder.as_ref())?;
+            }
+            write_setting(host, id, &key, value, folder.as_ref(), permit).await
         }
     }
 }
 
 pub(in crate::runtime::ops) async fn write_setting(
-    host: &Entity<PluginHost>,
+    host: &PluginHostHandle,
     id: &PluginId,
     key: &str,
     value: Value,
     folder: Option<&PathBuf>,
     permit: kg_core::Permit,
-    cx: &mut AsyncApp,
 ) -> Result<OpResult> {
     let activation = permit.activation();
-    if host.read_with(cx, |host, _| host.activation(id)) != Some(activation) {
+    if host.read(&()).activation(id) != Some(activation) {
         return Err(PluginHost::changed_while_saving(id));
     }
-    hold(host, Hold::Commit, cx).await;
-    let workspace = host.read_with(cx, |host, _| host.workspace.clone());
-    hold(host, Hold::Write, cx).await;
+    hold(host, Hold::Commit, host).await;
+    let workspace = host.workspace();
+    hold(host, Hold::Write, host).await;
     workspace
         .read(|workspace, _| {
             workspace.commit_plugin_config(
@@ -114,29 +120,27 @@ pub(in crate::runtime::ops) async fn write_setting(
             )
         })?
         .await?;
-    host.update(cx, |host, cx| {
+    host.update(&mut (), |host, cx| {
         remember_setting(host, id, key, &value, folder, activation, cx)
     })?;
     Ok(OpResult::Done)
 }
 
 pub(in crate::runtime::ops) async fn keep_secret(
-    host: &Entity<PluginHost>,
+    host: &PluginHostHandle,
     id: &PluginId,
     key: &str,
     secret: Option<&str>,
-    cx: &mut AsyncApp,
 ) -> Result<OpResult> {
-    let store = host.read_with(cx, |host, _| host.secrets.clone());
+    let store = host.read(&()).secrets.clone();
     let (plugin, name, kept) = (id.clone(), key.to_owned(), secret.map(str::to_owned));
-    let warning = cx
-        .update(|cx| crate::runtime::app_runtime(cx))
+    let warning = host
         .spawn_blocking(move || match &kept {
             Some(secret) => store.set(&plugin, &name, secret),
             None => store.clear(&plugin, &name).map(|()| None),
         })
         .await?;
-    host.update(cx, |_, cx| cx.notify());
+    host.update(&mut (), |_, cx| cx.notify());
     Ok(warning.map_or(OpResult::Done, |warning| OpResult::Warnings(vec![warning])))
 }
 
@@ -147,7 +151,7 @@ pub(in crate::runtime::ops) fn remember_setting(
     value: &Value,
     folder: Option<&PathBuf>,
     activation: u64,
-    cx: &mut Context<PluginHost>,
+    cx: &mut HostCx,
 ) -> Result<()> {
     if host.activation(id) != Some(activation) {
         return Ok(());

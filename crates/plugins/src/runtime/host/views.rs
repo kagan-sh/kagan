@@ -1,19 +1,18 @@
-use std::rc::Rc;
+use std::sync::Arc;
 use std::time::Duration;
 
-use gpui::{App, Context, Task};
+use kg_core::RuntimeTask;
 use kg_domain::{OpError, PluginId};
 use serde_json::Value;
 
 use crate::Result;
 use crate::ask::forget_later;
 use crate::jobs::{Ended, Job, Jobs, Reply};
-use crate::runtime::app_runtime;
 
-use super::{MountError, PluginHost};
+use super::{HostCx, MountError, PluginHost, PluginHostHandle};
 
 struct QueuedPage {
-    jobs: Rc<Jobs>,
+    jobs: Arc<Jobs>,
     queued: (String, async_channel::Receiver<Reply>),
     timeout: Duration,
 }
@@ -26,10 +25,10 @@ impl PluginHost {
     pub fn load_plugin(
         &mut self,
         id: &PluginId,
-        cx: &mut Context<Self>,
-    ) -> Task<std::result::Result<(), MountError>> {
+        cx: &mut HostCx,
+    ) -> RuntimeTask<std::result::Result<(), MountError>> {
         let load = self.load(id, cx);
-        cx.spawn(async move |_, _| {
+        cx.handle().spawn(async move {
             load.await
                 .map(|_| ())
                 .map_err(|error| MountError::Failed(error.to_string()))
@@ -81,7 +80,7 @@ impl PluginHost {
         panel: &str,
         raw: &str,
         alive: std::sync::Weak<()>,
-        cx: &mut Context<Self>,
+        cx: &mut HostCx,
     ) -> Result<()> {
         let queued = self.queue_page(id, panel, raw, alive)?;
         forget_later(queued.jobs, queued.queued, queued.timeout, cx);
@@ -94,19 +93,19 @@ impl PluginHost {
         panel: &str,
         raw: &str,
         alive: std::sync::Weak<()>,
-        cx: &mut Context<Self>,
-    ) -> Task<std::result::Result<Value, String>> {
+        cx: &mut HostCx,
+    ) -> RuntimeTask<std::result::Result<Value, String>> {
         let queued = match self.queue_page(id, panel, raw, alive) {
             Ok(queued) => queued,
-            Err(error) => return Task::ready(Err(error.to_string())),
+            Err(error) => return RuntimeTask::ready(Err(error.to_string())),
         };
         let unloaded = format!("plugin {id} was unloaded before it answered {panel}");
         let slow = format!(
             "plugin {id} did not answer {panel} within {} s",
             queued.timeout.as_secs()
         );
-        let runtime = app_runtime(cx);
-        cx.spawn(async move |_, _| {
+        let runtime = cx.runtime();
+        cx.handle().spawn(async move {
             let timer = runtime.timer(queued.timeout);
             match queued
                 .jobs
@@ -161,13 +160,12 @@ impl PluginHost {
 
     /// Writes a line to the plugin's log: something kagan did with the plugin's request, such as
     /// refusing a key the window already uses.
-    pub fn report(&self, plugin: &PluginId, message: &str, cx: &App) {
-        self.secrets.note_later(
-            plugin,
-            crate::Level::Warn,
-            message,
-            &crate::runtime::app_runtime(cx),
-        );
+    pub fn report<C: ?Sized>(&self, plugin: &PluginId, message: &str, _cx: &C) {
+        let runtime = PluginHostHandle::try_global(&())
+            .as_ref()
+            .map_or_else(kg_core::tokio_runtime, PluginHostHandle::runtime);
+        self.secrets
+            .note_later(plugin, crate::Level::Warn, message, &runtime);
     }
 
     /// Bytes of page payloads still held for `next()` on this plugin.
@@ -183,8 +181,8 @@ impl PluginHost {
     pub fn ensure_loaded(
         &mut self,
         id: &PluginId,
-        cx: &mut Context<Self>,
-    ) -> Option<Task<std::result::Result<(), String>>> {
+        cx: &mut HostCx,
+    ) -> Option<RuntimeTask<std::result::Result<(), String>>> {
         if self
             .active
             .get(id)
@@ -193,7 +191,10 @@ impl PluginHost {
             return None;
         }
         let load = self.load(id, cx);
-        Some(cx.spawn(async move |_, _| load.await.map(|_| ()).map_err(|error| error.to_string())))
+        Some(
+            cx.handle()
+                .spawn(async move { load.await.map(|_| ()).map_err(|error| error.to_string()) }),
+        )
     }
 
     #[must_use]
@@ -219,12 +220,12 @@ impl PluginHost {
             && !self.warnings.contains_key(id)
     }
 
-    pub fn disable_loaded(&mut self, id: &PluginId, cx: &mut Context<Self>) {
+    pub fn disable_loaded(&mut self, id: &PluginId, cx: &mut HostCx) {
         self.end_activation(id);
         self.unload(id, cx);
         self.active.remove(id);
         self.warnings.remove(id);
-        self.drop_pages(id, &[], cx);
+        self.drop_pages(id, &[]);
         cx.notify();
     }
 }

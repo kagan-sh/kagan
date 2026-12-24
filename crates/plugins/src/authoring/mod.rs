@@ -16,9 +16,10 @@ pub(crate) fn type_modules(root: &Path) -> Vec<HostModule> {
     crate::runtime::modules::modules(
         &kg_domain::PluginId("dev.kagan.types".into()),
         crate::runtime::modules::Values {
-            settings: std::rc::Rc::default(),
+            settings: std::sync::Arc::default(),
             secrets: crate::secret::Store::new(None, root.to_path_buf()),
             status: None,
+            generation: 0,
         },
         &jobs,
         None,
