@@ -57,3 +57,5 @@ pub use workspace::{
 // How long the person must stop typing before held questions show, and before a child's line
 // follows their Enter. A design value, not a number from the research.
 pub const TYPING_QUIET: std::time::Duration = std::time::Duration::from_millis(1500);
+
+pub use workspace::handle::WorkspaceHandle;

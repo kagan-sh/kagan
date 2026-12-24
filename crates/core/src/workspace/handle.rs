@@ -1,3 +1,8 @@
+#![expect(
+    clippy::missing_errors_doc,
+    reason = "WorkspaceHandle is an internal seam over the workspace; errors are the typed OpError callers match"
+)]
+
 use gpui::{App, AsyncApp, Context, Entity, WeakEntity};
 use kg_domain::{EventKind, Link, OpError, OpResult, PluginKeymap, ThreadId, Timestamp};
 use tokio::sync::oneshot;
@@ -60,9 +65,24 @@ impl<'a, 'b> WorkspaceCx<'a, 'b> {
             .detach();
     }
 }
-pub(crate) struct WorkspaceHandle {
+#[derive(Clone)]
+pub struct WorkspaceHandle {
     this: WeakEntity<Workspace>,
     cx: AsyncApp,
+}
+
+impl std::fmt::Debug for WorkspaceHandle {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("WorkspaceHandle").finish_non_exhaustive()
+    }
+}
+
+impl Workspace {
+    #[must_use]
+    pub fn handle(cx: &App) -> WorkspaceHandle {
+        let workspace = Self::global(cx);
+        WorkspaceHandle::new(&workspace.downgrade(), &cx.to_async())
+    }
 }
 
 impl WorkspaceHandle {
@@ -73,12 +93,20 @@ impl WorkspaceHandle {
         }
     }
 
-    pub(crate) fn update<R>(
+    pub fn update<R>(
         &self,
         update: impl FnOnce(&mut Workspace, &mut Context<Workspace>) -> R,
     ) -> Result<R> {
         let mut cx = self.cx.clone();
         self.this.update(&mut cx, update).map_err(closed)
+    }
+
+    pub fn update_in<R>(
+        &self,
+        cx: &mut App,
+        update: impl FnOnce(&mut Workspace, &mut Context<Workspace>) -> R,
+    ) -> Result<R> {
+        self.this.update(cx, update).map_err(closed)
     }
 
     pub(crate) fn update_cx<R>(
@@ -88,8 +116,12 @@ impl WorkspaceHandle {
         self.update(|workspace, cx| update(workspace, &mut WorkspaceCx::new(cx)))
     }
 
-    pub(crate) fn read<R>(&self, read: impl FnOnce(&Workspace, &App) -> R) -> Result<R> {
+    pub fn read<R>(&self, read: impl FnOnce(&Workspace, &App) -> R) -> Result<R> {
         self.this.read_with(&self.cx, read).map_err(closed)
+    }
+
+    pub fn read_in<R>(&self, cx: &App, read: impl FnOnce(&Workspace, &App) -> R) -> Result<R> {
+        self.this.read_with(cx, read).map_err(closed)
     }
 
     pub(crate) fn app<R>(&self, work: impl FnOnce(&mut App) -> R) -> R {
@@ -406,6 +438,18 @@ impl WorkspaceHandle {
             .upgrade()
             .ok_or_else(|| closed("workspace closed"))?;
         let mut cx = self.cx.clone();
+        Ok(cx.subscribe(&workspace, move |_, event, _| on_event(event)))
+    }
+
+    pub fn subscribe_in(
+        &self,
+        cx: &mut App,
+        mut on_event: impl FnMut(&crate::WorkspaceEvent) + 'static,
+    ) -> Result<gpui::Subscription> {
+        let workspace = self
+            .this
+            .upgrade()
+            .ok_or_else(|| closed("workspace closed"))?;
         Ok(cx.subscribe(&workspace, move |_, event, _| on_event(event)))
     }
 

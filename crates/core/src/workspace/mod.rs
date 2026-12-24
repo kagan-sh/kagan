@@ -30,7 +30,7 @@ mod events;
 pub use data::{seed_preview, seed_preview_interactive};
 mod drivers;
 pub(crate) mod entity;
-mod handle;
+pub(crate) mod handle;
 mod keymap;
 mod plugins;
 mod programs;
