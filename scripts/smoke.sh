@@ -233,7 +233,7 @@ for scene in $scenes; do
     XDG_DATA_HOME=$scene_dir/xdg
     CODEX_HOME=$scene_dir/no-codex
     HOME=$scene_dir/home
-    SHELL=/bin/sh
+    SHELL=/nonexistent
     KG_USAGE_OPENCODE_URL=http://127.0.0.1:47833
     export XDG_DATA_HOME CODEX_HOME HOME SHELL KG_USAGE_OPENCODE_URL
     PATH=$scene_dir/bin:/usr/bin:/bin:/usr/sbin:/sbin
