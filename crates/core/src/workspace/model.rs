@@ -17,7 +17,7 @@ use tokio::sync::oneshot;
 use crate::bus::WorkspaceEvent;
 use crate::common::closed;
 use crate::host::database::{Database, DatabaseTask, Result};
-use crate::runtime::Runtime;
+use crate::runtime::{OrderedRuntime, Runtime};
 use crate::{Environment, Project, Requester, Thread};
 
 use super::data::PreviewMode;
@@ -65,7 +65,9 @@ pub(crate) async fn hold(handle: &WorkspaceHandle, which: Hold) {
 }
 
 #[cfg(not(any(test, feature = "test")))]
-pub(crate) async fn hold(_: &WorkspaceHandle, _: Hold) {}
+pub(crate) fn hold(_: &WorkspaceHandle, _: Hold) -> std::future::Ready<()> {
+    std::future::ready(())
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ConfirmRole {
@@ -194,6 +196,7 @@ impl std::fmt::Debug for Workspace {
 pub struct Workspace {
     pub(crate) pending: BTreeMap<PendingInteractionId, Waiting>,
     pub(crate) runtime: Runtime,
+    pub(crate) operations: OrderedRuntime,
     pub(crate) database: Database,
     pub(crate) data_dir: PathBuf,
     pub(crate) cli: PathBuf,

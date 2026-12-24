@@ -427,6 +427,7 @@ fn replacing_in_process_host_client_releases_previous_events_bridge(cx: &mut Tes
         (old, weak)
     });
     cx.update(|cx| HostClient::install_in_process(cx, Workspace::global(cx).handle()));
+    HostClient::arm_event_pump(cx);
     drop(old);
     assert!(weak.upgrade().is_none());
 }
@@ -447,6 +448,7 @@ fn replacing_remote_host_client_releases_previous_events_bridge(cx: &mut TestApp
         (old, weak)
     });
     cx.update(|cx| HostClient::install_in_process(cx, Workspace::global(cx).handle()));
+    HostClient::arm_event_pump(cx);
     drop(old);
     assert!(weak.upgrade().is_none());
     done_tx.send(()).unwrap();

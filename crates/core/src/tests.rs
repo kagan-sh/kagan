@@ -173,7 +173,11 @@ fn open_at(
     // A terminal's reader and exit threads wake the workspace from outside the test thread.
     cx.executor().allow_parking();
     let home = dir.path().to_path_buf();
-    let runtime = crate::test_runtime!(gpui, cx.background_executor.clone());
+    let runtime = crate::test_runtime!(
+        gpui,
+        cx.background_executor.clone(),
+        cx.foreground_executor.to_send()
+    );
     cx.update(|cx| {
         cx.on_app_quit(|_| {
             if let Some(workspace) = crate::workspace::compat::current() {

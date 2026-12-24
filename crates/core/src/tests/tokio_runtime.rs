@@ -3,10 +3,14 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use kg_domain::{Op, Project, ProjectId, ProjectKind, ThreadOp};
+use kg_domain::{
+    Environment, EnvironmentId, EnvironmentProvider, EnvironmentStatus, Op, OpError, OpResult,
+    Project, ProjectId, ProjectKind, SurfaceOp, ThemeOp, ThreadOp, Timestamp,
+};
 
 use crate::workspace::compat::{TestWorkspace, reset};
-use crate::{Runtime, WorkspaceEvent, WorkspaceHandle};
+use crate::workspace::{Hold, Request};
+use crate::{Runtime, UiDispatch, WorkspaceEvent, WorkspaceHandle};
 
 fn seed_project(dir: &Path) -> ProjectId {
     let id = ProjectId("project".into());
@@ -58,6 +62,63 @@ impl Drop for Open {
         self.0.handle().end_programs();
         reset();
     }
+}
+
+#[cfg(unix)]
+fn script(dir: &Path, name: &str, body: &str) -> String {
+    use std::os::unix::fs::PermissionsExt;
+    let path = dir.join(name);
+    std::fs::write(&path, body).expect("script writes");
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).expect("script runs");
+    path.display().to_string()
+}
+
+async fn wait_for(mut ready: impl FnMut() -> bool, what: &str) {
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        if ready() {
+            return;
+        }
+        assert!(Instant::now() < deadline, "{what}");
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+}
+
+#[cfg(unix)]
+fn seed_reused_worktree(dir: &Path) -> (ProjectId, EnvironmentId, std::path::PathBuf) {
+    let repo = dir.join("repo");
+    std::fs::create_dir_all(&repo).expect("repo folder creates");
+    super::empty_repo(&repo);
+    let folder = dir.join("reused");
+    std::fs::create_dir_all(&folder).expect("reused folder creates");
+    let project = ProjectId("project".into());
+    let environment = EnvironmentId("env_reused".into());
+    let store = kg_store::Store::open(dir.join("kagan.sqlite3")).expect("store opens");
+    store
+        .put_project(&Project {
+            id: project.clone(),
+            kind: ProjectKind::Standard,
+            name: "Project".into(),
+            path: repo,
+            git_remote_url: None,
+            sort: 0,
+            program: None,
+        })
+        .expect("project stores");
+    store
+        .put_environment(&Environment {
+            id: environment.clone(),
+            project_id: project.clone(),
+            path: folder.clone(),
+            status: EnvironmentStatus::Ready,
+            provider: EnvironmentProvider::Worktree,
+            branch: None,
+            base_branch: None,
+            retire_at: Some(Timestamp(0)),
+            error: None,
+        })
+        .expect("environment stores");
+    (project, environment, folder)
 }
 
 #[cfg(unix)]
@@ -225,4 +286,264 @@ fn tokio_events_leave_in_the_order_updates_queued_them() {
     let seen = seen.lock().expect("order list").clone();
     let expected: Vec<usize> = (0..6000).collect();
     assert_eq!(seen, expected, "events left the workspace out of order");
+}
+
+#[cfg(unix)]
+#[test]
+fn tokio_slow_operation_does_not_block_typing_in_another_thread() {
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(2)
+        .enable_all()
+        .build()
+        .expect("tokio runtime builds");
+    let dir = tempfile::tempdir().expect("temp dir");
+    let project = seed_project(dir.path());
+    let workspace = open(&runtime, dir.path());
+    let handle = workspace.handle();
+
+    let echoer = script(dir.path(), "echoer", "#!/bin/sh\nexec cat\n");
+    let exit = script(dir.path(), "exit", "#!/bin/sh\nexit 7\n");
+    let OpResult::Thread(first) = runtime
+        .block_on(handle.dispatch(run(project.clone(), &exit)))
+        .expect("first run dispatches")
+    else {
+        panic!("thread");
+    };
+    let OpResult::Thread(second) = runtime
+        .block_on(handle.dispatch(run(project, &echoer)))
+        .expect("second run dispatches")
+    else {
+        panic!("thread");
+    };
+    runtime.block_on(wait_for(
+        || {
+            handle
+                .read(|workspace, _| {
+                    workspace
+                        .threads
+                        .get(&first.id)
+                        .is_some_and(|thread| !thread.record.status.running())
+                })
+                .expect("workspace reads")
+        },
+        "the first program never ended",
+    ));
+
+    let (release, held) = async_channel::bounded(1);
+    let (reached, entered) = async_channel::bounded(1);
+    handle
+        .update(|workspace, _| {
+            workspace.holds.insert(Hold::Start, held);
+            workspace.hold_reached.insert(Hold::Start, reached);
+        })
+        .expect("holds install");
+    let slow = handle.dispatch(Op::Thread(ThreadOp::StartAgain {
+        id: first.id.clone(),
+    }));
+    runtime.block_on(async {
+        tokio::time::timeout(Duration::from_secs(5), entered.recv())
+            .await
+            .expect("the slow operation reaches its hold")
+            .expect("hold signal");
+    });
+
+    let typed = handle.dispatch(Op::Thread(ThreadOp::Input {
+        id: second.id.clone(),
+        text: "typed-while-held".into(),
+        terminal: None,
+        attachments: Vec::new(),
+    }));
+    runtime.block_on(async {
+        tokio::time::timeout(Duration::from_secs(5), typed)
+            .await
+            .expect("typing waited behind another thread's slow operation")
+            .expect("input dispatches");
+        let deadline = Instant::now() + Duration::from_secs(5);
+        loop {
+            let kg_domain::OpResult::Screen(screen) = handle
+                .dispatch(Op::Thread(ThreadOp::Screen {
+                    id: second.id.clone(),
+                    scrollback: false,
+                    lines: None,
+                    terminal: None,
+                }))
+                .await
+                .expect("screen dispatches")
+            else {
+                panic!("screen");
+            };
+            if screen.contains("typed-while-held") {
+                break;
+            }
+            assert!(Instant::now() < deadline, "the typed text never arrived");
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    });
+    let _ = release.try_send(());
+    runtime.block_on(async {
+        tokio::time::timeout(Duration::from_secs(5), slow)
+            .await
+            .expect("the slow operation finishes")
+            .expect("start again dispatches");
+    });
+    let _ = runtime.block_on(handle.dispatch(Op::Thread(ThreadOp::Input {
+        id: second.id,
+        text: "\u{4}".into(),
+        terminal: None,
+        attachments: Vec::new(),
+    })));
+}
+
+#[test]
+fn tokio_panicking_operation_answers_with_error_and_keeps_working() {
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(2)
+        .enable_all()
+        .build()
+        .expect("tokio runtime builds");
+    let dir = tempfile::tempdir().expect("temp dir");
+    seed_project(dir.path());
+    let workspace = open(&runtime, dir.path());
+    let handle = workspace.handle();
+    let driver: UiDispatch = Arc::new(|_| Box::pin(async { panic!("test operation panic") }));
+    handle
+        .update(|workspace, _| workspace.set_ui_driver(driver))
+        .expect("driver installs");
+
+    let new_theme = runtime.block_on(async {
+        tokio::time::timeout(
+            Duration::from_secs(5),
+            handle.dispatch(Op::Theme(ThemeOp::New {
+                id: "boom".into(),
+                from: None,
+            })),
+        )
+        .await
+        .expect("the panicking operation answers")
+    });
+    assert!(
+        matches!(new_theme, Err(OpError::Failed(_))),
+        "{new_theme:?}"
+    );
+
+    let surface = runtime.block_on(async {
+        tokio::time::timeout(
+            Duration::from_secs(5),
+            handle.dispatch(Op::Surface(SurfaceOp::Threads)),
+        )
+        .await
+        .expect("the serialized panicking operation answers")
+    });
+    assert!(matches!(surface, Err(OpError::Failed(_))), "{surface:?}");
+
+    let sidebar = runtime.block_on(async {
+        tokio::time::timeout(Duration::from_secs(5), handle.dispatch(Op::Sidebar))
+            .await
+            .expect("the executor answers after a panic")
+    });
+    assert!(matches!(sidebar, Ok(OpResult::Sidebar(_))), "{sidebar:?}");
+
+    let preference = runtime.block_on(async {
+        tokio::time::timeout(
+            Duration::from_secs(5),
+            handle.dispatch(Op::Preference(kg_domain::PreferenceOp::Set {
+                key: kg_domain::prefs::CONFIRM_ARCHIVE.into(),
+                value: serde_json::json!(true),
+            })),
+        )
+        .await
+        .expect("the loop answers after a panic")
+    });
+    assert!(
+        matches!(preference, Ok(OpResult::Setting(_))),
+        "{preference:?}"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn tokio_cleanup_waits_for_a_run_reusing_a_worktree() {
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(2)
+        .enable_all()
+        .build()
+        .expect("tokio runtime builds");
+    let dir = tempfile::tempdir().expect("temp dir");
+    let (project, environment, folder) = seed_reused_worktree(dir.path());
+    let data_dir = dir.path().to_path_buf();
+    let workspace_runtime = Runtime::tokio(runtime.handle().clone());
+    let workspace = runtime.block_on(async move {
+        crate::open_test_workspace(
+            data_dir,
+            std::env::current_exe().expect("test executable"),
+            None,
+            workspace_runtime,
+            |_| {},
+        )
+        .await
+        .expect("workspace opens")
+    });
+    let workspace = Open(workspace);
+    let handle = workspace.handle();
+
+    let (release, held) = async_channel::bounded(1);
+    let (reached, entered) = async_channel::bounded(1);
+    handle
+        .update(|workspace, _| {
+            workspace.holds.insert(Hold::Run, held);
+            workspace.hold_reached.insert(Hold::Run, reached);
+        })
+        .expect("holds install");
+    let mut insert = super::run_in(project, super::program());
+    insert.environment = kg_domain::EnvironmentSpec::Reuse {
+        environment_id: environment.clone(),
+    };
+    insert.title = Some("reused".into());
+    let running = handle.dispatch(Op::Thread(ThreadOp::Run(Box::new(insert))));
+    runtime.block_on(async {
+        tokio::time::timeout(Duration::from_secs(10), entered.recv())
+            .await
+            .expect("the run reaches its hold")
+            .expect("hold signal");
+    });
+
+    let sweep = handle.submit(Request::Sweep);
+    let destroyed = runtime.block_on(async {
+        tokio::time::timeout(Duration::from_millis(500), async {
+            loop {
+                let status = handle
+                    .read(|workspace, _| {
+                        workspace
+                            .environments
+                            .get(&environment)
+                            .map(|environment| environment.record().status)
+                    })
+                    .expect("workspace reads");
+                if status == Some(EnvironmentStatus::Destroyed) {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .is_ok()
+    });
+    let _ = release.try_send(());
+    let outcome = runtime.block_on(async {
+        tokio::time::timeout(Duration::from_secs(10), running)
+            .await
+            .expect("the run finishes")
+    });
+    let sweep = runtime.block_on(async {
+        tokio::time::timeout(Duration::from_secs(10), sweep)
+            .await
+            .expect("the sweep replies")
+    });
+    assert!(
+        !destroyed,
+        "the sweep destroyed the worktree while the run was waiting"
+    );
+    assert!(outcome.is_ok(), "the run was refused: {outcome:?}");
+    assert!(sweep.is_ok(), "the sweep failed: {sweep:?}");
+    assert!(folder.exists(), "the reused worktree was removed");
 }

@@ -386,7 +386,11 @@ pub(crate) fn host_safe_mode_then(
 }
 
 pub(in crate::tests) fn open_workspace(cx: &mut TestAppContext, data: &Path) {
-    let runtime = kg_core::test_runtime!(gpui, cx.background_executor.clone());
+    let runtime = kg_core::test_runtime!(
+        gpui,
+        cx.background_executor.clone(),
+        cx.foreground_executor.to_send()
+    );
     let opened = kg_core::open_test_workspace(
         data.to_path_buf(),
         std::env::current_exe().unwrap(),
@@ -396,6 +400,7 @@ pub(in crate::tests) fn open_workspace(cx: &mut TestAppContext, data: &Path) {
     );
     let workspace = cx.foreground_executor().block_test(opened).unwrap();
     cx.update(|cx| crate::HostClient::install_in_process(cx, workspace.handle()));
+    crate::HostClient::arm_event_pump(cx);
 }
 
 /// The workspace, kit and theme alone, for a test that needs a theme but mounts no window.

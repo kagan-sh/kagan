@@ -39,26 +39,26 @@ enum HostTransport {
 
 impl Global for HostClient {}
 
-#[cfg(test)]
-fn install_event_pump(cx: &mut App, events: &Entity<HostEvents>) {
-    let weak = events.downgrade();
-    let app = cx.to_async();
-    kg_core::set_event_pump(std::rc::Rc::new(move || {
-        app.update(|cx| {
-            let _ = weak.update(cx, HostEvents::drain);
-        });
-        app.background_executor().run_until_parked();
-        app.update(|cx| {
-            let _ = weak.update(cx, HostEvents::drain);
-        });
-    }));
-}
-
 impl HostClient {
+    #[cfg(test)]
+    pub(crate) fn arm_event_pump(cx: &mut gpui::TestAppContext) {
+        let app_cell = cx.app.clone();
+        let app = cx.update(|cx| cx.to_async());
+        let weak = cx.update(|cx| Self::global(cx).events.clone()).downgrade();
+        kg_core::set_event_pump(std::rc::Rc::new(move || {
+            if app_cell.try_borrow_mut().is_err() {
+                return;
+            }
+            for _ in 0..2 {
+                app.update(|cx| {
+                    let _ = weak.update(cx, HostEvents::drain);
+                });
+            }
+        }));
+    }
+
     pub fn install_in_process(cx: &mut App, workspace: WorkspaceHandle) {
         let events = cx.new(|cx| HostEvents::lossless(&workspace, cx));
-        #[cfg(test)]
-        install_event_pump(cx, &events);
         let quit = workspace.clone();
         cx.on_app_quit(move |_| {
             quit.end_programs();

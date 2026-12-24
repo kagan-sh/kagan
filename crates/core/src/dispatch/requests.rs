@@ -1,9 +1,27 @@
+use futures::FutureExt as _;
 use kg_domain::{AutomationOp, MessageOrigin, Op, OpError, OpResult, ThreadId};
 
 use crate::Requester;
 use crate::host::database::Result;
 use crate::runtime::RuntimeTask;
 use crate::workspace::{Request, WorkspaceHandle};
+
+pub(crate) async fn contained(
+    work: impl std::future::Future<Output = Result<OpResult>>,
+) -> Result<OpResult> {
+    match std::panic::AssertUnwindSafe(work).catch_unwind().await {
+        Ok(result) => result,
+        Err(panic) => {
+            let message = panic
+                .downcast_ref::<&str>()
+                .map(|text| (*text).to_owned())
+                .or_else(|| panic.downcast_ref::<String>().cloned())
+                .unwrap_or_else(|| "unknown panic".into());
+            crate::log::error(format_args!("an operation panicked: {message}"));
+            Err(OpError::Failed("the operation failed".into()))
+        }
+    }
+}
 
 pub(crate) async fn handle(handle: &WorkspaceHandle, request: Request) -> Result<OpResult> {
     match request {
@@ -130,8 +148,36 @@ fn dispatch_inner(
             Ok(Err(error)) | Err(error) => return RuntimeTask::ready(Err(error)),
         }
     }
+    if !crate::dispatch::inline(&op, requester.as_ref()) {
+        return detached(handle, op, requester, origin);
+    }
     let submit = handle.submit(Request::Op(op, requester, origin));
     handle.spawn(move |_| submit)
+}
+
+fn detached(
+    handle: &WorkspaceHandle,
+    op: Op,
+    requester: Option<Requester>,
+    origin: Option<MessageOrigin>,
+) -> RuntimeTask<Result<OpResult>> {
+    let Ok(operations) = handle.operations() else {
+        return RuntimeTask::ready(Err(OpError::Failed("workspace closed".into())));
+    };
+    let (send, receive) = tokio::sync::oneshot::channel();
+    let worker = handle.clone();
+    operations
+        .spawn(async move {
+            let request = Request::Op(op, requester, origin);
+            let result = contained(crate::dispatch::handle(&worker, request)).await;
+            let _ = send.send(result);
+        })
+        .detach();
+    handle.spawn(move |_| async move {
+        receive
+            .await
+            .map_err(|_| OpError::Failed("workspace closed".into()))?
+    })
 }
 
 impl WorkspaceHandle {

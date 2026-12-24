@@ -3,7 +3,7 @@ mod guide;
 mod requests;
 pub(crate) mod ui;
 
-pub(crate) use requests::handle;
+pub(crate) use requests::{contained, handle};
 
 use std::path::PathBuf;
 
@@ -309,6 +309,8 @@ fn thread_serialized(op: &ThreadOp) -> bool {
         | ThreadOp::SetMetadata { .. }
         | ThreadOp::StartAgain { .. }
         | ThreadOp::Turn(_)
+        | ThreadOp::Terminal(TerminalOp::New { .. } | TerminalOp::Close { .. }) => true,
+        ThreadOp::Run(_)
         | ThreadOp::Input { .. }
         | ThreadOp::Resize { .. }
         | ThreadOp::Screen { .. }
@@ -316,14 +318,12 @@ fn thread_serialized(op: &ThreadOp) -> bool {
         | ThreadOp::Select { .. }
         | ThreadOp::Copy { .. }
         | ThreadOp::Paste { .. }
-        | ThreadOp::Report { .. }
-        | ThreadOp::Terminal(TerminalOp::New { .. } | TerminalOp::Close { .. }) => true,
-        ThreadOp::Run(_)
         | ThreadOp::Send { .. }
-        | ThreadOp::Option { .. }
         | ThreadOp::Queue { .. }
         | ThreadOp::EditSent { .. }
         | ThreadOp::Continue { .. }
+        | ThreadOp::Report { .. }
+        | ThreadOp::Option { .. }
         | ThreadOp::Delete { .. }
         | ThreadOp::DeleteArchived
         | ThreadOp::DeleteArchivedMany { .. }
@@ -373,12 +373,25 @@ pub(crate) fn serialized(op: &Op) -> bool {
         | Op::Status { .. }
         | Op::Guide { .. }
         | Op::Skill(_)
+        | Op::Open
+        | Op::Settings(_)
+        | Op::Notify(_)
+        | Op::Window(_)
+        | Op::Sidebar
+        | Op::Project(ProjectOp::List | ProjectOp::Get { .. } | ProjectOp::Remove { .. })
         | Op::Program(
             ProgramOp::List { .. } | ProgramOp::Discover { .. } | ProgramOp::AcpCatalog,
         )
-        | Op::Environment(EnvironmentOp::Branches { .. } | EnvironmentOp::Setup { .. })
+        | Op::Environment(
+            EnvironmentOp::Get { .. }
+            | EnvironmentOp::Branches { .. }
+            | EnvironmentOp::Setup { .. },
+        )
+        | Op::Theme(ThemeOp::Get | ThemeOp::New { .. } | ThemeOp::Folder)
+        | Op::Keymap(KeymapOp::Get | KeymapOp::Check { .. } | KeymapOp::Export { path: None })
+        | Op::Preference(PreferenceOp::Get { .. })
+        | Op::Instructions(kg_domain::InstructionsOp::Get { .. })
         | Op::Plugin(_)
-        | Op::Project(ProjectOp::Remove { .. })
         | Op::Diff(_)
         | Op::Preview(_)
         | Op::Diagnostics(_)
@@ -391,39 +404,25 @@ pub(crate) fn serialized(op: &Op) -> bool {
             | kg_domain::SavedPromptOp::Send { .. }
             | kg_domain::SavedPromptOp::Delete { .. },
         ) => false,
-        Op::Open
-        | Op::Settings(_)
-        | Op::Notify(_)
-        | Op::Window(_)
-        | Op::Sidebar
-        | Op::Project(
-            ProjectOp::List
-            | ProjectOp::Get { .. }
-            | ProjectOp::Add { .. }
-            | ProjectOp::Reorder { .. }
-            | ProjectOp::SetProgram { .. },
+        Op::Project(
+            ProjectOp::Add { .. } | ProjectOp::Reorder { .. } | ProjectOp::SetProgram { .. },
         )
         | Op::Environment(
-            EnvironmentOp::Get { .. }
-            | EnvironmentOp::Restore { .. }
+            EnvironmentOp::Restore { .. }
             | EnvironmentOp::SetBase { .. }
             | EnvironmentOp::Remove { .. },
         )
-        | Op::Theme(ThemeOp::Get | ThemeOp::New { .. } | ThemeOp::Folder | ThemeOp::Set { .. })
+        | Op::Theme(ThemeOp::Set { .. })
         | Op::Keymap(
-            KeymapOp::Get
-            | KeymapOp::Check { .. }
-            | KeymapOp::Export { .. }
-            | KeymapOp::Set { .. }
+            KeymapOp::Set { .. }
             | KeymapOp::Remove { .. }
+            | KeymapOp::Export { path: Some(_) }
             | KeymapOp::Import { .. }
             | KeymapOp::Reset { .. },
         )
-        | Op::Preference(PreferenceOp::Get { .. } | PreferenceOp::Set { .. })
+        | Op::Preference(PreferenceOp::Set { .. })
         | Op::Instructions(
-            kg_domain::InstructionsOp::Get { .. }
-            | kg_domain::InstructionsOp::Set { .. }
-            | kg_domain::InstructionsOp::Clear { .. },
+            kg_domain::InstructionsOp::Set { .. } | kg_domain::InstructionsOp::Clear { .. },
         )
         | Op::Section(_)
         | Op::SavedPrompt(

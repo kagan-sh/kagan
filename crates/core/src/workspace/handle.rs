@@ -8,7 +8,7 @@ use crate::bus::WorkspaceEvent;
 use crate::common::{closed, id, missing};
 use crate::host::database::{Database, Result};
 use crate::host::program::ProgramEnvironment;
-use crate::runtime::{Runtime, RuntimeTask};
+use crate::runtime::{OrderedRuntime, Runtime, RuntimeTask};
 use crate::workspace::entity::Thread;
 
 use super::model::{
@@ -83,6 +83,8 @@ impl WorkspaceHandle {
         }
         drop(state);
         self.shared.publish_pending();
+        #[cfg(any(test, feature = "test"))]
+        crate::workspace::compat::pump_events();
         Ok(result)
     }
 
@@ -111,6 +113,10 @@ impl WorkspaceHandle {
 
     pub(crate) fn runtime(&self) -> Result<Runtime> {
         self.read(|workspace, _| workspace.runtime.clone())
+    }
+
+    pub(crate) fn operations(&self) -> Result<OrderedRuntime> {
+        self.read(|workspace, _| workspace.operations.clone())
     }
 
     pub(crate) fn time(&self) -> Result<Timestamp> {
@@ -321,7 +327,6 @@ impl WorkspaceHandle {
                     project_id: project_id.clone(),
                 });
             }
-            if structural {}
         })?;
         Ok(seqs)
     }

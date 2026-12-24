@@ -8,7 +8,7 @@ use crate::Workspace;
 use crate::bus::CoreEventBus;
 use crate::common::now;
 use crate::host::database::{Database, Result};
-use crate::runtime::{Runtime, RuntimeTask};
+use crate::runtime::{OrderedRuntime, Runtime, RuntimeTask};
 use crate::update::Updater;
 use crate::workspace::{
     Envelope, News, Request, WeakWorkspace, WorkspaceCx, WorkspaceHandle, open_data, preview_mode,
@@ -76,10 +76,12 @@ fn open_inner(
         let (requests, incoming) = async_channel::unbounded::<Envelope>();
         let bus = CoreEventBus::default();
         let usage = crate::usage::Cache::new(runtime.clone());
+        let operations = OrderedRuntime::new(&runtime)?;
         let workspace = Workspace {
             pending: BTreeMap::new(),
             clock: (now(), runtime.now()),
             runtime: runtime.clone(),
+            operations,
             database,
             data_dir,
             cli,
@@ -137,9 +139,11 @@ fn spawn_background_tasks(
     incoming: async_channel::Receiver<Envelope>,
 ) {
     let weak = workspace.weak();
-    runtime
-        .spawn(async move { serve_requests(weak, incoming).await })
-        .detach();
+    if let Ok(operations) = workspace.operations() {
+        operations
+            .spawn(async move { serve_requests(weak, incoming).await })
+            .detach();
+    }
     let weak = workspace.weak();
     let timer_runtime = runtime.clone();
     runtime
@@ -167,30 +171,8 @@ async fn serve_requests(weak: WeakWorkspace, incoming: async_channel::Receiver<E
         let Ok(workspace) = weak.upgrade() else {
             break;
         };
-        if detached(&request) {
-            let Ok(runtime) = workspace.runtime() else {
-                let _ = reply.send(Err(crate::common::closed("workspace closed")));
-                continue;
-            };
-            runtime
-                .spawn(async move {
-                    let result = crate::dispatch::handle(&workspace, request).await;
-                    // The caller dropped its task, so nobody reads the reply.
-                    let _ = reply.send(result);
-                })
-                .detach();
-        } else {
-            let result = crate::dispatch::handle(&workspace, request).await;
-            let _ = reply.send(result);
-        }
-    }
-}
-
-fn detached(request: &Request) -> bool {
-    match request {
-        Request::Op(op, requester, _) => !crate::dispatch::inline(op, requester.as_ref()),
-        Request::Run(_) => true,
-        _ => false,
+        let result = crate::dispatch::contained(crate::dispatch::handle(&workspace, request)).await;
+        let _ = reply.send(result);
     }
 }
 
