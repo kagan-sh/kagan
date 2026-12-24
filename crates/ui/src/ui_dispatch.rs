@@ -177,16 +177,48 @@ fn spot(
 }
 
 pub(crate) fn press(window: &mut Window, text: &str, cx: &mut App) -> Result<(), OpError> {
-    let key = crate::keys::parse_key(text).map_err(OpError::Invalid)?;
-    if !kg_core::is_known_key(&key.key) {
+    let tokens: Vec<&str> = text.split_whitespace().collect();
+    if tokens.is_empty() {
         return Err(OpError::Invalid(format!(
-            "{text} is not a key name; use one character, or a name such as escape, enter or f5"
+            "{text:?} is not a key name; use one character, or a name such as escape, enter or f5"
         )));
     }
+    let keys: Vec<_> = tokens
+        .iter()
+        .map(|token| {
+            let key = crate::keys::parse_key(token).map_err(OpError::Invalid)?;
+            if !kg_core::is_known_key(&key.key) {
+                return Err(OpError::Invalid(format!(
+                    "{token} is not a key name; use one character, or a name such as escape, enter or f5"
+                )));
+            }
+            Ok(key)
+        })
+        .collect::<Result<_, OpError>>()?;
     render_frame(window, cx);
-    press_key(window, key, cx);
-    render_frame(window, cx);
+    for key in keys {
+        press_key(window, key, cx);
+        render_frame(window, cx);
+    }
     Ok(())
+}
+
+pub(crate) fn flush_pending(window: &mut Window, cx: &mut App) {
+    let mut flushed = false;
+    for _ in 0..8 {
+        if window.pending_input_keystrokes().is_none() {
+            break;
+        }
+        flushed = true;
+        let empty = Keystroke {
+            key: String::new(),
+            ..Default::default()
+        };
+        window.dispatch_keystroke(empty, cx);
+    }
+    if flushed {
+        render_frame(window, cx);
+    }
 }
 
 pub(crate) fn input(window: &mut Window, text: &str, cx: &mut App) -> Result<(), OpError> {

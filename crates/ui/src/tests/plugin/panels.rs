@@ -560,6 +560,86 @@ fn enter_and_space_on_a_tab_select_it(cx: &mut TestAppContext) {
     assert!(!shows(cx, window, "changes-body"));
 }
 #[gpui::test]
+fn kg_ui_reloads_a_plugin_that_asks_nothing(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open_with_plugins_then(cx, install_broken);
+    cx.run_until_parked();
+    open_tool(cx, "dev.test.broken");
+    wait_until(cx, |cx| shows(cx, window, &format!("{BROKEN}-failed")));
+    wait_until(cx, |cx| {
+        plugin_log(cx, "dev.test.broken").contains("boom in load")
+    });
+    let clicked = run_op(
+        cx,
+        Op::Ui(UiOp::Click {
+            element_id: format!("{BROKEN}-reload"),
+            within: None,
+            window: 0,
+        }),
+    );
+    assert_eq!(clicked, OpResult::Done);
+    wait_until(cx, |cx| {
+        plugin_log(cx, "dev.test.broken").contains("reloaded")
+    });
+}
+
+#[gpui::test]
+fn kg_ui_reload_with_new_powers_still_asks_the_person(cx: &mut TestAppContext) {
+    let (_kagan, window, data) = open_with_plugins_then(cx, install_broken);
+    cx.run_until_parked();
+    open_tool(cx, "dev.test.broken");
+    wait_until(cx, |cx| shows(cx, window, &format!("{BROKEN}-failed")));
+    wait_until(cx, |cx| {
+        plugin_log(cx, "dev.test.broken").contains("boom in load")
+    });
+    let manifest_path = data.path().join("broken/kagan.json");
+    let mut manifest: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&manifest_path).unwrap()).unwrap();
+    manifest["powers"] = json!({"clipboard": {"write": true}});
+    std::fs::write(&manifest_path, manifest.to_string()).unwrap();
+
+    let clicked = run_op(
+        cx,
+        Op::Ui(UiOp::Click {
+            element_id: format!("{BROKEN}-reload"),
+            within: None,
+            window: 0,
+        }),
+    );
+    assert_eq!(clicked, OpResult::Done);
+    wait_until(cx, |cx| approvals_waiting(cx) == 1);
+    cx.run_until_parked();
+    assert!(!plugin_log(cx, "dev.test.broken").contains("reloaded"));
+    let id = cx.update(|cx| {
+        Workspace::global(cx)
+            .read(cx)
+            .approvals()
+            .next()
+            .expect("the reload asks the person")
+            .id
+            .clone()
+    });
+    let approve = format!("answer-{}-approve", id.0);
+    wait_until(cx, |cx| shows(cx, window, &approve));
+    let refused = ui(
+        cx,
+        UiOp::Click {
+            element_id: approve.clone(),
+            within: None,
+            window: 0,
+        },
+    );
+    assert!(
+        matches!(refused, Err(OpError::Invalid(ref message)) if message == UI_PERSON_ONLY),
+        "{refused:?}"
+    );
+    assert_eq!(approvals_waiting(cx), 1);
+    click(cx, window, &approve);
+    wait_until(cx, |cx| {
+        plugin_log(cx, "dev.test.broken").contains("reloaded")
+    });
+}
+
+#[gpui::test]
 fn enter_on_reload_reloads_the_plugin(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins_then(cx, install_broken);
     cx.run_until_parked();

@@ -4384,7 +4384,7 @@ Commands:
   type        Send text to the focused control
   press       Press enter, escape, tab, a letter, or an arrow in the web page the ref names
   select      Choose a web page select control's option
-  key         Send a keystroke such as escape or cmd-,
+  key         Send one or more keystrokes separated by spaces, such as escape, cmd-, or "f7 f8"; keys never outlive the command
   attach      Attach a file to the shown chat's prompt, as a drop would
   scroll      Scroll an element by dy pixels: a negative dy scrolls down, a positive dy scrolls up
   drag        Press an element, drag it onto another, and release. `--at` picks the target's top quarter, middle or bottom quarter. `--hold` keeps the button down: finish with `kg ui drop`, or cancel with `kg ui key escape`
@@ -4533,7 +4533,7 @@ Options:
 ## `kg ui key`
 
 ```text
-Send a keystroke such as escape or cmd-,
+Send one or more keystrokes separated by spaces, such as escape, cmd-, or "f7 f8"; keys never outlive the command
 
 Usage: kg ui key [OPTIONS] <KEYSTROKE>
 

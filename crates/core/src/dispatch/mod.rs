@@ -358,51 +358,168 @@ fn saved_program_change(op: &ProgramOp) -> bool {
 #[must_use]
 pub fn asks_person(op: &Op) -> bool {
     match op {
-        Op::Project(ProjectOp::Remove { .. })
-        | Op::Program(ProgramOp::Remove { .. })
-        | Op::Env(EnvOp::Set { .. } | EnvOp::Remove { .. })
-        | Op::SavedPrompt(SavedPromptOp::Delete { .. })
-        | Op::Thread(
-            ThreadOp::Delete { .. }
-            | ThreadOp::DeleteArchived
-            | ThreadOp::DeleteArchivedMany { .. }
-            | ThreadOp::EditSent { .. },
-        )
-        | Op::Automation(AutomationOp::Delete { .. }) => true,
-        Op::Thread(ThreadOp::Option { option, value, .. }) => {
+        Op::Project(op) => match op {
+            ProjectOp::Remove { .. } => true,
+            ProjectOp::List
+            | ProjectOp::Get { .. }
+            | ProjectOp::Add { .. }
+            | ProjectOp::SetProgram { .. }
+            | ProjectOp::Reorder { .. } => false,
+        },
+        Op::Program(op) => match op {
+            ProgramOp::Remove { .. } => true,
+            ProgramOp::Discover { .. }
+            | ProgramOp::AcpCatalog
+            | ProgramOp::List { .. }
+            | ProgramOp::Save { .. }
+            | ProgramOp::Rename { .. }
+            | ProgramOp::Pin { .. } => false,
+        },
+        Op::Env(op) => match op {
+            EnvOp::Set { .. } | EnvOp::Remove { .. } => true,
+            EnvOp::List { .. } => false,
+        },
+        Op::SavedPrompt(op) => match op {
+            SavedPromptOp::Delete { .. } => true,
+            SavedPromptOp::Add { .. }
+            | SavedPromptOp::Edit { .. }
+            | SavedPromptOp::Search { .. }
+            | SavedPromptOp::Star { .. }
+            | SavedPromptOp::Send { .. } => false,
+        },
+        Op::Thread(op) => thread_asks_person(op),
+        Op::Automation(op) => automation_asks_person(op),
+        Op::Preference(op) => match op {
+            PreferenceOp::Set { key, .. } => Slot::ALL
+                .iter()
+                .any(|slot| slot.preference() == key.as_str()),
+            PreferenceOp::Get { .. } => false,
+        },
+        Op::Plugin(op) => plugin_asks_person(op),
+        Op::Status { .. }
+        | Op::Guide { .. }
+        | Op::Skill(_)
+        | Op::Open
+        | Op::Environment(_)
+        | Op::Sidebar
+        | Op::Section(_)
+        | Op::Theme(_)
+        | Op::Settings(_)
+        | Op::Window(_)
+        | Op::Surface(_)
+        | Op::Keymap(_)
+        | Op::Instructions(_)
+        | Op::Ui(_)
+        | Op::Notify(_)
+        | Op::Browser(_)
+        | Op::Diff(_)
+        | Op::Preview(_)
+        | Op::Diagnostics(_)
+        | Op::Update(_)
+        | Op::Usage(_) => false,
+    }
+}
+
+fn thread_asks_person(op: &ThreadOp) -> bool {
+    match op {
+        ThreadOp::Delete { .. }
+        | ThreadOp::DeleteArchived
+        | ThreadOp::DeleteArchivedMany { .. }
+        | ThreadOp::EditSent { .. } => true,
+        ThreadOp::Option { option, value, .. } => {
             option == MODE_CATEGORY && ModeRisk::of(value, value)
         }
-        Op::Thread(ThreadOp::Run(run)) => crate::automation::risky_choices(&run.options),
-        Op::Automation(op @ (AutomationOp::Add { .. } | AutomationOp::Update { .. })) => {
+        ThreadOp::Run(run) => crate::automation::risky_choices(&run.options),
+        ThreadOp::Get { .. }
+        | ThreadOp::List { .. }
+        | ThreadOp::Stop { .. }
+        | ThreadOp::Cancel { .. }
+        | ThreadOp::Input { .. }
+        | ThreadOp::Resize { .. }
+        | ThreadOp::Screen { .. }
+        | ThreadOp::Scroll { .. }
+        | ThreadOp::Select { .. }
+        | ThreadOp::Copy { .. }
+        | ThreadOp::Report { .. }
+        | ThreadOp::Paste { .. }
+        | ThreadOp::Send { .. }
+        | ThreadOp::Queue { .. }
+        | ThreadOp::Unqueue { .. }
+        | ThreadOp::EditQueued { .. }
+        | ThreadOp::Steer { .. }
+        | ThreadOp::Continue { .. }
+        | ThreadOp::Terminal(_)
+        | ThreadOp::Turn(_)
+        | ThreadOp::Details { .. }
+        | ThreadOp::Links { .. }
+        | ThreadOp::Archive { .. }
+        | ThreadOp::Unarchive { .. }
+        | ThreadOp::SetPinned { .. }
+        | ThreadOp::Notify { .. }
+        | ThreadOp::Rename { .. }
+        | ThreadOp::Move { .. }
+        | ThreadOp::SetParent { .. }
+        | ThreadOp::MarkRead { .. }
+        | ThreadOp::Metadata { .. }
+        | ThreadOp::SetMetadata { .. }
+        | ThreadOp::Events { .. }
+        | ThreadOp::WaitEvent { .. }
+        | ThreadOp::Wait { .. }
+        | ThreadOp::Ask { .. }
+        | ThreadOp::Search { .. }
+        | ThreadOp::StartAgain { .. }
+        | ThreadOp::Tools { .. }
+        | ThreadOp::Files { .. }
+        | ThreadOp::CallTool { .. }
+        | ThreadOp::Interactions { .. } => false,
+    }
+}
+
+fn automation_asks_person(op: &AutomationOp) -> bool {
+    match op {
+        AutomationOp::Delete { .. } => true,
+        AutomationOp::Add { .. } | AutomationOp::Update { .. } => {
             crate::automation::risky_options(op)
         }
-        Op::Preference(PreferenceOp::Set { key, .. }) => Slot::ALL
-            .iter()
-            .any(|slot| slot.preference() == key.as_str()),
-        Op::Plugin(op) => plugin_asks_person(op),
-        _ => false,
+        AutomationOp::Run { .. }
+        | AutomationOp::Pause { .. }
+        | AutomationOp::Resume { .. }
+        | AutomationOp::List { .. }
+        | AutomationOp::Open { .. } => false,
     }
 }
 
 fn plugin_asks_person(op: &PluginOp) -> bool {
-    matches!(
-        op,
+    match op {
         PluginOp::Install { .. }
-            | PluginOp::Remove { .. }
-            | PluginOp::Dev { .. }
-            | PluginOp::Reload { .. }
-            | PluginOp::Update {
-                target: UpdateTarget::One(_),
-                ..
-            }
-            | PluginOp::Preview {
-                op: PluginPreviewOp::Start { .. },
-            }
-            | PluginOp::Use {
-                id: SlotChoice::Plugin(_),
-                ..
-            }
-    )
+        | PluginOp::Remove { .. }
+        | PluginOp::Preview {
+            op: PluginPreviewOp::Start { .. },
+        }
+        | PluginOp::Use {
+            id: SlotChoice::Plugin(_),
+            ..
+        } => true,
+        PluginOp::Reload { .. } | PluginOp::Dev { .. } => false,
+        PluginOp::Update { target, .. } => match target {
+            UpdateTarget::One(_) | UpdateTarget::All => false,
+        },
+        PluginOp::CancelInstall | PluginOp::Start => false,
+        PluginOp::Cli { .. } | PluginOp::Command { .. } => false,
+        PluginOp::New { .. } | PluginOp::Check { .. } | PluginOp::Share { .. } => false,
+        PluginOp::Preview {
+            op: PluginPreviewOp::Stop { .. } | PluginPreviewOp::List,
+        } => false,
+        PluginOp::Logs { .. } | PluginOp::Types { .. } | PluginOp::List => false,
+        PluginOp::Outdated => false,
+        PluginOp::Index { .. } | PluginOp::Search { .. } => false,
+        PluginOp::Enable { .. } | PluginOp::Disable { .. } | PluginOp::Rail { .. } => false,
+        PluginOp::Config { .. } => false,
+        PluginOp::Use {
+            id: SlotChoice::Kagan,
+            ..
+        } => false,
+    }
 }
 
 pub(crate) fn inline(op: &Op, requester: Option<&Requester>) -> bool {

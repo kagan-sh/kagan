@@ -793,7 +793,7 @@ A plugin surface is a left tool, a center page, or a right tab its manifest decl
 
 ## Ui
 
-`kg ui` drives the native window without the operating system's mouse or keyboard, including while the window is in the background [docs:ui-driver]. Input goes through the window's own event dispatch [docs:ui-driver] [docs:architecture]. `--window` is a zero-based index into kagan's own open windows (the main and About windows); the default is 0 [docs:ui-driver]. The app must already be running with a window; `Open` installs the driver [docs:ui-driver]. Synthetic input cannot answer a person-only approval or run any action that asks the person when it comes over the socket: `HostClient::dispatch` refuses every op `kg_core::asks_person` names, and setup consent, question answers, question cancellation and update install refuse too, with `invalid` and the person-only message [docs:ui-driver] [docs:architecture]. Actions that ask nothing still run. A pending page snapshot or action does not hold the workspace queue, so a person can answer an approval while it waits.
+`kg ui` drives the native window without the operating system's mouse or keyboard, including while the window is in the background [docs:ui-driver]. Input goes through the window's own event dispatch [docs:ui-driver] [docs:architecture]. `--window` is a zero-based index into kagan's own open windows (the main and About windows); the default is 0 [docs:ui-driver]. The app must already be running with a window; `Open` installs the driver [docs:ui-driver]. Every key a `kg ui` command sends takes effect before the command returns: a key that would start a two-key shortcut is flushed while synthetic input is still marked, so the replay timer, the person's next key or a window change never makes it run later, and a key that would reach a person-only action is refused during that flush. A two-key shortcut is sent in one command, such as `kg ui key "f7 f8"`; the first key alone is not carried to the next command. Synthetic input cannot answer a person-only approval or run any action that asks the person when it comes over the socket: `HostClient::dispatch` refuses every op `kg_core::asks_person` names, and setup consent, question answers, question cancellation and update install refuse too, with `invalid` and the person-only message [docs:ui-driver] [docs:architecture]. Plugin reload, dev and update of one plugin are not on that list because they ask through the core approval path only when the plugin's powers grow; that approval still waits for the person, never `kg ui`. Actions that ask nothing still run. A pending page snapshot or action does not hold the workspace queue, so a person can answer an approval while it waits.
 
 ### `Snapshot`
 
@@ -828,8 +828,8 @@ A plugin surface is a left tool, a center page, or a right tab its manifest decl
 
 ### `Key`
 
-- **Changes**: sends a keystroke such as escape or a shortcut [docs:ui-driver] [book:cli].
-- **Refused when**: the person-only message above [docs:ui-driver] — `invalid` [op/]. A key name that is neither one character nor a named key such as `escape`, `enter` or `f5` — `invalid`, and nothing is sent.
+- **Changes**: sends one keystroke, or a two-key shortcut as both keys separated by spaces such as `f7 f8` [docs:ui-driver] [book:cli]. Every key takes effect before the command returns; a key that starts a longer shortcut is flushed under the synthetic mark and no pending key survives the command, so the replay timer, the person's next key or a window change cannot run it later.
+- **Refused when**: the person-only message above, including a held key that would answer the person when flushed [docs:ui-driver] — `invalid` [op/]. A key name that is neither one character nor a named key such as `escape`, `enter` or `f5` — `invalid`, and nothing is sent.
 
 ### `Attach`
 

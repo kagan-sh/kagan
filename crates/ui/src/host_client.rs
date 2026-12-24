@@ -8,7 +8,7 @@ use kg_core::{
     WorkspaceSnapshot,
 };
 use kg_domain::{
-    Environment, EnvironmentId, ExtraTerminal, Forks, Keymap, MessageOrigin, Op, OpError, OpResult,
+    Environment, EnvironmentId, ExtraTerminal, Forks, Keymap, Op, OpError, OpResult,
     PendingInteraction, PendingInteractionId, Project, ProjectId, QueuedMessage, Sidebar, Thread,
     ThreadId, ThreadIndicator, ThreadStatus, Timestamp,
 };
@@ -151,25 +151,6 @@ impl HostClient {
         match &self.transport {
             HostTransport::InProcess(workspace) => self.relay(workspace.dispatch(op), cx),
             HostTransport::Remote(remote) => remote.dispatch(op, cx),
-        }
-    }
-
-    pub fn dispatch_with_origin(
-        &self,
-        op: Op,
-        origin: MessageOrigin,
-        cx: &mut App,
-    ) -> Task<Result<OpResult, OpError>> {
-        if kg_core::asks_person(&op) && crate::synthetic::refuse_for_person() {
-            return Task::ready(Err(OpError::Invalid(kg_domain::UI_PERSON_ONLY.into())));
-        }
-        match &self.transport {
-            HostTransport::InProcess(workspace) => {
-                self.relay(workspace.dispatch_with_origin(op, origin), cx)
-            }
-            HostTransport::Remote(_) => Task::ready(Err(OpError::Invalid(
-                "custom message origins over remote host are not supported yet".into(),
-            ))),
         }
     }
 

@@ -133,10 +133,17 @@ async fn drive(op: UiOp, cx: &mut gpui::AsyncApp) -> Result<OpResult, OpError> {
 fn drive_native(op: UiOp, cx: &mut gpui::AsyncApp) -> Result<OpResult, OpError> {
     let _armed = crate::synthetic::arm();
     let index = window_index(&op);
+    let sends_keys = matches!(&op, UiOp::Key { .. } | UiOp::Type { .. });
     let handle = cx.update(|cx| window_at(cx, index).ok_or_else(|| missing_window(cx, index)))?;
     let result = cx
         .update_window(handle, |_, window, cx| {
-            crate::synthetic::with_active(|| run_op(op, window, cx))
+            crate::synthetic::with_active(|| {
+                let result = run_op(op, window, cx);
+                if sends_keys {
+                    crate::ui_dispatch::flush_pending(window, cx);
+                }
+                result
+            })
         })
         .map_err(|_| closed())?;
     if crate::synthetic::take_person_blocked() {

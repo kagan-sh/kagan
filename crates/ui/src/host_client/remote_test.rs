@@ -10,9 +10,9 @@ use std::time::Duration;
 use gpui::{Task, TestAppContext};
 use kg_core::CoreEventItem;
 use kg_domain::{
-    Event, EventKind, Link, MessageOrigin, Op, OpError, OpResult, PendingInteraction,
-    PendingInteractionId, PluginId, PreferenceOp, ProjectId, Thread, ThreadId, ThreadIndicator,
-    ThreadMark, ThreadNotify, ThreadStatus, Timestamp, Visibility, prefs,
+    Event, EventKind, Link, Op, OpError, OpResult, PendingInteraction, PendingInteractionId,
+    PreferenceOp, ProjectId, Thread, ThreadId, ThreadIndicator, ThreadMark, ThreadNotify,
+    ThreadStatus, Timestamp, Visibility, prefs,
 };
 use kg_protocol::{
     AnswerTarget, ClientFrame, FrameResult, GridSnapshot, HostEvent, HostFrame, MAX_FRAME_BYTES,
@@ -550,36 +550,6 @@ async fn remote_client_bumps_generation_when_pending_changes(cx: &mut TestAppCon
         4
     );
     assert!(cx.update(|cx| HostClient::global(cx).needs_a_person(&pending_id, cx)));
-    server.join().unwrap();
-}
-
-#[gpui::test]
-fn remote_client_refuses_custom_message_origins(cx: &mut TestAppContext) {
-    let _data = setup(cx);
-    let (addr, server) = spawn_server(None, |mut stream, mut reader| {
-        let frame: ClientFrame = read_frame(&mut reader);
-        let ClientFrame::Dispatch { id, .. } = frame else {
-            panic!("expected a dispatch");
-        };
-        reply_done(&mut stream, id);
-    });
-    cx.update(|cx| HostClient::connect_remote(loopback(addr, None), cx).unwrap());
-    let origin = MessageOrigin::Plugin {
-        plugin_id: PluginId("dev.test.plugin".into()),
-        user_gesture: true,
-    };
-    let refused =
-        cx.update(|cx| HostClient::global(cx).dispatch_with_origin(Op::Sidebar, origin, cx));
-    let error = cx.foreground_executor().block_test(refused).unwrap_err();
-    assert!(
-        matches!(error, OpError::Invalid(ref message) if message.contains("not supported")),
-        "{error:?}"
-    );
-    let normal = cx.update(|cx| HostClient::global(cx).dispatch(Op::Sidebar, cx));
-    assert!(matches!(
-        cx.foreground_executor().block_test(normal).unwrap(),
-        OpResult::Done
-    ));
     server.join().unwrap();
 }
 

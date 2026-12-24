@@ -107,18 +107,6 @@ fn plugin_person_only_ops() -> Vec<Op> {
             id: PluginId("dev.missing".into()),
             thread_id: None,
         }),
-        Op::Plugin(PluginOp::Dev {
-            path: PathBuf::from("missing"),
-            thread_id: None,
-        }),
-        Op::Plugin(PluginOp::Reload {
-            id: PluginId("dev.missing".into()),
-            thread_id: None,
-        }),
-        Op::Plugin(PluginOp::Update {
-            target: UpdateTarget::One(PluginId("dev.missing".into())),
-            thread_id: None,
-        }),
         Op::Plugin(PluginOp::Preview {
             op: PluginPreviewOp::Start {
                 path: PathBuf::from("missing"),
@@ -229,6 +217,18 @@ fn synthetic_input_still_runs_operations_that_ask_nothing(cx: &mut TestAppContex
             id: ThreadId("thr_missing".into()),
             option: "model".into(),
             value: "opus".into(),
+        }),
+        Op::Plugin(PluginOp::Reload {
+            id: PluginId("dev.missing".into()),
+            thread_id: None,
+        }),
+        Op::Plugin(PluginOp::Dev {
+            path: PathBuf::from("missing"),
+            thread_id: None,
+        }),
+        Op::Plugin(PluginOp::Update {
+            target: UpdateTarget::One(PluginId("dev.missing".into())),
+            thread_id: None,
         }),
     ];
     for op in allowed {

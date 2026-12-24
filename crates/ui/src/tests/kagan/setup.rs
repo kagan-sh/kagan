@@ -409,6 +409,8 @@ fn kg_ui_cannot_approve_a_setup_script_by_click_or_enter(cx: &mut TestAppContext
     cx.run_until_parked();
     assert!(shown(cx, &kagan).is_none());
     assert!(worktree_dirs(data.path()).is_empty());
+    assert_eq!(label(cx, window, "start"), "Start");
+    assert!(!shows(cx, window, "setup-failure"));
 
     cx.update_window(window, |_, window, cx| {
         kagan.update(cx, |kagan, cx| kagan.focus_start_form(window, cx));
@@ -428,6 +430,8 @@ fn kg_ui_cannot_approve_a_setup_script_by_click_or_enter(cx: &mut TestAppContext
     cx.run_until_parked();
     assert!(shown(cx, &kagan).is_none());
     assert!(worktree_dirs(data.path()).is_empty());
+    assert_eq!(label(cx, window, "start"), "Start");
+    assert!(!shows(cx, window, "setup-failure"));
 
     click(cx, window, "setup-run");
     wait_until(cx, |cx| shown(cx, &kagan).is_some());
