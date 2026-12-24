@@ -29,6 +29,7 @@ impl WorkspaceHandle {
             next_watcher: AtomicU64::new(0),
             pending_events: Mutex::new(std::collections::VecDeque::new()),
             publisher: Mutex::new(()),
+            event_writer: tokio::sync::Mutex::new(()),
         };
         Self {
             shared: Arc::new(shared),
@@ -250,6 +251,7 @@ impl WorkspaceHandle {
             .iter()
             .any(|kind| matches!(kind, kg_domain::EventKind::Started));
         let thread_id = id.clone();
+        let _writer = self.shared.event_writer.lock().await;
         let (project_id, events) = database
             .call(move |store| {
                 let project_id =
@@ -266,6 +268,7 @@ impl WorkspaceHandle {
                 Ok((project_id, events))
             })
             .await?;
+        self.hold(Hold::EventSaved).await;
         let seqs: Vec<u64> = events.iter().map(|event| event.seq).collect();
         let structural = events.iter().any(|event| {
             matches!(

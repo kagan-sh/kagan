@@ -1,4 +1,4 @@
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use gpui::TestAppContext;
 use kg_core::{PluginRequest, Workspace};
@@ -1630,6 +1630,58 @@ fn setting_writes_keep_the_order_they_were_sent_in() {
         let now = live.host.read(&()).settings(&id)[0].2.clone();
         assert_eq!(now, json!(2));
     }
+}
+
+#[test]
+fn a_setting_saved_second_is_not_remembered_first() {
+    let dir = real_script_plugin(
+        "dev.test.settings",
+        &json!({ "settings": { "n": { "type": "number", "title": "N", "default": 0 } } }),
+        "const n = 1;",
+    );
+    let live = real_host(&[installed_at(dir.path())]);
+    let id = PluginId("dev.test.settings".into());
+    let set = |value: u32| {
+        crate::host::dispatch(
+            &live.host,
+            PluginRequest::Plugin(
+                PluginOp::Config {
+                    id: id.clone(),
+                    op: ConfigOp::Set {
+                        key: "n".into(),
+                        value: Some(json!(value)),
+                    },
+                    thread_id: None,
+                },
+                None,
+            ),
+        )
+    };
+    let remembered = || live.host.read(&()).settings(&id)[0].2.clone();
+    let (release, held) = async_channel::bounded::<()>(1);
+    live.host.update(&mut (), |host, _| {
+        host.holds.insert(crate::host::Hold::Saved, held);
+    });
+    let one = set(1);
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while live
+        .host
+        .read(&())
+        .holds
+        .contains_key(&crate::host::Hold::Saved)
+    {
+        assert!(Instant::now() < deadline, "the first save never landed");
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    let two = set(2);
+    let passed = Instant::now() + Duration::from_millis(200);
+    while remembered() != json!(2) && Instant::now() < passed {
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    drop(release);
+    futures::executor::block_on(one).unwrap();
+    futures::executor::block_on(two).unwrap();
+    assert_eq!(remembered(), json!(2));
 }
 
 #[test]

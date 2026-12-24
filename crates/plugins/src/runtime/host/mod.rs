@@ -116,6 +116,7 @@ pub(crate) enum Hold {
     Keep,
     Commit,
     Write,
+    Saved,
     Activation,
     Lifecycle,
     PreviewStart,

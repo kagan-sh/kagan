@@ -662,6 +662,65 @@ fn tokio_many_writers_to_one_thread_keep_its_log_order() {
 }
 
 #[test]
+fn tokio_an_event_saved_second_is_not_announced_first() {
+    let runtime = threads();
+    let dir = tempfile::tempdir().expect("temp dir");
+    let project = seed_project(dir.path());
+    let workspace = open(&runtime, dir.path());
+    let handle = workspace.handle();
+    let OpResult::Thread(thread) = runtime
+        .block_on(handle.dispatch(run(project, &self_program())))
+        .expect("run dispatches")
+    else {
+        panic!("thread");
+    };
+    let write = || {
+        let id = thread.id.clone();
+        handle.spawn(move |handle| async move {
+            handle
+                .events(id, vec![kg_domain::EventKind::TurnStarted])
+                .await
+                .expect("event is written");
+        })
+    };
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let heard = seen.clone();
+    let _subscription = handle.subscribe(move |event| {
+        if let WorkspaceEvent::Event { event, .. } = event {
+            heard.lock().expect("order list").push(event.seq);
+        }
+    });
+    let (release, held) = async_channel::bounded(1);
+    let (reached, saved) = async_channel::bounded(1);
+    handle
+        .update(|workspace, _| {
+            workspace.holds.insert(Hold::EventSaved, held);
+            workspace.hold_reached.insert(Hold::EventSaved, reached);
+        })
+        .expect("hold is set");
+    let first = write();
+    runtime.block_on(saved.recv()).expect("first is saved");
+    handle
+        .update(|workspace, _| {
+            workspace.holds.remove(&Hold::EventSaved);
+            workspace.hold_reached.remove(&Hold::EventSaved);
+        })
+        .expect("hold is cleared");
+    let mut second = write();
+    let _ = runtime
+        .block_on(async { tokio::time::timeout(Duration::from_millis(200), &mut second).await });
+    drop(release);
+    runtime.block_on(first);
+    let announced = Instant::now() + Duration::from_secs(10);
+    while seen.lock().expect("order list").len() < 2 {
+        assert!(Instant::now() < announced, "both events are announced");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let seen = seen.lock().expect("order list");
+    assert!(seen.is_sorted(), "announced out of log order: {seen:?}");
+}
+
+#[test]
 fn tokio_work_on_the_workspace_stays_on_one_thread() {
     let runtime = threads();
     let dir = tempfile::tempdir().expect("temp dir");
