@@ -5,14 +5,16 @@ pub(super) mod ground;
 use crate::kagan::shell::ground::{corner_masks, page_ground};
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, App, Context, Hsla, InteractiveElement as _, IntoElement, ParentElement as _, Role,
-    SharedString, StatefulInteractiveElement as _, Styled as _, Window, div, px,
+    AnyElement, App, Context, FontWeight, Hsla, InteractiveElement as _, IntoElement,
+    ParentElement as _, Role, SharedString, StatefulInteractiveElement as _, Styled as _, Window,
+    div, px,
 };
 use kg_kit::component::ActiveTheme as _;
 use kg_kit::component::{Icon, IconName, Sizable as _, h_flex, v_flex};
 
 use super::Kagan;
-use crate::design::{self, SpaceScale as _, TypeScale as _, radius, space};
+use crate::design::geometry::shell::{HEADER_PLACE_MIN_W, HEADER_TITLE_MIN_W};
+use crate::design::{self, SpaceScale as _, TypeScale as _, radius, space, text_width};
 use crate::kagan::screen::state::Center;
 use crate::kagan::screen::state::Shown;
 use crate::theme::SpaceStep;
@@ -34,59 +36,7 @@ impl Kagan {
         let thread = id
             .and_then(|id| self.record(&id, cx))
             .filter(|_| self.thread_visible(cx));
-        let project = thread
-            .as_ref()
-            .and_then(|thread| self.sidebar.read(cx).project(&thread.project_id))
-            .map(|project| project.name.clone());
-        let renaming = self.title.rename.is_some();
-        // A chat names its branch under the box, so the header does not say it a second time.
-        let words = if matches!(self.screen.current(), Center::Work(Shown::Chat(_))) {
-            None
-        } else {
-            thread
-                .as_ref()
-                .and_then(|thread| super::place::of(thread, cx))
-                .map(|place| place.words())
-        };
-        let place = match (project, words) {
-            (Some(project), Some(words)) => Some(format!("{project} · {words}")),
-            (project, words) => project.or(words),
-        };
-        let heading = h_flex()
-            .id("thread-heading")
-            .ui_container()
-            .flex_1()
-            .min_w_0()
-            .items_center()
-            .gap_sm(cx)
-            .when_some(thread.as_ref(), |row, thread| {
-                // The field takes the row while it is open; otherwise the title and project each
-                // keep a readable minimum and shrink before either erases the other.
-                row.child(
-                    div()
-                        .when(renaming, |room| room.flex_1().min_w_0())
-                        .when(!renaming, |room| {
-                            room.flex_initial()
-                                .min_w(px(crate::design::geometry::shell::HEADER_TITLE_MIN_W))
-                                .max_w_full()
-                        })
-                        .child(self.title_line(thread, cx)),
-                )
-            })
-            .when_some(place, |row, place| {
-                row.child(
-                    div()
-                        .id("thread-place")
-                        .ui_observe_as(Facts::label("Place", place.clone()))
-                        .flex_initial()
-                        .min_w(px(crate::design::geometry::shell::HEADER_PLACE_MIN_W))
-                        .max_w(px(crate::design::fixed::HEADER_PROJECT))
-                        .text_ellipsis()
-                        .type_caption(cx)
-                        .text_color(cx.theme().muted_foreground)
-                        .child(place),
-                )
-            });
+        let heading = self.heading(thread.as_ref(), window, cx);
         if let Some(thread) = thread.as_ref() {
             let first = if thread.archived_at.is_some() {
                 crate::design::tab_stop(window, cx, "restore-focus")
@@ -115,7 +65,6 @@ impl Kagan {
                 div()
                     .id("header-actions")
                     .flex()
-                    .flex_shrink_0()
                     .items_center()
                     .gap(px(space(SpaceStep::Sm, cx)))
                     .children(controls)
@@ -124,6 +73,74 @@ impl Kagan {
                         ..Facts::button("Header actions")
                     }),
             )
+            .into_any_element()
+    }
+
+    fn heading(
+        &self,
+        thread: Option<&kg_domain::Thread>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let project = thread
+            .and_then(|thread| self.sidebar.read(cx).project(&thread.project_id))
+            .map(|project| project.name.clone());
+        let renaming = self.title.rename.is_some();
+        // A chat names its branch under the box, so the header does not say it a second time.
+        let words = if matches!(self.screen.current(), Center::Work(Shown::Chat(_))) {
+            None
+        } else {
+            thread
+                .and_then(|thread| super::place::of(thread, cx))
+                .map(|place| place.words())
+        };
+        let place = match (project, words) {
+            (Some(project), Some(words)) => Some(format!("{project} · {words}")),
+            (project, words) => project.or(words),
+        };
+        let family = cx.theme().font_family.clone();
+        let title_min = thread.map_or(0., |thread| {
+            let size = crate::theme::type_body(cx);
+            text_width(&thread.title, &family, size, FontWeight::SEMIBOLD, window)
+                .min(HEADER_TITLE_MIN_W)
+        });
+        let place_min = place.as_ref().map_or(0., |place| {
+            let size = crate::theme::type_caption(cx);
+            text_width(place, &family, size, FontWeight::NORMAL, window).min(HEADER_PLACE_MIN_W)
+        });
+        h_flex()
+            .id("thread-heading")
+            .ui_container()
+            .flex_1()
+            .min_w_0()
+            .items_center()
+            .gap_sm(cx)
+            .when_some(thread, |row, thread| {
+                // The field takes the row while it is open; otherwise the title and project shrink
+                // together, and a minimum wider than a short name would leave a gap beside it.
+                row.child(
+                    div()
+                        .when(renaming, |room| room.flex_1().min_w(px(HEADER_TITLE_MIN_W)))
+                        .when(!renaming, |room| {
+                            room.flex_initial().min_w(px(title_min)).max_w_full()
+                        })
+                        .child(self.title_line(thread, cx)),
+                )
+            })
+            .when_some(place, |row, place| {
+                row.child(
+                    div()
+                        .id("thread-place")
+                        .ui_observe_as(Facts::label("Place", place.clone()))
+                        .flex_initial()
+                        .min_w(px(place_min))
+                        .max_w(px(crate::design::fixed::HEADER_PROJECT))
+                        .text_ellipsis()
+                        .type_caption(cx)
+                        .text_color(cx.theme().muted_foreground)
+                        .child(place),
+                )
+            })
             .into_any_element()
     }
 
@@ -161,7 +178,7 @@ impl Kagan {
         let size = crate::theme::type_caption(cx);
         design::fixed::ICON_SLOT
             + design::fixed::GAP_ICON
-            + crate::design::text_width(&line, &family, size, gpui::FontWeight::NORMAL, window)
+            + text_width(&line, &family, size, FontWeight::NORMAL, window)
             + space(SpaceStep::Sm, cx)
     }
 

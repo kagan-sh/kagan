@@ -6,8 +6,8 @@ use serde_json::json;
 
 use super::{height_of, narrow, origin_x, run, wide};
 use crate::tests::kagan::{
-    add_project, bounds_of, click, clipped_of, label, open_with_plugins_then, role_of, selected_of,
-    show_panels, shows, value_of, wait_until,
+    add_project, bounds_of, chord, click, clipped_of, label, open_with_plugins_then, role_of,
+    selected_of, show_panels, shows, value_of, wait_until,
 };
 use crate::tests::plugin::{insert_plugin, plugin, write_plugin_files};
 
@@ -349,10 +349,13 @@ fn three_header_commands_fit_a_narrow_header_with_the_panels_open(cx: &mut TestA
         shows(cx, window, "sidebar-pane") && shows(cx, window, "right-overlay-panel"),
         "the side panels are not open"
     );
-    for (case, project, plugin, natural) in [
-        ("long place", &long, PLUGIN, &word_widths),
-        ("short place", &short, PLUGIN, &word_widths),
-        ("icons", &long, ICONS, &icon_widths),
+    let mut at = short.id.clone();
+    let shortens = "A thread title long enough to shorten";
+    for (case, title, project, plugin, natural) in [
+        ("long place", shortens, &long, PLUGIN, &word_widths),
+        ("short title", "Fix login", &long, PLUGIN, &word_widths),
+        ("short place", shortens, &short, PLUGIN, &word_widths),
+        ("icons", shortens, &long, ICONS, &icon_widths),
     ] {
         if plugin == ICONS {
             run(
@@ -363,7 +366,18 @@ fn three_header_commands_fit_a_narrow_header_with_the_panels_open(cx: &mut TestA
             )
             .unwrap();
         }
-        move_thread(cx, &thread, project);
+        run(
+            cx,
+            Op::Thread(ThreadOp::Rename {
+                id: thread.clone(),
+                title: title.into(),
+            }),
+        )
+        .unwrap();
+        if at != project.id {
+            move_thread(cx, &thread, project);
+            at = project.id.clone();
+        }
         let expected = project.name.clone();
         let ids = [
             "thread-title".to_owned(),
@@ -380,6 +394,15 @@ fn three_header_commands_fit_a_narrow_header_with_the_panels_open(cx: &mut TestA
                 && value_of(cx, window, "thread-place")
                     .is_some_and(|place| place.starts_with(&expected))
         });
+        cx.run_until_parked();
         assert_header_fits(cx, window, case, &ids, natural, whole);
     }
+
+    cx.simulate_keystrokes(window, &chord("RenameThread"));
+    wait_until(cx, |cx| shows(cx, window, "thread-title-input"));
+    let field = f32::from(bounds_of(cx, window, "thread-title-input").size.width);
+    assert!(
+        field >= crate::design::geometry::shell::HEADER_TITLE_MIN_W - 0.5,
+        "the rename field is {field} points"
+    );
 }

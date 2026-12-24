@@ -1390,28 +1390,33 @@ fn a_longer_thread_title_moves_its_project_right(cx: &mut TestAppContext) {
     click(cx, window, &format!("thread-{}", id.0));
     cx.run_until_parked();
     let short = f32::from(bounds_of(cx, window, "thread-place").origin.x);
-    let renamed = cx.update(|cx| {
-        Workspace::dispatch(
-            Op::Thread(ThreadOp::Rename {
-                id: id.clone(),
-                title: "Panels door".into(),
-            }),
-            cx,
-        )
-    });
-    cx.foreground_executor().block_test(renamed).unwrap();
-    cx.run_until_parked();
+    let rename = |cx: &mut TestAppContext, title: &str| {
+        let op = Op::Thread(ThreadOp::Rename {
+            id: id.clone(),
+            title: title.into(),
+        });
+        let renamed = cx.update(|cx| Workspace::dispatch(op, cx));
+        cx.foreground_executor().block_test(renamed).unwrap();
+        cx.run_until_parked();
+    };
+    let want = cx.update(|cx| crate::theme::space(crate::theme::SpaceStep::Sm, cx));
+    rename(cx, "Hi");
+    let title = f32::from(bounds_of(cx, window, "thread-title").size.width);
+    assert!(
+        title < 30.,
+        "a two-letter title takes {title} points, so a gap follows it"
+    );
+    rename(cx, "Panels door");
+    let gap = gap_beside_the_title(cx, window);
+    assert!(
+        (gap - want).abs() < 1.,
+        "the project starts {gap} after the title, not the {want}-point gap beside it"
+    );
     let long = f32::from(bounds_of(cx, window, "thread-place").origin.x);
     assert!(
         long > short + 20.,
         "the longer title moved its project from {short} to {long}, so the header keeps an empty \
          column beside a short one"
-    );
-    let gap = gap_beside_the_title(cx, window);
-    let want = cx.update(|cx| crate::theme::space(crate::theme::SpaceStep::Sm, cx));
-    assert!(
-        (gap - want).abs() < 1.,
-        "the project starts {gap} after the title, not the {want}-point gap beside it"
     );
 }
 
