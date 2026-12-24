@@ -903,15 +903,56 @@ async fn a_slow_agy_is_stopped_and_says_so(cx: &mut TestAppContext) {
     );
 }
 
+struct OpenCode {
+    _fixture: Fixture,
+    endpoint: Endpoint,
+    dir: PathBuf,
+}
+
+impl OpenCode {
+    async fn new(cx: &mut TestAppContext) -> Self {
+        let fixture = Fixture::new(cx).await;
+        let endpoint = opencode_endpoint();
+        let dir = opencode_dir(&fixture);
+        Self {
+            _fixture: fixture,
+            endpoint,
+            dir,
+        }
+    }
+
+    async fn refresh(&self, cx: &mut TestAppContext) -> UsageView {
+        point_at_opencode(cx, Some(&self.dir), &self.endpoint.url);
+        set_enabled(cx, true).await;
+        show(cx, UsageOp::Refresh).await
+    }
+}
+
+fn seed_opencode2(dir: &Path, integration: &str, value: &Value) {
+    let db = opencode2_db(dir);
+    insert_credential(&db, "c1", integration, value, 1, 10);
+}
+
+fn seed_opencode1(
+    dir: &Path,
+    email: &str,
+    url: &str,
+    token: &str,
+    expiry: Option<i64>,
+    org: Option<&str>,
+) {
+    opencode1_db(dir, email, url, token, expiry, org);
+}
+
+fn write_auth(dir: &Path, auth: Value) {
+    std::fs::write(dir.join("auth.json"), auth.to_string()).unwrap();
+}
+
 #[gpui::test]
 async fn opencode_oauth_shows_three_windows_and_sends_the_org_header(cx: &mut TestAppContext) {
-    let fixture = Fixture::new(cx).await;
-    let endpoint = opencode_endpoint();
-    let dir = opencode_dir(&fixture);
-    let db = opencode2_db(&dir);
-    insert_credential(
-        &db,
-        "c1",
+    let open = OpenCode::new(cx).await;
+    seed_opencode2(
+        &open.dir,
         "opencode-go",
         &oauth_value(
             "oauth-token-1",
@@ -920,14 +961,8 @@ async fn opencode_oauth_shows_three_windows_and_sends_the_org_header(cx: &mut Te
             "https://opencode.ai/console",
             far_future() * 1000,
         ),
-        1,
-        10,
     );
-    drop(db);
-    point_at_opencode(cx, Some(&dir), &endpoint.url);
-    set_enabled(cx, true).await;
-
-    let view = show(cx, UsageOp::Refresh).await;
+    let view = open.refresh(cx).await;
     let account = opencode(&view).expect("opencode account");
     assert_eq!(account.status, UsageStatus::Ok);
     assert_eq!(account.email.as_deref(), Some("person@example.test"));
@@ -940,8 +975,8 @@ async fn opencode_oauth_shows_three_windows_and_sends_the_org_header(cx: &mut Te
     assert_eq!(account.windows[0].resets_at, Some(4_070_926_800));
     assert_eq!(account.windows[1].resets_at, Some(4_071_254_400));
     assert_eq!(account.windows[2].resets_at, Some(4_073_587_200));
-    assert_eq!(endpoint.hits(), 1);
-    let head = endpoint.last_head().to_ascii_lowercase();
+    assert_eq!(open.endpoint.hits(), 1);
+    let head = open.endpoint.last_head().to_ascii_lowercase();
     assert!(head.starts_with("get /inference/go/v1/usage "), "{head}");
     assert!(
         head.contains("authorization: bearer oauth-token-1"),
@@ -955,22 +990,17 @@ async fn opencode_oauth_shows_three_windows_and_sends_the_org_header(cx: &mut Te
 
 #[gpui::test]
 async fn opencode2_key_uses_the_zen_endpoint_and_wins_over_opencode(cx: &mut TestAppContext) {
-    let fixture = Fixture::new(cx).await;
-    let endpoint = opencode_endpoint();
-    let dir = opencode_dir(&fixture);
-    let db = opencode2_db(&dir);
+    let open = OpenCode::new(cx).await;
+    let db = opencode2_db(&open.dir);
     insert_credential(&db, "c1", "opencode-go", &key_value("go-key-1"), 1, 5);
     insert_credential(&db, "c2", "opencode", &key_value("other-key-1"), 1, 20);
     drop(db);
-    point_at_opencode(cx, Some(&dir), &endpoint.url);
-    set_enabled(cx, true).await;
-
-    let view = show(cx, UsageOp::Refresh).await;
+    let view = open.refresh(cx).await;
     let account = opencode(&view).expect("opencode account");
     assert_eq!(account.status, UsageStatus::Ok);
     assert_eq!(account.email, None);
     assert_eq!(account.plan.as_deref(), Some("Go"));
-    let head = endpoint.last_head().to_ascii_lowercase();
+    let head = open.endpoint.last_head().to_ascii_lowercase();
     assert!(head.starts_with("get /zen/go/v1/usage "), "{head}");
     assert!(head.contains("authorization: bearer go-key-1"), "{head}");
     assert!(!head.contains("x-opencode-org-id"), "{head}");
@@ -979,10 +1009,8 @@ async fn opencode2_key_uses_the_zen_endpoint_and_wins_over_opencode(cx: &mut Tes
 
 #[gpui::test]
 async fn opencode2_active_row_wins_over_a_newer_inactive_row(cx: &mut TestAppContext) {
-    let fixture = Fixture::new(cx).await;
-    let endpoint = opencode_endpoint();
-    let dir = opencode_dir(&fixture);
-    let db = opencode2_db(&dir);
+    let open = OpenCode::new(cx).await;
+    let db = opencode2_db(&open.dir);
     insert_credential(&db, "c1", "opencode-go", &key_value("active-key-1"), 1, 10);
     insert_credential(
         &db,
@@ -993,11 +1021,8 @@ async fn opencode2_active_row_wins_over_a_newer_inactive_row(cx: &mut TestAppCon
         20,
     );
     drop(db);
-    point_at_opencode(cx, Some(&dir), &endpoint.url);
-    set_enabled(cx, true).await;
-
-    show(cx, UsageOp::Refresh).await;
-    let head = endpoint.last_head().to_ascii_lowercase();
+    open.refresh(cx).await;
+    let head = open.endpoint.last_head().to_ascii_lowercase();
     assert!(
         head.contains("authorization: bearer active-key-1"),
         "{head}"
@@ -1007,67 +1032,50 @@ async fn opencode2_active_row_wins_over_a_newer_inactive_row(cx: &mut TestAppCon
 
 #[gpui::test]
 async fn opencode2_signed_out_ignores_a_stale_auth_json(cx: &mut TestAppContext) {
-    let fixture = Fixture::new(cx).await;
-    let endpoint = opencode_endpoint();
-    let dir = opencode_dir(&fixture);
-    drop(opencode2_db(&dir));
-    std::fs::write(
-        dir.join("auth.json"),
-        json!({ "opencode-go": { "type": "api", "key": "stale-key-1" } }).to_string(),
-    )
-    .unwrap();
-    point_at_opencode(cx, Some(&dir), &endpoint.url);
-    set_enabled(cx, true).await;
-
-    let view = show(cx, UsageOp::Refresh).await;
+    let open = OpenCode::new(cx).await;
+    drop(opencode2_db(&open.dir));
+    write_auth(
+        &open.dir,
+        json!({ "opencode-go": { "type": "api", "key": "stale-key-1" } }),
+    );
+    let view = open.refresh(cx).await;
     assert!(opencode(&view).is_none());
-    assert_eq!(endpoint.hits(), 0);
+    assert_eq!(open.endpoint.hits(), 0);
 }
 
 #[gpui::test]
 async fn opencode2_without_a_credential_table_is_signed_out(cx: &mut TestAppContext) {
-    let fixture = Fixture::new(cx).await;
-    let endpoint = opencode_endpoint();
-    let dir = opencode_dir(&fixture);
-    let db = rusqlite::Connection::open(dir.join("opencode.db")).unwrap();
+    let open = OpenCode::new(cx).await;
+    let db = rusqlite::Connection::open(open.dir.join("opencode.db")).unwrap();
     db.execute_batch(
         "CREATE TABLE migration (id TEXT PRIMARY KEY);
          INSERT INTO migration (id) VALUES ('20260805200742_import_legacy_credentials');",
     )
     .unwrap();
     drop(db);
-    point_at_opencode(cx, Some(&dir), &endpoint.url);
-    set_enabled(cx, true).await;
-
-    let view = show(cx, UsageOp::Refresh).await;
+    let view = open.refresh(cx).await;
     assert!(opencode(&view).is_none());
-    assert_eq!(endpoint.hits(), 0);
+    assert_eq!(open.endpoint.hits(), 0);
 }
 
 #[gpui::test]
 async fn opencode1_account_shows_its_email_plan_and_windows(cx: &mut TestAppContext) {
-    let fixture = Fixture::new(cx).await;
-    let endpoint = opencode_endpoint();
-    let dir = opencode_dir(&fixture);
-    let db = opencode1_db(
-        &dir,
+    let open = OpenCode::new(cx).await;
+    seed_opencode1(
+        &open.dir,
         "legacy@example.test",
         "https://opencode.ai/console",
         "legacy-token-1",
         Some(far_future() * 1000),
         Some("legacy-org-1"),
     );
-    drop(db);
-    point_at_opencode(cx, Some(&dir), &endpoint.url);
-    set_enabled(cx, true).await;
-
-    let view = show(cx, UsageOp::Refresh).await;
+    let view = open.refresh(cx).await;
     let account = opencode(&view).expect("opencode account");
     assert_eq!(account.status, UsageStatus::Ok);
     assert_eq!(account.email.as_deref(), Some("legacy@example.test"));
     assert_eq!(account.plan.as_deref(), Some("Go"));
     assert_eq!(account.windows.len(), 3);
-    let head = endpoint.last_head().to_ascii_lowercase();
+    let head = open.endpoint.last_head().to_ascii_lowercase();
     assert!(head.starts_with("get /inference/go/v1/usage "), "{head}");
     assert!(
         head.contains("authorization: bearer legacy-token-1"),
@@ -1081,35 +1089,25 @@ async fn opencode1_account_shows_its_email_plan_and_windows(cx: &mut TestAppCont
 
 #[gpui::test]
 async fn opencode1_signed_out_after_expiry_sends_no_request(cx: &mut TestAppContext) {
-    let fixture = Fixture::new(cx).await;
-    let endpoint = opencode_endpoint();
-    let dir = opencode_dir(&fixture);
-    let db = opencode1_db(
-        &dir,
+    let open = OpenCode::new(cx).await;
+    seed_opencode1(
+        &open.dir,
         "legacy@example.test",
         "https://opencode.ai/console",
         "legacy-token-1",
         Some(past() * 1000),
         Some("legacy-org-1"),
     );
-    drop(db);
-    point_at_opencode(cx, Some(&dir), &endpoint.url);
-    set_enabled(cx, true).await;
-
-    let view = show(cx, UsageOp::Refresh).await;
+    let view = open.refresh(cx).await;
     assert_eq!(opencode(&view).unwrap().status, UsageStatus::Expired);
-    assert_eq!(endpoint.hits(), 0);
+    assert_eq!(open.endpoint.hits(), 0);
 }
 
 #[gpui::test]
 async fn opencode2_oauth_expiry_is_milliseconds(cx: &mut TestAppContext) {
-    let fixture = Fixture::new(cx).await;
-    let endpoint = opencode_endpoint();
-    let dir = opencode_dir(&fixture);
-    let db = opencode2_db(&dir);
-    insert_credential(
-        &db,
-        "c1",
+    let open = OpenCode::new(cx).await;
+    seed_opencode2(
+        &open.dir,
         "opencode-go",
         &oauth_value(
             "oauth-token-1",
@@ -1118,40 +1116,27 @@ async fn opencode2_oauth_expiry_is_milliseconds(cx: &mut TestAppContext) {
             "https://opencode.ai/console",
             past() * 1000,
         ),
-        1,
-        10,
     );
-    drop(db);
-    point_at_opencode(cx, Some(&dir), &endpoint.url);
-    set_enabled(cx, true).await;
-
-    let view = show(cx, UsageOp::Refresh).await;
+    let view = open.refresh(cx).await;
     assert_eq!(opencode(&view).unwrap().status, UsageStatus::Expired);
-    assert_eq!(endpoint.hits(), 0);
+    assert_eq!(open.endpoint.hits(), 0);
 }
 
 #[gpui::test]
 async fn auth_json_is_the_fallback_and_opencode_go_wins(cx: &mut TestAppContext) {
-    let fixture = Fixture::new(cx).await;
-    let endpoint = opencode_endpoint();
-    let dir = opencode_dir(&fixture);
-    std::fs::write(
-        dir.join("auth.json"),
+    let open = OpenCode::new(cx).await;
+    write_auth(
+        &open.dir,
         json!({
             "opencode": { "type": "api", "key": "other-key-1" },
             "opencode-go": { "type": "api", "key": "auth-go-key-1" }
-        })
-        .to_string(),
-    )
-    .unwrap();
-    point_at_opencode(cx, Some(&dir), &endpoint.url);
-    set_enabled(cx, true).await;
-
-    let view = show(cx, UsageOp::Refresh).await;
+        }),
+    );
+    let view = open.refresh(cx).await;
     let account = opencode(&view).expect("opencode account");
     assert_eq!(account.status, UsageStatus::Ok);
     assert_eq!(account.plan.as_deref(), Some("Go"));
-    let head = endpoint.last_head().to_ascii_lowercase();
+    let head = open.endpoint.last_head().to_ascii_lowercase();
     assert!(head.starts_with("get /zen/go/v1/usage "), "{head}");
     assert!(
         head.contains("authorization: bearer auth-go-key-1"),
@@ -1167,32 +1152,22 @@ async fn auth_json_is_the_fallback_and_opencode_go_wins(cx: &mut TestAppContext)
 
 #[gpui::test]
 async fn auth_json_uses_the_opencode_entry_without_opencode_go(cx: &mut TestAppContext) {
-    let fixture = Fixture::new(cx).await;
-    let endpoint = opencode_endpoint();
-    let dir = opencode_dir(&fixture);
-    std::fs::write(
-        dir.join("auth.json"),
-        json!({ "opencode": { "type": "api", "key": "plain-key-1" } }).to_string(),
-    )
-    .unwrap();
-    point_at_opencode(cx, Some(&dir), &endpoint.url);
-    set_enabled(cx, true).await;
-
-    let view = show(cx, UsageOp::Refresh).await;
+    let open = OpenCode::new(cx).await;
+    write_auth(
+        &open.dir,
+        json!({ "opencode": { "type": "api", "key": "plain-key-1" } }),
+    );
+    let view = open.refresh(cx).await;
     assert_eq!(opencode(&view).unwrap().status, UsageStatus::Ok);
-    let head = endpoint.last_head().to_ascii_lowercase();
+    let head = open.endpoint.last_head().to_ascii_lowercase();
     assert!(head.contains("authorization: bearer plain-key-1"), "{head}");
 }
 
 #[gpui::test]
 async fn a_non_official_opencode_server_sends_nothing(cx: &mut TestAppContext) {
-    let fixture = Fixture::new(cx).await;
-    let endpoint = opencode_endpoint();
-    let dir = opencode_dir(&fixture);
-    let db = opencode2_db(&dir);
-    insert_credential(
-        &db,
-        "c1",
+    let open = OpenCode::new(cx).await;
+    seed_opencode2(
+        &open.dir,
         "opencode-go",
         &oauth_value(
             "oauth-token-1",
@@ -1201,67 +1176,50 @@ async fn a_non_official_opencode_server_sends_nothing(cx: &mut TestAppContext) {
             "https://evil.example/console",
             far_future() * 1000,
         ),
-        1,
-        10,
     );
-    drop(db);
-    point_at_opencode(cx, Some(&dir), &endpoint.url);
-    set_enabled(cx, true).await;
-
-    let view = show(cx, UsageOp::Refresh).await;
+    let view = open.refresh(cx).await;
     assert!(opencode(&view).is_none());
-    assert_eq!(endpoint.hits(), 0);
+    assert_eq!(open.endpoint.hits(), 0);
 }
 
 #[gpui::test]
 async fn a_non_official_opencode1_account_sends_nothing(cx: &mut TestAppContext) {
-    let fixture = Fixture::new(cx).await;
-    let endpoint = opencode_endpoint();
-    let dir = opencode_dir(&fixture);
-    let db = opencode1_db(
-        &dir,
+    let open = OpenCode::new(cx).await;
+    seed_opencode1(
+        &open.dir,
         "legacy@example.test",
         "https://evil.example/console",
         "legacy-token-1",
         Some(far_future() * 1000),
         Some("legacy-org-1"),
     );
-    drop(db);
-    point_at_opencode(cx, Some(&dir), &endpoint.url);
-    set_enabled(cx, true).await;
-
-    let view = show(cx, UsageOp::Refresh).await;
+    let view = open.refresh(cx).await;
     assert!(opencode(&view).is_none());
-    assert_eq!(endpoint.hits(), 0);
+    assert_eq!(open.endpoint.hits(), 0);
 }
 
 #[gpui::test]
 async fn opencode_no_data_folder_has_no_row(cx: &mut TestAppContext) {
-    let fixture = Fixture::new(cx).await;
-    let endpoint = opencode_endpoint();
-    point_at_opencode(cx, Some(&fixture.dir.path().join("missing")), &endpoint.url);
+    let open = OpenCode::new(cx).await;
+    point_at_opencode(
+        cx,
+        Some(&open._fixture.dir.path().join("missing")),
+        &open.endpoint.url,
+    );
     set_enabled(cx, true).await;
-
     let view = show(cx, UsageOp::Refresh).await;
     assert!(opencode(&view).is_none());
-    assert_eq!(endpoint.hits(), 0);
+    assert_eq!(open.endpoint.hits(), 0);
 }
 
 #[gpui::test]
 async fn opencode_401_is_expired(cx: &mut TestAppContext) {
-    let fixture = Fixture::new(cx).await;
-    let endpoint = opencode_endpoint();
-    endpoint.answer(401, "{}");
-    let dir = opencode_dir(&fixture);
-    let db = opencode2_db(&dir);
-    insert_credential(&db, "c1", "opencode-go", &key_value("key-token-1"), 1, 10);
-    drop(db);
-    point_at_opencode(cx, Some(&dir), &endpoint.url);
-    set_enabled(cx, true).await;
-
-    let view = show(cx, UsageOp::Refresh).await;
+    let open = OpenCode::new(cx).await;
+    open.endpoint.answer(401, "{}");
+    seed_opencode2(&open.dir, "opencode-go", &key_value("key-token-1"));
+    let view = open.refresh(cx).await;
     assert_eq!(opencode(&view).unwrap().status, UsageStatus::Expired);
-    assert_eq!(endpoint.hits(), 1);
+    assert_eq!(open.endpoint.hits(), 1);
     assert!(
         !serde_json::to_string(&view)
             .unwrap()
@@ -1271,19 +1229,12 @@ async fn opencode_401_is_expired(cx: &mut TestAppContext) {
 
 #[gpui::test]
 async fn opencode_403_is_no_limits(cx: &mut TestAppContext) {
-    let fixture = Fixture::new(cx).await;
-    let endpoint = opencode_endpoint();
-    endpoint.answer(403, "{}");
-    let dir = opencode_dir(&fixture);
-    let db = opencode2_db(&dir);
-    insert_credential(&db, "c1", "opencode-go", &key_value("key-token-1"), 1, 10);
-    drop(db);
-    point_at_opencode(cx, Some(&dir), &endpoint.url);
-    set_enabled(cx, true).await;
-
-    let view = show(cx, UsageOp::Refresh).await;
+    let open = OpenCode::new(cx).await;
+    open.endpoint.answer(403, "{}");
+    seed_opencode2(&open.dir, "opencode-go", &key_value("key-token-1"));
+    let view = open.refresh(cx).await;
     assert_eq!(opencode(&view).unwrap().status, UsageStatus::NoLimits);
-    assert_eq!(endpoint.hits(), 1);
+    assert_eq!(open.endpoint.hits(), 1);
 }
 
 #[gpui::test]
@@ -1295,118 +1246,79 @@ async fn codex_403_keeps_its_error(cx: &mut TestAppContext) {
     sign_in(&home, far_future());
     point_at(cx, Some(&home), &endpoint.url);
     set_enabled(cx, true).await;
-
     let view = show(cx, UsageOp::Refresh).await;
     assert_eq!(error_text(&view), "Codex answered 403.");
 }
 
 #[gpui::test]
 async fn opencode_busy_answers_back_off(cx: &mut TestAppContext) {
-    let fixture = Fixture::new(cx).await;
-    let endpoint = opencode_endpoint();
-    endpoint.answer(429, "{}");
-    let dir = opencode_dir(&fixture);
-    let db = opencode2_db(&dir);
-    insert_credential(&db, "c1", "opencode-go", &key_value("key-token-1"), 1, 10);
-    drop(db);
-    point_at_opencode(cx, Some(&dir), &endpoint.url);
-    set_enabled(cx, true).await;
-
-    let view = show(cx, UsageOp::Refresh).await;
+    let open = OpenCode::new(cx).await;
+    open.endpoint.answer(429, "{}");
+    seed_opencode2(&open.dir, "opencode-go", &key_value("key-token-1"));
+    let view = open.refresh(cx).await;
     assert!(matches!(
         opencode(&view).unwrap().status,
         UsageStatus::Error { .. }
     ));
-    assert_eq!(endpoint.hits(), 1);
+    assert_eq!(open.endpoint.hits(), 1);
     show(cx, UsageOp::Refresh).await;
-    assert_eq!(
-        endpoint.hits(),
-        1,
-        "a busy provider waits before asking again"
-    );
+    assert_eq!(open.endpoint.hits(), 1, "a busy provider waits");
     advance(cx, Duration::from_secs(61));
-    endpoint.answer(503, "{}");
+    open.endpoint.answer(503, "{}");
     let view = show(cx, UsageOp::Refresh).await;
     assert!(matches!(
         opencode(&view).unwrap().status,
         UsageStatus::Error { .. }
     ));
-    assert_eq!(endpoint.hits(), 2);
-    endpoint.answer(200, &opencode_reply());
+    assert_eq!(open.endpoint.hits(), 2);
+    open.endpoint.answer(200, &opencode_reply());
     advance(cx, Duration::from_secs(301));
     let view = show(cx, UsageOp::Refresh).await;
     assert_eq!(opencode(&view).unwrap().status, UsageStatus::Ok);
-    assert_eq!(endpoint.hits(), 3);
+    assert_eq!(open.endpoint.hits(), 3);
+}
+
+async fn opencode_unreadable(cx: &mut TestAppContext, name: &str, bytes: &[u8]) {
+    let open = OpenCode::new(cx).await;
+    std::fs::write(open.dir.join(name), bytes).unwrap();
+    let view = open.refresh(cx).await;
+    assert_eq!(
+        opencode_error_text(&view),
+        "Could not read the OpenCode sign-in."
+    );
+    assert_eq!(open.endpoint.hits(), 0);
 }
 
 #[gpui::test]
 async fn opencode_unreadable_database_is_an_error(cx: &mut TestAppContext) {
-    let fixture = Fixture::new(cx).await;
-    let endpoint = opencode_endpoint();
-    let dir = opencode_dir(&fixture);
-    std::fs::write(dir.join("opencode.db"), b"not a database").unwrap();
-    point_at_opencode(cx, Some(&dir), &endpoint.url);
-    set_enabled(cx, true).await;
-
-    let view = show(cx, UsageOp::Refresh).await;
-    assert_eq!(
-        opencode_error_text(&view),
-        "Could not read the OpenCode sign-in."
-    );
-    assert_eq!(endpoint.hits(), 0);
+    opencode_unreadable(cx, "opencode.db", b"not a database").await;
 }
 
 #[gpui::test]
 async fn opencode_invalid_auth_file_is_an_error(cx: &mut TestAppContext) {
-    let fixture = Fixture::new(cx).await;
-    let endpoint = opencode_endpoint();
-    let dir = opencode_dir(&fixture);
-    std::fs::write(dir.join("auth.json"), "not json").unwrap();
-    point_at_opencode(cx, Some(&dir), &endpoint.url);
-    set_enabled(cx, true).await;
-
-    let view = show(cx, UsageOp::Refresh).await;
-    assert_eq!(
-        opencode_error_text(&view),
-        "Could not read the OpenCode sign-in."
-    );
-    assert_eq!(endpoint.hits(), 0);
+    opencode_unreadable(cx, "auth.json", b"not json").await;
 }
 
 #[gpui::test]
 async fn opencode_other_reply_shape_is_an_error(cx: &mut TestAppContext) {
-    let fixture = Fixture::new(cx).await;
-    let endpoint = opencode_endpoint();
-    endpoint.answer(200, "{}");
-    let dir = opencode_dir(&fixture);
-    let db = opencode2_db(&dir);
-    insert_credential(&db, "c1", "opencode-go", &key_value("key-token-1"), 1, 10);
-    drop(db);
-    point_at_opencode(cx, Some(&dir), &endpoint.url);
-    set_enabled(cx, true).await;
-
-    let view = show(cx, UsageOp::Refresh).await;
+    let open = OpenCode::new(cx).await;
+    open.endpoint.answer(200, "{}");
+    seed_opencode2(&open.dir, "opencode-go", &key_value("key-token-1"));
+    let view = open.refresh(cx).await;
     assert_eq!(
         opencode_error_text(&view),
         "OpenCode sent a reply kagan could not read."
     );
-    assert_eq!(endpoint.hits(), 1);
+    assert_eq!(open.endpoint.hits(), 1);
 }
 
 #[gpui::test]
 async fn opencode_database_bytes_are_unchanged_by_a_read(cx: &mut TestAppContext) {
-    let fixture = Fixture::new(cx).await;
-    let endpoint = opencode_endpoint();
-    let dir = opencode_dir(&fixture);
-    let db = opencode2_db(&dir);
-    insert_credential(&db, "c1", "opencode-go", &key_value("key-token-1"), 1, 10);
-    drop(db);
-    let path = dir.join("opencode.db");
+    let open = OpenCode::new(cx).await;
+    seed_opencode2(&open.dir, "opencode-go", &key_value("key-token-1"));
+    let path = open.dir.join("opencode.db");
     let before = std::fs::read(&path).unwrap();
-    point_at_opencode(cx, Some(&dir), &endpoint.url);
-    set_enabled(cx, true).await;
-
-    let view = show(cx, UsageOp::Refresh).await;
+    let view = open.refresh(cx).await;
     assert_eq!(opencode(&view).unwrap().status, UsageStatus::Ok);
     assert_eq!(std::fs::read(&path).unwrap(), before);
 }
