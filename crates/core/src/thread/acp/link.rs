@@ -32,6 +32,8 @@ pub(crate) struct Edit {
     pub(crate) text: String,
     pub(crate) attachments: Vec<Attachment>,
     pub(crate) opened: async_channel::Sender<EditOutcome>,
+    pub(crate) stops: u64,
+    pub(crate) rewound: std::sync::Arc<std::sync::atomic::AtomicBool>,
 }
 
 pub(crate) struct Acp {
@@ -52,10 +54,6 @@ pub(crate) struct Acp {
 impl Acp {
     pub(super) fn send(&self, command: AcpCommand) -> bool {
         self.commands.try_send(command).is_ok()
-    }
-
-    pub(in crate::thread) fn editing(&self) -> bool {
-        self.edit.is_some()
     }
 
     #[cfg(test)]

@@ -66,14 +66,24 @@ pub(crate) async fn drain(handle: &WorkspaceHandle, id: &ThreadId) {
         .flatten();
     match next {
         Some(Next::Row(row)) => {
-            if let Err(error) = send_row(handle, id, 0, row).await {
-                crate::log::error(format_args!("could not send a waiting message: {error}"));
-            }
+            // Stop ends the task that drains, so the send runs in its own and always settles its row.
+            let (done, sent) = tokio::sync::oneshot::channel::<()>();
+            let id = id.clone();
+            handle
+                .spawn(move |handle| async move {
+                    if let Err(error) = send_row(&handle, &id, 0, row).await {
+                        crate::log::error(format_args!(
+                            "could not send a waiting message: {error}"
+                        ));
+                    }
+                    drop(done);
+                })
+                .detach();
+            let _ = sent.await;
         }
-        // A drain already has a row out for its prompt; it sends the next one when that ends.
-        Some(Next::Busy) => {}
-        // Nothing left, or the thread is gone, so nothing holds a send now.
-        Some(Next::Empty) | None => release(handle, id),
+        // A drain already has a row out for its prompt, and it sends the next one when that ends.
+        // An empty queue is idle already: releasing it here could drop an edit's fresh claim.
+        Some(Next::Busy | Next::Empty) | None => {}
     }
 }
 
