@@ -16,24 +16,26 @@ use crate::kagan::toast::state::Toasts;
 use std::collections::BTreeSet;
 
 use gpui::{AnyElement, AppContext as _, Context, Entity, Subscription, Task, Window};
-use kg_core::{Updater, Workspace, WorkspaceEvent};
+use kg_core::{Updater, WorkspaceEvent};
 use kg_domain::ProjectId;
 use kg_kit::component::input::{InputEvent, InputState};
 use kg_kit::component::resizable::{ResizablePanelEvent, ResizableState};
 
+use crate::HostClient;
+
 impl Kagan {
     pub(super) fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let workspace = Workspace::global(cx);
         let picker = cx.new(|cx| picker::Picker::new(window, cx));
         let columns = cx.new(|_| ResizableState::default());
         let prefs = settings::state(cx);
         let archived = cx.new(|cx| Page::new(window, cx));
         let sidebar = cx.new(|cx| {
-            crate::kagan::sidebar::state::Sidebar::new(workspace.read(cx).sidebar(cx), cx)
+            let listing = HostClient::global(cx).sidebar(cx);
+            crate::kagan::sidebar::state::Sidebar::new(listing, cx)
         });
         // A chord's first key draws in the activity strip; redraw when pending input changes.
         let mut last_pending: Vec<gpui::Keystroke> = Vec::new();
-        let mut subscriptions = Vec::from(listen(&workspace, &picker, &columns, window, cx));
+        let mut subscriptions = Vec::from(listen(&picker, &columns, window, cx));
         subscriptions.extend(settings::watch(&prefs, cx));
         subscriptions.extend(watch_sidebar(&sidebar, window, cx));
         subscriptions.extend([
@@ -202,14 +204,15 @@ impl Kagan {
 
     pub(super) fn refresh(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.refresh_busy(cx);
-        let approvals = Workspace::global(cx).read(cx).approvals().count();
+        let approvals = HostClient::global(cx).approvals(cx).len();
         if self.in_settings() && approvals > self.settings.approvals {
             self.settings.scroll.scroll_to_top_of_item(0);
         }
         self.settings.approvals = approvals;
         self.announce_questions(window, cx);
-        let listing = Workspace::global(cx).read(cx).sidebar(cx);
-        let records = Workspace::global(cx).read(cx).thread_records(cx);
+        let client = HostClient::global(cx);
+        let listing = client.sidebar(cx);
+        let records = client.thread_records(cx);
         let live: BTreeSet<_> = records
             .iter()
             .filter(|thread| thread.archived_at.is_none())
@@ -275,17 +278,14 @@ fn watch_sidebar(
 }
 
 fn listen(
-    workspace: &Entity<Workspace>,
     picker: &Entity<picker::Picker>,
     columns: &Entity<ResizableState>,
     window: &mut Window,
     cx: &mut Context<Kagan>,
 ) -> [Subscription; 5] {
-    [
-        cx.subscribe_in(
-            workspace,
-            window,
-            |this, _, event, window, cx| match event {
+    let events =
+        HostClient::global(cx).subscribe_workspace_in(window, cx, |this, event, window, cx| {
+            match event {
                 WorkspaceEvent::Changed => {
                     this.refresh(window, cx);
                     this.load_settings(cx);
@@ -322,8 +322,10 @@ fn listen(
                 | WorkspaceEvent::Notice(..)
                 | WorkspaceEvent::NotifyTest
                 | WorkspaceEvent::Queue(..) => {}
-            },
-        ),
+            }
+        });
+    [
+        events,
         cx.subscribe_in(picker, window, |this, _, _: &picker::Start, window, cx| {
             this.start_thread(window, cx);
         }),

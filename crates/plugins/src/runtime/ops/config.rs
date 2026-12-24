@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 
-use gpui::{AsyncApp, Entity};
-use kg_core::{Requester, Workspace};
+use gpui::{AsyncApp, Context, Entity};
+use kg_core::Requester;
 use kg_domain::{ConfigOp, OpError, OpResult, PluginId, ProjectId, ThreadId};
 use serde_json::Value;
 
@@ -73,9 +73,8 @@ pub(in crate::runtime::ops) async fn config(
                     )));
                 };
                 let project = ProjectId(id_text.into());
-                let workspace = cx.update(|cx| Workspace::global(cx));
-                let found =
-                    workspace.read_with(cx, |workspace, _| workspace.project(&project).is_some());
+                let workspace = host.read_with(cx, |host, _| host.workspace.clone());
+                let found = workspace.read(|workspace, _| workspace.project(&project).is_some())?;
                 if !found {
                     return Err(OpError::Invalid(format!("no project {project}")));
                 }
@@ -102,10 +101,10 @@ pub(in crate::runtime::ops) async fn write_setting(
         return Err(PluginHost::changed_while_saving(id));
     }
     hold(host, Hold::Commit, cx).await;
-    let workspace = cx.update(|cx| Workspace::global(cx));
+    let workspace = host.read_with(cx, |host, _| host.workspace.clone());
     hold(host, Hold::Write, cx).await;
     workspace
-        .read_with(cx, |workspace, _| {
+        .read(|workspace, _| {
             workspace.commit_plugin_config(
                 id.clone(),
                 key.to_owned(),
@@ -113,7 +112,7 @@ pub(in crate::runtime::ops) async fn write_setting(
                 folder.map(|path| path.display().to_string()),
                 permit,
             )
-        })
+        })?
         .await?;
     host.update(cx, |host, cx| {
         remember_setting(host, id, key, &value, folder, activation, cx)
@@ -148,7 +147,7 @@ pub(in crate::runtime::ops) fn remember_setting(
     value: &Value,
     folder: Option<&PathBuf>,
     activation: u64,
-    cx: &mut gpui::Context<PluginHost>,
+    cx: &mut Context<PluginHost>,
 ) -> Result<()> {
     if host.activation(id) != Some(activation) {
         return Ok(());

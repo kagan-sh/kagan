@@ -1,33 +1,7 @@
 use std::path::PathBuf;
 
-use gpui::{AsyncApp, WeakEntity};
-
 use super::Workspace;
-use crate::host::program::{ProgramEnvironment, home_set, home_variable, user_home};
-
-#[cfg(any(test, feature = "test"))]
-pub(crate) fn program_environment_of(
-    this: &WeakEntity<Workspace>,
-    cx: &mut AsyncApp,
-) -> Option<ProgramEnvironment> {
-    this.read_with(cx, |workspace, _| workspace.program_environment.clone())
-        .ok()
-        .flatten()
-}
-
-#[cfg(not(any(test, feature = "test")))]
-pub(crate) fn program_environment_of(
-    _: &WeakEntity<Workspace>,
-    _: &mut AsyncApp,
-) -> Option<ProgramEnvironment> {
-    None
-}
-
-pub(crate) fn program_home_of(this: &WeakEntity<Workspace>, cx: &mut AsyncApp) -> Option<PathBuf> {
-    this.read_with(cx, |workspace, _| workspace.home_set(home_variable()))
-        .ok()
-        .flatten()
-}
+use crate::host::program::{home_set, user_home};
 
 impl Workspace {
     /// Where a program keeps its files: a test's folder, else the folder `variable` names.

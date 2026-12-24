@@ -185,19 +185,7 @@ fn wait_file(path: &PathBuf) -> String {
 
 #[cfg(unix)]
 fn close_processes(cx: &mut TestAppContext) -> Vec<async_channel::Receiver<()>> {
-    let host = cx.read(|cx| cx.global::<PluginHostGlobal>().0.clone());
-    cx.update(|cx| {
-        host.update(cx, |host, cx| {
-            let loaded = host
-                .active
-                .get(&PluginId(ID.into()))
-                .and_then(|active| active.loaded.as_ref())
-                .expect("the sidecar plugin is loaded");
-            loaded
-                .processes
-                .update(cx, |processes, _| processes.close())
-        })
-    })
+    loaded_plugin(cx, |loaded| loaded.processes.close()).expect("the sidecar plugin is loaded")
 }
 
 #[cfg(unix)]
@@ -740,7 +728,7 @@ fn stop_programs_kills_a_running_sidecar(cx: &mut TestAppContext) {
     assert!(super::alive(&pid));
     let wait = cx.update(|cx| {
         let host = cx.global::<PluginHostGlobal>().0.clone();
-        host.update(cx, crate::PluginHost::stop_programs)
+        host.update(cx, |host, _| host.stop_programs())
     });
     cx.foreground_executor().block_test(wait);
     assert!(super::gone(&pid));

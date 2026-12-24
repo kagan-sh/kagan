@@ -318,8 +318,12 @@ impl PluginHost {
         }
         self.record_runtime_failure(id, &message);
         self.unload(id, cx);
-        self.secrets
-            .note_later(id, crate::Level::Warn, &message, cx);
+        self.secrets.note_later(
+            id,
+            crate::Level::Warn,
+            &message,
+            &crate::runtime::app_runtime(cx),
+        );
         cx.notify();
     }
 }
@@ -368,9 +372,10 @@ pub(crate) async fn load_status(host: &Entity<PluginHost>, id: &PluginId, cx: &m
     let load = host.update(cx, |host, cx| host.load(id, cx));
     if let Err(error) = load.await {
         let message = error.to_string();
-        host.update(cx, |host, cx| {
+        let runtime = crate::runtime::async_runtime(cx);
+        host.update(cx, |host, _| {
             host.secrets
-                .note_later(id, crate::Level::Warn, &message, cx);
+                .note_later(id, crate::Level::Warn, &message, &runtime);
         });
     }
 }

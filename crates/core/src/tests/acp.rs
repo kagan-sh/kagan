@@ -3882,7 +3882,10 @@ async fn a_turn_that_runs_keeps_the_waiting_messages_in_order(cx: &mut TestAppCo
     let drain = cx.update(|cx| {
         let this = fixture.workspace.downgrade();
         let id = id.clone();
-        cx.spawn(async move |cx| crate::thread::queue::drain(&this, &id, cx).await)
+        cx.spawn(async move |cx| {
+            let handle = crate::workspace::WorkspaceHandle::new(&this, cx);
+            crate::thread::queue::drain(&handle, &id).await;
+        })
     });
     drain.await;
     assert_eq!(

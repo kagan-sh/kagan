@@ -6,7 +6,6 @@ use gpui::{
     App, AppContext as _, Context, FocusHandle, Image, ImageFormat, PathPromptOptions,
     ScrollHandle, Task, Window,
 };
-use kg_core::Workspace;
 use kg_domain::{Op, OpError, OpResult, PreviewImageFormat, PreviewKind, PreviewOp, ThreadId};
 
 use super::Kagan;
@@ -281,14 +280,9 @@ impl Kagan {
 }
 
 fn environment_path(thread: &ThreadId, cx: &App) -> Option<PathBuf> {
-    let workspace = Workspace::global(cx).read(cx);
-    let id = workspace
-        .thread(thread)?
-        .read(cx)
-        .record()
-        .environment_id
-        .clone()?;
-    Some(workspace.environment(&id)?.read(cx).record().path.clone())
+    let client = crate::HostClient::global(cx);
+    let id = client.thread(thread, cx)?.environment_id?;
+    Some(client.environment(&id, cx)?.path)
 }
 
 fn image_format(format: PreviewImageFormat) -> ImageFormat {

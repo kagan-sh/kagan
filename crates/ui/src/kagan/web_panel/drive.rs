@@ -3,7 +3,6 @@ use crate::kagan::web_panel::native::pages::{Pages, SlotMeta, own_origin};
 use std::time::Duration;
 
 use gpui::{AnyWindowHandle, App, AsyncApp, Entity};
-use kg_core::Workspace;
 use kg_domain::{OpError, PluginId};
 
 const WAIT: Duration = Duration::from_secs(10);
@@ -109,7 +108,7 @@ pub(crate) async fn action(
         {
             return Err(OpError::Invalid(REMOTE_PAGE.into()));
         }
-        if !Workspace::global(cx).read(cx).is_preview() {
+        if crate::HostClient::global(cx).is_preview(cx) != Some(true) {
             return Err(OpError::Invalid(PREVIEW_ONLY.into()));
         }
         Ok(())

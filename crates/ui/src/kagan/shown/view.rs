@@ -6,7 +6,7 @@ use gpui::{
     ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, Window, div,
     px,
 };
-use kg_core::{Color, Workspace};
+use kg_core::Color;
 use kg_domain::ThreadId;
 use kg_kit::component::ActiveTheme as _;
 use kg_kit::component::menu::PopupMenuItem;
@@ -25,7 +25,7 @@ use crate::ui_registry::Facts;
 impl Kagan {
     fn ended_notice(id: &ThreadId, archived: bool, cx: &mut Context<Self>) -> impl IntoElement {
         let line = ended_text(id, cx);
-        let recovery = Workspace::global(cx).read(cx).recovery(id);
+        let recovery = crate::HostClient::global(cx).recovery(id, cx);
         // Offered only where the new-thread screen can run in the folder, by the same test.
         let reusable = Reuse::of(id, cx).is_some();
         let tip = line.clone();
@@ -99,7 +99,7 @@ impl Kagan {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let id = view.read(cx).thread().clone();
-        let Some(thread) = self.record(&id, cx).cloned() else {
+        let Some(thread) = self.record(&id, cx) else {
             return Self::missing_thread();
         };
         let archived = thread.archived_at.is_some();

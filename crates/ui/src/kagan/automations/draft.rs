@@ -1,7 +1,6 @@
 pub(super) mod state;
 use crate::kagan::automations::draft::state::{Draft, Folder, Kind, Picked};
 use gpui::{AppContext as _, Context, Entity, Window};
-use kg_core::Workspace;
 use kg_domain::{
     Automation, AutomationId, AutomationTime, Clock, EnvironmentId, INTERVAL_MAX, Link,
     OptionChoice, Project, Timestamp,
@@ -64,7 +63,7 @@ impl Draft {
         window: &mut Window,
         cx: &mut Context<Page>,
     ) -> Self {
-        let now = Workspace::global(cx).read(cx).clock_now();
+        let now = crate::HostClient::global(cx).clock_now(cx);
         let (kind, value) = time_choice(&automation.time, now);
         Self::open(
             project,

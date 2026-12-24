@@ -2,15 +2,15 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 use std::rc::Rc;
 
-use gpui::{App, AppContext as _, AsyncApp, Context, Entity, Task};
-use kg_core::Workspace;
-use kg_domain::{Op, OpResult, PluginId, PreferenceOp, prefs};
+use gpui::{App, AppContext as _, AsyncApp, Context, Entity, Task, WeakEntity};
+use kg_core::{Workspace, WorkspaceEvent};
+use kg_domain::{Event, Op, OpResult, PluginId, PreferenceOp, ProjectId, prefs};
 use serde_json::Value;
 
 use super::dispatch::dispatch;
 use super::{PluginHost, PluginHostGlobal, SafeMode, activate, failed_earlier, load_status};
-use crate::runtime::async_runtime;
 use crate::runtime::preview::Previews;
+use crate::runtime::{PluginWorkspace, async_runtime};
 use crate::source::clear_staging;
 use crate::{HostUi, Result, index, manifest, secret, web_store};
 
@@ -35,16 +35,33 @@ fn init_inner(cx: &mut App, safe_mode: bool) -> Task<Result<()>> {
     crate::runtime::keychain::use_keychain();
     HostUi::init(cx);
     crate::PluginStrip::init(cx);
-    let workspace = Workspace::global(cx);
-    let records = workspace.read(cx).plugins();
-    let data_dir = workspace.read(cx).data_dir().to_owned();
-    let host = cx.new(|cx: &mut Context<PluginHost>| PluginHost {
+    let workspace = Workspace::handle(cx);
+    let (records, data_dir) = match workspace.read_in(cx, |workspace, _| {
+        (workspace.plugins(), workspace.data_dir().to_owned())
+    }) {
+        Ok(values) => values,
+        Err(error) => return Task::ready(Err(error)),
+    };
+    let (sent, events) = async_channel::unbounded();
+    let subscription = match workspace.subscribe_in(cx, move |event| {
+        if let WorkspaceEvent::Event { event, project_id } = event {
+            let _ = sent.try_send((event.clone(), project_id.clone()));
+        }
+    }) {
+        Ok(subscription) => subscription,
+        Err(error) => return Task::ready(Err(error)),
+    };
+    cx.set_global(PluginWorkspace(workspace.clone()));
+    let host_workspace = workspace.clone();
+    let host_data = data_dir.clone();
+    let host = cx.new(move |cx: &mut Context<PluginHost>| PluginHost {
         safe: SafeMode {
             flag: safe_mode,
             ..SafeMode::default()
         },
-        secrets: secret::Store::new(keyring_core::get_default_store(), data_dir.clone()),
-        data_dir: data_dir.clone(),
+        workspace: host_workspace,
+        secrets: secret::Store::new(keyring_core::get_default_store(), host_data.clone()),
+        data_dir: host_data,
         installing: Rc::default(),
         indexes: Ok(Vec::new()),
         install_stop: Rc::default(),
@@ -63,21 +80,23 @@ fn init_inner(cx: &mut App, safe_mode: bool) -> Task<Result<()>> {
         next_generation: 0,
         permits: BTreeMap::new(),
         drop_pages: None,
-        _events: cx.subscribe(&workspace, |host, _, event, cx| {
-            host.previews.end_on(event, cx);
-            host.deliver_workspace_event(event, cx);
+        _events: cx.spawn(async move |host, cx| {
+            let _subscription = subscription;
+            listen(events, host, cx).await;
         }),
-        _quit: cx.on_app_quit(|host, cx| {
+        _quit: cx.on_app_quit(|host, _| {
             host.previews.quit_all();
-            host.stop_programs(cx)
+            host.stop_programs()
         }),
         #[cfg(test)]
         holds: BTreeMap::new(),
     });
     cx.set_global(PluginHostGlobal(host.clone()));
-    workspace.update(cx, |workspace, _| {
+    if let Err(error) = workspace.update_in(cx, |workspace, _| {
         workspace.set_plugin_host(Rc::new(dispatch));
-    });
+    }) {
+        return Task::ready(Err(error));
+    }
     let booted = host.clone();
     cx.spawn(async move |cx| {
         let result = boot(host, records, data_dir, cx).await;
@@ -133,51 +152,8 @@ async fn boot(
         runtime.spawn_blocking(move || manifest::read(&root, &data))
     });
     let manifests = futures::future::join_all(reads).await;
-    for (mut record, manifest) in records.into_iter().zip(manifests) {
-        let mut outdated = false;
-        if let Ok(manifest) = manifest {
-            let reason = manifest.outdated();
-            let skills = if reason.is_some() {
-                Vec::new()
-            } else {
-                manifest.skills.clone()
-            };
-            if record.skills != skills && !host.read_with(cx, |host, _| host.safe_mode()) {
-                let (id, skills) = (record.id.clone(), skills.clone());
-                let workspace = cx.update(|cx| Workspace::global(cx));
-                match workspace
-                    .read_with(cx, |workspace, _| {
-                        workspace.set_plugin_skills(id, skills.clone())
-                    })
-                    .await
-                {
-                    Ok(()) => record.skills = skills,
-                    Err(error) => host.update(cx, |host, _| {
-                        host.warnings.insert(record.id.clone(), error.to_string());
-                    }),
-                }
-            }
-            host.update(cx, |host, _| {
-                host.identities
-                    .insert(manifest.id.clone(), (manifest.name, manifest.version));
-            });
-            if let Some(reason) = reason {
-                let id = record.id.clone();
-                let message = reason.clone();
-                host.update(cx, |host, cx| {
-                    host.outdated.insert(id.clone(), reason);
-                    host.secrets
-                        .note_later(&id, crate::Level::Warn, &message, cx);
-                });
-                outdated = true;
-            }
-        }
-        host.update(cx, |host, _| {
-            host.records.insert(record.id.clone(), record.clone());
-        });
-        if record.enabled && !outdated {
-            start_record(&host, &record, cx).await;
-        }
+    for (record, manifest) in records.into_iter().zip(manifests) {
+        load_record(&host, record, manifest, &runtime, cx).await;
     }
     host.update(cx, PluginHost::mark_started);
     let with_status: Vec<PluginId> = host.read_with(cx, |host, _| {
@@ -191,6 +167,77 @@ async fn boot(
         load_status(&host, &id, cx).await;
     }
     Ok(())
+}
+
+async fn load_record(
+    host: &Entity<PluginHost>,
+    mut record: kg_domain::Plugin,
+    manifest: std::result::Result<manifest::Manifest, kg_domain::OpError>,
+    runtime: &kg_core::Runtime,
+    cx: &mut AsyncApp,
+) {
+    let mut outdated = false;
+    if let Ok(manifest) = manifest {
+        let reason = manifest.outdated();
+        let skills = if reason.is_some() {
+            Vec::new()
+        } else {
+            manifest.skills.clone()
+        };
+        if record.skills != skills && !host.read_with(cx, |host, _| host.safe_mode()) {
+            let (id, skills) = (record.id.clone(), skills.clone());
+            let workspace = host.read_with(cx, |host, _| host.workspace.clone());
+            let saved = match workspace
+                .read(|workspace, _| workspace.set_plugin_skills(id, skills.clone()))
+            {
+                Ok(task) => task.await,
+                Err(error) => Err(error),
+            };
+            match saved {
+                Ok(()) => record.skills = skills,
+                Err(error) => host.update(cx, |host, _| {
+                    host.warnings.insert(record.id.clone(), error.to_string());
+                }),
+            }
+        }
+        host.update(cx, |host, _| {
+            host.identities
+                .insert(manifest.id.clone(), (manifest.name, manifest.version));
+        });
+        if let Some(reason) = reason {
+            let id = record.id.clone();
+            let message = reason.clone();
+            host.update(cx, |host, _| {
+                host.outdated.insert(id.clone(), reason);
+                host.secrets
+                    .note_later(&id, crate::Level::Warn, &message, runtime);
+            });
+            outdated = true;
+        }
+    }
+    host.update(cx, |host, _| {
+        host.records.insert(record.id.clone(), record.clone());
+    });
+    if record.enabled && !outdated {
+        start_record(host, &record, cx).await;
+    }
+}
+
+async fn listen(
+    events: async_channel::Receiver<(Box<Event>, ProjectId)>,
+    host: WeakEntity<PluginHost>,
+    cx: &mut AsyncApp,
+) {
+    while let Ok((event, project_id)) = events.recv().await {
+        let delivered = host.update(cx, |host, cx| {
+            let runtime = crate::runtime::app_runtime(cx);
+            host.previews.end_on(&event, &runtime);
+            host.deliver_workspace_event(&event, &project_id, cx);
+        });
+        if delivered.is_err() {
+            break;
+        }
+    }
 }
 
 async fn start_record(host: &Entity<PluginHost>, record: &kg_domain::Plugin, cx: &mut AsyncApp) {

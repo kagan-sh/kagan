@@ -4,7 +4,6 @@ use gpui::{
     AnyElement, App, Context, ElementId, FontWeight, InteractiveElement as _, IntoElement,
     ParentElement as _, Role, StatefulInteractiveElement as _, Styled as _, Window, div, px,
 };
-use kg_core::Workspace;
 use kg_domain::{Op, SurfaceOp};
 use kg_kit::component::{ActiveTheme as _, h_flex};
 use kg_kit::icons::IconName;
@@ -335,7 +334,7 @@ fn plugin_tab(slot: &Slot, selected: Option<&Tab>, cx: &mut Context<Kagan>) -> A
     let close: CloseTab = (
         format!("right-tab-close-{}", slot.id).into(),
         Box::new(move |_, _, cx| {
-            Workspace::dispatch(
+            crate::kagan::dispatch::send(
                 Op::Surface(SurfaceOp::Close {
                     plugin: plugin.clone(),
                     id: id.clone(),

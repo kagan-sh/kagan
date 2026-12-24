@@ -5,7 +5,6 @@ use gpui::{
     ParentElement as _, Pixels, Render, SharedString, StyleRefinement, Styled as _, Window, div,
     px,
 };
-use kg_core::Workspace;
 use kg_kit::component::ActiveTheme as _;
 use kg_kit::component::message_scroller::{MessageScroller, MessageScrollerState};
 use kg_kit::component::scroll::Scrollbar;
@@ -43,13 +42,9 @@ impl ChatView {
         let below = composer::bottom(self, answering, running, window, cx);
         // An embed names its thread: two panels can show the same agent's two transcripts.
         let title = (self.place == Place::Embedded).then(|| {
-            Workspace::global(cx)
-                .read(cx)
-                .thread(&self.thread)
-                .map_or_else(
-                    || self.thread.0.clone(),
-                    |thread| thread.read(cx).record().title.clone(),
-                )
+            crate::HostClient::global(cx)
+                .thread(&self.thread, cx)
+                .map_or_else(|| self.thread.0.clone(), |thread| thread.title)
         });
         v_flex()
             .size_full()

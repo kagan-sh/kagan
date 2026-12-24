@@ -3,7 +3,6 @@ use gpui::{
     Context, InteractiveElement as _, ParentElement as _, SharedString, Styled as _, WeakEntity,
     div, px,
 };
-use kg_core::Workspace;
 use kg_domain::{FIXED_KEYS, KeyPlatform, SHORTCUTS, ShortcutGroup};
 use kg_kit::component::StyledExt as _;
 use kg_kit::component::command::{Command, CommandGroup, CommandItem};
@@ -30,7 +29,7 @@ pub(super) fn view(
     this: WeakEntity<Kagan>,
     cx: &mut Context<Kagan>,
 ) -> (Command, usize) {
-    let keymap = Workspace::global(cx).read(cx).keymap().clone();
+    let keymap = crate::HostClient::global(cx).keymap(cx);
     let platform = KeyPlatform::host();
     let query = list.query.read(cx).value().to_string();
     let groups: Vec<(&str, Vec<_>)> = GROUPS

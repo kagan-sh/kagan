@@ -3,7 +3,6 @@ use gpui::{
     AnyElement, App, Context, ElementId, FocusHandle, InteractiveElement as _, IntoElement,
     ParentElement as _, StatefulInteractiveElement as _, Styled as _, Window, div, px,
 };
-use kg_core::Workspace;
 use kg_domain::{EnvironmentProvider, ProjectKind, Thread};
 use kg_kit::component::ActiveTheme as _;
 use kg_kit::component::input::InputEvent;
@@ -37,13 +36,9 @@ impl Kagan {
             .find(|project| project.id == current)
             .is_some_and(|project| project.kind == ProjectKind::Personal)
             && thread.environment_id.as_ref().is_some_and(|id| {
-                let workspace = Workspace::global(cx).read(cx);
-                match workspace.environment(id) {
-                    Some(environment) => {
-                        environment.read(cx).record().provider == EnvironmentProvider::Personal
-                    }
-                    None => true,
-                }
+                crate::HostClient::global(cx)
+                    .environment(id, cx)
+                    .is_none_or(|environment| environment.provider == EnvironmentProvider::Personal)
             });
         let picker = crate::kagan::project_picker::ProjectPicker::new(
             projects,

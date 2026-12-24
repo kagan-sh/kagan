@@ -8,7 +8,6 @@ use gpui::{
     AnyElement, App, AppContext as _, Context, Entity, Focusable as _, InteractiveElement as _,
     IntoElement, ParentElement as _, SharedString, Styled as _, WeakEntity, Window, div, px,
 };
-use kg_core::Workspace;
 use kg_domain::{Op, ThreadOp};
 use kg_kit::component::input::{InputEvent, Textarea, TextareaState};
 use kg_kit::component::{ActiveTheme as _, Sizable as _, h_flex, v_flex};
@@ -256,12 +255,10 @@ impl ChatView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(row) = Workspace::global(cx)
-            .read(cx)
-            .queued(&self.thread)
-            .iter()
+        let Some(row) = crate::HostClient::global(cx)
+            .queued(&self.thread, cx)
+            .into_iter()
             .find(|row| row.id == message)
-            .cloned()
         else {
             return;
         };
@@ -398,9 +395,8 @@ impl ChatView {
             return;
         };
         let text = editing.text.read(cx).value().trim().to_owned();
-        let holds_files = Workspace::global(cx)
-            .read(cx)
-            .queued(&self.thread)
+        let holds_files = crate::HostClient::global(cx)
+            .queued(&self.thread, cx)
             .iter()
             .find(|row| row.id == message)
             .is_some_and(|row| !row.attachments.is_empty());

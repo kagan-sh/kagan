@@ -7,7 +7,7 @@ const NOTES_SETTING: &str = "update-notes";
 pub(super) const SEEN_SETTING: &str = "update-seen";
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
-pub(super) struct CachedNotes {
+pub(crate) struct CachedNotes {
     pub(super) version: String,
     pub(super) markdown: String,
 }

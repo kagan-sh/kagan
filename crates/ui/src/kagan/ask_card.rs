@@ -11,7 +11,6 @@ use gpui::{
     KeyBinding, KeyDownEvent, ParentElement as _, StatefulInteractiveElement as _, Styled as _,
     WeakEntity, Window, actions, div, px,
 };
-use kg_core::Workspace;
 use kg_domain::{InteractionOption, PendingInteraction, PendingInteractionId, ThreadId};
 use kg_kit::component::ActiveTheme as _;
 use kg_kit::component::scroll::ScrollableElement as _;
@@ -247,10 +246,9 @@ fn meta(asked: &PendingInteraction, kagan: &WeakEntity<Kagan>, cx: &App) -> AnyE
 
 // `<thread> · asked 2 min ago`; the title gives way first, the age never.
 fn caption_parts(asked: &PendingInteraction, cx: &App) -> (String, String) {
-    let title = Workspace::global(cx)
-        .read(cx)
-        .thread(&asked.thread_id)
-        .map_or_default(|thread| thread.read(cx).record().title.clone());
+    let title = crate::HostClient::global(cx)
+        .thread(&asked.thread_id, cx)
+        .map_or_default(|thread| thread.title);
     (title, asked_when(asked.created_at, super::activity::now()))
 }
 

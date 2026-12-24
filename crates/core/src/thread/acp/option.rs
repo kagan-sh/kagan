@@ -1,4 +1,3 @@
-use gpui::{AsyncApp, WeakEntity};
 use kg_domain::{EventKind, MODE_CATEGORY, NoticeSeverity, ThreadId, ThreadOption};
 
 use super::active::Active;
@@ -7,8 +6,8 @@ use super::map;
 use super::wire::{
     SessionConfigOption, SessionModeState, SetSessionConfigOptionRequest, SetSessionModeRequest,
 };
-use crate::Workspace;
 use crate::host::database::Result;
+use crate::workspace::WorkspaceHandle;
 
 pub(super) struct Options {
     pub(super) list: Vec<ThreadOption>,
@@ -144,11 +143,10 @@ pub(super) fn mode_name(offered: &[ThreadOption], option: &str, value: &str) -> 
 
 /// The last `options` event's list, which says what the agent offers and what the person chose.
 pub(crate) async fn last_options(
-    this: &WeakEntity<Workspace>,
+    handle: &WorkspaceHandle,
     id: &ThreadId,
-    cx: &mut AsyncApp,
 ) -> Result<Vec<ThreadOption>> {
-    let database = crate::workspace::database(this, cx)?;
+    let database = handle.database()?;
     let id = id.clone();
     Ok(database
         .call(move |store| store.last_options(&id))
@@ -234,11 +232,10 @@ pub(super) fn default_mode(offered: &[ThreadOption], preferred: &str) -> Option<
 
 // The last options event among the threads this agent runs.
 pub(super) async fn agent_options(
-    this: &WeakEntity<Workspace>,
+    handle: &WorkspaceHandle,
     provider: String,
-    cx: &mut AsyncApp,
 ) -> Result<Vec<ThreadOption>> {
-    let database = crate::workspace::database(this, cx)?;
+    let database = handle.database()?;
     Ok(database
         .call(move |store| store.latest_options(&provider))
         .await?

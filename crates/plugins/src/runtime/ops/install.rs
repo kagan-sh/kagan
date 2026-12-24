@@ -171,9 +171,9 @@ pub(in crate::runtime::ops) async fn keep(
     } else {
         discovered.manifest.skills.clone()
     };
-    let workspace = cx.update(|cx| Workspace::global(cx));
+    let workspace = host.read_with(cx, |host, _| host.workspace.clone());
     let kept = workspace
-        .read_with(cx, |workspace, _| {
+        .read(|workspace, _| {
             workspace.keep_plugin(
                 id.clone(),
                 root.clone(),
@@ -182,7 +182,7 @@ pub(in crate::runtime::ops) async fn keep(
                 approved.clone(),
                 skills.clone(),
             )
-        })
+        })?
         .await?;
     let record = if let Some(record) = kept {
         record
@@ -200,7 +200,7 @@ pub(in crate::runtime::ops) async fn keep(
             state: None,
         };
         workspace
-            .read_with(cx, |workspace, _| workspace.insert_plugin(record.clone()))
+            .read(|workspace, _| workspace.insert_plugin(record.clone()))?
             .await?;
         record
     } else {

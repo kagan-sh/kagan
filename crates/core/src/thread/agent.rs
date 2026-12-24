@@ -1,14 +1,12 @@
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 
-use gpui::{AsyncApp, WeakEntity};
 use kg_domain::{EventKind, Link, NoticeSeverity, OpError, OpResult, ThreadId};
 use serde_json::Value;
 
-use crate::common::closed;
+use crate::PluginRequest;
 use crate::host::database::Result;
-use crate::workspace::{forward, runtime};
-use crate::{PluginRequest, Workspace, skill};
+use crate::workspace::WorkspaceHandle;
 
 pub(crate) struct Integration {
     pub(crate) env: Vec<(OsString, OsString)>,
@@ -24,22 +22,21 @@ pub(crate) struct Integration {
 }
 
 pub(super) async fn variables(
-    this: &WeakEntity<Workspace>,
+    handle: &WorkspaceHandle,
     record: &kg_domain::Thread,
-    cx: &mut AsyncApp,
 ) -> Result<Vec<(OsString, OsString)>> {
-    let (cli, socket) = this
-        .update(cx, |workspace, _| {
-            (workspace.cli.clone(), workspace.socket.clone())
-        })
-        .map_err(closed)?;
-    let data_dir = this
-        .update(cx, |workspace, _| workspace.data_dir.clone())
-        .map_err(closed)?;
+    let (cli, socket, data_dir) = handle.update(|workspace, _| {
+        (
+            workspace.cli.clone(),
+            workspace.socket.clone(),
+            workspace.data_dir.clone(),
+        )
+    })?;
     // The person's variables come first, so kagan's own names are set after them.
     let mut env = crate::host::variables::for_project(&data_dir, &record.project_id)?;
     // The first call waits for the login shell, so it runs off the window's thread.
-    let path = runtime(this, cx)?
+    let path = handle
+        .runtime()?
         .spawn_blocking(kg_process::user_path)
         .await;
     env.extend(environment(
@@ -54,23 +51,20 @@ pub(super) async fn variables(
 }
 
 pub(crate) async fn integrate(
-    this: &WeakEntity<Workspace>,
+    handle: &WorkspaceHandle,
     record: &kg_domain::Thread,
     folder: &Path,
     start: Start,
-    cx: &mut AsyncApp,
 ) -> Result<Integration> {
-    let env = variables(this, record, cx).await?;
-    let (cli, data_dir, database, socket) = this
-        .update(cx, |workspace, _| {
-            (
-                workspace.cli.clone(),
-                workspace.data_dir.clone(),
-                workspace.database.clone(),
-                workspace.socket.clone(),
-            )
-        })
-        .map_err(closed)?;
+    let env = variables(handle, record).await?;
+    let (cli, data_dir, database, socket) = handle.update(|workspace, _| {
+        (
+            workspace.cli.clone(),
+            workspace.data_dir.clone(),
+            workspace.database.clone(),
+            workspace.socket.clone(),
+        )
+    })?;
     let (on, allow_native_subagents) = database
         .call(|store| {
             Ok((
@@ -86,7 +80,7 @@ pub(crate) async fn integrate(
     let Some(known) = known(Path::new(&name)).filter(|&known| on && !subcommand(known, &args))
     else {
         // A closed workspace has no thread to clear.
-        let _ = this.update(cx, |workspace, cx| {
+        let _ = handle.update(|workspace, cx| {
             if let Some(thread) = workspace.threads.get(&record.id) {
                 thread.update(cx, |thread, _| thread.instruct = None);
             }
@@ -100,21 +94,18 @@ pub(crate) async fn integrate(
             allow_native_subagents,
         });
     };
-    let setup = configure(
-        Setup {
-            this,
-            record,
-            args: &args,
-            folder,
-            start,
-            data_dir: &data_dir,
-            cli: &cli,
-            socket: socket.as_deref(),
-            known: &known,
-            allow_native_subagents,
-        },
-        cx,
-    );
+    let setup = configure(Setup {
+        handle,
+        record,
+        args: &args,
+        folder,
+        start,
+        data_dir: &data_dir,
+        cli: &cli,
+        socket: socket.as_deref(),
+        known: &known,
+        allow_native_subagents,
+    });
     let Configured {
         args: flags,
         notice,
@@ -135,7 +126,7 @@ pub(crate) async fn integrate(
             plugin: None,
         },
     };
-    record_integration_notices(this, record, &known, hooks, notice, warning, cx).await?;
+    record_integration_notices(handle, record, &known, hooks, notice, warning).await?;
     Ok(Integration {
         env,
         args: flags,
@@ -147,13 +138,12 @@ pub(crate) async fn integrate(
 }
 
 async fn record_integration_notices(
-    this: &WeakEntity<Workspace>,
+    handle: &WorkspaceHandle,
     record: &kg_domain::Thread,
     known: &Known,
     hooks: bool,
     notice: Option<&'static str>,
     warning: Option<String>,
-    cx: &mut AsyncApp,
 ) -> Result<()> {
     let mut notices = Vec::new();
     if matches!(known, Known::Claude) && record.link == Link::Terminal && !hooks {
@@ -176,7 +166,7 @@ async fn record_integration_notices(
         });
     }
     if !notices.is_empty() {
-        Workspace::events(this, record.id.clone(), notices, cx).await?;
+        handle.events(record.id.clone(), notices).await?;
     }
     Ok(())
 }
@@ -191,7 +181,7 @@ struct Configured {
 }
 
 struct Setup<'a> {
-    this: &'a WeakEntity<Workspace>,
+    handle: &'a WorkspaceHandle,
     record: &'a kg_domain::Thread,
     args: &'a [String],
     folder: &'a Path,
@@ -203,9 +193,9 @@ struct Setup<'a> {
     allow_native_subagents: bool,
 }
 
-async fn configure(input: Setup<'_>, cx: &mut AsyncApp) -> Result<Configured> {
+async fn configure(input: Setup<'_>) -> Result<Configured> {
     let Setup {
-        this,
+        handle,
         record,
         args: typed,
         folder,
@@ -217,16 +207,14 @@ async fn configure(input: Setup<'_>, cx: &mut AsyncApp) -> Result<Configured> {
         allow_native_subagents,
     } = input;
     let id = record.id.0.as_str();
-    let extra = collect_instruct(this, record, cx).await;
-    let instructions = crate::instructions::for_thread(this, &record.project_id, cx).await?;
+    let extra = collect_instruct(handle, record).await;
+    let instructions = crate::instructions::for_thread(handle, &record.project_id).await?;
     let note = note_with(id, &instructions, &extra);
     let agent = data_dir.join("agent");
-    let kimi_home = this
-        .update(cx, |workspace, _| workspace.home_set("KIMI_CODE_HOME"))
-        .map_err(closed)?;
-    let rt = runtime(this, cx)?;
+    let kimi_home = handle.update(|workspace, _| workspace.home_set("KIMI_CODE_HOME"))?;
+    let rt = handle.runtime()?;
     let (skills_root, skills, skill_errors) =
-        skill::mirror(this, agent.clone(), record.project_id.clone(), cx).await?;
+        crate::skill::mirror(handle, agent.clone(), record.project_id.clone()).await?;
     let hooks = record.link == Link::Terminal && sets_hooks(*known, typed);
     let files = files::AgentFiles {
         hooks,
@@ -272,7 +260,7 @@ async fn configure(input: Setup<'_>, cx: &mut AsyncApp) -> Result<Configured> {
     let mut notice = None;
     if record.link == Link::Terminal {
         let (conversation, picked) =
-            super::conversation::args(this, known, record, typed, folder, start, cx).await?;
+            super::conversation::args(handle, known, record, typed, folder, start).await?;
         args.extend(conversation);
         notice = picked;
     }
@@ -304,27 +292,20 @@ fn joined(warning: Option<String>, text: String) -> String {
     }
 }
 
-async fn collect_instruct(
-    this: &WeakEntity<Workspace>,
-    record: &kg_domain::Thread,
-    cx: &mut AsyncApp,
-) -> String {
-    let text = match forward(
-        this,
-        PluginRequest::Instruct {
+async fn collect_instruct(handle: &WorkspaceHandle, record: &kg_domain::Thread) -> String {
+    let text = match handle
+        .forward(PluginRequest::Instruct {
             thread_id: record.id.clone(),
             project_id: record.project_id.clone(),
-        },
-        cx,
-    )
-    .await
+        })
+        .await
     {
         Ok(OpResult::Output(Some(text))) => text,
         _ => String::new(),
     };
     let instruct = (!text.is_empty()).then(|| text.clone());
     // A closed workspace has no thread to record it on.
-    let _ = this.update(cx, |workspace, cx| {
+    let _ = handle.update(|workspace, cx| {
         if let Some(thread) = workspace.threads.get(&record.id) {
             thread.update(cx, |thread, _| {
                 thread.instruct = instruct;
@@ -346,8 +327,11 @@ use files::{environment, flags, write_agent_files};
 use line::{known, subcommand};
 pub(super) use spec::Known;
 
-pub(crate) async fn forget(this: &WeakEntity<Workspace>, ids: Vec<ThreadId>, cx: &mut AsyncApp) {
-    let Ok((data_dir, rt)) = this.update(cx, |w, _| (w.data_dir.clone(), w.runtime.clone())) else {
+pub(crate) async fn forget(handle: &WorkspaceHandle, ids: Vec<ThreadId>) {
+    let Ok(data_dir) = handle.read(|w, _| w.data_dir.clone()) else {
+        return;
+    };
+    let Ok(rt) = handle.runtime() else {
         return;
     };
     rt.spawn_blocking(move || {

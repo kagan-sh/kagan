@@ -1,4 +1,3 @@
-use gpui::{AsyncApp, Entity, WeakEntity};
 use kg_domain::{EventKind, MessageOrigin, OpError, OpResult, Role, ThreadId};
 
 use super::attach::{self, Prepared};
@@ -7,17 +6,12 @@ use super::cursor::place_cursor;
 use super::link::{AcpCommand, FileSupport};
 use super::mention;
 use super::wire;
-use crate::Workspace;
-use crate::common::closed;
 use crate::host::database::Result;
 use crate::thread::turn_state::Signal;
+use crate::workspace::WorkspaceHandle;
 
-async fn fallback_history(
-    this: &WeakEntity<Workspace>,
-    id: &ThreadId,
-    cx: &mut AsyncApp,
-) -> Result<Option<String>> {
-    let database = crate::workspace::database(this, cx)?;
+async fn fallback_history(handle: &WorkspaceHandle, id: &ThreadId) -> Result<Option<String>> {
+    let database = handle.database()?;
     let lookup = id.clone();
     let latest_notice = database
         .call(move |store| {
@@ -100,15 +94,14 @@ async fn fallback_history(
 }
 
 pub(crate) async fn prompt(
-    this: &WeakEntity<Workspace>,
+    handle: &WorkspaceHandle,
     id: &ThreadId,
     text: &str,
     attachments: Vec<kg_domain::Attachment>,
     origin: Option<MessageOrigin>,
-    cx: &mut AsyncApp,
 ) -> Result<OpResult> {
-    let thread = crate::workspace::thread(this, id, cx)?;
-    if !running(this, id, cx)? {
+    handle.thread(id)?;
+    if !running(handle, id)? {
         return Err(OpError::Invalid(NO_AGENT.into()));
     }
     if text.trim().is_empty() && attachments.is_empty() {
@@ -116,29 +109,27 @@ pub(crate) async fn prompt(
     }
     // The session's open names what the agent takes. Before it, a prompt with files says so
     // rather than claiming a capability the agent has not spoken about yet.
-    checked_files(this, id, &attachments, cx)?;
-    if thread.read_with(cx, |thread, _| thread.turn.open())
-        || crate::thread::queue::draining(this, id, cx)
+    checked_files(handle, id, &attachments)?;
+    if handle.read_thread(id, |thread| thread.turn.open())?
+        || crate::thread::queue::draining(handle, id)
     {
         // One prompt runs at a time: a message sent while it does waits its turn.
-        return crate::thread::queue::send(this, id, text.to_owned(), attachments, origin, cx)
-            .await;
+        return crate::thread::queue::send(handle, id, text.to_owned(), attachments, origin).await;
     }
-    let seeded = fallback_history(this, id, cx).await?;
+    let seeded = fallback_history(handle, id).await?;
     match seeded {
         Some(history) => {
             send_turn(
-                this,
+                handle,
                 id,
                 text,
                 attachments,
                 Opening::History(&history),
                 origin,
-                cx,
             )
             .await
         }
-        None => send_turn(this, id, text, attachments, Opening::Fresh, origin, cx).await,
+        None => send_turn(handle, id, text, attachments, Opening::Fresh, origin).await,
     }
 }
 
@@ -151,23 +142,22 @@ pub(super) enum Opening<'a> {
 enum PreparedTurn {
     Queued(OpResult),
     Ready {
-        thread: Entity<crate::Thread>,
+        thread: ThreadId,
         attached: Vec<String>,
         prepared: Prepared,
     },
 }
 
 async fn prepare_turn(
-    this: &WeakEntity<Workspace>,
+    handle: &WorkspaceHandle,
     id: &ThreadId,
     text: &str,
     attachments: Vec<kg_domain::Attachment>,
     opening: &Opening<'_>,
     origin: Option<MessageOrigin>,
-    cx: &mut AsyncApp,
 ) -> Result<PreparedTurn> {
-    let thread = crate::workspace::thread(this, id, cx)?;
-    let support = checked_files(this, id, &attachments, cx)?;
+    handle.thread(id)?;
+    let support = checked_files(handle, id, &attachments)?;
     let attached: Vec<String> = attachments
         .iter()
         .filter_map(|attachment| match attachment {
@@ -185,38 +175,36 @@ async fn prepare_turn(
         .cloned()
         .collect();
     let prepared = match support {
-        Some(support) => prepare(this, id, text, attachments, support, cx).await?,
+        Some(support) => prepare(handle, id, text, attachments, support).await?,
         None => attach::text_only(text.to_owned()),
     };
     // A turn that opened while the files were read takes this one as a waiting message too.
     if !matches!(opening, Opening::Edit(_))
-        && (thread.read_with(cx, |thread, _| thread.turn.open())
-            || crate::thread::queue::draining(this, id, cx))
+        && (handle.read_thread(id, |thread| thread.turn.open())?
+            || crate::thread::queue::draining(handle, id))
     {
         let mut queued = prepared.stored;
         queued.extend(carried);
-        let done =
-            crate::thread::queue::send(this, id, text.to_owned(), queued, origin, cx).await?;
+        let done = crate::thread::queue::send(handle, id, text.to_owned(), queued, origin).await?;
         return Ok(PreparedTurn::Queued(done));
     }
     Ok(PreparedTurn::Ready {
-        thread,
+        thread: id.clone(),
         attached,
         prepared,
     })
 }
 
 pub(super) async fn send_turn(
-    this: &WeakEntity<Workspace>,
+    handle: &WorkspaceHandle,
     id: &ThreadId,
     text: &str,
     attachments: Vec<kg_domain::Attachment>,
     opening: Opening<'_>,
     origin: Option<MessageOrigin>,
-    cx: &mut AsyncApp,
 ) -> Result<OpResult> {
     let (thread, attached, prepared) =
-        match prepare_turn(this, id, text, attachments, &opening, origin.clone(), cx).await? {
+        match prepare_turn(handle, id, text, attachments, &opening, origin.clone()).await? {
             PreparedTurn::Queued(done) => return Ok(done),
             PreparedTurn::Ready {
                 thread,
@@ -224,7 +212,7 @@ pub(super) async fn send_turn(
                 prepared,
             } => (thread, attached, prepared),
         };
-    let folder = crate::workspace::thread_folder(this, &thread, cx)?;
+    let folder = handle.thread_folder(&thread)?;
     let mut targets = mention::find(&folder, text);
     for target in attached.into_iter().map(mention::Target::Thread) {
         if !targets.contains(&target) {
@@ -233,7 +221,7 @@ pub(super) async fn send_turn(
     }
     let mentions: Vec<mention::Mention> = targets
         .into_iter()
-        .filter_map(|target| described(this, &folder, target, cx))
+        .filter_map(|target| described(handle, &folder, target))
         .collect();
     // The send is synchronous, so a refused one leaves no message and no turn behind.
     let attach::Prepared {
@@ -254,20 +242,19 @@ pub(super) async fn send_turn(
     if let Some(note) = mention::prompt_note(&mentions) {
         append_note(&mut blocks, note);
     }
-    send(this, id, AcpCommand::Prompt(blocks), cx)?;
-    let now = crate::workspace::runtime(this, cx)?.now();
-    thread.update(cx, |thread, cx| {
+    send(handle, id, AcpCommand::Prompt(blocks))?;
+    let now = handle.runtime()?.now();
+    handle.update_thread(&thread, |thread, cx| {
         thread.turn.apply(Signal::Prompt, now);
         thread.busy = thread.turn.open();
         cx.notify();
-    });
-    this.update(cx, |workspace, _| {
+    })?;
+    handle.update(|workspace, _| {
         workspace.watch.wake();
         if let Some(acp) = workspace.runs.get_mut(id).and_then(|run| run.acp.as_mut()) {
             acp.prompted = None;
         }
-    })
-    .map_err(closed)?;
+    })?;
     let kinds = vec![
         EventKind::Message {
             role: Role::User,
@@ -278,14 +265,14 @@ pub(super) async fn send_turn(
         },
         EventKind::TurnStarted,
     ];
-    let at = crate::workspace::time(this, cx)?;
-    let seqs = Workspace::events_at(this, id.clone(), at, kinds, cx).await?;
+    let at = handle.time()?;
+    let seqs = handle.events_at(id.clone(), at, kinds).await?;
     let seq = seqs
         .first()
         .copied()
         .ok_or_else(|| OpError::Failed("the message was not written".into()))?;
     let mut pending = None;
-    this.update(cx, |workspace, _| {
+    handle.update(|workspace, _| {
         if let Some(acp) = workspace.runs.get_mut(id).and_then(|run| run.acp.as_mut()) {
             acp.prompted = Some(seq);
             if let Some(cursor) = acp.unplaced.take() {
@@ -293,10 +280,9 @@ pub(super) async fn send_turn(
                 pending = Some(cursor);
             }
         }
-    })
-    .map_err(closed)?;
+    })?;
     if let Some(cursor) = pending {
-        place_cursor(this, id, seq, &cursor, cx).await?;
+        place_cursor(handle, id, seq, &cursor).await?;
     }
     Ok(OpResult::Done)
 }
@@ -318,18 +304,17 @@ fn append_note(blocks: &mut Vec<wire::ContentBlock>, note: String) {
 // What one named thing becomes on the wire: a file or folder is its own address, and a thread or
 // project is its id plus the command that reads it, because the agent has no other way to open it.
 fn described(
-    this: &WeakEntity<Workspace>,
+    handle: &WorkspaceHandle,
     folder: &std::path::Path,
     target: mention::Target,
-    cx: &mut AsyncApp,
 ) -> Option<mention::Mention> {
     use mention::Target;
     match target {
         Target::File(path) => file(folder, &path, false),
         Target::Folder(path) => file(folder, &path, true),
         Target::Thread(id) => {
-            let title = this
-                .update(cx, |workspace, cx| {
+            let title = handle
+                .update(|workspace, cx| {
                     workspace
                         .thread(&ThreadId(id.clone()))
                         .map(|thread| thread.read(cx).record().title.clone())
@@ -347,8 +332,8 @@ fn described(
             })
         }
         Target::Project(id) => {
-            let title = this
-                .update(cx, |workspace, cx| {
+            let title = handle
+                .update(|workspace, cx| {
                     workspace
                         .project(&kg_domain::ProjectId(id.clone()))
                         .map(|project| project.read(cx).record().name.clone())
@@ -389,21 +374,18 @@ fn file(folder: &std::path::Path, path: &str, is_folder: bool) -> Option<mention
 }
 
 async fn prepare(
-    this: &WeakEntity<Workspace>,
+    handle: &WorkspaceHandle,
     id: &ThreadId,
     text: &str,
     attachments: Vec<kg_domain::Attachment>,
     support: FileSupport,
-    cx: &mut AsyncApp,
 ) -> Result<Prepared> {
-    let folder = crate::workspace::database(this, cx)?;
+    let folder = handle.database()?;
     let folder = folder.ready_environment(id).await?.path;
-    let data_dir = this
-        .update(cx, |workspace, _| workspace.data_dir().to_path_buf())
-        .map_err(closed)?;
+    let data_dir = handle.update(|workspace, _| workspace.data_dir().to_path_buf())?;
     let thread = id.clone();
     let text = text.to_owned();
-    let runtime = crate::workspace::runtime(this, cx)?;
+    let runtime = handle.runtime()?;
     runtime
         .spawn_blocking(move || {
             attach::prepare(&thread, text, attachments, support, &folder, &data_dir)
@@ -413,10 +395,9 @@ async fn prepare(
 }
 
 fn checked_files(
-    this: &WeakEntity<Workspace>,
+    handle: &WorkspaceHandle,
     id: &ThreadId,
     attachments: &[kg_domain::Attachment],
-    cx: &mut AsyncApp,
 ) -> Result<Option<FileSupport>> {
     if attachments
         .iter()
@@ -424,15 +405,14 @@ fn checked_files(
     {
         return Ok(None);
     }
-    let support = this
-        .update(cx, |workspace, _| {
+    let support = handle
+        .update(|workspace, _| {
             workspace
                 .runs
                 .get(id)
                 .and_then(|run| run.acp.as_ref())
                 .and_then(|acp| acp.files)
-        })
-        .map_err(closed)?
+        })?
         .ok_or_else(|| {
             OpError::Invalid("the agent is still starting; try again in a moment".into())
         })?;

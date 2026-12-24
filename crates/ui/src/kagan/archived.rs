@@ -7,7 +7,6 @@ use gpui::{
     InteractiveElement as _, IntoElement, KeyBinding, ParentElement as _, Role, ScrollHandle,
     SharedString, StatefulInteractiveElement as _, Styled as _, Task, Window, actions, div, px,
 };
-use kg_core::Workspace;
 use kg_domain::{
     EnvironmentId, EnvironmentOp, EnvironmentProvider, Op, OpResult, Thread, ThreadId, ThreadOp,
     newest_first,
@@ -19,9 +18,12 @@ use kg_kit::component::{IconName, StyledExt as _, h_flex, v_flex};
 
 use super::Kagan;
 use super::sidebar::{parent_suffixes, project_name};
+use crate::HostClient;
 use crate::kagan::toast::state::Toast;
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
+use kg_core::WorkspaceSnapshot;
+use std::collections::{HashMap, HashSet};
 
 actions!(
     archived,
@@ -99,7 +101,7 @@ impl Kagan {
     }
 
     pub(super) fn load_retired(&mut self, cx: &mut Context<Self>) {
-        let listed = Workspace::dispatch(
+        let listed = HostClient::global(cx).dispatch(
             Op::Thread(ThreadOp::List {
                 project_id: None,
                 archived: Some(true),
@@ -191,7 +193,7 @@ impl Kagan {
         let mut ring = vec![page.close_focus.clone()];
         let listed = self.archived_listed();
         let empty = listed.is_some_and(<[Thread]>::is_empty);
-        let freeing = Workspace::global(cx).read(cx).freeing_space();
+        let freeing = HostClient::global(cx).freeing_space(cx).unwrap_or(false);
         if !freeing && !empty {
             ring.push(page.query.focus_handle(cx));
         }
@@ -269,7 +271,7 @@ pub(super) fn list(
         Some(threads) => (true, threads.is_empty()),
         None => (false, false),
     };
-    let freeing = Workspace::global(cx).read(cx).freeing_space();
+    let freeing = HostClient::global(cx).freeing_space(cx).unwrap_or(false);
     let opened = listed_now && focus_on_load;
     if opened {
         kagan
@@ -416,20 +418,24 @@ fn archived_body(
         let suffixes = parent_suffixes(&projects);
         (projects, suffixes)
     };
+    let snapshot = HostClient::global(cx).snapshot(cx);
+    let failed = failed_removals(&snapshot);
     let mut focuses = Vec::with_capacity(matched.len() * 3);
-    let mut shown_removal: Vec<EnvironmentId> = Vec::new();
+    let mut shown_removal: HashSet<EnvironmentId> = HashSet::new();
     let rows: Vec<AnyElement> = matched
         .iter()
         .map(|thread| {
             let project = project_name(&projects, &suffixes, &thread.project_id);
             // Rows that share one failed environment show its line once, on the first of them.
-            let removal = match removal_of(thread, cx) {
-                Some((environment, message)) if !shown_removal.contains(&environment) => {
-                    shown_removal.push(environment.clone());
-                    Some((environment, message))
-                }
-                _ => None,
-            };
+            let removal = thread
+                .environment_id
+                .as_ref()
+                .and_then(|id| {
+                    failed
+                        .get(id)
+                        .map(|error| (id.clone(), (*error).to_owned()))
+                })
+                .filter(|(environment, _)| shown_removal.insert(environment.clone()));
             let retry = removal.as_ref().map(|(environment, _)| {
                 crate::design::tab_stop(
                     window,
@@ -505,7 +511,7 @@ fn archived_count(count: usize) -> String {
 // The page's one delete. It names every archived thread, so the person reads the count before the
 // question asks. It reads Deleting… only once the delete runs, and takes no input while either runs.
 fn delete_control(kagan: &Kagan, cx: &mut Context<Kagan>) -> AnyElement {
-    let freeing = Workspace::global(cx).read(cx).freeing_space();
+    let freeing = HostClient::global(cx).freeing_space(cx).unwrap_or(false);
     let page = kagan.archived.read(cx);
     let busy = page.deleting || freeing;
     let focus = page.delete_focus.clone();
@@ -525,7 +531,7 @@ fn delete_control(kagan: &Kagan, cx: &mut Context<Kagan>) -> AnyElement {
 }
 
 fn action_row(kagan: &Kagan, cx: &mut Context<Kagan>) -> AnyElement {
-    let freeing = Workspace::global(cx).read(cx).freeing_space();
+    let freeing = HostClient::global(cx).freeing_space(cx).unwrap_or(false);
     let text = if freeing {
         note(cx, "archived-cleaning", "Freeing space…")
     } else {
@@ -697,14 +703,18 @@ fn retired_row(
         )
 }
 
-fn removal_of(thread: &Thread, cx: &App) -> Option<(EnvironmentId, String)> {
-    let id = thread.environment_id.as_ref()?;
-    let environment = Workspace::global(cx).read(cx).environment(id)?.clone();
-    let record = environment.read(cx).record();
-    if record.provider != EnvironmentProvider::Worktree {
-        return None;
-    }
-    record.error.clone().map(|error| (record.id.clone(), error))
+fn failed_removals(snapshot: &WorkspaceSnapshot) -> HashMap<&EnvironmentId, &str> {
+    snapshot
+        .environments
+        .iter()
+        .filter(|environment| environment.provider == EnvironmentProvider::Worktree)
+        .filter_map(|environment| {
+            environment
+                .error
+                .as_deref()
+                .map(|error| (&environment.id, error))
+        })
+        .collect()
 }
 
 // A failed folder removal: one muted line in the thread's row. The git text goes to its tooltip.

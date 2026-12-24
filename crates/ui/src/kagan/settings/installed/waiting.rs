@@ -1,5 +1,4 @@
 use gpui::{AnyElement, App, ClickEvent, IntoElement, Window, div};
-use kg_core::Workspace;
 use kg_domain::{Op, PluginOp};
 use kg_plugins::PluginHost;
 
@@ -31,9 +30,9 @@ pub(super) fn install_state(cx: &App) -> Option<InstallState> {
 
 // Only one install holds the slot, so the question that asks to install a plugin is its own.
 fn install_approval(cx: &App) -> Option<String> {
-    Workspace::global(cx)
-        .read(cx)
-        .approvals()
+    crate::HostClient::global(cx)
+        .approvals(cx)
+        .into_iter()
         .find(|approval| approval.title.starts_with("Install "))
         .map(|approval| {
             approval

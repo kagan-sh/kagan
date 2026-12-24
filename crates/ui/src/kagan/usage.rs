@@ -6,7 +6,6 @@ use gpui::{
     Anchor, AnyElement, App, Context, Entity, IntoElement, ParentElement as _, SharedString,
     Styled as _, Window, div, px, relative,
 };
-use kg_core::Workspace;
 use kg_domain::{Op, OpError, OpResult, ThreadOp, UsageOp, UsageProvider, UsageStatus};
 use kg_kit::component::ActiveTheme as _;
 use kg_kit::component::{Icon, Sizable as _, h_flex};
@@ -91,7 +90,7 @@ impl Usage {
 
     fn load(&mut self, op: UsageOp, cx: &mut Context<Self>) {
         self.loading = true;
-        let task = Workspace::dispatch(Op::Usage(op), cx);
+        let task = crate::kagan::dispatch::send(Op::Usage(op), cx);
         self.reading = Some(cx.spawn(async move |this, cx| {
             let result = task.await;
             _ = this.update(cx, |usage, cx| usage.apply(result, cx));
@@ -133,7 +132,7 @@ impl Usage {
         }
         .to_owned();
         let title = format!("Sign in to {}", provider.label());
-        let task = Workspace::dispatch(
+        let task = crate::kagan::dispatch::send(
             Op::Thread(ThreadOp::Run(Box::new(
                 crate::kagan::dispatch::personal_terminal_run(program, title),
             ))),

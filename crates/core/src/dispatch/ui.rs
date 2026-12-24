@@ -1,7 +1,4 @@
-use std::rc::Rc;
-
-use gpui::{App, Task};
-use kg_domain::{BrowserOp, DiffOp, OpError, OpResult, SurfaceOp, ThreadId, UiOp};
+use kg_domain::{BrowserOp, DiffOp, SurfaceOp, ThreadId, UiOp};
 
 #[derive(Clone, Debug)]
 pub enum UiJob {
@@ -18,5 +15,3 @@ pub enum UiJob {
         path: String,
     },
 }
-
-pub type UiDispatch = Rc<dyn Fn(UiJob, &mut App) -> Task<std::result::Result<OpResult, OpError>>>;

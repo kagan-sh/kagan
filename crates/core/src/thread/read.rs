@@ -1,106 +1,100 @@
 use std::future::Future;
 use std::time::Duration;
 
-use gpui::{App, AsyncApp, Entity, Task, WeakEntity};
 use kg_domain::{
     EVENTS_PAGE, EventKind, OpError, OpResult, Order, ThreadId, ThreadStatus, ToolOutcome,
     WaitOutcome,
 };
 
+use crate::PluginRequest;
 use crate::common::{closed, missing};
 use crate::host::database::{Database, Result};
-use crate::{PluginRequest, Workspace};
+use crate::runtime::RuntimeTask;
+use crate::workspace::WorkspaceHandle;
 use kg_store::SeqRange;
 
-use crate::workspace::forward;
-
 use super::notify;
-use crate::workspace::thread;
 
 const ARM: Duration = Duration::from_secs(2);
 
 pub(crate) fn wait_event(
-    workspace: &Entity<Workspace>,
+    handle: &WorkspaceHandle,
     id: ThreadId,
     kind: &str,
     after_seq: Option<u64>,
     timeout_ms: u64,
-    cx: &mut App,
-) -> Task<Result<OpResult>> {
+) -> RuntimeTask<Result<OpResult>> {
     let child = id.clone();
-    let task = wait_event_in(workspace, id, kind, after_seq, timeout_ms, cx);
-    told_by_wait(workspace, child, task, cx)
+    let task = wait_event_in(handle, id, kind, after_seq, timeout_ms);
+    told_by_wait(handle, child, task)
 }
 
 pub(crate) fn wait(
-    workspace: &Entity<Workspace>,
+    handle: &WorkspaceHandle,
     id: ThreadId,
     timeout_ms: u64,
-    cx: &mut App,
-) -> Task<Result<OpResult>> {
+) -> RuntimeTask<Result<OpResult>> {
     let child = id.clone();
-    let task = wait_in(workspace, id, timeout_ms, cx);
-    told_by_wait(workspace, child, task, cx)
+    let task = wait_in(handle, id, timeout_ms);
+    told_by_wait(handle, child, task)
 }
 
 // A wait that returns the child's end already told the parent, so its queued line goes.
 fn told_by_wait(
-    workspace: &Entity<Workspace>,
+    handle: &WorkspaceHandle,
     child: ThreadId,
-    task: Task<Result<OpResult>>,
-    cx: &mut App,
-) -> Task<Result<OpResult>> {
-    let parent = workspace
-        .read(cx)
-        .threads
-        .get(&child)
-        .and_then(|thread| thread.read(cx).record.parent_thread_id.clone());
-    let this = workspace.downgrade();
-    cx.spawn(async move |cx| {
+    task: RuntimeTask<Result<OpResult>>,
+) -> RuntimeTask<Result<OpResult>> {
+    let parent = handle
+        .read(|workspace, cx| {
+            workspace
+                .threads
+                .get(&child)
+                .and_then(|thread| thread.read(cx).record.parent_thread_id.clone())
+        })
+        .ok()
+        .flatten();
+    handle.spawn(move |handle| async move {
         let result = task.await;
         if let Some(parent) = parent
             && let Ok(outcome) = &result
             && notify::reports_end(outcome)
         {
-            _ = this.update(cx, |workspace, _| {
-                notify::heard(workspace, &parent, &child);
-            });
+            _ = handle.update(|workspace, _| notify::heard(workspace, &parent, &child));
         }
         result
     })
 }
 
 fn wait_event_in(
-    workspace: &Entity<Workspace>,
+    handle: &WorkspaceHandle,
     id: ThreadId,
     kind: &str,
     after_seq: Option<u64>,
     timeout_ms: u64,
-    cx: &mut App,
-) -> Task<Result<OpResult>> {
+) -> RuntimeTask<Result<OpResult>> {
     let kind = kind.strip_prefix("thread.").unwrap_or(kind);
     let Some(kind) = EventKind::LIVE_TYPES.into_iter().find(|name| *name == kind) else {
-        return Task::ready(Err(OpError::Invalid(format!(
+        let error = Err(OpError::Invalid(format!(
             "unknown event type {kind}; expected one of {}",
             EventKind::LIVE_TYPES.join(", ")
-        ))));
+        )));
+        return RuntimeTask::ready(error);
     };
-    let (database, runtime) = {
-        let workspace = workspace.read(cx);
-        (workspace.database.clone(), workspace.runtime.clone())
-    };
-    let (sent, received) = async_channel::unbounded();
-    let watched = id.clone();
-    // Subscribe before reading the log so no event falls between the two.
-    let subscription = cx.subscribe(workspace, move |_, event, _| {
-        if let crate::WorkspaceEvent::Event { event, .. } = event
-            && event.thread_id == watched
-        {
-            // The waiter is gone or stopped listening.
-            let _ = sent.try_send(event.as_ref().clone());
-        }
-    });
-    cx.spawn(async move |_| {
+    handle.spawn(move |handle| async move {
+        let database = handle.database()?;
+        let runtime = handle.runtime()?;
+        let (sent, received) = async_channel::unbounded();
+        let watched = id.clone();
+        // Subscribe before reading the log so no event falls between the two.
+        let subscription = handle.subscribe(move |event| {
+            if let crate::WorkspaceEvent::Event { event, .. } = event
+                && event.thread_id == watched
+            {
+                // The waiter is gone or stopped listening.
+                let _ = sent.try_send(event.as_ref().clone());
+            }
+        })?;
         let _subscription = subscription;
         let lookup = id.clone();
         let logged = database
@@ -153,29 +147,31 @@ fn wait_event_in(
 }
 
 fn wait_in(
-    workspace: &Entity<Workspace>,
+    handle: &WorkspaceHandle,
     id: ThreadId,
     timeout_ms: u64,
-    cx: &mut App,
-) -> Task<Result<OpResult>> {
-    let Some(thread) = workspace.read(cx).threads.get(&id).cloned() else {
-        return Task::ready(Err(missing("thread", &id)));
+) -> RuntimeTask<Result<OpResult>> {
+    let Ok(entity) = handle.thread(&id) else {
+        return RuntimeTask::ready(Err(missing("thread", &id)));
     };
-    let runtime = workspace.read(cx).runtime.clone();
+    let Ok(runtime) = handle.runtime() else {
+        return RuntimeTask::ready(Err(closed("workspace closed")));
+    };
     let (events_tx, events_rx) = async_channel::unbounded();
     let watched = id.clone();
-    let events = cx.subscribe(workspace, move |_, event, _| {
+    let Ok(events) = handle.subscribe(move |event| {
         if let crate::WorkspaceEvent::Event { event, .. } = event
             && event.thread_id == watched
         {
             let _ = events_tx.try_send(event.kind.clone());
         }
-    });
+    }) else {
+        return RuntimeTask::ready(Err(closed("workspace closed")));
+    };
     let (wake_tx, wake_rx) = async_channel::unbounded();
     let mut saw_busy = false;
     let mut saw_end = false;
-    let busy_watch = cx.observe(&thread, move |thread, cx| {
-        let thread = thread.read(cx);
+    let busy_watch = handle.observe_thread(&entity, move |thread| {
         // A stop while starting writes no event. An end logged before subscribe still changes the row.
         if let Some(reason) = ended(thread.record.status) {
             if !saw_end {
@@ -187,13 +183,12 @@ fn wait_in(
             let _ = wake_tx.try_send(Wake::Busy);
         }
     });
-    let thread = thread.downgrade();
-    cx.spawn(async move |cx| {
+    let thread = entity.downgrade();
+    handle.spawn(move |handle| async move {
         let _events = events;
         let _busy_watch = busy_watch;
-        let (status, busy) = thread
-            .read_with(cx, |thread, _| (thread.record.status, thread.busy))
-            .map_err(closed)?;
+        let (status, busy) =
+            handle.read_weak(&thread, |thread, _| (thread.record.status, thread.busy))?;
         if let Some(reason) = ended(status) {
             return Ok(OpResult::Wait(reason));
         }
@@ -209,16 +204,13 @@ fn wait_in(
             };
             match hit {
                 Hit::Timeout => {
-                    let status = thread
-                        .read_with(cx, |thread, _| thread.record.status)
-                        .map_err(closed)?;
+                    let status = handle.read_weak(&thread, |thread, _| thread.record.status)?;
                     let reason = ended(status).unwrap_or(WaitOutcome::Timeout);
                     return Ok(OpResult::Wait(reason));
                 }
                 Hit::Armed => {
-                    let (status, still) = thread
-                        .read_with(cx, |thread, _| (thread.record.status, thread.busy))
-                        .map_err(closed)?;
+                    let (status, still) = handle
+                        .read_weak(&thread, |thread, _| (thread.record.status, thread.busy))?;
                     if let Some(reason) = ended(status) {
                         return Ok(OpResult::Wait(reason));
                     }
@@ -338,37 +330,32 @@ fn settle(kind: &EventKind) -> Option<WaitOutcome> {
 }
 
 pub(super) async fn call_tool(
-    this: &WeakEntity<Workspace>,
+    handle: &WorkspaceHandle,
     id: ThreadId,
     name: String,
     input: serde_json::Value,
-    cx: &mut AsyncApp,
 ) -> Result<OpResult> {
-    let entity = thread(this, &id, cx)?;
+    handle.thread(&id)?;
     let tool = crate::common::id("tool");
     record(
-        this,
+        handle,
         &id,
         EventKind::ToolStarted {
             id: tool.clone(),
             name: name.clone(),
         },
-        cx,
     )
     .await;
     let result = if name == crate::skill::SKILL_LOAD {
-        crate::skill::load(this, &entity, &input, cx).await
+        crate::skill::load(handle, &id, &input).await
     } else {
-        forward(
-            this,
-            PluginRequest::CallTool {
+        handle
+            .forward(PluginRequest::CallTool {
                 thread_id: id.clone(),
                 name,
                 input,
-            },
-            cx,
-        )
-        .await
+            })
+            .await
     };
     let status = match &result {
         Ok(OpResult::ToolReply {
@@ -376,23 +363,20 @@ pub(super) async fn call_tool(
         }) => ToolOutcome::Ok,
         _ => ToolOutcome::Error,
     };
-    record(this, &id, EventKind::ToolEnded { id: tool, status }, cx).await;
+    record(handle, &id, EventKind::ToolEnded { id: tool, status }).await;
     result
 }
 
-async fn record(this: &WeakEntity<Workspace>, id: &ThreadId, kind: EventKind, cx: &mut AsyncApp) {
-    if let Err(error) = Workspace::events(this, id.clone(), vec![kind], cx).await {
+async fn record(handle: &WorkspaceHandle, id: &ThreadId, kind: EventKind) {
+    if let Err(error) = handle.events(id.clone(), vec![kind]).await {
         crate::log::error(format_args!("could not record a tool event: {error}"));
     }
 }
 
-pub(super) fn get(
-    this: &WeakEntity<Workspace>,
-    id: &ThreadId,
-    cx: &mut AsyncApp,
-) -> Result<OpResult> {
+pub(super) fn get(handle: &WorkspaceHandle, id: &ThreadId) -> Result<OpResult> {
+    let thread = handle.thread(id)?;
     Ok(OpResult::Thread(
-        thread(this, id, cx)?.read_with(cx, |thread, _| thread.record.clone()),
+        handle.read_entity(&thread, |thread, _| thread.record.clone()),
     ))
 }
 
@@ -416,13 +400,12 @@ pub(super) async fn list(
 }
 
 pub(super) async fn metadata(
-    this: &WeakEntity<Workspace>,
+    handle: &WorkspaceHandle,
     database: Database,
     id: ThreadId,
     plugin_id: kg_domain::PluginId,
-    cx: &mut AsyncApp,
 ) -> Result<OpResult> {
-    thread(this, &id, cx)?;
+    handle.thread(&id)?;
     database
         .call(move |store| {
             Ok(OpResult::Metadata(
@@ -443,13 +426,12 @@ pub(super) struct Log {
 }
 
 pub(super) async fn events(
-    this: &WeakEntity<Workspace>,
+    handle: &WorkspaceHandle,
     database: Database,
     id: ThreadId,
     log: Log,
-    cx: &mut AsyncApp,
 ) -> Result<OpResult> {
-    thread(this, &id, cx)?;
+    handle.thread(&id)?;
     let Log {
         after_seq,
         before_seq,
@@ -474,12 +456,11 @@ pub(super) async fn events(
 }
 
 pub(super) async fn interactions(
-    this: &WeakEntity<Workspace>,
+    handle: &WorkspaceHandle,
     database: Database,
     id: ThreadId,
-    cx: &mut AsyncApp,
 ) -> Result<OpResult> {
-    thread(this, &id, cx)?;
+    handle.thread(&id)?;
     database
         .call(move |store| Ok(OpResult::Interactions(store.pending_interactions(&id)?)))
         .await

@@ -6,6 +6,7 @@ use kg_domain::{EnvironmentStatus, OpError, Project, ProjectId, ProjectKind};
 
 use crate::common::{closed, id};
 use crate::host::database::{Database, Result};
+use crate::workspace::WorkspaceHandle;
 
 pub(crate) fn add_project(store: &kg_store::Store, path: &std::path::Path) -> Result<Project> {
     let path = dunce::canonicalize(path).map_err(|error| {
@@ -88,12 +89,11 @@ fn without_credentials(url: &str) -> String {
 }
 
 pub(crate) async fn remove(
-    this: &gpui::WeakEntity<crate::Workspace>,
+    handle: &WorkspaceHandle,
     id: ProjectId,
     requester: Option<crate::Requester>,
-    cx: &mut gpui::AsyncApp,
 ) -> Result<kg_domain::OpResult> {
-    let database = crate::workspace::database(this, cx)?;
+    let database = handle.database()?;
     let lookup = id.clone();
     let (project, threads) = database
         .call(move |store| {
@@ -106,11 +106,7 @@ pub(crate) async fn remove(
     let project = project.ok_or_else(|| crate::common::missing("project", &id))?;
     removable(&project, &threads)?;
     moved_away(&database, &id, &project).await?;
-    let preparing = this
-        .update(cx, |workspace, _| {
-            workspace.preparing_projects.contains_key(&id)
-        })
-        .map_err(closed)?;
+    let preparing = handle.update(|workspace, _| workspace.preparing_projects.contains_key(&id))?;
     if preparing {
         return Err(OpError::Invalid(format!(
             "Stop the programs in “{}” first.",
@@ -123,27 +119,21 @@ pub(crate) async fn remove(
         count => format!("Remove “{}” and its {count} threads", project.name),
     };
     let question = format!("{subject} from kagan? The folder stays on disk.");
-    crate::workspace::approve(None, requester, question, "Remove", cx).await?;
+    handle.approve(None, requester, question, "Remove").await?;
     let threads = threads.into_iter().map(|thread| thread.id).collect();
-    let submitted = this
-        .update(cx, |workspace, _| {
-            workspace.submit(crate::workspace::Request::RemoveProject { id, threads })
-        })
-        .map_err(closed)?;
+    let submitted = handle.update(|workspace, _| {
+        workspace.submit(crate::workspace::Request::RemoveProject { id, threads })
+    })?;
     submitted.await
 }
 
 pub(crate) async fn remove_project(
-    this: &gpui::WeakEntity<crate::Workspace>,
+    handle: &WorkspaceHandle,
     id: ProjectId,
     mut expected: Vec<kg_domain::ThreadId>,
-    cx: &mut gpui::AsyncApp,
 ) -> Result<kg_domain::OpResult> {
-    let (database, removing) = this
-        .update(cx, |workspace, _| {
-            (workspace.database.clone(), workspace.removing.clone())
-        })
-        .map_err(closed)?;
+    let (database, removing) =
+        handle.update(|workspace, _| (workspace.database.clone(), workspace.removing.clone()))?;
     let lookup = id.clone();
     let (project, threads, environments) = database
         .call(move |store| {
@@ -190,31 +180,33 @@ pub(crate) async fn remove_project(
             Ok(worktrees)
         })
         .await?;
-    this.update(cx, |workspace, _| {
+    handle.update(|workspace, _| {
         workspace
             .removing
             .extend(worktrees.iter().map(|environment| environment.id.clone()));
-    })
-    .map_err(closed)?;
-    let mut failures = remove_worktrees(this, &project.path, worktrees, cx).await?;
-    let at = crate::workspace::time(this, cx)?;
+    })?;
+    let mut failures = remove_worktrees(handle, &project.path, worktrees).await?;
+    let at = handle.time()?;
     let lookup = id.clone();
     let events = database
         .call(move |store| store.delete_project(&lookup, at))
         .await?;
-    let data_dir = this
-        .update(cx, |workspace, _| workspace.data_dir.clone())
-        .map_err(closed)?;
+    let data_dir = handle.update(|workspace, _| workspace.data_dir.clone())?;
     // The project is already gone, so a values file that cannot be read is a warning, not a failure.
     if let Err(error) = crate::host::variables::forget_project(&data_dir, &id) {
         failures.push(error.to_string());
     }
-    this.update(cx, |workspace, cx| {
-        crate::thread::archive::forget_deleted(workspace, events, cx);
-    })
-    .map_err(closed)?;
-    crate::Workspace::refresh(this, cx).await?;
-    crate::thread::agent::forget(this, found, cx).await;
+    handle.update(|workspace, cx| {
+        crate::thread::archive::forget_deleted(workspace, events, |event, project_id| {
+            cx.emit(crate::WorkspaceEvent::Event {
+                event: Box::new(event),
+                project_id,
+            });
+        });
+        cx.notify();
+    })?;
+    handle.refresh().await?;
+    crate::thread::agent::forget(handle, found).await;
     if failures.is_empty() {
         Ok(kg_domain::OpResult::Done)
     } else {
@@ -223,19 +215,18 @@ pub(crate) async fn remove_project(
 }
 
 async fn remove_worktrees(
-    this: &gpui::WeakEntity<crate::Workspace>,
+    handle: &WorkspaceHandle,
     project: &std::path::Path,
     worktrees: Vec<kg_domain::Environment>,
-    cx: &mut gpui::AsyncApp,
 ) -> Result<Vec<String>> {
     let mut failures = Vec::new();
     for environment in worktrees {
-        crate::workspace::hold(this, crate::workspace::Hold::Removal, cx).await;
+        handle.hold(crate::workspace::Hold::Removal).await;
         let retirement = crate::environment::Retirement {
             environment: environment.clone(),
             project: project.to_path_buf(),
         };
-        let outcome = crate::environment::remove_folder(this, retirement, cx).await;
+        let outcome = crate::environment::remove_folder(handle, retirement).await;
         if let Err(error) = &outcome {
             let next = format!(
                 "Commit, delete, or git-ignore them, then run `git worktree remove {}` in the project folder.",
@@ -244,7 +235,7 @@ async fn remove_worktrees(
             let reason = crate::environment::removal_refusal(&environment.path, error, &next);
             failures.push(format!("{}: {reason}", environment.path.display()));
         }
-        crate::environment::finish_removal(this, environment, outcome, cx).await?;
+        crate::environment::finish_removal(handle, environment, outcome).await?;
     }
     Ok(failures)
 }

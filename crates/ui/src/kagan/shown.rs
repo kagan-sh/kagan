@@ -1,5 +1,4 @@
 use gpui::{App, Context, KeyBinding, Window, actions};
-use kg_core::Workspace;
 use kg_domain::{Thread, ThreadId};
 
 use super::{Kagan, actions::MoveThread};
@@ -25,12 +24,11 @@ pub(in crate::kagan) fn bindings() -> Vec<KeyBinding> {
 }
 
 pub(in crate::kagan) fn ended_text(id: &ThreadId, cx: &gpui::App) -> String {
-    let workspace = Workspace::global(cx);
-    let workspace = workspace.read(cx);
-    let mut line = workspace
-        .end_line(id)
+    let client = crate::HostClient::global(cx);
+    let mut line = client
+        .end_line(id, cx)
         .unwrap_or_else(|| "The program is not running.".to_owned());
-    if let Some(note) = workspace.screen_note(id) {
+    if let Some(note) = client.screen_note(id, cx) {
         line.push(' ');
         line.push_str(note);
     }
@@ -40,7 +38,7 @@ pub(in crate::kagan) fn ended_text(id: &ThreadId, cx: &gpui::App) -> String {
 impl Kagan {
     pub(super) fn shown_open_thread(&self, cx: &App) -> Option<Thread> {
         let id = self.shown_thread(cx)?;
-        let thread = self.record(&id, cx)?.clone();
+        let thread = self.record(&id, cx)?;
         thread.archived_at.is_none().then_some(thread)
     }
 

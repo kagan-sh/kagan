@@ -1,27 +1,28 @@
 use std::collections::BTreeMap;
-use std::io::{BufRead, BufReader, Write};
-use std::net::{SocketAddr, TcpListener, TcpStream};
+use std::io::{BufReader, Write};
 use std::sync::Arc;
 use std::sync::mpsc;
-use std::thread::{self, JoinHandle};
+#[cfg(unix)]
+use std::thread;
+#[cfg(unix)]
 use std::time::Duration;
 
 use gpui::{Task, TestAppContext};
 use kg_core::CoreEventItem;
 use kg_domain::{
     Event, EventKind, Link, MessageOrigin, Op, OpError, OpResult, PendingInteraction,
-    PendingInteractionId, PluginId, PreferenceOp, ProjectId, Thread, ThreadId, ThreadMark,
-    ThreadNotify, ThreadStatus, Timestamp, Visibility, prefs,
+    PendingInteractionId, PluginId, PreferenceOp, ProjectId, Thread, ThreadId, ThreadIndicator,
+    ThreadMark, ThreadNotify, ThreadStatus, Timestamp, Visibility, prefs,
 };
 use kg_protocol::{
-    AnswerTarget, ClientFrame, ClientHello, ClientRole, FrameResult, GridSnapshot, HostEvent,
-    HostFrame, MAX_FRAME_BYTES, PROTOCOL_VERSION, ServerHello, Topic, decode_line, encode_line,
+    AnswerTarget, ClientFrame, FrameResult, GridSnapshot, HostEvent, HostFrame, MAX_FRAME_BYTES,
     read_frame_line,
 };
-use serde::Serialize;
-use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 
+#[cfg(unix)]
+use super::support_test::handshake;
+use super::support_test::{loopback, read_frame, spawn_server, write_frame};
 use super::{HostClient, RemoteHostClient, RemoteTarget};
 
 type OpTask = Task<Result<OpResult, OpError>>;
@@ -57,20 +58,6 @@ fn sample_thread(id: &str, project_id: &str) -> Thread {
     }
 }
 
-fn read_frame<T: DeserializeOwned>(reader: &mut impl BufRead) -> T {
-    let mut line = String::new();
-    let read = reader.read_line(&mut line).unwrap();
-    assert!(read > 0, "the client closed before sending a frame");
-    decode_line(&line).unwrap()
-}
-
-fn write_frame(writer: &mut impl Write, frame: &impl Serialize) {
-    let mut line = encode_line(frame).unwrap();
-    line.push('\n');
-    writer.write_all(line.as_bytes()).unwrap();
-    writer.flush().unwrap();
-}
-
 fn reply_done(writer: &mut impl Write, id: u64) {
     write_frame(
         writer,
@@ -81,54 +68,13 @@ fn reply_done(writer: &mut impl Write, id: u64) {
     );
 }
 
-fn handshake(reader: &mut impl BufRead, writer: &mut impl Write, token: Option<&str>) {
-    let hello: ClientHello = read_frame(reader);
-    assert_eq!(hello.protocol, PROTOCOL_VERSION);
-    assert_eq!(hello.role, ClientRole::Ui);
-    assert_eq!(hello.client, "kg-ui");
-    assert_eq!(hello.token.as_deref(), token);
-    write_frame(
-        writer,
-        &ServerHello {
-            protocol: PROTOCOL_VERSION,
-            host_id: "test-host".into(),
-            version: "0.0.0".into(),
-            capabilities: Vec::new(),
-        },
-    );
-    let subscribe: ClientFrame = read_frame(reader);
-    assert!(matches!(
-        subscribe,
-        ClientFrame::Subscribe { topics, since_seq: None }
-            if topics.contains(&Topic::Workspace) && topics.contains(&Topic::Interactions)
-    ));
-}
-
-fn spawn_server<F>(token: Option<&str>, run: F) -> (SocketAddr, JoinHandle<()>)
-where
-    F: FnOnce(TcpStream, BufReader<TcpStream>) + Send + 'static,
-{
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    let addr = listener.local_addr().unwrap();
-    let token = token.map(str::to_owned);
-    let handle = thread::spawn(move || {
-        let (stream, _) = listener.accept().unwrap();
-        stream.set_nodelay(true).unwrap();
-        stream
-            .set_read_timeout(Some(Duration::from_secs(10)))
-            .unwrap();
-        let mut reader = BufReader::new(stream.try_clone().unwrap());
-        let mut writer = stream;
-        handshake(&mut reader, &mut writer, token.as_deref());
-        run(writer, reader);
-    });
-    (addr, handle)
-}
-
-fn loopback(addr: SocketAddr, token: Option<&str>) -> RemoteTarget {
-    RemoteTarget::Loopback {
-        addr,
-        token: token.map(str::to_owned),
+fn snapshot(generation: u64, threads: Vec<Thread>, pending: Vec<PendingInteraction>) -> HostFrame {
+    HostFrame::Snapshot {
+        generation,
+        projects: Vec::new(),
+        threads,
+        environments: Vec::new(),
+        pending,
     }
 }
 
@@ -190,6 +136,158 @@ async fn remote_client_handshakes_and_caches_initial_snapshot(cx: &mut TestAppCo
         assert!(Arc::ptr_eq(&first, &second));
         assert_eq!(first.threads.len(), 1);
         assert_eq!(first.threads[0].id, ThreadId("thr_one".into()));
+        let id = ThreadId("thr_one".into());
+        let thread = client.thread(&id, cx).expect("thread from snapshot");
+        assert_eq!(thread.id, id);
+        assert!(client.project(&thread.project_id, cx).is_none());
+        assert!(
+            client
+                .environment(&kg_domain::EnvironmentId("env_missing".into()), cx)
+                .is_none()
+        );
+        assert_eq!(
+            client.thread_indicator(&thread, cx),
+            ThreadIndicator::Unread
+        );
+    });
+    server.join().unwrap();
+}
+
+#[gpui::test]
+fn remote_client_thread_indicators_follow_sidebar_precedence(cx: &mut TestAppContext) {
+    let _data = setup(cx);
+    let mut threads = Vec::new();
+    let mut thread = sample_thread("thr_asked", "prj");
+    thread.status = ThreadStatus::Error;
+    threads.push(thread);
+    let mut thread = sample_thread("thr_failed", "prj");
+    thread.status = ThreadStatus::Error;
+    threads.push(thread);
+    let mut thread = sample_thread("thr_stopping", "prj");
+    thread.status = ThreadStatus::Stopping;
+    threads.push(thread);
+    let mut thread = sample_thread("thr_active", "prj");
+    thread.status = ThreadStatus::Active;
+    threads.push(thread);
+    let mut thread = sample_thread("thr_starting", "prj");
+    thread.status = ThreadStatus::Starting;
+    threads.push(thread);
+    let mut thread = sample_thread("thr_unread", "prj");
+    thread.latest_attention_at = Timestamp(1);
+    threads.push(thread);
+    let mut thread = sample_thread("thr_idle", "prj");
+    thread.last_read_at = Some(Timestamp(0));
+    thread.latest_attention_at = Timestamp(0);
+    threads.push(thread);
+    let pending = vec![PendingInteraction {
+        id: PendingInteractionId("int_asked".into()),
+        thread_id: ThreadId("thr_asked".into()),
+        title: "Allow?".into(),
+        options: Vec::new(),
+        fields: None,
+        detail: None,
+        other: false,
+        created_at: Timestamp(0),
+    }];
+    let (addr, server) = spawn_server(None, move |mut stream, _reader| {
+        write_frame(&mut stream, &snapshot(1, threads, pending));
+    });
+    let remote = RemoteHostClient::connect(loopback(addr, None)).unwrap();
+    cx.update(|cx| HostClient::install_remote(remote.clone(), cx));
+    crate::tests::kagan::wait_until(cx, |cx| {
+        cx.update(|cx| HostClient::global(cx).snapshot(cx).generation == 1)
+    });
+    let expected = [
+        ("thr_asked", ThreadIndicator::Needs),
+        ("thr_failed", ThreadIndicator::Failed),
+        ("thr_stopping", ThreadIndicator::Working),
+        ("thr_active", ThreadIndicator::Working),
+        ("thr_starting", ThreadIndicator::Working),
+        ("thr_unread", ThreadIndicator::Unread),
+        ("thr_idle", ThreadIndicator::Idle),
+    ];
+    cx.update(|cx| {
+        let client = HostClient::global(cx);
+        let indicators = client.thread_indicators(cx);
+        let remote_indicators = remote.thread_indicators();
+        for (name, want) in expected {
+            let id = ThreadId(name.into());
+            let thread = client.thread(&id, cx).expect("thread in snapshot");
+            assert_eq!(client.thread_indicator(&thread, cx), want, "{name}");
+            assert_eq!(remote.thread_indicator(&thread), want, "{name}");
+            assert_eq!(indicators.get(&id), Some(&want), "{name}");
+            assert_eq!(remote_indicators.get(&id), Some(&want), "{name}");
+        }
+    });
+    server.join().unwrap();
+}
+
+#[gpui::test]
+fn remote_client_reads_snapshot_seams(cx: &mut TestAppContext) {
+    let _data = setup(cx);
+    let pending = |thread: &str| PendingInteraction {
+        id: PendingInteractionId(format!("int_{thread}")),
+        thread_id: ThreadId(thread.into()),
+        title: "Allow?".into(),
+        options: Vec::new(),
+        fields: None,
+        detail: None,
+        other: false,
+        created_at: Timestamp(0),
+    };
+    let mut needs = sample_thread("thr_needs", "prj");
+    needs.status = ThreadStatus::Idle;
+    let mut archived = sample_thread("thr_archived", "prj");
+    archived.status = ThreadStatus::Active;
+    archived.archived_at = Some(Timestamp(1));
+    let mut hidden = sample_thread("thr_hidden", "prj");
+    hidden.status = ThreadStatus::Starting;
+    hidden.visibility = Visibility::Hidden;
+    let mut stopping = sample_thread("thr_stopping", "prj");
+    stopping.status = ThreadStatus::Stopping;
+    let mut idle = sample_thread("thr_idle", "prj");
+    idle.last_read_at = Some(Timestamp(0));
+    idle.latest_attention_at = Timestamp(0);
+    let threads = vec![needs, archived, hidden, stopping, idle];
+    let pending = vec![
+        pending("thr_needs"),
+        pending("thr_archived"),
+        pending("thr_hidden"),
+    ];
+    let (addr, server) = spawn_server(None, move |mut stream, _reader| {
+        write_frame(&mut stream, &snapshot(1, threads, pending));
+    });
+    cx.update(|cx| HostClient::connect_remote(loopback(addr, None), cx).unwrap());
+    crate::tests::kagan::wait_until(cx, |cx| {
+        cx.update(|cx| HostClient::global(cx).snapshot(cx).generation == 1)
+    });
+    let records = cx.update(|cx| HostClient::global(cx).thread_records(cx));
+    assert_eq!(records.len(), 5);
+    for id in [
+        "thr_needs",
+        "thr_archived",
+        "thr_hidden",
+        "thr_stopping",
+        "thr_idle",
+    ] {
+        let id = ThreadId(id.into());
+        assert!(records.iter().any(|thread| thread.id == id), "{id}");
+    }
+    let asked = cx.update(|cx| HostClient::global(cx).active_pending_interactions(cx));
+    let asked = cx
+        .foreground_executor()
+        .block_test(asked)
+        .expect("pending interactions");
+    assert_eq!(asked.len(), 3);
+    for thread in ["thr_needs", "thr_archived", "thr_hidden"] {
+        let id = ThreadId(thread.into());
+        assert!(asked.iter().any(|pending| pending.thread_id == id), "{id}");
+    }
+    cx.update(|cx| {
+        let client = HostClient::global(cx);
+        assert_eq!(client.needs_count(cx), 1);
+        assert_eq!(client.busy_threads(cx), 2);
+        assert_eq!(client.running_programs(cx), 3);
     });
     server.join().unwrap();
 }
@@ -413,6 +511,7 @@ async fn remote_client_bumps_generation_when_pending_changes(cx: &mut TestAppCon
         other: false,
         created_at: Timestamp(0),
     };
+    let pending_id = pending.id.clone();
     let (go_tx, go_rx) = mpsc::channel::<()>();
     let (addr, server) = spawn_server(None, move |mut stream, _reader| {
         write_frame(
@@ -450,6 +549,7 @@ async fn remote_client_bumps_generation_when_pending_changes(cx: &mut TestAppCon
         cx.update(|cx| HostClient::global(cx).snapshot(cx).generation),
         4
     );
+    assert!(cx.update(|cx| HostClient::global(cx).needs_a_person(&pending_id, cx)));
     server.join().unwrap();
 }
 

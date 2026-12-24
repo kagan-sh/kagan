@@ -12,7 +12,6 @@ use gpui::{
     AnyElement, App, AppContext as _, Context, Entity, Focusable as _, InteractiveElement as _,
     IntoElement, ParentElement as _, SharedString, Styled as _, Window, actions, div, px,
 };
-use kg_core::Workspace;
 use kg_domain::{Op, OpResult, SurfaceOp, TerminalOp, ThreadId, ThreadOp, WindowOp};
 use kg_kit::component::{ActiveTheme as _, h_flex};
 
@@ -20,6 +19,7 @@ use super::Kagan;
 use super::controls::{dispatch, tip};
 use super::right::Tab;
 use super::throttle::Throttle;
+use crate::HostClient;
 use crate::kagan::screen::state::Shown;
 use crate::terminal::TerminalView;
 use crate::ui_observe::UiObserveExt as _;
@@ -105,9 +105,9 @@ impl Kagan {
         let Some(id) = thread else {
             return;
         };
-        let numbers: Vec<u32> = Workspace::global(cx)
-            .read(cx)
-            .extras(&id)
+        let numbers: Vec<u32> = HostClient::global(cx)
+            .extras(&id, cx)
+            .unwrap_or_default()
             .into_iter()
             .map(|extra| extra.number)
             .collect();

@@ -1,20 +1,17 @@
 use std::time::Duration;
 
-use gpui::{AsyncApp, WeakEntity};
 use kg_terminal::View;
 
-use crate::Workspace;
+use crate::workspace::WorkspaceHandle;
 
 pub(crate) const EXIT_RECHECK: Duration = Duration::from_millis(50);
 pub(in crate::thread) const COLS: u16 = 80;
 pub(in crate::thread) const ROWS: u16 = 24;
 
 pub(in crate::thread) fn wake_sender(
-    this: &WeakEntity<Workspace>,
-    cx: &mut AsyncApp,
+    handle: &WorkspaceHandle,
 ) -> Option<async_channel::Sender<()>> {
-    this.read_with(cx, |workspace, _| workspace.watch.tx.clone())
-        .ok()
+    handle.read(|workspace, _| workspace.watch.tx.clone()).ok()
 }
 
 pub(crate) fn wake_on(view: &View, wake: async_channel::Sender<()>) {

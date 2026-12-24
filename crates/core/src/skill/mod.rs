@@ -1,14 +1,12 @@
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 
-use gpui::{AsyncApp, Entity, WeakEntity};
-use kg_domain::{OpError, OpResult, ProjectId, Skill, SkillOp, SkillSource};
+use kg_domain::{OpError, OpResult, ProjectId, Skill, SkillOp, SkillSource, ThreadId};
 
-use crate::Workspace;
-use crate::common::{closed, missing};
+use crate::common::missing;
 use crate::host::database::Result;
 use crate::runtime::Runtime;
-use crate::workspace::WorkspaceEvent;
+use crate::workspace::{WorkspaceEvent, WorkspaceHandle};
 
 mod bundled;
 mod template;
@@ -22,30 +20,27 @@ use bundled::BUNDLED;
 use catalog::{Catalog, Loaded, materialize, read, reserved, shared, valid_name, write};
 
 pub(crate) async fn catalog(
-    this: &WeakEntity<Workspace>,
+    handle: &WorkspaceHandle,
     project_id: Option<ProjectId>,
-    cx: &mut AsyncApp,
 ) -> Result<Catalog> {
-    let (data_dir, project, database) = this
-        .update(cx, |workspace, cx| -> Result<_> {
-            let project = project_id
-                .as_ref()
-                .map(|id| {
-                    workspace
-                        .projects
-                        .get(id)
-                        .map(|entity| entity.read(cx).record.path.clone())
-                        .ok_or_else(|| missing("project", id))
-                })
-                .transpose()?;
-            Ok((
-                workspace.data_dir.clone(),
-                project,
-                workspace.database.clone(),
-            ))
-        })
-        .map_err(closed)??;
-    let active = crate::workspace::forward(this, crate::PluginRequest::SafeModeActive, cx).await?;
+    let (data_dir, project, database) = handle.update(|workspace, cx| -> Result<_> {
+        let project = project_id
+            .as_ref()
+            .map(|id| {
+                workspace
+                    .projects
+                    .get(id)
+                    .map(|entity| entity.read(cx).record.path.clone())
+                    .ok_or_else(|| missing("project", id))
+            })
+            .transpose()?;
+        Ok((
+            workspace.data_dir.clone(),
+            project,
+            workspace.database.clone(),
+        ))
+    })??;
+    let active = handle.forward(crate::PluginRequest::SafeModeActive).await?;
     let safe_mode = match active {
         OpResult::Setting(serde_json::Value::Bool(on)) => on,
         _ => matches!(
@@ -60,13 +55,12 @@ pub(crate) async fn catalog(
     } else {
         database.call(|store| store.plugins()).await?
     };
-    let OpResult::PluginCommands(commands) =
-        crate::workspace::forward(this, crate::PluginRequest::Commands, cx).await?
+    let OpResult::PluginCommands(commands) = handle.forward(crate::PluginRequest::Commands).await?
     else {
         return Err(OpError::Failed("plugin host returned no commands".into()));
     };
     let generated = plugin_commands::skill(&commands);
-    let runtime = crate::workspace::runtime(this, cx)?;
+    let runtime = handle.runtime()?;
     runtime
         .spawn_blocking(move || {
             let mut files: Vec<(&str, &str, &str)> = BUNDLED
@@ -96,13 +90,12 @@ pub(crate) const SKILL_LOAD: &str = "skill_load";
 static MIRROR: OnceLock<Arc<tokio::sync::Mutex<()>>> = OnceLock::new();
 
 pub(crate) async fn mirror(
-    this: &WeakEntity<Workspace>,
+    handle: &WorkspaceHandle,
     agent: PathBuf,
     project_id: ProjectId,
-    cx: &mut AsyncApp,
 ) -> Result<(PathBuf, Vec<String>, Vec<String>)> {
-    let resolved = catalog(this, Some(project_id), cx).await?;
-    let runtime = crate::workspace::runtime(this, cx)?;
+    let resolved = catalog(handle, Some(project_id)).await?;
+    let runtime = handle.runtime()?;
     let turn = Arc::clone(MIRROR.get_or_init(|| Arc::new(tokio::sync::Mutex::new(()))))
         .lock_owned()
         .await;
@@ -150,13 +143,9 @@ fn page_event(op: &SkillOp) -> Option<WorkspaceEvent> {
     }
 }
 
-pub(crate) async fn run(
-    this: &WeakEntity<Workspace>,
-    op: SkillOp,
-    cx: &mut AsyncApp,
-) -> Result<OpResult> {
+pub(crate) async fn run(handle: &WorkspaceHandle, op: SkillOp) -> Result<OpResult> {
     if let Some(event) = page_event(&op) {
-        this.update(cx, |_, cx| cx.emit(event)).map_err(closed)?;
+        handle.update(|_, cx| cx.emit(event))?;
         return Ok(OpResult::Done);
     }
     let project_id = match &op {
@@ -169,8 +158,8 @@ pub(crate) async fn run(
         | SkillOp::Update { project_id, .. }
         | SkillOp::Remove { project_id, .. } => project_id.clone(),
     };
-    let mut catalog = catalog(this, project_id.clone(), cx).await?;
-    let runtime = crate::workspace::runtime(this, cx)?;
+    let mut catalog = catalog(handle, project_id.clone()).await?;
+    let runtime = handle.runtime()?;
     match op {
         SkillOp::Open | SkillOp::Start => Ok(OpResult::Done),
         SkillOp::List { .. } => Ok(OpResult::Skills {
@@ -203,11 +192,11 @@ pub(crate) async fn run(
                         .into(),
                 ));
             }
-            let folder = destination(this, project, project_id.as_ref(), cx)?;
+            let folder = destination(handle, project, project_id.as_ref())?;
             create(folder, name, template, &runtime).await
         }
         SkillOp::Add { path, project, .. } => {
-            let folder = destination(this, project, project_id.as_ref(), cx)?;
+            let folder = destination(handle, project, project_id.as_ref())?;
             add(folder, path, &runtime).await
         }
         SkillOp::Update {
@@ -320,18 +309,13 @@ async fn remove(loaded: Loaded, runtime: &Runtime) -> Result<OpResult> {
         .await
 }
 
-fn destination(
-    this: &WeakEntity<Workspace>,
-    project: bool,
-    id: Option<&ProjectId>,
-    cx: &mut AsyncApp,
-) -> Result<PathBuf> {
-    this.update(cx, |workspace, cx| {
+fn destination(handle: &WorkspaceHandle, project: bool, id: Option<&ProjectId>) -> Result<PathBuf> {
+    handle.update(|workspace, cx| {
         if project {
             let id = id.ok_or_else(|| {
                 OpError::Invalid("--project needs KG_PROJECT_ID or --project-id".into())
             })?;
-            let project: &Entity<crate::Project> = workspace
+            let project = workspace
                 .projects
                 .get(id)
                 .ok_or_else(|| missing("project", id))?;
@@ -339,38 +323,33 @@ fn destination(
         } else {
             Ok(workspace.data_dir.join("skills"))
         }
-    })
-    .map_err(closed)?
+    })?
 }
 
-pub(crate) async fn tools(
-    this: &WeakEntity<Workspace>,
-    thread: &Entity<crate::Thread>,
-    cx: &mut AsyncApp,
-) -> Result<OpResult> {
-    let (id, project_id, provider, link) = thread.read_with(cx, |thread, _| {
+pub(crate) async fn tools(handle: &WorkspaceHandle, id: &ThreadId) -> Result<OpResult> {
+    let (project_id, provider, link, instruct) = handle.read_thread(id, |thread| {
         (
-            thread.record.id.clone(),
             thread.record.project_id.clone(),
             thread.record.provider.clone(),
             thread.record.link,
+            thread.instruct.clone(),
         )
-    });
-    let catalog = catalog(this, Some(project_id.clone()), cx).await?;
-    let instruct = thread.read_with(cx, |thread, _| thread.instruct.clone());
-    let instructions = crate::instructions::for_thread(this, &project_id, cx).await?;
+    })?;
+    let catalog = catalog(handle, Some(project_id.clone())).await?;
+    let instructions = crate::instructions::for_thread(handle, &project_id).await?;
     let note = crate::thread::note_with(&id.0, &instructions, instruct.as_deref().unwrap_or(""));
-    let note_in_session = this
-        .update(cx, |workspace, _| {
-            workspace
-                .runs
-                .get(&id)
-                .and_then(|run| run.acp.as_ref())
-                .is_some_and(|acp| acp.note)
+    let note_in_session = handle.update(|workspace, _| {
+        workspace
+            .runs
+            .get(id)
+            .and_then(|run| run.acp.as_ref())
+            .is_some_and(|acp| acp.note)
+    })?;
+    let result = handle
+        .forward(crate::PluginRequest::Tools {
+            thread_id: id.clone(),
         })
-        .map_err(closed)?;
-    let result =
-        crate::workspace::forward(this, crate::PluginRequest::Tools { thread_id: id }, cx).await?;
+        .await?;
     let OpResult::Tools {
         instructions,
         mut tools,
@@ -412,24 +391,22 @@ pub(crate) fn skill_load_tool(catalog: &Catalog) -> kg_domain::AgentTool {
 }
 
 pub(crate) async fn load(
-    this: &WeakEntity<Workspace>,
-    thread: &Entity<crate::Thread>,
+    handle: &WorkspaceHandle,
+    id: &ThreadId,
     input: &serde_json::Value,
-    cx: &mut AsyncApp,
 ) -> Result<OpResult> {
     let name = input
         .get("name")
         .and_then(serde_json::Value::as_str)
         .filter(|_| input.as_object().is_some_and(|fields| fields.len() == 1))
         .ok_or_else(|| OpError::Invalid("skill_load needs only a string name".into()))?;
-    let project_id = thread.read_with(cx, |thread, _| thread.record.project_id.clone());
+    let project_id = handle.read_thread(id, |thread| thread.record.project_id.clone())?;
     let result = run(
-        this,
+        handle,
         SkillOp::Show {
             name: name.into(),
             project_id: Some(project_id),
         },
-        cx,
     )
     .await?;
     Ok(OpResult::ToolReply {

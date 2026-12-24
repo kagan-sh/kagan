@@ -8,13 +8,10 @@ use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
 
-use gpui::{AsyncApp, WeakEntity};
 use kg_domain::{EnvOp, OpError, OpResult, ProjectId};
 use serde::{Deserialize, Serialize};
 
-use crate::Workspace;
-use crate::common::closed;
-use crate::workspace::database;
+use crate::workspace::WorkspaceHandle;
 
 const FILE: &str = "environment.json";
 const KEPT: &str = "environment.json.unreadable";
@@ -97,27 +94,26 @@ pub(crate) fn forget_project(data_dir: &Path, project: &ProjectId) -> Result<(),
 }
 
 pub(crate) async fn run(
-    this: &WeakEntity<Workspace>,
+    handle: &WorkspaceHandle,
     op: EnvOp,
     requester: Option<crate::Requester>,
-    cx: &mut AsyncApp,
 ) -> Result<OpResult, OpError> {
-    let data_dir = this
-        .update(cx, |workspace, _| workspace.data_dir.clone())
-        .map_err(closed)?;
+    let data_dir = handle.update(|workspace, _| workspace.data_dir.clone())?;
     if let Some(id) = scope_of(&op) {
-        database(this, cx)?.project(id).await?;
+        handle.database()?.project(id).await?;
     }
     if requester.is_some()
         && let Some((thread_id, question)) = env_approval_question(&op)
     {
-        crate::workspace::approve(thread_id, requester, question, "Allow", cx).await?;
+        handle
+            .approve(thread_id, requester, question, "Allow")
+            .await?;
     }
     let writes = !matches!(op, EnvOp::List { .. });
-    let runtime = crate::workspace::runtime(this, cx)?;
+    let runtime = handle.runtime()?;
     let listed = runtime.spawn_blocking(move || apply(&data_dir, op)).await?;
     if writes {
-        crate::workspace::changed(this, cx)?;
+        handle.changed()?;
     }
     Ok(listed)
 }

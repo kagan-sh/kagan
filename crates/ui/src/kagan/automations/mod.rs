@@ -19,7 +19,7 @@ use gpui::{
     IntoElement, KeyBinding, ParentElement as _, Render, SharedString,
     StatefulInteractiveElement as _, Styled as _, Window, div, px,
 };
-use kg_core::{Workspace, WorkspaceEvent};
+use kg_core::WorkspaceEvent;
 use kg_domain::{
     Automation, AutomationId, AutomationOp, EnvironmentId, Link, Op, OpResult, Project, ProjectId,
 };
@@ -139,7 +139,7 @@ impl Page {
             scroll: gpui::ScrollHandle::new(),
             load: None,
             change: None,
-            _watch: cx.subscribe(&Workspace::global(cx), |this, _, event, cx| {
+            _watch: crate::HostClient::global(cx).subscribe_workspace(cx, |this, event, cx| {
                 if matches!(event, WorkspaceEvent::Changed) {
                     this.reload(cx);
                 }
@@ -439,7 +439,7 @@ impl Page {
 }
 
 fn projects(cx: &gpui::App) -> Vec<Project> {
-    Workspace::global(cx).read(cx).sidebar(cx).projects
+    crate::HostClient::global(cx).sidebar(cx).projects
 }
 
 impl Page {
@@ -638,7 +638,7 @@ impl Kagan {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(thread) = self.record(id, cx).cloned() else {
+        let Some(thread) = self.record(id, cx) else {
             return;
         };
         self.open_automations(

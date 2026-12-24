@@ -28,7 +28,7 @@ mod usage;
 mod workspace;
 
 pub use bus::{CoreEvent, CoreEventBus, CoreEventItem, CoreEventSubscription, WorkspaceSnapshot};
-pub use dispatch::ui::{UiDispatch, UiJob};
+pub use dispatch::ui::UiJob;
 pub use kg_process::{capture, lock, log};
 pub use kg_terminal::{
     Ansi, Cell, Color, Cursor, Grid, LinkScheme, Motion, Mouse, Weight, ZeroWidth, link_scheme,
@@ -41,19 +41,21 @@ pub use settings::keys::{host_os, is_known_key, os, parse_chord, parse_key};
 pub use settings::{fixed_owner, keymap_file, keymap_warnings};
 pub use skill::hash_tree;
 pub use update::{InstallWhen, Target, Updater, WhatsNew, bundle};
+pub use workspace::entity::{Environment, Project, Thread};
+pub use workspace::waiting::{Approval, Requester};
 #[cfg(any(test, feature = "test"))]
-pub use usage::{
+pub use workspace::{
     advance_usage_clock, use_agy_path, use_agy_timeout, use_claude_path, use_claude_timeout,
     use_codex_source, use_codex_timeout,
 };
-pub use workspace::entity::{Environment, Project, Thread};
-pub use workspace::waiting::{Approval, Requester};
 
 pub use workspace::{
-    ConfirmRole, NO_ONE_HERE, Permit, PluginDispatch, PluginRequest, Workspace, WorkspaceEvent,
-    seed_preview, seed_preview_interactive,
+    ConfirmRole, NO_ONE_HERE, Permit, PluginDispatch, PluginRequest, UiDispatch, Workspace,
+    WorkspaceEvent, seed_preview, seed_preview_interactive,
 };
 
 // How long the person must stop typing before held questions show, and before a child's line
 // follows their Enter. A design value, not a number from the research.
 pub const TYPING_QUIET: std::time::Duration = std::time::Duration::from_millis(1500);
+
+pub use workspace::handle::WorkspaceHandle;

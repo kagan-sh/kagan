@@ -23,12 +23,17 @@ pub(crate) fn module(plugin: &PluginId) -> HostModule {
         .declarations(include_str!("threads.d.ts"))
         .function("sidebar", |_| {
             with_app(|cx| {
-                let workspace = Workspace::global(cx);
-                let workspace = workspace.read(cx);
-                let sidebar = workspace.sidebar(cx);
-                let view =
-                    PluginSidebar::new(&sidebar, |thread| workspace.thread_indicator(thread, cx));
-                serde_json::to_value(view).map(to_host).map_err(error)
+                let workspace = crate::runtime::workspace(cx)
+                    .ok_or_else(|| HostError::new("the plugin host is unavailable"))?;
+                workspace
+                    .read_in(cx, |workspace, app| {
+                        let sidebar = workspace.sidebar(app);
+                        let view = PluginSidebar::new(&sidebar, |thread| {
+                            workspace.thread_indicator(thread, app)
+                        });
+                        serde_json::to_value(view).map(to_host).map_err(error)
+                    })
+                    .map_err(error)?
             })?
         })
         .async_function("output", read_output);

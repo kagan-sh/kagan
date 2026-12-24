@@ -64,7 +64,7 @@ pub(super) fn confirm_archive(
                     );
                 }
                 _ = kagan.update(cx, |kagan, cx| {
-                    if let Some(thread) = kagan.record(&id, cx).cloned() {
+                    if let Some(thread) = kagan.record(&id, cx) {
                         kagan.archive_now(&thread, from_row, cx);
                     }
                 });

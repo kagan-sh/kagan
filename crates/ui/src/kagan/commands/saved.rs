@@ -8,7 +8,6 @@ use view::menu_item;
 pub(super) use view::view;
 
 use gpui::{App, AppContext as _, Context, DismissEvent, Focusable as _, Task, Window};
-use kg_core::Workspace;
 use kg_domain::{
     KeyPlatform, Op, OpError, OpResult, SavedPrompt, SavedPromptId, SavedPromptOp, TEXT_MAX,
     TITLE_MAX, unsafe_char,
@@ -348,7 +347,7 @@ impl Kagan {
             return;
         }
         let kagan = cx.entity().downgrade();
-        let keymap = Workspace::global(cx).read(cx).keymap().clone();
+        let keymap = crate::HostClient::global(cx).keymap(cx);
         let platform = KeyPlatform::host();
         let keys = |name: &str| super::strokes(&chord::chord_for(name, &keymap, platform));
         let star_keys = keys("StarSavedPrompt");

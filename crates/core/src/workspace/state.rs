@@ -1,16 +1,19 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::hash::Hash;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use gpui::{App, AsyncApp, Entity, WeakEntity};
+use gpui::{App, AppContext as _, AsyncApp, Context, Entity, WeakEntity};
 use kg_domain::{
     EnvironmentId, ProjectId, SavedProgram, ThreadActivity, ThreadId, ThreadIndicator,
 };
 
+use super::handle::{database, time};
 use crate::common::closed;
 use crate::host::database::Result;
-use crate::workspace::clock::time;
+use crate::workspace::screens::remember;
 use crate::{Environment, Project, Thread, bus::WorkspaceSnapshot};
+use kg_store::ScreenRow;
 
 use super::{News, Workspace, WorkspaceEvent};
 
@@ -77,6 +80,38 @@ impl Workspace {
             |waiting| matches!(&waiting.kind, super::WaitingKind::Thread(id) if id == &thread.id),
         );
         self.thread_indicator_with(thread, asked, cx)
+    }
+    #[must_use]
+    pub fn thread_indicators(&self, cx: &App) -> HashMap<ThreadId, ThreadIndicator> {
+        let asked: HashSet<&ThreadId> = self
+            .pending
+            .values()
+            .filter_map(|waiting| match &waiting.kind {
+                super::WaitingKind::Thread(id) => Some(id),
+                super::WaitingKind::Standalone(_) => None,
+            })
+            .collect();
+        let ended: HashSet<&ThreadId> = self
+            .runs
+            .iter()
+            .filter(|(_, run)| run.end.as_ref().is_some_and(crate::end::End::shows_mark))
+            .map(|(id, _)| id)
+            .collect();
+        self.threads
+            .iter()
+            .map(|(id, thread)| {
+                let thread = thread.read(cx);
+                let indicator = ThreadIndicator::of(
+                    thread.record(),
+                    ThreadActivity {
+                        busy: thread.busy(),
+                        ended: ended.contains(id),
+                        asked: asked.contains(id),
+                    },
+                );
+                (id.clone(), indicator)
+            })
+            .collect()
     }
     #[must_use]
     pub fn thread_indicator_with(
@@ -206,6 +241,39 @@ impl Workspace {
         self.refresh.generation += 1;
         self.invalidate_snapshot();
     }
+    pub(crate) fn release_archived(
+        &mut self,
+        records: &[kg_domain::Thread],
+        archived_before: i64,
+        cx: &mut Context<Self>,
+    ) -> (Vec<ThreadId>, bool) {
+        let mut retiring = Vec::new();
+        let mut dropped = false;
+        for record in records {
+            if record
+                .archived_at
+                .is_none_or(|archived| archived.0 > archived_before)
+            {
+                continue;
+            }
+            if let Some(run) = self.runs.get_mut(&record.id) {
+                let ended = matches!(run.shown, Some(crate::thread::Shown::Ended(_)));
+                dropped |= ended;
+                if run.release() {
+                    cx.emit(WorkspaceEvent::Changed);
+                    self.touch();
+                } else if ended {
+                    self.touch();
+                }
+            }
+            if let Some(thread) = self.threads.get(&record.id)
+                && thread.read(cx).running()
+            {
+                retiring.push(record.id.clone());
+            }
+        }
+        (retiring, dropped)
+    }
     #[cfg(test)]
     pub(crate) fn refresh_generation(&self) -> u64 {
         self.refresh.generation
@@ -226,7 +294,7 @@ impl Workspace {
         kinds: Vec<kg_domain::EventKind>,
         cx: &mut AsyncApp,
     ) -> Result<Vec<u64>> {
-        let database = crate::workspace::database(this, cx)?;
+        let database = database(this, cx)?;
         let started = kinds
             .iter()
             .any(|kind| matches!(kind, kg_domain::EventKind::Started));
@@ -303,5 +371,169 @@ impl Workspace {
         })
         .map_err(closed)?;
         Ok(seqs)
+    }
+}
+
+#[cfg(any(test, feature = "test"))]
+impl Workspace {
+    fn pretend_turn(
+        &mut self,
+        id: &ThreadId,
+        signal: crate::thread::turn_state::Signal,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(thread) = self.threads.get(id) {
+            let now = self.runtime.now();
+            thread.update(cx, |thread, cx| {
+                thread.turn.apply(signal, now);
+                thread.busy = thread.turn.open();
+                cx.notify();
+            });
+        }
+    }
+
+    pub fn pretend_chat(&mut self, id: &ThreadId, cx: &mut Context<Self>) {
+        self.run_mut(id).acp = Some(crate::thread::fake::connect(&self.runtime));
+        self.pretend_turn(id, crate::thread::turn_state::Signal::Prompt, cx);
+        self.watch.wake();
+    }
+
+    pub fn pretend_idle_chat(&mut self, id: &ThreadId, cx: &mut Context<Self>) {
+        self.run_mut(id).acp = Some(crate::thread::fake::connect(&self.runtime));
+        self.pretend_turn(id, crate::thread::turn_state::Signal::PromptDone, cx);
+        let id = id.clone();
+        cx.spawn(async move |this, cx| {
+            let handle = crate::workspace::WorkspaceHandle::new(&this, cx);
+            crate::thread::queue::drain(&handle, &id).await;
+        })
+        .detach();
+        self.watch.wake();
+    }
+}
+
+pub(super) struct Loaded {
+    pub(super) projects: Vec<kg_domain::Project>,
+    pub(super) environments: Vec<kg_domain::Environment>,
+    pub(super) threads: Vec<kg_domain::Thread>,
+    pub(super) sections: Vec<kg_domain::Section>,
+    pub(super) endings: Vec<(ThreadId, Vec<kg_domain::EventKind>)>,
+    pub(super) screens: Vec<ScreenRow>,
+    pub(super) forks: HashMap<ThreadId, kg_domain::Forks>,
+    pub(super) saved: Vec<SavedProgram>,
+    pub(super) icons: BTreeMap<PathBuf, Arc<[u8]>>,
+}
+
+pub(super) fn apply(
+    workspace: &mut Workspace,
+    loaded: Loaded,
+    cx: &mut Context<Workspace>,
+) -> Vec<ScreenRow> {
+    let Loaded {
+        projects,
+        environments,
+        threads,
+        sections,
+        endings,
+        screens,
+        forks,
+        saved,
+        icons,
+    } = loaded;
+    workspace.sections = sections;
+    workspace.saved_programs = saved;
+    workspace.saved_icons = icons;
+    sync_entities(
+        &mut workspace.projects,
+        projects,
+        |record: &kg_domain::Project| &record.id,
+        |project, record| {
+            if project.record == record {
+                return false;
+            }
+            project.record = record;
+            true
+        },
+        |record| Project { record },
+        cx,
+    );
+    sync_entities(
+        &mut workspace.environments,
+        environments,
+        |record: &kg_domain::Environment| &record.id,
+        |environment, record| {
+            if environment.record == record {
+                return false;
+            }
+            environment.record = record;
+            true
+        },
+        |record| Environment { record },
+        cx,
+    );
+    sync_entities(
+        &mut workspace.threads,
+        threads,
+        |record: &kg_domain::Thread| &record.id,
+        |thread, mut record| {
+            record.updated_at = record.updated_at.max(thread.record.updated_at);
+            if thread.record == record {
+                return false;
+            }
+            thread.record = record;
+            true
+        },
+        Thread::new,
+        cx,
+    );
+    for (id, thread) in &workspace.threads {
+        let forks = forks.get(id).cloned().unwrap_or_default();
+        if thread.read(cx).forks != forks {
+            thread.update(cx, |thread, cx| {
+                thread.forks = forks;
+                cx.notify();
+            });
+        }
+    }
+    for run in workspace.runs.values_mut() {
+        run.end = None;
+        run.loss = None;
+    }
+    for (id, kinds) in endings {
+        if let Some(end) = crate::end::End::from_newest(&kinds) {
+            workspace.runs.entry(id).or_default().end = Some(end);
+        }
+    }
+    let unshown = remember(workspace, screens);
+    workspace.invalidate_snapshot();
+    cx.emit(WorkspaceEvent::Changed);
+    cx.notify();
+    unshown
+}
+
+fn sync_entities<K, R, E: 'static>(
+    map: &mut BTreeMap<K, Entity<E>>,
+    records: Vec<R>,
+    id_of: impl Fn(&R) -> &K,
+    update: impl Fn(&mut E, R) -> bool,
+    create: impl Fn(R) -> E,
+    cx: &mut App,
+) where
+    K: Ord + Hash + Clone,
+{
+    {
+        let ids: HashSet<&K> = records.iter().map(&id_of).collect();
+        map.retain(|id, _| ids.contains(id));
+    }
+    for record in records {
+        if let Some(entity) = map.get(id_of(&record)) {
+            entity.update(cx, |entity, cx| {
+                if update(entity, record) {
+                    cx.notify();
+                }
+            });
+        } else {
+            let id = id_of(&record).clone();
+            map.insert(id, cx.new(|_| create(record)));
+        }
     }
 }

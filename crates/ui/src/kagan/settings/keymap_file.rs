@@ -2,7 +2,6 @@ use gpui::{
     App, Context, ElementId, Entity, IntoElement, ParentElement as _, PathPromptOptions, Role,
     Styled as _, Window, div, px,
 };
-use kg_core::Workspace;
 use kg_domain::{KeyContext, KeymapOp, Op};
 use kg_kit::component::ActiveTheme as _;
 
@@ -139,7 +138,7 @@ pub(super) fn group(window: &mut Window, cx: &mut Context<Kagan>) -> Group {
 }
 
 pub(super) fn notice(cx: &App) -> Option<Group> {
-    let error = Workspace::global(cx).read(cx).keymap_error()?.to_owned();
+    let error = crate::HostClient::global(cx).keymap_error(cx)?;
     Some(row_group(
         "keymap-error",
         "Keymap",

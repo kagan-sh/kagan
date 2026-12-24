@@ -1,22 +1,15 @@
-use gpui::{AsyncApp, WeakEntity};
 use kg_domain::{Cursor, EventKind, Role, ThreadId};
 
 use super::event::Replay;
 use super::map;
-use crate::Workspace;
-use crate::common::closed;
 use crate::host::database::Result;
+use crate::workspace::WorkspaceHandle;
 
-pub(super) async fn align(
-    this: &WeakEntity<Workspace>,
-    id: &ThreadId,
-    replay: &Replay,
-    cx: &mut AsyncApp,
-) -> Result<()> {
+pub(super) async fn align(handle: &WorkspaceHandle, id: &ThreadId, replay: &Replay) -> Result<()> {
     if replay.cursors.is_empty() {
         return Ok(());
     }
-    let database = crate::workspace::database(this, cx)?;
+    let database = handle.database()?;
     let lookup = id.clone();
     let rows: Vec<(u64, String)> = database
         .call(move |store| {
@@ -81,76 +74,66 @@ pub(super) async fn align(
     database
         .call(move |store| store.replace_fork_points(&lookup, &conversation, &points))
         .await?;
-    this.update(cx, |workspace, _| {
+    handle.update(|workspace, _| {
         if let Some(acp) = workspace.runs.get_mut(id).and_then(|run| run.acp.as_mut()) {
             for (message, seq) in placed {
                 acp.placed.insert(message, seq);
             }
         }
-    })
-    .map_err(closed)?;
-    Workspace::refresh(this, cx).await
+    })?;
+    handle.refresh().await
 }
 
 pub(super) async fn cursor_event(
-    this: &WeakEntity<Workspace>,
+    handle: &WorkspaceHandle,
     id: &ThreadId,
     cursor: map::Cursor,
-    cx: &mut AsyncApp,
 ) -> Result<()> {
-    let placed = this
-        .update(cx, |workspace, _| {
-            workspace
-                .runs
-                .get(id)
-                .and_then(|run| run.acp.as_ref())
-                .and_then(|acp| acp.placed.get(&cursor.message).copied())
-        })
-        .map_err(closed)?;
+    let placed = handle.update(|workspace, _| {
+        workspace
+            .runs
+            .get(id)
+            .and_then(|run| run.acp.as_ref())
+            .and_then(|acp| acp.placed.get(&cursor.message).copied())
+    })?;
     if let Some(seq) = placed {
-        return place_cursor(this, id, seq, &cursor, cx).await;
+        return place_cursor(handle, id, seq, &cursor).await;
     }
-    let thread = crate::workspace::thread(this, id, cx)?;
-    if !thread.read_with(cx, |thread, _| thread.turn.open()) {
+    let thread = handle.thread(id)?;
+    if !handle.read_entity(&thread, |thread, _| thread.turn.open()) {
         return Ok(());
     }
-    let prompted = this
-        .update(cx, |workspace, _| {
-            workspace
-                .runs
-                .get_mut(id)
-                .and_then(|run| run.acp.as_mut())
-                .and_then(|acp| acp.prompted.take())
-        })
-        .map_err(closed)?;
+    let prompted = handle.update(|workspace, _| {
+        workspace
+            .runs
+            .get_mut(id)
+            .and_then(|run| run.acp.as_mut())
+            .and_then(|acp| acp.prompted.take())
+    })?;
     match prompted {
         Some(seq) => {
-            this.update(cx, |workspace, _| {
+            handle.update(|workspace, _| {
                 if let Some(acp) = workspace.runs.get_mut(id).and_then(|run| run.acp.as_mut()) {
                     acp.placed.insert(cursor.message.clone(), seq);
                 }
-            })
-            .map_err(closed)?;
-            place_cursor(this, id, seq, &cursor, cx).await
+            })?;
+            place_cursor(handle, id, seq, &cursor).await
         }
-        None => this
-            .update(cx, |workspace, _| {
-                if let Some(acp) = workspace.runs.get_mut(id).and_then(|run| run.acp.as_mut()) {
-                    acp.unplaced = Some(cursor);
-                }
-            })
-            .map_err(closed),
+        None => handle.update(|workspace, _| {
+            if let Some(acp) = workspace.runs.get_mut(id).and_then(|run| run.acp.as_mut()) {
+                acp.unplaced = Some(cursor);
+            }
+        }),
     }
 }
 
 pub(super) async fn place_cursor(
-    this: &WeakEntity<Workspace>,
+    handle: &WorkspaceHandle,
     id: &ThreadId,
     seq: u64,
     cursor: &map::Cursor,
-    cx: &mut AsyncApp,
 ) -> Result<()> {
-    let database = crate::workspace::database(this, cx)?;
+    let database = handle.database()?;
     let Some(conversation) = database.conversation(id).await? else {
         return Ok(());
     };
@@ -166,5 +149,5 @@ pub(super) async fn place_cursor(
             }
         })
         .await?;
-    Workspace::refresh(this, cx).await
+    handle.refresh().await
 }

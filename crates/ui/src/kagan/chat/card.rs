@@ -6,7 +6,6 @@ use gpui::{
     AnyElement, App, Context, Focusable as _, InteractiveElement as _, IntoElement,
     ParentElement as _, StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, div, px,
 };
-use kg_core::Workspace;
 use kg_domain::PendingInteraction;
 use kg_kit::component::ActiveTheme as _;
 use kg_kit::component::tooltip::Tooltip;
@@ -85,16 +84,13 @@ impl ChatView {
         let Some(tool) = self.transcript.approval(id) else {
             return (None, None);
         };
-        let workspace = Workspace::global(cx);
-        let workspace = workspace.read(cx);
+        let client = crate::HostClient::global(cx);
         // A thread's own environment is a worktree only when its provider says so: a project
         // folder and a personal folder have an environment record too.
-        let worktree = workspace.thread(&self.thread).is_some_and(|thread| {
-            let record = thread.read(cx).record();
-            record.environment_id.as_ref().is_some_and(|id| {
-                workspace.environment(id).is_some_and(|environment| {
-                    environment.read(cx).record().provider
-                        == kg_domain::EnvironmentProvider::Worktree
+        let worktree = client.thread(&self.thread, cx).is_some_and(|thread| {
+            thread.environment_id.as_ref().is_some_and(|id| {
+                client.environment(id, cx).is_some_and(|environment| {
+                    environment.provider == kg_domain::EnvironmentProvider::Worktree
                 })
             })
         });

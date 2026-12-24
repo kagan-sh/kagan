@@ -4,10 +4,8 @@ use crate::kagan::sidebar::state::{
 use crate::kagan::sidebar::tree::sidebar_rows;
 use std::rc::Rc;
 
-use gpui::{App, SharedString, Window};
-use kg_core::Workspace;
-
 use crate::theme::{SpaceStep, control_height, space};
+use gpui::{App, SharedString, Window};
 
 impl ShowsKey {
     fn of(sidebar: &Sidebar, shows: &Shows) -> Self {
@@ -67,15 +65,12 @@ pub(super) fn rows_and_layout(
 }
 
 fn refresh_indicators(rows: &mut [Row], cx: &App) {
-    let workspace = Workspace::global(cx);
-    let workspace = workspace.read(cx);
-    let asked = workspace.asked_threads();
+    let indicators = crate::HostClient::global(cx).thread_indicators(cx);
     for row in rows {
         if let Kind::Thread { id, indicator, .. } = &mut row.kind
-            && let Some(entity) = workspace.thread(id)
+            && let Some(next) = indicators.get(id)
         {
-            let record = entity.read(cx).record();
-            *indicator = workspace.thread_indicator_with(record, asked.contains(id), cx);
+            *indicator = *next;
         }
     }
 }

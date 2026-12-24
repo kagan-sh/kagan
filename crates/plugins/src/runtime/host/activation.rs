@@ -3,7 +3,7 @@ use std::collections::BTreeMap;
 use std::rc::Rc;
 
 use gpui::{AsyncApp, Entity};
-use kg_core::Workspace;
+use kg_core::WorkspaceHandle;
 use kg_domain::{OpError, PluginId};
 use serde_json::{Map, Value};
 
@@ -63,12 +63,12 @@ pub(crate) async fn activate(
     }
     let mut grant = approved.intersect(&asked);
     let paused = host.update(cx, |host, _| host.pause_activation(&record.id));
-    let workspace = cx.update(|cx| Workspace::global(cx));
-    grant.keep_paths(&stored_grant(&record.id, &workspace, cx).await?);
+    let workspace = host.read_with(cx, |host, _| host.workspace.clone());
+    grant.keep_paths(&stored_grant(&record.id, &workspace).await?);
     let (settings, agents) =
-        stored_settings(&record.id, &discovered.manifest.settings, &workspace, cx).await?;
+        stored_settings(&record.id, &discovered.manifest.settings, &workspace).await?;
     load_secrets(host, &record.id, discovered.manifest.settings.secrets(), cx).await;
-    let bindings = stored_bindings(&record.id, &workspace, cx).await?;
+    let bindings = stored_bindings(&record.id, &workspace).await?;
     if host.read_with(cx, |host, _| host.safe_mode()) {
         return Ok(());
     }
@@ -130,15 +130,9 @@ pub(crate) async fn start(
     started
 }
 
-async fn stored_grant(
-    id: &PluginId,
-    workspace: &Entity<Workspace>,
-    cx: &mut AsyncApp,
-) -> Result<Grant> {
+async fn stored_grant(id: &PluginId, workspace: &WorkspaceHandle) -> Result<Grant> {
     let id = id.clone();
-    let plugins = workspace
-        .read_with(cx, |workspace, _| workspace.plugins())
-        .await?;
+    let plugins = workspace.read(|workspace, _| workspace.plugins())?.await?;
     let Some(plugin) = plugins.into_iter().find(|plugin| plugin.id == id) else {
         return Ok(Grant::default());
     };
@@ -147,10 +141,9 @@ async fn stored_grant(
 
 async fn stored_bindings(
     id: &PluginId,
-    workspace: &Entity<Workspace>,
-    cx: &mut AsyncApp,
+    workspace: &WorkspaceHandle,
 ) -> Result<BTreeMap<String, Option<String>>> {
-    plugin_setting(id, workspace, command::BINDINGS, cx)
+    plugin_setting(id, workspace, command::BINDINGS)
         .await?
         .map(serde_json::from_value)
         .transpose()
@@ -162,13 +155,12 @@ async fn stored_bindings(
 async fn stored_settings(
     id: &PluginId,
     declared: &manifest::Settings,
-    workspace: &Entity<Workspace>,
-    cx: &mut AsyncApp,
+    workspace: &WorkspaceHandle,
 ) -> Result<(Map<String, Value>, BTreeMap<String, Option<AgentChoice>>)> {
     let mut settings = Map::new();
     let mut agents = BTreeMap::new();
     for (key, setting) in declared.iter() {
-        let stored = plugin_setting(id, workspace, key, cx).await?;
+        let stored = plugin_setting(id, workspace, key).await?;
         match setting {
             Setting::Provider { .. } => {
                 let choice = stored.and_then(|value| serde_json::from_value(value).ok());
@@ -178,9 +170,9 @@ async fn stored_settings(
                 // A key that was a plain setting before keeps no copy of its value in the database.
                 if stored.is_some_and(|value| !value.is_null()) {
                     workspace
-                        .read_with(cx, |workspace, _| {
+                        .read(|workspace, _| {
                             workspace.set_plugin_value(id.clone(), key.clone(), Value::Null)
-                        })
+                        })?
                         .await?;
                 }
                 settings.insert(key.clone(), Value::Null);
@@ -243,13 +235,10 @@ async fn load_secrets(
 
 async fn plugin_setting(
     id: &PluginId,
-    workspace: &Entity<Workspace>,
+    workspace: &WorkspaceHandle,
     key: &str,
-    cx: &mut AsyncApp,
 ) -> Result<Option<Value>> {
     workspace
-        .read_with(cx, |workspace, _| {
-            workspace.plugin_value(id.clone(), key.to_owned())
-        })
+        .read(|workspace, _| workspace.plugin_value(id.clone(), key.to_owned()))?
         .await
 }

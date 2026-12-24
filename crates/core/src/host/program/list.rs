@@ -1,24 +1,21 @@
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
-use gpui::{AsyncApp, WeakEntity};
 use kg_domain::{OpError, OpResult, ProgramSource, ProjectId, ProviderCatalog};
 
-use super::{discover, read_environment, versions};
-use crate::Workspace;
+use super::{ProgramEnvironment, discover, read_environment, versions};
 use crate::host::database::{Database, Result};
-use crate::workspace::{program_environment_of, program_home_of};
+use crate::runtime::Runtime;
 
 /// The programs a new thread can run: the known agents, the shell, then the saved programs.
 /// Only the known agents get a version, because only they are safe to run for one.
 pub(crate) async fn list(
-    this: &WeakEntity<Workspace>,
     database: &Database,
+    runtime: &Runtime,
+    environment: Option<ProgramEnvironment>,
+    home: Option<PathBuf>,
     include_versions: bool,
     project_id: Option<ProjectId>,
-    cx: &mut AsyncApp,
 ) -> Result<OpResult> {
-    let environment = program_environment_of(this, cx);
-    let home = program_home_of(this, cx);
     if let Some(environment) = &environment
         && !Path::new(&environment.shell).is_file()
     {
@@ -32,7 +29,6 @@ pub(crate) async fn list(
         None => None,
     };
     let saved = database.call(|store| store.saved_programs()).await?;
-    let runtime = crate::workspace::runtime(this, cx)?;
     let programs = runtime
         .spawn_blocking(move || {
             let (path, pathext, shell) = read_environment(environment);
@@ -54,14 +50,12 @@ pub(crate) async fn list(
 }
 
 pub(crate) async fn acp_catalog(
-    this: &WeakEntity<Workspace>,
     database: &Database,
-    cx: &mut AsyncApp,
+    runtime: &Runtime,
+    environment: Option<ProgramEnvironment>,
+    home: Option<PathBuf>,
 ) -> Result<OpResult> {
-    let environment = program_environment_of(this, cx);
-    let home = program_home_of(this, cx);
     let saved = database.call(|store| store.saved_programs()).await?;
-    let runtime = crate::workspace::runtime(this, cx)?;
     let programs = runtime
         .spawn_blocking(move || {
             let (path, pathext, shell) = read_environment(environment);

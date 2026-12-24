@@ -202,6 +202,21 @@ fn sweeping_page_dirs_keeps_the_browser_profile() {
 }
 
 #[gpui::test]
+fn covering_one_window_leaves_another_uncovered(cx: &mut gpui::TestAppContext) {
+    cx.update(|cx| {
+        let first = gpui::WindowId::from(1);
+        let second = gpui::WindowId::from(2);
+        set_covered(first, true, cx);
+        set_covered(second, true, cx);
+        set_covered(first, false, cx);
+        assert!(!window_covered(first, cx));
+        assert!(window_covered(second, cx));
+        set_covered(second, false, cx);
+        assert!(!window_covered(second, cx));
+    });
+}
+
+#[gpui::test]
 fn evict_oldest_on_an_empty_pool_is_a_noop(cx: &mut gpui::TestAppContext) {
     cx.update(|cx| {
         let mut pool: WebViewPool<String, ()> = WebViewPool::default();

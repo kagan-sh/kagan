@@ -99,7 +99,7 @@ fn summary(
 }
 
 fn threads(cx: &gpui::App) -> Vec<kg_domain::Thread> {
-    kg_core::Workspace::global(cx).read(cx).sidebar(cx).threads
+    crate::HostClient::global(cx).sidebar(cx).threads
 }
 
 // `Automations /` and the project: a door back to the list, and the project a draft runs in.

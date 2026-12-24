@@ -3,14 +3,13 @@ use std::ffi::OsString;
 use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::process::{ExitStatus, Stdio};
+use std::sync::Arc;
 use std::time::Duration;
 
 use crate::module::{HostArguments, HostError, HostModule};
 use crate::runtime::{app_runtime, error_kind::UNLOADED};
-use async_channel::{Receiver, Sender};
 use futures::FutureExt as _;
 use futures::io::{AsyncRead, AsyncReadExt as _, AsyncWrite, AsyncWriteExt as _};
-use gpui::{Entity, Task};
 use kg_process::Process;
 #[cfg(windows)]
 use kg_process::pathext;
@@ -19,46 +18,11 @@ use serde_json::json;
 
 mod env;
 pub(crate) use env::{EnvMode, ProgramOrigin, command, env_options};
+mod processes;
+pub(crate) use processes::Processes;
 
 use crate::area::{from_host, to_host, with_app};
 use crate::manifest::{Env, Grant, KG_REFUSAL, Program, ProgramSource, is_kg};
-
-#[derive(Default)]
-pub(crate) struct Processes {
-    next: u64,
-    running: BTreeMap<String, Running>,
-}
-
-pub(crate) struct Running {
-    pub(crate) kill: Sender<()>,
-    pub(crate) finished: Receiver<()>,
-    pub(crate) task: Task<()>,
-}
-
-impl Processes {
-    // A receiver closes when its worker has finished killing the process tree.
-    pub(crate) fn close(&mut self) -> Vec<Receiver<()>> {
-        for running in self.running.values() {
-            running.kill.close();
-        }
-        // Keep workers alive to reap their children after they kill the tree.
-        std::mem::take(&mut self.running)
-            .into_values()
-            .map(|running| {
-                running.task.detach();
-                running.finished
-            })
-            .collect()
-    }
-
-    pub(crate) fn track(&mut self, key: String, running: Running) {
-        self.running.insert(key, running);
-    }
-
-    pub(crate) fn untrack(&mut self, key: &str) {
-        self.running.remove(key);
-    }
-}
 
 #[derive(Default, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -155,12 +119,16 @@ fn allowed_folder(
     if dunce::canonicalize(data_dir).is_ok_and(|data| wanted.starts_with(&data)) {
         return Ok(wanted);
     }
-    let workspace = kg_core::Workspace::global(cx);
+    let workspace =
+        crate::runtime::workspace(cx).ok_or_else(|| "the plugin host is unavailable".to_owned())?;
     let listed = workspace
-        .read(cx)
-        .folders(cx)
-        .into_iter()
-        .any(|folder| dunce::canonicalize(folder).is_ok_and(|folder| folder == wanted));
+        .read_in(cx, |workspace, app| {
+            workspace
+                .folders(app)
+                .into_iter()
+                .any(|folder| dunce::canonicalize(folder).is_ok_and(|folder| folder == wanted))
+        })
+        .map_err(|error| error.to_string())?;
     if listed {
         Ok(wanted)
     } else {
@@ -275,7 +243,7 @@ fn call(
 
 fn run(
     module: HostModule,
-    owner: &Entity<Processes>,
+    owner: &Arc<Processes>,
     grant: &Grant,
     root: &Path,
     data_dir: &Path,
@@ -297,76 +265,59 @@ fn run(
         } = call(arguments, &run, &run_root, &run_data)?;
         let (kill, killed) = async_channel::bounded(1);
         let (finish, exited) = async_channel::bounded::<()>(1);
-        let task = with_app(|cx| {
+        let reply = with_app(|cx| {
             let runtime = app_runtime(cx);
             let timer_runtime = runtime.clone();
-            let task = runtime.spawn(async move {
-                let _finish = finish;
-                if killed.is_closed() {
-                    return Err(HostError::new(UNLOADED));
-                }
-                let mut process = Process::spawn(
-                    command(&program, origin, &args, &cwd, env, extra)?,
-                    Stdio::piped(),
-                    Stdio::piped(),
-                    Stdio::piped(),
-                )
-                .map_err(error)?;
-                let child = process.child();
-                let stdin = take_pipe(child.stdin.take(), "stdin")?;
-                let stdout = take_pipe(child.stdout.take(), "stdout")?;
-                let stderr = take_pipe(child.stderr.take(), "stderr")?;
-                let status = async {
-                    let status = process.child().status().await.map_err(error)?;
-                    process.kill();
-                    Ok(status)
-                };
-                let output =
-                    async { Ok(to_host(pipes(stdin, stdout, stderr, status, input).await?)) }
-                        .fuse();
-                let timer = timer_runtime.timer(timeout).fuse();
-                let cancelled = killed.recv().fuse();
-                futures::pin_mut!(output, timer, cancelled);
-                futures::select_biased! {
-                    result = output => result,
-                    _ = cancelled => Err(HostError::new(UNLOADED)),
-                    () = timer => Err(HostError::new("process timed out")),
-                }
-            });
             let (done, reply) = async_channel::bounded(1);
-            let id = run_owner.update(cx, |owner, _| {
-                owner.next += 1;
-                owner.next.to_string()
-            });
-            let finished = id.clone();
-            let owner = run_owner.downgrade();
-            let task = cx.spawn(async move |cx| {
-                // The caller may have stopped waiting, and the owner is gone once the plugin unloads.
-                let _ = done.send(task.await).await;
-                let _ = owner.update(cx, |owner, _| {
-                    owner.running.remove(&finished);
-                });
-            });
-            run_owner.update(cx, |owner, _| {
-                owner.running.insert(
-                    id,
-                    Running {
-                        kill,
-                        finished: exited,
-                        task,
-                    },
-                );
+            let key = run_owner.next_id();
+            run_owner.spawn(&runtime, key, kill, exited, async move {
+                let _finish = finish;
+                let outcome = async move {
+                    if killed.is_closed() {
+                        return Err(HostError::new(UNLOADED));
+                    }
+                    let mut process = Process::spawn(
+                        command(&program, origin, &args, &cwd, env, extra)?,
+                        Stdio::piped(),
+                        Stdio::piped(),
+                        Stdio::piped(),
+                    )
+                    .map_err(error)?;
+                    let child = process.child();
+                    let stdin = take_pipe(child.stdin.take(), "stdin")?;
+                    let stdout = take_pipe(child.stdout.take(), "stdout")?;
+                    let stderr = take_pipe(child.stderr.take(), "stderr")?;
+                    let status = async {
+                        let status = process.child().status().await.map_err(error)?;
+                        process.kill();
+                        Ok(status)
+                    };
+                    let output =
+                        async { Ok(to_host(pipes(stdin, stdout, stderr, status, input).await?)) }
+                            .fuse();
+                    let timer = timer_runtime.timer(timeout).fuse();
+                    let cancelled = killed.recv().fuse();
+                    futures::pin_mut!(output, timer, cancelled);
+                    futures::select_biased! {
+                        result = output => result,
+                        _ = cancelled => Err(HostError::new(UNLOADED)),
+                        () = timer => Err(HostError::new("process timed out")),
+                    }
+                }
+                .await;
+                // The caller may have stopped waiting.
+                let _ = done.send(outcome).await;
             });
             reply
         })?;
-        Ok(async move { task.recv().await.map_err(error)? })
+        Ok(async move { reply.recv().await.map_err(error)? })
     })
 }
 
 pub(crate) const DECLARATIONS: &str = "export function run(program: string, args: string[], options?: { cwd?: string; stdin?: string; timeoutMs?: number; env?: Record<string, string> }): Promise<{ exitCode: number | null; stdout: string; stderr: string }>;";
 
 pub(crate) fn module(
-    owner: &Entity<Processes>,
+    owner: &Arc<Processes>,
     grant: &Grant,
     root: &Path,
     data_dir: &Path,

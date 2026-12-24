@@ -1,22 +1,16 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
-use gpui::{AsyncApp, WeakEntity};
 use kg_domain::{Environment, EnvironmentProvider as Provider, EnvironmentStatus, ProjectId};
 
 use super::checkout::Retirement;
-use crate::Workspace;
-use crate::common::closed;
 use crate::host::database::Result;
-use crate::workspace::time;
+use crate::workspace::WorkspaceHandle;
 
 pub(super) const GRACE: i64 = 10_000;
 
-pub(crate) async fn sweep(
-    this: &WeakEntity<Workspace>,
-    cx: &mut AsyncApp,
-) -> Result<(bool, Vec<Retirement>)> {
-    let database = crate::workspace::database(this, cx)?;
+pub(crate) async fn sweep(handle: &WorkspaceHandle) -> Result<(bool, Vec<Retirement>)> {
+    let database = handle.database()?;
     let (records, environments) = database
         .call(|store| {
             let paths: BTreeMap<ProjectId, PathBuf> = store
@@ -32,16 +26,13 @@ pub(crate) async fn sweep(
             Ok((store.all_threads()?, environments))
         })
         .await?;
-    let at = time(this, cx)?;
+    let at = handle.time()?;
     let mut changed = false;
     let archived_before = at.0.saturating_sub(GRACE);
-    let (retiring, dropped) = this
-        .update(cx, |workspace, cx| {
-            release_archived(workspace, &records, archived_before, cx)
-        })
-        .map_err(closed)?;
-    for thread in retiring {
-        crate::thread::retire(this, &thread, cx).await?;
+    let (retiring, dropped) =
+        handle.update(|workspace, cx| workspace.release_archived(&records, archived_before, cx))?;
+    for id in retiring {
+        crate::thread::retire(handle, &id).await?;
         changed = true;
     }
     let mut retirements = Vec::new();
@@ -83,49 +74,9 @@ pub(crate) async fn sweep(
     Ok((changed, retirements))
 }
 
-fn release_archived(
-    workspace: &mut Workspace,
-    records: &[kg_domain::Thread],
-    archived_before: i64,
-    cx: &mut gpui::Context<Workspace>,
-) -> (Vec<gpui::Entity<crate::Thread>>, bool) {
-    let mut retiring = Vec::new();
-    let mut dropped = false;
-    for record in records {
-        if record
-            .archived_at
-            .is_none_or(|archived| archived.0 > archived_before)
-        {
-            continue;
-        }
-        if let Some(run) = workspace.runs.get_mut(&record.id) {
-            let ended = matches!(run.shown, Some(crate::thread::Shown::Ended(_)));
-            dropped |= ended;
-            if run.release() {
-                cx.emit(crate::WorkspaceEvent::Changed);
-                workspace.touch();
-            } else if ended {
-                workspace.touch();
-            }
-        }
-        if let Some(thread) = workspace.threads.get(&record.id)
-            && thread.read(cx).running()
-        {
-            retiring.push(thread.clone());
-        }
-    }
-    (retiring, dropped)
-}
-
-pub(crate) async fn leftovers(
-    this: &WeakEntity<Workspace>,
-    cx: &mut AsyncApp,
-) -> Result<Vec<Retirement>> {
-    let (database, removing) = this
-        .update(cx, |workspace, _| {
-            (workspace.database.clone(), workspace.removing.clone())
-        })
-        .map_err(closed)?;
+pub(crate) async fn leftovers(handle: &WorkspaceHandle) -> Result<Vec<Retirement>> {
+    let (database, removing) =
+        handle.update(|workspace, _| (workspace.database.clone(), workspace.removing.clone()))?;
     let destroyed = database
         .call(move |store| {
             let threads = store.all_threads()?;
@@ -151,7 +102,7 @@ pub(crate) async fn leftovers(
             Ok(destroyed)
         })
         .await?;
-    let runtime = crate::workspace::runtime(this, cx)?;
+    let runtime = handle.runtime()?;
     Ok(runtime
         .spawn_blocking(move || {
             destroyed

@@ -2,13 +2,14 @@ use kg_domain::ThreadId;
 use kg_terminal::{Finished, Terminal, View};
 
 use crate::end::{End, Loss};
+use crate::runtime::RuntimeTask;
 
 /// Everything the workspace keeps for one thread's program. Forgetting the thread is one `remove`.
 #[derive(Default)]
 pub(crate) struct Run {
     pub(crate) shown: Option<Shown>,
     pub(crate) acp: Option<crate::thread::acp::Acp>,
-    pub(crate) acp_task: Option<gpui::Task<()>>,
+    pub(crate) acp_task: Option<RuntimeTask<()>>,
     pub(crate) extras: Extras,
     pub(crate) size: Option<(u16, u16)>,
     pub(crate) started_seq: Option<u64>,

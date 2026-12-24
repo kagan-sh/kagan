@@ -41,18 +41,47 @@ pub(crate) mod watch;
 pub(crate) mod watchdog;
 pub(crate) mod web_store;
 
-pub(crate) fn app_runtime(cx: &gpui::App) -> kg_core::Runtime {
-    kg_core::Workspace::try_global(cx).map_or_else(
-        || kg_core::Runtime::gpui(cx.background_executor().clone()),
-        |workspace| workspace.read(cx).runtime().clone(),
-    )
+use gpui::{App, AsyncApp, Global};
+use kg_core::WorkspaceHandle;
+
+pub(crate) struct PluginWorkspace(pub(crate) WorkspaceHandle);
+impl Global for PluginWorkspace {}
+
+pub(crate) fn workspace(cx: &App) -> Option<WorkspaceHandle> {
+    cx.try_global::<PluginWorkspace>()
+        .map(|binding| binding.0.clone())
 }
 
-pub(crate) fn async_runtime(cx: &mut gpui::AsyncApp) -> kg_core::Runtime {
+pub(crate) fn app_runtime(cx: &App) -> kg_core::Runtime {
+    workspace(cx)
+        .and_then(|workspace| {
+            workspace
+                .read_in(cx, |workspace, _| workspace.runtime().clone())
+                .ok()
+        })
+        .unwrap_or_else(|| {
+            static FALLBACK: std::sync::OnceLock<tokio::runtime::Runtime> =
+                std::sync::OnceLock::new();
+            let runtime = FALLBACK.get_or_init(|| {
+                tokio::runtime::Builder::new_multi_thread()
+                    .worker_threads(1)
+                    .enable_time()
+                    .thread_name("kg-plugins")
+                    .build()
+                    .unwrap_or_else(|error| {
+                        kg_core::log::error(format_args!("plugin runtime: {error}"));
+                        std::process::abort()
+                    })
+            });
+            kg_core::Runtime::tokio(runtime.handle().clone())
+        })
+}
+
+pub(crate) fn async_runtime(cx: &mut AsyncApp) -> kg_core::Runtime {
     cx.update(|cx| app_runtime(cx))
 }
 
-pub(crate) fn blocking<T, F>(cx: &mut gpui::AsyncApp, work: F) -> kg_core::RuntimeTask<T>
+pub(crate) fn blocking<T, F>(cx: &mut AsyncApp, work: F) -> kg_core::RuntimeTask<T>
 where
     T: Send + 'static,
     F: FnOnce() -> T + Send + 'static,

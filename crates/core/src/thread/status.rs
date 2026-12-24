@@ -1,21 +1,17 @@
-use gpui::{AsyncApp, Entity, WeakEntity};
-use kg_domain::{OpError, ThreadStatus};
+use kg_domain::{OpError, ThreadId, ThreadStatus};
 
-use crate::common::closed;
 use crate::host::database::Result;
-use crate::workspace::time;
-use crate::{Thread, Workspace};
+use crate::workspace::WorkspaceHandle;
 
 use super::interaction::{clear_interactions, take_thread_replies};
 
 pub(crate) async fn status(
-    this: &WeakEntity<Workspace>,
-    thread: &Entity<Thread>,
+    handle: &WorkspaceHandle,
+    id: &ThreadId,
     status: ThreadStatus,
-    cx: &mut AsyncApp,
 ) -> Result<()> {
-    let at = time(this, cx)?;
-    let record = thread.update(cx, |thread, cx| {
+    let at = handle.time()?;
+    let record = handle.update_thread(id, |thread, cx| {
         if status == ThreadStatus::Error && thread.record.status.live() {
             thread.record.latest_attention_at = at;
         }
@@ -23,50 +19,35 @@ pub(crate) async fn status(
         thread.record.updated_at = at;
         cx.notify();
         thread.record.clone()
-    });
-    this.update(cx, |workspace, _| workspace.touch())
-        .map_err(closed)?;
-    let database = crate::workspace::database(this, cx)?;
+    })?;
+    handle.update(|workspace, _| workspace.touch())?;
+    let database = handle.database()?;
     database
         .call(move |store| store.set_thread_status(&record.id, record.status, record.updated_at))
         .await?;
-    crate::workspace::changed(this, cx)
+    handle.changed()
 }
 
-pub(super) async fn settle(
-    this: &WeakEntity<Workspace>,
-    thread: &Entity<Thread>,
-    cx: &mut AsyncApp,
-) -> Result<()> {
-    thread.update(cx, |thread, _| thread.busy = false);
-    drop_questions(this, thread, cx).await?;
-    crate::workspace::changed(this, cx)
+pub(super) async fn settle(handle: &WorkspaceHandle, id: &ThreadId) -> Result<()> {
+    handle.update_thread(id, |thread, _| thread.busy = false)?;
+    drop_questions(handle, id).await?;
+    handle.changed()
 }
 
-async fn drop_questions(
-    this: &WeakEntity<Workspace>,
-    thread: &Entity<Thread>,
-    cx: &mut AsyncApp,
-) -> Result<()> {
-    let thread_id = thread.read_with(cx, |thread, _| thread.record.id.clone());
-    this.update(cx, |workspace, _| {
-        take_thread_replies(workspace, &thread_id)
-    })
-    .map_err(closed)?;
-    clear_interactions(this, thread, cx).await
+async fn drop_questions(handle: &WorkspaceHandle, id: &ThreadId) -> Result<()> {
+    handle.update(|workspace, _| take_thread_replies(workspace, id))?;
+    clear_interactions(handle, id).await
 }
 
 pub(crate) async fn record_start_failure(
-    this: &WeakEntity<Workspace>,
-    thread: &Entity<Thread>,
+    handle: &WorkspaceHandle,
+    id: &ThreadId,
     error: OpError,
-    cx: &mut AsyncApp,
 ) -> Result<()> {
-    let id = thread.read_with(cx, |thread, _| thread.record.id.clone());
     let kinds = vec![kg_domain::EventKind::Failed {
         error: Some(error.to_string()),
     }];
-    Workspace::events(this, id, kinds, cx).await?;
-    status(this, thread, ThreadStatus::Error, cx).await?;
+    handle.events(id.clone(), kinds).await?;
+    status(handle, id, ThreadStatus::Error).await?;
     Err(error)
 }

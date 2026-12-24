@@ -5,12 +5,13 @@ use gpui::{
     AnyElement, App, Context, FocusHandle, InteractiveElement as _, IntoElement,
     ParentElement as _, Role, ScrollHandle, SharedString, Styled as _, Subscription, Window,
 };
-use kg_core::{Updater, Workspace};
+use kg_core::Updater;
 use kg_domain::{Event, EventKind, PluginId, ThreadId, Timestamp, TurnOutcome, UpdateState};
 use kg_kit::component::v_flex;
 use kg_plugins::{PluginStrip, StatusItem};
 
 use super::Kagan;
+use crate::HostClient;
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 
@@ -268,10 +269,9 @@ fn install_name(source: &str) -> &str {
 }
 
 fn title_of(id: &ThreadId, cx: &App) -> String {
-    Workspace::global(cx)
-        .read(cx)
-        .thread(id)
-        .map(|thread| thread.read(cx).record().title.clone())
+    HostClient::global(cx)
+        .thread(id, cx)
+        .map(|thread| thread.title)
         .filter(|title| !title.is_empty())
         .unwrap_or_else(|| "Thread".into())
 }
@@ -368,7 +368,7 @@ impl Kagan {
         if !self.layout.preset.activity_visible {
             return None;
         }
-        let working = Workspace::global(cx).read(cx).busy_threads(cx);
+        let working = HostClient::global(cx).busy_threads(cx);
         let summary: Option<SharedString> = match working {
             0 => None,
             1 => Some("1 working".into()),

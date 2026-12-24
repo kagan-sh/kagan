@@ -17,11 +17,6 @@ use cli::{Cli, Search};
 use crate::runtime::Runtime;
 
 pub(crate) use ask::run;
-#[cfg(any(test, feature = "test"))]
-pub use ask::{
-    advance_usage_clock, use_agy_path, use_agy_timeout, use_claude_path, use_claude_timeout,
-    use_codex_source, use_codex_timeout,
-};
 
 const FRESH_FOR: Duration = Duration::from_secs(120);
 const FLOOR: Duration = Duration::from_secs(30);
@@ -168,38 +163,42 @@ impl Cache {
     }
 
     #[cfg(any(test, feature = "test"))]
-    fn use_source(&mut self, home: Option<std::path::PathBuf>, url: String) {
+    pub(crate) fn use_source(&mut self, home: Option<std::path::PathBuf>, url: String) {
         self.sources.codex.home = home;
         self.sources.codex.url = url;
     }
 
     #[cfg(any(test, feature = "test"))]
-    fn use_timeout(&mut self, timeout: Duration) {
+    pub(crate) fn use_timeout(&mut self, timeout: Duration) {
         self.sources.codex.timeout = timeout;
     }
 
     #[cfg(any(test, feature = "test"))]
-    fn use_claude_path(&mut self, path: Option<std::ffi::OsString>) {
+    pub(crate) fn use_claude_path(&mut self, path: Option<std::ffi::OsString>) {
         self.sources.claude.search = Search::Path { path, home: None };
     }
 
     #[cfg(any(test, feature = "test"))]
-    fn use_claude_timeout(&mut self, timeout: Duration) {
+    pub(crate) fn use_claude_timeout(&mut self, timeout: Duration) {
         self.sources.claude.timeout = timeout;
     }
 
     #[cfg(any(test, feature = "test"))]
-    fn use_agy_path(&mut self, path: Option<std::ffi::OsString>, home: Option<std::path::PathBuf>) {
+    pub(crate) fn use_agy_path(
+        &mut self,
+        path: Option<std::ffi::OsString>,
+        home: Option<std::path::PathBuf>,
+    ) {
         self.sources.agy.search = Search::Path { path, home };
     }
 
     #[cfg(any(test, feature = "test"))]
-    fn use_agy_timeout(&mut self, timeout: Duration) {
+    pub(crate) fn use_agy_timeout(&mut self, timeout: Duration) {
         self.sources.agy.timeout = timeout;
     }
 
     #[cfg(any(test, feature = "test"))]
-    fn advance(&mut self, by: Duration) {
+    pub(crate) fn advance(&mut self, by: Duration) {
         self.skew += by;
     }
 }

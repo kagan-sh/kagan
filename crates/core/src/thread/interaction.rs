@@ -1,10 +1,9 @@
-use gpui::{AsyncApp, Entity, WeakEntity};
 use kg_domain::{OpError, OpResult, PendingInteractionId, ThreadId};
 
+use crate::Requester;
 use crate::host::database::Result;
 use crate::workspace::waiting::await_reply;
-use crate::workspace::{Question, WaitingKind, raise, thread, withdraw};
-use crate::{Requester, Thread, Workspace};
+use crate::workspace::{Question, WaitingKind, WorkspaceHandle};
 
 use fields::{trim_label, validate_fields};
 
@@ -107,12 +106,11 @@ fn prepare(ask: Ask) -> Result<Prepared> {
 }
 
 pub(crate) async fn ask(
-    this: &WeakEntity<Workspace>,
+    handle: &WorkspaceHandle,
     ask: Ask,
     requester: Option<Requester>,
-    cx: &mut AsyncApp,
 ) -> Result<OpResult> {
-    if cx.update(|cx| Workspace::global(cx).read(cx).blocks_approvals()) {
+    if handle.read(|workspace, _| workspace.blocks_approvals())? {
         return Err(OpError::Invalid(crate::NO_ONE_HERE.into()));
     }
     let Prepared {
@@ -123,15 +121,14 @@ pub(crate) async fn ask(
         labels,
         other,
     } = prepare(ask)?;
-    let thread = thread(this, &id, cx)?;
-    if thread.read_with(cx, |thread, _| thread.record.archived_at.is_some()) {
+    if handle.read_thread(&id, |thread| thread.record.archived_at.is_some())? {
         return Err(OpError::Invalid(format!(
             "thread {id} is archived; ask from an active thread"
         )));
     }
     // An approval's card and a question's card can wait together: the pane draws both, and only
     // another question would take this one's place.
-    let database = crate::workspace::database(this, cx)?;
+    let database = handle.database()?;
     let claimed = id.clone();
     let open = database
         .call(move |store| {
@@ -160,13 +157,13 @@ pub(crate) async fn ask(
         fields,
         other,
     };
-    let raised = raise(this, &thread, question, answer, true, cx).await?;
+    let raised = handle.raise(&id, question, answer, true).await?;
     let reply = await_reply(requester.as_ref(), receiver, || {
-        withdraw(this, raised.clone(), cx)
+        handle.withdraw(raised.clone())
     })
     .await?;
     let Ok(reply) = reply else {
-        withdraw(this, raised, cx).await?;
+        handle.withdraw(raised).await?;
         return Ok(OpResult::Answered {
             option: kg_domain::InteractionOption::CANCEL.into(),
             text: String::new(),
@@ -191,7 +188,7 @@ pub(crate) async fn ask(
 }
 
 pub(crate) fn take_thread_replies(
-    workspace: &mut Workspace,
+    workspace: &mut crate::Workspace,
     thread_id: &ThreadId,
 ) -> Vec<PendingInteractionId> {
     let ids: Vec<_> = workspace
@@ -207,11 +204,10 @@ pub(crate) fn take_thread_replies(
 }
 
 pub(crate) async fn remove_interactions(
-    this: &WeakEntity<Workspace>,
+    handle: &WorkspaceHandle,
     ids: Vec<kg_domain::PendingInteractionId>,
-    cx: &mut AsyncApp,
 ) -> Result<()> {
-    let database = crate::workspace::database(this, cx)?;
+    let database = handle.database()?;
     database
         .call(move |store| {
             for id in &ids {
@@ -222,13 +218,9 @@ pub(crate) async fn remove_interactions(
         .await
 }
 
-pub(crate) async fn clear_interactions(
-    this: &WeakEntity<Workspace>,
-    thread: &Entity<Thread>,
-    cx: &mut AsyncApp,
-) -> Result<()> {
-    let id = thread.read_with(cx, |thread, _| thread.record.id.clone());
-    let database = crate::workspace::database(this, cx)?;
+pub(crate) async fn clear_interactions(handle: &WorkspaceHandle, id: &ThreadId) -> Result<()> {
+    let id = id.clone();
+    let database = handle.database()?;
     database.call(move |store| clear_pending(store, &id)).await
 }
 

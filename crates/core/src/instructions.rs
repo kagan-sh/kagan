@@ -1,27 +1,22 @@
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
 
-use gpui::{AsyncApp, WeakEntity};
 use kg_domain::{INSTRUCTIONS_MAX, InstructionsOp, OpError, OpResult, ProjectId};
 
-use crate::Workspace;
-use crate::common::{closed, missing};
+use crate::common::missing;
+use crate::workspace::WorkspaceHandle;
 
 const GLOBAL_HEADING: &str = "Instructions from your kagan instructions file:";
 const PROJECT_HEADING: &str = "Instructions from this project's kagan instructions file:";
 
-pub(crate) async fn run(
-    this: &WeakEntity<Workspace>,
-    op: InstructionsOp,
-    cx: &mut AsyncApp,
-) -> Result<OpResult, OpError> {
+pub(crate) async fn run(handle: &WorkspaceHandle, op: InstructionsOp) -> Result<OpResult, OpError> {
     let project = match &op {
         InstructionsOp::Get { project }
         | InstructionsOp::Set { project, .. }
         | InstructionsOp::Clear { project, .. } => project.clone(),
     };
-    let path = file_for(this, project.as_ref(), cx)?;
-    let runtime = crate::workspace::runtime(this, cx)?;
+    let path = file_for(handle, project.as_ref())?;
+    let runtime = handle.runtime()?;
     match op {
         InstructionsOp::Get { .. } => {
             let text = runtime.spawn_blocking(move || read_text(&path)).await?;
@@ -43,7 +38,7 @@ pub(crate) async fn run(
                     write(&path, &text)
                 })
                 .await?;
-            crate::workspace::changed(this, cx)?;
+            handle.changed()?;
             Ok(OpResult::Done)
         }
         InstructionsOp::Clear { expected, .. } => {
@@ -53,7 +48,7 @@ pub(crate) async fn run(
                     remove(&path)
                 })
                 .await?;
-            crate::workspace::changed(this, cx)?;
+            handle.changed()?;
             Ok(OpResult::Done)
         }
     }
@@ -62,23 +57,20 @@ pub(crate) async fn run(
 /// The rules a thread's program is told when it starts in `project_id`: the global rules, then
 /// the project's, each cut at the cap.
 pub(crate) async fn for_thread(
-    this: &WeakEntity<Workspace>,
+    handle: &WorkspaceHandle,
     project_id: &ProjectId,
-    cx: &mut AsyncApp,
 ) -> Result<String, OpError> {
-    let (global, project) = this
-        .update(cx, |workspace, cx| {
-            let folder = workspace
-                .projects
-                .get(project_id)
-                .map(|project| project.read(cx).record.path.clone());
-            (
-                global_file(&workspace.data_dir),
-                folder.map(|folder| project_file(&folder)),
-            )
-        })
-        .map_err(closed)?;
-    let runtime = crate::workspace::runtime(this, cx)?;
+    let (global, project) = handle.update(|workspace, cx| {
+        let folder = workspace
+            .projects
+            .get(project_id)
+            .map(|project| project.read(cx).record.path.clone());
+        (
+            global_file(&workspace.data_dir),
+            folder.map(|folder| project_file(&folder)),
+        )
+    })?;
+    let runtime = handle.runtime()?;
     Ok(runtime
         .spawn_blocking(move || {
             let project = project.map_or_default(|path| read_for_start(&path));
@@ -87,20 +79,15 @@ pub(crate) async fn for_thread(
         .await)
 }
 
-fn file_for(
-    this: &WeakEntity<Workspace>,
-    project: Option<&ProjectId>,
-    cx: &mut AsyncApp,
-) -> Result<PathBuf, OpError> {
-    this.update(cx, |workspace, cx| match project {
+fn file_for(handle: &WorkspaceHandle, project: Option<&ProjectId>) -> Result<PathBuf, OpError> {
+    handle.update(|workspace, cx| match project {
         None => Ok(global_file(&workspace.data_dir)),
         Some(id) => workspace
             .projects
             .get(id)
             .map(|project| project_file(&project.read(cx).record.path))
             .ok_or_else(|| missing("project", id)),
-    })
-    .map_err(closed)?
+    })?
 }
 
 pub(crate) fn global_file(data_dir: &Path) -> PathBuf {

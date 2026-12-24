@@ -1,9 +1,6 @@
 mod edit;
 mod time;
 
-use std::time::Duration;
-
-use gpui::{AsyncApp, Context, Task, WeakEntity};
 use jiff::tz::TimeZone;
 use kg_domain::{
     Automation, AutomationId, AutomationOp, FAILED_RUNS_LIMIT, OpError, OpResult, ProjectId, Run,
@@ -11,10 +8,9 @@ use kg_domain::{
 };
 
 use crate::Requester;
-use crate::common::closed;
 use crate::host::database::{Database, Result};
 use crate::thread::dispatch_thread;
-use crate::workspace::{self, Workspace, time};
+use crate::workspace::WorkspaceHandle;
 pub(crate) use edit::risky_options;
 use edit::{Change, New, add, delete, load, set_paused, update};
 use time::next_run;
@@ -24,26 +20,11 @@ const RETRY_MINUTES: u16 = 1;
 const REASON_MAX: usize = 200;
 pub(crate) const MAX_CONCURRENT_AUTOMATIONS: usize = 4;
 
-pub(crate) fn watch(cx: &mut Context<Workspace>) -> Task<()> {
-    cx.spawn(async move |this, cx| {
-        let Ok(runtime) = workspace::runtime(&this, cx) else {
-            return;
-        };
-        loop {
-            runtime.timer(Duration::from_secs(1)).await;
-            if tick(&this, cx).await.is_none() {
-                break;
-            }
-        }
-    })
-}
-
 pub(crate) async fn run(
-    this: &WeakEntity<Workspace>,
+    handle: &WorkspaceHandle,
     database: Database,
     op: AutomationOp,
     requester: Option<Requester>,
-    cx: &mut AsyncApp,
 ) -> Result<OpResult> {
     let changes = !matches!(op, AutomationOp::List { .. } | AutomationOp::Open { .. });
     let result = match op {
@@ -58,7 +39,7 @@ pub(crate) async fn run(
             options,
         } => {
             add(
-                this,
+                handle,
                 &database,
                 project_id,
                 New {
@@ -71,7 +52,6 @@ pub(crate) async fn run(
                     options,
                 },
                 requester,
-                cx,
             )
             .await?
         }
@@ -86,7 +66,7 @@ pub(crate) async fn run(
             options,
         } => {
             update(
-                this,
+                handle,
                 &database,
                 id,
                 Change {
@@ -99,15 +79,14 @@ pub(crate) async fn run(
                     options,
                 },
                 requester,
-                cx,
             )
             .await?
         }
-        AutomationOp::Run { id } => run_now(this, &database, id, cx).await?,
-        AutomationOp::Pause { id } => set_paused(&database, id, true, time(this, cx)?).await?,
-        AutomationOp::Resume { id } => set_paused(&database, id, false, time(this, cx)?).await?,
+        AutomationOp::Run { id } => run_now(handle, &database, id).await?,
+        AutomationOp::Pause { id } => set_paused(&database, id, true, handle.time()?).await?,
+        AutomationOp::Resume { id } => set_paused(&database, id, false, handle.time()?).await?,
         AutomationOp::Delete { id, confirmed } => {
-            delete(&database, id, confirmed, requester, cx).await?
+            delete(handle, &database, id, confirmed, requester).await?
         }
         AutomationOp::List { project_id } => {
             let rows = database
@@ -115,52 +94,51 @@ pub(crate) async fn run(
                 .await?;
             OpResult::Automations(rows)
         }
-        AutomationOp::Open { project_id } => open(this, &database, project_id, cx).await?,
+        AutomationOp::Open { project_id } => open(handle, &database, project_id).await?,
     };
     if changes {
-        Workspace::refresh(this, cx).await?;
+        handle.refresh().await?;
     }
     Ok(result)
 }
 
 // A page for a named project would silently fall back to another one, so the id is checked here.
 async fn open(
-    this: &WeakEntity<Workspace>,
+    handle: &WorkspaceHandle,
     database: &Database,
     project_id: Option<ProjectId>,
-    cx: &mut AsyncApp,
 ) -> Result<OpResult> {
     if let Some(project_id) = &project_id {
         database.project(project_id).await?;
     }
-    this.update(cx, |_, cx| {
+    handle.update(|_, cx| {
         cx.emit(crate::WorkspaceEvent::Automations(project_id));
         cx.notify();
-    })
-    .map_err(closed)?;
+    })?;
     Ok(OpResult::Done)
 }
 
 async fn run_now(
-    this: &WeakEntity<Workspace>,
+    handle: &WorkspaceHandle,
     database: &Database,
     id: AutomationId,
-    cx: &mut AsyncApp,
 ) -> Result<OpResult> {
     let automation = load(database, &id).await?;
-    if running(this, &automation, cx).unwrap_or(false) {
+    if running(handle, &automation).unwrap_or(false) {
         return Err(OpError::Invalid(
             "the automation's last run is still going".into(),
         ));
     }
-    if running_count(this, database, cx).await? >= MAX_CONCURRENT_AUTOMATIONS {
+    if running_count(handle, database).await? >= MAX_CONCURRENT_AUTOMATIONS {
         return Err(OpError::Invalid(format!(
             "at most {MAX_CONCURRENT_AUTOMATIONS} automations can run at once"
         )));
     }
     let saved = database.clone();
-    let this = this.clone();
-    cx.spawn(async move |cx| fire(&this, &saved, &automation, RunKind::Manual, cx).await)
+    handle
+        .spawn(move |handle| async move {
+            fire(&handle, &saved, &automation, RunKind::Manual).await;
+        })
         .detach();
     let automation = load(database, &id).await?;
     Ok(OpResult::Automation(automation))
@@ -168,9 +146,9 @@ async fn run_now(
 
 // `None` once the workspace is gone, which ends the watch loop. A store error is reported and
 // the loop goes on, so one failed read does not stop every automation until kagan restarts.
-async fn tick(this: &WeakEntity<Workspace>, cx: &mut AsyncApp) -> Option<()> {
-    let database = workspace::database(this, cx).ok()?;
-    let now = time(this, cx).ok()?;
+pub(crate) async fn tick(handle: &WorkspaceHandle) -> Option<()> {
+    let database = handle.database().ok()?;
+    let now = handle.time().ok()?;
     let due = match database.call(move |store| store.due_automations(now)).await {
         Ok(due) => due,
         Err(error) => {
@@ -178,20 +156,20 @@ async fn tick(this: &WeakEntity<Workspace>, cx: &mut AsyncApp) -> Option<()> {
             return Some(());
         }
     };
-    let mut active = running_count(this, &database, cx).await.unwrap_or(0);
+    let mut active = running_count(handle, &database).await.unwrap_or(0);
     for automation in due {
         if automation.failing {
-            report(halt(this, &database, &automation, cx).await);
+            report(halt(handle, &database, &automation).await);
             continue;
         }
-        if running(this, &automation, cx).unwrap_or(false) {
+        if running(handle, &automation).unwrap_or(false) {
             continue;
         }
         if active >= MAX_CONCURRENT_AUTOMATIONS {
             break;
         }
         active += 1;
-        fire(this, &database, &automation, RunKind::Scheduled, cx).await;
+        fire(handle, &database, &automation, RunKind::Scheduled).await;
     }
     Some(())
 }
@@ -199,58 +177,49 @@ async fn tick(this: &WeakEntity<Workspace>, cx: &mut AsyncApp) -> Option<()> {
 // A run that keeps failing is not started again: the automation pauses, its row says why, and the
 // activity log hears about it.
 async fn halt(
-    this: &WeakEntity<Workspace>,
+    handle: &WorkspaceHandle,
     database: &Database,
     automation: &Automation,
-    cx: &mut AsyncApp,
 ) -> Result<()> {
-    let at = time(this, cx)?;
+    let at = handle.time()?;
     let id = automation.id.clone();
     database
         .call(move |store| store.set_automation_paused(&id, true, at))
         .await?;
-    Workspace::refresh(this, cx).await?;
+    handle.refresh().await?;
     let reason = format!("{FAILED_RUNS_LIMIT} runs failed in a row");
     let name = automation.name.clone();
-    this.update(cx, |_, cx| {
+    handle.update(|_, cx| {
         cx.emit(crate::WorkspaceEvent::AutomationPaused(name, reason));
-    })
-    .map_err(closed)
+    })?;
+    Ok(())
 }
 
-fn running(
-    this: &WeakEntity<Workspace>,
-    automation: &Automation,
-    cx: &mut AsyncApp,
-) -> Option<bool> {
-    this.update(cx, |workspace, cx| {
-        automation
-            .runs
-            .last()
-            .and_then(|run| workspace.threads.get(&run.thread_id))
-            .is_some_and(|thread| thread.read(cx).running())
-    })
-    .ok()
+fn running(handle: &WorkspaceHandle, automation: &Automation) -> Option<bool> {
+    handle
+        .update(|workspace, cx| {
+            automation
+                .runs
+                .last()
+                .and_then(|run| workspace.threads.get(&run.thread_id))
+                .is_some_and(|thread| thread.read(cx).running())
+        })
+        .ok()
 }
 
-async fn running_count(
-    this: &WeakEntity<Workspace>,
-    database: &Database,
-    cx: &mut AsyncApp,
-) -> Result<usize> {
+async fn running_count(handle: &WorkspaceHandle, database: &Database) -> Result<usize> {
     let all = database.call(|store| store.automations(None)).await?;
     Ok(all
         .iter()
-        .filter(|automation| running(this, automation, cx).unwrap_or(false))
+        .filter(|automation| running(handle, automation).unwrap_or(false))
         .count())
 }
 
 async fn fire(
-    this: &WeakEntity<Workspace>,
+    handle: &WorkspaceHandle,
     database: &Database,
     automation: &Automation,
     kind: RunKind,
-    cx: &mut AsyncApp,
 ) {
     let run = Run {
         link: automation.link,
@@ -267,12 +236,13 @@ async fn fire(
         prompt_file: None,
         metadata: None,
     };
-    let Some(workspace) = this.upgrade() else {
-        return;
+    let reserved = handle
+        .update(|workspace, _| workspace.reserve_preparing(&run.project_id))
+        .and_then(|result| result);
+    let result = match reserved {
+        Ok(()) => crate::thread::run_with_options(handle, Box::new(run), None, None).await,
+        Err(error) => Err(error),
     };
-    let started = cx
-        .update(|app| crate::thread::run_with_options(&workspace, Box::new(run), None, None, app));
-    let result = started.await;
     let named = match &result {
         Ok(OpResult::Thread(record)) => Some(record.id.clone()),
         _ => None,
@@ -290,7 +260,7 @@ async fn fire(
             Err(error) => error.to_string(),
             Ok(_) => "the thread was not saved".into(),
         };
-        report(failed_start(this, database, automation, kind, &reason, cx).await);
+        report(failed_start(handle, database, automation, kind, &reason).await);
         return;
     };
     if matches!(&result, Ok(OpResult::Thread(record)) if record.status.live()) {
@@ -299,9 +269,9 @@ async fn fire(
             text: Some(automation.body.clone()),
             file: None,
         };
-        report(dispatch_thread(this, database.clone(), op, None, None, cx).await);
+        report(dispatch_thread(handle, database.clone(), op, None, None).await);
     }
-    report(remember(this, database, automation, &thread, kind, cx).await);
+    report(remember(handle, database, automation, &thread, kind).await);
 }
 
 fn report<T>(result: Result<T>) {
@@ -311,14 +281,13 @@ fn report<T>(result: Result<T>) {
 }
 
 async fn remember(
-    this: &WeakEntity<Workspace>,
+    handle: &WorkspaceHandle,
     database: &Database,
     automation: &Automation,
     thread_id: &ThreadId,
     kind: RunKind,
-    cx: &mut AsyncApp,
 ) -> Result<()> {
-    let now = time(this, cx)?;
+    let now = handle.time()?;
     let next = (kind == RunKind::Scheduled)
         .then(|| next_run(&automation.time, now, &TimeZone::system()))
         .flatten();
@@ -327,20 +296,19 @@ async fn remember(
     database
         .call(move |store| store.record_automation_run(&id, &thread_id, now, next, kind))
         .await?;
-    Workspace::refresh(this, cx).await
+    handle.refresh().await
 }
 
 // A start that never made a thread is kept on the automation. A scheduled run waits for its next
 // time; a manual run leaves the time alone.
 async fn failed_start(
-    this: &WeakEntity<Workspace>,
+    handle: &WorkspaceHandle,
     database: &Database,
     automation: &Automation,
     kind: RunKind,
     reason: &str,
-    cx: &mut AsyncApp,
 ) -> Result<()> {
-    let now = time(this, cx)?;
+    let now = handle.time()?;
     let reason = one_line(reason);
     let id = automation.id.clone();
     if kind == RunKind::Manual {
@@ -356,7 +324,7 @@ async fn failed_start(
             .call(move |store| store.postpone_automation(&id, next, &reason))
             .await?;
     }
-    Workspace::refresh(this, cx).await
+    handle.refresh().await
 }
 
 async fn thread_saved(database: &Database, id: &ThreadId) -> Result<bool> {

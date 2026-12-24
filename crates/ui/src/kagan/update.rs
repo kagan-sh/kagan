@@ -3,7 +3,7 @@ use gpui::{
     AnyElement, App, ClipboardItem, ElementId, FontWeight, Global, InteractiveElement as _,
     IntoElement, ParentElement as _, Role, SharedString, Styled as _, Window, actions, div, px,
 };
-use kg_core::{Updater, Workspace};
+use kg_core::Updater;
 use kg_domain::{InstallKind, Op, OpResult, UpdateOp, UpdateState};
 use kg_kit::base::TextView;
 use kg_kit::base::actions::Confirm;
@@ -13,6 +13,7 @@ use kg_kit::component::{
 };
 
 use super::Toast;
+use crate::HostClient;
 use crate::design::{self, SpaceStep, TypeScale as _, alpha, geometry, radius, space};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
@@ -41,7 +42,7 @@ pub(super) fn check(cx: &mut App) {
     if cx.has_global::<Hidden>() {
         cx.remove_global::<Hidden>();
     }
-    let task = Workspace::dispatch(Op::Update(UpdateOp::Check), cx);
+    let task = HostClient::global(cx).dispatch(Op::Update(UpdateOp::Check), cx);
     cx.spawn(async move |cx| {
         let message = match task.await {
             Ok(OpResult::Update(status)) if status.state == UpdateState::Current => {
@@ -401,7 +402,7 @@ pub(super) fn open_update(window: &mut Window, cx: &mut App) {
     let status = SharedString::from(status_label(ready));
     let notes_url = SharedString::from(notes.clone());
     let fallback = SharedString::from(format!("Read the [full release notes]({notes}) on GitHub."));
-    let running = Workspace::global(cx).read(cx).running_programs(cx);
+    let running = HostClient::global(cx).running_programs(cx);
     let warning = (kind.replaces_itself() && running > 0)
         .then(|| SharedString::from(super::quit::consequence(running)));
     window.open_alert_dialog(cx, move |dialog, _, cx| {

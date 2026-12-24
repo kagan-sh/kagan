@@ -10,7 +10,6 @@ use gpui::{
     App, AppContext as _, Context, FocusHandle, Focusable, ScrollHandle, SharedString,
     Subscription, Window,
 };
-use kg_core::{Workspace, WorkspaceEvent};
 use kg_domain::{ThreadId, program_label};
 use kg_kit::base::TextSelection;
 use kg_kit::component::input::TextareaState;
@@ -139,15 +138,15 @@ impl ChatView {
             this.sync(cx);
             cx.notify();
         });
-        let events = cx.subscribe(&Workspace::global(cx), |this, _, event, cx| {
+        let events = crate::HostClient::global(cx).subscribe_workspace(cx, |this, event, cx| {
             // Another thread's events are not this transcript's work: the fold meets the log
             // once per event that is this thread's, and the state's own changes.
             let sync = match event {
-                WorkspaceEvent::Event { event, .. } if event.thread_id == this.thread => {
+                kg_core::WorkspaceEvent::Event { event, .. } if event.thread_id == this.thread => {
                     this.absorb(event, cx);
                     false
                 }
-                WorkspaceEvent::Changed => {
+                kg_core::WorkspaceEvent::Changed => {
                     if !this.visible {
                         return;
                     }
@@ -155,9 +154,9 @@ impl ChatView {
                     this.read_children(cx);
                     true
                 }
-                WorkspaceEvent::Queue(id)
-                | WorkspaceEvent::Waiting(id)
-                | WorkspaceEvent::Finished(id) => *id == this.thread,
+                kg_core::WorkspaceEvent::Queue(id)
+                | kg_core::WorkspaceEvent::Waiting(id)
+                | kg_core::WorkspaceEvent::Finished(id) => *id == this.thread,
                 _ => false,
             };
             if sync {
@@ -378,19 +377,15 @@ impl ChatView {
     }
 
     pub(super) fn read_children(&mut self, cx: &mut Context<Self>) {
-        let children = {
-            let workspace = Workspace::global(cx);
-            let workspace = workspace.read(cx);
-            workspace
-                .thread_entities()
-                .filter_map(|thread| {
-                    let record = thread.read(cx).record();
-                    (record.parent_thread_id.as_ref() == Some(&self.thread)
-                        && record.status.running())
-                    .then(|| (record.id.clone(), SharedString::from(record.title.clone())))
-                })
-                .collect::<Vec<_>>()
-        };
+        let snapshot = crate::HostClient::global(cx).snapshot(cx);
+        let children = snapshot
+            .threads
+            .iter()
+            .filter(|record| {
+                record.parent_thread_id.as_ref() == Some(&self.thread) && record.status.running()
+            })
+            .map(|record| (record.id.clone(), SharedString::from(record.title.clone())))
+            .collect::<Vec<_>>();
         self.cards
             .update(cx, |cards, cx| cards.set_children(children, cx));
     }
@@ -467,26 +462,21 @@ impl ChatView {
     }
 
     pub(super) fn archived(&self, cx: &App) -> bool {
-        Workspace::global(cx)
-            .read(cx)
-            .thread(&self.thread)
-            .is_some_and(|thread| thread.read(cx).record().archived_at.is_some())
+        crate::HostClient::global(cx)
+            .thread(&self.thread, cx)
+            .is_some_and(|thread| thread.archived_at.is_some())
     }
 
     pub(super) fn thread_state(&self, cx: &App) -> Option<(kg_domain::ThreadStatus, bool)> {
-        Workspace::global(cx)
-            .read(cx)
-            .thread(&self.thread)
-            .map(|thread| (thread.read(cx).record().status, thread.read(cx).busy()))
+        crate::HostClient::global(cx).thread_state(&self.thread, cx)
     }
 
     pub(super) fn who(&self, cx: &App) -> SharedString {
-        Workspace::global(cx)
-            .read(cx)
-            .thread(&self.thread)
+        crate::HostClient::global(cx)
+            .thread(&self.thread, cx)
             .map_or_else(
                 || "Agent".into(),
-                |thread| program_label(&thread.read(cx).record().provider).into(),
+                |thread| program_label(&thread.provider).into(),
             )
     }
 }

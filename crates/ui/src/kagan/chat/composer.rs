@@ -10,7 +10,6 @@ use gpui::{
     ParentElement as _, Pixels, SharedString, StatefulInteractiveElement as _, Styled as _, Window,
     div, px,
 };
-use kg_core::Workspace;
 use kg_domain::{Op, PendingInteraction, ThreadOp, ThreadStatus};
 use kg_kit::component::ActiveTheme as _;
 use kg_kit::component::tooltip::Tooltip;
@@ -392,28 +391,18 @@ fn send(
 
 impl ChatView {
     pub(super) fn folder(&self, cx: &App) -> Option<PathBuf> {
-        let workspace = Workspace::global(cx);
-        let workspace = workspace.read(cx);
-        let thread = workspace.thread(&self.thread)?;
-        let record = thread.read(cx).record();
-        let path = match record.environment_id.as_ref() {
-            Some(id) => workspace.environment(id)?.read(cx).record().path.clone(),
-            None => workspace
-                .project(&record.project_id)?
-                .read(cx)
-                .record()
-                .path
-                .clone(),
+        let client = crate::HostClient::global(cx);
+        let thread = client.thread(&self.thread, cx)?;
+        let path = match thread.environment_id.as_ref() {
+            Some(id) => client.environment(id, cx)?.path,
+            None => client.project(&thread.project_id, cx)?.path,
         };
         Some(path)
     }
 
     fn place(&self, cx: &App) -> Option<(SharedString, Option<SharedString>)> {
-        let workspace = Workspace::global(cx);
-        let workspace = workspace.read(cx);
-        let thread = workspace.thread(&self.thread)?;
-        let thread = thread.read(cx);
-        let place = crate::kagan::place::of(thread.record(), cx)?;
+        let thread = crate::HostClient::global(cx).thread(&self.thread, cx)?;
+        let place = crate::kagan::place::of(&thread, cx)?;
         Some((place.folder(), place.branch()))
     }
 

@@ -1,12 +1,11 @@
 //! Messages a chat thread holds while its reply runs, sent one at a time when it ends.
 
-use gpui::{AsyncApp, Entity, WeakEntity};
 use kg_domain::{Link, MessageOrigin, OpError, OpResult, QueuedMessage, ThreadId};
 
-use crate::Thread;
-use crate::common::{closed, missing};
+use crate::Workspace;
+use crate::common::missing;
 use crate::host::database::Result;
-use crate::{Workspace, WorkspaceEvent};
+use crate::workspace::{WorkspaceEvent, WorkspaceHandle};
 
 mod drain;
 mod rows;
@@ -17,111 +16,94 @@ use rows::{At, DrainState, LIMIT};
 
 /// Holds a message until the running reply ends. Called from the one chat send path.
 pub(crate) async fn send(
-    this: &WeakEntity<Workspace>,
+    handle: &WorkspaceHandle,
     id: &ThreadId,
     text: String,
     attachments: Vec<kg_domain::Attachment>,
     origin: Option<MessageOrigin>,
-    cx: &mut AsyncApp,
 ) -> Result<OpResult> {
-    let number = hold(this, id, text, attachments, origin, At::End, cx)?;
-    save(this, id, cx).await?;
-    changed(this, id, cx)?;
-    let waiting = this
-        .update(cx, |workspace, _| workspace.queued(id).len())
-        .map_err(closed)?;
+    let number = hold(handle, id, text, attachments, origin, At::End)?;
+    save(handle, id).await?;
+    changed(handle, id)?;
+    let waiting = handle.update(|workspace, _| workspace.queued(id).len())?;
     Ok(OpResult::Text(format!(
         "Queued as {number}; {waiting} waiting. Send it now with `kg thread steer {id} --message {number}`."
     )))
 }
 
-pub(crate) fn list(
-    this: &WeakEntity<Workspace>,
-    id: &ThreadId,
-    cx: &mut AsyncApp,
-) -> Result<OpResult> {
-    chat(this, id, cx)?;
-    let rows = this
-        .update(cx, |workspace, _| workspace.queued(id).to_vec())
-        .map_err(closed)?;
+pub(crate) fn list(handle: &WorkspaceHandle, id: &ThreadId) -> Result<OpResult> {
+    chat(handle, id)?;
+    let rows = handle.update(|workspace, _| workspace.queued(id).to_vec())?;
     Ok(OpResult::Queued(rows))
 }
 
 pub(crate) async fn edit(
-    this: &WeakEntity<Workspace>,
+    handle: &WorkspaceHandle,
     id: &ThreadId,
     message: u64,
     text: String,
-    cx: &mut AsyncApp,
 ) -> Result<OpResult> {
-    chat(this, id, cx)?;
-    let holds_files = this
-        .update(cx, |workspace, _| {
-            workspace
-                .queued(id)
-                .iter()
-                .find(|row| row.id == message)
-                .is_some_and(|row| !row.attachments.is_empty())
-        })
-        .map_err(closed)?;
+    chat(handle, id)?;
+    let holds_files = handle.update(|workspace, _| {
+        workspace
+            .queued(id)
+            .iter()
+            .find(|row| row.id == message)
+            .is_some_and(|row| !row.attachments.is_empty())
+    })?;
     if text.trim().is_empty() && !holds_files {
         return Err(OpError::Invalid(
             "a queued message needs text or a file".into(),
         ));
     }
-    let set = this
-        .update(cx, |workspace, _| {
-            workspace
-                .runs
-                .get_mut(id)
-                .is_some_and(|run| run.queue.set(message, text))
-        })
-        .map_err(closed)?;
+    let set = handle.update(|workspace, _| {
+        workspace
+            .runs
+            .get_mut(id)
+            .is_some_and(|run| run.queue.set(message, text))
+    })?;
     if !set {
         return Err(missing("queued message", &message));
     }
-    save(this, id, cx).await?;
-    changed(this, id, cx)?;
+    save(handle, id).await?;
+    changed(handle, id)?;
     Ok(OpResult::Done)
 }
 
 pub(crate) async fn remove(
-    this: &WeakEntity<Workspace>,
+    handle: &WorkspaceHandle,
     id: &ThreadId,
     message: u64,
-    cx: &mut AsyncApp,
 ) -> Result<OpResult> {
-    chat(this, id, cx)?;
-    let took = this
-        .update(cx, |workspace, _| {
-            workspace
-                .runs
-                .get_mut(id)
-                .is_some_and(|run| run.queue.take(message).is_some())
-        })
-        .map_err(closed)?;
+    chat(handle, id)?;
+    let took = handle.update(|workspace, _| {
+        workspace
+            .runs
+            .get_mut(id)
+            .is_some_and(|run| run.queue.take(message).is_some())
+    })?;
     if !took {
         return Err(missing("queued message", &message));
     }
-    save(this, id, cx).await?;
-    changed(this, id, cx)?;
+    save(handle, id).await?;
+    changed(handle, id)?;
     Ok(OpResult::Done)
 }
 
 /// Holds a send behind the front row while the reply's end gets ready to take it: the turn is
 /// already closed, and only the row's own prompt may open the next one.
-pub(crate) fn begin_drain(this: &WeakEntity<Workspace>, id: &ThreadId, cx: &mut AsyncApp) {
-    let _ = this.update(cx, |workspace, _| {
+pub(crate) fn begin_drain(handle: &WorkspaceHandle, id: &ThreadId) {
+    let _ = handle.update(|workspace, _| {
         if let Some(run) = workspace.runs.get_mut(id) {
             run.queue.begin_drain();
         }
     });
 }
 
-fn chat(this: &WeakEntity<Workspace>, id: &ThreadId, cx: &mut AsyncApp) -> Result<Entity<Thread>> {
-    let thread = crate::workspace::thread(this, id, cx)?;
-    if thread.read_with(cx, |thread, _| thread.record.link) == Link::Acp {
-        Ok(thread)
+fn chat(handle: &WorkspaceHandle, id: &ThreadId) -> Result<()> {
+    let link = handle.read_thread(id, |thread| thread.record.link)?;
+    if link == Link::Acp {
+        Ok(())
     } else {
         Err(OpError::Invalid(
             "this is a terminal thread, not a chat; only a chat holds queued messages".into(),
@@ -135,54 +117,47 @@ fn full() -> OpError {
     ))
 }
 
-pub(crate) fn draining(this: &WeakEntity<Workspace>, id: &ThreadId, cx: &mut AsyncApp) -> bool {
-    this.update(cx, |workspace, _| {
-        workspace
-            .runs
-            .get(id)
-            .is_some_and(|run| run.queue.draining())
-    })
-    .unwrap_or(false)
+pub(crate) fn draining(handle: &WorkspaceHandle, id: &ThreadId) -> bool {
+    handle
+        .update(|workspace, _| {
+            workspace
+                .runs
+                .get(id)
+                .is_some_and(|run| run.queue.draining())
+        })
+        .unwrap_or(false)
 }
 
 fn hold(
-    this: &WeakEntity<Workspace>,
+    handle: &WorkspaceHandle,
     id: &ThreadId,
     text: String,
     attachments: Vec<kg_domain::Attachment>,
     origin: Option<MessageOrigin>,
     at: At,
-    cx: &mut AsyncApp,
 ) -> Result<u64> {
     if text.trim().is_empty() && attachments.is_empty() {
         return Err(OpError::Invalid(
             "a queued message needs text or a file".into(),
         ));
     }
-    this.update(cx, |workspace, _| {
-        workspace
-            .run_mut(id)
-            .queue
-            .hold(text, attachments, origin, at)
-    })
-    .map_err(closed)?
-    .ok_or_else(full)
+    handle
+        .update(|workspace, _| {
+            workspace
+                .run_mut(id)
+                .queue
+                .hold(text, attachments, origin, at)
+        })?
+        .ok_or_else(full)
 }
 
-fn promote(
-    this: &WeakEntity<Workspace>,
-    id: &ThreadId,
-    message: u64,
-    cx: &mut AsyncApp,
-) -> Result<()> {
-    let promoted = this
-        .update(cx, |workspace, _| {
-            workspace
-                .runs
-                .get_mut(id)
-                .is_some_and(|run| run.queue.promote(message))
-        })
-        .map_err(closed)?;
+fn promote(handle: &WorkspaceHandle, id: &ThreadId, message: u64) -> Result<()> {
+    let promoted = handle.update(|workspace, _| {
+        workspace
+            .runs
+            .get_mut(id)
+            .is_some_and(|run| run.queue.promote(message))
+    })?;
     if promoted {
         Ok(())
     } else {
@@ -191,49 +166,38 @@ fn promote(
 }
 
 fn take_for_send(
-    this: &WeakEntity<Workspace>,
+    handle: &WorkspaceHandle,
     id: &ThreadId,
     message: u64,
-    cx: &mut AsyncApp,
 ) -> Result<(usize, QueuedMessage)> {
-    this.update(cx, |workspace, _| {
-        workspace
-            .runs
-            .get_mut(id)
-            .and_then(|run| run.queue.take_for_send(message))
-    })
-    .map_err(closed)?
-    .ok_or_else(|| missing("queued message", &message))
+    handle
+        .update(|workspace, _| {
+            workspace
+                .runs
+                .get_mut(id)
+                .and_then(|run| run.queue.take_for_send(message))
+        })?
+        .ok_or_else(|| missing("queued message", &message))
 }
 
-fn restore(
-    this: &WeakEntity<Workspace>,
-    id: &ThreadId,
-    at: usize,
-    row: QueuedMessage,
-    cx: &mut AsyncApp,
-) {
-    let _ = this.update(cx, |workspace, _| {
+fn restore(handle: &WorkspaceHandle, id: &ThreadId, at: usize, row: QueuedMessage) {
+    let _ = handle.update(|workspace, _| {
         if let Some(run) = workspace.runs.get_mut(id) {
             run.queue.insert(at, row);
         }
     });
 }
 
-pub(crate) fn release(this: &WeakEntity<Workspace>, id: &ThreadId, cx: &mut AsyncApp) {
-    let _ = this.update(cx, |workspace, _| {
+pub(crate) fn release(handle: &WorkspaceHandle, id: &ThreadId) {
+    let _ = handle.update(|workspace, _| {
         if let Some(run) = workspace.runs.get_mut(id) {
             run.queue.release();
         }
     });
 }
 
-pub(crate) fn hold_for_edit(
-    this: &WeakEntity<Workspace>,
-    id: &ThreadId,
-    cx: &mut AsyncApp,
-) -> Result<()> {
-    this.update(cx, |workspace, _| {
+pub(crate) fn hold_for_edit(handle: &WorkspaceHandle, id: &ThreadId) -> Result<()> {
+    handle.update(|workspace, _| {
         let run = workspace.run_mut(id);
         if run.queue.state == DrainState::Sending {
             return Err(OpError::Invalid(
@@ -245,15 +209,12 @@ pub(crate) fn hold_for_edit(
         }
         run.queue.state = DrainState::Held;
         Ok(())
-    })
-    .map_err(closed)?
+    })?
 }
 
-async fn save(this: &WeakEntity<Workspace>, id: &ThreadId, cx: &mut AsyncApp) -> Result<()> {
-    let rows = this
-        .update(cx, |workspace, _| workspace.queued(id).to_vec())
-        .map_err(closed)?;
-    let database = crate::workspace::database(this, cx)?;
+async fn save(handle: &WorkspaceHandle, id: &ThreadId) -> Result<()> {
+    let rows = handle.update(|workspace, _| workspace.queued(id).to_vec())?;
+    let database = handle.database()?;
     let id = id.clone();
     database
         .call(move |store| store.save_queued(&id, &rows))
@@ -261,10 +222,10 @@ async fn save(this: &WeakEntity<Workspace>, id: &ThreadId, cx: &mut AsyncApp) ->
 }
 
 /// Puts back what the last process kept, before any program resumes and sends the front row.
-pub(crate) async fn recover(this: &WeakEntity<Workspace>, cx: &mut AsyncApp) -> Result<()> {
-    let database = crate::workspace::database(this, cx)?;
+pub(crate) async fn recover(handle: &WorkspaceHandle) -> Result<()> {
+    let database = handle.database()?;
     let rows = database.call(|store| store.queued_messages()).await?;
-    this.update(cx, |workspace, _| {
+    handle.update(|workspace, _| {
         for (id, row) in rows {
             let queue = &mut workspace.run_mut(&id).queue;
             queue.restored(row);
@@ -273,12 +234,10 @@ pub(crate) async fn recover(this: &WeakEntity<Workspace>, cx: &mut AsyncApp) -> 
             queue.begin_drain();
         }
     })
-    .map_err(closed)
 }
 
-fn changed(this: &WeakEntity<Workspace>, id: &ThreadId, cx: &mut AsyncApp) -> Result<()> {
-    this.update(cx, |_, cx| cx.emit(WorkspaceEvent::Queue(id.clone())))
-        .map_err(closed)
+fn changed(handle: &WorkspaceHandle, id: &ThreadId) -> Result<()> {
+    handle.update(|_, cx| cx.emit(WorkspaceEvent::Queue(id.clone())))
 }
 
 impl Workspace {

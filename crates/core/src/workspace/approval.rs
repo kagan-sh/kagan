@@ -1,4 +1,3 @@
-use gpui::{App, Context, Task};
 use kg_domain::{ApprovalDetail, InteractionOption, OpError, OpResult, PendingInteractionId};
 
 use super::waiting::{Approval, Requester, Waiting, WaitingKind, await_reply};
@@ -22,11 +21,11 @@ impl Workspace {
         detail: Option<ApprovalDetail>,
         options: Vec<InteractionOption>,
         requester: Option<Requester>,
-        cx: &mut App,
-    ) -> (PendingInteractionId, Task<Result<String, OpError>>) {
+        cx: &mut gpui::App,
+    ) -> (PendingInteractionId, gpui::Task<Result<String, OpError>>) {
         let id = PendingInteractionId(crate::common::id("approval"));
         if requester.as_ref().is_some_and(Requester::is_gone) {
-            return (id, Task::ready(Err(Requester::stopped())));
+            return (id, gpui::Task::ready(Err(Requester::stopped())));
         }
         let workspace = Self::global(cx);
         let (answer, answered) = async_channel::bounded(1);
@@ -72,8 +71,8 @@ impl Workspace {
     pub fn answer_standalone(
         interaction_id: PendingInteractionId,
         option_id: String,
-        cx: &mut App,
-    ) -> Task<Result<OpResult, OpError>> {
+        cx: &mut gpui::App,
+    ) -> gpui::Task<Result<OpResult, OpError>> {
         let workspace = Self::global(cx);
         let submitted = workspace.read(cx).submit(Request::AnswerStandalone {
             interaction_id,
@@ -86,7 +85,7 @@ impl Workspace {
         &mut self,
         id: &PendingInteractionId,
         option: String,
-        cx: &mut Context<Self>,
+        cx: &mut gpui::Context<Self>,
     ) -> Result<OpResult, OpError> {
         let approval = self
             .pending

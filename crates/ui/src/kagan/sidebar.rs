@@ -10,7 +10,6 @@ use gpui::{
     App, Context, DismissEvent, Entity, EventEmitter, FocusHandle, Focusable as _, KeyBinding,
     ScrollHandle, Window, px,
 };
-use kg_core::Workspace;
 use kg_domain::{PluginId, Project, ProjectId, Thread, ThreadId};
 use kg_kit::component::menu::PopupMenu;
 
@@ -247,13 +246,8 @@ impl Sidebar {
     // Opens the project and every folded parent above the thread, so its row is on screen.
     // Reads the workspace, so a thread the sidebar has not listed yet still reveals.
     pub(super) fn reveal_thread(&mut self, id: &ThreadId, cx: &App) {
-        let workspace = Workspace::global(cx);
-        let workspace = workspace.read(cx);
-        let record = |id: &ThreadId| {
-            workspace
-                .thread(id)
-                .map(|thread| thread.read(cx).record().clone())
-        };
+        let client = crate::HostClient::global(cx);
+        let record = |id: &ThreadId| client.thread(id, cx);
         let Some(thread) = record(id) else {
             return;
         };

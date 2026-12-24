@@ -46,9 +46,6 @@ fn root_handle(path: &Path) -> std::io::Result<std::fs::File> {
 
 pub(super) fn spawn(dir: PathBuf, cx: &mut Context<ThemeState>) -> Task<()> {
     cx.spawn(async move |this, cx| {
-        if this.update(cx, ThemeState::load_settings).is_err() {
-            return;
-        }
         let watcher = Watcher::new();
         let mut current: Option<Armed> = None;
         loop {

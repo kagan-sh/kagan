@@ -4,7 +4,7 @@ use gpui::{
     ParentElement as _, Render, Role, StatefulInteractiveElement as _, Styled as _, Subscription,
     Task, Window, div, px,
 };
-use kg_core::{Workspace, WorkspaceEvent, grouped};
+use kg_core::{WorkspaceEvent, grouped};
 use kg_domain::{INSTRUCTIONS_MAX, InstructionsOp, Op, OpError, OpResult, ProjectId};
 use kg_kit::component::input::{InputEvent, Textarea, TextareaState};
 use kg_kit::component::{ActiveTheme as _, Sizable as _, WindowExt as _, h_flex, v_flex};
@@ -62,10 +62,10 @@ impl RulesEditor {
                     _ => {}
                 },
             );
-        let stored = cx.subscribe_in(
-            &Workspace::global(cx),
+        let stored = crate::HostClient::global(cx).subscribe_workspace_in(
             window,
-            |this, _, event: &WorkspaceEvent, window, cx| {
+            cx,
+            |this, event, window, cx| {
                 if matches!(event, WorkspaceEvent::Changed) {
                     this.refresh(window, cx);
                 }
@@ -92,7 +92,7 @@ impl RulesEditor {
     }
 
     fn read(&mut self, after_conflict: bool, window: &mut Window, cx: &mut Context<Self>) {
-        let read = Workspace::dispatch(
+        let read = crate::kagan::dispatch::send(
             Op::Instructions(InstructionsOp::Get {
                 project: self.project.clone(),
             }),
@@ -169,7 +169,7 @@ impl RulesEditor {
                 expected,
             }
         };
-        let written = Workspace::dispatch(Op::Instructions(op), cx);
+        let written = crate::kagan::dispatch::send(Op::Instructions(op), cx);
         self.save = Some(cx.spawn_in(window, async move |this, cx| {
             let result = written.await;
             _ = this.update_in(cx, |editor, window, cx| match result {

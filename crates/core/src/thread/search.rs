@@ -1,10 +1,9 @@
-use gpui::{App, Entity, Task};
 use kg_domain::{Found, OpResult, SEARCH_DEFAULT, Snippet, Visibility};
 use kg_terminal::View;
 
-use crate::Workspace;
-use crate::common::closed;
 use crate::host::database::Result;
+use crate::runtime::RuntimeTask;
+use crate::workspace::WorkspaceHandle;
 
 const BEFORE: usize = 40;
 const WIDTH: usize = 120;
@@ -12,18 +11,18 @@ const WIDTH: usize = 120;
 // Matches one thread at a time on the background executor, so dropping the task stops the search
 // at the next thread.
 pub(crate) fn search(
-    workspace: &Entity<Workspace>,
+    handle: &WorkspaceHandle,
     text: &str,
     limit: Option<u32>,
     archived: bool,
-    cx: &mut App,
-) -> Task<Result<OpResult>> {
-    let database = workspace.read(cx).database.clone();
-    let this = workspace.downgrade();
+) -> RuntimeTask<Result<OpResult>> {
+    let Ok(database) = handle.database() else {
+        return RuntimeTask::ready(Err(crate::common::closed("workspace closed")));
+    };
     let needle = fold(text.trim());
     let limit = usize::try_from(limit.unwrap_or(SEARCH_DEFAULT)).unwrap_or(usize::MAX);
-    cx.spawn(async move |cx| {
-        let runtime = crate::workspace::runtime(&this, cx)?;
+    handle.spawn(move |handle| async move {
+        let runtime = handle.runtime()?;
         let (threads, projects) = database
             .call(move |store| {
                 let threads = store.threads(None, (!archived).then_some(false), None, None)?;
@@ -34,19 +33,17 @@ pub(crate) fn search(
             .into_iter()
             .filter(|thread| thread.visibility == Visibility::Visible)
             .partition(|thread| thread.archived_at.is_none());
-        let threads: Vec<_> = this
-            .update(cx, |workspace, _| {
-                live.into_iter()
-                    .chain(retired)
-                    .map(|thread| {
-                        let lines = workspace
-                            .shown(&thread.id)
-                            .map(|shown| shown.view().clone());
-                        (thread, lines)
-                    })
-                    .collect()
-            })
-            .map_err(closed)?;
+        let threads: Vec<_> = handle.update(|workspace, _| {
+            live.into_iter()
+                .chain(retired)
+                .map(|thread| {
+                    let lines = workspace
+                        .shown(&thread.id)
+                        .map(|shown| shown.view().clone());
+                    (thread, lines)
+                })
+                .collect()
+        })?;
         let mut found = Vec::new();
         let all = needle.is_empty();
         for (thread, lines) in threads {

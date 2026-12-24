@@ -6,6 +6,7 @@ use kg_kit::component::{ActiveTheme as _, WindowExt as _};
 
 use super::controls::confirm_footer;
 use super::show;
+use crate::HostClient;
 
 struct QuitPrompt;
 impl Global for QuitPrompt {}
@@ -150,7 +151,7 @@ fn finish_if_none_left(cx: &mut App) {
 
 fn stop_then(cx: &mut App, done: fn(&mut App)) {
     cx.set_global(Quitting);
-    let stop = kg_core::Workspace::stop_for_quit(cx);
+    let stop = HostClient::global(cx).stop_for_quit(cx);
     cx.spawn(async move |cx| {
         let result = stop.await;
         cx.update(|cx| {
@@ -174,7 +175,7 @@ fn decline(cx: &mut App) {
 }
 
 fn running(cx: &App) -> usize {
-    kg_core::Workspace::global(cx).read(cx).running_programs(cx)
+    HostClient::global(cx).running_programs(cx)
 }
 
 pub(super) fn consequence(running: usize) -> String {

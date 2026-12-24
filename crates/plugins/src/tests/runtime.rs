@@ -70,24 +70,26 @@ fn shared_logs_escape_messages_and_resume_after_complete_lines() {
     assert!("unknown".parse::<crate::Level>().is_err());
 }
 
-#[gpui::test]
-fn the_log_queue_drops_messages_past_its_byte_budget(cx: &mut TestAppContext) {
+#[test]
+fn the_log_queue_drops_messages_past_its_byte_budget() {
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_time()
+        .build()
+        .unwrap();
+    let runtime = kg_core::Runtime::tokio(rt.handle().clone());
     let data = tempfile::tempdir().unwrap();
     let id = PluginId(ID.into());
     let store = crate::secret::Store::new(None, data.path().to_path_buf());
     let message = "x".repeat(64 * 1024);
-    cx.update(|cx| {
-        let sink = crate::secret::sink(cx, id.clone(), store);
-        for _ in 0..64 {
-            sink(kg_script::LogLevel::Info, &message);
-        }
-    });
+    let sink = crate::secret::sink(&runtime, id.clone(), store);
+    for _ in 0..64 {
+        sink(kg_script::LogLevel::Info, &message);
+    }
     let path = kg_core::plugin_log_file(data.path(), &id);
     let mut last = 0;
     let mut stable = 0;
     for _ in 0..200 {
-        cx.run_until_parked();
-        std::thread::sleep(Duration::from_millis(5));
+        rt.block_on(async { tokio::time::sleep(Duration::from_millis(5)).await });
         let lines = std::fs::read_to_string(&path)
             .unwrap_or_default()
             .lines()
@@ -292,6 +294,46 @@ fn a_thread_idle_event_reaches_only_a_subscribed_plugin(cx: &mut TestAppContext)
     assert!(plugin_loaded(cx, IDLE_PLUGIN));
     assert!(!plugin_loaded(cx, QUIET_PLUGIN));
     assert!(!quiet_seen.exists());
+}
+
+#[gpui::test]
+fn a_burst_of_events_reaches_a_plugin_whole(cx: &mut TestAppContext) {
+    const BURST: usize = 300;
+    let plugin = event_plugin("dev.test.burst", &["thread.idle"]);
+    open(cx, &[installed_at(plugin.path())]);
+    let data = cx.read(|cx| Workspace::global(cx).read(cx).data_dir().to_owned());
+    let seen = data
+        .join("plugins")
+        .join("dev.test.burst")
+        .join("data")
+        .join("seen.json");
+    std::fs::write(
+        plugin.path().join("main.js"),
+        format!(
+            r#"
+import {{ next, reply }} from "kagan/jobs";
+import {{ writeFile }} from "fs/promises";
+(async () => {{
+  let heard = 0;
+  for (;;) {{
+    const job = await next();
+    if (job.kind !== "event") continue;
+    heard += 1;
+    await writeFile({}, JSON.stringify({{ type: heard === {BURST} ? "all" : "some" }}));
+    reply(job.id, null);
+  }}
+}})();
+"#,
+            json!(seen)
+        ),
+    )
+    .unwrap();
+    let persisted = kg_store::Store::open(data.join("kagan.sqlite3"))
+        .unwrap()
+        .append_events(&thread(), Timestamp(2), vec![EventKind::Idle; BURST])
+        .unwrap();
+    emit_events(cx, persisted);
+    job_seen(cx, &seen, "all");
 }
 
 #[gpui::test]

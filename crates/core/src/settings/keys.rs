@@ -1,19 +1,26 @@
-use gpui::{InvalidKeystrokeError, Keystroke, OperatingSystem};
 use kg_domain::{KeyPlatform, expand_secondary};
+
+pub(crate) fn function_key(name: &str) -> bool {
+    name.strip_prefix('f').is_some_and(|number| {
+        !number.starts_with('0')
+            && number.bytes().all(|byte| byte.is_ascii_digit())
+            && matches!(number.parse::<u8>(), Ok(1..=35))
+    })
+}
 
 /// This host's input conventions, as GPUI names them.
 #[must_use]
-pub fn host_os() -> OperatingSystem {
+pub fn host_os() -> gpui::OperatingSystem {
     os(KeyPlatform::host())
 }
 
 /// A machine's input conventions, as GPUI names them.
 #[must_use]
-pub fn os(platform: KeyPlatform) -> OperatingSystem {
+pub fn os(platform: KeyPlatform) -> gpui::OperatingSystem {
     match platform {
-        KeyPlatform::Mac => OperatingSystem::Mac,
-        KeyPlatform::Windows => OperatingSystem::Windows,
-        KeyPlatform::Linux => OperatingSystem::Linux,
+        KeyPlatform::Mac => gpui::OperatingSystem::Mac,
+        KeyPlatform::Windows => gpui::OperatingSystem::Windows,
+        KeyPlatform::Linux => gpui::OperatingSystem::Linux,
     }
 }
 
@@ -21,7 +28,7 @@ pub fn os(platform: KeyPlatform) -> OperatingSystem {
 ///
 /// # Errors
 /// When `key` is not a keystroke.
-pub fn parse_key(key: &str) -> Result<Keystroke, InvalidKeystrokeError> {
+pub fn parse_key(key: &str) -> Result<gpui::Keystroke, gpui::InvalidKeystrokeError> {
     parse_for(key, KeyPlatform::host())
 }
 
@@ -32,8 +39,8 @@ pub fn parse_key(key: &str) -> Result<Keystroke, InvalidKeystrokeError> {
 pub(crate) fn parse_for(
     key: &str,
     platform: KeyPlatform,
-) -> Result<Keystroke, InvalidKeystrokeError> {
-    Keystroke::parse_with_os(key, os(platform))
+) -> Result<gpui::Keystroke, gpui::InvalidKeystrokeError> {
+    gpui::Keystroke::parse_with_os(key, os(platform))
 }
 
 /// Parses one key of a chord kagan writes, such as a keymap file, `kg keymap set` or a plugin's
@@ -42,7 +49,10 @@ pub(crate) fn parse_for(
 ///
 /// # Errors
 /// When `key` is not a keystroke.
-pub fn parse_chord(key: &str, platform: KeyPlatform) -> Result<Keystroke, InvalidKeystrokeError> {
+pub fn parse_chord(
+    key: &str,
+    platform: KeyPlatform,
+) -> Result<gpui::Keystroke, gpui::InvalidKeystrokeError> {
     parse_for(&expand_secondary(key, platform), platform)
 }
 
@@ -57,9 +67,9 @@ pub(crate) const PROGRAM_KEY: &str = if cfg!(target_os = "macos") {
 /// The window takes the bare Control keys a terminal reads as nothing and every tabbed editor or
 /// terminal uses: Tab, the backtick, the number row, the comma, the full stop and Page Up/Page Down.
 #[must_use]
-pub(crate) fn for_window(key: &Keystroke) -> bool {
+pub(crate) fn for_window(key: &gpui::Keystroke) -> bool {
     let modifiers = &key.modifiers;
-    super::function_key(&key.key)
+    function_key(&key.key)
         || modifiers.platform
         || modifiers.alt
         || (modifiers.control && modifiers.shift)

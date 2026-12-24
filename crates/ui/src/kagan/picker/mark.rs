@@ -49,7 +49,7 @@ pub(crate) fn program_mark(
     if program.source == ProgramSource::Saved
         && let Some(icon_path) = &program.icon
         && let Some(bytes) =
-            kg_core::Workspace::try_global(cx).and_then(|w| w.read(cx).saved_icon(icon_path))
+            crate::HostClient::try_global(cx).and_then(|client| client.saved_icon(icon_path, cx))
     {
         return frame
             .id(format!("program-icon-{prefix}{key}"))
@@ -88,8 +88,7 @@ fn agent_path(command: &str) -> Option<&'static str> {
 
 pub(crate) fn is_acp_program(program: &str, cx: &App) -> bool {
     kg_domain::chat_command(program).is_some()
-        || kg_core::Workspace::try_global(cx)
-            .is_some_and(|workspace| workspace.read(cx).is_saved_acp(program))
+        || crate::HostClient::try_global(cx).is_some_and(|client| client.is_saved_acp(program, cx))
 }
 
 /// The bundled mark of the agent whose command name is `name`, for any surface that shows an

@@ -82,37 +82,6 @@ fn sweep_page_dirs(data: &std::path::Path) {
     }
 }
 
-#[derive(Default)]
-struct Views(Vec<gpui::WeakEntity<kg_webview::WebView>>);
-
-impl gpui::Global for Views {}
-
-fn new_view(view: kg_webview::WebView, cx: &mut App) -> Entity<kg_webview::WebView> {
-    let entity = cx.new(|_| view);
-    let views = cx.default_global::<Views>();
-    views.0.retain(|weak| weak.upgrade().is_some());
-    views.0.push(entity.downgrade());
-    entity
-}
-
-pub(crate) fn visible_views(
-    cx: &App,
-    window: gpui::AnyWindowHandle,
-) -> Vec<Entity<kg_webview::WebView>> {
-    let Some(views) = cx.try_global::<Views>() else {
-        return Vec::new();
-    };
-    views
-        .0
-        .iter()
-        .filter_map(gpui::WeakEntity::upgrade)
-        .filter(|view| {
-            let view = view.read(cx);
-            view.visible() && view.window_handle() == window && !view.clip().is_empty()
-        })
-        .collect()
-}
-
 pub(crate) struct WebPage {
     #[cfg(not(test))]
     view: Entity<kg_webview::WebView>,
@@ -417,10 +386,9 @@ fn open_browser_surface(
     configure: impl FnOnce(kg_webview::WebViewBuilder) -> kg_webview::WebViewBuilder,
     loads: Option<LoadSignal>,
 ) -> Result<Entity<kg_webview::WebView>, String> {
-    let data = kg_core::Workspace::global(cx)
-        .read(cx)
-        .data_dir()
-        .to_owned();
+    let data = crate::HostClient::global(cx)
+        .data_dir(cx)
+        .ok_or_else(|| failure("a remote host has no local data folder"))?;
     let storage = browser_profile_dir(&data);
     #[cfg(not(target_os = "macos"))]
     std::fs::create_dir_all(&storage).map_err(|error| failure(&error.to_string()))?;
@@ -439,10 +407,9 @@ fn open_windows(
     configure: impl FnOnce(kg_webview::WebViewBuilder) -> kg_webview::WebViewBuilder,
     loads: Option<LoadSignal>,
 ) -> Result<Entity<kg_webview::WebView>, String> {
-    let data = kg_core::Workspace::global(cx)
-        .read(cx)
-        .data_dir()
-        .to_owned();
+    let data = crate::HostClient::global(cx)
+        .data_dir(cx)
+        .ok_or_else(|| failure("a remote host has no local data folder"))?;
     let storage = page_dir(&data).map_err(|error| failure(&error.to_string()))?;
     let builder = configure(private_builder(
         kind,
@@ -580,8 +547,8 @@ mod pool;
 pub(crate) use browser_events::BrowserEvent;
 
 pub(crate) use pool::{
-    Held, SyncAction, WebSurfaceState, WebViewPool, conceal_global_at, conceal_view, reveal_view,
-    sync_global_visibility,
+    Held, SyncAction, WebSurfaceState, WebViewPool, conceal_global_at, conceal_view, new_view,
+    reveal_view, set_covered, sync_global_visibility, visible_views, window_covered,
 };
 
 #[cfg(test)]

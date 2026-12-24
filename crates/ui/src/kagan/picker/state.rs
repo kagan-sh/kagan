@@ -1,5 +1,4 @@
 use gpui::{App, AppContext as _, Context, Focusable as _, Window};
-use kg_core::Workspace;
 use kg_domain::{Op, OpResult, ProgramList, ProgramOp};
 use kg_kit::component::input::{InputEvent, InputState};
 
@@ -99,7 +98,7 @@ impl Picker {
     ) {
         self.project.clone_from(&project);
         self.notice = None;
-        let task = Workspace::dispatch(
+        let task = crate::kagan::dispatch::send(
             Op::Program(ProgramOp::Discover {
                 project_id: project.clone(),
             }),
@@ -119,7 +118,7 @@ impl Picker {
                 });
             });
             let versions = cx.update(|cx| {
-                Workspace::dispatch(
+                crate::kagan::dispatch::send(
                     Op::Program(ProgramOp::List {
                         project_id: project,
                     }),

@@ -5,7 +5,7 @@ use crate::kagan::actions::{
 };
 use crate::kagan::main_window;
 use gpui::{App, KeyBinding, Menu, MenuItem, OsAction, Window};
-use kg_core::{Workspace, WorkspaceEvent};
+use kg_core::WorkspaceEvent;
 use kg_domain::WindowOp;
 use kg_kit::component::input::{Copy, Cut, Paste, Redo, SelectAll, Undo};
 
@@ -35,13 +35,13 @@ pub(crate) fn bind(cx: &mut App) {
         cx,
         WindowOp::FocusPreviousSection,
     );
-    let workspace = Workspace::global(cx);
-    cx.subscribe(&workspace, |_, event, cx| {
-        if let WorkspaceEvent::Window(op) = event {
-            perform(*op, cx);
-        }
-    })
-    .detach();
+    crate::HostClient::global(cx)
+        .subscribe_workspace_app(cx, |event, cx| {
+            if let WorkspaceEvent::Window(op) = event {
+                perform(*op, cx);
+            }
+        })
+        .detach();
 }
 
 // The application menu owns Hide, Hide Others, Minimize and Close on macOS, and its chords there

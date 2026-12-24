@@ -1,9 +1,10 @@
 use std::future::Future;
 
 use gpui::{App, Pixels, px};
-use kg_core::Workspace;
 use kg_domain::{Op, OpError, OpResult, PreferenceOp};
 use serde::{Serialize, de::DeserializeOwned};
+
+use crate::HostClient;
 
 const WINDOW: &str = "main";
 
@@ -81,7 +82,8 @@ pub(crate) fn read<T: DeserializeOwned>(
     cx: &mut App,
 ) -> impl Future<Output = Result<Option<T>, OpError>> + use<T> {
     let name = key.to_owned();
-    let task = Workspace::dispatch(Op::Preference(PreferenceOp::Get { key: name.clone() }), cx);
+    let task = HostClient::global(cx)
+        .dispatch(Op::Preference(PreferenceOp::Get { key: name.clone() }), cx);
     async move {
         match task.await? {
             OpResult::Setting(serde_json::Value::Null) => Ok(None),

@@ -1,6 +1,7 @@
+use crate::HostClient;
 use crate::kagan::main_window;
-use gpui::{App, SystemNotification};
-use kg_core::{Workspace, WorkspaceEvent};
+use gpui::{App, Global, Subscription, SystemNotification};
+use kg_core::WorkspaceEvent;
 use kg_domain::{NotifyLevel, NotifyReason, Op, OpResult, PreferenceOp, ThreadId, ThreadNotify};
 
 #[cfg(all(test, unix))]
@@ -21,10 +22,10 @@ pub(super) fn init(cx: &mut App) {
             return;
         };
         let id = ThreadId(thread.into());
-        if Workspace::global(cx).read(cx).thread(&id).is_none() {
+        if HostClient::global(cx).thread(&id, cx).is_none() {
             return;
         }
-        let opened = Workspace::dispatch(Op::Open, cx);
+        let opened = HostClient::global(cx).dispatch(Op::Open, cx);
         cx.spawn(async move |cx| {
             if opened.await.is_ok() {
                 cx.update(|cx| main_window::open_thread(&id, cx));
@@ -34,17 +35,20 @@ pub(super) fn init(cx: &mut App) {
     });
 }
 
+struct NoticeWatch {
+    _watch: Subscription,
+}
+impl Global for NoticeWatch {}
+
 pub(super) fn watch(cx: &mut App) {
-    let workspace = Workspace::global(cx);
-    cx.subscribe(&workspace, |workspace, event, cx| match event {
+    let watch = HostClient::global(cx).subscribe_workspace_app(cx, |event, cx| match event {
         WorkspaceEvent::Notice(id, reason) => {
             if super::shows(id, cx) {
                 return;
             }
-            let thread = workspace.read(cx).thread(id).map(|thread| {
-                let thread = thread.read(cx).record();
-                (thread.title.clone(), thread.notify)
-            });
+            let thread = HostClient::global(cx)
+                .thread(id, cx)
+                .map(|thread| (thread.title, thread.notify));
             let Some((title, level)) = thread else {
                 return;
             };
@@ -61,8 +65,8 @@ pub(super) fn watch(cx: &mut App) {
             });
         }
         _ => {}
-    })
-    .detach();
+    });
+    cx.set_global(NoticeWatch { _watch: watch });
 }
 
 pub(super) fn clear(id: &ThreadId, cx: &App) {
@@ -81,7 +85,7 @@ async fn post(
     cx: &mut gpui::AsyncApp,
 ) {
     let task = cx.update(|cx| {
-        Workspace::dispatch(
+        HostClient::global(cx).dispatch(
             Op::Preference(PreferenceOp::Get {
                 key: kg_domain::prefs::NOTIFY.into(),
             }),

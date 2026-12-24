@@ -6,7 +6,6 @@ use gpui::{
     ParentElement as _, Role, SharedString, StatefulInteractiveElement as _, Styled as _,
     WeakEntity, Window, div, px,
 };
-use kg_core::Workspace;
 use kg_domain::{ThreadOption, ThreadOptionValue};
 use kg_kit::component::ActiveTheme as _;
 use kg_kit::component::input::Input;
@@ -97,8 +96,8 @@ fn provider_mark(provider: &str, label: &str, color: gpui::Hsla, cx: &App) -> An
             .text_color(color)
             .into_any_element();
     }
-    if let Some(bytes) =
-        Workspace::try_global(cx).and_then(|w| w.read(cx).saved_icon_for_line(provider))
+    if let Some(bytes) = crate::HostClient::try_global(cx)
+        .and_then(|client| client.saved_icon_for_line(provider, cx))
     {
         return Icon::default()
             .data(bytes.as_ref())

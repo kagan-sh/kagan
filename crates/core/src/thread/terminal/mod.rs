@@ -1,15 +1,15 @@
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use gpui::{App, AsyncApp, Entity, WeakEntity};
 use kg_domain::{
     EventKind, MessageOrigin, OpError, OpResult, SelectMode, ThreadId, ThreadOp, ThreadStatus,
 };
 use kg_terminal::{Launch, Terminal, View};
 
-use crate::common::{closed, missing};
+use crate::common::missing;
 use crate::host::database::Result;
-use crate::{Thread, Workspace, WorkspaceEvent};
+use crate::workspace::WorkspaceHandle;
+use crate::{Workspace, WorkspaceEvent};
 
 use super::agent;
 use super::conversation::Start;
@@ -33,68 +33,60 @@ pub(crate) use turn::{begin_run, done, hook as turn_hook, waiting};
 #[cfg(test)]
 pub(super) use turn::{Spin, busy, follow};
 
-pub(crate) async fn start(
-    this: &WeakEntity<Workspace>,
-    thread: &Entity<Thread>,
-    start: Start,
-    cx: &mut AsyncApp,
-) -> Result<()> {
-    let record = thread.read_with(cx, |thread, _| thread.record.clone());
-    let size = this
-        .update(cx, |workspace, _| {
-            workspace
-                .runs
-                .get(&record.id)
-                .and_then(|run| run.size)
-                .unwrap_or((COLS, ROWS))
-        })
-        .map_err(closed)?;
-    crate::workspace::hold(this, crate::workspace::Hold::Start, cx).await;
+pub(crate) async fn start(handle: &WorkspaceHandle, id: &ThreadId, start: Start) -> Result<()> {
+    let record = handle.read_thread(id, |thread| thread.record.clone())?;
+    let size = handle.update(|workspace, _| {
+        workspace
+            .runs
+            .get(&record.id)
+            .and_then(|run| run.size)
+            .unwrap_or((COLS, ROWS))
+    })?;
+    handle.hold(crate::workspace::Hold::Start).await;
     // Taken before the program starts, so what it begins in that moment counts as after the start.
-    let at = crate::workspace::time(this, cx)?;
-    let spawned = match crate::workspace::thread_folder(this, thread, cx) {
-        Ok(folder) => spawn(this, &record, folder, size, start, cx).await,
+    let at = handle.time()?;
+    let spawned = match handle.thread_folder(id) {
+        Ok(folder) => spawn(handle, &record, folder, size, start).await,
         Err(error) => Err(error),
     };
     match spawned {
         Ok(terminal) => {
-            this.update(cx, |workspace, cx| {
+            handle.update_cx(|workspace, cx| {
                 workspace.run_mut(&record.id).shown = Some(Shown::Running(Box::new(terminal)));
                 follow_terminals(workspace, cx);
-            })
-            .map_err(closed)?;
-            Workspace::events_at(this, record.id, at, vec![EventKind::Started], cx).await?;
-            status(this, thread, ThreadStatus::Active, cx).await
+            })?;
+            handle
+                .events_at(record.id, at, vec![EventKind::Started])
+                .await?;
+            status(handle, id, ThreadStatus::Active).await
         }
-        Err(error) => record_start_failure(this, thread, error, cx).await,
+        Err(error) => record_start_failure(handle, id, error).await,
     }
 }
 
 async fn spawn(
-    this: &WeakEntity<Workspace>,
+    handle: &WorkspaceHandle,
     record: &kg_domain::Thread,
     folder: PathBuf,
     (cols, rows): (u16, u16),
     start: Start,
-    cx: &mut AsyncApp,
 ) -> Result<Terminal> {
-    let environment = crate::workspace::program_environment_of(this, cx);
-    let home = crate::workspace::program_home_of(this, cx);
+    let environment = handle.program_environment();
+    let home = handle.program_home();
     let program = resolve_program(&record.provider, environment.as_ref(), home.as_deref())
         .map_err(|error| OpError::Invalid(error.to_string()))?;
-    let integration = agent::integrate(this, record, &folder, start, cx).await?;
-    this.update(cx, |workspace, cx| {
+    let integration = agent::integrate(handle, record, &folder, start).await?;
+    handle.update_cx(|workspace, cx| {
         let source = if integration.hooks {
             crate::thread::turn_state::Source::Hook
         } else {
             crate::thread::turn_state::Source::Undecided
         };
         turn::begin_run(workspace, &record.id, source, cx);
-    })
-    .map_err(closed)?;
+    })?;
     let args = integration.args.into_iter().chain(program.args).collect();
     let mut env = integration.env;
-    let runtime = crate::workspace::runtime(this, cx)?;
+    let runtime = handle.runtime()?;
     if let Some(locale) = runtime.spawn_blocking(utf8_locale).await {
         env.push(("LANG".into(), locale.into()));
     }
@@ -104,7 +96,7 @@ async fn spawn(
         cwd: Some(folder.clone()),
         env,
     };
-    let wake = wake_sender(this, cx);
+    let wake = wake_sender(handle);
     let terminal = Terminal::spawn(launch, cols, rows)
         .map_err(|error| OpError::Failed(start_failure(&program.path, &folder, &error)))?;
     if let Some(wake) = wake {
@@ -121,24 +113,22 @@ fn start_failure(program: &Path, folder: &Path, error: &std::io::Error) -> Strin
     )
 }
 
-pub(crate) async fn submit(
-    this: &WeakEntity<Workspace>,
-    id: &ThreadId,
-    text: &str,
-    cx: &mut AsyncApp,
-) -> Result<String> {
-    let (typed, written) = this
-        .update(cx, |workspace, cx| match workspace.shown(id) {
-            Some(Shown::Running(terminal)) => {
-                terminal.submit(text).map_err(|error| refused(&error))
-            }
-            Some(Shown::Ended(_)) => Err(OpError::Invalid("the program has ended".into())),
-            None => Err(no_screen(workspace, id, cx)),
-        })
-        .map_err(closed)??;
+pub(crate) async fn submit(handle: &WorkspaceHandle, id: &ThreadId, text: &str) -> Result<String> {
+    let (typed, written) = handle.update_cx(|workspace, cx| match workspace.shown(id) {
+        Some(Shown::Running(terminal)) => terminal.submit(text).map_err(|error| refused(&error)),
+        Some(Shown::Ended(_)) => Err(OpError::Invalid("the program has ended".into())),
+        None => {
+            let archived = cx
+                .thread(workspace, id, |thread| {
+                    thread.record().archived_at.is_some()
+                })
+                .unwrap_or(false);
+            Err(no_screen(id, archived))
+        }
+    })??;
     // A blocking recv would pin a background worker and starve Stop and the DB.
     // Park on the executor timer; the writer must not wake GPUI tasks (the test scheduler forbids it).
-    let runtime = crate::workspace::runtime(this, cx)?;
+    let runtime = handle.runtime()?;
     let timer = runtime.clone();
     runtime
         .spawn(async move {
@@ -160,49 +150,50 @@ pub(crate) async fn submit(
 }
 
 pub(crate) async fn send(
-    this: &WeakEntity<Workspace>,
+    handle: &WorkspaceHandle,
     id: ThreadId,
     text: &str,
     origin: Option<MessageOrigin>,
-    cx: &mut AsyncApp,
 ) -> Result<OpResult> {
-    let typed = submit(this, &id, text, cx).await?;
-    this.update(cx, |workspace, cx| {
+    let typed = submit(handle, &id, text).await?;
+    handle.update_cx(|workspace, cx| {
         let now = workspace.runtime.now();
         turn::note_submit(workspace, &id, now, cx);
-    })
-    .map_err(closed)?;
-    Workspace::events(
-        this,
-        id,
-        vec![EventKind::Message {
-            role: kg_domain::Role::User,
-            text: typed,
-            message_id: None,
-            origin,
-            attachments: Vec::new(),
-        }],
-        cx,
-    )
-    .await?;
+    })?;
+    handle
+        .events(
+            id,
+            vec![EventKind::Message {
+                role: kg_domain::Role::User,
+                text: typed,
+                message_id: None,
+                origin,
+                attachments: Vec::new(),
+            }],
+        )
+        .await?;
     Ok(OpResult::Done)
 }
 
 pub(crate) fn run(
-    this: &WeakEntity<Workspace>,
+    handle: &WorkspaceHandle,
     id: &ThreadId,
     number: Option<u32>,
     op: ThreadOp,
-    cx: &mut AsyncApp,
 ) -> Result<OpResult> {
     // Scrolling and selecting move the view, so the window redraws even when nothing else changed.
     let moves_view = matches!(op, ThreadOp::Scroll { .. } | ThreadOp::Select { .. });
-    this.update(cx, |workspace, cx| {
+    handle.update_cx(|workspace, cx| {
+        let archived = cx
+            .thread(workspace, id, |thread| {
+                thread.record().archived_at.is_some()
+            })
+            .unwrap_or(false);
         if number.is_none()
             && matches!(&op, ThreadOp::Input { .. } | ThreadOp::Paste { .. })
             && workspace.shown(id).is_none()
         {
-            return Err(no_screen(workspace, id, cx));
+            return Err(no_screen(id, archived));
         }
         if number.is_none()
             && let ThreadOp::Resize { cols, rows, .. } = &op
@@ -237,8 +228,7 @@ pub(crate) fn run(
             cx.emit(WorkspaceEvent::Screen((*id).clone(), number));
         }
         result
-    })
-    .map_err(closed)?
+    })?
 }
 
 // `full` is not `invalid`: a client can tell a program that is not reading from a bad request.
@@ -252,10 +242,7 @@ fn refused(error: &std::io::Error) -> OpError {
 
 // Why there is no screen to type into: the archive took it, so the person is told to restore the
 // thread, not shown the id of a thread that is still there.
-fn no_screen(workspace: &Workspace, id: &ThreadId, cx: &App) -> OpError {
-    let archived = workspace
-        .thread(id)
-        .is_some_and(|thread| thread.read(cx).record().archived_at.is_some());
+fn no_screen(id: &ThreadId, archived: bool) -> OpError {
     if archived {
         OpError::Invalid("this thread is archived; restore it to type".into())
     } else {

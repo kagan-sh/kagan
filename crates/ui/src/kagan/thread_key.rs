@@ -1,6 +1,7 @@
 use gpui::App;
-use kg_core::Workspace;
 use kg_domain::{EnvironmentId, ProjectId, ThreadId};
+
+use crate::HostClient;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct ThreadKey {
@@ -11,14 +12,11 @@ pub(crate) struct ThreadKey {
 
 impl ThreadKey {
     pub(crate) fn of(thread: ThreadId, cx: &App) -> Option<Self> {
-        let workspace = Workspace::global(cx);
-        let workspace = workspace.read(cx);
-        let entity = workspace.thread(&thread)?;
-        let record = entity.read(cx).record();
+        let record = HostClient::global(cx).thread(&thread, cx)?;
         Some(Self {
             thread,
-            project: record.project_id.clone(),
-            environment: record.environment_id.clone(),
+            project: record.project_id,
+            environment: record.environment_id,
         })
     }
 }

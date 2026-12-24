@@ -12,7 +12,7 @@ use gpui::{
     AnyElement, App, Context, ElementId, InteractiveElement as _, IntoElement, ParentElement as _,
     StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, div, px,
 };
-use kg_core::{Approval, Workspace};
+use kg_core::Approval;
 use kg_domain::{InteractionOption, PendingInteraction, PendingInteractionId, ThreadId, Timestamp};
 use kg_kit::component::ActiveTheme as _;
 use kg_kit::component::{h_flex, v_flex};
@@ -31,11 +31,7 @@ impl Kagan {
     ) -> impl IntoElement {
         self.sync_ask_drafts(window, cx);
         let weak = cx.weak_entity();
-        let approvals: Vec<Approval> = Workspace::global(cx)
-            .read(cx)
-            .approvals()
-            .cloned()
-            .collect();
+        let approvals: Vec<Approval> = crate::HostClient::global(cx).approvals(cx);
         let mut cards: Vec<AnyElement> = Vec::new();
         let mut held = 0;
         for approval in &approvals {
@@ -248,12 +244,13 @@ impl Kagan {
     }
 
     pub(super) fn waiting_count(&self, cx: &App) -> usize {
-        self.waiting(cx).count()
+        let approvals = crate::HostClient::global(cx).approvals(cx);
+        self.waiting(&approvals, cx).count()
     }
 
     // The questions the pane draws: every permission, and an ask whose chat is not on screen.
     pub(super) fn pane_count(&self, cx: &App) -> usize {
-        Workspace::global(cx).read(cx).approvals().count()
+        crate::HostClient::global(cx).approvals(cx).len()
             + self
                 .questions
                 .read(cx)
@@ -283,14 +280,14 @@ impl Kagan {
             .filter(|asked| self.drawn_in_a_chat(asked, cx))
             .map(|asked| asked.id.clone())
             .collect();
-        let person: BTreeSet<PendingInteractionId> = {
-            let workspace = Workspace::global(cx).read(cx);
-            self.waiting(cx)
-                .filter(|(id, _, _)| workspace.needs_a_person(id))
-                .map(|(id, _, _)| id.clone())
-                .filter(|id| !in_place.contains(id))
-                .collect()
-        };
+        let client = crate::HostClient::global(cx);
+        let approvals = client.approvals(cx);
+        let person: BTreeSet<PendingInteractionId> = self
+            .waiting(&approvals, cx)
+            .filter(|(id, _, _)| client.needs_a_person(id, cx))
+            .map(|(id, _, _)| id.clone())
+            .filter(|id| !in_place.contains(id))
+            .collect();
         // In the list's own order, so per thread the first one is the card the chat draws.
         let fresh: Vec<PendingInteractionId> = listed
             .iter()
@@ -392,7 +389,8 @@ impl Kagan {
     }
 
     pub(super) fn overlay_focus(&self, cx: &App) -> OverlayFocus {
-        self.waiting(cx)
+        let approvals = crate::HostClient::global(cx).approvals(cx);
+        self.waiting(&approvals, cx)
             .filter(|(id, _, _)| !self.holds(id))
             .find_map(|(id, options, permission)| {
                 question::opening_option(options, permission)
@@ -403,11 +401,11 @@ impl Kagan {
 
     fn waiting<'a>(
         &'a self,
+        approvals: &'a [Approval],
         cx: &'a App,
     ) -> impl Iterator<Item = (&'a PendingInteractionId, &'a [InteractionOption], bool)> {
-        Workspace::global(cx)
-            .read(cx)
-            .approvals()
+        approvals
+            .iter()
             .map(|approval| (&approval.id, approval.options.as_slice(), true))
             .chain(
                 self.questions
@@ -419,7 +417,10 @@ impl Kagan {
     }
 
     fn waiting_ids(&self, cx: &App) -> BTreeSet<PendingInteractionId> {
-        self.waiting(cx).map(|(id, _, _)| id.clone()).collect()
+        let approvals = crate::HostClient::global(cx).approvals(cx);
+        self.waiting(&approvals, cx)
+            .map(|(id, _, _)| id.clone())
+            .collect()
     }
 
     pub(super) fn typed(&mut self, cx: &mut Context<Self>) {

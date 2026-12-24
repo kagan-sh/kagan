@@ -2,7 +2,6 @@ use gpui::{
     AnyElement, Context, ElementId, InteractiveElement as _, IntoElement, ParentElement as _,
     SharedString, StatefulInteractiveElement as _, Styled as _, Window, div, px,
 };
-use kg_core::Workspace;
 use kg_domain::{Op, QueuedMessage, ThreadOp};
 use kg_kit::component::ActiveTheme as _;
 use kg_kit::component::tooltip::Tooltip;
@@ -20,7 +19,7 @@ use crate::ui_registry::Facts;
 const STEER: &str = "Steer now: cancel the reply and send this next";
 
 pub(super) fn rows(view: &mut ChatView, cx: &mut Context<ChatView>) -> Option<AnyElement> {
-    let held: Vec<QueuedMessage> = Workspace::global(cx).read(cx).queued(&view.thread).to_vec();
+    let held: Vec<QueuedMessage> = crate::HostClient::global(cx).queued(&view.thread, cx);
     // An archived thread takes no send, so a row over its box would offer nothing that works.
     if held.is_empty() || view.archived(cx) {
         if view

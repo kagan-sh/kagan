@@ -1,11 +1,8 @@
-use gpui::{AsyncApp, WeakEntity};
 use kg_domain::{OpError, OpResult, Section, SectionId, SectionOp};
 
-use crate::Workspace;
 use crate::common::id;
 use crate::host::database::{Database, Result};
-
-use crate::workspace::thread;
+use crate::workspace::WorkspaceHandle;
 
 fn named(name: &str) -> Result<String> {
     let name = name.trim();
@@ -16,16 +13,15 @@ fn named(name: &str) -> Result<String> {
     }
 }
 pub(crate) async fn section(
-    this: &WeakEntity<Workspace>,
+    handle: &WorkspaceHandle,
     database: Database,
     op: SectionOp,
-    cx: &mut AsyncApp,
 ) -> Result<OpResult> {
     match op {
         SectionOp::Create { name, thread_id } => {
             let name = named(&name)?;
             if let Some(id) = &thread_id {
-                thread(this, id, cx)?;
+                handle.thread(id)?;
             }
             let section = Section {
                 id: SectionId(id("sec")),
@@ -56,12 +52,12 @@ pub(crate) async fn section(
             thread_id,
             section_id,
         } => {
-            thread(this, &thread_id, cx)?;
+            handle.thread(&thread_id)?;
             database
                 .call(move |store| store.set_section(&thread_id, section_id.as_ref()))
                 .await?;
         }
     }
-    Workspace::refresh(this, cx).await?;
+    handle.refresh().await?;
     Ok(OpResult::Done)
 }

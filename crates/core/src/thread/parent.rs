@@ -1,18 +1,14 @@
-use gpui::{AsyncApp, WeakEntity};
 use kg_domain::{MAX_THREAD_HIERARCHY_DEPTH, OpError, OpResult, Thread, ThreadId};
 
-use crate::Workspace;
 use crate::common::missing;
 use crate::host::database::{Database, Result};
-
-use crate::workspace::thread;
+use crate::workspace::WorkspaceHandle;
 
 pub(super) async fn set_parent(
-    this: &WeakEntity<Workspace>,
+    handle: &WorkspaceHandle,
     database: Database,
     id: ThreadId,
     parent_thread_id: Option<ThreadId>,
-    cx: &mut AsyncApp,
 ) -> Result<OpResult> {
     let lookup = id.clone();
     let lookup_parent = parent_thread_id.clone();
@@ -83,10 +79,10 @@ pub(super) async fn set_parent(
             store.set_thread_parent(&stored, stored_parent.as_ref(), section.as_ref())
         })
         .await?;
-    Workspace::refresh(this, cx).await?;
-    Ok(OpResult::Thread(
-        thread(this, &id, cx)?.read_with(cx, |thread, _| thread.record.clone()),
-    ))
+    handle.refresh().await?;
+    Ok(OpResult::Thread(handle.thread(&id).map(|thread| {
+        handle.read_entity(&thread, |thread, _| thread.record.clone())
+    })?))
 }
 
 fn attach_depth(

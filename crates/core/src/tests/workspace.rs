@@ -156,7 +156,10 @@ async fn a_thread_created_and_deleted_during_a_load_is_not_resurrected(cx: &mut 
     entered.recv().await.unwrap();
     let this = fixture.workspace.downgrade();
     let swept = cx.update(|cx| {
-        cx.spawn(async move |cx| crate::thread::archive::sweep_archived(&this, cx).await)
+        cx.spawn(async move |cx| {
+            let handle = crate::workspace::WorkspaceHandle::new(&this, cx);
+            crate::thread::archive::sweep_archived(&handle).await
+        })
     });
     assert!(swept.await.unwrap());
     assert!(

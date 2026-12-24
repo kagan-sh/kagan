@@ -1,87 +1,75 @@
 use std::ffi::OsString;
 
-use gpui::{AsyncApp, WeakEntity};
 use kg_domain::{EnvironmentStatus, ExtraTerminal, OpError, OpResult, TerminalOp, ThreadId};
 use kg_terminal::{Launch, Terminal, View};
 
-use crate::common::{closed, missing};
+use crate::common::missing;
 use crate::host::database::Result;
+use crate::workspace::WorkspaceHandle;
 use crate::{Workspace, WorkspaceEvent};
 
 pub(crate) const MAX_EXTRA_TERMINALS: usize = 8;
 
-pub(super) async fn run(
-    this: &WeakEntity<Workspace>,
-    op: TerminalOp,
-    cx: &mut AsyncApp,
-) -> Result<OpResult> {
+pub(super) async fn run(handle: &WorkspaceHandle, op: TerminalOp) -> Result<OpResult> {
     match op {
-        TerminalOp::New { id } => open(this, id, cx).await,
-        TerminalOp::List { id } => this
-            .update(cx, |workspace, _| {
-                workspace
-                    .threads
-                    .contains_key(&id)
-                    .then(|| OpResult::Terminals(workspace.extras(&id)))
-                    .ok_or_else(|| missing("thread", &id))
-            })
-            .map_err(closed)?,
-        TerminalOp::Close { id, number } => this
-            .update(cx, |workspace, cx| {
-                let open = &mut workspace
-                    .runs
-                    .get_mut(&id)
-                    .ok_or_else(|| missing("terminal", &number))?
-                    .extras
-                    .open;
-                let index = open
-                    .iter()
-                    .position(|(n, _)| *n == number)
-                    .ok_or_else(|| missing("terminal", &number))?;
-                open.remove(index);
-                cx.emit(WorkspaceEvent::Changed);
-                Ok(OpResult::Done)
-            })
-            .map_err(closed)?,
+        TerminalOp::New { id } => open(handle, id).await,
+        TerminalOp::List { id } => handle.update(|workspace, _| {
+            workspace
+                .threads
+                .contains_key(&id)
+                .then(|| OpResult::Terminals(workspace.extras(&id)))
+                .ok_or_else(|| missing("thread", &id))
+        })?,
+        TerminalOp::Close { id, number } => handle.update(|workspace, cx| {
+            let open = &mut workspace
+                .runs
+                .get_mut(&id)
+                .ok_or_else(|| missing("terminal", &number))?
+                .extras
+                .open;
+            let index = open
+                .iter()
+                .position(|(n, _)| *n == number)
+                .ok_or_else(|| missing("terminal", &number))?;
+            open.remove(index);
+            cx.emit(WorkspaceEvent::Changed);
+            Ok(OpResult::Done)
+        })?,
     }
 }
 
-async fn open(this: &WeakEntity<Workspace>, id: ThreadId, cx: &mut AsyncApp) -> Result<OpResult> {
-    let thread = crate::workspace::thread(this, &id, cx)?;
-    let record = thread.read_with(cx, |thread, _| thread.record.clone());
+async fn open(handle: &WorkspaceHandle, id: ThreadId) -> Result<OpResult> {
+    let thread = handle.thread(&id)?;
+    let record = handle.read_entity(&thread, |thread, _| thread.record.clone());
     if record.archived_at.is_some() {
         return Err(OpError::Invalid(
             "restore the thread before opening a terminal".into(),
         ));
     }
-    let (folder, size, open_count) = this
-        .update(cx, |workspace, cx| {
-            let folder = record
-                .environment_id
-                .as_ref()
-                .and_then(|id| workspace.environments.get(id))
-                .map(|environment| environment.read(cx).record.clone())
-                .filter(|environment| environment.status == EnvironmentStatus::Ready)
-                .map(|environment| environment.path);
-            let run = workspace.runs.get(&id);
-            (
-                folder,
-                run.and_then(|run| run.size),
-                run.map_or(0, |run| run.extras.open.len()),
-            )
-        })
-        .map_err(closed)?;
+    let (folder, size, open_count) = handle.update(|workspace, cx| {
+        let folder = record
+            .environment_id
+            .as_ref()
+            .and_then(|id| workspace.environments.get(id))
+            .map(|environment| environment.read(cx).record.clone())
+            .filter(|environment| environment.status == EnvironmentStatus::Ready)
+            .map(|environment| environment.path);
+        let run = workspace.runs.get(&id);
+        (
+            folder,
+            run.and_then(|run| run.size),
+            run.map_or(0, |run| run.extras.open.len()),
+        )
+    })?;
     if open_count >= MAX_EXTRA_TERMINALS {
         return Err(OpError::Invalid(format!(
             "this thread already has {MAX_EXTRA_TERMINALS} extra terminals open"
         )));
     }
     let folder = folder.ok_or_else(|| OpError::Invalid("its folder is not ready".into()))?;
-    let shell = crate::host::program::login_shell(
-        crate::workspace::program_environment_of(this, cx).as_ref(),
-    );
-    let mut env = super::agent::variables(this, &record, cx).await?;
-    let runtime = crate::workspace::runtime(this, cx)?;
+    let shell = crate::host::program::login_shell(handle.program_environment().as_ref());
+    let mut env = super::agent::variables(handle, &record).await?;
+    let runtime = handle.runtime()?;
     if let Some(locale) = runtime.spawn_blocking(super::terminal::utf8_locale).await {
         env.push(("LANG".into(), locale.into()));
     }
@@ -91,7 +79,7 @@ async fn open(this: &WeakEntity<Workspace>, id: ThreadId, cx: &mut AsyncApp) -> 
         vec!["-l".into()]
     };
     let (cols, rows) = size.unwrap_or((super::terminal::COLS, super::terminal::ROWS));
-    let wake = super::terminal::wake_sender(this, cx);
+    let wake = super::terminal::wake_sender(handle);
     let terminal = Terminal::spawn(
         Launch {
             program: shell,
@@ -106,7 +94,7 @@ async fn open(this: &WeakEntity<Workspace>, id: ThreadId, cx: &mut AsyncApp) -> 
     if let Some(wake) = wake {
         super::terminal::wake_on(terminal.view(), wake);
     }
-    this.update(cx, |workspace, cx| {
+    handle.update_cx(|workspace, cx| {
         let extras = &mut workspace.run_mut(&id).extras;
         extras.last += 1;
         let number = extras.last;
@@ -118,7 +106,6 @@ async fn open(this: &WeakEntity<Workspace>, id: ThreadId, cx: &mut AsyncApp) -> 
             title: None,
         }])
     })
-    .map_err(closed)
 }
 
 impl Workspace {
@@ -151,27 +138,21 @@ pub(crate) fn find<'a>(
         .find_map(|(n, terminal)| (*n == number).then_some(terminal))
 }
 
-pub(super) async fn links(
-    this: &WeakEntity<Workspace>,
-    id: ThreadId,
-    cx: &mut AsyncApp,
-) -> Result<OpResult> {
-    let terminals = this
-        .update(cx, |workspace, _| {
-            if !workspace.threads.contains_key(&id) {
-                return Err(missing("thread", &id));
-            }
-            let program = workspace.shown(&id).map(|shown| shown.view().clone());
-            let extras = workspace.runs.get(&id).into_iter().flat_map(|run| {
-                run.extras
-                    .open
-                    .iter()
-                    .map(|(_, terminal)| terminal.view().clone())
-            });
-            Ok(program.into_iter().chain(extras).collect::<Vec<View>>())
-        })
-        .map_err(closed)??;
-    let runtime = crate::workspace::runtime(this, cx)?;
+pub(super) async fn links(handle: &WorkspaceHandle, id: ThreadId) -> Result<OpResult> {
+    let terminals = handle.update(|workspace, _| {
+        if !workspace.threads.contains_key(&id) {
+            return Err(missing("thread", &id));
+        }
+        let program = workspace.shown(&id).map(|shown| shown.view().clone());
+        let extras = workspace.runs.get(&id).into_iter().flat_map(|run| {
+            run.extras
+                .open
+                .iter()
+                .map(|(_, terminal)| terminal.view().clone())
+        });
+        Ok(program.into_iter().chain(extras).collect::<Vec<View>>())
+    })??;
+    let runtime = handle.runtime()?;
     let found = runtime
         .spawn_blocking(move || {
             let mut all: Vec<String> = Vec::new();

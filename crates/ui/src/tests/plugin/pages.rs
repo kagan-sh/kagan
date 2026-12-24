@@ -5,7 +5,7 @@ use kg_domain::{PluginId, Slot};
 use serde_json::json;
 
 use crate::kagan::replace_read;
-use crate::tests::kagan::{open_surface, open_with_plugins_then};
+use crate::tests::kagan::{draw_frame, open_surface, open_with_plugins_then};
 use crate::tests::plugin::{insert_plugin, plugin, write_plugin_files};
 
 const CAP: &str = "dev.test.cap";
@@ -93,14 +93,6 @@ fn page(cx: &mut TestAppContext, panel: &str) -> Option<crate::kagan::TestPage> 
     })
 }
 
-fn draw(cx: &mut TestAppContext, window: AnyWindowHandle) {
-    cx.update_window(window, |_, window, cx| {
-        crate::ui_dispatch::render_frame(window, cx);
-    })
-    .unwrap();
-    cx.run_until_parked();
-}
-
 fn opened(
     cx: &mut TestAppContext,
 ) -> (
@@ -135,7 +127,7 @@ fn four_pages_then_a_fifth_evicts_the_oldest_hidden(cx: &mut TestAppContext) {
     for panel in ["r1", "r2", "r3", "r4"] {
         seed(cx, panel, false);
     }
-    draw(cx, window);
+    draw_frame(cx, window);
     for (panel, value) in [
         ("r1", 1_000_000),
         ("r2", 2_000_000),
@@ -150,7 +142,7 @@ fn four_pages_then_a_fifth_evicts_the_oldest_hidden(cx: &mut TestAppContext) {
 
     open(cx, "r5");
     seed(cx, "r5", false);
-    draw(cx, window);
+    draw_frame(cx, window);
 
     assert!(page(cx, "r1").is_none(), "the oldest hidden page stayed");
     for panel in ["r2", "r3", "r4", "r5"] {
@@ -177,7 +169,7 @@ fn hidden_eviction_follows_oldest_shown(cx: &mut TestAppContext) {
         open(cx, panel);
         seed(cx, panel, false);
         seen(cx, panel, initial);
-        draw(cx, window);
+        draw_frame(cx, window);
     }
     for panel in ["r1", "r2", "r3", "r4"] {
         live(cx, panel);
@@ -185,7 +177,7 @@ fn hidden_eviction_follows_oldest_shown(cx: &mut TestAppContext) {
 
     open(cx, "stage");
     seed(cx, "stage", false);
-    draw(cx, window);
+    draw_frame(cx, window);
 
     assert!(
         page(cx, "r1").is_none(),
@@ -212,7 +204,7 @@ fn a_visible_page_and_a_visible_replaced_slot_are_never_evicted(cx: &mut TestApp
     for panel in ["r1", "tool", "list", "stage"] {
         seed(cx, panel, false);
     }
-    draw(cx, window);
+    draw_frame(cx, window);
     for panel in ["r1", "tool", "list", "stage"] {
         assert_eq!(live(cx, panel).shown, Some(true), "{panel} is not drawn");
     }
@@ -227,7 +219,7 @@ fn a_visible_page_and_a_visible_replaced_slot_are_never_evicted(cx: &mut TestApp
     ] {
         seen(cx, panel, value);
     }
-    draw(cx, window);
+    draw_frame(cx, window);
 
     assert!(
         page(cx, "r2").is_none(),
@@ -252,7 +244,7 @@ fn an_evicted_page_rebuilds_from_its_html_with_the_same_store_id(cx: &mut TestAp
         open(cx, panel);
         seed(cx, panel, false);
     }
-    draw(cx, window);
+    draw_frame(cx, window);
     for (panel, value) in [
         ("r1", 1_000_000),
         ("r2", 2_000_000),
@@ -263,7 +255,7 @@ fn an_evicted_page_rebuilds_from_its_html_with_the_same_store_id(cx: &mut TestAp
     }
     open(cx, "r5");
     seed(cx, "r5", false);
-    draw(cx, window);
+    draw_frame(cx, window);
     assert!(page(cx, "r1").is_none(), "the oldest hidden page stayed");
     assert_eq!(
         kg_plugins::keep_store(&plugin_data, "r1").expect("store id"),
@@ -271,7 +263,7 @@ fn an_evicted_page_rebuilds_from_its_html_with_the_same_store_id(cx: &mut TestAp
     );
 
     open(cx, "r1");
-    draw(cx, window);
+    draw_frame(cx, window);
     let rebuilt = page(cx, "r1").expect("the evicted page was not rebuilt");
     assert_eq!(rebuilt.file, "ui/r1.html");
     assert!(!rebuilt.view, "a test window cannot build a real web view");
@@ -294,7 +286,7 @@ fn failed_pages_do_not_take_live_slots(cx: &mut TestAppContext) {
     for panel in ["r1", "r2", "tool", "stage"] {
         seed(cx, panel, false);
     }
-    draw(cx, window);
+    draw_frame(cx, window);
     let failed = page(cx, "r3").expect("the failed page is held");
     assert!(!failed.view && !failed.live && failed.note.is_some());
 
@@ -309,7 +301,7 @@ fn failed_pages_do_not_take_live_slots(cx: &mut TestAppContext) {
             seen(cx, panel, value);
         }
     }
-    draw(cx, window);
+    draw_frame(cx, window);
     for panel in ["r1", "r2", "tool", "stage"] {
         live(cx, panel);
     }
@@ -317,7 +309,7 @@ fn failed_pages_do_not_take_live_slots(cx: &mut TestAppContext) {
 
     open(cx, "r4");
     seed(cx, "r4", false);
-    draw(cx, window);
+    draw_frame(cx, window);
     assert!(
         page(cx, "r1").is_none(),
         "the fifth live page evicted nothing"
@@ -338,12 +330,12 @@ fn a_stopped_page_is_rebuilt_only_once(cx: &mut TestAppContext) {
     cx.update(|cx| {
         crate::kagan::testing_page_retried(&plugin, "r1", "ui/r1.html", &slot_id, true, false, cx);
     });
-    draw(cx, window);
+    draw_frame(cx, window);
     let first = page(cx, "r1").expect("page held");
     assert!(!first.retried);
     assert!(cx.update(|cx| crate::kagan::page_failed(&plugin, "r1", cx)));
     cx.run_until_parked();
-    draw(cx, window);
+    draw_frame(cx, window);
     let rebuilt = page(cx, "r1").expect("page still held");
     assert!(
         rebuilt.retried,
@@ -352,10 +344,10 @@ fn a_stopped_page_is_rebuilt_only_once(cx: &mut TestAppContext) {
     cx.update(|cx| {
         crate::kagan::testing_page_retried(&plugin, "r1", "ui/r1.html", &slot_id, true, true, cx);
     });
-    draw(cx, window);
+    draw_frame(cx, window);
     assert!(cx.update(|cx| crate::kagan::page_failed(&plugin, "r1", cx)));
     cx.run_until_parked();
-    draw(cx, window);
+    draw_frame(cx, window);
     let stopped = page(cx, "r1").expect("page still held");
     assert!(stopped.retried);
     assert!(stopped.note.is_some(), "a second stop had no note to show");

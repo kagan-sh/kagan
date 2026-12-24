@@ -47,7 +47,10 @@ pub(in crate::runtime::ops) fn options(verb: &str, role: ConfirmRole) -> Vec<Int
 }
 
 pub(in crate::runtime::ops) fn refuse_in_preview(cx: &mut AsyncApp) -> Result<()> {
-    if cx.update(|cx| Workspace::global(cx).read(cx).blocks_approvals()) {
+    let workspace = cx
+        .update(|cx| crate::runtime::workspace(cx))
+        .ok_or_else(|| OpError::Failed("the plugin host is unavailable".into()))?;
+    if workspace.read(|workspace, _| workspace.blocks_approvals())? {
         return Err(OpError::Invalid(kg_core::NO_ONE_HERE.into()));
     }
     Ok(())
@@ -97,4 +100,15 @@ pub(in crate::runtime::ops) async fn approve_folder(
     )
     .await?;
     Ok(Some(PathBuf::from(path)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[gpui::test]
+    fn an_approval_is_refused_without_a_plugin_host(cx: &mut gpui::TestAppContext) {
+        let refused = refuse_in_preview(&mut cx.to_async());
+        assert!(matches!(refused, Err(OpError::Failed(_))), "{refused:?}");
+    }
 }

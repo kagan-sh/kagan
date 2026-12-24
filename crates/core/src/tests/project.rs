@@ -625,6 +625,23 @@ async fn a_run_still_preparing_blocks_the_project_removal(cx: &mut TestAppContex
 
 #[cfg(unix)]
 #[gpui::test]
+async fn a_run_reserves_its_project_before_the_run_starts(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let repo = repo_dir(&fixture);
+    empty_repo(&repo);
+    let running =
+        cx.update(|cx| Workspace::dispatch(worktree_run(&fixture, Some("reserved"), None), cx));
+    let reserved = cx.update(|cx| {
+        fixture.workspace.read_with(cx, |workspace, _| {
+            workspace.preparing_projects.contains_key(&fixture.project)
+        })
+    });
+    assert!(reserved);
+    running.await.unwrap();
+}
+
+#[cfg(unix)]
+#[gpui::test]
 async fn a_run_after_the_removal_began_is_refused(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let repo = repo_dir(&fixture);

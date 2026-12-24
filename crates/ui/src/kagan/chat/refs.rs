@@ -37,20 +37,8 @@ pub(super) fn exists(id: &ThreadId, cx: &App) -> bool {
 }
 
 pub(super) fn resolve(id: &ThreadId, cx: &App) -> Option<(String, bool)> {
-    let workspace = kg_core::Workspace::global(cx);
-    let workspace = workspace.read(cx);
-    if let Some(thread) = workspace
-        .sidebar(cx)
-        .threads
-        .iter()
-        .find(|thread| thread.id == *id)
-    {
-        return Some((thread.title.clone(), thread.archived_at.is_some()));
-    }
-    workspace.thread(id).map(|thread| {
-        let record = thread.read(cx).record();
-        (record.title.clone(), record.archived_at.is_some())
-    })
+    let thread = crate::HostClient::global(cx).thread(id, cx)?;
+    Some((thread.title, thread.archived_at.is_some()))
 }
 
 pub(super) fn row(

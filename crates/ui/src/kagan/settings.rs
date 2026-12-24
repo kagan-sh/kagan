@@ -33,7 +33,7 @@ use gpui::{
     KeyBinding, ParentElement as _, ScrollHandle, StatefulInteractiveElement as _, Styled as _,
     Subscription, Window, div, px,
 };
-use kg_core::{Approval, Workspace};
+use kg_core::Approval;
 use kg_domain::{NotifyLevel, PluginId};
 use kg_kit::component::input::{InputEvent, InputState};
 use kg_kit::component::scroll::ScrollableElement as _;
@@ -324,11 +324,7 @@ pub(super) fn main(kagan: &Kagan, window: &mut Window, cx: &mut Context<Kagan>) 
         }
     }
     let sidebar = nav::sidebar(kagan, &entries, window, cx);
-    let approvals: Vec<Approval> = Workspace::global(cx)
-        .read(cx)
-        .approvals()
-        .cloned()
-        .collect();
+    let approvals: Vec<Approval> = crate::HostClient::global(cx).approvals(cx);
     let weak = cx.weak_entity();
     let cards: Vec<AnyElement> = approvals
         .iter()

@@ -1,33 +1,23 @@
 use std::path::Path;
 
-use gpui::{AsyncApp, WeakEntity};
 use kg_domain::{
     Environment, EnvironmentProvider as Provider, EnvironmentStatus, OpError, ThreadId,
 };
 
-use crate::Workspace;
-use crate::common::{closed, missing};
+use crate::common::missing;
 use crate::host::database::Result;
+use crate::workspace::WorkspaceHandle;
 
 use super::{git, provision};
 
-pub(crate) async fn restore(
-    this: &WeakEntity<Workspace>,
-    thread_id: ThreadId,
-    cx: &mut AsyncApp,
-) -> Result<Environment> {
-    let database = crate::workspace::database(this, cx)?;
+pub(crate) async fn restore(handle: &WorkspaceHandle, thread_id: ThreadId) -> Result<Environment> {
+    let database = handle.database()?;
     let environment_id = database
         .thread(&thread_id)
         .await?
         .environment_id
         .ok_or_else(|| OpError::Invalid("thread has no environment".into()))?;
-    if this
-        .update(cx, |workspace, _| {
-            workspace.removing.contains(&environment_id)
-        })
-        .map_err(closed)?
-    {
+    if handle.read(|workspace, _| workspace.removing.contains(&environment_id))? {
         return Err(OpError::Invalid(
             "environment is being removed; restore again when removal finishes".into(),
         ));
@@ -51,8 +41,8 @@ pub(crate) async fn restore(
         return Ok(environment);
     }
     let project = project.ok_or_else(|| missing("project", &environment.project_id))?;
-    let runtime = crate::workspace::runtime(this, cx)?;
-    let ready = runtime
+    let ready = handle
+        .runtime()?
         .spawn_blocking(move || {
             match environment.provider {
                 // A worktree git refused to remove still holds the user's edits.

@@ -2,7 +2,6 @@ use std::collections::BTreeSet;
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
 
-use gpui::{AsyncApp, WeakEntity};
 use kg_domain::{
     KEYMAP_VERSION, KeyContext, KeyPlatform, KeymapAction, KeymapOp, OpError, OpResult,
     PluginKeymap, Shortcut, expand_secondary,
@@ -11,21 +10,18 @@ use kg_domain::{
 use super::keymap::{
     collisions, fixed_collision, keymap_conflict, load_keymap, save_keymap, sequence, write_keymap,
 };
+use crate::PluginRequest;
 use crate::host::database::Result;
 use crate::runtime::Runtime;
-use crate::{PluginRequest, Workspace};
+use crate::workspace::WorkspaceHandle;
 
-pub(crate) async fn keymap(
-    this: &WeakEntity<Workspace>,
-    op: KeymapOp,
-    cx: &mut AsyncApp,
-) -> Result<OpResult> {
+pub(crate) async fn keymap(handle: &WorkspaceHandle, op: KeymapOp) -> Result<OpResult> {
     match op {
         KeymapOp::Get => {
-            let mut value = serde_json::to_value(load_keymap(this, cx).await?)?;
-            let OpResult::Setting(plugins) =
-                crate::workspace::forward(this, PluginRequest::Keymap(PluginKeymap::Get), cx)
-                    .await?
+            let mut value = serde_json::to_value(load_keymap(handle).await?)?;
+            let OpResult::Setting(plugins) = handle
+                .forward(PluginRequest::Keymap(PluginKeymap::Get))
+                .await?
             else {
                 return Err(OpError::Failed("plugin shortcuts could not be read".into()));
             };
@@ -33,9 +29,9 @@ pub(crate) async fn keymap(
             Ok(OpResult::Setting(value))
         }
         KeymapOp::Export { path } => {
-            let keymap = load_keymap(this, cx).await?;
+            let keymap = load_keymap(handle).await?;
             if let Some(path) = path {
-                let runtime = crate::workspace::runtime(this, cx)?;
+                let runtime = handle.runtime()?;
                 let written = path.clone();
                 runtime
                     .spawn_blocking(move || write_keymap(&written, &keymap))
@@ -45,10 +41,10 @@ pub(crate) async fn keymap(
                 Ok(OpResult::Setting(serde_json::to_value(keymap)?))
             }
         }
-        KeymapOp::Import { file, force } => import(this, file, force, cx).await,
+        KeymapOp::Import { file, force } => import(handle, file, force).await,
         KeymapOp::Check { platform } => {
             let platform = platform.unwrap_or_else(KeyPlatform::host);
-            let collisions = collisions(&load_keymap(this, cx).await?, platform);
+            let collisions = collisions(&load_keymap(handle).await?, platform);
             let stdout = if collisions.is_empty() {
                 "No collisions.\n".to_owned()
             } else {
@@ -73,55 +69,51 @@ pub(crate) async fn keymap(
                     sequence(&key, KeyContext::Window)?
                 };
                 let op = PluginKeymap::Set { action, key, reset };
-                crate::workspace::forward(this, PluginRequest::Keymap(op), cx).await
+                handle.forward(PluginRequest::Keymap(op)).await
             }
             KeymapAction::BuiltIn(shortcut) => {
-                set_built_in(this, shortcut, &key, reset, replace, cx).await
+                set_built_in(handle, shortcut, &key, reset, replace).await
             }
         },
         KeymapOp::Remove { action } => match KeymapAction::parse(&action)? {
             KeymapAction::Plugin { .. } => {
-                crate::workspace::forward(
-                    this,
-                    PluginRequest::Keymap(PluginKeymap::Remove { action }),
-                    cx,
-                )
-                .await
+                handle
+                    .forward(PluginRequest::Keymap(PluginKeymap::Remove { action }))
+                    .await
             }
             KeymapAction::BuiltIn(shortcut) => {
-                let mut overrides = load_keymap(this, cx).await?;
+                let mut overrides = load_keymap(handle).await?;
                 overrides.unbind(shortcut.name.to_owned(), shortcut.scope.context());
-                store_keymap(this, &overrides, cx).await
+                store_keymap(handle, &overrides).await
             }
         },
         KeymapOp::Reset { context } => {
-            let mut overrides = load_keymap(this, cx).await?;
+            let mut overrides = load_keymap(handle).await?;
             match context {
                 Some(context) => overrides.reset_context(context),
                 None => overrides.clear(),
             }
-            store_keymap(this, &overrides, cx).await
+            store_keymap(handle, &overrides).await
         }
     }
 }
 
 async fn set_built_in(
-    this: &WeakEntity<Workspace>,
+    handle: &WorkspaceHandle,
     shortcut: &Shortcut,
     key: &str,
     reset: bool,
     replace: bool,
-    cx: &mut AsyncApp,
 ) -> Result<OpResult> {
     let context = shortcut.scope.context();
-    let mut overrides = load_keymap(this, cx).await?;
+    let mut overrides = load_keymap(handle).await?;
     if reset {
         overrides.reset(shortcut.name);
     } else {
         let key = sequence(key, context)?;
         let mut conflict = keymap_conflict(shortcut.name, &key, &overrides, KeyPlatform::host());
         if conflict.is_none() && context.can_overlap(KeyContext::Window) {
-            conflict = plugin_conflict(this, &key, cx).await?;
+            conflict = plugin_conflict(handle, &key).await?;
         }
         if let Some(owner) = conflict {
             if !replace {
@@ -141,35 +133,23 @@ async fn set_built_in(
         }
         overrides.set(shortcut.name.to_owned(), context, key);
     }
-    store_keymap(this, &overrides, cx).await
+    store_keymap(handle, &overrides).await
 }
 
-async fn plugin_conflict(
-    this: &WeakEntity<Workspace>,
-    key: &str,
-    cx: &mut AsyncApp,
-) -> Result<Option<String>> {
+async fn plugin_conflict(handle: &WorkspaceHandle, key: &str) -> Result<Option<String>> {
     let keys = key.split_whitespace().map(str::to_owned).collect();
-    let OpResult::Text(owner) = crate::workspace::forward(
-        this,
-        PluginRequest::Keymap(PluginKeymap::Conflict { keys }),
-        cx,
-    )
-    .await?
+    let OpResult::Text(owner) = handle
+        .forward(PluginRequest::Keymap(PluginKeymap::Conflict { keys }))
+        .await?
     else {
         return Err(OpError::Failed("plugin shortcuts could not be read".into()));
     };
     Ok((!owner.is_empty()).then_some(owner))
 }
 
-async fn import(
-    this: &WeakEntity<Workspace>,
-    file: Option<PathBuf>,
-    force: bool,
-    cx: &mut AsyncApp,
-) -> Result<OpResult> {
+async fn import(handle: &WorkspaceHandle, file: Option<PathBuf>, force: bool) -> Result<OpResult> {
     let path = file.ok_or_else(|| OpError::Invalid("give a keymap file".into()))?;
-    let runtime = crate::workspace::runtime(this, cx)?;
+    let runtime = handle.runtime()?;
     let text = read_import(&path, &runtime).await?;
     let imported: kg_domain::Keymap = serde_json::from_str(&text).map_err(|error| {
         OpError::Invalid(format!("{} is not a keymap: {error}", path.display()))
@@ -183,9 +163,9 @@ async fn import(
     if !found.is_empty() && !force {
         return Err(OpError::Conflict(found[0].clone()));
     }
-    let current = load_keymap(this, cx).await?;
+    let current = load_keymap(handle).await?;
     let diff = changes(&current, &imported, platform);
-    save_keymap(this, &imported, cx).await?;
+    save_keymap(handle, &imported).await?;
     Ok(OpResult::Warnings(diff))
 }
 
@@ -259,12 +239,8 @@ fn changes(old: &kg_domain::Keymap, new: &kg_domain::Keymap, platform: KeyPlatfo
         .collect()
 }
 
-async fn store_keymap(
-    this: &WeakEntity<Workspace>,
-    overrides: &kg_domain::Keymap,
-    cx: &mut AsyncApp,
-) -> Result<OpResult> {
-    save_keymap(this, overrides, cx).await?;
+async fn store_keymap(handle: &WorkspaceHandle, overrides: &kg_domain::Keymap) -> Result<OpResult> {
+    save_keymap(handle, overrides).await?;
     Ok(OpResult::Setting(
         serde_json::json!({ "ok": true, "version": KEYMAP_VERSION }),
     ))

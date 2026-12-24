@@ -1,4 +1,61 @@
-use gpui::{App, Entity};
+use std::collections::HashSet;
+
+use gpui::{AnyWindowHandle, App, AppContext as _, Entity, WindowId};
+
+#[derive(Default)]
+struct Views(Vec<gpui::WeakEntity<kg_webview::WebView>>);
+
+impl gpui::Global for Views {}
+
+#[derive(Default)]
+struct Covered(HashSet<WindowId>);
+
+impl gpui::Global for Covered {}
+
+pub(crate) fn set_covered(window: WindowId, covered: bool, cx: &mut App) {
+    let current = cx
+        .try_global::<Covered>()
+        .is_some_and(|cover| cover.0.contains(&window));
+    if current != covered {
+        let windows = &mut cx.default_global::<Covered>().0;
+        if covered {
+            windows.insert(window);
+        } else {
+            windows.remove(&window);
+        }
+    }
+}
+
+pub(crate) fn window_covered(window: WindowId, cx: &App) -> bool {
+    cx.try_global::<Covered>()
+        .is_some_and(|cover| cover.0.contains(&window))
+}
+
+pub(crate) fn new_view(mut view: kg_webview::WebView, cx: &mut App) -> Entity<kg_webview::WebView> {
+    if window_covered(view.window_handle().window_id(), cx) {
+        view.hide();
+    }
+    let entity = cx.new(|_| view);
+    let views = cx.default_global::<Views>();
+    views.0.retain(|weak| weak.upgrade().is_some());
+    views.0.push(entity.downgrade());
+    entity
+}
+
+pub(crate) fn visible_views(cx: &App, window: AnyWindowHandle) -> Vec<Entity<kg_webview::WebView>> {
+    let Some(views) = cx.try_global::<Views>() else {
+        return Vec::new();
+    };
+    views
+        .0
+        .iter()
+        .filter_map(gpui::WeakEntity::upgrade)
+        .filter(|view| {
+            let view = view.read(cx);
+            view.visible() && view.window_handle() == window && !view.clip().is_empty()
+        })
+        .collect()
+}
 
 pub(crate) enum SyncAction {
     Keep { visible: bool },
@@ -214,7 +271,12 @@ impl<K: Eq, M> WebViewPool<K, M> {
 }
 
 fn set_visible(view: &Entity<kg_webview::WebView>, want: bool, cx: &mut App) {
-    if view.read(cx).visible() != want {
+    let (visible, window) = {
+        let view = view.read(cx);
+        (view.visible(), view.window_handle().window_id())
+    };
+    let want = want && !window_covered(window, cx);
+    if visible != want {
         view.update(cx, |view, _| if want { view.show() } else { view.hide() });
     }
 }

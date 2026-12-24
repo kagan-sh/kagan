@@ -1,21 +1,33 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use gpui::{App, Entity, Global, Task};
-use kg_core::{CoreEventSubscription, Grid, Workspace, WorkspaceSnapshot};
-use kg_domain::{MessageOrigin, Op, OpError, OpResult, PendingInteractionId, ThreadId};
+use gpui::{App, AppContext as _, Context, Entity, Global, Subscription, Task, Window};
+use kg_core::{
+    Approval, CoreEventSubscription, Grid, UiDispatch, Workspace, WorkspaceEvent, WorkspaceSnapshot,
+};
+use kg_domain::{
+    Environment, EnvironmentId, ExtraTerminal, Forks, Keymap, MessageOrigin, Op, OpError, OpResult,
+    PendingInteraction, PendingInteractionId, Project, ProjectId, QueuedMessage, Sidebar, Thread,
+    ThreadId, ThreadIndicator, ThreadStatus, Timestamp,
+};
 use kg_protocol::GridSnapshot;
 use serde_json::Value;
 
+mod events;
 mod remote;
 #[cfg(test)]
 mod remote_test;
+#[cfg(test)]
+mod support_test;
 
+use events::{Bridge, HostEvents, spawn_events};
 pub use remote::{RemoteHostClient, RemoteTarget};
 
 #[derive(Clone, Debug)]
 pub struct HostClient {
     transport: HostTransport,
+    events: Entity<HostEvents>,
 }
 
 #[derive(Clone, Debug)]
@@ -29,14 +41,32 @@ impl Global for HostClient {}
 impl HostClient {
     pub fn install_in_process(cx: &mut App) {
         let workspace = Workspace::global(cx);
+        let events = cx.new(|cx| {
+            let subscription = cx.subscribe(&workspace, |_, _, event: &WorkspaceEvent, cx| {
+                cx.emit(event.clone());
+            });
+            HostEvents {
+                _bridge: Bridge::InProcess {
+                    _subscription: subscription,
+                },
+            }
+        });
         cx.set_global(Self {
             transport: HostTransport::InProcess(workspace),
+            events,
         });
     }
 
     pub fn install_remote(remote: RemoteHostClient, cx: &mut App) {
+        let subscription = remote.subscribe_events();
+        let events = cx.new(|cx| HostEvents {
+            _bridge: Bridge::Remote {
+                _task: spawn_events(subscription, cx),
+            },
+        });
         cx.set_global(Self {
             transport: HostTransport::Remote(remote),
+            events,
         });
     }
 
@@ -50,6 +80,11 @@ impl HostClient {
     #[must_use]
     pub fn global(cx: &App) -> Self {
         cx.global::<Self>().clone()
+    }
+
+    #[must_use]
+    pub fn try_global(cx: &App) -> Option<Self> {
+        cx.try_global::<Self>().cloned()
     }
 
     #[must_use]
@@ -168,244 +203,371 @@ impl HostClient {
             HostTransport::Remote(remote) => remote.subscribe_events(),
         }
     }
-}
 
-#[cfg(test)]
-mod tests {
-    use std::collections::BTreeMap;
-    use std::sync::Arc;
-
-    use gpui::{Task, TestAppContext};
-    use kg_core::{ConfirmRole, CoreEvent, CoreEventItem, Workspace};
-    use kg_domain::{
-        AskField, MessageOrigin, Op, OpError, OpResult, PluginId, PreferenceOp, ThreadId, ThreadOp,
-        prefs,
-    };
-    use serde_json::json;
-
-    use super::HostClient;
-
-    fn pending(cx: &mut TestAppContext, id: &ThreadId) -> Vec<kg_domain::PendingInteraction> {
-        let task = cx.update(|cx| {
-            HostClient::global(cx)
-                .dispatch(Op::Thread(ThreadOp::Interactions { id: id.clone() }), cx)
-        });
-        let OpResult::Interactions(list) = cx.foreground_executor().block_test(task).unwrap()
-        else {
-            panic!("interactions");
-        };
-        list
-    }
-
-    #[gpui::test]
-    fn in_process_client_installs_as_global_and_caches_snapshots(cx: &mut TestAppContext) {
-        let _data = crate::tests::kagan::theme_only(cx);
-        assert!(cx.update(|cx| cx.has_global::<HostClient>()));
-        cx.update(|cx| {
-            assert_eq!(
-                HostClient::global(cx).workspace().cloned(),
-                Some(Workspace::global(cx))
-            );
-        });
-        let first = cx.update(|cx| HostClient::global(cx).snapshot(cx));
-        let second = cx.update(|cx| HostClient::global(cx).snapshot(cx));
-        let direct = cx.update(|cx| Workspace::global(cx).read(cx).snapshot(cx));
-        assert!(Arc::ptr_eq(&first, &second));
-        assert!(Arc::ptr_eq(&first, &direct));
-    }
-
-    #[gpui::test]
-    fn in_process_client_dispatches_ops_and_reads_grids(cx: &mut TestAppContext) {
-        let _data = crate::tests::kagan::theme_only(cx);
-        let get = cx.update(|cx| {
-            HostClient::global(cx).dispatch(
-                Op::Preference(PreferenceOp::Get {
-                    key: prefs::DENSITY.into(),
-                }),
-                cx,
-            )
-        });
-        let OpResult::Setting(value) = cx.foreground_executor().block_test(get).unwrap() else {
-            panic!("setting");
-        };
-        assert_eq!(value, json!(null));
-        let set = cx.update(|cx| {
-            HostClient::global(cx).dispatch(
-                Op::Preference(PreferenceOp::Set {
-                    key: prefs::CONFIRM_ARCHIVE.into(),
-                    value: json!(true),
-                }),
-                cx,
-            )
-        });
-        let OpResult::Setting(value) = cx.foreground_executor().block_test(set).unwrap() else {
-            panic!("setting");
-        };
-        assert_eq!(value, json!(true));
-        let origin = MessageOrigin::Plugin {
-            plugin_id: PluginId("dev.test.plugin".into()),
-            user_gesture: true,
-        };
-        let get = cx.update(|cx| {
-            HostClient::global(cx).dispatch_with_origin(
-                Op::Preference(PreferenceOp::Get {
-                    key: prefs::CONFIRM_ARCHIVE.into(),
-                }),
-                origin,
-                cx,
-            )
-        });
-        let OpResult::Setting(value) = cx.foreground_executor().block_test(get).unwrap() else {
-            panic!("setting");
-        };
-        assert_eq!(value, json!(true));
-        let id = ThreadId("thr_missing".into());
-        assert!(cx.update(|cx| HostClient::global(cx).grid(&id, None, cx).is_none()));
-    }
-
-    #[gpui::test]
-    fn in_process_client_answers_standalone_approvals(cx: &mut TestAppContext) {
-        let _data = crate::tests::kagan::theme_only(cx);
-        let asked = cx.update(|cx| {
-            Workspace::ask_for_person(
-                None,
-                None,
-                "Install?".into(),
-                Workspace::confirm_options("Install", ConfirmRole::Primary),
-                cx,
-            )
-        });
-        let id = cx.update(|cx| {
-            Workspace::global(cx)
-                .read(cx)
-                .approvals()
-                .next()
-                .expect("approval waiting")
-                .id
-                .clone()
-        });
-        let answered =
-            cx.update(|cx| HostClient::global(cx).answer_standalone(id, "approve".into(), cx));
-        assert!(matches!(
-            cx.foreground_executor().block_test(answered).unwrap(),
-            OpResult::Done
-        ));
-        assert_eq!(
-            cx.foreground_executor().block_test(asked).unwrap(),
-            "approve"
-        );
-    }
-
-    fn ask(
-        cx: &mut TestAppContext,
-        thread: &ThreadId,
-        fields: Option<Vec<AskField>>,
-    ) -> Task<Result<OpResult, OpError>> {
-        cx.update(|cx| {
-            HostClient::global(cx).dispatch(
-                Op::Thread(ThreadOp::Ask {
-                    id: thread.clone(),
-                    title: "Ship it?".into(),
-                    options: Workspace::confirm_options("Ship", ConfirmRole::Primary),
-                    describe: Vec::new(),
-                    other: false,
-                    fields,
-                }),
-                cx,
-            )
+    pub fn subscribe_workspace<T, F>(&self, cx: &mut Context<T>, mut on_event: F) -> Subscription
+    where
+        T: 'static,
+        F: FnMut(&mut T, &WorkspaceEvent, &mut Context<T>) + 'static,
+    {
+        cx.subscribe(&self.events, move |this, _, event, cx| {
+            on_event(this, event, cx);
         })
     }
 
-    #[gpui::test]
-    fn in_process_client_answers_thread_questions_with_fields(cx: &mut TestAppContext) {
-        let _data = crate::tests::kagan::host_then(cx, |_| {});
-        let thread = crate::tests::kagan::run_shell(cx);
-        let asked = ask(
-            cx,
-            &thread,
-            Some(vec![AskField::String {
-                id: "name".into(),
-                label: "Name".into(),
-                placeholder: None,
-                default: None,
-            }]),
-        );
-        crate::tests::kagan::wait_until(cx, |cx| !pending(cx, &thread).is_empty());
-        let interaction = pending(cx, &thread).remove(0).id;
-        let fields = BTreeMap::from([("name".to_owned(), json!("Ada"))]);
-        let answered = cx.update(|cx| {
-            HostClient::global(cx).answer(&thread, interaction, "approve".into(), fields, cx)
-        });
-        assert!(matches!(
-            cx.foreground_executor().block_test(answered).unwrap(),
-            OpResult::Done
-        ));
-        let OpResult::Answered { option, .. } = cx.foreground_executor().block_test(asked).unwrap()
-        else {
-            panic!("answered");
-        };
-        assert_eq!(option, "approve");
+    pub fn subscribe_workspace_app<F>(&self, cx: &mut App, mut on_event: F) -> Subscription
+    where
+        F: FnMut(&WorkspaceEvent, &mut App) + 'static,
+    {
+        cx.subscribe(&self.events, move |_, event, cx| on_event(event, cx))
     }
 
-    #[gpui::test]
-    fn in_process_client_cancels_thread_questions(cx: &mut TestAppContext) {
-        let _data = crate::tests::kagan::host_then(cx, |_| {});
-        let thread = crate::tests::kagan::run_shell(cx);
-        let asked = ask(cx, &thread, None);
-        crate::tests::kagan::wait_until(cx, |cx| !pending(cx, &thread).is_empty());
-        let interaction = pending(cx, &thread).remove(0).id;
-        let cancelled =
-            cx.update(|cx| HostClient::global(cx).cancel_question(&thread, interaction, cx));
-        assert!(matches!(
-            cx.foreground_executor().block_test(cancelled).unwrap(),
-            OpResult::Done
-        ));
-        let asked = cx.foreground_executor().block_test(asked).unwrap();
-        assert!(matches!(
-            asked,
-            OpResult::Answered { option, .. } if option == "cancel"
-        ));
-        assert!(pending(cx, &thread).is_empty());
+    pub fn subscribe_workspace_in<T, F>(
+        &self,
+        window: &mut Window,
+        cx: &mut Context<T>,
+        mut on_event: F,
+    ) -> Subscription
+    where
+        T: 'static,
+        F: FnMut(&mut T, &WorkspaceEvent, &mut Window, &mut Context<T>) + 'static,
+    {
+        cx.subscribe_in(&self.events, window, move |this, _, event, window, cx| {
+            on_event(this, event, window, cx);
+        })
     }
 
-    #[gpui::test]
-    fn in_process_client_delegates_grid_reads(cx: &mut TestAppContext) {
-        let _data = crate::tests::kagan::host_then(cx, |_| {});
-        let thread = crate::tests::kagan::run_shell(cx);
-        let program = cx.update(|cx| HostClient::global(cx).grid(&thread, None, cx));
-        let direct = cx.update(|cx| Workspace::global(cx).read(cx).grid(&thread, None));
-        assert!(Arc::ptr_eq(
-            program.as_ref().expect("program grid"),
-            direct.as_ref().expect("workspace grid")
-        ));
-        assert!(
-            cx.update(|cx| HostClient::global(cx).grid(&thread, Some(0), cx))
-                .is_none()
-        );
-        let missing = ThreadId("thr_missing".into());
-        assert!(
-            cx.update(|cx| HostClient::global(cx).grid(&missing, None, cx))
-                .is_none()
-        );
+    #[must_use]
+    pub fn approvals(&self, cx: &App) -> Vec<Approval> {
+        match &self.transport {
+            HostTransport::InProcess(workspace) => {
+                workspace.read(cx).approvals().cloned().collect()
+            }
+            HostTransport::Remote(_) => Vec::new(),
+        }
     }
 
-    #[gpui::test]
-    async fn in_process_client_receives_bus_events(cx: &mut TestAppContext) {
-        let _data = crate::tests::kagan::theme_only(cx);
-        let mut events = cx.update(|cx| HostClient::global(cx).subscribe_events(cx));
-        let set = cx.update(|cx| {
-            HostClient::global(cx).dispatch(
-                Op::Preference(PreferenceOp::Set {
-                    key: prefs::CONFIRM_ARCHIVE.into(),
-                    value: json!(false),
-                }),
-                cx,
-            )
-        });
-        cx.foreground_executor().block_test(set).unwrap();
-        let CoreEventItem::Event(event) = events.recv().await else {
-            panic!("expected a core event");
-        };
-        assert!(matches!(event.as_ref(), CoreEvent::WorkspaceChanged { .. }));
+    #[must_use]
+    pub fn needs_a_person(&self, id: &PendingInteractionId, cx: &App) -> bool {
+        match &self.transport {
+            HostTransport::InProcess(workspace) => workspace.read(cx).needs_a_person(id),
+            HostTransport::Remote(remote) => remote.needs_a_person(id),
+        }
+    }
+
+    #[must_use]
+    pub fn thread(&self, id: &ThreadId, cx: &App) -> Option<Thread> {
+        match &self.transport {
+            HostTransport::InProcess(workspace) => workspace
+                .read(cx)
+                .thread(id)
+                .map(|thread| thread.read(cx).record().clone()),
+            HostTransport::Remote(remote) => remote.thread(id),
+        }
+    }
+
+    #[must_use]
+    pub fn thread_records(&self, cx: &App) -> Vec<Thread> {
+        match &self.transport {
+            HostTransport::InProcess(workspace) => workspace.read(cx).thread_records(cx),
+            HostTransport::Remote(remote) => remote.snapshot().threads.clone(),
+        }
+    }
+
+    pub fn active_pending_interactions(
+        &self,
+        cx: &mut App,
+    ) -> Task<Option<Vec<PendingInteraction>>> {
+        match &self.transport {
+            HostTransport::InProcess(workspace) => {
+                cx.background_spawn(workspace.read(cx).active_pending_interactions())
+            }
+            HostTransport::Remote(remote) => Task::ready(Some(remote.pending_interactions())),
+        }
+    }
+
+    #[must_use]
+    pub fn extras(&self, id: &ThreadId, cx: &App) -> Option<Vec<ExtraTerminal>> {
+        match &self.transport {
+            HostTransport::InProcess(workspace) => Some(workspace.read(cx).extras(id)),
+            HostTransport::Remote(_) => None,
+        }
+    }
+
+    #[must_use]
+    pub fn project(&self, id: &ProjectId, cx: &App) -> Option<Project> {
+        match &self.transport {
+            HostTransport::InProcess(workspace) => workspace
+                .read(cx)
+                .project(id)
+                .map(|project| project.read(cx).record().clone()),
+            HostTransport::Remote(remote) => remote.project(id),
+        }
+    }
+
+    #[must_use]
+    pub fn environment(&self, id: &EnvironmentId, cx: &App) -> Option<Environment> {
+        match &self.transport {
+            HostTransport::InProcess(workspace) => workspace
+                .read(cx)
+                .environment(id)
+                .map(|environment| environment.read(cx).record().clone()),
+            HostTransport::Remote(remote) => remote.environment(id),
+        }
+    }
+
+    #[must_use]
+    pub fn sidebar(&self, cx: &App) -> Sidebar {
+        match &self.transport {
+            HostTransport::InProcess(workspace) => workspace.read(cx).sidebar(cx),
+            HostTransport::Remote(remote) => {
+                let snapshot = remote.snapshot();
+                Sidebar::new(
+                    snapshot.projects.clone(),
+                    snapshot.sections.clone(),
+                    snapshot.threads.clone(),
+                )
+            }
+        }
+    }
+
+    #[must_use]
+    pub fn thread_state(&self, id: &ThreadId, cx: &App) -> Option<(ThreadStatus, bool)> {
+        match &self.transport {
+            HostTransport::InProcess(workspace) => workspace.read(cx).thread(id).map(|thread| {
+                let thread = thread.read(cx);
+                (thread.record().status, thread.busy())
+            }),
+            HostTransport::Remote(remote) => remote
+                .thread(id)
+                .map(|thread| (thread.status, thread.status.live())),
+        }
+    }
+
+    #[must_use]
+    pub fn forks(&self, id: &ThreadId, cx: &App) -> Forks {
+        match &self.transport {
+            HostTransport::InProcess(workspace) => workspace
+                .read(cx)
+                .thread(id)
+                .map_or(Forks::None, |thread| thread.read(cx).forks().clone()),
+            HostTransport::Remote(_) => Forks::None,
+        }
+    }
+
+    #[must_use]
+    pub fn queued(&self, id: &ThreadId, cx: &App) -> Vec<QueuedMessage> {
+        match &self.transport {
+            HostTransport::InProcess(workspace) => workspace.read(cx).queued(id).to_vec(),
+            HostTransport::Remote(_) => Vec::new(),
+        }
+    }
+
+    #[must_use]
+    pub fn clock_now(&self, cx: &App) -> Timestamp {
+        match &self.transport {
+            HostTransport::InProcess(workspace) => workspace.read(cx).clock_now(),
+            HostTransport::Remote(_) => Timestamp(kg_domain::unix_now().saturating_mul(1000)),
+        }
+    }
+
+    #[must_use]
+    pub fn needs_count(&self, cx: &App) -> usize {
+        match &self.transport {
+            HostTransport::InProcess(workspace) => workspace.read(cx).needs_count(cx),
+            HostTransport::Remote(remote) => remote.needs_count(),
+        }
+    }
+
+    #[must_use]
+    pub fn busy_threads(&self, cx: &App) -> usize {
+        match &self.transport {
+            HostTransport::InProcess(workspace) => workspace.read(cx).busy_threads(cx),
+            HostTransport::Remote(remote) => remote.busy_threads(),
+        }
+    }
+
+    #[must_use]
+    pub fn running_programs(&self, cx: &App) -> usize {
+        match &self.transport {
+            HostTransport::InProcess(workspace) => workspace.read(cx).running_programs(cx),
+            HostTransport::Remote(remote) => remote.running_programs(),
+        }
+    }
+
+    #[must_use]
+    pub fn freeing_space(&self, cx: &App) -> Option<bool> {
+        match &self.transport {
+            HostTransport::InProcess(workspace) => Some(workspace.read(cx).freeing_space()),
+            HostTransport::Remote(_) => None,
+        }
+    }
+
+    #[must_use]
+    pub fn data_dir(&self, cx: &App) -> Option<PathBuf> {
+        match &self.transport {
+            HostTransport::InProcess(workspace) => {
+                Some(workspace.read(cx).data_dir().to_path_buf())
+            }
+            HostTransport::Remote(_) => None,
+        }
+    }
+
+    #[must_use]
+    pub fn keymap(&self, cx: &App) -> Keymap {
+        match &self.transport {
+            HostTransport::InProcess(workspace) => workspace.read(cx).keymap().clone(),
+            HostTransport::Remote(_) => Keymap::default(),
+        }
+    }
+
+    #[doc = "# Errors\n\nReturns an error when the host is remote."]
+    pub fn reload_keymap(&self, cx: &mut App) -> Result<(), OpError> {
+        match &self.transport {
+            HostTransport::InProcess(workspace) => {
+                workspace.update(cx, Workspace::reload_keymap);
+                Ok(())
+            }
+            HostTransport::Remote(_) => Err(OpError::Invalid(
+                "reloading the keymap over a remote host is not supported yet".into(),
+            )),
+        }
+    }
+
+    #[doc = "# Errors\n\nReturns an error when the host is remote."]
+    pub fn set_ui_driver(&self, dispatch: UiDispatch, cx: &mut App) -> Result<(), OpError> {
+        match &self.transport {
+            HostTransport::InProcess(workspace) => {
+                workspace.update(cx, |workspace, _| workspace.set_ui_driver(dispatch));
+                Ok(())
+            }
+            HostTransport::Remote(_) => Err(OpError::Invalid(
+                "installing a UI driver over a remote host is not supported yet".into(),
+            )),
+        }
+    }
+
+    pub fn stop_for_quit(&self, cx: &mut App) -> Task<Result<(), OpError>> {
+        match &self.transport {
+            HostTransport::InProcess(_) => Workspace::stop_for_quit(cx),
+            HostTransport::Remote(_) => Task::ready(Err(OpError::Invalid(
+                "stopping running programs for quit over a remote host is not supported yet".into(),
+            ))),
+        }
+    }
+
+    #[must_use]
+    pub fn keymap_error(&self, cx: &App) -> Option<String> {
+        match &self.transport {
+            HostTransport::InProcess(workspace) => {
+                workspace.read(cx).keymap_error().map(str::to_owned)
+            }
+            HostTransport::Remote(_) => None,
+        }
+    }
+
+    pub fn approve_setup(
+        &self,
+        project_id: ProjectId,
+        hash: &str,
+        run: bool,
+        cx: &mut App,
+    ) -> Task<Result<(), OpError>> {
+        match &self.transport {
+            HostTransport::InProcess(_) => {
+                let task = Workspace::approve_setup(project_id, hash, run, cx);
+                cx.spawn(async move |_| task.await)
+            }
+            HostTransport::Remote(_) => Task::ready(Err(OpError::Invalid(
+                "approving a setup script over a remote host is not supported yet".into(),
+            ))),
+        }
+    }
+
+    #[must_use]
+    pub fn recovery(&self, id: &ThreadId, cx: &App) -> bool {
+        match &self.transport {
+            HostTransport::InProcess(workspace) => workspace.read(cx).recovery(id),
+            HostTransport::Remote(_) => false,
+        }
+    }
+
+    #[must_use]
+    pub fn end_line(&self, id: &ThreadId, cx: &App) -> Option<String> {
+        match &self.transport {
+            HostTransport::InProcess(workspace) => workspace.read(cx).end_line(id),
+            HostTransport::Remote(_) => None,
+        }
+    }
+
+    #[must_use]
+    pub fn stopped_line(&self, id: &ThreadId, cx: &App) -> Option<String> {
+        match &self.transport {
+            HostTransport::InProcess(workspace) => workspace.read(cx).stopped_line(id),
+            HostTransport::Remote(_) => None,
+        }
+    }
+
+    #[must_use]
+    pub fn thread_indicator(&self, thread: &Thread, cx: &App) -> ThreadIndicator {
+        match &self.transport {
+            HostTransport::InProcess(workspace) => workspace.read(cx).thread_indicator(thread, cx),
+            HostTransport::Remote(remote) => remote.thread_indicator(thread),
+        }
+    }
+
+    #[must_use]
+    pub fn thread_indicators(&self, cx: &App) -> HashMap<ThreadId, ThreadIndicator> {
+        match &self.transport {
+            HostTransport::InProcess(workspace) => workspace.read(cx).thread_indicators(cx),
+            HostTransport::Remote(remote) => remote.thread_indicators(),
+        }
+    }
+
+    #[must_use]
+    pub fn saved_icon_for_line(&self, line: &str, cx: &App) -> Option<Arc<[u8]>> {
+        match &self.transport {
+            HostTransport::InProcess(workspace) => workspace.read(cx).saved_icon_for_line(line),
+            HostTransport::Remote(_) => None,
+        }
+    }
+
+    #[must_use]
+    pub fn saved_icon(&self, path: &Path, cx: &App) -> Option<Arc<[u8]>> {
+        match &self.transport {
+            HostTransport::InProcess(workspace) => workspace.read(cx).saved_icon(path),
+            HostTransport::Remote(_) => None,
+        }
+    }
+
+    #[must_use]
+    pub fn is_saved_acp(&self, line: &str, cx: &App) -> bool {
+        let line = line.trim();
+        match &self.transport {
+            HostTransport::InProcess(workspace) => workspace.read(cx).is_saved_acp(line),
+            HostTransport::Remote(remote) => remote
+                .snapshot()
+                .saved_programs
+                .iter()
+                .any(|saved| saved.acp && saved.line.trim() == line),
+        }
+    }
+
+    #[must_use]
+    pub fn is_preview(&self, cx: &App) -> Option<bool> {
+        match &self.transport {
+            HostTransport::InProcess(workspace) => Some(workspace.read(cx).is_preview()),
+            HostTransport::Remote(_) => None,
+        }
+    }
+
+    #[must_use]
+    pub fn screen_note(&self, id: &ThreadId, cx: &App) -> Option<&'static str> {
+        match &self.transport {
+            HostTransport::InProcess(workspace) => workspace.read(cx).screen_note(id),
+            HostTransport::Remote(_) => None,
+        }
     }
 }
+
+#[cfg(test)]
+mod tests;

@@ -1,5 +1,5 @@
 use gpui::Context;
-use kg_domain::{Event, PluginId};
+use kg_domain::{Event, PluginId, ProjectId};
 
 use super::PluginHost;
 use crate::ask::post;
@@ -40,20 +40,14 @@ impl PluginHost {
     }
 
     pub(crate) fn deliver_workspace_event(
-        &self,
-        event: &kg_core::WorkspaceEvent,
+        &mut self,
+        event: &Event,
+        project_id: &ProjectId,
         cx: &mut Context<Self>,
     ) {
-        let kg_core::WorkspaceEvent::Event { event, project_id } = event else {
-            return;
-        };
         if !self.has_event_subscriber(event.kind.type_name()) {
             return;
         }
-        let (event, project_id) = (event.clone(), project_id.clone());
-        cx.spawn(async move |host, cx| {
-            let _ = host.update(cx, |host, cx| host.deliver_event(&event, &project_id, cx));
-        })
-        .detach();
+        self.deliver_event(event, project_id, cx);
     }
 }

@@ -1,9 +1,10 @@
 use std::path::{Path, PathBuf};
 
 use gpui::{App, AppContext as _, Entity, Global};
-use kg_core::Workspace;
 use kg_domain::{LayoutPreset, Op, PluginId, PreferenceOp, Slot, SlotChoice, prefs};
 use serde_json::json;
+
+use crate::HostClient;
 
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct PresetEntry {
@@ -26,16 +27,19 @@ pub(crate) struct Catalog {
 
 pub(crate) struct LayoutState {
     catalog: Catalog,
-    dir: PathBuf,
+    dir: Option<PathBuf>,
     compact_rows: bool,
 }
 
 struct LayoutOwner(Entity<LayoutState>);
 impl Global for LayoutOwner {}
 
-fn read_presets(dir: &Path) -> (Vec<PresetEntry>, Vec<String>) {
+fn read_presets(dir: Option<&Path>) -> (Vec<PresetEntry>, Vec<String>) {
     let mut presets = Vec::new();
     let mut skipped = Vec::new();
+    let Some(dir) = dir else {
+        return (presets, skipped);
+    };
     let Ok(entries) = std::fs::read_dir(dir) else {
         return (presets, skipped);
     };
@@ -70,8 +74,10 @@ pub(crate) fn init(cx: &mut App) {
     if cx.try_global::<LayoutOwner>().is_some() {
         return;
     }
-    let dir = Workspace::global(cx).read(cx).data_dir().join("layouts");
-    let (presets, skipped) = read_presets(&dir);
+    let dir = HostClient::global(cx)
+        .data_dir(cx)
+        .map(|dir| dir.join("layouts"));
+    let (presets, skipped) = read_presets(dir.as_deref());
     let state = cx.new(|_| LayoutState {
         catalog: Catalog {
             presets,
@@ -99,7 +105,7 @@ pub(crate) fn refresh(cx: &mut App) {
         return;
     };
     let dir = entity.read(cx).dir.clone();
-    let (presets, skipped) = read_presets(&dir);
+    let (presets, skipped) = read_presets(dir.as_deref());
     entity.update(cx, |state, cx| {
         let selected = state
             .catalog

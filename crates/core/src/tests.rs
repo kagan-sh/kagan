@@ -2708,3 +2708,13 @@ async fn a_failing_skill_load_writes_ended_error(cx: &mut TestAppContext) {
     assert_eq!(name, "skill_load");
     assert_eq!(status, ToolOutcome::Error);
 }
+
+#[gpui::test]
+async fn a_missing_thread_skill_load_with_invalid_input_is_not_found(cx: &mut TestAppContext) {
+    let (_fixture, _) = tool_thread(cx).await;
+    let missing = ThreadId("thr_missing".into());
+    let error = call_tool(&missing, "skill_load", json!({ "name": 42 }), cx)
+        .await
+        .unwrap_err();
+    assert!(matches!(error, OpError::NotFound(_)), "{error}");
+}

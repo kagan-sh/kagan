@@ -338,7 +338,8 @@ impl Kagan {
         if self.browser.menu.is_some() && !self.browser_narrow(cx) {
             self.browser.menu = None;
         }
-        let drawn = self.browser_drawn(cx);
+        let drawn =
+            self.browser_drawn(cx) && !crate::web_page::window_covered(self.window.window_id(), cx);
         let shown = self.shown_thread(cx);
         self.browser.sync_page(shown.as_ref(), drawn, cx);
     }

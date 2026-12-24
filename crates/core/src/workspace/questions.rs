@@ -1,29 +1,12 @@
-use gpui::{App, AsyncApp, Context, Task};
-
 use crate::host::database::Result;
 use kg_domain::{
     ApprovalDetail, InteractionOption, OpError, OpResult, OptionRole, PendingInteractionId,
     ThreadId,
 };
 
-use super::raise::{Question, raise, withdraw};
+use super::raise::Question;
 use super::waiting::{Reply, await_reply};
-use super::{Request, Requester, Workspace, WorkspaceGlobal, thread};
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ConfirmRole {
-    Primary,
-    Destructive,
-}
-
-impl ConfirmRole {
-    fn option_role(self) -> OptionRole {
-        match self {
-            Self::Primary => OptionRole::Primary,
-            Self::Destructive => OptionRole::Destructive,
-        }
-    }
-}
+use super::{ConfirmRole, Request, Requester, Workspace, WorkspaceGlobal, WorkspaceHandle};
 
 impl Workspace {
     /// Answers a pending question. Not an `Op`, so the socket and MCP cannot answer.
@@ -32,8 +15,8 @@ impl Workspace {
         thread_id: &ThreadId,
         interaction_id: PendingInteractionId,
         option_id: String,
-        cx: &mut App,
-    ) -> Task<Result<OpResult>> {
+        cx: &mut gpui::App,
+    ) -> gpui::Task<Result<OpResult>> {
         Self::answer_fields(
             thread_id,
             interaction_id,
@@ -49,10 +32,10 @@ impl Workspace {
         interaction_id: PendingInteractionId,
         option_id: String,
         fields: std::collections::BTreeMap<String, serde_json::Value>,
-        cx: &mut App,
-    ) -> Task<Result<OpResult>> {
+        cx: &mut gpui::App,
+    ) -> gpui::Task<Result<OpResult>> {
         let Some(global) = cx.try_global::<WorkspaceGlobal>() else {
-            return Task::ready(Err(OpError::Failed("workspace is not open".into())));
+            return gpui::Task::ready(Err(OpError::Failed("workspace is not open".into())));
         };
         let workspace = global.0.clone();
         let submitted = workspace.read(cx).submit(Request::Answer {
@@ -67,10 +50,10 @@ impl Workspace {
     pub fn cancel_question(
         thread_id: &ThreadId,
         interaction_id: PendingInteractionId,
-        cx: &mut App,
-    ) -> Task<Result<OpResult>> {
+        cx: &mut gpui::App,
+    ) -> gpui::Task<Result<OpResult>> {
         let Some(global) = cx.try_global::<WorkspaceGlobal>() else {
-            return Task::ready(Err(OpError::Failed("workspace is not open".into())));
+            return gpui::Task::ready(Err(OpError::Failed("workspace is not open".into())));
         };
         let workspace = global.0.clone();
         let submitted = workspace.read(cx).submit(Request::CancelQuestion {
@@ -87,8 +70,8 @@ impl Workspace {
         thread_id: &ThreadId,
         title: String,
         options: Vec<InteractionOption>,
-        cx: &mut App,
-    ) -> Task<Result<String>> {
+        cx: &mut gpui::App,
+    ) -> gpui::Task<Result<String>> {
         Self::raise_question(thread_id, title, None, options, false, None, cx)
     }
     /// Raises a question a plugin cannot answer, on the thread or standalone. Install, a
@@ -99,8 +82,8 @@ impl Workspace {
         requester: Option<Requester>,
         title: String,
         options: Vec<InteractionOption>,
-        cx: &mut App,
-    ) -> Task<Result<String>> {
+        cx: &mut gpui::App,
+    ) -> gpui::Task<Result<String>> {
         Self::ask_for_person_detail(thread_id, requester, title, None, options, cx)
     }
 
@@ -111,10 +94,10 @@ impl Workspace {
         title: String,
         detail: Option<ApprovalDetail>,
         options: Vec<InteractionOption>,
-        cx: &mut App,
-    ) -> Task<Result<String>> {
+        cx: &mut gpui::App,
+    ) -> gpui::Task<Result<String>> {
         if Self::global(cx).read(cx).blocks_approvals() {
-            return Task::ready(Err(OpError::Invalid(NO_ONE_HERE.into())));
+            return gpui::Task::ready(Err(OpError::Invalid(NO_ONE_HERE.into())));
         }
         if let Some(requester) = &requester {
             requester.waiting_for(&title);
@@ -133,19 +116,19 @@ impl Workspace {
         options: Vec<InteractionOption>,
         for_a_person: bool,
         requester: Option<Requester>,
-        cx: &mut App,
-    ) -> Task<Result<String>> {
+        cx: &mut gpui::App,
+    ) -> gpui::Task<Result<String>> {
         if requester.as_ref().is_some_and(Requester::is_gone) {
-            return Task::ready(Err(Requester::stopped()));
+            return gpui::Task::ready(Err(Requester::stopped()));
         }
         let Some(global) = cx.try_global::<WorkspaceGlobal>() else {
-            return Task::ready(Err(OpError::Failed("workspace is not open".into())));
+            return gpui::Task::ready(Err(OpError::Failed("workspace is not open".into())));
         };
         let this = global.0.downgrade();
         let thread_id = thread_id.clone();
         cx.spawn(async move |cx| {
-            let thread = thread(&this, &thread_id, cx)?;
-            if thread.read_with(cx, |thread, _| thread.record.archived_at.is_some()) {
+            let handle = WorkspaceHandle::new(&this, cx);
+            if handle.read_thread(&thread_id, |thread| thread.record.archived_at.is_some())? {
                 return Err(OpError::Invalid(format!(
                     "thread {thread_id} is archived; ask from an active thread"
                 )));
@@ -158,9 +141,11 @@ impl Workspace {
                 fields: None,
                 other: false,
             };
-            let raised = raise(&this, &thread, asked, answer, for_a_person, cx).await?;
+            let raised = handle
+                .raise(&thread_id, asked, answer, for_a_person)
+                .await?;
             let reply =
-                await_reply(requester.as_ref(), answered, || withdraw(&this, raised, cx)).await?;
+                await_reply(requester.as_ref(), answered, || handle.withdraw(raised)).await?;
             reply.map(|reply| reply.option).map_err(|_| {
                 OpError::Failed(format!("the question on thread {thread_id} was cancelled"))
             })
@@ -199,8 +184,8 @@ impl Workspace {
         detail: Option<ApprovalDetail>,
         verb: &str,
         role: ConfirmRole,
-        cx: &mut App,
-    ) -> Task<Result<()>> {
+        cx: &mut gpui::App,
+    ) -> gpui::Task<Result<()>> {
         let options = Self::confirm_options(verb, role);
         let refusal = format!("declined: {question}");
         let asked =
@@ -221,7 +206,7 @@ pub const NO_ONE_HERE: &str = "this is a preview kagan; no one can answer here. 
 impl Workspace {
     // A restore or an archive changed the set the archived delete's question named, so the
     // question goes and the delete asks again with the words it now has.
-    pub(crate) fn withdraw_delete_questions(&mut self, cx: &mut Context<Self>) {
+    pub(crate) fn withdraw_delete_questions(&mut self, cx: &mut gpui::Context<Self>) {
         for id in std::mem::take(&mut self.archived_delete_questions) {
             let Some(waiting) = self.pending.remove(&id) else {
                 continue;
@@ -248,12 +233,12 @@ pub(crate) enum DeleteAnswer {
 pub(crate) async fn ask_archived_delete(
     question: String,
     requester: Option<Requester>,
-    cx: &mut AsyncApp,
+    handle: &WorkspaceHandle,
 ) -> Result<DeleteAnswer> {
-    if cx.update(|cx| Workspace::global(cx).read(cx).blocks_approvals()) {
+    if handle.read(|workspace, _| workspace.blocks_approvals())? {
         return Err(OpError::Invalid(NO_ONE_HERE.into()));
     }
-    let (id, asked) = cx.update(|cx| {
+    let (id, asked) = handle.app(|cx| {
         Workspace::standalone(
             question,
             None,
@@ -262,43 +247,17 @@ pub(crate) async fn ask_archived_delete(
             cx,
         )
     });
-    cx.update(|cx| {
-        Workspace::global(cx).update(cx, |workspace, _| {
-            workspace.archived_delete_questions.insert(id.clone());
-        });
-    });
+    handle.update(|workspace, _| {
+        workspace.archived_delete_questions.insert(id.clone());
+    })?;
     let answer = asked.await;
     // A withdrawal empties the set before it answers, so the id is gone when the answer lands.
-    let still_waiting = cx.update(|cx| {
-        Workspace::global(cx).update(cx, |workspace, _| {
-            workspace.archived_delete_questions.remove(&id)
-        })
-    });
+    let still_waiting =
+        handle.update(|workspace, _| workspace.archived_delete_questions.remove(&id))?;
     let answer = answer?;
     Ok(if still_waiting {
         DeleteAnswer::Chosen(answer)
     } else {
         DeleteAnswer::Withdrawn
     })
-}
-
-pub(crate) async fn approve(
-    thread_id: Option<ThreadId>,
-    requester: Option<Requester>,
-    question: String,
-    verb: &str,
-    cx: &mut AsyncApp,
-) -> Result<()> {
-    cx.update(|cx| {
-        Workspace::confirm(
-            thread_id.as_ref(),
-            requester,
-            question,
-            None,
-            verb,
-            ConfirmRole::Destructive,
-            cx,
-        )
-    })
-    .await
 }

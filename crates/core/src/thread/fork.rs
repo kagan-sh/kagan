@@ -1,24 +1,22 @@
-use gpui::{AsyncApp, WeakEntity};
 use kg_domain::{
     EnvironmentSpec, EventKind, ForkSource, Link, NoticeSeverity, OpError, OpResult, Role,
     ThreadId, ThreadStatus,
 };
 
-use crate::common::closed;
+use crate::Requester;
 use crate::host::database::Result;
-use crate::{Requester, Workspace};
+use crate::workspace::WorkspaceHandle;
 
 use super::acp::{Edit, EditOutcome, Open};
 use super::history::{FALLBACK_CONTINUE_SUFFIX, bounded_history};
 use super::queue;
 
 pub(crate) async fn history_before(
-    this: &WeakEntity<Workspace>,
+    handle: &WorkspaceHandle,
     id: &ThreadId,
     before: u64,
-    cx: &mut AsyncApp,
 ) -> Result<String> {
-    let database = crate::workspace::database(this, cx)?;
+    let database = handle.database()?;
     let lookup = id.clone();
     let events = database
         .call(move |store| {
@@ -40,15 +38,14 @@ pub(crate) async fn history_before(
 }
 
 pub(crate) async fn edit_sent(
-    this: &WeakEntity<Workspace>,
+    handle: &WorkspaceHandle,
     id: ThreadId,
     seq: u64,
     text: String,
     requester: Option<Requester>,
-    cx: &mut AsyncApp,
 ) -> Result<OpResult> {
-    let thread = crate::workspace::thread(this, &id, cx)?;
-    let record = thread.read_with(cx, |thread, _| thread.record.clone());
+    let thread = handle.thread(&id)?;
+    let record = handle.read_entity(&thread, |thread, _| thread.record.clone());
     if record.link != Link::Acp {
         return Err(OpError::Invalid(
             "only a chat message can be edited and rerun".into(),
@@ -59,48 +56,46 @@ pub(crate) async fn edit_sent(
             "restore the thread before editing it".into(),
         ));
     }
-    let mut validated = edit_target(this, &id, seq, &text, cx).await?;
-    let busy = this
-        .update(cx, |workspace, _| {
-            workspace
-                .runs
-                .get(&id)
-                .and_then(|run| run.acp.as_ref())
-                .is_some_and(super::acp::Acp::editing)
-        })
-        .map_err(closed)?;
+    let mut validated = edit_target(handle, &id, seq, &text).await?;
+    let busy = handle.update(|workspace, _| {
+        workspace
+            .runs
+            .get(&id)
+            .and_then(|run| run.acp.as_ref())
+            .is_some_and(super::acp::Acp::editing)
+    })?;
     if busy {
         return Err(OpError::Invalid("an edit is already starting".into()));
     }
     if requester.is_some() {
-        crate::workspace::approve(
-            Some(id.clone()),
-            requester,
-            "Edit and rerun this message?".into(),
-            "Edit and rerun",
-            cx,
-        )
-        .await?;
-        if thread.read_with(cx, |thread, _| thread.record.archived_at.is_some()) {
+        handle
+            .approve(
+                Some(id.clone()),
+                requester,
+                "Edit and rerun this message?".into(),
+                "Edit and rerun",
+            )
+            .await?;
+        if handle.read_entity(&thread, |thread, _| thread.record.archived_at.is_some()) {
             return Err(OpError::Invalid(
                 "restore the thread before editing it".into(),
             ));
         }
-        validated = edit_target(this, &id, seq, &text, cx).await?;
+        validated = edit_target(handle, &id, seq, &text).await?;
     }
     let (conversation, cursor, seq, attachments) = validated;
     let history = match &cursor {
         Some(_) => String::new(),
-        None => history_before(this, &id, seq, cx).await?,
+        None => history_before(handle, &id, seq).await?,
     };
-    super::queue::hold_for_edit(this, &id, cx)?;
-    let was_running = thread.read_with(cx, |thread, _| thread.running());
-    if was_running && let Err(error) = super::halt::stop(this, &thread, cx).await {
-        super::queue::release(this, &id, cx);
+    super::queue::hold_for_edit(handle, &id)?;
+    let was_running = handle.read_entity(&thread, |thread, _| thread.running());
+    if was_running && let Err(error) = super::halt::stop(handle, &id).await {
+        super::queue::release(handle, &id);
         return Err(error);
     }
-    if let Err(error) = super::status::status(this, &thread, ThreadStatus::Starting, cx).await {
-        super::queue::release(this, &id, cx);
+    if let Err(error) = super::status::status(handle, &id, ThreadStatus::Starting).await {
+        super::queue::release(handle, &id);
         return Err(error);
     }
     let (opened, waited) = async_channel::bounded(1);
@@ -114,42 +109,40 @@ pub(crate) async fn edit_sent(
         opened,
     };
     if super::acp::start(
-        this,
-        &thread,
+        handle,
+        &id,
         super::conversation::Start::Again,
         Open::Edit(edit),
-        cx,
     )
     .await
     .is_err()
     {
-        return abandon_edit(this, &id, was_running, None, cx).await;
+        return abandon_edit(handle, &id, was_running, None).await;
     }
     match waited.recv().await {
         Ok(EditOutcome::Opened) => Ok(OpResult::Done),
         Ok(EditOutcome::FailedBeforeRewind(reason)) => {
-            abandon_edit(this, &id, was_running, Some(reason), cx).await
+            abandon_edit(handle, &id, was_running, Some(reason)).await
         }
         Ok(EditOutcome::FailedAfterRewind(reason)) => Err(OpError::Failed(format!(
             "the conversation rewound, but the edited message could not be sent: {reason}"
         ))),
-        Err(_) => abandon_edit(this, &id, was_running, None, cx).await,
+        Err(_) => abandon_edit(handle, &id, was_running, None).await,
     }
 }
 
 async fn edit_target(
-    this: &WeakEntity<Workspace>,
+    handle: &WorkspaceHandle,
     id: &ThreadId,
     seq: u64,
     text: &str,
-    cx: &mut AsyncApp,
 ) -> Result<(
     kg_domain::Conversation,
     Option<kg_domain::Cursor>,
     u64,
     Vec<kg_domain::Attachment>,
 )> {
-    let database = crate::workspace::database(this, cx)?;
+    let database = handle.database()?;
     let lookup = id.clone();
     let events = database
         .call(move |store| {
@@ -196,17 +189,16 @@ async fn edit_target(
 }
 
 async fn abandon_edit(
-    this: &WeakEntity<Workspace>,
+    handle: &WorkspaceHandle,
     id: &ThreadId,
     was_running: bool,
     reason: Option<String>,
-    cx: &mut AsyncApp,
 ) -> Result<OpResult> {
-    super::queue::release(this, id, cx);
+    super::queue::release(handle, id);
     if was_running {
-        let _ = super::start::start_again(this, id.clone(), cx).await;
-    } else if let Ok(thread) = crate::workspace::thread(this, id, cx) {
-        let _ = super::status::status(this, &thread, ThreadStatus::Idle, cx).await;
+        let _ = super::start::start_again(handle, id.clone()).await;
+    } else if handle.thread(id).is_ok() {
+        let _ = super::status::status(handle, id, ThreadStatus::Idle).await;
     }
     Err(match reason {
         Some(reason) => OpError::Failed(format!(
@@ -219,16 +211,15 @@ async fn abandon_edit(
 }
 
 async fn fork_start(
-    this: &WeakEntity<Workspace>,
+    handle: &WorkspaceHandle,
     id: &ThreadId,
     after: Option<u64>,
-    cx: &mut AsyncApp,
 ) -> Result<(
     kg_domain::Conversation,
     Option<u64>,
     Option<kg_domain::Cursor>,
 )> {
-    let database = crate::workspace::database(this, cx)?;
+    let database = handle.database()?;
     let conversation = database
         .conversation(id)
         .await?
@@ -289,10 +280,10 @@ async fn fork_start(
             if let Some(cursor) = cursor {
                 Some(cursor)
             } else {
-                let whole_session = crate::workspace::thread(this, id, cx)?
-                    .read_with(cx, |thread, _| {
-                        matches!(thread.forks(), kg_domain::Forks::Session { .. })
-                    });
+                let thread = handle.thread(id)?;
+                let whole_session = handle.read_entity(&thread, |thread, _| {
+                    matches!(thread.forks(), kg_domain::Forks::Session { .. })
+                });
                 if whole_session {
                     return Err(OpError::Invalid(
                         "this agent cannot fork before that message".into(),
@@ -307,14 +298,13 @@ async fn fork_start(
 }
 
 pub(crate) async fn continue_in_new(
-    this: &WeakEntity<Workspace>,
+    handle: &WorkspaceHandle,
     id: ThreadId,
     after: Option<u64>,
     title: Option<String>,
-    cx: &mut AsyncApp,
 ) -> Result<OpResult> {
-    let thread = crate::workspace::thread(this, &id, cx)?;
-    let record = thread.read_with(cx, |thread, _| thread.record.clone());
+    let thread = handle.thread(&id)?;
+    let record = handle.read_entity(&thread, |thread, _| thread.record.clone());
     if record.link != Link::Acp {
         return Err(OpError::Invalid(
             "only a chat can continue in a new thread".into(),
@@ -325,13 +315,13 @@ pub(crate) async fn continue_in_new(
             "restore the thread before continuing it".into(),
         ));
     }
-    let cannot_fork = thread.read_with(cx, |thread, _| {
+    let cannot_fork = handle.read_entity(&thread, |thread, _| {
         matches!(thread.forks(), kg_domain::Forks::None)
     });
-    let (conversation, next, cursor) = fork_start(this, &id, after, cx).await?;
+    let (conversation, next, cursor) = fork_start(handle, &id, after).await?;
     if next.is_none() {
-        let open = thread.read_with(cx, |thread, _| thread.turn.open());
-        if open || queue::draining(this, &id, cx) {
+        let open = handle.read_entity(&thread, |thread, _| thread.turn.open());
+        if open || queue::draining(handle, &id) {
             return Err(OpError::Invalid("wait for the reply to end".into()));
         }
     }
@@ -362,7 +352,7 @@ pub(crate) async fn continue_in_new(
         prompt_file: None,
         metadata: None,
     };
-    let mut prepared = super::run::prepare(this, run, cx).await?;
+    let mut prepared = super::run::prepare(handle, run).await?;
     prepared.environment = crate::environment::Prepared::Inherit(environment);
     prepared.title_locked = name.1;
     let fallback = cursor.is_none() && cannot_fork;
@@ -389,5 +379,5 @@ pub(crate) async fn continue_in_new(
             )
         },
     });
-    super::run::commit(this, prepared, cx).await
+    super::run::commit(handle, prepared).await
 }

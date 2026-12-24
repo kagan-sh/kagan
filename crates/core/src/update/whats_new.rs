@@ -1,5 +1,3 @@
-use gpui::Context;
-
 use super::Updater;
 #[cfg(any(test, feature = "test"))]
 use super::notes::CachedNotes;
@@ -35,14 +33,12 @@ impl Updater {
             && self.seen.as_deref() != Some(version.as_str())
     }
 
-    /// Marks this version's release notes as seen and remembers that choice.
-    pub fn mark_whats_new_seen(&mut self, cx: &mut Context<Self>) {
+    pub(crate) fn mark_seen(&mut self) -> bool {
         let version = self.version();
         if self.seen.as_deref() == Some(version.as_str()) {
-            return;
+            return false;
         }
         self.seen = Some(version.clone());
-        cx.notify();
         let database = self.database.clone();
         let runtime = self.runtime.clone();
         runtime
@@ -58,18 +54,13 @@ impl Updater {
                 }
             })
             .detach();
+        true
     }
 
     #[cfg(any(test, feature = "test"))]
-    pub fn use_whats_new(
-        &mut self,
-        markdown: Option<String>,
-        seen: Option<String>,
-        cx: &mut Context<Self>,
-    ) {
+    pub(crate) fn set_whats_new(&mut self, markdown: Option<String>, seen: Option<String>) {
         let version = self.version();
         self.notes = markdown.map(|markdown| CachedNotes { version, markdown });
         self.seen = seen;
-        cx.notify();
     }
 }

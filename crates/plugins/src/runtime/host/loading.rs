@@ -1,7 +1,8 @@
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
+use std::sync::Arc;
 
-use gpui::{App, AppContext as _, AsyncApp, Context, Entity, Task, WeakEntity};
+use gpui::{App, AsyncApp, Context, Task, WeakEntity};
 use kg_domain::{OpError, PluginId};
 use serde_json::Value;
 
@@ -16,7 +17,7 @@ use crate::{Level, Result, area, downloads, process, secret, sidecar};
 struct Prepared {
     modules: Vec<HostModule>,
     fetch: Vec<manifest::Fetch>,
-    processes: Entity<process::Processes>,
+    processes: Arc<process::Processes>,
     downloads: downloads::Downloads,
     sidecar: sidecar::Sidecar,
     watches: crate::runtime::watch::Watches,
@@ -74,7 +75,7 @@ impl Active {
         for fetch in &powers.fetch {
             fetch.kind().map_err(|error| failed(&error))?;
         }
-        let processes = cx.new(|_| process::Processes::default());
+        let processes = Arc::new(process::Processes::default());
         let downloads = downloads::Downloads::default();
         let registry = crate::runtime::watch::Watches::new();
         let sidecar = sidecar::Sidecar::new(
@@ -83,6 +84,7 @@ impl Active {
             &self.grant,
             secrets.clone(),
             processes.clone(),
+            crate::runtime::app_runtime(cx),
         );
         let bound = modules::Bound {
             grant: &self.grant,
@@ -156,7 +158,7 @@ struct ScriptLoaded {
     bridge: Bridge,
     wakeup: async_channel::Receiver<()>,
     jobs: Rc<Jobs>,
-    processes: Entity<process::Processes>,
+    processes: Arc<process::Processes>,
     downloads: downloads::Downloads,
     sidecar: sidecar::Sidecar,
     watches: crate::runtime::watch::Watches,
@@ -185,7 +187,8 @@ fn start_script(
         secrets,
     } = in_flight;
     let (bridge, wakeup) = Bridge::new();
-    let log = secret::sink(cx, id.clone(), secrets.clone());
+    let runtime = crate::runtime::app_runtime(cx);
+    let log = secret::sink(&runtime, id.clone(), secrets.clone());
     let mut script_modules = kg_script::HostModules::new().data_dir(&data).log(log);
     for module in modules {
         script_modules = script_modules.module(module.bind(&bridge));
@@ -207,9 +210,7 @@ fn start_script(
             watches,
         }),
         Err(error) => {
-            processes.update(cx, |processes, _| {
-                processes.close();
-            });
+            processes.close();
             downloads.close();
             watches.close(&watcher);
             Err(error.to_string())
@@ -364,6 +365,7 @@ impl PluginHost {
                 "plugin {id} was unloaded while loading"
             )));
         }
+        let runtime = crate::runtime::async_runtime(cx);
         let waiters = this
             .update(cx, |host, cx| {
                 let waiters = host
@@ -373,7 +375,8 @@ impl PluginHost {
                     .map_or_else(Vec::new, |loading| loading.waiters);
                 host.command_states.remove(id);
                 host.warnings.insert(id.clone(), message.clone());
-                host.secrets.note_later(id, Level::Error, &message, cx);
+                host.secrets
+                    .note_later(id, Level::Error, &message, &runtime);
                 if let Some(strip) = crate::PluginStrip::global(cx) {
                     strip.update(cx, |strip, cx| strip.clear(id, cx));
                 }
@@ -408,9 +411,7 @@ impl PluginHost {
                 downloads,
                 ..
             } = loaded;
-            processes.update(cx, |processes, _| {
-                processes.close();
-            });
+            processes.close();
             downloads.close();
             return Err(unloaded());
         }
@@ -432,9 +433,7 @@ impl PluginHost {
                 .is_some_and(|loading| loading.generation == generation)
         }) else {
             sidecar.close();
-            processes.update(cx, |processes, _| {
-                processes.close();
-            });
+            processes.close();
             downloads.close();
             watches.close(&watcher);
             return Err(unloaded());

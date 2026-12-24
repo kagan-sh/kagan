@@ -658,7 +658,7 @@ fn a_page_keeps_sixty_four_requests_in_flight() {
 #[gpui::test]
 fn an_empty_panel_pool_does_not_create_a_global_for_make_room(cx: &mut gpui::TestAppContext) {
     cx.update(|cx| {
-        super::native::make_room(cx);
+        super::native::make_room(gpui::WindowId::from(1), cx);
         assert!(
             !cx.has_global::<Pages>(),
             "make_room created the pages global with no page ever shown"
