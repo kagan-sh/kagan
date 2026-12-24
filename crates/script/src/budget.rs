@@ -6,10 +6,11 @@ use std::{
 
 use rquickjs::{Ctx, Error as JsError, JobError, Runtime, Value as JsValue};
 
-use crate::ScriptError;
+use crate::{ScriptError, clock::thread_cpu_time};
 
 pub(crate) struct Budget {
-    deadline: Option<Instant>,
+    cpu_deadline: Option<Duration>,
+    wall_deadline: Option<Instant>,
     interrupted: bool,
 }
 
@@ -17,7 +18,8 @@ pub(crate) type SharedBudget = Rc<RefCell<Budget>>;
 
 pub(crate) fn shared() -> SharedBudget {
     Rc::new(RefCell::new(Budget {
-        deadline: None,
+        cpu_deadline: None,
+        wall_deadline: None,
         interrupted: false,
     }))
 }
@@ -25,25 +27,39 @@ pub(crate) fn shared() -> SharedBudget {
 pub(crate) fn install(runtime: &Runtime, budget: SharedBudget) {
     runtime.set_interrupt_handler(Some(Box::new(move || {
         let mut state = budget.borrow_mut();
-        match state.deadline {
-            Some(deadline) if Instant::now() >= deadline => {
-                state.interrupted = true;
-                true
-            }
-            _ => false,
+        let expired = state
+            .wall_deadline
+            .is_some_and(|deadline| Instant::now() >= deadline)
+            || state
+                .cpu_deadline
+                .zip(thread_cpu_time())
+                .is_some_and(|(deadline, now)| now >= deadline);
+        if expired {
+            state.interrupted = true;
         }
+        expired
     })));
 }
 
-pub(crate) fn arm(budget: &SharedBudget, limit: Duration) {
+pub(crate) fn arm(budget: &SharedBudget, limit: Duration, wall: Duration) {
     let mut state = budget.borrow_mut();
-    state.deadline = Some(Instant::now() + limit);
+    let started = thread_cpu_time();
+    state.cpu_deadline = started.map(|started| started + limit);
+    state.wall_deadline = Some(
+        Instant::now()
+            + if started.is_some() {
+                wall.max(limit)
+            } else {
+                limit
+            },
+    );
     state.interrupted = false;
 }
 
 pub(crate) fn disarm(budget: &SharedBudget) -> bool {
     let mut state = budget.borrow_mut();
-    state.deadline = None;
+    state.cpu_deadline = None;
+    state.wall_deadline = None;
     std::mem::replace(&mut state.interrupted, false)
 }
 

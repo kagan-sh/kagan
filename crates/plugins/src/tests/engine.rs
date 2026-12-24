@@ -412,7 +412,7 @@ fn a_450ms_interval_plugin_fails_within_the_window_while_a_job_is_served(cx: &mu
 fn a_plugin_over_the_foreground_share_is_stopped_with_a_plain_reason(cx: &mut TestAppContext) {
     let hog = hog_plugin(
         "dev.test.hog",
-        "setInterval(() => { const t = Date.now(); while (Date.now() - t < 20) {} }, 0);",
+        "setInterval(() => { let total = 0; for (let i = 0; i < 400000; i++) total = (total + i * 3) | 0; if (total === -1) throw new Error(); }, 0);",
         true,
     );
     open(cx, &[installed_at(hog.path())]);
