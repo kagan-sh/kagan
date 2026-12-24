@@ -208,15 +208,35 @@ alive || fail "the app exited before the end of the run"
 stop_app
 
 base_path=$PATH
+base_home=${HOME:-}
+base_shell=${SHELL:-}
 for scene in $scenes; do
   scene_dir=$(new_app_dir)
   PATH=$base_path
-  case " chat " in
-  *" $scene "*)
+  if [ -n "$base_home" ]; then
+    HOME=$base_home
+    export HOME
+  fi
+  if [ -n "$base_shell" ]; then
+    SHELL=$base_shell
+    export SHELL
+  fi
+  case " $scene " in
+  *" chat "*)
     mkdir -p "$scene_dir/bin"
     printf '#!/bin/sh\nexec "%s" "%s/scripts/acp-standin.py" "$@"\n' "$py" "$PWD" >"$scene_dir/bin/opencode"
     chmod +x "$scene_dir/bin/opencode"
     PATH=$scene_dir/bin:$base_path
+    ;;
+  *" usage "*|*" usage-sign-in "*)
+    mkdir -p "$scene_dir/bin" "$scene_dir/xdg" "$scene_dir/home"
+    XDG_DATA_HOME=$scene_dir/xdg
+    CODEX_HOME=$scene_dir/no-codex
+    HOME=$scene_dir/home
+    SHELL=/bin/sh
+    KG_USAGE_OPENCODE_URL=http://127.0.0.1:47833
+    export XDG_DATA_HOME CODEX_HOME HOME SHELL KG_USAGE_OPENCODE_URL
+    PATH=$scene_dir/bin:/usr/bin:/bin:/usr/sbin:/sbin
     ;;
   esac
   export PATH
