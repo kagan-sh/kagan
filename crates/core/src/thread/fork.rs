@@ -56,7 +56,7 @@ pub(crate) async fn edit_sent(
         ));
     }
     if requester.is_some() {
-        let _ = edit_target(handle, &id, seq, &text).await?;
+        edit_target(handle, &id, seq, &text).await?;
         handle
             .approve(
                 Some(id.clone()),
@@ -71,6 +71,8 @@ pub(crate) async fn edit_sent(
             ));
         }
     }
+    super::queue::edit_ready(handle, &id)?;
+    edit_target(handle, &id, seq, &text).await?;
     super::queue::hold_for_edit(handle, &id)?;
     let (opened, waited) = async_channel::bounded(1);
     let (edit, was_running) = match ready_edit(handle, &id, seq, &text, opened).await {
@@ -80,6 +82,7 @@ pub(crate) async fn edit_sent(
             return Err(error);
         }
     };
+    let rewound = edit.rewound.clone();
     if super::acp::start(
         handle,
         &id,
@@ -105,7 +108,28 @@ pub(crate) async fn edit_sent(
                 "the conversation rewound, but the edited message could not be sent: {reason}"
             )))
         }
-        Err(_) => abandon_edit(handle, &id, was_running, None).await,
+        Err(_) => {
+            stopped_edit(
+                handle,
+                &id,
+                rewound.load(std::sync::atomic::Ordering::Acquire),
+            )
+            .await
+        }
+    }
+}
+
+async fn stopped_edit(handle: &WorkspaceHandle, id: &ThreadId, rewound: bool) -> Result<OpResult> {
+    release_edit(handle, id).await;
+    if rewound {
+        Err(OpError::Failed(
+            "the conversation rewound, but the edited message could not be sent: the agent was stopped"
+                .into(),
+        ))
+    } else {
+        Err(OpError::Failed(
+            "the agent was stopped while editing; nothing changed".into(),
+        ))
     }
 }
 
@@ -134,6 +158,7 @@ async fn ready_edit(
         text: text.to_owned(),
         attachments,
         opened,
+        rewound: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
     };
     Ok((edit, was_running))
 }
@@ -149,6 +174,7 @@ async fn edit_target(
     u64,
     Vec<kg_domain::Attachment>,
 )> {
+    handle.hold(crate::workspace::Hold::EditTarget).await;
     let database = handle.database()?;
     let lookup = id.clone();
     let events = database
@@ -197,13 +223,10 @@ async fn edit_target(
 
 pub(crate) async fn release_edit(handle: &WorkspaceHandle, id: &ThreadId) {
     super::queue::release(handle, id);
-    let active = handle
-        .read_thread(id, |thread| thread.record.status == ThreadStatus::Active)
-        .unwrap_or(false);
-    if active {
-        super::queue::drain(handle, id).await;
-    } else {
-        super::queue::begin_drain(handle, id);
+    match handle.read_thread(id, |thread| thread.record.status).ok() {
+        Some(ThreadStatus::Active) => super::queue::drain(handle, id).await,
+        Some(ThreadStatus::Starting) => super::queue::begin_drain(handle, id),
+        _ => {}
     }
 }
 

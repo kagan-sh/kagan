@@ -9,6 +9,7 @@ pub(crate) struct Queue {
     next: u64,
     rows: Vec<QueuedMessage>,
     pub(super) state: DrainState,
+    ending: bool,
 }
 
 #[derive(Default, Clone, Copy, PartialEq, Eq)]
@@ -38,7 +39,7 @@ impl Queue {
     }
 
     pub(crate) fn draining(&self) -> bool {
-        self.state != DrainState::Idle
+        self.state != DrainState::Idle || self.ending
     }
 
     pub(super) fn restored(&mut self, row: QueuedMessage) {
@@ -116,8 +117,17 @@ impl Queue {
         };
     }
 
+    pub(super) fn begin_end(&mut self) {
+        self.ending = true;
+        self.begin_drain();
+    }
+
+    pub(super) fn end_saved(&mut self) {
+        self.ending = false;
+    }
+
     pub(super) fn take_front(&mut self) -> Next {
-        if self.state == DrainState::Sending || self.state == DrainState::Held {
+        if self.state == DrainState::Sending || self.state == DrainState::Held || self.ending {
             return Next::Busy;
         }
         if self.rows.is_empty() {

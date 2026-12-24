@@ -52,6 +52,8 @@ pub(super) async fn session_opened(
                 }],
             )
             .await?;
+        edit.rewound
+            .store(true, std::sync::atomic::Ordering::Release);
     }
     let Opened {
         session,

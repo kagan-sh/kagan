@@ -100,6 +100,33 @@ pub(crate) fn begin_drain(handle: &WorkspaceHandle, id: &ThreadId) {
     });
 }
 
+pub(crate) struct Ending {
+    handle: WorkspaceHandle,
+    id: ThreadId,
+}
+
+impl Drop for Ending {
+    fn drop(&mut self) {
+        let _ = self.handle.update(|workspace, _| {
+            if let Some(run) = workspace.runs.get_mut(&self.id) {
+                run.queue.end_saved();
+            }
+        });
+    }
+}
+
+pub(crate) fn begin_end(handle: &WorkspaceHandle, id: &ThreadId) -> Ending {
+    let _ = handle.update(|workspace, _| {
+        if let Some(run) = workspace.runs.get_mut(id) {
+            run.queue.begin_end();
+        }
+    });
+    Ending {
+        handle: handle.clone(),
+        id: id.clone(),
+    }
+}
+
 fn chat(handle: &WorkspaceHandle, id: &ThreadId) -> Result<()> {
     let link = handle.read_thread(id, |thread| thread.record.link)?;
     if link == Link::Acp {
@@ -196,17 +223,26 @@ pub(crate) fn release(handle: &WorkspaceHandle, id: &ThreadId) {
     });
 }
 
+fn edit_check(queue: &Queue) -> Result<()> {
+    if queue.state == DrainState::Sending {
+        return Err(OpError::Invalid(
+            "a waiting message is being sent; try again".into(),
+        ));
+    }
+    if queue.state == DrainState::Held {
+        return Err(OpError::Invalid("an edit is already starting".into()));
+    }
+    Ok(())
+}
+
+pub(crate) fn edit_ready(handle: &WorkspaceHandle, id: &ThreadId) -> Result<()> {
+    handle.update(|workspace, _| edit_check(&workspace.run_mut(id).queue))?
+}
+
 pub(crate) fn hold_for_edit(handle: &WorkspaceHandle, id: &ThreadId) -> Result<()> {
     handle.update(|workspace, _| {
         let run = workspace.run_mut(id);
-        if run.queue.state == DrainState::Sending {
-            return Err(OpError::Invalid(
-                "a waiting message is being sent; try again".into(),
-            ));
-        }
-        if run.queue.state == DrainState::Held {
-            return Err(OpError::Invalid("an edit is already starting".into()));
-        }
+        edit_check(&run.queue)?;
         run.queue.state = DrainState::Held;
         Ok(())
     })?

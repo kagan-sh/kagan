@@ -6091,14 +6091,63 @@ async fn a_failed_edit_frees_the_thread_for_a_later_edit(cx: &mut TestAppContext
     stop(&id, cx).await;
 }
 
-fn tick_until(cx: &mut TestAppContext, what: &str, mut ready: impl FnMut() -> bool) {
-    for _ in 0..100 {
+fn wait_for_condition(cx: &mut TestAppContext, what: &str, mut ready: impl FnMut() -> bool) {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    loop {
+        cx.run_until_parked();
         if ready() {
             return;
         }
-        assert!(cx.executor().tick(), "no task advanced {what}");
+        assert!(std::time::Instant::now() < deadline, "{what}");
+        cx.executor()
+            .advance_clock(std::time::Duration::from_millis(20));
+        std::thread::sleep(std::time::Duration::from_millis(10));
     }
-    panic!("{what} did not happen");
+}
+
+fn wait_step(
+    cx: &mut TestAppContext,
+    entered: &async_channel::Receiver<()>,
+    editing: &crate::RuntimeTask<crate::host::database::Result<OpResult>>,
+    what: &str,
+) {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    loop {
+        cx.run_until_parked();
+        if entered.try_recv().is_ok() {
+            return;
+        }
+        assert!(!editing.is_ready(), "the edit settled before {what}");
+        assert!(std::time::Instant::now() < deadline, "{what}");
+        cx.executor()
+            .advance_clock(std::time::Duration::from_millis(20));
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+}
+
+fn hold_step(
+    fixture: &Fixture,
+    which: crate::workspace::Hold,
+    cx: &mut TestAppContext,
+) -> (async_channel::Sender<()>, async_channel::Receiver<()>) {
+    let (release, held) = async_channel::bounded(1);
+    let (reached, entered) = async_channel::bounded(1);
+    cx.update(|cx| {
+        fixture.workspace.update(cx, |workspace, _| {
+            workspace.holds.insert(which, held);
+            workspace.hold_reached.insert(which, reached);
+        });
+    });
+    (release, entered)
+}
+
+fn drop_step(fixture: &Fixture, which: crate::workspace::Hold, cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        fixture.workspace.update(cx, |workspace, _| {
+            workspace.holds.remove(&which);
+            workspace.hold_reached.remove(&which);
+        });
+    });
 }
 
 #[gpui::test]
@@ -6109,49 +6158,314 @@ async fn an_edit_refused_while_a_message_waits_sends_it_once_and_frees_the_threa
     let agent = fork_agent(
         &["ses_edit_wait"],
         &[
-            turn(&["first"], "end_turn"),
+            holding(),
             turn(&["later reply"], "end_turn"),
             turn(&["edited reply"], "end_turn"),
         ],
     );
     let id = started(&fixture, &agent, cx).await;
     send(&id, "one", cx).await;
-    wait_for(&id, |kinds| ended(kinds, TurnOutcome::Completed), cx).await;
-    wait_for_points(&fixture, &id, cx);
-    let before = thread(&id, cx).await.status;
-    let handle = fixture.workspace.handle();
-    let editing = dispatch_edit_sent(&id, 9999, "nope", cx);
-    tick_until(cx, "the edit to claim the thread", || {
-        crate::thread::queue::draining(&handle, &id)
-    });
-    let said = cx.update(|cx| {
-        Workspace::dispatch(
-            Op::Thread(ThreadOp::Send {
-                id: id.clone(),
-                text: Some("later".into()),
-                file: None,
-            }),
-            cx,
-        )
-    });
-    tick_until(cx, "the waiting send", || said.is_ready());
-    let OpResult::Text(told) = said.await.unwrap() else {
-        panic!("a send during the refused edit queues")
+    wait_for_turn(&id, cx).await;
+    let OpResult::Text(told) = said(&id, "later", cx).await else {
+        panic!("a send while a reply runs queues")
     };
     assert!(told.contains("Queued"), "{told}");
+    wait_for_condition(cx, "the agent never took its turn", || {
+        agent.path("turns-taken").exists()
+    });
+    wait_for_points(&fixture, &id, cx);
+    std::fs::write(agent.path("modes"), "fork\ncursors\nrefuse_fork\n").unwrap();
+    let (release, entered) = hold_step(&fixture, crate::workspace::Hold::Start, cx);
+    let edit = user_rows(&id, cx).await[0].0;
+    let editing = dispatch_edit_sent(&id, edit, "one edited", cx);
+    wait_step(cx, &entered, &editing, "the edit start hold");
+    release.send(()).await.unwrap();
+    wait_step(cx, &entered, &editing, "the old session start hold");
+    assert_eq!(thread(&id, cx).await.status, ThreadStatus::Starting);
+    assert_eq!(waiting(&rows(&id, cx).await), ["later"]);
+    drop_step(&fixture, crate::workspace::Hold::Start, cx);
+    release.send(()).await.unwrap();
+    drive(&editing, cx);
+    let Err(OpError::Failed(error)) = editing.await else {
+        panic!("a refused fork fails the edit")
+    };
+    assert!(error.contains("could not edit"), "{error}");
+    wait_for(&id, |kinds| agent_said(kinds).contains("later reply"), cx).await;
+    assert_eq!(users(&kinds_of(&id, cx).await), ["one", "later"]);
+    assert!(rows(&id, cx).await.is_empty(), "the row goes once");
+    assert_eq!(thread(&id, cx).await.status, ThreadStatus::Active);
+    std::fs::write(agent.path("modes"), "fork\ncursors\n").unwrap();
+    let edit = user_rows(&id, cx).await[0].0;
+    edit_sent(&id, edit, "one edited", cx).await;
+    wait_for(&id, |kinds| agent_said(kinds).contains("edited reply"), cx).await;
+    assert_eq!(users(&kinds_of(&id, cx).await), ["one edited"]);
+    stop(&id, cx).await;
+}
+
+#[gpui::test]
+async fn a_bad_edit_is_refused_before_it_claims_the_queue(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let agent = fork_agent(&["ses_bad_seq"], &[turn(&["first"], "end_turn")]);
+    let id = started(&fixture, &agent, cx).await;
+    send(&id, "one", cx).await;
+    wait_for(&id, |kinds| ended(kinds, TurnOutcome::Completed), cx).await;
+    let (release, entered) = hold_step(&fixture, crate::workspace::Hold::EditTarget, cx);
+    let editing = dispatch_edit_sent(&id, 9999, "nope", cx);
+    entered.recv().await.unwrap();
+    let handle = fixture.workspace.handle();
+    assert!(
+        !crate::thread::queue::draining(&handle, &id),
+        "a bad edit must not hold the queue while it validates its target"
+    );
+    drop_step(&fixture, crate::workspace::Hold::EditTarget, cx);
+    release.send(()).await.unwrap();
     drive(&editing, cx);
     let Err(OpError::NotFound(error)) = editing.await else {
         panic!("a bad seq is refused")
     };
     assert!(error.contains("9999"), "{error}");
-    assert_eq!(thread(&id, cx).await.status, before);
-    wait_for(&id, |kinds| agent_said(kinds).contains("later reply"), cx).await;
-    assert_eq!(users(&kinds_of(&id, cx).await), ["one", "later"]);
-    assert!(rows(&id, cx).await.is_empty(), "the row goes once");
+    assert!(!crate::thread::queue::draining(&handle, &id));
+    stop(&id, cx).await;
+}
+
+#[gpui::test]
+async fn a_waiting_message_waits_for_a_turn_end_to_be_saved_before_it_is_released(
+    cx: &mut TestAppContext,
+) {
+    let fixture = Fixture::new(cx).await;
+    let agent = fork_agent(
+        &["ses_end_saved"],
+        &[
+            holding(),
+            turn(&["two reply"], "end_turn"),
+            turn(&["three reply"], "end_turn"),
+        ],
+    );
+    let id = started(&fixture, &agent, cx).await;
+    send(&id, "one", cx).await;
+    wait_for_turn(&id, cx).await;
+    said(&id, "two", cx).await;
+    said(&id, "three", cx).await;
+    let (release, entered) = hold_step(&fixture, crate::workspace::Hold::TurnEnd, cx);
+    let handle = fixture.workspace.handle();
+    crate::thread::queue::hold_for_edit(&handle, &id).unwrap();
+    op(Op::Thread(ThreadOp::Cancel { id: id.clone() }), cx)
+        .await
+        .unwrap();
+    entered.recv().await.unwrap();
+    crate::thread::release_edit(&handle, &id).await;
+    cx.run_until_parked();
+    assert_eq!(waiting(&rows(&id, cx).await), ["two", "three"]);
+    let kinds = kinds_of(&id, cx).await;
+    assert_eq!(users(&kinds), ["one"]);
+    assert!(
+        !kinds
+            .iter()
+            .any(|kind| matches!(kind, EventKind::TurnEnded { .. })),
+        "the turn end is not saved yet: {kinds:?}"
+    );
+    drop_step(&fixture, crate::workspace::Hold::TurnEnd, cx);
+    release.send(()).await.unwrap();
+    wait_for(&id, |kinds| agent_said(kinds).contains("three reply"), cx).await;
+    let kinds = kinds_of(&id, cx).await;
+    assert_eq!(users(&kinds), ["one", "two", "three"]);
+    let ended_at = kinds
+        .iter()
+        .position(|kind| {
+            matches!(
+                kind,
+                EventKind::TurnEnded {
+                    outcome: TurnOutcome::Interrupted,
+                    ..
+                }
+            )
+        })
+        .expect("the interrupted turn end");
+    let second_start = kinds
+        .iter()
+        .enumerate()
+        .filter(|(_, kind)| matches!(kind, EventKind::TurnStarted))
+        .nth(1)
+        .map(|(at, _)| at)
+        .expect("the second turn");
+    assert!(
+        ended_at < second_start,
+        "the turn end is saved before the next message starts: {kinds:?}"
+    );
+    stop(&id, cx).await;
+}
+
+#[gpui::test]
+async fn stop_during_an_edit_before_the_rewind_keeps_the_agent_stopped(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let agent = fork_agent(
+        &["ses_stop_before"],
+        &[
+            turn(&["first"], "end_turn"),
+            turn(&["later reply"], "end_turn"),
+        ],
+    );
+    let id = started(&fixture, &agent, cx).await;
+    send(&id, "one", cx).await;
+    wait_for(&id, |kinds| ended(kinds, TurnOutcome::Completed), cx).await;
+    wait_for_points(&fixture, &id, cx);
+    std::fs::write(agent.path("modes"), "hang_init\n").unwrap();
+    std::fs::remove_file(agent.path("pid")).ok();
+    let handle = fixture.workspace.handle();
     let edit = user_rows(&id, cx).await[0].0;
-    edit_sent(&id, edit, "one edited", cx).await;
-    wait_for(&id, |kinds| agent_said(kinds).contains("edited reply"), cx).await;
-    assert_eq!(users(&kinds_of(&id, cx).await), ["one edited"]);
+    let editing = dispatch_edit_sent(&id, edit, "one edited", cx);
+    wait_for_condition(cx, "the edit never started a new agent", || {
+        std::fs::read_to_string(agent.path("pid"))
+            .ok()
+            .is_some_and(|text| text.trim().parse::<u32>().is_ok())
+            && handle
+                .update(|workspace, _| workspace.runs.get(&id).is_some_and(|run| run.acp.is_some()))
+                .unwrap_or(false)
+    });
+    let OpResult::Text(told) = said(&id, "later", cx).await else {
+        panic!("a send while the edit starts queues")
+    };
+    assert!(told.contains("Queued"), "{told}");
+    op(Op::Thread(ThreadOp::Stop { id: id.clone() }), cx)
+        .await
+        .unwrap();
+    drive(&editing, cx);
+    let Err(OpError::Failed(error)) = editing.await else {
+        panic!("stopping the edit fails it")
+    };
+    assert!(error.contains("nothing changed"), "{error}");
+    assert!(!error.contains("rewound"), "{error}");
+    assert_eq!(thread(&id, cx).await.status, ThreadStatus::Idle);
+    cx.run_until_parked();
+    assert_eq!(waiting(&rows(&id, cx).await), ["later"]);
+    let kinds = kinds_of(&id, cx).await;
+    assert_eq!(users(&kinds), ["one"]);
+    assert_eq!(
+        count(&kinds, |kind| matches!(kind, EventKind::TurnStarted)),
+        1
+    );
+}
+
+#[gpui::test]
+async fn stop_during_an_edit_after_the_rewind_says_it_rewound_and_keeps_the_agent_stopped(
+    cx: &mut TestAppContext,
+) {
+    let fixture = Fixture::new(cx).await;
+    let agent = fork_agent(
+        &["ses_stop_after"],
+        &[
+            turn(&["first"], "end_turn"),
+            turn(&["later reply"], "end_turn"),
+        ],
+    );
+    let id = started(&fixture, &agent, cx).await;
+    send(&id, "one", cx).await;
+    wait_for(&id, |kinds| ended(kinds, TurnOutcome::Completed), cx).await;
+    wait_for_points(&fixture, &id, cx);
+    let (release, entered) = super::hold_refresh(&fixture, cx);
+    let edit = user_rows(&id, cx).await[0].0;
+    let editing = dispatch_edit_sent(&id, edit, "one edited", cx);
+    entered.recv().await.unwrap();
+    let OpResult::Text(told) = said(&id, "later", cx).await else {
+        panic!("a send during the edit queues")
+    };
+    assert!(told.contains("Queued"), "{told}");
+    op(Op::Thread(ThreadOp::Stop { id: id.clone() }), cx)
+        .await
+        .unwrap();
+    drive(&editing, cx);
+    let Err(OpError::Failed(error)) = editing.await else {
+        panic!("stopping the edit fails it")
+    };
+    assert!(error.contains("rewound"), "{error}");
+    assert!(!error.contains("nothing changed"), "{error}");
+    assert_eq!(thread(&id, cx).await.status, ThreadStatus::Idle);
+    cx.run_until_parked();
+    assert_eq!(waiting(&rows(&id, cx).await), ["later"]);
+    let kinds = kinds_of(&id, cx).await;
+    assert!(
+        users(&kinds) == Vec::<String>::new(),
+        "the rewound message is gone and later waits: {kinds:?}"
+    );
+    super::release_refresh(&fixture, &release, cx);
+    cx.run_until_parked();
+    stop(&id, cx).await;
+}
+
+#[gpui::test]
+async fn a_failed_edit_during_the_old_session_start_keeps_new_messages_queued(
+    cx: &mut TestAppContext,
+) {
+    let fixture = Fixture::new(cx).await;
+    let agent = fork_agent(
+        &["ses_edit_old_start"],
+        &[holding(), turn(&["two reply"], "end_turn")],
+    );
+    let id = started(&fixture, &agent, cx).await;
+    send(&id, "one", cx).await;
+    wait_for_turn(&id, cx).await;
+    wait_for_condition(cx, "the agent never took its turn", || {
+        agent.path("turns-taken").exists()
+    });
+    wait_for_points(&fixture, &id, cx);
+    let OpResult::Text(told) = said(&id, "two", cx).await else {
+        panic!("a send while a reply runs queues")
+    };
+    assert!(told.contains("Queued"), "{told}");
+    std::fs::write(agent.path("modes"), "fork\ncursors\nrefuse_fork\n").unwrap();
+    let (release, entered) = hold_step(&fixture, crate::workspace::Hold::Start, cx);
+    let edit = user_rows(&id, cx).await[0].0;
+    let editing = dispatch_edit_sent(&id, edit, "one edited", cx);
+    wait_step(cx, &entered, &editing, "the edit start hold");
+    release.send(()).await.unwrap();
+    wait_step(cx, &entered, &editing, "the old session start hold");
+    std::fs::write(agent.path("modes"), "hang_init\n").unwrap();
+    drop_step(&fixture, crate::workspace::Hold::Start, cx);
+    release.send(()).await.unwrap();
+    drive(&editing, cx);
+    let Err(OpError::Failed(error)) = editing.await else {
+        panic!("a refused fork fails the edit")
+    };
+    assert!(error.contains("could not edit"), "{error}");
+    assert_eq!(thread(&id, cx).await.status, ThreadStatus::Starting);
+    let OpResult::Text(told) = said(&id, "three", cx).await else {
+        panic!("a send while the old session starts waits behind the queue")
+    };
+    assert!(told.contains("Queued"), "{told}");
+    assert_eq!(waiting(&rows(&id, cx).await), ["two", "three"]);
+    stop(&id, cx).await;
+}
+
+#[gpui::test]
+async fn a_failure_after_the_rewind_is_reported_as_after_the_rewind(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let agent = fork_agent(&["ses_rewind_fail"], &[turn(&["first"], "end_turn")]);
+    let id = started(&fixture, &agent, cx).await;
+    send(&id, "one", cx).await;
+    wait_for(&id, |kinds| ended(kinds, TurnOutcome::Completed), cx).await;
+    wait_for_points(&fixture, &id, cx);
+    let edit = user_rows(&id, cx).await[0].0;
+    let db = fixture.dir.path().join("kagan.sqlite3");
+    rusqlite::Connection::open(&db)
+        .unwrap()
+        .execute_batch(
+            "CREATE TRIGGER fail_started BEFORE INSERT ON events
+             WHEN json_extract(NEW.kind, '$.type') = 'started'
+             BEGIN SELECT RAISE(ABORT, 'injected start failure'); END;",
+        )
+        .unwrap();
+    let editing = dispatch_edit_sent(&id, edit, "one edited", cx);
+    drive(&editing, cx);
+    let Err(OpError::Failed(error)) = editing.await else {
+        panic!("a failed start after the rewind fails the edit")
+    };
+    assert!(error.contains("rewound"), "{error}");
+    assert!(error.contains("could not be sent"), "{error}");
+    assert!(!error.contains("nothing changed"), "{error}");
+    rusqlite::Connection::open(&db)
+        .unwrap()
+        .execute_batch("DROP TRIGGER fail_started")
+        .unwrap();
     stop(&id, cx).await;
 }
 
@@ -6232,7 +6546,7 @@ async fn waiting_messages_send_in_order_and_once_after_a_failed_edit_past_the_re
 ) {
     let fixture = Fixture::new(cx).await;
     let agent = Agent::new(
-        &["ses_after_rewind"],
+        &["ses_after_rewind", "ses_after_rewind_edit"],
         &[
             holding(),
             turn(&["two reply"], "end_turn"),
@@ -6255,6 +6569,9 @@ async fn waiting_messages_send_in_order_and_once_after_a_failed_edit_past_the_re
     wait_for_turn(&id, cx).await;
     said(&id, "two", cx).await;
     said(&id, "three", cx).await;
+    wait_for_condition(cx, "the agent never took its turn", || {
+        agent.path("turns-taken").exists()
+    });
     stop_and_wait(&id, cx).await;
     let edit = user_rows(&id, cx).await[0].0;
     write_initialize(&agent, &json!({}));
@@ -6272,6 +6589,45 @@ async fn waiting_messages_send_in_order_and_once_after_a_failed_edit_past_the_re
         "each waiting row sends once"
     );
     stop(&id, cx).await;
+}
+
+#[gpui::test]
+async fn steer_on_a_stopped_thread_after_a_refused_edit_says_the_agent_is_not_running(
+    cx: &mut TestAppContext,
+) {
+    let fixture = Fixture::new(cx).await;
+    let agent = fork_agent(
+        &["ses_steer_stopped"],
+        &[holding(), turn(&["b"], "end_turn")],
+    );
+    let id = started(&fixture, &agent, cx).await;
+    send(&id, "one", cx).await;
+    wait_for_turn(&id, cx).await;
+    said(&id, "two", cx).await;
+    wait_for_points(&fixture, &id, cx);
+    stop_and_wait(&id, cx).await;
+    std::fs::write(agent.path("modes"), "fork\ncursors\nrefuse_fork\n").unwrap();
+    let edit = user_rows(&id, cx).await[0].0;
+    let editing = dispatch_edit_sent(&id, edit, "one edited", cx);
+    drive(&editing, cx);
+    let Err(OpError::Failed(error)) = editing.await else {
+        panic!("a refused fork fails the edit")
+    };
+    assert!(error.contains("could not edit"), "{error}");
+    let row = rows(&id, cx).await[0].id;
+    let refused = op(
+        Op::Thread(ThreadOp::Steer {
+            id: id.clone(),
+            text: None,
+            message: Some(row),
+            attachments: Vec::new(),
+        }),
+        cx,
+    )
+    .await
+    .unwrap_err();
+    assert!(refused.to_string().contains("not running"), "{refused}");
+    assert_eq!(waiting(&rows(&id, cx).await), ["two"]);
 }
 
 #[gpui::test]

@@ -32,6 +32,7 @@ pub(crate) struct Edit {
     pub(crate) text: String,
     pub(crate) attachments: Vec<Attachment>,
     pub(crate) opened: async_channel::Sender<EditOutcome>,
+    pub(crate) rewound: std::sync::Arc<std::sync::atomic::AtomicBool>,
 }
 
 pub(crate) struct Acp {
