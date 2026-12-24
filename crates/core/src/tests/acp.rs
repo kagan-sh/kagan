@@ -5516,6 +5516,29 @@ async fn a_refused_fork_on_a_stopped_thread_stays_idle(cx: &mut TestAppContext) 
     );
 }
 
+/// An edit from a socket client, and the question it raised. Dropping the sender is the client leaving.
+async fn socket_edit(
+    id: &ThreadId,
+    seq: u64,
+    cx: &mut TestAppContext,
+) -> (
+    async_channel::Sender<()>,
+    crate::RuntimeTask<crate::host::database::Result<OpResult>>,
+    kg_domain::PendingInteraction,
+) {
+    let (present, gone) = async_channel::bounded(1);
+    let edit = Op::Thread(ThreadOp::EditSent {
+        id: id.clone(),
+        seq,
+        text: "one edited".into(),
+    });
+    let editing =
+        cx.update(|cx| Workspace::dispatch_for(edit, Some(crate::Requester::new(gone)), cx));
+    cx.run_until_parked();
+    let asked = pending_once(id, cx).await;
+    (present, editing, asked)
+}
+
 #[gpui::test]
 async fn a_refused_edit_reopens_an_agent_that_started_while_the_person_decided(
     cx: &mut TestAppContext,
@@ -5528,20 +5551,7 @@ async fn a_refused_edit_reopens_an_agent_that_started_while_the_person_decided(
     wait_for(&id, |kinds| ended(kinds, TurnOutcome::Completed), cx).await;
     let edit = user_rows(&id, cx).await[0].0;
     stop_and_wait(&id, cx).await;
-    let (_present, gone) = async_channel::bounded::<()>(1);
-    let editing = cx.update(|cx| {
-        Workspace::dispatch_for(
-            Op::Thread(ThreadOp::EditSent {
-                id: id.clone(),
-                seq: edit,
-                text: "one edited".into(),
-            }),
-            Some(crate::Requester::new(gone)),
-            cx,
-        )
-    });
-    cx.run_until_parked();
-    let asked = pending_once(&id, cx).await;
+    let (_present, editing, asked) = socket_edit(&id, edit, cx).await;
     op(Op::Thread(ThreadOp::StartAgain { id: id.clone() }), cx)
         .await
         .unwrap();
@@ -5564,20 +5574,7 @@ async fn a_socket_edit_asks_the_person_and_a_decline_changes_nothing(cx: &mut Te
     send(&id, "one", cx).await;
     wait_for(&id, |kinds| ended(kinds, TurnOutcome::Completed), cx).await;
     let edit = user_rows(&id, cx).await[0].0;
-    let (_present, gone) = async_channel::bounded::<()>(1);
-    let editing = cx.update(|cx| {
-        Workspace::dispatch_for(
-            Op::Thread(ThreadOp::EditSent {
-                id: id.clone(),
-                seq: edit,
-                text: "one edited".into(),
-            }),
-            Some(crate::Requester::new(gone)),
-            cx,
-        )
-    });
-    cx.run_until_parked();
-    let asked = pending_once(&id, cx).await;
+    let (_present, editing, asked) = socket_edit(&id, edit, cx).await;
     answer_question(&id, &asked, "decline", cx).await;
     let Err(OpError::Invalid(error)) = editing.await else {
         panic!("a decline fails the edit")

@@ -668,7 +668,7 @@ fn tokio_work_on_the_workspace_stays_on_one_thread() {
     let workspace = open(&runtime, dir.path());
     let handle = workspace.handle();
     let (sent, names) = async_channel::unbounded();
-    let named = move |sent: async_channel::Sender<Option<String>>| async move {
+    let report = move |sent: async_channel::Sender<Option<String>>| async move {
         for _ in 0..3 {
             let name = std::thread::current().name().map(str::to_owned);
             sent.send(name).await.expect("name is heard");
@@ -676,9 +676,9 @@ fn tokio_work_on_the_workspace_stays_on_one_thread() {
         }
     };
     let (from_handle, from_update) = (sent.clone(), sent);
-    let first = handle.spawn(move |_| named(from_handle));
+    let first = handle.spawn(move |_| report(from_handle));
     handle
-        .update(|_, cx| cx.spawn(move |_| named(from_update)))
+        .update(|_, cx| cx.spawn(move |_| report(from_update)))
         .expect("workspace updates");
     runtime.block_on(first);
     for _ in 0..6 {
