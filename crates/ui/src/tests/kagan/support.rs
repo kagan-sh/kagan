@@ -162,7 +162,7 @@ pub(in crate::tests) fn ui(cx: &mut TestAppContext, op: UiOp) -> Result<OpResult
 
 pub(in crate::tests) fn assert_person_only(result: &Result<OpResult, OpError>) {
     assert!(
-        matches!(result, Err(OpError::Invalid(ref message)) if message == UI_PERSON_ONLY),
+        matches!(result, Err(OpError::Invalid(message)) if message == UI_PERSON_ONLY),
         "{result:?}"
     );
 }
