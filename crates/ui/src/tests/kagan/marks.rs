@@ -6,12 +6,12 @@ use std::time::Duration;
 use gpui::{AnyWindowHandle, AppContext as _, TestAppContext};
 use kg_domain::{Op, OpResult, PluginId, PluginOp};
 
-#[cfg(unix)]
-use super::run_program;
 use super::{
-    click, click_within, focused_of, frames_requested_by_a_draw, label, open, pending, press_key,
-    run_op, run_shell, show_panels, shows, value_of, wait_until, wait_until_reporting,
+    click, click_within, focused_of, label, open, pending, press_key, run_op, run_shell,
+    show_panels, shows, value_of, wait_until, wait_until_reporting,
 };
+#[cfg(unix)]
+use super::{frames_requested_by_a_draw, run_program};
 use crate::tests::plugin::{command_plugin_source, insert_plugin, plugin};
 
 #[cfg(unix)]
