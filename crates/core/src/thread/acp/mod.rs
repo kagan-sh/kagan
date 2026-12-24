@@ -77,30 +77,7 @@ pub(super) async fn start(
     handle.hold(crate::workspace::Hold::Start).await;
     // Taken before the program starts, so what it begins in that moment counts as after the start.
     let at = handle.time()?;
-    let (conversation, fork_from) = stored(handle, &record.id).await?;
-    let (opening, edit) = match open {
-        Open::Stored => (
-            match (conversation, fork_from) {
-                (Some(conversation), _) => Opening::Load(conversation),
-                (None, Some(from)) => Opening::Fork {
-                    source: from.conversation,
-                    cursor: from.cursor,
-                },
-                (None, None) => Opening::New,
-            },
-            None,
-        ),
-        Open::Edit(edit) => (
-            match &edit.cursor {
-                Some(cursor) => Opening::Fork {
-                    source: edit.source.clone(),
-                    cursor: Some(cursor.clone()),
-                },
-                None => Opening::New,
-            },
-            Some(edit),
-        ),
-    };
+    let (opening, edit) = opening(handle, &record.id, open).await?;
     let launch = match launch::launch(handle, &record, &folder, start, opening).await {
         Ok(launch) => launch,
         Err(error) => {
@@ -159,6 +136,37 @@ pub(super) async fn start(
         run.acp_task = Some(consumer);
     })?;
     Ok(())
+}
+
+async fn opening(
+    handle: &WorkspaceHandle,
+    id: &ThreadId,
+    open: Open,
+) -> Result<(Opening, Option<Edit>)> {
+    let (conversation, fork_from) = stored(handle, id).await?;
+    Ok(match open {
+        Open::Stored => (
+            match (conversation, fork_from) {
+                (Some(conversation), _) => Opening::Load(conversation),
+                (None, Some(from)) => Opening::Fork {
+                    source: from.conversation,
+                    cursor: from.cursor,
+                },
+                (None, None) => Opening::New,
+            },
+            None,
+        ),
+        Open::Edit(edit) => (
+            match &edit.cursor {
+                Some(cursor) => Opening::Fork {
+                    source: edit.source.clone(),
+                    cursor: Some(cursor.clone()),
+                },
+                None => Opening::New,
+            },
+            Some(edit),
+        ),
+    })
 }
 
 async fn stored(
