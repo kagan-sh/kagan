@@ -385,24 +385,24 @@ pub fn asks_person(op: &Op) -> bool {
 }
 
 fn plugin_asks_person(op: &PluginOp) -> bool {
-    match op {
+    matches!(
+        op,
         PluginOp::Install { .. }
-        | PluginOp::Remove { .. }
-        | PluginOp::Dev { .. }
-        | PluginOp::Reload { .. }
-        | PluginOp::Update {
-            target: UpdateTarget::One(_),
-            ..
-        } => true,
-        PluginOp::Preview {
-            op: PluginPreviewOp::Start { .. },
-        } => true,
-        PluginOp::Use {
-            id: SlotChoice::Plugin(_),
-            ..
-        } => true,
-        _ => false,
-    }
+            | PluginOp::Remove { .. }
+            | PluginOp::Dev { .. }
+            | PluginOp::Reload { .. }
+            | PluginOp::Update {
+                target: UpdateTarget::One(_),
+                ..
+            }
+            | PluginOp::Preview {
+                op: PluginPreviewOp::Start { .. },
+            }
+            | PluginOp::Use {
+                id: SlotChoice::Plugin(_),
+                ..
+            }
+    )
 }
 
 pub(crate) fn inline(op: &Op, requester: Option<&Requester>) -> bool {
