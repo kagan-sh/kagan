@@ -23,10 +23,10 @@ use kg_kit::component::input::Undo;
 #[cfg(unix)]
 use super::role_of;
 use super::{
-    acp_thread, add_project, bounds_of, chord, click, click_through_driver, disabled, drag_to,
-    filled_with, focused_name, focused_of, frames_requested_by_a_draw, git, hint_of, hover_to,
-    label, open, open_settings, open_then, painted, pending, point_at, press, press_key,
-    refresh_thread as refresh, release, reveal_chat as reveal, right_click, ringed_box,
+    acp_thread, add_project, assert_person_only, bounds_of, chord, click, click_through_driver,
+    disabled, drag_to, filled_with, focused_name, focused_of, frames_requested_by_a_draw, git,
+    hint_of, hover_to, label, open, open_settings, open_then, painted, pending, point_at, press,
+    press_key, refresh_thread as refresh, release, reveal_chat as reveal, right_click, ringed_box,
     ringed_with, row_top, run_shell, scroll_transcript, selected_of, set_preference, show_panels,
     shown, shows, shows_within, thread_record, value_of, visible_of, wait_until,
 };
@@ -4445,17 +4445,13 @@ fn a_held_synthetic_key_does_not_answer_on_the_replay_timer(cx: &mut TestAppCont
     cx.foreground_executor().block_test(imported).unwrap();
     cx.run_until_parked();
 
-    let keyed = super::ui(
+    assert_person_only(super::ui(
         cx,
         UiOp::Key {
             keystroke: "enter".into(),
             window: 0,
         },
-    );
-    assert!(
-        matches!(keyed, Err(OpError::Invalid(ref message)) if message == UI_PERSON_ONLY),
-        "{keyed:?}"
-    );
+    ));
     assert!(
         !cx.update_window(window, |_, window, _| window
             .pending_input_keystrokes()
@@ -4488,17 +4484,13 @@ fn a_held_synthetic_key_does_not_answer_on_the_persons_next_key(cx: &mut TestApp
     cx.foreground_executor().block_test(set).unwrap();
     cx.run_until_parked();
 
-    let keyed = super::ui(
+    assert_person_only(super::ui(
         cx,
         UiOp::Key {
             keystroke: "enter".into(),
             window: 0,
         },
-    );
-    assert!(
-        matches!(keyed, Err(OpError::Invalid(ref message)) if message == UI_PERSON_ONLY),
-        "{keyed:?}"
-    );
+    ));
     cx.simulate_keystrokes(window, "z");
     cx.run_until_parked();
     assert!(

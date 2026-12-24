@@ -8,8 +8,8 @@ use gpui::{AnyWindowHandle, AppContext as _, ElementId, Entity, InputEvent as _,
 use kg_core::{Grid, Workspace};
 use kg_domain::{
     EnvironmentSpec, InteractionOption, Op, OpError, OpResult, PluginOp, PreferenceOp, Project,
-    ProjectId, ProjectKind, Run, ThreadId, ThreadOp, ThreadOptionValue, ThreadStatus, UiOp,
-    Visibility,
+    ProjectId, ProjectKind, Run, ThreadId, ThreadOp, ThreadOptionValue, ThreadStatus,
+    UI_PERSON_ONLY, UiOp, Visibility,
 };
 
 use crate::kagan::Kagan;
@@ -158,6 +158,13 @@ pub(in crate::tests) fn approval_answer(cx: &mut TestAppContext) -> String {
 pub(in crate::tests) fn ui(cx: &mut TestAppContext, op: UiOp) -> Result<OpResult, OpError> {
     let task = cx.update(|cx| Workspace::dispatch(Op::Ui(op), cx));
     cx.foreground_executor().block_test(task)
+}
+
+pub(in crate::tests) fn assert_person_only(result: Result<OpResult, OpError>) {
+    assert!(
+        matches!(result, Err(OpError::Invalid(ref message)) if message == UI_PERSON_ONLY),
+        "{result:?}"
+    );
 }
 
 pub(in crate::tests) fn terminal_focused(
