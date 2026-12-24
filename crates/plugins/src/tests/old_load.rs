@@ -73,35 +73,6 @@ fn an_old_copy_does_not_fail_the_reloaded_one() {
     assert_eq!(bad, 0, "{notes:#?}");
 }
 
-const TITLES: &str = r#"
-import { setCommandTitle } from "kagan/host";
-setInterval(() => { const end = Date.now() + 8; while (Date.now() < end) {} setCommandTitle("go", "OLD"); }, 30);
-"#;
-
-#[test]
-fn an_old_copy_does_not_title_the_reloaded_one() {
-    let mut bad = 0;
-    for round in 0..15u64 {
-        let dir = real_script_plugin(
-            "dev.test.title",
-            &json!({ "commands": [{ "id": "go", "title": "Go" }] }),
-            TITLES,
-        );
-        let live = real_host(&[installed_at(dir.path())]);
-        let id = PluginId("dev.test.title".into());
-        real_load(&live.host, "dev.test.title");
-        std::fs::write(dir.path().join("main.js"), GOOD).unwrap();
-        std::thread::sleep(Duration::from_millis(100 + round));
-        let titled = live.host.read(&()).command_states.contains_key(&id);
-        reload(&live.host, &id).unwrap();
-        std::thread::sleep(Duration::from_millis(100));
-        let left = live.host.read(&()).command_states.contains_key(&id);
-        assert!(titled, "the old copy never set its title");
-        bad += usize::from(left);
-    }
-    assert_eq!(bad, 0, "{bad} of 15 stale titles");
-}
-
 const SPIN_MS: u64 = 35;
 const ROUNDS: usize = 20;
 
@@ -301,6 +272,22 @@ fn an_old_copy_does_not_set_command_state_on_the_reloaded_one() {
     assert!(
         !state.command_states.contains_key(&late.id),
         "the old copy set the new load's command state"
+    );
+}
+
+#[test]
+fn an_old_copy_does_not_title_the_reloaded_one() {
+    let late = late_call(
+        "dev.test.title",
+        &json!({ "commands": [{ "id": "go", "title": "Go" }] }),
+        r#"import { setCommandTitle } from "kagan/host";"#,
+        r#"setCommandTitle("go", "OLD");"#,
+        false,
+    );
+    let state = late.live.host.read(&());
+    assert!(
+        !state.command_states.contains_key(&late.id),
+        "the old copy set the new load's command title"
     );
 }
 
