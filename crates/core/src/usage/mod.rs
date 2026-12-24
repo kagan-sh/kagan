@@ -184,11 +184,6 @@ impl Cache {
     }
 
     #[cfg(any(test, feature = "test"))]
-    pub(crate) fn use_opencode_timeout(&mut self, timeout: Duration) {
-        self.sources.opencode.timeout = timeout;
-    }
-
-    #[cfg(any(test, feature = "test"))]
     pub(crate) fn use_claude_path(&mut self, path: Option<std::ffi::OsString>) {
         self.sources.claude.search = Search::Path { path, home: None };
     }

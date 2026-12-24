@@ -986,6 +986,7 @@ async fn opencode_oauth_shows_three_windows_and_sends_the_org_header(cx: &mut Te
     let json = serde_json::to_string(&view).unwrap();
     assert!(!json.contains("oauth-token-1"));
     assert!(!json.contains("org-secret-1"));
+    assert!(json.contains(r#""provider":"opencode""#), "{json}");
 }
 
 #[gpui::test]

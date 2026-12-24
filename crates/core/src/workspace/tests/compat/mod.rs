@@ -260,12 +260,6 @@ pub fn use_opencode_source<C: ?Sized>(_cx: &mut C, data: Option<std::path::PathB
 }
 
 #[cfg(any(test, feature = "test"))]
-pub fn use_opencode_timeout<C: ?Sized>(cx: &mut C, timeout: Duration) {
-    let _ = cx;
-    let _ = update(|workspace, _| workspace.usage.use_opencode_timeout(timeout));
-}
-
-#[cfg(any(test, feature = "test"))]
 pub fn use_agy_path<C: ?Sized>(
     cx: &mut C,
     path: Option<std::ffi::OsString>,
