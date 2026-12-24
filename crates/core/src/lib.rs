@@ -49,7 +49,7 @@ pub use update::{InstallWhen, Target, Updater, WhatsNew, bundle};
 #[cfg(any(test, feature = "test"))]
 pub use workspace::compat::{
     advance_usage_clock, use_agy_path, use_agy_timeout, use_claude_path, use_claude_timeout,
-    use_codex_source, use_codex_timeout,
+    use_codex_source, use_codex_timeout, use_opencode_source, use_opencode_timeout,
 };
 pub use workspace::entity::{Environment, Project, Thread};
 pub use workspace::waiting::{Approval, Requester};

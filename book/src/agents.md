@@ -41,6 +41,7 @@ Providers:
 - **Claude**: runs your installed `claude` CLI briefly for current limits.
 - **Codex**: reads your local Codex sign-in file and queries `chatgpt.com`.
 - **Antigravity (`agy`)**: runs `agy usage --json` (10-second timeout) and shows 5-hour and weekly percentages and reset times. Hidden without `agy`; shows **Sign in…** when signed out or expired.
+- **OpenCode**: reads your OpenCode sign-in database or `auth.json` and queries `opencode.ai` for plan **Go**'s 5-hour, 7-day and monthly windows. Shows **Sign in…** (which runs `opencode auth login`) when signed out or expired.
 
 Nothing from Usage is saved. Refreshes cache for 2 minutes and throttle to one per 30 seconds. Disable in Settings → General or with `kg preference set usage-limits false`.
 

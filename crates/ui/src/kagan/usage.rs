@@ -129,6 +129,7 @@ impl Usage {
             UsageProvider::Claude => "claude",
             UsageProvider::Codex => "codex login",
             UsageProvider::Agy => "agy login",
+            UsageProvider::OpenCode => "opencode auth login",
         }
         .to_owned();
         let title = format!("Sign in to {}", provider.label());
