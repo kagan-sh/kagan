@@ -7,6 +7,15 @@ use super::run_state::{Run, Shown, StopReason};
 use super::status::{settle, status};
 
 pub(crate) async fn stop(handle: &WorkspaceHandle, id: &ThreadId) -> Result<()> {
+    handle.update(|workspace, _| workspace.run_mut(id).stops += 1)?;
+    end(handle, id).await
+}
+
+pub(super) fn stops(handle: &WorkspaceHandle, id: &ThreadId) -> Result<u64> {
+    handle.update(|workspace, _| workspace.run_mut(id).stops)
+}
+
+pub(super) async fn end(handle: &WorkspaceHandle, id: &ThreadId) -> Result<()> {
     let (running, starting, turn_open) = handle.read_thread(id, |thread| {
         (
             thread.running(),
@@ -20,11 +29,8 @@ pub(crate) async fn stop(handle: &WorkspaceHandle, id: &ThreadId) -> Result<()> 
     }
     if starting {
         handle.update(|workspace, _| {
-            // The program may run before the thread does. One step, so no launch installs between.
+            // The program is running even though the thread is not: Stop ends it here too.
             request_stop(workspace, id);
-            if let Some(thread) = workspace.threads.get_mut(id) {
-                thread.record.status = ThreadStatus::Idle;
-            }
         })?;
         close_open_turn(handle, id, turn_open).await?;
         return status(handle, id, ThreadStatus::Idle).await;

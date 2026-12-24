@@ -232,12 +232,12 @@ pub(crate) fn edit_ready(handle: &WorkspaceHandle, id: &ThreadId) -> Result<()> 
     handle.update(|workspace, _| edit_check(&workspace.run_mut(id).queue))?
 }
 
-pub(crate) fn hold_for_edit(handle: &WorkspaceHandle, id: &ThreadId) -> Result<()> {
+pub(crate) fn hold_for_edit(handle: &WorkspaceHandle, id: &ThreadId) -> Result<u64> {
     handle.update(|workspace, _| {
         let run = workspace.run_mut(id);
         edit_check(&run.queue)?;
         run.queue.state = DrainState::Held;
-        Ok(())
+        Ok(run.stops)
     })?
 }
 

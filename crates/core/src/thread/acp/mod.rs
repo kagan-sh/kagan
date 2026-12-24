@@ -63,6 +63,17 @@ pub(super) async fn start(
 ) -> Result<()> {
     let record = handle.read_thread(id, |thread| thread.record.clone())?;
     let folder = handle.thread_folder(id)?;
+    let stops = match &open {
+        Open::Stored => crate::thread::halt::stops(handle, id)?,
+        Open::Edit(edit) => edit.stops,
+    };
+    let wanted = |workspace: &mut crate::Workspace| {
+        workspace
+            .threads
+            .get(id)
+            .is_some_and(|thread| thread.record.status == kg_domain::ThreadStatus::Starting)
+            && workspace.run_mut(id).stops == stops
+    };
     handle.hold(crate::workspace::Hold::Start).await;
     // Taken before the program starts, so what it begins in that moment counts as after the start.
     let at = handle.time()?;
@@ -93,7 +104,7 @@ pub(super) async fn start(
     let launch = match launch::launch(handle, &record, &folder, start, opening).await {
         Ok(launch) => launch,
         Err(error) => {
-            if !handle.read_thread(id, starting)? {
+            if !handle.update(|workspace, _| wanted(workspace))? {
                 return Ok(());
             }
             if let Some(edit) = edit {
@@ -123,13 +134,13 @@ pub(super) async fn start(
             }
         })
     };
-    let id = record.id.clone();
+    let consumed = record.id.clone();
     let again = matches!(start, Start::Again);
     let consumer = handle.spawn(move |handle| async move {
-        consume(&handle, id, at, again, received).await;
+        consume(&handle, consumed, at, again, received).await;
     });
     handle.update(|workspace, cx| {
-        if !workspace.threads.get(&record.id).is_some_and(starting) {
+        if !wanted(workspace) {
             return;
         }
         crate::thread::terminal::begin_run(workspace, &record.id, Source::Acp, cx);
@@ -148,10 +159,6 @@ pub(super) async fn start(
         run.acp_task = Some(consumer);
     })?;
     Ok(())
-}
-
-fn starting(thread: &crate::Thread) -> bool {
-    thread.record.status == kg_domain::ThreadStatus::Starting
 }
 
 async fn stored(

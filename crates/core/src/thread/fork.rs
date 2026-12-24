@@ -73,9 +73,9 @@ pub(crate) async fn edit_sent(
     }
     super::queue::edit_ready(handle, &id)?;
     edit_target(handle, &id, seq, &text).await?;
-    super::queue::hold_for_edit(handle, &id)?;
+    let stops = super::queue::hold_for_edit(handle, &id)?;
     let (opened, waited) = async_channel::bounded(1);
-    let (edit, was_running) = match ready_edit(handle, &id, seq, &text, opened).await {
+    let (edit, was_running) = match ready_edit(handle, &id, seq, &text, opened, stops).await {
         Ok(ready) => ready,
         Err(error) => {
             release_edit(handle, &id).await;
@@ -92,7 +92,7 @@ pub(crate) async fn edit_sent(
     .await
     .is_err()
     {
-        return abandon_edit(handle, &id, was_running, None).await;
+        return abandon_edit(handle, &id, stops, was_running, None).await;
     }
     match waited.recv().await {
         Ok(EditOutcome::Opened) => {
@@ -100,7 +100,7 @@ pub(crate) async fn edit_sent(
             Ok(OpResult::Done)
         }
         Ok(EditOutcome::FailedBeforeRewind(reason)) => {
-            abandon_edit(handle, &id, was_running, Some(reason)).await
+            abandon_edit(handle, &id, stops, was_running, Some(reason)).await
         }
         Ok(EditOutcome::FailedAfterRewind(reason)) => {
             release_edit(handle, &id).await;
@@ -127,10 +127,12 @@ async fn stopped_edit(handle: &WorkspaceHandle, id: &ThreadId, rewound: bool) ->
                 .into(),
         ))
     } else {
-        Err(OpError::Failed(
-            "the agent was stopped while editing; nothing changed".into(),
-        ))
+        Err(stopped_unchanged())
     }
+}
+
+fn stopped_unchanged() -> OpError {
+    OpError::Failed("the agent was stopped while editing; nothing changed".into())
 }
 
 async fn ready_edit(
@@ -139,6 +141,7 @@ async fn ready_edit(
     seq: u64,
     text: &str,
     opened: async_channel::Sender<EditOutcome>,
+    stops: u64,
 ) -> Result<(Edit, bool)> {
     let (conversation, cursor, seq, attachments) = edit_target(handle, id, seq, text).await?;
     let history = match &cursor {
@@ -147,7 +150,10 @@ async fn ready_edit(
     };
     let was_running = handle.read_thread(id, crate::Thread::running)?;
     if was_running {
-        super::halt::stop(handle, id).await?;
+        super::halt::end(handle, id).await?;
+    }
+    if super::halt::stops(handle, id)? != stops {
+        return Err(stopped_unchanged());
     }
     super::status::status(handle, id, ThreadStatus::Starting).await?;
     let edit = Edit {
@@ -158,6 +164,7 @@ async fn ready_edit(
         text: text.to_owned(),
         attachments,
         opened,
+        stops,
         rewound: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
     };
     Ok((edit, was_running))
@@ -233,9 +240,13 @@ pub(crate) async fn release_edit(handle: &WorkspaceHandle, id: &ThreadId) {
 async fn abandon_edit(
     handle: &WorkspaceHandle,
     id: &ThreadId,
+    stops: u64,
     was_running: bool,
     reason: Option<String>,
 ) -> Result<OpResult> {
+    if super::halt::stops(handle, id)? != stops {
+        return stopped_edit(handle, id, false).await;
+    }
     if was_running {
         let _ = super::start::start_again(handle, id.clone()).await;
     } else if handle.thread(id).is_ok() {

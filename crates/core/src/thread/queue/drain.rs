@@ -82,17 +82,19 @@ async fn send_row(
     at: usize,
     row: QueuedMessage,
 ) -> Result<OpResult> {
+    let mut unsent = Unsent {
+        handle: handle.clone(),
+        id: id.clone(),
+        at,
+        row: Some(row.clone()),
+    };
     let _ = changed(handle, id);
-    if let Err(error) = save(handle, id).await {
-        restore(handle, id, at, row);
-        release(handle, id);
-        let _ = changed(handle, id);
-        return Err(error);
-    }
+    save(handle, id).await?;
     // A test pauses here, between the row leaving the queue and its prompt, to send or to crash.
     handle.hold(Hold::Queue).await;
     // Nothing may queue behind a row that is about to open the turn itself.
-    release(handle, id);
+    unsent.row = None;
+    drop(unsent);
     let text = row.text.clone();
     let attachments = row.attachments.clone();
     let origin = row.origin.clone();
@@ -103,6 +105,34 @@ async fn send_row(
             let _ = save(handle, id).await;
             let _ = changed(handle, id);
             Err(error)
+        }
+    }
+}
+
+struct Unsent {
+    handle: WorkspaceHandle,
+    id: ThreadId,
+    at: usize,
+    row: Option<QueuedMessage>,
+}
+
+// Stop can end the drain while its row is out, so the row goes back and the queue is freed.
+impl Drop for Unsent {
+    fn drop(&mut self) {
+        let unsent = self.row.take();
+        let restored = unsent.is_some();
+        if let Some(row) = unsent {
+            restore(&self.handle, &self.id, self.at, row);
+        }
+        release(&self.handle, &self.id);
+        if restored {
+            let id = self.id.clone();
+            self.handle
+                .spawn(|handle| async move {
+                    let _ = save(&handle, &id).await;
+                    let _ = changed(&handle, &id);
+                })
+                .detach();
         }
     }
 }

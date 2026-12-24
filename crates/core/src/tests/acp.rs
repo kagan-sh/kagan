@@ -6341,34 +6341,138 @@ async fn chat_with_a_reply(
     (agent, id)
 }
 
-#[gpui::test]
-async fn stop_while_an_edit_launches_its_agent_keeps_the_agent_stopped(cx: &mut TestAppContext) {
-    let fixture = Fixture::new(cx).await;
-    let (_agent, id) = chat_with_a_reply(&fixture, "ses_stop_launch", cx).await;
-    let (release, entered) = hold_step(&fixture, crate::workspace::Hold::Start, cx);
-    let edit = user_rows(&id, cx).await[0].0;
-    let editing = dispatch_edit_sent(&id, edit, "one edited", cx);
-    wait_step(cx, &entered, &editing, "the edit start hold");
-    op(Op::Thread(ThreadOp::Stop { id: id.clone() }), cx)
-        .await
-        .unwrap();
-    release.send(()).await.unwrap();
+fn hold_edit(
+    fixture: &Fixture,
+    which: crate::workspace::Hold,
+    id: &ThreadId,
+    edit: u64,
+    cx: &mut TestAppContext,
+) -> (
+    crate::RuntimeTask<crate::host::database::Result<OpResult>>,
+    async_channel::Sender<()>,
+    async_channel::Receiver<()>,
+) {
+    let (release, entered) = hold_step(fixture, which, cx);
+    let editing = dispatch_edit_sent(id, edit, "one edited", cx);
+    wait_step(cx, &entered, &editing, "the edit hold");
+    (editing, release, entered)
+}
+
+async fn stopped_unchanged(
+    id: &ThreadId,
+    editing: crate::RuntimeTask<crate::host::database::Result<OpResult>>,
+    cx: &mut TestAppContext,
+) {
     drive(&editing, cx);
     let Err(OpError::Failed(error)) = editing.await else {
         panic!("stopping the edit fails it")
     };
     assert!(error.contains("nothing changed"), "{error}");
     cx.run_until_parked();
+    let kinds = kinds_of(id, cx).await;
+    assert_eq!(users(&kinds), ["one"]);
+    assert_eq!(failed(&kinds), None);
+}
+
+fn agent_runs(fixture: &Fixture, id: &ThreadId) -> bool {
+    fixture
+        .workspace
+        .handle()
+        .update(|workspace, _| workspace.runs.get(id).is_some_and(|run| run.acp.is_some()))
+        .unwrap()
+}
+
+#[gpui::test]
+async fn stop_while_an_edit_launches_its_agent_keeps_the_agent_stopped(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let (_agent, id) = chat_with_a_reply(&fixture, "ses_stop_launch", cx).await;
+    let edit = user_rows(&id, cx).await[0].0;
+    let (editing, release, _entered) =
+        hold_edit(&fixture, crate::workspace::Hold::Start, &id, edit, cx);
+    stop(&id, cx).await;
+    release.send(()).await.unwrap();
+    stopped_unchanged(&id, editing, cx).await;
     assert_eq!(thread(&id, cx).await.status, ThreadStatus::Idle);
-    assert!(
-        !fixture
-            .workspace
-            .handle()
-            .update(|workspace, _| workspace.runs.get(&id).is_some_and(|run| run.acp.is_some()))
-            .unwrap(),
-        "an agent runs after Stop"
+    assert!(!agent_runs(&fixture, &id), "an agent runs after Stop");
+}
+
+#[gpui::test]
+async fn an_edit_launch_that_fails_after_stop_leaves_the_thread_stopped(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let (agent, id) = chat_with_a_reply(&fixture, "ses_stop_gone", cx).await;
+    let edit = user_rows(&id, cx).await[0].0;
+    let (editing, release, _entered) =
+        hold_edit(&fixture, crate::workspace::Hold::Start, &id, edit, cx);
+    stop(&id, cx).await;
+    drop_step(&fixture, crate::workspace::Hold::Start, cx);
+    std::fs::rename(&agent.program, agent.program.with_extension("gone")).unwrap();
+    release.send(()).await.unwrap();
+    stopped_unchanged(&id, editing, cx).await;
+    assert_eq!(thread(&id, cx).await.status, ThreadStatus::Idle);
+}
+
+#[gpui::test]
+async fn a_stopped_edit_does_not_replace_the_agent_started_again(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let (_agent, id) = chat_with_a_reply(&fixture, "ses_stop_again", cx).await;
+    let edit = user_rows(&id, cx).await[0].0;
+    let (editing, release, _entered) =
+        hold_edit(&fixture, crate::workspace::Hold::Start, &id, edit, cx);
+    stop(&id, cx).await;
+    drop_step(&fixture, crate::workspace::Hold::Start, cx);
+    op(Op::Thread(ThreadOp::StartAgain { id: id.clone() }), cx)
+        .await
+        .unwrap();
+    release.send(()).await.unwrap();
+    stopped_unchanged(&id, editing, cx).await;
+    assert!(agent_runs(&fixture, &id), "the agent started again is gone");
+    stop(&id, cx).await;
+}
+
+#[gpui::test]
+async fn stop_while_a_claimed_edit_reads_its_message_ends_the_edit(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let (_agent, id) = chat_with_a_reply(&fixture, "ses_stop_read", cx).await;
+    let edit = user_rows(&id, cx).await[0].0;
+    let (editing, release, entered) =
+        hold_edit(&fixture, crate::workspace::Hold::EditTarget, &id, edit, cx);
+    release.send(()).await.unwrap();
+    wait_step(cx, &entered, &editing, "the read under the claim");
+    stop(&id, cx).await;
+    drop_step(&fixture, crate::workspace::Hold::EditTarget, cx);
+    release.send(()).await.unwrap();
+    stopped_unchanged(&id, editing, cx).await;
+    assert_eq!(thread(&id, cx).await.status, ThreadStatus::Idle);
+}
+
+#[gpui::test]
+async fn stop_while_a_waiting_message_is_sent_puts_it_back(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let agent = Agent::new(
+        &["ses_stop_sending"],
+        &[holding(), turn(&["two reply"], "end_turn")],
     );
-    assert_eq!(users(&kinds_of(&id, cx).await), ["one"]);
+    let id = started(&fixture, &agent, cx).await;
+    send(&id, "one", cx).await;
+    said(&id, "two", cx).await;
+    let (release, entered) = hold_step(&fixture, crate::workspace::Hold::Queue, cx);
+    op(Op::Thread(ThreadOp::Cancel { id: id.clone() }), cx)
+        .await
+        .unwrap();
+    entered.recv().await.unwrap();
+    stop(&id, cx).await;
+    drop_step(&fixture, crate::workspace::Hold::Queue, cx);
+    drop(release);
+    cx.run_until_parked();
+    assert_eq!(waiting(&rows(&id, cx).await), ["two"]);
+    let store = kg_store::Store::open(fixture.dir.path().join("kagan.sqlite3")).unwrap();
+    assert_eq!(store.queued_messages().unwrap().len(), 1, "the row is kept");
+    op(Op::Thread(ThreadOp::StartAgain { id: id.clone() }), cx)
+        .await
+        .unwrap();
+    wait_for(&id, |kinds| agent_said(kinds).contains("two reply"), cx).await;
+    assert_eq!(users(&kinds_of(&id, cx).await), ["one", "two"]);
+    stop(&id, cx).await;
 }
 
 #[gpui::test]
