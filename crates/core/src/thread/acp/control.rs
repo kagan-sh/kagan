@@ -27,13 +27,12 @@ pub(super) fn send(handle: &WorkspaceHandle, id: &ThreadId, command: AcpCommand)
 }
 
 pub(in crate::thread) async fn cancel(handle: &WorkspaceHandle, id: &ThreadId) -> Result<OpResult> {
-    let thread = handle.thread(id)?;
     if handle.link(id)? != Link::Acp {
         return Err(OpError::Invalid(
             "this is a terminal thread; stop it instead".into(),
         ));
     }
-    if !handle.read_entity(&thread, |thread, _| thread.turn.open()) {
+    if !handle.read_thread(id, |thread| thread.turn.open())? {
         return Err(OpError::Invalid("the agent is not answering".into()));
     }
     send(handle, id, AcpCommand::Cancel)?;

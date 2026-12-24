@@ -18,13 +18,12 @@ use super::model::{
 use super::waiting::{Question, Raised, Reply, Requester, Waiting, WaitingKind};
 
 impl WorkspaceHandle {
-    pub(crate) fn open_state(state: Workspace) -> Self {
+    pub(crate) fn open_state(state: Workspace, operations: OrderedRuntime) -> Self {
         let bus = state.bus.clone();
-        let runtime = state.runtime.clone();
         let shared = Shared {
             state: Mutex::new(state),
             bus,
-            runtime,
+            operations,
             closed: AtomicBool::new(false),
             watchers: Mutex::new(Vec::new()),
             next_watcher: AtomicU64::new(0),
@@ -115,10 +114,6 @@ impl WorkspaceHandle {
         self.read(|workspace, _| workspace.runtime.clone())
     }
 
-    pub(crate) fn operations(&self) -> Result<OrderedRuntime> {
-        self.read(|workspace, _| workspace.operations.clone())
-    }
-
     pub(crate) fn time(&self) -> Result<Timestamp> {
         self.read(|workspace, _| workspace.clock_now())
     }
@@ -191,15 +186,6 @@ impl WorkspaceHandle {
         } else {
             Err(OpError::Invalid(refusal))
         }
-    }
-
-    pub(crate) fn read_entity<R>(
-        &self,
-        thread: &Thread,
-        read: impl FnOnce(&Thread, &WorkspaceCx) -> R,
-    ) -> R {
-        let cx = WorkspaceCx::new(self.shared.clone());
-        read(thread, &cx)
     }
 
     pub(crate) fn changed(&self) -> Result<()> {
@@ -456,6 +442,8 @@ impl WorkspaceHandle {
         R: Send + 'static,
     {
         let handle = self.clone();
-        self.shared.runtime.spawn(async move { work(handle).await })
+        self.shared
+            .operations
+            .spawn(async move { work(handle).await })
     }
 }

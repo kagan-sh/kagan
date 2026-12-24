@@ -385,13 +385,12 @@ async fn permission(
     options: Vec<kg_domain::InteractionOption>,
     answer: async_channel::Sender<crate::workspace::Reply>,
 ) -> Result<()> {
-    let thread = handle.thread(id)?;
-    let (provider, visibility) = handle.read_entity(&thread, |thread, _| {
+    let (provider, visibility) = handle.read_thread(id, |thread| {
         (
             kg_domain::program_label(&thread.record.provider),
             thread.record.visibility,
         )
-    });
+    })?;
     let is_automation = {
         let database = handle.database()?;
         let lookup = id.clone();

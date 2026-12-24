@@ -616,3 +616,73 @@ fn tokio_cleanup_waits_for_a_run_reusing_a_worktree() {
     assert!(sweep.is_ok(), "the sweep failed: {sweep:?}");
     assert!(folder.exists(), "the reused worktree was removed");
 }
+
+#[test]
+fn tokio_many_writers_to_one_thread_keep_its_log_order() {
+    const WRITERS: usize = 8;
+    const EACH: usize = 500;
+    let runtime = threads();
+    let dir = tempfile::tempdir().expect("temp dir");
+    let project = seed_project(dir.path());
+    let workspace = open(&runtime, dir.path());
+    let handle = workspace.handle();
+    let OpResult::Thread(thread) = runtime
+        .block_on(handle.dispatch(run(project, &self_program())))
+        .expect("run dispatches")
+    else {
+        panic!("thread");
+    };
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let heard = seen.clone();
+    let _subscription = handle.subscribe(move |event| {
+        if let WorkspaceEvent::Event { event, .. } = event {
+            heard.lock().expect("order list").push(event.seq);
+        }
+    });
+    let writers: Vec<_> = (0..WRITERS)
+        .map(|_| {
+            let id = thread.id.clone();
+            handle.spawn(move |handle| async move {
+                for _ in 0..EACH {
+                    handle
+                        .events(id.clone(), vec![kg_domain::EventKind::TurnStarted])
+                        .await
+                        .expect("event is written");
+                }
+            })
+        })
+        .collect();
+    for writer in writers {
+        runtime.block_on(writer);
+    }
+    let seen = seen.lock().expect("order list");
+    assert!(seen.len() >= WRITERS * EACH);
+    let late = seen.windows(2).filter(|pair| pair[1] < pair[0]).count();
+    assert_eq!(late, 0, "events reached the window out of log order");
+}
+
+#[test]
+fn tokio_work_on_the_workspace_stays_on_one_thread() {
+    let runtime = threads();
+    let dir = tempfile::tempdir().expect("temp dir");
+    let workspace = open(&runtime, dir.path());
+    let handle = workspace.handle();
+    let (sent, names) = async_channel::unbounded();
+    let named = move |sent: async_channel::Sender<Option<String>>| async move {
+        for _ in 0..3 {
+            let name = std::thread::current().name().map(str::to_owned);
+            sent.send(name).await.expect("name is heard");
+            tokio::task::yield_now().await;
+        }
+    };
+    let (from_handle, from_update) = (sent.clone(), sent);
+    let first = handle.spawn(move |_| named(from_handle));
+    handle
+        .update(|_, cx| cx.spawn(move |_| named(from_update)))
+        .expect("workspace updates");
+    runtime.block_on(first);
+    for _ in 0..6 {
+        let name = runtime.block_on(names.recv()).expect("work runs");
+        assert_eq!(name.as_deref(), Some("kg-operations"));
+    }
+}

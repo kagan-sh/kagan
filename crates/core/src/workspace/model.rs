@@ -196,7 +196,6 @@ impl std::fmt::Debug for Workspace {
 pub struct Workspace {
     pub(crate) pending: BTreeMap<PendingInteractionId, Waiting>,
     pub(crate) runtime: Runtime,
-    pub(crate) operations: OrderedRuntime,
     pub(crate) database: Database,
     pub(crate) data_dir: PathBuf,
     pub(crate) cli: PathBuf,
@@ -312,7 +311,7 @@ impl Workspace {
 pub(crate) struct Shared {
     pub(crate) state: Mutex<Workspace>,
     pub(crate) bus: crate::bus::CoreEventBus,
-    pub(crate) runtime: Runtime,
+    pub(crate) operations: OrderedRuntime,
     pub(crate) closed: AtomicBool,
     pub(crate) watchers: Mutex<Vec<(u64, Watcher)>>,
     pub(crate) next_watcher: AtomicU64,
@@ -444,8 +443,8 @@ impl WorkspaceCx {
         Fut: Future<Output = ()> + Send + 'static,
     {
         let weak = WeakWorkspace(Arc::downgrade(&self.shared));
-        let runtime = self.shared.runtime.clone();
-        runtime
+        self.shared
+            .operations
             .spawn(async move {
                 if let Ok(handle) = weak.upgrade() {
                     work(handle).await;

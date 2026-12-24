@@ -80,9 +80,7 @@ pub(super) async fn set_parent(
         })
         .await?;
     handle.refresh().await?;
-    Ok(OpResult::Thread(handle.thread(&id).map(|thread| {
-        handle.read_entity(&thread, |thread, _| thread.record.clone())
-    })?))
+    Ok(OpResult::Thread(database.thread(&id).await?))
 }
 
 fn attach_depth(

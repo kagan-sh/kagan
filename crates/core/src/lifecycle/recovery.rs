@@ -186,8 +186,7 @@ pub(crate) async fn resume_programs(handle: &WorkspaceHandle) -> Result<()> {
 }
 
 async fn note_unresumed(handle: &WorkspaceHandle, id: &ThreadId, starting: bool) -> Result<()> {
-    let thread = handle.thread(id)?;
-    let mut record = handle.read_entity(&thread, |thread, _| thread.record.clone());
+    let mut record = handle.read_thread(id, |thread| thread.record.clone())?;
     let at = handle.time()?;
     let database = handle.database()?;
     let (record, end) = database

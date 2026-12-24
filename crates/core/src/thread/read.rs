@@ -376,9 +376,8 @@ async fn record(handle: &WorkspaceHandle, id: &ThreadId, kind: EventKind) {
 }
 
 pub(super) fn get(handle: &WorkspaceHandle, id: &ThreadId) -> Result<OpResult> {
-    let thread = handle.thread(id)?;
     Ok(OpResult::Thread(
-        handle.read_entity(&thread, |thread, _| thread.record.clone()),
+        handle.read_thread(id, |thread| thread.record.clone())?,
     ))
 }
 

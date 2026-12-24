@@ -161,15 +161,11 @@ fn detached(
     requester: Option<Requester>,
     origin: Option<MessageOrigin>,
 ) -> RuntimeTask<Result<OpResult>> {
-    let Ok(operations) = handle.operations() else {
-        return RuntimeTask::ready(Err(OpError::Failed("workspace closed".into())));
-    };
     let (send, receive) = tokio::sync::oneshot::channel();
-    let worker = handle.clone();
-    operations
-        .spawn(async move {
+    handle
+        .spawn(move |handle| async move {
             let request = Request::Op(op, requester, origin);
-            let result = contained(crate::dispatch::handle(&worker, request)).await;
+            let result = contained(crate::dispatch::handle(&handle, request)).await;
             let _ = send.send(result);
         })
         .detach();

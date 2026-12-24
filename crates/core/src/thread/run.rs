@@ -276,10 +276,9 @@ fn check_relatives(
     lifecycle_owner: Option<&ThreadId>,
 ) -> Result<()> {
     for id in [parent, lifecycle_owner].into_iter().flatten() {
-        let thread = handle.thread(id)?;
-        let fits = handle.read_entity(&thread, |thread, _| {
+        let fits = handle.read_thread(id, |thread| {
             thread.record.project_id == *project_id && thread.record.archived_at.is_none()
-        });
+        })?;
         if !fits {
             return Err(OpError::Invalid(
                 "parent and lifecycle owner must be unarchived and in this project".into(),

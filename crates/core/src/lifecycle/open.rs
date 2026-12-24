@@ -81,7 +81,6 @@ fn open_inner(
             pending: BTreeMap::new(),
             clock: (now(), runtime.now()),
             runtime: runtime.clone(),
-            operations,
             database,
             data_dir,
             cli,
@@ -124,11 +123,13 @@ fn open_inner(
             hold_reached: BTreeMap::new(),
             database_task: Some(database_task),
         };
-        let workspace = WorkspaceHandle::open_state(workspace);
+        let workspace = WorkspaceHandle::open_state(workspace, operations);
         workspace.update(|workspace, _| prepare(workspace))?;
         spawn_background_tasks(&workspace, &runtime, incoming);
         on_ready(&workspace);
-        resume(&workspace).await?;
+        workspace
+            .spawn(|workspace| async move { resume(&workspace).await })
+            .await?;
         Ok(workspace)
     })
 }
@@ -138,20 +139,19 @@ fn spawn_background_tasks(
     runtime: &Runtime,
     incoming: async_channel::Receiver<Envelope>,
 ) {
+    let operations = &workspace.shared.operations;
     let weak = workspace.weak();
-    if let Ok(operations) = workspace.operations() {
-        operations
-            .spawn(async move { serve_requests(weak, incoming).await })
-            .detach();
-    }
+    operations
+        .spawn(async move { serve_requests(weak, incoming).await })
+        .detach();
     let weak = workspace.weak();
     let timer_runtime = runtime.clone();
-    runtime
+    operations
         .spawn(async move { sweep_each_second(weak, &timer_runtime).await })
         .detach();
     let weak = workspace.weak();
     let timer_runtime = runtime.clone();
-    runtime
+    operations
         .spawn(async move {
             loop {
                 timer_runtime.timer(Duration::from_secs(1)).await;

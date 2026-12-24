@@ -5517,6 +5517,46 @@ async fn a_refused_fork_on_a_stopped_thread_stays_idle(cx: &mut TestAppContext) 
 }
 
 #[gpui::test]
+async fn a_refused_edit_reopens_an_agent_that_started_while_the_person_decided(
+    cx: &mut TestAppContext,
+) {
+    let fixture = Fixture::new(cx).await;
+    let agent = fork_agent(&["ses_restarted"], &[turn(&["hi"], "end_turn")]);
+    std::fs::write(agent.path("modes"), "fork\ncursors\nrefuse_fork\n").unwrap();
+    let id = started(&fixture, &agent, cx).await;
+    send(&id, "one", cx).await;
+    wait_for(&id, |kinds| ended(kinds, TurnOutcome::Completed), cx).await;
+    let edit = user_rows(&id, cx).await[0].0;
+    stop_and_wait(&id, cx).await;
+    let (_present, gone) = async_channel::bounded::<()>(1);
+    let editing = cx.update(|cx| {
+        Workspace::dispatch_for(
+            Op::Thread(ThreadOp::EditSent {
+                id: id.clone(),
+                seq: edit,
+                text: "one edited".into(),
+            }),
+            Some(crate::Requester::new(gone)),
+            cx,
+        )
+    });
+    cx.run_until_parked();
+    let asked = pending_once(&id, cx).await;
+    op(Op::Thread(ThreadOp::StartAgain { id: id.clone() }), cx)
+        .await
+        .unwrap();
+    wait_for_status(&id, ThreadStatus::Active, cx).await;
+    answer_question(&id, &asked, "approve", cx).await;
+    drive(&editing, cx);
+    let Err(OpError::Failed(error)) = editing.await else {
+        panic!("a refused fork fails the edit")
+    };
+    assert!(error.contains("nothing changed"), "{error}");
+    wait_for_status(&id, ThreadStatus::Active, cx).await;
+    stop(&id, cx).await;
+}
+
+#[gpui::test]
 async fn a_socket_edit_asks_the_person_and_a_decline_changes_nothing(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let agent = fork_agent(&["ses_socket"], &[turn(&["hi"], "end_turn")]);

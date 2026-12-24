@@ -179,12 +179,10 @@ pub(super) async fn turn_done(
     outcome: TurnOutcome,
     error: Option<String>,
 ) -> Result<()> {
-    let thread = handle.thread(id)?;
     // A response that arrives after Stop or the end must not write a turn or a wait on a stopped
     // thread, and a run the agent started by itself has no open turn to end.
-    let (status, open) = handle.read_entity(&thread, |thread, _| {
-        (thread.record.status, thread.turn.open())
-    });
+    let (status, open) =
+        handle.read_thread(id, |thread| (thread.record.status, thread.turn.open()))?;
     if status != ThreadStatus::Active || !open {
         return Ok(());
     }
