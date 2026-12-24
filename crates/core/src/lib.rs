@@ -31,6 +31,7 @@ pub use bus::{
     CoreEvent, CoreEventBus, CoreEventItem, CoreEventSubscription, WorkspaceEvent,
     WorkspaceSnapshot,
 };
+pub use dispatch::asks_person;
 pub use dispatch::ui::UiJob;
 pub use kg_process::{capture, lock, log};
 pub use kg_terminal::{

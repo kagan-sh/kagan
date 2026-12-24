@@ -30,15 +30,19 @@ pub(super) struct Change {
     pub(super) options: Option<Vec<OptionChoice>>,
 }
 
+pub(crate) fn risky_choices(options: &[OptionChoice]) -> bool {
+    options
+        .iter()
+        .any(|choice| kg_domain::ModeRisk::of(&choice.value, &choice.value))
+}
+
 pub(crate) fn risky_options(op: &AutomationOp) -> bool {
     let options: &[OptionChoice] = match op {
         AutomationOp::Add { options, .. } => options,
         AutomationOp::Update { options, .. } => options.as_deref().unwrap_or_default(),
         _ => &[],
     };
-    options
-        .iter()
-        .any(|choice| kg_domain::ModeRisk::of(&choice.value, &choice.value))
+    risky_choices(options)
 }
 
 async fn approve_risky(

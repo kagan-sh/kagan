@@ -47,7 +47,7 @@ impl Kagan {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.start.starting {
+        if crate::synthetic::refuse_for_person() || self.start.starting {
             return;
         }
         self.start.starting = true;
