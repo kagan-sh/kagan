@@ -151,7 +151,7 @@ pub(super) fn group(kagan: &Kagan, cx: &mut Context<Kagan>) -> Group {
         Shown::Checking => plain("Checking your PATH…", cx),
         Shown::OnPath => plain("kg is on your PATH.", cx),
         Shown::CouldNotCheck => plain(
-            "Could not check your PATH. Open a new terminal and reopen kagan to try again.",
+            "Could not check your PATH. Open a new terminal and reopen Settings to try again.",
             cx,
         ),
         Shown::Nowhere => plain(
