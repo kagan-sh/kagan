@@ -1910,17 +1910,15 @@ fn kg_ui_cannot_delete_an_automation(cx: &mut TestAppContext) {
     click(cx, window, &format!("automation-menu-{id}"));
     click(cx, window, "automation-delete");
     wait_until(cx, |cx| shows(cx, window, "automation-delete-confirm"));
-    let clicked = ui(
-        cx,
-        UiOp::Click {
-            element_id: "automation-delete-confirm".into(),
-            within: None,
-            window: 0,
-        },
-    );
+    let confirm = UiOp::Click {
+        element_id: "automation-delete-confirm".into(),
+        within: None,
+        window: 0,
+    };
+    let refused = ui(cx, confirm);
     assert!(
-        matches!(clicked, Err(OpError::Invalid(ref message)) if message == UI_PERSON_ONLY),
-        "{clicked:?}"
+        matches!(refused, Err(OpError::Invalid(ref message)) if message == UI_PERSON_ONLY),
+        "{refused:?}"
     );
     cx.run_until_parked();
     assert_eq!(rows(cx).len(), 1, "the automation stayed");

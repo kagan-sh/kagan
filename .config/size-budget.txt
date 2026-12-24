@@ -126,6 +126,7 @@ crates/kg/src/socket/v1.rs 610
 # Cost: bidirectional agent diff annotations add window diff ops and validation to crates/domain/src/op/check.rs (ceiling 675), routing and window dispatch to crates/ui/src/ui_driver.rs (ceiling 831), output formatting to crates/kg/src/cli.rs (ceiling 650), and scope/base/rev/worktree filters to crates/ui/src/kagan/changes.rs (ceiling 671).
 # Cost: fix round 1 rejects a blank clear id or path in crates/domain/src/op/check.rs (ceiling 681).
 # Cost: removing gpui from kg-core moves updater state, the pure workspace handle, and the UI host bridge into core/UI files: update.rs (ceiling 228), workspace/handle.rs (ceiling 650), ui/host_client.rs (ceiling 713).
+# Cost: synthetic kg ui refusal guards in crates/ui/src/host_client.rs (ceiling 731).
 crates/core/src/update.rs 228
 crates/core/src/workspace/handle.rs 650
-crates/ui/src/host_client.rs 713
+crates/ui/src/host_client.rs 731

@@ -4,14 +4,16 @@ use std::path::Path;
 use gpui::{AnyWindowHandle, AppContext as _, ElementId, TestAppContext};
 #[cfg(unix)]
 use kg_core::Workspace;
-use kg_domain::{EnvironmentStatus, OpError, UI_PERSON_ONLY, UiOp};
+use kg_domain::EnvironmentStatus;
+#[cfg(unix)]
+use kg_domain::{OpError, UI_PERSON_ONLY, UiOp};
 
 use super::{
     click, committed_repo, environment_of, git, head_commit, label, open, open_fold, press_key,
-    scroll_form_to_end, set_program, shell, shown, shows, ui, wait_until,
+    scroll_form_to_end, set_program, shell, shown, shows, wait_until,
 };
 #[cfg(unix)]
-use super::{only_worktree, worktree_dirs};
+use super::{only_worktree, ui, worktree_dirs};
 
 pub(in crate::tests) fn disabled(
     cx: &mut TestAppContext,
@@ -394,14 +396,12 @@ fn kg_ui_cannot_approve_a_setup_script_by_click_or_enter(cx: &mut TestAppContext
     set_program(cx, window, &kagan, shell());
     wait_until(cx, |cx| disabled(cx, window, "start") == Some(false));
 
-    let clicked = ui(
-        cx,
-        UiOp::Click {
-            element_id: "setup-run".into(),
-            within: None,
-            window: 0,
-        },
-    );
+    let run = UiOp::Click {
+        element_id: "setup-run".into(),
+        within: None,
+        window: 0,
+    };
+    let clicked = ui(cx, run);
     assert!(
         matches!(clicked, Err(OpError::Invalid(ref message)) if message == UI_PERSON_ONLY),
         "{clicked:?}"
