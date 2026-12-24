@@ -617,31 +617,55 @@ fn tokio_cleanup_waits_for_a_run_reusing_a_worktree() {
     assert!(folder.exists(), "the reused worktree was removed");
 }
 
+struct Log {
+    _subscription: crate::EventSubscription,
+    seen: Arc<Mutex<Vec<u64>>>,
+    thread: kg_domain::ThreadId,
+    workspace: Open,
+    _dir: tempfile::TempDir,
+    runtime: tokio::runtime::Runtime,
+}
+
+impl Log {
+    fn open() -> Self {
+        let runtime = threads();
+        let dir = tempfile::tempdir().expect("temp dir");
+        let project = seed_project(dir.path());
+        let workspace = open(&runtime, dir.path());
+        let handle = workspace.handle();
+        let OpResult::Thread(thread) = runtime
+            .block_on(handle.dispatch(run(project, &self_program())))
+            .expect("run dispatches")
+        else {
+            panic!("thread");
+        };
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let heard = seen.clone();
+        let subscription = handle.subscribe(move |event| {
+            if let WorkspaceEvent::Event { event, .. } = event {
+                heard.lock().expect("order list").push(event.seq);
+            }
+        });
+        Self {
+            _subscription: subscription,
+            seen,
+            thread: thread.id,
+            workspace,
+            _dir: dir,
+            runtime,
+        }
+    }
+}
+
 #[test]
 fn tokio_many_writers_to_one_thread_keep_its_log_order() {
     const WRITERS: usize = 8;
     const EACH: usize = 500;
-    let runtime = threads();
-    let dir = tempfile::tempdir().expect("temp dir");
-    let project = seed_project(dir.path());
-    let workspace = open(&runtime, dir.path());
-    let handle = workspace.handle();
-    let OpResult::Thread(thread) = runtime
-        .block_on(handle.dispatch(run(project, &self_program())))
-        .expect("run dispatches")
-    else {
-        panic!("thread");
-    };
-    let seen = Arc::new(Mutex::new(Vec::new()));
-    let heard = seen.clone();
-    let _subscription = handle.subscribe(move |event| {
-        if let WorkspaceEvent::Event { event, .. } = event {
-            heard.lock().expect("order list").push(event.seq);
-        }
-    });
+    let log = Log::open();
+    let (runtime, handle, seen) = (&log.runtime, log.workspace.handle(), &log.seen);
     let writers: Vec<_> = (0..WRITERS)
         .map(|_| {
-            let id = thread.id.clone();
+            let id = log.thread.clone();
             handle.spawn(move |handle| async move {
                 for _ in 0..EACH {
                     handle
@@ -663,19 +687,10 @@ fn tokio_many_writers_to_one_thread_keep_its_log_order() {
 
 #[test]
 fn tokio_an_event_saved_second_is_not_announced_first() {
-    let runtime = threads();
-    let dir = tempfile::tempdir().expect("temp dir");
-    let project = seed_project(dir.path());
-    let workspace = open(&runtime, dir.path());
-    let handle = workspace.handle();
-    let OpResult::Thread(thread) = runtime
-        .block_on(handle.dispatch(run(project, &self_program())))
-        .expect("run dispatches")
-    else {
-        panic!("thread");
-    };
+    let log = Log::open();
+    let (runtime, handle, seen) = (&log.runtime, log.workspace.handle(), &log.seen);
     let write = || {
-        let id = thread.id.clone();
+        let id = log.thread.clone();
         handle.spawn(move |handle| async move {
             handle
                 .events(id, vec![kg_domain::EventKind::TurnStarted])
@@ -683,13 +698,6 @@ fn tokio_an_event_saved_second_is_not_announced_first() {
                 .expect("event is written");
         })
     };
-    let seen = Arc::new(Mutex::new(Vec::new()));
-    let heard = seen.clone();
-    let _subscription = handle.subscribe(move |event| {
-        if let WorkspaceEvent::Event { event, .. } = event {
-            heard.lock().expect("order list").push(event.seq);
-        }
-    });
     let (release, held) = async_channel::bounded(1);
     let (reached, saved) = async_channel::bounded(1);
     handle
