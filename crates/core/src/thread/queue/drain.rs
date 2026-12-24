@@ -1,13 +1,11 @@
-use kg_domain::{OpError, OpResult, QueuedMessage, ThreadId, ThreadStatus};
+use kg_domain::{OpError, OpResult, QueuedMessage, ThreadId};
 
 use crate::host::database::Result;
 use crate::thread::acp::{cancel, prompt};
 use crate::workspace::{Hold, WorkspaceHandle};
 
 use super::rows::{At, Next};
-use super::{
-    begin_drain, changed, chat, draining, hold, promote, release, restore, save, take_for_send,
-};
+use super::{changed, chat, draining, hold, promote, release, restore, save, take_for_send};
 
 /// Sends a message now. The agent's reply is cancelled, because ACP has no way to add to a turn
 /// that already runs, and the message is sent first when that turn ends.
@@ -48,18 +46,6 @@ pub(crate) async fn steer(
     } else {
         "Steering: this message sends next.".into()
     }))
-}
-
-pub(crate) async fn release_edit(handle: &WorkspaceHandle, id: &ThreadId) {
-    release(handle, id);
-    let active = handle
-        .read_thread(id, |thread| thread.record.status == ThreadStatus::Active)
-        .unwrap_or(false);
-    if active {
-        drain(handle, id).await;
-    } else {
-        begin_drain(handle, id);
-    }
 }
 
 /// Sends the oldest waiting message, once. The row leaves the queue, and its removal reaches the

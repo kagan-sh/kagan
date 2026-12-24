@@ -6186,7 +6186,7 @@ async fn a_reply_that_ends_while_an_edit_holds_keeps_the_message_until_the_claim
         "a reply ending while an edit holds sends nothing"
     );
     assert_eq!(users(&kinds_of(&id, cx).await), ["one"]);
-    crate::thread::queue::release_edit(&handle, &id).await;
+    crate::thread::release_edit(&handle, &id).await;
     wait_for(&id, |kinds| agent_said(kinds).contains("three reply"), cx).await;
     assert_eq!(users(&kinds_of(&id, cx).await), ["one", "two", "three"]);
     assert!(rows(&id, cx).await.is_empty(), "each row sends once");
@@ -6222,7 +6222,7 @@ async fn a_reply_that_ends_while_an_edit_holds_does_not_let_a_second_edit_start(
     };
     assert!(error.contains("an edit is already starting"), "{error}");
     assert_eq!(thread(&id, cx).await.status, before);
-    crate::thread::queue::release_edit(&handle, &id).await;
+    crate::thread::release_edit(&handle, &id).await;
     stop(&id, cx).await;
 }
 

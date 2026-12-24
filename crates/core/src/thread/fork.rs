@@ -76,7 +76,7 @@ pub(crate) async fn edit_sent(
     let (edit, was_running) = match ready_edit(handle, &id, seq, &text, opened).await {
         Ok(ready) => ready,
         Err(error) => {
-            super::queue::release_edit(handle, &id).await;
+            release_edit(handle, &id).await;
             return Err(error);
         }
     };
@@ -93,14 +93,14 @@ pub(crate) async fn edit_sent(
     }
     match waited.recv().await {
         Ok(EditOutcome::Opened) => {
-            super::queue::release_edit(handle, &id).await;
+            release_edit(handle, &id).await;
             Ok(OpResult::Done)
         }
         Ok(EditOutcome::FailedBeforeRewind(reason)) => {
             abandon_edit(handle, &id, was_running, Some(reason)).await
         }
         Ok(EditOutcome::FailedAfterRewind(reason)) => {
-            super::queue::release_edit(handle, &id).await;
+            release_edit(handle, &id).await;
             Err(OpError::Failed(format!(
                 "the conversation rewound, but the edited message could not be sent: {reason}"
             )))
@@ -195,6 +195,18 @@ async fn edit_target(
     Ok((conversation, cursor, seq, attachments))
 }
 
+pub(crate) async fn release_edit(handle: &WorkspaceHandle, id: &ThreadId) {
+    super::queue::release(handle, id);
+    let active = handle
+        .read_thread(id, |thread| thread.record.status == ThreadStatus::Active)
+        .unwrap_or(false);
+    if active {
+        super::queue::drain(handle, id).await;
+    } else {
+        super::queue::begin_drain(handle, id);
+    }
+}
+
 async fn abandon_edit(
     handle: &WorkspaceHandle,
     id: &ThreadId,
@@ -206,7 +218,7 @@ async fn abandon_edit(
     } else if handle.thread(id).is_ok() {
         let _ = super::status::status(handle, id, ThreadStatus::Idle).await;
     }
-    super::queue::release_edit(handle, id).await;
+    release_edit(handle, id).await;
     Err(match reason {
         Some(reason) => OpError::Failed(format!(
             "the agent could not edit the conversation: {reason}; nothing changed"

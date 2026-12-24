@@ -10,7 +10,7 @@ use crate::workspace::{WorkspaceEvent, WorkspaceHandle};
 mod drain;
 mod rows;
 
-pub(crate) use drain::{drain, release_edit, steer};
+pub(crate) use drain::{drain, steer};
 pub(crate) use rows::Queue;
 use rows::{At, DrainState, LIMIT};
 
