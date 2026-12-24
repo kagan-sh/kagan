@@ -13,7 +13,7 @@ impl PluginHost {
     }
 
     pub(crate) fn unload(&mut self, id: &PluginId, _cx: &mut HostCx) {
-        if let Some(active) = self.active.get_mut(id) {
+        if let Some(active) = self.active.get(id) {
             active.abort_driver();
         }
         self.running_commands.remove(id);

@@ -133,8 +133,6 @@ struct StartedScript {
     script: Rc<RefCell<Script>>,
     bridge: Bridge,
     wakeup: async_channel::Receiver<()>,
-    cancel: async_channel::Sender<()>,
-    stopped: async_channel::Receiver<()>,
 }
 
 fn load_and_start(request: LoadRequest, reply: &async_channel::Sender<Result<Started, String>>) {
@@ -162,14 +160,11 @@ fn load_and_start(request: LoadRequest, reply: &async_channel::Sender<Result<Sta
                 script,
                 bridge,
                 wakeup,
-                cancel,
-                stopped,
             } = parts;
             let weak = host.weak();
-            let task = tokio::task::spawn_local(drive(
-                weak, script, bridge, wakeup, stopped, id, generation,
-            ));
-            let driver = Driver::new(cancel, task);
+            let task =
+                tokio::task::spawn_local(drive(weak, script, bridge, wakeup, id, generation));
+            let driver = Driver::new(task);
             let _ = reply
                 .try_send(Ok(Started {
                     jobs,
@@ -227,7 +222,11 @@ fn start_script(host: &PluginHostHandle, request: &LoadRequest) -> Result<Starte
     .collect::<Vec<_>>();
     let (bridge, wakeup) = Bridge::new(request.id.clone(), request.generation);
     let runtime = host.runtime();
-    let log = crate::secret::sink(&runtime, request.id.clone(), request.secrets.clone());
+    let sink = crate::secret::sink(&runtime, request.id.clone(), request.secrets.clone());
+    let live = bridge.clone();
+    let log = move |level: kg_script::LogLevel, message: &str| {
+        let _ = live.with_live(|| sink(level, message));
+    };
     let mut script_modules = kg_script::HostModules::new()
         .data_dir(&request.data)
         .log(log);
@@ -256,16 +255,11 @@ fn start_script(host: &PluginHostHandle, request: &LoadRequest) -> Result<Starte
         )
     });
     match loaded {
-        Ok(script) => {
-            let (cancel, stopped) = async_channel::bounded(1);
-            Ok(StartedScript {
-                script: Rc::new(RefCell::new(script)),
-                bridge,
-                wakeup,
-                cancel,
-                stopped,
-            })
-        }
+        Ok(script) => Ok(StartedScript {
+            script: Rc::new(RefCell::new(script)),
+            bridge,
+            wakeup,
+        }),
         Err(error) => Err(error.to_string()),
     }
 }
@@ -275,48 +269,17 @@ struct Step {
     error: Option<ScriptError>,
 }
 
-enum Woke {
-    Wake,
-    Stop,
-    Timer,
-}
-
-async fn wait_for_timer(
-    wakeup: &async_channel::Receiver<()>,
-    stop_rx: &async_channel::Receiver<()>,
-    timer: kg_core::RuntimeTimer,
-) -> Woke {
-    let wake = wakeup.recv();
-    let stop = stop_rx.recv();
-    futures::pin_mut!(wake, stop, timer);
-    let outcome = futures::future::select(futures::future::select(wake, stop), timer).await;
-    match outcome {
-        futures::future::Either::Left((futures::future::Either::Left((Ok(()), _)), _)) => {
-            Woke::Wake
-        }
-        futures::future::Either::Left((futures::future::Either::Right((Ok(()), _)), _)) => {
-            Woke::Stop
-        }
-        futures::future::Either::Right(((), _)) => Woke::Timer,
-        futures::future::Either::Left(_) => Woke::Stop,
-    }
-}
-
 async fn drive(
     host: WeakHost,
     script: Rc<RefCell<Script>>,
     bridge: Bridge,
     wakeup: async_channel::Receiver<()>,
-    stop_rx: async_channel::Receiver<()>,
     id: PluginId,
     generation: u64,
 ) {
     let mut pending_jobs = true;
     let mut foreground: VecDeque<(Instant, Duration)> = VecDeque::new();
     loop {
-        if stop_rx.is_closed() {
-            return;
-        }
         bridge.collect();
         let Some(handle) = host.upgrade() else {
             return;
@@ -359,13 +322,7 @@ async fn drive(
         let due = script.borrow().next_timer();
         match due {
             None => {
-                let wake = wakeup.recv();
-                let cancelled = stop_rx.recv();
-                futures::pin_mut!(wake, cancelled);
-                if !matches!(
-                    futures::future::select(wake, cancelled).await,
-                    futures::future::Either::Left((Ok(()), _))
-                ) {
+                if wakeup.recv().await.is_err() {
                     return;
                 }
             }
@@ -375,8 +332,11 @@ async fn drive(
             Some(due) => {
                 let duration = due.saturating_duration_since(now);
                 let timer = runtime.timer(duration);
-                let woke = wait_for_timer(&wakeup, &stop_rx, timer).await;
-                if matches!(woke, Woke::Stop) {
+                let wake = wakeup.recv();
+                futures::pin_mut!(wake, timer);
+                if let futures::future::Either::Left((Err(_), _)) =
+                    futures::future::select(wake, timer).await
+                {
                     return;
                 }
             }

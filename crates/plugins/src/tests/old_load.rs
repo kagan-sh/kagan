@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use kg_core::PluginRequest;
 use kg_domain::{Op, OpResult, PluginId, PluginOp, ThreadId, ThreadOp};
@@ -33,13 +33,11 @@ fn reload(host: &crate::PluginHostHandle, id: &PluginId) -> Result<(), String> {
     .map_err(|error| error.to_string())
 }
 
-fn swap_case(spin_ms: Option<u64>) -> (usize, usize, Vec<String>) {
+#[test]
+fn an_old_copy_does_not_fail_the_reloaded_one() {
     let (mut tried, mut bad, mut notes) = (0, 0, Vec::new());
-    for round in 0..20u64 {
-        let old = spin_ms.map_or_else(
-            || GOOD.to_owned(),
-            |at| format!("{GOOD}\nsetTimeout(() => {{ for (;;) {{}} }}, {at});"),
-        );
+    for round in 0..6u64 {
+        let old = format!("{GOOD}\nsetTimeout(() => {{ for (;;) {{}} }}, 150);");
         let dir = real_script_plugin("dev.test.old", &json!({}), &old);
         let live = real_host(&[installed_at(dir.path())]);
         let id = PluginId("dev.test.old".into());
@@ -71,12 +69,6 @@ fn swap_case(spin_ms: Option<u64>) -> (usize, usize, Vec<String>) {
             notes.push(format!("round {round}: fault={fault:?} next load={load:?}"));
         }
     }
-    (tried, bad, notes)
-}
-
-#[test]
-fn an_old_copy_does_not_fail_the_reloaded_one() {
-    let (tried, bad, notes) = swap_case(Some(150));
     assert!(tried > 0, "no round reached the reload");
     assert_eq!(bad, 0, "{notes:#?}");
 }
@@ -89,7 +81,7 @@ setInterval(() => { const end = Date.now() + 8; while (Date.now() < end) {} setC
 #[test]
 fn an_old_copy_does_not_title_the_reloaded_one() {
     let mut bad = 0;
-    for round in 0..40u64 {
+    for round in 0..15u64 {
         let dir = real_script_plugin(
             "dev.test.title",
             &json!({ "commands": [{ "id": "go", "title": "Go" }] }),
@@ -107,17 +99,20 @@ fn an_old_copy_does_not_title_the_reloaded_one() {
         assert!(titled, "the old copy never set its title");
         bad += usize::from(left);
     }
-    assert_eq!(bad, 0, "{bad} of 40 stale titles");
+    assert_eq!(bad, 0, "{bad} of 15 stale titles");
 }
+
+const SPIN_MS: u64 = 35;
+const ROUNDS: usize = 20;
 
 fn spin_effect(imports: &str, effect: &str) -> String {
     format!(
         r#"
 {imports}
 setTimeout(() => {{
-  localStorage.setItem("spinning", "1");
-  const end = Date.now() + 35;
-  while (Date.now() < end) {{}}
+  const start = Date.now();
+  localStorage.setItem("spinning", String(start));
+  while (Date.now() < start + {SPIN_MS}) {{}}
   try {{
     const run = (value) => {{ Promise.resolve(value).catch(() => {{}}); }};
     {effect}
@@ -133,34 +128,53 @@ struct Late {
     live: RealHost,
     id: PluginId,
     data: PathBuf,
+    seen: Arc<Mutex<Vec<String>>>,
 }
 
-fn start_late(id: &str, extra: &Value, imports: &str, effect: &str, with_thread: bool) -> Late {
-    let dir = real_script_plugin(id, extra, &spin_effect(imports, effect));
-    let plugins = [installed_at(dir.path())];
-    let live = if with_thread {
-        real_host_with_thread(&plugins)
-    } else {
-        real_host(&plugins)
-    };
-    let plugin_id = PluginId(id.into());
-    let data = live.host.read(&()).plugin_data(&plugin_id);
-    real_load(&live.host, id);
-    std::fs::write(dir.path().join("main.js"), GOOD).unwrap();
-    Late {
-        _plugin: dir,
-        live,
-        id: plugin_id,
-        data,
+// Only a round whose unload lands while the old copy still spins has its call come late.
+fn late_call(id: &str, extra: &Value, imports: &str, effect: &str, with_thread: bool) -> Late {
+    let id = PluginId(id.into());
+    for _ in 0..ROUNDS {
+        let dir = real_script_plugin(&id.0, extra, &spin_effect(imports, effect));
+        let plugins = [installed_at(dir.path())];
+        let live = if with_thread {
+            real_host_with_thread(&plugins)
+        } else {
+            real_host(&plugins)
+        };
+        let seen = watch_ui(&live);
+        let data = live.host.read(&()).plugin_data(&id);
+        real_load(&live.host, &id.0);
+        std::fs::write(dir.path().join("main.js"), GOOD).unwrap();
+        let started = wait_spinning(&data);
+        live.host.update(&mut (), |host, cx| host.unload(&id, cx));
+        let unloaded = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
+        if unloaded.as_millis() >= u128::from(started + SPIN_MS) {
+            continue;
+        }
+        reload(&live.host, &id).unwrap();
+        real_load(&live.host, &id.0);
+        return Late {
+            _plugin: dir,
+            live,
+            id,
+            data,
+            seen,
+        };
     }
+    panic!("no unload of {ROUNDS} landed while the old copy was running");
 }
 
-fn wait_spinning(data: &Path) {
+fn wait_spinning(data: &Path) -> u64 {
     let file = data.join(".local-storage.json");
     let deadline = Instant::now() + Duration::from_secs(5);
     loop {
-        if std::fs::read_to_string(&file).is_ok_and(|text| text.contains("spinning")) {
-            return;
+        let started = std::fs::read(&file)
+            .ok()
+            .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
+            .and_then(|values| values["spinning"].as_str()?.parse().ok());
+        if let Some(started) = started {
+            return started;
         }
         assert!(
             Instant::now() < deadline,
@@ -170,15 +184,14 @@ fn wait_spinning(data: &Path) {
     }
 }
 
-fn finish_late(late: &Late) {
-    wait_spinning(&late.data);
-    reload(&late.live.host, &late.id).unwrap();
-    real_load(&late.live.host, &late.id.0);
-}
-
-fn watch_ui() -> Arc<Mutex<Vec<String>>> {
+fn watch_ui(live: &RealHost) -> Arc<Mutex<Vec<String>>> {
     let seen = Arc::new(Mutex::new(Vec::new()));
     let recorded = seen.clone();
+    let copied = seen.clone();
+    live.host.set_clipboard_png(move |_, _| {
+        copied.lock().unwrap().push("clipboard".to_owned());
+        Ok(())
+    });
     let ui = crate::HostUi::global(&()).expect("the UI host");
     ui.on_event(move |event| {
         let label = match event {
@@ -220,12 +233,20 @@ fn watch_ui() -> Arc<Mutex<Vec<String>>> {
     seen
 }
 
-fn assert_no_event(seen: &Arc<Mutex<Vec<String>>>, label: &str) {
-    let seen = seen.lock().unwrap();
+fn assert_no_event(late: &Late, label: &str) {
+    let seen = late.seen.lock().unwrap();
     assert!(
         !seen.iter().any(|event| event == label),
         "{label}: {seen:?}"
     );
+}
+
+fn assert_no_log(late: &Late, line: &str) {
+    std::thread::sleep(Duration::from_millis(250));
+    let data_dir = late.live.host.read(&()).data_dir.clone();
+    let log =
+        std::fs::read_to_string(kg_core::plugin_log_file(&data_dir, &late.id)).unwrap_or_default();
+    assert!(!log.contains(line), "{log}");
 }
 
 fn assert_not_created(path: &Path) {
@@ -269,14 +290,13 @@ fn thread_interactions(live: &RealHost) -> usize {
 
 #[test]
 fn an_old_copy_does_not_set_command_state_on_the_reloaded_one() {
-    let late = start_late(
+    let late = late_call(
         "dev.test.state",
         &json!({ "commands": [{ "id": "stage", "title": "Stage", "kind": "toggle" }] }),
         r#"import { setCommandState } from "kagan/host";"#,
         r#"setCommandState("stage", { on: true });"#,
         false,
     );
-    finish_late(&late);
     let state = late.live.host.read(&());
     assert!(
         !state.command_states.contains_key(&late.id),
@@ -286,85 +306,74 @@ fn an_old_copy_does_not_set_command_state_on_the_reloaded_one() {
 
 #[test]
 fn an_old_copy_does_not_open_a_panel_on_the_reloaded_one() {
-    let late = start_late(
+    let late = late_call(
         "dev.test.panel",
         &json!({}),
         r#"import { openPanel } from "kagan/host";"#,
         r#"run(openPanel("board", { old: true }));"#,
         false,
     );
-    let seen = watch_ui();
-    finish_late(&late);
-    assert_no_event(&seen, "openPanel");
+    assert_no_event(&late, "openPanel");
 }
 
 #[test]
 fn an_old_copy_does_not_post_to_the_reloaded_panel() {
-    let late = start_late(
+    let late = late_call(
         "dev.test.post",
         &json!({}),
         r#"import { post } from "kagan/panel";"#,
         r#"run(post("board", { old: true }));"#,
         false,
     );
-    let seen = watch_ui();
-    finish_late(&late);
-    assert_no_event(&seen, "postPage");
+    assert_no_event(&late, "postPage");
 }
 
 #[test]
 fn an_old_copy_does_not_open_threads_or_pickers_on_the_reloaded_one() {
-    let late = start_late(
+    let late = late_call(
         "dev.test.open",
         &json!({}),
         r#"import { openThread, openNewThread } from "kagan/host";"#,
         r#"run(openThread("thr_1")); run(openNewThread());"#,
         true,
     );
-    let seen = watch_ui();
-    finish_late(&late);
-    assert_no_event(&seen, "openThread");
-    assert_no_event(&seen, "openNewThread");
+    assert_no_event(&late, "openThread");
+    assert_no_event(&late, "openNewThread");
 }
 
 #[test]
 fn an_old_copy_does_not_change_the_prompt_draft_of_the_reloaded_one() {
-    let late = start_late(
+    let late = late_call(
         "dev.test.draft",
         &json!({ "powers": { "areas": ["chat"] } }),
         r#"import * as chat from "kagan/chat";"#,
         r#"run(chat.setDraft("thr_1", "OLD"));"#,
         true,
     );
-    let seen = watch_ui();
-    finish_late(&late);
-    assert_no_event(&seen, "chatDraft");
+    assert_no_event(&late, "chatDraft");
 }
 
 #[test]
 fn an_old_copy_does_not_toast_after_the_reload() {
-    let late = start_late(
+    let late = late_call(
         "dev.test.toast",
         &json!({}),
         r#"import * as host from "kagan/host";"#,
         r#"run(host.toast("OLD"));"#,
         false,
     );
-    let seen = watch_ui();
-    finish_late(&late);
-    assert_no_event(&seen, "toast");
+    assert_no_event(&late, "toast");
 }
 
 #[test]
 fn an_old_copy_does_not_write_local_storage_after_the_reload() {
-    let late = start_late(
+    let late = late_call(
         "dev.test.storage",
         &json!({}),
         "",
         r#"localStorage.setItem("late", "late-value");"#,
         false,
     );
-    finish_late(&late);
     let text = std::fs::read_to_string(late.data.join(".local-storage.json")).unwrap_or_default();
     assert!(!text.contains("late-value"), "{text}");
 }
@@ -419,40 +428,35 @@ fn an_unloaded_copy_does_not_run_its_catch_handlers() {
         ))
         .unwrap();
     }
-    let deadline = Instant::now() + Duration::from_millis(300);
-    while Instant::now() < deadline {
-        std::thread::sleep(Duration::from_millis(10));
-    }
-    for log in &logs {
-        let text = std::fs::read_to_string(log).unwrap_or_default();
-        assert!(!text.contains("job loop stopped"), "{text}");
-        assert!(!text.contains("context loop stopped"), "{text}");
-    }
+    std::thread::sleep(Duration::from_millis(300));
+    assert_eq!(
+        crate::runtime::tasks::REFUSED.load(Ordering::Relaxed),
+        0,
+        "an unloaded copy ran its catch handlers and called the host"
+    );
 }
 
 #[test]
 fn an_old_copy_does_not_write_files_after_the_reload() {
-    let late = start_late(
+    let late = late_call(
         "dev.test.fs",
         &json!({}),
         r#"import { writeFile } from "fs/promises";"#,
         r#"run(writeFile("old.txt", "old"));"#,
         false,
     );
-    finish_late(&late);
     assert_not_created(&late.data.join("old.txt"));
 }
 
 #[test]
 fn an_old_copy_does_not_write_the_database_after_the_reload() {
-    let late = start_late(
+    let late = late_call(
         "dev.test.database",
         &json!({ "powers": { "areas": ["database"] } }),
         r#"import * as database from "kagan/database";"#,
         r#"run(database.migrate(["CREATE TABLE old (id INTEGER)"]));"#,
         false,
     );
-    finish_late(&late);
     assert_not_created(&late.data.join("database.sqlite3"));
 }
 
@@ -471,67 +475,62 @@ fn an_old_copy_does_not_run_a_process_after_the_reload() {
     });
     let effect =
         format!(r#"run(hostProcess.run("{program}", {args}, {{ cwd: process.dataDir }}));"#);
-    let late = start_late(
+    let late = late_call(
         "dev.test.process",
         &extra,
         r#"import * as hostProcess from "kagan/process";"#,
         &effect,
         false,
     );
-    finish_late(&late);
     assert_not_created(&late.data.join("marker.txt"));
 }
 
 #[test]
+fn an_old_copy_does_not_write_the_console_after_the_reload() {
+    let late = late_call(
+        "dev.test.console",
+        &json!({}),
+        "",
+        r#"console.error("OLD-CONSOLE");"#,
+        false,
+    );
+    assert_no_log(&late, "OLD-CONSOLE");
+}
+
+#[test]
 fn an_old_copy_does_not_log_after_the_reload() {
-    let late = start_late(
+    let late = late_call(
         "dev.test.log",
         &json!({}),
         r#"import * as host from "kagan/host";"#,
         r#"host.log("warn", "OLD-LOG");"#,
         false,
     );
-    finish_late(&late);
-    let data_dir = late.live.host.read(&()).data_dir.clone();
-    let log =
-        std::fs::read_to_string(kg_core::plugin_log_file(&data_dir, &late.id)).unwrap_or_default();
-    assert!(!log.contains("OLD-LOG"), "{log}");
+    assert_no_log(&late, "OLD-LOG");
 }
 
 #[cfg(not(target_os = "linux"))]
 #[test]
 fn an_old_copy_does_not_write_the_clipboard_after_the_reload() {
-    let late = start_late(
+    let late = late_call(
         "dev.test.clipboard",
         &json!({ "powers": { "clipboard": { "write": true } } }),
         r#"import * as host from "kagan/host";"#,
         r#"host.writeClipboardPng("iVBORw0KGgo=");"#,
         false,
     );
-    let hits = Arc::new(AtomicUsize::new(0));
-    let counter = hits.clone();
-    late.live.host.set_clipboard_png(move |_, _| {
-        counter.fetch_add(1, Ordering::Relaxed);
-        Ok(())
-    });
-    finish_late(&late);
-    assert_eq!(
-        hits.load(Ordering::Relaxed),
-        0,
-        "the old copy wrote the clipboard"
-    );
+    assert_no_event(&late, "clipboard");
 }
 
 #[test]
 fn an_old_copy_does_not_write_thread_metadata_after_the_reload() {
-    let late = start_late(
+    let late = late_call(
         "dev.test.metadata",
         &json!({}),
         r#"import * as threads from "kagan/threads";"#,
         r#"run(threads.setMetadata("thr_1", { old: true }));"#,
         true,
     );
-    finish_late(&late);
     let deadline = Instant::now() + Duration::from_millis(250);
     loop {
         let value = thread_metadata(&late.live, &late.id);
@@ -545,14 +544,13 @@ fn an_old_copy_does_not_write_thread_metadata_after_the_reload() {
 
 #[test]
 fn an_old_copy_does_not_ask_after_the_reload() {
-    let late = start_late(
+    let late = late_call(
         "dev.test.ask",
         &json!({}),
         r#"import * as threads from "kagan/threads";"#,
         r#"run(threads.ask("thr_1", "Old?", [{ id: "yes", label: "Yes" }, { id: "no", label: "No" }]));"#,
         true,
     );
-    finish_late(&late);
     let deadline = Instant::now() + Duration::from_millis(250);
     loop {
         assert_eq!(

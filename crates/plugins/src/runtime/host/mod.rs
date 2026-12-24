@@ -222,8 +222,8 @@ impl Loaded {
 }
 
 impl Active {
-    fn abort_driver(&mut self) {
-        if let Some(loaded) = self.loaded.as_mut() {
+    fn abort_driver(&self) {
+        if let Some(loaded) = &self.loaded {
             loaded.driver.stop();
         }
     }

@@ -8,6 +8,9 @@ use crate::module::HostError;
 use crate::runtime::context::with_app;
 use crate::runtime::error_kind::UNLOADED;
 
+#[cfg(test)]
+pub(crate) static REFUSED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
 pub(crate) fn with_live<T>(
     plugin: &PluginId,
     generation: u64,
@@ -18,6 +21,8 @@ pub(crate) fn with_live<T>(
         if state.is_live(plugin, generation) {
             Ok(work())
         } else {
+            #[cfg(test)]
+            REFUSED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             Err(HostError::new(UNLOADED))
         }
     })?
