@@ -10,7 +10,7 @@ use super::{
 };
 use crate::tests::kagan::{
     click, focused_of, open_with_plugins_then, present, press_key, repo_thread, run_shell, shows,
-    wait_until,
+    wait_for_plugin_loading, wait_until,
 };
 
 fn disable_beta(cx: &mut TestAppContext) {
@@ -142,17 +142,15 @@ fn a_pending_page_yields_to_a_review(cx: &mut TestAppContext) {
     repo_thread(cx, window, data.path());
     wait_until(cx, |cx| shows(cx, window, "change-notes.txt"));
     let reply = cx
-        .update_window(window, |_, window, cx| {
-            let incoming = emit_open(cx, ALPHA, "page", "lost");
-            let kagan = kagan.clone();
-            window.defer(cx, move |window, cx| {
-                kagan.update(cx, |kagan, cx| {
-                    kagan.open_review("notes.txt".into(), window, cx);
-                });
-            });
-            incoming
-        })
+        .update_window(window, |_, _, cx| emit_open(cx, ALPHA, "page", "lost"))
         .unwrap();
+    wait_for_plugin_loading(cx, ALPHA);
+    cx.update_window(window, |_, window, cx| {
+        kagan.update(cx, |kagan, cx| {
+            kagan.open_review("notes.txt".into(), window, cx);
+        });
+    })
+    .unwrap();
     cx.run_until_parked();
     assert_replaced(&reply);
     assert!(shows(cx, window, "review"));

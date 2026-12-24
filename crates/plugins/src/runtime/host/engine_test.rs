@@ -3,10 +3,11 @@ use std::collections::VecDeque;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
-use gpui::TestAppContext;
 use kg_script::{CallId, HostModule, HostModules, Limits, Script};
 
 use super::*;
+use crate::module::HostValue;
+use crate::runtime::host::bridge::on_worker;
 
 #[test]
 fn tokio_runtime_runs_blocking_host_work_off_worker_threads() {
@@ -73,8 +74,8 @@ fn the_foreground_share_caps_cpu_time_and_slides_its_window() {
     assert_eq!(foreground_active(&mut foreground, later), Duration::ZERO);
 }
 
-#[gpui::test]
-fn one_poll_resolves_at_most_one_delivery(cx: &mut TestAppContext) {
+#[test]
+fn one_poll_resolves_at_most_one_delivery() {
     let calls: Rc<RefCell<Vec<CallId>>> = Rc::default();
     let recorded = calls.clone();
     let module = HostModule::new("probe").async_function("hold", move |_, call| {
@@ -97,15 +98,13 @@ fn one_poll_resolves_at_most_one_delivery(cx: &mut TestAppContext) {
         .unwrap(),
     ));
     assert_eq!(calls.borrow().len(), 2);
-    let (bridge, _wake) = Bridge::new();
+    let (bridge, _wake) = Bridge::new(kg_domain::PluginId("probe".into()), 1);
     for call in calls.borrow().iter() {
         bridge.push(Delivery::Value(*call, Ok(HostValue::Null)));
     }
     let mut pending = false;
-    cx.update(|app| {
-        let step = step_once(app, &script, &bridge, &mut pending);
-        assert!(step.more);
-    });
+    let step = step_once(&script, &bridge, &mut pending);
+    assert!(step.more);
     assert_eq!(
         bridge.state.borrow().deliveries.len(),
         1,

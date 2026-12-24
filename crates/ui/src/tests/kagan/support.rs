@@ -350,11 +350,37 @@ pub(in crate::tests) fn use_fake_providers(cx: &mut TestAppContext, data: &Path,
     use_environment(cx, &bin, Path::new("/bin/sh"));
 }
 
+thread_local! {
+    static TEST_RUNTIME: std::cell::RefCell<Option<kg_core::Runtime>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+fn test_runtime() -> kg_core::Runtime {
+    TEST_RUNTIME.with(|runtime| runtime.borrow().clone().expect("a test runtime"))
+}
+
 pub(crate) fn host_then(cx: &mut TestAppContext, install: impl FnOnce(&Path)) -> tempfile::TempDir {
     let data = app_then(cx, install);
     let workspace = cx.update(|cx| kg_core::Workspace::global(cx).handle());
-    let started = cx.update(|cx| kg_plugins::init(cx, workspace));
-    cx.foreground_executor().block_test(started).unwrap();
+    let host = cx.update(|cx| {
+        let started = kg_plugins::init(workspace, test_runtime());
+        cx.on_app_quit(|_| async {}).detach();
+        started
+    });
+    cx.foreground_executor().block_test(host).unwrap();
+    // The plugin host owns its own quit work; register it once the handle exists.
+    let handle = cx.update(|cx| kg_plugins::PluginHost::try_global(cx));
+    if let Some(handle) = handle {
+        cx.update(|cx| {
+            cx.on_app_quit(move |_| {
+                let handle = handle.clone();
+                async move {
+                    handle.quit().await;
+                }
+            })
+            .detach();
+        });
+    }
     data
 }
 
@@ -380,7 +406,7 @@ pub(crate) fn host_safe_mode_then(
 ) -> tempfile::TempDir {
     let data = app_then(cx, install);
     let workspace = cx.update(|cx| kg_core::Workspace::global(cx).handle());
-    let started = cx.update(|cx| kg_plugins::init_safe_mode(cx, workspace));
+    let started = kg_plugins::init_safe_mode(workspace, test_runtime());
     cx.foreground_executor().block_test(started).unwrap();
     data
 }
@@ -389,6 +415,7 @@ pub(in crate::tests) fn open_workspace(cx: &mut TestAppContext, data: &Path) {
     let background = cx.background_executor.clone();
     let ordered = cx.foreground_executor.to_send();
     let runtime = kg_core::test_runtime!(gpui, background, ordered);
+    TEST_RUNTIME.with(|slot| *slot.borrow_mut() = Some(runtime.clone()));
     let opened = kg_core::open_test_workspace(
         data.to_path_buf(),
         std::env::current_exe().unwrap(),
@@ -723,6 +750,26 @@ pub(in crate::tests) fn thread_record(cx: &mut TestAppContext, id: &ThreadId) ->
 
 pub(in crate::tests) fn thread_status(cx: &mut TestAppContext, id: &ThreadId) -> ThreadStatus {
     thread_record(cx, id).status
+}
+
+/// Stops as soon as the open surface's plugin starts loading, before the load settles the open.
+pub(in crate::tests) fn wait_for_plugin_loading(cx: &mut TestAppContext, plugin: &str) {
+    let id = kg_domain::PluginId(plugin.into());
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        let loading = cx.read(|cx| {
+            kg_plugins::PluginHost::try_global(cx).is_some_and(|host| host.read(cx).is_loading(&id))
+        });
+        if loading {
+            return;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "{plugin} never started loading its pending surface"
+        );
+        let _ = cx.executor().tick();
+        std::thread::sleep(POLL);
+    }
 }
 
 #[track_caller]

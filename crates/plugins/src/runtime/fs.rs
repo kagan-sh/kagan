@@ -5,10 +5,11 @@ use std::time::UNIX_EPOCH;
 
 use kg_domain::PluginId;
 
-use crate::area::{bytes_from_items, spawn};
+use crate::area::bytes_from_items;
 use crate::files::{self, Root};
 use crate::module::{HostArguments, HostError, HostModule, HostValue};
 use crate::runtime::atomic::write_atomic;
+use crate::runtime::tasks::spawn;
 
 const MAX_READ_BYTES: u64 = 64 * 1024 * 1024;
 const MAX_WRITE_BYTES: usize = 8 * 1024 * 1024;

@@ -15,7 +15,6 @@ async-channel.workspace = true
 cap-std = "=4.0.3"
 dunce.workspace = true
 futures.workspace = true
-gpui-fast.workspace = true
 indexmap = { version = "=2.15.0", features = ["serde"] }
 keyring-core.workspace = true
 rusqlite = { workspace = true, features = ["hooks"] }
@@ -42,7 +41,7 @@ windows-sys = { workspace = true, features = ["Win32_Storage_FileSystem"] }
 zbus-secret-service-keyring-store = { version = "=1.0.1", features = ["rt-async-io-crypto-rust"] }
 
 [features]
-test = []
+test = ["kg-core/test"]
 
 [dev-dependencies]
 gpui-fast = { workspace = true, features = ["test-support"] }

@@ -866,27 +866,23 @@ fn removing_a_plugin_waits_for_a_person(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn removing_a_plugin_defers_and_retries_store_delete_past_the_drop_turn(cx: &mut TestAppContext) {
-    use std::cell::Cell;
-    use std::rc::Rc;
-
     let plugin = plugin_dir();
     open(cx, &[installed(plugin.path())]);
-    let dropped = Rc::new(Cell::new(false));
+    let dropped = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
     let mark_drop = dropped.clone();
     cx.update(|cx| {
         let host = crate::PluginHost::global(cx);
         host.update(cx, |host, _| {
-            host.set_drop_pages(Rc::new(move |_, _, _| {
-                mark_drop.set(true);
+            host.set_drop_pages(std::sync::Arc::new(move |_, _| {
+                mark_drop.store(true, std::sync::atomic::Ordering::Relaxed);
             }));
         });
     });
-    let attempts = Rc::new(Cell::new(0));
+    let attempts = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
     let count = attempts.clone();
     cx.update(|cx| {
         crate::set_store_remover(cx, move |_, done| {
-            let n = count.get() + 1;
-            count.set(n);
+            let n = count.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
             done(if n < 3 {
                 crate::StoreRemoveResult::InUse
             } else {
@@ -903,9 +899,12 @@ fn removing_a_plugin_defers_and_retries_store_delete_past_the_drop_turn(cx: &mut
     let removing = plugin_op(cx, plugin_remove(ID, None));
     answer_standalone(cx, "approve");
     cx.run_until_parked();
-    assert!(dropped.get(), "pages drop in the remove turn");
+    assert!(
+        dropped.load(std::sync::atomic::Ordering::Relaxed),
+        "pages drop in the remove turn"
+    );
     assert_eq!(
-        attempts.get(),
+        attempts.load(std::sync::atomic::Ordering::Relaxed),
         0,
         "remove_data_store waits for the native release after drop"
     );
@@ -921,10 +920,18 @@ fn removing_a_plugin_defers_and_retries_store_delete_past_the_drop_turn(cx: &mut
             .expect("release wait"),
     );
     cx.run_until_parked();
-    assert_eq!(attempts.get(), 0, "still inside the release wait");
+    assert_eq!(
+        attempts.load(std::sync::atomic::Ordering::Relaxed),
+        0,
+        "still inside the release wait"
+    );
     cx.executor().advance_clock(Duration::from_millis(1));
     cx.run_until_parked();
-    assert_eq!(attempts.get(), 1, "first attempt after the release wait");
+    assert_eq!(
+        attempts.load(std::sync::atomic::Ordering::Relaxed),
+        1,
+        "first attempt after the release wait"
+    );
     assert!(
         crate::web_store::store_dir(&data, "board")
             .join("store.id")
@@ -937,7 +944,11 @@ fn removing_a_plugin_defers_and_retries_store_delete_past_the_drop_turn(cx: &mut
         cx.foreground_executor().block_test(removing).unwrap(),
         OpResult::Done
     );
-    assert_eq!(attempts.get(), 3, "retries InUse until Removed");
+    assert_eq!(
+        attempts.load(std::sync::atomic::Ordering::Relaxed),
+        3,
+        "retries InUse until Removed"
+    );
     assert!(
         !crate::web_store::store_dir(&data, "board")
             .join("store.id")
@@ -1000,14 +1011,9 @@ fn cancel_stops_a_git_install_and_leaves_nothing_staged(cx: &mut TestAppContext)
             "the install never reached its git step"
         );
     }
-    let mut async_cx = cx.to_async();
-    let cancelled = futures::FutureExt::now_or_never(crate::ops::run(
-        &host,
-        PluginOp::CancelInstall,
-        None,
-        &mut async_cx,
-    ))
-    .expect("Cancel answers at once");
+    let cancelled =
+        futures::FutureExt::now_or_never(crate::ops::run(&host, PluginOp::CancelInstall, None))
+            .expect("Cancel answers at once");
     assert!(matches!(cancelled, Ok(OpResult::Done)), "{cancelled:?}");
     let error = cx.foreground_executor().block_test(install).unwrap_err();
     assert_eq!(error, OpError::Failed("the install was stopped".into()));
@@ -1095,13 +1101,9 @@ fn a_failed_store_delete_keeps_its_id_and_says_why(cx: &mut TestAppContext) {
             ));
         });
     });
-    let mut async_cx = cx.to_async();
     let removal = cx
         .foreground_executor()
-        .block_test(crate::web_store::remove_web_stores(
-            vec![[7; 16]],
-            &mut async_cx,
-        ));
+        .block_test(crate::web_store::remove_web_stores(vec![[7; 16]]));
     assert!(removal.removed.is_empty(), "a failed delete keeps store.id");
     assert_eq!(
         removal.warnings,
@@ -1262,9 +1264,8 @@ fn an_uninstalled_plugins_held_store_is_deleted_by_the_retry(cx: &mut TestAppCon
     });
     let root = dir.path().to_path_buf();
     cx.update(|cx| {
-        cx.spawn(async move |cx| {
-            crate::web_store::retry_orphan_stores(&root, &std::collections::BTreeSet::new(), cx)
-                .await;
+        cx.spawn(async move |_| {
+            crate::web_store::retry_orphan_stores(&root, &std::collections::BTreeSet::new()).await;
         })
         .detach();
     });

@@ -2,23 +2,21 @@ use std::pin::pin;
 use std::time::Duration;
 
 use async_channel::Sender;
-use gpui::{AsyncApp, Context, WeakEntity};
 use kg_domain::PluginId;
 
-use crate::PluginHost;
 use crate::ask::{Unanswered, ask};
+use crate::host::{PluginHostHandle, WeakHost};
 use crate::jobs::{Job, TOOL_TIMEOUT};
 use crate::manifest::Schedule;
-use crate::runtime::app_runtime;
 
 /// One loop per schedule. Each run waits for the last one to finish, so a run never overlaps
 /// the next. Dropping the senders stops the loops.
 pub(crate) fn start(
+    host: &PluginHostHandle,
     plugin: &PluginId,
     schedules: &[Schedule],
-    cx: &mut Context<PluginHost>,
 ) -> Vec<Sender<()>> {
-    let runtime = app_runtime(cx);
+    let runtime = host.runtime();
     schedules
         .iter()
         .map(|schedule| {
@@ -26,8 +24,9 @@ pub(crate) fn start(
             let name = schedule.id.clone();
             let every = Duration::from_mins(u64::from(schedule.every));
             let runtime = runtime.clone();
+            let weak = host.weak();
             let (stop, stopped) = async_channel::bounded::<()>(1);
-            cx.spawn(async move |host, cx| {
+            host.spawn(async move {
                 let stopped = stopped.recv();
                 let mut stop = pin!(stopped);
                 loop {
@@ -38,7 +37,7 @@ pub(crate) fn start(
                     {
                         break;
                     }
-                    if tick(&host, &plugin, &name, cx).await.is_none() {
+                    if tick(&weak, &plugin, &name).await.is_none() {
                         break;
                     }
                 }
@@ -50,17 +49,12 @@ pub(crate) fn start(
 }
 
 // `None` once kagan has dropped the host.
-async fn tick(
-    host: &WeakEntity<PluginHost>,
-    plugin: &PluginId,
-    name: &str,
-    cx: &mut AsyncApp,
-) -> Option<()> {
+async fn tick(host: &WeakHost, plugin: &PluginId, name: &str) -> Option<()> {
     let entity = host.upgrade()?;
-    match ask(&entity, plugin, &Job::Schedule { name }, cx).await {
+    match ask(&entity, plugin, &Job::Schedule { name }, &entity).await {
         Ok(Ok(_)) | Err(Unanswered::Unloaded(_)) => Some(()),
-        Ok(Err(message)) => report(host, plugin, &message, cx),
-        Err(Unanswered::NotLoaded(error)) => report(host, plugin, &error.to_string(), cx),
+        Ok(Err(message)) => report(host, plugin, &message),
+        Err(Unanswered::NotLoaded(error)) => report(host, plugin, &error.to_string()),
         Err(Unanswered::TimedOut(_)) => report(
             host,
             plugin,
@@ -68,21 +62,16 @@ async fn tick(
                 "schedule {name} did not finish within {} seconds",
                 TOOL_TIMEOUT.as_secs()
             ),
-            cx,
         ),
     }
 }
 
-fn report(
-    host: &WeakEntity<PluginHost>,
-    plugin: &PluginId,
-    message: &str,
-    cx: &mut AsyncApp,
-) -> Option<()> {
-    let runtime = crate::runtime::async_runtime(cx);
-    host.update(cx, |host, _| {
+fn report(host: &WeakHost, plugin: &PluginId, message: &str) -> Option<()> {
+    let host = host.upgrade()?;
+    let runtime = host.runtime();
+    host.update(&mut (), |host, _| {
         host.secrets
             .note_later(plugin, crate::Level::Warn, message, &runtime);
-    })
-    .ok()
+    });
+    Some(())
 }

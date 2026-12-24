@@ -1,3 +1,4 @@
+use crate::run_command::RunCommand;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, ElementId, FocusHandle, InteractiveElement as _, IntoElement,
@@ -7,7 +8,7 @@ use kg_domain::PluginId;
 use kg_kit::component::ActiveTheme as _;
 use kg_kit::component::tooltip::Tooltip;
 use kg_kit::component::{Icon, Sizable as _, h_flex};
-use kg_plugins::{PluginHost, RunCommand, StatusItem, StatusTone};
+use kg_plugins::{PluginHost, StatusItem, StatusTone};
 
 use crate::design::geometry::pages;
 use crate::kagan::controls::{self, control};

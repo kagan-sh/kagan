@@ -6,7 +6,7 @@ use std::time::Duration;
 #[cfg(unix)]
 use std::time::Instant;
 
-use gpui::{Entity, TestAppContext};
+use gpui::TestAppContext;
 use kg_core::{previews_dir, seed_preview};
 #[cfg(unix)]
 use kg_domain::{Op, ThreadOp};
@@ -18,7 +18,6 @@ use kg_process::Process;
 use kg_store::Store;
 use serde_json::json;
 
-use crate::PluginHost;
 use crate::host::Hold;
 use crate::manifest::Grant;
 use crate::runtime::preview::{self, Running};
@@ -51,7 +50,7 @@ fn preview_folders(data: &Path) -> Vec<PathBuf> {
     })
 }
 
-fn host_of(cx: &mut TestAppContext) -> Entity<PluginHost> {
+fn host_of(cx: &mut TestAppContext) -> crate::PluginHostHandle {
     cx.read(|cx| cx.global::<PluginHostGlobal>().0.clone())
 }
 

@@ -1,4 +1,4 @@
-use gpui::{App, Global};
+use std::sync::{Mutex, OnceLock};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum HostTheme {
@@ -17,14 +17,15 @@ impl HostTheme {
     }
 }
 
-struct HostThemeReader(Box<dyn Fn(&App) -> HostTheme>);
-impl Global for HostThemeReader {}
-
-pub fn set_host_theme(cx: &mut App, read: impl Fn(&App) -> HostTheme + 'static) {
-    cx.set_global(HostThemeReader(Box::new(read)));
+fn current() -> &'static Mutex<HostTheme> {
+    static THEME: OnceLock<Mutex<HostTheme>> = OnceLock::new();
+    THEME.get_or_init(|| Mutex::new(HostTheme::Light))
 }
 
-pub(super) fn host_theme(cx: &App) -> HostTheme {
-    cx.try_global::<HostThemeReader>()
-        .map_or_default(|reader| (reader.0)(cx))
+pub fn set_host_theme(theme: HostTheme) {
+    *kg_process::lock(current()) = theme;
+}
+
+pub(crate) fn host_theme() -> HostTheme {
+    *kg_process::lock(current())
 }

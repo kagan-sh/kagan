@@ -1,23 +1,19 @@
 use std::collections::BTreeSet;
 
-use gpui::{AsyncApp, Entity};
 use kg_domain::{AgentTool, Op, OpError, OpResult, PluginId, ProjectId, ThreadId, ThreadOp};
 use serde_json::Value;
 
 use crate::ask::ask;
 use crate::jobs::Job;
 use crate::manifest::Scope;
+use crate::runtime::host::PluginHostHandle;
 use crate::{INSTRUCT_CAP, INSTRUCT_TOTAL, Result};
 
-use super::PluginHost;
-
-async fn offered(
-    host: &Entity<PluginHost>,
-    thread_id: &ThreadId,
-    cx: &mut AsyncApp,
-) -> Result<Vec<(PluginId, String)>> {
-    let plugins: Vec<(PluginId, Vec<(String, Scope)>)> = host.read_with(cx, |host, _| {
-        host.active
+async fn offered(host: &PluginHostHandle, thread_id: &ThreadId) -> Result<Vec<(PluginId, String)>> {
+    let plugins: Vec<(PluginId, Vec<(String, Scope)>)> = {
+        let state = host.read(&());
+        state
+            .active
             .iter()
             .map(|(id, active)| {
                 let tools = active
@@ -29,23 +25,17 @@ async fn offered(
                 (id.clone(), tools)
             })
             .collect()
-    });
+    };
     let mut names = BTreeSet::new();
     let mut offers = Vec::new();
+    let workspace = host.workspace();
     for (plugin, tools) in plugins {
         let tagged = if tools.iter().any(|(_, scope)| *scope == Scope::Tagged) {
-            let metadata = cx
-                .update(|cx| {
-                    let Some(workspace) = crate::runtime::workspace(cx) else {
-                        return kg_core::RuntimeTask::ready(Err(OpError::Failed(
-                            "the plugin host is unavailable".into(),
-                        )));
-                    };
-                    workspace.dispatch(Op::Thread(ThreadOp::Metadata {
-                        id: thread_id.clone(),
-                        plugin_id: plugin.clone(),
-                    }))
-                })
+            let metadata = workspace
+                .dispatch(Op::Thread(ThreadOp::Metadata {
+                    id: thread_id.clone(),
+                    plugin_id: plugin.clone(),
+                }))
                 .await?;
             !matches!(metadata, OpResult::Metadata(Value::Null))
         } else {
@@ -64,62 +54,60 @@ async fn offered(
     Ok(offers)
 }
 
-pub(super) async fn tools(
-    host: &Entity<PluginHost>,
-    thread_id: &ThreadId,
-    cx: &mut AsyncApp,
-) -> Result<OpResult> {
-    let offers = offered(host, thread_id, cx).await?;
-    Ok(host.read_with(cx, |host, _| {
-        let mut instructions: Vec<String> = Vec::new();
-        let mut tools = Vec::new();
-        for (plugin, name) in &offers {
-            let Some(active) = host.active.get(plugin) else {
-                continue;
-            };
-            let Some((tool, schema)) = active.tool(name) else {
-                continue;
-            };
-            if let Some(text) = &active.manifest.instructions {
-                let block = format!("Plugin {plugin}:\n{text}");
-                if !instructions.contains(&block) {
-                    instructions.push(block);
-                }
+pub(super) async fn tools(host: &PluginHostHandle, thread_id: &ThreadId) -> Result<OpResult> {
+    let offers = offered(host, thread_id).await?;
+    let state = host.read(&());
+    let mut instructions: Vec<String> = Vec::new();
+    let mut tools = Vec::new();
+    for (plugin, name) in &offers {
+        let Some(active) = state.active.get(plugin) else {
+            continue;
+        };
+        let Some((tool, schema)) = active.tool(name) else {
+            continue;
+        };
+        if let Some(text) = &active.manifest.instructions {
+            let block = format!("Plugin {plugin}:\n{text}");
+            if !instructions.contains(&block) {
+                instructions.push(block);
             }
-            tools.push(AgentTool {
-                name: tool.name.clone(),
-                description: tool.description.clone(),
-                input_schema: schema.value.clone(),
-            });
         }
-        OpResult::Tools {
-            instructions: (!instructions.is_empty()).then(|| instructions.join("\n\n")),
-            tools,
-        }
-    }))
+        tools.push(AgentTool {
+            name: tool.name.clone(),
+            description: tool.description.clone(),
+            input_schema: schema.value.clone(),
+        });
+    }
+    Ok(OpResult::Tools {
+        instructions: (!instructions.is_empty()).then(|| instructions.join("\n\n")),
+        tools,
+    })
 }
 
 pub(super) async fn call_tool(
-    host: &Entity<PluginHost>,
+    host: &PluginHostHandle,
     thread_id: &ThreadId,
     name: &str,
     input: Value,
-    cx: &mut AsyncApp,
 ) -> Result<OpResult> {
     let not_offered = || {
         OpError::NotFound(format!(
             "agent tool {name} is not offered to thread {thread_id}"
         ))
     };
-    let (plugin, _) = offered(host, thread_id, cx)
+    let (plugin, _) = offered(host, thread_id)
         .await?
         .into_iter()
         .find(|(_, offered)| offered == name)
         .ok_or_else(not_offered)?;
-    let result = host.read_with(cx, |host, _| {
-        let (_, schema) = host.active.get(&plugin)?.tool(name)?;
-        Some(schema.validator.validate(&input))
-    });
+    let result = {
+        let state = host.read(&());
+        state
+            .active
+            .get(&plugin)
+            .and_then(|active| active.tool(name))
+            .map(|(_, schema)| schema.validator.validate(&input))
+    };
     if let Err(error) = result.ok_or_else(not_offered)? {
         return Err(OpError::Invalid(format!(
             "input for {name} does not match its schema: {error}"
@@ -130,7 +118,10 @@ pub(super) async fn call_tool(
         input: &input,
         thread_id,
     };
-    match ask(host, &plugin, &job, cx).await.map_err(OpError::from)? {
+    match ask(host, &plugin, &job, host)
+        .await
+        .map_err(OpError::from)?
+    {
         Err(message) => Ok(OpResult::ToolReply {
             text: message,
             is_error: true,
@@ -150,30 +141,31 @@ pub(super) async fn call_tool(
 }
 
 pub(crate) async fn instruct(
-    host: &Entity<PluginHost>,
+    host: &PluginHostHandle,
     thread_id: &ThreadId,
     project_id: &ProjectId,
-    cx: &mut AsyncApp,
 ) -> Result<OpResult> {
-    let plugins: Vec<PluginId> = host.read_with(cx, |host, _| {
-        host.active
-            .iter()
-            .filter(|(_, active)| active.manifest.instruct)
-            .map(|(id, _)| id.clone())
-            .collect()
-    });
+    let plugins: Vec<PluginId> = host
+        .read(&())
+        .active
+        .iter()
+        .filter(|(_, active)| active.manifest.instruct)
+        .map(|(id, _)| id.clone())
+        .collect();
     if plugins.is_empty() {
         return Ok(OpResult::Output(Some(String::new())));
     }
     let mut tasks = Vec::with_capacity(plugins.len());
     for plugin in plugins {
-        let (host, mut cx) = (host.clone(), cx.clone());
+        let host = host.clone();
+        let thread_id = thread_id.clone();
+        let project_id = project_id.clone();
         tasks.push(async move {
             let job = Job::Instruct {
-                thread_id,
-                project_id,
+                thread_id: &thread_id,
+                project_id: &project_id,
             };
-            let Ok(Ok(reply)) = ask(&host, &plugin, &job, &mut cx).await else {
+            let Ok(Ok(reply)) = ask(&host, &plugin, &job, &host).await else {
                 return String::new();
             };
             let text = instruct_text(&reply);

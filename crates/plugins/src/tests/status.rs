@@ -1,12 +1,15 @@
 use std::path::Path;
-use std::rc::Rc;
+use std::time::Duration;
 
 use gpui::TestAppContext;
-use kg_core::Workspace;
+use kg_core::{PluginRequest, Workspace};
 use kg_domain::{Op, OpResult, PluginId, PluginOp, ThreadOp};
 use serde_json::{Value, json};
 
-use super::{answer_standalone, installed_at, open, plugin_op, thread, write_plugin};
+use super::{
+    answer_standalone, installed_at, open, plugin_op, real_host, real_script_plugin, thread,
+    write_plugin,
+};
 
 const STATUS: &str = "dev.test.status";
 const UNDECLARED: &str = "dev.test.undeclared";
@@ -245,14 +248,14 @@ fn a_refused_value_names_its_limit(cx: &mut TestAppContext) {
 fn the_same_value_does_not_notify(cx: &mut TestAppContext) {
     let _plugin = open_busy(cx);
 
-    let strip = cx.read(|cx| crate::PluginStrip::global(cx).unwrap());
-    let seen = Rc::new(std::cell::Cell::new(0));
-    let changes = seen.clone();
-    let _subscription =
-        cx.update(|cx| cx.observe(&strip, move |_, _| changes.set(changes.get() + 1)));
+    let changes = crate::subscribe_strip_changes();
     assert_eq!(call(cx, json!({ "op": "same" })), "ok");
     cx.run_until_parked();
-    assert_eq!(seen.get(), 0, "the same status notified");
+    let mut count = 0;
+    while changes.try_recv().is_ok() {
+        count += 1;
+    }
+    assert_eq!(count, 0, "the same status notified");
 }
 
 #[gpui::test]
@@ -421,4 +424,46 @@ fn a_declared_status_command_reaches_the_item(cx: &mut TestAppContext) {
 
     call(cx, json!({ "op": "value", "text": "42%", "options": {} }));
     assert_eq!(items(cx)[0].command.as_deref(), Some("usage.refresh"));
+}
+
+const GHOST_SCRIPT: &str = r#"
+import { setStatus } from "kagan/host";
+let n = 0;
+setInterval(() => { const end = Date.now() + 8; while (Date.now() < end) {} setStatus("n" + n++); }, 20);
+"#;
+
+#[test]
+fn disabling_a_busy_status_plugin_leaves_no_ghost_line() {
+    let dir = real_script_plugin(
+        "dev.test.ghost",
+        &json!({ "ui": { "status": { "title": "Ghost" } } }),
+        GHOST_SCRIPT,
+    );
+    let live = real_host(&[installed_at(dir.path())]);
+    let id = PluginId("dev.test.ghost".into());
+    let mut ghosts = 0;
+    for round in 0..20 {
+        std::thread::sleep(Duration::from_millis(100 + round));
+        futures::executor::block_on(crate::host::dispatch(
+            &live.host,
+            PluginRequest::Plugin(PluginOp::Disable { id: id.clone() }, None),
+        ))
+        .unwrap();
+        std::thread::sleep(Duration::from_millis(200));
+        let left = crate::PluginStrip::global(&())
+            .unwrap()
+            .read(&())
+            .items()
+            .count();
+        let active = live.host.read(&()).active.contains_key(&id);
+        if left > 0 && !active {
+            ghosts += 1;
+        }
+        futures::executor::block_on(crate::host::dispatch(
+            &live.host,
+            PluginRequest::Plugin(PluginOp::Enable { id: id.clone() }, None),
+        ))
+        .unwrap();
+    }
+    assert_eq!(ghosts, 0, "a disabled plugin left a status line behind");
 }

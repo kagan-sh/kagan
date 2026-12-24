@@ -1,167 +1,267 @@
 use std::cell::RefCell;
 use std::collections::VecDeque;
-use std::future::Future;
-use std::pin::pin;
 use std::rc::Rc;
+use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-use gpui::{App, AsyncApp, Context, Task, WeakEntity};
 use kg_domain::PluginId;
-use kg_script::{CallId, Response, Script, ScriptError, ScriptErrorKind, thread_cpu_time};
+use kg_script::{Script, ScriptError, ScriptErrorKind, thread_cpu_time};
+use serde_json::{Map, Value};
 
-use crate::area::{enter_app, with_app};
-use crate::host::PluginHost;
-use crate::module::{HostError, HostFuture, HostModule, HostValue};
-use crate::runtime::{app_runtime, async_runtime};
+use super::bridge::{Bridge, Delivery};
+use super::driver::Driver;
+use crate::jobs::Jobs;
+use crate::manifest::Grant;
+use crate::runtime::context::enter_app;
+use crate::runtime::host::handle::{PluginHostHandle, WeakHost};
 
 pub(crate) const FOREGROUND_WINDOW: Duration = Duration::from_secs(5);
 pub(crate) const FOREGROUND_SHARE: f32 = 0.30;
 const BUDGET_REASON: &str = "a plugin script ran too long and was stopped; reload it to try again";
 
-enum Delivery {
-    Value(CallId, Result<HostValue, HostError>),
-    Response(CallId, Result<Response, HostError>),
+pub(crate) struct LoadRequest {
+    pub(crate) host: WeakHost,
+    pub(crate) id: PluginId,
+    pub(crate) root: std::path::PathBuf,
+    pub(crate) entry: String,
+    pub(crate) grant: Grant,
+    pub(crate) read_roots: Vec<std::path::PathBuf>,
+    pub(crate) data: std::path::PathBuf,
+    pub(crate) processes: std::sync::Arc<crate::process::Processes>,
+    pub(crate) downloads: crate::downloads::Downloads,
+    pub(crate) sidecar: crate::sidecar::Sidecar,
+    pub(crate) watches: crate::runtime::watch::Watches,
+    pub(crate) watcher: kg_watch::Watcher,
+    pub(crate) jobs: std::sync::Arc<Jobs>,
+    pub(crate) settings: std::sync::Arc<Mutex<Map<String, Value>>>,
+    pub(crate) secrets: crate::secret::Store,
+    pub(crate) status: Option<crate::authoring::contributions::StatusContribution>,
+    pub(crate) generation: u64,
 }
 
-#[derive(Default)]
-struct BridgeState {
-    deliveries: VecDeque<Delivery>,
+pub(crate) struct Started {
+    pub(crate) jobs: std::sync::Arc<Jobs>,
+    pub(crate) processes: std::sync::Arc<crate::process::Processes>,
+    pub(crate) downloads: crate::downloads::Downloads,
+    pub(crate) watches: crate::runtime::watch::Watches,
+    pub(crate) sidecar: crate::sidecar::Sidecar,
+    pub(crate) driver: Driver,
 }
 
-#[derive(Clone)]
-struct DeliverySender {
-    deliver: async_channel::Sender<Delivery>,
-    wake: async_channel::Sender<()>,
+enum Command {
+    Load(
+        Box<LoadRequest>,
+        async_channel::Sender<Result<Started, String>>,
+    ),
 }
 
-impl DeliverySender {
-    fn send(&self, delivery: Delivery) {
-        let _ = self.deliver.try_send(delivery);
-        let _ = self.wake.try_send(());
-    }
+pub(crate) struct Engine {
+    commands: async_channel::Sender<Command>,
+    thread: Mutex<Option<std::thread::JoinHandle<()>>>,
 }
 
-#[derive(Clone)]
-pub(crate) struct Bridge {
-    state: Rc<RefCell<BridgeState>>,
-    sender: DeliverySender,
-    incoming: async_channel::Receiver<Delivery>,
-}
-
-impl Bridge {
-    pub(crate) fn new() -> (Self, async_channel::Receiver<()>) {
-        let (wake, wakeup) = async_channel::bounded(1);
-        let (deliver, incoming) = async_channel::unbounded();
-        (
-            Self {
-                state: Rc::default(),
-                sender: DeliverySender { deliver, wake },
-                incoming,
-            },
-            wakeup,
-        )
-    }
-
-    #[cfg(test)]
-    fn push(&self, delivery: Delivery) {
-        self.state.borrow_mut().deliveries.push_back(delivery);
-    }
-
-    fn collect(&self) {
-        let mut state = self.state.borrow_mut();
-        while let Ok(delivery) = self.incoming.try_recv() {
-            state.deliveries.push_back(delivery);
-        }
-    }
-
-    pub(crate) fn resolve_value(&self, call: CallId, future: HostFuture) {
-        let sender = self.sender.clone();
-        let _ = with_app(move |cx| {
-            let runtime = app_runtime(cx);
-            runtime
-                .spawn(async move {
-                    let outcome = future.await;
-                    sender.send(Delivery::Value(call, outcome));
-                })
-                .detach();
-        });
-    }
-
-    pub(crate) fn resolve_response(
-        &self,
-        call: CallId,
-        future: impl Future<Output = Result<Response, HostError>> + Send + 'static,
-    ) {
-        let sender = self.sender.clone();
-        let _ = with_app(move |cx| {
-            let runtime = app_runtime(cx);
-            let worker = runtime.clone();
-            runtime
-                .spawn(async move {
-                    let outcome = on_worker(&worker, future).await;
-                    sender.send(Delivery::Response(call, outcome));
-                })
-                .detach();
-        });
-    }
-
-    fn pop(&self) -> Option<Delivery> {
-        self.state.borrow_mut().deliveries.pop_front()
+impl std::fmt::Debug for Engine {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Engine")
     }
 }
 
-impl HostModule {
-    pub(crate) fn bind(self, bridge: &Bridge) -> kg_script::HostModule {
-        let mut module = kg_script::HostModule::new(self.name);
-        for (name, body) in self.functions {
-            module = module.function(name, move |args| body(&args));
-        }
-        for (name, body) in self.async_functions {
-            let bridge = bridge.clone();
-            module = module.async_function(name, move |args, call| {
-                let future = body(&args)?;
-                bridge.resolve_value(call, future);
-                Ok(())
+impl Engine {
+    pub(crate) fn new(runtime: &kg_core::Runtime) -> Self {
+        let (commands, incoming) = async_channel::unbounded::<Command>();
+        #[cfg(any(test, feature = "test"))]
+        if !runtime.is_tokio() {
+            runtime.spawn_local(async move {
+                let local = tokio::task::LocalSet::new();
+                local.run_until(serve(incoming)).await;
             });
+            return Self {
+                commands,
+                thread: Mutex::new(None),
+            };
         }
-        if let Some(declarations) = self.declarations {
-            module = module.declarations(declarations);
+        let _ = runtime;
+        let thread = std::thread::Builder::new()
+            .name("kg-plugins-engine".into())
+            .spawn(move || {
+                let Ok(runtime) = tokio::runtime::Builder::new_current_thread().build() else {
+                    kg_core::log::error(format_args!("plugin engine: cannot build runtime"));
+                    return;
+                };
+                let local = tokio::task::LocalSet::new();
+                local.block_on(&runtime, serve(incoming));
+            });
+        Self {
+            commands,
+            thread: Mutex::new(thread.ok()),
         }
-        module
     }
-}
 
-async fn on_worker<R: Send + Unpin + 'static>(
-    runtime: &kg_core::Runtime,
-    future: impl Future<Output = R> + Send + 'static,
-) -> R {
-    if runtime.is_tokio() {
-        runtime
-            .spawn_blocking(move || futures::executor::block_on(future))
-            .await
-    } else {
+    pub(crate) fn submit(
+        &self,
+        request: LoadRequest,
+    ) -> async_channel::Receiver<Result<Started, String>> {
         let (sender, receiver) = async_channel::bounded(1);
-        std::thread::spawn(move || {
-            let _ = sender.send_blocking(futures::executor::block_on(future));
-        });
-        match receiver.recv().await {
-            Ok(result) => result,
-            Err(error) => panic!("the background task ended: {error}"),
+        let _ = self
+            .commands
+            .try_send(Command::Load(Box::new(request), sender));
+        receiver
+    }
+}
+
+async fn serve(incoming: async_channel::Receiver<Command>) {
+    while let Ok(command) = incoming.recv().await {
+        match command {
+            Command::Load(request, reply) => load_and_start(*request, &reply),
         }
     }
 }
 
-pub(crate) fn start(
-    cx: &mut Context<PluginHost>,
-    id: PluginId,
-    script: Script,
+impl Drop for Engine {
+    fn drop(&mut self) {
+        self.commands.close();
+        let Some(thread) = kg_process::lock(&self.thread).take() else {
+            return;
+        };
+        if std::thread::current().id() != thread.thread().id() {
+            let _ = thread.join();
+        }
+    }
+}
+
+struct StartedScript {
+    script: Rc<RefCell<Script>>,
     bridge: Bridge,
     wakeup: async_channel::Receiver<()>,
-) -> Task<()> {
-    let script = Rc::new(RefCell::new(script));
-    cx.spawn(async move |this, cx| {
-        drive(this, cx, &script, &bridge, &wakeup, &id).await;
+}
+
+fn load_and_start(request: LoadRequest, reply: &async_channel::Sender<Result<Started, String>>) {
+    let Some(host) = request.host.upgrade() else {
+        request.sidecar.close();
+        request.processes.close();
+        request.downloads.close();
+        let _ = reply.try_send(Err("the plugin host is closed".into()));
+        return;
+    };
+    match start_script(&host, &request) {
+        Ok(parts) => {
+            let LoadRequest {
+                id,
+                processes,
+                downloads,
+                watches: watch_set,
+                sidecar,
+                jobs,
+                watcher: _fs_watcher,
+                generation,
+                ..
+            } = request;
+            let StartedScript {
+                script,
+                bridge,
+                wakeup,
+            } = parts;
+            let weak = host.weak();
+            let task =
+                tokio::task::spawn_local(drive(weak, script, bridge, wakeup, id, generation));
+            let driver = Driver::new(task);
+            let _ = reply
+                .try_send(Ok(Started {
+                    jobs,
+                    processes,
+                    downloads,
+                    watches: watch_set,
+                    sidecar,
+                    driver,
+                }))
+                .is_ok();
+        }
+        Err(error) => {
+            request.sidecar.close();
+            request.processes.close();
+            request.downloads.close();
+            request.watches.close(&request.watcher);
+            let _ = reply.try_send(Err(error));
+        }
+    }
+}
+
+fn start_script(host: &PluginHostHandle, request: &LoadRequest) -> Result<StartedScript, String> {
+    let bound = crate::runtime::modules::Bound {
+        grant: &request.grant,
+        root: &request.root,
+        read_roots: &request.read_roots,
+        processes: &request.processes,
+        downloads: request.downloads.shared(),
+        watcher: &request.watcher,
+        watches: &request.watches,
+        sidecar: &request.sidecar,
+        workspace: host.workspace(),
+        runtime: host.runtime(),
+    };
+    let modules = crate::runtime::modules::modules(
+        &request.id,
+        crate::runtime::modules::Values {
+            settings: request.settings.clone(),
+            secrets: request.secrets.clone(),
+            status: request.status.clone(),
+            generation: request.generation,
+        },
+        &request.jobs,
+        Some(&bound),
+        &request.data,
+    )
+    .into_iter()
+    .filter(|(gate, _)| match gate {
+        crate::runtime::modules::Gate::Always => true,
+        crate::runtime::modules::Gate::Area(area) => request.grant.powers.areas.contains(area),
+        crate::runtime::modules::Gate::Downloads => !request.grant.powers.downloads.is_empty(),
+        crate::runtime::modules::Gate::Sidecar => !request.grant.powers.sidecar.is_empty(),
     })
+    .map(|(_, module)| module)
+    .collect::<Vec<_>>();
+    let (bridge, wakeup) = Bridge::new(request.id.clone(), request.generation);
+    let runtime = host.runtime();
+    let sink = crate::secret::sink(&runtime, request.id.clone(), request.secrets.clone());
+    let live = bridge.clone();
+    let log = move |level: kg_script::LogLevel, message: &str| {
+        let _ = live.with_live(|| sink(level, message));
+    };
+    let mut script_modules = kg_script::HostModules::new()
+        .data_dir(&request.data)
+        .log(log);
+    for module in modules {
+        script_modules = script_modules.module(module.bind(&bridge));
+    }
+    script_modules = crate::fetch::install(
+        script_modules,
+        &bridge,
+        &request.grant.powers.fetch,
+        &request.downloads.shared(),
+    );
+    script_modules = crate::local_storage::install(
+        script_modules,
+        &request.data,
+        &request.id,
+        request.generation,
+        &request.secrets,
+    );
+    let loaded = enter_app(host, || {
+        Script::load(
+            &request.root,
+            &request.entry,
+            script_modules,
+            kg_script::Limits::default(),
+        )
+    });
+    match loaded {
+        Ok(script) => Ok(StartedScript {
+            script: Rc::new(RefCell::new(script)),
+            bridge,
+            wakeup,
+        }),
+        Err(error) => Err(error.to_string()),
+    }
 }
 
 struct Step {
@@ -170,20 +270,23 @@ struct Step {
 }
 
 async fn drive(
-    this: WeakEntity<PluginHost>,
-    cx: &mut AsyncApp,
-    script: &Rc<RefCell<Script>>,
-    bridge: &Bridge,
-    wakeup: &async_channel::Receiver<()>,
-    id: &PluginId,
+    host: WeakHost,
+    script: Rc<RefCell<Script>>,
+    bridge: Bridge,
+    wakeup: async_channel::Receiver<()>,
+    id: PluginId,
+    generation: u64,
 ) {
-    let runtime = async_runtime(cx);
     let mut pending_jobs = true;
     let mut foreground: VecDeque<(Instant, Duration)> = VecDeque::new();
     loop {
         bridge.collect();
+        let Some(handle) = host.upgrade() else {
+            return;
+        };
+        let runtime = handle.runtime();
         let (step, spent) =
-            measure(|| cx.update(|app| step_once(app, script, bridge, &mut pending_jobs)));
+            measure(|| enter_app(&handle, || step_once(&script, &bridge, &mut pending_jobs)));
         if let Some(error) = step.error {
             script.borrow_mut().clear_timers();
             let kind = error.kind();
@@ -191,8 +294,8 @@ async fn drive(
                 ScriptErrorKind::Budget => BUDGET_REASON.to_owned(),
                 _ => error.to_string(),
             };
-            let _ = this.update(cx, |host, cx| {
-                host.runtime_failed(id, &message, Some(kind), cx);
+            handle.update(&mut (), |state, cx| {
+                state.runtime_failed(&id, generation, &message, Some(kind), cx);
             });
             return;
         }
@@ -203,16 +306,16 @@ async fn drive(
             script.borrow_mut().clear_timers();
             let share = FOREGROUND_SHARE * 100.0;
             let message = format!(
-                "a plugin used more than {share:.0}% of the UI thread over the last {} seconds; it was stopped — reload it to try again",
+                "a plugin used more than {share:.0}% of the plugin engine thread over the last {} seconds; it was stopped — reload it to try again",
                 FOREGROUND_WINDOW.as_secs()
             );
-            let _ = this.update(cx, |host, cx| {
-                host.runtime_failed(id, &message, None, cx);
+            handle.update(&mut (), |state, cx| {
+                state.runtime_failed(&id, generation, &message, None, cx);
             });
             return;
         }
         if step.more {
-            runtime.timer(Duration::ZERO).await;
+            tokio::task::yield_now().await;
             continue;
         }
         let now = Instant::now();
@@ -224,13 +327,15 @@ async fn drive(
                 }
             }
             Some(due) if due <= now => {
-                runtime.timer(Duration::ZERO).await;
+                tokio::task::yield_now().await;
             }
             Some(due) => {
                 let duration = due.saturating_duration_since(now);
                 let timer = runtime.timer(duration);
+                let wake = wakeup.recv();
+                futures::pin_mut!(wake, timer);
                 if let futures::future::Either::Left((Err(_), _)) =
-                    futures::future::select(pin!(wakeup.recv()), pin!(timer)).await
+                    futures::future::select(wake, timer).await
                 {
                     return;
                 }
@@ -262,51 +367,44 @@ fn foreground_active(
     foreground.iter().map(|(_, spent)| *spent).sum()
 }
 
-fn step_once(
-    app: &mut App,
-    script: &Rc<RefCell<Script>>,
-    bridge: &Bridge,
-    pending_jobs: &mut bool,
-) -> Step {
-    enter_app(app, || {
-        let mut script = script.borrow_mut();
-        if let Some(delivery) = bridge.pop() {
-            let outcome = match delivery {
-                Delivery::Value(call, result) => script.resolve(call, result),
-                Delivery::Response(call, result) => script.resolve_response(call, result),
-            };
-            *pending_jobs = true;
-            return Step {
-                more: true,
-                error: outcome.err(),
-            };
-        }
-        if *pending_jobs {
-            return match script.run_pending() {
-                Ok(()) => {
-                    *pending_jobs = false;
-                    Step {
-                        more: true,
-                        error: None,
-                    }
-                }
-                Err(error) => Step {
+fn step_once(script: &Rc<RefCell<Script>>, bridge: &Bridge, pending_jobs: &mut bool) -> Step {
+    let mut script = script.borrow_mut();
+    if let Some(delivery) = bridge.pop() {
+        let outcome = match delivery {
+            Delivery::Value(call, result) => script.resolve(call, result),
+            Delivery::Response(call, result) => script.resolve_response(call, result),
+        };
+        *pending_jobs = true;
+        return Step {
+            more: true,
+            error: outcome.err(),
+        };
+    }
+    if *pending_jobs {
+        return match script.run_pending() {
+            Ok(()) => {
+                *pending_jobs = false;
+                Step {
                     more: true,
-                    error: Some(error),
-                },
-            };
-        }
-        let now = Instant::now();
-        if script.next_timer().is_some_and(|deadline| deadline <= now) {
-            let error = script.fire_timers(now).err();
-            *pending_jobs = true;
-            return Step { more: true, error };
-        }
-        Step {
-            more: false,
-            error: None,
-        }
-    })
+                    error: None,
+                }
+            }
+            Err(error) => Step {
+                more: true,
+                error: Some(error),
+            },
+        };
+    }
+    let now = Instant::now();
+    if script.next_timer().is_some_and(|deadline| deadline <= now) {
+        let error = script.fire_timers(now).err();
+        *pending_jobs = true;
+        return Step { more: true, error };
+    }
+    Step {
+        more: false,
+        error: None,
+    }
 }
 
 #[cfg(test)]

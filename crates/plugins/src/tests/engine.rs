@@ -10,7 +10,7 @@ use crate::runtime::host::engine::{FOREGROUND_SHARE, FOREGROUND_WINDOW};
 
 use super::{
     ID, answer_standalone, dispatched, installed, installed_at, open, open_kept, plugin_op,
-    probe_plugin, run, thread, write_plugin,
+    probe_plugin, real_host, real_load, real_probe, real_script_plugin, run, thread, write_plugin,
 };
 
 const ENGINE_SCRIPT: &str = r#"
@@ -424,7 +424,7 @@ fn a_plugin_over_the_foreground_share_is_stopped_with_a_plain_reason(cx: &mut Te
         Some(ScriptErrorKind::Budget) => assert_budget_reason(&error),
         None => {
             let share = FOREGROUND_SHARE * 100.0;
-            assert!(error.contains("UI thread"), "{error}");
+            assert!(error.contains("plugin engine thread"), "{error}");
             assert!(error.contains(&format!("{share:.0}%")), "{error}");
             assert!(error.contains("it was stopped"), "{error}");
             assert!(error.contains("reload it to try again"), "{error}");
@@ -520,4 +520,47 @@ fn a_disabled_plugin_ignores_an_old_failure_marker(cx: &mut TestAppContext) {
     open_kept(cx, &path, data, &[record]);
     let error = super::status_error(cx, id);
     assert!(error.is_none(), "{error:?}");
+}
+
+const LONG_TIMER: &str = r#"
+import { next, reply } from "kagan/jobs";
+setTimeout(() => {}, 3600000);
+(async () => { for (;;) { const job = await next(); reply(job.id, { text: "ok" }); } })();
+"#;
+
+#[test]
+fn a_long_timer_does_not_leak_a_task_for_each_job() {
+    let dir = real_script_plugin("dev.test.timer", &json!({}), LONG_TIMER);
+    let live = real_host(&[installed_at(dir.path())]);
+    real_load(&live.host, "dev.test.timer");
+    let kg_core::Runtime::Tokio(handle) = live.host.runtime() else {
+        panic!("the real host runs on tokio");
+    };
+    std::thread::sleep(Duration::from_millis(300));
+    let before = handle.metrics().num_alive_tasks();
+    for _ in 0..500 {
+        assert_eq!(real_probe(&live.host, "dev.test.timer"), "ok");
+    }
+    std::thread::sleep(Duration::from_millis(300));
+    let after = handle.metrics().num_alive_tasks();
+    futures::executor::block_on(crate::host::dispatch(
+        &live.host,
+        kg_core::PluginRequest::Plugin(
+            PluginOp::Disable {
+                id: PluginId("dev.test.timer".into()),
+            },
+            None,
+        ),
+    ))
+    .unwrap();
+    std::thread::sleep(Duration::from_millis(500));
+    let disabled = handle.metrics().num_alive_tasks();
+    assert!(
+        after < before + 50,
+        "tasks grew from {before} to {after} over 500 jobs"
+    );
+    assert!(
+        disabled < before + 50,
+        "tasks stayed at {disabled} after disable (before {before})"
+    );
 }

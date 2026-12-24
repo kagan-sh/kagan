@@ -910,7 +910,7 @@ fn height_of(cx: &mut TestAppContext, window: AnyWindowHandle, id: &str) -> f32 
 #[gpui::test]
 fn every_key_the_window_binds_is_refused_as_an_override(cx: &mut TestAppContext) {
     let (_kagan, _window, _data) = open(cx);
-    let taken = cx.update(|cx| kg_plugins::keys::window_keys(cx));
+    let taken = cx.update(|cx| crate::plugins::keys::window_keys(cx));
     for (keys, by) in taken {
         // NewThread owns the action under test.
         if by == "NewThread" {

@@ -1,10 +1,7 @@
-use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
-use std::rc::Rc;
 use std::sync::{Arc, Mutex};
 
-use gpui::{App, AsyncApp, Context, Entity, Global, Subscription, Task};
 use kg_core::WorkspaceHandle;
 use kg_domain::{OpError, PluginId, ThemeFile, ThreadId};
 use serde_json::{Map, Value};
@@ -12,35 +9,46 @@ use serde_json::{Map, Value};
 use crate::discover::Schema;
 use crate::jobs::Jobs;
 use crate::manifest::{AgentChoice, Grant, Manifest};
-use crate::{Contributions, DropPages, HostUi, Result, downloads, index, process, secret};
+use crate::{Contributions, DropPages, Result, downloads, index, process, secret};
+use driver::Driver;
 
 mod activation;
 mod boot;
+pub(crate) mod bridge;
 mod dispatch;
+mod driver;
 pub(crate) mod engine;
 mod events;
+mod handle;
+mod lifecycle;
 mod loading;
 mod plugin_commands;
 mod status;
+mod support;
 mod tools;
 mod views;
+
+#[cfg(test)]
+pub(crate) struct PluginHostGlobal(pub(crate) PluginHostHandle);
+#[cfg(test)]
+impl gpui::Global for PluginHostGlobal {}
 
 pub(crate) use activation::{activate, start};
 pub use boot::{init, init_safe_mode};
 #[cfg(test)]
 pub(crate) use dispatch::dispatch;
-pub(crate) use engine::Bridge;
+pub(crate) use handle::WeakHost;
+pub use handle::{HostCx, PluginHostHandle};
 pub(crate) use status::load_status;
+pub(crate) use support::{hold, record};
+#[cfg(test)]
 pub(crate) use tools::instruct;
-
-pub(crate) struct PluginHostGlobal(pub(crate) Entity<PluginHost>);
-impl Global for PluginHostGlobal {}
 
 #[derive(Default)]
 struct SafeMode {
     flag: bool,
     preference: bool,
-    restore: Option<Task<()>>,
+    restore: Option<kg_core::RuntimeTask<()>>,
 }
 
 type Schedules = Vec<async_channel::Sender<()>>;
@@ -49,7 +57,7 @@ type Schedules = Vec<async_channel::Sender<()>>;
 ///
 /// # Errors
 /// When the plugin host has not been initialized.
-pub fn contributions(cx: &App) -> Result<Vec<(PluginId, Contributions)>> {
+pub fn contributions<C: ?Sized>(cx: &C) -> Result<Vec<(PluginId, Contributions)>> {
     let host = PluginHost::try_global(cx)
         .ok_or_else(|| OpError::Failed("the plugin host is unavailable".into()))?;
     Ok(host
@@ -74,11 +82,11 @@ pub struct PluginHost {
     pub(crate) data_dir: PathBuf,
     pub(crate) secrets: secret::Store,
     /// The source of the install that runs now, if one does. One install runs at a time.
-    pub(crate) installing: Rc<RefCell<Option<String>>>,
+    pub(crate) installing: Arc<Mutex<Option<String>>>,
     /// Index locations, searched in this order, or why the saved list cannot be read.
     pub(crate) indexes: std::result::Result<Vec<String>, index::Error>,
     /// Dropping this sender stops the install that runs now.
-    pub(crate) install_stop: Rc<RefCell<Option<async_channel::Sender<()>>>>,
+    pub(crate) install_stop: Arc<Mutex<Option<async_channel::Sender<()>>>>,
     /// Each installed plugin's name and version from its manifest, kept whether or not it runs.
     pub(crate) identities: BTreeMap<PluginId, (String, String)>,
     pub(crate) warnings: BTreeMap<PluginId, String>,
@@ -95,9 +103,10 @@ pub struct PluginHost {
     pub(crate) next_activation: u64,
     pub(crate) next_generation: u64,
     pub(crate) permits: BTreeMap<PluginId, Arc<Mutex<Option<u64>>>>,
+    pub(crate) quitting: bool,
     pub(crate) drop_pages: Option<DropPages>,
-    pub(crate) _events: Task<()>,
-    pub(crate) _quit: Subscription,
+    pub(crate) window_keys: Vec<crate::keys::Taken>,
+    pub(crate) _events: kg_core::EventSubscription,
     #[cfg(test)]
     pub(crate) holds: BTreeMap<Hold, async_channel::Receiver<()>>,
 }
@@ -110,29 +119,6 @@ pub(crate) enum Hold {
     Activation,
     Lifecycle,
     PreviewStart,
-}
-
-#[cfg(test)]
-pub(crate) async fn hold(host: &Entity<PluginHost>, which: Hold, cx: &mut AsyncApp) -> bool {
-    let Some(hold) = host.update(cx, |host, _| host.holds.remove(&which)) else {
-        return false;
-    };
-    let _ = hold.recv().await;
-    true
-}
-
-#[cfg(not(test))]
-pub(crate) async fn hold(_host: &Entity<PluginHost>, _which: Hold, _cx: &mut AsyncApp) -> bool {
-    false
-}
-
-pub(crate) fn record(
-    host: &Entity<PluginHost>,
-    id: &PluginId,
-    cx: &mut AsyncApp,
-) -> Result<kg_domain::Plugin> {
-    host.read_with(cx, |host, _| host.records.get(id).cloned())
-        .ok_or_else(|| OpError::NotFound(format!("plugin {id} is not installed")))
 }
 
 pub(crate) struct RunningCommand {
@@ -186,7 +172,7 @@ pub(crate) struct Active {
     pub(crate) themes: Vec<(String, ThemeFile)>,
     pub(crate) grant: Grant,
     pub(crate) schemas: Vec<Schema>,
-    pub(crate) settings: Rc<RefCell<Map<String, Value>>>,
+    pub(crate) settings: Arc<Mutex<Map<String, Value>>>,
     pub(crate) agents: Agents,
     pub(crate) bindings: BTreeMap<String, Option<String>>,
     pub(crate) fault: Option<String>,
@@ -209,13 +195,55 @@ impl Active {
 }
 pub(crate) struct Loading {
     pub(crate) generation: u64,
-    pub(crate) waiters: Vec<async_channel::Sender<Result<Rc<Jobs>>>>,
+    pub(crate) waiters: Vec<async_channel::Sender<Result<Arc<Jobs>>>>,
+    pub(crate) processes: Arc<process::Processes>,
+    pub(crate) downloads: Arc<downloads::Network>,
+    pub(crate) watches: crate::runtime::watch::Watches,
+    pub(crate) sidecar: crate::sidecar::Sidecar,
+}
+
+impl Loading {
+    fn close(&self, watcher: &kg_watch::Watcher) -> Vec<async_channel::Receiver<()>> {
+        self.sidecar.close();
+        self.downloads.close();
+        self.watches.close(watcher);
+        self.processes.close()
+    }
+}
+
+impl Loaded {
+    fn close(&mut self, watcher: &kg_watch::Watcher) -> Vec<async_channel::Receiver<()>> {
+        self.driver.stop();
+        self.jobs.close();
+        self.downloads.close();
+        self.watches.close(watcher);
+        self.processes.close()
+    }
+}
+
+impl Active {
+    fn abort_driver(&self) {
+        if let Some(loaded) = &self.loaded {
+            loaded.driver.stop();
+        }
+    }
+
+    fn close(&mut self, watcher: &kg_watch::Watcher) -> Vec<async_channel::Receiver<()>> {
+        let mut finished = Vec::new();
+        if let Some(mut loaded) = self.loaded.take() {
+            finished.extend(loaded.close(watcher));
+        }
+        if let Some(loading) = self.loading.take() {
+            finished.extend(loading.close(watcher));
+        }
+        finished
+    }
 }
 // Kept apart from the other settings so `host.settings()` never shows them. `None` until picked.
-pub(crate) type Agents = Rc<RefCell<BTreeMap<String, Option<AgentChoice>>>>;
+pub(crate) type Agents = Arc<Mutex<BTreeMap<String, Option<AgentChoice>>>>;
 pub(crate) struct Loaded {
-    pub(crate) _driver: Task<()>,
-    pub(crate) jobs: Rc<Jobs>,
+    pub(crate) driver: Driver,
+    pub(crate) jobs: Arc<Jobs>,
     pub(crate) processes: Arc<process::Processes>,
     pub(crate) downloads: downloads::Downloads,
     pub(crate) watches: crate::runtime::watch::Watches,
@@ -238,12 +266,13 @@ pub enum MountError {
 }
 
 impl PluginHost {
-    pub(crate) fn mark_started(&mut self, cx: &mut Context<Self>) {
-        self.started = true;
-        for waiter in self.started_waiters.drain(..) {
-            let _ = waiter.send(());
+    pub(crate) fn close(&mut self) {
+        self.quitting = true;
+        self.previews.quit_all();
+        let watcher = self.watcher.clone();
+        for active in self.active.values_mut() {
+            active.close(&watcher);
         }
-        cx.notify();
     }
 
     fn wait_started(&mut self) -> Option<futures::channel::oneshot::Receiver<()>> {
@@ -273,23 +302,18 @@ impl PluginHost {
         self.safe_mode() || self.safe.restore.is_some()
     }
 
+    pub fn set_window_keys(&mut self, keys: Vec<crate::keys::Taken>) {
+        self.window_keys = keys;
+    }
+
     /// Registers a UI hook that drops a plugin's native pages when it stops or is removed.
     pub fn set_drop_pages(&mut self, drop_pages: DropPages) {
         self.drop_pages = Some(drop_pages);
     }
-    pub(crate) fn drop_pages(&self, id: &PluginId, stores: &[[u8; 16]], cx: &mut App) {
+    pub(crate) fn drop_pages(&self, id: &PluginId, stores: &[[u8; 16]]) {
         if let Some(drop_pages) = &self.drop_pages {
-            drop_pages(id, stores, cx);
+            drop_pages(id, stores);
         }
-    }
-    #[must_use]
-    pub fn global(cx: &App) -> Entity<Self> {
-        cx.global::<PluginHostGlobal>().0.clone()
-    }
-    #[must_use]
-    pub fn try_global(cx: &App) -> Option<Entity<Self>> {
-        cx.try_global::<PluginHostGlobal>()
-            .map(|global| global.0.clone())
     }
 }
 // No activation is numbered 0, so no write matches a paused gate.
@@ -372,41 +396,16 @@ impl PluginHost {
         *kg_process::lock(permit) = activation;
     }
     pub(crate) fn stop_programs(&mut self) -> impl std::future::Future<Output = ()> + use<> {
-        let finished: Vec<_> = self
-            .active
-            .values()
-            .filter_map(|active| active.loaded.as_ref())
-            .flat_map(|loaded| {
-                loaded.downloads.close();
-                loaded.processes.close()
-            })
-            .collect();
+        let watcher = self.watcher.clone();
+        let mut finished = Vec::new();
+        for active in self.active.values_mut() {
+            finished.extend(active.close(&watcher));
+        }
         async move {
             futures::future::join_all(finished.into_iter().map(|finished| async move {
                 let _closed = finished.recv().await;
             }))
             .await;
-        }
-    }
-
-    pub(crate) fn unload(&mut self, id: &PluginId, cx: &mut App) {
-        self.running_commands.remove(id);
-        self.command_states.remove(id);
-        if let Some(strip) = crate::PluginStrip::global(cx) {
-            strip.update(cx, |strip, cx| strip.clear(id, cx));
-        }
-        if let Some(ui) = HostUi::global(cx) {
-            ui.update(cx, |ui, _| ui.unload(id));
-        }
-        let watcher = self.watcher.clone();
-        if let Some(active) = self.active.get_mut(id) {
-            drop(active.loading.take());
-            if let Some(loaded) = active.loaded.take() {
-                loaded.jobs.close();
-                loaded.downloads.close();
-                loaded.watches.close(&watcher);
-                loaded.processes.close();
-            }
         }
     }
 }

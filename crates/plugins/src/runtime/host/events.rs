@@ -1,7 +1,6 @@
-use gpui::Context;
 use kg_domain::{Event, PluginId, ProjectId};
 
-use super::PluginHost;
+use super::{HostCx, PluginHost};
 use crate::ask::post;
 use crate::event_data;
 use crate::jobs::Job;
@@ -11,12 +10,7 @@ impl PluginHost {
         self.active.values().any(|active| active.subscribes(kind))
     }
 
-    fn deliver_event(
-        &mut self,
-        event: &Event,
-        project_id: &kg_domain::ProjectId,
-        cx: &mut Context<Self>,
-    ) {
+    fn deliver_event(&mut self, event: &Event, project_id: &kg_domain::ProjectId, cx: &mut HostCx) {
         let kind = event.kind.type_name();
         let plugins: Vec<PluginId> = self
             .active
@@ -43,7 +37,7 @@ impl PluginHost {
         &mut self,
         event: &Event,
         project_id: &ProjectId,
-        cx: &mut Context<Self>,
+        cx: &mut HostCx,
     ) {
         if !self.has_event_subscriber(event.kind.type_name()) {
             return;

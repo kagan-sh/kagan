@@ -454,12 +454,11 @@ fn a_toast_holding_a_secret_shows_it_hidden(cx: &mut TestAppContext) {
     let (sender, toasts) = async_channel::unbounded();
     cx.update(|cx| {
         let ui = crate::HostUi::global(cx).unwrap();
-        cx.subscribe(&ui, move |_, event, _| {
+        ui.on_event(move |event| {
             if let crate::HostUiEvent::Toast { message, .. } = event {
                 let _ = sender.try_send(message.clone());
             }
-        })
-        .detach();
+        });
     });
     call(cx, "peek", json!({})).unwrap();
     cx.run_until_parked();

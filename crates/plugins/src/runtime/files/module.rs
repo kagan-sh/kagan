@@ -1,9 +1,10 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use crate::area::{spawn, to_host};
+use crate::area::to_host;
 use crate::module::{HostArguments, HostError, HostModule, HostValue};
 use crate::runtime::error_kind::UNLOADED;
+use crate::runtime::tasks::spawn;
 
 use super::{Error, list_dir, open_roots, read_at};
 
