@@ -19,6 +19,7 @@ impl Kagan {
         // installed here, once the host exists. Installing them again does nothing.
         crate::plugins::init(cx);
         let notify = crate::plugin_notify::notify_entity(cx);
+        let strip_notify = crate::plugin_notify::strip_notify_entity(cx);
         if self.slots.plugin_watch.is_none()
             && let Some(strip) = kg_plugins::PluginStrip::global(cx)
         {
@@ -26,7 +27,7 @@ impl Kagan {
             self.sync_plugin_focus(&ids, cx);
             self.slots
                 .host_events
-                .push(cx.observe(&notify, |this, _, cx| {
+                .push(cx.observe(&strip_notify, |this, _, cx| {
                     let ids = kg_plugins::PluginStrip::global(cx)
                         .map_or_default(|strip| plugin_ids(strip.read(cx).items().cloned()));
                     this.sync_plugin_focus(&ids, cx);
@@ -71,23 +72,6 @@ impl Kagan {
                 }
             })
             .detach();
-            let window_handle = window.window_handle();
-            let entity = cx.entity().downgrade();
-            ui.set_event_hook(move |cx, event| {
-                let Some(app) = cx.downcast_mut::<gpui::App>() else {
-                    return false;
-                };
-                let entity = entity.clone();
-                let handle = window_handle;
-                app.defer(move |cx| {
-                    let _ = handle.update(cx, |_, window, cx| {
-                        if let Some(entity) = entity.upgrade() {
-                            entity.update(cx, |this, cx| this.host_ui(&event, window, cx));
-                        }
-                    });
-                });
-                true
-            });
         }
     }
 

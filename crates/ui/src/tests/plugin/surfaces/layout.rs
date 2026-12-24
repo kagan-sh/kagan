@@ -46,13 +46,11 @@ pub(in crate::tests) fn host_opens(
         let mut replies = Vec::new();
         for (plugin, panel, props) in opens {
             let (reply, incoming) = async_channel::bounded(1);
-            ui.update(cx, |_, cx| {
-                cx.emit(kg_plugins::HostUiEvent::OpenPanel {
-                    plugin: PluginId(plugin.into()),
-                    panel: panel.into(),
-                    props,
-                    reply,
-                });
+            ui.emit(kg_plugins::HostUiEvent::OpenPanel {
+                plugin: PluginId(plugin.into()),
+                panel: panel.into(),
+                props,
+                reply,
             });
             replies.push(incoming);
         }

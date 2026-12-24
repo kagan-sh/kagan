@@ -752,6 +752,26 @@ pub(in crate::tests) fn thread_status(cx: &mut TestAppContext, id: &ThreadId) ->
     thread_record(cx, id).status
 }
 
+/// Stops as soon as the open surface's plugin starts loading, before the load settles the open.
+pub(in crate::tests) fn wait_for_plugin_loading(cx: &mut TestAppContext, plugin: &str) {
+    let id = kg_domain::PluginId(plugin.into());
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        let loading = cx.read(|cx| {
+            kg_plugins::PluginHost::try_global(cx).is_some_and(|host| host.read(cx).is_loading(&id))
+        });
+        if loading {
+            return;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "{plugin} never started loading its pending surface"
+        );
+        let _ = cx.executor().tick();
+        std::thread::sleep(POLL);
+    }
+}
+
 #[track_caller]
 pub(crate) fn wait_until(cx: &mut TestAppContext, done: impl FnMut(&mut TestAppContext) -> bool) {
     wait_or_report(cx, WAIT_LIMIT, done, |_| String::new());
