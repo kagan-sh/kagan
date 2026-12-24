@@ -55,18 +55,8 @@ pub(crate) async fn edit_sent(
             "restore the thread before editing it".into(),
         ));
     }
-    let mut validated = edit_target(handle, &id, seq, &text).await?;
-    let busy = handle.update(|workspace, _| {
-        workspace
-            .runs
-            .get(&id)
-            .and_then(|run| run.acp.as_ref())
-            .is_some_and(super::acp::Acp::editing)
-    })?;
-    if busy {
-        return Err(OpError::Invalid("an edit is already starting".into()));
-    }
     if requester.is_some() {
+        edit_target(handle, &id, seq, &text).await?;
         handle
             .approve(
                 Some(id.clone()),
@@ -80,33 +70,19 @@ pub(crate) async fn edit_sent(
                 "restore the thread before editing it".into(),
             ));
         }
-        validated = edit_target(handle, &id, seq, &text).await?;
     }
-    let (conversation, cursor, seq, attachments) = validated;
-    let history = match &cursor {
-        Some(_) => String::new(),
-        None => history_before(handle, &id, seq).await?,
-    };
-    super::queue::hold_for_edit(handle, &id)?;
-    let was_running = handle.read_thread(&id, crate::Thread::running)?;
-    if was_running && let Err(error) = super::halt::stop(handle, &id).await {
-        super::queue::release(handle, &id);
-        return Err(error);
-    }
-    if let Err(error) = super::status::status(handle, &id, ThreadStatus::Starting).await {
-        super::queue::release(handle, &id);
-        return Err(error);
-    }
+    super::queue::edit_ready(handle, &id)?;
+    edit_target(handle, &id, seq, &text).await?;
+    let stops = super::queue::hold_for_edit(handle, &id)?;
     let (opened, waited) = async_channel::bounded(1);
-    let edit = Edit {
-        source: conversation,
-        cursor,
-        history,
-        seq,
-        text,
-        attachments,
-        opened,
+    let (edit, was_running) = match ready_edit(handle, &id, seq, &text, opened, stops).await {
+        Ok(ready) => ready,
+        Err(error) => {
+            release_edit(handle, &id).await;
+            return Err(error);
+        }
     };
+    let rewound = edit.rewound.clone();
     if super::acp::start(
         handle,
         &id,
@@ -116,18 +92,82 @@ pub(crate) async fn edit_sent(
     .await
     .is_err()
     {
-        return abandon_edit(handle, &id, was_running, None).await;
+        return abandon_edit(handle, &id, stops, was_running, None).await;
     }
     match waited.recv().await {
-        Ok(EditOutcome::Opened) => Ok(OpResult::Done),
-        Ok(EditOutcome::FailedBeforeRewind(reason)) => {
-            abandon_edit(handle, &id, was_running, Some(reason)).await
+        Ok(EditOutcome::Opened) => {
+            release_edit(handle, &id).await;
+            Ok(OpResult::Done)
         }
-        Ok(EditOutcome::FailedAfterRewind(reason)) => Err(OpError::Failed(format!(
-            "the conversation rewound, but the edited message could not be sent: {reason}"
-        ))),
-        Err(_) => abandon_edit(handle, &id, was_running, None).await,
+        Ok(EditOutcome::FailedBeforeRewind(reason)) => {
+            abandon_edit(handle, &id, stops, was_running, Some(reason)).await
+        }
+        Ok(EditOutcome::FailedAfterRewind(reason)) => {
+            release_edit(handle, &id).await;
+            Err(OpError::Failed(format!(
+                "the conversation rewound, but the edited message could not be sent: {reason}"
+            )))
+        }
+        Err(_) => {
+            stopped_edit(
+                handle,
+                &id,
+                rewound.load(std::sync::atomic::Ordering::Acquire),
+            )
+            .await
+        }
     }
+}
+
+async fn stopped_edit(handle: &WorkspaceHandle, id: &ThreadId, rewound: bool) -> Result<OpResult> {
+    release_edit(handle, id).await;
+    if rewound {
+        Err(OpError::Failed(
+            "the conversation rewound, but the edited message could not be sent: the agent was stopped"
+                .into(),
+        ))
+    } else {
+        Err(stopped_unchanged())
+    }
+}
+
+fn stopped_unchanged() -> OpError {
+    OpError::Failed("the agent was stopped while editing; nothing changed".into())
+}
+
+async fn ready_edit(
+    handle: &WorkspaceHandle,
+    id: &ThreadId,
+    seq: u64,
+    text: &str,
+    opened: async_channel::Sender<EditOutcome>,
+    stops: u64,
+) -> Result<(Edit, bool)> {
+    let (conversation, cursor, seq, attachments) = edit_target(handle, id, seq, text).await?;
+    let history = match &cursor {
+        Some(_) => String::new(),
+        None => history_before(handle, id, seq).await?,
+    };
+    let was_running = handle.read_thread(id, crate::Thread::running)?;
+    if was_running {
+        super::halt::end(handle, id).await?;
+    }
+    if super::halt::stops(handle, id)? != stops {
+        return Err(stopped_unchanged());
+    }
+    super::status::status(handle, id, ThreadStatus::Starting).await?;
+    let edit = Edit {
+        source: conversation,
+        cursor,
+        history,
+        seq,
+        text: text.to_owned(),
+        attachments,
+        opened,
+        stops,
+        rewound: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
+    };
+    Ok((edit, was_running))
 }
 
 async fn edit_target(
@@ -141,6 +181,7 @@ async fn edit_target(
     u64,
     Vec<kg_domain::Attachment>,
 )> {
+    handle.hold(crate::workspace::Hold::EditTarget).await;
     let database = handle.database()?;
     let lookup = id.clone();
     let events = database
@@ -187,18 +228,31 @@ async fn edit_target(
     Ok((conversation, cursor, seq, attachments))
 }
 
+pub(crate) async fn release_edit(handle: &WorkspaceHandle, id: &ThreadId) {
+    super::queue::release(handle, id);
+    match handle.read_thread(id, |thread| thread.record.status).ok() {
+        Some(ThreadStatus::Active) => super::queue::drain(handle, id).await,
+        Some(ThreadStatus::Starting) => super::queue::begin_drain(handle, id),
+        _ => {}
+    }
+}
+
 async fn abandon_edit(
     handle: &WorkspaceHandle,
     id: &ThreadId,
+    stops: u64,
     was_running: bool,
     reason: Option<String>,
 ) -> Result<OpResult> {
-    super::queue::release(handle, id);
+    if super::halt::stops(handle, id)? != stops {
+        return stopped_edit(handle, id, false).await;
+    }
     if was_running {
         let _ = super::start::start_again(handle, id.clone()).await;
     } else if handle.thread(id).is_ok() {
         let _ = super::status::status(handle, id, ThreadStatus::Idle).await;
     }
+    release_edit(handle, id).await;
     Err(match reason {
         Some(reason) => OpError::Failed(format!(
             "the agent could not edit the conversation: {reason}; nothing changed"

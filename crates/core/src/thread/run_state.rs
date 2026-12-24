@@ -19,6 +19,7 @@ pub(crate) struct Run {
     pub(crate) loss: Option<Loss>,
     /// The program was asked to stop, and why. Quit skips `turn.ended` only.
     pub(crate) stopping: Option<StopReason>,
+    pub(crate) stops: u64,
     /// Its exit is queued for the request loop, so the watcher reports each once.
     pub(crate) exiting: bool,
     /// Lines for this thread's parent wait until this instant, so they do not land mid-keystroke.
