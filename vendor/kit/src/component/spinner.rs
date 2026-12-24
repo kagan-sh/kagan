@@ -59,21 +59,19 @@ impl Sizable for Spinner {
 
 impl RenderOnce for Spinner {
     fn render(self, _window: &mut Window, _cx: &mut App) -> impl IntoElement {
-        div()
-            .child(
-                self.icon
-                    .with_size(self.size)
-                    .when_some(self.color, |this, color| this.text_color(color))
-                    .with_animation(
-                        "circle",
-                        Animation::new(self.speed).repeat().with_easing(self.easing),
-                        |this, delta| {
-                            // Easing may overshoot `0..=1`; `percentage`
-                            // accepts a fraction of one turn only.
-                            this.transform(Transformation::rotate(percentage(delta.clamp(0., 1.))))
-                        },
-                    ),
-            )
-            .into_element()
+        let animation = Animation::new(self.speed)
+            .repeat()
+            .with_easing(self.easing)
+            .with_max_fps(20.);
+        let icon = self
+            .icon
+            .with_size(self.size)
+            .when_some(self.color, |this, color| this.text_color(color))
+            .with_animation("circle", animation, |this, delta| {
+                // Easing may overshoot `0..=1`; `percentage`
+                // accepts a fraction of one turn only.
+                this.transform(Transformation::rotate(percentage(delta.clamp(0., 1.))))
+            });
+        div().child(icon).into_element()
     }
 }
