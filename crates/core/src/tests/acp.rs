@@ -6521,8 +6521,15 @@ async fn stop_as_the_rewind_is_saved_says_the_chat_rewound(cx: &mut TestAppConte
     let edit = user_rows(&id, cx).await[0].0;
     let (editing, release, _entered) =
         hold_edit(&fixture, crate::workspace::Hold::Rewind, &id, edit, cx);
+    let handle = fixture.workspace.handle();
+    let before = handle.update(|w, _| w.run_mut(&id).stops).unwrap();
+    let stop = Op::Thread(ThreadOp::Stop { id: id.clone() });
+    let stopping = cx.update(|cx| Workspace::dispatch(stop, cx));
+    while handle.update(|w, _| w.run_mut(&id).stops).unwrap() == before {
+        cx.executor().tick();
+    }
     release.send(()).await.unwrap();
-    stop(&id, cx).await;
+    stopping.await.unwrap();
     drive(&editing, cx);
     let Err(OpError::Failed(error)) = editing.await else {
         panic!("stopping the edit fails it")
