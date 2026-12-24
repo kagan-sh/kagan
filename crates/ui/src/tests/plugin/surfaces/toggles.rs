@@ -210,6 +210,17 @@ fn right(bounds: Bounds<Pixels>) -> f32 {
     f32::from(bounds.origin.x + bounds.size.width)
 }
 
+fn rename_thread(cx: &mut TestAppContext, id: &ThreadId, title: &str) {
+    run(
+        cx,
+        Op::Thread(ThreadOp::Rename {
+            id: id.clone(),
+            title: title.into(),
+        }),
+    )
+    .unwrap();
+}
+
 fn move_thread(cx: &mut TestAppContext, id: &ThreadId, project: &kg_domain::Project) {
     run(
         cx,
@@ -294,14 +305,8 @@ fn assert_header_fits(
 fn three_header_commands_fit_a_narrow_header_with_the_panels_open(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open_with_plugins_then(cx, install_toggles);
     let thread = ThreadId("thr_stage_a".into());
-    run(
-        cx,
-        Op::Thread(ThreadOp::Rename {
-            id: thread.clone(),
-            title: "A thread title long enough to shorten".into(),
-        }),
-    )
-    .unwrap();
+    let shortens = "A thread title long enough to shorten";
+    rename_thread(cx, &thread, shortens);
     wide(cx, window);
     open_thread(cx, window, "thr_stage_a");
     wait_until(cx, |cx| shows(cx, window, HEADER_FIRST));
@@ -350,7 +355,6 @@ fn three_header_commands_fit_a_narrow_header_with_the_panels_open(cx: &mut TestA
         "the side panels are not open"
     );
     let mut at = short.id.clone();
-    let shortens = "A thread title long enough to shorten";
     for (case, title, project, plugin, natural) in [
         ("long place", shortens, &long, PLUGIN, &word_widths),
         ("short title", "Fix login", &long, PLUGIN, &word_widths),
@@ -366,14 +370,7 @@ fn three_header_commands_fit_a_narrow_header_with_the_panels_open(cx: &mut TestA
             )
             .unwrap();
         }
-        run(
-            cx,
-            Op::Thread(ThreadOp::Rename {
-                id: thread.clone(),
-                title: title.into(),
-            }),
-        )
-        .unwrap();
+        rename_thread(cx, &thread, title);
         if at != project.id {
             move_thread(cx, &thread, project);
             at = project.id.clone();
