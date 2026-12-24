@@ -1448,7 +1448,22 @@ fn assert_title_inside_heading(cx: &mut TestAppContext, window: AnyWindowHandle)
         title_right <= heading_right + 1.,
         "the title paints to {title_right}, past its row's edge at {heading_right}"
     );
-    assert!(title.size.width.as_f32() > 0., "the long title is erased");
+    let min = crate::design::geometry::shell::HEADER_TITLE_MIN_W;
+    assert!(
+        title.size.width.as_f32() >= min - 0.5,
+        "the long title paints {} points, below its {min}-point minimum",
+        title.size.width.as_f32()
+    );
+}
+
+fn assert_project_cap(cx: &mut TestAppContext, window: AnyWindowHandle) {
+    let project = bounds_of(cx, window, "thread-place");
+    assert!(
+        project.size.width.as_f32() <= crate::design::fixed::HEADER_PROJECT + 1.,
+        "the project paints {} points, past its {} cap",
+        project.size.width.as_f32(),
+        crate::design::fixed::HEADER_PROJECT
+    );
 }
 
 #[gpui::test]
@@ -1502,19 +1517,7 @@ fn a_long_thread_title_is_cut_at_the_row_it_shares_with_the_controls(cx: &mut Te
     cx.simulate_window_resize(window, size(px(800.), px(720.)));
     cx.run_until_parked();
     assert_title_inside_heading(cx, window);
-    let title = bounds_of(cx, window, "thread-title");
-    assert!(
-        title.size.width.as_f32() >= crate::design::geometry::shell::HEADER_TITLE_MIN_W - 0.5,
-        "the long title paints {} points, below its minimum",
-        title.size.width.as_f32()
-    );
-    let project = bounds_of(cx, window, "thread-place");
-    assert!(
-        project.size.width.as_f32() <= crate::design::fixed::HEADER_PROJECT + 1.,
-        "the project paints {} points, past its {} cap",
-        project.size.width.as_f32(),
-        crate::design::fixed::HEADER_PROJECT
-    );
+    assert_project_cap(cx, window);
 }
 
 // A long title keeps the row, and a long project shortens before it.
@@ -1538,13 +1541,7 @@ fn a_long_thread_title_keeps_its_room_as_a_long_project_name_gives_way(cx: &mut 
         title.size.width.as_f32(),
         heading.size.width.as_f32()
     );
-    let project = bounds_of(cx, window, "thread-place");
-    assert!(
-        project.size.width.as_f32() <= crate::design::fixed::HEADER_PROJECT + 1.,
-        "the long project paints {} points, past its {} cap",
-        project.size.width.as_f32(),
-        crate::design::fixed::HEADER_PROJECT
-    );
+    assert_project_cap(cx, window);
 }
 
 // The rename field takes the row it sits in; only the static title sizes to its own name.
