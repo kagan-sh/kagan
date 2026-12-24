@@ -1,17 +1,18 @@
 use std::path::Path;
 
 use gpui::{Bounds, Pixels, Role, TestAppContext};
-use kg_domain::{Op, OpResult, PluginId, ThreadId, ThreadOp, ThreadStatus, UiOp};
+use kg_domain::{Op, OpResult, PluginId, PluginOp, ThreadId, ThreadOp, ThreadStatus, UiOp};
 use serde_json::json;
 
 use super::{height_of, narrow, origin_x, run, wide};
 use crate::tests::kagan::{
-    bounds_of, click, clipped_of, label, open_with_plugins_then, role_of, selected_of, show_panels,
-    shows, value_of, wait_until,
+    add_project, bounds_of, click, clipped_of, label, open_with_plugins_then, role_of, selected_of,
+    show_panels, shows, value_of, wait_until,
 };
 use crate::tests::plugin::{insert_plugin, plugin, write_plugin_files};
 
 const PLUGIN: &str = "dev.test.toggles";
+const ICONS: &str = "dev.test.toggles.icons";
 const STAGE: &str = "prompt/dev.test.toggles/stage";
 const HEADER_FIRST: &str = "header/dev.test.toggles/first";
 const HEADER_SECOND: &str = "header/dev.test.toggles/second";
@@ -62,6 +63,36 @@ fn install_toggles(data: &Path) {
         &plugin(
             PLUGIN,
             root,
+            json!({ "powers": {}, "downloads": {}, "folders": {} }),
+        ),
+    );
+    let icon_root = data.join("toggles-icons");
+    let icon_manifest = json!({
+        "id": ICONS,
+        "name": "Icon toggles",
+        "version": "0.2.0",
+        "kagan": ">=0.27.0",
+        "entry": "main.js",
+        "instructions": "Exercises header buttons with icons.",
+        "powers": {},
+        "commands": [
+            { "id": "first", "title": "Canvas", "header": true, "when": "thread", "icon": "icons/icon.svg" },
+            { "id": "second", "title": "Kanban", "header": true, "when": "thread", "icon": "icons/icon.svg" },
+            { "id": "third", "title": "VSCodium", "header": true, "when": "thread", "icon": "icons/icon.svg" }
+        ]
+    });
+    std::fs::create_dir_all(icon_root.join("icons")).unwrap();
+    std::fs::write(
+        icon_root.join("icons/icon.svg"),
+        r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M4 12h16" stroke="currentColor"/></svg>"#,
+    )
+    .unwrap();
+    write_plugin_files(&icon_root, &icon_manifest, SCRIPT);
+    insert_plugin(
+        data,
+        &plugin(
+            ICONS,
+            icon_root,
             json!({ "powers": {}, "downloads": {}, "folders": {} }),
         ),
     );
@@ -179,100 +210,163 @@ fn right(bounds: Bounds<Pixels>) -> f32 {
     f32::from(bounds.origin.x + bounds.size.width)
 }
 
-fn assert_visible(name: &str, bounds: Bounds<Pixels>, clipped: Bounds<Pixels>) {
-    assert_eq!(
-        clipped, bounds,
-        "{name} is clipped: drawn {bounds:?}, clipped {clipped:?}"
-    );
-}
-
 #[gpui::test]
 fn three_header_commands_fit_a_narrow_header_with_the_panels_open(cx: &mut TestAppContext) {
-    let (_kagan, window, _data) = open_with_plugins_then(cx, install_toggles);
-    let long = "A thread title long enough that the header has to shorten it to fit beside three plugin commands";
+    let (_kagan, window, data) = open_with_plugins_then(cx, install_toggles);
+    let thread = ThreadId("thr_stage_a".into());
     run(
         cx,
         Op::Thread(ThreadOp::Rename {
-            id: ThreadId("thr_stage_a".into()),
-            title: long.into(),
+            id: thread.clone(),
+            title: "A thread title long enough to shorten".into(),
         }),
     )
     .unwrap();
     wide(cx, window);
     open_thread(cx, window, "thr_stage_a");
-    wait_until(cx, |cx| shows(cx, window, "thread-title"));
+    wait_until(cx, |cx| shows(cx, window, HEADER_FIRST));
     let whole = f32::from(bounds_of(cx, window, "thread-title").size.width);
 
+    let short_dir = data.path().join("p");
+    let long_dir = data.path().join("p".repeat(120));
+    std::fs::create_dir_all(&short_dir).unwrap();
+    std::fs::create_dir_all(&long_dir).unwrap();
+    let short = add_project(cx, &short_dir);
+    let long = add_project(cx, &long_dir);
+    let move_to = |cx: &mut TestAppContext, project: &kg_domain::Project| {
+        run(
+            cx,
+            Op::Thread(ThreadOp::Move {
+                id: thread.clone(),
+                project_id: project.id.clone(),
+            }),
+        )
+        .unwrap();
+    };
+    move_to(cx, &long);
+    wait_until(cx, |cx| {
+        value_of(cx, window, "thread-place").is_some_and(|place| place.starts_with("ppp"))
+    });
+    let place = f32::from(bounds_of(cx, window, "thread-place").size.width);
+    assert!(
+        (place - crate::design::fixed::HEADER_PROJECT).abs() < 1.,
+        "the long place paints {place} points at a wide window, not its cap"
+    );
+    let widths = |cx: &mut TestAppContext, plugin: &str| -> Vec<f32> {
+        ["first", "second", "third", "actions"]
+            .iter()
+            .map(|id| {
+                let id = if *id == "actions" {
+                    "thread-actions-trigger".to_owned()
+                } else {
+                    format!("header/{plugin}/{id}")
+                };
+                f32::from(bounds_of(cx, window, &id).size.width)
+            })
+            .collect()
+    };
+    let word_widths = widths(cx, PLUGIN);
+    run(
+        cx,
+        Op::Plugin(PluginOp::Disable {
+            id: PluginId(PLUGIN.into()),
+        }),
+    )
+    .unwrap();
+    wait_until(cx, |cx| shows(cx, window, &format!("header/{ICONS}/first")));
+    let icon_widths = widths(cx, ICONS);
+    run(
+        cx,
+        Op::Plugin(PluginOp::Enable {
+            id: PluginId(PLUGIN.into()),
+        }),
+    )
+    .unwrap();
+    wait_until(cx, |cx| shows(cx, window, HEADER_FIRST));
+
+    move_to(cx, &short);
     narrow(cx, window);
     show_panels(cx, window);
-    wait_until(cx, |cx| {
-        shows(cx, window, HEADER_FIRST)
-            && shows(cx, window, HEADER_SECOND)
-            && shows(cx, window, "thread-actions-trigger")
-    });
-    assert!(
-        shows(cx, window, HEADER_THIRD),
-        "the third header command is not drawn"
-    );
+    wait_until(cx, |cx| shows(cx, window, HEADER_FIRST));
     assert!(
         shows(cx, window, "sidebar-pane") && shows(cx, window, "right-overlay-panel"),
         "the side panels are not open"
     );
-
-    let header = bounds_of(cx, window, "page-header");
-    let title = bounds_of(cx, window, "thread-title");
-    let place = bounds_of(cx, window, "thread-place");
-    for id in [
-        "thread-title",
-        "thread-place",
-        HEADER_FIRST,
-        HEADER_SECOND,
-        HEADER_THIRD,
-        "thread-actions-trigger",
+    for (case, project, plugin, natural) in [
+        ("long place", &long, PLUGIN, &word_widths),
+        ("short place", &short, PLUGIN, &word_widths),
+        ("icons", &long, ICONS, &icon_widths),
     ] {
-        assert_visible(id, bounds_of(cx, window, id), clipped_of(cx, window, id));
+        if plugin == ICONS {
+            run(
+                cx,
+                Op::Plugin(PluginOp::Disable {
+                    id: PluginId(PLUGIN.into()),
+                }),
+            )
+            .unwrap();
+        }
+        move_to(cx, project);
+        let expected = project.name.clone();
+        let ids = [
+            "thread-title".to_owned(),
+            "thread-place".to_owned(),
+            format!("header/{plugin}/first"),
+            format!("header/{plugin}/second"),
+            format!("header/{plugin}/third"),
+            "thread-actions-trigger".to_owned(),
+        ];
+        wait_until(cx, |cx| {
+            [&ids[2], &ids[3], &ids[4], &ids[5]]
+                .iter()
+                .all(|id| shows(cx, window, id))
+                && value_of(cx, window, "thread-place")
+                    .is_some_and(|place| place.starts_with(&expected))
+        });
+        let header = bounds_of(cx, window, "page-header");
+        let mut before = f32::from(header.origin.x);
+        for (index, id) in ids.iter().enumerate() {
+            let bounds = bounds_of(cx, window, id);
+            assert_eq!(
+                clipped_of(cx, window, id),
+                bounds,
+                "{case}: {id} is clipped"
+            );
+            assert!(
+                f32::from(bounds.origin.x) >= before - 0.5,
+                "{case}: {id} starts at {} before the previous ends at {before}",
+                f32::from(bounds.origin.x)
+            );
+            assert!(
+                bounds.size.height.as_f32() <= crate::design::fixed::HEADER_HEIGHT + 0.5,
+                "{case}: {id} is taller than the header"
+            );
+            if index >= 2 {
+                assert!(
+                    bounds.size.width.as_f32() >= natural[index - 2] - 0.5,
+                    "{case}: {id} shrank from {} to {}",
+                    natural[index - 2],
+                    bounds.size.width.as_f32()
+                );
+            } else if index == 0 {
+                assert!(
+                    bounds.size.width.as_f32()
+                        >= crate::design::geometry::shell::HEADER_TITLE_MIN_W - 0.5,
+                    "{case}: the title is {} points, below its minimum",
+                    bounds.size.width.as_f32()
+                );
+            }
+            before = right(bounds);
+        }
         assert!(
-            bounds_of(cx, window, id).size.height.as_f32()
-                <= crate::design::fixed::HEADER_HEIGHT + 0.5,
-            "{id} is taller than the header"
+            before <= right(header) + 0.5,
+            "{case}: the header ends at {} past its edge at {}",
+            before,
+            right(header)
+        );
+        assert!(
+            f32::from(bounds_of(cx, window, "thread-title").size.width) < whole,
+            "{case}: the long title did not shorten"
         );
     }
-    let first = bounds_of(cx, window, HEADER_FIRST);
-    let second = bounds_of(cx, window, HEADER_SECOND);
-    let third = bounds_of(cx, window, HEADER_THIRD);
-    let actions = bounds_of(cx, window, "thread-actions-trigger");
-    assert!(
-        f32::from(title.size.width) > 0. && f32::from(title.size.width) < whole,
-        "the long title did not shorten from {whole} points to {}",
-        f32::from(title.size.width)
-    );
-    assert!(
-        right(title) <= f32::from(place.origin.x) && right(place) <= f32::from(actions.origin.x),
-        "the heading overlaps the actions: title ends {}, place ends {}, actions start {}",
-        right(title),
-        right(place),
-        f32::from(actions.origin.x)
-    );
-    assert!(
-        right(title) <= f32::from(first.origin.x),
-        "the title ends at {} past the first header command at {}",
-        right(title),
-        f32::from(first.origin.x)
-    );
-    assert!(
-        right(first) <= f32::from(second.origin.x)
-            && right(second) <= f32::from(third.origin.x)
-            && right(third) <= f32::from(actions.origin.x),
-        "header commands overlap: first {}, second {}, third {}, actions {}",
-        right(first),
-        right(second),
-        right(third),
-        f32::from(actions.origin.x)
-    );
-    assert!(
-        right(actions) <= right(header) + 0.5
-            && f32::from(actions.origin.x) >= f32::from(header.origin.x)
-            && f32::from(actions.size.height) <= f32::from(header.size.height) + 0.5,
-        "the actions sit outside the header: actions {actions:?}, header {header:?}"
-    );
 }

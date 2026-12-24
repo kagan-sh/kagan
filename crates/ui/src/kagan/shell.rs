@@ -65,7 +65,11 @@ impl Kagan {
                 row.child(
                     div()
                         .when(renaming, |room| room.flex_1().min_w_0())
-                        .when(!renaming, |room| room.flex_initial().min_w_0().max_w_full())
+                        .when(!renaming, |room| {
+                            room.flex_none()
+                                .min_w(px(crate::design::geometry::shell::HEADER_TITLE_MIN_W))
+                                .max_w_full()
+                        })
                         .child(self.title_line(thread, cx)),
                 )
             })
@@ -74,7 +78,7 @@ impl Kagan {
                     div()
                         .id("thread-place")
                         .ui_observe_as(Facts::label("Place", place.clone()))
-                        .flex_shrink_0()
+                        .flex_initial()
                         .min_w_0()
                         .max_w(px(crate::design::fixed::HEADER_PROJECT))
                         .text_ellipsis()
@@ -111,6 +115,7 @@ impl Kagan {
                 div()
                     .id("header-actions")
                     .flex()
+                    .flex_shrink_0()
                     .items_center()
                     .gap(px(space(SpaceStep::Sm, cx)))
                     .children(controls)
