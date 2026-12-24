@@ -655,6 +655,57 @@ impl Log {
             runtime,
         }
     }
+
+    fn write(&self) -> crate::RuntimeTask<()> {
+        let id = self.thread.clone();
+        self.workspace.handle().spawn(move |handle| async move {
+            handle
+                .events(id, vec![kg_domain::EventKind::TurnStarted])
+                .await
+                .expect("event is written");
+        })
+    }
+
+    fn send(&self, op: ThreadOp) -> crate::RuntimeTask<()> {
+        let sent = self.workspace.handle().dispatch(Op::Thread(op));
+        self.workspace.handle().spawn(|_| async move {
+            sent.await.expect("op is done");
+        })
+    }
+
+    fn keeps_order_when_second(&self, second: impl FnOnce(&Self) -> crate::RuntimeTask<()>) {
+        let (runtime, handle, seen) = (&self.runtime, self.workspace.handle(), &self.seen);
+        let before = seen.lock().expect("order list").len();
+        let (release, held) = async_channel::bounded(1);
+        let (reached, saved) = async_channel::bounded(1);
+        handle
+            .update(|workspace, _| {
+                workspace.holds.insert(Hold::EventSaved, held);
+                workspace.hold_reached.insert(Hold::EventSaved, reached);
+            })
+            .expect("hold is set");
+        let first = self.write();
+        runtime.block_on(saved.recv()).expect("first is saved");
+        handle
+            .update(|workspace, _| {
+                workspace.holds.remove(&Hold::EventSaved);
+                workspace.hold_reached.remove(&Hold::EventSaved);
+            })
+            .expect("hold is cleared");
+        let mut second = second(self);
+        let _ = runtime.block_on(async {
+            tokio::time::timeout(Duration::from_millis(200), &mut second).await
+        });
+        drop(release);
+        runtime.block_on(first);
+        let announced = Instant::now() + Duration::from_secs(10);
+        while seen.lock().expect("order list").len() < before + 2 {
+            assert!(Instant::now() < announced, "both events are announced");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let seen = seen.lock().expect("order list");
+        assert!(seen.is_sorted(), "announced out of log order: {seen:?}");
+    }
 }
 
 #[test]
@@ -687,45 +738,15 @@ fn tokio_many_writers_to_one_thread_keep_its_log_order() {
 
 #[test]
 fn tokio_an_event_saved_second_is_not_announced_first() {
+    Log::open().keeps_order_when_second(Log::write);
+}
+
+#[test]
+fn tokio_an_archive_and_its_undo_wait_for_an_earlier_event() {
     let log = Log::open();
-    let (runtime, handle, seen) = (&log.runtime, log.workspace.handle(), &log.seen);
-    let write = || {
-        let id = log.thread.clone();
-        handle.spawn(move |handle| async move {
-            handle
-                .events(id, vec![kg_domain::EventKind::TurnStarted])
-                .await
-                .expect("event is written");
-        })
-    };
-    let (release, held) = async_channel::bounded(1);
-    let (reached, saved) = async_channel::bounded(1);
-    handle
-        .update(|workspace, _| {
-            workspace.holds.insert(Hold::EventSaved, held);
-            workspace.hold_reached.insert(Hold::EventSaved, reached);
-        })
-        .expect("hold is set");
-    let first = write();
-    runtime.block_on(saved.recv()).expect("first is saved");
-    handle
-        .update(|workspace, _| {
-            workspace.holds.remove(&Hold::EventSaved);
-            workspace.hold_reached.remove(&Hold::EventSaved);
-        })
-        .expect("hold is cleared");
-    let mut second = write();
-    let _ = runtime
-        .block_on(async { tokio::time::timeout(Duration::from_millis(200), &mut second).await });
-    drop(release);
-    runtime.block_on(first);
-    let announced = Instant::now() + Duration::from_secs(10);
-    while seen.lock().expect("order list").len() < 2 {
-        assert!(Instant::now() < announced, "both events are announced");
-        std::thread::sleep(Duration::from_millis(5));
-    }
-    let seen = seen.lock().expect("order list");
-    assert!(seen.is_sorted(), "announced out of log order: {seen:?}");
+    let id = log.thread.clone();
+    log.keeps_order_when_second(|log| log.send(ThreadOp::Archive { id: id.clone() }));
+    log.keeps_order_when_second(|log| log.send(ThreadOp::Unarchive { id: id.clone() }));
 }
 
 #[test]

@@ -88,13 +88,14 @@ pub(in crate::runtime::ops) async fn enable(
         let mut starting = record;
         starting.enabled = true;
         start(host, &starting, None, host).await?;
-        let workspace = host.workspace();
-        set_enabled(&workspace, &id, true).await?;
         host.update(&mut (), |host, _| {
             if let Some(record) = host.records.get_mut(&id) {
                 record.enabled = true;
             }
         });
+        let workspace = host.workspace();
+        set_enabled(&workspace, &id, true).await?;
+        hold(host, Hold::Saved, host).await;
     }
     Ok(OpResult::Done)
 }

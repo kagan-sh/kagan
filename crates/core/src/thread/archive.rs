@@ -36,6 +36,7 @@ pub(super) async fn archive(
 ) -> Result<OpResult> {
     handle.thread(&id)?;
     let at = handle.time()?;
+    let writer = handle.shared.event_writer.lock().await;
     let archived = database
         .call(move |store| store.archive_thread(&id, at))
         .await?;
@@ -51,6 +52,7 @@ pub(super) async fn archive(
         .map(|event| event.thread_id.clone())
         .collect();
     set_archived(handle, archived, Some(at))?;
+    drop(writer);
     handle.hold(Hold::Archive).await;
     super::agent::forget(handle, ids).await;
     Ok(OpResult::Done)
@@ -93,6 +95,7 @@ pub(super) async fn unarchive(
         crate::environment::restore(handle, id.clone()).await?;
     }
     let at = handle.time()?;
+    let _writer = handle.shared.event_writer.lock().await;
     let events = database
         .call(move |store| store.unarchive_thread(&id, at))
         .await?;

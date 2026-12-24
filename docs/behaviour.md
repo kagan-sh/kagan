@@ -568,7 +568,7 @@ A preview runs a local plugin in a hidden kagan of its own, so the person's wind
 
 ### `Disable`
 
-- **Changes**: the plugin is not loaded [book:plugins]. A failed load is shown on the row with the reason from its log; it is not unloaded on its own. Disabling also stops its sidecar and kills its process tree.
+- **Changes**: the plugin is not loaded [book:plugins]. A plugin turned off while `Enable` is still saving stays off. A failed load is shown on the row with the reason from its log; it is not unloaded on its own. Disabling also stops its sidecar and kills its process tree.
 - **Refused when**: a missing id — `not-found` [op/].
 
 ### `Config`
