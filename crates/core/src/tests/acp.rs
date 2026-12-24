@@ -6105,6 +6105,26 @@ fn wait_for_condition(cx: &mut TestAppContext, what: &str, mut ready: impl FnMut
     }
 }
 
+async fn stop_edit_with_waiting(
+    id: &ThreadId,
+    editing: crate::RuntimeTask<crate::host::database::Result<OpResult>>,
+    cx: &mut TestAppContext,
+) -> String {
+    let OpResult::Text(told) = said(id, "later", cx).await else {
+        panic!("a send during the edit queues")
+    };
+    assert!(told.contains("Queued"), "{told}");
+    op(Op::Thread(ThreadOp::Stop { id: id.clone() }), cx)
+        .await
+        .unwrap();
+    drive(&editing, cx);
+    let Err(OpError::Failed(error)) = editing.await else {
+        panic!("stopping the edit fails it")
+    };
+    assert_eq!(thread(id, cx).await.status, ThreadStatus::Idle);
+    error
+}
+
 fn wait_step(
     cx: &mut TestAppContext,
     entered: &async_channel::Receiver<()>,
@@ -6233,21 +6253,19 @@ async fn a_waiting_message_waits_for_a_turn_end_to_be_saved_before_it_is_release
     cx: &mut TestAppContext,
 ) {
     let fixture = Fixture::new(cx).await;
-    let agent = fork_agent(
-        &["ses_end_saved"],
-        &[
-            holding(),
-            turn(&["two reply"], "end_turn"),
-            turn(&["three reply"], "end_turn"),
-        ],
-    );
+    let turns = vec![
+        holding(),
+        turn(&["two reply"], "end_turn"),
+        turn(&["three reply"], "end_turn"),
+    ];
+    let agent = Agent::new(&["ses_end_saved"], &turns);
     let id = started(&fixture, &agent, cx).await;
     send(&id, "one", cx).await;
     wait_for_turn(&id, cx).await;
+    let handle = fixture.workspace.handle();
     said(&id, "two", cx).await;
     said(&id, "three", cx).await;
     let (release, entered) = hold_step(&fixture, crate::workspace::Hold::TurnEnd, cx);
-    let handle = fixture.workspace.handle();
     crate::thread::queue::hold_for_edit(&handle, &id).unwrap();
     op(Op::Thread(ThreadOp::Cancel { id: id.clone() }), cx)
         .await
@@ -6322,20 +6340,9 @@ async fn stop_during_an_edit_before_the_rewind_keeps_the_agent_stopped(cx: &mut 
                 .update(|workspace, _| workspace.runs.get(&id).is_some_and(|run| run.acp.is_some()))
                 .unwrap_or(false)
     });
-    let OpResult::Text(told) = said(&id, "later", cx).await else {
-        panic!("a send while the edit starts queues")
-    };
-    assert!(told.contains("Queued"), "{told}");
-    op(Op::Thread(ThreadOp::Stop { id: id.clone() }), cx)
-        .await
-        .unwrap();
-    drive(&editing, cx);
-    let Err(OpError::Failed(error)) = editing.await else {
-        panic!("stopping the edit fails it")
-    };
+    let error = stop_edit_with_waiting(&id, editing, cx).await;
     assert!(error.contains("nothing changed"), "{error}");
     assert!(!error.contains("rewound"), "{error}");
-    assert_eq!(thread(&id, cx).await.status, ThreadStatus::Idle);
     cx.run_until_parked();
     assert_eq!(waiting(&rows(&id, cx).await), ["later"]);
     let kinds = kinds_of(&id, cx).await;
@@ -6366,20 +6373,9 @@ async fn stop_during_an_edit_after_the_rewind_says_it_rewound_and_keeps_the_agen
     let edit = user_rows(&id, cx).await[0].0;
     let editing = dispatch_edit_sent(&id, edit, "one edited", cx);
     entered.recv().await.unwrap();
-    let OpResult::Text(told) = said(&id, "later", cx).await else {
-        panic!("a send during the edit queues")
-    };
-    assert!(told.contains("Queued"), "{told}");
-    op(Op::Thread(ThreadOp::Stop { id: id.clone() }), cx)
-        .await
-        .unwrap();
-    drive(&editing, cx);
-    let Err(OpError::Failed(error)) = editing.await else {
-        panic!("stopping the edit fails it")
-    };
+    let error = stop_edit_with_waiting(&id, editing, cx).await;
     assert!(error.contains("rewound"), "{error}");
     assert!(!error.contains("nothing changed"), "{error}");
-    assert_eq!(thread(&id, cx).await.status, ThreadStatus::Idle);
     cx.run_until_parked();
     assert_eq!(waiting(&rows(&id, cx).await), ["later"]);
     let kinds = kinds_of(&id, cx).await;
@@ -6615,17 +6611,13 @@ async fn steer_on_a_stopped_thread_after_a_refused_edit_says_the_agent_is_not_ru
     };
     assert!(error.contains("could not edit"), "{error}");
     let row = rows(&id, cx).await[0].id;
-    let refused = op(
-        Op::Thread(ThreadOp::Steer {
-            id: id.clone(),
-            text: None,
-            message: Some(row),
-            attachments: Vec::new(),
-        }),
-        cx,
-    )
-    .await
-    .unwrap_err();
+    let request = Op::Thread(ThreadOp::Steer {
+        id: id.clone(),
+        text: None,
+        message: Some(row),
+        attachments: Vec::new(),
+    });
+    let refused = op(request, cx).await.unwrap_err();
     assert!(refused.to_string().contains("not running"), "{refused}");
     assert_eq!(waiting(&rows(&id, cx).await), ["two"]);
 }
