@@ -47,14 +47,10 @@ pub(in crate::runtime::ops) fn options(verb: &str, role: ConfirmRole) -> Vec<Int
 }
 
 pub(in crate::runtime::ops) fn refuse_in_preview(cx: &mut AsyncApp) -> Result<()> {
-    let blocked = cx
+    let workspace = cx
         .update(|cx| crate::runtime::workspace(cx))
-        .is_some_and(|workspace| {
-            workspace
-                .read(|workspace, _| workspace.blocks_approvals())
-                .unwrap_or(false)
-        });
-    if blocked {
+        .ok_or_else(|| OpError::Failed("the plugin host is unavailable".into()))?;
+    if workspace.read(|workspace, _| workspace.blocks_approvals())? {
         return Err(OpError::Invalid(kg_core::NO_ONE_HERE.into()));
     }
     Ok(())

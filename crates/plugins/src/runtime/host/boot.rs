@@ -225,7 +225,34 @@ async fn listen(
     loop {
         let event = match events.recv().await {
             CoreEventItem::Event(event) => event,
-            CoreEventItem::Lagged(_) => continue,
+            CoreEventItem::Lagged(_) => {
+                let runtime = async_runtime(cx);
+                let reconciled = host.update(cx, |host, cx| {
+                    let workspace = host.workspace.clone();
+                    let exe = host.previews.exe.clone();
+                    let ended = host.previews.take_where(|running| {
+                        running.info.thread_id.as_ref().is_some_and(|thread| {
+                            workspace
+                                .read_in(cx, |workspace, app| {
+                                    workspace.thread(thread).is_none_or(|thread| {
+                                        thread.read(app).record().archived_at.is_some()
+                                    })
+                                })
+                                .unwrap_or(true)
+                        })
+                    });
+                    for running in ended {
+                        drop(crate::runtime::preview::shut_down_later(
+                            running, &exe, &runtime,
+                        ));
+                    }
+                    cx.notify();
+                });
+                if reconciled.is_err() {
+                    break;
+                }
+                continue;
+            }
             CoreEventItem::Closed => break,
         };
         let CoreEvent::ThreadEvent { project_id, event } = event.as_ref() else {

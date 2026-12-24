@@ -1,8 +1,3 @@
-#![expect(
-    clippy::missing_errors_doc,
-    reason = "WorkspaceHandle is an internal seam over the workspace; errors are the typed OpError callers match"
-)]
-
 use gpui::{App, AsyncApp, Context, Entity, WeakEntity};
 use kg_domain::{EventKind, Link, OpError, OpResult, PluginKeymap, ThreadId, Timestamp};
 use tokio::sync::oneshot;
@@ -93,6 +88,7 @@ impl WorkspaceHandle {
         }
     }
 
+    #[doc = "# Errors\n\nReturns an error when the workspace has closed."]
     pub fn update<R>(
         &self,
         update: impl FnOnce(&mut Workspace, &mut Context<Workspace>) -> R,
@@ -101,6 +97,7 @@ impl WorkspaceHandle {
         self.this.update(&mut cx, update).map_err(closed)
     }
 
+    #[doc = "# Errors\n\nReturns an error when the workspace has closed."]
     pub fn update_in<R>(
         &self,
         cx: &mut App,
@@ -116,10 +113,12 @@ impl WorkspaceHandle {
         self.update(|workspace, cx| update(workspace, &mut WorkspaceCx::new(cx)))
     }
 
+    #[doc = "# Errors\n\nReturns an error when the workspace has closed."]
     pub fn read<R>(&self, read: impl FnOnce(&Workspace, &App) -> R) -> Result<R> {
         self.this.read_with(&self.cx, read).map_err(closed)
     }
 
+    #[doc = "# Errors\n\nReturns an error when the workspace has closed."]
     pub fn read_in<R>(&self, cx: &App, read: impl FnOnce(&Workspace, &App) -> R) -> Result<R> {
         self.this.read_with(cx, read).map_err(closed)
     }
@@ -441,6 +440,7 @@ impl WorkspaceHandle {
         Ok(cx.subscribe(&workspace, move |_, event, _| on_event(event)))
     }
 
+    #[doc = "# Errors\n\nReturns an error when the workspace has closed."]
     pub fn subscribe_in(
         &self,
         cx: &mut App,
