@@ -230,7 +230,7 @@ impl<T: Unpin + 'static> Future for RuntimeTask<T> {
 
     fn poll(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
         let Some(inner) = self.0.as_mut() else {
-            panic!("RuntimeTask polled after completion");
+            unreachable!("RuntimeTask polled after completion");
         };
         match inner {
             TaskInner::Tokio(handle) => match Pin::new(handle).poll(cx) {
@@ -277,7 +277,7 @@ impl<T: Unpin + 'static> Future for RuntimeTask<T> {
                     self.0 = None;
                     Poll::Ready(value)
                 }
-                None => panic!("RuntimeTask polled after completion"),
+                None => unreachable!("RuntimeTask polled after completion"),
             },
             #[cfg(any(test, feature = "test"))]
             TaskInner::Pumped { inner, done } => {

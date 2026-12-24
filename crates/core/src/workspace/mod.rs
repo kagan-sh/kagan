@@ -4,6 +4,7 @@ mod data;
 mod events;
 pub use data::{seed_preview, seed_preview_interactive};
 #[cfg(any(test, feature = "test"))]
+#[path = "tests/compat/mod.rs"]
 pub(crate) mod compat;
 mod drivers;
 pub(crate) mod entity;

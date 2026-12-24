@@ -40,10 +40,7 @@ pub fn init(cx: &mut App) {
     if let Some(core) = HostClient::global(cx).updater() {
         Updater::install(cx, core);
     }
-    let themes = match HostClient::global(cx).data_dir(cx) {
-        Some(data) => data.join("themes"),
-        None => panic!("the workspace is open"),
-    };
+    let themes = HostClient::global(cx).themes_dir(cx);
     theme::init_in(themes, cx);
     // A popover binds space to confirm, which would swallow it while typing in a list's search.
     cx.bind_keys([gpui::KeyBinding::new(

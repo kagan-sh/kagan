@@ -511,6 +511,15 @@ impl HostClient {
         }
     }
 
+    #[doc = "# Panics\n\nPanics when the workspace is not open."]
+    #[must_use]
+    pub fn themes_dir(&self, cx: &App) -> PathBuf {
+        match self.data_dir(cx) {
+            Some(data) => data.join("themes"),
+            None => panic!("the workspace is open"),
+        }
+    }
+
     #[must_use]
     pub fn keymap(&self, _cx: &App) -> Keymap {
         match &self.transport {
