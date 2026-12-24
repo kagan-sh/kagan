@@ -1,5 +1,7 @@
 use std::cell::RefCell;
+use std::collections::VecDeque;
 use std::rc::Rc;
+use std::time::{Duration, Instant};
 
 use gpui::TestAppContext;
 use kg_script::{CallId, HostModule, HostModules, Limits, Script};
@@ -25,6 +27,50 @@ fn tokio_runtime_runs_blocking_host_work_off_worker_threads() {
             "blocking host work ran on a tokio worker thread"
         );
     });
+}
+
+#[test]
+fn measure_counts_thread_cpu_time_instead_of_wall_time() {
+    let ((), slept) = measure(|| std::thread::sleep(Duration::from_millis(80)));
+    assert!(
+        slept < Duration::from_millis(20),
+        "off-CPU sleep counted as {slept:?}"
+    );
+    let ((), spun) = measure(|| {
+        let Some(started) = thread_cpu_time() else {
+            return;
+        };
+        while thread_cpu_time().is_some_and(|time| time < started + Duration::from_millis(30)) {}
+    });
+    assert!(
+        spun >= Duration::from_millis(20),
+        "CPU work counted as {spun:?}"
+    );
+}
+
+#[test]
+fn the_foreground_share_caps_cpu_time_and_slides_its_window() {
+    let ((), slept) = measure(|| std::thread::sleep(Duration::from_millis(80)));
+    let start = Instant::now();
+    let mut foreground = VecDeque::new();
+    for step in 0..100_u64 {
+        foreground.push_back((start + Duration::from_millis(step * 100), slept));
+    }
+    let finished = start + Duration::from_millis(9_900);
+    let active = foreground_active(&mut foreground, finished);
+    assert!(
+        active <= FOREGROUND_WINDOW.mul_f32(FOREGROUND_SHARE),
+        "off-CPU wall time counted {active:?}"
+    );
+    foreground.push_back((
+        finished,
+        FOREGROUND_WINDOW.mul_f32(FOREGROUND_SHARE) + Duration::from_millis(1),
+    ));
+    assert!(
+        foreground_active(&mut foreground, finished) > FOREGROUND_WINDOW.mul_f32(FOREGROUND_SHARE)
+    );
+    let later = finished + FOREGROUND_WINDOW + Duration::from_millis(1);
+    assert_eq!(foreground_active(&mut foreground, later), Duration::ZERO);
 }
 
 #[gpui::test]
