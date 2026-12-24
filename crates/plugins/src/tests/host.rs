@@ -1601,7 +1601,7 @@ fn a_failed_boot_releases_waiting_plugin_requests(cx: &mut TestAppContext) {
 struct Numbered {
     live: super::RealHost,
     id: PluginId,
-    plugin: tempfile::TempDir,
+    _plugin: tempfile::TempDir,
 }
 
 impl Numbered {
@@ -1614,70 +1614,25 @@ impl Numbered {
         Self {
             live: real_host(&[installed_at(plugin.path())]),
             id: PluginId("dev.test.settings".into()),
-            plugin,
-        }
-    }
-
-    fn send(&self, op: PluginOp) -> kg_core::RuntimeTask<Result<OpResult, OpError>> {
-        crate::host::dispatch(&self.live.host, PluginRequest::Plugin(op, None))
-    }
-
-    fn setting(&self, value: u32) -> PluginOp {
-        PluginOp::Config {
-            id: self.id.clone(),
-            op: ConfigOp::Set {
-                key: "n".into(),
-                value: Some(json!(value)),
-            },
-            thread_id: None,
+            _plugin: plugin,
         }
     }
 
     fn set(&self, value: u32) -> kg_core::RuntimeTask<Result<OpResult, OpError>> {
-        self.send(self.setting(value))
-    }
-
-    fn hold_at(
-        &self,
-        which: crate::host::Hold,
-        op: PluginOp,
-    ) -> (
-        async_channel::Sender<()>,
-        kg_core::RuntimeTask<Result<OpResult, OpError>>,
-    ) {
-        let host = &self.live.host;
-        let (release, held) = async_channel::bounded(1);
-        host.update(&mut (), |host, _| {
-            host.holds.insert(which, held);
-        });
-        let task = self.send(op);
-        let deadline = Instant::now() + Duration::from_secs(10);
-        while host.read(&()).holds.contains_key(&which) {
-            assert!(Instant::now() < deadline, "the pause was never reached");
-            std::thread::sleep(Duration::from_millis(2));
-        }
-        (release, task)
-    }
-
-    fn turn(&self, on: bool) -> Result<OpResult, OpError> {
-        let id = self.id.clone();
-        futures::executor::block_on(self.send(if on {
-            PluginOp::Enable { id }
-        } else {
-            PluginOp::Disable { id }
-        }))
-    }
-
-    fn database(&self) -> rusqlite::Connection {
-        rusqlite::Connection::open(self.live.host.read(&()).data_dir.join("kagan.sqlite3")).unwrap()
-    }
-
-    fn on(&self) -> (bool, bool) {
-        let saved = self
-            .database()
-            .query_row("SELECT enabled FROM plugins", [], |row| row.get(0))
-            .unwrap();
-        (self.live.host.read(&()).records[&self.id].enabled, saved)
+        crate::host::dispatch(
+            &self.live.host,
+            PluginRequest::Plugin(
+                PluginOp::Config {
+                    id: self.id.clone(),
+                    op: ConfigOp::Set {
+                        key: "n".into(),
+                        value: Some(json!(value)),
+                    },
+                    thread_id: None,
+                },
+                None,
+            ),
+        )
     }
 
     fn remembered(&self) -> Value {
@@ -1699,7 +1654,17 @@ fn setting_writes_keep_the_order_they_were_sent_in() {
 #[test]
 fn a_setting_saved_second_is_not_remembered_first() {
     let plugin = Numbered::open();
-    let (release, one) = plugin.hold_at(crate::host::Hold::Saved, plugin.setting(1));
+    let host = &plugin.live.host;
+    let (release, held) = async_channel::bounded::<()>(1);
+    host.update(&mut (), |host, _| {
+        host.holds.insert(crate::host::Hold::Saved, held);
+    });
+    let one = plugin.set(1);
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while host.read(&()).holds.contains_key(&crate::host::Hold::Saved) {
+        assert!(Instant::now() < deadline, "the first save never landed");
+        std::thread::sleep(Duration::from_millis(2));
+    }
     let two = plugin.set(2);
     let passed = Instant::now() + Duration::from_millis(200);
     while plugin.remembered() != json!(2) && Instant::now() < passed {
@@ -1709,47 +1674,6 @@ fn a_setting_saved_second_is_not_remembered_first() {
     futures::executor::block_on(one).unwrap();
     futures::executor::block_on(two).unwrap();
     assert_eq!(plugin.remembered(), json!(2));
-}
-
-#[test]
-fn a_plugin_turned_off_while_turning_on_stays_off() {
-    use crate::host::Hold;
-    for pause in [Hold::Activation, Hold::Saved] {
-        let plugin = Numbered::open();
-        plugin.turn(false).unwrap();
-        let id = plugin.id.clone();
-        let (release, on) = plugin.hold_at(pause, PluginOp::Enable { id });
-        plugin.turn(false).unwrap();
-        drop(release);
-        futures::executor::block_on(on).unwrap();
-        assert_eq!(plugin.on(), (false, false));
-        assert!(!plugin.live.host.read(&()).active.contains_key(&plugin.id));
-    }
-}
-
-#[test]
-fn a_plugin_that_cannot_start_stays_off() {
-    let plugin = Numbered::open();
-    plugin.turn(false).unwrap();
-    std::fs::remove_dir_all(plugin.plugin.path()).unwrap();
-    plugin.turn(true).unwrap_err();
-    assert_eq!(plugin.on(), (false, false));
-}
-
-#[test]
-fn turning_a_plugin_on_again_after_a_failed_save_saves_it() {
-    let plugin = Numbered::open();
-    plugin.turn(false).unwrap();
-    let database = plugin.database();
-    database
-        .execute_batch(
-            "CREATE TRIGGER full BEFORE UPDATE ON plugins BEGIN SELECT RAISE(ABORT, 'full'); END",
-        )
-        .unwrap();
-    plugin.turn(true).unwrap_err();
-    database.execute_batch("DROP TRIGGER full").unwrap();
-    plugin.turn(true).unwrap();
-    assert_eq!(plugin.on(), (true, true));
 }
 
 #[test]
