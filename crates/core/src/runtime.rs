@@ -29,6 +29,27 @@ pub trait RuntimeHandle: Send {
     fn detach(self: Box<Self>);
 }
 
+#[cfg(any(test, feature = "test"))]
+fn custom_task<F, D>(future: F, dispatch: D) -> RuntimeTask<F::Output>
+where
+    F: Future + Send + 'static,
+    F::Output: Send + 'static,
+    D: FnOnce(BoxFuture<()>) -> Box<dyn RuntimeHandle>,
+{
+    let (send, receive) = tokio::sync::oneshot::channel();
+    let ready = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let done = ready.clone();
+    let handle = dispatch(Box::pin(async move {
+        let _ = send.send(future.await);
+        done.store(true, std::sync::atomic::Ordering::Release);
+    }));
+    RuntimeTask(Some(TaskInner::Custom {
+        receive,
+        handle,
+        ready,
+    }))
+}
+
 #[derive(Clone)]
 pub enum Runtime {
     Tokio(tokio::runtime::Handle),
@@ -78,20 +99,7 @@ impl Runtime {
         match self {
             Self::Tokio(handle) => RuntimeTask(Some(TaskInner::Tokio(handle.spawn(future)))),
             #[cfg(any(test, feature = "test"))]
-            Self::Custom(executor) => {
-                let (send, receive) = tokio::sync::oneshot::channel();
-                let ready = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
-                let done = ready.clone();
-                let handle = executor.spawn(Box::pin(async move {
-                    let _ = send.send(future.await);
-                    done.store(true, std::sync::atomic::Ordering::Release);
-                }));
-                RuntimeTask(Some(TaskInner::Custom {
-                    receive,
-                    handle,
-                    ready,
-                }))
-            }
+            Self::Custom(executor) => custom_task(future, |future| executor.spawn(future)),
         }
     }
 
@@ -103,20 +111,7 @@ impl Runtime {
         match self {
             Self::Tokio(handle) => RuntimeTask(Some(TaskInner::Tokio(handle.spawn(future)))),
             #[cfg(any(test, feature = "test"))]
-            Self::Custom(executor) => {
-                let (send, receive) = tokio::sync::oneshot::channel();
-                let ready = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
-                let done = ready.clone();
-                let handle = executor.spawn_ordered(Box::pin(async move {
-                    let _ = send.send(future.await);
-                    done.store(true, std::sync::atomic::Ordering::Release);
-                }));
-                RuntimeTask(Some(TaskInner::Custom {
-                    receive,
-                    handle,
-                    ready,
-                }))
-            }
+            Self::Custom(executor) => custom_task(future, |future| executor.spawn_ordered(future)),
         }
     }
 

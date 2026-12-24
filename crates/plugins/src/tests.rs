@@ -184,11 +184,8 @@ fn open_kept(cx: &mut TestAppContext, data: &Path, keep: TempDir, plugins: &[Plu
 }
 
 fn open_test_workspace(cx: &mut TestAppContext, data: &Path) -> kg_core::TestWorkspace {
-    let runtime = kg_core::test_runtime!(
-        gpui,
-        cx.background_executor.clone(),
-        cx.foreground_executor.to_send()
-    );
+    let ordered = cx.foreground_executor.to_send();
+    let runtime = kg_core::test_runtime!(gpui, cx.background_executor.clone(), ordered);
     let opened = kg_core::open_test_workspace(
         data.to_path_buf(),
         std::env::current_exe().unwrap(),

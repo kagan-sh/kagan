@@ -386,11 +386,9 @@ pub(crate) fn host_safe_mode_then(
 }
 
 pub(in crate::tests) fn open_workspace(cx: &mut TestAppContext, data: &Path) {
-    let runtime = kg_core::test_runtime!(
-        gpui,
-        cx.background_executor.clone(),
-        cx.foreground_executor.to_send()
-    );
+    let background = cx.background_executor.clone();
+    let ordered = cx.foreground_executor.to_send();
+    let runtime = kg_core::test_runtime!(gpui, background, ordered);
     let opened = kg_core::open_test_workspace(
         data.to_path_buf(),
         std::env::current_exe().unwrap(),

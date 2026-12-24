@@ -3,12 +3,14 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+#[cfg(unix)]
+use kg_domain::{Environment, EnvironmentId, EnvironmentProvider, EnvironmentStatus, Timestamp};
 use kg_domain::{
-    Environment, EnvironmentId, EnvironmentProvider, EnvironmentStatus, Op, OpError, OpResult,
-    Project, ProjectId, ProjectKind, SurfaceOp, ThemeOp, ThreadOp, Timestamp,
+    Op, OpError, OpResult, Project, ProjectId, ProjectKind, SurfaceOp, ThemeOp, ThreadOp,
 };
 
 use crate::workspace::compat::{TestWorkspace, reset};
+#[cfg(unix)]
 use crate::workspace::{Hold, Request};
 use crate::{Runtime, UiDispatch, WorkspaceEvent, WorkspaceHandle};
 
@@ -49,6 +51,14 @@ fn run(project_id: ProjectId, program: &str) -> Op {
     Op::Thread(ThreadOp::Run(Box::new(super::run_in(project_id, program))))
 }
 
+fn threads() -> tokio::runtime::Runtime {
+    tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(2)
+        .enable_all()
+        .build()
+        .expect("tokio runtime builds")
+}
+
 struct Open(TestWorkspace);
 
 impl Open {
@@ -73,6 +83,7 @@ fn script(dir: &Path, name: &str, body: &str) -> String {
     path.display().to_string()
 }
 
+#[cfg(unix)]
 async fn wait_for(mut ready: impl FnMut() -> bool, what: &str) {
     let deadline = Instant::now() + Duration::from_secs(5);
     loop {
@@ -291,11 +302,7 @@ fn tokio_events_leave_in_the_order_updates_queued_them() {
 #[cfg(unix)]
 #[test]
 fn tokio_slow_operation_does_not_block_typing_in_another_thread() {
-    let runtime = tokio::runtime::Builder::new_multi_thread()
-        .worker_threads(2)
-        .enable_all()
-        .build()
-        .expect("tokio runtime builds");
+    let runtime = threads();
     let dir = tempfile::tempdir().expect("temp dir");
     let project = seed_project(dir.path());
     let workspace = open(&runtime, dir.path());
@@ -396,11 +403,7 @@ fn tokio_slow_operation_does_not_block_typing_in_another_thread() {
 
 #[test]
 fn tokio_panicking_operation_answers_with_error_and_keeps_working() {
-    let runtime = tokio::runtime::Builder::new_multi_thread()
-        .worker_threads(2)
-        .enable_all()
-        .build()
-        .expect("tokio runtime builds");
+    let runtime = threads();
     let dir = tempfile::tempdir().expect("temp dir");
     seed_project(dir.path());
     let workspace = open(&runtime, dir.path());
@@ -463,11 +466,7 @@ fn tokio_panicking_operation_answers_with_error_and_keeps_working() {
 #[cfg(unix)]
 #[test]
 fn tokio_cleanup_waits_for_a_run_reusing_a_worktree() {
-    let runtime = tokio::runtime::Builder::new_multi_thread()
-        .worker_threads(2)
-        .enable_all()
-        .build()
-        .expect("tokio runtime builds");
+    let runtime = threads();
     let dir = tempfile::tempdir().expect("temp dir");
     let (project, environment, folder) = seed_reused_worktree(dir.path());
     let data_dir = dir.path().to_path_buf();
