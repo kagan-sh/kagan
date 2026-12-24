@@ -253,6 +253,13 @@ pub fn use_codex_timeout<C: ?Sized>(cx: &mut C, timeout: Duration) {
 }
 
 #[cfg(any(test, feature = "test"))]
+pub fn use_opencode_source<C: ?Sized>(_cx: &mut C, data: Option<std::path::PathBuf>, url: String) {
+    let _ = update(|workspace, _| {
+        workspace.usage.use_opencode_source(data, url);
+    });
+}
+
+#[cfg(any(test, feature = "test"))]
 pub fn use_agy_path<C: ?Sized>(
     cx: &mut C,
     path: Option<std::ffi::OsString>,

@@ -341,6 +341,7 @@ fn seal(provider: UsageProvider, cx: &mut App) -> AnyElement {
         UsageProvider::Claude => "claude",
         UsageProvider::Codex => "codex",
         UsageProvider::Agy => "agy",
+        UsageProvider::OpenCode => "opencode",
     };
     let glyph = command_mark(command).map_or(crate::design::Glyph::Terminal, |path| {
         crate::design::Glyph::Agent(path)

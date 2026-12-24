@@ -24,7 +24,7 @@ An agentic IDE for Claude Code, Codex, or any agent. Your agent writes the plugi
 - **Threads**: isolated git worktrees; Chat (ACP) for `claude`, `codex`, `agy`, `opencode`, `kimi`, or Terminal for any program.
 - **Review & Preview**: inline diff comments back to the agent; opt-in `Run scripts`.
 - **Automations**: plain-English schedules, run history, 3-failure auto-pause.
-- **Usage**: live limits for Claude, Codex, Antigravity (`agy`).
+- **Usage**: live limits for Claude, Codex, Antigravity (`agy`), OpenCode Go.
 - **Plugins**: JavaScript with per-power approval; nothing runs until you press Install.
 
 Works with 14 agent programs, including Antigravity CLI, OpenCode, Grok, and GitHub Copilot CLI. Free and open source. No account. No telemetry.

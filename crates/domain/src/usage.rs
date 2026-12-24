@@ -17,10 +17,12 @@ pub enum UsageProvider {
     Claude,
     Codex,
     Agy,
+    #[serde(rename = "opencode")]
+    OpenCode,
 }
 
 impl UsageProvider {
-    pub const ALL: [Self; 3] = [Self::Claude, Self::Codex, Self::Agy];
+    pub const ALL: [Self; 4] = [Self::Claude, Self::Codex, Self::Agy, Self::OpenCode];
 
     #[must_use]
     pub fn label(self) -> &'static str {
@@ -28,6 +30,7 @@ impl UsageProvider {
             Self::Claude => "Claude",
             Self::Codex => "Codex",
             Self::Agy => "Antigravity",
+            Self::OpenCode => "OpenCode",
         }
     }
 }

@@ -9,6 +9,7 @@ const LIMIT: u64 = 1024 * 1024;
 
 pub(super) enum Refused {
     Status(UsageStatus),
+    Forbidden(UsageStatus),
     Busy(UsageStatus),
 }
 
@@ -81,6 +82,11 @@ pub(super) fn get(
     let status = response.status;
     if status == 401 {
         return Err(Refused::Status(UsageStatus::Expired));
+    }
+    if status == 403 {
+        return Err(Refused::Forbidden(error(&format!(
+            "{provider} answered {status}."
+        ))));
     }
     if status == 429 || (500..600).contains(&status) {
         return Err(Refused::Busy(error(&format!(
