@@ -814,7 +814,7 @@ A plugin surface is a left tool, a center page, or a right tab its manifest decl
 ### `Type`
 
 - **Changes**: sends the text to the focused control [docs:ui-driver].
-- **Refused when**: the person-only message above, when the keys would answer [docs:ui-driver] — `invalid` [op/].
+- **Refused when**: the person-only message above, when the keys would answer [docs:ui-driver] — `invalid` [op/]. A last letter that only starts a longer shortcut — `invalid`, and that letter is dropped.
 
 ### `Press`
 
@@ -844,7 +844,7 @@ A plugin surface is a left tool, a center page, or a right tab its manifest decl
 ### `Drag`
 
 - **Changes**: presses `from`, moves onto `to` at `--at` and releases [docs:ui-driver]. Two web page refs on the same panel run one page script of pointer and mouse moves, with HTML5 drag-and-drop events when the source is draggable; a native drag stays native.
-- **Refused when**: a missing native element — `not-found`; a page loaded from a web address — `invalid`; `--hold` or `--within` on web page refs — `invalid`; a drag across a native control and a web page ref — `invalid`; two web page refs on different panels — `invalid`; a drag already held — `invalid`.
+- **Refused when**: a missing native element — `not-found`; a page loaded from a web address — `invalid`; `--hold` or `--within` on web page refs — `invalid`; a drag across a native control and a web page ref — `invalid`; two web page refs on different panels — `invalid`; a drag already held — `invalid`; `--hold` on a control that cannot be dragged — `invalid`, after the press was let go on it as a click.
 
 ### `Screenshot`
 
