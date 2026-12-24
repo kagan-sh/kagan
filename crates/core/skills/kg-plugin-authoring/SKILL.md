@@ -14,6 +14,17 @@ You are in the **kagan desktop IDE**. Run `kg plugin types <path>` after upgrade
 3. Edit `main.js` and `ui/` pages. Validate with `kg plugin check <path>`. Preview with `kg plugin preview start <path>` (add `--interactive-approvals` for approval UI): approve once, prefix `kg ui`, read `kg plugin logs <id>`, and run `kg thread run` with its printed `KG_DATA_DIR`/`KG_SOCKET`. Saves reload live; grown powers need restart, and stop with the printed `stop it:` line. Install with `kg plugin install <path>`; share with `kg plugin share <path>` after pushing.
 4. Read references as needed: `references/manifest.md` for manifest, icons, status, `header`/`menu`; `references/host-and-jobs.md` for jobs, modules, host calls and provenance; `references/ui-controls.md` for panels, theme, page bridge; `references/check.md` for check diagnostics; `references/chat.md` for chat slots; `references/share.md` for publishing.
 
+## Design rules
+
+- **The script shares the app's UI thread.** Subscribe to the fewest events. A chat agent's reply arrives as `thread.message` pieces, up to 25 a second per chat: return first unless `job.data.role === "user"`. Do one list call and a `Map`, never one call per row.
+- **State:** keep one state object in the script and `post` all of it after each change. A rejected `post` means the page is closed now; ignore it. Run changes to a file one after another, each on the newest content.
+- **After an `await`, look again:** drop an answer that belongs to an earlier thread or request. With no thread on screen, keep the page as it is.
+- **Page updates:** give each row a key made of all it draws, keep the elements whose key did not change, and never build an input again. Typed text, focus and scroll stay. Clear an input only after its save succeeded.
+- **Say what is going on:** loading, empty, nothing found, and an error with its real cause and the next step. Handle fetch, save and list failures apart. Keep the old data in view.
+- **Page files:** CSS and JavaScript live in their own files; an inline `<style>`, `style=""` or `<script>` is blocked. Use theme variables only, show every control at rest, and fit 280 px.
+- **Update:** old data must open. Give a cache a shape number, and send no old `ETag` for an old shape.
+- **Tool in `kagan.json`:** `{ "name": "add_item", "description": "...", "input": "schemas/add_item.json", "scope": "all" }`; `input` is a JSON Schema file.
+
 ## Runtime rules (kg-script)
 
 - **Entry:** ES module; default export ignored. Top-level code runs on load (5 s sync budget); use top-level `await` with `next()`/`reply()`/`fail()` from `kagan/jobs`; 50 ms CPU per slice (timers clamp 4/10 ms), 64 MiB memory, 1 MiB stack. Heavy work: `process.run` or `powers.sidecar`.
