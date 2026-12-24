@@ -210,6 +210,26 @@ impl Loading {
         self.processes.close()
     }
 }
+
+impl Loaded {
+    fn close(&mut self, watcher: &kg_watch::Watcher) {
+        self.jobs.close();
+        self.downloads.close();
+        self.watches.close(watcher);
+        self.processes.close();
+    }
+}
+
+impl Active {
+    fn close(&mut self, watcher: &kg_watch::Watcher) {
+        if let Some(loading) = self.loading.take() {
+            loading.close(watcher);
+        }
+        if let Some(mut loaded) = self.loaded.take() {
+            loaded.close(watcher);
+        }
+    }
+}
 // Kept apart from the other settings so `host.settings()` never shows them. `None` until picked.
 pub(crate) type Agents = Arc<Mutex<BTreeMap<String, Option<AgentChoice>>>>;
 pub(crate) struct Loaded {
@@ -242,15 +262,7 @@ impl PluginHost {
         self.previews.quit_all();
         let watcher = self.watcher.clone();
         for active in self.active.values_mut() {
-            if let Some(loading) = active.loading.take() {
-                loading.close(&watcher);
-            }
-            if let Some(loaded) = active.loaded.take() {
-                loaded.jobs.close();
-                loaded.downloads.close();
-                loaded.watches.close(&watcher);
-                loaded.processes.close();
-            }
+            active.close(&watcher);
         }
     }
 

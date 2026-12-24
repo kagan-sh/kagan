@@ -23,9 +23,11 @@ use super::plugin_disable;
 #[cfg(unix)]
 use super::run;
 use super::{
-    Port, dispatched, free_port, installed_at, listen, open, real_host, real_script_plugin,
-    sample_manifest, settled, thread, write_plugin,
+    Port, dispatched, free_port, installed_at, listen, open, sample_manifest, settled, thread,
+    write_plugin,
 };
+#[cfg(unix)]
+use super::{real_host, real_script_plugin};
 
 const ID: &str = "dev.test.echo";
 
