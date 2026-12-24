@@ -106,7 +106,7 @@ pub(crate) fn ensure_no_active_drag(cx: &App) -> Result<(), OpError> {
 
 pub(crate) fn drag_within(
     window: &mut Window,
-    from: &ElementId,
+    from_id: &ElementId,
     to: &ElementId,
     within: Option<&ElementId>,
     at: DropSide,
@@ -114,8 +114,8 @@ pub(crate) fn drag_within(
     cx: &mut App,
 ) -> Result<(), OpError> {
     ensure_no_active_drag(cx)?;
-    bring_into_view(window, from, within, cx);
-    let start = locate(window, from, within)?;
+    bring_into_view(window, from_id, within, cx);
+    let start = locate(window, from_id, within)?;
     spot(window, to, within, at)?;
     move_pointer(window, start, None, cx);
     mouse_down(window, start, MouseButton::Left, 1, cx);
@@ -138,8 +138,12 @@ pub(crate) fn drag_within(
         );
         move_pointer(window, position, Some(MouseButton::Left), cx);
     }
-    if !hold {
-        mouse_up(window, end, MouseButton::Left, 1, cx);
+    if hold && cx.has_active_drag() {
+        return Ok(());
+    }
+    mouse_up(window, end, MouseButton::Left, 1, cx);
+    if hold {
+        return Err(OpError::Invalid(format!("{from_id:?} cannot be dragged")));
     }
     Ok(())
 }
@@ -203,22 +207,24 @@ pub(crate) fn press(window: &mut Window, text: &str, cx: &mut App) -> Result<(),
     Ok(())
 }
 
-pub(crate) fn flush_pending(window: &mut Window, cx: &mut App) {
-    let mut flushed = false;
-    for _ in 0..8 {
-        if window.pending_input_keystrokes().is_none() {
-            break;
-        }
-        flushed = true;
-        let empty = Keystroke {
-            key: String::new(),
-            ..Default::default()
-        };
-        window.dispatch_keystroke(empty, cx);
+pub(crate) fn drop_pending(window: &mut Window, cx: &mut App) -> Result<(), OpError> {
+    let Some(held) = window.pending_input_keystrokes() else {
+        return Ok(());
+    };
+    let held: Vec<_> = held
+        .iter()
+        .map(|key| key.unparse(cx.platform_info().os))
+        .collect();
+    let focused = window.focused(cx);
+    window.blur(cx);
+    if let Some(focused) = focused {
+        window.focus(&focused, cx);
     }
-    if flushed {
-        render_frame(window, cx);
-    }
+    render_frame(window, cx);
+    Err(OpError::Invalid(format!(
+        "{:?} starts a longer shortcut and was dropped; send the whole shortcut in one kg ui key",
+        held.join(" ")
+    )))
 }
 
 pub(crate) fn input(window: &mut Window, text: &str, cx: &mut App) -> Result<(), OpError> {

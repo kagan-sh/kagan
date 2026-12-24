@@ -4,8 +4,7 @@ mod person;
 mod requests;
 pub(crate) mod ui;
 
-/// Whether `op` asks the person, or is refused for a requester from outside the window.
-/// Synthetic `kg ui` input is not the person and must refuse these before they run.
+/// Whether synthetic `kg ui` input must refuse `op`: it asks the person, or stands for their choice.
 pub use person::asks_person;
 pub(crate) use requests::{contained, handle};
 

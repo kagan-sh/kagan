@@ -140,7 +140,8 @@ fn drive_native(op: UiOp, cx: &mut gpui::AsyncApp) -> Result<OpResult, OpError> 
             crate::synthetic::with_active(|| {
                 let result = run_op(op, window, cx);
                 if sends_keys {
-                    crate::ui_dispatch::flush_pending(window, cx);
+                    let dropped = crate::ui_dispatch::drop_pending(window, cx);
+                    return result.and_then(|done| dropped.map(|()| done));
                 }
                 result
             })
