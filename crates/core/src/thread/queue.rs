@@ -1,6 +1,6 @@
 //! Messages a chat thread holds while its reply runs, sent one at a time when it ends.
 
-use kg_domain::{Link, MessageOrigin, OpError, OpResult, QueuedMessage, ThreadId};
+use kg_domain::{Link, MessageOrigin, OpError, OpResult, QueuedMessage, ThreadId, ThreadStatus};
 
 use crate::Workspace;
 use crate::common::missing;
@@ -204,14 +204,24 @@ pub(crate) fn hold_for_edit(handle: &WorkspaceHandle, id: &ThreadId) -> Result<(
                 "a waiting message is being sent; try again".into(),
             ));
         }
-        if run.queue.state == DrainState::Held
-            || run.acp.as_ref().is_some_and(super::acp::Acp::editing)
-        {
+        if run.queue.state == DrainState::Held {
             return Err(OpError::Invalid("an edit is already starting".into()));
         }
         run.queue.state = DrainState::Held;
         Ok(())
     })?
+}
+
+pub(crate) async fn release_edit(handle: &WorkspaceHandle, id: &ThreadId) {
+    release(handle, id);
+    let active = handle
+        .read_thread(id, |thread| thread.record.status == ThreadStatus::Active)
+        .unwrap_or(false);
+    if active {
+        drain(handle, id).await;
+    } else {
+        begin_drain(handle, id);
+    }
 }
 
 async fn save(handle: &WorkspaceHandle, id: &ThreadId) -> Result<()> {

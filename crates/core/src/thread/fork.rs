@@ -72,48 +72,13 @@ pub(crate) async fn edit_sent(
         }
     }
     super::queue::hold_for_edit(handle, &id)?;
-    let (conversation, cursor, seq, attachments) = match edit_target(handle, &id, seq, &text).await
-    {
-        Ok(validated) => validated,
-        Err(error) => {
-            super::queue::release(handle, &id);
-            return Err(error);
-        }
-    };
-    let history = match &cursor {
-        Some(_) => String::new(),
-        None => match history_before(handle, &id, seq).await {
-            Ok(history) => history,
-            Err(error) => {
-                super::queue::release(handle, &id);
-                return Err(error);
-            }
-        },
-    };
-    let was_running = match handle.read_thread(&id, crate::Thread::running) {
-        Ok(running) => running,
-        Err(error) => {
-            super::queue::release(handle, &id);
-            return Err(error);
-        }
-    };
-    if was_running && let Err(error) = super::halt::stop(handle, &id).await {
-        super::queue::release(handle, &id);
-        return Err(error);
-    }
-    if let Err(error) = super::status::status(handle, &id, ThreadStatus::Starting).await {
-        super::queue::release(handle, &id);
-        return Err(error);
-    }
     let (opened, waited) = async_channel::bounded(1);
-    let edit = Edit {
-        source: conversation,
-        cursor,
-        history,
-        seq,
-        text,
-        attachments,
-        opened,
+    let (edit, was_running) = match ready_edit(handle, &id, seq, &text, opened).await {
+        Ok(ready) => ready,
+        Err(error) => {
+            super::queue::release_edit(handle, &id).await;
+            return Err(error);
+        }
     };
     if super::acp::start(
         handle,
@@ -127,15 +92,50 @@ pub(crate) async fn edit_sent(
         return abandon_edit(handle, &id, was_running, None).await;
     }
     match waited.recv().await {
-        Ok(EditOutcome::Opened) => Ok(OpResult::Done),
+        Ok(EditOutcome::Opened) => {
+            super::queue::release_edit(handle, &id).await;
+            Ok(OpResult::Done)
+        }
         Ok(EditOutcome::FailedBeforeRewind(reason)) => {
             abandon_edit(handle, &id, was_running, Some(reason)).await
         }
-        Ok(EditOutcome::FailedAfterRewind(reason)) => Err(OpError::Failed(format!(
-            "the conversation rewound, but the edited message could not be sent: {reason}"
-        ))),
+        Ok(EditOutcome::FailedAfterRewind(reason)) => {
+            super::queue::release_edit(handle, &id).await;
+            Err(OpError::Failed(format!(
+                "the conversation rewound, but the edited message could not be sent: {reason}"
+            )))
+        }
         Err(_) => abandon_edit(handle, &id, was_running, None).await,
     }
+}
+
+async fn ready_edit(
+    handle: &WorkspaceHandle,
+    id: &ThreadId,
+    seq: u64,
+    text: &str,
+    opened: async_channel::Sender<EditOutcome>,
+) -> Result<(Edit, bool)> {
+    let (conversation, cursor, seq, attachments) = edit_target(handle, id, seq, text).await?;
+    let history = match &cursor {
+        Some(_) => String::new(),
+        None => history_before(handle, id, seq).await?,
+    };
+    let was_running = handle.read_thread(id, crate::Thread::running)?;
+    if was_running {
+        super::halt::stop(handle, id).await?;
+    }
+    super::status::status(handle, id, ThreadStatus::Starting).await?;
+    let edit = Edit {
+        source: conversation,
+        cursor,
+        history,
+        seq,
+        text: text.to_owned(),
+        attachments,
+        opened,
+    };
+    Ok((edit, was_running))
 }
 
 async fn edit_target(
@@ -201,12 +201,12 @@ async fn abandon_edit(
     was_running: bool,
     reason: Option<String>,
 ) -> Result<OpResult> {
-    super::queue::release(handle, id);
     if was_running {
         let _ = super::start::start_again(handle, id.clone()).await;
     } else if handle.thread(id).is_ok() {
         let _ = super::status::status(handle, id, ThreadStatus::Idle).await;
     }
+    super::queue::release_edit(handle, id).await;
     Err(match reason {
         Some(reason) => OpError::Failed(format!(
             "the agent could not edit the conversation: {reason}; nothing changed"

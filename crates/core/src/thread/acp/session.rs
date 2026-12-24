@@ -60,36 +60,40 @@ pub(super) async fn session_opened(
         replay,
         pinned,
     } = opened;
-    let named = named(
-        handle,
-        id,
-        at,
-        again,
-        Named {
-            session,
-            restored: &restored,
-            options: &options,
-            pinned: &pinned,
-            seeded: edit.as_ref().is_some_and(|edit| edit.cursor.is_none()),
-        },
-    )
+    let opened_result: Result<()> = async {
+        named(
+            handle,
+            id,
+            at,
+            again,
+            Named {
+                session,
+                restored: &restored,
+                options: &options,
+                pinned: &pinned,
+                seeded: edit.as_ref().is_some_and(|edit| edit.cursor.is_none()),
+            },
+        )
+        .await?;
+        let database = handle.database()?;
+        let lookup = id.clone();
+        database
+            .call(move |store| store.set_forks(&lookup, support.forks))
+            .await?;
+        handle.refresh().await?;
+        align(handle, id, &replay).await?;
+        Ok(())
+    }
     .await;
-    if let Err(error) = named {
+    if let Err(error) = opened_result {
         if let Some(edit) = edit {
             let _ = edit
                 .opened
-                .send(EditOutcome::FailedBeforeRewind(error.to_string()))
+                .send(EditOutcome::FailedAfterRewind(error.to_string()))
                 .await;
         }
         return Err(error);
     }
-    let database = handle.database()?;
-    let lookup = id.clone();
-    database
-        .call(move |store| store.set_forks(&lookup, support.forks))
-        .await?;
-    handle.refresh().await?;
-    align(handle, id, &replay).await?;
     let Some(edit) = edit else {
         crate::thread::queue::drain(handle, id).await;
         return Ok(());
@@ -108,7 +112,6 @@ async fn send_edit(handle: &WorkspaceHandle, id: &ThreadId, edit: Edit) -> Resul
         None,
     )
     .await;
-    crate::thread::queue::release(handle, id);
     match result {
         Ok(_) => {
             let _ = edit.opened.send(EditOutcome::Opened).await;

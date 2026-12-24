@@ -54,10 +54,6 @@ impl Acp {
         self.commands.try_send(command).is_ok()
     }
 
-    pub(in crate::thread) fn editing(&self) -> bool {
-        self.edit.is_some()
-    }
-
     #[cfg(test)]
     pub(crate) fn close(&self) {
         self.commands.close();
