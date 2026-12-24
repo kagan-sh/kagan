@@ -19,7 +19,7 @@ fn risky_choice() -> OptionChoice {
     }
 }
 
-fn person_only_ops() -> Vec<Op> {
+fn core_person_only_ops() -> Vec<Op> {
     let thread = ThreadId("thr_missing".into());
     let project = ProjectId("prj_missing".into());
     let mut run = crate::tests::kagan::terminal_run(ProjectId::personal(), "shell");
@@ -93,6 +93,11 @@ fn person_only_ops() -> Vec<Op> {
             key: "slot.chat".into(),
             value: json!("kagan"),
         }),
+    ]
+}
+
+fn plugin_person_only_ops() -> Vec<Op> {
+    vec![
         Op::Plugin(PluginOp::Install {
             source: "missing".into(),
             plugin: None,
@@ -127,6 +132,13 @@ fn person_only_ops() -> Vec<Op> {
             thread_id: None,
         }),
     ]
+}
+
+fn person_only_ops() -> Vec<Op> {
+    core_person_only_ops()
+        .into_iter()
+        .chain(plugin_person_only_ops())
+        .collect()
 }
 
 fn refused<T: std::fmt::Debug + 'static>(
@@ -227,6 +239,6 @@ fn synthetic_input_still_runs_operations_that_ask_nothing(cx: &mut TestAppContex
         crate::HostClient::global(cx).dispatch(Op::Env(EnvOp::List { project_id: None }), cx)
     });
     let result = cx.foreground_executor().block_test(task);
-    assert!(matches!(result, Ok(_)), "{result:?}");
+    assert!(result.is_ok(), "{result:?}");
     assert!(!crate::synthetic::take_person_blocked());
 }
