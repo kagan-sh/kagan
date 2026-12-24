@@ -9,7 +9,7 @@ use kg_domain::{
 };
 use serde_json::json;
 
-use super::events::{Bridge, HostEvents, spawn_events, workspace_event};
+use super::events::{HostEvents, workspace_event};
 use super::support_test::{loopback, spawn_server};
 use super::{HostClient, HostTransport, RemoteHostClient};
 
@@ -281,11 +281,7 @@ fn subscribe_workspace_resyncs_after_lagged_core_events(cx: &mut TestAppContext)
     let bus = CoreEventBus::new(1);
     let subscription = bus.subscribe();
     let client = cx.update(|cx| {
-        let events = cx.new(|cx| HostEvents {
-            _bridge: Bridge::Remote {
-                _task: spawn_events(subscription, cx),
-            },
-        });
+        let events = cx.new(|cx| HostEvents::remote(subscription, cx));
         HostClient {
             transport: HostTransport::InProcess(Workspace::global(cx).handle()),
             events,
@@ -321,6 +317,110 @@ fn subscribe_workspace_resyncs_after_lagged_core_events(cx: &mut TestAppContext)
         assert!(
             matches!(&events[1], WorkspaceEvent::Screen(seen, Some(1)) if seen == &thread),
             "{events:?}"
+        );
+    });
+}
+
+#[gpui::test]
+fn in_process_window_keeps_events_without_dropping_and_merges_screens(cx: &mut TestAppContext) {
+    let _data = crate::tests::kagan::theme_only(cx);
+    let listener = cx.update(|cx| {
+        let client = HostClient::global(cx);
+        cx.new(move |cx| {
+            let subscription = client.subscribe_workspace(cx, |this: &mut Listener, event, _| {
+                this.events.push(event.clone());
+            });
+            Listener {
+                events: Vec::new(),
+                _subscription: subscription,
+            }
+        })
+    });
+    let thread = ThreadId("thr_lossless".into());
+    cx.update(|cx| {
+        Workspace::global(cx).update(cx, |_, cx| {
+            cx.emit(WorkspaceEvent::Notice(
+                thread.clone(),
+                kg_domain::NotifyReason::Asked,
+            ));
+            for _ in 0..300 {
+                cx.emit(WorkspaceEvent::Screen(thread.clone(), None));
+            }
+            cx.emit(WorkspaceEvent::Queue(thread.clone()));
+        });
+    });
+    cx.run_until_parked();
+    cx.update(|cx| {
+        let events = &listener.read(cx).events;
+        let relevant: Vec<_> = events
+            .iter()
+            .filter(|event| match event {
+                WorkspaceEvent::Notice(id, _)
+                | WorkspaceEvent::Screen(id, _)
+                | WorkspaceEvent::Queue(id) => id == &thread,
+                _ => false,
+            })
+            .collect();
+        assert!(
+            relevant
+                .iter()
+                .any(|event| matches!(event, WorkspaceEvent::Notice(..))),
+            "the notice was lost: {relevant:?}"
+        );
+        assert!(
+            relevant
+                .iter()
+                .any(|event| matches!(event, WorkspaceEvent::Queue(..))),
+            "the queue event was lost: {relevant:?}"
+        );
+        let screens = relevant
+            .iter()
+            .filter(|event| matches!(event, WorkspaceEvent::Screen(..)))
+            .count();
+        assert_eq!(screens, 1, "repeated screens are merged: {relevant:?}");
+        assert!(
+            matches!(relevant.first(), Some(WorkspaceEvent::Notice(..)))
+                && matches!(relevant.last(), Some(WorkspaceEvent::Queue(..))),
+            "events arrived out of order: {relevant:?}"
+        );
+    });
+}
+
+#[gpui::test]
+fn in_process_window_sees_earlier_events_before_an_operation_result(cx: &mut TestAppContext) {
+    let _data = crate::tests::kagan::theme_only(cx);
+    let listener = cx.update(|cx| {
+        let client = HostClient::global(cx);
+        cx.new(move |cx| {
+            let subscription = client.subscribe_workspace(cx, |this: &mut Listener, event, _| {
+                this.events.push(event.clone());
+            });
+            Listener {
+                events: Vec::new(),
+                _subscription: subscription,
+            }
+        })
+    });
+    let set = cx.update(|cx| {
+        HostClient::global(cx).dispatch(
+            Op::Preference(PreferenceOp::Set {
+                key: prefs::CONFIRM_ARCHIVE.into(),
+                value: json!(true),
+            }),
+            cx,
+        )
+    });
+    assert!(matches!(
+        cx.foreground_executor().block_test(set).unwrap(),
+        OpResult::Setting(serde_json::Value::Bool(true))
+    ));
+    cx.update(|cx| {
+        let events = &listener.read(cx).events;
+        assert!(
+            events
+                .iter()
+                .any(|event| matches!(event, WorkspaceEvent::Changed)),
+            "the result arrived before the change event: {events:?}"
         );
     });
 }

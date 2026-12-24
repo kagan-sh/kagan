@@ -51,7 +51,7 @@ pub(crate) async fn start(handle: &WorkspaceHandle, id: &ThreadId, start: Start)
     };
     match spawned {
         Ok(terminal) => {
-            handle.update_cx(|workspace, cx| {
+            handle.update(|workspace, cx| {
                 workspace.run_mut(&record.id).shown = Some(Shown::Running(Box::new(terminal)));
                 follow_terminals(workspace, cx);
             })?;
@@ -76,7 +76,7 @@ async fn spawn(
     let program = resolve_program(&record.provider, environment.as_ref(), home.as_deref())
         .map_err(|error| OpError::Invalid(error.to_string()))?;
     let integration = agent::integrate(handle, record, &folder, start).await?;
-    handle.update_cx(|workspace, cx| {
+    handle.update(|workspace, cx| {
         let source = if integration.hooks {
             crate::thread::turn_state::Source::Hook
         } else {
@@ -114,7 +114,7 @@ fn start_failure(program: &Path, folder: &Path, error: &std::io::Error) -> Strin
 }
 
 pub(crate) async fn submit(handle: &WorkspaceHandle, id: &ThreadId, text: &str) -> Result<String> {
-    let (typed, written) = handle.update_cx(|workspace, _cx| match workspace.shown(id) {
+    let (typed, written) = handle.update(|workspace, _cx| match workspace.shown(id) {
         Some(Shown::Running(terminal)) => terminal.submit(text).map_err(|error| refused(&error)),
         Some(Shown::Ended(_)) => Err(OpError::Invalid("the program has ended".into())),
         None => {
@@ -155,7 +155,7 @@ pub(crate) async fn send(
     origin: Option<MessageOrigin>,
 ) -> Result<OpResult> {
     let typed = submit(handle, &id, text).await?;
-    handle.update_cx(|workspace, cx| {
+    handle.update(|workspace, cx| {
         let now = workspace.runtime.now();
         turn::note_submit(workspace, &id, now, cx);
     })?;
@@ -182,7 +182,7 @@ pub(crate) fn run(
 ) -> Result<OpResult> {
     // Scrolling and selecting move the view, so the window redraws even when nothing else changed.
     let moves_view = matches!(op, ThreadOp::Scroll { .. } | ThreadOp::Select { .. });
-    handle.update_cx(|workspace, cx| {
+    handle.update(|workspace, cx| {
         let archived = WorkspaceCx::thread(workspace, id, |thread| {
             thread.record().archived_at.is_some()
         })

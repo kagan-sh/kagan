@@ -153,6 +153,11 @@ enum TaskInner<T> {
         ready: std::sync::Arc<std::sync::atomic::AtomicBool>,
     },
     Ready(Option<T>),
+    #[cfg(any(test, feature = "test"))]
+    Pumped {
+        inner: Box<RuntimeTask<T>>,
+        done: fn(),
+    },
 }
 
 #[must_use]
@@ -165,6 +170,8 @@ impl<T> fmt::Debug for RuntimeTask<T> {
             #[cfg(any(test, feature = "test"))]
             Some(TaskInner::Custom { .. }) => f.write_str("RuntimeTask::Custom"),
             Some(TaskInner::Ready(_)) => f.write_str("RuntimeTask::Ready"),
+            #[cfg(any(test, feature = "test"))]
+            Some(TaskInner::Pumped { .. }) => f.write_str("RuntimeTask::Pumped"),
             None => f.write_str("RuntimeTask::Completed"),
         }
     }
@@ -173,6 +180,14 @@ impl<T> fmt::Debug for RuntimeTask<T> {
 impl<T> RuntimeTask<T> {
     pub fn ready(value: T) -> Self {
         Self(Some(TaskInner::Ready(Some(value))))
+    }
+
+    #[cfg(any(test, feature = "test"))]
+    pub(crate) fn pumped(task: Self, done: fn()) -> Self {
+        Self(Some(TaskInner::Pumped {
+            inner: Box::new(task),
+            done,
+        }))
     }
 
     #[must_use]
@@ -184,6 +199,8 @@ impl<T> RuntimeTask<T> {
                 ready.load(std::sync::atomic::Ordering::Acquire)
             }
             Some(TaskInner::Ready(_)) => true,
+            #[cfg(any(test, feature = "test"))]
+            Some(TaskInner::Pumped { inner, .. }) => inner.is_ready(),
             None => true,
         }
     }
@@ -193,6 +210,8 @@ impl<T> RuntimeTask<T> {
             Some(TaskInner::Tokio(handle)) => drop(handle),
             #[cfg(any(test, feature = "test"))]
             Some(TaskInner::Custom { handle, .. }) => handle.detach(),
+            #[cfg(any(test, feature = "test"))]
+            Some(TaskInner::Pumped { inner, .. }) => inner.detach(),
             Some(TaskInner::Ready(_)) | None => {}
         }
     }
@@ -260,6 +279,22 @@ impl<T: Unpin + 'static> Future for RuntimeTask<T> {
                 }
                 None => panic!("RuntimeTask polled after completion"),
             },
+            #[cfg(any(test, feature = "test"))]
+            TaskInner::Pumped { inner, done } => {
+                let done = *done;
+                let ready = match Pin::new(inner.as_mut()).poll(cx) {
+                    Poll::Pending => None,
+                    Poll::Ready(value) => Some(value),
+                };
+                match ready {
+                    Some(value) => {
+                        self.0 = None;
+                        done();
+                        Poll::Ready(value)
+                    }
+                    None => Poll::Pending,
+                }
+            }
         }
     }
 }

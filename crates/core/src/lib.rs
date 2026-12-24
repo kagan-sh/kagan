@@ -64,6 +64,6 @@ pub use lifecycle::open_workspace;
 #[cfg(any(test, feature = "test"))]
 pub use workspace::compat::{
     TestWorkspace, WeakTestWorkspace, open_test as open_test_workspace,
-    register as register_test_workspace, reset as reset_test_workspace,
+    register as register_test_workspace, reset as reset_test_workspace, set_event_pump,
 };
 pub use workspace::{EventSubscription, WorkspaceCx, WorkspaceHandle};

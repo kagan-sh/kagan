@@ -92,7 +92,6 @@ async fn commit_archived(
     handle.update(|workspace, cx| {
         workspace.freeing_space = true;
         cx.emit(WorkspaceEvent::Changed);
-        cx.notify();
     })?;
     let Archived {
         count,
@@ -119,7 +118,6 @@ async fn commit_archived(
     handle.update(|workspace, cx| {
         workspace.freeing_space = false;
         cx.emit(WorkspaceEvent::Changed);
-        cx.notify();
     })?;
     outcome.map(|space| (count, history, skipped, space))
 }

@@ -245,7 +245,6 @@ pub(crate) async fn commit(handle: &WorkspaceHandle, prepared: PreparedRun) -> R
                 project_id: record.project_id.clone(),
             });
         }
-        cx.notify();
     })?;
     handle.refresh().await?;
     super::start::start_program(handle, &record.id, super::conversation::Start::First).await?;

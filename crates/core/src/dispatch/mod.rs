@@ -3,7 +3,7 @@ mod guide;
 mod requests;
 pub(crate) mod ui;
 
-pub(crate) use requests::{dispatch_for, handle};
+pub(crate) use requests::handle;
 
 use std::path::PathBuf;
 
@@ -312,8 +312,6 @@ fn thread_serialized(op: &ThreadOp) -> bool {
         | ThreadOp::SetMetadata { .. }
         | ThreadOp::StartAgain { .. }
         | ThreadOp::Turn(_)
-        | ThreadOp::Terminal(TerminalOp::New { .. } | TerminalOp::Close { .. }) => true,
-        ThreadOp::Run(_)
         | ThreadOp::Input { .. }
         | ThreadOp::Resize { .. }
         | ThreadOp::Screen { .. }
@@ -321,12 +319,14 @@ fn thread_serialized(op: &ThreadOp) -> bool {
         | ThreadOp::Select { .. }
         | ThreadOp::Copy { .. }
         | ThreadOp::Paste { .. }
+        | ThreadOp::Report { .. }
+        | ThreadOp::Terminal(TerminalOp::New { .. } | TerminalOp::Close { .. }) => true,
+        ThreadOp::Run(_)
         | ThreadOp::Send { .. }
+        | ThreadOp::Option { .. }
         | ThreadOp::Queue { .. }
         | ThreadOp::EditSent { .. }
         | ThreadOp::Continue { .. }
-        | ThreadOp::Report { .. }
-        | ThreadOp::Option { .. }
         | ThreadOp::Delete { .. }
         | ThreadOp::DeleteArchived
         | ThreadOp::DeleteArchivedMany { .. }
@@ -355,35 +355,33 @@ fn saved_program_change(op: &ProgramOp) -> bool {
     )
 }
 
-/// `dispatch::handle` awaits it before the loop reads the next envelope. An op that asks
-/// (`ProjectOp::Remove`, `ThreadOp::Delete`, `AutomationOp::Delete`, `ProgramOp::Remove`, `SavedPromptOp::Delete`, and the plugin ops that approve powers or a
-/// removal) is detached, and a detached handler submits its request only after the person
-/// answers. UI ops are detached so a pending page action does not hold a person's answer.
+pub(crate) fn inline(op: &Op, requester: Option<&Requester>) -> bool {
+    match op {
+        Op::Automation(automation @ (AutomationOp::Add { .. } | AutomationOp::Update { .. }))
+            if requester.is_some()
+                && (matches!(automation, AutomationOp::Update { .. })
+                    || crate::automation::risky_options(automation)) =>
+        {
+            false
+        }
+        _ => serialized(op),
+    }
+}
+
+/// Whether the ordered intake awaits the op before reading the next request. An op that asks a
+/// person, waits on a page, or may run long runs detached and answers on its own oneshot.
 pub(crate) fn serialized(op: &Op) -> bool {
     match op {
         Op::Env(_)
         | Op::Status { .. }
         | Op::Guide { .. }
         | Op::Skill(_)
-        | Op::Open
-        | Op::Settings(_)
-        | Op::Notify(_)
-        | Op::Window(_)
-        | Op::Sidebar
-        | Op::Project(ProjectOp::List | ProjectOp::Get { .. } | ProjectOp::Remove { .. })
         | Op::Program(
             ProgramOp::List { .. } | ProgramOp::Discover { .. } | ProgramOp::AcpCatalog,
         )
-        | Op::Environment(
-            EnvironmentOp::Get { .. }
-            | EnvironmentOp::Branches { .. }
-            | EnvironmentOp::Setup { .. },
-        )
-        | Op::Theme(ThemeOp::Get | ThemeOp::New { .. } | ThemeOp::Folder)
-        | Op::Keymap(KeymapOp::Get | KeymapOp::Check { .. } | KeymapOp::Export { path: None })
-        | Op::Preference(PreferenceOp::Get { .. })
-        | Op::Instructions(kg_domain::InstructionsOp::Get { .. })
+        | Op::Environment(EnvironmentOp::Branches { .. } | EnvironmentOp::Setup { .. })
         | Op::Plugin(_)
+        | Op::Project(ProjectOp::Remove { .. })
         | Op::Diff(_)
         | Op::Preview(_)
         | Op::Diagnostics(_)
@@ -396,7 +394,18 @@ pub(crate) fn serialized(op: &Op) -> bool {
             | kg_domain::SavedPromptOp::Send { .. }
             | kg_domain::SavedPromptOp::Delete { .. },
         ) => false,
-        Op::Project(
+        Op::Open
+        | Op::Settings(_)
+        | Op::Notify(_)
+        | Op::Window(_)
+        | Op::Sidebar
+        | Op::Project(ProjectOp::List | ProjectOp::Get { .. })
+        | Op::Environment(EnvironmentOp::Get { .. })
+        | Op::Theme(ThemeOp::Get | ThemeOp::New { .. } | ThemeOp::Folder)
+        | Op::Keymap(KeymapOp::Get | KeymapOp::Check { .. } | KeymapOp::Export { path: None })
+        | Op::Preference(PreferenceOp::Get { .. })
+        | Op::Instructions(kg_domain::InstructionsOp::Get { .. })
+        | Op::Project(
             ProjectOp::Add { .. } | ProjectOp::Reorder { .. } | ProjectOp::SetProgram { .. },
         )
         | Op::Environment(

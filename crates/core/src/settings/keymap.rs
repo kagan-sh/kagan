@@ -50,7 +50,6 @@ pub(crate) async fn remember_keymap(handle: &WorkspaceHandle) -> Result<()> {
     handle.update(|workspace, cx| {
         workspace.set_keymap(overrides, error);
         cx.emit(crate::WorkspaceEvent::Changed);
-        cx.notify();
     })?;
     Ok(())
 }

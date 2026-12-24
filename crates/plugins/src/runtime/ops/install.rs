@@ -64,20 +64,12 @@ pub(in crate::runtime::ops) async fn install(
 ) -> Result<OpResult> {
     let claim = Claim::take(host, &source, cx)?;
     if let Some(thread_id) = &thread_id {
-        cx.update(|cx| {
-            crate::runtime::workspace(cx).map_or_else(
-                || {
-                    kg_core::RuntimeTask::ready(Err(kg_domain::OpError::Failed(
-                        "the plugin host is unavailable".into(),
-                    )))
-                },
-                |workspace| {
-                    workspace.dispatch(Op::Thread(ThreadOp::Get {
-                        id: thread_id.clone(),
-                    }))
-                },
-            )
-        })
+        super::dispatch_workspace(
+            cx,
+            Op::Thread(ThreadOp::Get {
+                id: thread_id.clone(),
+            }),
+        )
         .await?;
     }
     let (data_dir, indexes) =

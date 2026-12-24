@@ -41,7 +41,10 @@ impl Kagan {
         };
         let path = review.path.clone();
         let repo = review.repo.clone();
-        let worktree = self.changes.worktree_for(repo.as_deref());
+        let worktree = match repo {
+            Some(_) => self.changes.worktree_for(repo.as_deref()),
+            None => self.changes.worktree.clone(),
+        };
         let moved = review.worktree != worktree;
         let files = self.changes.files(repo.as_deref()).to_vec();
         let next = files

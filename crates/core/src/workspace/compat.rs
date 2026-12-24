@@ -1,6 +1,8 @@
+use std::cell::RefCell;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::pin::Pin;
+use std::rc::Rc;
 use std::sync::{Arc, Mutex, MutexGuard, Weak};
 use std::time::Duration;
 
@@ -14,6 +16,25 @@ use crate::runtime::RuntimeTask;
 use crate::workspace::{Workspace, WorkspaceCx, WorkspaceHandle};
 
 static CURRENT: Mutex<Option<TestWorkspace>> = Mutex::new(None);
+
+thread_local! {
+    static EVENT_PUMP: RefCell<Option<Rc<dyn Fn()>>> = const { RefCell::new(None) };
+}
+
+pub fn set_event_pump(pump: Rc<dyn Fn()>) {
+    EVENT_PUMP.with(|slot| *slot.borrow_mut() = Some(pump));
+}
+
+pub(crate) fn pump_events() {
+    let pump = EVENT_PUMP.with(|slot| slot.borrow().clone());
+    if let Some(pump) = pump {
+        pump();
+    }
+}
+
+fn pumped<T>(task: RuntimeTask<T>) -> RuntimeTask<T> {
+    RuntimeTask::pumped(task, pump_events)
+}
 
 struct Controller {
     handle: WorkspaceHandle,
@@ -220,7 +241,7 @@ impl Workspace {
     pub fn dispatch<C: ?Sized>(op: Op, _cx: &mut C) -> RuntimeTask<Result<OpResult>> {
         let workspace = current();
         match workspace {
-            Some(workspace) => workspace.handle().dispatch(op),
+            Some(workspace) => pumped(workspace.handle().dispatch(op)),
             None => RuntimeTask::ready(Err(OpError::Failed("workspace is not open".into()))),
         }
     }
@@ -232,7 +253,7 @@ impl Workspace {
     ) -> RuntimeTask<Result<OpResult>> {
         let workspace = current();
         match workspace {
-            Some(workspace) => workspace.handle().dispatch_with_origin(op, origin),
+            Some(workspace) => pumped(workspace.handle().dispatch_with_origin(op, origin)),
             None => RuntimeTask::ready(Err(OpError::Failed("workspace is not open".into()))),
         }
     }
@@ -244,7 +265,7 @@ impl Workspace {
     ) -> RuntimeTask<Result<OpResult>> {
         let workspace = current();
         match workspace {
-            Some(workspace) => workspace.handle().dispatch_for(op, requester),
+            Some(workspace) => pumped(workspace.handle().dispatch_for(op, requester)),
             None => RuntimeTask::ready(Err(OpError::Failed("workspace is not open".into()))),
         }
     }
@@ -256,7 +277,7 @@ impl Workspace {
     ) -> RuntimeTask<Result<OpResult>> {
         let workspace = current();
         match workspace {
-            Some(workspace) => workspace.handle().rename_once(id, title),
+            Some(workspace) => pumped(workspace.handle().rename_once(id, title)),
             None => RuntimeTask::ready(Err(OpError::Failed("workspace is not open".into()))),
         }
     }
@@ -285,11 +306,12 @@ impl Workspace {
     ) -> RuntimeTask<Result<OpResult>> {
         let workspace = current();
         match workspace {
-            Some(workspace) => {
-                workspace
-                    .handle()
-                    .answer_fields(thread_id, interaction_id, option_id, fields)
-            }
+            Some(workspace) => pumped(workspace.handle().answer_fields(
+                thread_id,
+                interaction_id,
+                option_id,
+                fields,
+            )),
             None => RuntimeTask::ready(Err(OpError::Failed("workspace is not open".into()))),
         }
     }
@@ -301,9 +323,11 @@ impl Workspace {
     ) -> RuntimeTask<Result<OpResult>> {
         let workspace = current();
         match workspace {
-            Some(workspace) => workspace
-                .handle()
-                .answer_standalone(interaction_id, option_id),
+            Some(workspace) => pumped(
+                workspace
+                    .handle()
+                    .answer_standalone(interaction_id, option_id),
+            ),
             None => RuntimeTask::ready(Err(OpError::Failed("workspace is not open".into()))),
         }
     }
@@ -315,9 +339,11 @@ impl Workspace {
     ) -> RuntimeTask<Result<OpResult>> {
         let workspace = current();
         match workspace {
-            Some(workspace) => workspace
-                .handle()
-                .cancel_question(thread_id, interaction_id),
+            Some(workspace) => pumped(
+                workspace
+                    .handle()
+                    .cancel_question(thread_id, interaction_id),
+            ),
             None => RuntimeTask::ready(Err(OpError::Failed("workspace is not open".into()))),
         }
     }
@@ -331,7 +357,7 @@ impl Workspace {
     ) -> RuntimeTask<Result<String>> {
         let workspace = current();
         match workspace {
-            Some(workspace) => workspace.handle().ask(thread_id, title, options),
+            Some(workspace) => pumped(workspace.handle().ask(thread_id, title, options)),
             None => RuntimeTask::ready(Err(OpError::Failed("workspace is not open".into()))),
         }
     }
@@ -356,9 +382,11 @@ impl Workspace {
     ) -> RuntimeTask<Result<String>> {
         let workspace = current();
         match workspace {
-            Some(workspace) => workspace
-                .handle()
-                .ask_for_person_detail(thread_id, requester, title, detail, options),
+            Some(workspace) => pumped(
+                workspace
+                    .handle()
+                    .ask_for_person_detail(thread_id, requester, title, detail, options),
+            ),
             None => RuntimeTask::ready(Err(OpError::Failed("workspace is not open".into()))),
         }
     }
@@ -374,9 +402,11 @@ impl Workspace {
     ) -> RuntimeTask<Result<()>> {
         let workspace = current();
         match workspace {
-            Some(workspace) => workspace
-                .handle()
-                .confirm(thread_id, requester, question, detail, verb, role),
+            Some(workspace) => pumped(
+                workspace
+                    .handle()
+                    .confirm(thread_id, requester, question, detail, verb, role),
+            ),
             None => RuntimeTask::ready(Err(OpError::Failed("workspace is not open".into()))),
         }
     }
@@ -384,7 +414,7 @@ impl Workspace {
     pub fn stop_for_quit<C: ?Sized>(_cx: &mut C) -> RuntimeTask<Result<()>> {
         let workspace = current();
         match workspace {
-            Some(workspace) => workspace.handle().stop_for_quit(),
+            Some(workspace) => pumped(workspace.handle().stop_for_quit()),
             None => RuntimeTask::ready(Err(OpError::Failed("workspace is not open".into()))),
         }
     }
@@ -397,7 +427,7 @@ impl Workspace {
     ) -> RuntimeTask<Result<()>> {
         let workspace = current();
         match workspace {
-            Some(workspace) => workspace.handle().approve_setup(project_id, hash, run),
+            Some(workspace) => pumped(workspace.handle().approve_setup(project_id, hash, run)),
             None => RuntimeTask::ready(Err(OpError::Failed("workspace is not open".into()))),
         }
     }
@@ -409,7 +439,9 @@ impl Workspace {
         let handle = this.handle();
         Box::pin(async move {
             let handle = handle.ok_or_else(|| crate::common::closed("workspace closed"))?;
-            handle.refresh().await
+            let result = handle.refresh().await;
+            pump_events();
+            result
         })
     }
 
@@ -422,7 +454,9 @@ impl Workspace {
         let handle = this.handle();
         Box::pin(async move {
             let handle = handle.ok_or_else(|| crate::common::closed("workspace closed"))?;
-            handle.events(id, kinds).await
+            let result = handle.events(id, kinds).await;
+            pump_events();
+            result
         })
     }
 
@@ -434,7 +468,7 @@ impl Workspace {
     ) -> RuntimeTask<Result<String>> {
         let workspace = current();
         match workspace {
-            Some(workspace) => workspace.handle().thread_output(id, cap),
+            Some(workspace) => pumped(workspace.handle().thread_output(id, cap)),
             None => RuntimeTask::ready(Err(OpError::Failed("workspace is not open".into()))),
         }
     }

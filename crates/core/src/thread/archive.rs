@@ -77,7 +77,6 @@ fn set_archived(handle: &WorkspaceHandle, events: Vec<Event>, at: Option<Timesta
         }
         workspace.withdraw_delete_questions(cx);
         cx.emit(crate::WorkspaceEvent::Changed);
-        cx.notify();
     })
 }
 
@@ -232,7 +231,6 @@ fn forget(handle: &WorkspaceHandle, deleted: Vec<(Event, ProjectId)>) -> Result<
                 project_id,
             });
         });
-        cx.notify();
     })?;
     Ok(ids)
 }

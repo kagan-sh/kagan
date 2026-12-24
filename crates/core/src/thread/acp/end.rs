@@ -189,7 +189,7 @@ pub(super) async fn turn_done(
         return Ok(());
     }
     let now = handle.runtime()?.now();
-    handle.update_thread(id, |thread, _| {
+    handle.update_thread(id, |thread| {
         thread.turn.apply(Signal::PromptDone, now);
         thread.busy = thread.turn.open();
     })?;

@@ -68,7 +68,7 @@ pub(crate) async fn hook(handle: &WorkspaceHandle, op: TurnOp) -> Result<OpResul
         TurnOp::End { id } => (id, Signal::HookEnd),
     };
     let now = handle.runtime()?.now();
-    let change = handle.update_thread(&id, |thread, _| {
+    let change = handle.update_thread(&id, |thread| {
         if thread.record.link != kg_domain::Link::Terminal {
             return None;
         }
@@ -103,7 +103,7 @@ pub(crate) fn begin_run(
     source: Source,
     _cx: &mut WorkspaceCx,
 ) {
-    if WorkspaceCx::thread_mut(workspace, id, |thread, _| {
+    if WorkspaceCx::thread_mut(workspace, id, |thread| {
         thread.turn = TurnState::new(source);
         thread.busy = false;
     })
@@ -135,7 +135,7 @@ pub(crate) fn note_submit(
         .shown(id)
         .and_then(|shown| shown.running())
         .map_or(0, |terminal| screen_hash(&terminal.view().grid()));
-    WorkspaceCx::thread_mut(workspace, id, |thread, _| {
+    WorkspaceCx::thread_mut(workspace, id, |thread| {
         thread.turn.apply(Signal::Submit { screen }, now);
     });
     workspace.watch.wake();
@@ -199,7 +199,7 @@ pub(crate) async fn done(handle: &WorkspaceHandle, id: &ThreadId) -> Result<()> 
     let database = handle.database()?;
     let saved = id.clone();
     database.call(move |store| store.mark_done(&saved)).await?;
-    handle.update_thread(id, |thread, _| {
+    handle.update_thread(id, |thread| {
         thread.record.mark = kg_domain::ThreadMark::Done;
     })?;
     handle.update(|workspace, cx| {

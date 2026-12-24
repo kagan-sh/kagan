@@ -62,7 +62,7 @@ async fn close_open_turn(handle: &WorkspaceHandle, id: &ThreadId, open: bool) ->
         workspace.runs.get(id).and_then(|run| run.stopping) == Some(StopReason::Quit)
     })?;
     let now = handle.runtime()?.now();
-    handle.update_thread(id, |thread, _| {
+    handle.update_thread(id, |thread| {
         thread
             .turn
             .apply(crate::thread::turn_state::Signal::Ended, now)

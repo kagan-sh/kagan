@@ -94,7 +94,7 @@ async fn open(handle: &WorkspaceHandle, id: ThreadId) -> Result<OpResult> {
     if let Some(wake) = wake {
         super::terminal::wake_on(terminal.view(), wake);
     }
-    handle.update_cx(|workspace, cx| {
+    handle.update(|workspace, cx| {
         let extras = &mut workspace.run_mut(&id).extras;
         extras.last += 1;
         let number = extras.last;

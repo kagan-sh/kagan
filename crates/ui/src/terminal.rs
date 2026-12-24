@@ -111,6 +111,8 @@ pub(crate) struct TerminalView {
     _screens: Subscription,
     notice: Option<String>,
     held: Option<(String, async_channel::Sender<bool>)>,
+    viewport: Option<(Pixels, Pixels)>,
+    fit_font: u8,
     #[cfg(test)]
     reads: usize,
 }
@@ -150,6 +152,8 @@ impl TerminalView {
             _screens: screens,
             notice: None,
             held: None,
+            viewport: None,
+            fit_font: font_size,
             #[cfg(test)]
             reads: 0,
         };
@@ -324,18 +328,26 @@ impl TerminalView {
         self.notice.as_deref()
     }
 
-    // The last client to resize sets the size, so a newly shown terminal always sends its own.
-    fn fit(&mut self, cols: u16, rows: u16, cx: &mut Context<Self>) {
-        let resized = is_new_fit(self.size, cols, rows).then(|| {
-            self.size = Some((cols, rows));
-            let resize = ThreadOp::Resize {
-                id: self.thread.clone(),
-                cols,
-                rows,
-                terminal: self.terminal,
-            };
-            crate::kagan::dispatch::send(Op::Thread(resize), cx)
-        });
+    // The last client fixes the size; chrome that changes only height waits for the window, font or columns.
+    fn fit(&mut self, cols: u16, rows: u16, viewport: (Pixels, Pixels), cx: &mut Context<Self>) {
+        let window = self.viewport != Some(viewport);
+        self.viewport = Some(viewport);
+        let font = self.fit_font != self.font_size;
+        self.fit_font = self.font_size;
+        let rows_only = self
+            .size
+            .is_some_and(|(old_cols, old_rows)| old_cols == cols && old_rows != rows);
+        let resized =
+            (is_new_fit(self.size, cols, rows) && (!rows_only || window || font)).then(|| {
+                self.size = Some((cols, rows));
+                let resize = ThreadOp::Resize {
+                    id: self.thread.clone(),
+                    cols,
+                    rows,
+                    terminal: self.terminal,
+                };
+                crate::kagan::dispatch::send(Op::Thread(resize), cx)
+            });
         let Some((text, reply)) = self.held.take() else {
             if let Some(resized) = resized {
                 resized.detach();
@@ -386,7 +398,8 @@ impl TerminalView {
                                     origin: bounds.origin,
                                     cell,
                                 });
-                                view.fit(cols, rows, cx);
+                                let viewport = window.viewport_size();
+                                view.fit(cols, rows, (viewport.width, viewport.height), cx);
                             });
                             (font, cell)
                         },

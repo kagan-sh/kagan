@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::future::Future;
 use std::path::PathBuf;
 use std::pin::Pin;
@@ -83,7 +83,7 @@ impl ConfirmRole {
 }
 
 pub(crate) enum Request {
-    Op(Op, Option<MessageOrigin>),
+    Op(Op, Option<Requester>, Option<MessageOrigin>),
     RemoveProject {
         id: ProjectId,
         threads: Vec<ThreadId>,
@@ -310,16 +310,32 @@ pub(crate) struct Shared {
     pub(crate) state: Mutex<Workspace>,
     pub(crate) bus: crate::bus::CoreEventBus,
     pub(crate) runtime: Runtime,
-    pub(crate) generation: AtomicU64,
     pub(crate) closed: AtomicBool,
     pub(crate) watchers: Mutex<Vec<(u64, Watcher)>>,
     pub(crate) next_watcher: AtomicU64,
+    pub(crate) pending_events: Mutex<VecDeque<(u64, Vec<WorkspaceEvent>)>>,
+    pub(crate) publisher: Mutex<()>,
 }
 
 type Watcher = Arc<Mutex<Box<dyn FnMut(&WorkspaceEvent) + Send>>>;
 
 impl Shared {
-    pub(crate) fn publish(&self, events: &[WorkspaceEvent], generation: u64) {
+    pub(crate) fn publish_pending(&self) {
+        let _one = kg_process::lock(&self.publisher);
+        loop {
+            let batch = kg_process::lock(&self.pending_events).pop_front();
+            let Some((generation, events)) = batch else {
+                break;
+            };
+            self.publish(&events, generation);
+        }
+    }
+
+    pub(crate) fn queue(&self, generation: u64, events: Vec<WorkspaceEvent>) {
+        kg_process::lock(&self.pending_events).push_back((generation, events));
+    }
+
+    fn publish(&self, events: &[WorkspaceEvent], generation: u64) {
         for event in events {
             if !self.bus.has_subscribers() {
                 continue;
@@ -379,18 +395,6 @@ impl std::fmt::Debug for WorkspaceHandle {
     }
 }
 
-struct WeakShared(Weak<Shared>);
-
-impl WeakShared {
-    fn upgrade(&self) -> Result<WorkspaceHandle> {
-        let shared = self.0.upgrade().ok_or_else(|| closed("workspace closed"))?;
-        if shared.closed.load(Ordering::Acquire) {
-            return Err(closed("workspace closed"));
-        }
-        Ok(WorkspaceHandle { shared })
-    }
-}
-
 pub struct WorkspaceCx {
     shared: Arc<Shared>,
     pub(crate) events: Vec<WorkspaceEvent>,
@@ -414,8 +418,6 @@ impl WorkspaceCx {
         self.events.push(event);
     }
 
-    pub fn notify(&mut self) {}
-
     pub(crate) fn thread<R>(
         workspace: &Workspace,
         id: &ThreadId,
@@ -427,10 +429,10 @@ impl WorkspaceCx {
     pub(crate) fn thread_mut<R>(
         workspace: &mut Workspace,
         id: &ThreadId,
-        update: impl FnOnce(&mut Thread, &mut ThreadCx) -> R,
+        update: impl FnOnce(&mut Thread) -> R,
     ) -> Option<R> {
         let thread = workspace.threads.get_mut(id)?;
-        Some(update(thread, &mut ThreadCx))
+        Some(update(thread))
     }
 
     pub(crate) fn spawn<F, Fut>(&self, work: F)
@@ -438,7 +440,7 @@ impl WorkspaceCx {
         F: FnOnce(WorkspaceHandle) -> Fut + Send + 'static,
         Fut: Future<Output = ()> + Send + 'static,
     {
-        let weak = WeakShared(Arc::downgrade(&self.shared));
+        let weak = WeakWorkspace(Arc::downgrade(&self.shared));
         let runtime = self.shared.runtime.clone();
         runtime
             .spawn(async move {
@@ -450,14 +452,16 @@ impl WorkspaceCx {
     }
 }
 
-pub(crate) struct ThreadCx;
-
 #[derive(Clone)]
 pub(crate) struct WeakWorkspace(pub(crate) Weak<Shared>);
 
 impl WeakWorkspace {
     pub(crate) fn upgrade(&self) -> Result<WorkspaceHandle> {
-        WeakShared(self.0.clone()).upgrade()
+        let shared = self.0.upgrade().ok_or_else(|| closed("workspace closed"))?;
+        if shared.closed.load(Ordering::Acquire) {
+            return Err(closed("workspace closed"));
+        }
+        Ok(WorkspaceHandle { shared })
     }
 }
 

@@ -113,7 +113,6 @@ async fn open(
     }
     handle.update(|_, cx| {
         cx.emit(crate::WorkspaceEvent::Automations(project_id));
-        cx.notify();
     })?;
     Ok(OpResult::Done)
 }

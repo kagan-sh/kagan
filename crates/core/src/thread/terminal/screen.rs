@@ -45,7 +45,7 @@ pub(super) async fn persist(
         match database.call(move |store| store.put_screen(&row)).await {
             Ok(true) => {
                 // A closed workspace has nothing to remember it in.
-                let _ = handle.update_cx(|workspace, cx| {
+                let _ = handle.update(|workspace, cx| {
                     if remember(workspace, &id, seq, loss) {
                         cx.emit(WorkspaceEvent::Changed);
                     }
@@ -157,7 +157,7 @@ impl Pass {
         } else {
             false
         };
-        let updated = WorkspaceCx::thread_mut(workspace, id, |thread, _| {
+        let updated = WorkspaceCx::thread_mut(workspace, id, |thread| {
             let spin = follow(
                 thread,
                 terminal.title().as_deref(),
@@ -276,7 +276,7 @@ fn watch(wake: async_channel::Receiver<()>, cx: &mut WorkspaceCx) {
         };
         let mut last_screen: Option<Instant> = None;
         loop {
-            let Ok((pass, hold_until, idle)) = handle.update_cx(|workspace, cx| {
+            let Ok((pass, hold_until, idle)) = handle.update(|workspace, cx| {
                 let (pass, hold) = watch_pass(workspace, &mut last_screen, cx);
                 let idle = !workspace.watching;
                 (pass, hold, idle)

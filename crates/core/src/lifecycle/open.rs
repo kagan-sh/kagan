@@ -167,9 +167,30 @@ async fn serve_requests(weak: WeakWorkspace, incoming: async_channel::Receiver<E
         let Ok(workspace) = weak.upgrade() else {
             break;
         };
-        let result = crate::dispatch::handle(&workspace, request).await;
-        // The caller dropped its task, so nobody reads the reply.
-        let _ = reply.send(result);
+        if detached(&request) {
+            let Ok(runtime) = workspace.runtime() else {
+                let _ = reply.send(Err(crate::common::closed("workspace closed")));
+                continue;
+            };
+            runtime
+                .spawn(async move {
+                    let result = crate::dispatch::handle(&workspace, request).await;
+                    // The caller dropped its task, so nobody reads the reply.
+                    let _ = reply.send(result);
+                })
+                .detach();
+        } else {
+            let result = crate::dispatch::handle(&workspace, request).await;
+            let _ = reply.send(result);
+        }
+    }
+}
+
+fn detached(request: &Request) -> bool {
+    match request {
+        Request::Op(op, requester, _) => !crate::dispatch::inline(op, requester.as_ref()),
+        Request::Run(_) => true,
+        _ => false,
     }
 }
 

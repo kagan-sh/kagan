@@ -280,7 +280,7 @@ fn schedule(workspace: &mut Workspace, parent: &ThreadId, cx: &mut WorkspaceCx) 
         let runtime = workspace.runtime.clone();
         cx.spawn(move |handle| async move {
             runtime.timer(wait).await;
-            let _ = handle.update_cx(|workspace, cx| schedule(workspace, &parent, cx));
+            let _ = handle.update(|workspace, cx| schedule(workspace, &parent, cx));
         });
         return;
     }

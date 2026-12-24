@@ -170,22 +170,14 @@ async fn use_slot(
             .await?;
         }
     }
-    let set = cx.update(|cx| {
-        crate::runtime::workspace(cx).map_or_else(
-            || {
-                kg_core::RuntimeTask::ready(Err(kg_domain::OpError::Failed(
-                    "the plugin host is unavailable".into(),
-                )))
-            },
-            |workspace| {
-                workspace.dispatch(Op::Preference(PreferenceOp::Set {
-                    key: slot.preference().to_owned(),
-                    value: Value::String(choice.to_string()),
-                }))
-            },
-        )
-    });
-    set.await
+    dispatch_workspace(
+        cx,
+        Op::Preference(PreferenceOp::Set {
+            key: slot.preference().to_owned(),
+            value: Value::String(choice.to_string()),
+        }),
+    )
+    .await
 }
 
 struct CliCall {

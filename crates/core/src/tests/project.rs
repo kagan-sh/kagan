@@ -670,14 +670,25 @@ async fn a_refresh_keeps_the_project_and_environment_entities(cx: &mut TestAppCo
         .await
         .environment_id
         .expect("thread environment");
+    fixture.workspace.update(cx, |workspace, _| {
+        let now = workspace.runtime.now();
+        let thread = workspace.threads.get_mut(&thread_id).expect("thread");
+        thread.busy = true;
+        thread
+            .turn
+            .apply(crate::thread::turn_state::Signal::Prompt, now);
+    });
     let before = fixture.workspace.read_with(cx, |workspace, _| {
+        let thread = workspace.thread(&thread_id).expect("thread");
         (
             workspace.project(&fixture.project).is_some(),
             workspace.environment(&environment_id).is_some(),
             workspace.thread(&thread_id).is_some(),
+            thread.busy,
+            thread.turn,
         )
     });
-    assert!(before.0 && before.1 && before.2);
+    assert!(before.0 && before.1 && before.2 && before.3);
 
     op(
         Op::Project(ProjectOp::Reorder {
@@ -694,6 +705,8 @@ async fn a_refresh_keeps_the_project_and_environment_entities(cx: &mut TestAppCo
             workspace.project(&fixture.project).is_some(),
             workspace.environment(&environment_id).is_some(),
             workspace.thread(&thread_id).is_some(),
+            workspace.thread(&thread_id).expect("thread").busy,
+            workspace.thread(&thread_id).expect("thread").turn,
         )
     });
     assert_eq!(before, after);

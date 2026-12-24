@@ -86,7 +86,10 @@ impl std::fmt::Debug for UpdateChanges {
 
 impl UpdateChanges {
     pub async fn changed(&mut self) -> bool {
-        self.0.recv().await.is_ok()
+        !matches!(
+            self.0.recv().await,
+            Err(tokio::sync::broadcast::error::RecvError::Closed)
+        )
     }
 }
 
@@ -659,4 +662,29 @@ fn notes(version: &Version) -> String {
 pub(crate) fn newer(current: &Version, offered: &str) -> Option<Version> {
     let offered = Version::parse(offered.trim_start_matches('v')).ok()?;
     (!offered.is_prerelease() && offered > *current).then_some(offered)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::UpdateChanges;
+
+    #[test]
+    fn a_lagged_watcher_keeps_watching() {
+        let (send, receive) = tokio::sync::broadcast::channel(1);
+        let mut changes = UpdateChanges(receive);
+        for _ in 0..3 {
+            let _ = send.send(());
+        }
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .expect("tokio runtime builds");
+        runtime.block_on(async {
+            assert!(
+                changes.changed().await,
+                "a lagged watcher must keep watching instead of stopping"
+            );
+            let _ = send.send(());
+            assert!(changes.changed().await);
+        });
+    }
 }

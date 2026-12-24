@@ -22,7 +22,7 @@ mod remote_test;
 #[cfg(test)]
 mod support_test;
 
-use events::{Bridge, HostEvents, spawn_events};
+use events::HostEvents;
 pub use remote::{RemoteHostClient, RemoteTarget};
 
 #[derive(Clone, Debug)]
@@ -39,14 +39,26 @@ enum HostTransport {
 
 impl Global for HostClient {}
 
+#[cfg(test)]
+fn install_event_pump(cx: &mut App, events: &Entity<HostEvents>) {
+    let weak = events.downgrade();
+    let app = cx.to_async();
+    kg_core::set_event_pump(std::rc::Rc::new(move || {
+        let _ = app.update(|cx| {
+            let _ = weak.update(cx, |host, cx| host.drain(cx));
+        });
+        app.background_executor().run_until_parked();
+        let _ = app.update(|cx| {
+            let _ = weak.update(cx, |host, cx| host.drain(cx));
+        });
+    }));
+}
+
 impl HostClient {
     pub fn install_in_process(cx: &mut App, workspace: WorkspaceHandle) {
-        let subscription = workspace.subscribe_events();
-        let events = cx.new(|cx| HostEvents {
-            _bridge: Bridge::InProcess {
-                _task: spawn_events(subscription, cx),
-            },
-        });
+        let events = cx.new(|cx| HostEvents::lossless(&workspace, cx));
+        #[cfg(test)]
+        install_event_pump(cx, &events);
         let quit = workspace.clone();
         cx.on_app_quit(move |_| {
             quit.end_programs();
@@ -61,11 +73,7 @@ impl HostClient {
 
     pub fn install_remote(remote: RemoteHostClient, cx: &mut App) {
         let subscription = remote.subscribe_events();
-        let events = cx.new(|cx| HostEvents {
-            _bridge: Bridge::Remote {
-                _task: spawn_events(subscription, cx),
-            },
-        });
+        let events = cx.new(|cx| HostEvents::remote(subscription, cx));
         cx.set_global(Self {
             transport: HostTransport::Remote(remote),
             events,
@@ -119,12 +127,26 @@ impl HostClient {
         }
     }
 
+    fn drain(&self, cx: &mut App) {
+        let _ = self.events.update(cx, |host, cx| host.drain(cx));
+    }
+
+    fn relay<T: 'static>(
+        &self,
+        task: impl std::future::Future<Output = T> + 'static,
+        cx: &mut App,
+    ) -> Task<T> {
+        let events = self.events.downgrade();
+        cx.spawn(async move |cx| {
+            let result = task.await;
+            let _ = cx.update(|cx| events.update(cx, |host, cx| host.drain(cx)));
+            result
+        })
+    }
+
     pub fn dispatch(&self, op: Op, cx: &mut App) -> Task<Result<OpResult, OpError>> {
         match &self.transport {
-            HostTransport::InProcess(workspace) => {
-                let task = workspace.dispatch(op);
-                cx.spawn(async move |_| task.await)
-            }
+            HostTransport::InProcess(workspace) => self.relay(workspace.dispatch(op), cx),
             HostTransport::Remote(remote) => remote.dispatch(op, cx),
         }
     }
@@ -137,8 +159,7 @@ impl HostClient {
     ) -> Task<Result<OpResult, OpError>> {
         match &self.transport {
             HostTransport::InProcess(workspace) => {
-                let task = workspace.dispatch_with_origin(op, origin);
-                cx.spawn(async move |_| task.await)
+                self.relay(workspace.dispatch_with_origin(op, origin), cx)
             }
             HostTransport::Remote(_) => Task::ready(Err(OpError::Invalid(
                 "custom message origins over remote host are not supported yet".into(),
@@ -155,10 +176,10 @@ impl HostClient {
         cx: &mut App,
     ) -> Task<Result<OpResult, OpError>> {
         match &self.transport {
-            HostTransport::InProcess(workspace) => {
-                let task = workspace.answer_fields(thread_id, interaction_id, option_id, fields);
-                cx.spawn(async move |_| task.await)
-            }
+            HostTransport::InProcess(workspace) => self.relay(
+                workspace.answer_fields(thread_id, interaction_id, option_id, fields),
+                cx,
+            ),
             HostTransport::Remote(remote) => {
                 remote.answer(thread_id, interaction_id, option_id, fields, cx)
             }
@@ -173,8 +194,7 @@ impl HostClient {
     ) -> Task<Result<OpResult, OpError>> {
         match &self.transport {
             HostTransport::InProcess(workspace) => {
-                let task = workspace.answer_standalone(interaction_id, option_id);
-                cx.spawn(async move |_| task.await)
+                self.relay(workspace.answer_standalone(interaction_id, option_id), cx)
             }
             HostTransport::Remote(remote) => {
                 remote.answer_standalone(interaction_id, option_id, cx)
@@ -190,8 +210,7 @@ impl HostClient {
     ) -> Task<Result<OpResult, OpError>> {
         match &self.transport {
             HostTransport::InProcess(workspace) => {
-                let task = workspace.cancel_question(thread_id, interaction_id);
-                cx.spawn(async move |_| task.await)
+                self.relay(workspace.cancel_question(thread_id, interaction_id), cx)
             }
             HostTransport::Remote(_) => Task::ready(Err(OpError::Invalid(
                 "cancelling a question over remote host is not supported yet".into(),
@@ -503,11 +522,17 @@ impl HostClient {
     }
 
     #[doc = "# Errors\n\nReturns an error when the host is remote."]
-    pub fn reload_keymap(&self, _cx: &mut App) -> Result<(), OpError> {
+    pub fn reload_keymap(&self, cx: &mut App) -> Result<(), OpError> {
         match &self.transport {
-            HostTransport::InProcess(workspace) => workspace
-                .update(kg_core::Workspace::reload_keymap)
-                .map_err(|_| OpError::Failed("workspace is not open".into())),
+            HostTransport::InProcess(workspace) => {
+                let result = workspace
+                    .update(kg_core::Workspace::reload_keymap)
+                    .map_err(|_| OpError::Failed("workspace is not open".into()));
+                if result.is_ok() {
+                    self.drain(cx);
+                }
+                result
+            }
             HostTransport::Remote(_) => Err(OpError::Invalid(
                 "reloading the keymap over a remote host is not supported yet".into(),
             )),
@@ -529,10 +554,7 @@ impl HostClient {
 
     pub fn stop_for_quit(&self, cx: &mut App) -> Task<Result<(), OpError>> {
         match &self.transport {
-            HostTransport::InProcess(workspace) => {
-                let task = workspace.stop_for_quit();
-                cx.spawn(async move |_| task.await)
-            }
+            HostTransport::InProcess(workspace) => self.relay(workspace.stop_for_quit(), cx),
             HostTransport::Remote(_) => Task::ready(Err(OpError::Invalid(
                 "stopping running programs for quit over a remote host is not supported yet".into(),
             ))),
@@ -559,8 +581,7 @@ impl HostClient {
     ) -> Task<Result<(), OpError>> {
         match &self.transport {
             HostTransport::InProcess(workspace) => {
-                let task = workspace.approve_setup(project_id, hash, run);
-                cx.spawn(async move |_| task.await)
+                self.relay(workspace.approve_setup(project_id, hash, run), cx)
             }
             HostTransport::Remote(_) => Task::ready(Err(OpError::Invalid(
                 "approving a setup script over a remote host is not supported yet".into(),

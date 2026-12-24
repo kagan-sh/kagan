@@ -56,7 +56,7 @@ pub(crate) fn app_runtime(cx: &App) -> kg_core::Runtime {
     workspace(cx)
         .and_then(|workspace| {
             workspace
-                .read_in(cx, |workspace, _| workspace.runtime().clone())
+                .read(|workspace, _| workspace.runtime().clone())
                 .ok()
         })
         .unwrap_or_else(|| {

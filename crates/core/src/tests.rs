@@ -32,6 +32,7 @@ mod skill;
 mod skill_names;
 mod terminal;
 mod thread;
+mod tokio_runtime;
 mod turn;
 mod update;
 mod usage;

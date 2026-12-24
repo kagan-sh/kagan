@@ -244,7 +244,7 @@ pub(super) async fn send_turn(
     }
     send(handle, id, AcpCommand::Prompt(blocks))?;
     let now = handle.runtime()?.now();
-    handle.update_thread(&thread, |thread, _| {
+    handle.update_thread(&thread, |thread| {
         thread.turn.apply(Signal::Prompt, now);
         thread.busy = thread.turn.open();
     })?;

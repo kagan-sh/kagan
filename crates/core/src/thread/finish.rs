@@ -38,7 +38,7 @@ pub(crate) async fn ended(handle: &WorkspaceHandle, id: ThreadId, end: End) -> R
         return Ok(OpResult::Done);
     }
     let now = handle.runtime()?.now();
-    handle.update_thread(&id, |thread, _| thread.turn.apply(Signal::Ended, now))?;
+    handle.update_thread(&id, |thread| thread.turn.apply(Signal::Ended, now))?;
     handle.wake_watch()?;
     settle(handle, &id).await?;
     let mut kinds = end.events;

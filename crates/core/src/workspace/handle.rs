@@ -12,8 +12,8 @@ use crate::runtime::{Runtime, RuntimeTask};
 use crate::workspace::entity::Thread;
 
 use super::model::{
-    ConfirmRole, EventSubscription, Hold, News, PluginRequest, Request, Shared, ThreadCx,
-    WeakWorkspace, Workspace, WorkspaceCx, WorkspaceHandle, take_reply,
+    ConfirmRole, EventSubscription, Hold, News, PluginRequest, Request, Shared, WeakWorkspace,
+    Workspace, WorkspaceCx, WorkspaceHandle, take_reply,
 };
 use super::waiting::{Question, Raised, Reply, Requester, Waiting, WaitingKind};
 
@@ -25,10 +25,11 @@ impl WorkspaceHandle {
             state: Mutex::new(state),
             bus,
             runtime,
-            generation: AtomicU64::new(0),
             closed: AtomicBool::new(false),
             watchers: Mutex::new(Vec::new()),
             next_watcher: AtomicU64::new(0),
+            pending_events: Mutex::new(std::collections::VecDeque::new()),
+            publisher: Mutex::new(()),
         };
         Self {
             shared: Arc::new(shared),
@@ -77,9 +78,11 @@ impl WorkspaceHandle {
         let result = update(&mut state, &mut cx);
         let events = std::mem::take(&mut cx.events);
         let generation = state.snapshot_generation;
+        if !events.is_empty() {
+            self.shared.queue(generation, events);
+        }
         drop(state);
-        self.shared.generation.store(generation, Ordering::Release);
-        self.shared.publish(&events, generation);
+        self.shared.publish_pending();
         Ok(result)
     }
 
@@ -91,31 +94,6 @@ impl WorkspaceHandle {
         }
         let cx = WorkspaceCx::new(self.shared.clone());
         Ok(read(&state, &cx))
-    }
-
-    #[doc = "# Errors\n\nReturns an error when the workspace has closed."]
-    pub fn read_in<C: ?Sized, R>(
-        &self,
-        _cx: &C,
-        read: impl FnOnce(&Workspace, &WorkspaceCx) -> R,
-    ) -> Result<R> {
-        self.read(read)
-    }
-
-    #[doc = "# Errors\n\nReturns an error when the workspace has closed."]
-    pub fn update_in<C: ?Sized, R>(
-        &self,
-        _cx: &mut C,
-        update: impl FnOnce(&mut Workspace, &mut WorkspaceCx) -> R,
-    ) -> Result<R> {
-        self.update(update)
-    }
-
-    pub(crate) fn update_cx<R>(
-        &self,
-        update: impl FnOnce(&mut Workspace, &mut WorkspaceCx) -> R,
-    ) -> Result<R> {
-        self.update(update)
     }
 
     #[doc = "# Panics\n\nPanics when the workspace has closed."]
@@ -156,14 +134,14 @@ impl WorkspaceHandle {
     pub(crate) fn update_thread<R>(
         &self,
         id: &ThreadId,
-        update: impl FnOnce(&mut Thread, &mut ThreadCx) -> R,
+        update: impl FnOnce(&mut Thread) -> R,
     ) -> Result<R> {
         self.update(|workspace, _| {
             let thread = workspace
                 .threads
                 .get_mut(id)
                 .ok_or_else(|| missing("thread", id))?;
-            Ok(update(thread, &mut ThreadCx))
+            Ok(update(thread))
         })?
     }
 
@@ -222,7 +200,6 @@ impl WorkspaceHandle {
         self.update(|workspace, cx| {
             workspace.touch();
             cx.emit(WorkspaceEvent::Changed);
-            cx.notify();
         })
     }
 
@@ -344,9 +321,7 @@ impl WorkspaceHandle {
                     project_id: project_id.clone(),
                 });
             }
-            if structural {
-                cx.notify();
-            }
+            if structural {}
         })?;
         Ok(seqs)
     }
@@ -438,7 +413,6 @@ impl WorkspaceHandle {
             }
             workspace.touch();
             cx.emit(WorkspaceEvent::Changed);
-            cx.notify();
         })?;
         Ok(raised)
     }

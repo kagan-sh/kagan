@@ -134,7 +134,6 @@ pub(super) async fn restore_unshown(
         }
         if shown {
             cx.emit(WorkspaceEvent::Changed);
-            cx.notify();
         }
     })
 }

@@ -277,10 +277,10 @@ impl Workspace {
     }
 
     pub fn pretend_chat(&mut self, id: &ThreadId, cx: &mut WorkspaceCx) {
-        let _ = cx;
         self.run_mut(id).acp = Some(crate::thread::fake::connect(&self.runtime));
         self.pretend_turn(id, crate::thread::turn_state::Signal::Prompt);
         self.watch.wake();
+        cx.emit(crate::WorkspaceEvent::Changed);
     }
 
     pub fn pretend_idle_chat(&mut self, id: &ThreadId, cx: &mut WorkspaceCx) {
@@ -291,6 +291,7 @@ impl Workspace {
             crate::thread::queue::drain(&handle, &id).await;
         });
         self.watch.wake();
+        cx.emit(crate::WorkspaceEvent::Changed);
     }
 }
 
@@ -381,7 +382,6 @@ pub(super) fn apply(
     let unshown = remember(workspace, screens);
     workspace.invalidate_snapshot();
     cx.emit(WorkspaceEvent::Changed);
-    cx.notify();
     unshown
 }
 

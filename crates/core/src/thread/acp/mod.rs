@@ -125,7 +125,7 @@ pub(super) async fn start(
     let consumer = handle.spawn(move |handle| async move {
         consume(&handle, id, at, again, received).await;
     });
-    handle.update_cx(|workspace, cx| {
+    handle.update(|workspace, cx| {
         crate::thread::terminal::begin_run(workspace, &record.id, Source::Acp, cx);
         let run = workspace.run_mut(&record.id);
         run.acp = Some(Acp {

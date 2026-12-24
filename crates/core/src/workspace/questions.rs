@@ -215,7 +215,6 @@ fn standalone(
         );
         cx.emit(crate::WorkspaceEvent::Open);
         cx.emit(crate::WorkspaceEvent::Changed);
-        cx.notify();
     });
     if let Err(error) = inserted {
         return (id, RuntimeTask::ready(Err(error)));
@@ -227,7 +226,6 @@ fn standalone(
             let _ = handle.update(|workspace, cx| {
                 workspace.pending.remove(&asked_id);
                 cx.emit(crate::WorkspaceEvent::Changed);
-                cx.notify();
             });
             Ok(())
         })
@@ -296,7 +294,6 @@ impl Workspace {
                 .map_err(|_| OpError::Failed("the approval was cancelled".into()))?;
         }
         cx.emit(crate::WorkspaceEvent::Changed);
-        cx.notify();
         Ok(OpResult::Done)
     }
 }
@@ -317,7 +314,6 @@ impl Workspace {
                 fields: BTreeMap::new(),
             });
             cx.emit(crate::WorkspaceEvent::Changed);
-            cx.notify();
         }
     }
 }

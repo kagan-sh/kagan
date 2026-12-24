@@ -44,13 +44,7 @@ pub(crate) async fn stop(handle: &WorkspaceHandle) -> Result<()> {
         })?;
         let stops: Vec<_> = ids
             .iter()
-            .map(|id| {
-                crate::dispatch::dispatch_for(
-                    handle,
-                    Op::Thread(ThreadOp::Stop { id: id.clone() }),
-                    None,
-                )
-            })
+            .map(|id| handle.dispatch_for(Op::Thread(ThreadOp::Stop { id: id.clone() }), None))
             .collect();
         let mut stopped = Ok(());
         for stop in stops {

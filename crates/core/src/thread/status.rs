@@ -11,7 +11,7 @@ pub(crate) async fn status(
     status: ThreadStatus,
 ) -> Result<()> {
     let at = handle.time()?;
-    let record = handle.update_thread(id, |thread, _| {
+    let record = handle.update_thread(id, |thread| {
         if status == ThreadStatus::Error && thread.record.status.live() {
             thread.record.latest_attention_at = at;
         }
@@ -28,7 +28,7 @@ pub(crate) async fn status(
 }
 
 pub(super) async fn settle(handle: &WorkspaceHandle, id: &ThreadId) -> Result<()> {
-    handle.update_thread(id, |thread, _| thread.busy = false)?;
+    handle.update_thread(id, |thread| thread.busy = false)?;
     drop_questions(handle, id).await?;
     handle.changed()
 }

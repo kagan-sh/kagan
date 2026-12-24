@@ -196,14 +196,13 @@ async fn note_unresumed(handle: &WorkspaceHandle, id: &ThreadId, starting: bool)
             Ok((record, end))
         })
         .await?;
-    handle.update_thread(id, |thread, _| {
+    handle.update_thread(id, |thread| {
         thread.record = record;
     })?;
     handle.update(|workspace, cx| {
         workspace.touch();
         workspace.run_mut(id).end = Some(end);
         cx.emit(crate::WorkspaceEvent::Changed);
-        cx.notify();
     })?;
     Ok(())
 }
