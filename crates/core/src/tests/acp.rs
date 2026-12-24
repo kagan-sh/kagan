@@ -6323,6 +6323,74 @@ async fn a_waiting_message_waits_for_a_turn_end_to_be_saved_before_it_is_release
 }
 
 #[gpui::test]
+async fn stop_while_an_edit_launches_its_agent_keeps_the_agent_stopped(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let agent = fork_agent(
+        &["ses_stop_launch"],
+        &[
+            turn(&["first"], "end_turn"),
+            turn(&["later reply"], "end_turn"),
+        ],
+    );
+    let id = started(&fixture, &agent, cx).await;
+    send(&id, "one", cx).await;
+    wait_for(&id, |kinds| ended(kinds, TurnOutcome::Completed), cx).await;
+    wait_for_points(&fixture, &id, cx);
+    let (release, entered) = hold_step(&fixture, crate::workspace::Hold::Start, cx);
+    let edit = user_rows(&id, cx).await[0].0;
+    let editing = dispatch_edit_sent(&id, edit, "one edited", cx);
+    wait_step(cx, &entered, &editing, "the edit start hold");
+    op(Op::Thread(ThreadOp::Stop { id: id.clone() }), cx)
+        .await
+        .unwrap();
+    release.send(()).await.unwrap();
+    drive(&editing, cx);
+    let Err(OpError::Failed(error)) = editing.await else {
+        panic!("stopping the edit fails it")
+    };
+    assert!(error.contains("nothing changed"), "{error}");
+    cx.run_until_parked();
+    assert_eq!(thread(&id, cx).await.status, ThreadStatus::Idle);
+    assert!(
+        !fixture
+            .workspace
+            .handle()
+            .update(|workspace, _| workspace.runs.get(&id).is_some_and(|run| run.acp.is_some()))
+            .unwrap(),
+        "an agent runs after Stop"
+    );
+    assert_eq!(users(&kinds_of(&id, cx).await), ["one"]);
+}
+
+#[gpui::test]
+async fn a_drain_of_an_empty_queue_keeps_an_edits_claim(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let handle = fixture.workspace.handle();
+    let id = ThreadId("thr_claim".into());
+    let done = std::sync::atomic::AtomicBool::new(false);
+    let both = std::thread::scope(|scope| {
+        scope.spawn(|| {
+            let mut poll = std::task::Context::from_waker(std::task::Waker::noop());
+            while !done.load(std::sync::atomic::Ordering::Relaxed) {
+                let drain = std::pin::pin!(crate::thread::queue::drain(&handle, &id));
+                assert!(drain.poll(&mut poll).is_ready());
+            }
+        });
+        let both = (0..100_000)
+            .filter(|_| {
+                crate::thread::queue::hold_for_edit(&handle, &id).unwrap();
+                let second = crate::thread::queue::hold_for_edit(&handle, &id).is_ok();
+                crate::thread::queue::release(&handle, &id);
+                second
+            })
+            .count();
+        done.store(true, std::sync::atomic::Ordering::Relaxed);
+        both
+    });
+    assert_eq!(both, 0, "two edits held the thread at once");
+}
+
+#[gpui::test]
 async fn stop_during_an_edit_before_the_rewind_keeps_the_agent_stopped(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let agent = fork_agent(

@@ -197,14 +197,7 @@ fn take_for_send(
     id: &ThreadId,
     message: u64,
 ) -> Result<(usize, QueuedMessage)> {
-    handle
-        .update(|workspace, _| {
-            workspace
-                .runs
-                .get_mut(id)
-                .and_then(|run| run.queue.take_for_send(message))
-        })?
-        .ok_or_else(|| missing("queued message", &message))
+    handle.update(|workspace, _| workspace.run_mut(id).queue.take_for_send(message))?
 }
 
 fn restore(handle: &WorkspaceHandle, id: &ThreadId, at: usize, row: QueuedMessage) {

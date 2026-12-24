@@ -1,4 +1,7 @@
-use kg_domain::{MessageOrigin, QueuedMessage};
+use kg_domain::{MessageOrigin, OpError, QueuedMessage};
+
+use crate::common::missing;
+use crate::host::database::Result;
 
 pub(super) const LIMIT: usize = 32;
 
@@ -86,10 +89,17 @@ impl Queue {
         Some((at, self.rows.remove(at)))
     }
 
-    pub(super) fn take_for_send(&mut self, id: u64) -> Option<(usize, QueuedMessage)> {
-        let taken = self.take(id)?;
+    pub(super) fn take_for_send(&mut self, id: u64) -> Result<(usize, QueuedMessage)> {
+        if self.draining() {
+            return Err(OpError::Invalid(
+                "another message or an edit is starting; try again".into(),
+            ));
+        }
+        let taken = self
+            .take(id)
+            .ok_or_else(|| missing("queued message", &id))?;
         self.state = DrainState::Sending;
-        Some(taken)
+        Ok(taken)
     }
 
     pub(super) fn insert(&mut self, at: usize, row: QueuedMessage) {
@@ -163,6 +173,20 @@ mod tests {
             panic!("the second row goes once the first is out")
         };
         assert_eq!(second.text, "two");
+    }
+
+    #[test]
+    fn a_steered_message_does_not_take_over_an_edits_claim() {
+        let mut queue = Queue::default();
+        let id = queue
+            .hold("kept".into(), Vec::new(), None, At::End)
+            .unwrap();
+        queue.state = super::DrainState::Held;
+        assert!(queue.take_for_send(id).is_err());
+        assert!(queue.state == super::DrainState::Held);
+        assert_eq!(queue.rows().len(), 1, "the message still waits");
+        queue.release();
+        assert_eq!(queue.take_for_send(id).unwrap().1.text, "kept");
     }
 
     #[test]

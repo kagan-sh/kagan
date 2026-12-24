@@ -93,6 +93,9 @@ pub(super) async fn start(
     let launch = match launch::launch(handle, &record, &folder, start, opening).await {
         Ok(launch) => launch,
         Err(error) => {
+            if !handle.read_thread(id, starting)? {
+                return Ok(());
+            }
             if let Some(edit) = edit {
                 let _ = edit
                     .opened
@@ -126,6 +129,9 @@ pub(super) async fn start(
         consume(&handle, id, at, again, received).await;
     });
     handle.update(|workspace, cx| {
+        if !workspace.threads.get(&record.id).is_some_and(starting) {
+            return;
+        }
         crate::thread::terminal::begin_run(workspace, &record.id, Source::Acp, cx);
         let run = workspace.run_mut(&record.id);
         run.acp = Some(Acp {
@@ -142,6 +148,10 @@ pub(super) async fn start(
         run.acp_task = Some(consumer);
     })?;
     Ok(())
+}
+
+fn starting(thread: &crate::Thread) -> bool {
+    thread.record.status == kg_domain::ThreadStatus::Starting
 }
 
 async fn stored(

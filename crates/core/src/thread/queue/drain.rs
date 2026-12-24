@@ -70,10 +70,9 @@ pub(crate) async fn drain(handle: &WorkspaceHandle, id: &ThreadId) {
                 crate::log::error(format_args!("could not send a waiting message: {error}"));
             }
         }
-        // A drain already has a row out for its prompt; it sends the next one when that ends.
-        Some(Next::Busy) => {}
-        // Nothing left, or the thread is gone, so nothing holds a send now.
-        Some(Next::Empty) | None => release(handle, id),
+        // A drain already has a row out for its prompt, and it sends the next one when that ends.
+        // An empty queue is idle already: releasing it here could drop an edit's fresh claim.
+        Some(Next::Busy | Next::Empty) | None => {}
     }
 }
 
