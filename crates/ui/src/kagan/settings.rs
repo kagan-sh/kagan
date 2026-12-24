@@ -139,6 +139,7 @@ impl SettingsState {
             terminal_font,
             _font_watch: font_watch,
             rules,
+            kg_lookup: None,
         }
     }
 }
@@ -195,16 +196,15 @@ impl Kagan {
     pub(super) fn load_settings(&mut self, cx: &mut Context<Self>) {
         Self::load_layout(cx);
         self.load_prefs(cx);
-        self.load_kg_on_path(cx);
         self.load_slots(cx);
         self.load_terminal_size(cx);
     }
 
     // Looks for kg on the login PATH and beside kagan. Runs off the main thread, and gives up after a few seconds.
-    pub(super) fn load_kg_on_path(&self, cx: &mut Context<Self>) {
+    pub(super) fn load_kg_on_path(&mut self, cx: &mut Context<Self>) {
         let prefs = self.prefs.clone();
         let appimage = std::env::var_os("APPIMAGE").is_some();
-        cx.spawn(async move |_, cx| {
+        self.settings.kg_lookup = Some(cx.spawn(async move |_, cx| {
             let check = cx
                 .background_executor()
                 .spawn(async move { command::probe(appimage) })
@@ -213,8 +213,7 @@ impl Kagan {
                 prefs.kg_check = Some(check);
                 cx.notify();
             });
-        })
-        .detach();
+        }));
     }
 
     pub(super) fn load_prefs(&self, cx: &mut Context<Self>) {

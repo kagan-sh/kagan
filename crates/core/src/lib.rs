@@ -40,7 +40,7 @@ pub use runtime::{Runtime, RuntimeTask, RuntimeTimer};
 pub use settings::keys::{host_os, is_known_key, os, parse_chord, parse_key};
 pub use settings::{fixed_owner, keymap_file, keymap_warnings};
 pub use skill::hash_tree;
-pub use update::{InstallWhen, Target, Updater, WhatsNew};
+pub use update::{InstallWhen, Target, Updater, WhatsNew, bundle};
 pub use workspace::entity::{Environment, Project, Thread};
 pub use workspace::waiting::{Approval, Requester};
 #[cfg(any(test, feature = "test"))]

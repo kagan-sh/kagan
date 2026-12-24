@@ -13,7 +13,7 @@ use crate::host::database::{Database, Result};
 use crate::runtime::{Runtime, RuntimeTask};
 use crate::workspace::WorkspaceHandle;
 use fetch::{Asset, MANIFEST, UpdateError, get, signed_manifest, verify};
-pub use install::Target;
+pub use install::{Target, bundle};
 pub use whats_new::WhatsNew;
 
 // A test build can name its own key. Nothing at runtime can replace it.

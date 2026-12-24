@@ -72,6 +72,10 @@ impl Kagan {
         self.prefs.read(cx).agent_integration
     }
 
+    pub(crate) fn checked_kg_on_path(&self, cx: &App) -> bool {
+        self.prefs.read(cx).kg_check.is_some()
+    }
+
     pub(crate) fn right_width_now(&self, cx: &App) -> f32 {
         if self.panes.right {
             self.drawer_width(cx)

@@ -1,9 +1,8 @@
-use crate::design::motion::SEAL_TURN;
+use crate::design::motion::{SEAL_TURN, ambient};
 
 use gpui::{
-    Animation, AnimationExt as _, AnyElement, App, BoxShadow, ElementId, Hsla,
-    InteractiveElement as _, IntoElement, ParentElement as _, StatefulInteractiveElement as _,
-    Styled as _, Transformation, div, percentage, px,
+    AnimationExt as _, AnyElement, App, BoxShadow, ElementId, Hsla, InteractiveElement as _,
+    IntoElement, ParentElement as _, StatefulInteractiveElement as _, Styled as _, div, px,
 };
 use kg_kit::component::tooltip::Tooltip;
 use kg_kit::component::{ActiveTheme as _, Icon, Sizable as _};
@@ -132,13 +131,8 @@ pub(crate) fn working_rim_sized(size: f32, color: Hsla, cx: &App) -> AnyElement 
     if cx.reduce_motion() {
         return icon.into_any_element();
     }
-    let turn = Animation::new(SEAL_TURN).repeat_synced();
-    icon.with_animation("seal-turn", turn, |icon, delta| {
-        #[cfg(test)]
-        crate::theme::drew_working_seal(delta);
-        icon.transform(Transformation::rotate(percentage(delta)))
-    })
-    .into_any_element()
+    icon.transform(crate::theme::turning(SEAL_TURN))
+        .into_any_element()
 }
 
 fn working_rim(color: Hsla, cx: &App) -> AnyElement {
@@ -150,8 +144,7 @@ pub(crate) fn lunar_seal(size: f32, color: Hsla, cx: &App) -> AnyElement {
     let core = if cx.reduce_motion() {
         core.opacity(0.75).into_any_element()
     } else {
-        let breathe = Animation::new(SEAL_TURN).repeat_synced();
-        core.with_animation("seal-core", breathe, |core, delta| {
+        core.with_animation("seal-core", ambient(SEAL_TURN), |core, delta| {
             core.opacity(super::motion::seal_core_alpha(delta))
         })
         .into_any_element()

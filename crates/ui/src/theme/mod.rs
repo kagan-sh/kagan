@@ -3,7 +3,7 @@ use crate::theme::palette::token_color;
 use std::cell::Cell;
 use std::time::Duration;
 
-use gpui::{Animation, App, Font, Hsla, Styled, px};
+use gpui::{App, Font, Hsla, Styled, TimedTransformation, Transformation, px};
 use kg_kit::component::ActiveTheme as _;
 
 mod terminal;
@@ -11,26 +11,22 @@ mod terminal;
 pub(crate) const MARK_IDLE: f32 = 4.;
 const REM_BASE: f32 = 16.;
 
-/// The busy mark takes its angle from the window's shared clock, so a row rebuilt in the middle of
-/// a turn keeps that turn instead of starting again at the top.
-pub(crate) fn spin() -> Animation {
-    Animation::new(Duration::from_secs_f64(0.8)).repeat_synced()
+/// A mark that turns once per `period` on the window's shared clock. The scene turns the mark it
+/// already painted, so a thread that works for an hour does not redraw the window for an hour.
+pub(crate) fn turning(period: Duration) -> TimedTransformation {
+    #[cfg(test)]
+    TURNING_MARKS.with(|drawn| drawn.set(drawn.get() + 1));
+    TimedTransformation::rotation(period, Transformation::default()).with_max_fps(30.)
 }
 
-// The phase each drawn working seal reported, 0 at the top of its turn, so a test can watch it turn.
 #[cfg(test)]
 thread_local! {
-    static WORKING_SEAL_PHASE: Cell<Option<f32>> = const { Cell::new(None) };
+    static TURNING_MARKS: Cell<usize> = const { Cell::new(0) };
 }
 
 #[cfg(test)]
-pub(crate) fn drew_working_seal(phase: f32) {
-    WORKING_SEAL_PHASE.with(|drawn| drawn.set(Some(phase)));
-}
-
-#[cfg(all(test, unix))]
-pub(crate) fn working_seal_phase() -> Option<f32> {
-    WORKING_SEAL_PHASE.with(Cell::get)
+pub(crate) fn turning_marks() -> usize {
+    TURNING_MARKS.with(Cell::get)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -71,6 +71,7 @@ impl Kagan {
         // A hand edit of the variables file is only seen by a reload, so Settings reads it on open.
         let variables = self.settings.variables.clone();
         variables.update(cx, crate::kagan::variables::Variables::reload);
+        self.load_kg_on_path(cx);
     }
 
     pub(in crate::kagan) fn manage_plugins(&mut self, window: &mut Window, cx: &mut Context<Self>) {

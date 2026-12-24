@@ -111,12 +111,19 @@ fn a_preview_page_takes_a_fill_a_click_and_a_plugin_answer(cx: &mut TestAppConte
     };
     let _ended = Ended(&preview);
 
-    let opened = preview.run(&["surface", "open", PLUGIN, PANEL]);
-    assert!(
-        opened.status.success(),
-        "surface open failed: {}",
-        String::from_utf8_lossy(&opened.stderr)
-    );
+    let open_started = Instant::now();
+    loop {
+        let opened = preview.run(&["surface", "open", PLUGIN, PANEL]);
+        if opened.status.success() {
+            break;
+        }
+        let stderr = String::from_utf8_lossy(&opened.stderr);
+        assert!(
+            open_started.elapsed() < SETTLE,
+            "surface open failed: {stderr}"
+        );
+        std::thread::sleep(POLL);
+    }
 
     // The preview's watch reloads the plugin once after start, so a page can load twice and a
     // ref taken before the reload dies. Read the refs again and act until the page answers.

@@ -16,7 +16,7 @@ You are in the **kagan desktop IDE**. Run `kg plugin types <path>` after upgrade
 
 ## Runtime rules (kg-script)
 
-- **Entry:** ES module; default export ignored. Top-level code runs on load (5 s sync budget); use top-level `await` with `next()`/`reply()`/`fail()` from `kagan/jobs`; 50 ms per slice (timers clamp 4/10 ms), 64 MiB memory, 1 MiB stack. Heavy work: `process.run` or `powers.sidecar`.
+- **Entry:** ES module; default export ignored. Top-level code runs on load (5 s sync budget); use top-level `await` with `next()`/`reply()`/`fail()` from `kagan/jobs`; 50 ms CPU per slice (timers clamp 4/10 ms), 64 MiB memory, 1 MiB stack. Heavy work: `process.run` or `powers.sidecar`.
 - **Modules:** `path`, `os`, `process` (`env` empty, `platform`, `arch`, `dataDir`), `crypto`, `console`, timers, `queueMicrotask`, `TextEncoder`/`TextDecoder`, `URL`/`URLSearchParams`, `fetch`, `localStorage`. Refused: `node:*`, `buffer`, `zlib`, `net`, `url`, `websocket`; no `Buffer`.
 - **fetch:** `powers.fetch` entries only (HTTPS 443 or loopback `http://127.0.0.1:<port>`); other IP literals refused; no proxy; redirects re-authorized; 8 MiB cap; 30 s.
 - **fs/promises:** `readFile`, `writeFile`, `mkdir`, `readdir`, `stat`, `unlink`, `rename`, `exists`; relative paths resolve in the data folder; reads stay in read roots (64 MiB), writes only in the data folder (8 MiB), symlink escapes refused. **localStorage** is sync JSON there (1 MiB). Never poll: use `kagan/files` `watch`.

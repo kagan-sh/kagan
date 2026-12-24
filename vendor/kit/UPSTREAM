@@ -60,6 +60,10 @@ local changes:
   notify, ropey metric_chars and the duplicate target smol dependency.
 - Removed the checkbox, switch, select, searchable_list, list, dialog footer and kbd widgets.
   Tooltips take plain text; menus and the command palette no longer resolve keybinding hints.
+- Icon::transform takes a TimedTransformation too, so an icon can turn in the scene without its view
+  being drawn again.
+- Spinner turns in 16 steps of the app's shared clock, one each 50 ms, so it redraws the window at
+  most 20 times a second and together with kagan's own marks.
 
 dropped upstream tests (151):
 
