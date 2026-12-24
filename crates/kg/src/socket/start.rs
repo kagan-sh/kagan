@@ -91,10 +91,13 @@ pub(crate) fn headless(exe: &Path, safe_mode: bool) -> Command {
     command
 }
 
-fn start_headless(location: &OsStr, safe_mode: bool) -> io::Result<()> {
+pub(crate) fn start_command(location: &OsStr, safe_mode: bool) -> io::Result<Command> {
     let mut command = headless(&std::env::current_exe()?, safe_mode);
+    command.env("KG_SOCKET", std::path::absolute(location)?);
+    if let Some(data) = non_empty(std::env::var_os("KG_DATA_DIR")) {
+        command.env("KG_DATA_DIR", std::path::absolute(data)?);
+    }
     command
-        .env("KG_SOCKET", location)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());
@@ -108,6 +111,30 @@ fn start_headless(location: &OsStr, safe_mode: bool) -> io::Result<()> {
             &mut command,
             DETACHED_PROCESS | CREATE_NO_WINDOW,
         );
+    }
+    Ok(command)
+}
+
+pub(crate) fn wait_open(mut command: Command) -> io::Result<()> {
+    command.stderr(Stdio::piped());
+    let output = command.output()?;
+    if output.status.success() {
+        return Ok(());
+    }
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    let stderr = stderr.trim();
+    let message = if stderr.is_empty() {
+        format!("open failed with {}", output.status)
+    } else {
+        stderr.to_owned()
+    };
+    Err(io::Error::other(message))
+}
+
+fn start_headless(location: &OsStr, safe_mode: bool) -> io::Result<()> {
+    let mut command = start_command(location, safe_mode)?;
+    if command.get_program() == "/usr/bin/open" {
+        return wait_open(command);
     }
     command.spawn().map(drop)
 }

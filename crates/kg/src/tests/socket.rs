@@ -391,6 +391,55 @@ fn a_linked_kg_starts_its_bundle_outside_the_callers_shell() {
 
 #[cfg(unix)]
 #[test]
+fn a_started_app_gets_absolute_data_and_socket_paths() {
+    let _cwd = Cwd::stay();
+    let dir = tempfile::tempdir().unwrap();
+    std::env::set_current_dir(dir.path()).unwrap();
+    let _data = set_env("KG_DATA_DIR", std::ffi::OsStr::new("data"));
+    let command = socket::start::start_command(std::ffi::OsStr::new("kg.sock"), false)
+        .unwrap_or_else(|error| panic!("{error}"));
+    let root = std::env::current_dir().unwrap();
+    let envs: std::collections::BTreeMap<_, _> = command
+        .get_envs()
+        .map(|(key, value)| (key.to_os_string(), value.map(std::ffi::OsStr::to_os_string)))
+        .collect();
+    assert_eq!(
+        envs.get(std::ffi::OsStr::new("KG_DATA_DIR"))
+            .cloned()
+            .flatten(),
+        Some(root.join("data").into_os_string())
+    );
+    assert_eq!(
+        envs.get(std::ffi::OsStr::new("KG_SOCKET"))
+            .cloned()
+            .flatten(),
+        Some(root.join("kg.sock").into_os_string())
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn a_failed_open_reports_its_stderr() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let dir = tempfile::tempdir().unwrap();
+    let fake = dir.path().join("open");
+    std::fs::write(
+        &fake,
+        "#!/bin/sh\necho 'the bundle cannot be opened' >&2\nexit 1\n",
+    )
+    .unwrap();
+    std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let mut command = std::process::Command::new(&fake);
+    command
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null());
+    let error = socket::start::wait_open(command).unwrap_err();
+    assert_eq!(error.to_string(), "the bundle cannot be opened");
+}
+
+#[cfg(unix)]
+#[test]
 fn no_start_refuses_to_spawn_an_app() {
     let dir = tempfile::tempdir().unwrap();
     let location = socket::location_in(dir.path()).unwrap();
