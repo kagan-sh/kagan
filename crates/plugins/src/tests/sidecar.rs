@@ -1051,7 +1051,11 @@ const end = Date.now() + 2500; while (Date.now() < end) {{}}
     let id = PluginId("dev.test.quit".into());
     let data = live.host.read(&()).plugin_data(&id);
     std::fs::create_dir_all(&data).unwrap();
-    std::fs::write(data.join("tree.sh"), "#!/bin/sh\necho $$ > pid\nsleep 60\n").unwrap();
+    std::fs::write(
+        data.join("tree.sh"),
+        "#!/bin/sh\necho $$ > pid\nexec sleep 60\n",
+    )
+    .unwrap();
     std::fs::set_permissions(data.join("tree.sh"), std::fs::Permissions::from_mode(0o755)).unwrap();
     port.release();
     let load = live.host.update(&mut (), |host, cx| host.load(&id, cx));
