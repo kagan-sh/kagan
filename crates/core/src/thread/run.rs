@@ -229,37 +229,37 @@ pub(crate) async fn commit(handle: &WorkspaceHandle, prepared: PreparedRun) -> R
         created_at: at,
         updated_at: at,
     };
-    let saved = record.clone();
     let mut kinds = created_with(notices);
     if seed.is_some() {
         kinds.retain(|kind| !matches!(kind, EventKind::Created));
     }
     let kinds = kinds.into_iter().chain(seed_notice);
-    let events = database
-        .call(move |store| store.create_thread(&saved, metadata.as_ref(), kinds, seed.as_ref()))
+    let (record, events) = database
+        .call(move |store| {
+            let events = store.create_thread(&record, metadata.as_ref(), kinds, seed.as_ref())?;
+            Ok((record, events))
+        })
         .await?;
-    let thread_id = record.id.clone();
-    let project_id = record.project_id.clone();
-    let inserted_id = thread_id.clone();
-    let environment_id = environment.id.clone();
-    handle.update(move |workspace, cx| {
+    let thread_id = handle.update(move |workspace, cx| {
+        let thread_id = record.id.clone();
+        for event in events {
+            cx.emit(crate::WorkspaceEvent::Event {
+                event: Box::new(event),
+                project_id: record.project_id.clone(),
+            });
+        }
         workspace.environments.insert(
-            environment_id,
+            environment.id.clone(),
             crate::Environment {
                 record: environment,
             },
         );
         workspace
             .threads
-            .insert(inserted_id, crate::Thread::new(record));
+            .insert(record.id.clone(), crate::Thread::new(record));
         workspace.touch();
-        for event in events {
-            cx.emit(crate::WorkspaceEvent::Event {
-                event: Box::new(event),
-                project_id: project_id.clone(),
-            });
-        }
         cx.emit(crate::WorkspaceEvent::Changed);
+        thread_id
     })?;
     handle.refresh().await?;
     super::start::start_program(handle, &thread_id, super::conversation::Start::First).await?;
@@ -296,7 +296,7 @@ fn check_relatives(
                     workspace
                         .threads
                         .get(id)
-                        .and_then(|thread| thread.record.parent_thread_id.clone())
+                        .and_then(|thread| thread.record.parent_thread_id.as_ref())
                 },
                 parent_id,
                 new_id,
@@ -305,17 +305,17 @@ fn check_relatives(
         .map(|_| ())
 }
 
-fn check_thread_hierarchy(
-    parent_of: impl Fn(&ThreadId) -> Option<ThreadId>,
-    parent_id: &ThreadId,
-    new_id: &ThreadId,
+fn check_thread_hierarchy<'a>(
+    parent_of: impl Fn(&ThreadId) -> Option<&'a ThreadId>,
+    parent_id: &'a ThreadId,
+    new_id: &'a ThreadId,
 ) -> Result<usize> {
     let mut seen = std::collections::HashSet::new();
-    seen.insert(new_id.clone());
+    seen.insert(new_id);
     let mut depth = 1usize;
-    let mut current = Some(parent_id.clone());
+    let mut current = Some(parent_id);
     while let Some(id) = current {
-        if !seen.insert(id.clone()) {
+        if !seen.insert(id) {
             return Err(OpError::Invalid("thread hierarchy cycle detected".into()));
         }
         if depth > MAX_THREAD_HIERARCHY_DEPTH {
@@ -323,7 +323,7 @@ fn check_thread_hierarchy(
                 "child thread depth exceeds the limit of {MAX_THREAD_HIERARCHY_DEPTH}"
             )));
         }
-        current = parent_of(&id);
+        current = parent_of(id);
         if current.is_some() {
             depth += 1;
         }
@@ -420,14 +420,14 @@ mod tests {
         parents.insert(t3.clone(), t2.clone());
         parents.insert(t4.clone(), t3.clone());
         assert_eq!(
-            super::check_thread_hierarchy(|id| parents.get(id).cloned(), &t4, &t5).unwrap(),
+            super::check_thread_hierarchy(|id| parents.get(id), &t4, &t5).unwrap(),
             4
         );
         parents.insert(t5.clone(), t4.clone());
         let t6 = ThreadId("thr_6".into());
-        assert!(super::check_thread_hierarchy(|id| parents.get(id).cloned(), &t5, &t6).is_err());
+        assert!(super::check_thread_hierarchy(|id| parents.get(id), &t5, &t6).is_err());
 
         parents.insert(t1.clone(), t2.clone());
-        assert!(super::check_thread_hierarchy(|id| parents.get(id).cloned(), &t2, &t6).is_err());
+        assert!(super::check_thread_hierarchy(|id| parents.get(id), &t2, &t6).is_err());
     }
 }
