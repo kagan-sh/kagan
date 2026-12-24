@@ -904,7 +904,7 @@ async fn a_slow_agy_is_stopped_and_says_so(cx: &mut TestAppContext) {
 }
 
 struct OpenCode {
-    _fixture: Fixture,
+    fixture: Fixture,
     endpoint: Endpoint,
     dir: PathBuf,
 }
@@ -915,7 +915,7 @@ impl OpenCode {
         let endpoint = opencode_endpoint();
         let dir = opencode_dir(&fixture);
         Self {
-            _fixture: fixture,
+            fixture,
             endpoint,
             dir,
         }
@@ -944,7 +944,7 @@ fn seed_opencode1(
     opencode1_db(dir, email, url, token, expiry, org);
 }
 
-fn write_auth(dir: &Path, auth: Value) {
+fn write_auth(dir: &Path, auth: &Value) {
     std::fs::write(dir.join("auth.json"), auth.to_string()).unwrap();
 }
 
@@ -1036,7 +1036,7 @@ async fn opencode2_signed_out_ignores_a_stale_auth_json(cx: &mut TestAppContext)
     drop(opencode2_db(&open.dir));
     write_auth(
         &open.dir,
-        json!({ "opencode-go": { "type": "api", "key": "stale-key-1" } }),
+        &json!({ "opencode-go": { "type": "api", "key": "stale-key-1" } }),
     );
     let view = open.refresh(cx).await;
     assert!(opencode(&view).is_none());
@@ -1127,7 +1127,7 @@ async fn auth_json_is_the_fallback_and_opencode_go_wins(cx: &mut TestAppContext)
     let open = OpenCode::new(cx).await;
     write_auth(
         &open.dir,
-        json!({
+        &json!({
             "opencode": { "type": "api", "key": "other-key-1" },
             "opencode-go": { "type": "api", "key": "auth-go-key-1" }
         }),
@@ -1155,7 +1155,7 @@ async fn auth_json_uses_the_opencode_entry_without_opencode_go(cx: &mut TestAppC
     let open = OpenCode::new(cx).await;
     write_auth(
         &open.dir,
-        json!({ "opencode": { "type": "api", "key": "plain-key-1" } }),
+        &json!({ "opencode": { "type": "api", "key": "plain-key-1" } }),
     );
     let view = open.refresh(cx).await;
     assert_eq!(opencode(&view).unwrap().status, UsageStatus::Ok);
@@ -1203,7 +1203,7 @@ async fn opencode_no_data_folder_has_no_row(cx: &mut TestAppContext) {
     let open = OpenCode::new(cx).await;
     point_at_opencode(
         cx,
-        Some(&open._fixture.dir.path().join("missing")),
+        Some(&open.fixture.dir.path().join("missing")),
         &open.endpoint.url,
     );
     set_enabled(cx, true).await;
