@@ -45,6 +45,7 @@ mod skills;
 mod start;
 mod support;
 mod surfaces;
+mod synthetic;
 mod terminal;
 mod threads;
 mod usage;

@@ -9,11 +9,12 @@ use gpui::{
 use kg_core::Workspace;
 use kg_domain::{
     ApprovalDetail, Attachment, Conversation, Event, EventKind, Forks, InteractionOption, Op,
-    OptionRole, PendingInteraction, PendingInteractionId, Role, ThreadCommand, ThreadId, ThreadOp,
-    ThreadOption, ThreadOptionValue, ThreadStatus, Timestamp, ToolCall, ToolKind, ToolStatus, UiOp,
+    OpError, OpResult, OptionRole, PendingInteraction, PendingInteractionId, Role, ThreadCommand,
+    ThreadId, ThreadOp, ThreadOption, ThreadOptionValue, ThreadStatus, Timestamp, ToolCall,
+    ToolKind, ToolStatus, UI_PERSON_ONLY, UiOp,
 };
 #[cfg(unix)]
-use kg_domain::{EnvironmentSpec, Link, OpResult, Run};
+use kg_domain::{EnvironmentSpec, Link, Run};
 use kg_kit::base::TextSelection;
 use kg_kit::component::ActiveTheme as _;
 use kg_kit::component::WindowExt as _;
@@ -4358,6 +4359,66 @@ fn a_risky_mode_asks_once_and_cancel_keeps_it(cx: &mut TestAppContext) {
             .contains("Could not change Mode")
             && text.contains("not running")),
         "the confirmed mode is the one the agent is asked for"
+    );
+}
+
+#[gpui::test]
+fn kg_ui_cannot_turn_on_a_risky_mode(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = show_running_chat(
+        cx,
+        vec![mode(
+            "default",
+            &[
+                ("default", "Manual"),
+                ("bypassPermissions", "Bypass permissions"),
+            ],
+        )],
+    );
+    wait_until(cx, |cx| shows(cx, window, "chat-option-mode"));
+    super::ui(
+        cx,
+        UiOp::Click {
+            element_id: "chat-option-mode".into(),
+            within: None,
+            window: 0,
+        },
+    )
+    .unwrap();
+    wait_until(cx, |cx| {
+        shows(cx, window, "chat-option-mode-bypassPermissions")
+    });
+    let clicked = super::ui(
+        cx,
+        UiOp::Click {
+            element_id: "chat-option-mode-bypassPermissions".into(),
+            within: None,
+            window: 0,
+        },
+    );
+    assert!(
+        matches!(clicked, Err(OpError::Invalid(ref message)) if message == UI_PERSON_ONLY),
+        "{clicked:?}"
+    );
+    cx.run_until_parked();
+    assert_eq!(
+        value_of(cx, window, "chat-option-mode").as_deref(),
+        Some("Manual")
+    );
+    assert!(!dialog(cx, window));
+
+    click(cx, window, "chat-option-mode");
+    wait_until(cx, |cx| {
+        shows(cx, window, "chat-option-mode-bypassPermissions")
+    });
+    click(cx, window, "chat-option-mode-bypassPermissions");
+    wait_until(cx, |cx| dialog(cx, window));
+    cx.dispatch_action(window, kg_kit::base::actions::Confirm { secondary: false });
+    wait_until(cx, |cx| shows(cx, window, "chat-note"));
+    assert!(
+        value_of(cx, window, "chat-note").is_some_and(|text| text
+            .contains("Could not change Mode")
+            && text.contains("not running")),
+        "a person's click still confirms the risky mode"
     );
 }
 

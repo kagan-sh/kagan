@@ -8,8 +8,9 @@ pub(crate) use requests::{contained, handle};
 use std::path::PathBuf;
 
 use kg_domain::{
-    AutomationOp, EnvironmentOp, KeymapOp, MessageOrigin, NotifyOp, Op, OpResult, PreferenceOp,
-    ProgramOp, ProjectOp, SettingsOp, Sidebar, TerminalOp, ThemeOp, ThreadOp, UpdateOp,
+    AutomationOp, EnvOp, EnvironmentOp, KeymapOp, MODE_CATEGORY, MessageOrigin, ModeRisk, NotifyOp,
+    Op, OpResult, PluginOp, PluginPreviewOp, PreferenceOp, ProgramOp, ProjectOp, SavedPromptOp,
+    SettingsOp, Sidebar, Slot, SlotChoice, TerminalOp, ThemeOp, ThreadOp, UpdateOp, UpdateTarget,
     order_sidebar_projects,
 };
 
@@ -350,6 +351,58 @@ fn saved_program_change(op: &ProgramOp) -> bool {
         op,
         ProgramOp::Save { .. } | ProgramOp::Rename { .. } | ProgramOp::Pin { .. }
     )
+}
+
+/// Whether `op` asks the person, or is refused for a requester from outside the window.
+/// Synthetic `kg ui` input is not the person and must refuse these before they run.
+#[must_use]
+pub fn asks_person(op: &Op) -> bool {
+    match op {
+        Op::Project(ProjectOp::Remove { .. })
+        | Op::Program(ProgramOp::Remove { .. })
+        | Op::Env(EnvOp::Set { .. } | EnvOp::Remove { .. })
+        | Op::SavedPrompt(SavedPromptOp::Delete { .. })
+        | Op::Thread(
+            ThreadOp::Delete { .. }
+            | ThreadOp::DeleteArchived
+            | ThreadOp::DeleteArchivedMany { .. }
+            | ThreadOp::EditSent { .. },
+        )
+        | Op::Automation(AutomationOp::Delete { .. }) => true,
+        Op::Thread(ThreadOp::Option { option, value, .. }) => {
+            option == MODE_CATEGORY && ModeRisk::of(value, value)
+        }
+        Op::Thread(ThreadOp::Run(run)) => crate::automation::risky_choices(&run.options),
+        Op::Automation(op @ (AutomationOp::Add { .. } | AutomationOp::Update { .. })) => {
+            crate::automation::risky_options(op)
+        }
+        Op::Preference(PreferenceOp::Set { key, .. }) => Slot::ALL
+            .iter()
+            .any(|slot| slot.preference() == key.as_str()),
+        Op::Plugin(op) => plugin_asks_person(op),
+        _ => false,
+    }
+}
+
+fn plugin_asks_person(op: &PluginOp) -> bool {
+    match op {
+        PluginOp::Install { .. }
+        | PluginOp::Remove { .. }
+        | PluginOp::Dev { .. }
+        | PluginOp::Reload { .. }
+        | PluginOp::Update {
+            target: UpdateTarget::One(_),
+            ..
+        } => true,
+        PluginOp::Preview {
+            op: PluginPreviewOp::Start { .. },
+        } => true,
+        PluginOp::Use {
+            id: SlotChoice::Plugin(_),
+            ..
+        } => true,
+        _ => false,
+    }
 }
 
 pub(crate) fn inline(op: &Op, requester: Option<&Requester>) -> bool {

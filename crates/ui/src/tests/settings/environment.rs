@@ -2,9 +2,13 @@
 use gpui::Role;
 use gpui::TestAppContext;
 use kg_core::Workspace;
-use kg_domain::{EnvOp, Op, OpResult, ProjectId, ProjectOp, SettingsOp};
+use kg_domain::{
+    EnvOp, Op, OpError, OpResult, ProjectId, ProjectOp, SettingsOp, UI_PERSON_ONLY, UiOp,
+};
 
-use crate::tests::kagan::{click, label, open, open_settings, present, selected_of, wait_until};
+use crate::tests::kagan::{
+    click, label, open, open_settings, present, selected_of, ui, wait_until,
+};
 #[cfg(unix)]
 use crate::tests::kagan::{role_of, shows};
 
@@ -48,6 +52,60 @@ fn a_variable_set_in_general_is_listed_by_name_and_its_value_never_shown(cx: &mu
     assert!(kept.contains("sk-ui-5e2b"));
 
     click(cx, window, "env-remove-TEST_TOKEN");
+    wait_until(cx, |cx| names(cx, None).is_empty());
+}
+
+#[gpui::test]
+fn kg_ui_cannot_save_or_remove_an_environment_variable(cx: &mut TestAppContext) {
+    let (_kagan, window, data) = open(cx);
+    cx.run_until_parked();
+    open_settings(cx, window);
+    cx.run_until_parked();
+    let click_op = |element_id: &str| UiOp::Click {
+        element_id: element_id.into(),
+        within: None,
+        window: 0,
+    };
+    ui(cx, click_op("env-name")).unwrap();
+    ui(
+        cx,
+        UiOp::Type {
+            text: "PROBE_VAR".into(),
+            window: 0,
+        },
+    )
+    .unwrap();
+    ui(cx, click_op("env-value")).unwrap();
+    ui(
+        cx,
+        UiOp::Type {
+            text: "from-agent".into(),
+            window: 0,
+        },
+    )
+    .unwrap();
+    let saved = ui(cx, click_op("env-save"));
+    assert!(
+        matches!(saved, Err(OpError::Invalid(ref message)) if message == UI_PERSON_ONLY),
+        "{saved:?}"
+    );
+    cx.run_until_parked();
+    assert!(names(cx, None).is_empty());
+    assert!(!data.path().join("environment.json").exists());
+
+    // The same fields, saved by a person, still work.
+    click(cx, window, "env-save");
+    wait_until(cx, |cx| names(cx, None) == ["PROBE_VAR"]);
+
+    let removed = ui(cx, click_op("env-remove-PROBE_VAR"));
+    assert!(
+        matches!(removed, Err(OpError::Invalid(ref message)) if message == UI_PERSON_ONLY),
+        "{removed:?}"
+    );
+    cx.run_until_parked();
+    assert_eq!(names(cx, None), ["PROBE_VAR"]);
+
+    click(cx, window, "env-remove-PROBE_VAR");
     wait_until(cx, |cx| names(cx, None).is_empty());
 }
 

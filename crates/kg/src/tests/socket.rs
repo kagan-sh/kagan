@@ -1059,8 +1059,6 @@ impl Host for TestHost {
 struct WaitingHost {
     asked: Mutex<Option<mpsc::Sender<()>>>,
     release: Mutex<Option<mpsc::Receiver<()>>>,
-    answers: AtomicUsize,
-    ui_replies: AtomicUsize,
 }
 
 impl WaitingHost {
@@ -1071,20 +1069,10 @@ impl WaitingHost {
             Arc::new(Self {
                 asked: Mutex::new(Some(asked)),
                 release: Mutex::new(Some(release_rx)),
-                answers: AtomicUsize::new(0),
-                ui_replies: AtomicUsize::new(0),
             }),
             asked_rx,
             release,
         )
-    }
-
-    fn answers(&self) -> usize {
-        self.answers.load(std::sync::atomic::Ordering::Acquire)
-    }
-
-    fn ui_replies(&self) -> usize {
-        self.ui_replies.load(std::sync::atomic::Ordering::Acquire)
     }
 }
 
@@ -1506,8 +1494,6 @@ fn v1_refuses_answers_from_a_cli_session() {
     };
     assert_eq!(id, 3);
     assert!(grid.is_none());
-    assert_eq!(host.answers(), 0);
-    assert_eq!(host.ui_replies(), 0);
 
     let _ = release.send(());
     let HostFrame::Reply { id, result } = cli.frame() else {
