@@ -10812,6 +10812,24 @@ fn a_live_busy_row_redraws_at_a_bounded_rate(cx: &mut TestAppContext) {
     );
 }
 
+#[gpui::test]
+fn a_loading_button_asks_for_no_next_frame_redraw(cx: &mut TestAppContext) {
+    let (chat, window, _data) = typing_chat(cx);
+    wait_until(cx, |cx| shows(cx, window, "chat-send"));
+    cx.update(|cx| chat.update(cx, ChatView::pretend_sending));
+    wait_until(cx, |cx| disabled(cx, window, "chat-send") == Some(true));
+    cx.run_until_parked();
+    for _ in 0..4 {
+        frames_requested_by_a_draw(cx, window);
+        cx.run_until_parked();
+    }
+    assert_eq!(
+        frames_requested_by_a_draw(cx, window),
+        0,
+        "a loading button asked for the next frame on every draw"
+    );
+}
+
 #[cfg(unix)]
 fn start_standin_chat(
     cx: &mut TestAppContext,
