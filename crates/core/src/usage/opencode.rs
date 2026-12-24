@@ -71,6 +71,33 @@ struct Credential {
     expires: Option<i64>,
 }
 
+impl Credential {
+    fn expired(&self, now: i64) -> bool {
+        self.expires
+            .is_some_and(|expires| expires <= now.saturating_mul(1000))
+    }
+
+    fn answer(
+        &self,
+        windows: Vec<UsageWindow>,
+        status: UsageStatus,
+        now: i64,
+        busy: bool,
+    ) -> Answer {
+        Answer {
+            account: UsageAccount {
+                provider: UsageProvider::OpenCode,
+                email: self.email.clone(),
+                plan: (status != UsageStatus::NoLimits).then(|| PLAN.to_owned()),
+                windows,
+                status,
+                fetched_at: Some(now),
+            },
+            busy,
+        }
+    }
+}
+
 pub(super) fn read(source: &Source, now: i64) -> Option<Answer> {
     let data = source.data.as_deref()?;
     let credential = match signed_in(data) {
@@ -80,18 +107,19 @@ pub(super) fn read(source: &Source, now: i64) -> Option<Answer> {
             return Some(plain(UsageProvider::OpenCode, error(message), now));
         }
     };
-    let login = Login::new(credential);
-    if login.expired(now) {
-        return Some(login.answer(Vec::new(), UsageStatus::Expired, now, false));
+    if credential.expired(now) {
+        return Some(credential.answer(Vec::new(), UsageStatus::Expired, now, false));
     }
-    Some(match fetch(&login, source) {
+    Some(match fetch(&credential, source) {
         Ok(body) => match parse(&body) {
-            Ok(windows) => login.answer(windows, UsageStatus::Ok, now, false),
-            Err(message) => login.answer(Vec::new(), error(message), now, false),
+            Ok(windows) => credential.answer(windows, UsageStatus::Ok, now, false),
+            Err(message) => credential.answer(Vec::new(), error(message), now, false),
         },
-        Err(Refused::Status(status)) => login.answer(Vec::new(), status, now, false),
-        Err(Refused::Forbidden(_)) => login.answer(Vec::new(), UsageStatus::NoLimits, now, false),
-        Err(Refused::Busy(status)) => login.answer(Vec::new(), status, now, true),
+        Err(Refused::Status(status)) => credential.answer(Vec::new(), status, now, false),
+        Err(Refused::Forbidden(_)) => {
+            credential.answer(Vec::new(), UsageStatus::NoLimits, now, false)
+        }
+        Err(Refused::Busy(status)) => credential.answer(Vec::new(), status, now, true),
     })
 }
 
@@ -291,57 +319,14 @@ fn official(raw: &str) -> bool {
         && matches!(url.path(), "/" | "/console" | "/console/")
 }
 
-struct Login {
-    token: String,
-    email: Option<String>,
-    org: Option<String>,
-    expires: Option<i64>,
-}
-
-impl Login {
-    fn new(credential: Credential) -> Self {
-        Self {
-            token: credential.token,
-            email: credential.email,
-            org: credential.org,
-            expires: credential.expires,
-        }
-    }
-
-    fn expired(&self, now: i64) -> bool {
-        self.expires
-            .is_some_and(|expires| expires <= now.saturating_mul(1000))
-    }
-
-    fn answer(
-        &self,
-        windows: Vec<UsageWindow>,
-        status: UsageStatus,
-        now: i64,
-        busy: bool,
-    ) -> Answer {
-        Answer {
-            account: UsageAccount {
-                provider: UsageProvider::OpenCode,
-                email: self.email.clone(),
-                plan: Some(PLAN.to_owned()),
-                windows,
-                status,
-                fetched_at: Some(now),
-            },
-            busy,
-        }
-    }
-}
-
-fn fetch(login: &Login, source: &Source) -> Result<Vec<u8>, Refused> {
-    let path = if login.org.is_some() {
+fn fetch(credential: &Credential, source: &Source) -> Result<Vec<u8>, Refused> {
+    let path = if credential.org.is_some() {
         ACCOUNT_PATH
     } else {
         KEY_PATH
     };
     let url = format!("{}{path}", source.url.trim_end_matches('/'));
-    let headers: Vec<(&str, &str)> = login
+    let headers: Vec<(&str, &str)> = credential
         .org
         .as_deref()
         .map(|org| ("x-opencode-org-id", org))
@@ -351,7 +336,7 @@ fn fetch(login: &Login, source: &Source) -> Result<Vec<u8>, Refused> {
         "OpenCode",
         &url,
         HOST,
-        &login.token,
+        &credential.token,
         &headers,
         source.timeout,
     )

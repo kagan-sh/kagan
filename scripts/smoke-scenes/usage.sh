@@ -5,15 +5,23 @@ set -eu
 
 port=47833
 "$py" - "$port" <<'PY' &
+import datetime
 import http.server
 import json
 import sys
 
+
+def reset(delta):
+    return (datetime.datetime.now(datetime.timezone.utc) + delta).strftime(
+        "%Y-%m-%dT%H:%M:%SZ"
+    )
+
+
 reply = {
     "usage": {
-        "rolling": {"status": "ok", "percent": 40, "resetsAt": "2099-01-01T05:00:00Z"},
-        "weekly": {"status": "rate-limited", "percent": 18, "resetsAt": "2099-01-05T00:00:00Z"},
-        "monthly": {"status": "ok", "percent": 7, "resetsAt": "2099-02-01T00:00:00Z"},
+        "rolling": {"status": "ok", "percent": 40, "resetsAt": reset(datetime.timedelta(hours=3))},
+        "weekly": {"status": "rate-limited", "percent": 18, "resetsAt": reset(datetime.timedelta(days=5))},
+        "monthly": {"status": "ok", "percent": 7, "resetsAt": reset(datetime.timedelta(days=29, hours=23))},
     }
 }
 

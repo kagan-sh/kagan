@@ -1233,7 +1233,9 @@ async fn opencode_403_is_no_limits(cx: &mut TestAppContext) {
     open.endpoint.answer(403, "{}");
     seed_opencode2(&open.dir, "opencode-go", &key_value("key-token-1"));
     let view = open.refresh(cx).await;
-    assert_eq!(opencode(&view).unwrap().status, UsageStatus::NoLimits);
+    let account = opencode(&view).unwrap();
+    assert_eq!(account.status, UsageStatus::NoLimits);
+    assert_eq!(account.plan, None);
     assert_eq!(open.endpoint.hits(), 1);
 }
 
@@ -1315,10 +1317,29 @@ async fn opencode_other_reply_shape_is_an_error(cx: &mut TestAppContext) {
 #[gpui::test]
 async fn opencode_database_bytes_are_unchanged_by_a_read(cx: &mut TestAppContext) {
     let open = OpenCode::new(cx).await;
-    seed_opencode2(&open.dir, "opencode-go", &key_value("key-token-1"));
+    let source = tempfile::tempdir().unwrap();
+    let db = rusqlite::Connection::open(source.path().join("opencode.db")).unwrap();
+    db.execute_batch("PRAGMA journal_mode=WAL;").unwrap();
+    drop(db);
+    let writer = opencode2_db(source.path());
+    insert_credential(
+        &writer,
+        "c1",
+        "opencode-go",
+        &key_value("key-token-1"),
+        1,
+        10,
+    );
     let path = open.dir.join("opencode.db");
+    std::fs::copy(source.path().join("opencode.db"), &path).unwrap();
+    std::fs::copy(
+        source.path().join("opencode.db-wal"),
+        open.dir.join("opencode.db-wal"),
+    )
+    .unwrap();
     let before = std::fs::read(&path).unwrap();
     let view = open.refresh(cx).await;
     assert_eq!(opencode(&view).unwrap().status, UsageStatus::Ok);
     assert_eq!(std::fs::read(&path).unwrap(), before);
+    drop(writer);
 }

@@ -210,6 +210,12 @@ stop_app
 base_path=$PATH
 base_home=${HOME:-}
 base_shell=${SHELL:-}
+base_xdg_data_home=${XDG_DATA_HOME-}
+base_xdg_data_home_set=${XDG_DATA_HOME+x}
+base_codex_home=${CODEX_HOME-}
+base_codex_home_set=${CODEX_HOME+x}
+base_kg_usage_opencode_url=${KG_USAGE_OPENCODE_URL-}
+base_kg_usage_opencode_url_set=${KG_USAGE_OPENCODE_URL+x}
 for scene in $scenes; do
   scene_dir=$(new_app_dir)
   PATH=$base_path
@@ -220,6 +226,24 @@ for scene in $scenes; do
   if [ -n "$base_shell" ]; then
     SHELL=$base_shell
     export SHELL
+  fi
+  if [ -n "$base_xdg_data_home_set" ]; then
+    XDG_DATA_HOME=$base_xdg_data_home
+    export XDG_DATA_HOME
+  else
+    unset XDG_DATA_HOME
+  fi
+  if [ -n "$base_codex_home_set" ]; then
+    CODEX_HOME=$base_codex_home
+    export CODEX_HOME
+  else
+    unset CODEX_HOME
+  fi
+  if [ -n "$base_kg_usage_opencode_url_set" ]; then
+    KG_USAGE_OPENCODE_URL=$base_kg_usage_opencode_url
+    export KG_USAGE_OPENCODE_URL
+  else
+    unset KG_USAGE_OPENCODE_URL
   fi
   case " $scene " in
   *" chat "*)
