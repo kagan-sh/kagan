@@ -1,4 +1,4 @@
-use crate::plugins::RunCommand;
+use crate::run_command::RunCommand;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, ElementId, FocusHandle, InteractiveElement as _, IntoElement,

@@ -36,7 +36,7 @@ pub use host::{
 pub use index::shown;
 pub use manifest::{AgentChoice, OLD_UI_SENTENCE, Setting, ViewGrant, ViewScheme, WEB_UI_SINCE};
 pub use page::{MESSAGE_CAP, PageFileError, SCHEME, parse_message, read_plugin_file};
-pub use runtime::host::subscribe_changes;
+pub use runtime::changes::subscribe_changes;
 pub use ui_host::{
     HostContext, HostTheme, HostUi, HostUiEvent, HostWindow, ReviewComment, ToastAction, UiCx,
     WorkbenchColors, WorkbenchTheme, set_host_theme,

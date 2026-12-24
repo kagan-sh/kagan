@@ -1,0 +1,38 @@
+use std::future::Future;
+
+use kg_core::RuntimeTask;
+
+use crate::host::PluginHostHandle;
+use crate::module::HostError;
+use crate::runtime::context::with_app;
+use crate::runtime::error_kind::UNLOADED;
+
+pub(crate) fn awaited<T, F>(
+    task: F,
+    host: &PluginHostHandle,
+) -> impl Future<Output = Result<T, HostError>> + Send + 'static + use<T, F>
+where
+    T: Send + 'static,
+    F: Future<Output = T> + Send + 'static,
+{
+    let host = host.clone();
+    async move {
+        let (sender, receive) = async_channel::bounded(1);
+        host.spawn(async move {
+            let _ = sender.send(task.await).await;
+        })
+        .detach();
+        receive.recv().await.map_err(|_| HostError::new(UNLOADED))
+    }
+}
+
+pub(crate) fn spawn<T, E>(
+    work: impl FnOnce() -> Result<T, E> + Send + 'static,
+) -> Result<impl Future<Output = Result<T, E>> + Send, HostError>
+where
+    T: Send + Unpin + 'static,
+    E: Send + Unpin + 'static,
+{
+    let task: RuntimeTask<Result<T, E>> = with_app(|host| host.spawn_blocking(work))?;
+    Ok(task)
+}

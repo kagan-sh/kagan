@@ -1,5 +1,6 @@
-use crate::area::{argument, error, from_host, optional, with_app};
+use crate::area::{argument, error, from_host, optional};
 use crate::module::{HostArguments, HostError};
+use crate::runtime::context::with_app;
 use crate::runtime::host::PluginHostHandle;
 use kg_domain::{
     AskField, DiffOp, DiffQuery, DiffScope, EnvironmentOp, EnvironmentSpec, InteractionOption,

@@ -4,7 +4,10 @@ use crate::module::{HostArguments, HostError, HostModule, HostValue};
 use kg_domain::{PluginId, ThreadId};
 use serde_json::json;
 
-use crate::area::{awaited, dispatch_plugin, error, to_host, with_app};
+use crate::area::{error, to_host};
+use crate::runtime::context::with_app;
+use crate::runtime::dispatch::dispatch_plugin;
+use crate::runtime::tasks::awaited;
 
 mod calls;
 mod view;

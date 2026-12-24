@@ -4,7 +4,7 @@ use crate::kagan::settings::plugins::state::{
 };
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::plugins::RunCommand;
+use crate::run_command::RunCommand;
 use gpui::{App, Context, Entity, IntoElement as _, Window};
 use kg_domain::{ConfigOp, Op, OpError, OpResult, PluginId, PluginOp};
 use kg_plugins::{CommandContribution, PluginHost, PluginHostHandle, Setting};

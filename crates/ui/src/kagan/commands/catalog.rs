@@ -2,7 +2,7 @@ use crate::kagan::actions::{Close, Docs, Hide, HideOthers, Minimize, Quit, Zoom}
 use std::rc::Rc;
 
 use crate::design::Kbd;
-use crate::plugins::RunCommand;
+use crate::run_command::RunCommand;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     Action, App, Context, ElementId, InteractiveElement as _, IntoElement, ParentElement as _,

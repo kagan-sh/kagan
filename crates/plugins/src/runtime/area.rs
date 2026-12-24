@@ -1,100 +1,7 @@
-use std::cell::RefCell;
-use std::future::Future;
-
-use kg_core::RuntimeTask;
-use kg_domain::{MessageOrigin, Op, PluginId, ThreadOp};
 use serde::Deserialize;
 use serde_json::{Number, Value};
 
-use crate::host::PluginHostHandle;
 use crate::module::{HostArguments, HostError, HostValue};
-use crate::runtime::error_kind::UNLOADED;
-
-thread_local! {
-    static CURRENT: RefCell<Option<PluginHostHandle>> = const { RefCell::new(None) };
-}
-
-pub(crate) fn enter_app<R>(host: &PluginHostHandle, body: impl FnOnce() -> R) -> R {
-    struct Reset(Option<PluginHostHandle>);
-    impl Drop for Reset {
-        fn drop(&mut self) {
-            CURRENT.with(|slot| *slot.borrow_mut() = self.0.take());
-        }
-    }
-    let previous = CURRENT.with(|slot| slot.borrow_mut().replace(host.clone()));
-    let _reset = Reset(previous);
-    body()
-}
-
-/// The plugin host of the script call in progress.
-pub(crate) fn with_app<R>(f: impl FnOnce(&PluginHostHandle) -> R) -> Result<R, HostError> {
-    let host = CURRENT.with(|slot| slot.borrow().clone());
-    host.map(|host| f(&host))
-        .ok_or_else(|| HostError::new("no kagan app context"))
-}
-
-/// Runs `task` on the host runtime and gives back its result, or says the plugin unloaded
-/// before it finished.
-pub(crate) fn awaited<T, F>(
-    task: F,
-    host: &PluginHostHandle,
-) -> impl Future<Output = Result<T, HostError>> + Send + 'static + use<T, F>
-where
-    T: Send + 'static,
-    F: Future<Output = T> + Send + 'static,
-{
-    let host = host.clone();
-    async move {
-        let (sender, receive) = async_channel::bounded(1);
-        host.spawn(async move {
-            // The plugin may have unloaded, so nobody may be waiting for the result.
-            let _ = sender.send(task.await).await;
-        })
-        .detach();
-        receive.recv().await.map_err(|_| HostError::new(UNLOADED))
-    }
-}
-
-pub(crate) fn dispatch(
-    op: Op,
-) -> Result<impl Future<Output = Result<HostValue, HostError>> + Send + use<>, HostError> {
-    dispatch_in(op, None)
-}
-
-pub(crate) fn dispatch_plugin(
-    op: Op,
-    plugin: &PluginId,
-) -> Result<impl Future<Output = Result<HostValue, HostError>> + Send + use<>, HostError> {
-    dispatch_in(
-        op,
-        Some(MessageOrigin::Plugin {
-            plugin_id: plugin.clone(),
-            user_gesture: false,
-        }),
-    )
-}
-
-fn dispatch_in(
-    op: Op,
-    origin: Option<MessageOrigin>,
-) -> Result<impl Future<Output = Result<HostValue, HostError>> + Send + use<>, HostError> {
-    let result = with_app(|host| {
-        let workspace = host.workspace();
-        let task = match op {
-            Op::Thread(ThreadOp::Rename { id, title }) => workspace.rename_once(id, title),
-            op => match origin {
-                Some(origin) => workspace.dispatch_with_origin(op, origin),
-                None => workspace.dispatch(op),
-            },
-        };
-        Ok::<_, HostError>(awaited(task, host))
-    })??;
-    Ok(async move {
-        let result = result.await?.map_err(error)?;
-        crate::threads::shown(result).map(to_host).map_err(error)
-    })
-}
-
 pub(crate) fn argument<T: for<'de> Deserialize<'de>>(
     args: &HostArguments,
     ix: usize,
@@ -160,15 +67,4 @@ pub(crate) fn bytes_from_items(items: &[HostValue], message: &str) -> Result<Vec
                 .ok_or_else(|| HostError::new(message))
         })
         .collect()
-}
-
-pub(crate) fn spawn<T, E>(
-    work: impl FnOnce() -> Result<T, E> + Send + 'static,
-) -> Result<impl Future<Output = Result<T, E>> + Send, HostError>
-where
-    T: Send + Unpin + 'static,
-    E: Send + Unpin + 'static,
-{
-    let task: RuntimeTask<Result<T, E>> = with_app(|host| host.spawn_blocking(work))?;
-    Ok(task)
 }

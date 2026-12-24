@@ -94,15 +94,17 @@ fn new_host(
         #[cfg(test)]
         holds: BTreeMap::new(),
     };
-    PluginHostHandle::new(Shared {
+    let host = PluginHostHandle::new(Shared {
         state: super::handle::HostState::new(state),
         runtime,
-        engine,
+        engine: Mutex::new(None),
         clipboard_png: Mutex::new(None),
         open_url: Mutex::new(None),
         refresh: Mutex::new(None),
         changed: Mutex::new(None),
-    })
+    });
+    host.set_engine(engine);
+    host
 }
 
 fn init_inner(

@@ -6,7 +6,8 @@ use kg_domain::{Op, OpError, OpResult, Plugin, ThreadId, ThreadOp, is_git_source
 
 use crate::Result;
 use crate::manifest::{Grant, OLD_UI_SENTENCE};
-use crate::runtime::host::{PluginHostHandle, notify_changed};
+use crate::runtime::changes::notify_changed;
+use crate::runtime::host::PluginHostHandle;
 use crate::source::{Fetched, Source, fetch};
 
 use super::approve::approve;

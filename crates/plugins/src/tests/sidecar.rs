@@ -19,10 +19,12 @@ use crate::sidecar::{Restart, StartOptions, bind_port, plan_start, restart_polic
 #[cfg(unix)]
 use super::loaded_plugin;
 #[cfg(unix)]
+use super::plugin_disable;
+#[cfg(unix)]
 use super::run;
 use super::{
-    Port, dispatched, free_port, installed_at, listen, open, plugin_disable, sample_manifest,
-    settled, thread, write_plugin,
+    Port, dispatched, free_port, installed_at, listen, open, sample_manifest, settled, thread,
+    write_plugin,
 };
 
 const ID: &str = "dev.test.echo";

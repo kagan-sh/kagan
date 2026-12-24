@@ -4,15 +4,17 @@ use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 
 use async_channel::Sender;
 use kg_domain::{DiffSide, PluginId, ProjectId, ThreadId};
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 use serde_json::Value;
 
 use crate::area::to_host;
 use crate::module::HostValue;
 
 mod theme;
+mod types;
 use theme::host_theme;
 pub use theme::{HostTheme, set_host_theme};
+pub use types::{HostContext, WorkbenchColors, WorkbenchTheme};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct HostWindow(u64);
@@ -33,53 +35,6 @@ impl From<u64> for HostWindow {
     fn from(value: u64) -> Self {
         Self(value)
     }
-}
-
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct WorkbenchColors {
-    pub bg: String,
-    pub sky: String,
-    pub surface: String,
-    pub sidebar: String,
-    pub raised: String,
-    pub hover: String,
-    pub ink: String,
-    pub muted: String,
-    pub line: String,
-    pub accent: String,
-    pub action: String,
-    pub action_ink: String,
-    pub focus: String,
-    pub needs: String,
-    pub working: String,
-    pub failed: String,
-    pub idle: String,
-    pub added: String,
-    pub selection: String,
-    pub input: String,
-}
-
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct WorkbenchTheme {
-    pub id: String,
-    pub mode: String,
-    pub colors: WorkbenchColors,
-    pub css_vars: BTreeMap<String, String>,
-}
-
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct HostContext {
-    #[serde(skip_serializing_if = "Option::is_none")]
-    thread_id: Option<ThreadId>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    project_id: Option<ProjectId>,
-    focused: bool,
-    theme: String,
-    #[serde(skip)]
-    props: BTreeMap<PluginId, Value>,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -182,7 +137,7 @@ impl UiCx {
     }
 
     pub fn notify(&mut self) {
-        crate::runtime::host::notify_changed();
+        crate::runtime::changes::notify_changed();
     }
 
     pub fn emit(&mut self, event: HostUiEvent) {
@@ -505,5 +460,7 @@ impl HostUiState {
 }
 
 mod api;
+mod events;
 
-pub(crate) use api::{accepted, draft, emit, extend, set_draft};
+pub(crate) use api::{draft, extend, set_draft};
+pub(crate) use events::{accepted, emit};

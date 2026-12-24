@@ -1,6 +1,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
+use kg_core::{Runtime, WorkspaceHandle};
 use kg_domain::{OpError, PluginId};
 use serde_json::{Map, Value};
 
@@ -17,6 +18,8 @@ pub(crate) struct Bound<'a> {
     pub watcher: &'a kg_watch::Watcher,
     pub watches: &'a crate::runtime::watch::Watches,
     pub sidecar: &'a crate::sidecar::Sidecar,
+    pub workspace: WorkspaceHandle,
+    pub runtime: Runtime,
 }
 
 pub(crate) struct Values {
@@ -40,7 +43,14 @@ pub(crate) fn modules(
     data: &Path,
 ) -> Vec<(Gate, HostModule)> {
     let process = match bound {
-        Some(bound) => crate::process::module(bound.processes, bound.grant, bound.root, data),
+        Some(bound) => crate::process::module(
+            bound.processes,
+            bound.grant,
+            bound.root,
+            data,
+            &bound.workspace,
+            &bound.runtime,
+        ),
         None => HostModule::new("kagan/process").declarations(crate::process::DECLARATIONS),
     };
     let downloads = match bound {

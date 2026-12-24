@@ -4,12 +4,12 @@ use std::ops::{Deref, DerefMut};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, OnceLock, Weak};
 
-use async_channel::Sender;
 use kg_core::{Runtime, RuntimeTask, WorkspaceHandle};
 use kg_domain::PluginId;
 
+use crate::runtime::changes::notify_changed;
+
 use super::PluginHost;
-use super::engine::Engine;
 
 pub(crate) type ClipboardPng = Arc<dyn Fn(&PluginId, Vec<u8>) -> Result<(), String> + Send + Sync>;
 pub(crate) type OpenUrl = Arc<dyn Fn(&str) + Send + Sync>;
@@ -18,7 +18,7 @@ type ChangedHook = Arc<dyn Fn(&mut dyn std::any::Any) -> bool + Send + Sync>;
 pub(crate) struct Shared {
     pub(crate) state: HostState,
     pub(crate) runtime: Runtime,
-    pub(crate) engine: Engine,
+    pub(crate) engine: Mutex<Option<Box<dyn std::any::Any + Send>>>,
     pub(crate) clipboard_png: Mutex<Option<ClipboardPng>>,
     pub(crate) open_url: Mutex<Option<OpenUrl>>,
     pub(crate) refresh: Mutex<Option<Arc<dyn Fn() + Send + Sync>>>,
@@ -238,6 +238,15 @@ impl PluginHostHandle {
         }
     }
 
+    pub(crate) fn set_engine<E: Send + 'static>(&self, engine: E) {
+        *kg_process::lock(&self.shared.engine) = Some(Box::new(engine));
+    }
+
+    pub(crate) fn with_engine<E: 'static, R>(&self, work: impl FnOnce(&mut E) -> R) -> Option<R> {
+        let mut guard = kg_process::lock(&self.shared.engine);
+        guard.as_mut()?.downcast_mut::<E>().map(work)
+    }
+
     pub(crate) fn weak(&self) -> WeakHost {
         WeakHost(Arc::downgrade(&self.shared))
     }
@@ -276,7 +285,7 @@ impl PluginHostHandle {
             update(&mut state, &mut host)
         };
         if dirty.load(Ordering::Relaxed) {
-            let hook = kg_process::lock(&self.shared.changed).clone();
+            let hook = kg_process::lock(&self.shared.changed).as_ref().cloned();
             let handled = hook.as_ref().is_some_and(|hook| hook(cx));
             if !handled {
                 notify_changed();
@@ -338,7 +347,9 @@ impl PluginHostHandle {
     /// # Errors
     /// When no window is open or the clipboard hook refuses the bytes.
     pub fn write_clipboard_png(&self, plugin: &PluginId, bytes: Vec<u8>) -> Result<(), String> {
-        let hook = kg_process::lock(&self.shared.clipboard_png).clone();
+        let hook = kg_process::lock(&self.shared.clipboard_png)
+            .as_ref()
+            .cloned();
         match hook {
             Some(write) => write(plugin, bytes),
             None => Err("no kagan window is open".into()),
@@ -350,7 +361,7 @@ impl PluginHostHandle {
     }
 
     pub(crate) fn refresh(&self) {
-        let hook = kg_process::lock(&self.shared.refresh).clone();
+        let hook = kg_process::lock(&self.shared.refresh).as_ref().cloned();
         if let Some(refresh) = hook {
             refresh();
         }
@@ -365,7 +376,7 @@ impl PluginHostHandle {
 
     #[must_use]
     pub fn open_url(&self, url: &str) -> bool {
-        let hook = kg_process::lock(&self.shared.open_url).clone();
+        let hook = kg_process::lock(&self.shared.open_url).as_ref().cloned();
         match hook {
             Some(open) => {
                 open(url);
@@ -402,21 +413,4 @@ fn registry() -> &'static Mutex<Option<PluginHostHandle>> {
 
 fn current() -> Option<PluginHostHandle> {
     kg_process::lock(registry()).clone()
-}
-
-fn changes() -> &'static Mutex<Vec<Sender<()>>> {
-    static CHANGES: OnceLock<Mutex<Vec<Sender<()>>>> = OnceLock::new();
-    CHANGES.get_or_init(|| Mutex::new(Vec::new()))
-}
-
-#[must_use]
-pub fn subscribe_changes() -> async_channel::Receiver<()> {
-    let (sender, receiver) = async_channel::unbounded();
-    kg_process::lock(changes()).push(sender);
-    receiver
-}
-
-pub(crate) fn notify_changed() {
-    let mut listeners = kg_process::lock(changes());
-    listeners.retain(|listener| listener.try_send(()).is_ok());
 }

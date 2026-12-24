@@ -10,6 +10,7 @@ use crate::module::{HostArguments, HostError, HostModule};
 use crate::runtime::error_kind::UNLOADED;
 use futures::FutureExt as _;
 use futures::io::{AsyncRead, AsyncReadExt as _, AsyncWrite, AsyncWriteExt as _};
+use kg_core::{Runtime, WorkspaceHandle};
 use kg_process::Process;
 #[cfg(windows)]
 use kg_process::pathext;
@@ -21,7 +22,7 @@ pub(crate) use env::{EnvMode, ProgramOrigin, command, env_options};
 mod processes;
 pub(crate) use processes::Processes;
 
-use crate::area::{from_host, to_host, with_app};
+use crate::area::{from_host, to_host};
 use crate::manifest::{Env, Grant, KG_REFUSAL, Program, ProgramSource, is_kg};
 
 #[derive(Default, Deserialize)]
@@ -100,7 +101,7 @@ async fn pipes(
 
 // A granted program runs in the plugin's folder or a project folder, never in one the plugin made up.
 fn allowed_folder(
-    cx: &crate::runtime::host::PluginHostHandle,
+    workspace: &WorkspaceHandle,
     cwd: &Path,
     root: &Path,
     data_dir: &Path,
@@ -119,7 +120,6 @@ fn allowed_folder(
     if dunce::canonicalize(data_dir).is_ok_and(|data| wanted.starts_with(&data)) {
         return Ok(wanted);
     }
-    let workspace = cx.workspace();
     let listed = workspace
         .read(|workspace, _| {
             workspace
@@ -203,6 +203,7 @@ fn call(
     granted: &[Program],
     root: &Path,
     data_dir: &Path,
+    workspace: &WorkspaceHandle,
 ) -> Result<Call, HostError> {
     let program = arguments.string(0)?;
     let entry = granted
@@ -220,8 +221,7 @@ fn call(
         serde_json::from_value(from_host(arguments.value(1)?)).map_err(error)?;
     let options: RunOptions = parse(arguments)?;
     let wanted = options.cwd.unwrap_or_else(|| root.to_owned());
-    let cwd = with_app(|cx| allowed_folder(cx, &wanted, root, data_dir))
-        .and_then(|folder| folder.map_err(HostError::new))?;
+    let cwd = allowed_folder(workspace, &wanted, root, data_dir).map_err(HostError::new)?;
     let extra = env_options(&entry.allow_env, options.env.as_ref(), "run")?;
     let timeout = capped_timeout(options.timeout_ms)?;
     Ok(Call {
@@ -246,11 +246,15 @@ fn run(
     grant: &Grant,
     root: &Path,
     data_dir: &Path,
+    workspace: &WorkspaceHandle,
+    runtime: &Runtime,
 ) -> HostModule {
     let run_owner = owner.clone();
     let run = grant.powers.run.clone();
     let run_root = root.to_owned();
     let run_data = data_dir.to_owned();
+    let run_workspace = workspace.clone();
+    let run_runtime = runtime.clone();
     module.async_function("run", move |arguments| {
         let Call {
             program,
@@ -261,54 +265,51 @@ fn run(
             extra,
             input,
             timeout,
-        } = call(arguments, &run, &run_root, &run_data)?;
+        } = call(arguments, &run, &run_root, &run_data, &run_workspace)?;
         let (kill, killed) = async_channel::bounded(1);
         let (finish, exited) = async_channel::bounded::<()>(1);
-        let reply = with_app(|cx| {
-            let runtime = cx.runtime();
-            let timer_runtime = runtime.clone();
-            let (done, reply) = async_channel::bounded(1);
-            let key = run_owner.next_id();
-            run_owner.spawn(&runtime, key, kill, exited, async move {
-                let _finish = finish;
-                let outcome = async move {
-                    if killed.is_closed() {
-                        return Err(HostError::new(UNLOADED));
-                    }
-                    let mut process = Process::spawn(
-                        command(&program, origin, &args, &cwd, env, extra)?,
-                        Stdio::piped(),
-                        Stdio::piped(),
-                        Stdio::piped(),
-                    )
-                    .map_err(error)?;
-                    let child = process.child();
-                    let stdin = take_pipe(child.stdin.take(), "stdin")?;
-                    let stdout = take_pipe(child.stdout.take(), "stdout")?;
-                    let stderr = take_pipe(child.stderr.take(), "stderr")?;
-                    let status = async {
-                        let status = process.child().status().await.map_err(error)?;
-                        process.kill();
-                        Ok(status)
-                    };
-                    let output =
-                        async { Ok(to_host(pipes(stdin, stdout, stderr, status, input).await?)) }
-                            .fuse();
-                    let timer = timer_runtime.timer(timeout).fuse();
-                    let cancelled = killed.recv().fuse();
-                    futures::pin_mut!(output, timer, cancelled);
-                    futures::select_biased! {
-                        result = output => result,
-                        _ = cancelled => Err(HostError::new(UNLOADED)),
-                        () = timer => Err(HostError::new("process timed out")),
-                    }
+        let runtime = run_runtime.clone();
+        let timer_runtime = runtime.clone();
+        let (done, reply) = async_channel::bounded(1);
+        let key = run_owner.next_id();
+        run_owner.spawn(&runtime, key, kill, exited, async move {
+            let _finish = finish;
+            let outcome = async move {
+                if killed.is_closed() {
+                    return Err(HostError::new(UNLOADED));
                 }
-                .await;
-                // The caller may have stopped waiting.
-                let _ = done.send(outcome).await;
-            });
-            reply
-        })?;
+                let mut process = Process::spawn(
+                    command(&program, origin, &args, &cwd, env, extra)?,
+                    Stdio::piped(),
+                    Stdio::piped(),
+                    Stdio::piped(),
+                )
+                .map_err(error)?;
+                let child = process.child();
+                let stdin = take_pipe(child.stdin.take(), "stdin")?;
+                let stdout = take_pipe(child.stdout.take(), "stdout")?;
+                let stderr = take_pipe(child.stderr.take(), "stderr")?;
+                let status = async {
+                    let status = process.child().status().await.map_err(error)?;
+                    process.kill();
+                    Ok(status)
+                };
+                let output =
+                    async { Ok(to_host(pipes(stdin, stdout, stderr, status, input).await?)) }
+                        .fuse();
+                let timer = timer_runtime.timer(timeout).fuse();
+                let cancelled = killed.recv().fuse();
+                futures::pin_mut!(output, timer, cancelled);
+                futures::select_biased! {
+                    result = output => result,
+                    _ = cancelled => Err(HostError::new(UNLOADED)),
+                    () = timer => Err(HostError::new("process timed out")),
+                }
+            }
+            .await;
+            // The caller may have stopped waiting.
+            let _ = done.send(outcome).await;
+        });
         Ok(async move { reply.recv().await.map_err(error)? })
     })
 }
@@ -320,6 +321,8 @@ pub(crate) fn module(
     grant: &Grant,
     root: &Path,
     data_dir: &Path,
+    workspace: &WorkspaceHandle,
+    runtime: &Runtime,
 ) -> HostModule {
     run(
         HostModule::new("kagan/process").declarations(DECLARATIONS),
@@ -327,6 +330,8 @@ pub(crate) fn module(
         grant,
         root,
         data_dir,
+        workspace,
+        runtime,
     )
 }
 

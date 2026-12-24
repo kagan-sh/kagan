@@ -2,10 +2,13 @@ pub(crate) mod area;
 pub(crate) mod ask;
 pub(crate) mod atomic;
 pub(crate) mod browser;
+pub(crate) mod changes;
 pub(crate) mod chat;
 pub(crate) mod clipboard;
 pub(crate) mod commands;
+pub(crate) mod context;
 pub(crate) mod database;
+pub(crate) mod dispatch;
 pub(crate) mod downloads;
 pub(crate) mod error_kind;
 pub(crate) mod fetch;
@@ -15,6 +18,7 @@ pub(crate) mod host;
 pub(crate) mod jobs;
 #[cfg(not(any(test, feature = "test")))]
 pub(crate) mod keychain;
+pub(crate) mod tasks;
 #[cfg(all(target_os = "macos", any(test, feature = "test")))]
 use apple_native_keyring_store as _;
 #[cfg(all(windows, any(test, feature = "test")))]

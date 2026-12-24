@@ -8,7 +8,7 @@ use crate::design::geometry::pages::TOAST_MAX_WIDTH;
 use crate::kagan::screen::state::Center;
 use crate::theme::{SpaceStep, TypeScale as _, space};
 
-use crate::plugins::RunCommand;
+use crate::run_command::RunCommand;
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 use gpui::{

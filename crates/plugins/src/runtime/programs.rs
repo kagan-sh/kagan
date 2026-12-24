@@ -4,7 +4,10 @@ use crate::module::{HostArguments, HostError, HostModule, HostValue};
 use kg_domain::{Op, OpResult, ProgramOp, ProgramSource};
 use serde::{Deserialize, Serialize};
 
-use crate::area::{argument, awaited, dispatch, error, to_host, with_app};
+use crate::area::{argument, error, to_host};
+use crate::runtime::context::with_app;
+use crate::runtime::dispatch::dispatch;
+use crate::runtime::tasks::awaited;
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]

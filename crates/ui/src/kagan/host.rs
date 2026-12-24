@@ -9,7 +9,7 @@ use gpui::{App, Context, Window};
 use kg_domain::{PluginId, SurfaceOp};
 
 use crate::HostClient;
-use crate::plugins::RunCommand;
+use crate::run_command::RunCommand;
 use kg_plugins::{Follows, HostUi, HostUiEvent, PluginHost};
 use serde_json::Value;
 
@@ -18,7 +18,7 @@ impl Kagan {
         // The plugin host starts after the UI's own setup, so the key bindings for its commands are
         // installed here, once the host exists. Installing them again does nothing.
         crate::plugins::init(cx);
-        let notify = crate::plugins::notify_entity(cx);
+        let notify = crate::plugin_notify::notify_entity(cx);
         if self.slots.plugin_watch.is_none()
             && let Some(strip) = kg_plugins::PluginStrip::global(cx)
         {

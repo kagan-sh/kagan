@@ -6,6 +6,8 @@ use std::time::{Duration, Instant};
 use kg_script::{CallId, HostModule, HostModules, Limits, Script};
 
 use super::*;
+use crate::module::HostValue;
+use crate::runtime::host::bridge::on_worker;
 
 #[test]
 fn tokio_runtime_runs_blocking_host_work_off_worker_threads() {

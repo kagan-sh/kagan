@@ -1,16 +1,18 @@
 use std::future::Future;
 
-use async_channel::Sender;
 use kg_domain::{Op, PluginId, ProjectId, ThreadId, ThreadOp};
 use serde::Deserialize;
 use serde_json::Value;
 
-use super::{HostUi, HostUiEvent, ReviewComment, ToastAction};
-use crate::area::{awaited, error, from_host, to_host, with_app};
+use super::events::{accepted, emit_ui, receive_ui, ui};
+use super::{HostUiEvent, ReviewComment, ToastAction};
+use crate::area::{error, from_host, to_host};
 use crate::authoring::contributions::StatusContribution;
 use crate::module::{HostArguments, HostError, HostModule, HostValue};
+use crate::runtime::context::with_app;
 use crate::runtime::error_kind::UNLOADED;
 use crate::runtime::host::PluginHostHandle;
+use crate::runtime::tasks::awaited;
 
 pub(crate) fn extend(
     module: HostModule,
@@ -418,42 +420,6 @@ fn context_functions(module: HostModule, plugin: &PluginId) -> HostModule {
             });
             Ok(async move { receiver.recv().await.map_err(|_| HostError::new(UNLOADED)) })
         })
-}
-
-fn ui() -> Result<HostUi, HostError> {
-    HostUi::global(&()).ok_or_else(|| HostError::new("the plugin UI host is unavailable"))
-}
-
-pub(crate) fn emit(event: HostUiEvent) -> Result<(), HostError> {
-    let ui = ui()?;
-    ui.emit(event);
-    Ok(())
-}
-
-fn emit_ui<T>(
-    build: impl FnOnce(Sender<Result<T, String>>) -> Result<HostUiEvent, HostError>,
-) -> Result<async_channel::Receiver<Result<T, String>>, HostError> {
-    let (reply, replied) = async_channel::bounded(1);
-    let event = build(reply)?;
-    emit(event)?;
-    Ok(replied)
-}
-
-async fn receive_ui<T>(
-    receiver: async_channel::Receiver<Result<T, String>>,
-) -> Result<T, HostError> {
-    receiver
-        .recv()
-        .await
-        .map_err(|_| HostError::new("no kagan window is open"))?
-        .map_err(HostError::new)
-}
-
-pub(crate) async fn accepted(
-    receiver: async_channel::Receiver<Result<(), String>>,
-) -> Result<HostValue, HostError> {
-    receive_ui(receiver).await?;
-    Ok(HostValue::Null)
 }
 
 #[cfg(test)]

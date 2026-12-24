@@ -4,7 +4,7 @@ use std::sync::Arc;
 use kg_domain::{OpError, PluginId};
 use serde_json::Value;
 
-use super::engine::{LoadRequest, Started};
+use super::engine::{Engine, LoadRequest, Started};
 use super::{Active, HostCx, Loaded, Loading, PluginHost, PluginHostHandle, failed_earlier};
 use crate::discover::Schema;
 use crate::jobs::Jobs;
@@ -206,7 +206,14 @@ impl PluginHost {
             secrets: self.secrets.clone(),
             status: active.manifest.ui.status.clone(),
         };
-        let reply = cx.handle().shared.engine.submit(request);
+        let Some(reply) = cx
+            .handle()
+            .with_engine::<Engine, _>(|engine| engine.submit(request))
+        else {
+            return kg_core::RuntimeTask::ready(Err(OpError::Failed(
+                "the plugin engine is unavailable".into(),
+            )));
+        };
         let handle = cx.handle().clone();
         let loading_id = id.clone();
         cx.handle()

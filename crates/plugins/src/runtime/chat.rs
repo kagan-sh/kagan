@@ -9,10 +9,11 @@ use kg_domain::{
 };
 use serde::Deserialize;
 
-use crate::area::{
-    argument, awaited, dispatch, dispatch_plugin, error, optional, to_host, with_app,
-};
+use crate::area::{argument, error, optional, to_host};
+use crate::runtime::context::with_app;
+use crate::runtime::dispatch::{dispatch, dispatch_plugin};
 use crate::runtime::host::PluginHostHandle;
+use crate::runtime::tasks::awaited;
 use crate::threads::{EventsOptions, chat};
 
 // `items` reads 100 a call when the caller names no limit, and refuses more than 200.

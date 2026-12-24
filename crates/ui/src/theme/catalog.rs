@@ -537,7 +537,7 @@ pub(crate) fn follow_plugins(cx: &mut App) {
     if PluginHost::try_global(cx).is_none() {
         return;
     }
-    let notify = crate::plugins::notify_entity(cx);
+    let notify = crate::plugin_notify::notify_entity(cx);
     owner.update(cx, |state, cx| {
         if state.plugins_changed.is_none() {
             state.plugins_changed = Some(cx.observe(&notify, |state, _, cx| {

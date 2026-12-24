@@ -9,17 +9,22 @@ use serde_json::{Map, Value};
 use crate::discover::Schema;
 use crate::jobs::Jobs;
 use crate::manifest::{AgentChoice, Grant, Manifest};
-use crate::{Contributions, DropPages, HostUi, Result, downloads, index, process, secret};
+use crate::{Contributions, DropPages, Result, downloads, index, process, secret};
+use driver::Driver;
 
 mod activation;
 mod boot;
+pub(crate) mod bridge;
 mod dispatch;
+mod driver;
 pub(crate) mod engine;
 mod events;
 mod handle;
+mod lifecycle;
 mod loading;
 mod plugin_commands;
 mod status;
+mod support;
 mod tools;
 mod views;
 
@@ -32,10 +37,10 @@ pub(crate) use activation::{activate, start};
 pub use boot::{init, init_safe_mode};
 #[cfg(test)]
 pub(crate) use dispatch::dispatch;
-pub(crate) use engine::Bridge;
-pub use handle::{HostCx, PluginHostHandle, subscribe_changes};
-pub(crate) use handle::{WeakHost, notify_changed};
+pub(crate) use handle::WeakHost;
+pub use handle::{HostCx, PluginHostHandle};
 pub(crate) use status::load_status;
+pub(crate) use support::{hold, record};
 #[cfg(test)]
 pub(crate) use tools::instruct;
 
@@ -113,29 +118,6 @@ pub(crate) enum Hold {
     Activation,
     Lifecycle,
     PreviewStart,
-}
-
-#[cfg(test)]
-pub(crate) async fn hold<C: ?Sized>(host: &PluginHostHandle, which: Hold, _cx: &C) -> bool {
-    let Some(hold) = host.update(&mut (), |host, _| host.holds.remove(&which)) else {
-        return false;
-    };
-    let _ = hold.recv().await;
-    true
-}
-
-#[cfg(not(test))]
-pub(crate) async fn hold<C: ?Sized>(_host: &PluginHostHandle, _which: Hold, _cx: &C) -> bool {
-    false
-}
-
-pub(crate) fn record<C: ?Sized>(
-    host: &PluginHostHandle,
-    id: &PluginId,
-    cx: &C,
-) -> Result<kg_domain::Plugin> {
-    host.read_with(cx, |host, _| host.records.get(id).cloned())
-        .ok_or_else(|| OpError::NotFound(format!("plugin {id} is not installed")))
 }
 
 pub(crate) struct RunningCommand {
@@ -217,7 +199,7 @@ pub(crate) struct Loading {
 // Kept apart from the other settings so `host.settings()` never shows them. `None` until picked.
 pub(crate) type Agents = Arc<Mutex<BTreeMap<String, Option<AgentChoice>>>>;
 pub(crate) struct Loaded {
-    pub(crate) _driver: crate::runtime::host::engine::Driver,
+    pub(crate) _driver: Driver,
     pub(crate) jobs: Arc<Jobs>,
     pub(crate) processes: Arc<process::Processes>,
     pub(crate) downloads: downloads::Downloads,
@@ -241,14 +223,6 @@ pub enum MountError {
 }
 
 impl PluginHost {
-    pub(crate) fn mark_started(&mut self, cx: &mut HostCx) {
-        self.started = true;
-        for waiter in self.started_waiters.drain(..) {
-            let _ = waiter.send(());
-        }
-        cx.notify();
-    }
-
     pub(crate) fn close(&mut self) {
         self.previews.quit_all();
         for active in self.active.values_mut() {
@@ -396,27 +370,6 @@ impl PluginHost {
                 let _closed = finished.recv().await;
             }))
             .await;
-        }
-    }
-
-    pub(crate) fn unload(&mut self, id: &PluginId, _cx: &mut HostCx) {
-        self.running_commands.remove(id);
-        self.command_states.remove(id);
-        if let Some(strip) = crate::PluginStrip::global(&()) {
-            strip.clear_id(id);
-        }
-        if let Some(ui) = HostUi::global(&()) {
-            ui.unload(id);
-        }
-        let watcher = self.watcher.clone();
-        if let Some(active) = self.active.get_mut(id) {
-            drop(active.loading.take());
-            if let Some(loaded) = active.loaded.take() {
-                loaded.jobs.close();
-                loaded.downloads.close();
-                loaded.watches.close(&watcher);
-                loaded.processes.close();
-            }
         }
     }
 }

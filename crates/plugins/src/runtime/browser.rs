@@ -1,7 +1,8 @@
 use crate::module::{HostArguments, HostError, HostModule};
 use kg_domain::{BrowserOp, Op, ThreadId};
 
-use crate::area::{argument, dispatch, error, from_host};
+use crate::area::{argument, error, from_host};
+use crate::runtime::dispatch::dispatch;
 
 type Build = fn(&HostArguments) -> Result<BrowserOp, HostError>;
 

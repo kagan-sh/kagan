@@ -3,11 +3,12 @@ use std::future::Future;
 use kg_domain::{OpError, PluginId};
 use serde_json::Value;
 
-use crate::area::{from_host, to_host, with_app};
+use crate::area::{from_host, to_host};
 use crate::ask::ask;
 use crate::host::PluginHostHandle;
 use crate::jobs::Job;
 use crate::module::{HostArguments, HostError, HostValue};
+use crate::runtime::context::with_app;
 
 pub(crate) const CALL_CAP: usize = 64 * 1024;
 
