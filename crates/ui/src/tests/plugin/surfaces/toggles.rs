@@ -210,6 +210,86 @@ fn right(bounds: Bounds<Pixels>) -> f32 {
     f32::from(bounds.origin.x + bounds.size.width)
 }
 
+fn move_thread(cx: &mut TestAppContext, id: &ThreadId, project: &kg_domain::Project) {
+    run(
+        cx,
+        Op::Thread(ThreadOp::Move {
+            id: id.clone(),
+            project_id: project.id.clone(),
+        }),
+    )
+    .unwrap();
+}
+
+fn header_widths(cx: &mut TestAppContext, window: gpui::AnyWindowHandle, plugin: &str) -> Vec<f32> {
+    ["first", "second", "third", "actions"]
+        .iter()
+        .map(|id| {
+            let id = if *id == "actions" {
+                "thread-actions-trigger".to_owned()
+            } else {
+                format!("header/{plugin}/{id}")
+            };
+            f32::from(bounds_of(cx, window, &id).size.width)
+        })
+        .collect()
+}
+
+fn assert_header_fits(
+    cx: &mut TestAppContext,
+    window: gpui::AnyWindowHandle,
+    case: &str,
+    ids: &[String],
+    natural: &[f32],
+    whole: f32,
+) {
+    let header = bounds_of(cx, window, "page-header");
+    let mut before = f32::from(header.origin.x);
+    for (index, id) in ids.iter().enumerate() {
+        let bounds = bounds_of(cx, window, id);
+        assert_eq!(
+            clipped_of(cx, window, id),
+            bounds,
+            "{case}: {id} is clipped"
+        );
+        assert!(
+            f32::from(bounds.origin.x) >= before - 0.5,
+            "{case}: {id} starts at {} before the previous ends at {before}",
+            f32::from(bounds.origin.x)
+        );
+        assert!(
+            bounds.size.height.as_f32() <= crate::design::fixed::HEADER_HEIGHT + 0.5,
+            "{case}: {id} is taller than the header"
+        );
+        if index >= 2 {
+            assert!(
+                bounds.size.width.as_f32() >= natural[index - 2] - 0.5,
+                "{case}: {id} shrank from {} to {}",
+                natural[index - 2],
+                bounds.size.width.as_f32()
+            );
+        } else if index == 0 {
+            assert!(
+                bounds.size.width.as_f32()
+                    >= crate::design::geometry::shell::HEADER_TITLE_MIN_W - 0.5,
+                "{case}: the title is {} points, below its minimum",
+                bounds.size.width.as_f32()
+            );
+        }
+        before = right(bounds);
+    }
+    assert!(
+        before <= right(header) + 0.5,
+        "{case}: the header ends at {} past its edge at {}",
+        before,
+        right(header)
+    );
+    assert!(
+        f32::from(bounds_of(cx, window, "thread-title").size.width) < whole,
+        "{case}: the long title did not shorten"
+    );
+}
+
 #[gpui::test]
 fn three_header_commands_fit_a_narrow_header_with_the_panels_open(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open_with_plugins_then(cx, install_toggles);
@@ -233,17 +313,7 @@ fn three_header_commands_fit_a_narrow_header_with_the_panels_open(cx: &mut TestA
     std::fs::create_dir_all(&long_dir).unwrap();
     let short = add_project(cx, &short_dir);
     let long = add_project(cx, &long_dir);
-    let move_to = |cx: &mut TestAppContext, project: &kg_domain::Project| {
-        run(
-            cx,
-            Op::Thread(ThreadOp::Move {
-                id: thread.clone(),
-                project_id: project.id.clone(),
-            }),
-        )
-        .unwrap();
-    };
-    move_to(cx, &long);
+    move_thread(cx, &thread, &long);
     wait_until(cx, |cx| {
         value_of(cx, window, "thread-place").is_some_and(|place| place.starts_with("ppp"))
     });
@@ -252,20 +322,7 @@ fn three_header_commands_fit_a_narrow_header_with_the_panels_open(cx: &mut TestA
         (place - crate::design::fixed::HEADER_PROJECT).abs() < 1.,
         "the long place paints {place} points at a wide window, not its cap"
     );
-    let widths = |cx: &mut TestAppContext, plugin: &str| -> Vec<f32> {
-        ["first", "second", "third", "actions"]
-            .iter()
-            .map(|id| {
-                let id = if *id == "actions" {
-                    "thread-actions-trigger".to_owned()
-                } else {
-                    format!("header/{plugin}/{id}")
-                };
-                f32::from(bounds_of(cx, window, &id).size.width)
-            })
-            .collect()
-    };
-    let word_widths = widths(cx, PLUGIN);
+    let word_widths = header_widths(cx, window, PLUGIN);
     run(
         cx,
         Op::Plugin(PluginOp::Disable {
@@ -274,7 +331,7 @@ fn three_header_commands_fit_a_narrow_header_with_the_panels_open(cx: &mut TestA
     )
     .unwrap();
     wait_until(cx, |cx| shows(cx, window, &format!("header/{ICONS}/first")));
-    let icon_widths = widths(cx, ICONS);
+    let icon_widths = header_widths(cx, window, ICONS);
     run(
         cx,
         Op::Plugin(PluginOp::Enable {
@@ -284,7 +341,7 @@ fn three_header_commands_fit_a_narrow_header_with_the_panels_open(cx: &mut TestA
     .unwrap();
     wait_until(cx, |cx| shows(cx, window, HEADER_FIRST));
 
-    move_to(cx, &short);
+    move_thread(cx, &thread, &short);
     narrow(cx, window);
     show_panels(cx, window);
     wait_until(cx, |cx| shows(cx, window, HEADER_FIRST));
@@ -306,7 +363,7 @@ fn three_header_commands_fit_a_narrow_header_with_the_panels_open(cx: &mut TestA
             )
             .unwrap();
         }
-        move_to(cx, project);
+        move_thread(cx, &thread, project);
         let expected = project.name.clone();
         let ids = [
             "thread-title".to_owned(),
@@ -323,50 +380,6 @@ fn three_header_commands_fit_a_narrow_header_with_the_panels_open(cx: &mut TestA
                 && value_of(cx, window, "thread-place")
                     .is_some_and(|place| place.starts_with(&expected))
         });
-        let header = bounds_of(cx, window, "page-header");
-        let mut before = f32::from(header.origin.x);
-        for (index, id) in ids.iter().enumerate() {
-            let bounds = bounds_of(cx, window, id);
-            assert_eq!(
-                clipped_of(cx, window, id),
-                bounds,
-                "{case}: {id} is clipped"
-            );
-            assert!(
-                f32::from(bounds.origin.x) >= before - 0.5,
-                "{case}: {id} starts at {} before the previous ends at {before}",
-                f32::from(bounds.origin.x)
-            );
-            assert!(
-                bounds.size.height.as_f32() <= crate::design::fixed::HEADER_HEIGHT + 0.5,
-                "{case}: {id} is taller than the header"
-            );
-            if index >= 2 {
-                assert!(
-                    bounds.size.width.as_f32() >= natural[index - 2] - 0.5,
-                    "{case}: {id} shrank from {} to {}",
-                    natural[index - 2],
-                    bounds.size.width.as_f32()
-                );
-            } else if index == 0 {
-                assert!(
-                    bounds.size.width.as_f32()
-                        >= crate::design::geometry::shell::HEADER_TITLE_MIN_W - 0.5,
-                    "{case}: the title is {} points, below its minimum",
-                    bounds.size.width.as_f32()
-                );
-            }
-            before = right(bounds);
-        }
-        assert!(
-            before <= right(header) + 0.5,
-            "{case}: the header ends at {} past its edge at {}",
-            before,
-            right(header)
-        );
-        assert!(
-            f32::from(bounds_of(cx, window, "thread-title").size.width) < whole,
-            "{case}: the long title did not shorten"
-        );
+        assert_header_fits(cx, window, case, &ids, natural, whole);
     }
 }
