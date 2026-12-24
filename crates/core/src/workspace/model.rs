@@ -44,6 +44,10 @@ pub(crate) enum Hold {
     Read,
     Vacuum,
     Refresh,
+    EditTarget,
+    TurnEnd,
+    Rewind,
+    Restart,
 }
 
 #[cfg(any(test, feature = "test"))]

@@ -31,6 +31,8 @@ pub(crate) use archive::sweep_archived;
 
 #[cfg(test)]
 pub(crate) use acp::command::resolve_acp;
+#[cfg(test)]
+pub(crate) use fork::release_edit;
 pub(crate) use gitdir::linked_git_common_dir;
 pub(crate) use halt::{retire, stop};
 pub(crate) use interaction::{Ask, answer, cancel, clear_pending};

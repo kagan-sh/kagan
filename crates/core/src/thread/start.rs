@@ -32,6 +32,8 @@ pub(crate) async fn start_again(handle: &WorkspaceHandle, id: ThreadId) -> Resul
     if blocked {
         return Err(OpError::Invalid("the program is still running".into()));
     }
+    let stops = super::halt::stops(handle, &id)?;
+    handle.hold(crate::workspace::Hold::Restart).await;
     let database = handle.database()?;
     let folder = record.environment_id.clone();
     let ready = match folder {
@@ -44,6 +46,11 @@ pub(crate) async fn start_again(handle: &WorkspaceHandle, id: ThreadId) -> Resul
     if !ready {
         return Err(OpError::Invalid(
             "its folder is not ready; restore it with kg environment restore first".into(),
+        ));
+    }
+    if super::halt::stops(handle, &id)? != stops {
+        return Err(OpError::Failed(
+            "the agent was stopped while starting".into(),
         ));
     }
     status(handle, &id, ThreadStatus::Starting).await?;

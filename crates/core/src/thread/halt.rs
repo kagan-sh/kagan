@@ -7,6 +7,15 @@ use super::run_state::{Run, Shown, StopReason};
 use super::status::{settle, status};
 
 pub(crate) async fn stop(handle: &WorkspaceHandle, id: &ThreadId) -> Result<()> {
+    handle.update(|workspace, _| workspace.run_mut(id).stops += 1)?;
+    end(handle, id).await
+}
+
+pub(super) fn stops(handle: &WorkspaceHandle, id: &ThreadId) -> Result<u64> {
+    handle.update(|workspace, _| workspace.run_mut(id).stops)
+}
+
+pub(super) async fn end(handle: &WorkspaceHandle, id: &ThreadId) -> Result<()> {
     let (running, starting, turn_open) = handle.read_thread(id, |thread| {
         (
             thread.running(),

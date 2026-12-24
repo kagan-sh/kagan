@@ -194,7 +194,8 @@ pub(super) async fn turn_done(
     handle.wake_watch()?;
     // The turn is closed, and the front row stays put until it goes, so a send that lands now waits
     // behind it instead of opening the next turn first.
-    queue::begin_drain(handle, id);
+    let ending = queue::begin_end(handle, id);
+    handle.hold(crate::workspace::Hold::TurnEnd).await;
     // A question the agent asked and left behind is about a turn that is over: the card goes.
     let ended = withdraw_questions(handle, id).await;
     let ended = match ended {
@@ -202,6 +203,7 @@ pub(super) async fn turn_done(
         Err(error) => Err(error),
     };
     // The turn is over, so the oldest message written during it goes now, once.
+    drop(ending);
     queue::drain(handle, id).await;
     ended
 }
