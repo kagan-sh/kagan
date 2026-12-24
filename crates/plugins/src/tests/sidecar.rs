@@ -23,8 +23,8 @@ use super::plugin_disable;
 #[cfg(unix)]
 use super::run;
 use super::{
-    Port, dispatched, free_port, installed_at, listen, open, sample_manifest, settled, thread,
-    write_plugin,
+    Port, dispatched, free_port, installed_at, listen, open, real_host, real_script_plugin,
+    sample_manifest, settled, thread, write_plugin,
 };
 
 const ID: &str = "dev.test.echo";
@@ -1012,4 +1012,69 @@ fn windows_sidecar_starts_a_cmd_and_kills_it(cx: &mut TestAppContext) {
     assert!(
         output.is_ok_and(|output| !String::from_utf8_lossy(&output.stdout).contains(&pid.to_string()))
     );
+}
+
+#[cfg(unix)]
+#[test]
+fn quitting_during_a_load_kills_the_sidecar_it_started() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    struct Kill(String);
+    impl Drop for Kill {
+        fn drop(&mut self) {
+            let _ = std::process::Command::new("kill")
+                .args(["-9", &self.0])
+                .stderr(std::process::Stdio::null())
+                .status();
+        }
+    }
+
+    let mut port = free_port();
+    let number = port.number();
+    let script = format!(
+        r#"
+import * as sidecar from "kagan/sidecar";
+sidecar.start("tree.sh", [], {{ port: {number} }}).catch(() => {{}});
+const end = Date.now() + 1500; while (Date.now() < end) {{}}
+"#
+    );
+    let dir = real_script_plugin(
+        "dev.test.quit",
+        &json!({ "powers": {
+            "fetch": [{ "host": format!("http://127.0.0.1:{number}"), "methods": ["GET"] }],
+            "sidecar": [{ "program": "tree.sh", "ports": [number], "allowEnv": [] }] } }),
+        &script,
+    );
+    let live = real_host(&[installed_at(dir.path())]);
+    let id = PluginId("dev.test.quit".into());
+    let data = live.host.read(&()).plugin_data(&id);
+    std::fs::create_dir_all(&data).unwrap();
+    std::fs::write(data.join("tree.sh"), "#!/bin/sh\necho $$ > pid\nsleep 60\n").unwrap();
+    std::fs::set_permissions(data.join("tree.sh"), std::fs::Permissions::from_mode(0o755)).unwrap();
+    port.release();
+    let load = live.host.update(&mut (), |host, cx| host.load(&id, cx));
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let pid = loop {
+        if let Ok(text) = std::fs::read_to_string(data.join("pid"))
+            && !text.trim().is_empty()
+        {
+            break text.trim().to_owned();
+        }
+        assert!(Instant::now() < deadline, "the sidecar never wrote its pid");
+        std::thread::sleep(Duration::from_millis(10));
+    };
+    let _kill = Kill(pid.clone());
+    futures::executor::block_on(live.host.quit());
+    let deadline = Instant::now() + Duration::from_secs(2);
+    while super::alive(&pid) && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let alive_after_quit = super::alive(&pid);
+    drop(load);
+    let reloaded = live.host.update(&mut (), |host, cx| host.load(&id, cx));
+    assert!(
+        futures::executor::block_on(reloaded).is_err(),
+        "a load was accepted after quit"
+    );
+    assert!(!alive_after_quit, "sidecar {pid} outlived quit during load");
 }

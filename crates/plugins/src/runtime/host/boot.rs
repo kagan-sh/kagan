@@ -60,7 +60,10 @@ fn new_host(
     runtime: Runtime,
     safe_mode: bool,
     subscription: kg_core::EventSubscription,
-) -> PluginHostHandle {
+) -> Result<PluginHostHandle> {
+    let ordered = kg_core::OrderedRuntime::new(&runtime).map_err(|error| {
+        kg_domain::OpError::Failed(format!("the plugin host cannot start: {error}"))
+    })?;
     let data_dir = data_dir.to_path_buf();
     let engine = Engine::new(&runtime);
     let state = PluginHost {
@@ -88,6 +91,7 @@ fn new_host(
         next_activation: 0,
         next_generation: 0,
         permits: BTreeMap::new(),
+        quitting: false,
         drop_pages: None,
         window_keys: Vec::new(),
         _events: subscription,
@@ -97,6 +101,7 @@ fn new_host(
     let host = PluginHostHandle::new(Shared {
         state: super::handle::HostState::new(state),
         runtime,
+        ordered,
         engine: Mutex::new(None),
         clipboard_png: Mutex::new(None),
         open_url: Mutex::new(None),
@@ -104,7 +109,7 @@ fn new_host(
         changed: Mutex::new(None),
     });
     host.set_engine(engine);
-    host
+    Ok(host)
 }
 
 fn init_inner(
@@ -128,7 +133,10 @@ fn init_inner(
             let _ = sent.try_send((event.clone(), project_id.clone()));
         }
     });
-    let host = new_host(workspace, &data_dir, runtime, safe_mode, subscription);
+    let host = match new_host(workspace, &data_dir, runtime, safe_mode, subscription) {
+        Ok(host) => host,
+        Err(error) => return RuntimeTask::ready(Err(error)),
+    };
     host.set_current();
     let (requests, incoming) = async_channel::unbounded::<PendingRequest>();
     let plugin_dispatch: kg_core::PluginDispatch = {

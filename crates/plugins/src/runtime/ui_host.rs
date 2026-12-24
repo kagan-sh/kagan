@@ -119,9 +119,7 @@ pub struct ReviewComment {
     pub text: String,
 }
 
-pub struct UiCx {
-    emitted: Vec<HostUiEvent>,
-}
+pub struct UiCx;
 
 impl std::fmt::Debug for UiCx {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -131,28 +129,20 @@ impl std::fmt::Debug for UiCx {
 
 impl UiCx {
     pub(crate) fn new() -> Self {
-        Self {
-            emitted: Vec::new(),
-        }
+        Self
     }
 
     pub fn notify(&mut self) {
         crate::runtime::changes::notify_changed();
     }
-
-    pub fn emit(&mut self, event: HostUiEvent) {
-        self.emitted.push(event);
-    }
 }
 
-type EventHook = Arc<dyn Fn(&mut dyn std::any::Any, HostUiEvent) -> bool + Send + Sync>;
 type Listener = Arc<dyn Fn(HostUiEvent) + Send + Sync>;
 
 #[derive(Clone)]
 pub struct HostUi {
     shared: Arc<Mutex<HostUiState>>,
     listeners: Arc<Mutex<Vec<Listener>>>,
-    hook: Arc<Mutex<Option<EventHook>>>,
 }
 
 pub struct HostUiRead<'a> {
@@ -207,7 +197,6 @@ impl HostUi {
                 theme: None,
             })),
             listeners: Arc::new(Mutex::new(Vec::new())),
-            hook: Arc::new(Mutex::new(None)),
         }
     }
 
@@ -226,43 +215,25 @@ impl HostUi {
         }
     }
 
-    pub fn update<C: std::any::Any, R>(
+    pub fn update<C: ?Sized, R>(
         &self,
-        cx: &mut C,
+        _cx: &mut C,
         update: impl FnOnce(&mut HostUiState, &mut UiCx) -> R,
     ) -> R {
         let mut state = kg_process::lock(&self.shared);
-        let mut ui = UiCx {
-            emitted: Vec::new(),
-        };
-        let result = update(&mut state, &mut ui);
-        let emitted = std::mem::take(&mut ui.emitted);
-        drop(state);
-        let hook = kg_process::lock(&self.hook).clone();
-        for event in emitted {
-            if !hook.as_ref().is_some_and(|hook| hook(cx, event.clone())) {
-                self.emit(event);
-            }
-        }
-        result
+        let mut ui = UiCx::new();
+        update(&mut state, &mut ui)
     }
 
     pub fn on_event(&self, listener: impl Fn(HostUiEvent) + Send + Sync + 'static) {
         kg_process::lock(&self.listeners).push(Arc::new(listener));
     }
 
-    pub fn set_event_hook(
-        &self,
-        hook: impl Fn(&mut dyn std::any::Any, HostUiEvent) -> bool + Send + Sync + 'static,
-    ) {
-        *kg_process::lock(&self.hook) = Some(Arc::new(hook));
-    }
-
     pub(crate) fn unload(&self, plugin: &PluginId) {
         kg_process::lock(&self.shared).unload(plugin);
     }
 
-    pub(crate) fn emit(&self, event: HostUiEvent) {
+    pub fn emit(&self, event: HostUiEvent) {
         let listeners: Vec<_> = kg_process::lock(&self.listeners).clone();
         let Some((last, rest)) = listeners.split_last() else {
             return;
@@ -360,8 +331,6 @@ impl HostUiState {
         self.front == Some(window)
     }
 
-    /// The thread and project a window's plugin context names, or `None` when the window is not
-    /// known to the host.
     #[cfg(any(test, feature = "test"))]
     #[must_use]
     pub fn window_thread(
@@ -404,7 +373,6 @@ impl HostUiState {
         if let Some(waiters) = self.waiting.remove(plugin) {
             let context = self.context_for(plugin);
             for waiting in waiters {
-                // A waiter that went away has nothing to wake.
                 let _ = waiting.try_send(context.clone());
             }
         }
@@ -452,7 +420,6 @@ impl HostUiState {
         for (plugin, waiters) in waiting {
             let context = self.context_for(&plugin);
             for waiting in waiters {
-                // A waiter that went away has nothing to wake.
                 let _ = waiting.try_send(context.clone());
             }
         }

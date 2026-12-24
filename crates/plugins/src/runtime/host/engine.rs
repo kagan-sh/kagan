@@ -36,6 +36,7 @@ pub(crate) struct LoadRequest {
     pub(crate) settings: std::sync::Arc<Mutex<Map<String, Value>>>,
     pub(crate) secrets: crate::secret::Store,
     pub(crate) status: Option<crate::authoring::contributions::StatusContribution>,
+    pub(crate) generation: u64,
 }
 
 pub(crate) struct Started {
@@ -138,6 +139,7 @@ struct StartedScript {
 
 fn load_and_start(request: LoadRequest, reply: &async_channel::Sender<Result<Started, String>>) {
     let Some(host) = request.host.upgrade() else {
+        request.sidecar.close();
         request.processes.close();
         request.downloads.close();
         let _ = reply.try_send(Err("the plugin host is closed".into()));
@@ -177,6 +179,7 @@ fn load_and_start(request: LoadRequest, reply: &async_channel::Sender<Result<Sta
                 .is_ok();
         }
         Err(error) => {
+            request.sidecar.close();
             request.processes.close();
             request.downloads.close();
             request.watches.close(&request.watcher);
@@ -204,6 +207,7 @@ fn start_script(host: &PluginHostHandle, request: &LoadRequest) -> Result<Starte
             settings: request.settings.clone(),
             secrets: request.secrets.clone(),
             status: request.status.clone(),
+            generation: request.generation,
         },
         &request.jobs,
         Some(&bound),
@@ -272,11 +276,10 @@ enum Woke {
 async fn wait_for_timer(
     wakeup: &async_channel::Receiver<()>,
     stop_rx: &async_channel::Receiver<()>,
-    timer_rx: &async_channel::Receiver<()>,
+    timer: kg_core::RuntimeTimer,
 ) -> Woke {
     let wake = wakeup.recv();
     let stop = stop_rx.recv();
-    let timer = timer_rx.recv();
     futures::pin_mut!(wake, stop, timer);
     let outcome = futures::future::select(futures::future::select(wake, stop), timer).await;
     match outcome {
@@ -286,8 +289,8 @@ async fn wait_for_timer(
         futures::future::Either::Left((futures::future::Either::Right((Ok(()), _)), _)) => {
             Woke::Stop
         }
-        futures::future::Either::Right((Ok(()), _)) => Woke::Timer,
-        _ => Woke::Stop,
+        futures::future::Either::Right(((), _)) => Woke::Timer,
+        futures::future::Either::Left(_) => Woke::Stop,
     }
 }
 
@@ -328,7 +331,7 @@ async fn drive(
             script.borrow_mut().clear_timers();
             let share = FOREGROUND_SHARE * 100.0;
             let message = format!(
-                "a plugin used more than {share:.0}% of the UI thread over the last {} seconds; it was stopped — reload it to try again",
+                "a plugin used more than {share:.0}% of the plugin engine thread over the last {} seconds; it was stopped — reload it to try again",
                 FOREGROUND_WINDOW.as_secs()
             );
             handle.update(&mut (), |state, cx| {
@@ -359,14 +362,8 @@ async fn drive(
             }
             Some(due) => {
                 let duration = due.saturating_duration_since(now);
-                let (timer_sender, timer_receiver) = async_channel::bounded(1);
                 let timer = runtime.timer(duration);
-                let timer_task = runtime.spawn(async move {
-                    timer.await;
-                    let _ = timer_sender.try_send(());
-                });
-                let woke = wait_for_timer(&wakeup, &stop_rx, &timer_receiver).await;
-                timer_task.detach();
+                let woke = wait_for_timer(&wakeup, &stop_rx, timer).await;
                 if matches!(woke, Woke::Stop) {
                     return;
                 }

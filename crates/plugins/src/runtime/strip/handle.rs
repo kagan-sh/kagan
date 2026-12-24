@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 use std::ops::Deref;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 
-use crate::runtime::changes::notify_changed;
+use crate::runtime::changes::notify_strip_changed;
 use crate::runtime::ui_host::UiCx;
 use kg_domain::PluginId;
 
@@ -129,7 +129,7 @@ impl StripState {
             return;
         }
         self.items.insert(item.id.clone(), item);
-        notify_changed();
+        notify_strip_changed();
         if let Some(cx) = cx {
             cx.notify();
         }
@@ -137,7 +137,7 @@ impl StripState {
 
     pub(crate) fn clear(&mut self, id: &PluginId, cx: Option<&mut UiCx>) {
         if self.items.remove(id).is_some() {
-            notify_changed();
+            notify_strip_changed();
             if let Some(cx) = cx {
                 cx.notify();
             }

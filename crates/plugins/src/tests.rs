@@ -268,6 +268,75 @@ fn open_kept_mode(
     cx.update(|cx| cx.set_global(Opened { _data: keep }));
 }
 
+struct RealHost {
+    host: crate::PluginHostHandle,
+    _data: TempDir,
+}
+
+fn real_host(plugins: &[Plugin]) -> RealHost {
+    let data = tempfile::tempdir().unwrap();
+    let store = kg_store::Store::open(data.path().join("kagan.sqlite3")).unwrap();
+    for plugin in plugins {
+        store.insert_plugin(plugin).unwrap();
+    }
+    drop(store);
+    let runtime = kg_core::tokio_runtime();
+    let workspace = futures::executor::block_on(kg_core::open_workspace(
+        dunce::canonicalize(data.path()).unwrap(),
+        std::env::current_exe().unwrap(),
+        None,
+        runtime.clone(),
+    ))
+    .unwrap();
+    futures::executor::block_on(crate::init(workspace, runtime)).unwrap();
+    RealHost {
+        host: crate::PluginHost::global(&()),
+        _data: data,
+    }
+}
+
+fn real_load(host: &crate::PluginHostHandle, id: &str) {
+    let task = host.update(&mut (), |host, cx| host.load(&PluginId(id.into()), cx));
+    futures::executor::block_on(task)
+        .map_err(|error| error.to_string())
+        .unwrap();
+}
+
+fn real_probe(host: &crate::PluginHostHandle, id: &str) -> String {
+    let input = json!({});
+    let thread = ThreadId("thr_x".into());
+    let job = crate::jobs::Job::Tool {
+        name: "probe",
+        input: &input,
+        thread_id: &thread,
+    };
+    match futures::executor::block_on(crate::ask::ask(host, &PluginId(id.into()), &job, &())) {
+        Ok(Ok(value)) => value["text"].as_str().unwrap().to_owned(),
+        Ok(Err(error)) => panic!("{error}"),
+        Err(error) => panic!("{}", OpError::from(error)),
+    }
+}
+
+fn real_script_plugin(id: &str, extra: &Value, script: &str) -> TempDir {
+    let dir = tempfile::tempdir().unwrap();
+    let mut manifest = json!({
+        "id": id,
+        "name": "R",
+        "version": "1.0.0",
+        "kagan": ">=0.27.0",
+        "entry": "main.js",
+        "instructions": "x",
+        "powers": { "areas": ["threads"] },
+        "tools": [{ "name": "probe", "description": "p", "input": "schemas/any.json", "scope": "all" }]
+    });
+    for (key, value) in extra.as_object().unwrap() {
+        manifest[key] = value.clone();
+    }
+    write_plugin(dir.path(), &manifest);
+    std::fs::write(dir.path().join("main.js"), script).unwrap();
+    dir
+}
+
 fn run(cx: &mut TestAppContext, op: Op) -> Result<OpResult, OpError> {
     let task = cx.update(|cx| Workspace::dispatch(op, cx));
     cx.run_until_parked();

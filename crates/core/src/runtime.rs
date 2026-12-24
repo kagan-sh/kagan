@@ -117,7 +117,7 @@ impl Runtime {
         }
     }
 
-    pub fn spawn_ordered<F>(&self, future: F) -> RuntimeTask<F::Output>
+    pub(crate) fn spawn_ordered<F>(&self, future: F) -> RuntimeTask<F::Output>
     where
         F: Future + Send + 'static,
         F::Output: Send + 'static,
@@ -196,9 +196,15 @@ enum TaskInner<T> {
 }
 
 #[derive(Clone)]
-pub(crate) struct OrderedRuntime {
+pub struct OrderedRuntime {
     runtime: Runtime,
     _owner: Option<std::sync::Arc<OrderedOwner>>,
+}
+
+impl fmt::Debug for OrderedRuntime {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.runtime.fmt(f)
+    }
 }
 
 struct OrderedOwner {
@@ -220,7 +226,8 @@ impl Drop for OrderedOwner {
 }
 
 impl OrderedRuntime {
-    pub(crate) fn new(runtime: &Runtime) -> std::io::Result<Self> {
+    #[doc = "# Errors\nWhen the ordered executor thread cannot start."]
+    pub fn new(runtime: &Runtime) -> std::io::Result<Self> {
         match runtime {
             Runtime::Tokio(_) => {
                 let (stop, stopping) = tokio::sync::oneshot::channel();
@@ -262,7 +269,7 @@ impl OrderedRuntime {
         }
     }
 
-    pub(crate) fn spawn<F>(&self, future: F) -> RuntimeTask<F::Output>
+    pub fn spawn<F>(&self, future: F) -> RuntimeTask<F::Output>
     where
         F: Future + Send + 'static,
         F::Output: Send + 'static,

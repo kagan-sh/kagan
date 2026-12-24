@@ -103,6 +103,7 @@ pub struct PluginHost {
     pub(crate) next_activation: u64,
     pub(crate) next_generation: u64,
     pub(crate) permits: BTreeMap<PluginId, Arc<Mutex<Option<u64>>>>,
+    pub(crate) quitting: bool,
     pub(crate) drop_pages: Option<DropPages>,
     pub(crate) window_keys: Vec<crate::keys::Taken>,
     pub(crate) _events: kg_core::EventSubscription,
@@ -195,6 +196,19 @@ impl Active {
 pub(crate) struct Loading {
     pub(crate) generation: u64,
     pub(crate) waiters: Vec<async_channel::Sender<Result<Arc<Jobs>>>>,
+    pub(crate) processes: Arc<process::Processes>,
+    pub(crate) downloads: Arc<downloads::Network>,
+    pub(crate) watches: crate::runtime::watch::Watches,
+    pub(crate) sidecar: crate::sidecar::Sidecar,
+}
+
+impl Loading {
+    fn close(&self, watcher: &kg_watch::Watcher) -> Vec<async_channel::Receiver<()>> {
+        self.sidecar.close();
+        self.downloads.close();
+        self.watches.close(watcher);
+        self.processes.close()
+    }
 }
 // Kept apart from the other settings so `host.settings()` never shows them. `None` until picked.
 pub(crate) type Agents = Arc<Mutex<BTreeMap<String, Option<AgentChoice>>>>;
@@ -224,12 +238,17 @@ pub enum MountError {
 
 impl PluginHost {
     pub(crate) fn close(&mut self) {
+        self.quitting = true;
         self.previews.quit_all();
+        let watcher = self.watcher.clone();
         for active in self.active.values_mut() {
+            if let Some(loading) = active.loading.take() {
+                loading.close(&watcher);
+            }
             if let Some(loaded) = active.loaded.take() {
                 loaded.jobs.close();
                 loaded.downloads.close();
-                loaded.watches.close(&self.watcher);
+                loaded.watches.close(&watcher);
                 loaded.processes.close();
             }
         }
@@ -356,15 +375,17 @@ impl PluginHost {
         *kg_process::lock(permit) = activation;
     }
     pub(crate) fn stop_programs(&mut self) -> impl std::future::Future<Output = ()> + use<> {
-        let finished: Vec<_> = self
-            .active
-            .values()
-            .filter_map(|active| active.loaded.as_ref())
-            .flat_map(|loaded| {
+        let watcher = self.watcher.clone();
+        let mut finished = Vec::new();
+        for active in self.active.values_mut() {
+            if let Some(loaded) = active.loaded.as_ref() {
                 loaded.downloads.close();
-                loaded.processes.close()
-            })
-            .collect();
+                finished.extend(loaded.processes.close());
+            }
+            if let Some(loading) = active.loading.take() {
+                finished.extend(loading.close(&watcher));
+            }
+        }
         async move {
             futures::future::join_all(finished.into_iter().map(|finished| async move {
                 let _closed = finished.recv().await;

@@ -26,6 +26,7 @@ pub(crate) struct Values {
     pub settings: Arc<Mutex<Map<String, Value>>>,
     pub secrets: crate::secret::Store,
     pub status: Option<crate::authoring::contributions::StatusContribution>,
+    pub generation: u64,
 }
 
 pub(crate) enum Gate {
@@ -71,6 +72,7 @@ pub(crate) fn modules(
         data,
     );
     let status = values.status.clone();
+    let generation = values.generation;
     let secrets = values.secrets.clone();
     let filesystem = crate::fs::module(id, &secrets, data, bound.map(|bound| bound.read_roots));
     vec![
@@ -78,7 +80,7 @@ pub(crate) fn modules(
         (Gate::Always, crate::page::module(id)),
         (
             Gate::Always,
-            crate::ui_host::extend(host(id, values), id, status.as_ref(), &secrets),
+            crate::ui_host::extend(host(id, values), id, status.as_ref(), &secrets, generation),
         ),
         (Gate::Always, filesystem),
         (Gate::Always, files),

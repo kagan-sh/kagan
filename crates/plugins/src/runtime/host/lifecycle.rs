@@ -23,7 +23,9 @@ impl PluginHost {
         }
         let watcher = self.watcher.clone();
         if let Some(active) = self.active.get_mut(id) {
-            drop(active.loading.take());
+            if let Some(loading) = active.loading.take() {
+                loading.close(&watcher);
+            }
             if let Some(loaded) = active.loaded.take() {
                 loaded.jobs.close();
                 loaded.downloads.close();

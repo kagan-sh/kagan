@@ -8,6 +8,7 @@ const STATUS_CAP: usize = 120;
 
 pub(crate) fn set_status(
     plugin: &PluginId,
+    generation: u64,
     status: Option<&StatusContribution>,
     secrets: &crate::secret::Store,
     arguments: &HostArguments,
@@ -36,7 +37,19 @@ pub(crate) fn set_status(
         command: status.command.clone(),
         icon: status.icon.clone(),
     });
-    with_app(|_| {
+    with_app(|host| {
+        let state = host.read(&());
+        let live = state.active.get(plugin).is_some_and(|active| {
+            active.generation == generation
+                && (active.loaded.is_some()
+                    || active
+                        .loading
+                        .as_ref()
+                        .is_some_and(|loading| loading.generation == generation))
+        });
+        if !live {
+            return Ok(HostValue::Null);
+        }
         let strip = super::handle::PluginStrip::global(&())
             .ok_or_else(|| HostError::new("the activity strip is unavailable"))?;
         strip.update(&(), |strip, cx| match item {

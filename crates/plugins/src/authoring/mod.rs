@@ -19,6 +19,7 @@ pub(crate) fn type_modules(root: &Path) -> Vec<HostModule> {
             settings: std::sync::Arc::default(),
             secrets: crate::secret::Store::new(None, root.to_path_buf()),
             status: None,
+            generation: 0,
         },
         &jobs,
         None,

@@ -15,8 +15,8 @@ use super::{
     call, call_and_approve, config_get, config_op, config_set_op, dispatched, example_roots,
     forward, forward_plugin, forward_script, forwarded, forwarded_reply, forwarding, hides_agent,
     installed, installed_at, loaded, open, pick_worker, plugin_dir, plugin_disable, plugin_enable,
-    plugin_loaded, probe_plugin, real_call, run, sample_manifest, set_plugin_value, settled, shell,
-    sleeping, thread, write_plugin,
+    plugin_loaded, probe_plugin, real_call, real_host, real_script_plugin, run, sample_manifest,
+    set_plugin_value, settled, shell, sleeping, thread, write_plugin,
 };
 #[cfg(unix)]
 use super::{alive, start_tree};
@@ -1596,4 +1596,77 @@ fn a_failed_boot_releases_waiting_plugin_requests(cx: &mut TestAppContext) {
         answer.is_ok(),
         "a waiting plugin request did not clear: {answer:?}"
     );
+}
+
+#[test]
+fn setting_writes_keep_the_order_they_were_sent_in() {
+    let dir = real_script_plugin(
+        "dev.test.settings",
+        &json!({ "settings": { "n": { "type": "number", "title": "N", "default": 0 } } }),
+        "const n = 1;",
+    );
+    let live = real_host(&[installed_at(dir.path())]);
+    let id = PluginId("dev.test.settings".into());
+    for _ in 0..200 {
+        let set = |value: u32| {
+            crate::host::dispatch(
+                &live.host,
+                PluginRequest::Plugin(
+                    PluginOp::Config {
+                        id: id.clone(),
+                        op: ConfigOp::Set {
+                            key: "n".into(),
+                            value: Some(json!(value)),
+                        },
+                        thread_id: None,
+                    },
+                    None,
+                ),
+            )
+        };
+        let (one, two) = (set(1), set(2));
+        futures::executor::block_on(one).unwrap();
+        futures::executor::block_on(two).unwrap();
+        let now = live.host.read(&()).settings(&id)[0].2.clone();
+        assert_eq!(now, json!(2));
+    }
+}
+
+#[test]
+fn reading_the_host_inside_an_update_stops_loudly() {
+    let live = real_host(&[]);
+    let again = live.host.clone();
+    let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        live.host.update(&mut (), |host, _| {
+            let shared = again.read(&());
+            std::ptr::eq(&raw const *shared, &raw const *host)
+        })
+    }));
+    assert!(
+        outcome.is_err(),
+        "a read inside an update aliased the write"
+    );
+}
+
+#[test]
+fn updating_the_host_under_a_read_stops_loudly() {
+    let live = real_host(&[]);
+    let (sender, receiver) = std::sync::mpsc::channel();
+    let host = live.host.clone();
+    let worker = std::thread::spawn(move || {
+        let again = host.clone();
+        let read = host.read(&());
+        let stopped = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            again.update(&mut (), |_, _| ());
+        }))
+        .is_err();
+        drop(read);
+        let _ = sender.send(stopped);
+    });
+    let outcome = receiver.recv_timeout(Duration::from_secs(3));
+    assert!(
+        matches!(outcome, Ok(true)),
+        "an update under a read did not stop loudly: {outcome:?}"
+    );
+    worker.join().unwrap();
 }

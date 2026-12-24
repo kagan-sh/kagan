@@ -4,7 +4,7 @@ use std::ops::{Deref, DerefMut};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, OnceLock, Weak};
 
-use kg_core::{Runtime, RuntimeTask, WorkspaceHandle};
+use kg_core::{OrderedRuntime, Runtime, RuntimeTask, WorkspaceHandle};
 use kg_domain::PluginId;
 
 use crate::runtime::changes::notify_changed;
@@ -18,6 +18,7 @@ type ChangedHook = Arc<dyn Fn(&mut dyn std::any::Any) -> bool + Send + Sync>;
 pub(crate) struct Shared {
     pub(crate) state: HostState,
     pub(crate) runtime: Runtime,
+    pub(crate) ordered: OrderedRuntime,
     pub(crate) engine: Mutex<Option<Box<dyn std::any::Any + Send>>>,
     pub(crate) clipboard_png: Mutex<Option<ClipboardPng>>,
     pub(crate) open_url: Mutex<Option<OpenUrl>>,
@@ -37,6 +38,7 @@ impl std::fmt::Debug for Shared {
 struct LockState {
     owner: Option<std::thread::ThreadId>,
     depth: usize,
+    writing: bool,
 }
 
 pub(crate) struct HostState {
@@ -66,6 +68,10 @@ impl HostState {
                 .wait(gate)
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
         }
+        if gate.writing {
+            drop(gate);
+            panic!("plugin host read during an update");
+        }
         gate.owner = Some(thread);
         gate.depth += 1;
         HostRead {
@@ -78,6 +84,10 @@ impl HostState {
     fn write(&self) -> HostWrite<'_> {
         let thread = std::thread::current().id();
         let mut gate = kg_process::lock(&self.gate);
+        if gate.owner == Some(thread) {
+            drop(gate);
+            panic!("plugin host update re-entered");
+        }
         while gate.owner.is_some() {
             gate = self
                 .ready
@@ -86,6 +96,7 @@ impl HostState {
         }
         gate.owner = Some(thread);
         gate.depth = 1;
+        gate.writing = true;
         HostWrite {
             state: self,
             thread,
@@ -99,6 +110,7 @@ impl HostState {
             gate.depth -= 1;
             if gate.depth == 0 {
                 gate.owner = None;
+                gate.writing = false;
                 self.ready.notify_all();
             }
         }
@@ -306,7 +318,7 @@ impl PluginHostHandle {
         F: Future + Send + 'static,
         F::Output: Send + 'static,
     {
-        self.shared.runtime.spawn_ordered(future)
+        self.shared.ordered.spawn(future)
     }
 
     pub(crate) fn spawn_blocking<T, F>(&self, work: F) -> RuntimeTask<T>
@@ -326,6 +338,7 @@ impl PluginHostHandle {
         async move {
             let waiting = {
                 let mut state = host.shared.state.write();
+                state.quitting = true;
                 state.previews.quit_all();
                 state.stop_programs()
             };
@@ -344,8 +357,7 @@ impl PluginHostHandle {
         *kg_process::lock(&self.shared.clipboard_png) = Some(Arc::new(write));
     }
 
-    /// # Errors
-    /// When no window is open or the clipboard hook refuses the bytes.
+    #[doc = "# Errors\nWhen no window is open or the clipboard hook refuses the bytes."]
     pub fn write_clipboard_png(&self, plugin: &PluginId, bytes: Vec<u8>) -> Result<(), String> {
         let hook = kg_process::lock(&self.shared.clipboard_png)
             .as_ref()
@@ -386,8 +398,7 @@ impl PluginHostHandle {
         }
     }
 
-    /// # Panics
-    /// When the plugin host is not initialized.
+    #[doc = "# Panics\nWhen the plugin host is not initialized."]
     #[must_use]
     pub fn global<C: ?Sized>(_cx: &C) -> Self {
         match current() {

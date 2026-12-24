@@ -19,6 +19,7 @@ pub(crate) fn extend(
     plugin: &PluginId,
     status: Option<&StatusContribution>,
     secrets: &crate::secret::Store,
+    generation: u64,
 ) -> HostModule {
     let declarations = format!(
         "{}\n{}",
@@ -53,7 +54,13 @@ pub(crate) fn extend(
             crate::clipboard::write(&images, arguments)
         })
         .function("setStatus", move |arguments| {
-            crate::strip::set_status(&statuses, status.as_ref(), &status_secrets, arguments)
+            crate::strip::set_status(
+                &statuses,
+                generation,
+                status.as_ref(),
+                &status_secrets,
+                arguments,
+            )
         })
         .function("setCommandState", move |arguments| {
             set_command_state(&command_states, arguments)

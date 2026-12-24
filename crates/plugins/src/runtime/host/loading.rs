@@ -78,6 +78,11 @@ fn load_read_roots(
 
 impl PluginHost {
     fn load_blocker(&self, id: &PluginId) -> Option<OpError> {
+        if self.quitting {
+            return Some(OpError::Failed(format!(
+                "plugin {id} cannot load because the plugin host is closing"
+            )));
+        }
         if self.safe_mode() {
             return Some(OpError::Failed(format!(
                 "plugin {id} is paused because safe mode is on"
@@ -154,6 +159,14 @@ impl PluginHost {
         if let Some(waiting) = self.join_loading(id, cx) {
             return waiting;
         }
+        self.start_load(id, cx)
+    }
+
+    fn start_load(
+        &mut self,
+        id: &PluginId,
+        cx: &mut HostCx,
+    ) -> kg_core::RuntimeTask<Result<Arc<Jobs>>> {
         let data = self.plugin_data(id);
         if let Err(error) = self.load_folders(id, &data) {
             return kg_core::RuntimeTask::ready(Err(error));
@@ -184,9 +197,14 @@ impl PluginHost {
         let generation = self.next_generation;
         active.generation = generation;
         let (waiter, receiver) = async_channel::bounded(1);
+        let cleanup_watcher = fs_watcher.clone();
         active.loading = Some(Loading {
             generation,
             waiters: vec![waiter],
+            processes: processes.clone(),
+            downloads: downloads.shared(),
+            watches: watch_set.clone(),
+            sidecar: sidecar.clone(),
         });
         let request = LoadRequest {
             host: cx.handle().weak(),
@@ -205,11 +223,19 @@ impl PluginHost {
             settings: active.settings.clone(),
             secrets: self.secrets.clone(),
             status: active.manifest.ui.status.clone(),
+            generation,
         };
         let Some(reply) = cx
             .handle()
             .with_engine::<Engine, _>(|engine| engine.submit(request))
         else {
+            if let Some(loading) = self
+                .active
+                .get_mut(id)
+                .and_then(|active| active.loading.take())
+            {
+                loading.close(&cleanup_watcher);
+            }
             return kg_core::RuntimeTask::ready(Err(OpError::Failed(
                 "the plugin engine is unavailable".into(),
             )));
@@ -246,12 +272,14 @@ impl PluginHost {
     ) -> Result<Arc<Jobs>> {
         let unloaded = || OpError::Failed(format!("plugin {id} was unloaded while loading"));
         let watcher = self.watcher.clone();
-        let stale = self
-            .active
-            .get(id)
-            .and_then(|active| active.loading.as_ref())
-            .is_none_or(|loading| loading.generation != generation);
+        let stale = self.quitting
+            || self
+                .active
+                .get(id)
+                .and_then(|active| active.loading.as_ref())
+                .is_none_or(|loading| loading.generation != generation);
         if stale {
+            started.sidecar.close();
             started.watches.close(&watcher);
             started.processes.close();
             started.downloads.close();
@@ -317,11 +345,15 @@ fn fail_open(
     }
     let runtime = host.runtime();
     let waiters = host.update(&mut (), |host, cx| {
+        let watcher = host.watcher.clone();
         let waiters = host
             .active
             .get_mut(id)
             .and_then(|active| active.loading.take())
-            .map_or_else(Vec::new, |loading| loading.waiters);
+            .map_or_else(Vec::new, |loading| {
+                loading.close(&watcher);
+                loading.waiters
+            });
         host.command_states.remove(id);
         host.warnings.insert(id.clone(), message.clone());
         host.secrets
