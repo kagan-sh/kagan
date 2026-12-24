@@ -39,15 +39,7 @@ pub(crate) fn set_status(
     });
     with_app(|host| {
         let state = host.read(&());
-        let live = state.active.get(plugin).is_some_and(|active| {
-            active.generation == generation
-                && (active.loaded.is_some()
-                    || active
-                        .loading
-                        .as_ref()
-                        .is_some_and(|loading| loading.generation == generation))
-        });
-        if !live {
+        if !state.is_live(plugin, generation) {
             return Ok(HostValue::Null);
         }
         let strip = super::handle::PluginStrip::global(&())

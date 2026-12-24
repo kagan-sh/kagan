@@ -36,10 +36,15 @@ pub(crate) struct Bridge {
     pub(crate) state: Rc<RefCell<BridgeState>>,
     sender: DeliverySender,
     incoming: async_channel::Receiver<Delivery>,
+    id: kg_domain::PluginId,
+    generation: u64,
 }
 
 impl Bridge {
-    pub(crate) fn new() -> (Self, async_channel::Receiver<()>) {
+    pub(crate) fn new(
+        id: kg_domain::PluginId,
+        generation: u64,
+    ) -> (Self, async_channel::Receiver<()>) {
         let (wake, wakeup) = async_channel::bounded(1);
         let (deliver, incoming) = async_channel::unbounded();
         (
@@ -47,9 +52,15 @@ impl Bridge {
                 state: Rc::default(),
                 sender: DeliverySender { deliver, wake },
                 incoming,
+                id,
+                generation,
             },
             wakeup,
         )
+    }
+
+    pub(crate) fn with_live<R>(&self, work: impl FnOnce() -> R) -> Result<R, HostError> {
+        crate::runtime::tasks::with_live(&self.id, self.generation, work)
     }
 
     #[cfg(test)]
@@ -104,14 +115,20 @@ impl HostModule {
     pub(crate) fn bind(self, bridge: &Bridge) -> kg_script::HostModule {
         let mut module = kg_script::HostModule::new(self.name);
         for (name, body) in self.functions {
-            module = module.function(name, move |args| body(&args));
+            let bridge = bridge.clone();
+            module = module.function(name, move |args| {
+                bridge.with_live(|| ())?;
+                body(&args)
+            });
         }
         for (name, body) in self.async_functions {
             let bridge = bridge.clone();
             module = module.async_function(name, move |args, call| {
-                let future = body(&args)?;
-                bridge.resolve_value(call, future);
-                Ok(())
+                bridge.with_live(|| {
+                    let future = body(&args)?;
+                    bridge.resolve_value(call, future);
+                    Ok(())
+                })?
             });
         }
         if let Some(declarations) = self.declarations {

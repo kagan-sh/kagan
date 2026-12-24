@@ -98,7 +98,7 @@ fn one_poll_resolves_at_most_one_delivery() {
         .unwrap(),
     ));
     assert_eq!(calls.borrow().len(), 2);
-    let (bridge, _wake) = Bridge::new();
+    let (bridge, _wake) = Bridge::new(kg_domain::PluginId("probe".into()), 1);
     for call in calls.borrow().iter() {
         bridge.push(Delivery::Value(*call, Ok(HostValue::Null)));
     }

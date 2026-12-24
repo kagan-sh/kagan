@@ -14,6 +14,7 @@ mod install;
 mod jobs;
 mod manifest;
 mod network;
+mod old_load;
 mod outdated;
 mod page;
 mod preview;
@@ -274,8 +275,37 @@ struct RealHost {
 }
 
 fn real_host(plugins: &[Plugin]) -> RealHost {
+    real_host_inner(plugins, false)
+}
+
+fn real_host_with_thread(plugins: &[Plugin]) -> RealHost {
+    real_host_inner(plugins, true)
+}
+
+fn real_host_inner(plugins: &[Plugin], with_thread: bool) -> RealHost {
     let data = tempfile::tempdir().unwrap();
     let store = kg_store::Store::open(data.path().join("kagan.sqlite3")).unwrap();
+    if with_thread {
+        let project = Project {
+            id: ProjectId("prj_test".into()),
+            kind: ProjectKind::Standard,
+            name: "Project".into(),
+            path: dunce::canonicalize(data.path()).unwrap(),
+            git_remote_url: None,
+            sort: 0,
+            program: None,
+        };
+        store.put_project(&project).unwrap();
+        store
+            .put_thread(&stored_thread(
+                THREAD,
+                "Thread",
+                kg_domain::Link::Acp,
+                "claude-code",
+                Visibility::Visible,
+            ))
+            .unwrap();
+    }
     for plugin in plugins {
         store.insert_plugin(plugin).unwrap();
     }

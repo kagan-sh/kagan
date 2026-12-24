@@ -1,11 +1,27 @@
 use std::future::Future;
 
 use kg_core::RuntimeTask;
+use kg_domain::PluginId;
 
 use crate::host::PluginHostHandle;
 use crate::module::HostError;
 use crate::runtime::context::with_app;
 use crate::runtime::error_kind::UNLOADED;
+
+pub(crate) fn with_live<T>(
+    plugin: &PluginId,
+    generation: u64,
+    work: impl FnOnce() -> T,
+) -> Result<T, HostError> {
+    with_app(|host| {
+        let state = host.read(&());
+        if state.is_live(plugin, generation) {
+            Ok(work())
+        } else {
+            Err(HostError::new(UNLOADED))
+        }
+    })?
+}
 
 pub(crate) fn awaited<T, F>(
     task: F,

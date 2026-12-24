@@ -51,7 +51,9 @@ pub(crate) fn extend(
             paste_into_thread(&pastes, arguments)
         })
         .function("writeClipboardPng", move |arguments| {
-            crate::clipboard::write(&images, arguments)
+            crate::runtime::tasks::with_live(&images, generation, || {
+                crate::clipboard::write(&images, arguments)
+            })?
         })
         .function("setStatus", move |arguments| {
             crate::strip::set_status(
@@ -63,10 +65,10 @@ pub(crate) fn extend(
             )
         })
         .function("setCommandState", move |arguments| {
-            set_command_state(&command_states, arguments)
+            set_command_state(&command_states, generation, arguments)
         })
         .function("setCommandTitle", move |arguments| {
-            set_command_title(&command_titles, arguments)
+            set_command_title(&command_titles, generation, arguments)
         })
 }
 
@@ -310,7 +312,11 @@ fn toast_action(arguments: &HostArguments) -> Result<Option<ToastAction>, HostEr
         .map_err(|error| HostError::new(error.to_string()))
 }
 
-fn set_command_state(plugin: &PluginId, arguments: &HostArguments) -> Result<HostValue, HostError> {
+fn set_command_state(
+    plugin: &PluginId,
+    generation: u64,
+    arguments: &HostArguments,
+) -> Result<HostValue, HostError> {
     let command = arguments.string(0)?.to_owned();
     let HostValue::Object(fields) = arguments.value(1)? else {
         return Err(HostError::new(
@@ -342,10 +348,16 @@ fn set_command_state(plugin: &PluginId, arguments: &HostArguments) -> Result<Hos
         }
     }
     let on = on.ok_or_else(|| HostError::new("setCommandState needs on: true or false"))?;
-    mutate_command(move |host| host.set_command_state(plugin, &command, on, thread))
+    mutate_command(plugin, generation, move |host| {
+        host.set_command_state(plugin, &command, on, thread)
+    })
 }
 
-fn set_command_title(plugin: &PluginId, arguments: &HostArguments) -> Result<HostValue, HostError> {
+fn set_command_title(
+    plugin: &PluginId,
+    generation: u64,
+    arguments: &HostArguments,
+) -> Result<HostValue, HostError> {
     let command = arguments.string(0)?.to_owned();
     let text = arguments.string(1)?.to_owned();
     let mut thread = None;
@@ -370,14 +382,21 @@ fn set_command_title(plugin: &PluginId, arguments: &HostArguments) -> Result<Hos
             }
         }
     }
-    mutate_command(move |host| host.set_command_title(plugin, &command, &text, thread))
+    mutate_command(plugin, generation, move |host| {
+        host.set_command_title(plugin, &command, &text, thread)
+    })
 }
 
 fn mutate_command(
+    plugin: &PluginId,
+    generation: u64,
     change: impl FnOnce(&mut crate::runtime::host::PluginHost) -> Result<bool, HostError>,
 ) -> Result<HostValue, HostError> {
     with_app(|host| {
         host.update(&mut (), |state, cx| {
+            if !state.is_live(plugin, generation) {
+                return Ok(());
+            }
             let outcome = change(state);
             if matches!(outcome, Ok(true)) {
                 cx.notify();

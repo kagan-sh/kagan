@@ -155,6 +155,7 @@ fn load_and_start(request: LoadRequest, reply: &async_channel::Sender<Result<Sta
                 sidecar,
                 jobs,
                 watcher: _fs_watcher,
+                generation,
                 ..
             } = request;
             let StartedScript {
@@ -166,7 +167,7 @@ fn load_and_start(request: LoadRequest, reply: &async_channel::Sender<Result<Sta
             } = parts;
             let driver = Driver { _cancel: cancel };
             let weak = host.weak();
-            tokio::task::spawn_local(drive(weak, script, bridge, wakeup, stopped, id));
+            tokio::task::spawn_local(drive(weak, script, bridge, wakeup, stopped, id, generation));
             let _ = reply
                 .try_send(Ok(Started {
                     jobs,
@@ -222,7 +223,7 @@ fn start_script(host: &PluginHostHandle, request: &LoadRequest) -> Result<Starte
     })
     .map(|(_, module)| module)
     .collect::<Vec<_>>();
-    let (bridge, wakeup) = Bridge::new();
+    let (bridge, wakeup) = Bridge::new(request.id.clone(), request.generation);
     let runtime = host.runtime();
     let log = crate::secret::sink(&runtime, request.id.clone(), request.secrets.clone());
     let mut script_modules = kg_script::HostModules::new()
@@ -237,8 +238,13 @@ fn start_script(host: &PluginHostHandle, request: &LoadRequest) -> Result<Starte
         &request.grant.powers.fetch,
         &request.downloads.shared(),
     );
-    script_modules =
-        crate::local_storage::install(script_modules, &request.data, &request.id, &request.secrets);
+    script_modules = crate::local_storage::install(
+        script_modules,
+        &request.data,
+        &request.id,
+        request.generation,
+        &request.secrets,
+    );
     let loaded = enter_app(host, || {
         Script::load(
             &request.root,
@@ -301,10 +307,14 @@ async fn drive(
     wakeup: async_channel::Receiver<()>,
     stop_rx: async_channel::Receiver<()>,
     id: PluginId,
+    generation: u64,
 ) {
     let mut pending_jobs = true;
     let mut foreground: VecDeque<(Instant, Duration)> = VecDeque::new();
     loop {
+        if stop_rx.is_closed() {
+            return;
+        }
         bridge.collect();
         let Some(handle) = host.upgrade() else {
             return;
@@ -320,7 +330,7 @@ async fn drive(
                 _ => error.to_string(),
             };
             handle.update(&mut (), |state, cx| {
-                state.runtime_failed(&id, &message, Some(kind), cx);
+                state.runtime_failed(&id, generation, &message, Some(kind), cx);
             });
             return;
         }
@@ -335,7 +345,7 @@ async fn drive(
                 FOREGROUND_WINDOW.as_secs()
             );
             handle.update(&mut (), |state, cx| {
-                state.runtime_failed(&id, &message, None, cx);
+                state.runtime_failed(&id, generation, &message, None, cx);
             });
             return;
         }

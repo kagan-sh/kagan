@@ -38,10 +38,12 @@ pub(crate) fn install(
         let grants = grants.clone();
         let bridge = bridge.clone();
         let network = network.clone();
-        bridge.resolve_response(call, async move {
-            let _slot = network.acquire().await;
-            execute(&grants, &request, network.cancel())
-        });
+        bridge.with_live(|| {
+            bridge.resolve_response(call, async move {
+                let _slot = network.acquire().await;
+                execute(&grants, &request, network.cancel())
+            });
+        })?;
         Ok(())
     })
 }

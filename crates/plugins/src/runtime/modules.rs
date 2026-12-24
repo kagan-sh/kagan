@@ -102,9 +102,13 @@ pub(crate) fn host(id: &PluginId, values: Values) -> HostModule {
     let named = id.0.clone();
     let (logged, read, caller) = (id.clone(), id.clone(), id.clone());
     let Values {
-        settings, secrets, ..
+        settings,
+        secrets,
+        generation,
+        ..
     } = values;
     let hidden = secrets.clone();
+    let owned = id.clone();
     HostModule::new("kagan/host")
         .declarations(
             "export function pluginId(): string;\n\
@@ -119,7 +123,9 @@ pub(crate) fn host(id: &PluginId, values: Values) -> HostModule {
         })
         .function("pluginId", move |_| Ok(named.as_str().into()))
         .function("log", move |arguments| {
-            write_log(&hidden, &logged, arguments)
+            crate::runtime::tasks::with_live(&owned, generation, || {
+                write_log(&hidden, &logged, arguments)
+            })?
         })
         .function("settings", move |_| {
             let mut values = kg_process::lock(&settings).clone();

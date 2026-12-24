@@ -235,6 +235,17 @@ impl PluginHost {
     }
 }
 impl PluginHost {
+    pub(crate) fn is_live(&self, id: &PluginId, generation: u64) -> bool {
+        self.active.get(id).is_some_and(|active| {
+            active.generation == generation
+                && (active.loaded.is_some()
+                    || active
+                        .loading
+                        .as_ref()
+                        .is_some_and(|loading| loading.generation == generation))
+        })
+    }
+
     #[must_use]
     pub fn generation(&self, id: &PluginId) -> Option<u64> {
         self.active
@@ -299,10 +310,14 @@ impl PluginHost {
     pub(crate) fn runtime_failed(
         &mut self,
         id: &PluginId,
+        generation: u64,
         message: &str,
         kind: Option<kg_script::ScriptErrorKind>,
         cx: &mut HostCx,
     ) {
+        if !self.is_live(id, generation) {
+            return;
+        }
         let message = self.secrets.redact(id, message);
         let changed = self.active.get_mut(id).is_some_and(|active| {
             if active.fault.as_deref() == Some(message.as_str()) && active.fault_kind == kind {
