@@ -1,6 +1,6 @@
 use crate::area::{argument, error, from_host, optional, with_app};
 use crate::module::{HostArguments, HostError};
-use gpui::App;
+use crate::runtime::host::PluginHostHandle;
 use kg_domain::{
     AskField, DiffOp, DiffQuery, DiffScope, EnvironmentOp, EnvironmentSpec, InteractionOption,
     Link, Metadata, Op, OptionChoice, Order, PluginId, ProjectId, ProjectOp, Run, ThreadId,
@@ -222,9 +222,8 @@ fn spawn_thread(args: &HostArguments, plugin: &PluginId) -> Result<Op, HostError
 }
 
 // A plugin reads the changes of a thread kagan lists, never of a hidden or archived one.
-pub(crate) fn shown_thread(id: &ThreadId, cx: &App) -> Result<(), HostError> {
-    let workspace = crate::runtime::workspace(cx)
-        .ok_or_else(|| HostError::new("the plugin host is unavailable"))?;
+pub(crate) fn shown_thread(id: &ThreadId, cx: &PluginHostHandle) -> Result<(), HostError> {
+    let workspace = cx.workspace();
     let listed = workspace
         .read(|workspace, _| {
             workspace.thread(id).is_some_and(|thread| {
@@ -273,10 +272,9 @@ fn ask_person(args: &HostArguments) -> Result<Op, HostError> {
     }))
 }
 
-pub(crate) fn chat(id: &ThreadId, cx: &App) -> Result<(), HostError> {
+pub(crate) fn chat(id: &ThreadId, cx: &PluginHostHandle) -> Result<(), HostError> {
     shown_thread(id, cx)?;
-    let workspace = crate::runtime::workspace(cx)
-        .ok_or_else(|| HostError::new("the plugin host is unavailable"))?;
+    let workspace = cx.workspace();
     let acp = workspace
         .read(|workspace, _| {
             workspace

@@ -12,8 +12,8 @@ use serde_json::{Value, json};
 use tempfile::TempDir;
 
 use super::{
-    Port, Sweep, dispatched, emit_events, free_port, home, installed_at, open_kept, point_at,
-    read_manifest, run, thread, unique,
+    Port, Sweep, answered, dispatched, emit_events, free_port, home, installed_at, open_kept,
+    plugin_dir, point_at, read_manifest, run, thread, unique,
 };
 
 const CONTRACT: &str = "dev.test.contract";
@@ -500,7 +500,7 @@ fn the_host_surface_round_trips_and_refuses_what_is_not_granted(cx: &mut TestApp
     let labels = seen.clone();
     cx.update(|cx| {
         let ui = crate::HostUi::global(cx).unwrap();
-        cx.subscribe(&ui, move |_, event, _| {
+        ui.on_event(move |event| {
             use crate::HostUiEvent::{
                 ChatDraft, Comment, LoadPage, OpenNewThread, OpenPanel, OpenThread, PostPage, Toast,
             };
@@ -520,8 +520,7 @@ fn the_host_surface_round_trips_and_refuses_what_is_not_granted(cx: &mut TestApp
             };
             labels.lock().unwrap().push(label.to_owned());
             let _ = reply.try_send(Ok(()));
-        })
-        .detach();
+        });
     });
 
     let host = tool(cx, "host", Value::Null);
@@ -1068,15 +1067,14 @@ fn event_page_schedule_and_call_jobs_are_handled(cx: &mut TestAppContext) {
     let heard = posted.clone();
     cx.update(|cx| {
         let ui = crate::HostUi::global(cx).unwrap();
-        cx.subscribe(&ui, move |_, event, _| {
+        ui.on_event(move |event| {
             if let crate::HostUiEvent::PostPage { message, reply, .. } = event {
-                if let Ok(value) = serde_json::from_str::<Value>(message) {
+                if let Ok(value) = serde_json::from_str::<Value>(&message) {
                     heard.lock().unwrap().push(value);
                 }
                 let _ = reply.try_send(Ok(()));
             }
-        })
-        .detach();
+        });
     });
     let life = Arc::new(());
     let alive = Arc::downgrade(&life);
@@ -1173,6 +1171,59 @@ fn a_runaway_loop_in_a_job_fails_and_the_host_serves_the_next_job(cx: &mut TestA
         "the loop job never ran"
     );
     assert_budget_not_caught(cx, &opened, "loop-caught");
+}
+
+#[gpui::test]
+fn a_spinning_plugin_is_stopped_without_holding_up_another_plugin(cx: &mut TestAppContext) {
+    let fixture = materialize_free();
+    let data = tempfile::tempdir().unwrap();
+    let data_dir = dunce::canonicalize(data.path()).unwrap();
+    let other = plugin_dir();
+    open_kept(
+        cx,
+        &data_dir,
+        data,
+        &[installed_at(&fixture.root), installed_at(other.path())],
+    );
+    let started = Instant::now();
+    let spinning = dispatched(cx, command_op("loop"));
+    let reply = answered(
+        cx,
+        Op::Thread(ThreadOp::CallTool {
+            id: thread(),
+            name: "echo".into(),
+            input: json!({ "text": "still here" }),
+        }),
+    )
+    .unwrap();
+    let OpResult::ToolReply { text, is_error } = reply else {
+        panic!("not a tool reply");
+    };
+    assert!(!is_error, "{text}");
+    assert_eq!(text, "dev.test.echo still here true");
+    let failed = settle_long(cx, &spinning);
+    assert!(matches!(failed, Err(OpError::Failed(_))), "{failed:?}");
+    let error = failed.unwrap_err().to_string();
+    assert!(
+        error.contains(&format!(
+            "plugin {CONTRACT} was unloaded before it answered loop"
+        )),
+        "{error}"
+    );
+    assert!(!super::plugin_loaded(cx, CONTRACT));
+    assert!(
+        super::status_error(cx, CONTRACT).is_some_and(|error| error.contains("ran too long")),
+        "{:?}",
+        super::status_error(cx, CONTRACT)
+    );
+    let marker = kg_core::plugin_data_dir(&data_dir, &PluginId(CONTRACT.into()))
+        .join("markers/loop-started.json");
+    assert!(marker.is_file(), "the spinning script never ran");
+    assert!(
+        started.elapsed() < Duration::from_secs(5),
+        "a spinning plugin held up the host or another plugin for {:?}",
+        started.elapsed()
+    );
 }
 
 #[gpui::test]

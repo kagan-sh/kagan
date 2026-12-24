@@ -239,7 +239,7 @@ pub(crate) fn start_skill(cx: &mut App) -> Task<gpui::Result<()>> {
 
 pub(crate) fn release_window(this: &mut Kagan, cx: &mut App) {
     web_panel::clear(cx);
-    let id = this.window.window_id();
+    let id = crate::plugins::host_window(this.window.window_id());
     this.cancel_build_start();
     this.slots.surface_check = None;
     this.slots.surface_hold = false;

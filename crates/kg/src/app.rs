@@ -231,7 +231,9 @@ async fn run_session(
     cx: &mut gpui::AsyncApp,
 ) {
     let runtime = kg_core::tokio_runtime();
-    let workspace = match kg_core::open_workspace(data_dir, cli, Some(location), runtime).await {
+    let open_runtime = runtime.clone();
+    let workspace = match kg_core::open_workspace(data_dir, cli, Some(location), open_runtime).await
+    {
         Ok(workspace) => workspace,
         Err(error) => {
             eprintln!("kg: {error}");
@@ -266,10 +268,19 @@ async fn run_session(
             }
         });
         let plugins = if safe_mode {
-            kg_plugins::init_safe_mode(cx, workspace.clone())
+            kg_plugins::init_safe_mode(workspace.clone(), runtime.clone())
         } else {
-            kg_plugins::init(cx, workspace.clone())
+            kg_plugins::init(workspace.clone(), runtime.clone())
         };
+        if let Some(host) = kg_plugins::PluginHost::try_global(cx) {
+            cx.on_app_quit(move |_| {
+                let host = host.clone();
+                async move {
+                    host.quit().await;
+                }
+            })
+            .detach();
+        }
         kg_ui::plugins_ready(cx);
         (open_window, plugins)
     });

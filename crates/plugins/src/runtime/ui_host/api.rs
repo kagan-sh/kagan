@@ -1,33 +1,16 @@
 use std::future::Future;
 
 use async_channel::Sender;
-use gpui::{App, WindowId};
 use kg_domain::{Op, PluginId, ProjectId, ThreadId, ThreadOp};
 use serde::Deserialize;
 use serde_json::Value;
 
-use super::theme::host_theme;
-use super::{HostUi, HostUiEvent, ReviewComment, ToastAction, WorkbenchTheme, app};
+use super::{HostUi, HostUiEvent, ReviewComment, ToastAction};
 use crate::area::{awaited, error, from_host, to_host, with_app};
 use crate::authoring::contributions::StatusContribution;
 use crate::module::{HostArguments, HostError, HostModule, HostValue};
 use crate::runtime::error_kind::UNLOADED;
-
-impl HostUi {
-    #[must_use]
-    pub fn thread_for_window(&self, window: WindowId) -> Option<ThreadId> {
-        self.windows
-            .get(&window)
-            .and_then(|context| context.thread_id.clone())
-    }
-
-    #[must_use]
-    pub fn front_thread(&self) -> Option<ThreadId> {
-        self.front
-            .and_then(|window| self.windows.get(&window))
-            .and_then(|context| context.thread_id.clone())
-    }
-}
+use crate::runtime::host::PluginHostHandle;
 
 pub(crate) fn extend(
     module: HostModule,
@@ -90,7 +73,7 @@ fn add_comment(
         ));
     }
     let plugin = plugin.clone();
-    let replied = emit_ui(|reply, _| {
+    let replied = emit_ui(|reply| {
         Ok(HostUiEvent::Comment {
             plugin,
             comment,
@@ -104,9 +87,8 @@ fn open_thread(
     arguments: &HostArguments,
 ) -> Result<impl Future<Output = Result<HostValue, HostError>> + Send + use<>, HostError> {
     let id = ThreadId(arguments.string(0)?.to_owned());
-    let replied = emit_ui(|reply, cx| {
-        let workspace = crate::runtime::workspace(cx)
-            .ok_or_else(|| HostError::new("the plugin host is unavailable"))?;
+    let replied = emit_ui(|reply| {
+        let workspace = with_app(PluginHostHandle::workspace)?;
         if workspace
             .read(|workspace, _| workspace.thread(&id).is_none())
             .map_err(error)?
@@ -133,10 +115,9 @@ fn open_new_thread(
             serde_json::from_value(value).map_err(|error| HostError::new(error.to_string()))?
         }
     };
-    let replied = emit_ui(|reply, cx| {
+    let replied = emit_ui(|reply| {
         if let Some(project) = &options.project_id {
-            let workspace = crate::runtime::workspace(cx)
-                .ok_or_else(|| HostError::new("the plugin host is unavailable"))?;
+            let workspace = with_app(PluginHostHandle::workspace)?;
             if workspace
                 .read(|workspace, _| workspace.project(project).is_none())
                 .map_err(error)?
@@ -177,9 +158,9 @@ fn prompt(
     text: Option<String>,
 ) -> Result<impl Future<Output = Result<HostValue, HostError>> + Send + use<>, HostError> {
     let thread = ThreadId(arguments.string(0)?.to_owned());
-    with_app(|cx| crate::threads::chat(&thread, cx))??;
+    with_app(|host| crate::threads::chat(&thread, host))??;
     let writing = text.is_some();
-    let replied = emit_ui(|reply, _| {
+    let replied = emit_ui(|reply| {
         Ok(HostUiEvent::ChatDraft {
             thread,
             text,
@@ -217,22 +198,19 @@ fn paste_into_thread(
         ));
     }
     let plugin = plugin.clone();
-    let pasted = with_app(|cx| {
-        let allowed = crate::PluginHost::try_global(cx)
-            .is_some_and(|host| host.read(cx).allows_threads(&plugin));
+    let pasted = with_app(|host| {
+        let allowed = host.read(host).allows_threads(&plugin);
         if !allowed {
             return Err(HostError::new("pasteIntoThread needs the threads area"));
         }
-        crate::threads::shown_thread(&id, cx)?;
-        let workspace = crate::runtime::workspace(cx)
-            .ok_or_else(|| HostError::new("the plugin host is unavailable"))?;
-        let task = workspace.dispatch(Op::Thread(ThreadOp::Paste {
+        crate::threads::shown_thread(&id, host)?;
+        let task = host.workspace().dispatch(Op::Thread(ThreadOp::Paste {
             id,
             text: Some(text),
             file: None,
             terminal: None,
         }));
-        Ok(awaited(task, cx))
+        Ok(awaited(task, host))
     })??;
     Ok(async move {
         pasted
@@ -249,7 +227,7 @@ fn open_panel(
     let panel = arguments.string(0)?.to_owned();
     let props = arguments.get(1).map_or(Value::Null, from_host);
     let plugin = plugin.clone();
-    let replied = emit_ui(|reply, _| {
+    let replied = emit_ui(|reply| {
         Ok(HostUiEvent::OpenPanel {
             plugin,
             panel,
@@ -266,13 +244,14 @@ fn open_url(
 ) -> Result<impl Future<Output = Result<HostValue, HostError>> + Send + use<>, HostError> {
     let url = arguments.string(0)?;
     http_url(url)?;
-    with_app(|cx| {
-        let allowed = crate::PluginHost::try_global(cx)
-            .is_some_and(|host| host.read(cx).allows_open_url(plugin));
+    with_app(|host| {
+        let allowed = host.read(host).allows_open_url(plugin);
         if !allowed {
             return Err(HostError::new("openUrl needs powers.openUrl"));
         }
-        cx.open_url(url);
+        if !host.open_url(url) {
+            return Err(HostError::new("no kagan window is open"));
+        }
         Ok(())
     })??;
     Ok(async { Ok(HostValue::Null) })
@@ -293,18 +272,16 @@ fn toast(
     let message = arguments.string(0)?.to_owned();
     let action = toast_action(arguments)?;
     let plugin = plugin.clone();
-    let replied = emit_ui(|reply, cx| {
+    let replied = emit_ui(|reply| {
         if let Some(action) = &action
-            && !declared_command(&plugin, action, cx)
+            && !declared_command(&plugin, action)
         {
             return Err(HostError::new(
                 "toast action needs a declared plugin command",
             ));
         }
-        let message = match crate::PluginHost::try_global(cx) {
-            Some(host) => host.read(cx).secrets.redact(&plugin, &message),
-            None => message,
-        };
+        let message =
+            with_app(|host| host.read(host).secrets.redact(&plugin, &message)).unwrap_or(message);
         Ok(HostUiEvent::Toast {
             plugin,
             message,
@@ -388,13 +365,11 @@ fn set_command_title(plugin: &PluginId, arguments: &HostArguments) -> Result<Hos
 }
 
 fn mutate_command(
-    change: impl FnOnce(&mut crate::PluginHost) -> Result<bool, HostError>,
+    change: impl FnOnce(&mut crate::runtime::host::PluginHost) -> Result<bool, HostError>,
 ) -> Result<HostValue, HostError> {
-    with_app(|cx| {
-        let host = crate::PluginHost::try_global(cx)
-            .ok_or_else(|| HostError::new("the plugin host is unavailable"))?;
-        host.update(cx, |host, cx| {
-            let outcome = change(host);
+    with_app(|host| {
+        host.update(&mut (), |state, cx| {
+            let outcome = change(state);
             if matches!(outcome, Ok(true)) {
                 cx.notify();
             }
@@ -404,13 +379,14 @@ fn mutate_command(
     Ok(HostValue::Null)
 }
 
-fn declared_command(plugin: &PluginId, action: &ToastAction, cx: &App) -> bool {
-    crate::PluginHost::try_global(cx).is_some_and(|host| {
-        host.read(cx)
+fn declared_command(plugin: &PluginId, action: &ToastAction) -> bool {
+    with_app(|host| {
+        host.read(host)
             .commands()
             .iter()
             .any(|command| command.plugin == *plugin && command.id == action.command)
     })
+    .unwrap_or(false)
 }
 
 fn context_functions(module: HostModule, plugin: &PluginId) -> HostModule {
@@ -418,54 +394,48 @@ fn context_functions(module: HostModule, plugin: &PluginId) -> HostModule {
     module
         .function("context", {
             let plugin = plugin.clone();
-            move |_| app(|ui, cx| Ok(ui.read(cx).context_for(&plugin)))
+            move |_| {
+                let ui = ui()?;
+                let context = ui.read(&()).context_for(&plugin);
+                Ok(context)
+            }
         })
         .function("theme", |_| {
-            app(|ui, cx| {
-                let theme = ui.read(cx).theme.clone().unwrap_or_else(|| WorkbenchTheme {
-                    mode: host_theme(cx).mode().into(),
-                    ..WorkbenchTheme::default()
-                });
-                Ok(to_host(serde_json::to_value(theme).unwrap_or(Value::Null)))
-            })
+            let ui = ui()?;
+            let theme = ui.read(&()).current_theme();
+            Ok(to_host(serde_json::to_value(theme).unwrap_or(Value::Null)))
         })
         .function("threadOnScreen", |arguments| {
             let id = arguments.string(0)?;
-            app(|ui, cx| {
-                Ok(ui
-                    .read(cx)
-                    .windows
-                    .values()
-                    .any(|context| {
-                        context
-                            .thread_id
-                            .as_ref()
-                            .is_some_and(|thread| thread.0 == id)
-                    })
-                    .into())
-            })
+            let ui = ui()?;
+            Ok(ui.read(&()).thread_on_screen(id).into())
         })
         .async_function("onContextChanged", move |_| {
             let (sender, receiver) = async_channel::bounded(1);
-            app(|ui, cx| {
-                ui.update(cx, |ui, _| {
-                    ui.waiting.entry(waiting.clone()).or_default().push(sender);
-                });
-                Ok(())
-            })?;
+            let ui = ui()?;
+            ui.update(&mut (), |ui, _| {
+                ui.push_waiter(waiting.clone(), sender);
+            });
             Ok(async move { receiver.recv().await.map_err(|_| HostError::new(UNLOADED)) })
         })
 }
 
+fn ui() -> Result<HostUi, HostError> {
+    HostUi::global(&()).ok_or_else(|| HostError::new("the plugin UI host is unavailable"))
+}
+
+pub(crate) fn emit(event: HostUiEvent) -> Result<(), HostError> {
+    let ui = ui()?;
+    ui.emit(event);
+    Ok(())
+}
+
 fn emit_ui<T>(
-    build: impl FnOnce(Sender<Result<T, String>>, &mut App) -> Result<HostUiEvent, HostError>,
+    build: impl FnOnce(Sender<Result<T, String>>) -> Result<HostUiEvent, HostError>,
 ) -> Result<async_channel::Receiver<Result<T, String>>, HostError> {
     let (reply, replied) = async_channel::bounded(1);
-    app(|ui, cx| {
-        let event = build(reply, cx)?;
-        ui.update(cx, |_, cx| cx.emit(event));
-        Ok(())
-    })?;
+    let event = build(reply)?;
+    emit(event)?;
     Ok(replied)
 }
 

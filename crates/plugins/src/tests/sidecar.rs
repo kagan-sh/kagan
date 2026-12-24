@@ -21,8 +21,8 @@ use super::loaded_plugin;
 #[cfg(unix)]
 use super::run;
 use super::{
-    Port, dispatched, free_port, installed_at, listen, open, sample_manifest, settled, thread,
-    write_plugin,
+    Port, dispatched, free_port, installed_at, listen, open, plugin_disable, sample_manifest,
+    settled, thread, write_plugin,
 };
 
 const ID: &str = "dev.test.echo";
@@ -689,8 +689,7 @@ fn a_sidecar_crash_log_hides_a_connection_token(cx: &mut TestAppContext) {
 }
 
 #[cfg(unix)]
-#[gpui::test]
-fn closing_processes_kills_the_sidecar_tree_and_closes_finished(cx: &mut TestAppContext) {
+fn tree_sidecar(cx: &mut TestAppContext) -> (TempDir, String, String) {
     cx.executor().allow_parking();
     let mut port = free_port();
     let number = port.number();
@@ -704,7 +703,13 @@ fn closing_processes_kills_the_sidecar_tree_and_closes_finished(cx: &mut TestApp
     let started = start(cx, &mut port, "tree.sh");
     let parent = started["pid"].as_u64().expect("pid").to_string();
     let grandchild = wait_file(&data_dir(cx).join("grandchild.pid"));
-    let grandchild = grandchild.trim().to_owned();
+    (plugin, parent, grandchild.trim().to_owned())
+}
+
+#[cfg(unix)]
+#[gpui::test]
+fn closing_processes_kills_the_sidecar_tree_and_closes_finished(cx: &mut TestAppContext) {
+    let (_plugin, parent, grandchild) = tree_sidecar(cx);
     assert!(super::alive(&parent));
     assert!(super::alive(&grandchild));
     let finished = close_processes(cx);
@@ -712,6 +717,36 @@ fn closing_processes_kills_the_sidecar_tree_and_closes_finished(cx: &mut TestApp
     wait_closed(cx, &finished);
     assert!(super::gone(&parent));
     assert!(super::gone(&grandchild));
+}
+
+#[cfg(unix)]
+fn wait_dead(cx: &mut TestAppContext, pids: &[&str]) {
+    for _ in 0..2000 {
+        cx.run_until_parked();
+        if pids.iter().all(|pid| !super::alive(pid)) {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    for pid in pids {
+        assert!(super::gone(pid), "{pid} outlived its plugin");
+    }
+}
+
+#[cfg(unix)]
+#[gpui::test]
+fn disabling_the_plugin_kills_its_sidecar_tree(cx: &mut TestAppContext) {
+    let (_plugin, parent, grandchild) = tree_sidecar(cx);
+    run(cx, Op::Plugin(plugin_disable(ID))).unwrap();
+    wait_dead(cx, &[&parent, &grandchild]);
+}
+
+#[cfg(unix)]
+#[gpui::test]
+fn quitting_the_app_kills_a_running_sidecar_tree(cx: &mut TestAppContext) {
+    let (_plugin, parent, grandchild) = tree_sidecar(cx);
+    cx.quit();
+    wait_dead(cx, &[&parent, &grandchild]);
 }
 
 #[cfg(unix)]

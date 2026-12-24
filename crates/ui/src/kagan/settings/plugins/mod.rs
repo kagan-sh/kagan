@@ -4,9 +4,10 @@ use crate::kagan::settings::plugins::state::{
 };
 use std::collections::{BTreeMap, BTreeSet};
 
+use crate::plugins::RunCommand;
 use gpui::{App, Context, Entity, IntoElement as _, Window};
 use kg_domain::{ConfigOp, Op, OpError, OpResult, PluginId, PluginOp};
-use kg_plugins::{CommandContribution, PluginHost, RunCommand, Setting};
+use kg_plugins::{CommandContribution, PluginHost, PluginHostHandle, Setting};
 use serde_json::{Value, json};
 
 use super::row::{Group, Row, group, row, switch};
@@ -116,14 +117,14 @@ fn keep(field: Entity<TextField>, life: Option<u64>, cx: &mut Context<Kagan>) ->
 
 fn sync_text(
     drafts: &mut Drafts,
-    host: &Entity<PluginHost>,
+    host: &PluginHostHandle,
     scopes: &BTreeMap<String, (Option<u64>, Value)>,
     window: &mut Window,
     cx: &mut Context<Kagan>,
 ) {
     let rows = {
         let host = host.read(cx);
-        text_rows(host)
+        text_rows(&host)
     };
     let mut present = BTreeSet::new();
     for (id, key, kind, text) in rows {

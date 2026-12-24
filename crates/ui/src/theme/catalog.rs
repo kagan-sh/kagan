@@ -14,7 +14,7 @@ use kg_domain::{
     ThemeOp, ThemeSettings, prefs,
 };
 use kg_kit::component::ThemeMode;
-use kg_plugins::PluginHost;
+use kg_plugins::{PluginHost, PluginHostHandle};
 
 use kg_core::WorkspaceEvent;
 
@@ -244,7 +244,7 @@ impl ThemeState {
         });
     }
 
-    fn take_plugins(&mut self, host: &Entity<PluginHost>, cx: &mut Context<Self>) {
+    fn take_plugins(&mut self, host: &PluginHostHandle, cx: &mut Context<Self>) {
         let plugins: Vec<CatalogEntry> = host
             .read(cx)
             .themes()
@@ -334,7 +334,7 @@ impl ThemeState {
         apply(&shown, self.mode, &self.families(), cx);
         if let Some(ui) = kg_plugins::HostUi::global(cx) {
             let theme = crate::web::workbench_theme_of(self);
-            ui.update(cx, |ui, cx| ui.set_theme(theme, cx));
+            ui.update(&mut (), |ui, cx| ui.set_theme(theme, cx));
         }
         cx.notify();
     }
@@ -531,15 +531,20 @@ pub(crate) fn follow_system(system: ThemeMode, cx: &mut App) {
 }
 
 pub(crate) fn follow_plugins(cx: &mut App) {
-    let (Some(host), Some(owner)) = (PluginHost::try_global(cx), cx.try_global::<ThemeOwner>())
-    else {
+    let Some(owner) = cx.try_global::<ThemeOwner>().map(|owner| owner.0.clone()) else {
         return;
     };
-    owner.0.clone().update(cx, |state, cx| {
+    if PluginHost::try_global(cx).is_none() {
+        return;
+    }
+    let notify = crate::plugins::notify_entity(cx);
+    owner.update(cx, |state, cx| {
         if state.plugins_changed.is_none() {
-            state.plugins_changed = Some(cx.observe(&host, |state, host, cx| {
+            state.plugins_changed = Some(cx.observe(&notify, |state, _, cx| {
+                let host = PluginHost::global(cx);
                 state.take_plugins(&host, cx);
             }));
+            let host = PluginHost::global(cx);
             state.take_plugins(&host, cx);
         }
     });

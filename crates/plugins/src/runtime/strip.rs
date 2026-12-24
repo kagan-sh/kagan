@@ -1,10 +1,12 @@
 use std::collections::BTreeMap;
-
-use crate::module::{HostArguments, HostError, HostValue};
-use gpui::{App, AppContext as _, Context, Entity, Global};
+use std::ops::Deref;
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 
 use crate::area::with_app;
 use crate::authoring::contributions::{StatusContribution, forbidden_status_char};
+use crate::module::{HostArguments, HostError, HostValue};
+use crate::runtime::host::notify_changed;
+use crate::runtime::ui_host::UiCx;
 use kg_domain::PluginId;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -41,43 +43,108 @@ pub struct StatusItem {
     pub icon: Option<String>,
 }
 
-#[derive(Debug)]
+#[derive(Clone)]
 pub struct PluginStrip {
+    shared: Arc<Mutex<StripState>>,
+}
+
+pub struct StripState {
     items: BTreeMap<PluginId, StatusItem>,
 }
 
-struct PluginStripGlobal(Entity<PluginStrip>);
-impl Global for PluginStripGlobal {}
+impl std::fmt::Debug for PluginStrip {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("PluginStrip").finish_non_exhaustive()
+    }
+}
+
+impl std::fmt::Debug for StripState {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("StripState").finish_non_exhaustive()
+    }
+}
+
+pub struct StripRead<'a> {
+    guard: MutexGuard<'a, StripState>,
+}
+
+impl std::fmt::Debug for StripRead<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("StripRead").finish_non_exhaustive()
+    }
+}
+
+impl Deref for StripRead<'_> {
+    type Target = StripState;
+
+    fn deref(&self) -> &Self::Target {
+        &self.guard
+    }
+}
+
+fn registry() -> &'static Mutex<Option<PluginStrip>> {
+    static CURRENT: OnceLock<Mutex<Option<PluginStrip>>> = OnceLock::new();
+    CURRENT.get_or_init(|| Mutex::new(None))
+}
 
 impl PluginStrip {
-    pub(crate) fn init(cx: &mut App) {
-        let strip = cx.new(|_| Self {
-            items: BTreeMap::new(),
-        });
-        cx.set_global(PluginStripGlobal(strip));
+    pub(crate) fn init() {
+        let strip = Self {
+            shared: Arc::new(Mutex::new(StripState {
+                items: BTreeMap::new(),
+            })),
+        };
+        *kg_process::lock(registry()) = Some(strip);
     }
 
     #[must_use]
-    pub fn global(cx: &App) -> Option<Entity<Self>> {
-        cx.try_global::<PluginStripGlobal>()
-            .map(|global| global.0.clone())
+    pub fn global<C: ?Sized>(_cx: &C) -> Option<Self> {
+        kg_process::lock(registry()).clone()
     }
 
+    pub fn read<C: ?Sized>(&self, _cx: &C) -> StripRead<'_> {
+        StripRead {
+            guard: kg_process::lock(&self.shared),
+        }
+    }
+
+    pub fn update<C: ?Sized, R>(
+        &self,
+        _cx: &C,
+        update: impl FnOnce(&mut StripState, &mut UiCx) -> R,
+    ) -> R {
+        let mut state = kg_process::lock(&self.shared);
+        let mut cx = crate::runtime::ui_host::UiCx::new();
+        update(&mut state, &mut cx)
+    }
+
+    pub(crate) fn clear_id(&self, id: &PluginId) {
+        self.update(&(), |strip, _| strip.clear(id, None));
+    }
+}
+
+impl StripState {
     pub fn items(&self) -> impl Iterator<Item = &StatusItem> {
         self.items.values()
     }
 
-    pub(crate) fn set(&mut self, item: StatusItem, cx: &mut Context<Self>) {
+    pub(crate) fn set(&mut self, item: StatusItem, cx: Option<&mut UiCx>) {
         if self.items.get(&item.id) == Some(&item) {
             return;
         }
         self.items.insert(item.id.clone(), item);
-        cx.notify();
+        notify_changed();
+        if let Some(cx) = cx {
+            cx.notify();
+        }
     }
 
-    pub(crate) fn clear(&mut self, id: &PluginId, cx: &mut Context<Self>) {
+    pub(crate) fn clear(&mut self, id: &PluginId, cx: Option<&mut UiCx>) {
         if self.items.remove(id).is_some() {
-            cx.notify();
+            notify_changed();
+            if let Some(cx) = cx {
+                cx.notify();
+            }
         }
     }
 }
@@ -114,12 +181,12 @@ pub(crate) fn set_status(
         command: status.command.clone(),
         icon: status.icon.clone(),
     });
-    with_app(|cx| {
-        let strip = crate::PluginStrip::global(cx)
+    with_app(|_| {
+        let strip = crate::PluginStrip::global(&())
             .ok_or_else(|| HostError::new("the activity strip is unavailable"))?;
-        strip.update(cx, |strip, cx| match item {
-            Some(item) => strip.set(item, cx),
-            None => strip.clear(plugin, cx),
+        strip.update(&(), |strip, cx| match item {
+            Some(item) => strip.set(item, Some(cx)),
+            None => strip.clear(plugin, Some(cx)),
         });
         Ok(HostValue::Null)
     })?

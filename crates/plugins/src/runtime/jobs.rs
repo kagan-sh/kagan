@@ -1,9 +1,7 @@
-use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
 use std::future::Future;
 use std::pin::pin;
-use std::rc::Rc;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 use std::time::Duration;
 
@@ -168,25 +166,24 @@ enum Queued {
 /// queue would hand the next plugin's job to a dead one.
 pub(crate) struct Jobs {
     queue: (Sender<Queued>, Receiver<Queued>),
-    open: RefCell<BTreeMap<String, Sender<Reply>>>,
+    open: Mutex<BTreeMap<String, Sender<Reply>>>,
     // Page jobs waiting for `next()`. A timeout drops their bodies from here.
-    // Arc and Mutex, not Rc: the `Send` `next()` future takes a ticket from it.
     page_waiting: Arc<Mutex<BTreeMap<String, PageTicket>>>,
     bounds: Arc<PageBounds>,
-    next: Cell<u64>,
+    next: AtomicU64,
 }
 
 impl Jobs {
-    pub(crate) fn new() -> Rc<Self> {
-        Rc::new(Self {
+    pub(crate) fn new() -> Arc<Self> {
+        Arc::new(Self {
             queue: async_channel::unbounded(),
-            open: RefCell::default(),
+            open: Mutex::new(BTreeMap::new()),
             page_waiting: Arc::new(Mutex::new(BTreeMap::new())),
             bounds: Arc::new(PageBounds {
                 pages: AtomicUsize::new(0),
                 bytes: AtomicUsize::new(0),
             }),
-            next: Cell::new(1),
+            next: AtomicU64::new(1),
         })
     }
 
@@ -201,7 +198,7 @@ impl Jobs {
         let mut job = job.fields();
         job.insert("id".into(), id.clone().into());
         let (reply, replied) = async_channel::bounded(1);
-        self.open.borrow_mut().insert(id.clone(), reply);
+        lock(&self.open).insert(id.clone(), reply);
         if self.queue.0.try_send(Queued::Job(job)).is_err() {
             self.forget(&id);
             return None;
@@ -223,7 +220,7 @@ impl Jobs {
         let mut job = job.fields();
         job.insert("id".into(), id.clone().into());
         let (reply, replied) = async_channel::bounded(1);
-        self.open.borrow_mut().insert(id.clone(), reply);
+        lock(&self.open).insert(id.clone(), reply);
         lock(&self.page_waiting).insert(
             id.clone(),
             PageTicket {
@@ -242,7 +239,7 @@ impl Jobs {
     }
 
     pub(crate) fn forget(&self, id: &str) {
-        self.open.borrow_mut().remove(id);
+        lock(&self.open).remove(id);
     }
 
     pub(crate) async fn settled(
@@ -268,15 +265,13 @@ impl Jobs {
     /// Rejects the plugin's pending `next()` and drops every open job.
     pub(crate) fn close(&self) {
         self.queue.0.close();
-        self.open.borrow_mut().clear();
+        lock(&self.open).clear();
         lock(&self.page_waiting).clear();
     }
 
     fn settle(&self, id: &str, reply: Reply) -> Result<HostValue, HostError> {
         let _ = lock(&self.page_waiting).remove(id);
-        let sender = self
-            .open
-            .borrow_mut()
+        let sender = lock(&self.open)
             .remove(id)
             .ok_or_else(|| HostError::new(format!("no open job {id}")))?;
         // The waiter may have timed out and dropped its end.
@@ -285,14 +280,14 @@ impl Jobs {
     }
 
     fn next_id(&self) -> String {
-        self.next.replace(self.next.get() + 1).to_string()
+        self.next.fetch_add(1, Ordering::Relaxed).to_string()
     }
 
     fn free_page(&self, id: &str) {
         let _ = lock(&self.page_waiting).remove(id);
     }
 
-    pub(crate) fn module(self: &Rc<Self>) -> HostModule {
+    pub(crate) fn module(self: &Arc<Self>) -> HostModule {
         let receiver = self.queue.1.clone();
         let waiting = self.page_waiting.clone();
         let (replies, failures) = (self.clone(), self.clone());

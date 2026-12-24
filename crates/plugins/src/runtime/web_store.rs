@@ -3,8 +3,8 @@
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
-use gpui::{App, AsyncApp, Global};
 use kg_domain::{OpError, PluginId};
+use std::sync::{Mutex, OnceLock};
 
 #[must_use]
 pub(crate) fn store_dir(data: &Path, page: &str) -> PathBuf {
@@ -82,15 +82,19 @@ pub enum StoreRemoveResult {
     Failed(String),
 }
 
-type StoreRemoverFn = Box<dyn Fn([u8; 16], Box<dyn FnOnce(StoreRemoveResult) + Send>)>;
-struct StoreRemover(StoreRemoverFn);
-impl Global for StoreRemover {}
+type StoreRemoverFn =
+    std::sync::Arc<dyn Fn([u8; 16], Box<dyn FnOnce(StoreRemoveResult) + Send>) + Send + Sync>;
 
-pub fn set_store_remover(
-    cx: &mut App,
-    remove: impl Fn([u8; 16], Box<dyn FnOnce(StoreRemoveResult) + Send>) + 'static,
+fn remover() -> &'static Mutex<Option<StoreRemoverFn>> {
+    static REMOVER: OnceLock<Mutex<Option<StoreRemoverFn>>> = OnceLock::new();
+    REMOVER.get_or_init(|| Mutex::new(None))
+}
+
+pub fn set_store_remover<C: ?Sized>(
+    _cx: &C,
+    remove: impl Fn([u8; 16], Box<dyn FnOnce(StoreRemoveResult) + Send>) + Send + Sync + 'static,
 ) {
-    cx.set_global(StoreRemover(Box::new(remove)));
+    *kg_process::lock(remover()) = Some(std::sync::Arc::new(remove));
 }
 
 // Wait before a store delete so GPUI drops the native `WebView` and its frame mouse listener.
@@ -103,12 +107,12 @@ const RETRY_MAX: std::time::Duration = std::time::Duration::from_millis(250);
 // Ids still held stay out of `removed`, so their `store.id` files stay for a later start.
 pub(crate) async fn remove_web_stores_after_release(
     ids: Vec<[u8; 16]>,
-    cx: &mut AsyncApp,
+    cx: &crate::runtime::host::PluginHostHandle,
 ) -> StoreRemoval {
     if let Some(done) = no_stores(&ids) {
         return done;
     }
-    let runtime = cx.update(|cx| crate::runtime::app_runtime(cx));
+    let runtime = cx.runtime();
     runtime.timer(RELEASE_WAIT).await;
     let mut pending = ids;
     let mut removed = Vec::new();
@@ -118,7 +122,7 @@ pub(crate) async fn remove_web_stores_after_release(
     loop {
         let mut attempts = Vec::new();
         for id in pending {
-            attempts.push((id, remove_one_store(id, cx).await));
+            attempts.push((id, remove_one_store(id).await));
         }
         let (done, still, failed) = tally(attempts);
         removed.extend(done);
@@ -136,31 +140,29 @@ pub(crate) async fn remove_web_stores_after_release(
     }
 }
 
-async fn remove_one_store(id: [u8; 16], cx: &mut AsyncApp) -> StoreRemoveResult {
+async fn remove_one_store(id: [u8; 16]) -> StoreRemoveResult {
     let (send, receive) = futures::channel::oneshot::channel();
-    cx.update(|cx| {
-        if let Some(remover) = cx.try_global::<StoreRemover>() {
-            remover.0(
-                id,
-                Box::new(move |result| {
-                    // The task waiting for the result may have been dropped.
-                    let _ = send.send(result);
-                }),
-            );
-        } else {
-            let _ = send.send(StoreRemoveResult::Removed);
-        }
-    });
+    if let Some(remover) = kg_process::lock(remover()).clone() {
+        remover(
+            id,
+            Box::new(move |result| {
+                // The task waiting for the result may have been dropped.
+                let _ = send.send(result);
+            }),
+        );
+    } else {
+        let _ = send.send(StoreRemoveResult::Removed);
+    }
     receive.await.unwrap_or(StoreRemoveResult::Removed)
 }
 
-pub(crate) async fn remove_web_stores(ids: Vec<[u8; 16]>, cx: &mut AsyncApp) -> StoreRemoval {
+pub(crate) async fn remove_web_stores(ids: Vec<[u8; 16]>) -> StoreRemoval {
     if let Some(done) = no_stores(&ids) {
         return done;
     }
     let mut attempts = Vec::new();
     for id in ids {
-        attempts.push((id, remove_one_store(id, cx).await));
+        attempts.push((id, remove_one_store(id).await));
     }
     let (removed, still, mut warnings) = tally(attempts);
     for _ in &still {
@@ -210,11 +212,7 @@ fn tally(
 
 // Retries `WebKit` store deletion for data folders of plugins that are no longer installed. An
 // earlier remove can leave `store.id` behind while `WebKit` still holds the view.
-pub(crate) async fn retry_orphan_stores(
-    data_dir: &Path,
-    known: &BTreeSet<PluginId>,
-    cx: &mut AsyncApp,
-) {
+pub(crate) async fn retry_orphan_stores(data_dir: &Path, known: &BTreeSet<PluginId>) {
     let Ok(entries) = std::fs::read_dir(kg_core::plugins_dir(data_dir)) else {
         return;
     };
@@ -232,7 +230,7 @@ pub(crate) async fn retry_orphan_stores(
         if ids.is_empty() {
             continue;
         }
-        let cleared = remove_web_stores(ids, cx).await;
+        let cleared = remove_web_stores(ids).await;
         clear_removed_stores(&data, &cleared.removed);
     }
 }
@@ -308,12 +306,9 @@ mod store_tests {
         assert_eq!(read_store_ids(data.path()), vec![kept]);
     }
 
-    #[gpui::test]
-    fn a_store_removal_without_a_ui_counts_as_removed(cx: &mut gpui::TestAppContext) {
-        let mut async_cx = cx.to_async();
-        let removal = cx
-            .foreground_executor()
-            .block_test(remove_web_stores(vec![[7; 16]], &mut async_cx));
+    #[test]
+    fn a_store_removal_without_a_ui_counts_as_removed() {
+        let removal = futures::executor::block_on(remove_web_stores(vec![[7; 16]]));
         assert_eq!(removal.removed, vec![[7; 16]]);
         assert!(removal.warnings.is_empty());
     }

@@ -116,16 +116,11 @@ pub(crate) fn module(plugin: &PluginId) -> HostModule {
             }
             let (reply, replied) = async_channel::bounded(1);
             let plugin = owner.clone();
-            ui_host::app(|ui, cx| {
-                ui.update(cx, |_, cx| {
-                    cx.emit(HostUiEvent::PostPage {
-                        plugin,
-                        panel,
-                        message: text,
-                        reply,
-                    });
-                });
-                Ok(())
+            ui_host::emit(HostUiEvent::PostPage {
+                plugin,
+                panel,
+                message: text,
+                reply,
             })?;
             Ok(ui_host::accepted(replied))
         })
@@ -138,16 +133,11 @@ pub(crate) fn module(plugin: &PluginId) -> HostModule {
             };
             let (reply, replied) = async_channel::bounded(1);
             let plugin = loader.clone();
-            ui_host::app(|ui, cx| {
-                ui.update(cx, |_, cx| {
-                    cx.emit(HostUiEvent::LoadPage {
-                        plugin,
-                        panel,
-                        url,
-                        reply,
-                    });
-                });
-                Ok(())
+            ui_host::emit(HostUiEvent::LoadPage {
+                plugin,
+                panel,
+                url,
+                reply,
             })?;
             Ok(ui_host::accepted(replied))
         })

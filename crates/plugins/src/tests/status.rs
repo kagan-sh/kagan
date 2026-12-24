@@ -1,5 +1,4 @@
 use std::path::Path;
-use std::rc::Rc;
 
 use gpui::TestAppContext;
 use kg_core::Workspace;
@@ -245,14 +244,14 @@ fn a_refused_value_names_its_limit(cx: &mut TestAppContext) {
 fn the_same_value_does_not_notify(cx: &mut TestAppContext) {
     let _plugin = open_busy(cx);
 
-    let strip = cx.read(|cx| crate::PluginStrip::global(cx).unwrap());
-    let seen = Rc::new(std::cell::Cell::new(0));
-    let changes = seen.clone();
-    let _subscription =
-        cx.update(|cx| cx.observe(&strip, move |_, _| changes.set(changes.get() + 1)));
+    let changes = crate::subscribe_changes();
     assert_eq!(call(cx, json!({ "op": "same" })), "ok");
     cx.run_until_parked();
-    assert_eq!(seen.get(), 0, "the same status notified");
+    let mut count = 0;
+    while changes.try_recv().is_ok() {
+        count += 1;
+    }
+    assert_eq!(count, 0, "the same status notified");
 }
 
 #[gpui::test]

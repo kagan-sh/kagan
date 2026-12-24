@@ -1,61 +1,58 @@
-use std::cell::Cell;
+use std::cell::RefCell;
 use std::future::Future;
 
-use gpui::App;
+use kg_core::RuntimeTask;
 use kg_domain::{MessageOrigin, Op, PluginId, ThreadOp};
 use serde::Deserialize;
 use serde_json::{Number, Value};
 
+use crate::host::PluginHostHandle;
 use crate::module::{HostArguments, HostError, HostValue};
 use crate::runtime::error_kind::UNLOADED;
 
 thread_local! {
-    static CURRENT_APP: Cell<*mut App> = const { Cell::new(std::ptr::null_mut()) };
-    static APP_BORROWED: Cell<bool> = const { Cell::new(false) };
+    static CURRENT: RefCell<Option<PluginHostHandle>> = const { RefCell::new(None) };
 }
 
-pub(crate) fn enter_app<R>(cx: &mut App, body: impl FnOnce() -> R) -> R {
-    struct Reset(*mut App);
+pub(crate) fn enter_app<R>(host: &PluginHostHandle, body: impl FnOnce() -> R) -> R {
+    struct Reset(Option<PluginHostHandle>);
     impl Drop for Reset {
         fn drop(&mut self) {
-            CURRENT_APP.with(|slot| slot.set(self.0));
+            CURRENT.with(|slot| *slot.borrow_mut() = self.0.take());
         }
     }
-    let previous = CURRENT_APP.with(|slot| slot.replace(cx));
+    let previous = CURRENT.with(|slot| slot.borrow_mut().replace(host.clone()));
     let _reset = Reset(previous);
     body()
 }
 
-/// The app of the script call in progress.
-pub(crate) fn with_app<R>(f: impl FnOnce(&mut App) -> R) -> Result<R, HostError> {
-    struct Release;
-    impl Drop for Release {
-        fn drop(&mut self) {
-            APP_BORROWED.with(|slot| slot.set(false));
-        }
-    }
-    let pointer = CURRENT_APP.with(Cell::get);
-    if pointer.is_null() || APP_BORROWED.with(|slot| slot.replace(true)) {
-        return Err(HostError::new("no kagan app context"));
-    }
-    let _release = Release;
-    // SAFETY: `enter_app` set the pointer on this thread and keeps it alive for the call.
-    Ok(f(unsafe { &mut *pointer }))
+/// The plugin host of the script call in progress.
+pub(crate) fn with_app<R>(f: impl FnOnce(&PluginHostHandle) -> R) -> Result<R, HostError> {
+    let host = CURRENT.with(|slot| slot.borrow().clone());
+    host.map(|host| f(&host))
+        .ok_or_else(|| HostError::new("no kagan app context"))
 }
 
-/// Runs `task` on the app's executor and gives back its result, or says the plugin unloaded
+/// Runs `task` on the host runtime and gives back its result, or says the plugin unloaded
 /// before it finished.
-pub(crate) fn awaited<T: Send + 'static, F: Future<Output = T> + 'static>(
+pub(crate) fn awaited<T, F>(
     task: F,
-    cx: &mut App,
-) -> impl Future<Output = Result<T, HostError>> + Send + use<T, F> {
-    let (sender, receive) = async_channel::bounded(1);
-    cx.spawn(async move |_| {
-        // The plugin may have unloaded, so nobody may be waiting for the result.
-        let _ = sender.send(task.await).await;
-    })
-    .detach();
-    async move { receive.recv().await.map_err(|_| HostError::new(UNLOADED)) }
+    host: &PluginHostHandle,
+) -> impl Future<Output = Result<T, HostError>> + Send + 'static + use<T, F>
+where
+    T: Send + 'static,
+    F: Future<Output = T> + Send + 'static,
+{
+    let host = host.clone();
+    async move {
+        let (sender, receive) = async_channel::bounded(1);
+        host.spawn(async move {
+            // The plugin may have unloaded, so nobody may be waiting for the result.
+            let _ = sender.send(task.await).await;
+        })
+        .detach();
+        receive.recv().await.map_err(|_| HostError::new(UNLOADED))
+    }
 }
 
 pub(crate) fn dispatch(
@@ -81,9 +78,8 @@ fn dispatch_in(
     op: Op,
     origin: Option<MessageOrigin>,
 ) -> Result<impl Future<Output = Result<HostValue, HostError>> + Send + use<>, HostError> {
-    let result = with_app(|cx| {
-        let workspace = crate::runtime::workspace(cx)
-            .ok_or_else(|| HostError::new("the plugin host is unavailable"))?;
+    let result = with_app(|host| {
+        let workspace = host.workspace();
         let task = match op {
             Op::Thread(ThreadOp::Rename { id, title }) => workspace.rename_once(id, title),
             op => match origin {
@@ -91,7 +87,7 @@ fn dispatch_in(
                 None => workspace.dispatch(op),
             },
         };
-        Ok::<_, HostError>(awaited(task, cx))
+        Ok::<_, HostError>(awaited(task, host))
     })??;
     Ok(async move {
         let result = result.await?.map_err(error)?;
@@ -173,6 +169,6 @@ where
     T: Send + Unpin + 'static,
     E: Send + Unpin + 'static,
 {
-    let task = with_app(|cx| crate::runtime::app_runtime(cx).spawn_blocking(work))?;
+    let task: RuntimeTask<Result<T, E>> = with_app(|host| host.spawn_blocking(work))?;
     Ok(task)
 }

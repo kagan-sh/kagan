@@ -4,7 +4,7 @@ use crate::module::{HostArguments, HostError, HostValue};
 use kg_domain::PluginId;
 
 #[cfg(not(target_os = "linux"))]
-use crate::PluginHost;
+use crate::runtime::host::PluginHost;
 
 const CAP: usize = 8 * 1024 * 1024;
 
@@ -23,14 +23,12 @@ fn write_png(_plugin: &PluginId, _bytes: Vec<u8>) -> Result<HostValue, HostError
 #[cfg(not(target_os = "linux"))]
 fn write_png(plugin: &PluginId, bytes: Vec<u8>) -> Result<HostValue, HostError> {
     let plugin = plugin.clone();
-    with_app(|cx| {
-        let allowed = PluginHost::try_global(cx)
-            .is_some_and(|host| host.read(cx).allows_clipboard_write(&plugin));
-        if !allowed {
+    with_app(|host| {
+        if !host.read(host).allows_clipboard_write(&plugin) {
             return Err(HostError::new("clipboard write is not granted"));
         }
-        let image = gpui::Image::from_bytes(gpui::ImageFormat::Png, bytes);
-        cx.write_to_clipboard(gpui::ClipboardItem::new_image(&image));
+        host.write_clipboard_png(&plugin, bytes)
+            .map_err(HostError::new)?;
         Ok(HostValue::Null)
     })?
 }

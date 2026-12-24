@@ -729,11 +729,12 @@ fn context_waiters_receive_changes_and_are_cancelled_on_unload(cx: &mut TestAppC
     cx.run_until_parked();
     let window = cx.add_window(|_, _| gpui::EmptyView);
     cx.update(|cx| {
-        crate::set_host_theme(cx, |_| crate::HostTheme::Dark);
+        crate::set_host_theme(crate::HostTheme::Dark);
         let ui = crate::HostUi::global(cx).unwrap();
         ui.update(cx, |ui, cx| {
+            let window = crate::HostWindow::new(window.window_id().as_u64());
             ui.set_context(
-                window.into(),
+                window,
                 Some(thread()),
                 Some(ProjectId("proj_1".into())),
                 true,
@@ -762,7 +763,7 @@ fn the_workbench_theme_reaches_scripts_and_only_wakes_on_change(cx: &mut TestApp
     let fallback = forward(cx, "host", "theme", &json!([])).unwrap();
     assert_eq!(fallback["mode"], "light");
     assert!(fallback["cssVars"].is_object());
-    cx.update(|cx| crate::set_host_theme(cx, |_| crate::HostTheme::Dark));
+    crate::set_host_theme(crate::HostTheme::Dark);
     let hooked = forward(cx, "host", "theme", &json!([])).unwrap();
     assert_eq!(hooked["mode"], "dark");
     let theme = crate::WorkbenchTheme {
@@ -820,9 +821,10 @@ fn open_panel_props_stay_on_the_plugin_that_sent_them(cx: &mut TestAppContext) {
         let ui = crate::HostUi::global(cx).unwrap();
         ui.update(cx, |ui, cx| {
             let window: gpui::AnyWindowHandle = window.into();
-            ui.set_context(window, Some(thread()), None, true, &[], cx);
+            let host_window = crate::HostWindow::new(window.window_id().as_u64());
+            ui.set_context(host_window, Some(thread()), None, true, &[], cx);
             ui.push_waiter(other.clone(), sender);
-            ui.deliver(window.window_id(), &mine, json!({"panel": "side"}));
+            ui.deliver(host_window, &mine, json!({"panel": "side"}));
         });
         let ui = crate::HostUi::global(cx).unwrap();
         let mine_context = {
@@ -1378,7 +1380,7 @@ fn concurrent_loads_share_one_load_and_jobs(cx: &mut TestAppContext) {
     let first = cx.foreground_executor().block_test(first).unwrap();
     let second = cx.foreground_executor().block_test(second).unwrap();
     assert!(
-        std::rc::Rc::ptr_eq(&first, &second),
+        std::sync::Arc::ptr_eq(&first, &second),
         "concurrent loads share the one in-flight load"
     );
     assert!(plugin_loaded(cx, ID));
@@ -1455,16 +1457,15 @@ fn re_enabling_a_plugin_does_not_reuse_a_page_generation(cx: &mut TestAppContext
 
 #[gpui::test]
 fn disabling_a_plugin_drops_its_pages(cx: &mut TestAppContext) {
-    use std::cell::Cell;
-    use std::rc::Rc;
-
     let plugin = plugin_dir();
     open(cx, &[installed(plugin.path())]);
-    let dropped = Rc::new(Cell::new(0));
-    let count = Rc::clone(&dropped);
+    let dropped = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let count = std::sync::Arc::clone(&dropped);
     cx.update(|cx| {
         crate::PluginHost::global(cx).update(cx, |host, _| {
-            host.set_drop_pages(Rc::new(move |_, _, _| count.set(count.get() + 1)));
+            host.set_drop_pages(std::sync::Arc::new(move |_, _| {
+                count.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            }));
         });
     });
     run(
@@ -1474,7 +1475,11 @@ fn disabling_a_plugin_drops_its_pages(cx: &mut TestAppContext) {
         }),
     )
     .unwrap();
-    assert_eq!(dropped.get(), 1, "disable did not drop the plugin's pages");
+    assert_eq!(
+        dropped.load(std::sync::atomic::Ordering::Relaxed),
+        1,
+        "disable did not drop the plugin's pages"
+    );
 }
 
 // A failed load keeps its slot in place: the mount's own task records the error, not a remount.
@@ -1509,7 +1514,8 @@ fn plugin_request(
     cx: &mut TestAppContext,
     request: PluginRequest,
 ) -> async_channel::Receiver<Result<OpResult, OpError>> {
-    let task = cx.update(|cx| crate::host::dispatch(request, cx));
+    let host = cx.update(|cx| crate::PluginHost::global(cx));
+    let task = crate::host::dispatch(&host, request);
     super::answered_task(cx, task)
 }
 
@@ -1576,7 +1582,9 @@ fn a_failed_boot_releases_waiting_plugin_requests(cx: &mut TestAppContext) {
     cx.executor().allow_parking();
     super::open_test_workspace(cx, data.path());
     let workspace = cx.update(|cx| kg_core::Workspace::global(cx).handle());
-    let init = cx.update(|cx| crate::init(cx, workspace));
+    let runtime = super::test_runtime(cx);
+    let init = crate::init(workspace, runtime);
+    cx.update(|cx| cx.set_global(crate::PluginHostGlobal(crate::PluginHost::global(&()))));
     let waiting = plugin_request(cx, PluginRequest::Warnings);
     let result = cx.foreground_executor().block_test(init);
     assert!(

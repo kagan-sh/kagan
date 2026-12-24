@@ -16,7 +16,7 @@ fn is_window_binding(binding: &KeyBinding) -> bool {
         || kg_domain::FIXED_KEYS
             .iter()
             .any(|key| key.action == action.name())
-        || action.as_any().is::<kg_plugins::RunCommand>()
+        || action.as_any().is::<crate::plugins::RunCommand>()
 }
 
 fn host_modifier(keystroke: &Keystroke) -> bool {

@@ -190,6 +190,7 @@ crates/plugins/src/runtime/database.rs 5
 crates/plugins/src/runtime/files.rs 6
 crates/plugins/src/runtime/host/activation.rs 3
 crates/plugins/src/runtime/host/boot.rs 8
+crates/plugins/src/runtime/host/handle.rs 8
 crates/plugins/src/runtime/host/loading.rs 1
 crates/plugins/src/runtime/host/mod.rs 20
 crates/plugins/src/runtime/host/status.rs 16

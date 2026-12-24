@@ -22,22 +22,24 @@ pub(crate) use runtime::{
 #[cfg(test)]
 mod tests;
 
-use std::rc::Rc;
-
-use gpui::App;
 use kg_domain::{OpError, PluginId, ThemeFile};
 use serde_json::Value;
+use std::sync::Arc;
 
 pub use contributions::{Contributions, Follows, PanelContribution, Placement, StatusContribution};
 pub(crate) use discover::{Discovered, discover};
+#[cfg(test)]
 pub(crate) use host::PluginHostGlobal;
-pub use host::{MountError, PluginHost, contributions, init, init_safe_mode};
+pub use host::{
+    HostCx, MountError, PluginHost, PluginHostHandle, contributions, init, init_safe_mode,
+};
 pub use index::shown;
 pub use manifest::{AgentChoice, OLD_UI_SENTENCE, Setting, ViewGrant, ViewScheme, WEB_UI_SINCE};
 pub use page::{MESSAGE_CAP, PageFileError, SCHEME, parse_message, read_plugin_file};
+pub use runtime::host::subscribe_changes;
 pub use ui_host::{
-    HostContext, HostTheme, HostUi, HostUiEvent, ReviewComment, ToastAction, WorkbenchColors,
-    WorkbenchTheme, set_host_theme,
+    HostContext, HostTheme, HostUi, HostUiEvent, HostWindow, ReviewComment, ToastAction, UiCx,
+    WorkbenchColors, WorkbenchTheme, set_host_theme,
 };
 pub use watchdog::{PluginState, PluginStatus};
 #[cfg(target_os = "macos")]
@@ -45,7 +47,7 @@ pub use web_store::macos_major;
 pub use web_store::{StoreRemoveResult, keep_store, set_store_remover};
 
 type Result<T> = std::result::Result<T, OpError>;
-type DropPages = Rc<dyn Fn(&PluginId, &[[u8; 16]], &mut App)>;
+type DropPages = Arc<dyn Fn(&PluginId, &[[u8; 16]]) + Send + Sync>;
 
 fn event_data(kind: &kg_domain::EventKind) -> Value {
     serde_json::to_value(kind)
@@ -61,7 +63,6 @@ const SET: &str = "set";
 
 pub use command::{CommandKind, CommandWhen};
 pub use commands::{CommandContribution, KeySource};
-pub use keys::RunCommand;
 #[cfg(any(test, feature = "test"))]
 pub use manifest::fixture_approved;
 

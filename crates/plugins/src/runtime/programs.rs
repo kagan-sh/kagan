@@ -42,8 +42,7 @@ pub(crate) fn module(data: &Path) -> HostModule {
 
 fn list() -> Result<impl Future<Output = Result<HostValue, HostError>> + Send + use<>, HostError> {
     let listed = with_app(|cx| {
-        let workspace = crate::runtime::workspace(cx)
-            .ok_or_else(|| HostError::new("the plugin host is unavailable"))?;
+        let workspace = cx.workspace();
         Ok::<_, HostError>(awaited(
             workspace.dispatch(Op::Program(ProgramOp::Discover { project_id: None })),
             cx,

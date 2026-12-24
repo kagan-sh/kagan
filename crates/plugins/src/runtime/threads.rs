@@ -22,8 +22,7 @@ pub(crate) fn module(plugin: &PluginId) -> HostModule {
         .declarations(include_str!("threads.d.ts"))
         .function("sidebar", |_| {
             with_app(|cx| -> Result<HostValue, HostError> {
-                let workspace = crate::runtime::workspace(cx)
-                    .ok_or_else(|| HostError::new("the plugin host is unavailable"))?;
+                let workspace = cx.workspace();
                 workspace
                     .read(|workspace, _| {
                         let sidebar = workspace.sidebar();
@@ -51,8 +50,7 @@ fn read_output(
 ) -> Result<impl Future<Output = Result<HostValue, HostError>> + Send + use<>, HostError> {
     let id = ThreadId(args.string(0)?.to_owned());
     let output = with_app(|cx| {
-        let workspace = crate::runtime::workspace(cx)
-            .ok_or_else(|| HostError::new("the plugin host is unavailable"))?;
+        let workspace = cx.workspace();
         Ok::<_, HostError>(awaited(workspace.thread_output(&id, OUTPUT_CAP), cx))
     })??;
     Ok(async move {

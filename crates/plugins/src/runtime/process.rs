@@ -7,7 +7,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use crate::module::{HostArguments, HostError, HostModule};
-use crate::runtime::{app_runtime, error_kind::UNLOADED};
+use crate::runtime::error_kind::UNLOADED;
 use futures::FutureExt as _;
 use futures::io::{AsyncRead, AsyncReadExt as _, AsyncWrite, AsyncWriteExt as _};
 use kg_process::Process;
@@ -100,7 +100,7 @@ async fn pipes(
 
 // A granted program runs in the plugin's folder or a project folder, never in one the plugin made up.
 fn allowed_folder(
-    cx: &gpui::App,
+    cx: &crate::runtime::host::PluginHostHandle,
     cwd: &Path,
     root: &Path,
     data_dir: &Path,
@@ -119,8 +119,7 @@ fn allowed_folder(
     if dunce::canonicalize(data_dir).is_ok_and(|data| wanted.starts_with(&data)) {
         return Ok(wanted);
     }
-    let workspace =
-        crate::runtime::workspace(cx).ok_or_else(|| "the plugin host is unavailable".to_owned())?;
+    let workspace = cx.workspace();
     let listed = workspace
         .read(|workspace, _| {
             workspace
@@ -266,7 +265,7 @@ fn run(
         let (kill, killed) = async_channel::bounded(1);
         let (finish, exited) = async_channel::bounded::<()>(1);
         let reply = with_app(|cx| {
-            let runtime = app_runtime(cx);
+            let runtime = cx.runtime();
             let timer_runtime = runtime.clone();
             let (done, reply) = async_channel::bounded(1);
             let key = run_owner.next_id();

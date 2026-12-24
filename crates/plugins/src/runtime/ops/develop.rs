@@ -1,107 +1,96 @@
 use std::path::PathBuf;
 
-use gpui::{AsyncApp, Context, Entity};
 use kg_core::{Requester, WorkspaceHandle};
 use kg_domain::{OpError, OpResult, Plugin, PluginId, ThreadId};
 
+use crate::host::record;
 use crate::manifest::{Grant, approved};
+use crate::runtime::host::{HostCx, PluginHostHandle};
 use crate::source::{Fetched, Source, fetch};
 use crate::{PluginHost, Result};
 
 use super::approve::{approve, choose, options};
 use super::install::keep;
-use crate::host::{Hold, hold, record, start};
+use crate::host::{Hold, hold, start};
 
 pub(in crate::runtime::ops) async fn new(
-    _host: &Entity<PluginHost>,
+    host: &PluginHostHandle,
     name: String,
     dir: Option<PathBuf>,
-    cx: &mut AsyncApp,
 ) -> Result<OpResult> {
-    cx.update(|cx| crate::runtime::app_runtime(cx))
-        .spawn_blocking(move || crate::development::new(&name, dir))
+    host.spawn_blocking(move || crate::development::new(&name, dir))
         .await
 }
 
 pub(in crate::runtime::ops) async fn check(
-    host: &Entity<PluginHost>,
+    host: &PluginHostHandle,
     path: PathBuf,
-    cx: &mut AsyncApp,
 ) -> Result<OpResult> {
-    let data_dir = host.read_with(cx, |host, _| host.data_dir.clone());
-    cx.update(|cx| crate::runtime::app_runtime(cx))
-        .spawn_blocking(move || {
-            let warnings = crate::development::check(&path, &data_dir)?;
-            Ok(if warnings.is_empty() {
-                OpResult::Done
-            } else {
-                OpResult::Warnings(warnings)
-            })
+    let data_dir = host.read(&()).data_dir.clone();
+    host.spawn_blocking(move || {
+        let warnings = crate::development::check(&path, &data_dir)?;
+        Ok(if warnings.is_empty() {
+            OpResult::Done
+        } else {
+            OpResult::Warnings(warnings)
         })
-        .await
+    })
+    .await
 }
 
 pub(in crate::runtime::ops) async fn share(
-    host: &Entity<PluginHost>,
+    host: &PluginHostHandle,
     path: PathBuf,
-    cx: &mut AsyncApp,
 ) -> Result<OpResult> {
-    let data_dir = host.read_with(cx, |host, _| host.data_dir.clone());
-    cx.update(|cx| crate::runtime::app_runtime(cx))
-        .spawn_blocking(move || crate::share::share(&path, &data_dir))
+    let data_dir = host.read(&()).data_dir.clone();
+    host.spawn_blocking(move || crate::share::share(&path, &data_dir))
         .await
 }
 
 pub(in crate::runtime::ops) async fn types(
-    _host: &Entity<PluginHost>,
+    host: &PluginHostHandle,
     path: PathBuf,
-    cx: &mut AsyncApp,
 ) -> Result<OpResult> {
-    cx.update(|cx| crate::runtime::app_runtime(cx))
-        .spawn_blocking(move || crate::development::types(&path).map(OpResult::Files))
+    host.spawn_blocking(move || crate::development::types(&path).map(OpResult::Files))
         .await
 }
 
 pub(in crate::runtime::ops) async fn reload_enabled(
-    host: &Entity<PluginHost>,
+    host: &PluginHostHandle,
     id: PluginId,
     thread_id: Option<ThreadId>,
     requester: Option<Requester>,
-    cx: &mut AsyncApp,
 ) -> Result<OpResult> {
-    let record = record(host, &id, cx)?;
+    let record = record(host, &id, host)?;
     if !record.enabled {
         return Err(OpError::Invalid(format!("plugin {id} is disabled")));
     }
-    reload(host, record, thread_id, requester, cx).await
+    reload(host, record, thread_id, requester).await
 }
 
 pub(in crate::runtime::ops) async fn logs(
-    host: &Entity<PluginHost>,
+    host: &PluginHostHandle,
     id: PluginId,
     after: Option<u64>,
-    cx: &mut AsyncApp,
 ) -> Result<OpResult> {
-    record(host, &id, cx)?;
-    let path = host.read_with(cx, |host, _| kg_core::plugin_log_file(&host.data_dir, &id));
-    cx.update(|cx| crate::runtime::app_runtime(cx))
-        .spawn_blocking(move || crate::development::logs(&path, after.unwrap_or(0)))
+    record(host, &id, host)?;
+    let path = kg_core::plugin_log_file(&host.read(&()).data_dir, &id);
+    host.spawn_blocking(move || crate::development::logs(&path, after.unwrap_or(0)))
         .await
 }
 
 pub(in crate::runtime::ops) async fn enable(
-    host: &Entity<PluginHost>,
+    host: &PluginHostHandle,
     id: PluginId,
-    cx: &mut AsyncApp,
 ) -> Result<OpResult> {
-    let record = record(host, &id, cx)?;
+    let record = record(host, &id, host)?;
     if !record.enabled {
         let mut starting = record;
         starting.enabled = true;
-        start(host, &starting, None, cx).await?;
-        let workspace = host.read_with(cx, |host, _| host.workspace.clone());
+        start(host, &starting, None, host).await?;
+        let workspace = host.workspace();
         set_enabled(&workspace, &id, true).await?;
-        host.update(cx, |host, _| {
+        host.update(&mut (), |host, _| {
             if let Some(record) = host.records.get_mut(&id) {
                 record.enabled = true;
             }
@@ -111,65 +100,63 @@ pub(in crate::runtime::ops) async fn enable(
 }
 
 pub(in crate::runtime::ops) async fn disable(
-    host: &Entity<PluginHost>,
+    host: &PluginHostHandle,
     id: PluginId,
-    cx: &mut AsyncApp,
 ) -> Result<OpResult> {
-    record(host, &id, cx)?;
-    let stop = |host: &mut PluginHost, cx: &mut Context<PluginHost>| {
+    record(host, &id, host)?;
+    let stop = |host: &mut PluginHost, cx: &mut HostCx| {
         host.disable_loaded(&id, cx);
         if let Some(record) = host.records.get_mut(&id) {
             record.enabled = false;
         }
     };
-    host.update(cx, stop);
-    if hold(host, Hold::Lifecycle, cx).await {
-        host.update(cx, stop);
+    host.update(&mut (), |host, cx| stop(host, cx));
+    if hold(host, Hold::Lifecycle, host).await {
+        host.update(&mut (), |host, cx| stop(host, cx));
     }
-    let workspace = host.read_with(cx, |host, _| host.workspace.clone());
+    let workspace = host.workspace();
     set_enabled(&workspace, &id, false).await?;
     Ok(OpResult::Done)
 }
 
 pub(in crate::runtime::ops) async fn remove(
-    host: &Entity<PluginHost>,
+    host: &PluginHostHandle,
     id: PluginId,
     thread_id: Option<ThreadId>,
     requester: Option<Requester>,
-    cx: &mut AsyncApp,
 ) -> Result<OpResult> {
-    record(host, &id, cx)?;
+    record(host, &id, host)?;
     let question = format!("Remove “{id}”?");
     choose(
+        host,
         thread_id.as_ref(),
         requester,
         question,
         None,
         options("Remove", kg_core::ConfirmRole::Destructive),
-        cx,
     )
     .await?;
-    record(host, &id, cx)?;
-    let declared = host.read_with(cx, |host, _| {
-        host.active
-            .get(&id)
-            .map_or_default(|active| active.manifest.settings.secrets())
-    });
-    let paused = host.update(cx, |host, _| host.pause_activation(&id));
-    let workspace = host.read_with(cx, |host, _| host.workspace.clone());
+    record(host, &id, host)?;
+    let declared = host
+        .read(&())
+        .active
+        .get(&id)
+        .map_or_default(|active| active.manifest.settings.secrets());
+    let paused = host.update(&mut (), |host, _| host.pause_activation(&id));
+    let workspace = host.workspace();
     workspace
         .read(|workspace, _| workspace.remove_plugin(id.clone()))?
         .await?;
     paused.commit();
-    host.update(cx, |host, _| host.end_activation(&id));
-    let data = host.read_with(cx, |host, _| host.plugin_data(&id));
+    host.update(&mut (), |host, _| host.end_activation(&id));
+    let data = host.read(&()).plugin_data(&id);
     let store_ids = crate::web_store::read_store_ids(&data);
-    host.update(cx, |host, cx| {
+    host.update(&mut (), |host, cx| {
         host.clear_runtime_failure(&id);
         host.unload(&id, cx);
         // Drop native pages first. They stay in a UI global until the next frame, and until then
         // `WebKit` refuses `remove_data_store` with `DataStoreInUse`.
-        host.drop_pages(&id, &store_ids, cx);
+        host.drop_pages(&id, &store_ids);
         host.active.remove(&id);
         host.records.remove(&id);
         host.warnings.remove(&id);
@@ -178,18 +165,17 @@ pub(in crate::runtime::ops) async fn remove(
     });
     // The native view and its frame mouse listener hold the store until the next draw. Refresh
     // so they let go. A store that is still held keeps its `store.id` file.
-    cx.refresh();
-    let cleared = crate::web_store::remove_web_stores_after_release(store_ids, cx).await;
+    host.refresh();
+    let cleared = crate::web_store::remove_web_stores_after_release(store_ids, host).await;
     crate::web_store::clear_removed_stores(&data, &cleared.removed);
     let mut warnings = cleared.warnings;
-    if let Err(error) = super::rail::forget(&id, cx).await {
+    if let Err(error) = super::rail::forget(host, &id).await {
         warnings.push(format!(
             "the plugin is removed, but its rail setting was not cleared: {error}"
         ));
     }
-    let store = host.read_with(cx, |host, _| host.secrets.clone());
-    let forgotten = cx
-        .update(|cx| crate::runtime::app_runtime(cx))
+    let store = host.read(&()).secrets.clone();
+    let forgotten = host
         .spawn_blocking(move || store.forget(&id, &declared))
         .await;
     match forgotten {
@@ -211,67 +197,63 @@ pub(in crate::runtime::ops) async fn remove(
 }
 
 pub(in crate::runtime::ops) async fn dev(
-    host: &Entity<PluginHost>,
+    host: &PluginHostHandle,
     path: PathBuf,
     thread_id: Option<ThreadId>,
     requester: Option<Requester>,
-    cx: &mut AsyncApp,
 ) -> Result<OpResult> {
-    let root = cx
-        .update(|cx| crate::runtime::app_runtime(cx))
+    let root = host
         .spawn_blocking(move || dunce::canonicalize(path))
         .await?;
-    let mut record = host
-        .read_with(cx, |host, _| {
-            host.records
-                .values()
-                .find(|record| record.root == root && record.commit.is_none())
-                .cloned()
-        })
-        .ok_or_else(|| {
-            OpError::NotFound(format!(
-                "{} is not an installed local plugin; install it first",
-                root.display()
-            ))
-        })?;
-    if !record.enabled {
+    let mut installed = {
+        let state = host.read(&());
+        state
+            .records
+            .values()
+            .find(|record| record.root == root && record.commit.is_none())
+            .cloned()
+    }
+    .ok_or_else(|| {
+        OpError::NotFound(format!(
+            "{} is not an installed local plugin; install it first",
+            root.display()
+        ))
+    })?;
+    if !installed.enabled {
         return Err(OpError::Invalid(format!(
             "plugin {} is disabled",
-            record.id
+            installed.id
         )));
     }
-    reload(host, record.clone(), thread_id, requester, cx).await?;
-    record.source = crate::index::shown(&record.source);
-    Ok(OpResult::Plugins(vec![record]))
+    reload(host, installed.clone(), thread_id, requester).await?;
+    installed.source = crate::index::shown(&installed.source);
+    Ok(OpResult::Plugins(vec![installed]))
 }
 
 // Reads a local plugin folder the way a reload does, and keeps nothing.
 pub(in crate::runtime::ops) async fn fetch_local(
-    host: &Entity<PluginHost>,
+    host: &PluginHostHandle,
     root: PathBuf,
-    cx: &mut AsyncApp,
 ) -> Result<Fetched> {
-    let data_dir = host.read_with(cx, |host, _| host.data_dir.clone());
-    cx.update(|cx| crate::runtime::app_runtime(cx))
-        .spawn_blocking(move || {
-            let (_keep, never) = async_channel::bounded::<()>(1);
-            fetch(
-                &Source::Local(root),
-                None,
-                &PathBuf::new(),
-                &data_dir,
-                &never,
-            )
-        })
-        .await
+    let data_dir = host.read(&()).data_dir.clone();
+    host.spawn_blocking(move || {
+        let (_keep, never) = async_channel::bounded::<()>(1);
+        fetch(
+            &Source::Local(root),
+            None,
+            &PathBuf::new(),
+            &data_dir,
+            &never,
+        )
+    })
+    .await
 }
 
 pub(in crate::runtime::ops) async fn reload(
-    host: &Entity<PluginHost>,
+    host: &PluginHostHandle,
     record: Plugin,
     thread_id: Option<ThreadId>,
     requester: Option<Requester>,
-    cx: &mut AsyncApp,
 ) -> Result<OpResult> {
     if record.commit.is_some() {
         return Err(OpError::Invalid(format!(
@@ -279,8 +261,8 @@ pub(in crate::runtime::ops) async fn reload(
             record.id, record.id
         )));
     }
-    let plugins = kg_core::plugins_dir(&host.read_with(cx, |host, _| host.data_dir.clone()));
-    let mut fetched = fetch_local(host, record.root.clone(), cx).await?;
+    let plugins = kg_core::plugins_dir(&host.read(&()).data_dir);
+    let mut fetched = fetch_local(host, record.root.clone()).await?;
     fetched.commit.clone_from(&record.commit);
     if fetched.discovered.manifest.id != record.id {
         return Err(OpError::Invalid(
@@ -290,7 +272,7 @@ pub(in crate::runtime::ops) async fn reload(
     let grant = Grant::of(&fetched.discovered.manifest);
     let approved = approved(&record)?;
     if !grant.within(&approved) {
-        let workspace = host.read_with(cx, |host, _| host.workspace.clone());
+        let workspace = host.workspace();
         let preview = workspace.read(|workspace, _| workspace.is_preview())?;
         if preview {
             return Err(OpError::Invalid(format!(
@@ -299,6 +281,7 @@ pub(in crate::runtime::ops) async fn reload(
             )));
         }
         approve(
+            host,
             thread_id.as_ref(),
             requester,
             format!(
@@ -308,19 +291,18 @@ pub(in crate::runtime::ops) async fn reload(
             None,
             grant.added(&approved),
             "Approve",
-            cx,
         )
         .await?;
     }
-    let current = self::record(host, &record.id, cx)?;
+    let current = crate::host::record(host, &record.id, host)?;
     if current != record {
         return Err(OpError::Invalid(
             "plugin changed while reload waited; retry it".into(),
         ));
     }
-    let result = keep(host, fetched, record.source, grant, &plugins, false, cx).await?;
-    let runtime = crate::runtime::async_runtime(cx);
-    host.update(cx, |host, _| {
+    let result = keep(host, fetched, record.source, grant, &plugins, false).await?;
+    let runtime = host.runtime();
+    host.update(&mut (), |host, _| {
         host.secrets
             .note_later(&record.id, crate::Level::Info, "reloaded", &runtime);
     });

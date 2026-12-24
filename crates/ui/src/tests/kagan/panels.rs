@@ -639,7 +639,10 @@ fn a_plugin_panel_is_told_the_shown_thread_and_project(cx: &mut TestAppContext) 
     click(cx, window, &format!("thread-{}", id.0));
     cx.run_until_parked();
     let shown = cx.update(|cx| {
-        HostUi::global(cx).and_then(|host| host.read(cx).window_thread(window.window_id()))
+        HostUi::global(cx).and_then(|host| {
+            host.read(cx)
+                .window_thread(crate::plugins::host_window(window.window_id()))
+        })
     });
     assert_eq!(shown, Some((Some(id), Some(ProjectId("prj_kagan".into())))));
 }

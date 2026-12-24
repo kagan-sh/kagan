@@ -3,7 +3,6 @@ use std::collections::VecDeque;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
-use gpui::TestAppContext;
 use kg_script::{CallId, HostModule, HostModules, Limits, Script};
 
 use super::*;
@@ -73,8 +72,8 @@ fn the_foreground_share_caps_cpu_time_and_slides_its_window() {
     assert_eq!(foreground_active(&mut foreground, later), Duration::ZERO);
 }
 
-#[gpui::test]
-fn one_poll_resolves_at_most_one_delivery(cx: &mut TestAppContext) {
+#[test]
+fn one_poll_resolves_at_most_one_delivery() {
     let calls: Rc<RefCell<Vec<CallId>>> = Rc::default();
     let recorded = calls.clone();
     let module = HostModule::new("probe").async_function("hold", move |_, call| {
@@ -102,10 +101,8 @@ fn one_poll_resolves_at_most_one_delivery(cx: &mut TestAppContext) {
         bridge.push(Delivery::Value(*call, Ok(HostValue::Null)));
     }
     let mut pending = false;
-    cx.update(|app| {
-        let step = step_once(app, &script, &bridge, &mut pending);
-        assert!(step.more);
-    });
+    let step = step_once(&script, &bridge, &mut pending);
+    assert!(step.more);
     assert_eq!(
         bridge.state.borrow().deliveries.len(),
         1,

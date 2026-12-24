@@ -1,7 +1,5 @@
-use std::cell::RefCell;
 use std::path::{Path, PathBuf};
-use std::rc::Rc;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use kg_domain::{OpError, PluginId};
 use serde_json::{Map, Value};
@@ -22,7 +20,7 @@ pub(crate) struct Bound<'a> {
 }
 
 pub(crate) struct Values {
-    pub settings: Rc<RefCell<Map<String, Value>>>,
+    pub settings: Arc<Mutex<Map<String, Value>>>,
     pub secrets: crate::secret::Store,
     pub status: Option<crate::authoring::contributions::StatusContribution>,
 }
@@ -37,7 +35,7 @@ pub(crate) enum Gate {
 pub(crate) fn modules(
     id: &PluginId,
     values: Values,
-    jobs: &Rc<crate::jobs::Jobs>,
+    jobs: &Arc<crate::jobs::Jobs>,
     bound: Option<&Bound<'_>>,
     data: &Path,
 ) -> Vec<(Gate, HostModule)> {
@@ -112,7 +110,7 @@ pub(crate) fn host(id: &PluginId, values: Values) -> HostModule {
             write_log(&hidden, &logged, arguments)
         })
         .function("settings", move |_| {
-            let mut values = settings.borrow().clone();
+            let mut values = kg_process::lock(&settings).clone();
             for (key, secret) in secrets.texts(&read) {
                 values.insert(key, secret.into());
             }
