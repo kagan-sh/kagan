@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 
 use gpui::{App, AsyncApp, Context, Task, WeakEntity};
 use kg_domain::PluginId;
-use kg_script::{CallId, Response, Script, ScriptError, ScriptErrorKind};
+use kg_script::{CallId, Response, Script, ScriptError, ScriptErrorKind, thread_cpu_time};
 
 use crate::area::{enter_app, with_app};
 use crate::host::PluginHost;
@@ -171,9 +171,8 @@ async fn drive(
     let mut pending_jobs = true;
     let mut foreground: VecDeque<(Instant, Duration)> = VecDeque::new();
     loop {
-        let started = Instant::now();
-        let step = cx.update(|app| step_once(app, script, bridge, &mut pending_jobs));
-        let spent = started.elapsed();
+        let (step, spent) =
+            measure(|| cx.update(|app| step_once(app, script, bridge, &mut pending_jobs)));
         if let Some(error) = step.error {
             script.borrow_mut().clear_timers();
             let kind = error.kind();
@@ -188,13 +187,7 @@ async fn drive(
         }
         let finished = Instant::now();
         foreground.push_back((finished, spent));
-        while foreground
-            .front()
-            .is_some_and(|(at, _)| finished.saturating_duration_since(*at) > FOREGROUND_WINDOW)
-        {
-            foreground.pop_front();
-        }
-        let active: Duration = foreground.iter().map(|(_, spent)| *spent).sum();
+        let active = foreground_active(&mut foreground, finished);
         if active > FOREGROUND_WINDOW.mul_f32(FOREGROUND_SHARE) {
             script.borrow_mut().clear_timers();
             let share = FOREGROUND_SHARE * 100.0;
@@ -233,6 +226,29 @@ async fn drive(
             }
         }
     }
+}
+
+fn measure<T>(body: impl FnOnce() -> T) -> (T, Duration) {
+    let cpu = thread_cpu_time();
+    let started = Instant::now();
+    let value = body();
+    let spent = cpu
+        .zip(thread_cpu_time())
+        .map_or_else(|| started.elapsed(), |(from, to)| to.saturating_sub(from));
+    (value, spent)
+}
+
+fn foreground_active(
+    foreground: &mut VecDeque<(Instant, Duration)>,
+    finished: Instant,
+) -> Duration {
+    while foreground
+        .front()
+        .is_some_and(|(at, _)| finished.saturating_duration_since(*at) > FOREGROUND_WINDOW)
+    {
+        foreground.pop_front();
+    }
+    foreground.iter().map(|(_, spent)| *spent).sum()
 }
 
 fn step_once(
