@@ -1,6 +1,7 @@
 use async_channel::Sender;
 use gpui::{App, Global};
 use kg_domain::PluginId;
+#[cfg(target_os = "macos")]
 use kg_plugins::StoreRemoveResult;
 
 pub(crate) enum UiCommand {
@@ -8,6 +9,7 @@ pub(crate) enum UiCommand {
     Refresh,
     OpenUrl(String),
     ClipboardPng(Vec<u8>),
+    #[cfg(target_os = "macos")]
     RemoveStore {
         id: [u8; 16],
         done: Box<dyn FnOnce(StoreRemoveResult) + Send>,
@@ -37,6 +39,7 @@ pub(crate) fn install_dispatch(cx: &mut App) -> Sender<UiCommand> {
                     let image = gpui::Image::from_bytes(gpui::ImageFormat::Png, bytes);
                     cx.write_to_clipboard(gpui::ClipboardItem::new_image(&image));
                 }
+                #[cfg(target_os = "macos")]
                 UiCommand::RemoveStore { id, done } => {
                     kg_webview::remove_data_store(&id, move |result| {
                         done(match result {
@@ -57,6 +60,7 @@ pub(crate) fn send(dispatch: &Sender<UiCommand>, command: UiCommand) {
     let _ = dispatch.try_send(command);
 }
 
+#[cfg(target_os = "macos")]
 pub(crate) fn dispatch_remove_store(
     dispatch: &Sender<UiCommand>,
     id: [u8; 16],

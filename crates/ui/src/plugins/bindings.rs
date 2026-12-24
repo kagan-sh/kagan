@@ -6,7 +6,9 @@ use crate::kagan::actions::CONTEXT;
 use crate::plugin_notify::notify_entity;
 use crate::run_command::RunCommand;
 
-use super::dispatch::{UiCommand, dispatch_remove_store, dispatch_sender, send};
+#[cfg(target_os = "macos")]
+use super::dispatch::dispatch_remove_store;
+use super::dispatch::{UiCommand, dispatch_sender, send};
 use super::keys::{sequence, window_keys};
 
 struct Bindings {
@@ -72,6 +74,7 @@ pub(crate) fn init(cx: &mut App) {
     host.set_refresh(move || {
         send(&refresh_dispatch, UiCommand::Refresh);
     });
+    #[cfg(target_os = "macos")]
     kg_plugins::set_store_remover(cx, move |id, done| {
         dispatch_remove_store(&dispatch, id, done);
     });
@@ -116,6 +119,7 @@ pub(crate) fn refused(cx: &App) -> Vec<Refused> {
 impl Bindings {
     fn refresh(&mut self, host: &PluginHostHandle, cx: &mut Context<Self>) {
         let mut commands = host.read(cx).commands();
+        // A key the person saved wins over any manifest's, whatever the plugin order.
         commands.sort_by_key(|command| command.source);
         let keys = commands
             .into_iter()
