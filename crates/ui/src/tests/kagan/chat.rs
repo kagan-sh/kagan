@@ -8,9 +8,10 @@ use gpui::{
 };
 use kg_core::Workspace;
 use kg_domain::{
-    ApprovalDetail, Attachment, Conversation, Event, EventKind, Forks, InteractionOption, Op,
-    OptionRole, PendingInteraction, PendingInteractionId, Role, ThreadCommand, ThreadId, ThreadOp,
-    ThreadOption, ThreadOptionValue, ThreadStatus, Timestamp, ToolCall, ToolKind, ToolStatus, UiOp,
+    ApprovalDetail, Attachment, Conversation, Event, EventKind, Forks, InteractionOption, KeymapOp,
+    Op, OpError, OptionRole, PendingInteraction, PendingInteractionId, Role, ThreadCommand,
+    ThreadId, ThreadOp, ThreadOption, ThreadOptionValue, ThreadStatus, Timestamp, ToolCall,
+    ToolKind, ToolStatus, UI_PERSON_ONLY, UiOp,
 };
 #[cfg(unix)]
 use kg_domain::{EnvironmentSpec, Link, OpResult, Run};
@@ -4358,6 +4359,171 @@ fn a_risky_mode_asks_once_and_cancel_keeps_it(cx: &mut TestAppContext) {
             .contains("Could not change Mode")
             && text.contains("not running")),
         "the confirmed mode is the one the agent is asked for"
+    );
+}
+
+#[gpui::test]
+fn kg_ui_cannot_turn_on_a_risky_mode(cx: &mut TestAppContext) {
+    let options = mode(
+        "default",
+        &[
+            ("default", "Manual"),
+            ("bypassPermissions", "Bypass permissions"),
+        ],
+    );
+    let (_kagan, window, _data) = show_running_chat(cx, vec![options]);
+    wait_until(cx, |cx| shows(cx, window, "chat-option-mode"));
+    super::ui(
+        cx,
+        UiOp::Click {
+            element_id: "chat-option-mode".into(),
+            within: None,
+            window: 0,
+        },
+    )
+    .unwrap();
+    wait_until(cx, |cx| {
+        shows(cx, window, "chat-option-mode-bypassPermissions")
+    });
+    let clicked = super::ui(
+        cx,
+        UiOp::Click {
+            element_id: "chat-option-mode-bypassPermissions".into(),
+            within: None,
+            window: 0,
+        },
+    );
+    assert!(
+        matches!(clicked, Err(OpError::Invalid(ref message)) if message == UI_PERSON_ONLY),
+        "{clicked:?}"
+    );
+    cx.run_until_parked();
+    assert_eq!(
+        value_of(cx, window, "chat-option-mode").as_deref(),
+        Some("Manual")
+    );
+    assert!(!dialog(cx, window));
+}
+
+fn pending_approval_focused(
+    cx: &mut TestAppContext,
+) -> (
+    AnyWindowHandle,
+    tempfile::TempDir,
+    ThreadId,
+    kg_core::RuntimeTask<Result<String, OpError>>,
+) {
+    let (_kagan, window, data, id) = pending_permission_chat(cx);
+    wait_until(cx, |cx| shows(cx, window, "chat-prompt"));
+    let waiting = ask_permission(cx, &id);
+    cx.run_until_parked();
+    let asked = first_pending(cx, &id);
+    let deny = format!("answer-chat-{}-reject-once", asked.0);
+    wait_until(cx, |cx| {
+        shows(cx, window, &deny) && focused_of(cx, window, &deny) == Some(true)
+    });
+    (window, data, id, waiting)
+}
+
+fn assert_enter_dropped(cx: &mut TestAppContext) {
+    let sent = super::ui(
+        cx,
+        UiOp::Key {
+            keystroke: "enter".into(),
+            window: 0,
+        },
+    );
+    assert!(
+        matches!(&sent, Err(OpError::Invalid(message)) if message != UI_PERSON_ONLY),
+        "{sent:?}"
+    );
+}
+
+#[gpui::test]
+fn a_held_synthetic_key_does_not_answer_on_the_replay_timer(cx: &mut TestAppContext) {
+    let (window, data, id, _waiting) = pending_approval_focused(cx);
+    std::fs::write(
+        data.path().join("keymap.json"),
+        serde_json::json!({
+            "version": 1,
+            "bindings": { "chat": { "CancelTurn": "enter", "SendChat": format!("enter{}", " ->x".repeat(9)) } }
+        })
+        .to_string(),
+    )
+    .unwrap();
+    cx.update(|cx| Workspace::global(cx).update(cx, Workspace::reload_keymap));
+    cx.run_until_parked();
+
+    assert_enter_dropped(cx);
+    assert!(
+        !cx.update_window(window, |_, window, _| window
+            .pending_input_keystrokes()
+            .is_some())
+            .unwrap(),
+        "the held key stayed pending"
+    );
+    let deny = format!("answer-chat-{}-reject-once", first_pending(cx, &id).0);
+    assert_eq!(
+        focused_of(cx, window, &deny),
+        Some(true),
+        "dropping the key moved the focus"
+    );
+    cx.executor().advance_clock(Duration::from_millis(1100));
+    cx.run_until_parked();
+    assert!(
+        !pending(cx, &id).is_empty(),
+        "the held key answered on the replay timer"
+    );
+}
+
+#[gpui::test]
+fn a_held_synthetic_key_does_not_answer_on_the_persons_next_key(cx: &mut TestAppContext) {
+    let (window, _data, id, _waiting) = pending_approval_focused(cx);
+    let set = cx.update(|cx| {
+        Workspace::dispatch(
+            Op::Keymap(KeymapOp::Set {
+                action: "CancelTurn".into(),
+                key: "enter x".into(),
+                reset: false,
+                replace: false,
+            }),
+            cx,
+        )
+    });
+    cx.foreground_executor().block_test(set).unwrap();
+    cx.run_until_parked();
+
+    assert_enter_dropped(cx);
+    cx.simulate_keystrokes(window, "z");
+    cx.run_until_parked();
+    assert!(
+        !pending(cx, &id).is_empty(),
+        "the person's next key replayed the held key"
+    );
+}
+
+#[gpui::test]
+fn a_hold_on_a_button_leaves_no_press_for_the_person_to_finish(cx: &mut TestAppContext) {
+    let (window, _data, id, _waiting) = pending_approval_focused(cx);
+    let deny = format!("answer-chat-{}-reject-once", first_pending(cx, &id).0);
+    let held = super::ui(
+        cx,
+        UiOp::Drag {
+            from: deny.clone(),
+            to: deny.clone(),
+            at: kg_domain::DropSide::Middle,
+            within: None,
+            hold: true,
+            window: 0,
+        },
+    );
+    assert!(held.is_err(), "{held:?}");
+    let at = bounds_of(cx, window, &deny).center();
+    release(cx, window, at, 1, Modifiers::default());
+    cx.run_until_parked();
+    assert!(
+        !pending(cx, &id).is_empty(),
+        "the person's mouse release finished the synthetic press"
     );
 }
 

@@ -1,5 +1,4 @@
 use std::{
-    collections::BTreeMap,
     io::{self, BufReader},
     net::TcpStream,
     sync::Arc,
@@ -15,10 +14,9 @@ use futures::{
 use kg_core::{CoreEvent, CoreEventItem, CoreEventSubscription, WorkspaceSnapshot};
 use kg_domain::{Op, OpError, OpResult, PendingInteraction, ThreadId};
 use kg_protocol::{
-    AnswerTarget, ClientFrame, ClientHello, ClientRole, FrameResult, GridSnapshot, HostFrame,
-    PROTOCOL_VERSION, ServerHello, Topic, decode_line, read_frame_line, write_frame_line,
+    ClientFrame, ClientHello, ClientRole, FrameResult, GridSnapshot, HostFrame, PROTOCOL_VERSION,
+    ServerHello, Topic, decode_line, read_frame_line, write_frame_line,
 };
-use serde_json::Value;
 
 use super::host_token::HostToken;
 
@@ -30,6 +28,8 @@ pub(crate) use transport::Conn;
 use wire::{WireEvent, WireFrame};
 
 const MAX_TOPICS: usize = 1024;
+const WINDOW_ONLY: &str =
+    "person approvals are answered only in the kagan window, never over a socket";
 
 #[derive(Clone, Debug)]
 pub(crate) struct HostSnapshot {
@@ -48,13 +48,6 @@ pub(crate) trait Host: Send + Sync + 'static {
         waiting: &mut dyn FnMut(&str),
     ) -> Result<OpResult, OpError>;
     fn grid(&self, thread_id: &ThreadId) -> Option<GridSnapshot>;
-    fn answer(
-        &self,
-        target: AnswerTarget,
-        option_id: String,
-        fields: BTreeMap<String, Value>,
-    ) -> Result<OpResult, OpError>;
-    fn ui_reply(&self, job_id: u64, result: FrameResult<Value>) -> Result<OpResult, OpError>;
 }
 
 pub(crate) fn serve(
@@ -73,6 +66,9 @@ pub(crate) fn serve(
             ),
         );
     }
+    if hello.role == ClientRole::Ui {
+        return refuse(&conn, format!("the ui role is not accepted; {WINDOW_ONLY}"));
+    }
     if let Some(token) = token
         && !token.matches(hello.token.as_deref())
     {
@@ -89,7 +85,7 @@ pub(crate) fn serve(
         events,
         event_stopped,
     );
-    let result = read_frames(&session, &mut reader, host, hello);
+    let result = read_frames(&session, &mut reader, host);
     session.disconnect();
     result
 }
@@ -227,7 +223,6 @@ fn read_frames(
     session: &Arc<Session>,
     reader: &mut BufReader<Conn>,
     host: &Arc<dyn Host>,
-    hello: &ClientHello,
 ) -> io::Result<()> {
     loop {
         if session.is_closed() {
@@ -241,16 +236,11 @@ fn read_frames(
         if session.is_closed() {
             return Ok(());
         }
-        handle_frame(session, host, hello, frame);
+        handle_frame(session, host, frame);
     }
 }
 
-fn handle_frame(
-    session: &Arc<Session>,
-    host: &Arc<dyn Host>,
-    hello: &ClientHello,
-    frame: ClientFrame,
-) {
+fn handle_frame(session: &Arc<Session>, host: &Arc<dyn Host>, frame: ClientFrame) {
     match frame {
         ClientFrame::Dispatch { id, op } => {
             dispatch_job(session, host, id, *op);
@@ -293,32 +283,11 @@ fn handle_frame(
                 let _ = session.send(&HostFrame::Grid { id, grid: None });
             }
         }
-        ClientFrame::PersonAnswer {
-            id,
-            target,
-            option_id,
-            fields,
-        } => {
-            if hello.role == ClientRole::Ui {
-                let host = Arc::clone(host);
-                spawn_reply(session, id, move || host.answer(target, option_id, fields));
-            } else {
-                let _ = session.send(&error_reply(
-                    id,
-                    OpError::Invalid("person answers require the ui role".into()),
-                ));
-            }
+        ClientFrame::PersonAnswer { id, .. } => {
+            let _ = session.send(&error_reply(id, OpError::Invalid(WINDOW_ONLY.into())));
         }
-        ClientFrame::UiDriverReply { job_id, result } => {
-            if hello.role == ClientRole::Ui {
-                if let Err(error) = host.ui_reply(job_id, result) {
-                    kg_process::log::error(format_args!("ui driver reply refused: {error}"));
-                }
-            } else {
-                kg_process::log::error(format_args!(
-                    "ui driver reply refused: the ui role is required"
-                ));
-            }
+        ClientFrame::UiDriverReply { .. } => {
+            kg_process::log::error(format_args!("ui driver reply refused: {WINDOW_ONLY}"));
         }
     }
 }

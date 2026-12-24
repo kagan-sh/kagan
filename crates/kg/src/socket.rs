@@ -21,11 +21,7 @@ use kg_domain::OpResult;
 #[cfg(test)]
 use kg_domain::ThreadId;
 #[cfg(test)]
-use kg_protocol::{AnswerTarget, GridSnapshot, PROTOCOL_VERSION, ServerHello};
-#[cfg(test)]
-use serde_json::Value;
-#[cfg(test)]
-use std::collections::BTreeMap;
+use kg_protocol::{GridSnapshot, PROTOCOL_VERSION, ServerHello};
 
 #[cfg(test)]
 pub(crate) use crate::local_socket::bind;
@@ -90,25 +86,6 @@ where
 
     fn grid(&self, _thread_id: &ThreadId) -> Option<GridSnapshot> {
         None
-    }
-
-    fn answer(
-        &self,
-        _target: AnswerTarget,
-        _option_id: String,
-        _fields: BTreeMap<String, Value>,
-    ) -> Result<OpResult, OpError> {
-        Err(OpError::Failed(
-            "person answers are not available on this host".into(),
-        ))
-    }
-
-    fn ui_reply(
-        &self,
-        _job_id: u64,
-        _result: kg_protocol::FrameResult<Value>,
-    ) -> Result<OpResult, OpError> {
-        Err(OpError::Failed("no ui job is waiting".into()))
     }
 }
 

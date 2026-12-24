@@ -4,8 +4,8 @@ use std::sync::Arc;
 use gpui::{AppContext as _, Subscription, Task, TestAppContext};
 use kg_core::{ConfirmRole, CoreEvent, CoreEventBus, CoreEventItem, Workspace, WorkspaceEvent};
 use kg_domain::{
-    AskField, Event, EventKind, MessageOrigin, Op, OpError, OpResult, PluginId, PreferenceOp,
-    ProjectId, ThreadId, ThreadOp, Timestamp, prefs,
+    AskField, Event, EventKind, Op, OpError, OpResult, PreferenceOp, ProjectId, ThreadId, ThreadOp,
+    Timestamp, prefs,
 };
 use serde_json::json;
 
@@ -82,23 +82,6 @@ fn in_process_client_dispatches_ops_and_reads_grids(cx: &mut TestAppContext) {
         )
     });
     let OpResult::Setting(value) = cx.foreground_executor().block_test(set).unwrap() else {
-        panic!("setting");
-    };
-    assert_eq!(value, json!(true));
-    let origin = MessageOrigin::Plugin {
-        plugin_id: PluginId("dev.test.plugin".into()),
-        user_gesture: true,
-    };
-    let get = cx.update(|cx| {
-        HostClient::global(cx).dispatch_with_origin(
-            Op::Preference(PreferenceOp::Get {
-                key: prefs::CONFIRM_ARCHIVE.into(),
-            }),
-            origin,
-            cx,
-        )
-    });
-    let OpResult::Setting(value) = cx.foreground_executor().block_test(get).unwrap() else {
         panic!("setting");
     };
     assert_eq!(value, json!(true));

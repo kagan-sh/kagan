@@ -7,14 +7,17 @@ use kg_core::Workspace;
 #[cfg(unix)]
 use kg_domain::KNOWN_PROGRAMS;
 use kg_domain::{
-    Automation, AutomationOp, AutomationTime, EnvironmentSpec, Link, Op, OpResult, OptionChoice,
-    ProjectBranch, ProjectId, ProjectOp, TimeFlags, program_label,
+    Automation, AutomationOp, AutomationTime, EnvironmentSpec, Link, Op, OpError, OpResult,
+    OptionChoice, ProjectBranch, ProjectId, ProjectOp, TimeFlags, UI_PERSON_ONLY, UiOp,
+    program_label,
 };
 use kg_kit::component::ActiveTheme as _;
+use kg_kit::component::WindowExt as _;
 
 use crate::tests::kagan::{
     bounds_of, chord, click, focused_name, focused_of, hover_to, label, open, present, press,
-    release, ringed_with, run_shell, shell, shows, thread_record, value_of, visible_of, wait_until,
+    release, ringed_with, run_shell, shell, shows, thread_record, ui, value_of, visible_of,
+    wait_until,
 };
 
 fn program() -> &'static str {
@@ -1899,4 +1902,34 @@ fn delete_confirm_removes_automation_without_questions_drawer(cx: &mut TestAppCo
     wait_until(cx, |cx| rows(cx).is_empty());
     assert!(!shows(cx, window, "right-sidebar"));
     assert!(!shows(cx, window, "right-overlay-panel"));
+}
+
+#[gpui::test]
+fn kg_ui_cannot_delete_an_automation(cx: &mut TestAppContext) {
+    let (window, _data, id) = open_nightly_page(cx);
+    click(cx, window, &format!("automation-menu-{id}"));
+    click(cx, window, "automation-delete");
+    wait_until(cx, |cx| shows(cx, window, "automation-delete-confirm"));
+    let confirm = UiOp::Click {
+        element_id: "automation-delete-confirm".into(),
+        within: None,
+        window: 0,
+    };
+    let refused = ui(cx, confirm);
+    assert!(
+        matches!(refused, Err(OpError::Invalid(ref message)) if message == UI_PERSON_ONLY),
+        "{refused:?}"
+    );
+    cx.run_until_parked();
+    assert_eq!(rows(cx).len(), 1, "the automation stayed");
+    wait_until(cx, |cx| {
+        cx.update_window(window, |_, window, cx| !window.has_active_dialog(cx))
+            .unwrap()
+    });
+
+    click(cx, window, &format!("automation-menu-{id}"));
+    click(cx, window, "automation-delete");
+    wait_until(cx, |cx| shows(cx, window, "automation-delete-confirm"));
+    click(cx, window, "automation-delete-confirm");
+    wait_until(cx, |cx| rows(cx).is_empty());
 }

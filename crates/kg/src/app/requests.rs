@@ -1,4 +1,3 @@
-use std::collections::BTreeMap;
 use std::pin::pin;
 
 use async_channel::{Receiver, Sender};
@@ -6,14 +5,13 @@ use futures::executor::block_on;
 use futures::future::{Either, select};
 use kg_core::CoreEventSubscription;
 use kg_domain::{Op, OpError, OpResult, ThreadId};
-use kg_protocol::{AnswerTarget, GridSnapshot, PROTOCOL_VERSION, ServerHello};
-use serde_json::Value;
+use kg_protocol::{GridSnapshot, PROTOCOL_VERSION, ServerHello};
 
 use crate::socket::v1;
 
 pub(super) enum Request {
     Dispatch {
-        op: Op,
+        op: Box<Op>,
         requester: Option<kg_core::Requester>,
         reply: Sender<Result<OpResult, OpError>>,
     },
@@ -26,12 +24,6 @@ pub(super) enum Request {
     Grid {
         thread_id: ThreadId,
         reply: Sender<Option<GridSnapshot>>,
-    },
-    PersonAnswer {
-        target: AnswerTarget,
-        option_id: String,
-        fields: BTreeMap<String, Value>,
-        reply: Sender<Result<OpResult, OpError>>,
     },
 }
 
@@ -68,7 +60,6 @@ impl v1::Host for AppHost {
                 "snapshot".into(),
                 "subscribe".into(),
                 "grid".into(),
-                "person_answer".into(),
             ],
         }
     }
@@ -92,7 +83,7 @@ impl v1::Host for AppHost {
         let requester = kg_core::Requester::new(gone.clone()).waiting_on(questions);
         self.requests
             .send_blocking(Request::Dispatch {
-                op,
+                op: Box::new(op),
                 requester: Some(requester),
                 reply,
             })
@@ -110,28 +101,6 @@ impl v1::Host for AppHost {
             .ok()?;
         replied.recv_blocking().ok().flatten()
     }
-
-    fn answer(
-        &self,
-        target: AnswerTarget,
-        option_id: String,
-        fields: BTreeMap<String, Value>,
-    ) -> Result<OpResult, OpError> {
-        self.request(|reply| Request::PersonAnswer {
-            target,
-            option_id,
-            fields,
-            reply,
-        })
-    }
-
-    fn ui_reply(
-        &self,
-        _job_id: u64,
-        _result: kg_protocol::FrameResult<Value>,
-    ) -> Result<OpResult, OpError> {
-        Err(OpError::Failed("no ui job is waiting".into()))
-    }
 }
 
 pub(super) async fn refuse_requests(
@@ -142,7 +111,7 @@ pub(super) async fn refuse_requests(
     while let Ok(request) = incoming.recv().await {
         match request {
             Request::Dispatch { op, reply, .. } => {
-                if matches!(op, Op::Window(kg_domain::WindowOp::Quit)) {
+                if matches!(*op, Op::Window(kg_domain::WindowOp::Quit)) {
                     let _ = reply.send(Ok(OpResult::Done)).await;
                     cx.update(|cx| cx.quit());
                     return;
@@ -157,9 +126,6 @@ pub(super) async fn refuse_requests(
             }
             Request::Grid { reply, .. } => {
                 let _ = reply.send(None).await;
-            }
-            Request::PersonAnswer { reply, .. } => {
-                let _ = reply.send(Err(error.clone())).await;
             }
         }
     }
@@ -180,7 +146,7 @@ pub(super) async fn handle_request(request: Request, cx: &mut gpui::AsyncApp) {
                 return;
             };
             cx.spawn(async move |_| {
-                let result = workspace.dispatch_for(op, requester).await;
+                let result = workspace.dispatch_for(*op, requester).await;
                 let _ = reply.send(result).await;
             })
             .detach();
@@ -236,32 +202,6 @@ pub(super) async fn handle_request(request: Request, cx: &mut gpui::AsyncApp) {
                     .map(|grid| GridSnapshot::from(&*grid))
             });
             let _ = reply.send(grid).await;
-        }
-        Request::PersonAnswer {
-            target,
-            option_id,
-            fields,
-            reply,
-        } => {
-            let Some(workspace) = workspace else {
-                let _ = reply
-                    .send(Err(OpError::Failed("workspace is not open".into())))
-                    .await;
-                return;
-            };
-            let task = match target {
-                AnswerTarget::Thread {
-                    thread_id,
-                    interaction_id,
-                } => workspace.answer_fields(&thread_id, interaction_id, option_id, fields),
-                AnswerTarget::Standalone { interaction_id } => {
-                    workspace.answer_standalone(interaction_id, option_id)
-                }
-            };
-            cx.spawn(async move |_| {
-                let _ = reply.send(task.await).await;
-            })
-            .detach();
         }
     }
 }
