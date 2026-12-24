@@ -107,6 +107,7 @@ fn new_host(
         open_url: Mutex::new(None),
         refresh: Mutex::new(None),
         changed: Mutex::new(None),
+        setting_writer: tokio::sync::Mutex::new(()),
     });
     host.set_engine(engine);
     Ok(host)

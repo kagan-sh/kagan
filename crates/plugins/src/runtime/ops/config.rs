@@ -102,6 +102,7 @@ pub(in crate::runtime::ops) async fn write_setting(
     folder: Option<&PathBuf>,
     permit: kg_core::Permit,
 ) -> Result<OpResult> {
+    let _writer = host.shared.setting_writer.lock().await;
     let activation = permit.activation();
     if host.read(&()).activation(id) != Some(activation) {
         return Err(PluginHost::changed_while_saving(id));
@@ -120,6 +121,7 @@ pub(in crate::runtime::ops) async fn write_setting(
             )
         })?
         .await?;
+    hold(host, Hold::Saved, host).await;
     host.update(&mut (), |host, cx| {
         remember_setting(host, id, key, &value, folder, activation, cx)
     })?;

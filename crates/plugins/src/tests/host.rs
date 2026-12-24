@@ -1,4 +1,4 @@
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use gpui::TestAppContext;
 use kg_core::{PluginRequest, Workspace};
@@ -1598,38 +1598,82 @@ fn a_failed_boot_releases_waiting_plugin_requests(cx: &mut TestAppContext) {
     );
 }
 
+struct Numbered {
+    live: super::RealHost,
+    id: PluginId,
+    _plugin: tempfile::TempDir,
+}
+
+impl Numbered {
+    fn open() -> Self {
+        let plugin = real_script_plugin(
+            "dev.test.settings",
+            &json!({ "settings": { "n": { "type": "number", "title": "N", "default": 0 } } }),
+            "const n = 1;",
+        );
+        Self {
+            live: real_host(&[installed_at(plugin.path())]),
+            id: PluginId("dev.test.settings".into()),
+            _plugin: plugin,
+        }
+    }
+
+    fn set(&self, value: u32) -> kg_core::RuntimeTask<Result<OpResult, OpError>> {
+        crate::host::dispatch(
+            &self.live.host,
+            PluginRequest::Plugin(
+                PluginOp::Config {
+                    id: self.id.clone(),
+                    op: ConfigOp::Set {
+                        key: "n".into(),
+                        value: Some(json!(value)),
+                    },
+                    thread_id: None,
+                },
+                None,
+            ),
+        )
+    }
+
+    fn remembered(&self) -> Value {
+        self.live.host.read(&()).settings(&self.id)[0].2.clone()
+    }
+}
+
 #[test]
 fn setting_writes_keep_the_order_they_were_sent_in() {
-    let dir = real_script_plugin(
-        "dev.test.settings",
-        &json!({ "settings": { "n": { "type": "number", "title": "N", "default": 0 } } }),
-        "const n = 1;",
-    );
-    let live = real_host(&[installed_at(dir.path())]);
-    let id = PluginId("dev.test.settings".into());
+    let plugin = Numbered::open();
     for _ in 0..200 {
-        let set = |value: u32| {
-            crate::host::dispatch(
-                &live.host,
-                PluginRequest::Plugin(
-                    PluginOp::Config {
-                        id: id.clone(),
-                        op: ConfigOp::Set {
-                            key: "n".into(),
-                            value: Some(json!(value)),
-                        },
-                        thread_id: None,
-                    },
-                    None,
-                ),
-            )
-        };
-        let (one, two) = (set(1), set(2));
+        let (one, two) = (plugin.set(1), plugin.set(2));
         futures::executor::block_on(one).unwrap();
         futures::executor::block_on(two).unwrap();
-        let now = live.host.read(&()).settings(&id)[0].2.clone();
-        assert_eq!(now, json!(2));
+        assert_eq!(plugin.remembered(), json!(2));
     }
+}
+
+#[test]
+fn a_setting_saved_second_is_not_remembered_first() {
+    let plugin = Numbered::open();
+    let host = &plugin.live.host;
+    let (release, held) = async_channel::bounded::<()>(1);
+    host.update(&mut (), |host, _| {
+        host.holds.insert(crate::host::Hold::Saved, held);
+    });
+    let one = plugin.set(1);
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while host.read(&()).holds.contains_key(&crate::host::Hold::Saved) {
+        assert!(Instant::now() < deadline, "the first save never landed");
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    let two = plugin.set(2);
+    let passed = Instant::now() + Duration::from_millis(200);
+    while plugin.remembered() != json!(2) && Instant::now() < passed {
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    drop(release);
+    futures::executor::block_on(one).unwrap();
+    futures::executor::block_on(two).unwrap();
+    assert_eq!(plugin.remembered(), json!(2));
 }
 
 #[test]

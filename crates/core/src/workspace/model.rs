@@ -48,6 +48,7 @@ pub(crate) enum Hold {
     TurnEnd,
     Rewind,
     Restart,
+    EventSaved,
 }
 
 #[cfg(any(test, feature = "test"))]
@@ -321,6 +322,7 @@ pub(crate) struct Shared {
     pub(crate) next_watcher: AtomicU64,
     pub(crate) pending_events: Mutex<VecDeque<(u64, Vec<WorkspaceEvent>)>>,
     pub(crate) publisher: Mutex<()>,
+    pub(crate) event_writer: tokio::sync::Mutex<()>,
 }
 
 type Watcher = Arc<Mutex<Box<dyn FnMut(&WorkspaceEvent) + Send>>>;

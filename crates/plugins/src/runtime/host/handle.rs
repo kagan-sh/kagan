@@ -24,6 +24,7 @@ pub(crate) struct Shared {
     pub(crate) open_url: Mutex<Option<OpenUrl>>,
     pub(crate) refresh: Mutex<Option<Arc<dyn Fn() + Send + Sync>>>,
     pub(crate) changed: Mutex<Option<ChangedHook>>,
+    pub(crate) setting_writer: tokio::sync::Mutex<()>,
 }
 
 impl std::fmt::Debug for Shared {
