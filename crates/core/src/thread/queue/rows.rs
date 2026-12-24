@@ -106,6 +106,9 @@ impl Queue {
     }
 
     pub(super) fn begin_drain(&mut self) {
+        if self.state == DrainState::Held {
+            return;
+        }
         self.state = if self.rows.is_empty() {
             DrainState::Idle
         } else {
@@ -150,6 +153,18 @@ mod tests {
             panic!("the second row goes once the first is out")
         };
         assert_eq!(second.text, "two");
+    }
+
+    #[test]
+    fn a_held_queue_stays_held_when_a_turn_ends() {
+        let mut queue = Queue::default();
+        queue
+            .hold("kept".into(), Vec::new(), None, At::End)
+            .unwrap();
+        queue.state = super::DrainState::Held;
+        queue.begin_drain();
+        assert!(matches!(queue.take_front(), Next::Busy));
+        assert_eq!(queue.rows().len(), 1);
     }
 
     #[test]

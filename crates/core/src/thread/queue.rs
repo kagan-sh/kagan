@@ -204,7 +204,9 @@ pub(crate) fn hold_for_edit(handle: &WorkspaceHandle, id: &ThreadId) -> Result<(
                 "a waiting message is being sent; try again".into(),
             ));
         }
-        if run.queue.state == DrainState::Held {
+        if run.queue.state == DrainState::Held
+            || run.acp.as_ref().is_some_and(super::acp::Acp::editing)
+        {
             return Err(OpError::Invalid("an edit is already starting".into()));
         }
         run.queue.state = DrainState::Held;

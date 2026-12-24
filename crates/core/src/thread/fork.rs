@@ -55,18 +55,8 @@ pub(crate) async fn edit_sent(
             "restore the thread before editing it".into(),
         ));
     }
-    let mut validated = edit_target(handle, &id, seq, &text).await?;
-    let busy = handle.update(|workspace, _| {
-        workspace
-            .runs
-            .get(&id)
-            .and_then(|run| run.acp.as_ref())
-            .is_some_and(super::acp::Acp::editing)
-    })?;
-    if busy {
-        return Err(OpError::Invalid("an edit is already starting".into()));
-    }
     if requester.is_some() {
+        let _ = edit_target(handle, &id, seq, &text).await?;
         handle
             .approve(
                 Some(id.clone()),
@@ -80,15 +70,33 @@ pub(crate) async fn edit_sent(
                 "restore the thread before editing it".into(),
             ));
         }
-        validated = edit_target(handle, &id, seq, &text).await?;
     }
-    let (conversation, cursor, seq, attachments) = validated;
+    super::queue::hold_for_edit(handle, &id)?;
+    let (conversation, cursor, seq, attachments) = match edit_target(handle, &id, seq, &text).await
+    {
+        Ok(validated) => validated,
+        Err(error) => {
+            super::queue::release(handle, &id);
+            return Err(error);
+        }
+    };
     let history = match &cursor {
         Some(_) => String::new(),
-        None => history_before(handle, &id, seq).await?,
+        None => match history_before(handle, &id, seq).await {
+            Ok(history) => history,
+            Err(error) => {
+                super::queue::release(handle, &id);
+                return Err(error);
+            }
+        },
     };
-    super::queue::hold_for_edit(handle, &id)?;
-    let was_running = handle.read_thread(&id, crate::Thread::running)?;
+    let was_running = match handle.read_thread(&id, crate::Thread::running) {
+        Ok(running) => running,
+        Err(error) => {
+            super::queue::release(handle, &id);
+            return Err(error);
+        }
+    };
     if was_running && let Err(error) = super::halt::stop(handle, &id).await {
         super::queue::release(handle, &id);
         return Err(error);

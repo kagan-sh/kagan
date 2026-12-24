@@ -5929,3 +5929,164 @@ async fn a_moved_thread_can_continue_in_a_new_thread(cx: &mut TestAppContext) {
     stop(&id, cx).await;
     stop(&continued.id, cx).await;
 }
+
+fn request_edit(
+    id: &ThreadId,
+    seq: u64,
+    text: &str,
+    cx: &mut TestAppContext,
+) -> (
+    async_channel::Sender<()>,
+    crate::RuntimeTask<crate::host::database::Result<OpResult>>,
+) {
+    let (present, gone) = async_channel::bounded(1);
+    let edit = Op::Thread(ThreadOp::EditSent {
+        id: id.clone(),
+        seq,
+        text: text.into(),
+    });
+    let editing =
+        cx.update(|cx| Workspace::dispatch_for(edit, Some(crate::Requester::new(gone)), cx));
+    cx.run_until_parked();
+    (present, editing)
+}
+
+async fn stopped_thread_with_one_message(
+    fixture: &Fixture,
+    agent: &Agent,
+    cx: &mut TestAppContext,
+) -> (ThreadId, u64) {
+    let id = started(fixture, agent, cx).await;
+    send(&id, "one", cx).await;
+    wait_for(&id, |kinds| ended(kinds, TurnOutcome::Completed), cx).await;
+    wait_for_points(fixture, &id, cx);
+    let edit = user_rows(&id, cx).await[0].0;
+    stop_and_wait(&id, cx).await;
+    (id, edit)
+}
+
+async fn refused_starting_edit(
+    second: crate::RuntimeTask<crate::host::database::Result<OpResult>>,
+    cx: &mut TestAppContext,
+) {
+    drive(&second, cx);
+    let Err(OpError::Invalid(error)) = second.await else {
+        panic!("the second edit is refused while the first starts")
+    };
+    assert!(error.contains("an edit is already starting"), "{error}");
+}
+
+async fn finish_sole_edit(
+    id: &ThreadId,
+    fixture: &Fixture,
+    release: async_channel::Sender<()>,
+    first: crate::RuntimeTask<crate::host::database::Result<OpResult>>,
+    cx: &mut TestAppContext,
+) {
+    super::release_refresh(fixture, &release, cx);
+    drive(&first, cx);
+    first.await.unwrap();
+    wait_for(id, |kinds| agent_said(kinds).contains("edited reply"), cx).await;
+    let rows = user_rows(id, cx).await;
+    assert_eq!(
+        rows.iter()
+            .map(|(_, text)| text.as_str())
+            .collect::<Vec<_>>(),
+        ["one edited"]
+    );
+}
+
+#[gpui::test]
+async fn two_edits_that_both_wait_for_approval_start_only_one(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let agent = fork_agent(
+        &["ses_two_edit_approval"],
+        &[
+            turn(&["first"], "end_turn"),
+            turn(&["edited reply"], "end_turn"),
+            turn(&["edited again reply"], "end_turn"),
+        ],
+    );
+    let (id, edit) = stopped_thread_with_one_message(&fixture, &agent, cx).await;
+    let (release, entered) = super::hold_refresh(&fixture, cx);
+    let (_keep_a, first) = request_edit(&id, edit, "one edited", cx);
+    let asked_a = pending_once(&id, cx).await;
+    let (_keep_b, second) = request_edit(&id, edit, "one edited again", cx);
+    let asked_b = super::pending(&id, cx)
+        .await
+        .into_iter()
+        .find(|asked| asked.id != asked_a.id)
+        .expect("the second edit's question");
+    answer_question(&id, &asked_a, "approve", cx).await;
+    entered.recv().await.unwrap();
+    let before = thread(&id, cx).await.status;
+    answer_question(&id, &asked_b, "approve", cx).await;
+    refused_starting_edit(second, cx).await;
+    assert_eq!(thread(&id, cx).await.status, before);
+    finish_sole_edit(&id, &fixture, release, first, cx).await;
+    stop(&id, cx).await;
+}
+
+#[gpui::test]
+async fn two_edits_without_approval_start_only_one(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let agent = fork_agent(
+        &["ses_two_edit_plain"],
+        &[
+            turn(&["first"], "end_turn"),
+            turn(&["edited reply"], "end_turn"),
+            turn(&["edited again reply"], "end_turn"),
+        ],
+    );
+    let (id, edit) = stopped_thread_with_one_message(&fixture, &agent, cx).await;
+    let (release, entered) = super::hold_refresh(&fixture, cx);
+    let first = dispatch_edit_sent(&id, edit, "one edited", cx);
+    entered.recv().await.unwrap();
+    let before = thread(&id, cx).await.status;
+    let second = dispatch_edit_sent(&id, edit, "one edited again", cx);
+    refused_starting_edit(second, cx).await;
+    assert_eq!(thread(&id, cx).await.status, before);
+    finish_sole_edit(&id, &fixture, release, first, cx).await;
+    stop(&id, cx).await;
+}
+
+#[gpui::test]
+async fn a_failed_edit_frees_the_thread_for_a_later_edit(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let agent = fork_agent(
+        &["ses_edit_retry"],
+        &[
+            turn(&["first"], "end_turn"),
+            turn(&["edited reply"], "end_turn"),
+        ],
+    );
+    let (id, edit) = stopped_thread_with_one_message(&fixture, &agent, cx).await;
+    std::fs::write(agent.path("modes"), "fork\ncursors\nrefuse_fork\n").unwrap();
+    let editing = dispatch_edit_sent(&id, edit, "one edited", cx);
+    drive(&editing, cx);
+    let Err(OpError::Failed(error)) = editing.await else {
+        panic!("a refused fork fails the edit")
+    };
+    assert!(error.contains("could not edit"), "{error}");
+    assert_eq!(thread(&id, cx).await.status, ThreadStatus::Idle);
+    assert_eq!(
+        user_rows(&id, cx)
+            .await
+            .iter()
+            .map(|(_, text)| text.as_str())
+            .collect::<Vec<_>>(),
+        ["one"]
+    );
+    std::fs::write(agent.path("modes"), "fork\ncursors\n").unwrap();
+    edit_sent(&id, edit, "one edited", cx).await;
+    wait_for(&id, |kinds| agent_said(kinds).contains("edited reply"), cx).await;
+    assert_eq!(
+        user_rows(&id, cx)
+            .await
+            .iter()
+            .map(|(_, text)| text.as_str())
+            .collect::<Vec<_>>(),
+        ["one edited"]
+    );
+    stop(&id, cx).await;
+}
