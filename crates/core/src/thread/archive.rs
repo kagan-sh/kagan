@@ -98,9 +98,7 @@ pub(super) async fn unarchive(
         ));
     }
     if record.environment_id.is_some() {
-        let runtime = handle.runtime()?;
-        let removing = handle.update(|workspace, _| workspace.removing.clone())?;
-        crate::environment::restore(&database, &runtime, &removing, id.clone()).await?;
+        crate::environment::restore(handle, id.clone()).await?;
     }
     let at = handle.time()?;
     let events = database

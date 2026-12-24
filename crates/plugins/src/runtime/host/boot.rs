@@ -3,8 +3,8 @@ use std::path::PathBuf;
 use std::rc::Rc;
 
 use gpui::{App, AppContext as _, AsyncApp, Context, Entity, Task, WeakEntity};
-use kg_core::{CoreEvent, CoreEventItem, CoreEventSubscription, Workspace};
-use kg_domain::{Op, OpResult, PluginId, PreferenceOp, prefs};
+use kg_core::{Workspace, WorkspaceEvent};
+use kg_domain::{Event, Op, OpResult, PluginId, PreferenceOp, ProjectId, prefs};
 use serde_json::Value;
 
 use super::dispatch::dispatch;
@@ -36,14 +36,19 @@ fn init_inner(cx: &mut App, safe_mode: bool) -> Task<Result<()>> {
     HostUi::init(cx);
     crate::PluginStrip::init(cx);
     let workspace = Workspace::handle(cx);
-    let (records, data_dir, events) = match workspace.read_in(cx, |workspace, _| {
-        (
-            workspace.plugins(),
-            workspace.data_dir().to_owned(),
-            workspace.subscribe_events(),
-        )
+    let (records, data_dir) = match workspace.read_in(cx, |workspace, _| {
+        (workspace.plugins(), workspace.data_dir().to_owned())
     }) {
         Ok(values) => values,
+        Err(error) => return Task::ready(Err(error)),
+    };
+    let (sent, events) = async_channel::unbounded();
+    let subscription = match workspace.subscribe_in(cx, move |event| {
+        if let WorkspaceEvent::Event { event, project_id } = event {
+            let _ = sent.try_send((event.clone(), project_id.clone()));
+        }
+    }) {
+        Ok(subscription) => subscription,
         Err(error) => return Task::ready(Err(error)),
     };
     cx.set_global(PluginWorkspace(workspace.clone()));
@@ -76,6 +81,7 @@ fn init_inner(cx: &mut App, safe_mode: bool) -> Task<Result<()>> {
         permits: BTreeMap::new(),
         drop_pages: None,
         _events: cx.spawn(async move |host, cx| {
+            let _subscription = subscription;
             listen(events, host, cx).await;
         }),
         _quit: cx.on_app_quit(|host, _| {
@@ -218,50 +224,15 @@ async fn load_record(
 }
 
 async fn listen(
-    mut events: CoreEventSubscription,
+    events: async_channel::Receiver<(Box<Event>, ProjectId)>,
     host: WeakEntity<PluginHost>,
     cx: &mut AsyncApp,
 ) {
-    loop {
-        let event = match events.recv().await {
-            CoreEventItem::Event(event) => event,
-            CoreEventItem::Lagged(_) => {
-                let runtime = async_runtime(cx);
-                let reconciled = host.update(cx, |host, cx| {
-                    let workspace = host.workspace.clone();
-                    let exe = host.previews.exe.clone();
-                    let ended = host.previews.take_where(|running| {
-                        running.info.thread_id.as_ref().is_some_and(|thread| {
-                            workspace
-                                .read_in(cx, |workspace, app| {
-                                    workspace.thread(thread).is_none_or(|thread| {
-                                        thread.read(app).record().archived_at.is_some()
-                                    })
-                                })
-                                .unwrap_or(true)
-                        })
-                    });
-                    for running in ended {
-                        drop(crate::runtime::preview::shut_down_later(
-                            running, &exe, &runtime,
-                        ));
-                    }
-                    cx.notify();
-                });
-                if reconciled.is_err() {
-                    break;
-                }
-                continue;
-            }
-            CoreEventItem::Closed => break,
-        };
-        let CoreEvent::ThreadEvent { project_id, event } = event.as_ref() else {
-            continue;
-        };
+    while let Ok((event, project_id)) = events.recv().await {
         let delivered = host.update(cx, |host, cx| {
             let runtime = crate::runtime::app_runtime(cx);
-            host.previews.end_on(event, &runtime);
-            host.deliver_workspace_event(event, project_id, cx);
+            host.previews.end_on(&event, &runtime);
+            host.deliver_workspace_event(&event, &project_id, cx);
         });
         if delivered.is_err() {
             break;

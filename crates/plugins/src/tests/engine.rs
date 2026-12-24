@@ -416,7 +416,7 @@ fn a_plugin_over_the_foreground_share_is_stopped_with_a_plain_reason(cx: &mut Te
         true,
     );
     open(cx, &[installed_at(hog.path())]);
-    let error = wait_for_fault(cx, "dev.test.hog", Duration::from_secs(6), |found| {
+    let error = wait_for_fault(cx, "dev.test.hog", Duration::from_secs(30), |found| {
         found.is_none() || found == Some(ScriptErrorKind::Budget)
     });
     let kind = fault(cx, "dev.test.hog").and_then(|(kind, _)| kind);

@@ -1,29 +1,23 @@
-use std::collections::BTreeSet;
 use std::path::Path;
 
 use kg_domain::{
-    Environment, EnvironmentId, EnvironmentProvider as Provider, EnvironmentStatus, OpError,
-    ThreadId,
+    Environment, EnvironmentProvider as Provider, EnvironmentStatus, OpError, ThreadId,
 };
 
 use crate::common::missing;
-use crate::host::database::{Database, Result};
-use crate::runtime::Runtime;
+use crate::host::database::Result;
+use crate::workspace::WorkspaceHandle;
 
 use super::{git, provision};
 
-pub(crate) async fn restore(
-    database: &Database,
-    runtime: &Runtime,
-    removing: &BTreeSet<EnvironmentId>,
-    thread_id: ThreadId,
-) -> Result<Environment> {
+pub(crate) async fn restore(handle: &WorkspaceHandle, thread_id: ThreadId) -> Result<Environment> {
+    let database = handle.database()?;
     let environment_id = database
         .thread(&thread_id)
         .await?
         .environment_id
         .ok_or_else(|| OpError::Invalid("thread has no environment".into()))?;
-    if removing.contains(&environment_id) {
+    if handle.read(|workspace, _| workspace.removing.contains(&environment_id))? {
         return Err(OpError::Invalid(
             "environment is being removed; restore again when removal finishes".into(),
         ));
@@ -47,7 +41,8 @@ pub(crate) async fn restore(
         return Ok(environment);
     }
     let project = project.ok_or_else(|| missing("project", &environment.project_id))?;
-    let ready = runtime
+    let ready = handle
+        .runtime()?
         .spawn_blocking(move || {
             match environment.provider {
                 // A worktree git refused to remove still holds the user's edits.

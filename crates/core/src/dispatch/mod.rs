@@ -65,10 +65,7 @@ pub(crate) async fn execute(
             database.environment(&id).await.map(OpResult::Environment)
         }
         Op::Environment(EnvironmentOp::Restore { thread_id }) => {
-            let runtime = handle.runtime()?;
-            let removing = handle.update(|workspace, _| workspace.removing.clone())?;
-            let result =
-                crate::environment::restore(&database, &runtime, &removing, thread_id).await?;
+            let result = crate::environment::restore(handle, thread_id).await?;
             handle.refresh().await?;
             Ok(OpResult::Environment(result))
         }

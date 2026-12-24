@@ -297,6 +297,46 @@ fn a_thread_idle_event_reaches_only_a_subscribed_plugin(cx: &mut TestAppContext)
 }
 
 #[gpui::test]
+fn a_burst_of_events_reaches_a_plugin_whole(cx: &mut TestAppContext) {
+    const BURST: usize = 300;
+    let plugin = event_plugin("dev.test.burst", &["thread.idle"]);
+    open(cx, &[installed_at(plugin.path())]);
+    let data = cx.read(|cx| Workspace::global(cx).read(cx).data_dir().to_owned());
+    let seen = data
+        .join("plugins")
+        .join("dev.test.burst")
+        .join("data")
+        .join("seen.json");
+    std::fs::write(
+        plugin.path().join("main.js"),
+        format!(
+            r#"
+import {{ next, reply }} from "kagan/jobs";
+import {{ writeFile }} from "fs/promises";
+(async () => {{
+  let heard = 0;
+  for (;;) {{
+    const job = await next();
+    if (job.kind !== "event") continue;
+    heard += 1;
+    await writeFile({}, JSON.stringify({{ type: heard === {BURST} ? "all" : "some" }}));
+    reply(job.id, null);
+  }}
+}})();
+"#,
+            json!(seen)
+        ),
+    )
+    .unwrap();
+    let persisted = kg_store::Store::open(data.join("kagan.sqlite3"))
+        .unwrap()
+        .append_events(&thread(), Timestamp(2), vec![EventKind::Idle; BURST])
+        .unwrap();
+    emit_events(cx, persisted);
+    job_seen(cx, &seen, "all");
+}
+
+#[gpui::test]
 fn turn_events_reach_a_subscribed_plugin(cx: &mut TestAppContext) {
     let plugin = event_plugin(
         "dev.test.turns",
