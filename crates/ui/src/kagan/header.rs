@@ -17,7 +17,7 @@ use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 
 const MOST_PROMPT: usize = 4;
-const MOST_HEADER: usize = 2;
+const MOST_HEADER: usize = 3;
 
 pub(super) fn prompt(window: &mut Window, cx: &mut App) -> Vec<AnyElement> {
     let window_id = window.window_handle().window_id();
