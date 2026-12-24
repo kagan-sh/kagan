@@ -378,7 +378,10 @@ impl Kagan {
         }
         self.slots.replaced.delivered = next;
         if let Some(host) = HostUi::global(cx) {
-            let (plugin, window) = (plugin.clone(), self.window.window_id());
+            let (plugin, window) = (
+                plugin.clone(),
+                crate::plugins::host_window(self.window.window_id()),
+            );
             host.update(cx, |host, _| host.deliver(window, &plugin, props));
         }
     }
@@ -400,6 +403,7 @@ impl Kagan {
         window: WindowId,
         cx: &mut Context<Self>,
     ) -> Option<Result<(), String>> {
+        let window = crate::plugins::host_window(window);
         if !HostUi::global(cx).is_some_and(|host| host.read(cx).targets(window)) {
             return None;
         }

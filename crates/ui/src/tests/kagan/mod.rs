@@ -89,8 +89,8 @@ pub(in crate::tests) use support::{
     pending, refresh_thread, reopen, reveal_chat, run_child, run_hidden_child, run_in_project,
     run_program, run_thread, screen_text, scroll_form_to_end, scroll_form_to_start,
     scroll_transcript, set_preference, setup, show_panels, terminal_focused, terminal_run,
-    thread_record, thread_status, type_command_search, ui, wait_for_output, wait_for_screen,
-    wait_until_reporting, yes_no_options, yes_option,
+    thread_record, thread_status, type_command_search, ui, wait_for_output,
+    wait_for_plugin_loading, wait_for_screen, wait_until_reporting, yes_no_options, yes_option,
 };
 pub(crate) use support::{
     host_safe_mode_then, host_then, open, open_empty, open_then, preview_host_then, run_shell,

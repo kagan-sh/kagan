@@ -19,11 +19,15 @@ use crate::sidecar::{Restart, StartOptions, bind_port, plan_start, restart_polic
 #[cfg(unix)]
 use super::loaded_plugin;
 #[cfg(unix)]
+use super::plugin_disable;
+#[cfg(unix)]
 use super::run;
 use super::{
     Port, dispatched, free_port, installed_at, listen, open, sample_manifest, settled, thread,
     write_plugin,
 };
+#[cfg(unix)]
+use super::{real_host, real_script_plugin};
 
 const ID: &str = "dev.test.echo";
 
@@ -689,8 +693,7 @@ fn a_sidecar_crash_log_hides_a_connection_token(cx: &mut TestAppContext) {
 }
 
 #[cfg(unix)]
-#[gpui::test]
-fn closing_processes_kills_the_sidecar_tree_and_closes_finished(cx: &mut TestAppContext) {
+fn tree_sidecar(cx: &mut TestAppContext) -> (TempDir, String, String) {
     cx.executor().allow_parking();
     let mut port = free_port();
     let number = port.number();
@@ -704,7 +707,13 @@ fn closing_processes_kills_the_sidecar_tree_and_closes_finished(cx: &mut TestApp
     let started = start(cx, &mut port, "tree.sh");
     let parent = started["pid"].as_u64().expect("pid").to_string();
     let grandchild = wait_file(&data_dir(cx).join("grandchild.pid"));
-    let grandchild = grandchild.trim().to_owned();
+    (plugin, parent, grandchild.trim().to_owned())
+}
+
+#[cfg(unix)]
+#[gpui::test]
+fn closing_processes_kills_the_sidecar_tree_and_closes_finished(cx: &mut TestAppContext) {
+    let (_plugin, parent, grandchild) = tree_sidecar(cx);
     assert!(super::alive(&parent));
     assert!(super::alive(&grandchild));
     let finished = close_processes(cx);
@@ -712,6 +721,36 @@ fn closing_processes_kills_the_sidecar_tree_and_closes_finished(cx: &mut TestApp
     wait_closed(cx, &finished);
     assert!(super::gone(&parent));
     assert!(super::gone(&grandchild));
+}
+
+#[cfg(unix)]
+fn wait_dead(cx: &mut TestAppContext, pids: &[&str]) {
+    for _ in 0..2000 {
+        cx.run_until_parked();
+        if pids.iter().all(|pid| !super::alive(pid)) {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    for pid in pids {
+        assert!(super::gone(pid), "{pid} outlived its plugin");
+    }
+}
+
+#[cfg(unix)]
+#[gpui::test]
+fn disabling_the_plugin_kills_its_sidecar_tree(cx: &mut TestAppContext) {
+    let (_plugin, parent, grandchild) = tree_sidecar(cx);
+    run(cx, Op::Plugin(plugin_disable(ID))).unwrap();
+    wait_dead(cx, &[&parent, &grandchild]);
+}
+
+#[cfg(unix)]
+#[gpui::test]
+fn quitting_the_app_kills_a_running_sidecar_tree(cx: &mut TestAppContext) {
+    let (_plugin, parent, grandchild) = tree_sidecar(cx);
+    cx.quit();
+    wait_dead(cx, &[&parent, &grandchild]);
 }
 
 #[cfg(unix)]
@@ -975,4 +1014,73 @@ fn windows_sidecar_starts_a_cmd_and_kills_it(cx: &mut TestAppContext) {
     assert!(
         output.is_ok_and(|output| !String::from_utf8_lossy(&output.stdout).contains(&pid.to_string()))
     );
+}
+
+#[cfg(unix)]
+#[test]
+fn quitting_during_a_load_kills_the_sidecar_it_started() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    struct Kill(String);
+    impl Drop for Kill {
+        fn drop(&mut self) {
+            let _ = std::process::Command::new("kill")
+                .args(["-9", &self.0])
+                .stderr(std::process::Stdio::null())
+                .status();
+        }
+    }
+
+    let mut port = free_port();
+    let number = port.number();
+    let script = format!(
+        r#"
+import * as sidecar from "kagan/sidecar";
+sidecar.start("tree.sh", [], {{ port: {number} }}).catch(() => {{}});
+const end = Date.now() + 2500; while (Date.now() < end) {{}}
+"#
+    );
+    let dir = real_script_plugin(
+        "dev.test.quit",
+        &json!({ "powers": {
+            "fetch": [{ "host": format!("http://127.0.0.1:{number}"), "methods": ["GET"] }],
+            "sidecar": [{ "program": "tree.sh", "ports": [number], "allowEnv": [] }] } }),
+        &script,
+    );
+    let live = real_host(&[installed_at(dir.path())]);
+    let id = PluginId("dev.test.quit".into());
+    let data = live.host.read(&()).plugin_data(&id);
+    std::fs::create_dir_all(&data).unwrap();
+    std::fs::write(
+        data.join("tree.sh"),
+        "#!/bin/sh\necho $$ > pid\nexec sleep 60\n",
+    )
+    .unwrap();
+    std::fs::set_permissions(data.join("tree.sh"), std::fs::Permissions::from_mode(0o755)).unwrap();
+    port.release();
+    let load = live.host.update(&mut (), |host, cx| host.load(&id, cx));
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let pid = loop {
+        if let Ok(text) = std::fs::read_to_string(data.join("pid"))
+            && !text.trim().is_empty()
+        {
+            break text.trim().to_owned();
+        }
+        assert!(Instant::now() < deadline, "the sidecar never wrote its pid");
+        std::thread::sleep(Duration::from_millis(10));
+    };
+    let _kill = Kill(pid.clone());
+    futures::executor::block_on(live.host.quit());
+    let deadline = Instant::now() + Duration::from_millis(500);
+    while super::alive(&pid) && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let alive_after_quit = super::alive(&pid);
+    drop(load);
+    let reloaded = live.host.update(&mut (), |host, cx| host.load(&id, cx));
+    assert!(
+        futures::executor::block_on(reloaded).is_err(),
+        "a load was accepted after quit"
+    );
+    assert!(!alive_after_quit, "sidecar {pid} outlived quit during load");
 }

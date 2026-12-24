@@ -63,36 +63,27 @@ pub(super) async fn start(
 ) -> Result<()> {
     let record = handle.read_thread(id, |thread| thread.record.clone())?;
     let folder = handle.thread_folder(id)?;
+    let stops = match &open {
+        Open::Stored => handle.update(|workspace, _| workspace.run_mut(id).stops)?,
+        Open::Edit(edit) => edit.stops,
+    };
+    let wanted = |workspace: &mut crate::Workspace| {
+        workspace
+            .threads
+            .get(id)
+            .is_some_and(|thread| thread.record.status == kg_domain::ThreadStatus::Starting)
+            && workspace.run_mut(id).stops == stops
+    };
     handle.hold(crate::workspace::Hold::Start).await;
     // Taken before the program starts, so what it begins in that moment counts as after the start.
     let at = handle.time()?;
-    let (conversation, fork_from) = stored(handle, &record.id).await?;
-    let (opening, edit) = match open {
-        Open::Stored => (
-            match (conversation, fork_from) {
-                (Some(conversation), _) => Opening::Load(conversation),
-                (None, Some(from)) => Opening::Fork {
-                    source: from.conversation,
-                    cursor: from.cursor,
-                },
-                (None, None) => Opening::New,
-            },
-            None,
-        ),
-        Open::Edit(edit) => (
-            match &edit.cursor {
-                Some(cursor) => Opening::Fork {
-                    source: edit.source.clone(),
-                    cursor: Some(cursor.clone()),
-                },
-                None => Opening::New,
-            },
-            Some(edit),
-        ),
-    };
+    let (opening, edit) = opening(handle, &record.id, open).await?;
     let launch = match launch::launch(handle, &record, &folder, start, opening).await {
         Ok(launch) => launch,
         Err(error) => {
+            if !handle.update(|workspace, _| wanted(workspace))? {
+                return Ok(());
+            }
             if let Some(edit) = edit {
                 let _ = edit
                     .opened
@@ -120,12 +111,15 @@ pub(super) async fn start(
             }
         })
     };
-    let id = record.id.clone();
+    let reader = record.id.clone();
     let again = matches!(start, Start::Again);
     let consumer = handle.spawn(move |handle| async move {
-        consume(&handle, id, at, again, received).await;
+        consume(&handle, reader, at, again, received).await;
     });
     handle.update(|workspace, cx| {
+        if !wanted(workspace) {
+            return;
+        }
         crate::thread::terminal::begin_run(workspace, &record.id, Source::Acp, cx);
         let run = workspace.run_mut(&record.id);
         run.acp = Some(Acp {
@@ -142,6 +136,37 @@ pub(super) async fn start(
         run.acp_task = Some(consumer);
     })?;
     Ok(())
+}
+
+async fn opening(
+    handle: &WorkspaceHandle,
+    id: &ThreadId,
+    open: Open,
+) -> Result<(Opening, Option<Edit>)> {
+    let (conversation, fork_from) = stored(handle, id).await?;
+    Ok(match open {
+        Open::Stored => (
+            match (conversation, fork_from) {
+                (Some(conversation), _) => Opening::Load(conversation),
+                (None, Some(from)) => Opening::Fork {
+                    source: from.conversation,
+                    cursor: from.cursor,
+                },
+                (None, None) => Opening::New,
+            },
+            None,
+        ),
+        Open::Edit(edit) => (
+            match &edit.cursor {
+                Some(cursor) => Opening::Fork {
+                    source: edit.source.clone(),
+                    cursor: Some(cursor.clone()),
+                },
+                None => Opening::New,
+            },
+            Some(edit),
+        ),
+    })
 }
 
 async fn stored(

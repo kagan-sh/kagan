@@ -40,7 +40,7 @@ pub use kg_terminal::{
 pub use plugin_folder::{plugin_data_dir, plugin_dir, plugin_log_file, plugins_dir, previews_dir};
 pub use preview::{grouped, human_size, image_size, preview_image, preview_note, preview_supports};
 pub use private_data_folder::private_data_folder;
-pub use runtime::{Runtime, RuntimeTask, RuntimeTimer, tokio_runtime};
+pub use runtime::{OrderedRuntime, Runtime, RuntimeTask, RuntimeTimer, tokio_runtime};
 #[cfg(any(test, feature = "test"))]
 pub use runtime::{RuntimeExecutor, RuntimeHandle, RuntimeOutcome};
 pub use settings::keys::{Keystroke, Modifiers, host_os, is_known_key, os, parse_chord, parse_key};

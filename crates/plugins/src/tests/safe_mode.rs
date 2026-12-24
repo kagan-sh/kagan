@@ -197,11 +197,11 @@ fn safe_mode_flag_leaves_orphan_web_stores_untouched(cx: &mut TestAppContext) {
     crate::keep_store(&orphan_data, "board").unwrap();
     let store = crate::web_store::store_dir(&orphan_data, "board").join("store.id");
 
-    let called = std::rc::Rc::new(std::cell::Cell::new(false));
-    let called_hook = std::rc::Rc::clone(&called);
+    let called = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let called_hook = std::sync::Arc::clone(&called);
     cx.update(|cx| {
         crate::set_store_remover(cx, move |_, done| {
-            called_hook.set(true);
+            called_hook.store(true, std::sync::atomic::Ordering::Relaxed);
             done(crate::StoreRemoveResult::Removed);
         });
     });
@@ -211,7 +211,7 @@ fn safe_mode_flag_leaves_orphan_web_stores_untouched(cx: &mut TestAppContext) {
     open_kept_mode(cx, &path, keep, &[], true);
 
     assert!(
-        !called.get(),
+        !called.load(std::sync::atomic::Ordering::Relaxed),
         "safe mode tried to delete an orphan web store at boot"
     );
     assert!(store.is_file(), "safe mode deleted {}", store.display());

@@ -8,6 +8,7 @@ use crate::design::geometry::pages::TOAST_MAX_WIDTH;
 use crate::kagan::screen::state::Center;
 use crate::theme::{SpaceStep, TypeScale as _, space};
 
+use crate::run_command::RunCommand;
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 use gpui::{
@@ -19,7 +20,6 @@ use kg_kit::component::ActiveTheme as _;
 use kg_kit::component::tooltip::Tooltip;
 use kg_kit::component::{h_flex, v_flex};
 use kg_kit::icons::IconName;
-use kg_plugins::RunCommand;
 
 pub(super) const CONTEXT: &str = "Toast";
 

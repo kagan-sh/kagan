@@ -810,18 +810,21 @@ def cmd_crate_boundaries(root, out, err):
             node = nodes.get(pid)
             if not node:
                 continue
-            for dep in node.get("dependencies", []):
-                stack.append(dep)
+            for dep in node.get("deps", []):
+                kinds = dep.get("dep_kinds") or [{"kind": None}]
+                if any(kind.get("kind") in (None, "normal") for kind in kinds):
+                    stack.append(dep["pkg"])
         return sorted(set(hit))
 
     errors = []
-    if "kg-domain" not in by_name:
-        errors.append("missing kg-domain package in cargo metadata")
-    else:
-        gpui_hits = gpui_reachable("kg-domain")
+    for crate in ("kg-domain", "kg-plugins"):
+        if crate not in by_name:
+            errors.append(f"missing {crate} package in cargo metadata")
+            continue
+        gpui_hits = gpui_reachable(crate)
         if gpui_hits:
             errors.append(
-                "kg-domain must not depend on GPUI crates; reachable: "
+                f"{crate} must not depend on GPUI crates through normal dependencies; reachable: "
                 + ", ".join(gpui_hits)
             )
     for pkg in packages:

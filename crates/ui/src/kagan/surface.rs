@@ -1,12 +1,16 @@
 use crate::kagan::surface::slot::{Declared, Slot, find_declared, panels};
 use crate::kagan::surface::state::ClosePage;
-use gpui::{App, AppContext as _, Entity, KeyBinding, Task, Window};
+use gpui::{App, AppContext as _, Entity, KeyBinding, Window};
+use kg_core::RuntimeTask;
 use kg_domain::{OpError, OpResult, PluginId, SurfaceOp, SurfacePlacement};
 use kg_plugins::{Follows, Placement, PluginHost};
 
 use super::Kagan;
 
-pub(crate) fn warm_surface(op: &SurfaceOp, cx: &mut App) -> Option<Task<Result<(), String>>> {
+pub(crate) fn warm_surface(
+    op: &SurfaceOp,
+    cx: &mut App,
+) -> Option<RuntimeTask<Result<(), String>>> {
     let SurfaceOp::Open { plugin, id } = op else {
         return None;
     };

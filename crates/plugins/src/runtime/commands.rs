@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use gpui::{App, AsyncApp, Context, Entity, Task};
+use kg_core::RuntimeTask;
 use kg_domain::{KeyPlatform, KeymapAction, OpResult, PluginId, PluginKeymap, ProjectId, ThreadId};
 use serde_json::{Map, Value, json};
 
@@ -8,6 +8,7 @@ use crate::ask::ask;
 use crate::command::{BINDINGS, Command, CommandKind, CommandWhen};
 use crate::jobs::Job;
 use crate::module::HostError;
+use crate::runtime::host::{HostCx, PluginHostHandle};
 use crate::{PluginHost, Result};
 
 pub(crate) struct StartedCommand {
@@ -227,7 +228,7 @@ impl PluginHost {
         &mut self,
         plugin: &PluginId,
         command: &str,
-        cx: &mut Context<Self>,
+        cx: &mut HostCx,
     ) -> Option<StartedCommand> {
         let known = self.active.get(plugin).is_some_and(|active| {
             active
@@ -264,7 +265,7 @@ impl PluginHost {
         plugin: &PluginId,
         command: &str,
         activation: Option<u64>,
-        cx: &mut Context<Self>,
+        cx: &mut HostCx,
     ) {
         if let Some(commands) = self.running_commands.get_mut(plugin) {
             if let Some(running) = commands.get_mut(command)
@@ -283,29 +284,33 @@ impl PluginHost {
     }
 
     pub fn dispatch_command(
-        host: &Entity<Self>,
+        host: &PluginHostHandle,
         plugin: &PluginId,
         command: &str,
         thread_id: Option<ThreadId>,
         project_id: Option<ProjectId>,
-        cx: &mut App,
-    ) -> Task<Result<OpResult>> {
-        let (host, plugin, command) = (host.clone(), plugin.clone(), command.to_owned());
-        let counted = host.update(cx, |host, cx| host.command_started(&plugin, &command, cx));
+        _cx: &impl ?Sized,
+    ) -> RuntimeTask<Result<OpResult>> {
+        let (plugin, command) = (plugin.clone(), command.to_owned());
+        let counted = host.update(&mut (), |host, cx| {
+            host.command_started(&plugin, &command, cx)
+        });
         let tracked = (host.clone(), plugin.clone(), command.clone());
-        let run = cx.spawn(async move |cx| {
-            host.update(cx, |host, _| {
-                let active = host.active.get(&plugin).ok_or_else(|| {
-                    kg_domain::OpError::NotFound(format!("plugin {plugin} is not enabled"))
+        let run_host = host.clone();
+        let (run_plugin, run_command) = (plugin.clone(), command.clone());
+        let run = host.spawn(async move {
+            run_host.update(&mut (), |host, _| {
+                let active = host.active.get(&run_plugin).ok_or_else(|| {
+                    kg_domain::OpError::NotFound(format!("plugin {run_plugin} is not enabled"))
                 })?;
                 let command = active
                     .manifest
                     .commands
                     .iter()
-                    .find(|item| item.id == command)
+                    .find(|item| item.id == run_command)
                     .ok_or_else(|| {
                         kg_domain::OpError::NotFound(format!(
-                            "plugin {plugin} has no command {command}"
+                            "plugin {run_plugin} has no command {run_command}"
                         ))
                     })?;
                 let allowed = match command.when {
@@ -323,11 +328,11 @@ impl PluginHost {
                 }
             })?;
             let job = Job::Command {
-                command: &command,
+                command: &run_command,
                 thread_id: &thread_id,
                 project_id: &project_id,
             };
-            ask(&host, &plugin, &job, cx)
+            ask(&run_host, &run_plugin, &job, &run_host)
                 .await
                 .map_err(kg_domain::OpError::from)?
                 .map_err(kg_domain::OpError::Failed)
@@ -336,10 +341,10 @@ impl PluginHost {
         let Some(started) = counted else {
             return run;
         };
-        cx.spawn(async move |cx| {
+        host.spawn(async move {
             let result = run.await;
             let (host, plugin, command) = tracked;
-            host.update(cx, |host, cx| {
+            host.update(&mut (), |host, cx| {
                 host.command_finished(&plugin, &command, started.activation, cx);
             });
             result
@@ -348,34 +353,30 @@ impl PluginHost {
 }
 
 /// The plugin half of `kg keymap`: a command is `<plugin-id>:<command>`. Core checked the key.
-pub(crate) async fn keymap(
-    host: &Entity<PluginHost>,
-    op: PluginKeymap,
-    cx: &mut AsyncApp,
-) -> Result<OpResult> {
+pub(crate) async fn keymap(host: &PluginHostHandle, op: PluginKeymap) -> Result<OpResult> {
     let platform = KeyPlatform::host();
     let (action, key) = match op {
         PluginKeymap::Get => {
-            let keys: Map<String, Value> = host.read_with(cx, |host, _| {
-                host.commands()
-                    .into_iter()
-                    .map(|command| {
-                        (
-                            command.action(),
-                            command.key.map_or(Value::Null, Value::from),
-                        )
-                    })
-                    .collect()
-            });
+            let keys: Map<String, Value> = host
+                .read(&())
+                .commands()
+                .into_iter()
+                .map(|command| {
+                    (
+                        command.action(),
+                        command.key.map_or(Value::Null, Value::from),
+                    )
+                })
+                .collect();
             return Ok(OpResult::Setting(Value::Object(keys)));
         }
         PluginKeymap::Conflict { keys } => {
-            let owner = host.read_with(cx, |host, _| {
-                host.commands()
-                    .iter()
-                    .find(|command| command.overlaps(&keys, platform))
-                    .map_or_else(String::new, CommandContribution::action)
-            });
+            let owner = host
+                .read(&())
+                .commands()
+                .iter()
+                .find(|command| command.overlaps(&keys, platform))
+                .map_or_else(String::new, CommandContribution::action);
             return Ok(OpResult::Text(owner));
         }
         PluginKeymap::Set {
@@ -391,7 +392,7 @@ pub(crate) async fn keymap(
             "{action} is not <plugin-id>:<command>"
         )));
     };
-    let bindings = host.update(cx, |host, cx| {
+    let bindings = host.update(&mut (), |host, cx| {
         let commands = host.commands();
         let active = host.active.get_mut(&plugin).ok_or_else(|| {
             kg_domain::OpError::NotFound(format!("plugin {plugin} is not enabled"))
@@ -416,14 +417,13 @@ pub(crate) async fn keymap(
             Saved::Key(key) => {
                 // The window refuses a key that overlaps one of its own, so a plugin key may not either.
                 let entered = crate::keys::text_sequence(&key, platform);
-                let taken =
-                    kg_domain::conflict(&crate::keys::window_keys(cx), &entered).or_else(|| {
-                        commands
-                            .iter()
-                            .filter(|item| item.plugin != plugin || item.id != command)
-                            .find(|item| item.overlaps(&entered, platform))
-                            .map(CommandContribution::action)
-                    });
+                let taken = kg_domain::conflict(&host.window_keys, &entered).or_else(|| {
+                    commands
+                        .iter()
+                        .filter(|item| item.plugin != plugin || item.id != command)
+                        .find(|item| item.overlaps(&entered, platform))
+                        .map(CommandContribution::action)
+                });
                 if let Some(conflict) = taken {
                     return Ok(Err(conflict));
                 }
@@ -435,7 +435,7 @@ pub(crate) async fn keymap(
     })?;
     match bindings {
         Ok(bindings) => {
-            store_bindings(host, plugin, &bindings, cx).await?;
+            store_bindings(host, plugin, &bindings).await?;
             Ok(OpResult::Setting(json!({ "ok": true })))
         }
         Err(conflict) => Err(kg_domain::OpError::Conflict(conflict)),
@@ -449,16 +449,20 @@ enum Saved {
 }
 
 async fn store_bindings(
-    host: &Entity<PluginHost>,
+    host: &PluginHostHandle,
     plugin: PluginId,
     bindings: &BTreeMap<String, Option<String>>,
-    cx: &mut AsyncApp,
 ) -> Result<()> {
-    let permit = host
-        .read_with(cx, |host, _| host.permit(&plugin))
-        .ok_or_else(|| PluginHost::changed_while_saving(&plugin))?;
+    let (permit, workspace) = {
+        let state = host.read(&());
+        (
+            state
+                .permit(&plugin)
+                .ok_or_else(|| PluginHost::changed_while_saving(&plugin))?,
+            state.workspace.clone(),
+        )
+    };
     let value = serde_json::to_value(bindings)?;
-    let workspace = host.read_with(cx, |host, _| host.workspace.clone());
     workspace
         .read(|workspace, _| {
             workspace.commit_plugin_config(plugin.clone(), BINDINGS.into(), value, None, permit)

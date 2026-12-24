@@ -9,9 +9,11 @@ use kg_domain::{
 };
 use serde::Deserialize;
 
-use crate::area::{
-    argument, awaited, dispatch, dispatch_plugin, error, optional, to_host, with_app,
-};
+use crate::area::{argument, error, optional, to_host};
+use crate::runtime::context::with_app;
+use crate::runtime::dispatch::{dispatch, dispatch_plugin};
+use crate::runtime::host::PluginHostHandle;
+use crate::runtime::tasks::awaited;
 use crate::threads::{EventsOptions, chat};
 
 // `items` reads 100 a call when the caller names no limit, and refuses more than 200.
@@ -73,8 +75,7 @@ fn wait_item(
     } = argument(arguments, 1)?;
     let wait = with_app(|cx| {
         chat(&id, cx)?;
-        let workspace = crate::runtime::workspace(cx)
-            .ok_or_else(|| HostError::new("the plugin host is unavailable"))?;
+        let workspace = cx.workspace();
         let task = wait_in(
             &workspace,
             id.clone(),
@@ -106,7 +107,7 @@ fn wait_in(
     id: ThreadId,
     after_seq: u64,
     timeout: Duration,
-    cx: &mut gpui::App,
+    cx: &PluginHostHandle,
 ) -> impl Future<Output = Result<Option<Event>, HostError>> + 'static + use<> {
     let (sender, receiver) = async_channel::unbounded();
     let watched = id.clone();
@@ -119,7 +120,7 @@ fn wait_in(
         };
         let _ = sender.try_send(wake);
     });
-    let runtime = crate::runtime::app_runtime(cx);
+    let runtime = cx.runtime();
     let workspace = workspace.clone();
     async move {
         let _subscription = subscription;
@@ -160,8 +161,7 @@ fn approvals(
     let id = ThreadId(arguments.string(0)?.to_owned());
     let asked = with_app(|cx| {
         chat(&id, cx)?;
-        let workspace = crate::runtime::workspace(cx)
-            .ok_or_else(|| HostError::new("the plugin host is unavailable"))?;
+        let workspace = cx.workspace();
         Ok::<_, HostError>(awaited(
             workspace.dispatch(Op::Thread(ThreadOp::Interactions { id: id.clone() })),
             cx,

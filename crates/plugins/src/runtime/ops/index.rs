@@ -1,49 +1,44 @@
 use std::collections::BTreeSet;
 use std::path::Path;
 
-use gpui::{AsyncApp, Entity};
 use kg_domain::{IndexOp, OpError, OpResult, is_git_source};
 
+use crate::Result;
 use crate::index::{locations, read, save, shown};
-use crate::{PluginHost, Result};
+use crate::runtime::host::PluginHostHandle;
 
 fn already(location: &str) -> OpError {
     OpError::Invalid(format!("index {} is already added", shown(location)))
 }
 
-pub(in crate::runtime::ops) async fn run(
-    host: &Entity<PluginHost>,
-    op: IndexOp,
-    cx: &mut AsyncApp,
-) -> Result<OpResult> {
-    let saved = host.read_with(cx, |host, _| locations(&host.indexes))?;
+pub(in crate::runtime::ops) async fn run(host: &PluginHostHandle, op: IndexOp) -> Result<OpResult> {
+    let saved = locations(&host.read(&()).indexes)?;
     if let IndexOp::Add { location } = &op {
         if saved.contains(location) {
             return Err(already(location));
         }
         let (location, saved) = (location.clone(), saved.clone());
-        cx.update(|cx| crate::runtime::app_runtime(cx))
-            .spawn_blocking(move || {
-                if !is_git_source(&location) && !Path::new(&location).exists() {
+        host.spawn_blocking(move || {
+            if !is_git_source(&location) && !Path::new(&location).exists() {
+                return Err(OpError::Invalid(format!(
+                    "{location} is not a folder, a file, or a git address"
+                )));
+            }
+            let (_keep, never) = async_channel::bounded::<()>(1);
+            let (name, _) = read(&location, &never)?;
+            for known in &saved {
+                if read(known, &never).is_ok_and(|(other, _)| other == name) {
                     return Err(OpError::Invalid(format!(
-                        "{location} is not a folder, a file, or a git address"
+                        "index {} is already named {name}; two indexes cannot share a name",
+                        shown(known)
                     )));
                 }
-                let (_keep, never) = async_channel::bounded::<()>(1);
-                let (name, _) = read(&location, &never)?;
-                for known in &saved {
-                    if read(known, &never).is_ok_and(|(other, _)| other == name) {
-                        return Err(OpError::Invalid(format!(
-                            "index {} is already named {name}; two indexes cannot share a name",
-                            shown(known)
-                        )));
-                    }
-                }
-                Ok(())
-            })
-            .await?;
+            }
+            Ok(())
+        })
+        .await?;
     }
-    host.update(cx, |host, cx| {
+    host.update(&mut (), |host, cx| {
         let mut saved = locations(&host.indexes)?;
         match op {
             IndexOp::List => {}
@@ -73,14 +68,12 @@ pub(in crate::runtime::ops) async fn run(
 }
 
 pub(in crate::runtime::ops) async fn search(
-    host: &Entity<PluginHost>,
+    host: &PluginHostHandle,
     text: String,
-    cx: &mut AsyncApp,
 ) -> Result<OpResult> {
-    let saved = host.read_with(cx, |host, _| locations(&host.indexes))?;
+    let saved = locations(&host.read(&()).indexes)?;
     let text = text.to_lowercase();
-    let (listings, warnings) = cx
-        .update(|cx| crate::runtime::app_runtime(cx))
+    let (listings, warnings) = host
         .spawn_blocking(move || {
             let (_keep, never) = async_channel::bounded::<()>(1);
             let mut names = BTreeSet::new();

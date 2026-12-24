@@ -1,15 +1,15 @@
 use std::path::PathBuf;
 
-use gpui::{AsyncApp, Entity};
 use kg_core::Requester;
 use kg_domain::{
-    Op, OpError, OpResult, Plugin, PluginOp, PreferenceOp, ProjectId, ProjectOp, Slot, SlotChoice,
-    ThreadId, ThreadOp, UpdateTarget,
+    Op, OpError, OpResult, Plugin, PluginId, PluginOp, PreferenceOp, ProjectId, ProjectOp, Slot,
+    SlotChoice, ThreadId, ThreadOp, UpdateTarget,
 };
 use serde_json::Value;
 
 use crate::ask::ask;
 use crate::jobs::Job;
+use crate::runtime::host::PluginHostHandle;
 use crate::{PluginHost, Result};
 
 use approve::{choose, options};
@@ -28,34 +28,31 @@ mod rail;
 mod update;
 
 pub(crate) async fn run(
-    host: &Entity<PluginHost>,
+    host: &PluginHostHandle,
     op: PluginOp,
     requester: Option<Requester>,
-    cx: &mut AsyncApp,
 ) -> Result<OpResult> {
     match op {
         PluginOp::Start => Err(OpError::Failed(
             "starting a plugin thread needs a window".into(),
         )),
-        PluginOp::New { name, dir } => new(host, name, dir, cx).await,
-        PluginOp::Check { path } => check(host, path, cx).await,
-        PluginOp::Share { path } => share(host, path, cx).await,
-        PluginOp::Types { path } => types(host, path, cx).await,
-        PluginOp::List => Ok(OpResult::Plugins(host.read_with(cx, |host, _| list(host)))),
-        PluginOp::Remove { id, thread_id } => remove(host, id, thread_id, requester, cx).await,
-        PluginOp::Reload { id, thread_id } => {
-            reload_enabled(host, id, thread_id, requester, cx).await
-        }
-        PluginOp::Dev { path, thread_id } => dev(host, path, thread_id, requester, cx).await,
+        PluginOp::New { name, dir } => new(host, name, dir).await,
+        PluginOp::Check { path } => check(host, path).await,
+        PluginOp::Share { path } => share(host, path).await,
+        PluginOp::Types { path } => types(host, path).await,
+        PluginOp::List => Ok(OpResult::Plugins(list(&host.read(&())))),
+        PluginOp::Remove { id, thread_id } => remove(host, id, thread_id, requester).await,
+        PluginOp::Reload { id, thread_id } => reload_enabled(host, id, thread_id, requester).await,
+        PluginOp::Dev { path, thread_id } => dev(host, path, thread_id, requester).await,
         PluginOp::CancelInstall => {
-            if host.read_with(cx, |host, _| host.stop_install()) {
+            if host.read(&()).stop_install() {
                 Ok(OpResult::Done)
             } else {
                 Err(OpError::Invalid("no git install is running".into()))
             }
         }
-        PluginOp::Logs { id, after, .. } => logs(host, id, after, cx).await,
-        PluginOp::Preview { op } => preview::run(host, op, requester, cx).await,
+        PluginOp::Logs { id, after, .. } => logs(host, id, after).await,
+        PluginOp::Preview { op } => preview::run(host, op, requester).await,
         PluginOp::Cli {
             name,
             command,
@@ -72,46 +69,39 @@ pub(crate) async fn run(
                 thread_id,
                 project_id,
             };
-            cli(host, call, cx).await
+            cli(host, call).await
         }
         PluginOp::Command {
             id,
             command,
             thread_id,
             project_id,
-        } => {
-            let task = cx.update(|cx| {
-                PluginHost::dispatch_command(host, &id, &command, thread_id, project_id, cx)
-            });
-            task.await
-        }
+        } => PluginHost::dispatch_command(host, &id, &command, thread_id, project_id, host).await,
         PluginOp::Install {
             source,
             plugin,
             thread_id,
-        } => install(host, source, plugin, thread_id, requester, cx).await,
+        } => install(host, source, plugin, thread_id, requester).await,
         PluginOp::Update {
             target: UpdateTarget::One(id),
             thread_id,
-        } => update(host, &id, thread_id, requester, cx).await,
+        } => update(host, &id, thread_id, requester).await,
         PluginOp::Update {
             target: UpdateTarget::All,
             ..
-        } => update_all(host, cx).await,
-        PluginOp::Outdated => outdated(host, cx).await,
-        PluginOp::Index { op } => index::run(host, op, cx).await,
-        PluginOp::Search { text } => index::search(host, text, cx).await,
-        PluginOp::Enable { id } => enable(host, id, cx).await,
-        PluginOp::Disable { id } => disable(host, id, cx).await,
-        PluginOp::Rail { id, action } => rail::rail(host, id, action, cx).await,
-        PluginOp::Config { id, op, thread_id } => {
-            config(host, &id, op, thread_id, requester, cx).await
-        }
+        } => update_all(host).await,
+        PluginOp::Outdated => outdated(host).await,
+        PluginOp::Index { op } => index::run(host, op).await,
+        PluginOp::Search { text } => index::search(host, text).await,
+        PluginOp::Enable { id } => enable(host, id).await,
+        PluginOp::Disable { id } => disable(host, id).await,
+        PluginOp::Rail { id, action } => rail::rail(host, id, action).await,
+        PluginOp::Config { id, op, thread_id } => config(host, &id, op, thread_id, requester).await,
         PluginOp::Use {
             slot,
             id,
             thread_id,
-        } => use_slot(slot, id, thread_id, requester, cx).await,
+        } => use_slot(host, slot, id, thread_id, requester).await,
     }
 }
 
@@ -138,18 +128,16 @@ fn list(host: &PluginHost) -> Vec<Plugin> {
 
 // A plugin fills a slot only when a person picks it: a request from a terminal or an agent asks.
 async fn use_slot(
+    host: &PluginHostHandle,
     slot: Slot,
     choice: SlotChoice,
     thread_id: Option<ThreadId>,
     requester: Option<Requester>,
-    cx: &mut AsyncApp,
 ) -> Result<OpResult> {
     if let SlotChoice::Plugin(id) = &choice {
-        let offered = cx.update(|cx| {
-            crate::contributions(cx).is_ok_and(|list| {
-                list.iter()
-                    .any(|(plugin, ui)| plugin == id && ui.replacement(slot).is_some())
-            })
+        let offered = crate::contributions(&()).is_ok_and(|list| {
+            list.iter()
+                .any(|(plugin, ui)| plugin == id && ui.replacement(slot).is_some())
         });
         if !offered {
             return Err(OpError::Invalid(format!(
@@ -160,18 +148,18 @@ async fn use_slot(
         if requester.is_some() {
             let question = format!("Let {id} draw the {}?", slot.name());
             choose(
+                host,
                 thread_id.as_ref(),
                 requester,
                 question,
                 None,
                 options("Approve", kg_core::ConfirmRole::Primary),
-                cx,
             )
             .await?;
         }
     }
     crate::runtime::dispatch_workspace(
-        cx,
+        host,
         Op::Preference(PreferenceOp::Set {
             key: slot.preference().to_owned(),
             value: Value::String(choice.to_string()),
@@ -189,7 +177,7 @@ struct CliCall {
     project_id: Option<ProjectId>,
 }
 
-async fn cli(host: &Entity<PluginHost>, call: CliCall, cx: &mut AsyncApp) -> Result<OpResult> {
+async fn cli(host: &PluginHostHandle, call: CliCall) -> Result<OpResult> {
     let CliCall {
         name,
         command,
@@ -198,17 +186,17 @@ async fn cli(host: &Entity<PluginHost>, call: CliCall, cx: &mut AsyncApp) -> Res
         thread_id,
         project_id,
     } = call;
-    let mut providers = host.read_with(cx, |host, _| {
-        host.active
-            .iter()
-            .filter(|(_, active)| {
-                active.manifest.cli.iter().any(|group| {
-                    group.name == name && group.commands.iter().any(|item| item.name == command)
-                })
+    let mut providers: Vec<PluginId> = host
+        .read(&())
+        .active
+        .iter()
+        .filter(|(_, active)| {
+            active.manifest.cli.iter().any(|group| {
+                group.name == name && group.commands.iter().any(|item| item.name == command)
             })
-            .map(|(id, _)| id.clone())
-            .collect::<Vec<_>>()
-    });
+        })
+        .map(|(id, _)| id.clone())
+        .collect();
     if providers.len() > 1 {
         let names: Vec<_> = providers.iter().map(|id| id.0.as_str()).collect();
         return Err(OpError::Invalid(format!(
@@ -223,7 +211,7 @@ async fn cli(host: &Entity<PluginHost>, call: CliCall, cx: &mut AsyncApp) -> Res
         (Some(project), _) => Some(project),
         (None, Some(id)) => {
             let thread = crate::runtime::dispatch_workspace(
-                cx,
+                host,
                 Op::Thread(ThreadOp::Get { id: id.clone() }),
             )
             .await?;
@@ -234,7 +222,7 @@ async fn cli(host: &Entity<PluginHost>, call: CliCall, cx: &mut AsyncApp) -> Res
         }
         (None, None) => {
             let projects =
-                crate::runtime::dispatch_workspace(cx, Op::Project(ProjectOp::List)).await?;
+                crate::runtime::dispatch_workspace(host, Op::Project(ProjectOp::List)).await?;
             let OpResult::Projects(projects) = projects else {
                 return Err(OpError::Failed("project list returned no projects".into()));
             };
@@ -251,11 +239,11 @@ async fn cli(host: &Entity<PluginHost>, call: CliCall, cx: &mut AsyncApp) -> Res
         thread_id: &thread_id,
         project_id: &project_id,
     };
-    let value = ask(host, &plugin, &job, cx)
+    let value = ask(host, &plugin, &job, host)
         .await
         .map_err(OpError::from)?
         .map_err(OpError::Failed)?;
-    let secrets = host.read_with(cx, |host, _| host.secrets.clone());
+    let secrets = host.read(&()).secrets.clone();
     let exit_code = value["exitCode"]
         .as_i64()
         .and_then(|code| i32::try_from(code).ok())

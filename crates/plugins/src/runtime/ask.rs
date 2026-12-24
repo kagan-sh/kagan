@@ -1,14 +1,13 @@
-use std::rc::Rc;
+use std::sync::Arc;
 use std::time::Duration;
 
 use async_channel::Receiver;
-use gpui::{AsyncApp, Context, Entity};
 use kg_domain::{OpError, PluginId, ProjectId, ThreadId};
 use serde_json::Value;
 
-use crate::PluginHost;
+use crate::host::PluginHostHandle;
 use crate::jobs::{Ended, Job, Jobs, Reply};
-use crate::runtime::async_runtime;
+use crate::runtime::host::{HostCx, PluginHost};
 use crate::secret;
 
 pub(crate) enum Unanswered {
@@ -30,13 +29,13 @@ impl From<Unanswered> for OpError {
 /// Sends `job` to the plugin, loading it first, and waits for its reply, with the plugin's
 /// secrets redacted from the reply and from its error text. Only a schedule that times out
 /// unloads the plugin (`docs/plugin-api.md`).
-pub(crate) async fn ask(
-    host: &Entity<PluginHost>,
+pub(crate) async fn ask<C: ?Sized>(
+    host: &PluginHostHandle,
     plugin: &PluginId,
     job: &Job<'_>,
-    cx: &mut AsyncApp,
+    _cx: &C,
 ) -> Result<Reply, Unanswered> {
-    let load = host.update(cx, |host, cx| host.load(plugin, cx));
+    let load = host.update(&mut (), |host, cx| host.load(plugin, cx));
     let jobs = load.await.map_err(Unanswered::NotLoaded)?;
     let name = job.name();
     let timeout = job.timeout();
@@ -46,14 +45,14 @@ pub(crate) async fn ask(
         )))
     };
     let (id, replied) = jobs.send(job).ok_or_else(unloaded)?;
-    let timer = async_runtime(cx).timer(timeout);
+    let timer = host.timer(timeout);
     let reply = match jobs.settled(&id, &replied, timer).await {
         Ok(reply) => reply,
         Err(Ended::Unloaded) => return Err(unloaded()),
         Err(Ended::TimedOut) => {
             if matches!(job, Job::Schedule { .. }) {
                 // A timeout may leave a dead job loop behind, so that load must not be reused.
-                host.update(cx, |host, cx| host.unload(plugin, cx));
+                host.update(&mut (), |host, cx| host.unload(plugin, cx));
             }
             return Err(Unanswered::TimedOut(OpError::Failed(format!(
                 "plugin {plugin} did not answer {name} within {} s",
@@ -61,7 +60,7 @@ pub(crate) async fn ask(
             ))));
         }
     };
-    let secrets = host.read_with(cx, |host, _| host.secrets.clone());
+    let secrets = host.read(&()).secrets.clone();
     Ok(match reply {
         Ok(value) => Ok(redacted(&secrets, plugin, value)),
         Err(message) => Err(secrets.redact(plugin, &message)),
@@ -70,28 +69,25 @@ pub(crate) async fn ask(
 
 /// Sends `job` and ignores the reply. The job's slot stays open so the plugin can still settle
 /// it, and goes away after the job's timeout.
-pub(crate) fn post(
-    host: &mut PluginHost,
-    plugin: &PluginId,
-    job: &Job<'_>,
-    cx: &mut Context<PluginHost>,
-) {
+pub(crate) fn post(host: &mut PluginHost, plugin: &PluginId, job: &Job<'_>, cx: &mut HostCx) {
     let owned = OwnedJob::of(job);
     let plugin = plugin.clone();
     let timeout = job.timeout();
     let load = host.load(&plugin, cx);
-    cx.spawn(async move |_, cx| {
-        let Ok(jobs) = load.await else {
-            return;
-        };
-        let job = owned.as_job();
-        let Some(queued) = jobs.send(&job) else {
-            return;
-        };
-        let timer = async_runtime(cx).timer(timeout);
-        let _ = jobs.settled(&queued.0, &queued.1, timer).await;
-    })
-    .detach();
+    let runtime = cx.runtime();
+    cx.handle()
+        .spawn(async move {
+            let Ok(jobs) = load.await else {
+                return;
+            };
+            let job = owned.as_job();
+            let Some(queued) = jobs.send(&job) else {
+                return;
+            };
+            let timer = runtime.timer(timeout);
+            let _ = jobs.settled(&queued.0, &queued.1, timer).await;
+        })
+        .detach();
 }
 
 enum OwnedJob {
@@ -274,18 +270,19 @@ impl OwnedJob {
 }
 
 pub(crate) fn forget_later(
-    jobs: Rc<Jobs>,
+    jobs: Arc<Jobs>,
     (id, replied): (String, Receiver<Reply>),
     timeout: Duration,
-    cx: &mut Context<PluginHost>,
+    cx: &mut HostCx,
 ) {
-    let runtime = crate::runtime::app_runtime(cx);
-    cx.spawn(async move |_, _| {
-        let timer = runtime.timer(timeout);
-        // Nobody reads the reply; waiting only frees the job when it settles or times out.
-        let _ = jobs.settled(&id, &replied, timer).await;
-    })
-    .detach();
+    let runtime = cx.runtime();
+    cx.handle()
+        .spawn(async move {
+            let timer = runtime.timer(timeout);
+            // Nobody reads the reply; waiting only frees the job when it settles or times out.
+            let _ = jobs.settled(&id, &replied, timer).await;
+        })
+        .detach();
 }
 
 fn redacted(secrets: &secret::Store, plugin: &PluginId, value: Value) -> Value {
