@@ -213,10 +213,7 @@ fn is_safe_kg_command(command: &str, cli: Option<&Path>) -> bool {
     {
         return false;
     }
-    if args
-        .iter()
-        .any(|arg| arg == "--connect" || arg.starts_with("--connect="))
-    {
+    if args.iter().any(|arg| arg.contains("--connect")) {
         return false;
     }
     let mut top = None;
@@ -413,6 +410,7 @@ mod tests {
             "kg thread list ?",
             "kg thread list [a]",
             concat!("kg thread list --conn^e", "ct 127.0.0.1:9999"),
+            r#"kg thread rename thr_1 "x y"" --connect=127.0.0.1:9999 ""z""#,
             "kg thread list %VAR%",
             "kg thread list\nrm -rf /",
             "kg thread list\rrm -rf /",
@@ -457,6 +455,18 @@ mod tests {
             assert!(refuses_windows_quotes(&command), "{quote:?}");
         }
         assert!(!refuses_windows_quotes("kg thread rename thr_1 x --json"));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn refuses_single_quoted_kg_command_on_windows() {
+        let asking = Asking::default();
+        let opts = options();
+        let call = command_call(
+            "kg thread rename thr_1 'x --connect=127.0.0.1:9999 y'",
+            Some(ToolKind::Execute),
+        );
+        assert!(!auto_allows(&asking, &opts, &call));
     }
 
     #[test]

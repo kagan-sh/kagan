@@ -331,6 +331,17 @@ fn hide_from_git_keeps_a_bare_root_line_and_a_nested_path() {
     );
 }
 
+#[cfg(windows)]
+#[test]
+fn windows_environment_keeps_cmd_from_running_current_folder_programs() {
+    let env = super::environment("thr_1", "proj_1", None, Path::new("kg"), None, None);
+    assert!(
+        env.iter()
+            .any(|(key, value)| key == "NoDefaultCurrentDirectoryInExePath" && value == "1"),
+        "{env:?}"
+    );
+}
+
 #[test]
 fn allow_native_subagents_omits_subagent_blocks_only() {
     let dir = tempfile::tempdir().unwrap();
