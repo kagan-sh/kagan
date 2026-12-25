@@ -71,11 +71,21 @@ pub(crate) async fn edit_sent(
             ));
         }
     }
-    let _gate = super::resting::gate(handle, &id).await?;
-    let was_resting = super::resting::is_resting(handle, &id)?;
     super::queue::edit_ready(handle, &id)?;
     edit_target(handle, &id, seq, &text).await?;
     let stops = super::queue::hold_for_edit(handle, &id)?;
+    let _gate = if super::resting::is_resting(handle, &id)? {
+        match super::resting::gate(handle, &id).await {
+            Ok(gate) => Some(gate),
+            Err(error) => {
+                release_edit(handle, &id).await;
+                return Err(error);
+            }
+        }
+    } else {
+        None
+    };
+    let was_resting = super::resting::is_resting(handle, &id)?;
     let (opened, waited) = async_channel::bounded(1);
     let (edit, was_running) = match ready_edit(handle, &id, seq, &text, opened, stops).await {
         Ok(ready) => ready,
