@@ -170,18 +170,18 @@ pub(crate) fn failed(output: &kg_process::Captured) -> OpError {
 }
 
 pub(crate) fn git(cwd: &Path, args: &[&str]) -> Result<String> {
-    git_text(git_captured(cwd, args, None)?)
+    git_text(&git_captured(cwd, args, None)?)
 }
 
 pub(crate) fn git_within(cwd: &Path, args: &[&str], limit: Duration) -> Result<String> {
-    git_text(git_captured_within(cwd, args, None, limit)?)
+    git_text(&git_captured_within(cwd, args, None, limit)?)
 }
 
-fn git_text(output: kg_process::Captured) -> Result<String> {
+fn git_text(output: &kg_process::Captured) -> Result<String> {
     if output.code == 0 {
         Ok(String::from_utf8_lossy(&output.stdout).into_owned())
     } else {
-        Err(failed(&output))
+        Err(failed(output))
     }
 }
 
