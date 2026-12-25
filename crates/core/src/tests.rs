@@ -220,6 +220,10 @@ async fn op_value(operation: Op, cx: &mut TestAppContext) -> OpResult {
     op(operation, cx).await.unwrap()
 }
 
+async fn wake_shown(id: &ThreadId, cx: &mut TestAppContext) -> Result<()> {
+    cx.update(|cx| Workspace::wake_shown(id, cx)).await
+}
+
 async fn events(id: &ThreadId, cx: &mut TestAppContext) -> Vec<Event> {
     let OpResult::Events(events) = op(
         Op::Thread(ThreadOp::Events {
@@ -1059,7 +1063,7 @@ fn finish_wait(task: &crate::RuntimeTask<Result<OpResult>>, cx: &mut TestAppCont
 }
 
 // Polls the app until `task` settles, the way a test's own awaits drive it.
-fn drive(task: &crate::RuntimeTask<Result<OpResult>>, cx: &mut TestAppContext) {
+fn drive<T>(task: &crate::RuntimeTask<T>, cx: &mut TestAppContext) {
     for _ in 0..400 {
         cx.executor()
             .advance_clock(std::time::Duration::from_millis(50));

@@ -225,7 +225,7 @@ A thread is one program running in one environment, with a status (`pending`, `i
 ### `MarkRead`
 
 - **Allowed when**: the thread exists [book:cli]. Opening the thread marks it read.
-- **Changes**: the thread is no longer unread [CONTEXT]. Its row updates in place instead of reloading the workspace, so opening a thread does not wait on the event log. Showing a resting thread starts it through Start again. Attention itself moves on idle, on error, and when a question is raised. It does not append `opened`; that type is no longer written.
+- **Changes**: the thread is no longer unread [CONTEXT]. Its row updates in place instead of reloading the workspace, so opening a thread does not wait on the event log. Showing a resting thread starts it through Start again from the window's own wake path; marking a thread read does not wake it. Attention itself moves on idle, on error, and when a question is raised. It does not append `opened`; that type is no longer written.
 - **Refused when**: a missing thread — `not-found` [op/].
 
 ### `SetMetadata`

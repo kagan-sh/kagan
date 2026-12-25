@@ -7,7 +7,8 @@ use super::{
     Fixture, answer_approve, archive, diff_paths, dispatch_delete, empty_repo, environment_branch,
     environment_of, events, expect_project, expect_thread, expect_threads, first_approval,
     kinds_of, op, pending_delete, personal_run, pid_of, plant_old_turn, program, socket_rename,
-    started, stop, stop_and_wait, thread, thread_list, unarchive, wait_for_status, worktree_run,
+    started, stop, stop_and_wait, thread, thread_list, unarchive, wait_for_status, wake_shown,
+    worktree_run,
 };
 #[cfg(unix)]
 use super::{script, stop_archive_and_settle};
@@ -974,9 +975,7 @@ async fn a_restart_rests_a_program_that_was_running_until_it_is_shown(cx: &mut T
             EventKind::Failed { error: Some(text) } if text == "kagan quit while the program was running"
         ))
     );
-    op(Op::Thread(ThreadOp::MarkRead { id: id.clone() }), cx)
-        .await
-        .unwrap();
+    wake_shown(&id, cx).await.unwrap();
     wait_for_status(&id, ThreadStatus::Active, cx).await;
     assert!(pid_of(&id, cx).is_some());
     assert_eq!(
@@ -1008,9 +1007,7 @@ async fn a_read_running_thread_stays_read_when_a_restart_resumes_it(cx: &mut Tes
         recovered.latest_attention_at.0 <= read_at.0,
         "{recovered:?}"
     );
-    op(Op::Thread(ThreadOp::MarkRead { id: id.clone() }), cx)
-        .await
-        .unwrap();
+    wake_shown(&id, cx).await.unwrap();
     wait_for_status(&id, ThreadStatus::Active, cx).await;
     let recovered = thread(&id, cx).await;
     assert!(!recovered.unread(), "{recovered:?}");

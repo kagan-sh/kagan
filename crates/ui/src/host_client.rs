@@ -154,6 +154,13 @@ impl HostClient {
         }
     }
 
+    pub fn wake_shown(&self, id: &ThreadId, cx: &mut App) -> Task<Result<(), OpError>> {
+        match &self.transport {
+            HostTransport::InProcess(workspace) => self.relay(workspace.wake_shown(id), cx),
+            HostTransport::Remote(_) => Task::ready(Ok(())),
+        }
+    }
+
     pub fn answer(
         &self,
         thread_id: &ThreadId,

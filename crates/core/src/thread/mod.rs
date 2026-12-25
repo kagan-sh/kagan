@@ -158,7 +158,6 @@ async fn mark_read(handle: &WorkspaceHandle, database: Database, id: ThreadId) -
         workspace.touch();
     })?;
     handle.changed()?;
-    resting::wake(handle, &id).await?;
     Ok(OpResult::Done)
 }
 

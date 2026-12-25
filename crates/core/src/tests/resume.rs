@@ -10,6 +10,7 @@ use super::Fixture;
 #[cfg(unix)]
 use super::{
     claude_line, events, fake_agent, op, open_at, ran, started, stop_and_wait, wait_for_status,
+    wake_shown,
 };
 use crate::thread::resting::{remember_resume, resume_threads, set_resume_threads};
 
@@ -194,9 +195,7 @@ async fn a_restart_resumes_the_conversation_without_start_again(cx: &mut TestApp
     let fixture = fixture.restart(cx, |_| {}).await;
     cx.run_until_parked();
     assert_eq!(super::thread(&id, cx).await.status, ThreadStatus::Idle);
-    op(Op::Thread(ThreadOp::MarkRead { id: id.clone() }), cx)
-        .await
-        .unwrap();
+    wake_shown(&id, cx).await.unwrap();
     wait_for_status(&id, ThreadStatus::Active, cx).await;
     assert!(super::pid_of(&id, cx).is_some());
     assert_eq!(after(&ran(&run).0, "--resume"), Some(conversation));
@@ -217,9 +216,7 @@ async fn a_restart_resumes_the_codex_conversation_without_start_again(cx: &mut T
     let fixture = fixture.restart(cx, |_| {}).await;
     cx.run_until_parked();
     assert_eq!(super::thread(&id, cx).await.status, ThreadStatus::Idle);
-    op(Op::Thread(ThreadOp::MarkRead { id: id.clone() }), cx)
-        .await
-        .unwrap();
+    wake_shown(&id, cx).await.unwrap();
     wait_for_status(&id, ThreadStatus::Active, cx).await;
     assert!(super::pid_of(&id, cx).is_some());
     let args = ran(&run).0;
@@ -527,9 +524,7 @@ async fn start_again_keeps_the_opencode_and_pi_session_it_named(cx: &mut TestApp
     let fixture = fixture.restart(cx, |_| {}).await;
     cx.run_until_parked();
     for id in [&open_id, &pi_id] {
-        op(Op::Thread(ThreadOp::MarkRead { id: id.clone() }), cx)
-            .await
-            .unwrap();
+        wake_shown(id, cx).await.unwrap();
         wait_for_status(id, ThreadStatus::Active, cx).await;
     }
     assert_eq!(after(&ran(&open).0, "--session"), Some(open_session));
@@ -560,9 +555,7 @@ async fn start_again_resumes_the_one_kimi_conversation_in_its_folder(cx: &mut Te
     let fixture = fixture.restart(cx, |_| {}).await;
     cx.run_until_parked();
     assert_eq!(super::thread(&id, cx).await.status, ThreadStatus::Idle);
-    op(Op::Thread(ThreadOp::MarkRead { id: id.clone() }), cx)
-        .await
-        .unwrap();
+    wake_shown(&id, cx).await.unwrap();
     wait_for_status(&id, ThreadStatus::Active, cx).await;
     assert_eq!(
         after(&ran(&run).0, "--session"),

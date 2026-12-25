@@ -12,7 +12,7 @@ use super::acp::{Agent, holding, said, send, started as started_chat, steer_text
 use super::{
     Fixture, answer_approve, archive, dispatch_delete, dispatch_send, drive, events, finish_quit,
     first_approval, kinds_of, op, pid_of, program, script, sent_text, started, stop, stop_and_wait,
-    thread, wait_for, wait_for_status,
+    thread, wait_for, wait_for_status, wake_shown,
 };
 
 fn left_to_resume(fixture: &Fixture) -> BTreeSet<ThreadId> {
@@ -170,9 +170,7 @@ async fn a_shown_resting_thread_starts(cx: &mut TestAppContext) {
     let (id, _reap) = started(&fixture, program(), cx).await;
     let fixture = crash_restart(fixture, cx).await;
     assert_eq!(thread(&id, cx).await.status, ThreadStatus::Idle);
-    op(Op::Thread(ThreadOp::MarkRead { id: id.clone() }), cx)
-        .await
-        .unwrap();
+    wake_shown(&id, cx).await.unwrap();
     wait_for_status(&id, ThreadStatus::Active, cx).await;
     assert!(pid_of(&id, cx).is_some());
     assert_eq!(started_count(&kinds_of(&id, cx).await), 2);
@@ -188,13 +186,33 @@ async fn a_shown_resting_chat_starts(cx: &mut TestAppContext) {
     let id = started_chat(&fixture, &agent, cx).await;
     let fixture = crash_restart(fixture, cx).await;
     assert_eq!(thread(&id, cx).await.status, ThreadStatus::Idle);
-    op(Op::Thread(ThreadOp::MarkRead { id: id.clone() }), cx)
-        .await
-        .unwrap();
+    wake_shown(&id, cx).await.unwrap();
     wait_for_status(&id, ThreadStatus::Active, cx).await;
     assert_eq!(started_count(&kinds_of(&id, cx).await), 2);
     assert!(!left_to_resume(&fixture).contains(&id));
     stop_and_wait(&id, cx).await;
+    drop(fixture);
+}
+
+#[gpui::test]
+async fn mark_read_leaves_a_resting_thread_resting(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let (id, _reap) = started(&fixture, program(), cx).await;
+    let fixture = crash_restart(fixture, cx).await;
+    assert_eq!(thread(&id, cx).await.status, ThreadStatus::Idle);
+    op(Op::Thread(ThreadOp::MarkRead { id: id.clone() }), cx)
+        .await
+        .unwrap();
+    cx.executor().advance_clock(Duration::from_millis(100));
+    cx.run_until_parked();
+    assert_eq!(thread(&id, cx).await.status, ThreadStatus::Idle);
+    assert!(pid_of(&id, cx).is_none());
+    assert!(
+        fixture
+            .workspace
+            .read_with(cx, |workspace, _| workspace.is_resting(&id))
+    );
+    assert!(left_to_resume(&fixture).contains(&id));
     drop(fixture);
 }
 
@@ -347,9 +365,7 @@ async fn child_on_gate(
 }
 
 async fn finish_child(child: &ThreadId, gate: &std::path::Path, cx: &mut TestAppContext) {
-    op(Op::Thread(ThreadOp::MarkRead { id: child.clone() }), cx)
-        .await
-        .unwrap();
+    wake_shown(child, cx).await.unwrap();
     wait_for_status(child, ThreadStatus::Active, cx).await;
     std::fs::write(gate, "").unwrap();
     wait_for_status(child, ThreadStatus::Idle, cx).await;
@@ -674,8 +690,7 @@ async fn quitting_during_a_wake_keeps_the_thread_resting_on_next_open(cx: &mut T
                 .insert(crate::workspace::Hold::Start, reached);
         });
     });
-    let waking =
-        cx.update(|cx| Workspace::dispatch(Op::Thread(ThreadOp::MarkRead { id: id.clone() }), cx));
+    let waking = cx.update(|cx| Workspace::wake_shown(&id, cx));
     entered.recv().await.unwrap();
     let quitting = cx.update(Workspace::stop_for_quit);
     cx.run_until_parked();
@@ -777,4 +792,54 @@ async fn a_stuck_send_does_not_freeze_start_again_or_stop(cx: &mut TestAppContex
     })
     .await;
     assert!(matches!(result, Err(OpError::Invalid(_))), "{result:?}");
+}
+
+#[gpui::test]
+async fn edit_waiting_on_the_agent_releases_the_wake_lock(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let agent = super::acp::fork_agent(
+        &["ses_edit_lock"],
+        &[
+            turn(&["first"], "end_turn"),
+            turn(&["edited reply"], "end_turn"),
+        ],
+    );
+    let id = started_chat(&fixture, &agent, cx).await;
+    send(&id, "one", cx).await;
+    wait_for(&id, |kinds| super::ended(kinds, TurnOutcome::Completed), cx).await;
+    super::acp::wait_for_points(&fixture, &id, cx);
+    let edit = super::acp::user_rows(&id, cx).await[0].0;
+    let fixture = crash_restart(fixture, cx).await;
+    let (other, _reap) = started(&fixture, program(), cx).await;
+    let (release, entered) = super::acp::hold_step(&fixture, crate::workspace::Hold::Rewind, cx);
+    let editing = cx.update(|cx| {
+        Workspace::dispatch(
+            Op::Thread(ThreadOp::EditSent {
+                id: id.clone(),
+                seq: edit,
+                text: "one edited".into(),
+            }),
+            cx,
+        )
+    });
+    entered.recv().await.unwrap();
+    let waking = cx.update(|cx| Workspace::wake_shown(&id, cx));
+    drive(&waking, cx);
+    waking.await.unwrap();
+    let again = cx
+        .update(|cx| Workspace::dispatch(Op::Thread(ThreadOp::StartAgain { id: id.clone() }), cx));
+    drive(&again, cx);
+    assert!(matches!(again.await, Err(OpError::Invalid(_))));
+    let stopping =
+        cx.update(|cx| Workspace::dispatch(Op::Thread(ThreadOp::Stop { id: other.clone() }), cx));
+    drive(&stopping, cx);
+    stopping.await.unwrap();
+    for _ in 0..4 {
+        let _ = release.try_send(());
+    }
+    drive(&editing, cx);
+    editing.await.unwrap();
+    assert_eq!(started_count(&kinds_of(&id, cx).await), 2);
+    stop_and_wait(&id, cx).await;
+    drop(fixture);
 }

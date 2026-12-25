@@ -5,8 +5,9 @@ use kg_store::Store;
 use serde_json::Value;
 use tokio::sync::OwnedMutexGuard;
 
-use crate::common::missing;
+use crate::common::{closed, missing};
 use crate::host::database::Result;
+use crate::runtime::RuntimeTask;
 use crate::workspace::WorkspaceHandle;
 
 const RESUME_THREADS: &str = "resume-threads";
@@ -127,4 +128,16 @@ pub(crate) async fn start_again_cleared(handle: &WorkspaceHandle, id: &ThreadId)
 pub(crate) async fn wake(handle: &WorkspaceHandle, id: &ThreadId) -> Result<()> {
     let _gate = gate(handle, id).await?;
     start_if_resting(handle, id).await
+}
+
+impl WorkspaceHandle {
+    pub fn wake_shown(&self, id: &ThreadId) -> RuntimeTask<Result<()>> {
+        let id = id.clone();
+        let (done, waiting) = tokio::sync::oneshot::channel();
+        self.spawn(move |handle| async move {
+            let _ = done.send(wake(&handle, &id).await);
+        })
+        .detach();
+        self.spawn(move |_| async move { waiting.await.map_err(|_| closed("workspace closed"))? })
+    }
 }

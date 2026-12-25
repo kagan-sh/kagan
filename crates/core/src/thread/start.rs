@@ -19,8 +19,7 @@ pub(crate) async fn start_program(
     terminal::start(handle, id, start).await
 }
 
-/// Runs a stopped or recovered thread's program again, in the folder it had.
-/// Opening the app calls this for a thread the last process left running.
+/// Runs a stopped or recovered thread's program again, in its folder. A resting thread does this when it is shown or sent text.
 pub(crate) async fn start_again(handle: &WorkspaceHandle, id: ThreadId) -> Result<OpResult> {
     let record = handle.read_thread(&id, |thread| thread.record.clone())?;
     if record.archived_at.is_some() {

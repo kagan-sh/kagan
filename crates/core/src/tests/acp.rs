@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 use super::{
     Fixture, agent_said, alive, archive, ask_options, assert_quit_leaves_the_turn, drive, ended,
     events, expect_project, expect_thread, finish_quit, gone, kinds_of, op, outcome, read_json,
-    stop, stop_and_wait, thread, thread_list, wait_for, wait_for_status,
+    stop, stop_and_wait, thread, thread_list, wait_for, wait_for_status, wake_shown,
 };
 use crate::Workspace;
 use crate::lifecycle::recovery::resume_threads;
@@ -2175,9 +2175,7 @@ async fn acp_quit_leaves_the_turn_to_resume(cx: &mut TestAppContext) {
     drop(store);
     let fixture = fixture.restart(cx, |_| {}).await;
     assert_eq!(thread(&id, cx).await.status, ThreadStatus::Idle);
-    op(Op::Thread(ThreadOp::MarkRead { id: id.clone() }), cx)
-        .await
-        .unwrap();
+    wake_shown(&id, cx).await.unwrap();
     wait_for_status(&id, ThreadStatus::Active, cx).await;
     let asked: Value =
         serde_json::from_str(&std::fs::read_to_string(agent.path("load")).unwrap()).unwrap();
@@ -3828,9 +3826,7 @@ async fn a_crash_after_a_row_leaves_the_store_never_sends_it_again(cx: &mut Test
         )),
         1
     );
-    op(Op::Thread(ThreadOp::MarkRead { id: id.clone() }), cx)
-        .await
-        .unwrap();
+    wake_shown(&id, cx).await.unwrap();
     wait_for_status(&id, ThreadStatus::Active, cx).await;
     cx.run_until_parked();
     assert_eq!(
@@ -5887,14 +5883,7 @@ async fn a_restart_reopens_a_pending_continue_as_a_fork(cx: &mut TestAppContext)
     let fixture = fixture.restart(cx, |_| {}).await;
     assert_eq!(thread(&record.id, cx).await.status, ThreadStatus::Idle);
     std::fs::write(agent.path("session-now"), "").unwrap();
-    op(
-        Op::Thread(ThreadOp::MarkRead {
-            id: record.id.clone(),
-        }),
-        cx,
-    )
-    .await
-    .unwrap();
+    wake_shown(&record.id, cx).await.unwrap();
     wait_for_status(&record.id, ThreadStatus::Active, cx).await;
     assert!(fork_requests(&agent).len() >= 2, "the restart forks again");
     let kinds = kinds_of(&record.id, cx).await;
