@@ -1826,6 +1826,49 @@ async fn acp_a_permission_request_names_its_command_in_the_question(cx: &mut Tes
 }
 
 #[gpui::test]
+async fn acp_configured_cli_kg_command_is_auto_allowed_without_a_card(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let cli = fixture
+        .workspace
+        .update(cx, |workspace, _| workspace.cli.clone());
+    let command = format!("{} thread list", cli.display());
+    let tool_call = json!({
+        "toolCallId": "call_1",
+        "title": "Run the tests",
+        "kind": "execute",
+        "rawInput": {"CommandLine": command},
+    });
+    let agent = Agent::new(
+        &["ses_cli_allow"],
+        &[json!({
+            "updates": [{
+                "sessionUpdate": "tool_call",
+                "toolCallId": "call_1",
+                "title": "Run the tests",
+                "kind": "execute",
+                "status": "in_progress",
+                "rawInput": {"CommandLine": command.clone()},
+            }],
+            "permission": {
+                "toolCall": tool_call,
+                "options": allow_options(),
+            },
+            "stopReason": "end_turn",
+        })],
+    );
+    let id = started(&fixture, &agent, cx).await;
+    send(&id, "go", cx).await;
+    let answer = heard_in(&agent.path("answer"), cx);
+    assert_eq!(answer.trim(), "allow-once");
+    wait_for(&id, |kinds| ended(kinds, TurnOutcome::Completed), cx).await;
+    assert!(
+        super::pending(&id, cx).await.is_empty(),
+        "the configured kg command is answered without an approval card"
+    );
+    stop(&id, cx).await;
+}
+
+#[gpui::test]
 async fn acp_approval_deny_answers_the_agent(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let agent = Agent::new(

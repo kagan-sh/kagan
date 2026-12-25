@@ -12,7 +12,7 @@ use super::wire::{
 };
 
 const KAGAN_MCP_PREFIX: &str = "mcp__kagan__";
-const KG_SHELL_SYNTAX: &[char] = &[';', '|', '&', '>', '<', '`', '(', '\n', '\r'];
+const KG_SHELL_SYNTAX: &[char] = &[';', '|', '&', '>', '<', '`', '(', '$', '\n', '\r'];
 const SAFE_KG_CALLS: &[(&str, &[&str])] = &[
     (
         "thread",
@@ -199,6 +199,12 @@ fn is_safe_kg_command(command: &str, cli: Option<&Path>) -> bool {
     if !(bare || configured) {
         return false;
     }
+    if args
+        .iter()
+        .any(|arg| arg == "--connect" || arg.starts_with("--connect="))
+    {
+        return false;
+    }
     let mut top = None;
     let mut sub = None;
     for word in args.iter().map(String::as_str) {
@@ -383,6 +389,10 @@ mod tests {
             "kg thread list < /tmp/x",
             "kg thread list $(whoami)",
             "kg thread list `whoami`",
+            r"kg thread list ${x:=$'a[\x24\x28id\x29]'} $[x]",
+            r"kg thread list ${x:=$'*\x28e:id:\x29'} ${~x}",
+            "kg thread list --connect 127.0.0.1:9999",
+            "kg thread list --connect=127.0.0.1:9999",
             "kg thread list\nrm -rf /",
             "kg thread list\rrm -rf /",
             "kg thread list =(id)",
