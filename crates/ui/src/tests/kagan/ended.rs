@@ -242,3 +242,21 @@ fn a_resting_thread_shows_idle_without_the_ended_line_or_start_again(cx: &mut Te
     wait_for_mark(cx, window, &mark, "idle");
     assert_eq!(label(cx, window, &mark), "idle");
 }
+
+#[gpui::test]
+fn selecting_a_resting_thread_starts_it(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let id = run_shell(cx);
+    run_op(
+        cx,
+        kg_domain::Op::Thread(kg_domain::ThreadOp::Stop { id: id.clone() }),
+    );
+    wait_until(cx, |cx| thread_status(cx, &id) == ThreadStatus::Idle);
+    cx.update(|cx| {
+        Workspace::global(cx).update(cx, |workspace, cx| workspace.pretend_resting(&id, cx));
+    });
+    cx.run_until_parked();
+    assert_eq!(thread_status(cx, &id), ThreadStatus::Idle);
+    click(cx, window, &format!("thread-{}", id.0));
+    wait_until(cx, |cx| thread_status(cx, &id) == ThreadStatus::Active);
+}
