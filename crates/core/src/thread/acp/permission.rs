@@ -14,6 +14,9 @@ use super::wire::{
 const KAGAN_MCP_PREFIX: &str = "mcp__kagan__";
 const KG_SHELL_SYNTAX: &[char] = &[';', '|', '&', '>', '<', '`', '(', '$', '\n', '\r'];
 const KG_ARG_EXPANSION: &[char] = &['\\', '{', '*', '?', '[', '^', '%'];
+const WINDOWS_QUOTES: &[char] = &[
+    '\'', '\u{2018}', '\u{2019}', '\u{201a}', '\u{201b}', '\u{201c}', '\u{201d}', '\u{201e}',
+];
 const SAFE_KG_CALLS: &[(&str, &[&str])] = &[
     (
         "thread",
@@ -44,7 +47,7 @@ const SAFE_KG_CALLS: &[(&str, &[&str])] = &[
             "ask",
         ],
     ),
-    ("environment", &["get", "list", "status", "diff"]),
+    ("environment", &["get"]),
     ("project", &["get", "list"]),
     ("usage", &["show"]),
     ("preference", &["get"]),
@@ -188,8 +191,12 @@ fn command_text(input: Option<&serde_json::Value>) -> Option<&str> {
     value.as_str()
 }
 
+fn refuses_windows_quotes(command: &str) -> bool {
+    command.contains(WINDOWS_QUOTES)
+}
+
 fn is_safe_kg_command(command: &str, cli: Option<&Path>) -> bool {
-    if command.contains(KG_SHELL_SYNTAX) {
+    if command.contains(KG_SHELL_SYNTAX) || (cfg!(windows) && refuses_windows_quotes(command)) {
         return false;
     }
     let Ok((program, args)) = split_program(command) else {
@@ -277,7 +284,7 @@ mod tests {
     use kg_domain::{ToolCall, ToolKind};
 
     use super::super::wire::{PermissionOption, PermissionOptionId, PermissionOptionKind};
-    use super::{Asking, grant_key};
+    use super::{Asking, grant_key, refuses_windows_quotes};
 
     fn options() -> Vec<PermissionOption> {
         vec![
@@ -428,6 +435,45 @@ mod tests {
             "/tmp/evil/kg thread list",
             "A=/kg thread list",
             "/Applications/kagan.app/Contents/MacOS/kg usage show --json",
+        ] {
+            assert!(
+                !auto_allows(
+                    &asking,
+                    &opts,
+                    &command_call(command, Some(ToolKind::Execute))
+                ),
+                "{command}"
+            );
+        }
+    }
+
+    #[test]
+    fn refuses_single_and_curly_quotes_on_windows() {
+        for quote in [
+            '\'', '\u{2018}', '\u{2019}', '\u{201a}', '\u{201b}', '\u{201c}', '\u{201d}',
+            '\u{201e}',
+        ] {
+            let command = format!("kg thread rename {quote}x --connect=127.0.0.1:9999 y{quote}");
+            assert!(refuses_windows_quotes(&command), "{quote:?}");
+        }
+        assert!(!refuses_windows_quotes("kg thread rename thr_1 x --json"));
+    }
+
+    #[test]
+    fn auto_allows_only_kg_environment_get() {
+        let asking = Asking::default();
+        let opts = options();
+        assert!(auto_allows(
+            &asking,
+            &opts,
+            &command_call("kg environment get env_1 --json", Some(ToolKind::Execute))
+        ));
+        for command in [
+            "kg environment list",
+            "kg environment status",
+            "kg environment diff",
+            "kg environment restore thr_1",
+            "kg environment remove env_1",
         ] {
             assert!(
                 !auto_allows(
