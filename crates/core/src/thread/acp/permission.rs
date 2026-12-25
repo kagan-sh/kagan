@@ -1,6 +1,6 @@
 use std::collections::{HashSet, VecDeque};
 
-use kg_domain::ToolKind;
+use kg_domain::{ToolCall, ToolKind, split_program};
 
 use super::event::AcpEvent;
 use super::map;
@@ -11,6 +11,47 @@ use super::wire::{
 };
 
 const KAGAN_MCP_PREFIX: &str = "mcp__kagan__";
+const KG_SHELL_SYNTAX: &[char] = &[';', '|', '&', '>', '<', '`', '\n', '\r'];
+const SAFE_KG_CALLS: &[(&str, &[&str])] = &[
+    (
+        "thread",
+        &[
+            "get",
+            "list",
+            "events",
+            "details",
+            "links",
+            "screen",
+            "files",
+            "interactions",
+            "search",
+            "queue",
+            "parent",
+            "archive",
+            "unarchive",
+            "rename",
+            "mark-read",
+            "metadata",
+            "set-metadata",
+            "run",
+            "send",
+            "input",
+            "paste",
+            "stop",
+            "cancel",
+            "start-again",
+            "option",
+            "wait",
+            "wait-event",
+            "ask",
+        ],
+    ),
+    ("environment", &["get", "list", "status", "diff"]),
+    ("project", &["get", "list"]),
+    ("usage", &["show"]),
+    ("preference", &["get"]),
+    ("plugin", &["list"]),
+];
 
 #[derive(Default)]
 pub(super) struct Asking {
@@ -106,7 +147,7 @@ impl Asking {
 
     fn auto_allow_option(
         &self,
-        tool: &kg_domain::ToolCall,
+        tool: &ToolCall,
         grant_key: Option<&(Option<ToolKind>, String)>,
         options: &[PermissionOption],
     ) -> Option<String> {
@@ -114,13 +155,48 @@ impl Asking {
             .name
             .as_deref()
             .is_some_and(|name| name.starts_with(KAGAN_MCP_PREFIX));
+        let is_safe_kg = is_safe_kg_call(tool);
         let granted = grant_key.is_some_and(|key| self.grants.contains(key));
-        if is_kagan_mcp || granted {
+        if is_kagan_mcp || is_safe_kg || granted {
             allow_option(options)
         } else {
             None
         }
     }
+}
+
+fn is_safe_kg_call(tool: &ToolCall) -> bool {
+    matches!(tool.kind, None | Some(ToolKind::Execute))
+        && command_text(tool.input.as_ref()).is_some_and(is_safe_kg_command)
+}
+
+fn command_text(input: Option<&serde_json::Value>) -> Option<&str> {
+    ["CommandLine", "command", "cmd"]
+        .into_iter()
+        .find_map(|key| input?.get(key)?.as_str())
+}
+
+fn is_safe_kg_command(command: &str) -> bool {
+    if command.contains(KG_SHELL_SYNTAX) || command.contains("$(") {
+        return false;
+    }
+    let Ok((program, args)) = split_program(command) else {
+        return false;
+    };
+    let name = program.rsplit(['/', '\\']).next().unwrap_or_default();
+    if !(name.eq_ignore_ascii_case("kg") || name.eq_ignore_ascii_case("kg.exe")) {
+        return false;
+    }
+    let mut words = args
+        .iter()
+        .map(String::as_str)
+        .filter(|word| !word.starts_with('-'));
+    let (Some(top), Some(sub)) = (words.next(), words.next()) else {
+        return false;
+    };
+    SAFE_KG_CALLS
+        .iter()
+        .any(|(known, subs)| *known == top && subs.contains(&sub))
 }
 
 fn allow_option(options: &[PermissionOption]) -> Option<String> {
@@ -135,7 +211,7 @@ fn allow_option(options: &[PermissionOption]) -> Option<String> {
         .map(|option| option.option_id.to_string())
 }
 
-fn grant_key(tool: &kg_domain::ToolCall) -> Option<(Option<ToolKind>, String)> {
+fn grant_key(tool: &ToolCall) -> Option<(Option<ToolKind>, String)> {
     let scope = tool
         .name
         .as_deref()
@@ -214,5 +290,94 @@ mod tests {
             asking.auto_allow_option(&bash_call, Some(&key), &opts),
             Some("allow_once".into())
         );
+    }
+
+    fn command_call(command: &str, kind: Option<ToolKind>) -> ToolCall {
+        ToolCall {
+            input: Some(serde_json::json!({ "CommandLine": command })),
+            ..call("bash", kind)
+        }
+    }
+
+    fn auto_allows(asking: &Asking, opts: &[PermissionOption], call: &ToolCall) -> bool {
+        asking.auto_allow_option(call, grant_key(call).as_ref(), opts) == Some("allow_once".into())
+    }
+
+    #[test]
+    fn auto_allows_safe_single_kg_commands() {
+        let asking = Asking::default();
+        let opts = options();
+        for command in [
+            "kg thread events thr_1 --json",
+            "kg thread list --json",
+            "/Applications/kagan.app/Contents/MacOS/kg usage show --json",
+            "C:/kagan/kg.exe thread list",
+            "kg --json project get proj_1",
+        ] {
+            assert!(
+                auto_allows(
+                    &asking,
+                    &opts,
+                    &command_call(command, Some(ToolKind::Execute))
+                ),
+                "{command}"
+            );
+        }
+        assert!(auto_allows(
+            &asking,
+            &opts,
+            &command_call("kg thread list", None)
+        ));
+    }
+
+    #[test]
+    fn refuses_chained_and_unsafe_kg_commands() {
+        let asking = Asking::default();
+        let opts = options();
+        for command in [
+            "kg thread list && rm -rf /",
+            "kg thread list; id",
+            "kg thread list | cat",
+            "kg thread list > /tmp/x",
+            "kg thread list < /tmp/x",
+            "kg thread list $(whoami)",
+            "kg thread list `whoami`",
+            "kg thread list\nrm -rf /",
+            "kg thread list\rrm -rf /",
+            "kg thread delete thr_1",
+            "kg project remove proj_1",
+            "kg thread delete-archived thr_1",
+            "kg thread delete-archived-many",
+            "kg host stop",
+            "kg quit",
+            "rm -rf /",
+            "git push",
+            "not-kg thread list",
+        ] {
+            assert!(
+                !auto_allows(
+                    &asking,
+                    &opts,
+                    &command_call(command, Some(ToolKind::Execute))
+                ),
+                "{command}"
+            );
+        }
+    }
+
+    #[test]
+    fn kg_requires_execute_kind_and_structured_input() {
+        let asking = Asking::default();
+        let opts = options();
+        assert!(!auto_allows(
+            &asking,
+            &opts,
+            &command_call("kg thread list", Some(ToolKind::Edit))
+        ));
+        let titled = ToolCall {
+            title: Some("kg thread list".into()),
+            ..call("bash", Some(ToolKind::Execute))
+        };
+        assert!(!auto_allows(&asking, &opts, &titled));
     }
 }
