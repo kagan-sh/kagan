@@ -91,10 +91,6 @@ impl ConfirmRole {
 
 pub(crate) enum Request {
     Op(Op, Option<Requester>, Option<MessageOrigin>),
-    RemoveProject {
-        id: ProjectId,
-        threads: Vec<ThreadId>,
-    },
     Run(Box<crate::thread::PreparedRun>),
     Answer {
         thread_id: ThreadId,
@@ -118,6 +114,7 @@ pub(crate) enum Request {
     RemovalDone {
         environment: kg_domain::Environment,
         outcome: Result<()>,
+        refusal: Option<String>,
     },
     /// The program in a thread's terminal ended; record how.
     Exited {

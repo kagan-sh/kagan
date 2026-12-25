@@ -26,22 +26,6 @@ pub(crate) async fn contained(
 pub(crate) async fn handle(handle: &WorkspaceHandle, request: Request) -> Result<OpResult> {
     match request {
         Request::Op(op, requester, origin) => dispatch_op(handle, op, requester, origin).await,
-        Request::RemoveProject { id, threads } => {
-            handle.update(|workspace, _| {
-                if workspace.preparing_projects.contains_key(&id) {
-                    return Err(OpError::Invalid(
-                        "Stop the programs in this project first.".into(),
-                    ));
-                }
-                workspace.removing_projects.insert(id.clone());
-                Ok(())
-            })??;
-            let result = crate::project::remove_project(handle, id.clone(), threads).await;
-            handle.update(|workspace, _| {
-                workspace.removing_projects.remove(&id);
-            })?;
-            result
-        }
         Request::Run(prepared) => crate::thread::commit_run(handle, *prepared).await,
         Request::Answer {
             thread_id,
@@ -63,7 +47,11 @@ pub(crate) async fn handle(handle: &WorkspaceHandle, request: Request) -> Result
         Request::RemovalDone {
             environment,
             outcome,
-        } => crate::environment::finish_removal(handle, environment, outcome).await,
+            refusal,
+        } => {
+            let _removing = crate::environment::Removing::hold(handle, environment.id.clone());
+            crate::environment::finish_removal(handle, environment, outcome, refusal).await
+        }
         Request::Exited { thread_id, exit } => crate::thread::exited(handle, thread_id, exit).await,
         Request::RenameOnce { id, title } => crate::thread::rename_once(handle, id, title).await,
     }

@@ -28,7 +28,7 @@ pub(crate) use checkout::Retirement;
 pub(crate) use commit::commit;
 use folder::{reserve_path, slug};
 pub(crate) use maintenance::{
-    drop_expired_screens, finish_removal, removal_refusal, remove, remove_again, remove_folder,
+    Removing, drop_expired_screens, finish_removal, remove, remove_again, remove_folder,
 };
 pub(crate) use personal::{describe, personal_folders};
 pub(crate) use prepared::{Prepared, Provisioned};
@@ -401,9 +401,7 @@ fn git_args(args: &[&str], path: Option<&Path>, trailing: Option<&str>) -> Vec<S
 }
 
 fn git(project: &Path, args: &[&str], path: Option<&Path>, trailing: Option<&str>) -> Result<()> {
-    let owned = git_args(args, path, trailing);
-    let refs: Vec<&str> = owned.iter().map(String::as_str).collect();
-    crate::host::git::git(project, &refs).map(|_| ())
+    run_git(project, args, path, trailing, crate::host::git::git)
 }
 
 fn git_within(
@@ -413,9 +411,21 @@ fn git_within(
     trailing: Option<&str>,
     limit: Duration,
 ) -> Result<()> {
+    run_git(project, args, path, trailing, |project, args| {
+        crate::host::git::git_within(project, args, limit)
+    })
+}
+
+fn run_git(
+    project: &Path,
+    args: &[&str],
+    path: Option<&Path>,
+    trailing: Option<&str>,
+    run: impl FnOnce(&Path, &[&str]) -> Result<String>,
+) -> Result<()> {
     let owned = git_args(args, path, trailing);
     let refs: Vec<&str> = owned.iter().map(String::as_str).collect();
-    crate::host::git::git_within(project, &refs, limit).map(|_| ())
+    run(project, &refs).map(|_| ())
 }
 
 fn unique_branch(project: &Path, name: &str) -> Result<String> {

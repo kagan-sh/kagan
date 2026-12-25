@@ -13,6 +13,37 @@ use super::checkout::Retirement;
 use super::sweep::GRACE;
 use super::{REMOVE_LIMIT, git, git_within, personal, script};
 
+pub(crate) struct Removing {
+    handle: WorkspaceHandle,
+    id: EnvironmentId,
+}
+
+impl Removing {
+    pub(crate) fn take(handle: &WorkspaceHandle, id: EnvironmentId) -> Result<Self> {
+        if !handle.update(|workspace, _| workspace.removing.insert(id.clone()))? {
+            return Err(OpError::Invalid(
+                "environment is being removed; try again when removal finishes".into(),
+            ));
+        }
+        Ok(Self::hold(handle, id))
+    }
+
+    pub(crate) fn hold(handle: &WorkspaceHandle, id: EnvironmentId) -> Self {
+        Self {
+            handle: handle.clone(),
+            id,
+        }
+    }
+}
+
+impl Drop for Removing {
+    fn drop(&mut self) {
+        let _ = self.handle.update(|workspace, _| {
+            workspace.removing.remove(&self.id);
+        });
+    }
+}
+
 // Called once at startup for unreleased saved screens; later sweeps delete only what they release.
 pub(crate) async fn drop_expired_screens(handle: &WorkspaceHandle) -> Result<()> {
     let database = handle.database()?;
@@ -26,6 +57,7 @@ pub(crate) async fn remove_again(
     handle: &WorkspaceHandle,
     id: EnvironmentId,
 ) -> Result<kg_domain::OpResult> {
+    let _removing = Removing::take(handle, id.clone())?;
     let database = handle.database()?;
     let lookup = id.clone();
     let found = database
@@ -60,22 +92,16 @@ pub(crate) async fn remove_again(
     environment.status = EnvironmentStatus::Destroyed;
     environment.retire_at = None;
     let environment = database.put_environment(environment).await?;
-    handle.update(|workspace, _| {
-        workspace.removing.insert(id);
-    })?;
-    let outcome = remove_folder(
+    let (outcome, refusal) = remove_folder(
         handle,
         Retirement {
             environment: environment.clone(),
             project: project.path,
         },
+        RETRY,
     )
     .await;
-    let refusal = outcome
-        .as_ref()
-        .err()
-        .map(|error| removal_refusal(&environment.path, error, RETRY));
-    let result = finish_removal(handle, environment, outcome).await?;
+    let result = finish_removal(handle, environment, outcome, refusal.clone()).await?;
     handle.refresh().await?;
     if let Some(reason) = refusal {
         return Err(OpError::Failed(reason));
@@ -92,11 +118,12 @@ pub(crate) fn remove(handle: &WorkspaceHandle, retirements: Vec<Retirement>) -> 
         handle
             .spawn(move |handle| async move {
                 handle.hold(crate::workspace::Hold::Removal).await;
-                let outcome = remove_folder(&handle, retirement).await;
+                let (outcome, refusal) = remove_folder(&handle, retirement, RETRY).await;
                 let submitted = handle.update(|workspace, _| {
                     workspace.submit(crate::workspace::Request::RemovalDone {
                         environment,
                         outcome,
+                        refusal,
                     })
                 });
                 if let Ok(submitted) = submitted
@@ -115,11 +142,23 @@ pub(crate) fn remove(handle: &WorkspaceHandle, retirements: Vec<Retirement>) -> 
     Ok(())
 }
 
-pub(crate) async fn remove_folder(handle: &WorkspaceHandle, retirement: Retirement) -> Result<()> {
+pub(crate) async fn remove_folder(
+    handle: &WorkspaceHandle,
+    retirement: Retirement,
+    next: &str,
+) -> (Result<()>, Option<String>) {
     let Retirement {
         environment,
         project,
     } = retirement;
+    let next = next.to_owned();
+    let data_dir = match handle.update(|workspace, _| workspace.data_dir.clone()) {
+        Ok(data_dir) => data_dir,
+        Err(error) => {
+            let refusal = error.to_string();
+            return (Err(error), Some(refusal));
+        }
+    };
     let Environment {
         id,
         project_id,
@@ -128,7 +167,6 @@ pub(crate) async fn remove_folder(handle: &WorkspaceHandle, retirement: Retireme
         base_branch: base,
         ..
     } = environment;
-    let data_dir = handle.update(|workspace, _| workspace.data_dir.clone())?;
     // A variables file that cannot be read must not block a removal, so the teardown runs without them.
     let variables = crate::host::variables::for_project(&data_dir, &project_id).unwrap_or_default();
     let consent = {
@@ -143,7 +181,7 @@ pub(crate) async fn remove_folder(handle: &WorkspaceHandle, retirement: Retireme
             Err(_) => None,
         }
     };
-    let (outcome, notices) = crate::blocking::off_thread(move || {
+    let (outcome, refusal, notices) = crate::blocking::off_thread(move || {
         let mut notices = Vec::new();
         let outcome = match provider {
             Provider::Personal if path.exists() => personal::remove(&path).map_err(OpError::from),
@@ -165,49 +203,43 @@ pub(crate) async fn remove_folder(handle: &WorkspaceHandle, retirement: Retireme
             }
             Provider::Project | Provider::Personal | Provider::Worktree => Ok(()),
         };
-        (outcome, notices)
+        let refusal = outcome
+            .as_ref()
+            .err()
+            .map(|error| removal_refusal(&path, error, &next));
+        (outcome, refusal, notices)
     })
     .await;
     if !notices.is_empty() {
         tell_removal(handle, &id, notices).await;
     }
-    outcome
+    (outcome, refusal)
 }
 
 fn remove_worktree(project: &Path, path: &Path) -> Result<()> {
-    let outcome = git_within(
-        project,
-        &["worktree", "remove"],
-        Some(path),
-        None,
-        REMOVE_LIMIT,
-    );
-    match outcome {
-        Err(error) if dirty(&error) && restore_missing(path) => git_within(
+    if !path.join(".git").exists() {
+        git(project, &["worktree", "repair"], None, None)?;
+    }
+    let remove = || {
+        git_within(
             project,
             &["worktree", "remove"],
             Some(path),
             None,
             REMOVE_LIMIT,
-        ),
+        )
+    };
+    match remove() {
+        Err(error) if dirty(&error) => {
+            let _ = crate::host::git::git_within(path, &["checkout-index", "-a"], REMOVE_LIMIT);
+            remove()
+        }
         other => other,
     }
 }
 
 fn dirty(error: &OpError) -> bool {
     error.to_string().contains("modified or untracked")
-}
-
-fn restore_missing(path: &Path) -> bool {
-    let Ok(status) =
-        crate::host::git::git_within(path, &["status", "--porcelain", "-uall"], REMOVE_LIMIT)
-    else {
-        return false;
-    };
-    if status.trim().is_empty() || !status.lines().all(is_missing) {
-        return false;
-    }
-    crate::host::git::git_within(path, &["checkout", "--", "."], REMOVE_LIMIT).is_ok()
 }
 
 fn is_missing(line: &str) -> bool {
@@ -301,14 +333,12 @@ pub(crate) async fn finish_removal(
     handle: &WorkspaceHandle,
     mut environment: Environment,
     outcome: Result<()>,
+    refusal: Option<String>,
 ) -> Result<kg_domain::OpResult> {
     let id = environment.id.clone();
-    handle.update(|workspace, _| {
-        workspace.removing.remove(&id);
-    })?;
     let database = handle.database()?;
     if let Err(error) = &outcome {
-        let reason = removal_refusal(&environment.path, error, RETRY);
+        let reason = refusal.unwrap_or_else(|| error.to_string());
         let notice = reason.clone();
         tell_removal(handle, &id, vec![notice]).await;
         database
@@ -350,7 +380,7 @@ const NAMED_FILES: usize = 5;
 const RETRY: &str = "Commit, delete, or git-ignore them, then remove the worktree again.";
 const NOT_A_WORKTREE: &str = "is not a working tree";
 
-pub(crate) fn removal_refusal(root: &Path, error: &OpError, next: &str) -> String {
+fn removal_refusal(root: &Path, error: &OpError, next: &str) -> String {
     let raw = error.to_string();
     if !raw.contains("modified or untracked") {
         return raw;

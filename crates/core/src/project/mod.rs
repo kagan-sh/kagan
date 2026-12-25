@@ -121,10 +121,20 @@ pub(crate) async fn remove(
     let question = format!("{subject} from kagan? The folder stays on disk.");
     handle.approve(None, requester, question, "Remove").await?;
     let threads = threads.into_iter().map(|thread| thread.id).collect();
-    let submitted = handle.update(|workspace, _| {
-        workspace.submit(crate::workspace::Request::RemoveProject { id, threads })
+    handle.update(|workspace, _| {
+        if workspace.preparing_projects.contains_key(&id) {
+            return Err(OpError::Invalid(
+                "Stop the programs in this project first.".into(),
+            ));
+        }
+        workspace.removing_projects.insert(id.clone());
+        Ok(())
+    })??;
+    let result = remove_project(handle, id.clone(), threads).await;
+    handle.update(|workspace, _| {
+        workspace.removing_projects.remove(&id);
     })?;
-    submitted.await
+    result
 }
 
 pub(crate) async fn remove_project(
@@ -225,16 +235,16 @@ async fn remove_worktrees(
             environment: environment.clone(),
             project: project.to_path_buf(),
         };
-        let outcome = crate::environment::remove_folder(handle, retirement).await;
-        if let Err(error) = &outcome {
-            let next = format!(
-                "Commit, delete, or git-ignore them, then run `git worktree remove {}` in the project folder.",
-                environment.path.display()
-            );
-            let reason = crate::environment::removal_refusal(&environment.path, error, &next);
+        let next = format!(
+            "Commit, delete, or git-ignore them, then run `git worktree remove {}` in the project folder.",
+            environment.path.display()
+        );
+        let (outcome, refusal) = crate::environment::remove_folder(handle, retirement, &next).await;
+        if let Some(reason) = refusal.as_deref() {
             failures.push(format!("{}: {reason}", environment.path.display()));
         }
-        crate::environment::finish_removal(handle, environment, outcome).await?;
+        let _removing = crate::environment::Removing::hold(handle, environment.id.clone());
+        crate::environment::finish_removal(handle, environment, outcome, refusal).await?;
     }
     Ok(failures)
 }

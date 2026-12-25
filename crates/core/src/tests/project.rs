@@ -13,7 +13,10 @@ use super::{
     started_personal, stop, thread, wait_until_gone,
 };
 #[cfg(unix)]
-use super::{archive, empty_repo, hold_run, remove_project, repo_dir, stop_and_wait, worktree_run};
+use super::{
+    archive, empty_repo, fake_program, hold_run, remove_project, repo_dir, stop_and_wait,
+    worktree_run,
+};
 
 #[gpui::test]
 async fn adding_a_folder_makes_one_project(cx: &mut TestAppContext) {
@@ -525,6 +528,79 @@ async fn remove_project_reports_a_worktree_git_keeps(cx: &mut TestAppContext) {
             .await
             .is_err()
     );
+}
+
+#[cfg(unix)]
+#[gpui::test]
+async fn a_slow_project_removal_does_not_hold_other_requests(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let repo = repo_dir(&fixture);
+    empty_repo(&repo);
+    let started = expect_thread(worktree_run(&fixture, Some("slow"), None), cx).await;
+    let folder = environment_of(started.environment_id.as_ref().unwrap(), cx)
+        .await
+        .path;
+    std::fs::write(folder.join("valuable.txt"), "keep").unwrap();
+    stop_and_wait(&started.id, cx).await;
+    let marker = repo.join("status.marker");
+    let done = repo.join("status.done");
+    let release = repo.join("status.release");
+    let name = "git-slow-project.sh";
+    fake_program(
+        &repo,
+        name,
+        &format!(
+            "case \" $* \" in *\" status --porcelain -uall \"*) : > '{}'; i=0; while [ ! -f '{}' ] && [ \"$i\" -lt 100 ]; do sleep 0.02; i=$((i+1)); done; : > '{}';; esac\nexec git \"$@\"",
+            marker.display(),
+            release.display(),
+            done.display()
+        ),
+    );
+    crate::host::git::set_program(&folder, "git", Some(repo.join(name)));
+    let removing = remove_project(&fixture, cx);
+    cx.run_until_parked();
+    let (approval, _) = pending_delete(cx);
+    answer_approve(approval, cx).await;
+    let mut started_status = false;
+    for _ in 0..400 {
+        cx.run_until_parked();
+        if marker.exists() {
+            started_status = true;
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    assert!(started_status, "the refusal status never started");
+    op(
+        Op::Preference(PreferenceOp::Set {
+            key: "density".into(),
+            value: serde_json::json!("default"),
+        }),
+        cx,
+    )
+    .await
+    .unwrap();
+    assert!(!done.exists(), "the request queue waited for git status");
+    assert!(
+        op(
+            Op::Project(ProjectOp::Get {
+                id: fixture.project.clone()
+            }),
+            cx
+        )
+        .await
+        .is_ok()
+    );
+    std::fs::write(&release, "go").unwrap();
+    let OpResult::Warnings(warnings) = removing.await.unwrap() else {
+        panic!("warnings")
+    };
+    crate::host::git::set_program(&folder, "git", None);
+    let text = warnings.join("; ");
+    assert!(text.contains("valuable.txt"), "{warnings:?}");
+    wait_until_settled(cx);
+    assert!(repo.exists());
+    drop(fixture);
 }
 
 #[cfg(unix)]
