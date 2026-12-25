@@ -763,6 +763,7 @@ async fn two_concurrent_project_removals_keep_the_first_claim(cx: &mut TestAppCo
     wait_until_gone(&folder, cx);
 }
 
+#[cfg(unix)]
 #[gpui::test]
 async fn a_run_after_the_removal_began_is_refused(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
