@@ -6179,7 +6179,7 @@ pub(super) fn hold_step(
     (release, entered)
 }
 
-fn drop_step(fixture: &Fixture, which: crate::workspace::Hold, cx: &mut TestAppContext) {
+pub(super) fn drop_step(fixture: &Fixture, which: crate::workspace::Hold, cx: &mut TestAppContext) {
     cx.update(|cx| {
         fixture.workspace.update(cx, |workspace, _| {
             workspace.holds.remove(&which);

@@ -607,14 +607,7 @@ async fn a_send_wakes_a_resting_terminal_after_its_startup_output_settles(cx: &m
     cx.run_until_parked();
     let frame = super::screen_with(&id, "banner", cx).await;
     assert!(frame.contains("banner"), "{frame:?}");
-    cx.update(|cx| {
-        fixture.workspace.update(cx, |workspace, _| {
-            workspace.holds.remove(&crate::workspace::Hold::EventSaved);
-            workspace
-                .hold_reached
-                .remove(&crate::workspace::Hold::EventSaved);
-        });
-    });
+    super::acp::drop_step(&fixture, crate::workspace::Hold::EventSaved, cx);
     let _ = release.try_send(());
     for _ in 0..80 {
         cx.executor().advance_clock(Duration::from_millis(50));
@@ -999,14 +992,7 @@ async fn a_stuck_send_that_woke_a_resting_thread_does_not_freeze_mark_read_or_st
         super::acp::hold_step(&fixture, crate::workspace::Hold::EventSaved, cx);
     let pending = dispatch_send(&id, &"x".repeat(256 * 1024), cx);
     let _ = wait_for_file(&ready, "ready", cx);
-    cx.update(|cx| {
-        fixture.workspace.update(cx, |workspace, _| {
-            workspace.holds.remove(&crate::workspace::Hold::EventSaved);
-            workspace
-                .hold_reached
-                .remove(&crate::workspace::Hold::EventSaved);
-        });
-    });
+    super::acp::drop_step(&fixture, crate::workspace::Hold::EventSaved, cx);
     let _ = release.try_send(());
     wait_for_status(&id, ThreadStatus::Active, cx).await;
     wait_until_send_blocks(&id, cx).await;
