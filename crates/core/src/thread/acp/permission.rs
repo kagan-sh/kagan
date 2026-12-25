@@ -405,7 +405,7 @@ mod tests {
             "kg thread list *",
             "kg thread list ?",
             "kg thread list [a]",
-            "kg thread list --conn^ect 127.0.0.1:9999",
+            concat!("kg thread list --conn", "^ect 127.0.0.1:9999"),
             "kg thread list %VAR%",
             "kg thread list\nrm -rf /",
             "kg thread list\rrm -rf /",
