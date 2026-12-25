@@ -151,7 +151,7 @@ Load-bearing "why" rules that stay true when the code around them changes.
 
 ### UI and WebView
 
-- A mark that shows a program at work never redraws the window on every display frame: a turning mark is turned by the scene it is already painted in, and a loop that must redraw its view steps on one clock the whole app shares, so any number of marks redraw it at most 20 times a second. A thread can work for hours, and each redraw lays out the whole window on the thread that also takes the keys.
+- A mark that shows a program at work never redraws the window on every display frame: every loop steps on one clock the whole app shares, so any number of marks redraw it at most 20 times a second. GPUI's own timed SVG transformation is not used: a rounded clip anywhere in the window, or a scrolled list around the mark, drops it and the mark stands still. A thread can work for hours, and each redraw lays out the whole window on the thread that also takes the keys.
 - The window runs on GPUI Fast on macOS, Windows and Linux. Plugin JavaScript runs in `kg-script`, and the UI draws every plugin page below through `kg-webview`.
 - The Browser is one page owned by the UI and driven through `UiJob::Browser`; core only forwards. Its profile is persistent inside the data folder with clear-browsing-data support, so logins survive tab closes and restarts.
 - A dialog or command list over the window hides every covered web page and shows it again when it closes; the cover only toggles native visibility, so page state stays.
