@@ -707,7 +707,8 @@ async fn quitting_during_a_wake_keeps_the_thread_resting_on_next_open(cx: &mut T
         let _ = release.try_send(());
     }
     finish_quit(cx, quitting).await;
-    waking.await.unwrap();
+    assert!(left_to_resume(&fixture).contains(&id));
+    let _ = waking.await;
     let fixture = crash_restart(fixture, cx).await;
     assert_eq!(thread(&id, cx).await.status, ThreadStatus::Idle);
     assert!(
@@ -717,6 +718,36 @@ async fn quitting_during_a_wake_keeps_the_thread_resting_on_next_open(cx: &mut T
     );
     assert!(left_to_resume(&fixture).contains(&id));
     assert!(pid_of(&id, cx).is_none());
+    drop(fixture);
+}
+
+#[gpui::test]
+async fn stopping_during_a_terminal_wake_leaves_it_idle_with_no_process(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let (id, _reap) = started(&fixture, program(), cx).await;
+    let fixture = crash_restart(fixture, cx).await;
+    assert_eq!(thread(&id, cx).await.status, ThreadStatus::Idle);
+    let (release, held) = async_channel::bounded(1);
+    let (reached, entered) = async_channel::bounded(1);
+    cx.update(|cx| {
+        fixture.workspace.update(cx, |workspace, _| {
+            workspace.holds.insert(crate::workspace::Hold::Start, held);
+            workspace
+                .hold_reached
+                .insert(crate::workspace::Hold::Start, reached);
+        });
+    });
+    let waking = cx.update(|cx| Workspace::wake_shown(&id, cx));
+    entered.recv().await.unwrap();
+    stop(&id, cx).await;
+    release.send(()).await.unwrap();
+    drive(&waking, cx);
+    let error = waking.await.unwrap_err();
+    assert!(matches!(error, OpError::Failed(_)), "{error}");
+    assert_eq!(thread(&id, cx).await.status, ThreadStatus::Idle);
+    assert_eq!(started_count(&kinds_of(&id, cx).await), 1);
+    assert!(pid_of(&id, cx).is_none());
+    assert!(!left_to_resume(&fixture).contains(&id));
     drop(fixture);
 }
 

@@ -42,6 +42,7 @@ pub(crate) async fn start(handle: &WorkspaceHandle, id: &ThreadId, start: Start)
             .and_then(|run| run.size)
             .unwrap_or((COLS, ROWS))
     })?;
+    let stops = super::halt::stops(handle, id)?;
     handle.hold(crate::workspace::Hold::Start).await;
     // Taken before the program starts, so what it begins in that moment counts as after the start.
     let at = handle.time()?;
@@ -51,10 +52,20 @@ pub(crate) async fn start(handle: &WorkspaceHandle, id: &ThreadId, start: Start)
     };
     match spawned {
         Ok(terminal) => {
-            handle.update(|workspace, cx| {
-                workspace.run_mut(&record.id).shown = Some(Shown::Running(Box::new(terminal)));
+            let kept = handle.update(|workspace, cx| {
+                let run = workspace.run_mut(&record.id);
+                if run.stops != stops {
+                    return false;
+                }
+                run.shown = Some(Shown::Running(Box::new(terminal)));
                 follow_terminals(workspace, cx);
+                true
             })?;
+            if !kept {
+                return Err(OpError::Failed(
+                    "the agent was stopped while starting".into(),
+                ));
+            }
             handle
                 .events_at(record.id, at, vec![EventKind::Started])
                 .await?;

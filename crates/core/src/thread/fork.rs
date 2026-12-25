@@ -106,7 +106,10 @@ pub(crate) async fn edit_sent(
     {
         return abandon_edit(handle, &id, stops, was_running, was_resting, None).await;
     }
-    super::resting::clear(handle, &id).await?;
+    if let Err(error) = super::resting::clear(handle, &id).await {
+        release_edit(handle, &id).await;
+        return Err(error);
+    }
     drop(gate);
     match waited.recv().await {
         Ok(EditOutcome::Opened) => {
