@@ -48,6 +48,34 @@ async fn has_notice(id: &ThreadId, needles: &[&str], cx: &mut TestAppContext) ->
 }
 
 #[cfg(unix)]
+async fn half_deleted_worktree(
+    fixture: &Fixture,
+    cx: &mut TestAppContext,
+) -> (std::path::PathBuf, EnvironmentId, Environment) {
+    let repo = repo_dir(fixture);
+    empty_repo(&repo);
+    commit_file(&repo, "removed.txt", "base\n");
+    let (_thread, environment_id) = refused_worktree(fixture, cx).await;
+    let folder = environment_of(&environment_id, cx).await;
+    std::fs::remove_file(folder.path.join("kept-marker")).unwrap();
+    std::fs::remove_file(folder.path.join("removed.txt")).unwrap();
+    (repo, environment_id, folder)
+}
+
+#[cfg(unix)]
+fn assert_branch_exists(repo: &std::path::Path, branch: &str) {
+    git_in(
+        repo,
+        &[
+            "show-ref",
+            "--verify",
+            "--quiet",
+            &format!("refs/heads/{branch}"),
+        ],
+    );
+}
+
+#[cfg(unix)]
 #[gpui::test]
 async fn an_unapproved_setup_does_not_run(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
@@ -601,15 +629,8 @@ async fn a_slow_worktree_removal_does_not_hold_other_requests(cx: &mut TestAppCo
 #[gpui::test]
 async fn a_half_deleted_worktree_can_be_removed_again(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
-    let repo = repo_dir(&fixture);
-    empty_repo(&repo);
-    commit_file(&repo, "removed.txt", "base\n");
-    let (_thread, environment_id) = refused_worktree(&fixture, cx).await;
-    let repo = repo_dir(&fixture);
-    let folder = environment_of(&environment_id, cx).await;
+    let (repo, environment_id, folder) = half_deleted_worktree(&fixture, cx).await;
     let branch = folder.branch.clone().unwrap();
-    std::fs::remove_file(folder.path.join("kept-marker")).unwrap();
-    std::fs::remove_file(folder.path.join("removed.txt")).unwrap();
     op(
         Op::Environment(EnvironmentOp::Remove {
             id: environment_id.clone(),
@@ -622,15 +643,7 @@ async fn a_half_deleted_worktree_can_be_removed_again(cx: &mut TestAppContext) {
     let gone = environment_of(&environment_id, cx).await;
     assert_eq!(gone.status, EnvironmentStatus::Destroyed, "{gone:?}");
     assert!(gone.error.is_none(), "{gone:?}");
-    git_in(
-        &repo,
-        &[
-            "show-ref",
-            "--verify",
-            "--quiet",
-            &format!("refs/heads/{branch}"),
-        ],
-    );
+    assert_branch_exists(&repo, &branch);
     drop(fixture);
 }
 
@@ -638,15 +651,8 @@ async fn a_half_deleted_worktree_can_be_removed_again(cx: &mut TestAppContext) {
 #[gpui::test]
 async fn a_half_deleted_worktree_with_a_changed_file_is_still_refused(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
-    let repo = repo_dir(&fixture);
-    empty_repo(&repo);
-    commit_file(&repo, "removed.txt", "base\n");
-    let (_thread, environment_id) = refused_worktree(&fixture, cx).await;
-    let repo = repo_dir(&fixture);
-    let folder = environment_of(&environment_id, cx).await;
+    let (repo, environment_id, folder) = half_deleted_worktree(&fixture, cx).await;
     let branch = folder.branch.clone().unwrap();
-    std::fs::remove_file(folder.path.join("kept-marker")).unwrap();
-    std::fs::remove_file(folder.path.join("removed.txt")).unwrap();
     std::fs::write(folder.path.join(".kagan/setup"), "changed\n").unwrap();
     let error = op(
         Op::Environment(EnvironmentOp::Remove {
@@ -659,15 +665,7 @@ async fn a_half_deleted_worktree_with_a_changed_file_is_still_refused(cx: &mut T
     assert!(error.to_string().contains(".kagan/setup"), "{error}");
     assert!(!error.to_string().contains("removed.txt"), "{error}");
     assert!(folder.path.exists(), "{folder:?}");
-    git_in(
-        &repo,
-        &[
-            "show-ref",
-            "--verify",
-            "--quiet",
-            &format!("refs/heads/{branch}"),
-        ],
-    );
+    assert_branch_exists(&repo, &branch);
     std::fs::write(folder.path.join(".kagan/setup"), "touch kept-marker\n").unwrap();
     std::fs::write(folder.path.join("untracked.txt"), "new\n").unwrap();
     let error = op(
@@ -681,15 +679,7 @@ async fn a_half_deleted_worktree_with_a_changed_file_is_still_refused(cx: &mut T
     assert!(error.to_string().contains("untracked.txt"), "{error}");
     assert!(!error.to_string().contains("removed.txt"), "{error}");
     assert!(folder.path.exists(), "{folder:?}");
-    git_in(
-        &repo,
-        &[
-            "show-ref",
-            "--verify",
-            "--quiet",
-            &format!("refs/heads/{branch}"),
-        ],
-    );
+    assert_branch_exists(&repo, &branch);
     drop(fixture);
 }
 
