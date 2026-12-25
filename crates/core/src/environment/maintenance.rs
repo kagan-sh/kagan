@@ -133,9 +133,9 @@ pub(crate) async fn remove_again(
 pub(crate) fn remove(handle: &WorkspaceHandle, retirements: Vec<Retirement>) -> Result<()> {
     for retirement in retirements {
         let environment = retirement.environment.clone();
-        handle.update(|workspace, _| {
-            workspace.removing.insert(environment.id.clone());
-        })?;
+        if !handle.update(|workspace, _| workspace.removing.insert(environment.id.clone()))? {
+            continue;
+        }
         handle
             .spawn(move |handle| async move {
                 handle.hold(crate::workspace::Hold::Removal).await;
@@ -257,8 +257,17 @@ fn remove_worktree(project: &Path, path: &Path) -> Result<()> {
             let _ = crate::host::git::git_within(path, &["checkout-index", "-a"], REMOVE_LIMIT);
             match remove() {
                 Err(error) => {
-                    for name in missing.split_terminator('\0') {
-                        let _ = std::fs::remove_file(path.join(name));
+                    if let Ok(changed) =
+                        crate::host::git::git_within(path, &["ls-files", "-m", "-z"], REMOVE_LIMIT)
+                    {
+                        let changed: std::collections::BTreeSet<_> =
+                            changed.split_terminator('\0').collect();
+                        for name in missing
+                            .split_terminator('\0')
+                            .filter(|name| !changed.contains(name))
+                        {
+                            let _ = std::fs::remove_file(path.join(name));
+                        }
                     }
                     Err(error)
                 }

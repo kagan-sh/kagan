@@ -29,15 +29,26 @@ pub(crate) async fn sweep(handle: &WorkspaceHandle) -> Result<(bool, Vec<Retirem
     let at = handle.time()?;
     let mut changed = false;
     let archived_before = at.0.saturating_sub(GRACE);
-    let (retiring, dropped) =
-        handle.update(|workspace, cx| workspace.release_archived(&records, archived_before, cx))?;
+    let (retiring, dropped, removing, removing_projects) = handle.update(|workspace, cx| {
+        let (retiring, dropped) = workspace.release_archived(&records, archived_before, cx);
+        (
+            retiring,
+            dropped,
+            workspace.removing.clone(),
+            workspace.removing_projects.clone(),
+        )
+    })?;
     for id in retiring {
         crate::thread::retire(handle, &id).await?;
         changed = true;
     }
     let mut retirements = Vec::new();
     for (mut environment, project) in environments {
-        if environment.status != EnvironmentStatus::Ready || !environment.provider.managed() {
+        if environment.status != EnvironmentStatus::Ready
+            || !environment.provider.managed()
+            || removing_projects.contains(&environment.project_id)
+            || removing.contains(&environment.id)
+        {
             continue;
         }
         if environment.provider == Provider::Personal {

@@ -6,13 +6,13 @@ use crate::host::database::Result;
 use crate::runtime::RuntimeTask;
 use crate::workspace::{Request, WorkspaceHandle};
 
-struct RemovingProject {
+pub(crate) struct RemovingProject {
     handle: WorkspaceHandle,
     id: ProjectId,
 }
 
 impl RemovingProject {
-    fn take(handle: &WorkspaceHandle, id: ProjectId) -> Result<Self> {
+    pub(crate) fn take(handle: &WorkspaceHandle, id: ProjectId) -> Result<Self> {
         handle.update(|workspace, _| {
             if workspace.preparing_projects.contains_key(&id) {
                 return Err(OpError::Invalid(

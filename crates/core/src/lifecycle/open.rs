@@ -171,14 +171,24 @@ async fn serve_requests(weak: WeakWorkspace, incoming: async_channel::Receiver<E
         let Ok(workspace) = weak.upgrade() else {
             break;
         };
-        if matches!(&request, Request::RemoveProject { .. }) {
-            workspace
-                .spawn(move |handle| async move {
-                    let result =
-                        crate::dispatch::contained(crate::dispatch::handle(&handle, request)).await;
-                    let _ = reply.send(result);
-                })
-                .detach();
+        if let Request::RemoveProject { id, threads } = request {
+            match crate::dispatch::RemovingProject::take(&workspace, id.clone()) {
+                Ok(claim) => {
+                    workspace
+                        .spawn(move |handle| async move {
+                            let _claim = claim;
+                            let result = crate::dispatch::contained(
+                                crate::project::remove_project(&handle, id, threads),
+                            )
+                            .await;
+                            let _ = reply.send(result);
+                        })
+                        .detach();
+                }
+                Err(error) => {
+                    let _ = reply.send(Err(error));
+                }
+            }
             continue;
         }
         let result = crate::dispatch::contained(crate::dispatch::handle(&workspace, request)).await;

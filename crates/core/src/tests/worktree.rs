@@ -741,6 +741,48 @@ async fn a_refused_removal_keeps_deleted_files_deleted(cx: &mut TestAppContext) 
 
 #[cfg(unix)]
 #[gpui::test]
+async fn a_refused_removal_keeps_a_file_written_during_checkout_index(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let (repo, environment_id, folder) = half_deleted_worktree(&fixture, cx).await;
+    std::fs::write(folder.path.join("untracked.txt"), "keep\n").unwrap();
+    let script = repo.join("git-write-during-checkout.sh");
+    fake_program(
+        &repo,
+        "git-write-during-checkout.sh",
+        &format!(
+            "#!/bin/sh\n\
+             git \"$@\"\n\
+             status=$?\n\
+             case \" $* \" in\n\
+               *\" checkout-index \"*)\n\
+                 printf 'fresh user edit\\n' > \"{}\"\n\
+                 ;;\n\
+             esac\n\
+             exit $status\n",
+            folder.path.join("tracked.txt").display()
+        ),
+    );
+    crate::host::git::set_program(&folder.path, "git", Some(script));
+    let error = op(
+        Op::Environment(EnvironmentOp::Remove {
+            id: environment_id.clone(),
+        }),
+        cx,
+    )
+    .await
+    .unwrap_err();
+    crate::host::git::set_program(&folder.path, "git", None);
+    assert!(error.to_string().contains("untracked.txt"), "{error}");
+    assert_eq!(
+        std::fs::read_to_string(folder.path.join("tracked.txt")).unwrap(),
+        "fresh user edit\n",
+        "a refused removal deleted a file written during checkout-index"
+    );
+    drop(fixture);
+}
+
+#[cfg(unix)]
+#[gpui::test]
 async fn a_half_deleted_worktree_without_a_git_file_can_be_removed_again(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let (repo, environment_id, folder) = half_deleted_worktree(&fixture, cx).await;
