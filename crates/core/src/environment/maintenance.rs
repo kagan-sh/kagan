@@ -9,88 +9,9 @@ use crate::common::missing;
 use crate::host::database::Result;
 use crate::workspace::WorkspaceHandle;
 
+use super::checkout::{Removing, Retirement};
 use super::sweep::GRACE;
 use super::{REMOVE_LIMIT, git, git_within, personal, script};
-
-pub(crate) struct Retirement {
-    pub(crate) environment: Environment,
-    pub(crate) project: PathBuf,
-    pub(super) claim: Option<Removing>,
-}
-
-impl Retirement {
-    pub(crate) fn new(environment: Environment, project: PathBuf) -> Self {
-        Self {
-            environment,
-            project,
-            claim: None,
-        }
-    }
-
-    pub(super) fn claimed(environment: Environment, project: PathBuf, claim: Removing) -> Self {
-        Self {
-            environment,
-            project,
-            claim: Some(claim),
-        }
-    }
-}
-
-pub(crate) struct Removing {
-    handle: WorkspaceHandle,
-    ids: Vec<EnvironmentId>,
-}
-
-impl Removing {
-    pub(crate) fn take(handle: &WorkspaceHandle, id: EnvironmentId) -> Result<Self> {
-        Self::take_all(handle, [id])
-    }
-
-    pub(crate) fn take_all(
-        handle: &WorkspaceHandle,
-        ids: impl IntoIterator<Item = EnvironmentId>,
-    ) -> Result<Self> {
-        let ids: Vec<_> = ids.into_iter().collect();
-        Self::try_take_all(handle, ids)?
-            .ok_or_else(|| OpError::Invalid("environment is busy; try again later".into()))
-    }
-
-    fn try_take(handle: &WorkspaceHandle, id: EnvironmentId) -> Result<Option<Self>> {
-        Self::try_take_all(handle, vec![id])
-    }
-
-    fn try_take_all(handle: &WorkspaceHandle, ids: Vec<EnvironmentId>) -> Result<Option<Self>> {
-        let claimed = handle.update(|workspace, _| {
-            if ids.iter().any(|id| workspace.removing.contains(id)) {
-                return false;
-            }
-            workspace.removing.extend(ids.iter().cloned());
-            true
-        })?;
-        Ok(claimed.then(|| Self::hold_all(handle, ids)))
-    }
-
-    pub(crate) fn hold(handle: &WorkspaceHandle, id: EnvironmentId) -> Self {
-        Self::hold_all(handle, vec![id])
-    }
-
-    fn hold_all(handle: &WorkspaceHandle, ids: Vec<EnvironmentId>) -> Self {
-        Self {
-            handle: handle.clone(),
-            ids,
-        }
-    }
-}
-
-impl Drop for Removing {
-    fn drop(&mut self) {
-        let _ = self.handle.update(|workspace, _| {
-            for id in &self.ids {
-                workspace.removing.remove(id);
-            }
-        });
-    }
-}
 
 // Called once at startup for unreleased saved screens; later sweeps delete only what they release.
 pub(crate) async fn drop_expired_screens(handle: &WorkspaceHandle) -> Result<()> {
