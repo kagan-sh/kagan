@@ -13,6 +13,7 @@ use super::wire::{
 
 const KAGAN_MCP_PREFIX: &str = "mcp__kagan__";
 const KG_SHELL_SYNTAX: &[char] = &[';', '|', '&', '>', '<', '`', '(', '$', '\n', '\r'];
+const KG_ARG_EXPANSION: &[char] = &['\\', '{', '*', '?', '[', '^', '%'];
 const SAFE_KG_CALLS: &[(&str, &[&str])] = &[
     (
         "thread",
@@ -197,6 +198,12 @@ fn is_safe_kg_command(command: &str, cli: Option<&Path>) -> bool {
     let configured = cli.is_some_and(|cli| Path::new(&program) == cli);
     let bare = program == "kg" || (cfg!(windows) && program.eq_ignore_ascii_case("kg.exe"));
     if !(bare || configured) {
+        return false;
+    }
+    if args
+        .iter()
+        .any(|arg| KG_ARG_EXPANSION.iter().any(|c| arg.contains(*c)))
+    {
         return false;
     }
     if args
@@ -393,6 +400,13 @@ mod tests {
             r"kg thread list ${x:=$'*\x28e:id:\x29'} ${~x}",
             "kg thread list --connect 127.0.0.1:9999",
             "kg thread list --connect=127.0.0.1:9999",
+            r"kg thread list --conn\ect 127.0.0.1:9999",
+            "kg thread list {--connect,127.0.0.1:9999}",
+            "kg thread list *",
+            "kg thread list ?",
+            "kg thread list [a]",
+            "kg thread list --conn^ect 127.0.0.1:9999",
+            "kg thread list %VAR%",
             "kg thread list\nrm -rf /",
             "kg thread list\rrm -rf /",
             "kg thread list =(id)",
