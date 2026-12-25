@@ -388,7 +388,8 @@ pub(crate) fn serialized(op: &Op) -> bool {
         | Op::Environment(
             EnvironmentOp::Get { .. }
             | EnvironmentOp::Branches { .. }
-            | EnvironmentOp::Setup { .. },
+            | EnvironmentOp::Setup { .. }
+            | EnvironmentOp::Remove { .. },
         )
         | Op::Theme(ThemeOp::Get | ThemeOp::New { .. } | ThemeOp::Folder)
         | Op::Keymap(KeymapOp::Get | KeymapOp::Check { .. } | KeymapOp::Export { path: None })
@@ -410,11 +411,7 @@ pub(crate) fn serialized(op: &Op) -> bool {
         Op::Project(
             ProjectOp::Add { .. } | ProjectOp::Reorder { .. } | ProjectOp::SetProgram { .. },
         )
-        | Op::Environment(
-            EnvironmentOp::Restore { .. }
-            | EnvironmentOp::SetBase { .. }
-            | EnvironmentOp::Remove { .. },
-        )
+        | Op::Environment(EnvironmentOp::Restore { .. } | EnvironmentOp::SetBase { .. })
         | Op::Theme(ThemeOp::Set { .. })
         | Op::Keymap(
             KeymapOp::Set { .. }

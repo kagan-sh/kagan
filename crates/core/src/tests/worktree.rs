@@ -497,6 +497,202 @@ async fn deleting_the_thread_is_refused_until_the_worktree_is_removed(cx: &mut T
     assert!(kept.error.is_some(), "{kept:?}");
 }
 
+#[cfg(unix)]
+#[gpui::test]
+async fn a_slow_worktree_removal_outlasts_the_git_limit(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let (_thread, environment_id) = refused_worktree(&fixture, cx).await;
+    let repo = repo_dir(&fixture);
+    let folder = environment_of(&environment_id, cx).await.path;
+    std::fs::remove_file(folder.join("kept-marker")).unwrap();
+    let program = repo.join("git-slow-remove.sh");
+    std::fs::write(
+        &program,
+        "#!/bin/sh\ncase \" $* \" in *\" worktree remove \"*) sleep 0.6;; esac\nexec git \"$@\"\n",
+    )
+    .unwrap();
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        let mut permissions = std::fs::metadata(&program).unwrap().permissions();
+        permissions.set_mode(0o755);
+        std::fs::set_permissions(&program, permissions).unwrap();
+    }
+    crate::host::git::set_program(&repo, "git", Some(program));
+    crate::host::git::set_limit(&repo, Some(std::time::Duration::from_millis(200)));
+    let result = op(
+        Op::Environment(EnvironmentOp::Remove {
+            id: environment_id.clone(),
+        }),
+        cx,
+    )
+    .await;
+    crate::host::git::set_limit(&repo, None);
+    crate::host::git::set_program(&repo, "git", None);
+    result.unwrap();
+    assert!(!folder.exists(), "{}", folder.display());
+    let gone = environment_of(&environment_id, cx).await;
+    assert_eq!(gone.status, EnvironmentStatus::Destroyed, "{gone:?}");
+    drop(fixture);
+}
+
+#[cfg(unix)]
+#[gpui::test]
+async fn a_slow_worktree_removal_does_not_hold_other_requests(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let (_thread, environment_id) = refused_worktree(&fixture, cx).await;
+    let repo = repo_dir(&fixture);
+    let folder = environment_of(&environment_id, cx).await.path;
+    std::fs::remove_file(folder.join("kept-marker")).unwrap();
+    let marker = repo.join("removing.marker");
+    let release = repo.join("release.marker");
+    let program = repo.join("git-wait-remove.sh");
+    std::fs::write(
+        &program,
+        format!(
+            "#!/bin/sh\ncase \" $* \" in *\" worktree remove \"*) : > '{}'; i=0; while [ ! -f '{}' ] && [ \"$i\" -lt 100 ]; do sleep 0.02; i=$((i+1)); done;; esac\nexec git \"$@\"\n",
+            marker.display(),
+            release.display()
+        ),
+    )
+    .unwrap();
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        let mut permissions = std::fs::metadata(&program).unwrap().permissions();
+        permissions.set_mode(0o755);
+        std::fs::set_permissions(&program, permissions).unwrap();
+    }
+    crate::host::git::set_program(&repo, "git", Some(program));
+    let removing = cx.update(|cx| {
+        Workspace::dispatch(
+            Op::Environment(EnvironmentOp::Remove {
+                id: environment_id.clone(),
+            }),
+            cx,
+        )
+    });
+    let mut started = false;
+    for _ in 0..400 {
+        cx.run_until_parked();
+        if marker.exists() {
+            started = true;
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    assert!(started, "the removal never reached git");
+    op(
+        Op::Preference(PreferenceOp::Set {
+            key: "density".into(),
+            value: serde_json::json!("default"),
+        }),
+        cx,
+    )
+    .await
+    .unwrap();
+    assert!(folder.exists(), "{}", folder.display());
+    std::fs::write(&release, "go").unwrap();
+    removing.await.unwrap();
+    crate::host::git::set_program(&repo, "git", None);
+    assert!(!folder.exists(), "{}", folder.display());
+    drop(fixture);
+}
+
+#[cfg(unix)]
+#[gpui::test]
+async fn a_half_deleted_worktree_can_be_removed_again(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let repo = repo_dir(&fixture);
+    empty_repo(&repo);
+    commit_file(&repo, "removed.txt", "base\n");
+    let (_thread, environment_id) = refused_worktree(&fixture, cx).await;
+    let repo = repo_dir(&fixture);
+    let folder = environment_of(&environment_id, cx).await;
+    let branch = folder.branch.clone().unwrap();
+    std::fs::remove_file(folder.path.join("kept-marker")).unwrap();
+    std::fs::remove_file(folder.path.join("removed.txt")).unwrap();
+    op(
+        Op::Environment(EnvironmentOp::Remove {
+            id: environment_id.clone(),
+        }),
+        cx,
+    )
+    .await
+    .unwrap();
+    assert!(!folder.path.exists(), "{folder:?}");
+    let gone = environment_of(&environment_id, cx).await;
+    assert_eq!(gone.status, EnvironmentStatus::Destroyed, "{gone:?}");
+    assert!(gone.error.is_none(), "{gone:?}");
+    git_in(
+        &repo,
+        &[
+            "show-ref",
+            "--verify",
+            "--quiet",
+            &format!("refs/heads/{branch}"),
+        ],
+    );
+    drop(fixture);
+}
+
+#[cfg(unix)]
+#[gpui::test]
+async fn a_half_deleted_worktree_with_a_changed_file_is_still_refused(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let repo = repo_dir(&fixture);
+    empty_repo(&repo);
+    commit_file(&repo, "removed.txt", "base\n");
+    let (_thread, environment_id) = refused_worktree(&fixture, cx).await;
+    let repo = repo_dir(&fixture);
+    let folder = environment_of(&environment_id, cx).await;
+    let branch = folder.branch.clone().unwrap();
+    std::fs::remove_file(folder.path.join("kept-marker")).unwrap();
+    std::fs::remove_file(folder.path.join("removed.txt")).unwrap();
+    std::fs::write(folder.path.join(".kagan/setup"), "changed\n").unwrap();
+    let error = op(
+        Op::Environment(EnvironmentOp::Remove {
+            id: environment_id.clone(),
+        }),
+        cx,
+    )
+    .await
+    .unwrap_err();
+    assert!(error.to_string().contains(".kagan/setup"), "{error}");
+    assert!(!error.to_string().contains("removed.txt"), "{error}");
+    assert!(folder.path.exists(), "{folder:?}");
+    git_in(
+        &repo,
+        &[
+            "show-ref",
+            "--verify",
+            "--quiet",
+            &format!("refs/heads/{branch}"),
+        ],
+    );
+    std::fs::write(folder.path.join(".kagan/setup"), "touch kept-marker\n").unwrap();
+    std::fs::write(folder.path.join("untracked.txt"), "new\n").unwrap();
+    let error = op(
+        Op::Environment(EnvironmentOp::Remove {
+            id: environment_id.clone(),
+        }),
+        cx,
+    )
+    .await
+    .unwrap_err();
+    assert!(error.to_string().contains("untracked.txt"), "{error}");
+    assert!(!error.to_string().contains("removed.txt"), "{error}");
+    assert!(folder.path.exists(), "{folder:?}");
+    git_in(
+        &repo,
+        &[
+            "show-ref",
+            "--verify",
+            "--quiet",
+            &format!("refs/heads/{branch}"),
+        ],
+    );
+    drop(fixture);
+}
+
 // Git drops its record of the worktree and the folder stays: what a removal git refused leaves.
 #[cfg(unix)]
 fn forget_worktree(fixture: &Fixture) {

@@ -11,7 +11,7 @@ use crate::workspace::WorkspaceHandle;
 
 use super::checkout::Retirement;
 use super::sweep::GRACE;
-use super::{git, personal, script};
+use super::{REMOVE_LIMIT, git, git_within, personal, script};
 
 // Called once at startup for unreleased saved screens; later sweeps delete only what they release.
 pub(crate) async fn drop_expired_screens(handle: &WorkspaceHandle) -> Result<()> {
@@ -155,7 +155,7 @@ pub(crate) async fn remove_folder(handle: &WorkspaceHandle, retirement: Retireme
                     notices = found;
                 }
                 if registered(&project, &path) {
-                    match git(&project, &["worktree", "remove"], Some(&path), None) {
+                    match remove_worktree(&project, &path) {
                         Err(error) if stale(&error) => forgotten(&project, &path, &mut notices),
                         outcome => outcome,
                     }
@@ -172,6 +172,46 @@ pub(crate) async fn remove_folder(handle: &WorkspaceHandle, retirement: Retireme
         tell_removal(handle, &id, notices).await;
     }
     outcome
+}
+
+fn remove_worktree(project: &Path, path: &Path) -> Result<()> {
+    let outcome = git_within(
+        project,
+        &["worktree", "remove"],
+        Some(path),
+        None,
+        REMOVE_LIMIT,
+    );
+    match outcome {
+        Err(error) if dirty(&error) && restore_missing(path) => git_within(
+            project,
+            &["worktree", "remove"],
+            Some(path),
+            None,
+            REMOVE_LIMIT,
+        ),
+        other => other,
+    }
+}
+
+fn dirty(error: &OpError) -> bool {
+    error.to_string().contains("modified or untracked")
+}
+
+fn restore_missing(path: &Path) -> bool {
+    let Ok(status) =
+        crate::host::git::git_within(path, &["status", "--porcelain", "-uall"], REMOVE_LIMIT)
+    else {
+        return false;
+    };
+    if status.trim().is_empty() || !status.lines().all(is_missing) {
+        return false;
+    }
+    crate::host::git::git_within(path, &["checkout", "--", "."], REMOVE_LIMIT).is_ok()
+}
+
+fn is_missing(line: &str) -> bool {
+    line.starts_with(" D ")
 }
 
 // When git cannot say, the folder counts as registered, so `git worktree remove` answers as it did.
@@ -315,21 +355,23 @@ pub(crate) fn removal_refusal(root: &Path, error: &OpError, next: &str) -> Strin
     if !raw.contains("modified or untracked") {
         return raw;
     }
-    let names = crate::host::git::git(root, &["status", "--porcelain", "-uall"])
-        .ok()
-        .map(|text| {
-            text.lines()
-                .filter_map(|line| {
-                    let rest = line.get(3..)?.trim();
-                    let path = rest
-                        .rsplit_once(" -> ")
-                        .map_or(rest, |(_, path)| path)
-                        .trim()
-                        .trim_matches('"');
-                    (!path.is_empty()).then(|| path.to_owned())
-                })
-                .collect::<Vec<_>>()
-        });
+    let names =
+        crate::host::git::git_within(root, &["status", "--porcelain", "-uall"], REMOVE_LIMIT)
+            .ok()
+            .map(|text| {
+                text.lines()
+                    .filter(|line| !is_missing(line))
+                    .filter_map(|line| {
+                        let rest = line.get(3..)?.trim();
+                        let path = rest
+                            .rsplit_once(" -> ")
+                            .map_or(rest, |(_, path)| path)
+                            .trim()
+                            .trim_matches('"');
+                        (!path.is_empty()).then(|| path.to_owned())
+                    })
+                    .collect::<Vec<_>>()
+            });
     let Some(names) = names.as_deref().filter(|names| !names.is_empty()) else {
         return format!("The worktree still has files git would keep. {next}");
     };

@@ -1,5 +1,6 @@
 use std::ffi::OsString;
 use std::path::Path;
+use std::time::Duration;
 
 use kg_domain::{
     Environment, EnvironmentId, EnvironmentProvider as Provider, EnvironmentSpec,
@@ -383,7 +384,9 @@ fn settle_setup(
     }
 }
 
-fn git(project: &Path, args: &[&str], path: Option<&Path>, trailing: Option<&str>) -> Result<()> {
+const REMOVE_LIMIT: Duration = Duration::from_mins(10);
+
+fn git_args(args: &[&str], path: Option<&Path>, trailing: Option<&str>) -> Vec<String> {
     let mut owned: Vec<String> = args.iter().copied().map(str::to_owned).collect();
     if path.is_some() || trailing.is_some() {
         owned.push("--".into());
@@ -394,8 +397,25 @@ fn git(project: &Path, args: &[&str], path: Option<&Path>, trailing: Option<&str
     if let Some(trailing) = trailing {
         owned.push(trailing.to_owned());
     }
+    owned
+}
+
+fn git(project: &Path, args: &[&str], path: Option<&Path>, trailing: Option<&str>) -> Result<()> {
+    let owned = git_args(args, path, trailing);
     let refs: Vec<&str> = owned.iter().map(String::as_str).collect();
     crate::host::git::git(project, &refs).map(|_| ())
+}
+
+fn git_within(
+    project: &Path,
+    args: &[&str],
+    path: Option<&Path>,
+    trailing: Option<&str>,
+    limit: Duration,
+) -> Result<()> {
+    let owned = git_args(args, path, trailing);
+    let refs: Vec<&str> = owned.iter().map(String::as_str).collect();
+    crate::host::git::git_within(project, &refs, limit).map(|_| ())
 }
 
 fn unique_branch(project: &Path, name: &str) -> Result<String> {
