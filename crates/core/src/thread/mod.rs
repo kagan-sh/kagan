@@ -285,6 +285,7 @@ pub(crate) async fn dispatch_thread(
             value,
         } => set_metadata(handle, database, id, plugin_id, value).await,
         ThreadOp::StartAgain { id } => {
+            let _gate = resting::gate(handle, &id).await?;
             let result = start_again(handle, id.clone()).await;
             resting::clear(handle, &id).await?;
             result

@@ -11,6 +11,7 @@ const QUIT_DEADLINE: Duration = Duration::from_secs(3);
 
 pub(crate) async fn stop(handle: &WorkspaceHandle) -> Result<()> {
     let (resume, ids, database, runtime) = handle.update(|workspace, _| {
+        workspace.quitting = true;
         let resume = workspace
             .threads
             .iter()

@@ -69,23 +69,44 @@ pub(crate) async fn clear_many(handle: &WorkspaceHandle, ids: &[ThreadId]) -> Re
     if ids.is_empty() {
         return Ok(());
     }
-    let was = handle.update(|workspace, _| {
+    let (was, quitting) = handle.update(|workspace, _| {
+        let quitting = workspace.quitting;
         let mut was = false;
         for id in ids {
             if let Some(thread) = workspace.threads.get_mut(id) {
                 was |= std::mem::take(&mut thread.resting);
             }
         }
-        was
+        (was, quitting)
     })?;
-    let database = handle.database()?;
-    let ids = ids.to_vec();
-    database
-        .call(move |store| forget_resume(store, &ids))
-        .await?;
+    if !quitting {
+        let database = handle.database()?;
+        let ids = ids.to_vec();
+        database
+            .call(move |store| forget_resume(store, &ids))
+            .await?;
+    }
     if was {
         handle.changed()?;
     }
+    Ok(())
+}
+
+pub(crate) async fn mark(handle: &WorkspaceHandle, id: &ThreadId) -> Result<()> {
+    handle.update(|workspace, cx| {
+        if let Some(thread) = workspace.threads.get_mut(id)
+            && !thread.resting
+        {
+            thread.resting = true;
+            workspace.touch();
+            cx.emit(crate::WorkspaceEvent::Changed);
+        }
+    })?;
+    let database = handle.database()?;
+    let ids = vec![id.clone()];
+    database
+        .call(move |store| remember_resume(store, &ids))
+        .await?;
     Ok(())
 }
 

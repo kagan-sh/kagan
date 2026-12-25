@@ -94,6 +94,7 @@ fn open_inner(
             threads: BTreeMap::new(),
             runs: BTreeMap::new(),
             watching: false,
+            quitting: false,
             watch: crate::thread::Watch::new(),
             removing: BTreeSet::new(),
             freeing_space: false,

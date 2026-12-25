@@ -4787,13 +4787,13 @@ fn write(out: &mut std::io::Stdout, message: &Value) {
 
 // A forking agent: every prompt lands in the session's history with the cursor before it, so a
 // later process forks or replays the same messages.
-fn fork_agent(sessions: &[&str], turns: &[Value]) -> Agent {
+pub(super) fn fork_agent(sessions: &[&str], turns: &[Value]) -> Agent {
     let agent = Agent::new(sessions, turns);
     std::fs::write(agent.path("modes"), "fork\ncursors\n").unwrap();
     agent
 }
 
-async fn user_rows(id: &ThreadId, cx: &mut TestAppContext) -> Vec<(u64, String)> {
+pub(super) async fn user_rows(id: &ThreadId, cx: &mut TestAppContext) -> Vec<(u64, String)> {
     events(id, cx)
         .await
         .into_iter()
@@ -4842,7 +4842,7 @@ fn wait_for_forks(agent: &Agent, count: usize, cx: &mut TestAppContext) {
     }
 }
 
-fn wait_for_points(fixture: &Fixture, id: &ThreadId, cx: &mut TestAppContext) {
+pub(super) fn wait_for_points(fixture: &Fixture, id: &ThreadId, cx: &mut TestAppContext) {
     // The agent announces its cursor after the prompt lands; an edit needs the point itself,
     // not just the advertised support.
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
@@ -5033,7 +5033,7 @@ fn dispatch_edit_sent(
     cx.update(|cx| Workspace::dispatch(Op::Thread(ThreadOp::EditSent { id, seq, text }), cx))
 }
 
-async fn edit_sent(id: &ThreadId, seq: u64, text: &str, cx: &mut TestAppContext) {
+pub(super) async fn edit_sent(id: &ThreadId, seq: u64, text: &str, cx: &mut TestAppContext) {
     let editing = dispatch_edit_sent(id, seq, text, cx);
     drive(&editing, cx);
     editing.await.unwrap();

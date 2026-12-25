@@ -71,6 +71,8 @@ pub(crate) async fn edit_sent(
             ));
         }
     }
+    let _gate = super::resting::gate(handle, &id).await?;
+    let was_resting = super::resting::is_resting(handle, &id)?;
     super::queue::edit_ready(handle, &id)?;
     edit_target(handle, &id, seq, &text).await?;
     let stops = super::queue::hold_for_edit(handle, &id)?;
@@ -92,15 +94,16 @@ pub(crate) async fn edit_sent(
     .await
     .is_err()
     {
-        return abandon_edit(handle, &id, stops, was_running, None).await;
+        return abandon_edit(handle, &id, stops, was_running, was_resting, None).await;
     }
+    super::resting::clear(handle, &id).await?;
     match waited.recv().await {
         Ok(EditOutcome::Opened) => {
             release_edit(handle, &id).await;
             Ok(OpResult::Done)
         }
         Ok(EditOutcome::FailedBeforeRewind(reason)) => {
-            abandon_edit(handle, &id, stops, was_running, Some(reason)).await
+            abandon_edit(handle, &id, stops, was_running, was_resting, Some(reason)).await
         }
         Ok(EditOutcome::FailedAfterRewind(reason)) => {
             release_edit(handle, &id).await;
@@ -242,6 +245,7 @@ async fn abandon_edit(
     id: &ThreadId,
     stops: u64,
     was_running: bool,
+    was_resting: bool,
     reason: Option<String>,
 ) -> Result<OpResult> {
     if super::halt::stops(handle, id)? != stops {
@@ -251,6 +255,9 @@ async fn abandon_edit(
         let _ = super::resting::start_again_cleared(handle, id).await;
     } else if handle.thread(id).is_ok() {
         let _ = super::status::status(handle, id, ThreadStatus::Idle).await;
+        if was_resting {
+            let _ = super::resting::mark(handle, id).await;
+        }
     }
     release_edit(handle, id).await;
     Err(match reason {
