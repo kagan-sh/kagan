@@ -732,6 +732,43 @@ async fn back_to_back_remove_project_and_start_again_refuses_start_again(cx: &mu
 
 #[cfg(unix)]
 #[gpui::test]
+async fn sweep_skips_an_environment_already_being_removed(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let repo = repo_dir(&fixture);
+    empty_repo(&repo);
+    let (first, _folder) = stopped_worktree(&fixture, "first", cx).await;
+    let environment_id = thread(&first, cx).await.environment_id.unwrap();
+    op(Op::Thread(ThreadOp::Archive { id: first }), cx)
+        .await
+        .unwrap();
+    fixture
+        .workspace
+        .update(cx, |workspace, _| {
+            workspace.submit(crate::workspace::Request::Sweep)
+        })
+        .await
+        .unwrap();
+    fixture.workspace.update(cx, |workspace, _| {
+        workspace.removing.insert(environment_id.clone());
+    });
+    cx.background_executor
+        .advance_clock(std::time::Duration::from_secs(30));
+    fixture
+        .workspace
+        .update(cx, |workspace, _| {
+            workspace.submit(crate::workspace::Request::Sweep)
+        })
+        .await
+        .unwrap();
+    let env_now = environment_of(&environment_id, cx).await;
+    assert_eq!(env_now.status, EnvironmentStatus::Ready, "{env_now:?}");
+    fixture.workspace.update(cx, |workspace, _| {
+        workspace.removing.remove(&environment_id);
+    });
+}
+
+#[cfg(unix)]
+#[gpui::test]
 async fn sweep_skips_environments_of_a_project_being_removed(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let repo = repo_dir(&fixture);

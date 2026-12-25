@@ -29,14 +29,9 @@ pub(crate) async fn sweep(handle: &WorkspaceHandle) -> Result<(bool, Vec<Retirem
     let at = handle.time()?;
     let mut changed = false;
     let archived_before = at.0.saturating_sub(GRACE);
-    let (retiring, dropped, removing, removing_projects) = handle.update(|workspace, cx| {
+    let (retiring, dropped, removing_projects) = handle.update(|workspace, cx| {
         let (retiring, dropped) = workspace.release_archived(&records, archived_before, cx);
-        (
-            retiring,
-            dropped,
-            workspace.removing.clone(),
-            workspace.removing_projects.clone(),
-        )
+        (retiring, dropped, workspace.removing_projects.clone())
     })?;
     for id in retiring {
         crate::thread::retire(handle, &id).await?;
@@ -47,7 +42,6 @@ pub(crate) async fn sweep(handle: &WorkspaceHandle) -> Result<(bool, Vec<Retirem
         if environment.status != EnvironmentStatus::Ready
             || !environment.provider.managed()
             || removing_projects.contains(&environment.project_id)
-            || removing.contains(&environment.id)
         {
             continue;
         }
@@ -61,14 +55,37 @@ pub(crate) async fn sweep(handle: &WorkspaceHandle) -> Result<(bool, Vec<Retirem
         let in_use = records.iter().any(|thread| {
             thread.environment_id.as_ref() == Some(&environment.id) && thread.archived_at.is_none()
         });
+        let mut claimed = false;
         match environment.retire_at {
             Some(_) if in_use => environment.retire_at = None,
             None if in_use => continue,
             None => environment.retire_at = Some(kg_domain::Timestamp(at.0.saturating_add(GRACE))),
-            Some(retire) if retire <= at => environment.status = EnvironmentStatus::Destroyed,
+            Some(retire) if retire <= at => {
+                if !handle.update(|workspace, _| {
+                    !workspace
+                        .removing_projects
+                        .contains(&environment.project_id)
+                        && workspace.removing.insert(environment.id.clone())
+                })? {
+                    continue;
+                }
+                claimed = true;
+                environment.status = EnvironmentStatus::Destroyed;
+            }
             Some(_) => continue,
         }
-        let environment = database.put_environment(environment).await?;
+        let environment_id = environment.id.clone();
+        let environment = match database.put_environment(environment).await {
+            Ok(environment) => environment,
+            Err(error) => {
+                if claimed {
+                    let _ = handle.update(|workspace, _| {
+                        workspace.removing.remove(&environment_id);
+                    });
+                }
+                return Err(error);
+            }
+        };
         changed = true;
         if environment.status == EnvironmentStatus::Destroyed {
             retirements.push(Retirement {

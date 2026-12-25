@@ -6232,6 +6232,35 @@ async fn an_edit_refused_while_a_message_waits_sends_it_once_and_frees_the_threa
 }
 
 #[gpui::test]
+async fn a_project_removal_is_refused_while_an_edit_is_preparing(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let agent = fork_agent(&["ses_edit_rm"], &[turn(&["first"], "end_turn")]);
+    let id = started(&fixture, &agent, cx).await;
+    send(&id, "one", cx).await;
+    wait_for(&id, |kinds| ended(kinds, TurnOutcome::Completed), cx).await;
+    stop(&id, cx).await;
+    let (release, entered) = hold_step(&fixture, crate::workspace::Hold::EditTarget, cx);
+    let editing = dispatch_edit_sent(&id, 9999, "nope", cx);
+    entered.recv().await.unwrap();
+    let error = op(
+        Op::Project(kg_domain::ProjectOp::Remove {
+            id: fixture.project.clone(),
+        }),
+        cx,
+    )
+    .await
+    .unwrap_err();
+    assert!(
+        error.to_string().contains("Stop the programs in"),
+        "{error}"
+    );
+    drop_step(&fixture, crate::workspace::Hold::EditTarget, cx);
+    release.send(()).await.unwrap();
+    drive(&editing, cx);
+    let _ = editing.await;
+}
+
+#[gpui::test]
 async fn a_bad_edit_is_refused_before_it_claims_the_queue(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let agent = fork_agent(&["ses_bad_seq"], &[turn(&["first"], "end_turn")]);

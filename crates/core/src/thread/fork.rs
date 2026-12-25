@@ -71,8 +71,8 @@ pub(crate) async fn edit_sent(
                 "restore the thread before editing it".into(),
             ));
         }
-        handle.refuse_removing_project(&record.project_id)?;
     }
+    let _preparing = PreparingProject::take(handle, record.project_id.clone())?;
     super::queue::edit_ready(handle, &id)?;
     edit_target(handle, &id, seq, &text).await?;
     let stops = super::queue::hold_for_edit(handle, &id)?;

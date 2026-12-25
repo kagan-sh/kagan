@@ -759,7 +759,7 @@ async fn a_refused_removal_keeps_a_file_written_during_checkout_index(cx: &mut T
                  ;;\n\
              esac\n\
              exit $status\n",
-            folder.path.join("tracked.txt").display()
+            folder.path.join("removed.txt").display()
         ),
     );
     crate::host::git::set_program(&folder.path, "git", Some(script));
@@ -774,7 +774,7 @@ async fn a_refused_removal_keeps_a_file_written_during_checkout_index(cx: &mut T
     crate::host::git::set_program(&folder.path, "git", None);
     assert!(error.to_string().contains("untracked.txt"), "{error}");
     assert_eq!(
-        std::fs::read_to_string(folder.path.join("tracked.txt")).unwrap(),
+        std::fs::read_to_string(folder.path.join("removed.txt")).unwrap(),
         "fresh user edit\n",
         "a refused removal deleted a file written during checkout-index"
     );
