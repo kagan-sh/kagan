@@ -106,6 +106,7 @@ pub(super) async fn launch(
         },
         protocol,
         adapter: program.adapter,
+        cli,
     })
 }
 

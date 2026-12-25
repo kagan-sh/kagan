@@ -1,4 +1,5 @@
 use std::collections::{HashSet, VecDeque};
+use std::path::{Path, PathBuf};
 
 use kg_domain::{ToolCall, ToolKind, split_program};
 
@@ -11,7 +12,7 @@ use super::wire::{
 };
 
 const KAGAN_MCP_PREFIX: &str = "mcp__kagan__";
-const KG_SHELL_SYNTAX: &[char] = &[';', '|', '&', '>', '<', '`', '\n', '\r'];
+const KG_SHELL_SYNTAX: &[char] = &[';', '|', '&', '>', '<', '`', '(', '\n', '\r'];
 const SAFE_KG_CALLS: &[(&str, &[&str])] = &[
     (
         "thread",
@@ -33,10 +34,6 @@ const SAFE_KG_CALLS: &[(&str, &[&str])] = &[
             "mark-read",
             "metadata",
             "set-metadata",
-            "run",
-            "send",
-            "input",
-            "paste",
             "stop",
             "cancel",
             "start-again",
@@ -57,6 +54,7 @@ const SAFE_KG_CALLS: &[(&str, &[&str])] = &[
 pub(super) struct Asking {
     queue: VecDeque<Held>,
     grants: HashSet<(Option<ToolKind>, String)>,
+    cli: Option<PathBuf>,
 }
 
 struct Held {
@@ -67,6 +65,13 @@ struct Held {
 }
 
 impl Asking {
+    pub(super) fn with_cli(cli: PathBuf) -> Self {
+        Self {
+            cli: Some(cli),
+            ..Self::default()
+        }
+    }
+
     pub(super) fn opening(
         &mut self,
     ) -> Option<&mut async_channel::Receiver<crate::workspace::Reply>> {
@@ -155,7 +160,7 @@ impl Asking {
             .name
             .as_deref()
             .is_some_and(|name| name.starts_with(KAGAN_MCP_PREFIX));
-        let is_safe_kg = is_safe_kg_call(tool);
+        let is_safe_kg = is_safe_kg_call(tool, self.cli.as_deref());
         let granted = grant_key.is_some_and(|key| self.grants.contains(key));
         if is_kagan_mcp || is_safe_kg || granted {
             allow_option(options)
@@ -165,33 +170,55 @@ impl Asking {
     }
 }
 
-fn is_safe_kg_call(tool: &ToolCall) -> bool {
+fn is_safe_kg_call(tool: &ToolCall, cli: Option<&Path>) -> bool {
     matches!(tool.kind, None | Some(ToolKind::Execute))
-        && command_text(tool.input.as_ref()).is_some_and(is_safe_kg_command)
+        && command_text(tool.input.as_ref()).is_some_and(|command| is_safe_kg_command(command, cli))
 }
 
 fn command_text(input: Option<&serde_json::Value>) -> Option<&str> {
-    ["CommandLine", "command", "cmd"]
+    let input = input?;
+    let mut values = ["CommandLine", "command", "cmd"]
         .into_iter()
-        .find_map(|key| input?.get(key)?.as_str())
+        .filter_map(|key| input.get(key));
+    let value = values.next()?;
+    if values.next().is_some() {
+        return None;
+    }
+    value.as_str()
 }
 
-fn is_safe_kg_command(command: &str) -> bool {
-    if command.contains(KG_SHELL_SYNTAX) || command.contains("$(") {
+fn is_safe_kg_command(command: &str, cli: Option<&Path>) -> bool {
+    if command.contains(KG_SHELL_SYNTAX) {
         return false;
     }
     let Ok((program, args)) = split_program(command) else {
         return false;
     };
-    let name = program.rsplit(['/', '\\']).next().unwrap_or_default();
-    if !(name.eq_ignore_ascii_case("kg") || name.eq_ignore_ascii_case("kg.exe")) {
+    let configured = cli.is_some_and(|cli| Path::new(&program) == cli);
+    let bare = program == "kg" || (cfg!(windows) && program.eq_ignore_ascii_case("kg.exe"));
+    if !(bare || configured) {
         return false;
     }
-    let mut words = args
-        .iter()
-        .map(String::as_str)
-        .filter(|word| !word.starts_with('-'));
-    let (Some(top), Some(sub)) = (words.next(), words.next()) else {
+    let mut top = None;
+    let mut sub = None;
+    for word in args.iter().map(String::as_str) {
+        if top.is_none() || sub.is_none() {
+            if word == "--json" {
+                continue;
+            }
+            if word.starts_with('-') {
+                return false;
+            }
+        }
+        if top.is_none() {
+            top = Some(word);
+        } else if sub.is_none() {
+            sub = Some(word);
+        } else {
+            break;
+        }
+    }
+    let (Some(top), Some(sub)) = (top, sub) else {
         return false;
     };
     SAFE_KG_CALLS
@@ -232,6 +259,8 @@ fn cancelled() -> RequestPermissionResponse {
 
 #[cfg(test)]
 mod tests {
+    use std::path::PathBuf;
+
     use kg_domain::{ToolCall, ToolKind};
 
     use super::super::wire::{PermissionOption, PermissionOptionId, PermissionOptionKind};
@@ -303,6 +332,10 @@ mod tests {
         asking.auto_allow_option(call, grant_key(call).as_ref(), opts) == Some("allow_once".into())
     }
 
+    fn asking_with_cli(cli: &str) -> Asking {
+        Asking::with_cli(PathBuf::from(cli))
+    }
+
     #[test]
     fn auto_allows_safe_single_kg_commands() {
         let asking = Asking::default();
@@ -310,9 +343,8 @@ mod tests {
         for command in [
             "kg thread events thr_1 --json",
             "kg thread list --json",
-            "/Applications/kagan.app/Contents/MacOS/kg usage show --json",
-            "C:/kagan/kg.exe thread list",
             "kg --json project get proj_1",
+            "kg thread --json list",
         ] {
             assert!(
                 auto_allows(
@@ -328,6 +360,15 @@ mod tests {
             &opts,
             &command_call("kg thread list", None)
         ));
+        let configured = asking_with_cli("/Applications/kagan.app/Contents/MacOS/kg");
+        assert!(auto_allows(
+            &configured,
+            &opts,
+            &command_call(
+                "/Applications/kagan.app/Contents/MacOS/kg usage show --json",
+                Some(ToolKind::Execute)
+            )
+        ));
     }
 
     #[test]
@@ -336,7 +377,7 @@ mod tests {
         let opts = options();
         for command in [
             "kg thread list && rm -rf /",
-            "kg thread list; id",
+            "kg thread list --json; id",
             "kg thread list | cat",
             "kg thread list > /tmp/x",
             "kg thread list < /tmp/x",
@@ -344,15 +385,25 @@ mod tests {
             "kg thread list `whoami`",
             "kg thread list\nrm -rf /",
             "kg thread list\rrm -rf /",
+            "kg thread list =(id)",
+            "kg thread list *(e:id:)",
+            "kg thread list (id)",
             "kg thread delete thr_1",
             "kg project remove proj_1",
             "kg thread delete-archived thr_1",
             "kg thread delete-archived-many",
+            "kg thread run --program /tmp/x",
+            "kg thread send thr_1 hi",
+            "kg thread --connect list delete thr_1",
             "kg host stop",
             "kg quit",
             "rm -rf /",
             "git push",
             "not-kg thread list",
+            "./kg thread list",
+            "/tmp/evil/kg thread list",
+            "A=/kg thread list",
+            "/Applications/kagan.app/Contents/MacOS/kg usage show --json",
         ] {
             assert!(
                 !auto_allows(
@@ -363,6 +414,20 @@ mod tests {
                 "{command}"
             );
         }
+    }
+
+    #[test]
+    fn refuses_multiple_command_keys() {
+        let asking = Asking::default();
+        let opts = options();
+        let multiple = ToolCall {
+            input: Some(serde_json::json!({
+                "CommandLine": "kg thread list",
+                "command": "rm -rf /",
+            })),
+            ..call("bash", Some(ToolKind::Execute))
+        };
+        assert!(!auto_allows(&asking, &opts, &multiple));
     }
 
     #[test]
