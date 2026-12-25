@@ -4,7 +4,7 @@ use std::time::{Duration, Instant};
 use kg_domain::{
     EventKind, MessageOrigin, OpError, OpResult, SelectMode, ThreadId, ThreadOp, ThreadStatus,
 };
-use kg_terminal::{Launch, Terminal, View};
+use kg_terminal::{Grid, Launch, Terminal, View};
 
 use crate::common::missing;
 use crate::host::database::Result;
@@ -32,6 +32,66 @@ pub(crate) use turn::{begin_run, done, hook as turn_hook, waiting};
 
 #[cfg(test)]
 pub(super) use turn::{Spin, busy, follow};
+
+const READY_POLL: Duration = Duration::from_millis(20);
+const READY_QUIET: Duration = Duration::from_secs(1);
+const READY_DEADLINE: Duration = Duration::from_secs(2);
+
+enum Readiness {
+    Running(Grid),
+    Stopped,
+    Exited,
+}
+
+fn readiness(workspace: &crate::Workspace, id: &ThreadId, stops: u64) -> Readiness {
+    let Some(run) = workspace.runs.get(id) else {
+        return Readiness::Stopped;
+    };
+    if run.stops != stops || run.stopping.is_some() {
+        return Readiness::Stopped;
+    }
+    let Some(Shown::Running(terminal)) = &run.shown else {
+        return Readiness::Exited;
+    };
+    if terminal.exited() {
+        return Readiness::Exited;
+    }
+    Readiness::Running(terminal.view().grid())
+}
+
+pub(crate) async fn ready(handle: &WorkspaceHandle, id: &ThreadId) -> Result<()> {
+    let stops = handle.update(|workspace, _| workspace.run_mut(id).stops)?;
+    let runtime = handle.runtime()?;
+    let start = runtime.now();
+    let deadline = start + READY_DEADLINE;
+    let mut last: Option<Grid> = None;
+    let mut quiet_since = start;
+    loop {
+        let grid = match handle.read(|workspace, _| readiness(workspace, id, stops))? {
+            Readiness::Running(grid) => grid,
+            Readiness::Stopped => {
+                return Err(OpError::Failed(
+                    "the agent was stopped while starting".into(),
+                ));
+            }
+            Readiness::Exited => {
+                return Err(OpError::Failed("the program ended while starting".into()));
+            }
+        };
+        if grid.bracketed_paste {
+            return Ok(());
+        }
+        let now = runtime.now();
+        if last.as_ref() != Some(&grid) {
+            last = Some(grid);
+            quiet_since = now;
+        }
+        if now.saturating_duration_since(quiet_since) >= READY_QUIET || now >= deadline {
+            return Ok(());
+        }
+        runtime.timer(READY_POLL).await;
+    }
+}
 
 pub(crate) async fn start(
     handle: &WorkspaceHandle,

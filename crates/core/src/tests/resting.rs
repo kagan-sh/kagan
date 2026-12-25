@@ -259,6 +259,78 @@ async fn text_wakes_a_resting_terminal_once_in_order(cx: &mut TestAppContext) {
     drop(fixture);
 }
 
+async fn wake_wrapped(
+    cx: &mut TestAppContext,
+    operation: impl FnOnce(&ThreadId) -> ThreadOp,
+    expected: &[u8],
+) -> Vec<String> {
+    let fixture = Fixture::new(cx).await;
+    let got = fixture.dir.path().join("got");
+    let listen = script(
+        fixture.dir.path(),
+        "delayed-brackets",
+        &format!(
+            "stty raw -echo\nsleep 0.5\nprintf '\\033[?2004h'\ndd bs=1 of='{}' 2>/dev/null",
+            got.display()
+        ),
+    );
+    let (id, _reap) = started(&fixture, &listen, cx).await;
+    let fixture = crash_restart(fixture, cx).await;
+    op(Op::Thread(operation(&id)), cx).await.unwrap();
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    loop {
+        cx.executor().advance_clock(Duration::from_millis(20));
+        cx.run_until_parked();
+        if std::fs::read(&got).is_ok_and(|bytes| bytes.len() >= expected.len()) {
+            break;
+        }
+        if std::time::Instant::now() >= deadline {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let received = std::fs::read(&got).unwrap_or_default();
+    assert_eq!(received, expected);
+    let sent = sent_text(&events(&id, cx).await)
+        .into_iter()
+        .map(str::to_owned)
+        .collect();
+    stop_and_wait(&id, cx).await;
+    drop(fixture);
+    sent
+}
+
+#[gpui::test]
+async fn sending_waits_for_a_resting_terminal_to_enable_bracketed_paste(cx: &mut TestAppContext) {
+    let sent = wake_wrapped(
+        cx,
+        |id| ThreadOp::Send {
+            id: id.clone(),
+            text: Some("first\nsecond".into()),
+            file: None,
+        },
+        b"\x1b[200~first\nsecond\x1b[201~\r",
+    )
+    .await;
+    assert_eq!(sent, ["first\nsecond"]);
+}
+
+#[gpui::test]
+async fn pasting_waits_for_a_resting_terminal_to_enable_bracketed_paste(cx: &mut TestAppContext) {
+    let sent = wake_wrapped(
+        cx,
+        |id| ThreadOp::Paste {
+            id: id.clone(),
+            terminal: None,
+            text: Some("first\nsecond".into()),
+            file: None,
+        },
+        b"\x1b[200~first\nsecond\x1b[201~",
+    )
+    .await;
+    assert!(sent.is_empty());
+}
+
 #[gpui::test]
 async fn input_and_paste_wake_a_resting_terminal(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
@@ -747,7 +819,7 @@ async fn stopping_during_a_terminal_wake_leaves_it_idle_with_no_process(cx: &mut
 }
 
 #[gpui::test]
-async fn stopping_after_a_restart_check_leaves_the_terminal_resting(cx: &mut TestAppContext) {
+async fn stopping_after_a_restart_check_leaves_it_idle_with_no_process(cx: &mut TestAppContext) {
     stop_while_waking(crate::workspace::Hold::Restart, cx).await;
 }
 

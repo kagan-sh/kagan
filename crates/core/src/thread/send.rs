@@ -92,7 +92,9 @@ pub(crate) async fn type_text(
     }
     let order = handle.read_thread(id, |thread| thread.sends.clone())?;
     let _order = order.lock_owned().await;
-    resting::wake(handle, id).await?;
+    if resting::wake(handle, id).await? == resting::Wake::Started {
+        terminal::ready(handle, id).await?;
+    }
     terminal::send(handle, id.clone(), text, origin).await
 }
 
@@ -135,8 +137,8 @@ pub(super) async fn terminal_op(
     } else {
         None
     };
-    if wakes {
-        resting::wake(handle, &id).await?;
+    if wakes && resting::wake(handle, &id).await? == resting::Wake::Started {
+        terminal::ready(handle, &id).await?;
     }
     terminal::run(handle, &id, terminal, op)
 }

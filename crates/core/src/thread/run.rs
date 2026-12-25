@@ -261,8 +261,8 @@ pub(crate) async fn commit(handle: &WorkspaceHandle, prepared: PreparedRun) -> R
         cx.emit(crate::WorkspaceEvent::Changed);
         thread_id
     })?;
-    handle.refresh().await?;
     let stops = super::halt::stops(handle, &thread_id)?;
+    handle.refresh().await?;
     super::start::start_program(handle, &thread_id, super::conversation::Start::First, stops)
         .await?;
     Ok(OpResult::Thread(

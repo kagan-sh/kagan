@@ -111,11 +111,10 @@ pub(crate) async fn mark(handle: &WorkspaceHandle, id: &ThreadId) -> Result<()> 
     Ok(())
 }
 
-pub(crate) async fn start_if_resting(handle: &WorkspaceHandle, id: &ThreadId) -> Result<()> {
-    if !is_resting(handle, id)? {
-        return Ok(());
-    }
-    start_again_cleared(handle, id).await
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Wake {
+    AlreadyRunning,
+    Started,
 }
 
 pub(crate) async fn start_again_cleared(handle: &WorkspaceHandle, id: &ThreadId) -> Result<()> {
@@ -125,9 +124,13 @@ pub(crate) async fn start_again_cleared(handle: &WorkspaceHandle, id: &ThreadId)
     Ok(())
 }
 
-pub(crate) async fn wake(handle: &WorkspaceHandle, id: &ThreadId) -> Result<()> {
+pub(crate) async fn wake(handle: &WorkspaceHandle, id: &ThreadId) -> Result<Wake> {
     let _gate = gate(handle, id).await?;
-    start_if_resting(handle, id).await
+    if !is_resting(handle, id)? {
+        return Ok(Wake::AlreadyRunning);
+    }
+    start_again_cleared(handle, id).await?;
+    Ok(Wake::Started)
 }
 
 impl WorkspaceHandle {
@@ -135,7 +138,7 @@ impl WorkspaceHandle {
         let id = id.clone();
         let (done, waiting) = tokio::sync::oneshot::channel();
         self.spawn(move |handle| async move {
-            let _ = done.send(wake(&handle, &id).await);
+            let _ = done.send(wake(&handle, &id).await.map(|_| ()));
         })
         .detach();
         self.spawn(move |_| async move { waiting.await.map_err(|_| closed("workspace closed"))? })
