@@ -214,6 +214,31 @@ async fn a_resting_chat_wakes_on_send_and_delivers_in_order(cx: &mut TestAppCont
 }
 
 #[gpui::test]
+async fn steer_wakes_a_resting_chat(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let agent = Agent::new(&["ses_steer_wake"], &[turn(&["reply"], "end_turn")]);
+    let id = started_chat(&fixture, &agent, cx).await;
+    let fixture = crash_restart(fixture, cx).await;
+    assert_eq!(thread(&id, cx).await.status, ThreadStatus::Idle);
+    let steered = op(
+        Op::Thread(ThreadOp::Steer {
+            id: id.clone(),
+            text: Some("now".into()),
+            message: None,
+            attachments: Vec::new(),
+        }),
+        cx,
+    )
+    .await
+    .unwrap();
+    assert!(matches!(steered, OpResult::Text(_)), "{steered:?}");
+    wait_for(&id, |kinds| users(kinds) == ["now"], cx).await;
+    assert_eq!(started_count(&kinds_of(&id, cx).await), 2);
+    stop_and_wait(&id, cx).await;
+    drop(fixture);
+}
+
+#[gpui::test]
 async fn two_wakes_start_one_program(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let out = fixture.dir.path().join("lines");
@@ -413,6 +438,24 @@ async fn refuse_send(id: &ThreadId, cx: &mut TestAppContext) {
     )
     .await;
     assert!(refused.is_err(), "{id} accepted a send");
+}
+
+#[gpui::test]
+async fn stopping_a_resting_thread_after_an_abandoned_quit_clears_its_resume_mark(
+    cx: &mut TestAppContext,
+) {
+    let fixture = Fixture::new(cx).await;
+    let (id, _reap) = started(&fixture, program(), cx).await;
+    let fixture = crash_restart(fixture, cx).await;
+    assert!(left_to_resume(&fixture).contains(&id));
+    let stopping = cx.update(Workspace::stop_for_quit);
+    finish_quit(cx, stopping).await;
+    fixture
+        .workspace
+        .update(cx, |workspace, _| workspace.quit_abandoned());
+    stop(&id, cx).await;
+    assert!(!left_to_resume(&fixture).contains(&id));
+    drop(fixture);
 }
 
 #[gpui::test]

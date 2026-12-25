@@ -146,6 +146,8 @@ pub(super) fn accept(cx: &mut App) {
 fn finish_if_none_left(cx: &mut App) {
     if super::kagan_windows(cx).is_empty() {
         finish(cx);
+    } else {
+        HostClient::global(cx).quit_abandoned();
     }
 }
 

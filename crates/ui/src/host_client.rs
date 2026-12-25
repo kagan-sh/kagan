@@ -566,6 +566,12 @@ impl HostClient {
         }
     }
 
+    pub fn quit_abandoned(&self) {
+        if let HostTransport::InProcess(workspace) = &self.transport {
+            let _ = workspace.update(|workspace, _| workspace.quit_abandoned());
+        }
+    }
+
     #[must_use]
     pub fn keymap_error(&self, _cx: &App) -> Option<String> {
         match &self.transport {

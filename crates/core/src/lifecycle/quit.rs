@@ -5,7 +5,7 @@ use kg_domain::{Op, OpError, ThreadOp};
 use crate::host::database::Result;
 use crate::runtime::RuntimeTask;
 use crate::thread::resting::remember_resume;
-use crate::workspace::WorkspaceHandle;
+use crate::workspace::{Workspace, WorkspaceHandle};
 
 const QUIT_DEADLINE: Duration = Duration::from_secs(3);
 
@@ -79,6 +79,12 @@ pub(crate) async fn stop(handle: &WorkspaceHandle) -> Result<()> {
         futures::future::Either::Right(_) => {
             Err(OpError::Failed("timed out stopping programs".into()))
         }
+    }
+}
+
+impl Workspace {
+    pub fn quit_abandoned(&mut self) {
+        self.quitting = false;
     }
 }
 

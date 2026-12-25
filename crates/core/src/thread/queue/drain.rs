@@ -1,7 +1,8 @@
 use kg_domain::{OpError, OpResult, QueuedMessage, ThreadId};
 
 use crate::host::database::Result;
-use crate::thread::acp::{cancel, prompt};
+use crate::thread::acp::{self, cancel};
+use crate::thread::send;
 use crate::workspace::{Hold, WorkspaceHandle};
 
 use super::rows::{At, Next};
@@ -21,7 +22,7 @@ pub(crate) async fn steer(
     if !open && !draining(handle, id) {
         // No reply to cancel, so this is an ordinary send.
         return match (text, message) {
-            (Some(text), _) => prompt(handle, id, &text, attachments, None).await,
+            (Some(text), _) => send::prompt(handle, id, &text, attachments, None).await,
             (None, Some(message)) => {
                 let (at, row) = take_for_send(handle, id, message)?;
                 send_row(handle, id, at, row).await
@@ -107,7 +108,7 @@ async fn send_row(
     let text = row.text.clone();
     let attachments = row.attachments.clone();
     let origin = row.origin.clone();
-    match prompt(handle, id, &text, attachments, origin).await {
+    match acp::prompt(handle, id, &text, attachments, origin).await {
         Ok(result) => Ok(result),
         Err(error) => {
             restore(handle, id, at, row);

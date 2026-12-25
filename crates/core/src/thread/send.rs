@@ -5,7 +5,7 @@ use crate::workspace::WorkspaceHandle;
 
 use super::{acp, queue, resting, terminal};
 
-async fn prompt(
+pub(crate) async fn prompt(
     handle: &WorkspaceHandle,
     id: &ThreadId,
     text: &str,
