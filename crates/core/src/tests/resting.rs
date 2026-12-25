@@ -259,37 +259,43 @@ async fn text_wakes_a_resting_terminal_once_in_order(cx: &mut TestAppContext) {
     drop(fixture);
 }
 
+fn wait_for_bytes(path: &std::path::Path, len: usize, cx: &mut TestAppContext) -> Vec<u8> {
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    loop {
+        cx.executor().advance_clock(Duration::from_millis(20));
+        cx.run_until_parked();
+        let received = std::fs::read(path).unwrap_or_default();
+        if received.len() >= len || std::time::Instant::now() >= deadline {
+            return received;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+fn delayed_brackets(fixture: &Fixture, name: &str, setup: &str, got: &std::path::Path) -> String {
+    script(
+        fixture.dir.path(),
+        name,
+        &format!(
+            "stty raw -echo\n{setup}\nprintf '\\033[?2004h'\ndd bs=1 of='{}' 2>/dev/null",
+            got.display()
+        ),
+    )
+}
+
 async fn wake_wrapped(
     cx: &mut TestAppContext,
+    pause: &str,
     operation: impl FnOnce(&ThreadId) -> ThreadOp,
     expected: &[u8],
 ) -> Vec<String> {
     let fixture = Fixture::new(cx).await;
     let got = fixture.dir.path().join("got");
-    let listen = script(
-        fixture.dir.path(),
-        "delayed-brackets",
-        &format!(
-            "stty raw -echo\nsleep 0.5\nprintf '\\033[?2004h'\ndd bs=1 of='{}' 2>/dev/null",
-            got.display()
-        ),
-    );
+    let listen = delayed_brackets(&fixture, "delayed-brackets", pause, &got);
     let (id, _reap) = started(&fixture, &listen, cx).await;
     let fixture = crash_restart(fixture, cx).await;
     op(Op::Thread(operation(&id)), cx).await.unwrap();
-    let deadline = std::time::Instant::now() + Duration::from_secs(5);
-    loop {
-        cx.executor().advance_clock(Duration::from_millis(20));
-        cx.run_until_parked();
-        if std::fs::read(&got).is_ok_and(|bytes| bytes.len() >= expected.len()) {
-            break;
-        }
-        if std::time::Instant::now() >= deadline {
-            break;
-        }
-        std::thread::sleep(Duration::from_millis(10));
-    }
-    let received = std::fs::read(&got).unwrap_or_default();
+    let received = wait_for_bytes(&got, expected.len(), cx);
     assert_eq!(received, expected);
     let sent = sent_text(&events(&id, cx).await)
         .into_iter()
@@ -304,6 +310,7 @@ async fn wake_wrapped(
 async fn sending_waits_for_a_resting_terminal_to_enable_bracketed_paste(cx: &mut TestAppContext) {
     let sent = wake_wrapped(
         cx,
+        "sleep 0.5",
         |id| ThreadOp::Send {
             id: id.clone(),
             text: Some("first\nsecond".into()),
@@ -319,6 +326,7 @@ async fn sending_waits_for_a_resting_terminal_to_enable_bracketed_paste(cx: &mut
 async fn pasting_waits_for_a_resting_terminal_to_enable_bracketed_paste(cx: &mut TestAppContext) {
     let sent = wake_wrapped(
         cx,
+        "sleep 0.5",
         |id| ThreadOp::Paste {
             id: id.clone(),
             terminal: None,
@@ -329,6 +337,84 @@ async fn pasting_waits_for_a_resting_terminal_to_enable_bracketed_paste(cx: &mut
     )
     .await;
     assert!(sent.is_empty());
+}
+
+#[gpui::test]
+async fn sending_waits_for_a_slow_resting_terminal_to_enable_bracketed_paste(
+    cx: &mut TestAppContext,
+) {
+    let sent = wake_wrapped(
+        cx,
+        "sleep 1.4",
+        |id| ThreadOp::Send {
+            id: id.clone(),
+            text: Some("first\nsecond".into()),
+            file: None,
+        },
+        b"\x1b[200~first\nsecond\x1b[201~\r",
+    )
+    .await;
+    assert_eq!(sent, ["first\nsecond"]);
+}
+
+#[gpui::test]
+async fn wake_shown_then_send_waits_for_bracketed_paste(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let got = fixture.dir.path().join("got");
+    let ready = fixture.dir.path().join("ready");
+    let setup = format!("printf started > '{}'\nsleep 0.5", ready.display());
+    let listen = delayed_brackets(&fixture, "wake-then-send", &setup, &got);
+    let (id, _reap) = started(&fixture, &listen, cx).await;
+    let fixture = crash_restart(fixture, cx).await;
+    assert_eq!(thread(&id, cx).await.status, ThreadStatus::Idle);
+    let waking = cx.update(|cx| Workspace::wake_shown(&id, cx));
+    let _ = wait_for_file(&ready, "started", cx);
+    let sending = dispatch_send(&id, "first\nsecond", cx);
+    drive(&sending, cx);
+    sending.await.unwrap();
+    drive(&waking, cx);
+    waking.await.unwrap();
+    let received = wait_for_bytes(&got, b"\x1b[200~first\nsecond\x1b[201~\r".len(), cx);
+    assert_eq!(received, b"\x1b[200~first\nsecond\x1b[201~\r");
+    let sent = sent_text(&events(&id, cx).await)
+        .into_iter()
+        .map(str::to_owned)
+        .collect::<Vec<_>>();
+    assert_eq!(sent, ["first\nsecond"]);
+    stop_and_wait(&id, cx).await;
+    drop(fixture);
+}
+
+#[gpui::test]
+async fn stopping_during_the_ready_wait_fails_the_send(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let ready = fixture.dir.path().join("ready");
+    let typed = fixture.dir.path().join("typed");
+    let silent = script(
+        fixture.dir.path(),
+        "silent-stop",
+        &format!(
+            "trap '' TERM\nstty raw -echo\nprintf started > '{}'\ndd bs=1 of='{}' 2>/dev/null",
+            ready.display(),
+            typed.display()
+        ),
+    );
+    let (id, _reap) = started(&fixture, &silent, cx).await;
+    let fixture = crash_restart(fixture, cx).await;
+    assert_eq!(thread(&id, cx).await.status, ThreadStatus::Idle);
+    let sending = dispatch_send(&id, "typed", cx);
+    let _ = wait_for_file(&ready, "started", cx);
+    wait_for_status(&id, ThreadStatus::Active, cx).await;
+    cx.run_until_parked();
+    stop(&id, cx).await;
+    drive(&sending, cx);
+    let error = sending.await.unwrap_err();
+    assert!(
+        matches!(&error, OpError::Failed(text) if text == "the agent was stopped while starting"),
+        "{error}"
+    );
+    assert!(std::fs::read(&typed).unwrap_or_default().is_empty());
+    drop(fixture);
 }
 
 #[gpui::test]

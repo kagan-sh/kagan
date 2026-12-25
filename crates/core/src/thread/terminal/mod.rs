@@ -35,7 +35,7 @@ pub(super) use turn::{Spin, busy, follow};
 
 const READY_POLL: Duration = Duration::from_millis(20);
 const READY_QUIET: Duration = Duration::from_secs(1);
-const READY_DEADLINE: Duration = Duration::from_secs(2);
+const READY_DEADLINE: Duration = Duration::from_secs(5);
 
 enum Readiness {
     Running(Grid),
@@ -65,7 +65,7 @@ pub(crate) async fn ready(handle: &WorkspaceHandle, id: &ThreadId) -> Result<()>
     let start = runtime.now();
     let deadline = start + READY_DEADLINE;
     let mut last: Option<Grid> = None;
-    let mut quiet_since = start;
+    let mut quiet_since: Option<Instant> = None;
     loop {
         let grid = match handle.read(|workspace, _| readiness(workspace, id, stops))? {
             Readiness::Running(grid) => grid,
@@ -82,11 +82,13 @@ pub(crate) async fn ready(handle: &WorkspaceHandle, id: &ThreadId) -> Result<()>
             return Ok(());
         }
         let now = runtime.now();
-        if last.as_ref() != Some(&grid) {
-            last = Some(grid);
-            quiet_since = now;
+        if last.as_ref().is_some_and(|seen| *seen != grid) {
+            quiet_since = Some(now);
         }
-        if now.saturating_duration_since(quiet_since) >= READY_QUIET || now >= deadline {
+        last = Some(grid);
+        if quiet_since.is_some_and(|at| now.saturating_duration_since(at) >= READY_QUIET)
+            || now >= deadline
+        {
             return Ok(());
         }
         runtime.timer(READY_POLL).await;
