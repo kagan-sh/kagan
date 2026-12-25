@@ -27,6 +27,24 @@ fn started_count(kinds: &[EventKind]) -> usize {
         .count()
 }
 
+fn edit_sent(
+    id: &ThreadId,
+    edit: u64,
+    cx: &mut TestAppContext,
+) -> crate::RuntimeTask<Result<OpResult>> {
+    let id = id.clone();
+    cx.update(|cx| {
+        Workspace::dispatch(
+            Op::Thread(ThreadOp::EditSent {
+                id,
+                seq: edit,
+                text: "one edited".into(),
+            }),
+            cx,
+        )
+    })
+}
+
 fn reader(dir: &std::path::Path, name: &str, out: &std::path::Path) -> String {
     script(
         dir,
@@ -642,16 +660,7 @@ async fn a_failed_edit_of_a_resting_chat_leaves_it_resting(cx: &mut TestAppConte
     let edit = super::acp::user_rows(&id, cx).await[0].0;
     let fixture = crash_restart(fixture, cx).await;
     std::fs::write(agent.path("modes"), "fork\ncursors\nrefuse_fork\n").unwrap();
-    let editing = cx.update(|cx| {
-        Workspace::dispatch(
-            Op::Thread(ThreadOp::EditSent {
-                id: id.clone(),
-                seq: edit,
-                text: "one edited".into(),
-            }),
-            cx,
-        )
-    });
+    let editing = edit_sent(&id, edit, cx);
     drive(&editing, cx);
     let Err(OpError::Failed(error)) = editing.await else {
         panic!("a refused fork fails the edit");
@@ -812,16 +821,7 @@ async fn edit_waiting_on_the_agent_releases_the_wake_lock(cx: &mut TestAppContex
     let fixture = crash_restart(fixture, cx).await;
     let (other, _reap) = started(&fixture, program(), cx).await;
     let (release, entered) = super::acp::hold_step(&fixture, crate::workspace::Hold::Rewind, cx);
-    let editing = cx.update(|cx| {
-        Workspace::dispatch(
-            Op::Thread(ThreadOp::EditSent {
-                id: id.clone(),
-                seq: edit,
-                text: "one edited".into(),
-            }),
-            cx,
-        )
-    });
+    let editing = edit_sent(&id, edit, cx);
     entered.recv().await.unwrap();
     let waking = cx.update(|cx| Workspace::wake_shown(&id, cx));
     drive(&waking, cx);
