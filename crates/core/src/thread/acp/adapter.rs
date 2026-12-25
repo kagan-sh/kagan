@@ -82,7 +82,11 @@ fn read_state(data_dir: &Path, stem: &str) -> AdapterState {
 }
 
 pub(crate) fn prune_adapters(data_dir: &Path) {
-    let Ok(stems) = fs::read_dir(data_dir.join("adapters")) else {
+    let adapters = data_dir.join("adapters");
+    if !fs::symlink_metadata(&adapters).is_ok_and(|meta| meta.is_dir()) {
+        return;
+    }
+    let Ok(stems) = fs::read_dir(&adapters) else {
         return;
     };
     for entry in stems.flatten() {
@@ -96,7 +100,11 @@ pub(crate) fn prune_adapters(data_dir: &Path) {
         let Some(state) = parse_state(data_dir, stem) else {
             continue;
         };
-        let Ok(versions) = fs::read_dir(entry.path().join("versions")) else {
+        let versions_dir = entry.path().join("versions");
+        if !fs::symlink_metadata(&versions_dir).is_ok_and(|meta| meta.is_dir()) {
+            continue;
+        }
+        let Ok(versions) = fs::read_dir(&versions_dir) else {
             continue;
         };
         for entry in versions.flatten() {

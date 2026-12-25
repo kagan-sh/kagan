@@ -526,7 +526,40 @@ fn prune_keeps_a_symlink_target() {
     std::os::unix::fs::symlink(&target, &link).unwrap();
     prune_adapters(data);
     assert!(!unnamed.exists(), "an unnamed version is removed");
+    assert!(link.is_symlink(), "the version symlink stays");
     assert!(target.join("keep.txt").is_file(), "a symlink target stays");
+}
+
+#[cfg(unix)]
+#[test]
+fn prune_does_not_follow_a_linked_adapters_folder() {
+    let dir = tempfile::tempdir().unwrap();
+    let data = dir.path();
+    let target = dir.path().join("target-adapters");
+    std::fs::create_dir_all(&target).unwrap();
+    let link = data.join("adapters");
+    std::os::unix::fs::symlink(&target, &link).unwrap();
+    write_state(data, "claude", &adapter_state(Some("0.119.2"), None)).unwrap();
+    let unnamed = version(data, "claude", "0.118.0");
+    prune_adapters(data);
+    assert!(link.is_symlink(), "the adapters symlink stays");
+    assert!(unnamed.is_dir(), "a linked adapters folder deletes nothing");
+}
+
+#[cfg(unix)]
+#[test]
+fn prune_does_not_follow_a_linked_versions_folder() {
+    let dir = tempfile::tempdir().unwrap();
+    let data = dir.path();
+    write_state(data, "claude", &adapter_state(Some("0.119.2"), None)).unwrap();
+    let target = dir.path().join("target-versions");
+    std::fs::create_dir_all(&target).unwrap();
+    let link = data.join("adapters").join("claude").join("versions");
+    std::os::unix::fs::symlink(&target, &link).unwrap();
+    let unnamed = version(data, "claude", "0.118.0");
+    prune_adapters(data);
+    assert!(link.is_symlink(), "the versions symlink stays");
+    assert!(unnamed.is_dir(), "a linked versions folder deletes nothing");
 }
 
 #[test]
