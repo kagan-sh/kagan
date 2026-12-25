@@ -5,6 +5,7 @@ use gpui::TestAppContext;
 use kg_domain::*;
 
 use crate::Workspace;
+use crate::host::database::Result;
 use crate::thread::resting::resume_threads;
 
 use super::acp::{Agent, holding, said, send, started as started_chat, steer_text, turn, users};
@@ -60,6 +61,66 @@ async fn crash_restart(fixture: Fixture, cx: &mut TestAppContext) -> Fixture {
     cx.executor().advance_clock(Duration::from_millis(100));
     cx.run_until_parked();
     fixture
+}
+
+fn never_reads(fixture: &Fixture, name: &str, ready: &std::path::Path) -> String {
+    script(
+        fixture.dir.path(),
+        name,
+        &format!(
+            "stty raw -echo\nprintf ready > '{}'\nsleep 60",
+            ready.display()
+        ),
+    )
+}
+
+async fn wait_until_send_blocks(id: &ThreadId, cx: &mut TestAppContext) {
+    for _ in 0..10 {
+        cx.executor().advance_clock(Duration::from_millis(20));
+        cx.run_until_parked();
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert!(
+        sent_text(&events(id, cx).await).is_empty(),
+        "the long send should still be blocked"
+    );
+}
+
+async fn stop_other_while(
+    id: &ThreadId,
+    other: &ThreadId,
+    op: ThreadOp,
+    pending: crate::RuntimeTask<Result<OpResult>>,
+    cx: &mut TestAppContext,
+) -> Result<OpResult> {
+    let first = cx.update(|cx| Workspace::dispatch(Op::Thread(op), cx));
+    let stop =
+        cx.update(|cx| Workspace::dispatch(Op::Thread(ThreadOp::Stop { id: other.clone() }), cx));
+    drive(&first, cx);
+    let result = first.await;
+    drive(&stop, cx);
+    stop.await.unwrap();
+    stop_and_wait(id, cx).await;
+    let _ = pending.await;
+    result
+}
+
+async fn stuck_send_with(
+    cx: &mut TestAppContext,
+    name: &str,
+    op: impl FnOnce(&ThreadId) -> ThreadOp,
+) -> Result<OpResult> {
+    let fixture = Fixture::new(cx).await;
+    let ready = fixture.dir.path().join("ready");
+    let stuck = never_reads(&fixture, name, &ready);
+    let (id, _reap) = started(&fixture, &stuck, cx).await;
+    let _ = wait_for_file(&ready, "ready", cx);
+    let (other, _other_reap) = started(&fixture, program(), cx).await;
+    let pending = dispatch_send(&id, &"x".repeat(256 * 1024), cx);
+    wait_until_send_blocks(&id, cx).await;
+    let result = stop_other_while(&id, &other, op(&id), pending, cx).await;
+    drop(fixture);
+    result
 }
 
 #[gpui::test]
@@ -660,4 +721,60 @@ async fn start_again_beside_a_wake_starts_one_program_and_keeps_the_text(cx: &mu
     assert_eq!(started_count(&kinds_of(&id, cx).await), 2);
     stop_and_wait(&id, cx).await;
     drop(fixture);
+}
+
+#[gpui::test]
+async fn a_stuck_send_does_not_freeze_mark_read_or_stop(cx: &mut TestAppContext) {
+    let result = stuck_send_with(cx, "never-reads", |id| ThreadOp::MarkRead {
+        id: id.clone(),
+    })
+    .await;
+    result.unwrap();
+}
+
+#[gpui::test]
+async fn a_stuck_send_that_woke_a_resting_thread_does_not_freeze_mark_read_or_stop(
+    cx: &mut TestAppContext,
+) {
+    let fixture = Fixture::new(cx).await;
+    let ready = fixture.dir.path().join("ready");
+    let stuck = never_reads(&fixture, "never-reads-resting", &ready);
+    let (id, _reap) = started(&fixture, &stuck, cx).await;
+    let fixture = crash_restart(fixture, cx).await;
+    assert_eq!(thread(&id, cx).await.status, ThreadStatus::Idle);
+    let (other, _other_reap) = started(&fixture, program(), cx).await;
+    let (release, _entered) =
+        super::acp::hold_step(&fixture, crate::workspace::Hold::EventSaved, cx);
+    let pending = dispatch_send(&id, &"x".repeat(256 * 1024), cx);
+    let _ = wait_for_file(&ready, "ready", cx);
+    cx.update(|cx| {
+        fixture.workspace.update(cx, |workspace, _| {
+            workspace.holds.remove(&crate::workspace::Hold::EventSaved);
+            workspace
+                .hold_reached
+                .remove(&crate::workspace::Hold::EventSaved);
+        });
+    });
+    let _ = release.try_send(());
+    wait_for_status(&id, ThreadStatus::Active, cx).await;
+    wait_until_send_blocks(&id, cx).await;
+    let result = stop_other_while(
+        &id,
+        &other,
+        ThreadOp::MarkRead { id: id.clone() },
+        pending,
+        cx,
+    )
+    .await;
+    result.unwrap();
+    drop(fixture);
+}
+
+#[gpui::test]
+async fn a_stuck_send_does_not_freeze_start_again_or_stop(cx: &mut TestAppContext) {
+    let result = stuck_send_with(cx, "never-reads-again", |id| ThreadOp::StartAgain {
+        id: id.clone(),
+    })
+    .await;
+    assert!(matches!(result, Err(OpError::Invalid(_))), "{result:?}");
 }

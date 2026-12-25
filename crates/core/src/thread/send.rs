@@ -90,8 +90,9 @@ pub(crate) async fn type_text(
     if handle.link(id)? == kg_domain::Link::Acp {
         return prompt(handle, id, text, Vec::new(), origin).await;
     }
-    let _gate = resting::gate(handle, id).await?;
-    resting::start_if_resting(handle, id).await?;
+    let order = handle.read_thread(id, |thread| thread.sends.clone())?;
+    let _order = order.lock_owned().await;
+    resting::wake(handle, id).await?;
     terminal::send(handle, id.clone(), text, origin).await
 }
 
@@ -128,13 +129,14 @@ pub(super) async fn terminal_op(
     }
     let wakes =
         terminal.is_none() && matches!(&op, ThreadOp::Input { .. } | ThreadOp::Paste { .. });
-    let _gate = if wakes {
-        Some(resting::gate(handle, &id).await?)
+    let _order = if wakes {
+        let order = handle.read_thread(&id, |thread| thread.sends.clone())?;
+        Some(order.lock_owned().await)
     } else {
         None
     };
     if wakes {
-        resting::start_if_resting(handle, &id).await?;
+        resting::wake(handle, &id).await?;
     }
     terminal::run(handle, &id, terminal, op)
 }

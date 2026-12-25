@@ -37,6 +37,7 @@ pub struct Thread {
     pub(crate) forks: kg_domain::Forks,
     pub(crate) resting: bool,
     pub(crate) wake: Arc<tokio::sync::Mutex<()>>,
+    pub(crate) sends: Arc<tokio::sync::Mutex<()>>,
 }
 
 impl Thread {
@@ -59,6 +60,7 @@ impl Thread {
             forks: kg_domain::Forks::None,
             resting: false,
             wake: Arc::new(tokio::sync::Mutex::new(())),
+            sends: Arc::new(tokio::sync::Mutex::new(())),
         }
     }
 

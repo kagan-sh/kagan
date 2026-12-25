@@ -74,7 +74,7 @@ pub(crate) async fn edit_sent(
     super::queue::edit_ready(handle, &id)?;
     edit_target(handle, &id, seq, &text).await?;
     let stops = super::queue::hold_for_edit(handle, &id)?;
-    let _gate = if super::resting::is_resting(handle, &id)? {
+    let gate = if super::resting::is_resting(handle, &id)? {
         match super::resting::gate(handle, &id).await {
             Ok(gate) => Some(gate),
             Err(error) => {
@@ -107,6 +107,7 @@ pub(crate) async fn edit_sent(
         return abandon_edit(handle, &id, stops, was_running, was_resting, None).await;
     }
     super::resting::clear(handle, &id).await?;
+    drop(gate);
     match waited.recv().await {
         Ok(EditOutcome::Opened) => {
             release_edit(handle, &id).await;
