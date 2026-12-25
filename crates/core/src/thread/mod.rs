@@ -227,7 +227,7 @@ pub(crate) async fn dispatch_thread(
             text,
             message,
             attachments,
-        } => queue::steer(handle, &id, text, attachments, message).await,
+        } => send::steer(handle, &id, text, attachments, message).await,
         ThreadOp::Queue { id } => queue::list(handle, &id),
         ThreadOp::EditQueued { id, message, text } => queue::edit(handle, &id, message, text).await,
         ThreadOp::Unqueue { id, message } => queue::remove(handle, &id, message).await,

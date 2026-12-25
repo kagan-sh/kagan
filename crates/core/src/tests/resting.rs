@@ -7,7 +7,7 @@ use kg_domain::*;
 use crate::Workspace;
 use crate::thread::resting::resume_threads;
 
-use super::acp::{Agent, holding, said, send, started as started_chat, turn, users};
+use super::acp::{Agent, holding, said, send, started as started_chat, steer_text, turn, users};
 use super::{
     Fixture, answer_approve, archive, dispatch_delete, dispatch_send, drive, events, finish_quit,
     first_approval, kinds_of, op, pid_of, program, script, sent_text, started, stop, stop_and_wait,
@@ -220,17 +220,7 @@ async fn steer_wakes_a_resting_chat(cx: &mut TestAppContext) {
     let id = started_chat(&fixture, &agent, cx).await;
     let fixture = crash_restart(fixture, cx).await;
     assert_eq!(thread(&id, cx).await.status, ThreadStatus::Idle);
-    let steered = op(
-        Op::Thread(ThreadOp::Steer {
-            id: id.clone(),
-            text: Some("now".into()),
-            message: None,
-            attachments: Vec::new(),
-        }),
-        cx,
-    )
-    .await
-    .unwrap();
+    let steered = steer_text(&id, "now", cx).await;
     assert!(matches!(steered, OpResult::Text(_)), "{steered:?}");
     wait_for(&id, |kinds| users(kinds) == ["now"], cx).await;
     assert_eq!(started_count(&kinds_of(&id, cx).await), 2);

@@ -5,7 +5,7 @@ use crate::workspace::WorkspaceHandle;
 
 use super::{acp, queue, resting, terminal};
 
-pub(crate) async fn prompt(
+async fn prompt(
     handle: &WorkspaceHandle,
     id: &ThreadId,
     text: &str,
@@ -29,6 +29,46 @@ pub(crate) async fn prompt(
         }
     }
     acp::prompt(handle, id, text, attachments, origin).await
+}
+
+pub(crate) async fn steer(
+    handle: &WorkspaceHandle,
+    id: &ThreadId,
+    text: Option<String>,
+    attachments: Vec<kg_domain::Attachment>,
+    message: Option<u64>,
+) -> Result<OpResult> {
+    queue::chat(handle, id)?;
+    let open = handle.read_thread(id, |thread| thread.turn.open())?;
+    if !open && !queue::draining(handle, id) {
+        return match (text, message) {
+            (Some(text), _) => prompt(handle, id, &text, attachments, None).await,
+            (None, Some(message)) => {
+                let (at, row) = queue::take_for_send(handle, id, message)?;
+                queue::send_row(handle, id, at, row).await
+            }
+            (None, None) => Err(nothing_to_steer()),
+        };
+    }
+    match (text, message) {
+        (Some(text), _) => _ = queue::hold(handle, id, text, attachments, None, queue::At::Front)?,
+        (None, Some(message)) => queue::promote(handle, id, message)?,
+        (None, None) => return Err(nothing_to_steer()),
+    }
+    queue::save(handle, id).await?;
+    queue::changed(handle, id)?;
+    if open && acp::cancel(handle, id).await.is_err() {
+        queue::drain(handle, id).await;
+    }
+    Ok(OpResult::Text(if open {
+        "Steering: the reply is cancelled and this message sends next.".into()
+    } else {
+        "Steering: this message sends next.".into()
+    }))
+}
+
+fn nothing_to_steer() -> OpError {
+    OpError::Invalid("steer needs text or a waiting message".into())
 }
 
 pub(crate) async fn type_text(

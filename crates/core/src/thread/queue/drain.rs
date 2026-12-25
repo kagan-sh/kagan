@@ -1,53 +1,11 @@
-use kg_domain::{OpError, OpResult, QueuedMessage, ThreadId};
+use kg_domain::{OpResult, QueuedMessage, ThreadId};
 
 use crate::host::database::Result;
-use crate::thread::acp::{self, cancel};
-use crate::thread::send;
+use crate::thread::acp::prompt;
 use crate::workspace::{Hold, WorkspaceHandle};
 
-use super::rows::{At, Next};
-use super::{changed, chat, draining, hold, promote, release, restore, save, take_for_send};
-
-/// Sends a message now. The agent's reply is cancelled, because ACP has no way to add to a turn
-/// that already runs, and the message is sent first when that turn ends.
-pub(crate) async fn steer(
-    handle: &WorkspaceHandle,
-    id: &ThreadId,
-    text: Option<String>,
-    attachments: Vec<kg_domain::Attachment>,
-    message: Option<u64>,
-) -> Result<OpResult> {
-    chat(handle, id)?;
-    let open = handle.read_thread(id, |thread| thread.turn.open())?;
-    if !open && !draining(handle, id) {
-        // No reply to cancel, so this is an ordinary send.
-        return match (text, message) {
-            (Some(text), _) => send::prompt(handle, id, &text, attachments, None).await,
-            (None, Some(message)) => {
-                let (at, row) = take_for_send(handle, id, message)?;
-                send_row(handle, id, at, row).await
-            }
-            (None, None) => Err(nothing_to_steer()),
-        };
-    }
-    match (text, message) {
-        (Some(text), _) => _ = hold(handle, id, text, attachments, None, At::Front)?,
-        (None, Some(message)) => promote(handle, id, message)?,
-        (None, None) => return Err(nothing_to_steer()),
-    }
-    save(handle, id).await?;
-    changed(handle, id)?;
-    // A reply that ended between the check above and this cancel drained on its own way out, so a
-    // refused cancel is the one case where the front still waits for a turn end.
-    if open && cancel(handle, id).await.is_err() {
-        drain(handle, id).await;
-    }
-    Ok(OpResult::Text(if open {
-        "Steering: the reply is cancelled and this message sends next.".into()
-    } else {
-        "Steering: this message sends next.".into()
-    }))
-}
+use super::rows::Next;
+use super::{changed, release, restore, save};
 
 /// Sends the oldest waiting message, once. The row leaves the queue, and its removal reaches the
 /// store, before the prompt goes, so a crash in between loses the message rather than sending it
@@ -88,7 +46,7 @@ pub(crate) async fn drain(handle: &WorkspaceHandle, id: &ThreadId) {
     }
 }
 
-async fn send_row(
+pub(crate) async fn send_row(
     handle: &WorkspaceHandle,
     id: &ThreadId,
     at: usize,
@@ -108,7 +66,7 @@ async fn send_row(
     let text = row.text.clone();
     let attachments = row.attachments.clone();
     let origin = row.origin.clone();
-    match acp::prompt(handle, id, &text, attachments, origin).await {
+    match prompt(handle, id, &text, attachments, origin).await {
         Ok(result) => Ok(result),
         Err(error) => {
             restore(handle, id, at, row);
@@ -117,8 +75,4 @@ async fn send_row(
             Err(error)
         }
     }
-}
-
-fn nothing_to_steer() -> OpError {
-    OpError::Invalid("steer needs text or a waiting message".into())
 }

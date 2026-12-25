@@ -31,7 +31,7 @@ pub(super) enum Next {
 }
 
 #[derive(Clone, Copy)]
-pub(super) enum At {
+pub(crate) enum At {
     End,
     Front,
 }

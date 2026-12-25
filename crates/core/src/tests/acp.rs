@@ -3464,6 +3464,20 @@ pub(super) async fn send(id: &ThreadId, text: &str, cx: &mut TestAppContext) {
     .unwrap();
 }
 
+pub(super) async fn steer_text(id: &ThreadId, text: &str, cx: &mut TestAppContext) -> OpResult {
+    op(
+        Op::Thread(ThreadOp::Steer {
+            id: id.clone(),
+            text: Some(text.into()),
+            message: None,
+            attachments: Vec::new(),
+        }),
+        cx,
+    )
+    .await
+    .unwrap()
+}
+
 // What `kg thread send` sends, which is the op a person or an agent reaches for.
 pub(super) async fn said(id: &ThreadId, text: &str, cx: &mut TestAppContext) -> OpResult {
     op(
@@ -3625,17 +3639,7 @@ async fn steer_cancels_the_reply_and_sends_the_steered_text_next(cx: &mut TestAp
     let agent = Agent::new(&["ses_steer"], &[holding(), turn(&["b"], "end_turn")]);
     let id = started(&fixture, &agent, cx).await;
     send(&id, "one", cx).await;
-    let steered = op(
-        Op::Thread(ThreadOp::Steer {
-            id: id.clone(),
-            text: Some("now".into()),
-            message: None,
-            attachments: Vec::new(),
-        }),
-        cx,
-    )
-    .await
-    .unwrap();
+    let steered = steer_text(&id, "now", cx).await;
     assert!(matches!(steered, OpResult::Text(_)), "{steered:?}");
     let kinds = wait_for(
         &id,
