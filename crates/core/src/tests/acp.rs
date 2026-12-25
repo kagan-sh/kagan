@@ -6170,7 +6170,7 @@ fn wait_step(
     }
 }
 
-fn hold_step(
+pub(super) fn hold_step(
     fixture: &Fixture,
     which: crate::workspace::Hold,
     cx: &mut TestAppContext,

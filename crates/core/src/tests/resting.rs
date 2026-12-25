@@ -609,18 +609,7 @@ async fn start_again_beside_a_wake_starts_one_program_and_keeps_the_text(cx: &mu
     let reader = reader(fixture.dir.path(), "read-lines", &out);
     let (id, _reap) = started(&fixture, &reader, cx).await;
     let fixture = crash_restart(fixture, cx).await;
-    let (release, held) = async_channel::bounded(4);
-    let (reached, entered) = async_channel::bounded(4);
-    cx.update(|cx| {
-        fixture.workspace.update(cx, |workspace, _| {
-            workspace
-                .holds
-                .insert(crate::workspace::Hold::Restart, held);
-            workspace
-                .hold_reached
-                .insert(crate::workspace::Hold::Restart, reached);
-        });
-    });
+    let (release, entered) = super::acp::hold_step(&fixture, crate::workspace::Hold::Restart, cx);
     let first = dispatch_send(&id, "one", cx);
     entered.recv().await.unwrap();
     let second = cx
