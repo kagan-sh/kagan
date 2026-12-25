@@ -462,11 +462,16 @@ mod tests {
     fn refuses_single_quoted_kg_command_on_windows() {
         let asking = Asking::default();
         let opts = options();
-        let call = command_call(
-            "kg thread rename thr_1 'x --connect=127.0.0.1:9999 y'",
-            Some(ToolKind::Execute),
-        );
-        assert!(!auto_allows(&asking, &opts, &call));
+        for command in [
+            "kg thread rename thr_1 'x y'",
+            concat!(
+                "kg thread list --con\u{201c}\u{201d}ne",
+                "ct=127.0.0.1:9999"
+            ),
+        ] {
+            let call = command_call(command, Some(ToolKind::Execute));
+            assert!(!auto_allows(&asking, &opts, &call), "{command}");
+        }
     }
 
     #[test]
