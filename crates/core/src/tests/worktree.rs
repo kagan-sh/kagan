@@ -111,7 +111,7 @@ async fn set_density(cx: &mut TestAppContext) {
 }
 
 #[cfg(unix)]
-async fn start_remove(
+fn start_remove(
     cwd: &std::path::Path,
     program: std::path::PathBuf,
     marker: &std::path::Path,
@@ -679,8 +679,7 @@ async fn a_slow_worktree_removal_does_not_hold_other_requests(cx: &mut TestAppCo
         &environment_id,
         "the removal never reached git",
         cx,
-    )
-    .await;
+    );
     set_density(cx).await;
     assert!(folder.exists(), "{}", folder.display());
     std::fs::write(&release, "go").unwrap();
@@ -788,8 +787,7 @@ async fn a_slow_refusal_status_does_not_hold_other_requests(cx: &mut TestAppCont
         &environment_id,
         "the refusal status never started",
         cx,
-    )
-    .await;
+    );
     set_density(cx).await;
     assert!(
         !done.exists(),
