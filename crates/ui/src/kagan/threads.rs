@@ -176,8 +176,8 @@ impl Kagan {
         self.sidebar.update(cx, |sidebar, _| sidebar.choose(None));
         self.shown_changed(window, cx);
         self.note_shown(cx);
-        dispatch::logged(Op::Thread(ThreadOp::MarkRead { id: id.clone() }), cx);
         dispatch::wake_shown(&id, cx);
+        dispatch::logged(Op::Thread(ThreadOp::MarkRead { id }), cx);
         cx.notify();
     }
 
