@@ -132,8 +132,7 @@ pub(crate) async fn remove_project(
     id: ProjectId,
     mut expected: Vec<kg_domain::ThreadId>,
 ) -> Result<kg_domain::OpResult> {
-    let (database, removing) =
-        handle.update(|workspace, _| (workspace.database.clone(), workspace.removing.clone()))?;
+    let database = handle.database()?;
     let lookup = id.clone();
     let (project, threads, environments) = database
         .call(move |store| {
@@ -155,17 +154,16 @@ pub(crate) async fn remove_project(
             "the project's threads changed; remove it again".into(),
         ));
     }
-    if environments
-        .iter()
-        .any(|environment| removing.contains(&environment.id))
-    {
-        return Err(OpError::Invalid(
-            "a worktree is still being removed; try again".into(),
-        ));
-    }
     let worktrees: Vec<_> = environments
         .into_iter()
         .filter(|environment| environment.provider == kg_domain::EnvironmentProvider::Worktree)
+        .collect();
+    let _removing = crate::environment::Removing::take_all(
+        handle,
+        worktrees.iter().map(|environment| environment.id.clone()),
+    )?;
+    let worktrees: Vec<_> = worktrees
+        .into_iter()
         .map(|mut environment| {
             environment.status = kg_domain::EnvironmentStatus::Destroyed;
             environment.retire_at = None;
@@ -180,11 +178,6 @@ pub(crate) async fn remove_project(
             Ok(worktrees)
         })
         .await?;
-    handle.update(|workspace, _| {
-        workspace
-            .removing
-            .extend(worktrees.iter().map(|environment| environment.id.clone()));
-    })?;
     let mut failures = remove_worktrees(handle, &project.path, worktrees).await?;
     let at = handle.time()?;
     let lookup = id.clone();
@@ -233,7 +226,6 @@ async fn remove_worktrees(
         if let Some(reason) = refusal.as_deref() {
             failures.push(format!("{}: {reason}", environment.path.display()));
         }
-        let _removing = crate::environment::Removing::hold(handle, environment.id.clone());
         crate::environment::finish_removal(handle, environment, outcome, refusal.as_deref())
             .await?;
     }

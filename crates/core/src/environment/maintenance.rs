@@ -15,23 +15,42 @@ use super::{REMOVE_LIMIT, git, git_within, personal, script};
 
 pub(crate) struct Removing {
     handle: WorkspaceHandle,
-    id: EnvironmentId,
+    ids: Vec<EnvironmentId>,
 }
 
 impl Removing {
     pub(crate) fn take(handle: &WorkspaceHandle, id: EnvironmentId) -> Result<Self> {
-        if !handle.update(|workspace, _| workspace.removing.insert(id.clone()))? {
+        Self::take_all(handle, [id])
+    }
+
+    pub(crate) fn take_all(
+        handle: &WorkspaceHandle,
+        ids: impl IntoIterator<Item = EnvironmentId>,
+    ) -> Result<Self> {
+        let ids: Vec<_> = ids.into_iter().collect();
+        let claimed = handle.update(|workspace, _| {
+            if ids.iter().any(|id| workspace.removing.contains(id)) {
+                return false;
+            }
+            workspace.removing.extend(ids.iter().cloned());
+            true
+        })?;
+        if !claimed {
             return Err(OpError::Invalid(
-                "environment is being removed; try again when removal finishes".into(),
+                "environment is busy; try again later".into(),
             ));
         }
-        Ok(Self::hold(handle, id))
+        Ok(Self::hold_all(handle, ids))
     }
 
     pub(crate) fn hold(handle: &WorkspaceHandle, id: EnvironmentId) -> Self {
+        Self::hold_all(handle, vec![id])
+    }
+
+    fn hold_all(handle: &WorkspaceHandle, ids: Vec<EnvironmentId>) -> Self {
         Self {
             handle: handle.clone(),
-            id,
+            ids,
         }
     }
 }
@@ -39,7 +58,9 @@ impl Removing {
 impl Drop for Removing {
     fn drop(&mut self) {
         let _ = self.handle.update(|workspace, _| {
-            workspace.removing.remove(&self.id);
+            for id in &self.ids {
+                workspace.removing.remove(id);
+            }
         });
     }
 }
@@ -231,8 +252,18 @@ fn remove_worktree(project: &Path, path: &Path) -> Result<()> {
     };
     match remove() {
         Err(error) if dirty(&error) => {
+            let missing =
+                crate::host::git::git_within(path, &["ls-files", "-d", "-z"], REMOVE_LIMIT)?;
             let _ = crate::host::git::git_within(path, &["checkout-index", "-a"], REMOVE_LIMIT);
-            remove()
+            match remove() {
+                Err(error) => {
+                    for name in missing.split_terminator('\0') {
+                        let _ = std::fs::remove_file(path.join(name));
+                    }
+                    Err(error)
+                }
+                other => other,
+            }
         }
         other => other,
     }

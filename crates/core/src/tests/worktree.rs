@@ -16,8 +16,8 @@ use super::{
 #[cfg(unix)]
 use super::{
     GitTrack, approve_setup, archive, consent, events, fake_program, project_threads,
-    refused_worktree, run_in, stop_and_wait, tracks_upstream, unarchive, worktree_count,
-    worktree_run,
+    refused_worktree, run_in, slow_git_status, stop_and_wait, tracks_upstream, unarchive,
+    worktree_count, worktree_run,
 };
 #[cfg(unix)]
 use super::{error_rows, stop_archive_and_settle};
@@ -61,27 +61,6 @@ async fn half_deleted_worktree(
     std::fs::remove_file(folder.path.join("kept-marker")).unwrap();
     std::fs::remove_file(folder.path.join("removed.txt")).unwrap();
     (repo, environment_id, folder)
-}
-
-#[cfg(unix)]
-fn slow_git_status(
-    repo: &std::path::Path,
-    marker: &std::path::Path,
-    done: &std::path::Path,
-    release: &std::path::Path,
-) -> std::path::PathBuf {
-    let name = "git-slow-status.sh";
-    fake_program(
-        repo,
-        name,
-        &format!(
-            "case \" $* \" in *\" status --porcelain -uall \"*) : > '{}'; i=0; while [ ! -f '{}' ] && [ \"$i\" -lt 100 ]; do sleep 0.02; i=$((i+1)); done; : > '{}';; esac\nexec git \"$@\"",
-            marker.display(),
-            release.display(),
-            done.display()
-        ),
-    );
-    repo.join(name)
 }
 
 #[cfg(unix)]
@@ -623,17 +602,11 @@ async fn a_slow_worktree_removal_outlasts_the_git_limit(cx: &mut TestAppContext)
     let folder = environment_of(&environment_id, cx).await.path;
     std::fs::remove_file(folder.join("kept-marker")).unwrap();
     let program = repo.join("git-slow-remove.sh");
-    std::fs::write(
-        &program,
-        "#!/bin/sh\ncase \" $* \" in *\" worktree remove \"*) sleep 0.6;; esac\nexec git \"$@\"\n",
-    )
-    .unwrap();
-    {
-        use std::os::unix::fs::PermissionsExt as _;
-        let mut permissions = std::fs::metadata(&program).unwrap().permissions();
-        permissions.set_mode(0o755);
-        std::fs::set_permissions(&program, permissions).unwrap();
-    }
+    fake_program(
+        &repo,
+        "git-slow-remove.sh",
+        "case \" $* \" in *\" worktree remove \"*) sleep 0.6;; esac\nexec git \"$@\"",
+    );
     crate::host::git::set_program(&repo, "git", Some(program));
     crate::host::git::set_limit(&repo, Some(std::time::Duration::from_millis(200)));
     let result = op(
@@ -737,6 +710,37 @@ async fn a_half_deleted_worktree_with_a_changed_file_is_still_refused(cx: &mut T
 
 #[cfg(unix)]
 #[gpui::test]
+async fn a_refused_removal_keeps_deleted_files_deleted(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let repo = repo_dir(&fixture);
+    empty_repo(&repo);
+    commit_file(&repo, "removed.txt", "base\n");
+    commit_file(&repo, ".kagan/setup", "touch kept-marker\n");
+    approve_setup(&fixture, cx).await;
+    let started = expect_thread(worktree_run(&fixture, Some("notes"), None), cx).await;
+    let environment_id = started.environment_id.clone().unwrap();
+    let folder = stop_archive_and_settle(&started.id, &environment_id, cx).await;
+    assert_eq!(folder.status, EnvironmentStatus::Error, "{folder:?}");
+    std::fs::remove_file(folder.path.join("kept-marker")).unwrap();
+    std::fs::remove_file(folder.path.join("removed.txt")).unwrap();
+    std::fs::write(folder.path.join(".kagan/setup"), "changed\n").unwrap();
+    let error = op(
+        Op::Environment(EnvironmentOp::Remove { id: environment_id }),
+        cx,
+    )
+    .await
+    .unwrap_err();
+    assert!(error.to_string().contains(".kagan/setup"), "{error}");
+    assert!(
+        !folder.path.join("removed.txt").exists(),
+        "a refused removal restored a deleted file"
+    );
+    assert!(folder.path.exists(), "{folder:?}");
+    drop(fixture);
+}
+
+#[cfg(unix)]
+#[gpui::test]
 async fn a_half_deleted_worktree_without_a_git_file_can_be_removed_again(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let (repo, environment_id, folder) = half_deleted_worktree(&fixture, cx).await;
@@ -827,7 +831,7 @@ async fn two_quick_remove_retries_run_one_removal(cx: &mut TestAppContext) {
         "{first:?} {second:?}"
     );
     let error = first.err().or_else(|| second.err()).unwrap();
-    assert!(error.to_string().contains("being removed"), "{error}");
+    assert!(error.to_string().contains("environment is busy"), "{error}");
     assert!(!folder.exists(), "{}", folder.display());
     let gone = environment_of(&environment_id, cx).await;
     assert_eq!(gone.status, EnvironmentStatus::Destroyed, "{gone:?}");

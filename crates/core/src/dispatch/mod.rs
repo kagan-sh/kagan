@@ -83,8 +83,7 @@ pub(crate) async fn execute(
         Op::Program(op) => program_op(handle, &database, op, requester).await,
         Op::Env(op) => crate::host::variables::run(handle, op, requester).await,
         Op::Environment(EnvironmentOp::SetBase { id, base }) => {
-            let runtime = handle.runtime()?;
-            let result = crate::environment::set_base(&database, &runtime, id, base).await?;
+            let result = crate::environment::set_base(handle, id, base).await?;
             handle.refresh().await?;
             Ok(result)
         }

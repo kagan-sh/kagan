@@ -14,7 +14,7 @@ use super::{
 };
 #[cfg(unix)]
 use super::{
-    archive, empty_repo, fake_program, hold_run, remove_project, repo_dir, stop_and_wait,
+    archive, empty_repo, hold_run, remove_project, repo_dir, slow_git_status, stop_and_wait,
     worktree_run,
 };
 
@@ -545,18 +545,8 @@ async fn a_slow_project_removal_does_not_hold_other_requests(cx: &mut TestAppCon
     let marker = repo.join("status.marker");
     let done = repo.join("status.done");
     let release = repo.join("status.release");
-    let name = "git-slow-project.sh";
-    fake_program(
-        &repo,
-        name,
-        &format!(
-            "case \" $* \" in *\" status --porcelain -uall \"*) : > '{}'; i=0; while [ ! -f '{}' ] && [ \"$i\" -lt 100 ]; do sleep 0.02; i=$((i+1)); done; : > '{}';; esac\nexec git \"$@\"",
-            marker.display(),
-            release.display(),
-            done.display()
-        ),
-    );
-    crate::host::git::set_program(&folder, "git", Some(repo.join(name)));
+    let script = slow_git_status(&repo, &marker, &done, &release);
+    crate::host::git::set_program(&folder, "git", Some(script));
     let removing = remove_project(&fixture, cx);
     cx.run_until_parked();
     let (approval, _) = pending_delete(cx);
@@ -717,6 +707,62 @@ async fn a_run_reserves_its_project_before_the_run_starts(cx: &mut TestAppContex
 }
 
 #[cfg(unix)]
+#[gpui::test]
+async fn start_again_is_refused_while_its_project_is_being_removed(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let repo = repo_dir(&fixture);
+    empty_repo(&repo);
+    let (_, folder) = stopped_worktree(&fixture, "first", cx).await;
+    let (id, _reap) = started(&fixture, program(), cx).await;
+    stop_and_wait(&id, cx).await;
+    let release = hold_removal(&fixture, cx);
+    let removing = remove_project(&fixture, cx);
+    cx.run_until_parked();
+    let (approval, _) = pending_delete(cx);
+    answer_approve(approval, cx).await;
+    cx.run_until_parked();
+    let error = op(Op::Thread(ThreadOp::StartAgain { id: id.clone() }), cx)
+        .await
+        .unwrap_err();
+    assert!(error.to_string().contains("being removed"), "{error}");
+    release.try_send(()).unwrap();
+    removing.await.unwrap();
+    wait_until_gone(&folder, cx);
+}
+
+#[cfg(unix)]
+#[gpui::test]
+async fn two_concurrent_project_removals_keep_the_first_claim(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let repo = repo_dir(&fixture);
+    empty_repo(&repo);
+    let (_, folder) = stopped_worktree(&fixture, "first", cx).await;
+    let release = hold_removal(&fixture, cx);
+    let first = remove_project(&fixture, cx);
+    cx.run_until_parked();
+    let (approval, _) = pending_delete(cx);
+    answer_approve(approval, cx).await;
+    cx.run_until_parked();
+    let second = remove_project(&fixture, cx);
+    cx.run_until_parked();
+    let (approval, _) = pending_delete(cx);
+    answer_approve(approval, cx).await;
+    let error = second.await.unwrap_err();
+    assert!(
+        error.to_string().contains("this project is being removed"),
+        "{error}"
+    );
+    assert!(
+        fixture.workspace.read_with(cx, |workspace, _| {
+            workspace.removing_projects.contains(&fixture.project)
+        }),
+        "the second request cleared the first removal's claim"
+    );
+    release.try_send(()).unwrap();
+    first.await.unwrap();
+    wait_until_gone(&folder, cx);
+}
+
 #[gpui::test]
 async fn a_run_after_the_removal_began_is_refused(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;

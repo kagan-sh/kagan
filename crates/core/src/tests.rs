@@ -2012,6 +2012,27 @@ fn fake_program(dir: &std::path::Path, name: &str, body: &str) {
     std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
 }
 
+#[cfg(unix)]
+fn slow_git_status(
+    repo: &std::path::Path,
+    marker: &std::path::Path,
+    done: &std::path::Path,
+    release: &std::path::Path,
+) -> std::path::PathBuf {
+    let name = "git-slow-status.sh";
+    fake_program(
+        repo,
+        name,
+        &format!(
+            "case \" $* \" in *\" status --porcelain -uall \"*) : > '{}'; i=0; while [ ! -f '{}' ] && [ \"$i\" -lt 100 ]; do sleep 0.02; i=$((i+1)); done; : > '{}';; esac\nexec git \"$@\"",
+            marker.display(),
+            release.display(),
+            done.display()
+        ),
+    );
+    repo.join(name)
+}
+
 fn idle_thread(id: &str, project: ProjectId) -> Thread {
     Thread {
         link: kg_domain::Link::Terminal,

@@ -84,6 +84,7 @@ pub(super) async fn unarchive(
     id: ThreadId,
 ) -> Result<OpResult> {
     let record = handle.read_thread(&id, |thread| thread.record.clone())?;
+    handle.refuse_removing_project(&record.project_id)?;
     if let Some(owner) = &record.lifecycle_owner_thread_id
         && handle.read_thread(owner, |thread| thread.record.archived_at.is_some())?
     {

@@ -2,7 +2,7 @@ use std::future::Future;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
-use kg_domain::{EventKind, Link, OpError, OpResult, PluginKeymap, ThreadId, Timestamp};
+use kg_domain::{EventKind, Link, OpError, OpResult, PluginKeymap, ProjectId, ThreadId, Timestamp};
 
 use crate::bus::WorkspaceEvent;
 use crate::common::{closed, id, missing};
@@ -117,6 +117,13 @@ impl WorkspaceHandle {
 
     pub(crate) fn time(&self) -> Result<Timestamp> {
         self.read(|workspace, _| workspace.clock_now())
+    }
+
+    pub(crate) fn refuse_removing_project(&self, id: &ProjectId) -> Result<()> {
+        if self.read(|workspace, _| workspace.removing_projects.contains(id))? {
+            return Err(OpError::Invalid("this project is being removed".into()));
+        }
+        Ok(())
     }
 
     pub(crate) fn thread(&self, id: &ThreadId) -> Result<Thread> {
