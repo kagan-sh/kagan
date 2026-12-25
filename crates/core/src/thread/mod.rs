@@ -68,6 +68,31 @@ use send::terminal_op;
 
 use archive::{archive, delete, delete_archived, delete_archived_many, unarchive};
 
+async fn wake_shown_now(handle: &WorkspaceHandle, id: &ThreadId) -> Result<()> {
+    if resting::is_resting(handle, id)? {
+        let _order = send::wake_ready(handle, id).await?;
+        Ok(())
+    } else {
+        resting::wake(handle, id).await.map(|_| ())
+    }
+}
+
+impl WorkspaceHandle {
+    pub fn wake_shown(&self, id: &ThreadId) -> RuntimeTask<Result<()>> {
+        let id = id.clone();
+        let (done, waiting) = tokio::sync::oneshot::channel();
+        self.spawn(move |handle| async move {
+            let _ = done.send(wake_shown_now(&handle, &id).await);
+        })
+        .detach();
+        self.spawn(move |_| async move {
+            waiting
+                .await
+                .map_err(|_| crate::common::closed("workspace closed"))?
+        })
+    }
+}
+
 // The thread reads that wait for something to happen: an event, a turn's end, an edit, or a continue.
 pub(crate) fn blocking(
     handle: &WorkspaceHandle,

@@ -1,13 +1,12 @@
 use std::collections::BTreeSet;
 
-use kg_domain::{Link, ThreadId};
+use kg_domain::ThreadId;
 use kg_store::Store;
 use serde_json::Value;
 use tokio::sync::OwnedMutexGuard;
 
-use crate::common::{closed, missing};
+use crate::common::missing;
 use crate::host::database::Result;
-use crate::runtime::RuntimeTask;
 use crate::workspace::WorkspaceHandle;
 
 const RESUME_THREADS: &str = "resume-threads";
@@ -131,37 +130,4 @@ pub(crate) async fn wake(handle: &WorkspaceHandle, id: &ThreadId) -> Result<Wake
     }
     start_again_cleared(handle, id).await?;
     Ok(Wake::Started)
-}
-
-pub(crate) async fn wake_ready(
-    handle: &WorkspaceHandle,
-    id: &ThreadId,
-) -> Result<OwnedMutexGuard<()>> {
-    let order = handle.read_thread(id, |thread| thread.sends.clone())?;
-    let guard = order.lock_owned().await;
-    if wake(handle, id).await? == Wake::Started && handle.link(id)? == Link::Terminal {
-        super::terminal::ready(handle, id).await?;
-    }
-    Ok(guard)
-}
-
-async fn wake_shown_now(handle: &WorkspaceHandle, id: &ThreadId) -> Result<()> {
-    if is_resting(handle, id)? {
-        let _order = wake_ready(handle, id).await?;
-        Ok(())
-    } else {
-        wake(handle, id).await.map(|_| ())
-    }
-}
-
-impl WorkspaceHandle {
-    pub fn wake_shown(&self, id: &ThreadId) -> RuntimeTask<Result<()>> {
-        let id = id.clone();
-        let (done, waiting) = tokio::sync::oneshot::channel();
-        self.spawn(move |handle| async move {
-            let _ = done.send(wake_shown_now(&handle, &id).await);
-        })
-        .detach();
-        self.spawn(move |_| async move { waiting.await.map_err(|_| closed("workspace closed"))? })
-    }
 }

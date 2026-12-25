@@ -306,11 +306,10 @@ async fn wake_wrapped(
     sent
 }
 
-#[gpui::test]
-async fn sending_waits_for_a_resting_terminal_to_enable_bracketed_paste(cx: &mut TestAppContext) {
-    let sent = wake_wrapped(
+async fn wake_send_wrapped(cx: &mut TestAppContext, pause: &str) -> Vec<String> {
+    wake_wrapped(
         cx,
-        "sleep 0.5",
+        pause,
         |id| ThreadOp::Send {
             id: id.clone(),
             text: Some("first\nsecond".into()),
@@ -318,7 +317,12 @@ async fn sending_waits_for_a_resting_terminal_to_enable_bracketed_paste(cx: &mut
         },
         b"\x1b[200~first\nsecond\x1b[201~\r",
     )
-    .await;
+    .await
+}
+
+#[gpui::test]
+async fn sending_waits_for_a_resting_terminal_to_enable_bracketed_paste(cx: &mut TestAppContext) {
+    let sent = wake_send_wrapped(cx, "sleep 0.5").await;
     assert_eq!(sent, ["first\nsecond"]);
 }
 
@@ -343,17 +347,7 @@ async fn pasting_waits_for_a_resting_terminal_to_enable_bracketed_paste(cx: &mut
 async fn sending_waits_for_a_slow_resting_terminal_to_enable_bracketed_paste(
     cx: &mut TestAppContext,
 ) {
-    let sent = wake_wrapped(
-        cx,
-        "sleep 1.4",
-        |id| ThreadOp::Send {
-            id: id.clone(),
-            text: Some("first\nsecond".into()),
-            file: None,
-        },
-        b"\x1b[200~first\nsecond\x1b[201~\r",
-    )
-    .await;
+    let sent = wake_send_wrapped(cx, "sleep 1.4").await;
     assert_eq!(sent, ["first\nsecond"]);
 }
 

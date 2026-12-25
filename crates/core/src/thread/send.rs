@@ -1,9 +1,24 @@
 use kg_domain::{MessageOrigin, OpError, OpResult, ThreadId, ThreadOp};
+use tokio::sync::OwnedMutexGuard;
 
 use crate::host::database::Result;
 use crate::workspace::WorkspaceHandle;
 
 use super::{acp, queue, resting, terminal};
+
+pub(super) async fn wake_ready(
+    handle: &WorkspaceHandle,
+    id: &ThreadId,
+) -> Result<OwnedMutexGuard<()>> {
+    let order = handle.read_thread(id, |thread| thread.sends.clone())?;
+    let guard = order.lock_owned().await;
+    if resting::wake(handle, id).await? == resting::Wake::Started
+        && handle.link(id)? == kg_domain::Link::Terminal
+    {
+        terminal::ready(handle, id).await?;
+    }
+    Ok(guard)
+}
 
 async fn prompt(
     handle: &WorkspaceHandle,
@@ -90,7 +105,7 @@ pub(crate) async fn type_text(
     if handle.link(id)? == kg_domain::Link::Acp {
         return prompt(handle, id, text, Vec::new(), origin).await;
     }
-    let _order = resting::wake_ready(handle, id).await?;
+    let _order = wake_ready(handle, id).await?;
     terminal::send(handle, id.clone(), text, origin).await
 }
 
@@ -128,7 +143,7 @@ pub(super) async fn terminal_op(
     let wakes =
         terminal.is_none() && matches!(&op, ThreadOp::Input { .. } | ThreadOp::Paste { .. });
     let _order = if wakes {
-        Some(resting::wake_ready(handle, &id).await?)
+        Some(wake_ready(handle, &id).await?)
     } else {
         None
     };
