@@ -50,7 +50,7 @@ fn reader(dir: &std::path::Path, name: &str, out: &std::path::Path) -> String {
         dir,
         name,
         &format!(
-            "while IFS= read -r line; do printf '%s\\n' \"$line\" >> '{}'; done",
+            "printf ready\\n\nwhile IFS= read -r line; do printf '%s\\n' \"$line\" >> '{}'; done",
             out.display()
         ),
     )
@@ -522,7 +522,7 @@ async fn child_on_gate(
         fixture.dir.path(),
         "child",
         &format!(
-            "while [ ! -f '{}' ]; do sleep 0.05; done\nexit 0",
+            "printf ready\\n\nwhile [ ! -f '{}' ]; do sleep 0.05; done\nexit 0",
             gate.display()
         ),
     );
@@ -584,6 +584,51 @@ async fn a_resting_terminal_parent_receives_a_child_notice(cx: &mut TestAppConte
     assert!(lines.contains("exited with code 0"), "{lines:?}");
     assert_eq!(started_count(&kinds_of(&parent, cx).await), 2);
     stop_and_wait(&parent, cx).await;
+    drop(fixture);
+}
+
+#[gpui::test]
+async fn a_send_wakes_a_resting_terminal_after_its_startup_output_settles(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let out = fixture.dir.path().join("lines");
+    let reader = script(
+        fixture.dir.path(),
+        "banner-lines",
+        &format!(
+            "printf 'banner\\n'\nwhile IFS= read -r line; do printf '%s\\n' \"$line\" >> '{}'; done",
+            out.display()
+        ),
+    );
+    let (id, _reap) = started(&fixture, &reader, cx).await;
+    let fixture = crash_restart(fixture, cx).await;
+    let (release, _entered) =
+        super::acp::hold_step(&fixture, crate::workspace::Hold::EventSaved, cx);
+    let sending = dispatch_send(&id, "one", cx);
+    cx.run_until_parked();
+    let frame = super::screen_with(&id, "banner", cx).await;
+    assert!(frame.contains("banner"), "{frame:?}");
+    cx.update(|cx| {
+        fixture.workspace.update(cx, |workspace, _| {
+            workspace.holds.remove(&crate::workspace::Hold::EventSaved);
+            workspace
+                .hold_reached
+                .remove(&crate::workspace::Hold::EventSaved);
+        });
+    });
+    let _ = release.try_send(());
+    for _ in 0..80 {
+        cx.executor().advance_clock(Duration::from_millis(50));
+        cx.run_until_parked();
+        if sending.is_ready() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert!(sending.is_ready(), "the wake waited for the ready deadline");
+    sending.await.unwrap();
+    let lines = wait_for_file(&out, "one", cx);
+    assert_eq!(lines, "one\n");
+    stop_and_wait(&id, cx).await;
     drop(fixture);
 }
 

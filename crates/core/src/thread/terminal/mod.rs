@@ -82,7 +82,8 @@ pub(crate) async fn ready(handle: &WorkspaceHandle, id: &ThreadId) -> Result<()>
             return Ok(());
         }
         let now = runtime.now();
-        if last.as_ref().is_some_and(|seen| *seen != grid) {
+        let shows_output = grid.lines.iter().flatten().any(|cell| cell.c != ' ');
+        if last.as_ref().map_or(shows_output, |seen| *seen != grid) {
             quiet_since = Some(now);
         }
         last = Some(grid);
