@@ -101,7 +101,7 @@ pub(crate) async fn remove_again(
         RETRY,
     )
     .await;
-    let result = finish_removal(handle, environment, outcome, refusal.clone()).await?;
+    let result = finish_removal(handle, environment, outcome, refusal.as_deref()).await?;
     handle.refresh().await?;
     if let Some(reason) = refusal {
         return Err(OpError::Failed(reason));
@@ -333,12 +333,12 @@ pub(crate) async fn finish_removal(
     handle: &WorkspaceHandle,
     mut environment: Environment,
     outcome: Result<()>,
-    refusal: Option<String>,
+    refusal: Option<&str>,
 ) -> Result<kg_domain::OpResult> {
     let id = environment.id.clone();
     let database = handle.database()?;
     if let Err(error) = &outcome {
-        let reason = refusal.unwrap_or_else(|| error.to_string());
+        let reason = refusal.map_or_else(|| error.to_string(), str::to_owned);
         let notice = reason.clone();
         tell_removal(handle, &id, vec![notice]).await;
         database

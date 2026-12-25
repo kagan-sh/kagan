@@ -91,6 +91,10 @@ impl ConfirmRole {
 
 pub(crate) enum Request {
     Op(Op, Option<Requester>, Option<MessageOrigin>),
+    RemoveProject {
+        id: ProjectId,
+        threads: Vec<ThreadId>,
+    },
     Run(Box<crate::thread::PreparedRun>),
     Answer {
         thread_id: ThreadId,

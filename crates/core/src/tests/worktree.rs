@@ -98,6 +98,73 @@ fn assert_branch_exists(repo: &std::path::Path, branch: &str) {
 }
 
 #[cfg(unix)]
+async fn set_density(cx: &mut TestAppContext) {
+    op(
+        Op::Preference(PreferenceOp::Set {
+            key: "density".into(),
+            value: json!("default"),
+        }),
+        cx,
+    )
+    .await
+    .unwrap();
+}
+
+#[cfg(unix)]
+async fn start_remove(
+    cwd: &std::path::Path,
+    program: std::path::PathBuf,
+    marker: &std::path::Path,
+    environment_id: &EnvironmentId,
+    message: &str,
+    cx: &mut TestAppContext,
+) -> crate::RuntimeTask<std::result::Result<OpResult, OpError>> {
+    crate::host::git::set_program(cwd, "git", Some(program));
+    let removing = cx.update(|cx| {
+        Workspace::dispatch(
+            Op::Environment(EnvironmentOp::Remove {
+                id: environment_id.clone(),
+            }),
+            cx,
+        )
+    });
+    let mut started = false;
+    for _ in 0..400 {
+        cx.run_until_parked();
+        if marker.exists() {
+            started = true;
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    assert!(started, "{message}");
+    removing
+}
+
+#[cfg(unix)]
+async fn assert_worktree_removed(
+    repo: &std::path::Path,
+    environment_id: &EnvironmentId,
+    folder: &Environment,
+    branch: &str,
+    cx: &mut TestAppContext,
+) {
+    op(
+        Op::Environment(EnvironmentOp::Remove {
+            id: environment_id.clone(),
+        }),
+        cx,
+    )
+    .await
+    .unwrap();
+    assert!(!folder.path.exists(), "{folder:?}");
+    let gone = environment_of(environment_id, cx).await;
+    assert_eq!(gone.status, EnvironmentStatus::Destroyed, "{gone:?}");
+    assert!(gone.error.is_none(), "{gone:?}");
+    assert_branch_exists(repo, branch);
+}
+
+#[cfg(unix)]
 #[gpui::test]
 async fn an_unapproved_setup_does_not_run(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
@@ -596,49 +663,25 @@ async fn a_slow_worktree_removal_does_not_hold_other_requests(cx: &mut TestAppCo
     let marker = repo.join("removing.marker");
     let release = repo.join("release.marker");
     let program = repo.join("git-wait-remove.sh");
-    std::fs::write(
-        &program,
-        format!(
-            "#!/bin/sh\ncase \" $* \" in *\" worktree remove \"*) : > '{}'; i=0; while [ ! -f '{}' ] && [ \"$i\" -lt 100 ]; do sleep 0.02; i=$((i+1)); done;; esac\nexec git \"$@\"\n",
+    fake_program(
+        &repo,
+        "git-wait-remove.sh",
+        &format!(
+            "case \" $* \" in *\" worktree remove \"*) : > '{}'; i=0; while [ ! -f '{}' ] && [ \"$i\" -lt 100 ]; do sleep 0.02; i=$((i+1)); done;; esac\nexec git \"$@\"",
             marker.display(),
             release.display()
         ),
-    )
-    .unwrap();
-    {
-        use std::os::unix::fs::PermissionsExt as _;
-        let mut permissions = std::fs::metadata(&program).unwrap().permissions();
-        permissions.set_mode(0o755);
-        std::fs::set_permissions(&program, permissions).unwrap();
-    }
-    crate::host::git::set_program(&repo, "git", Some(program));
-    let removing = cx.update(|cx| {
-        Workspace::dispatch(
-            Op::Environment(EnvironmentOp::Remove {
-                id: environment_id.clone(),
-            }),
-            cx,
-        )
-    });
-    let mut started = false;
-    for _ in 0..400 {
-        cx.run_until_parked();
-        if marker.exists() {
-            started = true;
-            break;
-        }
-        std::thread::sleep(std::time::Duration::from_millis(10));
-    }
-    assert!(started, "the removal never reached git");
-    op(
-        Op::Preference(PreferenceOp::Set {
-            key: "density".into(),
-            value: serde_json::json!("default"),
-        }),
+    );
+    let removing = start_remove(
+        &repo,
+        program,
+        &marker,
+        &environment_id,
+        "the removal never reached git",
         cx,
     )
-    .await
-    .unwrap();
+    .await;
+    set_density(cx).await;
     assert!(folder.exists(), "{}", folder.display());
     std::fs::write(&release, "go").unwrap();
     removing.await.unwrap();
@@ -653,19 +696,7 @@ async fn a_half_deleted_worktree_can_be_removed_again(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let (repo, environment_id, folder) = half_deleted_worktree(&fixture, cx).await;
     let branch = folder.branch.clone().unwrap();
-    op(
-        Op::Environment(EnvironmentOp::Remove {
-            id: environment_id.clone(),
-        }),
-        cx,
-    )
-    .await
-    .unwrap();
-    assert!(!folder.path.exists(), "{folder:?}");
-    let gone = environment_of(&environment_id, cx).await;
-    assert_eq!(gone.status, EnvironmentStatus::Destroyed, "{gone:?}");
-    assert!(gone.error.is_none(), "{gone:?}");
-    assert_branch_exists(&repo, &branch);
+    assert_worktree_removed(&repo, &environment_id, &folder, &branch, cx).await;
     drop(fixture);
 }
 
@@ -712,19 +743,7 @@ async fn a_half_deleted_worktree_without_a_git_file_can_be_removed_again(cx: &mu
     let (repo, environment_id, folder) = half_deleted_worktree(&fixture, cx).await;
     let branch = folder.branch.clone().unwrap();
     std::fs::remove_file(folder.path.join(".git")).unwrap();
-    op(
-        Op::Environment(EnvironmentOp::Remove {
-            id: environment_id.clone(),
-        }),
-        cx,
-    )
-    .await
-    .unwrap();
-    assert!(!folder.path.exists(), "{folder:?}");
-    let gone = environment_of(&environment_id, cx).await;
-    assert_eq!(gone.status, EnvironmentStatus::Destroyed, "{gone:?}");
-    assert!(gone.error.is_none(), "{gone:?}");
-    assert_branch_exists(&repo, &branch);
+    assert_worktree_removed(&repo, &environment_id, &folder, &branch, cx).await;
     drop(fixture);
 }
 
@@ -746,18 +765,8 @@ async fn a_half_deleted_worktree_without_gitignore_removes_ignored_files(cx: &mu
     std::fs::remove_file(folder.path.join("removed.txt")).unwrap();
     std::fs::remove_file(folder.path.join(".gitignore")).unwrap();
     assert!(folder.path.join("ignored.txt").exists());
-    op(
-        Op::Environment(EnvironmentOp::Remove {
-            id: environment_id.clone(),
-        }),
-        cx,
-    )
-    .await
-    .unwrap();
-    assert!(!folder.path.exists(), "{folder:?}");
-    let gone = environment_of(&environment_id, cx).await;
-    assert_eq!(gone.status, EnvironmentStatus::Destroyed, "{gone:?}");
-    assert!(gone.error.is_none(), "{gone:?}");
+    let branch = folder.branch.clone().unwrap();
+    assert_worktree_removed(&repo, &environment_id, &folder, &branch, cx).await;
     drop(fixture);
 }
 
@@ -772,34 +781,16 @@ async fn a_slow_refusal_status_does_not_hold_other_requests(cx: &mut TestAppCont
     let done = repo.join("status.done");
     let release = repo.join("status.release");
     let script = slow_git_status(&repo, &marker, &done, &release);
-    crate::host::git::set_program(&folder, "git", Some(script));
-    let removing = cx.update(|cx| {
-        Workspace::dispatch(
-            Op::Environment(EnvironmentOp::Remove {
-                id: environment_id.clone(),
-            }),
-            cx,
-        )
-    });
-    let mut started = false;
-    for _ in 0..400 {
-        cx.run_until_parked();
-        if marker.exists() {
-            started = true;
-            break;
-        }
-        std::thread::sleep(std::time::Duration::from_millis(10));
-    }
-    assert!(started, "the refusal status never started");
-    op(
-        Op::Preference(PreferenceOp::Set {
-            key: "density".into(),
-            value: json!("default"),
-        }),
+    let removing = start_remove(
+        &folder,
+        script,
+        &marker,
+        &environment_id,
+        "the refusal status never started",
         cx,
     )
-    .await
-    .unwrap();
+    .await;
+    set_density(cx).await;
     assert!(
         !done.exists(),
         "the operations thread waited for git status"
