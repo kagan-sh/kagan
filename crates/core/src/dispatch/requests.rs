@@ -6,7 +6,7 @@ use crate::host::database::Result;
 use crate::runtime::RuntimeTask;
 use crate::workspace::{Request, WorkspaceHandle};
 
-pub(crate) struct RemovingProject {
+struct RemovingProject {
     handle: WorkspaceHandle,
     id: ProjectId,
 }
@@ -56,13 +56,32 @@ pub(crate) async fn contained(
     }
 }
 
+pub(crate) fn spawn_remove_project(
+    workspace: &WorkspaceHandle,
+    id: ProjectId,
+    threads: Vec<ThreadId>,
+    reply: tokio::sync::oneshot::Sender<Result<OpResult>>,
+) {
+    match RemovingProject::take(workspace, id.clone()) {
+        Ok(claim) => {
+            workspace
+                .spawn(move |handle| async move {
+                    let _claim = claim;
+                    let result =
+                        contained(crate::project::remove_project(&handle, id, threads)).await;
+                    let _ = reply.send(result);
+                })
+                .detach();
+        }
+        Err(error) => {
+            let _ = reply.send(Err(error));
+        }
+    }
+}
+
 pub(crate) async fn handle(handle: &WorkspaceHandle, request: Request) -> Result<OpResult> {
     match request {
         Request::Op(op, requester, origin) => dispatch_op(handle, op, requester, origin).await,
-        Request::RemoveProject { id, threads } => {
-            let _removing = RemovingProject::take(handle, id.clone())?;
-            crate::project::remove_project(handle, id, threads).await
-        }
         Request::Run(prepared) => crate::thread::commit_run(handle, *prepared).await,
         Request::Answer {
             thread_id,
@@ -86,7 +105,6 @@ pub(crate) async fn handle(handle: &WorkspaceHandle, request: Request) -> Result
             outcome,
             refusal,
         } => {
-            let _removing = crate::environment::Removing::hold(handle, environment.id.clone());
             crate::environment::finish_removal(handle, environment, outcome, refusal.as_deref())
                 .await
         }

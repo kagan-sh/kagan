@@ -167,30 +167,17 @@ fn spawn_background_tasks(
 }
 
 async fn serve_requests(weak: WeakWorkspace, incoming: async_channel::Receiver<Envelope>) {
-    while let Ok((request, reply)) = incoming.recv().await {
+    while let Ok(envelope) = incoming.recv().await {
         let Ok(workspace) = weak.upgrade() else {
             break;
         };
-        if let Request::RemoveProject { id, threads } = request {
-            match crate::dispatch::RemovingProject::take(&workspace, id.clone()) {
-                Ok(claim) => {
-                    workspace
-                        .spawn(move |handle| async move {
-                            let _claim = claim;
-                            let result = crate::dispatch::contained(
-                                crate::project::remove_project(&handle, id, threads),
-                            )
-                            .await;
-                            let _ = reply.send(result);
-                        })
-                        .detach();
-                }
-                Err(error) => {
-                    let _ = reply.send(Err(error));
-                }
+        let (request, reply) = match envelope {
+            Envelope::Request(request, reply) => (request, reply),
+            Envelope::RemoveProject { id, threads, reply } => {
+                crate::dispatch::spawn_remove_project(&workspace, id, threads, reply);
+                continue;
             }
-            continue;
-        }
+        };
         let result = crate::dispatch::contained(crate::dispatch::handle(&workspace, request)).await;
         let _ = reply.send(result);
     }

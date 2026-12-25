@@ -15,7 +15,7 @@ use super::{
 #[cfg(unix)]
 use super::{
     archive, empty_repo, hold_run, remove_project, repo_dir, slow_git_status, stop_and_wait,
-    worktree_run,
+    unarchive, worktree_run,
 };
 
 #[gpui::test]
@@ -716,12 +716,10 @@ async fn back_to_back_remove_project_and_start_again_refuses_start_again(cx: &mu
     let (id, _reap) = started(&fixture, program(), cx).await;
     stop_and_wait(&id, cx).await;
     let release = hold_removal(&fixture, cx);
-    let removing = fixture.workspace.update(cx, |workspace, _| {
-        workspace.submit(crate::workspace::Request::RemoveProject {
-            id: fixture.project.clone(),
-            threads: vec![first, id.clone()],
-        })
-    });
+    let removing = fixture
+        .workspace
+        .handle()
+        .submit_remove_project(fixture.project.clone(), vec![first, id.clone()]);
     let starting = cx.update(|cx| Workspace::dispatch(Op::Thread(ThreadOp::StartAgain { id }), cx));
     let error = starting.await.unwrap_err();
     assert!(error.to_string().contains("being removed"), "{error}");
@@ -731,16 +729,16 @@ async fn back_to_back_remove_project_and_start_again_refuses_start_again(cx: &mu
 }
 
 #[cfg(unix)]
-#[gpui::test]
-async fn sweep_skips_an_environment_already_being_removed(cx: &mut TestAppContext) {
-    let fixture = Fixture::new(cx).await;
-    let repo = repo_dir(&fixture);
+async fn due_worktree(
+    fixture: &Fixture,
+    title: &str,
+    cx: &mut TestAppContext,
+) -> (ThreadId, EnvironmentId) {
+    let repo = repo_dir(fixture);
     empty_repo(&repo);
-    let (first, _folder) = stopped_worktree(&fixture, "first", cx).await;
+    let (first, _folder) = stopped_worktree(fixture, title, cx).await;
     let environment_id = thread(&first, cx).await.environment_id.unwrap();
-    op(Op::Thread(ThreadOp::Archive { id: first }), cx)
-        .await
-        .unwrap();
+    archive(&first, cx).await;
     fixture
         .workspace
         .update(cx, |workspace, _| {
@@ -748,9 +746,15 @@ async fn sweep_skips_an_environment_already_being_removed(cx: &mut TestAppContex
         })
         .await
         .unwrap();
-    fixture.workspace.update(cx, |workspace, _| {
-        workspace.removing.insert(environment_id.clone());
-    });
+    (first, environment_id)
+}
+
+#[cfg(unix)]
+async fn sweep_when_due(
+    fixture: &Fixture,
+    environment_id: &EnvironmentId,
+    cx: &mut TestAppContext,
+) -> Environment {
     cx.background_executor
         .advance_clock(std::time::Duration::from_secs(30));
     fixture
@@ -760,7 +764,18 @@ async fn sweep_skips_an_environment_already_being_removed(cx: &mut TestAppContex
         })
         .await
         .unwrap();
-    let env_now = environment_of(&environment_id, cx).await;
+    environment_of(environment_id, cx).await
+}
+
+#[cfg(unix)]
+#[gpui::test]
+async fn sweep_skips_an_environment_already_being_removed(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let (_first, environment_id) = due_worktree(&fixture, "first", cx).await;
+    fixture.workspace.update(cx, |workspace, _| {
+        workspace.removing.insert(environment_id.clone());
+    });
+    let env_now = sweep_when_due(&fixture, &environment_id, cx).await;
     assert_eq!(env_now.status, EnvironmentStatus::Ready, "{env_now:?}");
     fixture.workspace.update(cx, |workspace, _| {
         workspace.removing.remove(&environment_id);
@@ -771,37 +786,60 @@ async fn sweep_skips_an_environment_already_being_removed(cx: &mut TestAppContex
 #[gpui::test]
 async fn sweep_skips_environments_of_a_project_being_removed(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
-    let repo = repo_dir(&fixture);
-    empty_repo(&repo);
-    let (first, _folder) = stopped_worktree(&fixture, "first", cx).await;
-    let environment_id = thread(&first, cx).await.environment_id.unwrap();
-    op(Op::Thread(ThreadOp::Archive { id: first }), cx)
-        .await
-        .unwrap();
-    fixture
-        .workspace
-        .update(cx, |workspace, _| {
-            workspace.submit(crate::workspace::Request::Sweep)
-        })
-        .await
-        .unwrap();
+    let (_first, environment_id) = due_worktree(&fixture, "first", cx).await;
     fixture.workspace.update(cx, |workspace, _| {
         workspace.removing_projects.insert(fixture.project.clone());
     });
-    cx.background_executor
-        .advance_clock(std::time::Duration::from_secs(30));
-    fixture
-        .workspace
-        .update(cx, |workspace, _| {
-            workspace.submit(crate::workspace::Request::Sweep)
-        })
-        .await
-        .unwrap();
-    let env_now = environment_of(&environment_id, cx).await;
+    let env_now = sweep_when_due(&fixture, &environment_id, cx).await;
     assert_eq!(env_now.status, EnvironmentStatus::Ready, "{env_now:?}");
     fixture.workspace.update(cx, |workspace, _| {
         workspace.removing_projects.remove(&fixture.project);
     });
+}
+
+#[cfg(unix)]
+#[gpui::test]
+async fn a_failed_sweep_releases_earlier_worktree_claims(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let (first, first_env) = due_worktree(&fixture, "first", cx).await;
+    let (_second, second_env) = due_worktree(&fixture, "second", cx).await;
+    let first_env_id = first_env.clone();
+    let second_env_id = second_env.clone();
+    let fixture = fixture
+        .restart(cx, move |store| {
+            for id in [first_env_id, second_env_id] {
+                let mut environment = store.environment(&id).unwrap().unwrap();
+                environment.status = EnvironmentStatus::Ready;
+                environment.retire_at = Some(Timestamp(0));
+                store.put_environment(&environment).unwrap();
+            }
+        })
+        .await;
+    let db = fixture.dir.path().join("kagan.sqlite3");
+    rusqlite::Connection::open(&db)
+        .unwrap()
+        .execute_batch(&format!(
+            "CREATE TRIGGER fail_second_environment BEFORE UPDATE ON environments
+             WHEN NEW.id = '{}' BEGIN SELECT RAISE(ABORT, 'injected sweep save failure'); END;",
+            second_env.0
+        ))
+        .unwrap();
+    let failed = fixture
+        .workspace
+        .update(cx, |workspace, _| {
+            workspace.submit(crate::workspace::Request::Sweep)
+        })
+        .await;
+    assert!(failed.is_err(), "{failed:?}");
+    rusqlite::Connection::open(&db)
+        .unwrap()
+        .execute_batch("DROP TRIGGER fail_second_environment")
+        .unwrap();
+    assert_eq!(
+        environment_of(&first_env, cx).await.status,
+        EnvironmentStatus::Destroyed
+    );
+    unarchive(&first, cx).await;
 }
 
 #[cfg(unix)]

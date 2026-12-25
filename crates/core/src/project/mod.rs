@@ -121,10 +121,7 @@ pub(crate) async fn remove(
     let question = format!("{subject} from kagan? The folder stays on disk.");
     handle.approve(None, requester, question, "Remove").await?;
     let threads = threads.into_iter().map(|thread| thread.id).collect();
-    let submitted = handle.update(|workspace, _| {
-        workspace.submit(crate::workspace::Request::RemoveProject { id, threads })
-    })?;
-    submitted.await
+    handle.submit_remove_project(id, threads).await
 }
 
 pub(crate) async fn remove_project(
@@ -214,10 +211,8 @@ async fn remove_worktrees(
     let mut failures = Vec::new();
     for environment in worktrees {
         handle.hold(crate::workspace::Hold::Removal).await;
-        let retirement = crate::environment::Retirement {
-            environment: environment.clone(),
-            project: project.to_path_buf(),
-        };
+        let retirement =
+            crate::environment::Retirement::new(environment.clone(), project.to_path_buf());
         let next = format!(
             "Commit, delete, or git-ignore them, then run `git worktree remove {}` in the project folder.",
             environment.path.display()

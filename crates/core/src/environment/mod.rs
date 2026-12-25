@@ -24,11 +24,10 @@ mod script;
 mod sweep;
 
 pub(crate) use branch::{branches, set_base, setup};
-pub(crate) use checkout::Retirement;
 pub(crate) use commit::commit;
 use folder::{reserve_path, slug};
 pub(crate) use maintenance::{
-    Removing, drop_expired_screens, finish_removal, remove, remove_again, remove_folder,
+    Removing, Retirement, drop_expired_screens, finish_removal, remove, remove_again, remove_folder,
 };
 pub(crate) use personal::{describe, personal_folders};
 pub(crate) use prepared::{Prepared, Provisioned};

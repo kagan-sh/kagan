@@ -9,9 +9,32 @@ use crate::common::missing;
 use crate::host::database::Result;
 use crate::workspace::WorkspaceHandle;
 
-use super::checkout::Retirement;
 use super::sweep::GRACE;
 use super::{REMOVE_LIMIT, git, git_within, personal, script};
+
+pub(crate) struct Retirement {
+    pub(crate) environment: Environment,
+    pub(crate) project: PathBuf,
+    pub(super) claim: Option<Removing>,
+}
+
+impl Retirement {
+    pub(crate) fn new(environment: Environment, project: PathBuf) -> Self {
+        Self {
+            environment,
+            project,
+            claim: None,
+        }
+    }
+
+    pub(super) fn claimed(environment: Environment, project: PathBuf, claim: Removing) -> Self {
+        Self {
+            environment,
+            project,
+            claim: Some(claim),
+        }
+    }
+}
 
 pub(crate) struct Removing {
     handle: WorkspaceHandle,
@@ -28,6 +51,15 @@ impl Removing {
         ids: impl IntoIterator<Item = EnvironmentId>,
     ) -> Result<Self> {
         let ids: Vec<_> = ids.into_iter().collect();
+        Self::try_take_all(handle, ids)?
+            .ok_or_else(|| OpError::Invalid("environment is busy; try again later".into()))
+    }
+
+    fn try_take(handle: &WorkspaceHandle, id: EnvironmentId) -> Result<Option<Self>> {
+        Self::try_take_all(handle, vec![id])
+    }
+
+    fn try_take_all(handle: &WorkspaceHandle, ids: Vec<EnvironmentId>) -> Result<Option<Self>> {
         let claimed = handle.update(|workspace, _| {
             if ids.iter().any(|id| workspace.removing.contains(id)) {
                 return false;
@@ -35,12 +67,7 @@ impl Removing {
             workspace.removing.extend(ids.iter().cloned());
             true
         })?;
-        if !claimed {
-            return Err(OpError::Invalid(
-                "environment is busy; try again later".into(),
-            ));
-        }
-        Ok(Self::hold_all(handle, ids))
+        Ok(claimed.then(|| Self::hold_all(handle, ids)))
     }
 
     pub(crate) fn hold(handle: &WorkspaceHandle, id: EnvironmentId) -> Self {
@@ -115,10 +142,7 @@ pub(crate) async fn remove_again(
     let environment = database.put_environment(environment).await?;
     let (outcome, refusal) = remove_folder(
         handle,
-        Retirement {
-            environment: environment.clone(),
-            project: project.path,
-        },
+        Retirement::new(environment.clone(), project.path),
         RETRY,
     )
     .await;
@@ -131,11 +155,15 @@ pub(crate) async fn remove_again(
 }
 
 pub(crate) fn remove(handle: &WorkspaceHandle, retirements: Vec<Retirement>) -> Result<()> {
-    for retirement in retirements {
+    for mut retirement in retirements {
         let environment = retirement.environment.clone();
-        handle.update(|workspace, _| {
-            workspace.removing.insert(environment.id.clone());
-        })?;
+        let removing = match retirement.claim.take() {
+            Some(claim) => claim,
+            None => match Removing::try_take(handle, environment.id.clone())? {
+                Some(claim) => claim,
+                None => continue,
+            },
+        };
         handle
             .spawn(move |handle| async move {
                 handle.hold(crate::workspace::Hold::Removal).await;
@@ -152,6 +180,7 @@ pub(crate) fn remove(handle: &WorkspaceHandle, retirements: Vec<Retirement>) -> 
                 {
                     crate::log::error(format_args!("could not record a folder removal: {error}"));
                 }
+                drop(removing);
                 if let Err(error) = handle.refresh().await {
                     crate::log::error(format_args!(
                         "could not refresh after a folder removal: {error}"
@@ -171,6 +200,7 @@ pub(crate) async fn remove_folder(
     let Retirement {
         environment,
         project,
+        ..
     } = retirement;
     let next = next.to_owned();
     let data_dir = match handle.update(|workspace, _| workspace.data_dir.clone()) {

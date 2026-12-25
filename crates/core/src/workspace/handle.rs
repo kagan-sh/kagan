@@ -12,8 +12,8 @@ use crate::runtime::{OrderedRuntime, Runtime, RuntimeTask};
 use crate::workspace::entity::Thread;
 
 use super::model::{
-    ConfirmRole, EventSubscription, Hold, News, PluginRequest, Request, Shared, WeakWorkspace,
-    Workspace, WorkspaceCx, WorkspaceHandle, take_reply,
+    ConfirmRole, Envelope, EventSubscription, Hold, News, PluginRequest, Request, Shared,
+    WeakWorkspace, Workspace, WorkspaceCx, WorkspaceHandle, take_reply,
 };
 use super::waiting::{Question, Raised, Reply, Requester, Waiting, WaitingKind};
 
@@ -158,16 +158,18 @@ impl WorkspaceHandle {
         super::model::hold(self, which).await;
     }
 
-    pub(crate) fn submit(
+    fn send_request(
         &self,
-        request: Request,
+        envelope: impl FnOnce(tokio::sync::oneshot::Sender<Result<OpResult>>) -> Envelope
+        + Send
+        + 'static,
     ) -> impl Future<Output = Result<OpResult>> + Send + 'static {
         let (reply, receive) = tokio::sync::oneshot::channel();
         let sent = self
             .read(|workspace, _| {
                 workspace
                     .requests
-                    .try_send((request, reply))
+                    .try_send(envelope(reply))
                     .map_err(|_| closed("workspace closed"))
             })
             .map_err(|_| closed("workspace closed"))
@@ -176,6 +178,21 @@ impl WorkspaceHandle {
             sent?;
             receive.await.map_err(|_| closed("workspace closed"))?
         }
+    }
+
+    pub(crate) fn submit(
+        &self,
+        request: Request,
+    ) -> impl Future<Output = Result<OpResult>> + Send + 'static {
+        self.send_request(move |reply| Envelope::Request(request, reply))
+    }
+
+    pub(crate) fn submit_remove_project(
+        &self,
+        id: ProjectId,
+        threads: Vec<ThreadId>,
+    ) -> impl Future<Output = Result<OpResult>> + Send + 'static {
+        self.send_request(move |reply| Envelope::RemoveProject { id, threads, reply })
     }
 
     pub(crate) async fn approve(

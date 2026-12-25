@@ -6,7 +6,7 @@ pub(crate) mod ui;
 
 /// Whether synthetic `kg ui` input must refuse `op`: it asks the person, or stands for their choice.
 pub use person::asks_person;
-pub(crate) use requests::{RemovingProject, contained, handle};
+pub(crate) use requests::{contained, handle, spawn_remove_project};
 
 use std::path::PathBuf;
 

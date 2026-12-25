@@ -91,10 +91,6 @@ impl ConfirmRole {
 
 pub(crate) enum Request {
     Op(Op, Option<Requester>, Option<MessageOrigin>),
-    RemoveProject {
-        id: ProjectId,
-        threads: Vec<ThreadId>,
-    },
     Run(Box<crate::thread::PreparedRun>),
     Answer {
         thread_id: ThreadId,
@@ -131,7 +127,15 @@ pub(crate) enum Request {
         title: String,
     },
 }
-pub(crate) type Envelope = (Request, oneshot::Sender<Result<OpResult>>);
+
+pub(crate) enum Envelope {
+    Request(Request, oneshot::Sender<Result<OpResult>>),
+    RemoveProject {
+        id: ProjectId,
+        threads: Vec<ThreadId>,
+        reply: oneshot::Sender<Result<OpResult>>,
+    },
+}
 
 /// The operations core hands to the plugin host.
 impl std::fmt::Debug for PluginRequest {
@@ -300,7 +304,7 @@ impl Workspace {
         request: Request,
     ) -> impl std::future::Future<Output = Result<OpResult>> + use<> {
         let (reply, receive) = oneshot::channel();
-        let sent = self.requests.try_send((request, reply));
+        let sent = self.requests.try_send(Envelope::Request(request, reply));
         async move {
             sent.map_err(|_| closed("workspace closed"))?;
             receive.await.map_err(|_| closed("workspace closed"))?
