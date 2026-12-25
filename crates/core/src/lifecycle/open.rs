@@ -178,7 +178,8 @@ async fn serve_requests(weak: WeakWorkspace, incoming: async_channel::Receiver<E
                 continue;
             }
         };
-        let result = crate::dispatch::contained(crate::dispatch::handle(&workspace, request)).await;
+        let result =
+            crate::dispatch::contained(crate::dispatch::handle(&workspace, *request)).await;
         let _ = reply.send(result);
     }
 }

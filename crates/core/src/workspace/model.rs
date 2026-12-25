@@ -129,7 +129,7 @@ pub(crate) enum Request {
 }
 
 pub(crate) enum Envelope {
-    Request(Request, oneshot::Sender<Result<OpResult>>),
+    Request(Box<Request>, oneshot::Sender<Result<OpResult>>),
     RemoveProject {
         id: ProjectId,
         threads: Vec<ThreadId>,
@@ -304,7 +304,9 @@ impl Workspace {
         request: Request,
     ) -> impl std::future::Future<Output = Result<OpResult>> + use<> {
         let (reply, receive) = oneshot::channel();
-        let sent = self.requests.try_send(Envelope::Request(request, reply));
+        let sent = self
+            .requests
+            .try_send(Envelope::Request(Box::new(request), reply));
         async move {
             sent.map_err(|_| closed("workspace closed"))?;
             receive.await.map_err(|_| closed("workspace closed"))?

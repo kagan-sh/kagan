@@ -184,7 +184,7 @@ impl WorkspaceHandle {
         &self,
         request: Request,
     ) -> impl Future<Output = Result<OpResult>> + Send + 'static {
-        self.send_request(move |reply| Envelope::Request(request, reply))
+        self.send_request(move |reply| Envelope::Request(Box::new(request), reply))
     }
 
     pub(crate) fn submit_remove_project(
