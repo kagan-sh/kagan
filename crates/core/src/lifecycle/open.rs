@@ -66,6 +66,12 @@ fn open_inner(
         }
         .await;
         let (store, data_dir) = opened?;
+        {
+            let data_dir = data_dir.clone();
+            runtime
+                .spawn_blocking(move || crate::thread::prune_adapters(&data_dir))
+                .await;
+        }
         let (database, database_task) = Database::new(store, &runtime);
         database
             .call(crate::lifecycle::recovery::interrupted)
