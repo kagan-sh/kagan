@@ -109,6 +109,7 @@ async fn commit_archived(
     let outcome = async {
         let deleted = deleted?;
         let ids = forget(handle, deleted)?;
+        crate::thread::resting::clear_many(handle, &ids).await?;
         crate::environment::remove(handle, folders)?;
         handle.refresh().await?;
         crate::thread::agent::forget(handle, ids).await;
@@ -293,6 +294,7 @@ pub(crate) async fn sweep_archived(handle: &WorkspaceHandle) -> Result<bool> {
         return Ok(false);
     }
     let ids = forget(handle, deleted)?;
+    crate::thread::resting::clear_many(handle, &ids).await?;
     crate::thread::agent::forget(handle, ids).await;
     handle.update(crate::workspace::Workspace::withdraw_delete_questions)?;
     Ok(true)

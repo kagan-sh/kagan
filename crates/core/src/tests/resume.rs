@@ -11,7 +11,7 @@ use super::Fixture;
 use super::{
     claude_line, events, fake_agent, op, open_at, ran, started, stop_and_wait, wait_for_status,
 };
-use crate::lifecycle::recovery::{remember_resume, resume_threads, set_resume_threads};
+use crate::thread::resting::{remember_resume, resume_threads, set_resume_threads};
 
 #[cfg(unix)]
 fn claude_config(fixture: &Fixture, cx: &mut TestAppContext) -> PathBuf {
@@ -193,7 +193,11 @@ async fn a_restart_resumes_the_conversation_without_start_again(cx: &mut TestApp
     std::fs::remove_file(run.join("out").join("env")).unwrap();
     let fixture = fixture.restart(cx, |_| {}).await;
     cx.run_until_parked();
-    assert_eq!(super::thread(&id, cx).await.status, ThreadStatus::Active);
+    assert_eq!(super::thread(&id, cx).await.status, ThreadStatus::Idle);
+    op(Op::Thread(ThreadOp::MarkRead { id: id.clone() }), cx)
+        .await
+        .unwrap();
+    wait_for_status(&id, ThreadStatus::Active, cx).await;
     assert!(super::pid_of(&id, cx).is_some());
     assert_eq!(after(&ran(&run).0, "--resume"), Some(conversation));
     drop(fixture);
@@ -212,7 +216,11 @@ async fn a_restart_resumes_the_codex_conversation_without_start_again(cx: &mut T
     std::fs::remove_file(run.join("out").join("env")).unwrap();
     let fixture = fixture.restart(cx, |_| {}).await;
     cx.run_until_parked();
-    assert_eq!(super::thread(&id, cx).await.status, ThreadStatus::Active);
+    assert_eq!(super::thread(&id, cx).await.status, ThreadStatus::Idle);
+    op(Op::Thread(ThreadOp::MarkRead { id: id.clone() }), cx)
+        .await
+        .unwrap();
+    wait_for_status(&id, ThreadStatus::Active, cx).await;
     assert!(super::pid_of(&id, cx).is_some());
     let args = ran(&run).0;
     assert!(
@@ -224,10 +232,9 @@ async fn a_restart_resumes_the_codex_conversation_without_start_again(cx: &mut T
 
 #[cfg(unix)]
 #[gpui::test]
-async fn a_killed_resume_pass_brings_back_a_thread_that_exited_cleanly(cx: &mut TestAppContext) {
+async fn a_killed_open_keeps_resting_threads_for_the_next_open(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let (first, _first_reap) = started(&fixture, super::program(), cx).await;
-    // Resume starts threads in the order they were created, so the first must be older.
     cx.executor()
         .advance_clock(std::time::Duration::from_secs(1));
     let (second, _second_reap) = started(&fixture, super::program(), cx).await;
@@ -239,21 +246,30 @@ async fn a_killed_resume_pass_brings_back_a_thread_that_exited_cleanly(cx: &mut 
     crate::workspace::compat::reset();
     drop(workspace);
     cx.run_until_parked();
-    // One token lets the first start through; the second start waits on the hold.
     let (release, held) = async_channel::bounded(1);
-    release.send(()).await.unwrap();
-    let pass = open_at(&dir, cx, move |workspace| {
+    let workspace = open_at(&dir, cx, move |workspace| {
         workspace.holds.insert(crate::workspace::Hold::Start, held);
-    });
-    wait_for_status(&first, ThreadStatus::Active, cx).await;
-    wait_for_status(&second, ThreadStatus::Starting, cx).await;
-    super::stop_and_wait(&first, cx).await;
-    // The app is killed mid-pass: the pass is dropped before it finishes.
-    drop(pass);
+    })
+    .await
+    .unwrap();
+    cx.run_until_parked();
+    for id in [&first, &second] {
+        assert_eq!(super::thread(id, cx).await.status, ThreadStatus::Idle);
+        assert!(super::pid_of(id, cx).is_none());
+    }
+    let store = kg_store::Store::open(dir.path().join("kagan.sqlite3")).unwrap();
+    let saved = resume_threads(&store).unwrap();
+    assert!(
+        saved.contains(&first) && saved.contains(&second),
+        "{saved:?}"
+    );
+    drop(workspace);
     crate::workspace::compat::reset();
     cx.run_until_parked();
     let workspace = open_at(&dir, cx, |_| {}).await.unwrap();
-    wait_for_status(&first, ThreadStatus::Active, cx).await;
+    for id in [&first, &second] {
+        assert_eq!(super::thread(id, cx).await.status, ThreadStatus::Idle);
+    }
     drop(release);
     drop(Fixture {
         dir,
@@ -510,6 +526,12 @@ async fn start_again_keeps_the_opencode_and_pi_session_it_named(cx: &mut TestApp
     std::fs::remove_file(pi.join("out").join("env")).unwrap();
     let fixture = fixture.restart(cx, |_| {}).await;
     cx.run_until_parked();
+    for id in [&open_id, &pi_id] {
+        op(Op::Thread(ThreadOp::MarkRead { id: id.clone() }), cx)
+            .await
+            .unwrap();
+        wait_for_status(id, ThreadStatus::Active, cx).await;
+    }
     assert_eq!(after(&ran(&open).0, "--session"), Some(open_session));
     assert_eq!(after(&ran(&pi).0, "--session-id"), Some(pi_session));
     drop(fixture);
@@ -537,7 +559,11 @@ async fn start_again_resumes_the_one_kimi_conversation_in_its_folder(cx: &mut Te
     std::fs::remove_file(run.join("out").join("env")).unwrap();
     let fixture = fixture.restart(cx, |_| {}).await;
     cx.run_until_parked();
-    assert_eq!(super::thread(&id, cx).await.status, ThreadStatus::Active);
+    assert_eq!(super::thread(&id, cx).await.status, ThreadStatus::Idle);
+    op(Op::Thread(ThreadOp::MarkRead { id: id.clone() }), cx)
+        .await
+        .unwrap();
+    wait_for_status(&id, ThreadStatus::Active, cx).await;
     assert_eq!(
         after(&ran(&run).0, "--session"),
         Some(format!("session_{conversation}"))

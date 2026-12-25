@@ -248,7 +248,7 @@ async fn abandon_edit(
         return stopped_edit(handle, id, false).await;
     }
     if was_running {
-        let _ = super::start::start_again(handle, id.clone()).await;
+        let _ = super::resting::start_again_cleared(handle, id).await;
     } else if handle.thread(id).is_ok() {
         let _ = super::status::status(handle, id, ThreadStatus::Idle).await;
     }

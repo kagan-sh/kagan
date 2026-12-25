@@ -180,9 +180,12 @@ fn running(cx: &App) -> usize {
 
 pub(super) fn consequence(running: usize) -> String {
     if running == 1 {
-        "1 running program will stop and resume when kagan opens again.".to_string()
+        "1 running program will stop; its thread starts again when it is shown or sent text."
+            .to_string()
     } else {
-        format!("{running} running programs will stop and resume when kagan opens again.")
+        format!(
+            "{running} running programs will stop; their threads start again when they are shown or sent text."
+        )
     }
 }
 

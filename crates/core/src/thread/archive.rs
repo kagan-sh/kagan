@@ -47,10 +47,11 @@ pub(super) async fn archive(
             .collect()
     })?;
     remove_interactions(handle, approvals).await?;
-    let ids = archived
+    let ids: Vec<ThreadId> = archived
         .iter()
         .map(|event| event.thread_id.clone())
         .collect();
+    crate::thread::resting::clear_many(handle, &ids).await?;
     set_archived(handle, archived, Some(at))?;
     drop(writer);
     handle.hold(Hold::Archive).await;
@@ -156,6 +157,7 @@ pub(super) async fn delete(
         .call(move |store| store.delete_threads(std::slice::from_ref(&id), at, &expected))
         .await?;
     let ids = forget(handle, deleted)?;
+    crate::thread::resting::clear_many(handle, &ids).await?;
     crate::environment::remove(handle, folders)?;
     handle.refresh().await?;
     super::agent::forget(handle, ids).await;

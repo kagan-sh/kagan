@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use crate::thread::turn_state::{Source, TurnState};
 
 #[derive(Clone, Debug)]
@@ -33,6 +35,8 @@ pub struct Thread {
     pub(crate) turn: TurnState,
     pub(crate) instruct: Option<String>,
     pub(crate) forks: kg_domain::Forks,
+    pub(crate) resting: bool,
+    pub(crate) wake: Arc<tokio::sync::Mutex<()>>,
 }
 
 impl Thread {
@@ -53,6 +57,8 @@ impl Thread {
             turn: TurnState::new(Source::Undecided),
             instruct: None,
             forks: kg_domain::Forks::None,
+            resting: false,
+            wake: Arc::new(tokio::sync::Mutex::new(())),
         }
     }
 

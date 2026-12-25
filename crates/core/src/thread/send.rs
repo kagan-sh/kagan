@@ -3,7 +3,33 @@ use kg_domain::{MessageOrigin, OpError, OpResult, ThreadId, ThreadOp};
 use crate::host::database::Result;
 use crate::workspace::WorkspaceHandle;
 
-use super::{acp, terminal};
+use super::{acp, queue, resting, terminal};
+
+async fn prompt(
+    handle: &WorkspaceHandle,
+    id: &ThreadId,
+    text: &str,
+    attachments: Vec<kg_domain::Attachment>,
+    origin: Option<MessageOrigin>,
+) -> Result<OpResult> {
+    if resting::is_resting(handle, id)? {
+        let _gate = resting::gate(handle, id).await?;
+        if resting::is_resting(handle, id)? {
+            if text.trim().is_empty() && attachments.is_empty() {
+                return Err(OpError::Invalid("type a prompt".into()));
+            }
+            let (number, done) =
+                queue::hold_saved(handle, id, text.to_owned(), attachments, origin).await?;
+            queue::begin_drain(handle, id);
+            if let Err(error) = resting::start_again_cleared(handle, id).await {
+                queue::discard(handle, id, number).await?;
+                return Err(error);
+            }
+            return Ok(done);
+        }
+    }
+    acp::prompt(handle, id, text, attachments, origin).await
+}
 
 pub(crate) async fn type_text(
     handle: &WorkspaceHandle,
@@ -22,8 +48,10 @@ pub(crate) async fn type_text(
         )));
     }
     if handle.link(id)? == kg_domain::Link::Acp {
-        return acp::prompt(handle, id, text, Vec::new(), origin).await;
+        return prompt(handle, id, text, Vec::new(), origin).await;
     }
+    let _gate = resting::gate(handle, id).await?;
+    resting::start_if_resting(handle, id).await?;
     terminal::send(handle, id.clone(), text, origin).await
 }
 
@@ -47,7 +75,7 @@ pub(super) async fn terminal_op(
         return match &op {
             ThreadOp::Input {
                 text, attachments, ..
-            } => acp::prompt(handle, &id, text, attachments.clone(), origin).await,
+            } => prompt(handle, &id, text, attachments.clone(), origin).await,
             _ => Err(acp::not_a_terminal()),
         };
     }
@@ -57,6 +85,16 @@ pub(super) async fn terminal_op(
         return Err(OpError::Invalid(
             "files ride an agent prompt; a terminal thread takes text only".into(),
         ));
+    }
+    let wakes =
+        terminal.is_none() && matches!(&op, ThreadOp::Input { .. } | ThreadOp::Paste { .. });
+    let _gate = if wakes {
+        Some(resting::gate(handle, &id).await?)
+    } else {
+        None
+    };
+    if wakes {
+        resting::start_if_resting(handle, &id).await?;
     }
     terminal::run(handle, &id, terminal, op)
 }

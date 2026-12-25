@@ -7,8 +7,8 @@ use kg_domain::ThreadStatus;
 use kg_kit::component::ActiveTheme as _;
 
 use super::{
-    bounds_of, click, label, open, row_top, run_program, run_shell, shows, thread_status, value_of,
-    wait_for_mark, wait_until,
+    bounds_of, click, label, open, row_top, run_op, run_program, run_shell, shows, thread_status,
+    value_of, wait_for_mark, wait_until,
 };
 
 #[gpui::test]
@@ -219,4 +219,26 @@ fn a_saved_diagnostics_notice_keeps_dismiss_on_screen(cx: &mut TestAppContext) {
     cx.executor().advance_clock(Duration::from_secs(5));
     cx.run_until_parked();
     assert!(!shows(cx, window, "toast"));
+}
+
+#[gpui::test]
+fn a_resting_thread_shows_idle_without_the_ended_line_or_start_again(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let id = run_shell(cx);
+    click(cx, window, &format!("thread-{}", id.0));
+    run_op(
+        cx,
+        kg_domain::Op::Thread(kg_domain::ThreadOp::Stop { id: id.clone() }),
+    );
+    wait_until(cx, |cx| thread_status(cx, &id) == ThreadStatus::Idle);
+    wait_until(cx, |cx| shows(cx, window, "ended"));
+    cx.update(|cx| {
+        Workspace::global(cx).update(cx, |workspace, cx| workspace.pretend_resting(&id, cx));
+    });
+    cx.run_until_parked();
+    wait_until(cx, |cx| !shows(cx, window, "ended"));
+    assert!(!shows(cx, window, "start-again"));
+    let mark = format!("thread-mark-{}", id.0);
+    wait_for_mark(cx, window, &mark, "idle");
+    assert_eq!(label(cx, window, &mark), "idle");
 }

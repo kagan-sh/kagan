@@ -205,13 +205,15 @@ fn type_line(
         named(child, title),
         sentence(report)
     );
-    let Some(run) = workspace
+    let resting = workspace.is_resting(parent);
+    let running = workspace
         .runs
-        .get_mut(parent)
-        .filter(|run| matches!(run.shown, Some(Shown::Running(_))))
-    else {
+        .get(parent)
+        .is_some_and(|run| matches!(run.shown, Some(Shown::Running(_))));
+    if !resting && !running {
         return;
-    };
+    }
+    let run = workspace.run_mut(parent);
     run.notes.insert(child.clone(), line);
     schedule(workspace, parent, cx);
 }
@@ -224,14 +226,23 @@ fn push(
     line: String,
     cx: &mut WorkspaceCx,
 ) {
-    let Some(run) = workspace.runs.get_mut(parent) else {
+    let resting = workspace.is_resting(parent);
+    if !resting && !workspace.runs.contains_key(parent) {
         return;
-    };
-    if run.acp.is_none() {
-        run.notes.clear();
+    }
+    if !resting
+        && workspace
+            .runs
+            .get(parent)
+            .is_some_and(|run| run.acp.is_none())
+    {
+        if let Some(run) = workspace.runs.get_mut(parent) {
+            run.notes.clear();
+        }
         return;
     }
     let now = workspace.runtime.now();
+    let run = workspace.run_mut(parent);
     let until = run
         .held_until
         .filter(|until| *until > now)
@@ -246,6 +257,7 @@ fn push(
 // and is not mid-draft. Each chat line is its own paragraph, so the transcript does not fuse them.
 fn schedule(workspace: &mut Workspace, parent: &ThreadId, cx: &mut WorkspaceCx) {
     let chat = matches!(link_of(workspace, parent, cx), Some(Link::Acp));
+    let resting = workspace.is_resting(parent);
     let busy = !chat
         && WorkspaceCx::thread(workspace, parent, |thread| {
             thread.busy || thread.turn.open()
@@ -258,12 +270,12 @@ fn schedule(workspace: &mut Workspace, parent: &ThreadId, cx: &mut WorkspaceCx) 
         return;
     }
     if chat {
-        if run.acp.is_none() {
+        if run.acp.is_none() && !resting {
             run.notes.clear();
             return;
         }
     } else {
-        if !matches!(run.shown, Some(Shown::Running(_))) {
+        if !matches!(run.shown, Some(Shown::Running(_))) && !resting {
             run.notes.clear();
             return;
         }

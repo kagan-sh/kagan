@@ -2,9 +2,9 @@ use std::time::Duration;
 
 use kg_domain::{Op, OpError, ThreadOp};
 
-use super::recovery::remember_resume;
 use crate::host::database::Result;
 use crate::runtime::RuntimeTask;
+use crate::thread::resting::remember_resume;
 use crate::workspace::WorkspaceHandle;
 
 const QUIT_DEADLINE: Duration = Duration::from_secs(3);

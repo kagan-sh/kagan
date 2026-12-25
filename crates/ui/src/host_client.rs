@@ -608,6 +608,16 @@ impl HostClient {
     }
 
     #[must_use]
+    pub fn resting(&self, id: &ThreadId, _cx: &App) -> bool {
+        match &self.transport {
+            HostTransport::InProcess(workspace) => workspace
+                .read(|workspace, _| workspace.is_resting(id))
+                .unwrap_or(false),
+            HostTransport::Remote(_) => false,
+        }
+    }
+
+    #[must_use]
     pub fn end_line(&self, id: &ThreadId, _cx: &App) -> Option<String> {
         match &self.transport {
             HostTransport::InProcess(workspace) => workspace

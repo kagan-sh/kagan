@@ -17,12 +17,13 @@ mod parent;
 mod program;
 pub(crate) mod queue;
 mod read;
+pub(crate) mod resting;
 mod run;
 mod run_state;
 mod search;
 mod send;
 mod start;
-mod status;
+pub(crate) mod status;
 pub(crate) mod terminal;
 pub(crate) mod turn_state;
 
@@ -157,6 +158,7 @@ async fn mark_read(handle: &WorkspaceHandle, database: Database, id: ThreadId) -
         workspace.touch();
     })?;
     handle.changed()?;
+    resting::wake(handle, &id).await?;
     Ok(OpResult::Done)
 }
 
@@ -197,6 +199,9 @@ pub(crate) async fn dispatch_thread(
             "this operation must use Workspace::dispatch".into(),
         )),
         ThreadOp::Stop { id } => {
+            if resting::is_resting(handle, &id)? {
+                resting::clear(handle, &id).await?;
+            }
             stop(handle, &id).await?;
             Ok(OpResult::Done)
         }
@@ -279,7 +284,11 @@ pub(crate) async fn dispatch_thread(
             plugin_id,
             value,
         } => set_metadata(handle, database, id, plugin_id, value).await,
-        ThreadOp::StartAgain { id } => start_again(handle, id).await,
+        ThreadOp::StartAgain { id } => {
+            let result = start_again(handle, id.clone()).await;
+            resting::clear(handle, &id).await?;
+            result
+        }
         ThreadOp::Get { id } => read::get(handle, &id),
         ThreadOp::List {
             project_id,

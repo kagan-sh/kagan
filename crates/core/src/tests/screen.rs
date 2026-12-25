@@ -42,8 +42,8 @@ async fn confirmed_quit_stops_and_saves_the_screen(cx: &mut TestAppContext) {
     assert_eq!(thread(&id, cx).await.status, ThreadStatus::Idle);
     assert!(screen_of(&id, true, cx).await.contains("QUIT-MARKER"));
     let fixture = fixture.restart(cx, |_| {}).await;
-    assert_eq!(thread(&id, cx).await.status, ThreadStatus::Active);
-    assert!(pid_of(&id, cx).is_some());
+    assert_eq!(thread(&id, cx).await.status, ThreadStatus::Idle);
+    assert!(pid_of(&id, cx).is_none());
     assert!(
         fixture
             .workspace
@@ -69,8 +69,8 @@ async fn a_crash_while_a_program_runs_keeps_no_screen(cx: &mut TestAppContext) {
     cx.executor()
         .advance_clock(std::time::Duration::from_secs(1));
     cx.run_until_parked();
-    assert_eq!(thread(&id, cx).await.status, ThreadStatus::Active);
-    assert!(pid_of(&id, cx).is_some());
+    assert_eq!(thread(&id, cx).await.status, ThreadStatus::Idle);
+    assert!(pid_of(&id, cx).is_none());
     assert!(
         fixture
             .workspace

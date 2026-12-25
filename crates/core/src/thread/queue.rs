@@ -22,13 +22,43 @@ pub(crate) async fn send(
     attachments: Vec<kg_domain::Attachment>,
     origin: Option<MessageOrigin>,
 ) -> Result<OpResult> {
+    let (_, done) = hold_saved(handle, id, text, attachments, origin).await?;
+    Ok(done)
+}
+
+pub(crate) async fn hold_saved(
+    handle: &WorkspaceHandle,
+    id: &ThreadId,
+    text: String,
+    attachments: Vec<kg_domain::Attachment>,
+    origin: Option<MessageOrigin>,
+) -> Result<(u64, OpResult)> {
     let number = hold(handle, id, text, attachments, origin, At::End)?;
     save(handle, id).await?;
     changed(handle, id)?;
     let waiting = handle.update(|workspace, _| workspace.queued(id).len())?;
-    Ok(OpResult::Text(format!(
-        "Queued as {number}; {waiting} waiting. Send it now with `kg thread steer {id} --message {number}`."
-    )))
+    Ok((
+        number,
+        OpResult::Text(format!(
+            "Queued as {number}; {waiting} waiting. Send it now with `kg thread steer {id} --message {number}`."
+        )),
+    ))
+}
+
+pub(crate) async fn discard(handle: &WorkspaceHandle, id: &ThreadId, number: u64) -> Result<()> {
+    let removed = handle.update(|workspace, _| {
+        workspace
+            .runs
+            .get_mut(id)
+            .and_then(|run| run.queue.take(number))
+            .is_some()
+    })?;
+    if removed {
+        begin_drain(handle, id);
+        save(handle, id).await?;
+        changed(handle, id)?;
+    }
+    Ok(())
 }
 
 pub(crate) fn list(handle: &WorkspaceHandle, id: &ThreadId) -> Result<OpResult> {
