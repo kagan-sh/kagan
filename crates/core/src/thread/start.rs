@@ -12,11 +12,12 @@ pub(crate) async fn start_program(
     handle: &WorkspaceHandle,
     id: &ThreadId,
     start: Start,
+    stops: u64,
 ) -> Result<()> {
     if handle.link(id)? == Link::Acp {
         return acp::start(handle, id, start, acp::Open::Stored).await;
     }
-    terminal::start(handle, id, start).await
+    terminal::start(handle, id, start, stops).await
 }
 
 /// Runs a stopped or recovered thread's program again, in its folder. A resting thread does this when it is shown or sent text.
@@ -32,7 +33,6 @@ pub(crate) async fn start_again(handle: &WorkspaceHandle, id: ThreadId) -> Resul
         return Err(OpError::Invalid("the program is still running".into()));
     }
     let stops = super::halt::stops(handle, &id)?;
-    handle.hold(crate::workspace::Hold::Restart).await;
     let database = handle.database()?;
     let folder = record.environment_id.clone();
     let ready = match folder {
@@ -53,7 +53,8 @@ pub(crate) async fn start_again(handle: &WorkspaceHandle, id: ThreadId) -> Resul
         ));
     }
     status(handle, &id, ThreadStatus::Starting).await?;
-    start_program(handle, &id, Start::Again).await?;
+    handle.hold(crate::workspace::Hold::Restart).await;
+    start_program(handle, &id, Start::Again, stops).await?;
     Ok(OpResult::Thread(
         handle.read_thread(&id, |thread| thread.record.clone())?,
     ))

@@ -752,6 +752,27 @@ async fn stopping_during_a_terminal_wake_leaves_it_idle_with_no_process(cx: &mut
 }
 
 #[gpui::test]
+async fn stopping_after_a_restart_check_leaves_the_terminal_resting(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let (id, _reap) = started(&fixture, program(), cx).await;
+    let fixture = crash_restart(fixture, cx).await;
+    assert_eq!(thread(&id, cx).await.status, ThreadStatus::Idle);
+    let (release, entered) = super::acp::hold_step(&fixture, crate::workspace::Hold::Restart, cx);
+    let waking = cx.update(|cx| Workspace::wake_shown(&id, cx));
+    entered.recv().await.unwrap();
+    stop(&id, cx).await;
+    release.send(()).await.unwrap();
+    drive(&waking, cx);
+    let error = waking.await.unwrap_err();
+    assert!(matches!(error, OpError::Failed(_)), "{error}");
+    assert_eq!(thread(&id, cx).await.status, ThreadStatus::Idle);
+    assert_eq!(started_count(&kinds_of(&id, cx).await), 1);
+    assert!(pid_of(&id, cx).is_none());
+    assert!(!left_to_resume(&fixture).contains(&id));
+    drop(fixture);
+}
+
+#[gpui::test]
 async fn start_again_beside_a_wake_starts_one_program_and_keeps_the_text(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let out = fixture.dir.path().join("lines");

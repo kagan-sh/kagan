@@ -33,7 +33,12 @@ pub(crate) use turn::{begin_run, done, hook as turn_hook, waiting};
 #[cfg(test)]
 pub(super) use turn::{Spin, busy, follow};
 
-pub(crate) async fn start(handle: &WorkspaceHandle, id: &ThreadId, start: Start) -> Result<()> {
+pub(crate) async fn start(
+    handle: &WorkspaceHandle,
+    id: &ThreadId,
+    start: Start,
+    stops: u64,
+) -> Result<()> {
     let record = handle.read_thread(id, |thread| thread.record.clone())?;
     let size = handle.update(|workspace, _| {
         workspace
@@ -42,7 +47,6 @@ pub(crate) async fn start(handle: &WorkspaceHandle, id: &ThreadId, start: Start)
             .and_then(|run| run.size)
             .unwrap_or((COLS, ROWS))
     })?;
-    let stops = super::halt::stops(handle, id)?;
     handle.hold(crate::workspace::Hold::Start).await;
     // Taken before the program starts, so what it begins in that moment counts as after the start.
     let at = handle.time()?;

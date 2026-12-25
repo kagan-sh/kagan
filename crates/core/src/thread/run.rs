@@ -262,7 +262,9 @@ pub(crate) async fn commit(handle: &WorkspaceHandle, prepared: PreparedRun) -> R
         thread_id
     })?;
     handle.refresh().await?;
-    super::start::start_program(handle, &thread_id, super::conversation::Start::First).await?;
+    let stops = super::halt::stops(handle, &thread_id)?;
+    super::start::start_program(handle, &thread_id, super::conversation::Start::First, stops)
+        .await?;
     Ok(OpResult::Thread(
         handle.read_thread(&thread_id, |thread| thread.record.clone())?,
     ))
