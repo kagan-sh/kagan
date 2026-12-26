@@ -1,5 +1,7 @@
 use std::{fmt, path::PathBuf};
 
+use std::sync::Arc;
+
 use crate::request::{CustomProtocol, IpcRequest, Request, Response};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -196,7 +198,7 @@ impl WebViewBuilder {
         name: String,
         handler: impl Fn(Request) -> Response + Send + Sync + 'static,
     ) -> Self {
-        self.custom_protocol = Some((name, Box::new(handler)));
+        self.custom_protocol = Some((name, Arc::new(handler)));
         self
     }
 

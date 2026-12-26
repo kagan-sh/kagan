@@ -1,3 +1,5 @@
+use std::cell::RefCell;
+use std::collections::BTreeSet;
 use std::ffi::c_ulong;
 
 use gtk::{
@@ -19,12 +21,17 @@ use x11::xlib;
 
 use crate::builder::{Allowed, Page, painted_background};
 use crate::pending::{Eval, Pending};
-use crate::request::CustomProtocol;
+use crate::request::ProtocolHandler;
 use crate::{Error, Theme, WebViewBuilder};
 
 use super::handlers::{add_script, configure_settings, connect_drag_block, run_eval, wire};
 use super::parent::X11Parent;
 use super::protocol::{attach_ipc, ipc_shim, ipc_token, register_protocol};
+
+thread_local! {
+    static EPHEMERAL: RefCell<Option<WebContext>> = const { RefCell::new(None) };
+    static EPHEMERAL_PROTOCOLS: RefCell<BTreeSet<String>> = const { RefCell::new(BTreeSet::new()) };
+}
 
 struct X11Data {
     display: gdkx11::X11Display,
@@ -52,6 +59,7 @@ pub(super) struct RawWebView {
     x11: X11Data,
     transparent: bool,
     pending_scripts: Pending,
+    _protocol: Option<ProtocolHandler>,
 }
 
 impl RawWebView {
@@ -88,7 +96,8 @@ impl RawWebView {
         let (gtk_window, vbox) = create_gtk_window(x11.display.to_glib_none().0, x11_window)?;
         x11.gtk_window = Some(gtk_window.clone());
 
-        let context = create_context(incognito, data_directory.as_deref(), custom_protocol)?;
+        let (context, protocol) =
+            create_context(incognito, data_directory.as_deref(), &page, custom_protocol)?;
         context.connect_download_started(|_, download| download.cancel());
         let manager = UserContentManager::new();
         let policies = WebsitePolicies::builder()
@@ -135,6 +144,7 @@ impl RawWebView {
             x11,
             transparent,
             pending_scripts,
+            _protocol: protocol,
         };
         match page {
             Some(Page::Url(url)) => view.load_url(&url),
@@ -362,11 +372,27 @@ fn create_gtk_window(
 fn create_context(
     incognito: bool,
     data_directory: Option<&std::path::Path>,
-    custom_protocol: Option<CustomProtocol>,
-) -> Result<WebContext, Error> {
-    let context = if incognito {
-        WebContext::new_ephemeral()
-    } else if let Some(directory) = data_directory {
+    page: &Option<Page>,
+    custom_protocol: Option<crate::request::CustomProtocol>,
+) -> Result<(WebContext, Option<ProtocolHandler>), Error> {
+    if incognito {
+        let context = ephemeral_context();
+        let protocol = if let Some((name, handler)) = custom_protocol {
+            let origin = page.as_ref().and_then(|page| match page {
+                Page::Url(url) => crate::request::origin_of(url),
+                Page::Html(_) => None,
+            });
+            super::protocol::register_route(&name, origin, &handler);
+            if EPHEMERAL_PROTOCOLS.with(|seen| seen.borrow_mut().insert(name.clone())) {
+                super::protocol::register_shared_protocol(&context, &name)?;
+            }
+            Some(handler)
+        } else {
+            None
+        };
+        return Ok((context, protocol));
+    }
+    let context = if let Some(directory) = data_directory {
         let directory = directory.to_string_lossy();
         let manager = WebsiteDataManager::builder()
             .base_cache_directory(directory.clone())
@@ -383,8 +409,24 @@ fn create_context(
     };
     context.set_automation_allowed(false);
     context.set_use_system_appearance_for_scrollbars(false);
-    if let Some((name, handler)) = custom_protocol {
-        register_protocol(&context, &name, handler)?;
-    }
-    Ok(context)
+    let protocol = if let Some((name, handler)) = custom_protocol {
+        register_protocol(&context, &name, handler.clone())?;
+        Some(handler)
+    } else {
+        None
+    };
+    Ok((context, protocol))
+}
+
+fn ephemeral_context() -> WebContext {
+    EPHEMERAL.with(|slot| {
+        let mut slot = slot.borrow_mut();
+        let context = slot.get_or_insert_with(|| {
+            let context = WebContext::new_ephemeral();
+            context.set_automation_allowed(false);
+            context.set_use_system_appearance_for_scrollbars(false);
+            context
+        });
+        context.clone()
+    })
 }

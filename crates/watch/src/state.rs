@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsString;
 use std::io;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, TryRecvError};
@@ -18,7 +18,6 @@ const SETTLE: Duration = Duration::from_millis(100);
 const MAX_SETTLE: Duration = Duration::from_secs(1);
 
 struct FolderState {
-    id: u64,
     folder: Folder,
     names: BTreeMap<OsString, Vec<Registration>>,
     folder_watches: FolderWatches,
@@ -48,7 +47,9 @@ fn next_deadline(first: Instant, now: Instant) -> Instant {
 
 struct ThreadState {
     platform: platform::Platform,
-    folders: BTreeMap<PathBuf, FolderState>,
+    folders: BTreeMap<u64, FolderState>,
+    by_path: BTreeMap<PathBuf, u64>,
+    by_watch: BTreeMap<WatchId, u64>,
     next_folder: u64,
     next_watch: u64,
     shared_folders: Arc<AtomicUsize>,
@@ -63,6 +64,8 @@ pub(crate) fn run(
     let mut state = ThreadState {
         platform,
         folders: BTreeMap::new(),
+        by_path: BTreeMap::new(),
+        by_watch: BTreeMap::new(),
         next_folder: 0,
         next_watch: 0,
         shared_folders: Arc::clone(folders),
@@ -109,8 +112,11 @@ impl ThreadState {
     fn add_watch(&mut self, folder: Folder, target: Target) -> io::Result<WatchId> {
         let path = folder.path.clone();
         let id = self.new_watch_id();
-        if self.folders.contains_key(&path) {
-            let existing = &self.folders[&path];
+        if let Some(&folder_id) = self.by_path.get(&path) {
+            let existing = self
+                .folders
+                .get(&folder_id)
+                .ok_or_else(|| io::Error::other("the watch folder disappeared"))?;
             let filter = match &target {
                 Target::File { name, .. } if existing.folder_watches.is_empty() => Filter::Names(
                     existing
@@ -122,11 +128,13 @@ impl ThreadState {
                 ),
                 _ => Filter::All,
             };
+            let snapshot =
+                matches!(filter, Filter::All).then(|| crate::folder::snapshot(&existing.folder));
             self.platform
-                .add_folder(existing.id, &existing.folder, &filter)?;
+                .add_folder(folder_id, &existing.folder, &filter, snapshot.as_ref())?;
             let existing = self
                 .folders
-                .get_mut(&path)
+                .get_mut(&folder_id)
                 .ok_or_else(|| io::Error::other("the watch folder disappeared"))?;
             match target {
                 Target::File { name, notify } => {
@@ -138,9 +146,12 @@ impl ThreadState {
                     });
                 }
                 Target::Folder(notify) => {
-                    existing.folder_watches.add(id, notify, &existing.folder);
+                    if let Some(entries) = snapshot.as_ref() {
+                        existing.folder_watches.add(id, notify, entries);
+                    }
                 }
             }
+            self.by_watch.insert(id, folder_id);
             return Ok(id);
         }
         let folder_id = self.next_folder;
@@ -148,6 +159,8 @@ impl ThreadState {
         let mut names = BTreeSet::new();
         let mut names_map = BTreeMap::new();
         let mut folder_watches = FolderWatches::default();
+        let snapshot =
+            matches!(target, Target::Folder(_)).then(|| crate::folder::snapshot(&folder));
         let filter = match target {
             Target::File { name, notify } => {
                 names.insert(name.clone());
@@ -163,15 +176,17 @@ impl ThreadState {
                 Filter::Names(names)
             }
             Target::Folder(notify) => {
-                folder_watches.add(id, notify, &folder);
+                if let Some(entries) = snapshot.as_ref() {
+                    folder_watches.add(id, notify, entries);
+                }
                 Filter::All
             }
         };
-        self.platform.add_folder(folder_id, &folder, &filter)?;
+        self.platform
+            .add_folder(folder_id, &folder, &filter, snapshot.as_ref())?;
         self.folders.insert(
-            path,
+            folder_id,
             FolderState {
-                id: folder_id,
                 folder,
                 names: names_map,
                 folder_watches,
@@ -180,6 +195,8 @@ impl ThreadState {
                 gone: false,
             },
         );
+        self.by_path.insert(path, folder_id);
+        self.by_watch.insert(id, folder_id);
         self.shared_folders.fetch_add(1, Ordering::SeqCst);
         Ok(id)
     }
@@ -191,79 +208,78 @@ impl ThreadState {
     }
 
     fn remove_watch(&mut self, id: WatchId) {
-        let mut removed_named = None;
-        let mut removed_folder = None;
-        for (path, folder) in &mut self.folders {
-            let mut found = false;
+        let Some(folder_id) = self.by_watch.remove(&id) else {
+            return;
+        };
+        let mut refresh = false;
+        if let Some(folder) = self.folders.get_mut(&folder_id) {
+            let mut emptied = None;
             for (name, regs) in &mut folder.names {
                 if let Some(index) = regs.iter().position(|reg| reg.id == id) {
                     regs.remove(index);
                     if regs.is_empty() {
-                        removed_named = Some((path.clone(), name.clone()));
+                        emptied = Some(name.clone());
                     }
-                    found = true;
                     break;
                 }
             }
-            if found {
-                break;
-            }
-            if folder.folder_watches.contains(id) {
+            if let Some(name) = emptied {
+                folder.names.remove(&name);
+                refresh = true;
+            } else if folder.folder_watches.contains(id) {
                 folder.folder_watches.remove(id);
-                removed_folder = Some(path.clone());
-                break;
+                refresh = true;
             }
         }
-        if let Some((path, name)) = removed_named {
-            if let Some(folder) = self.folders.get_mut(&path)
-                && folder.names.get(&name).is_some_and(Vec::is_empty)
-            {
-                folder.names.remove(&name);
-            }
-            self.refresh_folder(&path);
-        } else if let Some(path) = removed_folder {
-            self.refresh_folder(&path);
+        if refresh {
+            self.refresh_folder(folder_id);
         }
     }
 
-    fn refresh_folder(&mut self, path: &Path) {
+    fn refresh_folder(&mut self, id: u64) {
         let remove = {
-            let Some(folder) = self.folders.get_mut(path) else {
+            let Some(folder) = self.folders.get(&id) else {
                 return;
             };
             if folder.names.is_empty() && folder.folder_watches.is_empty() {
-                self.platform.remove_folder(folder.id);
+                self.platform.remove_folder(id);
                 true
             } else {
                 let filter = folder.filter();
-                let _ = self.platform.add_folder(folder.id, &folder.folder, &filter);
+                let snapshot =
+                    matches!(filter, Filter::All).then(|| crate::folder::snapshot(&folder.folder));
+                let _ = self
+                    .platform
+                    .add_folder(id, &folder.folder, &filter, snapshot.as_ref());
                 false
             }
         };
         if remove {
-            self.folders.remove(path);
+            if let Some(folder) = self.folders.remove(&id) {
+                self.by_path.remove(&folder.folder.path);
+            }
             self.shared_folders.fetch_sub(1, Ordering::SeqCst);
         }
     }
 
     fn process_due(&mut self) {
         let now = Instant::now();
-        let due: Vec<PathBuf> = self
+        let due: Vec<u64> = self
             .folders
             .iter()
             .filter(|(_, folder)| folder.deadline.is_some_and(|at| at <= now))
-            .map(|(path, _)| path.clone())
+            .map(|(id, _)| *id)
             .collect();
-        for path in due {
-            self.process_folder(&path);
+        for id in due {
+            self.process_folder(id);
         }
     }
 
-    fn process_folder(&mut self, path: &Path) {
+    fn process_folder(&mut self, id: u64) {
         let mut notices: Vec<(Notify, Change)> = Vec::new();
         let mut folder_notices: Vec<(FolderNotify, FolderEvent)> = Vec::new();
         let mut remove = false;
-        if let Some(folder) = self.folders.get_mut(path) {
+        if let Some(folder) = self.folders.get_mut(&id) {
             folder.deadline = None;
             folder.first_activity = None;
             if folder.gone {
@@ -280,11 +296,15 @@ impl ThreadState {
                     }
                 }
                 folder_notices = folder.folder_watches.gone(&folder.folder);
-                self.platform.remove_folder(folder.id);
+                self.platform.remove_folder(id);
                 remove = true;
             } else {
                 let filter = folder.filter();
-                let _ = self.platform.add_folder(folder.id, &folder.folder, &filter);
+                let snapshot =
+                    matches!(filter, Filter::All).then(|| crate::folder::snapshot(&folder.folder));
+                let _ = self
+                    .platform
+                    .add_folder(id, &folder.folder, &filter, snapshot.as_ref());
                 for (name, regs) in &mut folder.names {
                     let current = host_fs::fingerprint(&folder.folder, name);
                     let full = folder.folder.path.join(name);
@@ -302,12 +322,16 @@ impl ThreadState {
                     }
                 }
                 if !folder.folder_watches.is_empty() {
-                    folder_notices = folder.folder_watches.process(&folder.folder);
+                    folder_notices = folder
+                        .folder_watches
+                        .process(&folder.folder, snapshot.unwrap_or_default());
                 }
             }
         }
         if remove {
-            self.folders.remove(path);
+            if let Some(folder) = self.folders.remove(&id) {
+                self.by_path.remove(&folder.folder.path);
+            }
             self.shared_folders.fetch_sub(1, Ordering::SeqCst);
         }
         for (notify, change) in notices {
@@ -332,14 +356,14 @@ impl ThreadState {
         for event in events {
             match event {
                 SourceEvent::Activity(id) => {
-                    if let Some(folder) = self.folders.values_mut().find(|folder| folder.id == id)
+                    if let Some(folder) = self.folders.get_mut(&id)
                         && !folder.gone
                     {
                         folder.schedule(now);
                     }
                 }
                 SourceEvent::Gone(id) => {
-                    if let Some(folder) = self.folders.values_mut().find(|folder| folder.id == id) {
+                    if let Some(folder) = self.folders.get_mut(&id) {
                         folder.gone = true;
                         folder.schedule(now);
                     }

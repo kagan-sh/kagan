@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 use std::future::Future;
 use std::pin::pin;
-use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 use std::time::Duration;
 
@@ -117,29 +117,28 @@ pub(crate) enum Ended {
 }
 
 struct PageBounds {
-    pages: AtomicUsize,
-    bytes: AtomicUsize,
+    used: Mutex<(usize, usize)>,
 }
 
 impl PageBounds {
     fn try_add(&self, bytes: usize) -> bool {
-        let pages = self.pages.load(Ordering::Relaxed);
-        let held = self.bytes.load(Ordering::Relaxed);
-        if pages >= PAGE_PENDING_CAP || held.saturating_add(bytes) > PAGE_PENDING_BYTES {
+        let mut used = kg_process::lock(&self.used);
+        if used.0 >= PAGE_PENDING_CAP || used.1.saturating_add(bytes) > PAGE_PENDING_BYTES {
             return false;
         }
-        self.pages.fetch_add(1, Ordering::Relaxed);
-        self.bytes.fetch_add(bytes, Ordering::Relaxed);
+        used.0 += 1;
+        used.1 += bytes;
         true
     }
 
     fn release(&self, bytes: usize) {
-        self.pages.fetch_sub(1, Ordering::Relaxed);
-        self.bytes.fetch_sub(bytes, Ordering::Relaxed);
+        let mut used = kg_process::lock(&self.used);
+        used.0 = used.0.saturating_sub(1);
+        used.1 = used.1.saturating_sub(bytes);
     }
 
     fn bytes(&self) -> usize {
-        self.bytes.load(Ordering::Relaxed)
+        kg_process::lock(&self.used).1
     }
 }
 
@@ -180,8 +179,7 @@ impl Jobs {
             open: Mutex::new(BTreeMap::new()),
             page_waiting: Arc::new(Mutex::new(BTreeMap::new())),
             bounds: Arc::new(PageBounds {
-                pages: AtomicUsize::new(0),
-                bytes: AtomicUsize::new(0),
+                used: Mutex::new((0, 0)),
             }),
             next: AtomicU64::new(1),
         })
@@ -337,11 +335,39 @@ impl Jobs {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::{Arc, Barrier, Mutex};
 
     use serde_json::Value;
 
-    use super::{Job, Jobs, PAGE_PENDING_CAP};
+    use super::{Job, Jobs, PAGE_PENDING_BYTES, PAGE_PENDING_CAP, PageBounds};
+
+    #[test]
+    fn page_bounds_never_oversubscribe_under_concurrent_adds() {
+        let bounds = Arc::new(PageBounds {
+            used: Mutex::new((0, 0)),
+        });
+        let barrier = Arc::new(Barrier::new(32));
+        let accepted = Arc::new(AtomicUsize::new(0));
+        let threads: Vec<_> = (0..32)
+            .map(|_| {
+                let bounds = Arc::clone(&bounds);
+                let barrier = Arc::clone(&barrier);
+                let accepted = Arc::clone(&accepted);
+                std::thread::spawn(move || {
+                    barrier.wait();
+                    if bounds.try_add(PAGE_PENDING_BYTES) {
+                        accepted.fetch_add(1, Ordering::SeqCst);
+                    }
+                })
+            })
+            .collect();
+        for thread in threads {
+            thread.join().unwrap();
+        }
+        assert_eq!(accepted.load(Ordering::SeqCst), 1);
+        assert_eq!(bounds.bytes(), PAGE_PENDING_BYTES);
+    }
 
     #[test]
     fn settling_a_page_before_next_releases_its_bounds() {

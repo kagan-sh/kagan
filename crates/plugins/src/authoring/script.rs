@@ -7,14 +7,15 @@ use kg_domain::OpError;
 use tree_sitter::Node;
 
 use crate::Result;
+use crate::manifest::Powers;
 
-pub(crate) fn check(root: &Path) -> Result<()> {
+pub(crate) fn check(root: &Path, powers: &Powers) -> Result<()> {
     let exports = host_exports(root)?;
     let mut problems = Vec::new();
     for script in plugin_scripts(root)? {
         let source = std::fs::read_to_string(&script)?;
         let shown = shown(root, &script);
-        problems.extend(scan(&source, &shown, &exports)?);
+        problems.extend(scan(&source, &shown, &exports, powers)?);
     }
     if problems.is_empty() {
         Ok(())
@@ -61,9 +62,14 @@ pub(crate) fn javascript_parser()
     Ok(parser)
 }
 
-fn host_exports(root: &Path) -> Result<BTreeMap<String, BTreeSet<String>>> {
+struct HostModuleExports {
+    gate: crate::runtime::modules::Gate,
+    names: BTreeSet<String>,
+}
+
+fn host_exports(root: &Path) -> Result<BTreeMap<String, HostModuleExports>> {
     let mut exports = BTreeMap::new();
-    for module in super::type_modules(root) {
+    for (gate, module) in super::gated_modules(root) {
         let body = module
             .declared()
             .ok_or_else(|| OpError::Failed(format!("{} has no declarations", module.name())))?;
@@ -89,7 +95,7 @@ fn host_exports(root: &Path) -> Result<BTreeMap<String, BTreeSet<String>>> {
                 names.insert(name.to_owned());
             }
         }
-        exports.insert(module.name().to_owned(), names);
+        exports.insert(module.name().to_owned(), HostModuleExports { gate, names });
     }
     Ok(exports)
 }
@@ -103,7 +109,8 @@ enum Bound {
 struct Scan<'a> {
     source: &'a str,
     shown: &'a str,
-    exports: &'a BTreeMap<String, BTreeSet<String>>,
+    exports: &'a BTreeMap<String, HostModuleExports>,
+    powers: &'a Powers,
     bindings: BTreeMap<String, Bound>,
     problems: Vec<String>,
 }
@@ -111,7 +118,8 @@ struct Scan<'a> {
 fn scan(
     source: &str,
     shown: &str,
-    exports: &BTreeMap<String, BTreeSet<String>>,
+    exports: &BTreeMap<String, HostModuleExports>,
+    powers: &Powers,
 ) -> Result<Vec<String>> {
     let mut parser = javascript_parser().map_err(|error| OpError::Failed(error.to_string()))?;
     let Some(tree) = parser.parse(source, None) else {
@@ -121,6 +129,7 @@ fn scan(
         source,
         shown,
         exports,
+        powers,
         bindings: BTreeMap::new(),
         problems: Vec::new(),
     };
@@ -155,6 +164,16 @@ impl Scan<'_> {
                 "{shown}: cannot import module `{module}`. {sentence}",
                 shown = self.shown,
                 sentence = crate::manifest::OLD_UI_SENTENCE
+            ));
+            return;
+        }
+        if let Some(host) = self.exports.get(module)
+            && !host.gate.allowed(self.powers)
+        {
+            self.problems.push(format!(
+                "{shown}: cannot import `{module}`: it {}",
+                host.gate.requirement().unwrap_or_default(),
+                shown = self.shown
             ));
             return;
         }
@@ -209,7 +228,7 @@ impl Scan<'_> {
                 "{shown} imports {name} from \"{module}\", which is not a host module",
                 shown = self.shown
             )),
-            Some(names) if !names.contains(name) => Some(format!(
+            Some(host) if !host.names.contains(name) => Some(format!(
                 "{shown} imports {name} from \"{module}\", which does not export it. kg plugin types writes the exports in kagan.d.ts",
                 shown = self.shown
             )),

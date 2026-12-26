@@ -58,7 +58,7 @@ pub(crate) fn failure(error: &str) -> String {
 #[cfg(any(test, target_os = "windows"))]
 static SWEPT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
-#[cfg(any(test, target_os = "windows"))]
+#[cfg(test)]
 pub(crate) fn page_dir(data: &std::path::Path) -> std::io::Result<std::path::PathBuf> {
     if !SWEPT.swap(true, std::sync::atomic::Ordering::SeqCst) {
         sweep_page_dirs(data);
@@ -80,6 +80,17 @@ fn sweep_page_dirs(data: &std::path::Path) {
             let _ = std::fs::remove_dir_all(entry.path()); // Best effort: a folder still in use stays until a later cleanup.
         }
     }
+}
+
+#[cfg(target_os = "windows")]
+fn private_page_dir(data: &std::path::Path) -> std::io::Result<std::path::PathBuf> {
+    let path = data.join("private-pages");
+    if !SWEPT.swap(true, std::sync::atomic::Ordering::SeqCst) {
+        sweep_page_dirs(data);
+        let _ = std::fs::remove_dir_all(&path);
+    }
+    std::fs::create_dir_all(&path)?;
+    Ok(path)
 }
 
 pub(crate) struct WebPage {
@@ -410,20 +421,13 @@ fn open_windows(
     let data = crate::HostClient::global(cx)
         .data_dir(cx)
         .ok_or_else(|| failure("a remote host has no local data folder"))?;
-    let storage = page_dir(&data).map_err(|error| failure(&error.to_string()))?;
+    let storage = private_page_dir(&data).map_err(|error| failure(&error.to_string()))?;
     let builder = configure(private_builder(
         kind,
         kg_webview::WebViewBuilder::new().with_data_directory(&storage),
         cx,
     ));
-    let mut view = match build_view(with_loads(builder, loads), window, cx) {
-        Ok(view) => view,
-        Err(error) => {
-            let _ = std::fs::remove_dir_all(&storage); // Best effort: the storage folder is temporary, from this failed build.
-            return Err(error);
-        }
-    };
-    view.remove_user_data_when_closed(storage);
+    let view = build_view(with_loads(builder, loads), window, cx)?;
     Ok(new_view(view, cx))
 }
 

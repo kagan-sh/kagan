@@ -26,6 +26,7 @@ impl Platform {
         _id: u64,
         _folder: &Folder,
         _filter: &Filter,
+        _entries: Option<&crate::source::Snapshot>,
     ) -> io::Result<()> {
         let _ = self;
         Err(unsupported())

@@ -3,11 +3,12 @@ use std::collections::BTreeMap;
 use std::io::{Read as _, Write as _};
 use std::path::Path;
 use std::rc::Rc;
+use std::sync::Arc;
 
 use kg_domain::PluginId;
 use kg_script::{HostGlobal, HostModules};
 
-use crate::files::{self, Root};
+use crate::files::Root;
 use crate::module::{HostError, HostValue};
 use crate::runtime::atomic::write_atomic;
 use crate::runtime::tasks::with_live;
@@ -16,7 +17,7 @@ const FILE: &str = ".local-storage.json";
 const CAP: usize = 1024 * 1024;
 
 struct Storage {
-    root: Result<Root, String>,
+    root: Result<Arc<Root>, String>,
     values: Option<BTreeMap<String, String>>,
 }
 
@@ -65,20 +66,14 @@ impl Storage {
             .ok_or_else(|| "localStorage is not loaded".to_owned())
     }
 
-    fn persist(&self, values: &BTreeMap<String, String>) -> Result<(), String> {
-        let bytes =
-            serde_json::to_vec(values).map_err(|error| format!("cannot encode {FILE}: {error}"))?;
-        self.persist_bytes(&bytes)
-    }
-
-    fn persist_bytes(&self, bytes: &[u8]) -> Result<(), String> {
+    fn persist_bytes(root: &Result<Arc<Root>, String>, bytes: &[u8]) -> Result<(), String> {
         if bytes.len() > CAP {
             return Err(format!(
                 "localStorage is {} bytes, over the {CAP}-byte limit",
                 bytes.len()
             ));
         }
-        let root = self.root.as_ref().map_err(Clone::clone)?;
+        let root = root.as_ref().map_err(Clone::clone)?;
         write_atomic(
             &root.dir,
             Path::new(FILE),
@@ -102,27 +97,59 @@ impl Storage {
                 value.len()
             ));
         }
-        let mut next = self.load()?.clone();
-        next.insert(key, value);
-        let bytes =
-            serde_json::to_vec(&next).map_err(|error| format!("cannot encode {FILE}: {error}"))?;
-        self.persist_bytes(&bytes)?;
-        self.values = Some(next);
+        self.load()?;
+        let Some(values) = self.values.as_mut() else {
+            return Err("localStorage is not loaded".to_owned());
+        };
+        if values.get(&key) == Some(&value) {
+            return Ok(());
+        }
+        let previous = values.insert(key.clone(), value);
+        let bytes = match serde_json::to_vec(values) {
+            Ok(bytes) => bytes,
+            Err(error) => {
+                if let Some(old) = previous {
+                    values.insert(key, old);
+                } else {
+                    values.remove(&key);
+                }
+                return Err(format!("cannot encode {FILE}: {error}"));
+            }
+        };
+        if let Err(error) = Self::persist_bytes(&self.root, &bytes) {
+            if let Some(old) = previous {
+                values.insert(key, old);
+            } else {
+                values.remove(&key);
+            }
+            return Err(error);
+        }
         Ok(())
     }
 
     fn remove(&mut self, key: &str) -> Result<(), String> {
-        let mut next = self.load()?.clone();
-        if next.remove(key).is_some() {
-            self.persist(&next)?;
-            self.values = Some(next);
+        self.load()?;
+        let Some(values) = self.values.as_mut() else {
+            return Err("localStorage is not loaded".to_owned());
+        };
+        let Some(previous) = values.remove(key) else {
+            return Ok(());
+        };
+        let result = serde_json::to_vec(values)
+            .map_err(|error| format!("cannot encode {FILE}: {error}"))
+            .and_then(|bytes| Self::persist_bytes(&self.root, &bytes));
+        if let Err(error) = result {
+            values.insert(key.to_owned(), previous);
+            return Err(error);
         }
         Ok(())
     }
 
     fn clear(&mut self) -> Result<(), String> {
         let next = BTreeMap::new();
-        self.persist(&next)?;
+        let bytes =
+            serde_json::to_vec(&next).map_err(|error| format!("cannot encode {FILE}: {error}"))?;
+        Self::persist_bytes(&self.root, &bytes)?;
         self.values = Some(next);
         Ok(())
     }
@@ -130,15 +157,10 @@ impl Storage {
 
 pub(crate) fn install(
     modules: HostModules,
-    data: &Path,
+    root: Result<Arc<Root>, String>,
     id: &PluginId,
     generation: u64,
-    secrets: &crate::secret::Store,
 ) -> HostModules {
-    let root = files::hold(data).map_err(|error| {
-        secrets.note(id, crate::log::Level::Error, &error.to_string());
-        error.to_string()
-    });
     let storage = Rc::new(RefCell::new(Storage { root, values: None }));
     let get_storage = storage.clone();
     let set_storage = storage.clone();
@@ -196,6 +218,7 @@ pub(crate) fn install(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::files;
     use crate::runtime::atomic::AtomicStage;
 
     #[test]
@@ -219,5 +242,27 @@ mod tests {
             .map(|entry| entry.unwrap().file_name())
             .collect();
         assert!(left.is_empty(), "temp file left behind: {left:?}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn setting_the_same_value_does_not_rewrite_the_file() {
+        use std::os::unix::fs::MetadataExt as _;
+
+        let dir = tempfile::tempdir().unwrap();
+        let data = dir.path().join("data");
+        std::fs::create_dir_all(&data).unwrap();
+        let root = Arc::new(files::hold(&data).unwrap());
+        let mut storage = Storage {
+            root: Ok(root),
+            values: None,
+        };
+        storage.set("key".into(), "value".into()).unwrap();
+        let path = data.join(FILE);
+        let before = std::fs::metadata(&path).unwrap();
+        storage.set("key".into(), "value".into()).unwrap();
+        let after = std::fs::metadata(&path).unwrap();
+        assert_eq!(before.ino(), after.ino(), "unchanged set rewrote the file");
+        assert_eq!(before.modified().unwrap(), after.modified().unwrap());
     }
 }

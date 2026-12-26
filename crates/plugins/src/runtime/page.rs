@@ -79,15 +79,35 @@ pub fn parse_message(raw: &str) -> Result<Value, OpError> {
     serde_json::from_str(raw).map_err(|_| OpError::Invalid("a page message must be JSON".into()))
 }
 
+#[derive(Default)]
+struct Count(usize);
+
+impl std::io::Write for Count {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        self.0 += buf.len();
+        Ok(buf.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
 pub(crate) fn checked_reply(reply: Result<Value, String>) -> Result<Value, String> {
     let too_big =
         |bytes: usize| format!("a page reply is {bytes} bytes, over the {MESSAGE_CAP}-byte limit");
     match reply {
-        Ok(value) => match serde_json::to_string(&value) {
-            Ok(text) if text.len() > MESSAGE_CAP => Err(too_big(text.len())),
-            Ok(_) => Ok(value),
-            Err(_) => Err("a page reply must be JSON".into()),
-        },
+        Ok(value) => {
+            let mut count = Count::default();
+            if serde_json::to_writer(&mut count, &value).is_err() {
+                return Err("a page reply must be JSON".into());
+            }
+            if count.0 > MESSAGE_CAP {
+                Err(too_big(count.0))
+            } else {
+                Ok(value)
+            }
+        }
         Err(message) if message.len() > MESSAGE_CAP => Err(too_big(message.len())),
         Err(message) => Err(message),
     }

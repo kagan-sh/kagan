@@ -101,7 +101,7 @@ async fn pipes(
 
 // A granted program runs in the plugin's folder or a project folder, never in one the plugin made up.
 fn allowed_folder(
-    workspace: &WorkspaceHandle,
+    folders: &[PathBuf],
     cwd: &Path,
     root: &Path,
     data_dir: &Path,
@@ -120,14 +120,9 @@ fn allowed_folder(
     if dunce::canonicalize(data_dir).is_ok_and(|data| wanted.starts_with(&data)) {
         return Ok(wanted);
     }
-    let listed = workspace
-        .read(|workspace, _| {
-            workspace
-                .folders()
-                .into_iter()
-                .any(|folder| dunce::canonicalize(folder).is_ok_and(|folder| folder == wanted))
-        })
-        .map_err(|error| error.to_string())?;
+    let listed = folders
+        .iter()
+        .any(|folder| dunce::canonicalize(folder).is_ok_and(|folder| folder == wanted));
     if listed {
         Ok(wanted)
     } else {
@@ -186,6 +181,17 @@ fn probe_pathext(candidate: PathBuf) -> PathBuf {
     candidate
 }
 
+struct Request {
+    program: String,
+    source: ProgramSource,
+    args: Vec<String>,
+    cwd: Option<PathBuf>,
+    env: Option<Env>,
+    extra: Vec<(OsString, OsString)>,
+    input: Option<String>,
+    timeout: Duration,
+}
+
 struct Call {
     program: PathBuf,
     origin: ProgramOrigin,
@@ -198,13 +204,7 @@ struct Call {
 }
 
 // The plugin's run request, checked against its grant.
-fn call(
-    arguments: &HostArguments,
-    granted: &[Program],
-    root: &Path,
-    data_dir: &Path,
-    workspace: &WorkspaceHandle,
-) -> Result<Call, HostError> {
+fn call(arguments: &HostArguments, granted: &[Program]) -> Result<Request, HostError> {
     let program = arguments.string(0)?;
     let entry = granted
         .iter()
@@ -213,31 +213,90 @@ fn call(
     if is_kg(&entry.name) {
         return Err(HostError::new(KG_REFUSAL));
     }
-    let (program, origin) = match entry.from {
-        ProgramSource::Path => (PathBuf::from(program), ProgramOrigin::HostSearch),
-        ProgramSource::Data => (resolve_data(&entry.name, data_dir)?, ProgramOrigin::DataDir),
-    };
     let args: Vec<String> =
         serde_json::from_value(from_host(arguments.value(1)?)).map_err(error)?;
     let options: RunOptions = parse(arguments)?;
-    let wanted = options.cwd.unwrap_or_else(|| root.to_owned());
-    let cwd = allowed_folder(workspace, &wanted, root, data_dir).map_err(HostError::new)?;
     let extra = env_options(&entry.allow_env, options.env.as_ref(), "run")?;
     let timeout = capped_timeout(options.timeout_ms)?;
-    Ok(Call {
-        program,
-        origin,
+    Ok(Request {
+        program: program.to_owned(),
+        source: entry.from,
         args,
-        cwd,
-        env: if matches!(entry.env, Some(Env::Inherit)) {
-            EnvMode::Inherit
-        } else {
-            EnvMode::Isolated
-        },
+        cwd: options.cwd,
+        env: entry.env,
         extra,
         input: options.stdin,
         timeout,
     })
+}
+
+async fn prepare(
+    runtime: &Runtime,
+    request: Request,
+    root: &Path,
+    data_dir: &Path,
+    workspace: &WorkspaceHandle,
+) -> Result<Call, HostError> {
+    let folders = workspace
+        .read(|workspace, _| workspace.folders())
+        .map_err(error)?;
+    let root = root.to_path_buf();
+    let data_dir = data_dir.to_path_buf();
+    runtime
+        .spawn_blocking(move || {
+            let Request {
+                program,
+                source,
+                args,
+                cwd,
+                env,
+                extra,
+                input,
+                timeout,
+            } = request;
+            let (program, origin) = match source {
+                ProgramSource::Path => (PathBuf::from(program), ProgramOrigin::HostSearch),
+                ProgramSource::Data => (resolve_data(&program, &data_dir)?, ProgramOrigin::DataDir),
+            };
+            let wanted = cwd.unwrap_or_else(|| root.clone());
+            let cwd =
+                allowed_folder(&folders, &wanted, &root, &data_dir).map_err(HostError::new)?;
+            Ok(Call {
+                program,
+                origin,
+                args,
+                cwd,
+                env: if matches!(env, Some(Env::Inherit)) {
+                    EnvMode::Inherit
+                } else {
+                    EnvMode::Isolated
+                },
+                extra,
+                input,
+                timeout,
+            })
+        })
+        .await
+}
+
+async fn wait_status(process: &mut Process, runtime: &Runtime) -> Result<ExitStatus, HostError> {
+    #[cfg(unix)]
+    {
+        while !process.has_exited().map_err(error)? {
+            runtime.timer(Duration::from_millis(5)).await;
+        }
+        process.kill();
+        let status = process.child().status().await.map_err(error)?;
+        process.mark_reaped();
+        Ok(status)
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = runtime;
+        let status = process.child().status().await.map_err(error)?;
+        process.kill();
+        Ok(status)
+    }
 }
 
 fn run(
@@ -256,25 +315,33 @@ fn run(
     let run_workspace = workspace.clone();
     let run_runtime = runtime.clone();
     module.async_function("run", move |arguments| {
-        let Call {
-            program,
-            origin,
-            args,
-            cwd,
-            env,
-            extra,
-            input,
-            timeout,
-        } = call(arguments, &run, &run_root, &run_data, &run_workspace)?;
+        let request = call(arguments, &run)?;
+        let root = run_root.clone();
+        let data_dir = run_data.clone();
+        let workspace = run_workspace.clone();
         let (kill, killed) = async_channel::bounded(1);
         let (finish, exited) = async_channel::bounded::<()>(1);
         let runtime = run_runtime.clone();
+        let prepare_runtime = runtime.clone();
         let timer_runtime = runtime.clone();
         let (done, reply) = async_channel::bounded(1);
         let key = run_owner.next_id();
         run_owner.spawn(&runtime, key, kill, exited, async move {
             let _finish = finish;
             let outcome = async move {
+                if killed.is_closed() {
+                    return Err(HostError::new(UNLOADED));
+                }
+                let Call {
+                    program,
+                    origin,
+                    args,
+                    cwd,
+                    env,
+                    extra,
+                    input,
+                    timeout,
+                } = prepare(&prepare_runtime, request, &root, &data_dir, &workspace).await?;
                 if killed.is_closed() {
                     return Err(HostError::new(UNLOADED));
                 }
@@ -290,8 +357,7 @@ fn run(
                 let stdout = take_pipe(child.stdout.take(), "stdout")?;
                 let stderr = take_pipe(child.stderr.take(), "stderr")?;
                 let status = async {
-                    let status = process.child().status().await.map_err(error)?;
-                    process.kill();
+                    let status = wait_status(&mut process, &prepare_runtime).await?;
                     Ok(status)
                 };
                 let output =
@@ -336,54 +402,5 @@ pub(crate) fn module(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_timeout_is_capped_at_ten_minutes() {
-        assert_eq!(
-            capped_timeout(None).unwrap(),
-            Duration::from_secs(60),
-            "no timeout still waits a minute"
-        );
-        assert_eq!(
-            capped_timeout(Some(1000.0)).unwrap(),
-            Duration::from_secs(1)
-        );
-        assert_eq!(
-            capped_timeout(Some(3_600_000.0)).unwrap(),
-            MAX_TIMEOUT,
-            "an hour is capped at ten minutes"
-        );
-        assert!(capped_timeout(Some(f64::NAN)).is_err());
-        assert!(capped_timeout(Some(-1.0)).is_err());
-    }
-
-    #[test]
-    fn output_over_eight_mib_is_refused() {
-        use futures::io::Cursor;
-        #[cfg(unix)]
-        use std::os::unix::process::ExitStatusExt as _;
-        #[cfg(windows)]
-        use std::os::windows::process::ExitStatusExt as _;
-
-        let run = |stdout: Vec<u8>, stderr: Vec<u8>| {
-            futures::executor::block_on(pipes(
-                Cursor::new(Vec::new()),
-                Cursor::new(stdout),
-                Cursor::new(stderr),
-                futures::future::ready(Ok(ExitStatus::from_raw(0))),
-                None,
-            ))
-        };
-        run(vec![b'x'; 1024], vec![b'y'; 1024]).unwrap();
-        run(vec![b'x'; MAX_OUTPUT_BYTES], vec![b'y'; MAX_OUTPUT_BYTES]).unwrap();
-        for (stdout, stderr) in [
-            (vec![b'x'; MAX_OUTPUT_BYTES + 1], Vec::new()),
-            (Vec::new(), vec![b'y'; MAX_OUTPUT_BYTES + 1]),
-        ] {
-            let error = run(stdout, stderr).unwrap_err().to_string();
-            assert!(error.contains("8 MiB"), "{error}");
-        }
-    }
-}
+#[path = "process_test.rs"]
+mod tests;

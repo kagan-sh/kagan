@@ -1,5 +1,4 @@
 use std::cell::RefCell;
-use std::collections::VecDeque;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
@@ -53,25 +52,34 @@ fn measure_counts_thread_cpu_time_instead_of_wall_time() {
 fn the_foreground_share_caps_cpu_time_and_slides_its_window() {
     let ((), slept) = measure(|| std::thread::sleep(Duration::from_millis(80)));
     let start = Instant::now();
-    let mut foreground = VecDeque::new();
+    let mut foreground = Foreground::default();
     for step in 0..100_u64 {
-        foreground.push_back((start + Duration::from_millis(step * 100), slept));
+        foreground.push(start + Duration::from_millis(step * 100), slept);
     }
     let finished = start + Duration::from_millis(9_900);
-    let active = foreground_active(&mut foreground, finished);
+    let active = foreground.active(finished);
     assert!(
         active <= FOREGROUND_WINDOW.mul_f32(FOREGROUND_SHARE),
         "off-CPU wall time counted {active:?}"
     );
-    foreground.push_back((
+    foreground.push(
         finished,
         FOREGROUND_WINDOW.mul_f32(FOREGROUND_SHARE) + Duration::from_millis(1),
-    ));
-    assert!(
-        foreground_active(&mut foreground, finished) > FOREGROUND_WINDOW.mul_f32(FOREGROUND_SHARE)
     );
+    assert!(foreground.active(finished) > FOREGROUND_WINDOW.mul_f32(FOREGROUND_SHARE));
     let later = finished + FOREGROUND_WINDOW + Duration::from_millis(1);
-    assert_eq!(foreground_active(&mut foreground, later), Duration::ZERO);
+    assert_eq!(foreground.active(later), Duration::ZERO);
+}
+
+#[test]
+fn zero_duration_steps_do_not_grow_the_foreground_window() {
+    let mut foreground = Foreground::default();
+    let start = Instant::now();
+    for _ in 0..10_000 {
+        foreground.push(start, Duration::ZERO);
+    }
+    assert!(foreground.entries.is_empty());
+    assert_eq!(foreground.active(start), Duration::ZERO);
 }
 
 #[test]

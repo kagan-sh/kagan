@@ -1,4 +1,4 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsString;
 #[cfg(any(unix, windows))]
 use std::fs::File;
@@ -19,7 +19,7 @@ pub(crate) struct Fingerprint {
     pub(crate) mtime_ns: i128,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct WatchId(pub(crate) u64);
 
 pub(crate) enum SourceEvent {
@@ -32,3 +32,5 @@ pub(crate) enum Filter {
     Names(BTreeSet<OsString>),
     All,
 }
+
+pub(crate) type Snapshot = BTreeMap<OsString, Fingerprint>;
