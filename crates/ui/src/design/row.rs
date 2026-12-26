@@ -15,6 +15,7 @@ pub(crate) struct Row {
     title: AnyElement,
     trailing: Option<AnyElement>,
     pub(crate) selected: bool,
+    on_card: bool,
     focused: bool,
     hovered: bool,
 }
@@ -27,9 +28,15 @@ impl Row {
             title: title.into_any_element(),
             trailing: None,
             selected: false,
+            on_card: false,
             focused: false,
             hovered: false,
         }
+    }
+
+    pub(crate) fn on_card(mut self) -> Self {
+        self.on_card = true;
+        self
     }
 
     pub(crate) fn leading(mut self, mark: impl IntoElement) -> Self {
@@ -62,12 +69,17 @@ impl Row {
         let height = row_height(cx);
         let pad = space(SpaceStep::Sm, cx);
         let hover = cx.theme().list_hover;
-        let fill = if self.selected {
-            cx.theme().sidebar_accent
+        let transparent = cx.theme().transparent;
+        let (fill, edge) = if self.selected {
+            if self.on_card {
+                super::choice::colors(cx)
+            } else {
+                (cx.theme().sidebar_accent, transparent)
+            }
         } else if self.hovered {
-            hover
+            (hover, transparent)
         } else {
-            cx.theme().transparent
+            (transparent, transparent)
         };
         let shows_action = self.selected || self.focused || self.hovered;
         let id = self.id;
@@ -87,9 +99,9 @@ impl Row {
             .rounded(px(radius(cx)))
             .bg(fill)
             .border(px(FOCUS_WIDTH))
-            .border_color(cx.theme().transparent)
-            .when(!self.selected, move |row| {
-                row.hover(move |line| line.bg(hover))
+            .border_color(edge)
+            .when(!self.selected, move |line| {
+                line.hover(move |line| line.bg(hover))
             })
             .focus_visible(|line| line.border_color(cx.theme().ring));
         if let Some(mark) = self.leading {

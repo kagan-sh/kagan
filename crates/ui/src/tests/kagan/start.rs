@@ -371,6 +371,58 @@ fn project_picker_rows_and_search_sit_on_the_popover_chrome(cx: &mut TestAppCont
 }
 
 #[gpui::test]
+fn the_keyboard_cursor_row_stands_out_on_the_project_picker_card(cx: &mut TestAppContext) {
+    let (_kagan, window, data) = open(cx);
+    let folder = data.path().join("picker-cursor");
+    std::fs::create_dir_all(&folder).unwrap();
+    let _project = add_project(cx, &folder);
+    cx.run_until_parked();
+    let projects = cx.update(|cx| Workspace::global(cx).read(cx).sidebar(cx).projects);
+    let current = projects
+        .iter()
+        .position(|project| project.id == ProjectId("prj_kagan".into()))
+        .unwrap();
+    let next = projects
+        .get(current + 1)
+        .expect("another row follows the current one")
+        .id
+        .clone();
+    click(cx, window, "project-prj_kagan");
+    wait_until(cx, |cx| shows(cx, window, "start-project"));
+    click(cx, window, "start-project");
+    wait_until(cx, |cx| shows(cx, window, "start-project-popover"));
+    press_key(cx, window, "down");
+    let row = format!("start-project-pick-{}", next.0);
+    wait_until(cx, |cx| selected_of(cx, window, &row) == Some(true));
+    let (fill, edge, card) = cx.update(|cx| {
+        let theme = cx.theme();
+        let (fill, edge) = if theme.mode.is_dark() {
+            (theme.secondary, theme.border)
+        } else {
+            (theme.background, theme.muted_foreground)
+        };
+        (fill, edge, theme.popover)
+    });
+    assert_ne!(edge, card, "the chosen edge matches the popover card");
+    assert!(
+        quad_at_row(cx, window, &row, fill),
+        "the keyboard-selected row does not wear the chosen fill"
+    );
+    assert!(
+        border_at_row(cx, window, &row, edge),
+        "the keyboard-selected row does not wear the chosen edge"
+    );
+    let current = bounds(cx, window, "start-project-pick-prj_kagan-row-title").unwrap();
+    let selected = bounds(cx, window, &format!("{row}-row-title")).unwrap();
+    assert!(
+        (current.0 - selected.0).abs() < 0.5,
+        "choosing a row moved its title from {} to {}",
+        current.0,
+        selected.0
+    );
+}
+
+#[gpui::test]
 fn picking_a_project_switches_the_form_and_creates_the_thread_there(cx: &mut TestAppContext) {
     let (kagan, window, data) = open(cx);
     let folder = data.path().join("picked");

@@ -135,7 +135,7 @@ impl Field {
                     .border_color(if self.focused {
                         focused_edge
                     } else {
-                        cx.theme().input
+                        cx.theme().border
                     }),
             );
         let frame = match self.facts {
