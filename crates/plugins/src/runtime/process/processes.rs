@@ -116,6 +116,37 @@ mod tests {
 
     use super::{MAX_CONCURRENT_PROCESSES, Processes};
 
+    fn spawn_gated(
+        processes: &Processes,
+        runtime: &kg_core::Runtime,
+        total: usize,
+        peak: Option<&Arc<AtomicUsize>>,
+    ) -> (
+        async_channel::Receiver<()>,
+        async_channel::Sender<()>,
+        Arc<AtomicUsize>,
+    ) {
+        let (started, starts) = async_channel::unbounded();
+        let (release, gate) = async_channel::unbounded::<()>();
+        let active = Arc::new(AtomicUsize::new(0));
+        for index in 0..total {
+            let (kill, _killed) = async_channel::bounded(1);
+            let (_finish, finished) = async_channel::bounded(1);
+            let (started, gate, active, peak) =
+                (started.clone(), gate.clone(), active.clone(), peak.cloned());
+            processes.spawn(runtime, index.to_string(), kill, finished, async move {
+                let now = active.fetch_add(1, Ordering::SeqCst) + 1;
+                if let Some(peak) = peak {
+                    peak.fetch_max(now, Ordering::SeqCst);
+                }
+                let _ = started.send(()).await;
+                let _ = gate.recv().await;
+                active.fetch_sub(1, Ordering::SeqCst);
+            });
+        }
+        (starts, release, active)
+    }
+
     #[test]
     fn concurrent_processes_are_capped_and_slots_are_released() {
         let rt = tokio::runtime::Builder::new_current_thread()
@@ -125,24 +156,9 @@ mod tests {
         let runtime = kg_core::Runtime::tokio(rt.handle().clone());
         rt.block_on(async {
             let processes = Arc::new(Processes::default());
-            let (started, starts) = async_channel::unbounded();
-            let (release, gate) = async_channel::unbounded::<()>();
-            let active = Arc::new(AtomicUsize::new(0));
             let peak = Arc::new(AtomicUsize::new(0));
             let total = MAX_CONCURRENT_PROCESSES + 2;
-            for index in 0..total {
-                let (kill, _killed) = async_channel::bounded(1);
-                let (_finish, finished) = async_channel::bounded(1);
-                let (started, gate, active, peak) =
-                    (started.clone(), gate.clone(), active.clone(), peak.clone());
-                processes.spawn(&runtime, index.to_string(), kill, finished, async move {
-                    let now = active.fetch_add(1, Ordering::SeqCst) + 1;
-                    peak.fetch_max(now, Ordering::SeqCst);
-                    let _ = started.send(()).await;
-                    let _ = gate.recv().await;
-                    active.fetch_sub(1, Ordering::SeqCst);
-                });
-            }
+            let (starts, release, active) = spawn_gated(&processes, &runtime, total, Some(&peak));
             for _ in 0..MAX_CONCURRENT_PROCESSES {
                 starts.recv().await.unwrap();
             }
@@ -169,21 +185,8 @@ mod tests {
         let runtime = kg_core::Runtime::tokio(rt.handle().clone());
         rt.block_on(async {
             let processes = Arc::new(Processes::default());
-            let (started, starts) = async_channel::unbounded();
-            let (release, gate) = async_channel::unbounded::<()>();
-            let active = Arc::new(AtomicUsize::new(0));
             let total = MAX_CONCURRENT_PROCESSES + 2;
-            for index in 0..total {
-                let (kill, _killed) = async_channel::bounded(1);
-                let (_finish, finished) = async_channel::bounded(1);
-                let (started, gate, active) = (started.clone(), gate.clone(), active.clone());
-                processes.spawn(&runtime, index.to_string(), kill, finished, async move {
-                    active.fetch_add(1, Ordering::SeqCst);
-                    let _ = started.send(()).await;
-                    let _ = gate.recv().await;
-                    active.fetch_sub(1, Ordering::SeqCst);
-                });
-            }
+            let (starts, release, active) = spawn_gated(&processes, &runtime, total, None);
             for _ in 0..MAX_CONCURRENT_PROCESSES {
                 starts.recv().await.unwrap();
             }

@@ -197,9 +197,8 @@ fn pairs_each_replacement_and_leaves_unmatched_lines_unmarked() {
     assert!(matches!(&rows[4], ReviewRow::Line { changed: Some(range), .. } if range == &(0..3)));
 }
 
-#[test]
-fn highlights_only_inserted_spaces_at_word_boundaries() {
-    let view = DiffFileView {
+fn one_hunk_view(lines: Vec<DiffLine>) -> DiffFileView {
+    DiffFileView {
         path: "a".into(),
         revision: String::new(),
         binary: false,
@@ -211,12 +210,17 @@ fn highlights_only_inserted_spaces_at_word_boundaries() {
         hunks: vec![DiffHunk {
             old_start: 1,
             new_start: 1,
-            lines: vec![
-                line(DiffLineKind::Remove, "get List"),
-                line(DiffLineKind::Add, "get   List"),
-            ],
+            lines,
         }],
-    };
+    }
+}
+
+#[test]
+fn highlights_only_inserted_spaces_at_word_boundaries() {
+    let view = one_hunk_view(vec![
+        line(DiffLineKind::Remove, "get List"),
+        line(DiffLineKind::Add, "get   List"),
+    ]);
     let rows = review_rows(&view);
     assert!(matches!(&rows[0], ReviewRow::Line { changed: Some(range), .. } if range.is_empty()));
     assert!(matches!(&rows[1], ReviewRow::Line { changed: Some(range), .. } if range == &(4..6)));
@@ -224,30 +228,16 @@ fn highlights_only_inserted_spaces_at_word_boundaries() {
 
 #[test]
 fn leaves_unrelated_replacements_unmarked() {
-    let view = DiffFileView {
-        path: "a".into(),
-        revision: String::new(),
-        binary: false,
-        truncated: false,
-        too_large: false,
-        file: None,
-        added: 1,
-        removed: 1,
-        hunks: vec![DiffHunk {
-            old_start: 1,
-            new_start: 1,
-            lines: vec![
-                line(
-                    DiffLineKind::Remove,
-                    "  help  Print this message or the help of the given subcommand(s)",
-                ),
-                line(
-                    DiffLineKind::Add,
-                    "  remove  Remove a project and its threads",
-                ),
-            ],
-        }],
-    };
+    let view = one_hunk_view(vec![
+        line(
+            DiffLineKind::Remove,
+            "  help  Print this message or the help of the given subcommand(s)",
+        ),
+        line(
+            DiffLineKind::Add,
+            "  remove  Remove a project and its threads",
+        ),
+    ]);
     let rows = review_rows(&view);
     assert!(matches!(&rows[0], ReviewRow::Line { changed: None, .. }));
     assert!(matches!(&rows[1], ReviewRow::Line { changed: None, .. }));

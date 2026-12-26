@@ -427,36 +427,32 @@ impl Render for TerminalView {
             .on_mouse_exit(cx.listener(Self::mouse_exit))
             .child(self.screen(view, cx))
             .children(self.notice.as_ref().map(|notice| {
-                div()
-                    .id(scoped_id(self.terminal, "terminal-notice"))
-                    .ui_container()
-                    .absolute()
-                    .bottom_0()
-                    .left_0()
-                    .right_0()
-                    .px(px(space(SpaceStep::Lg, cx)))
-                    .py(px(space(SpaceStep::Sm, cx)))
-                    .bg(cx.theme().muted)
-                    .type_caption(cx)
-                    .text_color(cx.theme().muted_foreground)
-                    .child(format!("Not sent: {notice}."))
+                bottom_banner(
+                    scoped_id(self.terminal, "terminal-notice"),
+                    format!("Not sent: {notice}."),
+                    cx,
+                )
             }))
             .children(self.hover_link.as_ref().map(|link| {
-                div()
-                    .id(scoped_id(self.terminal, "terminal-link"))
-                    .ui_container()
-                    .absolute()
-                    .bottom_0()
-                    .left_0()
-                    .right_0()
-                    .px(px(space(SpaceStep::Lg, cx)))
-                    .py(px(space(SpaceStep::Sm, cx)))
-                    .bg(cx.theme().muted)
-                    .type_caption(cx)
-                    .text_color(cx.theme().muted_foreground)
-                    .child(link.clone())
+                bottom_banner(scoped_id(self.terminal, "terminal-link"), link.clone(), cx)
             }))
     }
+}
+
+fn bottom_banner(id: ElementId, text: String, cx: &App) -> gpui::Stateful<gpui::Div> {
+    div()
+        .id(id)
+        .ui_container()
+        .absolute()
+        .bottom_0()
+        .left_0()
+        .right_0()
+        .px(px(space(SpaceStep::Lg, cx)))
+        .py(px(space(SpaceStep::Sm, cx)))
+        .bg(cx.theme().muted)
+        .type_caption(cx)
+        .text_color(cx.theme().muted_foreground)
+        .child(text)
 }
 
 pub(super) fn dispatch(op: ThreadOp, cx: &mut App) {

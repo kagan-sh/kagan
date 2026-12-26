@@ -97,6 +97,12 @@ impl Workspace {
         records: Vec<kg_domain::Project>,
         cx: &mut WorkspaceCx,
     ) {
+        self.sync_projects(records);
+        self.touch();
+        cx.emit(WorkspaceEvent::Changed);
+    }
+
+    fn sync_projects(&mut self, records: Vec<kg_domain::Project>) {
         sync_map(
             &mut self.projects,
             records,
@@ -110,8 +116,6 @@ impl Workspace {
             },
             |record| Project { record },
         );
-        self.touch();
-        cx.emit(WorkspaceEvent::Changed);
     }
 
     pub(crate) fn archive_purge_due(&self, at: Timestamp) -> bool {
@@ -445,19 +449,7 @@ pub(super) fn apply(
     workspace.saved_programs = saved;
     workspace.saved_icons = icons;
     workspace.saved_icon_stamps = icon_stamps;
-    sync_map(
-        &mut workspace.projects,
-        projects,
-        |record: &kg_domain::Project| &record.id,
-        |project, record| {
-            if project.record == record {
-                return false;
-            }
-            project.record = record;
-            true
-        },
-        |record| Project { record },
-    );
+    workspace.sync_projects(projects);
     sync_map(
         &mut workspace.environments,
         environments,

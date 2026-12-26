@@ -1226,18 +1226,25 @@ fn a_plan_is_the_card_over_the_box_and_never_a_transcript_row() {
     assert_eq!(entries.len(), 2);
 }
 
-#[test]
-fn a_groups_span_is_the_turns_not_only_its_works() {
-    let mut transcript = Transcript::default();
+fn completed_turn(transcript: &mut Transcript, end_at: u64, message: Option<Event>) {
     transcript.absorb(&event(1, EventKind::TurnStarted));
     transcript.absorb(&tool(2, ToolKind::Execute, ToolStatus::Completed));
+    if let Some(said) = message {
+        transcript.absorb(&said);
+    }
     transcript.absorb(&event(
-        60,
+        end_at,
         EventKind::TurnEnded {
             outcome: TurnOutcome::Completed,
             error: None,
         },
     ));
+}
+
+#[test]
+fn a_groups_span_is_the_turns_not_only_its_works() {
+    let mut transcript = Transcript::default();
+    completed_turn(&mut transcript, 60, None);
     let RowKind::Turn(turn) = &transcript.rows[0].kind else {
         panic!("one group");
     };
@@ -1257,16 +1264,7 @@ fn a_groups_span_is_the_turns_not_only_its_works() {
 #[test]
 fn a_run_a_message_ended_keeps_the_messages_time() {
     let mut transcript = Transcript::default();
-    transcript.absorb(&event(1, EventKind::TurnStarted));
-    transcript.absorb(&tool(2, ToolKind::Execute, ToolStatus::Completed));
-    transcript.absorb(&said(3, Role::Agent, "done"));
-    transcript.absorb(&event(
-        60,
-        EventKind::TurnEnded {
-            outcome: TurnOutcome::Completed,
-            error: None,
-        },
-    ));
+    completed_turn(&mut transcript, 60, Some(said(3, Role::Agent, "done")));
     let RowKind::Turn(turn) = &transcript.rows[0].kind else {
         panic!("one group");
     };

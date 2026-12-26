@@ -3,6 +3,7 @@ use std::cell::RefCell;
 #[cfg(unix)]
 use std::rc::Rc;
 
+#[cfg(unix)]
 use std::time::Duration;
 
 use crate::design::Kbd;
