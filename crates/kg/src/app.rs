@@ -213,20 +213,27 @@ fn prepare(host_port: Option<u16>) -> Result<(HostSetup, SocketCleanup, std::fs:
     ))
 }
 
-pub(crate) fn run(presentation: kg_ui::Presentation, safe_mode: bool) -> Result<()> {
-    run_with_host_port(presentation, safe_mode, None)
+pub(crate) fn run(
+    presentation: kg_ui::Presentation,
+    safe_mode: bool,
+    open_window: bool,
+) -> Result<()> {
+    run_with_host_port(presentation, safe_mode, None, open_window)
 }
 
 pub(crate) fn run_with_host_port(
     presentation: kg_ui::Presentation,
     safe_mode: bool,
     host_port: Option<u16>,
+    open_window: bool,
 ) -> Result<()> {
     #[cfg(target_os = "linux")]
     if presentation == kg_ui::Presentation::Window {
         prepare_window_env();
     }
     let (setup, _cleanup, _data_folder) = prepare(host_port)?;
+    #[cfg(unix)]
+    let quit_socket_path = PathBuf::from(&setup.location);
     let app = desktop(presentation)
         .with_assets(kg_ui::Assets)
         .with_quit_mode(QuitMode::Explicit);
@@ -247,8 +254,14 @@ pub(crate) fn run_with_host_port(
         kg_ui::set_presentation(cx, presentation);
         #[cfg(target_os = "macos")]
         crate::icon::install();
+        #[cfg(unix)]
+        cx.on_app_quit(move |_| {
+            let _ = std::fs::remove_file(&quit_socket_path);
+            async {}
+        })
+        .detach();
         cx.spawn(async move |cx| {
-            run_session(setup, safe_mode, cx).await;
+            run_session(setup, safe_mode, open_window, cx).await;
         })
         .detach();
     });
@@ -282,7 +295,7 @@ pub(crate) fn run_headless(safe_mode: bool, host_port: Option<u16>) -> Result<()
             }
         })
         .detach();
-    serve_requests(&incoming, &workspace, &runtime, true, None);
+    serve_requests(&incoming, &workspace, &runtime, true);
     if let Some(host) = kg_plugins::PluginHost::try_global(&()) {
         futures::executor::block_on(host.quit());
     }
@@ -290,7 +303,12 @@ pub(crate) fn run_headless(safe_mode: bool, host_port: Option<u16>) -> Result<()
     Ok(())
 }
 
-async fn run_session(setup: HostSetup, safe_mode: bool, cx: &mut gpui::AsyncApp) {
+async fn run_session(
+    setup: HostSetup,
+    safe_mode: bool,
+    open_window: bool,
+    cx: &mut gpui::AsyncApp,
+) {
     let HostSetup {
         data_dir,
         location,
@@ -322,29 +340,24 @@ async fn run_session(setup: HostSetup, safe_mode: bool, cx: &mut gpui::AsyncApp)
     };
     let request_workspace = workspace.clone();
     let request_runtime = runtime.clone();
-    let (opened, waited_for_window) = async_channel::unbounded::<()>();
     let plugins = cx.update(|cx| {
         kg_kit::init(cx);
         kg_ui::HostClient::install_in_process(cx, workspace.clone());
         kg_ui::init(cx);
-        let open_window = {
-            let opened = opened.clone();
-            kg_ui::HostClient::global(cx).subscribe_workspace_app(cx, move |event, cx| {
+        let subscription =
+            kg_ui::HostClient::global(cx).subscribe_workspace_app(cx, |event, cx| {
                 if matches!(event, kg_core::WorkspaceEvent::Open) {
                     let task = kg_ui::open_window(cx);
-                    let opened = opened.clone();
                     cx.spawn(async move |_| {
                         if let Err(error) = task.await {
                             eprintln!("kg: {error}");
                         }
-                        let _ = opened.try_send(());
                     })
                     .detach();
                 }
-            })
-        };
+            });
         cx.set_global(Opened {
-            _subscription: open_window,
+            _subscription: subscription,
         });
         let plugins = if safe_mode {
             kg_plugins::init_safe_mode(workspace.clone(), runtime.clone())
@@ -361,6 +374,15 @@ async fn run_session(setup: HostSetup, safe_mode: bool, cx: &mut gpui::AsyncApp)
             .detach();
         }
         kg_ui::plugins_ready(cx);
+        if open_window {
+            let task = kg_ui::open_window(cx);
+            cx.spawn(async move |_| {
+                if let Err(error) = task.await {
+                    eprintln!("kg: {error}");
+                }
+            })
+            .detach();
+        }
         plugins
     });
     cx.spawn(async move |_| {
@@ -370,13 +392,7 @@ async fn run_session(setup: HostSetup, safe_mode: bool, cx: &mut gpui::AsyncApp)
     })
     .detach();
     std::thread::spawn(move || {
-        serve_requests(
-            &incoming,
-            &request_workspace,
-            &request_runtime,
-            false,
-            Some(&waited_for_window),
-        );
+        serve_requests(&incoming, &request_workspace, &request_runtime, false);
     });
 }
 

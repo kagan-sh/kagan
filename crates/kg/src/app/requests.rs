@@ -132,7 +132,6 @@ pub(super) fn serve_requests(
     workspace: &WorkspaceHandle,
     runtime: &Runtime,
     stop_on_quit: bool,
-    opened: Option<&Receiver<()>>,
 ) {
     while let Ok(request) = incoming.recv_blocking() {
         if stop_on_quit
@@ -142,16 +141,11 @@ pub(super) fn serve_requests(
             let _ = reply.send_blocking(Ok(OpResult::Done));
             return;
         }
-        handle_request(request, workspace, runtime, opened);
+        handle_request(request, workspace, runtime);
     }
 }
 
-fn handle_request(
-    request: Request,
-    workspace: &WorkspaceHandle,
-    runtime: &Runtime,
-    opened: Option<&Receiver<()>>,
-) {
+fn handle_request(request: Request, workspace: &WorkspaceHandle, runtime: &Runtime) {
     match request {
         Request::Dispatch {
             op,
@@ -159,17 +153,9 @@ fn handle_request(
             reply,
         } => {
             let workspace = workspace.clone();
-            let opened = opened.cloned();
-            let waits_for_window = matches!(*op, Op::Open);
             runtime
                 .spawn(async move {
                     let result = workspace.dispatch_for(*op, requester).await;
-                    if waits_for_window
-                        && result.is_ok()
-                        && let Some(opened) = opened
-                    {
-                        let _ = opened.recv().await;
-                    }
                     let _ = reply.send(result).await;
                 })
                 .detach();
@@ -230,4 +216,154 @@ fn wait_for_reply(
         }
         replied.recv().await.unwrap_or_else(|_| Err(dropped()))
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::PathBuf;
+
+    use async_channel::bounded;
+    use futures::executor::block_on;
+    use kg_core::{Runtime, WorkspaceEvent, WorkspaceHandle, open_workspace, tokio_runtime};
+    use kg_domain::{Op, OpError, OpResult, ThreadId, WindowOp};
+
+    use super::{Request, refuse_requests, serve_requests};
+
+    struct TestWorkspace {
+        _dir: tempfile::TempDir,
+        handle: WorkspaceHandle,
+        runtime: Runtime,
+    }
+
+    fn workspace() -> TestWorkspace {
+        let dir = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
+        let runtime = tokio_runtime();
+        let handle = block_on(open_workspace(
+            dir.path().join("data"),
+            PathBuf::from("kg"),
+            None,
+            runtime.clone(),
+        ))
+        .unwrap_or_else(|error| panic!("{error}"));
+        TestWorkspace {
+            _dir: dir,
+            handle,
+            runtime,
+        }
+    }
+
+    fn request(requests: &async_channel::Sender<Request>, request: Request) {
+        requests
+            .send_blocking(request)
+            .unwrap_or_else(|error| panic!("{error}"));
+    }
+
+    #[test]
+    fn a_daemon_quit_answers_and_stops_before_dispatching() {
+        let workspace = workspace();
+        let (requests, incoming) = async_channel::unbounded::<Request>();
+        let (events, seen) = async_channel::unbounded::<WorkspaceEvent>();
+        let _subscription = workspace.handle.subscribe(move |event| {
+            let _ = events.try_send(event.clone());
+        });
+        let (reply, replied) = bounded(1);
+        request(
+            &requests,
+            Request::Dispatch {
+                op: Box::new(Op::Window(WindowOp::Quit)),
+                requester: None,
+                reply,
+            },
+        );
+        serve_requests(&incoming, &workspace.handle, &workspace.runtime, true);
+        assert_eq!(block_on(replied.recv()), Ok(Ok(OpResult::Done)));
+        assert!(
+            seen.try_recv().is_err(),
+            "the daemon answered quit without dispatching it to the workspace"
+        );
+    }
+
+    #[test]
+    fn a_socket_quit_still_dispatches_to_the_workspace() {
+        let workspace = workspace();
+        let (requests, incoming) = async_channel::unbounded::<Request>();
+        let (events, seen) = async_channel::unbounded::<WorkspaceEvent>();
+        let _subscription = workspace.handle.subscribe(move |event| {
+            let _ = events.try_send(event.clone());
+        });
+        let (reply, replied) = bounded(1);
+        request(
+            &requests,
+            Request::Dispatch {
+                op: Box::new(Op::Window(WindowOp::Quit)),
+                requester: None,
+                reply,
+            },
+        );
+        let handle = workspace.handle.clone();
+        let runtime = workspace.runtime.clone();
+        let worker = std::thread::spawn(move || {
+            serve_requests(&incoming, &handle, &runtime, false);
+        });
+        assert_eq!(block_on(replied.recv()), Ok(Ok(OpResult::Done)));
+        let event = block_on(seen.recv()).unwrap_or_else(|error| panic!("{error}"));
+        assert!(matches!(event, WorkspaceEvent::Window(WindowOp::Quit)));
+        drop(requests);
+        worker
+            .join()
+            .unwrap_or_else(|error| panic!("worker panicked: {error:?}"));
+    }
+
+    #[test]
+    fn refusing_startup_answers_errors_and_stops_on_quit() {
+        let (requests, incoming) = async_channel::unbounded::<Request>();
+        let (dispatch, dispatch_reply) = bounded(1);
+        let (snapshot, snapshot_reply) = bounded(1);
+        let (subscribe, subscribe_reply) = bounded(1);
+        let (grid, grid_reply) = bounded(1);
+        let (quit, quit_reply) = bounded(1);
+        request(
+            &requests,
+            Request::Dispatch {
+                op: Box::new(Op::Sidebar),
+                requester: None,
+                reply: dispatch,
+            },
+        );
+        request(&requests, Request::Snapshot { reply: snapshot });
+        request(&requests, Request::Subscribe { reply: subscribe });
+        request(
+            &requests,
+            Request::Grid {
+                thread_id: ThreadId("t1".into()),
+                reply: grid,
+            },
+        );
+        request(
+            &requests,
+            Request::Dispatch {
+                op: Box::new(Op::Window(WindowOp::Quit)),
+                requester: None,
+                reply: quit,
+            },
+        );
+        assert!(block_on(refuse_requests(
+            incoming,
+            OpError::Failed("cannot open".into())
+        )));
+        assert!(matches!(
+            block_on(dispatch_reply.recv()),
+            Ok(Err(OpError::Failed(_)))
+        ));
+        assert!(matches!(
+            block_on(snapshot_reply.recv()),
+            Ok(Err(OpError::Failed(_)))
+        ));
+        assert!(matches!(
+            block_on(subscribe_reply.recv()),
+            Ok(Err(OpError::Failed(_)))
+        ));
+        assert_eq!(block_on(grid_reply.recv()), Ok(None));
+        assert_eq!(block_on(quit_reply.recv()), Ok(Ok(OpResult::Done)));
+    }
 }
