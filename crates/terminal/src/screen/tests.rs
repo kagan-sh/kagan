@@ -877,3 +877,26 @@ fn a_combining_mark_after_a_wide_character_at_the_edge_marks_the_screen_changed(
         .expect("the wide character");
     assert_eq!(title.zerowidth.as_slice(), &['\u{301}'][..]);
 }
+
+fn last_rows(text: &str, count: usize) -> String {
+    let rows: Vec<&str> = text.lines().collect();
+    if rows.len() <= count {
+        return text.to_owned();
+    }
+    rows[rows.len() - count..].join("\n")
+}
+
+#[test]
+fn transcript_lines_keep_a_wrapped_line_whole_when_a_trailing_row_is_empty() {
+    let mut screen = Screen::new(4, 3);
+    screen.feed(b"aaaabb\r\ncc\r\n");
+    let full = screen.transcript();
+    assert_eq!(full, "aaaabb\ncc\n");
+    for count in [1, 2] {
+        assert_eq!(
+            screen.transcript_lines(count),
+            last_rows(&full, count),
+            "count {count}"
+        );
+    }
+}

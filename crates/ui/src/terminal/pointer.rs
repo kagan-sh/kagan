@@ -273,7 +273,8 @@ impl TerminalView {
             cx,
         );
         cx.spawn(async move |view, cx| {
-            if let Ok(OpResult::Setting(Value::Bool(on))) = read.await {
+            if let Ok(OpResult::Setting(value)) = read.await {
+                let on = copy_on_select_enabled(&value);
                 let _ = view.update(cx, |view, _| view.copy_on_select = on);
             }
         })
@@ -310,6 +311,10 @@ impl TerminalView {
         };
         (spot, right)
     }
+}
+
+pub(super) fn copy_on_select_enabled(value: &Value) -> bool {
+    !matches!(value, Value::Bool(false))
 }
 
 pub(super) fn finishes_selection(click_count: usize, dragged: bool) -> bool {

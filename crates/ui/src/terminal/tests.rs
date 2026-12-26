@@ -4,7 +4,9 @@ use gpui::{FontStyle, FontWeight, ShapedLine, SharedString, TestAppContext, font
 use kg_core::{Cell, Color, Grid, Weight, ZeroWidth};
 
 use super::glyphs::{Glyphs, Style, background_spans, runs, text_run};
-use super::pointer::{cell_at, finishes_selection, hovered_link, wheel_bytes};
+use super::pointer::{
+    cell_at, copy_on_select_enabled, finishes_selection, hovered_link, wheel_bytes,
+};
 use super::{cell_size_from, dimensions, fits_program, is_new_fit, scoped_id, steps};
 
 #[test]
@@ -475,4 +477,11 @@ fn a_hovered_link_needs_the_modifier_and_a_link_cell() {
     );
     assert_eq!(hovered_link(&grid, inside, false), None);
     assert_eq!(hovered_link(&grid, outside, true), None);
+}
+
+#[test]
+fn a_cleared_copy_on_select_setting_uses_the_default() {
+    assert!(copy_on_select_enabled(&serde_json::Value::Null));
+    assert!(copy_on_select_enabled(&serde_json::json!(true)));
+    assert!(!copy_on_select_enabled(&serde_json::json!(false)));
 }

@@ -15,9 +15,9 @@ use super::super::shared::lock;
 use super::super::stream::paste_text;
 #[cfg(unix)]
 use super::frames::row_text;
-use super::{Reap, ended_terminal, quit_within, shell_launch};
+use super::{Reap, quit_within, shell_launch};
 #[cfg(unix)]
-use super::{sh, wait_for};
+use super::{ended_terminal, sh, wait_for};
 
 #[test]
 fn a_paste_keeps_its_newlines_as_the_program_reads_them() {

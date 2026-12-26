@@ -13,10 +13,10 @@ use std::time::{Duration, Instant};
 use super::super::exit::DRAIN;
 #[cfg(unix)]
 use super::{Reap, ended_terminal, exit_of, sh};
-#[cfg(unix)]
-use crate::Terminal;
 use crate::leader::finished_exit;
-use crate::{Exit, ExitState, Finished};
+use crate::{Exit, Finished};
+#[cfg(unix)]
+use crate::{ExitState, Terminal};
 
 #[test]
 fn a_finished_process_needs_a_signalled_handle() {

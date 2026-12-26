@@ -39,20 +39,22 @@ impl Screen {
         let mut chunks: Vec<(String, bool)> = Vec::new();
         let mut separators = 0usize;
         for row in (first..=last_row).rev() {
-            let text = self.term.bounds_to_string(
-                Point::new(Line(row), Column(0)),
-                Point::new(Line(row), Column(last_column)),
-            );
             let wrapped = cols > 0
                 && grid[Line(row)][Column(cols - 1)]
                     .flags
                     .contains(Flags::WRAPLINE);
             let separator = row < last_row && !wrapped;
-            separators += usize::from(separator);
-            chunks.push((text, separator));
-            if separators >= count {
-                break;
+            if separator {
+                separators += 1;
+                if separators > count {
+                    break;
+                }
             }
+            let text = self.term.bounds_to_string(
+                Point::new(Line(row), Column(0)),
+                Point::new(Line(row), Column(last_column)),
+            );
+            chunks.push((text, separator));
         }
         let total_rows = usize::try_from(last_row - first + 1).unwrap_or(0);
         let complete = chunks.len() == total_rows;
