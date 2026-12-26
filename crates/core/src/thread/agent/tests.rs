@@ -58,7 +58,7 @@ fn the_note_puts_kagan_and_installed_plugins_first() {
     let plain = note_with("thr_1", "", "");
     assert!(plain.contains("Kagan first"), "{plain}");
     assert!(plain.contains("installed plugin tools"), "{plain}");
-    assert!(plain.contains("Canvas"), "{plain}");
+    assert!(plain.contains("matching installed plugin tool"), "{plain}");
     assert!(plain.contains("kg-plugin-commands"), "{plain}");
     assert!(plain.contains("/tmp/*.html"), "{plain}");
     assert!(plain.contains("ASCII art"), "{plain}");
@@ -68,6 +68,13 @@ fn the_note_puts_kagan_and_installed_plugins_first() {
     assert!(plain.contains("kg preference"), "{plain}");
     assert!(plain.contains("kg keymap"), "{plain}");
     assert!(plain.contains("kg instructions"), "{plain}");
+}
+
+#[test]
+fn the_note_does_not_forbid_git_diff_or_repeat_plugin_commands() {
+    let plain = note_with("thr_1", "", "");
+    assert!(!plain.contains("raw `git diff`"), "{plain}");
+    assert_eq!(plain.matches("kg-plugin-commands").count(), 1, "{plain}");
 }
 
 fn line(items: &[&str]) -> Vec<String> {
