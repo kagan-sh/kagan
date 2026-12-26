@@ -104,7 +104,8 @@ kg thread list --archived true --json
 - `parent` attaches a thread under another thread in the same project, or detaches it with `--clear` into its former section.
 - `cancel` interrupts the reply and keeps the agent; `stop` ends the agent. Neither archives the thread. Treat a thread the person stopped as intentionally stopped unless they ask you to continue.
 - `get` keeps `status: idle` on archived threads—check `archivedAt` before treating a thread as live.
-- `archive` retires a finished thread (keeping history; `unarchive` restores it). `start-again` resumes a stopped program in the same folder.
+- `archive` retires a finished thread (keeping history; `unarchive` restores it).
+- `start-again` runs a stopped or recovered thread's program again in its folder. A resting thread does this when it is shown or sent text. Where the agent supports it, Start again resumes the saved conversation (`claude`, `codex`, `opencode`, `pi`, `kimi`, and an ACP thread whose agent can load one); otherwise it starts a new one and the thread says so.
 
 ## Approvals
 

@@ -11,6 +11,7 @@ You are running inside the **kagan desktop IDE**. kagan renders a fenced `protot
 
 | Need | DO (use kagan) | DON'T |
 | --- | --- | --- |
+| A matching visual plugin tool is installed (e.g. Canvas for drawing/diagrams) | Use the installed plugin tool first (see plugin tools / `kg-plugin-commands`) | Do not fall back to a prototype fence when a matching plugin tool is offered |
 | Show a chart, diagram, mockup, dashboard, comparison table, or visual report | Emit a fenced `prototype` HTML/CSS/SVG block directly in your reply | NEVER write `/tmp/*.html` and ask the person to open it; do NOT fall back to ASCII art |
 | Answer a short question that reads fine as plain prose | Reply in normal markdown text | Do NOT wrap a plain paragraph in a `prototype` block |
 | Interactive visual that needs scripts | Make the HTML/CSS/SVG read completely **without** scripts (inline `<script>` only runs if the person clicks `Run scripts` in Preview) | NEVER rely on `<script>`, `fetch`, remote CDNs, or JS tabs to show the core content |
