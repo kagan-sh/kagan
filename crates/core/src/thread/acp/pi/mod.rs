@@ -23,6 +23,10 @@ mod wire;
 #[path = "map_test.rs"]
 mod tests;
 
+#[cfg(test)]
+#[path = "serve_test.rs"]
+mod serve_tests;
+
 pub(super) async fn run(
     launch: Launch,
     runtime: Runtime,

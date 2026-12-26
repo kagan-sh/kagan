@@ -6,6 +6,7 @@ use super::map;
 use super::open::parse;
 use super::rpc::Rpc;
 use super::wire;
+use crate::runtime::Runtime;
 use crate::thread::acp::event::AcpEvent;
 use crate::thread::acp::seen::{Repeats, Unread};
 use crate::thread::acp::transport;
@@ -27,6 +28,7 @@ pub(super) async fn handle_record(
     session: &mut Session,
     record: wire::Record,
     events: &async_channel::Sender<AcpEvent>,
+    runtime: &Runtime,
 ) {
     match record {
         wire::Record::MessageUpdate(update) => handle_update(update, events).await,
@@ -34,7 +36,7 @@ pub(super) async fn handle_record(
         wire::Record::ToolStart(start) => handle_tool_start(session, start, events).await,
         wire::Record::ToolUpdate(update) => handle_tool_update(session, update, events).await,
         wire::Record::ToolEnd(end) => handle_tool_end(session, end, events).await,
-        wire::Record::Settled(event) => settle(rpc, session, event.aborted, events).await,
+        wire::Record::Settled(event) => settle(rpc, session, event.aborted, events, runtime).await,
         wire::Record::ThinkingLevel(change) => handle_thinking_level(session, change, events).await,
         record @ (wire::Record::RetryStart(_)
         | wire::Record::RetryEnd(_)
@@ -206,6 +208,7 @@ async fn settle(
     session: &mut Session,
     aborted: bool,
     events: &async_channel::Sender<AcpEvent>,
+    runtime: &Runtime,
 ) {
     let truncated = std::mem::take(&mut session.truncated);
     let open = std::mem::take(&mut session.open_tools);
@@ -234,11 +237,18 @@ async fn settle(
     }
     session.repeats.clear();
     transport::send(events, AcpEvent::TurnDone { outcome, error }).await;
-    if let Ok(data) = rpc.request(wire::Command::GetSessionStats).await
-        && let Ok(stats) = parse::<wire::SessionStats>(data)
-        && let Some((used, size)) = map::usage(&stats)
-    {
-        send_log(events, EventKind::Usage { used, size }).await;
+    if let Ok(stats) = rpc.start(wire::Command::GetSessionStats) {
+        let events = events.clone();
+        runtime
+            .spawn(async move {
+                if let Ok(Ok(data)) = stats.await
+                    && let Ok(stats) = parse::<wire::SessionStats>(data)
+                    && let Some((used, size)) = map::usage(&stats)
+                {
+                    transport::send(&events, AcpEvent::Log(EventKind::Usage { used, size })).await;
+                }
+            })
+            .detach();
     }
 }
 

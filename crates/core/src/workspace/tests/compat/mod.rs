@@ -11,6 +11,7 @@ use crate::host::database::Result;
 use crate::runtime::RuntimeTask;
 use crate::workspace::{Workspace, WorkspaceCx, WorkspaceHandle};
 
+#[cfg(test)]
 mod perf_test;
 mod workspace;
 

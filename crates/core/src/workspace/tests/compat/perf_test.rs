@@ -102,7 +102,7 @@ fn environment(id: &str, project: &ProjectId, status: EnvironmentStatus) -> Envi
 }
 
 #[gpui::test]
-async fn sweep_due_ignores_idle_and_tracks_transitions(cx: &mut TestAppContext) {
+async fn sweep_due_ignores_idle_and_tracks_environment_transitions(cx: &mut TestAppContext) {
     let open = open(cx, |_, _| {}).await;
     let at = Timestamp(100_000);
     assert!(
@@ -162,18 +162,59 @@ async fn sweep_due_ignores_idle_and_tracks_transitions(cx: &mut TestAppContext) 
     assert!(open.workspace.read_with(cx, |workspace, _| {
         workspace.sweep_due(Timestamp(at.0 + GRACE))
     }));
+    reset();
+}
 
+#[gpui::test]
+async fn sweep_due_tracks_archived_threads_that_still_hold_state(cx: &mut TestAppContext) {
+    let open = open(cx, |_, _| {}).await;
+    let at = Timestamp(100_000);
     let mut old = thread("thr_old", &open.project);
     old.archived_at = Some(Timestamp(at.0 - GRACE));
     open.workspace.update(cx, |workspace, _| {
-        workspace.environments.clear();
         workspace
             .threads
-            .insert(old.id.clone(), crate::Thread::new(old));
+            .insert(old.id.clone(), crate::Thread::new(old.clone()));
+        workspace.runs.entry(old.id.clone()).or_default();
+    });
+    assert!(
+        !open
+            .workspace
+            .read_with(cx, |workspace, _| workspace.sweep_due(at)),
+        "an archived thread whose screen and extras were already released is idle"
+    );
+
+    let mut ended = old.clone();
+    ended.status = ThreadStatus::Idle;
+    let finished = kg_terminal::Finished::restore(80, 24, b"done").expect("finished screen");
+    open.workspace.update(cx, |workspace, _| {
+        workspace
+            .threads
+            .insert(ended.id.clone(), crate::Thread::new(ended.clone()));
+        workspace.runs.entry(ended.id.clone()).or_default().shown =
+            Some(crate::thread::Shown::Ended(finished));
     });
     assert!(
         open.workspace
-            .read_with(cx, |workspace, _| workspace.sweep_due(at))
+            .read_with(cx, |workspace, _| workspace.sweep_due(at)),
+        "an archived thread that still holds an ended screen is due"
+    );
+    open.workspace.update(cx, |workspace, _| {
+        workspace.runs.clear();
+        workspace.threads.remove(&ended.id);
+    });
+
+    let mut running = old.clone();
+    running.status = ThreadStatus::Active;
+    open.workspace.update(cx, |workspace, _| {
+        workspace
+            .threads
+            .insert(running.id.clone(), crate::Thread::new(running.clone()));
+    });
+    assert!(
+        open.workspace
+            .read_with(cx, |workspace, _| workspace.sweep_due(at)),
+        "an archived thread whose program is still running is due"
     );
 
     let marked = Timestamp(1_000);
@@ -183,6 +224,55 @@ async fn sweep_due_ignores_idle_and_tracks_transitions(cx: &mut TestAppContext) 
         assert!(!workspace.archive_purge_due(Timestamp(marked.0 + 59_999)));
         assert!(workspace.archive_purge_due(Timestamp(marked.0 + 60_000)));
     });
+    reset();
+}
+
+#[cfg(unix)]
+#[gpui::test]
+async fn sweep_due_counts_an_archived_thread_with_open_extras(cx: &mut TestAppContext) {
+    let project = ProjectId("project".into());
+    let seeded = project.clone();
+    let id = ThreadId("thr_extra".into());
+    let thread_id = id.clone();
+    let open = open(cx, move |store, dir| {
+        let environment = Environment {
+            path: dir.to_path_buf(),
+            id: EnvironmentId("env_1".into()),
+            project_id: seeded.clone(),
+            status: EnvironmentStatus::Ready,
+            provider: EnvironmentProvider::Worktree,
+            branch: None,
+            base_branch: None,
+            retire_at: None,
+            error: None,
+        };
+        store.put_environment(&environment).unwrap();
+        let mut record = thread("thr_extra", &seeded);
+        record.environment_id = Some(environment.id.clone());
+        store.put_thread(&record).unwrap();
+    })
+    .await;
+    let handle = open.workspace.handle();
+    let opened = pumped(handle.dispatch(Op::Thread(kg_domain::ThreadOp::Terminal(
+        kg_domain::TerminalOp::New {
+            id: thread_id.clone(),
+        },
+    ))));
+    assert!(matches!(opened.await, Ok(OpResult::Terminals(_))));
+    let at = Timestamp(100_000);
+    open.workspace.update(cx, |workspace, _| {
+        workspace
+            .threads
+            .get_mut(&thread_id)
+            .unwrap()
+            .record
+            .archived_at = Some(Timestamp(at.0 - GRACE));
+    });
+    assert!(
+        open.workspace
+            .read_with(cx, |workspace, _| workspace.sweep_due(at)),
+        "an archived thread with an open extra terminal is due"
+    );
     reset();
 }
 

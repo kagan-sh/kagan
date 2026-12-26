@@ -25,6 +25,11 @@ impl Workspace {
                 .record
                 .archived_at
                 .is_some_and(|archived| archived.0 <= archived_before)
+                && (thread.running()
+                    || self.runs.get(&thread.record.id).is_some_and(|run| {
+                        matches!(run.shown, Some(crate::thread::Shown::Ended(_)))
+                            || !self.extras(&thread.record.id).is_empty()
+                    }))
         }) {
             return true;
         }

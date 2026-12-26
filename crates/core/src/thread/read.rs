@@ -167,7 +167,7 @@ fn wait_in(
             crate::WorkspaceEvent::Event { event, .. } if event.thread_id == watched => {
                 let _ = events_tx.try_send(event.kind.clone());
             }
-            crate::WorkspaceEvent::Event { .. } | crate::WorkspaceEvent::Changed => {}
+            crate::WorkspaceEvent::Changed => {}
             _ => return,
         }
         let Ok(handle) = weak.upgrade() else {
