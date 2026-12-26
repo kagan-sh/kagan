@@ -116,6 +116,12 @@ async fn a_split_skill_lists_the_reference_files_it_names(cx: &mut TestAppContex
             .any(|file| file.ends_with("references/manifest.md")),
         "{files:?}"
     );
+    assert!(
+        files
+            .iter()
+            .any(|file| file.ends_with("references/design-and-prototype.md")),
+        "{files:?}"
+    );
     assert!(files.iter().all(|file| file.exists()), "{files:?}");
 }
 

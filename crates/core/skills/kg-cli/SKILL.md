@@ -28,7 +28,7 @@ kg guide
 | Schedule recurring or later work | `kg automation add <name> <text> --project-id $KG_PROJECT_ID --program <cmd> --daily 09:00` (skill `kg-automations`) | `crontab`, `launchctl`, `at`, or `sleep` loops |
 | Pause every plugin for one run | Pass `--safe-mode` to `kg` when starting the app (grants and data kept) | Uninstalling plugins or deleting config |
 | Open or drive a web page in kagan | `kg browser open <url> $KG_THREAD_ID`, `kg browser snapshot $KG_THREAD_ID`, `kg browser click <ref> $KG_THREAD_ID` | External browser scripts or OS clicks unless asked |
-| Show a chart, diagram, mockup, or dashboard inline | Fenced `prototype` HTML block in your reply (skill `kg-prototype`) | Saving `/tmp/*.html` or drawing ASCII art |
+| Show a chart, diagram, mockup, or dashboard inline | Matching installed visual plugin tool first (e.g. Canvas; see plugin tools / `kg-plugin-commands`), else a fenced `prototype` HTML block in your reply (skill `kg-prototype`) | Saving `/tmp/*.html` or drawing ASCII art |
 | Drive, click, or screenshot the kagan window | `kg ui snapshot`, `kg ui click <id>`, `kg ui screenshot <path>` (skill `kg-ui`) | `cliclick`, `osascript`, or `screencapture` |
 | Paste into or read an extra terminal | `kg thread terminal list $KG_THREAD_ID`, then `kg thread paste $KG_THREAD_ID --terminal 1 <text>` or `kg thread screen $KG_THREAD_ID --terminal 1` | `kg ui` for terminal input or output |
 | Inspect reviewable file diffs or commits | `kg diff list $KG_THREAD_ID --scope uncommitted`, `kg diff show $KG_THREAD_ID <path> --scope uncommitted`, `kg diff commits $KG_THREAD_ID` | Guessing which files kagan's Review panel shows |

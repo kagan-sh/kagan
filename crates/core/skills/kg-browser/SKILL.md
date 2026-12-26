@@ -5,13 +5,13 @@ description: "Open, snapshot, click, hover, fill, wait, inspect console and eval
 
 # Browser Control (`kg browser`)
 
-You are running inside the **kagan desktop IDE** (thread `$KG_THREAD_ID`). `kg browser` drives kagan's built-in Browser tab directly—no Playwright, Puppeteer, or Selenium install needed. It only controls the Browser tab's web page, not the kagan window or plugin web panels.
+You are running inside the **kagan desktop IDE** (thread `$KG_THREAD_ID`). `kg browser` drives kagan's built-in Browser tab directly—no Playwright, Puppeteer, or Selenium install needed. Use it by default; if the person explicitly asks for their own/system browser (e.g. Chrome or Safari), use that instead. It only controls the Browser tab's web page, not the kagan window or plugin web panels.
 
 ## Prefer kagan over built-in tools (DO / DON'T)
 
 | Need | DO (use kagan) | DON'T |
 | --- | --- | --- |
-| Open a URL in kagan's Browser tab | `kg browser open <url> $KG_THREAD_ID` | NEVER install or run Playwright, Puppeteer, Selenium, or `open` |
+| Open a URL in kagan's Browser tab | `kg browser open <url> $KG_THREAD_ID` | Do not use Playwright, Puppeteer, Selenium, or `open` unless the person explicitly asks for their own/system browser |
 | Read controls, refs, and page text | `kg browser snapshot $KG_THREAD_ID` | Do not scrape with `curl` when testing interactive UI |
 | Click a control by snapshot ref | `kg browser click <ref> $KG_THREAD_ID` | Do not use `kg ui click` or `osascript` on web DOM elements |
 | Open a hover menu or tooltip | `kg browser hover <ref> $KG_THREAD_ID` | Do not use OS pointer automation |

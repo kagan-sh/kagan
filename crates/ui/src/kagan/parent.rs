@@ -348,6 +348,7 @@ impl Kagan {
                 let row =
                     crate::design::Row::new(format!("thread-parent-{}-row", thread.id.0), title)
                         .selected(index == card.card.search.cursor)
+                        .on_card()
                         .build(cx)
                         .on_click(cx.listener(move |this, _, window, cx| {
                             this.parent_card_click(index, window, cx);
