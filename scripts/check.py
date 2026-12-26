@@ -67,6 +67,35 @@ def is_product_file(path, component="crates"):
     return not any(part in ("tests", "target") for part in parts[1:-1])
 
 
+def is_user_facing_ui(path):
+    if path.endswith(".md"):
+        return False
+    if path.startswith(("crates/ui/", "vendor/kit/", "crates/webview/")):
+        parts = path.split("/")
+        name = parts[-1]
+        if name == "tests.rs" or name.endswith("_test.rs") or "tests" in parts[:-1]:
+            return False
+        return True
+    if path.startswith("assets/"):
+        return path != "assets/THIRD-PARTY-NOTICES.txt"
+    return False
+
+
+def cmd_ui_changed(root, out, err, paths_text):
+    changed = sorted(
+        {
+            path.strip()
+            for path in paths_text.splitlines()
+            if path.strip() and is_user_facing_ui(path.strip())
+        }
+    )
+    if not changed:
+        return 1
+    for path in changed:
+        out.write(f"ui-changed: {path}\n")
+    return 0
+
+
 class RepoReader:
     def __init__(self, root, mode="tree", commit=None):
         self.root = Path(root)
@@ -1082,6 +1111,24 @@ def cmd_behaviour(root, out, err, paths_text, title, body):
     return 1
 
 
+MD_IMAGE = re.compile(r"!\[[^\]]*\]\(\s*https://\w[^\s)]+", re.I)
+MD_IMAGE_ANY = re.compile(r"!\[[^\]]*\]\([^)]*\)")
+HTML_IMAGE = re.compile(
+    r"""<img\b[^>]*?(?<![\w-])src\s*=\s*["']?https://\w[^"'\s>]+""", re.I
+)
+HTML_IMAGE_ANY = re.compile(r"<img\b[^>]*>", re.I)
+
+
+def has_embedded_screenshot(body):
+    text = re.sub(r"```.*?```", "", body, flags=re.S)
+    text = re.sub(r"`[^`\n]*`", "", text)
+    return bool(MD_IMAGE.search(text) or HTML_IMAGE.search(text))
+
+
+def body_prose(body):
+    return HTML_IMAGE_ANY.sub("", MD_IMAGE_ANY.sub("", body))
+
+
 def cmd_pr_body(root, out, err, body_text, env):
     body = re.sub(r"<!--.*?-->", "", body_text, flags=re.S)
     lines = [line.strip() for line in body.splitlines() if line.strip()]
@@ -1109,7 +1156,7 @@ def cmd_pr_body(root, out, err, body_text, env):
     ]
     if closes and closes[0] != 0:
         errors.append("the Closes line must be the first line of the body")
-    size = len(body.strip())
+    size = len(body_prose(body).strip())
     if size > 1200:
         errors.append(
             f"the body is {size} characters outside comments; the limit is 1200"
@@ -1121,12 +1168,18 @@ def cmd_pr_body(root, out, err, body_text, env):
         screens = next((line for line in lines if re.match(r"^Screens:", line)), "")
         if not re.match(r"^Screens: \w", screens):
             errors.append(
-                'a crates/ui change needs a "Screens: <scene>" line from sh scripts/smoke.sh --scene'
+                'a user-facing UI change needs a "Screens: <scene>" line from sh scripts/smoke.sh --scene'
             )
         elif re.search(r"\b(browser|chat)\b", screens) and "skipped" not in screens.lower():
             errors.append(
                 "browser and chat page pixels are skipped offscreen; say "
                 '"skipped" on the Screens line so a skipped proof is not counted as proven'
+            )
+        if not has_embedded_screenshot(body):
+            errors.append(
+                "a user-facing UI change needs an embedded screenshot in the PR body: "
+                "add ![after](https://...) or <img src=\"https://...\"> with an https:// URL "
+                "(upload the image to the PR and paste its URL; local paths do not render on GitHub)"
             )
     if errors:
         for error in errors:
@@ -1448,6 +1501,16 @@ def cmd_all(root, out, err, no_jscpd=False, base_arg=None, body_file=None):
         body_text = body_path.read_text(encoding="utf-8")
         env = os.environ.copy()
         env["SIZE_COST"] = cost
+        ui_diff = git(
+            root, ["diff", "--name-only", "--diff-filter=d", base, "HEAD"]
+        )
+        env.pop("UI_CHANGED", None)
+        if ui_diff.returncode == 0 and any(
+            is_user_facing_ui(path)
+            for path in ui_diff.stdout.splitlines()
+            if path
+        ):
+            env["UI_CHANGED"] = "1"
         blog = io.StringIO()
         rc = cmd_pr_body(root, blog, blog, body_text, env)
         total += 1
@@ -1508,6 +1571,104 @@ def cmd_selftest(root, out, err):
     check("pr-body cost", rc == 1 and "the body needs the line: Cost: x" in log, log)
     rc, log = pr("## What\nChanged.\n\n## Why\nBecause.\n", {"UI_CHANGED": "1"})
     check("pr-body screens", rc == 1 and "Screens:" in log, log)
+    ui = "## What\nChanged.\n\n## Why\nBecause.\n\n## Notes\nScreens: threads\n"
+    shot = "https://github.com/user-attachments/assets/12345678-1234-1234-1234-123456789abc"
+    rc, log = pr(ui, {"UI_CHANGED": "1"})
+    check("pr-body ui needs screenshot", rc == 1 and "embedded screenshot" in log, log)
+    rc, log = pr(ui + "\n![after](/tmp/after.png)\n", {"UI_CHANGED": "1"})
+    check(
+        "pr-body ui rejects local screenshot",
+        rc == 1 and "embedded screenshot" in log,
+        log,
+    )
+    rc, log = pr(ui + f"\n![after]({shot})\n", {"UI_CHANGED": "1"})
+    check("pr-body ui markdown screenshot", rc == 0, log)
+    rc, log = pr(ui + f'\n<img width="400" src="{shot}">\n', {"UI_CHANGED": "1"})
+    check("pr-body ui html screenshot", rc == 0, log)
+    rc, log = pr(ui + '\n<img src="/tmp/after.png">\n', {"UI_CHANGED": "1"})
+    check(
+        "pr-body ui rejects local html screenshot",
+        rc == 1 and "embedded screenshot" in log,
+        log,
+    )
+    rc, log = pr(
+        ui + f'\n<img src="/tmp/after.png" data-src="{shot}">\n',
+        {"UI_CHANGED": "1"},
+    )
+    check(
+        "pr-body ui rejects data-src screenshot",
+        rc == 1 and "embedded screenshot" in log,
+        log,
+    )
+    rc, log = pr(ui + "\n`![a](https://example.com/a.png)`\n", {"UI_CHANGED": "1"})
+    check(
+        "pr-body ui rejects backticked screenshot",
+        rc == 1 and "embedded screenshot" in log,
+        log,
+    )
+    rc, log = pr(
+        ui + "\n```\n![a](https://example.com/a.png)\n```\n",
+        {"UI_CHANGED": "1"},
+    )
+    check(
+        "pr-body ui rejects fenced screenshot",
+        rc == 1 and "embedded screenshot" in log,
+        log,
+    )
+    rc, log = pr(ui + "\n![a](https://...)\n", {"UI_CHANGED": "1"})
+    check(
+        "pr-body ui rejects template screenshot",
+        rc == 1 and "embedded screenshot" in log,
+        log,
+    )
+    long_url = shot + "-" + "a" * 120
+    long_body = ui + "".join(f"\n![shot {i}]({long_url}{i})" for i in range(8))
+    rc, log = pr(long_body, {"UI_CHANGED": "1"})
+    check(
+        "pr-body images outside length",
+        len(long_body) > 1200 and rc == 0,
+        log,
+    )
+    long_html = ui + "".join(
+        f'\n<img width="400" src="{long_url}{i}">' for i in range(8)
+    )
+    rc, log = pr(long_html, {"UI_CHANGED": "1"})
+    check(
+        "pr-body html images outside length",
+        len(long_html) > 1200 and rc == 0,
+        log,
+    )
+    rc, log = pr(
+        "## What\nChanged.\n\n## Why\nBecause.\n\n## Notes\nPlain body.\n", {}
+    )
+    check("pr-body non-ui without screenshot", rc == 0, log)
+
+    def uic(paths):
+        o = io.StringIO()
+        e = io.StringIO()
+        rc = cmd_ui_changed(root, o, e, "\n".join(paths) + "\n")
+        return rc, o.getvalue() + e.getvalue()
+
+    check("ui-changed source", uic(["crates/ui/src/lib.rs"])[0] == 0)
+    check("ui-changed ui tests", uic(["crates/ui/src/tests/kagan/mod.rs"])[0] == 1)
+    check(
+        "ui-changed ui integration tests",
+        uic(["crates/ui/tests/fixtures/keys.txt"])[0] == 1,
+    )
+    check("ui-changed ui test file", uic(["crates/ui/src/web_page_test.rs"])[0] == 1)
+    check(
+        "ui-changed ui kagan tests.rs",
+        uic(["crates/ui/src/kagan/tests.rs"])[0] == 1,
+    )
+    check("ui-changed kit", uic(["vendor/kit/src/component/icon.rs"])[0] == 0)
+    check("ui-changed webview", uic(["crates/webview/src/macos/page.rs"])[0] == 0)
+    check("ui-changed assets", uic(["assets/brand/kagan-logo-white.svg"])[0] == 0)
+    check(
+        "ui-changed notices",
+        uic(["assets/THIRD-PARTY-NOTICES.txt"])[0] == 1,
+    )
+    check("ui-changed docs", uic(["docs/architecture.md"])[0] == 1)
+    check("ui-changed crate docs", uic(["crates/ui/AGENTS.md"])[0] == 1)
 
     def beh(paths, title, body):
         o = io.StringIO()
@@ -1655,6 +1816,7 @@ def build_parser():
     p.add_argument("--baseline", action="store_true")
     p.add_argument("root", nargs="?", default=".")
     p = sub.add_parser("behaviour", help="check docs/behaviour.md for feat/fix PRs")
+    p = sub.add_parser("ui-changed", help="exit 0 when stdin paths touch user-facing UI")
     p = sub.add_parser("pr-body", help="check a pull request body from stdin")
     p = sub.add_parser("wincheck", help="check cfg(unix) slips in the diff")
     p.add_argument("--base")
@@ -1707,6 +1869,8 @@ def main(argv=None):
         return cmd_view_colors(root, out, err, args.root, args.baseline)
     if command == "behaviour":
         return cmd_behaviour(root, out, err, sys.stdin.read(), os.environ.get("TITLE", ""), os.environ.get("BODY", ""))
+    if command == "ui-changed":
+        return cmd_ui_changed(root, out, err, sys.stdin.read())
     if command == "pr-body":
         return cmd_pr_body(root, out, err, sys.stdin.read(), os.environ)
     if command == "wincheck":
