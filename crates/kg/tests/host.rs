@@ -265,7 +265,7 @@ fn host_run_removes_its_socket_on_sigterm() {
 
 #[cfg(unix)]
 #[test]
-fn headless_app_is_gpui_free_and_never_opens_a_window() {
+fn host_run_is_gpui_free_and_never_opens_a_window() {
     use std::{
         os::unix::fs::PermissionsExt as _,
         process::{Child, Stdio},
@@ -285,7 +285,7 @@ fn headless_app_is_gpui_free_and_never_opens_a_window() {
     std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o700)).unwrap();
     let data = dir.path().join("data");
     let socket = data.join("kg.sock");
-    let _app = App(kg(&["--headless"], dir.path(), Some(&data))
+    let _app = App(kg(&["host", "run"], dir.path(), Some(&data))
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
@@ -295,7 +295,7 @@ fn headless_app_is_gpui_free_and_never_opens_a_window() {
     while !socket.exists() {
         assert!(
             Instant::now() < deadline,
-            "kg --headless never opened {}",
+            "kg host run never opened {}",
             socket.display()
         );
         thread::sleep(Duration::from_millis(50));
