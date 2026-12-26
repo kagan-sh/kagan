@@ -462,13 +462,7 @@ impl ChatView {
             .map(|message| message.key)
             .collect();
         let Some(target) = self.pick_target(candidates, window) else {
-            let hint = if self.archived(cx) {
-                "This thread is archived; open it to edit its messages."
-            } else if !self.is_acp_thread(cx) {
-                "This agent cannot fork this conversation."
-            } else {
-                "Nothing to edit yet — this agent cannot fork this conversation."
-            };
+            let hint = edit_hint(self.archived(cx), self.is_acp_thread(cx));
             self.notice = Some(ComposerNote::hint(hint));
             cx.notify();
             return;
@@ -492,5 +486,33 @@ impl ChatView {
             return;
         };
         self.continue_from(target, window, cx);
+    }
+}
+
+fn edit_hint(archived: bool, acp: bool) -> &'static str {
+    if archived {
+        "This thread is archived; open it to edit its messages."
+    } else if !acp {
+        "This agent cannot fork this conversation."
+    } else {
+        "Nothing to edit yet."
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::edit_hint;
+
+    #[test]
+    fn edit_hint_names_why_there_is_nothing_to_edit() {
+        assert_eq!(
+            edit_hint(true, true),
+            "This thread is archived; open it to edit its messages."
+        );
+        assert_eq!(
+            edit_hint(false, false),
+            "This agent cannot fork this conversation."
+        );
+        assert_eq!(edit_hint(false, true), "Nothing to edit yet.");
     }
 }

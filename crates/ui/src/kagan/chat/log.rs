@@ -6,7 +6,35 @@ use kg_domain::{
 };
 use std::{ops::Range, time::Duration};
 
-use super::part::{Boundary, Fold};
+use super::part::{Boundary, Fold, Transcript};
+
+fn turn_split(events: &[Event]) -> usize {
+    events
+        .iter()
+        .position(|event| matches!(event.kind, EventKind::TurnStarted))
+        .unwrap_or(events.len())
+}
+
+fn boundary_prefix(
+    events: &[Event],
+    fallback: Option<Boundary>,
+) -> (Vec<Event>, usize, Option<Boundary>) {
+    if events
+        .first()
+        .is_none_or(|event| Boundary::of(event).is_some())
+    {
+        return (Vec::new(), 0, None);
+    }
+    let split = turn_split(events);
+    let prefix = &events[..split];
+    let boundary_rows = Transcript::prefix_rows(prefix);
+    let boundary_after = if split < events.len() {
+        Boundary::of(&events[split])
+    } else {
+        fallback
+    };
+    (prefix.to_vec(), boundary_rows, boundary_after)
+}
 
 const STREAM_FRAME: Duration = Duration::from_millis(16);
 
@@ -65,14 +93,10 @@ impl ChatView {
             .filter(|event| matches!(event.kind, EventKind::TurnStarted))
             .map(|event| event.seq)
             .collect();
-        self.legacy_events = if events
-            .first()
-            .is_some_and(|event| Boundary::of(event).is_none())
-        {
-            events.to_vec()
-        } else {
-            Vec::new()
-        };
+        let (boundary_events, boundary_rows, boundary_after) = boundary_prefix(events, None);
+        self.boundary_events = boundary_events;
+        self.boundary_rows = boundary_rows;
+        self.boundary_after = boundary_after;
     }
 
     // The page above the oldest event held joins the transcript, and the reading position stays
@@ -103,60 +127,98 @@ impl ChatView {
                     return;
                 }
                 this.pages = Pages::Held { above: page.above };
-                let page_first = page.events.first().map(|event| event.seq);
                 this.turn_starts.extend(
                     page.events
                         .iter()
                         .filter(|event| matches!(event.kind, EventKind::TurnStarted))
                         .map(|event| event.seq),
                 );
-                if !this.legacy_events.is_empty() {
-                    let mut all = page.events;
-                    all.append(&mut this.legacy_events);
-                    this.oldest_seq = all.first().map(|event| event.seq);
-                    this.oldest_boundary = all.first().and_then(Boundary::of);
-                    this.legacy_events = if all
-                        .first()
-                        .is_some_and(|event| Boundary::of(event).is_none())
-                    {
-                        all.clone()
-                    } else {
-                        Vec::new()
-                    };
-                    this.refold(&all, cx);
-                    return;
-                }
                 let anchor = this.scroller.read(cx).logical_scroll_top();
                 let held = this.transcript.rows.get(anchor.item_ix).map(|row| row.id);
-                let added = this
-                    .transcript
-                    .prepend_older(&page.events, this.oldest_boundary);
-                this.oldest_seq = page_first;
-                this.oldest_boundary = page.events.first().and_then(Boundary::of);
-                if added > 0 {
-                    let at = held.map(|id| {
-                        this.transcript
-                            .rows
-                            .partition_point(|row| row.id <= id)
-                            .saturating_sub(1)
-                    });
-                    this.frame.scroller_quiet = true;
-                    this.scroller.update(cx, |state, cx| {
-                        state.splice(0..0, added, cx);
-                        if let Some(at) = at {
-                            state.scroll_to_offset(
-                                gpui::ListOffset {
-                                    item_ix: at,
-                                    offset_in_item: anchor.offset_in_item,
-                                },
-                                cx,
-                            );
-                        }
-                    });
+                if this.boundary_events.is_empty() {
+                    this.prepend_page(&page.events, held, anchor, cx);
+                } else {
+                    this.replace_boundary_page(page.events, held, anchor, cx);
                 }
-                this.sync(cx);
             });
         }));
+    }
+
+    fn prepend_page(
+        &mut self,
+        events: &[Event],
+        held: Option<u64>,
+        anchor: gpui::ListOffset,
+        cx: &mut Context<Self>,
+    ) {
+        let old_boundary = self.oldest_boundary;
+        let added = self.transcript.prepend_older(events, old_boundary);
+        self.oldest_seq = events.first().map(|event| event.seq);
+        self.oldest_boundary = events.first().and_then(Boundary::of);
+        let (boundary_events, boundary_rows, boundary_after) =
+            boundary_prefix(events, old_boundary);
+        self.boundary_events = boundary_events;
+        self.boundary_rows = boundary_rows;
+        self.boundary_after = boundary_after;
+        self.splice_scroller(0..0, added, held, anchor, cx);
+        self.sync(cx);
+    }
+
+    fn replace_boundary_page(
+        &mut self,
+        events: Vec<Event>,
+        held: Option<u64>,
+        anchor: gpui::ListOffset,
+        cx: &mut Context<Self>,
+    ) {
+        let old_boundary_rows = self.boundary_rows;
+        let old_boundary_after = self.boundary_after;
+        let mut combined = events;
+        combined.append(&mut self.boundary_events);
+        self.oldest_seq = combined.first().map(|event| event.seq);
+        self.oldest_boundary = combined.first().and_then(Boundary::of);
+        let (boundary_events, boundary_rows, boundary_after) =
+            boundary_prefix(&combined, old_boundary_after);
+        self.boundary_events = boundary_events;
+        self.boundary_rows = boundary_rows;
+        self.boundary_after = boundary_after;
+        let (removed, added) =
+            self.transcript
+                .replace_older(old_boundary_rows, &combined, old_boundary_after);
+        self.splice_scroller(0..removed, added, held, anchor, cx);
+        self.sync(cx);
+    }
+
+    fn splice_scroller(
+        &mut self,
+        old: Range<usize>,
+        added: usize,
+        held: Option<u64>,
+        anchor: gpui::ListOffset,
+        cx: &mut Context<Self>,
+    ) {
+        if old.end == 0 && added == 0 {
+            return;
+        }
+        let at = held.map(|id| {
+            self.transcript
+                .rows
+                .partition_point(|row| row.id <= id)
+                .saturating_sub(1)
+        });
+        self.frame.scroller_quiet = true;
+        self.scroller.update(cx, |state, cx| {
+            state.splice(old, added, cx);
+            if let Some(at) = at {
+                state.scroll_to_offset(
+                    gpui::ListOffset {
+                        item_ix: at,
+                        offset_in_item: anchor.offset_in_item,
+                    },
+                    cx,
+                );
+            }
+        });
     }
 
     pub(super) fn older_waits(&self) -> bool {
@@ -180,52 +242,6 @@ impl ChatView {
                 above: Above::More | Above::End,
             } => None,
         }
-    }
-
-    fn refold(&mut self, events: &[Event], cx: &mut Context<Self>) {
-        let anchor = self.scroller.read(cx).logical_scroll_top();
-        let held = self.transcript.rows.get(anchor.item_ix).map(|row| row.id);
-        let old = self.transcript.rows.clone();
-        self.transcript.fold_from(events);
-        let rows = self.transcript.rows.len();
-        // The unchanged suffix keeps its rows, so the list keeps their heights and the reading position.
-        let kept = old
-            .iter()
-            .rev()
-            .zip(self.transcript.rows.iter().rev())
-            .take_while(|(old, new)| old.same_shape(new))
-            .count();
-        let old_changed = old.len() - kept;
-        let new_changed = rows - kept;
-        // The row an event seq sits in: the first row whose own first event is not after it.
-        let at = held.map(|id| {
-            self.transcript
-                .rows
-                .partition_point(|row| row.id <= id)
-                .saturating_sub(1)
-        });
-        self.frame.scroller_quiet = true;
-        self.scroller.update(cx, |state, cx| {
-            if old_changed == 0 && new_changed == 0 {
-                cx.notify();
-            } else {
-                let old_end = old_changed.min(state.item_count());
-                state.splice(0..old_end, new_changed, cx);
-            }
-            // A scroll still landing after the list was rebuilt reaches a row no longer here, so
-            // the list stays where it is until a row names its place.
-            if let Some(at) = at {
-                state.scroll_to_offset(
-                    gpui::ListOffset {
-                        item_ix: at,
-                        offset_in_item: anchor.offset_in_item,
-                    },
-                    cx,
-                );
-            }
-        });
-        self.refresh_commands();
-        self.sync(cx);
     }
 
     // The person reached the top of what this transcript holds: the page above it joins.
@@ -332,7 +348,9 @@ impl ChatView {
             self.pending.clear();
             self.stream.clear();
             self.stream_task = None;
-            self.legacy_events.clear();
+            self.boundary_events.clear();
+            self.boundary_rows = 0;
+            self.boundary_after = None;
             self.oldest_seq = None;
             self.oldest_boundary = None;
             self.turn_starts.clear();

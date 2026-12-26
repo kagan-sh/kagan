@@ -179,7 +179,9 @@ impl ChatView {
             oldest_seq: None,
             oldest_boundary: None,
             turn_starts: Vec::new(),
-            legacy_events: Vec::new(),
+            boundary_events: Vec::new(),
+            boundary_rows: 0,
+            boundary_after: None,
             stream: Vec::new(),
             stream_task: None,
             frame: FrameState::default(),
@@ -328,7 +330,9 @@ impl ChatView {
         self.frame.scroller_quiet = true;
         self.scroller
             .update(cx, MessageScrollerState::scroll_to_end);
-        cx.notify();
+        cx.defer_in(window, |this, _, _| {
+            this.frame.scroller_quiet = false;
+        });
     }
 
     pub(super) fn sync_in(&mut self, window: &mut Window, cx: &mut Context<Self>) {

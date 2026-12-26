@@ -194,9 +194,17 @@ impl Transcript {
     }
 
     pub(super) fn flush_messages(&mut self) -> Option<Range<usize>> {
-        let mut dirty = self.dirty.take();
-        for index in 0..self.rows.len() {
-            let row = Rc::make_mut(&mut self.rows[index]);
+        let mut dirty = self.dirty.take()?;
+        let start = dirty.start.min(self.rows.len());
+        let end = dirty.end.min(self.rows.len());
+        for (index, shared) in self.rows.iter_mut().enumerate().take(end).skip(start) {
+            if !matches!(
+                &shared.kind,
+                RowKind::Message { buffered, .. } if !buffered.is_empty()
+            ) {
+                continue;
+            }
+            let row = Rc::make_mut(shared);
             if let RowKind::Message {
                 text,
                 buffered,
@@ -205,7 +213,6 @@ impl Transcript {
                 refs,
                 ..
             } = &mut row.kind
-                && !buffered.is_empty()
             {
                 let tail = std::mem::take(buffered);
                 let mut joined = String::with_capacity(text.len() + tail.len());
@@ -217,12 +224,12 @@ impl Transcript {
                     Role::Agent => prose::ending(text),
                 };
                 *refs = refs_of(text);
-                dirty = merge_range(dirty, Some(index..index + 1));
+                dirty.start = dirty.start.min(index);
+                dirty.end = dirty.end.max(index + 1);
             }
         }
-        let range = dirty?;
-        self.refresh_messages(range.start);
-        Some(range)
+        self.refresh_messages(dirty.start);
+        Some(dirty)
     }
 
     pub(super) fn settling(&self, id: u64, now: Instant) -> bool {

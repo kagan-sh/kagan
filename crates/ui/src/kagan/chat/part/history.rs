@@ -4,6 +4,14 @@ use super::model::{Fold, GroupState, merge_range};
 use super::{Boundary, Transcript, rows};
 
 impl Transcript {
+    pub(in crate::kagan::chat) fn prefix_rows(events: &[Event]) -> usize {
+        let mut prefix = Self::default();
+        for event in events {
+            prefix.absorb_inner(event);
+        }
+        prefix.rows.len()
+    }
+
     pub(in crate::kagan::chat) fn prepend_older(
         &mut self,
         events: &[Event],
@@ -22,6 +30,10 @@ impl Transcript {
         for mark in &mut self.messages {
             mark.index += added;
         }
+        if let Some(range) = &mut self.dirty {
+            range.start += added;
+            range.end += added;
+        }
         let mut messages = prefix.messages;
         messages.append(&mut self.messages);
         self.messages = messages;
@@ -30,6 +42,45 @@ impl Transcript {
         self.rows = rows;
         self.marks += 1;
         added
+    }
+
+    pub(in crate::kagan::chat) fn replace_older(
+        &mut self,
+        old_rows: usize,
+        events: &[Event],
+        boundary: Option<Boundary>,
+    ) -> (usize, usize) {
+        let mut prefix = Self::default();
+        for event in events {
+            prefix.absorb_inner(event);
+        }
+        prefix.flush_messages();
+        prefix.settle_before_boundary(boundary);
+        let old_rows = old_rows.min(self.rows.len());
+        let added = prefix.rows.len();
+        let delta = isize::try_from(added).unwrap_or(isize::MAX)
+            - isize::try_from(old_rows).unwrap_or(isize::MAX);
+        self.rows.splice(0..old_rows, prefix.rows);
+        self.messages.retain(|mark| mark.index >= old_rows);
+        for mark in &mut self.messages {
+            mark.index = mark.index.saturating_add_signed(delta);
+        }
+        let mut messages = prefix.messages;
+        messages.append(&mut self.messages);
+        self.messages = messages;
+        if let Some(range) = &mut self.dirty {
+            let map = |index: usize| {
+                if index < old_rows {
+                    index.min(added)
+                } else {
+                    index.saturating_add_signed(delta)
+                }
+            };
+            range.start = map(range.start);
+            range.end = map(range.end).max(range.start);
+        }
+        self.marks += 1;
+        (old_rows, added)
     }
 
     fn settle_before_boundary(&mut self, boundary: Option<Boundary>) {
@@ -42,7 +93,7 @@ impl Transcript {
                     let _ = self.finish(GroupState::Ended(outcome), Some(at));
                 }
             }
-            Some(Boundary::Settled) | None => {}
+            None => {}
         }
     }
 

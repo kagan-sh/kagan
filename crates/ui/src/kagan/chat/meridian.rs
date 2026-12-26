@@ -135,6 +135,9 @@ const ANCHOR_STEP: f32 = 2.;
 
 impl ChatView {
     pub(super) fn sync_meridian(&mut self, cx: &mut Context<Self>) {
+        if self.meridian.open.is_none() {
+            return;
+        }
         let query = self.meridian.search.read(cx).value().to_lowercase();
         self.meridian.refilter(&self.transcript, &query);
     }

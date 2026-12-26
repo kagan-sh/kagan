@@ -10521,13 +10521,62 @@ fn the_fork_chords_hint_when_nothing_qualifies(cx: &mut TestAppContext) {
     wait_until(cx, |cx| focused_of(cx, window, "chat-prompt") == Some(true));
     cx.dispatch_action(window, EditMessage);
     wait_until(cx, |cx| {
-        value_of(cx, window, "chat-note")
-            .is_some_and(|note| note.contains("cannot fork this conversation"))
+        value_of(cx, window, "chat-note").is_some_and(|note| note.contains("Nothing to edit yet"))
     });
     cx.dispatch_action(window, ContinueInNewThread);
     wait_until(cx, |cx| {
         value_of(cx, window, "chat-note").is_some_and(|note| note.contains("Nothing to continue"))
     });
+}
+
+// A turn longer than a page's gap read opens mid-turn, and each page above it keeps the turn's
+// tail until the page that holds its start folds the whole turn as one finished row.
+#[gpui::test]
+fn a_turn_split_across_older_pages_folds_once_its_start_arrives(cx: &mut TestAppContext) {
+    let mut events = vec![EventKind::TurnStarted];
+    events.extend((1..=1500).map(|step| {
+        tool(
+            &format!("t{step}"),
+            ToolKind::Edit,
+            ToolStatus::Completed,
+            "Edited file",
+            Some(serde_json::json!({"file_path": format!("{step}.ts")})),
+            None,
+        )
+    }));
+    events.push(EventKind::TurnEnded {
+        outcome: kg_domain::TurnOutcome::Completed,
+        error: None,
+    });
+    let first_page = events.len() - kg_domain::EVENTS_PAGE as usize;
+    events[first_page] = EventKind::Plan {
+        entries: Vec::new(),
+    };
+    let (kagan, window, _data) = show_chat_with(cx, events);
+    wait_until(cx, |cx| chat_rows(cx, &kagan) > 0);
+    for _ in 0..8 {
+        if shows(cx, window, "chat-turn-2") {
+            break;
+        }
+        while chat_top(cx, &kagan) > 0 {
+            scroll_transcript(cx, window, 20_000.);
+        }
+        let rows = chat_rows(cx, &kagan);
+        wait_until(cx, |cx| {
+            shows(cx, window, "chat-turn-2") || chat_rows(cx, &kagan) != rows
+        });
+    }
+    wait_until(cx, |cx| shows(cx, window, "chat-turn-2"));
+    assert_eq!(
+        chat_rows(cx, &kagan),
+        1,
+        "the whole turn folds into one row"
+    );
+    assert_eq!(
+        value_of(cx, window, "chat-turn-2").as_deref(),
+        Some("collapsed · done"),
+        "the turn keeps its end instead of staying open"
+    );
 }
 #[cfg(unix)]
 #[gpui::test]

@@ -14,7 +14,6 @@ pub(in crate::kagan::chat) enum Boundary {
     TurnStarted,
     RunEnded(Timestamp),
     TurnEnded(TurnOutcome, Timestamp),
-    Settled,
 }
 
 impl Boundary {
@@ -28,10 +27,6 @@ impl Boundary {
             }
             | EventKind::Notice { .. }
             | EventKind::Answered { .. } => Some(Self::RunEnded(event.at)),
-            EventKind::Plan { .. }
-            | EventKind::Usage { .. }
-            | EventKind::Options { .. }
-            | EventKind::Commands { .. } => Some(Self::Settled),
             _ => None,
         }
     }

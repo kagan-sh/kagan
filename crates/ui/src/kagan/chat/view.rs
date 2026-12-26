@@ -59,7 +59,11 @@ pub(crate) struct ChatView {
     pub(super) oldest_seq: Option<u64>,
     pub(super) oldest_boundary: Option<part::Boundary>,
     pub(super) turn_starts: Vec<u64>,
-    pub(super) legacy_events: Vec<Event>,
+    // The oldest page's events before its first turn start, kept only until an older page
+    // brings that turn's beginning.
+    pub(super) boundary_events: Vec<Event>,
+    pub(super) boundary_rows: usize,
+    pub(super) boundary_after: Option<part::Boundary>,
     pub(super) stream: Vec<Event>,
     pub(super) stream_task: Option<gpui::Task<()>>,
     pub(super) frame: FrameState,
