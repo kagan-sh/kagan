@@ -806,6 +806,21 @@ async fn a_stopped_command_takes_its_delete_question_off_the_thread(cx: &mut Tes
 }
 
 #[gpui::test]
+async fn opening_the_workspace_prunes_unnamed_adapter_versions(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let stem = dir.path().join("adapters").join("claude");
+    std::fs::create_dir_all(&stem).unwrap();
+    std::fs::write(stem.join("state.json"), br#"{"current":"0.119.2"}"#).unwrap();
+    let current = stem.join("versions").join("0.119.2");
+    let unnamed = stem.join("versions").join("0.118.0");
+    std::fs::create_dir_all(&current).unwrap();
+    std::fs::create_dir_all(&unnamed).unwrap();
+    let _workspace = super::open_at(&dir, cx, |_| {}).await.unwrap();
+    assert!(current.is_dir(), "the current version stays");
+    assert!(!unnamed.exists(), "opening removes an unnamed version");
+}
+
+#[gpui::test]
 async fn a_saved_thread_opens_after_a_restart(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let parent = expect_thread(fixture.run(program()), cx).await;

@@ -29,6 +29,7 @@ pub(crate) mod turn_state;
 pub(crate) use agent::note_with;
 pub(crate) use archive::sweep_archived;
 
+pub(crate) use acp::adapter::prune_adapters;
 #[cfg(test)]
 pub(crate) use acp::command::resolve_acp;
 #[cfg(test)]
