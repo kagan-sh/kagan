@@ -1111,16 +1111,18 @@ def cmd_behaviour(root, out, err, paths_text, title, body):
     return 1
 
 
-MD_IMAGE = re.compile(r"!\[[^\]]*\]\(\s*https://[^\s)]+", re.I)
+MD_IMAGE = re.compile(r"!\[[^\]]*\]\(\s*https://\w[^\s)]+", re.I)
 MD_IMAGE_ANY = re.compile(r"!\[[^\]]*\]\([^)]*\)")
 HTML_IMAGE = re.compile(
-    r"""<img\b[^>]*\bsrc\s*=\s*["']?https://[^"'\s>]+""", re.I
+    r"""<img\b[^>]*?(?<![\w-])src\s*=\s*["']?https://\w[^"'\s>]+""", re.I
 )
 HTML_IMAGE_ANY = re.compile(r"<img\b[^>]*>", re.I)
 
 
 def has_embedded_screenshot(body):
-    return bool(MD_IMAGE.search(body) or HTML_IMAGE.search(body))
+    text = re.sub(r"```.*?```", "", body, flags=re.S)
+    text = re.sub(r"`[^`\n]*`", "", text)
+    return bool(MD_IMAGE.search(text) or HTML_IMAGE.search(text))
 
 
 def body_prose(body):
@@ -1499,6 +1501,16 @@ def cmd_all(root, out, err, no_jscpd=False, base_arg=None, body_file=None):
         body_text = body_path.read_text(encoding="utf-8")
         env = os.environ.copy()
         env["SIZE_COST"] = cost
+        ui_diff = git(
+            root, ["diff", "--name-only", "--diff-filter=d", base, "HEAD"]
+        )
+        env.pop("UI_CHANGED", None)
+        if ui_diff.returncode == 0 and any(
+            is_user_facing_ui(path)
+            for path in ui_diff.stdout.splitlines()
+            if path
+        ):
+            env["UI_CHANGED"] = "1"
         blog = io.StringIO()
         rc = cmd_pr_body(root, blog, blog, body_text, env)
         total += 1
@@ -1573,12 +1585,57 @@ def cmd_selftest(root, out, err):
     check("pr-body ui markdown screenshot", rc == 0, log)
     rc, log = pr(ui + f'\n<img width="400" src="{shot}">\n', {"UI_CHANGED": "1"})
     check("pr-body ui html screenshot", rc == 0, log)
+    rc, log = pr(ui + '\n<img src="/tmp/after.png">\n', {"UI_CHANGED": "1"})
+    check(
+        "pr-body ui rejects local html screenshot",
+        rc == 1 and "embedded screenshot" in log,
+        log,
+    )
+    rc, log = pr(
+        ui + f'\n<img src="/tmp/after.png" data-src="{shot}">\n',
+        {"UI_CHANGED": "1"},
+    )
+    check(
+        "pr-body ui rejects data-src screenshot",
+        rc == 1 and "embedded screenshot" in log,
+        log,
+    )
+    rc, log = pr(ui + "\n`![a](https://example.com/a.png)`\n", {"UI_CHANGED": "1"})
+    check(
+        "pr-body ui rejects backticked screenshot",
+        rc == 1 and "embedded screenshot" in log,
+        log,
+    )
+    rc, log = pr(
+        ui + "\n```\n![a](https://example.com/a.png)\n```\n",
+        {"UI_CHANGED": "1"},
+    )
+    check(
+        "pr-body ui rejects fenced screenshot",
+        rc == 1 and "embedded screenshot" in log,
+        log,
+    )
+    rc, log = pr(ui + "\n![a](https://...)\n", {"UI_CHANGED": "1"})
+    check(
+        "pr-body ui rejects template screenshot",
+        rc == 1 and "embedded screenshot" in log,
+        log,
+    )
     long_url = shot + "-" + "a" * 120
     long_body = ui + "".join(f"\n![shot {i}]({long_url}{i})" for i in range(8))
     rc, log = pr(long_body, {"UI_CHANGED": "1"})
     check(
         "pr-body images outside length",
         len(long_body) > 1200 and rc == 0,
+        log,
+    )
+    long_html = ui + "".join(
+        f'\n<img width="400" src="{long_url}{i}">' for i in range(8)
+    )
+    rc, log = pr(long_html, {"UI_CHANGED": "1"})
+    check(
+        "pr-body html images outside length",
+        len(long_html) > 1200 and rc == 0,
         log,
     )
     rc, log = pr(
@@ -1599,6 +1656,10 @@ def cmd_selftest(root, out, err):
         uic(["crates/ui/tests/fixtures/keys.txt"])[0] == 1,
     )
     check("ui-changed ui test file", uic(["crates/ui/src/web_page_test.rs"])[0] == 1)
+    check(
+        "ui-changed ui kagan tests.rs",
+        uic(["crates/ui/src/kagan/tests.rs"])[0] == 1,
+    )
     check("ui-changed kit", uic(["vendor/kit/src/component/icon.rs"])[0] == 0)
     check("ui-changed webview", uic(["crates/webview/src/macos/page.rs"])[0] == 0)
     check("ui-changed assets", uic(["assets/brand/kagan-logo-white.svg"])[0] == 0)
