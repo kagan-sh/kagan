@@ -61,14 +61,13 @@ impl Row {
     pub(crate) fn build(self, cx: &App) -> gpui::Stateful<Div> {
         let height = row_height(cx);
         let pad = space(SpaceStep::Sm, cx);
-        let base = crate::theme::sky(cx);
         let hover = cx.theme().list_hover;
         let fill = if self.selected {
             cx.theme().sidebar_accent
         } else if self.hovered {
             hover
         } else {
-            base
+            cx.theme().transparent
         };
         let shows_action = self.selected || self.focused || self.hovered;
         let id = self.id;

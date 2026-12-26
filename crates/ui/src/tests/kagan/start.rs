@@ -22,11 +22,11 @@ use serde_json::json;
 #[cfg(unix)]
 use super::filled_with;
 use super::{
-    add_project, bounds_found as bounds, choose_project_folder, click, commit_setup,
+    add_project, border_at_row, bounds_found as bounds, choose_project_folder, click, commit_setup,
     committed_repo, environment_of, focused_name, git, label, open, open_fold,
-    open_plain_folder_form, run_shell, scroll_form_to_end, scroll_form_to_start, selected_of,
-    set_preference, set_program, setup, shell, shown, shows, start_plugin, start_worktree_thread,
-    thread_record, thread_status, value_of, wait_until,
+    open_plain_folder_form, quad_at_row, run_shell, scroll_form_to_end, scroll_form_to_start,
+    selected_of, set_preference, set_program, setup, shell, shown, shows, start_plugin,
+    start_worktree_thread, thread_record, thread_status, value_of, wait_until,
 };
 use crate::tests::app::picker::open_programs;
 #[cfg(unix)]
@@ -334,6 +334,39 @@ fn the_project_picker_opens_on_the_current_project(cx: &mut TestAppContext) {
     assert_eq!(
         selected_of(cx, window, &format!("start-project-pick-{}", project.id.0)),
         Some(false)
+    );
+}
+
+#[gpui::test]
+fn project_picker_rows_and_search_sit_on_the_popover_chrome(cx: &mut TestAppContext) {
+    let (_kagan, window, data) = open(cx);
+    let folder = data.path().join("picker-chrome");
+    std::fs::create_dir_all(&folder).unwrap();
+    let project = add_project(cx, &folder);
+    cx.run_until_parked();
+    click(cx, window, "project-prj_kagan");
+    wait_until(cx, |cx| shows(cx, window, "start-project"));
+    click(cx, window, "start-project");
+    wait_until(cx, |cx| shows(cx, window, "start-project-popover"));
+    let (sky, ring, quiet) = cx.update(|cx| {
+        (
+            crate::theme::sky(cx),
+            cx.theme().ring,
+            cx.theme().muted_foreground,
+        )
+    });
+    let row = format!("start-project-pick-{}", project.id.0);
+    assert!(
+        !quad_at_row(cx, window, &row, sky),
+        "an unselected row paints the sky over the popover"
+    );
+    assert!(
+        border_at_row(cx, window, "project-pick-search", quiet),
+        "the focused search field draws its quiet edge"
+    );
+    assert!(
+        !border_at_row(cx, window, "project-pick-search", ring),
+        "the focused search field draws the ink focus ring"
     );
 }
 
