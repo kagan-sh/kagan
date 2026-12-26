@@ -11,10 +11,10 @@ You are in kagan. Run `kg plugin types <path>` after upgrades or new host calls;
 
 1. `kg plugin new <name>` writes `kagan.json`, `main.js`, `kagan.d.ts`, `kagan-page.d.ts`, `ui/index.html`, `ui/app.js` (`dev.kagan.<name>`, demo command, left `hello`).
 2. `kagan.json`: required `id` (reverse-DNS), `name`, `version`, `kagan` (`">=0.27.0"`), `entry`; powers, settings, commands (`toggle`: `setCommandState`/`setCommandTitle`; `header`/`menu` flags), SVG `icon` <= 64 KiB, tools, cli, events, schedules, exports, themes, `ui`; never `"view"`, `ui.overlay`, string `ui.settings`, `gpui-*`.
-3. Edit `main.js`/`ui/`. Check `kg plugin check <path>`. Preview `kg plugin preview start <path>` (`--interactive-approvals` for asks); approve once, prefix `kg ui`/`kg thread run` with its `KG_DATA_DIR`/`KG_SOCKET`, read `kg plugin logs <id>`. Saves reload live; grown powers restart; stop: `stop it:`. Install `kg plugin install <path>`; share `kg plugin share <path>` once pushed.
+3. Edit `main.js`/`ui/`. Check `kg plugin check <path>`. Preview `kg plugin preview start <path>` (`--interactive-approvals` for asks); approve once, prefix `kg ui`/`kg thread run` with its `KG_DATA_DIR`/`KG_SOCKET`, read `kg plugin logs <id>`. Saves reload live; grown powers restart; stop with the printed `stop it:` line. Install `kg plugin install <path>`; share `kg plugin share <path>` once pushed.
 4. References: `references/manifest.md`, `references/host-and-jobs.md`, `references/ui-controls.md`, `references/check.md`, `references/chat.md`, `references/share.md`.
 
-Open-ended new plugin from a person? Read `references/design-and-prototype.md` first: grill with `thread_ask`, preview 2–3 UI variants live in `kg plugin preview`, then build the pick. Skip for a full spec, fix, or one-shot request.
+Open-ended plugin? Read `references/design-and-prototype.md`: grill with `thread_ask`, test 2–3 variants in hidden `kg plugin preview`, install so they view them, then build their pick. Skip for a spec, fix, or one-shot.
 
 ## Design rules
 

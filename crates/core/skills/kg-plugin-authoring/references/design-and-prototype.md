@@ -13,7 +13,7 @@ Map every open product/UI decision as a design tree before building:
 - **Data and powers:** what data it reads and writes and where it lives, the smallest powers needed in `kagan.json`, and whether it needs commands, tools, CLI commands, events, schedules, status, or exports.
 - **Key interactions:** inputs, keyboard, updates, sync, approvals, and behavior across threads and projects.
 
-Find facts yourself first: read the workspace files the plugin will touch, `kagan.d.ts` and `kagan-page.d.ts` (regenerate with `kg plugin types <path>`), existing plugins under `examples/plugins`, and `references/`. Never ask the person for a fact you can check.
+Find facts yourself first: read the workspace files the plugin will touch, `kagan.d.ts` and `kagan-page.d.ts` (regenerate with `kg plugin types <path>`), existing plugins under `examples/plugins` in the kagan repo (may not exist in another project), and `references/`. Never ask the person for a fact you can check.
 
 Ask design decisions interactively with kagan's `thread_ask` MCP tool (or `kg thread ask` CLI):
 
@@ -39,7 +39,7 @@ CLI equivalent: `kg thread ask <id> <title> --option <id=label> --option <id=lab
 
 Only if `thread_ask` is unavailable, fall back to plain numbered chat rounds, still with the recommended option first.
 
-## Phase 2 — Prototype 2–3 UI variants live in `kg plugin preview`
+## Phase 2 — Prototype 2–3 UI variants
 
 Before writing real persistence, powers, or full `main.js` logic, scaffold **2–3 structurally different UI variants** in the plugin's `ui/` page. They must differ in layout, information hierarchy, and primary affordance — not just color tweaks or three similar card grids.
 
@@ -47,9 +47,11 @@ Back every variant with realistic in-memory stub data (fixed sample rows in `ui/
 
 Mount a small fixed bottom-centre floating variant switcher pill over the page: a `←` button, a `Variant A: <short name>` label, and a `→` button. Bind `←`/`→` keyboard shortcuts too, ignoring them while `<input>`, `<textarea>`, or `[contenteditable]` is focused. Style the pill so it is clearly temporary — visually distinct from the plugin's own UI and `.kagan-*` chrome (for example, a dashed outline and a "prototype" cue). Keep the switcher in separate CSS/JS files, since inline `<style>` and `<script>` are blocked.
 
-Launch `kg plugin preview start <path>` so the variants render live in kagan's real chrome: `.kagan-*` classes, theme variables, light/dark mode, and the 280 px panel width. Flip through every variant in both modes before asking.
+`kg plugin preview start <path>` runs a hidden (offscreen) kagan for your own checks, not one the person can see. Start it first, prefix `kg ui`/`kg ui screenshot` with its `KG_DATA_DIR`/`KG_SOCKET`, and verify every variant in light and dark mode at the 280 px panel width so nothing is clipped or broken; stop it with `kg plugin preview stop <id>`.
 
-Ask the person's pick with `thread_ask` / `kg thread ask`, with `other: true` enabled so they can combine pieces (for example "header from B with list from A"). Offer each variant by name as an option, recommended first. If they ask for tweaks, update the prototype and ask again.
+Then run `kg plugin install <path>` (the person approves it once; stub data needs minimal or no powers) so they can open the panel/page and flip through the 2–3 variants live in their own kagan window with the floating switcher pill. That window has kagan's real chrome: `.kagan-*` classes, theme variables, light/dark mode, and the 280 px panel width.
+
+Ask the person's pick with `thread_ask` / `kg thread ask`, with `other: true` enabled so they can combine pieces (for example "header from B with list from A"). Offer each variant by name as an option, recommended first. If they ask for tweaks, update the prototype, reload it with `kg plugin reload <id>`, and ask again.
 
 ## Phase 3 — Build the real plugin and strip the prototype
 
@@ -60,3 +62,4 @@ Implement the chosen design cleanly:
 - Real `main.js` script logic and persistence: job loop, page jobs, state, updates, and only the minimal powers the chosen design needs.
 - `.kagan-*` classes and theme variables, fitting 280 px in light and dark mode, with loading, empty, not-found, and error states.
 - Run `kg plugin check <path>`, re-preview with `kg plugin preview start <path>`, exercise the real interactions, add tests, and stop the preview with `kg plugin preview stop <id>`.
+- Run `kg plugin reload <id>` so the person's installed plugin becomes the real one without the prototype switcher or stub data (they approve any new powers); if they drop the idea, remove it with `kg plugin remove <id>`.
