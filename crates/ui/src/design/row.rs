@@ -8,6 +8,12 @@ use kg_kit::component::ActiveTheme as _;
 use crate::theme::{FOCUS_WIDTH, SpaceStep, radius, row_height, space};
 use crate::ui_observe::UiObserveExt as _;
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Surface {
+    List,
+    Card,
+}
+
 /// A row's title, a leading mark, and one trailing action shown only while the row is in use.
 pub(crate) struct Row {
     id: SharedString,
@@ -15,7 +21,7 @@ pub(crate) struct Row {
     title: AnyElement,
     trailing: Option<AnyElement>,
     pub(crate) selected: bool,
-    on_card: bool,
+    surface: Surface,
     focused: bool,
     hovered: bool,
 }
@@ -28,14 +34,14 @@ impl Row {
             title: title.into_any_element(),
             trailing: None,
             selected: false,
-            on_card: false,
+            surface: Surface::List,
             focused: false,
             hovered: false,
         }
     }
 
     pub(crate) fn on_card(mut self) -> Self {
-        self.on_card = true;
+        self.surface = Surface::Card;
         self
     }
 
@@ -71,7 +77,7 @@ impl Row {
         let hover = cx.theme().list_hover;
         let transparent = cx.theme().transparent;
         let (fill, edge) = if self.selected {
-            if self.on_card {
+            if self.surface == Surface::Card {
                 super::choice::colors(cx)
             } else {
                 (cx.theme().sidebar_accent, transparent)
