@@ -33,6 +33,7 @@ pub(super) struct Wiring<'a> {
     pub(super) commands: async_channel::Receiver<AcpCommand>,
     pub(super) runtime: &'a Runtime,
     pub(super) progress: Progress,
+    pub(super) cli: PathBuf,
 }
 
 struct Handshake {
@@ -252,6 +253,7 @@ pub(super) async fn talk(
         commands,
         runtime,
         progress,
+        cli,
     } = wiring;
     let work_progress = progress.clone();
     let handshake = open_session(
@@ -296,7 +298,7 @@ pub(super) async fn talk(
     {
         return Err(AcpError::Ended);
     }
-    serve(&mut session, &commands, events, options).await
+    serve(&mut session, &commands, events, options, cli).await
 }
 
 // The replay is the conversation kagan already stores; only its person's messages and cursors
