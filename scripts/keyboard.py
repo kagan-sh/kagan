@@ -37,12 +37,11 @@ TASKS = [
     "terminal",
     "sidebars",
     "drawer",
+    "terminal-tabs",
     # Its toast stays over the footer after the restore, so it runs after every shot.
     "archive-restore",
 ]
-PROBES = {
-    "terminal-tabs": "probe_terminal_tabs",
-}
+PROBES: dict[str, str] = {}
 NOT_RUN = {
     "chat": "needs an ACP agent, and a real agent is never started in this harness",
     "plugin": "the header command is not seeded; its key is managed in Settings → Keyboard",
@@ -719,7 +718,7 @@ class Harness:
         self.app.key("escape")
         self.app.wait(lambda snap: snap.one("shortcut-sheet") is None, "the sheet to close")
 
-    def probe_terminal_tabs(self) -> None:
+    def terminal_tabs(self) -> None:
         self.select("Add request tracing")
         self.app.key("cmd-t")
         self.app.wait(
@@ -731,8 +730,8 @@ class Harness:
                 element["id"] == 'Name("right-tab-terminal-2")'
                 for element in self.app.snapshot().focused()
             ):
-                raise TaskFailed("F6 reaches the selected terminal tab now; write its task")
-        raise GapOpen("F6 never puts the selected extra terminal tab first")
+                return
+        raise TaskFailed("F6 never focused the selected extra terminal tab")
 
 
 def run(app: Kagan, tasks: list[str], shots: Path | None) -> int:
