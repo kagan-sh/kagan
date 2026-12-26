@@ -12,7 +12,7 @@ An agent in a thread can learn kagan, find and load skills, and build, install, 
 
 ## Thread context
 
-Every thread's program gets `KG_THREAD_ID`, `KG_PROJECT_ID`, `KG_ENVIRONMENT_ID`, `KG_CLI` (absolute path of the running `kg`), `KG_SOCKET` (the app's socket), and a `PATH` with `kg`'s folder first so `kg` works by name. It also gets environment variables set with `kg env set` or in Settings. `kg status` prints the ids plus warnings such as a plugin that failed to load. Commands taking a thread, project or environment default to these, except `kg thread archive`, `stop`, `delete`, `cancel` and `move`, which need the id you name or `--self` for this thread.
+Every thread's program gets `KG_THREAD_ID`, `KG_PROJECT_ID`, `KG_ENVIRONMENT_ID`, `KG_CLI` (absolute path of the running `kg`), `KG_SOCKET` (the app's socket), and a `PATH` with `kg`'s folder first so `kg` works by name. It also gets environment variables set with `kg env set` or in Settings. `kg status` prints the ids plus warnings such as a plugin that failed to load. On Windows it also gets `NoDefaultCurrentDirectoryInExePath=1`, so `cmd.exe` runs a program in the current folder only as `.\name`. Commands taking a thread, project or environment default to these, except `kg thread archive`, `stop`, `delete`, `cancel` and `move`, which need the id you name or `--self` for this thread.
 
 ## Guide
 

@@ -1390,28 +1390,33 @@ fn a_longer_thread_title_moves_its_project_right(cx: &mut TestAppContext) {
     click(cx, window, &format!("thread-{}", id.0));
     cx.run_until_parked();
     let short = f32::from(bounds_of(cx, window, "thread-place").origin.x);
-    let renamed = cx.update(|cx| {
-        Workspace::dispatch(
-            Op::Thread(ThreadOp::Rename {
-                id: id.clone(),
-                title: "Panels door".into(),
-            }),
-            cx,
-        )
-    });
-    cx.foreground_executor().block_test(renamed).unwrap();
-    cx.run_until_parked();
+    let rename = |cx: &mut TestAppContext, title: &str| {
+        let op = Op::Thread(ThreadOp::Rename {
+            id: id.clone(),
+            title: title.into(),
+        });
+        let renamed = cx.update(|cx| Workspace::dispatch(op, cx));
+        cx.foreground_executor().block_test(renamed).unwrap();
+        cx.run_until_parked();
+    };
+    let want = cx.update(|cx| crate::theme::space(crate::theme::SpaceStep::Sm, cx));
+    rename(cx, "Hi");
+    let title = f32::from(bounds_of(cx, window, "thread-title").size.width);
+    assert!(
+        title < 30.,
+        "a two-letter title takes {title} points, so a gap follows it"
+    );
+    rename(cx, "Panels door");
+    let gap = gap_beside_the_title(cx, window);
+    assert!(
+        (gap - want).abs() < 1.,
+        "the project starts {gap} after the title, not the {want}-point gap beside it"
+    );
     let long = f32::from(bounds_of(cx, window, "thread-place").origin.x);
     assert!(
         long > short + 20.,
         "the longer title moved its project from {short} to {long}, so the header keeps an empty \
          column beside a short one"
-    );
-    let gap = gap_beside_the_title(cx, window);
-    let want = cx.update(|cx| crate::theme::space(crate::theme::SpaceStep::Sm, cx));
-    assert!(
-        (gap - want).abs() < 1.,
-        "the project starts {gap} after the title, not the {want}-point gap beside it"
     );
 }
 
@@ -1448,7 +1453,22 @@ fn assert_title_inside_heading(cx: &mut TestAppContext, window: AnyWindowHandle)
         title_right <= heading_right + 1.,
         "the title paints to {title_right}, past its row's edge at {heading_right}"
     );
-    assert!(title.size.width.as_f32() > 0., "the long title is erased");
+    let min = crate::design::geometry::shell::HEADER_TITLE_MIN_W;
+    assert!(
+        title.size.width.as_f32() >= min - 0.5,
+        "the long title paints {} points, below its {min}-point minimum",
+        title.size.width.as_f32()
+    );
+}
+
+fn assert_project_cap(cx: &mut TestAppContext, window: AnyWindowHandle) {
+    let project = bounds_of(cx, window, "thread-place");
+    assert!(
+        project.size.width.as_f32() <= crate::design::fixed::HEADER_PROJECT + 1.,
+        "the project paints {} points, past its {} cap",
+        project.size.width.as_f32(),
+        crate::design::fixed::HEADER_PROJECT
+    );
 }
 
 #[gpui::test]
@@ -1504,19 +1524,14 @@ fn a_long_thread_title_is_cut_at_the_row_it_shares_with_the_controls(cx: &mut Te
     assert_title_inside_heading(cx, window);
     let project = bounds_of(cx, window, "thread-place");
     assert!(
-        project.size.width.as_f32() > 0.,
-        "a long title squeezed the project to nothing"
+        project.size.width.as_f32() >= crate::design::geometry::shell::HEADER_PLACE_MIN_W - 0.5,
+        "a long title squeezed the project to {} points, below its readable minimum",
+        project.size.width.as_f32()
     );
-    assert!(
-        project.size.width.as_f32() <= crate::design::fixed::HEADER_PROJECT + 1.,
-        "the project paints {} points, past its {} cap",
-        project.size.width.as_f32(),
-        crate::design::fixed::HEADER_PROJECT
-    );
+    assert_project_cap(cx, window);
 }
 
-// A long title is cut at its row while a long project keeps its 240-point cap, so neither erases
-// the other.
+// A long title and a long project each keep a readable minimum, so neither erases the other.
 #[gpui::test]
 fn a_long_thread_title_and_a_long_project_name_keep_their_rooms(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
@@ -1531,11 +1546,11 @@ fn a_long_thread_title_and_a_long_project_name_keep_their_rooms(cx: &mut TestApp
     assert_title_inside_heading(cx, window);
     let project = bounds_of(cx, window, "thread-place");
     assert!(
-        (project.size.width.as_f32() - crate::design::fixed::HEADER_PROJECT).abs() < 1.,
-        "the long project paints {} points, not its {} cap",
-        project.size.width.as_f32(),
-        crate::design::fixed::HEADER_PROJECT
+        project.size.width.as_f32() >= crate::design::geometry::shell::HEADER_PLACE_MIN_W - 0.5,
+        "the long project narrowed to {} points, below its readable minimum",
+        project.size.width.as_f32()
     );
+    assert_project_cap(cx, window);
 }
 
 // The rename field takes the row it sits in; only the static title sizes to its own name.

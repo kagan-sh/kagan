@@ -1,65 +1,40 @@
 use std::collections::BTreeMap;
+use std::ops::Deref;
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 
 use async_channel::Sender;
-use gpui::{
-    AnyWindowHandle, App, AppContext as _, Context, Entity, EventEmitter, Global, WindowId,
-};
 use kg_domain::{DiffSide, PluginId, ProjectId, ThreadId};
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 use serde_json::Value;
 
-use crate::area::{to_host, with_app};
-use crate::module::{HostError, HostValue};
+use crate::area::to_host;
+use crate::module::HostValue;
 
 mod theme;
+mod types;
 use theme::host_theme;
 pub use theme::{HostTheme, set_host_theme};
+pub use types::{HostContext, WorkbenchColors, WorkbenchTheme};
 
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct WorkbenchColors {
-    pub bg: String,
-    pub sky: String,
-    pub surface: String,
-    pub sidebar: String,
-    pub raised: String,
-    pub hover: String,
-    pub ink: String,
-    pub muted: String,
-    pub line: String,
-    pub accent: String,
-    pub action: String,
-    pub action_ink: String,
-    pub focus: String,
-    pub needs: String,
-    pub working: String,
-    pub failed: String,
-    pub idle: String,
-    pub added: String,
-    pub selection: String,
-    pub input: String,
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct HostWindow(u64);
+
+impl HostWindow {
+    #[must_use]
+    pub fn new(raw: u64) -> Self {
+        Self(raw)
+    }
+
+    #[must_use]
+    pub fn as_u64(self) -> u64 {
+        self.0
+    }
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct WorkbenchTheme {
-    pub id: String,
-    pub mode: String,
-    pub colors: WorkbenchColors,
-    pub css_vars: BTreeMap<String, String>,
-}
-
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct HostContext {
-    #[serde(skip_serializing_if = "Option::is_none")]
-    thread_id: Option<ThreadId>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    project_id: Option<ProjectId>,
-    focused: bool,
-    theme: String,
-    #[serde(skip)]
-    props: BTreeMap<PluginId, Value>,
+impl From<u64> for HostWindow {
+    fn from(value: u64) -> Self {
+        Self(value)
+    }
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -85,6 +60,7 @@ impl std::fmt::Debug for HostUiEvent {
     }
 }
 
+#[derive(Clone)]
 pub enum HostUiEvent {
     OpenThread {
         id: ThreadId,
@@ -143,50 +119,157 @@ pub struct ReviewComment {
     pub text: String,
 }
 
+pub struct UiCx;
+
+impl std::fmt::Debug for UiCx {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("UiCx").finish_non_exhaustive()
+    }
+}
+
+impl UiCx {
+    pub(crate) fn new() -> Self {
+        Self
+    }
+
+    pub fn notify(&mut self) {
+        crate::runtime::changes::notify_changed();
+    }
+}
+
+type Listener = Arc<dyn Fn(HostUiEvent) + Send + Sync>;
+
+#[derive(Clone)]
+pub struct HostUi {
+    shared: Arc<Mutex<HostUiState>>,
+    listeners: Arc<Mutex<Vec<Listener>>>,
+}
+
+pub struct HostUiRead<'a> {
+    guard: MutexGuard<'a, HostUiState>,
+}
+
+impl Deref for HostUiRead<'_> {
+    type Target = HostUiState;
+
+    fn deref(&self) -> &Self::Target {
+        &self.guard
+    }
+}
+
 impl std::fmt::Debug for HostUi {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("HostUi").finish_non_exhaustive()
     }
 }
 
-pub struct HostUi {
-    windows: BTreeMap<WindowId, HostContext>,
-    front: Option<WindowId>,
+impl std::fmt::Debug for HostUiRead<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("HostUiRead").finish_non_exhaustive()
+    }
+}
+
+impl std::fmt::Debug for HostUiState {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("HostUiState").finish_non_exhaustive()
+    }
+}
+
+pub struct HostUiState {
+    windows: BTreeMap<HostWindow, HostContext>,
+    front: Option<HostWindow>,
     waiting: BTreeMap<PluginId, Vec<Sender<HostValue>>>,
     theme: Option<WorkbenchTheme>,
 }
 
-struct HostUiGlobal(Entity<HostUi>);
-impl Global for HostUiGlobal {}
-impl EventEmitter<HostUiEvent> for HostUi {}
+fn registry() -> &'static Mutex<Option<HostUi>> {
+    static CURRENT: OnceLock<Mutex<Option<HostUi>>> = OnceLock::new();
+    CURRENT.get_or_init(|| Mutex::new(None))
+}
 
 impl HostUi {
-    pub(crate) fn init(cx: &mut App) {
-        let ui = cx.new(|_| Self {
-            windows: BTreeMap::new(),
-            front: None,
-            waiting: BTreeMap::new(),
-            theme: None,
-        });
-        cx.set_global(HostUiGlobal(ui));
+    fn empty() -> Self {
+        Self {
+            shared: Arc::new(Mutex::new(HostUiState {
+                windows: BTreeMap::new(),
+                front: None,
+                waiting: BTreeMap::new(),
+                theme: None,
+            })),
+            listeners: Arc::new(Mutex::new(Vec::new())),
+        }
+    }
+
+    pub(crate) fn init() {
+        *kg_process::lock(registry()) = Some(Self::empty());
     }
 
     #[must_use]
-    pub fn global(cx: &App) -> Option<Entity<Self>> {
-        cx.try_global::<HostUiGlobal>()
-            .map(|global| global.0.clone())
+    pub fn global<C: ?Sized>(_cx: &C) -> Option<Self> {
+        kg_process::lock(registry()).clone()
+    }
+
+    pub fn read<C: ?Sized>(&self, _cx: &C) -> HostUiRead<'_> {
+        HostUiRead {
+            guard: kg_process::lock(&self.shared),
+        }
+    }
+
+    pub fn update<C: ?Sized, R>(
+        &self,
+        _cx: &mut C,
+        update: impl FnOnce(&mut HostUiState, &mut UiCx) -> R,
+    ) -> R {
+        let mut state = kg_process::lock(&self.shared);
+        let mut ui = UiCx::new();
+        update(&mut state, &mut ui)
+    }
+
+    pub fn on_event(&self, listener: impl Fn(HostUiEvent) + Send + Sync + 'static) {
+        kg_process::lock(&self.listeners).push(Arc::new(listener));
+    }
+
+    pub(crate) fn unload(&self, plugin: &PluginId) {
+        kg_process::lock(&self.shared).unload(plugin);
+    }
+
+    pub fn emit(&self, event: HostUiEvent) {
+        let listeners: Vec<_> = kg_process::lock(&self.listeners).clone();
+        let Some((last, rest)) = listeners.split_last() else {
+            return;
+        };
+        for listener in rest {
+            listener(event.clone());
+        }
+        last(event);
+    }
+}
+
+impl HostUiState {
+    #[must_use]
+    pub fn thread_for_window(&self, window: HostWindow) -> Option<ThreadId> {
+        self.windows
+            .get(&window)
+            .and_then(|context| context.thread_id.clone())
+    }
+
+    #[must_use]
+    pub fn front_thread(&self) -> Option<ThreadId> {
+        self.front
+            .and_then(|window| self.windows.get(&window))
+            .and_then(|context| context.thread_id.clone())
     }
 
     pub fn set_context(
         &mut self,
-        window: AnyWindowHandle,
+        window: HostWindow,
         thread: Option<ThreadId>,
         project: Option<ProjectId>,
         focused: bool,
         follows: &[PluginId],
-        cx: &mut Context<Self>,
+        cx: &mut UiCx,
     ) {
-        let id = window.window_id();
+        let id = window;
         let mut props = self
             .windows
             .get(&id)
@@ -206,7 +289,7 @@ impl HostUi {
             thread_id: thread,
             project_id: project,
             focused,
-            theme: host_theme(cx).mode().into(),
+            theme: host_theme().mode().into(),
             props,
         };
         if self.windows.get(&id) == Some(&context) {
@@ -220,10 +303,15 @@ impl HostUi {
         cx.notify();
     }
 
-    pub fn set_theme(&mut self, theme: WorkbenchTheme, cx: &mut Context<Self>) {
+    pub fn set_theme(&mut self, theme: WorkbenchTheme, cx: &mut UiCx) {
         if self.theme.as_ref() == Some(&theme) {
             return;
         }
+        set_host_theme(if theme.mode == "dark" {
+            HostTheme::Dark
+        } else {
+            HostTheme::Light
+        });
         for context in self.windows.values_mut() {
             context.theme.clone_from(&theme.mode);
         }
@@ -239,21 +327,22 @@ impl HostUi {
     }
 
     #[must_use]
-    pub fn targets(&self, window: WindowId) -> bool {
+    pub fn targets(&self, window: HostWindow) -> bool {
         self.front == Some(window)
     }
 
-    /// The thread and project a window's plugin context names, or `None` when the window is not
-    /// known to the host.
     #[cfg(any(test, feature = "test"))]
     #[must_use]
-    pub fn window_thread(&self, window: WindowId) -> Option<(Option<ThreadId>, Option<ProjectId>)> {
+    pub fn window_thread(
+        &self,
+        window: HostWindow,
+    ) -> Option<(Option<ThreadId>, Option<ProjectId>)> {
         self.windows
             .get(&window)
             .map(|context| (context.thread_id.clone(), context.project_id.clone()))
     }
 
-    pub fn remove_window(&mut self, id: WindowId, cx: &mut Context<Self>) {
+    pub fn remove_window(&mut self, id: HostWindow, cx: &mut UiCx) {
         self.windows.remove(&id);
         if self.front == Some(id) {
             self.front = self.windows.keys().next().copied();
@@ -268,7 +357,7 @@ impl HostUi {
 
     /// Delivers props to that plugin in `window` and wakes `onContextChanged`. Other plugins
     /// do not see them, and the plugin reads them while that window is in front.
-    pub fn deliver(&mut self, window: WindowId, plugin: &PluginId, props: Value) {
+    pub fn deliver(&mut self, window: HostWindow, plugin: &PluginId, props: Value) {
         if let Some(context) = self.windows.get_mut(&window) {
             if props.is_null() {
                 context.props.remove(plugin);
@@ -284,25 +373,37 @@ impl HostUi {
         if let Some(waiters) = self.waiting.remove(plugin) {
             let context = self.context_for(plugin);
             for waiting in waiters {
-                // A waiter that went away has nothing to wake.
                 let _ = waiting.try_send(context.clone());
             }
         }
     }
 
-    #[cfg(any(test, feature = "test"))]
     pub fn push_waiter(&mut self, plugin: PluginId, sender: Sender<HostValue>) {
         self.waiting.entry(plugin).or_default().push(sender);
     }
 
-    pub(crate) fn context_for(&self, plugin: &PluginId) -> HostValue {
+    pub(crate) fn current_theme(&self) -> WorkbenchTheme {
+        self.theme.clone().unwrap_or_else(|| WorkbenchTheme {
+            mode: host_theme().mode().into(),
+            ..WorkbenchTheme::default()
+        })
+    }
+
+    pub(crate) fn thread_on_screen(&self, id: &str) -> bool {
+        self.windows.values().any(|context| {
+            context
+                .thread_id
+                .as_ref()
+                .is_some_and(|thread| thread.0 == id)
+        })
+    }
+
+    #[must_use]
+    pub fn context_for(&self, plugin: &PluginId) -> HostValue {
         let Some(context) = self.front.and_then(|id| self.windows.get(&id)) else {
             return to_host(serde_json::json!({
                 "focused": false,
-                "theme": self
-                    .theme
-                    .as_ref()
-                    .map_or("light", |theme| theme.mode.as_str()),
+                "theme": host_theme().mode(),
             }));
         };
         let mut value = serde_json::to_value(context).unwrap_or(Value::Null);
@@ -319,7 +420,6 @@ impl HostUi {
         for (plugin, waiters) in waiting {
             let context = self.context_for(&plugin);
             for waiting in waiters {
-                // A waiter that went away has nothing to wake.
                 let _ = waiting.try_send(context.clone());
             }
         }
@@ -327,15 +427,7 @@ impl HostUi {
 }
 
 mod api;
+mod events;
 
-pub(crate) use api::{accepted, draft, extend, set_draft};
-
-pub(crate) fn app<R>(
-    run: impl FnOnce(Entity<HostUi>, &mut App) -> Result<R, HostError>,
-) -> Result<R, HostError> {
-    with_app(|cx| {
-        let ui = HostUi::global(cx)
-            .ok_or_else(|| HostError::new("the plugin UI host is unavailable"))?;
-        run(ui, cx)
-    })?
-}
+pub(crate) use api::{draft, extend, set_draft};
+pub(crate) use events::{accepted, emit};

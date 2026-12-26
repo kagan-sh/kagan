@@ -1,32 +1,31 @@
-use gpui::{AsyncApp, Entity};
 use kg_domain::{Op, OpError, OpResult, PluginId, PreferenceOp, RailAction, prefs};
 use serde_json::Value;
 
+use crate::Result;
 use crate::host::record;
-use crate::{PluginHost, Result};
+use crate::runtime::host::PluginHostHandle;
 
 // Hiding only moves an icon, and undoing it is one command, so no person is asked. Only hiding
 // needs the plugin installed; showing always clears the id, even one whose plugin was deleted.
 pub(in crate::runtime::ops) async fn rail(
-    host: &Entity<PluginHost>,
+    host: &PluginHostHandle,
     id: PluginId,
     action: RailAction,
-    cx: &mut AsyncApp,
 ) -> Result<OpResult> {
     if action == RailAction::Hide {
-        record(host, &id, cx)?;
+        record(host, &id, host)?;
     }
-    edit(&id, action, cx).await
+    edit(host, &id, action).await
 }
 
 // Uninstalling drops the entry. Its caller calls this after the plugin is removed.
-pub(in crate::runtime::ops) async fn forget(id: &PluginId, cx: &mut AsyncApp) -> Result<()> {
-    edit(id, RailAction::Show, cx).await.map(drop)
+pub(in crate::runtime::ops) async fn forget(host: &PluginHostHandle, id: &PluginId) -> Result<()> {
+    edit(host, id, RailAction::Show).await.map(drop)
 }
 
-async fn edit(id: &PluginId, action: RailAction, cx: &mut AsyncApp) -> Result<OpResult> {
+async fn edit(host: &PluginHostHandle, id: &PluginId, action: RailAction) -> Result<OpResult> {
     let read = crate::runtime::dispatch_workspace(
-        cx,
+        host,
         Op::Preference(PreferenceOp::Get {
             key: prefs::RAIL_HIDDEN.to_owned(),
         }),
@@ -42,7 +41,7 @@ async fn edit(id: &PluginId, action: RailAction, cx: &mut AsyncApp) -> Result<Op
     }
     let value = serde_json::to_value(&hidden)?;
     crate::runtime::dispatch_workspace(
-        cx,
+        host,
         Op::Preference(PreferenceOp::Set {
             key: prefs::RAIL_HIDDEN.to_owned(),
             value,

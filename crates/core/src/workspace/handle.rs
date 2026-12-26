@@ -2,7 +2,7 @@ use std::future::Future;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
-use kg_domain::{EventKind, Link, OpError, OpResult, PluginKeymap, ThreadId, Timestamp};
+use kg_domain::{EventKind, Link, OpError, OpResult, PluginKeymap, ProjectId, ThreadId, Timestamp};
 
 use crate::bus::WorkspaceEvent;
 use crate::common::{closed, id, missing};
@@ -12,8 +12,8 @@ use crate::runtime::{OrderedRuntime, Runtime, RuntimeTask};
 use crate::workspace::entity::Thread;
 
 use super::model::{
-    ConfirmRole, EventSubscription, Hold, News, PluginRequest, Request, Shared, WeakWorkspace,
-    Workspace, WorkspaceCx, WorkspaceHandle, take_reply,
+    ConfirmRole, Envelope, EventSubscription, Hold, News, PluginRequest, Request, Shared,
+    WeakWorkspace, Workspace, WorkspaceCx, WorkspaceHandle, take_reply,
 };
 use super::waiting::{Question, Raised, Reply, Requester, Waiting, WaitingKind};
 
@@ -29,6 +29,7 @@ impl WorkspaceHandle {
             next_watcher: AtomicU64::new(0),
             pending_events: Mutex::new(std::collections::VecDeque::new()),
             publisher: Mutex::new(()),
+            event_writer: tokio::sync::Mutex::new(()),
         };
         Self {
             shared: Arc::new(shared),
@@ -118,6 +119,13 @@ impl WorkspaceHandle {
         self.read(|workspace, _| workspace.clock_now())
     }
 
+    pub(crate) fn refuse_removing_project(&self, id: &ProjectId) -> Result<()> {
+        if self.read(|workspace, _| workspace.removing_projects.contains(id))? {
+            return Err(OpError::Invalid("this project is being removed".into()));
+        }
+        Ok(())
+    }
+
     pub(crate) fn thread(&self, id: &ThreadId) -> Result<Thread> {
         self.read(|workspace, _| workspace.threads.get(id).cloned())?
             .ok_or_else(|| missing("thread", id))
@@ -150,16 +158,18 @@ impl WorkspaceHandle {
         super::model::hold(self, which).await;
     }
 
-    pub(crate) fn submit(
+    fn send_request(
         &self,
-        request: Request,
+        envelope: impl FnOnce(tokio::sync::oneshot::Sender<Result<OpResult>>) -> Envelope
+        + Send
+        + 'static,
     ) -> impl Future<Output = Result<OpResult>> + Send + 'static {
         let (reply, receive) = tokio::sync::oneshot::channel();
         let sent = self
             .read(|workspace, _| {
                 workspace
                     .requests
-                    .try_send((request, reply))
+                    .try_send(envelope(reply))
                     .map_err(|_| closed("workspace closed"))
             })
             .map_err(|_| closed("workspace closed"))
@@ -168,6 +178,21 @@ impl WorkspaceHandle {
             sent?;
             receive.await.map_err(|_| closed("workspace closed"))?
         }
+    }
+
+    pub(crate) fn submit(
+        &self,
+        request: Request,
+    ) -> impl Future<Output = Result<OpResult>> + Send + 'static {
+        self.send_request(move |reply| Envelope::Request(Box::new(request), reply))
+    }
+
+    pub(crate) fn submit_remove_project(
+        &self,
+        id: ProjectId,
+        threads: Vec<ThreadId>,
+    ) -> impl Future<Output = Result<OpResult>> + Send + 'static {
+        self.send_request(move |reply| Envelope::RemoveProject { id, threads, reply })
     }
 
     pub(crate) async fn approve(
@@ -250,6 +275,7 @@ impl WorkspaceHandle {
             .iter()
             .any(|kind| matches!(kind, kg_domain::EventKind::Started));
         let thread_id = id.clone();
+        let _writer = self.shared.event_writer.lock().await;
         let (project_id, events) = database
             .call(move |store| {
                 let project_id =
@@ -266,6 +292,7 @@ impl WorkspaceHandle {
                 Ok((project_id, events))
             })
             .await?;
+        self.hold(Hold::EventSaved).await;
         let seqs: Vec<u64> = events.iter().map(|event| event.seq).collect();
         let structural = events.iter().any(|event| {
             matches!(

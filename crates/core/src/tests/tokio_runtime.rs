@@ -617,31 +617,106 @@ fn tokio_cleanup_waits_for_a_run_reusing_a_worktree() {
     assert!(folder.exists(), "the reused worktree was removed");
 }
 
+struct Log {
+    _subscription: crate::EventSubscription,
+    seen: Arc<Mutex<Vec<u64>>>,
+    thread: kg_domain::ThreadId,
+    workspace: Open,
+    _dir: tempfile::TempDir,
+    runtime: tokio::runtime::Runtime,
+}
+
+impl Log {
+    fn open() -> Self {
+        let runtime = threads();
+        let dir = tempfile::tempdir().expect("temp dir");
+        let project = seed_project(dir.path());
+        let workspace = open(&runtime, dir.path());
+        let handle = workspace.handle();
+        let OpResult::Thread(thread) = runtime
+            .block_on(handle.dispatch(run(project, &self_program())))
+            .expect("run dispatches")
+        else {
+            panic!("thread");
+        };
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let heard = seen.clone();
+        let subscription = handle.subscribe(move |event| {
+            if let WorkspaceEvent::Event { event, .. } = event {
+                heard.lock().expect("order list").push(event.seq);
+            }
+        });
+        Self {
+            _subscription: subscription,
+            seen,
+            thread: thread.id,
+            workspace,
+            _dir: dir,
+            runtime,
+        }
+    }
+
+    fn write(&self) -> crate::RuntimeTask<()> {
+        let id = self.thread.clone();
+        self.workspace.handle().spawn(move |handle| async move {
+            handle
+                .events(id, vec![kg_domain::EventKind::TurnStarted])
+                .await
+                .expect("event is written");
+        })
+    }
+
+    fn send(&self, op: ThreadOp) -> crate::RuntimeTask<()> {
+        let sent = self.workspace.handle().dispatch(Op::Thread(op));
+        self.workspace.handle().spawn(|_| async move {
+            sent.await.expect("op is done");
+        })
+    }
+
+    fn keeps_order_when_second(&self, second: impl FnOnce(&Self) -> crate::RuntimeTask<()>) {
+        let (runtime, handle, seen) = (&self.runtime, self.workspace.handle(), &self.seen);
+        let before = seen.lock().expect("order list").len();
+        let (release, held) = async_channel::bounded(1);
+        let (reached, saved) = async_channel::bounded(1);
+        handle
+            .update(|workspace, _| {
+                workspace.holds.insert(Hold::EventSaved, held);
+                workspace.hold_reached.insert(Hold::EventSaved, reached);
+            })
+            .expect("hold is set");
+        let first = self.write();
+        runtime.block_on(saved.recv()).expect("first is saved");
+        handle
+            .update(|workspace, _| {
+                workspace.holds.remove(&Hold::EventSaved);
+                workspace.hold_reached.remove(&Hold::EventSaved);
+            })
+            .expect("hold is cleared");
+        let mut second = second(self);
+        let _ = runtime.block_on(async {
+            tokio::time::timeout(Duration::from_millis(200), &mut second).await
+        });
+        drop(release);
+        runtime.block_on(first);
+        let announced = Instant::now() + Duration::from_secs(10);
+        while seen.lock().expect("order list").len() < before + 2 {
+            assert!(Instant::now() < announced, "both events are announced");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let seen = seen.lock().expect("order list");
+        assert!(seen.is_sorted(), "announced out of log order: {seen:?}");
+    }
+}
+
 #[test]
 fn tokio_many_writers_to_one_thread_keep_its_log_order() {
     const WRITERS: usize = 8;
     const EACH: usize = 500;
-    let runtime = threads();
-    let dir = tempfile::tempdir().expect("temp dir");
-    let project = seed_project(dir.path());
-    let workspace = open(&runtime, dir.path());
-    let handle = workspace.handle();
-    let OpResult::Thread(thread) = runtime
-        .block_on(handle.dispatch(run(project, &self_program())))
-        .expect("run dispatches")
-    else {
-        panic!("thread");
-    };
-    let seen = Arc::new(Mutex::new(Vec::new()));
-    let heard = seen.clone();
-    let _subscription = handle.subscribe(move |event| {
-        if let WorkspaceEvent::Event { event, .. } = event {
-            heard.lock().expect("order list").push(event.seq);
-        }
-    });
+    let log = Log::open();
+    let (runtime, handle, seen) = (&log.runtime, log.workspace.handle(), &log.seen);
     let writers: Vec<_> = (0..WRITERS)
         .map(|_| {
-            let id = thread.id.clone();
+            let id = log.thread.clone();
             handle.spawn(move |handle| async move {
                 for _ in 0..EACH {
                     handle
@@ -659,6 +734,19 @@ fn tokio_many_writers_to_one_thread_keep_its_log_order() {
     assert!(seen.len() >= WRITERS * EACH);
     let late = seen.windows(2).filter(|pair| pair[1] < pair[0]).count();
     assert_eq!(late, 0, "events reached the window out of log order");
+}
+
+#[test]
+fn tokio_an_event_saved_second_is_not_announced_first() {
+    Log::open().keeps_order_when_second(Log::write);
+}
+
+#[test]
+fn tokio_an_archive_and_its_undo_wait_for_an_earlier_event() {
+    let log = Log::open();
+    let id = log.thread.clone();
+    log.keeps_order_when_second(|log| log.send(ThreadOp::Archive { id: id.clone() }));
+    log.keeps_order_when_second(|log| log.send(ThreadOp::Unarchive { id: id.clone() }));
 }
 
 #[test]

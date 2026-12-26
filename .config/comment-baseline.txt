@@ -190,6 +190,7 @@ crates/plugins/src/runtime/database.rs 5
 crates/plugins/src/runtime/files.rs 6
 crates/plugins/src/runtime/host/activation.rs 3
 crates/plugins/src/runtime/host/boot.rs 8
+crates/plugins/src/runtime/host/handle.rs 4
 crates/plugins/src/runtime/host/loading.rs 1
 crates/plugins/src/runtime/host/mod.rs 20
 crates/plugins/src/runtime/host/status.rs 16
@@ -212,7 +213,7 @@ crates/plugins/src/runtime/strip.rs 1
 crates/plugins/src/runtime/threads.rs 1
 crates/plugins/src/runtime/threads/calls.rs 1
 crates/plugins/src/runtime/threads/view.rs 2
-crates/plugins/src/runtime/ui_host.rs 9
+crates/plugins/src/runtime/ui_host.rs 5
 crates/plugins/src/runtime/ui_host/api.rs 1
 crates/plugins/src/runtime/watchdog.rs 7
 crates/plugins/src/runtime/web_store.rs 19
@@ -482,7 +483,7 @@ crates/ui/src/kagan/web_panel/native.rs 5
 crates/ui/src/kagan/web_panel/native/page.rs 2
 crates/ui/src/kagan/window.rs 2
 crates/ui/src/lib.rs 17
-crates/ui/src/plugins.rs 1
+crates/ui/src/plugins/bindings.rs 1
 crates/ui/src/presentation.rs 4
 crates/ui/src/terminal.rs 11
 crates/ui/src/terminal/keys.rs 6

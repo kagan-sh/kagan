@@ -1,7 +1,6 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
-use gpui::{AsyncApp, Context, Entity};
 use kg_domain::{OpError, PluginId};
 use serde_json::Value;
 
@@ -9,7 +8,7 @@ use crate::index;
 use crate::manifest::{Area, Grant, Setting};
 use crate::{PluginState, PluginStatus, PluginTheme, SET};
 
-use super::PluginHost;
+use super::{HostCx, PluginHost, PluginHostHandle};
 use crate::manifest::ViewGrant;
 
 impl PluginHost {
@@ -118,19 +117,19 @@ impl PluginHost {
 
     #[must_use]
     pub fn installing(&self) -> Option<String> {
-        self.installing.borrow().clone()
+        kg_process::lock(&self.installing).clone()
     }
 
     /// Stops the install that runs now, so its git steps end. Returns false when none runs.
     #[must_use]
     pub(crate) fn stop_install(&self) -> bool {
-        self.install_stop.borrow_mut().take().is_some()
+        kg_process::lock(&self.install_stop).take().is_some()
     }
 
     /// Whether a git install is downloading now, so Cancel applies.
     #[must_use]
     pub fn stoppable(&self) -> bool {
-        self.install_stop.borrow().is_some()
+        kg_process::lock(&self.install_stop).is_some()
     }
 
     #[must_use]
@@ -236,6 +235,17 @@ impl PluginHost {
     }
 }
 impl PluginHost {
+    pub(crate) fn is_live(&self, id: &PluginId, generation: u64) -> bool {
+        self.active.get(id).is_some_and(|active| {
+            active.generation == generation
+                && (active.loaded.is_some()
+                    || active
+                        .loading
+                        .as_ref()
+                        .is_some_and(|loading| loading.generation == generation))
+        })
+    }
+
     #[must_use]
     pub fn generation(&self, id: &PluginId) -> Option<u64> {
         self.active
@@ -300,10 +310,14 @@ impl PluginHost {
     pub(crate) fn runtime_failed(
         &mut self,
         id: &PluginId,
+        generation: u64,
         message: &str,
         kind: Option<kg_script::ScriptErrorKind>,
-        cx: &mut Context<Self>,
+        cx: &mut HostCx,
     ) {
+        if !self.is_live(id, generation) {
+            return;
+        }
         let message = self.secrets.redact(id, message);
         let changed = self.active.get_mut(id).is_some_and(|active| {
             if active.fault.as_deref() == Some(message.as_str()) && active.fault_kind == kind {
@@ -318,12 +332,8 @@ impl PluginHost {
         }
         self.record_runtime_failure(id, &message);
         self.unload(id, cx);
-        self.secrets.note_later(
-            id,
-            crate::Level::Warn,
-            &message,
-            &crate::runtime::app_runtime(cx),
-        );
+        self.secrets
+            .note_later(id, crate::Level::Warn, &message, &cx.runtime());
         cx.notify();
     }
 }
@@ -354,7 +364,7 @@ impl PluginHost {
     }
 }
 
-pub(crate) async fn load_status(host: &Entity<PluginHost>, id: &PluginId, cx: &mut AsyncApp) {
+pub(crate) async fn load_status(host: &PluginHostHandle, id: &PluginId, cx: &PluginHostHandle) {
     if host
         .read_with(cx, |host, _| host.runtime_failure(id))
         .is_some()
@@ -369,11 +379,11 @@ pub(crate) async fn load_status(host: &Entity<PluginHost>, id: &PluginId, cx: &m
     if !declared {
         return;
     }
-    let load = host.update(cx, |host, cx| host.load(id, cx));
+    let load = host.update(&mut (), |host, cx| host.load(id, cx));
     if let Err(error) = load.await {
         let message = error.to_string();
-        let runtime = crate::runtime::async_runtime(cx);
-        host.update(cx, |host, _| {
+        let runtime = host.runtime();
+        host.update(&mut (), |host, _| {
             host.secrets
                 .note_later(id, crate::Level::Warn, &message, &runtime);
         });

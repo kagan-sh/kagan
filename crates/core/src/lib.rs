@@ -31,6 +31,7 @@ pub use bus::{
     CoreEvent, CoreEventBus, CoreEventItem, CoreEventSubscription, WorkspaceEvent,
     WorkspaceSnapshot,
 };
+pub use dispatch::asks_person;
 pub use dispatch::ui::UiJob;
 pub use kg_process::{capture, lock, log};
 pub use kg_terminal::{
@@ -39,7 +40,7 @@ pub use kg_terminal::{
 pub use plugin_folder::{plugin_data_dir, plugin_dir, plugin_log_file, plugins_dir, previews_dir};
 pub use preview::{grouped, human_size, image_size, preview_image, preview_note, preview_supports};
 pub use private_data_folder::private_data_folder;
-pub use runtime::{Runtime, RuntimeTask, RuntimeTimer, tokio_runtime};
+pub use runtime::{OrderedRuntime, Runtime, RuntimeTask, RuntimeTimer, tokio_runtime};
 #[cfg(any(test, feature = "test"))]
 pub use runtime::{RuntimeExecutor, RuntimeHandle, RuntimeOutcome};
 pub use settings::keys::{Keystroke, Modifiers, host_os, is_known_key, os, parse_chord, parse_key};
@@ -49,7 +50,7 @@ pub use update::{InstallWhen, Target, Updater, WhatsNew, bundle};
 #[cfg(any(test, feature = "test"))]
 pub use workspace::compat::{
     advance_usage_clock, use_agy_path, use_agy_timeout, use_claude_path, use_claude_timeout,
-    use_codex_source, use_codex_timeout,
+    use_codex_source, use_codex_timeout, use_opencode_source,
 };
 pub use workspace::entity::{Environment, Project, Thread};
 pub use workspace::waiting::{Approval, Requester};

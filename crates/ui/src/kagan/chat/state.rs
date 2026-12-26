@@ -459,6 +459,7 @@ impl ChatView {
     pub(super) fn running(&self, cx: &App) -> bool {
         self.thread_state(cx)
             .is_some_and(|(status, _)| status.running())
+            || crate::HostClient::global(cx).resting(&self.thread, cx)
     }
 
     pub(super) fn archived(&self, cx: &App) -> bool {

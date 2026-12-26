@@ -8,7 +8,7 @@ use kg_core::{
     WorkspaceSnapshot,
 };
 use kg_domain::{
-    Environment, EnvironmentId, ExtraTerminal, Forks, Keymap, MessageOrigin, Op, OpError, OpResult,
+    Environment, EnvironmentId, ExtraTerminal, Forks, Keymap, Op, OpError, OpResult,
     PendingInteraction, PendingInteractionId, Project, ProjectId, QueuedMessage, Sidebar, Thread,
     ThreadId, ThreadIndicator, ThreadStatus, Timestamp,
 };
@@ -145,25 +145,19 @@ impl HostClient {
     }
 
     pub fn dispatch(&self, op: Op, cx: &mut App) -> Task<Result<OpResult, OpError>> {
+        if kg_core::asks_person(&op) && crate::synthetic::refuse_for_person() {
+            return Task::ready(Err(OpError::Invalid(kg_domain::UI_PERSON_ONLY.into())));
+        }
         match &self.transport {
             HostTransport::InProcess(workspace) => self.relay(workspace.dispatch(op), cx),
             HostTransport::Remote(remote) => remote.dispatch(op, cx),
         }
     }
 
-    pub fn dispatch_with_origin(
-        &self,
-        op: Op,
-        origin: MessageOrigin,
-        cx: &mut App,
-    ) -> Task<Result<OpResult, OpError>> {
+    pub fn wake_shown(&self, id: &ThreadId, cx: &mut App) -> Task<Result<(), OpError>> {
         match &self.transport {
-            HostTransport::InProcess(workspace) => {
-                self.relay(workspace.dispatch_with_origin(op, origin), cx)
-            }
-            HostTransport::Remote(_) => Task::ready(Err(OpError::Invalid(
-                "custom message origins over remote host are not supported yet".into(),
-            ))),
+            HostTransport::InProcess(workspace) => self.relay(workspace.wake_shown(id), cx),
+            HostTransport::Remote(_) => Task::ready(Ok(())),
         }
     }
 
@@ -175,6 +169,9 @@ impl HostClient {
         fields: BTreeMap<String, Value>,
         cx: &mut App,
     ) -> Task<Result<OpResult, OpError>> {
+        if crate::synthetic::refuse_for_person() {
+            return Task::ready(Err(OpError::Invalid(kg_domain::UI_PERSON_ONLY.into())));
+        }
         match &self.transport {
             HostTransport::InProcess(workspace) => self.relay(
                 workspace.answer_fields(thread_id, interaction_id, option_id, fields),
@@ -192,6 +189,9 @@ impl HostClient {
         option_id: String,
         cx: &mut App,
     ) -> Task<Result<OpResult, OpError>> {
+        if crate::synthetic::refuse_for_person() {
+            return Task::ready(Err(OpError::Invalid(kg_domain::UI_PERSON_ONLY.into())));
+        }
         match &self.transport {
             HostTransport::InProcess(workspace) => {
                 self.relay(workspace.answer_standalone(interaction_id, option_id), cx)
@@ -208,6 +208,9 @@ impl HostClient {
         interaction_id: PendingInteractionId,
         cx: &mut App,
     ) -> Task<Result<OpResult, OpError>> {
+        if crate::synthetic::refuse_for_person() {
+            return Task::ready(Err(OpError::Invalid(kg_domain::UI_PERSON_ONLY.into())));
+        }
         match &self.transport {
             HostTransport::InProcess(workspace) => {
                 self.relay(workspace.cancel_question(thread_id, interaction_id), cx)
@@ -570,6 +573,12 @@ impl HostClient {
         }
     }
 
+    pub fn quit_abandoned(&self) {
+        if let HostTransport::InProcess(workspace) = &self.transport {
+            let _ = workspace.update(|workspace, _| workspace.quit_abandoned());
+        }
+    }
+
     #[must_use]
     pub fn keymap_error(&self, _cx: &App) -> Option<String> {
         match &self.transport {
@@ -588,6 +597,9 @@ impl HostClient {
         run: bool,
         cx: &mut App,
     ) -> Task<Result<(), OpError>> {
+        if crate::synthetic::refuse_for_person() {
+            return Task::ready(Err(OpError::Invalid(kg_domain::UI_PERSON_ONLY.into())));
+        }
         match &self.transport {
             HostTransport::InProcess(workspace) => {
                 self.relay(workspace.approve_setup(project_id, hash, run), cx)
@@ -603,6 +615,16 @@ impl HostClient {
         match &self.transport {
             HostTransport::InProcess(workspace) => workspace
                 .read(|workspace, _| workspace.recovery(id))
+                .unwrap_or(false),
+            HostTransport::Remote(_) => false,
+        }
+    }
+
+    #[must_use]
+    pub fn resting(&self, id: &ThreadId, _cx: &App) -> bool {
+        match &self.transport {
+            HostTransport::InProcess(workspace) => workspace
+                .read(|workspace, _| workspace.is_resting(id))
                 .unwrap_or(false),
             HostTransport::Remote(_) => false,
         }

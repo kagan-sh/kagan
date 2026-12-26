@@ -567,7 +567,7 @@ Commands:
   wait-event            Wait for an event
   wait                  Wait until a reply ends, the program ends, or the time is up
   ask                   Ask the person a question and wait for their answer. The answer is the chosen option's text, or the text typed under Other; a cancelled question answers `cancel`
-  start-again           Run a stopped or recovered thread's program again, in its folder. Opening kagan does this for a thread that was still running
+  start-again           Run a stopped or recovered thread's program again, in its folder. A resting thread does this when it is shown or sent text
   tools                 Agent tools offered to the thread, with plugin instructions
   files                 The thread folder's files, as paths relative to it: tracked, and untracked unless ignored
   call-tool             Call an agent tool as the thread
@@ -1598,7 +1598,7 @@ Options:
 ## `kg thread start-again`
 
 ```text
-Run a stopped or recovered thread's program again, in its folder. Opening kagan does this for a thread that was still running.
+Run a stopped or recovered thread's program again, in its folder. A resting thread does this when it is shown or sent text.
 
 A claude thread, and a plain codex thread, resume their conversation; when kagan cannot find it, the agent starts a new one and the thread says so.
 
@@ -4384,7 +4384,7 @@ Commands:
   type        Send text to the focused control
   press       Press enter, escape, tab, a letter, or an arrow in the web page the ref names
   select      Choose a web page select control's option
-  key         Send a keystroke such as escape or cmd-,
+  key         Send one or more keystrokes separated by spaces, such as escape, cmd-, or "f7 f8"; keys never outlive the command
   attach      Attach a file to the shown chat's prompt, as a drop would
   scroll      Scroll an element by dy pixels: a negative dy scrolls down, a positive dy scrolls up
   drag        Press an element, drag it onto another, and release. `--at` picks the target's top quarter, middle or bottom quarter. `--hold` keeps the button down: finish with `kg ui drop`, or cancel with `kg ui key escape`
@@ -4533,7 +4533,7 @@ Options:
 ## `kg ui key`
 
 ```text
-Send a keystroke such as escape or cmd-,
+Send one or more keystrokes separated by spaces, such as escape, cmd-, or "f7 f8"; keys never outlive the command
 
 Usage: kg ui key [OPTIONS] <KEYSTROKE>
 

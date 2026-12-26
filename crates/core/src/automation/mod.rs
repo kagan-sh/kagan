@@ -11,8 +11,8 @@ use crate::Requester;
 use crate::host::database::{Database, Result};
 use crate::thread::dispatch_thread;
 use crate::workspace::WorkspaceHandle;
-pub(crate) use edit::risky_options;
 use edit::{Change, New, add, delete, load, set_paused, update};
+pub(crate) use edit::{risky_choices, risky_options};
 use time::next_run;
 
 const MINUTE_MS: i64 = 60_000;

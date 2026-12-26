@@ -166,6 +166,11 @@ pub(super) fn environment(
     if let Ok(joined) = std::env::join_paths(folders) {
         env.push((OsString::from("PATH"), joined));
     }
+    #[cfg(windows)]
+    env.push((
+        OsString::from("NoDefaultCurrentDirectoryInExePath"),
+        OsString::from("1"),
+    ));
     env
 }
 fn note_path(agent: &Path, id: &str) -> PathBuf {

@@ -9,7 +9,8 @@ use gpui::{App, Context, Window};
 use kg_domain::{PluginId, SurfaceOp};
 
 use crate::HostClient;
-use kg_plugins::{Follows, HostUi, HostUiEvent, PluginHost, RunCommand};
+use crate::run_command::RunCommand;
+use kg_plugins::{Follows, HostUi, HostUiEvent, PluginHost};
 use serde_json::Value;
 
 impl Kagan {
@@ -17,15 +18,18 @@ impl Kagan {
         // The plugin host starts after the UI's own setup, so the key bindings for its commands are
         // installed here, once the host exists. Installing them again does nothing.
         crate::plugins::init(cx);
+        let notify = crate::plugin_notify::notify_entity(cx);
+        let strip_notify = crate::plugin_notify::strip_notify_entity(cx);
         if self.slots.plugin_watch.is_none()
             && let Some(strip) = kg_plugins::PluginStrip::global(cx)
         {
-            let ids = plugin_ids(strip.read(cx));
+            let ids = plugin_ids(strip.read(cx).items().cloned());
             self.sync_plugin_focus(&ids, cx);
             self.slots
                 .host_events
-                .push(cx.observe(&strip, |this, strip, cx| {
-                    let ids = plugin_ids(strip.read(cx));
+                .push(cx.observe(&strip_notify, |this, _, cx| {
+                    let ids = kg_plugins::PluginStrip::global(cx)
+                        .map_or_default(|strip| plugin_ids(strip.read(cx).items().cloned()));
                     this.sync_plugin_focus(&ids, cx);
                     cx.notify();
                 }));
@@ -36,7 +40,8 @@ impl Kagan {
         let Some(host) = kg_plugins::PluginHost::try_global(cx) else {
             return;
         };
-        self.slots.plugin_watch = Some(cx.observe_in(&host, window, |this, host, window, cx| {
+        self.slots.plugin_watch = Some(cx.observe_in(&notify, window, |this, _, window, cx| {
+            let host = kg_plugins::PluginHost::global(cx);
             this.activity.installing(
                 host.read(cx).installing().as_deref(),
                 super::activity::now(),
@@ -51,11 +56,22 @@ impl Kagan {
             super::activity::now(),
         );
         if let Some(ui) = HostUi::global(cx) {
-            self.slots.host_events.push(cx.subscribe_in(
-                &ui,
-                window,
-                |this, _, event: &HostUiEvent, window, cx| this.host_ui(event, window, cx),
-            ));
+            let (sender, receiver) = async_channel::unbounded::<HostUiEvent>();
+            ui.on_event(move |event| {
+                let _ = sender.try_send(event);
+            });
+            let weak = cx.entity().downgrade();
+            cx.spawn_in(window, async move |_, cx| {
+                while let Ok(event) = receiver.recv().await {
+                    if weak
+                        .update_in(cx, |this, window, cx| this.host_ui(&event, window, cx))
+                        .is_err()
+                    {
+                        break;
+                    }
+                }
+            })
+            .detach();
         }
     }
 
@@ -75,7 +91,7 @@ impl Kagan {
                 .map(|(plugin, _)| plugin)
                 .collect()
         });
-        let handle = window.window_handle();
+        let handle = crate::plugins::host_window(window.window_handle().window_id());
         let focused = window.is_window_active();
         let theme = crate::web::workbench_theme(cx);
         host.update(cx, |host, cx| {
@@ -264,6 +280,6 @@ impl Kagan {
     }
 }
 
-fn plugin_ids(strip: &kg_plugins::PluginStrip) -> Vec<PluginId> {
-    strip.items().map(|item| item.id.clone()).collect()
+fn plugin_ids(items: impl Iterator<Item = kg_plugins::StatusItem>) -> Vec<PluginId> {
+    items.map(|item| item.id).collect()
 }

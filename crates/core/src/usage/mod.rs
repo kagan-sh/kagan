@@ -5,6 +5,7 @@ mod claude;
 mod cli;
 mod codex;
 mod http;
+mod opencode;
 
 use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
@@ -33,6 +34,7 @@ struct Entry {
 pub(super) struct Sources {
     claude: Cli,
     codex: codex::Source,
+    opencode: opencode::Source,
     agy: Cli,
 }
 
@@ -56,6 +58,7 @@ impl Cache {
                         timeout: claude::TIMEOUT,
                     },
                     codex: codex::Source::dead(),
+                    opencode: opencode::Source::dead(),
                     agy: Cli {
                         search: Search::Off,
                         timeout: agy::TIMEOUT,
@@ -68,6 +71,7 @@ impl Cache {
                         timeout: claude::TIMEOUT,
                     },
                     codex: codex::Source::live(),
+                    opencode: opencode::Source::live(),
                     agy: Cli {
                         search: Search::Login,
                         timeout: agy::TIMEOUT,
@@ -174,6 +178,12 @@ impl Cache {
     }
 
     #[cfg(any(test, feature = "test"))]
+    pub(crate) fn use_opencode_source(&mut self, data: Option<std::path::PathBuf>, url: String) {
+        self.sources.opencode.data = data;
+        self.sources.opencode.url = url;
+    }
+
+    #[cfg(any(test, feature = "test"))]
     pub(crate) fn use_claude_path(&mut self, path: Option<std::ffi::OsString>) {
         self.sources.claude.search = Search::Path { path, home: None };
     }
@@ -207,6 +217,7 @@ fn read(provider: UsageProvider, sources: &Sources, now: i64) -> Option<Answer> 
     match provider {
         UsageProvider::Claude => claude::read(&sources.claude, now),
         UsageProvider::Codex => codex::read(&sources.codex, now),
+        UsageProvider::OpenCode => opencode::read(&sources.opencode, now),
         UsageProvider::Agy => agy::read(&sources.agy, now),
     }
 }

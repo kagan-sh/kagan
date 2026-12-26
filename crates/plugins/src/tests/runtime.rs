@@ -5,8 +5,8 @@ use std::time::Duration;
 use gpui::TestAppContext;
 use kg_core::Workspace;
 use kg_domain::{
-    EventKind, Op, OpError, OpResult, PluginId, ProjectId, ThreadOp, ThreadStatus, Timestamp,
-    TurnOutcome,
+    Event, EventKind, Op, OpError, OpResult, PluginId, ProjectId, ThreadOp, ThreadStatus,
+    Timestamp, TurnOutcome,
 };
 use serde_json::{Value, json};
 
@@ -17,8 +17,8 @@ use super::{
     ID, IDLE_PLUGIN, QUIET_PLUGIN, THREAD, answer_standalone, answered, check_plugin,
     downloads_forwarding, emit_events, event_plugin, event_script, event_script_for, forward,
     forwarded, forwarding, install, installed_at, job_seen, loaded_plugin, open, plugin_disable,
-    plugin_loaded, plugin_op, run, run_op, sample_manifest, sleep_command, standalone_approval,
-    thread, write_plugin,
+    plugin_loaded, plugin_op, real_host, real_load, real_probe, real_script_plugin, run, run_op,
+    sample_manifest, sleep_command, standalone_approval, thread, write_plugin,
 };
 
 #[test]
@@ -716,4 +716,46 @@ fn plugin_folders_are_private_and_existing_ones_are_tightened(cx: &mut TestAppCo
             & 0o777;
         assert_eq!(mode, 0o700, "{} is {mode:o}", folder.display());
     }
+}
+
+const ORDER_EVENTS: &str = r#"
+import { next, reply } from "kagan/jobs";
+const seen = [];
+(async () => { for (;;) { const job = await next();
+  if (job.kind === "event") { seen.push(Number(job.threadId)); reply(job.id, null); }
+  else reply(job.id, { text: JSON.stringify(seen) }); } })();
+"#;
+
+#[test]
+fn events_reach_a_plugin_in_order_on_the_real_runtime() {
+    let dir = real_script_plugin(
+        "dev.test.events",
+        &json!({ "events": ["thread.idle"] }),
+        ORDER_EVENTS,
+    );
+    let live = real_host(&[installed_at(dir.path())]);
+    real_load(&live.host, "dev.test.events");
+    for n in 0..300 {
+        let event = Event {
+            thread_id: kg_domain::ThreadId(n.to_string()),
+            seq: 0,
+            at: Timestamp(1),
+            kind: EventKind::Idle,
+        };
+        live.host.update(&mut (), |host, cx| {
+            host.deliver_workspace_event(&event, &ProjectId("p".into()), cx);
+        });
+    }
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    let seen: Vec<u32> = loop {
+        let text = real_probe(&live.host, "dev.test.events");
+        let seen: Vec<u32> = serde_json::from_str(&text).unwrap();
+        if seen.len() == 300 || std::time::Instant::now() >= deadline {
+            break seen;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    };
+    assert_eq!(seen.len(), 300);
+    let swapped = seen.windows(2).filter(|pair| pair[0] > pair[1]).count();
+    assert_eq!(swapped, 0, "events arrived out of order");
 }

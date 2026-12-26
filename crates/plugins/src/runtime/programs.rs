@@ -4,7 +4,10 @@ use crate::module::{HostArguments, HostError, HostModule, HostValue};
 use kg_domain::{Op, OpResult, ProgramOp, ProgramSource};
 use serde::{Deserialize, Serialize};
 
-use crate::area::{argument, awaited, dispatch, error, to_host, with_app};
+use crate::area::{argument, error, to_host};
+use crate::runtime::context::with_app;
+use crate::runtime::dispatch::dispatch;
+use crate::runtime::tasks::awaited;
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -42,8 +45,7 @@ pub(crate) fn module(data: &Path) -> HostModule {
 
 fn list() -> Result<impl Future<Output = Result<HostValue, HostError>> + Send + use<>, HostError> {
     let listed = with_app(|cx| {
-        let workspace = crate::runtime::workspace(cx)
-            .ok_or_else(|| HostError::new("the plugin host is unavailable"))?;
+        let workspace = cx.workspace();
         Ok::<_, HostError>(awaited(
             workspace.dispatch(Op::Program(ProgramOp::Discover { project_id: None })),
             cx,

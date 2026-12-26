@@ -34,6 +34,14 @@ impl Workspace {
         }
     }
 
+    pub fn wake_shown<C: ?Sized>(id: &ThreadId, _cx: &mut C) -> RuntimeTask<Result<()>> {
+        let workspace = current();
+        match workspace {
+            Some(workspace) => pumped(workspace.handle().wake_shown(id)),
+            None => RuntimeTask::ready(Err(OpError::Failed("workspace is not open".into()))),
+        }
+    }
+
     pub fn dispatch_with_origin<C: ?Sized>(
         op: Op,
         origin: kg_domain::MessageOrigin,

@@ -9,9 +9,9 @@ use crate::common::missing;
 use crate::host::database::Result;
 use crate::workspace::WorkspaceHandle;
 
-use super::checkout::Retirement;
+use super::checkout::{Removing, Retirement};
 use super::sweep::GRACE;
-use super::{git, personal, script};
+use super::{REMOVE_LIMIT, git, git_within, personal, script};
 
 // Called once at startup for unreleased saved screens; later sweeps delete only what they release.
 pub(crate) async fn drop_expired_screens(handle: &WorkspaceHandle) -> Result<()> {
@@ -26,6 +26,7 @@ pub(crate) async fn remove_again(
     handle: &WorkspaceHandle,
     id: EnvironmentId,
 ) -> Result<kg_domain::OpResult> {
+    let _removing = Removing::take(handle, id.clone())?;
     let database = handle.database()?;
     let lookup = id.clone();
     let found = database
@@ -60,22 +61,13 @@ pub(crate) async fn remove_again(
     environment.status = EnvironmentStatus::Destroyed;
     environment.retire_at = None;
     let environment = database.put_environment(environment).await?;
-    handle.update(|workspace, _| {
-        workspace.removing.insert(id);
-    })?;
-    let outcome = remove_folder(
+    let (outcome, refusal) = remove_folder(
         handle,
-        Retirement {
-            environment: environment.clone(),
-            project: project.path,
-        },
+        Retirement::new(environment.clone(), project.path),
+        RETRY,
     )
     .await;
-    let refusal = outcome
-        .as_ref()
-        .err()
-        .map(|error| removal_refusal(&environment.path, error, RETRY));
-    let result = finish_removal(handle, environment, outcome).await?;
+    let result = finish_removal(handle, environment, outcome, refusal.as_deref()).await?;
     handle.refresh().await?;
     if let Some(reason) = refusal {
         return Err(OpError::Failed(reason));
@@ -84,19 +76,24 @@ pub(crate) async fn remove_again(
 }
 
 pub(crate) fn remove(handle: &WorkspaceHandle, retirements: Vec<Retirement>) -> Result<()> {
-    for retirement in retirements {
+    for mut retirement in retirements {
         let environment = retirement.environment.clone();
-        handle.update(|workspace, _| {
-            workspace.removing.insert(environment.id.clone());
-        })?;
+        let removing = match retirement.claim.take() {
+            Some(claim) => claim,
+            None => match Removing::try_take(handle, environment.id.clone())? {
+                Some(claim) => claim,
+                None => continue,
+            },
+        };
         handle
             .spawn(move |handle| async move {
                 handle.hold(crate::workspace::Hold::Removal).await;
-                let outcome = remove_folder(&handle, retirement).await;
+                let (outcome, refusal) = remove_folder(&handle, retirement, RETRY).await;
                 let submitted = handle.update(|workspace, _| {
                     workspace.submit(crate::workspace::Request::RemovalDone {
                         environment,
                         outcome,
+                        refusal,
                     })
                 });
                 if let Ok(submitted) = submitted
@@ -104,6 +101,7 @@ pub(crate) fn remove(handle: &WorkspaceHandle, retirements: Vec<Retirement>) -> 
                 {
                     crate::log::error(format_args!("could not record a folder removal: {error}"));
                 }
+                drop(removing);
                 if let Err(error) = handle.refresh().await {
                     crate::log::error(format_args!(
                         "could not refresh after a folder removal: {error}"
@@ -115,11 +113,24 @@ pub(crate) fn remove(handle: &WorkspaceHandle, retirements: Vec<Retirement>) -> 
     Ok(())
 }
 
-pub(crate) async fn remove_folder(handle: &WorkspaceHandle, retirement: Retirement) -> Result<()> {
+pub(crate) async fn remove_folder(
+    handle: &WorkspaceHandle,
+    retirement: Retirement,
+    next: &str,
+) -> (Result<()>, Option<String>) {
     let Retirement {
         environment,
         project,
+        ..
     } = retirement;
+    let next = next.to_owned();
+    let data_dir = match handle.update(|workspace, _| workspace.data_dir.clone()) {
+        Ok(data_dir) => data_dir,
+        Err(error) => {
+            let refusal = error.to_string();
+            return (Err(error), Some(refusal));
+        }
+    };
     let Environment {
         id,
         project_id,
@@ -128,7 +139,6 @@ pub(crate) async fn remove_folder(handle: &WorkspaceHandle, retirement: Retireme
         base_branch: base,
         ..
     } = environment;
-    let data_dir = handle.update(|workspace, _| workspace.data_dir.clone())?;
     // A variables file that cannot be read must not block a removal, so the teardown runs without them.
     let variables = crate::host::variables::for_project(&data_dir, &project_id).unwrap_or_default();
     let consent = {
@@ -143,7 +153,7 @@ pub(crate) async fn remove_folder(handle: &WorkspaceHandle, retirement: Retireme
             Err(_) => None,
         }
     };
-    let (outcome, notices) = crate::blocking::off_thread(move || {
+    let (outcome, refusal, notices) = crate::blocking::off_thread(move || {
         let mut notices = Vec::new();
         let outcome = match provider {
             Provider::Personal if path.exists() => personal::remove(&path).map_err(OpError::from),
@@ -155,7 +165,7 @@ pub(crate) async fn remove_folder(handle: &WorkspaceHandle, retirement: Retireme
                     notices = found;
                 }
                 if registered(&project, &path) {
-                    match git(&project, &["worktree", "remove"], Some(&path), None) {
+                    match remove_worktree(&project, &path) {
                         Err(error) if stale(&error) => forgotten(&project, &path, &mut notices),
                         outcome => outcome,
                     }
@@ -165,13 +175,69 @@ pub(crate) async fn remove_folder(handle: &WorkspaceHandle, retirement: Retireme
             }
             Provider::Project | Provider::Personal | Provider::Worktree => Ok(()),
         };
-        (outcome, notices)
+        let refusal = outcome
+            .as_ref()
+            .err()
+            .map(|error| removal_refusal(&path, error, &next));
+        (outcome, refusal, notices)
     })
     .await;
     if !notices.is_empty() {
         tell_removal(handle, &id, notices).await;
     }
-    outcome
+    (outcome, refusal)
+}
+
+fn remove_worktree(project: &Path, path: &Path) -> Result<()> {
+    if !path.join(".git").exists() {
+        git(project, &["worktree", "repair"], None, None)?;
+    }
+    let remove = || {
+        git_within(
+            project,
+            &["worktree", "remove"],
+            Some(path),
+            None,
+            REMOVE_LIMIT,
+        )
+    };
+    match remove() {
+        Err(error) if dirty(&error) => {
+            let missing =
+                crate::host::git::git_within(path, &["ls-files", "-d", "-z"], REMOVE_LIMIT)?;
+            if missing.is_empty() {
+                return Err(error);
+            }
+            let _ = crate::host::git::git_within(path, &["checkout-index", "-a"], REMOVE_LIMIT);
+            match remove() {
+                Err(error) => {
+                    if let Ok(changed) =
+                        crate::host::git::git_within(path, &["ls-files", "-m", "-z"], REMOVE_LIMIT)
+                    {
+                        let changed: std::collections::BTreeSet<_> =
+                            changed.split_terminator('\0').collect();
+                        for name in missing
+                            .split_terminator('\0')
+                            .filter(|name| !changed.contains(name))
+                        {
+                            let _ = std::fs::remove_file(path.join(name));
+                        }
+                    }
+                    Err(error)
+                }
+                other => other,
+            }
+        }
+        other => other,
+    }
+}
+
+fn dirty(error: &OpError) -> bool {
+    error.to_string().contains("modified or untracked")
+}
+
+fn is_missing(line: &str) -> bool {
+    line.starts_with(" D ")
 }
 
 // When git cannot say, the folder counts as registered, so `git worktree remove` answers as it did.
@@ -261,14 +327,12 @@ pub(crate) async fn finish_removal(
     handle: &WorkspaceHandle,
     mut environment: Environment,
     outcome: Result<()>,
+    refusal: Option<&str>,
 ) -> Result<kg_domain::OpResult> {
     let id = environment.id.clone();
-    handle.update(|workspace, _| {
-        workspace.removing.remove(&id);
-    })?;
     let database = handle.database()?;
     if let Err(error) = &outcome {
-        let reason = removal_refusal(&environment.path, error, RETRY);
+        let reason = refusal.map_or_else(|| error.to_string(), str::to_owned);
         let notice = reason.clone();
         tell_removal(handle, &id, vec![notice]).await;
         database
@@ -310,26 +374,28 @@ const NAMED_FILES: usize = 5;
 const RETRY: &str = "Commit, delete, or git-ignore them, then remove the worktree again.";
 const NOT_A_WORKTREE: &str = "is not a working tree";
 
-pub(crate) fn removal_refusal(root: &Path, error: &OpError, next: &str) -> String {
+fn removal_refusal(root: &Path, error: &OpError, next: &str) -> String {
     let raw = error.to_string();
     if !raw.contains("modified or untracked") {
         return raw;
     }
-    let names = crate::host::git::git(root, &["status", "--porcelain", "-uall"])
-        .ok()
-        .map(|text| {
-            text.lines()
-                .filter_map(|line| {
-                    let rest = line.get(3..)?.trim();
-                    let path = rest
-                        .rsplit_once(" -> ")
-                        .map_or(rest, |(_, path)| path)
-                        .trim()
-                        .trim_matches('"');
-                    (!path.is_empty()).then(|| path.to_owned())
-                })
-                .collect::<Vec<_>>()
-        });
+    let names =
+        crate::host::git::git_within(root, &["status", "--porcelain", "-uall"], REMOVE_LIMIT)
+            .ok()
+            .map(|text| {
+                text.lines()
+                    .filter(|line| !is_missing(line))
+                    .filter_map(|line| {
+                        let rest = line.get(3..)?.trim();
+                        let path = rest
+                            .rsplit_once(" -> ")
+                            .map_or(rest, |(_, path)| path)
+                            .trim()
+                            .trim_matches('"');
+                        (!path.is_empty()).then(|| path.to_owned())
+                    })
+                    .collect::<Vec<_>>()
+            });
     let Some(names) = names.as_deref().filter(|names| !names.is_empty()) else {
         return format!("The worktree still has files git would keep. {next}");
     };

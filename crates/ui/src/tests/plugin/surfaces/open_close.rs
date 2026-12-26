@@ -5,12 +5,12 @@ use kg_domain::{OpResult, PluginId, SurfaceItem, SurfaceOp, SurfacePlacement};
 use serde_json::json;
 
 use super::{
-    BLANK, body, install_blank, install_pair, item, open_surface, replied, saved, show_thread,
-    surfaces, terminal_focused, web_panel_id, web_panel_shown, wide,
+    BETA, BLANK, body, install_blank, install_pair, item, open_surface, replied, saved,
+    show_thread, surfaces, terminal_focused, web_panel_id, web_panel_shown, wide,
 };
 use crate::tests::kagan::{
     click, dispatch_key, focused_of, label, open_with_plugins_then, press_key, run_shell, shows,
-    thread_record, wait_until,
+    thread_record, wait_for_plugin_loading, wait_until,
 };
 
 const ALPHA: &str = "dev.test.alpha";
@@ -42,13 +42,11 @@ pub(in crate::tests) fn emit_open(
 ) -> async_channel::Receiver<Result<(), String>> {
     let ui = kg_plugins::HostUi::global(cx).expect("host");
     let (reply, incoming) = async_channel::bounded(1);
-    ui.update(cx, |_, cx| {
-        cx.emit(kg_plugins::HostUiEvent::OpenPanel {
-            plugin: PluginId(plugin.into()),
-            panel: panel.into(),
-            props: json!({ "mark": mark }),
-            reply,
-        });
+    ui.emit(kg_plugins::HostUiEvent::OpenPanel {
+        plugin: PluginId(plugin.into()),
+        panel: panel.into(),
+        props: json!({ "mark": mark }),
+        reply,
     });
     incoming
 }
@@ -56,11 +54,9 @@ pub(in crate::tests) fn emit_open(
 pub(in crate::tests) fn emit_open_thread(cx: &mut gpui::App, id: &kg_domain::ThreadId) {
     let (thread_reply, _thread_in) = async_channel::bounded(1);
     let ui = kg_plugins::HostUi::global(cx).expect("host");
-    ui.update(cx, |_, cx| {
-        cx.emit(kg_plugins::HostUiEvent::OpenThread {
-            id: id.clone(),
-            reply: thread_reply,
-        });
+    ui.emit(kg_plugins::HostUiEvent::OpenThread {
+        id: id.clone(),
+        reply: thread_reply,
     });
 }
 
@@ -102,18 +98,17 @@ fn a_pending_surface_yields_to_archived(cx: &mut TestAppContext) {
     let right = kagan.read_with(cx, |kagan, _| kagan.right_open());
 
     let reply = cx
-        .update_window(window, |_, window, cx| {
-            let incoming = emit_open(cx, ALPHA, "tool", "lost");
-            window.defer(cx, |window, cx| {
-                let _ = crate::ui_dispatch::click(
-                    window,
-                    &gpui::ElementId::Name("sidebar-new-thread".into()),
-                    cx,
-                );
-            });
-            incoming
-        })
+        .update_window(window, |_, _, cx| emit_open(cx, BETA, "tool", "lost"))
         .unwrap();
+    wait_for_plugin_loading(cx, BETA);
+    cx.update_window(window, |_, window, cx| {
+        let _ = crate::ui_dispatch::click(
+            window,
+            &gpui::ElementId::Name("sidebar-new-thread".into()),
+            cx,
+        );
+    })
+    .unwrap();
     cx.run_until_parked();
     assert_replaced(&reply);
     click(cx, window, "archived");
@@ -165,15 +160,13 @@ fn a_pending_open_yields_to_settings(cx: &mut TestAppContext) {
     wide(cx, window);
     show_thread(cx, window);
     let reply = cx
-        .update_window(window, |_, window, cx| {
-            let incoming = emit_open(cx, ALPHA, "page", "lost");
-            let kagan = kagan.clone();
-            window.defer(cx, move |window, cx| {
-                kagan.update(cx, |kagan, cx| kagan.open_settings(window, cx));
-            });
-            incoming
-        })
+        .update_window(window, |_, _, cx| emit_open(cx, ALPHA, "page", "lost"))
         .unwrap();
+    wait_for_plugin_loading(cx, ALPHA);
+    cx.update_window(window, |_, window, cx| {
+        kagan.update(cx, |kagan, cx| kagan.open_settings(window, cx));
+    })
+    .unwrap();
     cx.run_until_parked();
     assert_replaced(&reply);
     assert!(shows(cx, window, "settings-page"));
@@ -202,16 +195,13 @@ fn a_pending_open_yields_to_a_plugin_change(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins_then(cx, install_pair);
     wide(cx, window);
     let reply = cx
-        .update_window(window, |_, window, cx| {
-            let incoming = emit_open(cx, ALPHA, "page", "lost");
-            let id = PluginId(ALPHA.into());
-            window.defer(cx, move |_, cx| {
-                kg_plugins::PluginHost::global(cx)
-                    .update(cx, |host, cx| host.disable_loaded(&id, cx));
-            });
-            incoming
-        })
+        .update_window(window, |_, _, cx| emit_open(cx, ALPHA, "page", "lost"))
         .unwrap();
+    wait_for_plugin_loading(cx, ALPHA);
+    let id = PluginId(ALPHA.into());
+    cx.update(|cx| {
+        kg_plugins::PluginHost::global(cx).update(cx, |host, cx| host.disable_loaded(&id, cx));
+    });
     cx.run_until_parked();
     assert_replaced(&reply);
     assert!(!shows(cx, window, "surface-page"));

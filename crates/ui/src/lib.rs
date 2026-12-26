@@ -8,8 +8,10 @@ mod hooks;
 mod host_client;
 mod kagan;
 pub(crate) mod keys;
+mod plugin_notify;
 mod plugins;
 mod presentation;
+mod run_command;
 mod synthetic;
 mod terminal;
 #[cfg(test)]

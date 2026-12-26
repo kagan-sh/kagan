@@ -36,6 +36,7 @@ pub(super) async fn archive(
 ) -> Result<OpResult> {
     handle.thread(&id)?;
     let at = handle.time()?;
+    let writer = handle.shared.event_writer.lock().await;
     let archived = database
         .call(move |store| store.archive_thread(&id, at))
         .await?;
@@ -46,11 +47,13 @@ pub(super) async fn archive(
             .collect()
     })?;
     remove_interactions(handle, approvals).await?;
-    let ids = archived
+    let ids: Vec<ThreadId> = archived
         .iter()
         .map(|event| event.thread_id.clone())
         .collect();
+    crate::thread::resting::clear_many(handle, &ids).await?;
     set_archived(handle, archived, Some(at))?;
+    drop(writer);
     handle.hold(Hold::Archive).await;
     super::agent::forget(handle, ids).await;
     Ok(OpResult::Done)
@@ -82,6 +85,7 @@ pub(super) async fn unarchive(
     id: ThreadId,
 ) -> Result<OpResult> {
     let record = handle.read_thread(&id, |thread| thread.record.clone())?;
+    handle.refuse_removing_project(&record.project_id)?;
     if let Some(owner) = &record.lifecycle_owner_thread_id
         && handle.read_thread(owner, |thread| thread.record.archived_at.is_some())?
     {
@@ -93,6 +97,7 @@ pub(super) async fn unarchive(
         crate::environment::restore(handle, id.clone()).await?;
     }
     let at = handle.time()?;
+    let _writer = handle.shared.event_writer.lock().await;
     let events = database
         .call(move |store| store.unarchive_thread(&id, at))
         .await?;
@@ -153,6 +158,7 @@ pub(super) async fn delete(
         .call(move |store| store.delete_threads(std::slice::from_ref(&id), at, &expected))
         .await?;
     let ids = forget(handle, deleted)?;
+    crate::thread::resting::clear_many(handle, &ids).await?;
     crate::environment::remove(handle, folders)?;
     handle.refresh().await?;
     super::agent::forget(handle, ids).await;

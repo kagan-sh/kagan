@@ -93,7 +93,9 @@ pub(super) fn read(source: &Source, now: i64) -> Option<Answer> {
             let (status, windows) = parse(&body);
             login.answer(windows, status, now, false)
         }
-        Err(Refused::Status(status)) => login.answer(Vec::new(), status, now, false),
+        Err(Refused::Status(status) | Refused::Forbidden(status)) => {
+            login.answer(Vec::new(), status, now, false)
+        }
         Err(Refused::Busy(status)) => login.answer(Vec::new(), status, now, true),
     })
 }

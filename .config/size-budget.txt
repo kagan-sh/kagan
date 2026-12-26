@@ -6,6 +6,8 @@
 # Cost: the workspace refresh generation gate adds one touch per local mutation in thread/mod.rs (ceiling 631), thread/archive.rs (731) and thread/interaction.rs (705), plus the Refresh state and test hold signal in workspace/mod.rs (652).
 # Cost: H2 review fixes wake the watcher on turn changes (acp/mod.rs ceiling 1535) and throttle Screen link reads with a trailing timer (tabs.rs ceiling 628).
 target 35000
+crates/core/src/runtime.rs 651
+# Cost: plugin hosts run without gpui: shared host state lives in runtime.rs (ceiling 651) and shared UI host state in runtime/ui_host.rs (ceiling 433), replacing gpui entities and foreground tasks.
 # Cost: safe mode pauses plugins without touching grants or data: host/mod.rs carries safe-mode boot, preference sync and resume (ceiling 699), host/activation.rs guards activation (284), ui/kagan/settings/installed.rs carries the safe-mode banner (589), core/workspace/mod.rs adds PluginRequest::SafeMode and SafeModeActive (654), and kg/src/socket.rs passes --safe-mode to a spawned app (322).
 # Cost: vendor Rust went from epic/decouple-deps's 0 to 119185 (+119185): the vendored GPUI Kit base, component and icon subset in vendor/kit; trimmed 7,840 lines from 208,038 by dropping unreferenced description_list/frontmatter and plot/progress, then stripped all upstream #[cfg(test)] tests and test-only files. The vendor ceiling only shrinks.
 # Cost: vendor Rust fell from 119185 to 109280 (-9905) by replacing the preview table and removing the unused table, native-menu, notification, title-bar, element-ext, measure, toast and value-mapping modules, their unused deps and the test manifest build script.
@@ -30,9 +32,9 @@ vendor_ceiling 67198
 # Cost: kg ui page-ref drag shares the page script path with click and rigs a page drag (ceiling ui_driver.rs 811).
 # Cost: page drags share the held-drag refusal and drop-side fraction (ceiling ui_driver.rs 816).
 # Cost: H6 failed-load and dead-server notes route through the FX5 page-failure path in web_panel/native.rs (ceiling 933); kg-webview reports failed loads on macOS (delegates.rs ceiling 970), Linux (webview.rs ceiling 652) and Windows (webview.rs ceiling 933), with the supervisor drain readers at 595 lines.
+crates/plugins/src/runtime/ui_host.rs 433
 allow_expect 26
 # Cost: S3 exclusive slot indicators and openNewThread add host indicator resolution and sidebar DTO fields (ui_host.rs ceiling 319, threads.rs ceiling 342).
-crates/plugins/src/runtime/ui_host.rs 343
 crates/plugins/src/runtime/process.rs 434
 crates/plugins/src/runtime/threads.rs 345
 crates/plugins/src/runtime/host/activation.rs 284
@@ -126,6 +128,8 @@ crates/kg/src/socket/v1.rs 610
 # Cost: bidirectional agent diff annotations add window diff ops and validation to crates/domain/src/op/check.rs (ceiling 675), routing and window dispatch to crates/ui/src/ui_driver.rs (ceiling 831), output formatting to crates/kg/src/cli.rs (ceiling 650), and scope/base/rev/worktree filters to crates/ui/src/kagan/changes.rs (ceiling 671).
 # Cost: fix round 1 rejects a blank clear id or path in crates/domain/src/op/check.rs (ceiling 681).
 # Cost: removing gpui from kg-core moves updater state, the pure workspace handle, and the UI host bridge into core/UI files: update.rs (ceiling 228), workspace/handle.rs (ceiling 650), ui/host_client.rs (ceiling 713).
+# Cost: synthetic kg ui refusal guards in crates/ui/src/host_client.rs (ceiling 731).
 crates/core/src/update.rs 228
 crates/core/src/workspace/handle.rs 650
-crates/ui/src/host_client.rs 713
+# Cost: the window wakes a shown resting thread through HostClient::wake_shown off the request queue (crates/ui/src/host_client.rs ceiling 735), with a detached WorkspaceHandle::wake_shown in crates/core/src/thread/mod.rs.
+crates/ui/src/host_client.rs 735

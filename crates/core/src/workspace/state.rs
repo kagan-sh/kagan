@@ -71,6 +71,10 @@ impl Workspace {
         self.threads.get(id)
     }
     #[must_use]
+    pub fn is_resting(&self, id: &ThreadId) -> bool {
+        self.threads.get(id).is_some_and(|thread| thread.resting)
+    }
+    #[must_use]
     pub fn thread_indicator(&self, thread: &kg_domain::Thread) -> ThreadIndicator {
         let asked = self.pending.values().any(
             |waiting| matches!(&waiting.kind, super::WaitingKind::Thread(id) if id == &thread.id),
@@ -87,24 +91,13 @@ impl Workspace {
                 super::WaitingKind::Standalone(_) => None,
             })
             .collect();
-        let ended: HashSet<&ThreadId> = self
-            .runs
-            .iter()
-            .filter(|(_, run)| run.end.as_ref().is_some_and(crate::end::End::shows_mark))
-            .map(|(id, _)| id)
-            .collect();
         self.threads
             .iter()
             .map(|(id, thread)| {
-                let indicator = ThreadIndicator::of(
-                    thread.record(),
-                    ThreadActivity {
-                        busy: thread.busy(),
-                        ended: ended.contains(id),
-                        asked: asked.contains(id),
-                    },
-                );
-                (id.clone(), indicator)
+                (
+                    id.clone(),
+                    self.thread_indicator_with(thread.record(), asked.contains(id)),
+                )
             })
             .collect()
     }
@@ -114,6 +107,9 @@ impl Workspace {
         thread: &kg_domain::Thread,
         asked: bool,
     ) -> ThreadIndicator {
+        if !asked && self.is_resting(&thread.id) {
+            return ThreadIndicator::Idle;
+        }
         ThreadIndicator::of(
             thread,
             ThreadActivity {
@@ -291,6 +287,15 @@ impl Workspace {
             crate::thread::queue::drain(&handle, &id).await;
         });
         self.watch.wake();
+        cx.emit(crate::WorkspaceEvent::Changed);
+    }
+
+    pub fn pretend_resting(&mut self, id: &ThreadId, cx: &mut WorkspaceCx) {
+        if let Some(thread) = self.threads.get_mut(id) {
+            thread.record.status = kg_domain::ThreadStatus::Idle;
+            thread.resting = true;
+        }
+        self.touch();
         cx.emit(crate::WorkspaceEvent::Changed);
     }
 }

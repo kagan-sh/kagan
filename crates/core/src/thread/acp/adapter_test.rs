@@ -5,8 +5,8 @@ use serde_json::{Value, json};
 
 use super::registry::{Candidate, pick_version, trusted_tarball};
 use super::{
-    AdapterState, DAY_MS, failed, preferred_version, read_state, refresh_once, resolve, succeeded,
-    write_state,
+    AdapterState, DAY_MS, failed, preferred_version, prune_adapters, read_state, refresh_once,
+    resolve, succeeded, write_state,
 };
 use crate::host::program::ProgramEnvironment;
 use crate::thread::program::AdapterRun;
@@ -439,6 +439,127 @@ fn user_binary_and_managed_cache_launch_directly_without_npx() {
     assert_eq!(direct.path, managed);
     assert_eq!(direct.version.as_deref(), Some("0.120.0"));
     assert!(direct.args.is_empty());
+}
+
+fn version(data: &Path, stem: &str, version: &str) -> std::path::PathBuf {
+    let dir = data
+        .join("adapters")
+        .join(stem)
+        .join("versions")
+        .join(version);
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+fn adapter_state(current: Option<&str>, lkg: Option<&str>) -> AdapterState {
+    AdapterState {
+        current: current.map(str::to_owned),
+        lkg: lkg.map(str::to_owned),
+        ..Default::default()
+    }
+}
+
+#[test]
+fn prune_removes_unnamed_versions_and_staging_folders() {
+    let dir = tempfile::tempdir().unwrap();
+    let data = dir.path();
+    write_state(data, "claude", &adapter_state(Some("0.119.2"), None)).unwrap();
+    let current = version(data, "claude", "0.119.2");
+    let old = version(data, "claude", "0.119.0");
+    let staging = version(data, "claude", ".staging-leftover");
+    prune_adapters(data);
+    assert!(current.is_dir(), "the current version stays");
+    assert!(!old.exists(), "an unnamed version is removed");
+    assert!(!staging.exists(), "a leftover staging folder is removed");
+}
+
+#[test]
+fn prune_keeps_current_and_lkg_versions() {
+    let dir = tempfile::tempdir().unwrap();
+    let data = dir.path();
+    write_state(
+        data,
+        "claude",
+        &adapter_state(Some("0.119.2"), Some("0.119.0")),
+    )
+    .unwrap();
+    let current = version(data, "claude", "0.119.2");
+    let lkg = version(data, "claude", "0.119.0");
+    let old = version(data, "claude", "0.118.0");
+    prune_adapters(data);
+    assert!(current.is_dir(), "the current version stays");
+    assert!(lkg.is_dir(), "the lkg version stays");
+    assert!(!old.exists(), "an unnamed version is removed");
+}
+
+#[test]
+fn prune_deletes_nothing_without_parseable_state() {
+    let dir = tempfile::tempdir().unwrap();
+    let data = dir.path();
+    write_state(data, "claude", &adapter_state(Some("0.119.2"), None)).unwrap();
+    let unnamed = version(data, "claude", "0.118.0");
+    let missing = version(data, "codex", "2.9.0");
+    let broken = version(data, "opencode", "1.0.0");
+    let state = data.join("adapters").join("opencode").join("state.json");
+    std::fs::write(state, b"{ not json").unwrap();
+    prune_adapters(data);
+    assert!(!unnamed.exists(), "a stem with state is pruned");
+    assert!(missing.is_dir(), "missing state deletes nothing");
+    assert!(broken.is_dir(), "broken state deletes nothing");
+}
+
+#[cfg(unix)]
+#[test]
+fn prune_keeps_a_symlink_target() {
+    let dir = tempfile::tempdir().unwrap();
+    let data = dir.path();
+    write_state(data, "claude", &adapter_state(Some("0.119.2"), None)).unwrap();
+    let unnamed = version(data, "claude", "0.118.0");
+    let target = dir.path().join("target");
+    std::fs::create_dir_all(&target).unwrap();
+    std::fs::write(target.join("keep.txt"), b"keep").unwrap();
+    let link = data
+        .join("adapters")
+        .join("claude")
+        .join("versions")
+        .join("0.117.0");
+    std::os::unix::fs::symlink(&target, &link).unwrap();
+    prune_adapters(data);
+    assert!(!unnamed.exists(), "an unnamed version is removed");
+    assert!(link.is_symlink(), "the version symlink stays");
+    assert!(target.join("keep.txt").is_file(), "a symlink target stays");
+}
+
+#[cfg(unix)]
+#[test]
+fn prune_does_not_follow_a_linked_adapters_folder() {
+    let dir = tempfile::tempdir().unwrap();
+    let data = dir.path();
+    let target = dir.path().join("target-adapters");
+    std::fs::create_dir_all(&target).unwrap();
+    let link = data.join("adapters");
+    std::os::unix::fs::symlink(&target, &link).unwrap();
+    write_state(data, "claude", &adapter_state(Some("0.119.2"), None)).unwrap();
+    let unnamed = version(data, "claude", "0.118.0");
+    prune_adapters(data);
+    assert!(link.is_symlink(), "the adapters symlink stays");
+    assert!(unnamed.is_dir(), "a linked adapters folder deletes nothing");
+}
+
+#[cfg(unix)]
+#[test]
+fn prune_does_not_follow_a_linked_versions_folder() {
+    let dir = tempfile::tempdir().unwrap();
+    let data = dir.path();
+    write_state(data, "claude", &adapter_state(Some("0.119.2"), None)).unwrap();
+    let target = dir.path().join("target-versions");
+    std::fs::create_dir_all(&target).unwrap();
+    let link = data.join("adapters").join("claude").join("versions");
+    std::os::unix::fs::symlink(&target, &link).unwrap();
+    let unnamed = version(data, "claude", "0.118.0");
+    prune_adapters(data);
+    assert!(link.is_symlink(), "the versions symlink stays");
+    assert!(unnamed.is_dir(), "a linked versions folder deletes nothing");
 }
 
 #[test]

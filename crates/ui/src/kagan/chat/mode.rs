@@ -503,6 +503,9 @@ pub(super) fn ask(
     window: &mut Window,
     cx: &mut App,
 ) {
+    if crate::synthetic::refuse_for_person() {
+        return;
+    }
     let weak = weak.clone();
     let chip = chip.clone();
     let (name, option, value) = (name.to_owned(), option.to_owned(), value.to_owned());
@@ -519,6 +522,9 @@ pub(super) fn ask(
             .ok_text("Turn it on")
             .show_cancel(true)
             .on_ok(move |_, _, cx| {
+                if crate::synthetic::refuse_for_person() {
+                    return false;
+                }
                 send(&weak, &option, &value, cx);
                 true
             })

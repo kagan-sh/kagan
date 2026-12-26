@@ -89,7 +89,7 @@ pub enum UiOp {
         #[arg(long, default_value_t = 0)]
         window: u32,
     },
-    /// Send a keystroke such as escape or cmd-,
+    /// Send one or more keystrokes separated by spaces, such as escape, cmd-, or "f7 f8"; keys never outlive the command
     Key {
         keystroke: String,
         #[arg(long, default_value_t = 0)]

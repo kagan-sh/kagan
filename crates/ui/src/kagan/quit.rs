@@ -146,6 +146,8 @@ pub(super) fn accept(cx: &mut App) {
 fn finish_if_none_left(cx: &mut App) {
     if super::kagan_windows(cx).is_empty() {
         finish(cx);
+    } else {
+        HostClient::global(cx).quit_abandoned();
     }
 }
 
@@ -180,9 +182,12 @@ fn running(cx: &App) -> usize {
 
 pub(super) fn consequence(running: usize) -> String {
     if running == 1 {
-        "1 running program will stop and resume when kagan opens again.".to_string()
+        "1 running program will stop; its thread starts again when it is shown or sent text."
+            .to_string()
     } else {
-        format!("{running} running programs will stop and resume when kagan opens again.")
+        format!(
+            "{running} running programs will stop; their threads start again when they are shown or sent text."
+        )
     }
 }
 

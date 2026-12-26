@@ -187,7 +187,7 @@ pub(super) fn limit_words(label: &str) -> String {
     let words = match base {
         "1d" | "24h" => "Day".to_owned(),
         "7d" | "168h" => "Week".to_owned(),
-        "30d" | "720h" => "Month".to_owned(),
+        "30d" | "720h" | "month" => "Month".to_owned(),
         other => hours(other).unwrap_or_else(|| other.to_owned()),
     };
     match scope {

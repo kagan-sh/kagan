@@ -40,6 +40,7 @@ pub(super) async fn run(handle: &WorkspaceHandle, op: TerminalOp) -> Result<OpRe
 
 async fn open(handle: &WorkspaceHandle, id: ThreadId) -> Result<OpResult> {
     let record = handle.read_thread(&id, |thread| thread.record.clone())?;
+    handle.refuse_removing_project(&record.project_id)?;
     if record.archived_at.is_some() {
         return Err(OpError::Invalid(
             "restore the thread before opening a terminal".into(),

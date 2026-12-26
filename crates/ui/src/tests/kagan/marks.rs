@@ -194,12 +194,11 @@ fn a_shown_thread_that_goes_idle_is_never_needs_you(cx: &mut TestAppContext) {
     );
 }
 
-// A thread that works for an hour, such as one compiling, must not redraw the window for an hour:
-// the scene turns the seal it already has, so a working row costs the window no draw.
+// A thread can compile for an hour, so its seal turns in bounded steps and never on every frame.
 #[cfg(unix)]
 #[gpui::test]
-fn a_working_row_turns_without_redrawing_the_window(cx: &mut TestAppContext) {
-    let (kagan, window, _data) = open(cx);
+fn a_working_row_keeps_turning_at_a_bounded_rate(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
     let (thread, _agent) = working_agent(cx);
     wait_for_mark(cx, window, &format!("thread-mark-{}", thread.0), "busy");
     for _ in 0..4 {
@@ -211,15 +210,15 @@ fn a_working_row_turns_without_redrawing_the_window(cx: &mut TestAppContext) {
         0,
         "a working row asked the window to draw again on the next frame"
     );
-    let redraws = std::rc::Rc::new(std::cell::Cell::new(0));
-    let seen = redraws.clone();
-    let _watch = cx.update(|cx| cx.observe(&kagan, move |_, _| seen.set(seen.get() + 1)));
-    cx.executor().advance_clock(Duration::from_millis(500));
-    cx.run_until_parked();
-    assert_eq!(
-        redraws.get(),
-        0,
-        "a working row redrew the window by itself"
+    let before = crate::theme::turning_marks();
+    for _ in 0..100 {
+        cx.executor().advance_clock(Duration::from_millis(10));
+        cx.run_until_parked();
+    }
+    let turns = crate::theme::turning_marks() - before;
+    assert!(
+        (10..=25).contains(&turns),
+        "a working row moved its seal {turns} times in one second"
     );
 }
 

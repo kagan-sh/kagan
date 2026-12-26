@@ -1,8 +1,7 @@
-use std::cell::RefCell;
 use std::path::{Path, PathBuf};
-use std::rc::Rc;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
+use kg_core::{Runtime, WorkspaceHandle};
 use kg_domain::{OpError, PluginId};
 use serde_json::{Map, Value};
 
@@ -19,12 +18,15 @@ pub(crate) struct Bound<'a> {
     pub watcher: &'a kg_watch::Watcher,
     pub watches: &'a crate::runtime::watch::Watches,
     pub sidecar: &'a crate::sidecar::Sidecar,
+    pub workspace: WorkspaceHandle,
+    pub runtime: Runtime,
 }
 
 pub(crate) struct Values {
-    pub settings: Rc<RefCell<Map<String, Value>>>,
+    pub settings: Arc<Mutex<Map<String, Value>>>,
     pub secrets: crate::secret::Store,
     pub status: Option<crate::authoring::contributions::StatusContribution>,
+    pub generation: u64,
 }
 
 pub(crate) enum Gate {
@@ -37,12 +39,19 @@ pub(crate) enum Gate {
 pub(crate) fn modules(
     id: &PluginId,
     values: Values,
-    jobs: &Rc<crate::jobs::Jobs>,
+    jobs: &Arc<crate::jobs::Jobs>,
     bound: Option<&Bound<'_>>,
     data: &Path,
 ) -> Vec<(Gate, HostModule)> {
     let process = match bound {
-        Some(bound) => crate::process::module(bound.processes, bound.grant, bound.root, data),
+        Some(bound) => crate::process::module(
+            bound.processes,
+            bound.grant,
+            bound.root,
+            data,
+            &bound.workspace,
+            &bound.runtime,
+        ),
         None => HostModule::new("kagan/process").declarations(crate::process::DECLARATIONS),
     };
     let downloads = match bound {
@@ -63,6 +72,7 @@ pub(crate) fn modules(
         data,
     );
     let status = values.status.clone();
+    let generation = values.generation;
     let secrets = values.secrets.clone();
     let filesystem = crate::fs::module(id, &secrets, data, bound.map(|bound| bound.read_roots));
     vec![
@@ -70,7 +80,7 @@ pub(crate) fn modules(
         (Gate::Always, crate::page::module(id)),
         (
             Gate::Always,
-            crate::ui_host::extend(host(id, values), id, status.as_ref(), &secrets),
+            crate::ui_host::extend(host(id, values), id, status.as_ref(), &secrets, generation),
         ),
         (Gate::Always, filesystem),
         (Gate::Always, files),
@@ -92,9 +102,13 @@ pub(crate) fn host(id: &PluginId, values: Values) -> HostModule {
     let named = id.0.clone();
     let (logged, read, caller) = (id.clone(), id.clone(), id.clone());
     let Values {
-        settings, secrets, ..
+        settings,
+        secrets,
+        generation,
+        ..
     } = values;
     let hidden = secrets.clone();
+    let owned = id.clone();
     HostModule::new("kagan/host")
         .declarations(
             "export function pluginId(): string;\n\
@@ -109,10 +123,12 @@ pub(crate) fn host(id: &PluginId, values: Values) -> HostModule {
         })
         .function("pluginId", move |_| Ok(named.as_str().into()))
         .function("log", move |arguments| {
-            write_log(&hidden, &logged, arguments)
+            crate::runtime::tasks::with_live(&owned, generation, || {
+                write_log(&hidden, &logged, arguments)
+            })?
         })
         .function("settings", move |_| {
-            let mut values = settings.borrow().clone();
+            let mut values = kg_process::lock(&settings).clone();
             for (key, secret) in secrets.texts(&read) {
                 values.insert(key, secret.into());
             }

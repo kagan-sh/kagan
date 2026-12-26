@@ -1,52 +1,11 @@
-use kg_domain::{OpError, OpResult, QueuedMessage, ThreadId};
+use kg_domain::{OpResult, QueuedMessage, ThreadId};
 
 use crate::host::database::Result;
-use crate::thread::acp::{cancel, prompt};
+use crate::thread::acp::prompt;
 use crate::workspace::{Hold, WorkspaceHandle};
 
-use super::rows::{At, Next};
-use super::{changed, chat, draining, hold, promote, release, restore, save, take_for_send};
-
-/// Sends a message now. The agent's reply is cancelled, because ACP has no way to add to a turn
-/// that already runs, and the message is sent first when that turn ends.
-pub(crate) async fn steer(
-    handle: &WorkspaceHandle,
-    id: &ThreadId,
-    text: Option<String>,
-    attachments: Vec<kg_domain::Attachment>,
-    message: Option<u64>,
-) -> Result<OpResult> {
-    chat(handle, id)?;
-    let open = handle.read_thread(id, |thread| thread.turn.open())?;
-    if !open && !draining(handle, id) {
-        // No reply to cancel, so this is an ordinary send.
-        return match (text, message) {
-            (Some(text), _) => prompt(handle, id, &text, attachments, None).await,
-            (None, Some(message)) => {
-                let (at, row) = take_for_send(handle, id, message)?;
-                send_row(handle, id, at, row).await
-            }
-            (None, None) => Err(nothing_to_steer()),
-        };
-    }
-    match (text, message) {
-        (Some(text), _) => _ = hold(handle, id, text, attachments, None, At::Front)?,
-        (None, Some(message)) => promote(handle, id, message)?,
-        (None, None) => return Err(nothing_to_steer()),
-    }
-    save(handle, id).await?;
-    changed(handle, id)?;
-    // A reply that ended between the check above and this cancel drained on its own way out, so a
-    // refused cancel is the one case where the front still waits for a turn end.
-    if open && cancel(handle, id).await.is_err() {
-        drain(handle, id).await;
-    }
-    Ok(OpResult::Text(if open {
-        "Steering: the reply is cancelled and this message sends next.".into()
-    } else {
-        "Steering: this message sends next.".into()
-    }))
-}
+use super::rows::Next;
+use super::{changed, release, restore, save};
 
 /// Sends the oldest waiting message, once. The row leaves the queue, and its removal reaches the
 /// store, before the prompt goes, so a crash in between loses the message rather than sending it
@@ -66,18 +25,28 @@ pub(crate) async fn drain(handle: &WorkspaceHandle, id: &ThreadId) {
         .flatten();
     match next {
         Some(Next::Row(row)) => {
-            if let Err(error) = send_row(handle, id, 0, row).await {
-                crate::log::error(format_args!("could not send a waiting message: {error}"));
-            }
+            // Stop ends the task that drains, so the send runs in its own and always settles its row.
+            let (done, sent) = tokio::sync::oneshot::channel::<()>();
+            let id = id.clone();
+            handle
+                .spawn(move |handle| async move {
+                    if let Err(error) = send_row(&handle, &id, 0, row).await {
+                        crate::log::error(format_args!(
+                            "could not send a waiting message: {error}"
+                        ));
+                    }
+                    drop(done);
+                })
+                .detach();
+            let _ = sent.await;
         }
-        // A drain already has a row out for its prompt; it sends the next one when that ends.
-        Some(Next::Busy) => {}
-        // Nothing left, or the thread is gone, so nothing holds a send now.
-        Some(Next::Empty) | None => release(handle, id),
+        // A drain already has a row out for its prompt, and it sends the next one when that ends.
+        // An empty queue is idle already: releasing it here could drop an edit's fresh claim.
+        Some(Next::Busy | Next::Empty) | None => {}
     }
 }
 
-async fn send_row(
+pub(crate) async fn send_row(
     handle: &WorkspaceHandle,
     id: &ThreadId,
     at: usize,
@@ -106,8 +75,4 @@ async fn send_row(
             Err(error)
         }
     }
-}
-
-fn nothing_to_steer() -> OpError {
-    OpError::Invalid("steer needs text or a waiting message".into())
 }

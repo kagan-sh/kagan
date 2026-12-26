@@ -5,13 +5,15 @@ use gpui::{AnyWindowHandle, AppContext as _, ElementId, TestAppContext};
 #[cfg(unix)]
 use kg_core::Workspace;
 use kg_domain::EnvironmentStatus;
+#[cfg(unix)]
+use kg_domain::{OpError, UI_PERSON_ONLY, UiOp};
 
 use super::{
     click, committed_repo, environment_of, git, head_commit, label, open, open_fold, press_key,
     scroll_form_to_end, set_program, shell, shown, shows, wait_until,
 };
 #[cfg(unix)]
-use super::{only_worktree, worktree_dirs};
+use super::{only_worktree, ui, worktree_dirs};
 
 pub(in crate::tests) fn disabled(
     cx: &mut TestAppContext,
@@ -379,6 +381,66 @@ fn enter_runs_the_setup_the_person_approved(cx: &mut TestAppContext) {
     assert!(
         environment.path.join("setup-ran").is_file(),
         "Enter ran the script"
+    );
+}
+
+#[cfg(unix)]
+#[gpui::test]
+fn kg_ui_cannot_approve_a_setup_script_by_click_or_enter(cx: &mut TestAppContext) {
+    let (kagan, window, data) = open(cx);
+    let (repo, project) = committed_repo(cx, data.path());
+    commit_setup(&repo, "touch setup-ran\n");
+    click(cx, window, &format!("project-new-{}", project.id.0));
+    scroll_form_to_end(cx, window);
+    wait_until(cx, |cx| shows(cx, window, "setup-consent-note"));
+    set_program(cx, window, &kagan, shell());
+    wait_until(cx, |cx| disabled(cx, window, "start") == Some(false));
+
+    let run = UiOp::Click {
+        element_id: "setup-run".into(),
+        within: None,
+        window: 0,
+    };
+    let clicked = ui(cx, run);
+    assert!(
+        matches!(clicked, Err(OpError::Invalid(ref message)) if message == UI_PERSON_ONLY),
+        "{clicked:?}"
+    );
+    cx.run_until_parked();
+    assert!(shown(cx, &kagan).is_none());
+    assert!(worktree_dirs(data.path()).is_empty());
+    assert_eq!(label(cx, window, "start"), "Start");
+    assert!(!shows(cx, window, "setup-failure"));
+
+    cx.update_window(window, |_, window, cx| {
+        kagan.update(cx, |kagan, cx| kagan.focus_start_form(window, cx));
+    })
+    .unwrap();
+    let keyed = ui(
+        cx,
+        UiOp::Key {
+            keystroke: "enter".into(),
+            window: 0,
+        },
+    );
+    assert!(
+        matches!(keyed, Err(OpError::Invalid(ref message)) if message == UI_PERSON_ONLY),
+        "{keyed:?}"
+    );
+    cx.run_until_parked();
+    assert!(shown(cx, &kagan).is_none());
+    assert!(worktree_dirs(data.path()).is_empty());
+    assert_eq!(label(cx, window, "start"), "Start");
+    assert!(!shows(cx, window, "setup-failure"));
+
+    click(cx, window, "setup-run");
+    wait_until(cx, |cx| shown(cx, &kagan).is_some());
+    let started = shown(cx, &kagan).unwrap();
+    let environment = environment_of(cx, &started);
+    assert_eq!(environment.status, EnvironmentStatus::Ready);
+    assert!(
+        environment.path.join("setup-ran").is_file(),
+        "a person's click ran the script"
     );
 }
 

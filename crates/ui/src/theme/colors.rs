@@ -80,12 +80,13 @@ impl Tone {
                 )
                 .into_any_element(),
             Shape::Spinner => div()
-                .child(
+                .child(turning(
+                    "busy-spin",
                     Icon::new(IconName::Loader)
                         .xsmall()
-                        .text_color(cx.theme().foreground)
-                        .transform(turning(Duration::from_millis(800))),
-                )
+                        .text_color(cx.theme().foreground),
+                    Duration::from_millis(800),
+                ))
                 .into_any_element(),
             Shape::Dot => div()
                 .size(px(MARK_IDLE))

@@ -10,9 +10,10 @@ use crate::workspace::{WorkspaceEvent, WorkspaceHandle};
 mod drain;
 mod rows;
 
-pub(crate) use drain::{drain, steer};
+pub(crate) use drain::{drain, send_row};
+pub(super) use rows::At;
 pub(crate) use rows::Queue;
-use rows::{At, DrainState, LIMIT};
+use rows::{DrainState, LIMIT};
 
 /// Holds a message until the running reply ends. Called from the one chat send path.
 pub(crate) async fn send(
@@ -22,13 +23,43 @@ pub(crate) async fn send(
     attachments: Vec<kg_domain::Attachment>,
     origin: Option<MessageOrigin>,
 ) -> Result<OpResult> {
+    let (_, done) = hold_saved(handle, id, text, attachments, origin).await?;
+    Ok(done)
+}
+
+pub(crate) async fn hold_saved(
+    handle: &WorkspaceHandle,
+    id: &ThreadId,
+    text: String,
+    attachments: Vec<kg_domain::Attachment>,
+    origin: Option<MessageOrigin>,
+) -> Result<(u64, OpResult)> {
     let number = hold(handle, id, text, attachments, origin, At::End)?;
     save(handle, id).await?;
     changed(handle, id)?;
     let waiting = handle.update(|workspace, _| workspace.queued(id).len())?;
-    Ok(OpResult::Text(format!(
-        "Queued as {number}; {waiting} waiting. Send it now with `kg thread steer {id} --message {number}`."
-    )))
+    Ok((
+        number,
+        OpResult::Text(format!(
+            "Queued as {number}; {waiting} waiting. Send it now with `kg thread steer {id} --message {number}`."
+        )),
+    ))
+}
+
+pub(crate) async fn discard(handle: &WorkspaceHandle, id: &ThreadId, number: u64) -> Result<()> {
+    let removed = handle.update(|workspace, _| {
+        workspace
+            .runs
+            .get_mut(id)
+            .and_then(|run| run.queue.take(number))
+            .is_some()
+    })?;
+    if removed {
+        begin_drain(handle, id);
+        save(handle, id).await?;
+        changed(handle, id)?;
+    }
+    Ok(())
 }
 
 pub(crate) fn list(handle: &WorkspaceHandle, id: &ThreadId) -> Result<OpResult> {
@@ -100,7 +131,34 @@ pub(crate) fn begin_drain(handle: &WorkspaceHandle, id: &ThreadId) {
     });
 }
 
-fn chat(handle: &WorkspaceHandle, id: &ThreadId) -> Result<()> {
+pub(crate) struct Ending {
+    handle: WorkspaceHandle,
+    id: ThreadId,
+}
+
+impl Drop for Ending {
+    fn drop(&mut self) {
+        let _ = self.handle.update(|workspace, _| {
+            if let Some(run) = workspace.runs.get_mut(&self.id) {
+                run.queue.end_saved();
+            }
+        });
+    }
+}
+
+pub(crate) fn begin_end(handle: &WorkspaceHandle, id: &ThreadId) -> Ending {
+    let _ = handle.update(|workspace, _| {
+        if let Some(run) = workspace.runs.get_mut(id) {
+            run.queue.begin_end();
+        }
+    });
+    Ending {
+        handle: handle.clone(),
+        id: id.clone(),
+    }
+}
+
+pub(super) fn chat(handle: &WorkspaceHandle, id: &ThreadId) -> Result<()> {
     let link = handle.read_thread(id, |thread| thread.record.link)?;
     if link == Link::Acp {
         Ok(())
@@ -128,7 +186,7 @@ pub(crate) fn draining(handle: &WorkspaceHandle, id: &ThreadId) -> bool {
         .unwrap_or(false)
 }
 
-fn hold(
+pub(super) fn hold(
     handle: &WorkspaceHandle,
     id: &ThreadId,
     text: String,
@@ -151,7 +209,7 @@ fn hold(
         .ok_or_else(full)
 }
 
-fn promote(handle: &WorkspaceHandle, id: &ThreadId, message: u64) -> Result<()> {
+pub(super) fn promote(handle: &WorkspaceHandle, id: &ThreadId, message: u64) -> Result<()> {
     let promoted = handle.update(|workspace, _| {
         workspace
             .runs
@@ -165,19 +223,12 @@ fn promote(handle: &WorkspaceHandle, id: &ThreadId, message: u64) -> Result<()> 
     }
 }
 
-fn take_for_send(
+pub(super) fn take_for_send(
     handle: &WorkspaceHandle,
     id: &ThreadId,
     message: u64,
 ) -> Result<(usize, QueuedMessage)> {
-    handle
-        .update(|workspace, _| {
-            workspace
-                .runs
-                .get_mut(id)
-                .and_then(|run| run.queue.take_for_send(message))
-        })?
-        .ok_or_else(|| missing("queued message", &message))
+    handle.update(|workspace, _| workspace.run_mut(id).queue.take_for_send(message))?
 }
 
 fn restore(handle: &WorkspaceHandle, id: &ThreadId, at: usize, row: QueuedMessage) {
@@ -196,23 +247,32 @@ pub(crate) fn release(handle: &WorkspaceHandle, id: &ThreadId) {
     });
 }
 
-pub(crate) fn hold_for_edit(handle: &WorkspaceHandle, id: &ThreadId) -> Result<()> {
+fn edit_check(queue: &Queue) -> Result<()> {
+    if queue.state == DrainState::Sending {
+        return Err(OpError::Invalid(
+            "a waiting message is being sent; try again".into(),
+        ));
+    }
+    if queue.state == DrainState::Held {
+        return Err(OpError::Invalid("an edit is already starting".into()));
+    }
+    Ok(())
+}
+
+pub(crate) fn edit_ready(handle: &WorkspaceHandle, id: &ThreadId) -> Result<()> {
+    handle.update(|workspace, _| edit_check(&workspace.run_mut(id).queue))?
+}
+
+pub(crate) fn hold_for_edit(handle: &WorkspaceHandle, id: &ThreadId) -> Result<u64> {
     handle.update(|workspace, _| {
         let run = workspace.run_mut(id);
-        if run.queue.state == DrainState::Sending {
-            return Err(OpError::Invalid(
-                "a waiting message is being sent; try again".into(),
-            ));
-        }
-        if run.queue.state == DrainState::Held {
-            return Err(OpError::Invalid("an edit is already starting".into()));
-        }
+        edit_check(&run.queue)?;
         run.queue.state = DrainState::Held;
-        Ok(())
+        Ok(run.stops)
     })?
 }
 
-async fn save(handle: &WorkspaceHandle, id: &ThreadId) -> Result<()> {
+pub(super) async fn save(handle: &WorkspaceHandle, id: &ThreadId) -> Result<()> {
     let rows = handle.update(|workspace, _| workspace.queued(id).to_vec())?;
     let database = handle.database()?;
     let id = id.clone();
@@ -236,7 +296,7 @@ pub(crate) async fn recover(handle: &WorkspaceHandle) -> Result<()> {
     })
 }
 
-fn changed(handle: &WorkspaceHandle, id: &ThreadId) -> Result<()> {
+pub(super) fn changed(handle: &WorkspaceHandle, id: &ThreadId) -> Result<()> {
     handle.update(|_, cx| cx.emit(WorkspaceEvent::Queue(id.clone())))
 }
 

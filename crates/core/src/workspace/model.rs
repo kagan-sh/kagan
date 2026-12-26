@@ -44,6 +44,11 @@ pub(crate) enum Hold {
     Read,
     Vacuum,
     Refresh,
+    EditTarget,
+    TurnEnd,
+    Rewind,
+    Restart,
+    EventSaved,
 }
 
 #[cfg(any(test, feature = "test"))]
@@ -86,10 +91,6 @@ impl ConfirmRole {
 
 pub(crate) enum Request {
     Op(Op, Option<Requester>, Option<MessageOrigin>),
-    RemoveProject {
-        id: ProjectId,
-        threads: Vec<ThreadId>,
-    },
     Run(Box<crate::thread::PreparedRun>),
     Answer {
         thread_id: ThreadId,
@@ -113,6 +114,7 @@ pub(crate) enum Request {
     RemovalDone {
         environment: kg_domain::Environment,
         outcome: Result<()>,
+        refusal: Option<String>,
     },
     /// The program in a thread's terminal ended; record how.
     Exited {
@@ -125,7 +127,15 @@ pub(crate) enum Request {
         title: String,
     },
 }
-pub(crate) type Envelope = (Request, oneshot::Sender<Result<OpResult>>);
+
+pub(crate) enum Envelope {
+    Request(Box<Request>, oneshot::Sender<Result<OpResult>>),
+    RemoveProject {
+        id: ProjectId,
+        threads: Vec<ThreadId>,
+        reply: oneshot::Sender<Result<OpResult>>,
+    },
+}
 
 /// The operations core hands to the plugin host.
 impl std::fmt::Debug for PluginRequest {
@@ -211,6 +221,7 @@ pub struct Workspace {
     pub(crate) runs: BTreeMap<ThreadId, crate::thread::Run>,
     /// Whether the task that watches `terminals` is running.
     pub(crate) watching: bool,
+    pub(crate) quitting: bool,
     pub(crate) watch: crate::thread::Watch,
     /// Environments whose folder removal is running outside the operation loop.
     pub(crate) removing: BTreeSet<EnvironmentId>,
@@ -294,7 +305,9 @@ impl Workspace {
         request: Request,
     ) -> impl std::future::Future<Output = Result<OpResult>> + use<> {
         let (reply, receive) = oneshot::channel();
-        let sent = self.requests.try_send((request, reply));
+        let sent = self
+            .requests
+            .try_send(Envelope::Request(Box::new(request), reply));
         async move {
             sent.map_err(|_| closed("workspace closed"))?;
             receive.await.map_err(|_| closed("workspace closed"))?
@@ -317,6 +330,7 @@ pub(crate) struct Shared {
     pub(crate) next_watcher: AtomicU64,
     pub(crate) pending_events: Mutex<VecDeque<(u64, Vec<WorkspaceEvent>)>>,
     pub(crate) publisher: Mutex<()>,
+    pub(crate) event_writer: tokio::sync::Mutex<()>,
 }
 
 type Watcher = Arc<Mutex<Box<dyn FnMut(&WorkspaceEvent) + Send>>>;

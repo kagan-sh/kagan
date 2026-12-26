@@ -1,4 +1,4 @@
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use gpui::TestAppContext;
 use kg_core::{PluginRequest, Workspace};
@@ -15,8 +15,8 @@ use super::{
     call, call_and_approve, config_get, config_op, config_set_op, dispatched, example_roots,
     forward, forward_plugin, forward_script, forwarded, forwarded_reply, forwarding, hides_agent,
     installed, installed_at, loaded, open, pick_worker, plugin_dir, plugin_disable, plugin_enable,
-    plugin_loaded, probe_plugin, real_call, run, sample_manifest, set_plugin_value, settled, shell,
-    sleeping, thread, write_plugin,
+    plugin_loaded, probe_plugin, real_call, real_host, real_script_plugin, run, sample_manifest,
+    set_plugin_value, settled, shell, sleeping, thread, write_plugin,
 };
 #[cfg(unix)]
 use super::{alive, start_tree};
@@ -729,11 +729,12 @@ fn context_waiters_receive_changes_and_are_cancelled_on_unload(cx: &mut TestAppC
     cx.run_until_parked();
     let window = cx.add_window(|_, _| gpui::EmptyView);
     cx.update(|cx| {
-        crate::set_host_theme(cx, |_| crate::HostTheme::Dark);
+        crate::set_host_theme(crate::HostTheme::Dark);
         let ui = crate::HostUi::global(cx).unwrap();
         ui.update(cx, |ui, cx| {
+            let window = crate::HostWindow::new(window.window_id().as_u64());
             ui.set_context(
-                window.into(),
+                window,
                 Some(thread()),
                 Some(ProjectId("proj_1".into())),
                 true,
@@ -762,7 +763,7 @@ fn the_workbench_theme_reaches_scripts_and_only_wakes_on_change(cx: &mut TestApp
     let fallback = forward(cx, "host", "theme", &json!([])).unwrap();
     assert_eq!(fallback["mode"], "light");
     assert!(fallback["cssVars"].is_object());
-    cx.update(|cx| crate::set_host_theme(cx, |_| crate::HostTheme::Dark));
+    crate::set_host_theme(crate::HostTheme::Dark);
     let hooked = forward(cx, "host", "theme", &json!([])).unwrap();
     assert_eq!(hooked["mode"], "dark");
     let theme = crate::WorkbenchTheme {
@@ -820,9 +821,10 @@ fn open_panel_props_stay_on_the_plugin_that_sent_them(cx: &mut TestAppContext) {
         let ui = crate::HostUi::global(cx).unwrap();
         ui.update(cx, |ui, cx| {
             let window: gpui::AnyWindowHandle = window.into();
-            ui.set_context(window, Some(thread()), None, true, &[], cx);
+            let host_window = crate::HostWindow::new(window.window_id().as_u64());
+            ui.set_context(host_window, Some(thread()), None, true, &[], cx);
             ui.push_waiter(other.clone(), sender);
-            ui.deliver(window.window_id(), &mine, json!({"panel": "side"}));
+            ui.deliver(host_window, &mine, json!({"panel": "side"}));
         });
         let ui = crate::HostUi::global(cx).unwrap();
         let mine_context = {
@@ -1378,7 +1380,7 @@ fn concurrent_loads_share_one_load_and_jobs(cx: &mut TestAppContext) {
     let first = cx.foreground_executor().block_test(first).unwrap();
     let second = cx.foreground_executor().block_test(second).unwrap();
     assert!(
-        std::rc::Rc::ptr_eq(&first, &second),
+        std::sync::Arc::ptr_eq(&first, &second),
         "concurrent loads share the one in-flight load"
     );
     assert!(plugin_loaded(cx, ID));
@@ -1455,16 +1457,15 @@ fn re_enabling_a_plugin_does_not_reuse_a_page_generation(cx: &mut TestAppContext
 
 #[gpui::test]
 fn disabling_a_plugin_drops_its_pages(cx: &mut TestAppContext) {
-    use std::cell::Cell;
-    use std::rc::Rc;
-
     let plugin = plugin_dir();
     open(cx, &[installed(plugin.path())]);
-    let dropped = Rc::new(Cell::new(0));
-    let count = Rc::clone(&dropped);
+    let dropped = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let count = std::sync::Arc::clone(&dropped);
     cx.update(|cx| {
         crate::PluginHost::global(cx).update(cx, |host, _| {
-            host.set_drop_pages(Rc::new(move |_, _, _| count.set(count.get() + 1)));
+            host.set_drop_pages(std::sync::Arc::new(move |_, _| {
+                count.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            }));
         });
     });
     run(
@@ -1474,7 +1475,11 @@ fn disabling_a_plugin_drops_its_pages(cx: &mut TestAppContext) {
         }),
     )
     .unwrap();
-    assert_eq!(dropped.get(), 1, "disable did not drop the plugin's pages");
+    assert_eq!(
+        dropped.load(std::sync::atomic::Ordering::Relaxed),
+        1,
+        "disable did not drop the plugin's pages"
+    );
 }
 
 // A failed load keeps its slot in place: the mount's own task records the error, not a remount.
@@ -1509,7 +1514,8 @@ fn plugin_request(
     cx: &mut TestAppContext,
     request: PluginRequest,
 ) -> async_channel::Receiver<Result<OpResult, OpError>> {
-    let task = cx.update(|cx| crate::host::dispatch(request, cx));
+    let host = cx.update(|cx| crate::PluginHost::global(cx));
+    let task = crate::host::dispatch(&host, request);
     super::answered_task(cx, task)
 }
 
@@ -1576,7 +1582,9 @@ fn a_failed_boot_releases_waiting_plugin_requests(cx: &mut TestAppContext) {
     cx.executor().allow_parking();
     super::open_test_workspace(cx, data.path());
     let workspace = cx.update(|cx| kg_core::Workspace::global(cx).handle());
-    let init = cx.update(|cx| crate::init(cx, workspace));
+    let runtime = super::test_runtime(cx);
+    let init = crate::init(workspace, runtime);
+    cx.update(|cx| cx.set_global(crate::PluginHostGlobal(crate::PluginHost::global(&()))));
     let waiting = plugin_request(cx, PluginRequest::Warnings);
     let result = cx.foreground_executor().block_test(init);
     assert!(
@@ -1588,4 +1596,121 @@ fn a_failed_boot_releases_waiting_plugin_requests(cx: &mut TestAppContext) {
         answer.is_ok(),
         "a waiting plugin request did not clear: {answer:?}"
     );
+}
+
+struct Numbered {
+    live: super::RealHost,
+    id: PluginId,
+    _plugin: tempfile::TempDir,
+}
+
+impl Numbered {
+    fn open() -> Self {
+        let plugin = real_script_plugin(
+            "dev.test.settings",
+            &json!({ "settings": { "n": { "type": "number", "title": "N", "default": 0 } } }),
+            "const n = 1;",
+        );
+        Self {
+            live: real_host(&[installed_at(plugin.path())]),
+            id: PluginId("dev.test.settings".into()),
+            _plugin: plugin,
+        }
+    }
+
+    fn set(&self, value: u32) -> kg_core::RuntimeTask<Result<OpResult, OpError>> {
+        crate::host::dispatch(
+            &self.live.host,
+            PluginRequest::Plugin(
+                PluginOp::Config {
+                    id: self.id.clone(),
+                    op: ConfigOp::Set {
+                        key: "n".into(),
+                        value: Some(json!(value)),
+                    },
+                    thread_id: None,
+                },
+                None,
+            ),
+        )
+    }
+
+    fn remembered(&self) -> Value {
+        self.live.host.read(&()).settings(&self.id)[0].2.clone()
+    }
+}
+
+#[test]
+fn setting_writes_keep_the_order_they_were_sent_in() {
+    let plugin = Numbered::open();
+    for _ in 0..200 {
+        let (one, two) = (plugin.set(1), plugin.set(2));
+        futures::executor::block_on(one).unwrap();
+        futures::executor::block_on(two).unwrap();
+        assert_eq!(plugin.remembered(), json!(2));
+    }
+}
+
+#[test]
+fn a_setting_saved_second_is_not_remembered_first() {
+    let plugin = Numbered::open();
+    let host = &plugin.live.host;
+    let (release, held) = async_channel::bounded::<()>(1);
+    host.update(&mut (), |host, _| {
+        host.holds.insert(crate::host::Hold::Saved, held);
+    });
+    let one = plugin.set(1);
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while host.read(&()).holds.contains_key(&crate::host::Hold::Saved) {
+        assert!(Instant::now() < deadline, "the first save never landed");
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    let two = plugin.set(2);
+    let passed = Instant::now() + Duration::from_millis(200);
+    while plugin.remembered() != json!(2) && Instant::now() < passed {
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    drop(release);
+    futures::executor::block_on(one).unwrap();
+    futures::executor::block_on(two).unwrap();
+    assert_eq!(plugin.remembered(), json!(2));
+}
+
+#[test]
+fn reading_the_host_inside_an_update_stops_loudly() {
+    let live = real_host(&[]);
+    let again = live.host.clone();
+    let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        live.host.update(&mut (), |host, _| {
+            let shared = again.read(&());
+            std::ptr::eq(&raw const *shared, &raw const *host)
+        })
+    }));
+    assert!(
+        outcome.is_err(),
+        "a read inside an update aliased the write"
+    );
+}
+
+#[test]
+fn updating_the_host_under_a_read_stops_loudly() {
+    let live = real_host(&[]);
+    let (sender, receiver) = std::sync::mpsc::channel();
+    let host = live.host.clone();
+    let worker = std::thread::spawn(move || {
+        let again = host.clone();
+        let read = host.read(&());
+        let stopped = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            again.update(&mut (), |_, _| ());
+        }))
+        .is_err();
+        drop(read);
+        let _ = sender.send(stopped);
+    });
+    let outcome = receiver.recv_timeout(Duration::from_secs(3));
+    assert!(
+        matches!(outcome, Ok(true)),
+        "an update under a read did not stop loudly: {outcome:?}"
+    );
+    worker.join().unwrap();
 }

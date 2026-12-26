@@ -1,9 +1,12 @@
 mod diagnostics;
 mod guide;
+mod person;
 mod requests;
 pub(crate) mod ui;
 
-pub(crate) use requests::{contained, handle};
+/// Whether synthetic `kg ui` input must refuse `op`: it asks the person, or stands for their choice.
+pub use person::asks_person;
+pub(crate) use requests::{contained, handle, spawn_remove_project};
 
 use std::path::PathBuf;
 
@@ -80,8 +83,7 @@ pub(crate) async fn execute(
         Op::Program(op) => program_op(handle, &database, op, requester).await,
         Op::Env(op) => crate::host::variables::run(handle, op, requester).await,
         Op::Environment(EnvironmentOp::SetBase { id, base }) => {
-            let runtime = handle.runtime()?;
-            let result = crate::environment::set_base(&database, &runtime, id, base).await?;
+            let result = crate::environment::set_base(handle, id, base).await?;
             handle.refresh().await?;
             Ok(result)
         }
@@ -385,7 +387,8 @@ pub(crate) fn serialized(op: &Op) -> bool {
         | Op::Environment(
             EnvironmentOp::Get { .. }
             | EnvironmentOp::Branches { .. }
-            | EnvironmentOp::Setup { .. },
+            | EnvironmentOp::Setup { .. }
+            | EnvironmentOp::Remove { .. },
         )
         | Op::Theme(ThemeOp::Get | ThemeOp::New { .. } | ThemeOp::Folder)
         | Op::Keymap(KeymapOp::Get | KeymapOp::Check { .. } | KeymapOp::Export { path: None })
@@ -407,11 +410,7 @@ pub(crate) fn serialized(op: &Op) -> bool {
         Op::Project(
             ProjectOp::Add { .. } | ProjectOp::Reorder { .. } | ProjectOp::SetProgram { .. },
         )
-        | Op::Environment(
-            EnvironmentOp::Restore { .. }
-            | EnvironmentOp::SetBase { .. }
-            | EnvironmentOp::Remove { .. },
-        )
+        | Op::Environment(EnvironmentOp::Restore { .. } | EnvironmentOp::SetBase { .. })
         | Op::Theme(ThemeOp::Set { .. })
         | Op::Keymap(
             KeymapOp::Set { .. }

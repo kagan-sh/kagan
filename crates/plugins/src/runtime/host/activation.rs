@@ -1,8 +1,6 @@
-use std::cell::RefCell;
 use std::collections::BTreeMap;
-use std::rc::Rc;
+use std::sync::{Arc, Mutex};
 
-use gpui::{AsyncApp, Entity};
 use kg_core::WorkspaceHandle;
 use kg_domain::{OpError, PluginId};
 use serde_json::{Map, Value};
@@ -10,13 +8,13 @@ use serde_json::{Map, Value};
 use crate::manifest::{self, AgentChoice, Grant, Setting};
 use crate::{Discovered, Level, Result, command, discover, runtime::blocking, schedule};
 
-use super::{Active, Hold, PluginHost, hold, load_status};
+use super::{Active, Hold, PluginHostHandle, hold, load_status};
 
 pub(crate) async fn activate(
-    host: &Entity<PluginHost>,
+    host: &PluginHostHandle,
     record: &kg_domain::Plugin,
     discovered: Option<Discovered>,
-    cx: &mut AsyncApp,
+    cx: &PluginHostHandle,
 ) -> Result<()> {
     if host.read_with(cx, |host, _| host.safe_mode()) {
         return Ok(());
@@ -38,7 +36,7 @@ pub(crate) async fn activate(
     }
     if let Some(reason) = discovered.manifest.outdated() {
         let id = record.id.clone();
-        host.update(cx, |host, cx| {
+        host.update(&mut (), |host, cx| {
             host.unload(&id, cx);
             host.active.remove(&id);
             host.warnings.remove(&id);
@@ -50,7 +48,7 @@ pub(crate) async fn activate(
     let approved = crate::manifest::approved(record)?;
     let asked = Grant::of(&discovered.manifest);
     if !asked.within(&approved) {
-        host.update(cx, |host, cx| {
+        host.update(&mut (), |host, cx| {
             host.end_activation(&record.id);
             host.unload(&record.id, cx);
             host.active.remove(&record.id);
@@ -62,7 +60,7 @@ pub(crate) async fn activate(
         )));
     }
     let mut grant = approved.intersect(&asked);
-    let paused = host.update(cx, |host, _| host.pause_activation(&record.id));
+    let paused = host.update(&mut (), |host, _| host.pause_activation(&record.id));
     let workspace = host.read_with(cx, |host, _| host.workspace.clone());
     grant.keep_paths(&stored_grant(&record.id, &workspace).await?);
     let (settings, agents) =
@@ -72,7 +70,7 @@ pub(crate) async fn activate(
     if host.read_with(cx, |host, _| host.safe_mode()) {
         return Ok(());
     }
-    host.update(cx, |host, cx| {
+    host.update(&mut (), |host, cx| {
         host.unload(&record.id, cx);
         let generation = host.active.get(&record.id).map_or(0, |a| a.generation);
         host.begin_activation(&record.id);
@@ -81,7 +79,7 @@ pub(crate) async fn activate(
         let manifest = &discovered.manifest;
         let identity = (manifest.name.clone(), manifest.version.clone());
         host.identities.insert(record.id.clone(), identity);
-        let schedules = schedule::start(&record.id, &manifest.schedules, cx);
+        let schedules = schedule::start(cx.handle(), &record.id, &manifest.schedules);
         host.active.insert(
             record.id.clone(),
             Active {
@@ -92,8 +90,8 @@ pub(crate) async fn activate(
                 themes: discovered.themes,
                 grant,
                 schemas: discovered.schemas,
-                settings: Rc::new(RefCell::new(settings)),
-                agents: Rc::new(RefCell::new(agents)),
+                settings: Arc::new(Mutex::new(settings)),
+                agents: Arc::new(Mutex::new(agents)),
                 bindings,
                 fault: None,
                 fault_kind: None,
@@ -111,20 +109,20 @@ pub(crate) async fn activate(
 }
 
 pub(crate) async fn start(
-    host: &Entity<PluginHost>,
+    host: &PluginHostHandle,
     record: &kg_domain::Plugin,
     discovered: Option<Discovered>,
-    cx: &mut AsyncApp,
+    cx: &PluginHostHandle,
 ) -> Result<()> {
     let started = activate(host, record, discovered, cx).await;
     if let Err(error) = &started {
         let (id, reason) = (record.id.clone(), error.to_string());
-        host.update(cx, |host, _| {
+        host.update(&mut (), |host, _| {
             host.warnings.insert(id, reason);
         });
     }
     if started.is_ok() {
-        host.update(cx, |host, _| host.clear_runtime_failure(&record.id));
+        host.update(&mut (), |host, _| host.clear_runtime_failure(&record.id));
         load_status(host, &record.id, cx).await;
     }
     started
@@ -218,10 +216,10 @@ fn number_value(value: Value) -> Option<Value> {
 
 // A secret the keychain will not give is left unset and named in the plugin log.
 async fn load_secrets(
-    host: &Entity<PluginHost>,
+    host: &PluginHostHandle,
     id: &PluginId,
     declared: Vec<String>,
-    cx: &mut AsyncApp,
+    cx: &PluginHostHandle,
 ) {
     let store = host.read_with(cx, |host, _| host.secrets.clone());
     let id = id.clone();

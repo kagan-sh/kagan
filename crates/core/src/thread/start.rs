@@ -12,17 +12,18 @@ pub(crate) async fn start_program(
     handle: &WorkspaceHandle,
     id: &ThreadId,
     start: Start,
+    stops: u64,
 ) -> Result<()> {
     if handle.link(id)? == Link::Acp {
         return acp::start(handle, id, start, acp::Open::Stored).await;
     }
-    terminal::start(handle, id, start).await
+    terminal::start(handle, id, start, stops).await
 }
 
-/// Runs a stopped or recovered thread's program again, in the folder it had.
-/// Opening the app calls this for a thread the last process left running.
+/// Runs a stopped or recovered thread's program again, in its folder. A resting thread does this when it is shown or sent text.
 pub(crate) async fn start_again(handle: &WorkspaceHandle, id: ThreadId) -> Result<OpResult> {
     let record = handle.read_thread(&id, |thread| thread.record.clone())?;
+    handle.refuse_removing_project(&record.project_id)?;
     if record.archived_at.is_some() {
         return Err(OpError::Invalid(
             "restore the thread before starting it again".into(),
@@ -32,6 +33,7 @@ pub(crate) async fn start_again(handle: &WorkspaceHandle, id: ThreadId) -> Resul
     if blocked {
         return Err(OpError::Invalid("the program is still running".into()));
     }
+    let stops = super::halt::stops(handle, &id)?;
     let database = handle.database()?;
     let folder = record.environment_id.clone();
     let ready = match folder {
@@ -46,8 +48,14 @@ pub(crate) async fn start_again(handle: &WorkspaceHandle, id: ThreadId) -> Resul
             "its folder is not ready; restore it with kg environment restore first".into(),
         ));
     }
+    if super::halt::stops(handle, &id)? != stops {
+        return Err(OpError::Failed(
+            "the agent was stopped while starting".into(),
+        ));
+    }
     status(handle, &id, ThreadStatus::Starting).await?;
-    start_program(handle, &id, Start::Again).await?;
+    handle.hold(crate::workspace::Hold::Restart).await;
+    start_program(handle, &id, Start::Again, stops).await?;
     Ok(OpResult::Thread(
         handle.read_thread(&id, |thread| thread.record.clone())?,
     ))

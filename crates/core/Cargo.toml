@@ -20,6 +20,7 @@ minisign-verify = "=0.3.2"
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
+rusqlite.workspace = true
 tempfile.workspace = true
 thiserror.workspace = true
 tokio.workspace = true
@@ -48,5 +49,4 @@ clap.workspace = true
 proptest.workspace = true
 minisign = "=0.10.0"
 gpui-fast = { workspace = true, features = ["test-support"] }
-rusqlite.workspace = true
 tokio = { workspace = true, features = ["test-util"] }

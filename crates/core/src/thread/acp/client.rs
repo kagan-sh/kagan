@@ -61,6 +61,7 @@ pub(super) async fn run(
             commands,
             runtime: &runtime,
             progress,
+            cli: launch.cli,
         },
     );
     let failure = pump(lines, frames, connection, &runtime)

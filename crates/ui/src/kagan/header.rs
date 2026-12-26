@@ -1,3 +1,4 @@
+use crate::run_command::RunCommand;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, ElementId, InteractiveElement as _, IntoElement, ParentElement as _, Role,
@@ -8,7 +9,7 @@ use kg_kit::component::h_flex;
 use kg_kit::component::menu::PopupMenuItem;
 use kg_kit::component::tooltip::Tooltip;
 use kg_kit::component::{Icon, Placement, Sizable as _};
-use kg_plugins::{CommandContribution, CommandKind, CommandWhen, HostUi, PluginHost, RunCommand};
+use kg_plugins::{CommandContribution, CommandKind, CommandWhen, HostUi, PluginHost};
 
 use super::controls::dispatch;
 use crate::design::popover::{Switch, switch};
@@ -17,10 +18,10 @@ use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 
 const MOST_PROMPT: usize = 4;
-const MOST_HEADER: usize = 2;
+const MOST_HEADER: usize = 3;
 
 pub(super) fn prompt(window: &mut Window, cx: &mut App) -> Vec<AnyElement> {
-    let window_id = window.window_handle().window_id();
+    let window_id = crate::plugins::host_window(window.window_handle().window_id());
     let thread = HostUi::global(cx)
         .and_then(|ui| ui.read(cx).thread_for_window(window_id))
         .or_else(|| shown_thread(cx));

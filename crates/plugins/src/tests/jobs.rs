@@ -369,8 +369,8 @@ import { next } from "kagan/jobs";
     open(cx, &[installed_at(plugin.path())]);
     let host = cx.update(|cx| cx.global::<PluginHostGlobal>().0.clone());
     let pending = cx.update(|cx| {
-        cx.spawn(async move |cx| {
-            crate::host::instruct(&host, &thread(), &ProjectId("prj_test".into()), cx).await
+        cx.spawn(async move |_cx| {
+            crate::host::instruct(&host, &thread(), &ProjectId("prj_test".into())).await
         })
     });
     cx.run_until_parked();

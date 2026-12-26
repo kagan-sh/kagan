@@ -7,7 +7,7 @@ use gpui::{AppContext as _, ClipboardItem, TestAppContext};
 #[cfg(unix)]
 use gpui::{Entity, px, size};
 use kg_core::Workspace;
-use kg_domain::{KeyPlatform, Keymap, KeymapOp, Op, ProjectId};
+use kg_domain::{KeyPlatform, Keymap, KeymapOp, Op, ProjectId, UiOp};
 #[cfg(unix)]
 use kg_domain::{ThreadId, ThreadOp, ThreadStatus};
 
@@ -117,14 +117,12 @@ fn the_saved_prompts_key_opens_the_list_inside_a_panel(cx: &mut TestAppContext) 
     let _ = kagan;
 }
 
-#[gpui::test]
-fn a_waiting_chord_shows_its_first_key_in_the_strip(cx: &mut TestAppContext) {
-    let (_kagan, window, _data) = open(cx);
+fn set_new_thread_key(cx: &mut TestAppContext, key: &str) {
     let set = cx.update(|cx| {
         Workspace::dispatch(
             Op::Keymap(KeymapOp::Set {
                 action: "NewThread".into(),
-                key: "f7 f8".into(),
+                key: key.into(),
                 reset: false,
                 replace: false,
             }),
@@ -133,6 +131,12 @@ fn a_waiting_chord_shows_its_first_key_in_the_strip(cx: &mut TestAppContext) {
     });
     cx.foreground_executor().block_test(set).unwrap();
     cx.run_until_parked();
+}
+
+#[gpui::test]
+fn a_waiting_chord_shows_its_first_key_in_the_strip(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    set_new_thread_key(cx, "f7 f8");
     cx.simulate_keystrokes(window, "f7");
     cx.run_until_parked();
     assert!(present(cx, window, "activity-pending"), "no pending key");
@@ -149,21 +153,28 @@ fn a_waiting_chord_shows_its_first_key_in_the_strip(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn kg_ui_sends_a_two_key_chord_in_one_command(cx: &mut TestAppContext) {
+    let (kagan, _window, _data) = open(cx);
+    set_new_thread_key(cx, "f7 f8");
+    super::ui(
+        cx,
+        UiOp::Key {
+            keystroke: "f7 f8".into(),
+            window: 0,
+        },
+    )
+    .unwrap();
+    cx.run_until_parked();
+    assert_eq!(
+        cx.update(|cx| screen_read::start_project(kagan.read(cx))),
+        Some(ProjectId("prj_kagan".into()))
+    );
+}
+
+#[gpui::test]
 fn a_saved_shortcut_replaces_the_default(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open(cx);
-    let set = cx.update(|cx| {
-        Workspace::dispatch(
-            Op::Keymap(KeymapOp::Set {
-                action: "NewThread".into(),
-                key: "alt-j".into(),
-                reset: false,
-                replace: false,
-            }),
-            cx,
-        )
-    });
-    cx.foreground_executor().block_test(set).unwrap();
-    cx.run_until_parked();
+    set_new_thread_key(cx, "alt-j");
 
     cx.simulate_keystrokes(window, &chord("NewThread"));
     cx.run_until_parked();

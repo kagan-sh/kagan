@@ -66,6 +66,12 @@ fn open_inner(
         }
         .await;
         let (store, data_dir) = opened?;
+        {
+            let data_dir = data_dir.clone();
+            runtime
+                .spawn_blocking(move || crate::thread::prune_adapters(&data_dir))
+                .await;
+        }
         let (database, database_task) = Database::new(store, &runtime);
         database
             .call(crate::lifecycle::recovery::interrupted)
@@ -94,6 +100,7 @@ fn open_inner(
             threads: BTreeMap::new(),
             runs: BTreeMap::new(),
             watching: false,
+            quitting: false,
             watch: crate::thread::Watch::new(),
             removing: BTreeSet::new(),
             freeing_space: false,
@@ -167,11 +174,19 @@ fn spawn_background_tasks(
 }
 
 async fn serve_requests(weak: WeakWorkspace, incoming: async_channel::Receiver<Envelope>) {
-    while let Ok((request, reply)) = incoming.recv().await {
+    while let Ok(envelope) = incoming.recv().await {
         let Ok(workspace) = weak.upgrade() else {
             break;
         };
-        let result = crate::dispatch::contained(crate::dispatch::handle(&workspace, request)).await;
+        let (request, reply) = match envelope {
+            Envelope::Request(request, reply) => (request, reply),
+            Envelope::RemoveProject { id, threads, reply } => {
+                crate::dispatch::spawn_remove_project(&workspace, id, threads, reply);
+                continue;
+            }
+        };
+        let result =
+            crate::dispatch::contained(crate::dispatch::handle(&workspace, *request)).await;
         let _ = reply.send(result);
     }
 }

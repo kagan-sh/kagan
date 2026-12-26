@@ -120,8 +120,8 @@ impl Kagan {
                 && let Some(props) = expect.props.clone()
                 && let Some(host) = kg_plugins::HostUi::global(cx)
             {
-                let window = window.window_handle().window_id();
-                host.update(cx, |host, _| host.deliver(window, plugin, props));
+                let window = crate::plugins::host_window(window.window_handle().window_id());
+                host.update(&mut (), |host, _| host.deliver(window, plugin, props));
             }
             self.tell_host(window, cx);
             Ok(OpResult::Done)

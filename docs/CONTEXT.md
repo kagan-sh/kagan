@@ -132,6 +132,10 @@ _Avoid_: Working, active, spinning
 A running thread that is not busy. Going from busy to waiting marks the thread done until a window shows it. Questions and failures keep their own marks.
 _Avoid_: Idle (for a running thread)
 
+**Resting**:
+A thread the last kagan left with its program running that this kagan has not started yet. It is idle, has no program, and stays on the resume list until it starts or is stopped, archived or deleted. The window showing it, text sent to it, or a child's notice due to it starts it through Start again, and what woke it goes once, in order, after the program is ready.
+_Avoid_: Paused, sleeping, lazy
+
 **Pending interaction**:
 A question that waits for a person to answer, raised by an agent or a plugin, such as a permission request or a form.
 _Avoid_: Prompt, dialog
