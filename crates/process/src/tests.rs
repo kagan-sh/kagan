@@ -34,6 +34,57 @@ fn killing_a_tree_walks_every_process_and_spares_the_rest() {
 
 #[cfg(unix)]
 #[test]
+fn wait_within_kills_background_children_before_reaping() -> std::io::Result<()> {
+    let path = TempPath::new("wait-before-reap");
+    let mut command = std::process::Command::new("sh");
+    command
+        .args(["-c", "sleep 30 & echo $! > \"$1\"", "sh"])
+        .arg(&path.0);
+    let mut process = Process::spawn(command, Stdio::null(), Stdio::null(), Stdio::null())?;
+    let status = process
+        .wait_within(Duration::from_secs(5), || false)?
+        .expect("the leader exits at once");
+    assert!(status.success());
+    let child = read_pid(&path.0)?;
+    let _reap = Reap(child);
+    let deadline = Instant::now() + Duration::from_secs(2);
+    while alive(child) {
+        if Instant::now() >= deadline {
+            return Err(std::io::Error::other(
+                "a background child survived wait_within",
+            ));
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
+fn has_exited_leaves_the_exit_status_reapable() -> std::io::Result<()> {
+    let command = {
+        let mut command = std::process::Command::new("sh");
+        command.args(["-c", "exit 7"]);
+        command
+    };
+    let mut process = Process::spawn(command, Stdio::null(), Stdio::null(), Stdio::null())?;
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while !process.has_exited()? {
+        if Instant::now() >= deadline {
+            return Err(std::io::Error::other("the child did not exit"));
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let status = process
+        .child()
+        .try_status()?
+        .expect("the zombie is still reapable");
+    assert_eq!(status.code(), Some(7));
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
 fn killing_a_tree_ends_a_background_job_of_its_leader() -> std::io::Result<()> {
     use std::os::unix::process::CommandExt as _;
     let path = TempPath::new("tree-leader");

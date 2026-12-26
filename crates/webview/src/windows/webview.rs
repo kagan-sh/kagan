@@ -1,4 +1,10 @@
-use std::{cell::Cell, path::Path, rc::Rc, sync::mpsc};
+use std::{
+    cell::{Cell, RefCell},
+    collections::BTreeMap,
+    path::{Path, PathBuf},
+    rc::Rc,
+    sync::mpsc,
+};
 
 use gpui::{Bounds, Pixels};
 use webview2_com::Microsoft::Web::WebView2::Win32::{
@@ -35,6 +41,11 @@ use super::pointer::{self, PagePointer};
 use super::protocol::workaround_for_protocol;
 
 const BROWSER_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --autoplay-policy=no-user-gesture-required";
+
+thread_local! {
+    static ENVIRONMENTS: RefCell<BTreeMap<Option<PathBuf>, ICoreWebView2Environment>> =
+        const { RefCell::new(BTreeMap::new()) };
+}
 
 pub(super) struct RawWebView {
     hwnd: HWND,
@@ -350,6 +361,11 @@ impl Drop for RawWebView {
 }
 
 fn create_environment(data_directory: Option<&Path>) -> Result<ICoreWebView2Environment, Error> {
+    let key = data_directory.map(Path::to_path_buf);
+    let pooled = ENVIRONMENTS.with(|pool| pool.borrow().get(&key).cloned());
+    if let Some(environment) = pooled {
+        return Ok(environment);
+    }
     let (tx, rx) = mpsc::channel();
     let data_directory = match data_directory {
         Some(path) => HSTRING::from(path),
@@ -377,7 +393,11 @@ fn create_environment(data_directory: Option<&Path>) -> Result<ICoreWebView2Envi
         )
         .map_err(Error::io)?;
     }
-    webview2_com::wait_with_pump(rx).map_err(Error::io)?
+    let environment = webview2_com::wait_with_pump(rx).map_err(Error::io)??;
+    ENVIRONMENTS.with(|pool| {
+        pool.borrow_mut().insert(key, environment.clone());
+    });
+    Ok(environment)
 }
 
 fn background_rgba([red, green, blue, alpha]: [u8; 4]) -> COREWEBVIEW2_COLOR {

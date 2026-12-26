@@ -32,6 +32,13 @@ impl std::fmt::Debug for WebView {
     }
 }
 
+#[derive(Clone, Copy, PartialEq)]
+struct Geometry {
+    document: Bounds<Pixels>,
+    visible: Bounds<Pixels>,
+    scale: f32,
+}
+
 pub struct WebView {
     focus_handle: FocusHandle,
     platform: Platform,
@@ -41,6 +48,7 @@ pub struct WebView {
     window: AnyWindowHandle,
     zoom: Cell<f64>,
     geometry_failed: Cell<bool>,
+    applied: Cell<Option<Geometry>>,
 }
 
 impl WebView {
@@ -55,6 +63,7 @@ impl WebView {
     ) -> Result<Self, Error> {
         let focus_handle = cx.focus_handle();
         let handle = window.window_handle();
+        crate::request::set_dispatcher(cx.to_async());
         let platform = Platform::build(builder, focus_handle.clone(), window, cx)?;
         Ok(Self {
             focus_handle,
@@ -65,6 +74,7 @@ impl WebView {
             window: handle,
             zoom: Cell::new(1.0),
             geometry_failed: Cell::new(false),
+            applied: Cell::new(None),
         })
     }
 
@@ -248,6 +258,7 @@ impl WebView {
     }
 
     fn set_visible(&self, visible: bool) -> Result<(), Error> {
+        self.applied.set(None);
         let focus_result = if !visible && self.visible.get() {
             self.platform.release_keyboard()
         } else {
@@ -256,6 +267,32 @@ impl WebView {
         self.platform.set_visible(visible)?;
         self.visible.set(visible);
         focus_result
+    }
+
+    fn apply_geometry(
+        &self,
+        document: Bounds<Pixels>,
+        visible: Bounds<Pixels>,
+        scale: f32,
+    ) -> Result<(), Error> {
+        let next = Geometry {
+            document,
+            visible,
+            scale,
+        };
+        if self.applied.get() == Some(next) {
+            return Ok(());
+        }
+        match self.platform.set_geometry(document, visible, scale) {
+            Ok(()) => {
+                self.applied.set(Some(next));
+                Ok(())
+            }
+            Err(error) => {
+                self.applied.set(None);
+                Err(error)
+            }
+        }
     }
 
     fn render_element(
@@ -381,19 +418,21 @@ impl Element for WebViewElement {
         if visible.is_empty() {
             parent.clip.set(Bounds::default());
             if !bounds.is_empty() {
-                let _ = parent.platform.set_geometry(bounds, bounds, scale);
+                let _ = parent.apply_geometry(bounds, bounds, scale);
             }
             let _ = parent.platform.release_keyboard();
             let _ = parent.platform.set_visible(false);
+            parent.applied.set(None);
             return None;
         }
-        if let Err(error) = parent.platform.set_geometry(bounds, visible, scale) {
+        if let Err(error) = parent.apply_geometry(bounds, visible, scale) {
             parent.clip.set(Bounds::default());
             if !parent.geometry_failed.replace(true) {
                 crate::log::error(format_args!("WebView geometry update failed: {error}"));
             }
             let _ = parent.platform.release_keyboard();
             let _ = parent.platform.set_visible(false);
+            parent.applied.set(None);
             return None;
         }
         parent.geometry_failed.set(false);

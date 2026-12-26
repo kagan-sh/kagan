@@ -1,5 +1,6 @@
 use std::io::{Read as _, Seek as _};
 use std::path::{Component, Path, PathBuf};
+use std::sync::Arc;
 use std::time::UNIX_EPOCH;
 
 use cap_std::ambient_authority;
@@ -137,6 +138,22 @@ fn list_dir(roots: &[Root], path: &Path) -> Result<serde_json::Value, Error> {
 pub(crate) struct Root {
     pub(crate) dir: Dir,
     pub(crate) path: PathBuf,
+}
+
+pub(crate) struct Held {
+    pub(crate) read: Arc<Vec<Root>>,
+    pub(crate) data: Result<Arc<Root>, String>,
+}
+
+impl Held {
+    pub(crate) fn open(read_roots: &[PathBuf], data: &Path, mut fail: impl FnMut(&Error)) -> Self {
+        let read = Arc::new(open_roots(read_roots, &mut fail));
+        let data = hold(data).map(Arc::new).map_err(|error| {
+            fail(&error);
+            error.to_string()
+        });
+        Self { read, data }
+    }
 }
 
 pub(crate) struct Opened<'a> {

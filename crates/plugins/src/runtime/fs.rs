@@ -3,10 +3,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::UNIX_EPOCH;
 
-use kg_domain::PluginId;
-
 use crate::area::bytes_from_items;
-use crate::files::{self, Root};
+use crate::files::{self, Held, Root};
 use crate::module::{HostArguments, HostError, HostModule, HostValue};
 use crate::runtime::atomic::write_atomic;
 use crate::runtime::tasks::spawn;
@@ -18,33 +16,21 @@ const MAX_READDIR_ENTRIES: usize = 10_000;
 pub(crate) const DECLARATIONS: &str = "export function readFile(path: string, encoding?: string | { encoding: string }): Promise<string | Uint8Array>;\nexport function writeFile(path: string, data: string | Uint8Array): Promise<void>;\nexport function mkdir(path: string, options?: { recursive?: boolean }): Promise<void>;\nexport function readdir(path: string, options?: { withFileTypes?: boolean }): Promise<string[] | { name: string; isFile(): boolean; isDirectory(): boolean; isSymbolicLink(): boolean }[]>;\nexport function stat(path: string): Promise<{ isFile(): boolean; isDirectory(): boolean; isSymbolicLink(): boolean; size: number; mtimeMs: number }>;\nexport function unlink(path: string): Promise<void>;\nexport function rename(from: string, to: string): Promise<void>;\nexport function exists(path: string): Promise<boolean>;";
 
 struct Fs {
-    read: Vec<Root>,
-    data: Root,
+    read: Arc<Vec<Root>>,
+    data: Arc<Root>,
 }
 
-pub(crate) fn module(
-    id: &PluginId,
-    secrets: &crate::secret::Store,
-    data: &Path,
-    roots: Option<&[PathBuf]>,
-) -> HostModule {
+pub(crate) fn module(held: Option<&Held>) -> HostModule {
     let module = HostModule::new("fs/promises").declarations(DECLARATIONS);
-    let Some(roots) = roots else {
+    let Some(held) = held else {
         return module;
     };
-    let roots = files::open_roots(roots, |error| {
-        secrets.note(id, crate::log::Level::Error, &error.to_string());
-    });
-    let data_root = match files::hold(data) {
-        Ok(root) => root,
-        Err(error) => {
-            secrets.note(id, crate::log::Level::Error, &error.to_string());
-            return module;
-        }
+    let Ok(data) = &held.data else {
+        return module;
     };
     let fs = Arc::new(Fs {
-        read: roots,
-        data: data_root,
+        read: held.read.clone(),
+        data: data.clone(),
     });
     host(module, &fs)
 }

@@ -122,7 +122,7 @@ pub(crate) fn check(root: &Path, data_dir: &Path) -> Result<Vec<String>> {
         }
         other => other,
     })?;
-    super::script::check(root)?;
+    super::script::check(root, &discovered.manifest.powers)?;
     let mut warnings = Vec::new();
     for panel in &discovered.manifest.ui.panels {
         let Some(web) = panel.web.as_deref() else {

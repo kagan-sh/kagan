@@ -18,5 +18,5 @@ pub use clock::thread_cpu_time;
 pub use error::{HostError, ScriptError, ScriptErrorKind};
 pub use host::{CallId, HostGlobal, HostModule, HostModules, LogLevel};
 pub use response::Response;
-pub use script::{Limits, Script};
+pub use script::{Limits, Loaded, Prepared, Script};
 pub use value::{Args, Value};

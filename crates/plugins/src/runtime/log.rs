@@ -1,6 +1,6 @@
 use std::io::Write as _;
 use std::path::Path;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use kg_domain::{LogCounts, OpError, PluginId};
@@ -9,7 +9,19 @@ use crate::Result;
 
 pub(crate) const LIMIT: u64 = 10 * 1024 * 1024;
 const TAIL: u64 = 64 * 1024;
-static WRITER: Mutex<()> = Mutex::new(());
+static WRITERS: OnceLock<Mutex<std::collections::BTreeMap<PluginId, Arc<Mutex<()>>>>> =
+    OnceLock::new();
+
+fn writer(id: &PluginId) -> Result<Arc<Mutex<()>>> {
+    let writers = WRITERS.get_or_init(|| Mutex::new(std::collections::BTreeMap::new()));
+    let mut writers = writers
+        .lock()
+        .map_err(|error| OpError::Failed(error.to_string()))?;
+    Ok(writers
+        .entry(id.clone())
+        .or_insert_with(|| Arc::new(Mutex::new(())))
+        .clone())
+}
 
 #[derive(Clone, Copy, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -36,7 +48,6 @@ impl std::str::FromStr for Level {
 
 pub(crate) fn log(data_dir: &Path, id: &PluginId, level: Level, message: &str) -> Result<()> {
     let directory = kg_core::plugin_dir(data_dir, id);
-    kg_core::private_data_folder(&directory)?;
     let at = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_err(|error| OpError::Failed(error.to_string()))?
@@ -48,7 +59,8 @@ pub(crate) fn log(data_dir: &Path, id: &PluginId, level: Level, message: &str) -
     if size > LIMIT {
         return Err(OpError::Invalid("log record exceeds 10 MiB".into()));
     }
-    let _writer = WRITER
+    let writer = writer(id)?;
+    let _writer = writer
         .lock()
         .map_err(|error| OpError::Failed(error.to_string()))?;
     let path = kg_core::plugin_log_file(data_dir, id);
@@ -66,11 +78,17 @@ pub(crate) fn log(data_dir: &Path, id: &PluginId, level: Level, message: &str) -
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
         Err(error) => return Err(error.into()),
     }
-    std::fs::OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(path)?
-        .write_all(&line)?;
+    let mut options = std::fs::OpenOptions::new();
+    options.create(true).append(true);
+    let mut file = match options.open(&path) {
+        Ok(file) => file,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            kg_core::private_data_folder(&directory)?;
+            options.open(&path)?
+        }
+        Err(error) => return Err(error.into()),
+    };
+    file.write_all(&line)?;
     Ok(())
 }
 

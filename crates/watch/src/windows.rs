@@ -9,7 +9,6 @@ use std::path::{Component, Path, PathBuf};
 use std::ptr;
 use std::sync::Arc;
 use std::time::Duration;
-
 use windows_sys::Win32::Foundation::{
     ERROR_IO_PENDING, ERROR_NOTIFY_ENUM_DIR, FALSE, INVALID_HANDLE_VALUE, WAIT_TIMEOUT,
 };
@@ -113,6 +112,7 @@ impl Platform {
         id: u64,
         folder: &Folder,
         filter: &Filter,
+        _entries: Option<&crate::source::Snapshot>,
     ) -> io::Result<()> {
         if let Some(watch) = self.folders.get_mut(&id) {
             if watch.removed || watch.gone {

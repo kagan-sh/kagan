@@ -62,7 +62,7 @@ pub(crate) async fn activate(
     let mut grant = approved.intersect(&asked);
     let paused = host.update(&mut (), |host, _| host.pause_activation(&record.id));
     let workspace = host.read_with(cx, |host, _| host.workspace.clone());
-    grant.keep_paths(&stored_grant(&record.id, &workspace).await?);
+    grant.keep_paths(&stored_grant(record));
     let (settings, agents) =
         stored_settings(&record.id, &discovered.manifest.settings, &workspace).await?;
     load_secrets(host, &record.id, discovered.manifest.settings.secrets(), cx).await;
@@ -128,13 +128,8 @@ pub(crate) async fn start(
     started
 }
 
-async fn stored_grant(id: &PluginId, workspace: &WorkspaceHandle) -> Result<Grant> {
-    let id = id.clone();
-    let plugins = workspace.read(|workspace, _| workspace.plugins())?.await?;
-    let Some(plugin) = plugins.into_iter().find(|plugin| plugin.id == id) else {
-        return Ok(Grant::default());
-    };
-    Ok(serde_json::from_value(plugin.approved).unwrap_or_default())
+fn stored_grant(record: &kg_domain::Plugin) -> Grant {
+    serde_json::from_value(record.approved.clone()).unwrap_or_default()
 }
 
 async fn stored_bindings(

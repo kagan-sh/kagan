@@ -48,15 +48,22 @@ pub(crate) struct Started {
     pub(crate) driver: Driver,
 }
 
+struct FileSetup {
+    source: Result<kg_script::Loaded, String>,
+    held: crate::files::Held,
+}
+
 enum Command {
     Load(
         Box<LoadRequest>,
+        FileSetup,
         async_channel::Sender<Result<Started, String>>,
     ),
 }
 
 pub(crate) struct Engine {
     commands: async_channel::Sender<Command>,
+    runtime: kg_core::Runtime,
     thread: Mutex<Option<std::thread::JoinHandle<()>>>,
 }
 
@@ -77,10 +84,10 @@ impl Engine {
             });
             return Self {
                 commands,
+                runtime: runtime.clone(),
                 thread: Mutex::new(None),
             };
         }
-        let _ = runtime;
         let thread = std::thread::Builder::new()
             .name("kg-plugins-engine".into())
             .spawn(move || {
@@ -93,6 +100,7 @@ impl Engine {
             });
         Self {
             commands,
+            runtime: runtime.clone(),
             thread: Mutex::new(thread.ok()),
         }
     }
@@ -102,9 +110,32 @@ impl Engine {
         request: LoadRequest,
     ) -> async_channel::Receiver<Result<Started, String>> {
         let (sender, receiver) = async_channel::bounded(1);
-        let _ = self
-            .commands
-            .try_send(Command::Load(Box::new(request), sender));
+        let commands = self.commands.clone();
+        let runtime = self.runtime.clone();
+        let prepare_runtime = runtime.clone();
+        let root = request.root.clone();
+        let entry = request.entry.clone();
+        let read_roots = request.read_roots.clone();
+        let data = request.data.clone();
+        let id = request.id.clone();
+        let secrets = request.secrets.clone();
+        runtime
+            .spawn(async move {
+                let setup = prepare_runtime
+                    .spawn_blocking(move || {
+                        let source =
+                            Script::read_source(&root, &entry).map_err(|error| error.to_string());
+                        let held = crate::files::Held::open(&read_roots, &data, |error| {
+                            secrets.note(&id, crate::log::Level::Error, &error.to_string());
+                        });
+                        FileSetup { source, held }
+                    })
+                    .await;
+                let _ = commands
+                    .send(Command::Load(Box::new(request), setup, sender))
+                    .await;
+            })
+            .detach();
         receiver
     }
 }
@@ -112,7 +143,9 @@ impl Engine {
 async fn serve(incoming: async_channel::Receiver<Command>) {
     while let Ok(command) = incoming.recv().await {
         match command {
-            Command::Load(request, reply) => load_and_start(*request, &reply),
+            Command::Load(request, setup, reply) => {
+                load_and_start(*request, setup, &reply).await;
+            }
         }
     }
 }
@@ -135,7 +168,11 @@ struct StartedScript {
     wakeup: async_channel::Receiver<()>,
 }
 
-fn load_and_start(request: LoadRequest, reply: &async_channel::Sender<Result<Started, String>>) {
+async fn load_and_start(
+    request: LoadRequest,
+    setup: FileSetup,
+    reply: &async_channel::Sender<Result<Started, String>>,
+) {
     let Some(host) = request.host.upgrade() else {
         request.sidecar.close();
         request.processes.close();
@@ -143,7 +180,7 @@ fn load_and_start(request: LoadRequest, reply: &async_channel::Sender<Result<Sta
         let _ = reply.try_send(Err("the plugin host is closed".into()));
         return;
     };
-    match start_script(&host, &request) {
+    match start_script(&host, &request, setup).await {
         Ok(parts) => {
             let LoadRequest {
                 id,
@@ -186,11 +223,17 @@ fn load_and_start(request: LoadRequest, reply: &async_channel::Sender<Result<Sta
     }
 }
 
-fn start_script(host: &PluginHostHandle, request: &LoadRequest) -> Result<StartedScript, String> {
+async fn start_script(
+    host: &PluginHostHandle,
+    request: &LoadRequest,
+    setup: FileSetup,
+) -> Result<StartedScript, String> {
+    let FileSetup { source, held } = setup;
+    let loaded = source?;
     let bound = crate::runtime::modules::Bound {
         grant: &request.grant,
         root: &request.root,
-        read_roots: &request.read_roots,
+        files: &held,
         processes: &request.processes,
         downloads: request.downloads.shared(),
         watcher: &request.watcher,
@@ -212,12 +255,7 @@ fn start_script(host: &PluginHostHandle, request: &LoadRequest) -> Result<Starte
         &request.data,
     )
     .into_iter()
-    .filter(|(gate, _)| match gate {
-        crate::runtime::modules::Gate::Always => true,
-        crate::runtime::modules::Gate::Area(area) => request.grant.powers.areas.contains(area),
-        crate::runtime::modules::Gate::Downloads => !request.grant.powers.downloads.is_empty(),
-        crate::runtime::modules::Gate::Sidecar => !request.grant.powers.sidecar.is_empty(),
-    })
+    .filter(|(gate, _)| gate.allowed(&request.grant.powers))
     .map(|(_, module)| module)
     .collect::<Vec<_>>();
     let (bridge, wakeup) = Bridge::new(request.id.clone(), request.generation);
@@ -241,27 +279,22 @@ fn start_script(host: &PluginHostHandle, request: &LoadRequest) -> Result<Starte
     );
     script_modules = crate::local_storage::install(
         script_modules,
-        &request.data,
+        held.data.clone(),
         &request.id,
         request.generation,
-        &request.secrets,
     );
-    let loaded = enter_app(host, || {
-        Script::load(
-            &request.root,
-            &request.entry,
-            script_modules,
-            kg_script::Limits::default(),
-        )
-    });
-    match loaded {
-        Ok(script) => Ok(StartedScript {
-            script: Rc::new(RefCell::new(script)),
-            bridge,
-            wakeup,
-        }),
-        Err(error) => Err(error.to_string()),
-    }
+    let prepared = enter_app(host, || {
+        Script::prepare(&loaded, script_modules, kg_script::Limits::default())
+    })
+    .map_err(|error| error.to_string())?;
+    tokio::task::yield_now().await;
+    let script =
+        enter_app(host, || prepared.evaluate(loaded)).map_err(|error| error.to_string())?;
+    Ok(StartedScript {
+        script: Rc::new(RefCell::new(script)),
+        bridge,
+        wakeup,
+    })
 }
 
 struct Step {
@@ -278,7 +311,7 @@ async fn drive(
     generation: u64,
 ) {
     let mut pending_jobs = true;
-    let mut foreground: VecDeque<(Instant, Duration)> = VecDeque::new();
+    let mut foreground = Foreground::default();
     loop {
         bridge.collect();
         let Some(handle) = host.upgrade() else {
@@ -300,8 +333,8 @@ async fn drive(
             return;
         }
         let finished = Instant::now();
-        foreground.push_back((finished, spent));
-        let active = foreground_active(&mut foreground, finished);
+        foreground.push(finished, spent);
+        let active = foreground.active(finished);
         if active > FOREGROUND_WINDOW.mul_f32(FOREGROUND_SHARE) {
             script.borrow_mut().clear_timers();
             let share = FOREGROUND_SHARE * 100.0;
@@ -354,17 +387,33 @@ fn measure<T>(body: impl FnOnce() -> T) -> (T, Duration) {
     (value, spent)
 }
 
-fn foreground_active(
-    foreground: &mut VecDeque<(Instant, Duration)>,
-    finished: Instant,
-) -> Duration {
-    while foreground
-        .front()
-        .is_some_and(|(at, _)| finished.saturating_duration_since(*at) > FOREGROUND_WINDOW)
-    {
-        foreground.pop_front();
+#[derive(Default)]
+struct Foreground {
+    entries: VecDeque<(Instant, Duration)>,
+    active: Duration,
+}
+
+impl Foreground {
+    fn push(&mut self, at: Instant, spent: Duration) {
+        if spent.is_zero() {
+            return;
+        }
+        self.entries.push_back((at, spent));
+        self.active = self.active.saturating_add(spent);
     }
-    foreground.iter().map(|(_, spent)| *spent).sum()
+
+    fn active(&mut self, now: Instant) -> Duration {
+        while self
+            .entries
+            .front()
+            .is_some_and(|(at, _)| now.saturating_duration_since(*at) > FOREGROUND_WINDOW)
+        {
+            if let Some((_, spent)) = self.entries.pop_front() {
+                self.active = self.active.saturating_sub(spent);
+            }
+        }
+        self.active
+    }
 }
 
 fn step_once(script: &Rc<RefCell<Script>>, bridge: &Bridge, pending_jobs: &mut bool) -> Step {

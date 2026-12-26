@@ -1,4 +1,4 @@
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::{Arc, Mutex};
 
 use kg_core::{Runtime, WorkspaceHandle};
@@ -12,7 +12,7 @@ use crate::module::{HostArguments, HostError, HostModule, HostValue};
 pub(crate) struct Bound<'a> {
     pub grant: &'a Grant,
     pub root: &'a Path,
-    pub read_roots: &'a [PathBuf],
+    pub files: &'a crate::files::Held,
     pub processes: &'a Arc<crate::process::Processes>,
     pub downloads: Arc<crate::downloads::Network>,
     pub watcher: &'a kg_watch::Watcher,
@@ -29,11 +29,35 @@ pub(crate) struct Values {
     pub generation: u64,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Gate {
     Always,
     Area(Area),
     Downloads,
     Sidecar,
+}
+
+impl Gate {
+    pub(crate) fn allowed(self, powers: &crate::manifest::Powers) -> bool {
+        match self {
+            Self::Always => true,
+            Self::Area(area) => powers.areas.contains(&area),
+            Self::Downloads => !powers.downloads.is_empty(),
+            Self::Sidecar => !powers.sidecar.is_empty(),
+        }
+    }
+
+    pub(crate) fn requirement(self) -> Option<String> {
+        match self {
+            Self::Always => None,
+            Self::Area(area) => Some(format!(
+                "needs powers.areas to include {} in kagan.json",
+                serde_json::to_string(&area).unwrap_or_default()
+            )),
+            Self::Downloads => Some("needs powers.downloads in kagan.json".into()),
+            Self::Sidecar => Some("needs powers.sidecar in kagan.json".into()),
+        }
+    }
 }
 
 pub(crate) fn modules(
@@ -55,9 +79,7 @@ pub(crate) fn modules(
         None => HostModule::new("kagan/process").declarations(crate::process::DECLARATIONS),
     };
     let downloads = match bound {
-        Some(bound) => {
-            crate::downloads::module(&bound.downloads, bound.grant, data, id, &values.secrets)
-        }
+        Some(bound) => crate::downloads::module(&bound.downloads, bound.grant, &bound.files.data),
         None => HostModule::new("kagan/downloads").declarations(crate::downloads::DECLARATIONS),
     };
     let sidecar = match bound {
@@ -65,16 +87,14 @@ pub(crate) fn modules(
         None => HostModule::new("kagan/sidecar").declarations(crate::sidecar::DECLARATIONS),
     };
     let files = crate::files::module(
-        bound.map(|bound| bound.read_roots),
+        bound.map(|bound| &bound.files.read),
         bound.map(|bound| (bound.watcher, bound.watches)),
-        id,
-        &values.secrets,
         data,
     );
     let status = values.status.clone();
     let generation = values.generation;
     let secrets = values.secrets.clone();
-    let filesystem = crate::fs::module(id, &secrets, data, bound.map(|bound| bound.read_roots));
+    let filesystem = crate::fs::module(bound.map(|bound| bound.files));
     vec![
         (Gate::Always, jobs.module()),
         (Gate::Always, crate::page::module(id)),

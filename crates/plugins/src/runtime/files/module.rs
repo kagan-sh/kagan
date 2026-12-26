@@ -1,4 +1,4 @@
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::Arc;
 
 use crate::area::to_host;
@@ -6,28 +6,22 @@ use crate::module::{HostArguments, HostError, HostModule, HostValue};
 use crate::runtime::error_kind::UNLOADED;
 use crate::runtime::tasks::spawn;
 
-use super::{Error, list_dir, open_roots, read_at};
+use super::{Error, Root, list_dir, read_at};
 
 const MAX_BYTES: u64 = 1024 * 1024;
 
 const DECLARATIONS: &str = "export function read(path: string, options: { offset: number; maxBytes: number }): Promise<{ text: string; next: number; size: number }>;\nexport function list(dir: string): Promise<{ path: string; size: number; modifiedMs: number }[]>;\nexport function watch(path: string): Promise<void>;\nexport function unwatch(path: string): void;\nexport function changed(): Promise<string[]>;";
 
 pub(crate) fn module(
-    roots: Option<&[PathBuf]>,
+    roots: Option<&Arc<Vec<Root>>>,
     watch: Option<(&kg_watch::Watcher, &crate::runtime::watch::Watches)>,
-    id: &kg_domain::PluginId,
-    secrets: &crate::secret::Store,
     data: &Path,
 ) -> HostModule {
     let module = HostModule::new("kagan/files").declarations(DECLARATIONS);
     let Some(roots) = roots else {
         return module;
     };
-    let id = id.clone();
-    let secrets = secrets.clone();
-    let held = Arc::new(open_roots(roots, |error| {
-        secrets.note(&id, crate::log::Level::Error, &error.to_string());
-    }));
+    let held = roots.clone();
     let read_roots = Arc::clone(&held);
     let list_roots = Arc::clone(&held);
     let module = module

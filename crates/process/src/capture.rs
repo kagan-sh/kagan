@@ -1,6 +1,9 @@
 use std::io;
+use std::io::Read as _;
 use std::process::{Command, Stdio};
 use std::time::Duration;
+
+const MAX_CAPTURE_BYTES: usize = 8 * 1024 * 1024;
 
 /// Output of a command that ran to completion.
 #[derive(Debug)]
@@ -44,7 +47,7 @@ fn run(
     limit: Duration,
     stop: impl Fn() -> bool,
 ) -> io::Result<Captured> {
-    use io::{Read as _, Seek as _};
+    use io::Seek as _;
 
     let mut stdout = tempfile::tempfile()?;
     let mut stderr = tempfile::tempfile()?;
@@ -60,10 +63,8 @@ fn run(
     process.kill();
     stdout.rewind()?;
     stderr.rewind()?;
-    let mut out = Vec::new();
-    stdout.read_to_end(&mut out)?;
-    let mut bytes = Vec::new();
-    stderr.read_to_end(&mut bytes)?;
+    let out = read_capped(stdout, MAX_CAPTURE_BYTES)?;
+    let bytes = read_capped(stderr, MAX_CAPTURE_BYTES)?;
     Ok(Captured {
         code: status.code().unwrap_or(1),
         stdout: out,
@@ -71,12 +72,34 @@ fn run(
     })
 }
 
+fn read_capped(reader: impl io::Read, cap: usize) -> io::Result<Vec<u8>> {
+    let mut bytes = Vec::new();
+    reader
+        .take(u64::try_from(cap).unwrap_or(u64::MAX) + 1)
+        .read_to_end(&mut bytes)?;
+    if bytes.len() > cap {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            format!("the program wrote more than {cap} bytes"),
+        ));
+    }
+    Ok(bytes)
+}
+
 #[cfg(test)]
 mod tests {
     use std::process::Command;
     use std::time::Duration;
 
-    use super::capture;
+    use super::{capture, read_capped};
+
+    #[test]
+    fn capture_refuses_output_over_its_cap() {
+        let bytes = vec![b'x'; 17];
+        let error = read_capped(bytes.as_slice(), 16).expect_err("over cap");
+        assert_eq!(error.kind(), std::io::ErrorKind::InvalidData);
+        assert_eq!(read_capped(bytes.as_slice(), 17).unwrap(), bytes);
+    }
 
     #[cfg(unix)]
     fn shell(script: &str) -> Command {
