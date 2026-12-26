@@ -358,19 +358,14 @@ fn main() -> ExitCode {
         Ok(cli) => cli,
         Err(error) => return refuse(&error),
     };
-    if cli.launch.headless || cli.launch.offscreen || (cli.safe_mode && cli.command.is_none()) {
-        let presentation = if cli.launch.offscreen {
-            kg_ui::Presentation::Offscreen
-        } else {
-            kg_ui::Presentation::Window
-        };
-        return match app::run(presentation, cli.safe_mode) {
-            Ok(()) => ExitCode::SUCCESS,
-            Err(error) => {
-                eprintln!("kg: {error:#}");
-                ExitCode::FAILURE
-            }
-        };
+    if cli.launch.headless {
+        return finish(app::run_headless(cli.safe_mode, None));
+    }
+    if cli.launch.offscreen {
+        return finish(app::run(kg_ui::Presentation::Offscreen, cli.safe_mode));
+    }
+    if (cli.safe_mode && cli.command.is_none()) || (opens_desktop(&cli) && no_app_listening()) {
+        return finish(app::run(kg_ui::Presentation::Window, cli.safe_mode));
     }
     if let Err(error) = thread_target(&matches).and_then(|()| parent_target(&matches)) {
         return report(&error, cli.json);
@@ -415,6 +410,38 @@ fn main() -> ExitCode {
     match reply {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => report(&error, cli.json),
+    }
+}
+
+fn finish(result: anyhow::Result<()>) -> ExitCode {
+    match result {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("kg: {error:#}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn opens_desktop(cli: &Cli) -> bool {
+    cli.connect.is_none()
+        && !cli.launch.headless
+        && std::env::var_os("KG_NO_START").is_none_or(|value| value.is_empty())
+        && match &cli.command {
+            None => true,
+            Some(Command::Op(op)) => matches!(**op, Op::Open),
+            Some(_) => false,
+        }
+}
+
+fn no_app_listening() -> bool {
+    let Ok(location) = socket::location() else {
+        return false;
+    };
+    match socket::Client::open(&location) {
+        Ok(_) => false,
+        Err(error) if error.kind() == io::ErrorKind::PermissionDenied => false,
+        Err(_) => true,
     }
 }
 

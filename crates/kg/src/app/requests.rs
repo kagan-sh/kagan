@@ -3,8 +3,8 @@ use std::pin::pin;
 use async_channel::{Receiver, Sender};
 use futures::executor::block_on;
 use futures::future::{Either, select};
-use kg_core::CoreEventSubscription;
-use kg_domain::{Op, OpError, OpResult, ThreadId};
+use kg_core::{CoreEventSubscription, Runtime, WorkspaceHandle};
+use kg_domain::{Op, OpError, OpResult, ThreadId, WindowOp};
 use kg_protocol::{GridSnapshot, PROTOCOL_VERSION, ServerHello};
 
 use crate::socket::v1;
@@ -103,18 +103,13 @@ impl v1::Host for AppHost {
     }
 }
 
-pub(super) async fn refuse_requests(
-    incoming: Receiver<Request>,
-    error: OpError,
-    cx: &mut gpui::AsyncApp,
-) {
+pub(super) async fn refuse_requests(incoming: Receiver<Request>, error: OpError) -> bool {
     while let Ok(request) = incoming.recv().await {
         match request {
             Request::Dispatch { op, reply, .. } => {
-                if matches!(*op, Op::Window(kg_domain::WindowOp::Quit)) {
+                if matches!(*op, Op::Window(WindowOp::Quit)) {
                     let _ = reply.send(Ok(OpResult::Done)).await;
-                    cx.update(|cx| cx.quit());
-                    return;
+                    return true;
                 }
                 let _ = reply.send(Err(error.clone())).await;
             }
@@ -129,79 +124,92 @@ pub(super) async fn refuse_requests(
             }
         }
     }
+    false
 }
 
-pub(super) async fn handle_request(request: Request, cx: &mut gpui::AsyncApp) {
-    let workspace = cx.update(|cx| kg_ui::HostClient::global(cx).workspace().cloned());
+pub(super) fn serve_requests(
+    incoming: &Receiver<Request>,
+    workspace: &WorkspaceHandle,
+    runtime: &Runtime,
+    stop_on_quit: bool,
+    opened: Option<&Receiver<()>>,
+) {
+    while let Ok(request) = incoming.recv_blocking() {
+        if stop_on_quit
+            && let Request::Dispatch { op, reply, .. } = &request
+            && matches!(**op, Op::Window(WindowOp::Quit))
+        {
+            let _ = reply.send_blocking(Ok(OpResult::Done));
+            return;
+        }
+        handle_request(request, workspace, runtime, opened);
+    }
+}
+
+fn handle_request(
+    request: Request,
+    workspace: &WorkspaceHandle,
+    runtime: &Runtime,
+    opened: Option<&Receiver<()>>,
+) {
     match request {
         Request::Dispatch {
             op,
             requester,
             reply,
         } => {
-            let Some(workspace) = workspace else {
-                let _ = reply
-                    .send(Err(OpError::Failed("workspace is not open".into())))
-                    .await;
-                return;
-            };
-            cx.spawn(async move |_| {
-                let result = workspace.dispatch_for(*op, requester).await;
-                let _ = reply.send(result).await;
-            })
-            .detach();
+            let workspace = workspace.clone();
+            let opened = opened.cloned();
+            let waits_for_window = matches!(*op, Op::Open);
+            runtime
+                .spawn(async move {
+                    let result = workspace.dispatch_for(*op, requester).await;
+                    if waits_for_window
+                        && result.is_ok()
+                        && let Some(opened) = opened
+                    {
+                        let _ = opened.recv().await;
+                    }
+                    let _ = reply.send(result).await;
+                })
+                .detach();
         }
         Request::Snapshot { reply } => {
-            let Some(workspace) = workspace else {
-                let _ = reply
-                    .send(Err(OpError::Failed("workspace is not open".into())))
-                    .await;
-                return;
-            };
             let snapshot = workspace.read(|workspace, _| workspace.snapshot());
             let pending = workspace.read(|workspace, _| workspace.active_pending_interactions());
-            cx.spawn(async move |_| {
-                let Ok(snapshot) = snapshot else {
-                    let _ = reply
-                        .send(Err(OpError::Failed("workspace is not open".into())))
-                        .await;
-                    return;
-                };
-                let pending = match pending {
-                    Ok(future) => future.await.unwrap_or_default(),
-                    Err(_) => Vec::new(),
-                };
-                let _ = reply
-                    .send(Ok(v1::HostSnapshot {
-                        workspace: snapshot,
-                        pending,
-                    }))
-                    .await;
-            })
-            .detach();
-        }
-        Request::Subscribe { reply } => {
-            let events = workspace.map(|workspace| workspace.subscribe_events());
-            match events {
-                Some(events) => {
-                    let _ = reply.send(Ok(events)).await;
+            match (snapshot, pending) {
+                (Ok(snapshot), Ok(pending)) => {
+                    runtime
+                        .spawn(async move {
+                            let pending = pending.await.unwrap_or_default();
+                            let _ = reply
+                                .send(Ok(v1::HostSnapshot {
+                                    workspace: snapshot,
+                                    pending,
+                                }))
+                                .await;
+                        })
+                        .detach();
                 }
-                None => {
-                    let _ = reply
-                        .send(Err(OpError::Failed("workspace is not open".into())))
-                        .await;
+                _ => {
+                    let _ =
+                        reply.send_blocking(Err(OpError::Failed("workspace is not open".into())));
                 }
             }
         }
+        Request::Subscribe { reply } => {
+            let result = workspace
+                .read(|workspace, _| workspace.subscribe_events())
+                .map_err(|_| OpError::Failed("workspace is not open".into()));
+            let _ = reply.send_blocking(result);
+        }
         Request::Grid { thread_id, reply } => {
-            let grid = workspace.and_then(|workspace| {
-                workspace
-                    .read(|workspace, _| workspace.grid(&thread_id, None))
-                    .ok()
-                    .flatten()
-                    .map(|grid| GridSnapshot::from(&*grid))
-            });
-            let _ = reply.send(grid).await;
+            let grid = workspace
+                .read(|workspace, _| workspace.grid(&thread_id, None))
+                .ok()
+                .flatten()
+                .map(|grid| GridSnapshot::from(&*grid));
+            let _ = reply.send_blocking(grid);
         }
     }
 }

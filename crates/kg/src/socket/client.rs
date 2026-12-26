@@ -2,6 +2,7 @@ use std::{
     ffi::OsStr,
     io::{self, BufReader, Read, Write},
     net::{IpAddr, SocketAddr, TcpStream},
+    time::Duration,
 };
 
 use kg_domain::{Op, OpError, OpResult};
@@ -47,6 +48,36 @@ impl Client {
         #[cfg(unix)]
         before_connect(location)?;
         Self::connect(name(location)?)
+    }
+
+    pub(crate) fn probe(location: &OsStr) -> bool {
+        Self::probe_with_timeout(location, Duration::from_secs(2))
+    }
+
+    pub(crate) fn probe_with_timeout(location: &OsStr, timeout: Duration) -> bool {
+        let (send, receive) = std::sync::mpsc::sync_channel(1);
+        let location = location.to_os_string();
+        std::thread::spawn(move || {
+            let ok = match Self::open(&location) {
+                Ok(mut client) => client.greet().is_ok(),
+                Err(_) => false,
+            };
+            let _ = send.try_send(ok);
+        });
+        receive.recv_timeout(timeout).is_ok_and(|ok| ok)
+    }
+
+    fn greet(&mut self) -> Result<(), OpError> {
+        match &mut self.0 {
+            Inner::Local { session, connected } => {
+                if !*connected {
+                    session.handshake(None)?;
+                    *connected = true;
+                }
+                Ok(())
+            }
+            Inner::Loopback(_) => Ok(()),
+        }
     }
 
     pub(crate) fn connect_target(target: &OsStr) -> Result<Self, OpError> {
@@ -235,4 +266,92 @@ fn finish(
         _ = writeln!(notices, "kg: the person answered in kagan.");
     }
     result
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use std::io::{BufRead as _, BufReader, Write as _};
+    use std::time::{Duration, Instant};
+
+    use kg_domain::OpResult;
+    use kg_protocol::{PROTOCOL_VERSION, ServerHello, encode_line};
+
+    use super::Client;
+
+    type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
+
+    fn local_server() -> Result<(
+        tempfile::TempDir,
+        std::ffi::OsString,
+        crate::local_socket::Listener,
+    )> {
+        let dir = tempfile::tempdir()?;
+        let location = crate::socket::location_in(dir.path())?;
+        let name = crate::socket::name(&location)?.to_os_string();
+        let listener = crate::socket::bind(&name)?
+            .ok_or_else(|| std::io::Error::other("socket is already bound"))?;
+        Ok((dir, location, listener))
+    }
+
+    #[test]
+    fn probe_accepts_a_host_that_answers_the_handshake() -> Result<()> {
+        let (_dir, location, listener) = local_server()?;
+        crate::socket::serve(listener, |_, _, _| Ok(OpResult::Done));
+        assert!(Client::probe_with_timeout(
+            &location,
+            Duration::from_secs(2)
+        ));
+        Ok(())
+    }
+
+    #[test]
+    fn probe_refuses_a_hung_host_within_its_timeout() -> Result<()> {
+        let (_dir, location, listener) = local_server()?;
+        let (accepted, ready) = std::sync::mpsc::channel();
+        let (release, held) = std::sync::mpsc::channel::<()>();
+        std::thread::spawn(move || {
+            let stream = listener.incoming().next().and_then(std::result::Result::ok);
+            let _ = accepted.send(());
+            let _ = held.recv();
+            drop(stream);
+        });
+        let started = Instant::now();
+        assert!(!Client::probe_with_timeout(
+            &location,
+            Duration::from_millis(100)
+        ));
+        assert!(started.elapsed() < Duration::from_secs(1));
+        assert!(ready.recv_timeout(Duration::from_secs(1)).is_ok());
+        drop(release);
+        Ok(())
+    }
+
+    #[test]
+    fn probe_refuses_a_peer_that_refuses_the_session() -> Result<()> {
+        let (_dir, location, listener) = local_server()?;
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let Ok(stream) = stream else { continue };
+                let mut reader = BufReader::new(&stream);
+                let mut line = String::new();
+                let _ = reader.read_line(&mut line);
+                let Ok(mut out) = encode_line(&ServerHello {
+                    protocol: PROTOCOL_VERSION + 1,
+                    host_id: "old".into(),
+                    version: "0".into(),
+                    capabilities: Vec::new(),
+                }) else {
+                    continue;
+                };
+                out.push('\n');
+                let mut writer = &stream;
+                let _ = writer.write_all(out.as_bytes());
+            }
+        });
+        assert!(!Client::probe_with_timeout(
+            &location,
+            Duration::from_secs(2)
+        ));
+        Ok(())
+    }
 }
