@@ -94,7 +94,7 @@ impl PairedDevices {
                 || !device
                     .token_hash
                     .bytes()
-                    .all(|byte| byte.is_ascii_hexdigit())
+                    .all(|byte| byte.is_ascii_digit() || matches!(byte, b'a'..=b'f'))
             {
                 return Err(io::Error::new(
                     io::ErrorKind::InvalidData,
@@ -134,9 +134,15 @@ impl PairedDevices {
         now: SystemTime,
     ) -> io::Result<(PairedDevice, String)> {
         self.prune_challenges(now);
-        let Some(challenge) = self.challenges.remove(code) else {
+        let Some(challenge) = self
+            .challenges
+            .values()
+            .find(|challenge| constant_time_eq(challenge.code.as_bytes(), code.as_bytes()))
+            .cloned()
+        else {
             return Err(invalid_code());
         };
+        self.challenges.remove(&challenge.code);
         let token = random_hex(TOKEN_BYTES)?;
         let device = PairedDevice {
             id: DeviceId::generate()?,

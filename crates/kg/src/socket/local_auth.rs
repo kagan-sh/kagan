@@ -16,7 +16,7 @@ impl fmt::Debug for LocalUiAuth {
 
 impl Drop for LocalUiAuth {
     fn drop(&mut self) {
-        self.nonce.fill(0);
+        zeroize_bytes(&mut self.nonce);
     }
 }
 
@@ -38,15 +38,29 @@ impl LocalUiAuth {
     }
 
     pub(crate) fn verify(&self, presented: &str) -> bool {
-        constant_time_eq(
-            self.issue_handshake_token().as_bytes(),
-            presented.as_bytes(),
-        )
+        const DIGITS: &[u8; 16] = b"0123456789abcdef";
+        let mut expected = [0_u8; NONCE_BYTES * 2];
+        for (index, byte) in self.nonce.iter().copied().enumerate() {
+            expected[index * 2] = DIGITS[usize::from(byte >> 4)];
+            expected[index * 2 + 1] = DIGITS[usize::from(byte & 0x0f)];
+        }
+        let matches = constant_time_eq(&expected, presented.as_bytes());
+        zeroize_bytes(&mut expected);
+        matches
     }
 
     pub(crate) fn rotate(&mut self) {
+        zeroize_bytes(&mut self.nonce);
         self.nonce = random_nonce();
     }
+}
+
+fn zeroize_bytes(bytes: &mut [u8]) {
+    for byte in bytes {
+        // SAFETY: `byte` is a valid, aligned, writable `u8` for the duration of the write.
+        unsafe { std::ptr::write_volatile(byte, 0) };
+    }
+    std::sync::atomic::compiler_fence(std::sync::atomic::Ordering::SeqCst);
 }
 
 fn random_nonce() -> [u8; NONCE_BYTES] {
