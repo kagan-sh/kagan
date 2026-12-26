@@ -104,7 +104,7 @@ fn parses_session_notification() {
 #[test]
 fn responses_correlate_while_notifications_are_dispatched() {
     futures::executor::block_on(async {
-        let (inbound_tx, inbound_rx) = mpsc::unbounded::<Message>();
+        let (mut inbound_tx, inbound_rx) = mpsc::channel::<Message>(64);
         let (outbound_tx, mut outbound_rx) = mpsc::unbounded::<Message>();
         let (connection, mut session_rx, driver) = link(inbound_rx, outbound_tx);
         let server = async {
@@ -114,7 +114,7 @@ fn responses_correlate_while_notifications_are_dispatched() {
             };
             assert_eq!(method, "test/ping");
             inbound_tx
-                .unbounded_send(Message::Notification {
+                .try_send(Message::Notification {
                     method: "session/update".into(),
                     params: json!({
                         "sessionId": "ses_1",
@@ -126,7 +126,7 @@ fn responses_correlate_while_notifications_are_dispatched() {
                 })
                 .unwrap();
             inbound_tx
-                .unbounded_send(Message::Response {
+                .try_send(Message::Response {
                     id,
                     result: Ok(json!({"pong": true})),
                 })
@@ -151,7 +151,7 @@ fn responses_correlate_while_notifications_are_dispatched() {
 #[test]
 fn eof_fails_pending_requests_and_closes_session_stream() {
     futures::executor::block_on(async {
-        let (inbound_tx, inbound_rx) = mpsc::unbounded::<Message>();
+        let (inbound_tx, inbound_rx) = mpsc::channel::<Message>(64);
         let (outbound_tx, mut outbound_rx) = mpsc::unbounded::<Message>();
         let (connection, mut session_rx, driver) = link(inbound_rx, outbound_tx);
         let server = async {
@@ -184,12 +184,12 @@ fn eof_fails_pending_requests_and_closes_session_stream() {
 #[test]
 fn incoming_permission_requests_are_dispatched_or_rejected() {
     futures::executor::block_on(async {
-        let (inbound_tx, inbound_rx) = mpsc::unbounded::<Message>();
+        let (mut inbound_tx, inbound_rx) = mpsc::channel::<Message>(64);
         let (outbound_tx, mut outbound_rx) = mpsc::unbounded::<Message>();
         let (_connection, mut session_rx, driver) = link(inbound_rx, outbound_tx);
         let server = async {
             inbound_tx
-                .unbounded_send(Message::Request {
+                .try_send(Message::Request {
                     id: RequestId::Number(7),
                     method: "session/request_permission".into(),
                     params: json!({
@@ -215,7 +215,7 @@ fn incoming_permission_requests_are_dispatched_or_rejected() {
                 json!({"outcome": {"outcome": "cancelled"}})
             );
             inbound_tx
-                .unbounded_send(Message::Request {
+                .try_send(Message::Request {
                     id: RequestId::Number(8),
                     method: "session/request_permission".into(),
                     params: json!({"sessionId": "ses_1"}),
@@ -253,12 +253,12 @@ fn incoming_permission_requests_are_dispatched_or_rejected() {
 #[test]
 fn unknown_incoming_requests_are_reported_and_answered() {
     futures::executor::block_on(async {
-        let (inbound_tx, inbound_rx) = mpsc::unbounded::<Message>();
+        let (mut inbound_tx, inbound_rx) = mpsc::channel::<Message>(64);
         let (outbound_tx, mut outbound_rx) = mpsc::unbounded::<Message>();
         let (_connection, mut session_rx, driver) = link(inbound_rx, outbound_tx);
         let server = async {
             inbound_tx
-                .unbounded_send(Message::Request {
+                .try_send(Message::Request {
                     id: RequestId::Number(9),
                     method: "fs/read_text_file".into(),
                     params: json!({"sessionId": "ses_1", "path": "/tmp/a"}),
@@ -292,7 +292,7 @@ fn unknown_incoming_requests_are_reported_and_answered() {
 #[test]
 fn prompt_responses_deliver_valid_and_report_malformed() {
     futures::executor::block_on(async {
-        let (inbound_tx, inbound_rx) = mpsc::unbounded::<Message>();
+        let (mut inbound_tx, inbound_rx) = mpsc::channel::<Message>(64);
         let (outbound_tx, mut outbound_rx) = mpsc::unbounded::<Message>();
         let (connection, mut session_rx, driver) = link(inbound_rx, outbound_tx);
         let server = async {
@@ -304,7 +304,7 @@ fn prompt_responses_deliver_valid_and_report_malformed() {
                 assert_eq!(method, "session/prompt");
                 assert_eq!(params["sessionId"], "ses_1");
                 inbound_tx
-                    .unbounded_send(Message::Response {
+                    .try_send(Message::Response {
                         id,
                         result: Ok(result),
                     })
@@ -335,7 +335,7 @@ fn prompt_responses_deliver_valid_and_report_malformed() {
 #[test]
 fn cancel_sends_the_session_cancel_notification() {
     futures::executor::block_on(async {
-        let (inbound_tx, inbound_rx) = mpsc::unbounded::<Message>();
+        let (inbound_tx, inbound_rx) = mpsc::channel::<Message>(64);
         let (outbound_tx, mut outbound_rx) = mpsc::unbounded::<Message>();
         let (connection, _session_rx, _driver) = link(inbound_rx, outbound_tx);
         connection.cancel("ses_1").unwrap();

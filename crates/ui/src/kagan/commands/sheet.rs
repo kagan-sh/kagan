@@ -56,16 +56,12 @@ pub(super) fn view(
         crate::design::ROW_ONE_LINE,
         groups.iter().map(|(_, items)| items.len()).sum(),
     ));
-    let fade = if groups
-        .iter()
-        .map(|(_, items)| 24. + f32::from(u16::try_from(items.len()).unwrap_or(u16::MAX)) * 28.)
-        .sum::<f32>()
-        > pages::COMMAND_HEIGHT
-    {
-        crate::design::overlay::Fade::Cut
-    } else {
-        crate::design::overlay::Fade::None
-    };
+    let fade = crate::design::overlay::list_fade(
+        groups.len(),
+        groups.iter().map(|(_, items)| {
+            f32::from(u16::try_from(items.len()).unwrap_or(u16::MAX)) * crate::design::ROW_ONE_LINE
+        }),
+    );
     let command = groups
         .into_iter()
         .fold(Command::new(&list.state), |command, (title, items)| {

@@ -148,6 +148,7 @@ impl Segmented {
             let mut toggle = segment(
                 ElementId::Name(format!("{}-button", item.id).into()),
                 item.selected,
+                item.disabled,
                 cx,
             )
             .w_full()
@@ -246,12 +247,14 @@ fn widest(segments: &[Segment], pad: f32, window: &mut Window, cx: &App) -> f32 
         .fold(0., f32::max)
 }
 
-fn segment(id: impl Into<ElementId>, selected: bool, cx: &App) -> Button {
+fn segment(id: impl Into<ElementId>, selected: bool, disabled: bool, cx: &App) -> Button {
     let button = Button::new(id)
         .small()
         .h_full()
         .rounded((cx.theme().radius - px(FRAME_INSET)).max(px(2.)))
-        .text_color(if selected {
+        .text_color(if disabled {
+            crate::design::disabled_ink(cx)
+        } else if selected {
             cx.theme().foreground
         } else {
             cx.theme().muted_foreground

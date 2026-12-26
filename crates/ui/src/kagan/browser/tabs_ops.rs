@@ -1,5 +1,5 @@
 use crate::web_page::{BrowserEvent, WebPage};
-use gpui::{App, Context, Entity, EntityId, Focusable as _, Window};
+use gpui::{App, AppContext as _, Context, Entity, EntityId, Focusable as _, Window};
 
 use super::tab::LinkTab;
 use super::{BrowserTab, Kagan};
@@ -48,15 +48,84 @@ impl Kagan {
         event: BrowserEvent,
         cx: &mut Context<Self>,
     ) {
-        let Some(tab) = self.browser.tab_mut_for_page(page) else {
-            return;
-        };
         let blocked = match event {
             BrowserEvent::PasskeyBlocked => true,
             BrowserEvent::Navigated => false,
         };
+        let Some(tab) = self.browser.tab_mut_for_page(page) else {
+            return;
+        };
         if tab.passkey_blocked != blocked {
             tab.passkey_blocked = blocked;
+            cx.notify();
+        }
+        if matches!(event, BrowserEvent::Navigated) {
+            self.sync_page_url(page, cx);
+        }
+    }
+
+    pub(super) fn sync_page_url(&mut self, page_id: EntityId, cx: &mut Context<Self>) {
+        let Some((key, page)) = self.browser.find_page(page_id) else {
+            return;
+        };
+        let url = page.read(cx).url(cx);
+        if url.is_empty() {
+            return;
+        }
+        let Some(session) = self.browser.session_mut_for(&key) else {
+            return;
+        };
+        let active = session.tabs.active_id();
+        let Some(tab_id) = session.tabs.tab_id_for_page(&page) else {
+            return;
+        };
+        let previous = session
+            .tabs
+            .find(tab_id)
+            .map_or_default(|tab| tab.url.clone());
+        let mut changed = false;
+        if let Some(tab) = session.tabs.find_mut(tab_id)
+            && (tab.url != url || tab.passkey_blocked)
+        {
+            tab.url.clone_from(&url);
+            tab.passkey_blocked = false;
+            changed = true;
+        }
+        if let Some(agent) = &mut session.agent
+            && active == tab_id
+            && agent.url != url
+        {
+            agent.url.clone_from(&url);
+            agent.used = std::time::Instant::now();
+            changed = true;
+        }
+        let shown = key.is_shown(self.shown_thread(cx).as_ref());
+        if active == tab_id && shown {
+            let address = self.browser.address.clone();
+            let window = self.window;
+            let target = url.clone();
+            let wrote = cx
+                .update_window(window, |_, window, cx| {
+                    let (current, focused) = {
+                        let input = address.read(cx);
+                        (
+                            input.value().to_string(),
+                            input.focus_handle(cx).contains_focused(window, cx),
+                        )
+                    };
+                    if (!focused || current == previous) && current != target {
+                        address.update(cx, |address, cx| {
+                            address.set_value(target.clone(), window, cx);
+                        });
+                        true
+                    } else {
+                        false
+                    }
+                })
+                .unwrap_or(false);
+            changed |= wrote;
+        }
+        if changed {
             cx.notify();
         }
     }
@@ -276,5 +345,50 @@ mod tests {
             });
         });
         assert_eq!(blocked(cx), (false, false));
+    }
+
+    #[gpui::test]
+    fn a_navigated_page_syncs_its_url_and_address(cx: &mut gpui::TestAppContext) {
+        let (kagan, _window, _data) = crate::tests::kagan::open_empty(cx);
+        let page = cx.update(|cx| {
+            cx.new(|_| {
+                let mut page = WebPage::fake();
+                page.set_fake_url("https://next.test/");
+                page
+            })
+        });
+        cx.update(|cx| {
+            kagan.update(cx, |kagan, cx| {
+                let tab_id = kagan.browser.scratch.tabs.active_id();
+                let tab = kagan
+                    .browser
+                    .scratch
+                    .tabs
+                    .find_mut(tab_id)
+                    .expect("the active tab");
+                tab.url = "https://before.test/".into();
+                tab.passkey_blocked = false;
+                tab.page.open(page.clone());
+                kagan.apply_page_event(page.entity_id(), BrowserEvent::Navigated, cx);
+            });
+        });
+        let (tab_url, blocked, address) = cx.update(|cx| {
+            let kagan = kagan.read(cx);
+            let tab_id = kagan.browser.scratch.tabs.active_id();
+            let tab = kagan
+                .browser
+                .scratch
+                .tabs
+                .find(tab_id)
+                .expect("the active tab");
+            (
+                tab.url.clone(),
+                tab.passkey_blocked,
+                crate::kagan::screen_read::browser_address(kagan, cx),
+            )
+        });
+        assert_eq!(tab_url, "https://next.test/");
+        assert!(!blocked);
+        assert_eq!(address, "https://next.test/");
     }
 }

@@ -3,6 +3,7 @@ use alacritty_terminal::index::{Column, Line};
 
 use crate::{Motion, Mouse};
 
+use super::text::{ATTRIBUTES, write_color};
 use super::*;
 
 fn screen(text: &str) -> Screen {
@@ -207,6 +208,11 @@ fn requests_the_screen_cannot_know_get_no_reply() {
 #[test]
 fn every_kind_of_color_has_its_code() {
     let named = |name| Color::Named(name);
+    let code = |color, background| {
+        let mut out = String::new();
+        write_color(&mut out, color, background);
+        out
+    };
     for (color_name, fg, bg) in [
         (NamedColor::Black, "30", "40"),
         (NamedColor::White, "37", "47"),
@@ -224,17 +230,17 @@ fn every_kind_of_color_has_its_code() {
         (NamedColor::Background, "39", "49"),
         (NamedColor::BrightForeground, "39", "49"),
     ] {
-        assert_eq!(color(named(color_name), false), fg, "{color_name:?}");
-        assert_eq!(color(named(color_name), true), bg, "{color_name:?}");
+        assert_eq!(code(named(color_name), false), fg, "{color_name:?}");
+        assert_eq!(code(named(color_name), true), bg, "{color_name:?}");
     }
-    assert_eq!(color(Color::Indexed(200), false), "38;5;200");
-    assert_eq!(color(Color::Indexed(200), true), "48;5;200");
+    assert_eq!(code(Color::Indexed(200), false), "38;5;200");
+    assert_eq!(code(Color::Indexed(200), true), "48;5;200");
     assert_eq!(
-        color(Color::Spec(Rgb { r: 1, g: 2, b: 3 }), false),
+        code(Color::Spec(Rgb { r: 1, g: 2, b: 3 }), false),
         "38;2;1;2;3"
     );
     assert_eq!(
-        color(Color::Spec(Rgb { r: 1, g: 2, b: 3 }), true),
+        code(Color::Spec(Rgb { r: 1, g: 2, b: 3 }), true),
         "48;2;1;2;3"
     );
 }
@@ -540,13 +546,86 @@ fn a_snapshot_drops_every_history_line_when_only_the_screen_and_padding_fit() {
     for index in 0..20 {
         screen.feed(format!("line-{index:02}-xxxxxxxx\r\n").as_bytes());
     }
-    let history = u32::try_from(screen.history_rows().len()).unwrap();
+    let history = u32::try_from(screen.term.grid().history_size()).unwrap();
     let limit = screen.visible_replay().len() + 4;
     let snap = screen.snapshot_within(limit);
     assert!(snap.screen_kept);
     assert!(snap.replay.len() <= limit, "{}", snap.replay.len());
     assert_eq!(snap.history_dropped, history);
     assert!(!String::from_utf8_lossy(&snap.replay).contains("line-00"));
+}
+
+#[test]
+fn newest_keeps_the_end_on_a_char_boundary() {
+    let capped = super::text::newest(format!("{}y", "x".repeat(10)), 10);
+    assert_eq!(capped, format!("{}y", "x".repeat(9)));
+
+    let mut text = "a".repeat(10);
+    text.push('€');
+    text.push_str(&"b".repeat(8));
+    let capped = super::text::newest(text, 10);
+    assert!(capped.len() <= 10);
+    assert!(capped.is_char_boundary(0));
+    assert!(capped.starts_with('b') && capped.ends_with('b'));
+    assert!(!capped.contains('a') && !capped.contains('€'));
+}
+
+#[test]
+fn a_tail_is_the_end_of_the_full_transcript() {
+    let mut screen = Screen::new(6, 4);
+    for text in [
+        "alpha\r\n",
+        "\x1b[31mred line\r\n",
+        "\r\n",
+        "日本語 wide text\r\n",
+        "abc日\r\n",
+        "last",
+    ] {
+        screen.feed(text.as_bytes());
+    }
+    let transcript = screen.transcript();
+    for cap in [0, 1, 2, 5, 11, 30, 200, usize::MAX] {
+        let want = super::text::newest(transcript.clone(), cap);
+        assert_eq!(screen.tail(cap), want, "cap {cap}");
+    }
+}
+
+#[test]
+fn transcript_lines_return_the_newest_rows() {
+    let mut screen = Screen::new(10, 3);
+    screen.feed(b"one\r\ntwo\r\nthree\r\nfour\r\n");
+    let full = screen.transcript();
+    let rows: Vec<&str> = full.lines().collect();
+    assert_eq!(screen.transcript_lines(0), "");
+    for count in 1..=rows.len() + 2 {
+        let want = if rows.len() <= count {
+            full.clone()
+        } else {
+            rows[rows.len() - count..].join("\n")
+        };
+        assert_eq!(screen.transcript_lines(count), want, "count {count}");
+    }
+}
+
+#[test]
+fn a_snapshot_resets_style_between_history_rows() {
+    let mut screen = Screen::new(20, 2);
+    for index in 0..20 {
+        screen.feed(format!("\x1b[31mline-{index:02}-xxxxxxxx\r\n").as_bytes());
+    }
+    let limit = screen.visible_replay().len() + 60;
+    let snap = screen.snapshot_within(limit);
+    assert!(snap.screen_kept);
+    assert!(snap.history_dropped > 0);
+    let restored = crate::Finished::restore(snap.cols, snap.rows, &snap.replay).expect("restore");
+    restored.view().scroll(1000);
+    let grid = restored.view().grid();
+    let cell = &grid.lines[0][0];
+    assert_eq!(
+        cell.fg,
+        crate::Color::Ansi(crate::Ansi::Red),
+        "the oldest kept history row lost its color"
+    );
 }
 
 #[test]
@@ -780,5 +859,44 @@ fn feed_throughput_matches_the_old_feed() {
             }
             assert!(best.is_finite(), "chunk {chunk} did not finish");
         }
+    }
+}
+
+#[test]
+fn a_combining_mark_after_a_wide_character_at_the_edge_marks_the_screen_changed() {
+    let mut screen = Screen::new(4, 3);
+    assert!(screen.feed_changed("abc日".as_bytes()).1);
+    let (_, changed) = screen.feed_changed("\u{301}".as_bytes());
+    assert!(changed);
+    let grid = screen.grid();
+    let title = grid
+        .lines
+        .iter()
+        .flatten()
+        .find(|cell| cell.c == '日')
+        .expect("the wide character");
+    assert_eq!(title.zerowidth.as_slice(), &['\u{301}'][..]);
+}
+
+fn last_rows(text: &str, count: usize) -> String {
+    let rows: Vec<&str> = text.lines().collect();
+    if rows.len() <= count {
+        return text.to_owned();
+    }
+    rows[rows.len() - count..].join("\n")
+}
+
+#[test]
+fn transcript_lines_keep_a_wrapped_line_whole_when_a_trailing_row_is_empty() {
+    let mut screen = Screen::new(4, 3);
+    screen.feed(b"aaaabb\r\ncc\r\n");
+    let full = screen.transcript();
+    assert_eq!(full, "aaaabb\ncc\n");
+    for count in [1, 2] {
+        assert_eq!(
+            screen.transcript_lines(count),
+            last_rows(&full, count),
+            "count {count}"
+        );
     }
 }

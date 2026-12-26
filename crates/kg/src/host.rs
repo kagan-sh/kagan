@@ -82,8 +82,7 @@ pub(crate) fn run(command: &HostCommand, json: bool, safe_mode: bool) -> Result<
 }
 
 fn run_host(listen: Option<u16>, safe_mode: bool) -> Result<(), OpError> {
-    app::run_with_host_port(kg_ui::Presentation::Window, safe_mode, listen)
-        .map_err(|error| OpError::Failed(format!("{error:#}")))
+    app::run_headless(safe_mode, listen).map_err(|error| OpError::Failed(format!("{error:#}")))
 }
 
 fn token(rotate: bool, json: bool) -> Result<(), OpError> {
@@ -135,7 +134,7 @@ fn status(json: bool) -> Result<(), OpError> {
 fn host_status() -> Result<HostStatus, OpError> {
     let data_dir = data_dir()?;
     let location = crate::socket::location()?;
-    let running = crate::socket::Client::open(&location).is_ok();
+    let running = crate::socket::Client::probe(&location);
     let unit = service_unit_path()?;
     let service_installed = match &unit {
         Some(path) => path.is_file(),
@@ -254,7 +253,7 @@ fn launch_agent_plist(label: &str, program: &Path, args: &[String]) -> String {
         arguments.push_str("</string>\n");
     }
     format!(
-        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\">\n<dict>\n    <key>Label</key>\n    <string>{}</string>\n    <key>ProgramArguments</key>\n    <array>\n{}    </array>\n    <key>RunAtLoad</key>\n    <true/>\n</dict>\n</plist>\n",
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\">\n<dict>\n    <key>Label</key>\n    <string>{}</string>\n    <key>ProgramArguments</key>\n    <array>\n{}    </array>\n    <key>RunAtLoad</key>\n    <true/>\n    <key>KeepAlive</key>\n    <dict>\n        <key>SuccessfulExit</key>\n        <false/>\n    </dict>\n</dict>\n</plist>\n",
         xml_escape(label),
         arguments
     )

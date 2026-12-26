@@ -104,35 +104,24 @@ impl Kagan {
         cx: &mut Context<Self>,
     ) {
         let side_by_side = self.review_side_by_side(cx);
+        let virtual_rows = self.review_virtual_rows(cx);
         let Some(review) = self.screen.review_mut() else {
             return;
         };
-        let lines = super::lines::line_keys(&review.rows);
-        if lines.is_empty() {
+        let Some((next, row)) = super::lines::step_line(&review.rows, review.cursor, forward)
+        else {
             return;
-        }
-        let at = review
-            .cursor
-            .and_then(|cursor| lines.iter().position(|line| *line == cursor));
-        let next = match (at, forward) {
-            (Some(at), true) => (at + 1).min(lines.len() - 1),
-            (Some(at), false) => at.saturating_sub(1),
-            (None, true) => 0,
-            (None, false) => lines.len() - 1,
         };
         if !extend || review.anchor.is_none() {
-            review.anchor = Some(lines[next]);
+            review.anchor = Some(next);
         }
-        review.cursor = Some(lines[next]);
-        // A cursor the person cannot see is no cursor: the row it stands on comes into view.
-        if let Some(row) = super::lines::line_row(&review.rows, lines[next]) {
-            let row = if side_by_side {
-                super::split::split_row_of(&review.rows, row).unwrap_or(row)
-            } else {
-                row
-            };
-            review.scroll.scroll_to_item(row);
-        }
+        review.cursor = Some(next);
+        let row = if side_by_side {
+            super::split::split_row_in(&review.split, row).unwrap_or(row)
+        } else {
+            row
+        };
+        review.scroll_to(row, virtual_rows, false);
         cx.notify();
     }
 
@@ -164,17 +153,18 @@ impl Kagan {
 
     fn go_to_change(&mut self, at: usize, cx: &mut Context<Self>) {
         let side_by_side = self.review_side_by_side(cx);
+        let virtual_rows = self.review_virtual_rows(cx);
         let Some(review) = self.screen.review_mut() else {
             return;
         };
         review.at = Some(at);
-        let row = review.hunks[at];
+        let row = review.hunks[at] as usize;
         let row = if side_by_side {
-            super::split::split_row_of(&review.rows, row as usize).unwrap_or(row as usize)
+            super::split::split_row_in(&review.split, row).unwrap_or(row)
         } else {
-            row as usize
+            row
         };
-        review.scroll.scroll_to_top_of_item(row);
+        review.scroll_to(row, virtual_rows, true);
         cx.notify();
     }
 }

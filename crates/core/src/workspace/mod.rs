@@ -32,4 +32,5 @@ pub use model::{
 pub(crate) use model::{Envelope, Hold, News, Request, WeakWorkspace, take_reply};
 pub use plugins::Permit;
 pub(crate) use questions::{DeleteAnswer, ask_archived_delete};
+pub(crate) use state::GRACE;
 pub(crate) use waiting::{Question, Raised, Reply, Waiting, WaitingKind};

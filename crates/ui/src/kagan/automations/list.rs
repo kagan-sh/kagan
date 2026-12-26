@@ -5,7 +5,7 @@ use gpui::{
     ParentElement as _, Role, SharedString, StatefulInteractiveElement as _, Styled as _, Window,
     div, px, svg,
 };
-use kg_domain::{Automation, Thread, agent_mark, program_label};
+use kg_domain::{Automation, Project, ProjectId, agent_mark, program_label};
 use kg_kit::component::ActiveTheme as _;
 use kg_kit::component::menu::{PopupMenu, PopupMenuItem};
 use kg_kit::component::tooltip::Tooltip;
@@ -19,15 +19,42 @@ use crate::kagan::controls::control;
 use crate::theme::{SpaceStep, TypeScale as _, space};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
+use std::collections::HashMap;
 
 pub(super) fn body(page: &Page, window: &Window, cx: &mut Context<Page>) -> Vec<AnyElement> {
     if page.rows.is_empty() {
         return vec![empty(&page.empty_focus, cx)];
     }
+    let sidebar_threads = crate::HostClient::global(cx).sidebar(cx).threads;
+    let threads: super::runs::ThreadIndex = sidebar_threads
+        .iter()
+        .map(|thread| (&thread.id, thread))
+        .collect();
+    let project_names = project_names(&page.projects);
     page.rows
         .iter()
         .enumerate()
-        .map(|(index, automation)| row(page, automation, index > 0, window, cx))
+        .map(|(index, automation)| {
+            let project = project_names
+                .get(&automation.project_id)
+                .cloned()
+                .unwrap_or_else(|| automation.project_id.0.clone());
+            row(page, automation, index > 0, &threads, &project, window, cx)
+        })
+        .collect()
+}
+
+fn project_names(projects: &[Project]) -> HashMap<&ProjectId, String> {
+    let suffixes = crate::kagan::sidebar::parent_suffixes(projects);
+    projects
+        .iter()
+        .map(|project| {
+            let name = match suffixes.get(&project.id) {
+                Some(suffix) => format!("{} · {suffix}", project.name),
+                None => project.name.clone(),
+            };
+            (&project.id, name)
+        })
         .collect()
 }
 
@@ -50,6 +77,8 @@ fn row(
     page: &Page,
     automation: &Automation,
     after_another: bool,
+    threads: &super::runs::ThreadIndex,
+    project: &str,
     window: &Window,
     cx: &mut Context<Page>,
 ) -> AnyElement {
@@ -67,9 +96,7 @@ fn row(
         Ring::Outside
     };
     let fallback = cx.focus_handle();
-    let threads = threads(cx);
-    let project = page.project_name(&automation.project_id);
-    let said = sentence_text(automation, &project);
+    let said = sentence_text(automation, project);
     let mut face = h_flex()
         .id(ElementId::Name(format!("automation-{id}").into()))
         .key_context(ROW_CONTEXT)
@@ -115,10 +142,10 @@ fn row(
                             let said = said.clone();
                             move |window, cx| Tooltip::new(said.clone()).build(window, cx)
                         })
-                        .child(sentence::row(automation, &project, cx)),
+                        .child(sentence::row(automation, project, cx)),
                 ),
         )
-        .child(super::runs::constellation(automation, &threads, cx))
+        .child(super::runs::constellation(automation, threads, cx))
         .child(switch(
             automation,
             ring,
@@ -349,16 +376,12 @@ pub(super) fn menu(
     div()
         .id(ElementId::Name(format!("automation-menu-{id}").into()))
         .flex_shrink_0()
-        .child(
-            div()
-                .id(ElementId::Name(format!("automation-menu-{id}").into()))
-                .on_click(|_, _, cx| cx.stop_propagation())
-                .ui_report_as(Facts {
-                    focus: focus.cloned(),
-                    ..Facts::button(name)
-                })
-                .child(trigger),
-        )
+        .on_click(|_, _, cx| cx.stop_propagation())
+        .ui_report_as(Facts {
+            focus: focus.cloned(),
+            ..Facts::button(name)
+        })
+        .child(trigger)
         .into_any_element()
 }
 
@@ -375,10 +398,6 @@ fn action_item(id: &'static str, label: &'static str) -> PopupMenuItem {
         )
     })
     .accessibility_label(label)
-}
-
-fn threads(cx: &App) -> Vec<Thread> {
-    crate::HostClient::global(cx).sidebar(cx).threads
 }
 
 // The sentence as one string, for the row's reported value.

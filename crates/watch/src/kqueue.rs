@@ -10,10 +10,11 @@ use rustix::event::kqueue::{
 };
 use rustix::fs::{AtFlags, FileType, Mode, OFlags, fstat, openat, statat};
 
-use crate::source::{Filter, Folder, SourceEvent};
+use crate::source::{Filter, Folder, Snapshot, SourceEvent};
 
 const WAKE_IDENT: usize = 1;
 const SYNC_ATTEMPTS: usize = 4;
+const MAX_FILE_WATCHES: usize = 512;
 
 pub(crate) struct Platform {
     kq: OwnedFd,
@@ -91,19 +92,21 @@ impl Platform {
         id: u64,
         folder: &Folder,
         filter: &Filter,
+        entries: Option<&Snapshot>,
     ) -> io::Result<()> {
         if self.folders.contains_key(&id) {
-            return self.sync_folder(id, folder, filter);
+            return self.sync_folder(id, folder, filter, entries);
         }
         let fd = folder.dir.as_fd().as_raw_fd();
         let vnode = VnodeEvents::WRITE | VnodeEvents::DELETE | VnodeEvents::RENAME;
-        self.change(
+        self.apply(&[Event::new(
             EventFilter::Vnode {
                 vnode: fd,
                 flags: vnode,
             },
             EventFlags::ADD | EventFlags::CLEAR,
-        )?;
+            ptr::null_mut(),
+        )])?;
         self.folders.insert(
             id,
             FolderWatch {
@@ -111,7 +114,7 @@ impl Platform {
             },
         );
         self.folder_fds.insert(fd, id);
-        let result = self.sync_folder(id, folder, filter);
+        let result = self.sync_folder(id, folder, filter, entries);
         if result.is_err() {
             self.remove_folder(id);
         }
@@ -122,10 +125,13 @@ impl Platform {
         let Some(watch) = self.folders.remove(&id) else {
             return;
         };
+        let mut changes = Vec::new();
+        let mut retired = Vec::new();
         for (_, file) in watch.files {
             let fd = file.fd.as_raw_fd();
             self.file_fds.remove(&fd);
-            let _ = self.delete_event(fd);
+            changes.push(delete_event(fd));
+            retired.push(file.fd);
         }
         let folder_fd = self
             .folder_fds
@@ -133,8 +139,10 @@ impl Platform {
             .find_map(|(&fd, &folder)| (folder == id).then_some(fd));
         if let Some(fd) = folder_fd {
             self.folder_fds.remove(&fd);
-            let _ = self.delete_event(fd);
+            changes.push(delete_event(fd));
         }
+        let _ = self.apply(&changes);
+        drop(retired);
     }
 
     pub(crate) fn wait(&mut self, timeout: Option<Duration>) -> io::Result<Vec<SourceEvent>> {
@@ -167,11 +175,22 @@ impl Platform {
         Ok(out)
     }
 
-    fn sync_folder(&mut self, id: u64, folder: &Folder, filter: &Filter) -> io::Result<()> {
+    fn sync_folder(
+        &mut self,
+        id: u64,
+        folder: &Folder,
+        filter: &Filter,
+        entries: Option<&Snapshot>,
+    ) -> io::Result<()> {
         let names: BTreeSet<OsString> = match filter {
             Filter::Names(names) => names.clone(),
-            Filter::All => crate::host_fs::entry_names(folder)?.into_iter().collect(),
+            Filter::All => match entries {
+                Some(entries) => entries.keys().cloned().collect(),
+                None => crate::host_fs::entry_names(folder)?.into_iter().collect(),
+            },
         };
+        let mut changes = Vec::new();
+        let mut retired = Vec::new();
         let removed: Vec<OsString> = {
             let Some(watch) = self.folders.get_mut(&id) else {
                 return Ok(());
@@ -184,15 +203,24 @@ impl Platform {
                 .collect()
         };
         for name in removed {
-            self.remove_file(id, &name);
+            self.remove_file(id, &name, &mut changes, &mut retired);
         }
         for name in names {
-            self.sync_file(id, &folder.dir, &name)?;
+            self.sync_file(id, &folder.dir, &name, &mut changes, &mut retired)?;
         }
-        Ok(())
+        let result = self.apply(&changes);
+        drop(retired);
+        result
     }
 
-    fn sync_file(&mut self, id: u64, dir: &std::fs::File, name: &OsStr) -> io::Result<()> {
+    fn sync_file(
+        &mut self,
+        id: u64,
+        dir: &std::fs::File,
+        name: &OsStr,
+        changes: &mut Vec<Event>,
+        retired: &mut Vec<OwnedFd>,
+    ) -> io::Result<()> {
         for _ in 0..SYNC_ATTEMPTS {
             let current = statat(dir, name, AtFlags::SYMLINK_NOFOLLOW)
                 .ok()
@@ -209,14 +237,17 @@ impl Platform {
             if current == held {
                 return Ok(());
             }
+            if held.is_none() && self.file_fds.len() >= MAX_FILE_WATCHES {
+                return Ok(());
+            }
             let Some(current) = current else {
-                self.remove_file(id, name);
+                self.remove_file(id, name, changes, retired);
                 return Ok(());
             };
             if let Ok(stat) = statat(dir, name, AtFlags::SYMLINK_NOFOLLOW) {
                 let kind = FileType::from_raw_mode(stat.st_mode);
                 if !kind.is_file() && !kind.is_dir() {
-                    self.remove_file(id, name);
+                    self.remove_file(id, name, changes, retired);
                     return Ok(());
                 }
             }
@@ -224,7 +255,7 @@ impl Platform {
                 OFlags::from_bits_retain(u32::try_from(libc::O_EVTONLY).unwrap_or_default());
             let flags = OFlags::NOFOLLOW | OFlags::CLOEXEC | evonly;
             let Ok(fd) = openat(dir, name, flags, Mode::empty()) else {
-                self.remove_file(id, name);
+                self.remove_file(id, name, changes, retired);
                 return Ok(());
             };
             let Ok(stat) = fstat(&fd) else {
@@ -240,13 +271,14 @@ impl Platform {
                 | VnodeEvents::ATTRIBUTES
                 | VnodeEvents::DELETE
                 | VnodeEvents::RENAME;
-            self.change(
+            changes.push(Event::new(
                 EventFilter::Vnode {
                     vnode: raw,
                     flags: vnode,
                 },
                 EventFlags::ADD | EventFlags::CLEAR,
-            )?;
+                ptr::null_mut(),
+            ));
             let old = self.folders.get_mut(&id).and_then(|watch| {
                 watch.files.insert(
                     name.to_os_string(),
@@ -260,17 +292,24 @@ impl Platform {
             if let Some(old) = old {
                 let old_raw = old.fd.as_raw_fd();
                 self.file_fds.remove(&old_raw);
-                let _ = self.delete_event(old_raw);
+                changes.push(delete_event(old_raw));
+                retired.push(old.fd);
             }
             return Ok(());
         }
-        self.remove_file(id, name);
+        self.remove_file(id, name, changes, retired);
         Err(io::Error::other(
             "file kept changing while arming its watch",
         ))
     }
 
-    fn remove_file(&mut self, id: u64, name: &OsStr) {
+    fn remove_file(
+        &mut self,
+        id: u64,
+        name: &OsStr,
+        changes: &mut Vec<Event>,
+        retired: &mut Vec<OwnedFd>,
+    ) {
         let file = self
             .folders
             .get_mut(&id)
@@ -278,34 +317,31 @@ impl Platform {
         if let Some(file) = file {
             let fd = file.fd.as_raw_fd();
             self.file_fds.remove(&fd);
-            let _ = self.delete_event(fd);
+            changes.push(delete_event(fd));
+            retired.push(file.fd);
         }
     }
 
-    fn change(&self, filter: EventFilter, flags: EventFlags) -> io::Result<()> {
-        let event = Event::new(filter, flags, ptr::null_mut());
-        let changes = [event];
+    fn apply(&self, changes: &[Event]) -> io::Result<()> {
+        if changes.is_empty() {
+            return Ok(());
+        }
         let mut events: [std::mem::MaybeUninit<Event>; 0] = [];
-        // SAFETY: the kqueue descriptor is open and the change list holds one valid event.
-        let _ = unsafe { kevent(&self.kq, &changes, &mut events, Some(Duration::ZERO)) }?;
+        // SAFETY: the kqueue descriptor is open and the change list holds valid events.
+        let _ = unsafe { kevent(&self.kq, changes, &mut events, Some(Duration::ZERO)) }?;
         Ok(())
     }
+}
 
-    fn delete_event(&self, fd: RawFd) -> io::Result<()> {
-        let event = Event::new(
-            EventFilter::Vnode {
-                vnode: fd,
-                flags: VnodeEvents::empty(),
-            },
-            EventFlags::DELETE,
-            ptr::null_mut(),
-        );
-        let changes = [event];
-        let mut events: [std::mem::MaybeUninit<Event>; 0] = [];
-        // SAFETY: the kqueue descriptor is open and the change list names an event to remove.
-        let _ = unsafe { kevent(&self.kq, &changes, &mut events, Some(Duration::ZERO)) }?;
-        Ok(())
-    }
+fn delete_event(fd: RawFd) -> Event {
+    Event::new(
+        EventFilter::Vnode {
+            vnode: fd,
+            flags: VnodeEvents::empty(),
+        },
+        EventFlags::DELETE,
+        ptr::null_mut(),
+    )
 }
 
 fn file_id(stat: &rustix::fs::Stat) -> (u64, u64) {
@@ -341,7 +377,7 @@ mod tests {
     fn a_file_replaced_between_stat_and_open_is_still_watched() {
         let (dir, path, folder, names) = note_folder();
         let (mut platform, _wake) = new().unwrap();
-        platform.add_folder(0, &folder, &names).unwrap();
+        platform.add_folder(0, &folder, &names, None).unwrap();
 
         let replacement = dir.path().join("replacement.txt");
         fs::write(&replacement, "two").unwrap();
@@ -356,7 +392,7 @@ mod tests {
             fs::rename(&temp, &race_path).unwrap();
         }));
         fs::rename(&replacement, &path).unwrap();
-        platform.add_folder(0, &folder, &names).unwrap();
+        platform.add_folder(0, &folder, &names, None).unwrap();
         platform.after_stat = None;
 
         loop {
@@ -396,7 +432,7 @@ mod tests {
         }));
         let (sender, receiver) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
-            let result = platform.add_folder(0, &folder, &names);
+            let result = platform.add_folder(0, &folder, &names, None);
             let _ = sender.send((result, platform));
         });
         let Ok((result, platform)) = receiver.recv_timeout(Duration::from_secs(2)) else {
@@ -406,5 +442,41 @@ mod tests {
         assert!(result.is_err(), "sync_file reported success on exhaustion");
         assert!(platform.folders.is_empty());
         assert!(platform.file_fds.is_empty());
+    }
+
+    #[test]
+    fn filter_all_caps_per_file_descriptors() {
+        let dir = tempfile::tempdir().unwrap();
+        for index in 0..super::MAX_FILE_WATCHES + 8 {
+            fs::write(dir.path().join(format!("f{index}")), "x").unwrap();
+        }
+        let folder = Folder {
+            path: dir.path().to_path_buf(),
+            dir: File::open(dir.path()).unwrap(),
+        };
+        let (mut platform, _wake) = new().unwrap();
+        platform.add_folder(0, &folder, &Filter::All, None).unwrap();
+        assert_eq!(
+            platform.folders.get(&0).unwrap().files.len(),
+            super::MAX_FILE_WATCHES
+        );
+        assert_eq!(platform.file_fds.len(), super::MAX_FILE_WATCHES);
+    }
+
+    #[test]
+    fn filter_all_uses_the_supplied_snapshot_instead_of_rescanning() {
+        let (dir, _path, folder, _names) = note_folder();
+        fs::write(dir.path().join("second.txt"), "two").unwrap();
+        let full = crate::folder::snapshot(&folder);
+        assert_eq!(full.len(), 2);
+        let mut partial = full;
+        partial.remove(&OsString::from("second.txt"));
+        let (mut platform, _wake) = new().unwrap();
+        platform
+            .add_folder(0, &folder, &Filter::All, Some(&partial))
+            .unwrap();
+        let watched = &platform.folders.get(&0).unwrap().files;
+        assert_eq!(watched.len(), 1);
+        assert!(watched.contains_key(&OsString::from("note.txt")));
     }
 }

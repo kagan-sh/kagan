@@ -49,10 +49,7 @@ pub(crate) enum Width {
     Column,
 }
 
-pub(crate) fn elevation(cx: &App) -> Vec<BoxShadow> {
-    if !cx.theme().mode.is_dark() {
-        return Vec::new();
-    }
+pub(crate) fn elevation(_cx: &App) -> Vec<BoxShadow> {
     vec![
         BoxShadow::new(px(0.), px(6.), gpui::hsla(0., 0., 0., 0.28))
             .blur_radius(px(8.))

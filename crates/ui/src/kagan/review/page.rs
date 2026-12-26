@@ -7,12 +7,13 @@ use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 use gpui::prelude::FluentBuilder as _;
 use kg_kit::component::{ActiveTheme as _, h_flex};
+use std::collections::{BTreeMap, BTreeSet};
 
 use gpui::{
     AnyElement, Context, InteractiveElement as _, IntoElement, ParentElement as _,
     StatefulInteractiveElement as _, Styled as _, Window, div, px,
 };
-use kg_domain::{DiffOp, DiffScope, Op, OpResult};
+use kg_domain::{DiffOp, DiffScope, DiffStatus, Op, OpResult};
 
 impl Kagan {
     // The three segments are one shared segmented choice; each segment is its own named stop.
@@ -168,6 +169,22 @@ impl Kagan {
         }
     }
 
+    fn section_stats(&self) -> BTreeMap<String, (DiffStatus, u32, u32)> {
+        self.changes
+            .sections
+            .iter()
+            .flat_map(|section| {
+                let repo = (!self.changes.single).then_some(section.name.as_str());
+                section.files.iter().map(move |file| {
+                    (
+                        crate::kagan::changes::file_key(repo, &file.path),
+                        (file.status, file.added, file.removed),
+                    )
+                })
+            })
+            .collect()
+    }
+
     pub(in crate::kagan) fn validate_viewed(&mut self, cx: &mut Context<Self>) {
         if self.changes.viewed_checking != Some(false) {
             return;
@@ -175,13 +192,17 @@ impl Kagan {
         let Some(review) = self.screen.review() else {
             return;
         };
+        let current = self.section_stats();
+        let changed = changed_keys(&self.changes.viewed_snapshot, &current);
         let thread = review.thread.clone();
         let scope = review.scope;
         let worktree = review.worktree.clone();
+        let repo = review.repo.as_deref();
         let paths: Vec<String> = self
             .changes
-            .files(review.repo.as_deref())
+            .files(repo)
             .iter()
+            .filter(|file| changed.contains(&crate::kagan::changes::file_key(repo, &file.path)))
             .map(|file| file.path.clone())
             .collect();
         let checks: Vec<_> = paths
@@ -203,6 +224,7 @@ impl Kagan {
                 Some((key, mark, task))
             })
             .collect();
+        record_viewed(&mut self.changes.viewed_snapshot, repo, current);
         if checks.is_empty() {
             return;
         }
@@ -233,6 +255,7 @@ impl Kagan {
                     );
                     cx.notify();
                 }
+                this.validate_viewed(cx);
             });
         });
     }
@@ -307,4 +330,34 @@ impl Kagan {
         self.refresh_review(cx);
         cx.notify();
     }
+}
+
+pub(super) fn record_viewed(
+    snapshot: &mut BTreeMap<String, (DiffStatus, u32, u32)>,
+    repo: Option<&str>,
+    current: BTreeMap<String, (DiffStatus, u32, u32)>,
+) {
+    match repo {
+        Some(repo) => {
+            let prefix = format!("{repo}/");
+            snapshot.retain(|key, _| !key.starts_with(&prefix));
+            snapshot.extend(
+                current
+                    .into_iter()
+                    .filter(|(key, _)| key.starts_with(&prefix)),
+            );
+        }
+        None => *snapshot = current,
+    }
+}
+
+pub(super) fn changed_keys(
+    previous: &BTreeMap<String, (DiffStatus, u32, u32)>,
+    current: &BTreeMap<String, (DiffStatus, u32, u32)>,
+) -> BTreeSet<String> {
+    current
+        .iter()
+        .filter(|(key, stats)| previous.get(*key) != Some(*stats))
+        .map(|(key, _)| key.clone())
+        .collect()
 }

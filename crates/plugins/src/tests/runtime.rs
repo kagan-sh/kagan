@@ -70,6 +70,21 @@ fn shared_logs_escape_messages_and_resume_after_complete_lines() {
     assert!("unknown".parse::<crate::Level>().is_err());
 }
 
+#[cfg(unix)]
+#[test]
+fn writing_a_log_does_not_tighten_an_existing_folder_every_line() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let data = tempfile::tempdir().unwrap();
+    let id = PluginId("dev.test.mode".into());
+    let folder = kg_core::plugin_dir(data.path(), &id);
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o755)).unwrap();
+    crate::log(data.path(), &id, crate::Level::Info, "line").unwrap();
+    let mode = std::fs::metadata(&folder).unwrap().permissions().mode() & 0o777;
+    assert_eq!(mode, 0o755, "log changed an existing folder's mode");
+}
+
 #[test]
 fn the_log_queue_drops_messages_past_its_byte_budget() {
     let rt = tokio::runtime::Builder::new_current_thread()

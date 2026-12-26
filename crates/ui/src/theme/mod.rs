@@ -227,7 +227,7 @@ mod catalog;
 mod colors;
 pub(super) mod palette;
 mod tokens;
-mod watch;
+pub(crate) mod watch;
 
 pub(crate) use tokens::{FOCUS_WIDTH, disabled_ink, fixed, scrim};
 

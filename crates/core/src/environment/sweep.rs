@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::path::PathBuf;
 
 use kg_domain::{
@@ -9,7 +9,7 @@ use super::checkout::{Removing, Retirement};
 use crate::host::database::Result;
 use crate::workspace::{Workspace, WorkspaceHandle};
 
-pub(super) const GRACE: i64 = 10_000;
+pub(super) const GRACE: i64 = crate::workspace::GRACE;
 
 enum Next {
     Skip,
@@ -66,6 +66,11 @@ pub(crate) async fn sweep(handle: &WorkspaceHandle) -> Result<(bool, Vec<Retirem
     let at = handle.time()?;
     let mut changed = false;
     let archived_before = at.0.saturating_sub(GRACE);
+    let in_use: HashSet<&kg_domain::EnvironmentId> = records
+        .iter()
+        .filter(|thread| thread.archived_at.is_none())
+        .filter_map(|thread| thread.environment_id.as_ref())
+        .collect();
     let (retiring, dropped) =
         handle.update(|workspace, cx| workspace.release_archived(&records, archived_before, cx))?;
     for id in retiring {
@@ -91,9 +96,7 @@ pub(crate) async fn sweep(handle: &WorkspaceHandle) -> Result<(bool, Vec<Retirem
             }
             continue;
         }
-        let in_use = records.iter().any(|thread| {
-            thread.environment_id.as_ref() == Some(&environment.id) && thread.archived_at.is_none()
-        });
+        let in_use = in_use.contains(&environment.id);
         let next = handle
             .update(|workspace, _| advance(workspace, handle, &mut environment, in_use, at))?;
         let claim = match next {

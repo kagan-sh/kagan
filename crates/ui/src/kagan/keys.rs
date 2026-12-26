@@ -11,6 +11,8 @@ use gpui::{
 };
 use kg_core::{WorkspaceEvent, keymap_file};
 use kg_domain::{KeyPlatform, Keymap, SHORTCUTS, ShortcutScope};
+use kg_watch::{Folder, FolderEventKind, WatchId, Watcher};
+use std::path::{Path, PathBuf};
 
 use super::{settings, sidebar};
 use crate::HostClient;
@@ -323,44 +325,98 @@ pub(crate) fn install_keys(cx: &mut App) {
     });
 }
 
+struct KeymapWatch {
+    watcher: Watcher,
+    id: WatchId,
+}
+
+impl Drop for KeymapWatch {
+    fn drop(&mut self) {
+        let _ = self.watcher.unwatch(self.id);
+    }
+}
+
 // The keymap file is the store, so an edit outside the window lands without a restart. The file is
 // written by rename, so a reader never sees half of one.
 fn watch_keymap(cx: &mut App) -> Option<Task<()>> {
-    let path = keymap_file(&HostClient::global(cx).data_dir(cx)?);
+    let dir: PathBuf = HostClient::global(cx).data_dir(cx)?;
+    let path = keymap_file(&dir);
     Some(cx.spawn(async move |cx| {
-        let mut last = cx
-            .background_spawn({
-                let path = path.clone();
-                async move { file_stamp(&path) }
-            })
-            .await;
+        let watcher = Watcher::new();
+        let mut armed: Option<KeymapWatch> = None;
+        let mut watching_dir = true;
         loop {
-            cx.background_executor()
-                .timer(std::time::Duration::from_secs(2))
-                .await;
-            let now = cx
-                .background_spawn({
-                    let path = path.clone();
-                    async move { file_stamp(&path) }
+            let _ = armed.take();
+            let target = if watching_dir {
+                dir.clone()
+            } else {
+                let Some(parent) = dir.parent() else {
+                    return;
+                };
+                parent.to_path_buf()
+            };
+            let opened = cx
+                .background_spawn(async move {
+                    let root = crate::theme::watch::root_handle(&target)?;
+                    Folder::open(&root, Path::new(""), &target)
                 })
                 .await;
-            if now == last {
+            let folder = match opened {
+                Ok(folder) => folder,
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound && watching_dir => {
+                    watching_dir = false;
+                    continue;
+                }
+                Err(_) => return,
+            };
+            let (sender, events) = async_channel::unbounded();
+            let Ok(id) = watcher.clone().watch_folder(folder, move |event| {
+                let _ = sender.try_send(event);
+            }) else {
+                return;
+            };
+            armed = Some(KeymapWatch {
+                watcher: watcher.clone(),
+                id,
+            });
+            let exists = cx
+                .background_spawn({
+                    let dir = dir.clone();
+                    async move { dir.is_dir() }
+                })
+                .await;
+            if !watching_dir && exists {
+                watching_dir = true;
                 continue;
             }
-            last = now;
-            if cx
-                .update(|cx| HostClient::global(cx).reload_keymap(cx))
-                .is_err()
-            {
-                return;
+            while let Ok(event) = events.recv().await {
+                if watching_dir {
+                    if event.path == dir && event.kind == FolderEventKind::Removed {
+                        watching_dir = false;
+                        break;
+                    }
+                    if event.path == path
+                        && cx
+                            .update(|cx| HostClient::global(cx).reload_keymap(cx))
+                            .is_err()
+                    {
+                        return;
+                    }
+                } else if event.path == dir {
+                    let created = cx
+                        .background_spawn({
+                            let dir = dir.clone();
+                            async move { dir.is_dir() }
+                        })
+                        .await;
+                    if created {
+                        watching_dir = true;
+                        break;
+                    }
+                }
             }
         }
     }))
-}
-
-fn file_stamp(path: &std::path::Path) -> Option<(std::time::SystemTime, u64)> {
-    let metadata = std::fs::metadata(path).ok()?;
-    Some((metadata.modified().ok()?, metadata.len()))
 }
 
 #[cfg(test)]

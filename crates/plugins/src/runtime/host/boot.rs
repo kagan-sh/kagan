@@ -163,10 +163,8 @@ fn init_inner(
         return RuntimeTask::ready(Err(error));
     }
     spawn_dispatch(&host, incoming);
-    let listen_host = host.clone();
     let listen_weak = host.weak();
     host.spawn(async move {
-        let _host = listen_host;
         listen(events, listen_weak).await;
     })
     .detach();

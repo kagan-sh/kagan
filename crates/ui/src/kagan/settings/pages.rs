@@ -16,94 +16,22 @@ use super::row::{Group, group};
 use crate::kagan::settings::nav::state::Category;
 
 pub(super) fn groups(kagan: &Kagan, window: &mut Window, cx: &mut Context<Kagan>) -> Vec<Group> {
-    let prefs = kagan.prefs.read(cx);
-    let (agent, notify) = (prefs.agent_integration, prefs.notify);
-    let (confirm_archive, plugin_status) = (prefs.confirm_archive, prefs.plugin_status);
-    let (copy_on_select, links_in_tab) = (prefs.copy_on_select, prefs.links_in_tab);
-    let chat_links_in_tab = prefs.chat_links_in_browser;
-    let usage_limits = prefs.usage_limits;
-    let appearance = appearance_group(kagan, window, cx);
-    let mut out = vec![within(
-        agents(kagan, agent, notify, confirm_archive, window, cx),
+    let plugin_sections: Vec<Category> = plugin_entries(cx)
+        .into_iter()
+        .map(|(id, _)| Category::Plugin(id))
+        .collect();
+    let sections = [
         Category::General,
-    )];
-    // The Programs group follows Agents, as docs/look.md lists it; the door belongs with them.
-    if let Some(programs) = program_group(kagan, window, cx) {
-        out.push(within(programs, Category::General));
-    }
-    out.extend([
-        within(
-            super::general::archived_group(kagan, window, cx),
-            Category::General,
-        ),
-        within(branch_group(kagan, cx), Category::General),
-        within(
-            group(
-                "terminal",
-                "Terminal",
-                vec![flag_row(COPY_ON_SELECT_FLAG, copy_on_select, window, cx)],
-            ),
-            Category::General,
-        ),
-        within(
-            group(
-                "links",
-                "Links",
-                vec![
-                    flag_row(CHAT_LINKS_FLAG, chat_links_in_tab, window, cx),
-                    flag_row(TERMINAL_LINKS_FLAG, links_in_tab, window, cx),
-                ],
-            ),
-            Category::General,
-        ),
-        within(setup_guide_group(cx), Category::General),
-        within(super::command::group(kagan, cx), Category::General),
-        within(environment(kagan), Category::General),
-        within(appearance, Category::Appearance),
-    ]);
-    out.extend(
-        super::keyboard::groups(kagan, window, cx)
-            .into_iter()
-            .map(|group| within(group, Category::Keyboard)),
-    );
-    let installed = installed::group(kagan, window, cx);
-    let slots = Slot::ALL.map(|slot| super::slots::row(kagan, slot, window, cx));
-    out.push(within(installed, Category::Installed));
-    // The disclosure is the last row of the card above, so the machinery it opens sits next.
-    if kagan.settings.advanced {
-        out.push(within(indexes::group(kagan, cx), Category::Installed));
-    }
-    if let Some(suggested) = super::suggested::group(cx) {
-        out.push(within(suggested, Category::Installed));
-    }
-    out.push(within(
-        group(
-            "usage",
-            "Usage",
-            vec![flag_row(USAGE_FLAG, usage_limits, window, cx)],
-        ),
-        Category::General,
-    ));
-    out.push(within(
-        group(
-            "activity",
-            "Activity",
-            vec![flag_row(PLUGIN_STATUS_FLAG, plugin_status, window, cx)],
-        ),
+        Category::Appearance,
+        Category::Keyboard,
         Category::Installed,
-    ));
-    out.push(within(
-        group("slots", "Replace parts", slots.into()),
-        Category::Installed,
-    ));
-    out.push(within(
-        super::updates::group(kagan, window, cx),
         Category::Updates,
-    ));
-    for (id, _) in plugin_entries(cx) {
-        for group in plugins::groups(kagan, &id, window, cx) {
-            out.push(within(group, Category::Plugin(id.clone())));
-        }
+    ]
+    .into_iter()
+    .chain(plugin_sections);
+    let mut out = Vec::new();
+    for section in sections {
+        out.extend(section_groups(&section, kagan, window, cx));
     }
     headed(out)
 }
@@ -128,11 +56,6 @@ fn appearance_group(kagan: &Kagan, window: &mut Window, cx: &mut Context<Kagan>)
     appearance
 }
 
-fn within(mut group: Group, section: Category) -> Group {
-    group.section = section;
-    group
-}
-
 // A section with one group needs no heading: the section name already says it. A group that names
 // itself before the pass keeps its heading, because that name is not the section's. A group with
 // no name of its own, such as the Keyboard page's note when a filter hides every key, has none.
@@ -143,6 +66,90 @@ fn headed(mut out: Vec<Group>) -> Vec<Group> {
         out[index].headed = !out[index].title.is_empty() && (out[index].headed || groups > 1);
     }
     out
+}
+
+fn section_groups(
+    section: &Category,
+    kagan: &Kagan,
+    window: &mut Window,
+    cx: &mut Context<Kagan>,
+) -> Vec<Group> {
+    let prefs = kagan.prefs.read(cx);
+    let (agent, notify) = (prefs.agent_integration, prefs.notify);
+    let (confirm_archive, plugin_status) = (prefs.confirm_archive, prefs.plugin_status);
+    let (copy_on_select, links_in_tab) = (prefs.copy_on_select, prefs.links_in_tab);
+    let chat_links_in_tab = prefs.chat_links_in_browser;
+    let usage_limits = prefs.usage_limits;
+    let mut out = match section {
+        Category::General => {
+            let mut out = vec![
+                agents(kagan, agent, notify, confirm_archive, window, cx),
+                super::general::archived_group(kagan, window, cx),
+                branch_group(kagan, window, cx),
+                group(
+                    "terminal",
+                    "Terminal",
+                    vec![flag_row(COPY_ON_SELECT_FLAG, copy_on_select, window, cx)],
+                ),
+                group(
+                    "links",
+                    "Links",
+                    vec![
+                        flag_row(CHAT_LINKS_FLAG, chat_links_in_tab, window, cx),
+                        flag_row(TERMINAL_LINKS_FLAG, links_in_tab, window, cx),
+                    ],
+                ),
+                setup_guide_group(cx),
+                super::command::group(kagan, cx),
+                environment(kagan),
+                group(
+                    "usage",
+                    "Usage",
+                    vec![flag_row(USAGE_FLAG, usage_limits, window, cx)],
+                ),
+            ];
+            if let Some(programs) = program_group(kagan, window, cx) {
+                out.insert(1, programs);
+            }
+            out
+        }
+        Category::Appearance => vec![appearance_group(kagan, window, cx)],
+        Category::Keyboard => super::keyboard::groups(kagan, window, cx),
+        Category::Installed => {
+            let mut out = vec![installed::group(kagan, window, cx)];
+            if kagan.settings.advanced {
+                out.push(indexes::group(kagan, cx));
+            }
+            if let Some(suggested) = super::suggested::group(cx) {
+                out.push(suggested);
+            }
+            let slots = Slot::ALL.map(|slot| super::slots::row(kagan, slot, window, cx));
+            out.extend([
+                group(
+                    "activity",
+                    "Activity",
+                    vec![flag_row(PLUGIN_STATUS_FLAG, plugin_status, window, cx)],
+                ),
+                group("slots", "Replace parts", slots.into()),
+            ]);
+            out
+        }
+        Category::Updates => vec![super::updates::group(kagan, window, cx)],
+        Category::Plugin(id) => plugins::groups(kagan, id, window, cx),
+    };
+    for group in &mut out {
+        group.section = section.clone();
+    }
+    out
+}
+
+pub(super) fn groups_for(
+    section: &Category,
+    kagan: &Kagan,
+    window: &mut Window,
+    cx: &mut Context<Kagan>,
+) -> Vec<Group> {
+    headed(section_groups(section, kagan, window, cx))
 }
 
 pub(super) fn plugin_entries(cx: &App) -> Vec<(PluginId, String)> {

@@ -29,6 +29,7 @@ pub(crate) struct LayoutState {
     catalog: Catalog,
     dir: Option<PathBuf>,
     compact_rows: bool,
+    epoch: u64,
 }
 
 struct LayoutOwner(Entity<LayoutState>);
@@ -77,17 +78,50 @@ pub(crate) fn init(cx: &mut App) {
     let dir = HostClient::global(cx)
         .data_dir(cx)
         .map(|dir| dir.join("layouts"));
-    let (presets, skipped) = read_presets(dir.as_deref());
     let state = cx.new(|_| LayoutState {
-        catalog: Catalog {
-            presets,
-            skipped,
-            selected: None,
-        },
+        catalog: Catalog::default(),
         dir,
         compact_rows: false,
+        epoch: 0,
     });
-    cx.set_global(LayoutOwner(state));
+    cx.set_global(LayoutOwner(state.clone()));
+    reload(state, cx);
+}
+
+fn reload(entity: Entity<LayoutState>, cx: &mut App) {
+    let epoch = entity.update(cx, |state, _| {
+        state.epoch = state.epoch.wrapping_add(1);
+        state.epoch
+    });
+    let dir = entity.read(cx).dir.clone();
+    cx.spawn(async move |cx| {
+        let (presets, skipped) = cx
+            .background_spawn(async move { read_presets(dir.as_deref()) })
+            .await;
+        entity.update(cx, |state, cx| {
+            if state.epoch != epoch {
+                return;
+            }
+            let selected = state
+                .catalog
+                .selected
+                .clone()
+                .filter(|id| presets.iter().any(|entry| &entry.id == id));
+            if state.catalog.presets == presets
+                && state.catalog.skipped == skipped
+                && state.catalog.selected == selected
+            {
+                return;
+            }
+            state.catalog = Catalog {
+                presets,
+                skipped,
+                selected,
+            };
+            cx.notify();
+        });
+    })
+    .detach();
 }
 
 pub(crate) fn entity(cx: &mut App) -> Entity<LayoutState> {
@@ -100,31 +134,13 @@ fn owner(cx: &App) -> Option<Entity<LayoutState>> {
 }
 
 pub(crate) fn refresh(cx: &mut App) {
-    init(cx);
-    let Some(entity) = owner(cx) else {
+    if cx.try_global::<LayoutOwner>().is_none() {
+        init(cx);
         return;
-    };
-    let dir = entity.read(cx).dir.clone();
-    let (presets, skipped) = read_presets(dir.as_deref());
-    entity.update(cx, |state, cx| {
-        let selected = state
-            .catalog
-            .selected
-            .clone()
-            .filter(|id| presets.iter().any(|entry| &entry.id == id));
-        if state.catalog.presets == presets
-            && state.catalog.skipped == skipped
-            && state.catalog.selected == selected
-        {
-            return;
-        }
-        state.catalog = Catalog {
-            presets,
-            skipped,
-            selected,
-        };
-        cx.notify();
-    });
+    }
+    if let Some(entity) = owner(cx) {
+        reload(entity, cx);
+    }
 }
 
 pub(crate) fn catalog(cx: &App) -> Catalog {

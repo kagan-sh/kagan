@@ -4,7 +4,6 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use kg_core::http::{self, HttpError, RedirectLimit, Redirects, Request as HttpRequest, Resolver};
-use kg_domain::PluginId;
 use serde::Deserialize;
 use serde_json::json;
 use url::Url;
@@ -175,19 +174,13 @@ pub(crate) const DECLARATIONS: &str = "export function download(url: string, des
 pub(crate) fn module(
     network: &Arc<Network>,
     grant: &Grant,
-    data: &Path,
-    id: &PluginId,
-    secrets: &crate::secret::Store,
+    data: &Result<Arc<files::Root>, String>,
 ) -> HostModule {
     let grants = grant.powers.downloads.clone();
-    let root = match files::hold(data) {
-        Ok(root) => root,
-        Err(error) => {
-            secrets.note(id, crate::log::Level::Error, &error.to_string());
-            return HostModule::new("kagan/downloads").declarations(DECLARATIONS);
-        }
+    let Ok(root) = data else {
+        return HostModule::new("kagan/downloads").declarations(DECLARATIONS);
     };
-    let root = Arc::new(root);
+    let root = root.clone();
     let network = network.clone();
     HostModule::new("kagan/downloads")
         .declarations(DECLARATIONS)

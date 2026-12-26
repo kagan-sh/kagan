@@ -166,9 +166,12 @@ struct ScrollbarStateInner {
     horizontal_width: WidthAnimation,
 }
 
-impl Default for ScrollbarState {
-    fn default() -> Self {
-        let now = Instant::now();
+fn executor_now(cx: &gpui::App) -> Instant {
+    cx.background_executor().now()
+}
+
+impl ScrollbarState {
+    fn new(now: Instant) -> Self {
         Self(Rc::new(Cell::new(ScrollbarStateInner {
             hovered_axis: None,
             hovered_on_thumb: None,
@@ -556,7 +559,7 @@ impl ScrollbarState {
                     return;
                 }
                 inner.drag_update_scheduled = false;
-                inner.last_update = Instant::now();
+                inner.last_update = cx.background_executor().now();
                 state.set(inner);
                 cx.update(|_, cx| cx.notify(view)).ok();
             })
@@ -565,7 +568,7 @@ impl ScrollbarState {
 }
 
 impl ScrollbarStateInner {
-    fn with_drag_pos(&self, axis: Axis, pos: Point<Pixels>) -> Self {
+    fn drag_at(&self, axis: Axis, pos: Point<Pixels>, now: Instant) -> Self {
         let mut state = *self;
         if axis.is_vertical() {
             state.drag_pos.y = pos.y;
@@ -574,7 +577,7 @@ impl ScrollbarStateInner {
         }
 
         state.dragged_axis = Some(axis);
-        state.last_update = Instant::now();
+        state.last_update = now;
         state.drag_update_scheduled = false;
         state.drag_update_generation = state.drag_update_generation.wrapping_add(1);
         state
@@ -596,13 +599,11 @@ impl ScrollbarStateInner {
         state
     }
 
-    fn with_hovered_on_thumb(&self, axis: Option<Axis>) -> Self {
+    fn thumb_hover(&self, axis: Option<Axis>, now: Instant) -> Self {
         let mut state = *self;
         state.hovered_on_thumb = axis;
-        if self.is_scrollbar_visible() {
-            if axis.is_some() {
-                state.last_scroll_time = Some(Instant::now());
-            }
+        if self.is_scrollbar_visible(now) && axis.is_some() {
+            state.last_scroll_time = Some(now);
         }
         state
     }
@@ -630,8 +631,8 @@ impl ScrollbarStateInner {
         state
     }
 
-    fn is_scrollbar_visible(&self) -> bool {
-        self.dragged_axis.is_some() || self.visibility.sample(Instant::now()).opacity > 0.0
+    fn is_scrollbar_visible(&self, now: Instant) -> bool {
+        self.dragged_axis.is_some() || self.visibility.sample(now).opacity > 0.0
     }
 }
 
@@ -1359,12 +1360,11 @@ impl Element for Scrollbar {
             window.insert_hitbox(bounds, HitboxBehavior::Normal)
         });
 
+        let now = executor_now(cx);
         let state = window
-            .use_state(cx, |_, _| ScrollbarState::default())
+            .use_state(cx, |_, _| ScrollbarState::new(now))
             .read(cx)
             .clone();
-
-        let now = Instant::now();
         let base_theme = cx.theme();
         let mode = self.mode.unwrap_or(base_theme.scrollbar.mode());
         let motion = base_theme.scrollbar.motion();
@@ -1743,7 +1743,7 @@ impl Element for Scrollbar {
                                 if scroll_handle.offset() != state.get().last_scroll_offset {
                                     state.set(state.get().with_last_scroll(
                                         scroll_handle.offset(),
-                                        Some(Instant::now()),
+                                        Some(executor_now(cx)),
                                     ));
                                     cx.notify(view_id);
                                 }
@@ -1769,10 +1769,8 @@ impl Element for Scrollbar {
                                     return;
                                 }
                                 scroll_handle.start_drag();
-                                state.set(state.get().with_drag_pos(
-                                    axis,
-                                    event.start_position - thumb_bounds.origin,
-                                ));
+                                let pos = event.start_position - thumb_bounds.origin;
+                                state.set(state.get().drag_at(axis, pos, executor_now(cx)));
                             } else if state.get().dragged_axis != Some(axis) {
                                 return;
                             }
@@ -1786,13 +1784,13 @@ impl Element for Scrollbar {
                             }
                             if matches!(event.phase, TouchPhase::Ended | TouchPhase::Cancelled) {
                                 scroll_handle.end_drag();
-                                state.set(state.get().with_unset_drag_pos(Instant::now()));
+                                state.set(state.get().with_unset_drag_pos(executor_now(cx)));
                             }
                             window.prevent_default();
                             cx.stop_propagation();
                             if event.phase == TouchPhase::Moved {
                                 state.notify_drag(
-                                    Instant::now(),
+                                    executor_now(cx),
                                     max_fps_duration,
                                     view_id,
                                     window,
@@ -1825,7 +1823,7 @@ impl Element for Scrollbar {
                                         let pos = event.position - thumb_bounds.origin;
 
                                         scroll_handle.start_drag();
-                                        state.set(state.get().with_drag_pos(axis, pos));
+                                        state.set(state.get().drag_at(axis, pos, executor_now(cx)));
                                         // Active styling can change the inset or minimum length.
                                         // Keep the original grab point under the pointer on that frame.
                                         scroll_handle.set_offset(active_geometry.drag_offset(
@@ -1868,10 +1866,10 @@ impl Element for Scrollbar {
                             let bar_hovered = bar_hitbox.is_hovered(window);
                             if bar_hovered && need_hover_to_update {
                                 let hover_changed = state.get().hovered_axis != Some(axis);
-                                state.set(state.get().with_hovered(Some(axis), Instant::now()));
+                                state.set(state.get().with_hovered(Some(axis), executor_now(cx)));
                                 notify |= hover_changed;
                             } else if state.get().hovered_axis == Some(axis) {
-                                state.set(state.get().with_hovered(None, Instant::now()));
+                                state.set(state.get().with_hovered(None, executor_now(cx)));
                                 notify = true;
                             }
 
@@ -1881,12 +1879,13 @@ impl Element for Scrollbar {
                                 && thumb_bounds.contains(&event.position)
                             {
                                 if state.get().hovered_on_thumb != Some(axis) {
-                                    state.set(state.get().with_hovered_on_thumb(Some(axis)));
+                                    state
+                                        .set(state.get().thumb_hover(Some(axis), executor_now(cx)));
                                     notify = true;
                                 }
                             } else {
                                 if state.get().hovered_on_thumb == Some(axis) {
-                                    state.set(state.get().with_hovered_on_thumb(None));
+                                    state.set(state.get().thumb_hover(None, executor_now(cx)));
                                     notify = true;
                                 }
                             }
@@ -1909,7 +1908,7 @@ impl Element for Scrollbar {
                                 }
                                 if notify {
                                     state.notify_drag(
-                                        Instant::now(),
+                                        executor_now(cx),
                                         max_fps_duration,
                                         view_id,
                                         window,
@@ -1941,7 +1940,7 @@ impl Element for Scrollbar {
                                     scroll_handle.offset(),
                                 ));
                                 scroll_handle.end_drag();
-                                state.set(state.get().with_unset_drag_pos(Instant::now()));
+                                state.set(state.get().with_unset_drag_pos(executor_now(cx)));
                                 cx.notify(view_id);
                             }
                         }

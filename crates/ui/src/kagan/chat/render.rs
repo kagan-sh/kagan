@@ -1,9 +1,9 @@
 use crate::kagan::chat::view::{ChatView, Place};
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, App, Bounds, Context, InteractiveElement as _, IntoElement, MouseButton,
-    ParentElement as _, Pixels, Render, SharedString, StyleRefinement, Styled as _, Window, div,
-    px,
+    AnyElement, App, Bounds, Context, Focusable as _, InteractiveElement as _, IntoElement,
+    MouseButton, ParentElement as _, Pixels, Render, SharedString, StyleRefinement, Styled as _,
+    Window, div, px,
 };
 use kg_kit::component::ActiveTheme as _;
 use kg_kit::component::message_scroller::{MessageScroller, MessageScrollerState};
@@ -33,6 +33,13 @@ impl ChatView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        if self.frame.focus_prompt {
+            cx.defer_in(window, |this, window, cx| {
+                this.frame.focus_prompt = false;
+                let focus = this.prompt.read(cx).focus_handle(cx);
+                window.focus(&focus, cx);
+            });
+        }
         let answering = self.answering(cx);
         let running = self.running(cx);
         let body = match transcript {

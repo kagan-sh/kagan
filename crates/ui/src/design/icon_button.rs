@@ -8,7 +8,7 @@ use kg_kit::component::button::{Button, ButtonVariants as _};
 use kg_kit::component::menu::{DropdownMenu as _, PopupMenu};
 use kg_kit::component::{Disableable as _, Icon, Selectable as _, Sizable as _};
 
-use crate::design::{palette_tokens, token_color};
+use crate::design::disabled_ink;
 
 type Pressed = dyn Fn(&ClickEvent, &mut Window, &mut App);
 type Menu = dyn Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static;
@@ -151,7 +151,7 @@ impl RenderOnce for IconButton {
             button = button
                 .disabled(true)
                 .tooltip(reason)
-                .text_color(token_color(palette_tokens(cx).muted));
+                .text_color(disabled_ink(cx));
         }
         button = match self.kind {
             Kind::Quiet => button.ghost(),

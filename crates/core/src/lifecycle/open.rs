@@ -110,6 +110,7 @@ fn open_inner(
             updater,
             saved_programs: Vec::new(),
             saved_icons: BTreeMap::new(),
+            saved_icon_stamps: BTreeMap::new(),
             keymap: kg_domain::Keymap::default(),
             keymap_error: None,
             plugins: None,
@@ -121,6 +122,7 @@ fn open_inner(
             ui: None,
             requests,
             refresh: crate::workspace::refresh::Refresh::default(),
+            archived_purge_at: None,
             bus,
             snapshot_generation: 0,
             snapshot: std::sync::Mutex::new(None),
@@ -197,6 +199,22 @@ async fn sweep_each_second(weak: WeakWorkspace, runtime: &Runtime) {
         let Ok(workspace) = weak.upgrade() else {
             break;
         };
+        let Ok((transition, purge)) = workspace.read(|workspace, _| {
+            let now = workspace.clock_now();
+            let has_archived = workspace
+                .threads
+                .values()
+                .any(|thread| thread.record.archived_at.is_some());
+            (
+                workspace.sweep_due(now),
+                has_archived && workspace.archive_purge_due(now),
+            )
+        }) else {
+            break;
+        };
+        if !transition && !purge {
+            continue;
+        }
         // The next sweep waits for this reply, so sweeps never pile up.
         if workspace.submit(Request::Sweep).await.is_err() {
             break;

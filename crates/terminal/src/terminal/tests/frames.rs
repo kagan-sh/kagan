@@ -308,3 +308,16 @@ fn a_change_sends_one_wake_until_it_is_taken() {
     shared.feed(b"c");
     assert_eq!(wakes.load(Ordering::Acquire), 2);
 }
+
+#[cfg(unix)]
+#[test]
+fn reading_the_title_does_not_wait_for_the_screen() {
+    let terminal = Terminal::spawn(shell_launch(), 80, 24).unwrap();
+    let reap = Reap(terminal.process_id());
+    let shared = terminal.view.shared.clone();
+    let held = lock(&shared.screen);
+    let title = within(Duration::from_secs(2), move || terminal.title());
+    drop(held);
+    drop(reap);
+    assert_eq!(title, Some(None));
+}

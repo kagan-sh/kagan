@@ -1,7 +1,48 @@
 use crate::{design::prose, kagan::chat::part::diff::DiffBody};
 use gpui::{ImageSource, SharedString};
-use kg_domain::{Attachment, Role, Timestamp, ToolCall, TurnOutcome};
-use std::rc::Rc;
+use kg_domain::{Attachment, Role, ThreadId, Timestamp, ToolCall, TurnOutcome};
+use std::{ops::Range, rc::Rc};
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(in crate::kagan::chat) enum Fold {
+    Ignored,
+    Dirty(Range<usize>),
+}
+
+#[derive(Clone, Copy, Debug)]
+pub(in crate::kagan::chat) enum Boundary {
+    TurnStarted,
+    RunEnded(Timestamp),
+    TurnEnded(TurnOutcome, Timestamp),
+}
+
+impl Boundary {
+    pub(in crate::kagan::chat) fn of(event: &kg_domain::Event) -> Option<Self> {
+        use kg_domain::EventKind;
+        match &event.kind {
+            EventKind::TurnStarted => Some(Self::TurnStarted),
+            EventKind::TurnEnded { outcome, .. } => Some(Self::TurnEnded(*outcome, event.at)),
+            EventKind::Message {
+                role: Role::User, ..
+            }
+            | EventKind::Notice { .. }
+            | EventKind::Answered { .. } => Some(Self::RunEnded(event.at)),
+            _ => None,
+        }
+    }
+}
+
+pub(super) fn merge_range(
+    left: Option<Range<usize>>,
+    right: Option<Range<usize>>,
+) -> Option<Range<usize>> {
+    match (left, right) {
+        (Some(a), Some(b)) => Some(a.start.min(b.start)..a.end.max(b.end)),
+        (Some(a), None) => Some(a),
+        (None, Some(b)) => Some(b),
+        (None, None) => None,
+    }
+}
 
 // id is the seq of the first event the row came from, so it is stable across appends.
 #[derive(Clone, Debug)]
@@ -21,14 +62,15 @@ pub(in crate::kagan::chat) enum RowKey {
 pub(in crate::kagan::chat) enum RowKind {
     Message {
         role: Role,
-        text: String,
-        shared: SharedString,
+        text: SharedString,
+        buffered: String,
         message_id: Option<String>,
         staged: Vec<Staged>,
-        at: Timestamp,
         // What the text's last block is, taken when it arrives: reading it in a frame would parse
         // the whole message again on every frame.
         ending: prose::Ending,
+        refs: Vec<ThreadId>,
+        clock: SharedString,
     },
     Thought(Box<ThoughtRow>),
     Work(Box<ToolRow>),

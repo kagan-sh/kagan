@@ -55,8 +55,14 @@ pub(crate) fn follow(
 pub(crate) fn screen_hash(grid: &Grid) -> u64 {
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
     for line in &grid.lines {
-        let text: String = line.iter().map(|cell| cell.c).collect();
-        text.trim_end().hash(&mut hasher);
+        let end = line
+            .iter()
+            .rposition(|cell| !cell.c.is_whitespace())
+            .map_or(0, |index| index + 1);
+        end.hash(&mut hasher);
+        for cell in &line[..end] {
+            cell.c.hash(&mut hasher);
+        }
     }
     hasher.finish()
 }
@@ -134,7 +140,10 @@ pub(crate) fn note_submit(
     let screen = workspace
         .shown(id)
         .and_then(|shown| shown.running())
-        .map_or(0, |terminal| screen_hash(&terminal.view().grid()));
+        .map_or(0, |terminal| {
+            let grid = terminal.view().grid_arc();
+            screen_hash(&grid)
+        });
     WorkspaceCx::thread_mut(workspace, id, |thread| {
         thread.turn.apply(Signal::Submit { screen }, now);
     });

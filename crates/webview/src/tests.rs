@@ -10,6 +10,19 @@ use crate::view::visible_bounds;
 use crate::{WebViewBuilder, builder::painted_background};
 
 #[test]
+fn origin_of_reads_the_host_for_shared_protocol_routing() {
+    assert_eq!(
+        crate::request::origin_of("kagan-plugin://dev.test.board/page.html"),
+        Some("dev.test.board")
+    );
+    assert_eq!(
+        crate::request::origin_of("kagan-plugin://dev.test.board"),
+        Some("dev.test.board")
+    );
+    assert_eq!(crate::request::origin_of("no scheme"), None);
+}
+
+#[test]
 fn a_page_paints_its_background_until_its_content_arrives() {
     let builder = WebViewBuilder::new().with_background_color([0x22, 0x26, 0x2f, 0xff]);
     assert_eq!(
@@ -303,29 +316,11 @@ mod macos {
 
     #[test]
     fn a_scheme_task_without_a_url_fails() {
-        use std::cell::Cell;
-
         use objc2_foundation::NSURLRequest;
-
-        use crate::{Request, Response};
 
         let request = NSURLRequest::new();
         assert!(request.URL().is_none());
-        let handler = |_request: Request| Response::new(200, Vec::new(), Vec::new());
-        let failed = Cell::new(false);
-        crate::macos::scheme::start_scheme_task(
-            &handler,
-            &request,
-            |_, _| panic!("a task with no URL got a response"),
-            |error| {
-                assert_eq!(error.domain().to_string(), "kagan");
-                failed.set(true);
-            },
-        );
-        assert!(
-            failed.get(),
-            "a scheme task with no URL was left unfinished"
-        );
+        assert!(crate::macos::scheme::scheme_request(&request).is_none());
     }
 }
 

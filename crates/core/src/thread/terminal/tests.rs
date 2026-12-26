@@ -160,3 +160,44 @@ fn releasing_a_run_with_no_extra_terminal_ends_none() {
     let mut run = super::Run::default();
     assert!(!run.release());
 }
+
+#[test]
+fn the_screen_hash_ignores_trailing_whitespace_and_styles() {
+    use kg_terminal::{Cell, Color, Grid, Weight, ZeroWidth};
+    let cell = |c: char| Cell {
+        c,
+        zerowidth: ZeroWidth::default(),
+        fg: Color::Foreground,
+        bg: Color::Background,
+        weight: Weight::Normal,
+        italic: false,
+        underline: false,
+        strikeout: false,
+    };
+    let grid = |lines: &[&str]| Grid {
+        lines: lines
+            .iter()
+            .map(|line| line.chars().map(cell).collect())
+            .collect(),
+        ..Grid::default()
+    };
+    let plain = grid(&["hello", "world"]);
+    let spaced = grid(&["hello   ", "world  "]);
+    assert_eq!(
+        super::turn::screen_hash(&plain),
+        super::turn::screen_hash(&spaced)
+    );
+
+    let mut styled = plain.clone();
+    styled.lines[0][0].weight = Weight::Bold;
+    styled.lines[0][0].fg = Color::Ansi(kg_terminal::Ansi::Red);
+    assert_eq!(
+        super::turn::screen_hash(&plain),
+        super::turn::screen_hash(&styled)
+    );
+
+    assert_ne!(
+        super::turn::screen_hash(&grid(&["ab", "c"])),
+        super::turn::screen_hash(&grid(&["a", "bc"]))
+    );
+}

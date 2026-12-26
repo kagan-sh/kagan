@@ -145,7 +145,26 @@ fn host_status_reports_stopped_and_running() {
         std::fs::remove_file(&unit).unwrap();
     }
 
-    let _listener = UnixListener::bind(&socket).unwrap();
+    let listener = UnixListener::bind(&socket).unwrap();
+    let server = thread::spawn(move || {
+        for _ in 0..2 {
+            let (stream, _) = listener.accept().unwrap();
+            let mut reader = BufReader::new(stream.try_clone().unwrap());
+            let mut line = String::new();
+            reader.read_line(&mut line).unwrap();
+            let hello = ServerHello {
+                protocol: PROTOCOL_VERSION,
+                host_id: "mock".into(),
+                version: "1".into(),
+                capabilities: Vec::new(),
+            };
+            let mut out = encode_line(&hello).unwrap();
+            out.push('\n');
+            let mut writer = stream;
+            writer.write_all(out.as_bytes()).unwrap();
+            writer.flush().unwrap();
+        }
+    });
     let running = run(&["host", "status", "--json"]);
     let value: Value = serde_json::from_slice(&running.stdout).unwrap();
     assert_eq!(value["running"], true);
@@ -155,6 +174,37 @@ fn host_status_reports_stopped_and_running() {
         "{}",
         String::from_utf8_lossy(&human.stdout)
     );
+    server.join().unwrap();
+}
+
+#[cfg(unix)]
+#[test]
+fn host_status_reports_a_hung_socket_as_stopped() {
+    use std::os::unix::fs::PermissionsExt as _;
+    use std::os::unix::net::UnixListener;
+    use std::sync::mpsc;
+
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o700)).unwrap();
+    let home = dir.path().join("home");
+    std::fs::create_dir(&home).unwrap();
+    let data = dir.path().join("data");
+    let socket = dir.path().join("kg.sock");
+    let listener = UnixListener::bind(&socket).unwrap();
+    let (release, held) = mpsc::channel::<()>();
+    let server = thread::spawn(move || {
+        let (_stream, _) = listener.accept().unwrap();
+        let _ = held.recv();
+    });
+    let output = kg(&["host", "status", "--json"], &home, Some(&data))
+        .env("KG_SOCKET", &socket)
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    let value: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(value["running"], false);
+    drop(release);
+    server.join().unwrap();
 }
 
 #[cfg(unix)]
@@ -211,6 +261,76 @@ fn host_run_removes_its_socket_on_sigterm() {
     };
     assert!(status.success(), "{status}");
     assert!(!socket.exists(), "kg.sock was left behind");
+}
+
+#[cfg(unix)]
+#[test]
+fn host_run_is_gpui_free_and_never_opens_a_window() {
+    use std::{
+        os::unix::fs::PermissionsExt as _,
+        process::{Child, Stdio},
+        time::{Duration, Instant},
+    };
+
+    struct App(Child);
+
+    impl Drop for App {
+        fn drop(&mut self) {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o700)).unwrap();
+    let data = dir.path().join("data");
+    let socket = data.join("kg.sock");
+    let _app = App(kg(&["host", "run"], dir.path(), Some(&data))
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap());
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while !socket.exists() {
+        assert!(
+            Instant::now() < deadline,
+            "kg host run never opened {}",
+            socket.display()
+        );
+        thread::sleep(Duration::from_millis(50));
+    }
+    let open = kg(&["open"], dir.path(), Some(&data)).output().unwrap();
+    assert!(
+        open.status.success(),
+        "{}",
+        String::from_utf8_lossy(&open.stderr)
+    );
+    let snapshot = kg(&["ui", "snapshot", "--json"], dir.path(), Some(&data))
+        .output()
+        .unwrap();
+    assert!(
+        !snapshot.status.success(),
+        "headless opened a window: {}",
+        String::from_utf8_lossy(&snapshot.stdout)
+    );
+    let value: Value = serde_json::from_slice(&snapshot.stdout).unwrap();
+    assert_eq!(value["error"]["kind"], "failed");
+    assert!(
+        value["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("needs a kagan window"),
+        "{value}"
+    );
+    let status = kg(&["status", "--json"], dir.path(), Some(&data))
+        .output()
+        .unwrap();
+    assert!(
+        status.status.success(),
+        "the headless host stopped after window commands: {}",
+        String::from_utf8_lossy(&status.stderr)
+    );
 }
 
 fn must<T, E: std::fmt::Display>(result: Result<T, E>, what: &str) -> T {

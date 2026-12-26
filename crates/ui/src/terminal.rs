@@ -1,5 +1,6 @@
 use crate::terminal::events::{TerminalEvent, share_copy};
 use crate::theme::{SpaceStep, TypeScale as _, space, terminal_color};
+mod glyphs;
 mod keys;
 mod mouse;
 mod pointer;
@@ -7,16 +8,16 @@ mod pointer;
 use std::sync::Arc;
 
 use gpui::{
-    App, AppContext as _, BorderStyle, Bounds, Context, Entity, EventEmitter, FocusHandle,
-    Focusable, Font, FontStyle, FontWeight, InteractiveElement as _, IntoElement, KeyDownEvent,
-    MouseButton, ParentElement as _, Pixels, Render, Role, ShapedLine, SharedString,
-    StrikethroughStyle, Styled as _, Subscription, Task, TextAlign, TextRun, UnderlineStyle,
-    Window, actions, canvas, div, fill, outline, point, px, size,
+    App, AppContext as _, BorderStyle, Bounds, Context, CursorStyle, ElementId, Entity,
+    EventEmitter, FocusHandle, Focusable, Font, InteractiveElement as _, IntoElement, KeyDownEvent,
+    MouseButton, ParentElement as _, Pixels, Render, Role, Styled as _, Subscription, Task, Window,
+    actions, canvas, div, fill, outline, point, px, size,
 };
-use kg_core::{Cell, Color, Grid, Weight, WorkspaceEvent};
-use kg_domain::{Op, TERMINAL_COLS, TERMINAL_ROWS, TerminalColors, ThreadId, ThreadOp};
+use kg_core::{Grid, WorkspaceEvent};
+use kg_domain::{Op, TERMINAL_COLS, TERMINAL_ROWS, ThreadId, ThreadOp};
 use kg_kit::component::ActiveTheme as _;
 
+use crate::terminal::glyphs::{Glyphs, background_spans};
 use crate::terminal::pointer::state::{Geometry, Pointer};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
@@ -40,62 +41,10 @@ fn is_new_fit(sent: Option<(u16, u16)>, cols: u16, rows: u16) -> bool {
     fits_program(cols, rows) && sent != Some((cols, rows))
 }
 
-struct Glyphs {
-    grid: Arc<Grid>,
-    font: Font,
-    font_size: Pixels,
-    terminal: TerminalColors,
-    cell_width: Pixels,
-    lines: Vec<Option<ShapedLine>>,
-    text: String,
-    styles: Vec<(usize, Style)>,
-    text_runs: Vec<TextRun>,
-}
-
-impl Glyphs {
-    fn new(
-        grid: &Arc<Grid>,
-        font: &Font,
-        font_size: Pixels,
-        terminal: TerminalColors,
-        cell_width: Pixels,
-    ) -> Self {
-        Self {
-            grid: Arc::clone(grid),
-            font: font.clone(),
-            font_size,
-            terminal,
-            cell_width,
-            lines: vec![None; grid.lines.len()],
-            text: String::new(),
-            styles: Vec::new(),
-            text_runs: Vec::new(),
-        }
-    }
-
-    fn reuse(
-        &mut self,
-        grid: &Arc<Grid>,
-        font: &Font,
-        font_size: Pixels,
-        terminal: &TerminalColors,
-        cell_width: Pixels,
-    ) {
-        let same = Arc::ptr_eq(&self.grid, grid)
-            && self.font_size == font_size
-            && self.font == *font
-            && self.terminal == *terminal
-            && self.cell_width == cell_width;
-        if same {
-            return;
-        }
-        self.grid = Arc::clone(grid);
-        self.font = font.clone();
-        self.font_size = font_size;
-        self.terminal = *terminal;
-        self.cell_width = cell_width;
-        self.lines.clear();
-        self.lines.resize(grid.lines.len(), None);
+fn scoped_id(terminal: Option<u32>, name: &'static str) -> ElementId {
+    match terminal {
+        None => ElementId::Name(name.into()),
+        Some(number) => ElementId::NamedInteger(name.into(), u64::from(number) + 1),
     }
 }
 
@@ -108,6 +57,8 @@ pub(crate) struct TerminalView {
     font_size: u8,
     focus: FocusHandle,
     pointer: Pointer,
+    copy_on_select: bool,
+    hover_link: Option<String>,
     _screens: Subscription,
     notice: Option<String>,
     held: Option<(String, async_channel::Sender<bool>)>,
@@ -124,14 +75,16 @@ impl TerminalView {
         font_size: u8,
         cx: &mut Context<Self>,
     ) -> Self {
-        let screens = crate::HostClient::global(cx).subscribe_workspace(cx, |this, event, cx| {
-            if let WorkspaceEvent::Screen(id, terminal) = event
-                && *id == this.thread
-                && *terminal == this.terminal
-            {
-                this.refresh(cx);
-            }
-        });
+        let screens =
+            crate::HostClient::global(cx).subscribe_workspace(cx, |this, event, cx| match event {
+                WorkspaceEvent::Screen(id, terminal)
+                    if *id == this.thread && *terminal == this.terminal =>
+                {
+                    this.refresh(cx);
+                }
+                WorkspaceEvent::Changed => Self::refresh_copy_on_select(cx),
+                _ => {}
+            });
         let mut this = Self {
             thread,
             terminal,
@@ -144,9 +97,12 @@ impl TerminalView {
                 geometry: None,
                 held: None,
                 selecting: false,
+                dragged: false,
                 last: None,
                 wheel: px(0.),
             },
+            copy_on_select: true,
+            hover_link: None,
             _screens: screens,
             notice: None,
             held: None,
@@ -154,6 +110,7 @@ impl TerminalView {
             reads: 0,
         };
         this.refresh(cx);
+        Self::refresh_copy_on_select(cx);
         this
     }
 
@@ -376,48 +333,55 @@ impl TerminalView {
             .pt(px(space(SpaceStep::Sm, cx)))
             .pb(px(space(SpaceStep::Sm, cx)))
             .child(
-                div().id("terminal-grid").ui_container().size_full().child(
-                    canvas(
-                        move |bounds, window, cx| {
-                            let cell = cell_size(&font, font_size, window);
-                            let (cols, rows) = dimensions(bounds.size, cell);
-                            view.update(cx, |view, cx| {
-                                view.pointer.geometry = Some(Geometry {
-                                    origin: bounds.origin,
-                                    cell,
+                div()
+                    .id(scoped_id(self.terminal, "terminal-grid"))
+                    .ui_container()
+                    .size_full()
+                    .child(
+                        canvas(
+                            move |bounds, window, cx| {
+                                let cell = cell_size(&font, font_size, window);
+                                let (cols, rows) = dimensions(bounds.size, cell);
+                                view.update(cx, |view, cx| {
+                                    view.pointer.geometry = Some(Geometry {
+                                        origin: bounds.origin,
+                                        cell,
+                                    });
+                                    view.fit(cols, rows, cx);
                                 });
-                                view.fit(cols, rows, cx);
-                            });
-                            (font, cell)
-                        },
-                        move |bounds, (font, cell), window, cx| {
-                            paint(&grid, bounds, cell, window, cx);
-                            if draws_cursor(live, grid.cursor.is_some())
-                                && let Some(cursor) = grid.cursor
-                            {
-                                let origin = bounds.origin
-                                    + point(
-                                        cell.width * steps(cursor.column),
-                                        cell.height * steps(cursor.line),
+                                (font, cell)
+                            },
+                            move |bounds, (font, cell), window, cx| {
+                                paint(&grid, bounds, cell, window, cx);
+                                if paint_view.read(cx).hover_link.is_some() {
+                                    window.set_window_cursor_style(CursorStyle::PointingHand);
+                                }
+                                if draws_cursor(live, grid.cursor.is_some())
+                                    && let Some(cursor) = grid.cursor
+                                {
+                                    let origin = bounds.origin
+                                        + point(
+                                            cell.width * steps(cursor.column),
+                                            cell.height * steps(cursor.line),
+                                        );
+                                    let bounds = Bounds::new(origin, cell);
+                                    let color = crate::theme::cursor_color(cx)
+                                        .opacity(crate::design::alpha::CURSOR_REST);
+                                    window.paint_quad(
+                                        if focus.is_focused(window) && window.is_window_active() {
+                                            fill(bounds, color)
+                                        } else {
+                                            outline(bounds, color, BorderStyle::Solid)
+                                        },
                                     );
-                                let bounds = Bounds::new(origin, cell);
-                                let color = crate::theme::cursor_color(cx)
-                                    .opacity(crate::design::alpha::CURSOR_REST);
-                                window.paint_quad(
-                                    if focus.is_focused(window) && window.is_window_active() {
-                                        fill(bounds, color)
-                                    } else {
-                                        outline(bounds, color, BorderStyle::Solid)
-                                    },
-                                );
-                            }
-                            paint_view.update(cx, |terminal, cx| {
-                                terminal.paint_glyphs(&grid, bounds, &font, cell, window, cx);
-                            });
-                        },
-                    )
-                    .size_full(),
-                ),
+                                }
+                                paint_view.update(cx, |terminal, cx| {
+                                    terminal.paint_glyphs(&grid, bounds, &font, cell, window, cx);
+                                });
+                            },
+                        )
+                        .size_full(),
+                    ),
             )
     }
 }
@@ -432,7 +396,7 @@ impl Render for TerminalView {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let view = cx.entity();
         div()
-            .id("terminal")
+            .id(scoped_id(self.terminal, "terminal"))
             .ui_observe_as(Facts {
                 role: Role::Terminal,
                 focus: Some(self.focus.clone()),
@@ -460,23 +424,35 @@ impl Render for TerminalView {
             .on_mouse_up_out(MouseButton::Right, cx.listener(Self::mouse_up))
             .on_mouse_move(cx.listener(Self::mouse_move))
             .on_scroll(cx.listener(Self::scrolled))
+            .on_mouse_exit(cx.listener(Self::mouse_exit))
             .child(self.screen(view, cx))
             .children(self.notice.as_ref().map(|notice| {
-                div()
-                    .id("terminal-notice")
-                    .ui_container()
-                    .absolute()
-                    .bottom_0()
-                    .left_0()
-                    .right_0()
-                    .px(px(space(SpaceStep::Lg, cx)))
-                    .py(px(space(SpaceStep::Sm, cx)))
-                    .bg(cx.theme().muted)
-                    .type_caption(cx)
-                    .text_color(cx.theme().muted_foreground)
-                    .child(format!("Not sent: {notice}."))
+                bottom_banner(
+                    scoped_id(self.terminal, "terminal-notice"),
+                    format!("Not sent: {notice}."),
+                    cx,
+                )
+            }))
+            .children(self.hover_link.as_ref().map(|link| {
+                bottom_banner(scoped_id(self.terminal, "terminal-link"), link.clone(), cx)
             }))
     }
+}
+
+fn bottom_banner(id: ElementId, text: String, cx: &App) -> impl IntoElement {
+    div()
+        .id(id)
+        .ui_container()
+        .absolute()
+        .bottom_0()
+        .left_0()
+        .right_0()
+        .px(px(space(SpaceStep::Lg, cx)))
+        .py(px(space(SpaceStep::Sm, cx)))
+        .bg(cx.theme().muted)
+        .type_caption(cx)
+        .text_color(cx.theme().muted_foreground)
+        .child(text)
 }
 
 pub(super) fn dispatch(op: ThreadOp, cx: &mut App) {
@@ -520,110 +496,6 @@ pub(super) fn steps(count: usize) -> f32 {
     f32::from(u16::try_from(count).unwrap_or(u16::MAX))
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct Style {
-    fg: Color,
-    weight: Weight,
-    italic: bool,
-    underline: bool,
-    strikeout: bool,
-}
-
-impl Style {
-    fn of(cell: &Cell) -> Self {
-        Self {
-            fg: cell.fg,
-            weight: cell.weight,
-            italic: cell.italic,
-            underline: cell.underline,
-            strikeout: cell.strikeout,
-        }
-    }
-}
-
-#[cfg(test)]
-fn runs(line: &[Cell]) -> (String, Vec<(usize, Style)>) {
-    let mut text = String::new();
-    let mut styles = Vec::new();
-    runs_into(line, &mut text, &mut styles);
-    (text, styles)
-}
-
-fn runs_into(line: &[Cell], text: &mut String, styles: &mut Vec<(usize, Style)>) {
-    text.clear();
-    text.reserve(
-        line.iter()
-            .map(|cell| 1 + cell.zerowidth.len())
-            .sum::<usize>(),
-    );
-    styles.clear();
-    styles.reserve(line.len());
-    for cell in line {
-        let start = text.len();
-        text.push(cell.c);
-        for extra in cell.zerowidth.iter() {
-            text.push(extra);
-        }
-        let len = text.len() - start;
-        let style = Style::of(cell);
-        match styles.last_mut() {
-            Some((run, last)) if *last == style => *run += len,
-            _ => styles.push((len, style)),
-        }
-    }
-}
-
-fn backgrounds(line: &[Cell]) -> Vec<(usize, usize, Color)> {
-    let mut spans: Vec<(usize, usize, Color)> = Vec::new();
-    for (column, cell) in line.iter().enumerate() {
-        if cell.bg == Color::Background {
-            continue;
-        }
-        match spans.last_mut() {
-            Some((start, len, color)) if *color == cell.bg && *start + *len == column => {
-                *len += 1;
-            }
-            _ => spans.push((column, 1, cell.bg)),
-        }
-    }
-    spans
-}
-
-fn text_run(len: usize, style: Style, font: &Font, cx: &App) -> TextRun {
-    let color = terminal_color(style.fg, cx);
-    TextRun {
-        len,
-        font: Font {
-            weight: if style.weight == Weight::Bold {
-                FontWeight::BOLD
-            } else {
-                FontWeight::NORMAL
-            },
-            style: if style.italic {
-                FontStyle::Italic
-            } else {
-                FontStyle::Normal
-            },
-            ..font.clone()
-        },
-        color: if style.weight == Weight::Dim {
-            color.opacity(crate::design::alpha::DIM_TEXT)
-        } else {
-            color
-        },
-        background_color: None,
-        underline: style.underline.then_some(UnderlineStyle {
-            thickness: px(crate::design::fixed::HAIRLINE),
-            color: None,
-            wavy: false,
-        }),
-        strikethrough: style.strikeout.then_some(StrikethroughStyle {
-            thickness: px(crate::design::fixed::HAIRLINE),
-            color: None,
-        }),
-    }
-}
-
 pub(crate) fn draws_cursor(live: bool, has_cursor: bool) -> bool {
     live && has_cursor
 }
@@ -639,73 +511,16 @@ fn paint(
         bounds.origin + point(cell.width * steps(column), cell.height * steps(line))
     };
     for (index, line) in grid.lines.iter().enumerate() {
-        for (column, columns, color) in backgrounds(line) {
+        background_spans(line, |column, columns, color| {
             let width = cell.width * steps(columns);
             let area = Bounds::new(at(index, column), size(width, cell.height));
             window.paint_quad(fill(area, terminal_color(color, cx)));
-        }
+        });
     }
     for (index, columns) in &grid.selection {
         let width = cell.width * steps(columns.len());
         let area = Bounds::new(at(*index, columns.start), size(width, cell.height));
         window.paint_quad(fill(area, cx.theme().selection));
-    }
-}
-
-impl TerminalView {
-    fn paint_glyphs(
-        &mut self,
-        grid: &Arc<Grid>,
-        bounds: Bounds<Pixels>,
-        font: &Font,
-        cell: gpui::Size<Pixels>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let font_size = px(f32::from(self.font_size));
-        let terminal = crate::theme::ThemeState::global(cx)
-            .read(cx)
-            .palette
-            .terminal();
-        let glyphs = self
-            .glyphs
-            .get_or_insert_with(|| Glyphs::new(grid, font, font_size, terminal, cell.width));
-        glyphs.reuse(grid, font, font_size, &terminal, cell.width);
-        let Glyphs {
-            lines,
-            text,
-            styles,
-            text_runs,
-            ..
-        } = glyphs;
-        for (index, line) in grid.lines.iter().enumerate() {
-            if lines[index].is_none() {
-                runs_into(line, text, styles);
-                text_runs.clear();
-                text_runs.reserve(styles.len());
-                text_runs.extend(
-                    styles
-                        .iter()
-                        .map(|(len, style)| text_run(*len, *style, font, cx)),
-                );
-                let shaped = window.text_system().shape_line(
-                    SharedString::from(text.as_str()),
-                    font_size,
-                    text_runs,
-                    Some(cell.width),
-                );
-                lines[index] = Some(shaped);
-            }
-            let origin = bounds.origin + point(px(0.), cell.height * steps(index));
-            let failed = lines[index].as_ref().is_some_and(|shaped| {
-                shaped
-                    .paint(origin, cell.height, TextAlign::Left, None, window, cx)
-                    .is_err()
-            });
-            if failed {
-                lines[index] = None;
-            }
-        }
     }
 }
 

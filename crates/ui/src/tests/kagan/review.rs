@@ -17,6 +17,29 @@ use super::{
 use crate::theme::follow_system;
 
 #[gpui::test]
+fn an_unchanged_file_still_resolves_a_pending_scroll(cx: &mut TestAppContext) {
+    let (kagan, window, data) = open(cx);
+    let (_thread, _repo) = repo_thread(cx, window, data.path());
+    wait_until(cx, |cx| shows(cx, window, "change-notes.txt"));
+    click(cx, window, "change-notes.txt");
+    wait_until(cx, |cx| shows(cx, window, "review"));
+    wait_until(cx, |cx| {
+        cx.update(|cx| review_read::review_cursor(kagan.read(cx)).is_some())
+    });
+    let cursor = cx
+        .update(|cx| review_read::review_cursor(kagan.read(cx)))
+        .expect("a cursor");
+    let pending = cx
+        .update_window(window, |_, window, cx| {
+            kagan.update(cx, |kagan, cx| {
+                kagan.apply_unchanged_review_at_for_test(cursor, window, cx)
+            })
+        })
+        .expect("a window");
+    assert_eq!(pending, None);
+}
+
+#[gpui::test]
 fn a_rust_change_colors_a_keyword(cx: &mut TestAppContext) {
     let (kagan, window, data) = open(cx);
     let (_thread, repo) = repo_thread(cx, window, data.path());

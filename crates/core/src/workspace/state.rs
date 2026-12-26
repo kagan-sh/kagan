@@ -3,7 +3,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use kg_domain::{
-    EnvironmentId, ProjectId, SavedProgram, ThreadActivity, ThreadId, ThreadIndicator,
+    EnvironmentId, EnvironmentProvider, EnvironmentStatus, ProjectId, SavedProgram, ThreadActivity,
+    ThreadId, ThreadIndicator, Timestamp,
 };
 
 use crate::workspace::WorkspaceCx;
@@ -12,6 +13,120 @@ use crate::{Environment, Project, Thread, bus::WorkspaceSnapshot};
 use kg_store::ScreenRow;
 
 use super::{Workspace, WorkspaceEvent};
+
+pub(crate) const GRACE: i64 = 10_000;
+const ARCHIVE_PURGE_MS: i64 = 60_000;
+
+impl Workspace {
+    pub(crate) fn sweep_due(&self, at: Timestamp) -> bool {
+        let archived_before = at.0.saturating_sub(GRACE);
+        if self.threads.values().any(|thread| {
+            thread
+                .record
+                .archived_at
+                .is_some_and(|archived| archived.0 <= archived_before)
+                && (thread.running()
+                    || self.runs.get(&thread.record.id).is_some_and(|run| {
+                        matches!(run.shown, Some(crate::thread::Shown::Ended(_)))
+                            || !self.extras(&thread.record.id).is_empty()
+                    }))
+        }) {
+            return true;
+        }
+        let in_use: HashSet<&EnvironmentId> = self
+            .threads
+            .values()
+            .filter(|thread| thread.record.archived_at.is_none())
+            .filter_map(|thread| thread.record.environment_id.as_ref())
+            .collect();
+        self.environments.values().any(|environment| {
+            let record = environment.record();
+            if record.status != EnvironmentStatus::Ready || !record.provider.managed() {
+                return false;
+            }
+            if self.removing_projects.contains(&record.project_id) {
+                return false;
+            }
+            if record.provider == EnvironmentProvider::Personal {
+                return record.retire_at.is_some();
+            }
+            if in_use.contains(&record.id) {
+                record.retire_at.is_some()
+            } else {
+                record.retire_at.is_none_or(|retire| retire.0 <= at.0)
+            }
+        })
+    }
+
+    pub(crate) fn replace_environment(
+        &mut self,
+        record: kg_domain::Environment,
+        cx: &mut WorkspaceCx,
+    ) -> bool {
+        let Some(environment) = self.environments.get_mut(&record.id) else {
+            return false;
+        };
+        if environment.record == record {
+            return true;
+        }
+        environment.record = record;
+        self.touch();
+        cx.emit(WorkspaceEvent::Changed);
+        true
+    }
+
+    pub(crate) fn replace_project(
+        &mut self,
+        record: kg_domain::Project,
+        cx: &mut WorkspaceCx,
+    ) -> bool {
+        let Some(project) = self.projects.get_mut(&record.id) else {
+            return false;
+        };
+        if project.record == record {
+            return true;
+        }
+        project.record = record;
+        self.touch();
+        cx.emit(WorkspaceEvent::Changed);
+        true
+    }
+
+    pub(crate) fn replace_projects(
+        &mut self,
+        records: Vec<kg_domain::Project>,
+        cx: &mut WorkspaceCx,
+    ) {
+        self.sync_projects(records);
+        self.touch();
+        cx.emit(WorkspaceEvent::Changed);
+    }
+
+    fn sync_projects(&mut self, records: Vec<kg_domain::Project>) {
+        sync_map(
+            &mut self.projects,
+            records,
+            |record: &kg_domain::Project| &record.id,
+            |project, record| {
+                if project.record == record {
+                    return false;
+                }
+                project.record = record;
+                true
+            },
+            |record| Project { record },
+        );
+    }
+
+    pub(crate) fn archive_purge_due(&self, at: Timestamp) -> bool {
+        self.archived_purge_at
+            .is_none_or(|last| at.0.saturating_sub(last.0) >= ARCHIVE_PURGE_MS)
+    }
+
+    pub(crate) fn mark_archive_purge(&mut self, at: Timestamp) {
+        self.archived_purge_at = Some(at);
+    }
+}
 
 impl Workspace {
     #[must_use]
@@ -310,6 +425,7 @@ pub(super) struct Loaded {
     pub(super) forks: HashMap<ThreadId, kg_domain::Forks>,
     pub(super) saved: Vec<SavedProgram>,
     pub(super) icons: BTreeMap<PathBuf, Arc<[u8]>>,
+    pub(super) icon_stamps: BTreeMap<PathBuf, (std::time::SystemTime, u64)>,
 }
 
 pub(super) fn apply(
@@ -327,23 +443,13 @@ pub(super) fn apply(
         forks,
         saved,
         icons,
+        icon_stamps,
     } = loaded;
     workspace.sections = sections;
     workspace.saved_programs = saved;
     workspace.saved_icons = icons;
-    sync_map(
-        &mut workspace.projects,
-        projects,
-        |record: &kg_domain::Project| &record.id,
-        |project, record| {
-            if project.record == record {
-                return false;
-            }
-            project.record = record;
-            true
-        },
-        |record| Project { record },
-    );
+    workspace.saved_icon_stamps = icon_stamps;
+    workspace.sync_projects(projects);
     sync_map(
         &mut workspace.environments,
         environments,

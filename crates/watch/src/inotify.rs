@@ -74,6 +74,7 @@ impl Platform {
         id: u64,
         folder: &Folder,
         filter: &Filter,
+        _entries: Option<&crate::source::Snapshot>,
     ) -> io::Result<()> {
         if let Some(watch) = self.folders.get_mut(&id) {
             watch.filter = filter.clone();

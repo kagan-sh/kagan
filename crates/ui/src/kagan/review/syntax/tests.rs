@@ -2,7 +2,7 @@ use gpui::hsla;
 use kg_domain::{DiffFileView, DiffHunk, DiffLine, DiffLineKind, DiffSide};
 use kg_kit::component::theme::HighlightTheme;
 
-use super::{captures, language_of, runs};
+use super::{Paint, captures, language_of, runs};
 
 fn line_of(kind: DiffLineKind, old: Option<u32>, new: Option<u32>, text: &str) -> DiffLine {
     DiffLine {
@@ -891,4 +891,75 @@ fn a_source_above_the_input_bound_is_not_tokenized() {
     let line = "a".repeat(tokenizer::MAX_SOURCE + 1);
     assert!(tokenizer::highlight("markdown", &line).is_empty());
     assert!(!tokenizer::highlight("rust", "fn main() {}\n").is_empty());
+}
+
+#[test]
+fn resolved_lines_are_cached_until_revision_or_theme_changes() {
+    let view = view(
+        "src/main.rs",
+        Some("fn main() {}\n"),
+        vec![DiffHunk {
+            old_start: 1,
+            new_start: 1,
+            lines: vec![line_of(DiffLineKind::Add, None, Some(1), "fn main() {}")],
+        }],
+    );
+    let syntax = captures(&view, "src/main.rs", None);
+    let theme = HighlightTheme::default_dark();
+    let paint = Paint {
+        theme: theme.as_ref(),
+        revision: "r1",
+        theme_key: "dark",
+    };
+    let _ = syntax.styled_line(DiffSide::New, 1, "fn main() {}", None, None, &paint);
+    assert_eq!(syntax.resolved.borrow().lines.len(), 1);
+    let _ = syntax.styled_line(DiffSide::New, 1, "fn main() {}", None, None, &paint);
+    assert_eq!(syntax.resolved.borrow().lines.len(), 1);
+    let next = Paint {
+        theme: theme.as_ref(),
+        revision: "r2",
+        theme_key: "dark",
+    };
+    let _ = syntax.styled_line(DiffSide::New, 1, "fn main() {}", None, None, &next);
+    assert_eq!(syntax.resolved.borrow().lines.len(), 1);
+    assert_eq!(syntax.resolved.borrow().revision, "r2");
+    let lit = Paint {
+        theme: theme.as_ref(),
+        revision: "r2",
+        theme_key: "light",
+    };
+    let _ = syntax.styled_line(DiffSide::New, 1, "fn main() {}", None, None, &lit);
+    assert_eq!(syntax.resolved.borrow().lines.len(), 1);
+    assert_eq!(syntax.resolved.borrow().theme, "light");
+}
+
+#[test]
+fn merging_changed_words_and_syntax_spans_keeps_every_boundary() {
+    let theme = HighlightTheme::default_dark();
+    let keyword = theme.style("keyword").expect("keyword");
+    let function = theme.style("function").expect("function");
+    let tint = hsla(0.4, 0.5, 0.5, 1.);
+    let source = "fn abc";
+    let spans = [(0..2, "keyword"), (3..6, "function")];
+    let painted = runs(source, &spans, Some(&(2..5)), Some(tint), theme.as_ref());
+    let background = Some(tint.opacity(0.30));
+    let find = |range: std::ops::Range<usize>| {
+        painted.iter().find(|(span, _)| *span == range).map_or_else(
+            || panic!("missing {range:?} in {painted:?}"),
+            |(_, style)| style,
+        )
+    };
+    assert_eq!(find(0..2).color, keyword.color);
+    assert_eq!(find(0..2).background_color, None);
+    assert_eq!(find(2..3).background_color, background);
+    assert_eq!(find(3..5).color, function.color);
+    assert_eq!(find(3..5).background_color, background);
+    assert_eq!(find(5..6).color, function.color);
+    assert_eq!(find(5..6).background_color, None);
+    assert!(
+        painted
+            .windows(2)
+            .all(|pair| pair[0].0.end <= pair[1].0.start),
+        "{painted:?}"
+    );
 }

@@ -1,6 +1,6 @@
 use crate::kagan::automations::state::{Page, RowFocus};
 use gpui::{Context, Window};
-use kg_domain::{AutomationOp, Link, Op, OpResult, Program, ProgramOp, ProjectOp};
+use kg_domain::{AutomationOp, Link, Op, OpResult, Program, ProgramOp};
 
 impl Page {
     pub(super) fn reload(&mut self, cx: &mut Context<Self>) {
@@ -8,21 +8,27 @@ impl Page {
             Op::Automation(AutomationOp::List { project_id: None }),
             cx,
         );
-        let projects = crate::kagan::dispatch::send(Op::Project(ProjectOp::List), cx);
-        let programs =
-            crate::kagan::dispatch::send(Op::Program(ProgramOp::Discover { project_id: None }), cx);
         self.load = Some(cx.spawn(async move |this, cx| {
             let listed = listed.await;
-            let projects = projects.await;
-            let programs = programs.await;
             _ = this.update_in(cx, |this, window, cx| {
                 if let Ok(OpResult::Automations(rows)) = listed {
                     this.rows = rows;
                     this.sync_focuses(cx);
                 }
-                if let Ok(OpResult::Projects(list)) = projects {
-                    this.projects = list;
-                }
+                this.projects = crate::HostClient::global(cx).sidebar(cx).projects;
+                this.seed_program(window, cx);
+                this.keep_open(cx);
+                cx.notify();
+            });
+        }));
+    }
+
+    pub(super) fn load_programs(cx: &mut Context<Self>) {
+        let programs =
+            crate::kagan::dispatch::send(Op::Program(ProgramOp::Discover { project_id: None }), cx);
+        cx.spawn(async move |this, cx| {
+            let programs = programs.await;
+            _ = this.update_in(cx, |this, window, cx| {
                 if let Ok(OpResult::Programs(list)) = programs {
                     this.programs = list
                         .programs
@@ -32,10 +38,10 @@ impl Page {
                         .collect();
                 }
                 this.seed_program(window, cx);
-                this.keep_open(cx);
                 cx.notify();
             });
-        }));
+        })
+        .detach();
     }
 
     // A new automation whose project names no program waits for the list, then runs the first

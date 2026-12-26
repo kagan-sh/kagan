@@ -29,7 +29,7 @@ impl WorkspaceHandle {
             next_watcher: AtomicU64::new(0),
             pending_events: Mutex::new(std::collections::VecDeque::new()),
             publisher: Mutex::new(()),
-            event_writer: tokio::sync::Mutex::new(()),
+            event_writer: tokio::sync::RwLock::new(()),
         };
         Self {
             shared: Arc::new(shared),
@@ -275,7 +275,16 @@ impl WorkspaceHandle {
             .iter()
             .any(|kind| matches!(kind, kg_domain::EventKind::Started));
         let thread_id = id.clone();
-        let _writer = self.shared.event_writer.lock().await;
+        let writer = self
+            .read(|workspace, _| {
+                workspace
+                    .threads
+                    .get(&id)
+                    .map(|thread| Arc::clone(&thread.event_writer))
+            })?
+            .ok_or_else(|| missing("thread", &id))?;
+        let _guard = self.shared.event_writer.read().await;
+        let _writer = writer.lock().await;
         let (project_id, events) = database
             .call(move |store| {
                 let project_id =
@@ -314,13 +323,18 @@ impl WorkspaceHandle {
             )
         });
         self.update(|workspace, cx| {
+            let updated = if let Some(thread) = workspace.threads.get_mut(&thread_id) {
+                thread.record.updated_at = thread.record.updated_at.max(at);
+                true
+            } else {
+                false
+            };
             if structural {
                 workspace.touch();
+            } else if updated {
+                workspace.advance_thread_snapshot(&thread_id);
             } else {
                 workspace.invalidate_snapshot();
-            }
-            if let Some(thread) = workspace.threads.get_mut(&thread_id) {
-                thread.record.updated_at = thread.record.updated_at.max(at);
             }
             let run = events
                 .iter()

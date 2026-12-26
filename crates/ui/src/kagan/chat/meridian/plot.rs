@@ -1,7 +1,4 @@
-use crate::{
-    design::fixed,
-    kagan::chat::{part::MessageMark, view::ChatView},
-};
+use crate::{design::fixed, kagan::chat::part::MessageMark};
 use kg_domain::Role;
 
 // One merged group of the person's messages on the line.
@@ -9,15 +6,6 @@ pub(in crate::kagan::chat) struct Plot<'a> {
     pub(super) first: &'a MessageMark,
     pub(super) count: usize,
     pub(super) top: f32,
-}
-
-pub(super) fn visible<'a>(chat: &'a ChatView, query: &str) -> Vec<(usize, &'a MessageMark)> {
-    chat.transcript
-        .messages
-        .iter()
-        .enumerate()
-        .filter(|(_, mark)| query.is_empty() || mark.line.to_lowercase().contains(query))
-        .collect()
 }
 
 // The person's messages at their row's share of the transcript, merged where the marks would

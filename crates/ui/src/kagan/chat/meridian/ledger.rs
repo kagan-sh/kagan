@@ -2,6 +2,7 @@ use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, Context, ElementId, InteractiveElement as _, IntoElement, ParentElement as _,
     SharedString, StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, div, px,
+    uniform_list,
 };
 use kg_domain::Role;
 use kg_kit::component::ActiveTheme as _;
@@ -10,7 +11,6 @@ use kg_kit::component::tooltip::Tooltip;
 use super::ChatView;
 use super::card::Card;
 use crate::design::{self, Diamond, SpaceStep, TypeScale as _, fixed, radius, space};
-use crate::kagan::chat::meridian::plot::visible;
 use crate::kagan::chat::part::MessageMark;
 use crate::theme::mono_width;
 use crate::ui_observe::UiObserveExt as _;
@@ -55,40 +55,46 @@ fn list(
     gap: f32,
     cx: &App,
 ) -> AnyElement {
-    let query = chat.meridian.search.read(cx).value().to_lowercase();
-    let visible = visible(chat, &query);
-    let rows: Vec<AnyElement> = if visible.is_empty() {
-        vec![
-            div()
-                .id("chat-ledger-empty")
-                .ui_observe_as(Facts::label("No messages match", "No messages match"))
-                .h(px(design::ROW_ONE_LINE))
-                .flex()
-                .items_center()
-                .px(px(gap))
-                .type_body(cx)
-                .text_color(cx.theme().muted_foreground)
-                .child("No messages match.")
-                .into_any_element(),
-        ]
-    } else {
-        visible
-            .into_iter()
-            .map(|(_, mark)| {
-                let picked = chat.meridian.selected == Some(mark.key);
-                row(mark, active, picked, weak, cx)
+    let count = chat.meridian.filtered.len();
+    if count == 0 {
+        return div()
+            .id("chat-ledger-list")
+            .ui_container()
+            .mt(px(gap))
+            .h(px(cap))
+            .child(
+                div()
+                    .id("chat-ledger-empty")
+                    .ui_observe_as(Facts::label("No messages match", "No messages match"))
+                    .h(px(design::ROW_ONE_LINE))
+                    .flex()
+                    .items_center()
+                    .px(px(gap))
+                    .type_body(cx)
+                    .text_color(cx.theme().muted_foreground)
+                    .child("No messages match."),
+            )
+            .into_any_element();
+    }
+    let rows = weak.clone();
+    uniform_list("chat-ledger-list", count, move |range, _window, cx| {
+        range
+            .filter_map(|slot| {
+                rows.read_with(cx, |chat, cx| {
+                    let index = *chat.meridian.filtered.get(slot)?;
+                    let mark = chat.transcript.messages.get(index)?;
+                    let picked = chat.meridian.selected == Some(mark.key);
+                    Some(row(mark, active, picked, &rows, cx))
+                })
+                .ok()
+                .flatten()
             })
-            .collect()
-    };
-    div()
-        .id("chat-ledger-list")
-        .ui_container()
-        .mt(px(gap))
-        .h(px(cap))
-        .overflow_y_scroll()
-        .track_scroll(&chat.meridian.scroll)
-        .children(rows)
-        .into_any_element()
+            .collect::<Vec<AnyElement>>()
+    })
+    .mt(px(gap))
+    .h(px(cap))
+    .track_scroll(&chat.meridian.scroll)
+    .into_any_element()
 }
 
 fn row(
@@ -149,7 +155,7 @@ fn row(
                 .font_family(mono)
                 .type_caption(cx)
                 .text_color(cx.theme().muted_foreground)
-                .child(crate::kagan::chat::message::clock(mark.at)),
+                .child(mark.clock.clone()),
         )
         .child(if user {
             Diamond::Ran.mark(fixed::MERIDIAN_TICK, cx)

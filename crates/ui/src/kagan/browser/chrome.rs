@@ -212,78 +212,9 @@ impl Kagan {
     }
 
     pub(super) fn follow_address(&mut self, page: Entity<WebPage>, cx: &mut Context<Self>) {
-        let Some(generation) = self.browser.follow_page(&page) else {
-            return;
-        };
-        let Some(key) = self.browser.session_for(&page) else {
-            return;
-        };
-        let mut anchor = self.browser.address.read(cx).value().to_string();
-        cx.spawn(async move |this, cx| {
-            const POLLS: u8 = 20;
-            const WAIT: Duration = Duration::from_millis(500);
-            for _ in 0..POLLS {
-                let step = this.update_in(cx, |this, window, cx| {
-                    let shown = this.shown_thread(cx);
-                    let url = page.read(cx).url(cx);
-                    let current = this.browser.address.read(cx).value().to_string();
-                    let focused = this
-                        .browser
-                        .address
-                        .read(cx)
-                        .focus_handle(cx)
-                        .contains_focused(window, cx);
-                    let session = this.browser.session_mut_for(&key)?;
-                    if session.follow != generation {
-                        return None;
-                    }
-                    if url.is_empty() {
-                        return Some(None);
-                    }
-                    let tab_id = session.tabs.tab_id_for_page(&page)?;
-                    let mut changed = false;
-                    let active = session.tabs.active_id();
-                    if let Some(tab) = session.tabs.find_mut(tab_id)
-                        && tab.url != url
-                    {
-                        tab.url.clone_from(&url);
-                        tab.passkey_blocked = false;
-                        changed = true;
-                    }
-                    if let Some(agent) = &mut session.agent
-                        && active == tab_id
-                        && agent.url != url
-                    {
-                        agent.url.clone_from(&url);
-                        agent.used = std::time::Instant::now();
-                        changed = true;
-                    }
-                    let mine = key.is_shown(shown.as_ref());
-
-                    let wrote = active == tab_id
-                        && mine
-                        && (!focused || current == anchor)
-                        && current != url;
-                    if wrote {
-                        this.browser.address.update(cx, |address, cx| {
-                            address.set_value(url.clone(), window, cx);
-                        });
-                        changed = true;
-                    }
-                    if changed {
-                        cx.notify();
-                    }
-                    Some(wrote.then_some(url))
-                });
-                match step {
-                    Ok(None) | Err(_) => return,
-                    Ok(Some(Some(url))) => anchor = url,
-                    Ok(Some(None)) => {}
-                }
-                cx.background_executor().timer(WAIT).await;
-            }
-        })
-        .detach();
+        let id = page.entity_id();
+        drop(page);
+        self.sync_page_url(id, cx);
     }
 
     fn nav_button(

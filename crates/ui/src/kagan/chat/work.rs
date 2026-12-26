@@ -23,6 +23,7 @@ use crate::theme::{Tone, TypeScale as _};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 
+mod cut_cache;
 mod row;
 
 pub(super) use row::{chevron, disclosure};
@@ -69,10 +70,11 @@ pub(super) fn row_element(
     match &row.kind {
         RowKind::Message {
             role,
-            shared,
+            text,
             staged,
-            at,
             ending,
+            refs,
+            clock,
             ..
         } => {
             if weak
@@ -83,10 +85,11 @@ pub(super) fn row_element(
             {
                 return ChatView::draw_sent_editor(weak, row.id, window, cx);
             }
-            let focus = crate::design::tab_stop(window, cx, named("message", row.id));
-            _ = weak.update(cx, |this, _| {
-                this.message_focus.insert(row.id, focus.clone())
-            });
+            let focus = weak
+                .read_with(cx, |this, _| this.message_focus.get(&row.id).cloned())
+                .ok()
+                .flatten()
+                .unwrap_or_else(|| crate::design::tab_stop(window, cx, named("message", row.id)));
             let Ok((who, thread)) = weak.read_with(cx, |this, cx| {
                 (ChatView::who(this, cx), this.thread.clone())
             }) else {
@@ -94,18 +97,17 @@ pub(super) fn row_element(
             };
             let menu = weak
                 .read_with(cx, |this, cx| {
-                    super::message::Menu::of(this, weak, row.id, *role, shared.clone(), cx)
+                    super::message::Menu::of(this, weak, row.id, *role, text.clone(), cx)
                 })
-                .unwrap_or_else(|_| {
-                    super::message::Menu::none(weak.clone(), row.id, shared.clone())
-                });
+                .unwrap_or_else(|_| super::message::Menu::none(weak.clone(), row.id, text.clone()));
             super::message_view(
                 super::message::Said {
                     id: row.id,
                     role: *role,
-                    text: shared,
+                    text,
+                    refs,
                     staged,
-                    at: *at,
+                    clock,
                     who: if *role == Role::User { "You" } else { &who },
                     thread: &thread,
                     ending: *ending,

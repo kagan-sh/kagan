@@ -3,7 +3,7 @@ use std::sync::mpsc::{self, Receiver, Sender};
 use std::time::Instant;
 
 use alacritty_terminal::event::{Event, EventListener};
-use alacritty_terminal::grid::{Dimensions, GridCell, Scroll};
+use alacritty_terminal::grid::{Dimensions, Scroll};
 use alacritty_terminal::index::{Column, Line, Point, Side};
 use alacritty_terminal::selection::{Selection, SelectionType};
 use alacritty_terminal::term::cell::Flags;
@@ -74,16 +74,6 @@ const BACKGROUND: Rgb = Rgb {
     b: 0x09,
 };
 
-const ATTRIBUTES: [(Flags, u8); 7] = [
-    (Flags::BOLD, 1),
-    (Flags::DIM, 2),
-    (Flags::ITALIC, 3),
-    (Flags::ALL_UNDERLINES, 4),
-    (Flags::INVERSE, 7),
-    (Flags::HIDDEN, 8),
-    (Flags::STRIKEOUT, 9),
-];
-
 const MODES: [(TermMode, u16); 8] = [
     (TermMode::APP_CURSOR, 1),
     (TermMode::MOUSE_REPORT_CLICK, 1000),
@@ -98,7 +88,9 @@ const MODES: [(TermMode, u16); 8] = [
 mod change;
 mod feed;
 mod kept;
+mod text;
 pub use kept::{Kept, KeptLine};
+use text::{painted, write_sgr};
 
 struct Events(Sender<Event>);
 
@@ -253,17 +245,6 @@ impl Screen {
         self.term.mode().contains(TermMode::BRACKETED_PASTE)
     }
 
-    /// Every line in the history and on the screen, as plain text.
-    pub(crate) fn transcript(&self) -> String {
-        let history = i32::try_from(self.term.grid().history_size()).unwrap_or(i32::MAX);
-        let last_row = i32::try_from(self.term.screen_lines()).unwrap_or(i32::MAX) - 1;
-        let last_column = self.term.columns().saturating_sub(1);
-        self.term.bounds_to_string(
-            Point::new(Line(-history), Column(0)),
-            Point::new(Line(last_row), Column(last_column)),
-        )
-    }
-
     pub(crate) fn grid(&self) -> crate::Grid {
         crate::grid::grid(&self.term)
     }
@@ -291,7 +272,7 @@ impl Screen {
             Color::Named(NamedColor::Background),
             Flags::empty(),
         );
-        out.push_str(&sgr(style));
+        write_sgr(&mut out, style);
         for (row, line) in (0..).map(Line).take(grid.screen_lines()).enumerate() {
             let _ = write!(out, "\x1b[{};1H", row + 1);
             for column in (0..grid.columns()).map(Column) {
@@ -302,7 +283,7 @@ impl Screen {
                 let wanted = (cell.fg, cell.bg, painted(cell.flags));
                 if wanted != style {
                     style = wanted;
-                    out.push_str(&sgr(style));
+                    write_sgr(&mut out, style);
                 }
                 out.push(cell.c);
                 cell.zerowidth()
@@ -329,177 +310,6 @@ impl Screen {
         }
         out
     }
-
-    #[cfg(test)]
-    pub(crate) fn snapshot(&self) -> Snapshot {
-        self.snapshot_within(SNAPSHOT_MAX)
-    }
-
-    pub(crate) fn snapshot_within(&self, limit: usize) -> Snapshot {
-        let cols = u16::try_from(self.term.columns()).unwrap_or(MAX_COLS);
-        let rows = u16::try_from(self.term.screen_lines()).unwrap_or(MAX_ROWS);
-        let visible = self.visible_replay();
-        let padding = usize::from(rows.saturating_sub(1)).saturating_mul(2);
-        if visible.len().saturating_add(padding) > limit {
-            return Snapshot {
-                cols,
-                rows,
-                replay: Vec::new(),
-                history_dropped: 0,
-                screen_kept: false,
-            };
-        }
-        let mut lines = self.history_rows();
-        let mut size = packed(&lines, padding);
-        let mut dropped = 0;
-        while dropped < lines.len() && size + visible.len() > limit {
-            size -= lines[dropped].len();
-            dropped += 1;
-            if dropped == lines.len() {
-                size -= padding;
-            }
-        }
-        lines.drain(..dropped);
-        let mut replay = Vec::with_capacity(size + visible.len());
-        for line in &lines {
-            replay.extend_from_slice(line);
-        }
-        if !lines.is_empty() {
-            for _ in 1..rows {
-                replay.extend_from_slice(b"\r\n");
-            }
-        }
-        replay.extend_from_slice(&visible);
-        Snapshot {
-            cols,
-            rows,
-            replay,
-            history_dropped: u32::try_from(dropped).unwrap_or(u32::MAX),
-            screen_kept: true,
-        }
-    }
-
-    // Visible rows as text the parser wraps the same way. `draw` places every row with a
-    // cursor address, so a wrapped line looks like a hard break after reload.
-    fn visible_replay(&self) -> Vec<u8> {
-        let grid = self.term.grid();
-        let cols = grid.columns();
-        let rows = grid.screen_lines();
-        let mut out = Vec::new();
-        out.extend_from_slice(b"\x1b[H\x1b[2J\x1b[0m");
-        let mut style = (
-            Color::Named(NamedColor::Foreground),
-            Color::Named(NamedColor::Background),
-            Flags::empty(),
-        );
-        for row in 0..rows {
-            let Ok(index) = i32::try_from(row) else {
-                break;
-            };
-            push_row(&mut out, grid, Line(index), cols, &mut style);
-            if row + 1 == rows && out.ends_with(b"\r\n") {
-                out.truncate(out.len() - 2);
-            }
-        }
-        out
-    }
-
-    fn history_rows(&self) -> Vec<Vec<u8>> {
-        let grid = self.term.grid();
-        let cols = grid.columns();
-        let history = grid.history_size();
-        let mut style = (
-            Color::Named(NamedColor::Foreground),
-            Color::Named(NamedColor::Background),
-            Flags::empty(),
-        );
-        let mut lines = Vec::with_capacity(history);
-        for age in (1..=history).rev() {
-            let Ok(age) = i32::try_from(age) else {
-                break;
-            };
-            let mut line = Vec::new();
-            push_row(&mut line, grid, Line(-age), cols, &mut style);
-            lines.push(line);
-        }
-        lines
-    }
-}
-
-fn packed(lines: &[Vec<u8>], padding: usize) -> usize {
-    lines.iter().map(Vec::len).sum::<usize>() + if lines.is_empty() { 0 } else { padding }
-}
-
-fn push_row(
-    out: &mut Vec<u8>,
-    grid: &alacritty_terminal::grid::Grid<alacritty_terminal::term::cell::Cell>,
-    line: Line,
-    cols: usize,
-    style: &mut (Color, Color, Flags),
-) {
-    let wrapped = cols > 0 && grid[line][Column(cols - 1)].flags.contains(Flags::WRAPLINE);
-    let end = if wrapped {
-        cols
-    } else {
-        used_end(grid, line, cols)
-    };
-    for column in 0..end {
-        let cell = &grid[line][Column(column)];
-        if cell.flags.contains(Flags::WIDE_CHAR_SPACER) {
-            continue;
-        }
-        let wanted = (cell.fg, cell.bg, painted(cell.flags));
-        if wanted != *style {
-            *style = wanted;
-            out.extend(sgr(*style).into_bytes());
-        }
-        let mut encoded = [0; 4];
-        out.extend(cell.c.encode_utf8(&mut encoded).as_bytes());
-        if let Some(extra) = cell.zerowidth() {
-            for c in extra {
-                let mut encoded = [0; 4];
-                out.extend(c.encode_utf8(&mut encoded).as_bytes());
-            }
-        }
-    }
-    if !wrapped {
-        out.extend_from_slice(b"\r\n");
-    }
-}
-
-fn used_end(
-    grid: &alacritty_terminal::grid::Grid<alacritty_terminal::term::cell::Cell>,
-    line: Line,
-    cols: usize,
-) -> usize {
-    let mut end = 0;
-    for column in 0..cols {
-        let cell = &grid[line][Column(column)];
-        if cell.flags.contains(Flags::WIDE_CHAR_SPACER) {
-            continue;
-        }
-        if !cell.is_empty() {
-            let width = if cell.flags.contains(Flags::WIDE_CHAR) {
-                2
-            } else {
-                1
-            };
-            end = column + width;
-        }
-    }
-    end.min(cols)
-}
-
-fn painted(flags: Flags) -> Flags {
-    flags.intersection(
-        Flags::BOLD
-            | Flags::DIM
-            | Flags::ITALIC
-            | Flags::ALL_UNDERLINES
-            | Flags::INVERSE
-            | Flags::HIDDEN
-            | Flags::STRIKEOUT,
-    )
 }
 
 fn size(cols: u16, rows: u16) -> TermSize {
@@ -527,35 +337,6 @@ fn answer(event: Event) -> Option<String> {
         | Event::Bell
         | Event::Exit
         | Event::ChildExit(_) => None,
-    }
-}
-
-fn sgr((fg, bg, flags): (Color, Color, Flags)) -> String {
-    let attributes = ATTRIBUTES
-        .iter()
-        .filter(|(flag, _)| flags.intersects(*flag))
-        .map(|(_, code)| code.to_string());
-    let codes: Vec<String> = ["0".to_owned()]
-        .into_iter()
-        .chain(attributes)
-        .chain([color(fg, false), color(bg, true)])
-        .collect();
-    format!("\x1b[{}m", codes.join(";"))
-}
-
-fn color(color: Color, background: bool) -> String {
-    let base = if background { 40 } else { 30 };
-    match color {
-        Color::Named(name) => match crate::grid::dim_index(name) {
-            Some(index) => (base + index).to_string(),
-            None => match name as usize {
-                index @ 0..8 => (base + index).to_string(),
-                index @ 8..16 => (base + 60 + index - 8).to_string(),
-                _ => (base + 9).to_string(),
-            },
-        },
-        Color::Indexed(index) => format!("{};5;{index}", base + 8),
-        Color::Spec(Rgb { r, g, b }) => format!("{};2;{r};{g};{b}", base + 8),
     }
 }
 

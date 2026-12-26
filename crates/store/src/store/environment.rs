@@ -17,20 +17,25 @@ impl super::Store {
     }
 
     pub fn put_environment(&self, environment: &Environment) -> Result<()> {
-        self.conn.execute(
-            &super::upsert("environments", ENVIRONMENT_COLUMNS),
-            named_params! {
-                ":id": Text(&environment.id),
-                ":project_id": Text(&environment.project_id),
-                ":path": Text(&environment.path),
-                ":status": Text(environment.status),
-                ":provider": Text(environment.provider),
-                ":branch": environment.branch,
-                ":base_branch": environment.base_branch,
-                ":retire_at": environment.retire_at.map(|at| at.0),
-                ":error": environment.error,
-            },
+        let mut statement = self.conn.prepare_cached(
+            "INSERT INTO environments (id, project_id, path, status, provider, branch, base_branch, retire_at, error)
+             VALUES (:id, :project_id, :path, :status, :provider, :branch, :base_branch, :retire_at, :error)
+             ON CONFLICT(id) DO UPDATE SET project_id = excluded.project_id, path = excluded.path,
+                 status = excluded.status, provider = excluded.provider, branch = excluded.branch,
+                 base_branch = excluded.base_branch, retire_at = excluded.retire_at,
+                 error = excluded.error",
         )?;
+        statement.execute(named_params! {
+            ":id": Text(&environment.id),
+            ":project_id": Text(&environment.project_id),
+            ":path": Text(&environment.path),
+            ":status": Text(environment.status),
+            ":provider": Text(environment.provider),
+            ":branch": environment.branch,
+            ":base_branch": environment.base_branch,
+            ":retire_at": environment.retire_at.map(|at| at.0),
+            ":error": environment.error,
+        })?;
         Ok(())
     }
 
@@ -50,7 +55,7 @@ impl super::Store {
     }
 
     pub fn environments(&self, project_id: &ProjectId) -> Result<Vec<Environment>> {
-        let mut statement = self.conn.prepare(&format!(
+        let mut statement = self.conn.prepare_cached(&format!(
             "SELECT {ENVIRONMENT_COLUMNS} FROM environments WHERE project_id = ?1 ORDER BY id"
         ))?;
         let environments = statement
@@ -74,7 +79,8 @@ pub(super) fn removal_pending(conn: &Connection, path: &Path) -> Result<bool> {
 }
 
 pub(super) fn all_environments(conn: &Connection) -> Result<Vec<Environment>> {
-    let mut statement = conn.prepare(&format!("SELECT {ENVIRONMENT_COLUMNS} FROM environments"))?;
+    let mut statement =
+        conn.prepare_cached(&format!("SELECT {ENVIRONMENT_COLUMNS} FROM environments"))?;
     let environments = statement
         .query_map([], environment_row)?
         .collect::<Result<_, _>>()?;

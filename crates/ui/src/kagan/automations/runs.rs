@@ -3,7 +3,7 @@ use gpui::{
     StatefulInteractiveElement as _, Styled as _, div, px,
 };
 use kg_domain::{
-    Automation, AutomationRun, FAILED_RUNS_LIMIT, Thread, ThreadStatus, Timestamp as At,
+    Automation, AutomationRun, FAILED_RUNS_LIMIT, Thread, ThreadId, ThreadStatus, Timestamp as At,
 };
 use kg_kit::component::ActiveTheme as _;
 use kg_kit::component::tooltip::Tooltip;
@@ -15,8 +15,11 @@ use crate::kagan::main_window::open_thread;
 use crate::theme::{SpaceStep, TypeScale as _, space};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
+use std::collections::HashMap;
 
-fn mark(run: &AutomationRun, threads: &[Thread]) -> Diamond {
+pub(super) type ThreadIndex<'a> = HashMap<&'a ThreadId, &'a Thread>;
+
+fn mark(run: &AutomationRun, threads: &ThreadIndex) -> Diamond {
     match result(run, threads) {
         Some(ThreadStatus::Error) => Diamond::Failed,
         Some(ThreadStatus::Idle) => Diamond::Ran,
@@ -24,14 +27,15 @@ fn mark(run: &AutomationRun, threads: &[Thread]) -> Diamond {
     }
 }
 
-fn result(run: &AutomationRun, threads: &[Thread]) -> Option<ThreadStatus> {
-    threads
-        .iter()
-        .find(|thread| thread.id == run.thread_id)
-        .map(|thread| thread.status)
+fn result(run: &AutomationRun, threads: &ThreadIndex) -> Option<ThreadStatus> {
+    threads.get(&run.thread_id).map(|thread| thread.status)
 }
 
-pub(super) fn constellation(automation: &Automation, threads: &[Thread], cx: &App) -> AnyElement {
+pub(super) fn constellation(
+    automation: &Automation,
+    threads: &ThreadIndex,
+    cx: &App,
+) -> AnyElement {
     let last = last_line(automation, threads);
     let next = next_run(automation);
     // C37's constellation is at most seven diamonds: the last runs, then the next one.
@@ -90,7 +94,7 @@ pub(super) fn constellation(automation: &Automation, threads: &[Thread], cx: &Ap
 }
 
 // The last run in words: why its start failed, how many failed in a row, or how it ended.
-fn last_line(automation: &Automation, threads: &[Thread]) -> String {
+fn last_line(automation: &Automation, threads: &ThreadIndex) -> String {
     if let Some(error) = &automation.last_error {
         return format!("Last start failed: {error}");
     }
@@ -107,8 +111,7 @@ fn last_line(automation: &Automation, threads: &[Thread]) -> String {
         |run| {
             let result = result_word(
                 threads
-                    .iter()
-                    .find(|thread| thread.id == run.thread_id)
+                    .get(&run.thread_id)
                     .map_or(ThreadStatus::Idle, |thread| thread.status),
             );
             format!("Last: {result}")
@@ -118,7 +121,7 @@ fn last_line(automation: &Automation, threads: &[Thread]) -> String {
 
 pub(super) fn timeline(
     automation: &Automation,
-    threads: &[Thread],
+    threads: &ThreadIndex,
     cx: &mut Context<Page>,
 ) -> AnyElement {
     let runs = automation
@@ -183,7 +186,7 @@ pub(super) fn timeline(
 fn marks(
     automation: &Automation,
     runs: &[&AutomationRun],
-    threads: &[Thread],
+    threads: &ThreadIndex,
     cx: &mut Context<Page>,
 ) -> Vec<AnyElement> {
     let mut marks = vec![spacer(1)];
@@ -262,7 +265,7 @@ fn spacer(millis: i64) -> AnyElement {
 
 pub(super) fn all_runs(
     automation: &Automation,
-    threads: &[Thread],
+    threads: &ThreadIndex,
     opens: &[gpui::FocusHandle],
     cx: &mut Context<Page>,
 ) -> AnyElement {
@@ -327,8 +330,8 @@ pub(super) fn next_run(automation: &Automation) -> Option<At> {
     automation.next_at
 }
 
-pub(super) fn run_word(run: &AutomationRun, threads: &[Thread]) -> String {
-    let thread = threads.iter().find(|thread| thread.id == run.thread_id);
+pub(super) fn run_word(run: &AutomationRun, threads: &ThreadIndex) -> String {
+    let thread = threads.get(&run.thread_id).copied();
     let result = thread.map_or("its thread is gone", |thread| result_word(thread.status));
     let manual = if run.manual { " · Run now" } else { "" };
     match thread {

@@ -1,3 +1,7 @@
+use std::sync::Arc;
+
+use gpui::AppContext as _;
+
 #[derive(Debug)]
 pub struct Request {
     method: String,
@@ -74,6 +78,39 @@ impl Response {
     }
 }
 
-pub(crate) type ProtocolHandler = Box<dyn Fn(Request) -> Response + Send + Sync>;
+pub(crate) type ProtocolHandler = Arc<dyn Fn(Request) -> Response + Send + Sync>;
 
 pub(crate) type CustomProtocol = (String, ProtocolHandler);
+
+#[cfg(any(target_os = "linux", test))]
+pub(crate) fn origin_of(uri: &str) -> Option<&str> {
+    let (_, rest) = uri.split_once("://")?;
+    let end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
+    (end > 0).then_some(&rest[..end])
+}
+
+thread_local! {
+    static DISPATCHER: std::cell::RefCell<Option<gpui::AsyncApp>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+pub(crate) fn set_dispatcher(cx: gpui::AsyncApp) {
+    DISPATCHER.with(|slot| *slot.borrow_mut() = Some(cx));
+}
+
+pub(crate) fn spawn_protocol(
+    handler: ProtocolHandler,
+    request: Request,
+    done: impl FnOnce(Response) + 'static,
+) {
+    let Some(cx) = DISPATCHER.with(|slot| slot.borrow().clone()) else {
+        done(handler(request));
+        return;
+    };
+    let work = cx.background_spawn(async move { handler(request) });
+    cx.spawn(async move |_| {
+        let response = work.await;
+        done(response);
+    })
+    .detach();
+}

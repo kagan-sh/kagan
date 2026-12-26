@@ -37,11 +37,12 @@ impl Kagan {
         &self,
         index: usize,
         row: &ReviewRow,
+        compact: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         match row {
             ReviewRow::Fold { lines } => match self.collapsed_fold(lines) {
-                Some(key) => Self::review_fold_closed(key, lines, cx),
+                Some(key) => Self::review_fold_closed(key, lines, compact, cx),
                 None => self.review_fold_open(index, lines, cx),
             },
             ReviewRow::Line { line, changed } => self.review_line(
@@ -58,13 +59,15 @@ impl Kagan {
     pub(super) fn review_fold_closed(
         key: u32,
         lines: &[kg_domain::DiffLine],
+        compact: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         h_flex()
             .id(ElementId::Name(format!("review-fold-{key}").into()))
             .ui_observe_as(Facts::button(format!("{} unmodified lines", lines.len())))
             .w_full()
-            .h(px(space(SpaceStep::Xl, cx)))
+            .when(compact, |row| row.h(row_height()))
+            .when(!compact, |row| row.h(px(space(SpaceStep::Xl, cx))))
             .items_center()
             .bg(cx.theme().secondary.opacity(alpha::FOLD))
             .hover(|row| row.bg(cx.theme().secondary))
@@ -235,11 +238,24 @@ impl Kagan {
             marked,
             cx,
         ));
-        let spans = self.screen.review().map_or(Vec::new(), |review| {
-            review.syntax.spans(side, number).to_vec()
-        });
-        row.child(painted_line(&line.text, &spans, changed, color, wrap, cx))
-            .into_any_element()
+        let styled = match self.screen.review() {
+            Some(review) => {
+                let theme = cx.theme().highlight_theme.clone();
+                let state = crate::theme::ThemeState::global(cx);
+                let state = state.read(cx);
+                let theme_key = format!("{}:{:?}", state.theme_id(), state.mode);
+                let paint = super::syntax::Paint {
+                    theme: theme.as_ref(),
+                    revision: &review.syntax_revision,
+                    theme_key: &theme_key,
+                };
+                review
+                    .syntax
+                    .styled_line(side, number, &line.text, changed, color, &paint)
+            }
+            None => gpui::StyledText::new(line.text.clone()),
+        };
+        row.child(painted_line(styled, wrap, cx)).into_any_element()
     }
     fn review_edge(&self) -> gpui::Pixels {
         self.screen.review().map_or(px(0.), |review| {
@@ -359,31 +375,60 @@ pub(super) fn line_keys(rows: &[ReviewRow]) -> Vec<(kg_domain::DiffSide, u32)> {
         .collect()
 }
 
-pub(super) fn line_row(rows: &[ReviewRow], key: (kg_domain::DiffSide, u32)) -> Option<usize> {
-    rows.iter()
-        .position(|row| matches!(row, ReviewRow::Line { line, .. } if line_key(line) == Some(key)))
+fn row_line_key(row: &ReviewRow) -> Option<(kg_domain::DiffSide, u32)> {
+    match row {
+        ReviewRow::Line { line, .. } => line_key(line),
+        ReviewRow::Fold { .. } => None,
+    }
 }
 
-fn painted_line(
-    text: &str,
-    spans: &[(std::ops::Range<usize>, &'static str)],
-    changed: Option<&std::ops::Range<usize>>,
-    tint: Option<gpui::Hsla>,
-    wrap: bool,
-    cx: &Context<Kagan>,
-) -> AnyElement {
-    let theme = cx.theme().highlight_theme.clone();
+pub(super) fn step_line(
+    rows: &[ReviewRow],
+    cursor: Option<(kg_domain::DiffSide, u32)>,
+    forward: bool,
+) -> Option<((kg_domain::DiffSide, u32), usize)> {
+    let edge = || {
+        if forward {
+            rows.iter()
+                .enumerate()
+                .find_map(|(index, row)| row_line_key(row).map(|key| (key, index)))
+        } else {
+            rows.iter()
+                .enumerate()
+                .rev()
+                .find_map(|(index, row)| row_line_key(row).map(|key| (key, index)))
+        }
+    };
+    let Some(cursor) = cursor else {
+        return edge();
+    };
+    let Some(at) = rows
+        .iter()
+        .position(|row| row_line_key(row) == Some(cursor))
+    else {
+        return edge();
+    };
+    let step = if forward {
+        rows.iter()
+            .enumerate()
+            .skip(at + 1)
+            .find_map(|(index, row)| row_line_key(row).map(|key| (key, index)))
+    } else {
+        rows.iter()
+            .enumerate()
+            .take(at)
+            .rev()
+            .find_map(|(index, row)| row_line_key(row).map(|key| (key, index)))
+    };
+    step.or(Some((cursor, at)))
+}
+
+fn painted_line(styled: gpui::StyledText, wrap: bool, cx: &Context<Kagan>) -> AnyElement {
     div()
         .pl(px(space(SpaceStep::Xs, cx)))
         .when(wrap, |line| line.flex_1().min_w_0().whitespace_normal())
         .when(!wrap, |line| line.flex_shrink_0().whitespace_nowrap())
-        .child(super::syntax::line(
-            text,
-            spans,
-            changed,
-            tint,
-            theme.as_ref(),
-        ))
+        .child(styled)
         .into_any_element()
 }
 

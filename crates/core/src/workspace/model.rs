@@ -233,6 +233,7 @@ pub struct Workspace {
     pub(crate) usage: crate::usage::Cache,
     pub(crate) saved_programs: Vec<kg_domain::SavedProgram>,
     pub(crate) saved_icons: BTreeMap<PathBuf, std::sync::Arc<[u8]>>,
+    pub(crate) saved_icon_stamps: BTreeMap<PathBuf, (std::time::SystemTime, u64)>,
     pub(crate) updater: crate::update::Updater,
     pub(crate) keymap: kg_domain::Keymap,
     pub(crate) keymap_error: Option<String>,
@@ -250,6 +251,7 @@ pub struct Workspace {
     // Wall time at open plus executor time, so grace deadlines follow the runtime's clock.
     pub(crate) clock: (kg_domain::Timestamp, Instant),
     pub(crate) refresh: Refresh,
+    pub(crate) archived_purge_at: Option<kg_domain::Timestamp>,
     pub(crate) bus: crate::bus::CoreEventBus,
     pub(crate) snapshot_generation: u64,
     pub(crate) snapshot: std::sync::Mutex<Option<std::sync::Arc<crate::bus::WorkspaceSnapshot>>>,
@@ -319,6 +321,21 @@ impl Workspace {
         self.snapshot_generation += 1;
         *kg_process::lock(&self.snapshot) = None;
     }
+
+    pub(crate) fn advance_thread_snapshot(&mut self, id: &ThreadId) {
+        self.snapshot_generation += 1;
+        let mut cached = kg_process::lock(&self.snapshot);
+        if let Some(snapshot) = cached.as_mut()
+            && let Some(record) = self.threads.get(id).map(Thread::record)
+            && let Some(live) = Arc::get_mut(snapshot)
+            && let Some(thread) = live.threads.iter_mut().find(|thread| &thread.id == id)
+        {
+            live.generation = self.snapshot_generation;
+            thread.updated_at = record.updated_at;
+            return;
+        }
+        *cached = None;
+    }
 }
 
 pub(crate) struct Shared {
@@ -330,7 +347,7 @@ pub(crate) struct Shared {
     pub(crate) next_watcher: AtomicU64,
     pub(crate) pending_events: Mutex<VecDeque<(u64, Vec<WorkspaceEvent>)>>,
     pub(crate) publisher: Mutex<()>,
-    pub(crate) event_writer: tokio::sync::Mutex<()>,
+    pub(crate) event_writer: tokio::sync::RwLock<()>,
 }
 
 type Watcher = Arc<Mutex<Box<dyn FnMut(&WorkspaceEvent) + Send>>>;
@@ -352,8 +369,9 @@ impl Shared {
     }
 
     fn publish(&self, events: &[WorkspaceEvent], generation: u64) {
+        let has_subscribers = self.bus.has_subscribers();
         for event in events {
-            if !self.bus.has_subscribers() {
+            if !has_subscribers {
                 continue;
             }
             let core = match event {

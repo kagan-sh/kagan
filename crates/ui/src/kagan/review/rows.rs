@@ -1,6 +1,6 @@
 use std::ops::Range;
 
-use kg_domain::{DiffFileView, DiffLine, DiffLineKind};
+use kg_domain::{DiffFileView, DiffHunk, DiffLine, DiffLineKind};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(in crate::kagan) enum ReviewRow {
@@ -215,4 +215,35 @@ fn word_change(old: &str, new: &str) -> (Range<usize>, Range<usize>) {
 
 fn is_word(c: char) -> bool {
     c.is_alphanumeric() || c == '_'
+}
+
+pub(super) fn widest_row(rows: &[ReviewRow]) -> Option<usize> {
+    rows.iter()
+        .enumerate()
+        .max_by_key(|(_, row)| match row {
+            ReviewRow::Line { line, .. } => crate::theme::mono_columns(&line.text),
+            ReviewRow::Fold { lines } => format!("{} unmodified lines", lines.len()).len(),
+        })
+        .map(|(index, _)| index)
+}
+
+pub(super) fn hunk_rows(rows: &[ReviewRow], hunks: &[DiffHunk]) -> Vec<u32> {
+    let firsts: Vec<&DiffLine> = hunks.iter().filter_map(|hunk| hunk.lines.first()).collect();
+    let mut at = 0;
+    let mut out = Vec::new();
+    for (index, row) in rows.iter().enumerate() {
+        let ReviewRow::Line { line, .. } = row else {
+            continue;
+        };
+        if at < firsts.len() && line == firsts[at] {
+            if let Ok(index) = u32::try_from(index) {
+                out.push(index);
+            }
+            at += 1;
+            if at == firsts.len() {
+                break;
+            }
+        }
+    }
+    out
 }

@@ -11,7 +11,7 @@ use std::path::Path;
 
 use crate::module::HostModule;
 
-pub(crate) fn type_modules(root: &Path) -> Vec<HostModule> {
+pub(crate) fn gated_modules(root: &Path) -> Vec<(crate::runtime::modules::Gate, HostModule)> {
     let jobs = crate::jobs::Jobs::new();
     crate::runtime::modules::modules(
         &kg_domain::PluginId("dev.kagan.types".into()),
@@ -25,7 +25,11 @@ pub(crate) fn type_modules(root: &Path) -> Vec<HostModule> {
         None,
         root,
     )
-    .into_iter()
-    .map(|(_, module)| module)
-    .collect()
+}
+
+pub(crate) fn type_modules(root: &Path) -> Vec<HostModule> {
+    gated_modules(root)
+        .into_iter()
+        .map(|(_, module)| module)
+        .collect()
 }

@@ -32,6 +32,7 @@ pub(in crate::kagan) struct CommandList {
         gpui::Subscription,
         kg_domain::SavedPromptId,
     )>,
+    pub(super) catalog: Option<Catalog>,
 }
 
 actions!(
@@ -58,6 +59,9 @@ pub(super) enum Run {
     Op(Rc<Op>),
 }
 
+pub(super) type Catalog = (String, Vec<(String, Vec<Entry>)>);
+
+#[derive(Clone)]
 pub(super) struct Entry {
     pub(super) id: String,
     pub(super) label: String,

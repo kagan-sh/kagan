@@ -34,19 +34,26 @@ impl super::Store {
             return Ok(Vec::new());
         };
         let tx = self.conn.transaction()?;
+        let owned_by_root: Vec<(ThreadId, Vec<ThreadId>)> = roots
+            .iter()
+            .map(|root| Ok((root.clone(), owned_threads(&tx, root)?)))
+            .collect::<Result<_>>()?;
+        let mut seen = BTreeSet::new();
         let mut owned: Vec<ThreadId> = Vec::new();
-        for root in roots {
-            for id in owned_threads(&tx, root)? {
-                if !owned.contains(&id) {
-                    owned.push(id);
+        for (_, ids) in &owned_by_root {
+            for id in ids {
+                if seen.insert(id.clone()) {
+                    owned.push(id.clone());
                 }
             }
         }
         if owned.is_empty() {
             return Err(not_found("thread", first));
         }
-        let found: BTreeSet<EnvironmentId> = personal_folders(&tx, roots)?
+        let found: BTreeSet<EnvironmentId> = Folders::load(&tx)?
+            .doomed(&owned_by_root)
             .into_iter()
+            .flat_map(|(_, folders)| folders)
             .map(|folder| folder.id)
             .collect();
         let expected: BTreeSet<EnvironmentId> = folders.iter().cloned().collect();
@@ -87,7 +94,18 @@ impl super::Store {
         &self,
         ids: &[ThreadId],
     ) -> Result<Vec<(ThreadId, Vec<Environment>)>> {
-        Folders::load(&self.conn)?.doomed(&self.conn, ids)
+        let owned: Vec<(ThreadId, Vec<ThreadId>)> = ids
+            .iter()
+            .map(|id| Ok((id.clone(), owned_threads(&self.conn, id)?)))
+            .collect::<Result<_>>()?;
+        Ok(Folders::load(&self.conn)?.doomed(&owned))
+    }
+
+    pub fn personal_folders_for(
+        &self,
+        owned: &[(ThreadId, Vec<ThreadId>)],
+    ) -> Result<Vec<(ThreadId, Vec<Environment>)>> {
+        Ok(Folders::load(&self.conn)?.doomed(owned))
     }
 }
 
@@ -97,14 +115,6 @@ fn owned_threads(conn: &Connection, id: &ThreadId) -> Result<Vec<ThreadId>> {
         .query_map([Text(id)], |row| Ok(row.get::<_, Text<_>>("id")?.0))?
         .collect::<Result<_, _>>()?;
     Ok(owned)
-}
-
-fn personal_folders(conn: &Connection, ids: &[ThreadId]) -> Result<Vec<Environment>> {
-    Ok(Folders::load(conn)?
-        .doomed(conn, ids)?
-        .into_iter()
-        .flat_map(|(_, folders)| folders)
-        .collect())
 }
 
 // The folders and the threads that use them, read once so a batch of deletes does not read them
@@ -145,15 +155,7 @@ impl Folders {
 
     // One decision for the whole batch: a folder is doomed only when every thread that uses it is
     // one the batch deletes, so the question, its check and the deletes agree.
-    fn doomed(
-        &self,
-        conn: &Connection,
-        ids: &[ThreadId],
-    ) -> Result<Vec<(ThreadId, Vec<Environment>)>> {
-        let owned: Vec<(ThreadId, Vec<ThreadId>)> = ids
-            .iter()
-            .map(|id| Ok((id.clone(), owned_threads(conn, id)?)))
-            .collect::<Result<_>>()?;
+    fn doomed(&self, owned: &[(ThreadId, Vec<ThreadId>)]) -> Vec<(ThreadId, Vec<Environment>)> {
         let deleting: BTreeSet<ThreadId> = owned
             .iter()
             .flat_map(|(_, threads)| threads.iter().cloned())
@@ -169,8 +171,8 @@ impl Folders {
                     && !self.shared(environment, users.map(Vec::as_slice), &deleting)
             })
             .collect();
-        Ok(owned
-            .into_iter()
+        owned
+            .iter()
             .map(|(id, threads)| {
                 let folders = doomed
                     .iter()
@@ -181,9 +183,9 @@ impl Folders {
                     })
                     .map(|environment| (*environment).clone())
                     .collect();
-                (id, folders)
+                (id.clone(), folders)
             })
-            .collect())
+            .collect()
     }
 
     fn shared(

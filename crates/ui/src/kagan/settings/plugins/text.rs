@@ -360,8 +360,17 @@ pub(crate) fn text_for_test(plugin: &PluginId, key: &str, cx: &App) -> String {
     {
         return text;
     }
-    TEXTAREAS
+    if let Some(text) = TEXTAREAS
         .with(|areas| areas.borrow().get(&scope).cloned())
         .and_then(|area| area.upgrade())
-        .map_or_else(String::new, |area| area.read(cx).value().to_string())
+        .map(|area| area.read(cx).value().to_string())
+    {
+        return text;
+    }
+    super::live_setting(plugin, key, cx).map_or_else(String::new, |(_, value)| match value {
+        Value::String(text) => text,
+        Value::Number(number) => number.to_string(),
+        Value::Bool(flag) => flag.to_string(),
+        _ => String::new(),
+    })
 }

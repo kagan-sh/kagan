@@ -30,9 +30,9 @@ mod suggested;
 mod updates;
 
 use gpui::{
-    AnyElement, App, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement,
-    KeyBinding, ParentElement as _, ScrollHandle, StatefulInteractiveElement as _, Styled as _,
-    Subscription, Window, div, px,
+    AnyElement, App, AppContext as _, Context, Entity, Focusable as _, InteractiveElement as _,
+    IntoElement, KeyBinding, ParentElement as _, ScrollHandle, StatefulInteractiveElement as _,
+    Styled as _, Subscription, Window, div, px,
 };
 use kg_core::Approval;
 use kg_domain::{NotifyLevel, PluginId};
@@ -141,6 +141,9 @@ impl SettingsState {
             _font_watch: font_watch,
             rules,
             kg_lookup: None,
+            prefs_load: None,
+            prefs_loading: false,
+            prefs_reload: false,
         }
     }
 }
@@ -158,6 +161,9 @@ fn saved_field(
         move |_, input, event: &InputEvent, _, cx| {
             if matches!(event, InputEvent::PressEnter { .. } | InputEvent::Blur) {
                 save(input.read(cx).value().trim(), cx);
+            }
+            if matches!(event, InputEvent::Change) {
+                cx.notify();
             }
         },
     );
@@ -217,7 +223,12 @@ impl Kagan {
         }));
     }
 
-    pub(super) fn load_prefs(&self, cx: &mut Context<Self>) {
+    pub(super) fn load_prefs(&mut self, cx: &mut Context<Self>) {
+        if self.settings.prefs_loading {
+            self.settings.prefs_reload = true;
+            return;
+        }
+        self.settings.prefs_loading = true;
         let agent = super::layout::read::<bool>(kg_domain::prefs::AGENT_INTEGRATION, cx);
         let notify = super::layout::read::<NotifyLevel>(kg_domain::prefs::NOTIFY, cx);
         let plugin_status = super::layout::read::<bool>(kg_domain::prefs::PLUGIN_STATUS, cx);
@@ -246,7 +257,7 @@ impl Kagan {
         let sidebar = self.sidebar.clone();
         let kagan = cx.weak_entity();
         let prefs = self.prefs.clone();
-        cx.spawn(async move |_, cx| {
+        self.settings.prefs_load = Some(cx.spawn(async move |this, cx| {
             let list_order = list_order.await.ok().flatten();
             let usage_saved = usage_limits.await.ok().flatten();
             let usage_on = usage_saved.unwrap_or(kg_domain::prefs::USAGE_LIMITS_DEFAULT);
@@ -269,18 +280,10 @@ impl Kagan {
                 .unwrap_or(kg_domain::prefs::DELETE_ARCHIVED_DAYS_DEFAULT);
             let ui_name = ui_name.await.ok().flatten().unwrap_or_default();
             let terminal_name = terminal_name.await.ok().flatten().unwrap_or_default();
-            _ = cx.update_window(window, |_, window, cx| {
-                branch_input.update(cx, |state, cx| state.set_value(branch_prefix, window, cx));
-                let days = archive_days.to_string();
-                archive_days_input.update(cx, |state, cx| state.set_value(days, window, cx));
-                ui_font.update(cx, |state, cx| {
-                    state.set_selected(&ui_name);
-                    cx.notify();
-                });
-                terminal_font.update(cx, |state, cx| {
-                    state.set_selected(&terminal_name);
-                    cx.notify();
-                });
+            let inputs = (&branch_input, &archive_days_input, &ui_font, &terminal_font);
+            let values = (branch_prefix, archive_days, ui_name, terminal_name);
+            _ = cx.update_window(window, move |_, window, cx| {
+                sync_pref_inputs(inputs, values, window, cx);
             });
             let on = agent.await.ok().flatten().unwrap_or(true);
             let notifications = notify.await.ok().flatten().unwrap_or_default();
@@ -311,13 +314,65 @@ impl Kagan {
                 cx.notify();
             });
             _ = kagan.update(cx, Kagan::settle_setup_guide);
-        })
-        .detach();
+            let again = this
+                .update(cx, |this, _| {
+                    this.settings.prefs_loading = false;
+                    std::mem::take(&mut this.settings.prefs_reload)
+                })
+                .unwrap_or(false);
+            if again {
+                _ = this.update(cx, Kagan::load_prefs);
+            }
+        }));
     }
 }
 
+fn sync_pref_inputs(
+    inputs: (
+        &Entity<InputState>,
+        &Entity<InputState>,
+        &Entity<FontSelect>,
+        &Entity<FontSelect>,
+    ),
+    values: (String, u32, String, String),
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let (branch_input, archive_days_input, ui_font, terminal_font) = inputs;
+    let (branch_prefix, archive_days, ui_name, terminal_name) = values;
+    if !branch_input.focus_handle(cx).is_focused(window)
+        && branch_input.read(cx).value() != branch_prefix
+    {
+        branch_input.update(cx, |state, cx| {
+            state.set_value(branch_prefix, window, cx);
+        });
+    }
+    let days = archive_days.to_string();
+    if !archive_days_input.focus_handle(cx).is_focused(window)
+        && archive_days_input.read(cx).value() != days
+    {
+        archive_days_input.update(cx, |state, cx| {
+            state.set_value(days, window, cx);
+        });
+    }
+    ui_font.update(cx, |state, cx| {
+        state.set_selected(&ui_name);
+        cx.notify();
+    });
+    terminal_font.update(cx, |state, cx| {
+        state.set_selected(&terminal_name);
+        cx.notify();
+    });
+}
+
 pub(super) fn main(kagan: &Kagan, window: &mut Window, cx: &mut Context<Kagan>) -> AnyElement {
-    let mut groups = pages::groups(kagan, window, cx);
+    let searching = !kagan.settings.query.read(cx).value().trim().is_empty();
+    let mut groups = if searching {
+        pages::groups(kagan, window, cx)
+    } else {
+        let section = nav::shown(&kagan.settings.section, cx);
+        pages::groups_for(&section, kagan, window, cx)
+    };
     let entries = nav::entries(kagan, &groups, cx);
     if let Some(marked) = &kagan.settings.marked {
         for row in groups.iter_mut().flat_map(|group| group.rows.iter_mut()) {

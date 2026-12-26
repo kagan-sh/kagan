@@ -102,9 +102,10 @@ impl ThemeState {
                 this.load_settings(cx);
             }
         });
+        let builtin_themes = builtins();
         let mut state = Self {
-            catalog: builtins(),
-            builtins: builtins(),
+            catalog: builtin_themes.clone(),
+            builtins: builtin_themes,
             density: Density::default(),
             installed_fonts: Vec::new(),
             monospace_fonts: Vec::new(),
@@ -130,6 +131,8 @@ impl ThemeState {
             plugins_changed: None,
             load: Task::ready(()),
             fonts_load: Task::ready(()),
+            loading: false,
+            reload_after_load: false,
         };
         let text = cx.text_system().clone();
         state.fonts_load = cx.spawn(async move |this, cx| {
@@ -207,6 +210,11 @@ impl ThemeState {
     }
 
     pub(super) fn load_settings(&mut self, cx: &mut Context<Self>) {
+        if self.loading {
+            self.reload_after_load = true;
+            return;
+        }
+        self.loading = true;
         let task = HostClient::global(cx).dispatch(Op::Theme(ThemeOp::Get), cx);
         let [ui, terminal] = [prefs::FONT_UI, prefs::FONT_TERMINAL].map(|key| {
             HostClient::global(cx)
@@ -227,8 +235,10 @@ impl ThemeState {
                 ui: text_of(ui.await),
                 terminal: text_of(terminal.await),
             };
-            if let Ok(OpResult::Theme(settings)) = task.await {
-                _ = this.update(cx, |this, cx| {
+            let theme = task.await;
+            let again = this
+                .update(cx, |this, cx| {
+                    this.loading = false;
                     let fonts_changed = this.font_prefs != fonts;
                     if this.density != density || fonts_changed {
                         this.density = density;
@@ -238,8 +248,14 @@ impl ThemeState {
                         }
                         this.paint(cx);
                     }
-                    this.refresh(settings, cx);
-                });
+                    if let Ok(OpResult::Theme(settings)) = theme {
+                        this.refresh(settings, cx);
+                    }
+                    std::mem::take(&mut this.reload_after_load)
+                })
+                .unwrap_or(false);
+            if again {
+                _ = this.update(cx, ThemeState::load_settings);
             }
         });
     }
@@ -266,17 +282,13 @@ impl ThemeState {
     }
 
     fn refresh(&mut self, settings: ThemeSettings, cx: &mut Context<Self>) {
-        let catalog: Vec<CatalogEntry> = self
-            .builtins
-            .iter()
-            .cloned()
-            .chain(self.user.iter().cloned())
-            .chain(self.plugins.iter().cloned())
-            .collect();
         let id = &settings.theme;
         let held = self.applied_id.as_ref() == Some(id);
-        let chosen = catalog
+        let chosen = self
+            .builtins
             .iter()
+            .chain(self.user.iter())
+            .chain(self.plugins.iter())
             .find(|entry| &entry.id == id)
             .map(|entry| &entry.file);
         let went_away = held && chosen.is_none();
@@ -297,7 +309,14 @@ impl ThemeState {
         };
         let notice =
             went_away.then(|| format!("Theme {id} went away, so the window uses {}.", file.name));
-        if self.catalog == catalog
+        let catalog_unchanged = self.catalog.len()
+            == self.builtins.len() + self.user.len() + self.plugins.len()
+            && self.catalog.iter().eq(self
+                .builtins
+                .iter()
+                .chain(self.user.iter())
+                .chain(self.plugins.iter()));
+        if catalog_unchanged
             && self.settings == settings
             && self.applied == file
             && self.applied_id == applied_id
@@ -305,9 +324,17 @@ impl ThemeState {
         {
             return;
         }
+        if !catalog_unchanged {
+            self.catalog = self
+                .builtins
+                .iter()
+                .chain(self.user.iter())
+                .chain(self.plugins.iter())
+                .cloned()
+                .collect();
+        }
         self.applied = file;
         self.applied_id = applied_id;
-        self.catalog = catalog;
         self.settings = settings;
         self.error = error;
         self.paint(cx);

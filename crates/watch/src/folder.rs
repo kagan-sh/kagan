@@ -4,7 +4,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use crate::host_fs;
-use crate::source::{Fingerprint, Folder, WatchId};
+use crate::source::{Fingerprint, Folder, Snapshot, WatchId};
 
 /// What happened to one entry in a watched folder.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -43,9 +43,9 @@ impl FolderWatches {
         self.registrations.iter().any(|reg| reg.id == id)
     }
 
-    pub(crate) fn add(&mut self, id: WatchId, notify: FolderNotify, folder: &Folder) {
+    pub(crate) fn add(&mut self, id: WatchId, notify: FolderNotify, entries: &Snapshot) {
         if self.registrations.is_empty() {
-            self.entries = snapshot(folder);
+            self.entries = entries.clone();
         }
         self.registrations.push(FolderRegistration { id, notify });
     }
@@ -69,8 +69,11 @@ impl FolderWatches {
             .collect()
     }
 
-    pub(crate) fn process(&mut self, folder: &Folder) -> Vec<(FolderNotify, FolderEvent)> {
-        let current = snapshot(folder);
+    pub(crate) fn process(
+        &mut self,
+        folder: &Folder,
+        current: Snapshot,
+    ) -> Vec<(FolderNotify, FolderEvent)> {
         let mut changes = Vec::new();
         for (name, before) in &self.entries {
             match current.get(name) {
@@ -101,7 +104,7 @@ impl FolderWatches {
     }
 }
 
-fn snapshot(folder: &Folder) -> BTreeMap<OsString, Fingerprint> {
+pub(crate) fn snapshot(folder: &Folder) -> Snapshot {
     host_fs::entry_names(folder)
         .unwrap_or_default()
         .into_iter()

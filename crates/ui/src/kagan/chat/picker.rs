@@ -197,6 +197,7 @@ impl ChatView {
         }
         self.folder_key = key;
         self.files = Files::Idle;
+        self.file_folders.clear();
         if matches!(self.popover, Some(ActivePopover::Project(_))) {
             self.popover = None;
         }
@@ -300,17 +301,9 @@ impl ChatView {
             )
         }));
         let files = self.files.list();
-        let mut folders = BTreeSet::new();
-        for path in files {
-            let mut rest = path.as_str();
-            while let Some((folder, _)) = rest.rsplit_once('/') {
-                folders.insert(format!("{folder}/"));
-                rest = folder;
-            }
-        }
-        choices.extend(folders.into_iter().map(|f| {
-            let ins = mention(&f);
-            Choice::simple(Kind::Folder, f, ins)
+        choices.extend(self.file_folders.iter().cloned().map(|folder| {
+            let ins = mention(&folder);
+            Choice::simple(Kind::Folder, folder, ins)
         }));
         choices.extend(
             files
@@ -344,6 +337,7 @@ impl ChatView {
                     if this.folder_key != key {
                         return;
                     }
+                    this.file_folders = folders_of(&files);
                     this.files = Files::Loaded(files);
                     let choices = this.mention_choices(cx);
                     let note = Trigger::File.note(&this.files);
@@ -361,7 +355,7 @@ impl ChatView {
         };
     }
 
-    pub(super) fn close_picker(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn close_picker(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.picker().is_none() {
             return;
         }
@@ -372,6 +366,7 @@ impl ChatView {
             // Escape keeps the list closed until the token changes.
             self.dismissed = Some(text[range].to_owned());
         }
+        self.sync_placeholder(window, cx);
         cx.notify();
     }
 
@@ -406,12 +401,12 @@ impl ChatView {
                     .is_some_and(|picker| picker.search.selected().is_none())
                 {
                     // Nothing to pick: Enter belongs to the box, which sends the words.
-                    self.close_picker(cx);
+                    self.close_picker(window, cx);
                     return false;
                 }
                 self.pick_picker(window, cx);
             }
-            "escape" => self.close_picker(cx),
+            "escape" => self.close_picker(window, cx),
             _ => return false,
         }
         true
@@ -465,6 +460,7 @@ impl ChatView {
             window.focus(&self.prompt.read(cx).focus_handle(cx), cx);
             self.command_hint = None;
             self.dismissed = None;
+            self.sync_placeholder(window, cx);
             cx.notify();
             return;
         }
@@ -499,6 +495,7 @@ impl ChatView {
         draft::text(&self.thread, next, cx);
         self.command_hint = choice.hint.map(|hint| (choice.key, hint));
         self.dismissed = None;
+        self.sync_placeholder(window, cx);
         cx.notify();
     }
 
@@ -523,6 +520,18 @@ fn mention(path: &str) -> String {
     } else {
         format!("@{path}")
     }
+}
+
+fn folders_of(files: &[String]) -> Vec<String> {
+    let mut folders = BTreeSet::new();
+    for path in files {
+        let mut rest = path.as_str();
+        while let Some((folder, _)) = rest.rsplit_once('/') {
+            folders.insert(format!("{folder}/"));
+            rest = folder;
+        }
+    }
+    folders.into_iter().collect()
 }
 
 pub(super) mod state;

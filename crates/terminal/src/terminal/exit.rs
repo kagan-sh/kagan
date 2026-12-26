@@ -7,17 +7,31 @@ use super::shared::lock;
 
 pub(super) const DRAIN: Duration = Duration::from_millis(500);
 
+/// What one process check says about the program.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ExitState {
+    Running,
+    Draining,
+    Exited(Exit),
+}
+
 impl super::Terminal {
-    /// How the program ended, once it has. `None` while it runs and until the 500 ms drain ends.
+    /// Checks how the program ended once: running, still draining its output, or final.
     #[must_use]
-    pub fn exit(&self) -> Option<Exit> {
+    pub fn poll_exit(&self) -> ExitState {
         if let Some(exit) = self.ended_with.get() {
-            return Some(*exit);
+            return ExitState::Exited(*exit);
         }
         let (exit, observed) = if let Some(&found) = self.observed.get() {
             found
         } else {
-            let exit = self.observe()?;
+            let Some(exit) = self.observe() else {
+                return if self.ended.load(Ordering::Acquire) {
+                    ExitState::Draining
+                } else {
+                    ExitState::Running
+                };
+            };
             // The leader is gone, so its tree is what still holds the pty open. Kill it now, so
             // the output can end.
             #[cfg(unix)]
@@ -25,9 +39,9 @@ impl super::Terminal {
             *self.observed.get_or_init(|| (exit, self.now()))
         };
         if !self.ended.load(Ordering::Acquire) && self.now().saturating_sub(observed) < DRAIN {
-            return None;
+            return ExitState::Draining;
         }
-        Some(*self.ended_with.get_or_init(|| exit))
+        ExitState::Exited(*self.ended_with.get_or_init(|| exit))
     }
 
     // The clock the drain cap is read from. A test can drive it.
@@ -39,7 +53,7 @@ impl super::Terminal {
         self.epoch.elapsed()
     }
 
-    /// Asks the program and everything it started to end. Its screen is final once `exit` returns `Some`.
+    /// Asks the program and everything it started to end. Its screen is final once `poll_exit` says `Exited`.
     pub fn stop(&self) {
         // Unix reads exit from the unreaped child and reaps it in ending; kill the pid and tree here.
         #[cfg(unix)]
@@ -61,13 +75,5 @@ impl super::Terminal {
 
     fn observe(&self) -> Option<Exit> {
         crate::leader::exit(self.process_id)
-    }
-
-    /// Whether the program has ended. A background job it left can keep the pty open, so the
-    /// output may not be at its end.
-    #[must_use]
-    pub fn exited(&self) -> bool {
-        // ConPTY keeps the output open after the program exits, so ask the process too.
-        self.observe().is_some() || self.ended.load(Ordering::Acquire)
     }
 }

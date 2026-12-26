@@ -51,6 +51,7 @@ impl Sidebar {
             return_tool: None,
             layout: Layout::default(),
             cache: None,
+            indicators_dirty: true,
             tail_order: Vec::new(),
             row_focus: BTreeMap::new(),
             row_menu: None,
@@ -74,9 +75,12 @@ impl Sidebar {
     }
 
     pub(super) fn replace(&mut self, listing: kg_domain::Sidebar, archived: usize) {
-        self.listing = listing;
-        self.archived = archived;
-        self.cache = None;
+        if self.listing != listing || self.archived != archived {
+            self.listing = listing;
+            self.archived = archived;
+            self.cache = None;
+        }
+        self.indicators_dirty = true;
         if self
             .drag
             .as_ref()
@@ -92,6 +96,10 @@ impl Sidebar {
         {
             self.drop = None;
         }
+    }
+
+    pub(in crate::kagan) fn invalidate_indicators(&mut self) {
+        self.indicators_dirty = true;
     }
 
     pub(super) fn chosen(&self) -> Option<&ProjectId> {
@@ -288,7 +296,7 @@ impl Sidebar {
         cx.notify();
     }
 
-    fn focus_row(&mut self, next: bool, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn focus_row(&mut self, next: bool, window: &mut Window, cx: &mut Context<Self>) {
         let Some(index) = self.walk_ids().position(|id| {
             self.row_focus
                 .get(id)
@@ -434,6 +442,7 @@ impl Sidebar {
     }
 }
 
+pub(in crate::kagan) mod archived_list;
 mod cache;
 mod list;
 mod marks;

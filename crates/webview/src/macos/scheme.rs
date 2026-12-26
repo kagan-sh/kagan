@@ -1,3 +1,7 @@
+use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
+use std::rc::Rc;
+
 use objc2::{
     AnyThread as _, DefinedClass as _, MainThreadMarker, MainThreadOnly, define_class, msg_send,
     rc::Retained,
@@ -9,10 +13,12 @@ use objc2_foundation::{
 };
 use objc2_web_kit::{WKURLSchemeHandler, WKURLSchemeTask, WKWebView, WKWebViewConfiguration};
 
+use crate::request::ProtocolHandler;
 use crate::{Request, Response};
 
 pub(super) struct KaganSchemeHandlerIvars {
-    handler: Box<dyn Fn(Request) -> Response + Send + Sync>,
+    handler: ProtocolHandler,
+    tasks: Rc<RefCell<HashMap<usize, Rc<Cell<bool>>>>>,
 }
 
 define_class!(
@@ -27,64 +33,68 @@ define_class!(
         #[unsafe(method(webView:startURLSchemeTask:))]
         fn start_task(&self, _webview: &WKWebView, task: &ProtocolObject<dyn WKURLSchemeTask>) {
             // SAFETY: the task method runs on the main thread with a live task.
-            let request = unsafe { task.request() };
-            start_scheme_task(
-                &*self.ivars().handler,
-                &request,
-                |url, response| respond(task, &url, response),
-                |error| {
-                    // SAFETY: the task is live on the main thread.
-                    unsafe { task.didFailWithError(&error) };
+            let (ns_request, owned) = unsafe {
+                let request = task.request();
+                let ptr = std::ptr::from_ref(task).cast_mut();
+                (request, Retained::retain(ptr))
+            };
+            let Some((url, request)) = scheme_request(&ns_request) else {
+                let error = missing_url_error();
+                // SAFETY: the task is live on the main thread.
+                unsafe { task.didFailWithError(&error) };
+                return;
+            };
+            let Some(owned) = owned else {
+                return;
+            };
+            let key = std::ptr::from_ref(task) as usize;
+            let stopped = Rc::new(Cell::new(false));
+            self.ivars().tasks.borrow_mut().insert(key, stopped.clone());
+            let tasks = self.ivars().tasks.clone();
+            crate::request::spawn_protocol(
+                self.ivars().handler.clone(),
+                request,
+                move |response| {
+                    tasks.borrow_mut().remove(&key);
+                    if !stopped.get() {
+                        respond(&owned, &url, response);
+                    }
                 },
             );
         }
 
         #[unsafe(method(webView:stopURLSchemeTask:))]
-        fn stop_task(&self, _webview: &WKWebView, _task: &ProtocolObject<dyn WKURLSchemeTask>) {}
+        fn stop_task(&self, _webview: &WKWebView, task: &ProtocolObject<dyn WKURLSchemeTask>) {
+            let key = std::ptr::from_ref(task) as usize;
+            if let Some(stopped) = self.ivars().tasks.borrow().get(&key) {
+                stopped.set(true);
+            }
+        }
     }
 );
-
-pub(crate) fn start_scheme_task(
-    handler: &(dyn Fn(Request) -> Response + Send + Sync),
-    request: &NSURLRequest,
-    on_response: impl FnOnce(Retained<NSURL>, Response),
-    on_failure: impl FnOnce(Retained<NSError>),
-) {
-    match scheme_response(handler, request) {
-        Ok((url, response)) => on_response(url, response),
-        Err(error) => on_failure(error),
-    }
-}
 
 fn missing_url_error() -> Retained<NSError> {
     // SAFETY: constructs an NSError value on the main thread.
     unsafe { NSError::errorWithDomain_code_userInfo(&NSString::from_str("kagan"), 1, None) }
 }
 
-fn scheme_response(
-    handler: &(dyn Fn(Request) -> Response + Send + Sync),
-    request: &NSURLRequest,
-) -> Result<(Retained<NSURL>, Response), Retained<NSError>> {
-    let Some(url) = request.URL() else {
-        return Err(missing_url_error());
-    };
+pub(crate) fn scheme_request(request: &NSURLRequest) -> Option<(Retained<NSURL>, Request)> {
+    let url = request.URL()?;
     let uri = url
         .absoluteString()
         .map_or_else(String::new, |url| url.to_string());
     let method = request
         .HTTPMethod()
         .map_or_else(|| "GET".to_owned(), |method| method.to_string());
-    Ok((url, handler(Request::new(method, uri))))
+    Some((url, Request::new(method, uri)))
 }
 
 impl KaganSchemeHandler {
-    pub(super) fn new(
-        mtm: MainThreadMarker,
-        handler: Box<dyn Fn(Request) -> Response + Send + Sync>,
-    ) -> Retained<Self> {
-        let delegate = mtm
-            .alloc::<Self>()
-            .set_ivars(KaganSchemeHandlerIvars { handler });
+    pub(super) fn new(mtm: MainThreadMarker, handler: ProtocolHandler) -> Retained<Self> {
+        let delegate = mtm.alloc::<Self>().set_ivars(KaganSchemeHandlerIvars {
+            handler,
+            tasks: Rc::new(RefCell::new(HashMap::new())),
+        });
         // SAFETY: NSObject initialization on the main thread.
         unsafe { msg_send![super(delegate), init] }
     }
@@ -138,7 +148,7 @@ fn respond(task: &ProtocolObject<dyn WKURLSchemeTask>, url: &NSURL, response: Re
 
 pub(super) fn make_scheme_handler(
     name: &str,
-    handler: Box<dyn Fn(Request) -> Response + Send + Sync>,
+    handler: ProtocolHandler,
     configuration: &WKWebViewConfiguration,
     mtm: MainThreadMarker,
 ) -> Retained<KaganSchemeHandler> {

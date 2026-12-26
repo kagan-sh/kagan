@@ -42,13 +42,18 @@ impl Plugins {
                 cx.notify();
             }
         });
+        let source =
+            cx.new(|cx| InputState::new(window, cx).placeholder("Folder path or git:<url>@<ref>"));
+        let source_watch = cx.subscribe(&source, |_, _, event: &InputEvent, cx| {
+            if matches!(event, InputEvent::Change) {
+                cx.notify();
+            }
+        });
         Self {
             updates: None,
             note: None,
             busy: false,
-            source: cx.new(|cx| {
-                InputState::new(window, cx).placeholder("Folder path or git:<url>@<ref>")
-            }),
+            source,
             form: false,
             expanded: None,
             logs: None,
@@ -60,6 +65,7 @@ impl Plugins {
             load: Task::ready(()),
             ops: Vec::new(),
             _index_watch: index_watch,
+            _source_watch: source_watch,
         }
     }
 }
@@ -142,14 +148,18 @@ impl Kagan {
                 cx.notify();
             });
         });
+        self.plugins.ops.retain(|task| !task.is_ready());
         self.plugins.ops.push(running);
     }
 
     pub(super) fn install_plugin(&mut self, cx: &mut Context<Self>) {
         let source = self.plugins.source.read(cx).value().trim().to_owned();
-        if !source.is_empty() {
-            self.install_source(source, None, cx);
+        if source.is_empty() {
+            self.note = Some("Choose a plugin folder or git address first.".into());
+            cx.notify();
+            return;
         }
+        self.install_source(source, None, cx);
     }
 
     pub(super) fn install_source(
@@ -246,10 +256,10 @@ impl Kagan {
         _: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.check_updates(cx);
+        self.check_updates(true, cx);
     }
 
-    fn check_updates(&mut self, cx: &mut Context<Self>) {
+    fn check_updates(&mut self, clear_note: bool, cx: &mut Context<Self>) {
         if self.plugins.busy {
             return;
         }
@@ -257,10 +267,12 @@ impl Kagan {
         self.plugin_op(
             PluginOp::Outdated,
             "check for updates",
-            |this, result, _| {
+            move |this, result, _| {
                 this.plugins.busy = false;
                 if let Ok(OpResult::Outdated { plugins, failed }) = result {
-                    this.plugins.note = None;
+                    if clear_note {
+                        this.plugins.note = None;
+                    }
                     this.plugins.updates = Some(Updates {
                         plugins: plugins.clone(),
                         failed: failed.clone(),
@@ -305,7 +317,7 @@ impl Kagan {
                     Ok(_) => {}
                 }
                 this.plugins.updates = None;
-                this.check_updates(cx);
+                this.check_updates(false, cx);
             },
             cx,
         );

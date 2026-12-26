@@ -12,6 +12,7 @@ use super::Launch;
 use super::Terminal;
 #[cfg(unix)]
 use super::shared::lock;
+use crate::{Exit, ExitState};
 
 fn shell_launch() -> Launch {
     Launch {
@@ -46,6 +47,17 @@ fn sh(script: &str) -> Launch {
         env: Vec::new(),
     }
 }
+fn ended_terminal(terminal: &Terminal) -> bool {
+    !matches!(terminal.poll_exit(), ExitState::Running)
+}
+
+fn exit_of(terminal: &Terminal) -> Option<Exit> {
+    match terminal.poll_exit() {
+        ExitState::Exited(exit) => Some(exit),
+        ExitState::Running | ExitState::Draining => None,
+    }
+}
+
 fn wait_for(terminal: &Terminal, needle: &str) -> String {
     let deadline = Instant::now() + Duration::from_secs(5);
     loop {
@@ -64,7 +76,7 @@ fn quit_within(terminal: Terminal, limit: Duration) {
 fn stop_and_wait(terminal: Terminal, reap: Reap) {
     terminal.stop();
     let deadline = Instant::now() + Duration::from_secs(5);
-    while terminal.exit().is_none() {
+    while exit_of(&terminal).is_none() {
         assert!(Instant::now() < deadline, "stop did not end the program");
         thread::sleep(Duration::from_millis(20));
     }

@@ -130,23 +130,13 @@ pub(super) fn composer(
         focused: view.prompt.read(cx).focus_handle(cx).is_focused(window),
         archived: view.archived(cx),
     };
-    let command = view.command_hint(&prompt).map(str::to_owned);
-    let hint = match (shown.archived, shown.turn.running()) {
-        (true, _) => ARCHIVED.to_owned(),
-        (false, true) => command.unwrap_or_else(|| format!("Ask {}…", view.who(cx))),
-        (false, false) => format!("{} Start it again to send.", end_line(view, cx)),
-    };
-    if view.prompt.read(cx).presentation().placeholder().as_ref() != hint.as_str() {
-        view.prompt
-            .update(cx, |p, cx| p.set_placeholder(hint.clone(), window, cx));
-    }
+    let hint = hint_of(view, running, cx);
     let cards = view
         .cards
         .read(cx)
         .has_cards()
         .then(|| view.cards.clone().into_any_element());
     let queued = super::queue::rows(view, cx);
-    drop_popover(view, &shown, window, cx);
     let place = place(view, &shown, &hint, window, cx);
     let picker = super::picker::card(view, &cx.weak_entity(), cx);
     // Column width is measured at paint, so defer a notify to rewrap the prompt on the next frame.
@@ -187,28 +177,48 @@ pub(super) fn composer(
         .into_any_element()
 }
 
-// A card open over the box goes when its reason does: a question or a stopped turn takes the
-// box's place, so the popover never covers the card that replaced it.
-fn drop_popover(
-    view: &mut ChatView,
-    shown: &Shown,
-    window: &mut Window,
-    cx: &mut Context<ChatView>,
-) {
-    let asked = view.asked(cx).is_some();
-    let question = view.question(cx).is_some();
-    let drop = match &view.popover {
-        Some(ActivePopover::Option(_)) => asked || question || shown.archived,
-        Some(ActivePopover::Composer(ComposerMenu::Mode(_))) => asked || question || !shown.chip(),
-        Some(ActivePopover::Composer(ComposerMenu::Attach)) => question,
-        Some(ActivePopover::Project(_)) => asked || question,
-        Some(ActivePopover::Picker(_)) | None => false,
-    };
-    if drop {
-        view.popover = None;
-        if !question {
-            let focus = view.prompt.read(cx).focus_handle(cx);
-            window.defer(cx, move |window, cx| window.focus(&focus, cx));
+fn hint_of(view: &ChatView, running: bool, cx: &App) -> String {
+    if view.archived(cx) {
+        return ARCHIVED.to_owned();
+    }
+    let prompt = view.prompt.read(cx).value().to_string();
+    if running {
+        view.command_hint(&prompt)
+            .map_or_else(|| format!("Ask {}…", view.who(cx)), str::to_owned)
+    } else {
+        format!("{} Start it again to send.", end_line(view, cx))
+    }
+}
+
+impl ChatView {
+    pub(super) fn sync_placeholder(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let hint = hint_of(self, self.running(cx), cx);
+        if self.prompt.read(cx).presentation().placeholder().as_ref() == hint.as_str() {
+            return;
+        }
+        self.prompt
+            .update(cx, |prompt, cx| prompt.set_placeholder(hint, window, cx));
+    }
+
+    // A card open over the box goes when its reason does: a question or a stopped turn takes the
+    // box's place, so the popover never covers the card that replaced it.
+    pub(super) fn sync_overlays(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
+        let asked = self.asked(cx).is_some();
+        let question = self.waiting_question(cx);
+        let archived = self.archived(cx);
+        let chip = self.running(cx) && !archived;
+        let drop = match &self.popover {
+            Some(ActivePopover::Option(_)) => asked || question || archived,
+            Some(ActivePopover::Composer(ComposerMenu::Mode(_))) => asked || question || !chip,
+            Some(ActivePopover::Composer(ComposerMenu::Attach)) => question,
+            Some(ActivePopover::Project(_)) => asked || question,
+            Some(ActivePopover::Picker(_)) | None => false,
+        };
+        if drop {
+            self.popover = None;
+            if !question {
+                self.frame.focus_prompt = true;
+            }
         }
     }
 }
@@ -223,27 +233,15 @@ fn place(
     let asked = view.asked(cx);
     let question = view.question(cx);
     match (asked, question) {
-        (Some((asked, total)), _) => {
-            view.asking = true;
-            if view.picker().is_some() {
-                view.popover = None;
-            }
-            asked_card(view, asked, total, window, cx)
-        }
-        (None, Some((asked, draft, collapsed))) => {
-            view.asking = true;
-            if view.picker().is_some() {
-                view.popover = None;
-            }
-            crate::kagan::ask_card::card(
-                &asked,
-                &draft,
-                collapsed,
-                crate::kagan::ask_card::Host::Chat(&cx.weak_entity()),
-                window,
-                cx,
-            )
-        }
+        (Some((asked, total)), _) => asked_card(view, asked, total, window, cx),
+        (None, Some((asked, draft, collapsed))) => crate::kagan::ask_card::card(
+            &asked,
+            &draft,
+            collapsed,
+            crate::kagan::ask_card::Host::Chat(&cx.weak_entity()),
+            window,
+            cx,
+        ),
         _ => {
             let revealed = controls_revealed(view, window, cx);
             let action = action(view, shown, window, cx);
@@ -328,6 +326,14 @@ fn action(
     Some(send(view, shown, window, cx))
 }
 
+fn send_tip(answering: bool, steer: &str) -> String {
+    if answering {
+        format!("Send (Enter) waits for the reply to end. {steer} steers it now.")
+    } else {
+        "Send (Enter). Shift+Enter adds a line.".to_owned()
+    }
+}
+
 fn send(
     view: &mut ChatView,
     shown: &Shown,
@@ -339,11 +345,13 @@ fn send(
     } else {
         "Ctrl+Enter"
     };
-    let tip = if shown.turn.running() {
-        format!("Send (Enter) waits for the reply to end. {steer} steers it now.")
-    } else {
-        "Send (Enter). Shift+Enter adds a line.".to_owned()
-    };
+    let tip = send_tip(
+        matches!(
+            shown.turn,
+            crate::kagan::chat::composer::state::Turn::Answering
+        ),
+        steer,
+    );
     let focus = crate::design::tab_stop(window, cx, "chat-send-focus");
     // Ready, the button takes the theme's action; with nothing to send it keeps a 1-point `line`
     // ring and its arrow in the disabled ink, so the quiet slot never reads as the box.
@@ -410,5 +418,21 @@ impl ChatView {
     pub(crate) fn pretend_sending(&mut self, cx: &mut Context<Self>) {
         self.sending = Some(cx.spawn(async move |_, _| std::future::pending::<()>().await));
         cx.notify();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::send_tip;
+
+    #[test]
+    fn an_idle_box_never_says_send_waits_for_the_reply() {
+        assert_eq!(
+            send_tip(false, "Cmd+Enter"),
+            "Send (Enter). Shift+Enter adds a line."
+        );
+        assert!(
+            send_tip(true, "Cmd+Enter").starts_with("Send (Enter) waits for the reply to end.")
+        );
     }
 }

@@ -50,6 +50,17 @@ impl Rpc {
     }
 
     pub(super) async fn request(&self, command: wire::Command) -> Result<Value, String> {
+        let response = self.start(command)?;
+        response
+            .await
+            .map_err(|_| "the agent ended".to_owned())
+            .and_then(|result| result)
+    }
+
+    pub(super) fn start(
+        &self,
+        command: wire::Command,
+    ) -> Result<oneshot::Receiver<Result<Value, String>>, String> {
         let id = self.next_id();
         let value = Self::command_value(command, Some(id.clone()))?;
         let (tx, rx) = oneshot::channel();
@@ -66,9 +77,7 @@ impl Rpc {
             }
             return Err(error);
         }
-        rx.await
-            .map_err(|_| "the agent ended".to_owned())
-            .and_then(|result| result)
+        Ok(rx)
     }
 
     pub(super) fn send_forget(&self, command: wire::Command) -> Result<(), String> {

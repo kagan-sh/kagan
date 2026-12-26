@@ -1,7 +1,7 @@
 use std::rc::Rc;
 
 use gpui::SharedString;
-use kg_domain::{Role, Timestamp};
+use kg_domain::{Role, ThreadId};
 
 use crate::kagan::chat::part::model::{Row, RowKind, Staged};
 
@@ -13,8 +13,16 @@ pub(in crate::kagan::chat) struct MessageMark {
     // The row's event seq, so a fold that moves later indices leaves the mark alone.
     pub(in crate::kagan::chat) key: u64,
     pub(in crate::kagan::chat) role: Role,
-    pub(in crate::kagan::chat) at: Timestamp,
     pub(in crate::kagan::chat) line: SharedString,
+    pub(in crate::kagan::chat) clock: SharedString,
+}
+
+pub(in crate::kagan::chat) fn refs_of(text: &str) -> Vec<ThreadId> {
+    kg_domain::bare_ids(text)
+        .into_iter()
+        .map(ThreadId)
+        .filter(|tid| tid.0.len() > 4 && tid.plain())
+        .collect()
 }
 
 // The messages at or after `from`: a row change reaches no earlier row, so the caller keeps the
@@ -27,15 +35,15 @@ pub(super) fn after(rows: &[Rc<Row>], from: usize) -> impl Iterator<Item = Messa
             RowKind::Message {
                 role,
                 text,
-                at,
                 staged,
+                clock,
                 ..
             } => Some(MessageMark {
                 index,
                 key: row.id,
                 role: *role,
-                at: *at,
                 line: first_line(text, staged),
+                clock: clock.clone(),
             }),
             _ => None,
         })

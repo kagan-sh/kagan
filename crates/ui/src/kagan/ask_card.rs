@@ -531,6 +531,7 @@ fn keyboard(
         .collect();
     let asked = asked.clone();
     let body = parts.body.clone();
+    let header = parts.header.clone();
     let cancel = parts.cancel.clone();
     let submit = parts.submit.clone();
     let other = parts.other.clone();
@@ -555,6 +556,12 @@ fn keyboard(
             return;
         }
         if cancel.is_focused(window) || submit.is_focused(window) {
+            return;
+        }
+        if !body.is_focused(window)
+            && !header.is_focused(window)
+            && body.contains_focused(window, cx)
+        {
             return;
         }
         if !plain {

@@ -163,35 +163,61 @@ impl super::Store {
         // The current log is the table less what a rewind took back. The rewinds are gathered
         // once here instead of per row, so one read of a busy log does not scan every later
         // event for every event.
-        let events = self
-            .conn
-            .prepare_cached(&format!(
+        let sql = match kind {
+            Some(_) => format!(
                 "WITH rewinds AS MATERIALIZED (
                      SELECT json_extract(kind, '$.data.beforeSeq') AS since, seq AS until
-                     FROM events
+                     FROM events INDEXED BY events_rewinds
+                     WHERE thread_id = ?1 AND json_extract(kind, '$.type') = 'rewound'
+                 )
+                 SELECT thread_id, seq, at, kind FROM events INDEXED BY events_thread_type_seq
+                 WHERE thread_id = ?1 AND seq > ?2
+                   AND (?3 IS NULL OR seq < ?3)
+                   AND json_extract(kind, '$.type') = ?4
+                   AND NOT EXISTS (
+                       SELECT 1 FROM rewinds WHERE events.seq >= since AND events.seq < until
+                   )
+                 ORDER BY seq {direction} LIMIT ?5"
+            ),
+            None => format!(
+                "WITH rewinds AS MATERIALIZED (
+                     SELECT json_extract(kind, '$.data.beforeSeq') AS since, seq AS until
+                     FROM events INDEXED BY events_rewinds
                      WHERE thread_id = ?1 AND json_extract(kind, '$.type') = 'rewound'
                  )
                  SELECT thread_id, seq, at, kind FROM events
                  WHERE thread_id = ?1 AND seq > ?2
-                   AND (?5 IS NULL OR seq < ?5)
-                   AND (?4 IS NULL OR json_extract(kind, '$.type') = ?4)
+                   AND (?3 IS NULL OR seq < ?3)
                    AND NOT EXISTS (
                        SELECT 1 FROM rewinds WHERE events.seq >= since AND events.seq < until
                    )
-                 ORDER BY seq {direction} LIMIT ?3"
-            ))?
-            .query_map(
-                params![
-                    Text(thread_id),
-                    seq.after.unwrap_or(0),
-                    limit.map_or(-1, i64::from),
-                    kind,
-                    seq.before
-                ],
-                event_row,
-            )?
-            .filter_map(Result::transpose)
-            .collect::<std::result::Result<Vec<_>, _>>()?;
+                 ORDER BY seq {direction} LIMIT ?4"
+            ),
+        };
+        let mut statement = self.conn.prepare_cached(&sql)?;
+        let limit = limit.map_or(-1, i64::from);
+        let events = match kind {
+            Some(kind) => statement
+                .query_map(
+                    params![
+                        Text(thread_id),
+                        seq.after.unwrap_or(0),
+                        seq.before,
+                        kind,
+                        limit
+                    ],
+                    event_row,
+                )?
+                .filter_map(Result::transpose)
+                .collect::<std::result::Result<Vec<_>, _>>()?,
+            None => statement
+                .query_map(
+                    params![Text(thread_id), seq.after.unwrap_or(0), seq.before, limit],
+                    event_row,
+                )?
+                .filter_map(Result::transpose)
+                .collect::<std::result::Result<Vec<_>, _>>()?,
+        };
         Ok(events)
     }
 

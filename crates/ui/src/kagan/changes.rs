@@ -15,6 +15,16 @@ use super::throttle::Throttle;
 
 pub(crate) const POLL: Duration = Duration::from_secs(2);
 
+pub(super) const SCOPES: [(DiffScope, &str, &str); 3] = [
+    (
+        DiffScope::Uncommitted,
+        "Uncommitted",
+        "changes-scope-uncommitted",
+    ),
+    (DiffScope::Branch, "Branch", "changes-scope-branch"),
+    (DiffScope::Commit, "Last commit", "changes-scope-commit"),
+];
+
 pub(crate) fn bindings() -> Vec<KeyBinding> {
     vec![
         KeyBinding::new("enter", ActivateChange, Some("ChangeRow")),
@@ -69,6 +79,7 @@ impl Changes {
             error: None,
             selected: None,
             viewed: BTreeMap::new(),
+            viewed_snapshot: BTreeMap::new(),
             viewed_checking: None,
             viewed_check: Task::ready(()),
             focus: BTreeMap::new(),
@@ -235,6 +246,18 @@ impl Kagan {
     }
 
     pub(super) fn load_changes(&mut self, cx: &mut Context<Self>) {
+        let records = crate::HostClient::global(cx).thread_records(cx);
+        if !records.is_empty() {
+            let live: Vec<ThreadId> = records
+                .iter()
+                .filter(|thread| thread.archived_at.is_none())
+                .map(|thread| thread.id.clone())
+                .collect();
+            let known: Vec<ThreadId> = records.iter().map(|thread| thread.id.clone()).collect();
+            self.right.prune(live.iter());
+            self.review_drafts.prune(known.iter());
+            self.agent_annotations.prune(known.iter());
+        }
         let Some(key) = self.shown_key(cx) else {
             self.changes = Changes::new();
             if self.screen.review().is_some() {
@@ -266,6 +289,8 @@ impl Kagan {
             self.changes.repository = true;
             self.changes.folded.clear();
             self.changes.menu = None;
+            self.changes.focus.clear();
+            self.changes.viewed_snapshot.clear();
             cx.notify();
         }
         if self.changes.loading != LoadState::Idle {
@@ -374,7 +399,7 @@ impl Kagan {
             && self.changes.error == error
             && self.changes.sections == sections
         {
-            if self.screen.review().is_some() {
+            if self.screen.review().is_some() && self.changes.scope != DiffScope::Commit {
                 self.refresh_review(cx);
             }
             return false;
@@ -388,15 +413,19 @@ impl Kagan {
         self.changes.single = single;
         self.changes.repository = repository;
         self.changes.error = error;
+        let mut keys = BTreeSet::new();
         for section in &sections {
             let repo = (!single).then_some(section.name.as_str());
             for file in &section.files {
-                let key = file_key(repo, &file.path);
-                self.changes
-                    .focus
-                    .entry(key)
-                    .or_insert_with(|| cx.focus_handle().tab_stop(true));
+                keys.insert(file_key(repo, &file.path));
             }
+        }
+        self.changes.focus.retain(|key, _| keys.contains(key));
+        for key in keys {
+            self.changes
+                .focus
+                .entry(key)
+                .or_insert_with(|| cx.focus_handle().tab_stop(true));
         }
         self.changes.sections = sections;
         self.sync_review_after_changes(cx);
@@ -488,6 +517,7 @@ impl Kagan {
             section.removed = 0;
         }
         self.changes.selected = None;
+        self.changes.viewed_snapshot.clear();
         if let Some(review) = self.screen.review_mut() {
             let draft = self
                 .review_drafts
@@ -528,6 +558,8 @@ impl Kagan {
 pub(super) mod counts;
 mod render;
 pub(crate) mod state;
+#[cfg(test)]
+mod tests;
 
 impl Kagan {
     #[cfg(all(test, unix))]

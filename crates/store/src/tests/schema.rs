@@ -256,13 +256,20 @@ fn a_new_database_commits_with_normal_sync_and_lookup_indexes() {
         .pragma_query_value(None, "synchronous", |row| row.get(0))
         .unwrap();
     assert_eq!(synchronous, 1);
-    for name in [
-        "automation_runs_thread",
-        "automation_runs_started",
-        "threads_environment",
-        "threads_conversation",
-        "threads_provider",
-    ] {
+    assert_indexes(
+        &store,
+        &[
+            "automation_runs_thread",
+            "automation_runs_started",
+            "threads_environment",
+            "threads_conversation",
+            "threads_provider",
+        ],
+    );
+}
+
+fn assert_indexes(store: &Store, names: &[&str]) {
+    for name in names {
         let found: Option<String> = store
             .conn
             .query_row(
@@ -272,7 +279,7 @@ fn a_new_database_commits_with_normal_sync_and_lookup_indexes() {
             )
             .optional()
             .unwrap();
-        assert_eq!(found.as_deref(), Some(name));
+        assert_eq!(found.as_deref(), Some(*name));
     }
 }
 
@@ -673,6 +680,32 @@ fn a_pre_fork_database_gains_fork_support_and_keeps_rewind_filtering() {
         .collect::<Vec<_>>();
     assert_eq!(seqs, [1, 3]);
     assert!(store.endings().unwrap().is_empty());
+}
+
+#[test]
+fn the_due_and_event_type_indexes_exist() {
+    let store = store();
+    assert_indexes(&store, &["automations_due", "events_thread_type_seq"]);
+}
+
+#[test]
+fn open_sets_busy_timeout_journal_size_limit_and_cache_size() {
+    let store = Store::open(":memory:").unwrap();
+    let timeout: i64 = store
+        .conn
+        .pragma_query_value(None, "busy_timeout", |row| row.get(0))
+        .unwrap();
+    let journal: i64 = store
+        .conn
+        .pragma_query_value(None, "journal_size_limit", |row| row.get(0))
+        .unwrap();
+    let cache: i64 = store
+        .conn
+        .pragma_query_value(None, "cache_size", |row| row.get(0))
+        .unwrap();
+    assert_eq!(timeout, 5000);
+    assert_eq!(journal, 67_108_864);
+    assert_eq!(cache, -16_000);
 }
 
 #[cfg(unix)]

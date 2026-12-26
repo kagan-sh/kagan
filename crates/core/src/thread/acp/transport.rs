@@ -6,6 +6,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use futures::SinkExt as _;
 use kg_domain::TEXT_MAX;
 use kg_process::{Process, UNSET_ENV};
 use kg_terminal::Exit;
@@ -40,11 +41,12 @@ const LINE_MAX: usize = TEXT_MAX;
 const READ_BUF: usize = 8192;
 const WORKER_STACK: usize = 512 * 1024;
 pub(super) const READ_BACKLOG: usize = 64;
+pub(super) const QUEUE_BACKLOG: usize = 256;
 
 pub(super) struct Transport {
     pub(super) lines: async_channel::Receiver<String>,
-    pub(super) frames: futures::channel::mpsc::UnboundedSender<Message>,
-    pub(super) inbound: futures::channel::mpsc::UnboundedReceiver<Message>,
+    pub(super) frames: futures::channel::mpsc::Sender<Message>,
+    pub(super) inbound: futures::channel::mpsc::Receiver<Message>,
     pub(super) outbound: futures::channel::mpsc::UnboundedSender<Message>,
 }
 
@@ -164,7 +166,7 @@ pub(super) fn carry(
             let _ = lines.send_blocking(line);
         });
     })?;
-    let (frames, inbound) = futures::channel::mpsc::unbounded::<Message>();
+    let (frames, inbound) = futures::channel::mpsc::channel::<Message>(QUEUE_BACKLOG);
     let (outbound, written) = futures::channel::mpsc::unbounded::<Message>();
     worker("kg-acp-write", move || write_frames(input, written))?;
     Ok(Transport {
@@ -342,7 +344,7 @@ fn blocking(fd: std::os::fd::OwnedFd) -> Result<File, AcpError> {
 
 pub(super) async fn pump(
     lines: async_channel::Receiver<String>,
-    frames: futures::channel::mpsc::UnboundedSender<Message>,
+    mut frames: futures::channel::mpsc::Sender<Message>,
     connection: impl Future<Output = Result<(), AcpError>>,
     runtime: &Runtime,
 ) -> Result<(), AcpError> {
@@ -355,10 +357,13 @@ pub(super) async fn pump(
                 // test harness's summary as it ends. It is not asking anything, so there is
                 // nothing to answer, and an answer would be a write to a pipe the ending
                 // agent may have closed: that failed write is then reported as its failure.
-                if let Some(message) = proto::parse(&line)
-                    && frames.unbounded_send(message).is_err()
-                {
-                    return Ok(());
+                if let Some(message) = proto::parse(&line) {
+                    let mut sending = Box::pin(frames.send(message));
+                    match futures::future::select(sending.as_mut(), connection.as_mut()).await {
+                        futures::future::Either::Left((Ok(()), _)) => {}
+                        futures::future::Either::Left((Err(_), _)) => return Ok(()),
+                        futures::future::Either::Right((result, _)) => return result,
+                    }
                 }
             }
             futures::future::Either::Left((Err(_), _)) => {

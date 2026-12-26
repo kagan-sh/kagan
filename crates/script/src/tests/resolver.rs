@@ -2,9 +2,27 @@ use std::fs;
 #[cfg(unix)]
 use std::os::unix::fs::symlink;
 
-use crate::{HostModule, HostModules, LogLevel, ScriptError, Value};
+use crate::{HostModule, HostModules, LogLevel, Script, ScriptError, Value};
 
 use super::support::{Probe, limits, load, write_root};
+
+#[test]
+fn prepared_evaluation_uses_the_source_read_before_prepare() {
+    let (probe, records) = Probe::new();
+    let root = write_root(&[(
+        "main.js",
+        "import { record } from \"probe\"; record(\"first\");",
+    )]);
+    let loaded = Script::read_source(root.path(), "main.js").expect("read source");
+    std::fs::write(
+        root.path().join("main.js"),
+        "import { record } from \"probe\"; record(\"second\");",
+    )
+    .expect("replace source");
+    let prepared = Script::prepare(&loaded, probe.modules(), limits()).expect("prepare");
+    let _script = prepared.evaluate(loaded).expect("evaluate");
+    assert_eq!(&*records.borrow(), &["first"]);
+}
 
 #[test]
 fn relative_imports_load_inside_the_root() {

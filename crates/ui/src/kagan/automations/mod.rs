@@ -149,6 +149,7 @@ impl Page {
             page.open_seed(seed, window, cx);
         }
         page.reload(cx);
+        Page::load_programs(cx);
         page
     }
 
@@ -326,8 +327,8 @@ impl Page {
             _ = this.update_in(cx, |this, _, cx| {
                 match result {
                     Ok(OpResult::Automation(saved)) => this.saved(saved, cx),
-                    Ok(_) => this.reload(cx),
                     Err(error) => this.note = Some(error.to_string().into()),
+                    Ok(_) => {}
                 }
                 this.reload(cx);
                 cx.notify();

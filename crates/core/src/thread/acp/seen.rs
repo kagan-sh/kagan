@@ -14,12 +14,23 @@ impl Unread {
 }
 
 #[derive(Default)]
-pub(super) struct Repeats(HashMap<String, String>);
+pub(super) struct Repeats(HashMap<String, (u64, usize)>);
+
+fn fingerprint(output: &str) -> (u64, usize) {
+    use std::hash::{Hash as _, Hasher as _};
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    output.hash(&mut hasher);
+    (hasher.finish(), output.len())
+}
 
 impl Repeats {
     #[cfg(test)]
     pub(super) fn is_empty(&self) -> bool {
         self.0.is_empty()
+    }
+
+    pub(super) fn clear(&mut self) {
+        self.0.clear();
     }
 
     pub(super) fn forget(&mut self, id: &str) {
@@ -44,7 +55,8 @@ impl Repeats {
             && tool.input.is_none()
             && tool.diff.is_empty()
             && tool.locations.is_empty();
-        self.0.insert(tool.id.clone(), output.clone());
-        only_output && last.is_some_and(|last| last == *output)
+        let current = fingerprint(output);
+        self.0.insert(tool.id.clone(), current);
+        only_output && last.is_some_and(|last| last == current)
     }
 }

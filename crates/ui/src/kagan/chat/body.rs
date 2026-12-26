@@ -24,7 +24,7 @@ use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 use kg_domain::WorkKind;
 
-const OUTPUT_LINES: usize = 40;
+pub(super) const OUTPUT_LINES: usize = 40;
 const ARG_LINES: usize = 3;
 
 #[derive(Clone, Copy, PartialEq, Eq)]

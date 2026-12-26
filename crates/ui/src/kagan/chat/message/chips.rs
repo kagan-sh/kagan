@@ -18,7 +18,7 @@ use std::rc::Rc;
 
 pub(in crate::kagan::chat) fn file_chips(
     id: u64,
-    text: &str,
+    bare: &[ThreadId],
     staged: &[Staged],
     chat: &WeakEntity<ChatView>,
     window: &mut Window,
@@ -42,15 +42,10 @@ pub(in crate::kagan::chat) fn file_chips(
             }
         }
     }
-    for raw in kg_domain::bare_ids(text) {
-        let tid = ThreadId(raw);
-        if tid.0.len() > 4
-            && tid.plain()
-            && crate::kagan::chat::refs::resolve(&tid, cx).is_some()
-            && !seen.contains(&tid)
-        {
+    for tid in bare {
+        if !seen.contains(tid) && crate::kagan::chat::refs::resolve(tid, cx).is_some() {
             seen.push(tid.clone());
-            refs.push((tid, String::new()));
+            refs.push((tid.clone(), String::new()));
         }
     }
     let mut files: Vec<AnyElement> = attachments()

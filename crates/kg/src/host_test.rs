@@ -27,6 +27,9 @@ fn launch_agent_plist_names_label_program_arguments_and_escapes_xml() {
     assert!(plist.contains("<string>--listen</string>"));
     assert!(plist.contains("<string>4312</string>"));
     assert!(plist.contains("<key>RunAtLoad</key>\n    <true/>"));
+    assert!(plist.contains(
+        "<key>KeepAlive</key>\n    <dict>\n        <key>SuccessfulExit</key>\n        <false/>\n    </dict>"
+    ));
 }
 
 #[test]
