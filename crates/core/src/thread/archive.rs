@@ -1,4 +1,8 @@
-use kg_domain::{Event, OpError, OpResult, ProjectId, ThreadId, Timestamp};
+use std::collections::{BTreeSet, HashMap};
+
+use kg_domain::{
+    Environment, EnvironmentId, Event, OpError, OpResult, ProjectId, Thread, ThreadId, Timestamp,
+};
 
 use crate::environment;
 use crate::host::database::{Database, Result};
@@ -11,19 +15,71 @@ const NAMED: usize = 3;
 
 mod purge;
 
-// Whether deleting the tree at `root` would leave a worktree whose removal was refused
-// refuses that delete until Remove again, and its folder still holds the uncommitted work.
-fn refused(store: &kg_store::Store, root: &ThreadId) -> kg_store::Result<bool> {
-    for id in store.owned_threads(root)? {
-        if let Some(environment_id) = store.thread(&id)?.and_then(|thread| thread.environment_id)
-            && store
-                .environment(&environment_id)?
-                .is_some_and(|environment| environment.error.is_some())
-        {
-            return Ok(true);
+pub(super) struct Tree<'a> {
+    threads: HashMap<ThreadId, &'a Thread>,
+    children: HashMap<ThreadId, Vec<ThreadId>>,
+    environments: HashMap<EnvironmentId, &'a Environment>,
+}
+
+impl<'a> Tree<'a> {
+    pub(super) fn new(threads: &'a [Thread], environments: &'a [Environment]) -> Self {
+        let mut children: HashMap<ThreadId, Vec<ThreadId>> = HashMap::new();
+        for thread in threads {
+            if let Some(owner) = &thread.lifecycle_owner_thread_id {
+                children
+                    .entry(owner.clone())
+                    .or_default()
+                    .push(thread.id.clone());
+            }
+        }
+        Self {
+            threads: threads
+                .iter()
+                .map(|thread| (thread.id.clone(), thread))
+                .collect(),
+            children,
+            environments: environments
+                .iter()
+                .map(|environment| (environment.id.clone(), environment))
+                .collect(),
         }
     }
-    Ok(false)
+
+    pub(super) fn owned(&self, root: &ThreadId) -> Vec<ThreadId> {
+        let mut seen = BTreeSet::new();
+        let mut stack = vec![root.clone()];
+        let mut owned = Vec::new();
+        while let Some(id) = stack.pop() {
+            if !self.threads.contains_key(&id) || !seen.insert(id.clone()) {
+                continue;
+            }
+            owned.push(id.clone());
+            if let Some(next) = self.children.get(&id) {
+                stack.extend(next.iter().cloned());
+            }
+        }
+        owned
+    }
+
+    pub(super) fn thread(&self, id: &ThreadId) -> Option<&'a Thread> {
+        self.threads.get(id).copied()
+    }
+
+    pub(super) fn refused(&self, root: &ThreadId) -> bool {
+        self.owned(root).into_iter().any(|id| {
+            self.threads
+                .get(&id)
+                .and_then(|thread| thread.environment_id.as_ref())
+                .and_then(|environment| self.environments.get(environment))
+                .is_some_and(|environment| environment.error.is_some())
+        })
+    }
+}
+
+fn refused(store: &kg_store::Store, root: &ThreadId) -> kg_store::Result<bool> {
+    let threads = store.all_threads()?;
+    let environments = store.all_environments()?;
+    Ok(Tree::new(&threads, &environments).refused(root))
 }
 
 pub(crate) use purge::sweep_archived;
@@ -36,7 +92,7 @@ pub(super) async fn archive(
 ) -> Result<OpResult> {
     handle.thread(&id)?;
     let at = handle.time()?;
-    let writer = handle.shared.event_writer.lock().await;
+    let writer = handle.shared.event_writer.write().await;
     let archived = database
         .call(move |store| store.archive_thread(&id, at))
         .await?;
@@ -97,7 +153,7 @@ pub(super) async fn unarchive(
         crate::environment::restore(handle, id.clone()).await?;
     }
     let at = handle.time()?;
-    let _writer = handle.shared.event_writer.lock().await;
+    let _writer = handle.shared.event_writer.write().await;
     let events = database
         .call(move |store| store.unarchive_thread(&id, at))
         .await?;

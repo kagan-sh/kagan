@@ -155,6 +155,9 @@ pub(crate) async fn tick(handle: &WorkspaceHandle) -> Option<()> {
             return Some(());
         }
     };
+    if due.is_empty() {
+        return Some(());
+    }
     let mut active = running_count(handle, &database).await.unwrap_or(0);
     for automation in due {
         if automation.failing {
@@ -196,7 +199,7 @@ async fn halt(
 
 fn running(handle: &WorkspaceHandle, automation: &Automation) -> Option<bool> {
     handle
-        .update(|workspace, _| {
+        .read(|workspace, _| {
             automation
                 .runs
                 .last()
@@ -208,10 +211,17 @@ fn running(handle: &WorkspaceHandle, automation: &Automation) -> Option<bool> {
 
 async fn running_count(handle: &WorkspaceHandle, database: &Database) -> Result<usize> {
     let all = database.call(|store| store.automations(None)).await?;
-    Ok(all
-        .iter()
-        .filter(|automation| running(handle, automation).unwrap_or(false))
-        .count())
+    handle.read(|workspace, _| {
+        all.iter()
+            .filter(|automation| {
+                automation
+                    .runs
+                    .last()
+                    .and_then(|run| workspace.threads.get(&run.thread_id))
+                    .is_some_and(crate::Thread::running)
+            })
+            .count()
+    })
 }
 
 async fn fire(

@@ -189,3 +189,37 @@ fn personal_folders_of_names_the_folder_of_each_root_and_skips_a_shared_one() {
         "each root keeps its own folders, and a folder another thread uses is left out"
     );
 }
+
+#[test]
+fn deleting_overlapping_roots_deduplicates_owned_threads_and_their_events() {
+    let mut store = store();
+    let folder = personal("env_1", "/code/kagan/personal/shared");
+    store.put_environment(&folder).unwrap();
+    let mut owner = thread("thr_owner", 1);
+    owner.environment_id = Some(folder.id.clone());
+    store.put_thread(&owner).unwrap();
+    let mut child = owned("thr_child", "thr_owner", 2);
+    child.environment_id = Some(folder.id.clone());
+    store.put_thread(&child).unwrap();
+
+    let roots = [id("thr_owner"), id("thr_child")];
+    let folders = store.personal_folders_of(&roots).unwrap();
+    assert_eq!(folders.len(), 2);
+    let deleted = store
+        .delete_threads(&roots, Timestamp(3), std::slice::from_ref(&folder.id))
+        .unwrap();
+    assert_eq!(
+        deleted
+            .iter()
+            .map(|(event, _)| event.thread_id.clone())
+            .collect::<BTreeSet<_>>(),
+        [id("thr_owner"), id("thr_child")]
+            .into_iter()
+            .collect::<BTreeSet<_>>()
+    );
+    assert_eq!(store.thread(&id("thr_child")).unwrap(), None);
+    assert_eq!(
+        store.environment(&folder.id).unwrap().unwrap().status,
+        EnvironmentStatus::Destroyed
+    );
+}

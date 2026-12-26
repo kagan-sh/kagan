@@ -60,3 +60,16 @@ fn a_call_that_ended_keeps_no_output_in_the_connection() {
         "the output of a finished call is written again, not read as a repeat"
     );
 }
+
+#[test]
+fn a_new_turn_clears_the_outputs_the_connection_kept() {
+    let mut repeats = Repeats::default();
+    assert!(!repeats.repeats(&update(Some("one"), None)));
+    assert!(!repeats.is_empty());
+    repeats.clear();
+    assert!(repeats.is_empty());
+    assert!(
+        !repeats.repeats(&update(Some("one"), None)),
+        "an output after the turn is written again"
+    );
+}

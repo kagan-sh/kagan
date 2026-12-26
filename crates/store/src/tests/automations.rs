@@ -295,6 +295,43 @@ fn a_failed_start_is_kept_until_a_run_starts() {
 }
 
 #[test]
+fn due_automations_uses_the_due_index_and_skips_paused_or_future_rows() {
+    let store = store();
+    let mut due = saved(AutomationTime::Every { minutes: 15 });
+    due.next_at = Some(Timestamp(5));
+    store.insert_automation(&due).unwrap();
+    let mut paused = saved(AutomationTime::Every { minutes: 15 });
+    paused.id = AutomationId("auto_paused".into());
+    paused.paused = true;
+    paused.next_at = Some(Timestamp(5));
+    store.insert_automation(&paused).unwrap();
+    let mut future = saved(AutomationTime::Every { minutes: 15 });
+    future.id = AutomationId("auto_future".into());
+    future.next_at = Some(Timestamp(50));
+    store.insert_automation(&future).unwrap();
+
+    let rows = store.due_automations(Timestamp(5)).unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].id, due.id);
+
+    let plan = store
+        .conn
+        .prepare(
+            "EXPLAIN QUERY PLAN SELECT id FROM automations
+             WHERE paused = 0 AND next_at <= ?1 ORDER BY next_at, id",
+        )
+        .unwrap()
+        .query_map([5_i64], |row| row.get::<_, String>("detail"))
+        .unwrap()
+        .collect::<Result<Vec<_>, _>>()
+        .unwrap();
+    assert!(
+        plan.iter().any(|line| line.contains("automations_due")),
+        "{plan:?}"
+    );
+}
+
+#[test]
 fn an_automation_reads_only_its_last_ten_runs() {
     let mut store = store();
     let automation = saved(AutomationTime::Every { minutes: 15 });

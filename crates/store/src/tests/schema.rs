@@ -675,6 +675,43 @@ fn a_pre_fork_database_gains_fork_support_and_keeps_rewind_filtering() {
     assert!(store.endings().unwrap().is_empty());
 }
 
+#[test]
+fn the_due_and_event_type_indexes_exist() {
+    let store = store();
+    for name in ["automations_due", "events_thread_type_seq"] {
+        let found: Option<String> = store
+            .conn
+            .query_row(
+                "SELECT name FROM sqlite_master WHERE type = 'index' AND name = ?1",
+                [name],
+                |row| row.get(0),
+            )
+            .optional()
+            .unwrap();
+        assert_eq!(found.as_deref(), Some(name));
+    }
+}
+
+#[test]
+fn open_sets_busy_timeout_journal_size_limit_and_cache_size() {
+    let store = Store::open(":memory:").unwrap();
+    let timeout: i64 = store
+        .conn
+        .pragma_query_value(None, "busy_timeout", |row| row.get(0))
+        .unwrap();
+    let journal: i64 = store
+        .conn
+        .pragma_query_value(None, "journal_size_limit", |row| row.get(0))
+        .unwrap();
+    let cache: i64 = store
+        .conn
+        .pragma_query_value(None, "cache_size", |row| row.get(0))
+        .unwrap();
+    assert_eq!(timeout, 5000);
+    assert_eq!(journal, 67_108_864);
+    assert_eq!(cache, -16_000);
+}
+
 #[cfg(unix)]
 #[test]
 fn opening_a_database_keeps_it_and_its_wal_private() {

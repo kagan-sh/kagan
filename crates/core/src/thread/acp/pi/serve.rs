@@ -29,51 +29,241 @@ pub(super) async fn serve(
     runtime: &Runtime,
     progress: Progress,
 ) -> Result<(), String> {
-    let mut session = open_session(rpc, launch, events, runtime, progress).await?;
+    let mut buffered = Vec::new();
+    let session = open_session(
+        rpc,
+        launch,
+        &records,
+        &mut buffered,
+        events,
+        runtime,
+        progress,
+    )
+    .await?;
+    let mut serving = Serving {
+        rpc,
+        session,
+        records: &records,
+        events,
+        runtime,
+    };
+    for record in buffered {
+        serving.record(record).await;
+    }
     loop {
+        let record_rx = serving.records;
         let step = futures::select_biased! {
             command = commands.recv().fuse() => Step::Command(command),
-            record = records.recv().fuse() => Step::Record(record),
+            record = record_rx.recv().fuse() => Step::Record(record),
         };
         match step {
             Step::Command(Err(_)) => {
-                let _ = rpc.send_forget(wire::Command::Abort);
+                let _ = serving.rpc.send_forget(wire::Command::Abort);
                 return Ok(());
             }
             Step::Command(Ok(AcpCommand::Prompt(blocks))) => {
-                send_prompt(rpc, blocks, events).await;
+                serving.send_prompt(blocks).await;
             }
             Step::Command(Ok(AcpCommand::Cancel)) => {
-                let _ = rpc.send_forget(wire::Command::Abort);
+                let _ = serving.rpc.send_forget(wire::Command::Abort);
             }
             Step::Command(Ok(AcpCommand::SetOption { option, value })) => {
-                choose(rpc, &mut session, &option, &value, events).await;
+                serving.choose(&option, &value).await;
             }
             Step::Record(Ok(record)) => {
-                handle_record(rpc, &mut session, record, events).await;
+                serving.record(record).await;
             }
             Step::Record(Err(_)) => return Ok(()),
         }
     }
 }
 
+struct Serving<'a> {
+    rpc: &'a Rpc,
+    session: Session,
+    records: &'a async_channel::Receiver<wire::Record>,
+    events: &'a async_channel::Sender<AcpEvent>,
+    runtime: &'a Runtime,
+}
+
+impl Serving<'_> {
+    async fn record(&mut self, record: wire::Record) {
+        handle_record(
+            self.rpc,
+            &mut self.session,
+            record,
+            self.events,
+            self.runtime,
+        )
+        .await;
+    }
+
+    async fn request(&mut self, command: wire::Command) -> Result<Value, String> {
+        let mut response = Box::pin(self.rpc.start(command)?);
+        let records = self.records;
+        let mut records_open = true;
+        loop {
+            if !records_open {
+                return response
+                    .as_mut()
+                    .await
+                    .map_err(|_| "the agent ended".to_owned())
+                    .and_then(|result| result);
+            }
+            futures::select_biased! {
+                result = response.as_mut().fuse() => {
+                    return result
+                        .map_err(|_| "the agent ended".to_owned())
+                        .and_then(|result| result);
+                }
+                record = records.recv().fuse() => match record {
+                    Ok(record) => self.record(record).await,
+                    Err(_) => records_open = false,
+                },
+            }
+        }
+    }
+
+    async fn send_prompt(&mut self, blocks: Vec<ContentBlock>) {
+        let (message, images) = prompt_parts(blocks);
+        match self
+            .request(wire::Command::Prompt { message, images })
+            .await
+        {
+            Ok(data) => {
+                if data.get("disposition").and_then(Value::as_str) == Some("handled") {
+                    transport::send(
+                        self.events,
+                        AcpEvent::TurnDone {
+                            outcome: TurnOutcome::Completed,
+                            error: None,
+                        },
+                    )
+                    .await;
+                }
+            }
+            Err(error) => {
+                transport::send(
+                    self.events,
+                    AcpEvent::TurnDone {
+                        outcome: TurnOutcome::Failed,
+                        error: Some(error),
+                    },
+                )
+                .await;
+            }
+        }
+    }
+
+    async fn choose(&mut self, option: &str, value: &str) {
+        let result = if option == map::MODEL {
+            let Some((provider, model_id)) = map::model_parts(value) else {
+                send_log(
+                    self.events,
+                    map::notice(
+                        NoticeSeverity::Warning,
+                        format!("the agent did not change {option}: {value} names no provider"),
+                    ),
+                )
+                .await;
+                return;
+            };
+            self.set_model(provider, model_id).await
+        } else if option == map::EFFORT {
+            self.set_effort(value).await
+        } else {
+            return;
+        };
+        match result {
+            Ok(()) => {
+                send_log(
+                    self.events,
+                    EventKind::Options {
+                        options: self.session.options.clone(),
+                    },
+                )
+                .await;
+            }
+            Err(error) => {
+                send_log(
+                    self.events,
+                    map::notice(
+                        NoticeSeverity::Warning,
+                        format!("the agent did not change {option}: {error}"),
+                    ),
+                )
+                .await;
+            }
+        }
+    }
+
+    async fn set_model(&mut self, provider: &str, model_id: &str) -> Result<(), String> {
+        self.request(wire::Command::SetModel {
+            provider: provider.to_owned(),
+            model_id: model_id.to_owned(),
+        })
+        .await?;
+        let levels: wire::Levels = parse(
+            self.request(wire::Command::GetAvailableThinkingLevels)
+                .await?,
+        )?;
+        let state: wire::State = parse(self.request(wire::Command::GetState).await?)?;
+        self.session.levels = levels.levels;
+        self.session.state = state;
+        self.session.options = map::options(
+            &self.session.models,
+            &self.session.levels,
+            &self.session.state,
+        );
+        Ok(())
+    }
+
+    async fn set_effort(&mut self, level: &str) -> Result<(), String> {
+        self.request(wire::Command::SetThinkingLevel {
+            level: level.to_owned(),
+        })
+        .await?;
+        level.clone_into(&mut self.session.state.thinking_level);
+        self.session.options = map::options(
+            &self.session.models,
+            &self.session.levels,
+            &self.session.state,
+        );
+        Ok(())
+    }
+}
+
 async fn open_session(
     rpc: &Rpc,
     launch: &Launch,
+    records: &async_channel::Receiver<wire::Record>,
+    buffered: &mut Vec<wire::Record>,
     events: &async_channel::Sender<AcpEvent>,
     runtime: &Runtime,
     progress: Progress,
 ) -> Result<Session, String> {
     let work_progress = progress.clone();
-    let opened = match startup::watch(
+    let mut watch = Box::pin(startup::watch(
         super::open::open(rpc, &work_progress),
         progress,
         events,
         runtime,
         Timing::from_env(),
-    )
-    .await
-    {
+    ));
+    let mut records_open = true;
+    let opened = loop {
+        if !records_open {
+            break watch.as_mut().await;
+        }
+        let next = records.recv();
+        futures::pin_mut!(next);
+        match futures::future::select(watch.as_mut(), next).await {
+            futures::future::Either::Left((result, _)) => break result,
+            futures::future::Either::Right((Ok(record), _)) => buffered.push(record),
+            futures::future::Either::Right((Err(_), _)) => records_open = false,
+        }
+    };
+    let opened = match opened {
         Ok(opened) => opened,
         Err(Stop::Failed(error)) => return Err(error),
         Err(Stop::Timeout(timeout)) => return Err(timeout.to_string()),
@@ -149,38 +339,6 @@ enum Step {
     Record(Result<wire::Record, async_channel::RecvError>),
 }
 
-async fn send_prompt(
-    rpc: &Rpc,
-    blocks: Vec<ContentBlock>,
-    events: &async_channel::Sender<AcpEvent>,
-) {
-    let (message, images) = prompt_parts(blocks);
-    match rpc.request(wire::Command::Prompt { message, images }).await {
-        Ok(data) => {
-            if data.get("disposition").and_then(Value::as_str) == Some("handled") {
-                transport::send(
-                    events,
-                    AcpEvent::TurnDone {
-                        outcome: TurnOutcome::Completed,
-                        error: None,
-                    },
-                )
-                .await;
-            }
-        }
-        Err(error) => {
-            transport::send(
-                events,
-                AcpEvent::TurnDone {
-                    outcome: TurnOutcome::Failed,
-                    error: Some(error),
-                },
-            )
-            .await;
-        }
-    }
-}
-
 fn prompt_parts(blocks: Vec<ContentBlock>) -> (String, Vec<wire::PromptImage>) {
     let mut text = Vec::new();
     let mut images = Vec::new();
@@ -199,84 +357,4 @@ fn prompt_parts(blocks: Vec<ContentBlock>) -> (String, Vec<wire::PromptImage>) {
         }
     }
     (text.join("\n"), images)
-}
-
-async fn choose(
-    rpc: &Rpc,
-    session: &mut Session,
-    option: &str,
-    value: &str,
-    events: &async_channel::Sender<AcpEvent>,
-) {
-    let result = if option == map::MODEL {
-        let Some((provider, model_id)) = map::model_parts(value) else {
-            send_log(
-                events,
-                map::notice(
-                    NoticeSeverity::Warning,
-                    format!("the agent did not change {option}: {value} names no provider"),
-                ),
-            )
-            .await;
-            return;
-        };
-        set_model(rpc, session, provider, model_id).await
-    } else if option == map::EFFORT {
-        set_effort(rpc, session, value).await
-    } else {
-        return;
-    };
-    match result {
-        Ok(()) => {
-            send_log(
-                events,
-                EventKind::Options {
-                    options: session.options.clone(),
-                },
-            )
-            .await;
-        }
-        Err(error) => {
-            send_log(
-                events,
-                map::notice(
-                    NoticeSeverity::Warning,
-                    format!("the agent did not change {option}: {error}"),
-                ),
-            )
-            .await;
-        }
-    }
-}
-
-async fn set_model(
-    rpc: &Rpc,
-    session: &mut Session,
-    provider: &str,
-    model_id: &str,
-) -> Result<(), String> {
-    rpc.request(wire::Command::SetModel {
-        provider: provider.to_owned(),
-        model_id: model_id.to_owned(),
-    })
-    .await?;
-    let levels: wire::Levels = parse(
-        rpc.request(wire::Command::GetAvailableThinkingLevels)
-            .await?,
-    )?;
-    let state: wire::State = parse(rpc.request(wire::Command::GetState).await?)?;
-    session.levels = levels.levels;
-    session.state = state;
-    session.options = map::options(&session.models, &session.levels, &session.state);
-    Ok(())
-}
-
-async fn set_effort(rpc: &Rpc, session: &mut Session, level: &str) -> Result<(), String> {
-    rpc.request(wire::Command::SetThinkingLevel {
-        level: level.to_owned(),
-    })
-    .await?;
-    level.clone_into(&mut session.state.thinking_level);
-    session.options = map::options(&session.models, &session.levels, &session.state);
-    Ok(())
 }

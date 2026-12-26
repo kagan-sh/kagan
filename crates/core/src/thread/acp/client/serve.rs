@@ -100,6 +100,7 @@ async fn heard(
                 Ok(response) => map::outcome(response.stop_reason),
                 Err(error) => (TurnOutcome::Failed, Some(error.to_string())),
             };
+            repeats.clear();
             send(events, AcpEvent::TurnDone { outcome, error }).await;
         }
         other => {

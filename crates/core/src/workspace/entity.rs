@@ -38,6 +38,7 @@ pub struct Thread {
     pub(crate) resting: bool,
     pub(crate) wake: Arc<tokio::sync::Mutex<()>>,
     pub(crate) sends: Arc<tokio::sync::Mutex<()>>,
+    pub(crate) event_writer: Arc<tokio::sync::Mutex<()>>,
 }
 
 impl Thread {
@@ -61,6 +62,7 @@ impl Thread {
             resting: false,
             wake: Arc::new(tokio::sync::Mutex::new(())),
             sends: Arc::new(tokio::sync::Mutex::new(())),
+            event_writer: Arc::new(tokio::sync::Mutex::new(())),
         }
     }
 

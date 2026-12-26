@@ -41,6 +41,7 @@ mod tests;
 use consume::consume;
 pub(super) use control::cancel;
 use control::{running, send};
+use event::AcpEvent;
 use link::AcpCommand;
 pub(crate) use link::{Acp, Edit, EditOutcome};
 pub(crate) use option::last_options;
@@ -94,7 +95,7 @@ pub(super) async fn start(
             return crate::thread::status::record_start_failure(handle, id, error).await;
         }
     };
-    let (events, received) = async_channel::unbounded();
+    let (events, received) = async_channel::bounded::<AcpEvent>(transport::QUEUE_BACKLOG);
     let (commands, sent) = async_channel::unbounded();
     let runtime = handle.runtime()?;
     let protocol = launch.protocol;

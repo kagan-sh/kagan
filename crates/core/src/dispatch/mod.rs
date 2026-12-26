@@ -84,7 +84,12 @@ pub(crate) async fn execute(
         Op::Env(op) => crate::host::variables::run(handle, op, requester).await,
         Op::Environment(EnvironmentOp::SetBase { id, base }) => {
             let result = crate::environment::set_base(handle, id, base).await?;
-            handle.refresh().await?;
+            if let OpResult::Environment(environment) = &result {
+                let record = environment.clone();
+                if !handle.update(|workspace, cx| workspace.replace_environment(record, cx))? {
+                    handle.refresh().await?;
+                }
+            }
             Ok(result)
         }
         Op::Environment(EnvironmentOp::Remove { id }) => {
@@ -188,14 +193,14 @@ async fn program_op(
                 crate::host::saved_program::save(database.clone(), name, line, acp, icon, &runtime)
                     .await;
             if result.is_ok() {
-                handle.refresh().await?;
+                crate::workspace::reload::refresh_saved(handle).await?;
             }
             result
         }
         ProgramOp::Rename { name, to } => {
             let result = crate::host::saved_program::rename(database.clone(), name, to).await;
             if result.is_ok() {
-                handle.refresh().await?;
+                crate::workspace::reload::refresh_saved(handle).await?;
             }
             result
         }
@@ -203,14 +208,14 @@ async fn program_op(
             let result =
                 crate::host::saved_program::remove(handle, database.clone(), requester, name).await;
             if result.is_ok() {
-                handle.refresh().await?;
+                crate::workspace::reload::refresh_saved(handle).await?;
             }
             result
         }
         ProgramOp::Pin { name, pinned } => {
             let result = crate::host::saved_program::pin(database.clone(), name, pinned).await;
             if result.is_ok() {
-                handle.refresh().await?;
+                crate::workspace::reload::refresh_saved(handle).await?;
             }
             result
         }
@@ -265,15 +270,19 @@ async fn project_op(
                 })
                 .await?
                 .ok_or_else(|| missing("project", &id))?;
-            handle.refresh().await?;
+            let record = project.clone();
+            if !handle.update(|workspace, cx| workspace.replace_project(record, cx))? {
+                handle.refresh().await?;
+            }
             Ok(OpResult::Project(project))
         }
         ProjectOp::Reorder { id, before } => {
-            let result = database
+            database
                 .call(move |store| crate::project::reorder(store, &id, before.as_ref()))
                 .await?;
-            handle.refresh().await?;
-            Ok(result)
+            let projects = database.call(|store| store.projects()).await?;
+            handle.update(|workspace, cx| workspace.replace_projects(projects, cx))?;
+            Ok(OpResult::Done)
         }
     }
 }

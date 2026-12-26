@@ -13,7 +13,20 @@ use kg_store::{OpenTurn, Store};
 
 pub(crate) async fn sweep(handle: &WorkspaceHandle) -> Result<OpResult> {
     let (changed, retirements) = crate::environment::sweep(handle).await?;
-    let cleaned = crate::thread::sweep_archived(handle).await?;
+    let purge = handle.update(|workspace, _| {
+        let now = workspace.clock_now();
+        if workspace.archive_purge_due(now) {
+            workspace.mark_archive_purge(now);
+            true
+        } else {
+            false
+        }
+    })?;
+    let cleaned = if purge {
+        crate::thread::sweep_archived(handle).await?
+    } else {
+        false
+    };
     if changed || cleaned {
         handle.refresh().await?;
     }

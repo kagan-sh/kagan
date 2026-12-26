@@ -9,18 +9,22 @@ const PROJECT_COLUMNS: &str = "id, kind, name, path, git_remote_url, sort, progr
 
 impl super::Store {
     pub fn put_project(&self, project: &Project) -> Result<()> {
-        self.conn.execute(
-            &super::upsert("projects", PROJECT_COLUMNS),
-            named_params! {
-                ":id": Text(&project.id),
-                ":kind": Text(project.kind),
-                ":name": project.name,
-                ":path": Text(&project.path),
-                ":git_remote_url": project.git_remote_url,
-                ":sort": project.sort,
-                ":program": project.program,
-            },
+        let mut statement = self.conn.prepare_cached(
+            "INSERT INTO projects (id, kind, name, path, git_remote_url, sort, program)
+             VALUES (:id, :kind, :name, :path, :git_remote_url, :sort, :program)
+             ON CONFLICT(id) DO UPDATE SET kind = excluded.kind, name = excluded.name,
+                 path = excluded.path, git_remote_url = excluded.git_remote_url,
+                 sort = excluded.sort, program = excluded.program",
         )?;
+        statement.execute(named_params! {
+            ":id": Text(&project.id),
+            ":kind": Text(project.kind),
+            ":name": project.name,
+            ":path": Text(&project.path),
+            ":git_remote_url": project.git_remote_url,
+            ":sort": project.sort,
+            ":program": project.program,
+        })?;
         Ok(())
     }
 
@@ -54,7 +58,7 @@ impl super::Store {
     }
 
     pub fn projects(&self) -> Result<Vec<Project>> {
-        let mut statement = self.conn.prepare(&format!(
+        let mut statement = self.conn.prepare_cached(&format!(
             "SELECT {PROJECT_COLUMNS} FROM projects ORDER BY sort, name, id"
         ))?;
         let projects = statement
