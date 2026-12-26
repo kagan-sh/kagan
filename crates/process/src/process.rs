@@ -121,26 +121,7 @@ impl Process {
     ) -> io::Result<Option<ExitStatus>> {
         let started = Instant::now();
         loop {
-            #[cfg(unix)]
-            {
-                let pid = rustix::process::Pid::from_raw(self.child.id().cast_signed());
-                if let Some(pid) = pid
-                    && wait_id(
-                        pid,
-                        rustix::process::WaitIdOptions::EXITED
-                            | rustix::process::WaitIdOptions::NOWAIT
-                            | rustix::process::WaitIdOptions::NOHANG,
-                    )?
-                    .is_some()
-                {
-                    self.kill();
-                    let status = self.child.try_status()?;
-                    self.reaped = true;
-                    return Ok(status);
-                }
-            }
-            #[cfg(not(unix))]
-            if let Some(status) = self.child.try_status()? {
+            if let Some(status) = self.poll_exit()? {
                 return Ok(Some(status));
             }
             if stop() {
@@ -158,6 +139,31 @@ impl Process {
                 (started.elapsed() / 4).clamp(Duration::from_millis(1), Duration::from_millis(20)),
             );
         }
+    }
+
+    #[cfg(unix)]
+    fn poll_exit(&mut self) -> io::Result<Option<ExitStatus>> {
+        let pid = rustix::process::Pid::from_raw(self.child.id().cast_signed());
+        if let Some(pid) = pid
+            && wait_id(
+                pid,
+                rustix::process::WaitIdOptions::EXITED
+                    | rustix::process::WaitIdOptions::NOWAIT
+                    | rustix::process::WaitIdOptions::NOHANG,
+            )?
+            .is_some()
+        {
+            self.kill();
+            let status = self.child.try_status()?;
+            self.reaped = true;
+            return Ok(status);
+        }
+        Ok(None)
+    }
+
+    #[cfg(not(unix))]
+    fn poll_exit(&mut self) -> io::Result<Option<ExitStatus>> {
+        self.child.try_status()
     }
 }
 

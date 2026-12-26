@@ -80,8 +80,10 @@ impl Processes {
         let wait = self.wait.clone();
         let tokens = self.tokens.clone();
         let task = runtime.spawn(async move {
+            if wait.recv().await.is_err() {
+                return;
+            }
             let _slot = Slot { tokens };
-            let _ = wait.recv().await;
             work.await;
             owner.untrack(&cleanup);
         });
@@ -155,6 +157,50 @@ mod tests {
             tokio::time::sleep(Duration::from_millis(10)).await;
             assert!(peak.load(Ordering::SeqCst) <= MAX_CONCURRENT_PROCESSES);
             assert_eq!(active.load(Ordering::SeqCst), 0);
+        });
+    }
+
+    #[test]
+    fn cancelled_parked_process_does_not_leak_a_slot() {
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_time()
+            .build()
+            .unwrap();
+        let runtime = kg_core::Runtime::tokio(rt.handle().clone());
+        rt.block_on(async {
+            let processes = Arc::new(Processes::default());
+            let (started, starts) = async_channel::unbounded();
+            let (release, gate) = async_channel::unbounded::<()>();
+            let active = Arc::new(AtomicUsize::new(0));
+            let total = MAX_CONCURRENT_PROCESSES + 2;
+            for index in 0..total {
+                let (kill, _killed) = async_channel::bounded(1);
+                let (_finish, finished) = async_channel::bounded(1);
+                let (started, gate, active) = (started.clone(), gate.clone(), active.clone());
+                processes.spawn(&runtime, index.to_string(), kill, finished, async move {
+                    active.fetch_add(1, Ordering::SeqCst);
+                    let _ = started.send(()).await;
+                    let _ = gate.recv().await;
+                    active.fetch_sub(1, Ordering::SeqCst);
+                });
+            }
+            for _ in 0..MAX_CONCURRENT_PROCESSES {
+                starts.recv().await.unwrap();
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+            let cancelled = kg_process::lock(&processes.inner)
+                .running
+                .remove(&(MAX_CONCURRENT_PROCESSES + 1).to_string())
+                .unwrap()
+                .task;
+            drop(cancelled);
+            tokio::time::sleep(Duration::from_millis(10)).await;
+            assert_eq!(active.load(Ordering::SeqCst), MAX_CONCURRENT_PROCESSES);
+            assert!(starts.try_recv().is_err());
+            for _ in 0..total {
+                let _ = release.try_send(());
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
         });
     }
 }

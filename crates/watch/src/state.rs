@@ -332,6 +332,7 @@ impl ThreadState {
             if let Some(folder) = self.folders.remove(&id) {
                 self.by_path.remove(&folder.folder.path);
             }
+            self.by_watch.retain(|_, folder_id| *folder_id != id);
             self.shared_folders.fetch_sub(1, Ordering::SeqCst);
         }
         for (notify, change) in notices {

@@ -98,7 +98,6 @@ impl RawWebView {
 
         let (context, protocol) =
             create_context(incognito, data_directory.as_deref(), &page, custom_protocol)?;
-        context.connect_download_started(|_, download| download.cancel());
         let manager = UserContentManager::new();
         let policies = WebsitePolicies::builder()
             .autoplay(AutoplayPolicy::Allow)
@@ -383,8 +382,11 @@ fn create_context(
                 Page::Html(_) => None,
             });
             super::protocol::register_route(&name, origin, &handler);
-            if EPHEMERAL_PROTOCOLS.with(|seen| seen.borrow_mut().insert(name.clone())) {
+            if !EPHEMERAL_PROTOCOLS.with(|seen| seen.borrow().contains(&name)) {
                 super::protocol::register_shared_protocol(&context, &name)?;
+                EPHEMERAL_PROTOCOLS.with(|seen| {
+                    seen.borrow_mut().insert(name.clone());
+                });
             }
             Some(handler)
         } else {
@@ -407,6 +409,7 @@ fn create_context(
     } else {
         WebContext::builder().build()
     };
+    context.connect_download_started(|_, download| download.cancel());
     context.set_automation_allowed(false);
     context.set_use_system_appearance_for_scrollbars(false);
     let protocol = if let Some((name, handler)) = custom_protocol {
@@ -423,6 +426,7 @@ fn ephemeral_context() -> WebContext {
         let mut slot = slot.borrow_mut();
         let context = slot.get_or_insert_with(|| {
             let context = WebContext::new_ephemeral();
+            context.connect_download_started(|_, download| download.cancel());
             context.set_automation_allowed(false);
             context.set_use_system_appearance_for_scrollbars(false);
             context

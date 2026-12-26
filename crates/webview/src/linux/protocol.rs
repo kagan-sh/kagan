@@ -38,7 +38,7 @@ fn route(scheme: &str, uri: &str) -> Option<ProtocolHandler> {
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     let entries = routes.get_mut(&(scheme.to_owned(), origin.to_owned()))?;
     entries.retain(|weak| weak.strong_count() > 0);
-    entries.iter().find_map(|weak| weak.upgrade())
+    entries.iter().rev().find_map(|weak| weak.upgrade())
 }
 
 pub(super) fn ipc_token() -> String {
