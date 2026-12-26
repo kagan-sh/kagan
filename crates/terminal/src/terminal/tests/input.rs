@@ -15,7 +15,7 @@ use super::super::shared::lock;
 use super::super::stream::paste_text;
 #[cfg(unix)]
 use super::frames::row_text;
-use super::{Reap, quit_within, shell_launch};
+use super::{Reap, ended_terminal, quit_within, shell_launch};
 #[cfg(unix)]
 use super::{sh, wait_for};
 
@@ -74,7 +74,7 @@ fn submit_refuses_an_exited_program_still_draining() {
         .controlled(gate, Arc::clone(&clock));
     let reap = Reap(terminal.process_id());
     let deadline = Instant::now() + Duration::from_secs(5);
-    while !terminal.exited() {
+    while !ended_terminal(&terminal) {
         assert!(Instant::now() < deadline, "the program never ended");
         thread::sleep(Duration::from_millis(20));
     }

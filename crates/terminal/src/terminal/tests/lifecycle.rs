@@ -2,7 +2,10 @@ use std::ffi::OsString;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use super::{Reap, alive, marker_command, quit_within, sh, shell_launch, wait_for, within};
+use super::{
+    Reap, alive, ended_terminal, exit_of, marker_command, quit_within, sh, shell_launch, wait_for,
+    within,
+};
 use crate::{Exit, Launch, Terminal};
 
 #[cfg(unix)]
@@ -104,7 +107,7 @@ fn a_program_that_ends_is_exited() {
     let terminal = Terminal::spawn(launch, 80, 24).unwrap();
     let reap = Reap(terminal.process_id());
     let deadline = Instant::now() + Duration::from_secs(5);
-    while !terminal.exited() {
+    while !ended_terminal(&terminal) {
         assert!(Instant::now() < deadline, "the program never ended");
         thread::sleep(Duration::from_millis(20));
     }
@@ -130,14 +133,14 @@ fn an_exit_reports_its_code() {
     let reap = Reap(terminal.process_id());
     let deadline = Instant::now() + Duration::from_secs(5);
     let exit = loop {
-        if let Some(exit) = terminal.exit() {
+        if let Some(exit) = exit_of(&terminal) {
             break exit;
         }
         assert!(Instant::now() < deadline, "the program never ended");
         thread::sleep(Duration::from_millis(20));
     };
     assert_eq!(exit, Exit::Code(7));
-    assert_eq!(terminal.exit(), Some(Exit::Code(7)));
+    assert_eq!(exit_of(&terminal), Some(Exit::Code(7)));
     quit_within(terminal, Duration::from_secs(3));
     drop(reap);
 }
@@ -148,7 +151,7 @@ fn a_running_program_is_not_exited() {
     let reap = Reap(terminal.process_id());
     terminal.write(marker_command()).unwrap();
     wait_for(&terminal, "kagan-marker");
-    assert!(!terminal.exited());
+    assert!(!ended_terminal(&terminal));
     quit_within(terminal, Duration::from_secs(3));
     drop(reap);
 }

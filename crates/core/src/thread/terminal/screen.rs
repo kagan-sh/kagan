@@ -1,7 +1,8 @@
+use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
 use kg_domain::{EventKind, ThreadId, TurnOutcome};
-use kg_terminal::Finished;
+use kg_terminal::{ExitState, Finished};
 
 use crate::workspace::{Request, WorkspaceCx};
 use crate::{Workspace, WorkspaceEvent};
@@ -94,6 +95,32 @@ pub(crate) fn remember(
 type EndedRun = (ThreadId, kg_terminal::Exit);
 type WaitedRun = (ThreadId, Option<(TurnOutcome, Option<String>)>);
 
+type ScreenKey = (ThreadId, Option<u32>);
+
+struct ScreenThrottle<'a> {
+    last: &'a mut HashMap<ScreenKey, Instant>,
+    now: Instant,
+    hold: Option<Instant>,
+}
+
+impl ScreenThrottle<'_> {
+    fn announce(&mut self, key: &ScreenKey) -> bool {
+        let Some(&at) = self.last.get(key) else {
+            return true;
+        };
+        let next = at + STREAM_TICK;
+        if self.now >= next {
+            return true;
+        }
+        self.hold = Some(self.hold.map_or(next, |current| current.min(next)));
+        false
+    }
+
+    fn emitted(&mut self, key: ScreenKey) {
+        self.last.insert(key, self.now);
+    }
+}
+
 #[derive(Default)]
 struct Pass {
     started: Vec<ThreadId>,
@@ -101,7 +128,6 @@ struct Pass {
     keep: Vec<(ThreadId, u64, Finished)>,
     ended: Vec<EndedRun>,
     following: bool,
-    emitted: bool,
     next: Option<Instant>,
 }
 
@@ -115,13 +141,15 @@ impl Pass {
         workspace: &mut Workspace,
         id: &ThreadId,
         run: &Run,
-        now: Instant,
-        announce: bool,
+        throttle: &mut ScreenThrottle<'_>,
         cx: &mut WorkspaceCx,
     ) {
         let Some(shown) = &run.shown else {
             return;
         };
+        let now = throttle.now;
+        let key = (id.clone(), None);
+        let announce = throttle.announce(&key);
         let terminal = match shown {
             Shown::Running(terminal) => terminal,
             Shown::Ended(finished) => {
@@ -129,7 +157,7 @@ impl Pass {
                     let (changed, follows) = finished.poll();
                     if changed {
                         cx.emit(WorkspaceEvent::Screen(id.clone(), None));
-                        self.emitted = true;
+                        throttle.emitted(key);
                     }
                     follows
                 } else {
@@ -151,7 +179,7 @@ impl Pass {
             let changed = terminal.view().take_changed();
             if changed {
                 cx.emit(WorkspaceEvent::Screen(id.clone(), None));
-                self.emitted = true;
+                throttle.emitted(key);
             }
             changed
         } else {
@@ -162,7 +190,10 @@ impl Pass {
                 thread,
                 terminal.title().as_deref(),
                 changed,
-                || screen_hash(&terminal.view().grid()),
+                || {
+                    let grid = terminal.view().grid_arc();
+                    screen_hash(&grid)
+                },
                 now,
             );
             (spin, thread.turn.deadline())
@@ -185,10 +216,10 @@ impl Pass {
             }
         }
         if !run.exiting {
-            if let Some(exit) = terminal.exit() {
-                self.ended.push((id.clone(), exit));
-            } else if terminal.exited() {
-                self.wake_at(now + EXIT_RECHECK);
+            match terminal.poll_exit() {
+                ExitState::Exited(exit) => self.ended.push((id.clone(), exit)),
+                ExitState::Draining => self.wake_at(now + EXIT_RECHECK),
+                ExitState::Running => {}
             }
         }
     }
@@ -196,7 +227,7 @@ impl Pass {
 
 fn watch_pass(
     workspace: &mut Workspace,
-    last_screen: &mut Option<Instant>,
+    last_screen: &mut HashMap<ScreenKey, Instant>,
     cx: &mut WorkspaceCx,
 ) -> (Pass, Option<Instant>) {
     #[cfg(any(test, feature = "test"))]
@@ -204,30 +235,35 @@ fn watch_pass(
         workspace.watch.ticks += 1;
     }
     let now = workspace.runtime.now();
-    let announce = last_screen.is_none_or(|at| now.saturating_duration_since(at) >= STREAM_TICK);
     let mut pass = Pass::default();
     let runs = std::mem::take(&mut workspace.runs);
-    for (id, run) in &runs {
-        pass.run(workspace, id, run, now, announce, cx);
-    }
-    workspace.runs = runs;
-    for (id, _) in &pass.ended {
-        workspace.run_mut(id).exiting = true;
-    }
-    let (extra, extra_changed, recheck) = poll_extras(workspace, cx, announce, now);
-    pass.following |= extra;
-    pass.emitted |= extra_changed;
-    if let Some(at) = recheck {
-        pass.wake_at(at);
-    }
-    let hold = if pass.emitted {
-        *last_screen = Some(now);
-        None
-    } else if !announce {
-        last_screen.map(|at| at + STREAM_TICK)
-    } else {
-        None
+    let hold = {
+        let mut throttle = ScreenThrottle {
+            last: last_screen,
+            now,
+            hold: None,
+        };
+        for (id, run) in &runs {
+            pass.run(workspace, id, run, &mut throttle, cx);
+        }
+        workspace.runs = runs;
+        for (id, _) in &pass.ended {
+            workspace.run_mut(id).exiting = true;
+        }
+        let (extra, recheck) = poll_extras(workspace, cx, &mut throttle);
+        pass.following |= extra;
+        if let Some(at) = recheck {
+            pass.wake_at(at);
+        }
+        throttle.hold
     };
+    last_screen.retain(|(id, number), _| match workspace.runs.get(id) {
+        Some(run) => match number {
+            None => run.shown.is_some(),
+            Some(number) => run.extras.open.iter().any(|(open, _)| open == number),
+        },
+        None => false,
+    });
     workspace.watching = pass.following;
     (pass, hold)
 }
@@ -274,7 +310,7 @@ fn watch(wake: async_channel::Receiver<()>, cx: &mut WorkspaceCx) {
         let Ok(runtime) = handle.runtime() else {
             return;
         };
-        let mut last_screen: Option<Instant> = None;
+        let mut last_screen: HashMap<ScreenKey, Instant> = HashMap::new();
         loop {
             let Ok((pass, hold_until, idle)) = handle.update(|workspace, cx| {
                 let (pass, hold) = watch_pass(workspace, &mut last_screen, cx);
@@ -332,33 +368,30 @@ pub(crate) fn follow_terminals(workspace: &mut Workspace, cx: &mut WorkspaceCx) 
     }
 }
 
-fn after_exit(
-    exit: Option<kg_terminal::Exit>,
-    exited: bool,
-    now: Instant,
-) -> (bool, Option<Instant>) {
+fn after_exit(exit: ExitState, now: Instant) -> (bool, Option<Instant>) {
     match exit {
-        Some(_) => (false, None),
-        None => (true, exited.then_some(now + EXIT_RECHECK)),
+        ExitState::Exited(_) => (false, None),
+        ExitState::Draining => (true, Some(now + EXIT_RECHECK)),
+        ExitState::Running => (true, None),
     }
 }
 
 fn poll_extras(
     workspace: &mut Workspace,
     cx: &mut WorkspaceCx,
-    announce: bool,
-    now: Instant,
-) -> (bool, bool, Option<Instant>) {
+    throttle: &mut ScreenThrottle<'_>,
+) -> (bool, Option<Instant>) {
+    let now = throttle.now;
     let mut closed = false;
-    let mut changed = false;
-    let mut recheck = None;
+    let mut recheck: Option<Instant> = None;
     for (id, run) in &mut workspace.runs {
         run.extras.open.retain(|(number, terminal)| {
-            if announce && terminal.view().take_changed() {
+            let key = (id.clone(), Some(*number));
+            if throttle.announce(&key) && terminal.view().take_changed() {
                 cx.emit(WorkspaceEvent::Screen(id.clone(), Some(*number)));
-                changed = true;
+                throttle.emitted(key);
             }
-            let (open, at) = after_exit(terminal.exit(), terminal.exited(), now);
+            let (open, at) = after_exit(terminal.poll_exit(), now);
             if let Some(at) = at {
                 recheck = Some(recheck.map_or(at, |current: Instant| current.min(at)));
             }
@@ -373,23 +406,53 @@ fn poll_extras(
         .runs
         .values()
         .any(|run| !run.extras.open.is_empty());
-    (following, changed, recheck)
+    (following, recheck)
 }
 
 #[cfg(test)]
 mod tests {
-    use super::after_exit;
-    use kg_terminal::Exit;
+    use super::{STREAM_TICK, ScreenThrottle, after_exit};
+    use kg_domain::ThreadId;
+    use kg_terminal::{Exit, ExitState};
+    use std::collections::HashMap;
     use std::time::Instant;
 
     #[test]
     fn an_extra_program_that_exits_with_its_pty_still_open_rechecks() {
         let now = Instant::now();
         assert_eq!(
-            after_exit(None, true, now),
+            after_exit(ExitState::Draining, now),
             (true, Some(now + super::EXIT_RECHECK))
         );
-        assert_eq!(after_exit(None, false, now), (true, None));
-        assert_eq!(after_exit(Some(Exit::Code(0)), true, now), (false, None));
+        assert_eq!(after_exit(ExitState::Running, now), (true, None));
+        assert_eq!(
+            after_exit(ExitState::Exited(Exit::Code(0)), now),
+            (false, None)
+        );
+    }
+
+    #[test]
+    fn one_terminals_stream_rate_does_not_hold_back_another() {
+        let start = Instant::now();
+        let mut last = HashMap::new();
+        let a = (ThreadId("thr_a".into()), None);
+        let b = (ThreadId("thr_b".into()), None);
+        {
+            let mut throttle = ScreenThrottle {
+                last: &mut last,
+                now: start,
+                hold: None,
+            };
+            assert!(throttle.announce(&a));
+            throttle.emitted(a.clone());
+        }
+        let mut throttle = ScreenThrottle {
+            last: &mut last,
+            now: start + STREAM_TICK / 2,
+            hold: None,
+        };
+        assert!(!throttle.announce(&a));
+        assert!(throttle.announce(&b));
+        assert_eq!(throttle.hold, Some(start + STREAM_TICK));
     }
 }

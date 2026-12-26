@@ -12,11 +12,11 @@ use std::time::{Duration, Instant};
 #[cfg(unix)]
 use super::super::exit::DRAIN;
 #[cfg(unix)]
-use super::{Reap, sh};
+use super::{Reap, ended_terminal, exit_of, sh};
 #[cfg(unix)]
 use crate::Terminal;
 use crate::leader::finished_exit;
-use crate::{Exit, Finished};
+use crate::{Exit, ExitState, Finished};
 
 #[test]
 fn a_finished_process_needs_a_signalled_handle() {
@@ -38,7 +38,7 @@ fn a_finished_program_keeps_its_last_lines_within_the_scrollback() {
     .unwrap();
     let reap = Reap(terminal.process_id());
     let deadline = Instant::now() + Duration::from_secs(10);
-    while terminal.exit().is_none() {
+    while exit_of(&terminal).is_none() {
         assert!(Instant::now() < deadline, "the program never ended");
         thread::sleep(Duration::from_millis(20));
     }
@@ -56,7 +56,7 @@ fn a_finished_program_keeps_its_last_lines_within_the_scrollback() {
 #[cfg(unix)]
 fn wait_for_exit(terminal: &Terminal) -> Duration {
     let started = Instant::now();
-    while terminal.exit().is_none() {
+    while exit_of(terminal).is_none() {
         assert!(
             started.elapsed() < Duration::from_secs(10),
             "the program never ended"
@@ -113,16 +113,16 @@ fn the_drain_cap_is_read_from_a_clock_the_test_controls() {
         thread::sleep(Duration::from_millis(10));
     }
     terminal.write(b"x\n".to_vec()).unwrap();
-    while !terminal.exited() {
+    while !ended_terminal(&terminal) {
         assert!(Instant::now() < deadline, "the program never ended");
         thread::sleep(Duration::from_millis(5));
     }
     let cap = u64::try_from(DRAIN.as_millis()).unwrap();
-    assert_eq!(terminal.exit(), None);
+    assert_eq!(terminal.poll_exit(), ExitState::Draining);
     clock.store(cap - 1, Ordering::Release);
-    assert_eq!(terminal.exit(), None);
+    assert_eq!(terminal.poll_exit(), ExitState::Draining);
     clock.store(cap, Ordering::Release);
-    assert_eq!(terminal.exit(), Some(Exit::Code(0)));
+    assert_eq!(terminal.poll_exit(), ExitState::Exited(Exit::Code(0)));
     // Output the program wrote before its end is on the screen when the exit is reported.
     assert!(terminal.view().transcript().contains("MARK"));
     release.send(()).unwrap();

@@ -31,13 +31,18 @@ impl View {
 
     #[must_use]
     pub fn tail(&self, cap: usize) -> String {
-        newest(self.shared.drained(Screen::transcript), cap)
+        self.shared.drained(|screen| screen.tail(cap))
     }
 
     /// Every line the program printed that is still kept, as plain text.
     #[must_use]
     pub fn transcript(&self) -> String {
         self.shared.drained(Screen::transcript)
+    }
+
+    #[must_use]
+    pub fn transcript_lines(&self, count: usize) -> String {
+        self.shared.drained(|screen| screen.transcript_lines(count))
     }
 
     /// An ANSI redraw of the screen as it is now.
@@ -137,37 +142,5 @@ impl View {
             // The writer is gone, so the program no longer hears replies.
             let _ = replies.send(Outgoing::Reply(held));
         }
-    }
-}
-
-#[must_use]
-pub(crate) fn newest(text: String, cap: usize) -> String {
-    if text.len() <= cap {
-        return text;
-    }
-    let mut start = text.len() - cap;
-    while start < text.len() && !text.is_char_boundary(start) {
-        start += 1;
-    }
-    text[start..].to_owned()
-}
-
-#[cfg(test)]
-mod tests {
-    use super::newest;
-
-    #[test]
-    fn newest_keeps_the_end_on_a_char_boundary() {
-        let capped = newest(format!("{}y", "x".repeat(10)), 10);
-        assert_eq!(capped, format!("{}y", "x".repeat(9)));
-
-        let mut text = "a".repeat(10);
-        text.push('€');
-        text.push_str(&"b".repeat(8));
-        let capped = newest(text, 10);
-        assert!(capped.len() <= 10);
-        assert!(capped.is_char_boundary(0));
-        assert!(capped.starts_with('b') && capped.ends_with('b'));
-        assert!(!capped.contains('a') && !capped.contains('€'));
     }
 }

@@ -3,11 +3,9 @@ use std::sync::Arc;
 use gpui::{FontStyle, FontWeight, ShapedLine, SharedString, TestAppContext, font, px, size};
 use kg_core::{Cell, Color, Grid, Weight, ZeroWidth};
 
-use super::pointer::cell_at;
-use super::{
-    Glyphs, Style, backgrounds, cell_size_from, dimensions, fits_program, is_new_fit, runs, steps,
-    text_run,
-};
+use super::glyphs::{Glyphs, Style, background_spans, runs, text_run};
+use super::pointer::{cell_at, finishes_selection, hovered_link, wheel_bytes};
+use super::{cell_size_from, dimensions, fits_program, is_new_fit, scoped_id, steps};
 
 #[test]
 fn an_ended_terminal_keeps_its_cursor_out_of_the_paint() {
@@ -99,8 +97,12 @@ fn only_colored_backgrounds_are_painted() {
         cell('d'),
         tinted('e'),
     ];
+    let mut spans = Vec::new();
+    background_spans(&line, |column, columns, color| {
+        spans.push((column, columns, color));
+    });
     assert_eq!(
-        backgrounds(&line),
+        spans,
         [
             (1, 2, Color::Rgb(9, 9, 9)),
             (3, 1, Color::Rgb(1, 1, 1)),
@@ -210,20 +212,37 @@ fn glyphs_reuse_cached_lines_until_a_key_changes(cx: &mut TestAppContext) {
 
     let other_grid = Arc::new((*grid).clone());
     glyphs.reuse(&other_grid, &family, font_size, &terminal, cell_width);
-    assert!(!cached(&glyphs), "a new grid kept the old lines");
+    assert!(cached(&glyphs), "a same-text grid rebuilt the lines");
     keep(&mut glyphs);
 
-    glyphs.reuse(&other_grid, &family, px(14.), &terminal, cell_width);
+    let mut changed = Grid {
+        lines: vec![vec![cell('a')], vec![cell('b')]],
+        ..Grid::default()
+    };
+    let changed_grid = Arc::new(changed.clone());
+    glyphs.reuse(&changed_grid, &family, font_size, &terminal, cell_width);
+    assert!(cached(&glyphs), "an unchanged first line was rebuilt");
+    assert_eq!(glyphs.lines.len(), 2);
+    changed.lines[1][0].c = 'c';
+    let changed_grid = Arc::new(changed);
+    glyphs.reuse(&changed_grid, &family, font_size, &terminal, cell_width);
+    assert!(cached(&glyphs), "the unchanged first line was rebuilt");
+    assert!(
+        glyphs.lines[1].is_none(),
+        "the changed line was not rebuilt"
+    );
+
+    glyphs.reuse(&changed_grid, &family, px(14.), &terminal, cell_width);
     assert!(!cached(&glyphs), "a new font size kept the old lines");
     keep(&mut glyphs);
 
     let other_font = font("Mono");
-    glyphs.reuse(&other_grid, &other_font, px(14.), &terminal, cell_width);
+    glyphs.reuse(&changed_grid, &other_font, px(14.), &terminal, cell_width);
     assert!(!cached(&glyphs), "a new font kept the old lines");
     keep(&mut glyphs);
 
     glyphs.reuse(
-        &other_grid,
+        &changed_grid,
         &other_font,
         px(14.),
         &changed_terminal,
@@ -232,12 +251,56 @@ fn glyphs_reuse_cached_lines_until_a_key_changes(cx: &mut TestAppContext) {
     assert!(!cached(&glyphs), "a new palette kept the old lines");
     keep(&mut glyphs);
 
-    glyphs.reuse(&other_grid, &other_font, px(14.), &changed_terminal, px(9.));
+    glyphs.reuse(
+        &changed_grid,
+        &other_font,
+        px(14.),
+        &changed_terminal,
+        px(9.),
+    );
     assert!(!cached(&glyphs), "a new cell width kept the old lines");
     keep(&mut glyphs);
 
-    glyphs.reuse(&other_grid, &other_font, px(14.), &changed_terminal, px(9.));
+    glyphs.reuse(
+        &changed_grid,
+        &other_font,
+        px(14.),
+        &changed_terminal,
+        px(9.),
+    );
     assert!(cached(&glyphs), "an unchanged key rebuilt the lines");
+}
+
+#[test]
+fn scoped_element_ids_separate_main_and_extra_terminals() {
+    assert_eq!(
+        scoped_id(None, "terminal"),
+        gpui::ElementId::Name("terminal".into())
+    );
+    let extra = scoped_id(Some(1), "terminal");
+    assert_ne!(extra, scoped_id(None, "terminal"));
+    assert_ne!(extra, scoped_id(Some(2), "terminal"));
+    assert_ne!(extra, scoped_id(Some(1), "terminal-grid"));
+}
+
+#[test]
+fn wheel_scrolls_are_buffered_into_one_report() {
+    let mouse = kg_core::Mouse {
+        motion: kg_core::Motion::Click,
+        sgr: true,
+    };
+    let spot = super::mouse::Spot { column: 2, row: 3 };
+    let mods = gpui::Modifiers::default();
+    let one = super::mouse::report(
+        Some(super::mouse::Button::WheelUp),
+        super::mouse::Phase::Press,
+        spot,
+        mods,
+        mouse,
+    )
+    .expect("a report");
+    let bytes = wheel_bytes(mouse, super::mouse::Button::WheelUp, spot, mods, 3);
+    assert_eq!(bytes, one.repeat(3));
 }
 
 #[cfg(target_os = "macos")]
@@ -386,4 +449,30 @@ fn a_point_falls_in_the_cell_it_is_over_and_stays_on_the_grid() {
     assert_eq!(cell_at(px(9.9), step, 5), 0);
     assert_eq!(cell_at(px(10.), step, 5), 1);
     assert_eq!(cell_at(px(999.), step, 5), 4);
+}
+
+#[test]
+fn a_plain_click_does_not_finish_a_selection() {
+    assert!(!finishes_selection(1, false));
+    assert!(finishes_selection(1, true));
+    assert!(finishes_selection(2, false));
+    assert!(finishes_selection(3, false));
+}
+
+#[test]
+fn a_hovered_link_needs_the_modifier_and_a_link_cell() {
+    let click = cell('x');
+    let grid = Grid {
+        lines: vec![vec![click; 4]],
+        hyperlinks: vec![(0, 0..2, "https://example.com/".into())],
+        ..Grid::default()
+    };
+    let inside = super::mouse::Spot { column: 1, row: 0 };
+    let outside = super::mouse::Spot { column: 2, row: 0 };
+    assert_eq!(
+        hovered_link(&grid, inside, true).as_deref(),
+        Some("https://example.com/")
+    );
+    assert_eq!(hovered_link(&grid, inside, false), None);
+    assert_eq!(hovered_link(&grid, outside, true), None);
 }
