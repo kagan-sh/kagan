@@ -56,6 +56,7 @@ pub(crate) mod fixed {
     pub(crate) const MERIDIAN_INSET: f32 = 24.;
     /// The band the pointer aims at, left of the line and 8 points clear of the thumb.
     pub(crate) const MERIDIAN_AIM: f32 = 20.;
+    pub(crate) const MERIDIAN_ANCHOR_STEP: f32 = 2.;
     pub(crate) const MERIDIAN_BAND: f32 = 24.;
     /// One tick: the diamond's side, and the distance below which two ticks merge.
     pub(crate) const MERIDIAN_TICK: f32 = 6.;

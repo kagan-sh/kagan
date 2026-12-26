@@ -131,8 +131,6 @@ impl Meridian {
     }
 }
 
-const ANCHOR_STEP: f32 = 2.;
-
 impl ChatView {
     pub(super) fn sync_meridian(&mut self, cx: &mut Context<Self>) {
         if self.meridian.open.is_none() {
@@ -367,7 +365,7 @@ impl ChatView {
             // A peek follows the rail; a pinned or keyboard-opened card stays where it was put.
             let anchor = (position.y - bounds.origin.y).as_f32();
             let follows = matches!(self.meridian.open, None | Some(Opened::Hover));
-            if follows && (self.meridian.anchor - anchor).abs() >= ANCHOR_STEP {
+            if follows && (self.meridian.anchor - anchor).abs() >= fixed::MERIDIAN_ANCHOR_STEP {
                 self.meridian.anchor = anchor;
                 if self.meridian.open.is_some() {
                     cx.notify();

@@ -117,7 +117,7 @@ mod tests {
     use super::{MAX_CONCURRENT_PROCESSES, Processes};
 
     fn spawn_gated(
-        processes: &Processes,
+        processes: &Arc<Processes>,
         runtime: &kg_core::Runtime,
         total: usize,
         peak: Option<&Arc<AtomicUsize>>,

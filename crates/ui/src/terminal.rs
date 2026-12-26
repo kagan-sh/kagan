@@ -439,7 +439,7 @@ impl Render for TerminalView {
     }
 }
 
-fn bottom_banner(id: ElementId, text: String, cx: &App) -> gpui::Stateful<gpui::Div> {
+fn bottom_banner(id: ElementId, text: String, cx: &App) -> impl IntoElement {
     div()
         .id(id)
         .ui_container()
