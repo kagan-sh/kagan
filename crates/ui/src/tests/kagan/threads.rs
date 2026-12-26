@@ -17,11 +17,11 @@ use crate::tests::settings::page::saved;
 use crate::tests::sidebar::layout::{hover_row, named_thread};
 
 use super::{
-    add_project, bounds_of, click, committed_repo, contrast, filled_with, focused_name, focused_of,
-    frames_requested_by_a_draw, highlighted_at, hover_to, label, open, open_with_plugins, point_at,
-    press_key, quad_at_row, repo_thread, ringed_inside, role_of, row_top, run_child,
-    run_hidden_child, run_program, run_shell, selected_of, set_preference, shell, show_panels,
-    shows, thread_record, value_of, wait_until,
+    add_project, bounds_of, chosen_card_row_stands_out, click, committed_repo, contrast,
+    filled_with, focused_name, focused_of, frames_requested_by_a_draw, highlighted_at, hover_to,
+    label, open, open_with_plugins, point_at, press_key, quad_at_row, repo_thread, ringed_inside,
+    role_of, row_top, run_child, run_hidden_child, run_program, run_shell, selected_of,
+    set_preference, shell, show_panels, shows, thread_record, value_of, wait_until,
 };
 use crate::kagan::parent::eligible_parents;
 
@@ -626,6 +626,28 @@ fn the_move_card_footer_adds_a_project(cx: &mut TestAppContext) {
     );
     click(cx, window, "thread-move-add");
     wait_until(cx, |cx| !shows(cx, window, "thread-move-search"));
+}
+
+#[gpui::test]
+fn the_move_card_footer_stands_out_on_the_card(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let id = run_shell(cx);
+    click(cx, window, &format!("thread-{}", id.0));
+    cx.simulate_keystrokes(window, &chord("MoveThread"));
+    cx.run_until_parked();
+    wait_until(cx, |cx| shows(cx, window, "thread-move-add"));
+    for _ in 0..8 {
+        if selected_of(cx, window, "thread-move-add") == Some(true) {
+            break;
+        }
+        press_key(cx, window, "down");
+    }
+    assert_eq!(
+        selected_of(cx, window, "thread-move-add"),
+        Some(true),
+        "the cursor never reached the footer"
+    );
+    chosen_card_row_stands_out(cx, window, "thread-move-add");
 }
 
 // The move card's footer takes the keyboard: Down past the last row lands on it.
@@ -2172,6 +2194,26 @@ fn a_row_menu_attaches_the_row_thread_without_showing_it(cx: &mut TestAppContext
         cx.update(|cx| kagan.read(cx).shown_thread(cx)),
         Some(shown_thread)
     );
+}
+
+#[gpui::test]
+fn the_parent_card_cursor_row_stands_out_on_the_card(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let first = run_shell(cx);
+    let second = run_shell(cx);
+    let child = run_shell(cx);
+    click(cx, window, &format!("thread-{}", child.0));
+    click(cx, window, "thread-actions-trigger");
+    cx.run_until_parked();
+    click(cx, window, "thread-parent-attach");
+    wait_until(cx, |cx| shows(cx, window, "thread-parent-search"));
+    press_key(cx, window, "down");
+    let row = [&first, &second]
+        .into_iter()
+        .map(|id| format!("thread-parent-{}", id.0))
+        .find(|row| selected_of(cx, window, row) == Some(true))
+        .expect("the cursor is on a parent row");
+    chosen_card_row_stands_out(cx, window, &row);
 }
 
 // Escape closes the parent picker and returns the keyboard to the control that opened it.

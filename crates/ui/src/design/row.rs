@@ -8,6 +8,12 @@ use kg_kit::component::ActiveTheme as _;
 use crate::theme::{FOCUS_WIDTH, SpaceStep, radius, row_height, space};
 use crate::ui_observe::UiObserveExt as _;
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Surface {
+    List,
+    Card,
+}
+
 /// A row's title, a leading mark, and one trailing action shown only while the row is in use.
 pub(crate) struct Row {
     id: SharedString,
@@ -15,6 +21,7 @@ pub(crate) struct Row {
     title: AnyElement,
     trailing: Option<AnyElement>,
     pub(crate) selected: bool,
+    surface: Surface,
     focused: bool,
     hovered: bool,
 }
@@ -27,9 +34,15 @@ impl Row {
             title: title.into_any_element(),
             trailing: None,
             selected: false,
+            surface: Surface::List,
             focused: false,
             hovered: false,
         }
+    }
+
+    pub(crate) fn on_card(mut self) -> Self {
+        self.surface = Surface::Card;
+        self
     }
 
     pub(crate) fn leading(mut self, mark: impl IntoElement) -> Self {
@@ -61,14 +74,18 @@ impl Row {
     pub(crate) fn build(self, cx: &App) -> gpui::Stateful<Div> {
         let height = row_height(cx);
         let pad = space(SpaceStep::Sm, cx);
-        let base = crate::theme::sky(cx);
         let hover = cx.theme().list_hover;
-        let fill = if self.selected {
-            cx.theme().sidebar_accent
+        let transparent = cx.theme().transparent;
+        let (fill, edge) = if self.selected {
+            if self.surface == Surface::Card {
+                (cx.theme().background, cx.theme().muted_foreground)
+            } else {
+                (cx.theme().sidebar_accent, transparent)
+            }
         } else if self.hovered {
-            hover
+            (hover, transparent)
         } else {
-            base
+            (transparent, transparent)
         };
         let shows_action = self.selected || self.focused || self.hovered;
         let id = self.id;
@@ -88,9 +105,9 @@ impl Row {
             .rounded(px(radius(cx)))
             .bg(fill)
             .border(px(FOCUS_WIDTH))
-            .border_color(cx.theme().transparent)
-            .when(!self.selected, move |row| {
-                row.hover(move |line| line.bg(hover))
+            .border_color(edge)
+            .when(!self.selected, move |line| {
+                line.hover(move |line| line.bg(hover))
             })
             .focus_visible(|line| line.border_color(cx.theme().ring));
         if let Some(mark) = self.leading {
