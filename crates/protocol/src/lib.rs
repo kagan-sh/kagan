@@ -14,14 +14,20 @@ use serde_json::Value;
 mod snapshot;
 #[cfg(test)]
 mod tests;
+mod v2;
 
 pub use snapshot::{
-    GridAnsi, GridCell, GridColor, GridCursor, GridHyperlink, GridMotion, GridMouse, GridSelection,
-    GridSnapshot, GridWeight,
+    CompactGrid, CompactRow, GridAnsi, GridCell, GridColor, GridCursor, GridHyperlink, GridMeta,
+    GridMotion, GridMouse, GridRowDiff, GridSelection, GridSnapshot, GridUpdate, GridWeight,
+    StyledSpan,
+};
+pub use v2::{
+    Capabilities, Keepalive, NotificationEvent, PreferenceDelta, WorkspaceDelta, WorkspaceState,
 };
 
 pub const PROTOCOL_VERSION: u32 = 1;
 pub const MAX_FRAME_BYTES: usize = 16 << 20;
+type Flag = bool;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]

@@ -4,18 +4,20 @@ use std::path::PathBuf;
 use kg_domain::{
     ApprovalDetail, BrowserOp, DiffOp, Environment, EnvironmentId, EnvironmentProvider,
     EnvironmentStatus, Event, EventKind, InteractionOption, Link, Op, OpError, OpResult,
-    PendingInteraction, PendingInteractionId, PluginId, Project, ProjectId, ProjectKind, SurfaceOp,
-    Thread, ThreadId, ThreadMark, ThreadNotify, ThreadStatus, Timestamp, UiOp, Visibility,
+    PendingInteraction, PendingInteractionId, PluginId, Project, ProjectId, ProjectKind,
+    SavedProgram, Section, SectionId, SurfaceOp, Thread, ThreadId, ThreadMark, ThreadNotify,
+    ThreadStatus, Timestamp, UiOp, Visibility,
 };
 use kg_terminal::{Ansi, Cell, Color, Cursor, Grid, Motion, Mouse, Weight, ZeroWidth};
 use serde::{Serialize, de::DeserializeOwned};
 use serde_json::{Value, json};
 
 use crate::{
-    AnswerTarget, ClientFrame, ClientHello, ClientRole, FrameResult, GridAnsi, GridCell, GridColor,
-    GridCursor, GridHyperlink, GridMotion, GridMouse, GridSelection, GridSnapshot, GridWeight,
-    HostEvent, HostFrame, HostUiJob, MAX_FRAME_BYTES, PROTOCOL_VERSION, ProtocolError, ServerHello,
-    Topic, decode_line, encode_line,
+    AnswerTarget, Capabilities, ClientFrame, ClientHello, ClientRole, CompactGrid, CompactRow,
+    FrameResult, GridAnsi, GridCell, GridColor, GridCursor, GridHyperlink, GridMotion, GridMouse,
+    GridSelection, GridSnapshot, GridWeight, HostEvent, HostFrame, HostUiJob, Keepalive,
+    MAX_FRAME_BYTES, NotificationEvent, PROTOCOL_VERSION, PreferenceDelta, ProtocolError,
+    ServerHello, Topic, WorkspaceDelta, WorkspaceState, decode_line, encode_line,
 };
 
 const SAMPLE_ANSI: [Ansi; 4] = [
@@ -550,4 +552,419 @@ fn unencodable_values_are_encode_errors() {
     let error = encode_line(&BTreeMap::from([((1_u8, 2_u8), 3_u8)])).unwrap_err();
     assert!(matches!(error, ProtocolError::Encode(_)));
     assert!(std::error::Error::source(&error).is_some());
+}
+
+fn plain_cell(c: char) -> Cell {
+    Cell {
+        c,
+        zerowidth: ZeroWidth::default(),
+        fg: Color::Foreground,
+        bg: Color::Background,
+        weight: Weight::Normal,
+        italic: false,
+        underline: false,
+        strikeout: false,
+    }
+}
+
+fn text_line(text: &str) -> Vec<Cell> {
+    text.chars().map(plain_cell).collect()
+}
+
+fn text_row(text: &str) -> CompactRow {
+    let cells: Vec<GridCell> = text_line(text).iter().map(GridCell::from).collect();
+    CompactRow::from(cells.as_slice())
+}
+
+fn typical_grid() -> Grid {
+    let accent = Cell {
+        fg: Color::Ansi(Ansi::BrightCyan),
+        weight: Weight::Bold,
+        ..plain_cell(' ')
+    };
+    let lines = (0..40)
+        .map(|row| {
+            let mut line = text_line(&format!(
+                "{row:02} cargo build --workspace --all-targets --locked: ok"
+            ));
+            line.resize(120, plain_cell(' '));
+            for cell in &mut line[..12] {
+                cell.fg = accent.fg;
+                cell.weight = accent.weight;
+            }
+            line
+        })
+        .collect();
+    Grid {
+        lines,
+        cursor: Some(Cursor {
+            line: 39,
+            column: 12,
+        }),
+        app_cursor: false,
+        bracketed_paste: true,
+        mouse: None,
+        selection: Vec::new(),
+        wrapped: vec![false; 40],
+        hyperlinks: Vec::new(),
+    }
+}
+
+#[test]
+fn compact_grid_roundtrips_and_preserves_grid() {
+    roundtrip(&CompactGrid::default());
+    roundtrip(&CompactGrid::from_grid(&Grid::default()));
+    let grid = sample_grid();
+    let compact = CompactGrid::from_grid(&grid);
+    roundtrip(&compact);
+    assert_eq!(compact.to_grid(), grid);
+    assert_eq!(compact.to_snapshot(), GridSnapshot::from(&grid));
+    assert_eq!(compact.terminal, None);
+    let mut extra = compact.clone();
+    extra.terminal = Some(3);
+    roundtrip(&extra);
+    assert_eq!(extra.terminal, Some(3));
+    assert_eq!(extra.to_grid(), grid);
+}
+
+#[test]
+fn compact_grid_handles_wide_empty_and_zero_width_cells() {
+    let combining = Cell {
+        c: 'e',
+        zerowidth: ZeroWidth::from(vec!['\u{301}', '\u{fe0f}']),
+        ..plain_cell(' ')
+    };
+    let wide = plain_cell('中');
+    let grid = Grid {
+        lines: vec![
+            Vec::new(),
+            vec![wide.clone(), plain_cell(' '), combining.clone()],
+            Vec::new(),
+        ],
+        ..Grid::default()
+    };
+    let compact = CompactGrid::from_grid(&grid);
+    assert_eq!(compact.rows[0].spans, Vec::new());
+    assert_eq!(compact.rows[1].spans.len(), 1);
+    roundtrip(&compact);
+    assert_eq!(compact.to_grid(), grid);
+    let cells = compact.rows[1].to_cells();
+    assert_eq!(cells[0].c, '中');
+    assert_eq!(cells[2].c, 'e');
+    assert_eq!(cells[2].zerowidth, vec!['\u{301}', '\u{fe0f}']);
+}
+
+#[test]
+fn compact_grid_diff_applies_rows_and_metadata() {
+    let mut previous = CompactGrid::from_grid(&sample_grid());
+    previous.terminal = Some(1);
+    let mut current = previous.clone();
+    current.rows[1] = CompactRow::from(
+        &[
+            GridCell {
+                c: 'x',
+                zerowidth: vec!['\u{301}'],
+                fg: GridColor::Rgb(9, 8, 7),
+                bg: GridColor::Ansi(GridAnsi::Blue),
+                weight: GridWeight::Bold,
+                italic: false,
+                underline: true,
+                strikeout: false,
+            },
+            GridCell {
+                c: ' ',
+                zerowidth: Vec::new(),
+                fg: GridColor::Foreground,
+                bg: GridColor::Background,
+                weight: GridWeight::Normal,
+                italic: false,
+                underline: false,
+                strikeout: false,
+            },
+        ][..],
+    );
+    current.cursor = Some(GridCursor { line: 2, column: 9 });
+    current.app_cursor = false;
+    current.bracketed_paste = false;
+    current.mouse = None;
+    current.selection.push(GridSelection {
+        line: 0,
+        start: 1,
+        end: 2,
+    });
+    current.wrapped[0] = true;
+    current.hyperlinks.push(GridHyperlink {
+        line: 2,
+        start: 3,
+        end: 4,
+        uri: "https://example.org".into(),
+    });
+    let update = CompactGrid::diff(&previous, &current);
+    assert_eq!(update.rows.len(), 1);
+    assert_eq!(update.rows[0].row, 1);
+    assert!(update.meta.is_some());
+    assert_eq!(update.terminal, Some(1));
+    roundtrip(&update);
+    let mut applied = previous.clone();
+    applied.apply(&update);
+    assert_eq!(applied, current);
+    assert_eq!(applied.to_grid(), current.to_grid());
+    let mut by_value = previous;
+    by_value.apply(update);
+    assert_eq!(by_value, current);
+}
+
+#[test]
+fn compact_grid_diff_resizes_and_switches_terminal() {
+    let previous = CompactGrid::from_grid(&sample_grid());
+    let mut shorter = previous.clone();
+    shorter.terminal = Some(2);
+    shorter.rows.truncate(2);
+    let shrink = CompactGrid::diff(&previous, &shorter);
+    assert_eq!(shrink.row_count, Some(2));
+    assert_eq!(shrink.rows.len(), 0);
+    let mut applied = previous.clone();
+    applied.apply(&shrink);
+    assert_eq!(applied, shorter);
+    let mut longer = shorter.clone();
+    longer.terminal = None;
+    longer.rows.push(text_row("tail"));
+    longer.rows.push(CompactRow::default());
+    let grow = CompactGrid::diff(&shorter, &longer);
+    assert_eq!(grow.row_count, Some(4));
+    assert_eq!(grow.rows.len(), 2);
+    assert_eq!(grow.terminal, None);
+    let mut applied = shorter;
+    applied.apply(&grow);
+    assert_eq!(applied, longer);
+}
+
+#[test]
+fn compact_grid_compresses_typical_screens_and_row_diffs() {
+    let grid = typical_grid();
+    let compact = CompactGrid::from_grid(&grid);
+    let snapshot_len = encode_line(&GridSnapshot::from(&grid)).unwrap().len();
+    let compact_len = encode_line(&compact).unwrap().len();
+    assert!(
+        snapshot_len > compact_len * 5,
+        "snapshot {snapshot_len} vs compact {compact_len}"
+    );
+    let mut changed = compact.clone();
+    changed.rows[20] =
+        text_row("20 patched row with a short replacement message that spans the line");
+    let update = CompactGrid::diff(&compact, &changed);
+    assert_eq!(update.rows.len(), 1);
+    let update_len = encode_line(&update).unwrap().len();
+    assert!(
+        snapshot_len > update_len * 20,
+        "snapshot {snapshot_len} vs update {update_len}"
+    );
+    assert!(
+        compact_len > update_len * 20,
+        "compact {compact_len} vs update {update_len}"
+    );
+    let mut applied = compact;
+    applied.apply(&update);
+    assert_eq!(applied, changed);
+    assert_eq!(applied.to_grid(), changed.to_grid());
+}
+
+fn sample_saved_program(name: &str, line: &str) -> SavedProgram {
+    SavedProgram {
+        name: name.into(),
+        line: line.into(),
+        pinned: false,
+        acp: false,
+        icon: None,
+    }
+}
+
+fn sample_workspace_state() -> WorkspaceState {
+    let mut project3 = sample_project();
+    project3.id = ProjectId("p3".into());
+    let mut environment3 = sample_environment();
+    environment3.id = EnvironmentId("e3".into());
+    let mut thread3 = sample_thread();
+    thread3.id = ThreadId("t3".into());
+    WorkspaceState {
+        generation: 1,
+        projects: vec![sample_project(), project3],
+        environments: vec![sample_environment(), environment3],
+        threads: vec![sample_thread(), thread3],
+        sections: vec![
+            Section {
+                id: SectionId("sec1".into()),
+                name: "Todo".into(),
+            },
+            Section {
+                id: SectionId("sec3".into()),
+                name: "Old".into(),
+            },
+        ],
+        saved_programs: vec![
+            sample_saved_program("one", "claude"),
+            sample_saved_program("three", "codex"),
+        ],
+    }
+}
+
+fn sample_workspace_delta() -> WorkspaceDelta {
+    let mut project1 = sample_project();
+    project1.name = "kagan-renamed".into();
+    let mut project2 = sample_project();
+    project2.id = ProjectId("p2".into());
+    project2.name = "second".into();
+    let mut environment1 = sample_environment();
+    environment1.branch = Some("feat/next".into());
+    let mut thread1 = sample_thread();
+    thread1.title = "Updated title".into();
+    let mut thread2 = sample_thread();
+    thread2.id = ThreadId("t2".into());
+    WorkspaceDelta {
+        generation: 2,
+        upserted_projects: vec![project1, project2],
+        removed_projects: vec![ProjectId("p3".into())],
+        upserted_environments: vec![environment1],
+        removed_environments: vec![EnvironmentId("e3".into())],
+        upserted_threads: vec![thread1, thread2],
+        removed_threads: vec![ThreadId("t3".into())],
+        upserted_sections: vec![
+            Section {
+                id: SectionId("sec1".into()),
+                name: "Renamed".into(),
+            },
+            Section {
+                id: SectionId("sec2".into()),
+                name: "New".into(),
+            },
+        ],
+        removed_sections: vec![SectionId("sec3".into())],
+        upserted_saved_programs: vec![
+            sample_saved_program("one", "claude --verbose"),
+            sample_saved_program("two", "codex"),
+        ],
+        removed_saved_programs: vec!["three".into()],
+    }
+}
+
+#[test]
+fn workspace_delta_roundtrips_and_applies() {
+    let delta = sample_workspace_delta();
+    roundtrip(&delta);
+    let mut state = sample_workspace_state();
+    delta.apply_delta(&mut state);
+    assert_eq!(state.generation, 2);
+    assert_eq!(
+        state
+            .projects
+            .iter()
+            .map(|project| project.id.clone())
+            .collect::<Vec<_>>(),
+        vec![ProjectId("p1".into()), ProjectId("p2".into())]
+    );
+    assert_eq!(state.projects[0].name, "kagan-renamed");
+    assert_eq!(state.environments.len(), 1);
+    assert_eq!(state.environments[0].branch.as_deref(), Some("feat/next"));
+    assert_eq!(
+        state
+            .threads
+            .iter()
+            .map(|thread| thread.id.clone())
+            .collect::<Vec<_>>(),
+        vec![ThreadId("t1".into()), ThreadId("t2".into())]
+    );
+    assert_eq!(state.threads[0].title, "Updated title");
+    assert_eq!(
+        state
+            .sections
+            .iter()
+            .map(|section| (section.id.clone(), section.name.clone()))
+            .collect::<Vec<_>>(),
+        vec![
+            (SectionId("sec1".into()), "Renamed".into()),
+            (SectionId("sec2".into()), "New".into()),
+        ]
+    );
+    assert_eq!(
+        state
+            .saved_programs
+            .iter()
+            .map(|program| (program.name.clone(), program.line.clone()))
+            .collect::<Vec<_>>(),
+        vec![
+            ("one".into(), "claude --verbose".into()),
+            ("two".into(), "codex".into()),
+        ]
+    );
+    let before = state.clone();
+    let mut old_delta = delta.clone();
+    old_delta.generation = 1;
+    old_delta.upserted_projects.clear();
+    old_delta.apply_delta(&mut state);
+    assert_eq!(state, before);
+}
+
+#[test]
+fn keepalive_roundtrips() {
+    for keepalive in [
+        Keepalive::Ping { id: 7 },
+        Keepalive::Pong { id: 7 },
+        Keepalive::Ping { id: u64::MAX },
+    ] {
+        roundtrip(&keepalive);
+    }
+    let outbound = serde_json::to_value(Keepalive::Ping { id: 7 }).unwrap();
+    assert_eq!(outbound, json!({"type": "ping", "id": 7}));
+    let reply = serde_json::to_value(Keepalive::Pong { id: 8 }).unwrap();
+    assert_eq!(reply, json!({"type": "pong", "id": 8}));
+}
+
+#[test]
+fn notification_and_preference_deltas_roundtrip() {
+    roundtrip(&NotificationEvent {
+        thread_id: ThreadId("t1".into()),
+        kind: "turn_ended".into(),
+        title: "Thread finished".into(),
+        body: "The build passed".into(),
+        at: Timestamp(1234),
+    });
+    roundtrip(&PreferenceDelta {
+        key: "notify".into(),
+        value: json!("asks"),
+    });
+    roundtrip(&PreferenceDelta {
+        key: "sidebar-order".into(),
+        value: json!({"direction": "attention", "limit": 3}),
+    });
+    let value = serde_json::to_value(&PreferenceDelta {
+        key: "density".into(),
+        value: json!("compact"),
+    })
+    .unwrap();
+    assert_eq!(value, json!({"key": "density", "value": "compact"}));
+}
+
+#[test]
+fn capabilities_roundtrip_and_default_missing_flags() {
+    roundtrip(&Capabilities::default());
+    roundtrip(&Capabilities {
+        remote_approvals: true,
+        compact_grid: true,
+        workspace_deltas: true,
+        extra_terminals: true,
+        notifications: true,
+        screen_interval_ms: Some(33),
+    });
+    roundtrip(&Capabilities {
+        compact_grid: true,
+        screen_interval_ms: None,
+        ..Capabilities::default()
+    });
+    let parsed: Capabilities = decode_line(r#"{"compact_grid":true}"#).unwrap();
+    assert!(parsed.compact_grid);
+    assert!(!parsed.remote_approvals);
+    assert!(!parsed.notifications);
+    assert_eq!(parsed.screen_interval_ms, None);
+    let parsed: Capabilities = decode_line("{}").unwrap();
+    assert_eq!(parsed, Capabilities::default());
 }
