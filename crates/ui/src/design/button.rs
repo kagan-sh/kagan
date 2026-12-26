@@ -10,9 +10,7 @@ use kg_kit::component::{
     ActiveTheme as _, Disableable as _, Icon, Placement, Selectable, Sizable as _,
 };
 
-use crate::design::{
-    ROW_ONE_LINE, control_height, control_label, fixed, palette_tokens, space, token_color,
-};
+use crate::design::{ROW_ONE_LINE, control_height, control_label, fixed, space};
 use crate::theme::SpaceStep;
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
@@ -260,7 +258,7 @@ impl RenderOnce for Button {
                 .id(ElementId::Name(format!("{}-label", self.id).into()))
                 .ui_report_as(Facts::label(self.label.clone(), self.label.clone()));
             if disabled {
-                label = label.text_color(token_color(palette_tokens(cx).muted));
+                label = label.text_color(crate::design::disabled_ink(cx));
             }
             label.into_any_element()
         };
@@ -346,6 +344,7 @@ pub(crate) fn quiet_as(
     KitButton::new(id)
         .text()
         .label(label)
+        .text_size(px(crate::theme::type_body(cx)))
         .border_b_1()
         .border_dashed()
         .border_color(cx.theme().muted_foreground)

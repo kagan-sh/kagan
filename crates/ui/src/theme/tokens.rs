@@ -151,6 +151,9 @@ pub(crate) mod fixed {
 /// The ring a focused control draws, in pixels.
 pub(crate) const FOCUS_WIDTH: f32 = 2.;
 
+pub(crate) const SCRIM_ALPHA: f32 = 0.6;
+pub(crate) const SCRIM_ALPHA_BYTE: u8 = 0x99;
+
 /// The text of a disabled control: dimmer than `muted`, so it reads as a label and not as live.
 pub(crate) fn disabled_ink(cx: &App) -> Hsla {
     let state = ThemeState::global(cx);
@@ -160,7 +163,7 @@ pub(crate) fn disabled_ink(cx: &App) -> Hsla {
 
 /// The wash a sheet lays over the window: the window's own ground, partly transparent.
 pub(crate) fn scrim(cx: &App) -> Hsla {
-    token_color(ThemeState::global(cx).read(cx).palette.bg).alpha(0.6)
+    token_color(ThemeState::global(cx).read(cx).palette.bg).alpha(SCRIM_ALPHA)
 }
 
 // `first` at `first_pct` and `second` at `second_pct`, channel by channel. Both callers pass 60
@@ -180,8 +183,14 @@ fn blend(first: Color, second: Color, first_pct: u32, second_pct: u32) -> Color 
 
 #[cfg(test)]
 mod tests {
-    use super::blend;
+    use super::{SCRIM_ALPHA, SCRIM_ALPHA_BYTE, blend};
     use kg_domain::Color;
+
+    #[test]
+    fn scrim_alpha_matches_its_hex_byte() {
+        let byte = f32::from(SCRIM_ALPHA_BYTE) / 255.;
+        assert!((byte - SCRIM_ALPHA).abs() < 0.005);
+    }
 
     #[test]
     fn a_blend_keeps_the_endpoints_and_the_middle() {

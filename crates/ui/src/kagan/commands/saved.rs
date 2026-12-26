@@ -38,9 +38,31 @@ impl Kagan {
         list.state
             .update(cx, |state, cx| state.set_loading(true, window, cx));
         let text = query.to_owned();
-        let task =
-            crate::kagan::dispatch::send(Op::SavedPrompt(SavedPromptOp::Search { text }), cx);
+        let now = cx.background_executor().now();
+        let interval = super::search::SEARCH_DEBOUNCE;
+        let rapid = !query.is_empty()
+            && list.last_query.as_deref() != Some(query)
+            && list
+                .last_search
+                .is_some_and(|at| now.saturating_duration_since(at) < interval);
+        if !query.is_empty() {
+            list.last_search = Some(now);
+        }
+        list.last_query = Some(query.to_owned());
+        let wait = if rapid {
+            interval
+        } else {
+            std::time::Duration::ZERO
+        };
         list.search = cx.spawn_in(window, async move |this, cx| {
+            if !wait.is_zero() {
+                cx.background_executor().timer(wait).await;
+            }
+            let Ok(task) = cx.update(|_, cx| {
+                crate::kagan::dispatch::send(Op::SavedPrompt(SavedPromptOp::Search { text }), cx)
+            }) else {
+                return;
+            };
             let result = task.await;
             _ = this.update_in(cx, |this, window, cx| {
                 let Some(list) = this.commands.as_mut() else {

@@ -64,6 +64,9 @@ pub(in crate::kagan) struct SettingsState {
     pub(in crate::kagan) variables: Entity<Variables>,
     pub(in crate::kagan) rules: Entity<RulesEditor>,
     pub(super) kg_lookup: Option<Task<()>>,
+    pub(super) prefs_load: Option<Task<()>>,
+    pub(super) prefs_loading: bool,
+    pub(super) prefs_reload: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

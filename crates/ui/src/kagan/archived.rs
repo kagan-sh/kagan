@@ -8,8 +8,7 @@ use gpui::{
     SharedString, StatefulInteractiveElement as _, Styled as _, Task, Window, actions, div, px,
 };
 use kg_domain::{
-    EnvironmentId, EnvironmentOp, EnvironmentProvider, Op, OpResult, Thread, ThreadId, ThreadOp,
-    newest_first,
+    EnvironmentId, EnvironmentOp, Op, OpResult, Thread, ThreadId, ThreadOp, newest_first,
 };
 use kg_kit::component::ActiveTheme as _;
 use kg_kit::component::input::{Escape, Input, InputEvent, InputState};
@@ -17,13 +16,10 @@ use kg_kit::component::tooltip::Tooltip;
 use kg_kit::component::{IconName, StyledExt as _, h_flex, v_flex};
 
 use super::Kagan;
-use super::sidebar::{parent_suffixes, project_name};
 use crate::HostClient;
 use crate::kagan::toast::state::Toast;
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
-use kg_core::WorkspaceSnapshot;
-use std::collections::{HashMap, HashSet};
 
 actions!(
     archived,
@@ -207,16 +203,7 @@ impl Kagan {
     fn step_field(&mut self, forward: bool, window: &mut Window, cx: &mut Context<Self>) {
         let ring = self.ring(cx);
         if let Some(next) = super::focus_ring::step_if_in_ring(&ring, !forward, window, cx) {
-            let page = self.archived.read(cx);
-            if page.rows.contains(&ring[next]) {
-                super::focus_ring::reveal_focus(
-                    &page.scroll,
-                    &ring[next],
-                    window,
-                    SpaceStep::Sm,
-                    cx,
-                );
-            }
+            _ = super::sidebar::archived_list::reveal(self, &ring[next], window, cx);
             cx.notify();
             return;
         }
@@ -294,7 +281,8 @@ pub(super) fn list(
     }
     let listed = kagan.archived_listed();
     let count = listed.map_or(0, <[Thread]>::len);
-    let (body, rows) = archived_body(kagan, &query, listed, window, cx);
+    let body = super::sidebar::archived_list::body(kagan, &query, listed, window, cx);
+    let rows = super::sidebar::archived_list::stops(kagan);
     kagan.archived.update(cx, |page, _| page.rows = rows);
     let header = PageHeader::new("archived-title", "Archived")
         .subtitle(archived_count(count))
@@ -381,113 +369,8 @@ fn top_fade(cx: &App) -> AnyElement {
 
 // What the list column shows: nothing while loading, the two empty states, or the rows. The row
 // handles come back with the body, so the caller stores them after its borrow of the set ends.
-fn archived_body(
-    kagan: &Kagan,
-    query: &str,
-    listed: Option<&[Thread]>,
-    window: &mut Window,
-    cx: &mut Context<Kagan>,
-) -> (AnyElement, Vec<FocusHandle>) {
-    let Some(threads) = listed else {
-        return (div().into_any_element(), Vec::new());
-    };
-    let matched: Vec<&Thread> = threads
-        .iter()
-        .filter(|thread| query.is_empty() || thread.title.to_lowercase().contains(query))
-        .collect();
-    if threads.is_empty() {
-        return archived_empty(
-            "No archived threads.",
-            "Archive a thread from its menu; Restore brings it back.",
-            kg_kit::icons::IconName::Archive,
-        );
-    }
-    if matched.is_empty() {
-        return archived_empty(
-            "No archived threads match.",
-            "Clear the search to see them all.",
-            kg_kit::icons::IconName::Search,
-        );
-    }
-    let shown = kagan.shown_thread(cx);
-    // The words the sidebar and the header already use for a project, so two projects with one
-    // name read the same on every surface.
-    let (projects, suffixes) = {
-        let sidebar = kagan.sidebar.read(cx);
-        let projects = sidebar.listing.projects.clone();
-        let suffixes = parent_suffixes(&projects);
-        (projects, suffixes)
-    };
-    let snapshot = HostClient::global(cx).snapshot(cx);
-    let failed = failed_removals(&snapshot);
-    let mut focuses = Vec::with_capacity(matched.len() * 3);
-    let mut shown_removal: HashSet<EnvironmentId> = HashSet::new();
-    let rows: Vec<AnyElement> = matched
-        .iter()
-        .map(|thread| {
-            let project = project_name(&projects, &suffixes, &thread.project_id);
-            // Rows that share one failed environment show its line once, on the first of them.
-            let removal = thread
-                .environment_id
-                .as_ref()
-                .and_then(|id| {
-                    failed
-                        .get(id)
-                        .map(|error| (id.clone(), (*error).to_owned()))
-                })
-                .filter(|(environment, _)| shown_removal.insert(environment.clone()));
-            let retry = removal.as_ref().map(|(environment, _)| {
-                crate::design::tab_stop(
-                    window,
-                    cx,
-                    SharedString::from(format!("retry-removal-{environment}")),
-                )
-            });
-            let controls = RowControls {
-                row: crate::design::tab_stop(
-                    window,
-                    cx,
-                    SharedString::from(format!("archived-row-{}", thread.id)),
-                ),
-                restore: crate::design::tab_stop(
-                    window,
-                    cx,
-                    SharedString::from(format!("archived-restore-{}", thread.id)),
-                ),
-                delete: crate::design::tab_stop(
-                    window,
-                    cx,
-                    SharedString::from(format!("archived-thread-delete-{}", thread.id)),
-                ),
-                retry,
-            };
-            focuses.extend([
-                controls.row.clone(),
-                controls.restore.clone(),
-                controls.delete.clone(),
-            ]);
-            focuses.extend(controls.retry.clone());
-            retired_row(
-                thread,
-                project,
-                shown.as_ref() == Some(&thread.id),
-                controls,
-                removal,
-                cx,
-            )
-            .into_any_element()
-        })
-        .collect();
-    (
-        v_flex()
-            .gap(px(fixed::GAP_TIGHT))
-            .children(rows)
-            .into_any_element(),
-        focuses,
-    )
-}
 
-fn archived_empty(
+pub(in crate::kagan) fn archived_empty(
     title: &'static str,
     body: &'static str,
     icon: kg_kit::icons::IconName,
@@ -565,18 +448,18 @@ fn note(cx: &App, id: &'static str, text: &'static str) -> AnyElement {
 
 // The stops one archived row draws, in the order Tab walks them: the row, Restore, then Delete,
 // then the Retry of a failed removal the row shows.
-struct RowControls {
-    row: FocusHandle,
-    restore: FocusHandle,
-    delete: FocusHandle,
-    retry: Option<FocusHandle>,
+pub(in crate::kagan) struct RowControls {
+    pub(in crate::kagan) row: FocusHandle,
+    pub(in crate::kagan) restore: FocusHandle,
+    pub(in crate::kagan) delete: FocusHandle,
+    pub(in crate::kagan) retry: Option<FocusHandle>,
 }
 
 #[expect(
     clippy::too_many_lines,
     reason = "one archived row is its line and its two actions, one unit a reader follows top to bottom"
 )]
-fn retired_row(
+pub(in crate::kagan) fn retired_row(
     thread: &Thread,
     project: String,
     selected: bool,
@@ -701,20 +584,6 @@ fn retired_row(
                 row.child(removal_line(&environment, &id, message, &retry, cx))
             },
         )
-}
-
-fn failed_removals(snapshot: &WorkspaceSnapshot) -> HashMap<&EnvironmentId, &str> {
-    snapshot
-        .environments
-        .iter()
-        .filter(|environment| environment.provider == EnvironmentProvider::Worktree)
-        .filter_map(|environment| {
-            environment
-                .error
-                .as_deref()
-                .map(|error| (&environment.id, error))
-        })
-        .collect()
 }
 
 // A failed folder removal: one muted line in the thread's row. The git text goes to its tooltip.

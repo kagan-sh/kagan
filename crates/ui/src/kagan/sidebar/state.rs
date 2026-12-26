@@ -102,6 +102,7 @@ pub(in crate::kagan) struct Sidebar {
     // list, so it matches the rows on screen even when the frame drew only some of them.
     pub(super) layout: Layout,
     pub(super) cache: Option<RowCache>,
+    pub(super) indicators_dirty: bool,
     // The list's tail rows (Archived, Add project). They sit under the scrolling list, not in it,
     // so the arrow keys take them after the last row without moving the scroll.
     pub(super) tail_order: Vec<String>,

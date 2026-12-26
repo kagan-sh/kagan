@@ -1,5 +1,5 @@
 use crate::kagan::settings::project::state::Page;
-use crate::theme::{SpaceStep, TypeScale as _, radius, space};
+use crate::theme::{SpaceStep, TypeScale as _, space};
 
 use gpui::{
     AppContext as _, Context, DismissEvent, Entity, EventEmitter, FocusHandle,
@@ -9,12 +9,14 @@ use gpui::{
 };
 use kg_domain::{Op, OpResult, Program, ProgramOp, ProjectId, ProjectOp};
 use kg_kit::component::menu::PopupMenu;
-use kg_kit::component::{ActiveTheme as _, h_flex, v_flex};
+use kg_kit::component::scroll::ScrollableElement as _;
+use kg_kit::component::{ActiveTheme as _, v_flex};
 
 use super::group_block;
 use super::row::{Group, Row, group, row};
+use crate::design::{PageClose, PageHeader};
 use crate::kagan::Kagan;
-use crate::kagan::controls::{choice_item, choice_trigger, program_key, reported};
+use crate::kagan::controls::{choice_item, choice_trigger, program_key};
 use crate::kagan::rules::RulesEditor;
 use crate::kagan::screen::FocusReturn;
 use crate::kagan::screen::state::Center;
@@ -43,6 +45,7 @@ impl Page {
         let rules = cx.new(|cx| RulesEditor::new(Some(scope), window, cx));
         let mut page = Self {
             project,
+            covered: None,
             name: SharedString::default(),
             program: None,
             programs: Vec::new(),
@@ -259,69 +262,54 @@ fn program_menu(
 
 impl Render for Page {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let muted = cx.theme().muted_foreground;
         let groups = self.groups(window, cx);
-        let radius = px(radius(cx));
+        let header = PageHeader::new("project-settings-title", "Project settings")
+            .subtitle(self.name.clone())
+            .close(PageClose::action(
+                "project-settings-close",
+                self.close_focus.clone(),
+                Close,
+            ));
+        let page = v_flex()
+            .id("project-settings-scroll")
+            .size_full()
+            .items_center()
+            .p(px(space(SpaceStep::Xl, cx)))
+            .gap(px(space(SpaceStep::Xl, cx)))
+            .track_scroll(&self.scroll)
+            .overflow_y_scroll()
+            .children(groups.into_iter().map(|group| {
+                div()
+                    .w_full()
+                    .max_w(px(crate::design::geometry::forms::SETTINGS_COLUMN_WIDTH))
+                    .child(group_block(group, cx))
+            }));
+        let content = div()
+            .relative()
+            .flex_1()
+            .min_w_0()
+            .h_full()
+            .child(page)
+            .vertical_scrollbar(&self.scroll);
         v_flex()
             .key_context(CONTEXT)
             .track_focus(&self.focus)
             .on_action(cx.listener(|_, _: &Close, _, cx| cx.emit(DismissEvent)))
             .size_full()
-            .p(px(space(SpaceStep::Xl, cx)))
-            .gap(px(space(SpaceStep::Xl, cx)))
             .child(
-                h_flex()
-                    .w_full()
-                    .justify_between()
-                    .items_center()
-                    .child(
-                        v_flex()
-                            .child(div().type_title(cx).child("Project settings"))
-                            .child(
-                                div()
-                                    .type_caption(cx)
-                                    .text_color(muted)
-                                    .child(self.name.clone()),
-                            ),
-                    )
-                    .child(reported(
-                        "project-settings-close",
-                        Facts {
-                            focus: Some(self.close_focus.clone()),
-                            ..Facts::button("Close")
-                        },
-                        div()
-                            .id("project-settings-close-control")
-                            .tab_stop(true)
-                            .track_focus(&self.close_focus)
-                            .px(px(space(SpaceStep::Sm, cx)))
-                            .py(px(space(SpaceStep::Xs, cx)))
-                            .rounded(radius)
-                            .type_body(cx)
-                            .focus(|close| close.border_1().border_color(cx.theme().ring))
-                            .on_click(cx.listener(|_, _, _, cx| cx.emit(DismissEvent)))
-                            .child("Close"),
-                    )),
+                div()
+                    .px(px(space(SpaceStep::Xl, cx)))
+                    .pt(px(space(SpaceStep::Xl, cx)))
+                    .child(header),
             )
             .children(self.note.clone().map(|note| {
                 div()
+                    .px(px(space(SpaceStep::Xl, cx)))
                     .type_caption(cx)
                     .text_color(cx.theme().danger)
                     .child(note)
             }))
-            .child(
-                div()
-                    .id("project-settings-scroll")
-                    .w_full()
-                    .overflow_y_scroll()
-                    .track_scroll(&self.scroll)
-                    .child(
-                        v_flex()
-                            .w_full()
-                            .gap(px(space(SpaceStep::Xl, cx)))
-                            .children(groups.into_iter().map(|group| group_block(group, cx))),
-                    ),
-            )
+            .child(content)
     }
 }
 
@@ -332,10 +320,22 @@ impl Kagan {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Entity<Page> {
+        let covered = match self.screen.current() {
+            Center::Settings => Some(Center::Settings),
+            Center::Work(_) => None,
+            Center::Project { .. } => match self.screen.lay_aside() {
+                Some(Center::Project { page, .. }) => {
+                    page.update(cx, |page, _| page.covered.take())
+                }
+                _ => None,
+            },
+            _ => self.screen.lay_aside(),
+        };
         if !matches!(self.screen.current(), Center::Project { .. }) {
             self.screen.remember_center(window, cx);
         }
         let page = cx.new(|cx| Page::new(project, window, cx));
+        page.update(cx, |page, _| page.covered = covered);
         let leave = cx.subscribe_in(&page, window, |this, _, _: &DismissEvent, window, cx| {
             this.leave_project_page(window, cx);
         });
@@ -358,8 +358,12 @@ impl Kagan {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let work = self.screen.shown().clone();
-        self.open_center(Center::Work(work), window, cx);
+        let covered = match self.screen.current() {
+            Center::Project { page, .. } => page.update(cx, |page, _| page.covered.take()),
+            _ => None,
+        };
+        let center = covered.unwrap_or_else(|| Center::Work(self.screen.shown().clone()));
+        self.open_center(center, window, cx);
         self.return_focus(FocusReturn::Center, window, cx);
         cx.notify();
     }

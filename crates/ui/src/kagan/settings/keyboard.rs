@@ -48,7 +48,8 @@ struct Showing {
 
 pub(super) fn groups(kagan: &Kagan, window: &mut Window, cx: &mut Context<Kagan>) -> Vec<Group> {
     let refused = refused(cx);
-    let labels = labels(cx);
+    let plugin_commands = plugin_commands(cx);
+    let labels = labels_with(&plugin_commands);
     let keymap = crate::HostClient::global(cx).keymap(cx);
     let showing = Showing {
         query: kagan
@@ -62,7 +63,13 @@ pub(super) fn groups(kagan: &Kagan, window: &mut Window, cx: &mut Context<Kagan>
     };
     let mut out = built_in_groups(kagan, &keymap, &refused, &labels, &showing, window, cx);
     out.extend(plugin_groups(
-        kagan, &refused, &labels, &showing, window, cx,
+        kagan,
+        &refused,
+        &labels,
+        &plugin_commands,
+        &showing,
+        window,
+        cx,
     ));
     if out.is_empty() {
         let said = if showing.query.is_empty() {
@@ -151,14 +158,15 @@ fn plugin_groups(
     kagan: &Kagan,
     refused: &[Refused],
     labels: &Labels,
+    plugin_commands: &[(PluginId, String, Vec<CommandContribution>)],
     showing: &Showing,
     window: &mut Window,
     cx: &mut Context<Kagan>,
 ) -> Vec<Group> {
     let mut out = Vec::new();
-    for (plugin, name, commands) in plugin_commands(cx) {
+    for (plugin, name, commands) in plugin_commands {
         let shortcuts: Vec<Shortcut> = commands
-            .into_iter()
+            .iter()
             .map(|command| {
                 let action = command.action();
                 let keys = command
@@ -225,32 +233,37 @@ pub(in crate::kagan) fn plugin_commands(
         return Vec::new();
     };
     let host = host.read(cx);
-    let commands = host.commands();
+    let mut grouped: std::collections::BTreeMap<PluginId, Vec<CommandContribution>> =
+        std::collections::BTreeMap::new();
+    for command in host.commands() {
+        grouped
+            .entry(command.plugin.clone())
+            .or_default()
+            .push(command);
+    }
     host.status()
         .iter()
         .filter(|status| status.enabled)
         .filter_map(|status| {
-            let own: Vec<_> = commands
-                .iter()
-                .filter(|command| command.plugin == status.id)
-                .cloned()
-                .collect();
-            (!own.is_empty()).then(|| (status.id.clone(), status.name.as_str().to_owned(), own))
+            let own = grouped.remove(&status.id)?;
+            Some((status.id.clone(), status.name.as_str().to_owned(), own))
         })
         .collect()
 }
 
 fn labels(cx: &App) -> Labels {
+    labels_with(&plugin_commands(cx))
+}
+
+fn labels_with(commands: &[(PluginId, String, Vec<CommandContribution>)]) -> Labels {
     let built_in = SHORTCUTS
         .iter()
         .map(|shortcut| (shortcut.name.to_owned(), shortcut.label.to_owned()));
-    let plugins = plugin_commands(cx)
-        .into_iter()
-        .flat_map(|(_, name, commands)| {
-            commands
-                .into_iter()
-                .map(move |command| (command.action(), format!("{} in {name}", command.title)))
-        });
+    let plugins = commands.iter().flat_map(|(_, name, commands)| {
+        commands
+            .iter()
+            .map(move |command| (command.action(), format!("{} in {name}", command.title)))
+    });
     built_in.chain(plugins).collect()
 }
 

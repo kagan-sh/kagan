@@ -6,11 +6,11 @@ use crate::kagan::chat::view::PickComposerRow;
 use crate::kagan::chord::{bind, chord_for};
 use crate::kagan::commands::state::{LayerNext, LayerPrevious, SavedPromptEnter};
 use crate::kagan::usage::state::{Next, Previous};
-use gpui::{
-    Action, App, AppContext as _, Global, KeyBinding, NoAction, Subscription, Task, is_unbind,
-};
+use gpui::{Action, App, Global, KeyBinding, NoAction, Subscription, Task, is_unbind};
 use kg_core::{WorkspaceEvent, keymap_file};
 use kg_domain::{KeyPlatform, Keymap, SHORTCUTS, ShortcutScope};
+use kg_watch::{Folder, WatchId, Watcher};
+use std::path::{Path, PathBuf};
 
 use super::{settings, sidebar};
 use crate::HostClient;
@@ -323,31 +323,56 @@ pub(crate) fn install_keys(cx: &mut App) {
     });
 }
 
+struct KeymapWatch {
+    watcher: Watcher,
+    id: WatchId,
+}
+
+impl Drop for KeymapWatch {
+    fn drop(&mut self) {
+        let _ = self.watcher.unwatch(self.id);
+    }
+}
+
+#[cfg(not(windows))]
+fn root_handle(path: &Path) -> std::io::Result<std::fs::File> {
+    std::fs::File::open(path)
+}
+
+#[cfg(windows)]
+fn root_handle(path: &Path) -> std::io::Result<std::fs::File> {
+    use std::os::windows::fs::OpenOptionsExt as _;
+    const FILE_FLAG_BACKUP_SEMANTICS: u32 = 1 << 29;
+    std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(FILE_FLAG_BACKUP_SEMANTICS)
+        .open(path)
+}
+
 // The keymap file is the store, so an edit outside the window lands without a restart. The file is
 // written by rename, so a reader never sees half of one.
 fn watch_keymap(cx: &mut App) -> Option<Task<()>> {
-    let path = keymap_file(&HostClient::global(cx).data_dir(cx)?);
+    let dir: PathBuf = HostClient::global(cx).data_dir(cx)?;
+    let path = keymap_file(&dir);
     Some(cx.spawn(async move |cx| {
-        let mut last = cx
-            .background_spawn({
-                let path = path.clone();
-                async move { file_stamp(&path) }
-            })
-            .await;
-        loop {
-            cx.background_executor()
-                .timer(std::time::Duration::from_secs(2))
-                .await;
-            let now = cx
-                .background_spawn({
-                    let path = path.clone();
-                    async move { file_stamp(&path) }
-                })
-                .await;
-            if now == last {
+        let Ok(root) = root_handle(&dir) else {
+            return;
+        };
+        let Ok(folder) = Folder::open(&root, Path::new(""), &dir) else {
+            return;
+        };
+        let watcher = Watcher::new();
+        let (sender, events) = async_channel::unbounded();
+        let Ok(id) = watcher.watch_folder(folder, move |event| {
+            let _ = sender.try_send(event);
+        }) else {
+            return;
+        };
+        let _armed = KeymapWatch { watcher, id };
+        while let Ok(event) = events.recv().await {
+            if event.path != path {
                 continue;
             }
-            last = now;
             if cx
                 .update(|cx| HostClient::global(cx).reload_keymap(cx))
                 .is_err()
@@ -356,11 +381,6 @@ fn watch_keymap(cx: &mut App) -> Option<Task<()>> {
             }
         }
     }))
-}
-
-fn file_stamp(path: &std::path::Path) -> Option<(std::time::SystemTime, u64)> {
-    let metadata = std::fs::metadata(path).ok()?;
-    Some((metadata.modified().ok()?, metadata.len()))
 }
 
 #[cfg(test)]

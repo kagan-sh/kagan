@@ -212,15 +212,20 @@ impl Kagan {
         self.settings.approvals = approvals;
         self.announce_questions(window, cx);
         let client = HostClient::global(cx);
-        let listing = client.sidebar(cx);
-        let records = client.thread_records(cx);
+        let snapshot = client.snapshot(cx);
+        let records = &snapshot.threads;
         let live: BTreeSet<_> = records
             .iter()
             .filter(|thread| thread.archived_at.is_none())
             .map(|thread| thread.id.clone())
             .collect();
         self.browser.retain_threads(&live, cx);
-        let archived = sidebar::archived_count(&records);
+        let archived = sidebar::archived_count(records);
+        let listing = kg_domain::Sidebar::new(
+            snapshot.projects.clone(),
+            snapshot.sections.clone(),
+            snapshot.threads.clone(),
+        );
         self.sidebar
             .update(cx, |sidebar, _| sidebar.replace(listing, archived));
         chat::draft::retain(
@@ -292,15 +297,23 @@ fn listen(
                     this.load_settings(cx);
                 }
                 WorkspaceEvent::Event { event, .. } => {
+                    this.sidebar
+                        .update(cx, |sidebar, _| sidebar.invalidate_indicators());
                     if this.saw_turn(event, cx) {
                         cx.notify();
                     }
                 }
                 WorkspaceEvent::Waiting(id) => {
+                    this.sidebar
+                        .update(cx, |sidebar, _| sidebar.invalidate_indicators());
                     this.saw_needs(id, cx);
                     this.waited(id, window, cx);
                 }
-                WorkspaceEvent::Finished(id) => this.waited(id, window, cx),
+                WorkspaceEvent::Finished(id) => {
+                    this.sidebar
+                        .update(cx, |sidebar, _| sidebar.invalidate_indicators());
+                    this.waited(id, window, cx);
+                }
                 WorkspaceEvent::AutomationPaused(name, reason) => {
                     this.activity
                         .automation_paused(name, reason, super::activity::now());

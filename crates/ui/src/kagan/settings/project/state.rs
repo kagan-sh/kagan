@@ -1,9 +1,11 @@
+use crate::kagan::screen::state::Center;
 use crate::kagan::{rules::RulesEditor, variables::Variables};
 use gpui::{Entity, FocusHandle, ScrollHandle, SharedString, Task};
 use kg_domain::{Program, ProjectId};
 
 pub(in crate::kagan) struct Page {
     pub(in crate::kagan) project: ProjectId,
+    pub(super) covered: Option<Center>,
     pub(super) name: SharedString,
     pub(super) program: Option<String>,
     pub(in crate::kagan) programs: Vec<Program>,

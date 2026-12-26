@@ -1,5 +1,6 @@
 use gpui::{App, AppContext as _, Context, Entity, Global, KeyBinding};
 use kg_domain::{PluginId, conflict};
+use kg_plugins::keys::Taken;
 use kg_plugins::{CommandWhen, PluginHost, PluginHostHandle};
 
 use crate::kagan::actions::CONTEXT;
@@ -18,14 +19,14 @@ struct Bindings {
     _subscription: gpui::Subscription,
 }
 
-#[derive(Clone)]
+#[derive(Clone, PartialEq, Eq)]
 pub(crate) struct Refused {
     pub(crate) action: String,
     pub(crate) key: String,
     pub(crate) why: Why,
 }
 
-#[derive(Clone)]
+#[derive(Clone, PartialEq, Eq)]
 pub(crate) enum Why {
     Taken(String),
     Unreadable(String),
@@ -99,8 +100,9 @@ pub(crate) fn init(cx: &mut App) {
 }
 
 pub(crate) fn rebind(cx: &mut App) {
+    let taken = window_keys(cx);
     if let Some(host) = PluginHost::try_global(cx) {
-        host.set_window_keys(window_keys(cx));
+        host.set_window_keys(taken.clone());
     }
     let Some(bindings) = cx
         .try_global::<PluginBindings>()
@@ -108,7 +110,7 @@ pub(crate) fn rebind(cx: &mut App) {
     else {
         return;
     };
-    bindings.update(cx, Bindings::rebind);
+    bindings.update(cx, |bindings, cx| bindings.rebind(taken, cx));
 }
 
 pub(crate) fn refused(cx: &App) -> Vec<Refused> {
@@ -138,11 +140,11 @@ impl Bindings {
             return;
         }
         self.keys = keys;
-        self.rebind(cx);
+        let taken = window_keys(cx);
+        self.rebind(taken, cx);
     }
 
-    fn rebind(&mut self, cx: &mut Context<Self>) {
-        let mut taken = window_keys(cx);
+    fn rebind(&mut self, mut taken: Vec<Taken>, cx: &mut Context<Self>) {
         let mut bindings: Vec<KeyBinding> = cx
             .key_bindings()
             .borrow()
@@ -187,6 +189,9 @@ impl Bindings {
         cx.clear_key_bindings();
         cx.bind_keys(bindings);
         for (plugin, command, refused) in &refused {
+            if self.refused.contains(refused) {
+                continue;
+            }
             let message = match &refused.why {
                 Why::Taken(by) => format!(
                     "command {command} is not bound to {}: {by} takes that key",

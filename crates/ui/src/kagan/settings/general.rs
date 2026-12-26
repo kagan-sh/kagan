@@ -10,9 +10,8 @@ use serde_json::json;
 use super::Kagan;
 use super::row::{Group, Row, group, row, save, switch};
 use crate::design::{self, geometry::forms};
-use crate::kagan::controls::control;
 use crate::kagan::settings::row::set_flag;
-use crate::theme::{SpaceStep, TypeScale as _, radius, space};
+use crate::theme::{SpaceStep, TypeScale as _, space};
 use crate::ui_registry::Facts;
 
 pub(super) fn setup_guide_group(cx: &mut Context<Kagan>) -> Group {
@@ -30,7 +29,7 @@ pub(super) fn setup_guide_group(cx: &mut Context<Kagan>) -> Group {
     )
 }
 
-pub(super) fn branch_group(kagan: &Kagan, cx: &App) -> Group {
+pub(super) fn branch_group(kagan: &Kagan, window: &Window, cx: &App) -> Group {
     let input = kagan.settings.branch_prefix.clone();
     let text = input.read(cx).value().trim().to_owned();
     let valid = kg_domain::prefs::valid_branch_prefix(&text);
@@ -43,15 +42,22 @@ pub(super) fn branch_group(kagan: &Kagan, cx: &App) -> Group {
             kg_domain::prefs::BRANCH_PREFIX_RULE
         )
     };
-    let field = control(
-        "branch-prefix",
-        Facts::input("Branch prefix", &input, cx),
-        Input::new(&input).small().w(px(forms::BRANCH_PREFIX_WIDTH)),
-    );
+    let field = design::Field::new("branch-prefix")
+        .facts(Facts::input("Branch prefix", &input, cx))
+        .focused(input.focus_handle(cx).is_focused(window))
+        .render(
+            Input::new(&input)
+                .bordered(false)
+                .focus_ring(false)
+                .small()
+                .text_size(px(crate::theme::type_body(cx)))
+                .w(px(forms::BRANCH_PREFIX_WIDTH)),
+            cx,
+        );
     let field = div()
-        .rounded(px(radius(cx)))
+        .w(px(forms::BRANCH_PREFIX_WIDTH))
         .when(!valid, |frame| frame.border_1().border_color(danger))
-        .child(field.into_any_element());
+        .child(field);
     let mut prefix = row(
         "branch-prefix",
         "Branch prefix",
@@ -127,7 +133,7 @@ pub(super) fn archived_group(kagan: &Kagan, window: &mut Window, cx: &mut App) -
         )
     };
     let (note, invalid) = match typed.parse::<u64>() {
-        Err(_) if typed.is_empty() => (kept_note(), false),
+        Err(_) if typed.is_empty() => (range_note(), true),
         Err(_) if typed.parse::<u128>().is_ok() => (range_note(), true),
         Err(_) => (
             format!("Not saved: that is not a whole number. Use {low} to {high} days."),

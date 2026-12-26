@@ -36,7 +36,7 @@ pub(super) fn groups(kagan: &Kagan, window: &mut Window, cx: &mut Context<Kagan>
             super::general::archived_group(kagan, window, cx),
             Category::General,
         ),
-        within(branch_group(kagan, cx), Category::General),
+        within(branch_group(kagan, window, cx), Category::General),
         within(
             group(
                 "terminal",
@@ -143,6 +143,112 @@ fn headed(mut out: Vec<Group>) -> Vec<Group> {
         out[index].headed = !out[index].title.is_empty() && (out[index].headed || groups > 1);
     }
     out
+}
+
+pub(super) fn groups_for(
+    section: &Category,
+    kagan: &Kagan,
+    window: &mut Window,
+    cx: &mut Context<Kagan>,
+) -> Vec<Group> {
+    let prefs = kagan.prefs.read(cx);
+    let (agent, notify) = (prefs.agent_integration, prefs.notify);
+    let (confirm_archive, plugin_status) = (prefs.confirm_archive, prefs.plugin_status);
+    let (copy_on_select, links_in_tab) = (prefs.copy_on_select, prefs.links_in_tab);
+    let chat_links_in_tab = prefs.chat_links_in_browser;
+    let usage_limits = prefs.usage_limits;
+    let out = match section {
+        Category::General => {
+            let mut out = vec![within(
+                agents(kagan, agent, notify, confirm_archive, window, cx),
+                Category::General,
+            )];
+            if let Some(programs) = program_group(kagan, window, cx) {
+                out.push(within(programs, Category::General));
+            }
+            out.extend([
+                within(
+                    super::general::archived_group(kagan, window, cx),
+                    Category::General,
+                ),
+                within(branch_group(kagan, window, cx), Category::General),
+                within(
+                    group(
+                        "terminal",
+                        "Terminal",
+                        vec![flag_row(COPY_ON_SELECT_FLAG, copy_on_select, window, cx)],
+                    ),
+                    Category::General,
+                ),
+                within(
+                    group(
+                        "links",
+                        "Links",
+                        vec![
+                            flag_row(CHAT_LINKS_FLAG, chat_links_in_tab, window, cx),
+                            flag_row(TERMINAL_LINKS_FLAG, links_in_tab, window, cx),
+                        ],
+                    ),
+                    Category::General,
+                ),
+                within(setup_guide_group(cx), Category::General),
+                within(super::command::group(kagan, cx), Category::General),
+                within(environment(kagan), Category::General),
+                within(
+                    group(
+                        "usage",
+                        "Usage",
+                        vec![flag_row(USAGE_FLAG, usage_limits, window, cx)],
+                    ),
+                    Category::General,
+                ),
+            ]);
+            out
+        }
+        Category::Appearance => vec![within(
+            appearance_group(kagan, window, cx),
+            Category::Appearance,
+        )],
+        Category::Keyboard => super::keyboard::groups(kagan, window, cx)
+            .into_iter()
+            .map(|group| within(group, Category::Keyboard))
+            .collect(),
+        Category::Installed => {
+            let mut out = vec![within(
+                installed::group(kagan, window, cx),
+                Category::Installed,
+            )];
+            if kagan.settings.advanced {
+                out.push(within(indexes::group(kagan, cx), Category::Installed));
+            }
+            if let Some(suggested) = super::suggested::group(cx) {
+                out.push(within(suggested, Category::Installed));
+            }
+            out.push(within(
+                group(
+                    "activity",
+                    "Activity",
+                    vec![flag_row(PLUGIN_STATUS_FLAG, plugin_status, window, cx)],
+                ),
+                Category::Installed,
+            ));
+            let slots = Slot::ALL.map(|slot| super::slots::row(kagan, slot, window, cx));
+            out.push(within(
+                group("slots", "Replace parts", slots.into()),
+                Category::Installed,
+            ));
+            out
+        }
+        Category::Updates => vec![within(
+            super::updates::group(kagan, window, cx),
+            Category::Updates,
+        )],
+        Category::Plugin(id) => plugins::groups(kagan, id, window, cx)
+            .into_iter()
+            .map(|group| within(group, Category::Plugin(id.clone())))
+            .collect(),
+    };
+    headed(out)
 }
 
 pub(super) fn plugin_entries(cx: &App) -> Vec<(PluginId, String)> {
