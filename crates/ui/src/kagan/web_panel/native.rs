@@ -16,7 +16,7 @@ use crate::web;
 use crate::web_page::{SyncAction, sync_global_visibility};
 
 pub(super) mod ipc;
-mod page;
+pub(super) mod page;
 pub(super) mod pages;
 
 use page::{close_page, page_live, place};

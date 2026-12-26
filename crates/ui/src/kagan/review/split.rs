@@ -7,7 +7,7 @@ use kg_domain::{DiffLine, DiffSide};
 use kg_kit::component::{ActiveTheme as _, h_flex, v_flex};
 
 use super::lines::{gutter, line_fade, line_has_key, line_width, row_height};
-use super::rows::{ReviewRow, SplitRow, split_rows};
+use super::rows::{ReviewRow, SplitRow};
 use crate::design::geometry::review;
 use crate::kagan::Kagan;
 
@@ -96,7 +96,7 @@ impl Kagan {
             return div().into_any_element();
         };
         if let Some(key) = self.collapsed_fold(lines) {
-            Self::review_fold_closed(key, lines, cx)
+            Self::review_fold_closed(key, lines, false, cx)
         } else {
             let column = px(self.review_body_width() / 2.);
             v_flex()
@@ -232,10 +232,6 @@ fn side_of(rows: &[ReviewRow], index: usize, side: DiffSide) -> Option<SideLine<
         line,
         changed: changed.as_ref(),
     })
-}
-
-pub(super) fn split_row_of(rows: &[ReviewRow], canonical: usize) -> Option<usize> {
-    split_row_in(&split_rows(rows), canonical)
 }
 
 pub(super) fn split_row_in(split: &[SplitRow], canonical: usize) -> Option<usize> {

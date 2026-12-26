@@ -87,6 +87,8 @@ pub(crate) struct WebPage {
     view: Entity<kg_webview::WebView>,
     #[cfg(test)]
     view: Option<Entity<kg_webview::WebView>>,
+    #[cfg(test)]
+    fake_url: String,
     loads: async_channel::Sender<u64>,
     finished: async_channel::Receiver<u64>,
     mark: Arc<LoadMark>,
@@ -207,15 +209,33 @@ impl WebPage {
     }
 
     pub(crate) fn show(&self, cx: &mut App) {
-        self.native().update(cx, |view, _| view.show());
+        #[cfg(test)]
+        let Some(view) = self.view.as_ref() else {
+            return;
+        };
+        #[cfg(not(test))]
+        let view = &self.view;
+        view.update(cx, |view, _| view.show());
     }
 
     pub(crate) fn hide(&self, cx: &mut App) {
-        self.native().update(cx, |view, _| view.hide());
+        #[cfg(test)]
+        let Some(view) = self.view.as_ref() else {
+            return;
+        };
+        #[cfg(not(test))]
+        let view = &self.view;
+        view.update(cx, |view, _| view.hide());
     }
 
     pub(crate) fn visible(&self, cx: &App) -> bool {
-        self.native().read(cx).visible()
+        #[cfg(test)]
+        let Some(view) = self.view.as_ref() else {
+            return false;
+        };
+        #[cfg(not(test))]
+        let view = &self.view;
+        view.read(cx).visible()
     }
 }
 
@@ -373,6 +393,8 @@ pub(crate) fn open_browser(
         view: Some(view),
         #[cfg(not(test))]
         view,
+        #[cfg(test)]
+        fake_url: String::new(),
         loads,
         finished,
         mark,

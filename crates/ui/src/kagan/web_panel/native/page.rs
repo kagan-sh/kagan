@@ -178,7 +178,7 @@ pub(super) fn page_live(page: &SlotHeld) -> bool {
     page.state.is_live()
 }
 
-pub(super) fn close_page(page: SlotHeld) {
+pub(in crate::kagan::web_panel) fn close_page(page: SlotHeld) {
     page.meta.ipc.close();
     let SlotHeld {
         meta: SlotMeta { life, .. },

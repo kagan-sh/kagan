@@ -7,7 +7,7 @@ use gpui::{AppContext as _, Context, ScrollHandle, Task, Window};
 use kg_domain::{DiffOp, Op, OpError, OpResult};
 use kg_kit::component::input::InputState;
 
-use super::rows::{ReviewRow, review_rows};
+use super::rows::{hunk_rows, review_rows, widest_row};
 
 use super::ReadExpect;
 use crate::kagan::Kagan;
@@ -54,6 +54,8 @@ impl Kagan {
         let draft = self
             .review_drafts
             .active(&thread, self.changes.scope, &path);
+        let scroll = ScrollHandle::new();
+        let list_scroll = Review::list_scroll_for(&scroll);
         self.open_center(
             Center::Review(Box::new(Review {
                 key: Some(key),
@@ -80,6 +82,7 @@ impl Kagan {
                 load: Task::ready(()),
                 generation: 0,
                 rows: Vec::new(),
+                widest_row: None,
                 split: Vec::new(),
                 syntax: super::syntax::Syntax::default(),
                 syntax_revision: String::new(),
@@ -96,7 +99,8 @@ impl Kagan {
                 cursor: None,
                 anchor: None,
                 pending_scroll: None,
-                scroll: ScrollHandle::new(),
+                scroll,
+                list_scroll,
             })),
             window,
             cx,
@@ -207,11 +211,17 @@ impl Kagan {
         }
         match shown {
             Ok(OpResult::DiffFile(view)) if view.path == review.path => {
+                if review.revision == view.revision && !review.rows.is_empty() {
+                    review.loading = false;
+                    self.resolve_review_scroll(cx);
+                    return;
+                }
                 if review.revision != view.revision {
                     review.expanded.clear();
                 }
                 review.revision.clone_from(&view.revision);
                 review.rows = review_rows(&view);
+                review.widest_row = widest_row(&review.rows);
                 review.split = super::rows::split_rows(&review.rows);
                 if review.cursor.is_none() {
                     review.cursor = super::lines::line_keys(&review.rows).first().copied();
@@ -223,17 +233,7 @@ impl Kagan {
                 }
                 review.notice = notice(&view);
                 let (text, _) = layout(&view);
-                review.hunks = view
-                    .hunks
-                    .iter()
-                    .filter_map(|hunk| hunk.lines.first())
-                    .filter_map(|first| {
-                        review.rows.iter().position(
-                            |row| matches!(row, ReviewRow::Line { line, .. } if line == first),
-                        )
-                    })
-                    .filter_map(|index| u32::try_from(index).ok())
-                    .collect();
+                review.hunks = hunk_rows(&review.rows, &view.hunks);
                 let text_changed = text != review.shown;
 
                 if text_changed {
@@ -283,4 +283,39 @@ async fn fresh_syntax(
         )
         .await,
     )
+}
+
+#[cfg(test)]
+impl Kagan {
+    pub(crate) fn apply_unchanged_review_at_for_test(
+        &mut self,
+        line: (kg_domain::DiffSide, u32),
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<(kg_domain::DiffSide, u32)> {
+        let review = self.screen.review_mut()?;
+        review.pending_scroll = Some(line);
+        let expect = ReadExpect {
+            generation: review.generation,
+            thread: review.thread.clone(),
+            scope: review.scope,
+            path: review.path.clone(),
+            worktree: review.worktree.clone(),
+        };
+        let view = kg_domain::DiffFileView {
+            path: expect.path.clone(),
+            revision: review.revision.clone(),
+            binary: false,
+            truncated: false,
+            too_large: false,
+            file: None,
+            added: 0,
+            removed: 0,
+            hunks: Vec::new(),
+        };
+        self.apply_review(&expect, Ok(OpResult::DiffFile(view)), None, window, cx);
+        self.screen
+            .review()
+            .and_then(|review| review.pending_scroll)
+    }
 }

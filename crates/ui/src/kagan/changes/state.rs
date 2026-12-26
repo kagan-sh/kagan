@@ -1,7 +1,7 @@
 use crate::kagan::{ThreadKey, throttle::Throttle};
 use gpui::{App, Hsla, actions};
 use gpui::{Entity, FocusHandle, Subscription, Task};
-use kg_domain::{DiffFile, DiffScope, RepoNote, RepoWorktree, ThreadId};
+use kg_domain::{DiffFile, DiffScope, DiffStatus, RepoNote, RepoWorktree, ThreadId};
 use kg_kit::component::ActiveTheme as _;
 use kg_kit::component::menu::PopupMenu;
 use std::{
@@ -39,6 +39,7 @@ pub(in crate::kagan) struct Changes {
     pub(in crate::kagan) error: Option<String>,
     pub(in crate::kagan) selected: Option<String>,
     pub(in crate::kagan) viewed: BTreeMap<String, String>,
+    pub(in crate::kagan) viewed_snapshot: BTreeMap<String, (DiffStatus, u32, u32)>,
     pub(in crate::kagan) viewed_checking: Option<bool>,
     pub(in crate::kagan) viewed_check: Task<()>,
     // Reusing handles across list reloads preserves keyboard focus.

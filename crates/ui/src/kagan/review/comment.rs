@@ -24,7 +24,7 @@ fn comment_row() -> gpui::Rems {
 
 impl Drafts {
     pub(in crate::kagan) fn save(&mut self, thread: &ThreadId, note: DiffNote) {
-        self.0.entry(thread.clone()).or_default().saved.push(note);
+        self.0.entry(thread.clone()).or_default().add_saved(note);
     }
 
     #[cfg(test)]
@@ -148,7 +148,7 @@ impl Kagan {
         }
         let mut note = notes.pending.remove(index).note;
         note.text = text;
-        notes.saved.push(note);
+        notes.add_saved(note);
         review.draft = None;
         window.focus(&review.focus, cx);
         cx.notify();
@@ -192,7 +192,7 @@ impl Kagan {
                 if let Some(saved) = this.review_drafts.0.get_mut(&thread)
                     && saved.saved == notes
                 {
-                    saved.saved.clear();
+                    saved.clear_saved();
                 }
             });
         })
@@ -240,26 +240,24 @@ impl Kagan {
     fn notes(&self, side: DiffSide, number: u32, cx: &mut Context<Self>) -> Option<AnyElement> {
         let review = self.screen.review()?;
         let notes = self.review_drafts.0.get(&review.thread)?;
-        let matching = |note: &DiffNote| {
-            note.scope == review.scope
-                && note.path == review.path
-                && note.side == side
-                && note.end == number
-        };
         let draft = review
             .draft
             .and_then(|index| notes.pending.get(index))
-            .filter(|draft| matching(&draft.note));
-        if draft.is_none() && !notes.saved.iter().any(matching) {
+            .filter(|draft| {
+                draft.note.scope == review.scope
+                    && draft.note.path == review.path
+                    && draft.note.side == side
+                    && draft.note.end == number
+            });
+        let indices = notes.saved_for(review.scope, &review.path, side, number);
+        if draft.is_none() && indices.is_empty() {
             return None;
         }
         let mut list = v_flex();
-        for (index, note) in notes.saved.iter().enumerate().filter(|(_, note)| {
-            note.scope == review.scope
-                && note.path == review.path
-                && note.side == side
-                && note.end == number
-        }) {
+        for &index in indices {
+            let Some(note) = notes.saved.get(index) else {
+                continue;
+            };
             let label = line_label(note);
             list = list.child(
                 h_flex()
@@ -283,9 +281,8 @@ impl Kagan {
                         .on_click(cx.listener(move |this, _, _, cx| {
                             if let Some(review) = this.screen.review()
                                 && let Some(notes) = this.review_drafts.0.get_mut(&review.thread)
-                                && index < notes.saved.len()
                             {
-                                notes.saved.remove(index);
+                                notes.remove_saved(index);
                             }
                             cx.notify();
                         })),
@@ -391,7 +388,7 @@ impl Kagan {
                 if let Some(review) = this.screen.review()
                     && let Some(notes) = this.review_drafts.0.get_mut(&review.thread)
                 {
-                    notes.saved.append(&mut notes.discarded);
+                    notes.restore_discarded();
                 }
                 cx.notify();
             }))
@@ -470,7 +467,7 @@ impl Kagan {
                     if let Some(review) = this.screen.review()
                         && let Some(notes) = this.review_drafts.0.get_mut(&review.thread)
                     {
-                        notes.discarded = std::mem::take(&mut notes.saved);
+                        notes.discard_saved();
                     }
                     cx.notify();
                 }));

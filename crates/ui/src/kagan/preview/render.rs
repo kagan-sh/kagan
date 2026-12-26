@@ -1,10 +1,14 @@
+use std::cell::RefCell;
+use std::rc::Rc;
 use std::sync::Arc;
 
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, ClipboardItem, Context, ElementId, Image, ImageSource,
-    InteractiveElement as _, IntoElement, ObjectFit, ParentElement as _, Role, SharedString,
-    StatefulInteractiveElement as _, Styled as _, StyledImage as _, Window, div, img, px,
+    InteractiveElement as _, IntoElement, ListHorizontalSizingBehavior, ObjectFit,
+    ParentElement as _, Role, SharedString, StatefulInteractiveElement as _, Styled as _,
+    StyledImage as _, UniformListScrollHandle, UniformListScrollState, Window, div, img, px,
+    uniform_list,
 };
 use kg_domain::{PreviewImageFormat, PreviewKind};
 use kg_kit::base::TextView;
@@ -195,58 +199,112 @@ fn sentence(id: &'static str, text: SharedString, cx: &mut Context<Kagan>) -> An
         .into_any_element()
 }
 
-fn plain_text(text: &str, preview: &Preview, cx: &mut Context<Kagan>) -> AnyElement {
-    // The pane hard-cuts a line it cannot fit, so the right edge of each cut line fades like the
-    // review's. Each line measures itself, so a line below the viewport never fades this one.
-    // The fade is the same width as the review's.
-    let fade_w = px(review::LINE_FADE_WIDTH);
-    let edge = preview.scroll.bounds().size.width - preview.scroll.offset().x;
-    let lines = text.lines().enumerate().map(|(index, line)| {
-        let width = gpui::px(crate::theme::mono_width(
-            crate::theme::mono_columns(line),
-            cx,
+struct CachedLines {
+    source: String,
+    lines: Rc<Vec<SharedString>>,
+    widest: Option<usize>,
+}
+
+thread_local! {
+    static TEXT_LINES: RefCell<Option<(usize, CachedLines)>> = const { RefCell::new(None) };
+}
+
+fn text_lines(key: usize, text: &str) -> (Rc<Vec<SharedString>>, Option<usize>) {
+    TEXT_LINES.with(|cache| {
+        let mut cache = cache.borrow_mut();
+        if let Some((stored, cached)) = cache.as_ref()
+            && *stored == key
+            && cached.source == text
+        {
+            return (cached.lines.clone(), cached.widest);
+        }
+        let lines: Vec<SharedString> = text
+            .lines()
+            .map(|line| SharedString::from(line.to_owned()))
+            .collect();
+        let widest = lines
+            .iter()
+            .enumerate()
+            .max_by_key(|(_, line)| crate::theme::mono_columns(line))
+            .map(|(index, _)| index);
+        let lines = Rc::new(lines);
+        *cache = Some((
+            key,
+            CachedLines {
+                source: text.to_owned(),
+                lines: lines.clone(),
+                widest,
+            },
         ));
-        let fade = (edge > fade_w && width > edge).then(|| {
-            div()
-                .id(ElementId::Name(format!("preview-fade-{index}").into()))
-                .ui_container()
-                .absolute()
-                .top_0()
-                .bottom_0()
-                .left(edge - fade_w)
-                .w(fade_w)
-                .bg(gpui::linear_gradient(
-                    90.,
-                    gpui::linear_color_stop(cx.theme().background.opacity(0.), 0.),
-                    gpui::linear_color_stop(cx.theme().background, 1.),
-                ))
-                .into_any_element()
-        });
-        div()
-            .relative()
-            .child(div().child(line.to_owned()))
-            .children(fade)
-    });
+        (lines, widest)
+    })
+}
+
+fn list_scroll(handle: &gpui::ScrollHandle) -> UniformListScrollHandle {
+    UniformListScrollHandle(Rc::new(RefCell::new(UniformListScrollState {
+        base_handle: handle.clone(),
+        ..UniformListScrollState::default()
+    })))
+}
+
+fn plain_text(text: &str, preview: &Preview, cx: &mut Context<Kagan>) -> AnyElement {
+    let fade_w = px(review::LINE_FADE_WIDTH);
+    let (lines, widest) = text_lines(std::ptr::from_ref(preview) as usize, text);
+    let scroll = preview.scroll.clone();
+    let list_scroll = list_scroll(&preview.scroll);
+    let row_height = gpui::rems(review::ROW_HEIGHT_REMS);
+    let list = uniform_list(
+        "preview-text-rows",
+        lines.len(),
+        move |range, _window, cx| {
+            let edge = scroll.bounds().size.width - scroll.offset().x;
+            range
+                .map(|index| {
+                    let line = &lines[index];
+                    let width = gpui::px(crate::theme::mono_width(
+                        crate::theme::mono_columns(line),
+                        cx,
+                    ));
+                    let fade = (edge > fade_w && width > edge).then(|| {
+                        div()
+                            .id(ElementId::Name(format!("preview-fade-{index}").into()))
+                            .ui_container()
+                            .absolute()
+                            .top_0()
+                            .bottom_0()
+                            .left(edge - fade_w)
+                            .w(fade_w)
+                            .bg(gpui::linear_gradient(
+                                90.,
+                                gpui::linear_color_stop(cx.theme().background.opacity(0.), 0.),
+                                gpui::linear_color_stop(cx.theme().background, 1.),
+                            ))
+                            .into_any_element()
+                    });
+                    div()
+                        .relative()
+                        .h(row_height)
+                        .child(div().child(line.clone()))
+                        .children(fade)
+                        .into_any_element()
+                })
+                .collect::<Vec<_>>()
+        },
+    )
+    .with_width_from_item(widest)
+    .with_horizontal_sizing_behavior(ListHorizontalSizingBehavior::Unconstrained)
+    .track_scroll(&list_scroll)
+    .font_family(cx.theme().mono_font_family.clone())
+    .text_size(px(type_mono(cx)))
+    .whitespace_nowrap()
+    .p(px(space(SpaceStep::Sm, cx)))
+    .ui_container()
+    .size_full();
     v_flex()
         .id("preview-text")
         .flex_1()
         .min_h_0()
-        .child(
-            div()
-                .id("preview-text-rows")
-                .ui_container()
-                .size_full()
-                .overflow_scroll()
-                .track_scroll(&preview.scroll)
-                .child(
-                    v_flex()
-                        .font_family(cx.theme().mono_font_family.clone())
-                        .text_size(px(type_mono(cx)))
-                        .whitespace_nowrap()
-                        .p(px(space(SpaceStep::Sm, cx)))
-                        .children(lines.collect::<Vec<_>>()),
-                ),
-        )
+        .child(list)
         .into_any_element()
 }
 
@@ -400,8 +458,10 @@ fn csv(rows: &[Vec<String>], cx: &mut Context<Kagan>) -> AnyElement {
                 .ui_container()
                 .w_full()
                 .min_w_0()
+                .flex_1()
+                .min_h_0()
                 .p(px(space(SpaceStep::Sm, cx)))
-                .overflow_x_scroll()
+                .overflow_scroll()
                 .child(table),
         )
         .into_any_element()

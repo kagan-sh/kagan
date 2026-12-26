@@ -10,6 +10,7 @@ use kg_kit::icons::IconName;
 
 use crate::theme::{SpaceStep, TypeScale as _, fixed, space};
 
+use super::tab::right_tab;
 use super::tabs::{self, CloseTab};
 use super::{Tab, plugin_body};
 use crate::design::{tab_stop, text_width};
@@ -49,12 +50,13 @@ pub(super) fn tab_body(
     }
     let slot = kagan.right.slots.iter().find(|slot| slot.id == id)?;
     let page = fills(slot, cx);
+    let pad = px(space(SpaceStep::Sm, cx));
     Some(
         div()
             .id(ElementId::Name(body_id(&slot.id).into()))
             .ui_container()
             .size_full()
-            .when(!page, gpui::Styled::p_3)
+            .when(!page, |body| body.p(pad))
             .when(page, gpui::Styled::overflow_hidden)
             // A web page is native and takes the mouse the window never sees, so it starts 8 points
             // inside the drawer, clear of the seam's divider band.
@@ -73,39 +75,35 @@ pub(super) fn tab_bar(
     window: &mut Window,
     cx: &mut Context<Kagan>,
 ) -> AnyElement {
-    let mut tabs: Vec<(Tab, AnyElement, f32)> = Vec::new();
+    let mut tabs: Vec<(Tab, String, Option<usize>)> = Vec::new();
     for (tab, title) in BUILT_IN {
         if tab.available(kagan, cx) {
             let count = (tab == Tab::Questions)
                 .then(|| kagan.pane_count(cx))
                 .filter(|count| *count > 0);
-            let width = tab_width(title, &tab, count, window, cx);
-            tabs.push((
-                tab.clone(),
-                built_in_tab(kagan, &tab, title, count, selected, window, cx),
-                width,
-            ));
+            tabs.push((tab, title.to_owned(), count));
         }
     }
     for slot in &kagan.right.slots {
-        let width = tab_width(&slot.title, &Tab::Plugin(slot.id.clone()), None, window, cx);
-        tabs.push((
-            Tab::Plugin(slot.id.clone()),
-            plugin_tab(slot, selected, cx),
-            width,
-        ));
+        tabs.push((Tab::Plugin(slot.id.clone()), slot.title.clone(), None));
     }
     if kagan.shows_a_thread(cx) {
-        for (tab, title, drawn) in kagan.right_tabs(selected, cx) {
-            let width = tab_width(&title, &tab, None, window, cx);
-            tabs.push((tab, drawn, width));
+        if kagan.tabs.browser {
+            tabs.push((Tab::Browser, "Browser".to_owned(), None));
+        }
+        for number in kagan.tabs.numbers() {
+            tabs.push((Tab::Terminal(number), format!("Terminal {number}"), None));
+        }
+        if kagan.tabs.preview.is_some() {
+            tabs.push((Tab::Preview, "Preview".to_owned(), None));
         }
     }
-    // A tab that does not fit goes whole into the `+N` overflow; the row never shows half a label.
-    let widths: Vec<f32> = tabs.iter().map(|(_, _, width)| *width).collect();
-    let chosen = selected.and_then(|selected| tabs.iter().position(|(tab, _, _)| tab == selected));
-    // A waiting Questions tab is always drawn, whatever the person chose.
-    let waiting = tabs.iter().position(|(tab, _, _)| *tab == Tab::Questions);
+    let widths: Vec<f32> = tabs
+        .iter()
+        .map(|(tab, title, count)| tab_width(title, tab, *count, window, cx))
+        .collect();
+    let chosen = selected.and_then(|selected| tabs.iter().position(|(tab, ..)| tab == selected));
+    let waiting = tabs.iter().position(|(tab, ..)| *tab == Tab::Questions);
     let door = kagan.right_panel_door(cx);
     let full = kagan.right_drawn();
     let mut drawn = run(&widths, room(kagan, cx, door, false, full), chosen, waiting);
@@ -114,6 +112,28 @@ pub(super) fn tab_bar(
         drawn = run(&widths, room(kagan, cx, door, true, full), chosen, waiting);
         hidden = tabs.len() - drawn.len();
     }
+    let children: Vec<AnyElement> = drawn
+        .into_iter()
+        .filter_map(|at| {
+            let (tab, title, count) = &tabs[at];
+            Some(match tab {
+                Tab::Questions | Tab::Changes | Tab::Details => {
+                    built_in_tab(kagan, tab, title, *count, selected, window, cx)
+                }
+                Tab::Plugin(id) => {
+                    let id = id.clone();
+                    let focus = header_tab_stop(kagan, &id, window, cx);
+                    let slot = kagan.right.slots.iter().find(|slot| slot.id == id)?;
+                    plugin_tab(slot, selected, focus, cx)
+                }
+                Tab::Browser | Tab::Terminal(_) | Tab::Preview => {
+                    let id = tab.id().into_owned();
+                    let focus = header_tab_stop(kagan, &id, window, cx);
+                    right_tab(tab, title, selected, focus, cx)
+                }
+            })
+        })
+        .collect();
     let gap = px(fixed::GAP_TIGHT);
     h_flex()
         .id("right-tab-bar")
@@ -137,12 +157,7 @@ pub(super) fn tab_bar(
                 .flex_1()
                 .overflow_hidden()
                 .gap(gap)
-                .children(
-                    tabs.into_iter()
-                        .enumerate()
-                        .filter(|(at, _)| drawn.contains(at))
-                        .map(|(_, (_, tab, _))| tab),
-                ),
+                .children(children),
         )
         .when(hidden > 0, |bar| {
             bar.child(overflow_button(hidden, kagan, cx))
@@ -150,6 +165,21 @@ pub(super) fn tab_bar(
         .when(door, |bar| bar.child(add_button(kagan, cx)))
         .when(full, |bar| bar.child(full_button(kagan, window, cx)))
         .into_any_element()
+}
+
+fn header_tab_stop(
+    kagan: &mut Kagan,
+    id: &str,
+    window: &mut Window,
+    cx: &mut Context<Kagan>,
+) -> gpui::FocusHandle {
+    let focus = tab_stop(
+        window,
+        cx,
+        ElementId::Name(crate::kagan::right::state::header_focus(id).into()),
+    );
+    kagan.right.headers.insert(id.to_owned(), focus.clone());
+    focus
 }
 
 fn full_button(kagan: &Kagan, window: &mut Window, cx: &mut Context<Kagan>) -> AnyElement {
@@ -296,12 +326,7 @@ fn built_in_tab(
     cx: &mut Context<Kagan>,
 ) -> AnyElement {
     let id = tab.id().into_owned();
-    let focus = tab_stop(
-        window,
-        cx,
-        ElementId::Name(crate::kagan::right::state::header_focus(&id).into()),
-    );
-    kagan.right.headers.insert(id.clone(), focus.clone());
+    let focus = header_tab_stop(kagan, &id, window, cx);
     let active = selected == Some(tab);
     let header = format!("{id}-header");
     let select = tab.clone();
@@ -329,7 +354,12 @@ fn built_in_tab(
         .into_any_element()
 }
 
-fn plugin_tab(slot: &Slot, selected: Option<&Tab>, cx: &mut Context<Kagan>) -> AnyElement {
+fn plugin_tab(
+    slot: &Slot,
+    selected: Option<&Tab>,
+    focus: gpui::FocusHandle,
+    cx: &mut Context<Kagan>,
+) -> AnyElement {
     let (plugin, id) = (slot.plugin.clone(), slot.contribution.clone());
     let close: CloseTab = (
         format!("right-tab-close-{}", slot.id).into(),
@@ -351,7 +381,7 @@ fn plugin_tab(slot: &Slot, selected: Option<&Tab>, cx: &mut Context<Kagan>) -> A
         selected == Some(&select),
         move |this, _, cx| this.select_right_tab(select.clone(), cx),
         Some(close),
-        None,
+        Some(focus),
         cx,
     )
 }

@@ -136,7 +136,10 @@ impl Kagan {
 }
 
 impl Kagan {
-    pub(in crate::kagan) fn right_tab_titles(&self, cx: &App) -> Vec<(Tab, String)> {
+    pub(in crate::kagan) fn right_tab_titles(
+        &mut self,
+        cx: &mut Context<Self>,
+    ) -> Vec<(Tab, String)> {
         let mut tabs = Vec::new();
         for (tab, title) in BUILT_IN {
             if tab.available(self, cx) {
@@ -146,16 +149,13 @@ impl Kagan {
         for slot in &self.right.slots {
             tabs.push((Tab::Plugin(slot.id.clone()), slot.title.clone()));
         }
+        let selected = crate::kagan::right::tab::selected_tab(self, cx);
         if self.shows_a_thread(cx) {
-            if self.tabs.browser {
-                tabs.push((Tab::Browser, "Browser".to_owned()));
-            }
-            for number in self.tabs.numbers() {
-                tabs.push((Tab::Terminal(number), format!("Terminal {number}")));
-            }
-            if self.tabs.preview.is_some() {
-                tabs.push((Tab::Preview, "Preview".to_owned()));
-            }
+            tabs.extend(
+                self.right_tabs(selected.as_ref(), cx)
+                    .into_iter()
+                    .map(|(tab, title, _)| (tab, title.to_string())),
+            );
         }
         tabs
     }
