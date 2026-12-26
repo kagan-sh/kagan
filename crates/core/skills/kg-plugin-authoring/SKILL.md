@@ -16,7 +16,7 @@ You are in the **kagan desktop IDE**. Run `kg plugin types <path>` after upgrade
 
 ## Design rules
 
-- **The script shares the app's UI thread.** Subscribe to the fewest events. A chat agent's reply arrives as `thread.message` pieces, up to 25 a second per chat: return first unless `job.data.role === "user"`. Do one list call and a `Map`, never one call per row.
+- **The script shares the plugins' engine thread, not the window's UI thread.** Subscribe to the fewest events. A chat agent's reply arrives as `thread.message` pieces, up to 25 a second per chat: return first unless `job.data.role === "user"`. Do one list call and a `Map`, never one call per row.
 - **State:** keep one state object in the script and `post` all of it after each change. A rejected `post` means the page is closed now; ignore it. Run changes to a file one after another, each on the newest content.
 - **After an `await`, look again:** drop an answer that belongs to an earlier thread or request. With no thread on screen, keep the page as it is.
 - **Page updates:** give each row a key made of all it draws, keep the elements whose key did not change, and never build an input again. Typed text, focus and scroll stay. Clear an input only after its save succeeded.
@@ -35,4 +35,4 @@ You are in the **kagan desktop IDE**. Run `kg plugin types <path>` after upgrade
 - **`kg ui` on pages:** titled document; refs `<panel-node-id>/<n>`; snapshot reads any window; page verbs and `kg surface` mutators need `kg plugin preview`; `panel.load` is snapshot-only. Approvals stay native; `kg ui` cannot answer.
 - **Outdated & floor:** declare `"kagan": ">=0.27.0"`. A floor before 0.27.0, `"view"`, `ui.overlay` or string `ui.settings` is outdated: never loaded; `kg plugin list --json` says `outdated`; `kg plugin check` refuses it. A `gpui-*` import fails load with `Made for kagan's old plugin UI. Update it to a version for kagan 0.27.0 or later.` Recover a crashing plugin with `--safe-mode` (or `plugin-safe-mode`) and read `kg plugin logs <id>`.
 
-Keep secrets in the script; render untrusted text with `textContent`. Host calls include `openNewThread({ projectId? })`; sends carry host-stamped `origin`.
+Keep secrets in the script; render untrusted text with `textContent`. Host calls include `openNewThread({ projectId? })`; sends carry host-stamped `origin`. `environment(id)` from `kagan/threads` takes `thread.environmentId`, not `thread.id`; `threads.list({ before })` compares against `createdAt`, not `updatedAt`.
