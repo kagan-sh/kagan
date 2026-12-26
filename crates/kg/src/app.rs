@@ -8,6 +8,7 @@ use gpui::QuitMode;
 
 use crate::data_folder::{data_dir_from_env, lock_data_dir, non_empty};
 use crate::socket;
+use crate::{Cli, Command};
 
 mod requests;
 
@@ -396,6 +397,72 @@ async fn run_session(
     });
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum LaunchMode {
+    Headless,
+    Offscreen,
+    Window,
+    Socket,
+}
+
+pub(crate) fn launch_mode(cli: &Cli, no_app_listening: impl FnOnce() -> bool) -> LaunchMode {
+    if cli.launch.headless {
+        LaunchMode::Headless
+    } else if cli.launch.offscreen {
+        LaunchMode::Offscreen
+    } else if (cli.safe_mode && cli.command.is_none()) || (opens_desktop(cli) && no_app_listening())
+    {
+        LaunchMode::Window
+    } else {
+        LaunchMode::Socket
+    }
+}
+
+fn opens_desktop(cli: &Cli) -> bool {
+    cli.connect.is_none()
+        && !cli.launch.headless
+        && std::env::var_os("KG_NO_START").is_none_or(|value| value.is_empty())
+        && match &cli.command {
+            None => true,
+            Some(Command::Op(op)) => matches!(**op, kg_domain::Op::Open),
+            Some(_) => false,
+        }
+}
+
+pub(crate) fn no_app_listening() -> bool {
+    let Ok(location) = socket::location() else {
+        return false;
+    };
+    match socket::Client::open(&location) {
+        Ok(_) => false,
+        Err(error) if error.kind() == std::io::ErrorKind::PermissionDenied => false,
+        Err(_) => true,
+    }
+}
+
 #[cfg(test)]
 #[path = "app_test.rs"]
 mod tests;
+
+#[cfg(test)]
+mod launch_tests {
+    use clap::Parser as _;
+
+    use super::{Cli, LaunchMode, launch_mode};
+
+    fn mode(args: &[&str], no_app_listening: bool) -> LaunchMode {
+        let cli = Cli::try_parse_from(args).unwrap_or_else(|error| panic!("{error}"));
+        launch_mode(&cli, || no_app_listening)
+    }
+
+    #[test]
+    fn interactive_launches_open_a_window_when_no_app_is_listening() {
+        assert_eq!(mode(&["kg"], true), LaunchMode::Window);
+        assert_eq!(mode(&["kg", "open"], true), LaunchMode::Window);
+        assert_eq!(mode(&["kg", "--json", "open"], true), LaunchMode::Window);
+        assert_eq!(mode(&["kg"], false), LaunchMode::Socket);
+        assert_eq!(mode(&["kg", "project", "list"], true), LaunchMode::Socket);
+        assert_eq!(mode(&["kg", "--offscreen"], true), LaunchMode::Offscreen);
+        assert_eq!(mode(&["kg", "--headless"], true), LaunchMode::Headless);
+    }
+}

@@ -224,7 +224,9 @@ mod tests {
 
     use async_channel::bounded;
     use futures::executor::block_on;
-    use kg_core::{Runtime, WorkspaceEvent, WorkspaceHandle, open_workspace, tokio_runtime};
+    use kg_core::{
+        EventSubscription, Runtime, WorkspaceEvent, WorkspaceHandle, open_workspace, tokio_runtime,
+    };
     use kg_domain::{Op, OpError, OpResult, ThreadId, WindowOp};
 
     use super::{Request, refuse_requests, serve_requests};
@@ -258,12 +260,20 @@ mod tests {
             .unwrap_or_else(|error| panic!("{error}"));
     }
 
-    #[test]
-    fn a_daemon_quit_answers_and_stops_before_dispatching() {
+    struct QuitFixture {
+        workspace: TestWorkspace,
+        requests: async_channel::Sender<Request>,
+        incoming: async_channel::Receiver<Request>,
+        seen: async_channel::Receiver<WorkspaceEvent>,
+        replied: async_channel::Receiver<Result<OpResult, OpError>>,
+        _subscription: EventSubscription,
+    }
+
+    fn quit_fixture() -> QuitFixture {
         let workspace = workspace();
         let (requests, incoming) = async_channel::unbounded::<Request>();
         let (events, seen) = async_channel::unbounded::<WorkspaceEvent>();
-        let _subscription = workspace.handle.subscribe(move |event| {
+        let subscription = workspace.handle.subscribe(move |event| {
             let _ = events.try_send(event.clone());
         });
         let (reply, replied) = bounded(1);
@@ -275,31 +285,42 @@ mod tests {
                 reply,
             },
         );
-        serve_requests(&incoming, &workspace.handle, &workspace.runtime, true);
-        assert_eq!(block_on(replied.recv()), Ok(Ok(OpResult::Done)));
+        QuitFixture {
+            workspace,
+            requests,
+            incoming,
+            seen,
+            replied,
+            _subscription: subscription,
+        }
+    }
+
+    #[test]
+    fn a_daemon_quit_answers_and_stops_before_dispatching() {
+        let fixture = quit_fixture();
+        serve_requests(
+            &fixture.incoming,
+            &fixture.workspace.handle,
+            &fixture.workspace.runtime,
+            true,
+        );
+        assert_eq!(block_on(fixture.replied.recv()), Ok(Ok(OpResult::Done)));
         assert!(
-            seen.try_recv().is_err(),
+            fixture.seen.try_recv().is_err(),
             "the daemon answered quit without dispatching it to the workspace"
         );
     }
 
     #[test]
     fn a_socket_quit_still_dispatches_to_the_workspace() {
-        let workspace = workspace();
-        let (requests, incoming) = async_channel::unbounded::<Request>();
-        let (events, seen) = async_channel::unbounded::<WorkspaceEvent>();
-        let _subscription = workspace.handle.subscribe(move |event| {
-            let _ = events.try_send(event.clone());
-        });
-        let (reply, replied) = bounded(1);
-        request(
-            &requests,
-            Request::Dispatch {
-                op: Box::new(Op::Window(WindowOp::Quit)),
-                requester: None,
-                reply,
-            },
-        );
+        let QuitFixture {
+            workspace,
+            requests,
+            incoming,
+            seen,
+            replied,
+            _subscription,
+        } = quit_fixture();
         let handle = workspace.handle.clone();
         let runtime = workspace.runtime.clone();
         let worker = std::thread::spawn(move || {

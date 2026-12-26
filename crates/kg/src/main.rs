@@ -358,19 +358,19 @@ fn main() -> ExitCode {
         Ok(cli) => cli,
         Err(error) => return refuse(&error),
     };
-    match launch_mode(&cli, no_app_listening) {
-        LaunchMode::Headless => return finish(app::run_headless(cli.safe_mode, None)),
-        LaunchMode::Offscreen => {
+    match app::launch_mode(&cli, app::no_app_listening) {
+        app::LaunchMode::Headless => return finish(app::run_headless(cli.safe_mode, None)),
+        app::LaunchMode::Offscreen => {
             return finish(app::run(
                 kg_ui::Presentation::Offscreen,
                 cli.safe_mode,
                 false,
             ));
         }
-        LaunchMode::Window => {
+        app::LaunchMode::Window => {
             return finish(app::run(kg_ui::Presentation::Window, cli.safe_mode, true));
         }
-        LaunchMode::Socket => {}
+        app::LaunchMode::Socket => {}
     }
     if let Err(error) = thread_target(&matches).and_then(|()| parent_target(&matches)) {
         return report(&error, cli.json);
@@ -428,49 +428,6 @@ fn finish(result: anyhow::Result<()>) -> ExitCode {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum LaunchMode {
-    Headless,
-    Offscreen,
-    Window,
-    Socket,
-}
-
-fn launch_mode(cli: &Cli, no_app_listening: impl FnOnce() -> bool) -> LaunchMode {
-    if cli.launch.headless {
-        LaunchMode::Headless
-    } else if cli.launch.offscreen {
-        LaunchMode::Offscreen
-    } else if (cli.safe_mode && cli.command.is_none()) || (opens_desktop(cli) && no_app_listening())
-    {
-        LaunchMode::Window
-    } else {
-        LaunchMode::Socket
-    }
-}
-
-fn opens_desktop(cli: &Cli) -> bool {
-    cli.connect.is_none()
-        && !cli.launch.headless
-        && std::env::var_os("KG_NO_START").is_none_or(|value| value.is_empty())
-        && match &cli.command {
-            None => true,
-            Some(Command::Op(op)) => matches!(**op, Op::Open),
-            Some(_) => false,
-        }
-}
-
-fn no_app_listening() -> bool {
-    let Ok(location) = socket::location() else {
-        return false;
-    };
-    match socket::Client::open(&location) {
-        Ok(_) => false,
-        Err(error) if error.kind() == io::ErrorKind::PermissionDenied => false,
-        Err(_) => true,
-    }
-}
-
 fn report(error: &OpError, json: bool) -> ExitCode {
     if json {
         let _ = out::line(serde_json::json!(error));
@@ -507,27 +464,4 @@ fn refuse(error: &clap::Error) -> ExitCode {
         }
     }
     ExitCode::FAILURE
-}
-
-#[cfg(test)]
-mod launch_tests {
-    use clap::Parser as _;
-
-    use super::{Cli, LaunchMode, launch_mode};
-
-    fn mode(args: &[&str], no_app_listening: bool) -> LaunchMode {
-        let cli = Cli::try_parse_from(args).unwrap_or_else(|error| panic!("{error}"));
-        launch_mode(&cli, || no_app_listening)
-    }
-
-    #[test]
-    fn interactive_launches_open_a_window_when_no_app_is_listening() {
-        assert_eq!(mode(&["kg"], true), LaunchMode::Window);
-        assert_eq!(mode(&["kg", "open"], true), LaunchMode::Window);
-        assert_eq!(mode(&["kg", "--json", "open"], true), LaunchMode::Window);
-        assert_eq!(mode(&["kg"], false), LaunchMode::Socket);
-        assert_eq!(mode(&["kg", "project", "list"], true), LaunchMode::Socket);
-        assert_eq!(mode(&["kg", "--offscreen"], true), LaunchMode::Offscreen);
-        assert_eq!(mode(&["kg", "--headless"], true), LaunchMode::Headless);
-    }
 }
