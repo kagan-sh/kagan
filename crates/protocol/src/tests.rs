@@ -17,7 +17,7 @@ use crate::{
     FrameResult, GridAnsi, GridCell, GridColor, GridCursor, GridHyperlink, GridMotion, GridMouse,
     GridSelection, GridSnapshot, GridWeight, HostEvent, HostFrame, HostUiJob, Keepalive,
     MAX_FRAME_BYTES, NotificationEvent, PROTOCOL_VERSION, PreferenceDelta, ProtocolError,
-    ServerHello, Topic, WorkspaceDelta, WorkspaceState, decode_line, encode_line,
+    ServerHello, StyledSpan, Topic, WorkspaceDelta, WorkspaceState, decode_line, encode_line,
 };
 
 const SAMPLE_ANSI: [Ansi; 4] = [
@@ -555,16 +555,16 @@ fn unencodable_values_are_encode_errors() {
 }
 
 fn plain_cell(c: char) -> Cell {
-    Cell {
+    Cell::from(GridCell {
         c,
-        zerowidth: ZeroWidth::default(),
-        fg: Color::Foreground,
-        bg: Color::Background,
-        weight: Weight::Normal,
+        zerowidth: Vec::new(),
+        fg: GridColor::Foreground,
+        bg: GridColor::Background,
+        weight: GridWeight::Normal,
         italic: false,
         underline: false,
         strikeout: false,
-    }
+    })
 }
 
 fn text_line(text: &str) -> Vec<Cell> {
@@ -655,6 +655,78 @@ fn compact_grid_handles_wide_empty_and_zero_width_cells() {
 }
 
 #[test]
+fn compact_grid_roundtrips_emoji_sequences_and_standalone_zero_width() {
+    let woman = Cell {
+        c: '👩',
+        zerowidth: ZeroWidth::from(vec!['\u{200d}']),
+        ..plain_cell(' ')
+    };
+    let laptop = plain_cell('💻');
+    let thumb = Cell {
+        c: '👍',
+        zerowidth: ZeroWidth::from(vec!['\u{1f3fd}']),
+        ..plain_cell(' ')
+    };
+    let zero_width = plain_cell('\u{200b}');
+    let grid = Grid {
+        lines: vec![
+            vec![woman.clone(), laptop.clone()],
+            vec![thumb.clone(), plain_cell('a'), zero_width.clone()],
+        ],
+        ..Grid::default()
+    };
+    let compact = CompactGrid::from_grid(&grid);
+    assert_eq!(compact.rows[0].spans.len(), 1);
+    assert_eq!(compact.rows[0].spans[0].text, "👩💻");
+    assert_eq!(
+        compact.rows[0].spans[0].zerowidth,
+        vec![(0, vec!['\u{200d}'])]
+    );
+    assert_eq!(
+        compact.rows[1].spans[0].zerowidth,
+        vec![(0, vec!['\u{1f3fd}'])]
+    );
+    roundtrip(&compact);
+    assert_eq!(compact.to_grid(), grid);
+    assert_eq!(
+        compact.to_grid().lines[0][0].zerowidth.as_slice(),
+        &['\u{200d}']
+    );
+    assert_eq!(
+        compact.to_grid().lines[1][0].zerowidth.as_slice(),
+        &['\u{1f3fd}']
+    );
+    assert_eq!(compact.to_grid().lines[1][2].c, '\u{200b}');
+    assert!(compact.to_grid().lines[1][2].zerowidth.is_empty());
+}
+
+#[test]
+fn compact_grid_omits_zerowidth_when_empty() {
+    let compact = CompactGrid::from_grid(&typical_grid());
+    let encoded = encode_line(&compact).unwrap();
+    assert!(!encoded.contains("zerowidth"));
+}
+
+#[test]
+fn styled_span_with_inverse_swaps_colors() {
+    let row = CompactRow {
+        spans: vec![StyledSpan {
+            text: "ab".into(),
+            fg: GridColor::Rgb(1, 2, 3),
+            bg: GridColor::Rgb(4, 5, 6),
+            inverse: true,
+            ..StyledSpan::default()
+        }],
+    };
+    let cells = row.to_cells();
+    assert_eq!(cells.len(), 2);
+    for cell in cells {
+        assert_eq!(cell.fg, GridColor::Rgb(4, 5, 6));
+        assert_eq!(cell.bg, GridColor::Rgb(1, 2, 3));
+    }
+}
+
+#[test]
 fn compact_grid_diff_applies_rows_and_metadata() {
     let mut previous = CompactGrid::from_grid(&sample_grid());
     previous.terminal = Some(1);
@@ -683,17 +755,17 @@ fn compact_grid_diff_applies_rows_and_metadata() {
             },
         ][..],
     );
-    current.cursor = Some(GridCursor { line: 2, column: 9 });
-    current.app_cursor = false;
-    current.bracketed_paste = false;
-    current.mouse = None;
-    current.selection.push(GridSelection {
+    current.meta.cursor = Some(GridCursor { line: 2, column: 9 });
+    current.meta.app_cursor = false;
+    current.meta.bracketed_paste = false;
+    current.meta.mouse = None;
+    current.meta.selection.push(GridSelection {
         line: 0,
         start: 1,
         end: 2,
     });
-    current.wrapped[0] = true;
-    current.hyperlinks.push(GridHyperlink {
+    current.meta.wrapped[0] = true;
+    current.meta.hyperlinks.push(GridHyperlink {
         line: 2,
         start: 3,
         end: 4,

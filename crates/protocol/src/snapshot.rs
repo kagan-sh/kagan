@@ -228,20 +228,8 @@ pub struct CompactGrid {
     pub terminal: Option<u32>,
     #[serde(default)]
     pub rows: Vec<CompactRow>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub cursor: Option<GridCursor>,
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub app_cursor: bool,
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub bracketed_paste: bool,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub mouse: Option<GridMouse>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub selection: Vec<GridSelection>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub wrapped: Vec<bool>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub hyperlinks: Vec<GridHyperlink>,
+    #[serde(flatten)]
+    pub meta: GridMeta,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -269,6 +257,8 @@ pub struct StyledSpan {
     pub inverse: Flag,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub strikeout: Flag,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub zerowidth: Vec<(usize, Vec<char>)>,
 }
 
 impl Default for StyledSpan {
@@ -283,6 +273,7 @@ impl Default for StyledSpan {
             dim: false,
             inverse: false,
             strikeout: false,
+            zerowidth: Vec::new(),
         }
     }
 }
@@ -322,7 +313,7 @@ pub struct GridUpdate {
     pub meta: Option<GridMeta>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct GridMeta {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cursor: Option<GridCursor>,
@@ -368,8 +359,11 @@ impl StyledSpan {
     }
 
     fn push(&mut self, cell: &GridCell) {
+        let index = self.text.chars().count();
         self.text.push(cell.c);
-        self.text.extend(cell.zerowidth.iter().copied());
+        if !cell.zerowidth.is_empty() {
+            self.zerowidth.push((index, cell.zerowidth.clone()));
+        }
     }
 }
 
@@ -398,12 +392,22 @@ impl CompactRow {
             } else {
                 GridWeight::Normal
             };
-            for (c, zerowidth) in split_text(&span.text) {
+            let (fg, bg) = if span.inverse {
+                (span.bg, span.fg)
+            } else {
+                (span.fg, span.bg)
+            };
+            for (index, c) in span.text.chars().enumerate() {
+                let zerowidth = span
+                    .zerowidth
+                    .iter()
+                    .find(|(offset, _)| *offset == index)
+                    .map_or_else(Vec::new, |(_, chars)| chars.clone());
                 cells.push(GridCell {
                     c,
                     zerowidth,
-                    fg: span.fg,
-                    bg: span.bg,
+                    fg,
+                    bg,
                     weight,
                     italic: span.italic,
                     underline: span.underline,
@@ -413,42 +417,6 @@ impl CompactRow {
         }
         cells
     }
-}
-
-fn is_zero_width(c: char) -> bool {
-    matches!(
-        c,
-        '\u{0300}'..='\u{036F}'
-            | '\u{0483}'..='\u{0489}'
-            | '\u{0591}'..='\u{05BD}'
-            | '\u{0610}'..='\u{061A}'
-            | '\u{064B}'..='\u{065F}'
-            | '\u{06D6}'..='\u{06ED}'
-            | '\u{0E31}'
-            | '\u{0E34}'..='\u{0E3A}'
-            | '\u{0E47}'..='\u{0E4E}'
-            | '\u{1AB0}'..='\u{1AFF}'
-            | '\u{1DC0}'..='\u{1DFF}'
-            | '\u{200B}'..='\u{200F}'
-            | '\u{202A}'..='\u{202E}'
-            | '\u{2060}'..='\u{206F}'
-            | '\u{20D0}'..='\u{20FF}'
-            | '\u{FE00}'..='\u{FE0F}'
-            | '\u{FE20}'..='\u{FE2F}'
-            | '\u{FEFF}'
-            | '\u{E0100}'..='\u{E01EF}'
-    )
-}
-
-fn split_text(text: &str) -> Vec<(char, Vec<char>)> {
-    let mut cells: Vec<(char, Vec<char>)> = Vec::new();
-    for c in text.chars() {
-        match cells.last_mut() {
-            Some(last) if is_zero_width(c) => last.1.push(c),
-            _ => cells.push((c, Vec::new())),
-        }
-    }
-    cells
 }
 
 impl CompactGrid {
@@ -466,13 +434,15 @@ impl CompactGrid {
                 .iter()
                 .map(|line| CompactRow::from(line.as_slice()))
                 .collect(),
-            cursor: snapshot.cursor,
-            app_cursor: snapshot.app_cursor,
-            bracketed_paste: snapshot.bracketed_paste,
-            mouse: snapshot.mouse,
-            selection: snapshot.selection.clone(),
-            wrapped: snapshot.wrapped.clone(),
-            hyperlinks: snapshot.hyperlinks.clone(),
+            meta: GridMeta {
+                cursor: snapshot.cursor,
+                app_cursor: snapshot.app_cursor,
+                bracketed_paste: snapshot.bracketed_paste,
+                mouse: snapshot.mouse,
+                selection: snapshot.selection.clone(),
+                wrapped: snapshot.wrapped.clone(),
+                hyperlinks: snapshot.hyperlinks.clone(),
+            },
         }
     }
 
@@ -480,13 +450,13 @@ impl CompactGrid {
     pub fn to_snapshot(&self) -> GridSnapshot {
         GridSnapshot {
             lines: self.rows.iter().map(CompactRow::to_cells).collect(),
-            cursor: self.cursor,
-            app_cursor: self.app_cursor,
-            bracketed_paste: self.bracketed_paste,
-            mouse: self.mouse,
-            selection: self.selection.clone(),
-            wrapped: self.wrapped.clone(),
-            hyperlinks: self.hyperlinks.clone(),
+            cursor: self.meta.cursor,
+            app_cursor: self.meta.app_cursor,
+            bracketed_paste: self.meta.bracketed_paste,
+            mouse: self.meta.mouse,
+            selection: self.meta.selection.clone(),
+            wrapped: self.meta.wrapped.clone(),
+            hyperlinks: self.meta.hyperlinks.clone(),
         }
     }
 
@@ -507,13 +477,11 @@ impl CompactGrid {
                 spans: content.spans.clone(),
             })
             .collect();
-        let before = previous.meta();
-        let after = current.meta();
         GridUpdate {
             terminal: current.terminal,
             rows,
             row_count: (previous.rows.len() != current.rows.len()).then_some(current.rows.len()),
-            meta: (before != after).then_some(after),
+            meta: (previous.meta != current.meta).then(|| current.meta.clone()),
         }
     }
 
@@ -533,25 +501,7 @@ impl CompactGrid {
             self.rows.resize(count, CompactRow::default());
         }
         if let Some(meta) = &update.meta {
-            self.cursor = meta.cursor;
-            self.app_cursor = meta.app_cursor;
-            self.bracketed_paste = meta.bracketed_paste;
-            self.mouse = meta.mouse;
-            self.selection.clone_from(&meta.selection);
-            self.wrapped.clone_from(&meta.wrapped);
-            self.hyperlinks.clone_from(&meta.hyperlinks);
-        }
-    }
-
-    fn meta(&self) -> GridMeta {
-        GridMeta {
-            cursor: self.cursor,
-            app_cursor: self.app_cursor,
-            bracketed_paste: self.bracketed_paste,
-            mouse: self.mouse,
-            selection: self.selection.clone(),
-            wrapped: self.wrapped.clone(),
-            hyperlinks: self.hyperlinks.clone(),
+            self.meta = meta.clone();
         }
     }
 }
