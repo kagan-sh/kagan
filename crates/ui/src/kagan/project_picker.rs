@@ -152,6 +152,7 @@ pub(crate) fn project_row(
         .child(design::choice::slot(mark));
     let row = design::Row::new(format!("{prefix}-{}-row", project.id.0), title)
         .selected(selected)
+        .on_card()
         .build(cx)
         .on_click(on_click);
     control(
@@ -183,6 +184,7 @@ pub(crate) fn add_footer(
             .into_any_element()
     })
     .selected(selected)
+    .on_card()
     .build(cx)
     .on_click(on_click);
     let row = control(

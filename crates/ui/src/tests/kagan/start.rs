@@ -9,7 +9,7 @@ use kg_core::Workspace;
 use kg_domain::{EnvironmentProvider, ProjectId, ThreadId, ThreadStatus};
 #[cfg(unix)]
 use kg_domain::{InteractionOption, Op, ProjectOp};
-use kg_kit::component::ActiveTheme as _;
+use kg_kit::component::{ActiveTheme as _, ThemeMode};
 
 use crate::kagan::Kagan;
 use crate::kagan::actions::{NewThread, StopThread};
@@ -22,15 +22,17 @@ use serde_json::json;
 #[cfg(unix)]
 use super::filled_with;
 use super::{
-    add_project, bounds_found as bounds, choose_project_folder, click, commit_setup,
-    committed_repo, environment_of, focused_name, git, label, open, open_fold,
-    open_plain_folder_form, run_shell, scroll_form_to_end, scroll_form_to_start, selected_of,
-    set_preference, set_program, setup, shell, shown, shows, start_plugin, start_worktree_thread,
-    thread_record, thread_status, value_of, wait_until,
+    add_project, border_at_row, bounds_found as bounds, choose_project_folder,
+    chosen_card_row_stands_out, click, commit_setup, committed_repo, environment_of, focused_name,
+    git, label, open, open_fold, open_plain_folder_form, quad_at_row, run_shell,
+    scroll_form_to_end, scroll_form_to_start, selected_of, set_preference, set_program, setup,
+    shell, shown, shows, start_plugin, start_worktree_thread, thread_record, thread_status,
+    value_of, wait_until,
 };
 use crate::tests::app::picker::open_programs;
 #[cfg(unix)]
 use crate::tests::app::picker::{fixture_programs, start_in_plain_folder};
+use crate::theme::follow_system;
 
 #[gpui::test]
 fn stop_ends_the_program(cx: &mut TestAppContext) {
@@ -335,6 +337,95 @@ fn the_project_picker_opens_on_the_current_project(cx: &mut TestAppContext) {
         selected_of(cx, window, &format!("start-project-pick-{}", project.id.0)),
         Some(false)
     );
+}
+
+#[gpui::test]
+fn project_picker_rows_and_search_sit_on_the_popover_chrome(cx: &mut TestAppContext) {
+    let (_kagan, window, data) = open(cx);
+    let folder = data.path().join("picker-chrome");
+    std::fs::create_dir_all(&folder).unwrap();
+    let project = add_project(cx, &folder);
+    cx.run_until_parked();
+    click(cx, window, "project-prj_kagan");
+    wait_until(cx, |cx| shows(cx, window, "start-project"));
+    click(cx, window, "start-project");
+    wait_until(cx, |cx| shows(cx, window, "start-project-popover"));
+    let (sky, ring, quiet) = cx.update(|cx| {
+        (
+            crate::theme::sky(cx),
+            cx.theme().ring,
+            cx.theme().muted_foreground,
+        )
+    });
+    let row = format!("start-project-pick-{}", project.id.0);
+    assert!(
+        !quad_at_row(cx, window, &row, sky),
+        "an unselected row paints the sky over the popover"
+    );
+    assert!(
+        border_at_row(cx, window, "project-pick-search", quiet),
+        "the focused search field draws its quiet edge"
+    );
+    assert!(
+        !border_at_row(cx, window, "project-pick-search", ring),
+        "the focused search field draws the ink focus ring"
+    );
+    let fill = cx.update(|cx| cx.theme().input_background());
+    assert!(
+        !quad_at_row(cx, window, "project-pick-search", fill),
+        "the search field paints its own fill over the popover"
+    );
+}
+
+fn keyboard_cursor_row_stands_out_on_the_project_picker_card(
+    cx: &mut TestAppContext,
+    mode: ThemeMode,
+) {
+    let (_kagan, window, data) = open(cx);
+    cx.update(|cx| follow_system(mode, cx));
+    cx.run_until_parked();
+    let folder = data.path().join("picker-cursor");
+    std::fs::create_dir_all(&folder).unwrap();
+    let _project = add_project(cx, &folder);
+    cx.run_until_parked();
+    let projects = cx.update(|cx| Workspace::global(cx).read(cx).sidebar(cx).projects);
+    let current = projects
+        .iter()
+        .position(|project| project.id == ProjectId("prj_kagan".into()))
+        .unwrap();
+    let next = projects
+        .get(current + 1)
+        .expect("another row follows the current one")
+        .id
+        .clone();
+    click(cx, window, "project-prj_kagan");
+    wait_until(cx, |cx| shows(cx, window, "start-project"));
+    click(cx, window, "start-project");
+    wait_until(cx, |cx| shows(cx, window, "start-project-popover"));
+    press_key(cx, window, "down");
+    let row = format!("start-project-pick-{}", next.0);
+    wait_until(cx, |cx| selected_of(cx, window, &row) == Some(true));
+    chosen_card_row_stands_out(cx, window, &row);
+    let current = bounds(cx, window, "start-project-pick-prj_kagan-row-title").unwrap();
+    let selected = bounds(cx, window, &format!("{row}-row-title")).unwrap();
+    assert!(
+        (current.0 - selected.0).abs() < 0.5,
+        "choosing a row moved its title from {} to {}",
+        current.0,
+        selected.0
+    );
+}
+
+#[gpui::test]
+fn the_keyboard_cursor_row_stands_out_on_the_project_picker_card(cx: &mut TestAppContext) {
+    keyboard_cursor_row_stands_out_on_the_project_picker_card(cx, ThemeMode::Light);
+}
+
+#[gpui::test]
+fn the_keyboard_cursor_row_stands_out_on_the_project_picker_card_in_dark_mode(
+    cx: &mut TestAppContext,
+) {
+    keyboard_cursor_row_stands_out_on_the_project_picker_card(cx, ThemeMode::Dark);
 }
 
 #[gpui::test]

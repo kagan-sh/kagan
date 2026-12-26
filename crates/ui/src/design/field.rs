@@ -43,6 +43,7 @@ pub(crate) struct Field {
     label: Option<SharedString>,
     note: Option<FieldNote>,
     focused: bool,
+    quiet: bool,
     facts: Option<Facts>,
 }
 
@@ -53,8 +54,14 @@ impl Field {
             label: None,
             note: None,
             focused: false,
+            quiet: false,
             facts: None,
         }
+    }
+
+    pub(crate) fn quiet(mut self) -> Self {
+        self.quiet = true;
+        self
     }
 
     pub(crate) fn label(mut self, label: impl Into<SharedString>) -> Self {
@@ -101,7 +108,11 @@ impl Field {
                 .text_color(color)
                 .child(text)
         });
-        let ring = cx.theme().ring;
+        let focused_edge = if self.quiet {
+            cx.theme().muted_foreground
+        } else {
+            cx.theme().ring
+        };
         let radius = cx.theme().radius;
         // The frame is drawn over the body, so its hairline never adds to the control's height:
         // every field is the form's 32, and focus never reflows the text by a pixel.
@@ -122,7 +133,7 @@ impl Field {
                     .when(self.focused, gpui::Styled::border_2)
                     .when(!self.focused, gpui::Styled::border_1)
                     .border_color(if self.focused {
-                        ring
+                        focused_edge
                     } else {
                         cx.theme().border
                     }),
@@ -183,6 +194,7 @@ pub(crate) fn search_field(
     let clear = (!state.read(cx).value().is_empty()).then(|| clear_control(id, state, muted, cx));
     let mut input = Input::new(state)
         .id(ElementId::Name(format!("{id}-input").into()))
+        .appearance(false)
         .bordered(false)
         .focus_ring(false)
         .text_size(px(crate::theme::type_body(cx)))
@@ -196,6 +208,7 @@ pub(crate) fn search_field(
         input = input.suffix(clear);
     }
     Field::new(id)
+        .quiet()
         .facts(Facts::input(name, state, cx))
         .focused(focused)
         .render(input, cx)

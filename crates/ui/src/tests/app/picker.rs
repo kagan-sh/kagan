@@ -1628,19 +1628,19 @@ fn an_agent_with_no_readable_version_draws_no_version_line(cx: &mut TestAppConte
 
 #[cfg(unix)]
 #[gpui::test]
-fn the_focused_search_has_the_focus_ring_and_an_idle_field_the_line_border(
+fn the_focused_search_has_the_quiet_edge_and_an_idle_field_the_line_border(
     cx: &mut TestAppContext,
 ) {
     let (kagan, window, data) = open(cx);
     fixture_programs(cx, data.path(), &["codex"]);
     start_in_plain_folder(cx, window, data.path());
-    let (ring, line) = cx.update(|cx| {
+    let (quiet, line) = cx.update(|cx| {
         use kg_kit::component::ActiveTheme as _;
-        (cx.theme().ring, cx.theme().border)
+        (cx.theme().muted_foreground, cx.theme().border)
     });
     search(cx, window, &kagan, "");
     assert_eq!(focused_of(cx, window, "program-search"), Some(true));
-    assert_eq!(painted_border(cx, window, "program-search"), Some(ring));
+    assert_eq!(painted_border(cx, window, "program-search"), Some(quiet));
     // Move the focus to the grid: the search goes back to the input border.
     let picker = picker(cx, &kagan);
     cx.update_window(window, |_, window, cx| {

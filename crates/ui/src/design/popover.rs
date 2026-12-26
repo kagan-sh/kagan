@@ -191,9 +191,7 @@ pub(crate) fn scrolled_list_with(
         fade_ids,
         facts,
     } = options;
-    let offset = scroll.offset().y;
-    let above = offset < px(0.);
-    let below = offset > -scroll.max_offset().y + px(fixed::SCROLL_EDGE);
+    let (above, below) = cut_edges(scroll.offset().y, scroll.max_offset().y);
     let list = v_flex().id(id).w_full().max_h(max_h);
     let list = if let Some(min_h) = min_h {
         list.min_h(min_h)
@@ -239,4 +237,24 @@ pub(crate) fn scrolled_list_with(
         .child(list)
         .when(above, |w| w.child(edge_fade(Edge::Top, top_id)))
         .when(below, |w| w.child(edge_fade(Edge::Bottom, bottom_id)))
+}
+
+fn cut_edges(offset: Pixels, max: Pixels) -> (bool, bool) {
+    let slack = px(fixed::SCROLL_EDGE);
+    (offset < -slack, offset > -max + slack)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::cut_edges;
+    use gpui::px;
+
+    #[test]
+    fn a_fractional_nudge_at_either_edge_draws_no_fade() {
+        assert_eq!(cut_edges(px(0.), px(0.)), (false, false));
+        assert_eq!(cut_edges(px(-0.5), px(0.)), (false, false));
+        assert_eq!(cut_edges(px(-120.), px(120.)), (true, false));
+        assert_eq!(cut_edges(px(-119.5), px(120.)), (true, false));
+        assert_eq!(cut_edges(px(-118.), px(120.)), (true, true));
+    }
 }
