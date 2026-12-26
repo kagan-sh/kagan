@@ -628,7 +628,6 @@ fn the_move_card_footer_adds_a_project(cx: &mut TestAppContext) {
     wait_until(cx, |cx| !shows(cx, window, "thread-move-search"));
 }
 
-// The move card's footer stands out like a chosen project row when the cursor lands on it.
 #[gpui::test]
 fn the_move_card_footer_stands_out_on_the_card(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
@@ -2197,7 +2196,6 @@ fn a_row_menu_attaches_the_row_thread_without_showing_it(cx: &mut TestAppContext
     );
 }
 
-// The parent card's cursor row stands out like a chosen project row.
 #[gpui::test]
 fn the_parent_card_cursor_row_stands_out_on_the_card(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);

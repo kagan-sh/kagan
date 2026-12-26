@@ -370,6 +370,11 @@ fn project_picker_rows_and_search_sit_on_the_popover_chrome(cx: &mut TestAppCont
         !border_at_row(cx, window, "project-pick-search", ring),
         "the focused search field draws the ink focus ring"
     );
+    let fill = cx.update(|cx| cx.theme().input_background());
+    assert!(
+        !quad_at_row(cx, window, "project-pick-search", fill),
+        "the search field paints its own fill over the popover"
+    );
 }
 
 fn keyboard_cursor_row_stands_out_on_the_project_picker_card(
