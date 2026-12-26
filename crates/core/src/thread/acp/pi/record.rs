@@ -232,6 +232,7 @@ async fn settle(
             .await;
         }
     }
+    session.repeats.clear();
     transport::send(events, AcpEvent::TurnDone { outcome, error }).await;
     if let Ok(data) = rpc.request(wire::Command::GetSessionStats).await
         && let Ok(stats) = parse::<wire::SessionStats>(data)

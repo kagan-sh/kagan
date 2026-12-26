@@ -103,7 +103,14 @@ async fn load(database: &Database, runtime: &Runtime, handle: &WorkspaceHandle) 
         })
         .await?;
     handle.hold(crate::workspace::Hold::Refresh).await;
-    let (saved, icons) = saved_icons(database, runtime).await?;
+    let (cached_icons, cached_stamps) = handle.read(|workspace, _| {
+        (
+            workspace.saved_icons.clone(),
+            workspace.saved_icon_stamps.clone(),
+        )
+    })?;
+    let (saved, icons, icon_stamps) =
+        saved_icons(database, runtime, cached_icons, cached_stamps).await?;
     Ok(Loaded {
         projects,
         environments,
@@ -114,6 +121,7 @@ async fn load(database: &Database, runtime: &Runtime, handle: &WorkspaceHandle) 
         forks,
         saved,
         icons,
+        icon_stamps,
     })
 }
 
@@ -129,29 +137,83 @@ fn reply(workspace: &mut Workspace, target: u64) {
     }
 }
 
+type IconStamps = BTreeMap<PathBuf, (std::time::SystemTime, u64)>;
+
+fn icon_stamp(path: &std::path::Path) -> Option<(std::time::SystemTime, u64)> {
+    let metadata = std::fs::metadata(path).ok()?;
+    Some((metadata.modified().ok()?, metadata.len()))
+}
+
 async fn saved_icons(
     database: &Database,
     runtime: &Runtime,
-) -> Result<(Vec<SavedProgram>, BTreeMap<PathBuf, Arc<[u8]>>)> {
+    cached: BTreeMap<PathBuf, Arc<[u8]>>,
+    stamps: IconStamps,
+) -> Result<(Vec<SavedProgram>, BTreeMap<PathBuf, Arc<[u8]>>, IconStamps)> {
     let saved = database.call(|store| store.saved_programs()).await?;
-    let icon_paths: Vec<PathBuf> = saved
+    let icon_paths: std::collections::BTreeSet<PathBuf> = saved
         .iter()
         .filter_map(|program| program.icon.clone())
         .collect();
-    let icons = runtime
+    let (icons, stamps) = runtime
         .spawn_blocking(move || {
             let mut map = BTreeMap::new();
+            let mut next = IconStamps::new();
             for path in icon_paths {
+                let stamp = icon_stamp(&path);
+                if let Some(stamp) = stamp
+                    && stamps.get(&path) == Some(&stamp)
+                    && let Some(bytes) = cached.get(&path)
+                {
+                    map.insert(path.clone(), Arc::clone(bytes));
+                    if let Ok(canonical) = dunce::canonicalize(&path) {
+                        map.insert(canonical.clone(), Arc::clone(bytes));
+                        if canonical != path
+                            && let Some(stamp) = icon_stamp(&canonical)
+                        {
+                            next.insert(canonical, stamp);
+                        }
+                    }
+                    next.insert(path, stamp);
+                    continue;
+                }
                 if let Ok((canonical, bytes)) = crate::host::disk::read_validated_icon(&path) {
                     let bytes: Arc<[u8]> = Arc::from(bytes.into_boxed_slice());
-                    map.insert(canonical.clone(), bytes.clone());
-                    map.insert(path, bytes);
+                    map.insert(canonical.clone(), Arc::clone(&bytes));
+                    map.insert(path.clone(), Arc::clone(&bytes));
+                    if let Some(stamp) = stamp {
+                        next.insert(path, stamp);
+                    }
+                    if let Some(stamp) = icon_stamp(&canonical) {
+                        next.insert(canonical, stamp);
+                    }
                 }
             }
-            map
+            (map, next)
         })
         .await;
-    Ok((saved, icons))
+    Ok((saved, icons, stamps))
+}
+
+pub(crate) async fn refresh_saved(handle: &WorkspaceHandle) -> Result<()> {
+    let database = handle.database()?;
+    let runtime = handle.runtime()?;
+    let (cached_icons, cached_stamps) = handle.read(|workspace, _| {
+        (
+            workspace.saved_icons.clone(),
+            workspace.saved_icon_stamps.clone(),
+        )
+    })?;
+    let (saved, icons, stamps) =
+        saved_icons(&database, &runtime, cached_icons, cached_stamps).await?;
+    handle.update(|workspace, cx| {
+        workspace.saved_programs = saved;
+        workspace.saved_icons = icons;
+        workspace.saved_icon_stamps = stamps;
+        workspace.touch();
+        cx.emit(crate::WorkspaceEvent::Changed);
+    })?;
+    Ok(())
 }
 
 impl WorkspaceHandle {

@@ -163,10 +163,12 @@ fn wait_in(
     let mut saw_busy = false;
     let mut saw_end = false;
     let watch = handle.subscribe(move |event| {
-        if let crate::WorkspaceEvent::Event { event, .. } = event
-            && event.thread_id == watched
-        {
-            let _ = events_tx.try_send(event.kind.clone());
+        match event {
+            crate::WorkspaceEvent::Event { event, .. } if event.thread_id == watched => {
+                let _ = events_tx.try_send(event.kind.clone());
+            }
+            crate::WorkspaceEvent::Event { .. } | crate::WorkspaceEvent::Changed => {}
+            _ => return,
         }
         let Ok(handle) = weak.upgrade() else {
             return;

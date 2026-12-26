@@ -746,6 +746,31 @@ fn the_latest_options_across_a_large_log_read_in_under_a_budget() {
 }
 
 #[test]
+fn a_kind_filter_on_a_long_log_reads_only_that_kind() {
+    let store = busy_log();
+    let started = Instant::now();
+    let events = store
+        .events(
+            &id("thr_long"),
+            SeqRange::ALL,
+            Some(1),
+            Order::Desc,
+            Some("options"),
+        )
+        .unwrap();
+    let read = started.elapsed();
+    assert_eq!(events.len(), 1);
+    let EventKind::Options { options } = &events[0].kind else {
+        panic!("an options event");
+    };
+    assert_eq!(options[0].value, "model-3000");
+    assert!(
+        read < Duration::from_millis(10),
+        "the latest options of a {LONG_EVENTS}-event thread read by kind in {read:?}"
+    );
+}
+
+#[test]
 fn a_read_before_a_seq_pages_back_from_it() {
     let mut store = store();
     store.put_thread(&thread("thr_1", 1)).unwrap();

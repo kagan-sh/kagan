@@ -5,7 +5,7 @@ use kg_domain::{
     Timestamp, prefs,
 };
 
-use super::{forget, names, refused, room_to_vacuum};
+use super::{Tree, forget, names, room_to_vacuum};
 
 use crate::environment;
 use crate::host::database::{Database, Result};
@@ -140,6 +140,8 @@ async fn selected(database: &Database, want: Option<&BTreeSet<ThreadId>>) -> Res
     database
         .call(move |store| {
             let threads = store.all_threads()?;
+            let environments = store.all_environments()?;
+            let tree = Tree::new(&threads, &environments);
             let mut archived: Vec<&Thread> = threads
                 .iter()
                 .filter(|thread| thread.archived_at.is_some())
@@ -152,7 +154,7 @@ async fn selected(database: &Database, want: Option<&BTreeSet<ThreadId>>) -> Res
                     if !ids.contains(id) {
                         continue;
                     }
-                    for owned in store.owned_threads(id)? {
+                    for owned in tree.owned(id) {
                         if ids.contains(&owned) {
                             grown.insert(owned);
                         }
@@ -177,13 +179,8 @@ async fn selected(database: &Database, want: Option<&BTreeSet<ThreadId>>) -> Res
             let mut deletable_roots = Vec::new();
             let mut kept = BTreeSet::new();
             for root in roots {
-                if refused(store, &root)? {
-                    kept.extend(
-                        store
-                            .owned_threads(&root)?
-                            .into_iter()
-                            .filter(|id| ids.contains(id)),
-                    );
+                if tree.refused(&root) {
+                    kept.extend(tree.owned(&root).into_iter().filter(|id| ids.contains(id)));
                 } else {
                     deletable_roots.push(root);
                 }
@@ -191,14 +188,21 @@ async fn selected(database: &Database, want: Option<&BTreeSet<ThreadId>>) -> Res
             archived.retain(|thread| !kept.contains(&thread.id));
             let mut expected = BTreeSet::new();
             let mut folders: Vec<environment::Retirement> = Vec::new();
-            for (_, found) in store.personal_folders_of(&deletable_roots)? {
+            let owned: Vec<(ThreadId, Vec<ThreadId>)> = deletable_roots
+                .iter()
+                .map(|root| (root.clone(), tree.owned(root)))
+                .collect();
+            let projects: std::collections::HashMap<ProjectId, std::path::PathBuf> = store
+                .projects()?
+                .into_iter()
+                .map(|project| (project.id, project.path))
+                .collect();
+            for (_, found) in store.personal_folders_for(&owned)? {
                 for folder in found {
                     if !expected.insert(folder.id.clone()) {
                         continue;
                     }
-                    let project = store
-                        .project(&folder.project_id)?
-                        .map(|project| project.path);
+                    let project = projects.get(&folder.project_id).cloned();
                     folders.push(environment::Retirement::new(
                         folder,
                         project.unwrap_or_default(),
@@ -306,6 +310,8 @@ fn delete_old(
     at: Timestamp,
 ) -> kg_store::Result<Vec<(Event, ProjectId)>> {
     let threads = store.all_threads()?;
+    let environments = store.all_environments()?;
+    let tree = Tree::new(&threads, &environments);
     let archived: BTreeSet<ThreadId> = threads
         .iter()
         .filter(|thread| thread.archived_at.is_some())
@@ -323,24 +329,26 @@ fn delete_old(
         })
         .map(|thread| thread.id.clone())
         .collect();
+    let owned: Vec<(ThreadId, Vec<ThreadId>)> = roots
+        .iter()
+        .map(|root| (root.clone(), tree.owned(root)))
+        .collect();
     // A root that shares a personal folder with another root of this batch would ask one delete to
     // destroy a folder the batch removes: the age limit never removes one, so both stay archived.
     let guarded: BTreeSet<ThreadId> = store
-        .personal_folders_of(&roots)?
+        .personal_folders_for(&owned)?
         .into_iter()
         .filter(|(_, folders)| !folders.is_empty())
         .map(|(root, _)| root)
         .collect();
     let mut deletable = Vec::new();
-    for root in roots {
-        let mut old = true;
-        for id in store.owned_threads(&root)? {
-            old &= store
-                .thread(&id)?
+    for (root, ids) in owned {
+        let old = ids.iter().all(|id| {
+            tree.thread(id)
                 .and_then(|thread| thread.archived_at)
-                .is_some_and(|when| when <= before);
-        }
-        if !old || guarded.contains(&root) || refused(store, &root)? {
+                .is_some_and(|when| when <= before)
+        });
+        if !old || guarded.contains(&root) || tree.refused(&root) {
             continue;
         }
         deletable.push(root);

@@ -7,7 +7,7 @@ use crate::column::{Json, Text};
 impl super::Store {
     /// Every waiting message, oldest first in each thread, ordered by thread.
     pub fn queued_messages(&self) -> Result<Vec<(ThreadId, QueuedMessage)>> {
-        let mut statement = self.conn.prepare(
+        let mut statement = self.conn.prepare_cached(
             "SELECT thread_id, message, text, attachments, origin FROM queued_messages
              ORDER BY thread_id, position",
         )?;

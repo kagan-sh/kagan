@@ -368,7 +368,7 @@ pub(super) enum SessionEvent {
 }
 
 pub(super) fn link(
-    inbound: mpsc::UnboundedReceiver<Message>,
+    inbound: mpsc::Receiver<Message>,
     outbound: mpsc::UnboundedSender<Message>,
 ) -> (
     Connection,
@@ -387,7 +387,7 @@ pub(super) fn link(
 }
 
 async fn drive(
-    mut inbound: mpsc::UnboundedReceiver<Message>,
+    mut inbound: mpsc::Receiver<Message>,
     outbound: mpsc::UnboundedSender<Message>,
     session_tx: mpsc::UnboundedSender<SessionEvent>,
     pending: Arc<Mutex<PendingState>>,

@@ -304,6 +304,14 @@ CREATE INDEX IF NOT EXISTS threads_conversation ON threads(conversation);
 CREATE INDEX IF NOT EXISTS threads_provider ON threads(provider);
 ",
     ),
+    Migration::Sql(
+        r"
+CREATE INDEX IF NOT EXISTS automations_due ON automations(next_at, id)
+    WHERE paused = 0 AND next_at IS NOT NULL;
+CREATE INDEX IF NOT EXISTS events_thread_type_seq
+    ON events(thread_id, json_extract(kind, '$.type'), seq);
+",
+    ),
 ];
 
 // An automation now holds a time, an environment and agent options, so the table is rebuilt once

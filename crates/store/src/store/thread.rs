@@ -361,7 +361,7 @@ impl super::Store {
 
     pub fn forks_all(&self) -> Result<HashMap<ThreadId, Forks>> {
         let mut forks: HashMap<ThreadId, Forks> = HashMap::new();
-        let mut statement = self.conn.prepare(
+        let mut statement = self.conn.prepare_cached(
             "SELECT threads.id, threads.forks, fork_points.seq FROM threads
              LEFT JOIN fork_points ON fork_points.thread_id = threads.id
                AND fork_points.conversation = threads.conversation
@@ -624,31 +624,49 @@ fn thread_row(row: &Row) -> rusqlite::Result<Thread> {
 }
 
 fn put_thread(conn: &Connection, thread: &Thread) -> Result<()> {
-    conn.execute(
-        &super::upsert("threads", THREAD_COLUMNS),
-        named_params! {
-            ":id": Text(&thread.id),
-            ":project_id": Text(&thread.project_id),
-            ":environment_id": Text(&thread.environment_id),
-            ":title": thread.title,
-            ":provider": thread.provider,
-            ":link": Text(thread.link),
-            ":status": Text(thread.status),
-            ":visibility": Text(thread.visibility),
-            ":parent_thread_id": Text(&thread.parent_thread_id),
-            ":lifecycle_owner_thread_id": Text(&thread.lifecycle_owner_thread_id),
-            ":section_id": Text(&thread.section_id),
-            ":pinned": thread.pinned,
-            ":last_read_at": thread.last_read_at.map(|at| at.0),
-            ":latest_attention_at": thread.latest_attention_at.0,
-            ":archived_at": thread.archived_at.map(|at| at.0),
-            ":created_at": thread.created_at.0,
-            ":updated_at": thread.updated_at.0,
-            ":title_locked": thread.title_locked,
-            ":done": thread.mark == ThreadMark::Done,
-            ":quiet": thread.quiet,
-            ":notify": Text(thread.notify),
-        },
+    let mut statement = conn.prepare_cached(
+        "INSERT INTO threads (id, project_id, environment_id, title, provider, link, status,
+             visibility, parent_thread_id, lifecycle_owner_thread_id, section_id, pinned,
+             last_read_at, latest_attention_at, archived_at, created_at, updated_at, title_locked,
+             done, quiet, notify)
+         VALUES (:id, :project_id, :environment_id, :title, :provider, :link, :status,
+             :visibility, :parent_thread_id, :lifecycle_owner_thread_id, :section_id, :pinned,
+             :last_read_at, :latest_attention_at, :archived_at, :created_at, :updated_at,
+             :title_locked, :done, :quiet, :notify)
+         ON CONFLICT(id) DO UPDATE SET project_id = excluded.project_id,
+             environment_id = excluded.environment_id, title = excluded.title,
+             provider = excluded.provider, link = excluded.link, status = excluded.status,
+             visibility = excluded.visibility, parent_thread_id = excluded.parent_thread_id,
+             lifecycle_owner_thread_id = excluded.lifecycle_owner_thread_id,
+             section_id = excluded.section_id, pinned = excluded.pinned,
+             last_read_at = excluded.last_read_at,
+             latest_attention_at = excluded.latest_attention_at,
+             archived_at = excluded.archived_at, created_at = excluded.created_at,
+             updated_at = excluded.updated_at, title_locked = excluded.title_locked,
+             done = excluded.done, quiet = excluded.quiet, notify = excluded.notify",
     )?;
+    statement.execute(named_params! {
+        ":id": Text(&thread.id),
+        ":project_id": Text(&thread.project_id),
+        ":environment_id": Text(&thread.environment_id),
+        ":title": thread.title,
+        ":provider": thread.provider,
+        ":link": Text(thread.link),
+        ":status": Text(thread.status),
+        ":visibility": Text(thread.visibility),
+        ":parent_thread_id": Text(&thread.parent_thread_id),
+        ":lifecycle_owner_thread_id": Text(&thread.lifecycle_owner_thread_id),
+        ":section_id": Text(&thread.section_id),
+        ":pinned": thread.pinned,
+        ":last_read_at": thread.last_read_at.map(|at| at.0),
+        ":latest_attention_at": thread.latest_attention_at.0,
+        ":archived_at": thread.archived_at.map(|at| at.0),
+        ":created_at": thread.created_at.0,
+        ":updated_at": thread.updated_at.0,
+        ":title_locked": thread.title_locked,
+        ":done": thread.mark == ThreadMark::Done,
+        ":quiet": thread.quiet,
+        ":notify": Text(thread.notify),
+    })?;
     Ok(())
 }

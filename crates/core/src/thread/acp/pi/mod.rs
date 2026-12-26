@@ -10,7 +10,7 @@ use super::event::AcpEvent;
 use super::link::AcpCommand;
 use super::start::Launch;
 use super::transport::Progress;
-use super::transport::{self, READ_BACKLOG};
+use super::transport::{self, QUEUE_BACKLOG, READ_BACKLOG};
 
 mod map;
 mod open;
@@ -77,7 +77,7 @@ pub(super) async fn run(
         return;
     }
     let rpc = rpc::Rpc::new(outbound);
-    let (records_tx, records) = async_channel::unbounded::<wire::Record>();
+    let (records_tx, records) = async_channel::bounded::<wire::Record>(QUEUE_BACKLOG);
     let pending = Arc::clone(&rpc.pending);
     let task = runtime.spawn(async move { rpc::read_records(lines, records_tx, pending).await });
     let failure = serve::serve(

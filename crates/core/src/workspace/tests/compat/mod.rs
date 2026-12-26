@@ -11,6 +11,7 @@ use crate::host::database::Result;
 use crate::runtime::RuntimeTask;
 use crate::workspace::{Workspace, WorkspaceCx, WorkspaceHandle};
 
+mod perf_test;
 mod workspace;
 
 static CURRENT: Mutex<Option<TestWorkspace>> = Mutex::new(None);
@@ -30,7 +31,7 @@ pub(crate) fn pump_events() {
     }
 }
 
-fn pumped<T>(task: RuntimeTask<T>) -> RuntimeTask<T> {
+pub(crate) fn pumped<T>(task: RuntimeTask<T>) -> RuntimeTask<T> {
     RuntimeTask::pumped(task, pump_events)
 }
 

@@ -67,7 +67,7 @@ async fn pumped_frames(lines: &[String], capacity: usize, cx: &mut gpui::TestApp
         sender.try_send(line.clone()).unwrap();
     }
     drop(sender);
-    let (frames, mut inbound) = futures::channel::mpsc::unbounded();
+    let (frames, mut inbound) = futures::channel::mpsc::channel(4);
     let seen = Arc::new(AtomicUsize::new(0));
     let counted = Arc::clone(&seen);
     let connection = async move {
@@ -110,7 +110,7 @@ fn an_idle_pump_wakes_nothing(cx: &mut gpui::TestAppContext) {
     let executor = cx.executor();
     let runtime = crate::test_runtime!(gpui, executor.clone(), cx.foreground_executor.to_send());
     let (lines, read) = async_channel::bounded(1);
-    let (frames, _inbound) = futures::channel::mpsc::unbounded();
+    let (frames, _inbound) = futures::channel::mpsc::channel(4);
     let mut pumping = Box::pin(pump(
         read,
         frames,
@@ -133,6 +133,40 @@ fn an_idle_pump_wakes_nothing(cx: &mut gpui::TestAppContext) {
         "an idle pump wakes nothing over ten seconds"
     );
     drop(lines);
+}
+
+#[gpui::test]
+fn a_full_frame_queue_stops_reading_the_agent_lines(cx: &mut gpui::TestAppContext) {
+    let runtime = crate::test_runtime!(
+        gpui,
+        cx.background_executor.clone(),
+        cx.foreground_executor.to_send()
+    );
+    let (lines_tx, lines_rx) = async_channel::bounded(3);
+    for n in 0..3 {
+        lines_tx.try_send(spoke(&format!("{n}"))).unwrap();
+    }
+    let probe = lines_rx.clone();
+    let (frames_tx, _frames_rx) = futures::channel::mpsc::channel(1);
+    let mut pumping = Box::pin(pump(
+        lines_rx,
+        frames_tx,
+        std::future::pending::<Result<(), super::AcpError>>(),
+        &runtime,
+    ));
+    let mut context = std::task::Context::from_waker(std::task::Waker::noop());
+    assert!(matches!(
+        std::future::Future::poll(pumping.as_mut(), &mut context),
+        std::task::Poll::Pending
+    ));
+    assert!(
+        probe.try_recv().is_ok(),
+        "the pump drained past the full frame queue"
+    );
+    assert!(
+        probe.try_recv().is_err(),
+        "the line queue still holds backpressure"
+    );
 }
 
 fn spoke(text: &str) -> String {

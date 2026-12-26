@@ -100,7 +100,7 @@ async fn ended(
 }
 
 async fn connect(
-    inbound: mpsc::UnboundedReceiver<proto::Message>,
+    inbound: mpsc::Receiver<proto::Message>,
     outbound: mpsc::UnboundedSender<proto::Message>,
     wiring: Wiring<'_>,
 ) -> Result<(), AcpError> {
