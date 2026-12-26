@@ -2,7 +2,6 @@ use gpui::{App, Bounds, Pixels, Point, px};
 
 use super::ChatView;
 use crate::design::{self, SpaceStep, fixed, space};
-use crate::kagan::chat::meridian::plot::visible;
 
 // The ledger's card once: its right edge is a gap left of the aim band, its height is the room it
 // opened with, and its top centres it on the point the person hovered or pressed, inside the
@@ -39,8 +38,7 @@ fn chrome(cx: &App) -> f32 {
 pub(super) fn opened_list(chat: &ChatView, height: f32, cx: &App) -> f32 {
     let pad = space(SpaceStep::Sm, cx);
     let room = (height - 2. * pad).clamp(0., fixed::LEDGER_MAX);
-    let query = chat.meridian.search.read(cx).value().to_lowercase();
-    let rows = u16::try_from(visible(chat, &query).len().max(1)).map_or(f32::INFINITY, f32::from);
+    let rows = u16::try_from(chat.meridian.filtered.len().max(1)).map_or(f32::INFINITY, f32::from);
     (room - chrome(cx))
         .max(design::ROW_ONE_LINE)
         .min(rows * design::ROW_ONE_LINE)

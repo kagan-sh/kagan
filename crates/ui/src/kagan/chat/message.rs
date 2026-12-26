@@ -31,8 +31,9 @@ pub(super) struct Said<'a> {
     pub(super) id: u64,
     pub(super) role: Role,
     pub(super) text: &'a SharedString,
+    pub(super) refs: &'a [ThreadId],
     pub(super) staged: &'a [Staged],
-    pub(super) at: Timestamp,
+    pub(super) clock: &'a SharedString,
     pub(super) who: &'a str,
     pub(super) thread: &'a ThreadId,
     pub(super) ending: prose::Ending,
@@ -51,8 +52,9 @@ pub(super) fn message_view(
         id,
         role,
         text,
+        refs,
         staged,
-        at,
+        clock,
         who,
         ending,
         ..
@@ -62,7 +64,7 @@ pub(super) fn message_view(
     let focused = focus.is_focused(window);
     let copied = text.clone();
     let wording = words(said, available, cx);
-    let files = file_chips(id, text, staged, said.chat, window, cx);
+    let files = file_chips(id, refs, staged, said.chat, window, cx);
     let cards: Vec<&Staged> = staged
         .iter()
         .filter(|item| match &item.attachment {
@@ -74,7 +76,7 @@ pub(super) fn message_view(
         .collect();
     let cards = super::attach::sent(&cards, cx);
     let hover = Hover {
-        at,
+        clock: clock.clone(),
         text: text.clone(),
         place: Chip::of(available, ending),
         user,
@@ -112,7 +114,7 @@ pub(super) fn message_view(
         })
         .ui_observe_as(Facts {
             focus: Some(focus),
-            ..Facts::label(format!("{who}, {}", clock(at)), text.clone())
+            ..Facts::label(format!("{who}, {clock}"), text.clone())
         })
         .child(body)
         .when(focused && !user, |message| {
@@ -286,7 +288,7 @@ impl Chip {
 // is its own Tab stop, and the chip reads that focus rather than tracking the handle a second
 // time: two elements on one handle stall the Tab chain.
 struct Hover {
-    at: Timestamp,
+    clock: SharedString,
     text: SharedString,
     place: Chip,
     user: bool,
@@ -296,7 +298,7 @@ struct Hover {
 
 fn hover_actions(id: u64, hover: Hover, cx: &mut App) -> AnyElement {
     let Hover {
-        at,
+        clock,
         text,
         place,
         user,
@@ -365,7 +367,7 @@ fn hover_actions(id: u64, hover: Hover, cx: &mut App) -> AnyElement {
             div()
                 .type_caption(cx)
                 .text_color(cx.theme().muted_foreground)
-                .child(clock(at)),
+                .child(clock),
         )
         .children(edit_button)
         .children(fork_button)

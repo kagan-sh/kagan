@@ -37,7 +37,7 @@ impl ChatView {
         }
     }
 
-    fn is_acp_thread(&self, cx: &App) -> bool {
+    pub(super) fn is_acp_thread(&self, cx: &App) -> bool {
         crate::HostClient::global(cx)
             .thread(&self.thread, cx)
             .is_some_and(|thread| thread.link == Link::Acp)

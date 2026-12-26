@@ -18,27 +18,11 @@ use crate::ui_registry::Facts;
 
 const STEER: &str = "Steer now: cancel the reply and send this next";
 
-pub(super) fn rows(view: &mut ChatView, cx: &mut Context<ChatView>) -> Option<AnyElement> {
+pub(super) fn rows(view: &ChatView, cx: &mut Context<ChatView>) -> Option<AnyElement> {
     let held: Vec<QueuedMessage> = crate::HostClient::global(cx).queued(&view.thread, cx);
     // An archived thread takes no send, so a row over its box would offer nothing that works.
     if held.is_empty() || view.archived(cx) {
-        if view
-            .editing
-            .as_ref()
-            .is_some_and(|editing| editing.queued_id().is_some())
-        {
-            view.editing = None;
-        }
         return None;
-    }
-    // An edit whose message went, sent or deleted, closes rather than rewriting a row that is gone.
-    if view
-        .editing
-        .as_ref()
-        .and_then(Editing::queued_id)
-        .is_some_and(|message| !held.iter().any(|row| row.id == message))
-    {
-        view.editing = None;
     }
     let editing = view.editing.as_ref().and_then(Editing::queued_id);
     let mut list = v_flex()

@@ -8,7 +8,6 @@ use crate::kagan::start::state::Reuse;
 use crate::theme::SpaceScale as _;
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
-use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, Context, Focusable as _, InteractiveElement as _, IntoElement, ParentElement as _,
     Role, Styled as _, Window, div, px,
@@ -144,6 +143,19 @@ fn toolbar(
     } else {
         more(view, window, cx)
     };
+    let indicator = !view.transcript.options.is_empty()
+        || view.handoff.is_some()
+        || matches!(
+            shown.turn,
+            crate::kagan::chat::composer::state::Turn::Answering
+        );
+    let opacity = if revealed {
+        alpha::SHOWN
+    } else if indicator {
+        alpha::FAINT
+    } else {
+        0.
+    };
     let controls_focus = view.controls_focus.clone();
     h_flex()
         .items_center()
@@ -157,7 +169,7 @@ fn toolbar(
                 .items_center()
                 .gap_sm(cx)
                 .min_w_0()
-                .when(!revealed, |row| row.opacity(0.))
+                .opacity(opacity)
                 .group_hover("chat-box", |row| row.opacity(alpha::SHOWN))
                 .children(crate::kagan::chat::attach::plus(view, shown, window, cx))
                 .children(crate::kagan::chat::mode::controls(view, shown, window, cx))

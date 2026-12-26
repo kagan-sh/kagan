@@ -149,14 +149,14 @@ fn row(
                 ))
                 .into_any_element()
         }),
-        Place::Dock => Some(
+        Place::Dock => (number <= 9).then(|| {
             div()
                 .pt(px(fixed::GAP_TIGHT))
                 .type_caption(cx)
                 .text_color(muted)
                 .child(number.to_string())
-                .into_any_element(),
-        ),
+                .into_any_element()
+        }),
     };
     let row = row_base(spot, chosen, line, pick, cx)
         .items_start()

@@ -309,8 +309,8 @@ pub(crate) fn cut(text: &str, max: usize) -> String {
         return text.to_owned();
     }
     let mut end = 0;
-    for (index, character) in text.char_indices() {
-        if index > max {
+    for (count, (index, character)) in text.char_indices().enumerate() {
+        if count > max {
             break;
         }
         if character.is_whitespace() {
