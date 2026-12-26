@@ -561,3 +561,28 @@ fn only_files_with_changed_stats_need_their_viewed_mark_checked() {
     assert!(changed.contains("edited"));
     assert!(changed.contains("new"));
 }
+
+#[test]
+fn validating_one_repo_leaves_other_repos_in_the_viewed_snapshot() {
+    use std::collections::BTreeMap;
+    let stats = |added| (kg_domain::DiffStatus::Modified, added, 0);
+    let mut snapshot = BTreeMap::from([
+        ("alpha/a.rs".to_owned(), stats(1)),
+        ("alpha/gone.rs".to_owned(), stats(1)),
+        ("beta/b.rs".to_owned(), stats(1)),
+    ]);
+    let current = BTreeMap::from([
+        ("alpha/a.rs".to_owned(), stats(2)),
+        ("alpha/new.rs".to_owned(), stats(3)),
+        ("beta/b.rs".to_owned(), stats(9)),
+    ]);
+    super::page::record_viewed(&mut snapshot, Some("alpha"), current);
+    assert_eq!(snapshot.get("alpha/a.rs"), Some(&stats(2)));
+    assert_eq!(snapshot.get("alpha/new.rs"), Some(&stats(3)));
+    assert!(!snapshot.contains_key("alpha/gone.rs"));
+    assert_eq!(
+        snapshot.get("beta/b.rs"),
+        Some(&stats(1)),
+        "the other repo stays unvalidated"
+    );
+}

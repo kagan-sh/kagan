@@ -150,11 +150,13 @@ impl Kagan {
             tabs.push((Tab::Plugin(slot.id.clone()), slot.title.clone()));
         }
         let selected = crate::kagan::right::tab::selected_tab(self, cx);
-        tabs.extend(
-            self.right_tabs(selected.as_ref(), cx)
-                .into_iter()
-                .map(|(tab, title, _)| (tab, title.to_string())),
-        );
+        if self.shows_a_thread(cx) {
+            tabs.extend(
+                self.right_tabs(selected.as_ref(), cx)
+                    .into_iter()
+                    .map(|(tab, title, _)| (tab, title.to_string())),
+            );
+        }
         tabs
     }
 

@@ -246,15 +246,18 @@ impl Kagan {
     }
 
     pub(super) fn load_changes(&mut self, cx: &mut Context<Self>) {
-        let live: Vec<ThreadId> = crate::HostClient::global(cx)
-            .thread_records(cx)
-            .into_iter()
-            .filter(|thread| thread.archived_at.is_none())
-            .map(|thread| thread.id)
-            .collect();
-        self.right.prune(live.iter());
-        self.review_drafts.prune(live.iter());
-        self.agent_annotations.prune(live.iter());
+        let records = crate::HostClient::global(cx).thread_records(cx);
+        if !records.is_empty() {
+            let live: Vec<ThreadId> = records
+                .iter()
+                .filter(|thread| thread.archived_at.is_none())
+                .map(|thread| thread.id.clone())
+                .collect();
+            let known: Vec<ThreadId> = records.iter().map(|thread| thread.id.clone()).collect();
+            self.right.prune(live.iter());
+            self.review_drafts.prune(known.iter());
+            self.agent_annotations.prune(known.iter());
+        }
         let Some(key) = self.shown_key(cx) else {
             self.changes = Changes::new();
             if self.screen.review().is_some() {

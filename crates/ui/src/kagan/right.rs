@@ -61,7 +61,7 @@ impl Sidebar {
     pub(super) fn prune<'a>(&mut self, live: impl IntoIterator<Item = &'a ThreadId>) {
         let live: std::collections::HashSet<&ThreadId> = live.into_iter().collect();
         self.parked
-            .retain(|thread, _| thread.as_ref().is_some_and(|id| live.contains(id)));
+            .retain(|thread, _| thread.as_ref().is_none_or(|id| live.contains(id)));
     }
 }
 

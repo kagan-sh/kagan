@@ -10,6 +10,7 @@ impl WebPage {
         let (_events, events) = async_channel::unbounded();
         Self {
             view: None,
+            fake_url: String::new(),
             loads,
             finished,
             mark: Arc::new(LoadMark::opening()),
@@ -17,10 +18,14 @@ impl WebPage {
         }
     }
 
+    pub(crate) fn set_fake_url(&mut self, url: &str) {
+        self.fake_url = url.to_owned();
+    }
+
     pub(crate) fn url(&self, cx: &App) -> String {
         self.view
             .as_ref()
-            .map_or_else(String::new, |view| view.read(cx).url())
+            .map_or_else(|| self.fake_url.clone(), |view| view.read(cx).url())
     }
 }
 

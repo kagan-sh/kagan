@@ -13,7 +13,7 @@ fn pruning_parked_panels_keeps_only_live_threads(cx: &mut TestAppContext) {
     sidebar.prune([&live]);
     assert_eq!(
         sidebar.parked.keys().cloned().collect::<Vec<_>>(),
-        vec![Some(live)]
+        vec![None, Some(live)]
     );
 }
 
@@ -43,6 +43,22 @@ fn every_tab_variant_has_a_registered_header_focus(cx: &mut TestAppContext) {
             }
         });
     });
+}
+
+#[gpui::test]
+fn overflow_tabs_need_a_shown_thread(cx: &mut TestAppContext) {
+    let (kagan, _window, _data) = crate::tests::kagan::open_empty(cx);
+    let titles = cx.update(|cx| {
+        kagan.update(cx, |kagan, cx| {
+            kagan.tabs.browser = true;
+            kagan
+                .right_tab_titles(cx)
+                .into_iter()
+                .map(|(tab, _)| tab)
+                .collect::<Vec<_>>()
+        })
+    });
+    assert!(!titles.contains(&Tab::Browser));
 }
 
 #[gpui::test]

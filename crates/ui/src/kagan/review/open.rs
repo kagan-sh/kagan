@@ -213,6 +213,7 @@ impl Kagan {
             Ok(OpResult::DiffFile(view)) if view.path == review.path => {
                 if review.revision == view.revision && !review.rows.is_empty() {
                     review.loading = false;
+                    self.resolve_review_scroll(cx);
                     return;
                 }
                 if review.revision != view.revision {
@@ -282,4 +283,39 @@ async fn fresh_syntax(
         )
         .await,
     )
+}
+
+#[cfg(test)]
+impl Kagan {
+    pub(crate) fn apply_unchanged_review_at_for_test(
+        &mut self,
+        line: (kg_domain::DiffSide, u32),
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<(kg_domain::DiffSide, u32)> {
+        let review = self.screen.review_mut()?;
+        review.pending_scroll = Some(line);
+        let expect = ReadExpect {
+            generation: review.generation,
+            thread: review.thread.clone(),
+            scope: review.scope,
+            path: review.path.clone(),
+            worktree: review.worktree.clone(),
+        };
+        let view = kg_domain::DiffFileView {
+            path: expect.path.clone(),
+            revision: review.revision.clone(),
+            binary: false,
+            truncated: false,
+            too_large: false,
+            file: None,
+            added: 0,
+            removed: 0,
+            hunks: Vec::new(),
+        };
+        self.apply_review(&expect, Ok(OpResult::DiffFile(view)), None, window, cx);
+        self.screen
+            .review()
+            .and_then(|review| review.pending_scroll)
+    }
 }

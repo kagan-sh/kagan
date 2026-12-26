@@ -224,7 +224,7 @@ impl Kagan {
                 Some((key, mark, task))
             })
             .collect();
-        self.changes.viewed_snapshot = current;
+        record_viewed(&mut self.changes.viewed_snapshot, repo, current);
         if checks.is_empty() {
             return;
         }
@@ -329,6 +329,25 @@ impl Kagan {
         self.changes.selected = Some(crate::kagan::changes::file_key(repo.as_deref(), &file.path));
         self.refresh_review(cx);
         cx.notify();
+    }
+}
+
+pub(super) fn record_viewed(
+    snapshot: &mut BTreeMap<String, (DiffStatus, u32, u32)>,
+    repo: Option<&str>,
+    current: BTreeMap<String, (DiffStatus, u32, u32)>,
+) {
+    match repo {
+        Some(repo) => {
+            let prefix = format!("{repo}/");
+            snapshot.retain(|key, _| !key.starts_with(&prefix));
+            snapshot.extend(
+                current
+                    .into_iter()
+                    .filter(|(key, _)| key.starts_with(&prefix)),
+            );
+        }
+        None => *snapshot = current,
     }
 }
 
