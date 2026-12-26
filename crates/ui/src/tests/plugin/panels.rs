@@ -382,7 +382,7 @@ fn the_install_form_is_disabled_while_an_install_runs_and_follows_the_host(
     cx.foreground_executor().block_test(declined).unwrap();
     cx.foreground_executor().block_test(install).unwrap_err();
     cx.run_until_parked();
-    assert_eq!(disabled_of(cx, window, "plugin-install"), Some(false));
+    assert_eq!(disabled_of(cx, window, "plugin-install"), Some(true));
     assert_eq!(disabled_of(cx, window, "plugin-source"), Some(false));
 }
 

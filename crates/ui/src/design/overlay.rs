@@ -14,6 +14,17 @@ use crate::ui_observe::UiObserveExt as _;
 pub(crate) const WIDTH: f32 = 560.;
 /// The card's distance from the window's top edge.
 pub(crate) const TOP: f32 = 48.;
+pub(crate) const GROUP_HEADER: f32 = 24.;
+
+pub(crate) fn list_fade(groups: usize, rows: impl IntoIterator<Item = f32>) -> Fade {
+    let height = GROUP_HEADER * f32::from(u16::try_from(groups).unwrap_or(u16::MAX))
+        + rows.into_iter().sum::<f32>();
+    if height > super::geometry::pages::COMMAND_HEIGHT {
+        Fade::Cut
+    } else {
+        Fade::None
+    }
+}
 
 /// The card's frame: the popover fill, one hairline, and the sheet's radius, at the one width.
 pub(crate) fn card(id: &'static str, cx: &App) -> gpui::Stateful<gpui::Div> {
@@ -95,4 +106,29 @@ pub(crate) fn footer(trailing: Option<AnyElement>, fade: Fade, cx: &App) -> AnyE
                 .child("↑↓ navigate · ↵ open · Esc closes"),
         );
     row.children(trailing).into_any_element()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Fade, GROUP_HEADER, list_fade};
+    use crate::design::ROW_ONE_LINE;
+    use crate::design::geometry::pages::COMMAND_HEIGHT;
+
+    #[test]
+    fn list_fade_cuts_only_when_rows_overflow() {
+        let mut rows = 0;
+        let mut used = 0.;
+        while used + ROW_ONE_LINE <= COMMAND_HEIGHT - GROUP_HEADER {
+            used += ROW_ONE_LINE;
+            rows += 1;
+        }
+        assert!(matches!(
+            list_fade(1, std::iter::repeat_n(ROW_ONE_LINE, rows)),
+            Fade::None
+        ));
+        assert!(matches!(
+            list_fade(1, std::iter::repeat_n(ROW_ONE_LINE, rows + 1)),
+            Fade::Cut
+        ));
+    }
 }

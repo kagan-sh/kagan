@@ -152,7 +152,7 @@ impl RenderOnce for Checkbox {
                 div()
                     .type_body(cx)
                     .text_color(if disabled {
-                        theme.muted_foreground
+                        crate::design::disabled_ink(cx)
                     } else {
                         theme.foreground
                     })

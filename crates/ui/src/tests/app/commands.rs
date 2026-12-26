@@ -3,6 +3,8 @@ use std::cell::RefCell;
 #[cfg(unix)]
 use std::rc::Rc;
 
+use std::time::Duration;
+
 use crate::design::Kbd;
 #[cfg(unix)]
 use crate::kagan::commands::found as commands_found;
@@ -889,6 +891,30 @@ fn a_greyed_plugin_command_still_shows_its_key(cx: &mut TestAppContext) {
         Some(keys("secondary-alt-y")),
         "the reason it cannot run does not hide its key"
     );
+}
+
+#[cfg(unix)]
+#[gpui::test]
+fn a_non_empty_thread_search_waits_for_the_debounce(cx: &mut TestAppContext) {
+    let (kagan, window, _data) = open(cx);
+    let id = run_shell(cx);
+    rename(cx, &id, "Debounce target");
+    dispatch(cx, Op::Window(WindowOp::SearchThreads));
+    wait_until(cx, |cx| shows(cx, window, &format!("found-{}", id.0)));
+    query(cx, window, &kagan, "debounce");
+    let row = format!("found-{}", id.0);
+    assert!(
+        !shows(cx, window, &row),
+        "the first keystroke searched without the debounce"
+    );
+    cx.executor().advance_clock(Duration::from_millis(60));
+    cx.run_until_parked();
+    assert!(
+        !shows(cx, window, &row),
+        "the search ran before the debounce elapsed"
+    );
+    cx.executor().advance_clock(Duration::from_millis(100));
+    wait_until(cx, |cx| shows(cx, window, &row));
 }
 
 #[cfg(unix)]

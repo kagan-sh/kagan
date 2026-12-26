@@ -9,8 +9,8 @@ use std::{cell::RefCell, rc::Rc};
 
 use crate::component::ActiveTheme as _;
 
-pub(crate) const FOCUS_RING_WIDTH: Pixels = px(3.);
-pub(crate) const FOCUS_RING_OPACITY: f32 = 0.5;
+pub(crate) const FOCUS_RING_WIDTH: Pixels = px(2.);
+pub(crate) const FOCUS_RING_OPACITY: f32 = 1.;
 /// Gap between a borderless element's edge and a focus line drawn off it, in rem.
 const FOCUS_LINE_GAP: f32 = 0.125;
 

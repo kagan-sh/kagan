@@ -1,5 +1,6 @@
 use crate::kagan::commands::state::{CommandList, Mode};
 use std::rc::Rc;
+use std::time::Duration;
 
 use crate::theme::{SpaceStep, TypeScale as _, space};
 use gpui::{
@@ -14,6 +15,16 @@ use crate::design::geometry::pages;
 use crate::kagan::Kagan;
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
+
+pub(super) const SEARCH_DEBOUNCE: Duration = Duration::from_millis(120);
+
+pub(super) fn wait_for(query: &str) -> Duration {
+    if query.is_empty() {
+        Duration::ZERO
+    } else {
+        SEARCH_DEBOUNCE
+    }
+}
 
 impl Kagan {
     fn open_found(&mut self, found: Found, window: &mut Window, cx: &mut Context<Self>) {
@@ -67,9 +78,15 @@ impl Kagan {
             limit: Some(SEARCH_DEFAULT),
             archived: true,
         });
-        let task = crate::kagan::dispatch::send(op, cx);
+        let wait = wait_for(query);
         // Replacing the task drops the search it waits on, so an older query stops there.
         list.search = cx.spawn_in(window, async move |this, cx| {
+            if !wait.is_zero() {
+                cx.background_executor().timer(wait).await;
+            }
+            let Ok(task) = cx.update(|_, cx| crate::kagan::dispatch::send(op, cx)) else {
+                return;
+            };
             let (found, failed) = match task.await {
                 Ok(OpResult::Found(found)) => (found, None),
                 Ok(_) => (
@@ -93,6 +110,7 @@ impl Kagan {
 }
 
 pub(super) fn threads(
+    kagan: &Kagan,
     list: &CommandList,
     this: WeakEntity<Kagan>,
     cx: &mut Context<Kagan>,
@@ -107,21 +125,19 @@ pub(super) fn threads(
     );
     // The folder a name collides on, in the same words the sidebar gives a project.
     let suffixes = {
-        let sidebar = crate::HostClient::global(cx).sidebar(cx);
-        crate::kagan::sidebar::parent_suffixes(&sidebar.projects)
+        let sidebar = kagan.sidebar.read(cx);
+        crate::kagan::sidebar::parent_suffixes(&sidebar.listing.projects)
     };
-    let fade = if 48.
-        + list
-            .found
-            .iter()
-            .map(|found| if found.snippet.is_some() { 44. } else { 28. })
-            .sum::<f32>()
-        > pages::COMMAND_HEIGHT
-    {
-        crate::design::overlay::Fade::Cut
-    } else {
-        crate::design::overlay::Fade::None
-    };
+    let fade = crate::design::overlay::list_fade(
+        2,
+        list.found.iter().map(|found| {
+            if found.snippet.is_some() {
+                crate::design::ROW_TWO_LINE
+            } else {
+                crate::design::ROW_ONE_LINE
+            }
+        }),
+    );
     let page = super::page_rows(list.found.iter().map(|found| {
         if found.snippet.is_some() {
             crate::design::ROW_TWO_LINE

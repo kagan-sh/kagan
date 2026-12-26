@@ -1,6 +1,6 @@
 use crate::kagan::actions::{TITLE, ToggleRightSidebar, ToggleSidebar};
 use crate::kagan::right::state::DOOR_CONTEXT;
-use crate::kagan::sidebar::state::ActivateRow;
+use crate::kagan::sidebar::state::{ActivateRow, EnterRow};
 pub(super) mod ground;
 use crate::kagan::shell::ground::{corner_masks, page_ground};
 use gpui::prelude::FluentBuilder as _;
@@ -214,7 +214,6 @@ impl Kagan {
             .into_any_element()
     }
 
-    // Settings keeps the list away by design, so there the door says so and runs nothing.
     fn left_toggle(&self, disabled: bool, cx: &mut Context<Self>) -> AnyElement {
         let open = self.panes.left;
         let focus = self.sidebar.read(cx).show_list_focus();
@@ -244,6 +243,9 @@ impl Kagan {
         if !disabled {
             door = door
                 .on_action(cx.listener(|_, _: &ActivateRow, window, cx| {
+                    window.dispatch_action(Box::new(ToggleSidebar), cx);
+                }))
+                .on_action(cx.listener(|_, _: &EnterRow, window, cx| {
                     window.dispatch_action(Box::new(ToggleSidebar), cx);
                 }))
                 .on_click(cx.listener(|_, _, window, cx| {
@@ -320,18 +322,24 @@ impl Kagan {
             (Some((line, ..)), false) => format!("hidden, {line}").into(),
             (None, false) => "hidden".into(),
         };
-        let tip = if self.in_settings() {
-            "Settings hides the panels. Close Settings to see them."
+        let tip: String = if self.in_settings() {
+            "Settings hides the panels. Close Settings to see them.".into()
         } else if nothing {
-            "Panels belong to a thread. Open one to see its changes and questions."
+            "Panels belong to a thread. Open one to see its changes and questions.".into()
         } else if open {
-            "Hide panels  ⌘⌥B"
+            crate::kagan::controls::tip("Hide panels", &ToggleRightSidebar, cx)
         } else if waiting > 0 {
-            "A question waits for you. Show panels  ⌘⌥B."
+            format!(
+                "A question waits for you. {}.",
+                crate::kagan::controls::tip("Show panels", &ToggleRightSidebar, cx)
+            )
         } else if changed > 0 {
-            "This thread has changed files. Show panels  ⌘⌥B."
+            format!(
+                "This thread has changed files. {}.",
+                crate::kagan::controls::tip("Show panels", &ToggleRightSidebar, cx)
+            )
         } else {
-            "Panels  ⌘⌥B"
+            crate::kagan::controls::tip("Panels", &ToggleRightSidebar, cx)
         };
         let facts = Facts {
             role: Role::Button,
@@ -340,7 +348,7 @@ impl Kagan {
             disabled,
             selected: Some(open),
             focus: Some(self.right.toggle_focus.clone()),
-            hint: Some(tip.into()),
+            hint: Some(tip.clone().into()),
         };
         let toggle = cx.listener(|this, _: &gpui::ClickEvent, window, cx| {
             this.toggle_right(&ToggleRightSidebar, window, cx);
@@ -350,7 +358,7 @@ impl Kagan {
             IconName::PanelRight,
             "Panels",
         )
-        .tooltip(tip)
+        .tooltip(tip.clone())
         .focus(&self.right.toggle_focus)
         .when(open, design::IconButton::selected)
         .when(disabled, |button| button.disabled(tip))

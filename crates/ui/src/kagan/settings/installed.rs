@@ -233,11 +233,17 @@ fn form_row(kagan: &Kagan, cx: &mut Context<Kagan>) -> Row {
                 .text_size(gpui::px(crate::theme::type_body(cx)))
                 .small(),
         );
+    let empty = kagan.plugins.source.read(cx).value().trim().is_empty();
     let install =
         design::Button::primary("plugin-install", "Install").on_click(move |_, window, cx| {
             window.focus(&field, cx);
             window.dispatch_action(Box::new(InstallPlugin), cx);
         });
+    let install = if empty {
+        install.disabled("Choose a plugin folder or git address first.")
+    } else {
+        install
+    };
     let choose = design::Button::secondary("plugin-choose-folder", "Choose…")
         .on_click(cx.listener(|this, _, _, cx| this.choose_plugin_folder(cx)));
     Row {

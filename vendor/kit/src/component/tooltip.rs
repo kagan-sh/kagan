@@ -84,7 +84,6 @@ impl Render for Tooltip {
                 .m_3()
                 .bg(cx.theme().tokens.popover)
                 .text_color(cx.theme().popover_foreground)
-                .bg(cx.theme().tokens.popover)
                 .border_1()
                 .border_color(cx.theme().border)
                 .shadow_md()
@@ -92,7 +91,7 @@ impl Render for Tooltip {
                 .justify_between()
                 .py_0p5()
                 .px_2()
-                .text_sm()
+                .text_size(px(13.))
                 .gap_3()
                 .refine_style(&self.style)
                 .map(|this| {
@@ -158,6 +157,10 @@ fn render_tooltip(
             motion.borrow_mut().drawn_size = Some(bounds.size);
         }
     };
+    if cx.reduce_motion() {
+        let view = div().child(content_view);
+        return view.on_prepaint(record_size).into_any_element();
+    }
 
     match transition {
         BaseTooltipTransition::Switch {

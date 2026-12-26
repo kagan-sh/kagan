@@ -1,7 +1,8 @@
 use crate::kagan::sidebar::state::{
-    HeightsKey, Kind, Layout, Row, RowCache, Shows, ShowsKey, Sidebar,
+    HeightsKey, Kind, Layout, PROJECT_ROW, Row, RowCache, Shows, ShowsKey, Sidebar, THREAD_ROW,
 };
 use crate::kagan::sidebar::tree::sidebar_rows;
+use std::collections::BTreeSet;
 use std::rc::Rc;
 
 use crate::theme::{SpaceStep, control_height, space};
@@ -41,11 +42,25 @@ pub(super) fn rows_and_layout(
         && cache.heights == heights
     {
         let rows: &mut Vec<Row> = Rc::make_mut(&mut cache.rows);
-        refresh_indicators(rows, cx);
+        if sidebar.indicators_dirty {
+            refresh_indicators(rows, cx);
+            sidebar.indicators_dirty = false;
+        }
         return Rc::clone(&cache.rows);
     }
     let rows = Rc::new(sidebar_rows(sidebar, shows, cx));
+    sidebar.indicators_dirty = false;
     sidebar.layout = Layout::new(&rows, cx);
+    let live: BTreeSet<String> = sidebar
+        .layout
+        .ids()
+        .map(str::to_owned)
+        .chain(sidebar.tail_order.iter().cloned())
+        .collect();
+    sidebar.row_focus.retain(|id, _| {
+        let list_row = id.starts_with(PROJECT_ROW) || id.starts_with(THREAD_ROW);
+        !list_row || live.contains(id)
+    });
     let missing: Vec<String> = sidebar
         .layout
         .ids()

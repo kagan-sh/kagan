@@ -67,12 +67,18 @@ pub(super) fn body(
         .child(prompt(open, window, cx))
         .child(foot(open, cx));
     if let Some(automation) = &open.automation {
-        body =
-            body.child(super::runs::timeline(automation, &threads(cx), cx))
-                .child(all_runs_toggle(open, cx))
-                .children(open.runs.then(|| {
-                    super::runs::all_runs(automation, &threads(cx), &view.runs_opens, cx)
-                }));
+        let sidebar_threads = crate::HostClient::global(cx).sidebar(cx).threads;
+        let threads: super::runs::ThreadIndex = sidebar_threads
+            .iter()
+            .map(|thread| (&thread.id, thread))
+            .collect();
+        body = body
+            .child(super::runs::timeline(automation, &threads, cx))
+            .child(all_runs_toggle(open, cx))
+            .children(
+                open.runs
+                    .then(|| super::runs::all_runs(automation, &threads, &view.runs_opens, cx)),
+            );
     }
     body.into_any_element()
 }
@@ -96,10 +102,6 @@ fn summary(
         .text_color(cx.theme().muted_foreground)
         .child(text)
         .into_any_element()
-}
-
-fn threads(cx: &gpui::App) -> Vec<kg_domain::Thread> {
-    crate::HostClient::global(cx).sidebar(cx).threads
 }
 
 // `Automations /` and the project: a door back to the list, and the project a draft runs in.

@@ -773,6 +773,22 @@ fn a_saved_prompt_key_cannot_take_a_fixed_key(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn the_keyboard_page_lists_each_plugin_command_once(cx: &mut TestAppContext) {
+    let (window, _data) = keyboard_with_navigator(cx);
+    for command in [
+        "show", "probe", "panel", "project", "clash", "chord", "prefixed",
+    ] {
+        let id = format!("shortcut-plugin-dev.kagan.navigator-{command}");
+        assert!(present(cx, window, &id), "{id} is missing");
+        assert!(aria_label(cx, window, &id).is_some(), "{id} has no label");
+    }
+    assert_eq!(
+        aria_label(cx, window, "shortcut-plugin-dev.kagan.navigator-show").as_deref(),
+        Some(super::keycap("secondary-alt-y").as_str())
+    );
+}
+
+#[gpui::test]
 fn a_plugin_command_key_is_not_offered_as_a_take(cx: &mut TestAppContext) {
     let (window, _data) = keyboard_with_navigator(cx);
     record(cx, window, "NewThread");

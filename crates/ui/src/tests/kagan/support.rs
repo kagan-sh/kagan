@@ -875,13 +875,11 @@ fn grid_report(cx: &mut TestAppContext, kagan: &Entity<Kagan>) -> String {
     })
 }
 
-// In a short window the controls below the fields sit below the fold, so a person scrolls the form to
-// its end; the delta is far past any form's height so the scroll always reaches the bottom.
-pub(in crate::tests) fn scroll_form_to_end(cx: &mut TestAppContext, window: AnyWindowHandle) {
+pub(in crate::tests) fn scroll_to_end(cx: &mut TestAppContext, window: AnyWindowHandle, id: &str) {
     cx.update_window(window, |_, window, cx| {
         crate::ui_dispatch::scroll_within(
             window,
-            &ElementId::Name("start-fields".into()),
+            &ElementId::Name(id.into()),
             None,
             gpui::ScrollDelta::Pixels(gpui::point(gpui::px(0.), gpui::px(-10_000.))),
             cx,
@@ -890,6 +888,12 @@ pub(in crate::tests) fn scroll_form_to_end(cx: &mut TestAppContext, window: AnyW
     })
     .unwrap();
     cx.run_until_parked();
+}
+
+// In a short window the controls below the fields sit below the fold, so a person scrolls the form to
+// its end; the delta is far past any form's height so the scroll always reaches the bottom.
+pub(in crate::tests) fn scroll_form_to_end(cx: &mut TestAppContext, window: AnyWindowHandle) {
+    scroll_to_end(cx, window, "start-fields");
 }
 
 // A form taller than the window: the top of the page, where its heading and sentence are.

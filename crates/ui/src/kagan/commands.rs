@@ -147,6 +147,7 @@ impl Kagan {
                 list.failed = None;
                 list.menu = None;
                 list.search = Task::ready(());
+                list.catalog = None;
                 list
             }
             None => CommandList {
@@ -162,6 +163,7 @@ impl Kagan {
                 failed: None,
                 search: Task::ready(()),
                 menu: None,
+                catalog: None,
             },
         };
         window.focus(&list.query.read(cx).focus_handle(cx), cx);
@@ -170,6 +172,13 @@ impl Kagan {
                 .update(cx, |state, cx| state.set_selected_index(None, window, cx));
         }
         self.commands = Some(list);
+        if mode == Mode::Commands {
+            let keymap = crate::HostClient::global(cx).keymap(cx);
+            let groups = catalog::entries(self, "", &keymap, cx);
+            if let Some(list) = self.commands.as_mut() {
+                list.catalog = Some((String::new(), groups));
+            }
+        }
         if mode == Mode::Saved {
             self.search_saved("", window, cx);
         }
@@ -190,7 +199,15 @@ impl Kagan {
         match list.mode {
             Mode::Threads => self.find_threads(&text, window, cx),
             Mode::Saved => self.search_saved(&text, window, cx),
-            Mode::Commands | Mode::Sheet => cx.notify(),
+            Mode::Commands => {
+                let keymap = crate::HostClient::global(cx).keymap(cx);
+                let groups = catalog::entries(self, &text, &keymap, cx);
+                if let Some(list) = self.commands.as_mut() {
+                    list.catalog = Some((text, groups));
+                }
+                cx.notify();
+            }
+            Mode::Sheet => cx.notify(),
         }
     }
 
@@ -350,7 +367,7 @@ pub(super) fn layer(
             Content::List(Box::new(command), page)
         }
         Mode::Threads => {
-            let (command, page) = search::threads(list, this, cx);
+            let (command, page) = search::threads(kagan, list, this, cx);
             Content::List(Box::new(command), page)
         }
         Mode::Saved => saved::view(list, &this, window, cx),

@@ -87,7 +87,7 @@ pub(in crate::tests) use support::{
     count_repaints, decline_install, dispatch_key, draw_frame, git, grid_text, host_grid, input,
     next_approval, open_change, open_fold, open_manage_plugins, open_panel_menu, open_settings,
     pending, refresh_thread, reopen, reveal_chat, run_child, run_hidden_child, run_in_project,
-    run_program, run_thread, screen_text, scroll_form_to_end, scroll_form_to_start,
+    run_program, run_thread, screen_text, scroll_form_to_end, scroll_form_to_start, scroll_to_end,
     scroll_transcript, set_preference, setup, show_panels, terminal_focused, terminal_run,
     thread_record, thread_status, type_command_search, ui, wait_for_output,
     wait_for_plugin_loading, wait_for_screen, wait_until_reporting, yes_no_options, yes_option,

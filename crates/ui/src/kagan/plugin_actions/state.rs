@@ -26,6 +26,7 @@ pub(in crate::kagan) struct Plugins {
     pub(super) load: Task<()>,
     pub(super) ops: Vec<Task<()>>,
     pub(super) _index_watch: Subscription,
+    pub(super) _source_watch: Subscription,
 }
 
 actions!(

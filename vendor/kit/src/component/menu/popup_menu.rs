@@ -1280,13 +1280,13 @@ impl PopupMenu {
         let clickable = item.is_clickable();
 
         let (item_height, radius) = match self.size {
-            Size::Small => (rems(1.25), options.radius.half()),
-            _ => (rems(1.625), options.radius),
+            Size::Small => (px(20.), options.radius.half()),
+            _ => (px(28.), options.radius),
         };
 
         let this = MenuItemElement::new(ix)
             .relative()
-            .text_sm()
+            .text_size(px(13.))
             .py_0()
             .px(INNER_PADDING)
             .rounded(radius)
@@ -1340,7 +1340,7 @@ impl PopupMenu {
                 .p_0()
                 .my_0p5()
                 .mx_neg_1()
-                .border_b(px(2.))
+                .border_b_1()
                 .border_color(cx.theme().border)
                 .disabled(true),
             PopupMenuItem::Label(label) => {

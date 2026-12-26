@@ -61,6 +61,8 @@ pub(crate) struct ThemeState {
     pub(super) plugins_changed: Option<Subscription>,
     pub(super) load: Task<()>,
     pub(super) fonts_load: Task<()>,
+    pub(super) loading: bool,
+    pub(super) reload_after_load: bool,
 }
 
 pub(super) struct ThemeOwner(pub(super) Entity<ThemeState>);

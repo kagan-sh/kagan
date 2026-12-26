@@ -24,18 +24,18 @@ impl Drop for Armed {
     }
 }
 
-fn open_folder(path: &Path) -> std::io::Result<Folder> {
+pub(crate) fn open_folder(path: &Path) -> std::io::Result<Folder> {
     let root = root_handle(path)?;
     Folder::open(&root, Path::new(""), path)
 }
 
 #[cfg(not(windows))]
-fn root_handle(path: &Path) -> std::io::Result<std::fs::File> {
+pub(crate) fn root_handle(path: &Path) -> std::io::Result<std::fs::File> {
     std::fs::File::open(path)
 }
 
 #[cfg(windows)]
-fn root_handle(path: &Path) -> std::io::Result<std::fs::File> {
+pub(crate) fn root_handle(path: &Path) -> std::io::Result<std::fs::File> {
     use std::os::windows::fs::OpenOptionsExt as _;
     const FILE_FLAG_BACKUP_SEMANTICS: u32 = 0x0200_0000;
     std::fs::OpenOptions::new()

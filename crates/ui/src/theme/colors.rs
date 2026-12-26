@@ -238,7 +238,7 @@ pub(super) fn config(file: &ThemeFile, mode: ThemeMode, families: &Families) -> 
     project!(p.failed => danger, danger_hover, danger_active, chart_bearish);
     project!(p.working => success, success_hover, success_active, chart_bullish);
     project!(p.bg => warning_foreground, danger_foreground, success_foreground);
-    colors.overlay = Some(format!("{}cc", p.bg.hex()).into());
+    colors.overlay = Some(format!("{}{:02x}", p.bg.hex(), super::tokens::SCRIM_ALPHA_BYTE).into());
     let syntax = highlight(file, mode);
     let mut highlight = HighlightThemeStyle::default();
     highlight.status.clone_from(&syntax.style.status);

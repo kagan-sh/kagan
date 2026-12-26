@@ -1,16 +1,27 @@
 use super::chord;
 use crate::kagan::screen_read;
 
-use gpui::{AppContext as _, TestAppContext};
+use gpui::{AnyWindowHandle, AppContext as _, TestAppContext};
 use kg_core::Workspace;
-use kg_domain::{Op, ProjectId, ThreadOp};
+use kg_domain::{KeymapOp, Op, ProjectId, ThreadOp};
 
 use crate::kagan::actions::{ArchiveThread, FocusSidebar, TogglePinned, ToggleSidebar};
 
 use super::{
-    click, focused_of, label, open, pending, press_key, run_child, run_shell, selected_of,
+    click, focused_of, hint_of, label, open, pending, press_key, run_child, run_shell, selected_of,
     show_panels, shows, thread_record, wait_until,
 };
+
+fn focus_by_tab(cx: &mut TestAppContext, window: AnyWindowHandle, id: &str) -> bool {
+    for _ in 0..80 {
+        if focused_of(cx, window, id) == Some(true) {
+            return true;
+        }
+        cx.simulate_keystrokes(window, "tab");
+        cx.run_until_parked();
+    }
+    false
+}
 
 fn two_threads_focused(
     cx: &mut TestAppContext,
@@ -236,6 +247,110 @@ fn tab_walks_from_archived_to_the_foots_doors(cx: &mut TestAppContext) {
     wait_until(cx, |cx| shows(cx, window, "plugins-shelf"));
     press_key(cx, window, "escape");
     assert_eq!(focused_of(cx, window, "plugins-door"), Some(true));
+}
+
+#[gpui::test]
+fn enter_activates_the_list_doors_and_up_leaves_add_project(cx: &mut TestAppContext) {
+    let (kagan, window, _data) = open(cx);
+    assert!(focus_by_tab(cx, window, "sidebar-new-thread"));
+    cx.simulate_keystrokes(window, "enter");
+    cx.run_until_parked();
+    assert_eq!(
+        cx.update(|cx| screen_read::start_project(kagan.read(cx))),
+        Some(ProjectId("prj_kagan".into())),
+        "Enter on New thread did not open the form"
+    );
+    press_key(cx, window, "escape");
+    cx.run_until_parked();
+
+    assert!(focus_by_tab(cx, window, "sidebar-search"));
+    cx.simulate_keystrokes(window, "enter");
+    cx.run_until_parked();
+    assert!(
+        shows(cx, window, "command-list"),
+        "Enter on Search threads opened no list"
+    );
+    press_key(cx, window, "escape");
+    cx.run_until_parked();
+
+    crate::tests::sidebar::layout::focus_row(cx, window, "sidebar-list-options");
+    press_key(cx, window, "f6");
+    assert!(
+        crate::tests::sidebar::layout::tab_to(cx, window, "left-sidebar-toggle"),
+        "Tab never reached the list toggle"
+    );
+    cx.simulate_keystrokes(window, "enter");
+    cx.run_until_parked();
+    assert!(
+        !shows(cx, window, "sidebar-new-thread"),
+        "Enter on the list toggle did not hide the list"
+    );
+}
+
+#[gpui::test]
+fn up_from_add_project_returns_to_the_list(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let _thread = run_shell(cx);
+    cx.simulate_keystrokes(window, &chord("FocusSidebar"));
+    cx.run_until_parked();
+    crate::tests::plugin::tab_to(cx, window, "add-project");
+    assert_eq!(focused_of(cx, window, "add-project"), Some(true));
+    press_key(cx, window, "up");
+    cx.run_until_parked();
+    assert_eq!(
+        focused_of(cx, window, "add-project"),
+        Some(false),
+        "Up stayed trapped on Add project"
+    );
+    let on_list_row = cx
+        .update_window(window, |_, window, _| {
+            crate::ui_registry::snapshots(window)
+                .into_iter()
+                .any(|element| {
+                    element.focused == Some(true)
+                        && element.path.last().is_some_and(|id| match id {
+                            gpui::ElementId::Name(name) => {
+                                name.starts_with("project-") || name.starts_with("thread-")
+                            }
+                            _ => false,
+                        })
+                })
+        })
+        .unwrap();
+    assert!(on_list_row, "Up from Add project reached no list row");
+    press_key(cx, window, "down");
+    cx.run_until_parked();
+    assert_eq!(focused_of(cx, window, "add-project"), Some(true));
+}
+
+#[gpui::test]
+fn the_panels_door_tip_follows_the_live_keymap(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let id = run_shell(cx);
+    click(cx, window, &format!("thread-{}", id.0));
+    show_panels(cx, window);
+    let set = |cx: &mut TestAppContext, key: &str| {
+        let task = cx.update(|cx| {
+            Workspace::dispatch(
+                Op::Keymap(KeymapOp::Set {
+                    action: "ToggleRightSidebar".into(),
+                    key: key.into(),
+                    reset: false,
+                    replace: false,
+                }),
+                cx,
+            )
+        });
+        cx.foreground_executor().block_test(task).unwrap();
+        cx.run_until_parked();
+    };
+    set(cx, "f9");
+    let hint = hint_of(cx, window, "right-sidebar-toggle").unwrap_or_default();
+    assert!(hint.contains("F9"), "{hint}");
+    assert!(!hint.contains("⌘⌥B"), "{hint}");
+    set(cx, "f10");
+    let hint = hint_of(cx, window, "right-sidebar-toggle").unwrap_or_default();
+    assert!(hint.contains("F10"), "{hint}");
 }
 
 #[gpui::test]

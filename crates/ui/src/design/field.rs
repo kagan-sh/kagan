@@ -43,6 +43,7 @@ pub(crate) struct Field {
     label: Option<SharedString>,
     note: Option<FieldNote>,
     focused: bool,
+    invalid: bool,
     facts: Option<Facts>,
 }
 
@@ -53,6 +54,7 @@ impl Field {
             label: None,
             note: None,
             focused: false,
+            invalid: false,
             facts: None,
         }
     }
@@ -69,6 +71,11 @@ impl Field {
 
     pub(crate) fn focused(mut self, focused: bool) -> Self {
         self.focused = focused;
+        self
+    }
+
+    pub(crate) fn invalid(mut self, invalid: bool) -> Self {
+        self.invalid = invalid;
         self
     }
 
@@ -121,7 +128,9 @@ impl Field {
                     .rounded(radius)
                     .when(self.focused, gpui::Styled::border_2)
                     .when(!self.focused, gpui::Styled::border_1)
-                    .border_color(if self.focused {
+                    .border_color(if self.invalid {
+                        cx.theme().danger
+                    } else if self.focused {
                         ring
                     } else {
                         cx.theme().border

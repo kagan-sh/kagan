@@ -3,7 +3,7 @@ use std::time::Duration;
 
 use gpui::{
     Animation, AnimationExt as _, AnyElement, App, BoxShadow, Div, ElementId, HighlightStyle, Hsla,
-    IntoElement, ParentElement as _, Styled as _, StyledText, div, px,
+    IntoElement, ParentElement as _, SharedString, Styled as _, StyledText, div, px,
 };
 use kg_kit::component::ActiveTheme as _;
 
@@ -25,18 +25,19 @@ pub(crate) const SETTLE: Duration = Duration::from_millis(150);
 
 pub(crate) fn busy_label(
     id: ElementId,
-    label: String,
+    label: impl Into<SharedString>,
     base: Hsla,
     ink: Hsla,
     cx: &App,
 ) -> AnyElement {
+    let label: SharedString = label.into();
     if cx.reduce_motion() {
         return label.into_any_element();
     }
     StyledText::new(label.clone())
         .with_animation(id, ambient(EMBER_SWEEP), move |_, delta| {
             StyledText::new(label.clone())
-                .with_highlights(ember_highlights(&label, base, ink, delta))
+                .with_highlights(sheen_highlights(&label, base, ink, delta))
         })
         .into_any_element()
 }
@@ -55,6 +56,37 @@ pub(crate) fn sheen_weight(index: usize, count: usize, delta: f32) -> f32 {
     0.5 - 0.5 * (reach * std::f32::consts::PI).cos()
 }
 
+fn sheen_highlights(
+    label: &str,
+    base: Hsla,
+    ink: Hsla,
+    delta: f32,
+) -> Vec<(Range<usize>, HighlightStyle)> {
+    const BUCKETS: f32 = 3.;
+    let count = label.chars().count();
+    let mut runs: Vec<(Range<usize>, HighlightStyle)> = Vec::new();
+    for (index, (start, ch)) in label.char_indices().enumerate() {
+        let weight = sheen_weight(index, count, delta);
+        let step = (weight * BUCKETS).round() / BUCKETS;
+        let color = base
+            .opacity(0.55 + 0.45 * step)
+            .blend(ink.opacity(step * 0.72));
+        let end = start + ch.len_utf8();
+        match runs.last_mut() {
+            Some((range, style)) if style.color == Some(color) => range.end = end,
+            _ => runs.push((
+                start..end,
+                HighlightStyle {
+                    color: Some(color),
+                    ..HighlightStyle::default()
+                },
+            )),
+        }
+    }
+    runs
+}
+
+#[cfg(test)]
 pub(crate) fn ember_highlights(
     label: &str,
     base: Hsla,
@@ -171,3 +203,38 @@ pub(crate) fn settle_row(id: ElementId, row: Div, cx: &App) -> AnyElement {
 }
 
 pub(crate) const SEAL_TURN: Duration = Duration::from_secs(3);
+
+#[cfg(test)]
+mod tests {
+    use super::sheen_highlights;
+    use gpui::Hsla;
+
+    #[test]
+    fn sheen_highlights_coalesce_and_cover_the_label() {
+        let base = Hsla {
+            h: 0.08,
+            s: 0.75,
+            l: 0.5,
+            a: 1.,
+        };
+        let ink = Hsla {
+            h: 0.08,
+            s: 0.75,
+            l: 0.9,
+            a: 1.,
+        };
+        let text = "Thinking about it…";
+        for delta in [0.0, 0.25, 0.5, 0.75, 1.0] {
+            let runs = sheen_highlights(text, base, ink, delta);
+            assert!(runs.len() <= 7, "runs stay bounded: {}", runs.len());
+            let mut covered = 0;
+            for (range, style) in runs {
+                assert_eq!(range.start, covered);
+                assert!(text.is_char_boundary(range.end));
+                assert!(style.color.is_some());
+                covered = range.end;
+            }
+            assert_eq!(covered, text.len());
+        }
+    }
+}

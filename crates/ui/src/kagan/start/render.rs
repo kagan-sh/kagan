@@ -6,7 +6,7 @@ use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, AppContext as _, Context, Focusable as _, Half as _, InteractiveElement as _,
     IntoElement, ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _,
-    Window, div, px, relative,
+    Window, div, px,
 };
 use kg_domain::{Op, OpResult, ProjectId, ProjectKind, ProjectOp};
 use kg_kit::component::ActiveTheme as _;
@@ -391,25 +391,14 @@ fn cancel_control(window: &mut Window, cx: &mut Context<Kagan>) -> AnyElement {
         .items_center()
         .child(design::control_label("Cancel", cx))
         .children(cancel_key.map(|_| {
-            // The word, not the platform's escape glyph, in the cap `Kbd` draws.
             div()
                 .id("cancel-key")
                 .ui_container()
                 .aria_label("esc")
-                .py(px(fixed::GAP_TIGHT))
-                .px(px(space(SpaceStep::Xs, cx)))
-                .min_w(px(fixed::PILL))
-                .text_center()
                 .rounded(cx.theme().radius.half())
-                .line_height(relative(1.))
-                .text_xs()
-                .whitespace_normal()
-                .flex_shrink_0()
-                .text_color(cx.theme().muted_foreground)
-                .bg(cx.theme().tokens.muted)
                 .border_1()
                 .border_color(cx.theme().border)
-                .child("esc")
+                .child(Kbd::label("esc"))
         }));
     design::Button::quiet("start-cancel", "Cancel")
         .height(design::Height::Form)

@@ -100,15 +100,20 @@ impl Page {
             return Some(format!("{at}-{}", row.id));
         }
         let open = self.open.as_ref()?;
-        let fields = [
+        let mut fields: Vec<(String, FocusHandle)> = vec![
             ("automation-back", open.edit.back_focus.clone()),
+            ("automation-project", open.edit.project_focus.clone()),
             ("automation-name", open.edit.name.read(cx).focus_handle(cx)),
             ("automation-when-kind", open.edit.kind_focus.clone()),
             ("automation-when", open.edit.value.read(cx).focus_handle(cx)),
+            ("automation-hour", open.edit.hour_focus.clone()),
+            ("automation-minute", open.edit.minute_focus.clone()),
+            ("automation-minutes", open.edit.minutes_focus.clone()),
             (
                 "automation-program",
                 open.edit.program.read(cx).focus_handle(cx),
             ),
+            ("automation-program", open.edit.program_focus.clone()),
             (
                 "automation-program-pick",
                 open.edit.program_pick_focus.clone(),
@@ -123,7 +128,20 @@ impl Page {
             ("automation-save", open.edit.save_focus.clone()),
             ("automation-cancel", open.edit.cancel_focus.clone()),
             ("automation-all-runs", open.edit.runs_focus.clone()),
-        ];
+        ]
+        .into_iter()
+        .map(|(id, handle)| (id.to_owned(), handle))
+        .collect();
+        if let Some(automation) = &open.automation {
+            fields.push((
+                format!("automation-pause-{}", automation.id),
+                open.edit.switch_focus.clone(),
+            ));
+            fields.push((
+                format!("automation-menu-{}", automation.id),
+                open.edit.menu_focus.clone(),
+            ));
+        }
         if let Some(id) = self
             .runs_opens
             .iter()
@@ -136,6 +154,6 @@ impl Page {
         fields
             .into_iter()
             .find(|(_, handle)| *handle == focus || handle.contains(&focus, window))
-            .map(|(id, _)| id.to_owned())
+            .map(|(id, _)| id)
     }
 }

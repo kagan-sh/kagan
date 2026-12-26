@@ -1,6 +1,6 @@
 use crate::kagan::commands::state::SearchThreads;
 use crate::kagan::sidebar::state::{
-    ActivateRow, EnterRow, Kind, Layout, Row, Shows, Sidebar, Span,
+    ActivateRow, EnterRow, FocusNextRow, FocusPreviousRow, Kind, Layout, Row, Shows, Sidebar, Span,
 };
 use std::ops::Range;
 
@@ -43,9 +43,22 @@ pub(in crate::kagan) fn list(
     let thread_scroll = sidebar.thread_scroll.clone();
     let lines = thread_lines(&rows, visible, sidebar, window, cx);
     let tail = tail(sidebar, window, cx);
+    let shelf_open = sidebar.shelf.is_some();
     v_flex()
         .id("sidebar-pane")
         .track_focus(sidebar.focus())
+        .when(!shelf_open, |pane| {
+            pane.on_action(cx.listener(|this, _: &FocusPreviousRow, window, cx| {
+                if this.holds_focus(window, cx) {
+                    this.focus_row(false, window, cx);
+                }
+            }))
+            .on_action(cx.listener(|this, _: &FocusNextRow, window, cx| {
+                if this.holds_focus(window, cx) {
+                    this.focus_row(true, window, cx);
+                }
+            }))
+        })
         .size_full()
         // The column holds the list and its own navigation: the threads are the list inside it,
         // and the foot is a toolbar beside them.
@@ -155,6 +168,9 @@ fn top_row(
                 .on_action(cx.listener(|_, _: &ActivateRow, window, cx| {
                     window.dispatch_action(Box::new(crate::kagan::actions::NewThread), cx);
                 }))
+                .on_action(cx.listener(|_, _: &EnterRow, window, cx| {
+                    window.dispatch_action(Box::new(crate::kagan::actions::NewThread), cx);
+                }))
                 .on_click(|_, window, cx| {
                     window.dispatch_action(Box::new(crate::kagan::actions::NewThread), cx);
                 })
@@ -171,6 +187,9 @@ fn top_row(
                 .track_focus(&crate::design::tab_stop(window, cx, "search-threads-focus"))
                 .key_context("SidebarRow")
                 .on_action(cx.listener(|_, _: &ActivateRow, window, cx| {
+                    window.dispatch_action(Box::new(SearchThreads), cx);
+                }))
+                .on_action(cx.listener(|_, _: &EnterRow, window, cx| {
                     window.dispatch_action(Box::new(SearchThreads), cx);
                 }))
                 .on_click(|_, window, cx| {

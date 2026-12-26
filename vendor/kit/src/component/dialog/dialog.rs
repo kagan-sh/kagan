@@ -379,14 +379,14 @@ fn dialog_shadow(delta: f32) -> Vec<BoxShadow> {
         BoxShadow {
             color: hsla(0., 0., 0., 0.1 * delta),
             offset: point(px(0.), px(20.)),
-            blur_radius: px(25.),
+            blur_radius: px(12.5),
             spread_radius: px(-5.),
             inset: false,
         },
         BoxShadow {
             color: hsla(0., 0., 0., 0.1 * delta),
             offset: point(px(0.), px(8.)),
-            blur_radius: px(10.),
+            blur_radius: px(5.),
             spread_radius: px(-6.),
             inset: false,
         },

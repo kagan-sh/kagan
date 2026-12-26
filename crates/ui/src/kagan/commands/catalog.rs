@@ -22,6 +22,7 @@ use crate::kagan::screen::state::Shown;
 use crate::theme::{SpaceScale as _, SpaceStep, TypeScale as _, space};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
+use kg_domain::Keymap;
 
 pub(super) fn commands(
     kagan: &Kagan,
@@ -31,9 +32,12 @@ pub(super) fn commands(
     cx: &mut Context<Kagan>,
 ) -> (Command, usize) {
     let query = list.query.read(cx).value().to_string();
-    let groups = entries(kagan, &query, cx);
-    let back = list.back.clone().unwrap_or_else(|| kagan.focus.clone());
     let keymap = crate::HostClient::global(cx).keymap(cx);
+    let groups = match list.catalog.as_ref() {
+        Some((cached, groups)) if *cached == query => Vec::clone(groups),
+        _ => entries(kagan, &query, &keymap, cx),
+    };
+    let back = list.back.clone().unwrap_or_else(|| kagan.focus.clone());
     let open =
         crate::kagan::chord::chord_for("OpenCommandList", &keymap, kg_domain::KeyPlatform::host());
     // Built from the rows the field leaves, because the kit confirms by the drawn row's path.
@@ -55,14 +59,7 @@ pub(super) fn commands(
         })
         .collect();
     let page = page_rows(heights.iter().copied());
-    let fade = if 24. * f32::from(u16::try_from(groups.len()).unwrap_or(u16::MAX))
-        + heights.iter().sum::<f32>()
-        > pages::COMMAND_HEIGHT
-    {
-        design::overlay::Fade::Cut
-    } else {
-        design::overlay::Fade::None
-    };
+    let fade = design::overlay::list_fade(groups.len(), heights.iter().copied());
     let command =
         groups
             .into_iter()
@@ -130,14 +127,17 @@ pub(super) fn holds<'a>(
     label: &str,
     words: impl IntoIterator<Item = &'a str>,
 ) -> bool {
+    holds_folded(&query.to_lowercase(), label, words)
+}
+
+fn holds_folded<'a>(query: &str, label: &str, words: impl IntoIterator<Item = &'a str>) -> bool {
     if query.is_empty() {
         return true;
     }
-    let query = query.to_lowercase();
-    label.to_lowercase().contains(&query)
+    label.to_lowercase().contains(query)
         || words
             .into_iter()
-            .any(|word| word.to_lowercase().contains(&query))
+            .any(|word| word.to_lowercase().contains(query))
 }
 
 pub(super) fn strokes(chord: &str) -> Vec<gpui::Keystroke> {
@@ -250,7 +250,13 @@ fn why_off(when: ShortcutWhen, kagan: &Kagan, cx: &App) -> Option<&'static str> 
     }
 }
 
-fn entries(kagan: &Kagan, query: &str, cx: &mut Context<Kagan>) -> Vec<(String, Vec<Entry>)> {
+pub(super) fn entries(
+    kagan: &Kagan,
+    query: &str,
+    keymap: &Keymap,
+    cx: &mut Context<Kagan>,
+) -> Vec<(String, Vec<Entry>)> {
+    let query = query.to_lowercase();
     let thread = kagan.shown_thread(cx).is_some();
     let project = kagan.shown_project(cx).is_some();
     let mut groups: Vec<(String, Vec<Entry>)> = GROUPS
@@ -274,13 +280,12 @@ fn entries(kagan: &Kagan, query: &str, cx: &mut Context<Kagan>) -> Vec<(String, 
             });
         }
     };
-    let keymap = crate::HostClient::global(cx).keymap(cx);
     let platform = kg_domain::KeyPlatform::host();
     for shortcut in SHORTCUTS {
         let Ok(action) = cx.build_action(shortcut.action, None) else {
             continue;
         };
-        let chord = crate::kagan::chord::chord_for(shortcut.name, &keymap, platform);
+        let chord = crate::kagan::chord::chord_for(shortcut.name, keymap, platform);
         add(
             shortcut.command_group.title(),
             shortcut.name,
@@ -316,6 +321,26 @@ fn entries(kagan: &Kagan, query: &str, cx: &mut Context<Kagan>) -> Vec<(String, 
         Run::Op(Rc::new(Op::Plugin(PluginOp::Start))),
         None,
     );
+    push_plugin_commands(&mut groups, thread, project, cx);
+    add_doors(&mut groups, cx);
+    groups.retain_mut(|(_, entries)| {
+        entries.retain(|entry| {
+            holds_folded(
+                &query,
+                &entry.label,
+                entry.plugin.iter().map(String::as_str),
+            )
+        });
+        !entries.is_empty()
+    });
+    groups
+}
+fn push_plugin_commands(
+    groups: &mut Vec<(String, Vec<Entry>)>,
+    thread: bool,
+    project: bool,
+    cx: &App,
+) {
     for (plugin, name, commands) in crate::kagan::settings::plugin_commands(cx) {
         let refused = crate::plugins::refused(cx);
         let entries = commands
@@ -342,13 +367,8 @@ fn entries(kagan: &Kagan, query: &str, cx: &mut Context<Kagan>) -> Vec<(String, 
             .collect();
         groups.push((name, entries));
     }
-    add_doors(&mut groups, cx);
-    groups.retain_mut(|(_, entries)| {
-        entries.retain(|entry| holds(query, &entry.label, entry.plugin.iter().map(String::as_str)));
-        !entries.is_empty()
-    });
-    groups
 }
+
 // Every plugin door is a row under its plugin's group, so two keys find it.
 fn add_doors(groups: &mut Vec<(String, Vec<Entry>)>, cx: &App) {
     for item in crate::kagan::surface::doors(cx) {
@@ -451,4 +471,17 @@ fn menu_keys() -> [Keyless; 8] {
             Rc::new(Quit),
         ),
     ]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{holds, holds_folded};
+
+    #[test]
+    fn holds_matches_ignoring_case_and_empty_queries() {
+        assert!(holds("", "Anything", std::iter::empty()));
+        assert!(holds_folded("alpha tool", "Alpha tool", std::iter::empty()));
+        assert!(!holds_folded("beta", "Alpha tool", std::iter::empty()));
+        assert!(holds("ALPHA", "Alpha tool", std::iter::empty()));
+    }
 }
