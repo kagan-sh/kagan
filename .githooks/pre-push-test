@@ -427,7 +427,7 @@ grep -q 'cargo install ast-grep' "$LOG.err" || fail "missing ast-grep install co
 AST_GREP_VERSION=0.51.3
 
 new_repo
-printf '%s\n' 'fn ready() {}' >> "$repo/crates/ui/src/lib.rs"
+printf '%s\n' 'fn ready() {}' >> "$repo/crates/domain/src/lib.rs"
 commit 'fix: ready'
 run_ready
 expect 0 "plain ready"
@@ -454,6 +454,20 @@ grep -F -q "the body needs the line: $cost_line" "$LOG.err" ||
 printf '%s\n' "$cost_line" >> "$body"
 run_ready "$body"
 expect 0 "a body with the Cost line"
+
+new_repo
+printf '%s\n' 'fn ui_body() {}' >> "$repo/crates/ui/src/lib.rs"
+commit 'fix: ui body'
+body=$tmp/ui-body.md
+printf '%s\n' '## What' 'Changed a thing.' '' '## Why' 'Because.' '' \
+  '## Notes' 'Screens: threads' '' "$cost_line" > "$body"
+run_ready "$body"
+expect 1 "a UI body without a screenshot"
+grep -F -q 'embedded screenshot in the PR body' "$LOG.err" ||
+  fail "missing embedded screenshot message: $(cat "$LOG.err")"
+printf '%s\n' '![after](https://github.com/user-attachments/assets/12345678-1234-1234-1234-123456789abc)' >> "$body"
+run_ready "$body"
+expect 0 "a UI body with a screenshot"
 
 new_repo
 git -C "$repo" update-ref -d refs/remotes/origin/main
