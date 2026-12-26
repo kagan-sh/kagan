@@ -292,6 +292,28 @@ pub(in crate::tests) fn border_at_row(
     .unwrap()
 }
 
+/// Asserts a chosen row on a card wears the card's quiet fill and edge.
+pub(in crate::tests) fn chosen_card_row_stands_out(
+    cx: &mut TestAppContext,
+    window: AnyWindowHandle,
+    name: &str,
+) {
+    let (fill, edge, card) = cx.update(|cx| {
+        let theme = cx.theme();
+        (theme.background, theme.muted_foreground, theme.popover)
+    });
+    assert_ne!(fill, card, "the chosen fill matches the popover card");
+    assert_ne!(edge, card, "the chosen edge matches the popover card");
+    assert!(
+        quad_at_row(cx, window, name, fill),
+        "{name} does not wear the chosen fill"
+    );
+    assert!(
+        border_at_row(cx, window, name, edge),
+        "{name} does not wear the chosen edge"
+    );
+}
+
 pub(in crate::tests) fn highlighted_at(
     cx: &mut TestAppContext,
     window: AnyWindowHandle,

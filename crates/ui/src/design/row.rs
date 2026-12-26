@@ -78,7 +78,7 @@ impl Row {
         let transparent = cx.theme().transparent;
         let (fill, edge) = if self.selected {
             if self.surface == Surface::Card {
-                super::choice::colors(cx)
+                (cx.theme().background, cx.theme().muted_foreground)
             } else {
                 (cx.theme().sidebar_accent, transparent)
             }

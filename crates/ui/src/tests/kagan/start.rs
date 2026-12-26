@@ -9,7 +9,7 @@ use kg_core::Workspace;
 use kg_domain::{EnvironmentProvider, ProjectId, ThreadId, ThreadStatus};
 #[cfg(unix)]
 use kg_domain::{InteractionOption, Op, ProjectOp};
-use kg_kit::component::ActiveTheme as _;
+use kg_kit::component::{ActiveTheme as _, ThemeMode};
 
 use crate::kagan::Kagan;
 use crate::kagan::actions::{NewThread, StopThread};
@@ -22,15 +22,17 @@ use serde_json::json;
 #[cfg(unix)]
 use super::filled_with;
 use super::{
-    add_project, border_at_row, bounds_found as bounds, choose_project_folder, click, commit_setup,
-    committed_repo, environment_of, focused_name, git, label, open, open_fold,
-    open_plain_folder_form, quad_at_row, run_shell, scroll_form_to_end, scroll_form_to_start,
-    selected_of, set_preference, set_program, setup, shell, shown, shows, start_plugin,
-    start_worktree_thread, thread_record, thread_status, value_of, wait_until,
+    add_project, border_at_row, bounds_found as bounds, choose_project_folder,
+    chosen_card_row_stands_out, click, commit_setup, committed_repo, environment_of, focused_name,
+    git, label, open, open_fold, open_plain_folder_form, quad_at_row, run_shell,
+    scroll_form_to_end, scroll_form_to_start, selected_of, set_preference, set_program, setup,
+    shell, shown, shows, start_plugin, start_worktree_thread, thread_record, thread_status,
+    value_of, wait_until,
 };
 use crate::tests::app::picker::open_programs;
 #[cfg(unix)]
 use crate::tests::app::picker::{fixture_programs, start_in_plain_folder};
+use crate::theme::follow_system;
 
 #[gpui::test]
 fn stop_ends_the_program(cx: &mut TestAppContext) {
@@ -370,9 +372,13 @@ fn project_picker_rows_and_search_sit_on_the_popover_chrome(cx: &mut TestAppCont
     );
 }
 
-#[gpui::test]
-fn the_keyboard_cursor_row_stands_out_on_the_project_picker_card(cx: &mut TestAppContext) {
+fn keyboard_cursor_row_stands_out_on_the_project_picker_card(
+    cx: &mut TestAppContext,
+    mode: ThemeMode,
+) {
     let (_kagan, window, data) = open(cx);
+    cx.update(|cx| follow_system(mode, cx));
+    cx.run_until_parked();
     let folder = data.path().join("picker-cursor");
     std::fs::create_dir_all(&folder).unwrap();
     let _project = add_project(cx, &folder);
@@ -394,24 +400,7 @@ fn the_keyboard_cursor_row_stands_out_on_the_project_picker_card(cx: &mut TestAp
     press_key(cx, window, "down");
     let row = format!("start-project-pick-{}", next.0);
     wait_until(cx, |cx| selected_of(cx, window, &row) == Some(true));
-    let (fill, edge, card) = cx.update(|cx| {
-        let theme = cx.theme();
-        let (fill, edge) = if theme.mode.is_dark() {
-            (theme.secondary, theme.border)
-        } else {
-            (theme.background, theme.muted_foreground)
-        };
-        (fill, edge, theme.popover)
-    });
-    assert_ne!(edge, card, "the chosen edge matches the popover card");
-    assert!(
-        quad_at_row(cx, window, &row, fill),
-        "the keyboard-selected row does not wear the chosen fill"
-    );
-    assert!(
-        border_at_row(cx, window, &row, edge),
-        "the keyboard-selected row does not wear the chosen edge"
-    );
+    chosen_card_row_stands_out(cx, window, &row);
     let current = bounds(cx, window, "start-project-pick-prj_kagan-row-title").unwrap();
     let selected = bounds(cx, window, &format!("{row}-row-title")).unwrap();
     assert!(
@@ -420,6 +409,18 @@ fn the_keyboard_cursor_row_stands_out_on_the_project_picker_card(cx: &mut TestAp
         current.0,
         selected.0
     );
+}
+
+#[gpui::test]
+fn the_keyboard_cursor_row_stands_out_on_the_project_picker_card(cx: &mut TestAppContext) {
+    keyboard_cursor_row_stands_out_on_the_project_picker_card(cx, ThemeMode::Light);
+}
+
+#[gpui::test]
+fn the_keyboard_cursor_row_stands_out_on_the_project_picker_card_in_dark_mode(
+    cx: &mut TestAppContext,
+) {
+    keyboard_cursor_row_stands_out_on_the_project_picker_card(cx, ThemeMode::Dark);
 }
 
 #[gpui::test]
