@@ -18,6 +18,14 @@ use crate::ui_registry::Facts;
 
 pub(super) const SEARCH_DEBOUNCE: Duration = Duration::from_millis(120);
 
+pub(super) fn wait_for(query: &str) -> Duration {
+    if query.is_empty() {
+        Duration::ZERO
+    } else {
+        SEARCH_DEBOUNCE
+    }
+}
+
 impl Kagan {
     fn open_found(&mut self, found: Found, window: &mut Window, cx: &mut Context<Self>) {
         if self.close_commands(window, cx).is_none() {
@@ -70,21 +78,7 @@ impl Kagan {
             limit: Some(SEARCH_DEFAULT),
             archived: true,
         });
-        let now = cx.background_executor().now();
-        let rapid = !query.is_empty()
-            && list.last_query.as_deref() != Some(query)
-            && list
-                .last_search
-                .is_some_and(|at| now.saturating_duration_since(at) < SEARCH_DEBOUNCE);
-        if !query.is_empty() {
-            list.last_search = Some(now);
-        }
-        list.last_query = Some(query.to_owned());
-        let wait = if rapid {
-            SEARCH_DEBOUNCE
-        } else {
-            Duration::ZERO
-        };
+        let wait = wait_for(query);
         // Replacing the task drops the search it waits on, so an older query stops there.
         list.search = cx.spawn_in(window, async move |this, cx| {
             if !wait.is_zero() {

@@ -23,8 +23,8 @@ use super::{
     cell_point, host_dimensions, press, release, run_program, selection, shown_row, thread_status,
 };
 use super::{
-    click, focused_of, grid_text, open, run_shell, shows, thread_record, wait_for_screen,
-    wait_until,
+    click, focused_of, grid_text, install_navigator, open, open_with_plugins_then, plugin_log,
+    run_shell, shows, thread_record, wait_for_screen, wait_until,
 };
 
 #[test]
@@ -117,11 +117,11 @@ fn the_saved_prompts_key_opens_the_list_inside_a_panel(cx: &mut TestAppContext) 
     let _ = kagan;
 }
 
-fn set_new_thread_key(cx: &mut TestAppContext, key: &str) {
+fn set_key(cx: &mut TestAppContext, action: &str, key: &str) {
     let set = cx.update(|cx| {
         Workspace::dispatch(
             Op::Keymap(KeymapOp::Set {
-                action: "NewThread".into(),
+                action: action.into(),
                 key: key.into(),
                 reset: false,
                 replace: false,
@@ -131,6 +131,28 @@ fn set_new_thread_key(cx: &mut TestAppContext, key: &str) {
     });
     cx.foreground_executor().block_test(set).unwrap();
     cx.run_until_parked();
+}
+
+fn set_new_thread_key(cx: &mut TestAppContext, key: &str) {
+    set_key(cx, "NewThread", key);
+}
+
+#[gpui::test]
+fn an_unrelated_rebind_does_not_report_a_plugin_conflict_again(cx: &mut TestAppContext) {
+    let (_kagan, _window, _data) = open_with_plugins_then(cx, install_navigator);
+    cx.run_until_parked();
+    let conflict = "command clash is not bound to";
+    let before = plugin_log(cx, "dev.kagan.navigator")
+        .matches(conflict)
+        .count();
+    assert_eq!(before, 1, "the first conflict was not reported once");
+    for key in ["f8", "f9"] {
+        set_key(cx, "StopThread", key);
+    }
+    let after = plugin_log(cx, "dev.kagan.navigator")
+        .matches(conflict)
+        .count();
+    assert_eq!(after, 1, "an unrelated rebind repeated the conflict log");
 }
 
 #[gpui::test]

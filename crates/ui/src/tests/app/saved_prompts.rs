@@ -24,8 +24,15 @@ fn outcome(cx: &mut TestAppContext, op: Op) -> Result<OpResult, OpError> {
     result
 }
 
+fn settle_search(cx: &mut TestAppContext) {
+    cx.executor()
+        .advance_clock(std::time::Duration::from_millis(200));
+    cx.run_until_parked();
+}
+
 fn query(cx: &mut TestAppContext, window: AnyWindowHandle, kagan: &Entity<Kagan>, text: &str) {
     crate::tests::kagan::type_command_search(cx, window, kagan, text);
+    settle_search(cx);
 }
 
 fn add(cx: &mut TestAppContext, title: &str, body: &str) -> SavedPrompt {
@@ -96,6 +103,7 @@ fn the_command_list_opens_saved_prompts_and_can_search_star_delete_and_add(
     wait_until(cx, |cx| shows(cx, window, &star));
     click(cx, window, &star);
     cx.run_until_parked();
+    settle_search(cx);
     assert_eq!(
         value_of(cx, window, &format!("saved-prompt-star-{}", other.id.0)).as_deref(),
         Some("starred")
@@ -137,6 +145,7 @@ fn cancelling_a_draft_restores_the_search(cx: &mut TestAppContext) {
     click(cx, window, "saved-prompt-title");
     cx.simulate_keystrokes(window, "escape");
     cx.run_until_parked();
+    settle_search(cx);
     assert_eq!(
         value_of(cx, window, "command-search"),
         Some("Morning".to_owned()),

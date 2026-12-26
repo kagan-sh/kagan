@@ -1,18 +1,9 @@
 use crate::kagan::sidebar::state::{
-    HeightsKey, Kind, Layout, Row, RowCache, Shows, ShowsKey, Sidebar,
+    HeightsKey, Kind, Layout, PROJECT_ROW, Row, RowCache, Shows, ShowsKey, Sidebar, THREAD_ROW,
 };
 use crate::kagan::sidebar::tree::sidebar_rows;
 use std::collections::BTreeSet;
 use std::rc::Rc;
-
-const FIXED_ROWS: [&str; 6] = [
-    "add-project",
-    "archived",
-    "automations-door",
-    "skills-door",
-    "plugins-door",
-    "settings-door",
-];
 
 use crate::theme::{SpaceStep, control_height, space};
 use gpui::{App, SharedString, Window};
@@ -60,13 +51,16 @@ pub(super) fn rows_and_layout(
     let rows = Rc::new(sidebar_rows(sidebar, shows, cx));
     sidebar.indicators_dirty = false;
     sidebar.layout = Layout::new(&rows, cx);
-    let keep: BTreeSet<String> = sidebar
+    let live: BTreeSet<String> = sidebar
         .layout
         .ids()
         .map(str::to_owned)
-        .chain(FIXED_ROWS.into_iter().map(str::to_owned))
+        .chain(sidebar.tail_order.iter().cloned())
         .collect();
-    sidebar.row_focus.retain(|id, _| keep.contains(id));
+    sidebar.row_focus.retain(|id, _| {
+        let list_row = id.starts_with(PROJECT_ROW) || id.starts_with(THREAD_ROW);
+        !list_row || live.contains(id)
+    });
     let missing: Vec<String> = sidebar
         .layout
         .ids()

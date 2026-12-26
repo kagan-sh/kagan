@@ -148,8 +148,6 @@ impl Kagan {
                 list.menu = None;
                 list.search = Task::ready(());
                 list.catalog = None;
-                list.last_search = None;
-                list.last_query = None;
                 list
             }
             None => CommandList {
@@ -166,8 +164,6 @@ impl Kagan {
                 search: Task::ready(()),
                 menu: None,
                 catalog: None,
-                last_search: None,
-                last_query: None,
             },
         };
         window.focus(&list.query.read(cx).focus_handle(cx), cx);
@@ -209,6 +205,7 @@ impl Kagan {
                 if let Some(list) = self.commands.as_mut() {
                     list.catalog = Some((text, groups));
                 }
+                cx.notify();
             }
             Mode::Sheet => cx.notify(),
         }

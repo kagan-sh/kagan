@@ -1467,6 +1467,93 @@ fn tab_on_an_empty_page_reaches_its_action_and_close(cx: &mut TestAppContext) {
 // C31: Tab rings inside the page and wraps through Close; the list behind it never takes the
 // keyboard, so Enter can never switch a thread under the page. The header's action is a stop, so
 // a control the page draws is never skipped.
+fn scroll_automations_to_bottom(cx: &mut TestAppContext, window: gpui::AnyWindowHandle) {
+    crate::tests::kagan::scroll_to_end(cx, window, "automations-scroll");
+}
+
+fn assert_in_view(cx: &mut TestAppContext, window: gpui::AnyWindowHandle, id: &str) {
+    let field = bounds_of(cx, window, id);
+    let viewport = bounds_of(cx, window, "automations-scroll");
+    assert!(
+        field.top() >= viewport.top() && field.bottom() <= viewport.bottom(),
+        "{id} is outside the viewport: {field:?} in {viewport:?}"
+    );
+}
+
+#[gpui::test]
+fn tab_to_the_new_automation_fields_reveals_each_missing_control(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    cx.run_until_parked();
+    cx.simulate_window_resize(window, gpui::size(gpui::px(1120.), gpui::px(280.)));
+    cx.run_until_parked();
+    open_page(cx, None);
+    click(cx, window, "automation-new");
+    cx.run_until_parked();
+    redraw(cx, window);
+    let targets = [
+        "automation-project",
+        "automation-hour",
+        "automation-minute",
+        "automation-program",
+    ];
+    let mut seen = Vec::new();
+    for _ in 0..16 {
+        scroll_automations_to_bottom(cx, window);
+        cx.simulate_keystrokes(window, "tab");
+        cx.run_until_parked();
+        redraw(cx, window);
+        for target in targets {
+            if focused_of(cx, window, target) == Some(true) && !seen.contains(&target) {
+                if target != "automation-project" {
+                    assert_in_view(cx, window, target);
+                }
+                seen.push(target);
+            }
+        }
+        if seen.len() == targets.len() {
+            break;
+        }
+    }
+    assert_eq!(
+        seen.len(),
+        targets.len(),
+        "Tab never reached every new automation field: {seen:?}"
+    );
+}
+
+#[gpui::test]
+fn tab_on_an_open_automation_reveals_its_header_and_interval(cx: &mut TestAppContext) {
+    let (window, _data, id) = open_morning_page(cx);
+    cx.simulate_window_resize(window, gpui::size(gpui::px(1120.), gpui::px(280.)));
+    cx.run_until_parked();
+    click(cx, window, &format!("automation-{id}"));
+    cx.run_until_parked();
+    redraw(cx, window);
+    let menu = format!("automation-menu-{id}");
+    let switch = format!("automation-pause-{id}");
+    cx.simulate_keystrokes(window, "shift-tab");
+    cx.run_until_parked();
+    redraw(cx, window);
+    assert_eq!(focused_of(cx, window, &menu), Some(true));
+    cx.simulate_keystrokes(window, "shift-tab");
+    cx.run_until_parked();
+    redraw(cx, window);
+    assert_eq!(focused_of(cx, window, &switch), Some(true));
+    let mut reached_minutes = false;
+    for _ in 0..6 {
+        scroll_automations_to_bottom(cx, window);
+        cx.simulate_keystrokes(window, "tab");
+        cx.run_until_parked();
+        redraw(cx, window);
+        if focused_of(cx, window, "automation-minutes") == Some(true) {
+            assert_in_view(cx, window, "automation-minutes");
+            reached_minutes = true;
+            break;
+        }
+    }
+    assert!(reached_minutes, "Tab never reached the interval field");
+}
+
 #[gpui::test]
 fn tab_wraps_inside_the_page_and_reaches_close(cx: &mut TestAppContext) {
     let (window, _data, id) = open_morning_page(cx);

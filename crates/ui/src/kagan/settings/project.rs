@@ -320,6 +320,7 @@ impl Kagan {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Entity<Page> {
+        let already_project = matches!(self.screen.current(), Center::Project { .. });
         let covered = match self.screen.current() {
             Center::Settings => Some(Center::Settings),
             Center::Work(_) => None,
@@ -331,7 +332,7 @@ impl Kagan {
             },
             _ => self.screen.lay_aside(),
         };
-        if !matches!(self.screen.current(), Center::Project { .. }) {
+        if !already_project {
             self.screen.remember_center(window, cx);
         }
         let page = cx.new(|cx| Page::new(project, window, cx));

@@ -17,7 +17,7 @@ use std::{
 
 pub(in crate::kagan) const PLUGINS_DOOR: &str = "plugins-door";
 
-const THREAD_ROW: &str = "thread-";
+pub(in crate::kagan) const THREAD_ROW: &str = "thread-";
 
 pub(in crate::kagan) const PROJECT_ROW: &str = "project-";
 

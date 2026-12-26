@@ -15,6 +15,24 @@ use crate::tests::plugin::{insert_plugin, install_plugin, plugin};
 const PREFS: &str = "dev.test.prefs";
 
 #[gpui::test]
+fn the_install_button_waits_for_a_source(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open_with_plugins_then(cx, |_| {});
+    cx.run_until_parked();
+    open_settings(cx, window);
+    click(cx, window, "settings-section-installed");
+    click(cx, window, "plugin-install-open");
+    cx.run_until_parked();
+    assert_eq!(disabled(cx, window, "plugin-install"), Some(true));
+    click(cx, window, "plugin-source");
+    cx.simulate_input(window, "feat/");
+    cx.run_until_parked();
+    assert_eq!(disabled(cx, window, "plugin-install"), Some(false));
+    cx.simulate_keystrokes(window, "backspace backspace backspace backspace backspace");
+    cx.run_until_parked();
+    assert_eq!(disabled(cx, window, "plugin-install"), Some(true));
+}
+
+#[gpui::test]
 fn installed_names_what_a_plugin_adds_and_the_two_ways_to_get_one(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     open_settings(cx, window);
@@ -241,15 +259,21 @@ fn a_folder_row_does_not_update_from_its_key(cx: &mut TestAppContext) {
     assert_eq!(before, after);
 }
 
-#[gpui::test]
-fn a_git_plugin_offers_update_and_a_new_power_waits_in_settings(cx: &mut TestAppContext) {
+fn git_repo_with_plugin() -> (tempfile::TempDir, String) {
     let repo = tempfile::tempdir().unwrap();
     git(repo.path(), &["init", "--quiet", "--initial-branch=main"]);
     write_git_plugin(repo.path(), false);
     git(repo.path(), &["add", "."]);
     git(repo.path(), &["commit", "--quiet", "-m", "one"]);
     let source = format!("git:{}@main", repo.path().display());
-    let (_kagan, window, _data) = open_with_plugins_then(cx, |_| {});
+    (repo, source)
+}
+
+fn installed_git_plugin(
+    cx: &mut TestAppContext,
+) -> (AnyWindowHandle, tempfile::TempDir, tempfile::TempDir) {
+    let (repo, source) = git_repo_with_plugin();
+    let (_kagan, window, data) = open_with_plugins_then(cx, |_| {});
     cx.run_until_parked();
     open_settings(cx, window);
     click(cx, window, "settings-section-installed");
@@ -266,6 +290,32 @@ fn a_git_plugin_offers_update_and_a_new_power_waits_in_settings(cx: &mut TestApp
     cx.run_until_parked();
     approve_waiting(cx);
     cx.foreground_executor().block_test(installing).unwrap();
+    cx.run_until_parked();
+    (window, data, repo)
+}
+
+#[gpui::test]
+fn update_all_keeps_its_outcome_note_after_the_follow_up_check(cx: &mut TestAppContext) {
+    let (window, _data, repo) = installed_git_plugin(cx);
+
+    write_git_plugin(repo.path(), true);
+    git(repo.path(), &["commit", "--quiet", "-am", "two"]);
+    click(cx, window, "plugin-updates-check");
+    wait_until(cx, |cx| present(cx, window, "plugin-updates-all"));
+    click(cx, window, "plugin-updates-all");
+    wait_until(cx, |cx| {
+        present(cx, window, "plugin-updates-check")
+            && disabled(cx, window, "plugin-updates-check") == Some(false)
+            && aria_label(cx, window, "setting-row-plugin-updates-note")
+                .is_some_and(|note| note.contains("needs approval"))
+    });
+    let note = aria_label(cx, window, "setting-row-plugin-updates-note").unwrap_or_default();
+    assert!(note.contains("needs approval"), "{note:?}");
+}
+
+#[gpui::test]
+fn a_git_plugin_offers_update_and_a_new_power_waits_in_settings(cx: &mut TestAppContext) {
+    let (window, _data, repo) = installed_git_plugin(cx);
     click(cx, window, "plugin-details-dev.example.git");
     assert!(present(cx, window, "plugin-update-dev.example.git"));
     click(cx, window, "plugin-row-dev.example.git");

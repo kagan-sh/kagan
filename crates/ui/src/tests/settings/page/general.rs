@@ -10,7 +10,7 @@ use super::{
 };
 use crate::tests::kagan::{
     click, focused_of, open, open_settings, open_with_plugins_then, present, role_of, run_shell,
-    selected_of, shows, value_of,
+    selected_of, set_preference, shows, value_of, wait_until,
 };
 use crate::tests::settings::open_plugin_section;
 
@@ -289,6 +289,68 @@ fn the_archive_age_limit_is_off_until_the_person_turns_it_on(cx: &mut TestAppCon
         note.contains("1 to 3650"),
         "the note names the range: {note}"
     );
+}
+
+#[gpui::test]
+fn a_bad_branch_prefix_says_so_while_typing(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    open_settings(cx, window);
+    click(cx, window, "settings-section-general");
+    click(cx, window, "branch-prefix");
+    cx.simulate_input(window, "bad prefix");
+    cx.run_until_parked();
+    let note = aria_label(cx, window, "setting-row-branch-prefix-note").unwrap_or_default();
+    assert!(note.starts_with("Not a valid branch start."), "{note:?}");
+}
+
+#[gpui::test]
+fn clearing_the_archive_age_says_it_is_not_saved(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    open_settings(cx, window);
+    click(cx, window, "settings-section-general");
+    let field = "delete-archived-days";
+    click(cx, window, field);
+    cx.simulate_keystrokes(window, "secondary-a");
+    cx.simulate_keystrokes(window, "backspace");
+    cx.run_until_parked();
+    assert_eq!(value_of(cx, window, field), Some(String::new()));
+    let note = aria_label(cx, window, "setting-row-archived-cleanup-note").unwrap_or_default();
+    assert!(note.starts_with("Not saved."), "{note:?}");
+    assert!(note.contains("1 to 3650"), "{note:?}");
+}
+
+#[gpui::test]
+fn a_workspace_change_keeps_a_focused_text_edit_and_syncs_when_blurred(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    open_settings(cx, window);
+    click(cx, window, "settings-section-general");
+    click(cx, window, "branch-prefix");
+    cx.simulate_input(window, "draft");
+    cx.run_until_parked();
+    assert_eq!(value_of(cx, window, "branch-prefix"), Some("draft".into()));
+    for _ in 0..3 {
+        cx.update(|cx| {
+            Workspace::global(cx).update(cx, |_, cx| {
+                cx.emit(kg_core::WorkspaceEvent::Changed);
+            });
+        });
+        cx.run_until_parked();
+    }
+    assert_eq!(
+        value_of(cx, window, "branch-prefix"),
+        Some("draft".into()),
+        "a workspace change clobbered the focused edit"
+    );
+    click(cx, window, "settings-search");
+    set_preference(cx, "branch-prefix", json!("fix-"));
+    cx.update(|cx| {
+        Workspace::global(cx).update(cx, |_, cx| {
+            cx.emit(kg_core::WorkspaceEvent::Changed);
+        });
+    });
+    wait_until(cx, |cx| {
+        value_of(cx, window, "branch-prefix") == Some("fix-".into())
+    });
 }
 
 #[gpui::test]

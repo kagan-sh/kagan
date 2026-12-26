@@ -42,13 +42,18 @@ impl Plugins {
                 cx.notify();
             }
         });
+        let source =
+            cx.new(|cx| InputState::new(window, cx).placeholder("Folder path or git:<url>@<ref>"));
+        let source_watch = cx.subscribe(&source, |_, _, event: &InputEvent, cx| {
+            if matches!(event, InputEvent::Change) {
+                cx.notify();
+            }
+        });
         Self {
             updates: None,
             note: None,
             busy: false,
-            source: cx.new(|cx| {
-                InputState::new(window, cx).placeholder("Folder path or git:<url>@<ref>")
-            }),
+            source,
             form: false,
             expanded: None,
             logs: None,
@@ -60,6 +65,7 @@ impl Plugins {
             load: Task::ready(()),
             ops: Vec::new(),
             _index_watch: index_watch,
+            _source_watch: source_watch,
         }
     }
 }

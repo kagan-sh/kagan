@@ -33,8 +33,6 @@ pub(in crate::kagan) struct CommandList {
         kg_domain::SavedPromptId,
     )>,
     pub(super) catalog: Option<Catalog>,
-    pub(super) last_search: Option<std::time::Instant>,
-    pub(super) last_query: Option<String>,
 }
 
 actions!(

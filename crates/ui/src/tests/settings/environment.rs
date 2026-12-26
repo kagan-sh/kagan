@@ -1,16 +1,17 @@
 #[cfg(unix)]
 use gpui::Role;
-use gpui::TestAppContext;
+use gpui::{AppContext as _, TestAppContext};
 use kg_core::Workspace;
 use kg_domain::{
     EnvOp, Op, OpError, OpResult, ProjectId, ProjectOp, SettingsOp, UI_PERSON_ONLY, UiOp,
 };
 
-use crate::tests::kagan::{
-    click, label, open, open_settings, present, selected_of, ui, wait_until,
-};
+use crate::kagan::screen_read;
 #[cfg(unix)]
-use crate::tests::kagan::{role_of, shows};
+use crate::tests::kagan::role_of;
+use crate::tests::kagan::{
+    add_project, click, label, open, open_settings, present, selected_of, shows, ui, wait_until,
+};
 
 fn names(cx: &mut TestAppContext, project: Option<&str>) -> Vec<String> {
     let task = cx.update(|cx| {
@@ -138,16 +139,46 @@ fn a_project_page_sets_its_own_variables_and_leaves_the_global_ones(cx: &mut Tes
 }
 
 fn open_project_page(cx: &mut TestAppContext) {
-    cx.update(|cx| {
-        Workspace::dispatch(
-            Op::Settings(SettingsOp::Project {
-                id: ProjectId("prj_kagan".into()),
-            }),
-            cx,
-        )
-    })
-    .detach();
+    open_project_page_id(cx, &ProjectId("prj_kagan".into()));
+}
+
+fn open_project_page_id(cx: &mut TestAppContext, id: &ProjectId) {
+    cx.update(|cx| Workspace::dispatch(Op::Settings(SettingsOp::Project { id: id.clone() }), cx))
+        .detach();
     cx.run_until_parked();
+}
+
+#[gpui::test]
+fn switching_project_pages_returns_to_settings_with_its_center_focus(cx: &mut TestAppContext) {
+    let (kagan, window, data) = open(cx);
+    let folder = data.path().join("second-project");
+    std::fs::create_dir_all(&folder).unwrap();
+    let second = add_project(cx, &folder);
+    cx.run_until_parked();
+    open_settings(cx, window);
+    cx.run_until_parked();
+    let settings_focus = cx
+        .update_window(window, |_, window, _| {
+            crate::ui_registry::find(window, &gpui::ElementId::Name("settings-sections".into()))
+                .and_then(|element| element.focus)
+        })
+        .unwrap()
+        .expect("the settings list carries a focus handle");
+    open_project_page(cx);
+    assert!(present(cx, window, "project-settings-close"));
+    open_project_page_id(cx, &second.id);
+    assert!(present(cx, window, "project-settings-close"));
+    assert!(
+        cx.update(|cx| screen_read::center_focus_is(kagan.read(cx), &settings_focus)),
+        "switching project pages overwrote the Settings center focus"
+    );
+    cx.simulate_keystrokes(window, "escape");
+    cx.run_until_parked();
+    assert!(shows(cx, window, "settings-page"));
+    assert!(
+        !present(cx, window, "project-settings-close"),
+        "closing the second project page left it drawn"
+    );
 }
 
 #[gpui::test]

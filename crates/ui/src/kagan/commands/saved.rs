@@ -38,22 +38,7 @@ impl Kagan {
         list.state
             .update(cx, |state, cx| state.set_loading(true, window, cx));
         let text = query.to_owned();
-        let now = cx.background_executor().now();
-        let interval = super::search::SEARCH_DEBOUNCE;
-        let rapid = !query.is_empty()
-            && list.last_query.as_deref() != Some(query)
-            && list
-                .last_search
-                .is_some_and(|at| now.saturating_duration_since(at) < interval);
-        if !query.is_empty() {
-            list.last_search = Some(now);
-        }
-        list.last_query = Some(query.to_owned());
-        let wait = if rapid {
-            interval
-        } else {
-            std::time::Duration::ZERO
-        };
+        let wait = super::search::wait_for(query);
         list.search = cx.spawn_in(window, async move |this, cx| {
             if !wait.is_zero() {
                 cx.background_executor().timer(wait).await;

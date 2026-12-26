@@ -1,4 +1,3 @@
-use gpui::prelude::FluentBuilder as _;
 use gpui::{
     App, Context, Focusable as _, IntoElement, ParentElement as _, Styled as _, Window, div, px,
 };
@@ -45,6 +44,7 @@ pub(super) fn branch_group(kagan: &Kagan, window: &Window, cx: &App) -> Group {
     let field = design::Field::new("branch-prefix")
         .facts(Facts::input("Branch prefix", &input, cx))
         .focused(input.focus_handle(cx).is_focused(window))
+        .invalid(!valid)
         .render(
             Input::new(&input)
                 .bordered(false)
@@ -54,15 +54,14 @@ pub(super) fn branch_group(kagan: &Kagan, window: &Window, cx: &App) -> Group {
                 .w(px(forms::BRANCH_PREFIX_WIDTH)),
             cx,
         );
-    let field = div()
-        .w(px(forms::BRANCH_PREFIX_WIDTH))
-        .when(!valid, |frame| frame.border_1().border_color(danger))
-        .child(field);
     let mut prefix = row(
         "branch-prefix",
         "Branch prefix",
         &note,
-        field.into_any_element(),
+        div()
+            .w(px(forms::BRANCH_PREFIX_WIDTH))
+            .child(field)
+            .into_any_element(),
     );
     if !valid {
         prefix.note_content = Some(div().text_color(danger).child(note).into_any_element());

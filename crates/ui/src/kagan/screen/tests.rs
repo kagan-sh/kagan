@@ -39,6 +39,14 @@ pub(crate) fn settings_section(kagan: &Kagan) -> String {
     kagan.settings.section_key()
 }
 
+pub(crate) fn center_focus_is(kagan: &Kagan, focus: &gpui::FocusHandle) -> bool {
+    kagan
+        .screen
+        .center_focus
+        .as_ref()
+        .is_some_and(|weak| weak == focus)
+}
+
 pub(crate) fn terminal_focused(kagan: &Kagan, window: &Window, cx: &App) -> bool {
     match kagan.screen.shown() {
         Shown::Thread(view) => view.read(cx).focused(window),

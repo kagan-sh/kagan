@@ -11,7 +11,7 @@ use kg_core::WorkspaceSnapshot;
 use kg_domain::{EnvironmentId, EnvironmentProvider, ProjectId, Thread, ThreadId};
 use kg_kit::component::v_flex;
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 struct CachedRow {
     index: usize,
@@ -110,6 +110,7 @@ fn build_filtered(
         });
         total += height;
     }
+    let mut active = HashSet::new();
     for (position, row) in rows.iter_mut().enumerate() {
         row.base = stops.len();
         let thread = &threads[row.index];
@@ -124,8 +125,17 @@ fn build_filtered(
         for name in names {
             stops.push(handle(id, &name, cx));
             stop_rows.push(position);
+            active.insert(name);
         }
     }
+    HANDLES.with(|handles| {
+        let mut handles = handles.borrow_mut();
+        if let Some((seen, map)) = handles.as_mut()
+            && *seen == id
+        {
+            map.retain(|name, _| active.contains(name));
+        }
+    });
     Filtered {
         query: query.to_owned(),
         row_height: row.to_bits(),
@@ -191,7 +201,9 @@ fn visible_rows(kagan: &Kagan, window: &Window, cx: &App) -> Option<(Vec<Visible
         if *seen != id {
             return None;
         }
-        let start = filtered.rows.partition_point(|row| row.top < lower);
+        let start = filtered
+            .rows
+            .partition_point(|row| row.top + row.height < lower);
         let end = filtered.rows.partition_point(|row| row.top < upper);
         let mut visible = Vec::with_capacity(end.saturating_sub(start));
         for row in filtered
@@ -310,11 +322,11 @@ pub(in crate::kagan) fn body(
     cx: &mut Context<Kagan>,
 ) -> AnyElement {
     let Some(threads) = listed else {
-        FILTERED.with(|cache| *cache.borrow_mut() = None);
+        clear_cache();
         return div().into_any_element();
     };
     if threads.is_empty() {
-        FILTERED.with(|cache| *cache.borrow_mut() = None);
+        clear_cache();
         return archived_empty(
             "No archived threads.",
             "Archive a thread from its menu; Restore brings it back.",
@@ -352,6 +364,11 @@ fn failed_removals(snapshot: &WorkspaceSnapshot) -> HashMap<&EnvironmentId, &str
         .collect()
 }
 
+fn clear_cache() {
+    FILTERED.with(|cache| *cache.borrow_mut() = None);
+    HANDLES.with(|handles| *handles.borrow_mut() = None);
+}
+
 pub(in crate::kagan) fn stops(kagan: &Kagan) -> Vec<FocusHandle> {
     let id = kagan.archived.entity_id();
     FILTERED.with(|cache| {
@@ -371,7 +388,10 @@ pub(in crate::kagan) fn reveal(
 ) -> bool {
     let Some((top, height)) = FILTERED.with(|cache| {
         let cache = cache.borrow();
-        let (_, filtered) = cache.as_ref()?;
+        let (seen, filtered) = cache.as_ref()?;
+        if *seen != kagan.archived.entity_id() {
+            return None;
+        }
         let stop = filtered.stops.iter().position(|handle| handle == focus)?;
         let row = *filtered.stop_rows.get(stop)?;
         let entry = filtered.rows.get(row)?;
