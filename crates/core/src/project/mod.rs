@@ -121,10 +121,7 @@ pub(crate) async fn remove(
     let question = format!("{subject} from kagan? The folder stays on disk.");
     handle.approve(None, requester, question, "Remove").await?;
     let threads = threads.into_iter().map(|thread| thread.id).collect();
-    let submitted = handle.update(|workspace, _| {
-        workspace.submit(crate::workspace::Request::RemoveProject { id, threads })
-    })?;
-    submitted.await
+    handle.submit_remove_project(id, threads).await
 }
 
 pub(crate) async fn remove_project(
@@ -132,8 +129,7 @@ pub(crate) async fn remove_project(
     id: ProjectId,
     mut expected: Vec<kg_domain::ThreadId>,
 ) -> Result<kg_domain::OpResult> {
-    let (database, removing) =
-        handle.update(|workspace, _| (workspace.database.clone(), workspace.removing.clone()))?;
+    let database = handle.database()?;
     let lookup = id.clone();
     let (project, threads, environments) = database
         .call(move |store| {
@@ -155,17 +151,16 @@ pub(crate) async fn remove_project(
             "the project's threads changed; remove it again".into(),
         ));
     }
-    if environments
-        .iter()
-        .any(|environment| removing.contains(&environment.id))
-    {
-        return Err(OpError::Invalid(
-            "a worktree is still being removed; try again".into(),
-        ));
-    }
     let worktrees: Vec<_> = environments
         .into_iter()
         .filter(|environment| environment.provider == kg_domain::EnvironmentProvider::Worktree)
+        .collect();
+    let _removing = crate::environment::Removing::take_all(
+        handle,
+        worktrees.iter().map(|environment| environment.id.clone()),
+    )?;
+    let worktrees: Vec<_> = worktrees
+        .into_iter()
         .map(|mut environment| {
             environment.status = kg_domain::EnvironmentStatus::Destroyed;
             environment.retire_at = None;
@@ -180,11 +175,6 @@ pub(crate) async fn remove_project(
             Ok(worktrees)
         })
         .await?;
-    handle.update(|workspace, _| {
-        workspace
-            .removing
-            .extend(worktrees.iter().map(|environment| environment.id.clone()));
-    })?;
     let mut failures = remove_worktrees(handle, &project.path, worktrees).await?;
     let at = handle.time()?;
     let lookup = id.clone();
@@ -221,20 +211,18 @@ async fn remove_worktrees(
     let mut failures = Vec::new();
     for environment in worktrees {
         handle.hold(crate::workspace::Hold::Removal).await;
-        let retirement = crate::environment::Retirement {
-            environment: environment.clone(),
-            project: project.to_path_buf(),
-        };
-        let outcome = crate::environment::remove_folder(handle, retirement).await;
-        if let Err(error) = &outcome {
-            let next = format!(
-                "Commit, delete, or git-ignore them, then run `git worktree remove {}` in the project folder.",
-                environment.path.display()
-            );
-            let reason = crate::environment::removal_refusal(&environment.path, error, &next);
+        let retirement =
+            crate::environment::Retirement::new(environment.clone(), project.to_path_buf());
+        let next = format!(
+            "Commit, delete, or git-ignore them, then run `git worktree remove {}` in the project folder.",
+            environment.path.display()
+        );
+        let (outcome, refusal) = crate::environment::remove_folder(handle, retirement, &next).await;
+        if let Some(reason) = refusal.as_deref() {
             failures.push(format!("{}: {reason}", environment.path.display()));
         }
-        crate::environment::finish_removal(handle, environment, outcome).await?;
+        crate::environment::finish_removal(handle, environment, outcome, refusal.as_deref())
+            .await?;
     }
     Ok(failures)
 }

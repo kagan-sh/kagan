@@ -8,7 +8,7 @@ use crate::common::missing;
 use crate::host::database::Result;
 use crate::workspace::WorkspaceHandle;
 
-use super::{git, provision};
+use super::{Removing, git, provision};
 
 pub(crate) async fn restore(handle: &WorkspaceHandle, thread_id: ThreadId) -> Result<Environment> {
     let database = handle.database()?;
@@ -17,11 +17,7 @@ pub(crate) async fn restore(handle: &WorkspaceHandle, thread_id: ThreadId) -> Re
         .await?
         .environment_id
         .ok_or_else(|| OpError::Invalid("thread has no environment".into()))?;
-    if handle.read(|workspace, _| workspace.removing.contains(&environment_id))? {
-        return Err(OpError::Invalid(
-            "environment is being removed; restore again when removal finishes".into(),
-        ));
-    }
+    let _removing = Removing::take(handle, environment_id.clone())?;
     let lookup = environment_id.clone();
     let (environment, project, others) = database
         .call(move |store| {

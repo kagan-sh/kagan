@@ -147,7 +147,7 @@ impl Workspace {
         Ok(())
     }
 
-    fn finish_preparing(&mut self, project: &ProjectId) {
+    pub(crate) fn finish_preparing(&mut self, project: &ProjectId) {
         let Some(count) = self.preparing_projects.get_mut(project) else {
             return;
         };

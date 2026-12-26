@@ -45,6 +45,7 @@ pub(crate) async fn edit_sent(
     requester: Option<Requester>,
 ) -> Result<OpResult> {
     let record = handle.read_thread(&id, |thread| thread.record.clone())?;
+    handle.refuse_removing_project(&record.project_id)?;
     if record.link != Link::Acp {
         return Err(OpError::Invalid(
             "only a chat message can be edited and rerun".into(),
@@ -71,6 +72,7 @@ pub(crate) async fn edit_sent(
             ));
         }
     }
+    let _preparing = PreparingProject::take(handle, record.project_id.clone())?;
     super::queue::edit_ready(handle, &id)?;
     edit_target(handle, &id, seq, &text).await?;
     let stops = super::queue::hold_for_edit(handle, &id)?;
@@ -349,6 +351,29 @@ async fn fork_start(
     Ok((conversation, next, cursor))
 }
 
+struct PreparingProject {
+    handle: WorkspaceHandle,
+    id: kg_domain::ProjectId,
+}
+
+impl PreparingProject {
+    fn take(handle: &WorkspaceHandle, id: kg_domain::ProjectId) -> Result<Self> {
+        handle.update(|workspace, _| workspace.reserve_preparing(&id))??;
+        Ok(Self {
+            handle: handle.clone(),
+            id,
+        })
+    }
+}
+
+impl Drop for PreparingProject {
+    fn drop(&mut self) {
+        let _ = self
+            .handle
+            .update(|workspace, _| workspace.finish_preparing(&self.id));
+    }
+}
+
 pub(crate) async fn continue_in_new(
     handle: &WorkspaceHandle,
     id: ThreadId,
@@ -356,6 +381,7 @@ pub(crate) async fn continue_in_new(
     title: Option<String>,
 ) -> Result<OpResult> {
     let record = handle.read_thread(&id, |thread| thread.record.clone())?;
+    let _preparing = PreparingProject::take(handle, record.project_id.clone())?;
     if record.link != Link::Acp {
         return Err(OpError::Invalid(
             "only a chat can continue in a new thread".into(),

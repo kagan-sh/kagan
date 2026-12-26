@@ -173,11 +173,19 @@ fn spawn_background_tasks(
 }
 
 async fn serve_requests(weak: WeakWorkspace, incoming: async_channel::Receiver<Envelope>) {
-    while let Ok((request, reply)) = incoming.recv().await {
+    while let Ok(envelope) = incoming.recv().await {
         let Ok(workspace) = weak.upgrade() else {
             break;
         };
-        let result = crate::dispatch::contained(crate::dispatch::handle(&workspace, request)).await;
+        let (request, reply) = match envelope {
+            Envelope::Request(request, reply) => (request, reply),
+            Envelope::RemoveProject { id, threads, reply } => {
+                crate::dispatch::spawn_remove_project(&workspace, id, threads, reply);
+                continue;
+            }
+        };
+        let result =
+            crate::dispatch::contained(crate::dispatch::handle(&workspace, *request)).await;
         let _ = reply.send(result);
     }
 }

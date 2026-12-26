@@ -198,10 +198,10 @@ async fn selected(database: &Database, want: Option<&BTreeSet<ThreadId>>) -> Res
                     let project = store
                         .project(&folder.project_id)?
                         .map(|project| project.path);
-                    folders.push(environment::Retirement {
-                        environment: folder,
-                        project: project.unwrap_or_default(),
-                    });
+                    folders.push(environment::Retirement::new(
+                        folder,
+                        project.unwrap_or_default(),
+                    ));
                 }
             }
             let deletable_ids: BTreeSet<ThreadId> =

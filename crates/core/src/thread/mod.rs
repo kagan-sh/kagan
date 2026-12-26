@@ -382,6 +382,8 @@ async fn move_thread(
         })
         .await?;
     let record = record.ok_or_else(|| missing("thread", &id))?;
+    handle.refuse_removing_project(&record.project_id)?;
+    handle.refuse_removing_project(&project_id)?;
     if record.project_id == project_id {
         return Err(OpError::Invalid(
             "the thread is already in that project".into(),

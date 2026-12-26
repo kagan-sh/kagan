@@ -23,6 +23,7 @@ pub(crate) async fn start_program(
 /// Opening the app calls this for a thread the last process left running.
 pub(crate) async fn start_again(handle: &WorkspaceHandle, id: ThreadId) -> Result<OpResult> {
     let record = handle.read_thread(&id, |thread| thread.record.clone())?;
+    handle.refuse_removing_project(&record.project_id)?;
     if record.archived_at.is_some() {
         return Err(OpError::Invalid(
             "restore the thread before starting it again".into(),
