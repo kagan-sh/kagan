@@ -1,3 +1,4 @@
+use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::ops::Range;
 
@@ -12,19 +13,57 @@ const MAX_LINE: usize = 1000;
 
 type Captures = Vec<(Range<usize>, &'static str)>;
 type Tokens = Vec<(Range<usize>, &'static str)>;
+type LineRuns = Vec<(Range<usize>, HighlightStyle)>;
 
 #[derive(Default)]
 pub(super) struct Syntax {
     lines: BTreeMap<(u8, u32), Captures>,
+    resolved: RefCell<Resolved>,
+}
+
+#[derive(Default)]
+struct Resolved {
+    revision: String,
+    theme: String,
+    lines: BTreeMap<(u8, u32), LineRuns>,
+}
+
+pub(super) struct Paint<'a> {
+    pub(super) theme: &'a HighlightTheme,
+    pub(super) revision: &'a str,
+    pub(super) theme_key: &'a str,
 }
 
 impl Syntax {
     pub(super) fn clear(&mut self) {
         self.lines.clear();
+        *self.resolved.borrow_mut() = Resolved::default();
     }
 
     pub(super) fn spans(&self, side: DiffSide, line: u32) -> &[(Range<usize>, &'static str)] {
         self.lines.get(&key(side, line)).map_or(&[], Vec::as_slice)
+    }
+
+    pub(super) fn styled_line(
+        &self,
+        side: DiffSide,
+        number: u32,
+        text: &str,
+        changed: Option<&Range<usize>>,
+        tint: Option<Hsla>,
+        paint: &Paint<'_>,
+    ) -> StyledText {
+        let mut cache = self.resolved.borrow_mut();
+        if cache.revision != paint.revision || cache.theme != paint.theme_key {
+            cache.lines.clear();
+            paint.revision.clone_into(&mut cache.revision);
+            paint.theme_key.clone_into(&mut cache.theme);
+        }
+        let highlights = cache
+            .lines
+            .entry(key(side, number))
+            .or_insert_with(|| runs(text, self.spans(side, number), changed, tint, paint.theme));
+        StyledText::new(text.to_owned()).with_highlights(highlights.iter().cloned())
     }
 }
 
@@ -51,16 +90,6 @@ pub(super) fn captures(view: &DiffFileView, path: &str, old_path: Option<&str>) 
         );
     }
     syntax
-}
-
-pub(super) fn line(
-    text: &str,
-    spans: &[(Range<usize>, &'static str)],
-    changed: Option<&Range<usize>>,
-    tint: Option<Hsla>,
-    theme: &HighlightTheme,
-) -> StyledText {
-    StyledText::new(text.to_owned()).with_highlights(runs(text, spans, changed, tint, theme))
 }
 
 fn runs(
@@ -307,18 +336,16 @@ fn highlight(language: &str, source: &str) -> Tokens {
     tokenizer::highlight(language, source)
 }
 
-fn resolve(
-    text: &str,
-    spans: &[(Range<usize>, &'static str)],
-    theme: &HighlightTheme,
-) -> Vec<(Range<usize>, HighlightStyle)> {
-    spans
+fn resolve(text: &str, spans: &[(Range<usize>, &'static str)], theme: &HighlightTheme) -> LineRuns {
+    let mut runs: LineRuns = spans
         .iter()
         .filter_map(|(range, name)| {
             let range = fit(text, range)?;
             theme.style(name).map(|style| (range, style))
         })
-        .collect()
+        .collect();
+    runs.sort_by_key(|(range, _)| range.start);
+    runs
 }
 
 fn changed_word(
@@ -339,27 +366,44 @@ fn with_background(
     syntax: &[(Range<usize>, HighlightStyle)],
     changed: Range<usize>,
     background: Hsla,
-) -> Vec<(Range<usize>, HighlightStyle)> {
-    let mut points = vec![0, text.len(), changed.start, changed.end];
-    for (range, _) in syntax {
-        points.push(range.start);
-        points.push(range.end);
-    }
-    points.sort_unstable();
-    points.dedup();
+) -> LineRuns {
     let mut runs = Vec::new();
-    for pair in points.windows(2) {
-        let range = pair[0]..pair[1];
-        let mut style = syntax
-            .iter()
-            .find(|(span, _)| span.start <= range.start && range.end <= span.end)
-            .map_or_default(|(_, style)| *style);
-        if changed.start <= range.start && range.end <= changed.end {
+    let mut cursor = 0;
+    let mut index = 0;
+    while cursor < text.len() {
+        while syntax
+            .get(index)
+            .is_some_and(|(range, _)| range.end <= cursor)
+        {
+            index += 1;
+        }
+        let span = syntax
+            .get(index)
+            .filter(|(range, _)| range.start <= cursor && cursor < range.end);
+        let mut next = text.len();
+        if let Some((range, _)) = syntax.get(index) {
+            if range.start > cursor {
+                next = next.min(range.start);
+            } else if range.end > cursor {
+                next = next.min(range.end);
+            }
+        }
+        if cursor < changed.start {
+            next = next.min(changed.start);
+        } else if cursor < changed.end {
+            next = next.min(changed.end);
+        }
+        if next <= cursor {
+            next = cursor + 1;
+        }
+        let mut style = span.map_or_default(|(_, style)| *style);
+        if changed.start <= cursor && next <= changed.end {
             style.background_color = Some(background);
         }
         if style != HighlightStyle::default() {
-            runs.push((range, style));
+            runs.push((cursor..next, style));
         }
+        cursor = next;
     }
     runs
 }

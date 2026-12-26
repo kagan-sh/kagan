@@ -57,6 +57,12 @@ impl Sidebar {
             .values()
             .any(|focus| focus.contains_focused(window, cx))
     }
+
+    pub(super) fn prune<'a>(&mut self, live: impl IntoIterator<Item = &'a ThreadId>) {
+        let live: std::collections::HashSet<&ThreadId> = live.into_iter().collect();
+        self.parked
+            .retain(|thread, _| thread.as_ref().is_some_and(|id| live.contains(id)));
+    }
 }
 
 pub(crate) fn bindings() -> Vec<KeyBinding> {
@@ -223,3 +229,6 @@ pub(super) mod state;
 use crate::kagan::surface::slot::fills;
 use bar::{tab_bar, tab_body};
 pub(super) use plugin::plugin_body;
+
+#[cfg(test)]
+mod tests;

@@ -5,8 +5,9 @@ use crate::theme::TypeScale as _;
 
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, Context, InteractiveElement as _, IntoElement, ParentElement as _, Role,
-    StatefulInteractiveElement as _, Styled as _, Window, div, px,
+    AnyElement, App, Context, InteractiveElement as _, IntoElement, ListHorizontalSizingBehavior,
+    ParentElement as _, Role, StatefulInteractiveElement as _, Styled as _, Window, div, px,
+    uniform_list,
 };
 use kg_domain::Op;
 use kg_kit::component::input::{Copy, Input, SelectAll};
@@ -18,6 +19,7 @@ use super::{
     ToggleSplit, ToggleViewed, ToggleWrap, change_position,
 };
 use crate::kagan::review::model::{Pane, Review};
+use crate::kagan::review::rows::ReviewRow;
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 impl Kagan {
@@ -265,6 +267,38 @@ impl Kagan {
                 .into_any_element();
         }
         let side_by_side = self.review_side_by_side(cx);
+        if !side_by_side && self.review_virtual_rows(cx) {
+            let count = review.rows.len();
+            let widest = review.widest_row;
+            let render = cx.processor(
+                move |this: &mut Kagan, range: std::ops::Range<usize>, _window, cx| {
+                    let Some(review) = this.screen.review() else {
+                        return Vec::new();
+                    };
+                    range
+                        .filter_map(|index| {
+                            let row = review.rows.get(index)?;
+                            Some(this.review_row(index, row, true, cx))
+                        })
+                        .collect::<Vec<_>>()
+                },
+            );
+            return div()
+                .relative()
+                .size_full()
+                .min_h_0()
+                .child(
+                    uniform_list("review-rows", count, render)
+                        .with_width_from_item(widest)
+                        .with_horizontal_sizing_behavior(
+                            ListHorizontalSizingBehavior::Unconstrained,
+                        )
+                        .track_scroll(&review.list_scroll)
+                        .ui_container()
+                        .size_full(),
+                )
+                .into_any_element();
+        }
         let rows: Vec<AnyElement> = if side_by_side {
             review
                 .split
@@ -277,7 +311,7 @@ impl Kagan {
                 .rows
                 .iter()
                 .enumerate()
-                .map(|(index, row)| self.review_row(index, row, cx))
+                .map(|(index, row)| self.review_row(index, row, false, cx))
                 .collect()
         };
         div()
@@ -301,5 +335,23 @@ impl Kagan {
                     .children(rows),
             )
             .into_any_element()
+    }
+
+    pub(super) fn review_virtual_rows(&self, cx: &App) -> bool {
+        let Some(review) = self.screen.review() else {
+            return false;
+        };
+        !self.layout.review.wrap
+            && !self.review_side_by_side(cx)
+            && !self
+                .review_drafts
+                .has_notes(&review.thread, review.scope, &review.path)
+            && self
+                .agent_annotations
+                .count(&review.thread, review.scope, &review.path)
+                == 0
+            && !review.rows.iter().any(
+                |row| matches!(row, ReviewRow::Fold { lines } if self.collapsed_fold(lines).is_none()),
+            )
     }
 }

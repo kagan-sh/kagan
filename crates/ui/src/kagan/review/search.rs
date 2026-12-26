@@ -13,6 +13,7 @@ impl Kagan {
 
     pub(super) fn search_match(&mut self, next: bool, cx: &mut Context<Self>) {
         let side_by_side = self.review_side_by_side(cx);
+        let virtual_rows = self.review_virtual_rows(cx);
         let Some(review) = self.screen.review_mut() else {
             return;
         };
@@ -49,16 +50,19 @@ impl Kagan {
         let row = matches[at];
         review.match_at = Some(at);
         review.match_row = Some(row);
+        let mut expands = false;
         if let Some(ReviewRow::Fold { lines }) = review.rows.get(row)
             && let Some(line) = lines.first().and_then(|line| line.new.or(line.old))
         {
             review.expanded.insert(line);
+            expands = true;
         }
-        review.scroll.scroll_to_top_of_item(if side_by_side {
-            super::split::split_row_of(&review.rows, row).unwrap_or(row)
+        let row = if side_by_side {
+            super::split::split_row_in(&review.split, row).unwrap_or(row)
         } else {
             row
-        });
+        };
+        review.scroll_to(row, virtual_rows && !expands, true);
         cx.notify();
     }
 }

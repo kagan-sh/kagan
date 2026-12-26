@@ -462,8 +462,17 @@ impl Kagan {
             .gap(gpui::px(space(SpaceStep::Xs, cx)))
             .rounded(cx.theme().radius)
             .type_body(cx)
-            .when(selected, |row| row.bg(cx.theme().secondary))
+            .when(selected, |row| row.bg(cx.theme().list_active))
             .hover(|row| row.bg(cx.theme().list_hover))
+            .child(
+                div()
+                    .w(gpui::px(fixed::KIND_COLUMN))
+                    .type_caption(cx)
+                    .font_family(cx.theme().mono_font_family.clone())
+                    .font_weight(gpui::FontWeight::MEDIUM)
+                    .text_color(cx.theme().muted_foreground)
+                    .child(kind),
+            )
             .child(Self::file_name(file, name, viewed, selected, cx))
             .when(viewed, |row| row.child("✓"))
             .when(annotations > 0, |row| {
@@ -497,15 +506,6 @@ impl Kagan {
                         .child(format!("−{}", file.removed)),
                 )
             })
-            .child(
-                div()
-                    .w(gpui::px(fixed::KIND_COLUMN))
-                    .type_caption(cx)
-                    .font_family(cx.theme().mono_font_family.clone())
-                    .font_weight(gpui::FontWeight::MEDIUM)
-                    .text_color(cx.theme().muted_foreground)
-                    .child(kind),
-            )
             .on_click(cx.listener(move |this, _, window, cx| {
                 if let Some(review) = this.screen.review_mut() {
                     review.tree_focus = Some(path.clone());

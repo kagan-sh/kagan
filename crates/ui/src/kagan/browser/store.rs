@@ -3,7 +3,7 @@ use super::tab::BrowserTab;
 use crate::kagan::Kagan;
 use crate::kagan::browser::state::{Browser, ThreadBrowser};
 use crate::web_page::WebPage;
-use gpui::{App, AppContext as _, Context, Entity, Focusable as _, Window};
+use gpui::{App, AppContext as _, Context, Entity, EntityId, Focusable as _, Window};
 use kg_domain::ThreadId;
 use kg_kit::component::input::{InputEvent, InputState};
 use std::collections::{BTreeSet, HashMap};
@@ -53,16 +53,6 @@ impl Browser {
         self.sessions.contains_key(thread_id)
     }
 
-    pub(super) fn session_for(&self, page: &Entity<WebPage>) -> Option<SessionKey> {
-        if self.scratch.tabs.tab_id_for_page(page).is_some() {
-            return Some(SessionKey::Scratch);
-        }
-        self.sessions
-            .iter()
-            .find(|(_, session)| session.tabs.tab_id_for_page(page).is_some())
-            .map(|(id, _)| SessionKey::Thread(id.clone()))
-    }
-
     pub(super) fn session_mut_for(&mut self, key: &SessionKey) -> Option<&mut ThreadBrowser> {
         match key {
             SessionKey::Thread(id) => {
@@ -73,11 +63,27 @@ impl Browser {
         }
     }
 
-    pub(super) fn follow_page(&mut self, page: &Entity<WebPage>) -> Option<u64> {
-        let key = self.session_for(page)?;
-        let session = self.session_mut_for(&key)?;
-        session.follow = session.follow.wrapping_add(1);
-        Some(session.follow)
+    pub(super) fn find_page(&self, id: EntityId) -> Option<(SessionKey, Entity<WebPage>)> {
+        if let Some(tab) = self
+            .scratch
+            .tabs
+            .index_of_page_id(id)
+            .and_then(|index| self.scratch.tabs.tabs().get(index))
+            && let Some(page) = tab.page.entity_cloned()
+        {
+            return Some((SessionKey::Scratch, page));
+        }
+        for (thread, session) in &self.sessions {
+            if let Some(page) = session
+                .tabs
+                .index_of_page_id(id)
+                .and_then(|index| session.tabs.tabs().get(index))
+                .and_then(|tab| tab.page.entity_cloned())
+            {
+                return Some((SessionKey::Thread(thread.clone()), page));
+            }
+        }
+        None
     }
 
     pub(in crate::kagan) fn tab_mut_for_page(

@@ -785,3 +785,14 @@ fn page_stop_notes_are_plain_and_logs_keep_the_detail() {
         Some(PageStop::Serve(503))
     );
 }
+
+#[gpui::test]
+fn dropping_a_stale_page_removes_it_from_the_pool(cx: &mut gpui::TestAppContext) {
+    let plugin = PluginId("dev.example.stale".into());
+    cx.update(|cx| {
+        testing_page(&plugin, "board", "ui/index.html", "stale-board", true, cx);
+        assert!(mark_stale("stale-board", cx));
+        page_watch::drop_stale(cx);
+        assert!(find(cx, "stale-board").is_none());
+    });
+}

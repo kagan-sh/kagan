@@ -307,6 +307,7 @@ impl Kagan {
             return;
         };
         let side_by_side = self.review_side_by_side(cx);
+        let mut virtual_rows = self.review_virtual_rows(cx);
         let Some(review) = self.screen.review_mut() else {
             return;
         };
@@ -332,6 +333,7 @@ impl Kagan {
         };
         if let Some(key) = fold {
             review.expanded.insert(key);
+            virtual_rows = false;
         }
         review.pending_scroll = None;
         review.cursor = Some((side, line));
@@ -341,7 +343,7 @@ impl Kagan {
         } else {
             row
         };
-        review.scroll.scroll_to_item(row);
+        review.scroll_to(row, virtual_rows, false);
         cx.notify();
     }
 

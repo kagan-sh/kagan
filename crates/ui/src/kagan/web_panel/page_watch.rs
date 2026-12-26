@@ -265,7 +265,9 @@ pub(super) fn drop_stale(cx: &mut App) {
             .collect()
     };
     for index in stale.into_iter().rev() {
-        cx.default_global::<Pages>().pages.remove(index);
+        crate::web_page::conceal_global_at::<String, SlotMeta>(cx, index);
+        let page = cx.default_global::<Pages>().pages.remove(index);
+        super::native::page::close_page(page);
     }
 }
 
