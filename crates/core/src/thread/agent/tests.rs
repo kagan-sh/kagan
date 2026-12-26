@@ -53,6 +53,23 @@ fn the_note_offers_paste_only_to_a_terminal_child() {
     );
 }
 
+#[test]
+fn the_note_puts_kagan_and_installed_plugins_first() {
+    let plain = note_with("thr_1", "", "");
+    assert!(plain.contains("Kagan first"), "{plain}");
+    assert!(plain.contains("installed plugin tools"), "{plain}");
+    assert!(plain.contains("Canvas"), "{plain}");
+    assert!(plain.contains("kg-plugin-commands"), "{plain}");
+    assert!(plain.contains("/tmp/*.html"), "{plain}");
+    assert!(plain.contains("ASCII art"), "{plain}");
+    assert!(plain.contains("system browser"), "{plain}");
+    assert!(plain.contains("kg skill"), "{plain}");
+    assert!(plain.contains("kg theme"), "{plain}");
+    assert!(plain.contains("kg preference"), "{plain}");
+    assert!(plain.contains("kg keymap"), "{plain}");
+    assert!(plain.contains("kg instructions"), "{plain}");
+}
+
 fn line(items: &[&str]) -> Vec<String> {
     items.iter().map(|item| (*item).to_owned()).collect()
 }
