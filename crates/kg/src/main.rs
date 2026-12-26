@@ -359,7 +359,9 @@ fn main() -> ExitCode {
         Err(error) => return refuse(&error),
     };
     match launch_mode(&cli, app::no_app_listening) {
-        LaunchMode::Headless => return finish(app::run_headless(cli.safe_mode, None)),
+        LaunchMode::Headless => {
+            return finish(app::run(kg_ui::Presentation::Window, cli.safe_mode, false));
+        }
         LaunchMode::Offscreen => {
             return finish(app::run(
                 kg_ui::Presentation::Offscreen,
