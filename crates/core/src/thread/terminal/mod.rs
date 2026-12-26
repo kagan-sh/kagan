@@ -1,10 +1,11 @@
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use kg_domain::{
     EventKind, MessageOrigin, OpError, OpResult, SelectMode, ThreadId, ThreadOp, ThreadStatus,
 };
-use kg_terminal::{Grid, Launch, Terminal, View};
+use kg_terminal::{ExitState, Grid, Launch, Terminal, View};
 
 use crate::common::missing;
 use crate::host::database::Result;
@@ -38,7 +39,7 @@ const READY_QUIET: Duration = Duration::from_secs(1);
 const READY_DEADLINE: Duration = Duration::from_secs(5);
 
 enum Readiness {
-    Running(Grid),
+    Running(Arc<Grid>),
     Stopped,
     Exited,
 }
@@ -53,10 +54,10 @@ fn readiness(workspace: &crate::Workspace, id: &ThreadId, stops: u64) -> Readine
     let Some(Shown::Running(terminal)) = &run.shown else {
         return Readiness::Exited;
     };
-    if terminal.exited() {
+    if !matches!(terminal.poll_exit(), ExitState::Running) {
         return Readiness::Exited;
     }
-    Readiness::Running(terminal.view().grid())
+    Readiness::Running(terminal.view().grid_arc())
 }
 
 pub(crate) async fn ready(handle: &WorkspaceHandle, id: &ThreadId) -> Result<()> {
@@ -64,7 +65,7 @@ pub(crate) async fn ready(handle: &WorkspaceHandle, id: &ThreadId) -> Result<()>
     let runtime = handle.runtime()?;
     let start = runtime.now();
     let deadline = start + READY_DEADLINE;
-    let mut last: Option<Grid> = None;
+    let mut last: Option<Arc<Grid>> = None;
     let mut quiet_since: Option<Instant> = None;
     loop {
         let grid = match handle.read(|workspace, _| readiness(workspace, id, stops))? {
@@ -83,7 +84,11 @@ pub(crate) async fn ready(handle: &WorkspaceHandle, id: &ThreadId) -> Result<()>
         }
         let now = runtime.now();
         let shows_output = grid.lines.iter().flatten().any(|cell| cell.c != ' ');
-        if last.as_ref().map_or(shows_output, |seen| *seen != grid) {
+        let changed = match &last {
+            Some(seen) => !Arc::ptr_eq(seen, &grid) && **seen != *grid,
+            None => shows_output,
+        };
+        if changed {
             quiet_since = Some(now);
         }
         last = Some(grid);
@@ -370,17 +375,12 @@ fn act(running: Option<&Terminal>, view: &View, op: ThreadOp) -> std::io::Result
                 scrollback, lines, ..
             },
             _,
-        ) => screen_result(scrollback, lines, || view.transcript(), || view.screen()),
+        ) => screen_result(view, scrollback, lines),
         _ => Err(std::io::Error::other("not a terminal operation")),
     }
 }
 
-fn screen_result(
-    scrollback: bool,
-    lines: Option<u32>,
-    transcript: impl FnOnce() -> String,
-    view: impl FnOnce() -> String,
-) -> std::io::Result<OpResult> {
+fn screen_result(view: &View, scrollback: bool, lines: Option<u32>) -> std::io::Result<OpResult> {
     if let Some(count) = lines {
         if !scrollback {
             return Err(std::io::Error::other("--lines needs --scrollback"));
@@ -388,22 +388,13 @@ fn screen_result(
         if !(1..=10_000).contains(&count) {
             return Err(std::io::Error::other("--lines must be from 1 to 10000"));
         }
-        return Ok(OpResult::Screen(last_rows(&transcript(), count)));
+        return Ok(OpResult::Screen(view.transcript_lines(count as usize)));
     }
     Ok(OpResult::Screen(if scrollback {
-        transcript()
+        view.transcript()
     } else {
-        view()
+        view.screen()
     }))
-}
-
-fn last_rows(transcript: &str, count: u32) -> String {
-    let rows: Vec<&str> = transcript.lines().collect();
-    let count = count as usize;
-    if rows.len() <= count {
-        return transcript.to_owned();
-    }
-    rows[rows.len() - count..].join("\n")
 }
 
 fn terminal_mode(mode: SelectMode) -> kg_terminal::SelectMode {

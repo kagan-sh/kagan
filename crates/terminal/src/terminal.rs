@@ -23,6 +23,7 @@ mod tests;
 mod view;
 
 use ending::Ending;
+pub use exit::ExitState;
 pub use finished::Finished;
 use shared::lock;
 use stream::{Outgoing, is_unsafe_control, paste_text, pty_size, reserve};
@@ -299,7 +300,7 @@ impl Terminal {
     /// The program has ended, the terminal is closed, nothing non-control remains after the filter,
     /// or it is not reading and the input queue is full.
     pub fn submit(&self, text: &str) -> io::Result<(String, mpsc::Receiver<io::Result<()>>)> {
-        if self.exited() {
+        if !matches!(self.poll_exit(), ExitState::Running) {
             return Err(io::Error::other("the program has ended"));
         }
         let typed: String = text.chars().filter(|c| !is_unsafe_control(*c)).collect();
@@ -335,7 +336,6 @@ impl Terminal {
     /// The title the program set, if any. A program that never sets one has none.
     #[must_use]
     pub fn title(&self) -> Option<String> {
-        let _screen = lock(&self.view.shared.screen);
         lock(&self.view.shared.title).clone()
     }
 

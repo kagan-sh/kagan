@@ -242,28 +242,42 @@ pub(crate) fn grid<T: EventListener>(term: &Term<T>) -> Grid {
     }
 }
 
+fn visible_char(cell: &TermCell) -> char {
+    if cell.flags.contains(Flags::HIDDEN) {
+        ' '
+    } else {
+        cell.c
+    }
+}
+
+fn resolved_colors(cell: &TermCell, colors: &Colors) -> (Color, Color) {
+    let (fg, bg) = (color(cell.fg, colors), color(cell.bg, colors));
+    if cell.flags.contains(Flags::INVERSE) {
+        (bg, fg)
+    } else {
+        (fg, bg)
+    }
+}
+
+fn weight(flags: Flags) -> Weight {
+    if flags.contains(Flags::BOLD) {
+        Weight::Bold
+    } else if flags.contains(Flags::DIM) {
+        Weight::Dim
+    } else {
+        Weight::Normal
+    }
+}
+
 fn cell(cell: &TermCell, colors: &Colors) -> Cell {
     let flags = cell.flags;
-    let (mut fg, mut bg) = (color(cell.fg, colors), color(cell.bg, colors));
-    if flags.contains(Flags::INVERSE) {
-        (fg, bg) = (bg, fg);
-    }
+    let (fg, bg) = resolved_colors(cell, colors);
     Cell {
-        c: if flags.contains(Flags::HIDDEN) {
-            ' '
-        } else {
-            cell.c
-        },
+        c: visible_char(cell),
         zerowidth: cell.zerowidth().map_or_default(ZeroWidth::from),
         fg,
         bg,
-        weight: if flags.contains(Flags::BOLD) {
-            Weight::Bold
-        } else if flags.contains(Flags::DIM) {
-            Weight::Dim
-        } else {
-            Weight::Normal
-        },
+        weight: weight(flags),
         italic: flags.contains(Flags::ITALIC),
         underline: flags.intersects(Flags::ALL_UNDERLINES),
         strikeout: flags.contains(Flags::STRIKEOUT),
@@ -276,8 +290,15 @@ pub(crate) fn same_cell(
     before_colors: &Colors,
     after_colors: &Colors,
 ) -> bool {
-    cell(before, before_colors) == cell(after, after_colors)
+    visible_char(before) == visible_char(after)
+        && resolved_colors(before, before_colors) == resolved_colors(after, after_colors)
+        && weight(before.flags) == weight(after.flags)
+        && before.flags.contains(Flags::ITALIC) == after.flags.contains(Flags::ITALIC)
+        && before.flags.intersects(Flags::ALL_UNDERLINES)
+            == after.flags.intersects(Flags::ALL_UNDERLINES)
+        && before.flags.contains(Flags::STRIKEOUT) == after.flags.contains(Flags::STRIKEOUT)
         && before.flags.contains(Flags::WRAPLINE) == after.flags.contains(Flags::WRAPLINE)
+        && before.zerowidth().unwrap_or(&[]) == after.zerowidth().unwrap_or(&[])
         && match (before.hyperlink(), after.hyperlink()) {
             (None, None) => true,
             (Some(before), Some(after)) => before.uri() == after.uri(),

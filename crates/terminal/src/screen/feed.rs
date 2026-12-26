@@ -53,17 +53,25 @@ impl Screen {
             return (reply, true);
         }
         let full = self.take_damage();
+        let all = full || after.offset != 0;
         let change = &mut self.change;
         let shadow = &mut change.shadow;
         let colors = shadow.same_colors(&self.term);
-        let changed = if full || after.offset != 0 {
+        let changed = if all {
             shadow.changed_all(&self.term, colors)
         } else {
             shadow.changed_bounds(&self.term, &change.damage, colors)
         };
         if changed {
-            shadow.refresh(&self.term, full || after.offset != 0, &change.damage);
+            shadow.refresh(&self.term, all, &change.damage);
             return (reply, true);
+        }
+        if all {
+            shadow.adopt_colors(&self.term);
+            return (reply, false);
+        }
+        if colors {
+            return (reply, shadow.reconcile_cursor(&self.term));
         }
         let changed = shadow.reconcile(&self.term);
         (reply, changed)

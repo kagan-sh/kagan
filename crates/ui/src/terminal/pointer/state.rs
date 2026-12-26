@@ -11,6 +11,7 @@ pub(in crate::terminal) struct Pointer {
     pub(in crate::terminal) geometry: Option<Geometry>,
     pub(in crate::terminal) held: Option<Button>,
     pub(in crate::terminal) selecting: bool,
+    pub(in crate::terminal) dragged: bool,
     pub(in crate::terminal) last: Option<(Spot, bool)>,
     pub(in crate::terminal) wheel: Pixels,
 }

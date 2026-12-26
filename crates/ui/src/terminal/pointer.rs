@@ -1,10 +1,10 @@
 use crate::terminal::events;
 pub(super) mod state;
 use gpui::{
-    Context, Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point,
-    ScrollEvent, Window, px,
+    Context, Modifiers, MouseButton, MouseDownEvent, MouseExitEvent, MouseMoveEvent, MouseUpEvent,
+    Pixels, Point, ScrollEvent, Window, px,
 };
-use kg_core::Motion;
+use kg_core::{Grid, Motion, Mouse};
 use kg_domain::{Op, OpResult, PreferenceOp, SelectMode, ThreadOp, prefs};
 use serde_json::Value;
 
@@ -44,6 +44,7 @@ impl TerminalView {
             self.report(Some(button), Phase::Press, spot, event.modifiers, cx);
         } else if button == Button::Left {
             self.pointer.selecting = true;
+            self.pointer.dragged = false;
             let mode = match event.click_count {
                 1 => SelectMode::Simple,
                 2 => SelectMode::Word,
@@ -61,10 +62,11 @@ impl TerminalView {
     ) {
         // The release is the last word on where a selection ends.
         let (spot, right) = self.locate(event.position);
-        if self.pointer.selecting {
+        if self.pointer.selecting && finishes_selection(event.click_count, self.pointer.dragged) {
             self.finish_selection(spot, right, cx);
         }
         self.pointer.selecting = false;
+        self.pointer.dragged = false;
         let Some(button) = button_of(event.button) else {
             return;
         };
@@ -85,6 +87,7 @@ impl TerminalView {
         // No button is down, so a release went somewhere no listener heard it. End the press here.
         if event.pressed_button.is_none() {
             self.pointer.selecting = false;
+            self.pointer.dragged = false;
             if let Some(button) = self.pointer.held.take() {
                 self.report(Some(button), Phase::Release, spot, event.modifiers, cx);
             }
@@ -102,7 +105,28 @@ impl TerminalView {
         } else if self.pointer.selecting && previous != Some((spot, right)) {
             // The side matters: a press in a character's left half and a drag into its right half
             // select that character.
+            self.pointer.dragged = true;
             self.select(SelectMode::Extend, spot, right, cx);
+        }
+        let hover = if event.pressed_button.is_none() {
+            hovered_link(&self.grid, spot, event.modifiers.secondary(cx))
+        } else {
+            None
+        };
+        if self.hover_link != hover {
+            self.hover_link = hover;
+            cx.notify();
+        }
+    }
+
+    pub(super) fn mouse_exit(
+        &mut self,
+        _: &MouseExitEvent,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.hover_link.take().is_some() {
+            cx.notify();
         }
     }
 
@@ -129,15 +153,23 @@ impl TerminalView {
         if lines == 0 {
             return;
         }
-        if self.grid.mouse.is_some() && !event.modifiers.shift {
+        if let Some(mouse) = self.grid.mouse.filter(|_| !event.modifiers.shift) {
             let (spot, _) = self.locate(event.position);
             let button = if lines > 0 {
                 Button::WheelUp
             } else {
                 Button::WheelDown
             };
-            for _ in 0..lines.unsigned_abs() {
-                self.report(Some(button), Phase::Press, spot, event.modifiers, cx);
+            let bytes = wheel_bytes(mouse, button, spot, event.modifiers, lines.unsigned_abs());
+            if !bytes.is_empty() {
+                dispatch(
+                    ThreadOp::Report {
+                        id: self.thread.clone(),
+                        bytes,
+                        terminal: self.terminal,
+                    },
+                    cx,
+                );
             }
         } else {
             dispatch(
@@ -196,8 +228,7 @@ impl TerminalView {
         .detach();
     }
 
-    // Copy on select: once the selection is saved, its text goes to the clipboard. Unset counts as on.
-    // An empty selection, such as a plain click, copies nothing and leaves the clipboard alone.
+    // Copy on select: once the selection is saved, its text goes to the clipboard.
     fn finish_selection(&self, spot: Spot, right: bool, cx: &mut Context<Self>) {
         let select = crate::kagan::dispatch::send(
             Op::Thread(ThreadOp::Select {
@@ -210,17 +241,14 @@ impl TerminalView {
             }),
             cx,
         );
-        let setting = crate::kagan::dispatch::send(
-            Op::Preference(PreferenceOp::Get {
-                key: prefs::TERMINAL_COPY_ON_SELECT.into(),
-            }),
-            cx,
-        );
+        if !self.copy_on_select {
+            select.detach();
+            return;
+        }
         let thread = self.thread.clone();
         let terminal = self.terminal;
         cx.spawn(async move |view, cx| {
-            let on = !matches!(setting.await, Ok(OpResult::Setting(Value::Bool(false))));
-            if select.await.is_err() || !on {
+            if select.await.is_err() {
                 return;
             }
             let copied = cx.update(|cx| {
@@ -233,6 +261,22 @@ impl TerminalView {
                 )
             });
             events::share_copy(copied.await, &view, cx);
+        })
+        .detach();
+    }
+
+    pub(super) fn refresh_copy_on_select(cx: &mut Context<Self>) {
+        let read = crate::kagan::dispatch::send(
+            Op::Preference(PreferenceOp::Get {
+                key: prefs::TERMINAL_COPY_ON_SELECT.into(),
+            }),
+            cx,
+        );
+        cx.spawn(async move |view, cx| {
+            if let Ok(OpResult::Setting(value)) = read.await {
+                let on = copy_on_select_enabled(&value);
+                let _ = view.update(cx, |view, _| view.copy_on_select = on);
+            }
         })
         .detach();
     }
@@ -267,6 +311,36 @@ impl TerminalView {
         };
         (spot, right)
     }
+}
+
+pub(super) fn copy_on_select_enabled(value: &Value) -> bool {
+    !matches!(value, Value::Bool(false))
+}
+
+pub(super) fn finishes_selection(click_count: usize, dragged: bool) -> bool {
+    dragged || click_count > 1
+}
+
+pub(super) fn hovered_link(grid: &Grid, spot: Spot, secondary: bool) -> Option<String> {
+    secondary
+        .then(|| grid.link_at(usize::from(spot.row), usize::from(spot.column)))
+        .flatten()
+}
+
+pub(super) fn wheel_bytes(
+    mouse: Mouse,
+    button: Button,
+    spot: Spot,
+    mods: Modifiers,
+    lines: u32,
+) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    for _ in 0..lines {
+        if let Some(report) = super::mouse::report(Some(button), Phase::Press, spot, mods, mouse) {
+            bytes.extend_from_slice(&report);
+        }
+    }
+    bytes
 }
 
 fn button_of(button: MouseButton) -> Option<Button> {

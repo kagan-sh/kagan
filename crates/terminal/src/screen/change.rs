@@ -2,7 +2,7 @@ use alacritty_terminal::event::EventListener;
 use alacritty_terminal::grid::Dimensions;
 use alacritty_terminal::grid::Scroll;
 use alacritty_terminal::index::{Column, Line};
-use alacritty_terminal::term::cell::Cell as TermCell;
+use alacritty_terminal::term::cell::{Cell as TermCell, Flags};
 use alacritty_terminal::term::color::{COUNT, Colors};
 use alacritty_terminal::term::{LineDamageBounds, Term};
 
@@ -159,6 +159,42 @@ impl Shadow {
             }
         }
         self.colors = colors;
+    }
+
+    pub(super) fn adopt_colors<T: EventListener>(&mut self, term: &Term<T>) {
+        self.colors = *term.colors();
+    }
+
+    pub(super) fn reconcile_cursor<T: EventListener>(&mut self, term: &Term<T>) -> bool {
+        let grid = term.grid();
+        let cursor = &grid.cursor;
+        let Ok(row) = usize::try_from(cursor.point.line.0) else {
+            return false;
+        };
+        if row >= self.rows || self.cols == 0 {
+            return false;
+        }
+        let mut column = cursor.point.column.0;
+        if !cursor.input_needs_wrap {
+            column = column.saturating_sub(1);
+        }
+        let line = viewport_line(row, self.offset);
+        if column >= self.cols {
+            return false;
+        }
+        if grid[line][Column(column)]
+            .flags
+            .contains(Flags::WIDE_CHAR_SPACER)
+        {
+            column = column.saturating_sub(1);
+        }
+        let before = &self.cells[row * self.cols + column];
+        let after = &grid[line][Column(column)];
+        if before == after || crate::grid::same_cell(before, after, &self.colors, term.colors()) {
+            return false;
+        }
+        self.cells[row * self.cols + column] = after.clone();
+        true
     }
 
     pub(super) fn reconcile<T: EventListener>(&mut self, term: &Term<T>) -> bool {
