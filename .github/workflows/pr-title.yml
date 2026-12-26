@@ -42,7 +42,7 @@ jobs:
         run: |
           out=$(python3 -I scripts/check.py size-budget --base "origin/$BASE_REF")
           cost=$(printf '%s\n' "$out" | sed -n '/^Cost:/p')
-          if [ -n "$(git diff --name-only --diff-filter=d "origin/${BASE_REF}...HEAD" -- crates/ui)" ]; then
+          if git diff --name-only --diff-filter=d "origin/${BASE_REF}...HEAD" | python3 -I scripts/check.py ui-changed; then
             export UI_CHANGED=1
           fi
           printf '%s' "$BODY" | SIZE_COST="$cost" python3 -I scripts/check.py pr-body

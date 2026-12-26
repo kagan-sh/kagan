@@ -65,6 +65,7 @@ A fresh clone turns it on with `git config core.hooksPath .githooks`.
 
 - The body follows `.github/PULL_REQUEST_TEMPLATE.md`. A `Closes #n` line, if there is one, comes first. Never add, rename or reorder a heading. Check: `python3 -I scripts/check.py pr-body`, run by `pr-title.yml`.
 - The body reads in under a minute: about 6 sentences, 900 characters as the target and 1200 as the limit the check enforces. `What` says what is different for the person, `Why` says the problem, `How` says a decision the diff cannot explain, `Notes` says what was left alone, `Test plan` lists checks a reviewer can repeat.
+- A user-facing UI change (`crates/ui` outside test-only files and Markdown docs, `vendor/kit`, `crates/webview`, `assets` except `assets/THIRD-PARTY-NOTICES.txt`) needs a `Screens: <scene>` line and an embedded screenshot with an `https://` URL in the PR body (`![what changed](https://...)` or `<img src="https://...">`); local image paths and `file://` URLs do not render on GitHub. Embedded images do not count toward the 1200-character limit. Check: `python3 -I scripts/check.py pr-body` with `UI_CHANGED=1`.
 - The title is a Conventional Commit under 70 characters, because the squash commit takes it. Check: `pr-title.yml`. Open the PR as a draft; the person marks it ready.
 - Before merging an epic into main, run the macOS jobs by hand on the epic branch: `gh workflow run ci.yml --ref <branch>`.
 - Write the body as its author: first person or plain declarative, what changed and why. Never describe the person, the brief, an agent or a session.
