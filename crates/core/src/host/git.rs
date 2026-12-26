@@ -28,6 +28,40 @@ fn overrides() -> &'static Mutex<Programs> {
     CELL.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
+#[cfg(test)]
+fn limits() -> &'static Mutex<HashMap<PathBuf, Duration>> {
+    static CELL: OnceLock<Mutex<HashMap<PathBuf, Duration>>> = OnceLock::new();
+    CELL.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+#[cfg(all(test, unix))]
+pub(crate) fn set_limit(cwd: &Path, limit: Option<Duration>) {
+    let mut map = kg_process::lock(limits());
+    match limit {
+        Some(limit) => {
+            map.insert(cwd.to_owned(), limit);
+        }
+        None => {
+            map.remove(cwd);
+        }
+    }
+}
+
+#[cfg(test)]
+fn default_limit(cwd: &Path) -> Duration {
+    if let Ok(map) = limits().lock()
+        && let Some(limit) = map.get(cwd)
+    {
+        return *limit;
+    }
+    GIT_LIMIT
+}
+
+#[cfg(not(test))]
+fn default_limit(_: &Path) -> Duration {
+    GIT_LIMIT
+}
+
 #[cfg(all(test, unix))]
 pub(crate) fn set_program(cwd: &Path, name: &str, path: Option<PathBuf>) {
     let mut map = kg_process::lock(overrides());
@@ -100,7 +134,16 @@ pub(crate) fn git_captured(
     args: &[&str],
     index: Option<&Path>,
 ) -> Result<kg_process::Captured> {
-    run(cwd, args, index, GIT_LIMIT).map_err(|error| match error {
+    git_captured_within(cwd, args, index, default_limit(cwd))
+}
+
+fn git_captured_within(
+    cwd: &Path,
+    args: &[&str],
+    index: Option<&Path>,
+    limit: Duration,
+) -> Result<kg_process::Captured> {
+    run(cwd, args, index, limit).map_err(|error| match error {
         ToolError::Missing => OpError::Failed("git is not installed".into()),
         ToolError::Gone => OpError::Failed("this repository is gone".into()),
         ToolError::TimedOut => OpError::Failed("git timed out".into()),
@@ -127,7 +170,19 @@ pub(crate) fn failed(output: &kg_process::Captured) -> OpError {
 }
 
 pub(crate) fn git(cwd: &Path, args: &[&str]) -> Result<String> {
-    Ok(String::from_utf8_lossy(&git_bytes(cwd, args, None)?).into_owned())
+    git_text(&git_captured(cwd, args, None)?)
+}
+
+pub(crate) fn git_within(cwd: &Path, args: &[&str], limit: Duration) -> Result<String> {
+    git_text(&git_captured_within(cwd, args, None, limit)?)
+}
+
+fn git_text(output: &kg_process::Captured) -> Result<String> {
+    if output.code == 0 {
+        Ok(String::from_utf8_lossy(&output.stdout).into_owned())
+    } else {
+        Err(failed(output))
+    }
 }
 
 pub(crate) fn is_repository(cwd: &Path) -> bool {

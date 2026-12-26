@@ -103,7 +103,8 @@ impl Kagan {
             return Self::missing_thread();
         };
         let archived = thread.archived_at.is_some();
-        let live = thread.status.running();
+        let resting = crate::HostClient::global(cx).resting(&id, cx);
+        let live = thread.status.running() || resting;
         // The terminal stays on screen after its program ends, so the last output stays readable.
         let strip = self.render_strip(cx);
         let ended = (!live).then(|| Self::ended_notice(&id, archived, cx));

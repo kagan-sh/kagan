@@ -1,3 +1,5 @@
+use std::path::PathBuf;
+
 use kg_domain::{EventKind, ThreadCommand, TurnOutcome};
 
 use crate::thread::acp::active::Active;
@@ -19,12 +21,13 @@ pub(super) async fn serve(
     commands: &async_channel::Receiver<AcpCommand>,
     events: &async_channel::Sender<AcpEvent>,
     mut options: Options,
+    cli: PathBuf,
 ) -> Result<(), AcpError> {
     use futures::FutureExt as _;
 
     let mut unread = Unread::default();
     let mut repeats = Repeats::default();
-    let mut asking = Asking::default();
+    let mut asking = Asking::with_cli(cli);
     let mut sent_commands: Option<Vec<ThreadCommand>> = None;
     loop {
         let step = if let Some(answer) = asking.opening() {

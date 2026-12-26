@@ -4,7 +4,7 @@ use std::time::{Duration, Instant};
 use kg_domain::{
     EventKind, MessageOrigin, OpError, OpResult, SelectMode, ThreadId, ThreadOp, ThreadStatus,
 };
-use kg_terminal::{Launch, Terminal, View};
+use kg_terminal::{Grid, Launch, Terminal, View};
 
 use crate::common::missing;
 use crate::host::database::Result;
@@ -33,7 +33,75 @@ pub(crate) use turn::{begin_run, done, hook as turn_hook, waiting};
 #[cfg(test)]
 pub(super) use turn::{Spin, busy, follow};
 
-pub(crate) async fn start(handle: &WorkspaceHandle, id: &ThreadId, start: Start) -> Result<()> {
+const READY_POLL: Duration = Duration::from_millis(20);
+const READY_QUIET: Duration = Duration::from_secs(1);
+const READY_DEADLINE: Duration = Duration::from_secs(5);
+
+enum Readiness {
+    Running(Grid),
+    Stopped,
+    Exited,
+}
+
+fn readiness(workspace: &crate::Workspace, id: &ThreadId, stops: u64) -> Readiness {
+    let Some(run) = workspace.runs.get(id) else {
+        return Readiness::Stopped;
+    };
+    if run.stops != stops || run.stopping.is_some() {
+        return Readiness::Stopped;
+    }
+    let Some(Shown::Running(terminal)) = &run.shown else {
+        return Readiness::Exited;
+    };
+    if terminal.exited() {
+        return Readiness::Exited;
+    }
+    Readiness::Running(terminal.view().grid())
+}
+
+pub(crate) async fn ready(handle: &WorkspaceHandle, id: &ThreadId) -> Result<()> {
+    let stops = handle.update(|workspace, _| workspace.run_mut(id).stops)?;
+    let runtime = handle.runtime()?;
+    let start = runtime.now();
+    let deadline = start + READY_DEADLINE;
+    let mut last: Option<Grid> = None;
+    let mut quiet_since: Option<Instant> = None;
+    loop {
+        let grid = match handle.read(|workspace, _| readiness(workspace, id, stops))? {
+            Readiness::Running(grid) => grid,
+            Readiness::Stopped => {
+                return Err(OpError::Failed(
+                    "the agent was stopped while starting".into(),
+                ));
+            }
+            Readiness::Exited => {
+                return Err(OpError::Failed("the program ended while starting".into()));
+            }
+        };
+        if grid.bracketed_paste {
+            return Ok(());
+        }
+        let now = runtime.now();
+        let shows_output = grid.lines.iter().flatten().any(|cell| cell.c != ' ');
+        if last.as_ref().map_or(shows_output, |seen| *seen != grid) {
+            quiet_since = Some(now);
+        }
+        last = Some(grid);
+        if quiet_since.is_some_and(|at| now.saturating_duration_since(at) >= READY_QUIET)
+            || now >= deadline
+        {
+            return Ok(());
+        }
+        runtime.timer(READY_POLL).await;
+    }
+}
+
+pub(crate) async fn start(
+    handle: &WorkspaceHandle,
+    id: &ThreadId,
+    start: Start,
+    stops: u64,
+) -> Result<()> {
     let record = handle.read_thread(id, |thread| thread.record.clone())?;
     let size = handle.update(|workspace, _| {
         workspace
@@ -51,10 +119,20 @@ pub(crate) async fn start(handle: &WorkspaceHandle, id: &ThreadId, start: Start)
     };
     match spawned {
         Ok(terminal) => {
-            handle.update(|workspace, cx| {
-                workspace.run_mut(&record.id).shown = Some(Shown::Running(Box::new(terminal)));
+            let kept = handle.update(|workspace, cx| {
+                let run = workspace.run_mut(&record.id);
+                if run.stops != stops {
+                    return false;
+                }
+                run.shown = Some(Shown::Running(Box::new(terminal)));
                 follow_terminals(workspace, cx);
+                true
             })?;
+            if !kept {
+                return Err(OpError::Failed(
+                    "the agent was stopped while starting".into(),
+                ));
+            }
             handle
                 .events_at(record.id, at, vec![EventKind::Started])
                 .await?;

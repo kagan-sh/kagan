@@ -13,7 +13,10 @@ use super::{
     started_personal, stop, thread, wait_until_gone,
 };
 #[cfg(unix)]
-use super::{archive, empty_repo, hold_run, remove_project, repo_dir, stop_and_wait, worktree_run};
+use super::{
+    archive, empty_repo, hold_run, remove_project, repo_dir, slow_git_status, stop_and_wait,
+    unarchive, worktree_run,
+};
 
 #[gpui::test]
 async fn adding_a_folder_makes_one_project(cx: &mut TestAppContext) {
@@ -529,6 +532,69 @@ async fn remove_project_reports_a_worktree_git_keeps(cx: &mut TestAppContext) {
 
 #[cfg(unix)]
 #[gpui::test]
+async fn a_slow_project_removal_does_not_hold_other_requests(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let repo = repo_dir(&fixture);
+    empty_repo(&repo);
+    let started = expect_thread(worktree_run(&fixture, Some("slow"), None), cx).await;
+    let folder = environment_of(started.environment_id.as_ref().unwrap(), cx)
+        .await
+        .path;
+    std::fs::write(folder.join("valuable.txt"), "keep").unwrap();
+    stop_and_wait(&started.id, cx).await;
+    let marker = repo.join("status.marker");
+    let done = repo.join("status.done");
+    let release = repo.join("status.release");
+    let script = slow_git_status(&repo, &marker, &done, &release);
+    crate::host::git::set_program(&folder, "git", Some(script));
+    let removing = remove_project(&fixture, cx);
+    cx.run_until_parked();
+    let (approval, _) = pending_delete(cx);
+    answer_approve(approval, cx).await;
+    let mut started_status = false;
+    for _ in 0..400 {
+        cx.run_until_parked();
+        if marker.exists() {
+            started_status = true;
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    assert!(started_status, "the refusal status never started");
+    op(
+        Op::Preference(PreferenceOp::Set {
+            key: "density".into(),
+            value: serde_json::json!("default"),
+        }),
+        cx,
+    )
+    .await
+    .unwrap();
+    assert!(!done.exists(), "the request queue waited for git status");
+    assert!(
+        op(
+            Op::Project(ProjectOp::Get {
+                id: fixture.project.clone()
+            }),
+            cx
+        )
+        .await
+        .is_ok()
+    );
+    std::fs::write(&release, "go").unwrap();
+    let OpResult::Warnings(warnings) = removing.await.unwrap() else {
+        panic!("warnings")
+    };
+    crate::host::git::set_program(&folder, "git", None);
+    let text = warnings.join("; ");
+    assert!(text.contains("valuable.txt"), "{warnings:?}");
+    wait_until_settled(cx);
+    assert!(repo.exists());
+    drop(fixture);
+}
+
+#[cfg(unix)]
+#[gpui::test]
 async fn a_restart_finishes_a_project_removal_cut_between_worktrees(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let repo = repo_dir(&fixture);
@@ -638,6 +704,302 @@ async fn a_run_reserves_its_project_before_the_run_starts(cx: &mut TestAppContex
     });
     assert!(reserved);
     running.await.unwrap();
+}
+
+#[cfg(unix)]
+#[gpui::test]
+async fn back_to_back_remove_project_and_start_again_refuses_start_again(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let repo = repo_dir(&fixture);
+    empty_repo(&repo);
+    let (first, folder) = stopped_worktree(&fixture, "first", cx).await;
+    let (id, _reap) = started(&fixture, program(), cx).await;
+    stop_and_wait(&id, cx).await;
+    let release = hold_removal(&fixture, cx);
+    let removing = fixture
+        .workspace
+        .handle()
+        .submit_remove_project(fixture.project.clone(), vec![first, id.clone()]);
+    let starting = cx.update(|cx| Workspace::dispatch(Op::Thread(ThreadOp::StartAgain { id }), cx));
+    let error = starting.await.unwrap_err();
+    assert!(error.to_string().contains("being removed"), "{error}");
+    release.try_send(()).unwrap();
+    removing.await.unwrap();
+    wait_until_gone(&folder, cx);
+}
+
+#[cfg(unix)]
+async fn due_worktree(
+    fixture: &Fixture,
+    title: &str,
+    cx: &mut TestAppContext,
+) -> (ThreadId, EnvironmentId) {
+    let repo = repo_dir(fixture);
+    empty_repo(&repo);
+    let (first, _folder) = stopped_worktree(fixture, title, cx).await;
+    let environment_id = thread(&first, cx).await.environment_id.unwrap();
+    archive(&first, cx).await;
+    fixture
+        .workspace
+        .update(cx, |workspace, _| {
+            workspace.submit(crate::workspace::Request::Sweep)
+        })
+        .await
+        .unwrap();
+    (first, environment_id)
+}
+
+#[cfg(unix)]
+async fn sweep_when_due(
+    fixture: &Fixture,
+    environment_id: &EnvironmentId,
+    cx: &mut TestAppContext,
+) -> Environment {
+    cx.background_executor
+        .advance_clock(std::time::Duration::from_secs(30));
+    fixture
+        .workspace
+        .update(cx, |workspace, _| {
+            workspace.submit(crate::workspace::Request::Sweep)
+        })
+        .await
+        .unwrap();
+    environment_of(environment_id, cx).await
+}
+
+#[cfg(unix)]
+#[gpui::test]
+async fn sweep_skips_an_environment_already_being_removed(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let (_first, environment_id) = due_worktree(&fixture, "first", cx).await;
+    fixture.workspace.update(cx, |workspace, _| {
+        workspace.removing.insert(environment_id.clone());
+    });
+    let env_now = sweep_when_due(&fixture, &environment_id, cx).await;
+    assert_eq!(env_now.status, EnvironmentStatus::Ready, "{env_now:?}");
+    fixture.workspace.update(cx, |workspace, _| {
+        workspace.removing.remove(&environment_id);
+    });
+}
+
+#[cfg(unix)]
+#[gpui::test]
+async fn sweep_skips_environments_of_a_project_being_removed(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let (_first, environment_id) = due_worktree(&fixture, "first", cx).await;
+    fixture.workspace.update(cx, |workspace, _| {
+        workspace.removing_projects.insert(fixture.project.clone());
+    });
+    let env_now = sweep_when_due(&fixture, &environment_id, cx).await;
+    assert_eq!(env_now.status, EnvironmentStatus::Ready, "{env_now:?}");
+    fixture.workspace.update(cx, |workspace, _| {
+        workspace.removing_projects.remove(&fixture.project);
+    });
+}
+
+#[cfg(unix)]
+#[gpui::test]
+async fn a_failed_sweep_releases_earlier_worktree_claims(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let (first, first_env) = due_worktree(&fixture, "first", cx).await;
+    let (_second, second_env) = due_worktree(&fixture, "second", cx).await;
+    let first_env_id = first_env.clone();
+    let second_env_id = second_env.clone();
+    let fixture = fixture
+        .restart(cx, move |store| {
+            for id in [first_env_id, second_env_id] {
+                let mut environment = store.environment(&id).unwrap().unwrap();
+                environment.status = EnvironmentStatus::Ready;
+                environment.retire_at = Some(Timestamp(0));
+                store.put_environment(&environment).unwrap();
+            }
+        })
+        .await;
+    let db = fixture.dir.path().join("kagan.sqlite3");
+    rusqlite::Connection::open(&db)
+        .unwrap()
+        .execute_batch(&format!(
+            "CREATE TRIGGER fail_second_environment BEFORE UPDATE ON environments
+             WHEN NEW.id = '{}' BEGIN SELECT RAISE(ABORT, 'injected sweep save failure'); END;",
+            second_env.0
+        ))
+        .unwrap();
+    let failed = fixture
+        .workspace
+        .update(cx, |workspace, _| {
+            workspace.submit(crate::workspace::Request::Sweep)
+        })
+        .await;
+    assert!(failed.is_err(), "{failed:?}");
+    rusqlite::Connection::open(&db)
+        .unwrap()
+        .execute_batch("DROP TRIGGER fail_second_environment")
+        .unwrap();
+    assert_eq!(
+        environment_of(&first_env, cx).await.status,
+        EnvironmentStatus::Destroyed
+    );
+    unarchive(&first, cx).await;
+}
+
+#[cfg(unix)]
+#[gpui::test]
+async fn project_scoped_ops_are_refused_while_its_project_is_being_removed(
+    cx: &mut TestAppContext,
+) {
+    let fixture = Fixture::new(cx).await;
+    let repo = repo_dir(&fixture);
+    empty_repo(&repo);
+    let other_dir = tempfile::tempdir().unwrap();
+    let OpResult::Project(other_project) = op(
+        Op::Project(ProjectOp::Add {
+            path: other_dir.path().to_path_buf(),
+        }),
+        cx,
+    )
+    .await
+    .unwrap() else {
+        panic!("project")
+    };
+    let (first, folder) = stopped_worktree(&fixture, "first", cx).await;
+    let environment_id = thread(&first, cx).await.environment_id.unwrap();
+    let (archived_id, _reap) = started(&fixture, program(), cx).await;
+    stop_and_wait(&archived_id, cx).await;
+    op(
+        Op::Thread(ThreadOp::Archive {
+            id: archived_id.clone(),
+        }),
+        cx,
+    )
+    .await
+    .unwrap();
+    let mut other_run = fixture.run(program());
+    if let Op::Thread(ThreadOp::Run(run)) = &mut other_run {
+        run.project_id = other_project.id.clone();
+    }
+    let other_thread = expect_thread(other_run, cx).await;
+    stop_and_wait(&other_thread.id, cx).await;
+    let release = hold_removal(&fixture, cx);
+    let removing = remove_project(&fixture, cx);
+    cx.run_until_parked();
+    let (approval, _) = pending_delete(cx);
+    answer_approve(approval, cx).await;
+    cx.run_until_parked();
+    for (label, call) in [
+        (
+            "terminal new",
+            Op::Thread(ThreadOp::Terminal(TerminalOp::New { id: first.clone() })),
+        ),
+        (
+            "move out",
+            Op::Thread(ThreadOp::Move {
+                id: first.clone(),
+                project_id: other_project.id.clone(),
+            }),
+        ),
+        (
+            "move in",
+            Op::Thread(ThreadOp::Move {
+                id: other_thread.id.clone(),
+                project_id: fixture.project.clone(),
+            }),
+        ),
+        (
+            "unarchive",
+            Op::Thread(ThreadOp::Unarchive {
+                id: archived_id.clone(),
+            }),
+        ),
+        (
+            "set base",
+            Op::Environment(EnvironmentOp::SetBase {
+                id: environment_id.clone(),
+                base: "main".into(),
+            }),
+        ),
+        (
+            "edit sent",
+            Op::Thread(ThreadOp::EditSent {
+                id: first.clone(),
+                seq: 1,
+                text: "edited".into(),
+            }),
+        ),
+        (
+            "continue",
+            Op::Thread(ThreadOp::Continue {
+                id: first.clone(),
+                after: None,
+                title: None,
+            }),
+        ),
+    ] {
+        let error = op(call, cx).await.unwrap_err();
+        assert!(
+            error.to_string().contains("being removed"),
+            "{label}: {error}"
+        );
+    }
+    release.try_send(()).unwrap();
+    removing.await.unwrap();
+    wait_until_gone(&folder, cx);
+}
+
+#[cfg(unix)]
+#[gpui::test]
+async fn start_again_is_refused_while_its_project_is_being_removed(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let repo = repo_dir(&fixture);
+    empty_repo(&repo);
+    let (_, folder) = stopped_worktree(&fixture, "first", cx).await;
+    let (id, _reap) = started(&fixture, program(), cx).await;
+    stop_and_wait(&id, cx).await;
+    let release = hold_removal(&fixture, cx);
+    let removing = remove_project(&fixture, cx);
+    cx.run_until_parked();
+    let (approval, _) = pending_delete(cx);
+    answer_approve(approval, cx).await;
+    cx.run_until_parked();
+    let error = op(Op::Thread(ThreadOp::StartAgain { id: id.clone() }), cx)
+        .await
+        .unwrap_err();
+    assert!(error.to_string().contains("being removed"), "{error}");
+    release.try_send(()).unwrap();
+    removing.await.unwrap();
+    wait_until_gone(&folder, cx);
+}
+
+#[cfg(unix)]
+#[gpui::test]
+async fn two_concurrent_project_removals_keep_the_first_claim(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let repo = repo_dir(&fixture);
+    empty_repo(&repo);
+    let (_, folder) = stopped_worktree(&fixture, "first", cx).await;
+    let release = hold_removal(&fixture, cx);
+    let first = remove_project(&fixture, cx);
+    cx.run_until_parked();
+    let (approval, _) = pending_delete(cx);
+    answer_approve(approval, cx).await;
+    cx.run_until_parked();
+    let second = remove_project(&fixture, cx);
+    cx.run_until_parked();
+    let (approval, _) = pending_delete(cx);
+    answer_approve(approval, cx).await;
+    let error = second.await.unwrap_err();
+    assert!(
+        error.to_string().contains("this project is being removed"),
+        "{error}"
+    );
+    assert!(
+        fixture.workspace.read_with(cx, |workspace, _| {
+            workspace.removing_projects.contains(&fixture.project)
+        }),
+        "the second request cleared the first removal's claim"
+    );
+    release.try_send(()).unwrap();
+    first.await.unwrap();
+    wait_until_gone(&folder, cx);
 }
 
 #[cfg(unix)]

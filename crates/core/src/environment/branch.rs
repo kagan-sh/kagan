@@ -3,6 +3,7 @@ use kg_domain::{EnvironmentId, EnvironmentStatus, OpError, OpResult, ProjectId};
 use crate::host::database::{Database, Result};
 use crate::host::git::branch_list;
 use crate::runtime::Runtime;
+use crate::workspace::WorkspaceHandle;
 
 pub(crate) async fn branches(
     database: &Database,
@@ -39,8 +40,7 @@ pub(crate) async fn setup(
 }
 
 pub(crate) async fn set_base(
-    database: &Database,
-    runtime: &Runtime,
+    handle: &WorkspaceHandle,
     id: EnvironmentId,
     base: String,
 ) -> Result<OpResult> {
@@ -49,7 +49,10 @@ pub(crate) async fn set_base(
             "base branch {base} is not allowed"
         )));
     }
+    let database = handle.database()?;
+    let runtime = handle.runtime()?;
     let mut environment = database.environment(&id).await?;
+    handle.refuse_removing_project(&environment.project_id)?;
     if environment.status != EnvironmentStatus::Destroyed && environment.path.exists() {
         let path = environment.path.clone();
         let known = runtime.spawn_blocking(move || branch_list(&path)).await?;

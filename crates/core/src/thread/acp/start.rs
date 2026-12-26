@@ -35,4 +35,5 @@ pub(super) struct Launch {
     pub(super) session: Session,
     pub(super) protocol: ChatProtocol,
     pub(super) adapter: Option<AdapterRun>,
+    pub(super) cli: PathBuf,
 }

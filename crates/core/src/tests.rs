@@ -21,6 +21,8 @@ mod program;
 mod project;
 mod read;
 #[cfg(unix)]
+mod resting;
+#[cfg(unix)]
 mod resume;
 mod saved_program;
 mod saved_prompt;
@@ -216,6 +218,10 @@ async fn op(op: Op, cx: &mut TestAppContext) -> Result<OpResult> {
 
 async fn op_value(operation: Op, cx: &mut TestAppContext) -> OpResult {
     op(operation, cx).await.unwrap()
+}
+
+async fn wake_shown(id: &ThreadId, cx: &mut TestAppContext) -> Result<()> {
+    cx.update(|cx| Workspace::wake_shown(id, cx)).await
 }
 
 async fn events(id: &ThreadId, cx: &mut TestAppContext) -> Vec<Event> {
@@ -1057,7 +1063,7 @@ fn finish_wait(task: &crate::RuntimeTask<Result<OpResult>>, cx: &mut TestAppCont
 }
 
 // Polls the app until `task` settles, the way a test's own awaits drive it.
-fn drive(task: &crate::RuntimeTask<Result<OpResult>>, cx: &mut TestAppContext) {
+fn drive<T>(task: &crate::RuntimeTask<T>, cx: &mut TestAppContext) {
     for _ in 0..400 {
         cx.executor()
             .advance_clock(std::time::Duration::from_millis(50));
@@ -2010,6 +2016,27 @@ fn fake_program(dir: &std::path::Path, name: &str, body: &str) {
     let path = dir.join(name);
     std::fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
     std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+}
+
+#[cfg(unix)]
+fn slow_git_status(
+    repo: &std::path::Path,
+    marker: &std::path::Path,
+    done: &std::path::Path,
+    release: &std::path::Path,
+) -> std::path::PathBuf {
+    let name = "git-slow-status.sh";
+    fake_program(
+        repo,
+        name,
+        &format!(
+            "case \" $* \" in *\" status --porcelain -uall \"*) : > '{}'; i=0; while [ ! -f '{}' ] && [ \"$i\" -lt 100 ]; do sleep 0.02; i=$((i+1)); done; : > '{}';; esac\nexec git \"$@\"",
+            marker.display(),
+            release.display(),
+            done.display()
+        ),
+    );
+    repo.join(name)
 }
 
 fn idle_thread(id: &str, project: ProjectId) -> Thread {

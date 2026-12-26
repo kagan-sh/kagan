@@ -15,10 +15,7 @@ pub(crate) async fn personal_folders(database: &Database, id: ThreadId) -> Resul
                 let Some(project) = store.project(&environment.project_id)? else {
                     continue;
                 };
-                folders.push(Retirement {
-                    environment,
-                    project: project.path,
-                });
+                folders.push(Retirement::new(environment, project.path));
             }
             Ok(folders)
         })

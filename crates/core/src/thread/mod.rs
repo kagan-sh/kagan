@@ -17,18 +17,20 @@ mod parent;
 mod program;
 pub(crate) mod queue;
 mod read;
+pub(crate) mod resting;
 mod run;
 mod run_state;
 mod search;
 mod send;
 mod start;
-mod status;
+pub(crate) mod status;
 pub(crate) mod terminal;
 pub(crate) mod turn_state;
 
 pub(crate) use agent::note_with;
 pub(crate) use archive::sweep_archived;
 
+pub(crate) use acp::adapter::prune_adapters;
 #[cfg(test)]
 pub(crate) use acp::command::resolve_acp;
 #[cfg(test)]
@@ -66,6 +68,31 @@ use crate::workspace::WorkspaceHandle;
 use send::terminal_op;
 
 use archive::{archive, delete, delete_archived, delete_archived_many, unarchive};
+
+async fn wake_shown_now(handle: &WorkspaceHandle, id: &ThreadId) -> Result<()> {
+    if resting::is_resting(handle, id)? {
+        let _order = send::wake_ready(handle, id).await?;
+        Ok(())
+    } else {
+        resting::wake(handle, id).await.map(|_| ())
+    }
+}
+
+impl WorkspaceHandle {
+    pub fn wake_shown(&self, id: &ThreadId) -> RuntimeTask<Result<()>> {
+        let id = id.clone();
+        let (done, waiting) = tokio::sync::oneshot::channel();
+        self.spawn(move |handle| async move {
+            let _ = done.send(wake_shown_now(&handle, &id).await);
+        })
+        .detach();
+        self.spawn(move |_| async move {
+            waiting
+                .await
+                .map_err(|_| crate::common::closed("workspace closed"))?
+        })
+    }
+}
 
 // The thread reads that wait for something to happen: an event, a turn's end, an edit, or a continue.
 pub(crate) fn blocking(
@@ -197,6 +224,9 @@ pub(crate) async fn dispatch_thread(
             "this operation must use Workspace::dispatch".into(),
         )),
         ThreadOp::Stop { id } => {
+            if resting::is_resting(handle, &id)? {
+                resting::clear(handle, &id).await?;
+            }
             stop(handle, &id).await?;
             Ok(OpResult::Done)
         }
@@ -222,7 +252,7 @@ pub(crate) async fn dispatch_thread(
             text,
             message,
             attachments,
-        } => queue::steer(handle, &id, text, attachments, message).await,
+        } => send::steer(handle, &id, text, attachments, message).await,
         ThreadOp::Queue { id } => queue::list(handle, &id),
         ThreadOp::EditQueued { id, message, text } => queue::edit(handle, &id, message, text).await,
         ThreadOp::Unqueue { id, message } => queue::remove(handle, &id, message).await,
@@ -279,7 +309,12 @@ pub(crate) async fn dispatch_thread(
             plugin_id,
             value,
         } => set_metadata(handle, database, id, plugin_id, value).await,
-        ThreadOp::StartAgain { id } => start_again(handle, id).await,
+        ThreadOp::StartAgain { id } => {
+            let _gate = resting::gate(handle, &id).await?;
+            let result = start_again(handle, id.clone()).await;
+            resting::clear(handle, &id).await?;
+            result
+        }
         ThreadOp::Get { id } => read::get(handle, &id),
         ThreadOp::List {
             project_id,
@@ -381,6 +416,8 @@ async fn move_thread(
         })
         .await?;
     let record = record.ok_or_else(|| missing("thread", &id))?;
+    handle.refuse_removing_project(&record.project_id)?;
+    handle.refuse_removing_project(&project_id)?;
     if record.project_id == project_id {
         return Err(OpError::Invalid(
             "the thread is already in that project".into(),

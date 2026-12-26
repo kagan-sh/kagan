@@ -131,4 +131,5 @@ crates/kg/src/socket/v1.rs 610
 # Cost: synthetic kg ui refusal guards in crates/ui/src/host_client.rs (ceiling 731).
 crates/core/src/update.rs 228
 crates/core/src/workspace/handle.rs 650
-crates/ui/src/host_client.rs 731
+# Cost: the window wakes a shown resting thread through HostClient::wake_shown off the request queue (crates/ui/src/host_client.rs ceiling 735), with a detached WorkspaceHandle::wake_shown in crates/core/src/thread/mod.rs.
+crates/ui/src/host_client.rs 735

@@ -13,6 +13,16 @@ pub(crate) fn grid(thread: &ThreadId, terminal: Option<u32>, cx: &App) -> Option
     crate::HostClient::global(cx).grid(thread, terminal, cx)
 }
 
+pub(crate) fn wake_shown(id: &ThreadId, cx: &mut App) {
+    let task = crate::HostClient::global(cx).wake_shown(id, cx);
+    cx.background_spawn(async move {
+        if let Err(error) = task.await {
+            kg_core::log::error(format_args!("{error}"));
+        }
+    })
+    .detach();
+}
+
 /// Runs `op` for a control that cannot show the result. A failure goes to stderr, since nothing
 /// else would tell the person why the change did not happen.
 pub(crate) fn logged(op: Op, cx: &mut App) {

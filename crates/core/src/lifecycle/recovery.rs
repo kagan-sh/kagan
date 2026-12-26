@@ -4,7 +4,6 @@ use kg_domain::{
     EventKind, OpResult, Thread, ThreadId, ThreadStatus, Timestamp, ToolCall, ToolStatus,
     TurnOutcome,
 };
-use serde_json::Value;
 
 use crate::common::now;
 use crate::host::database::Result;
@@ -28,32 +27,7 @@ pub(crate) async fn leftovers(handle: &WorkspaceHandle) -> Result<OpResult> {
     Ok(OpResult::Done)
 }
 
-const RESUME_THREADS: &str = "resume-threads";
-
-/// Threads a quit left running, so the next open starts them again. Not a preference.
-pub(crate) fn resume_threads(store: &Store) -> kg_store::Result<BTreeSet<ThreadId>> {
-    let Some(value) = store.setting(RESUME_THREADS)? else {
-        return Ok(BTreeSet::new());
-    };
-    let Some(ids) = value.as_array() else {
-        return Ok(BTreeSet::new());
-    };
-    Ok(ids
-        .iter()
-        .filter_map(|id| id.as_str().map(|id| ThreadId(id.to_owned())))
-        .collect())
-}
-
-pub(crate) fn set_resume_threads(store: &Store, ids: &BTreeSet<ThreadId>) -> kg_store::Result<()> {
-    let value = Value::Array(ids.iter().map(|id| Value::String(id.0.clone())).collect());
-    store.set_setting(RESUME_THREADS, &value)
-}
-
-pub(crate) fn remember_resume(store: &Store, ids: &[ThreadId]) -> kg_store::Result<()> {
-    let mut remembered = resume_threads(store)?;
-    remembered.extend(ids.iter().cloned());
-    set_resume_threads(store, &remembered)
-}
+pub(crate) use crate::thread::resting::{resume_threads, set_resume_threads};
 
 pub(crate) fn interrupted(store: &mut Store) -> kg_store::Result<()> {
     let at = now();
@@ -125,7 +99,31 @@ fn interrupted_turn(open: OpenTurn) -> impl Iterator<Item = EventKind> {
 pub(crate) async fn resume_programs(handle: &WorkspaceHandle) -> Result<()> {
     let database = handle.database()?;
     let remembered = database.call(|store| resume_threads(store)).await?;
-    let chosen = handle.update(|workspace, _| {
+    let chosen = chosen_threads(handle, &remembered)?;
+    let keep: BTreeSet<ThreadId> = chosen.iter().map(|(id, _, _)| id.clone()).collect();
+    if keep != remembered {
+        database
+            .call(move |store| set_resume_threads(store, &keep))
+            .await?;
+    }
+    for (id, starting, work) in &chosen {
+        if !*work {
+            rest_program(handle, id, *starting).await?;
+        }
+    }
+    for (id, starting, work) in &chosen {
+        if *work {
+            start_resumed(handle, id, *starting).await?;
+        }
+    }
+    Ok(())
+}
+
+fn chosen_threads(
+    handle: &WorkspaceHandle,
+    remembered: &BTreeSet<ThreadId>,
+) -> Result<Vec<(ThreadId, bool, bool)>> {
+    handle.update(|workspace, _| {
         let mut chosen: Vec<_> = workspace
             .threads
             .iter()
@@ -140,49 +138,75 @@ pub(crate) async fn resume_programs(handle: &WorkspaceHandle) -> Result<()> {
                     ThreadStatus::Idle | ThreadStatus::Stopping => remembered.contains(id),
                     ThreadStatus::Pending | ThreadStatus::Error => false,
                 };
-                resume.then(|| (record.created_at, id.clone(), starting))
+                resume.then(|| {
+                    (
+                        record.created_at,
+                        id.clone(),
+                        starting,
+                        !workspace.queued(id).is_empty(),
+                    )
+                })
             })
             .collect();
         chosen.sort_by(|left, right| left.0.cmp(&right.0).then(left.1.cmp(&right.1)));
         chosen
             .into_iter()
-            .map(|(_, id, starting)| (id, starting))
-            .collect::<Vec<_>>()
+            .map(|(_, id, starting, work)| (id, starting, work))
+            .collect()
+    })
+}
+
+async fn rest_program(handle: &WorkspaceHandle, id: &ThreadId, starting: bool) -> Result<()> {
+    let ready = handle.read(|workspace, _| {
+        workspace.threads.get(id).is_some_and(|thread| {
+            let environment = thread
+                .record
+                .environment_id
+                .as_ref()
+                .and_then(|environment| workspace.environments.get(environment));
+            environment.is_some_and(|environment| {
+                environment.record.status == kg_domain::EnvironmentStatus::Ready
+            })
+        })
     })?;
-    if chosen.is_empty() {
-        if !remembered.is_empty() {
-            database
-                .call(|store| set_resume_threads(store, &BTreeSet::new()))
-                .await?;
+    if !ready {
+        crate::thread::resting::clear(handle, id).await?;
+        if handle.read_thread(id, |thread| thread.record.status.running())? {
+            note_unresumed(handle, id, starting).await?;
         }
         return Ok(());
     }
-    let mut keep = remembered.clone();
-    keep.extend(chosen.iter().map(|(id, _)| id.clone()));
-    if keep != remembered {
-        database
-            .call(move |store| set_resume_threads(store, &keep))
-            .await?;
+    let status = handle.read_thread(id, |thread| thread.record.status)?;
+    if status != ThreadStatus::Idle {
+        crate::thread::status::status(handle, id, ThreadStatus::Idle).await?;
     }
-    for (id, starting) in &chosen {
-        if crate::thread::start_again(handle, id.clone())
-            .await
-            .is_err()
+    handle.update(|workspace, cx| {
+        if let Some(thread) = workspace.threads.get_mut(id)
+            && !thread.resting
         {
-            // Idle already has the stop, and maybe the screen, from the quit. Leave it.
-            let failed = handle.update(|workspace, _| {
-                let status = workspace.threads.get(id).map(|thread| thread.record.status);
-                let live = matches!(workspace.shown(id), Some(crate::thread::Shown::Running(_)));
-                !live && status.is_some_and(ThreadStatus::running)
-            })?;
-            if failed {
-                note_unresumed(handle, id, *starting).await?;
-            }
+            thread.resting = true;
+            workspace.touch();
+            cx.emit(crate::WorkspaceEvent::Changed);
+        }
+    })?;
+    Ok(())
+}
+
+async fn start_resumed(handle: &WorkspaceHandle, id: &ThreadId, starting: bool) -> Result<()> {
+    let result = crate::thread::start_again(handle, id.clone()).await;
+    crate::thread::resting::clear(handle, id).await?;
+    if result.is_err() {
+        // Idle already has the stop, and maybe the screen, from the quit. Leave it.
+        let failed = handle.update(|workspace, _| {
+            let status = workspace.threads.get(id).map(|thread| thread.record.status);
+            let live = matches!(workspace.shown(id), Some(crate::thread::Shown::Running(_)));
+            !live && status.is_some_and(ThreadStatus::running)
+        })?;
+        if failed {
+            note_unresumed(handle, id, starting).await?;
         }
     }
-    database
-        .call(|store| set_resume_threads(store, &BTreeSet::new()))
-        .await
+    Ok(())
 }
 
 async fn note_unresumed(handle: &WorkspaceHandle, id: &ThreadId, starting: bool) -> Result<()> {

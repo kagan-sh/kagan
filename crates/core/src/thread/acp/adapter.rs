@@ -72,11 +72,64 @@ fn version_dir(data_dir: &Path, stem: &str, version: &str) -> PathBuf {
         .join(version)
 }
 
+fn parse_state(data_dir: &Path, stem: &str) -> Option<AdapterState> {
+    let text = fs::read_to_string(state_path(data_dir, stem)).ok()?;
+    serde_json::from_str(&text).ok()
+}
+
 fn read_state(data_dir: &Path, stem: &str) -> AdapterState {
-    fs::read_to_string(state_path(data_dir, stem))
-        .ok()
-        .and_then(|text| serde_json::from_str(&text).ok())
-        .unwrap_or_default()
+    parse_state(data_dir, stem).unwrap_or_default()
+}
+
+pub(crate) fn prune_adapters(data_dir: &Path) {
+    let adapters = data_dir.join("adapters");
+    if !fs::symlink_metadata(&adapters).is_ok_and(|meta| meta.is_dir()) {
+        return;
+    }
+    let Ok(stems) = fs::read_dir(&adapters) else {
+        return;
+    };
+    for entry in stems.flatten() {
+        if !entry.file_type().is_ok_and(|kind| kind.is_dir()) {
+            continue;
+        }
+        let stem = entry.file_name();
+        let Some(stem) = stem.to_str() else {
+            continue;
+        };
+        let Some(state) = parse_state(data_dir, stem) else {
+            continue;
+        };
+        let versions_dir = entry.path().join("versions");
+        if !fs::symlink_metadata(&versions_dir).is_ok_and(|meta| meta.is_dir()) {
+            continue;
+        }
+        let Ok(versions) = fs::read_dir(&versions_dir) else {
+            continue;
+        };
+        for entry in versions.flatten() {
+            let name = entry.file_name();
+            let Some(name) = name.to_str() else {
+                continue;
+            };
+            if state.current.as_deref() == Some(name) || state.lkg.as_deref() == Some(name) {
+                continue;
+            }
+            let Ok(kind) = entry.file_type() else {
+                continue;
+            };
+            if !kind.is_dir() {
+                continue;
+            }
+            let path = entry.path();
+            if let Err(error) = fs::remove_dir_all(&path) {
+                crate::log::error(format_args!(
+                    "could not remove adapter folder {}: {error}",
+                    path.display()
+                ));
+            }
+        }
+    }
 }
 
 fn write_state(data_dir: &Path, stem: &str, state: &AdapterState) -> Result<(), String> {
