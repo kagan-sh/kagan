@@ -416,7 +416,6 @@ pub(crate) fn queue_page(plugin: &PluginId, panel: &str, raw: &str, cx: &mut App
         .is_ok()
 }
 
-#[cfg(target_os = "macos")]
 pub(crate) fn mark_stale(slot: &str, cx: &mut App) -> bool {
     let Some(index) = find(cx, slot) else {
         return false;

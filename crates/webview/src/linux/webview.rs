@@ -96,8 +96,12 @@ impl RawWebView {
         let (gtk_window, vbox) = create_gtk_window(x11.display.to_glib_none().0, x11_window)?;
         x11.gtk_window = Some(gtk_window.clone());
 
-        let (context, protocol) =
-            create_context(incognito, data_directory.as_deref(), &page, custom_protocol)?;
+        let (context, protocol) = create_context(
+            incognito,
+            data_directory.as_deref(),
+            page.as_ref(),
+            custom_protocol,
+        )?;
         let manager = UserContentManager::new();
         let policies = WebsitePolicies::builder()
             .autoplay(AutoplayPolicy::Allow)
@@ -371,13 +375,13 @@ fn create_gtk_window(
 fn create_context(
     incognito: bool,
     data_directory: Option<&std::path::Path>,
-    page: &Option<Page>,
+    page: Option<&Page>,
     custom_protocol: Option<crate::request::CustomProtocol>,
 ) -> Result<(WebContext, Option<ProtocolHandler>), Error> {
     if incognito {
         let context = ephemeral_context();
         let protocol = if let Some((name, handler)) = custom_protocol {
-            let origin = page.as_ref().and_then(|page| match page {
+            let origin = page.and_then(|page| match page {
                 Page::Url(url) => crate::request::origin_of(url),
                 Page::Html(_) => None,
             });

@@ -38,7 +38,7 @@ fn route(scheme: &str, uri: &str) -> Option<ProtocolHandler> {
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     let entries = routes.get_mut(&(scheme.to_owned(), origin.to_owned()))?;
     entries.retain(|weak| weak.strong_count() > 0);
-    entries.iter().rev().find_map(|weak| weak.upgrade())
+    entries.iter().rev().find_map(std::sync::Weak::upgrade)
 }
 
 pub(super) fn ipc_token() -> String {
@@ -97,8 +97,8 @@ pub(super) fn register_shared_protocol(context: &WebContext, name: &str) -> Resu
             finish_uri_error(request);
             return;
         };
-        let Some(handler) = route(&scheme, &uri.to_string()) else {
-            finish_protocol(request, Response::new(404, Vec::new(), Vec::new()));
+        let Some(handler) = route(&scheme, uri.as_ref()) else {
+            finish_protocol(request, &Response::new(404, Vec::new(), Vec::new()));
             return;
         };
         respond_protocol(request, &handler);
@@ -117,7 +117,7 @@ fn respond_protocol(request: &URISchemeRequest, handler: &ProtocolHandler) {
     crate::request::spawn_protocol(
         handler.clone(),
         Request::new(method, uri.to_string()),
-        move |response| finish_protocol(&request, response),
+        move |response| finish_protocol(&request, &response),
     );
 }
 
@@ -126,7 +126,7 @@ fn finish_uri_error(request: &URISchemeRequest) {
     request.finish_error(&mut error);
 }
 
-fn finish_protocol(request: &URISchemeRequest, response: Response) {
+fn finish_protocol(request: &URISchemeRequest, response: &Response) {
     let length = i64::try_from(response.body.len()).unwrap_or(i64::MAX);
     let stream = gio::MemoryInputStream::from_bytes(&glib::Bytes::from(&response.body));
     let scheme_response = URISchemeResponse::new(&stream, length);
