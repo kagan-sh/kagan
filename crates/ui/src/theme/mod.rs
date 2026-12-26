@@ -3,20 +3,30 @@ use crate::theme::palette::token_color;
 use std::cell::Cell;
 use std::time::Duration;
 
-use gpui::{App, Font, Hsla, Styled, TimedTransformation, Transformation, px};
-use kg_kit::component::ActiveTheme as _;
+use gpui::{
+    Animation, AnimationExt as _, AnyElement, App, ElementId, Font, Hsla, IntoElement as _, Styled,
+    Transformation, percentage, px,
+};
+use kg_kit::component::{ActiveTheme as _, Icon};
 
 mod terminal;
 
 pub(crate) const MARK_IDLE: f32 = 4.;
 const REM_BASE: f32 = 16.;
+const REDRAW: Duration = Duration::from_millis(50);
 
-/// A mark that turns once per `period` on the window's shared clock. The scene turns the mark it
-/// already painted, so a thread that works for an hour does not redraw the window for an hour.
-pub(crate) fn turning(period: Duration) -> TimedTransformation {
-    #[cfg(test)]
-    TURNING_MARKS.with(|drawn| drawn.set(drawn.get() + 1));
-    TimedTransformation::rotation(period, Transformation::default()).with_max_fps(30.)
+pub(crate) fn ambient(period: Duration) -> Animation {
+    let steps = usize::try_from(period.as_millis() / REDRAW.as_millis()).unwrap_or(1);
+    Animation::new(period).repeat_synced().with_steps(steps)
+}
+
+pub(crate) fn turning(id: impl Into<ElementId>, icon: Icon, period: Duration) -> AnyElement {
+    icon.with_animation(id, ambient(period), |icon, delta| {
+        #[cfg(test)]
+        TURNING_MARKS.with(|drawn| drawn.set(drawn.get() + 1));
+        icon.transform(Transformation::rotate(percentage(delta)))
+    })
+    .into_any_element()
 }
 
 #[cfg(test)]

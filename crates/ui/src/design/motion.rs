@@ -8,9 +8,8 @@ use gpui::{
 use kg_kit::component::ActiveTheme as _;
 
 use crate::design::geometry::chat as geo;
-use crate::theme::{Tone, row_height};
+use crate::theme::{Tone, ambient, row_height};
 
-const REDRAW: Duration = Duration::from_millis(50);
 const EMBER_SWEEP: Duration = Duration::from_millis(1900);
 const SHEEN_BAND: f32 = 0.38;
 const SETTLE_LIFT: f32 = 3.;
@@ -23,11 +22,6 @@ const NODE_GLOW_QUIET: f32 = 0.18;
 const NODE_GLOW_PEAK: f32 = 0.5;
 const NODE_GLOW_STILL: f32 = 0.32;
 pub(crate) const SETTLE: Duration = Duration::from_millis(150);
-
-pub(crate) fn ambient(period: Duration) -> Animation {
-    let steps = usize::try_from(period.as_millis() / REDRAW.as_millis()).unwrap_or(1);
-    Animation::new(period).repeat_synced().with_steps(steps)
-}
 
 pub(crate) fn busy_label(
     id: ElementId,

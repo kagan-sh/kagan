@@ -1,4 +1,5 @@
-use crate::design::motion::{SEAL_TURN, ambient};
+use crate::design::motion::SEAL_TURN;
+use crate::theme::{ambient, turning};
 
 use gpui::{
     AnimationExt as _, AnyElement, App, BoxShadow, ElementId, Hsla, InteractiveElement as _,
@@ -131,8 +132,7 @@ pub(crate) fn working_rim_sized(size: f32, color: Hsla, cx: &App) -> AnyElement 
     if cx.reduce_motion() {
         return icon.into_any_element();
     }
-    icon.transform(crate::theme::turning(SEAL_TURN))
-        .into_any_element()
+    turning("seal-turn", icon, SEAL_TURN)
 }
 
 fn working_rim(color: Hsla, cx: &App) -> AnyElement {
