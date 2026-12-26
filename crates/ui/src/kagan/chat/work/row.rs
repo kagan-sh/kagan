@@ -1,5 +1,3 @@
-use std::cell::RefCell;
-use std::collections::HashMap;
 use std::rc::Rc;
 
 use gpui::WeakEntity;
@@ -22,6 +20,7 @@ use kg_kit::component::tooltip::Tooltip;
 use kg_kit::component::{Icon, Sizable as _, h_flex};
 use kg_kit::icons::IconName;
 
+use super::cut_cache::{self, CutKey, CutProbe};
 use super::pick;
 use crate::kagan::chat::kind::cut;
 
@@ -74,63 +73,6 @@ pub(super) fn state_of(tone: Tone) -> Option<&'static str> {
     matches!(tone, Tone::Busy | Tone::Failed).then(|| tone.word())
 }
 
-struct CutKey {
-    title: String,
-    label: Option<String>,
-    badge: Option<String>,
-    state: Option<&'static str>,
-    meta: Option<String>,
-    dims: (bool, [u32; 6]),
-    family: SharedString,
-    ui_family: SharedString,
-}
-
-struct CutProbe<'a> {
-    title: &'a str,
-    label: Option<&'a str>,
-    badge: Option<&'a str>,
-    state: Option<&'static str>,
-    meta: Option<&'a str>,
-    dims: (bool, [u32; 6]),
-    family: &'a str,
-    ui_family: &'a str,
-}
-
-impl CutProbe<'_> {
-    fn hash(&self) -> u64 {
-        use std::hash::{Hash as _, Hasher as _};
-        let mut hasher = std::collections::hash_map::DefaultHasher::new();
-        self.title.hash(&mut hasher);
-        self.label.hash(&mut hasher);
-        self.badge.hash(&mut hasher);
-        self.state.hash(&mut hasher);
-        self.meta.hash(&mut hasher);
-        self.dims.hash(&mut hasher);
-        self.family.hash(&mut hasher);
-        self.ui_family.hash(&mut hasher);
-        hasher.finish()
-    }
-}
-
-impl CutKey {
-    fn matches(&self, probe: &CutProbe<'_>) -> bool {
-        self.title == probe.title
-            && self.label.as_deref() == probe.label
-            && self.badge.as_deref() == probe.badge
-            && self.state == probe.state
-            && self.meta.as_deref() == probe.meta
-            && self.dims == probe.dims
-            && self.family.as_ref() == probe.family
-            && self.ui_family.as_ref() == probe.ui_family
-    }
-}
-
-const CUT_CACHE_CAP: usize = 256;
-
-thread_local! {
-    static CUT_CACHE: RefCell<HashMap<u64, (CutKey, String)>> = RefCell::new(HashMap::new());
-}
-
 // A row's title is the one part that gives way, so it is cut on a word to the room the row has
 // left after the points it sits in, its leading slot, its label, its badge and its right-hand
 // slot; the tooltip carries the whole title.
@@ -168,13 +110,7 @@ fn cut_to(title: &str, face: &Face, width: Option<f32>, window: &mut Window, cx:
         ui_family: &ui_family,
     };
     let hash = probe.hash();
-    if let Some(hit) = CUT_CACHE.with(|cache| {
-        cache
-            .borrow()
-            .get(&hash)
-            .filter(|(key, _)| key.matches(&probe))
-            .map(|(_, shown)| shown.clone())
-    }) {
+    if let Some(hit) = cut_cache::get(hash, &probe) {
         return hit;
     }
     let room = room(face, width, window, cx);
@@ -207,13 +143,7 @@ fn cut_to(title: &str, face: &Face, width: Option<f32>, window: &mut Window, cx:
         family,
         ui_family,
     };
-    CUT_CACHE.with(|cache| {
-        let mut cache = cache.borrow_mut();
-        if cache.len() >= CUT_CACHE_CAP {
-            cache.clear();
-        }
-        cache.insert(hash, (key, shown.clone()));
-    });
+    cut_cache::insert(hash, key, shown.clone());
     shown
 }
 

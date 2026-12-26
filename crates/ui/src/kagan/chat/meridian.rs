@@ -1,11 +1,11 @@
-use crate::kagan::chat::meridian::plot::{plot, share, visible};
+use crate::kagan::chat::meridian::plot::{plot, share};
 use crate::kagan::chat::meridian::state::{Meridian, Opened};
 use std::time::Duration;
 
 use gpui::{
     AnyElement, App, AppContext as _, Bounds, Context, Focusable as _, InteractiveElement as _,
-    IntoElement, ParentElement as _, Pixels, Point, ScrollHandle, Styled as _, WeakEntity, Window,
-    div, px,
+    IntoElement, ParentElement as _, Pixels, Point, ScrollStrategy, Styled as _,
+    UniformListScrollHandle, WeakEntity, Window, div, px,
 };
 use kg_domain::Role;
 use kg_kit::component::input::{InputEvent, InputState};
@@ -44,7 +44,11 @@ pub(super) fn new(window: &mut Window, cx: &mut Context<ChatView>) -> Meridian {
         hot: false,
         timer: None,
         linger: None,
-        scroll: ScrollHandle::new(),
+        scroll: UniformListScrollHandle::default(),
+        filtered: Vec::new(),
+        filter_query: String::new(),
+        filter_marks: 0,
+        filter_valid: false,
         focus_watch: None,
         keys_watch: None,
         search_watch: None,
@@ -127,11 +131,32 @@ impl Meridian {
     }
 }
 
+const ANCHOR_STEP: f32 = 2.;
+
 impl ChatView {
+    pub(super) fn sync_meridian(&mut self, cx: &mut Context<Self>) {
+        let query = self.meridian.search.read(cx).value().to_lowercase();
+        self.meridian.refilter(&self.transcript, &query);
+    }
+
     // Opens the ledger with the room its list keeps until it closes.
     fn meridian_opens(&mut self, how: Opened, cx: &mut Context<Self>) {
+        self.refresh_meridian(cx);
         self.meridian.open = Some(how);
         self.meridian.list = opened_list(self, self.track_height.unwrap_or(0.), cx);
+    }
+
+    fn refresh_meridian(&mut self, cx: &App) {
+        let query = self.meridian.search.read(cx).value().to_lowercase();
+        self.meridian.refilter(&self.transcript, &query);
+    }
+
+    fn visible_keys(&self) -> Vec<u64> {
+        self.meridian
+            .filtered
+            .iter()
+            .filter_map(|&index| self.transcript.messages.get(index).map(|mark| mark.key))
+            .collect()
     }
 
     fn meridian_pin(&mut self, how: Opened, cx: &mut Context<Self>) {
@@ -196,37 +221,39 @@ impl ChatView {
 
     // Typing narrows the list: a row the query hid is not the keyboard's row any more.
     fn meridian_filtered(&mut self, cx: &mut Context<Self>) {
-        let query = self.meridian.search.read(cx).value().to_lowercase();
-        let visible = visible(self, &query);
+        self.refresh_meridian(cx);
+        let visible = self.visible_keys();
         let kept = self
             .meridian
             .selected
-            .is_some_and(|key| visible.iter().any(|(_, mark)| mark.key == key));
+            .is_some_and(|key| visible.contains(&key));
         if !kept {
-            self.meridian.selected = visible.first().map(|(_, mark)| mark.key);
-            self.meridian.scroll.scroll_to_item(0);
+            self.meridian.selected = visible.first().copied();
+            self.meridian.scroll.scroll_to_item(0, ScrollStrategy::Top);
         }
         cx.notify();
     }
 
     pub(super) fn meridian_step(&mut self, down: bool, cx: &mut Context<Self>) {
-        let query = self.meridian.search.read(cx).value().to_lowercase();
-        let visible = visible(self, &query);
+        self.refresh_meridian(cx);
+        let visible = self.visible_keys();
         if visible.is_empty() {
             return;
         }
         let current = self
             .meridian
             .selected
-            .and_then(|key| visible.iter().position(|(_, mark)| mark.key == key))
+            .and_then(|key| visible.iter().position(|seen| *seen == key))
             .unwrap_or(0);
         let next = if down {
             current.saturating_add(1).min(visible.len() - 1)
         } else {
             current.saturating_sub(1)
         };
-        self.meridian.selected = Some(visible[next].1.key);
-        self.meridian.scroll.scroll_to_item(next);
+        self.meridian.selected = Some(visible[next]);
+        self.meridian
+            .scroll
+            .scroll_to_item(next, ScrollStrategy::Nearest);
         cx.notify();
     }
 
@@ -239,13 +266,15 @@ impl ChatView {
     }
 
     fn meridian_reveal(&mut self, cx: &mut Context<Self>) {
-        let query = self.meridian.search.read(cx).value().to_lowercase();
-        let visible = visible(self, &query);
+        self.refresh_meridian(cx);
+        let visible = self.visible_keys();
         let Some(key) = self.meridian.selected else {
             return;
         };
-        if let Some(position) = visible.iter().position(|(_, mark)| mark.key == key) {
-            self.meridian.scroll.scroll_to_item(position);
+        if let Some(position) = visible.iter().position(|seen| *seen == key) {
+            self.meridian
+                .scroll
+                .scroll_to_item(position, ScrollStrategy::Nearest);
         }
     }
 
@@ -335,7 +364,7 @@ impl ChatView {
             // A peek follows the rail; a pinned or keyboard-opened card stays where it was put.
             let anchor = (position.y - bounds.origin.y).as_f32();
             let follows = matches!(self.meridian.open, None | Some(Opened::Hover));
-            if follows && (self.meridian.anchor - anchor).abs() > f32::EPSILON {
+            if follows && (self.meridian.anchor - anchor).abs() >= ANCHOR_STEP {
                 self.meridian.anchor = anchor;
                 if self.meridian.open.is_some() {
                     cx.notify();

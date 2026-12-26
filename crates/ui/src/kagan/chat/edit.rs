@@ -127,7 +127,7 @@ impl ChatView {
         }
     }
 
-    pub(super) fn draw_queued_editor(&mut self, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn draw_queued_editor(&self, cx: &mut Context<Self>) -> AnyElement {
         let Some(editing) = self.editing.as_ref() else {
             return div().into_any_element();
         };
@@ -150,19 +150,28 @@ impl ChatView {
                 .on_click(cx.listener(|this, _, window, cx| this.save_queued(window, cx)))
                 .into_any_element()
         };
-        card(
-            &text,
-            Card {
-                id: "chat-queue-edit",
-                text_id: "chat-queue-edit-text",
-                header: None,
-                caption: None,
-                files: None,
-                cancel,
-                confirm,
-            },
-            cx,
-        )
+        let escape_weak = cx.weak_entity();
+        div()
+            .child(card(
+                &text,
+                Card {
+                    id: "chat-queue-edit",
+                    text_id: "chat-queue-edit-text",
+                    header: None,
+                    caption: None,
+                    files: None,
+                    cancel,
+                    confirm,
+                },
+                cx,
+            ))
+            .on_key_down(move |event: &gpui::KeyDownEvent, _, cx| {
+                if event.keystroke.key.as_str() == "escape" {
+                    _ = escape_weak.update(cx, ChatView::stop_editing);
+                    cx.stop_propagation();
+                }
+            })
+            .into_any_element()
     }
 
     pub(super) fn draw_sent_editor(
@@ -194,7 +203,8 @@ impl ChatView {
             .read_with(cx, |this, _| this.editing_loading())
             .unwrap_or(false);
         let words = text.read(cx).value().to_string();
-        let files = super::message::file_chips(seq, &words, &staged, weak, window, cx);
+        let refs = super::part::refs_of(&words);
+        let files = super::message::file_chips(seq, &refs, &staged, weak, window, cx);
         let cancel_weak = weak.clone();
         let cancel = if loading {
             Button::quiet("chat-edit-cancel", "Cancel")
@@ -297,7 +307,7 @@ impl ChatView {
             RowKind::Message {
                 role, text, staged, ..
             } if row.id == seq && *role == kg_domain::Role::User => {
-                Some((text.clone(), staged.clone()))
+                Some((text.to_string(), staged.clone()))
             }
             _ => None,
         });
@@ -452,9 +462,14 @@ impl ChatView {
             .map(|message| message.key)
             .collect();
         let Some(target) = self.pick_target(candidates, window) else {
-            self.notice = Some(ComposerNote::hint(
-                "This agent cannot fork this conversation.",
-            ));
+            let hint = if self.archived(cx) {
+                "This thread is archived; open it to edit its messages."
+            } else if !self.is_acp_thread(cx) {
+                "This agent cannot fork this conversation."
+            } else {
+                "Nothing to edit yet — this agent cannot fork this conversation."
+            };
+            self.notice = Some(ComposerNote::hint(hint));
             cx.notify();
             return;
         };

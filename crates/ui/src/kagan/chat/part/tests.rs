@@ -1102,13 +1102,13 @@ fn a_group_that_grows_says_its_own_row_changed() {
     transcript.absorb(&event(1, EventKind::TurnStarted));
     assert_eq!(
         transcript.absorb(&tool(2, ToolKind::Execute, ToolStatus::Completed)),
-        Fold::Dirty(0)
+        Fold::Dirty(0..1)
     );
     // The group is one list item, so every step it takes reports that same item as changed: the
     // list takes its new height instead of the height it measured at the first step.
     assert_eq!(
         transcript.absorb(&tool(3, ToolKind::Execute, ToolStatus::Completed)),
-        Fold::Dirty(0)
+        Fold::Dirty(0..1)
     );
     assert_eq!(
         transcript.absorb(&event(
@@ -1118,7 +1118,7 @@ fn a_group_that_grows_says_its_own_row_changed() {
                 message_id: None,
             }
         )),
-        Fold::Dirty(0)
+        Fold::Dirty(0..1)
     );
     assert_eq!(transcript.rows.len(), 1, "one item, however many steps");
 }
@@ -1585,7 +1585,7 @@ fn an_old_event_is_not_folded_twice() {
                 text: "hi".into(),
             }
         )),
-        Fold::Dirty(0)
+        Fold::Dirty(0..1)
     );
     assert_eq!(
         transcript.absorb(&event(2, EventKind::Started)),
@@ -1883,4 +1883,138 @@ fn streaming_updates_do_not_re_trigger_settle() {
         !transcript.settling(2, now),
         "a tool status update must not settle the row again"
     );
+}
+
+#[test]
+fn a_streamed_message_materializes_its_text_and_mark_once_at_flush() {
+    let mut transcript = Transcript::default();
+    transcript.absorb(&event(1, EventKind::TurnStarted));
+    let now = Instant::now();
+    transcript.absorb_live(&said_as(2, "msg_a", "one"), now);
+    let builds = transcript.mark_builds;
+    transcript.absorb_live(&said_as(3, "msg_a", " two"), now);
+    assert_eq!(
+        transcript.mark_builds, builds,
+        "a buffered chunk does not rebuild the message mark"
+    );
+    let RowKind::Message { text, .. } = &transcript.rows[0].kind else {
+        panic!("the message");
+    };
+    assert_eq!(
+        text.as_str(),
+        "one",
+        "the whole message waits for its flush"
+    );
+    let range = transcript.flush_messages().expect("a dirty row");
+    assert_eq!(range, 0..1);
+    assert_eq!(
+        transcript.mark_builds,
+        builds + 1,
+        "one flush rebuilds the mark once"
+    );
+    let RowKind::Message { text, buffered, .. } = &transcript.rows[0].kind else {
+        panic!("the message");
+    };
+    assert_eq!(text.as_str(), "one two");
+    assert!(
+        buffered.is_empty(),
+        "the flushed chunks leave no tail behind"
+    );
+}
+
+#[test]
+fn a_tool_row_drops_diff_bodies_strips_output_and_keeps_its_counts() {
+    let mut transcript = Transcript::default();
+    let output = (0..200)
+        .map(|line| format!("line {line}"))
+        .chain(["exit code 0".to_owned()])
+        .collect::<Vec<_>>()
+        .join("\n");
+    let diff = vec![ToolDiff {
+        path: "a.ts".into(),
+        old: Some("old\n".repeat(200)),
+        new: "new\n".repeat(200),
+    }];
+    transcript.absorb(&event(
+        1,
+        EventKind::Tool(ToolCall {
+            id: "t1".into(),
+            name: None,
+            kind: Some(ToolKind::Edit),
+            title: Some("Edited file".into()),
+            status: Some(ToolStatus::Completed),
+            input: None,
+            output: Some(output),
+            diff,
+            locations: Vec::new(),
+            approval: None,
+        }),
+    ));
+    let RowKind::Work(tool) = &transcript.rows[0].kind else {
+        panic!("the edit");
+    };
+    assert_eq!(tool.counts, (200, 200));
+    assert!(tool.diff_body.is_some());
+    assert!(tool.call.diff[0].old.is_none());
+    assert!(tool.call.diff[0].new.is_empty());
+    assert_eq!(tool.call.diff[0].path, "a.ts");
+    let kept = tool.call.output.as_deref().expect("capped output");
+    assert!(
+        kept.lines().count() <= 2 * crate::kagan::chat::body::OUTPUT_LINES,
+        "the row keeps only the lines it can draw"
+    );
+    assert!(kept.starts_with("line 0\n"));
+    assert!(kept.ends_with("exit code 0"));
+    assert_eq!(
+        kind::meta(&WorkKind::Execute, tool, None),
+        Some("exit 0".into()),
+        "the exit line survived the cap: {kept}"
+    );
+}
+
+#[test]
+fn an_older_page_prepends_rows_and_shifts_the_existing_marks() {
+    let mut transcript = Transcript::default();
+    let boundary = event(10, EventKind::TurnStarted);
+    transcript.absorb(&boundary);
+    transcript.absorb(&said_as(11, "msg_new", "newest"));
+    assert_eq!(transcript.messages.len(), 1);
+    assert_eq!(transcript.messages[0].index, 0);
+    let added = transcript.prepend_older(
+        &[
+            event(1, EventKind::TurnStarted),
+            call(2, "t1", ToolKind::Read, ToolStatus::InProgress, None),
+        ],
+        Some(Boundary::TurnStarted),
+    );
+    assert_eq!(added, 1, "only the older group is folded");
+    assert_eq!(transcript.rows.len(), 2);
+    assert_eq!(transcript.rows[0].id, 2);
+    assert_eq!(transcript.rows[1].id, 11);
+    assert_eq!(transcript.messages[0].index, 1);
+    assert_eq!(transcript.messages[0].key, 11);
+    let RowKind::Turn(turn) = &transcript.rows[0].kind else {
+        panic!("the older turn");
+    };
+    let RowKind::Work(tool) = &turn.members[0].kind else {
+        panic!("the older call");
+    };
+    assert_eq!(
+        tool.call.status,
+        Some(ToolStatus::Interrupted),
+        "the turn the page started settled the open call it crossed"
+    );
+}
+
+#[test]
+fn a_message_carries_its_thread_refs_and_clock_when_it_arrives() {
+    let mut transcript = Transcript::default();
+    transcript.absorb(&said_as(1, "msg_a", "ask thr_abc123 about it"));
+    let RowKind::Message { refs, clock, .. } = &transcript.rows[0].kind else {
+        panic!("the message");
+    };
+    assert_eq!(refs, &[ThreadId("thr_abc123".into())]);
+    assert!(!clock.is_empty());
+    let mark = &transcript.messages[0];
+    assert_eq!(mark.clock, *clock);
 }

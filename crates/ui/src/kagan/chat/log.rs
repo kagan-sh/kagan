@@ -1,11 +1,21 @@
 use crate::kagan::chat::view::{Above, ChatView, Pages};
 use gpui::{App, Context};
 use kg_domain::{
-    EVENTS_PAGE, EVENTS_PAGE_MAX, Event, EventKind, Op, OpError, OpResult, Order, ThreadCommand,
-    ThreadId, ThreadOp, ThreadOption,
+    EVENTS_PAGE, EVENTS_PAGE_MAX, Event, EventKind, Op, OpError, OpResult, Order, Role,
+    ThreadCommand, ThreadId, ThreadOp, ThreadOption,
 };
+use std::{ops::Range, time::Duration};
 
-use super::part;
+use super::part::{Boundary, Fold};
+
+const STREAM_FRAME: Duration = Duration::from_millis(16);
+
+fn merge_dirty(left: Option<Range<usize>>, right: Range<usize>) -> Range<usize> {
+    match left {
+        Some(left) => left.start.min(right.start)..left.end.max(right.end),
+        None => right,
+    }
+}
 
 // One page of a thread's log, oldest first, and what waits above it.
 struct Page {
@@ -23,35 +33,52 @@ impl ChatView {
             _ = this.update(cx, |this, cx| {
                 if let Ok(page) = read {
                     this.pages = Pages::Held { above: page.above };
-                    this.events = page.events;
+                    let mut events = page.events;
                     // A live event that landed while the page was read joins it once, by seq.
                     let pending = std::mem::take(&mut this.pending);
-                    let last = this.events.last().map_or(0, |event| event.seq);
-                    this.events
-                        .extend(pending.into_iter().filter(|event| event.seq > last));
-                    this.transcript.fold_from(&this.events);
+                    let last = events.last().map_or(0, |event| event.seq);
+                    events.extend(pending.into_iter().filter(|event| event.seq > last));
+                    this.transcript.fold_from(&events);
                     this.transcript.seed_offered(page.options, page.commands);
+                    this.record_history(&events);
                     this.refresh_commands();
                 } else {
                     // A load that fails still ends the wait: the live events behind it are drawn,
                     // and the box says why the log is missing.
                     this.pages = Pages::Unread;
                     let pending = std::mem::take(&mut this.pending);
-                    for event in &pending {
-                        this.absorb(event, cx);
-                    }
+                    this.transcript.fold_from(&pending);
+                    this.record_history(&pending);
+                    this.refresh_commands();
                 }
                 this.read_children(cx);
                 this.sync(cx);
-                cx.notify();
             });
         }));
+    }
+
+    fn record_history(&mut self, events: &[Event]) {
+        self.oldest_seq = events.first().map(|event| event.seq);
+        self.oldest_boundary = events.first().and_then(Boundary::of);
+        self.turn_starts = events
+            .iter()
+            .filter(|event| matches!(event.kind, EventKind::TurnStarted))
+            .map(|event| event.seq)
+            .collect();
+        self.legacy_events = if events
+            .first()
+            .is_some_and(|event| Boundary::of(event).is_none())
+        {
+            events.to_vec()
+        } else {
+            Vec::new()
+        };
     }
 
     // The page above the oldest event held joins the transcript, and the reading position stays
     // on the row the person was on.
     pub(super) fn older_page(&mut self, cx: &mut Context<Self>) {
-        let Some(first) = self.events.first().map(|event| event.seq) else {
+        let Some(first) = self.oldest_seq else {
             return;
         };
         if !self.older_waits() || self.older_task.is_some() {
@@ -76,10 +103,58 @@ impl ChatView {
                     return;
                 }
                 this.pages = Pages::Held { above: page.above };
-                let mut events = page.events;
-                events.append(&mut this.events);
-                this.events = events;
-                this.refold(cx);
+                let page_first = page.events.first().map(|event| event.seq);
+                this.turn_starts.extend(
+                    page.events
+                        .iter()
+                        .filter(|event| matches!(event.kind, EventKind::TurnStarted))
+                        .map(|event| event.seq),
+                );
+                if !this.legacy_events.is_empty() {
+                    let mut all = page.events;
+                    all.append(&mut this.legacy_events);
+                    this.oldest_seq = all.first().map(|event| event.seq);
+                    this.oldest_boundary = all.first().and_then(Boundary::of);
+                    this.legacy_events = if all
+                        .first()
+                        .is_some_and(|event| Boundary::of(event).is_none())
+                    {
+                        all.clone()
+                    } else {
+                        Vec::new()
+                    };
+                    this.refold(&all, cx);
+                    return;
+                }
+                let anchor = this.scroller.read(cx).logical_scroll_top();
+                let held = this.transcript.rows.get(anchor.item_ix).map(|row| row.id);
+                let added = this
+                    .transcript
+                    .prepend_older(&page.events, this.oldest_boundary);
+                this.oldest_seq = page_first;
+                this.oldest_boundary = page.events.first().and_then(Boundary::of);
+                if added > 0 {
+                    let at = held.map(|id| {
+                        this.transcript
+                            .rows
+                            .partition_point(|row| row.id <= id)
+                            .saturating_sub(1)
+                    });
+                    this.frame.scroller_quiet = true;
+                    this.scroller.update(cx, |state, cx| {
+                        state.splice(0..0, added, cx);
+                        if let Some(at) = at {
+                            state.scroll_to_offset(
+                                gpui::ListOffset {
+                                    item_ix: at,
+                                    offset_in_item: anchor.offset_in_item,
+                                },
+                                cx,
+                            );
+                        }
+                    });
+                }
+                this.sync(cx);
             });
         }));
     }
@@ -107,12 +182,11 @@ impl ChatView {
         }
     }
 
-    // Rebuilds the rows from the whole log held, keeping the row the person was reading at the top.
-    pub(super) fn refold(&mut self, cx: &mut Context<Self>) {
+    fn refold(&mut self, events: &[Event], cx: &mut Context<Self>) {
         let anchor = self.scroller.read(cx).logical_scroll_top();
         let held = self.transcript.rows.get(anchor.item_ix).map(|row| row.id);
         let old = self.transcript.rows.clone();
-        self.transcript.fold_from(&self.events);
+        self.transcript.fold_from(events);
         let rows = self.transcript.rows.len();
         // The unchanged suffix keeps its rows, so the list keeps their heights and the reading position.
         let kept = old
@@ -130,6 +204,7 @@ impl ChatView {
                 .partition_point(|row| row.id <= id)
                 .saturating_sub(1)
         });
+        self.frame.scroller_quiet = true;
         self.scroller.update(cx, |state, cx| {
             if old_changed == 0 && new_changed == 0 {
                 cx.notify();
@@ -167,13 +242,102 @@ impl ChatView {
         self.older_page(cx);
     }
 
+    fn is_stream(event: &Event) -> bool {
+        matches!(
+            &event.kind,
+            EventKind::Message {
+                role: Role::Agent,
+                ..
+            } | EventKind::Thought { .. }
+        )
+    }
+
+    fn schedule_stream(&mut self, cx: &mut Context<Self>) {
+        if self.stream_task.is_some() {
+            return;
+        }
+        self.stream_task = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(STREAM_FRAME).await;
+            _ = this.update(cx, ChatView::flush_stream);
+        }));
+    }
+
+    fn flush_stream(&mut self, cx: &mut Context<Self>) {
+        let Some(dirty) = self.drain_stream(cx) else {
+            return;
+        };
+        let dirty = match self.transcript.flush_messages() {
+            Some(range) => merge_dirty(Some(dirty), range),
+            None => dirty,
+        };
+        self.finish_fold(Some(dirty), cx);
+    }
+
+    fn drain_stream(&mut self, cx: &mut Context<Self>) -> Option<Range<usize>> {
+        self.stream_task = None;
+        let events = std::mem::take(&mut self.stream);
+        let mut dirty = None;
+        for event in &events {
+            if let Some(range) = self.apply_event(event, cx) {
+                dirty = Some(merge_dirty(dirty, range));
+            }
+        }
+        dirty
+    }
+
+    fn apply_event(&mut self, event: &Event, cx: &mut Context<Self>) -> Option<Range<usize>> {
+        if self.oldest_seq.is_none() {
+            self.oldest_seq = Some(event.seq);
+        }
+        if self.oldest_boundary.is_none() {
+            self.oldest_boundary = Boundary::of(event);
+        }
+        if matches!(event.kind, EventKind::TurnStarted) {
+            self.turn_starts.push(event.seq);
+        }
+        let now = cx.background_executor().now();
+        let dirty = match self.transcript.absorb_live(event, now) {
+            Fold::Dirty(range) => Some(range),
+            Fold::Ignored => None,
+        };
+        if matches!(event.kind, EventKind::Commands { .. }) {
+            self.refresh_commands();
+        }
+        dirty
+    }
+
+    fn finish_fold(&mut self, dirty: Option<Range<usize>>, cx: &mut Context<Self>) {
+        self.sync(cx);
+        let Some(range) = dirty else {
+            return;
+        };
+        let count = self.scroller.read(cx).item_count();
+        let start = range.start.min(count);
+        let end = range.end.min(count);
+        if start >= end {
+            return;
+        }
+        let quiet = self.frame.scroller_quiet;
+        self.frame.scroller_quiet = true;
+        if !self
+            .scroller
+            .update(cx, |state, cx| state.remeasure_items(start..end, cx))
+        {
+            self.frame.scroller_quiet = quiet;
+        }
+    }
+
     pub(super) fn absorb(&mut self, event: &Event, cx: &mut Context<Self>) {
         if event.thread_id == self.thread && matches!(event.kind, EventKind::Rewound { .. }) {
-            self.events.clear();
             self.pending.clear();
+            self.stream.clear();
+            self.stream_task = None;
+            self.legacy_events.clear();
+            self.oldest_seq = None;
+            self.oldest_boundary = None;
+            self.turn_starts.clear();
             self.pages = Pages::Waiting;
             self.older_task = None;
-            self.message_focus.clear();
             self.transcript.fold_from(&[]);
             self.transcript.options.clear();
             self.transcript.options_seq = None;
@@ -181,30 +345,25 @@ impl ChatView {
             self.transcript.commands_seq = None;
             self.load(cx);
             self.sync(cx);
-            cx.notify();
             return;
         }
         if self.pages == Pages::Waiting {
             self.pending.push(event.clone());
             return;
         }
-        self.events.push(event.clone());
-        let fold = self
-            .transcript
-            .absorb_live(event, cx.background_executor().now());
-        if let part::Fold::Dirty(from) = fold {
-            self.sync(cx);
-            let count = self.scroller.read(cx).item_count();
-            let _ = self.scroller.update(cx, |state, cx| {
-                state.remeasure_items(from.min(count)..count, cx)
-            });
+        if Self::is_stream(event) {
+            self.stream.push(event.clone());
+            self.schedule_stream(cx);
+            return;
         }
-        if matches!(&event.kind, EventKind::Commands { .. }) {
-            self.refresh_commands();
+        let mut dirty = self.drain_stream(cx);
+        if let Some(range) = self.apply_event(event, cx) {
+            dirty = Some(merge_dirty(dirty, range));
         }
-        if self.visible {
-            cx.notify();
+        if let Some(range) = self.transcript.flush_messages() {
+            dirty = Some(merge_dirty(dirty, range));
         }
+        self.finish_fold(dirty, cx);
     }
 }
 

@@ -2,7 +2,8 @@ use crate::kagan::attention;
 use crate::kagan::chat::part::model::{RowKey, Staged};
 use crate::kagan::chat::picker::state::Files;
 use crate::kagan::chat::view::{
-    ActivePopover, BOX_ROWS, Cards, ChatRequest, ChatView, Handoff, Pages, Place, TICK, Ticker,
+    ActivePopover, BOX_ROWS, Cards, ChatRequest, ChatView, Editing, FrameState, Handoff, Pages,
+    Place, TICK, Ticker,
 };
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -105,6 +106,32 @@ fn restore_draft(
     restored
 }
 
+fn watch_workspace(window: &mut Window, cx: &mut Context<ChatView>) -> Subscription {
+    crate::HostClient::global(cx).subscribe_workspace_in(window, cx, |this, event, window, cx| {
+        let sync = match event {
+            kg_core::WorkspaceEvent::Event { event, .. } if event.thread_id == this.thread => {
+                this.absorb(event, cx);
+                false
+            }
+            kg_core::WorkspaceEvent::Changed => {
+                if !this.visible {
+                    return;
+                }
+                this.sync_folder(cx);
+                this.read_children(cx);
+                true
+            }
+            kg_core::WorkspaceEvent::Queue(id)
+            | kg_core::WorkspaceEvent::Waiting(id)
+            | kg_core::WorkspaceEvent::Finished(id) => *id == this.thread,
+            _ => false,
+        };
+        if sync {
+            this.sync_in(window, cx);
+        }
+    })
+}
+
 impl ChatView {
     pub(crate) fn new(
         thread: ThreadId,
@@ -125,7 +152,11 @@ impl ChatView {
         // scroll to the top asks for the page above it.
         let scroller_watch = cx.observe(&scroller, |this, _, cx| {
             this.older_at_top(cx);
-            cx.notify();
+            if this.frame.scroller_quiet {
+                this.frame.scroller_quiet = false;
+            } else {
+                cx.notify();
+            }
         });
         let keys = box_keys(window, cx);
         let chat = cx.weak_entity();
@@ -135,34 +166,9 @@ impl ChatView {
         let attention = attention::global(cx);
         let questions = cx.observe_in(&attention, window, |this, _, window, cx| {
             this.question_left(window, cx);
-            this.sync(cx);
-            cx.notify();
+            this.sync_in(window, cx);
         });
-        let events = crate::HostClient::global(cx).subscribe_workspace(cx, |this, event, cx| {
-            // Another thread's events are not this transcript's work: the fold meets the log
-            // once per event that is this thread's, and the state's own changes.
-            let sync = match event {
-                kg_core::WorkspaceEvent::Event { event, .. } if event.thread_id == this.thread => {
-                    this.absorb(event, cx);
-                    false
-                }
-                kg_core::WorkspaceEvent::Changed => {
-                    if !this.visible {
-                        return;
-                    }
-                    this.sync_folder(cx);
-                    this.read_children(cx);
-                    true
-                }
-                kg_core::WorkspaceEvent::Queue(id)
-                | kg_core::WorkspaceEvent::Waiting(id)
-                | kg_core::WorkspaceEvent::Finished(id) => *id == this.thread,
-                _ => false,
-            };
-            if sync {
-                this.sync(cx);
-            }
-        });
+        let events = watch_workspace(window, cx);
         let folder_key = crate::kagan::ThreadKey::of(thread.clone(), cx);
         let mut this = Self {
             thread,
@@ -170,7 +176,13 @@ impl ChatView {
             transcript: part::Transcript::default(),
             pages: Pages::Waiting,
             pending: Vec::new(),
-            events: Vec::new(),
+            oldest_seq: None,
+            oldest_boundary: None,
+            turn_starts: Vec::new(),
+            legacy_events: Vec::new(),
+            stream: Vec::new(),
+            stream_task: None,
+            frame: FrameState::default(),
             older_task: None,
             prompt,
             attachments: restored.attachments,
@@ -184,6 +196,7 @@ impl ChatView {
             composer_scroll: ScrollHandle::new(),
             dismissed: None,
             files: Files::Idle,
+            file_folders: Vec::new(),
             folder_key,
             command_hint: None,
             editing: None,
@@ -212,6 +225,7 @@ impl ChatView {
             let chat = cx.weak_entity();
             embed::register(&this.thread, chat, cx);
         }
+        this.sync_placeholder(window, cx);
         this.load(cx);
         this
     }
@@ -250,6 +264,7 @@ impl ChatView {
     pub(crate) fn set_draft(&mut self, text: String, window: &mut Window, cx: &mut Context<Self>) {
         self.prompt
             .update(cx, |prompt, cx| prompt.replace_all(text, window, cx));
+        self.sync_placeholder(window, cx);
         cx.notify();
     }
 
@@ -309,13 +324,23 @@ impl ChatView {
             self.load(cx);
         }
         self.read_children(cx);
-        self.sync(cx);
+        self.sync_in(window, cx);
+        self.frame.scroller_quiet = true;
         self.scroller
             .update(cx, MessageScrollerState::scroll_to_end);
         cx.notify();
     }
 
+    pub(super) fn sync_in(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.sync(cx);
+        self.sync_placeholder(window, cx);
+        self.sync_overlays(window, cx);
+    }
+
     pub(super) fn sync(&mut self, cx: &mut Context<Self>) {
+        self.sync_editing(cx);
+        self.sync_asking(cx);
+        self.sync_message_focus(cx);
         let plan = self
             .transcript
             .plan()
@@ -329,17 +354,60 @@ impl ChatView {
             + usize::from(self.awaiting(cx).is_some());
         let current = self.scroller.read(cx).item_count();
         if desired > current {
-            _ = self
+            self.frame.scroller_quiet = true;
+            if !self
                 .scroller
-                .update(cx, |state, cx| state.append(desired - current, cx));
+                .update(cx, |state, cx| state.append(desired - current, cx))
+            {
+                self.frame.scroller_quiet = false;
+            }
         } else if desired < current {
-            _ = self
+            self.frame.scroller_quiet = true;
+            if !self
                 .scroller
-                .update(cx, |state, cx| state.splice(desired..current, 0, cx));
+                .update(cx, |state, cx| state.splice(desired..current, 0, cx))
+            {
+                self.frame.scroller_quiet = false;
+            }
         }
+        self.sync_meridian(cx);
         self.tick(cx);
         if self.visible {
             cx.notify();
+        }
+    }
+
+    fn sync_message_focus(&mut self, cx: &mut Context<Self>) {
+        let keys: BTreeSet<u64> = self
+            .transcript
+            .messages
+            .iter()
+            .map(|message| message.key)
+            .collect();
+        self.message_focus.retain(|id, _| keys.contains(id));
+        for key in keys {
+            self.message_focus
+                .entry(key)
+                .or_insert_with(|| cx.focus_handle().tab_stop(true));
+        }
+    }
+
+    fn sync_editing(&mut self, cx: &App) {
+        let Some(id) = self.editing.as_ref().and_then(Editing::queued_id) else {
+            return;
+        };
+        let held = crate::HostClient::global(cx).queued(&self.thread, cx);
+        if self.archived(cx) || !held.iter().any(|row| row.id == id) {
+            self.editing = None;
+        }
+    }
+
+    fn sync_asking(&mut self, cx: &App) {
+        if self.asked(cx).is_some() || self.waiting_question(cx) {
+            self.asking = true;
+            if self.picker().is_some() {
+                self.popover = None;
+            }
         }
     }
 

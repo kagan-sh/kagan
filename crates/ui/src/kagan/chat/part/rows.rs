@@ -66,13 +66,12 @@ fn open_call(row: &Row) -> bool {
     }
 }
 
-pub(super) fn interrupt_open_calls(rows: &mut [Rc<Row>]) -> bool {
-    let mut changed = false;
-    for row in rows {
+pub(super) fn interrupt_open_calls(rows: &mut [Rc<Row>]) -> Option<std::ops::Range<usize>> {
+    let mut range: Option<std::ops::Range<usize>> = None;
+    for (index, row) in rows.iter_mut().enumerate() {
         if !open_call(row) {
             continue;
         }
-        changed = true;
         match &mut Rc::make_mut(row).kind {
             RowKind::Work(tool) => tool.call.status = Some(ToolStatus::Interrupted),
             RowKind::Turn(turn) => {
@@ -83,6 +82,10 @@ pub(super) fn interrupt_open_calls(rows: &mut [Rc<Row>]) -> bool {
             }
             _ => {}
         }
+        range = Some(match range {
+            Some(range) => range.start.min(index)..range.end.max(index + 1),
+            None => index..index + 1,
+        });
     }
-    changed
+    range
 }

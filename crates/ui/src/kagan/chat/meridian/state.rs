@@ -1,5 +1,7 @@
-use gpui::{Entity, FocusHandle, ScrollHandle, Subscription, Task};
+use gpui::{Entity, FocusHandle, Subscription, Task, UniformListScrollHandle};
 use kg_kit::component::input::InputState;
+
+use crate::kagan::chat::part::Transcript;
 
 // How the ledger was opened: a hover closes with the pointer after a moment, a press or the
 // keyboard stays.
@@ -28,8 +30,32 @@ pub(in crate::kagan::chat) struct Meridian {
     pub(super) timer: Option<Task<()>>,
     // The wait after the pointer leaves before a hover-opened ledger closes.
     pub(super) linger: Option<Task<()>>,
-    pub(super) scroll: ScrollHandle,
+    pub(super) scroll: UniformListScrollHandle,
+    pub(super) filtered: Vec<usize>,
+    pub(super) filter_query: String,
+    pub(super) filter_marks: u64,
+    pub(super) filter_valid: bool,
     pub(super) focus_watch: Option<Subscription>,
     pub(super) keys_watch: Option<Subscription>,
     pub(super) search_watch: Option<Subscription>,
+}
+
+impl Meridian {
+    pub(super) fn refilter(&mut self, transcript: &Transcript, query: &str) {
+        if self.filter_valid && self.filter_query == query && self.filter_marks == transcript.marks
+        {
+            return;
+        }
+        self.filter_query.clear();
+        self.filter_query.push_str(query);
+        self.filter_marks = transcript.marks;
+        self.filtered = transcript
+            .messages
+            .iter()
+            .enumerate()
+            .filter(|(_, mark)| query.is_empty() || mark.line.to_lowercase().contains(query))
+            .map(|(index, _)| index)
+            .collect();
+        self.filter_valid = true;
+    }
 }

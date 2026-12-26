@@ -4,6 +4,7 @@ use crate::kagan::chat::part::model::{
 use gpui::SharedString;
 use std::{
     collections::BTreeMap,
+    ops::Range,
     rc::Rc,
     time::{Duration, Instant},
 };
@@ -19,9 +20,13 @@ mod rows;
 
 use super::kind;
 use crate::design::prose;
-pub(in crate::kagan::chat) use messages::MessageMark;
+pub(in crate::kagan::chat) use messages::{MessageMark, refs_of};
+use model::merge_range;
+pub(super) use model::{Boundary, Fold};
 
 const SETTLE_ROWS: usize = 32;
+
+mod history;
 
 impl Row {
     // A turn's group is keyed apart from its steps, because its own id is its first step's.
@@ -45,13 +50,20 @@ impl TurnRow {
 
 impl ToolRow {
     // A call as it arrives, with the things its row reads that cost more than a field to take.
-    pub(super) fn new(call: ToolCall, at: Timestamp) -> Self {
+    pub(super) fn new(mut call: ToolCall, at: Timestamp) -> Self {
         let (counts, diff_body) = diff::of(&call.diff);
+        let lines = kind::lines(&call);
+        let mcp_items = kind::mcp_items(&call);
+        for diff in &mut call.diff {
+            diff.old = None;
+            diff.new.clear();
+        }
+        call.output = diff::cap_output(call.output.take());
         Self {
             counts,
-            lines: kind::lines(&call),
+            lines,
             diff_body,
-            mcp_items: kind::mcp_items(&call),
+            mcp_items,
             call,
             from: at,
             to: at,
@@ -92,12 +104,6 @@ impl ToolRow {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Fold {
-    Ignored,
-    Dirty(usize),
-}
-
 // The row one stream of the live turn writes: a message or a thought, by the agent's message id.
 #[derive(Clone, Copy)]
 struct Stream {
@@ -115,6 +121,7 @@ pub(super) struct Transcript {
     // Every message in the transcript, rebuilt only where a change reached it, so a frame maps
     // these instead of walking the rows.
     pub(super) messages: Vec<MessageMark>,
+    pub(super) marks: u64,
     pub(super) usage: Option<(u64, u64)>,
     // The modes and options the agent offers, whole; the box's chip and its menu read this.
     pub(super) options: Vec<ThreadOption>,
@@ -126,6 +133,7 @@ pub(super) struct Transcript {
     open: BTreeMap<RowKey, bool>,
     settling: BTreeMap<u64, Instant>,
     last_seq: Option<u64>,
+    dirty: Option<Range<usize>>,
     // The rows the live turn's streams are still writing, by their kind and message id: several
     // streams of one turn arrive interleaved, so a chunk joins its own row wherever the others put
     // theirs, and a message and a thought never share a row when an agent gives them one id.
@@ -158,17 +166,18 @@ impl Transcript {
             ..Self::default()
         };
         for event in events {
-            self.absorb(event);
+            self.absorb_inner(event);
         }
+        self.flush_messages();
         self.settling.clear();
         self.seed_offered(options, commands);
     }
 
     pub(super) fn absorb_live(&mut self, event: &Event, now: Instant) -> Fold {
-        let fold = self.absorb(event);
-        if let Fold::Dirty(from) = fold
+        let fold = self.absorb_inner(event);
+        if let Fold::Dirty(range) = &fold
             && matches!(&event.kind, EventKind::Tool(_) | EventKind::Thought { .. })
-            && self.rows[from..]
+            && self.rows[range.start..]
                 .iter()
                 .any(|row| rows::settles(row, event.seq))
         {
@@ -182,6 +191,38 @@ impl Transcript {
             self.settling.insert(event.seq, now);
         }
         fold
+    }
+
+    pub(super) fn flush_messages(&mut self) -> Option<Range<usize>> {
+        let mut dirty = self.dirty.take();
+        for index in 0..self.rows.len() {
+            let row = Rc::make_mut(&mut self.rows[index]);
+            if let RowKind::Message {
+                text,
+                buffered,
+                role,
+                ending,
+                refs,
+                ..
+            } = &mut row.kind
+                && !buffered.is_empty()
+            {
+                let tail = std::mem::take(buffered);
+                let mut joined = String::with_capacity(text.len() + tail.len());
+                joined.push_str(text);
+                joined.push_str(&tail);
+                *text = SharedString::from(joined);
+                *ending = match role {
+                    Role::User => prose::Ending::Words,
+                    Role::Agent => prose::ending(text),
+                };
+                *refs = refs_of(text);
+                dirty = merge_range(dirty, Some(index..index + 1));
+            }
+        }
+        let range = dirty?;
+        self.refresh_messages(range.start);
+        Some(range)
     }
 
     pub(super) fn settling(&self, id: u64, now: Instant) -> bool {
@@ -209,7 +250,14 @@ impl Transcript {
         }
     }
 
+    #[cfg(test)]
     pub(super) fn absorb(&mut self, event: &Event) -> Fold {
+        let fold = self.absorb_inner(event);
+        let _ = self.flush_messages();
+        fold
+    }
+
+    fn absorb_inner(&mut self, event: &Event) -> Fold {
         if self.last_seq.is_some_and(|seq| event.seq <= seq) {
             return Fold::Ignored;
         }
@@ -248,37 +296,15 @@ impl Transcript {
                 self.commands.clone_from(commands);
                 Fold::Ignored
             }
-            EventKind::TurnStarted => {
-                // The group of a turn that stopped without its own end, because kagan quit, is over.
-                let calls = rows::interrupt_open_calls(&mut self.rows);
-                let settled = self.finish(GroupState::Ended(TurnOutcome::Interrupted), None);
-                self.streams.clear();
-                self.turn_seq = Some(event.seq);
-                self.started = Some(event.at);
-                self.plan = None;
-                self.last_outcome = None;
-                if calls && matches!(settled, Fold::Ignored) {
-                    Fold::Dirty(0)
-                } else {
-                    settled
-                }
-            }
-            EventKind::TurnEnded { outcome, .. } => {
-                self.streams.clear();
-                self.last_outcome = Some(*outcome);
-                self.plan = None;
-                let calls = rows::interrupt_open_calls(&mut self.rows);
-                if self.started.take().is_none() {
-                    return if calls { Fold::Dirty(0) } else { Fold::Ignored };
-                }
-                self.finish(GroupState::Ended(*outcome), Some(event.at))
-            }
+            EventKind::TurnStarted => self.turn_started(event),
+            EventKind::TurnEnded { outcome, .. } => self.turn_ended(event, *outcome),
             EventKind::Notice { text, .. } => {
                 self.close_run(event.at);
-                Fold::Dirty(self.push(Row {
+                let index = self.push(Row {
                     id: event.seq,
                     kind: RowKind::Notice(text.clone()),
-                }))
+                });
+                Fold::Dirty(index..index + 1)
             }
             EventKind::Answered {
                 title,
@@ -288,15 +314,16 @@ impl Transcript {
             } => {
                 let answer = if text.is_empty() { option } else { text };
                 self.close_run(event.at);
-                Fold::Dirty(self.push(Row {
+                let index = self.push(Row {
                     id: event.seq,
                     kind: RowKind::Notice(format!("Answered {title} — {answer}")),
-                }))
+                });
+                Fold::Dirty(index..index + 1)
             }
             _ => Fold::Ignored,
         };
-        if let Fold::Dirty(from) = fold {
-            self.refresh_messages(from);
+        if let Fold::Dirty(range) = &fold {
+            self.dirty = merge_range(self.dirty.take(), Some(range.clone()));
         }
         fold
     }
@@ -308,6 +335,7 @@ impl Transcript {
         {
             self.mark_builds += 1;
         }
+        self.marks += 1;
         self.messages.retain(|message| message.index < from);
         self.messages.extend(messages::after(&self.rows, from));
     }
@@ -368,7 +396,7 @@ impl Transcript {
             }
         }
         self.group = None;
-        Fold::Dirty(top)
+        Fold::Dirty(top..top + 1)
     }
 
     // The row of the group the open turn last opened, and the group itself. The group is the turn's
@@ -424,7 +452,8 @@ impl Transcript {
             .as_deref()
             .and_then(|message_id| self.stream_row(thought, message_id))
         {
-            return Fold::Dirty(self.append(stream, text, event.at));
+            let top = self.append(stream, text, event.at);
+            return Fold::Dirty(top..top + 1);
         }
         // A thought is one of the turn's steps, so it joins the turn's group: a stream of chunks
         // of one message stays one step, and a new message is a new step.
@@ -432,7 +461,7 @@ impl Transcript {
             if message_id.is_none()
                 && let Some(top) = self.join_step(text, event.at)
             {
-                return Fold::Dirty(top);
+                return Fold::Dirty(top..top + 1);
             }
             let row = Rc::new(Row {
                 id: event.seq,
@@ -445,7 +474,7 @@ impl Transcript {
             });
             let (top, member) = self.group_step(row, event.at);
             self.open_stream(true, message_id, top, Some(member), event.seq);
-            return Fold::Dirty(top);
+            return Fold::Dirty(top..top + 1);
         }
         let last = self.rows.len().checked_sub(1);
         // A chunk that names no message joins the last row of its kind, but never one the turn
@@ -472,15 +501,11 @@ impl Transcript {
             if merges {
                 match &mut row.kind {
                     RowKind::Message {
-                        text: joined,
-                        shared,
+                        buffered,
                         staged: kept,
-                        ending,
                         ..
                     } => {
-                        joined.push_str(text);
-                        *shared = SharedString::from(joined.clone());
-                        *ending = prose::ending(joined);
+                        buffered.push_str(text);
                         if !attachments.is_empty() {
                             kept.clone_from(&staged(attachments));
                         }
@@ -491,7 +516,7 @@ impl Transcript {
                     }
                     _ => {}
                 }
-                return Fold::Dirty(index);
+                return Fold::Dirty(index..index + 1);
             }
         }
         // A message that starts ends the run of work before it, so the group it follows stops
@@ -515,12 +540,13 @@ impl Transcript {
             };
             RowKind::Message {
                 role,
-                text: text.to_owned(),
-                shared: SharedString::from(text.to_owned()),
+                text: SharedString::from(text),
+                buffered: String::new(),
                 message_id: message_id.clone(),
                 staged: staged(attachments),
-                at: event.at,
                 ending,
+                refs: refs_of(text),
+                clock: super::message::clock(event.at),
             }
         };
         let top = self.push(Row {
@@ -528,7 +554,7 @@ impl Transcript {
             kind,
         });
         self.open_stream(false, message_id, top, None, event.seq);
-        Fold::Dirty(top)
+        Fold::Dirty(top..top + 1)
     }
 
     // A thought chunk that names no message joins the step in hand, as one with an id joins the
@@ -610,22 +636,8 @@ impl Transcript {
             &mut Rc::make_mut(&mut self.rows[stream.top]).kind,
             stream.member,
         ) {
-            (
-                RowKind::Message {
-                    text: joined,
-                    shared,
-                    ending,
-                    role,
-                    ..
-                },
-                None,
-            ) => {
-                joined.push_str(text);
-                *shared = SharedString::from(joined.clone());
-                *ending = match role {
-                    Role::User => prose::Ending::Words,
-                    Role::Agent => prose::ending(joined),
-                };
+            (RowKind::Message { buffered, .. }, None) => {
+                buffered.push_str(text);
             }
             (RowKind::Turn(turn), Some(member)) => {
                 if let Some(step) = turn.members.get_mut(member)
@@ -668,9 +680,10 @@ impl Transcript {
                 }
             };
             return Fold::Dirty(if inward {
-                top
+                top..top + 1
             } else {
-                bundle(&mut self.rows, top)
+                let bundled = bundle(&mut self.rows, top);
+                bundled..bundled + 1
             });
         }
         let at = delta.to;
@@ -681,11 +694,12 @@ impl Transcript {
         // The open turn's work joins its group, so a turn of calls and thoughts reads as one row.
         if self.started.is_some() {
             let (top, _) = self.group_step(row, at);
-            return Fold::Dirty(top);
+            return Fold::Dirty(top..top + 1);
         }
         self.rows.push(row);
         let index = self.rows.len() - 1;
-        Fold::Dirty(bundle(&mut self.rows, index))
+        let bundled = bundle(&mut self.rows, index);
+        Fold::Dirty(bundled..bundled + 1)
     }
 
     // Puts one step into the turn's group, starting the group when the turn's run of work starts or

@@ -10,7 +10,7 @@ use gpui::{
     AppContext as _, Context, InteractiveElement as _, IntoElement, ParentElement as _,
     Styled as _, Window, div, px,
 };
-use kg_domain::{EventKind, Op, Role, ThreadOp};
+use kg_domain::{Op, Role, ThreadOp};
 use kg_kit::component::{ActiveTheme as _, WindowExt as _, v_flex};
 
 impl ChatView {
@@ -34,11 +34,7 @@ impl ChatView {
             cx.notify();
             return;
         }
-        let turns = self
-            .events
-            .iter()
-            .filter(|event| event.seq >= seq && matches!(event.kind, EventKind::TurnStarted))
-            .count();
+        let turns = self.turn_starts.iter().filter(|at| **at >= seq).count();
         let agent_replies = self
             .transcript
             .rows

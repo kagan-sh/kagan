@@ -212,6 +212,15 @@ fn a_title_is_cut_at_a_word() {
 }
 
 #[test]
+fn a_multibyte_title_is_cut_by_characters_not_bytes() {
+    assert_eq!(
+        cut("αβγ δεζη θικ", 5),
+        "αβγ…",
+        "the space at the fifth character is the cut, not its UTF-8 byte offset"
+    );
+}
+
+#[test]
 fn a_span_reads_in_seconds_then_minutes() {
     assert_eq!(span_text(Duration::from_millis(300)), "1 s");
     assert_eq!(span_text(Duration::from_secs(18)), "18 s");

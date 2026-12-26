@@ -1,6 +1,7 @@
 use crate::design::note::ComposerNote;
 use crate::kagan::chat::meridian::state::Meridian;
 use crate::kagan::chat::option_menu::state::Menu;
+use crate::kagan::chat::part;
 use crate::kagan::chat::part::Transcript;
 use crate::kagan::chat::part::model::Staged;
 use crate::kagan::chat::picker::state::Files;
@@ -43,14 +44,25 @@ pub(super) struct Ticker {
     pub(super) task: Option<gpui::Task<()>>,
 }
 
+#[derive(Default)]
+pub(super) struct FrameState {
+    pub(super) scroller_quiet: bool,
+    pub(super) focus_prompt: bool,
+}
+
 pub(crate) struct ChatView {
     pub(super) thread: ThreadId,
     pub(super) place: Place,
     pub(super) transcript: Transcript,
     pub(super) pages: Pages,
     pub(super) pending: Vec<Event>,
-    // The log this transcript holds, ascending, so the page above refolds into it.
-    pub(super) events: Vec<Event>,
+    pub(super) oldest_seq: Option<u64>,
+    pub(super) oldest_boundary: Option<part::Boundary>,
+    pub(super) turn_starts: Vec<u64>,
+    pub(super) legacy_events: Vec<Event>,
+    pub(super) stream: Vec<Event>,
+    pub(super) stream_task: Option<gpui::Task<()>>,
+    pub(super) frame: FrameState,
     pub(super) older_task: Option<gpui::Task<()>>,
     pub(super) prompt: gpui::Entity<TextareaState>,
     // The files the next send carries, in the order the box draws them.
@@ -67,13 +79,13 @@ pub(crate) struct ChatView {
     pub(super) composer_scroll: ScrollHandle,
     // The token a list was closed with, until the person types something else.
     pub(super) dismissed: Option<String>,
-    // The folder's files, read once per chat.
     pub(super) files: Files,
+    pub(super) file_folders: Vec<String>,
     pub(super) folder_key: Option<crate::kagan::ThreadKey>,
     // The command a picked draft leads with, and the hint it asked for.
     pub(super) command_hint: Option<(String, String)>,
     pub(super) editing: Option<Editing>,
-    pub(super) message_focus: BTreeMap<u64, FocusHandle>,
+    pub(super) message_focus: BTreeMap<u64, gpui::FocusHandle>,
     pub(super) working: bool,
     pub(super) visible: bool,
     // The width the transcript's rows had at the last paint, which a row cuts its title to, and

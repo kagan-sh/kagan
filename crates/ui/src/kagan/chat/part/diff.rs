@@ -5,6 +5,19 @@ use kg_domain::ToolDiff;
 // A block shows this many lines, then says the diff holds more.
 const LINES: usize = 120;
 
+pub(super) fn cap_output(output: Option<String>) -> Option<String> {
+    let output = output?;
+    let lines: Vec<&str> = output.lines().collect();
+    let keep = crate::kagan::chat::body::OUTPUT_LINES;
+    if lines.len() <= 2 * keep {
+        return Some(output);
+    }
+    let mut capped = lines[..keep].join("\n");
+    capped.push('\n');
+    capped.push_str(&lines[lines.len() - keep..].join("\n"));
+    Some(capped)
+}
+
 const CONTEXT: usize = 3;
 const LINE_CAP: usize = 100_000;
 const EDIT_CAP: usize = 1024;

@@ -62,9 +62,18 @@ impl ChatView {
         Some((asked, draft, collapsed))
     }
 
+    pub(super) fn waiting_question(&self, cx: &App) -> bool {
+        let attention = attention::global(cx);
+        attention
+            .read(cx)
+            .questions
+            .iter()
+            .any(|asked| asked.thread_id == self.thread && !asked.is_permission())
+    }
+
     pub(super) fn question_left(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.asked(cx).is_none()
-            && self.question(cx).is_none()
+            && !self.waiting_question(cx)
             && std::mem::take(&mut self.asking)
         {
             // An embed never takes the keyboard: the person may be typing in another chat.

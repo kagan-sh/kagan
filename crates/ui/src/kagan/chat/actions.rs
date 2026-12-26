@@ -75,6 +75,7 @@ impl ChatView {
             } => self.steer_draft(window, cx),
             _ => {}
         }
+        self.sync_placeholder(window, cx);
     }
 
     pub(super) fn run(
@@ -98,6 +99,7 @@ impl ChatView {
             _ = this.update_in(cx, |this, window, cx| {
                 this.sending = None;
                 done(this, result, window, cx);
+                this.sync_placeholder(window, cx);
                 cx.notify();
             });
         }));
@@ -125,6 +127,7 @@ impl ChatView {
         self.clear_attachments(cx);
         self.thread_refs.clear();
         draft::clear(&self.thread, cx);
+        self.sync_placeholder(window, cx);
     }
 
     pub(super) fn take_submission(
