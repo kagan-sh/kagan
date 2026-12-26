@@ -567,7 +567,7 @@ Commands:
   wait-event            Wait for an event
   wait                  Wait until a reply ends, the program ends, or the time is up
   ask                   Ask the person a question and wait for their answer. The answer is the chosen option's text, or the text typed under Other; a cancelled question answers `cancel`
-  start-again           Run a stopped or recovered thread's program again, in its folder. Opening kagan does this for a thread that was still running
+  start-again           Run a stopped or recovered thread's program again, in its folder. A resting thread does this when it is shown or sent text
   tools                 Agent tools offered to the thread, with plugin instructions
   files                 The thread folder's files, as paths relative to it: tracked, and untracked unless ignored
   call-tool             Call an agent tool as the thread
@@ -1598,7 +1598,7 @@ Options:
 ## `kg thread start-again`
 
 ```text
-Run a stopped or recovered thread's program again, in its folder. Opening kagan does this for a thread that was still running.
+Run a stopped or recovered thread's program again, in its folder. A resting thread does this when it is shown or sent text.
 
 A claude thread, and a plain codex thread, resume their conversation; when kagan cannot find it, the agent starts a new one and the thread says so.
 

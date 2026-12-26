@@ -76,6 +76,18 @@ pub(crate) async fn edit_sent(
     super::queue::edit_ready(handle, &id)?;
     edit_target(handle, &id, seq, &text).await?;
     let stops = super::queue::hold_for_edit(handle, &id)?;
+    let gate = if super::resting::is_resting(handle, &id)? {
+        match super::resting::gate(handle, &id).await {
+            Ok(gate) => Some(gate),
+            Err(error) => {
+                release_edit(handle, &id).await;
+                return Err(error);
+            }
+        }
+    } else {
+        None
+    };
+    let was_resting = super::resting::is_resting(handle, &id)?;
     let (opened, waited) = async_channel::bounded(1);
     let (edit, was_running) = match ready_edit(handle, &id, seq, &text, opened, stops).await {
         Ok(ready) => ready,
@@ -94,15 +106,20 @@ pub(crate) async fn edit_sent(
     .await
     .is_err()
     {
-        return abandon_edit(handle, &id, stops, was_running, None).await;
+        return abandon_edit(handle, &id, stops, was_running, was_resting, None).await;
     }
+    if let Err(error) = super::resting::clear(handle, &id).await {
+        release_edit(handle, &id).await;
+        return Err(error);
+    }
+    drop(gate);
     match waited.recv().await {
         Ok(EditOutcome::Opened) => {
             release_edit(handle, &id).await;
             Ok(OpResult::Done)
         }
         Ok(EditOutcome::FailedBeforeRewind(reason)) => {
-            abandon_edit(handle, &id, stops, was_running, Some(reason)).await
+            abandon_edit(handle, &id, stops, was_running, was_resting, Some(reason)).await
         }
         Ok(EditOutcome::FailedAfterRewind(reason)) => {
             release_edit(handle, &id).await;
@@ -244,15 +261,19 @@ async fn abandon_edit(
     id: &ThreadId,
     stops: u64,
     was_running: bool,
+    was_resting: bool,
     reason: Option<String>,
 ) -> Result<OpResult> {
     if super::halt::stops(handle, id)? != stops {
         return stopped_edit(handle, id, false).await;
     }
     if was_running {
-        let _ = super::start::start_again(handle, id.clone()).await;
+        let _ = super::resting::start_again_cleared(handle, id).await;
     } else if handle.thread(id).is_ok() {
         let _ = super::status::status(handle, id, ThreadStatus::Idle).await;
+        if was_resting {
+            let _ = super::resting::mark(handle, id).await;
+        }
     }
     release_edit(handle, id).await;
     Err(match reason {

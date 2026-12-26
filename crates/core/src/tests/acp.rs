@@ -11,12 +11,12 @@ use serde_json::{Value, json};
 use super::{
     Fixture, agent_said, alive, archive, ask_options, assert_quit_leaves_the_turn, drive, ended,
     events, expect_project, expect_thread, finish_quit, gone, kinds_of, op, outcome, read_json,
-    stop, stop_and_wait, thread, thread_list, wait_for, wait_for_status,
+    stop, stop_and_wait, thread, thread_list, wait_for, wait_for_status, wake_shown,
 };
 use crate::Workspace;
 use crate::lifecycle::recovery::resume_threads;
 
-fn turn(chunks: &[&str], stop: &str) -> Value {
+pub(super) fn turn(chunks: &[&str], stop: &str) -> Value {
     json!({ "chunks": chunks, "stopReason": stop })
 }
 
@@ -35,7 +35,7 @@ fn asking(tool: &Value, options: &Value, stop: &str) -> Value {
     })
 }
 
-fn holding() -> Value {
+pub(super) fn holding() -> Value {
     json!({ "chunks": [], "hold": true })
 }
 
@@ -2217,6 +2217,8 @@ async fn acp_quit_leaves_the_turn_to_resume(cx: &mut TestAppContext) {
     );
     drop(store);
     let fixture = fixture.restart(cx, |_| {}).await;
+    assert_eq!(thread(&id, cx).await.status, ThreadStatus::Idle);
+    wake_shown(&id, cx).await.unwrap();
     wait_for_status(&id, ThreadStatus::Active, cx).await;
     let asked: Value =
         serde_json::from_str(&std::fs::read_to_string(agent.path("load")).unwrap()).unwrap();
@@ -2247,8 +2249,14 @@ async fn a_quit_while_a_tool_runs_closes_the_turn_at_the_next_open(cx: &mut Test
     cx.executor()
         .advance_clock(std::time::Duration::from_secs(60));
     let fixture = fixture.restart(cx, |_| {}).await;
-    wait_for_status(&id, ThreadStatus::Active, cx).await;
+    cx.run_until_parked();
+    assert_eq!(thread(&id, cx).await.status, ThreadStatus::Idle);
     let kinds = wait_for(&id, |kinds| ended(kinds, TurnOutcome::Interrupted), cx).await;
+    assert_eq!(
+        count(&kinds, |kind| matches!(kind, EventKind::Started)),
+        1,
+        "the next open does not start it: {kinds:?}"
+    );
     assert_eq!(
         tool_status(&kinds, "call_1"),
         Some(ToolStatus::Interrupted),
@@ -2348,7 +2356,8 @@ async fn a_parent_hears_a_child_was_interrupted_by_a_restart(cx: &mut TestAppCon
     let quitting = cx.update(Workspace::stop_for_quit);
     finish_quit(cx, quitting).await;
     let fixture = fixture.restart(cx, |_| {}).await;
-    wait_for_status(&started.id, ThreadStatus::Active, cx).await;
+    cx.run_until_parked();
+    assert_eq!(thread(&started.id, cx).await.status, ThreadStatus::Idle);
     let heard = events(&parent, cx).await.into_iter().any(|event| {
         matches!(event.kind, EventKind::Notice { text, .. }
                 if text.contains("was interrupted by a restart"))
@@ -3482,7 +3491,7 @@ async fn a_run_prompt_reaches_the_chat_threads_agent_first(cx: &mut TestAppConte
     drop(fixture);
 }
 
-async fn send(id: &ThreadId, text: &str, cx: &mut TestAppContext) {
+pub(super) async fn send(id: &ThreadId, text: &str, cx: &mut TestAppContext) {
     op(
         Op::Thread(ThreadOp::Input {
             id: id.clone(),
@@ -3496,8 +3505,22 @@ async fn send(id: &ThreadId, text: &str, cx: &mut TestAppContext) {
     .unwrap();
 }
 
+pub(super) async fn steer_text(id: &ThreadId, text: &str, cx: &mut TestAppContext) -> OpResult {
+    op(
+        Op::Thread(ThreadOp::Steer {
+            id: id.clone(),
+            text: Some(text.into()),
+            message: None,
+            attachments: Vec::new(),
+        }),
+        cx,
+    )
+    .await
+    .unwrap()
+}
+
 // What `kg thread send` sends, which is the op a person or an agent reaches for.
-async fn said(id: &ThreadId, text: &str, cx: &mut TestAppContext) -> OpResult {
+pub(super) async fn said(id: &ThreadId, text: &str, cx: &mut TestAppContext) -> OpResult {
     op(
         Op::Thread(ThreadOp::Send {
             id: id.clone(),
@@ -3510,7 +3533,7 @@ async fn said(id: &ThreadId, text: &str, cx: &mut TestAppContext) -> OpResult {
     .unwrap()
 }
 
-async fn rows(id: &ThreadId, cx: &mut TestAppContext) -> Vec<QueuedMessage> {
+pub(super) async fn rows(id: &ThreadId, cx: &mut TestAppContext) -> Vec<QueuedMessage> {
     let OpResult::Queued(rows) = op(Op::Thread(ThreadOp::Queue { id: id.clone() }), cx)
         .await
         .unwrap()
@@ -3524,7 +3547,7 @@ fn waiting(rows: &[QueuedMessage]) -> Vec<String> {
     rows.iter().map(|row| row.text.clone()).collect()
 }
 
-fn users(kinds: &[EventKind]) -> Vec<String> {
+pub(super) fn users(kinds: &[EventKind]) -> Vec<String> {
     kinds
         .iter()
         .filter_map(|kind| match kind {
@@ -3538,7 +3561,11 @@ fn users(kinds: &[EventKind]) -> Vec<String> {
         .collect()
 }
 
-async fn wait_for_users(id: &ThreadId, want: &[&str], cx: &mut TestAppContext) -> Vec<EventKind> {
+pub(super) async fn wait_for_users(
+    id: &ThreadId,
+    want: &[&str],
+    cx: &mut TestAppContext,
+) -> Vec<EventKind> {
     let want: Vec<String> = want.iter().map(|text| (*text).to_owned()).collect();
     wait_for(id, |kinds| users(kinds) == want, cx).await
 }
@@ -3653,17 +3680,7 @@ async fn steer_cancels_the_reply_and_sends_the_steered_text_next(cx: &mut TestAp
     let agent = Agent::new(&["ses_steer"], &[holding(), turn(&["b"], "end_turn")]);
     let id = started(&fixture, &agent, cx).await;
     send(&id, "one", cx).await;
-    let steered = op(
-        Op::Thread(ThreadOp::Steer {
-            id: id.clone(),
-            text: Some("now".into()),
-            message: None,
-            attachments: Vec::new(),
-        }),
-        cx,
-    )
-    .await
-    .unwrap();
+    let steered = steer_text(&id, "now", cx).await;
     assert!(matches!(steered, OpResult::Text(_)), "{steered:?}");
     let kinds = wait_for(
         &id,
@@ -3837,25 +3854,23 @@ async fn a_crash_after_a_row_leaves_the_store_never_sends_it_again(cx: &mut Test
         "the prompt had not gone when the row left"
     );
 
-    let _fixture = fixture.restart(cx, |_| {}).await;
+    let fixture = fixture.restart(cx, |_| {}).await;
     drop(release);
+    assert_eq!(thread(&id, cx).await.status, ThreadStatus::Idle);
     assert!(
         rows(&id, cx).await.is_empty(),
         "the row the store no longer holds does not come back"
     );
-    // The thread was live when the old process died, so the open starts its agent again.
-    wait_for(
-        &id,
-        |kinds| {
-            kinds
-                .iter()
-                .filter(|kind| matches!(kind, EventKind::Started))
-                .count()
-                == 2
-        },
-        cx,
-    )
-    .await;
+    // The thread was live when the old process died, so it waits resting until it is shown.
+    assert_eq!(
+        count(&kinds_of(&id, cx).await, |kind| matches!(
+            kind,
+            EventKind::Started
+        )),
+        1
+    );
+    wake_shown(&id, cx).await.unwrap();
+    wait_for_status(&id, ThreadStatus::Active, cx).await;
     cx.run_until_parked();
     assert_eq!(
         users(&kinds_of(&id, cx).await),
@@ -3863,6 +3878,7 @@ async fn a_crash_after_a_row_leaves_the_store_never_sends_it_again(cx: &mut Test
         "a restart after the row left never sends it again"
     );
     stop(&id, cx).await;
+    drop(fixture);
 }
 
 #[gpui::test]
@@ -4814,13 +4830,13 @@ fn write(out: &mut std::io::Stdout, message: &Value) {
 
 // A forking agent: every prompt lands in the session's history with the cursor before it, so a
 // later process forks or replays the same messages.
-fn fork_agent(sessions: &[&str], turns: &[Value]) -> Agent {
+pub(super) fn fork_agent(sessions: &[&str], turns: &[Value]) -> Agent {
     let agent = Agent::new(sessions, turns);
     std::fs::write(agent.path("modes"), "fork\ncursors\n").unwrap();
     agent
 }
 
-async fn user_rows(id: &ThreadId, cx: &mut TestAppContext) -> Vec<(u64, String)> {
+pub(super) async fn user_rows(id: &ThreadId, cx: &mut TestAppContext) -> Vec<(u64, String)> {
     events(id, cx)
         .await
         .into_iter()
@@ -4869,7 +4885,7 @@ fn wait_for_forks(agent: &Agent, count: usize, cx: &mut TestAppContext) {
     }
 }
 
-fn wait_for_points(fixture: &Fixture, id: &ThreadId, cx: &mut TestAppContext) {
+pub(super) fn wait_for_points(fixture: &Fixture, id: &ThreadId, cx: &mut TestAppContext) {
     // The agent announces its cursor after the prompt lands; an edit needs the point itself,
     // not just the advertised support.
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
@@ -5016,7 +5032,7 @@ fn image_attachment() -> Attachment {
     }
 }
 
-async fn wait_for_first_turn(id: &ThreadId, cx: &mut TestAppContext) -> Vec<EventKind> {
+pub(super) async fn wait_for_first_turn(id: &ThreadId, cx: &mut TestAppContext) -> Vec<EventKind> {
     wait_for(
         id,
         |kinds| count(kinds, |kind| matches!(kind, EventKind::TurnStarted)) == 1,
@@ -5060,7 +5076,7 @@ fn dispatch_edit_sent(
     cx.update(|cx| Workspace::dispatch(Op::Thread(ThreadOp::EditSent { id, seq, text }), cx))
 }
 
-async fn edit_sent(id: &ThreadId, seq: u64, text: &str, cx: &mut TestAppContext) {
+pub(super) async fn edit_sent(id: &ThreadId, seq: u64, text: &str, cx: &mut TestAppContext) {
     let editing = dispatch_edit_sent(id, seq, text, cx);
     drive(&editing, cx);
     editing.await.unwrap();
@@ -5908,7 +5924,9 @@ async fn a_restart_reopens_a_pending_continue_as_a_fork(cx: &mut TestAppContext)
     let record = expect_thread(continue_op(&id, None, None), cx).await;
     wait_for_fork(&agent, cx);
     let fixture = fixture.restart(cx, |_| {}).await;
+    assert_eq!(thread(&record.id, cx).await.status, ThreadStatus::Idle);
     std::fs::write(agent.path("session-now"), "").unwrap();
+    wake_shown(&record.id, cx).await.unwrap();
     wait_for_status(&record.id, ThreadStatus::Active, cx).await;
     assert!(fork_requests(&agent).len() >= 2, "the restart forks again");
     let kinds = kinds_of(&record.id, cx).await;
@@ -6188,7 +6206,7 @@ fn wait_step(
     }
 }
 
-fn hold_step(
+pub(super) fn hold_step(
     fixture: &Fixture,
     which: crate::workspace::Hold,
     cx: &mut TestAppContext,
@@ -6204,7 +6222,7 @@ fn hold_step(
     (release, entered)
 }
 
-fn drop_step(fixture: &Fixture, which: crate::workspace::Hold, cx: &mut TestAppContext) {
+pub(super) fn drop_step(fixture: &Fixture, which: crate::workspace::Hold, cx: &mut TestAppContext) {
     cx.update(|cx| {
         fixture.workspace.update(cx, |workspace, _| {
             workspace.holds.remove(&which);

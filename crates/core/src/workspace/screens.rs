@@ -13,11 +13,17 @@ impl Workspace {
     }
     #[must_use]
     pub fn end_line(&self, id: &ThreadId) -> Option<String> {
+        if self.is_resting(id) {
+            return None;
+        }
         self.end(id).map(crate::end::End::line)
     }
     /// The chat's own words for how the run ended, when a Stop, an exit, a signal or quit ended it.
     #[must_use]
     pub fn stopped_line(&self, id: &ThreadId) -> Option<String> {
+        if self.is_resting(id) {
+            return None;
+        }
         self.end(id)?.stopped_line()
     }
     #[must_use]
@@ -36,16 +42,17 @@ impl Workspace {
     /// not count.
     #[must_use]
     pub fn program_ended(&self, id: &ThreadId) -> bool {
-        self.end(id).is_some_and(crate::end::End::shows_mark)
+        !self.is_resting(id) && self.end(id).is_some_and(crate::end::End::shows_mark)
     }
     /// A non-zero exit, a signal, a quit, a failure, an interrupted start, or a screen that was
     /// not kept in full.
     #[must_use]
     pub fn recovery(&self, id: &ThreadId) -> bool {
-        self.screen_note(id).is_some()
-            || self.end(id).is_some_and(|end| {
-                !matches!(end, crate::end::End::Stopped | crate::end::End::Exited(0))
-            })
+        !self.is_resting(id)
+            && (self.screen_note(id).is_some()
+                || self.end(id).is_some_and(|end| {
+                    !matches!(end, crate::end::End::Stopped | crate::end::End::Exited(0))
+                }))
     }
 }
 

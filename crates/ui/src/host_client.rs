@@ -154,6 +154,13 @@ impl HostClient {
         }
     }
 
+    pub fn wake_shown(&self, id: &ThreadId, cx: &mut App) -> Task<Result<(), OpError>> {
+        match &self.transport {
+            HostTransport::InProcess(workspace) => self.relay(workspace.wake_shown(id), cx),
+            HostTransport::Remote(_) => Task::ready(Ok(())),
+        }
+    }
+
     pub fn answer(
         &self,
         thread_id: &ThreadId,
@@ -566,6 +573,12 @@ impl HostClient {
         }
     }
 
+    pub fn quit_abandoned(&self) {
+        if let HostTransport::InProcess(workspace) = &self.transport {
+            let _ = workspace.update(|workspace, _| workspace.quit_abandoned());
+        }
+    }
+
     #[must_use]
     pub fn keymap_error(&self, _cx: &App) -> Option<String> {
         match &self.transport {
@@ -602,6 +615,16 @@ impl HostClient {
         match &self.transport {
             HostTransport::InProcess(workspace) => workspace
                 .read(|workspace, _| workspace.recovery(id))
+                .unwrap_or(false),
+            HostTransport::Remote(_) => false,
+        }
+    }
+
+    #[must_use]
+    pub fn resting(&self, id: &ThreadId, _cx: &App) -> bool {
+        match &self.transport {
+            HostTransport::InProcess(workspace) => workspace
+                .read(|workspace, _| workspace.is_resting(id))
                 .unwrap_or(false),
             HostTransport::Remote(_) => false,
         }

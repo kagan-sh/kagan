@@ -1,9 +1,90 @@
 use kg_domain::{MessageOrigin, OpError, OpResult, ThreadId, ThreadOp};
+use tokio::sync::OwnedMutexGuard;
 
 use crate::host::database::Result;
 use crate::workspace::WorkspaceHandle;
 
-use super::{acp, terminal};
+use super::{acp, queue, resting, terminal};
+
+pub(super) async fn wake_ready(
+    handle: &WorkspaceHandle,
+    id: &ThreadId,
+) -> Result<OwnedMutexGuard<()>> {
+    let order = handle.read_thread(id, |thread| thread.sends.clone())?;
+    let guard = order.lock_owned().await;
+    if resting::wake(handle, id).await? == resting::Wake::Started
+        && handle.link(id)? == kg_domain::Link::Terminal
+    {
+        terminal::ready(handle, id).await?;
+    }
+    Ok(guard)
+}
+
+async fn prompt(
+    handle: &WorkspaceHandle,
+    id: &ThreadId,
+    text: &str,
+    attachments: Vec<kg_domain::Attachment>,
+    origin: Option<MessageOrigin>,
+) -> Result<OpResult> {
+    if resting::is_resting(handle, id)? {
+        let _gate = resting::gate(handle, id).await?;
+        if resting::is_resting(handle, id)? {
+            if text.trim().is_empty() && attachments.is_empty() {
+                return Err(OpError::Invalid("type a prompt".into()));
+            }
+            let (number, done) =
+                queue::hold_saved(handle, id, text.to_owned(), attachments, origin).await?;
+            queue::begin_drain(handle, id);
+            if let Err(error) = resting::start_again_cleared(handle, id).await {
+                queue::discard(handle, id, number).await?;
+                return Err(error);
+            }
+            return Ok(done);
+        }
+    }
+    acp::prompt(handle, id, text, attachments, origin).await
+}
+
+pub(crate) async fn steer(
+    handle: &WorkspaceHandle,
+    id: &ThreadId,
+    text: Option<String>,
+    attachments: Vec<kg_domain::Attachment>,
+    message: Option<u64>,
+) -> Result<OpResult> {
+    queue::chat(handle, id)?;
+    let open = handle.read_thread(id, |thread| thread.turn.open())?;
+    if !open && !queue::draining(handle, id) {
+        return match (text, message) {
+            (Some(text), _) => prompt(handle, id, &text, attachments, None).await,
+            (None, Some(message)) => {
+                let (at, row) = queue::take_for_send(handle, id, message)?;
+                queue::send_row(handle, id, at, row).await
+            }
+            (None, None) => Err(nothing_to_steer()),
+        };
+    }
+    match (text, message) {
+        (Some(text), _) => _ = queue::hold(handle, id, text, attachments, None, queue::At::Front)?,
+        (None, Some(message)) => queue::promote(handle, id, message)?,
+        (None, None) => return Err(nothing_to_steer()),
+    }
+    queue::save(handle, id).await?;
+    queue::changed(handle, id)?;
+    if open && acp::cancel(handle, id).await.is_err() {
+        queue::drain(handle, id).await;
+    }
+    Ok(OpResult::Text(if open {
+        "Steering: the reply is cancelled and this message sends next.".into()
+    } else {
+        "Steering: this message sends next.".into()
+    }))
+}
+
+fn nothing_to_steer() -> OpError {
+    OpError::Invalid("steer needs text or a waiting message".into())
+}
 
 pub(crate) async fn type_text(
     handle: &WorkspaceHandle,
@@ -22,8 +103,9 @@ pub(crate) async fn type_text(
         )));
     }
     if handle.link(id)? == kg_domain::Link::Acp {
-        return acp::prompt(handle, id, text, Vec::new(), origin).await;
+        return prompt(handle, id, text, Vec::new(), origin).await;
     }
+    let _order = wake_ready(handle, id).await?;
     terminal::send(handle, id.clone(), text, origin).await
 }
 
@@ -47,7 +129,7 @@ pub(super) async fn terminal_op(
         return match &op {
             ThreadOp::Input {
                 text, attachments, ..
-            } => acp::prompt(handle, &id, text, attachments.clone(), origin).await,
+            } => prompt(handle, &id, text, attachments.clone(), origin).await,
             _ => Err(acp::not_a_terminal()),
         };
     }
@@ -58,5 +140,12 @@ pub(super) async fn terminal_op(
             "files ride an agent prompt; a terminal thread takes text only".into(),
         ));
     }
+    let wakes =
+        terminal.is_none() && matches!(&op, ThreadOp::Input { .. } | ThreadOp::Paste { .. });
+    let _order = if wakes {
+        Some(wake_ready(handle, &id).await?)
+    } else {
+        None
+    };
     terminal::run(handle, &id, terminal, op)
 }

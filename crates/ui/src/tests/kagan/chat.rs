@@ -3447,6 +3447,22 @@ fn an_empty_transcript_centers_one_quiet_line_in_the_column(cx: &mut TestAppCont
 }
 
 #[gpui::test]
+fn a_resting_chat_offers_no_start_again_and_is_not_called_stopped(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = show_chat_with(cx, exited_chat());
+    wait_until(cx, |cx| shows(cx, window, "chat-start-again"));
+    let id = kg_domain::ThreadId("thr_chat".into());
+    cx.update(|cx| {
+        Workspace::global(cx).update(cx, |workspace, cx| workspace.pretend_resting(&id, cx));
+    });
+    cx.run_until_parked();
+    wait_until(cx, |cx| !shows(cx, window, "chat-start-again"));
+    let hint = hint_of(cx, window, "chat-prompt").unwrap_or_default();
+    assert!(!hint.contains("not running"), "{hint:?}");
+    assert!(!hint.contains("Start it again"), "{hint:?}");
+    assert_ne!(disabled(cx, window, "chat-prompt"), Some(true));
+}
+
+#[gpui::test]
 fn a_chat_that_exited_says_it_once_and_offers_start_again(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = show_chat_with(cx, exited_chat());
     wait_until(cx, |cx| {

@@ -221,6 +221,7 @@ pub struct Workspace {
     pub(crate) runs: BTreeMap<ThreadId, crate::thread::Run>,
     /// Whether the task that watches `terminals` is running.
     pub(crate) watching: bool,
+    pub(crate) quitting: bool,
     pub(crate) watch: crate::thread::Watch,
     /// Environments whose folder removal is running outside the operation loop.
     pub(crate) removing: BTreeSet<EnvironmentId>,

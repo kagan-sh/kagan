@@ -7,7 +7,8 @@ use super::{
     Fixture, answer_approve, archive, diff_paths, dispatch_delete, empty_repo, environment_branch,
     environment_of, events, expect_project, expect_thread, expect_threads, first_approval,
     kinds_of, op, pending_delete, personal_run, pid_of, plant_old_turn, program, socket_rename,
-    started, stop, stop_and_wait, thread, thread_list, unarchive, wait_for_status, worktree_run,
+    started, stop, stop_and_wait, thread, thread_list, unarchive, wait_for_status, wake_shown,
+    worktree_run,
 };
 #[cfg(unix)]
 use super::{script, stop_archive_and_settle};
@@ -852,7 +853,7 @@ async fn a_saved_thread_opens_after_a_restart(cx: &mut TestAppContext) {
         }),
         "a running thread was marked failed instead of resumed"
     );
-    assert_eq!(thread(&child.id, cx).await.status, ThreadStatus::Active);
+    assert_eq!(thread(&child.id, cx).await.status, ThreadStatus::Idle);
     let OpResult::Interactions(pending) = op(
         Op::Thread(ThreadOp::Interactions {
             id: child.id.clone(),
@@ -974,20 +975,31 @@ async fn a_new_worktree_survives_cleanup_of_a_retired_folder(cx: &mut TestAppCon
 }
 
 #[gpui::test]
-async fn a_restart_resumes_a_program_that_was_running(cx: &mut TestAppContext) {
+async fn a_restart_rests_a_program_that_was_running_until_it_is_shown(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let (id, _reap) = started(&fixture, program(), cx).await;
     let fixture = fixture.restart(cx, |_| {}).await;
     cx.executor()
         .advance_clock(std::time::Duration::from_secs(1));
     cx.run_until_parked();
-    assert_eq!(thread(&id, cx).await.status, ThreadStatus::Active);
-    assert!(pid_of(&id, cx).is_some());
+    assert_eq!(thread(&id, cx).await.status, ThreadStatus::Idle);
+    assert!(pid_of(&id, cx).is_none());
     assert!(
         !kinds_of(&id, cx).await.iter().any(|kind| matches!(
             kind,
             EventKind::Failed { error: Some(text) } if text == "kagan quit while the program was running"
         ))
+    );
+    wake_shown(&id, cx).await.unwrap();
+    wait_for_status(&id, ThreadStatus::Active, cx).await;
+    assert!(pid_of(&id, cx).is_some());
+    assert_eq!(
+        kinds_of(&id, cx)
+            .await
+            .iter()
+            .filter(|kind| **kind == EventKind::Started)
+            .count(),
+        2
     );
     drop(fixture);
 }
@@ -1004,7 +1016,15 @@ async fn a_read_running_thread_stays_read_when_a_restart_resumes_it(cx: &mut Tes
     let fixture = fixture.restart(cx, |_| {}).await;
     cx.run_until_parked();
     let recovered = thread(&id, cx).await;
-    assert_eq!(recovered.status, ThreadStatus::Active);
+    assert_eq!(recovered.status, ThreadStatus::Idle);
+    assert!(!recovered.unread(), "{recovered:?}");
+    assert!(
+        recovered.latest_attention_at.0 <= read_at.0,
+        "{recovered:?}"
+    );
+    wake_shown(&id, cx).await.unwrap();
+    wait_for_status(&id, ThreadStatus::Active, cx).await;
+    let recovered = thread(&id, cx).await;
     assert!(!recovered.unread(), "{recovered:?}");
     assert!(
         recovered.latest_attention_at.0 <= read_at.0,

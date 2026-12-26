@@ -66,7 +66,7 @@ Set shared variables in **Settings → General**, or per-project variables on a 
 - If two Codex threads share a folder, or the line has words after `codex`, Codex starts a new conversation and the thread's events say so.
 - With agent integration off in Settings, the program starts fresh.
 
-Restarting kagan restarts a still-running program and continues Claude Code, Codex, OpenCode, Pi, or Kimi Code conversations like Start again. A program you stopped stays stopped.
+After a restart, a program that was still running starts again when you open its thread or send it text. It continues Claude Code, Codex, OpenCode, Pi, or Kimi Code conversations like Start again. A program you stopped stays stopped.
 
 ## When a program ends
 
