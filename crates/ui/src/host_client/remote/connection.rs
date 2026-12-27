@@ -1,167 +1,32 @@
 use std::collections::HashMap;
 use std::collections::hash_map::RandomState;
 use std::hash::{BuildHasher as _, Hasher as _};
-use std::io::{self, BufReader, Read, Write};
-use std::net::{Shutdown, TcpStream};
+use std::io::{self, BufReader};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::mpsc::{self, Receiver as StdReceiver, Sender as StdSender};
+use std::sync::atomic::Ordering;
 use std::thread;
 use std::time::{Duration, Instant};
 
 use async_channel::Receiver;
 use kg_domain::OpError;
 use kg_protocol::{
-    Capabilities, ClientFrame, ClientHello, ClientRole, FrameReader, HostFrame, HostId,
-    MAX_FRAME_BYTES, NoiseStream, PROTOCOL_VERSION, ServerHello, SigningKeypair, VerifyingPubkey,
-    decode_line, write_frame_line,
+    Capabilities, ClientFrame, ClientHello, ClientRole, FrameReader, HostFrame, MAX_FRAME_BYTES,
+    PROTOCOL_VERSION, decode_line, write_frame_line,
 };
 
+pub(super) use super::noise::OpenError;
+use super::noise::{
+    NoiseEvent, NoiseRunner, NoiseTransport, Stream, is_timeout, open_noise, parse_server_hello,
+    spawn_named,
+};
 use super::types::{
     Connection, ConnectionState, OUTBOUND, RemoteConfig, RemoteInner, RemoteTarget, write_lock,
 };
 
-const IO_TIMEOUT: Duration = Duration::from_secs(5);
 const PING_INTERVAL: Duration = Duration::from_secs(15);
 const DEAD_PEER_TIMEOUT: Duration = Duration::from_secs(30);
 const BACKOFF_START_MS: u64 = 100;
 const BACKOFF_MAX_MS: u64 = 15_000;
-
-pub(super) enum Stream {
-    Tcp(TcpStream),
-    #[cfg(unix)]
-    Unix(std::os::unix::net::UnixStream),
-}
-
-impl Stream {
-    fn connect(target: RemoteTarget) -> Result<(Self, Option<String>), OpError> {
-        match target {
-            RemoteTarget::Loopback { addr, token } => {
-                if !addr.ip().is_loopback() {
-                    return Err(OpError::Invalid(format!(
-                        "the remote host must be a loopback address, got {addr}"
-                    )));
-                }
-                let stream = TcpStream::connect_timeout(&addr, IO_TIMEOUT).map_err(|error| {
-                    OpError::Failed(format!("cannot connect to the host at {addr}: {error}"))
-                })?;
-                stream.set_nodelay(true)?;
-                stream.set_read_timeout(Some(IO_TIMEOUT))?;
-                stream.set_write_timeout(Some(IO_TIMEOUT))?;
-                Ok((Self::Tcp(stream), token))
-            }
-            #[cfg(unix)]
-            RemoteTarget::UnixSocket(path) => {
-                let stream = std::os::unix::net::UnixStream::connect(&path).map_err(|error| {
-                    OpError::Failed(format!(
-                        "cannot connect to the host at {}: {error}",
-                        path.display()
-                    ))
-                })?;
-                stream.set_read_timeout(Some(IO_TIMEOUT))?;
-                stream.set_write_timeout(Some(IO_TIMEOUT))?;
-                Ok((Self::Unix(stream), None))
-            }
-        }
-    }
-
-    fn try_clone(&self) -> io::Result<Self> {
-        match self {
-            Self::Tcp(stream) => stream.try_clone().map(Self::Tcp),
-            #[cfg(unix)]
-            Self::Unix(stream) => stream.try_clone().map(Self::Unix),
-        }
-    }
-
-    fn shutdown(&self) {
-        match self {
-            Self::Tcp(stream) => {
-                let _ = stream.shutdown(Shutdown::Both);
-            }
-            #[cfg(unix)]
-            Self::Unix(stream) => {
-                let _ = stream.shutdown(Shutdown::Both);
-            }
-        }
-    }
-}
-
-impl Read for Stream {
-    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
-        match self {
-            Self::Tcp(stream) => stream.read(buf),
-            #[cfg(unix)]
-            Self::Unix(stream) => stream.read(buf),
-        }
-    }
-}
-
-impl Write for Stream {
-    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
-        match self {
-            Self::Tcp(stream) => stream.write(buf),
-            #[cfg(unix)]
-            Self::Unix(stream) => stream.write(buf),
-        }
-    }
-
-    fn flush(&mut self) -> io::Result<()> {
-        match self {
-            Self::Tcp(stream) => stream.flush(),
-            #[cfg(unix)]
-            Self::Unix(stream) => stream.flush(),
-        }
-    }
-}
-
-pub(super) struct NoiseIo {
-    writer: Stream,
-    frames: StdReceiver<Result<Vec<u8>, io::Error>>,
-    pending: Arc<AtomicUsize>,
-    current: Vec<u8>,
-    offset: usize,
-}
-
-impl Read for NoiseIo {
-    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
-        loop {
-            if self.offset < self.current.len() {
-                let available = &self.current[self.offset..];
-                let count = available.len().min(buf.len());
-                buf[..count].copy_from_slice(&available[..count]);
-                self.offset += count;
-                return Ok(count);
-            }
-            match self.frames.recv() {
-                Ok(Ok(frame)) => {
-                    self.pending.fetch_sub(1, Ordering::AcqRel);
-                    self.current = frame;
-                    self.offset = 0;
-                }
-                Ok(Err(error)) => {
-                    self.pending.fetch_sub(1, Ordering::AcqRel);
-                    return Err(error);
-                }
-                Err(_) => return Ok(0),
-            }
-        }
-    }
-}
-
-impl Write for NoiseIo {
-    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
-        self.writer.write(buf)
-    }
-
-    fn flush(&mut self) -> io::Result<()> {
-        self.writer.flush()
-    }
-}
-
-pub(super) enum NoiseEvent {
-    Frame(Box<ClientFrame>),
-    Wake,
-}
 
 pub(super) enum RawTransport {
     Plain {
@@ -169,202 +34,13 @@ pub(super) enum RawTransport {
         reader: BufReader<Stream>,
         frames: FrameReader,
     },
-    Noise {
-        stream: Box<NoiseStream<NoiseIo>>,
-        events: StdReceiver<NoiseEvent>,
-        events_tx: StdSender<NoiseEvent>,
-        pending: Arc<AtomicUsize>,
-    },
+    Noise(NoiseTransport),
 }
 
 pub(super) struct RawConnection {
     transport: RawTransport,
     shutdown: Stream,
     handshake_hash: Option<[u8; 32]>,
-}
-
-pub(super) enum OpenError {
-    Auth(OpError),
-    Transient(OpError),
-}
-
-impl OpenError {
-    pub(super) fn is_terminal(&self) -> bool {
-        matches!(self, Self::Auth(_))
-    }
-
-    pub(super) fn into_inner(self) -> OpError {
-        match self {
-            Self::Auth(error) | Self::Transient(error) => error,
-        }
-    }
-}
-
-fn is_auth_error(error: &OpError) -> bool {
-    let (OpError::Invalid(message) | OpError::Failed(message)) = error else {
-        return false;
-    };
-    let message = message.to_ascii_lowercase();
-    ["token", "nonce", "paired", "revok", "unauthor", "auth"]
-        .into_iter()
-        .any(|needle| message.contains(needle))
-}
-
-fn classify_error(error: OpError) -> OpenError {
-    if is_auth_error(&error) {
-        OpenError::Auth(error)
-    } else {
-        OpenError::Transient(error)
-    }
-}
-
-fn parse_server_hello(line: &str) -> Result<ServerHello, OpenError> {
-    match decode_line::<ServerHello>(line) {
-        Ok(hello) => {
-            if hello.protocol != PROTOCOL_VERSION {
-                return Err(OpenError::Transient(OpError::Invalid(format!(
-                    "the host speaks protocol {}, expected {PROTOCOL_VERSION}",
-                    hello.protocol
-                ))));
-            }
-            Ok(hello)
-        }
-        Err(_) => match decode_line::<OpError>(line) {
-            Ok(error) => Err(classify_error(error)),
-            Err(_) => Err(OpenError::Transient(OpError::Failed(format!(
-                "the host refused the session: {}",
-                line.trim_end()
-            )))),
-        },
-    }
-}
-
-fn read_noise_frame(stream: &mut Stream, buffer: &mut Vec<u8>) -> io::Result<Option<Vec<u8>>> {
-    loop {
-        if buffer.len() >= 2 {
-            let length = usize::from(u16::from_be_bytes([buffer[0], buffer[1]]));
-            let total = 2usize.saturating_add(length);
-            if buffer.len() >= total {
-                return Ok(Some(buffer.drain(..total).collect()));
-            }
-        }
-        let mut chunk = [0u8; 4096];
-        match stream.read(&mut chunk) {
-            Ok(0) if buffer.is_empty() => return Ok(None),
-            Ok(0) => {
-                return Err(io::Error::new(
-                    io::ErrorKind::UnexpectedEof,
-                    "the host closed the connection inside a frame",
-                ));
-            }
-            Ok(read) => buffer.extend_from_slice(&chunk[..read]),
-            Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
-            Err(error) if is_timeout(&error) => {}
-            Err(error) => return Err(error),
-        }
-    }
-}
-
-fn noise_reader_loop(
-    mut reader: Stream,
-    frames: &StdSender<Result<Vec<u8>, io::Error>>,
-    events: &StdSender<NoiseEvent>,
-    pending: &AtomicUsize,
-) {
-    let mut buffer = Vec::new();
-    loop {
-        let result = read_noise_frame(&mut reader, &mut buffer);
-        let terminal = !matches!(result, Ok(Some(_)));
-        let payload = match result {
-            Ok(Some(frame)) => Ok(frame),
-            Ok(None) => Err(io::Error::new(
-                io::ErrorKind::UnexpectedEof,
-                "the host closed the connection inside a frame",
-            )),
-            Err(error) => Err(error),
-        };
-        pending.fetch_add(1, Ordering::SeqCst);
-        let sent = frames.send(payload);
-        let _ = events.send(NoiseEvent::Wake);
-        if sent.is_err() || terminal {
-            return;
-        }
-    }
-}
-
-fn open_noise(
-    stream: Stream,
-    reader_stream: Stream,
-    hello: &ClientHello,
-    subscribe: &ClientFrame,
-    keypair: &SigningKeypair,
-    host_id: HostId,
-) -> Result<(RawTransport, [u8; 32]), OpenError> {
-    let (frames_tx, frames_rx) = mpsc::channel();
-    let (events_tx, events_rx) = mpsc::channel();
-    let pending = Arc::new(AtomicUsize::new(0));
-    let frames_reader = frames_tx.clone();
-    let events_reader = events_tx.clone();
-    let pending_reader = Arc::clone(&pending);
-    spawn_named("kg-ui-host-noise-reader", move || {
-        noise_reader_loop(
-            reader_stream,
-            &frames_reader,
-            &events_reader,
-            &pending_reader,
-        );
-    })
-    .map_err(|error| OpenError::Transient(error.into()))?;
-    let io = NoiseIo {
-        writer: stream,
-        frames: frames_rx,
-        pending: Arc::clone(&pending),
-        current: Vec::new(),
-        offset: 0,
-    };
-    let verifying = VerifyingPubkey::from_bytes(*host_id.as_pubkey_bytes());
-    let expected_static = verifying.x25519_public_bytes().map_err(|error| {
-        OpenError::Auth(OpError::Invalid(format!(
-            "invalid pinned host key: {error}"
-        )))
-    })?;
-    let mut noise = NoiseStream::connect_ik(io, keypair, &verifying).map_err(|error| {
-        if error.kind() == io::ErrorKind::InvalidData {
-            OpenError::Auth(OpError::Failed(format!("noise handshake failed: {error}")))
-        } else {
-            OpenError::Transient(error.into())
-        }
-    })?;
-    if noise.remote_static() != Some(expected_static) {
-        return Err(OpenError::Auth(OpError::Invalid(
-            "the host key does not match the pinned host".into(),
-        )));
-    }
-    noise
-        .write_frame_line(hello)
-        .map_err(|error| OpenError::Transient(error.into()))?;
-    let line = noise
-        .read_frame_line()
-        .map_err(|error| OpenError::Transient(error.into()))?
-        .ok_or_else(|| {
-            OpenError::Transient(OpError::Failed(
-                "the host closed the connection during the handshake".into(),
-            ))
-        })?;
-    parse_server_hello(&line)?;
-    noise
-        .write_frame_line(subscribe)
-        .map_err(|error| OpenError::Transient(error.into()))?;
-    let handshake_hash = noise.handshake_hash();
-    Ok((
-        RawTransport::Noise {
-            stream: Box::new(noise),
-            events: events_rx,
-            events_tx,
-            pending,
-        },
-        handshake_hash,
-    ))
 }
 
 pub(super) fn open(
@@ -392,8 +68,8 @@ pub(super) fn open(
                 .try_clone()
                 .map_err(|error| OpenError::Transient(error.into()))?;
             match open_noise(stream, reader_stream, &hello, &subscribe, keypair, host_id) {
-                Ok((transport, handshake_hash)) => Ok(RawConnection {
-                    transport,
+                Ok((noise, handshake_hash)) => Ok(RawConnection {
+                    transport: RawTransport::Noise(noise),
                     shutdown,
                     handshake_hash: Some(handshake_hash),
                 }),
@@ -541,12 +217,12 @@ impl RemoteInner {
                     .run();
                 })
             }
-            RawTransport::Noise {
+            RawTransport::Noise(NoiseTransport {
                 stream,
                 events,
                 events_tx,
                 pending,
-            } => {
+            }) => {
                 spawn_named("kg-ui-host-noise-writer", move || {
                     while let Ok(frame) = receiver.recv_blocking() {
                         if events_tx.send(NoiseEvent::Frame(Box::new(frame))).is_err() {
@@ -721,20 +397,6 @@ impl RemoteInner {
     }
 }
 
-fn spawn_named(name: &str, run: impl FnOnce() + Send + 'static) -> io::Result<()> {
-    thread::Builder::new()
-        .name(name.into())
-        .spawn(run)
-        .map(|_| ())
-}
-
-fn is_timeout(error: &io::Error) -> bool {
-    matches!(
-        error.kind(),
-        io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut
-    )
-}
-
 struct Writer {
     inner: Arc<RemoteInner>,
     link: u64,
@@ -793,66 +455,6 @@ impl Reader {
                         .disconnected(self.link, &format!("could not read from the host: {error}"));
                     return;
                 }
-            }
-        }
-    }
-}
-
-struct NoiseRunner {
-    inner: Arc<RemoteInner>,
-    link: u64,
-    stream: Box<NoiseStream<NoiseIo>>,
-    events: StdReceiver<NoiseEvent>,
-    pending: Arc<AtomicUsize>,
-}
-
-impl NoiseRunner {
-    fn run(mut self) {
-        loop {
-            if !self.inner.link_is_current(self.link) {
-                return;
-            }
-            match self.events.recv() {
-                Ok(NoiseEvent::Frame(frame)) => {
-                    if let Err(error) = self.stream.write_frame_line(frame.as_ref()) {
-                        self.inner.disconnected(
-                            self.link,
-                            &format!("could not write to the host: {error}"),
-                        );
-                        return;
-                    }
-                }
-                Ok(NoiseEvent::Wake) => {
-                    if self.pending.load(Ordering::Acquire) == 0 {
-                        continue;
-                    }
-                    match self.stream.read_frame_line() {
-                        Ok(Some(line)) => match decode_line::<HostFrame>(&line) {
-                            Ok(frame) => self.inner.handle_frame(frame),
-                            Err(error) => {
-                                self.inner.disconnected(
-                                    self.link,
-                                    &format!("the host sent an invalid frame: {error}"),
-                                );
-                                return;
-                            }
-                        },
-                        Ok(None) => {
-                            self.inner
-                                .disconnected(self.link, "the host closed the connection");
-                            return;
-                        }
-                        Err(error) if is_timeout(&error) => {}
-                        Err(error) => {
-                            self.inner.disconnected(
-                                self.link,
-                                &format!("could not read from the host: {error}"),
-                            );
-                            return;
-                        }
-                    }
-                }
-                Err(_) => return,
             }
         }
     }

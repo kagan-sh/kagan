@@ -1,5 +1,4 @@
 use std::collections::{BTreeMap, HashMap};
-use std::hash::{Hash as _, Hasher as _};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, RwLock};
@@ -16,8 +15,10 @@ use kg_protocol::{
     AnswerTarget, ClientFrame, GridSnapshot, HostEvent, HostFrame, WorkspaceDelta, WorkspaceState,
 };
 use serde_json::Value;
+use sha2::{Digest as _, Sha256};
 
 mod connection;
+mod noise;
 mod records;
 mod state;
 pub(crate) mod types;
@@ -232,14 +233,7 @@ async fn wait_for<T>(receiver: Receiver<Result<T, OpError>>) -> Result<T, OpErro
 }
 
 fn digest_bytes(bytes: &[u8]) -> [u8; 32] {
-    let mut out = [0u8; 32];
-    for (index, chunk) in out.chunks_mut(8).enumerate() {
-        let mut hasher = std::collections::hash_map::DefaultHasher::new();
-        u64::try_from(index).unwrap_or_default().hash(&mut hasher);
-        bytes.hash(&mut hasher);
-        chunk.copy_from_slice(&hasher.finish().to_le_bytes());
-    }
-    out
+    Sha256::digest(bytes).into()
 }
 
 impl RemoteHostClient {

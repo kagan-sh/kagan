@@ -1208,8 +1208,8 @@ fn remote_client_separates_host_generation_from_ui_revision(cx: &mut TestAppCont
     let delta_id = ThreadId("thr_delta".into());
     crate::tests::kagan::wait_until(cx, |_| remote.thread(&delta_id).is_some());
     assert_eq!(remote.host_generation(), 5);
-    assert_eq!(remote.ui_revision(), 6);
-    assert_eq!(remote.snapshot().generation, 6);
+    assert_eq!(remote.ui_revision(), 7);
+    assert_eq!(remote.snapshot().generation, 7);
     done_tx.send(()).unwrap();
     server.join().unwrap();
 }

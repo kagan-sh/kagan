@@ -52,7 +52,7 @@ impl RemoteState {
         environments: Vec<Environment>,
     ) {
         self.host_generation = generation.max(self.host_generation);
-        self.ui_revision = self.ui_revision.max(self.host_generation);
+        self.ui_revision = self.ui_revision.saturating_add(1).max(self.host_generation);
         self.thread_projects = threads
             .iter()
             .map(|thread| (thread.id.clone(), thread.project_id.clone()))
