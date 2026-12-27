@@ -47,6 +47,6 @@ workspace = true
 kg-terminal = { workspace = true, features = ["test"] }
 clap.workspace = true
 proptest.workspace = true
-minisign = "=0.10.0"
+minisign = "=0.11.0"
 gpui-fast = { workspace = true, features = ["test-support"] }
 tokio = { workspace = true, features = ["test-util"] }
