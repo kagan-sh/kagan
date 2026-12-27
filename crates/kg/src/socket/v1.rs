@@ -1,118 +1,97 @@
 use std::{
-    collections::BTreeMap,
     io::{self, BufReader},
-    net::TcpStream,
     sync::Arc,
-    time::{SystemTime, UNIX_EPOCH},
+    time::Instant,
 };
 
-use async_channel::Receiver;
-use kg_core::{CoreEventSubscription, PreferenceSubscription, WorkspaceEvent, WorkspaceSnapshot};
-use kg_domain::{
-    Op, OpError, OpResult, PendingInteraction, PendingInteractionId, ProjectId, ThreadId,
-};
+use kg_domain::{Op, OpError, OpResult};
 use kg_protocol::{
-    AnswerTarget, ClientFrame, ClientHello, ClientRole, FrameResult, GridSnapshot, HostFrame,
-    NotificationEvent, PROTOCOL_VERSION, ServerHello, decode_line, read_frame_line,
-    write_frame_line,
+    AnswerTarget, ApprovalReceipt, ClientFrame, ClientHello, ClientRole, DeviceScope, FrameReader,
+    FrameResult, HostFrame, MAX_FRAME_BYTES, MAX_PREAUTH_FRAME_BYTES, PROTOCOL_VERSION,
+    decode_line, write_frame_line,
 };
-use serde_json::{Value, json};
 
 mod auth;
 mod events;
+mod host;
+mod pairing_frame;
+mod replies;
 mod session;
 pub(crate) mod transport;
-mod wire;
 pub(crate) use auth::HostAuth;
 use events::spawn_events;
-use session::{Session, spawn_job};
+pub(crate) use host::{EventSnapshot, Host, HostSnapshot};
+use replies::{WINDOW_ONLY, allow_person, error_reply};
+use session::{Session, SessionOptions, SessionPeer, spawn_job};
 pub(crate) use transport::Conn;
 
 const MAX_TOPICS: usize = 1024;
-const WINDOW_ONLY: &str =
-    "person approvals are answered only in the kagan window, never over a socket";
 
-#[derive(Clone, Debug)]
-pub(crate) struct HostSnapshot {
-    pub(crate) workspace: Arc<WorkspaceSnapshot>,
-    pub(crate) pending: Vec<PendingInteraction>,
-}
-
-#[derive(Clone, Debug)]
-pub(crate) struct EventSnapshot {
-    pub(crate) workspace: Option<Arc<WorkspaceSnapshot>>,
-    pub(crate) pending: Option<Vec<PendingInteraction>>,
-}
-
-pub(crate) trait Host: Send + Sync + 'static {
-    fn hello(&self) -> ServerHello;
-    fn snapshot(&self) -> Result<HostSnapshot, OpError>;
-    fn snapshot_for(&self, workspace: bool, pending: bool) -> Result<EventSnapshot, OpError> {
-        let snapshot = self.snapshot()?;
-        Ok(EventSnapshot {
-            workspace: workspace.then_some(snapshot.workspace),
-            pending: pending.then_some(snapshot.pending),
-        })
-    }
-    fn subscribe(&self) -> Result<CoreEventSubscription, OpError>;
-    fn subscribe_preferences(&self) -> Option<PreferenceSubscription> {
-        None
-    }
-    fn notification(&self, _event: &WorkspaceEvent) -> Result<Option<NotificationEvent>, OpError> {
-        Ok(None)
-    }
-    fn dispatch(
-        &self,
-        op: Op,
-        gone: &Receiver<()>,
-        waiting: &mut dyn FnMut(&str),
-    ) -> Result<OpResult, OpError>;
-    fn grid(&self, thread_id: &ThreadId) -> Option<GridSnapshot>;
-    fn grid_terminal(&self, thread_id: &ThreadId, _terminal: Option<u32>) -> Option<GridSnapshot> {
-        self.grid(thread_id)
-    }
-    fn answer(
-        &self,
-        _thread_id: &ThreadId,
-        _interaction_id: PendingInteractionId,
-        _option_id: String,
-        _fields: BTreeMap<String, Value>,
-    ) -> Result<OpResult, OpError> {
-        Err(OpError::Invalid(
-            "person answers are not available on this host".into(),
-        ))
-    }
-    fn answer_standalone(
-        &self,
-        _interaction_id: PendingInteractionId,
-        _option_id: String,
-    ) -> Result<OpResult, OpError> {
-        Err(OpError::Invalid(
-            "person answers are not available on this host".into(),
-        ))
-    }
-    fn cancel_question(
-        &self,
-        _thread_id: &ThreadId,
-        _interaction_id: PendingInteractionId,
-    ) -> Result<OpResult, OpError> {
-        Err(OpError::Invalid(
-            "person answers are not available on this host".into(),
-        ))
-    }
-    fn approve_setup(
-        &self,
-        _project_id: ProjectId,
-        _hash: String,
-        _run: bool,
-    ) -> Result<OpResult, OpError> {
-        Err(OpError::Invalid(
-            "person answers are not available on this host".into(),
-        ))
-    }
+struct Access {
+    can_answer: bool,
+    can_pair: bool,
+    peer: SessionPeer,
 }
 
 pub(crate) fn serve(
+    conn: Conn,
+    reader: BufReader<Conn>,
+    hello: &ClientHello,
+    host: &Arc<dyn Host>,
+    auth: Option<&Arc<HostAuth>>,
+) -> io::Result<()> {
+    serve_with_reader(conn, reader, hello, host, auth)
+}
+
+pub(crate) fn accept(
+    conn: Conn,
+    host: &Arc<dyn Host>,
+    auth: Option<&Arc<HostAuth>>,
+) -> io::Result<()> {
+    let mut reader = BufReader::new(conn.clone());
+    let mut frames = FrameReader::new(MAX_PREAUTH_FRAME_BYTES);
+    let deadline = Instant::now() + super::HANDSHAKE_TIMEOUT;
+    let (done, waiting) = std::sync::mpsc::channel::<()>();
+    let watchdog_conn = conn.clone();
+    std::thread::spawn(move || {
+        if matches!(
+            waiting.recv_timeout(super::HANDSHAKE_TIMEOUT),
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout)
+        ) {
+            watchdog_conn.shutdown();
+        }
+    });
+    loop {
+        let Some(line) = read_preauth(&conn, &mut reader, &mut frames, deadline)? else {
+            return Ok(());
+        };
+        if let Ok(hello) = decode_line::<ClientHello>(&line) {
+            let _ = done.send(());
+            return serve(conn, reader, &hello, host, auth);
+        }
+        let frame = match decode_line::<ClientFrame>(&line) {
+            Ok(frame) => frame,
+            Err(error) => return refuse(&conn, error.to_string()),
+        };
+        match frame {
+            ClientFrame::Ping { seq } => {
+                write_frame_line(&mut conn.clone(), &HostFrame::Pong { seq })?;
+            }
+            ClientFrame::PairRedeem {
+                id,
+                ticket,
+                device_id,
+                label,
+                signature,
+            } => {
+                handle_pair_redeem(&conn, auth, id, &ticket, &device_id, &label, &signature)?;
+            }
+            _ => return refuse(&conn, "expected a client hello".into()),
+        }
+    }
+}
+
+fn serve_with_reader(
     conn: Conn,
     mut reader: BufReader<Conn>,
     hello: &ClientHello,
@@ -128,37 +107,26 @@ pub(crate) fn serve(
             ),
         );
     }
-    let can_answer = match hello.role {
-        ClientRole::Cli => {
-            if let Some(auth) = auth
-                && !auth.host_token()?.matches(hello.token.as_deref())
-            {
-                return refuse(&conn, "invalid host token".into());
-            }
-            false
-        }
-        ClientRole::Ui => {
-            let token = hello.token.as_deref().unwrap_or_default();
-            let authenticated = auth
-                .as_ref()
-                .is_some_and(|auth| auth.verify_local_ui(token) || auth.verify_paired(token));
-            if !authenticated {
-                return refuse(
-                    &conn,
-                    format!(
-                        "the ui role requires a local ui nonce or a paired device token; {WINDOW_ONLY}"
-                    ),
-                );
-            }
-            true
-        }
+    let Some(access) = authorize(&conn, hello, auth)? else {
+        return Ok(());
     };
     let events = host
         .subscribe()
         .map_err(|error| io::Error::other(error.to_string()))?;
     let preferences = host.subscribe_preferences();
     write_frame_line(&mut conn.clone(), &host.hello())?;
-    let (session, event_stopped) = Session::open_with(conn, can_answer);
+    conn.set_read_timeout(None);
+    let mut frames = FrameReader::new(MAX_FRAME_BYTES);
+    let (session, event_stopped) = Session::open(
+        conn,
+        SessionOptions {
+            can_answer: access.can_answer,
+            can_pair: access.can_pair,
+            capabilities: hello.capabilities.clone(),
+            peer: access.peer,
+            active: auth.map(|auth| Arc::clone(auth.active_sessions())),
+        },
+    );
     spawn_events(
         Arc::clone(&session),
         Arc::clone(host),
@@ -166,44 +134,189 @@ pub(crate) fn serve(
         preferences,
         event_stopped,
     );
-    let result = read_frames(&session, &mut reader, host, auth);
+    let result = read_frames(&session, &mut reader, &mut frames, host, auth);
     session.disconnect();
     result
 }
 
-pub(crate) fn accept(
-    conn: Conn,
-    host: &Arc<dyn Host>,
-    auth: Option<&Arc<HostAuth>>,
-) -> io::Result<()> {
-    let mut reader = BufReader::new(conn.clone());
-    let line = match read_frame_line(&mut reader) {
-        Ok(Some(line)) => line,
-        Ok(None) => return Ok(()),
+fn read_preauth(
+    conn: &Conn,
+    reader: &mut BufReader<Conn>,
+    frames: &mut FrameReader,
+    deadline: Instant,
+) -> io::Result<Option<String>> {
+    let remaining = deadline.saturating_duration_since(Instant::now());
+    if remaining.is_zero() {
+        return Err(io::Error::new(
+            io::ErrorKind::TimedOut,
+            "the client hello deadline expired",
+        ));
+    }
+    conn.set_read_timeout(Some(remaining));
+    match frames.read_line(reader) {
+        Ok(line) => Ok(line),
         Err(error) if error.kind() == io::ErrorKind::InvalidData => {
-            return refuse(&conn, error.to_string());
+            let _ = refuse(conn, error.to_string());
+            Ok(None)
         }
-        Err(error) => return Err(error),
-    };
-    let hello = match decode_line::<ClientHello>(&line) {
-        Ok(hello) => hello,
-        Err(error) => return refuse(&conn, error.to_string()),
-    };
-    serve(conn, reader, &hello, host, auth)
+        Err(error) => Err(error),
+    }
 }
 
-pub(crate) fn accept_tcp(
-    stream: TcpStream,
-    host: &Arc<dyn Host>,
-    auth: &Arc<HostAuth>,
+fn handle_pair_redeem(
+    conn: &Conn,
+    auth: Option<&Arc<HostAuth>>,
+    id: u64,
+    ticket: &str,
+    device_id: &str,
+    label: &str,
+    signature: &str,
 ) -> io::Result<()> {
-    stream.set_nodelay(true)?;
-    accept(Conn::tcp(stream), host, Some(auth))
+    let frame = match redeem_result(conn, auth, id, ticket, device_id, label, signature) {
+        Ok(frame) => frame,
+        Err(message) => HostFrame::Reply {
+            id,
+            result: FrameResult::Err(OpError::Invalid(message)),
+        },
+    };
+    write_frame_line(&mut conn.clone(), &frame)
+}
+
+fn redeem_result(
+    conn: &Conn,
+    auth: Option<&Arc<HostAuth>>,
+    id: u64,
+    ticket: &str,
+    device_id: &str,
+    label: &str,
+    signature: &str,
+) -> Result<HostFrame, String> {
+    let Some(auth) = auth else {
+        return Err("pairing is not available on this host".into());
+    };
+    let Some(noise) = conn.noise_info() else {
+        return Err("pairing tickets are redeemed only over an encrypted connection".into());
+    };
+    let device = auth
+        .redeem_pairing(ticket, device_id, label, &noise.handshake_hash, signature)
+        .map_err(|error| error.to_string())?;
+    Ok(HostFrame::PairRedeemed {
+        id,
+        host_id: auth.host_id().to_string(),
+        device_id: device.id.to_string(),
+        scope: device.scope,
+    })
+}
+
+fn authorize(
+    conn: &Conn,
+    hello: &ClientHello,
+    auth: Option<&Arc<HostAuth>>,
+) -> io::Result<Option<Access>> {
+    let Some(auth) = auth else {
+        return authorize_without_auth(conn, hello);
+    };
+    let info = conn.noise_info();
+    let by_noise = info
+        .filter(|info| info.ik)
+        .and_then(|info| info.remote_static)
+        .and_then(|key| auth.paired_device_for_x25519(&key));
+    let handshake_hash = info.map(|info| info.handshake_hash);
+    match hello.role {
+        ClientRole::Cli => {
+            let local = info.is_none();
+            let token_ok = auth.host_token()?.matches(hello.token.as_deref());
+            if !local && by_noise.is_none() && !token_ok {
+                refuse(conn, "invalid host token".into())?;
+                return Ok(None);
+            }
+            let can_pair = local
+                || token_ok
+                || by_noise
+                    .as_ref()
+                    .is_some_and(|device| device.scope != DeviceScope::Viewer);
+            Ok(Some(Access {
+                can_answer: false,
+                can_pair,
+                peer: peer_from(by_noise.as_ref(), handshake_hash),
+            }))
+        }
+        ClientRole::Ui => authorize_ui(conn, auth, hello, by_noise.as_ref(), handshake_hash),
+    }
+}
+
+fn authorize_ui(
+    conn: &Conn,
+    auth: &HostAuth,
+    hello: &ClientHello,
+    by_noise: Option<&super::pairing::PairedDevice>,
+    handshake_hash: Option<[u8; 32]>,
+) -> io::Result<Option<Access>> {
+    let token = hello.token.as_deref().unwrap_or_default();
+    let local = conn.noise_info().is_none();
+    let paired = if local {
+        auth.paired_device_for_token(token)
+    } else {
+        by_noise.cloned()
+    };
+    let authenticated = if local {
+        auth.verify_local_ui(token) || paired.is_some()
+    } else {
+        paired.is_some()
+    };
+    if !authenticated {
+        refuse(
+            conn,
+            format!("the ui role requires a local ui nonce or a paired device key; {WINDOW_ONLY}"),
+        )?;
+        return Ok(None);
+    }
+    let allowed = paired
+        .as_ref()
+        .is_none_or(|device| device.scope != DeviceScope::Viewer);
+    Ok(Some(Access {
+        can_answer: allowed,
+        can_pair: allowed,
+        peer: peer_from(paired.as_ref(), handshake_hash),
+    }))
+}
+
+fn authorize_without_auth(conn: &Conn, hello: &ClientHello) -> io::Result<Option<Access>> {
+    match hello.role {
+        ClientRole::Cli => Ok(Some(Access {
+            can_answer: false,
+            can_pair: false,
+            peer: SessionPeer::default(),
+        })),
+        ClientRole::Ui => {
+            refuse(conn, format!("the ui role requires auth; {WINDOW_ONLY}"))?;
+            Ok(None)
+        }
+    }
+}
+
+fn peer_from(
+    device: Option<&super::pairing::PairedDevice>,
+    handshake_hash: Option<[u8; 32]>,
+) -> SessionPeer {
+    match device {
+        Some(device) => SessionPeer {
+            device_id: Some(device.id),
+            pubkey: Some(device.pubkey),
+            handshake_hash,
+        },
+        None => SessionPeer {
+            device_id: None,
+            pubkey: None,
+            handshake_hash,
+        },
+    }
 }
 
 fn read_frames(
     session: &Arc<Session>,
     reader: &mut BufReader<Conn>,
+    frames: &mut FrameReader,
     host: &Arc<dyn Host>,
     auth: Option<&Arc<HostAuth>>,
 ) -> io::Result<()> {
@@ -211,7 +324,7 @@ fn read_frames(
         if session.is_closed() {
             return Ok(());
         }
-        let Some(line) = read_frame_line(reader)? else {
+        let Some(line) = frames.read_line(reader)? else {
             return Ok(());
         };
         let frame = decode_line::<ClientFrame>(&line)
@@ -250,9 +363,19 @@ fn handle_frame(
             target,
             option_id,
             fields,
-            ..
+            receipt,
         } => {
             if !allow_person(session, id) {
+                return;
+            }
+            let interaction_id = match &target {
+                AnswerTarget::Thread { interaction_id, .. }
+                | AnswerTarget::Standalone { interaction_id } => interaction_id.0.as_str(),
+            };
+            if let Err(error) =
+                check_receipt(session, auth, receipt.as_ref(), interaction_id, &option_id)
+            {
+                let _ = session.send(&error_reply(id, error));
                 return;
             }
             let host = Arc::clone(host);
@@ -284,15 +407,32 @@ fn handle_frame(
             project_id,
             hash,
             run,
-            ..
+            receipt,
         } => {
             if !allow_person(session, id) {
+                return;
+            }
+            let interaction_id = format!("setup:{}:{hash}", project_id.0);
+            let option_id = if run { "approve" } else { "decline" };
+            if let Err(error) =
+                check_receipt(session, auth, receipt.as_ref(), &interaction_id, option_id)
+            {
+                let _ = session.send(&error_reply(id, error));
                 return;
             }
             let host = Arc::clone(host);
             spawn_reply(session, id, move || {
                 host.approve_setup(project_id, hash, run)
             });
+        }
+        ClientFrame::Ping { seq } => {
+            let _ = session.send(&HostFrame::Pong { seq });
+        }
+        ClientFrame::PairRedeem { id, .. } => {
+            let _ = session.send(&error_reply(
+                id,
+                OpError::Invalid("pairing tickets are redeemed before hello".into()),
+            ));
         }
         frame @ (ClientFrame::PairStart { .. }
         | ClientFrame::PairConfirm { .. }
@@ -302,12 +442,56 @@ fn handle_frame(
     }
 }
 
-fn allow_person(session: &Session, id: u64) -> bool {
-    if session.can_answer() {
-        return true;
+fn check_receipt(
+    session: &Session,
+    auth: Option<&Arc<HostAuth>>,
+    receipt: Option<&ApprovalReceipt>,
+    interaction_id: &str,
+    option_id: &str,
+) -> Result<(), OpError> {
+    let peer = session.peer();
+    if peer.device_id.is_some() && peer.handshake_hash.is_some() && receipt.is_none() {
+        return Err(OpError::Invalid(
+            "a remote paired session requires an approval receipt".into(),
+        ));
     }
-    let _ = session.send(&error_reply(id, OpError::Invalid(WINDOW_ONLY.into())));
-    false
+    let Some(receipt) = receipt else {
+        return Ok(());
+    };
+    let Some(device_id) = peer.device_id else {
+        return Ok(());
+    };
+    let Some(pubkey) = peer.pubkey else {
+        return Err(OpError::Invalid(
+            "the paired session has no device key".into(),
+        ));
+    };
+    let Some(auth) = auth else {
+        return Err(OpError::Invalid("the host identity is unavailable".into()));
+    };
+    let Some(handshake_hash) = peer.handshake_hash else {
+        return Err(OpError::Invalid(
+            "an approval receipt requires an encrypted session".into(),
+        ));
+    };
+    if receipt.device_id != device_id {
+        return Err(OpError::Invalid(
+            "the approval receipt belongs to another device".into(),
+        ));
+    }
+    if receipt.interaction_id != interaction_id {
+        return Err(OpError::Invalid(
+            "the approval receipt belongs to another interaction".into(),
+        ));
+    }
+    if receipt.option_id != option_id {
+        return Err(OpError::Invalid(
+            "the approval receipt belongs to another option".into(),
+        ));
+    }
+    receipt
+        .verify(&pubkey, &auth.host_id(), &handshake_hash)
+        .map_err(|error| OpError::Invalid(format!("approval receipt rejected: {error}")))
 }
 
 fn control_frame(session: &Arc<Session>, host: &Arc<dyn Host>, frame: ClientFrame) {
@@ -348,91 +532,7 @@ fn control_frame(session: &Arc<Session>, host: &Arc<dyn Host>, frame: ClientFram
 }
 
 fn pairing_frame(session: &Arc<Session>, auth: Option<&Arc<HostAuth>>, frame: ClientFrame) {
-    match frame {
-        ClientFrame::PairStart { id, label } => {
-            pairing_job(session, auth, id, move |auth| {
-                let challenge = auth.start_pairing(&label);
-                Ok(json!({
-                    "code": challenge.code,
-                    "label": challenge.label,
-                    "expires_at": millis(challenge.expires_at),
-                }))
-            });
-        }
-        ClientFrame::PairConfirm { id, code } => {
-            pairing_job(session, auth, id, move |auth| {
-                let (device, token) = auth.confirm_pairing(&code)?;
-                Ok(json!({
-                    "id": device.id.as_str(),
-                    "label": device.label,
-                    "token": token,
-                    "created_at": millis(device.created_at),
-                }))
-            });
-        }
-        ClientFrame::PairRevoke { id, device_id } => {
-            pairing_job(session, auth, id, move |auth| {
-                Ok(json!({ "revoked": auth.revoke_pairing(&device_id)? }))
-            });
-        }
-        ClientFrame::PairList { id } => {
-            pairing_job(session, auth, id, move |auth| {
-                let devices: Vec<Value> = auth
-                    .paired_devices()
-                    .into_iter()
-                    .map(|device| {
-                        json!({
-                            "id": device.id.as_str(),
-                            "label": device.label,
-                            "created_at": millis(device.created_at),
-                            "revoked_at": device.revoked_at.map(millis),
-                        })
-                    })
-                    .collect();
-                Ok(Value::Array(devices))
-            });
-        }
-        _ => {}
-    }
-}
-
-fn pairing_job(
-    session: &Arc<Session>,
-    auth: Option<&Arc<HostAuth>>,
-    id: u64,
-    job: impl FnOnce(&HostAuth) -> io::Result<Value> + Send + 'static,
-) {
-    if !allow_person(session, id) {
-        return;
-    }
-    let Some(auth) = auth.cloned() else {
-        let _ = session.send(&error_reply(
-            id,
-            OpError::Invalid("pairing is not available on this host".into()),
-        ));
-        return;
-    };
-    let started = spawn_job(session, move || HostFrame::Reply {
-        id,
-        result: FrameResult::from(
-            job(&auth)
-                .map(|value| Box::new(OpResult::Text(value.to_string())))
-                .map_err(|error| OpError::Failed(error.to_string())),
-        ),
-    });
-    if !started {
-        let _ = session.send(&error_reply(
-            id,
-            OpError::Full("too many requests are in flight".into()),
-        ));
-    }
-}
-
-fn millis(time: SystemTime) -> u64 {
-    match time.duration_since(UNIX_EPOCH) {
-        Ok(duration) => u64::try_from(duration.as_millis()).unwrap_or(u64::MAX),
-        Err(_) => 0,
-    }
+    pairing_frame::run(session, auth, frame);
 }
 
 fn dispatch_job(session: &Arc<Session>, host: &Arc<dyn Host>, id: u64, op: Op) {
@@ -464,13 +564,6 @@ fn spawn_reply(
             id,
             OpError::Full("too many requests are in flight".into()),
         ));
-    }
-}
-
-fn error_reply(id: u64, error: OpError) -> HostFrame {
-    HostFrame::Reply {
-        id,
-        result: FrameResult::Err(error),
     }
 }
 

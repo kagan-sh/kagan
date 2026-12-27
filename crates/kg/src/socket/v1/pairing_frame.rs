@@ -1,0 +1,116 @@
+use std::{
+    io,
+    sync::Arc,
+    time::{SystemTime, UNIX_EPOCH},
+};
+
+use kg_domain::{OpError, OpResult};
+use kg_protocol::{ClientFrame, FrameResult, HostFrame, PairingUri};
+use serde_json::{Value, json};
+
+use crate::socket::pairing::PAIRING_TTL;
+use crate::socket::v1::auth::HostAuth;
+use crate::socket::v1::replies::{allow_pair, error_reply};
+use crate::socket::v1::session::{Session, spawn_job};
+
+pub(super) fn run(session: &Arc<Session>, auth: Option<&Arc<HostAuth>>, frame: ClientFrame) {
+    match frame {
+        ClientFrame::PairStart { id, label } => {
+            pairing_job(session, auth, id, move |auth| {
+                let challenge = auth.start_pairing(&label)?;
+                let endpoints = auth.endpoints();
+                let uri = PairingUri {
+                    host_id: auth.host_id(),
+                    ticket: challenge.ticket.clone(),
+                    endpoints: endpoints.clone(),
+                }
+                .encode();
+                Ok(json!({
+                    "ticket": challenge.ticket,
+                    "code": challenge.code,
+                    "label": challenge.label,
+                    "expires_at": millis(SystemTime::now() + PAIRING_TTL),
+                    "expires_in_ms": u64::try_from(PAIRING_TTL.as_millis()).unwrap_or(u64::MAX),
+                    "host_id": auth.host_id().to_string(),
+                    "endpoints": endpoints,
+                    "uri": uri,
+                }))
+            });
+        }
+        ClientFrame::PairConfirm { id, code } => {
+            pairing_job(session, auth, id, move |auth| {
+                let (device, token) = auth.confirm_pairing(&code)?;
+                Ok(json!({
+                    "id": device.id.to_string(),
+                    "label": device.label,
+                    "token": token,
+                    "scope": device.scope,
+                    "created_at": millis(device.created_at),
+                }))
+            });
+        }
+        ClientFrame::PairRevoke { id, device_id } => {
+            pairing_job(session, auth, id, move |auth| {
+                Ok(json!({ "revoked": auth.revoke_pairing(&device_id)? }))
+            });
+        }
+        ClientFrame::PairList { id } => {
+            pairing_job(session, auth, id, move |auth| {
+                let devices: Vec<Value> = auth
+                    .paired_devices()
+                    .into_iter()
+                    .map(|device| {
+                        json!({
+                            "id": device.id.to_string(),
+                            "label": device.label,
+                            "scope": device.scope,
+                            "created_at": millis(device.created_at),
+                            "revoked_at": device.revoked_at.map(millis),
+                        })
+                    })
+                    .collect();
+                Ok(Value::Array(devices))
+            });
+        }
+        _ => {}
+    }
+}
+
+fn pairing_job(
+    session: &Arc<Session>,
+    auth: Option<&Arc<HostAuth>>,
+    id: u64,
+    job: impl FnOnce(&HostAuth) -> io::Result<Value> + Send + 'static,
+) {
+    if !allow_pair(session, id) {
+        return;
+    }
+    let Some(auth) = auth.cloned() else {
+        let _ = session.send(&error_reply(
+            id,
+            OpError::Invalid("pairing is not available on this host".into()),
+        ));
+        return;
+    };
+    let started = spawn_job(session, move || HostFrame::Reply {
+        id,
+        result: FrameResult::from(
+            job(&auth)
+                .map(|value| Box::new(OpResult::Text(value.to_string())))
+                .map_err(|error| OpError::Failed(error.to_string())),
+        ),
+    });
+    if !started {
+        let _ = session.send(&error_reply(
+            id,
+            OpError::Full("too many requests are in flight".into()),
+        ));
+    }
+}
+
+fn millis(time: SystemTime) -> u64 {
+    match time.duration_since(UNIX_EPOCH) {
+        Ok(duration) => u64::try_from(duration.as_millis()).unwrap_or(u64::MAX),
+        Err(_) => 0,
+    }
+}

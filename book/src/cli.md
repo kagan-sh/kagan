@@ -14,6 +14,7 @@ Usage: kg [OPTIONS] [COMMAND]
 Commands:
   mcp           Serve a thread's agent tools to its agent over stdio MCP
   host          Run and manage the local host service
+  connect       Pair with a host from its pairing URI, or connect to an address
   status        Current thread context and plugin warnings
   guide         Concepts and command chapters
   skill         Find, read and create skills
@@ -51,6 +52,9 @@ Options:
 
       --connect <TARGET>
           Send commands to a socket path or 127.0.0.1:<port>
+
+      --host <ALIAS>
+          Send commands to a paired host alias
 
       --safe-mode
           Start kagan with plugins paused and built-in views; grants and data are kept
@@ -91,6 +95,9 @@ Options:
       --connect <TARGET>
           Send commands to a socket path or 127.0.0.1:<port>
 
+      --host <ALIAS>
+          Send commands to a paired host alias
+
       --safe-mode
           Start kagan with plugins paused and built-in views; grants and data are kept
 
@@ -113,6 +120,9 @@ Commands:
   stop       Stop the installed host service
   status     Show whether the local host socket and service are available
   token      Print the host token, or rotate it
+  pair       Create a pairing URI for a new device
+  devices    List paired devices
+  revoke     Revoke a paired device and disconnect its sessions
   help       Print this message or the help of the given subcommand(s)
 
 Options:
@@ -121,6 +131,9 @@ Options:
 
       --connect <TARGET>
           Send commands to a socket path or 127.0.0.1:<port>
+
+      --host <ALIAS>
+          Send commands to a paired host alias
 
       --safe-mode
           Start kagan with plugins paused and built-in views; grants and data are kept
@@ -222,6 +235,83 @@ Options:
           Print help
 ```
 
+## `kg host pair`
+
+```text
+Create a pairing URI for a new device
+
+Usage: kg host pair [OPTIONS]
+
+Options:
+      --label <NAME>
+          Label for the paired device
+
+      --code
+          Also print a 6-digit pairing code
+
+  -h, --help
+          Print help
+```
+
+## `kg host devices`
+
+```text
+List paired devices
+
+Usage: kg host devices
+
+Options:
+  -h, --help
+          Print help
+```
+
+## `kg host revoke`
+
+```text
+Revoke a paired device and disconnect its sessions
+
+Usage: kg host revoke <DEVICE_ID>
+
+Arguments:
+  <DEVICE_ID>
+          Device id shown by `kg host devices`
+
+Options:
+  -h, --help
+          Print help
+```
+
+## `kg connect`
+
+```text
+Pair with a host from its pairing URI, or connect to an address
+
+Usage: kg connect [OPTIONS] <URI_OR_ADDR>
+
+Arguments:
+  <URI_OR_ADDR>
+          A kagan://pair?... URI or host address
+
+Options:
+      --alias <NAME>
+          Save this host under an alias
+
+      --json
+          Print compact JSON; failures print the error envelope
+
+      --connect <TARGET>
+          Send commands to a socket path or 127.0.0.1:<port>
+
+      --host <ALIAS>
+          Send commands to a paired host alias
+
+      --safe-mode
+          Start kagan with plugins paused and built-in views; grants and data are kept
+
+  -h, --help
+          Print help
+```
+
 ## `kg status`
 
 ```text
@@ -244,6 +334,9 @@ Options:
 
       --environment-id <ENVIRONMENT_ID>
           [env: KG_ENVIRONMENT_ID=]
+
+      --host <ALIAS>
+          Send commands to a paired host alias
 
       --safe-mode
           Start kagan with plugins paused and built-in views; grants and data are kept
@@ -269,6 +362,9 @@ Options:
 
       --connect <TARGET>
           Send commands to a socket path or 127.0.0.1:<port>
+
+      --host <ALIAS>
+          Send commands to a paired host alias
 
       --safe-mode
           Start kagan with plugins paused and built-in views; grants and data are kept
@@ -302,6 +398,9 @@ Options:
 
       --connect <TARGET>
           Send commands to a socket path or 127.0.0.1:<port>
+
+      --host <ALIAS>
+          Send commands to a paired host alias
 
       --safe-mode
           Start kagan with plugins paused and built-in views; grants and data are kept
@@ -511,6 +610,9 @@ Options:
       --connect <TARGET>
           Send commands to a socket path or 127.0.0.1:<port>
 
+      --host <ALIAS>
+          Send commands to a paired host alias
+
       --safe-mode
           Start kagan with plugins paused and built-in views; grants and data are kept
 
@@ -582,6 +684,9 @@ Options:
 
       --connect <TARGET>
           Send commands to a socket path or 127.0.0.1:<port>
+
+      --host <ALIAS>
+          Send commands to a paired host alias
 
       --safe-mode
           Start kagan with plugins paused and built-in views; grants and data are kept
@@ -1745,6 +1850,9 @@ Options:
       --connect <TARGET>
           Send commands to a socket path or 127.0.0.1:<port>
 
+      --host <ALIAS>
+          Send commands to a paired host alias
+
       --safe-mode
           Start kagan with plugins paused and built-in views; grants and data are kept
 
@@ -1979,6 +2087,9 @@ Options:
       --connect <TARGET>
           Send commands to a socket path or 127.0.0.1:<port>
 
+      --host <ALIAS>
+          Send commands to a paired host alias
+
       --safe-mode
           Start kagan with plugins paused and built-in views; grants and data are kept
 
@@ -2106,6 +2217,9 @@ Options:
       --connect <TARGET>
           Send commands to a socket path or 127.0.0.1:<port>
 
+      --host <ALIAS>
+          Send commands to a paired host alias
+
       --safe-mode
           Start kagan with plugins paused and built-in views; grants and data are kept
 
@@ -2231,6 +2345,9 @@ Options:
 
       --connect <TARGET>
           Send commands to a socket path or 127.0.0.1:<port>
+
+      --host <ALIAS>
+          Send commands to a paired host alias
 
       --safe-mode
           Start kagan with plugins paused and built-in views; grants and data are kept
@@ -2361,6 +2478,9 @@ Options:
       --connect <TARGET>
           Send commands to a socket path or 127.0.0.1:<port>
 
+      --host <ALIAS>
+          Send commands to a paired host alias
+
       --safe-mode
           Start kagan with plugins paused and built-in views; grants and data are kept
 
@@ -2460,6 +2580,9 @@ Options:
 
       --connect <TARGET>
           Send commands to a socket path or 127.0.0.1:<port>
+
+      --host <ALIAS>
+          Send commands to a paired host alias
 
       --safe-mode
           Start kagan with plugins paused and built-in views; grants and data are kept
@@ -3049,6 +3172,9 @@ Options:
       --connect <TARGET>
           Send commands to a socket path or 127.0.0.1:<port>
 
+      --host <ALIAS>
+          Send commands to a paired host alias
+
       --safe-mode
           Start kagan with plugins paused and built-in views; grants and data are kept
 
@@ -3076,6 +3202,9 @@ Options:
 
       --connect <TARGET>
           Send commands to a socket path or 127.0.0.1:<port>
+
+      --host <ALIAS>
+          Send commands to a paired host alias
 
       --safe-mode
           Start kagan with plugins paused and built-in views; grants and data are kept
@@ -3178,6 +3307,9 @@ Options:
 
       --connect <TARGET>
           Send commands to a socket path or 127.0.0.1:<port>
+
+      --host <ALIAS>
+          Send commands to a paired host alias
 
       --safe-mode
           Start kagan with plugins paused and built-in views; grants and data are kept
@@ -3321,6 +3453,9 @@ Options:
       --connect <TARGET>
           Send commands to a socket path or 127.0.0.1:<port>
 
+      --host <ALIAS>
+          Send commands to a paired host alias
+
       --safe-mode
           Start kagan with plugins paused and built-in views; grants and data are kept
 
@@ -3413,6 +3548,9 @@ Options:
       --connect <TARGET>
           Send commands to a socket path or 127.0.0.1:<port>
 
+      --host <ALIAS>
+          Send commands to a paired host alias
+
       --safe-mode
           Start kagan with plugins paused and built-in views; grants and data are kept
 
@@ -3502,6 +3640,9 @@ Options:
 
       --connect <TARGET>
           Send commands to a socket path or 127.0.0.1:<port>
+
+      --host <ALIAS>
+          Send commands to a paired host alias
 
       --safe-mode
           Start kagan with plugins paused and built-in views; grants and data are kept
@@ -3854,6 +3995,9 @@ Options:
       --connect <TARGET>
           Send commands to a socket path or 127.0.0.1:<port>
 
+      --host <ALIAS>
+          Send commands to a paired host alias
+
       --safe-mode
           Start kagan with plugins paused and built-in views; grants and data are kept
 
@@ -4104,6 +4248,9 @@ Options:
       --connect <TARGET>
           Send commands to a socket path or 127.0.0.1:<port>
 
+      --host <ALIAS>
+          Send commands to a paired host alias
+
       --safe-mode
           Start kagan with plugins paused and built-in views; grants and data are kept
 
@@ -4264,6 +4411,9 @@ Options:
       --connect <TARGET>
           Send commands to a socket path or 127.0.0.1:<port>
 
+      --host <ALIAS>
+          Send commands to a paired host alias
+
       --safe-mode
           Start kagan with plugins paused and built-in views; grants and data are kept
 
@@ -4325,6 +4475,9 @@ Options:
 
       --connect <TARGET>
           Send commands to a socket path or 127.0.0.1:<port>
+
+      --host <ALIAS>
+          Send commands to a paired host alias
 
       --safe-mode
           Start kagan with plugins paused and built-in views; grants and data are kept
@@ -4415,6 +4568,9 @@ Options:
 
       --connect <TARGET>
           Send commands to a socket path or 127.0.0.1:<port>
+
+      --host <ALIAS>
+          Send commands to a paired host alias
 
       --safe-mode
           Start kagan with plugins paused and built-in views; grants and data are kept
@@ -4726,6 +4882,9 @@ Options:
       --connect <TARGET>
           Send commands to a socket path or 127.0.0.1:<port>
 
+      --host <ALIAS>
+          Send commands to a paired host alias
+
       --safe-mode
           Start kagan with plugins paused and built-in views; grants and data are kept
 
@@ -4784,6 +4943,9 @@ Options:
 
       --connect <TARGET>
           Send commands to a socket path or 127.0.0.1:<port>
+
+      --host <ALIAS>
+          Send commands to a paired host alias
 
       --safe-mode
           Start kagan with plugins paused and built-in views; grants and data are kept
@@ -5303,6 +5465,9 @@ Options:
       --connect <TARGET>
           Send commands to a socket path or 127.0.0.1:<port>
 
+      --host <ALIAS>
+          Send commands to a paired host alias
+
       --safe-mode
           Start kagan with plugins paused and built-in views; grants and data are kept
 
@@ -5527,6 +5692,9 @@ Options:
       --connect <TARGET>
           Send commands to a socket path or 127.0.0.1:<port>
 
+      --host <ALIAS>
+          Send commands to a paired host alias
+
       --safe-mode
           Start kagan with plugins paused and built-in views; grants and data are kept
 
@@ -5573,6 +5741,9 @@ Options:
       --connect <TARGET>
           Send commands to a socket path or 127.0.0.1:<port>
 
+      --host <ALIAS>
+          Send commands to a paired host alias
+
       --safe-mode
           Start kagan with plugins paused and built-in views; grants and data are kept
 
@@ -5613,6 +5784,9 @@ Options:
 
       --connect <TARGET>
           Send commands to a socket path or 127.0.0.1:<port>
+
+      --host <ALIAS>
+          Send commands to a paired host alias
 
       --safe-mode
           Start kagan with plugins paused and built-in views; grants and data are kept
@@ -5663,6 +5837,9 @@ Options:
 
       --connect <TARGET>
           Send commands to a socket path or 127.0.0.1:<port>
+
+      --host <ALIAS>
+          Send commands to a paired host alias
 
       --safe-mode
           Start kagan with plugins paused and built-in views; grants and data are kept

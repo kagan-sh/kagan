@@ -190,7 +190,10 @@ fn snapshot_includes_standalone_approvals_and_answers_them() {
     let handle = workspace.handle.clone();
     let runtime = workspace.runtime.clone();
     let worker = std::thread::spawn(move || serve_requests(&incoming, &handle, &runtime, false));
-    let host = AppHost { requests };
+    let host = AppHost {
+        requests,
+        host_id: "test-host".into(),
+    };
     let asked_handle = workspace.handle.clone();
     let asked = std::thread::spawn(move || {
         block_on(asked_handle.ask_for_person(

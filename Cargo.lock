@@ -4123,6 +4123,7 @@ dependencies = [
  "gpui-fast",
  "gpui-fast-platform",
  "image",
+ "keyring-core",
  "kg-core",
  "kg-domain",
  "kg-kit",
