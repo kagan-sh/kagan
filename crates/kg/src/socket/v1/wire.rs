@@ -1,4 +1,4 @@
-use kg_domain::{Environment, Event, PendingInteraction, Project, Thread, ThreadId};
+use kg_domain::{Environment, Event, PendingInteraction, Project, Thread, ThreadId, Timestamp};
 use serde::Serialize;
 
 #[derive(Serialize)]
@@ -32,5 +32,29 @@ pub(super) enum WireEvent<'a> {
     },
     ScreenDirty {
         thread_id: &'a ThreadId,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        terminal: Option<u32>,
+    },
+}
+
+#[derive(Serialize)]
+#[serde(tag = "type", content = "payload", rename_all = "snake_case")]
+pub(super) enum PushFrame<'a> {
+    Event(PushEvent<'a>),
+}
+
+#[derive(Serialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub(super) enum PushEvent<'a> {
+    Notification {
+        thread_id: &'a ThreadId,
+        kind: &'a str,
+        title: &'a str,
+        body: &'a str,
+        at: Timestamp,
+    },
+    PreferenceChanged {
+        key: &'a str,
+        value: &'a serde_json::Value,
     },
 }

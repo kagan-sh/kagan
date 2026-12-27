@@ -6,7 +6,7 @@ use std::io::{self, BufRead, Write};
 
 use kg_domain::{
     BrowserOp, DiffOp, Environment, Event, Op, OpError, OpResult, PendingInteraction,
-    PendingInteractionId, Project, SurfaceOp, Thread, ThreadId, UiOp,
+    PendingInteractionId, Project, ProjectId, SurfaceOp, Thread, ThreadId, UiOp,
 };
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::Value;
@@ -59,6 +59,8 @@ pub enum Topic {
     ThreadEvents { thread_id: ThreadId },
     TerminalScreen { thread_id: ThreadId },
     Interactions,
+    Notifications,
+    Preferences,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -121,6 +123,32 @@ pub enum ClientFrame {
         target: AnswerTarget,
         option_id: String,
         fields: BTreeMap<String, Value>,
+    },
+    CancelQuestion {
+        id: u64,
+        thread_id: ThreadId,
+        interaction_id: PendingInteractionId,
+    },
+    ApproveSetup {
+        id: u64,
+        project_id: ProjectId,
+        hash: String,
+        run: bool,
+    },
+    PairStart {
+        id: u64,
+        label: String,
+    },
+    PairConfirm {
+        id: u64,
+        code: String,
+    },
+    PairRevoke {
+        id: u64,
+        device_id: String,
+    },
+    PairList {
+        id: u64,
     },
     UiDriverReply {
         job_id: u64,

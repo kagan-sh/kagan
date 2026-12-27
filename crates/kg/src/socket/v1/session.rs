@@ -1,5 +1,5 @@
 use std::{
-    collections::HashSet,
+    collections::{HashMap, HashSet, VecDeque},
     io::{BufWriter, Write as _},
     sync::{
         Arc, Condvar, Mutex, Once,
@@ -9,7 +9,7 @@ use std::{
     time::Duration,
 };
 
-use async_channel::{Receiver, Sender, TrySendError};
+use async_channel::{Receiver, Sender};
 use kg_domain::ThreadId;
 use kg_protocol::{HostFrame, Topic, encode_line};
 use serde::Serialize;
@@ -66,10 +66,28 @@ impl Topics {
     }
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) enum CoalesceKey {
+    Workspace,
+    Pending,
+    Screen(ThreadId),
+}
+
+struct Queued {
+    key: Option<CoalesceKey>,
+    line: String,
+}
+
+#[derive(Default)]
+struct Outbound {
+    queue: VecDeque<Queued>,
+    closed: bool,
+}
+
 pub(super) struct Session {
     conn: Conn,
-    frames_tx: Sender<String>,
-    frames_rx: Receiver<String>,
+    outbound: Mutex<Outbound>,
+    ready: Condvar,
     closed: AtomicBool,
     disconnect_once: Once,
     present: Mutex<Option<Sender<()>>>,
@@ -78,17 +96,17 @@ pub(super) struct Session {
     pub(super) topics: Mutex<Topics>,
     dirty: Arc<DirtyScreens>,
     in_flight: AtomicUsize,
+    can_answer: bool,
 }
 
 impl Session {
-    pub(super) fn open(conn: Conn) -> (Arc<Self>, Receiver<()>) {
+    pub(super) fn open_with(conn: Conn, can_answer: bool) -> (Arc<Self>, Receiver<()>) {
         let (present, gone) = async_channel::bounded::<()>(1);
         let (event_stop, event_stopped) = async_channel::bounded::<()>(1);
-        let (frames_tx, frames_rx) = async_channel::bounded::<String>(OUTBOUND);
         let session = Arc::new(Self {
             conn,
-            frames_tx,
-            frames_rx: frames_rx.clone(),
+            outbound: Mutex::new(Outbound::default()),
+            ready: Condvar::new(),
             closed: AtomicBool::new(false),
             disconnect_once: Once::new(),
             present: Mutex::new(Some(present)),
@@ -97,19 +115,24 @@ impl Session {
             topics: Mutex::new(Topics::default()),
             dirty: Arc::new(DirtyScreens::new()),
             in_flight: AtomicUsize::new(0),
+            can_answer,
         });
-        spawn_writer(Arc::clone(&session), frames_rx);
+        spawn_writer(Arc::clone(&session));
         Arc::clone(&session.dirty).start(Arc::clone(&session));
         (session, event_stopped)
+    }
+
+    pub(super) fn can_answer(&self) -> bool {
+        self.can_answer
     }
 
     pub(super) fn subscribed(&self, topic: &Topic) -> bool {
         kg_process::lock(&self.topics).contains(topic)
     }
 
-    pub(super) fn screen_dirty(&self, thread_id: &ThreadId) {
+    pub(super) fn screen_dirty(&self, thread_id: &ThreadId, terminal: Option<u32>) {
         if self.screen_subscribed(thread_id) {
-            self.dirty.mark(thread_id.clone());
+            self.dirty.mark(thread_id.clone(), terminal);
         }
     }
 
@@ -122,6 +145,14 @@ impl Session {
     }
 
     pub(super) fn send(&self, frame: &impl Serialize) -> bool {
+        self.send_keyed(None, frame)
+    }
+
+    pub(super) fn send_coalesced(&self, key: CoalesceKey, frame: &impl Serialize) -> bool {
+        self.send_keyed(Some(key), frame)
+    }
+
+    fn send_keyed(&self, key: Option<CoalesceKey>, frame: &impl Serialize) -> bool {
         if self.is_closed() {
             return false;
         }
@@ -129,20 +160,34 @@ impl Session {
             return false;
         };
         line.push('\n');
-        match self.frames_tx.try_send(line) {
-            Ok(()) => true,
-            Err(TrySendError::Full(_)) => {
-                self.disconnect();
-                false
-            }
-            Err(TrySendError::Closed(_)) => false,
+        let mut outbound = kg_process::lock(&self.outbound);
+        if outbound.closed {
+            return false;
         }
+        if let Some(key) = &key
+            && let Some(queued) = outbound
+                .queue
+                .iter_mut()
+                .find(|queued| queued.key.as_ref() == Some(key))
+        {
+            queued.line = line;
+            return true;
+        }
+        if outbound.queue.len() >= OUTBOUND {
+            drop(outbound);
+            self.disconnect();
+            return false;
+        }
+        outbound.queue.push_back(Queued { key, line });
+        self.ready.notify_one();
+        true
     }
 
     pub(super) fn disconnect(&self) {
         self.closed.store(true, Ordering::Release);
         self.disconnect_once.call_once(|| {
-            self.frames_rx.close();
+            kg_process::lock(&self.outbound).closed = true;
+            self.ready.notify_all();
             drop(kg_process::lock(&self.present).take());
             drop(kg_process::lock(&self.event_stop).take());
             self.conn.shutdown();
@@ -160,7 +205,7 @@ impl Drop for JobGuard {
 }
 
 struct DirtyState {
-    threads: HashSet<ThreadId>,
+    threads: HashMap<ThreadId, Option<u32>>,
     closed: bool,
 }
 
@@ -173,15 +218,17 @@ impl DirtyScreens {
     fn new() -> Self {
         Self {
             state: Mutex::new(DirtyState {
-                threads: HashSet::new(),
+                threads: HashMap::new(),
                 closed: false,
             }),
             ready: Condvar::new(),
         }
     }
 
-    fn mark(&self, thread_id: ThreadId) {
-        kg_process::lock(&self.state).threads.insert(thread_id);
+    fn mark(&self, thread_id: ThreadId, terminal: Option<u32>) {
+        kg_process::lock(&self.state)
+            .threads
+            .insert(thread_id, terminal);
         self.ready.notify_one();
     }
 
@@ -213,14 +260,18 @@ impl DirtyScreens {
                     }
                     std::mem::take(&mut state.threads)
                 };
-                for thread_id in batch {
+                for (thread_id, terminal) in batch {
                     if session.is_closed() {
                         return;
                     }
                     if session.screen_subscribed(&thread_id) {
-                        let _ = session.send(&WireFrame::Event(WireEvent::ScreenDirty {
-                            thread_id: &thread_id,
-                        }));
+                        let _ = session.send_coalesced(
+                            CoalesceKey::Screen(thread_id.clone()),
+                            &WireFrame::Event(WireEvent::ScreenDirty {
+                                thread_id: &thread_id,
+                                terminal,
+                            }),
+                        );
                     }
                 }
             }
@@ -228,13 +279,26 @@ impl DirtyScreens {
     }
 }
 
-fn spawn_writer(session: Arc<Session>, frames: Receiver<String>) {
+fn spawn_writer(session: Arc<Session>) {
     thread::spawn(move || {
         let mut writer = BufWriter::new(session.conn.clone());
-        while let Ok(line) = frames.recv_blocking() {
-            if session.is_closed() {
-                break;
-            }
+        loop {
+            let line = {
+                let mut outbound = kg_process::lock(&session.outbound);
+                while outbound.queue.is_empty() && !outbound.closed {
+                    outbound = session
+                        .ready
+                        .wait(outbound)
+                        .unwrap_or_else(|_| panic!("outbound queue lock poisoned"));
+                }
+                if outbound.closed || session.is_closed() {
+                    break;
+                }
+                let Some(queued) = outbound.queue.pop_front() else {
+                    break;
+                };
+                queued.line
+            };
             if writer
                 .write_all(line.as_bytes())
                 .and_then(|()| writer.flush())
@@ -256,19 +320,15 @@ pub(super) fn spawn_job(
         return false;
     }
     let worker = Arc::clone(session);
-    let spawned = thread::Builder::new()
-        .name("kg-socket-v1-job".into())
-        .spawn(move || {
+    kg_core::tokio_runtime()
+        .spawn_blocking(move || {
             let _guard = JobGuard(Arc::clone(&worker));
             let frame = job();
             if !worker.is_closed() {
                 let _ = worker.send(&frame);
             }
-        });
-    if spawned.is_err() {
-        session.in_flight.fetch_sub(1, Ordering::AcqRel);
-        return false;
-    }
+        })
+        .detach();
     true
 }
 
@@ -320,7 +380,7 @@ mod tests {
             release: Mutex::new(Some(release_rx)),
             shut: Arc::clone(&shut),
         });
-        let (session, _stopped) = Session::open(conn);
+        let (session, _stopped) = Session::open_with(conn, false);
         let first = Arc::clone(&session);
         let first_handle = thread::spawn(move || first.disconnect());
         entered_rx
@@ -347,5 +407,91 @@ mod tests {
         assert!(shut.load(Ordering::Acquire));
         first_handle.join().expect("first disconnect joined");
         second_handle.join().expect("second disconnect joined");
+    }
+
+    struct BlockedWrite {
+        entered: Mutex<Option<mpsc::Sender<()>>>,
+    }
+
+    impl Transport for BlockedWrite {
+        fn read(&self, _buf: &mut [u8]) -> io::Result<usize> {
+            Ok(0)
+        }
+
+        fn write(&self, buf: &[u8]) -> io::Result<usize> {
+            if let Some(entered) = kg_process::lock(&self.entered).take() {
+                let _ = entered.send(());
+                thread::sleep(Duration::from_millis(100));
+            }
+            Ok(buf.len())
+        }
+
+        fn flush(&self) -> io::Result<()> {
+            Ok(())
+        }
+
+        fn shutdown(&self) {}
+    }
+
+    #[test]
+    fn coalesced_events_replace_queued_entries_in_place() {
+        let (entered_tx, entered_rx) = mpsc::channel();
+        let (release_tx, _release_rx) = mpsc::channel::<()>();
+        let conn = Conn::new(BlockedWrite {
+            entered: Mutex::new(Some(entered_tx)),
+        });
+        let (session, _stopped) = Session::open_with(conn, false);
+        let key = CoalesceKey::Workspace;
+        assert!(session.send_coalesced(
+            key.clone(),
+            &WireFrame::Event(WireEvent::WorkspaceChanged {
+                generation: 1,
+                projects: &[],
+                threads: &[],
+                environments: &[],
+            }),
+        ));
+        entered_rx
+            .recv_timeout(Duration::from_secs(5))
+            .expect("writer entered its first write");
+        for generation in 2..=10 {
+            assert!(session.send_coalesced(
+                key.clone(),
+                &WireFrame::Event(WireEvent::WorkspaceChanged {
+                    generation,
+                    projects: &[],
+                    threads: &[],
+                    environments: &[],
+                }),
+            ));
+        }
+        let outbound = kg_process::lock(&session.outbound);
+        assert_eq!(outbound.queue.len(), 1);
+        assert!(outbound.queue[0].line.contains("\"generation\":10"));
+        drop(outbound);
+        let _ = release_tx.send(());
+        session.disconnect();
+    }
+
+    #[test]
+    fn spawn_job_runs_off_the_session_thread_on_tokio() {
+        let (entered_tx, entered_rx) = mpsc::channel();
+        let conn = Conn::new(PausedShutdown {
+            entered: Mutex::new(None),
+            release: Mutex::new(None),
+            shut: Arc::new(AtomicBool::new(false)),
+        });
+        let (session, _stopped) = Session::open_with(conn, false);
+        let started = spawn_job(&session, move || {
+            let name = thread::current().name().map(str::to_owned);
+            let _ = entered_tx.send(name);
+            HostFrame::Grid { id: 1, grid: None }
+        });
+        assert!(started);
+        let name = entered_rx
+            .recv_timeout(Duration::from_secs(5))
+            .expect("job ran");
+        assert_ne!(name.as_deref(), Some("kg-socket-v1-job"));
+        session.disconnect();
     }
 }

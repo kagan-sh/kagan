@@ -30,10 +30,8 @@ use crate::local_socket::{Listener, Stream};
 mod client;
 pub(crate) mod host_listener;
 pub(crate) mod host_token;
-#[cfg(test)]
 pub(crate) mod local_auth;
 mod location;
-#[cfg(test)]
 pub(crate) mod pairing;
 pub(crate) mod start;
 pub(crate) mod v1;
