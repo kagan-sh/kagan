@@ -568,6 +568,7 @@ Commands:
   wait                  Wait until a reply ends, the program ends, or the time is up
   ask                   Ask the person a question and wait for their answer. The answer is the chosen option's text, or the text typed under Other; a cancelled question answers `cancel`
   start-again           Run a stopped or recovered thread's program again, in its folder. A resting thread does this when it is shown or sent text
+  wake                  
   tools                 Agent tools offered to the thread, with plugin instructions
   files                 The thread folder's files, as paths relative to it: tracked, and untracked unless ignored
   call-tool             Call an agent tool as the thread
@@ -1611,6 +1612,20 @@ Arguments:
 Options:
   -h, --help
           Print help (see a summary with '-h')
+```
+
+## `kg thread wake`
+
+```text
+Usage: kg thread wake <THREAD_ID>
+
+Arguments:
+  <THREAD_ID>
+          [env: KG_THREAD_ID=]
+
+Options:
+  -h, --help
+          Print help
 ```
 
 ## `kg thread tools`
