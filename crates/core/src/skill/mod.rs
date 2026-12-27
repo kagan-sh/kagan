@@ -177,6 +177,7 @@ pub(crate) async fn run(handle: &WorkspaceHandle, op: SkillOp) -> Result<OpResul
                 skill: loaded.skill,
                 body: loaded.body,
                 files,
+                text: loaded.text,
             })
         }
         SkillOp::Files { name, .. } => Ok(OpResult::Files(catalog.get(&name)?.paths())),

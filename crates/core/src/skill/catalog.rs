@@ -9,6 +9,7 @@ pub(super) struct Loaded {
     pub(super) skill: Skill,
     pub(super) body: String,
     pub(super) files: Vec<PathBuf>,
+    pub(super) text: String,
 }
 
 impl Loaded {
@@ -332,7 +333,12 @@ pub(super) fn read(root: &Path, source: SkillSource) -> Result<Loaded> {
     let text = std::fs::read_to_string(root.join("SKILL.md"))?;
     let (skill, body) = Skill::parse(name, &text, source, Some(root.join("SKILL.md")))?;
     files.sort();
-    Ok(Loaded { skill, body, files })
+    Ok(Loaded {
+        skill,
+        body,
+        files,
+        text,
+    })
 }
 
 fn files_in(root: &Path, folder: &Path, files: &mut Vec<PathBuf>) -> Result<()> {

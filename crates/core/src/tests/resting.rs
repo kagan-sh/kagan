@@ -1018,6 +1018,55 @@ async fn a_stuck_send_does_not_freeze_start_again_or_stop(cx: &mut TestAppContex
 }
 
 #[gpui::test]
+async fn a_wake_op_starts_a_resting_thread_and_clears_its_runtime_state(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let (id, _reap) = started(&fixture, program(), cx).await;
+    let fixture = crash_restart(fixture, cx).await;
+    let runtime = fixture
+        .workspace
+        .read_with(cx, |workspace, _| workspace.thread_runtime(&id))
+        .expect("thread runtime");
+    assert!(runtime.resting);
+    assert!(!runtime.busy);
+    assert!(!runtime.ended);
+    assert!(runtime.end_line.is_none());
+    assert!(runtime.stopped_line.is_none());
+    assert_eq!(runtime.queued, 0);
+    assert!(runtime.extras.is_empty());
+    assert_eq!(runtime.forks, 0);
+    op(
+        Op::Thread(ThreadOp::Wake {
+            thread_id: id.clone(),
+        }),
+        cx,
+    )
+    .await
+    .unwrap();
+    wait_for_status(&id, ThreadStatus::Active, cx).await;
+    assert!(
+        !fixture
+            .workspace
+            .read_with(cx, |workspace, _| workspace.is_resting(&id))
+    );
+    assert!(!left_to_resume(&fixture).contains(&id));
+    let runtimes = fixture
+        .workspace
+        .read_with(cx, |workspace, _| workspace.thread_runtimes());
+    assert!(runtimes.contains_key(&id));
+    stop_and_wait(&id, cx).await;
+    let stopped = fixture
+        .workspace
+        .read_with(cx, |workspace, _| workspace.thread_runtime(&id))
+        .expect("thread runtime");
+    assert!(stopped.ended);
+    assert!(stopped.recovery.is_none());
+    assert_eq!(stopped.end_line.as_deref(), Some("Stopped."));
+    assert_eq!(stopped.stopped_line.as_deref(), Some("stopped."));
+    assert!(!stopped.resting);
+    drop(fixture);
+}
+
+#[gpui::test]
 async fn edit_waiting_on_the_agent_releases_the_wake_lock(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let agent = super::acp::fork_agent(

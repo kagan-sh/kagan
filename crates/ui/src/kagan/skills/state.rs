@@ -64,6 +64,7 @@ pub(in crate::kagan) struct Shown {
     pub(super) skill: Skill,
     pub(super) body: String,
     pub(super) files: Vec<PathBuf>,
+    pub(super) text: String,
 }
 
 // The one new-skill row on screen: the agent's, or the blank file's.

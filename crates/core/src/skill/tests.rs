@@ -138,6 +138,7 @@ fn a_plugin_skill_cannot_replace_a_bundled_one() {
             skill,
             body,
             files: Vec::new(),
+            text: "---\nname: kg-cli\ndescription: Real\n---\nReal.".into(),
         },
     );
     catalog.tier(vec![path], SkillSource::Plugin);
@@ -182,7 +183,12 @@ fn loaded(name: &str, path: Option<&str>, files: Vec<PathBuf>) -> Loaded {
     let text = format!("---\nname: {name}\ndescription: {name} does the thing\n---\nBody.");
     let (skill, body) =
         Skill::parse(name, &text, SkillSource::Bundled, path.map(PathBuf::from)).unwrap();
-    Loaded { skill, body, files }
+    Loaded {
+        skill,
+        body,
+        files,
+        text,
+    }
 }
 
 #[test]

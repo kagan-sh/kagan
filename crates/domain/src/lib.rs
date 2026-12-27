@@ -12,6 +12,7 @@ mod layout;
 mod notify;
 mod op;
 pub mod prefs;
+pub use prefs::{PreferenceChanged, PreferenceScope};
 mod preview;
 mod program;
 mod queue;
@@ -86,8 +87,9 @@ pub use record::{
     ASK_TEXT_MAX_CHARS, AgentTool, ApprovalDetail, AskField, Environment, EnvironmentProvider,
     EnvironmentStatus, Found, GIT_SOURCE, IndexEntry, InteractionOption, Link, Listing, LogCounts,
     OptionRole, PendingInteraction, Plugin, PluginCommand, PluginLog, Project, ProjectKind,
-    SavedPrompt, Section, Sidebar, Snippet, Thread, ThreadMark, ThreadStatus, Visibility,
-    archive_span, is_git_source, leaving_thread_ids, newest_first, order_sidebar_projects,
+    SavedPrompt, Section, Sidebar, Snippet, Thread, ThreadMark, ThreadRuntime, ThreadStatus,
+    Visibility, archive_span, is_git_source, leaving_thread_ids, newest_first,
+    order_sidebar_projects,
 };
 pub use text::{TITLE_MAX, unsafe_char};
 pub use theme::{

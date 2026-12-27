@@ -9,4 +9,9 @@ impl super::Workspace {
                 WaitingKind::Thread(_) => None,
             })
     }
+
+    #[must_use]
+    pub fn standalone_approvals(&self) -> Vec<Approval> {
+        self.approvals().cloned().collect()
+    }
 }

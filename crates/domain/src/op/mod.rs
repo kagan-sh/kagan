@@ -231,6 +231,7 @@ pub enum OpResult {
         skill: Skill,
         body: String,
         files: Vec<PathBuf>,
+        text: String,
     },
     Files(Vec<PathBuf>),
     Plugins(Vec<Plugin>),

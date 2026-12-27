@@ -644,3 +644,33 @@ async fn a_non_structural_thread_event_advances_the_snapshot_generation(cx: &mut
         }
     );
 }
+
+#[gpui::test]
+async fn standalone_approvals_are_readable_until_answered(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let asked = cx.update(|cx| {
+        Workspace::ask_for_person(
+            None,
+            None,
+            "Install plugin?".into(),
+            Workspace::confirm_options("Install", crate::ConfirmRole::Primary),
+            cx,
+        )
+    });
+    cx.run_until_parked();
+    let approvals = fixture
+        .workspace
+        .read_with(cx, |workspace, _| workspace.standalone_approvals());
+    assert_eq!(approvals.len(), 1);
+    assert_eq!(approvals[0].title, "Install plugin?");
+    cx.update(|cx| Workspace::answer_standalone(approvals[0].id.clone(), "decline".into(), cx))
+        .await
+        .unwrap();
+    assert_eq!(asked.await.unwrap(), "decline");
+    assert!(
+        fixture
+            .workspace
+            .read_with(cx, |workspace, _| workspace.standalone_approvals())
+            .is_empty()
+    );
+}

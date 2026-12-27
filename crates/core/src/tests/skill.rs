@@ -354,7 +354,9 @@ async fn a_new_skill_starts_from_the_template_it_names(cx: &mut TestAppContext) 
     )
     .await
     .unwrap();
-    let OpResult::Skill { skill, body, .. } = op(
+    let OpResult::Skill {
+        skill, body, text, ..
+    } = op(
         Op::Skill(SkillOp::Show {
             name: "review-changes".into(),
             project_id: Some(fixture.project.clone()),
@@ -362,7 +364,8 @@ async fn a_new_skill_starts_from_the_template_it_names(cx: &mut TestAppContext) 
         cx,
     )
     .await
-    .unwrap() else {
+    .unwrap()
+    else {
         panic!("skill")
     };
     assert!(
@@ -370,4 +373,6 @@ async fn a_new_skill_starts_from_the_template_it_names(cx: &mut TestAppContext) 
         "{skill:?}"
     );
     assert!(body.contains("gh pr diff"), "{body}");
+    let path = skill.path.expect("a user skill has a file path");
+    assert_eq!(text, std::fs::read_to_string(path).unwrap());
 }

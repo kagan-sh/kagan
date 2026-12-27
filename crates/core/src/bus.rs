@@ -1,6 +1,7 @@
 use std::fmt;
 use std::sync::Arc;
 
+use kg_domain::prefs::PreferenceChanged;
 use kg_domain::{Environment, Event, Project, ProjectId, SavedProgram, Section, Thread, ThreadId};
 use tokio::sync::broadcast;
 
@@ -63,6 +64,112 @@ pub enum CoreEvent {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+pub enum PreferenceItem {
+    Changed(Arc<PreferenceChanged>),
+    Lagged(u64),
+    Closed,
+}
+
+#[derive(Clone, Debug)]
+struct BroadcastBus<T> {
+    sender: broadcast::Sender<Arc<T>>,
+}
+
+impl<T> BroadcastBus<T> {
+    fn new(capacity: usize) -> Self {
+        Self {
+            sender: broadcast::channel(capacity.max(1)).0,
+        }
+    }
+
+    fn subscribe(&self) -> broadcast::Receiver<Arc<T>> {
+        self.sender.subscribe()
+    }
+
+    fn has_subscribers(&self) -> bool {
+        self.sender.receiver_count() > 0
+    }
+
+    fn publish(&self, event: T) -> bool {
+        if !self.has_subscribers() {
+            return false;
+        }
+        self.sender.send(Arc::new(event)).is_ok()
+    }
+}
+
+enum BroadcastItem<T> {
+    Event(Arc<T>),
+    Lagged(u64),
+    Closed,
+}
+
+async fn recv<T>(receiver: &mut broadcast::Receiver<Arc<T>>) -> BroadcastItem<T> {
+    match receiver.recv().await {
+        Ok(event) => BroadcastItem::Event(event),
+        Err(broadcast::error::RecvError::Lagged(skipped)) => BroadcastItem::Lagged(skipped),
+        Err(broadcast::error::RecvError::Closed) => BroadcastItem::Closed,
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct PreferenceBus {
+    bus: BroadcastBus<PreferenceChanged>,
+}
+
+pub struct PreferenceSubscription {
+    receiver: broadcast::Receiver<Arc<PreferenceChanged>>,
+}
+
+impl fmt::Debug for PreferenceSubscription {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("PreferenceSubscription")
+    }
+}
+
+impl Default for PreferenceBus {
+    fn default() -> Self {
+        Self::new(EVENT_CAPACITY)
+    }
+}
+
+impl PreferenceBus {
+    #[must_use]
+    pub fn new(capacity: usize) -> Self {
+        Self {
+            bus: BroadcastBus::new(capacity),
+        }
+    }
+
+    #[must_use]
+    pub fn subscribe(&self) -> PreferenceSubscription {
+        PreferenceSubscription {
+            receiver: self.bus.subscribe(),
+        }
+    }
+
+    #[must_use]
+    pub fn has_subscribers(&self) -> bool {
+        self.bus.has_subscribers()
+    }
+
+    #[must_use]
+    pub fn publish(&self, event: PreferenceChanged) -> bool {
+        self.bus.publish(event)
+    }
+}
+
+impl PreferenceSubscription {
+    pub async fn recv(&mut self) -> PreferenceItem {
+        match recv(&mut self.receiver).await {
+            BroadcastItem::Event(event) => PreferenceItem::Changed(event),
+            BroadcastItem::Lagged(skipped) => PreferenceItem::Lagged(skipped),
+            BroadcastItem::Closed => PreferenceItem::Closed,
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum CoreEventItem {
     Event(Arc<CoreEvent>),
     Lagged(u64),
@@ -71,7 +178,7 @@ pub enum CoreEventItem {
 
 #[derive(Clone, Debug)]
 pub struct CoreEventBus {
-    sender: broadcast::Sender<Arc<CoreEvent>>,
+    bus: BroadcastBus<CoreEvent>,
 }
 
 pub struct CoreEventSubscription {
@@ -94,37 +201,34 @@ impl CoreEventBus {
     #[must_use]
     pub fn new(capacity: usize) -> Self {
         Self {
-            sender: broadcast::channel(capacity.max(1)).0,
+            bus: BroadcastBus::new(capacity),
         }
     }
 
     #[must_use]
     pub fn subscribe(&self) -> CoreEventSubscription {
         CoreEventSubscription {
-            receiver: self.sender.subscribe(),
+            receiver: self.bus.subscribe(),
         }
     }
 
     #[must_use]
     pub fn has_subscribers(&self) -> bool {
-        self.sender.receiver_count() > 0
+        self.bus.has_subscribers()
     }
 
     #[must_use]
     pub fn publish(&self, event: CoreEvent) -> bool {
-        if !self.has_subscribers() {
-            return false;
-        }
-        self.sender.send(Arc::new(event)).is_ok()
+        self.bus.publish(event)
     }
 }
 
 impl CoreEventSubscription {
     pub async fn recv(&mut self) -> CoreEventItem {
-        match self.receiver.recv().await {
-            Ok(event) => CoreEventItem::Event(event),
-            Err(broadcast::error::RecvError::Lagged(skipped)) => CoreEventItem::Lagged(skipped),
-            Err(broadcast::error::RecvError::Closed) => CoreEventItem::Closed,
+        match recv(&mut self.receiver).await {
+            BroadcastItem::Event(event) => CoreEventItem::Event(event),
+            BroadcastItem::Lagged(skipped) => CoreEventItem::Lagged(skipped),
+            BroadcastItem::Closed => CoreEventItem::Closed,
         }
     }
 }

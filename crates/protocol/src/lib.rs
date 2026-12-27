@@ -6,7 +6,7 @@ use std::io::{self, BufRead, Write};
 
 use kg_domain::{
     BrowserOp, DiffOp, Environment, Event, Op, OpError, OpResult, PendingInteraction,
-    PendingInteractionId, Project, SurfaceOp, Thread, ThreadId, UiOp,
+    PendingInteractionId, Project, ProjectId, SurfaceOp, Thread, ThreadId, UiOp,
 };
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::Value;
@@ -14,14 +14,20 @@ use serde_json::Value;
 mod snapshot;
 #[cfg(test)]
 mod tests;
+mod v2;
 
 pub use snapshot::{
-    GridAnsi, GridCell, GridColor, GridCursor, GridHyperlink, GridMotion, GridMouse, GridSelection,
-    GridSnapshot, GridWeight,
+    CompactGrid, CompactRow, GridAnsi, GridCell, GridColor, GridCursor, GridHyperlink, GridMeta,
+    GridMotion, GridMouse, GridRowDiff, GridSelection, GridSnapshot, GridUpdate, GridWeight,
+    StyledSpan,
+};
+pub use v2::{
+    Capabilities, Keepalive, NotificationEvent, PreferenceDelta, WorkspaceDelta, WorkspaceState,
 };
 
 pub const PROTOCOL_VERSION: u32 = 1;
 pub const MAX_FRAME_BYTES: usize = 16 << 20;
+type Flag = bool;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -53,6 +59,8 @@ pub enum Topic {
     ThreadEvents { thread_id: ThreadId },
     TerminalScreen { thread_id: ThreadId },
     Interactions,
+    Notifications,
+    Preferences,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -115,6 +123,32 @@ pub enum ClientFrame {
         target: AnswerTarget,
         option_id: String,
         fields: BTreeMap<String, Value>,
+    },
+    CancelQuestion {
+        id: u64,
+        thread_id: ThreadId,
+        interaction_id: PendingInteractionId,
+    },
+    ApproveSetup {
+        id: u64,
+        project_id: ProjectId,
+        hash: String,
+        run: bool,
+    },
+    PairStart {
+        id: u64,
+        label: String,
+    },
+    PairConfirm {
+        id: u64,
+        code: String,
+    },
+    PairRevoke {
+        id: u64,
+        device_id: String,
+    },
+    PairList {
+        id: u64,
     },
     UiDriverReply {
         job_id: u64,

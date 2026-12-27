@@ -81,6 +81,7 @@ fn open_inner(
         let updater = Updater::install(&database, &runtime);
         let (requests, incoming) = async_channel::unbounded::<Envelope>();
         let bus = CoreEventBus::default();
+        let preferences = crate::bus::PreferenceBus::default();
         let usage = crate::usage::Cache::new(runtime.clone());
         let operations = OrderedRuntime::new(&runtime)?;
         let workspace = Workspace {
@@ -124,6 +125,7 @@ fn open_inner(
             refresh: crate::workspace::refresh::Refresh::default(),
             archived_purge_at: None,
             bus,
+            preferences,
             snapshot_generation: 0,
             snapshot: std::sync::Mutex::new(None),
             #[cfg(any(test, feature = "test"))]

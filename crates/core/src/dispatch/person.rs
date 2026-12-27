@@ -116,6 +116,7 @@ fn thread_asks_person(op: &ThreadOp) -> bool {
         | ThreadOp::Ask { .. }
         | ThreadOp::Search { .. }
         | ThreadOp::StartAgain { .. }
+        | ThreadOp::Wake { .. }
         | ThreadOp::Tools { .. }
         | ThreadOp::Files { .. }
         | ThreadOp::CallTool { .. }

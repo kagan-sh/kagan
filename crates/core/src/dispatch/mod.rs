@@ -319,6 +319,7 @@ fn thread_serialized(op: &ThreadOp) -> bool {
         | ThreadOp::MarkRead { .. }
         | ThreadOp::SetMetadata { .. }
         | ThreadOp::StartAgain { .. }
+        | ThreadOp::Wake { .. }
         | ThreadOp::Turn(_)
         | ThreadOp::Terminal(TerminalOp::New { .. } | TerminalOp::Close { .. }) => true,
         ThreadOp::Run(_)

@@ -1,20 +1,16 @@
-use std::path::PathBuf;
-
+use super::TurnOp;
+use super::terminal::{SelectMode, TerminalOp};
+use super::text::json;
+use crate::{
+    AskField, Attachment, InteractionOption, PluginId, ProjectId, ThreadId, ThreadNotify, Timestamp,
+};
 use clap::{
     Subcommand,
     builder::{StringValueParser, TypedValueParser},
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-
-use crate::{
-    AskField, Attachment, InteractionOption, PluginId, ProjectId, ThreadId, ThreadNotify, Timestamp,
-};
-
-use super::TurnOp;
-
-use super::terminal::{SelectMode, TerminalOp};
-use super::text::json;
+use std::path::PathBuf;
 
 mod args;
 
@@ -468,6 +464,10 @@ pub enum ThreadOp {
     StartAgain {
         #[arg(env = "KG_THREAD_ID")]
         id: ThreadId,
+    },
+    Wake {
+        #[arg(env = "KG_THREAD_ID")]
+        thread_id: ThreadId,
     },
     /// Agent tools offered to the thread, with plugin instructions
     Tools {

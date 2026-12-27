@@ -197,6 +197,44 @@ impl Workspace {
         self.thread_indicator_with(thread, asked)
     }
     #[must_use]
+    pub fn thread_runtime(&self, id: &ThreadId) -> Option<kg_domain::ThreadRuntime> {
+        let thread = self.threads.get(id)?;
+        let forks = match thread.forks() {
+            kg_domain::Forks::None => 0,
+            kg_domain::Forks::Session { before } => before.len(),
+        };
+        Some(kg_domain::ThreadRuntime {
+            busy: thread.busy(),
+            resting: thread.resting,
+            ended: self.program_ended(id),
+            recovery: self.recovery_line(id),
+            end_line: self.end_line(id),
+            stopped_line: self.stopped_line(id),
+            queued: self.queued(id).len(),
+            extras: self
+                .extras(id)
+                .into_iter()
+                .map(|extra| extra.number)
+                .collect(),
+            forks,
+        })
+    }
+    #[must_use]
+    pub fn thread_runtimes(&self) -> HashMap<ThreadId, kg_domain::ThreadRuntime> {
+        self.threads
+            .keys()
+            .filter_map(|id| self.thread_runtime(id).map(|runtime| (id.clone(), runtime)))
+            .collect()
+    }
+    fn recovery_line(&self, id: &ThreadId) -> Option<String> {
+        if !self.recovery(id) {
+            return None;
+        }
+        self.screen_note(id)
+            .map(str::to_owned)
+            .or_else(|| self.end_line(id))
+    }
+    #[must_use]
     pub fn thread_indicators(&self) -> HashMap<ThreadId, ThreadIndicator> {
         let asked: HashSet<&ThreadId> = self
             .pending

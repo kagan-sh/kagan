@@ -1287,16 +1287,18 @@ fn v1_subscribe_sends_snapshot_and_filtered_events() {
         thread_id: thread_id.clone(),
         extra: Some(1),
     }));
-    let HostFrame::Event(HostEvent::ScreenDirty { thread_id: dirty }) = client.frame() else {
-        panic!("expected a screen dirty event");
-    };
-    assert_eq!(dirty, thread_id);
+    for _ in 0..2 {
+        let HostFrame::Event(HostEvent::ScreenDirty { thread_id: dirty }) = client.frame() else {
+            panic!("expected a screen dirty event");
+        };
+        assert_eq!(dirty, thread_id);
+    }
     assert!(host.bus.publish(CoreEvent::ThreadEvent {
         project_id: ProjectId("p1".into()),
         event: Box::new(event),
     }));
     let HostFrame::Event(HostEvent::ThreadEvent { .. }) = client.frame() else {
-        panic!("coalesced screen dirty repeated before the thread event");
+        panic!("expected a thread event");
     };
 }
 

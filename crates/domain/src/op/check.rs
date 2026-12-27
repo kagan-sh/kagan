@@ -477,6 +477,7 @@ fn thread_ids(op: &ThreadOp) -> Vec<&ThreadId> {
         | ThreadOp::Files { id }
         | ThreadOp::CallTool { id, .. }
         | ThreadOp::Interactions { id, .. } => vec![id],
+        ThreadOp::Wake { thread_id } => vec![thread_id],
         ThreadOp::SetParent {
             id,
             parent_thread_id,

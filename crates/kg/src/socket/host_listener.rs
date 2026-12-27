@@ -6,7 +6,6 @@ use std::{
     thread,
 };
 
-use super::host_token::HostToken;
 use super::{Place, admit, v1};
 
 pub(crate) fn bind_loopback(port: u16) -> io::Result<TcpListener> {
@@ -23,6 +22,13 @@ pub(crate) fn bind_loopback(port: u16) -> io::Result<TcpListener> {
 
 pub(crate) fn serve_loopback(listener: TcpListener, host: Arc<dyn v1::Host>, data_dir: PathBuf) {
     let serving = Arc::new(AtomicUsize::new(0));
+    let auth = match v1::HostAuth::load_or_create(data_dir) {
+        Ok(auth) => Arc::new(auth),
+        Err(error) => {
+            eprintln!("kg: host auth failed: {error}");
+            return;
+        }
+    };
     thread::spawn(move || {
         for stream in listener.incoming() {
             let host = Arc::clone(&host);
@@ -33,17 +39,10 @@ pub(crate) fn serve_loopback(listener: TcpListener, host: Arc<dyn v1::Host>, dat
                         continue;
                     }
                     let serving = Arc::clone(&serving);
-                    let data_dir = data_dir.clone();
+                    let auth = Arc::clone(&auth);
                     thread::spawn(move || {
                         let _place = Place(serving);
-                        let token = match HostToken::load(&data_dir) {
-                            Ok(token) => token,
-                            Err(error) => {
-                                eprintln!("kg: host connection failed: {error}");
-                                return;
-                            }
-                        };
-                        if let Err(error) = v1::accept_tcp(stream, &host, &token) {
+                        if let Err(error) = v1::accept_tcp(stream, &host, &auth) {
                             eprintln!("kg: host connection failed: {error}");
                         }
                     });
@@ -55,7 +54,7 @@ pub(crate) fn serve_loopback(listener: TcpListener, host: Arc<dyn v1::Host>, dat
 }
 
 pub(crate) fn start(data_dir: &Path, port: u16, host: Arc<dyn v1::Host>) -> io::Result<SocketAddr> {
-    HostToken::load_or_create(data_dir)?;
+    v1::HostAuth::load_or_create(data_dir.to_path_buf())?;
     let listener = bind_loopback(port)?;
     let addr = listener.local_addr()?;
     serve_loopback(listener, host, data_dir.to_path_buf());
