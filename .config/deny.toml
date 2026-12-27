@@ -1,6 +1,12 @@
 [advisories]
 version = 2
 unmaintained = "workspace"
+ignore = [
+    {
+        id = "RUSTSEC-2026-0724",
+        reason = "zbus 5.19.0 and 6.2.1 are Linux-only transitive deps (gpui-fast-linux, accesskit_unix, ashpd, secret-service); zbus 5.x has no fix and >=6.9.0 requires a newer Rust than 1.100.1. Kagan runs on the user session bus, not as a system-bus service.",
+    },
+]
 
 [licenses]
 version = 2
