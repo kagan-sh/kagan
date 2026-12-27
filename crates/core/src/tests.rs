@@ -1,5 +1,6 @@
 mod acp;
 mod agent;
+mod attention;
 mod automation;
 mod cleanup;
 #[cfg(unix)]

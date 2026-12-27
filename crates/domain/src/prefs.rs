@@ -1,5 +1,50 @@
 //! The saved preference keys that more than one crate reads or writes.
 
+use serde::{Deserialize, Serialize};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum PreferenceScope {
+    Shared,
+    DeviceLocal,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PreferenceChanged {
+    pub key: String,
+    pub value: serde_json::Value,
+}
+
+impl PreferenceChanged {
+    #[must_use]
+    pub fn scope(&self) -> PreferenceScope {
+        scope(&self.key)
+    }
+}
+
+#[must_use]
+pub fn scope(key: &str) -> PreferenceScope {
+    if key.contains('.') {
+        return PreferenceScope::DeviceLocal;
+    }
+    match key {
+        TERMINAL_FONT_SIZE
+        | DENSITY
+        | FONT_UI
+        | FONT_TERMINAL
+        | REVIEW_SPLIT
+        | REVIEW_WRAP
+        | SIDEBAR_COMPACT_ROWS
+        | DRAWER_DEFAULT_OPEN
+        | ACTIVITY_STRIP_VISIBLE
+        | LEFT_SIDEBAR
+        | LEFT_WIDTH
+        | RIGHT_WIDTH => PreferenceScope::DeviceLocal,
+        _ => PreferenceScope::Shared,
+    }
+}
+
 pub const CONFIRM_ARCHIVE: &str = "confirm-archive";
 pub const AGENT_INTEGRATION: &str = "agent-integration";
 pub const ALLOW_NATIVE_SUBAGENTS: &str = "allow-native-subagents";
@@ -85,4 +130,38 @@ pub fn valid_branch_prefix(text: &str) -> bool {
 #[must_use]
 pub fn valid_font_name(text: &str) -> bool {
     text.is_empty() || (text.len() <= FONT_NAME_MAX && !text.chars().any(crate::unsafe_char))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{PreferenceScope, scope};
+
+    #[test]
+    fn scope_splits_shared_from_device_local_preferences() {
+        for key in [
+            "review-viewed",
+            "notify",
+            "branch-prefix",
+            "sidebar-order",
+            "delete-archived",
+        ] {
+            assert_eq!(scope(key), PreferenceScope::Shared, "{key}");
+        }
+        for key in [
+            "terminal-font-size",
+            "density",
+            "font-ui",
+            "font-terminal",
+            "review-split",
+            "review-wrap",
+            "sidebar-compact-rows",
+            "drawer-default-open",
+            "activity-strip-visible",
+            "main.left-sidebar",
+            "win2.right-width",
+            "main.review-wrap",
+        ] {
+            assert_eq!(scope(key), PreferenceScope::DeviceLocal, "{key}");
+        }
+    }
 }

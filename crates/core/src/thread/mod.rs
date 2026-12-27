@@ -315,6 +315,10 @@ pub(crate) async fn dispatch_thread(
             resting::clear(handle, &id).await?;
             result
         }
+        ThreadOp::Wake { thread_id } => {
+            wake_shown_now(handle, &thread_id).await?;
+            Ok(OpResult::Done)
+        }
         ThreadOp::Get { id } => read::get(handle, &id),
         ThreadOp::List {
             project_id,

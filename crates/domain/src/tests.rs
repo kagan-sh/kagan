@@ -3080,6 +3080,33 @@ fn a_diff_clear_refuses_a_blank_id_or_path() {
     assert_eq!(clear(None, Some("notes.txt")), Ok(()));
 }
 
+#[test]
+fn a_thread_runtime_summary_serializes_every_runtime_field() {
+    let runtime = crate::ThreadRuntime {
+        busy: true,
+        resting: true,
+        ended: true,
+        recovery: Some("Older scrollback was not kept.".into()),
+        end_line: Some("Stopped.".into()),
+        stopped_line: Some("stopped.".into()),
+        queued: 2,
+        extras: vec![1, 3],
+        forks: 4,
+    };
+    let wire = json!({
+        "busy": true,
+        "resting": true,
+        "ended": true,
+        "recovery": "Older scrollback was not kept.",
+        "endLine": "Stopped.",
+        "stoppedLine": "stopped.",
+        "queued": 2,
+        "extras": [1, 3],
+        "forks": 4,
+    });
+    round_trip(&runtime, &wire);
+}
+
 #[cfg(unix)]
 #[test]
 fn an_unreadable_icon_file_is_reported_as_unreadable() {

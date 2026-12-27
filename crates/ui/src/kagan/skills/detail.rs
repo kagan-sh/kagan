@@ -22,6 +22,7 @@ pub(super) fn render(page: &mut Page, window: &mut Window, cx: &mut Context<Page
         return div().into_any_element();
     };
     let editable = matches!(shown.skill.source, SkillSource::User | SkillSource::Project);
+    let busy = page.detail_busy();
     let back = crate::design::tab_stop(window, cx, "skills-back-focus");
     // A render cannot move the keyboard; the frame after a layer closes can, so the control the
     // layer hands it to is drawn by then.
@@ -45,7 +46,7 @@ pub(super) fn render(page: &mut Page, window: &mut Window, cx: &mut Context<Page
             this.child(note("skills-detail-notice", notice, cx.theme().danger, cx))
         })
         .when_some(page.editor.clone(), |this, editor| {
-            this.child(editor_view(&editor, window, cx))
+            this.child(editor_view(&editor, busy, window, cx))
         })
         .when(page.editor.is_none(), |this| {
             this.child(frontmatter(shown, cx))
@@ -141,9 +142,17 @@ fn title(
 }
 
 // The delete question stands in for the page's actions while the person answers it.
-fn confirm_row(window: &mut Window, cx: &mut Context<Page>) -> AnyElement {
+fn confirm_row(busy: bool, window: &mut Window, cx: &mut Context<Page>) -> AnyElement {
     let cancel = crate::design::tab_stop(window, cx, "skills-confirm-cancel-focus");
     let delete = crate::design::tab_stop(window, cx, "skills-confirm-delete-focus");
+    let confirm = crate::design::Button::primary("skills-confirm-delete", "Delete skill")
+        .focus(&delete)
+        .on_click(cx.listener(|this, _, window, cx| this.delete(window, cx)));
+    let confirm = if busy {
+        confirm.disabled("Deleting skill…")
+    } else {
+        confirm
+    };
     h_flex()
         .flex_wrap()
         .gap(gpui::px(space(SpaceStep::Sm, cx)))
@@ -163,11 +172,7 @@ fn confirm_row(window: &mut Window, cx: &mut Context<Page>) -> AnyElement {
                     cx.notify();
                 })),
         )
-        .child(
-            crate::design::Button::primary("skills-confirm-delete", "Delete skill")
-                .focus(&delete)
-                .on_click(cx.listener(|this, _, window, cx| this.delete(window, cx))),
-        )
+        .child(confirm)
         .into_any_element()
 }
 
@@ -180,8 +185,9 @@ fn actions(
     window: &mut Window,
     cx: &mut Context<Page>,
 ) -> AnyElement {
+    let busy = page.detail_busy();
     if page.confirming {
-        return confirm_row(window, cx);
+        return confirm_row(busy, window, cx);
     }
     let mut row = h_flex()
         .flex_wrap()
@@ -190,21 +196,25 @@ fn actions(
     if editable {
         let edit = crate::design::tab_stop(window, cx, "skills-edit-focus");
         let delete = crate::design::tab_stop(window, cx, "skills-delete-focus");
+        let delete_button = crate::design::Button::secondary("skills-delete", "Delete")
+            .focus(&delete)
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.confirming = true;
+                this.land = Some(Land::ConfirmCancel);
+                cx.notify();
+            }));
+        let delete_button = if busy {
+            delete_button.disabled("Deleting skill…")
+        } else {
+            delete_button
+        };
         row = row
             .child(
                 crate::design::Button::secondary("skills-edit", "Edit")
                     .focus(&edit)
                     .on_click(cx.listener(|this, _, window, cx| this.start_edit(window, cx))),
             )
-            .child(
-                crate::design::Button::secondary("skills-delete", "Delete")
-                    .focus(&delete)
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.confirming = true;
-                        this.land = Some(Land::ConfirmCancel);
-                        cx.notify();
-                    })),
-            );
+            .child(delete_button);
     } else {
         let text = match shown.skill.source {
             SkillSource::Bundled => "Built into kagan, so it is read-only here.",
@@ -241,11 +251,20 @@ fn actions(
 
 fn editor_view(
     editor: &gpui::Entity<kg_kit::component::input::TextareaState>,
+    busy: bool,
     window: &mut Window,
     cx: &mut Context<Page>,
 ) -> impl IntoElement {
     let save = crate::design::tab_stop(window, cx, "skills-save-focus");
     let cancel = crate::design::tab_stop(window, cx, "skills-cancel-edit-focus");
+    let save_button = crate::design::Button::primary("skills-save", "Save skill")
+        .focus(&save)
+        .on_click(cx.listener(|this, _, _, cx| this.save(cx)));
+    let save_button = if busy {
+        save_button.disabled("Saving skill…")
+    } else {
+        save_button
+    };
     v_flex()
         .gap(gpui::px(space(SpaceStep::Sm, cx)))
         .child(
@@ -256,11 +275,7 @@ fn editor_view(
         .child(
             h_flex()
                 .gap(gpui::px(space(SpaceStep::Sm, cx)))
-                .child(
-                    crate::design::Button::primary("skills-save", "Save skill")
-                        .focus(&save)
-                        .on_click(cx.listener(|this, _, _, cx| this.save(cx))),
-                )
+                .child(save_button)
                 .child(
                     crate::design::Button::secondary("skills-cancel-edit", "Cancel")
                         .accessible_name("Cancel edit")

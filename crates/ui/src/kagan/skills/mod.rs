@@ -116,8 +116,18 @@ impl Page {
             let result = shown.await;
             _ = this.update(cx, |page, cx| {
                 match result {
-                    Ok(OpResult::Skill { skill, body, files }) => {
-                        page.selected = Some(Shown { skill, body, files });
+                    Ok(OpResult::Skill {
+                        skill,
+                        body,
+                        files,
+                        text,
+                    }) => {
+                        page.selected = Some(Shown {
+                            skill,
+                            body,
+                            files,
+                            text,
+                        });
                         page.notice = None;
                         page.land = Some(Land::Back);
                     }
@@ -202,6 +212,9 @@ impl Page {
     }
 
     fn delete(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.detail_busy() {
+            return;
+        }
         let Some(shown) = self.selected.as_ref() else {
             return;
         };
@@ -237,39 +250,34 @@ impl Page {
     }
 
     fn start_edit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(path) = self
+        if self.detail_busy() {
+            return;
+        }
+        let Some(shown) = self
             .selected
             .as_ref()
-            .and_then(|shown| shown.skill.path.clone())
+            .filter(|shown| shown.skill.path.is_some())
         else {
             return;
         };
-        self.detail_task = Some(cx.spawn_in(window, async move |this, cx| {
-            let text = cx
-                .background_executor()
-                .spawn(async move { std::fs::read_to_string(path) })
-                .await;
-            _ = this.update_in(cx, |page, window, cx| {
-                match text {
-                    Ok(text) => {
-                        let editor = cx.new(|cx| {
-                            TextareaState::new(window, cx)
-                                .auto_grow(8, 24)
-                                .default_value(text.clone())
-                        });
-                        let focus = editor.read(cx).focus_handle(cx);
-                        window.focus(&focus, cx);
-                        page.expected = text;
-                        page.editor = Some(editor);
-                    }
-                    Err(error) => page.notice = Some(error.to_string()),
-                }
-                cx.notify();
-            });
-        }));
+        let text = shown.text.clone();
+        let editor = cx.new(|cx| {
+            TextareaState::new(window, cx)
+                .auto_grow(8, 24)
+                .default_value(text.clone())
+        });
+        let focus = editor.read(cx).focus_handle(cx);
+        window.focus(&focus, cx);
+        self.expected = text;
+        self.editor = Some(editor);
+        self.detail_task = None;
+        cx.notify();
     }
 
     fn save(&mut self, cx: &mut Context<Self>) {
+        if self.detail_busy() {
+            return;
+        }
         let (Some(editor), Some(shown)) = (self.editor.clone(), self.selected.as_ref()) else {
             return;
         };
@@ -302,6 +310,12 @@ impl Page {
 
     fn query_is_empty(&self, cx: &gpui::App) -> bool {
         self.query.read(cx).value().trim().is_empty()
+    }
+
+    fn detail_busy(&self) -> bool {
+        self.detail_task
+            .as_ref()
+            .is_some_and(|task| !task.is_ready())
     }
 
     pub(in crate::kagan) fn search_focus(&self, cx: &gpui::App) -> FocusHandle {

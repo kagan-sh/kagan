@@ -1,5 +1,6 @@
 //! The workspace: projects, threads, environments, and the `Op` dispatch that drives them.
 
+mod attention;
 mod automation;
 mod blocking;
 mod bus;
@@ -27,12 +28,14 @@ mod update;
 mod usage;
 mod workspace;
 
+pub use attention::{Attention, attention};
 pub use bus::{
-    CoreEvent, CoreEventBus, CoreEventItem, CoreEventSubscription, WorkspaceEvent,
-    WorkspaceSnapshot,
+    CoreEvent, CoreEventBus, CoreEventItem, CoreEventSubscription, PreferenceBus, PreferenceItem,
+    PreferenceSubscription, WorkspaceEvent, WorkspaceSnapshot,
 };
 pub use dispatch::asks_person;
 pub use dispatch::ui::UiJob;
+pub use kg_domain::prefs::PreferenceChanged;
 pub use kg_process::{capture, lock, log};
 pub use kg_terminal::{
     Ansi, Cell, Color, Cursor, Grid, LinkScheme, Motion, Mouse, Weight, ZeroWidth, link_scheme,

@@ -213,6 +213,20 @@ impl Thread {
     }
 }
 
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ThreadRuntime {
+    pub busy: bool,
+    pub resting: bool,
+    pub ended: bool,
+    pub recovery: Option<String>,
+    pub end_line: Option<String>,
+    pub stopped_line: Option<String>,
+    pub queued: usize,
+    pub extras: Vec<u32>,
+    pub forks: usize,
+}
+
 /// `id` first, then every thread archived with it: the ones nested under it in the sidebar and
 /// the ones whose lifecycle owner is already in the list.
 #[must_use]

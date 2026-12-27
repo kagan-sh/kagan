@@ -1,6 +1,7 @@
 use std::fmt;
 use std::sync::Arc;
 
+use kg_domain::prefs::PreferenceChanged;
 use kg_domain::{Environment, Event, Project, ProjectId, SavedProgram, Section, Thread, ThreadId};
 use tokio::sync::broadcast;
 
@@ -60,6 +61,73 @@ pub enum CoreEvent {
         extra: Option<u32>,
     },
     Workspace(WorkspaceEvent),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum PreferenceItem {
+    Changed(Arc<PreferenceChanged>),
+    Lagged(u64),
+    Closed,
+}
+
+#[derive(Clone, Debug)]
+pub struct PreferenceBus {
+    sender: broadcast::Sender<Arc<PreferenceChanged>>,
+}
+
+pub struct PreferenceSubscription {
+    receiver: broadcast::Receiver<Arc<PreferenceChanged>>,
+}
+
+impl fmt::Debug for PreferenceSubscription {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("PreferenceSubscription")
+    }
+}
+
+impl Default for PreferenceBus {
+    fn default() -> Self {
+        Self::new(EVENT_CAPACITY)
+    }
+}
+
+impl PreferenceBus {
+    #[must_use]
+    pub fn new(capacity: usize) -> Self {
+        Self {
+            sender: broadcast::channel(capacity.max(1)).0,
+        }
+    }
+
+    #[must_use]
+    pub fn subscribe(&self) -> PreferenceSubscription {
+        PreferenceSubscription {
+            receiver: self.sender.subscribe(),
+        }
+    }
+
+    #[must_use]
+    pub fn has_subscribers(&self) -> bool {
+        self.sender.receiver_count() > 0
+    }
+
+    #[must_use]
+    pub fn publish(&self, event: PreferenceChanged) -> bool {
+        if !self.has_subscribers() {
+            return false;
+        }
+        self.sender.send(Arc::new(event)).is_ok()
+    }
+}
+
+impl PreferenceSubscription {
+    pub async fn recv(&mut self) -> PreferenceItem {
+        match self.receiver.recv().await {
+            Ok(event) => PreferenceItem::Changed(event),
+            Err(broadcast::error::RecvError::Lagged(skipped)) => PreferenceItem::Lagged(skipped),
+            Err(broadcast::error::RecvError::Closed) => PreferenceItem::Closed,
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

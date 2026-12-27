@@ -263,6 +263,10 @@ pub(crate) async fn preference(
         }
         PreferenceOp::Set { key, value } => {
             preference_value(&key, &value)?;
+            let changed = kg_domain::prefs::PreferenceChanged {
+                key: key.clone(),
+                value: value.clone(),
+            };
             let usage_off = key == prefs::USAGE_LIMITS && value == serde_json::Value::Bool(false);
             let safe_mode =
                 (key == prefs::PLUGIN_SAFE_MODE).then(|| value.as_bool().unwrap_or(false));
@@ -277,6 +281,7 @@ pub(crate) async fn preference(
             if let Some(on) = safe_mode {
                 handle.forward(crate::PluginRequest::SafeMode(on)).await?;
             }
+            handle.publish_preference(changed);
             handle.changed()?;
             Ok(OpResult::Setting(value))
         }

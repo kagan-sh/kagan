@@ -4,6 +4,7 @@ use std::sync::{Arc, Mutex};
 
 use kg_domain::{EventKind, Link, OpError, OpResult, PluginKeymap, ProjectId, ThreadId, Timestamp};
 
+use crate::attention::Attention;
 use crate::bus::WorkspaceEvent;
 use crate::common::{closed, id, missing};
 use crate::host::database::{Database, Result};
@@ -20,9 +21,11 @@ use super::waiting::{Question, Raised, Reply, Requester, Waiting, WaitingKind};
 impl WorkspaceHandle {
     pub(crate) fn open_state(state: Workspace, operations: OrderedRuntime) -> Self {
         let bus = state.bus.clone();
+        let preferences = state.preferences.clone();
         let shared = Shared {
             state: Mutex::new(state),
             bus,
+            preferences,
             operations,
             closed: AtomicBool::new(false),
             watchers: Mutex::new(Vec::new()),
@@ -105,6 +108,27 @@ impl WorkspaceHandle {
             Ok(subscription) => subscription,
             Err(error) => panic!("workspace closed: {error}"),
         }
+    }
+
+    #[must_use]
+    pub fn subscribe_preferences(&self) -> crate::bus::PreferenceSubscription {
+        self.shared.preferences.subscribe()
+    }
+
+    pub(crate) fn publish_preference(&self, event: kg_domain::prefs::PreferenceChanged) {
+        let _ = self.shared.preferences.publish(event);
+    }
+
+    #[doc = "# Errors\n\nReturns an error when the workspace has closed."]
+    pub async fn attention(&self, event: &WorkspaceEvent) -> Result<Option<Attention>> {
+        let database = self.database()?;
+        let value = database
+            .call(|store| store.setting(kg_domain::prefs::NOTIFY))
+            .await?;
+        let global = value
+            .and_then(|value| serde_json::from_value(value).ok())
+            .unwrap_or_default();
+        self.read(|workspace, _| workspace.attention(event, global))
     }
 
     pub(crate) fn database(&self) -> Result<Database> {

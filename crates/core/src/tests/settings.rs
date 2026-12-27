@@ -982,6 +982,46 @@ async fn a_built_in_shortcut_can_lose_its_key_and_reset_brings_it_back(cx: &mut 
 }
 
 #[gpui::test]
+async fn setting_a_preference_emits_a_typed_change_event(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let mut changes = fixture
+        .workspace
+        .read_with(cx, |workspace, _| workspace.subscribe_preferences());
+    op(
+        Op::Preference(PreferenceOp::Set {
+            key: prefs::NOTIFY.into(),
+            value: json!("asks"),
+        }),
+        cx,
+    )
+    .await
+    .unwrap();
+    let crate::PreferenceItem::Changed(change) = changes.recv().await else {
+        panic!("preference change")
+    };
+    assert_eq!(change.key, prefs::NOTIFY);
+    assert_eq!(change.value, json!("asks"));
+    assert_eq!(change.scope(), kg_domain::prefs::PreferenceScope::Shared);
+    op(
+        Op::Preference(PreferenceOp::Set {
+            key: prefs::DENSITY.into(),
+            value: json!("compact"),
+        }),
+        cx,
+    )
+    .await
+    .unwrap();
+    let crate::PreferenceItem::Changed(change) = changes.recv().await else {
+        panic!("preference change")
+    };
+    assert_eq!(change.key, prefs::DENSITY);
+    assert_eq!(
+        change.scope(),
+        kg_domain::prefs::PreferenceScope::DeviceLocal
+    );
+}
+
+#[gpui::test]
 async fn font_names_are_family_names_or_empty(cx: &mut TestAppContext) {
     let _fixture = Fixture::new(cx).await;
     for good in ["", "Helvetica Neue", "JetBrains Mono"] {
