@@ -216,7 +216,9 @@ fn read_frames(
         };
         let frame = decode_line::<ClientFrame>(&line)
             .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error.to_string()))?;
-        let terminal = grid_terminal(&line);
+        let terminal = matches!(frame, ClientFrame::Grid { .. })
+            .then(|| grid_terminal(&line))
+            .flatten();
         if session.is_closed() {
             return Ok(());
         }

@@ -1,5 +1,5 @@
 use std::{
-    collections::{HashMap, HashSet, VecDeque},
+    collections::{HashSet, VecDeque},
     io::{BufWriter, Write as _},
     sync::{
         Arc, Condvar, Mutex, Once,
@@ -70,7 +70,7 @@ impl Topics {
 pub(super) enum CoalesceKey {
     Workspace,
     Pending,
-    Screen(ThreadId),
+    Screen(ThreadId, Option<u32>),
 }
 
 struct Queued {
@@ -205,7 +205,7 @@ impl Drop for JobGuard {
 }
 
 struct DirtyState {
-    threads: HashMap<ThreadId, Option<u32>>,
+    threads: HashSet<(ThreadId, Option<u32>)>,
     closed: bool,
 }
 
@@ -218,7 +218,7 @@ impl DirtyScreens {
     fn new() -> Self {
         Self {
             state: Mutex::new(DirtyState {
-                threads: HashMap::new(),
+                threads: HashSet::new(),
                 closed: false,
             }),
             ready: Condvar::new(),
@@ -228,7 +228,7 @@ impl DirtyScreens {
     fn mark(&self, thread_id: ThreadId, terminal: Option<u32>) {
         kg_process::lock(&self.state)
             .threads
-            .insert(thread_id, terminal);
+            .insert((thread_id, terminal));
         self.ready.notify_one();
     }
 
@@ -266,7 +266,7 @@ impl DirtyScreens {
                     }
                     if session.screen_subscribed(&thread_id) {
                         let _ = session.send_coalesced(
-                            CoalesceKey::Screen(thread_id.clone()),
+                            CoalesceKey::Screen(thread_id.clone(), terminal),
                             &WireFrame::Event(WireEvent::ScreenDirty {
                                 thread_id: &thread_id,
                                 terminal,

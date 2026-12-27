@@ -494,6 +494,72 @@ fn local_ui_and_paired_tokens_accept_ui_role_and_person_answers() {
     drop(dir);
 }
 
+#[test]
+fn local_socket_without_auth_refuses_ui_and_person_answers() {
+    let host = AuthHost::new();
+    let (_socket_dir, name) = test_name("local-refuse");
+    spawn_server(&name, Arc::clone(&host) as Arc<dyn Host>, None);
+    assert_ui_refused(&name, Some("any-token".into()));
+    assert_ui_refused(&name, None);
+    let (mut cli, _) = TestClient::hello(&name, ClientRole::Cli, None);
+    cli.send(&ClientFrame::PersonAnswer {
+        id: 11,
+        target: AnswerTarget::Thread {
+            thread_id: ThreadId("t1".into()),
+            interaction_id: PendingInteractionId("int_1".into()),
+        },
+        option_id: "decline".into(),
+        fields: BTreeMap::new(),
+    });
+    assert!(matches!(cli.reply(11), Err(OpError::Invalid(message)) if message == WINDOW_ONLY));
+    cli.send(&ClientFrame::PairStart {
+        id: 12,
+        label: "phone".into(),
+    });
+    assert!(matches!(cli.reply(12), Err(OpError::Invalid(message)) if message == WINDOW_ONLY));
+    assert!(kg_process::lock(&host.answers).is_empty());
+}
+
+#[test]
+fn screen_dirty_main_and_extra_terminal_are_both_delivered() {
+    let (dir, auth) = auth_dir();
+    let host = AuthHost::new();
+    let (_socket_dir, name) = test_name("screen-dirty");
+    spawn_server(&name, Arc::clone(&host) as Arc<dyn Host>, Some(auth));
+    let (mut client, _) = TestClient::hello(&name, ClientRole::Cli, Some(host_token(&dir)));
+    let thread_id = ThreadId("t1".into());
+    client.send(&ClientFrame::Subscribe {
+        topics: vec![Topic::TerminalScreen {
+            thread_id: thread_id.clone(),
+        }],
+        since_seq: None,
+    });
+    let HostFrame::Snapshot { .. } = client.frame() else {
+        panic!("expected a snapshot");
+    };
+    assert!(host.bus.publish(CoreEvent::ScreenDirty {
+        thread_id: thread_id.clone(),
+        extra: None,
+    }));
+    assert!(host.bus.publish(CoreEvent::ScreenDirty {
+        thread_id,
+        extra: Some(2),
+    }));
+    let mut terminals = Vec::new();
+    for _ in 0..2 {
+        let frame = client.raw();
+        assert_eq!(frame["type"], "event");
+        assert_eq!(frame["payload"]["type"], "screen_dirty");
+        terminals.push(
+            frame["payload"]
+                .get("terminal")
+                .and_then(serde_json::Value::as_u64),
+        );
+    }
+    terminals.sort_unstable();
+    assert_eq!(terminals, vec![None, Some(2)]);
+}
+
 fn assert_ui_refused(name: &OsStr, token: Option<String>) {
     let conn = Conn::local(Stream::connect(name).unwrap());
     let mut writer = conn.clone();
