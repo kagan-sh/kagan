@@ -23,6 +23,7 @@ url.workspace = true
 dunce.workspace = true
 jiff = "=1.1.1"
 markdown = "=1.0.0"
+mermaid-svg.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
 image = { version = "=0.25.10", default-features = false, features = ["png"] }
