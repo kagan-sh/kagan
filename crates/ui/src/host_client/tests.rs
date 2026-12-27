@@ -7,10 +7,11 @@ use kg_domain::{
     AskField, Event, EventKind, Op, OpError, OpResult, PreferenceOp, ProjectId, ThreadId, ThreadOp,
     Timestamp, prefs,
 };
+use kg_protocol::{ClientFrame, FrameResult, HostFrame};
 use serde_json::json;
 
 use super::events::{HostEvents, workspace_event};
-use super::support_test::{loopback, spawn_server};
+use super::support_test::{loopback, read_frame, spawn_server, write_frame};
 use super::{HostClient, HostTransport, RemoteHostClient};
 
 struct Listener {
@@ -441,7 +442,36 @@ fn remote_client_falls_back_for_host_only_seams(cx: &mut TestAppContext) {
     let _data = crate::tests::kagan::theme_only(cx);
     cx.executor().allow_parking();
     let (done_tx, done_rx) = std::sync::mpsc::channel::<()>();
-    let (addr, server) = spawn_server(None, move |_, _| {
+    let (addr, server) = spawn_server(None, move |mut stream, mut reader| {
+        loop {
+            let frame: ClientFrame = read_frame(&mut reader);
+            match frame {
+                ClientFrame::Grid { id, .. } => {
+                    write_frame(&mut stream, &HostFrame::Grid { id, grid: None });
+                }
+                ClientFrame::ApproveSetup {
+                    id,
+                    project_id,
+                    hash,
+                    run,
+                    receipt,
+                } => {
+                    assert_eq!(project_id, ProjectId("prj_missing".into()));
+                    assert_eq!(hash, "hash");
+                    assert!(run);
+                    assert!(receipt.is_none());
+                    write_frame(
+                        &mut stream,
+                        &HostFrame::Reply {
+                            id,
+                            result: FrameResult::Ok(Box::new(OpResult::Done)),
+                        },
+                    );
+                    break;
+                }
+                other => panic!("expected grid or approve setup, got {other:?}"),
+            }
+        }
         let _ = done_rx.recv();
     });
     let remote = RemoteHostClient::connect(loopback(addr, None)).unwrap();
@@ -474,11 +504,9 @@ fn remote_client_falls_back_for_host_only_seams(cx: &mut TestAppContext) {
             stop,
         )
     });
-    let error = cx
-        .foreground_executor()
+    cx.foreground_executor()
         .block_test(approve)
-        .expect_err("remote approve_setup");
-    assert!(matches!(error, OpError::Invalid(_)));
+        .expect("remote approve_setup");
     let error = cx
         .foreground_executor()
         .block_test(stop)

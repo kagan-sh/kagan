@@ -3,20 +3,12 @@ use std::sync::Arc;
 
 use kg_core::{Approval, CoreEvent, Grid, WorkspaceSnapshot};
 use kg_domain::{
-    Environment, ExtraTerminal, Forks, PendingInteraction, Project, ProjectId, QueuedMessage,
-    SavedProgram, Section, Thread, ThreadActivity, ThreadId, ThreadIndicator, ThreadRuntime,
-    Visibility,
+    Environment, ExtraTerminal, Forks, PendingInteraction, Project, QueuedMessage, Thread,
+    ThreadActivity, ThreadId, ThreadIndicator, ThreadRuntime, Visibility,
 };
 use kg_protocol::{CompactGrid, GridSnapshot, GridUpdate, WorkspaceDelta, WorkspaceState};
 
-use super::{RemoteHostClient, RemoteInner};
-use super::{read_lock, write_lock};
-
-pub(super) struct GridEntry {
-    compact: CompactGrid,
-    grid: Arc<Grid>,
-    dirty: bool,
-}
+use super::types::{GridEntry, RemoteHostClient, RemoteInner, RemoteState, read_lock, write_lock};
 
 impl GridEntry {
     fn new(compact: CompactGrid) -> Self {
@@ -26,18 +18,6 @@ impl GridEntry {
             dirty: false,
         }
     }
-}
-
-pub(super) struct RemoteState {
-    pub(super) snapshot: Arc<WorkspaceSnapshot>,
-    pub(super) thread_projects: HashMap<ThreadId, ProjectId>,
-    pub(super) pending: Vec<PendingInteraction>,
-    pub(super) sections: Vec<Section>,
-    pub(super) saved_programs: Vec<SavedProgram>,
-    pub(super) runtimes: HashMap<ThreadId, ThreadRuntime>,
-    pub(super) queued: HashMap<ThreadId, Vec<QueuedMessage>>,
-    pub(super) approvals: Vec<Approval>,
-    pub(super) grids: HashMap<(ThreadId, Option<u32>), GridEntry>,
 }
 
 impl RemoteState {
@@ -51,6 +31,8 @@ impl RemoteState {
                 sections: Vec::new(),
                 saved_programs: Vec::new(),
             }),
+            host_generation: 0,
+            ui_revision: 0,
             thread_projects: HashMap::new(),
             pending: Vec::new(),
             sections: Vec::new(),
@@ -69,7 +51,8 @@ impl RemoteState {
         threads: Vec<Thread>,
         environments: Vec<Environment>,
     ) {
-        let generation = generation.max(self.snapshot.generation);
+        self.host_generation = generation.max(self.host_generation);
+        self.ui_revision = self.ui_revision.saturating_add(1).max(self.host_generation);
         self.thread_projects = threads
             .iter()
             .map(|thread| (thread.id.clone(), thread.project_id.clone()))
@@ -79,7 +62,7 @@ impl RemoteState {
         self.queued.retain(|id, _| ids.contains(id));
         self.grids.retain(|(id, _), _| ids.contains(id));
         self.snapshot = Arc::new(WorkspaceSnapshot {
-            generation,
+            generation: self.ui_revision,
             projects,
             environments,
             threads,
@@ -88,17 +71,17 @@ impl RemoteState {
         });
     }
 
-    fn bump_generation(&mut self) -> u64 {
-        let generation = self.snapshot.generation.saturating_add(1);
+    fn bump_ui_revision(&mut self) -> u64 {
+        self.ui_revision = self.ui_revision.saturating_add(1);
         let mut snapshot = (*self.snapshot).clone();
-        snapshot.generation = generation;
+        snapshot.generation = self.ui_revision;
         self.snapshot = Arc::new(snapshot);
-        generation
+        self.ui_revision
     }
 
     fn workspace_state(&self) -> WorkspaceState {
         WorkspaceState {
-            generation: self.snapshot.generation,
+            generation: self.host_generation,
             projects: self.snapshot.projects.clone(),
             environments: self.snapshot.environments.clone(),
             threads: self.snapshot.threads.clone(),
@@ -148,99 +131,115 @@ impl RemoteInner {
         let reconnected = self
             .reconnect_pending
             .swap(false, std::sync::atomic::Ordering::AcqRel);
-        let generation = {
+        let revision = {
             let mut state = write_lock(&self.state);
             if reconnected {
-                state.snapshot = Arc::new(WorkspaceSnapshot {
-                    generation: 0,
-                    ..(*state.snapshot).clone()
-                });
+                state.host_generation = 0;
             }
             state.rebuild_snapshot(generation, projects, threads, environments);
             if let Some(pending) = pending {
                 state.pending = pending;
             }
-            state.snapshot.generation
+            state.ui_revision
         };
-        let _ = self.bus.publish(CoreEvent::WorkspaceChanged { generation });
+        let _ = self.bus.publish(CoreEvent::WorkspaceChanged {
+            generation: revision,
+        });
         if reconnected {
             self.refresh_after_reconnect();
         }
     }
 
     pub(super) fn apply_pending(&self, pending: Vec<PendingInteraction>) {
-        let generation = {
+        let revision = {
             let mut state = write_lock(&self.state);
             if state.pending == pending {
-                state.snapshot.generation
+                state.ui_revision
             } else {
                 state.pending = pending;
-                state.bump_generation()
+                state.bump_ui_revision()
             }
         };
-        let _ = self.bus.publish(CoreEvent::WorkspaceChanged { generation });
+        let _ = self.bus.publish(CoreEvent::WorkspaceChanged {
+            generation: revision,
+        });
     }
 
     pub(super) fn apply_workspace_state(&self, incoming: &WorkspaceState) {
-        let generation = {
+        let revision = {
             let mut state = write_lock(&self.state);
             state.replace_workspace(incoming.clone());
-            state.snapshot.generation
+            state.ui_revision
         };
-        let _ = self.bus.publish(CoreEvent::WorkspaceChanged { generation });
+        let _ = self.bus.publish(CoreEvent::WorkspaceChanged {
+            generation: revision,
+        });
     }
 
     pub(super) fn apply_workspace_delta(&self, delta: &WorkspaceDelta) {
-        let generation = {
+        let revision = {
             let mut state = write_lock(&self.state);
+            if delta.generation < state.host_generation {
+                return;
+            }
             let mut workspace = state.workspace_state();
             delta.apply_delta(&mut workspace);
             state.replace_workspace(workspace);
-            state.snapshot.generation
+            state.ui_revision
         };
-        let _ = self.bus.publish(CoreEvent::WorkspaceChanged { generation });
+        let _ = self.bus.publish(CoreEvent::WorkspaceChanged {
+            generation: revision,
+        });
     }
 
     pub(super) fn apply_thread_runtime(&self, id: &ThreadId, runtime: ThreadRuntime) {
-        let generation = {
+        let revision = {
             let mut state = write_lock(&self.state);
             state.set_runtime(id, runtime);
-            state.bump_generation()
+            state.bump_ui_revision()
         };
-        let _ = self.bus.publish(CoreEvent::WorkspaceChanged { generation });
+        let _ = self.bus.publish(CoreEvent::WorkspaceChanged {
+            generation: revision,
+        });
     }
 
     pub(super) fn apply_thread_runtimes(&self, runtimes: HashMap<ThreadId, ThreadRuntime>) {
-        let generation = {
+        let revision = {
             let mut state = write_lock(&self.state);
             for (id, runtime) in runtimes {
                 state.set_runtime(&id, runtime);
             }
-            state.bump_generation()
+            state.bump_ui_revision()
         };
-        let _ = self.bus.publish(CoreEvent::WorkspaceChanged { generation });
+        let _ = self.bus.publish(CoreEvent::WorkspaceChanged {
+            generation: revision,
+        });
     }
 
     pub(super) fn apply_approvals(&self, approvals: Vec<Approval>) {
-        let generation = {
+        let revision = {
             let mut state = write_lock(&self.state);
             state.approvals = approvals;
-            state.bump_generation()
+            state.bump_ui_revision()
         };
-        let _ = self.bus.publish(CoreEvent::WorkspaceChanged { generation });
+        let _ = self.bus.publish(CoreEvent::WorkspaceChanged {
+            generation: revision,
+        });
     }
 
     pub(super) fn remove_approval(&self, id: &kg_domain::PendingInteractionId) {
-        let generation = {
+        let revision = {
             let mut state = write_lock(&self.state);
             let before = state.approvals.len();
             state.approvals.retain(|approval| &approval.id != id);
             if state.approvals.len() == before {
                 return;
             }
-            state.bump_generation()
+            state.bump_ui_revision()
         };
-        let _ = self.bus.publish(CoreEvent::WorkspaceChanged { generation });
+        let _ = self.bus.publish(CoreEvent::WorkspaceChanged {
+            generation: revision,
+        });
     }
 
     pub(super) fn apply_grid_snapshot(

@@ -1,6 +1,6 @@
+use super::row::{RowControls, archived_empty, retired_row};
 use crate::HostClient;
 use crate::kagan::Kagan;
-use crate::kagan::archived::{RowControls, archived_empty, retired_row};
 use crate::kagan::sidebar::parent_suffixes;
 use crate::theme::{SpaceStep, control_height, fixed, row_height, space};
 use gpui::{

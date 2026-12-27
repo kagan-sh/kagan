@@ -48,6 +48,23 @@ pub(crate) enum HostCommand {
         #[arg(long, help = "Replace the token with a new one")]
         rotate: bool,
     },
+    #[command(about = "Create a pairing URI for a new device")]
+    Pair {
+        #[arg(long, value_name = "NAME", help = "Label for the paired device")]
+        label: Option<String>,
+        #[arg(long, help = "Also print a 6-digit pairing code")]
+        code: bool,
+    },
+    #[command(about = "List paired devices")]
+    Devices,
+    #[command(about = "Revoke a paired device and disconnect its sessions")]
+    Revoke {
+        #[arg(
+            value_name = "DEVICE_ID",
+            help = "Device id shown by `kg host devices`"
+        )]
+        device_id: String,
+    },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -78,7 +95,78 @@ pub(crate) fn run(command: &HostCommand, json: bool, safe_mode: bool) -> Result<
         HostCommand::Stop => stop(),
         HostCommand::Status => status(json),
         HostCommand::Token { rotate } => token(*rotate, json),
+        HostCommand::Pair { label, code } => pair(label.as_deref(), *code, json, safe_mode),
+        HostCommand::Devices => devices(json, safe_mode),
+        HostCommand::Revoke { device_id } => revoke(device_id, json, safe_mode),
     }
+}
+
+fn pair(label: Option<&str>, code: bool, json: bool, safe_mode: bool) -> Result<(), OpError> {
+    let label = label.unwrap_or("device");
+    let mut client = crate::socket::Client::connect_cli(safe_mode, None)?;
+    let challenge = client.pair_start(label)?;
+    let uri = challenge["uri"]
+        .as_str()
+        .ok_or_else(|| OpError::Failed("the host returned no pairing URI".into()))?;
+    let pairing_code = challenge["code"].as_str();
+    if json {
+        out::line(match (code, pairing_code) {
+            (true, Some(pairing_code)) => serde_json::json!({
+                "uri": uri,
+                "code": pairing_code,
+            }),
+            _ => serde_json::json!({ "uri": uri }),
+        })?;
+    } else {
+        out::line(uri)?;
+        if code && let Some(pairing_code) = pairing_code {
+            out::line(pairing_code)?;
+        }
+    }
+    Ok(())
+}
+
+fn devices(json: bool, safe_mode: bool) -> Result<(), OpError> {
+    let mut client = crate::socket::Client::connect_cli(safe_mode, None)?;
+    let listed = client.pair_list()?;
+    if json {
+        out::line(serde_json::to_string(&listed)?)?;
+        return Ok(());
+    }
+    let devices = listed
+        .as_array()
+        .ok_or_else(|| OpError::Failed("the host returned no device list".into()))?;
+    if devices.is_empty() {
+        out::line("no paired devices")?;
+        return Ok(());
+    }
+    for device in devices {
+        let id = device["id"].as_str().unwrap_or_default();
+        let label = device["label"].as_str().unwrap_or_default();
+        let scope = device["scope"].as_str().unwrap_or_default();
+        let state = if device["revoked_at"].is_null() {
+            "active"
+        } else {
+            "revoked"
+        };
+        out::line(format!("{id}\t{label}\t{scope}\t{state}"))?;
+    }
+    Ok(())
+}
+
+fn revoke(device_id: &str, json: bool, safe_mode: bool) -> Result<(), OpError> {
+    let mut client = crate::socket::Client::connect_cli(safe_mode, None)?;
+    let result = client.pair_revoke(device_id)?;
+    if json {
+        out::line(serde_json::to_string(&result)?)?;
+        return Ok(());
+    }
+    if result["revoked"].as_bool().unwrap_or(false) {
+        out::line(format!("revoked {device_id}"))?;
+    } else {
+        out::line(format!("no active paired device {device_id}"))?;
+    }
+    Ok(())
 }
 
 fn run_host(listen: Option<u16>, safe_mode: bool) -> Result<(), OpError> {

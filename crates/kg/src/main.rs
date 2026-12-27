@@ -44,6 +44,14 @@ struct Cli {
         help = "Send commands to a socket path or 127.0.0.1:<port>"
     )]
     connect: Option<OsString>,
+    #[arg(
+        long = "host",
+        global = true,
+        value_name = "ALIAS",
+        conflicts_with = "connect",
+        help = "Send commands to a paired host alias"
+    )]
+    host_alias: Option<String>,
     #[command(flatten)]
     launch: Launch,
     #[arg(
@@ -76,6 +84,16 @@ enum Command {
     Host {
         #[command(subcommand)]
         command: host::HostCommand,
+    },
+    #[command(about = "Pair with a host from its pairing URI, or connect to an address")]
+    Connect {
+        #[arg(
+            value_name = "URI_OR_ADDR",
+            help = "A kagan://pair?... URI or host address"
+        )]
+        target: String,
+        #[arg(long, value_name = "NAME", help = "Save this host under an alias")]
+        alias: Option<String>,
     },
     #[command(flatten)]
     Op(Box<Op>),
@@ -378,33 +396,46 @@ fn main() -> ExitCode {
         return report(&error, cli.json);
     }
     let connect = cli.connect.as_deref();
+    let host_alias = cli.host_alias.as_deref();
     let reply = match cli.command.unwrap_or(Command::Op(Box::new(Op::Open))) {
-        Command::Mcp { thread } => match connect {
-            Some(target) => socket::Client::connect_target(target),
-            None => socket::location()
-                .and_then(|location| socket::Client::open(&location))
-                .map_err(OpError::from),
-        }
-        .and_then(|mut client| {
-            mcp::run(&thread, io::stdin().lock(), io::stdout().lock(), |op| {
-                client.call(&op)
+        Command::Mcp { thread } => {
+            let client = match (host_alias, connect) {
+                (Some(alias), _) => socket::Client::connect_host(alias),
+                (None, Some(target)) => socket::Client::connect_target(target),
+                (None, None) => socket::location()
+                    .and_then(|location| socket::Client::open(&location))
+                    .map_err(OpError::from),
+            };
+            client.and_then(|mut client| {
+                mcp::run(&thread, io::stdin().lock(), io::stdout().lock(), |op| {
+                    client.call(&op)
+                })
+                .map_err(OpError::from)
             })
-            .map_err(OpError::from)
-        }),
+        }
         Command::Host { command } => {
-            if connect.is_some() {
+            if connect.is_some() || host_alias.is_some() {
                 Err(OpError::Invalid(
-                    "--connect cannot be used with `kg host`".into(),
+                    "--connect and --host cannot be used with `kg host`".into(),
                 ))
             } else {
                 host::run(&command, cli.json, cli.safe_mode)
             }
         }
-        Command::Op(op) => cli::run(*op, cli.json, cli.safe_mode, connect),
+        Command::Connect { target, alias } => {
+            if connect.is_some() || host_alias.is_some() {
+                Err(OpError::Invalid(
+                    "--connect and --host cannot be used with `kg connect`".into(),
+                ))
+            } else {
+                cli::connect::run(&target, alias.as_deref(), cli.json)
+            }
+        }
+        Command::Op(op) => cli::run_with_host(*op, cli.json, cli.safe_mode, connect, host_alias),
         Command::Plugin(arguments) => {
             let typed = arguments.clone();
             plugin_cli(arguments)
-                .and_then(|op| cli::run(op, cli.json, cli.safe_mode, connect))
+                .and_then(|op| cli::run_with_host(op, cli.json, cli.safe_mode, connect, host_alias))
                 .map_err(|error| match error {
                     OpError::NotFound(message) => OpError::NotFound(match suggestion(&typed) {
                         Some(name) => format!("{message}; did you mean {name}?"),
@@ -453,6 +484,7 @@ fn launch_mode(cli: &Cli, no_app_listening: impl FnOnce() -> bool) -> LaunchMode
 
 fn opens_desktop(cli: &Cli) -> bool {
     cli.connect.is_none()
+        && cli.host_alias.is_none()
         && !cli.launch.headless
         && std::env::var_os("KG_NO_START").is_none_or(|value| value.is_empty())
         && match &cli.command {
@@ -518,6 +550,11 @@ mod launch_tests {
         assert_eq!(mode(&["kg", "--json", "open"], true), LaunchMode::Window);
         assert_eq!(mode(&["kg"], false), LaunchMode::Socket);
         assert_eq!(mode(&["kg", "project", "list"], true), LaunchMode::Socket);
+        assert_eq!(mode(&["kg", "--host", "other"], true), LaunchMode::Socket);
+        assert_eq!(
+            mode(&["kg", "--host", "other", "open"], true),
+            LaunchMode::Socket
+        );
         assert_eq!(mode(&["kg", "--offscreen"], true), LaunchMode::Offscreen);
         assert_eq!(mode(&["kg", "--headless"], true), LaunchMode::Headless);
     }

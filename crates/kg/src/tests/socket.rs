@@ -296,6 +296,7 @@ fn a_client_that_leaves_closes_its_requester_while_the_op_waits() {
             role: ClientRole::Cli,
             token: None,
             client: "kg-test".into(),
+            capabilities: Capabilities::default(),
         },
     );
     write_frame(
@@ -829,7 +830,8 @@ fn a_turn_hook_never_starts_an_app_and_never_fails() {
     let op = kg_domain::Op::Thread(kg_domain::ThreadOp::Turn(kg_domain::TurnOp::Start {
         id: kg_domain::ThreadId("thr_hook".into()),
     }));
-    crate::cli::run(op, false, false, None).expect("a turn hook must not fail the agent's turn");
+    crate::cli::run_with_host(op, false, false, None, None)
+        .expect("a turn hook must not fail the agent's turn");
     assert!(
         !std::path::Path::new(&location).exists(),
         "a turn hook started an app"
@@ -955,8 +957,9 @@ use std::time::Duration;
 use kg_core::{CoreEvent, CoreEventBus, CoreEventSubscription, WorkspaceSnapshot};
 use kg_domain::{Event, EventKind, PendingInteraction, PendingInteractionId, ProjectId, Timestamp};
 use kg_protocol::{
-    AnswerTarget, ClientFrame, ClientHello, ClientRole, FrameResult, GridSnapshot, HostEvent,
-    HostFrame, PROTOCOL_VERSION, ServerHello, Topic, encode_line,
+    AnswerTarget, Capabilities, ClientFrame, ClientHello, ClientRole, FrameResult, GridSnapshot,
+    HostEvent, HostFrame, NoiseStream, PROTOCOL_VERSION, ServerHello, SigningKeypair, Topic,
+    encode_line,
 };
 
 use crate::socket::v1::transport::Transport;
@@ -1019,6 +1022,7 @@ impl Host for TestHost {
             host_id: "test-host".into(),
             version: "test-version".into(),
             capabilities: vec!["dispatch".into(), "subscribe".into()],
+            capabilities_v2: None,
         }
     }
 
@@ -1083,6 +1087,7 @@ impl Host for WaitingHost {
             host_id: "test-host".into(),
             version: "test-version".into(),
             capabilities: Vec::new(),
+            capabilities_v2: None,
         }
     }
 
@@ -1181,6 +1186,7 @@ impl V1Client {
                 role,
                 token,
                 client: "kg-test".into(),
+                capabilities: Capabilities::default(),
             },
         );
         read_hello(&mut self.reader)
@@ -1288,7 +1294,10 @@ fn v1_subscribe_sends_snapshot_and_filtered_events() {
         extra: Some(1),
     }));
     for _ in 0..2 {
-        let HostFrame::Event(HostEvent::ScreenDirty { thread_id: dirty }) = client.frame() else {
+        let HostFrame::Event(HostEvent::ScreenDirty {
+            thread_id: dirty, ..
+        }) = client.frame()
+        else {
             panic!("expected a screen dirty event");
         };
         assert_eq!(dirty, thread_id);
@@ -1364,6 +1373,7 @@ fn attempt_ui_approval(writer: &mut impl Write, reader: &mut impl BufRead, token
             role: ClientRole::Ui,
             token,
             client: "kg-test".into(),
+            capabilities: Capabilities::default(),
         })
         .unwrap(),
         encode_line(&ClientFrame::PersonAnswer {
@@ -1374,6 +1384,7 @@ fn attempt_ui_approval(writer: &mut impl Write, reader: &mut impl BufRead, token
             },
             option_id: "approve".into(),
             fields: BTreeMap::new(),
+            receipt: None,
         })
         .unwrap(),
     ] {
@@ -1445,9 +1456,21 @@ fn loopback_refuses_a_ui_hello_with_a_valid_token_and_leaves_a_waiting_approval_
     asked.recv_timeout(Duration::from_secs(5)).unwrap();
 
     let stream = TcpStream::connect(addr).unwrap();
-    let mut reader = TestReader::new(&stream);
-    let mut writer = &stream;
-    attempt_ui_approval(&mut writer, &mut reader, Some(token));
+    let key = SigningKeypair::generate();
+    let mut stream = NoiseStream::connect_xx(stream, &key).unwrap();
+    stream
+        .write_frame_line(&ClientHello {
+            protocol: PROTOCOL_VERSION,
+            role: ClientRole::Ui,
+            token: Some(token),
+            client: "kg-test".into(),
+            capabilities: Capabilities::default(),
+        })
+        .unwrap();
+    let line = stream.read_frame_line().unwrap().unwrap();
+    let value: serde_json::Value = serde_json::from_str(&line).unwrap();
+    assert_eq!(value["error"]["kind"], "invalid", "{value}");
+    assert_eq!(stream.read_frame_line().unwrap(), None);
 
     assert!(
         finished.recv_timeout(Duration::from_millis(200)).is_err(),
@@ -1476,6 +1499,7 @@ fn v1_refuses_answers_from_a_cli_session() {
         },
         option_id: "approve".into(),
         fields: BTreeMap::new(),
+        receipt: None,
     });
     let HostFrame::Reply { id, result } = cli.frame() else {
         panic!("expected a rejection");
@@ -1490,6 +1514,7 @@ fn v1_refuses_answers_from_a_cli_session() {
     cli.send(&ClientFrame::Grid {
         id: 3,
         thread_id: ThreadId("t1".into()),
+        terminal: None,
     });
     let HostFrame::Grid { id, grid } = cli.frame() else {
         panic!("expected a grid");
@@ -1518,6 +1543,7 @@ fn v1_grid_is_supported_for_cli_and_ui_driver_reply_is_refused() {
     cli.send(&ClientFrame::Grid {
         id: 4,
         thread_id: ThreadId("t1".into()),
+        terminal: None,
     });
     let HostFrame::Grid { id, grid } = cli.frame() else {
         panic!("expected a grid");
@@ -1619,6 +1645,7 @@ fn v1_disconnects_a_stalled_outbound_queue() {
         role: ClientRole::Cli,
         token: None,
         client: "kg-slow".into(),
+        capabilities: Capabilities::default(),
     };
     let (done, finished) = mpsc::channel();
     std::thread::spawn(move || {
@@ -1702,44 +1729,46 @@ fn loopback_listener_binds_127_0_0_1_and_checks_the_token() {
     let host: Arc<dyn Host> = Arc::new(TestHost::new(7));
     serve_loopback(listener, Arc::clone(&host), dir.path().to_path_buf());
 
+    let key = SigningKeypair::generate();
     let refused = TcpStream::connect(addr).unwrap();
-    let mut reader = TestReader::new(&refused);
-    let mut writer = &refused;
-    write_frame(
-        &mut writer,
-        &ClientHello {
+    let mut refused = NoiseStream::connect_xx(refused, &key).unwrap();
+    refused
+        .write_frame_line(&ClientHello {
             protocol: PROTOCOL_VERSION,
             role: ClientRole::Cli,
             token: Some("0".repeat(64)),
             client: "tcp-wrong".into(),
-        },
-    );
-    let line = read_raw(&mut reader);
+            capabilities: Capabilities::default(),
+        })
+        .unwrap();
+    let line = refused.read_frame_line().unwrap().unwrap();
     let value: serde_json::Value = serde_json::from_str(&line).unwrap();
     assert_eq!(value["error"]["kind"], "invalid", "{value}");
-    assert_eq!(reader.read_line(&mut String::new()).unwrap(), 0);
+    assert_eq!(refused.read_frame_line().unwrap(), None);
 
     let accepted = TcpStream::connect(addr).unwrap();
-    let mut reader = TestReader::new(&accepted);
-    let mut writer = &accepted;
-    write_frame(
-        &mut writer,
-        &ClientHello {
+    let mut accepted = NoiseStream::connect_xx(accepted, &key).unwrap();
+    accepted
+        .write_frame_line(&ClientHello {
             protocol: PROTOCOL_VERSION,
             role: ClientRole::Cli,
             token: Some(good),
             client: "tcp-good".into(),
-        },
-    );
-    assert_eq!(read_hello(&mut reader).protocol, PROTOCOL_VERSION);
-    write_frame(
-        &mut writer,
-        &ClientFrame::Dispatch {
+            capabilities: Capabilities::default(),
+        })
+        .unwrap();
+    let hello: ServerHello =
+        kg_protocol::decode_line(&accepted.read_frame_line().unwrap().unwrap()).unwrap();
+    assert_eq!(hello.protocol, PROTOCOL_VERSION);
+    accepted
+        .write_frame_line(&ClientFrame::Dispatch {
             id: 9,
             op: Box::new(Op::Sidebar),
-        },
-    );
-    let HostFrame::Reply { id, .. } = read_host_frame(&mut reader) else {
+        })
+        .unwrap();
+    let HostFrame::Reply { id, .. } =
+        kg_protocol::decode_line(&accepted.read_frame_line().unwrap().unwrap()).unwrap()
+    else {
         panic!("expected a reply over loopback");
     };
     assert_eq!(id, 9);

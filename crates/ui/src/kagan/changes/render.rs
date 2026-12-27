@@ -50,7 +50,7 @@ impl Kagan {
     fn scope_row(&self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let kagan = cx.entity();
         let mut group = crate::design::Segmented::new("changes-scope", "Diff scope");
-        for (scope, label, id) in super::SCOPES {
+        for (scope, label, id) in crate::kagan::changes::state::SCOPES {
             let kagan = kagan.clone();
             group = group.segment(crate::design::Segment::new(
                 id,

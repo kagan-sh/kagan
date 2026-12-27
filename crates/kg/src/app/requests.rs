@@ -73,6 +73,7 @@ pub(super) enum Request {
 
 pub(super) struct AppHost {
     pub(super) requests: Sender<Request>,
+    pub(super) host_id: String,
 }
 
 impl AppHost {
@@ -97,7 +98,7 @@ impl v1::Host for AppHost {
     fn hello(&self) -> ServerHello {
         ServerHello {
             protocol: PROTOCOL_VERSION,
-            host_id: format!("kagan-{}", std::process::id()),
+            host_id: self.host_id.clone(),
             version: env!("CARGO_PKG_VERSION").into(),
             capabilities: vec![
                 "dispatch".into(),
@@ -105,6 +106,7 @@ impl v1::Host for AppHost {
                 "subscribe".into(),
                 "grid".into(),
             ],
+            capabilities_v2: None,
         }
     }
 

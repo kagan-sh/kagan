@@ -442,7 +442,6 @@ impl Sidebar {
     }
 }
 
-pub(in crate::kagan) mod archived_list;
 mod cache;
 mod list;
 mod marks;

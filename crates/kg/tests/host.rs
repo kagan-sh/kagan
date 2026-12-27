@@ -1,15 +1,19 @@
 use std::{
-    io::{BufRead as _, BufReader, Write as _},
     net::{SocketAddr, TcpListener},
     path::Path,
     process::Command,
     thread,
 };
 
+#[cfg(unix)]
+use std::io::{BufRead as _, BufReader, Write as _};
+
 use kg_domain::{Op, OpError, OpResult};
+#[cfg(unix)]
+use kg_protocol::encode_line;
 use kg_protocol::{
-    ClientFrame, ClientHello, ClientRole, FrameResult, HostFrame, PROTOCOL_VERSION, ServerHello,
-    decode_line, encode_line,
+    ClientFrame, ClientHello, ClientRole, FrameResult, HostFrame, NoiseStream, PROTOCOL_VERSION,
+    ServerHello, SigningKeypair, decode_line,
 };
 use serde_json::Value;
 
@@ -157,6 +161,7 @@ fn host_status_reports_stopped_and_running() {
                 host_id: "mock".into(),
                 version: "1".into(),
                 capabilities: Vec::new(),
+                capabilities_v2: None,
             };
             let mut out = encode_line(&hello).unwrap();
             out.push('\n');
@@ -345,21 +350,20 @@ fn mock_host(
     let addr = must(listener.local_addr(), "mock host address");
     let server = thread::spawn(move || {
         let (stream, _) = must(listener.accept(), "accept client");
-        let mut reader = BufReader::new(must(stream.try_clone(), "clone client stream"));
-        let mut writer = stream;
-        let mut line = String::new();
-        must(reader.read_line(&mut line), "read hello");
+        let key = SigningKeypair::generate();
+        let mut noise = must(NoiseStream::accept_xx(stream, &key), "noise handshake");
+        let Some(line) = must(noise.read_frame_line(), "read hello") else {
+            panic!("the client closed before hello");
+        };
         let hello: ClientHello = must(decode_line(&line), "decode hello");
         assert_eq!(hello.protocol, PROTOCOL_VERSION);
         assert_eq!(hello.role, ClientRole::Cli);
         assert_eq!(hello.client, format!("kg/{}", env!("CARGO_PKG_VERSION")));
         if hello.token.as_deref() != Some(expected_token.as_str()) {
-            let mut out = must(
-                encode_line(&OpError::Invalid("invalid host token".into())),
-                "encode refusal",
+            must(
+                noise.write_frame_line(&OpError::Invalid("invalid host token".into())),
+                "write refusal",
             );
-            out.push('\n');
-            must(writer.write_all(out.as_bytes()), "write refusal");
             return;
         }
         let hello_reply = ServerHello {
@@ -367,12 +371,12 @@ fn mock_host(
             host_id: "mock".into(),
             version: "1".into(),
             capabilities: Vec::new(),
+            capabilities_v2: None,
         };
-        let mut out = must(encode_line(&hello_reply), "encode hello");
-        out.push('\n');
-        must(writer.write_all(out.as_bytes()), "write hello");
-        line.clear();
-        must(reader.read_line(&mut line), "read dispatch");
+        must(noise.write_frame_line(&hello_reply), "write hello");
+        let Some(line) = must(noise.read_frame_line(), "read dispatch") else {
+            panic!("the client closed before dispatch");
+        };
         let frame: ClientFrame = must(decode_line(&line), "decode dispatch");
         let ClientFrame::Dispatch { id, op } = frame else {
             panic!("expected a dispatch frame");
@@ -388,10 +392,7 @@ fn mock_host(
                 result: FrameResult::Err(error),
             },
         };
-        let mut out = must(encode_line(&reply), "encode reply");
-        out.push('\n');
-        must(writer.write_all(out.as_bytes()), "write reply");
-        must(writer.flush(), "flush reply");
+        must(noise.write_frame_line(&reply), "write reply");
     });
     (addr, server)
 }

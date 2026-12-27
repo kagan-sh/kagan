@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 
 use super::state::{forks_from_count, indicator, runtime_extras, visible_needs};
-use super::{RemoteHostClient, read_lock};
+use super::types::{RemoteHostClient, read_lock};
 use kg_domain::{
     Environment, EnvironmentId, ExtraTerminal, Forks, PendingInteraction, PendingInteractionId,
     Project, ProjectId, QueuedMessage, Thread, ThreadId, ThreadIndicator, ThreadRuntime,

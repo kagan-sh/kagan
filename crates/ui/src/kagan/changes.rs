@@ -15,16 +15,6 @@ use super::throttle::Throttle;
 
 pub(crate) const POLL: Duration = Duration::from_secs(2);
 
-pub(super) const SCOPES: [(DiffScope, &str, &str); 3] = [
-    (
-        DiffScope::Uncommitted,
-        "Uncommitted",
-        "changes-scope-uncommitted",
-    ),
-    (DiffScope::Branch, "Branch", "changes-scope-branch"),
-    (DiffScope::Commit, "Last commit", "changes-scope-commit"),
-];
-
 pub(crate) fn bindings() -> Vec<KeyBinding> {
     vec![
         KeyBinding::new("enter", ActivateChange, Some("ChangeRow")),

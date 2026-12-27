@@ -1,229 +1,247 @@
 use std::collections::HashMap;
-use std::io::{self, BufReader, Read, Write};
-use std::net::{Shutdown, TcpStream};
+use std::collections::hash_map::RandomState;
+use std::hash::{BuildHasher as _, Hasher as _};
+use std::io::{self, BufReader};
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
-use async_channel::{Receiver, Sender};
+use async_channel::Receiver;
 use kg_domain::OpError;
 use kg_protocol::{
-    ClientFrame, ClientHello, ClientRole, HostFrame, PROTOCOL_VERSION, ServerHello, Topic,
-    decode_line, read_frame_line, write_frame_line,
+    Capabilities, ClientFrame, ClientHello, ClientRole, FrameReader, MAX_FRAME_BYTES,
+    PROTOCOL_VERSION, write_frame_line,
 };
 
-use super::{OUTBOUND, RemoteInner, RemoteTarget, write_lock};
+pub(super) use super::noise::OpenError;
+use super::noise::{
+    NoiseEvent, NoiseRunner, NoiseTransport, Stream, open_noise, parse_server_hello, spawn_named,
+};
+use super::types::{
+    Connection, ConnectionState, OUTBOUND, RemoteConfig, RemoteInner, RemoteTarget, write_lock,
+};
 
-const IO_TIMEOUT: Duration = Duration::from_secs(5);
+const PING_INTERVAL: Duration = Duration::from_secs(15);
+const DEAD_PEER_TIMEOUT: Duration = Duration::from_secs(30);
+const BACKOFF_START_MS: u64 = 100;
+const BACKOFF_MAX_MS: u64 = 15_000;
 
-pub(super) enum Stream {
-    Tcp(TcpStream),
-    #[cfg(unix)]
-    Unix(std::os::unix::net::UnixStream),
-}
-
-impl Stream {
-    fn connect(target: RemoteTarget) -> Result<(Self, Option<String>), OpError> {
-        match target {
-            RemoteTarget::Loopback { addr, token } => {
-                if !addr.ip().is_loopback() {
-                    return Err(OpError::Invalid(format!(
-                        "the remote host must be a loopback address, got {addr}"
-                    )));
-                }
-                let stream = TcpStream::connect_timeout(&addr, IO_TIMEOUT).map_err(|error| {
-                    OpError::Failed(format!("cannot connect to the host at {addr}: {error}"))
-                })?;
-                stream.set_nodelay(true)?;
-                stream.set_read_timeout(Some(IO_TIMEOUT))?;
-                stream.set_write_timeout(Some(IO_TIMEOUT))?;
-                Ok((Self::Tcp(stream), token))
-            }
-            #[cfg(unix)]
-            RemoteTarget::UnixSocket(path) => {
-                let stream = std::os::unix::net::UnixStream::connect(&path).map_err(|error| {
-                    OpError::Failed(format!(
-                        "cannot connect to the host at {}: {error}",
-                        path.display()
-                    ))
-                })?;
-                stream.set_read_timeout(Some(IO_TIMEOUT))?;
-                stream.set_write_timeout(Some(IO_TIMEOUT))?;
-                Ok((Self::Unix(stream), None))
-            }
-        }
-    }
-
-    fn try_clone(&self) -> io::Result<Self> {
-        match self {
-            Self::Tcp(stream) => stream.try_clone().map(Self::Tcp),
-            #[cfg(unix)]
-            Self::Unix(stream) => stream.try_clone().map(Self::Unix),
-        }
-    }
-
-    fn shutdown(&self) {
-        match self {
-            Self::Tcp(stream) => {
-                let _ = stream.shutdown(Shutdown::Both);
-            }
-            #[cfg(unix)]
-            Self::Unix(stream) => {
-                let _ = stream.shutdown(Shutdown::Both);
-            }
-        }
-    }
-}
-
-impl Read for Stream {
-    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
-        match self {
-            Self::Tcp(stream) => stream.read(buf),
-            #[cfg(unix)]
-            Self::Unix(stream) => stream.read(buf),
-        }
-    }
-}
-
-impl Write for Stream {
-    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
-        match self {
-            Self::Tcp(stream) => stream.write(buf),
-            #[cfg(unix)]
-            Self::Unix(stream) => stream.write(buf),
-        }
-    }
-
-    fn flush(&mut self) -> io::Result<()> {
-        match self {
-            Self::Tcp(stream) => stream.flush(),
-            #[cfg(unix)]
-            Self::Unix(stream) => stream.flush(),
-        }
-    }
+pub(super) enum RawTransport {
+    Plain {
+        writer: Stream,
+        reader: BufReader<Stream>,
+        frames: FrameReader,
+    },
+    Noise(NoiseTransport),
 }
 
 pub(super) struct RawConnection {
-    pub(super) writer: Stream,
-    pub(super) reader: BufReader<Stream>,
-    pub(super) shutdown: Stream,
+    transport: RawTransport,
+    shutdown: Stream,
+    handshake_hash: Option<[u8; 32]>,
 }
 
-pub(super) fn open(target: &RemoteTarget) -> Result<RawConnection, OpError> {
-    let (mut writer, token) = Stream::connect(target.clone())?;
-    let mut reader = BufReader::new(writer.try_clone()?);
-    let shutdown = writer.try_clone()?;
-    write_frame_line(
-        &mut writer,
-        &ClientHello {
-            protocol: PROTOCOL_VERSION,
-            role: ClientRole::Ui,
-            token,
-            client: "kg-ui".into(),
-        },
-    )?;
-    let line = read_frame_line(&mut reader)?.ok_or_else(|| {
-        OpError::Failed("the host closed the connection during the handshake".into())
-    })?;
-    let hello: ServerHello = match decode_line(&line) {
-        Ok(hello) => hello,
-        Err(_) => match decode_line::<OpError>(&line) {
-            Ok(error) => return Err(error),
-            Err(_) => {
-                return Err(OpError::Failed(format!(
-                    "the host refused the session: {}",
-                    line.trim_end()
-                )));
-            }
-        },
+pub(super) fn open(
+    target: &RemoteTarget,
+    config: &RemoteConfig,
+) -> Result<RawConnection, OpenError> {
+    let (stream, token) = Stream::connect(target.clone()).map_err(OpenError::Transient)?;
+    let shutdown = stream
+        .try_clone()
+        .map_err(|error| OpenError::Transient(error.into()))?;
+    let hello = ClientHello {
+        protocol: PROTOCOL_VERSION,
+        role: ClientRole::Ui,
+        token,
+        client: "kg-ui".into(),
+        capabilities: Capabilities::default(),
     };
-    if hello.protocol != PROTOCOL_VERSION {
-        return Err(OpError::Invalid(format!(
-            "the host speaks protocol {}, expected {PROTOCOL_VERSION}",
-            hello.protocol
-        )));
+    let subscribe = ClientFrame::Subscribe {
+        topics: config.topics.topics().to_vec(),
+        since_seq: None,
+    };
+    match (config.signing_keypair.as_deref(), config.pinned_host) {
+        (Some(keypair), Some(host_id)) => {
+            let reader_stream = stream
+                .try_clone()
+                .map_err(|error| OpenError::Transient(error.into()))?;
+            match open_noise(stream, reader_stream, &hello, &subscribe, keypair, host_id) {
+                Ok((noise, handshake_hash)) => Ok(RawConnection {
+                    transport: RawTransport::Noise(noise),
+                    shutdown,
+                    handshake_hash: Some(handshake_hash),
+                }),
+                Err(error) => {
+                    shutdown.shutdown();
+                    Err(error)
+                }
+            }
+        }
+        (None, None) => {
+            let reader_stream = stream
+                .try_clone()
+                .map_err(|error| OpenError::Transient(error.into()))?;
+            let mut writer = stream;
+            let mut reader = BufReader::new(reader_stream);
+            let mut frames = FrameReader::new(MAX_FRAME_BYTES);
+            write_frame_line(&mut writer, &hello)
+                .map_err(|error| OpenError::Transient(error.into()))?;
+            let line = frames
+                .read_line(&mut reader)
+                .map_err(|error| OpenError::Transient(error.into()))?
+                .ok_or_else(|| {
+                    OpenError::Transient(OpError::Failed(
+                        "the host closed the connection during the handshake".into(),
+                    ))
+                })?;
+            parse_server_hello(&line)?;
+            write_frame_line(&mut writer, &subscribe)
+                .map_err(|error| OpenError::Transient(error.into()))?;
+            Ok(RawConnection {
+                transport: RawTransport::Plain {
+                    writer,
+                    reader,
+                    frames,
+                },
+                shutdown,
+                handshake_hash: None,
+            })
+        }
+        _ => Err(OpenError::Transient(OpError::Invalid(
+            "remote identity needs both a signing keypair and a pinned host id".into(),
+        ))),
     }
-    write_frame_line(
-        &mut writer,
-        &ClientFrame::Subscribe {
-            topics: vec![Topic::Workspace, Topic::Interactions],
-            since_seq: None,
-        },
-    )?;
-    Ok(RawConnection {
-        writer,
-        reader,
-        shutdown,
-    })
 }
 
-pub(super) struct Connection {
-    pub(super) id: u64,
-    stream: Stream,
-    pub(super) frames: Sender<ClientFrame>,
-}
-
-impl Connection {
-    pub(super) fn shutdown(&self) {
-        self.stream.shutdown();
-    }
+pub(crate) fn backoff_delay(attempt: u32, entropy: u64) -> Duration {
+    let shift = attempt.min(20);
+    let base = BACKOFF_START_MS
+        .saturating_mul(1u64 << shift)
+        .min(BACKOFF_MAX_MS);
+    let low = base * 3 / 4;
+    let high = (base + base / 4).min(BACKOFF_MAX_MS);
+    let span = high.saturating_sub(low);
+    let offset = if span == 0 {
+        0
+    } else {
+        entropy % span.saturating_add(1)
+    };
+    Duration::from_millis(low.saturating_add(offset))
 }
 
 impl RemoteInner {
     pub(super) fn install_connection(self: &Arc<Self>, raw: RawConnection) -> Result<(), OpError> {
         let RawConnection {
-            writer,
-            reader,
+            transport,
             shutdown,
+            handshake_hash,
         } = raw;
         let link = self.link.fetch_add(1, Ordering::Relaxed);
         let (frames, receiver) = async_channel::bounded(OUTBOUND);
+        let shutdown = Arc::new(shutdown);
+        let connection = Connection::new(link, frames, {
+            let shutdown = Arc::clone(&shutdown);
+            move || shutdown.shutdown()
+        });
         {
-            let mut connection = write_lock(&self.connection);
+            let mut current = write_lock(&self.connection);
             if self.closed.load(Ordering::Acquire) {
-                shutdown.shutdown();
+                drop(current);
+                connection.shutdown();
                 return Err(OpError::Failed("the host connection is closed".into()));
             }
-            *connection = Some(Connection {
-                id: link,
-                stream: shutdown,
-                frames,
-            });
-        }
-        self.reconnecting.store(false, Ordering::Release);
-        let writer_inner = Arc::clone(self);
-        if let Err(error) = spawn_named("kg-ui-host-writer", move || {
-            Writer {
-                inner: writer_inner,
-                link,
-                stream: writer,
-                frames: receiver,
+            if let Some(previous) = current.replace(connection) {
+                previous.shutdown();
             }
-            .run();
-        }) {
-            self.drop_connection(link, "could not start the host writer");
+        }
+        *write_lock(&self.handshake_hash) = handshake_hash;
+        self.set_connection_state(ConnectionState::Connected);
+        self.touch_pong();
+        self.reconnecting.store(false, Ordering::Release);
+        if let Err(error) = self.spawn_transport(link, transport, receiver) {
+            self.drop_connection(link, "could not start the host transport");
             self.reconnecting.store(true, Ordering::Release);
             return Err(OpError::Failed(format!(
-                "could not start the host writer: {error}"
+                "could not start the host transport: {error}"
             )));
         }
-        let reader_inner = Arc::clone(self);
-        if let Err(error) = spawn_named("kg-ui-host-reader", move || {
-            Reader {
-                inner: reader_inner,
+        let keepalive_inner = Arc::clone(self);
+        if let Err(error) = spawn_named("kg-ui-host-keepalive", move || {
+            Keepalive {
+                inner: keepalive_inner,
                 link,
-                stream: reader,
             }
             .run();
         }) {
-            self.drop_connection(link, "could not start the host reader");
+            self.drop_connection(link, "could not start host keepalive");
             self.reconnecting.store(true, Ordering::Release);
             return Err(OpError::Failed(format!(
-                "could not start the host reader: {error}"
+                "could not start host keepalive: {error}"
             )));
         }
         Ok(())
+    }
+
+    fn spawn_transport(
+        self: &Arc<Self>,
+        link: u64,
+        transport: RawTransport,
+        receiver: Receiver<ClientFrame>,
+    ) -> io::Result<()> {
+        match transport {
+            RawTransport::Plain {
+                writer: writer_stream,
+                reader: reader_stream,
+                frames: frame_reader,
+            } => {
+                let writer_inner = Arc::clone(self);
+                spawn_named("kg-ui-host-writer", move || {
+                    Writer {
+                        inner: writer_inner,
+                        link,
+                        sink: writer_stream,
+                        frames: receiver,
+                    }
+                    .run();
+                })?;
+                let reader_inner = Arc::clone(self);
+                spawn_named("kg-ui-host-reader", move || {
+                    Reader {
+                        inner: reader_inner,
+                        link,
+                        source: reader_stream,
+                        frames: frame_reader,
+                    }
+                    .run();
+                })
+            }
+            RawTransport::Noise(NoiseTransport {
+                stream,
+                events,
+                events_tx,
+                pending,
+            }) => {
+                spawn_named("kg-ui-host-noise-writer", move || {
+                    while let Ok(frame) = receiver.recv_blocking() {
+                        if events_tx.send(NoiseEvent::Frame(Box::new(frame))).is_err() {
+                            return;
+                        }
+                    }
+                })?;
+                let runner_inner = Arc::clone(self);
+                spawn_named("kg-ui-host-noise-reader", move || {
+                    NoiseRunner {
+                        inner: runner_inner,
+                        link,
+                        stream,
+                        events,
+                        pending,
+                    }
+                    .run();
+                })
+            }
+        }
     }
 
     fn drop_connection(&self, link: u64, reason: &str) {
@@ -269,6 +287,8 @@ impl RemoteInner {
         self.fail_pending(reason);
         self.mark_all_grids_dirty();
         self.reconnect_pending.store(true, Ordering::Release);
+        self.clear_handshake_hash();
+        self.set_connection_state(ConnectionState::Reconnecting);
         self.schedule_reconnect();
     }
 
@@ -281,10 +301,12 @@ impl RemoteInner {
             connection.shutdown();
         }
         self.fail_pending(reason);
+        self.clear_handshake_hash();
+        self.set_connection_state(ConnectionState::Closed);
     }
 
     fn fail_pending(&self, reason: &str) {
-        let replies: HashMap<u64, Sender<Result<kg_domain::OpResult, OpError>>> = {
+        let replies: HashMap<u64, super::types::ReplySender> = {
             let mut pending = write_lock(&self.replies);
             std::mem::take(&mut *pending)
         };
@@ -306,6 +328,9 @@ impl RemoteInner {
         if self.closed.load(Ordering::Acquire) {
             return;
         }
+        if *super::types::read_lock(&self.connection_state) == ConnectionState::AuthFailed {
+            return;
+        }
         if self.reconnecting.swap(true, Ordering::AcqRel) {
             return;
         }
@@ -316,50 +341,72 @@ impl RemoteInner {
     }
 
     fn reconnect_loop(self: Arc<Self>) {
-        let mut delay = Duration::from_millis(100);
+        let mut attempt: u32 = 0;
         while !self.closed.load(Ordering::Acquire) {
-            thread::sleep(delay);
+            if *super::types::read_lock(&self.connection_state) == ConnectionState::AuthFailed {
+                break;
+            }
+            let entropy = RandomState::new().build_hasher().finish();
+            thread::sleep(backoff_delay(attempt, entropy));
             if self.closed.load(Ordering::Acquire) {
                 break;
             }
-            if open(&self.target)
-                .and_then(|raw| self.install_connection(raw))
-                .is_ok()
-            {
-                return;
+            if *super::types::read_lock(&self.connection_state) == ConnectionState::AuthFailed {
+                break;
+            }
+            match open(&self.target, &self.config) {
+                Ok(raw) => {
+                    if self.install_connection(raw).is_ok() {
+                        return;
+                    }
+                }
+                Err(error) if error.is_terminal() => {
+                    self.reconnecting.store(false, Ordering::Release);
+                    self.set_connection_state(ConnectionState::AuthFailed);
+                    return;
+                }
+                Err(_) => {}
             }
             self.reconnecting.store(true, Ordering::Release);
-            delay = (delay * 2).min(Duration::from_millis(1000));
+            attempt = attempt.saturating_add(1);
         }
         self.reconnecting.store(false, Ordering::Release);
     }
-}
 
-fn spawn_named(name: &str, run: impl FnOnce() + Send + 'static) -> io::Result<()> {
-    thread::Builder::new()
-        .name(name.into())
-        .spawn(run)
-        .map(|_| ())
-}
+    pub(super) fn link_is_current(&self, link: u64) -> bool {
+        !self.closed.load(Ordering::Acquire)
+            && super::types::read_lock(&self.connection)
+                .as_ref()
+                .is_some_and(|connection| connection.id == link)
+    }
 
-fn is_timeout(error: &io::Error) -> bool {
-    matches!(
-        error.kind(),
-        io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut
-    )
+    pub(super) fn last_pong_elapsed(&self) -> Duration {
+        super::types::read_lock(&self.last_pong).elapsed()
+    }
+
+    pub(super) fn try_send_on_link(&self, link: u64, frame: ClientFrame) -> bool {
+        let current = super::types::read_lock(&self.connection);
+        let Some(connection) = current.as_ref().filter(|connection| connection.id == link) else {
+            return false;
+        };
+        match connection.frames.try_send(frame) {
+            Ok(()) | Err(async_channel::TrySendError::Full(_)) => true,
+            Err(async_channel::TrySendError::Closed(_)) => false,
+        }
+    }
 }
 
 struct Writer {
     inner: Arc<RemoteInner>,
     link: u64,
-    stream: Stream,
+    sink: Stream,
     frames: Receiver<ClientFrame>,
 }
 
 impl Writer {
     fn run(mut self) {
         while let Ok(frame) = self.frames.recv_blocking() {
-            if let Err(error) = write_frame_line(&mut self.stream, &frame) {
+            if let Err(error) = write_frame_line(&mut self.sink, &frame) {
                 self.inner
                     .disconnected(self.link, &format!("could not write to the host: {error}"));
                 return;
@@ -371,39 +418,57 @@ impl Writer {
 struct Reader {
     inner: Arc<RemoteInner>,
     link: u64,
-    stream: BufReader<Stream>,
+    source: BufReader<Stream>,
+    frames: FrameReader,
 }
 
 impl Reader {
     fn run(mut self) {
         loop {
-            match read_frame_line(&mut self.stream) {
-                Ok(Some(line)) => match decode_line::<HostFrame>(&line) {
-                    Ok(frame) => self.inner.handle_frame(frame),
-                    Err(error) => {
-                        self.inner.disconnected(
-                            self.link,
-                            &format!("the host sent an invalid frame: {error}"),
-                        );
-                        return;
-                    }
-                },
-                Ok(None) => {
-                    self.inner
-                        .disconnected(self.link, "the host closed the connection");
-                    return;
-                }
-                Err(error) if is_timeout(&error) => {
-                    if self.inner.closed.load(Ordering::Acquire) {
-                        return;
-                    }
-                }
-                Err(error) => {
-                    self.inner
-                        .disconnected(self.link, &format!("could not read from the host: {error}"));
-                    return;
-                }
+            if !self.inner.link_is_current(self.link) {
+                return;
             }
+            if !super::noise::deliver_read_result(
+                &self.inner,
+                self.link,
+                self.frames.read_line(&mut self.source),
+            ) {
+                return;
+            }
+        }
+    }
+}
+
+struct Keepalive {
+    inner: Arc<RemoteInner>,
+    link: u64,
+}
+
+impl Keepalive {
+    fn run(self) {
+        let mut seq: u64 = 1;
+        let mut next_ping = Instant::now() + PING_INTERVAL;
+        loop {
+            if !self.inner.link_is_current(self.link) {
+                return;
+            }
+            if self.inner.last_pong_elapsed() >= DEAD_PEER_TIMEOUT {
+                self.inner
+                    .disconnected(self.link, "the host stopped answering keepalive pings");
+                return;
+            }
+            let now = Instant::now();
+            if now >= next_ping {
+                if !self
+                    .inner
+                    .try_send_on_link(self.link, ClientFrame::Ping { seq })
+                {
+                    return;
+                }
+                seq = seq.saturating_add(1);
+                next_ping = now + PING_INTERVAL;
+            }
+            thread::sleep(Duration::from_millis(200));
         }
     }
 }

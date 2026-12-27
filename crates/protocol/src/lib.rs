@@ -11,11 +11,20 @@ use kg_domain::{
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::Value;
 
+mod crypto;
+mod framing;
+mod noise;
 mod snapshot;
 #[cfg(test)]
 mod tests;
 mod v2;
 
+pub use crypto::{
+    ApprovalReceipt, CryptoError, DeviceId, DeviceScope, Domain, HostId, PairingUri,
+    SigningKeypair, VerifyingPubkey, sas_code,
+};
+pub use framing::FrameReader;
+pub use noise::NoiseStream;
 pub use snapshot::{
     CompactGrid, CompactRow, GridAnsi, GridCell, GridColor, GridCursor, GridHyperlink, GridMeta,
     GridMotion, GridMouse, GridRowDiff, GridSelection, GridSnapshot, GridUpdate, GridWeight,
@@ -27,7 +36,7 @@ pub use v2::{
 
 pub const PROTOCOL_VERSION: u32 = 1;
 pub const MAX_FRAME_BYTES: usize = 16 << 20;
-type Flag = bool;
+pub const MAX_PREAUTH_FRAME_BYTES: usize = 4096;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -42,6 +51,8 @@ pub struct ClientHello {
     pub role: ClientRole,
     pub token: Option<String>,
     pub client: String,
+    #[serde(default)]
+    pub capabilities: Capabilities,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -50,6 +61,8 @@ pub struct ServerHello {
     pub host_id: String,
     pub version: String,
     pub capabilities: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub capabilities_v2: Option<Capabilities>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -117,12 +130,16 @@ pub enum ClientFrame {
     Grid {
         id: u64,
         thread_id: ThreadId,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        terminal: Option<u32>,
     },
     PersonAnswer {
         id: u64,
         target: AnswerTarget,
         option_id: String,
         fields: BTreeMap<String, Value>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        receipt: Option<ApprovalReceipt>,
     },
     CancelQuestion {
         id: u64,
@@ -134,6 +151,8 @@ pub enum ClientFrame {
         project_id: ProjectId,
         hash: String,
         run: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        receipt: Option<ApprovalReceipt>,
     },
     PairStart {
         id: u64,
@@ -149,6 +168,16 @@ pub enum ClientFrame {
     },
     PairList {
         id: u64,
+    },
+    PairRedeem {
+        id: u64,
+        ticket: String,
+        device_id: String,
+        label: String,
+        signature: String,
+    },
+    Ping {
+        seq: u64,
     },
     UiDriverReply {
         job_id: u64,
@@ -177,6 +206,15 @@ pub enum HostFrame {
         threads: Vec<Thread>,
         environments: Vec<Environment>,
         pending: Vec<PendingInteraction>,
+    },
+    PairRedeemed {
+        id: u64,
+        host_id: String,
+        device_id: String,
+        scope: DeviceScope,
+    },
+    Pong {
+        seq: u64,
     },
     Event(HostEvent),
 }
@@ -213,10 +251,16 @@ pub enum HostEvent {
     },
     ScreenDirty {
         thread_id: ThreadId,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        terminal: Option<u32>,
     },
     PendingChanged {
         pending: Vec<PendingInteraction>,
     },
+    Notification(NotificationEvent),
+    PreferenceChanged(PreferenceDelta),
+    GridUpdate(GridUpdate),
+    WorkspaceDelta(WorkspaceDelta),
     UiJob {
         job_id: u64,
         job: HostUiJob,
@@ -304,41 +348,7 @@ pub fn decode_line<T: DeserializeOwned>(line: &str) -> Result<T, ProtocolError> 
 /// # Errors
 /// Returns an I/O error when reading fails, the line is too long, or its bytes are not UTF-8.
 pub fn read_frame_line(reader: &mut impl BufRead) -> io::Result<Option<String>> {
-    let limit = MAX_FRAME_BYTES + 2;
-    let mut bytes = Vec::new();
-    loop {
-        let buf = match reader.fill_buf() {
-            Ok(buf) => buf,
-            Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
-            Err(error) => return Err(error),
-        };
-        if buf.is_empty() {
-            if bytes.is_empty() {
-                return Ok(None);
-            }
-            return Err(io::Error::new(
-                io::ErrorKind::UnexpectedEof,
-                "the peer closed the connection inside a frame",
-            ));
-        }
-        let (take, ended) = match buf.iter().position(|byte| *byte == b'\n') {
-            Some(index) => (index + 1, true),
-            None => (buf.len(), false),
-        };
-        if bytes.len() + take > limit {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidData,
-                "the frame is over the size limit",
-            ));
-        }
-        bytes.extend_from_slice(&buf[..take]);
-        reader.consume(take);
-        if ended {
-            return String::from_utf8(bytes)
-                .map(Some)
-                .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error));
-        }
-    }
+    FrameReader::new(MAX_FRAME_BYTES).read_line(reader)
 }
 
 /// Writes one frame as a newline-terminated JSON line and flushes the writer.

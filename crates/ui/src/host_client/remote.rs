@@ -1,96 +1,36 @@
 use std::collections::{BTreeMap, HashMap};
-use std::fmt;
-use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, RwLock};
+use std::time::Instant;
 
 use async_channel::{Receiver, Sender};
 use gpui::{App, AppContext as _, Task};
-use kg_core::{CoreEvent, CoreEventBus, CoreEventSubscription, WorkspaceSnapshot};
+use kg_core::{CoreEvent, CoreEventBus, CoreEventSubscription, WorkspaceEvent, WorkspaceSnapshot};
 use kg_domain::{
-    Op, OpError, OpResult, PendingInteractionId, PreferenceOp, PreferenceScope, ThreadId, ThreadOp,
-    prefs,
+    NotifyReason, Op, OpError, OpResult, PendingInteractionId, PreferenceOp, PreferenceScope,
+    ProjectId, ThreadId, ThreadOp, prefs,
 };
 use kg_protocol::{
     AnswerTarget, ClientFrame, GridSnapshot, HostEvent, HostFrame, WorkspaceDelta, WorkspaceState,
 };
 use serde_json::Value;
+use sha2::{Digest as _, Sha256};
 
 mod connection;
+mod noise;
 mod records;
 mod state;
+pub(crate) mod types;
 
-use state::RemoteState;
+pub use types::{ConnectionState, RemoteConfig, RemoteHostClient, RemoteTarget};
+use types::{GridRequest, RemoteHandle, RemoteInner, RemoteState, read_lock, write_lock};
 
-const OUTBOUND: usize = 64;
-
-type ReplySender = Sender<Result<OpResult, OpError>>;
-type ReplyMap = RwLock<HashMap<u64, ReplySender>>;
-type GridSender = Sender<Result<Option<GridSnapshot>, OpError>>;
-type GridMap = RwLock<HashMap<u64, GridRequest>>;
-
-pub(super) struct GridRequest {
-    sender: GridSender,
-    thread_id: ThreadId,
-    terminal: Option<u32>,
-}
-
-#[derive(Clone, PartialEq, Eq)]
-pub enum RemoteTarget {
-    Loopback {
-        addr: SocketAddr,
-        token: Option<String>,
-    },
-    #[cfg(unix)]
-    UnixSocket(std::path::PathBuf),
-}
-
-impl fmt::Debug for RemoteTarget {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Loopback { addr, token } => f
-                .debug_struct("Loopback")
-                .field("addr", addr)
-                .field("token", &token.as_ref().map(|_| "<redacted>"))
-                .finish(),
-            #[cfg(unix)]
-            Self::UnixSocket(path) => f.debug_tuple("UnixSocket").field(path).finish(),
-        }
-    }
-}
-
-fn read_lock<T>(lock: &RwLock<T>) -> std::sync::RwLockReadGuard<'_, T> {
-    let Ok(guard) = lock.read() else {
-        panic!("remote host client read lock poisoned");
-    };
-    guard
-}
-
-fn write_lock<T>(lock: &RwLock<T>) -> std::sync::RwLockWriteGuard<'_, T> {
-    let Ok(guard) = lock.write() else {
-        panic!("remote host client write lock poisoned");
-    };
-    guard
-}
-
-pub(super) struct RemoteInner {
-    state: RwLock<RemoteState>,
-    bus: CoreEventBus,
-    next_id: AtomicU64,
-    replies: ReplyMap,
-    grids: GridMap,
-    preferences: RwLock<HashMap<String, Value>>,
-    connection: RwLock<Option<connection::Connection>>,
-    target: RemoteTarget,
-    closed: AtomicBool,
-    reconnecting: AtomicBool,
-    link: AtomicU64,
-    reconnect_pending: AtomicBool,
-}
+#[cfg(test)]
+pub(super) use connection::backoff_delay;
 
 impl RemoteInner {
-    fn new(target: RemoteTarget) -> Self {
+    fn new(target: RemoteTarget, config: RemoteConfig) -> Self {
         Self {
             state: RwLock::new(RemoteState::new()),
             bus: CoreEventBus::default(),
@@ -100,10 +40,14 @@ impl RemoteInner {
             preferences: RwLock::new(HashMap::new()),
             connection: RwLock::new(None),
             target,
+            config,
             closed: AtomicBool::new(false),
             reconnecting: AtomicBool::new(false),
             link: AtomicU64::new(1),
             reconnect_pending: AtomicBool::new(false),
+            connection_state: RwLock::new(ConnectionState::Connecting),
+            handshake_hash: RwLock::new(None),
+            last_pong: RwLock::new(Instant::now()),
         }
     }
 
@@ -160,6 +104,7 @@ impl RemoteInner {
         if let Err(error) = self.send_frame(ClientFrame::Grid {
             id,
             thread_id: thread_id.clone(),
+            terminal,
         }) {
             write_lock(&self.grids).remove(&id);
             return Err(error);
@@ -188,6 +133,14 @@ impl RemoteInner {
         write_lock(&self.preferences).insert(key.to_owned(), value);
     }
 
+    fn prompt_digest(&self, id: &PendingInteractionId) -> [u8; 32] {
+        let state = read_lock(&self.state);
+        match state.pending.iter().find(|pending| &pending.id == id) {
+            Some(pending) => digest_bytes(&serde_json::to_vec(pending).unwrap_or_default()),
+            None => digest_bytes(id.0.as_bytes()),
+        }
+    }
+
     fn handle_frame(&self, frame: HostFrame) {
         match frame {
             HostFrame::Reply { id, result } => {
@@ -213,7 +166,8 @@ impl RemoteInner {
                 pending,
             } => self.apply_snapshot(generation, projects, threads, environments, Some(pending)),
             HostFrame::Event(event) => self.handle_event(event),
-            HostFrame::Waiting { .. } => {}
+            HostFrame::Pong { .. } => self.touch_pong(),
+            HostFrame::PairRedeemed { .. } | HostFrame::Waiting { .. } => {}
         }
     }
 
@@ -236,16 +190,37 @@ impl RemoteInner {
                         .publish(CoreEvent::ThreadEvent { project_id, event });
                 }
             }
-            HostEvent::ScreenDirty { thread_id } => {
-                self.mark_grids_dirty(&thread_id, None);
-                self.fetch_grid(&thread_id, None);
+            HostEvent::ScreenDirty {
+                thread_id,
+                terminal,
+            } => {
+                self.mark_grids_dirty(&thread_id, terminal);
+                self.fetch_grid(&thread_id, terminal);
                 let _ = self.bus.publish(CoreEvent::ScreenDirty {
                     thread_id,
-                    extra: None,
+                    extra: terminal,
                 });
             }
             HostEvent::PendingChanged { pending } => self.apply_pending(pending),
-            HostEvent::UiJob { .. } => {}
+            HostEvent::WorkspaceDelta(delta) => self.apply_workspace_delta(&delta),
+            HostEvent::Notification(notification) => {
+                let event = match notification.kind.as_str() {
+                    "queue" => WorkspaceEvent::Queue(notification.thread_id),
+                    "automation_paused" => {
+                        WorkspaceEvent::AutomationPaused(notification.title, notification.body)
+                    }
+                    "asked" => WorkspaceEvent::Notice(notification.thread_id, NotifyReason::Asked),
+                    "failed" => {
+                        WorkspaceEvent::Notice(notification.thread_id, NotifyReason::Failed)
+                    }
+                    _ => WorkspaceEvent::Notice(notification.thread_id, NotifyReason::TurnEnded),
+                };
+                let _ = self.bus.publish(CoreEvent::Workspace(event));
+            }
+            HostEvent::PreferenceChanged(delta) => {
+                self.set_local_preference(&delta.key, delta.value);
+            }
+            HostEvent::GridUpdate(_) | HostEvent::UiJob { .. } => {}
         }
     }
 }
@@ -257,32 +232,23 @@ async fn wait_for<T>(receiver: Receiver<Result<T, OpError>>) -> Result<T, OpErro
     }
 }
 
-struct RemoteHandle {
-    inner: Arc<RemoteInner>,
-}
-
-impl Drop for RemoteHandle {
-    fn drop(&mut self) {
-        self.inner.close("the host connection was closed");
-    }
-}
-
-#[derive(Clone)]
-pub struct RemoteHostClient {
-    handle: Arc<RemoteHandle>,
-}
-
-impl fmt::Debug for RemoteHostClient {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("RemoteHostClient").finish_non_exhaustive()
-    }
+fn digest_bytes(bytes: &[u8]) -> [u8; 32] {
+    Sha256::digest(bytes).into()
 }
 
 impl RemoteHostClient {
     #[doc = "# Errors\n\nReturns an error when the target is not loopback, the connection fails, or the handshake fails."]
     pub fn connect(target: RemoteTarget) -> Result<Self, OpError> {
-        let raw = connection::open(&target)?;
-        let inner = Arc::new(RemoteInner::new(target));
+        Self::connect_with_config(target, RemoteConfig::default())
+    }
+
+    #[doc = "# Errors\n\nReturns an error when the target is not loopback, the connection fails, or the handshake fails."]
+    pub fn connect_with_config(
+        target: RemoteTarget,
+        config: RemoteConfig,
+    ) -> Result<Self, OpError> {
+        let raw = connection::open(&target, &config).map_err(connection::OpenError::into_inner)?;
+        let inner = Arc::new(RemoteInner::new(target, config));
         if let Err(error) = inner.install_connection(raw) {
             inner.close("could not start the host connection");
             return Err(error);
@@ -300,6 +266,26 @@ impl RemoteHostClient {
     #[must_use]
     pub fn subscribe_events(&self) -> CoreEventSubscription {
         self.handle.inner.bus.subscribe()
+    }
+
+    #[must_use]
+    pub fn connection_state(&self) -> ConnectionState {
+        *read_lock(&self.handle.inner.connection_state)
+    }
+
+    #[must_use]
+    pub fn handshake_hash(&self) -> Option<[u8; 32]> {
+        *read_lock(&self.handle.inner.handshake_hash)
+    }
+
+    #[must_use]
+    pub fn host_generation(&self) -> u64 {
+        read_lock(&self.handle.inner.state).host_generation
+    }
+
+    #[must_use]
+    pub fn ui_revision(&self) -> u64 {
+        read_lock(&self.handle.inner.state).ui_revision
     }
 
     pub fn dispatch(&self, op: Op, cx: &mut App) -> Task<Result<OpResult, OpError>> {
@@ -398,6 +384,18 @@ impl RemoteHostClient {
         option_id: String,
         fields: BTreeMap<String, Value>,
     ) -> Result<Receiver<Result<OpResult, OpError>>, OpError> {
+        let interaction_id = match &target {
+            AnswerTarget::Thread { interaction_id, .. }
+            | AnswerTarget::Standalone { interaction_id } => interaction_id.clone(),
+        };
+        let prompt_digest = self.handle.inner.prompt_digest(&interaction_id);
+        let fields_digest = digest_bytes(&serde_json::to_vec(&fields).unwrap_or_default());
+        let receipt = self.handle.inner.receipt(
+            interaction_id.to_string(),
+            prompt_digest,
+            option_id.clone(),
+            fields_digest,
+        );
         self.handle
             .inner
             .send_request(&self.handle.inner.replies, |id| ClientFrame::PersonAnswer {
@@ -405,6 +403,7 @@ impl RemoteHostClient {
                 target,
                 option_id,
                 fields,
+                receipt,
             })
     }
 
@@ -420,6 +419,60 @@ impl RemoteHostClient {
             Err(error) => return Task::ready(Err(error)),
         };
         cx.background_spawn(wait_for(receiver))
+    }
+
+    pub fn cancel_question(
+        &self,
+        thread_id: &ThreadId,
+        interaction_id: PendingInteractionId,
+        cx: &mut App,
+    ) -> Task<Result<OpResult, OpError>> {
+        let receiver = match self
+            .handle
+            .inner
+            .send_request(&self.handle.inner.replies, |id| {
+                ClientFrame::CancelQuestion {
+                    id,
+                    thread_id: thread_id.clone(),
+                    interaction_id,
+                }
+            }) {
+            Ok(receiver) => receiver,
+            Err(error) => return Task::ready(Err(error)),
+        };
+        cx.background_spawn(wait_for(receiver))
+    }
+
+    pub fn approve_setup(
+        &self,
+        project_id: ProjectId,
+        hash: &str,
+        run: bool,
+        cx: &mut App,
+    ) -> Task<Result<(), OpError>> {
+        let interaction_id = hash.to_owned();
+        let option_id = if run { "run" } else { "approve" }.to_owned();
+        let prompt_digest = digest_bytes(format!("setup:{project_id}:{hash}:{run}").as_bytes());
+        let fields_digest = digest_bytes(format!("{project_id}\0{hash}\0{run}").as_bytes());
+        let receipt =
+            self.handle
+                .inner
+                .receipt(interaction_id, prompt_digest, option_id, fields_digest);
+        let receiver = match self
+            .handle
+            .inner
+            .send_request(&self.handle.inner.replies, |id| ClientFrame::ApproveSetup {
+                id,
+                project_id,
+                hash: hash.to_owned(),
+                run,
+                receipt,
+            }) {
+            Ok(receiver) => receiver,
+            Err(error) => return Task::ready(Err(error)),
+        };
+        let task = cx.background_spawn(wait_for(receiver));
+        cx.background_spawn(async move { task.await.map(|_| ()) })
     }
 
     pub fn grid_snapshot(

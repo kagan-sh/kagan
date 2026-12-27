@@ -1,4 +1,4 @@
-use super::SCOPES;
+use super::state::SCOPES;
 use kg_domain::DiffScope;
 
 #[test]
