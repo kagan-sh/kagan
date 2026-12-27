@@ -1,29 +1,12 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
+use super::state::{forks_from_count, indicator, runtime_extras, visible_needs};
 use super::{RemoteHostClient, read_lock};
 use kg_domain::{
-    Environment, EnvironmentId, PendingInteraction, PendingInteractionId, Project, ProjectId,
-    Thread, ThreadActivity, ThreadId, ThreadIndicator, Visibility,
+    Environment, EnvironmentId, ExtraTerminal, Forks, PendingInteraction, PendingInteractionId,
+    Project, ProjectId, QueuedMessage, Thread, ThreadId, ThreadIndicator, ThreadRuntime,
+    ThreadStatus,
 };
-
-fn indicator(thread: &Thread, asked: bool) -> ThreadIndicator {
-    ThreadIndicator::of(
-        thread,
-        ThreadActivity {
-            busy: thread.status.live(),
-            ended: false,
-            asked,
-        },
-    )
-}
-
-fn asked(state: &super::RemoteState) -> HashSet<&ThreadId> {
-    state
-        .pending
-        .iter()
-        .map(|pending| &pending.thread_id)
-        .collect()
-}
 
 impl RemoteHostClient {
     #[must_use]
@@ -58,34 +41,37 @@ impl RemoteHostClient {
 
     #[must_use]
     pub fn needs_a_person(&self, id: &PendingInteractionId) -> bool {
-        read_lock(&self.handle.inner.state)
+        let state = read_lock(&self.handle.inner.state);
+        state
             .pending
             .iter()
             .any(|pending| &pending.id == id && pending.is_permission())
+            || state.approvals.iter().any(|approval| &approval.id == id)
     }
 
     #[must_use]
     pub fn thread_indicator(&self, thread: &Thread) -> ThreadIndicator {
-        let asked = read_lock(&self.handle.inner.state)
+        let state = read_lock(&self.handle.inner.state);
+        let asked = state
             .pending
             .iter()
             .any(|pending| pending.thread_id == thread.id);
-        indicator(thread, asked)
+        indicator(&state, thread, asked)
     }
 
     #[must_use]
     pub fn thread_indicators(&self) -> HashMap<ThreadId, ThreadIndicator> {
         let state = read_lock(&self.handle.inner.state);
-        let asked = asked(&state);
         state
             .snapshot
             .threads
             .iter()
             .map(|thread| {
-                (
-                    thread.id.clone(),
-                    indicator(thread, asked.contains(&thread.id)),
-                )
+                let asked = state
+                    .pending
+                    .iter()
+                    .any(|pending| pending.thread_id == thread.id);
+                (thread.id.clone(), indicator(&state, thread, asked))
             })
             .collect()
     }
@@ -98,26 +84,33 @@ impl RemoteHostClient {
     #[must_use]
     pub fn needs_count(&self) -> usize {
         let state = read_lock(&self.handle.inner.state);
-        let asked = asked(&state);
         state
             .snapshot
             .threads
             .iter()
             .filter(|thread| {
-                thread.archived_at.is_none()
-                    && thread.visibility == Visibility::Visible
-                    && indicator(thread, asked.contains(&thread.id)) == ThreadIndicator::Needs
+                let asked = state
+                    .pending
+                    .iter()
+                    .any(|pending| pending.thread_id == thread.id);
+                visible_needs(&state, thread, asked)
             })
             .count()
     }
 
     #[must_use]
     pub fn busy_threads(&self) -> usize {
-        read_lock(&self.handle.inner.state)
+        let state = read_lock(&self.handle.inner.state);
+        state
             .snapshot
             .threads
             .iter()
-            .filter(|thread| thread.status.live())
+            .filter(|thread| {
+                state
+                    .runtimes
+                    .get(&thread.id)
+                    .map_or(thread.status.live(), |runtime| runtime.busy)
+            })
             .count()
     }
 
@@ -129,5 +122,83 @@ impl RemoteHostClient {
             .iter()
             .filter(|thread| thread.status.running())
             .count()
+    }
+
+    #[must_use]
+    pub fn thread_state(&self, id: &ThreadId) -> Option<(ThreadStatus, bool)> {
+        let state = read_lock(&self.handle.inner.state);
+        let thread = state
+            .snapshot
+            .threads
+            .iter()
+            .find(|thread| &thread.id == id)?;
+        let busy = state
+            .runtimes
+            .get(id)
+            .map_or(thread.status.live(), |runtime| runtime.busy);
+        Some((thread.status, busy))
+    }
+
+    #[must_use]
+    pub fn runtime(&self, id: &ThreadId) -> Option<ThreadRuntime> {
+        read_lock(&self.handle.inner.state)
+            .runtimes
+            .get(id)
+            .cloned()
+    }
+
+    #[must_use]
+    pub fn forks(&self, id: &ThreadId) -> Forks {
+        let state = read_lock(&self.handle.inner.state);
+        forks_from_count(state.runtimes.get(id).map_or(0, |runtime| runtime.forks))
+    }
+
+    #[must_use]
+    pub fn queued(&self, id: &ThreadId) -> Vec<QueuedMessage> {
+        read_lock(&self.handle.inner.state)
+            .queued
+            .get(id)
+            .cloned()
+            .unwrap_or_default()
+    }
+
+    #[must_use]
+    pub fn extras(&self, id: &ThreadId) -> Option<Vec<ExtraTerminal>> {
+        read_lock(&self.handle.inner.state)
+            .runtimes
+            .get(id)
+            .map(runtime_extras)
+    }
+
+    #[must_use]
+    pub fn recovery(&self, id: &ThreadId) -> bool {
+        read_lock(&self.handle.inner.state)
+            .runtimes
+            .get(id)
+            .is_some_and(|runtime| runtime.recovery.is_some())
+    }
+
+    #[must_use]
+    pub fn resting(&self, id: &ThreadId) -> bool {
+        read_lock(&self.handle.inner.state)
+            .runtimes
+            .get(id)
+            .is_some_and(|runtime| runtime.resting)
+    }
+
+    #[must_use]
+    pub fn end_line(&self, id: &ThreadId) -> Option<String> {
+        read_lock(&self.handle.inner.state)
+            .runtimes
+            .get(id)
+            .and_then(|runtime| runtime.end_line.clone())
+    }
+
+    #[must_use]
+    pub fn stopped_line(&self, id: &ThreadId) -> Option<String> {
+        read_lock(&self.handle.inner.state)
+            .runtimes
+            .get(id)
+            .and_then(|runtime| runtime.stopped_line.clone())
     }
 }

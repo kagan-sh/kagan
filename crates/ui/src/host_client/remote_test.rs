@@ -2,25 +2,23 @@ use std::collections::BTreeMap;
 use std::io::{BufReader, Write};
 use std::sync::Arc;
 use std::sync::mpsc;
-#[cfg(unix)]
 use std::thread;
-#[cfg(unix)]
 use std::time::Duration;
 
 use gpui::{Task, TestAppContext};
-use kg_core::CoreEventItem;
+use kg_core::{Approval, CoreEventItem};
 use kg_domain::{
-    Event, EventKind, Link, Op, OpError, OpResult, PendingInteraction, PendingInteractionId,
-    PreferenceOp, ProjectId, Thread, ThreadId, ThreadIndicator, ThreadMark, ThreadNotify,
-    ThreadStatus, Timestamp, Visibility, prefs,
+    Event, EventKind, ExtraTerminal, Forks, Link, Op, OpError, OpResult, PendingInteraction,
+    PendingInteractionId, PreferenceOp, ProjectId, SavedProgram, Section, SectionId, Thread,
+    ThreadId, ThreadIndicator, ThreadMark, ThreadNotify, ThreadOp, ThreadRuntime, ThreadStatus,
+    Timestamp, Visibility, prefs,
 };
 use kg_protocol::{
-    AnswerTarget, ClientFrame, FrameResult, GridSnapshot, HostEvent, HostFrame, MAX_FRAME_BYTES,
-    read_frame_line,
+    AnswerTarget, ClientFrame, CompactGrid, CompactRow, FrameResult, GridRowDiff, GridSnapshot,
+    GridUpdate, HostEvent, HostFrame, MAX_FRAME_BYTES, StyledSpan, WorkspaceDelta, read_frame_line,
 };
 use serde_json::{Value, json};
 
-#[cfg(unix)]
 use super::support_test::handshake;
 use super::support_test::{loopback, read_frame, spawn_server, write_frame};
 use super::{HostClient, RemoteHostClient, RemoteTarget};
@@ -82,7 +80,7 @@ fn two_dispatches(cx: &mut TestAppContext) -> (OpTask, OpTask) {
     let first = cx.update(|cx| {
         HostClient::global(cx).dispatch(
             Op::Preference(PreferenceOp::Get {
-                key: prefs::DENSITY.into(),
+                key: prefs::CONFIRM_ARCHIVE.into(),
             }),
             cx,
         )
@@ -90,7 +88,7 @@ fn two_dispatches(cx: &mut TestAppContext) -> (OpTask, OpTask) {
     let second = cx.update(|cx| {
         HostClient::global(cx).dispatch(
             Op::Preference(PreferenceOp::Get {
-                key: prefs::CONFIRM_ARCHIVE.into(),
+                key: prefs::NOTIFY.into(),
             }),
             cx,
         )
@@ -686,5 +684,359 @@ fn remote_client_connects_over_unix_socket(cx: &mut TestAppContext) {
     crate::tests::kagan::wait_until(cx, |cx| {
         cx.update(|cx| HostClient::global(cx).snapshot(cx).generation == 42)
     });
+    server.join().unwrap();
+}
+
+fn grid_line(grid: &kg_core::Grid, row: usize) -> String {
+    match grid.lines.get(row) {
+        Some(line) => line.iter().map(|cell| cell.c).collect(),
+        None => String::new(),
+    }
+}
+
+fn compact_line(text: &str) -> CompactGrid {
+    CompactGrid {
+        rows: vec![CompactRow {
+            spans: vec![StyledSpan {
+                text: text.into(),
+                ..StyledSpan::default()
+            }],
+        }],
+        ..CompactGrid::default()
+    }
+}
+
+#[gpui::test]
+fn remote_client_themes_dir_is_local_and_never_panics(cx: &mut TestAppContext) {
+    let _data = setup(cx);
+    let (done_tx, done_rx) = mpsc::channel::<()>();
+    let (addr, server) = spawn_server(None, move |_, _| {
+        let _ = done_rx.recv();
+    });
+    cx.update(|cx| HostClient::connect_remote(loopback(addr, None), cx).unwrap());
+    cx.update(|cx| {
+        let themes = HostClient::global(cx).themes_dir(cx);
+        assert!(themes.is_absolute());
+        assert_eq!(
+            themes.file_name().and_then(|name| name.to_str()),
+            Some("themes")
+        );
+    });
+    done_tx.send(()).unwrap();
+    server.join().unwrap();
+}
+
+#[gpui::test]
+fn remote_client_wake_shown_dispatches_wake(cx: &mut TestAppContext) {
+    let _data = setup(cx);
+    let thread_id = ThreadId("thr_wake".into());
+    let expected = thread_id.clone();
+    let (done_tx, done_rx) = mpsc::channel::<()>();
+    let (addr, server) = spawn_server(None, move |mut stream, mut reader| {
+        let frame: ClientFrame = read_frame(&mut reader);
+        let ClientFrame::Dispatch { id, op } = frame else {
+            panic!("expected a dispatch");
+        };
+        assert_eq!(
+            *op,
+            Op::Thread(ThreadOp::Wake {
+                thread_id: expected
+            })
+        );
+        reply_done(&mut stream, id);
+        let _ = done_rx.recv();
+    });
+    cx.update(|cx| HostClient::connect_remote(loopback(addr, None), cx).unwrap());
+    let task = cx.update(|cx| HostClient::global(cx).wake_shown(&thread_id, cx));
+    cx.foreground_executor().block_test(task).unwrap();
+    done_tx.send(()).unwrap();
+    server.join().unwrap();
+}
+
+#[gpui::test]
+fn remote_client_keeps_device_local_preferences_local(cx: &mut TestAppContext) {
+    let _data = setup(cx);
+    let (done_tx, done_rx) = mpsc::channel::<()>();
+    let (addr, server) = spawn_server(None, move |mut stream, mut reader| {
+        let frame: ClientFrame = read_frame(&mut reader);
+        let ClientFrame::Dispatch { id, op } = frame else {
+            panic!("expected a dispatch");
+        };
+        let Op::Preference(PreferenceOp::Set { key, value }) = *op else {
+            panic!("expected a shared preference write");
+        };
+        assert_eq!(key, prefs::CONFIRM_ARCHIVE);
+        assert_eq!(value, json!(true));
+        write_frame(
+            &mut stream,
+            &HostFrame::Reply {
+                id,
+                result: FrameResult::Ok(Box::new(OpResult::Setting(value))),
+            },
+        );
+        let _ = done_rx.recv();
+    });
+    cx.update(|cx| HostClient::connect_remote(loopback(addr, None), cx).unwrap());
+    let set_local = cx.update(|cx| {
+        HostClient::global(cx).dispatch(
+            Op::Preference(PreferenceOp::Set {
+                key: prefs::DENSITY.into(),
+                value: json!("compact"),
+            }),
+            cx,
+        )
+    });
+    assert_eq!(
+        cx.foreground_executor().block_test(set_local).unwrap(),
+        OpResult::Setting(json!("compact"))
+    );
+    let get_local = cx.update(|cx| {
+        HostClient::global(cx).dispatch(
+            Op::Preference(PreferenceOp::Get {
+                key: prefs::DENSITY.into(),
+            }),
+            cx,
+        )
+    });
+    assert_eq!(
+        cx.foreground_executor().block_test(get_local).unwrap(),
+        OpResult::Setting(json!("compact"))
+    );
+    let set_shared = cx.update(|cx| {
+        HostClient::global(cx).dispatch(
+            Op::Preference(PreferenceOp::Set {
+                key: prefs::CONFIRM_ARCHIVE.into(),
+                value: json!(true),
+            }),
+            cx,
+        )
+    });
+    assert_eq!(
+        cx.foreground_executor().block_test(set_shared).unwrap(),
+        OpResult::Setting(json!(true))
+    );
+    done_tx.send(()).unwrap();
+    server.join().unwrap();
+}
+
+#[gpui::test]
+fn remote_client_caches_and_updates_grids(cx: &mut TestAppContext) {
+    let _data = setup(cx);
+    let thread_id = ThreadId("thr_grid_cache".into());
+    let server_thread = thread_id.clone();
+    let (done_tx, done_rx) = mpsc::channel::<()>();
+    let (addr, server) = spawn_server(None, move |mut stream, mut reader| {
+        let frame: ClientFrame = read_frame(&mut reader);
+        let ClientFrame::Grid { id, thread_id } = frame else {
+            panic!("expected a grid request");
+        };
+        assert_eq!(thread_id, server_thread);
+        write_frame(
+            &mut stream,
+            &HostFrame::Grid {
+                id,
+                grid: Some(GridSnapshot::default()),
+            },
+        );
+        let _ = done_rx.recv();
+    });
+    let remote = RemoteHostClient::connect(loopback(addr, None)).unwrap();
+    cx.update(|cx| HostClient::install_remote(remote.clone(), cx));
+    cx.update(|cx| {
+        let client = HostClient::global(cx);
+        assert!(client.grid(&thread_id, None, cx).is_none());
+    });
+    crate::tests::kagan::wait_until(cx, |cx| {
+        cx.update(|cx| HostClient::global(cx).grid(&thread_id, None, cx).is_some())
+    });
+    remote.apply_compact_grid(&thread_id, None, &compact_line("hello"));
+    let grid = remote.grid(&thread_id, None).expect("cached grid");
+    assert_eq!(grid_line(&grid, 0), "hello");
+    let update = GridUpdate {
+        rows: vec![GridRowDiff {
+            row: 0,
+            spans: vec![StyledSpan {
+                text: "bye".into(),
+                ..StyledSpan::default()
+            }],
+        }],
+        ..GridUpdate::default()
+    };
+    remote.apply_grid_update(&thread_id, None, &update);
+    cx.update(|cx| {
+        let client = HostClient::global(cx);
+        let grid = client.grid(&thread_id, None, cx).expect("updated grid");
+        assert_eq!(grid_line(&grid, 0), "bye");
+    });
+    remote.apply_compact_grid(&thread_id, Some(2), &compact_line("extra"));
+    assert_eq!(
+        grid_line(&remote.grid(&thread_id, Some(2)).unwrap(), 0),
+        "extra"
+    );
+    assert!(remote.grid(&thread_id, Some(1)).is_none());
+    done_tx.send(()).unwrap();
+    server.join().unwrap();
+}
+
+#[gpui::test]
+fn remote_client_reads_cached_runtime_state(cx: &mut TestAppContext) {
+    let _data = setup(cx);
+    let thread_id = ThreadId("thr_runtime".into());
+    let (done_tx, done_rx) = mpsc::channel::<()>();
+    let (addr, server) = spawn_server(None, move |mut stream, _reader| {
+        write_frame(
+            &mut stream,
+            &snapshot(1, vec![sample_thread("thr_runtime", "prj")], Vec::new()),
+        );
+        let _ = done_rx.recv();
+    });
+    let remote = RemoteHostClient::connect(loopback(addr, None)).unwrap();
+    cx.update(|cx| HostClient::install_remote(remote.clone(), cx));
+    crate::tests::kagan::wait_until(cx, |cx| {
+        cx.update(|cx| HostClient::global(cx).snapshot(cx).generation == 1)
+    });
+    let runtime = ThreadRuntime {
+        busy: true,
+        resting: true,
+        ended: true,
+        recovery: Some("recover".into()),
+        end_line: Some("ended".into()),
+        stopped_line: Some("stopped".into()),
+        queued: 2,
+        extras: vec![4],
+        forks: 3,
+    };
+    remote.apply_thread_runtime(&thread_id, runtime.clone());
+    cx.update(|cx| {
+        let client = HostClient::global(cx);
+        assert_eq!(remote.thread_runtime(&thread_id), Some(runtime));
+        assert_eq!(
+            client.thread_state(&thread_id, cx),
+            Some((ThreadStatus::Idle, true))
+        );
+        assert!(client.resting(&thread_id, cx));
+        assert!(client.recovery(&thread_id, cx));
+        assert_eq!(client.end_line(&thread_id, cx).as_deref(), Some("ended"));
+        assert_eq!(
+            client.stopped_line(&thread_id, cx).as_deref(),
+            Some("stopped")
+        );
+        assert_eq!(client.queued(&thread_id, cx).len(), 2);
+        assert_eq!(
+            client.extras(&thread_id, cx),
+            Some(vec![ExtraTerminal {
+                number: 4,
+                title: None,
+            }])
+        );
+        assert!(matches!(
+            client.forks(&thread_id, cx),
+            Forks::Session { before } if before.len() == 3
+        ));
+        let thread = client.thread(&thread_id, cx).expect("thread");
+        assert_eq!(client.thread_indicator(&thread, cx), ThreadIndicator::Idle);
+    });
+    remote.apply_thread_runtime(
+        &thread_id,
+        ThreadRuntime {
+            busy: false,
+            resting: false,
+            ended: true,
+            ..ThreadRuntime::default()
+        },
+    );
+    cx.update(|cx| {
+        let client = HostClient::global(cx);
+        let thread = client.thread(&thread_id, cx).expect("thread");
+        assert_eq!(client.thread_indicator(&thread, cx), ThreadIndicator::Ended);
+    });
+    done_tx.send(()).unwrap();
+    server.join().unwrap();
+}
+
+#[gpui::test]
+fn remote_client_applies_workspace_deltas_and_approvals(cx: &mut TestAppContext) {
+    let _data = setup(cx);
+    let (done_tx, done_rx) = mpsc::channel::<()>();
+    let (addr, server) = spawn_server(None, move |mut stream, _reader| {
+        write_frame(&mut stream, &snapshot(1, Vec::new(), Vec::new()));
+        let _ = done_rx.recv();
+    });
+    let remote = RemoteHostClient::connect(loopback(addr, None)).unwrap();
+    cx.update(|cx| HostClient::install_remote(remote.clone(), cx));
+    crate::tests::kagan::wait_until(cx, |cx| {
+        cx.update(|cx| HostClient::global(cx).snapshot(cx).generation == 1)
+    });
+    let delta = WorkspaceDelta {
+        generation: 2,
+        upserted_sections: vec![Section {
+            id: SectionId("sec_one".into()),
+            name: "One".into(),
+        }],
+        upserted_saved_programs: vec![SavedProgram {
+            name: "agent".into(),
+            line: "claude --acp".into(),
+            pinned: false,
+            acp: true,
+            icon: None,
+        }],
+        ..WorkspaceDelta::default()
+    };
+    remote.apply_workspace_delta(&delta);
+    let approval_id = PendingInteractionId("approval_one".into());
+    remote.apply_approvals(vec![Approval {
+        id: approval_id.clone(),
+        title: "Allow?".into(),
+        detail: None,
+        options: Vec::new(),
+    }]);
+    cx.update(|cx| {
+        let client = HostClient::global(cx);
+        let snapshot = client.snapshot(cx);
+        assert_eq!(snapshot.generation, 3);
+        assert_eq!(snapshot.sections.len(), 1);
+        assert_eq!(snapshot.saved_programs.len(), 1);
+        assert!(client.is_saved_acp("claude --acp", cx));
+        assert_eq!(client.sidebar(cx).sections.len(), 1);
+        assert_eq!(client.approvals(cx).len(), 1);
+        assert!(client.needs_a_person(&approval_id, cx));
+    });
+    done_tx.send(()).unwrap();
+    server.join().unwrap();
+}
+
+#[gpui::test]
+fn remote_client_reconnects_and_resyncs(cx: &mut TestAppContext) {
+    let _data = setup(cx);
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    let (done_tx, done_rx) = mpsc::channel::<()>();
+    let server = thread::spawn(move || {
+        for generation in [1u64, 2u64] {
+            let (stream, _) = listener.accept().unwrap();
+            stream
+                .set_read_timeout(Some(Duration::from_secs(10)))
+                .unwrap();
+            let mut writer = stream.try_clone().unwrap();
+            let mut reader = BufReader::new(stream.try_clone().unwrap());
+            handshake(&mut reader, &mut writer, None);
+            write_frame(
+                &mut writer,
+                &snapshot(
+                    generation,
+                    vec![sample_thread("thr_resync", "prj")],
+                    Vec::new(),
+                ),
+            );
+            if generation == 2 {
+                let _ = done_rx.recv();
+            }
+        }
+    });
+    cx.update(|cx| HostClient::connect_remote(loopback(addr, None), cx).unwrap());
+    crate::tests::kagan::wait_until(cx, |cx| {
+        cx.update(|cx| HostClient::global(cx).snapshot(cx).generation == 2)
+    });
+    done_tx.send(()).unwrap();
     server.join().unwrap();
 }

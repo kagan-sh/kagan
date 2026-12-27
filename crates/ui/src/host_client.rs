@@ -1,17 +1,12 @@
-use std::collections::{BTreeMap, HashMap};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use gpui::{App, AppContext as _, Context, Entity, Global, Subscription, Task, Window};
 use kg_core::{
-    Approval, CoreEventSubscription, Grid, UiDispatch, WorkspaceEvent, WorkspaceHandle,
-    WorkspaceSnapshot,
+    CoreEventSubscription, Grid, UiDispatch, WorkspaceEvent, WorkspaceHandle, WorkspaceSnapshot,
 };
-use kg_domain::{
-    Environment, EnvironmentId, ExtraTerminal, Forks, Keymap, Op, OpError, OpResult,
-    PendingInteraction, PendingInteractionId, Project, ProjectId, QueuedMessage, Sidebar, Thread,
-    ThreadId, ThreadIndicator, ThreadStatus, Timestamp,
-};
+use kg_domain::{Keymap, Op, OpError, OpResult, PendingInteractionId, ProjectId, ThreadId};
 use kg_protocol::GridSnapshot;
 use serde_json::Value;
 
@@ -21,6 +16,7 @@ mod remote;
 mod remote_test;
 #[cfg(test)]
 mod support_test;
+mod views;
 
 use events::HostEvents;
 pub use remote::{RemoteHostClient, RemoteTarget};
@@ -157,7 +153,7 @@ impl HostClient {
     pub fn wake_shown(&self, id: &ThreadId, cx: &mut App) -> Task<Result<(), OpError>> {
         match &self.transport {
             HostTransport::InProcess(workspace) => self.relay(workspace.wake_shown(id), cx),
-            HostTransport::Remote(_) => Task::ready(Ok(())),
+            HostTransport::Remote(remote) => remote.wake_shown(id, cx),
         }
     }
 
@@ -233,7 +229,7 @@ impl HostClient {
                 .read(|workspace, _| workspace.grid(thread_id, terminal))
                 .ok()
                 .flatten(),
-            HostTransport::Remote(_) => None,
+            HostTransport::Remote(remote) => remote.grid(thread_id, terminal),
         }
     }
 
@@ -298,203 +294,6 @@ impl HostClient {
     }
 
     #[must_use]
-    pub fn approvals(&self, _cx: &App) -> Vec<Approval> {
-        match &self.transport {
-            HostTransport::InProcess(workspace) => workspace
-                .read(|workspace, _| workspace.approvals().cloned().collect())
-                .unwrap_or_default(),
-            HostTransport::Remote(_) => Vec::new(),
-        }
-    }
-
-    #[must_use]
-    pub fn needs_a_person(&self, id: &PendingInteractionId, _cx: &App) -> bool {
-        match &self.transport {
-            HostTransport::InProcess(workspace) => workspace
-                .read(|workspace, _| workspace.needs_a_person(id))
-                .unwrap_or(false),
-            HostTransport::Remote(remote) => remote.needs_a_person(id),
-        }
-    }
-
-    #[must_use]
-    pub fn thread(&self, id: &ThreadId, _cx: &App) -> Option<Thread> {
-        match &self.transport {
-            HostTransport::InProcess(workspace) => workspace
-                .read(|workspace, _| workspace.thread(id).map(|thread| thread.record().clone()))
-                .ok()
-                .flatten(),
-            HostTransport::Remote(remote) => remote.thread(id),
-        }
-    }
-
-    #[must_use]
-    pub fn thread_records(&self, _cx: &App) -> Vec<Thread> {
-        match &self.transport {
-            HostTransport::InProcess(workspace) => workspace
-                .read(|workspace, _| workspace.thread_records())
-                .unwrap_or_default(),
-            HostTransport::Remote(remote) => remote.snapshot().threads.clone(),
-        }
-    }
-
-    #[doc = "# Panics\n\nPanics when the workspace has closed."]
-    pub fn active_pending_interactions(
-        &self,
-        cx: &mut App,
-    ) -> Task<Option<Vec<PendingInteraction>>> {
-        match &self.transport {
-            HostTransport::InProcess(workspace) => {
-                let pending =
-                    match workspace.read(|workspace, _| workspace.active_pending_interactions()) {
-                        Ok(pending) => pending,
-                        Err(error) => panic!("workspace closed: {error}"),
-                    };
-                cx.background_spawn(pending)
-            }
-            HostTransport::Remote(remote) => Task::ready(Some(remote.pending_interactions())),
-        }
-    }
-
-    #[must_use]
-    pub fn extras(&self, id: &ThreadId, _cx: &App) -> Option<Vec<ExtraTerminal>> {
-        match &self.transport {
-            HostTransport::InProcess(workspace) => {
-                workspace.read(|workspace, _| workspace.extras(id)).ok()
-            }
-            HostTransport::Remote(_) => None,
-        }
-    }
-
-    #[must_use]
-    pub fn project(&self, id: &ProjectId, _cx: &App) -> Option<Project> {
-        match &self.transport {
-            HostTransport::InProcess(workspace) => workspace
-                .read(|workspace, _| {
-                    workspace
-                        .project(id)
-                        .map(|project| project.record().clone())
-                })
-                .ok()
-                .flatten(),
-            HostTransport::Remote(remote) => remote.project(id),
-        }
-    }
-
-    #[must_use]
-    pub fn environment(&self, id: &EnvironmentId, _cx: &App) -> Option<Environment> {
-        match &self.transport {
-            HostTransport::InProcess(workspace) => workspace
-                .read(|workspace, _| {
-                    workspace
-                        .environment(id)
-                        .map(|environment| environment.record().clone())
-                })
-                .ok()
-                .flatten(),
-            HostTransport::Remote(remote) => remote.environment(id),
-        }
-    }
-
-    #[must_use]
-    pub fn sidebar(&self, _cx: &App) -> Sidebar {
-        match &self.transport {
-            HostTransport::InProcess(workspace) => workspace
-                .read(|workspace, _| workspace.sidebar())
-                .unwrap_or_else(|_| Sidebar::new(Vec::new(), Vec::new(), Vec::new())),
-            HostTransport::Remote(remote) => {
-                let snapshot = remote.snapshot();
-                Sidebar::new(
-                    snapshot.projects.clone(),
-                    snapshot.sections.clone(),
-                    snapshot.threads.clone(),
-                )
-            }
-        }
-    }
-
-    #[must_use]
-    pub fn thread_state(&self, id: &ThreadId, _cx: &App) -> Option<(ThreadStatus, bool)> {
-        match &self.transport {
-            HostTransport::InProcess(workspace) => workspace
-                .read(|workspace, _| {
-                    workspace
-                        .thread(id)
-                        .map(|thread| (thread.record().status, thread.busy()))
-                })
-                .ok()
-                .flatten(),
-            HostTransport::Remote(remote) => remote
-                .thread(id)
-                .map(|thread| (thread.status, thread.status.live())),
-        }
-    }
-
-    #[must_use]
-    pub fn forks(&self, id: &ThreadId, _cx: &App) -> Forks {
-        match &self.transport {
-            HostTransport::InProcess(workspace) => workspace
-                .read(|workspace, _| {
-                    workspace
-                        .thread(id)
-                        .map_or(Forks::None, |thread| thread.forks().clone())
-                })
-                .unwrap_or(Forks::None),
-            HostTransport::Remote(_) => Forks::None,
-        }
-    }
-
-    #[must_use]
-    pub fn queued(&self, id: &ThreadId, _cx: &App) -> Vec<QueuedMessage> {
-        match &self.transport {
-            HostTransport::InProcess(workspace) => workspace
-                .read(|workspace, _| workspace.queued(id).to_vec())
-                .unwrap_or_default(),
-            HostTransport::Remote(_) => Vec::new(),
-        }
-    }
-
-    #[must_use]
-    pub fn clock_now(&self, _cx: &App) -> Timestamp {
-        match &self.transport {
-            HostTransport::InProcess(workspace) => workspace
-                .read(|workspace, _| workspace.clock_now())
-                .unwrap_or(Timestamp(0)),
-            HostTransport::Remote(_) => Timestamp(kg_domain::unix_now().saturating_mul(1000)),
-        }
-    }
-
-    #[must_use]
-    pub fn needs_count(&self, _cx: &App) -> usize {
-        match &self.transport {
-            HostTransport::InProcess(workspace) => workspace
-                .read(|workspace, _| workspace.needs_count())
-                .unwrap_or(0),
-            HostTransport::Remote(remote) => remote.needs_count(),
-        }
-    }
-
-    #[must_use]
-    pub fn busy_threads(&self, _cx: &App) -> usize {
-        match &self.transport {
-            HostTransport::InProcess(workspace) => workspace
-                .read(|workspace, _| workspace.busy_threads())
-                .unwrap_or(0),
-            HostTransport::Remote(remote) => remote.busy_threads(),
-        }
-    }
-
-    #[must_use]
-    pub fn running_programs(&self, _cx: &App) -> usize {
-        match &self.transport {
-            HostTransport::InProcess(workspace) => workspace
-                .read(|workspace, _| workspace.running_programs())
-                .unwrap_or(0),
-            HostTransport::Remote(remote) => remote.running_programs(),
-        }
-    }
-
-    #[must_use]
     pub fn freeing_space(&self, _cx: &App) -> Option<bool> {
         match &self.transport {
             HostTransport::InProcess(workspace) => workspace
@@ -517,6 +316,9 @@ impl HostClient {
     #[doc = "# Panics\n\nPanics when the workspace is not open."]
     #[must_use]
     pub fn themes_dir(&self, cx: &App) -> PathBuf {
+        if let HostTransport::Remote(remote) = &self.transport {
+            return remote.themes_dir();
+        }
         match self.data_dir(cx) {
             Some(data) => data.join("themes"),
             None => panic!("the workspace is open"),
@@ -616,7 +418,7 @@ impl HostClient {
             HostTransport::InProcess(workspace) => workspace
                 .read(|workspace, _| workspace.recovery(id))
                 .unwrap_or(false),
-            HostTransport::Remote(_) => false,
+            HostTransport::Remote(remote) => remote.recovery(id),
         }
     }
 
@@ -626,7 +428,7 @@ impl HostClient {
             HostTransport::InProcess(workspace) => workspace
                 .read(|workspace, _| workspace.is_resting(id))
                 .unwrap_or(false),
-            HostTransport::Remote(_) => false,
+            HostTransport::Remote(remote) => remote.resting(id),
         }
     }
 
@@ -637,7 +439,7 @@ impl HostClient {
                 .read(|workspace, _| workspace.end_line(id))
                 .ok()
                 .flatten(),
-            HostTransport::Remote(_) => None,
+            HostTransport::Remote(remote) => remote.end_line(id),
         }
     }
 
@@ -648,27 +450,7 @@ impl HostClient {
                 .read(|workspace, _| workspace.stopped_line(id))
                 .ok()
                 .flatten(),
-            HostTransport::Remote(_) => None,
-        }
-    }
-
-    #[must_use]
-    pub fn thread_indicator(&self, thread: &Thread, _cx: &App) -> ThreadIndicator {
-        match &self.transport {
-            HostTransport::InProcess(workspace) => workspace
-                .read(|workspace, _| workspace.thread_indicator(thread))
-                .unwrap_or(ThreadIndicator::Needs),
-            HostTransport::Remote(remote) => remote.thread_indicator(thread),
-        }
-    }
-
-    #[must_use]
-    pub fn thread_indicators(&self, _cx: &App) -> HashMap<ThreadId, ThreadIndicator> {
-        match &self.transport {
-            HostTransport::InProcess(workspace) => workspace
-                .read(|workspace, _| workspace.thread_indicators())
-                .unwrap_or_default(),
-            HostTransport::Remote(remote) => remote.thread_indicators(),
+            HostTransport::Remote(remote) => remote.stopped_line(id),
         }
     }
 
