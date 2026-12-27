@@ -572,18 +572,7 @@ fn remote_client_roundtrips_grid_snapshot(cx: &mut TestAppContext) {
     let server_thread = thread_id.clone();
     let server_grid = expected.clone();
     let (addr, server) = spawn_server(None, move |mut stream, mut reader| {
-        let frame: ClientFrame = read_frame(&mut reader);
-        let ClientFrame::Grid { id, thread_id, .. } = frame else {
-            panic!("expected a grid request");
-        };
-        assert_eq!(thread_id, server_thread);
-        write_frame(
-            &mut stream,
-            &HostFrame::Grid {
-                id,
-                grid: Some(server_grid),
-            },
-        );
+        reply_grid(&mut stream, &mut reader, &server_thread, server_grid);
     });
     cx.update(|cx| HostClient::connect_remote(loopback(addr, None), cx).unwrap());
     let task = cx.update(|cx| HostClient::global(cx).grid_snapshot(&thread_id, cx));
@@ -842,6 +831,42 @@ fn remote_client_keeps_device_local_preferences_local(cx: &mut TestAppContext) {
     server.join().unwrap();
 }
 
+fn reply_grid(
+    stream: &mut std::net::TcpStream,
+    reader: &mut BufReader<std::net::TcpStream>,
+    expected_thread: &ThreadId,
+    grid: GridSnapshot,
+) {
+    let frame: ClientFrame = read_frame(reader);
+    let ClientFrame::Grid { id, thread_id, .. } = frame else {
+        panic!("expected a grid request");
+    };
+    assert_eq!(&thread_id, expected_thread);
+    write_frame(
+        stream,
+        &HostFrame::Grid {
+            id,
+            grid: Some(grid),
+        },
+    );
+}
+
+fn accept_pair(
+    listener: &TcpListener,
+) -> (
+    std::net::TcpStream,
+    std::net::TcpStream,
+    BufReader<std::net::TcpStream>,
+) {
+    let (stream, _) = listener.accept().unwrap();
+    stream
+        .set_read_timeout(Some(Duration::from_secs(10)))
+        .unwrap();
+    let writer = stream.try_clone().unwrap();
+    let reader = BufReader::new(stream.try_clone().unwrap());
+    (stream, writer, reader)
+}
+
 #[gpui::test]
 fn remote_client_caches_and_updates_grids(cx: &mut TestAppContext) {
     let _data = setup(cx);
@@ -849,17 +874,11 @@ fn remote_client_caches_and_updates_grids(cx: &mut TestAppContext) {
     let server_thread = thread_id.clone();
     let (done_tx, done_rx) = mpsc::channel::<()>();
     let (addr, server) = spawn_server(None, move |mut stream, mut reader| {
-        let frame: ClientFrame = read_frame(&mut reader);
-        let ClientFrame::Grid { id, thread_id, .. } = frame else {
-            panic!("expected a grid request");
-        };
-        assert_eq!(thread_id, server_thread);
-        write_frame(
+        reply_grid(
             &mut stream,
-            &HostFrame::Grid {
-                id,
-                grid: Some(GridSnapshot::default()),
-            },
+            &mut reader,
+            &server_thread,
+            GridSnapshot::default(),
         );
         let _ = done_rx.recv();
     });
@@ -1128,12 +1147,7 @@ fn remote_client_reconnects_and_resyncs(cx: &mut TestAppContext) {
     let (done_tx, done_rx) = mpsc::channel::<()>();
     let server = thread::spawn(move || {
         for generation in [1u64, 2u64] {
-            let (stream, _) = listener.accept().unwrap();
-            stream
-                .set_read_timeout(Some(Duration::from_secs(10)))
-                .unwrap();
-            let mut writer = stream.try_clone().unwrap();
-            let mut reader = BufReader::new(stream.try_clone().unwrap());
+            let (_stream, mut writer, mut reader) = accept_pair(&listener);
             handshake(&mut reader, &mut writer, None);
             write_frame(
                 &mut writer,
@@ -1281,23 +1295,13 @@ fn remote_client_stops_reconnecting_on_auth_failure(cx: &mut TestAppContext) {
     let extra = Arc::new(AtomicUsize::new(0));
     let extra_server = Arc::clone(&extra);
     let server = thread::spawn(move || {
-        let (stream, _) = listener.accept().unwrap();
-        stream
-            .set_read_timeout(Some(Duration::from_secs(10)))
-            .unwrap();
-        let mut writer = stream.try_clone().unwrap();
-        let mut reader = BufReader::new(stream.try_clone().unwrap());
+        let (stream, mut writer, mut reader) = accept_pair(&listener);
         handshake(&mut reader, &mut writer, None);
         write_frame(&mut writer, &snapshot(1, Vec::new(), Vec::new()));
         drop(writer);
         drop(reader);
         drop(stream);
-        let (stream, _) = listener.accept().unwrap();
-        stream
-            .set_read_timeout(Some(Duration::from_secs(10)))
-            .unwrap();
-        let mut writer = stream.try_clone().unwrap();
-        let mut reader = BufReader::new(stream.try_clone().unwrap());
+        let (stream, mut writer, mut reader) = accept_pair(&listener);
         let _hello: ClientHello = read_frame(&mut reader);
         write_frame(
             &mut writer,

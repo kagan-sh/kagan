@@ -10,14 +10,13 @@ use std::time::{Duration, Instant};
 use async_channel::Receiver;
 use kg_domain::OpError;
 use kg_protocol::{
-    Capabilities, ClientFrame, ClientHello, ClientRole, FrameReader, HostFrame, MAX_FRAME_BYTES,
-    PROTOCOL_VERSION, decode_line, write_frame_line,
+    Capabilities, ClientFrame, ClientHello, ClientRole, FrameReader, MAX_FRAME_BYTES,
+    PROTOCOL_VERSION, write_frame_line,
 };
 
 pub(super) use super::noise::OpenError;
 use super::noise::{
-    NoiseEvent, NoiseRunner, NoiseTransport, Stream, is_timeout, open_noise, parse_server_hello,
-    spawn_named,
+    NoiseEvent, NoiseRunner, NoiseTransport, Stream, open_noise, parse_server_hello, spawn_named,
 };
 use super::types::{
     Connection, ConnectionState, OUTBOUND, RemoteConfig, RemoteInner, RemoteTarget, write_lock,
@@ -429,32 +428,12 @@ impl Reader {
             if !self.inner.link_is_current(self.link) {
                 return;
             }
-            match self.frames.read_line(&mut self.source) {
-                Ok(Some(line)) => match decode_line::<HostFrame>(&line) {
-                    Ok(frame) => self.inner.handle_frame(frame),
-                    Err(error) => {
-                        self.inner.disconnected(
-                            self.link,
-                            &format!("the host sent an invalid frame: {error}"),
-                        );
-                        return;
-                    }
-                },
-                Ok(None) => {
-                    self.inner
-                        .disconnected(self.link, "the host closed the connection");
-                    return;
-                }
-                Err(error) if is_timeout(&error) => {
-                    if self.inner.closed.load(Ordering::Acquire) {
-                        return;
-                    }
-                }
-                Err(error) => {
-                    self.inner
-                        .disconnected(self.link, &format!("could not read from the host: {error}"));
-                    return;
-                }
+            if !super::noise::deliver_read_result(
+                &self.inner,
+                self.link,
+                self.frames.read_line(&mut self.source),
+            ) {
+                return;
             }
         }
     }

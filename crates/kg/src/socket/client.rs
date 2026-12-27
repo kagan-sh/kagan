@@ -219,7 +219,8 @@ impl Client {
         let handshake_hash = noise.handshake_hash();
         let device_id = device.device_id();
         let payload = redeem_payload(&handshake_hash, &uri.ticket, &device_id, label);
-        let signature = kg_domain::hex::encode(&device.sign(Domain::PairRedeem, &payload));
+        let signature =
+            kg_domain::hex::encode(&device.keypair().sign(Domain::PairRedeem, &payload));
         let frame = ClientFrame::PairRedeem {
             id: 1,
             ticket: uri.ticket.clone(),

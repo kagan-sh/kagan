@@ -375,6 +375,34 @@ pub(super) fn spawn_named(name: &str, run: impl FnOnce() + Send + 'static) -> io
         .map(|_| ())
 }
 
+pub(super) fn deliver_read_result(
+    inner: &Arc<RemoteInner>,
+    link: u64,
+    read: io::Result<Option<String>>,
+) -> bool {
+    match read {
+        Ok(Some(raw)) => match decode_line::<HostFrame>(&raw) {
+            Ok(frame) => {
+                inner.handle_frame(frame);
+                true
+            }
+            Err(error) => {
+                inner.disconnected(link, &format!("the host sent an invalid frame: {error}"));
+                false
+            }
+        },
+        Ok(None) => {
+            inner.disconnected(link, "the host closed the connection");
+            false
+        }
+        Err(error) if is_timeout(&error) => !inner.closed.load(Ordering::Acquire),
+        Err(error) => {
+            inner.disconnected(link, &format!("could not read from the host: {error}"));
+            false
+        }
+    }
+}
+
 pub(super) fn is_timeout(error: &io::Error) -> bool {
     matches!(
         error.kind(),
@@ -410,30 +438,8 @@ impl NoiseRunner {
                     if self.pending.load(Ordering::Acquire) == 0 {
                         continue;
                     }
-                    match self.stream.read_frame_line() {
-                        Ok(Some(line)) => match decode_line::<HostFrame>(&line) {
-                            Ok(frame) => self.inner.handle_frame(frame),
-                            Err(error) => {
-                                self.inner.disconnected(
-                                    self.link,
-                                    &format!("the host sent an invalid frame: {error}"),
-                                );
-                                return;
-                            }
-                        },
-                        Ok(None) => {
-                            self.inner
-                                .disconnected(self.link, "the host closed the connection");
-                            return;
-                        }
-                        Err(error) if is_timeout(&error) => {}
-                        Err(error) => {
-                            self.inner.disconnected(
-                                self.link,
-                                &format!("could not read from the host: {error}"),
-                            );
-                            return;
-                        }
+                    if !deliver_read_result(&self.inner, self.link, self.stream.read_frame_line()) {
+                        return;
                     }
                 }
                 Err(_) => return,

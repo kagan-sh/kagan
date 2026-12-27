@@ -876,13 +876,7 @@ fn redeeming_frame(
     }
 }
 
-fn paired_ui(
-    addr: SocketAddr,
-    auth: &HostAuth,
-    key: &SigningKeypair,
-) -> (NoiseStream<TcpStream>, ServerHello, [u8; 32]) {
-    let mut stream = noise_ik(addr, key, &auth.identity().verifying_key());
-    let hash = stream.handshake_hash();
+fn send_ui_hello(stream: &mut NoiseStream<TcpStream>) -> String {
     stream
         .write_frame_line(&ClientHello {
             protocol: PROTOCOL_VERSION,
@@ -892,7 +886,17 @@ fn paired_ui(
             capabilities: Capabilities::default(),
         })
         .unwrap();
-    let line = stream.read_frame_line().unwrap().unwrap();
+    stream.read_frame_line().unwrap().unwrap()
+}
+
+fn paired_ui(
+    addr: SocketAddr,
+    auth: &HostAuth,
+    key: &SigningKeypair,
+) -> (NoiseStream<TcpStream>, ServerHello, [u8; 32]) {
+    let mut stream = noise_ik(addr, key, &auth.identity().verifying_key());
+    let hash = stream.handshake_hash();
+    let line = send_ui_hello(&mut stream);
     let hello: ServerHello = decode_line(&line).unwrap();
     (stream, hello, hash)
 }
@@ -1012,16 +1016,7 @@ fn tampering_with_the_paired_store_does_not_grant_auth() {
             .is_some()
     );
     let mut stream = noise_ik(addr, &attacker, &auth.identity().verifying_key());
-    stream
-        .write_frame_line(&ClientHello {
-            protocol: PROTOCOL_VERSION,
-            role: ClientRole::Ui,
-            token: None,
-            client: "kg-test".into(),
-            capabilities: Capabilities::default(),
-        })
-        .unwrap();
-    let line = stream.read_frame_line().unwrap().unwrap();
+    let line = send_ui_hello(&mut stream);
     let error: OpError = decode_line(&line).unwrap();
     assert!(matches!(error, OpError::Invalid(_)));
     assert!(HostAuth::load_or_create(dir.path().to_path_buf()).is_err());
@@ -1271,6 +1266,19 @@ fn approval_receipts_cover_setup_approvals() {
     drop(dir);
 }
 
+fn send_and_reply(
+    stream: &mut NoiseStream<TcpStream>,
+    frame: &ClientFrame,
+) -> Result<Box<OpResult>, OpError> {
+    stream.write_frame_line(frame).unwrap();
+    let HostFrame::Reply { result, .. } =
+        decode_line(&stream.read_frame_line().unwrap().unwrap()).unwrap()
+    else {
+        panic!("expected a reply");
+    };
+    result.into()
+}
+
 #[test]
 fn approval_receipts_cannot_be_replayed_or_omitted_for_person_answers() {
     let (dir, auth) = auth_dir();
@@ -1281,8 +1289,9 @@ fn approval_receipts_cannot_be_replayed_or_omitted_for_person_answers() {
     let host_id = auth.host_id();
     let declined = receipt_for(&key, host_id, hash, "appr_1", "decline");
     for (id, interaction, option) in [(1, "appr_2", "decline"), (2, "appr_1", "approve")] {
-        paired
-            .write_frame_line(&ClientFrame::PersonAnswer {
+        let result = send_and_reply(
+            &mut paired,
+            &ClientFrame::PersonAnswer {
                 id,
                 target: AnswerTarget::Standalone {
                     interaction_id: PendingInteractionId(interaction.into()),
@@ -1290,21 +1299,16 @@ fn approval_receipts_cannot_be_replayed_or_omitted_for_person_answers() {
                 option_id: option.into(),
                 fields: BTreeMap::new(),
                 receipt: Some(declined.clone()),
-            })
-            .unwrap();
-        let HostFrame::Reply { result, .. } =
-            decode_line(&paired.read_frame_line().unwrap().unwrap()).unwrap()
-        else {
-            panic!("expected a reply");
-        };
-        let result: Result<Box<OpResult>, OpError> = result.into();
+            },
+        );
         assert!(
             matches!(&result, Err(OpError::Invalid(message)) if message.contains("approval receipt")),
             "{result:?}"
         );
     }
-    paired
-        .write_frame_line(&ClientFrame::PersonAnswer {
+    let result = send_and_reply(
+        &mut paired,
+        &ClientFrame::PersonAnswer {
             id: 3,
             target: AnswerTarget::Standalone {
                 interaction_id: PendingInteractionId("appr_1".into()),
@@ -1312,18 +1316,13 @@ fn approval_receipts_cannot_be_replayed_or_omitted_for_person_answers() {
             option_id: "decline".into(),
             fields: BTreeMap::new(),
             receipt: Some(declined),
-        })
-        .unwrap();
-    let HostFrame::Reply { result, .. } =
-        decode_line(&paired.read_frame_line().unwrap().unwrap()).unwrap()
-    else {
-        panic!("expected a reply");
-    };
-    let result: Result<Box<OpResult>, OpError> = result.into();
+        },
+    );
     assert_eq!(result, Ok(Box::new(OpResult::Done)));
 
-    paired
-        .write_frame_line(&ClientFrame::PersonAnswer {
+    let result = send_and_reply(
+        &mut paired,
+        &ClientFrame::PersonAnswer {
             id: 4,
             target: AnswerTarget::Standalone {
                 interaction_id: PendingInteractionId("appr_1".into()),
@@ -1331,14 +1330,8 @@ fn approval_receipts_cannot_be_replayed_or_omitted_for_person_answers() {
             option_id: "approve".into(),
             fields: BTreeMap::new(),
             receipt: None,
-        })
-        .unwrap();
-    let HostFrame::Reply { result, .. } =
-        decode_line(&paired.read_frame_line().unwrap().unwrap()).unwrap()
-    else {
-        panic!("expected a reply");
-    };
-    let result: Result<Box<OpResult>, OpError> = result.into();
+        },
+    );
     assert!(
         matches!(&result, Err(OpError::Invalid(message)) if message.contains("requires an approval receipt")),
         "{result:?}"
@@ -1364,41 +1357,31 @@ fn approval_receipts_cannot_be_replayed_or_omitted_for_setup_approvals() {
         (6, "p1", "def", true),
         (7, "p1", "abc", false),
     ] {
-        paired
-            .write_frame_line(&ClientFrame::ApproveSetup {
+        let result = send_and_reply(
+            &mut paired,
+            &ClientFrame::ApproveSetup {
                 id,
                 project_id: ProjectId(project.into()),
                 hash: setup_hash.into(),
                 run,
                 receipt: Some(setup.clone()),
-            })
-            .unwrap();
-        let HostFrame::Reply { result, .. } =
-            decode_line(&paired.read_frame_line().unwrap().unwrap()).unwrap()
-        else {
-            panic!("expected a reply");
-        };
-        let result: Result<Box<OpResult>, OpError> = result.into();
+            },
+        );
         assert!(
             matches!(&result, Err(OpError::Invalid(message)) if message.contains("approval receipt")),
             "{result:?}"
         );
     }
-    paired
-        .write_frame_line(&ClientFrame::ApproveSetup {
+    let result = send_and_reply(
+        &mut paired,
+        &ClientFrame::ApproveSetup {
             id: 8,
             project_id: ProjectId("p1".into()),
             hash: "abc".into(),
             run: true,
             receipt: None,
-        })
-        .unwrap();
-    let HostFrame::Reply { result, .. } =
-        decode_line(&paired.read_frame_line().unwrap().unwrap()).unwrap()
-    else {
-        panic!("expected a reply");
-    };
-    let result: Result<Box<OpResult>, OpError> = result.into();
+        },
+    );
     assert!(
         matches!(&result, Err(OpError::Invalid(message)) if message.contains("requires an approval receipt")),
         "{result:?}"

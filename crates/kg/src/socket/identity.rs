@@ -55,10 +55,6 @@ impl DeviceIdentity {
         self.keypair.verifying_key().device_id()
     }
 
-    pub(crate) fn sign(&self, domain: Domain, message: &[u8]) -> [u8; 64] {
-        self.keypair.sign(domain, message)
-    }
-
     pub(crate) fn keypair(&self) -> &SigningKeypair {
         &self.keypair
     }
@@ -176,7 +172,7 @@ mod tests {
         assert_eq!(device.device_id(), device_again.device_id());
         assert_ne!(device.device_id(), first.verifying_key().device_id());
         let message = b"hello";
-        let signature = device.sign(Domain::PairRedeem, message);
+        let signature = device.keypair().sign(Domain::PairRedeem, message);
         assert_eq!(
             device
                 .keypair()
