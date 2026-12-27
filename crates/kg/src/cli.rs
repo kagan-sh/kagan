@@ -10,14 +10,26 @@ use kg_domain::{
 use crate::socket::Client;
 use crate::{folder, out};
 
+pub(crate) mod connect;
 pub(crate) mod format;
 pub(crate) mod paths;
 
+#[cfg(test)]
 pub(crate) fn run(
     op: Op,
     json: bool,
     safe_mode: bool,
     connect: Option<&OsStr>,
+) -> Result<(), OpError> {
+    run_with_host(op, json, safe_mode, connect, None)
+}
+
+pub(crate) fn run_with_host(
+    op: Op,
+    json: bool,
+    safe_mode: bool,
+    connect: Option<&OsStr>,
+    host_alias: Option<&str>,
 ) -> Result<(), OpError> {
     if let Op::Thread(ThreadOp::Turn(_)) = &op {
         turn_hook(&op);
@@ -40,7 +52,10 @@ pub(crate) fn run(
         _ => None,
     };
     let op = paths::absolute(op)?;
-    let mut client = Client::connect_cli(safe_mode, connect)?;
+    let mut client = match host_alias {
+        Some(alias) => Client::connect_host(alias)?,
+        None => Client::connect_cli(safe_mode, connect)?,
+    };
     crate::preview::check_start(&mut client, &op)?;
     match op {
         Op::Plugin(PluginOp::Dev { path, thread_id }) => {

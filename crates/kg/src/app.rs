@@ -181,6 +181,7 @@ fn prepare(host_port: Option<u16>) -> Result<(HostSetup, SocketCleanup, std::fs:
         .context("cannot install signal handler")?;
     }
     let host: Arc<dyn socket::v1::Host> = Arc::new(AppHost { requests });
+    let auth = Arc::new(socket::v1::HostAuth::load_or_create(data_dir.clone())?);
     let port = match host_port {
         Some(port) => Some(port),
         None => match non_empty(std::env::var_os("KG_HOST_PORT")) {
@@ -194,11 +195,12 @@ fn prepare(host_port: Option<u16>) -> Result<(HostSetup, SocketCleanup, std::fs:
         },
     };
     if let Some(port) = port {
-        let addr = socket::host_listener::start(&data_dir, port, Arc::clone(&host))
-            .context("cannot start the loopback listener")?;
+        let addr =
+            socket::host_listener::start_with_auth(port, Arc::clone(&host), Arc::clone(&auth))
+                .context("cannot start the loopback listener")?;
         eprintln!("kg: host protocol listening on {addr}");
     }
-    socket::serve_host(listener, host);
+    socket::serve_host_with_auth(listener, host, Some(auth));
     let cli = std::env::current_exe()?;
     kg_process::warm_user_path();
     Ok((

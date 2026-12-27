@@ -2,54 +2,53 @@ use std::{
     collections::HashMap,
     fmt, fs, io,
     path::{Path, PathBuf},
-    time::{Duration, SystemTime},
+    sync::Arc,
+    time::{Duration, Instant, SystemTime},
 };
 
+use kg_protocol::{DeviceId, DeviceScope, Domain, SigningKeypair, VerifyingPubkey};
 use serde::{Deserialize, Serialize};
-use sha2::{Digest as _, Sha256};
 
 use super::host_token::{constant_time_eq, random_hex, replace_private, secure_private_file};
+use super::identity::HostIdentity;
 
 const PAIRING_FILE: &str = "paired_devices.json";
-const CHALLENGE_TTL: Duration = Duration::from_secs(300);
-const TOKEN_BYTES: usize = 32;
-const DEVICE_ID_BYTES: usize = 16;
+pub(crate) const PAIRING_TTL: Duration = Duration::from_secs(180);
+pub(crate) const MAX_PAIRING_TICKETS: usize = 4;
+pub(crate) const MAX_PAIRING_ATTEMPTS: u8 = 5;
+const TICKET_BYTES: usize = 16;
 const CODE_BYTES: usize = 4;
-const HASH_LEN: usize = 64;
+const MAX_LABEL_LEN: usize = 128;
+const STORE_VERSION: u32 = 1;
 
-#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(transparent)]
-pub(crate) struct DeviceId(String);
-
-impl DeviceId {
-    fn generate() -> io::Result<Self> {
-        Ok(Self(random_hex(DEVICE_ID_BYTES)?))
-    }
-
-    pub(crate) fn as_str(&self) -> &str {
-        &self.0
-    }
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct PairedDevice {
     pub(crate) id: DeviceId,
+    pub(crate) pubkey: VerifyingPubkey,
+    pub(crate) scope: DeviceScope,
     pub(crate) label: String,
-    pub(crate) token_hash: String,
     pub(crate) created_at: SystemTime,
     pub(crate) revoked_at: Option<SystemTime>,
 }
 
+impl PairedDevice {
+    pub(crate) fn is_active(&self) -> bool {
+        self.revoked_at.is_none()
+    }
+}
+
 #[derive(Clone, PartialEq, Eq)]
 pub(crate) struct PairingChallenge {
+    pub(crate) ticket: String,
     pub(crate) code: String,
-    pub(crate) expires_at: SystemTime,
+    pub(crate) expires_at: Instant,
     pub(crate) label: String,
 }
 
 impl fmt::Debug for PairingChallenge {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("PairingChallenge")
+            .field("ticket", &"[redacted]")
             .field("code", &"[redacted]")
             .field("expires_at", &self.expires_at)
             .field("label", &self.label)
@@ -57,24 +56,83 @@ impl fmt::Debug for PairingChallenge {
     }
 }
 
-#[derive(Debug)]
-pub(crate) struct PairedDevices {
-    devices: Vec<PairedDevice>,
-    challenges: HashMap<String, PairingChallenge>,
-    path: PathBuf,
+#[derive(Clone)]
+struct PendingTicket {
+    code: String,
+    expires_at: Instant,
+    label: String,
+    attempts: u8,
 }
 
-impl PairedDevices {
-    pub(crate) fn load_or_create(data_dir: &Path) -> io::Result<Self> {
+pub(crate) struct HostTrustStore {
+    devices: Vec<PairedDevice>,
+    challenges: HashMap<String, PendingTicket>,
+    path: PathBuf,
+    identity: Arc<HostIdentity>,
+}
+
+impl fmt::Debug for HostTrustStore {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("HostTrustStore")
+            .field("devices", &self.devices.len())
+            .field("challenges", &self.challenges.len())
+            .field("path", &self.path)
+            .finish_non_exhaustive()
+    }
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+struct SignedStore {
+    version: u32,
+    devices: Vec<StoredDevice>,
+    signature: String,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+struct StoredDevice {
+    id: DeviceId,
+    pubkey: String,
+    scope: DeviceScope,
+    label: String,
+    created_at: SystemTime,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    revoked_at: Option<SystemTime>,
+}
+
+#[derive(Serialize)]
+struct TrustPayload<'a> {
+    version: u32,
+    devices: &'a [StoredDevice],
+}
+
+pub(crate) fn redeem_payload(
+    handshake_hash: &[u8; 32],
+    ticket: &str,
+    device_id: &DeviceId,
+    label: &str,
+) -> Vec<u8> {
+    let mut payload = Vec::new();
+    payload.extend_from_slice(handshake_hash);
+    payload.extend_from_slice(device_id.as_pubkey_bytes());
+    let len = u32::try_from(ticket.len()).unwrap_or(u32::MAX);
+    payload.extend_from_slice(&len.to_be_bytes());
+    payload.extend_from_slice(ticket.as_bytes());
+    payload.extend_from_slice(label.as_bytes());
+    payload
+}
+
+impl HostTrustStore {
+    pub(crate) fn load_or_create(data_dir: &Path, identity: Arc<HostIdentity>) -> io::Result<Self> {
         kg_core::private_data_folder(data_dir)?;
         let path = data_dir.join(PAIRING_FILE);
         match fs::symlink_metadata(&path) {
-            Ok(_) => Self::load(data_dir),
+            Ok(_) => Self::load(data_dir, identity),
             Err(error) if error.kind() == io::ErrorKind::NotFound => {
                 let store = Self {
                     devices: Vec::new(),
                     challenges: HashMap::new(),
                     path,
+                    identity,
                 };
                 store.save()?;
                 Ok(store)
@@ -83,88 +141,143 @@ impl PairedDevices {
         }
     }
 
-    pub(crate) fn load(data_dir: &Path) -> io::Result<Self> {
+    pub(crate) fn load(data_dir: &Path, identity: Arc<HostIdentity>) -> io::Result<Self> {
         let path = data_dir.join(PAIRING_FILE);
         secure_private_file(&path)?;
         let raw = fs::read(&path)?;
-        let devices: Vec<PairedDevice> = serde_json::from_slice(&raw)
+        let stored: SignedStore = serde_json::from_slice(&raw)
             .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
-        for device in &devices {
-            if device.token_hash.len() != HASH_LEN
-                || !device
-                    .token_hash
-                    .bytes()
-                    .all(|byte| byte.is_ascii_digit() || matches!(byte, b'a'..=b'f'))
-            {
-                return Err(io::Error::new(
-                    io::ErrorKind::InvalidData,
-                    "paired device token hash must be 64 hex characters",
-                ));
-            }
+        if stored.version != STORE_VERSION {
+            return Err(invalid("unsupported paired devices store version"));
         }
+        let payload = payload_bytes(stored.version, &stored.devices)?;
+        let signature = decode_signature(&stored.signature)?;
+        identity
+            .verifying_key()
+            .verify_strict(Domain::TrustStore, &payload, &signature)
+            .map_err(|_| invalid("paired devices store signature does not verify"))?;
+        let devices = stored
+            .devices
+            .iter()
+            .map(StoredDevice::to_device)
+            .collect::<io::Result<Vec<_>>>()?;
         Ok(Self {
             devices,
             challenges: HashMap::new(),
             path,
+            identity,
         })
     }
 
     pub(crate) fn start_pairing(
         &mut self,
         label: impl Into<String>,
-        now: SystemTime,
-    ) -> PairingChallenge {
-        self.prune_challenges(now);
-        let mut code = pairing_code();
-        while self.challenges.contains_key(&code) {
-            code = pairing_code();
+        now: Instant,
+    ) -> io::Result<PairingChallenge> {
+        self.prune(now);
+        if self.challenges.len() >= MAX_PAIRING_TICKETS {
+            return Err(io::Error::new(
+                io::ErrorKind::WouldBlock,
+                "at most four pairing tickets may be active",
+            ));
         }
+        let label = normalize_label(&label.into())?;
+        let ticket = self.fresh_ticket()?;
+        let code = self.fresh_code()?;
+        let expires_at = now + PAIRING_TTL;
         let challenge = PairingChallenge {
+            ticket: ticket.clone(),
             code: code.clone(),
-            expires_at: now + CHALLENGE_TTL,
-            label: label.into(),
+            expires_at,
+            label: label.clone(),
         };
-        self.challenges.insert(code, challenge.clone());
-        challenge
+        self.challenges.insert(
+            ticket,
+            PendingTicket {
+                code,
+                expires_at,
+                label,
+                attempts: 0,
+            },
+        );
+        Ok(challenge)
     }
 
     pub(crate) fn confirm_pairing(
         &mut self,
         code: &str,
-        now: SystemTime,
+        now: Instant,
     ) -> io::Result<(PairedDevice, String)> {
-        self.prune_challenges(now);
-        let Some(challenge) = self
+        self.prune(now);
+        let found = self
             .challenges
-            .values()
-            .find(|challenge| constant_time_eq(challenge.code.as_bytes(), code.as_bytes()))
-            .cloned()
-        else {
+            .iter()
+            .find(|(_, pending)| constant_time_eq(pending.code.as_bytes(), code.as_bytes()))
+            .map(|(ticket, pending)| (ticket.clone(), pending.label.clone()));
+        let Some((ticket, label)) = found else {
             return Err(invalid_code());
         };
-        self.challenges.remove(&challenge.code);
-        let token = random_hex(TOKEN_BYTES)?;
+        let keypair = SigningKeypair::generate();
+        let token = kg_domain::hex::encode(keypair.seed());
+        let now_wall = SystemTime::now();
         let device = PairedDevice {
-            id: DeviceId::generate()?,
-            label: challenge.label,
-            token_hash: hash_token(&token),
-            created_at: now,
+            id: keypair.verifying_key().device_id(),
+            pubkey: keypair.verifying_key(),
+            scope: DeviceScope::Operator,
+            label,
+            created_at: now_wall,
             revoked_at: None,
         };
-        self.devices.push(device.clone());
-        if let Err(error) = self.save() {
-            self.devices.pop();
-            return Err(error);
-        }
+        self.challenges.remove(&ticket);
+        self.install_device(device.clone(), &ticket)?;
         Ok((device, token))
     }
 
-    pub(crate) fn verify_token(&self, token: &str) -> Option<&PairedDevice> {
-        let hash = hash_token(token);
-        self.devices.iter().find(|device| {
-            device.revoked_at.is_none()
-                && constant_time_eq(hash.as_bytes(), device.token_hash.as_bytes())
-        })
+    pub(crate) fn redeem_pairing(
+        &mut self,
+        ticket: &str,
+        label: &str,
+        handshake_hash: &[u8; 32],
+        pubkey: VerifyingPubkey,
+        signature: &[u8; 64],
+        now: Instant,
+    ) -> io::Result<PairedDevice> {
+        self.prune(now);
+        let Some(found) = self.find_ticket(ticket) else {
+            return Err(invalid_code());
+        };
+        let chosen_label = found.1.label.clone();
+        let Ok(stored_label) = normalize_label(&chosen_label) else {
+            self.fail_ticket(&found.0);
+            return Err(invalid("invalid device label"));
+        };
+        let device_id = pubkey.device_id();
+        let payload = redeem_payload(handshake_hash, ticket, &device_id, label);
+        if pubkey
+            .verify_strict(Domain::PairRedeem, &payload, signature)
+            .is_err()
+        {
+            self.fail_ticket(&found.0);
+            return Err(invalid("pairing signature does not verify"));
+        }
+        let device = PairedDevice {
+            id: device_id,
+            pubkey,
+            scope: DeviceScope::Operator,
+            label: stored_label,
+            created_at: SystemTime::now(),
+            revoked_at: None,
+        };
+        self.challenges.remove(&found.0);
+        self.install_device(device.clone(), &found.0)?;
+        Ok(device)
+    }
+
+    pub(crate) fn fail_attempt(&mut self, ticket: &str, now: Instant) {
+        self.prune(now);
+        if let Some((key, _)) = self.find_ticket(ticket) {
+            self.fail_ticket(&key);
+        }
     }
 
     pub(crate) fn revoke(&mut self, id: &DeviceId, now: SystemTime) -> io::Result<bool> {
@@ -174,9 +287,10 @@ impl PairedDevices {
         if self.devices[index].revoked_at.is_some() {
             return Ok(false);
         }
+        let previous = self.devices[index].revoked_at;
         self.devices[index].revoked_at = Some(now);
         if let Err(error) = self.save() {
-            self.devices[index].revoked_at = None;
+            self.devices[index].revoked_at = previous;
             return Err(error);
         }
         Ok(true)
@@ -186,209 +300,199 @@ impl PairedDevices {
         &self.devices
     }
 
-    fn prune_challenges(&mut self, now: SystemTime) {
+    pub(crate) fn verify_token(&self, token: &str) -> Option<&PairedDevice> {
+        if token.len() == 64
+            && token.bytes().all(|byte| byte.is_ascii_hexdigit())
+            && let Ok(bytes) = kg_domain::hex::decode(token)
+        {
+            if let Ok(seed) = <[u8; 32]>::try_from(bytes.as_slice()) {
+                let keypair = SigningKeypair::from_seed(seed);
+                if let Some(device) = self.verify_pubkey(&keypair.verifying_key()) {
+                    return Some(device);
+                }
+            }
+            if let Ok(pubkey) = <[u8; 32]>::try_from(bytes.as_slice()) {
+                let key = VerifyingPubkey::from_bytes(pubkey);
+                if let Some(device) = self.verify_pubkey(&key) {
+                    return Some(device);
+                }
+            }
+        }
+        if let Ok(id) = token.parse::<DeviceId>()
+            && let Some(device) = self.device(&id)
+            && device.is_active()
+        {
+            return Some(device);
+        }
+        None
+    }
+
+    pub(crate) fn verify_pubkey(&self, key: &VerifyingPubkey) -> Option<&PairedDevice> {
+        self.devices
+            .iter()
+            .find(|device| device.is_active() && device.pubkey == *key)
+    }
+
+    pub(crate) fn device(&self, id: &DeviceId) -> Option<&PairedDevice> {
+        self.devices.iter().find(|device| &device.id == id)
+    }
+
+    pub(crate) fn device_for_x25519(&self, static_key: &[u8; 32]) -> Option<&PairedDevice> {
+        self.devices.iter().find(|device| {
+            device.is_active()
+                && device
+                    .pubkey
+                    .x25519_public_bytes()
+                    .is_ok_and(|public| public == *static_key)
+        })
+    }
+
+    fn find_ticket(&self, ticket: &str) -> Option<(String, PendingTicket)> {
+        if let Some(pending) = self.challenges.get(ticket) {
+            return Some((ticket.to_owned(), pending.clone()));
+        }
         self.challenges
-            .retain(|_, challenge| challenge.expires_at > now);
+            .iter()
+            .find(|(_, pending)| constant_time_eq(pending.code.as_bytes(), ticket.as_bytes()))
+            .map(|(key, pending)| (key.clone(), pending.clone()))
+    }
+
+    fn fail_ticket(&mut self, ticket: &str) {
+        let remove = match self.challenges.get_mut(ticket) {
+            Some(pending) => {
+                pending.attempts = pending.attempts.saturating_add(1);
+                pending.attempts >= MAX_PAIRING_ATTEMPTS
+            }
+            None => false,
+        };
+        if remove {
+            self.challenges.remove(ticket);
+        }
+    }
+
+    fn install_device(&mut self, device: PairedDevice, ticket: &str) -> io::Result<()> {
+        let previous_devices = self.devices.clone();
+        self.devices.retain(|existing| existing.id != device.id);
+        self.devices.push(device);
+        if let Err(error) = self.save() {
+            self.devices = previous_devices;
+            self.challenges.remove(ticket);
+            return Err(error);
+        }
+        Ok(())
+    }
+
+    fn fresh_ticket(&self) -> io::Result<String> {
+        for _ in 0..8 {
+            let ticket = random_hex(TICKET_BYTES)?;
+            if !self.challenges.contains_key(&ticket) {
+                return Ok(ticket);
+            }
+        }
+        Err(invalid("could not allocate a pairing ticket"))
+    }
+
+    fn fresh_code(&self) -> io::Result<String> {
+        for _ in 0..8 {
+            let mut bytes = [0_u8; CODE_BYTES];
+            getrandom::fill(&mut bytes).map_err(|error| io::Error::other(error.to_string()))?;
+            let code = format!("{:06}", u32::from_be_bytes(bytes) % 1_000_000);
+            if !self.challenges.values().any(|pending| pending.code == code) {
+                return Ok(code);
+            }
+        }
+        Err(invalid("could not allocate a pairing code"))
+    }
+
+    fn prune(&mut self, now: Instant) {
+        self.challenges
+            .retain(|_, pending| pending.expires_at > now);
     }
 
     fn save(&self) -> io::Result<()> {
-        let bytes = serde_json::to_vec(&self.devices).map_err(io::Error::other)?;
+        let stored = self
+            .devices
+            .iter()
+            .map(StoredDevice::from_device)
+            .collect::<io::Result<Vec<_>>>()?;
+        let payload = payload_bytes(STORE_VERSION, &stored)?;
+        let signature = self.identity.sign(Domain::TrustStore, &payload);
+        let bytes = serde_json::to_vec(&SignedStore {
+            version: STORE_VERSION,
+            devices: stored,
+            signature: kg_domain::hex::encode(&signature),
+        })
+        .map_err(io::Error::other)?;
         replace_private(&self.path, &bytes)
     }
 }
 
-fn hash_token(token: &str) -> String {
-    kg_domain::hex::encode(&Sha256::digest(token.as_bytes()))
+impl StoredDevice {
+    fn from_device(device: &PairedDevice) -> io::Result<Self> {
+        let label = normalize_label(&device.label)?;
+        Ok(Self {
+            id: device.id,
+            pubkey: kg_domain::hex::encode(device.pubkey.as_bytes()),
+            scope: device.scope,
+            label,
+            created_at: device.created_at,
+            revoked_at: device.revoked_at,
+        })
+    }
+
+    fn to_device(&self) -> io::Result<PairedDevice> {
+        let bytes = kg_domain::hex::decode(&self.pubkey)
+            .map_err(|_| invalid("paired device key is not hex"))?;
+        let key_bytes: [u8; 32] = bytes
+            .try_into()
+            .map_err(|_| invalid("paired device key must be 32 bytes"))?;
+        let pubkey = VerifyingPubkey::from_bytes(key_bytes);
+        if pubkey.device_id() != self.id {
+            return Err(invalid("paired device id does not match its key"));
+        }
+        let label = normalize_label(&self.label)?;
+        Ok(PairedDevice {
+            id: self.id,
+            pubkey,
+            scope: self.scope,
+            label,
+            created_at: self.created_at,
+            revoked_at: self.revoked_at,
+        })
+    }
+}
+
+fn payload_bytes(version: u32, devices: &[StoredDevice]) -> io::Result<Vec<u8>> {
+    serde_json::to_vec(&TrustPayload { version, devices }).map_err(io::Error::other)
+}
+
+fn decode_signature(text: &str) -> io::Result<[u8; 64]> {
+    let bytes = kg_domain::hex::decode(text)
+        .map_err(|_| invalid("paired devices store signature is not hex"))?;
+    bytes
+        .try_into()
+        .map_err(|_| invalid("paired devices store signature must be 64 bytes"))
+}
+
+fn normalize_label(label: &str) -> io::Result<String> {
+    let trimmed = label.trim();
+    if trimmed.is_empty() || trimmed.len() > MAX_LABEL_LEN {
+        return Err(invalid("device label must be 1 to 128 bytes"));
+    }
+    Ok(trimmed.to_owned())
+}
+
+fn invalid(message: &'static str) -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidData, message)
 }
 
 fn invalid_code() -> io::Error {
     io::Error::new(
         io::ErrorKind::InvalidInput,
-        "invalid or expired pairing code",
+        "invalid or expired pairing ticket",
     )
 }
 
-fn pairing_code() -> String {
-    random_hex(CODE_BYTES).unwrap_or_else(|_| std::process::abort())
-}
-
 #[cfg(test)]
-mod tests {
-    use std::time::{Duration, SystemTime, UNIX_EPOCH};
-
-    use super::*;
-
-    fn now(seconds: u64) -> SystemTime {
-        UNIX_EPOCH + Duration::from_secs(seconds)
-    }
-
-    fn flip_last(token: &str) -> String {
-        let mut chars: Vec<char> = token.chars().collect();
-        let last = chars.pop().unwrap();
-        chars.push(if last == '0' { '1' } else { '0' });
-        chars.into_iter().collect()
-    }
-
-    #[cfg(unix)]
-    fn assert_private(path: &Path) {
-        use std::os::unix::fs::PermissionsExt as _;
-        assert_eq!(
-            std::fs::metadata(path).unwrap().permissions().mode() & 0o777,
-            0o600
-        );
-    }
-
-    #[cfg(not(unix))]
-    fn assert_private(_path: &Path) {}
-
-    #[test]
-    fn pairing_returns_one_time_token_and_persists_only_its_hash() {
-        let dir = tempfile::tempdir().unwrap();
-        let mut store = PairedDevices::load_or_create(dir.path()).unwrap();
-        let path = dir.path().join(PAIRING_FILE);
-        assert_private(&path);
-        let at = now(1_000);
-        let challenge = store.start_pairing("phone", at);
-        assert_eq!(challenge.label, "phone");
-        assert_eq!(challenge.code.len(), 8);
-        assert_eq!(challenge.expires_at, at + CHALLENGE_TTL);
-        let debug = format!("{challenge:?}");
-        assert!(debug.contains("[redacted]"));
-        assert!(!debug.contains(&challenge.code));
-
-        let (device, token) = store
-            .confirm_pairing(&challenge.code, at + Duration::from_secs(1))
-            .unwrap();
-        assert_eq!(device.label, "phone");
-        assert_eq!(device.created_at, at + Duration::from_secs(1));
-        assert_eq!(device.revoked_at, None);
-        assert_eq!(device.id.as_str().len(), 32);
-        assert_eq!(token.len(), 64);
-        assert_eq!(device.token_hash, hash_token(&token));
-        assert_ne!(device.token_hash, token);
-        assert_eq!(store.list(), std::slice::from_ref(&device));
-        assert_eq!(store.verify_token(&token), Some(&device));
-        assert!(store.verify_token(&flip_last(&token)).is_none());
-        assert!(store.verify_token("").is_none());
-
-        let raw = std::fs::read_to_string(&path).unwrap();
-        assert!(!raw.contains(&token));
-        assert!(raw.contains(&device.token_hash));
-        assert_private(&path);
-        assert!(store.confirm_pairing(&challenge.code, at).is_err());
-        assert_eq!(store.list().len(), 1);
-        assert_eq!(store.verify_token(&token), Some(&device));
-    }
-
-    #[test]
-    fn pairing_reloads_persisted_devices_and_tokens() {
-        let dir = tempfile::tempdir().unwrap();
-        let mut store = PairedDevices::load_or_create(dir.path()).unwrap();
-        let at = now(1_000);
-        let challenge = store.start_pairing("phone", at);
-        let (device, token) = store.confirm_pairing(&challenge.code, at).unwrap();
-        let loaded = PairedDevices::load(dir.path()).unwrap();
-        assert_eq!(loaded.list(), std::slice::from_ref(&device));
-        assert_eq!(loaded.verify_token(&token), Some(&device));
-    }
-
-    #[test]
-    fn pairing_rejects_expired_codes_and_prunes_them() {
-        let dir = tempfile::tempdir().unwrap();
-        let mut store = PairedDevices::load_or_create(dir.path()).unwrap();
-        let start = now(2_000);
-        let first = store.start_pairing("tablet", start);
-        let second = store.start_pairing("laptop", start + CHALLENGE_TTL);
-        assert!(!store.challenges.contains_key(&first.code));
-        assert!(store.challenges.contains_key(&second.code));
-        assert!(
-            store
-                .confirm_pairing(&first.code, start + CHALLENGE_TTL)
-                .is_err()
-        );
-        assert!(store.challenges.contains_key(&second.code));
-        let (device, _) = store
-            .confirm_pairing(&second.code, start + CHALLENGE_TTL)
-            .unwrap();
-        assert_eq!(device.label, "laptop");
-        assert!(store.challenges.is_empty());
-        let third = store.start_pairing("later", start);
-        assert!(
-            store
-                .confirm_pairing(&third.code, start + CHALLENGE_TTL)
-                .is_err()
-        );
-        assert!(store.challenges.is_empty());
-        assert_eq!(store.list().len(), 1);
-    }
-
-    #[test]
-    fn revocation_is_sticky_and_survives_reload() {
-        let dir = tempfile::tempdir().unwrap();
-        let mut store = PairedDevices::load_or_create(dir.path()).unwrap();
-        let at = now(3_000);
-        let first = store.start_pairing("phone", at);
-        let (first_device, first_token) = store.confirm_pairing(&first.code, at).unwrap();
-        let second = store.start_pairing("tablet", at);
-        let (second_device, second_token) = store.confirm_pairing(&second.code, at).unwrap();
-        assert_ne!(first_device.id, second_device.id);
-        assert_ne!(first_token, second_token);
-        assert!(
-            store
-                .revoke(&first_device.id, at + Duration::from_secs(10))
-                .unwrap()
-        );
-        assert!(
-            !store
-                .revoke(&first_device.id, at + Duration::from_secs(20))
-                .unwrap()
-        );
-        assert!(!store.revoke(&DeviceId("missing".into()), at).unwrap());
-        assert!(store.verify_token(&first_token).is_none());
-        assert_eq!(store.verify_token(&second_token), Some(&second_device));
-        let revoked = &store.list()[0];
-        assert_eq!(revoked.revoked_at, Some(at + Duration::from_secs(10)));
-        let mut loaded = PairedDevices::load(dir.path()).unwrap();
-        assert!(loaded.verify_token(&first_token).is_none());
-        assert_eq!(loaded.list().len(), 2);
-        assert_eq!(loaded.verify_token(&second_token), Some(&second_device));
-        assert!(loaded.revoke(&second_device.id, at).unwrap());
-        assert!(loaded.verify_token(&second_token).is_none());
-    }
-
-    #[test]
-    fn pairing_rejects_corrupt_stores_and_symlinks() {
-        let dir = tempfile::tempdir().unwrap();
-        let store = PairedDevices::load_or_create(dir.path()).unwrap();
-        assert!(store.list().is_empty());
-        let path = dir.path().join(PAIRING_FILE);
-        std::fs::write(&path, b"not json").unwrap();
-        let error = PairedDevices::load(dir.path()).unwrap_err();
-        assert_eq!(error.kind(), std::io::ErrorKind::InvalidData);
-        let bad = PairedDevice {
-            id: DeviceId("aa".into()),
-            label: "x".into(),
-            token_hash: "short".into(),
-            created_at: UNIX_EPOCH,
-            revoked_at: None,
-        };
-        std::fs::write(
-            &path,
-            serde_json::to_vec(std::slice::from_ref(&bad)).unwrap(),
-        )
-        .unwrap();
-        let error = PairedDevices::load(dir.path()).unwrap_err();
-        assert_eq!(error.kind(), std::io::ErrorKind::InvalidData);
-        #[cfg(unix)]
-        {
-            let other = tempfile::tempdir().unwrap();
-            let target = other.path().join("target.json");
-            std::fs::write(&target, b"[]").unwrap();
-            let link_dir = tempfile::tempdir().unwrap();
-            std::os::unix::fs::symlink(&target, link_dir.path().join(PAIRING_FILE)).unwrap();
-            let error = PairedDevices::load_or_create(link_dir.path()).unwrap_err();
-            assert_eq!(error.kind(), std::io::ErrorKind::PermissionDenied);
-            assert_eq!(std::fs::read(&target).unwrap(), b"[]");
-        }
-    }
-}
+#[path = "pairing_test.rs"]
+mod tests;

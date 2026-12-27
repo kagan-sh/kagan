@@ -5,6 +5,7 @@ use std::{
         atomic::{AtomicUsize, Ordering},
     },
     thread,
+    time::Duration,
 };
 
 #[cfg(test)]
@@ -30,6 +31,8 @@ use crate::local_socket::{Listener, Stream};
 mod client;
 pub(crate) mod host_listener;
 pub(crate) mod host_token;
+pub(crate) mod hosts;
+pub(crate) mod identity;
 pub(crate) mod local_auth;
 mod location;
 pub(crate) mod pairing;
@@ -46,6 +49,7 @@ pub(crate) use location::{before_connect, effective_uid, name};
 pub(crate) use location::{location, open};
 
 const CONNECTIONS: usize = 64;
+pub(crate) const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(5);
 
 #[cfg(test)]
 struct DispatchHost<F>(F);
@@ -105,7 +109,16 @@ pub(crate) fn serve(
     serve_host(listener, Arc::new(DispatchHost(handle)));
 }
 
+#[cfg(test)]
 pub(crate) fn serve_host(listener: Listener, host: Arc<dyn v1::Host>) {
+    serve_host_with_auth(listener, host, None);
+}
+
+pub(crate) fn serve_host_with_auth(
+    listener: Listener,
+    host: Arc<dyn v1::Host>,
+    auth: Option<Arc<v1::HostAuth>>,
+) {
     let serving = Arc::new(AtomicUsize::new(0));
     thread::spawn(move || {
         for stream in listener.incoming() {
@@ -121,9 +134,10 @@ pub(crate) fn serve_host(listener: Listener, host: Arc<dyn v1::Host>) {
                         continue;
                     }
                     let serving = serving.clone();
+                    let auth = auth.clone();
                     thread::spawn(move || {
                         let _place = Place(serving);
-                        if let Err(error) = answer(stream, &host) {
+                        if let Err(error) = answer(stream, &host, auth.as_ref()) {
                             eprintln!("kg: connection failed: {error}");
                         }
                     });
@@ -170,8 +184,12 @@ fn refuse(mut stream: Stream) -> io::Result<()> {
     stream.write_all(&line)
 }
 
-fn answer(stream: Stream, host: &Arc<dyn v1::Host>) -> io::Result<()> {
-    v1::accept(v1::Conn::local(stream), host, None)
+fn answer(
+    stream: Stream,
+    host: &Arc<dyn v1::Host>,
+    auth: Option<&Arc<v1::HostAuth>>,
+) -> io::Result<()> {
+    v1::accept(v1::Conn::local(stream), host, auth)
 }
 
 #[cfg(test)]

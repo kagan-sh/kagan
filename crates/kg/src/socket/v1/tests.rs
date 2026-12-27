@@ -1,8 +1,10 @@
 use std::collections::BTreeMap;
 use std::ffi::{OsStr, OsString};
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufRead, BufReader, Read as _, Write};
+use std::net::{SocketAddr, TcpStream};
 use std::sync::{Arc, Barrier, Mutex};
 use std::thread;
+use std::time::{Duration, Instant};
 
 use async_channel::Receiver;
 use kg_core::{
@@ -14,12 +16,15 @@ use kg_domain::{
     ThreadId, Timestamp,
 };
 use kg_protocol::{
-    AnswerTarget, Capabilities, ClientFrame, ClientHello, ClientRole, GridSnapshot, HostEvent,
-    HostFrame, NotificationEvent, PROTOCOL_VERSION, ServerHello, Topic, encode_line,
+    AnswerTarget, ApprovalReceipt, Capabilities, ClientFrame, ClientHello, ClientRole, DeviceScope,
+    Domain, GridSnapshot, HostEvent, HostFrame, HostId, NoiseStream, NotificationEvent,
+    PROTOCOL_VERSION, ServerHello, SigningKeypair, Topic, decode_line, encode_line,
 };
 
 use super::*;
 use crate::local_socket::Stream;
+use crate::socket::host_listener::{bind_loopback, serve_loopback_with_auth};
+use crate::socket::pairing::{PairedDevice, redeem_payload};
 use crate::socket::v1;
 use crate::socket::v1::transport::Conn;
 
@@ -93,6 +98,15 @@ struct TestClient {
 
 impl TestClient {
     fn hello(name: &OsStr, role: ClientRole, token: Option<String>) -> (Self, ServerHello) {
+        Self::hello_with(name, role, token, Capabilities::default())
+    }
+
+    fn hello_with(
+        name: &OsStr,
+        role: ClientRole,
+        token: Option<String>,
+        capabilities: Capabilities,
+    ) -> (Self, ServerHello) {
         let conn = Conn::local(Stream::connect(name).unwrap());
         let mut client = Self {
             reader: BufReader::new(conn.clone()),
@@ -105,7 +119,7 @@ impl TestClient {
                 role,
                 token,
                 client: "kg-test".into(),
-                capabilities: Capabilities::default(),
+                capabilities,
             },
         );
         let line = read_line(&mut client.reader);
@@ -807,4 +821,447 @@ fn unsubscribed_cli_callers_receive_no_push_events() {
         panic!("cli received an unsolicited push frame");
     };
     assert_eq!(id, 1);
+}
+
+fn pair_for_test(auth: &HostAuth, label: &str) -> (SigningKeypair, PairedDevice, String) {
+    let challenge = auth.start_pairing(label).unwrap();
+    let (device, token) = auth.confirm_pairing(&challenge.code).unwrap();
+    let seed: [u8; 32] = kg_domain::hex::decode(&token).unwrap().try_into().unwrap();
+    (SigningKeypair::from_seed(seed), device, token)
+}
+
+fn loopback_server(host: Arc<dyn Host>, auth: Arc<HostAuth>) -> SocketAddr {
+    let listener = bind_loopback(0).unwrap();
+    let addr = listener.local_addr().unwrap();
+    serve_loopback_with_auth(listener, host, auth);
+    addr
+}
+
+fn noise_ik(
+    addr: SocketAddr,
+    key: &SigningKeypair,
+    host_key: &kg_protocol::VerifyingPubkey,
+) -> NoiseStream<TcpStream> {
+    let stream = TcpStream::connect(addr).unwrap();
+    stream
+        .set_read_timeout(Some(Duration::from_secs(5)))
+        .unwrap();
+    NoiseStream::connect_ik(stream, key, host_key).unwrap()
+}
+
+fn noise_xx(addr: SocketAddr, key: &SigningKeypair) -> NoiseStream<TcpStream> {
+    let stream = TcpStream::connect(addr).unwrap();
+    stream
+        .set_read_timeout(Some(Duration::from_secs(5)))
+        .unwrap();
+    NoiseStream::connect_xx(stream, key).unwrap()
+}
+
+fn redeeming_frame(
+    id: u64,
+    ticket: &str,
+    key: &SigningKeypair,
+    hash: &[u8; 32],
+    label: &str,
+) -> ClientFrame {
+    let device_id = key.verifying_key().device_id();
+    let payload = redeem_payload(hash, ticket, &device_id, label);
+    let signature = kg_domain::hex::encode(&key.sign(Domain::PairRedeem, &payload));
+    ClientFrame::PairRedeem {
+        id,
+        ticket: ticket.to_owned(),
+        device_id: device_id.to_string(),
+        label: label.to_owned(),
+        signature,
+    }
+}
+
+fn paired_ui(
+    addr: SocketAddr,
+    auth: &HostAuth,
+    key: &SigningKeypair,
+) -> (NoiseStream<TcpStream>, ServerHello, [u8; 32]) {
+    let mut stream = noise_ik(addr, key, &auth.identity().verifying_key());
+    let hash = stream.handshake_hash();
+    stream
+        .write_frame_line(&ClientHello {
+            protocol: PROTOCOL_VERSION,
+            role: ClientRole::Ui,
+            token: None,
+            client: "kg-test".into(),
+            capabilities: Capabilities::default(),
+        })
+        .unwrap();
+    let line = stream.read_frame_line().unwrap().unwrap();
+    let hello: ServerHello = decode_line(&line).unwrap();
+    (stream, hello, hash)
+}
+
+fn receipt_for(
+    key: &SigningKeypair,
+    host_id: HostId,
+    hash: [u8; 32],
+    interaction_id: &str,
+) -> ApprovalReceipt {
+    let mut receipt = ApprovalReceipt {
+        host_id,
+        handshake_hash: hash,
+        interaction_id: interaction_id.to_owned(),
+        prompt_digest: [9; 32],
+        option_id: "approve".into(),
+        fields_digest: [8; 32],
+        device_id: key.verifying_key().device_id(),
+        signature: String::new(),
+    };
+    receipt.sign(key);
+    receipt
+}
+
+#[test]
+fn pair_redeem_over_noise_ik_redeems_once_and_burns_after_five_failures() {
+    let (dir, auth) = auth_dir();
+    let host = AuthHost::new();
+    let addr = loopback_server(Arc::clone(&host) as Arc<dyn Host>, Arc::clone(&auth));
+    let key = SigningKeypair::from_seed([21; 32]);
+    let host_key = auth.identity().verifying_key();
+    let challenge = auth.start_pairing("phone").unwrap();
+    let mut stream = noise_ik(addr, &key, &host_key);
+    let hash = stream.handshake_hash();
+    stream
+        .write_frame_line(&redeeming_frame(7, &challenge.ticket, &key, &hash, "phone"))
+        .unwrap();
+    let line = stream.read_frame_line().unwrap().unwrap();
+    let HostFrame::PairRedeemed {
+        id,
+        host_id,
+        device_id,
+        scope,
+    } = decode_line(&line).unwrap()
+    else {
+        panic!("expected pair redeemed");
+    };
+    assert_eq!(id, 7);
+    assert_eq!(host_id, auth.host_id().to_string());
+    assert_eq!(device_id, key.verifying_key().device_id().to_string());
+    assert_eq!(scope, DeviceScope::Operator);
+    stream
+        .write_frame_line(&redeeming_frame(8, &challenge.ticket, &key, &hash, "phone"))
+        .unwrap();
+    let line = stream.read_frame_line().unwrap().unwrap();
+    let HostFrame::Reply { result, .. } = decode_line(&line).unwrap() else {
+        panic!("expected a reply");
+    };
+    let result: Result<Box<OpResult>, OpError> = result.into();
+    assert!(matches!(result, Err(OpError::Invalid(message)) if message.contains("expired")));
+    drop(stream);
+
+    let second = auth.start_pairing("tablet").unwrap();
+    let mut stream = noise_ik(addr, &key, &host_key);
+    let hash = stream.handshake_hash();
+    for attempt in 0..super::super::pairing::MAX_PAIRING_ATTEMPTS {
+        let mut frame = redeeming_frame(
+            u64::from(attempt) + 1,
+            &second.ticket,
+            &key,
+            &hash,
+            "tablet",
+        );
+        if let ClientFrame::PairRedeem { signature, .. } = &mut frame {
+            *signature = "00".repeat(64);
+        }
+        stream.write_frame_line(&frame).unwrap();
+        let line = stream.read_frame_line().unwrap().unwrap();
+        let HostFrame::Reply { result, .. } = decode_line(&line).unwrap() else {
+            panic!("expected a refusal");
+        };
+        let result: Result<Box<OpResult>, OpError> = result.into();
+        assert!(matches!(result, Err(OpError::Invalid(_))));
+    }
+    stream
+        .write_frame_line(&redeeming_frame(99, &second.ticket, &key, &hash, "tablet"))
+        .unwrap();
+    let line = stream.read_frame_line().unwrap().unwrap();
+    let HostFrame::Reply { result, .. } = decode_line(&line).unwrap() else {
+        panic!("expected a refusal");
+    };
+    let result: Result<Box<OpResult>, OpError> = result.into();
+    assert!(matches!(result, Err(OpError::Invalid(message)) if message.contains("expired")));
+    drop(dir);
+}
+
+#[test]
+fn tampering_with_the_paired_store_does_not_grant_auth() {
+    let (dir, auth) = auth_dir();
+    let host = AuthHost::new();
+    let addr = loopback_server(Arc::clone(&host) as Arc<dyn Host>, Arc::clone(&auth));
+    let (valid_key, device, _) = pair_for_test(&auth, "phone");
+    let attacker = SigningKeypair::from_seed([77; 32]);
+    let attacker_token = kg_domain::hex::encode(attacker.seed());
+    assert!(!auth.verify_paired(&attacker_token));
+    let path = dir.path().join("paired_devices.json");
+    let mut raw: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    raw["devices"][0]["id"] = serde_json::json!(attacker.verifying_key().device_id().to_string());
+    raw["devices"][0]["pubkey"] =
+        serde_json::json!(kg_domain::hex::encode(attacker.verifying_key().as_bytes()));
+    std::fs::write(&path, serde_json::to_vec(&raw).unwrap()).unwrap();
+    assert!(!auth.verify_paired(&attacker_token));
+    assert!(auth.verify_paired(&kg_domain::hex::encode(valid_key.seed())));
+    let mut stream = noise_ik(addr, &attacker, &auth.identity().verifying_key());
+    stream
+        .write_frame_line(&ClientHello {
+            protocol: PROTOCOL_VERSION,
+            role: ClientRole::Ui,
+            token: None,
+            client: "kg-test".into(),
+            capabilities: Capabilities::default(),
+        })
+        .unwrap();
+    let line = stream.read_frame_line().unwrap().unwrap();
+    let error: OpError = decode_line(&line).unwrap();
+    assert!(matches!(error, OpError::Invalid(_)));
+    assert!(HostAuth::load_or_create(dir.path().to_path_buf()).is_err());
+    let (mut valid, hello, _) = paired_ui(addr, &auth, &valid_key);
+    assert_eq!(hello.protocol, PROTOCOL_VERSION);
+    assert_eq!(device.id, valid_key.verifying_key().device_id());
+    valid
+        .write_frame_line(&ClientFrame::Ping { seq: 5 })
+        .unwrap();
+    let line = valid.read_frame_line().unwrap().unwrap();
+    assert_eq!(
+        decode_line::<HostFrame>(&line).unwrap(),
+        HostFrame::Pong { seq: 5 }
+    );
+}
+
+#[test]
+fn pair_revoke_disconnects_a_live_paired_session() {
+    let (dir, auth) = auth_dir();
+    let host = AuthHost::new();
+    let addr = loopback_server(Arc::clone(&host) as Arc<dyn Host>, Arc::clone(&auth));
+    let (key, device, _) = pair_for_test(&auth, "phone");
+    let (mut paired, _, _) = paired_ui(addr, &auth, &key);
+    let (_socket_dir, name) = test_name("revoke-live");
+    spawn_server(
+        &name,
+        Arc::clone(&host) as Arc<dyn Host>,
+        Some(Arc::clone(&auth)),
+    );
+    let (mut ui, _) = TestClient::hello(&name, ClientRole::Ui, Some(auth.local_ui_token()));
+    ui.send(&ClientFrame::PairRevoke {
+        id: 4,
+        device_id: device.id.to_string(),
+    });
+    let reply = parse_text_reply(ui.frame());
+    assert_eq!(reply["revoked"], true);
+    assert!(matches!(paired.read_frame_line(), Ok(None) | Err(_)));
+    assert!(!auth.verify_paired(&kg_domain::hex::encode(key.seed())));
+    drop(dir);
+}
+
+#[test]
+fn preauth_oversized_frames_and_idle_slowloris_are_dropped() {
+    let (dir, auth) = auth_dir();
+    let host = AuthHost::new();
+    let addr = loopback_server(Arc::clone(&host) as Arc<dyn Host>, Arc::clone(&auth));
+    let key = SigningKeypair::from_seed([31; 32]);
+    let mut stream = noise_xx(addr, &key);
+    let big = ClientHello {
+        protocol: PROTOCOL_VERSION,
+        role: ClientRole::Cli,
+        token: None,
+        client: "x".repeat(5000),
+        capabilities: Capabilities::default(),
+    };
+    stream.write_frame_line(&big).unwrap();
+    let line = stream.read_frame_line().unwrap().unwrap();
+    let error: OpError = decode_line(&line).unwrap();
+    assert!(matches!(error, OpError::Invalid(_)));
+    assert!(stream.read_frame_line().unwrap().is_none());
+
+    let mut idle = TcpStream::connect(addr).unwrap();
+    idle.set_read_timeout(Some(Duration::from_secs(8))).unwrap();
+    let started = Instant::now();
+    let mut byte = [0_u8; 1];
+    let read = idle.read(&mut byte);
+    assert!(matches!(read, Ok(0) | Err(_)));
+    let elapsed = started.elapsed();
+    assert!(elapsed >= Duration::from_secs(4), "{elapsed:?}");
+    assert!(elapsed < Duration::from_secs(8), "{elapsed:?}");
+    drop(dir);
+}
+
+#[test]
+fn approval_receipts_are_verified_against_the_paired_session() {
+    let (dir, auth) = auth_dir();
+    let host = AuthHost::new();
+    let addr = loopback_server(Arc::clone(&host) as Arc<dyn Host>, Arc::clone(&auth));
+    let (key, _, _) = pair_for_test(&auth, "phone");
+    let (mut paired, _, hash) = paired_ui(addr, &auth, &key);
+    let host_id = auth.host_id();
+    let valid = receipt_for(&key, host_id, hash, "appr_1");
+    paired
+        .write_frame_line(&ClientFrame::PersonAnswer {
+            id: 1,
+            target: AnswerTarget::Standalone {
+                interaction_id: PendingInteractionId("appr_1".into()),
+            },
+            option_id: "approve".into(),
+            fields: BTreeMap::new(),
+            receipt: Some(valid.clone()),
+        })
+        .unwrap();
+    let line = paired.read_frame_line().unwrap().unwrap();
+    let HostFrame::Reply { id, result } = decode_line(&line).unwrap() else {
+        panic!("expected a reply");
+    };
+    assert_eq!(id, 1);
+    let result: Result<Box<OpResult>, OpError> = result.into();
+    assert_eq!(result, Ok(Box::new(OpResult::Done)));
+
+    let mut tampered = valid.clone();
+    tampered.option_id.push('!');
+    paired
+        .write_frame_line(&ClientFrame::PersonAnswer {
+            id: 2,
+            target: AnswerTarget::Standalone {
+                interaction_id: PendingInteractionId("appr_1".into()),
+            },
+            option_id: "decline".into(),
+            fields: BTreeMap::new(),
+            receipt: Some(tampered),
+        })
+        .unwrap();
+    let line = paired.read_frame_line().unwrap().unwrap();
+    let HostFrame::Reply { result, .. } = decode_line(&line).unwrap() else {
+        panic!("expected a reply");
+    };
+    let result: Result<Box<OpResult>, OpError> = result.into();
+    assert!(
+        matches!(result, Err(OpError::Invalid(message)) if message.contains("approval receipt"))
+    );
+
+    let wrong_hash = receipt_for(&key, host_id, [0; 32], "appr_1");
+    paired
+        .write_frame_line(&ClientFrame::PersonAnswer {
+            id: 3,
+            target: AnswerTarget::Standalone {
+                interaction_id: PendingInteractionId("appr_1".into()),
+            },
+            option_id: "decline".into(),
+            fields: BTreeMap::new(),
+            receipt: Some(wrong_hash),
+        })
+        .unwrap();
+    let line = paired.read_frame_line().unwrap().unwrap();
+    let HostFrame::Reply { result, .. } = decode_line(&line).unwrap() else {
+        panic!("expected a reply");
+    };
+    let result: Result<Box<OpResult>, OpError> = result.into();
+    assert!(matches!(result, Err(OpError::Invalid(message)) if message.contains("handshake")));
+    assert_eq!(
+        *kg_process::lock(&host.answers),
+        vec!["standalone:appr_1:approve"]
+    );
+    drop(dir);
+}
+
+#[test]
+fn approval_receipts_cover_setup_approvals() {
+    let (dir, auth) = auth_dir();
+    let host = AuthHost::new();
+    let addr = loopback_server(Arc::clone(&host) as Arc<dyn Host>, Arc::clone(&auth));
+    let (key, _, _) = pair_for_test(&auth, "phone");
+    let (mut paired, _, hash) = paired_ui(addr, &auth, &key);
+    let host_id = auth.host_id();
+    let setup_receipt = receipt_for(&key, host_id, hash, "setup:p1");
+    paired
+        .write_frame_line(&ClientFrame::ApproveSetup {
+            id: 4,
+            project_id: ProjectId("p1".into()),
+            hash: "abc".into(),
+            run: true,
+            receipt: Some(setup_receipt),
+        })
+        .unwrap();
+    let line = paired.read_frame_line().unwrap().unwrap();
+    let HostFrame::Reply { result, .. } = decode_line(&line).unwrap() else {
+        panic!("expected a reply");
+    };
+    let result: Result<Box<OpResult>, OpError> = result.into();
+    assert_eq!(result, Ok(Box::new(OpResult::Done)));
+    let mut bad_setup = receipt_for(&key, host_id, hash, "setup:p1");
+    bad_setup.signature.push('0');
+    paired
+        .write_frame_line(&ClientFrame::ApproveSetup {
+            id: 5,
+            project_id: ProjectId("p1".into()),
+            hash: "abc".into(),
+            run: true,
+            receipt: Some(bad_setup),
+        })
+        .unwrap();
+    let line = paired.read_frame_line().unwrap().unwrap();
+    let HostFrame::Reply { result, .. } = decode_line(&line).unwrap() else {
+        panic!("expected a reply");
+    };
+    let result: Result<Box<OpResult>, OpError> = result.into();
+    assert!(matches!(result, Err(OpError::Invalid(_))));
+    assert_eq!(*kg_process::lock(&host.answers), vec!["setup:p1:abc:true"]);
+    drop(dir);
+}
+
+#[test]
+fn ping_pong_and_capability_events_are_pushed() {
+    let (dir, auth) = auth_dir();
+    let host = AuthHost::new();
+    let (_socket_dir, name) = test_name("caps");
+    spawn_server(
+        &name,
+        Arc::clone(&host) as Arc<dyn Host>,
+        Some(Arc::clone(&auth)),
+    );
+    let caps = Capabilities {
+        workspace_deltas: true,
+        compact_grid: true,
+        ..Capabilities::default()
+    };
+    let (mut client, _) =
+        TestClient::hello_with(&name, ClientRole::Cli, Some(host_token(&dir)), caps);
+    client.send(&ClientFrame::Ping { seq: 44 });
+    assert_eq!(client.frame(), HostFrame::Pong { seq: 44 });
+    let thread_id = ThreadId("t1".into());
+    client.send(&ClientFrame::Subscribe {
+        topics: vec![
+            Topic::Workspace,
+            Topic::TerminalScreen {
+                thread_id: thread_id.clone(),
+            },
+        ],
+        since_seq: None,
+    });
+    let HostFrame::Snapshot { .. } = client.frame() else {
+        panic!("expected a snapshot");
+    };
+    set_generation(&host, 9);
+    assert!(
+        host.bus
+            .publish(CoreEvent::WorkspaceChanged { generation: 9 })
+    );
+    let HostFrame::Event(HostEvent::WorkspaceDelta(delta)) = client.frame() else {
+        panic!("expected a workspace delta");
+    };
+    assert_eq!(delta.generation, 9);
+    assert!(host.bus.publish(CoreEvent::ScreenDirty {
+        thread_id,
+        extra: Some(2),
+    }));
+    let HostFrame::Event(HostEvent::GridUpdate(update)) = client.frame() else {
+        panic!("expected a grid update");
+    };
+    assert_eq!(update.terminal, Some(2));
+    assert_eq!(
+        kg_process::lock(&host.terminal).last().copied(),
+        Some(Some(2))
+    );
 }
