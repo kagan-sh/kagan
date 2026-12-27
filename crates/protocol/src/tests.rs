@@ -12,6 +12,11 @@ use kg_terminal::{Ansi, Cell, Color, Cursor, Grid, Motion, Mouse, Weight, ZeroWi
 use serde::{Serialize, de::DeserializeOwned};
 use serde_json::{Value, json};
 
+mod crypto;
+mod framing;
+mod noise;
+mod wire;
+
 use crate::{
     AnswerTarget, Capabilities, ClientFrame, ClientHello, ClientRole, CompactGrid, CompactRow,
     FrameResult, GridAnsi, GridCell, GridColor, GridCursor, GridHyperlink, GridMotion, GridMouse,
@@ -183,6 +188,7 @@ fn client_hello_roundtrips() {
                 role,
                 token,
                 client: "kg-test".into(),
+                capabilities: Capabilities::default(),
             });
         }
     }
@@ -197,6 +203,7 @@ fn server_hello_roundtrips() {
         host_id: "host-1".into(),
         version: "0.29.1".into(),
         capabilities: vec!["grid".into(), "persons".into()],
+        capabilities_v2: None,
     });
 }
 
@@ -258,6 +265,7 @@ fn client_frames_roundtrip() {
         ClientFrame::Grid {
             id: 2,
             thread_id: ThreadId("t1".into()),
+            terminal: None,
         },
         ClientFrame::PersonAnswer {
             id: 3,
@@ -267,6 +275,7 @@ fn client_frames_roundtrip() {
             },
             option_id: "approve".into(),
             fields: BTreeMap::from([("answer".into(), json!("yes")), ("count".into(), json!(2))]),
+            receipt: None,
         },
         ClientFrame::UiDriverReply {
             job_id: 4,
@@ -294,6 +303,7 @@ fn client_frames_roundtrip() {
         &encode_line(&ClientFrame::Grid {
             id: 9,
             thread_id: ThreadId("t1".into()),
+            terminal: None,
         })
         .unwrap(),
     )
@@ -358,6 +368,7 @@ fn host_events_roundtrip() {
         sample_event_frame(),
         HostEvent::ScreenDirty {
             thread_id: ThreadId("t1".into()),
+            terminal: None,
         },
         HostEvent::PendingChanged {
             pending: vec![sample_pending()],

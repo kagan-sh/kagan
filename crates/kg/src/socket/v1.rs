@@ -216,20 +216,11 @@ fn read_frames(
         };
         let frame = decode_line::<ClientFrame>(&line)
             .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error.to_string()))?;
-        let terminal = matches!(frame, ClientFrame::Grid { .. })
-            .then(|| grid_terminal(&line))
-            .flatten();
         if session.is_closed() {
             return Ok(());
         }
-        handle_frame(session, host, auth, frame, terminal);
+        handle_frame(session, host, auth, frame);
     }
-}
-
-fn grid_terminal(line: &str) -> Option<u32> {
-    let value: Value = serde_json::from_str(line).ok()?;
-    let terminal = value.get("payload")?.get("terminal")?.as_u64()?;
-    u32::try_from(terminal).ok()
 }
 
 fn handle_frame(
@@ -237,11 +228,14 @@ fn handle_frame(
     host: &Arc<dyn Host>,
     auth: Option<&Arc<HostAuth>>,
     frame: ClientFrame,
-    terminal: Option<u32>,
 ) {
     match frame {
         ClientFrame::Dispatch { id, op } => dispatch_job(session, host, id, *op),
-        ClientFrame::Grid { id, thread_id } => {
+        ClientFrame::Grid {
+            id,
+            thread_id,
+            terminal,
+        } => {
             let host = Arc::clone(host);
             let started = spawn_job(session, move || HostFrame::Grid {
                 id,
@@ -256,6 +250,7 @@ fn handle_frame(
             target,
             option_id,
             fields,
+            ..
         } => {
             if !allow_person(session, id) {
                 return;
@@ -289,6 +284,7 @@ fn handle_frame(
             project_id,
             hash,
             run,
+            ..
         } => {
             if !allow_person(session, id) {
                 return;

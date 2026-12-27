@@ -5,7 +5,7 @@ use kg_domain::{
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::Flag;
+type Flag = bool;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]

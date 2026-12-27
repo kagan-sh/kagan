@@ -160,6 +160,7 @@ impl RemoteInner {
         if let Err(error) = self.send_frame(ClientFrame::Grid {
             id,
             thread_id: thread_id.clone(),
+            terminal,
         }) {
             write_lock(&self.grids).remove(&id);
             return Err(error);
@@ -213,7 +214,8 @@ impl RemoteInner {
                 pending,
             } => self.apply_snapshot(generation, projects, threads, environments, Some(pending)),
             HostFrame::Event(event) => self.handle_event(event),
-            HostFrame::Waiting { .. } => {}
+            HostFrame::PairRedeemed { .. } | HostFrame::Pong { .. } | HostFrame::Waiting { .. } => {
+            }
         }
     }
 
@@ -236,16 +238,23 @@ impl RemoteInner {
                         .publish(CoreEvent::ThreadEvent { project_id, event });
                 }
             }
-            HostEvent::ScreenDirty { thread_id } => {
-                self.mark_grids_dirty(&thread_id, None);
-                self.fetch_grid(&thread_id, None);
+            HostEvent::ScreenDirty {
+                thread_id,
+                terminal,
+            } => {
+                self.mark_grids_dirty(&thread_id, terminal);
+                self.fetch_grid(&thread_id, terminal);
                 let _ = self.bus.publish(CoreEvent::ScreenDirty {
                     thread_id,
-                    extra: None,
+                    extra: terminal,
                 });
             }
             HostEvent::PendingChanged { pending } => self.apply_pending(pending),
-            HostEvent::UiJob { .. } => {}
+            HostEvent::WorkspaceDelta(delta) => self.apply_workspace_delta(&delta),
+            HostEvent::Notification(_)
+            | HostEvent::PreferenceChanged(_)
+            | HostEvent::GridUpdate(_)
+            | HostEvent::UiJob { .. } => {}
         }
     }
 }
@@ -405,6 +414,7 @@ impl RemoteHostClient {
                 target,
                 option_id,
                 fields,
+                receipt: None,
             })
     }
 

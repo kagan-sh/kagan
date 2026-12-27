@@ -157,6 +157,7 @@ fn host_status_reports_stopped_and_running() {
                 host_id: "mock".into(),
                 version: "1".into(),
                 capabilities: Vec::new(),
+                capabilities_v2: None,
             };
             let mut out = encode_line(&hello).unwrap();
             out.push('\n');
@@ -367,6 +368,7 @@ fn mock_host(
             host_id: "mock".into(),
             version: "1".into(),
             capabilities: Vec::new(),
+            capabilities_v2: None,
         };
         let mut out = must(encode_line(&hello_reply), "encode hello");
         out.push('\n');

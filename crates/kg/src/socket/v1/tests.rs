@@ -14,8 +14,8 @@ use kg_domain::{
     ThreadId, Timestamp,
 };
 use kg_protocol::{
-    AnswerTarget, ClientFrame, ClientHello, ClientRole, GridSnapshot, HostEvent, HostFrame,
-    NotificationEvent, PROTOCOL_VERSION, ServerHello, Topic, encode_line,
+    AnswerTarget, Capabilities, ClientFrame, ClientHello, ClientRole, GridSnapshot, HostEvent,
+    HostFrame, NotificationEvent, PROTOCOL_VERSION, ServerHello, Topic, encode_line,
 };
 
 use super::*;
@@ -105,6 +105,7 @@ impl TestClient {
                 role,
                 token,
                 client: "kg-test".into(),
+                capabilities: Capabilities::default(),
             },
         );
         let line = read_line(&mut client.reader);
@@ -207,6 +208,7 @@ impl Host for AuthHost {
             version,
             host_id,
             protocol: PROTOCOL_VERSION,
+            capabilities_v2: None,
         }
     }
 
@@ -379,6 +381,7 @@ fn cli_and_host_token_sessions_reject_ui_and_person_answers() {
         },
         option_id: "approve".into(),
         fields: BTreeMap::new(),
+        receipt: None,
     });
     assert!(
         matches!(cli.reply(1), Err(OpError::Invalid(message)) if message.contains("person approvals"))
@@ -423,6 +426,7 @@ fn local_ui_and_paired_tokens_accept_ui_role_and_person_answers() {
         },
         option_id: "approve".into(),
         fields: BTreeMap::new(),
+        receipt: None,
     });
     assert!(matches!(ui.reply(3), Ok(result) if *result == OpResult::Done));
     ui.send(&ClientFrame::PersonAnswer {
@@ -432,6 +436,7 @@ fn local_ui_and_paired_tokens_accept_ui_role_and_person_answers() {
         },
         option_id: "approve".into(),
         fields: BTreeMap::new(),
+        receipt: None,
     });
     assert!(matches!(ui.reply(4), Ok(result) if *result == OpResult::Done));
     ui.send(&ClientFrame::CancelQuestion {
@@ -445,6 +450,7 @@ fn local_ui_and_paired_tokens_accept_ui_role_and_person_answers() {
         project_id: ProjectId("p1".into()),
         hash: "abc".into(),
         run: true,
+        receipt: None,
     });
     assert!(matches!(ui.reply(6), Ok(result) if *result == OpResult::Done));
     assert_eq!(
@@ -480,6 +486,7 @@ fn local_ui_and_paired_tokens_accept_ui_role_and_person_answers() {
         },
         option_id: "decline".into(),
         fields: BTreeMap::new(),
+        receipt: None,
     });
     assert!(matches!(paired.reply(10), Ok(result) if *result == OpResult::Done));
 
@@ -509,6 +516,7 @@ fn local_socket_without_auth_refuses_ui_and_person_answers() {
         },
         option_id: "decline".into(),
         fields: BTreeMap::new(),
+        receipt: None,
     });
     assert!(matches!(cli.reply(11), Err(OpError::Invalid(message)) if message == WINDOW_ONLY));
     cli.send(&ClientFrame::PairStart {
@@ -570,6 +578,7 @@ fn assert_ui_refused(name: &OsStr, token: Option<String>) {
             role: ClientRole::Ui,
             token,
             client: "kg-test".into(),
+            capabilities: Capabilities::default(),
         },
     );
     let error: OpError = kg_protocol::decode_line(&read_line(&mut reader)).unwrap();
@@ -669,6 +678,7 @@ fn grid_terminal_extra_is_forwarded_and_spawn_jobs_run_on_tokio() {
     let grid = encode_line(&ClientFrame::Grid {
         id: 1,
         thread_id: ThreadId("t1".into()),
+        terminal: None,
     })
     .unwrap();
     let grid = grid.replacen("\"thread_id\"", "\"terminal\":2,\"thread_id\"", 1);
