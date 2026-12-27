@@ -250,7 +250,16 @@ fn answer_buttons(
             );
             let failed = Rc::clone(failed);
             Rc::new(move |cx| {
-                answer(thread.clone(), id.clone(), choice.clone(), cx, &failed);
+                crate::kagan::person::with_person_action(|action| {
+                    answer(
+                        thread.clone(),
+                        id.clone(),
+                        choice.clone(),
+                        action,
+                        cx,
+                        &failed,
+                    );
+                });
             })
         };
         let (on_key, on_click) = (answer_now.clone(), answer_now);
@@ -527,16 +536,14 @@ fn answer(
     thread: Option<ThreadId>,
     id: PendingInteractionId,
     option: String,
+    action: &crate::kagan::PersonAction,
     cx: &mut App,
     failed: &Failed,
 ) {
-    if crate::synthetic::refuse_for_person() {
-        return;
-    }
     let client = crate::HostClient::global(cx);
     let answered = match thread {
-        Some(thread) => client.answer(&thread, id, option, BTreeMap::new(), cx),
-        None => client.answer_standalone(id, option, cx),
+        Some(thread) => client.answer(&thread, id, option, BTreeMap::new(), action, cx),
+        None => client.answer_standalone(id, option, action, cx),
     };
     let failed = Rc::clone(failed);
     cx.spawn(async move |cx| {

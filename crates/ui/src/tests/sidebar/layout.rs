@@ -3,7 +3,9 @@ use gpui::{
     AnyWindowHandle, AppContext as _, ElementId, Modifiers, TestAppContext, point, px, size,
 };
 use kg_core::{Workspace, WorkspaceEvent};
-use kg_domain::{DropSide, Op, OpError, OpResult, PreferenceOp, ProjectId, ThreadOp, UiOp};
+use kg_domain::{
+    DropSide, Op, OpError, OpResult, PreferenceOp, ProjectId, ThreadOp, UI_PERSON_ONLY, UiOp,
+};
 use serde_json::{Value, json};
 
 use crate::kagan::changes::POLL;
@@ -1806,11 +1808,15 @@ fn a_hidden_sidebar_counts_what_is_waiting_and_refuses_a_synthetic_answer(cx: &m
             .0
             .clone()
     });
-    {
-        let _armed = crate::synthetic::arm();
-        click(cx, window, &format!("answer-{approval}-yes"));
-        assert!(crate::synthetic::take_person_blocked());
-    }
+    let clicked = ui(
+        cx,
+        UiOp::Click {
+            element_id: format!("answer-{approval}-yes"),
+            within: None,
+            window: 0,
+        },
+    );
+    assert!(matches!(clicked, Err(OpError::Invalid(ref message)) if message == UI_PERSON_ONLY));
     assert_eq!(
         cx.update(|cx| Workspace::global(cx).read(cx).approvals().count()),
         2

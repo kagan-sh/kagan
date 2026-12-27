@@ -9,8 +9,8 @@ use crate::index::{names_an_index, origin, parse, read, shown, source_place};
 use crate::source::{self, public};
 
 use super::{
-    ID, Indexed, answer, git, index_op, indexed, install, local_index, open, open_kept, plugin_op,
-    records, run, sample_manifest, search, spare_data, thread, write_plugin,
+    ID, Indexed, answer, git, git_url, index_op, indexed, install, local_index, open, open_kept,
+    plugin_op, records, run, sample_manifest, search, spare_data, thread, write_plugin,
 };
 
 fn index(plugins: &Value) -> String {
@@ -288,7 +288,7 @@ fn a_git_index_of_exactly_the_cap_is_read() {
     git(repo.path(), &["add", "."]);
     git(repo.path(), &["commit", "-q", "-m", "index"]);
     let (_keep, stop) = async_channel::bounded::<()>(1);
-    let location = format!("git:{}@main", repo.path().display());
+    let location = format!("git:{}@main", git_url(repo.path()));
     assert!(crate::install::index::read(&location, &stop).is_ok());
 }
 
@@ -399,6 +399,7 @@ fn indexes_are_added_in_order_searched_and_an_unreadable_one_is_a_warning(cx: &m
     let Indexed {
         source,
         listed,
+        listed_path: _,
         missing,
         data,
         _repos,
@@ -460,6 +461,7 @@ fn install_by_name_reads_the_index_and_still_asks_a_person(cx: &mut TestAppConte
         source,
         commit,
         listed,
+        listed_path,
         missing,
         _repos,
         ..
@@ -498,16 +500,20 @@ fn install_by_name_reads_the_index_and_still_asks_a_person(cx: &mut TestAppConte
     let asked = answer(cx, "decline");
     assert_eq!(asked.title, format!("Install Echo 1.0.0 ({ID})?"));
     let detail = asked.detail.expect("the card's parts");
+    let url = source
+        .strip_prefix("git:")
+        .unwrap()
+        .trim_end_matches("@main");
     assert_eq!(
         detail.source,
         Some(format!(
-            "From {} at main, commit {commit}, listed by index acme at {listed}.",
-            source.trim_start_matches("git:").trim_end_matches("@main")
+            "From {url} at main, commit {commit}, listed by index acme at {listed}."
         ))
     );
+    let owner = url.rsplit('/').next().unwrap().to_lowercase();
     assert_eq!(
         detail.caution.as_deref(),
-        Some("This repository is on this computer, not where an index you added lives.")
+        Some(format!("No index you added lives at 127.0.0.1/{owner}.").as_str())
     );
     assert!(cx.foreground_executor().block_test(declined).is_err());
     assert!(records(cx).is_empty());
@@ -526,7 +532,7 @@ fn install_by_name_reads_the_index_and_still_asks_a_person(cx: &mut TestAppConte
         again.to_string().contains("already installed"),
         "an index cannot point an installed plugin at another repository: {again}"
     );
-    let index = Path::new(listed.trim_start_matches("git:").trim_end_matches("@main"));
+    let index = listed_path.as_path();
     std::fs::write(
         index.join(".kagan/index.json"),
         json!({
@@ -601,7 +607,7 @@ fn share_prints_an_entry_that_pins_the_pushed_commit_and_installs_through_approv
     git(work.path(), &["add", "."]);
     git(work.path(), &["commit", "--quiet", "-m", "one"]);
     let commit = git(work.path(), &["rev-parse", "HEAD"]);
-    let url = remote.path().display().to_string();
+    let url = git_url(remote.path());
     git(work.path(), &["remote", "add", "origin", &url]);
     open(cx, &[]);
     let share = |path: &Path| Op::Plugin(PluginOp::Share { path: path.into() });
@@ -640,9 +646,10 @@ fn share_prints_an_entry_that_pins_the_pushed_commit_and_installs_through_approv
         detail.source,
         Some(format!("From {url} at {commit}, commit {commit}."))
     );
+    let owner = url.rsplit('/').next().unwrap().to_lowercase();
     assert_eq!(
         detail.caution.as_deref(),
-        Some("This repository is on this computer, not where an index you added lives.")
+        Some(format!("No index you added lives at 127.0.0.1/{owner}.").as_str())
     );
     cx.foreground_executor().block_test(installing).unwrap();
     assert_eq!(records(cx)[0].commit.as_deref(), Some(commit.as_str()));

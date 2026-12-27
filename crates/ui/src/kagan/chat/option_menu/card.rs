@@ -64,7 +64,9 @@ fn section(
                 .when(!chosen, |b| b.hover(|b| b.bg(cx.theme().list_hover)))
                 .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
                 .on_click(move |_, _, cx| {
-                    thread_option::send(&picked, &option_id, &picked_value, cx);
+                    crate::kagan::person::with_person_action(|action| {
+                        thread_option::send(&picked, &option_id, &picked_value, action, cx);
+                    });
                 })
                 .child(name);
             reported(

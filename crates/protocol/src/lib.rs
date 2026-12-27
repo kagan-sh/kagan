@@ -5,8 +5,8 @@ use std::collections::BTreeMap;
 use std::io::{self, BufRead, Write};
 
 use kg_domain::{
-    BrowserOp, DiffOp, Environment, Event, Op, OpError, OpResult, PendingInteraction,
-    PendingInteractionId, Project, ProjectId, SurfaceOp, Thread, ThreadId, UiOp,
+    Environment, Event, Op, OpError, OpResult, PendingInteraction, PendingInteractionId, Project,
+    ProjectId, Thread, ThreadId,
 };
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::Value;
@@ -21,7 +21,7 @@ mod v2;
 
 pub use crypto::{
     ApprovalReceipt, CryptoError, DeviceId, DeviceScope, Domain, HostId, PairingUri,
-    SigningKeypair, VerifyingPubkey, sas_code,
+    SigningKeypair, VerifyingPubkey,
 };
 pub use framing::FrameReader;
 pub use noise::NoiseStream;
@@ -30,9 +30,7 @@ pub use snapshot::{
     GridMotion, GridMouse, GridRowDiff, GridSelection, GridSnapshot, GridUpdate, GridWeight,
     StyledSpan,
 };
-pub use v2::{
-    Capabilities, Keepalive, NotificationEvent, PreferenceDelta, WorkspaceDelta, WorkspaceState,
-};
+pub use v2::{Capabilities, NotificationEvent, PreferenceDelta, WorkspaceDelta, WorkspaceState};
 
 pub const PROTOCOL_VERSION: u32 = 1;
 pub const MAX_FRAME_BYTES: usize = 16 << 20;
@@ -61,8 +59,6 @@ pub struct ServerHello {
     pub host_id: String,
     pub version: String,
     pub capabilities: Vec<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub capabilities_v2: Option<Capabilities>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -179,10 +175,6 @@ pub enum ClientFrame {
     Ping {
         seq: u64,
     },
-    UiDriverReply {
-        job_id: u64,
-        result: FrameResult<Value>,
-    },
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -220,23 +212,6 @@ pub enum HostFrame {
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(tag = "type", content = "payload", rename_all = "snake_case")]
-pub enum HostUiJob {
-    Op(UiOp),
-    Surface(SurfaceOp),
-    Browser(BrowserOp),
-    Diff(DiffOp),
-    NewTheme {
-        id: String,
-        from: Option<String>,
-    },
-    Preview {
-        thread: Option<ThreadId>,
-        path: String,
-    },
-}
-
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum HostEvent {
     WorkspaceChanged {
@@ -261,10 +236,6 @@ pub enum HostEvent {
     PreferenceChanged(PreferenceDelta),
     GridUpdate(GridUpdate),
     WorkspaceDelta(WorkspaceDelta),
-    UiJob {
-        job_id: u64,
-        job: HostUiJob,
-    },
 }
 
 #[derive(Debug, thiserror::Error)]

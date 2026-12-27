@@ -93,7 +93,14 @@ fn end(value: &ThreadOptionValue) -> Option<End> {
     }
 }
 
-pub(super) fn send(weak: &WeakEntity<ChatView>, option: &str, value: &str, cx: &mut App) {
+pub(super) fn send(
+    weak: &WeakEntity<ChatView>,
+    option: &str,
+    value: &str,
+    action: &crate::kagan::PersonAction,
+    cx: &mut App,
+) {
+    let _ = action;
     weak.update(cx, |this, cx| {
         this.choose(option.to_owned(), value.to_owned(), cx);
     })

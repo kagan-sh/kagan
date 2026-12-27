@@ -19,8 +19,12 @@ pub(crate) use runtime::{
     ui_host, watchdog, web_store,
 };
 
+#[cfg(any(test, feature = "test"))]
+mod test_support;
 #[cfg(test)]
 mod tests;
+#[cfg(any(test, feature = "test"))]
+pub use test_support::git_daemon_url;
 
 use kg_domain::{OpError, PluginId, ThemeFile};
 use serde_json::Value;

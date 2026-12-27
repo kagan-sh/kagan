@@ -71,7 +71,10 @@ fn a_suggested_plugin_installs_from_its_subfolder(cx: &mut TestAppContext) {
     git(repo.path(), &["init", "--quiet", "--initial-branch=main"]);
     git(repo.path(), &["add", "."]);
     git(repo.path(), &["commit", "--quiet", "-m", "one"]);
-    let source = format!("git:{}@main", repo.path().display());
+    let source = format!(
+        "git:{}@main",
+        kg_plugins::git_daemon_url(repo.path()).unwrap()
+    );
     let (kagan, window, _data) = open_with_plugins_then(cx, |_| {});
     kagan.update(cx, |kagan, cx| {
         kagan.install_source_for_test(source, Some("plugins/echo".into()), cx);

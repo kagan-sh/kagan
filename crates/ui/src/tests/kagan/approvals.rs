@@ -59,14 +59,15 @@ fn synthetic_input_cannot_answer_an_approval(cx: &mut TestAppContext) {
     cx.run_until_parked();
     let approval = next_approval(cx).0;
     let name = format!("answer-{approval}-yes");
-    {
-        let _armed = crate::synthetic::arm();
-        click(cx, window, &name);
-        assert!(crate::synthetic::take_person_blocked());
-    }
-    // A click made while a `kg ui` dispatch runs is synthetic too.
-    crate::synthetic::with_active(|| click(cx, window, &name));
-    assert!(crate::synthetic::take_person_blocked());
+    let clicked = ui(
+        cx,
+        UiOp::Click {
+            element_id: name.clone(),
+            within: None,
+            window: 0,
+        },
+    );
+    assert!(matches!(clicked, Err(OpError::Invalid(ref message)) if message == UI_PERSON_ONLY));
     let still_waiting = cx.update(|cx| Workspace::global(cx).read(cx).approvals().count());
     assert_eq!(still_waiting, 1);
     click(cx, window, &name);

@@ -7,13 +7,6 @@ use serde_json::Value;
 
 type Flag = bool;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "type", rename_all = "snake_case")]
-pub enum Keepalive {
-    Ping { id: u64 },
-    Pong { id: u64 },
-}
-
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct NotificationEvent {
     pub thread_id: ThreadId,
@@ -32,17 +25,9 @@ pub struct PreferenceDelta {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Capabilities {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub remote_approvals: Flag,
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub compact_grid: Flag,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub workspace_deltas: Flag,
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub extra_terminals: Flag,
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub notifications: Flag,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub screen_interval_ms: Option<u32>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]

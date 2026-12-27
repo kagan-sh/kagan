@@ -295,13 +295,6 @@ impl<S: Read + Write> NoiseStream<S> {
     }
 
     /// # Errors
-    /// Returns an I/O error when writing the rekey signal fails.
-    pub fn rekey(&mut self) -> io::Result<()> {
-        self.send_rekey()?;
-        self.stream.flush()
-    }
-
-    /// # Errors
     /// Returns an I/O error when encoding, encrypting, or writing the frame fails.
     pub fn write_frame_line(&mut self, frame: &impl Serialize) -> io::Result<()> {
         let line = encode_line(frame)

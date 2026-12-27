@@ -6,6 +6,12 @@ use kg_domain::{EnvironmentSpec, Link, ProjectId, Run};
 use kg_domain::{Op, OpError, OpResult, ThreadId};
 
 pub(crate) fn send(op: Op, cx: &mut App) -> Task<Result<OpResult, OpError>> {
+    if kg_core::asks_person(&op) {
+        return crate::kagan::person::with_person_action(|action| {
+            crate::HostClient::global(cx).dispatch_person_only(op, action, cx)
+        })
+        .unwrap_or_else(|| Task::ready(Err(OpError::Invalid(kg_domain::UI_PERSON_ONLY.into()))));
+    }
     crate::HostClient::global(cx).dispatch(op, cx)
 }
 

@@ -265,7 +265,10 @@ fn git_repo_with_plugin() -> (tempfile::TempDir, String) {
     write_git_plugin(repo.path(), false);
     git(repo.path(), &["add", "."]);
     git(repo.path(), &["commit", "--quiet", "-m", "one"]);
-    let source = format!("git:{}@main", repo.path().display());
+    let source = format!(
+        "git:{}@main",
+        kg_plugins::git_daemon_url(repo.path()).unwrap()
+    );
     (repo, source)
 }
 

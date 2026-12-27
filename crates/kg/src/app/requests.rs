@@ -106,7 +106,6 @@ impl v1::Host for AppHost {
                 "subscribe".into(),
                 "grid".into(),
             ],
-            capabilities_v2: None,
         }
     }
 

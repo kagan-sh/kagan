@@ -1,8 +1,5 @@
 use gpui::{Context, EventEmitter, Task};
-use kg_core::{
-    CoreEvent, CoreEventItem, CoreEventSubscription, EventSubscription, WorkspaceEvent,
-    WorkspaceHandle,
-};
+use kg_core::{EventSubscription, WorkspaceEvent, WorkspaceHandle};
 
 pub(super) struct HostEvents {
     queue: Option<async_channel::Receiver<WorkspaceEvent>>,
@@ -35,14 +32,6 @@ impl HostEvents {
         }
     }
 
-    pub(super) fn remote(subscription: CoreEventSubscription, cx: &mut Context<Self>) -> Self {
-        Self {
-            queue: None,
-            _task: spawn_events(subscription, cx),
-            _subscription: None,
-        }
-    }
-
     pub(super) fn drain(&mut self, cx: &mut Context<Self>) {
         let Some(queue) = &self.queue else {
             return;
@@ -65,38 +54,5 @@ impl HostEvents {
         for event in events {
             cx.emit(event);
         }
-    }
-}
-
-pub(super) fn spawn_events(
-    subscription: CoreEventSubscription,
-    cx: &mut Context<HostEvents>,
-) -> Task<()> {
-    let mut subscription = subscription;
-    cx.spawn(async move |this, cx| {
-        loop {
-            let event = match subscription.recv().await {
-                CoreEventItem::Event(event) => workspace_event(&event),
-                CoreEventItem::Lagged(_) => WorkspaceEvent::Changed,
-                CoreEventItem::Closed => break,
-            };
-            if this.update(cx, |_, cx| cx.emit(event)).is_err() {
-                break;
-            }
-        }
-    })
-}
-
-pub(super) fn workspace_event(event: &CoreEvent) -> WorkspaceEvent {
-    match event {
-        CoreEvent::WorkspaceChanged { .. } => WorkspaceEvent::Changed,
-        CoreEvent::ThreadEvent { project_id, event } => WorkspaceEvent::Event {
-            event: event.clone(),
-            project_id: project_id.clone(),
-        },
-        CoreEvent::ScreenDirty { thread_id, extra } => {
-            WorkspaceEvent::Screen(thread_id.clone(), *extra)
-        }
-        CoreEvent::Workspace(event) => event.clone(),
     }
 }

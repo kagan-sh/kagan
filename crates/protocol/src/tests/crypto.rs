@@ -1,11 +1,10 @@
 use std::str::FromStr;
 
 use ed25519_dalek::SigningKey;
-use sha2::{Digest as _, Sha256};
 
 use crate::{
-    ApprovalReceipt, CryptoError, DeviceId, DeviceScope, Domain, HostId, PairingUri,
-    SigningKeypair, VerifyingPubkey, sas_code,
+    ApprovalReceipt, CryptoError, DeviceId, Domain, HostId, PairingUri, SigningKeypair,
+    VerifyingPubkey,
 };
 
 fn sample_keypair(seed: u8) -> SigningKeypair {
@@ -295,19 +294,4 @@ fn pairing_uri_encodes_and_parses() {
     ] {
         assert!(PairingUri::parse(bad).is_err(), "should reject {bad}");
     }
-}
-
-#[test]
-fn sas_code_is_six_digits_from_domain_hash() {
-    let hash = [5u8; 32];
-    let code = sas_code(&hash);
-    assert!(code < 1_000_000);
-    let mut hasher = Sha256::new();
-    hasher.update(Domain::Sas.prefix());
-    hasher.update(hash);
-    let digest = hasher.finalize();
-    let expected = u32::from_be_bytes([digest[0], digest[1], digest[2], digest[3]]) % 1_000_000;
-    assert_eq!(code, expected);
-    assert_ne!(sas_code(&hash), sas_code(&[6u8; 32]));
-    let _ = DeviceScope::Viewer;
 }

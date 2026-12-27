@@ -91,7 +91,7 @@ impl Client {
         if let Inner::Local { session, connected } = &mut self.0
             && !*connected
         {
-            session.handshake(None)?;
+            session.handshake(host_token().ok())?;
             *connected = true;
         }
         Ok(())
@@ -177,19 +177,10 @@ impl Client {
         stream.set_nodelay(true)?;
         stream.set_read_timeout(Some(Duration::from_secs(5)))?;
         let control = stream.try_clone()?;
-        let noise = if let Some(token) = record.token {
-            let noise = NoiseStream::connect_xx(stream, device.keypair())?;
-            let conn = Conn::noise(noise, control, false);
-            let mut session = Session::new(BufReader::new(conn));
-            session.handshake(Some(token))?;
-            session.reader.get_ref().set_read_timeout(None);
-            return Ok(Self(Inner::Loopback(session)));
-        } else {
-            NoiseStream::connect_ik(stream, device.keypair(), &host_key)?
-        };
+        let noise = NoiseStream::connect_ik(stream, device.keypair(), &host_key)?;
         let conn = Conn::noise(noise, control, true);
         let mut session = Session::new(BufReader::new(conn));
-        session.handshake(None)?;
+        session.handshake(record.token)?;
         session.reader.get_ref().set_read_timeout(None);
         Ok(Self(Inner::Loopback(session)))
     }
@@ -555,7 +546,6 @@ mod tests {
                     host_id: "old".into(),
                     version: "0".into(),
                     capabilities: Vec::new(),
-                    capabilities_v2: None,
                 }) else {
                     continue;
                 };

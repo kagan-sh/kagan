@@ -52,7 +52,11 @@ pub(super) fn toggle_row(
     )
     .rounded_full()
     .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
-    .on_click(move |_, _, cx| thread_option::send(&weak, &option_id, &target_value, cx))
+    .on_click(move |_, _, cx| {
+        crate::kagan::person::with_person_action(|action| {
+            thread_option::send(&weak, &option_id, &target_value, action, cx);
+        });
+    })
     .child(design::popover::switch(
         if live {
             design::popover::Switch::On

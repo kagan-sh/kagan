@@ -64,7 +64,7 @@ pub(super) fn toggle(id: &PendingInteractionId, cx: &mut App) -> bool {
     })
 }
 
-pub(super) fn send(asked: &PendingInteraction, cx: &mut App) {
+pub(super) fn send(asked: &PendingInteraction, action: &crate::kagan::PersonAction, cx: &mut App) {
     let draft = ask_form::global(cx).read(cx).drafts.get(&asked.id).cloned();
     let Some(draft) = draft else {
         return;
@@ -75,15 +75,21 @@ pub(super) fn send(asked: &PendingInteraction, cx: &mut App) {
     if !ready_to_send(&draft, cx) {
         return;
     }
-    ask_form::answer_with_fields(&asked.thread_id, asked, choice, &draft, cx);
+    ask_form::answer_with_fields(&asked.thread_id, asked, choice, &draft, action, cx);
 }
 
-pub(super) fn dismiss(asked: &PendingInteraction, failed: &Failed, cx: &mut App) {
-    if crate::synthetic::refuse_for_person() {
-        return;
-    }
-    let cancelled =
-        crate::HostClient::global(cx).cancel_question(&asked.thread_id, asked.id.clone(), cx);
+pub(super) fn dismiss(
+    asked: &PendingInteraction,
+    failed: &Failed,
+    action: &crate::kagan::PersonAction,
+    cx: &mut App,
+) {
+    let cancelled = crate::HostClient::global(cx).cancel_question(
+        &asked.thread_id,
+        asked.id.clone(),
+        action,
+        cx,
+    );
     let failed = Rc::clone(failed);
     cx.spawn(async move |cx| {
         if let Err(error) = cancelled.await {

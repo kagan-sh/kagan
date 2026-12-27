@@ -39,6 +39,7 @@ pub(crate) mod menus;
 mod navigation;
 mod needs;
 mod notify;
+mod person;
 #[cfg(all(test, unix))]
 pub(crate) use notify::notice_decisions;
 pub(crate) mod parent;
@@ -206,3 +207,7 @@ impl FocusWalk {
         }
     }
 }
+
+pub(crate) use person::PersonAction;
+#[cfg(test)]
+pub(crate) use person::test_person_action;
