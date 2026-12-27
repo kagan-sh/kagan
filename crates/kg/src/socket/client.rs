@@ -7,7 +7,7 @@ use std::{
 
 use kg_domain::{Op, OpError, OpResult};
 use kg_protocol::{
-    ClientHello, ClientRole, HostFrame, PROTOCOL_VERSION, ServerHello, decode_line,
+    Capabilities, ClientHello, ClientRole, HostFrame, PROTOCOL_VERSION, ServerHello, decode_line,
     read_frame_line, write_frame_line,
 };
 use serde::Serialize;
@@ -183,6 +183,7 @@ impl<R: Read + Write> Session<R> {
             role: ClientRole::Cli,
             token,
             client: format!("kg/{}", env!("CARGO_PKG_VERSION")),
+            capabilities: Capabilities::default(),
         };
         write_frame_line(self.reader.get_mut(), &hello)?;
         let line = read_line(&mut self.reader)?;
@@ -340,6 +341,7 @@ mod tests {
                     host_id: "old".into(),
                     version: "0".into(),
                     capabilities: Vec::new(),
+                    capabilities_v2: None,
                 }) else {
                     continue;
                 };

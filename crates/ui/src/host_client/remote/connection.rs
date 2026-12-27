@@ -9,8 +9,8 @@ use std::time::Duration;
 use async_channel::{Receiver, Sender};
 use kg_domain::OpError;
 use kg_protocol::{
-    ClientFrame, ClientHello, ClientRole, HostFrame, PROTOCOL_VERSION, ServerHello, Topic,
-    decode_line, read_frame_line, write_frame_line,
+    Capabilities, ClientFrame, ClientHello, ClientRole, HostFrame, PROTOCOL_VERSION, ServerHello,
+    Topic, decode_line, read_frame_line, write_frame_line,
 };
 
 use super::{OUTBOUND, RemoteInner, RemoteTarget, write_lock};
@@ -121,6 +121,7 @@ pub(super) fn open(target: &RemoteTarget) -> Result<RawConnection, OpError> {
             role: ClientRole::Ui,
             token,
             client: "kg-ui".into(),
+            capabilities: Capabilities::default(),
         },
     )?;
     let line = read_frame_line(&mut reader)?.ok_or_else(|| {

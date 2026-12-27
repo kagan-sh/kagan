@@ -339,6 +339,7 @@ fn remote_client_sends_thread_and_standalone_answers(cx: &mut TestAppContext) {
             target,
             option_id,
             fields,
+            ..
         } = frame
         else {
             panic!("expected a person answer");
@@ -359,6 +360,7 @@ fn remote_client_sends_thread_and_standalone_answers(cx: &mut TestAppContext) {
             target,
             option_id,
             fields,
+            ..
         } = frame
         else {
             panic!("expected a standalone answer");
@@ -454,6 +456,7 @@ async fn remote_client_bridges_events_and_updates_snapshot(cx: &mut TestAppConte
             &mut stream,
             &HostFrame::Event(HostEvent::ScreenDirty {
                 thread_id: server_thread,
+                terminal: None,
             }),
         );
     });
@@ -564,7 +567,7 @@ fn remote_client_roundtrips_grid_snapshot(cx: &mut TestAppContext) {
     let server_grid = expected.clone();
     let (addr, server) = spawn_server(None, move |mut stream, mut reader| {
         let frame: ClientFrame = read_frame(&mut reader);
-        let ClientFrame::Grid { id, thread_id } = frame else {
+        let ClientFrame::Grid { id, thread_id, .. } = frame else {
             panic!("expected a grid request");
         };
         assert_eq!(thread_id, server_thread);
@@ -827,7 +830,7 @@ fn remote_client_caches_and_updates_grids(cx: &mut TestAppContext) {
     let (done_tx, done_rx) = mpsc::channel::<()>();
     let (addr, server) = spawn_server(None, move |mut stream, mut reader| {
         let frame: ClientFrame = read_frame(&mut reader);
-        let ClientFrame::Grid { id, thread_id } = frame else {
+        let ClientFrame::Grid { id, thread_id, .. } = frame else {
             panic!("expected a grid request");
         };
         assert_eq!(thread_id, server_thread);

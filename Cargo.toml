@@ -27,7 +27,9 @@ proptest = "=1.12.0"
 async-channel = "=2.5.0"
 clap = { version = "=4.6.10", features = ["derive", "env"] }
 dunce = "=1.0.5"
+ed25519-dalek = { version = "=2.2.0", features = ["rand_core"] }
 futures = "=0.3.34"
+rand_core = { version = "=0.6.4", features = ["getrandom"] }
 # Patched to the kagan-sh fork below. The app embeds the Windows manifest itself, so GPUI Fast leaves it to the host.
 gpui-fast = { version = "=0.1.22", features = ["windows-manifest-provided-by-host"] }
 gpui-fast-platform = { package = "gpui-fast-platform", version = "=0.1.22", default-features = false, features = ["font-kit", "wayland", "runtime_shaders", "x11", "offscreen"] }
@@ -47,6 +49,7 @@ webview2-com = "=0.39.1"
 x11 = "=2.21.0"
 rustix = { version = "=1.1.6", features = ["process"] }
 sha2 = "=0.11.3"
+snow = { version = "=0.10.3", default-features = false, features = ["default-resolver", "std", "use-chacha20poly1305", "use-curve25519", "use-getrandom", "use-sha2"] }
 tempfile = "=3.27.0"
 tokio = { version = "=1.54.1", features = ["rt-multi-thread", "sync", "time"] }
 url = "=2.5.9"

@@ -64,6 +64,7 @@ where
             host_id: "kagan".into(),
             version: env!("CARGO_PKG_VERSION").into(),
             capabilities: Vec::new(),
+            capabilities_v2: None,
         }
     }
 

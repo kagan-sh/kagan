@@ -39,6 +39,7 @@ pub(super) fn handshake(reader: &mut impl BufRead, writer: &mut impl Write, toke
             host_id: "test-host".into(),
             version: "0.0.0".into(),
             capabilities: Vec::new(),
+            capabilities_v2: None,
         },
     );
     let subscribe: ClientFrame = read_frame(reader);
