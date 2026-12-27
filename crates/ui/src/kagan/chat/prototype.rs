@@ -13,7 +13,7 @@ use kg_kit::component::ActiveTheme as _;
 use kg_kit::component::{h_flex, v_flex};
 
 use crate::design::Button;
-use crate::theme::{SpaceStep, TypeScale as _, fixed, radius, space, type_mono};
+use crate::theme::{SpaceStep, TypeScale as _, fixed, radius, space};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::{Facts, Observed};
 use crate::web;
@@ -53,51 +53,21 @@ fn claim_node(
     thread: &ThreadId,
     message: u64,
 ) -> Option<MarkdownNode> {
-    let markdown_ast::Node::Code(code) = node else {
-        return None;
-    };
-    if code.lang.as_deref() != Some(NAME)
-        || code.meta.as_deref().is_some_and(|m| !m.trim().is_empty())
-    {
-        return None;
-    }
-    let position = node.position()?;
-    let fence = source.get(position.start.offset..position.end.offset)?;
-    if !closed(fence) {
-        return None;
-    }
-    let bytes = code.value.len();
-    let data = Fence {
-        thread: thread.clone(),
-        message,
-        offset: base + position.start.offset,
-        bytes,
-        body: (bytes <= fixed::PROTOTYPE_BYTES).then(|| code.value.clone()),
-    };
-    Some(
-        MarkdownNode::new(NAME, data)
-            .text(code.value.clone())
-            .markdown(fence)
-            .accessibility_label("Prototype"),
+    super::fence::claim(
+        NAME,
+        "Prototype",
+        node,
+        source,
+        base,
+        |lang| lang == NAME,
+        |offset, bytes, body| Fence {
+            thread: thread.clone(),
+            message,
+            offset,
+            bytes,
+            body,
+        },
     )
-}
-
-// A fence at the end of a streaming reply has no closing line yet, and mdast still calls it code.
-fn closed(fence: &str) -> bool {
-    let Some(marker) = fence.trim_start().chars().next() else {
-        return false;
-    };
-    if !matches!(marker, '`' | '~') {
-        return false;
-    }
-    fence
-        .lines()
-        .rev()
-        .find(|line| !line.trim().is_empty())
-        .is_some_and(|line| {
-            let line = line.trim();
-            line.len() >= 3 && line.chars().all(|c| c == marker)
-        })
 }
 
 pub(super) struct Fence {
@@ -304,7 +274,12 @@ fn frame(fence: &Fence, placed: &Placed, cx: &mut App) -> AnyElement {
     );
     if placed.source {
         let text = fence.body.as_deref().unwrap_or_default();
-        block = block.child(source_block(element_id(&fence.key(), "text"), text, cx));
+        block = block.child(super::fence::source_block(
+            element_id(&fence.key(), "text"),
+            "Prototype source",
+            text,
+            cx,
+        ));
     }
     block.into_any_element()
 }
@@ -370,27 +345,12 @@ fn over_limit(fence: &Fence, text: &str, cx: &App) -> AnyElement {
                 .text_color(cx.theme().muted_foreground)
                 .child(OVER_LIMIT),
         )
-        .child(source_block(element_id(&fence.key(), "text"), text, cx))
-        .into_any_element()
-}
-
-fn source_block(id: ElementId, text: &str, cx: &App) -> AnyElement {
-    div()
-        .id(id)
-        .ui_observe_as(Facts {
-            role: Role::Label,
-            ..Facts::button("Prototype source")
-        })
-        .w_full()
-        .min_w_0()
-        .p(px(space(SpaceStep::Sm, cx)))
-        .rounded(px(radius(cx)))
-        .border_1()
-        .border_color(cx.theme().border)
-        .bg(cx.theme().secondary)
-        .font_family(cx.theme().mono_font_family.clone())
-        .text_size(px(type_mono(cx)))
-        .child(text.to_owned())
+        .child(super::fence::source_block(
+            element_id(&fence.key(), "text"),
+            "Prototype source",
+            text,
+            cx,
+        ))
         .into_any_element()
 }
 

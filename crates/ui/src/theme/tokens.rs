@@ -118,6 +118,11 @@ pub(crate) mod fixed {
     pub(crate) const PROTOTYPE_BYTES: usize = 64 * 1024;
     /// Live prototype frames held per window, oldest dropped past this.
     pub(crate) const PROTOTYPE_WARM: usize = 3;
+    pub(crate) const MERMAID_MIN_HEIGHT: f32 = 120.;
+    pub(crate) const MERMAID_MAX_HEIGHT: f32 = 520.;
+    pub(crate) const MERMAID_WIDTH: f32 = 640.;
+    pub(crate) const MERMAID_HEIGHT: f32 = 400.;
+    pub(crate) const MERMAID_CACHE: usize = 128;
     /// The usage popover's width, its header row, its limit rows, and the room eight of them take.
     pub(crate) const USAGE_WIDTH: f32 = 340.;
     pub(crate) const USAGE_HEAD: f32 = 32.;
