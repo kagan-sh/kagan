@@ -1,5 +1,5 @@
 Third-party notices for the kg binary.
-cargo-lock 4c3a8c4a5008e02f547bd79e4cef2dca2f0764b0484cacfb704a613a325466b8
+cargo-lock 69363d9c579a5b974ca95804a45c101d2169539d8a2de8e90c222138822834b4
 
 kagan itself is Apache-2.0. See LICENSE.
 
@@ -1681,7 +1681,7 @@ io-lifetimes 3.0.1
 linux-raw-sys 0.12.1
 rustix-linux-procfs 0.1.1
 rustix-openpty 0.2.0
-rustix 1.1.6
+rustix 1.1.7
 target-lexicon 0.13.5
 winx 0.36.4
 
@@ -6640,7 +6640,7 @@ rustc-hash 1.1.0
 rustc_version 0.4.1
 rustix-linux-procfs 0.1.1
 rustix-openpty 0.2.0
-rustix 1.1.6
+rustix 1.1.7
 rusty-fork 0.3.1
 scoped-tls 1.0.1
 scopeguard 1.2.0
@@ -6668,7 +6668,7 @@ unicode-segmentation 1.14.0
 unicode-vo 0.1.0
 unicode-width 0.2.3
 url 2.5.9
-uuid 1.29.3
+uuid 1.30.0
 version_check 0.9.5
 wait-timeout 0.2.1
 waker-fn 1.2.0
@@ -7532,8 +7532,9 @@ inout 0.1.4
 inout 0.2.6
 md-5 0.10.6
 pbkdf2 0.12.2
-salsa20 0.10.2
-scrypt 0.11.0
+pbkdf2 0.13.0
+salsa20 0.11.0
+scrypt 0.12.0
 sha2 0.10.9
 sha2 0.11.3
 
@@ -10917,7 +10918,7 @@ image 0.25.10
 inventory 0.3.25
 itoa 1.0.19
 khronos_api 3.1.0
-libc 0.2.191
+libc 0.2.192
 linebender_resource_handle 0.1.1
 litrs 1.0.1
 lyon_geom 1.0.20
@@ -10984,9 +10985,9 @@ syn 2.0.119
 syn 3.0.10
 tauri-winrt-notification 0.8.1
 thiserror-impl 1.0.69
-thiserror-impl 2.0.21
+thiserror-impl 2.0.24
 thiserror 1.0.69
-thiserror 2.0.21
+thiserror 2.0.24
 time-core 0.1.9
 time 0.3.55
 unicode-ident 1.0.27
@@ -13698,7 +13699,7 @@ block2 0.6.2
 harfrust 0.5.2
 libm 0.2.16
 minisign-verify 0.3.2
-minisign 0.10.0
+minisign 0.11.0
 objc-sys 0.3.5
 objc2-app-kit 0.2.2
 objc2-encode 4.1.0
@@ -13737,7 +13738,7 @@ USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ================================================================================
 MIT
-tokio 1.54.1
+tokio 1.55.0
 
 MIT License
 
