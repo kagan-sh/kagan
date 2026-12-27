@@ -1,6 +1,8 @@
 use std::collections::BTreeMap;
 use std::io::{BufReader, Write};
+use std::net::TcpListener;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc;
 use std::thread;
 use std::time::Duration;
@@ -14,14 +16,18 @@ use kg_domain::{
     Timestamp, Visibility, prefs,
 };
 use kg_protocol::{
-    AnswerTarget, ClientFrame, CompactGrid, CompactRow, FrameResult, GridRowDiff, GridSnapshot,
-    GridUpdate, HostEvent, HostFrame, MAX_FRAME_BYTES, StyledSpan, WorkspaceDelta, read_frame_line,
+    AnswerTarget, ClientFrame, ClientHello, ClientRole, CompactGrid, CompactRow, FrameResult,
+    GridRowDiff, GridSnapshot, GridUpdate, HostEvent, HostFrame, HostId, MAX_FRAME_BYTES,
+    NoiseStream, NotificationEvent, PROTOCOL_VERSION, PreferenceDelta, ServerHello, SigningKeypair,
+    StyledSpan, Topic, VerifyingPubkey, WorkspaceDelta, decode_line, encode_line, read_frame_line,
 };
 use serde_json::{Value, json};
 
+use super::HostClient;
+use super::remote::types::TopicSet;
+use super::remote::{ConnectionState, RemoteConfig, RemoteHostClient, RemoteTarget};
 use super::support_test::handshake;
 use super::support_test::{loopback, read_frame, spawn_server, write_frame};
-use super::{HostClient, RemoteHostClient, RemoteTarget};
 
 type OpTask = Task<Result<OpResult, OpError>>;
 
@@ -640,19 +646,33 @@ fn remote_client_refuses_non_loopback_targets() {
 }
 
 #[gpui::test]
-fn remote_client_refuses_cancelling_questions(cx: &mut TestAppContext) {
+fn remote_client_cancels_questions(cx: &mut TestAppContext) {
     let _data = setup(cx);
-    let (addr, server) = spawn_server(None, |_, _| {});
-    cx.update(|cx| HostClient::connect_remote(loopback(addr, None), cx).unwrap());
-    let cancelled = cx.update(|cx| {
-        HostClient::global(cx).cancel_question(
-            &ThreadId("thr_question".into()),
-            PendingInteractionId("int_question".into()),
-            cx,
-        )
+    let thread_id = ThreadId("thr_question".into());
+    let interaction_id = PendingInteractionId("int_question".into());
+    let server_thread = thread_id.clone();
+    let server_interaction = interaction_id.clone();
+    let (addr, server) = spawn_server(None, move |mut stream, mut reader| {
+        let frame: ClientFrame = read_frame(&mut reader);
+        let ClientFrame::CancelQuestion {
+            id,
+            thread_id,
+            interaction_id,
+        } = frame
+        else {
+            panic!("expected a cancel question");
+        };
+        assert_eq!(thread_id, server_thread);
+        assert_eq!(interaction_id, server_interaction);
+        reply_done(&mut stream, id);
     });
-    let error = cx.foreground_executor().block_test(cancelled).unwrap_err();
-    assert!(matches!(error, OpError::Invalid(message) if message.contains("not supported")));
+    cx.update(|cx| HostClient::connect_remote(loopback(addr, None), cx).unwrap());
+    let cancelled =
+        cx.update(|cx| HostClient::global(cx).cancel_question(&thread_id, interaction_id, cx));
+    assert!(matches!(
+        cx.foreground_executor().block_test(cancelled).unwrap(),
+        OpResult::Done
+    ));
     server.join().unwrap();
 }
 
@@ -1134,4 +1154,482 @@ fn remote_client_reconnects_and_resyncs(cx: &mut TestAppContext) {
     });
     done_tx.send(()).unwrap();
     server.join().unwrap();
+}
+
+#[gpui::test]
+fn remote_client_separates_host_generation_from_ui_revision(cx: &mut TestAppContext) {
+    let _data = setup(cx);
+    let pending = PendingInteraction {
+        id: PendingInteractionId("int_generation".into()),
+        thread_id: ThreadId("thr_pending".into()),
+        title: "Allow?".into(),
+        options: Vec::new(),
+        fields: None,
+        detail: None,
+        other: false,
+        created_at: Timestamp(0),
+    };
+    let thread = sample_thread("thr_delta", "prj");
+    let server_thread = thread.clone();
+    let (pending_tx, pending_rx) = mpsc::channel::<()>();
+    let (delta_tx, delta_rx) = mpsc::channel::<()>();
+    let (done_tx, done_rx) = mpsc::channel::<()>();
+    let (addr, server) = spawn_server(None, move |mut stream, _reader| {
+        write_frame(&mut stream, &snapshot(5, Vec::new(), Vec::new()));
+        pending_rx.recv().unwrap();
+        write_frame(
+            &mut stream,
+            &HostFrame::Event(HostEvent::PendingChanged {
+                pending: vec![pending],
+            }),
+        );
+        delta_rx.recv().unwrap();
+        write_frame(
+            &mut stream,
+            &HostFrame::Event(HostEvent::WorkspaceDelta(WorkspaceDelta {
+                generation: 5,
+                upserted_threads: vec![server_thread],
+                ..WorkspaceDelta::default()
+            })),
+        );
+        let _ = done_rx.recv();
+    });
+    let remote = RemoteHostClient::connect(loopback(addr, None)).unwrap();
+    cx.update(|cx| HostClient::install_remote(remote.clone(), cx));
+    crate::tests::kagan::wait_until(cx, |_| remote.host_generation() == 5);
+    assert_eq!(remote.ui_revision(), 5);
+    assert_eq!(remote.snapshot().generation, 5);
+    pending_tx.send(()).unwrap();
+    crate::tests::kagan::wait_until(cx, |_| !remote.pending_interactions().is_empty());
+    assert_eq!(remote.host_generation(), 5);
+    assert_eq!(remote.ui_revision(), 6);
+    assert_eq!(remote.snapshot().generation, 6);
+    delta_tx.send(()).unwrap();
+    let delta_id = ThreadId("thr_delta".into());
+    crate::tests::kagan::wait_until(cx, |_| remote.thread(&delta_id).is_some());
+    assert_eq!(remote.host_generation(), 5);
+    assert_eq!(remote.ui_revision(), 6);
+    assert_eq!(remote.snapshot().generation, 6);
+    done_tx.send(()).unwrap();
+    server.join().unwrap();
+}
+
+#[gpui::test]
+fn remote_client_replays_topics_after_reconnect(cx: &mut TestAppContext) {
+    let _data = setup(cx);
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    let (topics_tx, topics_rx) = mpsc::channel::<Vec<Topic>>();
+    let server = thread::spawn(move || {
+        for generation in [1u64, 2u64] {
+            let (stream, _) = listener.accept().unwrap();
+            stream
+                .set_read_timeout(Some(Duration::from_secs(10)))
+                .unwrap();
+            let mut writer = stream.try_clone().unwrap();
+            let mut reader = BufReader::new(stream.try_clone().unwrap());
+            let hello: ClientHello = read_frame(&mut reader);
+            assert_eq!(hello.protocol, PROTOCOL_VERSION);
+            write_frame(
+                &mut writer,
+                &ServerHello {
+                    protocol: PROTOCOL_VERSION,
+                    host_id: "test-host".into(),
+                    version: "0.0.0".into(),
+                    capabilities: Vec::new(),
+                    capabilities_v2: None,
+                },
+            );
+            let subscribe: ClientFrame = read_frame(&mut reader);
+            let ClientFrame::Subscribe { topics, since_seq } = subscribe else {
+                panic!("expected subscribe");
+            };
+            assert!(since_seq.is_none());
+            topics_tx.send(topics).unwrap();
+            write_frame(&mut writer, &snapshot(generation, Vec::new(), Vec::new()));
+        }
+    });
+    let topics = TopicSet::new([
+        Topic::Workspace,
+        Topic::Notifications,
+        Topic::ThreadEvents {
+            thread_id: ThreadId("thr_topic".into()),
+        },
+    ]);
+    let expected = topics.topics().to_vec();
+    let remote = RemoteHostClient::connect_with_config(
+        loopback(addr, None),
+        RemoteConfig::new().with_topics(topics),
+    )
+    .unwrap();
+    cx.update(|cx| HostClient::install_remote(remote.clone(), cx));
+    crate::tests::kagan::wait_until(cx, |_| remote.snapshot().generation == 1);
+    crate::tests::kagan::wait_until(cx, |_| remote.snapshot().generation == 2);
+    let first = topics_rx.recv_timeout(Duration::from_secs(5)).unwrap();
+    let second = topics_rx.recv_timeout(Duration::from_secs(5)).unwrap();
+    assert_eq!(first, expected);
+    assert_eq!(second, expected);
+    server.join().unwrap();
+}
+
+#[gpui::test]
+fn remote_client_stops_reconnecting_on_auth_failure(cx: &mut TestAppContext) {
+    let _data = setup(cx);
+    cx.executor().allow_parking();
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    let extra = Arc::new(AtomicUsize::new(0));
+    let extra_server = Arc::clone(&extra);
+    let server = thread::spawn(move || {
+        let (stream, _) = listener.accept().unwrap();
+        stream
+            .set_read_timeout(Some(Duration::from_secs(10)))
+            .unwrap();
+        let mut writer = stream.try_clone().unwrap();
+        let mut reader = BufReader::new(stream.try_clone().unwrap());
+        handshake(&mut reader, &mut writer, None);
+        write_frame(&mut writer, &snapshot(1, Vec::new(), Vec::new()));
+        drop(writer);
+        drop(reader);
+        drop(stream);
+        let (stream, _) = listener.accept().unwrap();
+        stream
+            .set_read_timeout(Some(Duration::from_secs(10)))
+            .unwrap();
+        let mut writer = stream.try_clone().unwrap();
+        let mut reader = BufReader::new(stream.try_clone().unwrap());
+        let _hello: ClientHello = read_frame(&mut reader);
+        write_frame(
+            &mut writer,
+            &OpError::Invalid("the device token was revoked".into()),
+        );
+        drop(writer);
+        drop(reader);
+        drop(stream);
+        listener.set_nonblocking(true).unwrap();
+        let deadline = std::time::Instant::now() + Duration::from_millis(400);
+        while std::time::Instant::now() < deadline {
+            match listener.accept() {
+                Ok((stream, _)) => {
+                    extra_server.fetch_add(1, Ordering::SeqCst);
+                    drop(stream);
+                }
+                Err(_) => thread::sleep(Duration::from_millis(20)),
+            }
+        }
+    });
+    let remote = RemoteHostClient::connect(loopback(addr, None)).unwrap();
+    cx.update(|cx| HostClient::install_remote(remote.clone(), cx));
+    crate::tests::kagan::wait_until(cx, |_| remote.snapshot().generation == 1);
+    crate::tests::kagan::wait_until(cx, |_| {
+        remote.connection_state() == ConnectionState::AuthFailed
+    });
+    server.join().unwrap();
+    assert_eq!(extra.load(Ordering::SeqCst), 0);
+}
+
+#[gpui::test]
+fn remote_client_handles_extended_host_events_without_reconnecting(cx: &mut TestAppContext) {
+    let _data = setup(cx);
+    let thread = sample_thread("thr_events", "prj");
+    let server_thread = thread.clone();
+    let notification_thread = thread.id.clone();
+    let (done_tx, done_rx) = mpsc::channel::<()>();
+    let (addr, server) = spawn_server(None, move |mut stream, mut reader| {
+        write_frame(&mut stream, &snapshot(1, Vec::new(), Vec::new()));
+        write_frame(
+            &mut stream,
+            &HostFrame::Event(HostEvent::Notification(NotificationEvent {
+                thread_id: notification_thread,
+                kind: "turn_ended".into(),
+                title: "Done".into(),
+                body: String::new(),
+                at: Timestamp(1),
+            })),
+        );
+        write_frame(
+            &mut stream,
+            &HostFrame::Event(HostEvent::PreferenceChanged(PreferenceDelta {
+                key: prefs::DENSITY.into(),
+                value: json!("compact"),
+            })),
+        );
+        write_frame(
+            &mut stream,
+            &HostFrame::Event(HostEvent::GridUpdate(GridUpdate::default())),
+        );
+        write_frame(
+            &mut stream,
+            &HostFrame::Event(HostEvent::WorkspaceDelta(WorkspaceDelta {
+                generation: 2,
+                upserted_threads: vec![server_thread],
+                ..WorkspaceDelta::default()
+            })),
+        );
+        let frame: ClientFrame = read_frame(&mut reader);
+        let ClientFrame::Dispatch { id, .. } = frame else {
+            panic!("expected dispatch");
+        };
+        reply_done(&mut stream, id);
+        let _ = done_rx.recv();
+    });
+    let remote = RemoteHostClient::connect(loopback(addr, None)).unwrap();
+    cx.update(|cx| HostClient::install_remote(remote.clone(), cx));
+    let id = ThreadId("thr_events".into());
+    crate::tests::kagan::wait_until(cx, |_| remote.thread(&id).is_some());
+    assert_eq!(remote.connection_state(), ConnectionState::Connected);
+    let task = cx.update(|cx| {
+        HostClient::global(cx).dispatch(
+            Op::Preference(PreferenceOp::Get {
+                key: prefs::CONFIRM_ARCHIVE.into(),
+            }),
+            cx,
+        )
+    });
+    assert!(matches!(
+        cx.foreground_executor().block_test(task).unwrap(),
+        OpResult::Done
+    ));
+    assert_eq!(remote.connection_state(), ConnectionState::Connected);
+    done_tx.send(()).unwrap();
+    server.join().unwrap();
+}
+
+#[gpui::test]
+fn remote_client_dispatches_cancel_and_approve_setup(cx: &mut TestAppContext) {
+    let _data = setup(cx);
+    let thread_id = ThreadId("thr_setup".into());
+    let interaction_id = PendingInteractionId("int_setup".into());
+    let project_id = ProjectId("prj_setup".into());
+    let server_thread = thread_id.clone();
+    let server_interaction = interaction_id.clone();
+    let server_project = project_id.clone();
+    let (addr, server) = spawn_server(None, move |mut stream, mut reader| {
+        let frame: ClientFrame = read_frame(&mut reader);
+        let ClientFrame::CancelQuestion {
+            id,
+            thread_id,
+            interaction_id,
+        } = frame
+        else {
+            panic!("expected cancel question");
+        };
+        assert_eq!(thread_id, server_thread);
+        assert_eq!(interaction_id, server_interaction);
+        reply_done(&mut stream, id);
+        let frame: ClientFrame = read_frame(&mut reader);
+        let ClientFrame::ApproveSetup {
+            id,
+            project_id,
+            hash,
+            run,
+            receipt,
+        } = frame
+        else {
+            panic!("expected approve setup");
+        };
+        assert_eq!(project_id, server_project);
+        assert_eq!(hash, "setup-hash");
+        assert!(run);
+        assert!(receipt.is_none());
+        reply_done(&mut stream, id);
+    });
+    cx.update(|cx| HostClient::connect_remote(loopback(addr, None), cx).unwrap());
+    let cancelled = cx.update(|cx| {
+        HostClient::global(cx).cancel_question(&thread_id, interaction_id.clone(), cx)
+    });
+    assert!(matches!(
+        cx.foreground_executor().block_test(cancelled).unwrap(),
+        OpResult::Done
+    ));
+    let approved =
+        cx.update(|cx| HostClient::global(cx).approve_setup(project_id, "setup-hash", true, cx));
+    cx.foreground_executor()
+        .block_test(approved)
+        .expect("approve setup");
+    server.join().unwrap();
+}
+
+fn noise_server(
+    listener: &TcpListener,
+    server_key: &SigningKeypair,
+    device_pub: VerifyingPubkey,
+    host_id: HostId,
+    expected_topics: &[Topic],
+) -> [u8; 32] {
+    let (stream, _) = listener.accept().unwrap();
+    stream.set_nodelay(true).unwrap();
+    stream
+        .set_read_timeout(Some(Duration::from_secs(10)))
+        .unwrap();
+    let mut noise = NoiseStream::accept_ik(stream, server_key).unwrap();
+    let handshake_hash = noise.handshake_hash();
+    let hello: ClientHello = decode_line(&noise.read_frame_line().unwrap().unwrap()).unwrap();
+    assert_eq!(hello.role, ClientRole::Ui);
+    noise
+        .write_frame_line(&ServerHello {
+            protocol: PROTOCOL_VERSION,
+            host_id: "test-host".into(),
+            version: "0.0.0".into(),
+            capabilities: Vec::new(),
+            capabilities_v2: None,
+        })
+        .unwrap();
+    let subscribe: ClientFrame = decode_line(&noise.read_frame_line().unwrap().unwrap()).unwrap();
+    let ClientFrame::Subscribe { topics, since_seq } = subscribe else {
+        panic!("expected subscribe");
+    };
+    assert!(since_seq.is_none());
+    assert_eq!(topics.as_slice(), expected_topics);
+    let answer: ClientFrame = decode_line(&noise.read_frame_line().unwrap().unwrap()).unwrap();
+    let ClientFrame::PersonAnswer {
+        id,
+        target,
+        option_id,
+        fields,
+        receipt,
+    } = answer
+    else {
+        panic!("expected person answer");
+    };
+    assert_eq!(
+        target,
+        AnswerTarget::Standalone {
+            interaction_id: PendingInteractionId("int_noise".into()),
+        }
+    );
+    assert_eq!(option_id, "approve");
+    assert!(fields.is_empty());
+    let receipt = receipt.expect("answer receipt");
+    receipt
+        .verify(&device_pub, &host_id, &handshake_hash)
+        .unwrap();
+    assert_eq!(receipt.interaction_id, "int_noise");
+    assert_eq!(receipt.option_id, "approve");
+    noise
+        .write_frame_line(&HostFrame::Reply {
+            id,
+            result: FrameResult::Ok(Box::new(OpResult::Done)),
+        })
+        .unwrap();
+    let setup: ClientFrame = decode_line(&noise.read_frame_line().unwrap().unwrap()).unwrap();
+    let ClientFrame::ApproveSetup {
+        id,
+        project_id,
+        hash,
+        run,
+        receipt,
+    } = setup
+    else {
+        panic!("expected approve setup");
+    };
+    assert_eq!(project_id, ProjectId("prj_noise".into()));
+    assert_eq!(hash, "setup-hash");
+    assert!(run);
+    let receipt = receipt.expect("setup receipt");
+    receipt
+        .verify(&device_pub, &host_id, &handshake_hash)
+        .unwrap();
+    assert_eq!(receipt.interaction_id, "setup-hash");
+    noise
+        .write_frame_line(&HostFrame::Reply {
+            id,
+            result: FrameResult::Ok(Box::new(OpResult::Done)),
+        })
+        .unwrap();
+    handshake_hash
+}
+
+#[gpui::test]
+fn remote_client_uses_noise_ik_and_signs_approval_receipts(cx: &mut TestAppContext) {
+    let _data = setup(cx);
+    let server_key = SigningKeypair::from_seed([21u8; 32]);
+    let host_id = server_key.verifying_key().host_id();
+    let device_key = SigningKeypair::from_seed([22u8; 32]);
+    let device_pub = device_key.verifying_key();
+    let expected_topics = TopicSet::default().topics().to_vec();
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    let server = thread::spawn(move || {
+        noise_server(
+            &listener,
+            &server_key,
+            device_pub,
+            host_id,
+            &expected_topics,
+        )
+    });
+    let config = RemoteConfig::new().with_identity(device_key, host_id);
+    let remote = RemoteHostClient::connect_with_config(loopback(addr, None), config).unwrap();
+    let client_hash = remote.handshake_hash().expect("noise handshake hash");
+    cx.update(|cx| HostClient::install_remote(remote.clone(), cx));
+    let answered = cx.update(|cx| {
+        HostClient::global(cx).answer_standalone(
+            PendingInteractionId("int_noise".into()),
+            "approve".into(),
+            cx,
+        )
+    });
+    assert!(matches!(
+        cx.foreground_executor().block_test(answered).unwrap(),
+        OpResult::Done
+    ));
+    let approved = cx.update(|cx| {
+        HostClient::global(cx).approve_setup(ProjectId("prj_noise".into()), "setup-hash", true, cx)
+    });
+    cx.foreground_executor()
+        .block_test(approved)
+        .expect("approve setup");
+    let server_hash = server.join().unwrap();
+    assert_eq!(client_hash, server_hash);
+}
+
+#[gpui::test]
+fn remote_client_survives_partial_frame_across_read_timeout(cx: &mut TestAppContext) {
+    let _data = setup(cx);
+    let frame = encode_line(&HostFrame::Snapshot {
+        generation: 9,
+        projects: Vec::new(),
+        threads: Vec::new(),
+        environments: Vec::new(),
+        pending: Vec::new(),
+    })
+    .unwrap();
+    let mut bytes = frame.into_bytes();
+    bytes.push(b'\n');
+    let split = bytes.len() / 2;
+    let first = bytes[..split].to_vec();
+    let second = bytes[split..].to_vec();
+    let (addr, server) = spawn_server(None, move |mut stream, _reader| {
+        stream.write_all(&first).unwrap();
+        stream.flush().unwrap();
+        thread::sleep(Duration::from_millis(5500));
+        stream.write_all(&second).unwrap();
+        stream.flush().unwrap();
+    });
+    cx.update(|cx| HostClient::connect_remote(loopback(addr, None), cx).unwrap());
+    crate::tests::kagan::wait_until(cx, |cx| {
+        cx.update(|cx| HostClient::global(cx).snapshot(cx).generation == 9)
+    });
+    server.join().unwrap();
+}
+
+#[test]
+fn reconnect_backoff_is_jittered_and_bounded() {
+    let low = super::remote::backoff_delay(0, 0);
+    assert_eq!(low, Duration::from_millis(75));
+    for entropy in [0u64, 1, 7, 99, u64::MAX] {
+        let delay = super::remote::backoff_delay(0, entropy);
+        assert!((Duration::from_millis(75)..=Duration::from_millis(125)).contains(&delay));
+    }
+    for attempt in 0..40 {
+        for entropy in [0u64, 1, 7, 99, u64::MAX] {
+            let delay = super::remote::backoff_delay(attempt, entropy);
+            assert!(delay >= Duration::from_millis(75));
+            assert!(delay <= Duration::from_secs(15));
+        }
+    }
+    let capped = super::remote::backoff_delay(30, 0);
+    assert!(capped >= Duration::from_millis(11_250));
+    assert!(capped <= Duration::from_secs(15));
 }

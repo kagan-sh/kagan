@@ -11,6 +11,9 @@ use kg_protocol::GridSnapshot;
 use serde_json::Value;
 
 mod events;
+mod registry;
+#[cfg(test)]
+mod registry_test;
 mod remote;
 #[cfg(test)]
 mod remote_test;
@@ -19,6 +22,7 @@ mod support_test;
 mod views;
 
 use events::HostEvents;
+use registry::HostRegistry;
 pub use remote::{RemoteHostClient, RemoteTarget};
 
 #[derive(Clone, Debug)]
@@ -68,12 +72,17 @@ impl HostClient {
     }
 
     pub fn install_remote(remote: RemoteHostClient, cx: &mut App) {
+        let client = Self::from_remote(remote, cx);
+        cx.set_global(client);
+    }
+
+    pub(super) fn from_remote(remote: RemoteHostClient, cx: &mut App) -> Self {
         let subscription = remote.subscribe_events();
         let events = cx.new(|cx| HostEvents::remote(subscription, cx));
-        cx.set_global(Self {
+        Self {
             transport: HostTransport::Remote(remote),
             events,
-        });
+        }
     }
 
     #[doc = "# Errors\n\nReturns an error when the remote host cannot be reached or refuses the session."]
@@ -91,6 +100,11 @@ impl HostClient {
     #[must_use]
     pub fn try_global(cx: &App) -> Option<Self> {
         cx.try_global::<Self>().cloned()
+    }
+
+    #[must_use]
+    pub fn registry(&self) -> HostRegistry {
+        HostRegistry::new(self.clone())
     }
 
     #[must_use]
@@ -211,9 +225,7 @@ impl HostClient {
             HostTransport::InProcess(workspace) => {
                 self.relay(workspace.cancel_question(thread_id, interaction_id), cx)
             }
-            HostTransport::Remote(_) => Task::ready(Err(OpError::Invalid(
-                "cancelling a question over remote host is not supported yet".into(),
-            ))),
+            HostTransport::Remote(remote) => remote.cancel_question(thread_id, interaction_id, cx),
         }
     }
 
@@ -406,9 +418,7 @@ impl HostClient {
             HostTransport::InProcess(workspace) => {
                 self.relay(workspace.approve_setup(project_id, hash, run), cx)
             }
-            HostTransport::Remote(_) => Task::ready(Err(OpError::Invalid(
-                "approving a setup script over a remote host is not supported yet".into(),
-            ))),
+            HostTransport::Remote(remote) => remote.approve_setup(project_id, hash, run, cx),
         }
     }
 
