@@ -208,13 +208,15 @@ fn actions(
         } else {
             delete_button
         };
-        row = row
-            .child(
-                crate::design::Button::secondary("skills-edit", "Edit")
-                    .focus(&edit)
-                    .on_click(cx.listener(|this, _, window, cx| this.start_edit(window, cx))),
-            )
-            .child(delete_button);
+        let edit_button = crate::design::Button::secondary("skills-edit", "Edit")
+            .focus(&edit)
+            .on_click(cx.listener(|this, _, window, cx| this.start_edit(window, cx)));
+        let edit_button = if busy {
+            edit_button.disabled("Working…")
+        } else {
+            edit_button
+        };
+        row = row.child(edit_button).child(delete_button);
     } else {
         let text = match shown.skill.source {
             SkillSource::Bundled => "Built into kagan, so it is read-only here.",

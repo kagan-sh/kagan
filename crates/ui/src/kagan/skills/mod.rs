@@ -115,6 +115,7 @@ impl Page {
         self.detail_task = Some(cx.spawn(async move |this, cx| {
             let result = shown.await;
             _ = this.update(cx, |page, cx| {
+                page.detail_task = None;
                 match result {
                     Ok(OpResult::Skill {
                         skill,
@@ -137,6 +138,7 @@ impl Page {
                 cx.notify();
             });
         }));
+        cx.notify();
     }
 
     fn fork(&mut self, cx: &mut Context<Self>) {
@@ -226,6 +228,7 @@ impl Page {
         self.detail_task = Some(cx.spawn_in(window, async move |this, cx| {
             let result = removed.await;
             _ = this.update_in(cx, |page, window, cx| {
+                page.detail_task = None;
                 match result {
                     Ok(_) => {
                         page.selected = None;
@@ -247,6 +250,7 @@ impl Page {
                 cx.notify();
             });
         }));
+        cx.notify();
     }
 
     fn start_edit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -293,6 +297,7 @@ impl Page {
         self.detail_task = Some(cx.spawn(async move |this, cx| {
             let result = updated.await;
             _ = this.update(cx, |page, cx| {
+                page.detail_task = None;
                 match result {
                     Ok(_) => {
                         page.editor = None;
@@ -306,6 +311,7 @@ impl Page {
                 cx.notify();
             });
         }));
+        cx.notify();
     }
 
     fn query_is_empty(&self, cx: &gpui::App) -> bool {
@@ -474,5 +480,65 @@ impl Kagan {
         self.close_center(cx);
         self.return_focus(FocusReturn::Center, window, cx);
         cx.notify();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use gpui::{App, AppContext as _, Entity, TestAppContext};
+
+    use super::Page;
+    use crate::kagan::Kagan;
+    use crate::kagan::screen::state::Center;
+    use crate::tests::kagan::{open, wait_until};
+
+    fn page(cx: &App, kagan: &Entity<Kagan>) -> Entity<Page> {
+        let Center::Skills(open) = kagan.read(cx).screen.current() else {
+            panic!("the skills page is not on screen");
+        };
+        open.page.clone()
+    }
+
+    fn busy(cx: &mut TestAppContext, kagan: &Entity<Kagan>) -> bool {
+        cx.update(|cx| page(cx, kagan).read(cx).detail_busy())
+    }
+
+    #[gpui::test]
+    fn detail_busy_is_set_while_a_save_is_in_flight_and_clears_when_it_lands(
+        cx: &mut TestAppContext,
+    ) {
+        let (kagan, window, data) = open(cx);
+        let folder = data.path().join("skills").join("busy-test");
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(
+            folder.join("SKILL.md"),
+            "---\nname: busy-test\ndescription: Busy-state test.\n---\n\nBody.\n",
+        )
+        .unwrap();
+        cx.update_window(window, |_, window, cx| {
+            kagan.update(cx, |kagan, cx| kagan.show_skills(window, cx));
+        })
+        .unwrap();
+        cx.run_until_parked();
+        let skills = cx.update(|cx| page(cx, &kagan));
+        skills.update(cx, |page, cx| page.open("busy-test".into(), cx));
+        wait_until(cx, |cx| {
+            cx.update(|cx| page(cx, &kagan).read(cx).selected.is_some())
+        });
+        cx.update_window(window, |_, window, cx| {
+            skills.update(cx, |page, cx| page.start_edit(window, cx));
+        })
+        .unwrap();
+
+        cx.update(|cx| skills.update(cx, Page::save));
+        assert!(
+            busy(cx, &kagan),
+            "detail_busy stayed false while the save was in flight"
+        );
+        wait_until(cx, |cx| !busy(cx, &kagan));
+        assert!(
+            !busy(cx, &kagan),
+            "detail_busy stayed true after the save landed"
+        );
     }
 }
