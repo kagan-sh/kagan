@@ -225,7 +225,7 @@ crates/process/src/lib.rs 1
 crates/process/src/path.rs 6
 crates/process/src/process.rs 16
 crates/process/src/tree.rs 10
-crates/protocol/src/crypto.rs 9
+crates/protocol/src/crypto.rs 11
 crates/protocol/src/framing.rs 3
 crates/protocol/src/lib.rs 16
 crates/protocol/src/noise.rs 18

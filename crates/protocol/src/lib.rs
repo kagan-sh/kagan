@@ -37,7 +37,6 @@ pub use v2::{
 pub const PROTOCOL_VERSION: u32 = 1;
 pub const MAX_FRAME_BYTES: usize = 16 << 20;
 pub const MAX_PREAUTH_FRAME_BYTES: usize = 4096;
-type Flag = bool;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]

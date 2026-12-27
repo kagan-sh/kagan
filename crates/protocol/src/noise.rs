@@ -162,7 +162,9 @@ impl<S: Read + Write> NoiseStream<S> {
         remote: &VerifyingPubkey,
     ) -> io::Result<Self> {
         let private = local.x25519_private_bytes();
-        let public = remote.x25519_public_bytes();
+        let public = remote
+            .x25519_public_bytes()
+            .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
         let mut state = build_state(
             IK_PATTERN,
             Domain::NoiseIk.prefix(),
@@ -222,6 +224,7 @@ impl<S: Read + Write> NoiseStream<S> {
     pub fn read_message(&mut self, max_bytes: usize) -> io::Result<Option<Vec<u8>>> {
         let mut message = Vec::new();
         let mut reading = false;
+        let mut rekeyed_this_step = false;
         loop {
             let Some(ciphertext) = read_frame(&mut self.stream)? else {
                 if !reading {
@@ -246,12 +249,20 @@ impl<S: Read + Write> NoiseStream<S> {
             };
             match flag {
                 FLAG_REKEY if payload.is_empty() => {
+                    if rekeyed_this_step {
+                        return Err(invalid("consecutive noise rekey frames"));
+                    }
+                    rekeyed_this_step = true;
                     self.transport.rekey_incoming();
+                }
+                FLAG_MORE if payload.is_empty() => {
+                    return Err(invalid("empty noise continuation frame"));
                 }
                 FLAG_FINAL | FLAG_MORE => {
                     if message.len().saturating_add(payload.len()) > max_bytes {
                         return Err(invalid("message is over the size limit"));
                     }
+                    rekeyed_this_step = false;
                     message.extend_from_slice(payload);
                     if flag == FLAG_FINAL {
                         return Ok(Some(message));
@@ -307,6 +318,11 @@ impl<S: Read + Write> NoiseStream<S> {
         String::from_utf8(bytes)
             .map(Some)
             .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))
+    }
+
+    #[cfg(test)]
+    pub(crate) fn write_empty_continuation(&mut self) -> io::Result<()> {
+        self.write_chunk(FLAG_MORE, &[])
     }
 
     fn write_chunk(&mut self, flag: u8, chunk: &[u8]) -> io::Result<()> {

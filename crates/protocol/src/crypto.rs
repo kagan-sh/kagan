@@ -319,9 +319,12 @@ impl VerifyingPubkey {
         DeviceId::from_pubkey_bytes(self.0)
     }
 
-    #[must_use]
-    pub fn x25519_public_bytes(&self) -> [u8; 32] {
-        VerifyingKey::from_bytes(&self.0).map_or([0u8; 32], |key| key.to_montgomery().to_bytes())
+    /// # Errors
+    /// Returns [`CryptoError::InvalidPublicKey`] for a malformed Ed25519 key.
+    pub fn x25519_public_bytes(&self) -> Result<[u8; 32], CryptoError> {
+        VerifyingKey::from_bytes(&self.0)
+            .map(|key| key.to_montgomery().to_bytes())
+            .map_err(|_| CryptoError::InvalidPublicKey)
     }
 
     /// # Errors

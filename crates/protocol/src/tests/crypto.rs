@@ -113,8 +113,16 @@ fn signing_keypair_roundtrips_seed_and_redacts_debug() {
     );
     assert_eq!(keypair.x25519_private_bytes(), expected.to_scalar_bytes());
     assert_eq!(
-        keypair.verifying_key().x25519_public_bytes(),
+        keypair.verifying_key().x25519_public_bytes().unwrap(),
         expected.verifying_key().to_montgomery().to_bytes()
+    );
+    let mut invalid_bytes = [0u8; 32];
+    invalid_bytes[0] = 2;
+    assert_eq!(
+        VerifyingPubkey::from_bytes(invalid_bytes)
+            .x25519_public_bytes()
+            .unwrap_err(),
+        CryptoError::InvalidPublicKey
     );
 }
 

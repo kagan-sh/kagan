@@ -3,7 +3,7 @@ use std::io::{self, Read, Write};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 
-use crate::{ClientFrame, NoiseStream, SigningKeypair, decode_line};
+use crate::{ClientFrame, CryptoError, NoiseStream, SigningKeypair, VerifyingPubkey, decode_line};
 
 struct Channel {
     buffer: VecDeque<u8>,
@@ -135,11 +135,11 @@ fn assert_static_exchange(
     assert_eq!(client.handshake_hash(), server.handshake_hash());
     assert_eq!(
         client.remote_static(),
-        Some(server_key.verifying_key().x25519_public_bytes())
+        Some(server_key.verifying_key().x25519_public_bytes().unwrap())
     );
     assert_eq!(
         server.remote_static(),
-        Some(client_key.verifying_key().x25519_public_bytes())
+        Some(client_key.verifying_key().x25519_public_bytes().unwrap())
     );
 }
 
@@ -173,6 +173,42 @@ fn noise_ik_rejects_wrong_remote_key() {
         (initiator.is_err(), responder.is_err())
     });
     assert!(result.0 || result.1);
+}
+
+#[test]
+fn noise_ik_rejects_invalid_remote_key_upfront() {
+    let client_key = SigningKeypair::from_seed([3u8; 32]);
+    let (client, _, _, _) = Duplex::pair();
+    let mut invalid_bytes = [0u8; 32];
+    invalid_bytes[0] = 2;
+    let invalid = VerifyingPubkey::from_bytes(invalid_bytes);
+    assert_eq!(
+        invalid.x25519_public_bytes(),
+        Err(CryptoError::InvalidPublicKey)
+    );
+    let error = NoiseStream::connect_ik(client, &client_key, &invalid).unwrap_err();
+    assert_eq!(error.kind(), io::ErrorKind::InvalidData);
+}
+
+#[test]
+fn noise_rejects_empty_continuation_frame() {
+    let client_key = SigningKeypair::from_seed([16u8; 32]);
+    let server_key = SigningKeypair::from_seed([17u8; 32]);
+    let (mut client, mut server, _) = ik_pair(&client_key, &server_key);
+    client.write_empty_continuation().unwrap();
+    let error = server.read_message(1024).unwrap_err();
+    assert_eq!(error.kind(), io::ErrorKind::InvalidData);
+}
+
+#[test]
+fn noise_rejects_consecutive_rekeys() {
+    let client_key = SigningKeypair::from_seed([18u8; 32]);
+    let server_key = SigningKeypair::from_seed([19u8; 32]);
+    let (mut client, mut server, _) = ik_pair(&client_key, &server_key);
+    client.rekey().unwrap();
+    client.rekey().unwrap();
+    let error = server.read_message(1024).unwrap_err();
+    assert_eq!(error.kind(), io::ErrorKind::InvalidData);
 }
 
 #[test]

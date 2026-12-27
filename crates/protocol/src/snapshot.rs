@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 
 use kg_terminal::{Ansi, Cell, Color, Cursor, Grid, Motion, Mouse, Weight, ZeroWidth};
 
-use crate::Flag;
+type Flag = bool;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct GridSnapshot {
