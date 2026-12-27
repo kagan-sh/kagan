@@ -1,5 +1,5 @@
 Third-party notices for the kg binary.
-cargo-lock 88d4c08e793ee89ad39c6a825e0a54d58e6bbfa130079313f36c77585164c61d
+cargo-lock aedc7724ce4e66a4f06f6484a7583dd4c7675a414bdfddfbab64798cc361b439
 
 kagan itself is Apache-2.0. See LICENSE.
 
@@ -5282,7 +5282,7 @@ limitations under the License.
 
 ================================================================================
 Apache-2.0
-ed25519 2.2.3
+ed25519 3.0.0
 
                               Apache License
                         Version 2.0, January 2004
@@ -7747,7 +7747,7 @@ salsa20 0.11.0
 scrypt 0.12.0
 sha2 0.10.9
 sha2 0.11.3
-signature 2.2.0
+signature 3.0.0
 universal-hash 0.6.1
 
                               Apache License
@@ -12135,7 +12135,7 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ================================================================================
 BSD-3-Clause
-ed25519-dalek 2.2.0
+ed25519-dalek 3.0.0
 
 Copyright (c) 2017-2019 isis agora lovecruft. All rights reserved.
 
@@ -12201,7 +12201,6 @@ USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ================================================================================
 BSD-3-Clause
-curve25519-dalek 4.1.4
 exr 1.74.3
 sha1_smol 1.0.1
 

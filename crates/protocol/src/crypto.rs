@@ -2,7 +2,7 @@ use std::fmt;
 use std::str::FromStr;
 
 use ed25519_dalek::{Signature, Signer as _, SigningKey, VerifyingKey};
-use rand_core::OsRng;
+use rand_core::{OsRng, RngCore as _};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use sha2::{Digest as _, Sha256};
 
@@ -240,17 +240,14 @@ pub struct SigningKeypair {
 impl SigningKeypair {
     #[must_use]
     pub fn generate() -> Self {
-        Self::from_signing(SigningKey::generate(&mut OsRng))
+        let mut seed = [0u8; 32];
+        OsRng.fill_bytes(&mut seed);
+        Self::from_seed(seed)
     }
 
     #[must_use]
     pub fn from_seed(seed: [u8; 32]) -> Self {
         let signing = SigningKey::from_bytes(&seed);
-        Self { seed, signing }
-    }
-
-    fn from_signing(signing: SigningKey) -> Self {
-        let seed = signing.to_bytes();
         Self { seed, signing }
     }
 
