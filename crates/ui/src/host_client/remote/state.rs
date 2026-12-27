@@ -77,14 +77,7 @@ impl RemoteState {
         let ids: BTreeSet<&ThreadId> = threads.iter().map(|thread| &thread.id).collect();
         self.runtimes.retain(|id, _| ids.contains(id));
         self.queued.retain(|id, _| ids.contains(id));
-        for thread in &threads {
-            self.runtimes
-                .entry(thread.id.clone())
-                .or_insert_with(|| ThreadRuntime {
-                    busy: thread.status.live(),
-                    ..ThreadRuntime::default()
-                });
-        }
+        self.grids.retain(|(id, _), _| ids.contains(id));
         self.snapshot = Arc::new(WorkspaceSnapshot {
             generation,
             projects,
@@ -362,11 +355,6 @@ impl RemoteInner {
 impl RemoteHostClient {
     pub(super) fn inner(&self) -> &RemoteInner {
         &self.handle.inner
-    }
-
-    #[must_use]
-    pub fn thread_runtime(&self, id: &ThreadId) -> Option<ThreadRuntime> {
-        read_lock(&self.inner().state).runtimes.get(id).cloned()
     }
 
     pub fn apply_thread_runtime(&self, id: &ThreadId, runtime: ThreadRuntime) {

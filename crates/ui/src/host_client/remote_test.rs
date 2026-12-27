@@ -909,7 +909,7 @@ fn remote_client_reads_cached_runtime_state(cx: &mut TestAppContext) {
     remote.apply_thread_runtime(&thread_id, runtime.clone());
     cx.update(|cx| {
         let client = HostClient::global(cx);
-        assert_eq!(remote.thread_runtime(&thread_id), Some(runtime));
+        assert_eq!(remote.runtime(&thread_id), Some(runtime));
         assert_eq!(
             client.thread_state(&thread_id, cx),
             Some((ThreadStatus::Idle, true))
@@ -951,6 +951,98 @@ fn remote_client_reads_cached_runtime_state(cx: &mut TestAppContext) {
         assert_eq!(client.thread_indicator(&thread, cx), ThreadIndicator::Ended);
     });
     done_tx.send(()).unwrap();
+    server.join().unwrap();
+}
+
+#[gpui::test]
+fn remote_client_workspace_changed_updates_live_status(cx: &mut TestAppContext) {
+    let _data = setup(cx);
+    let a_id = ThreadId("thr_a".into());
+    let b_id = ThreadId("thr_b".into());
+    let mut a_active = sample_thread("thr_a", "prj");
+    a_active.status = ThreadStatus::Active;
+    a_active.last_read_at = Some(Timestamp(0));
+    let mut b_idle = sample_thread("thr_b", "prj");
+    b_idle.last_read_at = Some(Timestamp(0));
+    let a_idle = Thread {
+        status: ThreadStatus::Idle,
+        ..a_active.clone()
+    };
+    let b_active = Thread {
+        status: ThreadStatus::Active,
+        ..b_idle.clone()
+    };
+    let (go_tx, go_rx) = mpsc::channel::<()>();
+    let (initial_a, initial_b) = (a_active.clone(), b_idle.clone());
+    let (idle_a, idle_b) = (a_idle.clone(), b_idle.clone());
+    let (next_a, next_b) = (a_idle, b_active);
+    let (addr, server) = spawn_server(None, move |mut stream, _reader| {
+        write_frame(
+            &mut stream,
+            &snapshot(1, vec![initial_a, initial_b], Vec::new()),
+        );
+        go_rx.recv().unwrap();
+        write_frame(
+            &mut stream,
+            &HostFrame::Event(HostEvent::WorkspaceChanged {
+                generation: 2,
+                projects: Vec::new(),
+                threads: vec![idle_a, idle_b],
+                environments: Vec::new(),
+            }),
+        );
+        go_rx.recv().unwrap();
+        write_frame(
+            &mut stream,
+            &HostFrame::Event(HostEvent::WorkspaceChanged {
+                generation: 3,
+                projects: Vec::new(),
+                threads: vec![next_a, next_b],
+                environments: Vec::new(),
+            }),
+        );
+    });
+    let remote = RemoteHostClient::connect(loopback(addr, None)).unwrap();
+    cx.update(|cx| HostClient::install_remote(remote, cx));
+    crate::tests::kagan::wait_until(cx, |cx| {
+        cx.update(|cx| HostClient::global(cx).snapshot(cx).generation == 1)
+    });
+    go_tx.send(()).unwrap();
+    crate::tests::kagan::wait_until(cx, |cx| {
+        cx.update(|cx| HostClient::global(cx).snapshot(cx).generation == 2)
+    });
+    cx.update(|cx| {
+        let client = HostClient::global(cx);
+        assert_eq!(client.busy_threads(cx), 0);
+        for id in [&a_id, &b_id] {
+            assert_eq!(
+                client.thread_state(id, cx),
+                Some((ThreadStatus::Idle, false))
+            );
+            let thread = client.thread(id, cx).expect("thread");
+            assert_eq!(client.thread_indicator(&thread, cx), ThreadIndicator::Idle);
+        }
+    });
+    go_tx.send(()).unwrap();
+    crate::tests::kagan::wait_until(cx, |cx| {
+        cx.update(|cx| HostClient::global(cx).snapshot(cx).generation == 3)
+    });
+    cx.update(|cx| {
+        let client = HostClient::global(cx);
+        assert_eq!(client.busy_threads(cx), 1);
+        assert_eq!(
+            client.thread_state(&a_id, cx),
+            Some((ThreadStatus::Idle, false))
+        );
+        assert_eq!(
+            client.thread_state(&b_id, cx),
+            Some((ThreadStatus::Active, true))
+        );
+        let a = client.thread(&a_id, cx).expect("thread a");
+        let b = client.thread(&b_id, cx).expect("thread b");
+        assert_eq!(client.thread_indicator(&a, cx), ThreadIndicator::Idle);
+        assert_eq!(client.thread_indicator(&b, cx), ThreadIndicator::Working);
+    });
     server.join().unwrap();
 }
 

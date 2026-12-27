@@ -181,6 +181,10 @@ impl RemoteInner {
         let (frames, receiver) = async_channel::bounded(OUTBOUND);
         {
             let mut connection = write_lock(&self.connection);
+            if self.closed.load(Ordering::Acquire) {
+                shutdown.shutdown();
+                return Err(OpError::Failed("the host connection is closed".into()));
+            }
             *connection = Some(Connection {
                 id: link,
                 stream: shutdown,
@@ -389,7 +393,11 @@ impl Reader {
                         .disconnected(self.link, "the host closed the connection");
                     return;
                 }
-                Err(error) if is_timeout(&error) => {}
+                Err(error) if is_timeout(&error) => {
+                    if self.inner.closed.load(Ordering::Acquire) {
+                        return;
+                    }
+                }
                 Err(error) => {
                     self.inner
                         .disconnected(self.link, &format!("could not read from the host: {error}"));
