@@ -484,6 +484,7 @@ fn launch_mode(cli: &Cli, no_app_listening: impl FnOnce() -> bool) -> LaunchMode
 
 fn opens_desktop(cli: &Cli) -> bool {
     cli.connect.is_none()
+        && cli.host_alias.is_none()
         && !cli.launch.headless
         && std::env::var_os("KG_NO_START").is_none_or(|value| value.is_empty())
         && match &cli.command {
@@ -549,6 +550,11 @@ mod launch_tests {
         assert_eq!(mode(&["kg", "--json", "open"], true), LaunchMode::Window);
         assert_eq!(mode(&["kg"], false), LaunchMode::Socket);
         assert_eq!(mode(&["kg", "project", "list"], true), LaunchMode::Socket);
+        assert_eq!(mode(&["kg", "--host", "other"], true), LaunchMode::Socket);
+        assert_eq!(
+            mode(&["kg", "--host", "other", "open"], true),
+            LaunchMode::Socket
+        );
         assert_eq!(mode(&["kg", "--offscreen"], true), LaunchMode::Offscreen);
         assert_eq!(mode(&["kg", "--headless"], true), LaunchMode::Headless);
     }

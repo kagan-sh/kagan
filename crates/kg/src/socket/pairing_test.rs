@@ -147,9 +147,11 @@ fn confirm_pairs_a_device_and_revocation_survives_reload() {
     let (device, token) = store.confirm_pairing(&challenge.code, now).unwrap();
     assert_eq!(token.len(), 64);
     assert_eq!(store.verify_token(&token), Some(&device));
-    assert_eq!(
-        store.verify_token(device.id.to_string().as_str()),
-        Some(&device)
+    assert!(store.verify_token(&device.id.to_string()).is_none());
+    assert!(
+        store
+            .verify_token(&kg_domain::hex::encode(device.pubkey.as_bytes()))
+            .is_none()
     );
     assert!(store.verify_token(&"0".repeat(64)).is_none());
     let raw = std::fs::read_to_string(dir.path().join(PAIRING_FILE)).unwrap();
@@ -163,4 +165,21 @@ fn confirm_pairs_a_device_and_revocation_survives_reload() {
     let reloaded = HostTrustStore::load(dir.path(), id).unwrap();
     assert!(reloaded.verify_token(&token).is_none());
     assert!(reloaded.list()[0].revoked_at.is_some());
+}
+
+#[test]
+fn public_device_id_and_pubkey_are_not_tokens() {
+    let dir = tempfile::tempdir().unwrap();
+    let id = Arc::new(HostIdentity::load_or_create(dir.path()).unwrap());
+    let mut store = HostTrustStore::load_or_create(dir.path(), id).unwrap();
+    let now = Instant::now();
+    let challenge = store.start_pairing("phone", now).unwrap();
+    let (device, token) = store.confirm_pairing(&challenge.code, now).unwrap();
+    assert_eq!(store.verify_token(&token), Some(&device));
+    assert!(store.verify_token(&device.id.to_string()).is_none());
+    assert!(
+        store
+            .verify_token(&kg_domain::hex::encode(device.pubkey.as_bytes()))
+            .is_none()
+    );
 }

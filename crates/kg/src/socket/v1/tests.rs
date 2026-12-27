@@ -902,13 +902,14 @@ fn receipt_for(
     host_id: HostId,
     hash: [u8; 32],
     interaction_id: &str,
+    option_id: &str,
 ) -> ApprovalReceipt {
     let mut receipt = ApprovalReceipt {
         host_id,
         handshake_hash: hash,
         interaction_id: interaction_id.to_owned(),
         prompt_digest: [9; 32],
-        option_id: "approve".into(),
+        option_id: option_id.to_owned(),
         fields_digest: [8; 32],
         device_id: key.verifying_key().device_id(),
         signature: String::new(),
@@ -997,7 +998,7 @@ fn tampering_with_the_paired_store_does_not_grant_auth() {
     let (valid_key, device, _) = pair_for_test(&auth, "phone");
     let attacker = SigningKeypair::from_seed([77; 32]);
     let attacker_token = kg_domain::hex::encode(attacker.seed());
-    assert!(!auth.verify_paired(&attacker_token));
+    assert!(auth.paired_device_for_token(&attacker_token).is_none());
     let path = dir.path().join("paired_devices.json");
     let mut raw: serde_json::Value =
         serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
@@ -1005,8 +1006,11 @@ fn tampering_with_the_paired_store_does_not_grant_auth() {
     raw["devices"][0]["pubkey"] =
         serde_json::json!(kg_domain::hex::encode(attacker.verifying_key().as_bytes()));
     std::fs::write(&path, serde_json::to_vec(&raw).unwrap()).unwrap();
-    assert!(!auth.verify_paired(&attacker_token));
-    assert!(auth.verify_paired(&kg_domain::hex::encode(valid_key.seed())));
+    assert!(auth.paired_device_for_token(&attacker_token).is_none());
+    assert!(
+        auth.paired_device_for_token(&kg_domain::hex::encode(valid_key.seed()))
+            .is_some()
+    );
     let mut stream = noise_ik(addr, &attacker, &auth.identity().verifying_key());
     stream
         .write_frame_line(&ClientHello {
@@ -1055,7 +1059,10 @@ fn pair_revoke_disconnects_a_live_paired_session() {
     let reply = parse_text_reply(ui.frame());
     assert_eq!(reply["revoked"], true);
     assert!(matches!(paired.read_frame_line(), Ok(None) | Err(_)));
-    assert!(!auth.verify_paired(&kg_domain::hex::encode(key.seed())));
+    assert!(
+        auth.paired_device_for_token(&kg_domain::hex::encode(key.seed()))
+            .is_none()
+    );
     drop(dir);
 }
 
@@ -1092,6 +1099,59 @@ fn preauth_oversized_frames_and_idle_slowloris_are_dropped() {
 }
 
 #[test]
+fn preauth_one_byte_slowloris_times_out() {
+    let (dir, auth) = auth_dir();
+    let host = AuthHost::new();
+    let addr = loopback_server(Arc::clone(&host) as Arc<dyn Host>, Arc::clone(&auth));
+    let mut stalled = TcpStream::connect(addr).unwrap();
+    stalled.write_all(&[0]).unwrap();
+    stalled.flush().unwrap();
+    stalled
+        .set_read_timeout(Some(Duration::from_secs(8)))
+        .unwrap();
+    let started = Instant::now();
+    let mut byte = [0_u8; 1];
+    let read = stalled.read(&mut byte);
+    assert!(matches!(read, Ok(0) | Err(_)));
+    let elapsed = started.elapsed();
+    assert!(elapsed >= Duration::from_secs(4), "{elapsed:?}");
+    assert!(elapsed < Duration::from_secs(8), "{elapsed:?}");
+    drop(dir);
+}
+
+#[test]
+fn remote_noise_xx_rejects_public_device_id_and_pubkey_tokens() {
+    let (dir, auth) = auth_dir();
+    let host = AuthHost::new();
+    let addr = loopback_server(Arc::clone(&host) as Arc<dyn Host>, Arc::clone(&auth));
+    let (key, device, token) = pair_for_test(&auth, "phone");
+    let attacker = SigningKeypair::from_seed([78; 32]);
+    let pubkey = kg_domain::hex::encode(device.pubkey.as_bytes());
+    for (stream_key, bad) in [
+        (&attacker, device.id.to_string()),
+        (&attacker, pubkey.clone()),
+        (&attacker, token),
+        (&key, pubkey),
+    ] {
+        let mut stream = noise_xx(addr, stream_key);
+        stream
+            .write_frame_line(&ClientHello {
+                protocol: PROTOCOL_VERSION,
+                role: ClientRole::Ui,
+                token: Some(bad),
+                client: "kg-test".into(),
+                capabilities: Capabilities::default(),
+            })
+            .unwrap();
+        let line = stream.read_frame_line().unwrap().unwrap();
+        let error: OpError = decode_line(&line).unwrap();
+        assert!(matches!(error, OpError::Invalid(_)), "{error:?}");
+        assert!(stream.read_frame_line().unwrap().is_none());
+    }
+    drop(dir);
+}
+
+#[test]
 fn approval_receipts_are_verified_against_the_paired_session() {
     let (dir, auth) = auth_dir();
     let host = AuthHost::new();
@@ -1099,7 +1159,7 @@ fn approval_receipts_are_verified_against_the_paired_session() {
     let (key, _, _) = pair_for_test(&auth, "phone");
     let (mut paired, _, hash) = paired_ui(addr, &auth, &key);
     let host_id = auth.host_id();
-    let valid = receipt_for(&key, host_id, hash, "appr_1");
+    let valid = receipt_for(&key, host_id, hash, "appr_1", "approve");
     paired
         .write_frame_line(&ClientFrame::PersonAnswer {
             id: 1,
@@ -1138,10 +1198,10 @@ fn approval_receipts_are_verified_against_the_paired_session() {
     };
     let result: Result<Box<OpResult>, OpError> = result.into();
     assert!(
-        matches!(result, Err(OpError::Invalid(message)) if message.contains("approval receipt"))
+        matches!(&result, Err(OpError::Invalid(message)) if message.contains("approval receipt"))
     );
 
-    let wrong_hash = receipt_for(&key, host_id, [0; 32], "appr_1");
+    let wrong_hash = receipt_for(&key, host_id, [0; 32], "appr_1", "decline");
     paired
         .write_frame_line(&ClientFrame::PersonAnswer {
             id: 3,
@@ -1174,7 +1234,7 @@ fn approval_receipts_cover_setup_approvals() {
     let (key, _, _) = pair_for_test(&auth, "phone");
     let (mut paired, _, hash) = paired_ui(addr, &auth, &key);
     let host_id = auth.host_id();
-    let setup_receipt = receipt_for(&key, host_id, hash, "setup:p1");
+    let setup_receipt = receipt_for(&key, host_id, hash, "setup:p1:abc", "approve");
     paired
         .write_frame_line(&ClientFrame::ApproveSetup {
             id: 4,
@@ -1190,7 +1250,7 @@ fn approval_receipts_cover_setup_approvals() {
     };
     let result: Result<Box<OpResult>, OpError> = result.into();
     assert_eq!(result, Ok(Box::new(OpResult::Done)));
-    let mut bad_setup = receipt_for(&key, host_id, hash, "setup:p1");
+    let mut bad_setup = receipt_for(&key, host_id, hash, "setup:p1:abc", "approve");
     bad_setup.signature.push('0');
     paired
         .write_frame_line(&ClientFrame::ApproveSetup {
@@ -1208,6 +1268,142 @@ fn approval_receipts_cover_setup_approvals() {
     let result: Result<Box<OpResult>, OpError> = result.into();
     assert!(matches!(result, Err(OpError::Invalid(_))));
     assert_eq!(*kg_process::lock(&host.answers), vec!["setup:p1:abc:true"]);
+    drop(dir);
+}
+
+#[test]
+fn approval_receipts_cannot_be_replayed_or_omitted_for_person_answers() {
+    let (dir, auth) = auth_dir();
+    let host = AuthHost::new();
+    let addr = loopback_server(Arc::clone(&host) as Arc<dyn Host>, Arc::clone(&auth));
+    let (key, _, _) = pair_for_test(&auth, "phone");
+    let (mut paired, _, hash) = paired_ui(addr, &auth, &key);
+    let host_id = auth.host_id();
+    let declined = receipt_for(&key, host_id, hash, "appr_1", "decline");
+    for (id, interaction, option) in [(1, "appr_2", "decline"), (2, "appr_1", "approve")] {
+        paired
+            .write_frame_line(&ClientFrame::PersonAnswer {
+                id,
+                target: AnswerTarget::Standalone {
+                    interaction_id: PendingInteractionId(interaction.into()),
+                },
+                option_id: option.into(),
+                fields: BTreeMap::new(),
+                receipt: Some(declined.clone()),
+            })
+            .unwrap();
+        let HostFrame::Reply { result, .. } =
+            decode_line(&paired.read_frame_line().unwrap().unwrap()).unwrap()
+        else {
+            panic!("expected a reply");
+        };
+        let result: Result<Box<OpResult>, OpError> = result.into();
+        assert!(
+            matches!(&result, Err(OpError::Invalid(message)) if message.contains("approval receipt")),
+            "{result:?}"
+        );
+    }
+    paired
+        .write_frame_line(&ClientFrame::PersonAnswer {
+            id: 3,
+            target: AnswerTarget::Standalone {
+                interaction_id: PendingInteractionId("appr_1".into()),
+            },
+            option_id: "decline".into(),
+            fields: BTreeMap::new(),
+            receipt: Some(declined),
+        })
+        .unwrap();
+    let HostFrame::Reply { result, .. } =
+        decode_line(&paired.read_frame_line().unwrap().unwrap()).unwrap()
+    else {
+        panic!("expected a reply");
+    };
+    let result: Result<Box<OpResult>, OpError> = result.into();
+    assert_eq!(result, Ok(Box::new(OpResult::Done)));
+
+    paired
+        .write_frame_line(&ClientFrame::PersonAnswer {
+            id: 4,
+            target: AnswerTarget::Standalone {
+                interaction_id: PendingInteractionId("appr_1".into()),
+            },
+            option_id: "approve".into(),
+            fields: BTreeMap::new(),
+            receipt: None,
+        })
+        .unwrap();
+    let HostFrame::Reply { result, .. } =
+        decode_line(&paired.read_frame_line().unwrap().unwrap()).unwrap()
+    else {
+        panic!("expected a reply");
+    };
+    let result: Result<Box<OpResult>, OpError> = result.into();
+    assert!(
+        matches!(&result, Err(OpError::Invalid(message)) if message.contains("requires an approval receipt")),
+        "{result:?}"
+    );
+    assert_eq!(
+        *kg_process::lock(&host.answers),
+        vec!["standalone:appr_1:decline"]
+    );
+    drop(dir);
+}
+
+#[test]
+fn approval_receipts_cannot_be_replayed_or_omitted_for_setup_approvals() {
+    let (dir, auth) = auth_dir();
+    let host = AuthHost::new();
+    let addr = loopback_server(Arc::clone(&host) as Arc<dyn Host>, Arc::clone(&auth));
+    let (key, _, _) = pair_for_test(&auth, "phone");
+    let (mut paired, _, hash) = paired_ui(addr, &auth, &key);
+    let host_id = auth.host_id();
+    let setup = receipt_for(&key, host_id, hash, "setup:p1:abc", "approve");
+    for (id, project, setup_hash, run) in [
+        (5, "p2", "abc", true),
+        (6, "p1", "def", true),
+        (7, "p1", "abc", false),
+    ] {
+        paired
+            .write_frame_line(&ClientFrame::ApproveSetup {
+                id,
+                project_id: ProjectId(project.into()),
+                hash: setup_hash.into(),
+                run,
+                receipt: Some(setup.clone()),
+            })
+            .unwrap();
+        let HostFrame::Reply { result, .. } =
+            decode_line(&paired.read_frame_line().unwrap().unwrap()).unwrap()
+        else {
+            panic!("expected a reply");
+        };
+        let result: Result<Box<OpResult>, OpError> = result.into();
+        assert!(
+            matches!(&result, Err(OpError::Invalid(message)) if message.contains("approval receipt")),
+            "{result:?}"
+        );
+    }
+    paired
+        .write_frame_line(&ClientFrame::ApproveSetup {
+            id: 8,
+            project_id: ProjectId("p1".into()),
+            hash: "abc".into(),
+            run: true,
+            receipt: None,
+        })
+        .unwrap();
+    let HostFrame::Reply { result, .. } =
+        decode_line(&paired.read_frame_line().unwrap().unwrap()).unwrap()
+    else {
+        panic!("expected a reply");
+    };
+    let result: Result<Box<OpResult>, OpError> = result.into();
+    assert!(
+        matches!(&result, Err(OpError::Invalid(message)) if message.contains("requires an approval receipt")),
+        "{result:?}"
+    );
+    assert!(kg_process::lock(&host.answers).is_empty());
     drop(dir);
 }
 

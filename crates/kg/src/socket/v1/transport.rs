@@ -22,6 +22,7 @@ pub(crate) trait Transport: Send + Sync {
 pub(crate) struct NoiseInfo {
     pub(crate) handshake_hash: [u8; 32],
     pub(crate) remote_static: Option<[u8; 32]>,
+    pub(crate) ik: bool,
 }
 
 #[derive(Clone)]
@@ -42,10 +43,11 @@ impl Conn {
         Self::new(stream)
     }
 
-    pub(crate) fn noise(stream: NoiseStream<TcpStream>, control: TcpStream) -> Self {
+    pub(crate) fn noise(stream: NoiseStream<TcpStream>, control: TcpStream, ik: bool) -> Self {
         let info = NoiseInfo {
             handshake_hash: stream.handshake_hash(),
             remote_static: stream.remote_static(),
+            ik,
         };
         let transport = NoiseTransport {
             stream: Mutex::new(stream),

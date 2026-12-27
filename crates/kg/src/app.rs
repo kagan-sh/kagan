@@ -180,8 +180,11 @@ fn prepare(host_port: Option<u16>) -> Result<(HostSetup, SocketCleanup, std::fs:
         })
         .context("cannot install signal handler")?;
     }
-    let host: Arc<dyn socket::v1::Host> = Arc::new(AppHost { requests });
     let auth = Arc::new(socket::v1::HostAuth::load_or_create(data_dir.clone())?);
+    let host: Arc<dyn socket::v1::Host> = Arc::new(AppHost {
+        requests,
+        host_id: auth.host_id().to_string(),
+    });
     let port = match host_port {
         Some(port) => Some(port),
         None => match non_empty(std::env::var_os("KG_HOST_PORT")) {

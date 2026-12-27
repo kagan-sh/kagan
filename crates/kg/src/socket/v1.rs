@@ -218,6 +218,7 @@ fn authorize(
     };
     let info = conn.noise_info();
     let by_noise = info
+        .filter(|info| info.ik)
         .and_then(|info| info.remote_static)
         .and_then(|key| auth.paired_device_for_x25519(&key));
     let handshake_hash = info.map(|info| info.handshake_hash);
@@ -252,14 +253,14 @@ fn authorize_ui(
     handshake_hash: Option<[u8; 32]>,
 ) -> io::Result<Option<Access>> {
     let token = hello.token.as_deref().unwrap_or_default();
-    let paired = if let Some(device) = by_noise {
-        Some(device.clone())
-    } else {
-        auth.paired_device_for_token(token)
-    };
     let local = conn.noise_info().is_none();
+    let paired = if local {
+        auth.paired_device_for_token(token)
+    } else {
+        by_noise.cloned()
+    };
     let authenticated = if local {
-        auth.verify_local_ui(token) || auth.verify_paired(token)
+        auth.verify_local_ui(token) || paired.is_some()
     } else {
         paired.is_some()
     };
@@ -367,7 +368,13 @@ fn handle_frame(
             if !allow_person(session, id) {
                 return;
             }
-            if let Err(error) = check_receipt(session, auth, receipt.as_ref()) {
+            let interaction_id = match &target {
+                AnswerTarget::Thread { interaction_id, .. }
+                | AnswerTarget::Standalone { interaction_id } => interaction_id.0.as_str(),
+            };
+            if let Err(error) =
+                check_receipt(session, auth, receipt.as_ref(), interaction_id, &option_id)
+            {
                 let _ = session.send(&error_reply(id, error));
                 return;
             }
@@ -405,7 +412,11 @@ fn handle_frame(
             if !allow_person(session, id) {
                 return;
             }
-            if let Err(error) = check_receipt(session, auth, receipt.as_ref()) {
+            let interaction_id = format!("setup:{}:{hash}", project_id.0);
+            let option_id = if run { "approve" } else { "decline" };
+            if let Err(error) =
+                check_receipt(session, auth, receipt.as_ref(), &interaction_id, option_id)
+            {
                 let _ = session.send(&error_reply(id, error));
                 return;
             }
@@ -435,11 +446,18 @@ fn check_receipt(
     session: &Session,
     auth: Option<&Arc<HostAuth>>,
     receipt: Option<&ApprovalReceipt>,
+    interaction_id: &str,
+    option_id: &str,
 ) -> Result<(), OpError> {
+    let peer = session.peer();
+    if peer.device_id.is_some() && peer.handshake_hash.is_some() && receipt.is_none() {
+        return Err(OpError::Invalid(
+            "a remote paired session requires an approval receipt".into(),
+        ));
+    }
     let Some(receipt) = receipt else {
         return Ok(());
     };
-    let peer = session.peer();
     let Some(device_id) = peer.device_id else {
         return Ok(());
     };
@@ -459,6 +477,16 @@ fn check_receipt(
     if receipt.device_id != device_id {
         return Err(OpError::Invalid(
             "the approval receipt belongs to another device".into(),
+        ));
+    }
+    if receipt.interaction_id != interaction_id {
+        return Err(OpError::Invalid(
+            "the approval receipt belongs to another interaction".into(),
+        ));
+    }
+    if receipt.option_id != option_id {
+        return Err(OpError::Invalid(
+            "the approval receipt belongs to another option".into(),
         ));
     }
     receipt

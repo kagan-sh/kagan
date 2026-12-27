@@ -301,40 +301,19 @@ impl HostTrustStore {
     }
 
     pub(crate) fn verify_token(&self, token: &str) -> Option<&PairedDevice> {
-        if token.len() == 64
-            && token.bytes().all(|byte| byte.is_ascii_hexdigit())
-            && let Ok(bytes) = kg_domain::hex::decode(token)
-        {
-            if let Ok(seed) = <[u8; 32]>::try_from(bytes.as_slice()) {
-                let keypair = SigningKeypair::from_seed(seed);
-                if let Some(device) = self.verify_pubkey(&keypair.verifying_key()) {
-                    return Some(device);
-                }
-            }
-            if let Ok(pubkey) = <[u8; 32]>::try_from(bytes.as_slice()) {
-                let key = VerifyingPubkey::from_bytes(pubkey);
-                if let Some(device) = self.verify_pubkey(&key) {
-                    return Some(device);
-                }
-            }
+        if token.len() != 64 || !token.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+            return None;
         }
-        if let Ok(id) = token.parse::<DeviceId>()
-            && let Some(device) = self.device(&id)
-            && device.is_active()
-        {
-            return Some(device);
-        }
-        None
+        let bytes = kg_domain::hex::decode(token).ok()?;
+        let seed = <[u8; 32]>::try_from(bytes.as_slice()).ok()?;
+        let keypair = SigningKeypair::from_seed(seed);
+        self.verify_pubkey(&keypair.verifying_key())
     }
 
     pub(crate) fn verify_pubkey(&self, key: &VerifyingPubkey) -> Option<&PairedDevice> {
         self.devices
             .iter()
             .find(|device| device.is_active() && device.pubkey == *key)
-    }
-
-    pub(crate) fn device(&self, id: &DeviceId) -> Option<&PairedDevice> {
-        self.devices.iter().find(|device| &device.id == id)
     }
 
     pub(crate) fn device_for_x25519(&self, static_key: &[u8; 32]) -> Option<&PairedDevice> {

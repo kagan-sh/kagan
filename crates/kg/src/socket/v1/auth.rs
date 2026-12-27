@@ -59,10 +59,6 @@ impl HostAuth {
         kg_process::lock(&self.local_ui).verify(token)
     }
 
-    pub(super) fn verify_paired(&self, token: &str) -> bool {
-        kg_process::lock(&self.paired).verify_token(token).is_some()
-    }
-
     pub(super) fn paired_device_for_token(&self, token: &str) -> Option<PairedDevice> {
         kg_process::lock(&self.paired).verify_token(token).cloned()
     }

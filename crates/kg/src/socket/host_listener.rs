@@ -74,20 +74,21 @@ fn answer(stream: TcpStream, host: &Arc<dyn v1::Host>, auth: &Arc<v1::HostAuth>)
     let control = stream.try_clone()?;
     let first = peek_length(&stream)?;
     let keypair = auth.identity().keypair();
-    let noise = if IK_FIRST_MESSAGES.contains(&first) {
-        NoiseStream::accept_ik(stream, keypair)?
+    let (noise, ik) = if IK_FIRST_MESSAGES.contains(&first) {
+        (NoiseStream::accept_ik(stream, keypair)?, true)
     } else if first == XX_FIRST_MESSAGE {
-        NoiseStream::accept_xx(stream, keypair)?
+        (NoiseStream::accept_xx(stream, keypair)?, false)
     } else {
         return Err(io::Error::new(
             io::ErrorKind::InvalidData,
             "the peer did not start a noise handshake",
         ));
     };
-    v1::accept(v1::Conn::noise(noise, control), host, Some(auth))
+    v1::accept(v1::Conn::noise(noise, control, ik), host, Some(auth))
 }
 
 fn peek_length(stream: &TcpStream) -> io::Result<u16> {
+    let deadline = std::time::Instant::now() + HANDSHAKE_TIMEOUT;
     let mut prefix = [0_u8; 2];
     loop {
         let read = stream.peek(&mut prefix)?;
@@ -99,6 +100,12 @@ fn peek_length(stream: &TcpStream) -> io::Result<u16> {
         }
         if read >= prefix.len() {
             return Ok(u16::from_be_bytes(prefix));
+        }
+        if std::time::Instant::now() >= deadline {
+            return Err(io::Error::new(
+                io::ErrorKind::TimedOut,
+                "the noise handshake deadline expired",
+            ));
         }
         thread::sleep(std::time::Duration::from_millis(1));
     }

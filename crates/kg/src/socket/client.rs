@@ -149,7 +149,7 @@ impl Client {
         let control = stream.try_clone()?;
         let device = SigningKeypair::generate();
         let noise = NoiseStream::connect_xx(stream, &device)?;
-        let conn = Conn::noise(noise, control);
+        let conn = Conn::noise(noise, control, false);
         let mut session = Session::new(BufReader::new(conn));
         session.handshake(Some(host_token()?))?;
         session.reader.get_ref().set_read_timeout(None);
@@ -179,7 +179,7 @@ impl Client {
         let control = stream.try_clone()?;
         let noise = if let Some(token) = record.token {
             let noise = NoiseStream::connect_xx(stream, device.keypair())?;
-            let conn = Conn::noise(noise, control);
+            let conn = Conn::noise(noise, control, false);
             let mut session = Session::new(BufReader::new(conn));
             session.handshake(Some(token))?;
             session.reader.get_ref().set_read_timeout(None);
@@ -187,7 +187,7 @@ impl Client {
         } else {
             NoiseStream::connect_ik(stream, device.keypair(), &host_key)?
         };
-        let conn = Conn::noise(noise, control);
+        let conn = Conn::noise(noise, control, true);
         let mut session = Session::new(BufReader::new(conn));
         session.handshake(None)?;
         session.reader.get_ref().set_read_timeout(None);

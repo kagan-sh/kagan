@@ -73,6 +73,7 @@ pub(super) enum Request {
 
 pub(super) struct AppHost {
     pub(super) requests: Sender<Request>,
+    pub(super) host_id: String,
 }
 
 impl AppHost {
@@ -93,18 +94,11 @@ impl AppHost {
     }
 }
 
-fn host_id() -> String {
-    crate::data_folder::data_dir_from_env()
-        .ok()
-        .and_then(|dir| crate::socket::identity::HostIdentity::load_or_create(&dir).ok())
-        .map_or_else(|| "kagan".into(), |identity| identity.host_id().to_string())
-}
-
 impl v1::Host for AppHost {
     fn hello(&self) -> ServerHello {
         ServerHello {
             protocol: PROTOCOL_VERSION,
-            host_id: host_id(),
+            host_id: self.host_id.clone(),
             version: env!("CARGO_PKG_VERSION").into(),
             capabilities: vec![
                 "dispatch".into(),
