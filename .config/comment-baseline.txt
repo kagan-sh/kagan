@@ -166,6 +166,7 @@ crates/kg/src/preview.rs 5
 crates/kg/src/prompt.rs 7
 crates/kg/src/signal.rs 4
 crates/kg/src/socket.rs 4
+crates/kg/src/socket/local_auth.rs 1
 crates/kg/src/socket/location.rs 11
 crates/kg/src/socket/start.rs 2
 crates/plugins/src/authoring/contributions.rs 18

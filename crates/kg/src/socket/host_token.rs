@@ -25,9 +25,8 @@ impl HostToken {
             Ok(_) => Self::load(data_dir),
             Err(error) if error.kind() == io::ErrorKind::NotFound => {
                 let token = Self::generate()?;
-                write_new(&path, &token.0)?;
-                let meta = fs::symlink_metadata(&path)?;
-                secure(&path, &meta)?;
+                write_private_new(&path, format!("{}\n", token.0).as_bytes())?;
+                secure_private_file(&path)?;
                 Ok(token)
             }
             Err(error) => Err(error),
@@ -36,32 +35,15 @@ impl HostToken {
 
     pub(crate) fn load(data_dir: &Path) -> io::Result<Self> {
         let path = data_dir.join(TOKEN_FILE);
-        let meta = fs::symlink_metadata(&path)?;
-        secure(&path, &meta)?;
+        secure_private_file(&path)?;
         Self::parse(&fs::read_to_string(&path)?)
     }
 
     pub(crate) fn rotate(data_dir: &Path) -> io::Result<Self> {
         kg_core::private_data_folder(data_dir)?;
         let path = data_dir.join(TOKEN_FILE);
-        check_replaceable(&path)?;
         let token = Self::generate()?;
-        let mut suffix = [0_u8; 8];
-        getrandom::fill(&mut suffix).map_err(|error| io::Error::other(error.to_string()))?;
-        let temp = data_dir.join(format!(
-            ".{TOKEN_FILE}.{}.tmp",
-            kg_domain::hex::encode(&suffix)
-        ));
-        if let Err(error) = write_new(&temp, &token.0) {
-            let _ = fs::remove_file(&temp);
-            return Err(error);
-        }
-        if let Err(error) = fs::rename(&temp, &path) {
-            let _ = fs::remove_file(&temp);
-            return Err(error);
-        }
-        let meta = fs::symlink_metadata(&path)?;
-        secure(&path, &meta)?;
+        replace_private(&path, format!("{}\n", token.0).as_bytes())?;
         Ok(token)
     }
 
@@ -70,9 +52,7 @@ impl HostToken {
     }
 
     fn generate() -> io::Result<Self> {
-        let mut bytes = [0_u8; TOKEN_BYTES];
-        getrandom::fill(&mut bytes).map_err(|error| io::Error::other(error.to_string()))?;
-        Ok(Self(kg_domain::hex::encode(&bytes)))
+        Ok(Self(random_hex(TOKEN_BYTES)?))
     }
 
     fn parse(raw: &str) -> io::Result<Self> {
@@ -87,19 +67,27 @@ impl HostToken {
     }
 
     pub(crate) fn matches(&self, candidate: Option<&str>) -> bool {
-        let candidate = candidate.unwrap_or_default().as_bytes();
-        let expected = self.0.as_bytes();
-        let mut diff = candidate.len() ^ expected.len();
-        for index in 0..TOKEN_LEN {
-            let left = expected.get(index).copied().unwrap_or(0);
-            let right = candidate.get(index).copied().unwrap_or(0);
-            diff |= usize::from(left ^ right);
-        }
-        diff == 0
+        constant_time_eq(self.0.as_bytes(), candidate.unwrap_or_default().as_bytes())
     }
 }
 
-fn write_new(path: &Path, token: &str) -> io::Result<()> {
+pub(crate) fn random_hex(bytes: usize) -> io::Result<String> {
+    let mut buffer = vec![0_u8; bytes];
+    getrandom::fill(&mut buffer).map_err(|error| io::Error::other(error.to_string()))?;
+    Ok(kg_domain::hex::encode(&buffer))
+}
+
+pub(crate) fn constant_time_eq(left: &[u8], right: &[u8]) -> bool {
+    let mut diff = left.len() ^ right.len();
+    for index in 0..left.len().max(right.len()) {
+        let left_byte = left.get(index).copied().unwrap_or(0);
+        let right_byte = right.get(index).copied().unwrap_or(0);
+        diff |= usize::from(left_byte ^ right_byte);
+    }
+    diff == 0
+}
+
+fn write_private_new(path: &Path, bytes: &[u8]) -> io::Result<()> {
     let mut options = fs::OpenOptions::new();
     options.write(true).create_new(true);
     #[cfg(unix)]
@@ -108,36 +96,51 @@ fn write_new(path: &Path, token: &str) -> io::Result<()> {
         options.mode(0o600);
     }
     let mut file = options.open(path)?;
-    writeln!(file, "{token}")?;
+    file.write_all(bytes)?;
     file.sync_all()
 }
 
-fn check_replaceable(path: &Path) -> io::Result<()> {
-    match fs::symlink_metadata(path) {
-        Ok(meta) if meta.file_type().is_symlink() || !meta.is_file() => Err(io::Error::new(
-            io::ErrorKind::PermissionDenied,
-            "host.token is not a regular file",
-        )),
-        Ok(_) => Ok(()),
-        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
-        Err(error) => Err(error),
-    }
-}
-
-fn secure(path: &Path, meta: &fs::Metadata) -> io::Result<()> {
+pub(crate) fn secure_private_file(path: &Path) -> io::Result<()> {
+    let meta = fs::symlink_metadata(path)?;
     if meta.file_type().is_symlink() || !meta.is_file() {
         return Err(io::Error::new(
             io::ErrorKind::PermissionDenied,
-            "host.token is not a regular file",
+            format!("{} is not a regular file", path.display()),
         ));
     }
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt as _;
-
         fs::set_permissions(path, fs::Permissions::from_mode(0o600))?;
     }
-    #[cfg(not(unix))]
-    let _ = path;
     Ok(())
+}
+
+pub(crate) fn replace_private(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    match fs::symlink_metadata(path) {
+        Ok(meta) if meta.file_type().is_symlink() || !meta.is_file() => {
+            return Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                format!("{} is not a regular file", path.display()),
+            ));
+        }
+        Ok(_) => {}
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+        Err(error) => return Err(error),
+    }
+    let parent = path.parent().unwrap_or_else(|| Path::new("."));
+    let name = path
+        .file_name()
+        .and_then(std::ffi::OsStr::to_str)
+        .unwrap_or("file");
+    let temp = parent.join(format!(".{name}.{}.tmp", random_hex(8)?));
+    if let Err(error) = write_private_new(&temp, bytes) {
+        let _ = fs::remove_file(&temp);
+        return Err(error);
+    }
+    if let Err(error) = fs::rename(&temp, path) {
+        let _ = fs::remove_file(&temp);
+        return Err(error);
+    }
+    secure_private_file(path)
 }
