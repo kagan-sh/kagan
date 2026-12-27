@@ -9,6 +9,16 @@ use std::{
     path::PathBuf,
 };
 
+pub(super) const SCOPES: [(DiffScope, &str, &str); 3] = [
+    (
+        DiffScope::Uncommitted,
+        "Uncommitted",
+        "changes-scope-uncommitted",
+    ),
+    (DiffScope::Branch, "Branch", "changes-scope-branch"),
+    (DiffScope::Commit, "Last commit", "changes-scope-commit"),
+];
+
 #[derive(Clone, PartialEq, Eq)]
 pub(in crate::kagan) struct Section {
     pub(in crate::kagan) name: String,

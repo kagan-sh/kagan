@@ -1,7 +1,9 @@
-use gpui::{Entity, FocusHandle, ScrollHandle, Subscription, Task};
+use gpui::{Entity, FocusHandle, ScrollHandle, Subscription, Task, actions};
 use kg_domain::Thread;
 use kg_domain::Visibility;
 use kg_kit::component::input::InputState;
+
+actions!(archived, [OpenArchivedRow]);
 
 pub(in crate::kagan) enum List {
     Loading,

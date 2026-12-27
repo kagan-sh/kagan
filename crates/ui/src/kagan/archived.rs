@@ -1,19 +1,16 @@
-use crate::design::{Empty, PageClose, PageHeader, scroll_port};
-use crate::kagan::archived::state::{List, Page, in_archived_list};
-use crate::theme::{SpaceScale as _, SpaceStep, TypeScale as _, fixed, row_height, space};
+use crate::design::{PageClose, PageHeader, scroll_port};
+use crate::kagan::archived::state::{List, OpenArchivedRow, Page, in_archived_list};
+use crate::theme::{SpaceScale as _, SpaceStep, TypeScale as _, fixed, space};
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, App, AppContext as _, Context, ElementId, FocusHandle, Focusable as _,
-    InteractiveElement as _, IntoElement, KeyBinding, ParentElement as _, Role, ScrollHandle,
+    AnyElement, App, AppContext as _, Context, FocusHandle, Focusable as _,
+    InteractiveElement as _, IntoElement, KeyBinding, ParentElement as _, ScrollHandle,
     SharedString, StatefulInteractiveElement as _, Styled as _, Task, Window, actions, div, px,
 };
-use kg_domain::{
-    EnvironmentId, EnvironmentOp, Op, OpResult, Thread, ThreadId, ThreadOp, newest_first,
-};
+use kg_domain::{Op, OpResult, Thread, ThreadId, ThreadOp, newest_first};
 use kg_kit::component::ActiveTheme as _;
 use kg_kit::component::input::{Escape, Input, InputEvent, InputState};
-use kg_kit::component::tooltip::Tooltip;
-use kg_kit::component::{IconName, StyledExt as _, h_flex, v_flex};
+use kg_kit::component::{IconName, h_flex, v_flex};
 
 use super::Kagan;
 use crate::HostClient;
@@ -23,13 +20,7 @@ use crate::ui_registry::Facts;
 
 actions!(
     archived,
-    [
-        OpenArchivedRow,
-        CloseArchived,
-        EscapeArchived,
-        NextField,
-        PreviousField
-    ]
+    [CloseArchived, EscapeArchived, NextField, PreviousField]
 );
 
 pub(crate) fn bindings() -> Vec<KeyBinding> {
@@ -203,7 +194,7 @@ impl Kagan {
     fn step_field(&mut self, forward: bool, window: &mut Window, cx: &mut Context<Self>) {
         let ring = self.ring(cx);
         if let Some(next) = super::focus_ring::step_if_in_ring(&ring, !forward, window, cx) {
-            _ = super::sidebar::archived_list::reveal(self, &ring[next], window, cx);
+            _ = list::reveal(self, &ring[next], window, cx);
             cx.notify();
             return;
         }
@@ -281,8 +272,8 @@ pub(super) fn list(
     }
     let listed = kagan.archived_listed();
     let count = listed.map_or(0, <[Thread]>::len);
-    let body = super::sidebar::archived_list::body(kagan, &query, listed, window, cx);
-    let rows = super::sidebar::archived_list::stops(kagan);
+    let body = list::body(kagan, &query, listed, window, cx);
+    let rows = list::stops(kagan);
     kagan.archived.update(cx, |page, _| page.rows = rows);
     let header = PageHeader::new("archived-title", "Archived")
         .subtitle(archived_count(count))
@@ -367,22 +358,6 @@ fn top_fade(cx: &App) -> AnyElement {
         .into_any_element()
 }
 
-// What the list column shows: nothing while loading, the two empty states, or the rows. The row
-// handles come back with the body, so the caller stores them after its borrow of the set ends.
-
-pub(in crate::kagan) fn archived_empty(
-    title: &'static str,
-    body: &'static str,
-    icon: kg_kit::icons::IconName,
-) -> (AnyElement, Vec<FocusHandle>) {
-    (
-        Empty::new("archived-empty", title, body, icon)
-            .page()
-            .into_any_element(),
-        Vec::new(),
-    )
-}
-
 fn archived_count(count: usize) -> String {
     if count == 1 {
         "1 thread".to_owned()
@@ -446,186 +421,8 @@ fn note(cx: &App, id: &'static str, text: &'static str) -> AnyElement {
         .into_any_element()
 }
 
-// The stops one archived row draws, in the order Tab walks them: the row, Restore, then Delete,
-// then the Retry of a failed removal the row shows.
-pub(in crate::kagan) struct RowControls {
-    pub(in crate::kagan) row: FocusHandle,
-    pub(in crate::kagan) restore: FocusHandle,
-    pub(in crate::kagan) delete: FocusHandle,
-    pub(in crate::kagan) retry: Option<FocusHandle>,
-}
-
-#[expect(
-    clippy::too_many_lines,
-    reason = "one archived row is its line and its two actions, one unit a reader follows top to bottom"
-)]
-pub(in crate::kagan) fn retired_row(
-    thread: &Thread,
-    project: String,
-    selected: bool,
-    controls: RowControls,
-    removal: Option<(EnvironmentId, String)>,
-    cx: &mut Context<Kagan>,
-) -> impl IntoElement {
-    let RowControls {
-        row: focus,
-        restore: restore_focus,
-        delete: delete_focus,
-        retry,
-    } = controls;
-    let id = thread.id.clone();
-    let open = id.clone();
-    let restore = id.clone();
-    let remove = id.clone();
-    let chosen = id.clone();
-    let title: SharedString = thread.title.clone().into();
-    let said: SharedString = format!("Restored “{}”", thread.title).into();
-    let project: SharedString = project.into();
-    let child = thread.parent_thread_id.is_some();
-    let caption = project.clone();
-    v_flex()
-        .w_full()
-        .gap(px(space(SpaceStep::Xs, cx)))
-        .child(
-            h_flex()
-                .w_full()
-                .items_center()
-                .gap(px(space(SpaceStep::Sm, cx)))
-                .when(child, |line| line.pl(px(fixed::CHILD_INDENT)))
-                .child(
-                    h_flex()
-                        .id(ElementId::Name(format!("thread-{id}").into()))
-                        .key_context("ArchivedRow")
-                        .role(Role::TreeItem)
-                        .aria_label(title.clone())
-                        .aria_selected(selected)
-                        .flex_1()
-                        .min_w_0()
-                        .h(px(row_height(cx)))
-                        .px(px(space(SpaceStep::Sm, cx)))
-                        .gap(px(space(SpaceStep::Sm, cx)))
-                        .items_center()
-                        .rounded(cx.theme().radius)
-                        .type_body(cx)
-                        .when(selected, |row| {
-                            row.font_medium().bg(cx.theme().sidebar_accent)
-                        })
-                        .when(!selected, |row| {
-                            row.hover(|row| row.bg(cx.theme().list_hover))
-                        })
-                        .focus(|row| row.border_1().border_color(cx.theme().ring))
-                        .ui_observe_as(Facts {
-                            role: Role::TreeItem,
-                            selected: Some(selected),
-                            focus: Some(focus),
-                            ..Facts::button(title.clone())
-                        })
-                        .on_action(cx.listener(move |this, _: &OpenArchivedRow, window, cx| {
-                            this.select(open.clone(), window, cx);
-                        }))
-                        .on_click(cx.listener(move |this, _, window, cx| {
-                            this.select(chosen.clone(), window, cx);
-                        }))
-                        .child(
-                            div()
-                                .id(ElementId::Name(format!("thread-{id}-title").into()))
-                                .ui_container()
-                                .flex_1()
-                                .min_w_0()
-                                .min_w(px(fixed::ROW_TITLE_FLOOR))
-                                .text_ellipsis()
-                                .child(title),
-                        )
-                        .child(
-                            div()
-                                .id(ElementId::Name(format!("thread-project-{id}").into()))
-                                .ui_container()
-                                .aria_label(caption.clone())
-                                .min_w_0()
-                                .type_caption(cx)
-                                .text_color(cx.theme().muted_foreground)
-                                .text_ellipsis()
-                                .tooltip(move |window, cx| {
-                                    Tooltip::new(caption.clone()).build(window, cx)
-                                })
-                                .child(project),
-                        ),
-                )
-                .child(
-                    crate::design::Button::quiet(format!("restore-{restore}"), "Restore")
-                        .focus(&restore_focus)
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            let said = said.clone();
-                            this.run_then(
-                                Op::Thread(ThreadOp::Unarchive {
-                                    id: restore.clone(),
-                                }),
-                                cx,
-                                move |this, result, window, cx| {
-                                    if result.is_ok() {
-                                        this.show_toast(Toast::said(said.to_string()), cx);
-                                    }
-                                    this.finish(result, "restore the thread", window, cx);
-                                },
-                            );
-                        })),
-                )
-                .child(
-                    crate::design::Button::quiet(format!("delete-{id}"), "Delete")
-                        .focus(&delete_focus)
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.delete_thread(remove.clone(), cx);
-                        })),
-                ),
-        )
-        .when_some(
-            removal.zip(retry),
-            |row, ((environment, message), retry)| {
-                row.child(removal_line(&environment, &id, message, &retry, cx))
-            },
-        )
-}
-
-// A failed folder removal: one muted line in the thread's row. The git text goes to its tooltip.
-fn removal_line(
-    environment: &EnvironmentId,
-    thread: &ThreadId,
-    message: String,
-    retry_focus: &FocusHandle,
-    cx: &mut Context<Kagan>,
-) -> AnyElement {
-    let retry = environment.clone();
-    let details = message;
-    v_flex()
-        .w_full()
-        .gap(px(space(SpaceStep::Xs, cx)))
-        .px(px(space(SpaceStep::Sm, cx)))
-        .items_start()
-        .child(
-            div()
-                .id(ElementId::Name(format!("removal-{thread}").into()))
-                .ui_container()
-                .aria_label("Its folder could not be removed.")
-                .w_full()
-                .type_body(cx)
-                .text_color(cx.theme().muted_foreground)
-                .tooltip(move |window, cx| Tooltip::new(details.clone()).build(window, cx))
-                .child("Its folder could not be removed."),
-        )
-        .child(
-            crate::design::Button::secondary(format!("retry-removal-{environment}"), "Retry")
-                .focus(retry_focus)
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.run(
-                        Op::Environment(EnvironmentOp::Remove { id: retry.clone() }),
-                        "remove the worktree",
-                        cx,
-                    );
-                })),
-        )
-        .into_any_element()
-}
-
+mod list;
+mod row;
 pub(super) mod state;
 #[cfg(test)]
 #[path = "archived_test.rs"]
