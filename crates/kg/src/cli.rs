@@ -14,16 +14,6 @@ pub(crate) mod connect;
 pub(crate) mod format;
 pub(crate) mod paths;
 
-#[cfg(test)]
-pub(crate) fn run(
-    op: Op,
-    json: bool,
-    safe_mode: bool,
-    connect: Option<&OsStr>,
-) -> Result<(), OpError> {
-    run_with_host(op, json, safe_mode, connect, None)
-}
-
 pub(crate) fn run_with_host(
     op: Op,
     json: bool,

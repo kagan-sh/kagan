@@ -830,7 +830,8 @@ fn a_turn_hook_never_starts_an_app_and_never_fails() {
     let op = kg_domain::Op::Thread(kg_domain::ThreadOp::Turn(kg_domain::TurnOp::Start {
         id: kg_domain::ThreadId("thr_hook".into()),
     }));
-    crate::cli::run(op, false, false, None).expect("a turn hook must not fail the agent's turn");
+    crate::cli::run_with_host(op, false, false, None, None)
+        .expect("a turn hook must not fail the agent's turn");
     assert!(
         !std::path::Path::new(&location).exists(),
         "a turn hook started an app"
