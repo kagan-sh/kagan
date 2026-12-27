@@ -9,7 +9,7 @@ use gpui::{
     InteractiveElement as _, IntoElement, ObjectFit, ParentElement as _, Role, SharedString,
     Styled as _, StyledImage as _, div, img, px,
 };
-use kg_domain::ThreadId;
+use kg_domain::{Palette, ThreadId};
 use kg_kit::{
     base::text::{MarkdownNode, MarkdownParseContext, markdown_ast},
     component::{ActiveTheme as _, h_flex, v_flex},
@@ -87,17 +87,30 @@ struct Key {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 struct DiagramKey {
-    hash: u64,
-    dark: bool,
+    source: u64,
+    theme: u64,
 }
 
 impl DiagramKey {
-    fn of(source: &str, dark: bool) -> Self {
-        let mut hasher = DefaultHasher::new();
-        source.hash(&mut hasher);
+    fn of(source: &str, dark: bool, palette: &Palette, font_family: &str) -> Self {
+        let mut source_hasher = DefaultHasher::new();
+        source.hash(&mut source_hasher);
+        let mut theme_hasher = DefaultHasher::new();
+        dark.hash(&mut theme_hasher);
+        for color in [
+            palette.bg,
+            palette.ink,
+            palette.muted,
+            palette.surface,
+            palette.line,
+            palette.raised,
+        ] {
+            color.rgb().hash(&mut theme_hasher);
+        }
+        font_family.hash(&mut theme_hasher);
         Self {
-            hash: hasher.finish(),
-            dark,
+            source: source_hasher.finish(),
+            theme: theme_hasher.finish(),
         }
     }
 }
@@ -119,13 +132,18 @@ pub(crate) struct MermaidCache {
 impl gpui::Global for MermaidCache {}
 
 impl MermaidCache {
+    fn get(&self, key: DiagramKey) -> Option<Result<Rendered, String>> {
+        self.entries.get(&key).cloned()
+    }
+
+    #[cfg(test)]
     fn lookup(
         &mut self,
         key: DiagramKey,
         render: impl FnOnce() -> Result<Rendered, String>,
     ) -> Result<Rendered, String> {
-        if let Some(hit) = self.entries.get(&key) {
-            return hit.clone();
+        if let Some(hit) = self.get(key) {
+            return hit;
         }
         let result = render();
         self.insert(key, result.clone());
@@ -243,11 +261,25 @@ pub(super) fn draw(node: &MarkdownNode, column: f32, cx: &mut App) -> AnyElement
     let key = fence.key();
     let open = cx.default_global::<MermaidCache>().open.contains(&key);
     let dark = cx.theme().mode.is_dark();
-    let diagram_key = DiagramKey::of(source, dark);
-    let palette_theme = theme(dark, cx);
-    let result = cx
-        .default_global::<MermaidCache>()
-        .lookup(diagram_key, || render_with_theme(source, &palette_theme));
+    let diagram_key = {
+        let state = crate::theme::ThemeState::global(cx);
+        let state = state.read(cx);
+        DiagramKey::of(
+            source,
+            dark,
+            &state.palette,
+            cx.theme().font_family.as_ref(),
+        )
+    };
+    let result = if let Some(result) = cx.default_global::<MermaidCache>().get(diagram_key) {
+        result
+    } else {
+        let palette_theme = theme(dark, cx);
+        let result = render_with_theme(source, &palette_theme);
+        cx.default_global::<MermaidCache>()
+            .insert(diagram_key, result.clone());
+        result
+    };
     match result {
         Ok(rendered) => card(fence, source, &rendered, open, column, cx),
         Err(_) => notice(fence, source, FAILED, cx),
@@ -337,18 +369,30 @@ fn toolbar(fence: &Fence, source: &str, open: bool, cx: &App) -> AnyElement {
         .into_any_element()
 }
 
-fn viewport(fence: &Fence, rendered: &Rendered, column: f32, cx: &App) -> AnyElement {
-    let height = (column * rendered.height / rendered.width)
+fn fit_in_column(width: f32, height: f32, column: f32, pad: f32) -> (f32, f32) {
+    let inner = (column - 2. * pad).max(1.);
+    let fit_width = inner.min(width);
+    let height = (fit_width * height / width + 2. * pad)
         .clamp(fixed::MERMAID_MIN_HEIGHT, fixed::MERMAID_MAX_HEIGHT);
+    (fit_width, height)
+}
+
+fn viewport(fence: &Fence, rendered: &Rendered, column: f32, cx: &App) -> AnyElement {
+    let pad = space(SpaceStep::Sm, cx);
+    let (fit_width, height) = fit_in_column(rendered.width, rendered.height, column, pad);
     div()
         .id(element_id(&fence.key(), "diagram"))
         .ui_container()
         .w_full()
         .h(px(height))
-        .p(px(space(SpaceStep::Sm, cx)))
+        .p(px(pad))
+        .flex()
+        .items_center()
+        .justify_center()
         .child(
             img(ImageSource::Image(rendered.image.clone()))
-                .size_full()
+                .w(px(fit_width))
+                .h_full()
                 .object_fit(ObjectFit::Contain),
         )
         .into_any_element()

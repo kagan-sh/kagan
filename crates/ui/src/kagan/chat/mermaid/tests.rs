@@ -1,4 +1,4 @@
-use kg_domain::ThreadId;
+use kg_domain::{Color, Palette, ThreadId};
 use kg_kit::base::text::markdown_ast;
 
 use super::*;
@@ -22,6 +22,34 @@ fn render(source: &str) -> Result<Rendered, String> {
 
 fn svg_text(rendered: &Rendered) -> String {
     String::from_utf8_lossy(&rendered.image.bytes).into_owned()
+}
+
+fn palette(bg: u32) -> Palette {
+    Palette {
+        bg: Color::new(bg),
+        sky: None,
+        surface: Color::new(0x20_2020),
+        raised: Color::new(0x28_2828),
+        ink: Color::new(0xee_eeee),
+        muted: Color::new(0x99_9999),
+        line: Color::new(0x44_4444),
+        accent: Color::new(0x33_88_ff),
+        primary_foreground: Color::new(bg),
+        action: None,
+        working: Color::new(0xff_aa00),
+        needs: Color::new(0xff_8800),
+        failed: Color::new(0xff_0000),
+        idle: Color::new(0x77_7777),
+        hover: None,
+        added: None,
+        selection: None,
+        input: None,
+        terminal: None,
+    }
+}
+
+fn diagram_key(source: &str, dark: bool) -> DiagramKey {
+    DiagramKey::of(source, dark, &palette(0x10_1010), "Inter")
 }
 
 #[test]
@@ -187,7 +215,7 @@ fn invalid_mermaid_falls_back_without_panicking() {
         "an unknown diagram is a render error"
     );
     let mut cache = MermaidCache::default();
-    let key = DiagramKey::of("notADiagram\n", true);
+    let key = diagram_key("notADiagram\n", true);
     let first = cache.lookup(key, || render_with_theme("notADiagram\n", &theme));
     assert!(first.is_err());
     let second = cache.lookup(key, || panic!("a failed render is cached"));
@@ -199,7 +227,7 @@ fn invalid_mermaid_falls_back_without_panicking() {
 fn cache_reuses_one_image_and_evicts_past_capacity() {
     let mut cache = MermaidCache::default();
     let source = "flowchart LR\n    A --> B";
-    let key = DiagramKey::of(source, true);
+    let key = diagram_key(source, true);
     let first = cache
         .lookup(key, || render(source))
         .expect("a rendered diagram");
@@ -213,8 +241,8 @@ fn cache_reuses_one_image_and_evicts_past_capacity() {
     assert_eq!(first.width, second.width);
     assert_eq!(first.height, second.height);
     assert_ne!(
-        DiagramKey::of(source, true),
-        DiagramKey::of(source, false),
+        diagram_key(source, true),
+        diagram_key(source, false),
         "light and dark are cached apart"
     );
 
@@ -227,7 +255,7 @@ fn cache_reuses_one_image_and_evicts_past_capacity() {
         height,
     };
     for index in 0..fixed::MERMAID_CACHE + 2 {
-        let other = DiagramKey::of(&format!("diagram-{index}"), false);
+        let other = diagram_key(&format!("diagram-{index}"), false);
         cache
             .lookup(other, || Ok(make(10., 10.)))
             .expect("a rendered diagram");
@@ -237,6 +265,48 @@ fn cache_reuses_one_image_and_evicts_past_capacity() {
         !cache.entries.contains_key(&key),
         "the oldest entry is evicted"
     );
-    let newest = DiagramKey::of(&format!("diagram-{}", fixed::MERMAID_CACHE + 1), false);
+    let newest = diagram_key(&format!("diagram-{}", fixed::MERMAID_CACHE + 1), false);
     assert!(cache.entries.contains_key(&newest));
+}
+
+#[test]
+fn theme_fingerprints_cache_diagrams_apart() {
+    let source = "flowchart LR\n    A --> B";
+    let base = palette(0x10_1010);
+    let key = DiagramKey::of(source, true, &base, "Inter");
+    let other_palette = DiagramKey::of(source, true, &palette(0x20_2020), "Inter");
+    let other_font = DiagramKey::of(source, true, &base, "Mono");
+    assert_ne!(key, other_palette);
+    assert_ne!(key, other_font);
+    assert_ne!(other_palette, other_font);
+
+    let mut cache = MermaidCache::default();
+    cache.lookup(key, || render(source)).expect("rendered");
+    cache
+        .lookup(other_palette, || render(source))
+        .expect("rendered");
+    cache
+        .lookup(other_font, || render(source))
+        .expect("rendered");
+    assert_eq!(cache.entries.len(), 3);
+    assert!(cache.entries.contains_key(&key));
+    assert!(cache.entries.contains_key(&other_palette));
+    assert!(cache.entries.contains_key(&other_font));
+}
+
+#[test]
+fn compact_diagrams_keep_natural_size_and_wide_ones_fit() {
+    let pad = 12.;
+    let (compact_width, compact_height) = fit_in_column(240., 90., 760., pad);
+    assert_eq!(compact_width, 240., "a compact diagram is not upscaled");
+    assert_eq!(compact_height, fixed::MERMAID_MIN_HEIGHT);
+
+    let (wide_width, wide_height) = fit_in_column(1200., 400., 760., pad);
+    assert_eq!(
+        wide_width,
+        760. - 2. * pad,
+        "a wide diagram fits the padding"
+    );
+    let expected_height = wide_width * 400. / 1200. + 2. * pad;
+    assert!((wide_height - expected_height).abs() < 0.01);
 }
