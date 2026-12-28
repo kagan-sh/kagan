@@ -15,6 +15,7 @@ pub(super) struct Session {
     pub(super) models: Vec<wire::Model>,
     pub(super) levels: Vec<String>,
     pub(super) state: wire::State,
+    pub(super) mode: String,
     pub(super) options: Vec<ThreadOption>,
     pub(super) last: Option<map::AssistantEnd>,
     pub(super) open_tools: BTreeSet<String>,
@@ -133,7 +134,12 @@ async fn handle_thinking_level(
     events: &async_channel::Sender<AcpEvent>,
 ) {
     session.state.thinking_level = change.level;
-    let next = map::options(&session.models, &session.levels, &session.state);
+    let next = map::options(
+        &session.models,
+        &session.levels,
+        &session.state,
+        &session.mode,
+    );
     if next != session.options {
         session.options = next;
         send_log(

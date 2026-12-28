@@ -336,6 +336,18 @@ pub(super) struct Responder {
 }
 
 impl Responder {
+    #[cfg(test)]
+    pub(super) fn test_pair() -> (Self, mpsc::UnboundedReceiver<Message>) {
+        let (outbound, responses) = mpsc::unbounded();
+        (
+            Self {
+                id: RequestId::Number(1),
+                outbound,
+            },
+            responses,
+        )
+    }
+
     pub(super) fn respond(self, response: impl Serialize) -> Result<(), RpcError> {
         let value = serde_json::to_value(response)
             .map_err(|error| RpcError::internal(format!("could not encode response: {error}")))?;

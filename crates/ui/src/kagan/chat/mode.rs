@@ -1,5 +1,6 @@
 use crate::kagan::actions::CHAT_MENU;
-use crate::kagan::chat::thread_option::{Ends, current, describe, icon, send, switch, value_line};
+use crate::kagan::chat::mode_switch::{PendingModeSwitch, QueuedModeSwitch, choose_mode};
+use crate::kagan::chat::thread_option::{Ends, current, describe, icon, switch, value_line};
 use crate::kagan::chat::view::{ActivePopover, ChatView, ComposerMenu, PickComposerRow};
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
@@ -7,9 +8,8 @@ use gpui::{
     IntoElement, KeyDownEvent, ParentElement as _, Role, ScrollHandle, SharedString,
     StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, div, px,
 };
-use kg_domain::{ModeRisk, ThreadOption, ThreadOptionValue};
+use kg_domain::{ModeRisk, ThreadOption, ThreadOptionValue, is_approve_all_mode};
 use kg_kit::component::ActiveTheme as _;
-use kg_kit::component::WindowExt as _;
 use kg_kit::component::popover::Popover;
 use kg_kit::component::scroll::ScrollableElement as _;
 use kg_kit::component::tooltip::Tooltip;
@@ -53,7 +53,11 @@ pub(super) fn controls(
                         &view.popover,
                         Some(ActivePopover::Composer(menu)) if menu.is_mode(&option.id)
                     );
-                    value_chip(option, &current(option), open, window, cx)
+                    let queued = view
+                        .queued_mode_switch
+                        .as_ref()
+                        .filter(|queued| queued.option == option.id);
+                    value_chip(option, &current(option), queued, open, window, cx)
                 }),
         );
     }
@@ -88,6 +92,7 @@ fn mode_chip(chip: gpui::Stateful<gpui::Div>, cx: &App) -> gpui::Stateful<gpui::
 fn value_chip(
     option: &ThreadOption,
     current: &ThreadOptionValue,
+    queued: Option<&QueuedModeSwitch>,
     open: bool,
     window: &mut Window,
     cx: &mut Context<ChatView>,
@@ -95,10 +100,25 @@ fn value_chip(
     if let Some(ends) = switch(option) {
         return switch_chip(option, current, &ends, window, cx);
     }
-    let risky = option.is_mode() && ModeRisk::of(&current.value, &current.name);
-    let value = SharedString::from(current.name.clone());
-    let label = SharedString::from(format!("{}: {value}", option.name));
-    let tooltip = describe(option, current);
+    let risky = option.is_mode()
+        && (ModeRisk::of(&current.value, &current.name)
+            || queued.is_some_and(|queued| queued.risky));
+    let value_text = queued.map_or_else(
+        || current.name.clone(),
+        |queued| format!("{} → {} (next)", current.name, queued.name),
+    );
+    let value = SharedString::from(value_text.clone());
+    let label = SharedString::from(format!("{}: {value_text}", option.name));
+    let tooltip = queued.map_or_else(
+        || describe(option, current),
+        |queued| {
+            format!(
+                "{}. Next message switches to {}.",
+                describe(option, current),
+                queued.name
+            )
+        },
+    );
     let id = format!("chat-option-{}", option.id);
     let focus = crate::design::tab_stop(window, cx, format!("{id}-focus"));
     let muted = cx.theme().muted_foreground;
@@ -278,6 +298,19 @@ fn mode_row(
     .into_any_element()
 }
 
+fn mode_divider(option: &ThreadOption, cx: &App) -> AnyElement {
+    div()
+        .id(ElementId::Name(
+            format!("chat-option-{}-divider", option.id).into(),
+        ))
+        .ui_observe_as(Facts::label("Mode divider", "divider"))
+        .w_full()
+        .px(px(space(SpaceStep::Xs, cx)))
+        .py(px(space(SpaceStep::Xs, cx)))
+        .child(design::hairline(cx))
+        .into_any_element()
+}
+
 fn mode_menu(
     option: &ThreadOption,
     weak: &WeakEntity<ChatView>,
@@ -295,12 +328,13 @@ fn mode_menu(
     let action_chip = chip.clone();
     let action_option = option.clone();
     let action_values = option.values.clone();
-    let rows: Vec<AnyElement> = option
-        .values
-        .iter()
-        .zip(handles)
-        .map(|(value, focus)| mode_row(option, value, focus, weak, chip, cx))
-        .collect();
+    let mut rows: Vec<AnyElement> = Vec::new();
+    for (value, focus) in option.values.iter().zip(handles) {
+        if is_approve_all_mode(&value.value) && !rows.is_empty() {
+            rows.push(mode_divider(option, cx));
+        }
+        rows.push(mode_row(option, value, focus, weak, chip, cx));
+    }
     design::popover::card(
         "chat-mode-menu",
         design::popover::Width::At(design::popover::NARROW),
@@ -404,25 +438,15 @@ fn switch_chip(
         Click::Send(target) => (target, false),
         Click::Confirm(target) => (target, true),
     };
-    let (target_value, target_name) = (target.value.clone(), target.name.clone());
-    let option_id = option.id.clone();
+    let switch = PendingModeSwitch {
+        option: option.id.clone(),
+        value: target.value.clone(),
+        name: target.name.clone(),
+        risky: confirm,
+    };
     let confirm_focus = focus.clone();
     let flip = move |_: &ClickEvent, window: &mut Window, cx: &mut App| {
-        if confirm {
-            ask(
-                &weak,
-                &target_name,
-                &option_id,
-                &target_value,
-                &confirm_focus,
-                window,
-                cx,
-            );
-        } else {
-            crate::kagan::person::with_person_action(|action| {
-                send(&weak, &option_id, &target_value, action, cx);
-            });
-        }
+        choose_mode(&weak, switch.clone(), &confirm_focus, window, cx);
     };
     let (fill, ink) = if risky {
         (cx.theme().warning, cx.theme().warning_foreground)
@@ -487,52 +511,18 @@ fn pick_mode(
     let risky = option.is_mode() && ModeRisk::of(&value.value, &value.name);
     let (option_id, value_id, name) = (option.id.clone(), value.value.clone(), value.name.clone());
     _ = weak.update(cx, ChatView::close_composer_menu);
-    if risky {
-        ask(weak, &name, &option_id, &value_id, chip, window, cx);
-    } else {
-        crate::kagan::person::with_person_action(|action| {
-            send(weak, &option_id, &value_id, action, cx);
-        });
-        window.focus(chip, cx);
-    }
-}
-
-// Modal dialog unmounts the row, so closing returns focus to the chip.
-pub(super) fn ask(
-    weak: &WeakEntity<ChatView>,
-    name: &str,
-    option: &str,
-    value: &str,
-    chip: &FocusHandle,
-    window: &mut Window,
-    cx: &mut App,
-) {
-    if crate::kagan::person::with_person_action(|_| ()).is_none() {
-        return;
-    }
-    let weak = weak.clone();
-    let chip = chip.clone();
-    let (name, option, value) = (name.to_owned(), option.to_owned(), value.to_owned());
-    window.open_alert_dialog(cx, move |dialog, _, cx| {
-        let weak = weak.clone();
-        let close_chip = chip.clone();
-        let (option, value) = (option.clone(), value.clone());
-        dialog
-            .icon(Icon::new(IconName::TriangleAlert).text_color(cx.theme().warning))
-            .title(format!("Turn on {name}?"))
-            .description(format!(
-                "{name} lets the agent act without asking you first."
-            ))
-            .ok_text("Turn it on")
-            .show_cancel(true)
-            .on_ok(move |_, _, cx| {
-                crate::kagan::person::with_person_action(|action| {
-                    send(&weak, &option, &value, action, cx);
-                })
-                .is_some()
-            })
-            .on_close(move |_, window, cx| window.focus(&close_chip, cx))
-    });
+    choose_mode(
+        weak,
+        PendingModeSwitch {
+            option: option_id,
+            value: value_id,
+            name,
+            risky,
+        },
+        chip,
+        window,
+        cx,
+    );
 }
 
 #[cfg(test)]

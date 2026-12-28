@@ -190,7 +190,7 @@ async fn fork_session<'a>(
     let options = Options::new(forked.modes, forked.config_options);
     match attach(connection, events, open, forked.session_id).await {
         Ok((session, load, replay)) => {
-            let options = if options.list.is_empty() {
+            let options = if options.is_native_empty() {
                 load
             } else {
                 options

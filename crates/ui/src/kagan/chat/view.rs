@@ -103,6 +103,8 @@ pub(crate) struct ChatView {
     pub(super) column: Option<f32>,
     pub(super) notice: Option<ComposerNote>,
     pub(super) sending: Option<gpui::Task<()>>,
+    pub(super) pending_mode_switch: Option<super::mode_switch::PendingModeSwitch>,
+    pub(super) queued_mode_switch: Option<super::mode_switch::QueuedModeSwitch>,
     // The focus path of the composer's controls row, so the row's reveal covers every Tab stop in
     // it, including a plugin's prompt buttons, without naming each handle.
     pub(super) controls_focus: FocusHandle,

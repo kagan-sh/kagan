@@ -212,6 +212,8 @@ impl ChatView {
             column: None,
             notice: None,
             sending: None,
+            pending_mode_switch: None,
+            queued_mode_switch: None,
             controls_focus: cx.focus_handle(),
             project_focus: None,
             cards,
@@ -345,6 +347,9 @@ impl ChatView {
         self.sync_editing(cx);
         self.sync_asking(cx);
         self.sync_message_focus(cx);
+        if !self.turn_open(cx) {
+            self.flush_queued_mode(cx);
+        }
         let plan = self
             .transcript
             .plan()

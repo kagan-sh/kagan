@@ -73,6 +73,7 @@ pub(super) enum AcpEvent {
         options: Vec<kg_domain::InteractionOption>,
         answer: async_channel::Sender<crate::workspace::Reply>,
     },
+    PermissionsCleared,
     TurnDone {
         outcome: TurnOutcome,
         error: Option<String>,

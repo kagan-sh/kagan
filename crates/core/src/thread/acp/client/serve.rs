@@ -68,7 +68,7 @@ pub(super) async fn serve(
                 asking.cancel();
             }
             Step::Command(AcpCommand::SetOption { option, value }) => {
-                choose(session, events, &mut options, option, value).await;
+                choose(session, events, &mut options, &mut asking, option, value).await;
             }
             // The update stream closes when the agent's output ends, and the commands when the
             // thread does. Either way the connection is over, not failed: the exit and the tail

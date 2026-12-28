@@ -168,6 +168,9 @@ impl ChatView {
         let Some((text, attachments)) = self.take_submission(window, cx) else {
             return;
         };
+        if !self.turn_open(cx) {
+            self.flush_queued_mode(cx);
+        }
         let op = Op::Thread(ThreadOp::Input {
             id: self.thread.clone(),
             terminal: None,
@@ -207,6 +210,10 @@ impl ChatView {
 
     // Escape cancels this chat's reply; with none to cancel it goes on, so a page behind it closes.
     pub(super) fn cancel_turn(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.pending_mode_switch.is_some() {
+            self.cancel_pending_mode(window, cx);
+            return;
+        }
         if !self.answering(cx) {
             cx.propagate();
             return;

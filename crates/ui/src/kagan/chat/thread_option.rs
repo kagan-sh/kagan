@@ -1,6 +1,6 @@
 use crate::kagan::chat::view::ChatView;
 use crate::{
-    design::{SpaceStep, space},
+    design::{SpaceStep, radius, space},
     theme::TypeScale as _,
     ui_observe::UiObserveExt as _,
     ui_registry::Facts,
@@ -10,7 +10,7 @@ use gpui::{
     ElementId, FontWeight, InteractiveElement as _, ParentElement as _, Styled as _, div,
     prelude::FluentBuilder as _, px,
 };
-use kg_domain::{ThreadOption, ThreadOptionValue};
+use kg_domain::{ThreadOption, ThreadOptionValue, is_approve_all_mode};
 use kg_kit::component::{ActiveTheme as _, Icon, Sizable as _, h_flex};
 use kg_kit::icons::IconName;
 
@@ -144,6 +144,21 @@ pub(super) fn value_line(
                         .xsmall()
                         .text_color(color),
                 ),
+        );
+    }
+    if is_approve_all_mode(&value.value) {
+        line = line.child(
+            div()
+                .id(ElementId::Name(format!("{mark}-pill").into()))
+                .flex_none()
+                .ui_observe_as(Facts::label("Risk", "No prompts"))
+                .px(px(space(SpaceStep::Xs, cx)))
+                .rounded(px(radius(cx)))
+                .border_1()
+                .border_color(cx.theme().warning)
+                .type_caption(cx)
+                .text_color(cx.theme().warning)
+                .child("No prompts"),
         );
     }
     div().flex().flex_col().min_w_0().child(line).when_some(

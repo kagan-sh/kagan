@@ -201,7 +201,12 @@ fn model_value(model: &Model) -> String {
     format!("{}/{}", model.provider, model.id)
 }
 
-pub(super) fn options(models: &[Model], levels: &[String], state: &State) -> Vec<ThreadOption> {
+pub(super) fn options(
+    models: &[Model],
+    levels: &[String],
+    state: &State,
+    mode: &str,
+) -> Vec<ThreadOption> {
     let mut options = vec![ThreadOption {
         id: MODEL.to_owned(),
         name: "Model".to_owned(),
@@ -233,6 +238,10 @@ pub(super) fn options(models: &[Model], levels: &[String], state: &State) -> Vec
                 })
                 .collect(),
         });
+    }
+    kg_domain::ensure_approve_all_mode(&mut options);
+    if let Some(chosen) = options.iter_mut().find(|option| option.is_mode()) {
+        mode.clone_into(&mut chosen.value);
     }
     options
 }

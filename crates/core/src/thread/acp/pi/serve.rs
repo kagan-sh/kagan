@@ -156,6 +156,10 @@ impl Serving<'_> {
     }
 
     async fn choose(&mut self, option: &str, value: &str) {
+        if option == kg_domain::MODE_CATEGORY {
+            self.choose_mode(value).await;
+            return;
+        }
         let result = if option == map::MODEL {
             let Some((provider, model_id)) = map::model_parts(value) else {
                 send_log(
@@ -197,6 +201,37 @@ impl Serving<'_> {
         }
     }
 
+    async fn choose_mode(&mut self, value: &str) {
+        let Some(known) = self
+            .session
+            .options
+            .iter()
+            .find(|option| option.is_mode())
+            .cloned()
+        else {
+            return;
+        };
+        if known.value == value || !known.offers(value) {
+            return;
+        }
+        value.clone_into(&mut self.session.mode);
+        if let Some(mode) = self
+            .session
+            .options
+            .iter_mut()
+            .find(|option| option.is_mode())
+        {
+            value.clone_into(&mut mode.value);
+        }
+        send_log(
+            self.events,
+            EventKind::Options {
+                options: self.session.options.clone(),
+            },
+        )
+        .await;
+    }
+
     async fn set_model(&mut self, provider: &str, model_id: &str) -> Result<(), String> {
         self.request(wire::Command::SetModel {
             provider: provider.to_owned(),
@@ -210,11 +245,7 @@ impl Serving<'_> {
         let state: wire::State = parse(self.request(wire::Command::GetState).await?)?;
         self.session.levels = levels.levels;
         self.session.state = state;
-        self.session.options = map::options(
-            &self.session.models,
-            &self.session.levels,
-            &self.session.state,
-        );
+        self.refresh_options();
         Ok(())
     }
 
@@ -224,12 +255,17 @@ impl Serving<'_> {
         })
         .await?;
         level.clone_into(&mut self.session.state.thinking_level);
+        self.refresh_options();
+        Ok(())
+    }
+
+    fn refresh_options(&mut self) {
         self.session.options = map::options(
             &self.session.models,
             &self.session.levels,
             &self.session.state,
+            &self.session.mode,
         );
-        Ok(())
     }
 }
 
@@ -284,10 +320,12 @@ async fn open_session(
         images: map::has_images(state.model.as_ref()),
         embedded: false,
     };
-    let options = map::options(&models, &levels, &state);
+    let mode = "default".to_owned();
+    let options = map::options(&models, &levels, &state, &mode);
     let session = Session {
         models,
         levels,
+        mode,
         options: options.clone(),
         state,
         last: None,

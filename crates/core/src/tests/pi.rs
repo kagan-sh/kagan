@@ -441,6 +441,57 @@ async fn pi_options_map_and_set_model_and_effort_and_read_them_again(cx: &mut Te
 }
 
 #[gpui::test]
+async fn pi_mode_offers_approve_all_and_keeps_it_across_model_change(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let agent = PiAgent::new();
+    let id = start(&fixture, &agent, "", cx).await;
+    let kinds = wait_for(
+        &id,
+        |kinds| option_value(kinds, "mode").as_deref() == Some("default"),
+        cx,
+    )
+    .await;
+    let options = kinds
+        .iter()
+        .rev()
+        .find_map(|kind| match kind {
+            EventKind::Options { options } => Some(options.clone()),
+            _ => None,
+        })
+        .expect("options");
+    assert!(
+        options
+            .iter()
+            .find(|option| option.id == "mode")
+            .is_some_and(|mode| mode.offers(APPROVE_ALL_MODE)),
+        "{options:?}"
+    );
+
+    op(option_op(&id, "mode", APPROVE_ALL_MODE), cx)
+        .await
+        .unwrap();
+    wait_for(
+        &id,
+        |kinds| option_value(kinds, "mode").as_deref() == Some(APPROVE_ALL_MODE),
+        cx,
+    )
+    .await;
+    op(option_op(&id, "model", "litellm/astra"), cx)
+        .await
+        .unwrap();
+    wait_for(
+        &id,
+        |kinds| {
+            option_value(kinds, "model").as_deref() == Some("litellm/astra")
+                && option_value(kinds, "mode").as_deref() == Some(APPROVE_ALL_MODE)
+        },
+        cx,
+    )
+    .await;
+    stop(&id, cx).await;
+}
+
+#[gpui::test]
 async fn pi_pinned_model_and_effort_are_not_carried_or_reapplied(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let agent = PiAgent::new();

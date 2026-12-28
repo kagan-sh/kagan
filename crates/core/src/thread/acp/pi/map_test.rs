@@ -178,31 +178,46 @@ fn model_and_effort_options_use_pi_ids_and_leave_off_out_when_it_is_the_only_lev
         &models,
         &["off".into(), "low".into(), "high".into()],
         &state,
+        "default",
     );
-    assert_eq!(offered.len(), 2);
-    assert_eq!(offered[0].id, "model");
-    assert_eq!(offered[0].category.as_deref(), Some("model"));
-    assert_eq!(offered[0].value, "llama.cpp/qwen4");
-    assert_eq!(offered[0].values.len(), 2);
-    assert_eq!(offered[0].values[0].value, "llama.cpp/qwen4");
+    assert_eq!(offered.len(), 3);
+    assert!(offered[0].is_mode());
+    assert_eq!(offered[0].id, "mode");
+    assert_eq!(offered[0].value, "default");
+    assert!(
+        offered[0]
+            .values
+            .iter()
+            .any(|value| value.value == kg_domain::APPROVE_ALL_MODE)
+    );
+    assert_eq!(offered[1].id, "model");
+    assert_eq!(offered[1].category.as_deref(), Some("model"));
+    assert_eq!(offered[1].value, "llama.cpp/qwen4");
+    assert_eq!(offered[1].values.len(), 2);
+    assert_eq!(offered[1].values[0].value, "llama.cpp/qwen4");
     assert_eq!(
-        offered[0].values[0].description.as_deref(),
+        offered[1].values[0].description.as_deref(),
         Some("llama.cpp")
     );
-    assert_eq!(offered[1].id, "thought_level");
-    assert_eq!(offered[1].category.as_deref(), Some("thought_level"));
-    assert_eq!(offered[1].name, "Effort");
-    assert_eq!(offered[1].value, "high");
+    assert_eq!(offered[2].id, "thought_level");
+    assert_eq!(offered[2].category.as_deref(), Some("thought_level"));
+    assert_eq!(offered[2].name, "Effort");
+    assert_eq!(offered[2].value, "high");
     assert_eq!(
-        offered[1]
+        offered[2]
             .values
             .iter()
             .map(|value| value.value.as_str())
             .collect::<Vec<_>>(),
         ["off", "low", "high"]
     );
-    let only_off = options(&models, &["off".into()], &state);
-    assert_eq!(only_off.len(), 1, "no effort chip when Pi offers only off");
+    let only_off = options(&models, &["off".into()], &state, "approve_all");
+    assert_eq!(only_off.len(), 2);
+    assert!(
+        only_off.iter().all(|option| option.id != "thought_level"),
+        "no effort chip when Pi offers only off"
+    );
+    assert_eq!(only_off[0].value, kg_domain::APPROVE_ALL_MODE);
     assert!(has_images(models.get(1)));
     assert!(!has_images(models.first()));
 }

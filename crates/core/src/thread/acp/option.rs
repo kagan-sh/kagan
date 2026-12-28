@@ -1,8 +1,10 @@
-use kg_domain::{EventKind, MODE_CATEGORY, NoticeSeverity, ThreadId, ThreadOption};
+use kg_domain::{APPROVE_ALL_MODE, EventKind, NoticeSeverity, ThreadId, ThreadOption};
 
 use super::active::Active;
 use super::event::AcpEvent;
 use super::map;
+use super::permission::Asking;
+use super::proto::RpcError;
 use super::wire::{
     SessionConfigOption, SessionModeState, SetSessionConfigOptionRequest, SetSessionModeRequest,
 };
@@ -14,6 +16,8 @@ pub(super) struct Options {
     // The ids the agent offers in `configOptions`; those change through the config call, and a mode
     // among them too, because the answer's `modes` is the only list the mode call serves.
     config: Vec<String>,
+    native_mode_id: Option<String>,
+    approve_all: bool,
 }
 
 impl Options {
@@ -22,10 +26,23 @@ impl Options {
         config: Option<Vec<SessionConfigOption>>,
     ) -> Self {
         let config = map::config_options(config.unwrap_or_default());
+        let config_ids = config.iter().map(|option| option.id.clone()).collect();
+        let mut list = map::session_options(modes, config);
+        let native_mode_id = list
+            .iter()
+            .find(|option| option.is_mode())
+            .map(|option| option.id.clone());
+        kg_domain::ensure_approve_all_mode(&mut list);
         Self {
-            config: config.iter().map(|option| option.id.clone()).collect(),
-            list: map::session_options(modes, config),
+            config: config_ids,
+            list,
+            native_mode_id,
+            approve_all: false,
         }
+    }
+
+    pub(super) fn is_native_empty(&self) -> bool {
+        self.native_mode_id.is_none() && self.config.is_empty()
     }
 
     // True when this option's value changed, so the snapshot is written again.
@@ -42,7 +59,18 @@ impl Options {
 
     // A `current_mode_update` names the mode alone; the rest of the answer stands.
     fn mode(&mut self, id: &str) -> bool {
-        self.chosen(MODE_CATEGORY, id)
+        if self.approve_all {
+            return false;
+        }
+        let Some(option) = self
+            .list
+            .iter()
+            .find(|option| option.is_mode())
+            .map(|option| option.id.clone())
+        else {
+            return false;
+        };
+        self.chosen(&option, id)
     }
 
     // A `config_option_update` carries its own options whole, so each replaces the one it names.
@@ -52,10 +80,20 @@ impl Options {
             if !self.config.contains(&option.id) {
                 self.config.push(option.id.clone());
             }
+            if option.is_mode() && self.native_mode_id.is_none() {
+                self.native_mode_id = Some(option.id.clone());
+                self.list.retain(|known| !known.is_mode());
+            }
             match self.list.iter_mut().find(|known| known.id == option.id) {
                 Some(slot) => *slot = option,
                 None => self.list.push(option),
             }
+        }
+        kg_domain::ensure_approve_all_mode(&mut self.list);
+        if self.approve_all
+            && let Some(mode) = self.list.iter_mut().find(|option| option.is_mode())
+        {
+            APPROVE_ALL_MODE.clone_into(&mut mode.value);
         }
         self.list != before
     }
@@ -69,6 +107,89 @@ impl Options {
     }
 }
 
+fn best_bypass_mode(option: &ThreadOption) -> Option<&str> {
+    const PRIORITY: &[&[&str]] = &[
+        &[
+            "bypassPermissions",
+            "bypass_permissions",
+            "bypass-permissions",
+        ],
+        &["danger-full-access", "danger_full_access"],
+        &[
+            "full-access",
+            "full_access",
+            "agent-full-access",
+            "agent_full_access",
+            "yolo",
+        ],
+        &["dontAsk", "dont_ask", "dont-ask"],
+        &["auto"],
+        &["acceptEdits", "accept_edits", "accept-edits"],
+    ];
+    PRIORITY.iter().find_map(|names| {
+        option.values.iter().find_map(|value| {
+            if kg_domain::is_approve_all_mode(&value.value) {
+                return None;
+            }
+            names
+                .iter()
+                .any(|name| value.value.eq_ignore_ascii_case(name))
+                .then_some(value.value.as_str())
+        })
+    })
+}
+
+async fn change(
+    session: &Active<'_>,
+    config: &[String],
+    known: &ThreadOption,
+    value: &str,
+) -> std::result::Result<(), RpcError> {
+    let session_id = session.session_id();
+    let sent = if known.is_mode() && !config.contains(&known.id) {
+        session
+            .connection()
+            .request_value(
+                "session/set_mode",
+                SetSessionModeRequest {
+                    session_id,
+                    mode_id: value,
+                },
+            )
+            .await
+    } else {
+        session
+            .connection()
+            .request_value(
+                "session/set_config_option",
+                SetSessionConfigOptionRequest {
+                    session_id,
+                    config_id: &known.id,
+                    value,
+                },
+            )
+            .await
+    };
+    sent.map(|_| ())
+}
+
+async fn warn(events: &async_channel::Sender<AcpEvent>, option: &str, error: RpcError) {
+    let _ = events
+        .send(AcpEvent::Log(EventKind::Notice {
+            severity: NoticeSeverity::Warning,
+            text: format!("the agent did not change {option}: {error}"),
+        }))
+        .await;
+}
+
+async fn publish(events: &async_channel::Sender<AcpEvent>, options: &Options) {
+    let _ = events
+        .send(AcpEvent::Log(EventKind::Options {
+            options: options.list.clone(),
+        }))
+        .await;
+}
+
 // A mode the answer listed in `modes` has its own call; every option the agent offers in
 // `configOptions`, a mode among them, goes through the one set-config call, because the mode call
 // serves only the modes the agent advertised. kagan waits for the answer, so a refusal reaches the
@@ -77,60 +198,59 @@ pub(super) async fn choose(
     session: &mut Active<'_>,
     events: &async_channel::Sender<AcpEvent>,
     options: &mut Options,
+    asking: &mut Asking,
     option: String,
     value: String,
 ) {
-    let Some(known) = options.list.iter().find(|known| known.id == option) else {
+    let Some(known) = options
+        .list
+        .iter()
+        .find(|known| known.id == option)
+        .cloned()
+    else {
         return;
     };
     if known.value == value || !known.offers(&value) {
         return;
     }
-    let mode = known.is_mode() && !options.config.contains(&known.id);
-    let session_id = session.session_id();
-    let sent = if mode {
-        session
-            .connection()
-            .request_value(
-                "session/set_mode",
-                SetSessionModeRequest {
-                    session_id,
-                    mode_id: &value,
-                },
-            )
-            .await
-            .map(|_| ())
-    } else {
-        session
-            .connection()
-            .request_value(
-                "session/set_config_option",
-                SetSessionConfigOptionRequest {
-                    session_id,
-                    config_id: &option,
-                    value: &value,
-                },
-            )
-            .await
-            .map(|_| ())
-    };
-    match sent {
-        Ok(()) if options.chosen(&option, &value) => {
-            let _ = events
-                .send(AcpEvent::Log(EventKind::Options {
-                    options: options.list.clone(),
-                }))
-                .await;
+    if known.is_mode() && value == APPROVE_ALL_MODE {
+        if asking.set_approve_all(true) {
+            let _ = events.send(AcpEvent::PermissionsCleared).await;
         }
-        Ok(()) => {}
-        Err(error) => {
-            let _ = events
-                .send(AcpEvent::Log(EventKind::Notice {
-                    severity: NoticeSeverity::Warning,
-                    text: format!("the agent did not change {option}: {error}"),
-                }))
-                .await;
+        options.approve_all = true;
+        let native = options.native_mode_id.as_deref() == Some(known.id.as_str());
+        let target = best_bypass_mode(&known)
+            .filter(|target| native && known.value.as_str() != *target && known.offers(target));
+        if let Some(target) = target
+            && let Err(error) = change(session, &options.config, &known, target).await
+        {
+            warn(events, &known.id, error).await;
         }
+        if options.chosen(&known.id, APPROVE_ALL_MODE) {
+            publish(events, options).await;
+        }
+        return;
+    }
+    let mode = known.is_mode();
+    if mode && options.native_mode_id.as_deref() != Some(known.id.as_str()) {
+        asking.set_approve_all(false);
+        options.approve_all = false;
+        if options.chosen(&known.id, &value) {
+            publish(events, options).await;
+        }
+        return;
+    }
+    match change(session, &options.config, &known, &value).await {
+        Ok(()) => {
+            if mode {
+                asking.set_approve_all(false);
+                options.approve_all = false;
+            }
+            if options.chosen(&known.id, &value) {
+                publish(events, options).await;
+            }
+        }
+        Err(error) => warn(events, &known.id, error).await,
     }
 }
 
@@ -244,40 +364,48 @@ pub(super) async fn agent_options(
 
 #[cfg(test)]
 mod tests {
-    use kg_domain::{MODE_CATEGORY, ThreadOption, ThreadOptionValue};
+    use futures::StreamExt as _;
+    use futures::channel::mpsc;
+    use kg_domain::{APPROVE_ALL_MODE, MODE_CATEGORY, ThreadOption, ThreadOptionValue};
 
-    use super::{carried, default_mode, settled};
+    use super::super::active::Active;
+    use super::super::permission::Asking;
+    use super::super::proto::{self, RpcError};
+    use super::super::wire::{
+        SessionConfigOption, SessionConfigSelectOption, SessionMode, SessionModeState,
+    };
+    use super::{Options, best_bypass_mode, carried, choose, default_mode, settled};
 
-    fn mode_option(current: &str) -> ThreadOption {
-        ThreadOption {
+    fn mode_with(current: &str, values: &[(&str, &str)]) -> ThreadOption {
+        let mut list = vec![ThreadOption {
             id: MODE_CATEGORY.into(),
             name: "Mode".into(),
             description: None,
             category: Some(MODE_CATEGORY.into()),
             value: current.into(),
-            values: vec![
-                ThreadOptionValue {
-                    value: "default".into(),
-                    name: "Default".into(),
+            values: values
+                .iter()
+                .map(|(value, name)| ThreadOptionValue {
+                    value: (*value).into(),
+                    name: (*name).into(),
                     description: None,
-                },
-                ThreadOptionValue {
-                    value: "acceptEdits".into(),
-                    name: "Accept Edits".into(),
-                    description: None,
-                },
-                ThreadOptionValue {
-                    value: "plan".into(),
-                    name: "Plan".into(),
-                    description: None,
-                },
-                ThreadOptionValue {
-                    value: "bypassPermissions".into(),
-                    name: "Bypass Permissions".into(),
-                    description: None,
-                },
+                })
+                .collect(),
+        }];
+        kg_domain::ensure_approve_all_mode(&mut list);
+        list.remove(0)
+    }
+
+    fn mode_option(current: &str) -> ThreadOption {
+        mode_with(
+            current,
+            &[
+                ("default", "Default"),
+                ("acceptEdits", "Accept Edits"),
+                ("plan", "Plan"),
+                ("bypassPermissions", "Bypass Permissions"),
             ],
-        }
+        )
     }
 
     #[test]
@@ -331,5 +459,141 @@ mod tests {
             default_mode(&[offered], "acceptEdits"),
             Some(("session_mode".into(), "acceptEdits".into()))
         );
+    }
+
+    #[test]
+    fn best_bypass_mode_picks_the_highest_native_mode() {
+        let claude = mode_with(
+            "default",
+            &[
+                ("default", "Default"),
+                ("acceptEdits", "Accept Edits"),
+                ("plan", "Plan"),
+                ("bypassPermissions", "Bypass Permissions"),
+            ],
+        );
+        assert_eq!(best_bypass_mode(&claude), Some("bypassPermissions"));
+        let codex = mode_with(
+            "default",
+            &[
+                ("default", "Default"),
+                ("full-access", "Full access"),
+                ("danger-full-access", "Danger full access"),
+            ],
+        );
+        assert_eq!(best_bypass_mode(&codex), Some("danger-full-access"));
+        let full_access = mode_with(
+            "default",
+            &[("default", "Default"), ("full-access", "Full access")],
+        );
+        assert_eq!(best_bypass_mode(&full_access), Some("full-access"));
+        let antigravity = mode_with(
+            "default",
+            &[
+                ("default", "Default"),
+                ("acceptEdits", "Accept Edits"),
+                ("auto", "Auto"),
+            ],
+        );
+        assert_eq!(best_bypass_mode(&antigravity), Some("auto"));
+        let opencode = mode_with("default", &[("default", "Default")]);
+        assert_eq!(best_bypass_mode(&opencode), None);
+        let pi = Options::new(None, None);
+        assert_eq!(best_bypass_mode(&pi.list[0]), None);
+        assert!(pi.list[0].offers(APPROVE_ALL_MODE));
+        let codex = [
+            ("read-only", "Read-only"),
+            ("workspace-write", "Workspace-write"),
+            ("agent", "Agent"),
+            ("agent-full-access", "Full access"),
+        ];
+        assert_eq!(
+            best_bypass_mode(&mode_with("agent", &codex)),
+            Some("agent-full-access")
+        );
+        let underscore = mode_with("agent", &[("agent_full_access", "Full access")]);
+        assert_eq!(best_bypass_mode(&underscore), Some("agent_full_access"));
+    }
+
+    #[test]
+    fn an_empty_native_option_list_reports_empty() {
+        assert!(Options::new(None, None).is_native_empty());
+        let native = SessionModeState::new("plan", vec![SessionMode::new("plan", "Plan")]);
+        assert!(!Options::new(Some(native), None).is_native_empty());
+        let value = SessionConfigSelectOption::new("sonnet", "Sonnet");
+        let select = SessionConfigOption::select("model", "Model", "sonnet", vec![value]);
+        assert!(!Options::new(None, Some(vec![select])).is_native_empty());
+    }
+
+    #[test]
+    fn a_failed_change_keeps_approve_all_selected() {
+        futures::executor::block_on(async {
+            let (mut inbound, inbound_rx) = mpsc::channel(8);
+            let (outbound, mut outbound_rx) = mpsc::unbounded();
+            let (connection, mut updates, driver) = proto::link(inbound_rx, outbound);
+            let (events, _received) = async_channel::unbounded();
+            let modes = vec![SessionMode::new("default", "Default")];
+            let native = SessionModeState::new(APPROVE_ALL_MODE, modes);
+            let mut options = Options::new(Some(native), None);
+            options.approve_all = true;
+            let mut asking = Asking::default();
+            let mut session = Active::new("ses_1".into(), &connection, &mut updates);
+            let server = async move {
+                let proto::Message::Request { id, method, .. } = outbound_rx.next().await.unwrap()
+                else {
+                    panic!("a request");
+                };
+                assert_eq!(method, "session/set_mode");
+                let reply = proto::Message::Response {
+                    id,
+                    result: Err(RpcError::internal("refused")),
+                };
+                inbound.try_send(reply).unwrap();
+            };
+            let client = choose(
+                &mut session,
+                &events,
+                &mut options,
+                &mut asking,
+                MODE_CATEGORY.into(),
+                "default".into(),
+            );
+            let ((), (), ()) = futures::join!(driver, server, client);
+            assert!(options.approve_all);
+            assert_eq!(options.list[0].value, APPROVE_ALL_MODE);
+        });
+    }
+
+    #[test]
+    fn approve_all_is_never_carried_or_chosen_as_default() {
+        let offered = vec![mode_option("default")];
+        let remembered = vec![mode_with(APPROVE_ALL_MODE, &[("default", "Default")])];
+        assert!(carried(&remembered, &offered).is_empty());
+        assert_eq!(default_mode(&offered, APPROVE_ALL_MODE), None);
+        assert_eq!(default_mode(&offered, "Approve all"), None);
+    }
+
+    #[test]
+    fn approve_all_stays_selected_when_the_agent_echoes_its_native_bypass_mode() {
+        let native = SessionModeState::new("auto", vec![SessionMode::new("auto", "Auto")]);
+        let mut options = Options::new(Some(native), None);
+        options.approve_all = true;
+        assert!(options.chosen(MODE_CATEGORY, APPROVE_ALL_MODE));
+        assert!(!options.mode("auto"));
+        assert_eq!(options.list[0].value, APPROVE_ALL_MODE);
+        let update = ThreadOption {
+            id: MODE_CATEGORY.into(),
+            name: "Mode".into(),
+            description: None,
+            category: Some(MODE_CATEGORY.into()),
+            value: "auto".into(),
+            values: vec![ThreadOptionValue {
+                value: "auto".into(),
+                name: "Auto".into(),
+                description: None,
+            }],
+        };
+        assert!(!options.config(vec![update]));
+        assert_eq!(options.list[0].value, APPROVE_ALL_MODE);
     }
 }
