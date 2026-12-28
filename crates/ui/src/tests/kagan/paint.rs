@@ -3,9 +3,9 @@ use crate::kagan::screen_read;
 
 use gpui::{AnyWindowHandle, AppContext as _, ElementId, TestAppContext, px, size};
 use gpui::{InputEvent as _, Modifiers, MouseMoveEvent};
-#[cfg(unix)]
-use kg_core::Color;
 use kg_core::{Workspace, WorkspaceEvent};
+#[cfg(unix)]
+use kg_domain::{Ansi, GridColor};
 use kg_domain::{Op, OpResult, PreferenceOp, ThreadId};
 use kg_kit::component::ActiveTheme as _;
 
@@ -25,9 +25,9 @@ fn cells_paint_their_background_where_they_are(cx: &mut TestAppContext) {
     // A blue cell on row 2, a two-column red span on row 3, and a green cell four columns right.
     let script = "printf '\\033[2;2H\\033[44m \\033[0m\\033[3;2H\\033[41m  \\033[0m\\033[3;6H\\033[42m \\033[0m'\n";
     cx.update(|cx| Workspace::dispatch(input(&id, script), cx).detach());
-    let red = cx.update(|cx| crate::theme::terminal_color(Color::Ansi(kg_core::Ansi::Red), cx));
-    let green = cx.update(|cx| crate::theme::terminal_color(Color::Ansi(kg_core::Ansi::Green), cx));
-    let blue = cx.update(|cx| crate::theme::terminal_color(Color::Ansi(kg_core::Ansi::Blue), cx));
+    let red = cx.update(|cx| crate::theme::terminal_color(GridColor::Ansi(Ansi::Red), cx));
+    let green = cx.update(|cx| crate::theme::terminal_color(GridColor::Ansi(Ansi::Green), cx));
+    let blue = cx.update(|cx| crate::theme::terminal_color(GridColor::Ansi(Ansi::Blue), cx));
     wait_until(cx, |cx| {
         let quads = painted(cx, window);
         [red, green, blue]

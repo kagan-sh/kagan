@@ -2,12 +2,14 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use kg_domain::{
+    Ansi, Cell, Grid, GridColor as Color, GridCursor as Cursor, Motion, Mouse, Weight, ZeroWidth,
+};
+use kg_domain::{
     ApprovalDetail, Environment, EnvironmentId, EnvironmentProvider, EnvironmentStatus, Event,
     EventKind, InteractionOption, Link, Op, OpError, OpResult, PendingInteraction,
     PendingInteractionId, Project, ProjectId, ProjectKind, SavedProgram, Section, SectionId,
     Thread, ThreadId, ThreadMark, ThreadNotify, ThreadStatus, Timestamp, Visibility,
 };
-use kg_terminal::{Ansi, Cell, Color, Cursor, Grid, Motion, Mouse, Weight, ZeroWidth};
 use serde::{Serialize, de::DeserializeOwned};
 use serde_json::{Value, json};
 
@@ -175,6 +177,9 @@ fn sample_grid() -> Grid {
         selection: vec![(1, 0..3), (2, 4..5)],
         wrapped: vec![false, true, false],
         hyperlinks: vec![(1, 1..3, "https://example.com".into())],
+        display_offset: 2,
+        history_size: 10,
+        version: 7,
     }
 }
 
@@ -544,6 +549,7 @@ fn typical_grid() -> Grid {
         selection: Vec::new(),
         wrapped: vec![false; 40],
         hyperlinks: Vec::new(),
+        ..Grid::default()
     }
 }
 

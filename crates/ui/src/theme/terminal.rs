@@ -1,4 +1,4 @@
-use kg_core::Ansi;
+use kg_domain::Ansi;
 use kg_domain::{Color, TerminalColors};
 
 pub(crate) fn ansi(colors: &TerminalColors, name: Ansi) -> Color {

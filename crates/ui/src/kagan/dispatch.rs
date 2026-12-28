@@ -1,8 +1,7 @@
 use std::sync::Arc;
 
 use gpui::{App, AppContext as _, Task};
-use kg_core::Grid;
-use kg_domain::{EnvironmentSpec, Link, ProjectId, Run};
+use kg_domain::{EnvironmentSpec, Grid, Link, ProjectId, Run};
 use kg_domain::{Op, OpError, OpResult, ThreadId};
 
 pub(crate) fn send(op: Op, cx: &mut App) -> Task<Result<OpResult, OpError>> {

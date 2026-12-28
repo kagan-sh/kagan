@@ -4,8 +4,7 @@ use gpui::{
     App, Bounds, Context, Font, FontStyle, FontWeight, Pixels, ShapedLine, SharedString,
     StrikethroughStyle, TextAlign, TextRun, UnderlineStyle, Window, point, px,
 };
-use kg_core::{Cell, Color, Grid, Weight};
-use kg_domain::TerminalColors;
+use kg_domain::{Cell, Grid, GridColor, TerminalColors, Weight};
 
 use super::{TerminalView, steps};
 use crate::theme::terminal_color;
@@ -80,7 +79,7 @@ impl Glyphs {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct Style {
-    pub(super) fg: Color,
+    pub(super) fg: GridColor,
     pub(super) weight: Weight,
     pub(super) italic: bool,
     pub(super) underline: bool,
@@ -131,10 +130,10 @@ pub(super) fn runs_into(line: &[Cell], text: &mut String, styles: &mut Vec<(usiz
     }
 }
 
-pub(super) fn background_spans(line: &[Cell], mut span: impl FnMut(usize, usize, Color)) {
-    let mut current: Option<(usize, usize, Color)> = None;
+pub(super) fn background_spans(line: &[Cell], mut span: impl FnMut(usize, usize, GridColor)) {
+    let mut current: Option<(usize, usize, GridColor)> = None;
     for (column, cell) in line.iter().enumerate() {
-        if cell.bg == Color::Background {
+        if cell.bg == GridColor::Background {
             if let Some((start, len, color)) = current.take() {
                 span(start, len, color);
             }

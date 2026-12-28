@@ -4230,7 +4230,6 @@ version = "0.27.0"
 dependencies = [
  "ed25519-dalek",
  "kg-domain",
- "kg-terminal",
  "rand_core 0.6.4",
  "serde",
  "serde_json",
@@ -4271,6 +4270,7 @@ name = "kg-terminal"
 version = "0.27.0"
 dependencies = [
  "alacritty_terminal",
+ "kg-domain",
  "kg-process",
  "libc",
  "proptest",

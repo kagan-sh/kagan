@@ -19,12 +19,12 @@ kg ──► kg-core, kg-domain, kg-kit, kg-plugins, kg-process, kg-protocol, kg
 kg-ui ──► kg-core, kg-domain, kg-kit, kg-plugins, kg-webview
 kg-plugins ──► kg-core, kg-domain, kg-process, kg-script
 kg-script ──►
-kg-protocol ──► kg-domain, kg-terminal
+kg-protocol ──► kg-domain
 kg-core ──► kg-domain, kg-process, kg-store, kg-terminal
 kg-store ──► kg-domain
 kg-domain ──►
 kg-process ──►
-kg-terminal ──► kg-process
+kg-terminal ──► kg-domain, kg-process
 kg-webview ──► kg-kit
 kg-kit ──►
 ```

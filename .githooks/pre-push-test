@@ -65,10 +65,10 @@ if [ "$1" = metadata ]; then
 {"id":"kg-store","name":"kg-store","dependencies":[{"name":"kg-domain","kind":null}]},
 {"id":"kg-domain","name":"kg-domain","dependencies":[]},
 {"id":"kg-process","name":"kg-process","dependencies":[]},
-{"id":"kg-terminal","name":"kg-terminal","dependencies":[{"name":"kg-process","kind":null}]},
+{"id":"kg-terminal","name":"kg-terminal","dependencies":[{"name":"kg-domain","kind":null},{"name":"kg-process","kind":null}]},
 {"id":"kg-webview","name":"kg-webview","dependencies":[{"name":"kg-kit","kind":null}]},
 {"id":"kg-kit","name":"kg-kit","dependencies":[]},
-{"id":"kg-protocol","name":"kg-protocol","dependencies":[{"name":"kg-domain","kind":null},{"name":"kg-terminal","kind":null}]}
+{"id":"kg-protocol","name":"kg-protocol","dependencies":[{"name":"kg-domain","kind":null}]}
 ],"resolve":{"nodes":[]}}
 JSON
   exit 0
@@ -212,12 +212,12 @@ kg ──► kg-core, kg-domain, kg-kit, kg-plugins, kg-process, kg-protocol, kg
 kg-ui ──► kg-core, kg-domain, kg-kit, kg-plugins, kg-webview
 kg-plugins ──► kg-core, kg-domain, kg-process, kg-script
 kg-script ──►
-kg-protocol ──► kg-domain, kg-terminal
+kg-protocol ──► kg-domain
 kg-core ──► kg-domain, kg-process, kg-store, kg-terminal
 kg-store ──► kg-domain
 kg-domain ──►
 kg-process ──►
-kg-terminal ──► kg-process
+kg-terminal ──► kg-domain, kg-process
 kg-webview ──► kg-kit
 kg-kit ──►
 ```

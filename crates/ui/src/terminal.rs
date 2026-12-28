@@ -13,8 +13,8 @@ use gpui::{
     MouseButton, ParentElement as _, Pixels, Render, Role, Styled as _, Subscription, Task, Window,
     actions, canvas, div, fill, outline, point, px, size,
 };
-use kg_core::{Grid, WorkspaceEvent};
-use kg_domain::{Op, TERMINAL_COLS, TERMINAL_ROWS, ThreadId, ThreadOp};
+use kg_core::WorkspaceEvent;
+use kg_domain::{Grid, Op, TERMINAL_COLS, TERMINAL_ROWS, ThreadId, ThreadOp};
 use kg_kit::component::ActiveTheme as _;
 
 use crate::terminal::glyphs::{Glyphs, background_spans};

@@ -4,7 +4,8 @@ use std::sync::Arc;
 
 use crate::kagan::PersonAction;
 use gpui::{App, AppContext as _, Context, Entity, Global, Subscription, Task, Window};
-use kg_core::{Grid, UiDispatch, WorkspaceEvent, WorkspaceHandle, WorkspaceSnapshot};
+use kg_core::{UiDispatch, WorkspaceEvent, WorkspaceHandle, WorkspaceSnapshot};
+use kg_domain::Grid;
 use kg_domain::{Keymap, Op, OpError, OpResult, PendingInteractionId, ProjectId, ThreadId};
 use serde_json::Value;
 

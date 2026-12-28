@@ -2,8 +2,8 @@ use std::ops::Deref;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, TryLockError};
 
-use crate::Grid;
 use crate::screen::{Edit, SNAPSHOT_MAX, Screen};
+use kg_domain::Grid;
 
 pub(super) struct Frame {
     pub(super) version: u64,
@@ -64,7 +64,8 @@ impl Shared {
     }
 
     fn parts(screen: Screen, title: Option<String>, settled: bool) -> Self {
-        let grid = screen.grid();
+        let mut grid = screen.grid();
+        grid.version = 1;
         Self(Arc::new(SharedInner {
             screen: Mutex::new(screen),
             frame: Mutex::new(Frame {
@@ -180,12 +181,13 @@ impl Shared {
 }
 
 // Replaces the frame unless it is newer. The old grid is dropped after the frame lock is released.
-pub(super) fn store_frame(frame: &Mutex<Frame>, version: u64, grid: Grid) {
+pub(super) fn store_frame(frame: &Mutex<Frame>, version: u64, mut grid: Grid) {
     let previous = {
         let mut current = lock(frame);
         if version < current.version {
             return;
         }
+        grid.version = version;
         std::mem::replace(
             &mut *current,
             Frame {

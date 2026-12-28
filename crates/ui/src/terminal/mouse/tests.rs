@@ -1,5 +1,5 @@
 use gpui::Modifiers;
-use kg_core::{Motion, Mouse};
+use kg_domain::{Motion, Mouse};
 
 use super::{Button, Phase, Spot, report};
 

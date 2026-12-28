@@ -68,7 +68,7 @@ pub(crate) fn terminal_view(kagan: &Kagan) -> Option<Entity<TerminalView>> {
     }
 }
 
-pub(crate) fn terminal_grid(kagan: &Kagan, cx: &App) -> Option<kg_core::Grid> {
+pub(crate) fn terminal_grid(kagan: &Kagan, cx: &App) -> Option<kg_domain::Grid> {
     match kagan.screen.shown() {
         Shown::Thread(view) => Some(view.read(cx).grid().clone()),
         Shown::Chat(_) | Shown::Nothing | Shown::Start(_) => None,
@@ -96,7 +96,7 @@ pub(crate) fn right_tab(kagan: &Kagan) -> String {
 }
 
 #[cfg(unix)]
-pub(crate) fn tab_grid(kagan: &Kagan, number: u32, cx: &App) -> Option<kg_core::Grid> {
+pub(crate) fn tab_grid(kagan: &Kagan, number: u32, cx: &App) -> Option<kg_domain::Grid> {
     Some(kagan.tabs.view(number)?.read(cx).grid().clone())
 }
 

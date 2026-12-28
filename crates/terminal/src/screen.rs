@@ -245,7 +245,7 @@ impl Screen {
         self.term.mode().contains(TermMode::BRACKETED_PASTE)
     }
 
-    pub(crate) fn grid(&self) -> crate::Grid {
+    pub(crate) fn grid(&self) -> kg_domain::Grid {
         crate::grid::grid(&self.term)
     }
 

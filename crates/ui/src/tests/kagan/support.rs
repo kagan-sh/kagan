@@ -5,10 +5,10 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use gpui::{AnyWindowHandle, AppContext as _, ElementId, Entity, InputEvent as _, TestAppContext};
-use kg_core::{Grid, Workspace};
+use kg_core::Workspace;
 use kg_domain::{
-    EnvironmentSpec, InteractionOption, Op, OpError, OpResult, PluginOp, PreferenceOp, Project,
-    ProjectId, ProjectKind, Run, ThreadId, ThreadOp, ThreadOptionValue, ThreadStatus,
+    EnvironmentSpec, Grid, InteractionOption, Op, OpError, OpResult, PluginOp, PreferenceOp,
+    Project, ProjectId, ProjectKind, Run, ThreadId, ThreadOp, ThreadOptionValue, ThreadStatus,
     UI_PERSON_ONLY, UiOp, Visibility,
 };
 

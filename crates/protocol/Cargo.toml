@@ -8,7 +8,6 @@ publish.workspace = true
 [dependencies]
 ed25519-dalek.workspace = true
 kg-domain.workspace = true
-kg-terminal.workspace = true
 rand_core.workspace = true
 serde.workspace = true
 serde_json.workspace = true

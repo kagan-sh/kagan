@@ -3,9 +3,9 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use kg_domain::{
-    EventKind, MessageOrigin, OpError, OpResult, SelectMode, ThreadId, ThreadOp, ThreadStatus,
+    EventKind, Grid, MessageOrigin, OpError, OpResult, SelectMode, ThreadId, ThreadOp, ThreadStatus,
 };
-use kg_terminal::{ExitState, Grid, Launch, Terminal, View};
+use kg_terminal::{ExitState, Launch, Terminal, View};
 
 use crate::common::missing;
 use crate::host::database::Result;
@@ -437,11 +437,7 @@ impl Workspace {
 
     /// A terminal's screen as cells, for a window in this process: the program's, or an extra one by number.
     #[must_use]
-    pub fn grid(
-        &self,
-        id: &ThreadId,
-        terminal: Option<u32>,
-    ) -> Option<std::sync::Arc<kg_terminal::Grid>> {
+    pub fn grid(&self, id: &ThreadId, terminal: Option<u32>) -> Option<std::sync::Arc<Grid>> {
         if let Some(number) = terminal {
             return super::extra::find(self, id, number).map(|terminal| terminal.view().grid_arc());
         }
@@ -1050,8 +1046,8 @@ mod turn {
     use std::path::Path;
     use std::time::Instant;
 
+    use kg_domain::Grid;
     use kg_domain::{EventKind, KNOWN_PROGRAMS, OpResult, ThreadId, TurnOp, TurnOutcome};
-    use kg_terminal::Grid;
 
     use crate::host::database::Result;
     use crate::thread::StopReason;

@@ -102,6 +102,21 @@ fn a_resize_under_a_busy_reader_returns_at_once_and_lands_later() {
     drop(reap);
 }
 #[test]
+fn a_built_grid_carries_the_screen_version_and_history_metrics() {
+    let shared = Shared::running(Screen::new(8, 2));
+    let first = shared.grid_arc(false);
+    assert_eq!(
+        (first.version, first.display_offset, first.history_size),
+        (1, 0, 0)
+    );
+    shared.feed(b"one\r\ntwo\r\nthree");
+    let next = shared.grid_arc(false);
+    assert_eq!(next.version, 2);
+    assert_eq!(next.display_offset, 0);
+    assert_eq!(next.history_size, 1);
+}
+
+#[test]
 fn an_older_frame_never_replaces_a_newer_one() {
     let frame = Mutex::new(Frame {
         version: 0,
@@ -111,6 +126,7 @@ fn an_older_frame_never_replaces_a_newer_one() {
     store_frame(&frame, 1, Screen::new(80, 24).grid());
     assert_eq!(lock(&frame).grid.lines[0].len(), 100);
     assert_eq!(lock(&frame).version, 2);
+    assert_eq!(lock(&frame).grid.version, 2);
 }
 
 #[cfg(unix)]
@@ -155,7 +171,7 @@ fn a_grid_asked_for_while_the_reader_is_busy_is_built_by_the_reader() {
     drop(held);
     // A report queues no edit, so only the reader's next chunk can build the grid asked for.
     terminal.report(b"go\n".to_vec()).unwrap();
-    let built = |grid: &crate::Grid| {
+    let built = |grid: &kg_domain::Grid| {
         grid.lines.iter().any(|line| {
             line.iter()
                 .map(|cell| cell.c)
