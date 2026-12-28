@@ -473,7 +473,7 @@ impl Picker {
 
 impl Render for Picker {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let _frame = crate::ui_observe::frame_guard(&self.frame);
+        let _frame = crate::ui_observe::frame_guard(window, &self.frame);
         // The seals' own focus draws their ring; a click into the search keeps it off.
         let focused = self.grid.is_focused(window);
         let custom = self.mode == Mode::Custom;

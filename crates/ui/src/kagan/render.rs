@@ -145,7 +145,7 @@ impl Render for Kagan {
         reason = "the window's one element tree with its whole key list"
     )]
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        crate::ui_observe::frame_anchor(&self.frame);
+        crate::ui_observe::frame_anchor(window, &self.frame);
         super::update::offer_whats_new(window, cx);
         let covered = self.commands.is_some() || crate::design::modal::is_open(window, cx);
         #[cfg(feature = "desktop")]

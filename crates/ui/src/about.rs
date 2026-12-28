@@ -345,7 +345,7 @@ impl AboutWindow {
 
 impl Render for AboutWindow {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        frame_anchor(&self.frame);
+        frame_anchor(window, &self.frame);
         self.fit(window, cx);
         let build = self.build(cx);
         let theme = cx.theme();

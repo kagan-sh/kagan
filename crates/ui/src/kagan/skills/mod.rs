@@ -403,7 +403,7 @@ pub(in crate::kagan) fn source_rank(source: SkillSource) -> u8 {
 
 impl Render for Page {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let _frame = crate::ui_observe::frame_guard(&self.frame);
+        let _frame = crate::ui_observe::frame_guard(window, &self.frame);
         let content = if self.selected.is_some() {
             detail::render(self, window, cx)
         } else {

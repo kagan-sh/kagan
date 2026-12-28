@@ -107,9 +107,9 @@ impl Facts {
 
 // A window's id is unique within its App. The text system's address tells Apps apart, since
 // two Apps in one test can hand out equal ids. Entries never own a Window or a view.
-type WindowKey = (usize, gpui::WindowId);
+pub(crate) type WindowKey = (usize, gpui::WindowId);
 
-fn window_key(window: &Window) -> WindowKey {
+pub(crate) fn window_key(window: &Window) -> WindowKey {
     (
         std::ptr::from_ref::<gpui::WindowTextSystem>(window.text_system()) as usize,
         window.window_handle().window_id(),
@@ -238,7 +238,6 @@ pub(crate) struct Observed<E> {
     inner: E,
     focus: Option<FocusHandle>,
     facts: Option<Facts>,
-    frame: Option<FrameBounds>,
 }
 impl<E: Element> Observed<E> {
     pub(crate) fn new(inner: E) -> Self {
@@ -246,7 +245,6 @@ impl<E: Element> Observed<E> {
             inner,
             focus: None,
             facts: None,
-            frame: active_frame(),
         }
     }
     pub(crate) fn with_facts(inner: E, facts: Facts) -> Self {
@@ -254,7 +252,6 @@ impl<E: Element> Observed<E> {
             inner,
             focus: facts.focus.clone(),
             facts: Some(facts),
-            frame: active_frame(),
         }
     }
 }
@@ -336,9 +333,14 @@ impl<E: Element<PrepaintState = Option<Hitbox>> + InteractiveElement> Element fo
                     })
                 });
                 *registration.facts.borrow_mut() = facts.clone();
-                if let Some(frame) = &self.frame {
+                if let Some(frame) = active_frame(window) {
                     frame.record(&facts.path, facts.focus.clone(), facts.bounds);
-                    *registration.local.borrow_mut() = Some(frame.clone());
+                    let old = registration.local.borrow_mut().replace(frame.clone());
+                    if let Some(old) = old
+                        && !old.same(&frame)
+                    {
+                        old.remove(&facts.path);
+                    }
                 } else if let Some(old) = registration.local.borrow_mut().take() {
                     old.remove(&facts.path);
                 }

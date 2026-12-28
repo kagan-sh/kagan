@@ -9,7 +9,6 @@ use std::path::Path;
 use gpui::{AppContext as _, Context, KeyBinding, PathPromptOptions, Task, Window};
 use kg_domain::{Op, OpError, OpResult, PluginId, PluginOp, is_git_source};
 use kg_kit::component::input::{InputEvent, InputState};
-#[cfg(feature = "desktop")]
 use kg_plugins::PluginHost;
 
 use super::Kagan;
@@ -91,13 +90,7 @@ impl Kagan {
         self.plugins.load = cx.spawn(async move |this, cx| {
             _ = cx.update_window(window, |_, window, cx| {
                 _ = this.update(cx, |this, cx| {
-                    #[cfg(feature = "desktop")]
                     this.sync_slots(window, cx);
-                    #[cfg(not(feature = "desktop"))]
-                    {
-                        let _ = window;
-                        let _ = &this;
-                    }
                     cx.notify();
                 });
             });
@@ -208,7 +201,6 @@ impl Kagan {
             plugin,
             thread_id: None,
         };
-        #[cfg(feature = "desktop")]
         let before: Vec<_> = PluginHost::try_global(cx).map_or_default(|host| {
             host.read(cx)
                 .status()
@@ -216,8 +208,6 @@ impl Kagan {
                 .map(|status| status.id)
                 .collect()
         });
-        #[cfg(not(feature = "desktop"))]
-        let before: Vec<PluginId> = Vec::new();
         self.run_plugin_op_person_only(
             op,
             action,
@@ -228,7 +218,6 @@ impl Kagan {
                 }
                 this.plugins.form = false;
                 this.reconcile_setup_guide(cx);
-                #[cfg(feature = "desktop")]
                 let id = PluginHost::try_global(cx).and_then(|host| {
                     host.read(cx)
                         .status()
@@ -236,11 +225,6 @@ impl Kagan {
                         .find(|status| !before.contains(&status.id))
                         .map(|status| status.id)
                 });
-                #[cfg(not(feature = "desktop"))]
-                let id = {
-                    let _ = &before;
-                    None
-                };
                 this.plugins.focus = id;
                 let window = this.window;
                 let source = this.plugins.source.clone();
@@ -385,18 +369,12 @@ impl Kagan {
     }
 
     pub(super) fn toggle_plugin_enabled(&mut self, id: &PluginId, cx: &mut Context<Self>) {
-        #[cfg(feature = "desktop")]
         let on = PluginHost::try_global(cx).is_some_and(|host| {
             host.read(cx)
                 .status()
                 .iter()
                 .any(|status| &status.id == id && status.enabled)
         });
-        #[cfg(not(feature = "desktop"))]
-        let on = {
-            let _ = (id, &cx);
-            false
-        };
         let op = if on {
             PluginOp::Disable { id: id.clone() }
         } else {

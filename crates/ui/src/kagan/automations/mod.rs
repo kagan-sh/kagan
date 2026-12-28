@@ -576,7 +576,7 @@ impl Page {
 
 impl Render for Page {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let _frame = crate::ui_observe::frame_guard(&self.frame);
+        let _frame = crate::ui_observe::frame_guard(window, &self.frame);
         let note = self.note.clone();
         let head = match &self.open {
             Some(open) => {

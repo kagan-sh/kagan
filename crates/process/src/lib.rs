@@ -24,35 +24,6 @@ pub use job::Job;
 #[cfg(unix)]
 pub use tree::{kill_leader, kill_tree, pid_of};
 
-/// Sets a process environment variable.
-///
-/// # Safety
-/// Treated as safe for test fixtures that nextest isolates in their own process; other callers
-/// must not race with concurrent environment reads.
-pub fn set_env(key: impl AsRef<std::ffi::OsStr>, value: impl AsRef<std::ffi::OsStr>) {
-    // SAFETY: callers use this only in per-process test fixtures; see the function contract.
-    unsafe { std::env::set_var(key, value) };
-}
-
-/// Removes a process environment variable.
-///
-/// # Safety
-/// Treated as safe for test fixtures that nextest isolates in their own process; other callers
-/// must not race with concurrent environment reads.
-pub fn remove_env(key: impl AsRef<std::ffi::OsStr>) {
-    // SAFETY: callers use this only in per-process test fixtures; see the function contract.
-    unsafe { std::env::remove_var(key) };
-}
-
-/// Closes this process's standard input.
-#[cfg(unix)]
-pub fn close_stdin() {
-    // SAFETY: fd 0 belongs to this process and closing it is the intended fixture behaviour.
-    unsafe {
-        libc::close(0);
-    }
-}
-
 /// Free bytes on the file system holding `path`.
 #[cfg(windows)]
 pub fn free_bytes(path: &std::path::Path) -> Option<u64> {

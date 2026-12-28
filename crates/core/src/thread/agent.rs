@@ -211,7 +211,12 @@ async fn configure(input: Setup<'_>) -> Result<Configured> {
     let instructions = crate::instructions::for_thread(handle, &record.project_id).await?;
     let note = note_with(id, &instructions, &extra);
     let agent = data_dir.join("agent");
-    let kimi_home = handle.update(|workspace, _| workspace.home_set("KIMI_CODE_HOME"))?;
+    let (kimi_home, home) = handle.update(|workspace, _| {
+        (
+            workspace.home_set("KIMI_CODE_HOME"),
+            workspace.home_set(crate::host::program::home_variable()),
+        )
+    })?;
     let rt = handle.runtime()?;
     let (skills_root, _skills, skill_errors) =
         crate::skill::mirror(handle, agent.clone(), record.project_id.clone()).await?;
@@ -227,6 +232,7 @@ async fn configure(input: Setup<'_>) -> Result<Configured> {
         note: &note,
         skills_root: &skills_root,
         kimi_home: kimi_home.as_deref(),
+        home: home.as_deref(),
     };
     write_agent_files(known, files, &rt).await?;
 
@@ -354,6 +360,7 @@ mod files {
         pub(super) note: &'a str,
         pub(super) skills_root: &'a Path,
         pub(super) kimi_home: Option<&'a Path>,
+        pub(super) home: Option<&'a Path>,
     }
 
     pub(super) async fn write_agent_files(
@@ -371,6 +378,7 @@ mod files {
             note,
             skills_root: _,
             kimi_home: _,
+            home: _,
             allow_native_subagents: _,
         } = files;
         match known {
@@ -402,6 +410,7 @@ mod files {
             note: _,
             skills_root,
             kimi_home,
+            home,
         } = *files;
         match known {
             Known::Claude => {
@@ -436,7 +445,7 @@ mod files {
                 flags.extend(codex_overrides(id, cli, socket));
                 flags
             }
-            Known::Kimi => kimi_skills(skills_root, folder, kimi_home),
+            Known::Kimi => kimi_skills(skills_root, folder, kimi_home, home),
             Known::Pi => vec![
                 OsString::from("--skill"),
                 skills_root.to_owned().into_os_string(),
@@ -451,12 +460,13 @@ mod files {
         skills_root: &Path,
         folder: &Path,
         kimi_home: Option<&Path>,
+        home: Option<&Path>,
     ) -> Vec<OsString> {
         let mut native = Vec::new();
         if let Some(home) = kimi_home {
             native.push(home.join("skills"));
         }
-        if let Some(home) = crate::host::program::user_home() {
+        if let Some(home) = home {
             native.push(home.join(".kimi-code/skills"));
             native.push(home.join(".kimi/skills"));
             native.push(home.join(".agents/skills"));

@@ -7,20 +7,12 @@ fn kimi_re_adds_its_user_roots() {
     let dir = tempfile::tempdir().unwrap();
     std::fs::create_dir_all(dir.path().join(".agents/skills/probe")).unwrap();
     std::fs::create_dir_all(dir.path().join(".kimi-code/skills/probe")).unwrap();
-    let home_var = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
-    let previous_home = std::env::var_os(home_var);
-    let previous_kimi = std::env::var_os("KIMI_CODE_HOME");
-    kg_process::set_env(home_var, dir.path());
-    kg_process::remove_env("KIMI_CODE_HOME");
-    let args = super::files::kimi_skills(&dir.path().join("catalog"), dir.path(), None);
-    match previous_home {
-        Some(value) => kg_process::set_env(home_var, value),
-        None => kg_process::remove_env(home_var),
-    }
-    match previous_kimi {
-        Some(value) => kg_process::set_env("KIMI_CODE_HOME", value),
-        None => kg_process::remove_env("KIMI_CODE_HOME"),
-    }
+    let args = super::files::kimi_skills(
+        &dir.path().join("catalog"),
+        dir.path(),
+        None,
+        Some(dir.path()),
+    );
     let dirs = args
         .chunks(2)
         .map(|pair| pair[1].clone())
@@ -86,6 +78,7 @@ fn allow_native_subagents_omits_subagent_blocks_only() {
         note: "note",
         skills_root: dir.path(),
         kimi_home: None,
+        home: None,
     };
     let blocked_claude = super::files::flags(super::spec::Known::Claude, &files);
     assert!(blocked_claude.iter().any(|arg| arg == "--disallowed-tools"));

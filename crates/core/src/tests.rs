@@ -58,6 +58,28 @@ use crate::workspace::compat::TestWorkspace;
 use crate::host::database::Result;
 use kg_store::SeqRange;
 
+pub(crate) fn run_self(test: &str, env: &[(&str, &str)], remove: &[&str]) {
+    let mut command = std::process::Command::new(std::env::current_exe().unwrap());
+    command.args(["--exact", test, "--nocapture"]);
+    for key in remove {
+        command.env_remove(key);
+    }
+    for (key, value) in env {
+        command.env(key, value);
+    }
+    let output = command.output().unwrap();
+    assert!(
+        output.status.success(),
+        "{test}: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(
+        String::from_utf8_lossy(&output.stdout).contains("1 passed"),
+        "{test}: {}",
+        String::from_utf8_lossy(&output.stdout)
+    );
+}
+
 struct Fixture {
     dir: tempfile::TempDir,
     project: ProjectId,
@@ -284,43 +306,6 @@ fn empty_repo(path: &Path) {
             "Initial",
         ],
     );
-}
-
-struct SshRewrite {
-    previous_global: Option<std::ffi::OsString>,
-    previous_nosystem: Option<std::ffi::OsString>,
-}
-
-impl SshRewrite {
-    fn install(dir: &Path) -> Self {
-        let path = dir.join("gitconfig");
-        std::fs::write(
-            &path,
-            "[url \"https://github.com/\"]\n\tinsteadOf = git@github.com:\n",
-        )
-        .unwrap();
-        let previous_global = std::env::var_os("GIT_CONFIG_GLOBAL");
-        let previous_nosystem = std::env::var_os("GIT_CONFIG_NOSYSTEM");
-        kg_process::set_env("GIT_CONFIG_GLOBAL", &path);
-        kg_process::set_env("GIT_CONFIG_NOSYSTEM", "1");
-        Self {
-            previous_global,
-            previous_nosystem,
-        }
-    }
-}
-
-impl Drop for SshRewrite {
-    fn drop(&mut self) {
-        match self.previous_global.take() {
-            Some(value) => kg_process::set_env("GIT_CONFIG_GLOBAL", value),
-            None => kg_process::remove_env("GIT_CONFIG_GLOBAL"),
-        }
-        match self.previous_nosystem.take() {
-            Some(value) => kg_process::set_env("GIT_CONFIG_NOSYSTEM", value),
-            None => kg_process::remove_env("GIT_CONFIG_NOSYSTEM"),
-        }
-    }
 }
 
 async fn socket_rename(id: &ThreadId, title: &str, cx: &mut TestAppContext) -> Result<OpResult> {

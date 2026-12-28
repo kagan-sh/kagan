@@ -233,23 +233,19 @@ pub(crate) fn start_skill(cx: &mut App) -> Task<gpui::Result<()>> {
 }
 
 pub(crate) fn release_window(this: &mut Kagan, cx: &mut App) {
+    this.cancel_build_start();
+    this.slots.surface_check = None;
+    this.slots.surface_hold = false;
     #[cfg(feature = "desktop")]
     {
         super::web_panel::clear(cx);
         let id = crate::plugins::host_window(this.window.window_id());
-        this.slots.surface_check = None;
-        this.slots.surface_hold = false;
         if let Some(host) = kg_plugins::HostUi::global(cx) {
             host.update(cx, |host, cx| host.remove_window(id, cx));
         }
     }
     #[cfg(not(feature = "desktop"))]
-    {
-        let _ = cx;
-        this.cancel_build_start();
-        this.slots.surface_check = None;
-        this.slots.surface_hold = false;
-    }
+    let _ = cx;
 }
 
 pub(crate) fn window_options(cx: &mut App) -> WindowOptions {

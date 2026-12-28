@@ -559,18 +559,21 @@ fn a_custom_resolver_connects_to_the_vetted_address() {
 
 #[test]
 fn a_system_proxy_request_uses_the_proxy_environment_and_refuse_ignores_it() {
-    for key in [
-        "HTTP_PROXY",
-        "http_proxy",
-        "HTTPS_PROXY",
-        "https_proxy",
-        "ALL_PROXY",
-        "all_proxy",
-    ] {
-        kg_process::set_env(key, "http://127.0.0.1:9");
-    }
-    for key in ["NO_PROXY", "no_proxy"] {
-        kg_process::remove_env(key);
+    if std::env::var_os("KAGAN_PROXY_ENV_TEST").is_none() {
+        crate::tests::run_self(
+            "http::http_test::a_system_proxy_request_uses_the_proxy_environment_and_refuse_ignores_it",
+            &[
+                ("KAGAN_PROXY_ENV_TEST", "1"),
+                ("HTTP_PROXY", "http://127.0.0.1:9"),
+                ("http_proxy", "http://127.0.0.1:9"),
+                ("HTTPS_PROXY", "http://127.0.0.1:9"),
+                ("https_proxy", "http://127.0.0.1:9"),
+                ("ALL_PROXY", "http://127.0.0.1:9"),
+                ("all_proxy", "http://127.0.0.1:9"),
+            ],
+            &["NO_PROXY", "no_proxy"],
+        );
+        return;
     }
     let mut options = request(&[]);
     options.proxy = Proxy::System;

@@ -1,11 +1,18 @@
-use std::{cell::RefCell, collections::VecDeque, rc::Rc};
+use std::{
+    cell::RefCell,
+    collections::{HashMap, VecDeque},
+    rc::{Rc, Weak},
+};
 
-use gpui::{Bounds, Element, ElementId, FocusHandle, Hitbox, InteractiveElement, Pixels};
+use gpui::{Bounds, Element, ElementId, FocusHandle, Hitbox, InteractiveElement, Pixels, Window};
 
-use crate::ui_registry::{Facts, Observed};
+use crate::ui_registry::{Facts, Observed, WindowKey, window_key};
+
+type Observations = Rc<RefCell<VecDeque<LocalObservation>>>;
+type ActiveFrame = Weak<RefCell<VecDeque<LocalObservation>>>;
 
 #[derive(Clone)]
-pub(crate) struct FrameBounds(Rc<RefCell<VecDeque<LocalObservation>>>);
+pub(crate) struct FrameBounds(Observations);
 
 struct LocalObservation {
     path: Vec<ElementId>,
@@ -41,6 +48,14 @@ impl FrameBounds {
 
     pub(crate) fn remove(&self, path: &[ElementId]) {
         self.0.borrow_mut().retain(|entry| entry.path != path);
+    }
+
+    pub(crate) fn same(&self, other: &Self) -> bool {
+        Rc::ptr_eq(&self.0, &other.0)
+    }
+
+    fn downgrade(&self) -> ActiveFrame {
+        Rc::downgrade(&self.0)
     }
 
     pub(crate) fn bounds(&self, name: &str) -> Option<Bounds<Pixels>> {
@@ -92,32 +107,60 @@ impl FrameBounds {
 }
 
 thread_local! {
-    static ACTIVE_FRAME: RefCell<Option<FrameBounds>> = const { RefCell::new(None) };
+    static ACTIVE_FRAMES: RefCell<HashMap<WindowKey, ActiveFrame>> = RefCell::new(HashMap::new());
 }
 
 pub(crate) struct FrameGuard {
+    window: WindowKey,
     previous: Option<FrameBounds>,
 }
 
 impl Drop for FrameGuard {
     fn drop(&mut self) {
-        ACTIVE_FRAME.with(|slot| *slot.borrow_mut() = self.previous.take());
+        ACTIVE_FRAMES.with(|slot| {
+            let mut frames = slot.borrow_mut();
+            match self.previous.take() {
+                Some(previous) => {
+                    frames.insert(self.window, previous.downgrade());
+                }
+                None => {
+                    frames.remove(&self.window);
+                }
+            }
+        });
     }
 }
 
-pub(crate) fn frame_guard(bounds: &FrameBounds) -> FrameGuard {
-    let previous = ACTIVE_FRAME.with(|slot| slot.borrow_mut().replace(bounds.clone()));
-    FrameGuard { previous }
+pub(crate) fn frame_guard(window: &Window, bounds: &FrameBounds) -> FrameGuard {
+    let window = window_key(window);
+    let previous = ACTIVE_FRAMES.with(|slot| {
+        slot.borrow_mut()
+            .insert(window, bounds.downgrade())
+            .and_then(|previous| previous.upgrade())
+            .map(FrameBounds)
+    });
+    FrameGuard { window, previous }
 }
 
-pub(crate) fn frame_anchor(bounds: &FrameBounds) {
-    ACTIVE_FRAME.with(|slot| {
-        *slot.borrow_mut() = Some(bounds.clone());
+pub(crate) fn frame_anchor(window: &Window, bounds: &FrameBounds) {
+    let window = window_key(window);
+    ACTIVE_FRAMES.with(|slot| {
+        slot.borrow_mut().insert(window, bounds.downgrade());
     });
 }
 
-pub(crate) fn active_frame() -> Option<FrameBounds> {
-    ACTIVE_FRAME.with(|slot| slot.borrow().clone())
+pub(crate) fn active_frame(window: &Window) -> Option<FrameBounds> {
+    let key = window_key(window);
+    ACTIVE_FRAMES.with(|slot| {
+        let mut frames = slot.borrow_mut();
+        let upgraded = frames.get(&key).and_then(Weak::upgrade);
+        if let Some(frame) = upgraded {
+            Some(FrameBounds(frame))
+        } else {
+            frames.remove(&key);
+            None
+        }
+    })
 }
 
 pub(crate) trait UiObserveExt:

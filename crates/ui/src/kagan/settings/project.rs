@@ -263,7 +263,7 @@ fn program_menu(
 
 impl Render for Page {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let _frame = crate::ui_observe::frame_guard(&self.frame);
+        let _frame = crate::ui_observe::frame_guard(window, &self.frame);
         let groups = self.groups(window, cx);
         let header = PageHeader::new("project-settings-title", "Project settings")
             .subtitle(self.name.clone())
