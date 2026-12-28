@@ -17,15 +17,15 @@ Claude Code and Codex always appear on the New thread screen; other recognized a
 On the New thread screen, **Run as** picks how a thread runs:
 
 - **Terminal**: a full terminal emulator. Every agent and shell works.
-- **Chat**: the agent over Agent Client Protocol (ACP) or Pi's RPC mode, with a structured transcript, prompt box, message queue, steering (`kg thread steer`), model/mode pickers, and inline prototypes.
+- **Chat**: the agent over Agent Client Protocol (ACP), with a structured transcript, prompt box, message queue, steering (`kg thread steer`), model/mode pickers, and inline prototypes.
 
-Chat supports `claude`, `codex`, `agy` (via `agy acp`), `opencode`, `kimi`, and `pi` (via `pi --mode rpc`). A Pi chat runs with the line's own flags, needs Pi 0.84 or later for `agent_settled`, and runs tool calls without approval questions because Pi asks none. For other agents, Chat fails with `<program> has no ACP command`; switch **Run as** to **Terminal**.
+Chat supports `claude`, `codex`, `agy` (via `agy acp`), `opencode`, and `kimi`. `claude` and `codex` chats run their pinned ACP packages through `npx -y`, so they need Node and `npx` on your `PATH`. For other agents, Chat fails with `<program> has no ACP command`; switch **Run as** to **Terminal**.
 
 ### Antigravity CLI (`agy`)
 
 1. Install `agy` on `PATH` or at `~/.local/bin/agy`.
 2. Run `agy login` if your session expired.
-3. Start a thread with `agy` as **Chat** or **Terminal**. `agy` chat threads connect to `kg mcp` automatically; launched through its ACP adapter without a skills-folder flag, `agy` does not receive kagan's native skill folders.
+3. Start a thread with `agy` as **Chat** or **Terminal**. `agy` chat threads connect to `kg mcp` automatically and launch with no extra flags, so `agy` does not receive kagan's native skill folders.
 
 ## Agent rules (`instructions.md`)
 

@@ -12,8 +12,6 @@ pub(crate) mod fixed {
     pub(crate) const GAP_TIGHT: f32 = 2.;
     /// Between rail icons, and in the title bar's thread heading.
     pub(crate) const GAP_ICON: f32 = 6.;
-    /// One item in a scope segment.
-    pub(crate) const SEGMENT_ITEM: f32 = 20.;
     /// One child thread's indent.
     pub(crate) const CHILD_INDENT: f32 = 24.;
     /// A tab bar or the terminal strip.

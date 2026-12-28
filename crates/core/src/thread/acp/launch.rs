@@ -2,14 +2,13 @@ use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 
 use kg_domain::semver::Version;
-use kg_domain::{ChatProtocol, OpError, ThreadId};
+use kg_domain::{OpError, ThreadId};
 
 use super::command::{resolve_acp_in, saved_as_acp};
 use crate::host::database::Result;
 use crate::host::program::{ProgramEnvironment, locate, search_path, version_of};
 use crate::thread::agent;
 use crate::thread::conversation::Start;
-use crate::thread::program::AdapterRun;
 use crate::thread::terminal::utf8_locale;
 use crate::workspace::WorkspaceHandle;
 
@@ -30,19 +29,13 @@ pub(super) async fn launch(
     let home = handle.program_home();
     let database = handle.database()?;
     let direct_acp = saved_as_acp(&database, &record.provider).await?;
-    let data_dir = handle.update(|workspace, _| workspace.data_dir.clone())?;
     let mut program = resolve_acp_in(
         &record.provider,
         direct_acp,
         environment.as_ref(),
         home.as_deref(),
-        Some(&data_dir),
     )
     .map_err(|error| OpError::Invalid(error.to_string()))?;
-    if let Some(adapter) = &program.adapter {
-        super::adapter::schedule(adapter, environment.as_ref(), &handle.runtime()?);
-    }
-    let protocol = program.protocol;
     mount_worktree_git_dir(&record.provider, folder, &mut program.args);
     if !program.unmapped.is_empty() {
         let text = format!(
@@ -66,31 +59,13 @@ pub(super) async fn launch(
     if let Some(locale) = handle.runtime()?.spawn_blocking(utf8_locale).await {
         env.push(("LANG".into(), locale.into()));
     }
-    if let Some(path) = resolve_claude_cli(
-        handle,
-        &record.provider,
-        program.adapter.as_ref(),
-        &env,
-        environment,
-        home,
-    )
-    .await?
+    if let Some(path) =
+        resolve_claude_cli(handle, &record.provider, &env, environment, home).await?
     {
         env.push((CLAUDE_CODE_EXECUTABLE.into(), path));
     }
-    let mut args = program.args;
-    if protocol == ChatProtocol::PiRpc {
-        args.extend(integration.args);
-        if let Opening::Load(conversation) = &opening {
-            args.push(OsString::from("--session-id"));
-            args.push(OsString::from(conversation.as_str()));
-        }
-    }
-    let servers = if protocol == ChatProtocol::PiRpc {
-        Vec::new()
-    } else {
-        mcp_servers(&record.id, &cli, socket.as_deref())
-    };
+    let args = program.args;
+    let servers = mcp_servers(&record.id, &cli, socket.as_deref());
     Ok(Launch {
         program: program.path,
         args,
@@ -104,8 +79,6 @@ pub(super) async fn launch(
             allow_native_subagents: integration.allow_native_subagents,
             forwarded: program.forwarded,
         },
-        protocol,
-        adapter: program.adapter,
         cli,
     })
 }
@@ -140,15 +113,85 @@ fn mount_worktree_git_dir(line: &str, folder: &Path, args: &mut Vec<OsString>) {
 }
 
 fn worktree_common_dir(folder: &Path) -> Option<PathBuf> {
-    let common = crate::thread::linked_git_common_dir(folder)?;
+    let common = linked_git_common_dir(folder)?;
     let folder = dunce::canonicalize(folder).unwrap_or_else(|_| folder.to_path_buf());
     if !common.is_dir() || common.starts_with(&folder) {
         return None;
     }
-    if !crate::thread::gitdir::back_reference(&common, &folder) {
+    if !back_reference(&common, &folder) {
         return None;
     }
     Some(common)
+}
+
+fn linked_git_common_dir(folder: &Path) -> Option<PathBuf> {
+    let dotgit = folder.join(".git");
+    if dotgit.is_dir() {
+        return None;
+    }
+    if !std::fs::symlink_metadata(&dotgit).is_ok_and(|meta| meta.file_type().is_file()) {
+        return None;
+    }
+    let text = std::fs::read_to_string(&dotgit).ok()?;
+    let gitdir = text
+        .lines()
+        .find_map(|line| line.strip_prefix("gitdir:").map(str::trim))?;
+    if gitdir.is_empty() {
+        return None;
+    }
+    let path = Path::new(gitdir);
+    let dir = if path.is_absolute() {
+        path.to_path_buf()
+    } else {
+        folder.join(path)
+    };
+    if !dir.join("HEAD").is_file() {
+        return None;
+    }
+    let common = std::fs::read_to_string(dir.join("commondir"))
+        .ok()
+        .map(|text| text.trim().to_owned())
+        .filter(|text| !text.is_empty())
+        .map(|text| {
+            let path = Path::new(&text);
+            if path.is_absolute() {
+                path.to_path_buf()
+            } else {
+                dir.join(path)
+            }
+        })
+        .unwrap_or(dir);
+    let common = dunce::canonicalize(&common).ok()?;
+    if !common.join("HEAD").is_file() {
+        return None;
+    }
+    if !common.join("objects").is_dir() {
+        return None;
+    }
+    if !common.join("refs").is_dir() {
+        return None;
+    }
+    Some(common)
+}
+
+fn back_reference(common: &Path, folder: &Path) -> bool {
+    let Ok(entries) = std::fs::read_dir(common.join("worktrees")) else {
+        return false;
+    };
+    let pointed = dunce::canonicalize(folder.join(".git")).ok();
+    entries.flatten().any(|entry| {
+        let Ok(text) = std::fs::read_to_string(entry.path().join("gitdir")) else {
+            return false;
+        };
+        let back = Path::new(text.trim());
+        let back = if back.is_absolute() {
+            back.to_path_buf()
+        } else {
+            entry.path().join(back)
+        };
+        let back = dunce::canonicalize(back).ok();
+        back.is_some() && back == pointed
+    })
 }
 
 fn has_add_dir(args: &[OsString], folder: &Path, dir: &Path) -> bool {
@@ -192,14 +235,16 @@ mod tests;
 async fn resolve_claude_cli(
     handle: &WorkspaceHandle,
     provider: &str,
-    adapter: Option<&AdapterRun>,
     env: &[(OsString, OsString)],
     environment: Option<ProgramEnvironment>,
     home: Option<PathBuf>,
 ) -> Result<Option<OsString>> {
-    let Some(adapter) = adapter.filter(|run| run.stem == "claude").cloned() else {
+    let Ok((name, _)) = kg_domain::split_program(provider) else {
         return Ok(None);
     };
+    if Path::new(&name).file_stem().and_then(OsStr::to_str) != Some("claude") {
+        return Ok(None);
+    }
     let process_override = std::env::var_os(CLAUDE_CODE_EXECUTABLE);
     if has_claude_override(env, process_override.as_deref()) {
         return Ok(None);
@@ -208,14 +253,7 @@ async fn resolve_claude_cli(
     Ok(handle
         .runtime()?
         .spawn_blocking(move || {
-            claude_cli_executable(
-                &provider,
-                Some(&adapter),
-                &[],
-                None,
-                environment.as_ref(),
-                home.as_deref(),
-            )
+            claude_cli_executable(&provider, &[], None, environment.as_ref(), home.as_deref())
         })
         .await)
 }
@@ -231,17 +269,18 @@ fn has_claude_override(env: &[(OsString, OsString)], process_override: Option<&O
 
 fn claude_cli_executable(
     line: &str,
-    adapter: Option<&AdapterRun>,
     env: &[(OsString, OsString)],
     process_override: Option<&OsStr>,
     environment: Option<&ProgramEnvironment>,
     home: Option<&Path>,
 ) -> Option<OsString> {
-    let adapter = adapter.filter(|run| run.stem == "claude")?;
     if has_claude_override(env, process_override) {
         return None;
     }
     let (name, _) = kg_domain::split_program(line).ok()?;
+    if Path::new(&name).file_stem().and_then(OsStr::to_str) != Some("claude") {
+        return None;
+    }
     let path = locate(
         Path::new(&name),
         search_path(environment).as_deref(),
@@ -254,7 +293,7 @@ fn claude_cli_executable(
     let local = version_of(&path)
         .as_deref()
         .and_then(parse_leading_version)?;
-    let minimum = minimum_claude_cli_version(adapter)?;
+    let minimum = Version::parse(MIN_CLAUDE_CLI_VERSION).ok()?;
     (local >= minimum).then(|| path.into_os_string())
 }
 
@@ -274,29 +313,4 @@ fn is_unsupported_batch(path: &Path) -> bool {
 fn parse_leading_version(output: &str) -> Option<Version> {
     let token = output.split_whitespace().next()?;
     Version::parse(token.trim_start_matches('v')).ok()
-}
-
-fn minimum_claude_cli_version(adapter: &AdapterRun) -> Option<Version> {
-    if let (Some(data_dir), Some(version)) =
-        (adapter.data_dir.as_deref(), adapter.version.as_deref())
-    {
-        let package_json = data_dir
-            .join("adapters")
-            .join(&adapter.stem)
-            .join("versions")
-            .join(version)
-            .join("node_modules")
-            .join(adapter.adapter.package)
-            .join("package.json");
-        if let Ok(text) = std::fs::read_to_string(package_json)
-            && let Ok(meta) = serde_json::from_str::<serde_json::Value>(&text)
-            && let Some(min) = meta
-                .get("minimumClaudeCodeVersion")
-                .and_then(serde_json::Value::as_str)
-            && let Ok(parsed) = Version::parse(min)
-        {
-            return Some(parsed);
-        }
-    }
-    Version::parse(MIN_CLAUDE_CLI_VERSION).ok()
 }

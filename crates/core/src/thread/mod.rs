@@ -5,11 +5,7 @@ mod conversation;
 mod details;
 pub(crate) mod extra;
 mod files;
-pub(crate) mod finish;
 mod fork;
-mod gitdir;
-mod halt;
-mod history;
 mod interaction;
 pub(crate) mod notify;
 mod options;
@@ -19,23 +15,18 @@ pub(crate) mod queue;
 mod read;
 pub(crate) mod resting;
 mod run;
-mod run_state;
 mod search;
 mod send;
-mod start;
-pub(crate) mod status;
 pub(crate) mod terminal;
 pub(crate) mod turn_state;
 
 pub(crate) use agent::note_with;
 pub(crate) use archive::sweep_archived;
 
-pub(crate) use acp::adapter::prune_adapters;
 #[cfg(test)]
 pub(crate) use acp::command::resolve_acp;
 #[cfg(test)]
 pub(crate) use fork::release_edit;
-pub(crate) use gitdir::linked_git_common_dir;
 pub(crate) use halt::{retire, stop};
 pub(crate) use interaction::{Ask, answer, cancel, clear_pending};
 pub(crate) use options::choose as choose_options;
@@ -497,5 +488,609 @@ pub(crate) fn child_notice(title: &str, error: Option<&str>, before_turn: bool) 
         format!("Child thread \"{title}\" failed before its first turn{because}.")
     } else {
         format!("Child thread \"{title}\" failed{because}.")
+    }
+}
+
+mod start {
+    use kg_domain::{EnvironmentStatus, Link, OpError, OpResult, ThreadId, ThreadStatus};
+
+    use crate::host::database::Result;
+    use crate::workspace::WorkspaceHandle;
+
+    use super::conversation::Start;
+    use super::run_state::Shown;
+    use super::status::status;
+    use super::{acp, terminal};
+
+    pub(crate) async fn start_program(
+        handle: &WorkspaceHandle,
+        id: &ThreadId,
+        start: Start,
+        stops: u64,
+    ) -> Result<()> {
+        if handle.link(id)? == Link::Acp {
+            return acp::start(handle, id, start, acp::Open::Stored).await;
+        }
+        terminal::start(handle, id, start, stops).await
+    }
+
+    pub(crate) async fn start_again(handle: &WorkspaceHandle, id: ThreadId) -> Result<OpResult> {
+        let record = handle.read_thread(&id, |thread| thread.record.clone())?;
+        handle.refuse_removing_project(&record.project_id)?;
+        if record.archived_at.is_some() {
+            return Err(OpError::Invalid(
+                "restore the thread before starting it again".into(),
+            ));
+        }
+        let blocked = program_is_live(handle, &id);
+        if blocked {
+            return Err(OpError::Invalid("the program is still running".into()));
+        }
+        let stops = super::halt::stops(handle, &id)?;
+        let database = handle.database()?;
+        let folder = record.environment_id.clone();
+        let ready = match folder {
+            Some(folder) => database
+                .call(move |store| store.environment(&folder))
+                .await?
+                .is_some_and(|environment| environment.status == EnvironmentStatus::Ready),
+            None => false,
+        };
+        if !ready {
+            return Err(OpError::Invalid(
+                "its folder is not ready; restore it with kg environment restore first".into(),
+            ));
+        }
+        if super::halt::stops(handle, &id)? != stops {
+            return Err(OpError::Failed(
+                "the agent was stopped while starting".into(),
+            ));
+        }
+        status(handle, &id, ThreadStatus::Starting).await?;
+        handle.hold(crate::workspace::Hold::Restart).await;
+        start_program(handle, &id, Start::Again, stops).await?;
+        Ok(OpResult::Thread(
+            handle.read_thread(&id, |thread| thread.record.clone())?,
+        ))
+    }
+
+    fn program_is_live(handle: &WorkspaceHandle, id: &ThreadId) -> bool {
+        let (running, acp, has_shown, status) = handle
+            .read(|workspace, _| {
+                let shown = workspace.shown(id);
+                (
+                    matches!(shown, Some(Shown::Running(_))),
+                    workspace.runs.get(id).is_some_and(|run| run.acp.is_some()),
+                    shown.is_some(),
+                    workspace.threads.get(id).map(|thread| thread.record.status),
+                )
+            })
+            .unwrap_or((false, false, false, None));
+        running || acp || (status.is_some_and(ThreadStatus::running) && has_shown)
+    }
+}
+
+mod halt {
+    use kg_domain::{EventKind, ThreadId, ThreadStatus, TurnOutcome};
+
+    use crate::host::database::Result;
+    use crate::workspace::WorkspaceHandle;
+
+    use super::run_state::{Run, Shown, StopReason};
+    use super::status::{settle, status};
+
+    pub(crate) async fn stop(handle: &WorkspaceHandle, id: &ThreadId) -> Result<()> {
+        handle.update(|workspace, _| workspace.run_mut(id).stops += 1)?;
+        end(handle, id).await
+    }
+
+    pub(super) fn stops(handle: &WorkspaceHandle, id: &ThreadId) -> Result<u64> {
+        handle.update(|workspace, _| workspace.run_mut(id).stops)
+    }
+
+    pub(super) async fn end(handle: &WorkspaceHandle, id: &ThreadId) -> Result<()> {
+        let (running, starting, turn_open) = handle.read_thread(id, |thread| {
+            (
+                thread.running(),
+                thread.record.status == ThreadStatus::Starting,
+                thread.turn.open(),
+            )
+        })?;
+        settle(handle, id).await?;
+        if !running {
+            return Ok(());
+        }
+        if starting {
+            handle.update(|workspace, _| {
+                request_stop(workspace, id);
+            })?;
+            flush_acp(handle, id).await;
+            close_open_turn(handle, id, turn_open).await?;
+            return status(handle, id, ThreadStatus::Idle).await;
+        }
+        let ending = handle.update(|workspace, _| request_stop(workspace, id))?;
+        if ending {
+            let acp = handle.link(id)? == kg_domain::Link::Acp;
+            if acp {
+                let reason = handle
+                    .update(|workspace, _| {
+                        workspace
+                            .runs
+                            .get_mut(id)
+                            .and_then(|run| run.stopping.take())
+                    })?
+                    .unwrap_or(StopReason::Stop);
+                flush_acp(handle, id).await;
+                crate::thread::finish::ended(handle, id.clone(), super::finish::stopped(reason))
+                    .await?;
+                return Ok(());
+            }
+            return status(handle, id, ThreadStatus::Stopping).await;
+        }
+        close_open_turn(handle, id, turn_open).await?;
+        handle
+            .events(id.clone(), vec![EventKind::Stopped, EventKind::Idle])
+            .await?;
+        status(handle, id, ThreadStatus::Idle).await
+    }
+
+    async fn close_open_turn(handle: &WorkspaceHandle, id: &ThreadId, open: bool) -> Result<()> {
+        if !open {
+            return Ok(());
+        }
+        let quit = handle.update(|workspace, _| {
+            workspace.watch.wake();
+            workspace.runs.get(id).and_then(|run| run.stopping) == Some(StopReason::Quit)
+        })?;
+        let now = handle.runtime()?.now();
+        handle.update_thread(id, |thread| {
+            thread
+                .turn
+                .apply(crate::thread::turn_state::Signal::Ended, now)
+        })?;
+        if quit {
+            return Ok(());
+        }
+        handle
+            .events(
+                id.clone(),
+                vec![EventKind::TurnEnded {
+                    outcome: TurnOutcome::Interrupted,
+                    error: None,
+                }],
+            )
+            .await
+    }
+
+    pub(crate) async fn retire(handle: &WorkspaceHandle, id: &ThreadId) -> Result<()> {
+        stop(handle, id).await
+    }
+
+    pub(crate) fn request_stop(workspace: &mut crate::Workspace, id: &ThreadId) -> bool {
+        let Some(run) = workspace.runs.get_mut(id) else {
+            return false;
+        };
+        if !release(run) {
+            return false;
+        }
+        run.stopping.get_or_insert(StopReason::Stop);
+        true
+    }
+
+    pub(crate) async fn flush_acp(handle: &WorkspaceHandle, id: &ThreadId) {
+        let status = handle.update(|workspace, _| {
+            workspace
+                .runs
+                .get(id)
+                .and_then(|run| run.chunk_status.clone())
+        });
+        if let Ok(Some(status)) = status {
+            status.settled().await;
+        }
+        let _ = handle.update(|workspace, _| {
+            if let Some(run) = workspace.runs.get_mut(id) {
+                run.acp_task = None;
+                run.chunk_status = None;
+            }
+        });
+    }
+
+    fn release(run: &mut Run) -> bool {
+        if run.acp.take().is_some() {
+            return true;
+        }
+        let Some(Shown::Running(terminal)) = &run.shown else {
+            return false;
+        };
+        terminal.stop();
+        true
+    }
+}
+
+pub(crate) mod finish {
+    use kg_domain::{EventKind, OpResult, ThreadId, ThreadStatus, TurnOutcome};
+
+    use kg_terminal::Exit;
+
+    use crate::host::database::Result;
+    use crate::thread::StopReason;
+    use crate::thread::status::{settle, status};
+    use crate::thread::terminal::done;
+    use crate::thread::turn_state::Signal;
+    use crate::workspace::WorkspaceHandle;
+
+    pub(crate) fn stopped(reason: StopReason) -> End {
+        End {
+            turn: (reason != StopReason::Quit).then_some((TurnOutcome::Interrupted, None)),
+            events: vec![EventKind::Stopped, EventKind::Idle],
+            status: ThreadStatus::Idle,
+        }
+    }
+
+    pub(crate) struct End {
+        pub(crate) turn: Option<(TurnOutcome, Option<String>)>,
+        pub(crate) events: Vec<EventKind>,
+        pub(crate) status: ThreadStatus,
+    }
+
+    pub(crate) async fn ended(
+        handle: &WorkspaceHandle,
+        id: ThreadId,
+        end: End,
+    ) -> Result<OpResult> {
+        let Ok((current, turn_open)) =
+            handle.read_thread(&id, |thread| (thread.record.status, thread.turn.open()))
+        else {
+            return Ok(OpResult::Done);
+        };
+        if !matches!(
+            current,
+            ThreadStatus::Starting | ThreadStatus::Active | ThreadStatus::Stopping
+        ) {
+            return Ok(OpResult::Done);
+        }
+        let now = handle.runtime()?.now();
+        handle.update_thread(&id, |thread| thread.turn.apply(Signal::Ended, now))?;
+        handle.wake_watch()?;
+        settle(handle, &id).await?;
+        let mut kinds = end.events;
+        if turn_open && let Some((outcome, error)) = end.turn {
+            kinds.insert(0, EventKind::TurnEnded { outcome, error });
+        }
+        handle.events(id.clone(), kinds).await?;
+        status(handle, &id, end.status).await?;
+        if end.status == ThreadStatus::Idle {
+            done(handle, &id).await?;
+        }
+        Ok(OpResult::Done)
+    }
+
+    pub(crate) fn exit_end(exit: Option<Exit>, reason: Option<String>) -> End {
+        let Some(exit) = exit else {
+            let error = reason.unwrap_or_else(|| "the program ended without an exit code".into());
+            return End {
+                turn: Some((TurnOutcome::Failed, Some(error.clone()))),
+                events: vec![EventKind::Failed { error: Some(error) }],
+                status: ThreadStatus::Error,
+            };
+        };
+        let (code, signal) = match exit {
+            Exit::Code(code) => (Some(code), None),
+            Exit::Signal(signal) => (None, Some(signal)),
+        };
+        let exited = EventKind::Exited { code, signal };
+        if exit == Exit::Code(0) && reason.is_none() {
+            return End {
+                turn: Some((TurnOutcome::Completed, None)),
+                events: vec![exited, EventKind::Idle],
+                status: ThreadStatus::Idle,
+            };
+        }
+        let default = match exit {
+            Exit::Code(code) => format!("the program exited with code {code}"),
+            Exit::Signal(signal) => format!("the program was ended by signal {signal}"),
+        };
+        let error = match reason {
+            Some(reason) => format!("{default}\n{reason}"),
+            None => default,
+        };
+        End {
+            turn: Some((TurnOutcome::Failed, Some(error.clone()))),
+            events: vec![exited, EventKind::Failed { error: Some(error) }],
+            status: ThreadStatus::Error,
+        }
+    }
+}
+
+pub(crate) mod status {
+    use kg_domain::{OpError, ThreadId, ThreadStatus};
+
+    use crate::host::database::Result;
+    use crate::workspace::WorkspaceHandle;
+
+    use super::interaction::{clear_interactions, take_thread_replies};
+
+    pub(crate) async fn status(
+        handle: &WorkspaceHandle,
+        id: &ThreadId,
+        status: ThreadStatus,
+    ) -> Result<()> {
+        let at = handle.time()?;
+        let record = handle.update_thread(id, |thread| {
+            if status == ThreadStatus::Error && thread.record.status.live() {
+                thread.record.latest_attention_at = at;
+            }
+            thread.record.status = status;
+            thread.record.updated_at = at;
+            thread.record.clone()
+        })?;
+        handle.update(|workspace, _| workspace.touch())?;
+        let database = handle.database()?;
+        database
+            .call(move |store| {
+                store.set_thread_status(&record.id, record.status, record.updated_at)
+            })
+            .await?;
+        handle.changed()
+    }
+
+    pub(super) async fn settle(handle: &WorkspaceHandle, id: &ThreadId) -> Result<()> {
+        handle.update_thread(id, |thread| thread.busy = false)?;
+        drop_questions(handle, id).await?;
+        handle.changed()
+    }
+
+    async fn drop_questions(handle: &WorkspaceHandle, id: &ThreadId) -> Result<()> {
+        handle.update(|workspace, _| take_thread_replies(workspace, id))?;
+        clear_interactions(handle, id).await
+    }
+
+    pub(crate) async fn record_start_failure(
+        handle: &WorkspaceHandle,
+        id: &ThreadId,
+        error: OpError,
+    ) -> Result<()> {
+        let kinds = vec![kg_domain::EventKind::Failed {
+            error: Some(error.to_string()),
+        }];
+        handle.events(id.clone(), kinds).await?;
+        status(handle, id, ThreadStatus::Error).await?;
+        Err(error)
+    }
+}
+
+mod run_state {
+    use kg_domain::ThreadId;
+    use kg_terminal::{Finished, Terminal, View};
+
+    use crate::end::{End, Loss};
+    use crate::runtime::RuntimeTask;
+
+    #[derive(Default)]
+    pub(crate) struct Run {
+        pub(crate) shown: Option<Shown>,
+        pub(crate) acp: Option<crate::thread::acp::Acp>,
+        pub(crate) acp_task: Option<RuntimeTask<()>>,
+        pub(crate) chunk_status: Option<std::sync::Arc<crate::thread::acp::ChunkStatus>>,
+        pub(crate) extras: Extras,
+        pub(crate) size: Option<(u16, u16)>,
+        pub(crate) started_seq: Option<u64>,
+        pub(crate) saved: bool,
+        pub(crate) end: Option<End>,
+        pub(crate) loss: Option<Loss>,
+        pub(crate) stopping: Option<StopReason>,
+        pub(crate) stops: u64,
+        pub(crate) exiting: bool,
+        pub(crate) held_until: Option<std::time::Instant>,
+        pub(crate) notes: std::collections::BTreeMap<ThreadId, String>,
+        pub(crate) queue: crate::thread::queue::Queue,
+    }
+
+    impl Run {
+        pub(crate) fn begin(&mut self, seq: u64) {
+            self.started_seq = Some(seq);
+            self.saved = false;
+            self.loss = None;
+            self.end = None;
+        }
+
+        pub(crate) fn unsaved(&self) -> Option<u64> {
+            if matches!(self.shown, Some(Shown::Ended(_))) && !self.saved {
+                self.started_seq
+            } else {
+                None
+            }
+        }
+
+        pub(crate) fn release(&mut self) -> bool {
+            if matches!(self.shown, Some(Shown::Ended(_))) {
+                self.shown = None;
+                self.loss = None;
+            }
+            !std::mem::take(&mut self.extras.open).is_empty()
+        }
+    }
+
+    pub(crate) enum Shown {
+        Running(Box<Terminal>),
+        Ended(Finished),
+    }
+
+    impl Shown {
+        pub(crate) fn view(&self) -> &View {
+            match self {
+                Self::Running(terminal) => terminal.view(),
+                Self::Ended(finished) => finished.view(),
+            }
+        }
+
+        pub(super) fn running(&self) -> Option<&Terminal> {
+            match self {
+                Self::Running(terminal) => Some(terminal),
+                Self::Ended(_) => None,
+            }
+        }
+    }
+
+    #[derive(Default)]
+    pub(crate) struct Extras {
+        pub(super) open: Vec<(u32, Terminal)>,
+        pub(super) last: u32,
+    }
+
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub(crate) enum StopReason {
+        Stop,
+        Quit,
+    }
+
+    pub(crate) struct Watch {
+        pub(crate) tx: async_channel::Sender<()>,
+        pub(crate) rx: async_channel::Receiver<()>,
+        #[cfg(any(test, feature = "test"))]
+        pub(crate) ticks: usize,
+    }
+
+    impl Watch {
+        pub(crate) fn new() -> Self {
+            let (tx, rx) = async_channel::bounded(1);
+            Self {
+                tx,
+                rx,
+                #[cfg(any(test, feature = "test"))]
+                ticks: 0,
+            }
+        }
+
+        pub(crate) fn wake(&self) {
+            let _ = self.tx.try_send(());
+        }
+    }
+}
+
+mod history {
+    use kg_domain::{Event, EventKind, Role};
+
+    pub(crate) const FALLBACK_CONTINUE_SUFFIX: &str =
+        " This is a fresh session; the earlier conversation is replayed from the transcript.";
+
+    pub(crate) fn is_fallback_notice(text: &str) -> bool {
+        text.ends_with(FALLBACK_CONTINUE_SUFFIX)
+    }
+
+    const HISTORY_MAX_MESSAGES: usize = 20;
+    const HISTORY_MAX_CHARS: usize = 8000;
+
+    pub(crate) fn bounded_history(events: Vec<Event>) -> String {
+        let mut rows: Vec<(String, String)> = Vec::new();
+        for event in events {
+            if let EventKind::Message { role, text, .. } = event.kind {
+                let who = match role {
+                    Role::User => "You",
+                    Role::Agent => "Agent",
+                };
+                let mut line = text.trim().to_owned();
+                if line.len() > 1000 {
+                    line.truncate(line.floor_char_boundary(1000));
+                }
+                if !line.is_empty() {
+                    rows.push((who.to_owned(), line));
+                }
+            }
+        }
+        if rows.is_empty() {
+            return String::new();
+        }
+        if rows.len() > HISTORY_MAX_MESSAGES {
+            rows.drain(..rows.len() - HISTORY_MAX_MESSAGES);
+        }
+        let header = "Earlier conversation (most recent last):\n";
+        let budget = HISTORY_MAX_CHARS.saturating_sub(header.len());
+        let mut tail_first: Vec<&(String, String)> = Vec::new();
+        let mut used = 0usize;
+        for row in rows.iter().rev() {
+            let entry_len = row.0.len() + 2 + row.1.len() + 1;
+            if used + entry_len > budget {
+                break;
+            }
+            used += entry_len;
+            tail_first.push(row);
+        }
+        let mut out = String::from(header);
+        for (who, line) in tail_first.iter().rev() {
+            out.push_str(who);
+            out.push_str(": ");
+            out.push_str(line);
+            out.push('\n');
+        }
+        out
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+        use kg_domain::{ThreadId, Timestamp};
+
+        fn message(seq: u64, role: Role, text: &str) -> Event {
+            Event {
+                thread_id: ThreadId("thr_test".into()),
+                seq,
+                at: Timestamp(i64::try_from(seq).unwrap_or(i64::MAX)),
+                kind: EventKind::Message {
+                    role,
+                    text: text.into(),
+                    message_id: None,
+                    origin: None,
+                    attachments: Vec::new(),
+                },
+            }
+        }
+
+        #[test]
+        fn a_long_line_cuts_on_a_char_boundary_and_empty_rows_seed_nothing() {
+            let text = format!("{}é", "a".repeat(999));
+            let out = bounded_history(vec![message(1, Role::User, &text)]);
+            assert!(out.starts_with("Earlier conversation"), "{out:?}");
+            assert!(
+                out.contains(&format!("You: {}", "a".repeat(999))),
+                "{out:?}"
+            );
+            assert!(
+                !out.contains('é'),
+                "the split character is dropped, not kept half: {out:?}"
+            );
+            assert!(bounded_history(Vec::new()).is_empty());
+            assert!(
+                bounded_history(vec![message(1, Role::User, "   ")]).is_empty(),
+                "blank rows seed nothing"
+            );
+        }
+
+        #[test]
+        fn a_budget_overrun_keeps_the_newest_turns_in_order() {
+            let mut events: Vec<Event> = (0..9)
+                .map(|i| {
+                    let role = if i % 2 == 0 { Role::User } else { Role::Agent };
+                    message(i, role, &format!("m{i} {}", "o".repeat(994)))
+                })
+                .collect();
+            events.push(message(9, Role::Agent, "recent reply"));
+            let out = bounded_history(events);
+            assert!(out.contains("Agent: recent reply"), "{out:?}");
+            assert!(out.contains("m8 "), "the newest old turn stays: {out:?}");
+            assert!(
+                !out.contains("m0 "),
+                "the oldest turn gives way to the newest: {out:?}"
+            );
+            assert!(
+                !out.contains("m1 "),
+                "the next oldest gives way too: {out:?}"
+            );
+            assert!(
+                out.find("m8 ").unwrap() < out.find("recent reply").unwrap(),
+                "the kept turns stay chronological: {out:?}"
+            );
+            assert!(out.len() <= HISTORY_MAX_CHARS);
+        }
     }
 }

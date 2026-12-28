@@ -4841,18 +4841,18 @@ pub(super) fn fork_agent(sessions: &[&str], turns: &[Value]) -> Agent {
 }
 
 pub(super) async fn user_rows(id: &ThreadId, cx: &mut TestAppContext) -> Vec<(u64, String)> {
-    events(id, cx)
-        .await
-        .into_iter()
-        .filter_map(|event| match event.kind {
-            EventKind::Message {
-                role: Role::User,
-                text,
-                ..
-            } => Some((event.seq, text)),
-            _ => None,
-        })
-        .collect()
+    let mut rows = Vec::new();
+    for event in events(id, cx).await {
+        if let EventKind::Message {
+            role: Role::User,
+            text,
+            ..
+        } = event.kind
+        {
+            rows.push((event.seq, text));
+        }
+    }
+    rows
 }
 
 fn forks_of(fixture: &Fixture, id: &ThreadId) -> Forks {

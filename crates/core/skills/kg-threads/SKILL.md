@@ -43,7 +43,7 @@ kg thread send <id> <text>
 ```
 
 - `--program`: command to run (`sh`, `claude`, `codex`, `opencode`, `pi`, etc.; check `kg program list --json`). Terminal model flags go inside `--program` (e.g. `'claude --model <name>'`).
-- `--link acp`: creates a chat thread (`--program` is `claude`, `codex`, `agy`, `kimi`, `opencode`, or `pi`; kagan runs `pi --mode rpc` directly with no npm adapter—pass `--program pi`) instead of a terminal. Set agent options before the first send with `--option model=<value> --option effort=<value>` (change later with `kg thread option <id> <option> <value>`). Chat threads refuse `screen`, `resize`, and `paste`; only chat threads accept `--prompt`/`--prompt-file`.
+- `--link acp`: creates a chat thread (`--program` is `claude`, `codex`, `agy`, `kimi`, or `opencode`) instead of a terminal. Set agent options before the first send with `--option model=<value> --option effort=<value>` (change later with `kg thread option <id> <option> <value>`). Chat threads refuse `screen`, `resize`, and `paste`; only chat threads accept `--prompt`/`--prompt-file`.
 - Give spawned threads clear prompts: objective, constraints, expected deliverable, validation, and what to report back.
 - `--environment`:
   - `reuse:$KG_ENVIRONMENT_ID` — share this thread's folder.

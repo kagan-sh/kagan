@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 
 use super::Workspace;
-use crate::host::program::{home_set, user_home};
+use crate::host::program::home_set;
 
 impl Workspace {
     /// Where a program keeps its files: a test's folder, else the folder `variable` names.
@@ -15,10 +15,5 @@ impl Workspace {
             return Some(set.clone());
         }
         home_set(variable)
-    }
-
-    pub(crate) fn home(&self, variable: &'static str, folder: &str) -> Option<PathBuf> {
-        self.home_set(variable)
-            .or_else(|| user_home().map(|home| home.join(folder)))
     }
 }

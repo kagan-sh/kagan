@@ -1570,7 +1570,6 @@ fn an_acp_run_accepts_any_program_and_core_resolves_it() {
     assert_eq!(crate::check(&acp("bash")), Ok(()));
     let command = |line: &str| crate::chat_command(line).map(|command| command.program);
     let args = |line: &str| crate::chat_command(line).map(|command| command.args);
-    let protocol = |line: &str| crate::chat_command(line).map(|command| command.protocol);
     assert_eq!(command("opencode"), Some("opencode"));
     assert_eq!(args("opencode"), Some(&["acp"][..]));
     assert_eq!(
@@ -1589,21 +1588,8 @@ fn an_acp_run_accepts_any_program_and_core_resolves_it() {
         Some("agy")
     );
     assert_eq!(command("kimi"), Some("kimi"));
-    assert_eq!(command("pi --model llama.cpp/qwen4:low"), Some("pi"));
-    assert_eq!(
-        args("pi --model llama.cpp/qwen4:low"),
-        Some(&["--mode", "rpc"][..])
-    );
-    assert_eq!(
-        protocol("pi --model llama.cpp/qwen4:low"),
-        Some(crate::ChatProtocol::PiRpc)
-    );
-    assert_eq!(command("/opt/bin/pi.exe"), Some("pi"));
-    assert_eq!(
-        protocol("/opt/bin/pi.exe"),
-        Some(crate::ChatProtocol::PiRpc)
-    );
-    assert_eq!(protocol("opencode"), Some(crate::ChatProtocol::Acp));
+    assert_eq!(command("pi --model llama.cpp/qwen4:low"), None);
+    assert_eq!(command("/opt/bin/pi.exe"), None);
     assert_eq!(command("bash"), None);
     assert_eq!(command("'opencode"), None);
 }

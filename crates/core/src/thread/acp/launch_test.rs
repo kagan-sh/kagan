@@ -7,6 +7,17 @@ fn assert_no_mount(folder: &Path) {
     assert_eq!(args, vec![OsString::from("acp")]);
 }
 
+fn dotgit_folder(root: &Path, gitdir: &Path) -> PathBuf {
+    let folder = root.join("wt");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(
+        folder.join(".git"),
+        format!("gitdir: {}\n", gitdir.display()),
+    )
+    .unwrap();
+    folder
+}
+
 fn repo_with_worktree() -> (tempfile::TempDir, PathBuf, PathBuf) {
     let root = tempfile::tempdir().unwrap();
     let git = root.path().join("repo").join(".git");
@@ -86,52 +97,21 @@ fn a_personal_add_dir_is_not_repeated() {
     mount_worktree_git_dir("agy", &folder, &mut joined);
     assert_eq!(joined.len(), 2);
 }
-
 #[test]
 fn a_bare_gitdir_without_a_back_reference_mounts_nothing() {
     let root = tempfile::tempdir().unwrap();
-    let gitdir = root
-        .path()
-        .join("repo")
-        .join(".git")
-        .join("worktrees")
-        .join("wt");
+    let gitdir = root.path().join("repo/.git/worktrees/wt");
     std::fs::create_dir_all(&gitdir).unwrap();
     std::fs::write(gitdir.join("HEAD"), "ref: refs/heads/wt\n").unwrap();
-    let folder = root.path().join("wt");
-    std::fs::create_dir_all(&folder).unwrap();
-    std::fs::write(
-        folder.join(".git"),
-        format!("gitdir: {}\n", gitdir.display()),
-    )
-    .unwrap();
+    let folder = dotgit_folder(root.path(), &gitdir);
     assert_eq!(worktree_common_dir(&folder), None);
 }
 
 #[test]
 fn a_relative_gitdir_resolves_against_the_folder() {
-    let root = tempfile::tempdir().unwrap();
-    let git = root.path().join("repo").join(".git");
-    let linked = git.join("worktrees").join("wt");
-    std::fs::create_dir_all(&linked).unwrap();
-    std::fs::write(linked.join("commondir"), "../..\n").unwrap();
-    std::fs::write(linked.join("HEAD"), "ref: refs/heads/wt\n").unwrap();
-    for entry in ["objects", "refs"] {
-        std::fs::create_dir_all(git.join(entry)).unwrap();
-    }
-    std::fs::write(git.join("HEAD"), "ref: refs/heads/main\n").unwrap();
-    let folder = root.path().join("wt");
-    std::fs::create_dir_all(&folder).unwrap();
+    let (_root, folder, common) = repo_with_worktree();
     std::fs::write(folder.join(".git"), "gitdir: ../repo/.git/worktrees/wt\n").unwrap();
-    std::fs::write(
-        linked.join("gitdir"),
-        format!("{}\n", folder.join(".git").display()),
-    )
-    .unwrap();
-    assert_eq!(
-        worktree_common_dir(&folder),
-        Some(dunce::canonicalize(&git).unwrap())
-    );
+    assert_eq!(worktree_common_dir(&folder), Some(common));
 }
 
 #[test]
@@ -147,76 +127,40 @@ fn crlf_endings_and_tabs_are_trimmed() {
     std::fs::write(linked.join("commondir"), "../..\r\n").unwrap();
     assert_eq!(worktree_common_dir(&folder), Some(common));
 }
-
 #[test]
 fn an_absolute_commondir_is_used() {
-    let root = tempfile::tempdir().unwrap();
-    let git = root.path().join("repo").join(".git");
-    let linked = git.join("worktrees").join("wt");
-    std::fs::create_dir_all(&linked).unwrap();
-    for entry in ["objects", "refs"] {
-        std::fs::create_dir_all(git.join(entry)).unwrap();
-    }
-    std::fs::write(git.join("HEAD"), "ref: refs/heads/main\n").unwrap();
-    std::fs::write(linked.join("HEAD"), "ref: refs/heads/wt\n").unwrap();
-    std::fs::write(linked.join("commondir"), format!("{}\n", git.display())).unwrap();
-    let folder = root.path().join("wt");
-    std::fs::create_dir_all(&folder).unwrap();
-    std::fs::write(
-        folder.join(".git"),
-        format!("gitdir: {}\n", linked.display()),
-    )
-    .unwrap();
-    std::fs::write(
-        linked.join("gitdir"),
-        format!("{}\n", folder.join(".git").display()),
-    )
-    .unwrap();
-    assert_eq!(
-        worktree_common_dir(&folder),
-        Some(dunce::canonicalize(&git).unwrap())
-    );
+    let (_root, folder, common) = repo_with_worktree();
+    let dotgit = std::fs::read_to_string(folder.join(".git")).unwrap();
+    let linked = Path::new(dotgit.trim().strip_prefix("gitdir: ").unwrap()).to_path_buf();
+    std::fs::write(linked.join("commondir"), format!("{}\n", common.display())).unwrap();
+    assert_eq!(worktree_common_dir(&folder), Some(common));
 }
-
 #[test]
 fn a_named_common_dir_without_a_back_reference_mounts_nothing() {
     let root = tempfile::tempdir().unwrap();
-    let git = root.path().join("repo").join(".git");
-    std::fs::create_dir_all(&git).unwrap();
+    let git = root.path().join("repo/.git");
     for entry in ["objects", "refs"] {
         std::fs::create_dir_all(git.join(entry)).unwrap();
     }
     std::fs::write(git.join("HEAD"), "ref: refs/heads/main\n").unwrap();
-    let folder = root.path().join("wt");
-    std::fs::create_dir_all(&folder).unwrap();
-    std::fs::write(folder.join(".git"), format!("gitdir: {}\n", git.display())).unwrap();
+    let folder = dotgit_folder(root.path(), &git);
     assert_eq!(worktree_common_dir(&folder), None);
 }
-
 #[test]
 fn a_dotgit_pointing_at_a_plain_folder_mounts_nothing() {
     let root = tempfile::tempdir().unwrap();
     let plain = root.path().join("plain");
     std::fs::create_dir_all(&plain).unwrap();
-    let folder = root.path().join("wt");
-    std::fs::create_dir_all(&folder).unwrap();
-    std::fs::write(
-        folder.join(".git"),
-        format!("gitdir: {}\n", plain.display()),
-    )
-    .unwrap();
+    let folder = dotgit_folder(root.path(), &plain);
     assert_no_mount(&folder);
 }
-
 #[test]
 fn a_common_dir_without_objects_mounts_nothing() {
     let root = tempfile::tempdir().unwrap();
-    let git = root.path().join("repo").join(".git");
+    let git = root.path().join("repo/.git");
     std::fs::create_dir_all(&git).unwrap();
     std::fs::write(git.join("HEAD"), "ref: refs/heads/main\n").unwrap();
-    let folder = root.path().join("wt");
-    std::fs::create_dir_all(&folder).unwrap();
-    std::fs::write(folder.join(".git"), format!("gitdir: {}\n", git.display())).unwrap();
+    let folder = dotgit_folder(root.path(), &git);
     assert_eq!(worktree_common_dir(&folder), None);
 }
 
@@ -259,33 +203,19 @@ fn a_symlinked_dotgit_mounts_nothing() {
     std::os::unix::fs::symlink(&link, &target).unwrap();
     assert_eq!(worktree_common_dir(&folder), None);
 }
-
 #[test]
 fn a_missing_gitdir_mounts_nothing() {
     let root = tempfile::tempdir().unwrap();
-    let folder = root.path().join("wt");
-    std::fs::create_dir_all(&folder).unwrap();
-    std::fs::write(
-        folder.join(".git"),
-        format!("gitdir: {}\n", root.path().join("gone").display()),
-    )
-    .unwrap();
+    let folder = dotgit_folder(root.path(), &root.path().join("gone"));
     assert_no_mount(&folder);
 }
-
 #[test]
 fn a_missing_commondir_target_mounts_nothing() {
     let root = tempfile::tempdir().unwrap();
-    let gitdir = root.path().join("repo").join(".git").join("wt");
+    let gitdir = root.path().join("repo/.git/wt");
     std::fs::create_dir_all(&gitdir).unwrap();
     std::fs::write(gitdir.join("commondir"), "../gone\n").unwrap();
-    let folder = root.path().join("wt");
-    std::fs::create_dir_all(&folder).unwrap();
-    std::fs::write(
-        folder.join(".git"),
-        format!("gitdir: {}\n", gitdir.display()),
-    )
-    .unwrap();
+    let folder = dotgit_folder(root.path(), &gitdir);
     assert_eq!(worktree_common_dir(&folder), None);
 }
 
@@ -356,15 +286,6 @@ fn a_symlinked_add_dir_is_not_repeated() {
     assert_eq!(args.len(), 2);
 }
 
-fn claude_adapter(data_dir: Option<PathBuf>, version: Option<&str>) -> AdapterRun {
-    AdapterRun {
-        stem: "claude".to_owned(),
-        adapter: kg_domain::npm_adapter("claude").unwrap(),
-        data_dir,
-        version: version.map(str::to_owned),
-    }
-}
-
 #[cfg(unix)]
 fn write_fake_claude(dir: &Path, version_output: &str) -> PathBuf {
     use std::os::unix::fs::PermissionsExt as _;
@@ -388,16 +309,8 @@ fn claude_cli_executable_passes_compatible_local_cli() {
     let root = tempfile::tempdir().unwrap();
     let claude = write_fake_claude(root.path(), "2.1.355 (Claude Code)");
     let env = env_with_path(root.path());
-    let adapter = claude_adapter(None, None);
     assert_eq!(
-        claude_cli_executable(
-            "claude --model opus",
-            Some(&adapter),
-            &[],
-            None,
-            Some(&env),
-            None
-        ),
+        claude_cli_executable("claude --model opus", &[], None, Some(&env), None),
         Some(claude.into_os_string())
     );
 }
@@ -408,76 +321,41 @@ fn claude_cli_executable_skips_outdated_local_cli() {
     let root = tempfile::tempdir().unwrap();
     write_fake_claude(root.path(), "2.1.326 (Claude Code)");
     let env = env_with_path(root.path());
-    let adapter = claude_adapter(None, None);
     assert_eq!(
-        claude_cli_executable("claude", Some(&adapter), &[], None, Some(&env), None),
+        claude_cli_executable("claude", &[], None, Some(&env), None),
         None
     );
 }
 
 #[cfg(unix)]
 #[test]
-fn claude_cli_executable_reads_minimum_from_adapter_package_json() {
+fn claude_cli_executable_respects_existing_overrides_and_non_claude_lines() {
     let root = tempfile::tempdir().unwrap();
-    let bin = root.path().join("bin");
-    std::fs::create_dir_all(&bin).unwrap();
-    let pkg_dir = root.path().join(
-        "data/adapters/claude/versions/0.120.0/node_modules/@agentclientprotocol/claude-agent-acp",
-    );
-    std::fs::create_dir_all(&pkg_dir).unwrap();
-    std::fs::write(
-        pkg_dir.join("package.json"),
-        r#"{"minimumClaudeCodeVersion": "2.1.350"}"#,
-    )
-    .unwrap();
-    let env = env_with_path(&bin);
-    let adapter = claude_adapter(Some(root.path().join("data")), Some("0.120.0"));
-    write_fake_claude(&bin, "2.1.349 (Claude Code)");
-    assert_eq!(
-        claude_cli_executable("claude", Some(&adapter), &[], None, Some(&env), None),
-        None
-    );
-    let claude = write_fake_claude(&bin, "2.1.350 (Claude Code)");
-    assert_eq!(
-        claude_cli_executable("claude", Some(&adapter), &[], None, Some(&env), None),
-        Some(claude.into_os_string())
-    );
-}
-
-#[test]
-fn claude_cli_executable_respects_existing_overrides_and_adapter_stem() {
-    let adapter = claude_adapter(None, None);
+    let env = env_with_path(root.path());
     let custom_env = vec![(
         OsString::from(CLAUDE_CODE_EXECUTABLE),
         OsString::from("/custom/claude"),
     )];
     assert_eq!(
-        claude_cli_executable("claude", Some(&adapter), &custom_env, None, None, None),
+        claude_cli_executable("claude", &custom_env, None, Some(&env), None),
         None
     );
     assert_eq!(
         claude_cli_executable(
             "claude",
-            Some(&adapter),
             &[],
             Some(OsStr::new("/env/claude")),
-            None,
+            Some(&env),
             None,
         ),
         None
     );
-    let codex = AdapterRun {
-        stem: "codex".to_owned(),
-        adapter: kg_domain::npm_adapter("codex").unwrap(),
-        data_dir: None,
-        version: None,
-    };
     assert_eq!(
-        claude_cli_executable("codex", Some(&codex), &[], None, None, None),
+        claude_cli_executable("codex", &[], None, Some(&env), None),
         None
     );
     assert_eq!(
-        claude_cli_executable("claude", None, &[], None, None, None),
+        claude_cli_executable("claude", &[], None, Some(&env), None),
         None
     );
 }

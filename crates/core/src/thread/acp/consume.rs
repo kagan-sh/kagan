@@ -7,16 +7,16 @@ use kg_terminal::Exit;
 
 use super::EditOutcome;
 use super::control::withdraw_questions;
-use super::cursor::cursor_event;
-use super::end::turn_done;
 use super::event::AcpEvent;
 use super::map;
-use super::session::{Opened, session_opened};
 use crate::host::database::Result;
 use crate::runtime::Runtime;
 use crate::thread::finish;
 use crate::thread::finish::exit_end;
 use crate::workspace::WorkspaceHandle;
+use cursor::cursor_event;
+use end::turn_done;
+use session::{Opened, session_opened};
 
 #[cfg(test)]
 #[path = "consume_test.rs"]
@@ -585,4 +585,655 @@ fn unattended_read_allowed(call: &kg_domain::ToolCall, folder: &std::path::Path)
         };
         canonical.starts_with(&root)
     })
+}
+
+mod end {
+    use kg_domain::{ThreadId, ThreadStatus, TurnOutcome};
+
+    use super::super::control::withdraw_questions;
+    use crate::host::database::Result;
+    use crate::thread::queue;
+    use crate::thread::terminal::waiting;
+    use crate::thread::turn_state::Signal;
+    use crate::workspace::WorkspaceHandle;
+
+    #[cfg(test)]
+    #[path = "end_test.rs"]
+    mod tests;
+
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub(super) enum FailureKind {
+        Quota,
+        Auth,
+        Transport,
+        Provider,
+    }
+
+    impl FailureKind {
+        fn tag(self) -> &'static str {
+            match self {
+                Self::Quota => "quota",
+                Self::Auth => "auth",
+                Self::Transport => "transport",
+                Self::Provider => "provider",
+            }
+        }
+
+        pub(super) fn classify(error: &str) -> Self {
+            let lower = error.to_lowercase();
+            let has = |words: &[&str]| words.iter().any(|word| lower.contains(word));
+            if has(&[
+                "quota",
+                "budget-limit",
+                "budget_limit",
+                "rate limit",
+                "rate-limit",
+                "ratelimit",
+                "too many requests",
+                "retryafter",
+                "retry_after",
+                "retry-after",
+            ]) || has_code(&lower, "429")
+            {
+                Self::Quota
+            } else if has(&[
+                "unauthenticated",
+                "unauthorized",
+                "auth_error",
+                "auth-error",
+                "auth error",
+                "auth failed",
+                "authentication",
+                "oauth",
+                "forbidden",
+                "invalid api key",
+                "invalid_api_key",
+            ]) || has_code(&lower, "401")
+                || has_code(&lower, "403")
+            {
+                Self::Auth
+            } else if has(&[
+                "connection",
+                "timeout",
+                "timed out",
+                "network",
+                "econn",
+                "socket",
+                "transport",
+                "broken pipe",
+                "reset by peer",
+            ]) {
+                Self::Transport
+            } else {
+                Self::Provider
+            }
+        }
+
+        fn retry_after_ms(error: &str) -> Option<u64> {
+            const KEYS: &[(&str, bool)] = &[
+                ("retry_after_ms", true),
+                ("retry-after-ms", true),
+                ("retryafterms", true),
+                ("retry_after_seconds", false),
+                ("retry-after-seconds", false),
+                ("retryafterseconds", false),
+                ("retry-after", false),
+                ("retry_after", false),
+                ("retryafter", false),
+            ];
+            let lower = error.to_lowercase();
+            let bytes = lower.as_bytes();
+            let mut at = 0;
+            while at < bytes.len() {
+                if !lower.is_char_boundary(at) {
+                    at += 1;
+                    continue;
+                }
+                let mut found = None;
+                for (key, millis) in KEYS {
+                    if lower[at..].starts_with(key) {
+                        found = Some((key.len(), *millis));
+                        break;
+                    }
+                }
+                if let Some((len, millis)) = found {
+                    let mut digits = at + len;
+                    while digits < bytes.len()
+                        && matches!(
+                            bytes[digits],
+                            b':' | b'=' | b'"' | b'\'' | b' ' | b'\t' | b'\n' | b'\r'
+                        )
+                    {
+                        digits += 1;
+                    }
+                    let start = digits;
+                    while digits < bytes.len() && bytes[digits].is_ascii_digit() {
+                        digits += 1;
+                    }
+                    if start != digits {
+                        let wait: u64 = lower[start..digits].parse().ok()?;
+                        return Some(if millis {
+                            wait
+                        } else {
+                            wait.checked_mul(1_000)?
+                        });
+                    }
+                    at += len;
+                } else {
+                    at += 1;
+                }
+            }
+            None
+        }
+
+        fn wait(ms: u64) -> String {
+            if ms < 1_000 {
+                format!("{ms}ms")
+            } else if ms < 60_000 {
+                format!("{}s", ms / 1_000)
+            } else {
+                format!("{}m", ms / 60_000)
+            }
+        }
+    }
+
+    fn has_code(haystack: &str, code: &str) -> bool {
+        haystack.match_indices(code).any(|(at, _)| {
+            let before = haystack[..at]
+                .bytes()
+                .last()
+                .is_none_or(|cell| !cell.is_ascii_digit());
+            let after = haystack[at + code.len()..]
+                .bytes()
+                .next()
+                .is_none_or(|cell| !cell.is_ascii_digit());
+            before && after
+        })
+    }
+
+    pub(super) fn tagged(outcome: TurnOutcome, error: Option<String>) -> Option<String> {
+        if outcome != TurnOutcome::Failed {
+            return error;
+        }
+        let text = error?;
+        let kind = FailureKind::classify(&text);
+        let wait = FailureKind::retry_after_ms(&text).map_or_else(String::new, |ms| {
+            format!(", retry in {}", FailureKind::wait(ms))
+        });
+        Some(format!("{text} [{}{wait}]", kind.tag()))
+    }
+
+    pub(super) async fn turn_done(
+        handle: &WorkspaceHandle,
+        id: &ThreadId,
+        outcome: TurnOutcome,
+        error: Option<String>,
+    ) -> Result<()> {
+        let (status, open) =
+            handle.read_thread(id, |thread| (thread.record.status, thread.turn.open()))?;
+        if status != ThreadStatus::Active || !open {
+            return Ok(());
+        }
+        let now = handle.runtime()?.now();
+        handle.update_thread(id, |thread| {
+            thread.turn.apply(Signal::PromptDone, now);
+            thread.busy = thread.turn.open();
+        })?;
+        handle.wake_watch()?;
+        let ending = queue::begin_end(handle, id);
+        handle.hold(crate::workspace::Hold::TurnEnd).await;
+        let ended = withdraw_questions(handle, id).await;
+        let ended = match ended {
+            Ok(()) => waiting(handle, id.clone(), Some((outcome, tagged(outcome, error)))).await,
+            Err(error) => Err(error),
+        };
+        drop(ending);
+        queue::drain(handle, id).await;
+        ended
+    }
+}
+
+mod cursor {
+    use kg_domain::{Cursor, EventKind, Role, ThreadId};
+
+    use super::super::event::Replay;
+    use super::super::map;
+    use crate::host::database::Result;
+    use crate::workspace::WorkspaceHandle;
+
+    pub(super) async fn align(
+        handle: &WorkspaceHandle,
+        id: &ThreadId,
+        replay: &Replay,
+    ) -> Result<()> {
+        if replay.cursors.is_empty() {
+            return Ok(());
+        }
+        let database = handle.database()?;
+        let lookup = id.clone();
+        let rows: Vec<(u64, String)> = database
+            .call(move |store| {
+                let events = store.events(
+                    &lookup,
+                    kg_store::SeqRange::ALL,
+                    None,
+                    kg_domain::Order::Asc,
+                    Some("message"),
+                )?;
+                Ok(events
+                    .into_iter()
+                    .filter_map(|event| match event.kind {
+                        EventKind::Message {
+                            role: Role::User,
+                            text,
+                            ..
+                        } => Some((event.seq, text)),
+                        _ => None,
+                    })
+                    .collect())
+            })
+            .await?;
+        if replay.messages.len() > rows.len() {
+            return Ok(());
+        }
+        let offset = rows.len() - replay.messages.len();
+        let aligned = replay.messages.iter().zip(rows.iter().skip(offset)).all(
+            |((_, replayed), (_, stored))| {
+                stored.trim().is_empty() || replayed.trim().contains(stored.trim())
+            },
+        );
+        if !aligned {
+            return Ok(());
+        }
+        let mut by_seq: std::collections::BTreeMap<u64, Cursor> = std::collections::BTreeMap::new();
+        let mut placed: Vec<(String, u64)> = Vec::new();
+        for cursor in &replay.cursors {
+            let Some(at) = replay
+                .messages
+                .iter()
+                .position(|(id, _)| id.as_deref() == Some(cursor.message.as_str()))
+            else {
+                return Ok(());
+            };
+            let seq = rows[offset + at].0;
+            placed.push((cursor.message.clone(), seq));
+            if cursor.fork {
+                by_seq.insert(seq, cursor.point.clone());
+            } else {
+                by_seq.remove(&seq);
+            }
+        }
+        let points: Vec<(u64, Cursor)> = by_seq.into_iter().collect();
+        let Some(conversation) = database.conversation(id).await? else {
+            return Ok(());
+        };
+        let lookup = id.clone();
+        database
+            .call(move |store| store.replace_fork_points(&lookup, &conversation, &points))
+            .await?;
+        handle.update(|workspace, _| {
+            if let Some(acp) = workspace.runs.get_mut(id).and_then(|run| run.acp.as_mut()) {
+                for (message, seq) in placed {
+                    acp.placed.insert(message, seq);
+                }
+            }
+        })?;
+        handle.refresh().await
+    }
+
+    pub(super) async fn cursor_event(
+        handle: &WorkspaceHandle,
+        id: &ThreadId,
+        cursor: map::Cursor,
+    ) -> Result<()> {
+        let placed = handle.update(|workspace, _| {
+            workspace
+                .runs
+                .get(id)
+                .and_then(|run| run.acp.as_ref())
+                .and_then(|acp| acp.placed.get(&cursor.message).copied())
+        })?;
+        if let Some(seq) = placed {
+            return place_cursor(handle, id, seq, &cursor).await;
+        }
+        if !handle.read_thread(id, |thread| thread.turn.open())? {
+            return Ok(());
+        }
+        let prompted = handle.update(|workspace, _| {
+            workspace
+                .runs
+                .get_mut(id)
+                .and_then(|run| run.acp.as_mut())
+                .and_then(|acp| acp.prompted.take())
+        })?;
+        let Some(seq) = prompted else {
+            return Ok(());
+        };
+        handle.update(|workspace, _| {
+            if let Some(acp) = workspace.runs.get_mut(id).and_then(|run| run.acp.as_mut()) {
+                acp.placed.insert(cursor.message.clone(), seq);
+            }
+        })?;
+        place_cursor(handle, id, seq, &cursor).await
+    }
+
+    pub(super) async fn place_cursor(
+        handle: &WorkspaceHandle,
+        id: &ThreadId,
+        seq: u64,
+        cursor: &map::Cursor,
+    ) -> Result<()> {
+        let database = handle.database()?;
+        let Some(conversation) = database.conversation(id).await? else {
+            return Ok(());
+        };
+        let lookup = id.clone();
+        let point = cursor.point.clone();
+        let fork = cursor.fork;
+        database
+            .call(move |store| {
+                if fork {
+                    store.put_fork_point(&lookup, seq, &conversation, &point)
+                } else {
+                    store.drop_fork_point(&lookup, seq)
+                }
+            })
+            .await?;
+        handle.refresh().await
+    }
+}
+
+mod session {
+    use kg_domain::{Conversation, EventKind, NoticeSeverity, ThreadId, ThreadStatus};
+
+    use super::super::control::send;
+    use super::super::event::{Replay, Restored, SessionSupport};
+    use super::super::link::AcpCommand;
+    use super::super::link::{Edit, EditOutcome};
+    use super::super::option::{
+        agent_options, carried, default_mode, kept, last_options, mode_name, settled,
+    };
+    use super::super::prompt::edit_turn;
+    use super::cursor::align;
+    use crate::host::database::Result;
+    use crate::thread::status::status;
+    use crate::workspace::WorkspaceHandle;
+
+    const NOT_RESTORED: &str =
+        "This is a new chat with the agent; the earlier conversation is not restored.";
+    const REWOUND: &str = "This conversation was rewound to before this message; files the removed replies changed are still in the folder.";
+
+    fn edit_lead(edit: &Edit) -> String {
+        if edit.history.trim().is_empty() {
+            REWOUND.to_owned()
+        } else {
+            format!("{}\n\n{REWOUND}", edit.history.trim())
+        }
+    }
+
+    pub(super) async fn session_opened(
+        handle: &WorkspaceHandle,
+        id: &ThreadId,
+        at: kg_domain::Timestamp,
+        again: bool,
+        opened: Opened,
+        support: SessionSupport,
+    ) -> Result<()> {
+        let edit = handle.update(|workspace, _| {
+            workspace
+                .runs
+                .get_mut(id)
+                .and_then(|run| run.acp.as_mut())
+                .and_then(|acp| {
+                    acp.files = Some(support.files);
+                    acp.note = support.note;
+                    acp.edit.take()
+                })
+        })?;
+        if let Some(edit) = &edit {
+            edit.rewound
+                .store(true, std::sync::atomic::Ordering::Release);
+            handle.hold(crate::workspace::Hold::Rewind).await;
+            let rewind = vec![EventKind::Rewound {
+                before_seq: edit.seq,
+            }];
+            if let Err(error) = handle.events(id.clone(), rewind).await {
+                edit.rewound
+                    .store(false, std::sync::atomic::Ordering::Release);
+                return Err(error);
+            }
+        }
+        let Opened {
+            session,
+            restored,
+            options,
+            replay,
+            pinned,
+        } = opened;
+        let opened_result: Result<()> = async {
+            named(
+                handle,
+                id,
+                at,
+                again,
+                Named {
+                    session,
+                    restored: &restored,
+                    options: &options,
+                    pinned: &pinned,
+                    seeded: edit.as_ref().is_some_and(|edit| edit.cursor.is_none()),
+                },
+            )
+            .await?;
+            let database = handle.database()?;
+            let lookup = id.clone();
+            database
+                .call(move |store| store.set_forks(&lookup, support.forks))
+                .await?;
+            handle.refresh().await?;
+            align(handle, id, &replay).await?;
+            Ok(())
+        }
+        .await;
+        if let Err(error) = opened_result {
+            if let Some(edit) = edit {
+                let _ = edit
+                    .opened
+                    .send(EditOutcome::FailedAfterRewind(error.to_string()))
+                    .await;
+            }
+            return Err(error);
+        }
+        let Some(edit) = edit else {
+            crate::thread::queue::drain(handle, id).await;
+            return Ok(());
+        };
+        send_edit(handle, id, edit).await
+    }
+
+    async fn send_edit(handle: &WorkspaceHandle, id: &ThreadId, edit: Edit) -> Result<()> {
+        let lead = edit_lead(&edit);
+        let result = edit_turn(
+            handle,
+            id,
+            &edit.text,
+            edit.attachments,
+            super::super::prompt::Opening::Edit(&lead),
+            None,
+        )
+        .await;
+        match result {
+            Ok(_) => {
+                let _ = edit.opened.send(EditOutcome::Opened).await;
+                Ok(())
+            }
+            Err(error) => {
+                let _ = edit
+                    .opened
+                    .send(EditOutcome::FailedAfterRewind(error.to_string()))
+                    .await;
+                Err(error)
+            }
+        }
+    }
+
+    async fn initial_options(
+        handle: &WorkspaceHandle,
+        id: &ThreadId,
+        options: &[kg_domain::ThreadOption],
+        again: bool,
+        pinned: &[String],
+    ) -> Result<Vec<(String, String)>> {
+        if again {
+            return Ok(without_pinned(
+                kept(&last_options(handle, id).await?, options),
+                pinned,
+            ));
+        }
+        let (provider, mut parent_id) = handle.read_thread(id, |thread| {
+            (
+                thread.record().provider.clone(),
+                thread.record().parent_thread_id.clone(),
+            )
+        })?;
+        if parent_id.is_none() {
+            let database = handle.database()?;
+            let lookup = id.clone();
+            parent_id = database
+                .call(move |store| store.fork_from(&lookup))
+                .await?
+                .map(|from| from.thread);
+        }
+        let parent_options = match parent_id {
+            Some(parent_id) => last_options(handle, &parent_id).await?,
+            None => Vec::new(),
+        };
+        let mut asked = if parent_options.is_empty() {
+            carried(&agent_options(handle, provider).await?, options)
+        } else {
+            carried(&parent_options, options)
+        };
+        let has_mode = asked.iter().any(|(id, _)| {
+            options
+                .iter()
+                .find(|option| &option.id == id)
+                .is_some_and(kg_domain::ThreadOption::is_mode)
+        });
+        if !has_mode {
+            let database = handle.database()?;
+            let preferred = database
+                .call(|store| store.setting(kg_domain::prefs::DEFAULT_ACP_MODE))
+                .await?;
+            if let Some(preferred) = preferred.as_ref().and_then(serde_json::Value::as_str)
+                && let Some(chosen) = default_mode(options, preferred)
+            {
+                asked.push(chosen);
+            }
+        }
+        Ok(without_pinned(asked, pinned))
+    }
+
+    fn without_pinned(asked: Vec<(String, String)>, pinned: &[String]) -> Vec<(String, String)> {
+        asked
+            .into_iter()
+            .filter(|(id, _)| !pinned.contains(id))
+            .collect()
+    }
+
+    pub(super) struct Opened {
+        pub(super) session: String,
+        pub(super) restored: Restored,
+        pub(super) options: Vec<kg_domain::ThreadOption>,
+        pub(super) replay: Replay,
+        pub(super) pinned: Vec<String>,
+    }
+
+    struct Named<'a> {
+        session: String,
+        restored: &'a Restored,
+        options: &'a [kg_domain::ThreadOption],
+        pinned: &'a [String],
+        seeded: bool,
+    }
+
+    async fn named(
+        handle: &WorkspaceHandle,
+        id: &ThreadId,
+        at: kg_domain::Timestamp,
+        again: bool,
+        opened: Named<'_>,
+    ) -> Result<()> {
+        let Named {
+            session,
+            restored,
+            options,
+            pinned,
+            seeded,
+        } = opened;
+        handle.thread(id)?;
+        handle
+            .events_at(id.clone(), at, vec![EventKind::Started])
+            .await?;
+        status(handle, id, ThreadStatus::Active).await?;
+        let asked = initial_options(handle, id, options, again, pinned).await?;
+        if !options.is_empty() {
+            let kinds = vec![EventKind::Options {
+                options: options.to_vec(),
+            }];
+            handle.events(id.clone(), kinds).await?;
+        }
+        for (option, value) in asked {
+            if settled(options, &option, &value) {
+                continue;
+            }
+            let named = mode_name(options, &option, &value);
+            let _ = send(handle, id, AcpCommand::SetOption { option, value });
+            if let Some(name) = named {
+                notice(handle, id, &format!("Mode restored: {name}")).await?;
+            }
+        }
+        let database = handle.database()?;
+        let conversation = match session.parse::<Conversation>() {
+            Ok(conversation) => conversation,
+            Err(error) => {
+                let kinds = vec![EventKind::Notice {
+                    severity: NoticeSeverity::Warning,
+                    text: format!("the agent named a session kagan cannot store: {error}"),
+                }];
+                return handle.events(id.clone(), kinds).await;
+            }
+        };
+        let previous = database.conversation(id).await?;
+        let thread_id = id.clone();
+        let saved = database
+            .call(move |store| store.claim_conversation(&thread_id, &conversation, previous, at))
+            .await?;
+        if !saved {
+            let kinds = vec![EventKind::Notice {
+                severity: NoticeSeverity::Warning,
+                text: "the agent named a session another thread holds, so kagan did not store it"
+                    .into(),
+            }];
+            handle.events(id.clone(), kinds).await?;
+        }
+        match restored {
+            Restored::Loaded | Restored::Forked => Ok(()),
+            Restored::New if !again || seeded => Ok(()),
+            Restored::New => notice(handle, id, NOT_RESTORED).await,
+            Restored::Refused(error) => {
+                let text = format!(
+                    "the agent could not load the earlier conversation, so this is a new chat: {error}"
+                );
+                notice(handle, id, &text).await
+            }
+        }
+    }
+
+    async fn notice(handle: &WorkspaceHandle, id: &ThreadId, text: &str) -> Result<()> {
+        let kinds = vec![EventKind::Notice {
+            severity: NoticeSeverity::Info,
+            text: text.to_owned(),
+        }];
+        handle.events(id.clone(), kinds).await
+    }
 }
