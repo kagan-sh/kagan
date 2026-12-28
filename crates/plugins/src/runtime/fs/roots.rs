@@ -215,13 +215,12 @@ fn normalize(path: &Path) -> PathBuf {
 
 #[cfg(test)]
 mod tests {
-    #[cfg(unix)]
     use super::{hold, open_roots};
 
     #[test]
     fn a_file_is_not_a_directory_grant() {
-        let sandbox = tempfile::tempdir().unwrap();
-        let file = sandbox.path().join("note.txt");
+        let temp = tempfile::tempdir().unwrap();
+        let file = temp.path().join("note.txt");
         std::fs::write(&file, "secret-file").unwrap();
         let Err(error) = hold(&file) else {
             panic!("a file opened as a directory");

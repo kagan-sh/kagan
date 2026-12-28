@@ -2,7 +2,6 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use kg_domain::{OpError, Plugin};
 use serde::{Deserialize, Serialize};
-#[cfg(any(test, feature = "test"))]
 use serde_json::Value;
 
 use super::fetch::{
@@ -402,7 +401,11 @@ fn megabytes(max_bytes: u64) -> String {
 }
 
 pub(crate) fn approved(record: &Plugin) -> crate::Result<Grant> {
-    serde_json::from_value(record.approved.clone()).map_err(|error| {
+    let mut stored = record.approved.clone();
+    if let Some(Value::Object(powers)) = stored.get_mut("powers") {
+        powers.remove("calls");
+    }
+    serde_json::from_value(stored).map_err(|error| {
         OpError::Invalid(format!(
             "plugin {}: the stored approval cannot be read; approve it again ({error})",
             record.id

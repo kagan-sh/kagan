@@ -223,6 +223,27 @@ fn an_old_stored_grant_without_status_still_reads() {
 }
 
 #[test]
+fn a_stored_grant_with_legacy_calls_still_reads() {
+    let dir = plugin_dir();
+    let read = read_manifest(dir.path()).unwrap();
+    let approved = serde_json::to_value(Grant::of(&read)).unwrap();
+    let mut record = kg_domain::Plugin {
+        id: kg_domain::PluginId(ID.into()),
+        root: dir.path().to_path_buf(),
+        source: String::new(),
+        commit: None,
+        enabled: true,
+        approved,
+        skills: Vec::new(),
+        error: None,
+        note: None,
+    };
+    record.approved["powers"]["calls"] = json!([]);
+    let grant = crate::manifest::approved(&record).unwrap();
+    assert_eq!(grant.powers, Grant::of(&read).powers);
+}
+
+#[test]
 fn store_true_on_something_other_than_a_webview_asks_for_nothing() {
     let plugin = plugin_dir();
     std::fs::write(plugin.path().join("main.js"), "\n").unwrap();
