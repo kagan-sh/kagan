@@ -1,6 +1,6 @@
 use crate::kagan::actions::CHAT_MENU;
-use crate::kagan::chat::mode_switch::PendingModeSwitch;
-use crate::kagan::chat::thread_option::{Ends, current, describe, icon, send, switch, value_line};
+use crate::kagan::chat::mode_switch::{PendingModeSwitch, QueuedModeSwitch, choose_mode};
+use crate::kagan::chat::thread_option::{Ends, current, describe, icon, switch, value_line};
 use crate::kagan::chat::view::{ActivePopover, ChatView, ComposerMenu, PickComposerRow};
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
@@ -10,7 +10,6 @@ use gpui::{
 };
 use kg_domain::{ModeRisk, ThreadOption, ThreadOptionValue, is_approve_all_mode};
 use kg_kit::component::ActiveTheme as _;
-use kg_kit::component::WindowExt as _;
 use kg_kit::component::popover::Popover;
 use kg_kit::component::scroll::ScrollableElement as _;
 use kg_kit::component::tooltip::Tooltip;
@@ -93,7 +92,7 @@ fn mode_chip(chip: gpui::Stateful<gpui::Div>, cx: &App) -> gpui::Stateful<gpui::
 fn value_chip(
     option: &ThreadOption,
     current: &ThreadOptionValue,
-    queued: Option<&PendingModeSwitch>,
+    queued: Option<&QueuedModeSwitch>,
     open: bool,
     window: &mut Window,
     cx: &mut Context<ChatView>,
@@ -524,76 +523,6 @@ fn pick_mode(
         window,
         cx,
     );
-}
-
-fn choose_mode(
-    weak: &WeakEntity<ChatView>,
-    switch: PendingModeSwitch,
-    chip: &FocusHandle,
-    window: &mut Window,
-    cx: &mut App,
-) {
-    if switch.risky && crate::synthetic::refuse_for_person() {
-        return;
-    }
-    let open = weak.read_with(cx, ChatView::turn_open).unwrap_or(false);
-    if open {
-        _ = weak.update(cx, |this, cx| this.request_mode_switch(switch, cx));
-        window.focus(chip, cx);
-        return;
-    }
-    let PendingModeSwitch {
-        option,
-        value,
-        name,
-        risky,
-    } = switch;
-    if risky {
-        ask(weak, &name, &option, &value, chip, window, cx);
-    } else {
-        crate::kagan::person::with_person_action(|action| {
-            send(weak, &option, &value, action, cx);
-        });
-        window.focus(chip, cx);
-    }
-}
-
-// Modal dialog unmounts the row, so closing returns focus to the chip.
-pub(super) fn ask(
-    weak: &WeakEntity<ChatView>,
-    name: &str,
-    option: &str,
-    value: &str,
-    chip: &FocusHandle,
-    window: &mut Window,
-    cx: &mut App,
-) {
-    if crate::kagan::person::with_person_action(|_| ()).is_none() {
-        return;
-    }
-    let weak = weak.clone();
-    let chip = chip.clone();
-    let (name, option, value) = (name.to_owned(), option.to_owned(), value.to_owned());
-    window.open_alert_dialog(cx, move |dialog, _, cx| {
-        let weak = weak.clone();
-        let close_chip = chip.clone();
-        let (option, value) = (option.clone(), value.clone());
-        dialog
-            .icon(Icon::new(IconName::TriangleAlert).text_color(cx.theme().warning))
-            .title(format!("Turn on {name}?"))
-            .description(format!(
-                "{name} lets the agent act without asking you first."
-            ))
-            .ok_text("Turn it on")
-            .show_cancel(true)
-            .on_ok(move |_, _, cx| {
-                crate::kagan::person::with_person_action(|action| {
-                    send(&weak, &option, &value, action, cx);
-                })
-                .is_some()
-            })
-            .on_close(move |_, window, cx| window.focus(&close_chip, cx))
-    });
 }
 
 #[cfg(test)]
