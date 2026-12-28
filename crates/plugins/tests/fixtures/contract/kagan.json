@@ -7,7 +7,7 @@
   "instructions": "A logic-contract probe plugin.",
   "instruct": true,
   "powers": {
-    "areas": ["threads", "database", "process", "chat", "programs"],
+    "areas": ["threads", "database", "process", "programs"],
     "run": [
       { "program": "sh", "allowEnv": ["CONTRACT_ENV"] },
       { "program": "cmd", "allowEnv": ["CONTRACT_ENV"] }
@@ -42,7 +42,6 @@
   ],
   "events": ["thread.idle"],
   "schedules": [{ "id": "tick", "every": 1 }],
-  "exports": ["echo"],
   "ui": {
     "panels": [
       {

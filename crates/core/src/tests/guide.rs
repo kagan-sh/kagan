@@ -36,7 +36,6 @@ async fn the_customize_chapter_says_which_agents_get_instructions_and_how_to_res
         "{text}"
     );
     assert!(text.contains("off by default"));
-    assert!(text.contains("a plugin id, or `kagan`"));
     assert!(text.contains("16 KiB"), "{text}");
     assert!(text.contains("kg instructions set"), "{text}");
     assert!(text.contains(".kagan/instructions.md"), "{text}");

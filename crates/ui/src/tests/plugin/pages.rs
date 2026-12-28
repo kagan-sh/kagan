@@ -1,10 +1,9 @@
 use std::path::Path;
 
-use gpui::{AnyWindowHandle, AppContext as _, TestAppContext, px, size};
-use kg_domain::{PluginId, Slot};
+use gpui::{AnyWindowHandle, TestAppContext, px, size};
+use kg_domain::PluginId;
 use serde_json::json;
 
-use crate::kagan::replace_read;
 use crate::tests::kagan::{draw_frame, open_surface, open_with_plugins_then};
 use crate::tests::plugin::{insert_plugin, plugin, write_plugin_files};
 
@@ -12,29 +11,24 @@ const CAP: &str = "dev.test.cap";
 
 fn install(data: &Path) {
     let panels = [
-        ("r1", "right", None, true),
-        ("r2", "right", None, false),
-        ("r3", "right", None, false),
-        ("r4", "right", None, false),
-        ("r5", "right", None, false),
-        ("tool", "left", None, false),
-        ("list", "left", Some("threads"), false),
-        ("stage", "center", None, false),
+        ("r1", "right"),
+        ("r2", "right"),
+        ("r3", "right"),
+        ("r4", "right"),
+        ("r5", "right"),
+        ("tool", "left"),
+        ("list", "left"),
+        ("stage", "center"),
     ];
     let declared: Vec<_> = panels
         .iter()
-        .map(|(id, placement, replaces, store)| {
-            let mut panel = json!({
+        .map(|(id, placement)| {
+            json!({
                 "id": id,
                 "title": id,
                 "web": format!("ui/{id}.html"),
                 "placement": placement,
-                "store": store,
-            });
-            if let Some(replaces) = replaces {
-                panel["replaces"] = json!(replaces);
-            }
-            panel
+            })
         })
         .collect();
     let root = data.join("cap");
@@ -54,10 +48,7 @@ fn install(data: &Path) {
     for (id, ..) in panels {
         std::fs::write(ui.join(format!("{id}.html")), format!("<p>{id}</p>")).unwrap();
     }
-    insert_plugin(
-        data,
-        &plugin(CAP, root, json!({"powers": {}, "page_store": true})),
-    );
+    insert_plugin(data, &plugin(CAP, root, json!({"powers": {}})));
 }
 
 fn slot(panel: &str) -> String {
@@ -189,57 +180,8 @@ fn hidden_eviction_follows_oldest_shown(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn a_visible_page_and_a_visible_replaced_slot_are_never_evicted(cx: &mut TestAppContext) {
-    let (kagan, window, _data) = opened(cx);
-    open(cx, "r2");
-    open(cx, "r1");
-    open(cx, "tool");
-    open(cx, "stage");
-    let plugin = PluginId(CAP.into());
-    let _ = cx.update_window(window, |_, window, cx| {
-        kagan.update(cx, |kagan, cx| {
-            replace_read::choose(kagan, Slot::Threads, plugin, window, cx);
-        });
-    });
-    for panel in ["r1", "tool", "list", "stage"] {
-        seed(cx, panel, false);
-    }
-    draw_frame(cx, window);
-    for panel in ["r1", "tool", "list", "stage"] {
-        assert_eq!(live(cx, panel).shown, Some(true), "{panel} is not drawn");
-    }
-
-    seed(cx, "r2", false);
-    for (panel, value) in [
-        ("r1", 100_000),
-        ("list", 200_000),
-        ("tool", 300_000),
-        ("stage", 400_000),
-        ("r2", 1_000_000),
-    ] {
-        seen(cx, panel, value);
-    }
-    draw_frame(cx, window);
-
-    assert!(
-        page(cx, "r2").is_none(),
-        "the hidden page was not the one evicted"
-    );
-    for panel in ["r1", "tool", "list", "stage"] {
-        assert_eq!(live(cx, panel).shown, Some(true), "{panel} was evicted");
-    }
-}
-
-#[gpui::test]
-fn an_evicted_page_rebuilds_from_its_html_with_the_same_store_id(cx: &mut TestAppContext) {
+fn an_evicted_page_rebuilds_from_its_html(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = opened(cx);
-    let plugin = PluginId(CAP.into());
-    let plugin_data = cx.update(|cx| {
-        kg_plugins::PluginHost::global(cx)
-            .read(cx)
-            .plugin_data(&plugin)
-    });
-    let store = kg_plugins::keep_store(&plugin_data, "r1").expect("store id");
     for panel in ["r1", "r2", "r3", "r4"] {
         open(cx, panel);
         seed(cx, panel, false);
@@ -257,10 +199,6 @@ fn an_evicted_page_rebuilds_from_its_html_with_the_same_store_id(cx: &mut TestAp
     seed(cx, "r5", false);
     draw_frame(cx, window);
     assert!(page(cx, "r1").is_none(), "the oldest hidden page stayed");
-    assert_eq!(
-        kg_plugins::keep_store(&plugin_data, "r1").expect("store id"),
-        store
-    );
 
     open(cx, "r1");
     draw_frame(cx, window);
@@ -268,11 +206,6 @@ fn an_evicted_page_rebuilds_from_its_html_with_the_same_store_id(cx: &mut TestAp
     assert_eq!(rebuilt.file, "ui/r1.html");
     assert!(!rebuilt.view, "a test window cannot build a real web view");
     assert!(rebuilt.note.is_some(), "the rebuild was not attempted");
-    assert_eq!(
-        kg_plugins::keep_store(&plugin_data, "r1").expect("store id"),
-        store,
-        "the rebuilt page got a different store id"
-    );
 }
 
 #[gpui::test]

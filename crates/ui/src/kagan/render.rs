@@ -213,9 +213,6 @@ impl Render for Kagan {
             .on_action(cx.listener(Self::bigger))
             .on_action(cx.listener(Self::smaller))
             .on_action(cx.listener(Self::actual_size))
-            .on_action(cx.listener(Self::use_built_in_sidebar))
-            .on_action(cx.listener(Self::use_built_in_review))
-            .on_action(cx.listener(Self::use_built_in_chat))
             .on_action(cx.listener(|_, _: &NewTheme, window, cx| {
                 let id = crate::theme::copy_id(cx);
                 Self::open_answer(Op::Theme(ThemeOp::New { id, from: None }), window, cx);
@@ -484,10 +481,7 @@ impl Kagan {
                 settings::main(self, window, cx).into_any_element()
             }
             crate::kagan::screen::state::Center::Page(_) => surface::page(self, window, cx),
-            crate::kagan::screen::state::Center::Review(_) => {
-                let replaced = self.replaced_body(kg_domain::Slot::Review, window, cx);
-                self.render_review(replaced, window, cx)
-            }
+            crate::kagan::screen::state::Center::Review(_) => self.render_review(None, window, cx),
             crate::kagan::screen::state::Center::Archived(_) => {
                 archived::list(self, window, cx).into_any_element()
             }

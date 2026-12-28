@@ -1,13 +1,6 @@
 use gpui::{App, KeyBinding, Keystroke, Window};
 use kg_domain::{SHORTCUTS, ShortcutScope};
 
-fn is_use_built_in(action: &str) -> bool {
-    matches!(
-        action,
-        "kagan::UseBuiltInSidebar" | "kagan::UseBuiltInReview" | "kagan::UseBuiltInChat"
-    )
-}
-
 fn is_window_binding(binding: &KeyBinding) -> bool {
     let action = binding.action();
     SHORTCUTS
@@ -41,9 +34,7 @@ fn is_host_chord(keystroke: &Keystroke, window: &Window, cx: &App) -> bool {
             return false;
         }
         let keys = binding.keystrokes();
-        keys.len() == 1
-            && keystroke.should_match(&keys[0])
-            && (host_modifier || is_use_built_in(binding.action().name()))
+        keys.len() == 1 && keystroke.should_match(&keys[0]) && host_modifier
     })
 }
 

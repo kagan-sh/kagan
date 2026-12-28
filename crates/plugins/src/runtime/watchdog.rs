@@ -1,9 +1,3 @@
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum PluginState {
-    Ready,
-    Outdated { reason: String },
-}
-
 #[derive(Clone, Debug)]
 pub struct PluginStatus {
     pub id: kg_domain::PluginId,
@@ -16,7 +10,6 @@ pub struct PluginStatus {
     pub powers: Vec<String>,
     /// Whether the person has it enabled.
     pub enabled: bool,
-    pub state: PluginState,
     /// Why it failed to load, when it did.
     pub error: Option<String>,
     /// What the person must know about it, when there is anything.

@@ -470,7 +470,7 @@ pub struct AgentTool {
     pub input_schema: Value,
 }
 
-/// One plugin in an index file, as `kg plugin share` prints it. `source` is what
+/// One plugin an index file can list, as `kg plugin share` prints it. `source` is what
 /// `kg plugin install` takes, and `plugin` its `--plugin`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -482,22 +482,6 @@ pub struct IndexEntry {
     pub plugin: Option<String>,
 }
 
-/// A plugin an index lists: `index` is the name the index gives itself, and `location` its
-/// address without a password.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Listing {
-    pub index: String,
-    pub location: String,
-    pub name: String,
-    pub description: String,
-    pub source: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub plugin: Option<String>,
-}
-
-/// `approved` holds the powers, the folder settings, and the folder chosen for each;
-/// the plugins crate owns its shape. `commit` is set for git installs.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Plugin {
@@ -515,8 +499,6 @@ pub struct Plugin {
     pub error: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub note: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub state: Option<String>,
 }
 
 /// What a plugin's log file holds, as its recent lines are counted.

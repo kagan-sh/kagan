@@ -34,17 +34,6 @@ pub(crate) async fn activate(
             record.id
         )));
     }
-    if let Some(reason) = discovered.manifest.outdated() {
-        let id = record.id.clone();
-        host.update(&mut (), |host, cx| {
-            host.unload(&id, cx);
-            host.active.remove(&id);
-            host.warnings.remove(&id);
-            host.outdated.insert(id, reason);
-            cx.notify();
-        });
-        return Ok(());
-    }
     let approved = crate::manifest::approved(record)?;
     let asked = Grant::of(&discovered.manifest);
     if !asked.within(&approved) {
@@ -62,7 +51,7 @@ pub(crate) async fn activate(
     let mut grant = approved.intersect(&asked);
     let paused = host.update(&mut (), |host, _| host.pause_activation(&record.id));
     let workspace = host.read_with(cx, |host, _| host.workspace.clone());
-    grant.keep_paths(&stored_grant(record));
+    grant.keep_paths(&approved);
     let (settings, agents) =
         stored_settings(&record.id, &discovered.manifest.settings, &workspace).await?;
     load_secrets(host, &record.id, discovered.manifest.settings.secrets(), cx).await;
@@ -75,7 +64,6 @@ pub(crate) async fn activate(
         let generation = host.active.get(&record.id).map_or(0, |a| a.generation);
         host.begin_activation(&record.id);
         host.warnings.remove(&record.id);
-        host.outdated.remove(&record.id);
         let manifest = &discovered.manifest;
         let identity = (manifest.name.clone(), manifest.version.clone());
         host.identities.insert(record.id.clone(), identity);
@@ -126,10 +114,6 @@ pub(crate) async fn start(
         load_status(host, &record.id, cx).await;
     }
     started
-}
-
-fn stored_grant(record: &kg_domain::Plugin) -> Grant {
-    serde_json::from_value(record.approved.clone()).unwrap_or_default()
 }
 
 async fn stored_bindings(

@@ -1,8 +1,6 @@
-mod chat;
 mod fixture;
 mod pages;
 pub(super) mod panels;
-mod replace;
 mod surfaces;
 mod theme;
 

@@ -177,10 +177,6 @@ _Avoid_: Plugin runtime, engine, sandbox
 A long-lived program a plugin keeps running while kagan is open, declared in `powers.sidecar` and controlled with `kagan/sidecar`. It runs from the plugin's data folder on a declared loopback port, the host restarts it after a crash up to three times in ten minutes, and its process tree ends with the plugin's load or kagan quitting.
 _Avoid_: Kept program, daemon, service
 
-**Plugin index**:
-A JSON list of plugins a team publishes, by name, with each one's git source. Search reads it; install by name still asks a person.
-_Avoid_: Marketplace (the old index goal, not the file), catalog, store, registry
-
 **Schedule**:
 A plugin's timer. Kagan runs one of its jobs every so many minutes while kagan is open, loading the plugin for the run if needed. Not a cron expression, and not a process that keeps running.
 _Avoid_: cron job, cron, background job, service
@@ -228,30 +224,17 @@ _Avoid_: Page, preview, mock, demo, viewer
 A titled block a plugin declares, or one of Questions, Changes, Details and Preview. Questions lists pending questions. A thread mark that says needs you is attention, not that panel. A plugin panel is a left tool, a center page, or a right sidebar tab. A panel placed on the bottom is refused. The right sidebar is a tab bar: built-in panels, closable plugin tabs, the Browser, extra terminals, Preview, and a + that opens one of them.
 _Avoid_: Pane, dock
 
-**Plugin preview**:
-A hidden kagan that runs one local plugin beside the person's own, started with `kg plugin preview start` and approved once by the person. It is not the Preview tab above.
-
 **Page**:
 A plugin panel placed in the center. The host draws its title and Close. The thread's terminal stays, and Close shows it again.
 _Avoid_: Screen (that word is the terminal), pane, dock
-
-**Slot**:
-A part of the window a plugin panel may replace: `threads`, the body of the thread list, `review`, the body of the file review, or `chat`, the body of an ACP thread's transcript. The person picks Built-in or one plugin per slot. The host keeps the rail, the questions, the counts, the review footer, the prompt box and Send.
-_Avoid_: Spot (that word is for what kagan refuses), takeover, override
 
 **Command list**:
 The window's list of every command, with its key, that runs one by name; it also searches threads by title and kept terminal text.
 _Avoid_: Palette (that word is the theme's colors), launcher
 
 **Web panel**:
-A plugin panel whose body is an HTML file in the plugin folder. The page loads only that folder, talks to its plugin script, and uses the Workbench theme. `"store": true` keeps cookies and storage under the plugin data folder. `kg ui` sees the panel as a document named by its panel title and drives its controls through snapshot refs; `kg surface` runs the same scripts.
+A plugin panel whose body is an HTML file in the plugin folder. The page loads only that folder, talks to its plugin script, and uses the Workbench theme. `kg ui` sees the panel as a document named by its panel title and reads its controls through snapshot refs; mutating page actions are refused.
 _Avoid_: iframe, embedded browser, address bar
-
-**Export**:
-A function name a plugin lists in its `exports`, so another plugin may `call` it. Only listed names are reachable.
-
-**Call**:
-One plugin running another plugin's export through `call` in `kagan/host`. The caller lists the target in `powers.calls`, and the callee lists the name in `exports`.
 
 **Agent tool**:
 A function a plugin or kagan offers to agents in threads.

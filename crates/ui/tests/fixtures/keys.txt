@@ -154,9 +154,6 @@ kagan::TogglePinned
 kagan::ToggleRightSidebar
 kagan::ToggleSidebar
 kagan::ToggleStartFold
-kagan::UseBuiltInChat
-kagan::UseBuiltInReview
-kagan::UseBuiltInSidebar
 kagan::UseChatLink
 kagan::UseProjectFolder
 kagan::UseTerminalLink
@@ -164,12 +161,10 @@ kagan::UseWorktreeFolder
 kagan::WhatsNew
 kagan::Zoom
 menu::ShowContextMenu
-plugins::AddIndex
 plugins::CheckPluginUpdates
 plugins::InstallPlugin
 plugins::ReloadPlugin
 plugins::RemovePlugin
-plugins::SearchIndexes
 plugins::ShowPluginLogs
 plugins::ToggleInstallForm
 plugins::TogglePluginDetails
@@ -302,9 +297,6 @@ kagan::ToggleCustomCommand
 kagan::TogglePinned
 kagan::ToggleRightSidebar
 kagan::ToggleSidebar
-kagan::UseBuiltInChat
-kagan::UseBuiltInReview
-kagan::UseBuiltInSidebar
 kagan::UseProjectFolder
 kagan::UseWorktreeFolder
 review::FindInDiff
@@ -392,8 +384,5 @@ ToggleRightSidebar kagan::ToggleRightSidebar mac=secondary-alt-b windows=ctrl-sh
 ToggleSidebar kagan::ToggleSidebar mac=secondary-b windows=ctrl-shift-b linux=ctrl-shift-b
 ToggleSplit review::ToggleSplit mac=alt-s windows=alt-s linux=alt-s
 ToggleWrap review::ToggleWrap mac=alt-z windows=alt-z linux=alt-z
-UseBuiltInChat kagan::UseBuiltInChat mac=secondary-alt-n windows=ctrl-shift-k n linux=ctrl-shift-k n
-UseBuiltInReview kagan::UseBuiltInReview mac=secondary-alt-v windows=ctrl-shift-k v linux=ctrl-shift-k v
-UseBuiltInSidebar kagan::UseBuiltInSidebar mac=secondary-alt-shift-b windows=ctrl-shift-k i linux=ctrl-shift-k i
 UseProjectFolder kagan::UseProjectFolder mac=secondary-alt-p windows=ctrl-shift-k p linux=ctrl-shift-k p
 UseWorktreeFolder kagan::UseWorktreeFolder mac=secondary-alt-w windows=ctrl-shift-k w linux=ctrl-shift-k w

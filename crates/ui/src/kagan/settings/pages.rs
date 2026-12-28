@@ -1,5 +1,5 @@
 use gpui::{App, Context, Window};
-use kg_domain::{PluginId, Slot};
+use kg_domain::PluginId;
 use kg_plugins::{PluginHost, Setting};
 
 use super::Kagan;
@@ -9,7 +9,6 @@ use super::general::{
     CHAT_LINKS_FLAG, COPY_ON_SELECT_FLAG, PLUGIN_STATUS_FLAG, TERMINAL_LINKS_FLAG, agents,
     branch_group, environment, flag_row, program_group, setup_guide_group,
 };
-use super::indexes;
 use super::installed;
 use super::plugins;
 use super::row::{Group, group};
@@ -111,21 +110,14 @@ fn section_groups(
         Category::Keyboard => super::keyboard::groups(kagan, window, cx),
         Category::Installed => {
             let mut out = vec![installed::group(kagan, window, cx)];
-            if kagan.settings.advanced {
-                out.push(indexes::group(kagan, cx));
-            }
             if let Some(suggested) = super::suggested::group(cx) {
                 out.push(suggested);
             }
-            let slots = Slot::ALL.map(|slot| super::slots::row(kagan, slot, window, cx));
-            out.extend([
-                group(
-                    "activity",
-                    "Activity",
-                    vec![flag_row(PLUGIN_STATUS_FLAG, plugin_status, window, cx)],
-                ),
-                group("slots", "Replace parts", slots.into()),
-            ]);
+            out.push(group(
+                "activity",
+                "Activity",
+                vec![flag_row(PLUGIN_STATUS_FLAG, plugin_status, window, cx)],
+            ));
             out
         }
         Category::Updates => vec![super::updates::group(kagan, window, cx)],

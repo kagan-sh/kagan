@@ -101,7 +101,6 @@ impl super::Store {
                     skills: row.get::<_, Json<_>>("skills")?.0,
                     error: None,
                     note: None,
-                    state: None,
                 })
             })?
             .collect::<Result<_, _>>()?;

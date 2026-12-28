@@ -1,5 +1,4 @@
-use crate::kagan::screen::state::Shown;
-use crate::kagan::screen::state::{Activation, Center};
+use crate::kagan::screen::state::{Activation, Center, Shown};
 use crate::kagan::{Kagan, ask_form, attention, question, right};
 use crate::theme::{SpaceStep, TypeScale as _, space};
 use crate::ui_observe::UiObserveExt as _;
@@ -8,7 +7,6 @@ use gpui::{
     AnyElement, App, Context, InteractiveElement as _, IntoElement, KeyDownEvent,
     ParentElement as _, StatefulInteractiveElement as _, Styled as _, Window, div, px,
 };
-use kg_domain::Slot;
 use kg_kit::component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex};
 
 use crate::HostClient;
@@ -29,12 +27,7 @@ struct PendingStrip {
 
 impl Kagan {
     fn center_web_panel_shown(&self) -> bool {
-        match self.screen.current() {
-            Center::Page(_) => true,
-            Center::Work(Shown::Chat(_)) => self.slots.replaced.mounted.contains_key(&Slot::Chat),
-            Center::Review(_) => self.slots.replaced.mounted.contains_key(&Slot::Review),
-            _ => false,
-        }
+        matches!(self.screen.current(), Center::Page(_))
     }
 
     fn pending_strip(&self, cx: &App) -> Option<PendingStrip> {

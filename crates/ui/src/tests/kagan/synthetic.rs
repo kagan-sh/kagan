@@ -3,9 +3,8 @@ use std::{cell::RefCell, path::PathBuf, rc::Rc};
 use gpui::TestAppContext;
 use kg_domain::{
     AutomationId, AutomationOp, EnvOp, EnvironmentSpec, Link, Op, OpError, OpResult, OptionChoice,
-    PluginId, PluginOp, PluginPreviewOp, PreferenceOp, ProgramOp, ProjectId, ProjectOp,
-    SavedPromptId, SavedPromptOp, Slot, SlotChoice, ThreadId, ThreadOp, TimeFlags, UI_PERSON_ONLY,
-    UpdateTarget,
+    PluginId, PluginOp, PreferenceOp, ProgramOp, ProjectId, ProjectOp, SavedPromptId,
+    SavedPromptOp, ThreadId, ThreadOp, TimeFlags, UI_PERSON_ONLY, UpdateTarget,
 };
 use serde_json::json;
 
@@ -90,10 +89,6 @@ fn core_person_only_ops() -> Vec<Op> {
             id: AutomationId("auto_missing".into()),
             confirmed: true,
         }),
-        Op::Preference(PreferenceOp::Set {
-            key: "slot.chat".into(),
-            value: json!("kagan"),
-        }),
     ]
 }
 
@@ -106,18 +101,6 @@ fn plugin_person_only_ops() -> Vec<Op> {
         }),
         Op::Plugin(PluginOp::Remove {
             id: PluginId("dev.missing".into()),
-            thread_id: None,
-        }),
-        Op::Plugin(PluginOp::Preview {
-            op: PluginPreviewOp::Start {
-                path: PathBuf::from("missing"),
-                thread_id: None,
-                interactive_approvals: false,
-            },
-        }),
-        Op::Plugin(PluginOp::Use {
-            slot: Slot::Chat,
-            id: SlotChoice::Plugin(PluginId("dev.missing".into())),
             thread_id: None,
         }),
     ]
@@ -204,11 +187,6 @@ fn synthetic_input_still_runs_operations_that_ask_nothing(cx: &mut TestAppContex
         Op::Preference(PreferenceOp::Set {
             key: "notify".into(),
             value: json!("asks"),
-        }),
-        Op::Plugin(PluginOp::Use {
-            slot: Slot::Chat,
-            id: SlotChoice::Kagan,
-            thread_id: None,
         }),
         Op::Thread(ThreadOp::Option {
             id: ThreadId("thr_missing".into()),

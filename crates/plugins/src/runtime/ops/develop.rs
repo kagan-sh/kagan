@@ -149,26 +149,17 @@ pub(in crate::runtime::ops) async fn remove(
         .await?;
     paused.commit();
     host.update(&mut (), |host, _| host.end_activation(&id));
-    let data = host.read(&()).plugin_data(&id);
-    let store_ids = crate::web_store::read_store_ids(&data);
     host.update(&mut (), |host, cx| {
         host.clear_runtime_failure(&id);
         host.unload(&id, cx);
-        // Drop native pages first. They stay in a UI global until the next frame, and until then
-        // `WebKit` refuses `remove_data_store` with `DataStoreInUse`.
-        host.drop_pages(&id, &store_ids);
+        host.drop_pages(&id);
         host.active.remove(&id);
         host.records.remove(&id);
         host.warnings.remove(&id);
         host.identities.remove(&id);
         cx.notify();
     });
-    // The native view and its frame mouse listener hold the store until the next draw. Refresh
-    // so they let go. A store that is still held keeps its `store.id` file.
-    host.refresh();
-    let cleared = crate::web_store::remove_web_stores_after_release(store_ids, host).await;
-    crate::web_store::clear_removed_stores(&data, &cleared.removed);
-    let mut warnings = cleared.warnings;
+    let mut warnings = Vec::new();
     if let Err(error) = super::rail::forget(host, &id).await {
         warnings.push(format!(
             "the plugin is removed, but its rail setting was not cleared: {error}"
@@ -226,7 +217,7 @@ pub(in crate::runtime::ops) async fn dev(
         )));
     }
     reload(host, installed.clone(), thread_id, requester).await?;
-    installed.source = crate::index::shown(&installed.source);
+    installed.source = crate::source::shown(&installed.source);
     Ok(OpResult::Plugins(vec![installed]))
 }
 
@@ -272,14 +263,6 @@ pub(in crate::runtime::ops) async fn reload(
     let grant = Grant::of(&fetched.discovered.manifest);
     let approved = approved(&record)?;
     if !grant.within(&approved) {
-        let workspace = host.workspace();
-        let preview = workspace.read(|workspace, _| workspace.is_preview())?;
-        if preview {
-            return Err(OpError::Invalid(format!(
-                "powers grew ({}); run kg plugin preview start again so the person can approve them",
-                grant.added(&approved).join(", ")
-            )));
-        }
         approve(
             host,
             thread_id.as_ref(),

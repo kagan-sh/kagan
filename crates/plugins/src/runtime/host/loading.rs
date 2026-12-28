@@ -6,7 +6,6 @@ use serde_json::Value;
 
 use super::engine::{Engine, LoadRequest, Started};
 use super::{Active, HostCx, Loaded, Loading, PluginHost, PluginHostHandle, failed_earlier};
-use crate::discover::Schema;
 use crate::jobs::Jobs;
 use crate::manifest::{self, Setting, Tool};
 
@@ -30,7 +29,7 @@ impl Active {
         Ok(())
     }
 
-    pub(super) fn tool(&self, name: &str) -> Option<(&Tool, &Schema)> {
+    pub(super) fn tool(&self, name: &str) -> Option<(&Tool, &Value)> {
         self.manifest
             .tools
             .iter()

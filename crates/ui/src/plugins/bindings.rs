@@ -7,8 +7,6 @@ use crate::kagan::actions::CONTEXT;
 use crate::plugin_notify::notify_entity;
 use crate::run_command::RunCommand;
 
-#[cfg(target_os = "macos")]
-use super::dispatch::dispatch_remove_store;
 use super::dispatch::{UiCommand, dispatch_sender, send};
 use super::keys::{sequence, window_keys};
 
@@ -58,7 +56,7 @@ pub(crate) fn init(cx: &mut App) {
     host.set_window_keys(window_keys(cx));
     let drop_dispatch = dispatch.clone();
     host.update(cx, |host, _| {
-        host.set_drop_pages(std::sync::Arc::new(move |plugin, _stores| {
+        host.set_drop_pages(std::sync::Arc::new(move |plugin| {
             send(&drop_dispatch, UiCommand::DropPages(plugin.clone()));
         }));
     });
@@ -70,14 +68,6 @@ pub(crate) fn init(cx: &mut App) {
     let open_dispatch = dispatch.clone();
     host.set_open_url(move |url| {
         send(&open_dispatch, UiCommand::OpenUrl(url.to_owned()));
-    });
-    let refresh_dispatch = dispatch.clone();
-    host.set_refresh(move || {
-        send(&refresh_dispatch, UiCommand::Refresh);
-    });
-    #[cfg(target_os = "macos")]
-    kg_plugins::set_store_remover(cx, move |id, done| {
-        dispatch_remove_store(&dispatch, id, done);
     });
     if cx.try_global::<PluginBindings>().is_some() {
         return;

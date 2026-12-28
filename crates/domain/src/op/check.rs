@@ -6,9 +6,9 @@ use super::env::{shell_name, variable_name, variable_value};
 use super::instructions::InstructionsOp;
 use super::text::{TEXT_MAX, carried_text, over_cap};
 use super::{
-    DiffOp, EVENTS_PAGE_MAX, EnvOp, EnvironmentOp, Op, PluginOp, PluginPreviewOp, PreviewOp,
-    ProgramOp, ProjectOp, SEARCH_LIMIT, SEARCH_TEXT_MAX, SavedPromptOp, SectionOp, SurfaceOp,
-    TERMINAL_COLS, TERMINAL_ROWS, TerminalOp, ThreadOp, TurnOp, UiOp, WindowOp,
+    DiffOp, EVENTS_PAGE_MAX, EnvOp, EnvironmentOp, Op, PluginOp, PreviewOp, ProgramOp, ProjectOp,
+    SEARCH_LIMIT, SEARCH_TEXT_MAX, SavedPromptOp, SectionOp, SurfaceOp, TERMINAL_COLS,
+    TERMINAL_ROWS, TerminalOp, ThreadOp, TurnOp, UiOp, WindowOp,
 };
 use crate::{
     ATTACHMENT_LIMIT, ATTACHMENT_MAX_BYTES, Attachment, Link, TITLE_MAX, saved_name, split_program,
@@ -643,11 +643,7 @@ fn plugin_thread(op: &PluginOp) -> Option<&ThreadId> {
         | PluginOp::Install { thread_id, .. }
         | PluginOp::Update { thread_id, .. }
         | PluginOp::Config { thread_id, .. }
-        | PluginOp::Use { thread_id, .. }
-        | PluginOp::Remove { thread_id, .. }
-        | PluginOp::Preview {
-            op: PluginPreviewOp::Start { thread_id, .. },
-        } => thread_id.as_ref(),
+        | PluginOp::Remove { thread_id, .. } => thread_id.as_ref(),
         PluginOp::Start
         | PluginOp::CancelInstall
         | PluginOp::New { .. }
@@ -657,11 +653,8 @@ fn plugin_thread(op: &PluginOp) -> Option<&ThreadId> {
         | PluginOp::Logs { .. }
         | PluginOp::Types { .. }
         | PluginOp::List
-        | PluginOp::Index { .. }
-        | PluginOp::Search { .. }
         | PluginOp::Enable { .. }
         | PluginOp::Disable { .. }
-        | PluginOp::Rail { .. }
-        | PluginOp::Preview { .. } => None,
+        | PluginOp::Rail { .. } => None,
     }
 }

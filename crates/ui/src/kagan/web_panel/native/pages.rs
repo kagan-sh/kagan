@@ -94,6 +94,7 @@ pub(in crate::kagan::web_panel) fn evaluate(
     })
 }
 
+#[cfg(test)]
 pub(in crate::kagan::web_panel) fn failure(slot: &str, cx: &App) -> Option<String> {
     let pages = cx.try_global::<Pages>()?;
     let held = pages.pages.iter().find(|page| page.key == slot)?;
@@ -136,7 +137,6 @@ pub(in crate::kagan::web_panel) fn page_holds_keyboard(
         .iter()
         .chain(kagan.screen.page())
         .chain(kagan.right.slots.iter())
-        .chain(kagan.slots.replaced.mounted.values())
         .any(|slot| {
             slot.plugin == *plugin
                 && slot.contribution == panel

@@ -3,17 +3,13 @@
     reason = "temporary W0-B allowlist: std::process::Command call sites are cleaned up in W1 and W2"
 )]
 mod browser;
-mod call;
-mod chat;
 mod commands;
 mod contract;
 mod contributions;
 mod diagnostics;
 mod engine;
-mod files;
 mod fs;
 mod host;
-mod index;
 mod install;
 mod jobs;
 mod manifest;
@@ -21,20 +17,17 @@ mod network;
 mod old_load;
 mod outdated;
 mod page;
-mod preview;
 mod programs;
 mod rail;
 mod runtime;
 mod safe_mode;
 mod schedule;
-mod script;
 mod secret;
 mod settings;
+mod share;
 mod sidecar;
 mod skills;
 mod status;
-#[cfg(target_os = "macos")]
-mod surface;
 
 use std::path::Path;
 use std::process::Command;
@@ -53,9 +46,8 @@ fn git_url(repo: &Path) -> String {
 use crate::manifest::Grant;
 
 use kg_domain::{
-    ConfigOp, EventKind, IndexOp, Op, OpError, OpResult, Plugin, PluginId, PluginOp, Project,
-    ProjectId, ProjectKind, Thread, ThreadId, ThreadOp, ThreadStatus, Timestamp, ToolOutcome,
-    Visibility,
+    ConfigOp, EventKind, Op, OpError, OpResult, Plugin, PluginId, PluginOp, Project, ProjectId,
+    ProjectKind, Thread, ThreadId, ThreadOp, ThreadStatus, Timestamp, ToolOutcome, Visibility,
 };
 
 const THREAD: &str = "thr_1";
@@ -66,7 +58,6 @@ const MAIN: &str = r#"
 import { next, reply, fail } from "kagan/jobs";
 import { pluginId, settings, context, onContextChanged } from "kagan/host";
 import { mkdir, readFile } from "fs/promises";
-import { join } from "path";
 
     (async () => {
       for (;;) {
@@ -78,7 +69,7 @@ import { join } from "path";
         } else if (job.name === "echo" && job.input.text === "data-dir") {
           Promise.resolve().then(async () => {
             if (!process.dataDir) throw new Error("process.dataDir is unset");
-            await mkdir(join(process.dataDir, "proof"));
+            await mkdir(process.dataDir + "/proof");
             reply(job.id, { text: process.dataDir });
           }).catch((error) => reply(job.id, { text: String(error), isError: true }));
         } else if (job.name === "echo" && job.input.text === "watch") {
@@ -165,7 +156,6 @@ fn plugin_record(root: &Path, id: PluginId, approved: Value) -> Plugin {
         skills: Vec::new(),
         error: None,
         note: None,
-        state: None,
     }
 }
 
@@ -265,13 +255,6 @@ fn open_kept_mode(
             }
         })
         .detach();
-    });
-    // Previews start a kagan from `kg`; a test has none, so a start fails at once instead.
-    cx.update(|cx| {
-        let host = cx.global::<PluginHostGlobal>().0.clone();
-        host.update(cx, |host, _| {
-            host.previews.exe = "/nonexistent/kagan-test-kg".into();
-        });
     });
     cx.update(|cx| cx.set_global(Opened { _data: keep }));
 }
@@ -800,73 +783,11 @@ fn git(dir: &Path, args: &[&str]) -> String {
     String::from_utf8(output.stdout).unwrap().trim().to_owned()
 }
 
-const FILES_MAIN: &str = r#"
-import { next, reply } from "kagan/jobs";
-import { read, list } from "kagan/files";
-
-    (async () => {
-      for (;;) {
-        const job = await next();
-        if (job.name !== "slice") continue;
-        const done = (value) => reply(job.id, { text: JSON.stringify(value) });
-        const failed = (error) => reply(job.id, { text: String(error), isError: true });
-        if (job.input.list) list(job.input.path).then(done, failed);
-        else read(job.input.path, { offset: job.input.offset, maxBytes: job.input.maxBytes }).then(done, failed);
-      }
-    })();
-
-"#;
-
-fn files_plugin(dir: &Path, folder: &str) {
-    let mut value = sample_manifest();
-    value["powers"]["read"] = json!([folder]);
-    value["tools"]
-        .as_array_mut()
-        .unwrap()
-        .push(json!({ "name": "slice", "description": "Read a range", "input": "schemas/any.json", "scope": "all" }));
-    write_plugin(dir, &value);
-    std::fs::write(dir.join("main.js"), FILES_MAIN).unwrap();
-}
-
-fn slice(cx: &mut TestAppContext, input: Value) -> OpResult {
-    await_op(
-        cx,
-        "slice",
-        Op::Thread(ThreadOp::CallTool {
-            id: thread(),
-            name: "slice".into(),
-            input,
-        }),
-    )
-    .unwrap()
-}
-
 struct Sweep(std::path::PathBuf);
 
 impl Drop for Sweep {
     fn drop(&mut self) {
         let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
-
-fn refused_read(cx: &mut TestAppContext, entry: &str) -> String {
-    let plugin = plugin_dir();
-    let mut value = sample_manifest();
-    value["powers"]["read"] = json!([entry]);
-    write_plugin(plugin.path(), &value);
-    let installing = plugin_op(cx, install(plugin.path().display().to_string(), None, None));
-    cx.foreground_executor()
-        .block_test(installing)
-        .unwrap_err()
-        .to_string()
-}
-
-struct Unlink(std::path::PathBuf);
-
-impl Drop for Unlink {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_file(&self.0);
-        let _ = std::fs::remove_dir(&self.0);
     }
 }
 
@@ -1508,14 +1429,11 @@ fn bundled_examples_pass_check() {
     assert_eq!(
         names,
         [
-            "chat",
             "cli",
             "header",
             "instruct",
             "panel",
-            "review",
             "schedule",
-            "sidebar",
             "status",
             "theme",
             "web-panel",
@@ -1717,83 +1635,6 @@ fn job_seen(cx: &mut TestAppContext, path: &Path, kind: &str) -> Value {
 
 fn installing_now(cx: &mut TestAppContext) -> Option<String> {
     cx.read(|cx| crate::PluginHost::global(cx).read(cx).installing())
-}
-
-struct Indexed {
-    source: String,
-    commit: String,
-    listed: String,
-    listed_path: std::path::PathBuf,
-    missing: String,
-    data: std::path::PathBuf,
-    _repos: [TempDir; 2],
-}
-
-fn indexed(cx: &mut TestAppContext) -> Indexed {
-    let plugin = tempfile::tempdir().unwrap();
-    git(plugin.path(), &["init", "--quiet", "--initial-branch=main"]);
-    write_plugin(&plugin.path().join("echo"), &sample_manifest());
-    git(plugin.path(), &["add", "."]);
-    git(plugin.path(), &["commit", "--quiet", "-m", "one"]);
-    let commit = git(plugin.path(), &["rev-parse", "HEAD"]);
-    let source = format!("git:{}@main", git_url(plugin.path()));
-    let index = tempfile::tempdir().unwrap();
-    git(index.path(), &["init", "--quiet", "--initial-branch=main"]);
-    std::fs::create_dir(index.path().join(".kagan")).unwrap();
-    std::fs::write(
-        index.path().join(".kagan/index.json"),
-        json!({
-            "schemaVersion": 1,
-            "name": "acme",
-            "plugins": [{ "name": "echo", "description": "Echoes text", "source": source, "plugin": "echo" }]
-        })
-        .to_string(),
-    )
-    .unwrap();
-    git(index.path(), &["add", "."]);
-    git(index.path(), &["commit", "--quiet", "-m", "index"]);
-    let listed = format!("git:{}@main", git_url(index.path()));
-    let listed_path = index.path().to_path_buf();
-    let missing = format!("git:file://{}@main", index.path().join("missing").display());
-    let data = tempfile::tempdir().unwrap();
-    std::fs::write(
-        data.path().join("indexes.json"),
-        json!([missing]).to_string(),
-    )
-    .unwrap();
-    let path = data.path().to_path_buf();
-    open_kept(cx, &path, data, &[]);
-    Indexed {
-        source,
-        commit,
-        listed,
-        listed_path,
-        missing,
-        data: path,
-        _repos: [plugin, index],
-    }
-}
-
-fn index_op(op: IndexOp) -> Op {
-    Op::Plugin(PluginOp::Index { op })
-}
-
-fn search(cx: &mut TestAppContext, text: &str) -> (Vec<kg_domain::Listing>, Vec<String>) {
-    let Ok(OpResult::Listings { listings, warnings }) =
-        run(cx, Op::Plugin(PluginOp::Search { text: text.into() }))
-    else {
-        panic!("search")
-    };
-    (listings, warnings)
-}
-
-fn local_index(dir: &Path, name: &str, plugins: &Value) {
-    std::fs::create_dir_all(dir.join(".kagan")).unwrap();
-    std::fs::write(
-        dir.join(".kagan/index.json"),
-        json!({ "schemaVersion": 1, "name": name, "plugins": plugins }).to_string(),
-    )
-    .unwrap();
 }
 
 const PAGE_PLUGIN: &str = "dev.test.page";

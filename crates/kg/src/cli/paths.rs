@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 
-use kg_domain::{BrowserOp, Op, OpError, PluginOp, PluginPreviewOp, is_git_source};
+use kg_domain::{BrowserOp, Op, OpError, PluginOp, is_git_source};
 
 pub(crate) fn absolute(mut op: Op) -> Result<Op, OpError> {
     let cwd = std::env::current_dir()?;
@@ -14,10 +14,7 @@ pub(crate) fn absolute(mut op: Op) -> Result<Op, OpError> {
             PluginOp::Check { path }
             | PluginOp::Share { path }
             | PluginOp::Dev { path, .. }
-            | PluginOp::Types { path }
-            | PluginOp::Preview {
-                op: PluginPreviewOp::Start { path, .. },
-            },
+            | PluginOp::Types { path },
         )
         | Op::Skill(kg_domain::SkillOp::Add { path, .. })
         | Op::Project(kg_domain::ProjectOp::Add { path })
@@ -31,14 +28,9 @@ pub(crate) fn absolute(mut op: Op) -> Result<Op, OpError> {
             let path = dir.get_or_insert_with(|| PathBuf::from(name.as_str()));
             anchor(path);
         }
-        Op::Plugin(
-            PluginOp::Install { source, .. }
-            | PluginOp::Index {
-                op:
-                    kg_domain::IndexOp::Add { location: source }
-                    | kg_domain::IndexOp::Remove { location: source },
-            },
-        ) if !is_git_source(source) && Path::new(source.as_str()).exists() => {
+        Op::Plugin(PluginOp::Install { source, .. })
+            if !is_git_source(source) && Path::new(source.as_str()).exists() =>
+        {
             let mut path = PathBuf::from(&*source);
             anchor(&mut path);
             *source = path

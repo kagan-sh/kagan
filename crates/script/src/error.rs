@@ -45,14 +45,7 @@ impl ScriptError {
 }
 
 pub(crate) fn module_message(specifier: &str) -> String {
-    if specifier.starts_with("gpui-") {
-        format!(
-            "cannot import module `{specifier}`. Made for kagan's old plugin UI. \
-             Update it to a version for kagan 0.27.0 or later."
-        )
-    } else {
-        format!("cannot import module `{specifier}`")
-    }
+    format!("cannot import module `{specifier}`")
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Error)]

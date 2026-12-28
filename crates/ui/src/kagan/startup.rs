@@ -187,14 +187,13 @@ impl Kagan {
     pub(super) fn left_side(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let shows = self.shows(cx);
         let tool = surface::tool_region(self, window, cx);
-        let threads = self.replaced_body(kg_domain::Slot::Threads, window, cx);
         let banner = self.needs_banner(cx);
         let activity = self.activity_strip(window, cx);
         self.sidebar.update(cx, |sidebar, cx| {
             sidebar::list(
                 sidebar,
                 &shows,
-                threads,
+                None,
                 tool,
                 sidebar::Shell { banner, activity },
                 window,
@@ -232,8 +231,6 @@ impl Kagan {
             &records.iter().map(|thread| thread.id.clone()).collect(),
             cx,
         );
-        self.wake_threads_plugin(cx);
-        self.wake_chat_plugin(cx);
         self.note_shown(cx);
         self.reconcile_setup_guide(cx);
         if matches!(self.screen.shown(), Shown::Nothing) {

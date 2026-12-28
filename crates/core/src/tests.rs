@@ -31,7 +31,6 @@ mod saved_program;
 mod saved_prompt;
 mod screen;
 mod search;
-mod seeded_preview;
 mod settings;
 mod skill;
 mod skill_names;
@@ -1944,7 +1943,6 @@ fn install_plugin(dir: &Path, enabled: bool) {
             skills: vec!["skills/demo".into()],
             error: None,
             note: None,
-            state: None,
         })
         .unwrap();
 }
@@ -2146,7 +2144,6 @@ fn plugin(id: &str, root: &Path, source: &str, commit: Option<&str>, approved: &
         skills: Vec::new(),
         error: None,
         note: None,
-        state: None,
     }
 }
 
@@ -2402,7 +2399,6 @@ async fn folder_plugin_fixture(cx: &mut TestAppContext) -> Fixture {
                 skills: Vec::new(),
                 error: None,
                 note: None,
-                state: None,
             })
             .unwrap();
     })

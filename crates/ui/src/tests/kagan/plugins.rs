@@ -1,18 +1,15 @@
-use crate::kagan::web_panel::frame;
 use crate::kagan::{Kagan, review_read};
 use crate::tests::kagan::open_settings;
 use std::path::Path;
 
 use gpui::{AnyWindowHandle, AppContext as _, ElementId, Entity, TestAppContext, px, size};
 use kg_core::Workspace;
-use kg_domain::{
-    Op, OpResult, PluginId, PluginOp, Project, ProjectId, Run, ThreadId, UiOp, Visibility,
-};
+use kg_domain::{Op, OpResult, PluginId, PluginOp, Project, ProjectId, Run, ThreadId, Visibility};
 
 use super::{
-    approvals_waiting, click, focused_of, git, host_safe_mode_then, host_then, label,
-    observed_label, open, open_surface, plugin_log, preview_host_then, run_in_project, run_op,
-    run_shell, run_thread, shell, show_panels, shows, terminal_run, value_of, wait_until,
+    approvals_waiting, click, focused_of, git, host_then, label, observed_label, open,
+    open_surface, plugin_log, run_in_project, run_op, run_shell, run_thread, shell, show_panels,
+    shows, terminal_run, value_of, wait_until,
 };
 use crate::tests::plugin::{insert_plugin, install_plugin, plugin};
 
@@ -75,35 +72,26 @@ fn install_starter(cx: &mut TestAppContext, folder: &Path) {
 
 // The test window cannot build a real page, so the starter's Count control is driven through a
 // fake page; the generated HTML and script are checked by `create_starter`.
-fn click_starter_count(cx: &mut TestAppContext, window: AnyWindowHandle, id: &PluginId) {
-    let slot = "panel-dev.kagan.counter-lab-hello";
-    let page = crate::kagan::web_panel::fake_page("dev.kagan.counter-lab", "hello");
-    page.controls(vec![crate::kagan::web_panel::FakeControl::new(
-        "button", "Count",
-    )]);
-    cx.update(|cx| crate::kagan::testing_page(id, "hello", "ui/index.html", slot, true, cx));
-    cx.update_window(window, |_, window, cx| {
-        crate::ui_dispatch::render_frame(window, cx);
-    })
-    .unwrap();
-    let node = frame::node_id(slot);
-    let clicked = run_op(
-        cx,
-        Op::Ui(UiOp::Click {
-            element_id: format!("{node}/1"),
-            within: None,
-            window: 0,
-        }),
-    );
-    assert_eq!(clicked, OpResult::Done);
-    assert_eq!(page.clicked(), vec![1]);
+
+pub(in crate::tests) fn reload_plugin(cx: &mut TestAppContext, id: &PluginId) {
+    let reload = cx.update(|cx| {
+        Workspace::dispatch(
+            Op::Plugin(PluginOp::Reload {
+                id: id.clone(),
+                thread_id: None,
+            }),
+            cx,
+        )
+    });
+    cx.foreground_executor().block_test(reload).unwrap();
+    cx.run_until_parked();
 }
 
 #[gpui::test]
-fn a_generated_plugin_button_is_installed_found_clicked_and_checked_after_a_reload(
+fn a_generated_plugin_button_is_installed_found_and_checked_after_a_reload(
     cx: &mut TestAppContext,
 ) {
-    let (_kagan, window, data) = open_preview_with_plugins_then(cx, |_| {});
+    let (_kagan, window, data) = open_with_plugins_then(cx, |_| {});
     cx.run_until_parked();
     let folder = data.path().join("counter-lab");
     let id = create_starter(cx, &folder);
@@ -119,23 +107,11 @@ fn a_generated_plugin_button_is_installed_found_clicked_and_checked_after_a_relo
         kg_plugins::PluginHost::global(cx).update(cx, |host, cx| host.load_plugin(&id, cx))
     });
     cx.foreground_executor().block_test(load).unwrap();
-    click_starter_count(cx, window, &id);
 
-    let reload = cx.update(|cx| {
-        Workspace::dispatch(
-            Op::Plugin(PluginOp::Reload {
-                id: id.clone(),
-                thread_id: None,
-            }),
-            cx,
-        )
-    });
-    cx.foreground_executor().block_test(reload).unwrap();
-    cx.run_until_parked();
+    reload_plugin(cx, &id);
     wait_until(cx, |cx| {
         shows(cx, window, "panel-dev.kagan.counter-lab-hello-body")
     });
-    click_starter_count(cx, window, &id);
 
     // The starter's command runs from the shell, and writes to the log `kg plugin logs` reads.
     let ran = run_op(
@@ -536,23 +512,6 @@ pub(in crate::tests) fn open_with_plugins_then(
     install: impl FnOnce(&Path),
 ) -> (Entity<Kagan>, AnyWindowHandle, tempfile::TempDir) {
     let data = host_then(cx, install);
-    open_with_host(cx, data)
-}
-
-pub(in crate::tests) fn open_preview_with_plugins_then(
-    cx: &mut TestAppContext,
-    install: impl FnOnce(&Path),
-) -> (Entity<Kagan>, AnyWindowHandle, tempfile::TempDir) {
-    let data = preview_host_then(cx, install);
-    open_with_host(cx, data)
-}
-
-/// Opens the window with safe mode forced for this run, after `install` has written the plugins.
-pub(in crate::tests) fn open_with_plugins_safe_mode_then(
-    cx: &mut TestAppContext,
-    install: impl FnOnce(&Path),
-) -> (Entity<Kagan>, AnyWindowHandle, tempfile::TempDir) {
-    let data = host_safe_mode_then(cx, install);
     open_with_host(cx, data)
 }
 

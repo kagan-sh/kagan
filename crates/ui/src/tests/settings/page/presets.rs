@@ -24,8 +24,7 @@ fn write_layout_files(data: &Path) {
             "sidebar": { "defaultOpen": true, "width": 220, "compactRows": true },
             "drawer": { "defaultOpen": true, "width": 360 },
             "activityStrip": { "visible": false, "pluginStatus": false },
-            "density": "compact",
-            "slots": { "threads": "dev.example.missing" }
+            "density": "compact"
         }"#,
     )
     .unwrap();
@@ -53,7 +52,7 @@ fn wait_for_density(cx: &mut TestAppContext, density: Density) {
 }
 
 #[gpui::test]
-fn choosing_a_layout_preset_applies_widths_visibility_density_and_slots(cx: &mut TestAppContext) {
+fn choosing_a_layout_preset_applies_widths_visibility_and_density(cx: &mut TestAppContext) {
     let (kagan, window, data) = open(cx);
     cx.simulate_window_resize(window, size(px(1400.), px(900.)));
     cx.run_until_parked();
@@ -84,7 +83,6 @@ fn choosing_a_layout_preset_applies_widths_visibility_density_and_slots(cx: &mut
             ("activity-strip-visible", json!(false)),
             ("plugin-status", json!(false)),
             ("density", json!("compact")),
-            ("slot.threads", json!("kagan")),
         ],
     );
     wait_until(cx, |cx| {
@@ -124,7 +122,6 @@ fn choosing_a_layout_preset_applies_widths_visibility_density_and_slots(cx: &mut
             ("activity-strip-visible", json!(true)),
             ("plugin-status", json!(true)),
             ("density", json!("default")),
-            ("slot.threads", json!("kagan")),
         ],
     );
     wait_for_density(cx, Density::Default);

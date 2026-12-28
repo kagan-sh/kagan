@@ -1,5 +1,5 @@
 use super::{LayoutDensity, LayoutPreset, LayoutPresetError, MAX_LAYOUT_BYTES};
-use crate::{PluginId, Slot, SlotChoice, prefs};
+use crate::prefs;
 
 #[test]
 fn an_empty_object_keeps_the_built_in_layout() {
@@ -14,9 +14,6 @@ fn an_empty_object_keeps_the_built_in_layout() {
     assert!(preset.activity_strip.plugin_status);
     assert_eq!(preset.density, LayoutDensity::Comfortable);
     assert_eq!(preset.density.preference(), "default");
-    for slot in Slot::ALL {
-        assert_eq!(preset.slot_choice(slot, |_| true), SlotChoice::Kagan);
-    }
 }
 
 #[test]
@@ -27,12 +24,7 @@ fn named_fields_parse_with_their_defaults_and_values() {
             "sidebar": { "defaultOpen": false, "width": 300, "compactRows": true },
             "drawer": { "defaultOpen": true, "width": 420 },
             "activityStrip": { "visible": false, "pluginStatus": false },
-            "density": "spacious",
-            "slots": {
-                "threads": "dev.example.list",
-                "review": "kagan",
-                "chat": "dev.example.chat"
-            }
+            "density": "spacious"
         }"#,
     )
     .unwrap();
@@ -46,15 +38,6 @@ fn named_fields_parse_with_their_defaults_and_values() {
     assert!(!preset.activity_strip.plugin_status);
     assert_eq!(preset.density, LayoutDensity::Spacious);
     assert_eq!(preset.density.preference(), "roomy");
-    assert_eq!(
-        preset.slots.threads,
-        Some(SlotChoice::Plugin(PluginId("dev.example.list".into())))
-    );
-    assert_eq!(preset.slots.review, Some(SlotChoice::Kagan));
-    assert_eq!(
-        preset.slots.chat,
-        Some(SlotChoice::Plugin(PluginId("dev.example.chat".into())))
-    );
 }
 
 #[test]
@@ -82,7 +65,6 @@ fn unknown_fields_are_rejected_everywhere() {
         r#"{"sidebar": {"unknown": true}}"#,
         r#"{"drawer": {"width": 300, "extra": 1}}"#,
         r#"{"activityStrip": {"extra": true}}"#,
-        r#"{"slots": {"other": "kagan"}}"#,
     ] {
         let error = LayoutPreset::parse(source.as_bytes()).unwrap_err();
         assert!(
@@ -93,44 +75,12 @@ fn unknown_fields_are_rejected_everywhere() {
 }
 
 #[test]
-fn an_unknown_density_or_slot_choice_is_rejected() {
+fn an_unknown_density_is_rejected() {
     assert!(LayoutPreset::parse(br#"{"density": "roomy"}"#).is_err());
-    assert!(LayoutPreset::parse(br#"{"slots": {"threads": "Not A Plugin"}}"#).is_err());
 }
 
 #[test]
-fn missing_slot_plugins_fall_back_to_the_built_in() {
-    let preset = LayoutPreset::parse(
-        br#"{
-            "slots": {
-                "threads": "dev.example.missing",
-                "review": "dev.example.review"
-            }
-        }"#,
-    )
-    .unwrap();
-    assert_eq!(
-        preset.slot_choice(Slot::Threads, |_| false),
-        SlotChoice::Kagan
-    );
-    assert_eq!(
-        preset.slot_choice(Slot::Threads, |id| id.0 == "dev.example.missing"),
-        SlotChoice::Plugin(PluginId("dev.example.missing".into()))
-    );
-    assert_eq!(
-        preset.slot_choice(Slot::Review, |id| id.0 == "dev.example.review"),
-        SlotChoice::Plugin(PluginId("dev.example.review".into()))
-    );
-    assert_eq!(
-        preset.slot_choice(Slot::Review, |id| id.0 == "dev.example.missing"),
-        SlotChoice::Kagan,
-        "a different plugin cannot fill the review slot"
-    );
-    assert_eq!(
-        preset.slot_choice(Slot::Chat, |_| true),
-        SlotChoice::Kagan,
-        "a missing chat slot falls back to the built-in"
-    );
+fn a_blank_name_uses_the_file_id() {
     let display = LayoutPreset::parse(br#"{"name": "  "}"#).unwrap();
     assert_eq!(display.display_name("quiet"), "quiet");
 }

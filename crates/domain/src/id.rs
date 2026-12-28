@@ -32,8 +32,7 @@ ids!(
     PendingInteractionId,
     PluginId,
     AutomationId,
-    SavedPromptId,
-    PreviewId
+    SavedPromptId
 );
 
 impl ProjectId {

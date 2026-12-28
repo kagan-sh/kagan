@@ -106,7 +106,6 @@ impl Kagan {
         self.focus_review(window, cx);
         self.load_viewed_marks(cx);
         self.sync_panels_keeping_widths(window, cx);
-        self.slots.replaced.forget_review();
         self.refresh_review(cx);
         cx.notify();
     }
@@ -146,7 +145,6 @@ impl Kagan {
     }
 
     pub(in crate::kagan) fn refresh_review(&mut self, cx: &mut Context<Self>) {
-        self.deliver_review(cx);
         let base = self.changes.base.clone();
         let rev = self.changes.rev.clone();
         let Some(review) = self.screen.review_mut() else {

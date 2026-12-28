@@ -1,7 +1,6 @@
 use std::collections::BTreeSet;
 use std::path::Path;
 
-use kg_domain::PluginId;
 use serde::{Deserialize, Serialize};
 
 pub(crate) const LOCAL_FETCH_CAP: usize = 8;
@@ -20,7 +19,6 @@ pub(crate) struct Powers {
     pub(crate) read: Vec<String>,
     #[serde(default, rename = "openUrl")]
     pub(crate) open_url: bool,
-    pub(crate) calls: BTreeSet<PluginId>,
     pub(crate) sidecar: Vec<Sidecar>,
 }
 
@@ -48,7 +46,6 @@ impl Powers {
             && (!self.clipboard.write || approved.clipboard.write)
             && (!self.open_url || approved.open_url)
             && self.areas.is_subset(&approved.areas)
-            && self.calls.is_subset(&approved.calls)
             && self.read.iter().all(|entry| approved.read.contains(entry))
     }
 }

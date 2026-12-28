@@ -176,16 +176,6 @@ fn dispatch_inner(
     if let Err(error) = kg_domain::check(&op) {
         return RuntimeTask::ready(Err(OpError::Invalid(error.to_string())));
     }
-    if let Op::Preference(kg_domain::PreferenceOp::Set { key, .. }) = &op
-        && requester.is_some()
-        && kg_domain::Slot::ALL
-            .iter()
-            .any(|slot| slot.preference() == key.as_str())
-    {
-        return RuntimeTask::ready(Err(OpError::Invalid(format!(
-            "{key} is set in Settings, or with kg plugin use, which asks a person"
-        ))));
-    }
     if let Op::Thread(kg_domain::ThreadOp::Run(run)) = &op {
         match handle.update(|workspace, _| workspace.reserve_preparing(&run.project_id)) {
             Ok(Ok(())) => {}

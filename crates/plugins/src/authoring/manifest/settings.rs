@@ -43,8 +43,6 @@ pub enum Setting {
         default: Option<String>,
         #[serde(default)]
         multiline: bool,
-        #[serde(default)]
-        schema: Option<Value>,
     },
     Boolean {
         title: String,
@@ -55,8 +53,6 @@ pub enum Setting {
         title: String,
         #[serde(default)]
         default: Option<serde_json::Number>,
-        #[serde(default)]
-        schema: Option<Value>,
     },
     Select {
         title: String,
@@ -106,13 +102,6 @@ impl Setting {
         }
     }
 
-    pub(crate) fn schema(&self) -> Option<&Value> {
-        match self {
-            Self::String { schema, .. } | Self::Number { schema, .. } => schema.as_ref(),
-            _ => None,
-        }
-    }
-
     pub(crate) fn default_value(&self) -> Value {
         match self {
             Self::String { default, .. } | Self::Select { default, .. } => default.clone().into(),
@@ -124,23 +113,4 @@ impl Setting {
             | Self::Secret { .. } => Value::Null,
         }
     }
-}
-
-/// `Some` for the first failure, or for a schema that does not compile; callers treat any `Some` as invalid.
-pub(crate) fn schema_failure(key: &str, setting: &Setting, value: &Value) -> Option<String> {
-    let schema = setting.schema()?;
-    let validator = match crate::schema::Validator::compile(schema) {
-        Ok(validator) => validator,
-        Err(error) => {
-            return Some(format!(
-                "setting {key} ({}) schema does not compile: {error}",
-                setting.title()
-            ));
-        }
-    };
-    let failure = validator.validate(value).err()?;
-    Some(format!(
-        "setting {key} ({}) does not match its schema: {failure}",
-        setting.title()
-    ))
 }

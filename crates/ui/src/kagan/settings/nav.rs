@@ -240,7 +240,6 @@ impl Kagan {
         self.settings.marked = None;
         // A recorder belongs to the Keyboard rows, so another section takes the keys back.
         self.stop_recording();
-        self.plugins.index_error = None;
         ThemeState::global(cx).update(cx, ThemeState::end_preview);
         self.forget_searches(window, cx);
         self.settings.scroll.set_offset(point(px(0.), px(0.)));

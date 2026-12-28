@@ -12,12 +12,6 @@ const into = encoder.encodeInto("a中中", target);
 const lone = [...encoder.encode("\ud800")].join(",");
 
 const decoder = new TextDecoder();
-const streamed = new TextDecoder("utf8");
-const parts = [
-  streamed.decode(bytes.subarray(0, 4), { stream: true }),
-  streamed.decode(bytes.subarray(4, 9), { stream: true }),
-  streamed.decode(bytes.subarray(9)),
-];
 let fatal;
 try {
   new TextDecoder("utf-8", { fatal: true }).decode(new Uint8Array([0xff]));
@@ -36,7 +30,6 @@ record([
   `${into.read}:${into.written}:${[...target].join(",")}`,
   lone,
   decoder.decode(bytes.buffer),
-  parts.join("/"),
   decoder.decode(new Uint8Array([0x61, 0xff, 0x62])),
   fatal,
   label,
@@ -56,7 +49,6 @@ fn text_encoder_and_decoder_follow_the_encoding_standard() {
         2:4:97,228,184,173|\
         239,191,189|\
         h\u{e9}\u{4e2d}\u{1f600}|\
-        h\u{e9}/\u{4e2d}/\u{1f600}|\
         a\u{fffd}b|\
         TypeError|\
         RangeError|\
@@ -69,24 +61,17 @@ fn standard_modules_execute_inside_the_script_host() {
     let (probe, records) = Probe::new();
     let source = r#"
 import { record } from "probe";
-import path from "path";
 import { createHash } from "crypto";
 
 const input = new TextEncoder().encode("shell");
 const digest = createHash("sha256").update(input).digest("hex");
-const url = new URL("https://example.com/a?b=1");
-record([
-  path.join("a", "b"),
-  url.hostname,
-  digest,
-].join("|"));
+record(digest);
 "#;
     let (_root, _script) = load(&[("main.js", source)], probe.modules(), limits()).expect("load");
-    let joined = format!("a{}b", std::path::MAIN_SEPARATOR);
-    let expected = format!(
-        "{joined}|example.com|ce635c4eabff5e4f56dba8fb1e39ca235530aa2b6b18533eef1af3862016c577"
+    assert_eq!(
+        &*records.borrow(),
+        &["ce635c4eabff5e4f56dba8fb1e39ca235530aa2b6b18533eef1af3862016c577"]
     );
-    assert_eq!(&*records.borrow(), &[expected]);
 }
 
 #[test]
@@ -177,91 +162,4 @@ fn crypto_supports_random_bytes_uuids_and_random_values() {
         super::support::EMPTY_SHA256_BASE64
     );
     assert_eq!(&*records.borrow(), &[expected]);
-}
-
-#[test]
-fn url_and_search_params_update_the_href() {
-    let (probe, records) = Probe::new();
-    let source = r#"
-import { record } from "probe";
-
-const url = new URL("https://example.com/a?b=1");
-url.searchParams.set("tkn", "a b");
-url.searchParams.append("x", "1");
-record([
-  url.hostname,
-  url.protocol,
-  url.port,
-  url.pathname,
-  url.search,
-  url.searchParams.get("tkn"),
-  url.searchParams.get("x"),
-  url.href,
-].join("|"));
-
-const relative = new URL("../c?d=2", "https://example.com/a/b/");
-record([relative.href, relative.pathname, relative.searchParams.get("d")].join("|"));
-"#;
-    let (_root, _script) = load(&[("main.js", source)], probe.modules(), limits()).expect("load");
-    assert_eq!(
-        &*records.borrow(),
-        &[
-            "example.com|https:||/a|?b=1&tkn=a+b&x=1|a b|1|https://example.com/a?b=1&tkn=a+b&x=1",
-            "https://example.com/a/c?d=2|/a/c|2",
-        ]
-    );
-}
-
-#[test]
-fn path_helpers_cover_join_normalize_and_basename() {
-    let (probe, records) = Probe::new();
-    let source = r#"
-import { record } from "probe";
-import path from "path";
-record([
-  path.join("a", "b"),
-  path.normalize("a/./b/../c"),
-  path.basename("/x/y.txt", ".txt"),
-  path.extname("y.txt"),
-  path.dirname("/x/y.txt"),
-  path.isAbsolute("/x"),
-].join("|"));
-"#;
-    let (_root, _script) = load(&[("main.js", source)], probe.modules(), limits()).expect("load");
-    let sep = std::path::MAIN_SEPARATOR;
-    let expected = format!("a{sep}b|a{sep}c|y|.txt|/x|true");
-    assert_eq!(&*records.borrow(), &[expected]);
-}
-
-#[test]
-fn path_helpers_treat_backslash_as_a_separator_only_on_windows() {
-    let (probe, records) = Probe::new();
-    let source = r#"
-import { record } from "probe";
-import path from "path";
-record([
-  path.dirname("a\\b.txt"),
-  path.basename("a\\b.txt"),
-].join("|"));
-"#;
-    let (_root, _script) = load(&[("main.js", source)], probe.modules(), limits()).expect("load");
-    let expected = if cfg!(windows) {
-        "a|b.txt"
-    } else {
-        r".|a\b.txt"
-    };
-    assert_eq!(&*records.borrow(), &[expected]);
-}
-
-#[test]
-fn url_host_setter_accepts_a_port() {
-    let (probe, records) = Probe::new();
-    let source = r#"
-import { record } from "probe";
-const url = new URL("https://example.com/a");
-url.host = "other.test:8443";
-record([url.hostname, url.port, url.host].join("|"));
-"#;
-    let (_root, _script) = load(&[("main.js", source)], probe.modules(), limits()).expect("load");
-    assert_eq!(&*records.borrow(), &["other.test|8443|other.test:8443"]);
 }

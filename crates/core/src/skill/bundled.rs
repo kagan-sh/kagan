@@ -33,10 +33,6 @@ pub(super) const BUNDLED: &[(&str, &[(&str, &str)])] = &[
                 include_str!("../../skills/kg-plugin-authoring/references/check.md"),
             ),
             (
-                "references/chat.md",
-                include_str!("../../skills/kg-plugin-authoring/references/chat.md"),
-            ),
-            (
                 "references/design-and-prototype.md",
                 include_str!("../../skills/kg-plugin-authoring/references/design-and-prototype.md"),
             ),

@@ -1,8 +1,8 @@
 use crate::kagan::dispatch;
 use gpui::actions;
 use gpui::{Entity, Subscription, Task};
-use kg_domain::{Listing, OutdatedPlugin, PluginId};
 use kg_domain::{Op, PluginOp, RailAction};
+use kg_domain::{OutdatedPlugin, PluginId};
 use kg_kit::component::input::InputState;
 
 pub(in crate::kagan) struct Updates {
@@ -19,13 +19,8 @@ pub(in crate::kagan) struct Plugins {
     pub(in crate::kagan) expanded: Option<PluginId>,
     pub(in crate::kagan) logs: Option<(PluginId, String)>,
     pub(in crate::kagan) focus: Option<PluginId>,
-    pub(in crate::kagan) index: Entity<InputState>,
-    pub(in crate::kagan) index_error: Option<String>,
-    pub(in crate::kagan) query: Entity<InputState>,
-    pub(in crate::kagan) found: Option<(Vec<Listing>, Vec<String>)>,
     pub(super) load: Task<()>,
     pub(super) ops: Vec<Task<()>>,
-    pub(super) _index_watch: Subscription,
     pub(super) _source_watch: Subscription,
 }
 
@@ -40,8 +35,6 @@ actions!(
         TogglePluginEnabled,
         TogglePluginDetails,
         ToggleInstallForm,
-        AddIndex,
-        SearchIndexes,
         CheckPluginUpdates,
         UpdateAllPlugins,
     ]

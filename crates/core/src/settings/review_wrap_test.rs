@@ -52,9 +52,6 @@ fn guide_names_every_preference() {
         );
         assert!(help.contains(key), "help missing {key}");
     }
-    for key in ["slot.threads", "slot.review"] {
-        assert!(guide.contains(&format!("`{key}`")), "guide missing {key}");
-    }
     for key in LAYOUT.iter().map(|(name, _)| *name) {
         assert!(
             guide.contains(&format!("`<window>.{key}`")),

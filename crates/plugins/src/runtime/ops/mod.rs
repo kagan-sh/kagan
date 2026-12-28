@@ -2,17 +2,15 @@ use std::path::PathBuf;
 
 use kg_core::Requester;
 use kg_domain::{
-    Op, OpError, OpResult, Plugin, PluginId, PluginOp, PreferenceOp, ProjectId, ProjectOp, Slot,
-    SlotChoice, ThreadId, ThreadOp, UpdateTarget,
+    Op, OpError, OpResult, Plugin, PluginId, PluginOp, ProjectId, ProjectOp, ThreadId, ThreadOp,
+    UpdateTarget,
 };
-use serde_json::Value;
 
 use crate::ask::ask;
 use crate::jobs::Job;
 use crate::runtime::host::PluginHostHandle;
 use crate::{PluginHost, Result};
 
-use approve::{choose, options};
 use config::config;
 use develop::{check, dev, disable, enable, logs, new, reload_enabled, remove, share, types};
 use install::install;
@@ -21,9 +19,7 @@ use update::{outdated, update, update_all};
 mod approve;
 mod config;
 mod develop;
-mod index;
 mod install;
-mod preview;
 mod rail;
 mod update;
 
@@ -52,7 +48,6 @@ pub(crate) async fn run(
             }
         }
         PluginOp::Logs { id, after, .. } => logs(host, id, after).await,
-        PluginOp::Preview { op } => preview::run(host, op, requester).await,
         PluginOp::Cli {
             name,
             command,
@@ -91,17 +86,10 @@ pub(crate) async fn run(
             ..
         } => update_all(host).await,
         PluginOp::Outdated => outdated(host).await,
-        PluginOp::Index { op } => index::run(host, op).await,
-        PluginOp::Search { text } => index::search(host, text).await,
         PluginOp::Enable { id } => enable(host, id).await,
         PluginOp::Disable { id } => disable(host, id).await,
         PluginOp::Rail { id, action } => rail::rail(host, id, action).await,
         PluginOp::Config { id, op, thread_id } => config(host, &id, op, thread_id, requester).await,
-        PluginOp::Use {
-            slot,
-            id,
-            thread_id,
-        } => use_slot(host, slot, id, thread_id, requester).await,
     }
 }
 
@@ -109,63 +97,13 @@ fn list(host: &PluginHost) -> Vec<Plugin> {
     let tool_notes = host.tool_notes();
     host.records
         .values()
-        .map(|record| {
-            let outdated = host.outdated.contains_key(&record.id);
-            Plugin {
-                error: host
-                    .outdated
-                    .get(&record.id)
-                    .cloned()
-                    .or_else(|| host.failure(&record.id)),
-                note: host.row_note(&record.id, &tool_notes),
-                state: outdated.then(|| "outdated".to_owned()),
-                source: crate::index::shown(&record.source),
-                ..record.clone()
-            }
+        .map(|record| Plugin {
+            error: host.failure(&record.id),
+            note: host.row_note(&record.id, &tool_notes),
+            source: crate::source::shown(&record.source),
+            ..record.clone()
         })
         .collect()
-}
-
-// A plugin fills a slot only when a person picks it: a request from a terminal or an agent asks.
-async fn use_slot(
-    host: &PluginHostHandle,
-    slot: Slot,
-    choice: SlotChoice,
-    thread_id: Option<ThreadId>,
-    requester: Option<Requester>,
-) -> Result<OpResult> {
-    if let SlotChoice::Plugin(id) = &choice {
-        let offered = crate::contributions(&()).is_ok_and(|list| {
-            list.iter()
-                .any(|(plugin, ui)| plugin == id && ui.replacement(slot).is_some())
-        });
-        if !offered {
-            return Err(OpError::Invalid(format!(
-                "{id} does not offer a {}; kg plugin list shows what each plugin offers",
-                slot.name()
-            )));
-        }
-        if requester.is_some() {
-            let question = format!("Let {id} draw the {}?", slot.name());
-            choose(
-                host,
-                thread_id.as_ref(),
-                requester,
-                question,
-                None,
-                options("Approve", kg_core::ConfirmRole::Primary),
-            )
-            .await?;
-        }
-    }
-    crate::runtime::dispatch_workspace(
-        host,
-        Op::Preference(PreferenceOp::Set {
-            key: slot.preference().to_owned(),
-            value: Value::String(choice.to_string()),
-        }),
-    )
-    .await
 }
 
 struct CliCall {

@@ -391,33 +391,6 @@ pub(crate) fn host_then(cx: &mut TestAppContext, install: impl FnOnce(&Path)) ->
     data
 }
 
-pub(crate) fn preview_host_then(
-    cx: &mut TestAppContext,
-    install: impl FnOnce(&Path),
-) -> tempfile::TempDir {
-    host_then(cx, |path| {
-        install(path);
-        let store = kg_store::Store::open(path.join("kagan.sqlite3")).unwrap();
-        store
-            .set_setting(
-                kg_domain::prefs::PREVIEW,
-                &serde_json::json!({"interactiveApprovals": true}),
-            )
-            .unwrap();
-    })
-}
-
-pub(crate) fn host_safe_mode_then(
-    cx: &mut TestAppContext,
-    install: impl FnOnce(&Path),
-) -> tempfile::TempDir {
-    let data = app_then(cx, install);
-    let workspace = cx.update(|cx| kg_core::Workspace::global(cx).handle());
-    let started = kg_plugins::init_safe_mode(workspace, test_runtime());
-    cx.foreground_executor().block_test(started).unwrap();
-    data
-}
-
 pub(in crate::tests) fn open_workspace(cx: &mut TestAppContext, data: &Path) {
     let background = cx.background_executor.clone();
     let ordered = cx.foreground_executor.to_send();

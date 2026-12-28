@@ -105,12 +105,6 @@ impl WorkspaceHandle {
         detail: Option<ApprovalDetail>,
         options: Vec<InteractionOption>,
     ) -> RuntimeTask<Result<String>> {
-        if self
-            .read(|workspace, _| workspace.blocks_approvals())
-            .unwrap_or(false)
-        {
-            return RuntimeTask::ready(Err(OpError::Invalid(NO_ONE_HERE.into())));
-        }
         if let Some(requester) = &requester {
             requester.waiting_for(&title);
         }
@@ -299,9 +293,6 @@ impl Workspace {
     }
 }
 
-/// What a question in a preview says: no one can see it there, so it is refused where it starts.
-pub const NO_ONE_HERE: &str = "this is a preview kagan; no one can answer here. Run this without KG_DATA_DIR and KG_SOCKET set";
-
 impl Workspace {
     // A restore or an archive changed the set the archived delete's question named, so the
     // question goes and the delete asks again with the words it now has.
@@ -333,9 +324,6 @@ pub(crate) async fn ask_archived_delete(
     requester: Option<Requester>,
     handle: &WorkspaceHandle,
 ) -> Result<DeleteAnswer> {
-    if handle.read(|workspace, _| workspace.blocks_approvals())? {
-        return Err(OpError::Invalid(NO_ONE_HERE.into()));
-    }
     let (id, asked) = standalone(
         handle,
         question,

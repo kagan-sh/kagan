@@ -34,7 +34,7 @@ Commands:
   window        The application menu and the window
   surface       Plugin surfaces in the window
   keymap        Keyboard shortcuts: built-in ones and plugin commands
-  preference    Read or save a preference: confirm-archive, agent-integration, allow-native-subagents, default-acp-mode, notify, plugin-status, plugin-safe-mode, update-check, branch-prefix, font-ui, font-terminal, terminal-copy-on-select, terminal-links-browser, chat-links-browser, density, setup-guide, sidebar-order, sidebar-hide-empty-projects, sidebar-unread-first, sidebar-compact-rows, drawer-default-open, activity-strip-visible, delete-archived, delete-archived-days, terminal-font-size, review-viewed, rail-hidden, slot.threads, slot.review and slot.chat (set from the window or with kg plugin use), or one window's `<window>.left-sidebar`, `<window>.left-width`, `<window>.right-width`, `<window>.review-wrap` and `<window>.review-split`, where `<window>` is a window id such as main
+  preference    Read or save a preference: confirm-archive, agent-integration, allow-native-subagents, default-acp-mode, notify, plugin-status, plugin-safe-mode, update-check, branch-prefix, font-ui, font-terminal, terminal-copy-on-select, terminal-links-browser, chat-links-browser, density, setup-guide, sidebar-order, sidebar-hide-empty-projects, sidebar-unread-first, sidebar-compact-rows, drawer-default-open, activity-strip-visible, delete-archived, delete-archived-days, terminal-font-size, review-viewed, rail-hidden, or one window's `<window>.left-sidebar`, `<window>.left-width`, `<window>.right-width`, `<window>.review-wrap` and `<window>.review-split`, where `<window>` is a window id such as main
   instructions  Agent rules: the global rules, or one project's, that a thread's program is told
   ui            Native window for QA and agents
   notify        System notifications
@@ -2556,21 +2556,17 @@ Commands:
   share           Check a committed, pushed plugin and print its index entry and install line
   reload          Reload installed code, asking a person about new powers
   dev             Watch an installed local plugin and reload on changes
-  preview         Run a local plugin in a hidden kagan of its own, so this window stays free
   logs            Read plugin logs
   types           Write declarations for this version
   list            Installed plugins
   remove          Remove an installed plugin
-  install         Install from `git:<url>@<ref>`, a local folder, or a plugin name an index lists
+  install         Install from `git:<url>@<ref>` or a local folder
   update          Update to the latest commit: one plugin, or every git plugin with --all
   outdated        Git plugins whose pinned ref now names a newer commit
-  index           The plugin indexes searched by name, in order
-  search          Plugins the indexes list whose name or description holds the text
   enable          Enable a plugin
   disable         Disable a plugin
   rail            Hide a plugin's doors from the shelf, or show them again. The plugin keeps working
   config          Read or change a plugin setting
-  use             Fill a slot with a plugin that offers it. `kagan` is the built-in
   help            Print this message or the help of the given subcommand(s)
 
 Options:
@@ -2728,76 +2724,6 @@ Options:
           Print help
 ```
 
-## `kg plugin preview`
-
-```text
-Run a local plugin in a hidden kagan of its own, so this window stays free
-
-Usage: kg plugin preview <COMMAND>
-
-Commands:
-  start  Start a hidden kagan with a local plugin. The person approves it in their own window
-  stop   Stop a preview and remove its folder
-  list   Running previews
-  help   Print this message or the help of the given subcommand(s)
-
-Options:
-  -h, --help
-          Print help
-```
-
-## `kg plugin preview start`
-
-```text
-Start a hidden kagan with a local plugin. The person approves it in their own window
-
-Usage: kg plugin preview start [OPTIONS] [PATH]
-
-Arguments:
-  [PATH]
-          [default: .]
-
-Options:
-      --thread-id <THREAD_ID>
-          The thread that asks. A second start for the same plugin on this thread replaces the first
-          
-          [env: KG_THREAD_ID=]
-
-      --interactive-approvals
-          Allow interactive approvals inside the preview window instead of failing with `NO_ONE_HERE`
-
-  -h, --help
-          Print help
-```
-
-## `kg plugin preview stop`
-
-```text
-Stop a preview and remove its folder
-
-Usage: kg plugin preview stop <ID>
-
-Arguments:
-  <ID>
-          
-
-Options:
-  -h, --help
-          Print help
-```
-
-## `kg plugin preview list`
-
-```text
-Running previews
-
-Usage: kg plugin preview list
-
-Options:
-  -h, --help
-          Print help
-```
-
 ## `kg plugin logs`
 
 ```text
@@ -2869,7 +2795,7 @@ Options:
 ## `kg plugin install`
 
 ```text
-Install from `git:<url>@<ref>`, a local folder, or a plugin name an index lists
+Install from `git:<url>@<ref>` or a local folder
 
 Usage: kg plugin install [OPTIONS] <SOURCE>
 
@@ -2920,84 +2846,6 @@ Options:
 Git plugins whose pinned ref now names a newer commit
 
 Usage: kg plugin outdated
-
-Options:
-  -h, --help
-          Print help
-```
-
-## `kg plugin index`
-
-```text
-The plugin indexes searched by name, in order
-
-Usage: kg plugin index <COMMAND>
-
-Commands:
-  add     Add an index: `git:<url>@<ref>`, or a file or folder on this computer
-  list    The indexes, first searched first
-  remove  Remove an index
-  help    Print this message or the help of the given subcommand(s)
-
-Options:
-  -h, --help
-          Print help
-```
-
-## `kg plugin index add`
-
-```text
-Add an index: `git:<url>@<ref>`, or a file or folder on this computer
-
-Usage: kg plugin index add <LOCATION>
-
-Arguments:
-  <LOCATION>
-          
-
-Options:
-  -h, --help
-          Print help
-```
-
-## `kg plugin index list`
-
-```text
-The indexes, first searched first
-
-Usage: kg plugin index list
-
-Options:
-  -h, --help
-          Print help
-```
-
-## `kg plugin index remove`
-
-```text
-Remove an index
-
-Usage: kg plugin index remove <LOCATION>
-
-Arguments:
-  <LOCATION>
-          
-
-Options:
-  -h, --help
-          Print help
-```
-
-## `kg plugin search`
-
-```text
-Plugins the indexes list whose name or description holds the text
-
-Usage: kg plugin search [TEXT]
-
-Arguments:
-  [TEXT]
-          [default: ""]
 
 Options:
   -h, --help
@@ -3129,30 +2977,6 @@ Arguments:
           
 
 Options:
-  -h, --help
-          Print help
-```
-
-## `kg plugin use`
-
-```text
-Fill a slot with a plugin that offers it. `kagan` is the built-in
-
-Usage: kg plugin use [OPTIONS] <SLOT> <ID>
-
-Arguments:
-  <SLOT>
-          [possible values: threads, review, chat]
-
-  <ID>
-          A plugin id, or `kagan`
-
-Options:
-      --thread-id <THREAD_ID>
-          The thread where a person approves the choice
-          
-          [env: KG_THREAD_ID=]
-
   -h, --help
           Print help
 ```
@@ -4394,7 +4218,7 @@ Options:
 ## `kg preference`
 
 ```text
-Read or save a preference: confirm-archive, agent-integration, allow-native-subagents, default-acp-mode, notify, plugin-status, plugin-safe-mode, update-check, branch-prefix, font-ui, font-terminal, terminal-copy-on-select, terminal-links-browser, chat-links-browser, density, setup-guide, sidebar-order, sidebar-hide-empty-projects, sidebar-unread-first, sidebar-compact-rows, drawer-default-open, activity-strip-visible, delete-archived, delete-archived-days, terminal-font-size, review-viewed, rail-hidden, slot.threads, slot.review and slot.chat (set from the window or with kg plugin use), or one window's `<window>.left-sidebar`, `<window>.left-width`, `<window>.right-width`, `<window>.review-wrap` and `<window>.review-split`, where `<window>` is a window id such as main
+Read or save a preference: confirm-archive, agent-integration, allow-native-subagents, default-acp-mode, notify, plugin-status, plugin-safe-mode, update-check, branch-prefix, font-ui, font-terminal, terminal-copy-on-select, terminal-links-browser, chat-links-browser, density, setup-guide, sidebar-order, sidebar-hide-empty-projects, sidebar-unread-first, sidebar-compact-rows, drawer-default-open, activity-strip-visible, delete-archived, delete-archived-days, terminal-font-size, review-viewed, rail-hidden, or one window's `<window>.left-sidebar`, `<window>.left-width`, `<window>.right-width`, `<window>.review-wrap` and `<window>.review-split`, where `<window>` is a window id such as main
 
 Usage: kg preference [OPTIONS] <COMMAND>
 

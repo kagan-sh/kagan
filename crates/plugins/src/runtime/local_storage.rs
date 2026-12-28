@@ -8,9 +8,9 @@ use std::sync::Arc;
 use kg_domain::PluginId;
 use kg_script::{HostGlobal, HostModules};
 
-use crate::files::Root;
 use crate::module::{HostError, HostValue};
 use crate::runtime::atomic::write_atomic;
+use crate::runtime::fs::roots::Root;
 use crate::runtime::tasks::with_live;
 
 const FILE: &str = ".local-storage.json";
@@ -218,8 +218,8 @@ pub(crate) fn install(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::files;
     use crate::runtime::atomic::AtomicStage;
+    use crate::runtime::fs::roots as files;
 
     #[test]
     fn a_write_error_removes_the_temp_file() {

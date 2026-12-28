@@ -1,13 +1,12 @@
 mod approval;
 mod clock;
-mod data;
-mod events;
-pub use data::{seed_preview, seed_preview_interactive};
 #[cfg(any(test, feature = "test"))]
 #[path = "tests/compat/mod.rs"]
 pub(crate) mod compat;
+mod data;
 mod drivers;
 pub(crate) mod entity;
+mod events;
 pub(crate) mod handle;
 mod keymap;
 pub(crate) mod model;
@@ -16,14 +15,13 @@ mod programs;
 mod questions;
 pub(crate) mod refresh;
 pub(crate) mod reload;
-pub(crate) mod waiting;
-pub use questions::NO_ONE_HERE;
 mod screens;
 mod state;
+pub(crate) mod waiting;
 
 pub(crate) use crate::Requester;
 pub(crate) use crate::bus::WorkspaceEvent;
-pub(crate) use data::{PreviewMode, open_data, preview_mode};
+pub(crate) use data::open_data;
 pub(crate) use drivers::drive;
 pub use model::{
     ConfirmRole, EventSubscription, PluginDispatch, PluginRequest, UiDispatch, Workspace,

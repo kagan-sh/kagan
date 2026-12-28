@@ -69,6 +69,42 @@ pub(crate) struct Fetched {
     staging: Option<(TempDir, PathBuf)>,
 }
 
+/// A source location as people and agents see it: a `git:` address without a password.
+#[must_use]
+pub fn shown(location: &str) -> String {
+    match Source::parse(location) {
+        Ok(Source::Git { url, reference }) => format!("{GIT_SOURCE}{}@{reference}", public(&url)),
+        _ => location.to_owned(),
+    }
+}
+
+/// What an approval card says about where code comes from.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Origin {
+    pub(crate) source: String,
+    pub(crate) path: Option<String>,
+    pub(crate) caution: Option<String>,
+}
+
+pub(crate) fn origin(source: &str, root: &Path, commit: Option<&str>) -> Origin {
+    match Source::parse(source) {
+        Ok(Source::Git { url, reference }) => Origin {
+            source: format!(
+                "From {} at {reference}, commit {}.",
+                public(&url),
+                commit.unwrap_or_default()
+            ),
+            path: None,
+            caution: None,
+        },
+        _ => Origin {
+            source: "From a folder on this computer.".into(),
+            path: Some(root.display().to_string()),
+            caution: Some("A folder on this computer is not pinned to a commit.".into()),
+        },
+    }
+}
+
 /// `url` without a password or http user name; an ssh user such as `git` is part of the address.
 pub(crate) fn public(url: &str) -> String {
     match url::Url::parse(url) {
@@ -165,36 +201,6 @@ pub(crate) fn clone(
         "{} has no ref {reference}",
         public(url)
     )))
-}
-
-pub(crate) fn remote_tags(url: &str, stop: &async_channel::Receiver<()>) -> Result<Vec<String>> {
-    let ssh_timeout = remote_rules(url)?;
-    let listing = git_with_ssh(
-        None,
-        [
-            OsStr::new("ls-remote"),
-            OsStr::new("--tags"),
-            OsStr::new("--"),
-            OsStr::new(url),
-        ],
-        stop,
-        ssh_timeout,
-    )?;
-    let mut tags = Vec::new();
-    for line in listing.lines() {
-        let Some((_, name)) = line.split_once('\t') else {
-            continue;
-        };
-        let Some(tag) = name.strip_prefix("refs/tags/") else {
-            continue;
-        };
-        if !tag.ends_with("^{}") {
-            tags.push(tag.to_owned());
-        }
-    }
-    tags.sort();
-    tags.dedup();
-    Ok(tags)
 }
 
 /// What a remote says a plugin's ref names now, or that the ref is a commit kagan pinned.
