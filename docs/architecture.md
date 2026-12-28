@@ -16,6 +16,7 @@ Normal dependencies; `crate-boundaries` checks dev-dependencies separately too. 
 
 ```text
 kg ──► kg-core, kg-domain, kg-kit, kg-plugins, kg-process, kg-protocol, kg-ui
+kg-client ──► kg-domain, kg-protocol
 kg-ui ──► kg-core, kg-domain, kg-kit, kg-plugins, kg-webview
 kg-plugins ──► kg-core, kg-domain, kg-process, kg-script
 kg-script ──►
@@ -29,7 +30,7 @@ kg-webview ──► kg-kit
 kg-kit ──►
 ```
 
-`kg-ui`'s default `desktop` feature enables its optional `kg-plugins` and `kg-webview` dependencies; building it with `--no-default-features` compiles the window without those desktop stacks. `kg-domain`, `kg-store`, `kg-core` and `kg-protocol` declare `#![forbid(unsafe_code)]`.
+`kg-ui`'s default `desktop` feature enables its optional `kg-plugins` and `kg-webview` dependencies; building it with `--no-default-features` compiles the window without those desktop stacks. `kg-domain`, `kg-store`, `kg-core`, `kg-protocol` and `kg-client` declare `#![forbid(unsafe_code)]`.
 
 Each crate's public items are declared in its `src/lib.rs` (`kg` is `crates/kg/src/main.rs`). Read that file, not a copy here: the workspace lint `unreachable_pub` warns on a `pub` item that no other crate can reach.
 

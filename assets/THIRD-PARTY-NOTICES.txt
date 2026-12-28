@@ -1,5 +1,5 @@
 Third-party notices for the kg binary.
-cargo-lock 916d0479a874d2c8df36ad671f4d654b58aff89ca44a6edc18d66ea3b4d70cb4
+cargo-lock f3483d8537fbc3f450a8c9c29aa8fb6845c243247e50f4178fac6cd51589867a
 
 kagan itself is Apache-2.0. See LICENSE.
 
@@ -11788,6 +11788,7 @@ gpui-fast-macros 0.1.22
 gpui-fast-platform 0.1.22
 gpui-fast-wgpu 0.1.22
 gpui-fast-windows 0.1.22
+kg-client 0.27.0
 kg-core 0.27.0
 kg-domain 0.27.0
 kg 0.27.0

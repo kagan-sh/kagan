@@ -1563,6 +1563,7 @@ def cmd_crate_boundaries(root, out, err):
     gpui = frozenset({"gpui-fast", "kg-kit"})
     expected = {
         "kg": {"kg-core", "kg-domain", "kg-plugins", "kg-process", "kg-protocol", "kg-ui", "kg-kit"},
+        "kg-client": {"kg-domain", "kg-protocol"},
         "kg-ui": {"kg-core", "kg-domain", "kg-plugins", "kg-webview", "kg-kit"},
         "kg-plugins": {
             "kg-core",
@@ -1581,7 +1582,8 @@ def cmd_crate_boundaries(root, out, err):
         "kg-kit": set(),
     }
     expected_dev = {
-        "kg": {"kg-core"},
+        "kg": {"kg-client", "kg-core"},
+        "kg-client": set(),
         "kg-ui": {"kg-core", "kg-plugins", "kg-store", "kg-kit"},
         "kg-plugins": {"kg-core", "kg-store"},
         "kg-script": set(),
@@ -1789,7 +1791,7 @@ def cmd_crate_boundaries(root, out, err):
             if missing:
                 parts.append(f"missing edges: {', '.join(missing)}")
             errors.append("; ".join(parts))
-    for crate in ("kg-domain", "kg-store", "kg-core", "kg-protocol"):
+    for crate in ("kg-domain", "kg-store", "kg-core", "kg-protocol", "kg-client"):
         path = root / "crates" / crate.removeprefix("kg-") / "src" / "lib.rs"
         text = path.read_text(encoding="utf-8") if path.is_file() else ""
         if not re.search(r"(?m)^#!\[forbid\(unsafe_code\)\]", text):

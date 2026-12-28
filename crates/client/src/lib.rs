@@ -1,0 +1,16 @@
+#![forbid(unsafe_code)]
+
+mod client;
+mod error;
+mod noise;
+mod state;
+mod transport;
+
+pub use client::NoiseClient;
+pub use client::NoiseClient as Client;
+pub use error::ClientError;
+pub use kg_domain::HostProjection as HostSnapshot;
+pub use noise::NoiseConfig;
+pub use noise::NoiseConfig as NoiseTcp;
+pub use state::ClientState;
+pub use transport::{ClientEvent, EventStream};

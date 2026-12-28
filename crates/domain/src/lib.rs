@@ -18,6 +18,7 @@ mod preview;
 mod program;
 mod queue;
 mod record;
+mod snapshot;
 #[cfg(test)]
 mod tests;
 mod text;
@@ -83,6 +84,7 @@ pub use record::{
     Visibility, archive_span, is_git_source, leaving_thread_ids, newest_first,
     order_sidebar_projects,
 };
+pub use snapshot::HostProjection;
 pub use text::{TITLE_MAX, unsafe_char};
 pub use thread_refs::bare_ids;
 pub use update::{InstallKind, InstallWhen, UpdateOp, UpdateState, UpdateStatus, WhatsNew};
