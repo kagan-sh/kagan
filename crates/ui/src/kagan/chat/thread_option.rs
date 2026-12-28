@@ -100,9 +100,8 @@ pub(super) fn send(
     action: &crate::kagan::PersonAction,
     cx: &mut App,
 ) {
-    let _ = action;
     weak.update(cx, |this, cx| {
-        this.choose(option.to_owned(), value.to_owned(), cx);
+        this.choose(option.to_owned(), value.to_owned(), Some(action), cx);
     })
     .ok();
 }

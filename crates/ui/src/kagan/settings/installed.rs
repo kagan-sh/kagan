@@ -256,7 +256,11 @@ fn form_row(kagan: &Kagan, cx: &mut Context<Kagan>) -> Row {
             div()
                 .id("plugin-install-form")
                 .key_context("PluginInstall")
-                .on_action(cx.listener(|this, _: &InstallPlugin, _, cx| this.install_plugin(cx)))
+                .on_action(cx.listener(|this, _: &InstallPlugin, _, cx| {
+                    crate::kagan::person::with_person_action(|action| {
+                        this.install_plugin(action, cx);
+                    });
+                }))
                 .child(
                     h_flex()
                         .gap_sm(cx)
@@ -488,7 +492,9 @@ fn row_keys<E: InteractiveElement>(row: E, id: &PluginId, git: bool, cx: &mut Co
             id: id.clone(),
             thread_id: None,
         };
-        this.plugin_op(op, "remove the plugin", |_, _, _| {}, cx);
+        crate::kagan::person::with_person_action(|action| {
+            this.plugin_op_person_only(op, action, "remove the plugin", |_, _, _| {}, cx);
+        });
     })
 }
 

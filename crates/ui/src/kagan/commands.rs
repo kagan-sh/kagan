@@ -324,7 +324,9 @@ fn layer_card(id: &'static str, mode: Mode, cx: &mut Context<Kagan>) -> gpui::St
                 this.edit_selected(window, cx);
             }))
             .on_action(cx.listener(|this, _: &DeleteSavedPrompt, window, cx| {
-                this.delete_selected(window, cx);
+                crate::kagan::person::with_person_action(|action| {
+                    this.delete_selected(action, window, cx);
+                });
             }))
             .on_action(cx.listener(|this, _: &SaveSavedPrompt, window, cx| {
                 this.save_draft(window, cx);

@@ -45,7 +45,7 @@ pub(in crate::kagan) enum Event {
     Start(ProjectId),
     ThreadActions(ThreadId),
     MoveThread(ThreadId),
-    RemoveProject(ProjectId),
+    RemoveProject(ProjectId, crate::kagan::PersonAction),
     AgentRules(ProjectId),
     Reorder {
         id: ProjectId,

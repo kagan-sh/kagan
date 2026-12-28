@@ -9,8 +9,8 @@ use crate::kagan::controls::{choice_item, choice_trigger};
 use crate::kagan::layout::presets::{self, PresetEntry};
 use crate::theme::SpaceScale as _;
 
-fn apply_built_in(cx: &mut App) {
-    presets::apply(&LayoutPreset::default(), cx);
+fn apply_built_in(action: &crate::kagan::PersonAction, cx: &mut App) {
+    presets::apply(&LayoutPreset::default(), action, cx);
     presets::select(None, cx);
 }
 
@@ -21,7 +21,11 @@ fn preset_menu(menu: PopupMenu, presets: Vec<PresetEntry>, selected: Option<&str
             "Built-in".into(),
             selected.is_none(),
         )
-        .on_click(|_, _, cx| apply_built_in(cx)),
+        .on_click(|_, _, cx| {
+            crate::kagan::person::with_person_action(|action| {
+                apply_built_in(action, cx);
+            });
+        }),
     );
     if presets.is_empty() {
         return menu.item(PopupMenuItem::label("No layout presets"));
@@ -32,8 +36,10 @@ fn preset_menu(menu: PopupMenu, presets: Vec<PresetEntry>, selected: Option<&str
         let item = choice_item(format!("layout-preset-{}", entry.id), title, picked);
         let PresetEntry { id, preset } = entry;
         menu.item(item.on_click(move |_, _, cx| {
-            presets::apply(&preset, cx);
-            presets::select(Some(id.clone()), cx);
+            crate::kagan::person::with_person_action(|action| {
+                presets::apply(&preset, action, cx);
+                presets::select(Some(id.clone()), cx);
+            });
         }))
     })
 }
@@ -64,7 +70,11 @@ pub(super) fn preset_row(window: &mut Window, cx: &mut App) -> Row {
     let reset_focus = crate::design::tab_stop(window, cx, "layout-reset-focus");
     let mut reset = design::Button::secondary("layout-reset", "Reset to built-in")
         .focus(&reset_focus)
-        .on_click(move |_, _, cx| apply_built_in(cx));
+        .on_click(move |_, _, cx| {
+            crate::kagan::person::with_person_action(|action| {
+                apply_built_in(action, cx);
+            });
+        });
     if built_in {
         reset = reset.disabled("Already using the built-in layout.");
     }

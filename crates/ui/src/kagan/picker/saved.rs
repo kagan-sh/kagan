@@ -74,9 +74,14 @@ impl Picker {
         }
     }
 
-    pub(crate) fn delete_selected(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn delete_selected(
+        &mut self,
+        action: &crate::kagan::PersonAction,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if let Some(program) = self.selected_saved() {
-            self.remove_saved(program.label, window, cx);
+            self.remove_saved(program.label, action, window, cx);
         }
     }
 
@@ -101,10 +106,15 @@ impl Picker {
     pub(super) fn remove_saved(
         &mut self,
         name: String,
+        action: &crate::kagan::PersonAction,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let task = crate::kagan::dispatch::send(Op::Program(ProgramOp::Remove { name }), cx);
+        let task = crate::kagan::dispatch::send_person_only(
+            Op::Program(ProgramOp::Remove { name }),
+            action,
+            cx,
+        );
         self.after_change(task, window, cx);
     }
 
@@ -212,7 +222,11 @@ pub(super) fn card_actions(
             format!("program-delete-{menu_key}"),
             "Delete".to_owned(),
             picker.clone(),
-            move |this, window, cx| this.remove_saved(delete_name.clone(), window, cx),
+            move |this, window, cx| {
+                crate::kagan::person::with_person_action(|action| {
+                    this.remove_saved(delete_name.clone(), action, window, cx);
+                });
+            },
         ))
     });
     // Only the selected card is a Tab stop, so Enter opens the menu without tabbing through hidden buttons.

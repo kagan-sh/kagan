@@ -308,7 +308,12 @@ pub(super) fn project_menu(
                     .child("Remove project…")
             })
             .on_click(move |_, _, cx| {
-                _ = view.update(cx, |_, cx| cx.emit(Event::RemoveProject(project.clone())));
+                let Some(action) = crate::kagan::person::person_action() else {
+                    return;
+                };
+                _ = view.update(cx, |_, cx| {
+                    cx.emit(Event::RemoveProject(project.clone(), action));
+                });
             }),
         )
 }

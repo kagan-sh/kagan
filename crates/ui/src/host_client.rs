@@ -98,6 +98,9 @@ impl HostClient {
 
     pub fn dispatch(&self, op: Op, cx: &mut App) -> Task<Result<OpResult, OpError>> {
         if kg_core::asks_person(&op) {
+            if crate::synthetic::is_synthetic() {
+                crate::synthetic::mark_person_blocked();
+            }
             return Task::ready(Err(OpError::Invalid(kg_domain::UI_PERSON_ONLY.into())));
         }
         self.relay(self.workspace.dispatch(op), cx)

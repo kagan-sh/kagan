@@ -83,7 +83,7 @@ impl Client {
     }
 }
 
-fn cli(socket: &Path) -> Client {
+fn connect_cli(socket: &Path, token: Option<&str>) -> Client {
     let stream = wait_connect(socket);
     let mut client = Client {
         reader: BufReader::new(stream.try_clone().unwrap()),
@@ -95,7 +95,7 @@ fn cli(socket: &Path) -> Client {
             encode_line(&ClientHello {
                 protocol: PROTOCOL_VERSION,
                 role: ClientRole::Cli,
-                token: None,
+                token: token.map(str::to_owned),
                 client: "attacker".into(),
                 capabilities: Capabilities::default(),
             })
@@ -126,6 +126,17 @@ fn error(client: &mut Client, id: u64) -> OpError {
     }
 }
 
+fn host_token(data: &Path) -> String {
+    let deadline = Instant::now() + Duration::from_secs(30);
+    loop {
+        match std::fs::read_to_string(data.join("host.token")) {
+            Ok(token) if !token.trim().is_empty() => return token.trim().to_owned(),
+            _ if Instant::now() >= deadline => panic!("host.token was not created"),
+            _ => thread::sleep(Duration::from_millis(50)),
+        }
+    }
+}
+
 #[test]
 fn local_cli_cannot_pair_or_answer_for_the_person() {
     let dir = tempfile::tempdir().unwrap();
@@ -134,7 +145,7 @@ fn local_cli_cannot_pair_or_answer_for_the_person() {
     let socket = dir.path().join("kg.sock");
     let _host = Host(kg(dir.path(), &data, &socket).spawn().unwrap());
 
-    let mut cli = cli(&socket);
+    let mut cli = connect_cli(&socket, None);
     cli.send(&ClientFrame::PairStart {
         id: 1,
         label: "attacker".into(),
@@ -146,6 +157,22 @@ fn local_cli_cannot_pair_or_answer_for_the_person() {
         code: "000000".into(),
     });
     assert!(matches!(error(&mut cli, 2), OpError::Invalid(_)));
+
+    let mut local_cli = connect_cli(&socket, Some(&host_token(&data)));
+    local_cli.send(&ClientFrame::PairStart {
+        id: 6,
+        label: "attacker".into(),
+    });
+    let Ok(result) = reply(&mut local_cli, 6) else {
+        panic!("PairStart was refused for a token-bearing CLI session");
+    };
+    let kg_domain::OpResult::Text(text) = *result else {
+        panic!("PairStart returned an unexpected result");
+    };
+    let challenge: serde_json::Value = serde_json::from_str(&text).unwrap();
+    let code = challenge["code"].as_str().unwrap().to_owned();
+    local_cli.send(&ClientFrame::PairConfirm { id: 7, code });
+    assert!(matches!(error(&mut local_cli, 7), OpError::Invalid(_)));
 
     let ui_stream = wait_connect(&socket);
     let mut ui_writer = ui_stream.try_clone().unwrap();

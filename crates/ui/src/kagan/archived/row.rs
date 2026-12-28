@@ -154,7 +154,9 @@ pub(super) fn retired_row(
                     crate::design::Button::quiet(format!("delete-{id}"), "Delete")
                         .focus(&delete_focus)
                         .on_click(cx.listener(move |this, _, _, cx| {
-                            this.delete_thread(remove.clone(), cx);
+                            crate::kagan::person::with_person_action(|action| {
+                                this.delete_thread(remove.clone(), action, cx);
+                            });
                         })),
                 ),
         )

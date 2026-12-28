@@ -1,14 +1,17 @@
-use std::path::PathBuf;
+use std::{cell::RefCell, path::PathBuf, rc::Rc};
 
 use gpui::TestAppContext;
 use kg_domain::{
-    AutomationId, AutomationOp, EnvOp, EnvironmentSpec, Link, Op, OpError, OptionChoice, PluginId,
-    PluginOp, PluginPreviewOp, PreferenceOp, ProgramOp, ProjectId, ProjectOp, SavedPromptId,
-    SavedPromptOp, Slot, SlotChoice, ThreadId, ThreadOp, TimeFlags, UI_PERSON_ONLY, UpdateTarget,
+    AutomationId, AutomationOp, EnvOp, EnvironmentSpec, Link, Op, OpError, OpResult, OptionChoice,
+    PluginId, PluginOp, PluginPreviewOp, PreferenceOp, ProgramOp, ProjectId, ProjectOp,
+    SavedPromptId, SavedPromptOp, Slot, SlotChoice, ThreadId, ThreadOp, TimeFlags, UI_PERSON_ONLY,
+    UpdateTarget,
 };
 use serde_json::json;
 
 use super::open;
+
+type DispatchTask = gpui::Task<Result<OpResult, OpError>>;
 
 fn risky_choice() -> OptionChoice {
     OptionChoice {
@@ -166,6 +169,31 @@ fn synthetic_input_refuses_person_only_ops_and_marks_the_dispatch(cx: &mut TestA
             "{op:?}: not marked"
         );
     }
+}
+
+#[gpui::test]
+fn deferred_work_scheduled_under_synthetic_input_cannot_run_person_only_ops(
+    cx: &mut TestAppContext,
+) {
+    let (_kagan, _window, _data) = open(cx);
+    let op = Op::Thread(ThreadOp::DeleteArchived);
+    let deferred: Rc<RefCell<Option<DispatchTask>>> = Rc::default();
+    let slot = Rc::clone(&deferred);
+    cx.update(|cx| {
+        let _synthetic = crate::synthetic::synthetic_input();
+        let op = op.clone();
+        cx.defer(move |cx| {
+            *slot.borrow_mut() = Some(crate::kagan::dispatch::send(op, cx));
+        });
+    });
+    let task = deferred.borrow_mut().take().expect("deferred work ran");
+    refused(cx, task, "defer");
+    let spawned = cx.update(|cx| {
+        let _synthetic = crate::synthetic::synthetic_input();
+        let op = op.clone();
+        cx.spawn(async move |cx| cx.update(|cx| crate::kagan::dispatch::send(op, cx)).await)
+    });
+    refused(cx, spawned, "spawn");
 }
 
 #[gpui::test]

@@ -55,7 +55,8 @@ crates/ui/src/kagan/chat/body.rs 739
 crates/ui/src/kagan/chat/attach.rs 1058
 crates/ui/src/kagan/chat/mode.rs 540
 crates/ui/src/kagan/chat/prototype.rs 599
-crates/ui/src/kagan/threads.rs 737
+# Cost: person-only work takes a PersonAction minted in the input handler, keeping a separate refusal path in crates/ui/src/kagan/threads.rs (ceiling 750).
+crates/ui/src/kagan/threads.rs 750
 crates/core/src/thread/mod.rs 646
 crates/ui/src/kagan/picker/render.rs 563
 crates/kg/src/cli.rs 650
@@ -132,4 +133,5 @@ crates/kg/src/socket/v1.rs 571
 crates/core/src/update.rs 228
 crates/core/src/workspace/handle.rs 650
 # Cost: the window wakes a shown resting thread through HostClient::wake_shown off the request queue (crates/ui/src/host_client.rs ceiling 735), with a detached WorkspaceHandle::wake_shown in crates/core/src/thread/mod.rs.
-crates/ui/src/host_client.rs 365
+# Cost: synthetic person-only refusals mark the blocked flag in crates/ui/src/host_client.rs (ceiling 368).
+crates/ui/src/host_client.rs 368

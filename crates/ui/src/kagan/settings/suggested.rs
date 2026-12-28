@@ -97,7 +97,9 @@ fn install_control(suggested: &Suggested, state: &Install, cx: &mut Context<Kaga
     let mut button =
         design::Button::quiet(format!("suggested-install-{}", suggested.id), "Install").on_click(
             cx.listener(move |this, _, _, cx| {
-                this.install_source(source.clone(), plugin.clone(), cx);
+                crate::kagan::person::with_person_action(|action| {
+                    this.install_source(source.clone(), plugin.clone(), action, cx);
+                });
             }),
         );
     if let Install::Needs(minimum) = state {

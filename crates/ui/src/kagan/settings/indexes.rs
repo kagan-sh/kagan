@@ -101,12 +101,14 @@ fn found_rows(kagan: &Kagan, cx: &mut Context<Kagan>) -> Vec<Row> {
             "Install",
             installing.then_some("Installing another plugin"),
             cx.listener(move |this, _, _, cx| {
-                let op = PluginOp::Install {
-                    source: name.clone(),
-                    plugin: None,
-                    thread_id: None,
-                };
-                this.plugin_op(op, "install the plugin", |_, _, _| {}, cx);
+                crate::kagan::person::with_person_action(|action| {
+                    let op = PluginOp::Install {
+                        source: name.clone(),
+                        plugin: None,
+                        thread_id: None,
+                    };
+                    this.plugin_op_person_only(op, action, "install the plugin", |_, _, _| {}, cx);
+                });
             }),
         );
         let note = format!("{} · {}", listing.description, listing.index);

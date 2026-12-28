@@ -74,7 +74,12 @@ impl Variables {
         }));
     }
 
-    fn save(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    fn save(
+        &mut self,
+        action: &crate::kagan::PersonAction,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let name = self.name.read(cx).value().trim().to_owned();
         let value = self.value.read(cx).value().to_string();
         let op = Op::Env(EnvOp::Set {
@@ -83,20 +88,32 @@ impl Variables {
             value: Some(value),
             thread_id: None,
         });
-        self.send(op, window, cx);
+        self.send(op, action, window, cx);
     }
 
-    fn remove(&mut self, name: String, window: &mut Window, cx: &mut Context<Self>) {
+    fn remove(
+        &mut self,
+        name: String,
+        action: &crate::kagan::PersonAction,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let op = Op::Env(EnvOp::Remove {
             name,
             project_id: self.scope.clone(),
             thread_id: None,
         });
-        self.send(op, window, cx);
+        self.send(op, action, window, cx);
     }
 
-    fn send(&mut self, op: Op, window: &mut Window, cx: &mut Context<Self>) {
-        let task = crate::kagan::dispatch::send(op, cx);
+    fn send(
+        &mut self,
+        op: Op,
+        action: &crate::kagan::PersonAction,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let task = crate::kagan::dispatch::send_person_only(op, action, cx);
         self.change = Some(cx.spawn_in(window, async move |this, cx| {
             let result = task.await;
             _ = this.update_in(cx, |this, window, cx| {
@@ -137,7 +154,9 @@ impl Render for Variables {
                 .child(
                     design::Button::secondary(format!("env-remove-{name}"), "Remove").on_click(
                         cx.listener(move |this, _, window, cx| {
-                            this.remove(remove_name.clone(), window, cx);
+                            crate::kagan::person::with_person_action(|action| {
+                                this.remove(remove_name.clone(), action, window, cx);
+                            });
                         }),
                     ),
                 )
@@ -168,7 +187,9 @@ impl Render for Variables {
                     .child(
                         design::Button::secondary("env-save", "Set").on_click(cx.listener(
                             |this, _, window, cx| {
-                                this.save(window, cx);
+                                crate::kagan::person::with_person_action(|action| {
+                                    this.save(action, window, cx);
+                                });
                             },
                         )),
                     ),

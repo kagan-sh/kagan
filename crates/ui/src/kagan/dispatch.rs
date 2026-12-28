@@ -6,13 +6,15 @@ use kg_domain::{EnvironmentSpec, Link, ProjectId, Run};
 use kg_domain::{Op, OpError, OpResult, ThreadId};
 
 pub(crate) fn send(op: Op, cx: &mut App) -> Task<Result<OpResult, OpError>> {
-    if kg_core::asks_person(&op) {
-        return crate::kagan::person::with_person_action(|action| {
-            crate::HostClient::global(cx).dispatch_person_only(op, action, cx)
-        })
-        .unwrap_or_else(|| Task::ready(Err(OpError::Invalid(kg_domain::UI_PERSON_ONLY.into()))));
-    }
     crate::HostClient::global(cx).dispatch(op, cx)
+}
+
+pub(crate) fn send_person_only(
+    op: Op,
+    action: &crate::kagan::PersonAction,
+    cx: &mut App,
+) -> Task<Result<OpResult, OpError>> {
+    crate::HostClient::global(cx).dispatch_person_only(op, action, cx)
 }
 
 pub(crate) fn grid(thread: &ThreadId, terminal: Option<u32>, cx: &App) -> Option<Arc<Grid>> {
@@ -32,7 +34,14 @@ pub(crate) fn wake_shown(id: &ThreadId, cx: &mut App) {
 /// Runs `op` for a control that cannot show the result. A failure goes to stderr, since nothing
 /// else would tell the person why the change did not happen.
 pub(crate) fn logged(op: Op, cx: &mut App) {
-    let task = send(op, cx);
+    log_task(send(op, cx), cx);
+}
+
+pub(crate) fn logged_person_only(op: Op, action: &crate::kagan::PersonAction, cx: &mut App) {
+    log_task(send_person_only(op, action, cx), cx);
+}
+
+fn log_task(task: Task<Result<OpResult, OpError>>, cx: &mut App) {
     cx.background_spawn(async move {
         if let Err(error) = task.await {
             kg_core::log::error(format_args!("{error}"));
