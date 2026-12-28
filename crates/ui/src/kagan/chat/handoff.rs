@@ -68,6 +68,7 @@ impl ChatView {
         };
         self.thread_refs.retain(|id| *id != handoff.source_thread);
         if handoff.auto_seeded_prefix && self.prompt.read(cx).value().trim() == SEED.trim() {
+            self.history.reset();
             self.prompt
                 .update(cx, |prompt, cx| prompt.set_value("", window, cx));
         }
@@ -217,6 +218,7 @@ impl ChatView {
                 self.notice = None;
                 self.handoff = None;
                 self.thread_refs.clear();
+                self.history.reset();
                 self.clear_attachments(cx);
                 self.prompt
                     .update(cx, |prompt, cx| prompt.set_value("", window, cx));

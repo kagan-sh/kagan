@@ -1,4 +1,5 @@
 mod field;
+pub(super) mod history;
 pub(super) mod state;
 mod words;
 
